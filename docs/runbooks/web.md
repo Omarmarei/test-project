@@ -374,9 +374,10 @@ is in `apps/web/src/server/telemetry.ts`; `src/app/v1/telemetry/route.ts` is a t
 
 architecture.md §3.4 "Built in step 33b1" has the design; this is how to see it work.
 
-- **When:** from the live screen on, 60 s after the first event not yet sent, at most every 15
-  minutes, and once when the app is hidden. Onboarding sends nothing (what it recorded goes after).
-  The config's `disable-app` stops it.
+- **When:** from onboarding's consent screen on (step 63b: its note says what telemetry sends;
+  at once when an earlier start showed it), 60 s after the first event not yet sent, at most every
+  15 minutes, and once when the app is hidden. So a TV that leaves onboarding after the note still
+  sends what its start recorded. The config's `disable-app` stops it, in onboarding too.
 - **What:** `app_start` and `capability` at each start; `capability` goes once per app version,
   model, firmware and probe set. Step 33b2 adds:
   - `ingest_done` after each catalog or guide download (none for a 304 or a failure);
@@ -419,6 +420,30 @@ architecture.md §3.4 "Built in step 33b1" has the design; this is how to see it
   33c), started for each send.
   `test/telemetry-worker-bundle.test.ts` runs the bundle in the Chromium 53 stand-in realm and
   reads its post with this route's schema.
+
+### The setup funnel's query (step 63b)
+
+`apps/web/sql/funnel.sql`: the installs whose `install` came in the last 30 days, and how many of
+them reached each step. `apps/web/test/funnel.web.test.ts` runs it against Postgres and checks
+this copy word for word. Run it with `psql "$DATABASE_URL" -f apps/web/sql/funnel.sql`.
+
+```sql
+-- The setup funnel (RELAY step 63b): the installs whose `install` came in the last 30 days (the
+-- server's clock), and how many of them reached each step, each install once.
+WITH cohort AS (
+  SELECT DISTINCT "installId" FROM "TelemetryEvent"
+  WHERE kind = 'funnel' AND data->>'step' = 'install' AND "receivedAt" >= now() - interval '30 days'
+)
+SELECT e.data->>'step' AS step, count(DISTINCT e."installId")::int AS installs
+FROM "TelemetryEvent" e JOIN cohort c ON c."installId" = e."installId"
+WHERE e.kind = 'funnel'
+GROUP BY 1
+ORDER BY array_position(ARRAY['install', 'first_source', 'first_play', 'return_d7'], e.data->>'step'), 1;
+```
+
+- It counts distinct install IDs, so a step sent twice (a post cut off mid-way) counts once.
+- A `return_d7` needs 7 days: the last week's installs can't have it yet.
+- Rows live 90 days. A step the list doesn't name (step 72's) sorts last.
 
 ## Diagnostics reports (step 33d1)
 

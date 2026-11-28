@@ -828,6 +828,19 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
 - **Mutation by hand** (`artifacts/mutate63a.py`, the list written before the run): 36/36 killed (32 unit, 2 e2e, 2 media). Two would-be equivalents were taken out before the run: a null check that `for…in` makes redundant, and an "install recorded" guard (now `now - (install ?? now)`).
 - **Size:** main.js own code 427.2 → 427.5 KB (Tizen), 413.5 → 413.7 KB (webOS); the telemetry worker 44.3 → 44.8 KB; the pair and config workers +0.1 KB (the schema); settings.js, ar.js, app.css and the other workers unchanged.
 
+**Built in step 63b: sending from onboarding** (`apps/tv/src/telemetry/onboarding-sends.ts`; `onboarding-state.ts`'s `noted`; `main.tsx`'s `showOnboarding`; `apps/web/sql/funnel.sql`; runbook web.md "The setup funnel's query"; RELAY step 63b's refinement):
+- **From the note on:** the consent screen carries the telemetry note under its buttons. `createOnboarding` tells `noted` each time that screen is pushed, and the sends start there (`telemetry.start()`, which does nothing once started). Before, they waited for the live screen. A TV that leaves onboarding after the note now sends what its start recorded (`app_start`, `capability`, `install`) through the hidden app's send. A start whose profile already holds a consent answer (`consentOf`) showed the note in an earlier start, so its sends start at once.
+- **The gate:** during onboarding `gated` is `onboardingSends`. `disable-app` stops the sends; its lift starts them again once the note has shown; a note shown while the gate stops the app starts nothing. The live screen's own start and `gated` take over after onboarding.
+- **Reports off** (a profile with `telemetry: false`, e.g. one a restore brought back before a source was added): `load(false)` records nothing, and a send answers `off` and posts nothing.
+- **The funnel's query:** `apps/web/sql/funnel.sql`, the cohort of installs whose `install` was received in the last 30 days (the server's clock, not the TV's) and how many of them reached each step, counted as distinct install IDs, in the funnel's order (a step it doesn't name, step 72's, last). `funnel.web.test.ts` runs it against Postgres and checks that the runbook quotes it word for word.
+- **Tests:**
+  - `onboarding-state.test.ts` +2 (`noted` at each push of the consent screen, never before; the walk without it);
+  - `onboarding-sends.test.ts` 3 (the start at the note; held under the gate; the gate's stop and lift);
+  - `funnel.web.test.ts` 3 against Postgres (the cohort, its order and distinct installs; a step the list doesn't name last; the runbook's copy);
+  - e2e `telemetry.spec.ts` +5: the dropout on the consent screen (hidden: one post with the start's events) and the source after it, with nothing of the source, in en and ar; the relaunch with a consent answer sending from the first screen; the gate's `disable-app` holding the sends; reports off sending nothing.
+- **Mutation by hand** (`artifacts/mutate63b.py`, the list written before the run): 11/11 killed (7 unit, 4 e2e).
+- **Size:** main.js own code 427.5 → 427.7 KB (Tizen), 413.7 → 414.0 KB (webOS); the workers, settings.js, ar.js and app.css unchanged.
+
 **State:**
 - Signals hold UI and session state.
 - Domain stores are plain classes that expose signals: `ProfileStore`, `SourceStore`, `PlayerStore` (mirrors the controller) and `SettingsStore`.

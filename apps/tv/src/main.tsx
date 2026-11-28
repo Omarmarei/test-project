@@ -68,6 +68,7 @@ import { answerEdit, readStartProfile, startPoint } from './onboarding/start';
 import { createPlatform } from './platform';
 import { createCrashReporter, listenForCrashes } from './telemetry/crash-state';
 import { appStartEvent, capabilityEvent, deviceProbes, diagParts } from './telemetry/telemetry-events';
+import { onboardingSends } from './telemetry/onboarding-sends';
 import { createTelemetry, telemetryOn } from './telemetry/telemetry-state';
 import { createFunnel, recordPlayer, recordRefresh } from './telemetry/usage-events';
 import { installTestHook } from './test-hook';
@@ -936,10 +937,17 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
 /**
  * Onboarding (RELAY steps 13a and 13b): the source loads through the data engine, and every
  * answer goes into the profile as it is given. "Start watching" opens the live screen.
+ *
+ * Telemetry's sends start once the consent screen's note has said what they carry (step 63b), so
+ * a dropout after it is seen; at once when an earlier start showed it (`noted`: the profile holds
+ * a consent answer). The gate's `disable-app` stops them meanwhile, as on the live screen.
  */
-function showOnboarding(into: Element, language: Language | null): void {
+function showOnboarding(into: Element, language: Language | null, noted: boolean): void {
   const data = dataEngine();
   let onboarding: Onboarding | null = null;
+  const sends = onboardingSends(telemetry, () => gateStopped);
+  gated = sends;
+  if (noted) sends.shown();
   const loader = createEngineLoader({
     engine: data,
     tier: () => platform.info().then(
@@ -977,6 +985,7 @@ function showOnboarding(into: Element, language: Language | null): void {
       // Best effort: an answer that can't be saved is asked again on the next start.
       data.editProfile(answerEdit(answer)).catch((error: unknown) => console.warn('The onboarding answer was not saved', error));
     },
+    noted: () => sends.shown(),
   });
   onboarding = started;
   showFocus(started.nav);
@@ -1004,7 +1013,7 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   telemetry.load(telemetryOn(profile));
   const start = startPoint(profile);
   if (start.screen === 'home') showLive(into, start.language, restored ? null : start.resume, restored, toSources, toGuides);
-  else showOnboarding(into, start.language);
+  else showOnboarding(into, start.language, consentOf(profile) !== null);
   recordStart();
   // The alerts over every screen (step 62a), in their own root before the gate's: the host starts once it can draw.
   const alertRoot = document.createElement('div');

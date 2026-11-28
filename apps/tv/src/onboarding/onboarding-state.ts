@@ -142,6 +142,11 @@ export interface OnboardingOptions {
    * Without it the done screen never offers "Set a PIN".
    */
   readonly pad?: (nav: Navigator) => Parental;
+  /**
+   * Told each time the consent screen shows (step 63b): its note says what telemetry sends, and
+   * the app starts sending from there.
+   */
+  readonly noted?: () => void;
 }
 
 /** The done screen's buttons with the prompt (step 38c3): "Set a PIN", then "Later". */
@@ -336,6 +341,7 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
     onSelect: () => {
       answer({ disclaimerAt: clock() });
       nav.push(consentSpec);
+      options.noted?.();
     },
   };
 
