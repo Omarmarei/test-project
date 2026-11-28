@@ -2,9 +2,12 @@ import { signal } from '@preact/signals';
 import type { BackupUploadResult, ConfigResult } from '@lablo/data';
 import { noPolicy } from '@lablo/data/client';
 import { describe, expect, it } from 'vitest';
+import type { AlertSpec } from './alerts/alert-host';
+import { ALERT_PRIORITY } from './alerts/alert-host';
 import { createFocusDemo } from './focus-demo';
+import { appI18n } from './i18n';
 import type { ConfigHookSource, TestHookTarget } from './test-hook';
-import { configView, focusPath, installTestHook } from './test-hook';
+import { configView, focusPath, installTestHook, testAlert } from './test-hook';
 
 function demo() {
   return createFocusDemo({ rootBackPolicy: () => 'exit-dialog', exitApp: () => undefined });
@@ -169,5 +172,53 @@ describe('the config in the test hook (step 30c1)', () => {
     await expect(hook.uploadBackup()).resolves.toBeNull();
     // The config's part stays as without a schedule.
     expect(hook.configIdle()).toBe(true);
+  });
+
+  it('shows an alert from a test, in both languages, and resolves with its answer (step 62a)', async () => {
+    const shown: AlertSpec[] = [];
+    const target: TestHookTarget = {};
+    installTestHook(target, null, null, null, {
+      show: (spec) => {
+        shown.push(spec);
+        return { answer: Promise.resolve('later'), close: () => undefined };
+      },
+    });
+    const answer = target.__LABLO_TEST__!.alert({
+      id: 'test',
+      priority: 'high',
+      title: { en: 'Soon', ar: 'قريبًا' },
+      message: { en: 'A programme', ar: 'برنامج' },
+      actions: [
+        { id: 'watch', label: { en: 'Watch', ar: 'شاهد' } },
+        { id: 'later', label: { en: 'Later', ar: 'لاحقًا' } },
+      ],
+      until: 123,
+    });
+    await expect(answer).resolves.toBe('later');
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({ id: 'test', priority: ALERT_PRIORITY.high, actions: ['watch', 'later'], until: 123 });
+    expect(shown[0]!.text(appI18n('en-US'))).toEqual({ title: 'Soon', message: 'A programme', labels: ['Watch', 'Later'] });
+    expect(shown[0]!.text(appI18n('ar-SA'))).toEqual({ title: 'قريبًا', message: 'برنامج', labels: ['شاهد', 'لاحقًا'] });
+    // The pseudo-locale reads English.
+    expect(shown[0]!.text(appI18n('en-XA')).title).toBe('Soon');
+  });
+
+  it('gives a test alert the normal priority and no time unless it says, and refuses a bad one', async () => {
+    const plain = testAlert({ id: 'a', title: { en: 'T', ar: 'ت' }, message: { en: 'M', ar: 'م' }, actions: [{ id: 'ok', label: { en: 'OK', ar: 'حسنًا' } }] });
+    expect(plain.priority).toBe(ALERT_PRIORITY.normal);
+    expect(plain.until).toBeUndefined();
+    expect(testAlert({ ...{ id: 'b', title: { en: 'T', ar: 'ت' }, message: { en: 'M', ar: 'م' }, actions: [] }, priority: 'low' }).priority).toBe(ALERT_PRIORITY.low);
+    // The host refuses it: the promise rejects instead of throwing in the page.
+    const target: TestHookTarget = {};
+    installTestHook(target, null, null, null, {
+      show: () => {
+        throw new Error('An alert needs one to 3 buttons');
+      },
+    });
+    await expect(target.__LABLO_TEST__!.alert({ id: 'x', title: { en: 'T', ar: 'ت' }, message: { en: 'M', ar: 'م' }, actions: [] })).rejects.toThrow('buttons');
+    // Without a host (the developer screens): nothing shows.
+    const bare: TestHookTarget = {};
+    installTestHook(bare);
+    await expect(bare.__LABLO_TEST__!.alert({ id: 'x', title: { en: 'T', ar: 'ت' }, message: { en: 'M', ar: 'م' }, actions: [] })).resolves.toBeNull();
   });
 });

@@ -11,6 +11,18 @@ interface LabloConfigView {
   readonly updateRequired: boolean;
 }
 
+/** An alert as a test gives it (RELAY step 62a, `TestAlert` in src/test-hook.ts): its words in both languages. */
+interface LabloTestAlert {
+  readonly id: string;
+  /** `low`, `normal` (default) or `high`. */
+  readonly priority?: 'low' | 'normal' | 'high';
+  readonly title: { readonly en: string; readonly ar: string };
+  readonly message: { readonly en: string; readonly ar: string };
+  readonly actions: ReadonlyArray<{ readonly id: string; readonly label: { readonly en: string; readonly ar: string } }>;
+  /** The wall clock's ms: the alert ends as `timeout` then. */
+  readonly until?: number;
+}
+
 interface Window {
   __LABLO_TEST__?: {
     focusPath(): string | null;
@@ -26,5 +38,7 @@ interface Window {
     uploadBackup(): Promise<string | null>;
     /** A telemetry send now (step 33b1), resolving with its answer (`{state: 'sent', sent, queued}` …; `null`: none ran). */
     sendTelemetry(): Promise<{ readonly state: string; readonly [field: string]: unknown } | null>;
+    /** An alert through the alert host (step 62a), resolving with its answer: a button's id, `timeout`, `closed` or `replaced` (`null`: no host). */
+    alert(alert: LabloTestAlert): Promise<string | null>;
   };
 }

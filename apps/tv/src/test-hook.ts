@@ -1,6 +1,8 @@
 import type { ReadonlySignal } from '@preact/signals';
 import type { BackupUploadResult, ConfigResult, ConfigStatus, TelemetrySendResult } from '@lablo/data';
 import type { Focus, Navigator } from '@lablo/ui';
+import type { AlertHandle, AlertSpec } from './alerts/alert-host';
+import { ALERT_PRIORITY } from './alerts/alert-host';
 
 /**
  * `window.__LABLO_TEST__` (RELAY step 14b, architecture.md §4): what the focus engine has
@@ -19,6 +21,8 @@ import type { Focus, Navigator } from '@lablo/ui';
  * - **Telemetry** (step 33b1): its worker counts in `backupIdle` (main.tsx: both write the
  *   database in the background, and every wait that wipes it asks that one), and a send now, whose
  *   answer is plain data with no URL.
+ * - **An alert** (step 62a): one through the alert host, its words in both languages from the
+ *   test (as the config's messages are), resolving with its answer. No feature queues one yet.
  */
 export interface LabloTestHook {
   /** `screen/zone/index` of the screen on show (`live/channels/3`), or null before one shows. */
@@ -41,6 +45,46 @@ export interface LabloTestHook {
   uploadBackup(): Promise<string | null>;
   /** A telemetry send now (`Telemetry.sendNow`, step 33b1), resolving with its answer (a `TelemetrySendResult`; `null`: none ran). */
   sendTelemetry(): Promise<{ readonly state: string; readonly [field: string]: unknown } | null>;
+  /** An alert through the alert host (step 62a), resolving with its answer (`null`: no host here). */
+  alert(alert: TestAlert): Promise<string | null>;
+}
+
+/** Words in both languages (the pseudo-locale reads the English). */
+export interface TestWords {
+  readonly en: string;
+  readonly ar: string;
+}
+
+/** An alert as a test gives it (`LabloTestAlert` in e2e/lablo-test.d.ts): plain data. */
+export interface TestAlert {
+  readonly id: string;
+  /** `ALERT_PRIORITY`'s name (default `normal`). */
+  readonly priority?: keyof typeof ALERT_PRIORITY;
+  readonly title: TestWords;
+  readonly message: TestWords;
+  readonly actions: ReadonlyArray<{ readonly id: string; readonly label: TestWords }>;
+  /** The wall clock's ms. */
+  readonly until?: number;
+}
+
+/** What the hook queues alerts through (main.tsx's alert host). */
+export interface AlertHookSource {
+  show(spec: AlertSpec): AlertHandle;
+}
+
+/** A test's alert as the host takes it: its words picked by the UI's language at each paint. */
+export function testAlert(alert: TestAlert): AlertSpec {
+  const pick = (words: TestWords, language: string): string => (language === 'ar' ? words.ar : words.en);
+  return {
+    id: alert.id,
+    priority: ALERT_PRIORITY[alert.priority ?? 'normal'],
+    actions: alert.actions.map((action) => action.id),
+    text: (i18n) => {
+      const language = i18n.locale.language;
+      return { title: pick(alert.title, language), message: pick(alert.message, language), labels: alert.actions.map((action) => pick(action.label, language)) };
+    },
+    ...(alert.until === undefined ? {} : { until: alert.until }),
+  };
 }
 
 /** A config answer as a test reads it (JSON-safe; `LabloConfigView` in env.d.ts). */
@@ -102,13 +146,14 @@ export function configView(result: ConfigResult | null): ConfigView | null {
  * navigator as it shows (`null`: none, e.g. while the start reads the profile). Without
  * `config` (the developer screens), `config()` is null and `refreshConfig()` resolves null;
  * without `backup`, `backupIdle()` is true and `uploadBackup()` resolves null; without `telemetry`,
- * `sendTelemetry()` resolves null.
+ * `sendTelemetry()` resolves null; without `alerts`, `alert()` resolves null.
  */
 export function installTestHook(
   target: TestHookTarget,
   config: ConfigHookSource | null = null,
   backup: BackupHookSource | null = null,
   telemetry: TelemetryHookSource | null = null,
+  alerts: AlertHookSource | null = null,
 ): (nav: Pick<Navigator, 'snapshot'> | null) => void {
   let current: Pick<Navigator, 'snapshot'> | null = null;
   target.__LABLO_TEST__ = {
@@ -119,6 +164,14 @@ export function installTestHook(
     backupIdle: () => backup === null || backup.idle(),
     uploadBackup: () => (backup === null ? Promise.resolve(null) : backup.uploadNow().then((result) => (result === null ? null : result.state))),
     sendTelemetry: () => (telemetry === null ? Promise.resolve(null) : telemetry.sendNow()),
+    alert: (alert) => {
+      if (alerts === null) return Promise.resolve(null);
+      try {
+        return alerts.show(testAlert(alert)).answer;
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    },
   };
   return (nav) => {
     current = nav;

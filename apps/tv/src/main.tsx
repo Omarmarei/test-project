@@ -23,6 +23,8 @@ import type { SettingsOptions } from './settings/settings-state';
 import { createAppDataEngine } from './data/workers';
 import { appI18n } from './i18n';
 import { showDevScreen } from './dev/dev-screens';
+import { AlertApp } from './alerts/AlertApp';
+import { createAlertHost } from './alerts/alert-host';
 import { GateApp } from './gate/GateApp';
 import { createGate, noticesShownOf, refusalFor } from './gate/gate-state';
 import { LiveApp } from './live/LiveApp';
@@ -332,9 +334,24 @@ const gate = createGate({
   },
 });
 
+/** A key on an alert is the viewer's (step 62a): the live screen sets who hears of it. */
+let alertKey: () => void = () => undefined;
+
+/**
+ * The alert host (RELAY step 62a): a card over every screen and the player, in a root of its own
+ * before the gate's, with a queue by priority. It waits while the gate shows a view, and takes
+ * every key while an alert shows.
+ */
+const alerts = createAlertHost({
+  platform,
+  target: window,
+  blocked: computed(() => gate.view.value !== null),
+  activity: () => alertKey(),
+});
+
 /**
  * The focus of the screen on show, as `window.__LABLO_TEST__.focusPath()` (RELAY step 14b), and
- * the config's last answer and a refresh now (step 30c1).
+ * the config's last answer and a refresh now (step 30c1); an alert through the host (step 62a).
  */
 const showFocus = installTestHook(
   window,
@@ -345,6 +362,7 @@ const showFocus = installTestHook(
     uploadNow: () => backup.uploadNow(),
   },
   telemetry,
+  alerts,
 );
 
 /**
@@ -798,6 +816,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // OK on a channel opens the player on the live navigator (step 20a); Back returns to its row.
   const kept = memory.subtitleSize();
   const picture = memory.picture();
+  // A key on an alert counts as the live screen's and the player's (the refresh pause, "Still watching?").
+  alertKey = () => {
+    live.activity();
+    player?.activity();
+  };
   player = createPlayer({
     nav: live.nav,
     list: live.list,
@@ -976,6 +999,10 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   if (start.screen === 'home') showLive(into, start.language, restored ? null : start.resume, restored, toSources, toGuides);
   else showOnboarding(into, start.language);
   recordStart();
+  // The alerts over every screen (step 62a), in their own root before the gate's: the host starts once it can draw.
+  const alertRoot = document.createElement('div');
+  document.body.appendChild(alertRoot);
+  render(<AlertApp platform={platform} host={alerts} />, alertRoot);
   // The gate over every screen (step 30c2a), in its own root after #app; nothing shows until the config says so.
   const gateRoot = document.createElement('div');
   document.body.appendChild(gateRoot);

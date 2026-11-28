@@ -1,9 +1,7 @@
-import { useSignal } from '@preact/signals';
-import { useEffect } from 'preact/hooks';
 import type { Platform } from '@lablo/platform-api';
-import { Button, Dialog, resolveLocale, useZone } from '@lablo/ui';
+import { Button, Dialog, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
-import { appI18n, loadLanguage } from '../i18n';
+import { pageI18n, useTvLocale } from '../i18n/tv-locale';
 import type { Gate } from './gate-state';
 import { GATE_ZONE, messageIn } from './gate-state';
 import './gate.css';
@@ -69,26 +67,9 @@ export function GateScreen({ gate, i18n }: { gate: Gate; i18n: AppI18n }) {
  * the TV's region, once its catalog is in (step 61d).
  */
 export function GateApp({ platform, gate }: { platform: Pick<Platform, 'info'>; gate: Gate }) {
-  const device = useSignal<{ readonly tag: string; readonly country: string | null } | null>(null);
-  useEffect(() => {
-    let closed = false;
-    platform.info().then(
-      (info) =>
-        void loadLanguage(resolveLocale(info.locale, { country: info.country }).language).then(() => {
-          if (!closed) device.value = { tag: info.locale, country: info.country };
-        }),
-      () => {
-        if (!closed) device.value = { tag: 'en-US', country: null };
-      },
-    );
-    return () => {
-      closed = true;
-    };
-  }, [platform]);
+  const tv = useTvLocale(platform);
   // Read first: the gate paints again whenever its view changes.
   const view = gate.view.value;
-  const shown = device.value;
-  if (view === null || shown === null) return null;
-  const page = document.documentElement.lang;
-  return <GateScreen gate={gate} i18n={appI18n(resolveLocale(page === '' ? shown.tag : page, { country: shown.country }))} />;
+  if (view === null || tv === null) return null;
+  return <GateScreen gate={gate} i18n={pageI18n(tv)} />;
 }
