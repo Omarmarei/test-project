@@ -1,103 +1,104 @@
-# Lablo IPTV: relay leg 177 opening prompt (written by leg 176, 2026-11-28)
+# Lablo IPTV: relay leg 178 opening prompt (written by leg 177, 2026-11-28)
 
-You are leg 177 of relay run `iptv-20261101-214120`. The product, **Lablo**, is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It ships Arabic (RTL) and English, and launches in the GCC and North America.
+You are leg 178 of relay run `iptv-20261101-214120`. The product, **Lablo**, is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It ships Arabic (RTL) and English, and launches in the GCC and North America.
 
 **Phase 2 is under way.** [docs/PLAN-2.md](docs/PLAN-2.md) (Omar, 2026-11-28) builds **Lablo 1.1**:
 - a paid app: a 6-week trial from each TV's install, then a lock, with purchase in the launch build;
 - 14 new features;
 - Samsung 2020 and up;
-- the build retargeted to Chromium 68 (step 61: **done**).
+- the build retargeted to Chromium 68 (step 61: done).
 
 **v1** is git tag `v1` at `daa8d58`: never move or delete it. A built copy is in `D:/Claude Code PlayGround/Lablo-v1/`. RELAY.md's "Phase 2: Omar's decisions" (above the steps) holds his nine decisions. Phases 11–19 hold steps 60–86.
 
 ## Status
-- **Legs 1–175** did steps 1–33, 35–40, 39s1–39s7, 43–45, 48–60 and 61a–61c. Detail of older steps is in `docs/relay-archive.md`: grep it, never read it whole. RELAY.md is about 195 KB: read the top, the "Standard done" block (phase 11), your step, and the last progress rows. Grep the rest.
-- **Leg 176 (this one) did step 61d, so step 61 is done.** PR #209 merged as `bd462c4` on green CI (8 pass, media path-skipped as designed). Tick commit `a507f8f`.
-  - **The Arabic catalog loads on demand as `ar.js`.** English stays in main.js: it is the source, the fallback and the first start's language.
-    - main.js on Tizen 470.6 → **420.8 KB** (79.2 KB free; the done line needed 30). webOS 456.9 → 407.0. ar.js is 50.9 KB of its 200 KB lazy budget. settings.js (153.4) and the workers are unchanged.
-  - **Refinement, decided and written into step 61d:** the pairing screen **stays in main.js**.
-    - It is only 10.7 KB minified: its 34.9 KB of source is mostly comments.
-    - Moving it needs a façade in main and a second loading screen on onboarding's and the live navigators.
-    - It is the next lever when main.js comes within 30 KB of its budget. Omar can ask for it as a step of its own.
-  - **The runtime** (`apps/tv/src/i18n/index.ts`):
-    - `createLanguages` and `loadLanguage` load a language's file once. A second caller waits for the same load. A failure, or a load past `LOAD_LIMIT_MS` (15 s), answers `en`. A failed file is asked for again next time; a file that arrives late is still kept.
-    - `appI18n` never paints a language whose catalog isn't in: it gives English in the same region instead (`englishTag`: `ar-SA` → `en-SA`).
-    - `hasLanguage` says whether a catalog is in. The registry lives in `loaded.ts`.
-    - packages/ui's `Catalogs.ar` is optional, with an English fallback per key.
-  - **Every root that sets `<html lang dir>` waits for its catalog**, behind its own spinner:
-    - LiveApp: a Settings switch keeps the old language painted until the file is in;
-    - OnboardingApp: always loads `ar`, because its first screen has both titles; a language whose catalog failed has its title left off;
-    - BackupStartApp: always loads `ar`, because "Welcome back" uses the restored language;
-    - GateApp, GalleryApp (both languages) and GuideGalleryApp.
-  - **Build:** `APP_LAZY` is now `{ files: [{ file, only }] }`: settings.js (settings/, legal.ts) and ar.js (i18n/ar.ts). `lazyProblems` compares the files as a set and flags a module found in main.js or in another lazy file. So **62a's "APP_LAZY takes more than one file" is done**: `bundle.test.ts` loads two lazy files at once.
-  - **Docs:** ADR-011 "Catalogs on demand", ADR-014 "Several lazy files", tv-build.md, architecture.md §4 item 9. Steps 62a and 84a note what 61d did.
-- **You do step 62a: the alert host** (its lazy-file part is done). Then 62b (the `extras` worker).
+- **Legs 1–176** did steps 1–33, 35–40, 39s1–39s7, 43–45, 48–61. Detail of older steps is in `docs/relay-archive.md`: grep it, never read it whole. RELAY.md is about 200 KB: read the top, the "Standard done" block (phase 11), your step, and the last progress rows. Grep the rest.
+- **Leg 177 (this one) did step 62a, the alert host.** PR #210 merged as `210c43d` on green CI (8 pass, media path-skipped as designed). Tick commit `006c7c5`.
+  - **What it is** (`apps/tv/src/alerts/`; architecture.md "Built in step 62a"): a card over every screen and the player, on its own root just before the gate's, `z-index` 25.
+    - **The queue:** `ALERT_PRIORITY` high 2 (69e's pause and mute), normal 1 (reminders), low 0; then the oldest. A higher one takes the screen at once; the covered one waits unanswered. An id queued again takes its place.
+    - **Answers** (a promise): a button's id, `timeout` (its `until`, wall clock), `closed` (the feature's `close()`) or `replaced`.
+    - **Keys:** a window capture listener takes every key while one shows, as the gate's does. LEFT/RIGHT (mirrored in Arabic), OK answers the focused button, BACK the last. A key on it is the viewer's activity (main.tsx's `alertKey`: `live.activity()` and `player.activity()`).
+    - **The gate first:** no alert shows while the gate shows a view.
+    - **Screen reader:** the root is an always-present `aria-live="assertive"` region the card goes into (S11's Voice Guide evidence). A ticking countdown must stay out of it (69e).
+    - **Words:** `text(i18n)` is asked at each paint in the language on screen. The gate and the alerts share the TV-locale wait (`apps/tv/src/i18n/tv-locale.ts`: `useTvLocale`, `pageI18n`).
+    - **How a feature uses it (68b, 69e):** main.tsx's `alerts.show({ id, priority, actions: ['watch', 'dismiss'], text: (i18n) => ({ title, message, labels }), until })` returns `{ answer, close }`. Pass a `show` callback into the feature's state module.
+    - **Test hook:** `__LABLO_TEST__.alert({ id, priority, title, message, actions, until })`, words as `{ en, ar }`. `e2e/alerts.ts` has the helpers (`pushAlert`, `expectAnswer`, `expectShown`, `REMINDER`).
+  - **Sizes:** main.js Tizen 420.8 → 425.6 KB, webOS 407.0 → 411.9. settings.js 153.4, ar.js 50.9 and the workers are unchanged.
+- **You do step 62b: the `extras` worker.** Then step 63 (setup-funnel telemetry).
 
 ## Read first
-1. **RELAY.md:** "Phase 2: Omar's decisions"; the "Standard done" block at the top of phase 11; **step 62**, its "Refine first against" list and **62a**; the last progress row (leg 176).
-2. **docs/PLAN-2.md:** the features that will use the alert host. Grep "alert".
-3. **The code 62 names:**
-   - `apps/tv/src/gate/gate-state.ts` and `main.tsx:980-982`: the gate's own root, the pattern for a root over every screen;
-   - `apps/tv/src/player/watch-guard.ts`: "Still watching?", a card over the player;
-   - `apps/tv/src/live/live-state.ts:1099`: the minute tick;
-   - `apps/tv/src/data/workers.ts`;
+1. **RELAY.md:**
+   - "Phase 2: Omar's decisions";
+   - the "Standard done" block at the top of phase 11;
+   - **step 62** and **62b**;
+   - step 68 (68c's `scanGuide`) and step 69 (69a's prayer maths): what the worker will later run;
+   - the last progress row (leg 177).
+2. **docs/PLAN-2.md:** §6.0 (the extras worker), §6.7 (the scan) and §6.8.
+3. **The code:**
+   - `apps/tv/src/data/workers.ts`: how the app makes its workers;
+   - `packages/data/src/query.worker.ts` and its client: the persistent worker with typed RPC to copy;
+   - `packages/data/src/epg-store.ts` and `schema.ts`: `epg_meta` and the guide's generations;
+   - how the query worker hears of a new guide generation today (the data engine's reload after an ingest);
+   - `tools/build/src/bundle.ts` (the worker entries, `WORKER_PREFIX`) and `budgets.ts` (150 KB per worker);
+   - `tools/bench/` (`bench.ts`, `src/suites.ts`) and `test/epg-declared-300mb.media.test.ts` (`LABLO_SLOWDOWN`, calibrations);
    - ADR-014.
-4. **Memory:** iptv-ui-test-gotchas, iptv-text-fit-check, iptv-tv-bundle-polyfills, iptv-store-build-test-copy, iptv-size-talk-feedback.
+4. **Memory:** iptv-data-layer-test-gotchas, iptv-bench-measurement, timing-budgets-calibrated, iptv-tv-bundle-polyfills, iptv-zod-protocol-gotchas, iptv-v8-substring-retention, mutation-script-windows.
 
 ## Next steps, in order
 1. **Check the state.**
    - `git -C "<wt>" status` is clean.
-   - `git log --oneline -3` shows this handover's commit on top of `a507f8f` (tick 61d) and `bd462c4` (PR #209's merge).
-   - origin/main is `bd462c4`, with no open PR.
+   - `git log --oneline -3` shows this handover's commit on top of `006c7c5` (tick 62a) and `210c43d` (PR #210's merge).
+   - origin/main is `210c43d`, with no open PR.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
-2. **Step 62a, refine first** (write it into the step):
-   - where the alert root mounts (beside the gate's root, or one root for both?);
-   - how it takes keys over any navigator, the player's included (the gate takes every key while it shows);
-   - the queue's priorities, and what happens when the gate and an alert both want the screen;
-   - the screen reader (how the player's cards and the gate speak today);
-   - en/ar text, and the text-fit check for the card at both text sizes.
+2. **Step 62b, refine first** (write it into the step):
+   - the worker's shape: persistent, typed RPC like the query worker; its build entry and its own 150 KB budget line in `build:tv`'s log;
+   - reading the guide stores read-only: the current generation from `epg_meta`, read again after a guide refresh (find how that news reaches the query worker today and reuse it);
+   - "after the first paint": where main.tsx starts it (the config schedule starts after the start screen paints: the same place?);
+   - what 62b itself scans for the bench: 68c builds `scanGuide(terms)`, so decide the plumbing's stand-in (for example, one full pass over every programme title of the current generation, in chunks);
+   - the bench: a `tools/bench` suite at the scale fixture (668k programmes), on the desktop and under `LABLO_SLOWDOWN`;
+   - worker-only npm deps need `apps/tv/vite.config.ts` `optimizeDeps.include`; a new package needs `test/ci-changes.test.ts`.
 3. **Build** under "Standard done":
-   - write the failing tests first;
-   - run mutation by hand, with the list written first;
-   - run e2e in en and ar (an alert over live, the guide and the player), plus the text-fit check;
-   - run `pnpm build:tv` and record the sizes;
-   - run `pnpm verify:engines --self-test` if row or list CSS changes.
+   - write the failing tests first and see them fail;
+   - run mutation by hand, with the list written first (memory mutation-script-windows: no outer `timeout`);
+   - no UI, so e2e runs once in full (the start path changes) plus `e2e/tv-bundle.spec.ts`;
+   - run `pnpm build:tv` and record the worker's size;
+   - put the bench numbers in the progress row.
 4. **CI and merge:**
-   - Run a secrets scan of `bd462c4..HEAD`.
+   - Run a secrets scan of `210c43d..HEAD`.
    - Make the repo public, wait about 30 s, then push.
    - Run `gh pr create`, wait about 20 s, then start one background watcher.
    - Merge on green (a merge commit, branch kept), and make the repo private again at once.
-   - Fetch, run `git merge --ff-only origin/main`, then tick 62a, add the progress row and commit.
-5. **Write leg 178's handover** for 62b.
+   - Fetch, run `git merge --ff-only origin/main`, then tick 62b (and step 62), add the progress row and commit.
+5. **Write leg 179's handover** for step 63 (setup-funnel telemetry, 63a the event).
 
 ## Git state to expect
-- **The worktree:** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. Pushed: origin/main `bd462c4`, then `a507f8f` (tick 61d), then this handover's commit.
+- **The worktree:** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. Pushed: origin/main `210c43d`, then `006c7c5` (tick 62a), then this handover's commit.
 - **The main checkout** (`D:/Claude Code PlayGround/IPTV`) is far behind and untouched.
 - **Nothing is in production:** no deploy and no migration. The dev database is at `20261123160000_pair_purpose`.
-- **The relay run:** session 176 of cap 400.
+- **The relay run:** session 177 of cap 400.
 - **Gitignored but present:**
   - `node_modules`, `apps/web/.env`;
-  - `dist/`: leg 176's clean build, with ar.js;
+  - `dist/`: leg 177's clean build;
   - `.cache/fixtures`, `.cache/media`, `.cache/engines`;
-  - `artifacts/`: the 21L tools, `artifacts/engines/` (leg 176's run), `artifacts/probe61c/`.
+  - `artifacts/`: the 21L tools, `artifacts/engines/`, `artifacts/probe61c/`, `artifacts/screenshots/` (leg 177's alert and text-fit shots).
 - **The Samsung's raw lab logs** are at `D:/tmp/lablo-samsung/artifacts/lab-logs/`, outside the repo. Its scripts hold the TV's address: never copy them in.
-- Nothing is running: no mock, inspector, soak or watcher. The `lablo-web-postgres-1` container is the web app's dev database, not a leftover.
+- Nothing is running: no mock, inspector, soak, watcher or vitest. The `lablo-web-postgres-1` container is the web app's dev database, not a leftover.
 
 ## Verified vs not
-- **Verified (leg 176):**
-  - PR #209's CI on a public run: engines chrome68 9m14s, e2e 9–10 min, unit 3m, lint 1m46s, web 3m18s.
+- **Verified (leg 177):**
+  - PR #210's CI on a public run: engines chrome68 9m27s, e2e 9m20s and 10m34s, throttled 1m44s, unit 3m02s, lint 1m26s, web 3m26s.
   - Locally:
     - lint and typecheck;
-    - `pnpm test`: 9,692 passed, no timeouts;
-    - `build:tv`: sizes as above; the `.ipk` lists ar.js;
-    - full e2e: 263 passed in 11.8 min, en and ar, text-fit included;
-    - the new tv-bundle e2e: an Arabic TV's store build with and without ar.js, on both platforms;
-    - `verify:engines --self-test`: all 41 runs as expected on chrome68, 28 seeds caught;
-    - mutation: 22/22 killed (19 unit, 3 e2e).
+    - `pnpm test`: 9,715 passed (369 files), no timeouts;
+    - full e2e: 259 passed in 10.6 min;
+    - `e2e/alerts.spec.ts` 5: over live, the guide and the player in en and ar; the queue and `until`; the gate's notice first; a key on an alert restarts "Still watching?";
+    - text-fit with the card in en and ar at both sizes;
+    - mutation: 39/39 killed (34 unit, 5 e2e);
+    - `build:tv`: sizes as above.
 - **Not verified:**
-  - ar.js on the real TVs: the LG runs Chromium 79, the Samsung 69; only the 68 snapshot and desktop Chromium ran it;
-  - the Tizen `.wgt` holding ar.js: no Tizen CLI build ran (packageTizen packages the folder, as for settings.js);
-  - the 68-targeted build on the real TVs;
+  - an alert over AVPlay (Samsung) and over the LG's video plane: step 68g;
+  - LG Audio Guidance reading the card: step 86;
+  - ar.js and the 68-targeted build on the real TVs;
+  - the Tizen `.wgt` holding ar.js (no Tizen CLI build ran);
   - `AbortController`, `ResizeObserver` and `Intl.PluralRules` on the TVs themselves;
   - a 2026 Samsung's user agent;
   - Samsung Checkout's Partner question and LG's payment coverage;
@@ -107,28 +108,30 @@ You are leg 177 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 
 ## Gotchas and lessons (still true)
 **This leg:**
-- **vitest `setupFiles` share the test file's module instances.** `test/vitest-setup.ts` sets `LOADED.ar = AR`, and every test sees Arabic synchronously. A test that needs it missing does `delete LOADED.ar` and restores it in `afterEach`.
-- **The root tsconfig checks `test/` and `e2e/` without JSX.** Any module they import must not import `@lablo/ui`, not even `import type`: it resolves the ui index's `.tsx` files (TS6142). That is why `loaded.ts` imports only the catalogs.
-- **A new screen that paints text must `await loadLanguage(lang)` before `appI18n`.** Otherwise it silently shows English to Arabic viewers. Unit tests can't see this (the setup preloads Arabic); the Arabic e2e and text-fit runs can.
-- **Measure "is moving X worth it" with esbuild:** bundle the folder through a re-exporting entry inside it (`export * from …`), with everything outside it external, minified, target chrome68. Tree-shaking hides unused exports, so re-export them all. esbuild's output escapes non-ASCII, so measure catalogs in the real build. The script is in leg 176's job tmp (gone): the shape is in the step 61d refinement.
-- **e2e can start the store build on an Arabic TV** with `test.describe` + `test.use({ locale: 'ar-SA' })`: the TV adapters read `navigator.language`.
-- **Rollup names a lazy file after its entry module** (`import('./ar')` → `ar.js`). The first start always loads ar.js, because onboarding's first screen is bilingual.
+- **Never wrap a mutation script in an outer `timeout`.** It killed Python before its `finally`, and a mutant stayed in `alert-host.ts` until `git diff` showed it. Per mutant use `Popen` + `communicate(timeout)` and `taskkill /T /F` on a timeout. Give fake timers a runaway guard. After an odd run, `git diff` and end stray vitest/tinypool node processes (memory mutation-script-windows).
+- **A python patch string interprets `\n` and `\\`.** It put a real newline into a script line, and broke a JS string. Use Edit or Write for lines with backslashes (memory use-write-tool-for-doc-batches).
+- **`page.evaluate` awaits a returned promise.** Store an answer on `window` and poll it (`e2e/alerts.ts`).
+- **A root outside `#app` is invisible to `RemoteDriver.expectFocus`.** It keeps reading the screen under it: that proves the keys never reached it. Read the card's focus from its buttons' `data-state`.
+- **A mutant that the navigator already makes equivalent means dead code:** remove the line rather than keep it.
 
 **Older, still true:**
 - **Main-safe code at Chromium 68** (main.js, settings.js, ar.js; packages/player too):
   - **Avoid:** `JSON.stringify` (+4.9 KB), a `Uint8Array` value (+5.2 KB), `flat`/`flatMap` (+3.2 KB), `Object.fromEntries` (+2.3 KB), and `at`, `replaceAll`, `matchAll`, `allSettled`, `hasOwn` (each a polyfill).
   - **Free:** `trim`, `.split(`, regex `.test`, `new RegExp`, `for…of`, spreads, destructuring, fragments, `finally`, `Object.values`/`entries`, `padStart`, `.sort(`.
   - Write ES2019, with UI text from the catalogs.
+  - Workers have their own core-js and budget, but the same target.
+- **vitest `setupFiles` share the test file's module instances.** `test/vitest-setup.ts` sets `LOADED.ar = AR`. A test that needs Arabic missing does `delete LOADED.ar` and restores it in `afterEach`.
+- **The root tsconfig checks `test/` and `e2e/` without JSX.** A module they import must not import `@lablo/ui`, not even `import type`.
+- **A new screen that paints text must `await loadLanguage(lang)` before `appI18n`.** Otherwise it shows English to Arabic viewers.
+- **Measure "is moving X worth it" with esbuild:** a re-exporting entry inside the folder, everything outside it external, minified, target chrome68.
 - **A bundle probe entry must live under `apps/tv`.** Delete it after the run.
-- **Probing the real engine:** use `artifacts/probe61c/run.ts`. Measure layout rather than trust `CSS.supports`: 68 says flex `gap` is supported, and the layout ignores it.
+- **Probing the real engine:** use `artifacts/probe61c/run.ts`. Measure layout rather than trust `CSS.supports`.
 - **Comment-only Dockerfile edits are cheap:** the apt layer stays cached.
 - **Overlapping steps works:** build the next step uncommitted while CI runs (memory iptv-relay-overlap-ci).
-- **The Write tool decodes `\uXXXX` escapes into raw characters.** Use `String.fromCharCode` in generated pages. Heredocs mangle backslashes: write scripts with the Write tool.
+- **The Write tool decodes `\uXXXX` escapes into raw characters.** Use `String.fromCharCode` in generated pages.
 - **`cd` in a Bash call moves the session's directory.** Prefer `git -C` and absolute paths.
-- **Version data is in node_modules.** Check polyfills by `result.modules`.
-- **A mutation script and an engines run share the source tree.** Mutate only after the engines log shows `staged: …no-polyfills…`. **e2e on the dev server serves `apps/tv/src` live:** never mutate app sources while e2e runs. A store-build mutant needs a `build:tv` before the run and another after it.
+- **A mutation script and an engines run share the source tree.** **e2e on the dev server serves `apps/tv/src` live:** never mutate app sources while e2e runs. A store-build mutant needs a `build:tv` before the run and another after it.
 - **The full `pnpm test` can time out 30 s tests under load.** Rerun those files alone before blaming a change.
-- **No mutation tool in the repo:** a throwaway Python script applies each mutant, runs the named tests, and restores the file in a `finally`.
 
 **Driving the TVs:**
 - **`performance.memory` is a coarse bucket on the TVs.** For the exact heap, use `node artifacts/21L-tools/heap.mjs 9998 --gc`. Only one inspector client at a time.
@@ -140,16 +143,16 @@ You are leg 177 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 **Build and CSS:**
 - **Component CSS can blind the old-engine seeds.** After a change to VirtualList, ListRow or row heights, run `pnpm verify:engines --self-test` before CI.
 - **Budgets now:**
-  - Tizen main.js 420.8 of 500 KB;
+  - Tizen main.js 425.6 of 500 KB;
   - settings.js 153.4 of 200;
   - ar.js 50.9 of 200;
-  - query worker 108.6 of 150.
-- **A new lazy file needs its line in `APP_LAZY`:** the file name and the modules only it may hold.
+  - workers: query 108.6, pair 106.9, backup 103.7, config 102.1, ingest 101.7, epg 79.7, telemetry 44.3 (each of 150).
+- **A new lazy file needs its line in `APP_LAZY`.**
 - **e2e and test limits:** e2e can't import a module that imports CSS. Never set ms budgets from this PC.
 - **CI scope:** a new package under `packages/` fails `test/ci-changes.test.ts` until it is listed. A `.github/` change runs every job; `packages/player/src/` runs the media job.
 
 **CI and GitHub:**
-- **Visibility:** the repo is PRIVATE except during CI. Make it public before a push, rerun or PR create, wait about 30 s, and make it private right after. CI runs on pull requests only.
+- **Visibility:** the repo is PRIVATE except during CI. Make it public before a push to an open PR, a rerun or a PR create, wait about 30 s, and make it private right after. CI runs on pull requests only.
 - **CI waits:**
   - Use one background watcher: `until gh pr checks N > file; grep -q -E "pass|fail" file && ! grep -q -E "pending|in_progress|queued" file; do read -t 45 < /dev/zero; done`.
   - Wait about 20 s after `gh pr create`.
@@ -158,7 +161,7 @@ You are leg 177 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 - **No branch protection on main.**
 
 **The shell on this PC:**
-- Heavy work one at a time; `--workers=2` for e2e; check free memory first (8.3 GB free this leg).
+- Heavy work one at a time; `--workers=2` for e2e; check free memory first (9.6 GB free this leg).
 - **Smart App Control:** before every pnpm or node tool command, run `export NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""`.
 - **Python:** `newline=""` and `python -X utf8`. No `jq` (use `gh --jq`). `rm` on a shell variable is refused. Foreground `sleep` is blocked: use `read -t N < /dev/zero`.
 
@@ -182,19 +185,26 @@ You are leg 177 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
   - back-to-back outages can outlast the ladder (Samsung).
 
 ## Checks for Omar
-1. **The Chromium 68 build and ar.js on the real TVs:** install today's main on the LG and the Samsung. Open live, the guide, Settings and the player once. Switch to Arabic in Settings. A leg does it when a TV answers by itself.
-2. **Press these keys for 61d** (`pnpm dev` or a TV):
+1. **The alert host (62a)**, in `pnpm dev` on the live screen, in the browser console:
+   - run `__LABLO_TEST__.alert({id:'a', title:{en:'Starting in 1 minute', ar:'…'}, message:{en:'The news starts soon.', ar:'…'}, actions:[{id:'watch',label:{en:'Watch',ar:'…'}},{id:'dismiss',label:{en:'Dismiss',ar:'…'}}]}).then(console.log)`;
+   - Up and Down do nothing; Right moves to Dismiss; OK logs `dismiss`;
+   - with `?locale=ar-SA`, Left moves to the second button;
+   - over the guide (G), Back logs `dismiss` and the guide stays;
+   - over a playing channel, CH+ doesn't zap.
+   - The full command, with the Arabic words, is in leg 177's progress row.
+2. **The Chromium 68 build and ar.js on the real TVs:** install today's main on the LG and the Samsung. Open live, the guide, Settings and the player once. Switch to Arabic in Settings. A leg does it when a TV answers by itself.
+3. **Press these keys for 61d** (`pnpm dev` or a TV):
    - start with `?locale=ar-SA` on a fresh profile: onboarding is in Arabic, with both titles;
    - in Settings › Language, pick العربية: one switch, no flash of English;
    - relaunch: the live screen opens in Arabic.
-3. **On the LG, after step 59:** the full 2 h soak under `live-outages-hls-404`, and once with both containers working.
-4. **On the Samsung:**
+4. **On the LG, after step 59:** the full 2 h soak under `live-outages-hls-404`, and once with both containers working.
+5. **On the Samsung:**
    - 39s7's inflow rule;
    - step 21's 50 zaps and 2 h soak;
    - step 58's Larger text and key icons.
-5. **Audio Guidance** on an LG that offers it (part of step 86).
-6. **The store pack and beta kit:** skim `docs/store/README.md` and `docs/store/beta.md`. The Arabic texts need a native read.
-7. **Release:** `pnpm release:check --no-build`.
+6. **Audio Guidance** on an LG that offers it (part of step 86): it should read the alert card too.
+7. **The store pack and beta kit:** skim `docs/store/README.md` and `docs/store/beta.md`. The Arabic texts need a native read.
+8. **Release:** `pnpm release:check --no-build`.
 
 ## Carry-forward reminders for Omar (repeat in each handover until he confirms)
 - **Secrets: rotate the lionz IPTV provider password** (pasted 2026-11-25; never in the repo).
@@ -212,4 +222,4 @@ You are leg 177 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 - **Sixty CLAUDE.md gaps wait for his word:**
   - 1–28: `git show d05d5fd:HANDOVER.md`; 29–47: `5fffb27`; 48–54: `081c1ee`; 55: `e85772d`; 56: `6235456`; 57: `b54b260`.
   - 58–60: `pnpm verify` runs in five parts in CI; the budget line omits lazy files (200 KB); `pnpm release:check` is missing from the commands table.
-  - Candidates: 61, the repo's visibility rule; 62, the text-fit check as the gate for any new screen or row; 63, row or list CSS changes run `pnpm verify:engines --self-test` before CI; 64, a screen that paints text awaits `loadLanguage` first (step 61d).
+  - Candidates: 61, the repo's visibility rule; 62, the text-fit check as the gate for any new screen or row; 63, row or list CSS changes run `pnpm verify:engines --self-test` before CI; 64, a screen that paints text awaits `loadLanguage` first (step 61d); 65, a new overlay root over the app waits while the gate shows and goes into the text-fit walk (step 62a).
