@@ -140,6 +140,11 @@ export { Fnv1a, NetworkError, decodeUtf8, fetchTransport, tapBytes } from './byt
 export type { GunzipMode } from './gunzip';
 export { GzipError, MaybeGunzip, hasNativeGunzip } from './gunzip';
 
+// The extras worker (RELAY step 62b): its service and the walk over the guides.
+export type { ExtrasServiceOptions, GuideScanCount, GuideScanRequest, GuideScanResult } from './extras-service';
+export { ExtrasService } from './extras-service';
+export type { GuideFound, GuideVisit, WalkOptions, WalkResult } from './guide-scan';
+export { GuideScanError, MAX_PASSES, SCAN_CHUNK, walkGuides } from './guide-scan';
 export type { Clock, DutyCycle, ThrottleOptions, ThrottleStats } from './throttle';
 export { BUSY_MAX_MS, BUSY_POLL_MS, LOW_TIER_DUTY, REAL_CLOCK, Throttle, YIELD_EVERY_MS } from './throttle';
 
@@ -299,5 +304,5 @@ export { IngestService } from './ingest-service';
 export type { EpgEvents, EpgRunRequest, EpgServiceOptions } from './epg-service';
 export { EpgService } from './epg-service';
 
-export type { BackupClient, BackupHandlers, ConfigClient, ConfigHandlers, DataClient, EpgClient, EpgHandlers, IngestClient, IngestHandlers, PairClient, PairHandlers, QueryHandlers, TelemetryClient, TelemetryHandlers } from './client';
-export { createBackupClient, createConfigClient, createDataClient, createEpgClient, createIngestClient, createPairClient, createTelemetryClient } from './client';
+export type { BackupClient, BackupHandlers, ConfigClient, ConfigHandlers, DataClient, EpgClient, EpgHandlers, ExtrasClient, ExtrasHandlers, IngestClient, IngestHandlers, PairClient, PairHandlers, QueryHandlers, TelemetryClient, TelemetryHandlers } from './client';
+export { createBackupClient, createConfigClient, createDataClient, createEpgClient, createExtrasClient, createIngestClient, createPairClient, createTelemetryClient } from './client';

@@ -60,7 +60,19 @@ interface Window {
     sendTelemetry(): Promise<{ readonly state: string; readonly [field: string]: unknown } | null>;
     /** An alert through the alert host (step 62a), resolving with its answer: a button's id, `timeout`, `closed` or `replaced` (`null`: no host). */
     alert(alert: LabloTestAlert): Promise<string | null>;
+    /** A guide scan through the extras worker (step 62b), resolving with its counts (`null`: no engine). */
+    scanGuides(query: string): Promise<LabloGuideScan | null>;
   };
+}
+
+/** A guide scan's counts (RELAY step 62b, `GuideScanView` in src/test-hook.ts): no guide's id. */
+interface LabloGuideScan {
+  /** Guides read whole. */
+  readonly guides: number;
+  readonly buckets: number;
+  readonly programmes: number;
+  readonly matched: number;
+  readonly restarts: number;
 }
 
 interface Window {

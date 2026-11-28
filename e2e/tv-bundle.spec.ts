@@ -159,7 +159,7 @@ for (const platform of ['tizen', 'webos'] as const) {
 }
 
 for (const platform of ['tizen', 'webos'] as const) {
-  test(`the store ${platform} bundle has no developer screens: ?screen= starts it as a TV does (step 35b)`, async ({ page }) => {
+  test(`the store ${platform} bundle has no developer screens: ?screen= starts it as a TV does (step 35b), and its extras worker answers (step 62b)`, async ({ page }) => {
     const index = path.join(DIST, platform, 'index.html');
     expect(existsSync(index), `${index} is missing: run pnpm build:tv before pnpm e2e`).toBe(true);
     const errors: string[] = [];
@@ -171,6 +171,9 @@ for (const platform of ['tizen', 'webos'] as const) {
       await expect(page.getByTestId('hello')).toHaveCount(0);
       await expect(page.getByTestId('gallery')).toHaveCount(0);
     }
+    // The extras worker (step 62b), inlined as a Blob worker and started after the first paint,
+    // answers from file:// (a fresh install: no guide yet).
+    expect(await page.evaluate(() => window.__LABLO_TEST__!.scanGuides('news'))).toEqual({ guides: 0, buckets: 0, programmes: 0, matched: 0, restarts: 0 });
     // Their styles are the test copy's only: the gallery's (gallery.css) and the hello screen's (dev-screens.css).
     for (const rule of ['.gallery {', '.hello {', '.focus__grid {']) {
       expect(readFileSync(path.join(DIST, platform, 'app.css'), 'utf8')).not.toContain(rule);
