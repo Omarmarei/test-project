@@ -1,6 +1,8 @@
 #!/bin/sh
 # Starts the Chromium snapshot mounted at /engine.zip under Xvfb, with DevTools on port 9223.
-# Chromium 53/56 have no usable headless mode, so they run headed on a virtual 1920x1080 screen.
+# The engine runs headed on a virtual 1920x1080 screen, as a TV draws. Chromium 53/56 (until RELAY
+# step 61b) had no usable headless mode; 68's is the old headless shell, not the browser the TVs
+# run, and the walks, the kiosk screen and the screenshots are built on the headed one.
 set -eu
 
 mkdir -p /opt/engine

@@ -1,5 +1,7 @@
 /**
- * The old Chromium engines the TV build must run on (docs/PLAN.md §3, ADR-003).
+ * The old Chromium engine the TV build must run on (docs/PLAN.md §3, ADR-003): Chromium 68, the
+ * oldest supported TV's (ADR-012, ADR-015). Chromium 53 (LG webOS 4) and 56 (Samsung Tizen 4) ran
+ * here until RELAY step 61b; the build targets 68 since step 61a and fails on them by design.
  *
  * Each entry is a Linux x64 snapshot from the public `chromium-browser-snapshots` bucket. The
  * position is the closest snapshot just below the milestone's branch point, so the build still
@@ -7,7 +9,7 @@
  * The CI cache key hashes this file: changing an engine re-downloads it.
  */
 export interface Engine {
-  /** Short id, used on the command line (`--engine chrome53`) and in reports. */
+  /** Short id, used on the command line (`--engine chrome68`) and in reports. */
   readonly id: string;
   /** The Chromium major version the snapshot must report. */
   readonly major: number;
@@ -20,22 +22,6 @@ export interface Engine {
 }
 
 export const ENGINES: readonly Engine[] = [
-  {
-    id: 'chrome53',
-    major: 53,
-    position: 403380, // M53 branch point 403382
-    sha256: '898c9414f2606725121165e023a990a7118ddba56eefa6038d108d8534882080',
-    bytes: 84_634_905,
-    tvs: 'LG webOS 4.x (2018)',
-  },
-  {
-    id: 'chrome56',
-    major: 56,
-    position: 433042, // M56 branch point 433059
-    sha256: '4fcdb16eb22f59340eea65e90dc4c18d925db8504d38ecc73bcc2a906179381a',
-    bytes: 87_066_332,
-    tvs: 'Samsung Tizen 4.0 (2018)',
-  },
   {
     id: 'chrome68',
     major: 68,
@@ -50,15 +36,15 @@ export const ENGINES: readonly Engine[] = [
  * Chromium switches that model the TV runtime around a packaged app. The TV app runtimes
  * (webOS WAM, Tizen WRT) load the app from file:// with file-URL access granted. Desktop
  * Chromium does not, and then denies IndexedDB inside a Blob worker (its origin is opaque) on
- * 53, 56 and 68 alike, while main-thread IndexedDB works (probe of 2026-11-02). Without this
- * switch the harness would test a desktop policy instead of the TV's. Spike S1 confirms
+ * 68 (and did on 53 and 56 alike), while main-thread IndexedDB works (probe of 2026-11-02).
+ * Without this switch the harness would test a desktop policy instead of the TV's. Spike S1 confirms
  * IndexedDB inside a Blob worker on the real TVs; see docs/runbooks/old-engines.md.
  */
 export const TV_RUNTIME_FLAGS: readonly string[] = ['--allow-file-access-from-files'];
 
 /**
  * The app owns the whole 1920x1080 screen, as on a TV, so layout and screenshots see the full
- * canvas (step 11c). Without these the headed window kept 974 px of 1080 on Chromium 53:
+ * canvas (step 11c). Without these the headed window kept 974 px of 1080 (Chromium 53 to 68):
  * `--kiosk` drops the tab strip and toolbar, and `--test-type` (as chromedriver passes it) the
  * 39 px "unsupported command-line flag: --no-sandbox" bar. A CDP viewport override instead
  * would let the page lay out at 1080 px, but the old engines' screenshots would still be cut.

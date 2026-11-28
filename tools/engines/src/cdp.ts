@@ -2,9 +2,9 @@
  * A minimal Chrome DevTools Protocol client over Node's built-in WebSocket.
  *
  * Playwright and current Puppeteer need a recent protocol, and Puppeteer 1.x starts at
- * Chromium 66, so neither reaches Chromium 53. The harness only needs a handful of methods that
- * exist in every engine it drives: Page.navigate, Runtime.evaluate, Input.dispatchKeyEvent and
- * the Runtime.exceptionThrown event.
+ * Chromium 66, so neither reached Chromium 53 (the harness's oldest engine until RELAY step
+ * 61b). The harness only needs a handful of methods that exist in every engine it drives:
+ * Page.navigate, Runtime.evaluate, Input.dispatchKeyEvent and the Runtime.exceptionThrown event.
  */
 
 interface Pending {

@@ -1,7 +1,7 @@
 /**
  * The backup code on the old engines (RELAY step 32d3d): a TV with no device ID backs up under its
  * backup code, is wiped, and gets its sources back by typing the code at the first start, in
- * Chromium 53, 56 and 68.
+ * Chromium 68.
  *
  * **The plain Tizen build** (`<variant>/tizen`): an engine has no `webapis`, so the build reads no
  * device ID, which is a TV after "Not now" (and the restore walk of the platform the wipe walk,
@@ -22,7 +22,7 @@
  *    found" (`GET 404`), the focus back on the field; the edit again, Backspace until the field is
  *    empty, the real code typed in lower case in groups of four with spaces (drawn upper case, in
  *    groups), Enter (a screenshot), OK on "Restore";
- * 4. "Opening your backup…" seen or skipped (scrypt is about a second on 53), the app starts
+ * 4. "Opening your backup…" seen or skipped (scrypt took about a second on 53, 0.1 s on 68), the app starts
  *    again (`?restored=1`): "Welcome back" in the walk's language with one source (a screenshot),
  *    then the live screen by itself, its rows filled, as the fixture says (a screenshot);
  * 5. the profile read back holds the phone's source, the walk's language and `consent: false`;

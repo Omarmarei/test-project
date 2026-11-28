@@ -163,13 +163,13 @@ jobs:
 
   # Old-engine harness (RELAY steps 2b and 11c, docs/runbooks/old-engines.md): the built TV
   # apps in the Chromium 68 snapshot under Docker, the hello screen and the component
-  # gallery, plus the self-test that seeded ES2018/ES2020 syntax, a build without polyfills and
-  # two seeded CSS breakages are caught. Separate job so `verify` stays fast.
+  # gallery, plus the self-test that seeded ES2020 syntax, a build without polyfills and the seeded
+  # breakages (CSS, the walks, pairing, backup, the lab, the vectors) are caught. Separate job so
+  # `verify` stays fast.
   # One job per engine (RELAY step 40ci). Since step 61a the build targets Chromium 68 (the oldest
-  # supported TV, ADR-012 and ADR-015), so the Chromium 53 and 56 jobs are gone: a 68-targeted
-  # build fails there by design. Each job runs its engine's seeded variants too (--self-test):
-  # whether a seed must fail depends on the engine (mustPass). A flaky run reruns alone
-  # (`gh run rerun --failed`).
+  # supported TV, ADR-012 and ADR-015), and since step 61b the harness has no other engine (53 and
+  # 56 fail a 68-targeted build by design). The one-engine matrix keeps the check's name and the
+  # snapshot's cache key. A flaky run reruns with `gh run rerun --failed`.
   engines:
     needs: changes
     if: needs.changes.outputs.engines == 'true'
@@ -177,8 +177,8 @@ jobs:
     # The engines run inside a pinned Debian 9 container, so the host image barely matters;
     # pinned anyway (ubuntu-latest moves to 26.04).
     runs-on: ubuntu-24.04
-    # On PR #180's run (step 40ci): Chromium 53 took 8 min, 56 9.3 and 68 6.3, with their seeds;
-    # set up and build:tv add about 2.5.
+    # Chromium 68 with its seeds: 9m19s on PR #206's run (step 61a), set up and build:tv included
+    # (on PR #180's, step 40ci: 53 took 8 min, 56 9.3 and 68 6.3, plus about 2.5 for both).
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -196,8 +196,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # The job's pinned Chromium snapshot (about 95 MB of the three's 280; the harness downloads
-      # only the engines it runs); the key changes when an engine changes.
+      # The job's pinned Chromium snapshot (about 105 MB; the harness downloads only the engines it
+      # runs); the key changes when an engine changes.
       - name: Cache the Chromium snapshot
         uses: actions/cache@v6
         with:

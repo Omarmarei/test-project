@@ -11,6 +11,9 @@
 # HarfBuzz 1.4 / Pango 1.40 match, and it still has GTK 2 + GConf (53/56) and GTK 3 (68).
 # Stretch is end-of-life, so packages come from archive.debian.org (still signed; the Release
 # file's expiry date is the only check relaxed).
+# Since RELAY step 61b only Chromium 68 runs here, and it runs on stretch as it is. The apt line
+# below stays byte for byte (GTK 2 and GConf were for 53/56): a change to it re-downloads the
+# whole set from archive.debian.org, an hour-long local rebuild, for nothing the harness tests.
 FROM debian:stretch-slim@sha256:abaa313c7e1dfe16069a1a42fa254014780f165d4fd084844602edbe29915e70
 
 RUN echo 'deb http://archive.debian.org/debian stretch main' > /etc/apt/sources.list \

@@ -3,7 +3,7 @@
  * `pnpm build:tv` through the TV pipeline) runs @lablo/crypto's shared vectors in the page and
  * in a Blob worker. Each engine must give every check the answer Node gives, under the same
  * names, so the TV's crypto path (tweetnacl and @noble/hashes through Babel and core-js) is
- * held to OpenSSL's answers on Chromium 53, 56 and 68. The self-test runs a page with one
+ * held to OpenSSL's answers on Chromium 68. The self-test runs a page with one
  * vector changed, which must fail. Since step 32b a third run, in a worker of its own, keeps the
  * backup's master key and code in a real IndexedDB (`@lablo/data/check-backup`), and since step
  * 32c1 sends a profile to the backup API in memory and restores it after a wipe: its checks must
@@ -77,7 +77,7 @@ export interface VectorsRun {
   readonly durationMs: number;
 }
 
-/** ES5: the probe runs in Chromium 53. */
+/** ES5: the probe runs in the engine as written, untranspiled. */
 export const VECTORS_STATE_EXPRESSION = `(function () {
   return JSON.stringify({
     href: location.href,

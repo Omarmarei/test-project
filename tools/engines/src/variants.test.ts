@@ -4,6 +4,8 @@ import path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { parse } from 'acorn';
 import { describe, expect, it } from 'vitest';
+import { ENGINES } from './engines';
+import type { Variant } from './variants';
 import {
   APP_SCREENS,
   APP_VARIANT,
@@ -159,12 +161,25 @@ function fakeDist(devScreens = false): string {
 describe('seeded variants', () => {
   it.each(SEEDS)('$id uses exactly ES$ecmaVersion syntax, which an engine older than its minChrome refuses', (seed) => {
     expect(parses(seed.code, seed.ecmaVersion)).toBe(true);
-    expect(parses(seed.code, (seed.ecmaVersion - 1) as 2017 | 2019)).toBe(false);
+    expect(parses(seed.code, (seed.ecmaVersion - 1) as 2019)).toBe(false);
     expect(parses(seed.code, 2016)).toBe(false);
   });
 
-  it('includes an ES2018 seed (the RELAY step 2b requirement)', () => {
-    expect(SEEDS.some((seed) => seed.ecmaVersion === 2018)).toBe(true);
+  it('seeds the first edition past the build gate, ES2020 (the gate is ES2019 since step 61a)', () => {
+    expect(SEEDS.map((seed) => seed.ecmaVersion)).toContain(2020);
+    // An ES2018 or ES2019 seed would pass on Chromium 68: step 61b dropped the ES2018 one.
+    for (const seed of SEEDS) expect(seed.ecmaVersion).toBeGreaterThan(2019);
+  });
+
+  it('has every seeded variant fail on at least one engine the harness runs, or it proves nothing (step 61b)', () => {
+    const seeded: readonly Variant[] = [...SEEDS, ...CSS_SEEDS, ...WALK_SEEDS, ...PAIR_SEEDS, ...BACKUP_SEEDS, NO_POLYFILLS_VARIANT];
+    const passingEverywhere = seeded.filter((variant) => ENGINES.every((engine) => mustPass(variant, engine.major))).map((variant) => variant.id);
+    expect(passingEverywhere).toEqual([]);
+    // The ES2018 seed (minChrome 60) was such a case: it passes on 68, the only engine left.
+    const es2018: Variant = { id: 'seed-es2018-object-spread', description: '', minChrome: 60, screens: SYNTAX_SEED_SCREENS };
+    expect(ENGINES.every((engine) => mustPass(es2018, engine.major))).toBe(true);
+    // The real builds pass on every engine.
+    for (const variant of [APP_VARIANT, DEV_VARIANT]) expect(ENGINES.every((engine) => mustPass(variant, engine.major))).toBe(true);
   });
 
   it('prepends the seed to the bundle', () => {
@@ -172,12 +187,10 @@ describe('seeded variants', () => {
   });
 
   it('expects failures exactly below each variant\'s minimum engine', () => {
-    expect(mustPass(APP_VARIANT, 53)).toBe(true);
-    const spread = SEEDS.find((seed) => seed.id === 'seed-es2018-object-spread')!;
-    expect([53, 56, 68].map((major) => mustPass(spread, major))).toEqual([false, false, true]);
+    expect(mustPass(APP_VARIANT, 68)).toBe(true);
     const chaining = SEEDS.find((seed) => seed.id === 'seed-es2020-optional-chaining')!;
-    expect([53, 56, 68].map((major) => mustPass(chaining, major))).toEqual([false, false, false]);
-    expect([53, 56, 68].map((major) => mustPass(NO_POLYFILLS_VARIANT, major))).toEqual([false, false, false]);
+    expect([68, 79, 80].map((major) => mustPass(chaining, major))).toEqual([false, false, true]);
+    expect([68, 70, 71].map((major) => mustPass(NO_POLYFILLS_VARIANT, major))).toEqual([false, false, true]);
   });
 
   it('stages the real builds and the seeded copies side by side', () => {
@@ -240,7 +253,7 @@ describe('the screens each variant runs', () => {
     expect(APP_VARIANT.screens).toEqual(STORE_SCREENS);
     expect(DEV_VARIANT.screens).toEqual(DEV_SCREENS);
     expect([APP_VARIANT.id, DEV_VARIANT.id]).toEqual(['app', 'dev']);
-    expect([53, 56, 68].map((major) => mustPass(DEV_VARIANT, major))).toEqual([true, true, true]);
+    expect([0, 68, 140].map((major) => mustPass(DEV_VARIANT, major))).toEqual([true, true, true]);
   });
 
   it('stages each variant from the build its screens are on, and refuses one on both kinds', () => {

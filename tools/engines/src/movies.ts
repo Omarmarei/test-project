@@ -1,7 +1,7 @@
 /**
  * The movies screen in an old engine (RELAY step 26b). The movies screen (apps/tv/src/movies,
  * step 26a) is the first screen of images, and its poster grid is the first row layout of
- * images without CSS Grid (Chromium 53 and 56 have none): `VirtualGrid` draws flexbox rows whose
+ * images without CSS Grid (Chromium 53 and 56 had none): `VirtualGrid` draws flexbox rows whose
  * gaps are margins, mirrored by postcss-rtlcss in Arabic. The onboarding walk (onboarding.ts)
  * opens it from the live screen's header by keys; these are the parts it uses there:
  * - `MOVIES_VIEW_FUNCTION`, plain ES5 for the walk's probe: the screen's category and count, the

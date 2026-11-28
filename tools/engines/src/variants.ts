@@ -5,13 +5,14 @@
  *
  * `--self-test` adds deliberately broken bundles to prove the harness catches what the TVs
  * would choke on, even if the build-time syntax gate (ES2019 since RELAY step 61a) were bypassed:
- * - a seeded ES2018 feature (object spread, Chromium 60+), prepended to the shipped main.js;
- * - a seeded ES2020 feature (optional chaining, Chromium 80+), which even Chromium 68 rejects;
- * - the real app built without core-js (`build-tv --unsafe-no-polyfills`): `Object.entries`
- *   (in the worker) is missing before Chromium 54, `padStart` before 57 and `queueMicrotask`
- *   (used by the app's dependencies) before 71, so it fails on every engine we run. Only on
- *   the hello screen: the gallery needs no polyfill at all, and passes without core-js on
- *   Chromium 53, 56 and 68 (step 11c, 2026-11-03), its Arabic phase included (step 12b).
+ * - a seeded ES2020 feature (optional chaining, Chromium 80+), the first edition past the gate,
+ *   prepended to the shipped main.js: Chromium 68 rejects it. (The ES2018 seed, object spread,
+ *   went in step 61b: 68 runs it, and the build itself ships native object spread since 61a.)
+ * - the real app built without core-js (`build-tv --unsafe-no-polyfills`): `queueMicrotask`
+ *   (used by the app's dependencies) and `globalThis` are missing before Chromium 71 and
+ *   `Object.fromEntries` before 73, so it fails on 68. Only on the hello screen: the gallery
+ *   needs no polyfill at all, and passed without core-js on Chromium 53, 56 and 68 (step 11c,
+ *   2026-11-03), its Arabic phase included (step 12b).
  * - two CSS seeds (step 11c), the real app with part of app.css taken out, caught by the
  *   gallery's layout checks on every engine: ListRow.css's rules (the channel rows lose their
  *   88 px height), and the gallery's title-safe padding (its components touch the edges).
@@ -25,7 +26,8 @@
  * - a grid guide seed (step 23e): app.css without the cells' `left: var(--x)` (and its mirror,
  *   `right`), caught by the walk's grid geometry on every engine, in both languages.
  * Each variant must fail on every engine older than `minChrome` and pass on the rest, on each
- * of its screens.
+ * of its screens. Each seeded variant must fail on at least one engine the harness runs
+ * (`variants.test.ts`), or it would prove nothing.
  */
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -65,8 +67,8 @@ export interface ScriptSeed extends Variant {
 }
 
 export interface Seed extends ScriptSeed {
-  /** The ECMAScript edition that introduced the seeded syntax (`code` uses only that). */
-  readonly ecmaVersion: 2018 | 2020;
+  /** The ECMAScript edition that introduced the seeded syntax (`code` uses only that): past the ES2019 gate. */
+  readonly ecmaVersion: 2020;
 }
 
 export const APP_VARIANT: Variant = { id: 'app', description: 'the store TV builds from pnpm build:tv (dist/tv)', minChrome: 0, screens: STORE_SCREENS };
@@ -86,14 +88,6 @@ export function variantDist(variant: Pick<Variant, 'id' | 'screens'>, distTv: st
 }
 
 export const SEEDS: readonly Seed[] = [
-  {
-    id: 'seed-es2018-object-spread',
-    description: 'ES2018 object spread prepended to main.js',
-    ecmaVersion: 2018,
-    minChrome: 60,
-    screens: SYNTAX_SEED_SCREENS,
-    code: 'var __labloSeed = { ...{ seeded: true } };',
-  },
   {
     id: 'seed-es2020-optional-chaining',
     description: 'ES2020 optional chaining prepended to main.js',
@@ -182,7 +176,7 @@ export const BACKUP_SEEDS: readonly ScriptSeed[] = [
 
 export const NO_POLYFILLS_VARIANT: Variant = {
   id: 'no-polyfills',
-  description: 'the app built without core-js (Object.entries needs Chromium 54, padStart 57, queueMicrotask 71)',
+  description: 'the app built without core-js (queueMicrotask and globalThis need Chromium 71, Object.fromEntries 73)',
   minChrome: 71,
   // The gallery needs no polyfill: without core-js it passes on every engine (step 11c).
   screens: ['hello'],

@@ -3,7 +3,7 @@ import type { ConfigResult } from '@lablo/data';
 /**
  * The hello screen's config rows (RELAY step 30c1): one config run with the build's request (and
  * `?api=`), then `blocked` for each `?check=<url>`. The old-engine harness reads them, so the
- * config worker and the query worker's blocklist run on Chromium 53, 56 and 68. Pure, so the
+ * config worker and the query worker's blocklist run on Chromium 68. Pure, so the
  * texts are unit-tested; DataPanel shows them.
  */
 

@@ -299,7 +299,7 @@ The lab needs no test account: the mock answers it on `/__lab/` (docs/runbooks/m
   S6 at scale: `pnpm lab:scale` (`e2e/lab-scale.spec.ts`, its own Playwright project, never part of `pnpm e2e`).
 
   S5 on the generated media: `pnpm lab:media` (`e2e/lab-media.spec.ts`, its own Playwright project, part of `pnpm verify:media` and CI job `media`). S5 alone by keys (a hidden-and-back trip for `suspend`, a 1-minute soak) and a run at launch; every row's status and value checked.
-- **The old-engine harness** (`pnpm verify:engines`, docs/runbooks/old-engines.md): both lab bundles in Chromium 53, 56 and 68, reporting to a mock started on the host through `host.docker.internal`.
+- **The old-engine harness** (`pnpm verify:engines`, docs/runbooks/old-engines.md): both lab bundles in Chromium 68 (53 and 56 too until RELAY step 61b), reporting to a mock started on the host through `host.docker.internal`.
   - S1 and S9 must pass on every engine; S6 runs its checks against the host mock's small catalog (all `info`); S10 and S11 find no TV APIs (Tizen's key registration and screensaver checks fail, webOS's are `info`) and skip everything that needs a person.
   - S5: the host mock runs with `--no-media`, and these Chromium builds have no H.264 either, so `formats` records the engine and every playback check skips. S4 and S8 skip every row (no AVPlay). The batteries' first old-engine runs are a TV's (step 16).
   - The harness deletes the app's database before each lab run: the app's screens ran on the same `file://` origin first.

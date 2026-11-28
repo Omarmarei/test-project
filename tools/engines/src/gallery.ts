@@ -1,7 +1,7 @@
 /**
  * The component gallery (`?screen=gallery`, RELAY steps 11b and 11c) in an old engine. The
  * e2e tests check it in current Chromium; here every component must lay out the same way in
- * Chromium 53/56/68, from the built bundle on file://:
+ * Chromium 68, from the built bundle on file://:
  * 1. Boot: no error, `[data-testid=gallery][data-ready=true]`, and the fonts in use loaded (a
  *    Latin and an Arabic Lablo Sans face: the demo channels have Arabic names).
  * 2. Layout, as `layout()` in e2e/gallery.spec.ts: a 1920x1080 viewport that doesn't scroll,

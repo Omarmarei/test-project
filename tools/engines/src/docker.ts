@@ -103,7 +103,7 @@ export const FIXED_ZONES: Readonly<Record<number, string>> = {
 /**
  * The engine's zone, where `nowMs` falls in hour `hour` (0–23): one of `FIXED_ZONES`, −11 to +12
  * hours from UTC. The container's `TZ`: old Chromium has no CDP zone override, and its V8 (the
- * C library's local time on 53 and 56, ICU on 68) reads `TZ` (the image has tzdata).
+ * ICU on 68; the C library's local time on 53 and 56) reads `TZ` (the image has tzdata).
  */
 export function engineZone(nowMs: number, hour: number = ENGINE_HOUR): string {
   if (!Number.isInteger(hour) || hour < 0 || hour > 23) throw new Error(`the engine's hour must be 0 to 23, not ${hour}`);

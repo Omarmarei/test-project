@@ -4,7 +4,7 @@ import { defineConfig, devices } from '@playwright/test';
  * Desktop end-to-end tests (e2e/). The TV canvas is 1920x1080.
  * - hello.spec.ts drives the Vite dev app (platform-browser) with the keyboard as remote.
  * - tv-bundle.spec.ts loads the built TV bundles (dist/tv, from pnpm build:tv) in desktop
- *   Chromium. Old engines (Chromium 53/56/68) are covered by the step-2b harness instead.
+ *   Chromium. The old engine (Chromium 68) is covered by the step-2b harness instead.
  */
 const PORT = Number(process.env.LABLO_E2E_PORT ?? 5391);
 /** S6 at scale (RELAY step 15b) only on request: `pnpm lab:scale`, or `LABLO_LAB_SCALE=1`. */

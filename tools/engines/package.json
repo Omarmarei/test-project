@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Old-engine harness: runs the built TV bundles in Chromium 53/56/68 snapshots (Docker + Xvfb) over raw CDP.",
+  "description": "Old-engine harness: runs the built TV bundles in a Chromium 68 snapshot (Docker + Xvfb) over raw CDP.",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },

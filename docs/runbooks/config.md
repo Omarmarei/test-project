@@ -187,7 +187,7 @@ schedule, step 30b2; the test plumbing, step 30c1; the enforcement comes with st
   blocked)`; with `data-status`, `data-failure`, `data-kill`, `data-notices`), then the query
   worker's `blocked` for each `?check=<url>` (repeatable, percent-encoded, before `source`) as
   `blocked-status` (`ok: blocked, allowed`, `data-blocked="true,false"`). The old-engine harness
-  checks them on Chromium 53, 56 and 68 against a config it serves (runbook old-engines.md, item 4),
+  checks them on Chromium 68 (53 and 56 too until step 61b) against a config it serves (runbook old-engines.md, item 4),
   and `e2e/config.spec.ts` in current Chromium.
 
 - **Taking an answer** (`checkConfigResponse`): JSON, `configResponseSchema`, the signature against

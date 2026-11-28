@@ -1,6 +1,6 @@
 /**
  * The Lablo Lab in the old engines (RELAY step 15a): the lab bundles (dist/tv-lab, from
- * `pnpm build:tv`) run in Chromium 53/56/68 the way a TV would run them, reporting to a real
+ * `pnpm build:tv`) run in Chromium 68 the way a TV would run them, reporting to a real
  * mock provider on the host through `host.docker.internal`. The lab's own checks are the test:
  * S1 (the runtime baseline) must pass on every engine, the polyfills the bundle filled must be
  * exactly the ones each engine lacks, and every record must reach the collector.
@@ -19,7 +19,7 @@ import { blankPage, waitForProbe, watchErrors } from './scenario';
 export const LAB_DIR = 'lab';
 /** How the container reaches the host (docker run --add-host host.docker.internal:host-gateway). */
 export const LAB_HOST = 'host.docker.internal';
-/** S2's write test in the harness: enough to prove the path, quick on Chromium 53. */
+/** S2's write test in the harness: enough to prove the path, and quick. */
 export const LAB_WRITE_MB = 16;
 
 export interface LabRecord {
@@ -64,7 +64,7 @@ export interface LabRun {
   readonly reset: string;
 }
 
-/** ES5: the probe runs in Chromium 53. */
+/** ES5: the probe runs in the engine as written, untranspiled. */
 export const LAB_STATE_EXPRESSION = `(function () {
   var lab = window.__LABLO_LAB__;
   var box = document.getElementById('boot-error');
@@ -314,7 +314,7 @@ export function expectedStatuses(platform: TvPlatform): Array<readonly [string, 
 const keyOf = (record: LabRecord): string => `${record.spike ?? ''}/${record.check ?? ''}`;
 
 /**
- * The console errors S7's no-CORS checks cause on purpose (Chromium 53 reports them like
+ * The console errors S7's no-CORS checks cause on purpose (Chromium 53 reported them like
  * uncaught errors): a refusal of a `cors=0` probe. Any other error still fails the run.
  */
 export function isExpectedRefusal(error: string): boolean {

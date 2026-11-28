@@ -9,7 +9,7 @@
  * restore (32d4a); last, a send under the backup code and, after a wipe and onboarding's answers,
  * that code typed back (32d3b).
  * Its own entry point (`@lablo/data/check-backup`): the vectors page runs it in a Blob worker on
- * Chromium 53, 56 and 68 (`pnpm verify:engines`) and in current Chromium (`e2e/crypto-vectors.spec.ts`);
+ * Chromium 68 (`pnpm verify:engines`) and in current Chromium (`e2e/crypto-vectors.spec.ts`);
  * Node runs it with fake-indexeddb. The checks run in order and each one's error is its own failure.
  * It deletes its database first and last, so a page never leaves it half written.
  */

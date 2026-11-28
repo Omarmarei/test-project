@@ -5,7 +5,7 @@
  * hello screen's config run (`?api=` the fixture origin) fetches it in a config worker, checks
  * the Ed25519 signature and the doc's schema, keeps it in IndexedDB and works out the policy; then
  * the query worker answers `blocked` for the `?check=` URLs from the stored copy. That is the
- * config worker's and the blocklist's first run on Chromium 53, 56 and 68.
+ * config worker's and the blocklist's run on Chromium 68.
  *
  * The doc: dated around the staging time, one notice rule (the policy's matching), and two
  * blocked hosts: an ASCII one checked through a parent match with a login and a port, and an
