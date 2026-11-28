@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { SETTINGS_ITEMS } from '../apps/tv/src/settings/settings-items';
+import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
 import { settled, startWatching, toSourceTypes, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow } from './settings-rows';
@@ -19,7 +20,7 @@ import { misfits } from './text-fit';
  *
  * One walk per language and size: onboarding (checked at the normal size: larger text is a
  * setting, so a first start is never large), then Larger text on as a viewer turns it on, then
- * each screen from a fresh start: live and its header, the guide, movies and a
+ * each screen from a fresh start: live, an alert over it (step 62a), its header, the guide, movies and a
  * film, series and a show, home, search (empty, with results, and the app's own keyboard), every
  * Settings row's page (Player's lower rows and its Accessibility page too, Sources' row menu and
  * add form), Back on the live screen, and the player. Screenshots: artifacts/screenshots/text-fit/.
@@ -110,6 +111,12 @@ for (const { locale, tag } of [
       await test.step('live, its header and the guide', async () => {
         await fresh();
         await look('live');
+        // An alert's card with three buttons and a two-line message (step 62a).
+        await pushAlert(page, REMINDER);
+        await expectShown(page, 'reminder');
+        await look('alert');
+        await remote.press('OK');
+        await expectAnswer(page, 'reminder', 'watch');
         await header(0);
         await look('live-header');
         await moved('OK', /^guide\//);

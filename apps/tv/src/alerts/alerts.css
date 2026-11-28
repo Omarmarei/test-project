@@ -1,0 +1,9 @@
+/*
+ * The alert host (RELAY step 62a): the Dialog's scrim and panel over every screen and the player,
+ * above the app's own dialogs (10), the PIN pad (9) and the app's keyboard (20). The gate (20)
+ * never shows with an alert: the host waits while it shows.
+ */
+.alerts {
+  position: relative;
+  z-index: 25;
+}
