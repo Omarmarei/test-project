@@ -6,7 +6,7 @@ One file per decision, numbered in order. Format: Status, Date, Context, Decisio
 |---|---|---|
 | [001](ADR-001-packaged-apps.md) | Packaged apps on both platforms | Accepted |
 | [002](ADR-002-preact-signals-focus-engine.md) | Preact + signals + custom index-based focus engine | Accepted |
-| [003](ADR-003-chrome53-iife-syntax-gate.md) | Chromium 53 IIFE build + acorn ES2016 syntax gate | Accepted (amended by 014) |
+| [003](ADR-003-chrome53-iife-syntax-gate.md) | Chromium 53 IIFE build + acorn ES2016 syntax gate; Chromium 68 and ES2019 since 2026-11-28 | Accepted (amended by 014 and by phase 2's step 61) |
 | [004](ADR-004-native-players-first.md) | Native players first (AVPlay / webOS `<video>`) | Accepted |
 | [005](ADR-005-servers-never-touch-provider-urls.md) | Servers never touch provider URLs or streams | Accepted |
 | [006](ADR-006-e2e-pairing-backup-crypto.md) | End-to-end pairing and backup crypto | Accepted (amended by 013) |

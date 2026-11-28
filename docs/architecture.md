@@ -2622,7 +2622,7 @@ envelope   = {v:1, kdf:"scrypt-15-8-1", nonce:24B, ct: secretbox(gzip(profileJSO
 
    main.js gained 26.0 KB of room, under the 30 KB step 61d asks for, so 61d (catalogs other than English and the pairing screen in lazy files) is due. settings.js grew 0.7 KB (not traced; likely its native async functions and spreads are longer than the calls into main.js's shared helpers were).
 
-**Linting:** `eslint-plugin-compat` with browserslist `chrome 53`. The polyfill allowlist lives in CLAUDE.md.
+**Linting:** no API-compatibility lint: the planned `eslint-plugin-compat` (browserslist `chrome 53`) never shipped. Since step 61 a missing API is caught by core-js's usage polyfills at Chromium 68, the ES2019 and CSS gates and the old-engine harness; CLAUDE.md's Chromium 68 cheat sheet lists what 68 lacks, each line probed on the snapshot (step 61c).
 
 **Dev loops:**
 - **Desktop:** `pnpm dev` runs Vite with platform-browser and the mock provider.
