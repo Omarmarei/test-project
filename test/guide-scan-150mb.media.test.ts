@@ -39,18 +39,20 @@ const QUERY = 'news';
  * holds the scan's speed against the machine's. The figure is the median of `SAMPLES` scans, each
  * scan's time over its own calibration's.
  *
- * Measured 2026-11-28 on this project's desktop (16 cores), median of 9 (the runs' spread):
+ * Measured 2026-11-28 on this project's desktop (16 cores) and on CI's media job (PR #211), median of
+ * 9 (the runs' spread):
  *
- *   idle            21.2 calibrations (18.9–23.9); the scan 1,246 ms, a calibration 57 ms
- *   14 cores busy   16.0 (13.8–17.3); the scan 1,738 ms, a calibration 109 ms
- *   `LABLO_SLOWDOWN=3`, idle   57.7 (48.5–72.4)
+ *   desktop idle            21.2 calibrations (18.9–23.9); the scan 1,246 ms, a calibration 57 ms
+ *   desktop, 14 cores busy  16.0 (13.8–17.3); the scan 1,738 ms, a calibration 109 ms
+ *   CI's runner             12.5 (9.2–15.8); the scan 2,552 ms, a calibration 218 ms
+ *   `LABLO_SLOWDOWN=3`, desktop idle   57.7 (48.5–72.4); on CI about 37.5 (3 × 12.5)
  *
- * The budget sits between the two ends, so a scan made 3× slower fails while a busy machine (or
- * one a third slower at this kind of work, as step 53's CI runners were) passes. A first
- * calibration of an eighth of the buckets, read in one transaction and folded by a character loop,
- * swung 19–47: too unlike the scan.
+ * The budget sits between the slowest machine at speed (the desktop, 24 at most) and the fastest
+ * at 3× (CI, about 37.5), so a scan made 3× slower fails on both while a busy machine passes. A
+ * first calibration of an eighth of the buckets, read in one transaction and folded by a character
+ * loop, swung 19–47: too unlike the scan. A first budget of 36 sat too near CI's 3×.
  */
-const LIMIT = 36;
+const LIMIT = 30;
 const SAMPLES = 9;
 const CALIBRATION_SHARE = 4;
 /**
