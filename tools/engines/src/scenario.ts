@@ -294,8 +294,8 @@ export function formatException(params: unknown): string {
 }
 
 /**
- * `Console.messageAdded`: a JavaScript error logged by the engine (Chromium 53 reports uncaught
- * errors only this way). Network errors, warnings and app logs are ignored.
+ * `Console.messageAdded`: a JavaScript error logged by the engine (Chromium 53 reported uncaught
+ * errors only this way; kept on 68 as a second channel). Network errors, warnings and app logs are ignored.
  */
 export function formatConsoleError(params: unknown): string | null {
   const message = (params as { message?: { source?: string; level?: string; text?: string; url?: string; line?: number } } | null)
@@ -398,7 +398,7 @@ export async function pressKey(client: CdpClient, step: Pick<KeyStep, 'key' | 'k
 
 /** The uncaught errors of one page load, from both CDP channels. */
 export interface ErrorWatch {
-  /** Runtime exceptions, or (Chromium 53, which reports them only that way) console errors. */
+  /** Runtime exceptions, or (as Chromium 53 reported them) console errors. */
   errors(): string[];
   /**
    * True once the page has had an error for longer than the grace period: an uncaught error

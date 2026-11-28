@@ -1,5 +1,5 @@
 // The shared test vectors in Node (RELAY step 29b1). The same file and the same checks run in
-// Chromium 53, 56 and 68 through `pnpm verify:engines` (tools/engines/src/vectors.ts).
+// Chromium 68 through `pnpm verify:engines` (tools/engines/src/vectors.ts).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { CryptoVectors } from '../src/check-vectors';

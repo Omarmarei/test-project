@@ -123,7 +123,7 @@ function layout(page: Page): Promise<Layout> {
       const r = el.getBoundingClientRect();
       if (r.left < safe.left || r.top < safe.top || r.right > safe.right + 0.5 || r.bottom > safe.bottom + 0.5) outside.push(name(el));
     }
-    // tools/engines/src/onboarding.ts measures the same boxes and labels in Chromium 53/56/68.
+    // tools/engines/src/onboarding.ts measures the same boxes and labels in Chromium 68.
     const labels = '.z-button__label, .onboarding__title, .z-field__label, .z-field__note';
     const cut = Array.from(document.querySelectorAll(labels))
       .filter((el) => el.scrollWidth > el.clientWidth + 1)

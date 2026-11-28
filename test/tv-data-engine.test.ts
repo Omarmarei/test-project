@@ -1,7 +1,7 @@
 // RELAY steps 8b and 9b: the app's DataEngine (apps/tv/src/data/engine.ts) against the real
 // query, ingest and EPG services, each served over its own MessageChannel the way a worker would
 // serve it, on one fake-indexeddb database. It checks the wiring the old-engine harness then runs
-// for real in Chromium 53/56/68: prune at start, one ingest or EPG worker per refresh (terminated
+// for real in Chromium 68: prune at start, one ingest or EPG worker per refresh (terminated
 // after), one refresh at a time, `swapped` → the query worker's `reload`, remote keys →
 // `setBusy`, and now/next from the stored guides. Step 30b2: one config worker per config refresh
 // (the cached policy first, terminated after), and the query worker's blocklist read again.

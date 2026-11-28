@@ -131,7 +131,7 @@ All quotes in this section are from LG's [Developer Mode app page](https://webos
 
   Use absolute paths: `pnpm --filter … exec` runs in `tools/device`. `-sp` is the folder holding `webOS_TV_24_Simulator_1.4.1.exe`. The CLI saves it, so later runs need only `-s 24` ([launch.js](https://github.com/webos-tools/cli/blob/main/lib/launch.js); `ares-launch --help`). `pnpm device` doesn't wrap the simulator.
 - **Limits** ([simulator introduction](https://webostv.developer.lge.com/develop/tools/simulator-introduction)): "Some of luna API and webOSSystem API are not supported", "The video and audio specifications are different from actual TV devices", "It does not support DRM function". LG publishes no list of what is mocked. In step 15e the LGUDID (S3) answered, a new one in each fresh container, and the TTS service (S11) was missing. Treat any media answer as the PC's, not a TV's.
-- **What it is good for:** the engines of 2021–2026 (Chromium 79–132) in one place: S1's runtime checks, S9's text and S10's keys on each webOS generation newer than our Docker snapshots (53/56/68).
+- **What it is good for:** the engines of 2021–2026 (Chromium 79–132) in one place: S1's runtime checks, S9's text and S10's keys on each webOS generation newer than our Docker snapshot (68).
 - **On this PC (step 15e, 2026-11-04): Smart App Control blocks the Windows build, so the Linux build runs in Docker.**
   - **The download:**
     - The zips need no browser. The page's button makes two POSTs. `https://webostv.developer.lge.com/api/downloadSDK` with `{"fileId": "RF…"}` returns `fileIdEnc`. Then `https://developer.lge.com/common/file/DownloadFilePath.ajax` with `fileId=<fileIdEnc>` returns XML whose `gftsUrl` attribute is the file's URL on `gfts.lge.com`.

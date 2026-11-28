@@ -1,6 +1,6 @@
 /**
  * The QR encoder's checks for the old engines (RELAY step 31c1): one function that Node and the
- * vectors page (`dist/tv-vectors`, in a page and in a Blob worker on Chromium 53, 56 and 68) both
+ * vectors page (`dist/tv-vectors`, in a page and in a Blob worker on Chromium 68) both
  * run, so `encodeQr` is proved to draw the same modules there.
  *
  * Each case's version, mask and hash (`hash53Base36` of the rows joined by `|`) came from `uqr`,

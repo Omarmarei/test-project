@@ -1,6 +1,6 @@
 /**
  * Step 32's own "Done when" on the old engines (RELAY step 32d1): a simulated webOS wipe restores
- * automatically, in Chromium 53, 56 and 68.
+ * automatically, in Chromium 68.
  *
  * **The simulated webOS.** The harness's TV builds read no device ID (an engine has no luna
  * bridge), so `stageWebosSim` copies a variant's webOS build to `<variant>/webos-sim` and prepends

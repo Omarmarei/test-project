@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ENGINES, chromeMajor, selectEngines, snapshotUrl } from './engines';
 
 describe('engine table', () => {
-  it('covers the TV engines: Chromium 53 (webOS 4), 56 (Tizen 4) and 68 (2020 sets)', () => {
-    expect(ENGINES.map((engine) => engine.major)).toEqual([53, 56, 68]);
+  it('covers the oldest supported TV engine, Chromium 68 (2020 sets), alone since step 61b', () => {
+    expect(ENGINES.map((engine) => engine.major)).toEqual([68]);
     for (const engine of ENGINES) {
       expect(engine.sha256).toMatch(/^[0-9a-f]{64}$/);
       expect(engine.bytes).toBeGreaterThan(50_000_000);
@@ -13,15 +13,18 @@ describe('engine table', () => {
   });
 
   it('builds the snapshot bucket URL', () => {
-    expect(snapshotUrl({ position: 403380 })).toBe(
-      'https://commondatastorage.googleapis.com/chromium-browser-snapshots/Linux_x64/403380/chrome-linux.zip',
+    expect(snapshotUrl({ position: 561732 })).toBe(
+      'https://commondatastorage.googleapis.com/chromium-browser-snapshots/Linux_x64/561732/chrome-linux.zip',
     );
   });
 
   it('selects engines by id, all by default, and rejects unknown ids', () => {
     expect(selectEngines([])).toHaveLength(ENGINES.length);
-    expect(selectEngines(['chrome56']).map((engine) => engine.major)).toEqual([56]);
-    expect(() => selectEngines(['chrome53', 'chrome99'])).toThrow(/unknown --engine chrome99/);
+    expect(selectEngines(['chrome68']).map((engine) => engine.major)).toEqual([68]);
+    expect(() => selectEngines(['chrome68', 'chrome99'])).toThrow(/unknown --engine chrome99/);
+    // The engines dropped in step 61b are unknown ids now.
+    expect(() => selectEngines(['chrome53'])).toThrow(/unknown --engine chrome53 \(expected chrome68\)/);
+    expect(() => selectEngines(['chrome56', 'chrome68'])).toThrow(/unknown --engine chrome56 \(/);
   });
 
   it.each([

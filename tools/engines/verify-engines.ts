@@ -1,6 +1,7 @@
 /**
- * `pnpm verify:engines`: runs the built TV apps (dist/tv, from `pnpm build:tv`) in real old
- * Chromium engines: 53 (LG webOS 4, 2018), 56 (Samsung Tizen 4, 2018) and 68 (2020 sets). The
+ * `pnpm verify:engines`: runs the built TV apps (dist/tv, from `pnpm build:tv`) in a real old
+ * Chromium engine: 68, the oldest supported TV's (2020 sets; 53 and 56 ran here until RELAY
+ * step 61b). The
  * hello screen and the component gallery run on the builds' test copy (dist/tv-dev, RELAY step
  * 35b), the only one with the developer screens; the rest on the store builds.
  * See docs/runbooks/old-engines.md.
@@ -44,7 +45,7 @@
  * backup worker's checks (step 32b) in a second Blob worker, with the engine's IndexedDB.
  *
  * Options:
- *   --engine chrome53|chrome56|chrome68   repeatable; default all
+ *   --engine chrome68                     repeatable; default all (68 is the only one)
  *   --dist <dir>                          the builds to test (default dist/tv)
  *   --dist-dev <dir>                      their test copy with the developer screens (default dist/tv-dev)
  *   --dist-lab <dir>                      the lab builds (default dist/tv-lab)
@@ -174,7 +175,7 @@ function dataSummary(run: PlatformRun): string {
   return `  data: ${boot.ingestItems ?? '?'} items${gzip}${hits}${guide}${onAir}${config}`;
 }
 
-/** `7 rows of 88 px; gallery-chrome53-tizen.png; Arabic: isolation +0 px, gallery-chrome53-tizen-ar.png` for the log. */
+/** `7 rows of 88 px; gallery-chrome68-tizen.png; Arabic: isolation +0 px, gallery-chrome68-tizen-ar.png` for the log. */
 function gallerySummary(run: GalleryRun): string {
   const rows = run.boot?.rows ?? [];
   if (rows.length === 0) return '';
@@ -560,7 +561,8 @@ async function runEngine(
         throw new Error(`${engine.id} is not in ${zone} (offset ${zoneOffset(zone)} min): its page says ${local === null ? 'nothing' : `${local[0]} min, ${local[1]}`}`);
       }
       log(`\n${engine.id}: ${version.Browser}, standing in for ${engine.tvs}; in ${zone}, where it is ${local[1]}`);
-      // Chromium 53 reports uncaught errors only through the (later deprecated) Console domain.
+      // Chromium 53 reported uncaught errors only through the (later deprecated) Console domain;
+      // kept on 68 as a second channel.
       await client.send('Console.enable').catch(() => undefined);
       for (const variant of variants) {
         for (const screen of variant.screens) {

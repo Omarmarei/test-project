@@ -59,7 +59,7 @@ function layout(page: Page): Promise<Layout> {
       const r = el.getBoundingClientRect();
       if (r.left < safe.left || r.top < safe.top || r.right > safe.right + 0.5 || r.bottom > safe.bottom + 0.5) outside.push(name(el));
     }
-    // tools/engines/src/live.ts measures the same boxes and labels in Chromium 53/56/68.
+    // tools/engines/src/live.ts measures the same boxes and labels in Chromium 68.
     const labels = '.live__title, .live__clock, .z-chip__label:not([translate="no"]), .z-row__next-head';
     const cut = Array.from(document.querySelectorAll(labels))
       .filter((el) => el.scrollWidth > el.clientWidth + 1)

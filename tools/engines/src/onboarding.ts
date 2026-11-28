@@ -2,7 +2,7 @@
  * Onboarding (RELAY step 13c) in an old engine: what a TV opens on its first start (no
  * `?screen=`), walked by the remote's keys from the built bundle on file://, once in English
  * and once in Arabic. e2e/onboarding.spec.ts walks the same flow in current Chromium; here it
- * runs in Chromium 53/56/68:
+ * runs in Chromium 68:
  * 1. A fresh start: the app's database is deleted from a blank page of the same file:// origin
  *    (`BLANK_URL`), so no earlier run's source skips onboarding. The start waits for the
  *    profile from the query worker (a spinner, `data-ready="false"`); the walk times it.
@@ -1134,7 +1134,7 @@ export async function resetDatabase(client: CdpClient): Promise<string> {
   return done.state?.reset ?? 'no answer';
 }
 
-/** Types `text` into the input with DOM focus as `char` key events (Chromium 53 has no `Input.insertText`). */
+/** Types `text` into the input with DOM focus as `char` key events (Chromium 53 had no `Input.insertText`; 68 types the same way). */
 export async function typeText(client: CdpClient, text: string): Promise<void> {
   for (const ch of text) await client.send('Input.dispatchKeyEvent', { type: 'char', text: ch, unmodifiedText: ch, key: ch });
 }
