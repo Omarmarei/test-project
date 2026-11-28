@@ -11,7 +11,9 @@ import { RpcClient, serveRpc } from './rpc';
 import { STORE } from './schema';
 import type { TelemetrySendRequest, TelemetrySendResult } from './telemetry-service';
 import {
+  FUNNEL_RETURN_MS,
   TELEMETRY_CAPABILITY_KEY,
+  TELEMETRY_FUNNEL_KEY,
   TELEMETRY_ID_BYTES,
   TELEMETRY_ID_KEY,
   TELEMETRY_QUEUE_KEY,
@@ -42,6 +44,8 @@ const BASE = 'http://api.test';
 const start = (at: number): TelemetryEvent => ({ kind: 'app_start', at, tier: 'full', coldStartMs: 1200 + at, catalog: '1k+' });
 const capability = (at: number, firmware = '05.30.40'): TelemetryEvent => ({ kind: 'capability', at, model: '43UK6300PLB', firmware, chromium: 68, probes: { mse: true, year: 2018 } });
 const crash = (at: number, stack: string): TelemetryEvent => ({ kind: 'crash', at, where: 'main', stack });
+const funnel = (step: 'install' | 'first_source' | 'first_play' | 'return_d7', at: number): TelemetryEvent => ({ kind: 'funnel', at, step });
+const DAY = 86_400_000;
 
 function request(events: TelemetryEvent[], fields: Partial<TelemetrySendRequest> = {}): TelemetrySendRequest {
   return { events, base: BASE, platform: 'webos', appVersion: '1.2.3', sampling: null, ...fields };
@@ -81,12 +85,12 @@ function apiTransport(answers: Answer[] = []) {
   return { transport, posts, cancelled: () => cancelled };
 }
 
-/** A clock whose time limit never comes, or comes at once (`now`). */
-function testClock(limit: 'never' | 'now' = 'never'): Clock & { slept: number[] } {
+/** A clock whose time limit never comes, or comes at once (`now`); it reads `time()` (default 0). */
+function testClock(limit: 'never' | 'now' = 'never', time: () => number = () => 0): Clock & { slept: number[] } {
   const slept: number[] = [];
   return {
     slept,
-    now: () => 0,
+    now: time,
     sleep: (ms) => {
       slept.push(ms);
       return limit === 'now' ? Promise.resolve() : new Promise<void>(() => undefined);
@@ -97,10 +101,10 @@ function testClock(limit: 'never' | 'now' = 'never'): Clock & { slept: number[] 
 /** The 16 bytes `random` gives on its n-th call: no two alike, in no symmetric order. */
 const idBytes = (n: number): Uint8Array => Uint8Array.from({ length: 16 }, (_, i) => (n * 41 + i * i * 3 + 7) & 255);
 
-function setup(options: { answers?: Answer[]; limit?: 'never' | 'now'; factory?: IDBFactory } = {}) {
+function setup(options: { answers?: Answer[]; limit?: 'never' | 'now'; factory?: IDBFactory; now?: () => number } = {}) {
   const factory = options.factory ?? freshFactory();
   const api = apiTransport(options.answers);
-  const clock = testClock(options.limit);
+  const clock = testClock(options.limit, options.now);
   const randoms: number[] = [];
   let opens = 0;
   let closes = 0;
@@ -163,6 +167,8 @@ describe("telemetry's records in kv", () => {
     expect(TELEMETRY_ID_KEY).toBe('telemetry.id');
     expect(TELEMETRY_QUEUE_KEY).toBe('telemetry.queue');
     expect(TELEMETRY_CAPABILITY_KEY).toBe('telemetry.capability');
+    expect(TELEMETRY_FUNNEL_KEY).toBe('telemetry.funnel');
+    expect(FUNNEL_RETURN_MS).toBe(7 * 24 * 3_600_000);
     expect(TELEMETRY_QUEUE_MAX).toBe(200);
     expect(TELEMETRY_TIMEOUT_MS).toBe(20_000);
     expect(TELEMETRY_ID_BYTES).toBe(16);
@@ -434,20 +440,24 @@ describe('the telemetry worker: send', () => {
     expect(batchOf(t.api.posts[0]!).installId).toBe(idText(7));
   });
 
-  it('with the switch off, deletes the queue, the ID and the last capability, and posts nothing', async () => {
+  it('with the switch off, deletes the queue, the ID, the last capability and the funnel, and posts nothing', async () => {
     const t = setup({ answers: [500] });
-    await t.send(request([start(1), capability(2)]));
-    expect(await kv(t.factory, TELEMETRY_QUEUE_KEY)).toHaveLength(2);
+    await t.send(request([start(1), capability(2), funnel('install', 1)]));
+    expect(await kv(t.factory, TELEMETRY_QUEUE_KEY)).toHaveLength(3);
+    expect(await kv(t.factory, TELEMETRY_FUNNEL_KEY)).toEqual({ install: 1 });
     await putProfile(t.factory, { telemetry: false });
     expect(await t.send(request([start(3)]))).toEqual({ state: 'off' });
     expect(t.api.posts).toHaveLength(1);
-    for (const key of [TELEMETRY_QUEUE_KEY, TELEMETRY_ID_KEY, TELEMETRY_CAPABILITY_KEY]) expect(await kv(t.factory, key)).toBeUndefined();
+    for (const key of [TELEMETRY_QUEUE_KEY, TELEMETRY_ID_KEY, TELEMETRY_CAPABILITY_KEY, TELEMETRY_FUNNEL_KEY]) expect(await kv(t.factory, key)).toBeUndefined();
     expect(t.counts()).toEqual({ opens: 2, closes: 2 });
 
     // On again: a new ID, and the same capability is queued again.
     await putProfile(t.factory, {});
     expect(await t.send(request([capability(4)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
     expect(batchOf(t.api.posts[1]!)).toMatchObject({ installId: idText(1), events: [capability(4)] });
+    // The new ID's funnel starts again: its install is sent.
+    expect(await t.send(request([funnel('install', 5)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
+    expect(batchOf(t.api.posts[2]!)).toEqual(expect.objectContaining({ installId: idText(1), events: [funnel('install', 5)] }));
   });
 
   it('posts for a profile with the switch on, or with none', async () => {
@@ -484,6 +494,78 @@ describe('the telemetry worker: send', () => {
     await t.send(request([capability(4, '05.30.41')]));
     await t.send(request([capability(5, '05.30.41')], { appVersion: '1.2.4' }));
     expect(t.api.posts.map((p) => batchOf(p).events)).toEqual([[capability(1)], [capability(4, '05.30.41')], [capability(5, '05.30.41')]]);
+  });
+
+  it('sends each funnel step once per install: kept in kv with its time, in the same transaction as the queue', async () => {
+    const t = setup({ answers: [500] });
+    // A failed post keeps the steps queued; the record already holds them, so a repeat is not queued twice.
+    expect(await t.send(request([start(1), funnel('install', 1), funnel('first_source', 2), funnel('install', 3)]))).toMatchObject({ state: 'failed', queued: 3 });
+    expect(await kv(t.factory, TELEMETRY_FUNNEL_KEY)).toEqual({ install: 1, first_source: 2 });
+    expect(await kv(t.factory, TELEMETRY_QUEUE_KEY)).toEqual([start(1), funnel('install', 1), funnel('first_source', 2)]);
+    expect(await t.send(request([funnel('install', 4), funnel('first_source', 5), funnel('first_play', 6)]))).toEqual({ state: 'sent', sent: 4, queued: 0 });
+    expect(batchOf(t.api.posts[1]!).events).toEqual([start(1), funnel('install', 1), funnel('first_source', 2), funnel('first_play', 6)]);
+    expect(await kv(t.factory, TELEMETRY_FUNNEL_KEY)).toEqual({ install: 1, first_source: 2, first_play: 6 });
+    // Every step seen: a later start's steps post nothing.
+    expect(await t.send(request([funnel('install', 7), funnel('first_play', 8)]))).toEqual({ state: 'empty' });
+    expect(t.api.posts).toHaveLength(2);
+  });
+
+  it('adds the day-7 return to a send whose clock reads 7 days or more after the recorded install, once', async () => {
+    let now = 1000;
+    const t = setup({ now: () => now });
+    await t.send(request([funnel('install', 1000)]));
+    // A week short by a millisecond: nothing.
+    now = 1000 + FUNNEL_RETURN_MS - 1;
+    expect(await t.send(request([start(now)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
+    expect(batchOf(t.api.posts[1]!).events).toEqual([start(now)]);
+    // The week: after the send's own events.
+    now = 1000 + FUNNEL_RETURN_MS;
+    expect(await t.send(request([start(now)]))).toEqual({ state: 'sent', sent: 2, queued: 0 });
+    expect(batchOf(t.api.posts[2]!).events).toEqual([start(now), funnel('return_d7', now)]);
+    expect(await kv(t.factory, TELEMETRY_FUNNEL_KEY)).toEqual({ install: 1000, return_d7: now });
+    // Once: a month on, nothing more; a send with no events of its own posts nothing.
+    now += 30 * DAY;
+    expect(await t.send(request([start(now)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
+    expect(await t.send(request([]))).toEqual({ state: 'empty' });
+  });
+
+  it('adds no day-7 return without a recorded install, nor while the clock reads before it', async () => {
+    let now = 8 * DAY;
+    const t = setup({ now: () => now });
+    // A first send a week into a clock: no install recorded, nothing to measure from.
+    expect(await t.send(request([start(now)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
+    expect(await kv(t.factory, TELEMETRY_FUNNEL_KEY)).toBeUndefined();
+    // An install recorded later than the clock reads (a clock set back): nothing yet.
+    await t.send(request([funnel('install', 20 * DAY)]));
+    expect(await t.send(request([start(now)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
+    now = 27 * DAY;
+    expect(await t.send(request([]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
+    expect(batchOf(t.api.posts[3]!).events).toEqual([funnel('return_d7', 27 * DAY)]);
+  });
+
+  it('samples the funnel per install like any kind: sampled out, nothing is queued, recorded or added', async () => {
+    const t = setup({ now: () => 9 * DAY });
+    await putKv(t.factory, TELEMETRY_ID_KEY, idText(3));
+    await putKv(t.factory, TELEMETRY_FUNNEL_KEY, { install: DAY });
+    expect(await t.send(request([funnel('first_play', 2)], { sampling: { funnel: 0 } }))).toEqual({ state: 'empty' });
+    expect(await kv(t.factory, TELEMETRY_FUNNEL_KEY)).toEqual({ install: DAY });
+    // At its rate: kept, and the week's return added.
+    expect(await t.send(request([funnel('first_play', 3)], { sampling: { funnel: samplePoint(idText(3), 'funnel') + 1e-9 } }))).toEqual({ state: 'sent', sent: 2, queued: 0 });
+    expect(batchOf(t.api.posts[0]!).events).toEqual([funnel('first_play', 3), funnel('return_d7', 9 * DAY)]);
+  });
+
+  it('reads a stored funnel that is not a record as none, and only its entries that are times', async () => {
+    for (const broken of ['x', 7, null, [1, 2], { install: 'soon' }]) {
+      const t = setup();
+      await putKv(t.factory, TELEMETRY_FUNNEL_KEY, broken);
+      expect(await t.send(request([funnel('install', 5)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
+      expect(await kv(t.factory, TELEMETRY_FUNNEL_KEY)).toEqual({ install: 5 });
+    }
+    // A kept record's steps stand; an entry that is not a time is dropped.
+    const t = setup({ now: () => 0 });
+    await putKv(t.factory, TELEMETRY_FUNNEL_KEY, { install: 1, first_play: 2, purchased: 'later' });
+    expect(await t.send(request([funnel('install', 3), funnel('first_source', 4)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
+    expect(await kv(t.factory, TELEMETRY_FUNNEL_KEY)).toEqual({ install: 1, first_play: 2, first_source: 4 });
   });
 
   it('counts a stored queue that is not a list as none', async () => {

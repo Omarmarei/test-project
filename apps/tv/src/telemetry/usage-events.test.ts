@@ -5,12 +5,13 @@ import type { TelemetryEvent } from '@lablo/protocol';
 import { readTelemetryEvents } from '@lablo/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RefreshDone } from '../data/engine';
-import type { MatchEngine, PlayReport } from './usage-events';
+import type { Funnel, MatchEngine, PlayReport } from './usage-events';
 import {
   ERROR_CODE_MAX,
   OTHER_CODE,
   STALL_ATTEMPTS_MAX,
   catalogIngestEvent,
+  createFunnel,
   epgChanged,
   epgIngestEvents,
   epgMatch,
@@ -18,6 +19,7 @@ import {
   errorCode,
   playEvent,
   playerEvent,
+  recordPlayer,
   recordRefresh,
   stallEvent,
 } from './usage-events';
@@ -124,6 +126,44 @@ function ingestResult(fields: Partial<IngestResult>): IngestResult {
 
 const fetched = (bytes: number): IngestResult['fetch'] => ({ v: 1, hash: 'h', bytes, etag: null, lastModified: null });
 
+describe('the funnel (RELAY step 63a)', () => {
+  it("records each step main sees once a session, as the event the server reads; the steps apart", () => {
+    const recorded: TelemetryEvent[] = [];
+    const reached = createFunnel((event) => recorded.push(event));
+    reached('install', AT);
+    reached('first_play', AT + 1);
+    reached('install', AT + 2);
+    reached('first_source', AT + 3);
+    reached('first_play', AT + 4);
+    reached('first_source', AT + 5);
+    expect(recorded).toEqual([
+      { kind: 'funnel', at: AT, step: 'install' },
+      { kind: 'funnel', at: AT + 1, step: 'first_play' },
+      { kind: 'funnel', at: AT + 3, step: 'first_source' },
+    ]);
+    for (const event of recorded) expect(serverReads(event)).toBe(true);
+    // Another session (a new funnel) records them again.
+    const again: TelemetryEvent[] = [];
+    createFunnel((event) => again.push(event))('install', AT + 6);
+    expect(again).toEqual([{ kind: 'funnel', at: AT + 6, step: 'install' }]);
+  });
+
+  it("records a player's report as its event, and reports the first play at a play whose first frame came", () => {
+    const recorded: TelemetryEvent[] = [];
+    const steps: [string, number][] = [];
+    const reached = (step: string, at: number): void => {
+      steps.push([step, at]);
+    };
+    const failed = play({ ttffMs: null, error: { kind: 'network', code: 'X' } as PlaybackError });
+    recordPlayer(AT, failed, (event) => recorded.push(event), reached);
+    recordPlayer(AT + 1, { type: 'stall', recovered: true, attempts: 1 }, (event) => recorded.push(event), reached);
+    expect(steps).toEqual([]);
+    recordPlayer(AT + 2, play({ ttffMs: 0 }), (event) => recorded.push(event), reached);
+    expect(steps).toEqual([['first_play', AT + 2]]);
+    expect(recorded).toEqual([playerEvent(AT, failed), playerEvent(AT + 1, { type: 'stall', recovered: true, attempts: 1 }), playerEvent(AT + 2, play({ ttffMs: 0 }))]);
+  });
+});
+
 describe('catalogIngestEvent', () => {
   it("gives the source's type, the time, and the bytes and every kind's items as buckets", () => {
     const result = ingestResult({ elapsedMs: 2500.4, fetch: fetched(12_345), counts: { live: 900, movie: 50, series: 60 } });
@@ -227,15 +267,36 @@ function epgResult(fields: Partial<EpgRefreshResult>): EpgRefreshResult {
 
 describe('recordRefresh', () => {
   const now = (): number => AT;
+  const noFunnel: Funnel = () => undefined;
+
+  it("reports the funnel's first source at a catalog refresh that resolves with items, a 304 too; never for an empty one or a guide", async () => {
+    const recorded: TelemetryEvent[] = [];
+    const steps: [string, number][] = [];
+    const reached = (step: string, at: number): void => {
+      steps.push([step, at]);
+    };
+    const engine = matchEngine([{ src: 'a', counts: { live: 4 } }], 3);
+    await recordRefresh({ kind: 'catalog', source: 'm3u', result: ingestResult({ fetch: fetched(10), counts: { movie: 1 } }) }, engine, (event) => recorded.push(event), now, reached);
+    expect(steps).toEqual([['first_source', AT]]);
+    // After its own event.
+    expect(recorded.map((e) => e.kind)).toEqual(['ingest_done']);
+    await recordRefresh({ kind: 'catalog', source: 'xtream', result: ingestResult({ fetch: null, counts: { live: 2 } }) }, engine, (event) => recorded.push(event), now, reached);
+    expect(steps).toHaveLength(2);
+    await recordRefresh({ kind: 'catalog', source: 'm3u-file', result: ingestResult({ fetch: fetched(10), counts: { live: 0 } }) }, engine, (event) => recorded.push(event), now, reached);
+    await recordRefresh({ kind: 'catalog', source: 'm3u', result: ingestResult({ fetch: fetched(10), counts: {} }) }, engine, (event) => recorded.push(event), now, reached);
+    const result = epgResult({ outcomes: [outcome({ elapsedMs: 5, fetch: fetched(100), summary: summary(10) })] });
+    await recordRefresh({ kind: 'epg', result }, engine, (event) => recorded.push(event), now, reached);
+    expect(steps).toHaveLength(2);
+  });
 
   it("records a catalog's event, and nothing for a 304", async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const recorded: TelemetryEvent[] = [];
     const engine = matchEngine([], 0);
     const done: RefreshDone = { kind: 'catalog', source: 'xtream', result: ingestResult({ elapsedMs: 10, fetch: fetched(10), counts: { live: 1 } }) };
-    await recordRefresh(done, engine, (event) => recorded.push(event), now);
+    await recordRefresh(done, engine, (event) => recorded.push(event), now, noFunnel);
     expect(recorded).toEqual([{ kind: 'ingest_done', at: AT, source: 'xtream', ms: 10, bytes: '10+', items: '1+' }]);
-    await recordRefresh({ kind: 'catalog', source: 'm3u', result: ingestResult({ fetch: null }) }, engine, (event) => recorded.push(event), now);
+    await recordRefresh({ kind: 'catalog', source: 'm3u', result: ingestResult({ fetch: null }) }, engine, (event) => recorded.push(event), now, noFunnel);
     expect(recorded).toHaveLength(1);
     expect(engine.asked).toBe(0);
     expect(warn).not.toHaveBeenCalled();
@@ -245,7 +306,7 @@ describe('recordRefresh', () => {
     const recorded: TelemetryEvent[] = [];
     const engine = matchEngine([{ src: 'a', counts: { live: 4 } }], 3);
     const result = epgResult({ outcomes: [outcome({ elapsedMs: 5, fetch: fetched(100), summary: summary(10) })] });
-    await recordRefresh({ kind: 'epg', result }, engine, (event) => recorded.push(event), now);
+    await recordRefresh({ kind: 'epg', result }, engine, (event) => recorded.push(event), now, noFunnel);
     expect(recorded).toEqual([
       { kind: 'ingest_done', at: AT, source: 'epg', ms: 5, bytes: '100+', items: '10+' },
       { kind: 'epg_match', at: AT, rate: '75-99' },
@@ -254,12 +315,12 @@ describe('recordRefresh', () => {
     const quiet = matchEngine([{ src: 'a', counts: { live: 4 } }], 3);
     const unchanged = epgResult({ outcomes: [outcome({ status: 'unchanged', elapsedMs: 5, fetch: fetched(100) })] });
     const later: TelemetryEvent[] = [];
-    await recordRefresh({ kind: 'epg', result: unchanged }, quiet, (event) => later.push(event), now);
+    await recordRefresh({ kind: 'epg', result: unchanged }, quiet, (event) => later.push(event), now, noFunnel);
     expect(later.map((e) => e.kind)).toEqual(['ingest_done']);
     expect(quiet.asked).toBe(0);
     // A change with no live channel: no match.
     const empty: TelemetryEvent[] = [];
-    await recordRefresh({ kind: 'epg', result: epgResult({ deleted: ['g'] }) }, matchEngine([], 0), (event) => empty.push(event), now);
+    await recordRefresh({ kind: 'epg', result: epgResult({ deleted: ['g'] }) }, matchEngine([], 0), (event) => empty.push(event), now, noFunnel);
     expect(empty).toEqual([]);
   });
 
@@ -268,13 +329,13 @@ describe('recordRefresh', () => {
     const recorded: TelemetryEvent[] = [];
     const broken = matchEngine([{ src: 'a', counts: { live: 4 } }], new Error('the query worker died'));
     const result = epgResult({ outcomes: [outcome({ elapsedMs: 5, fetch: fetched(100), summary: summary(10) })] });
-    await expect(recordRefresh({ kind: 'epg', result }, broken, (event) => recorded.push(event), now)).resolves.toBeUndefined();
+    await expect(recordRefresh({ kind: 'epg', result }, broken, (event) => recorded.push(event), now, noFunnel)).resolves.toBeUndefined();
     expect(recorded.map((e) => e.kind)).toEqual(['ingest_done']);
     expect(warn).toHaveBeenCalledTimes(1);
     const throwing = (): void => {
       throw new Error('the memory is full');
     };
-    await expect(recordRefresh({ kind: 'catalog', source: 'm3u', result: ingestResult({ fetch: fetched(1) }) }, broken, throwing, now)).resolves.toBeUndefined();
+    await expect(recordRefresh({ kind: 'catalog', source: 'm3u', result: ingestResult({ fetch: fetched(1) }) }, broken, throwing, now, noFunnel)).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(2);
   });
 });

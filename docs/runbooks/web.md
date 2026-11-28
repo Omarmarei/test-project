@@ -370,7 +370,7 @@ is in `apps/web/src/server/telemetry.ts`; `src/app/v1/telemetry/route.ts` is a t
 - **No migration:** the `TelemetryEvent` table is step 29a's. Nothing here is in production
   before step 34.
 
-### What the TV sends (steps 33b1, 33b2, 33b3 and 33c)
+### What the TV sends (steps 33b1, 33b2, 33b3, 33c and 63a)
 
 architecture.md §3.4 "Built in step 33b1" has the design; this is how to see it work.
 
@@ -384,6 +384,10 @@ architecture.md §3.4 "Built in step 33b1" has the design; this is how to see it
   - `play_result` once per play (its first frame, or its give-up);
   - `stall` at the end of each "Reconnecting…".
 
+  Step 63a adds `funnel`, `{step}` alone, each step once per install ID: `install` (the first
+  start), `first_source` (the first catalog read with items), `first_play` (the first play to its
+  first frame) and `return_d7` (the first send 7 days or more after `install`, by the TV's clock).
+
   To see them in the dev app: add a playlist with a guide, play a channel, then
   `await window.__LABLO_TEST__.sendTelemetry()`; the stand-in or the network panel shows the
   batch.
@@ -396,10 +400,12 @@ architecture.md §3.4 "Built in step 33b1" has the design; this is how to see it
   `Uncaught Error: test [url]` with its frames.
 - **Where it waits:** the TV's IndexedDB, store `kv`: `telemetry.id` (the install ID),
   `telemetry.queue` (at most 200 events not yet stored), `telemetry.capability` (the last one
-  queued). The profile's `telemetry: false` deletes all three at the next send, and nothing is
-  posted.
+  queued), `telemetry.funnel` (each funnel step queued with this ID, and its time: step 63a). The
+  profile's `telemetry: false` deletes all four at the next send, and nothing is posted. To see the
+  day-7 return in the dev app, set `telemetry.funnel`'s `install` 8 days back in the `kv` store,
+  then `await window.__LABLO_TEST__.sendTelemetry()`: the batch holds `return_d7`, once.
 - **The switch (step 33b3):** Settings' fourth row, "Usage and crash reports": OK switches it in
-  place. Off stores `telemetry: false` and sends once at once, so the three records above are gone
+  place. Off stores `telemetry: false` and sends once at once, so the four records above are gone
   before the row takes OK again; on again makes a new install ID at the next send. The consent
   screen says so in a note under its buttons. To check it by hand in the dev app: switch it off,
   then `await window.__LABLO_TEST__.sendTelemetry()` answers `{state: "off"}` and the `kv` store

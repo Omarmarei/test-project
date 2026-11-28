@@ -9,12 +9,12 @@
  * doesn't know are dropped from the ones it keeps.
  */
 import * as z from 'zod/mini';
-import { COUNT_BUCKETS, RATE_BUCKETS, TELEMETRY_BATCH_MAX } from './telemetry-buckets';
+import { COUNT_BUCKETS, FUNNEL_STEPS, RATE_BUCKETS, TELEMETRY_BATCH_MAX } from './telemetry-buckets';
 import { appVersion, bytes16, epochMs, platform } from './wire';
 
 // The limits, kinds and buckets are schema-free (step 33b1: the TV reads them without zod).
-export { COUNT_BUCKETS, countBucket, RATE_BUCKETS, rateBucket, TELEMETRY_BATCH_MAX, TELEMETRY_BODY_MAX_BYTES, TELEMETRY_KINDS } from './telemetry-buckets';
-export type { CountBucket, RateBucket, TelemetryKind } from './telemetry-buckets';
+export { COUNT_BUCKETS, countBucket, FUNNEL_STEPS, RATE_BUCKETS, rateBucket, TELEMETRY_BATCH_MAX, TELEMETRY_BODY_MAX_BYTES, TELEMETRY_KINDS } from './telemetry-buckets';
+export type { CountBucket, FunnelStep, RateBucket, TelemetryKind } from './telemetry-buckets';
 
 // (These shared values are exported for diag.ts, step 33d1; the index doesn't list them.)
 export const countBucketSchema = z.enum(COUNT_BUCKETS);
@@ -92,6 +92,12 @@ export const telemetryEventSchema = z.discriminatedUnion('kind', [
     where: z.enum(['main', 'worker']),
     /** The scrubbed message and stack (step 33's scrubber removes URLs and logins first). */
     stack: z.string().check(z.maxLength(4000)),
+  }),
+  z.object({
+    kind: z.literal('funnel'),
+    at: epochMs,
+    /** The setup funnel's step (step 63a): the telemetry worker sends each once per install. */
+    step: z.enum(FUNNEL_STEPS),
   }),
 ]);
 export type TelemetryEvent = z.infer<typeof telemetryEventSchema>;

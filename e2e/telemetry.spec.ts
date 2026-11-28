@@ -20,7 +20,8 @@ import { SETTINGS_FIRST, settingsRow, toSettingsRow } from './settings-rows';
  * read here with the server's own schema, the platform swapped. The playlist's link carries a
  * login, and no post may hold it, the stand-in's host or port, or the link. Step 33b3 adds
  * Settings' "Usage and crash reports" switch, in English and Arabic (screenshots in
- * artifacts/screenshots).
+ * artifacts/screenshots). Step 63a adds the setup funnel: onboarding's first batch carries
+ * `install` and `first_source`, each sent once per install ID, and the day-7 return.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const USER = 'tvuser33b';
@@ -122,7 +123,7 @@ function telemetryKv(page: Page): Promise<Record<string, unknown>> {
           const found: Record<string, unknown> = {};
           const tx = db.transaction('kv');
           const store = tx.objectStore('kv');
-          for (const key of ['telemetry.id', 'telemetry.queue', 'telemetry.capability']) {
+          for (const key of ['telemetry.id', 'telemetry.queue', 'telemetry.capability', 'telemetry.funnel']) {
             const req = store.get(key);
             req.onsuccess = () => {
               if (req.result !== undefined) found[key] = req.result;
@@ -136,6 +137,33 @@ function telemetryKv(page: Page): Promise<Record<string, unknown>> {
         };
       }),
   );
+}
+
+/** Writes `value` at `key` in the app's `kv` (the funnel's record, step 63a). */
+function putKv(page: Page, key: string, value: unknown): Promise<void> {
+  return page.evaluate(
+    ({ key, value }) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put(value, key);
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    { key, value },
+  );
+}
+
+/** The funnel's steps in a batch, in its order. */
+function stepsOf(batch: Batch): unknown[] {
+  return batch.events.filter((e) => e.kind === 'funnel').map((e) => e['step']);
 }
 
 /** The stored profile's switch: on unless its document says `telemetry: false`. */
@@ -206,13 +234,14 @@ test("posts the start's events from the live screen, which the server reads whol
     await onboard(page, server);
     // Nothing is sent by itself in the first minute.
     expect(server.telemetry.posts).toEqual([]);
-    expect(await sendNow(page)).toEqual({ state: 'sent', sent: 3, queued: 0 });
+    expect(await sendNow(page)).toEqual({ state: 'sent', sent: 5, queued: 0 });
     expect(server.telemetry.posts).toHaveLength(1);
     const batch = serverRead(server.telemetry.posts[0]!);
     expect(batch.installId).toMatch(/^[A-Za-z0-9_-]{21}[AQgw]$/);
     expect(batch.appVersion).toMatch(/^\d+\.\d+\.\d+$/);
-    // With onboarding's playlist read (step 33b2; it names no guide).
-    expect(batch.events.map((e) => e.kind).sort()).toEqual(['app_start', 'capability', 'ingest_done']);
+    // With onboarding's playlist read (step 33b2; it names no guide), and the funnel's first steps (step 63a).
+    expect(batch.events.map((e) => e.kind).sort()).toEqual(['app_start', 'capability', 'funnel', 'funnel', 'ingest_done']);
+    expect(stepsOf(batch)).toEqual(['install', 'first_source']);
     const start = batch.events.find((e) => e.kind === 'app_start')!;
     // Recorded at onboarding's first frame: no catalog yet.
     expect(start).toMatchObject({ tier: 'full', catalog: '0' });
@@ -222,10 +251,12 @@ test("posts the start's events from the live screen, which the server reads whol
     expect(typeof capability['chromium']).toBe('number');
     expectNothingOfTheSource(server);
 
-    // Kept: the ID; gone: the queue.
+    // Kept: the ID and the funnel's steps with their times; gone: the queue.
     const kept = await telemetryKv(page);
     expect(kept['telemetry.id']).toBe(batch.installId);
     expect(kept['telemetry.queue']).toBeUndefined();
+    const funnelAt = batch.events.filter((e) => e.kind === 'funnel').map((e) => e['at']);
+    expect(kept['telemetry.funnel']).toEqual({ install: funnelAt[0], first_source: funnelAt[1] });
 
     // A restart: the same ID, and the same capability isn't sent again.
     await page.reload();
@@ -233,9 +264,40 @@ test("posts the start's events from the live screen, which the server reads whol
     await expect.poll(async () => ((await sendNow(page)) as { state: string } | null)?.state).toBe('sent');
     const again = serverRead(server.telemetry.posts[server.telemetry.posts.length - 1]!);
     expect(again.installId).toBe(batch.installId);
+    // Neither the capability nor the funnel's install is sent again.
     expect(again.events.map((e) => e.kind)).toEqual(['app_start']);
     // Its catalog now: two channels.
     expect(again.events[0]).toMatchObject({ catalog: '1+' });
+    expectNothingOfTheSource(server);
+  });
+  expect(errors).toEqual([]);
+});
+
+test('sends the day-7 return once, at a send 7 days or more after the recorded install (step 63a)', async ({ page }) => {
+  const errors = trackErrors(page);
+  await withServer({}, async (server) => {
+    await onboard(page, server);
+    expect(await sendNow(page)).toEqual({ state: 'sent', sent: 5, queued: 0 });
+    const first = serverRead(server.telemetry.posts[0]!);
+    // Six days and 23 hours since the install: not yet.
+    const record = (await telemetryKv(page))['telemetry.funnel'] as Record<string, number>;
+    await putKv(page, 'telemetry.funnel', { ...record, install: Date.now() - 7 * 86_400_000 + 3_600_000 });
+    expect(await sendNow(page)).toEqual({ state: 'empty' });
+    // Eight days: the return, with nothing else to send.
+    await putKv(page, 'telemetry.funnel', { ...record, install: Date.now() - 8 * 86_400_000 });
+    const before = Date.now();
+    expect(await sendNow(page)).toEqual({ state: 'sent', sent: 1, queued: 0 });
+    const back = serverRead(server.telemetry.posts[1]!);
+    expect(back.installId).toBe(first.installId);
+    expect(back.events).toEqual([{ kind: 'funnel', at: expect.any(Number), step: 'return_d7' }]);
+    expect(back.events[0]!['at']).toBeGreaterThanOrEqual(before);
+    expect(((await telemetryKv(page))['telemetry.funnel'] as Record<string, number>)['return_d7']).toBe(back.events[0]!['at']);
+    // Once: a restart sends its start alone.
+    expect(await sendNow(page)).toEqual({ state: 'empty' });
+    await page.reload();
+    await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
+    await expect.poll(async () => ((await sendNow(page)) as { state: string } | null)?.state).toBe('sent');
+    expect(serverRead(server.telemetry.posts[server.telemetry.posts.length - 1]!).events.map((e) => e.kind)).toEqual(['app_start']);
     expectNothingOfTheSource(server);
   });
   expect(errors).toEqual([]);
@@ -246,9 +308,9 @@ test('keeps the events through a refusal and sends them again; the switch off cl
   await withServer({}, async (server) => {
     await onboard(page, server);
     server.telemetry.statuses.push(500);
-    expect(await sendNow(page)).toEqual({ state: 'failed', failure: 'status', status: 500, queued: 3 });
-    expect((await telemetryKv(page))['telemetry.queue']).toHaveLength(3);
-    expect(await sendNow(page)).toEqual({ state: 'sent', sent: 3, queued: 0 });
+    expect(await sendNow(page)).toEqual({ state: 'failed', failure: 'status', status: 500, queued: 5 });
+    expect((await telemetryKv(page))['telemetry.queue']).toHaveLength(5);
+    expect(await sendNow(page)).toEqual({ state: 'sent', sent: 5, queued: 0 });
     expect(server.telemetry.posts).toHaveLength(2);
     expect(server.telemetry.posts[1]).toBe(server.telemetry.posts[0]);
 
@@ -257,7 +319,7 @@ test('keeps the events through a refusal and sends them again; the switch off cl
     await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
     server.telemetry.statuses.push(500);
     await expect.poll(async () => ((await sendNow(page)) as { state: string } | null)?.state).toBe('failed');
-    expect(Object.keys(await telemetryKv(page)).sort()).toEqual(['telemetry.capability', 'telemetry.id', 'telemetry.queue']);
+    expect(Object.keys(await telemetryKv(page)).sort()).toEqual(['telemetry.capability', 'telemetry.funnel', 'telemetry.id', 'telemetry.queue']);
     await switchOff(page);
     expect(await sendNow(page)).toEqual({ state: 'off' });
     expect(await telemetryKv(page)).toEqual({});
@@ -279,9 +341,9 @@ test("samples by the config's rates: a kind at 0 is never sent", async ({ page }
     await onboard(page, server);
     // The config's answer is in before the send (its worker ran at the start).
     await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.config()?.status ?? null)).toBe('fresh');
-    // A kind with no rate (onboarding's `ingest_done`) is sent.
-    expect(await sendNow(page)).toEqual({ state: 'sent', sent: 2, queued: 0 });
-    expect(serverRead(server.telemetry.posts[0]!).events.map((e) => e.kind).sort()).toEqual(['app_start', 'ingest_done']);
+    // A kind with no rate (onboarding's `ingest_done`, the funnel's steps) is sent.
+    expect(await sendNow(page)).toEqual({ state: 'sent', sent: 4, queued: 0 });
+    expect(serverRead(server.telemetry.posts[0]!).events.map((e) => e.kind).sort()).toEqual(['app_start', 'funnel', 'funnel', 'ingest_done']);
     expect((await telemetryKv(page))['telemetry.capability']).toBeUndefined();
   });
   expect(errors).toEqual([]);
@@ -294,9 +356,9 @@ test('posts the events of use: the playlist and its guide read, their match, and
     async (server) => {
       server.file(GUIDE_PATH, guideXml(), 'application/xml');
       await onboard(page, server);
-      expect(await sendNow(page)).toMatchObject({ state: 'sent', sent: 5, queued: 0 });
+      expect(await sendNow(page)).toMatchObject({ state: 'sent', sent: 7, queued: 0 });
       const batch = serverRead(server.telemetry.posts[0]!);
-      expect(batch.events.map((e) => e.kind).sort()).toEqual(['app_start', 'capability', 'epg_match', 'ingest_done', 'ingest_done']);
+      expect(batch.events.map((e) => e.kind).sort()).toEqual(['app_start', 'capability', 'epg_match', 'funnel', 'funnel', 'ingest_done', 'ingest_done']);
       // The playlist's two channels (about 200 bytes), then its guide's 48 programmes (about 5 KB).
       expect(batch.events.filter((e) => e.kind === 'ingest_done').map((e) => [e['source'], e['bytes'], e['items']])).toEqual([
         ['m3u', '100+', '1+'],
@@ -306,7 +368,7 @@ test('posts the events of use: the playlist and its guide read, their match, and
       expect(batch.events.find((e) => e.kind === 'epg_match')).toMatchObject({ rate: '50-74' });
 
       // OK on the first channel: the browser refuses its stream's port (9, an unsafe port) and the
-      // player gives up.
+      // player gives up (no first frame: no `first_play`).
       const remote = new RemoteDriver(page);
       await remote.expectFocus('live/channels/0');
       await remote.press('OK');
@@ -329,7 +391,7 @@ test("records the page's uncaught errors and unhandled rejections as crashes, on
   const errors = trackErrors(page);
   await withServer({}, async (server) => {
     await onboard(page, server);
-    expect(await sendNow(page)).toMatchObject({ state: 'sent', sent: 3 });
+    expect(await sendNow(page)).toMatchObject({ state: 'sent', sent: 5 });
 
     // Step 33c: a throw from a timer (twice from the same place: recorded once) and a rejection
     // nothing handles, each holding the playlist's link and its login.
@@ -393,9 +455,9 @@ for (const [locale, language] of [
       await onboard(page, server, locale);
       // A refused send leaves the queue, the ID and the capability's key on the TV.
       server.telemetry.statuses.push(500);
-      expect(await sendNow(page)).toMatchObject({ state: 'failed', queued: 3 });
+      expect(await sendNow(page)).toMatchObject({ state: 'failed', queued: 5 });
       const before = await telemetryKv(page);
-      expect(Object.keys(before).sort()).toEqual(['telemetry.capability', 'telemetry.id', 'telemetry.queue']);
+      expect(Object.keys(before).sort()).toEqual(['telemetry.capability', 'telemetry.funnel', 'telemetry.id', 'telemetry.queue']);
 
       // Settings: the header's last button (its end: the left in Arabic), then the "Usage and crash reports" row.
       const remote = new RemoteDriver(page);
@@ -452,8 +514,9 @@ for (const [locale, language] of [
       const batch = serverRead(server.telemetry.posts[server.telemetry.posts.length - 1]!);
       expect(batch.installId).not.toBe(before['telemetry.id']);
       expect((await telemetryKv(page))['telemetry.id']).toBe(batch.installId);
-      // The capability's key went with the ID: it is sent again.
-      expect(batch.events.map((e) => e.kind).sort()).toEqual(['app_start', 'capability']);
+      // The capability's key and the funnel's record went with the ID: both are sent again (step 63a: the new ID's own install).
+      expect(batch.events.map((e) => e.kind).sort()).toEqual(['app_start', 'capability', 'funnel']);
+      expect(stepsOf(batch)).toEqual(['install']);
       expectNothingOfTheSource(server);
     });
     expect(realErrors(errors)).toEqual([]);

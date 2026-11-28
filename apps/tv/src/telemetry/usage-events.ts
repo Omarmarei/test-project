@@ -11,12 +11,35 @@ import { eventMs } from './telemetry-events';
  * player controller's reports, `ingest_done` and `epg_match` from the data engine's refreshes.
  * Plain objects in the shape `telemetryEventSchema` reads, as 33b1's start events: no URL, host,
  * name or login can be in them; their fields are kinds, buckets, times and short codes.
+ *
+ * Step 63a adds the setup funnel's steps main sees: `install` at each start, `first_source` at a
+ * catalog read with items, `first_play` at a first frame. Main records each once a session; the
+ * telemetry worker keeps each once an install and adds the day-7 return itself.
  */
 
 /** A play's report (`PlayerReport` of type `play`). */
 export type PlayReport = Extract<PlayerReport, { type: 'play' }>;
 /** A stall's report. */
 export type StallReport = Extract<PlayerReport, { type: 'stall' }>;
+
+/** The funnel's steps main sees (step 63a); the telemetry worker adds `return_d7`. */
+export type SeenStep = 'install' | 'first_source' | 'first_play';
+/** Reports a funnel step main has seen, at a time. */
+export type Funnel = (step: SeenStep, at: number) => void;
+
+/**
+ * The funnel's recorder for this session (step 63a): each step once, as a `funnel` event. The
+ * telemetry worker drops a step this install has sent before, so a later session's repeat costs
+ * only its few bytes.
+ */
+export function createFunnel(record: (event: TelemetryEvent) => void): Funnel {
+  const seen: SeenStep[] = [];
+  return (step, at) => {
+    if (seen.indexOf(step) !== -1) return;
+    seen.push(step);
+    record({ kind: 'funnel', at, step });
+  };
+}
 
 /** An error code's longest length (the protocol's `errorCode`). */
 export const ERROR_CODE_MAX = 64;
@@ -73,6 +96,19 @@ export function playerEvent(at: number, report: PlayerReport): TelemetryEvent {
   return report.type === 'play' ? playEvent(at, report) : stallEvent(at, report);
 }
 
+/** Records a player's report as its event, and reports the funnel's `first_play` at a play whose first frame came. */
+export function recordPlayer(at: number, report: PlayerReport, record: (event: TelemetryEvent) => void, reached: Funnel): void {
+  record(playerEvent(at, report));
+  if (report.type === 'play' && report.ttffMs !== null) reached('first_play', at);
+}
+
+/** The items of every kind in a catalog's counts. */
+function itemCount(counts: IngestResult['counts']): number {
+  let items = 0;
+  for (const kind in counts) items += counts[kind as ContentKind] ?? 0;
+  return items;
+}
+
 /**
  * `ingest_done` of a catalog refresh: the source's type (the phone's file is an `m3u`), its time,
  * the download's bytes and the items stored, as buckets. `null` when nothing was downloaded (a
@@ -81,9 +117,7 @@ export function playerEvent(at: number, report: PlayerReport): TelemetryEvent {
 export function catalogIngestEvent(at: number, source: 'xtream' | 'm3u' | 'm3u-file', result: Pick<IngestResult, 'elapsedMs' | 'fetch' | 'counts'>): TelemetryEvent | null {
   const fetched = result.fetch;
   if (fetched === null) return null;
-  let items = 0;
-  for (const kind in result.counts) items += result.counts[kind as ContentKind] ?? 0;
-  return { kind: 'ingest_done', at, source: source === 'xtream' ? 'xtream' : 'm3u', ms: eventMs(result.elapsedMs), bytes: countBucket(fetched.bytes), items: countBucket(items) };
+  return { kind: 'ingest_done', at, source: source === 'xtream' ? 'xtream' : 'm3u', ms: eventMs(result.elapsedMs), bytes: countBucket(fetched.bytes), items: countBucket(itemCount(result.counts)) };
 }
 
 /**
@@ -133,16 +167,17 @@ export async function epgMatch(engine: MatchEngine, at: number): Promise<Telemet
 }
 
 /**
- * Records a refresh's events (`DataEngineOptions.onRefreshed`): a catalog's `ingest_done`; each
- * guide's, then `epg_match` when the refresh changed the match. Never throws: a count that fails
- * is logged and records nothing.
+ * Records a refresh's events (`DataEngineOptions.onRefreshed`): a catalog's `ingest_done`, then the
+ * funnel's `first_source` when it holds items (a 304's too); each guide's, then `epg_match` when the
+ * refresh changed the match. Never throws: a count that fails is logged and records nothing.
  */
-export async function recordRefresh(done: RefreshDone, engine: MatchEngine, record: (event: TelemetryEvent) => void, now: () => number): Promise<void> {
+export async function recordRefresh(done: RefreshDone, engine: MatchEngine, record: (event: TelemetryEvent) => void, now: () => number, reached: Funnel): Promise<void> {
   try {
     const at = now();
     if (done.kind === 'catalog') {
       const event = catalogIngestEvent(at, done.source, done.result);
       if (event !== null) record(event);
+      if (itemCount(done.result.counts) > 0) reached('first_source', at);
       return;
     }
     epgIngestEvents(at, done.result).forEach((event) => record(event));

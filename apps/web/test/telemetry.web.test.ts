@@ -41,6 +41,8 @@ const PLAY = { kind: 'play_result', at: T0 - 4000, engine: 'html5', container: '
 const CRASH_STACK =
   'TypeError: x of http://panel.example.com:8080/live/marker-user/marker-pass/1.ts\n    at e (file:///media/developer/apps/usr/palm/applications/com.lablo.iptv/main.js:1:2345)\n    password=marker-pass at 192.168.1.8';
 const CRASH = { kind: 'crash', at: T0 - 3000, where: 'main', stack: CRASH_STACK };
+/** The setup funnel's step (RELAY step 63a). */
+const FUNNEL = { kind: 'funnel', at: T0 - 6000, step: 'install' };
 
 function request(body: unknown, options: { readonly ip?: string; readonly method?: string } = {}): Request {
   const headers: Record<string, string> = { 'x-forwarded-for': options.ip ?? '203.0.113.1', 'content-type': 'application/json' };
@@ -121,6 +123,16 @@ describe('POST /v1/telemetry', () => {
     // None readable: nothing written, still a 200.
     expect(await post(batch([newer]))).toStrictEqual({ status: 200, body: { state: 'stored', stored: 0, dropped: 1 }, ...TV_ANSWER });
     expect(await client.telemetryEvent.count()).toBe(1);
+  });
+
+  it("keeps a funnel step as a row of kind `funnel` holding the step alone (step 63a); a step it doesn't know is dropped", async () => {
+    const later = { kind: 'funnel', at: T0, step: 'purchased' };
+    const extra = { kind: 'funnel', at: T0 - 1000, step: 'first_source', url: 'http://panel.example.com/get.php', host: 'panel.example.com', name: 'News 24' };
+    expect(await post(batch([FUNNEL, later, extra]))).toStrictEqual({ status: 200, body: { state: 'stored', stored: 2, dropped: 1 }, ...TV_ANSWER });
+    expect(await rows()).toStrictEqual([
+      { installId: INSTALL, kind: 'funnel', platform: 'webos', appVersion: '1.2.3', data: { step: 'install' }, at: new Date(T0 - 6000), receivedAt: new Date(T0) },
+      { installId: INSTALL, kind: 'funnel', platform: 'webos', appVersion: '1.2.3', data: { step: 'first_source' }, at: new Date(T0 - 1000), receivedAt: new Date(T0) },
+    ]);
   });
 
   it('scrubs a crash’s stack again before it keeps it', async () => {
@@ -218,10 +230,11 @@ describe('POST /v1/telemetry', () => {
   });
 
   it('keeps no address, URL, host or login in any row', async () => {
-    await post(batch([APP_START, PLAY, CRASH, { ...APP_START, host: 'panel.example.com' }]), { ip: '203.0.113.77' });
+    const funnel = { ...FUNNEL, url: 'http://marker-user:marker-pass@panel.example.com:8080/get.php', host: 'panel.example.com', ip: '192.168.1.8' };
+    await post(batch([APP_START, PLAY, CRASH, { ...APP_START, host: 'panel.example.com' }, funnel]), { ip: '203.0.113.77' });
     const all = await raw.query<{ j: unknown }>('SELECT row_to_json(t) AS j FROM "TelemetryEvent" t');
     const text = JSON.stringify(all.rows);
-    expect(all.rows).toHaveLength(4);
+    expect(all.rows).toHaveLength(5);
     for (const needle of ['203.0.113.77', '192.168.1.8', 'panel.example', 'marker-user', 'marker-pass', 'http://', 'palm/applications']) {
       expect([needle, text.includes(needle)]).toStrictEqual([needle, false]);
     }
