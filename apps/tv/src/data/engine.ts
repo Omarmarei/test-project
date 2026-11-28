@@ -51,6 +51,11 @@
  * - a **telemetry worker** starts for each `sendTelemetry` (step 33b1) and ends when it answers: it
  *   keeps the install ID and the events not yet sent in `kv`, and posts them to the telemetry API.
  *   It runs beside the refresh slot.
+ * - the **extras worker** (step 62b) starts once and keeps running, like the query worker:
+ *   `startExtras` (main.tsx calls it after the start's first paint) or the first `scanGuides`
+ *   starts it. It reads the guide stores read-only (the guide scan; step 68c) beside the refresh
+ *   slot, hears every busy change, and reads `epg_meta` itself at each scan, so it needs no news
+ *   of a refresh. One that dies is reported and replaced by a fresh one at the next call.
  * - **a full store** (step 39s1, storage-room.ts): a refresh makes its own room (the guides go;
  *   its ingest worker's `room` event makes the query worker reload). A profile save that fails for
  *   space deletes the guides in a short-lived ingest worker (`dropGuides`) and is tried once more.
@@ -131,12 +136,16 @@ import type {
   TelemetrySendRequest,
   UnlockAnswer,
   TelemetrySendResult,
+  ExtrasClient,
+  GuideScanRequest,
+  GuideScanResult,
 } from '@lablo/data/client';
 import {
   createBackupClient,
   createConfigClient,
   createDataClient,
   createEpgClient,
+  createExtrasClient,
   createIngestClient,
   createPairClient,
   createTelemetryClient,
@@ -191,6 +200,8 @@ export interface DataEngineOptions {
   startBackupWorker?: () => WorkerLike;
   /** Telemetry's worker (step 33b1); an engine without one sends no telemetry. */
   startTelemetryWorker?: () => WorkerLike;
+  /** The extras worker (step 62b); an engine without one scans no guides. */
+  startExtrasWorker?: () => WorkerLike;
   /** The clock `due` EPG refreshes are decided by (default `Date.now`). */
   now?: () => number;
   /** How long after the last remote key the UI counts as idle again (default 1000 ms). */
@@ -220,7 +231,7 @@ export interface DataEngineOptions {
 }
 
 /** The engine's workers, as `onWorkerError` names them. */
-export type WorkerName = 'query' | 'ingest' | 'epg' | 'config' | 'pair' | 'backup' | 'telemetry';
+export type WorkerName = 'query' | 'ingest' | 'epg' | 'config' | 'pair' | 'backup' | 'telemetry' | 'extras';
 
 /** A worker's uncaught error as its `Worker` hears it (Chromium gives no stack, and `error: null`). */
 export interface WorkerError {
@@ -356,6 +367,9 @@ function summarize(status: QueryStatus): DataSummary {
 export class DataEngine {
   private queryWorker: WorkerLike | null = null;
   private queryClient: DataClient | null = null;
+  /** The extras worker once started (step 62b), until it dies or the engine is disposed. */
+  private extrasWorker: WorkerLike | null = null;
+  private extrasClient: ExtrasClient | null = null;
   private started: Promise<number> | null = null;
   /** The refresh running (catalog or EPG), or `null`. */
   private slot: 'catalog' | 'epg' | null = null;
@@ -771,6 +785,28 @@ export class DataEngine {
   }
 
   /** For each URL, whether its host is on the signed config's blocklist (step 30b2; enforced in 30c). */
+  /**
+   * Starts the extras worker (step 62b) if this engine has one and it isn't running. main.tsx calls
+   * it after the start's first paint, so no feature's first scan pays for the worker's start.
+   */
+  startExtras(): void {
+    if (this.disposed || this.options.startExtrasWorker === undefined) return;
+    this.extrasClientOrStart();
+  }
+
+  /**
+   * The extras worker's guide scan (step 62b's stand-in: counts; step 68c's matches): every guide's
+   * current generation, read in chunks, pausing while keys are pressed. Starts the worker if needed.
+   */
+  scanGuides(request: GuideScanRequest, cancel?: CancelToken): Promise<GuideScanResult> {
+    try {
+      const client = this.extrasClientOrStart();
+      return cancel === undefined ? client.call('scan', request) : client.call('scan', request, { cancel });
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
   blocked(urls: string[]): Promise<boolean[]> {
     return this.query.call('blocked', { urls });
   }
@@ -1053,6 +1089,10 @@ export class DataEngine {
     this.queryWorker?.terminate();
     this.queryClient = null;
     this.queryWorker = null;
+    this.extrasClient?.close();
+    this.extrasWorker?.terminate();
+    this.extrasClient = null;
+    this.extrasWorker = null;
   }
 
   private queryClientOrStart(): DataClient {
@@ -1064,6 +1104,34 @@ export class DataEngine {
       this.watch('query', worker);
     }
     return this.queryClient;
+  }
+
+  /**
+   * The extras worker's client, starting the worker if none runs. A worker that dies has its calls
+   * rejected (its client's handler), is reported (`watch`), ended, and forgotten: the next call
+   * starts a fresh one. A new worker hears at once that keys are down.
+   */
+  private extrasClientOrStart(): ExtrasClient {
+    if (this.disposed) throw new Error('The data engine was disposed');
+    const start = this.options.startExtrasWorker;
+    if (start === undefined) throw new Error('This data engine has no extras worker');
+    if (this.extrasClient !== null) return this.extrasClient;
+    const worker = start();
+    const client = createExtrasClient(worker);
+    this.extrasWorker = worker;
+    this.extrasClient = client;
+    this.watch('extras', worker);
+    const failed = worker.onerror;
+    worker.onerror = (event: ErrorEvent) => {
+      if (failed !== null) failed.call(worker, event);
+      if (this.extrasClient !== client) return;
+      this.extrasClient = null;
+      this.extrasWorker = null;
+      client.close();
+      worker.terminate();
+    };
+    if (this.busyFlag) client.call('setBusy', { busy: true }).catch(ignore);
+    return client;
   }
 
   /** Stops the focus timer; a focus still waiting resolves with `null`. */
@@ -1078,6 +1146,7 @@ export class DataEngine {
   private setBusy(busy: boolean): void {
     this.busyFlag = busy;
     this.sendBusy?.(busy);
+    this.extrasClient?.call('setBusy', { busy }).catch(ignore);
     this.options.onBusy?.(busy);
   }
 

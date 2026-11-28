@@ -53,7 +53,7 @@ function fakeWorker(handlers: RpcHandlers | null = null): FakeWorker {
 
 /** An engine whose workers are fakes, each kept by its name; the query worker answers the EPG refresh's two questions. */
 function setup(options: Partial<DataEngineOptions> = {}) {
-  const started: Record<WorkerName, FakeWorker[]> = { query: [], ingest: [], epg: [], config: [], pair: [], backup: [], telemetry: [] };
+  const started: Record<WorkerName, FakeWorker[]> = { query: [], ingest: [], epg: [], config: [], pair: [], backup: [], telemetry: [], extras: [] };
   const reports: WorkerError[] = [];
   const make = (name: WorkerName, handlers: RpcHandlers | null = null) => () => {
     const worker = fakeWorker(handlers);
@@ -72,6 +72,7 @@ function setup(options: Partial<DataEngineOptions> = {}) {
     startPairWorker: make('pair'),
     startBackupWorker: make('backup'),
     startTelemetryWorker: make('telemetry'),
+    startExtrasWorker: make('extras'),
     onWorkerError: (error) => reports.push(error),
     ...options,
   });
@@ -93,6 +94,7 @@ describe('the data engine: onWorkerError', () => {
       ['backup', () => t.engine.backupStatus(BACKUP), /^Backup worker failed: Uncaught Error: backup$/],
       ['pair', () => t.engine.pairing().open('http://api.test'), /^Pair worker failed: Uncaught Error: pair$/],
       ['query', () => t.engine.summary(), /^Query worker failed: Uncaught Error: query$/],
+      ['extras', () => t.engine.scanGuides({ query: 'news' }), /^Extras worker failed: Uncaught Error: extras$/],
     ];
     for (let i = 0; i < cases.length; i++) {
       const [name, call, failed] = cases[i]!;

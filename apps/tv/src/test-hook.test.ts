@@ -222,3 +222,27 @@ describe('the config in the test hook (step 30c1)', () => {
     await expect(bare.__LABLO_TEST__!.alert({ id: 'x', title: { en: 'T', ar: 'ت' }, message: { en: 'M', ar: 'م' }, actions: [] })).resolves.toBeNull();
   });
 });
+
+describe('the guide scan in the test hook (step 62b)', () => {
+  it("scans through the engine and gives the counts only, no guide's id", async () => {
+    const asked: unknown[] = [];
+    const target: TestHookTarget = {};
+    installTestHook(target, null, null, null, null, {
+      scanGuides: (request) => {
+        asked.push(request);
+        return Promise.resolve({ guides: [{ epgSrc: 'g', gen: 3, programmes: 10, matched: 2 }, { epgSrc: 'h', gen: 1, programmes: 5, matched: 1 }], programmes: 15, matched: 3, buckets: 4, restarts: 1 });
+      },
+    });
+    await expect(target.__LABLO_TEST__!.scanGuides('news')).resolves.toEqual({ guides: 2, programmes: 15, matched: 3, buckets: 4, restarts: 1 });
+    expect(asked).toEqual([{ query: 'news' }]);
+  });
+
+  it("passes a failed scan's error on, and has none without an engine (the developer screens)", async () => {
+    const target: TestHookTarget = {};
+    installTestHook(target, null, null, null, null, { scanGuides: () => Promise.reject(new Error('Extras worker failed: boom')) });
+    await expect(target.__LABLO_TEST__!.scanGuides('x')).rejects.toThrow('boom');
+    const bare: TestHookTarget = {};
+    installTestHook(bare);
+    await expect(bare.__LABLO_TEST__!.scanGuides('x')).resolves.toBeNull();
+  });
+});

@@ -4,6 +4,7 @@ import type { ConfigPolicy, ConfigResult, ConfigRunRequest } from '@lablo/data';
 import type { LifecycleEvent } from '@lablo/platform-api';
 // The client entry only: the package index would pull every data module's polyfills into main.
 import { CONFIG_REFRESH_MS, CONFIG_RETRY_MS, noPolicy } from '@lablo/data/client';
+import { afterPaint } from './after-paint';
 import type { SchedulerTimers } from './refresh-scheduler';
 
 /**
@@ -67,13 +68,6 @@ const defaultTimers: SchedulerTimers = {
   set: (run, ms) => setTimeout(run, ms),
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
-
-/** An animation frame comes before its paint; a task queued from it runs after the paint. */
-function nextPaint(run: () => void): void {
-  requestAnimationFrame(() => {
-    setTimeout(run, 0);
-  });
-}
 
 export function createConfigSchedule(options: ConfigScheduleOptions): ConfigSchedule {
   const { engine, request } = options;
@@ -160,7 +154,7 @@ export function createConfigSchedule(options: ConfigScheduleOptions): ConfigSche
         });
       }
       // A `refreshNow` before the paint has run already (its end set the next run).
-      (options.afterPaint ?? nextPaint)(() => {
+      (options.afterPaint ?? afterPaint)(() => {
         if (dueAt === Infinity) void run();
       });
     },

@@ -20,6 +20,7 @@ import { createStorageState } from './data/storage-state';
 import { createLazyFile } from './lazy/lazy-file';
 import type { LoadedSettings } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
+import { afterPaint } from './data/after-paint';
 import { createAppDataEngine } from './data/workers';
 import { appI18n } from './i18n';
 import { showDevScreen } from './dev/dev-screens';
@@ -351,7 +352,8 @@ const alerts = createAlertHost({
 
 /**
  * The focus of the screen on show, as `window.__LABLO_TEST__.focusPath()` (RELAY step 14b), and
- * the config's last answer and a refresh now (step 30c1); an alert through the host (step 62a).
+ * the config's last answer and a refresh now (step 30c1); an alert through the host (step 62a); a
+ * guide scan through the extras worker (step 62b).
  */
 const showFocus = installTestHook(
   window,
@@ -363,6 +365,7 @@ const showFocus = installTestHook(
   },
   telemetry,
   alerts,
+  { scanGuides: (request) => dataEngine().scanGuides(request) },
 );
 
 /**
@@ -1010,6 +1013,8 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   gate.start(noticesShownOf(profile));
   // After the start's screen has painted: the config never delays it.
   config.start();
+  // The extras worker (step 62b), started after that paint too, so a feature's first scan never waits for it.
+  afterPaint(() => dataEngine().startExtras());
 }
 
 /**

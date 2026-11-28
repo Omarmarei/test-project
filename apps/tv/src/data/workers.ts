@@ -1,11 +1,12 @@
 /**
  * The data workers as the app starts them. `pnpm dev` serves them as module workers; the TV
- * build bundles each one as its own Chromium 53 IIFE and inlines it as a Blob URL
+ * build bundles each one as its own Chromium 68 IIFE and inlines it as a Blob URL
  * (tools/build/src/bundle.ts), so no worker file exists on disk.
  */
 import BackupWorker from '@lablo/data/backup.worker?worker';
 import ConfigWorker from '@lablo/data/config.worker?worker';
 import EpgWorker from '@lablo/data/epg.worker?worker';
+import ExtrasWorker from '@lablo/data/extras.worker?worker';
 import IngestWorker from '@lablo/data/ingest.worker?worker';
 import PairWorker from '@lablo/data/pair.worker?worker';
 import QueryWorker from '@lablo/data/query.worker?worker';
@@ -18,7 +19,7 @@ import { DataEngine } from './engine';
  * left it out would lose its workers' crash reports without a sign.
  */
 export function createAppDataEngine(
-  options: Omit<DataEngineOptions, 'startQueryWorker' | 'startIngestWorker' | 'startEpgWorker' | 'startConfigWorker' | 'startPairWorker' | 'startBackupWorker' | 'startTelemetryWorker'> & Pick<Required<DataEngineOptions>, 'onWorkerError'>,
+  options: Omit<DataEngineOptions, 'startQueryWorker' | 'startIngestWorker' | 'startEpgWorker' | 'startConfigWorker' | 'startPairWorker' | 'startBackupWorker' | 'startTelemetryWorker' | 'startExtrasWorker'> & Pick<Required<DataEngineOptions>, 'onWorkerError'>,
 ): DataEngine {
   return new DataEngine({
     ...options,
@@ -29,5 +30,6 @@ export function createAppDataEngine(
     startPairWorker: () => new PairWorker(),
     startBackupWorker: () => new BackupWorker(),
     startTelemetryWorker: () => new TelemetryWorker(),
+    startExtrasWorker: () => new ExtrasWorker(),
   });
 }

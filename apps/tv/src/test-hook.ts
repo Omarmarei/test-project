@@ -1,5 +1,5 @@
 import type { ReadonlySignal } from '@preact/signals';
-import type { BackupUploadResult, ConfigResult, ConfigStatus, TelemetrySendResult } from '@lablo/data';
+import type { BackupUploadResult, ConfigResult, ConfigStatus, GuideScanRequest, GuideScanResult, TelemetrySendResult } from '@lablo/data';
 import type { Focus, Navigator } from '@lablo/ui';
 import type { AlertHandle, AlertSpec } from './alerts/alert-host';
 import { ALERT_PRIORITY } from './alerts/alert-host';
@@ -23,6 +23,8 @@ import { ALERT_PRIORITY } from './alerts/alert-host';
  *   answer is plain data with no URL.
  * - **An alert** (step 62a): one through the alert host, its words in both languages from the
  *   test (as the config's messages are), resolving with its answer. No feature queues one yet.
+ * - **The guide scan** (step 62b): one through the extras worker, resolving with its counts only
+ *   (how many guides, buckets, programmes and matches; no guide's id). No feature scans yet.
  */
 export interface LabloTestHook {
   /** `screen/zone/index` of the screen on show (`live/channels/3`), or null before one shows. */
@@ -47,6 +49,23 @@ export interface LabloTestHook {
   sendTelemetry(): Promise<{ readonly state: string; readonly [field: string]: unknown } | null>;
   /** An alert through the alert host (step 62a), resolving with its answer (`null`: no host here). */
   alert(alert: TestAlert): Promise<string | null>;
+  /** A guide scan through the extras worker (step 62b), resolving with its counts (`null`: no engine here). */
+  scanGuides(query: string): Promise<GuideScanView | null>;
+}
+
+/** A guide scan's answer as a test reads it (`LabloGuideScan` in env.d.ts): counts only. */
+export interface GuideScanView {
+  /** Guides read whole. */
+  readonly guides: number;
+  readonly buckets: number;
+  readonly programmes: number;
+  readonly matched: number;
+  readonly restarts: number;
+}
+
+/** What the hook scans the guides through (main.tsx's data engine, step 62b). */
+export interface GuideScanHookSource {
+  scanGuides(request: GuideScanRequest): Promise<GuideScanResult>;
 }
 
 /** Words in both languages (the pseudo-locale reads the English). */
@@ -146,7 +165,8 @@ export function configView(result: ConfigResult | null): ConfigView | null {
  * navigator as it shows (`null`: none, e.g. while the start reads the profile). Without
  * `config` (the developer screens), `config()` is null and `refreshConfig()` resolves null;
  * without `backup`, `backupIdle()` is true and `uploadBackup()` resolves null; without `telemetry`,
- * `sendTelemetry()` resolves null; without `alerts`, `alert()` resolves null.
+ * `sendTelemetry()` resolves null; without `alerts`, `alert()` resolves null; without `guides`,
+ * `scanGuides()` resolves null.
  */
 export function installTestHook(
   target: TestHookTarget,
@@ -154,6 +174,7 @@ export function installTestHook(
   backup: BackupHookSource | null = null,
   telemetry: TelemetryHookSource | null = null,
   alerts: AlertHookSource | null = null,
+  guides: GuideScanHookSource | null = null,
 ): (nav: Pick<Navigator, 'snapshot'> | null) => void {
   let current: Pick<Navigator, 'snapshot'> | null = null;
   target.__LABLO_TEST__ = {
@@ -172,6 +193,16 @@ export function installTestHook(
         return Promise.reject(error);
       }
     },
+    scanGuides: (query) =>
+      guides === null
+        ? Promise.resolve(null)
+        : guides.scanGuides({ query }).then((result) => ({
+            guides: result.guides.length,
+            buckets: result.buckets,
+            programmes: result.programmes,
+            matched: result.matched,
+            restarts: result.restarts,
+          })),
   };
   return (nav) => {
     current = nav;

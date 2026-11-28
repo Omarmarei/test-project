@@ -1,7 +1,7 @@
 /**
  * The UI's side of the data workers: typed RPC clients over the query worker, the ingest worker,
- * the EPG worker, the config worker, the pair worker, the backup worker and the telemetry worker
- * (architecture.md §1.2, §3.3 A, B and C, §3.4).
+ * the EPG worker, the config worker, the pair worker, the backup worker, the telemetry worker and
+ * the extras worker (architecture.md §1.2, §3.3 A, B and C, §3.4; RELAY step 62b).
  * `ui` imports only this part of `@lablo/data`.
  */
 
@@ -13,6 +13,7 @@ import type { BackupEvents, backupHandlers } from './backup-service';
 import type { ConfigEvents, configHandlers } from './config-service';
 import type { pairHandlers } from './pair-service';
 import type { EpgEvents, EpgService } from './epg-service';
+import type { ExtrasService } from './extras-service';
 import type { IngestEvents, IngestService } from './ingest-service';
 import type { QueryService } from './query-service';
 import type { telemetryHandlers } from './telemetry-service';
@@ -194,6 +195,29 @@ export function createBackupClient(port: RpcPort & { onerror?: ((event: ErrorEve
   if ('onerror' in port) {
     port.onerror = (event: ErrorEvent) => {
       client.fail(new Error(`Backup worker failed: ${event.message || 'unknown error'}`));
+    };
+  }
+  return client;
+}
+
+// The extras worker (RELAY step 62b): the scan's request and its answer.
+export type { GuideScanCount, GuideScanRequest, GuideScanResult } from './extras-service';
+
+/** The extras worker's RPC methods (extras.worker.ts, RELAY step 62b). */
+export type ExtrasHandlers = ReturnType<ExtrasService['handlers']>;
+
+/** Calls the extras worker: `scan`, `setBusy`. */
+export type ExtrasClient = RpcClient<ExtrasHandlers>;
+
+/**
+ * Wraps a started extras worker. If it dies (an out-of-memory on a big scan), every pending and
+ * later call rejects with its error; the app starts a fresh one for the next call.
+ */
+export function createExtrasClient(port: RpcPort & { onerror?: ((event: ErrorEvent) => void) | null }): ExtrasClient {
+  const client = new RpcClient<ExtrasHandlers>(port);
+  if ('onerror' in port) {
+    port.onerror = (event: ErrorEvent) => {
+      client.fail(new Error(`Extras worker failed: ${event.message || 'unknown error'}`));
     };
   }
   return client;
