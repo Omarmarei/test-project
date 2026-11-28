@@ -818,7 +818,15 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
 - **The telemetry worker keeps each step once per install ID:** `kv` `telemetry.funnel` holds each step's time, written in the transaction that writes the queue. A step already there is dropped. The switch off deletes it with the ID, so a later "on" starts a new ID and a new funnel, unlinkable from the old. A backup restore keeps `kv`; a wiped webOS starts again; a beta TV updating to 1.1 reports `install` at its first 1.1 start.
 - **The day-7 return** is the worker's own: a send whose clock reads `FUNNEL_RETURN_MS` (7 × 24 h) or more after the recorded `install` adds `return_d7`, once. The clock is the TV's: set back, it delays the return; wrong at the first start, it skews it. Sends follow each start, plays and hiding, so a return is seen without a timer.
 - **Sampling** is the config's `telemetrySampling.funnel`, per install as for every kind; a sampled-out install never writes the record.
-- **The server:** no migration. A funnel row is `kind 'funnel'`, `data {step}`; schema.prisma's comment names the kind. A post cut off mid-way may repeat a step: step 63b's runbook query counts distinct install IDs.
+- **The server:** no migration (`prisma migrate diff` against the dev database: empty). A funnel row is `kind 'funnel'`, `data {step}`; schema.prisma's comment names the kind. A post cut off mid-way may repeat a step: step 63b's runbook query counts distinct install IDs.
+- **Tests:**
+  - `protocol.test.ts` +1 (the kind and steps pinned; an unknown step dropped) and three samples (`telemetry.funnel`, `-step-unknown`, `-fields-dropped`), which the vectors page also runs from `file://` and on the old engines;
+  - `telemetry-service.test.ts` +5 (once per install, in kv with its time; the day-7 return at exactly 7 days and once; none without an install or with the clock before it; sampling; a broken record) and the switch-off test deleting the record;
+  - `usage-events.test.ts` +3 (`createFunnel`, `recordPlayer`, `first_source` from a catalog with items, a 304's too);
+  - `telemetry.web.test.ts` +1 (a funnel row holds the step alone), and the "no address, URL, host or login" test gets a funnel event carrying them;
+  - e2e `telemetry.spec.ts` (onboarding's first batch holds `install` and `first_source`; a restart sends neither; a record set 8 days back gives `return_d7` once, 6 days 23 hours gives nothing; the switch off deletes the record) and `player-media.spec.ts` (the first play to its first frame sends `first_play` once, a zap none, the test stream none).
+- **Mutation by hand** (`artifacts/mutate63a.py`, the list written before the run): 36/36 killed (32 unit, 2 e2e, 2 media). Two would-be equivalents were taken out before the run: a null check that `for…in` makes redundant, and an "install recorded" guard (now `now - (install ?? now)`).
+- **Size:** main.js own code 427.2 → 427.5 KB (Tizen), 413.5 → 413.7 KB (webOS); the telemetry worker 44.3 → 44.8 KB; the pair and config workers +0.1 KB (the schema); settings.js, ar.js, app.css and the other workers unchanged.
 
 **State:**
 - Signals hold UI and session state.
