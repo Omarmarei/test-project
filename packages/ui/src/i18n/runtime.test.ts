@@ -53,6 +53,13 @@ describe('createI18n', () => {
     expect(createI18n(CATALOGS, 'ar-SA', { digits: 'arab' }).t('count', { n: 200 })).toBe('٢٠٠ قناة');
   });
 
+  it('falls back to English for every key while the Arabic catalog is not in (step 61d: ar.js loads on demand)', () => {
+    const i18n = createI18n({ en: CATALOGS.en }, 'ar-SA', { isolate: false });
+    expect(i18n.locale.language).toBe('ar');
+    expect(i18n.t('play', { name: 'Lablo' })).toBe('Play Lablo?');
+    expect(i18n.t('onlyEnglish')).toBe('English');
+  });
+
   it('isolates a Latin name inside an Arabic sentence, with the marks old engines need', () => {
     const i18n = createI18n(CATALOGS, 'ar-SA');
     // The name's own mark around the isolate, then the sentence's (core's isolateText).

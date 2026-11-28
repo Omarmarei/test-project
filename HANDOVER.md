@@ -1,109 +1,164 @@
-# Lablo IPTV: relay leg 175 opening prompt (written by leg 174, 2026-11-28)
+# Lablo IPTV: relay leg 176 opening prompt (written by leg 175, 2026-11-28)
 
-You are leg 175 of relay run `iptv-20261101-214120`. The product, **Lablo**, is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It ships Arabic (RTL) and English, and launches in the GCC and North America.
+You are leg 176 of relay run `iptv-20261101-214120`. The product, **Lablo**, is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It ships Arabic (RTL) and English, and launches in the GCC and North America.
 
-**Phase 2 is under way.** [docs/PLAN-2.md](docs/PLAN-2.md) (Omar, 2026-11-28) builds **Lablo 1.1**: a paid app (a 6-week trial from each TV's install, then a lock, with purchase in the launch build), 14 new features, Samsung 2020 and up, and the build retargeted to Chromium 68 first. **v1** is git tag `v1` at `daa8d58`: never move or delete it. A built copy is in `D:/Claude Code PlayGround/Lablo-v1/`. RELAY.md's "Phase 2: Omar's decisions" (above the steps) holds his nine decisions. Phases 11–19 hold steps 60–86.
+**Phase 2 is under way.** [docs/PLAN-2.md](docs/PLAN-2.md) (Omar, 2026-11-28) builds **Lablo 1.1**:
+- a paid app: a 6-week trial from each TV's install, then a lock, with purchase in the launch build;
+- 14 new features;
+- Samsung 2020 and up;
+- the build retargeted to Chromium 68 first.
+
+**v1** is git tag `v1` at `daa8d58`: never move or delete it. A built copy is in `D:/Claude Code PlayGround/Lablo-v1/`. RELAY.md's "Phase 2: Omar's decisions" (above the steps) holds his nine decisions. Phases 11–19 hold steps 60–86.
 
 ## Status
-- **Legs 1–173** did steps 1–33, 35–40, 39s1–39s7, 43–45, 48–60. Detail of older steps is in `docs/relay-archive.md`: grep it, never read it whole. RELAY.md is about 175 KB: read the top, the "Standard done" block (phase 11), your step, and the last progress rows. Grep the rest.
-- **Leg 174 (this one) did step 61a: the TV build targets Chromium 68.** PR #206 merged as `ed36567` on 9/9 green CI; tick commit `7f1ed4b`.
-  - `TV_TARGETS = { chrome: '68' }` (`tools/build/src/bundle.ts`). Babel no longer transforms async functions, object rest/spread, async generators, the regex `s` flag, named groups, `\p{}`, optional catch binding, JSON strings. core-js drops 39 polyfills (`es.promise`, `es.regexp.*`, `es.string.split/replace/pad*/trim*`, typed-array constructors, `web.url`, `Object.entries`/`values`…).
-  - **The syntax gate is ES2019** (`GATE_ECMA_VERSION`, `tools/build/src/syntax-gate.ts`), not ES2018: 68 runs both ES2019 syntax additions (Chromium 66), and the code writes `catch {`. ES2020+ stays refused.
-  - **The CSS gate is Chromium 68's:** grid, flow-root, sticky, `:focus-within`, `::placeholder`, `:any-link`, `#rgba`, space-separated colours, unprefixed `user-select`/`clip-path` pass; flex `gap`, `display: contents`, logical properties, `inset`, `mask`/`appearance`/`box-decoration-break` without `-webkit-`, `env()`, `image-set`, `clamp/min/max` and newer stay refused.
-  - **Tests:** `test/realm-support.ts` has `CHROMIUM_68_MISSING` (with `globalThis`) and `CHROMIUM_68_MISSING_APIS` (without), replacing the 53 list; 8 worker-bundle tests and the `tools/build` fixtures moved to 68. The "Babel can't transpile it" seed is the regex `d` flag (`tools/build/test/fixtures/match-indices.ts`).
-  - **CI's `engines` matrix is `chrome68` only** (the first piece of 61b): 9m19s on PR #206's run.
-  - **Sizes (KB own code, before → after):** main.js Tizen 496.6 → **470.6**, webOS 482.9 → 456.9 (−26.0); inlined workers 909.6 → 647.9; settings.js 152.7 → 153.4; ingest 142.4 → 101.7, epg 118.1 → 79.7, telemetry 79.3 → 44.3, backup 136.9 → 103.7, query 149.3 → 108.6, pair 143.2 → 106.9, config 139.3 → 102.1; app.css 117.8. Table in architecture.md §4 item 8.
-  - **26.0 KB freed is under 30, so step 61d is due** (catalogs other than English load on demand; the pairing screen goes to a lazy file).
-- **You do step 61b: the harness and CI.** Then 61c (the rules: ADR-003, CLAUDE.md, HANDOVER's main-safe list, memories), then 61d, then 62a onward, one sub-step a leg.
+- **Legs 1–174** did steps 1–33, 35–40, 39s1–39s7, 43–45, 48–60 and 61a. Detail of older steps is in `docs/relay-archive.md`: grep it, never read it whole. RELAY.md is about 185 KB: read the top, the "Standard done" block (phase 11), your step, and the last progress rows. Grep the rest.
+- **Leg 175 (this one) did steps 61b and 61c.**
+  - **61b, the harness runs Chromium 68 alone.** PR #207 merged as `ca46296` on 9/9 green CI.
+    - The `chrome53`/`chrome56` pins are gone (`--engine chrome53` is an unknown id; no `--engine` runs 68). The ES2018 seed is gone (it passed on 68). A new test pins that every seeded variant fails on an engine the harness runs.
+    - The Debian 9 image is unchanged (comments only; the apt layer stayed cached). The engine stays headed.
+    - Docs and comments say 68. Self-test: all 41 runs as expected, 28 seeded failures caught. CI engines 9m19s → 9m20s.
+  - **61c, the rules.** PR #208 merged as `568f544` (docs only).
+    - CLAUDE.md's **Chromium 68 cheat sheet**: every line comes from a probe on the 68 snapshot plus a bundle probe (`artifacts/probe61c/`; results in RELAY step 61c and its row).
+    - ADR-003 amended: the target, the gates, the harness. `eslint-plugin-compat` never shipped. ADR-012's "Later cleanup" is done; architecture.md's Linting line is fixed. The memories naming 53 are updated.
+  - Tick commits: `0de3ccf` (61b), `f47663c` (61c).
+- **You do step 61d:** catalogs other than English load on demand, and the pairing screen moves to a lazy file. It is due because 61a freed 26.0 KB of main.js, under 30. Then 62a onward.
 
 ## Read first
-1. **RELAY.md:** "Phase 2: Omar's decisions" (decision 6 is the retarget and his word for 61c's CLAUDE.md change); the "Standard done" block at the top of phase 11; **step 61** (61a's refinement and done line, 61b, 61c, 61d); leg 174's progress row (the last row).
-2. `docs/runbooks/old-engines.md` (31 mentions of 53/56) and `docs/runbooks/tv-build.md` lines 11 and 75 (the harness's 53/56/68).
-3. **The harness:** `tools/engines/src/engines.ts` (the `ENGINES` list: `chrome53` line 24, `chrome56` 32, `chrome68` 40), `engines.test.ts`, `verify-engines.ts`, `src/variants.ts` (seeds with `minChrome`: the ES2018 seed now passes on every engine left), and every other file `grep -rln "chrome53\|chrome56\|Chromium 53\|Chromium 56" tools/engines` lists (about 20: backup-walk, cdp, code-walk, config, fetch.test, gallery, lab, movies, onboarding, pairing.test, scenario, vectors, the Dockerfile, run-chrome.sh, package.json).
-4. `.github/workflows/ci.yml` (the `engines` job: matrix already `chrome68`; its comments and the cache key) and `test/ci-changes.test.ts` (it doesn't pin the matrix).
-5. **Memory:** iptv-engines-docker-image (never edit the Dockerfile's apt RUN line: an hour-long rebuild), iptv-old-engine-walk, iptv-old-engine-screen, iptv-repo-public-lablo, gh-pr-checks-watch-race, iptv-ci-media-ffmpeg-apt.
+1. **RELAY.md:** "Phase 2: Omar's decisions"; the "Standard done" block at the top of phase 11; **step 61d** (its two items and its done line: main.js has at least 30 KB free on Tizen); **step 62a** (it also asks for "`APP_LAZY` takes more than one file", which 61d needs first); the last two progress rows (leg 175).
+2. **ADR-011** (i18n runtime: "with two languages, loading on demand isn't worth it": 61d amends it) and **ADR-014** (settings.js, the lazy-file shape, `checkChunks`).
+3. **The code:**
+   - `apps/tv/src/i18n/index.ts`: it imports `EN` and `AR` statically. `ar.ts` is 56.0 KB of source and `en.ts` 45.0 KB.
+   - `apps/tv/src/pairing/`: about 34.9 KB of non-test source.
+   - `tools/build/src/lazy-files.ts`: `APP_LAZY = { files: ['settings.js'], only: [...] }` and `lazyProblems`.
+   - `tools/build/src/bundle.ts`: `checkChunks` allows one entry, plus lazy files that need only main.js. The AMD loader lives in `amd-loader.ts`.
+   - `apps/tv/src/lazy/`: the loading screen, the 300 ms quiet, "Try again".
+   - `main.tsx:768`: settings' `import()`.
+   - `tools/build/src/budgets.ts`: each lazy file's budget is 200 KB.
+4. **Memory:** iptv-tv-bundle-polyfills (leg 175's numbers), iptv-store-build-test-copy (APP_LAZY, settings.js), iptv-text-fit-check, iptv-ui-test-gotchas, iptv-pairing-test-gotchas, iptv-size-talk-feedback.
 
 ## Next steps, in order
 1. **Check the state.**
    - `git -C "<wt>" status` is clean.
-   - `git log --oneline -3` shows this handover's commit on top of `7f1ed4b` (tick 61a) and `ed36567` (PR #206's merge).
-   - origin/main is `ed36567`, with no open PR; `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
-2. **Step 61b, refine first.** Write into the step what dropping 53 and 56 removes:
-   - the snapshots (download URLs, cache dirs), each engine-specific branch in the walks (`grep` for `chrome53`, `major < 56`, `minChrome`), the Debian 9 / GTK 2 / GConf reasons in the Dockerfile and `run-chrome.sh` (53/56 had no usable headless mode). **Decide whether the image changes at all:** a Dockerfile change that touches the apt RUN line means an hour-long rebuild (memory iptv-engines-docker-image). Leaving Debian 9 for 68 alone is a valid choice; say why.
-   - seeds whose `minChrome` no longer separates any engine (the ES2018 seed, minChrome 60: it now passes everywhere; keep it as the "68 runs ES2018" proof or drop it, and say which).
-   - the `low` tier: the harness's 53/56 were the only engines `deviceTier` put in `low`; with 68 alone no engine runs it (only `?tier=low`). Say whether a `?tier=low` run is worth adding.
-3. **Step 61b, build:** drop the 53/56 entries and their branches; update `engines.test.ts`; the runbook and tv-build.md lines; the CI comments (the matrix is done). Keep the CI cache key's `hashFiles('tools/engines/src/engines.ts')` working.
-4. **Gates** ("Standard done"): lint, tsc, `pnpm test`, mutation of any logic change (write the hand list first); `pnpm build:tv`; `pnpm verify:engines --self-test --engine chrome68` (Docker) before CI, and the same without `--engine` (it must now run 68 alone). The CI job's minutes before/after go in the row: before = 9m19s (PR #206) for 68 alone.
-5. **CI and merge:** secrets scan of `ed36567..HEAD`; `gh repo edit Omarmarei/Lablo --visibility public --accept-visibility-change-consequences`; wait about 30 s; push; `gh pr create`; wait about 20 s; one background watcher; merge on green (merge commit, branch kept); private again at once. Then fetch, `git merge --ff-only origin/main`, tick 61b, progress row, commit.
-6. **Write leg 176's handover** for 61c.
+   - `git log --oneline -3` shows this handover's commit on top of `f47663c` (tick 61c) and `568f544` (PR #208's merge).
+   - origin/main is `568f544`, with no open PR.
+   - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
+2. **Step 61d, refine first** (write it into the step). Settle these:
+   - **The Arabic catalog before the first paint.** When does the app know the language? It knows from the stored profile (the query worker reads it behind a spinner) or from the engine's locale at first start. So `ar.js` must load before the first Arabic screen paints, or the screen paints in English and then switches. Find where the language is first known (`main.tsx`, onboarding's language screen, the live language switch in Settings and the gallery), and say what shows while `ar.js` loads and what a failed load shows (ADR-014's "Try again").
+   - **English stays in main.js** (the fallback and the first start). Decide: does `ar.js` hold only `AR` (and pseudo, if any), or every non-English catalog as phase 2 adds languages (step 80s)?
+   - **The pairing screen as a lazy file:** who opens it? Onboarding's "Use your phone", Settings' sources, and the backup code's "phone" paths. Does it share modules with main.js (QR, the pair worker string, `@lablo/core/check-qr`)? The worker string must stay where its starter is.
+   - **Several lazy files:** `APP_LAZY.files` and `checkChunks` must take more than one (62a lists this; do it here and note in 62a that it's done). Check the AMD loader's one-file assumptions and `lazyProblems`' order rule.
+   - **Size:** measure main.js after each move. The done line is at least 30 KB free on Tizen (now 470.6 of 500, so main.js must reach 470 KB or less). Measure `ar.js` and the pairing file against the 200 KB lazy budget.
+   - **Tests the moves touch:** `catalogs.test.ts`, the text-fit e2e in Arabic, the pairing e2e and the harness's pairing walk (`tools/engines/src/pairing.ts`), the old-engine Arabic gallery switch (`SWITCH_KEYS`), `e2e/tv-bundle.spec.ts` (lazy files from `file://`), and the webOS `.ipk` and Tizen package listing (each lazy file must be packaged).
+3. **Build** under "Standard done":
+   - write the failing tests first;
+   - run mutation by hand, with the list written first;
+   - run e2e in en and ar, and the text-fit check;
+   - run `pnpm build:tv` and record the sizes;
+   - run `pnpm verify:engines --self-test` (68) before CI: the pairing and code walks and the Arabic gallery all cross the new lazy files.
+4. **CI and merge:**
+   - Run a secrets scan of `568f544..HEAD`.
+   - Make the repo public, wait about 30 s, then push.
+   - Run `gh pr create`, wait about 20 s, then start one background watcher.
+   - Merge on green (a merge commit, branch kept), and make the repo private again at once.
+   - Fetch, run `git merge --ff-only origin/main`, then tick 61d, add the progress row and commit.
+5. **Write leg 177's handover** for 62a, or for 62b if 61d already did all of 62a's lazy-file part.
 
 ## Git state to expect
-- **The worktree:** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`, pushed: origin/main `ed36567`, then `7f1ed4b` (tick 61a), then this handover's commit.
+- **The worktree:** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. Pushed: origin/main `568f544`, then `f47663c` (tick 61c), then this handover's commit.
 - **The main checkout** (`D:/Claude Code PlayGround/IPTV`) is far behind and untouched.
 - **Nothing is in production:** no deploy and no migration. The dev database is at `20261123160000_pair_purpose`.
-- **The relay run:** session 174 of cap 400.
-- **Gitignored but present:** `node_modules`, `apps/web/.env`, `dist/` (leg 174's 68 build), `.cache/fixtures`, `.cache/media`, `.cache/engines` (the snapshots); `artifacts/` (the 21L tools `mute.js`, `probe.js`, `launch.js`, `heap.mjs`, `lg-drive.ts`; LG lab logs; leg 174's engines run in `artifacts/engines/`).
-- **The Samsung's raw lab logs** are at `D:/tmp/lablo-samsung/artifacts/lab-logs/` (outside the repo; its scripts hold the TV's address: never copy them in).
-- Nothing is running: no mock, inspector, soak or watcher.
+- **The relay run:** session 175 of cap 400.
+- **Gitignored but present:**
+  - `node_modules`, `apps/web/.env`;
+  - `dist/` (leg 175's 68 build);
+  - `.cache/fixtures`, `.cache/media`, `.cache/engines` (the 68 zip, plus the old 53/56 zips, which no code downloads now);
+  - `artifacts/`: the 21L tools; leg 175's engines run in `artifacts/engines/`; the 61c probes in `artifacts/probe61c/` (`run.ts`, `probe61c.html`, `bundle-probe*.ts`, `main-polyfills.ts`, and their `.txt` results).
+- **The Samsung's raw lab logs** are at `D:/tmp/lablo-samsung/artifacts/lab-logs/`, outside the repo. Its scripts hold the TV's address: never copy them in.
+- Nothing is running: no mock, inspector, soak or watcher. The `lablo-web-postgres-1` container is the web app's dev database, not a leftover.
 
 ## Verified vs not
-- **Verified (leg 174):** PR #206's CI 9/9 green on a public run (engines chrome68 9m19s, media 13m29s, e2e 8–11 min); locally lint, tsc, `pnpm test` 9,678 (4 load timeouts passed alone), `build:tv` with the sizes above, `verify:engines --self-test --engine chrome68` (45/45 as expected, 28 seeds caught), mutation 14/15 (the survivor equivalent).
+- **Verified (leg 175):**
+  - PR #207's CI 9/9 green on a public run: engines chrome68 9m20s, media 10m40s, e2e 8–10 min.
+  - Locally: lint, tsc, `pnpm test` (9,678 passed, no timeouts), `build:tv` (sizes unchanged: Tizen main.js 470.6, webOS 456.9, settings.js 153.4), `verify:engines --self-test` with no `--engine` (41/41 as expected on chrome68, 28 seeds caught), mutation 11/11.
+  - PR #208 (docs): `changes` green, the rest path-skipped as designed.
+  - The cheat sheet's lines: probed on the Chromium 68 snapshot.
 - **Not verified:**
-  - the 68-targeted build **on the real TVs** (LG webOS 6 Chromium 79, Samsung Tizen 5.5 Chromium 69): only the Chromium 68 snapshot ran it. It belongs to the TV checks below.
-  - a 2026 Samsung's real user agent and platform version; Samsung Checkout needing Partner status; LG's payment coverage in the US and the Gulf; the stores' view of trial-then-lock; every leg estimate.
+  - the 68-targeted build **on the real TVs** (LG webOS 6 runs Chromium 79; the Samsung, Tizen 5.5, runs 69): only the Chromium 68 snapshot ran it;
+  - `AbortController`, `ResizeObserver` and `Intl.PluralRules` on the TVs themselves: the probe was desktop Chromium 68;
+  - a 2026 Samsung's real user agent and platform version;
+  - whether Samsung Checkout needs Partner status;
+  - LG's payment coverage in the US and the Gulf;
+  - the stores' view of trial-then-lock;
+  - every leg estimate.
 - Migrations and deploys: none.
 
 ## Gotchas and lessons (still true)
 **This leg:**
-- **Babel and core-js version data is in node_modules:** `@babel/compat-data/data/plugins.json`, `core-js-compat`'s `compat({ targets })`, and `caniuse-lite` (unpack with `dist/unpacker/feature.js`'s default export; a stat like `'y x'` means prefixed). Read from those, not memory (`C:/Users/Omarm/.claude/jobs/c0cac8ec/tmp/compat68.cjs` and `css68.cjs` were the probes; jobs/tmp may be gone).
-- **Check polyfills in a bundle by `result.modules`,** not by searching the code for a method name: the call site keeps the name whether or not the polyfill is there. `bundle.test.ts`'s `coreJs()` pulls `es.*`/`web.*` names from the module ids.
-- **A mutation script and a background engines run share the source tree:** `verify:engines --self-test` builds its no-polyfills variant from the sources at its start. Start mutation only after the log shows both variant builds done (`staged: artifacts/engines/variants/no-polyfills/webos/`).
-- **The full `pnpm test` times out 30 s tests under load** (this leg: `crypto-vectors-bundle`, `pair-worker-bundle`, `tools/fixtures/test/xtream-xmltv-core` twice). Rerun those files alone before blaming a change.
-- **Don't `cd` in a Bash call:** it moved the session's working directory into the worktree's `test/` folder. Use absolute paths.
-- **No mutation tool in the repo:** a throwaway Python script applies each mutant, runs the named vitest files (`node node_modules/vitest/vitest.mjs run …` with NODE_OPTIONS), restores the file in a `finally`. Write the list first.
-- **Python patch scripts:** write them with the Write tool; a heredoc's `\\.` drew a SyntaxWarning (it still worked).
+- **Main-safe code at Chromium 68** (main.js and settings.js; packages/player too). This replaces the old list, and comes from leg 175's bundle probe.
+  - **Avoid:** `JSON.stringify` (+4.9 KB), a `Uint8Array` value (+5.2 KB: core-js's typed-array `set`/`sort`), `flat`/`flatMap` (+3.2 KB), `Object.fromEntries` (+2.3 KB), and `at`, `replaceAll`, `matchAll`, `allSettled`, `hasOwn` (each a polyfill).
+  - **Free now:** `trim`, `.split(`, regex `.test`, `new RegExp`, `for…of`, array and object spread, destructuring, fragments, `finally`, `Object.values`/`entries`, `padStart`, `.sort(` (+21 B: the polyfill is in main.js through Preact).
+  - Write ES2019, with UI text from the catalogs. Tests, tools and CI are not bound.
+- **A bundle probe entry must live under `apps/tv`** (e.g. `apps/tv/zz-probe/`): outside it, `preact/jsx-runtime` doesn't resolve. Delete it after the run. main.js's own core-js today: `es.array.push`, `reduce`, `sort`, `es.regexp.flags`, `es.symbol.dispose`, `web.queue-microtask`. settings.js has `es.array.at` and `es.string.at-alternative`.
+- **Probing the real engine:** `artifacts/probe61c/run.ts` runs an ES5 page in the harness's Chromium 68 container (memory iptv-old-engine-walk). Measure layout rather than trust `CSS.supports`: 68 says flex `gap` is supported, and the layout ignores it.
+- **Comment-only Dockerfile edits are cheap.** The apt layer stays cached; check with a throwaway tag (memory iptv-engines-docker-image).
+- **Overlapping steps works:** 61c's probes and docs were built uncommitted while PR #207's CI ran (memory iptv-relay-overlap-ci). A docs-only PR runs only `changes` and merges in about a minute.
+- **The Write tool decoded `\u180E`, `\uFEFF` and `\u0628` in an HTML probe into raw characters** (`\uD800` survived). Use `String.fromCharCode` in generated pages.
+- **`cd` in a Bash call still moves the session's directory** (it happened three times this leg, harmlessly). Prefer `git -C` and absolute paths.
+
+**Older, still true:**
+- **Version data is in node_modules:** `@babel/compat-data/data/plugins.json`, `core-js-compat`'s `compat({ targets })`, `caniuse-lite`. **Check polyfills by `result.modules`**, never by grepping for a method name.
+- **A mutation script and a background engines run share the source tree:** `verify:engines --self-test` builds its no-polyfills variant at the start. Start mutation only after the log shows `staged: artifacts/engines/variants/no-polyfills/webos/`.
+- **The full `pnpm test` can time out 30 s tests under load** (`crypto-vectors-bundle`, `pair-worker-bundle`, `xtream-xmltv-core`). Rerun those files alone before blaming a change.
+- **No mutation tool in the repo:** a throwaway Python script applies each mutant, runs the named vitest files (`node node_modules/vitest/vitest.mjs run …` with NODE_OPTIONS), restores in a `finally`, and normalises CRLF (the checkout has `core.autocrlf` on). Write the list first.
+- **Python patch scripts:** write them with the Write tool. A `"];"` inside a case string broke a slice by `index("];")`: anchor on `"\n];\n"`.
 
 **Driving the TVs:**
-- **`performance.memory` on the TVs' Chromium is a coarse bucket.** For the exact heap, use `node artifacts/21L-tools/heap.mjs 9998 --gc`. Only one inspector client at a time.
+- **`performance.memory` is a coarse bucket on the TVs.** For the exact heap, use `node artifacts/21L-tools/heap.mjs 9998 --gc`. Only one inspector client at a time.
 - **The LG's video is on its own hardware plane:** a screenshot of the player with the overlay hidden is blank.
-- **`ares-inspect` drops** after 25 min to 2 h: run `pnpm tv inspect --webos tv` again. The LG goes to standby at night: check `ares-device --system-info --device tv` first.
-- **Keys and screenshots on the LG:** `pnpm tv keys --webos DOWN OK BACK 1500 …`, `pnpm tv shot --webos <png>`, `pnpm tv eval --webos @C:/path/file.js`; each command ends by itself.
-- **Processes outlive TaskStop:** end `ares-inspect` and `pnpm mock` by pid (`Get-NetTCPConnection -LocalPort 8080,9998`).
+- **`ares-inspect` drops** after 25 min to 2 h: run `pnpm tv inspect --webos tv` again. The LG goes to standby at night, so check `ares-device --system-info --device tv` first.
+- **Keys and screenshots on the LG:** `pnpm tv keys --webos DOWN OK BACK 1500 …`, `pnpm tv shot --webos <png>`, `pnpm tv eval --webos @C:/path/file.js`.
+- **Processes outlive TaskStop:** end `ares-inspect` and `pnpm mock` by pid.
 
 **Build and CSS:**
-- **Component CSS can blind the old-engine seeds.** After a change to VirtualList, ListRow or row heights, run `pnpm verify:engines --self-test --engine chrome68` before CI.
-- **Main-safe code until 61c rewrites the list** (packages/player too). Avoid: `trim`, `.sort(`, `.split(`, regex `.test`, `new RegExp`; a new `for…of`, a `Uint8Array` value, `JSON.stringify`; array spread or destructuring, object spread; fragments, `finally`. Write ES2017, with UI text from the catalogs. Tests, tools and CI are not bound. **At 68 several of these no longer pull a polyfill** (`es.string.split`, `es.regexp.constructor`, the typed-array constructors dropped out); 61c proves each by a probe before removing it. `.sort(` (stable sort, 70) and `JSON.stringify` (well-formed, 72) still do.
-- **Budgets now:** Tizen main.js 470.6 of 500 KB (29.4 left), settings.js 153.4 of 200, query worker 108.6 of 150. No longer at the edge; 61d still frees more.
-- **e2e and test limits:** e2e can't import a module that imports CSS; the Write tool decodes `\uXXXX` escapes; never set ms budgets from this PC (memory timing-budgets-calibrated).
-- **CI scope:** a new package under `packages/` fails `test/ci-changes.test.ts` until it is listed; a `.github/` change runs every job; `packages/player/src/` runs the media job.
+- **Component CSS can blind the old-engine seeds.** After a change to VirtualList, ListRow or row heights, run `pnpm verify:engines --self-test` before CI.
+- **Budgets now:** Tizen main.js 470.6 of 500 KB (61d must get it to 470 or less), settings.js 153.4 of 200, query worker 108.6 of 150.
+- **e2e and test limits:** e2e can't import a module that imports CSS; never set ms budgets from this PC (memory timing-budgets-calibrated).
+- **CI scope:** a new package under `packages/` fails `test/ci-changes.test.ts` until it is listed. A `.github/` change runs every job, and `packages/player/src/` runs the media job.
 
 **CI and GitHub:**
-- **Visibility:** the repo is PRIVATE except during CI. Flip it public before a push, rerun or PR create, and private right after (memory iptv-repo-public-lablo). Wait about 30 s after the flip before pushing (a push seconds after answered 403 once; 30 s worked this leg).
-- **CI waits:** one background watcher `until gh pr checks N > file; grep -q -E "pass|fail" file && ! grep -q -E "pending|in_progress|queued" file; do read -t 45 < /dev/zero; done`; wait about 20 s after `gh pr create`; a 500 on `gh pr create/merge` often still succeeds: check REST. CI is now 9 checks (no engines 53/56). Known flakes: `auto-next` ar-SA, telemetry 30 s, `epg-declared-300mb`. Use `gh run rerun --failed`.
-- **No branch protection on main** (checked this leg): dropping CI jobs can't block a merge.
+- **Visibility:** the repo is PRIVATE except during CI. Make it public before a push, rerun or PR create, wait about 30 s, and make it private right after (memory iptv-repo-public-lablo). CI runs on pull requests only, so pushing tick or handover commits while private starts nothing.
+- **CI waits:**
+  - Use one background watcher: `until gh pr checks N > file; grep -q -E "pass|fail" file && ! grep -q -E "pending|in_progress|queued" file; do read -t 45 < /dev/zero; done`.
+  - Wait about 20 s after `gh pr create`.
+  - CI has 9 checks.
+  - Known flakes: `auto-next` ar-SA, telemetry 30 s, `epg-declared-300mb`. Use `gh run rerun --failed`.
+- **No branch protection on main.**
 
 **The shell on this PC:**
-- Heavy work one at a time; `--workers=2` for e2e; check free memory first (9.3 GB free of 31 GB this leg).
-- **Smart App Control:** before every pnpm or node tool command, `export NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""`. `pnpm --dir "<wt>" -s <script>` works; `pnpm --dir "<wt>" exec vitest run <files>` too.
-- Python: `newline=""` and `python -X utf8`. No `jq` (use `gh --jq` or node). `rm` on a shell variable is refused; foreground `sleep` is blocked (use `read -t N < /dev/zero`).
+- Heavy work one at a time; `--workers=2` for e2e; check free memory first (8.9 GB free of 31 GB this leg).
+- **Smart App Control:** before every pnpm or node tool command, run `export NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""`.
+- Python: `newline=""` and `python -X utf8`. No `jq` (use `gh --jq` or node). `rm` on a shell variable is refused. Foreground `sleep` is blocked: use `read -t N < /dev/zero`.
 
 ## Working rules
 - Never call EnterWorktree. Use `git -C "<wt>"` and absolute paths.
-- **Commits:** a scoped `git add`, then check `git diff --cached --name-only`; `git commit -F -` with the session's attribution lines; never a bare `git stash`. Commits carry the no-reply email from the repo config: never pass `-c user.email`.
+- **Commits:** a scoped `git add`, then check `git diff --cached --name-only`. Use `git commit -F -` with the session's attribution lines. Never a bare `git stash`. Never pass `-c user.email`.
 - **Keep the repo publish-safe** (it goes public during CI): no secrets, no LG or Samsung binaries or certificates, no personal data, no TV tokens or addresses.
-- **IPTV PRs merge on green CI without Omar** (merge commit, branch kept). Never merge on red; a red caused by the CI environment is a needs-you.
+- **IPTV PRs merge on green CI without Omar** (merge commit, branch kept). Never merge on red. A red caused by the CI environment is a needs-you.
 - **Production:** nothing before step 34. Each production deploy, migration and store submission needs his one-word OK.
-- **CLAUDE.md:** edits need Omar's direct word. Step 61c's Chromium 68 rewrite has it (decision 6); 61b doesn't touch CLAUDE.md.
+- **CLAUDE.md:** edits need Omar's direct word. Decision 6 covered 61c's rewrite. 61d's ADR-011 amendment is an ADR, not CLAUDE.md. Any cheat-sheet line 61d changes needs his word.
 - **TVs, autonomous and muted** (memory iptv-tv-autonomous-muted): never ask Omar to act at a TV; use one only when it answers by itself; mute Lablo after every launch; no Wake-on-LAN at night; never soak his real provider.
 
 ## Open decisions and gates
 - **The store tickets** (PLAN-2 §9): their answers can change steps 72–76 (the lock rules, the products, the Samsung build flag).
 - **The beta route per store** (step 46, `docs/store/beta.md`): Omar's.
 - **MP4 subtitles on the Samsung:** leave, hide, or demux. Not blocking.
-- **Later fixes without a step:** a reference check of Lablo's server on the connection page (needs step 34); AVPlay's `UNKNOWN_ERROR_EVENT_FROM_PLAYER` mapping; back-to-back outages can outlast the ladder (Samsung); architecture.md §4's "Linting: eslint-plugin-compat with browserslist chrome 53" names a plugin the repo doesn't use (61c).
+- **Later fixes without a step:**
+  - a reference check of Lablo's server on the connection page (needs step 34);
+  - AVPlay's `UNKNOWN_ERROR_EVENT_FROM_PLAYER` mapping;
+  - back-to-back outages can outlast the ladder (Samsung).
 
 ## Checks for Omar
-1. **The Chromium 68 build on the real TVs** (new): install today's main on the LG and the Samsung and open live, the guide, Settings and the player once. A leg does it when a TV answers by itself.
+1. **The Chromium 68 build on the real TVs:** install today's main on the LG and the Samsung, then open live, the guide, Settings and the player once. A leg does it when a TV answers by itself.
 2. **On the LG, after step 59:** the full 2 h soak again, under `live-outages-hls-404` and once with both containers working. Leave the TV on, and turn off auto standby for the evening.
 3. **On the Samsung:** 39s7's inflow rule ("Reconnecting…" within about 30 s); step 21's 50 zaps and 2 h soak on today's main; step 58's Larger text and key icons.
 4. **Audio Guidance** on an LG that offers it (his OLED55A1PVA doesn't). Part of step 86's TV checks.
@@ -112,9 +167,13 @@ You are leg 175 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 
 ## Carry-forward reminders for Omar (repeat in each handover until he confirms)
 - **Secrets: rotate the lionz IPTV provider password** (pasted 2026-11-25; never in the repo).
-- **The phase 2 checklist** (RELAY.md, "Omar's parallel track"; PLAN-2 §8): the Samsung Partner application by 1 Dec; the two store tickets by 3 Dec; the publishing company and counsel by 5 Dec; step 34's accounts and keys by 10 Dec.
+- **The phase 2 checklist** (RELAY.md, "Omar's parallel track"; PLAN-2 §8):
+  - the Samsung Partner application by 1 Dec;
+  - the two store tickets by 3 Dec;
+  - the publishing company and counsel by 5 Dec;
+  - step 34's accounts and keys by 10 Dec.
 - **At the LG TV:** read Dev Mode's "Remain Session", and extend it in the Developer Mode app.
-- **Samsung:** back up `C:\Users\Omarm\SamsungCertificate\lablo-dev\author.p12`; a signed `.wgt` needs the Tizen CLI + `TIZEN_SIGNING_PROFILE`.
+- **Samsung:** back up `C:\Users\Omarm\SamsungCertificate\lablo-dev\author.p12`. A signed `.wgt` needs the Tizen CLI + `TIZEN_SIGNING_PROFILE`.
 - **Trademark clearance** (US, CA, AE, SA) and domains for "Lablo".
 - **Counsel:** the ToS and privacy text for a paid app (`LEGAL_DRAFT` false, placeholders), the refund policy, the DMCA agent, and the store docs' `<official domain>` and test-server placeholders.
 - **GitHub billing:** CI on the private repo was refused on 2026-11-27; keep the payment method valid.
@@ -123,4 +182,4 @@ You are leg 175 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
   - 1–28: `git show d05d5fd:HANDOVER.md`; 29–47: `5fffb27`; 48–54: `081c1ee`; 55: `e85772d`; 56: `6235456`; 57: `b54b260`.
   - 58–60: `pnpm verify` runs in five parts in CI; the budget line omits lazy files (200 KB); `pnpm release:check` is missing from the commands table.
   - Candidates: 61: the repo's visibility rule; 62: the text-fit check as the gate for any new screen or row; 63: row or list CSS changes run `pnpm verify:engines --self-test` before CI.
-  - 61c rewrites the cheat sheet itself, under decision 6.
+  - (61c rewrote the cheat sheet under decision 6; these sixty are separate.)

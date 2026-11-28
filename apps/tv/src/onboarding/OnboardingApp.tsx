@@ -5,7 +5,7 @@ import { Button, Dialog, ProgressBar, Spinner, TextField, connectRemote, resolve
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { AppI18n } from '../i18n';
-import { LANGUAGE_NAMES, appI18n, switchedTag } from '../i18n';
+import { LANGUAGE_NAMES, appI18n, hasLanguage, loadLanguage, switchedTag } from '../i18n';
 import { PAIR_SCREEN } from '../pairing/pair-state';
 import { PairPage } from '../pairing/PairPage';
 import { PIN_SCREEN } from '../parental/parental';
@@ -74,14 +74,16 @@ interface ScreenProps {
   readonly i18n: AppI18n;
 }
 
-/** Both languages' own words, the TV's first: nobody has picked a language yet. */
+/**
+ * Both languages' own words, the TV's first: nobody has picked a language yet. (A language whose
+ * catalog failed to load, step 61d, leaves its title off: never a title in the wrong language.)
+ */
 function LanguageScreen({ ob, device }: { ob: Onboarding; device: AppI18n }) {
   const zone = useZone(ob.binding, ob.home, 'languages');
   const first = device.locale.language;
-  const titles: Array<[Language, string]> = [
-    [first, device.t('onboarding.chooseLanguage')],
-    [first === 'ar' ? 'en' : 'ar', appI18n(first === 'ar' ? 'en' : 'ar').t('onboarding.chooseLanguage')],
-  ];
+  const second: Language = first === 'ar' ? 'en' : 'ar';
+  const titles: Array<[Language, string]> = [[first, device.t('onboarding.chooseLanguage')]];
+  if (hasLanguage(second)) titles.push([second, appI18n(second).t('onboarding.chooseLanguage')]);
   return (
     <div class="onboarding__panel onboarding__panel--center">
       {titles.map(([language, title], i) => (
@@ -345,7 +347,9 @@ interface Props {
 /**
  * The first start: waits for the device locale, then shows onboarding in the TV's language.
  * Picking a language on the first screen switches the catalog, `lang`/`dir` on `<html>` and
- * the remote's LEFT/RIGHT live (the gallery's pattern, step 12b), in the TV's region.
+ * the remote's LEFT/RIGHT live (the gallery's pattern, step 12b), in the TV's region. Both
+ * catalogs are in before the first screen (step 61d: it shows both languages, and a pick switches
+ * at once): the Arabic one loads behind the spinner.
  */
 export function OnboardingApp({ platform, onboarding, onFinish }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
@@ -353,24 +357,28 @@ export function OnboardingApp({ platform, onboarding, onFinish }: Props) {
   useEffect(() => {
     let settings: LocaleSettings | null = null;
     let country: string | null = null;
+    let closed = false;
     const show = (picked: Language | null): void => {
       if (settings === null) return;
       const locale = picked === null || picked === settings.language ? settings : resolveLocale(switchedTag(settings), { country });
-      onboarding.nav.setDir(locale.dir);
-      document.documentElement.lang = locale.tag;
-      document.documentElement.dir = locale.dir;
-      i18n.value = appI18n(locale);
+      const shown = appI18n(locale);
+      onboarding.nav.setDir(shown.locale.dir);
+      document.documentElement.lang = shown.locale.tag;
+      document.documentElement.dir = shown.locale.dir;
+      i18n.value = shown;
     };
     const start = (tag: string, from: string | null): void => {
+      if (closed) return;
       country = from;
-      settings = resolveLocale(tag, { country });
-      device.value = appI18n(settings);
-      onboarding.preselect(settings.language);
+      const asked = resolveLocale(tag, { country });
+      settings = asked;
+      device.value = appI18n(asked);
+      onboarding.preselect(asked.language);
       show(onboarding.language.peek());
     };
     platform.info().then(
-      (info) => start(info.locale, info.country),
-      () => start('en-US', null),
+      (info) => void loadLanguage('ar').then(() => start(info.locale, info.country)),
+      () => void loadLanguage('ar').then(() => start('en-US', null)),
     );
     // Runs on each pick, before the next key is handled.
     const stopLanguage = onboarding.language.subscribe(show);
@@ -379,6 +387,7 @@ export function OnboardingApp({ platform, onboarding, onFinish }: Props) {
     });
     const disconnect = connectRemote({ platform, nav: onboarding.nav, target: window });
     return () => {
+      closed = true;
       stopLanguage();
       stopFinish();
       disconnect();

@@ -1,40 +1,69 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { LazyRule } from './lazy-files';
 import { APP_LAZY, lazyProblems } from './lazy-files';
 
 const ROOT = path.resolve('/repo');
 const at = (file: string): string => path.join(ROOT, ...file.split('/'));
-const lazy = (fileName: string) => ({ fileName, code: '', inlinedBytes: 0, modules: [] });
+const lazy = (fileName: string, modules: string[] = []) => ({ fileName, code: '', inlinedBytes: 0, modules: modules.map(at) });
+/** A build that keeps every rule: each file with one module of its own. */
+const files = () => [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts'])];
+const MAIN = [at('apps/tv/src/main.tsx'), at('apps/tv/src/i18n/index.ts'), at('apps/tv/src/i18n/en.ts')];
 
-describe('the lazy files of a split app build (RELAY step 35e)', () => {
-  it('wants settings.js, with all of apps/tv/src/settings/ in it', () => {
-    expect(APP_LAZY).toEqual({ files: ['settings.js'], only: ['apps/tv/src/settings/', 'packages/protocol/src/legal.ts'] });
+describe('the lazy files of a split app build (RELAY steps 35e and 61d)', () => {
+  it('wants settings.js with all of apps/tv/src/settings/ and the legal text, and ar.js with the Arabic catalog', () => {
+    expect(APP_LAZY).toEqual({
+      files: [
+        { file: 'settings.js', only: ['apps/tv/src/settings/', 'packages/protocol/src/legal.ts'] },
+        { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts'] },
+      ],
+    });
   });
 
-  it('passes a build whose main.js holds none of those folders', () => {
-    const modules = [at('apps/tv/src/main.tsx'), at('apps/tv/src/lazy/lazy-file.ts'), at('apps/tv/src/settings-other/x.ts'), '\0lablo-worker:' + at('apps/tv/src/settings/x.worker.ts')];
-    expect(lazyProblems({ modules, lazy: [lazy('settings.js')] }, APP_LAZY, ROOT)).toEqual([]);
+  it('passes a build whose main.js holds none of those modules (a file rule names that file alone), in whatever order Rollup writes the files', () => {
+    const modules = [...MAIN, at('apps/tv/src/lazy/lazy-file.ts'), at('apps/tv/src/settings-other/x.ts'), at('apps/tv/src/i18n/ar-other.ts'), at('apps/tv/src/i18n/ar.tsx'), '\0lablo-worker:' + at('apps/tv/src/settings/x.worker.ts')];
+    expect(lazyProblems({ modules, lazy: files() }, APP_LAZY, ROOT)).toEqual([]);
+    expect(lazyProblems({ modules, lazy: files().reverse() }, APP_LAZY, ROOT)).toEqual([]);
   });
 
-  it('names each module of those folders that main.js holds', () => {
-    const modules = [at('apps/tv/src/main.tsx'), at('apps/tv/src/settings/backup-state.ts'), at('apps/tv/src/settings/MappingPage.tsx')];
-    expect(lazyProblems({ modules, lazy: [lazy('settings.js')] }, APP_LAZY, ROOT)).toEqual([
+  it('names each module of a lazy file that main.js holds', () => {
+    const modules = [...MAIN, at('apps/tv/src/settings/backup-state.ts'), at('apps/tv/src/settings/MappingPage.tsx'), at('apps/tv/src/i18n/ar.ts')];
+    expect(lazyProblems({ modules, lazy: files() }, APP_LAZY, ROOT)).toEqual([
       'apps/tv/src/settings/backup-state.ts is in main.js: something main.js holds imports it statically (only the import() that loads settings.js may)',
       'apps/tv/src/settings/MappingPage.tsx is in main.js: something main.js holds imports it statically (only the import() that loads settings.js may)',
+      'apps/tv/src/i18n/ar.ts is in main.js: something main.js holds imports it statically (only the import() that loads ar.js may)',
     ]);
   });
 
   it('names the legal text when main.js holds it (step 40d)', () => {
-    const modules = [at('apps/tv/src/main.tsx'), at('packages/protocol/src/legal.ts'), at('packages/protocol/src/legal-other.ts')];
-    expect(lazyProblems({ modules, lazy: [lazy('settings.js')] }, APP_LAZY, ROOT).slice(0, 1)).toEqual([
+    const modules = [...MAIN, at('packages/protocol/src/legal.ts'), at('packages/protocol/src/legal-other.ts')];
+    expect(lazyProblems({ modules, lazy: files() }, APP_LAZY, ROOT)).toEqual([
       'packages/protocol/src/legal.ts is in main.js: something main.js holds imports it statically (only the import() that loads settings.js may)',
     ]);
   });
 
-  it('wants exactly the lazy files named, in order', () => {
-    const modules = [at('apps/tv/src/main.tsx')];
-    expect(lazyProblems({ modules, lazy: [] }, APP_LAZY, ROOT)).toEqual(['the lazy files are none, not settings.js']);
-    expect(lazyProblems({ modules, lazy: [lazy('settings.js'), lazy('help.js')] }, APP_LAZY, ROOT)).toEqual(['the lazy files are settings.js, help.js, not settings.js']);
-    expect(lazyProblems({ modules, lazy: [lazy('settings2.js')] }, APP_LAZY, ROOT)).toEqual(['the lazy files are settings2.js, not settings.js']);
+  it("names a module of one lazy file's that another lazy file holds", () => {
+    const build = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts', 'apps/tv/src/i18n/ar.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts'])] };
+    expect(lazyProblems(build, APP_LAZY, ROOT)).toEqual([
+      'apps/tv/src/i18n/ar.ts is in settings.js: something settings.js holds imports it statically (only the import() that loads ar.js may)',
+    ]);
+    const own = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/settings/language-choice.ts'])] };
+    expect(lazyProblems(own, APP_LAZY, ROOT)).toEqual([
+      'apps/tv/src/settings/language-choice.ts is in ar.js: something ar.js holds imports it statically (only the import() that loads settings.js may)',
+    ]);
+  });
+
+  it('wants exactly the lazy files named', () => {
+    const modules = MAIN;
+    expect(lazyProblems({ modules, lazy: [] }, APP_LAZY, ROOT)).toEqual(['the lazy files are none, not settings.js, ar.js']);
+    expect(lazyProblems({ modules, lazy: [...files(), lazy('help.js')] }, APP_LAZY, ROOT)).toEqual(['the lazy files are settings.js, ar.js, help.js, not settings.js, ar.js']);
+    expect(lazyProblems({ modules, lazy: [lazy('settings.js')] }, APP_LAZY, ROOT)).toEqual(['the lazy files are settings.js, not settings.js, ar.js']);
+    expect(lazyProblems({ modules, lazy: [lazy('settings2.js'), lazy('ar.js')] }, APP_LAZY, ROOT)).toEqual(['the lazy files are settings2.js, ar.js, not settings.js, ar.js']);
+  });
+
+  it('takes a rule of one file as before', () => {
+    const one: LazyRule = { files: [{ file: 'settings.js', only: ['apps/tv/src/settings/'] }] };
+    expect(lazyProblems({ modules: MAIN, lazy: [lazy('settings.js')] }, one, ROOT)).toEqual([]);
+    expect(lazyProblems({ modules: MAIN, lazy: [lazy('settings.js'), lazy('ar.js')] }, one, ROOT)).toEqual(['the lazy files are settings.js, ar.js, not settings.js']);
   });
 });

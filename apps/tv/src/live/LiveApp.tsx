@@ -13,7 +13,7 @@ import { HomeScreen } from '../home/HomeScreen';
 import type { Home } from '../home/home-state';
 import { HOME_SCREEN } from '../home/home-state';
 import type { AppI18n } from '../i18n';
-import { appI18n, switchedTag } from '../i18n';
+import { appI18n, loadLanguage, switchedTag } from '../i18n';
 import type { Player } from '../player/player-state';
 import { PlayerScreen } from '../player/PlayerScreen';
 import type { FavouriteMenu } from '../player/favourite-menu';
@@ -340,7 +340,9 @@ interface Props {
  * The live screen in the language picked in onboarding, in the TV's region (the formats keep
  * the region's), or the TV's own when none was picked. Settings › "Language" (RELAY step 38d2)
  * paints it again with another `language`: the page, the focus engine's direction and every
- * screen's words switch in place, the remote's keys untouched.
+ * screen's words switch in place, the remote's keys untouched. The language's catalog loads
+ * first (step 61d: ar.js): the spinner, or on a switch the old language, stays meanwhile; a file
+ * that fails gives English in the region.
  */
 export function LiveApp({ platform, live, language, player = null, settings = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
@@ -350,10 +352,14 @@ export function LiveApp({ platform, live, language, player = null, settings = nu
       if (closed) return;
       const settings = resolveLocale(tag, { country });
       const locale = language === null || language === settings.language ? settings : resolveLocale(switchedTag(settings), { country });
-      live.nav.setDir(locale.dir);
-      document.documentElement.lang = locale.tag;
-      document.documentElement.dir = locale.dir;
-      i18n.value = appI18n(locale);
+      void loadLanguage(locale.language).then(() => {
+        if (closed) return;
+        const shown = appI18n(locale);
+        live.nav.setDir(shown.locale.dir);
+        document.documentElement.lang = shown.locale.tag;
+        document.documentElement.dir = shown.locale.dir;
+        i18n.value = shown;
+      });
     };
     platform.info().then(
       (info) => start(info.locale, info.country),

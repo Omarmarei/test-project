@@ -6,15 +6,16 @@
  *      Every `?worker` import is built the same way first and inlined as a Blob URL.
  *   2. ES2019 syntax gate on each worker and on the main bundle (inside bundleIife).
  *   3. Bundle budgets: main's own code ≤ 500 KB (the inlined workers don't count there),
- *      each lazy file's own code ≤ 150 KB, each worker ≤ 150 KB.
- *   (The app and its test copy are split (RELAY step 35e): main.js, with a small AMD loader at its
- *   top, and settings.js, which main.js loads the first time Settings opens (src/amd-loader.ts).
- *   Every module under apps/tv/src/settings/ must be in settings.js (src/lazy-files.ts). The lab
- *   and the vectors page stay one file.)
+ *      each lazy file's own code ≤ 200 KB, each worker ≤ 150 KB.
+ *   (The app and its test copy are split (RELAY steps 35e and 61d): main.js, with a small AMD
+ *   loader at its top, settings.js, which main.js loads the first time Settings opens, and ar.js,
+ *   the Arabic catalog, loaded before the first Arabic screen paints (src/amd-loader.ts). Every
+ *   module under apps/tv/src/settings/ must be in settings.js, and the Arabic catalog in ar.js
+ *   (src/lazy-files.ts). The lab and the vectors page stay one file.)
  *   4. Check that no other platform's adapter leaked into the bundle.
  *   5. app.css from the CSS files the bundle imports: postcss-rtlcss, the url() assets copied
  *      to assets/, the Chromium 68 CSS gate (src/css.ts).
- *   6. Stage dist/tv/<platform>/ (index.html, main.js, settings.js, app.css, assets, manifest, icons).
+ *   6. Stage dist/tv/<platform>/ (index.html, main.js, settings.js, ar.js, app.css, assets, manifest, icons).
  *   7. Package: webOS .ipk via ares-package; Tizen .wgt only with the Tizen CLI and a profile.
  *
  * Each platform is built three times: the app (apps/tv/src/main.tsx -> dist/tv), the app's test
@@ -185,7 +186,7 @@ async function buildPlatform(platform: TvPlatform, target: Target, options: Buil
 
   if (split) {
     const problems = lazyProblems(bundle, APP_LAZY, ROOT);
-    if (problems.length > 0) throw new Error(`${label}: Settings must load on first open (RELAY step 35e):\n${problems.map((p) => `  ${p}`).join('\n')}`);
+    if (problems.length > 0) throw new Error(`${label}: each lazy file must hold its own modules (RELAY steps 35e and 61d):\n${problems.map((p) => `  ${p}`).join('\n')}`);
   }
 
   const budgets = bundleBudgets(label, bundle, (w) => `worker ${rel(w.entry)} (${platform})`, lazyLabel);

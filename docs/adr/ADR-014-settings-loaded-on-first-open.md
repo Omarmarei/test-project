@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-21
 - **Source:** RELAY.md step 35e (Omar's option 1 of 2026-11-21, asked in leg 125 as step 36's size question), [ADR-003](ADR-003-chrome53-iife-syntax-gate.md)
+- **Amended:** 2026-11-28 (RELAY step 61d): a second lazy file, `ar.js` (below, "Several lazy files").
 
 ## Context
 After step 35d main.js had 487.6 KB of its 500 KB budget on Tizen (ADR-003). Steps 36 to 40 each add a screen, and one screen costs 15 to 18 KB of main.js. The settings (`apps/tv/src/settings`) were 66.1 KB of main.js, parsed at every start though most starts never open them. The 500 KB is a planning number; the real limit is S6's "cached cold start to usable ≤ 3 s" on the 2018 TV, measured only at step 41. Omar chose to load the settings on first open rather than raise the budget.
@@ -25,3 +26,10 @@ Chromium 53 (the oldest engine the build targets) has no `import()`: Chromium 63
 - A packaged app holds two script files: the webOS `.ipk` packages the folder (settings.js checked in it); the Tizen `.wgt` packages the folder the same way.
 - A new lazy file needs `APP_LAZY` and the budget lines; a shape the loader can't load fails the build until the loader learns it.
 - `pnpm dev` keeps native `import()` (Vite): the split is the TV build's only.
+
+## Several lazy files (RELAY step 61d, 2026-11-28)
+- **`ar.js`**, the Arabic catalog ([ADR-011](ADR-011-i18n-runtime-and-digits.md)'s "Catalogs on demand"), is the second lazy file. It loads before the first Arabic screen paints, not behind a loading screen: the screens wait behind their own spinner, and a failure shows English.
+- **`APP_LAZY` lists each file with the modules only it may hold** (`settings.js`: `apps/tv/src/settings/` and the legal text; `ar.js`: `apps/tv/src/i18n/ar.ts`). `lazyProblems` compares the files as a set (Rollup's order isn't ours) and names a module found in main.js or in another lazy file.
+- **The loader and `checkChunks` were already ready:** each file needs only main.js, and the loader is keyed by id, so two files can load at once (a build test loads two at the same time). A shared chunk between two lazy files still fails the build.
+- **Packages:** the `.ipk` and the `.wgt` package the folder, so `ar.js` is in them beside settings.js (checked in the `.ipk`'s `data.tar.gz`).
+- **Not moved (yet):** the pairing screen (`apps/tv/src/pairing/`) is 10.7 KB minified, and moving it needs a façade in main and a second loading screen on onboarding's and the live navigators; it is the next lever when main.js comes within 30 KB of its budget again (RELAY step 61d's refinement).

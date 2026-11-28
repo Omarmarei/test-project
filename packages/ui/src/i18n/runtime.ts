@@ -13,10 +13,14 @@ import { pseudoLocalize } from './pseudo';
  */
 export type Catalog<K extends string> = Readonly<Record<K, string>>;
 
-/** English is the source and the fallback; Arabic must have every key (tsc checks it). */
+/**
+ * English is the source and the fallback; Arabic must have every key (tsc checks it). A catalog
+ * the app loads on demand (its ar.js, RELAY step 61d) may not be in yet: its keys fall back to
+ * English (a safety net: the app gives an English locale until it is).
+ */
 export interface Catalogs<K extends string> {
   readonly en: Catalog<K>;
-  readonly ar: Catalog<K>;
+  readonly ar?: Catalog<K>;
 }
 
 export interface I18n<K extends string> {
@@ -46,7 +50,7 @@ export interface I18nOptions extends LocaleOverrides {
 
 export function createI18n<K extends string>(catalogs: Catalogs<K>, locale: string | LocaleSettings, options: I18nOptions = {}): I18n<K> {
   const settings = typeof locale === 'string' ? resolveLocale(locale, options) : locale;
-  const catalog: Catalog<K> = catalogs[settings.language];
+  const catalog: Catalog<K> | undefined = catalogs[settings.language];
   const parsed: Partial<Record<K, readonly MessagePart[]>> = {};
   const env: MessageEnv = {
     plural: (n) => pluralCategory(settings.language, n),
@@ -57,7 +61,7 @@ export function createI18n<K extends string>(catalogs: Catalogs<K>, locale: stri
   const message = (key: K): readonly MessagePart[] => {
     const cached = parsed[key];
     if (cached !== undefined) return cached;
-    const source = catalog[key] ?? catalogs.en[key] ?? key;
+    const source = (catalog === undefined ? undefined : catalog[key]) ?? catalogs.en[key] ?? key;
     const text = settings.pseudo ? pseudoLocalize(source) : source;
     let parts: readonly MessagePart[];
     try {

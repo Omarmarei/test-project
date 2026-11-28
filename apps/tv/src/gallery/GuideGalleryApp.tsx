@@ -3,7 +3,7 @@ import { GuideGrid, Spinner, connectRemote, guideCellAt, resolveLocale, useFocus
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { AppI18n } from '../i18n';
-import { appI18n } from '../i18n';
+import { appI18n, loadLanguage } from '../i18n';
 import type { GuideGallery } from './guide-gallery';
 import { GUIDE_NOW } from './guide-gallery';
 import './gallery.css';
@@ -78,7 +78,7 @@ interface Props {
   readonly gallery: GuideGallery;
 }
 
-/** `?screen=gallery-guide`: waits for the device locale (`?locale=ar-SA` in the browser), then shows the grid. */
+/** `?screen=gallery-guide`: waits for the device locale (`?locale=ar-SA` in the browser) and its catalog (step 61d), then shows the grid. */
 export function GuideGalleryApp({ platform, gallery }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
   useEffect(() => {
@@ -86,10 +86,14 @@ export function GuideGalleryApp({ platform, gallery }: Props) {
     const start = (tag: string, country: string | null): void => {
       if (!live) return;
       const locale = resolveLocale(tag, { country });
-      gallery.nav.setDir(locale.dir);
-      document.documentElement.lang = locale.tag;
-      document.documentElement.dir = locale.dir;
-      i18n.value = appI18n(locale);
+      void loadLanguage(locale.language).then(() => {
+        if (!live) return;
+        const shown = appI18n(locale);
+        gallery.nav.setDir(shown.locale.dir);
+        document.documentElement.lang = shown.locale.tag;
+        document.documentElement.dir = shown.locale.dir;
+        i18n.value = shown;
+      });
     };
     platform.info().then(
       (info) => start(info.locale, info.country),

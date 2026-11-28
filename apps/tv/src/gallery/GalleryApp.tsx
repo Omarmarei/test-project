@@ -22,7 +22,7 @@ import { ACTIONS, DISABLED_ACTION, GALLERY } from './gallery-state';
 import type { DemoChannel } from './gallery-data';
 import { DEMO_CATEGORIES, DEMO_CHANNELS, DEMO_TILES } from './gallery-data';
 import type { AppI18n } from '../i18n';
-import { LANGUAGE_NAMES, appI18n, otherLanguage, switchedTag } from '../i18n';
+import { LANGUAGE_NAMES, appI18n, loadLanguage, otherLanguage, switchedTag } from '../i18n';
 import './gallery.css';
 
 /** The media timeline's demo position and length in seconds: 1:13:12 of 2:00:00, 61% (e2e checks the fill). */
@@ -250,34 +250,39 @@ interface Props {
  * `?screen=gallery`: waits for the device locale (it picks the catalog, the direction and the
  * formats), then shows every component. `?locale=en-XA` shows the pseudo-locale. The language
  * button flips the catalog, `lang`/`dir` on `<html>` and the remote's LEFT/RIGHT live, with no
- * reload: the navigator, and so the focus, stay as they were.
+ * reload: the navigator, and so the focus, stay as they were. Both catalogs are in before the
+ * first paint (step 61d: ar.js), so a press switches at once.
  */
 export function GalleryApp({ platform, gallery }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
   useEffect(() => {
     let device: LocaleSettings | null = null;
     let country: string | null = null;
+    let closed = false;
     const show = (switches: number): void => {
       if (device === null) return;
       const locale = switches % 2 === 0 ? device : resolveLocale(switchedTag(device), { country });
-      gallery.nav.setDir(locale.dir);
-      document.documentElement.lang = locale.tag;
-      document.documentElement.dir = locale.dir;
-      i18n.value = appI18n(locale);
+      const shown = appI18n(locale);
+      gallery.nav.setDir(shown.locale.dir);
+      document.documentElement.lang = shown.locale.tag;
+      document.documentElement.dir = shown.locale.dir;
+      i18n.value = shown;
     };
     const start = (tag: string, from: string | null): void => {
+      if (closed) return;
       country = from;
       device = resolveLocale(tag, { country });
       show(gallery.languageSwitches.peek());
     };
     platform.info().then(
-      (info) => start(info.locale, info.country),
-      () => start('en-US', null),
+      (info) => void loadLanguage('ar').then(() => start(info.locale, info.country)),
+      () => void loadLanguage('ar').then(() => start('en-US', null)),
     );
     // Runs on every press, before the next key is handled.
     const stop = gallery.languageSwitches.subscribe(show);
     const disconnect = connectRemote({ platform, nav: gallery.nav, target: window });
     return () => {
+      closed = true;
       stop();
       disconnect();
     };

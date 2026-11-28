@@ -1,19 +1,114 @@
-import type { Catalogs, I18n, I18nOptions, Language, LocaleSettings } from '@lablo/ui';
-import { createI18n } from '@lablo/ui';
-import { AR } from './ar';
+import type { Catalog, I18n, I18nOptions, Language, LocaleSettings } from '@lablo/ui';
+import { createI18n, resolveLocale } from '@lablo/ui';
+import type { SchedulerTimers } from '../data/refresh-scheduler';
+import { LOAD_LIMIT_MS } from '../lazy/lazy-file';
 import type { MessageKey } from './en';
-import { EN } from './en';
+import { LOADED } from './loaded';
 
 export type { MessageKey } from './en';
 
-/** Both catalogs ship in main.js (a few KB); there are only two languages. */
-export const CATALOGS: Catalogs<MessageKey> = { en: EN, ar: AR };
-
 export type AppI18n = I18n<MessageKey>;
 
-/** The app's runtime for a locale tag (`ar-SA`, `en-XA`) or resolved settings. */
+/** The languages that are files of their own: every one but English (main.js holds English). */
+export type FileLanguage = Exclude<Language, 'en'>;
+
+/** How each language's file loads: a dynamic `import()`, which the TV build makes `<language>.js`. */
+export type LanguageFiles = { readonly [L in FileLanguage]: () => Promise<Catalog<MessageKey>> };
+
+/** The catalogs in now: English always, the others once loaded. */
+export type LoadedCatalogs = { readonly en: Catalog<MessageKey> } & { [L in FileLanguage]?: Catalog<MessageKey> };
+
+export interface Languages {
+  /** Whether `language`'s catalog is in (English always is). */
+  has(language: Language): boolean;
+  /**
+   * Loads `language`'s file once (a call while it loads waits for the same one) and answers the
+   * language that will show: `language`, or `en` when its file failed or took longer than
+   * `LOAD_LIMIT_MS`. A failed file is asked for again the next time; one that comes after the
+   * limit is still kept.
+   */
+  load(language: Language): Promise<Language>;
+}
+
+const defaultTimers: SchedulerTimers = {
+  set: (run, ms) => setTimeout(run, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+function inCatalogs(loaded: LoadedCatalogs, language: Language): boolean {
+  return language === 'en' || loaded[language] !== undefined;
+}
+
+/**
+ * Catalogs other than English load on demand (RELAY step 61d, ADR-011's amendment): one file per
+ * language, so a viewer loads only theirs. `files` loads each; `loaded` is where they go.
+ */
+export function createLanguages(files: LanguageFiles, loaded: LoadedCatalogs, timers: SchedulerTimers = defaultTimers): Languages {
+  const asked: { [L in FileLanguage]?: Promise<Language> } = {};
+  const has = (language: Language): boolean => inCatalogs(loaded, language);
+  return {
+    has,
+    load(language) {
+      if (language === 'en' || has(language)) return Promise.resolve(language);
+      const waiting = asked[language];
+      if (waiting !== undefined) return waiting;
+      const answer = new Promise<Language>((resolve) => {
+        let settled = false;
+        let limit: unknown = null;
+        const done = (shown: Language): void => {
+          if (settled) return;
+          settled = true;
+          if (limit !== null) timers.clear(limit);
+          delete asked[language];
+          resolve(shown);
+        };
+        limit = timers.set(() => done('en'), LOAD_LIMIT_MS);
+        let file: Promise<Catalog<MessageKey>>;
+        try {
+          file = files[language]();
+        } catch (error) {
+          file = Promise.reject(error);
+        }
+        file.then(
+          (catalog) => {
+            loaded[language] = catalog;
+            done(language);
+          },
+          () => done('en'),
+        );
+      });
+      asked[language] = answer;
+      return answer;
+    },
+  };
+}
+
+/** The app's: ar.js (the build names a lazy file after its module, `apps/tv/src/i18n/ar.ts`). */
+const languages = createLanguages({ ar: () => import('./ar').then((file) => file.AR) }, LOADED);
+
+/** Loads `language`'s catalog for a screen about to paint in it; answers the language that will show. */
+export function loadLanguage(language: Language): Promise<Language> {
+  return languages.load(language);
+}
+
+/** Whether `language`'s catalog is in. */
+export function hasLanguage(language: Language): boolean {
+  return inCatalogs(LOADED, language);
+}
+
+/** English in `locale`'s region: what shows while (or when) its own catalog isn't in. */
+export function englishTag(locale: Pick<LocaleSettings, 'region'>): string {
+  return locale.region === '' ? 'en' : `en-${locale.region}`;
+}
+
+/**
+ * The app's runtime for a locale tag (`ar-SA`, `en-XA`) or resolved settings. A language whose
+ * catalog isn't in gives English in the same region (`ar-SA` → `en-SA`, left to right), so no
+ * screen paints Arabic layout with English words: a screen calls `loadLanguage` first.
+ */
 export function appI18n(locale: string | LocaleSettings, options?: I18nOptions): AppI18n {
-  return createI18n(CATALOGS, locale, options);
+  const settings = typeof locale === 'string' ? resolveLocale(locale, options) : locale;
+  return createI18n(LOADED, hasLanguage(settings.language) ? settings : resolveLocale(englishTag(settings), options), options);
 }
 
 /**
@@ -32,7 +127,7 @@ export function otherLanguage(language: Language): Language {
  * the region's (ar-SA ↔ en-SA). The pseudo-locale and a locale with no region give the bare
  * language.
  */
-export function switchedTag(locale: Pick<LocaleSettings, 'language' | 'region'>): string {
+export function switchedTag(locale: Pick<LocaleSettings, 'region'> & Pick<LocaleSettings, 'language'>): string {
   const language = otherLanguage(locale.language);
   return locale.region === '' ? language : `${language}-${locale.region}`;
 }

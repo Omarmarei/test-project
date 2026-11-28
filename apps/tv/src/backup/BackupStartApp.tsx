@@ -4,7 +4,7 @@ import type { Platform } from '@lablo/platform-api';
 import type { Focus, ItemBinding, Language, LocaleSettings } from '@lablo/ui';
 import { Button, ProgressBar, Spinner, connectRemote, resolveLocale, useFocus, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
-import { appI18n, switchedTag } from '../i18n';
+import { appI18n, loadLanguage, switchedTag } from '../i18n';
 import type { BackupStart } from './backup-start';
 import { BACKUP_START_ZONE, WELCOME_SCREEN } from './backup-start';
 import '../onboarding/onboarding.css';
@@ -124,7 +124,8 @@ export function startLocale(tv: TvLocale, picked: Language | null): LocaleSettin
  * The look-up's screens: the TV's locale first; "Welcome back" in the restored language, setting
  * `<html lang dir>` and the remote's LEFT/RIGHT before it is painted. The locale is worked out
  * while drawing (the TV's is read once), so "Welcome back" is never drawn in the TV's language
- * first: a slow engine showed that frame (CI's Chromium 53, step 32d1).
+ * first: a slow engine showed that frame (CI's Chromium 53, step 32d1). So both catalogs are in
+ * before the first screen (step 61d): the restored language is known only after the restore.
  */
 export function BackupStartApp({ platform, start }: { platform: Platform; start: BackupStart }) {
   const tv = useSignal<TvLocale | null>(null);
@@ -134,8 +135,8 @@ export function BackupStartApp({ platform, start }: { platform: Platform; start:
       if (!closed) tv.value = locale;
     };
     platform.info().then(
-      (info) => keep({ tag: info.locale, country: info.country }),
-      () => keep({ tag: 'en-US', country: null }),
+      (info) => void loadLanguage('ar').then(() => keep({ tag: info.locale, country: info.country })),
+      () => void loadLanguage('ar').then(() => keep({ tag: 'en-US', country: null })),
     );
     return () => {
       closed = true;
