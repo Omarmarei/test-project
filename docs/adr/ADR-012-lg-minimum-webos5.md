@@ -34,7 +34,7 @@
 - Code that runs on 53 runs on 56 and 68, so 53 only makes the checks stricter.
 - Retargeting the build to 56 would make async functions native (Chromium 55+): the ES2016 syntax gate (ADR-003) would have to become ES2017, and CLAUDE.md's Chromium 53 cheat sheet and commands change. That needs Omar's word.
 - The saving is about a third of the `engines` CI job (one of three engines) and two polyfills (the bundle fills 8 built-ins on 53 and 6 on 56).
-- **Later cleanup** (after v1, or when the `engines` job's time matters): drop the Chromium 53 snapshot, retarget Babel and the gates to Chromium 56, and update ADR-003 and CLAUDE.md together.
+- **Later cleanup** (after v1, or when the `engines` job's time matters): drop the Chromium 53 snapshot, retarget Babel and the gates to Chromium 56, and update ADR-003 and CLAUDE.md together. **Done 2026-11-28 by RELAY step 61, further than planned:** after ADR-015 dropped Samsung's 2018–2019 sets too, the build, the gates and the harness target Chromium 68 (ADR-003's amendment).
 
 ## Consequences
 - LG 2018–2019 owners (webOS 4.x) can't install Lablo from LG's store.

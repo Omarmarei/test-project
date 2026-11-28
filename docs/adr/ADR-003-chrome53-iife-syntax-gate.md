@@ -1,6 +1,6 @@
 # ADR-003: Chromium 53 IIFE build + acorn ES2016 syntax gate
 
-- **Status:** Accepted
+- **Status:** Accepted (amended; since 2026-11-28 the target is Chromium 68, below)
 - **Date:** 2026-11-01
 - **Source:** docs/PLAN.md §3 "TV models to support", docs/architecture.md §4
 
@@ -15,11 +15,18 @@ TV web engines are never upgraded after the set ships. The minimum supported mod
 - **Bundle budgets:** main JS ≤ 500 KB minified, each worker ≤ 150 KB.
   - **Amended 2026-11-03 (Omar, RELAY.md "Main bundle budget"):** the main budget counts the main thread's own code only, that is main.js minus the worker strings inlined into it. Each inlined worker counts against its own 150 KB budget. A worker string is only parsed as code when its worker starts, and with four data workers inlined the old count left the UI about 30 KB.
   - **Amended 2026-11-21 (RELAY step 35e):** settings.js, the file main.js loads later, has a budget of its own: 150 KB of its own code ([ADR-014](ADR-014-settings-loaded-on-first-open.md)).
+- **Amended 2026-11-28 (Omar's decision 6 of phase 2, RELAY steps 61a–61c, docs/PLAN-2.md): the target is Chromium 68.** ADR-012 (LG) and ADR-015 (Samsung) made the 2020 sets the oldest supported TVs: LG webOS 5 runs Chromium 68 and Samsung Tizen 5.5 runs 69.
+  - Babel `preset-env` and core-js target `{chrome: '68'}` (`TV_TARGETS`, `tools/build/src/bundle.ts`). Babel no longer transforms async functions, object rest/spread or the ES2018/2019 regex and catch syntax; core-js dropped 39 polyfills.
+  - **The syntax gate is ES2019** (`GATE_ECMA_VERSION`): Chromium 68 runs both ES2019 syntax additions. ES2020 and newer is refused.
+  - **The CSS gate is Chromium 68's** (`css-gate.ts`): grid, `flow-root`, `position: sticky`, `:focus-within`, `::placeholder`, `:any-link`, `#rgba` hex, space-separated colours and unprefixed `user-select`/`clip-path` pass; flex `gap`, logical properties, `inset`, `display: contents`, unprefixed `mask`/`appearance`, `env()`, `image-set`, `clamp()`/`min()`/`max()` and newer stay refused.
+  - **The old-engine harness runs the Chromium 68 snapshot alone** (step 61b): 53 and 56 fail a 68-targeted build by design. Its self-test seeds ES2020 syntax (the ES2018 seed passed on 68 and was dropped), a build without polyfills, and the CSS, walk, pairing, backup, lab and vectors breakages.
+  - **`eslint-plugin-compat` never shipped:** the repo has no such plugin. What 68 lacks is caught by core-js's usage polyfills, the gates and the harness, and listed in CLAUDE.md's Chromium 68 cheat sheet, each line probed on the snapshot (step 61c).
+  - The file keeps its name (`ADR-003-chrome53-…`): other documents link to it.
 - **Desktop development** uses Vite with the browser platform adapter. It is not the shipping build.
-- `eslint-plugin-compat` with browserslist `chrome 53` flags APIs that need a polyfill. The cheat sheet and polyfill rules live in CLAUDE.md.
+- `eslint-plugin-compat` with browserslist `chrome 53` flags APIs that need a polyfill (planned; never shipped, see the 2026-11-28 amendment). The cheat sheet and polyfill rules live in CLAUDE.md.
 - An old-engine harness (RELAY step 2b, `pnpm verify:engines`, [runbook](../runbooks/old-engines.md)) runs the built bundle in Chromium 53/56/68 snapshots, because Playwright cannot attach to those engines and test TVs are scarce. It runs the snapshots headed under Xvfb in a Debian 9 container, drives them over raw CDP, and proves with a self-test that it catches seeded ES2018/ES2020 syntax and a build without polyfills.
 
 ## Consequences
 - Source can use modern syntax; the transpiler and the gate guarantee the output.
-- API gaps that Babel cannot fix (e.g. `AbortController`, `ResizeObserver`, `Intl.PluralRules`, `DecompressionStream`) must be avoided or polyfilled explicitly.
+- API gaps that Babel cannot fix (at Chromium 53: `AbortController`, `ResizeObserver`, `Intl.PluralRules`, `DecompressionStream`; at 68: `DecompressionStream`, `structuredClone`, `Blob.text()`, async iteration of streams) must be avoided or polyfilled explicitly.
 - `pnpm verify` grows to include both TV builds, the gate and the budgets once step 2 lands.

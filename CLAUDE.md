@@ -14,7 +14,7 @@ Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen
 | `pnpm typecheck` | Root `tsc` (configs, `test/`, `e2e/`) plus `tsc --noEmit` in every package via `pnpm -r`. |
 | `pnpm test` | Vitest, run once from the root (`vitest.config.ts` lists the test globs). |
 | `pnpm dev` | Vite desktop loop for `apps/tv` with the browser adapter (keyboard = remote). URL overrides: `?tier=low&locale=ar-SA&country=SA`. |
-| `pnpm build:tv` | Both TV builds (`dist/tv/{tizen,webos}`): Rollup IIFE + Babel chrome 53 + core-js, inline Blob workers, ES2016 syntax gate, budgets (each worker ≤ 150 KB; main ≤ 500 KB of its own code, not counting the workers inlined into it), platform-isolation check, webOS `.ipk` in `dist/packages`. `.wgt` only with the Tizen CLI + `TIZEN_SIGNING_PROFILE`. See [docs/runbooks/tv-build.md](docs/runbooks/tv-build.md). |
+| `pnpm build:tv` | Both TV builds (`dist/tv/{tizen,webos}`): Rollup IIFE + Babel chrome 68 + core-js, inline Blob workers, ES2019 syntax gate and Chromium 68 CSS gate, budgets (each worker ≤ 150 KB; main ≤ 500 KB of its own code, not counting the workers inlined into it), platform-isolation check, webOS `.ipk` in `dist/packages`. `.wgt` only with the Tizen CLI + `TIZEN_SIGNING_PROFILE`. See [docs/runbooks/tv-build.md](docs/runbooks/tv-build.md). |
 | `pnpm e2e` | Playwright (Chromium, 1920x1080): the dev app by keyboard, and both built TV bundles from `file://`. Needs `pnpm build:tv` first. |
 | `pnpm device <devices|install|launch|inspect> <webos|tizen> [device]` | ares-* / tizen / sdb wrappers (`tools/device`). |
 | `pnpm mock [--port 8080] [--scenario <name>] [--catalog <json>] [--xmltv <file>]` | Mock Xtream/M3U/XMLTV/catch-up provider on `0.0.0.0:8080` (`apps/mock-provider`). It has test accounts in every `user_info` state, YAML fault scenarios plus `?mock_fault=` per request, and the LAN log collector (`POST /__lab/logs/<session>` → `artifacts/lab-logs/`). It serves the ffmpeg media from `.cache/media` when generated, placeholder bytes otherwise. Tests build it in-process with `buildServer()`. See [docs/runbooks/mock-provider.md](docs/runbooks/mock-provider.md). |
@@ -24,7 +24,7 @@ Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen
 | `pnpm bench [case…]` | Throughput and peak-memory benchmarks over the fixtures (`tools/bench`). Steps 5–9 add their parsers to `tools/bench/src/suites.ts`. |
 | `pnpm verify` | lint + typecheck + test + build:tv + e2e. CI job `verify` runs exactly this (after `playwright install --with-deps chromium`). |
 | `pnpm test:media` / `pnpm verify:media` | `test:media`: the ffprobe tests (`*.media.test.ts`, kept out of `pnpm test`). They check every live channel, HLS, catch-up and VOD file the mock serves, and that the mock serves the scale catalog. `verify:media` runs `pnpm fixtures`, then `test:media`. Needs ffmpeg. CI runs it as the separate `media` job, which also runs the benchmarks and builds and probes the mock's Docker image (`apps/mock-provider/Dockerfile`). |
-| `pnpm verify:engines [--self-test] [--engine chrome53]` | The built TV apps (needs `pnpm build:tv`) in real Chromium 53/56/68 snapshots under Docker: boot with no errors, Blob worker + IndexedDB in it, remote keys. `--self-test` also proves seeded ES2018/ES2020 syntax and a no-polyfill build are caught. Needs Docker (start Docker Desktop on Windows). **Not part of `pnpm verify`** (Docker + ~280 MB of downloads); CI runs it as the separate `engines` job, which must be green too. See [docs/runbooks/old-engines.md](docs/runbooks/old-engines.md). |
+| `pnpm verify:engines [--self-test] [--engine chrome68]` | The built TV apps (needs `pnpm build:tv`) in a real Chromium 68 snapshot under Docker (53 and 56 until RELAY step 61b): boot with no errors, Blob worker + IndexedDB in it, the walks by remote keys. `--self-test` also proves seeded ES2020 syntax, a no-polyfill build and seeded breakages are caught. Needs Docker (start Docker Desktop on Windows). **Not part of `pnpm verify`** (Docker + a 105 MB download); CI runs it as the separate `engines` job, which must be green too. See [docs/runbooks/old-engines.md](docs/runbooks/old-engines.md). |
 
 ## Conventions
 
@@ -43,35 +43,30 @@ Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen
 - **ContentKeys are stored data** ([ADR-009](docs/adr/ADR-009-m3u-content-keys.md)): `normalizeName`, `hash53` and the key layout in `packages/core` are frozen, and golden tests pin their output. Changing them needs a profile migration, so never "fix" a golden key value to make a test pass.
 - **Property tests:** `fast-check` (devDependency of `core`) for parsers and normalization: chunk-split invariance, never-throw on arbitrary input, round trips.
 
-## Chromium 53 cheat sheet (the oldest engine: 2018 LG webOS 4)
+## Chromium 68 cheat sheet (the oldest engine: 2020 LG webOS 5; Samsung Tizen 5.5 runs 69)
 
-The TV build targets Chromium 53 (webOS 4) and 56 (Tizen 4). Production code is transpiled by Babel `preset-env {chrome: 53}` with core-js `usage` polyfills and must pass an acorn ES2016 syntax gate, but some gaps are APIs that Babel cannot fix.
+The TV build targets Chromium 68 ([ADR-012](docs/adr/ADR-012-lg-minimum-webos5.md), [ADR-015](docs/adr/ADR-015-samsung-minimum-tizen55.md); RELAY step 61). Production code is transpiled by Babel `preset-env {chrome: 68}` with core-js `usage` polyfills and must pass an acorn ES2019 syntax gate and a Chromium 68 CSS gate, but some gaps are APIs that Babel cannot fix. Every line here was probed on the harness's Chromium 68 snapshot (RELAY step 61c).
 
-**Missing in Chromium 53: avoid, or rely on the listed polyfill.**
+**Missing in Chromium 68: avoid, or rely on the listed polyfill.**
 
 | Feature | Rule |
 |---|---|
-| `AbortController` | Missing. Don't rely on it for `fetch`; use our own cancel tokens, and XHR `abort()` where a request must really be cancelled. |
-| `Object.values`, `Object.entries`, `Object.fromEntries` | core-js polyfill (usage-based). |
-| `String.prototype.padStart` / `padEnd` | core-js polyfill. |
-| `Promise.prototype.finally` | core-js polyfill. |
-| `Array.prototype.flat` / `flatMap` | core-js polyfill. |
-| `globalThis`, `queueMicrotask` | core-js polyfill. |
+| `Object.fromEntries`, `Array.prototype.flat` / `flatMap` / `at`, `String.prototype.replaceAll` / `matchAll`, `Promise.allSettled`, `Object.hasOwn` | core-js polyfill (usage-based). Each adds 2–5 KB to main.js the first time it is used there: prefer a loop. |
+| `globalThis`, `queueMicrotask` | core-js polyfill (`queueMicrotask`'s is in main.js already). |
+| Stable `Array.prototype.sort`, well-formed `JSON.stringify` | Not native (V8 6.8): core-js replaces both. The sort polyfill is in main.js already (Preact uses it); `JSON.stringify` adds about 5 KB there, and so does a `Uint8Array` value (core-js's typed-array `set` and `sort`). |
 | `structuredClone` | Avoid; copy explicitly. |
-| `Intl.PluralRules` | Missing. Plural rules (including Arabic's 6 forms) are implemented in `core`. |
-| `ResizeObserver` | Missing. Don't use it; sizes come from layout constants. |
 | `Blob.prototype.text()` / `arrayBuffer()` | Missing. Use `FileReader`. |
-| `DecompressionStream` | Chromium 80+ only. Use fflate on older engines. |
-| `ReadableStream` async iteration (`for await`) | Missing. Loop over `reader.read()`. |
-| CSS Grid, flex `gap`, `position: sticky`, logical properties (`margin-inline-*` etc.) | Missing. Use flexbox with margins; `postcss-rtlcss` generates the RTL variants. |
+| `DecompressionStream` | Chromium 80+ only. Use fflate. |
+| `ReadableStream` async iteration (`for await` over a stream) | Missing. Loop over `reader.read()`. |
+| Flex `gap`, logical properties (`margin-inline-*`, `inset`), `clamp()`/`min()`/`max()`, `aspect-ratio` | Missing; the CSS gate refuses them. Use flexbox with margins and physical properties; `postcss-rtlcss` generates the RTL variants. `CSS.supports('gap', …)` answers true on 68 (grid's gap), but a flex layout ignores it. The gate also refuses `display: contents`: 68 computes it, but caniuse marks it partial up to Chromium 88. |
 | `loading="lazy"` on images | Missing. Use IntersectionObserver. |
-| ES modules in pages and workers | The TV build is classic-script IIFEs; workers are inlined as Blob URLs. |
+| ES modules in pages and workers | The TV build is classic-script IIFEs; workers are inlined as Blob URLs (68 throws on `new Worker(url, { type: 'module' })`). |
 
-Newer syntax (`async`/`await`, object spread, `?.`, `??`, optional catch binding) is fine in source because Babel transpiles it; the syntax gate catches anything that slips through.
+**Syntax:** ES2019 runs natively on 68 (async functions and generators, object rest/spread, the regex `s` flag, named groups, lookbehind and `\p{…}`, optional catch binding). `?.`, `??`, class fields and other ES2020+ syntax are fine in source because Babel transpiles them; the syntax gate catches anything that slips through.
 
-**Available in Chromium 53:** `fetch` with `response.body` streams, `TextDecoder`, IntersectionObserver, IndexedDB `getAll`, WebSocket, EventSource, CSS custom properties, Web Workers.
+**Available in Chromium 68:** `AbortController` with `fetch` (an aborted fetch rejects with `AbortError`), `Object.values`/`entries`, `padStart`/`padEnd`, `Promise.prototype.finally`, `URL`/`URLSearchParams`, `BigInt`, `ResizeObserver`, `Intl.PluralRules` (Arabic's six forms; `core` keeps its own plural rules, [ADR-011](docs/adr/ADR-011-i18n-runtime-and-digits.md)), `requestIdleCallback`, `fetch` with `response.body` streams, `TextDecoder`/`TextEncoder`, IntersectionObserver, IndexedDB `getAll`, WebSocket, EventSource, Web Workers; CSS Grid, `position: sticky`, CSS custom properties.
 
-**IndexedDB in a Blob worker on `file://`** works only with file-URL access granted (the TV runtimes grant it to packaged apps; desktop Chromium 53–68 denies it). The old-engine harness models the TV with `--allow-file-access-from-files`; spike S1 confirms it on the TVs (architecture.md §5).
+**IndexedDB in a Blob worker on `file://`** works only with file-URL access granted (the TV runtimes grant it to packaged apps; desktop Chromium denies it). The old-engine harness models the TV with `--allow-file-access-from-files`; spike S1 confirms it on the TVs (architecture.md §5).
 
 ## Package boundaries
 
@@ -106,7 +101,7 @@ Deliberate change from architecture.md §1.1: `player` does **not** import `plat
 
 A step or phase is done only when, in this order:
 1. **Tests and build:**
-   - `pnpm verify` is green: lint (incl. boundaries), typecheck, tests, both TV builds with the ES2016 syntax gate and bundle budgets, and the Playwright smoke tests.
+   - `pnpm verify` is green: lint (incl. boundaries), typecheck, tests, both TV builds with the ES2019 syntax gate, the CSS gate and bundle budgets, and the Playwright smoke tests.
    - `pnpm verify:engines --self-test` is green (CI job `engines`). Run it locally after changes to the build, polyfills, workers or boot code.
    - `pnpm verify:media` is green (CI job `media`). Run it locally after changes to the mock's media, streams or fixtures.
 2. **PR and CI:** a PR to `main` with green CI, merged with a merge commit (not squash).
