@@ -69,7 +69,7 @@ import { createPlatform } from './platform';
 import { createCrashReporter, listenForCrashes } from './telemetry/crash-state';
 import { appStartEvent, capabilityEvent, deviceProbes, diagParts } from './telemetry/telemetry-events';
 import { createTelemetry, telemetryOn } from './telemetry/telemetry-state';
-import { playerEvent, recordRefresh } from './telemetry/usage-events';
+import { createFunnel, recordPlayer, recordRefresh } from './telemetry/usage-events';
 import { installTestHook } from './test-hook';
 
 /**
@@ -135,7 +135,7 @@ function dataEngine(): DataEngine {
       // The backup's upload follows every change (step 32c2).
       onProfileChanged: () => backup.changed(),
       // Telemetry's `ingest_done` and `epg_match` (step 33b2).
-      onRefreshed: (done) => void recordRefresh(done, dataEngine(), (event) => telemetry.record(event), Date.now),
+      onRefreshed: (done) => void recordRefresh(done, dataEngine(), (event) => telemetry.record(event), Date.now, funnel),
       // Telemetry's `crash` for a worker's uncaught error (step 33c).
       onWorkerError: (error) => crashes.worker(error),
       storage,
@@ -208,6 +208,8 @@ const telemetry = createTelemetry({
   request: () => ({ base: configRequest.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, sampling: config.policy.value.tunables.telemetrySampling ?? null }),
   lifecycle: (listener) => platform.onLifecycle(listener),
 });
+/** The setup funnel's steps this session sees (step 63a); the telemetry worker sends each once an install. */
+const funnel = createFunnel((event) => telemetry.record(event));
 
 /**
  * The diagnostics report (RELAY step 33d2), sent when the user asks in Settings: main's parts (the
@@ -233,12 +235,14 @@ listenForCrashes(window, crashes);
 
 /**
  * The start's events (step 33b1), once its screen has painted: `app_start` (the tier, the time to
- * that first frame, the catalog's size) and `capability` (the worker drops a repeat).
+ * that first frame, the catalog's size) and `capability` (the worker drops a repeat); and the
+ * funnel's `install` (step 63a: the worker keeps the first).
  */
 function recordStart(): void {
   requestAnimationFrame(() => {
     const coldStartMs = performance.now();
     const at = Date.now();
+    funnel('install', at);
     platform.info().then(
       (info) => {
         telemetry.record(capabilityEvent(at, info, deviceProbes(window)));
@@ -395,11 +399,11 @@ const playerController = appPlayer({
   trackMemory: memory.tracks,
   // The config's blocklist (step 30c3b): each stream URL, and Tizen's redirect answer, before it opens.
   blocked: (urls) => dataEngine().blockedOrNone(urls),
-  // Telemetry's `play_result` and `stall` (step 33b2).
+  // Telemetry's `play_result` and `stall` (step 33b2), and the funnel's first play (step 63a).
   report: (report) => {
     if (testing) return;
     lastPlay.report(report);
-    telemetry.record(playerEvent(Date.now(), report));
+    recordPlayer(Date.now(), report, (event) => telemetry.record(event), funnel);
   },
   // "Buffering" (step 39d): Fast start or Stable, Fast start's numbers from remote config, read at each play.
   tuning: () => playTuning(memory.bufferMode(), config.policy.value.tunables),

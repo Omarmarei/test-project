@@ -62,7 +62,7 @@ model TelemetryEvent {
   id         BigInt   @id @default(autoincrement())
   /// A random id per install; it changes after a wipe.
   installId  String
-  /// app_start, ingest_done, play_result, stall, epg_match, capability or crash.
+  /// app_start, ingest_done, play_result, stall, epg_match, capability, crash or funnel (step 63a: data {step}).
   kind       String
   platform   String
   appVersion String

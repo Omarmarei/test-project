@@ -297,4 +297,14 @@ export const SAMPLES: readonly ProtocolSample[] = [
   },
   { name: 'telemetry.stack-too-long', schema: 'telemetryEvent', input: { kind: 'crash', at: T0, where: 'main', stack: 'x'.repeat(4001) }, issues: ['too_big@stack'] },
   { name: 'telemetry.attempts-fraction', schema: 'telemetryEvent', input: { ...event, attempts: 1.5 }, issues: ['invalid_type@attempts'] },
+  // The setup funnel (step 63a): a step and its time, nothing else.
+  { name: 'telemetry.funnel', schema: 'telemetryEvent', input: { kind: 'funnel', at: T0, step: 'first_play' }, issues: [] },
+  { name: 'telemetry.funnel-step-unknown', schema: 'telemetryEvent', input: { kind: 'funnel', at: T0, step: 'later' }, issues: ['invalid_value@step'] },
+  {
+    name: 'telemetry.funnel-fields-dropped',
+    schema: 'telemetryEvent',
+    input: { kind: 'funnel', at: T0, step: 'first_source', url: 'http://user:pass@panel.example:8080/get.php', host: 'panel.example', name: 'A channel' },
+    issues: [],
+    output: { kind: 'funnel', at: T0, step: 'first_source' },
+  },
 ];

@@ -9,8 +9,16 @@
 export const TELEMETRY_BODY_MAX_BYTES = 65536;
 export const TELEMETRY_BATCH_MAX = 200;
 
-export const TELEMETRY_KINDS = ['app_start', 'ingest_done', 'play_result', 'stall', 'epg_match', 'capability', 'crash'] as const;
+export const TELEMETRY_KINDS = ['app_start', 'ingest_done', 'play_result', 'stall', 'epg_match', 'capability', 'crash', 'funnel'] as const;
 export type TelemetryKind = (typeof TELEMETRY_KINDS)[number];
+
+/**
+ * The setup funnel's steps (RELAY step 63a), each sent once per install: the first start, the first
+ * catalog read with items, the first play to its first frame, and a send 7 days or more after the
+ * install. Step 72 appends the trial's, the lock's and the purchase's.
+ */
+export const FUNNEL_STEPS = ['install', 'first_source', 'first_play', 'return_d7'] as const;
+export type FunnelStep = (typeof FUNNEL_STEPS)[number];
 
 /** A count's order of magnitude: `'0'`, `'1+'`, `'10+'` up to `'1M+'`. */
 export const COUNT_BUCKETS = ['0', '1+', '10+', '100+', '1k+', '10k+', '100k+', '1M+'] as const;

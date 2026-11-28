@@ -666,6 +666,22 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - Each step is sent once per install.
     - The server keeps it, and the scrubber's tests cover it.
     - **Done when:** standard done.
+    - **Refined in leg 179 (before building):**
+      - **The event:** `{kind: 'funnel', at, step}`, nothing else. `FUNNEL_STEPS` sits in `telemetry-buckets.ts` (schema-free, so main.js takes no zod); the schema reads `z.enum(FUNNEL_STEPS)`. Step 72 appends its three steps there. A server older than the app drops a step it doesn't know, as it drops any event it can't read.
+      - **Who sees what:**
+        - main reports what it sees, once a session each (`createFunnel` in `usage-events.ts`);
+        - `install` at every start, beside `app_start`, at the first paint;
+        - `first_source` at a catalog refresh that resolves with items: onboarding's, Settings' or the phone's add, and a restore's re-read all take this path;
+        - `first_play` at a play whose first frame came (`ttffMs` not null). Lablo's test stream stays out, as with `play_result`.
+      - **Once per install:** the telemetry worker keeps a record in `kv`, `telemetry.funnel` (each step and its time), written in the same transaction as the queue. A step already in the record is dropped. The record lives and dies with the install ID: the switch off deletes it with the ID, so a later "on" starts a new ID with a new funnel. Rows before and after stay unlinkable, as step 33b1 promised.
+      - **The day-7 return:** the worker adds `return_d7` itself, at a send whose clock reads 7 × 24 h or more after the recorded `install`, once. The clock is the TV's. A clock set back delays it; a clock wrong at the first start skews it. Sends happen at each start (`app_start`), after plays, and when the app is hidden, so a return is seen without a timer.
+      - **Sampling:** the config's `telemetrySampling.funnel` applies per install, as for every kind. A sampled-out install's record is never written.
+      - **A backup restore** keeps `kv` (it clears only the catalogs and guides), so the same TV keeps its funnel. A restore onto a new TV is that TV's own install. **A wiped webOS** loses `kv`: a new ID, a new funnel. **A beta TV that updates to 1.1** reports `install` at its first 1.1 start.
+      - **The server:** no migration. `TelemetryEvent.kind` is already a string and `data` JSON, so a funnel row is `kind 'funnel'`, `data {step}`. schema.prisma's comment names the kind (a comment changes no SQL). A send cut off mid-post may repeat a step, so 63b's runbook query counts distinct install IDs. Retention stays 90 days.
+      - **The scrubber's cover:** samples `telemetry.funnel`, `telemetry.funnel-step-unknown`, and `telemetry.funnel-fields-dropped` (a URL, host and name beside `step`, stripped). The server's "no address, URL, host or login in any row" test gets a funnel event carrying them.
+      - **e2e:**
+        - `telemetry.spec.ts`: onboarding's first batch holds `install` and `first_source`; a restart sends neither again; a `telemetry.funnel` record seeded 8 days back gives `return_d7` once; the switch off deletes the record.
+        - `player-media.spec.ts` (the media job): a play to its first frame queues `first_play` once.
   - [ ] 63b. **Sending from onboarding.**
     - The telemetry worker starts once onboarding's telemetry note has shown, not at the live screen. So a dropout before the first source becomes visible.
     - Add a runbook query for the funnel (docs/runbooks/web.md).

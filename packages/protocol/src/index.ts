@@ -88,6 +88,7 @@ export type { BackupEnvelopeWire } from './backup';
 export {
   COUNT_BUCKETS,
   countBucket,
+  FUNNEL_STEPS,
   RATE_BUCKETS,
   rateBucket,
   readTelemetryEvents,
@@ -97,7 +98,7 @@ export {
   telemetryBatchSchema,
   telemetryEventSchema,
 } from './telemetry';
-export type { CountBucket, RateBucket, TelemetryBatch, TelemetryEvent, TelemetryKind } from './telemetry';
+export type { CountBucket, FunnelStep, RateBucket, TelemetryBatch, TelemetryEvent, TelemetryKind } from './telemetry';
 
 export {
   AGE_BUCKETS,

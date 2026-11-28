@@ -5,13 +5,16 @@
  *
  * `send({events, base, platform, appVersion, sampling})`:
  * 1. **The switch:** the stored profile's `telemetry: false` (read raw, as it is stored) deletes the
- *    queue, the install ID and the last `capability`, and answers `off`: nothing is posted. A new
- *    ID is made when it is on again, so rows from before and after can't be linked.
+ *    queue, the install ID, the last `capability` and the funnel's record, and answers `off`: nothing
+ *    is posted. A new ID is made when it is on again, so rows from before and after can't be linked.
  * 2. **The install ID** (`telemetry.id`): 16 random bytes as unpadded base64url, made at first
  *    need. It is never in the backup, so a wipe gives a new one.
  * 3. **Sampling** per kind (the config's `telemetrySampling`; a kind with no rate is kept), decided
  *    per install: `fnv1a(id + ':' + kind) / 2^32 < rate`, so an install sends a kind always or never.
  * 4. **`capability`** is kept only when it differs from the last one queued (`telemetry.capability`).
+ *    **A `funnel` step** (step 63a) is kept only when this install ID has not queued it before
+ *    (`telemetry.funnel`, each step's time); and a send whose clock reads `FUNNEL_RETURN_MS` or more
+ *    after the recorded `install` adds `return_d7`, once. Both live and die with the ID.
  * 5. **A `crash`'s stack is scrubbed** (step 33c, `scrubText`) with the user's own logins, links and
  *    hosts (`knownStrings` of the stored profile), before it is queued: main hands over the raw
  *    text, and no unscrubbed stack is ever written to the database.
@@ -45,6 +48,10 @@ export const TELEMETRY_ID_KEY = 'telemetry.id';
 export const TELEMETRY_QUEUE_KEY = 'telemetry.queue';
 /** `kv`'s key for the last `capability` queued (`capabilityKey`). */
 export const TELEMETRY_CAPABILITY_KEY = 'telemetry.capability';
+/** `kv`'s key for the setup funnel's steps this install ID has queued (step 63a): each step's time. */
+export const TELEMETRY_FUNNEL_KEY = 'telemetry.funnel';
+/** The day-7 return: a send this long or more after the recorded install (the TV's clock). */
+export const FUNNEL_RETURN_MS = 7 * 86_400_000;
 
 /** The events kept in the queue; a new one past this drops the oldest. */
 export const TELEMETRY_QUEUE_MAX = TELEMETRY_BATCH_MAX;
@@ -304,6 +311,19 @@ export function scrubbedCrash(event: CrashEvent, known: readonly string[]): Cras
   return { kind: 'crash', at: event.at, where: event.where, stack: typeof event.stack === 'string' ? scrubText(event.stack, known) : '' };
 }
 
+/** A stored funnel record's entries that are times (step 63a); anything but a record reads as none. */
+export function funnelRecord(stored: unknown): Record<string, number> {
+  const steps: Record<string, number> = {};
+  if (Array.isArray(stored)) return steps;
+  // (`for…in` reads nothing of null or a number, and only characters of a string: none is a time.)
+  const record = stored as Record<string, unknown>;
+  for (const step in record) {
+    const at = record[step];
+    if (typeof at === 'number') steps[step] = at;
+  }
+  return steps;
+}
+
 /** A `capability` event's fields but its time, as one string: a repeat has the same. */
 export function capabilityKey(event: TelemetryEvent, appVersion: string): string {
   if (event.kind !== 'capability') return '';
@@ -362,6 +382,7 @@ class TelemetryService {
           kv.delete(TELEMETRY_QUEUE_KEY);
           kv.delete(TELEMETRY_ID_KEY);
           kv.delete(TELEMETRY_CAPABILITY_KEY);
+          kv.delete(TELEMETRY_FUNNEL_KEY);
         });
         return { state: 'off' };
       }
@@ -381,7 +402,7 @@ class TelemetryService {
 
   /**
    * The ID (made now if there is none) and the queue with `request`'s kept events, written in one
-   * transaction; each crash's stack scrubbed with `known` first.
+   * transaction with the funnel's record; each crash's stack scrubbed with `known` first.
    */
   private enqueue(db: IDBDatabase, request: TelemetrySendRequest, known: readonly string[]): Promise<{ id: string; queue: TelemetryEvent[] }> {
     return transact<{ id: string; queue: TelemetryEvent[] }>(db, STORE.kv, 'readwrite', (tx, done) => {
@@ -395,24 +416,42 @@ class TelemetryService {
         const installId = id;
         onSuccess(kv.get(TELEMETRY_QUEUE_KEY), (storedQueue) => {
           onSuccess(kv.get(TELEMETRY_CAPABILITY_KEY), (storedCapability) => {
-            const queue: TelemetryEvent[] = Array.isArray(storedQueue) ? (storedQueue as TelemetryEvent[]) : [];
-            /** The last capability queued: the stored one's key, then each one queued now. */
-            let capability: unknown = storedCapability;
-            const before = queue.length;
-            for (let i = 0; i < request.events.length; i++) {
-              const event = request.events[i]!;
-              if (!sampled(installId, event.kind, request.sampling)) continue;
-              if (event.kind === 'capability') {
-                const key = capabilityKey(event, request.appVersion);
-                if (key === capability) continue;
-                capability = key;
-                kv.put(key, TELEMETRY_CAPABILITY_KEY);
+            onSuccess(kv.get(TELEMETRY_FUNNEL_KEY), (storedFunnel) => {
+              const queue: TelemetryEvent[] = Array.isArray(storedQueue) ? (storedQueue as TelemetryEvent[]) : [];
+              /** The last capability queued: the stored one's key, then each one queued now. */
+              let capability: unknown = storedCapability;
+              /** The funnel's steps queued with this ID, and whether this send adds one. */
+              const steps = funnelRecord(storedFunnel);
+              let stepped = false;
+              const before = queue.length;
+              for (let i = 0; i < request.events.length; i++) {
+                const event = request.events[i]!;
+                if (!sampled(installId, event.kind, request.sampling)) continue;
+                if (event.kind === 'capability') {
+                  const key = capabilityKey(event, request.appVersion);
+                  if (key === capability) continue;
+                  capability = key;
+                  kv.put(key, TELEMETRY_CAPABILITY_KEY);
+                }
+                if (event.kind === 'funnel') {
+                  if (steps[event.step] !== undefined) continue;
+                  steps[event.step] = event.at;
+                  stepped = true;
+                }
+                queue.push(event.kind === 'crash' ? scrubbedCrash(event, known) : event);
               }
-              queue.push(event.kind === 'crash' ? scrubbedCrash(event, known) : event);
-            }
-            const kept = queue.length > TELEMETRY_QUEUE_MAX ? queue.slice(queue.length - TELEMETRY_QUEUE_MAX) : queue;
-            if (queue.length !== before) kv.put(kept, TELEMETRY_QUEUE_KEY);
-            done({ id: installId, queue: kept });
+              // The day-7 return: this send's clock a week or more after the install, once (no install: none).
+              const now = this.clock.now();
+              if (steps['return_d7'] === undefined && now - (steps['install'] ?? now) >= FUNNEL_RETURN_MS && sampled(installId, 'funnel', request.sampling)) {
+                steps['return_d7'] = now;
+                stepped = true;
+                queue.push({ kind: 'funnel', at: now, step: 'return_d7' });
+              }
+              if (stepped) kv.put(steps, TELEMETRY_FUNNEL_KEY);
+              const kept = queue.length > TELEMETRY_QUEUE_MAX ? queue.slice(queue.length - TELEMETRY_QUEUE_MAX) : queue;
+              if (queue.length !== before) kv.put(kept, TELEMETRY_QUEUE_KEY);
+              done({ id: installId, queue: kept });
+            });
           });
         });
       });

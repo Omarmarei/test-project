@@ -283,7 +283,9 @@ export { backupStandIn } from './backup-stand-in';
 // Telemetry (RELAY step 33b1): the telemetry worker's service.
 export type { DiagParts, DiagSendRequest, DiagSendResult, TelemetrySendRequest, TelemetrySendResult, TelemetryServiceOptions } from './telemetry-service';
 export {
+  FUNNEL_RETURN_MS,
   TELEMETRY_CAPABILITY_KEY,
+  TELEMETRY_FUNNEL_KEY,
   TELEMETRY_ID_BYTES,
   TELEMETRY_ID_KEY,
   TELEMETRY_QUEUE_KEY,
@@ -291,6 +293,7 @@ export {
   TELEMETRY_TIMEOUT_MS,
   batchBody,
   capabilityKey,
+  funnelRecord,
   samplePoint,
   sampled,
   telemetryHandlers,

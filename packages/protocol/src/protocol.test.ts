@@ -21,6 +21,7 @@ import {
   DIAG_EVENTS_MAX,
   DIAG_GUIDES_MAX,
   DIAG_SOURCES_MAX,
+  FUNNEL_STEPS,
   nonce24,
   PAIR_BODY_MAX_BYTES,
   PAIR_CT_MAX_CHARS,
@@ -168,6 +169,7 @@ describe('the limits', () => {
       DIAG_EVENTS_MAX,
       DIAG_GUIDES_MAX,
       DIAG_SOURCES_MAX,
+      FUNNEL_STEPS,
       RATE_BUCKETS,
       rateBucket,
       TELEMETRY_BATCH_MAX,
@@ -193,6 +195,18 @@ describe('the config doc', () => {
     const parsed = configDocSchema.safeParse({ ...doc, expiresAt: doc.issuedAt, v: 2 });
     expect(parsed.success).toBe(false);
     expect(parsed.error!.issues.map((i) => i.code)).toEqual(['invalid_value']);
+  });
+});
+
+describe('the setup funnel (RELAY step 63a)', () => {
+  it('is a telemetry kind whose steps are pinned (step 72 appends its own; a server older than the app drops a step it does not know)', () => {
+    expect(TELEMETRY_KINDS).toEqual(['app_start', 'ingest_done', 'play_result', 'stall', 'epg_match', 'capability', 'crash', 'funnel']);
+    expect(FUNNEL_STEPS).toEqual(['install', 'first_source', 'first_play', 'return_d7']);
+    for (const step of FUNNEL_STEPS) expect(telemetryEventSchema.safeParse({ kind: 'funnel', at: 1, step }).success).toBe(true);
+    expect(readTelemetryEvents([{ kind: 'funnel', at: 1, step: 'purchased' }, { kind: 'funnel', at: 2, step: 'install', host: 'panel.example' }])).toEqual({
+      events: [{ kind: 'funnel', at: 2, step: 'install' }],
+      dropped: 1,
+    });
   });
 });
 

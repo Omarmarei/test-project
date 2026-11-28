@@ -56,6 +56,9 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  * place in its row ("Resume from 1:0x"); OK there plays its file from within 5 s of it. Played to
  * its end, "The episode has ended" offers the next one (step 27c2: "Next: S1 E2 · Tone and
  * Clock", "Starts in 10 s"), which plays after the countdown, its frames moving; Back lands on it.
+ *
+ * The setup funnel (RELAY step 63a): the first play to its first frame sends `first_play` once,
+ * with nothing of the source; a zap sends none, and Lablo's test stream counts as no play.
  */
 const MEDIA_DIR = path.resolve(import.meta.dirname, '../.cache/media');
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
@@ -81,6 +84,25 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await app.close();
 });
+
+/** A telemetry send now (the test hook), its answer. */
+function sendNow(page: Page): Promise<unknown> {
+  return page.evaluate(() => window.__LABLO_TEST__!.sendTelemetry());
+}
+
+/** The funnel's steps in the stand-in API's telemetry posts, in order (step 63a). */
+function funnelSteps(posts: readonly string[]): unknown[] {
+  const steps: unknown[] = [];
+  for (const body of posts) for (const e of (JSON.parse(body) as { events: { kind: string; step?: unknown }[] }).events) if (e.kind === 'funnel') steps.push(e.step);
+  return steps;
+}
+
+/** The kinds in the stand-in API's telemetry posts, in order. */
+function kindsOf(posts: readonly string[]): string[] {
+  const kinds: string[] = [];
+  for (const body of posts) for (const e of (JSON.parse(body) as { events: { kind: string }[] }).events) kinds.push(e.kind);
+  return kinds;
+}
 
 /** The stage's `<video>`: its clock and picture. */
 function video(page: Page) {
@@ -387,6 +409,41 @@ test('"Test stream" plays the config\'s link on the app\'s player under its bar;
     await remote.go('OK', 'connection-check/actions/0');
     await expect(page.getByTestId('connection-test-value')).toHaveText('Not played yet');
     await expect(page.getByTestId('connection-last-value')).toHaveText('Nothing played since Lablo started');
+    // Nor the funnel (step 63a): onboarding's steps, no play and no first play.
+    expect(await sendNow(page)).toMatchObject({ state: 'sent' });
+    expect(funnelSteps(server.telemetry.posts)).toEqual(['install', 'first_source']);
+    expect(kindsOf(server.telemetry.posts)).not.toContain('play_result');
+    expect(errors).toEqual([]);
+  } finally {
+    await server.close();
+  }
+});
+
+test("the first play to its first frame sends the funnel's first play, once; a zap sends none (step 63a)", async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const server = await startConfigServer(devSignedAnswer(doc({})));
+  try {
+    await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=en-US&api=${encodeURIComponent(server.origin)}`);
+    // Onboarding's steps first.
+    expect(await sendNow(page)).toMatchObject({ state: 'sent' });
+    expect(funnelSteps(server.telemetry.posts)).toEqual(['install', 'first_source']);
+
+    await remote.press('OK');
+    const player = page.getByTestId('player');
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await expect.poll(async () => ((await sendNow(page)) as { state: string } | null)?.state === 'sent' && kindsOf(server.telemetry.posts).includes('play_result'), { timeout: 15_000 }).toBe(true);
+    expect(funnelSteps(server.telemetry.posts)).toEqual(['install', 'first_source', 'first_play']);
+    const plays = kindsOf(server.telemetry.posts).filter((kind) => kind === 'play_result').length;
+
+    // CH+: another first frame, no funnel step.
+    await remote.press('CH_UP');
+    await expect(player).toHaveAttribute('data-playing', '1');
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await expect.poll(async () => ((await sendNow(page)) as { state: string } | null)?.state === 'sent' && kindsOf(server.telemetry.posts).filter((kind) => kind === 'play_result').length > plays, { timeout: 15_000 }).toBe(true);
+    expect(funnelSteps(server.telemetry.posts)).toEqual(['install', 'first_source', 'first_play']);
+    for (const body of server.telemetry.posts) for (const secret of [U, P, host, 'http']) expect(body).not.toContain(secret);
     expect(errors).toEqual([]);
   } finally {
     await server.close();
