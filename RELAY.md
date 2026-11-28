@@ -686,6 +686,14 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - The telemetry worker starts once onboarding's telemetry note has shown, not at the live screen. So a dropout before the first source becomes visible.
     - Add a runbook query for the funnel (docs/runbooks/web.md).
     - **Done when:** standard done; e2e checks that the posts carry no URL, host or login, and that reports turned off send nothing.
+    - **Refined in leg 179 (before building):**
+      - **Where the note is:** under the consent screen's buttons (`OnboardingApp.tsx`, `onboarding.telemetryNote`). `createOnboarding` gets a `noted` option, told each time the consent screen is pushed. main's `noted` starts the sends (`telemetry.start()`, which does nothing once started).
+      - **A start whose profile holds a consent answer** (`consentOf`) showed the note in an earlier start, so its sends start at once, on onboarding's first screen.
+      - **The gate during onboarding:** `gated` is `onboardingSends` (`apps/tv/src/telemetry/onboarding-sends.ts`, unit-tested). `disable-app` stops the sends; its lift starts them again once the note has shown; a note shown under the gate starts nothing. The live screen's own start and `gated` take over after onboarding.
+      - **A dropout:** from the note on, the hidden app's send carries what the start recorded (`app_start`, `capability`, `install`).
+      - **Reports off** (a profile with `telemetry: false` and no source, e.g. a restore that brought "off"): `load(false)` records nothing; a send answers `off` and posts nothing.
+      - **The query:** `apps/web/sql/funnel.sql`. Its cohort is the installs whose `install` was received in the last 30 days (the server's clock): how many reached each step, counted as distinct install IDs (a repeated step counts once), in the funnel's order (an unnamed step last). `apps/web/test/funnel.web.test.ts` runs it against Postgres and checks that web.md quotes it word for word.
+      - **No new screen or text:** the text-fit check doesn't change. The e2e runs in en and ar.
 - [ ] 64. **Connection speed test (#11).** 2 legs.
   - **Refine first against:**
     - `packages/protocol/src/config.ts:59-66` (`testStream`);

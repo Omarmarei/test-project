@@ -17,9 +17,9 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  *   has answered (at once while the sends are stopped). An app ended between the
  *   switch's edit and that send keeps them on the TV, never sent while off; only an "on" later
  *   would send them with the old ID.
- * - **Not before the live screen:** `start` (from the live screen, as the backup) arms the sends.
- *   Nothing leaves the TV while onboarding is still telling the user about it; what was recorded
- *   meanwhile is sent after.
+ * - **Not before onboarding's note:** `start` arms the sends, once the consent screen's note has
+ *   said what they carry (step 63b, `onboarding-sends.ts`), else from the live screen. What was
+ *   recorded before is sent after.
  * - **After an event:** a send `TELEMETRY_FIRST_MS` after the first event not yet sent, never
  *   sooner than `TELEMETRY_GAP_MS` after the last send began.
  * - **After a send that left a queue** (a failure, or a body that couldn't take it all): once more,
@@ -79,7 +79,7 @@ export interface Telemetry {
    * queue, resolving when that send has answered (at once when the sends are stopped); on resolves at once.
    */
   setOn(on: boolean): Promise<void>;
-  /** Arms the sends (the live screen); again after `stop`. */
+  /** Arms the sends (onboarding's note, or the live screen); again after `stop`. */
   start(): void;
   /** No more sends until `start` (a send in progress finishes); events stay held. */
   stop(): void;
