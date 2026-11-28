@@ -3,7 +3,7 @@ import { useEffect } from 'preact/hooks';
 import type { Platform } from '@lablo/platform-api';
 import { Button, Dialog, resolveLocale, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
-import { appI18n } from '../i18n';
+import { appI18n, loadLanguage } from '../i18n';
 import type { Gate } from './gate-state';
 import { GATE_ZONE, messageIn } from './gate-state';
 import './gate.css';
@@ -65,16 +65,18 @@ export function GateScreen({ gate, i18n }: { gate: Gate; i18n: AppI18n }) {
 
 /**
  * The gate in its own root over the app: in the UI's language (`<html lang>`, which onboarding
- * and the live screen set from the language picked), else the TV's, in the TV's region.
+ * and the live screen set from the language picked, once its catalog is in), else the TV's, in
+ * the TV's region, once its catalog is in (step 61d).
  */
 export function GateApp({ platform, gate }: { platform: Pick<Platform, 'info'>; gate: Gate }) {
   const device = useSignal<{ readonly tag: string; readonly country: string | null } | null>(null);
   useEffect(() => {
     let closed = false;
     platform.info().then(
-      (info) => {
-        if (!closed) device.value = { tag: info.locale, country: info.country };
-      },
+      (info) =>
+        void loadLanguage(resolveLocale(info.locale, { country: info.country }).language).then(() => {
+          if (!closed) device.value = { tag: info.locale, country: info.country };
+        }),
       () => {
         if (!closed) device.value = { tag: 'en-US', country: null };
       },

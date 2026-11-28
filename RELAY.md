@@ -594,6 +594,22 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - Catalogs other than English load on demand. ADR-011's "with two languages, loading on demand isn't worth it" no longer holds.
     - The pairing screen moves to a lazy file.
     - **Done when:** standard done; main.js has at least 30 KB free on Tizen.
+    - **Refined in leg 176 (before building; measured on leg 175's 68 build, `dist/tv/tizen/main.js` 470.6 KB own code):**
+      - **What each move frees.** The Arabic catalog is **50.8 KB** of main.js (52,056 bytes: the `AR` object as terser writes it, UTF-8, `ascii_only` off); English is 34.9 KB. The pairing screen (`apps/tv/src/pairing/`, all four modules) is **10.7 KB** minified (esbuild at chrome68 with everything outside the folder external): its 34.9 KB of source is mostly comments. Moving it would also cost main a façade (~1 KB: `open`/`check`/`dispose` that load the file first) and a second loading screen on two navigators (onboarding's has none today; the live one's is wired to settings.js alone, `LiveApp.tsx:150`), for ~9.5 KB net.
+      - **Decided: Arabic moves, the pairing screen stays** (for now). `ar.js` alone takes main.js to about 420 KB, 80 KB free, 2.7 times the done line. The pairing screen is the next lever when main.js comes within 30 KB of its budget again; the numbers above are its case. Omar can ask for it at any time: a leg does it as its own step.
+      - **`ar.js` holds `AR` only: one file per language.** Step 84a's fr and es become `fr.js` and `es.js` the same way, so a viewer loads only their language. English stays in main.js: it is the source, the fallback and the first start's. en-XA is made from English at runtime: nothing to load.
+      - **The runtime** (`apps/tv/src/i18n/index.ts`): `loadLanguage(language)` loads a language's file once (a second call while it loads waits for the same one) and answers the language that will show: the one asked, or `en` when the file failed or took longer than `LOAD_LIMIT_MS` (15 s, the lazy files' limit). `appI18n(locale)` stays synchronous and **never paints a language whose catalog isn't in:** it gives English in the same region instead (`ar-SA` → `en-SA`, left to right), so no screen can show Arabic layout with English words. A failed file is asked again next time (the AMD loader drops a failed tag). packages/ui's `Catalogs.ar` becomes optional, its keys falling back to English, as a safety net.
+      - **Where the language is first known, and what shows meanwhile.** Every root that sets `<html lang dir>` waits for its catalog before it paints in that language, behind the spinner it already shows:
+        - the live screen (`LiveApp`): the profile's language, else the TV's; on Settings › Language's switch the old language stays painted until the file is in (a few tens of ms from the TV's storage), then everything switches at once;
+        - onboarding (`OnboardingApp`): always `ar` too, because its first screen shows both languages' "Choose your language" (a language whose catalog failed is left off that screen);
+        - the backup look-up and "Welcome back" (`BackupStartApp`): always `ar` too, because "Welcome back" is in the restored language, known only after the restore, and is never drawn in the TV's language first (step 32d1);
+        - the gate (`GateApp`): the TV's language (the page's `lang` is set only from a loaded catalog);
+        - the developer galleries: the component gallery loads both (its language button switches in place: the old-engine walk's `SWITCH_KEYS`), the guide gallery the TV's language.
+        - The main.tsx readers of `<html lang>` (the own keyboard's labels, the pairing file's name) only ever see a loaded language.
+        - **A failed load** shows the app in English in the TV's region; no "Try again" screen: at the start there is no screen under it, and English is a working app. The next start asks for the file again.
+      - **Several lazy files** (62a's build part, done here): `APP_LAZY` lists each file with the folders only it may hold (`settings.js`: `apps/tv/src/settings/` and the legal text; `ar.js`: `apps/tv/src/i18n/ar.ts`). `lazyProblems` compares the files as a set (Rollup's chunk order isn't ours) and names a module of a file's folders found in main.js or in another lazy file. `checkChunks` and the AMD loader already take several files (each needs only main.js; the loader is keyed by id): a build test with two lazy files loading at once proves it.
+      - **Unit tests keep a synchronous Arabic catalog:** 37 test files call `appI18n('ar-…')`. A vitest setup file registers `AR` before each test file (`apps/tv/src/i18n/loaded.ts` holds the registry, with no imports but the catalogs, so the setup costs every test file almost nothing); the on-demand logic is tested through `createLanguages` with fake files and timers.
+      - **Tests the move touches:** `catalogs.test.ts`; the e2e in Arabic (Vite serves `import()` natively); `e2e/tv-bundle.spec.ts` (the store build from `file://`: Settings › Language loads `ar.js` by a script tag, once); the old-engine gallery switch and the harness's walks (the test copy is split too); the packages (the `.ipk` and `.wgt` package the folder: `ar.js` is listed like settings.js).
 - [ ] 62. **Shared pieces for the new features.** 2 legs.
   - **Refine first against:**
     - `apps/tv/src/gate/gate-state.ts` and `main.tsx:980-982` (the gate's own root);
@@ -604,7 +620,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - ADR-014.
   - [ ] 62a. **The alert host, and several lazy files.**
     - The alert host is a card over any screen and over the player, on its own root. It has a queue with priorities, answers OK and BACK, is spoken by the screen reader, and works in en and ar.
-    - `APP_LAZY` takes more than one file; each still imports only main.js. A test lazy file proves it.
+    - `APP_LAZY` takes more than one file; each still imports only main.js. A test lazy file proves it. **Done in step 61d** (leg 176): `APP_LAZY` lists settings.js and ar.js, each with the modules only it may hold; `bundle.test.ts` loads two lazy files at once. 62a keeps the alert host.
     - **Done when:** standard done; e2e shows an alert over live, the guide and the player.
   - [ ] 62b. **The `extras` worker.**
     - A persistent worker with its own 150 KB budget and typed RPC, like the query worker.
@@ -1154,7 +1170,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - `e2e/text-fit.spec.ts:45-48` and `test/i18n-cldr.test.ts`.
   - [ ] 84a. **The runtime for any number of languages.**
     - `Language`, `resolveLocale`, plural rules for fr and es, and `format.ts`'s names, hour cycles and date orders.
-    - Catalogs beyond English load on demand.
+    - Catalogs beyond English load on demand. **Done for Arabic in step 61d** (`ar.js`, `createLanguages` in `apps/tv/src/i18n/index.ts`): fr and es add a line each to its `files` and to `APP_LAZY`, and onboarding's "Choose your language" screen and the backup look-up then load every language.
     - **Done when:** standard done.
   - [ ] 84b. **Language lists, keyboard and tracks.**
     - The five hard-coded lists are generalised, and Settings › Language becomes a list.

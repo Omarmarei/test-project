@@ -13,5 +13,7 @@ export default defineConfig({
     exclude: [...configDefaults.exclude, '**/*.media.test.ts', '**/*.web.test.ts'],
     // The ESLint API tests load the TypeScript resolver on first use.
     testTimeout: 30_000,
+    // The TV app's Arabic catalog is in, as on a TV once ar.js has loaded (RELAY step 61d).
+    setupFiles: ['test/vitest-setup.ts'],
   },
 });

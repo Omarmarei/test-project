@@ -3,6 +3,7 @@
 - **Status:** Accepted. Omar confirmed Western digits everywhere on 2026-11-04 (relay leg 34), choosing it over Arabic-Indic per CLDR and over a user setting. The default stays reversible; see "Reversing the digit default".
 - **Date:** 2026-11-03
 - **Amends:** docs/architecture.md §1.2 (i18n runtime in `ui`, plural rules in `core`); implemented in RELAY step 12a (`packages/core/src/plural.ts`, `packages/ui/src/i18n/{message,format,runtime}.ts`, `apps/tv/src/i18n`)
+- **Amended:** 2026-11-28 (RELAY step 61d): catalogs other than English load on demand, one file per language (below, "Catalogs on demand").
 
 ## Context
 v1 ships English and Arabic (RTL) from day one, on TV engines as old as Chromium 53 (2018 webOS 4).
@@ -16,7 +17,7 @@ v1 ships English and Arabic (RTL) from day one, on TV engines as old as Chromium
 
 **Messages: a small ICU MessageFormat subset** (`parseMessage`, `formatMessage` in `ui`): `{name}`, `{n, number}`, `{n, plural, =N {…} one {…} … other {…}}` with `#`, and `{x, select, … other {…}}`. No apostrophe quoting. It fits `pseudoLocalize`'s brace rule, so en-XA accents only the message text. Each message is parsed once per locale; a message that fails to parse shows as written instead of throwing. A missing argument shows as `{name}`.
 
-**Catalogs are the app's, as TypeScript** (`apps/tv/src/i18n/en.ts`, `ar.ts`): English is the source and the fallback, its keys are the `MessageKey` type, and `ar.ts` is a `Record<MessageKey, string>`, so tsc rejects a missing Arabic key. Tests check that both languages parse with the same arguments, that every plural gives each category its language has (all six in Arabic), that Arabic messages contain no Latin words of their own, and that no message leaves a placeholder unfilled in en, ar or en-XA. Both catalogs ship in main.js; with two languages, loading on demand isn't worth it.
+**Catalogs are the app's, as TypeScript** (`apps/tv/src/i18n/en.ts`, `ar.ts`): English is the source and the fallback, its keys are the `MessageKey` type, and `ar.ts` is a `Record<MessageKey, string>`, so tsc rejects a missing Arabic key. Tests check that both languages parse with the same arguments, that every plural gives each category its language has (all six in Arabic), that Arabic messages contain no Latin words of their own, and that no message leaves a placeholder unfilled in en, ar or en-XA. Both catalogs shipped in main.js; with two languages, loading on demand wasn't worth it. *(Superseded on 2026-11-28: the Arabic catalog had grown to 50.8 KB of main.js, and phase 2 adds languages; see "Catalogs on demand".)*
 
 **Formats are ours, not `Intl`'s** (`format.ts`): numbers (grouping, at most 3 fraction digits), percent, 12/24-hour times, weekday and month names, a guide's day ("Tue, Nov 3" / "Tue 3 Nov" / "الثلاثاء، 3 نوفمبر"), a full date, and playback durations ("1:13:12"). The same output on every TV and in tests. Gregorian calendar, the TV's own time zone (a `Date`'s local fields). Per locale:
 - **The catalog and the direction** come from the language: Arabic is RTL, everything else gets the English catalog left to right (so a Hebrew TV doesn't get English text laid out right to left).
@@ -46,6 +47,21 @@ The harness checks both lines on every engine, each against a control without is
 - Main's own code grew by about 9 KB (the runtime, the formats and the catalogs; Arabic text is `\uXXXX`-escaped by terser's `ascii_only`). No new core-js polyfill: `split` and `new RegExp` were avoided because their polyfills cost about 2 KB and 7 KB.
 - Each text argument carries six invisible characters. Tests and code that compare text use core's `stripIsolates`, which also removes LRM and RLM (the provider's own included).
 - e2e tests that read text must expect the isolation around names (`isolated()` in `e2e/gallery.spec.ts` calls `isolateText`).
+
+### Catalogs on demand (RELAY step 61d, 2026-11-28)
+**Context.** Step 61a's retarget to Chromium 68 freed 26.0 KB of main.js, less than the 30 KB phase 2 asked for (main.js 470.6 of 500 KB on Tizen). The Arabic catalog was 50.8 KB of it (UTF-8, terser's `ascii_only` off since step 32d3a), parsed at every start, though a viewer reads one language. Step 84 adds French and Spanish.
+
+**Decision.**
+- **English stays in main.js:** the source, the fallback and the first start's. Every other language is a lazy file of its own (ADR-014's loader): `ar.js` now, `fr.js` and `es.js` with step 84. A viewer loads only theirs. en-XA is made from English at runtime.
+- **`loadLanguage(language)`** (`apps/tv/src/i18n/index.ts`, `createLanguages`) loads a language's file once (a second call while it loads waits for it) and answers the language that will show: the one asked, or `en` when the file failed or took longer than the lazy files' 15 s. A failed file is asked for again next time; one that comes after the limit is still kept.
+- **`appI18n` never paints a language whose catalog isn't in:** it gives English in the same region instead (`ar-SA` → `en-SA`, left to right). The runtime's `Catalogs.ar` is optional, its keys falling back to English, as a safety net.
+- **Every root that sets `<html lang dir>` waits for its catalog before it paints in that language**, behind the spinner it already shows: the live screen (the profile's language, else the TV's; on Settings › Language's switch the old language stays painted until the file is in), onboarding and the backup look-up (both always load Arabic too: onboarding's first screen shows both languages, and "Welcome back" is in a language known only after the restore), the gate, and the developer galleries.
+- **A failed load shows the app in English** in the TV's region: no "Try again", since at the start there is no screen under it and English is a working app.
+
+**Consequences.**
+- main.js 470.6 → 420.8 KB on Tizen and 456.9 → 407.0 KB on webOS; `ar.js` 50.9 KB of its 200 KB lazy budget.
+- An Arabic TV's first screen waits for one more local file (a few tens of ms from the TV's storage), in parallel with nothing: the profile read comes first. The first start always loads `ar.js` (onboarding's bilingual first screen).
+- Unit tests see every catalog (`test/vitest-setup.ts` registers Arabic in `apps/tv/src/i18n/loaded.ts`); the loading is tested with fake files and timers, and `e2e/tv-bundle.spec.ts` starts the store build on an Arabic TV with and without `ar.js`.
 
 ### Reversing the digit default
 Set `DEFAULT_DIGITS = 'arab'` in `packages/ui/src/i18n/format.ts`, or pass `{ digits: 'arab' }` from a settings screen through `resolveLocale`. Nothing else changes: the formatters, tests and fonts (U+0660–066C are in the Arabic subset) already handle it.

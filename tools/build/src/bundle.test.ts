@@ -315,6 +315,25 @@ describe('the split build (RELAY step 35e)', () => {
     await expect(plain).rejects.toThrow(/gate failed for match-indices\.js of main\.js \(webos\)/);
   }, 60_000);
 
+  it('writes several lazy files that each need only main.js, and loads two at the same time (step 61d)', async () => {
+    const result = await bundleIife({ input: fixture('split/two-files.ts'), platform: 'tizen', split: true, label: 'main.js (tizen)' });
+    expect(result.lazy.map((file) => file.fileName).sort()).toEqual(['lazy-part.js', 'lazy-words.js']);
+    const words = result.lazy.find((file) => file.fileName === 'lazy-words.js')!;
+    const part = result.lazy.find((file) => file.fileName === 'lazy-part.js')!;
+    expect(words.code.startsWith(`${DEFINE_NAME}("lazy-words",["exports"]`)).toBe(true);
+    expect(result.code).not.toContain('lazy-words-marker');
+    expect(part.code).not.toContain('lazy-words-marker');
+    const page = scriptPage(new Map(result.lazy.map((file) => [file.fileName, file.code])), WITHOUT_CHROMIUM_68);
+    page.run(result.code);
+    const fixtureApi = page.fixture<{ part(from: string): Promise<string>; words(): Promise<string>; count(): number }>();
+    // Both asked before either has come: a tag each, both in, one main.
+    const both = Promise.all([fixtureApi.words(), fixtureApi.part('both'), fixtureApi.words()]);
+    expect(page.requested).toEqual(['lazy-words.js', 'lazy-part.js']);
+    await expect(both).resolves.toEqual(['مرحبا lazy-words-marker', '[both] 002 1b lazy-part-marker', 'مرحبا lazy-words-marker']);
+    expect(fixtureApi.count()).toBe(2);
+    expect(page.attached()).toBe(0);
+  }, 60_000);
+
   it('refuses a shape its loader cannot load: a file shared by two lazy files', async () => {
     const build = bundleIife({ input: fixture('split/two-lazy.ts'), platform: 'webos', split: true, label: 'main.js (webos)' });
     await expect(build).rejects.toThrow(

@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { AR } from './ar';
 import type { MessageKey } from './en';
 import { EN } from './en';
-import { CATALOGS, LANGUAGE_NAMES, appI18n, otherLanguage, switchedTag } from './index';
+import { LANGUAGE_NAMES, appI18n, otherLanguage, switchedTag } from './index';
+import { LOADED } from './loaded';
 
 const KEYS = Object.keys(EN) as MessageKey[];
 const ARABIC_LETTER = /[\u0621-\u064a]/;
@@ -23,8 +24,9 @@ function sampleArgs(key: MessageKey): Record<string, string | number> {
 describe('the catalogs', () => {
   it('have the same keys in English and Arabic', () => {
     expect(Object.keys(AR).sort()).toEqual([...KEYS].sort());
-    expect(CATALOGS.en).toBe(EN);
-    expect(CATALOGS.ar).toBe(AR);
+    // (Arabic is in through test/vitest-setup.ts, as on a TV once ar.js has loaded.)
+    expect(LOADED.en).toBe(EN);
+    expect(LOADED.ar).toBe(AR);
   });
 
   it.each(KEYS)('%s parses in both languages and in en-XA, with the same arguments', (key) => {

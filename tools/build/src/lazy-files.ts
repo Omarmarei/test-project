@@ -2,41 +2,66 @@ import path from 'node:path';
 import type { BundleResult } from './bundle';
 
 /**
- * What a split app build must load later (RELAY step 35e): its lazy files, by name, and the
- * folders whose modules must all be in them. A module of such a folder in main.js means that
- * something main.js holds imports it statically (not through the `import()` that loads the
- * settings), so it costs main.js again without a word: the build fails instead, naming it.
+ * What a split app build must load later (RELAY steps 35e and 61d): its lazy files, by name, and
+ * for each, the modules (folders or files) that only it may hold. Such a module in main.js, or in
+ * another lazy file, means that something there imports it statically (not through the `import()`
+ * that loads its file), so it costs that file again without a word: the build fails instead,
+ * naming it.
  */
 /** The terms and the privacy policy (step 40d): shared with the web app, read only by the settings, so only settings.js may hold it. */
 export const LEGAL_MODULE = 'packages/protocol/src/legal.ts';
 
-export interface LazyRule {
-  /** The lazy files the build writes, in order (`settings.js`). */
-  readonly files: readonly string[];
-  /** Folders (relative to the repo's root, ending in `/`) none of whose modules may be in main.js. */
+export interface LazyFileRule {
+  /** The file the build writes (`settings.js`): its entry module's name plus `.js`. */
+  readonly file: string;
+  /** Paths relative to the repo's root (a folder ends in `/`) whose modules only this file may hold. */
   readonly only: readonly string[];
 }
 
+export interface LazyRule {
+  /** Every lazy file the build writes, in any order. */
+  readonly files: readonly LazyFileRule[];
+}
+
 /**
- * The app's (its test copy's too): settings.js holds everything under apps/tv/src/settings/ and the legal text. What
- * main.js keeps to open it is elsewhere (apps/tv/src/lazy/, the guide's MappingReading, the backup
- * code's codeGroups).
+ * The app's (its test copy's too):
+ * - settings.js holds everything under apps/tv/src/settings/ and the legal text. What main.js
+ *   keeps to open it is elsewhere (apps/tv/src/lazy/, the guide's MappingReading, the backup
+ *   code's codeGroups).
+ * - ar.js holds the Arabic catalog (step 61d): main.js keeps English, the fallback, and
+ *   apps/tv/src/i18n/index.ts's `loadLanguage`.
  */
-export const APP_LAZY: LazyRule = { files: ['settings.js'], only: ['apps/tv/src/settings/', LEGAL_MODULE] };
+export const APP_LAZY: LazyRule = {
+  files: [
+    { file: 'settings.js', only: ['apps/tv/src/settings/', LEGAL_MODULE] },
+    { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts'] },
+  ],
+};
+
+/** The rule whose modules include `file` (a path relative to the root), if any. */
+function ownerOf(rule: LazyRule, file: string): LazyFileRule | undefined {
+  return rule.files.find((lazy) => lazy.only.some((only) => (only.endsWith('/') ? file.startsWith(only) : file === only)));
+}
 
 /** What breaks `rule` in a split build of the app; [] when nothing does. */
 export function lazyProblems(bundle: Pick<BundleResult, 'modules' | 'lazy'>, rule: LazyRule, root: string): string[] {
   const problems: string[] = [];
-  const files = bundle.lazy.map((file) => file.fileName);
-  if (files.join(',') !== rule.files.join(',')) {
-    problems.push(`the lazy files are ${files.length === 0 ? 'none' : files.join(', ')}, not ${rule.files.join(', ')}`);
+  const written = bundle.lazy.map((file) => file.fileName);
+  const wanted = rule.files.map((file) => file.file);
+  // (Rollup writes the files in an order of its own.)
+  if (written.slice().sort().join(',') !== wanted.slice().sort().join(',')) {
+    problems.push(`the lazy files are ${written.length === 0 ? 'none' : written.join(', ')}, not ${wanted.join(', ')}`);
   }
-  for (const id of bundle.modules) {
-    // (Rollup's own modules: the worker strings, CommonJS helpers.)
-    if (id.startsWith('\0')) continue;
-    const file = path.relative(root, id).split(path.sep).join('/');
-    if (rule.only.some((folder) => file.startsWith(folder))) {
-      problems.push(`${file} is in main.js: something main.js holds imports it statically (only the import() that loads ${rule.files.join(', ')} may)`);
+  const holders = [{ fileName: 'main.js', modules: bundle.modules }, ...bundle.lazy];
+  for (const holder of holders) {
+    for (const id of holder.modules) {
+      // (Rollup's own modules: the worker strings, CommonJS helpers.)
+      if (id.startsWith('\0')) continue;
+      const file = path.relative(root, id).split(path.sep).join('/');
+      const owner = ownerOf(rule, file);
+      if (owner !== undefined && owner.file !== holder.fileName) {
+        problems.push(`${file} is in ${holder.fileName}: something ${holder.fileName} holds imports it statically (only the import() that loads ${owner.file} may)`);
+      }
     }
   }
   return problems;
