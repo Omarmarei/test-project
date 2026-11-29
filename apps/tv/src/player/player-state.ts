@@ -146,6 +146,14 @@ import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
  *   (`liveAgain`). Any play ends the hold, and so does the controller leaving the pause by itself
  *   (the app's return reopens the stream live; a failure). While a catch-up is a hold or was asked
  *   for on air (a start over, a resume), `behind` says how many minutes behind live it is.
+ * - **Rewind on live** (step 66e): RW, or LEFT while the bar is hidden, on a channel playing live
+ *   with catch-up shows the programme on air (`heldProgramme` at now) as a catch-up over the live
+ *   stream, with a seek waiting a step back (to the programme's start at most); the archive plays
+ *   from the target's minute once the keys rest. FF or RIGHT back to now before then leaves it
+ *   live with no new play, and so does anything else that drops the waiting seek. While a
+ *   catch-up came from live (a hold, a rewind, a play asked for on air), the info bar has "Go
+ *   live", a seventh button, last (`GO_LIVE_ACTION`), drawn at the end of the seek bar's row: it
+ *   plays the bar's channel live.
  * - **"Still watching?" and the sleep timer** (step 39c, `watch-guard.ts`): after the set hours
  *   with no key (`activity`: every key the remote sends, on any screen), or when the sleep timer
  *   ends, a prompt takes the card's zone with "Keep watching" (focused) and the cards' way out.
@@ -360,7 +368,8 @@ export interface PlayerOptions {
   readonly listed?: ReadonlySignal<unknown>;
   /**
    * Pause on live (step 66d): the programme on air on `row`'s channel at `at` (epoch ms, the pause)
-   * when its archive can play it from there (`null`, or absent: a plain pause).
+   * when its archive can play it from there (`null`, or absent: a plain pause). Rewind on live
+   * (step 66e) asks it for now: `null`, or absent, and RW and LEFT do what they did.
    */
   readonly heldProgramme?: (row: LiveRow, at: number) => ArchiveProgramme | null;
   readonly timers?: Timers;
@@ -532,13 +541,17 @@ export const FAVOURITE_ACTION = 4;
 export const EDIT_ACTION = 5;
 /** The info bar's "Start over" (step 66c): after the six, while the programme on air can start over; drawn on the programme's line. */
 export const START_OVER_ACTION = 6;
+/** The info bar's "Go live" (step 66e): after the six, while a catch-up came from live; drawn at the end of the seek bar's row. Never with "Start over". */
+export const GO_LIVE_ACTION = 6;
 
 /** An info bar button. */
-export type PlayerAction = 'previous' | 'tracks' | 'stats' | 'picture' | 'favourite' | 'edit' | 'startOver';
+export type PlayerAction = 'previous' | 'tracks' | 'stats' | 'picture' | 'favourite' | 'edit' | 'startOver' | 'goLive';
 /** A channel's buttons (`ACTIONS` of them, at `TRACKS_ACTION`, `STATS_ACTION`, `PICTURE_ACTION`, `FAVOURITE_ACTION` and `EDIT_ACTION`). */
 export const CHANNEL_ACTIONS: readonly PlayerAction[] = ['previous', 'tracks', 'stats', 'picture', 'favourite', 'edit'];
 /** A channel's buttons with "Start over" (step 66c), at `START_OVER_ACTION`. */
 const START_OVER_ACTIONS: readonly PlayerAction[] = [...CHANNEL_ACTIONS, 'startOver'];
+/** A channel's buttons with "Go live" (step 66e), at `GO_LIVE_ACTION`. */
+const GO_LIVE_ACTIONS: readonly PlayerAction[] = [...CHANNEL_ACTIONS, 'goLive'];
 /** A movie's (step 26c): no "Previous channel", no "Favourites", no "Edit channel". */
 export const MOVIE_ACTIONS: readonly PlayerAction[] = ['tracks', 'stats', 'picture'];
 
@@ -589,6 +602,8 @@ export function createPlayer(options: PlayerOptions): Player {
   const position = signal<ArchivePosition | null>(null);
   const behind = signal<number | null>(null);
   const liveAgain = signal(false);
+  /** The catch-up on the bar came from live (step 66e: "Go live" shows): set with `behind`. */
+  const fromLive = signal(false);
   const movie = signal<PlayingMovie | null>(null);
   const actions = signal<readonly PlayerAction[]>(CHANNEL_ACTIONS);
   const upNext = signal<UpNext | null>(null);
@@ -644,6 +659,12 @@ export function createPlayer(options: PlayerOptions): Player {
   let onwardTimer: unknown = null;
   /** PLAY_PAUSE on live held the channel (step 66d): when (epoch ms; `null`: no hold). */
   let held: number | null = null;
+  /**
+   * The bar shows a catch-up over the channel's live stream (66d's hold with a programme, 66e's
+   * rewind waiting for its seek): the stream's media time isn't the archive's, and it can't seek
+   * into the archive.
+   */
+  let overLive = false;
   /** The hint after a plain hold played on live (step 66d). */
   let hintTimer: unknown = null;
   /** The movie's request and where Back goes (step 26c). */
@@ -835,9 +856,10 @@ export function createPlayer(options: PlayerOptions): Player {
    */
   const playRow = (index: number, programme: ArchiveProgramme | null = null, from?: number): void => {
     zapTimer = clear(zapTimer);
-    cancelSeek();
-    // Any play ends a hold and its hint (step 66d).
+    // Any play ends a hold and its hint (step 66d), and a rewind's wait over the live stream (step 66e).
     held = null;
+    overLive = false;
+    cancelSeek();
     dropHint();
     seq += 1;
     const mine = seq;
@@ -957,7 +979,7 @@ export function createPlayer(options: PlayerOptions): Player {
   /** Where the catch-up stream is now: its start plus its media time while it shows a picture, else where it was last. */
   const streamAt = (): number => {
     const state = status.value.state;
-    if (held === null && controller !== null && !hidden && (state === 'playing' || state === 'paused' || state === 'buffering')) lastAt = streamFrom + controller.positionMs();
+    if (!overLive && controller !== null && !hidden && (state === 'playing' || state === 'paused' || state === 'buffering')) lastAt = streamFrom + controller.positionMs();
     return lastAt;
   };
 
@@ -979,9 +1001,11 @@ export function createPlayer(options: PlayerOptions): Player {
     const length = shown === null || controller === null ? 0 : controller.durationMs();
     if (shown !== null && length > 0 && length !== shown.lengthMs) movie.value = { item: shown.item, lengthMs: length, fromMs: shown.fromMs, episode: shown.episode };
     position.value = archive.value === null && shown === null ? null : { time: seekLive ? wall() : seekTo === null ? streamAt() : seekTo, seeking: seekTo !== null || seekLive, live: seekLive };
-    // The time behind live (step 66d): a hold, or a catch-up asked for while its programme was on air.
+    // The time behind live (step 66d): a catch-up over the live stream (a hold, a rewind's wait), or one asked for while its programme was on air.
+    const came = archive.value !== null && (overLive || askedOnAir);
+    fromLive.value = came;
     const at = position.value;
-    behind.value = at === null || at.live || archive.value === null || (held === null && !askedOnAir) ? null : Math.max(1, Math.floor((wall() - at.time) / MINUTE_MS));
+    behind.value = at === null || at.live || !came ? null : Math.max(1, Math.floor((wall() - at.time) / MINUTE_MS));
   };
 
   /**
@@ -1063,13 +1087,41 @@ export function createPlayer(options: PlayerOptions): Player {
     focusSeek();
   }
 
-  /** Drops a waiting seek and its key run, and a start over's waiting next step (step 66b). */
+  /** Drops a waiting seek and its key run, and a start over's waiting next step (step 66b); a rewind from live that waited for it, too (step 66e). */
   function cancelSeek(): void {
     seekTimer = clear(seekTimer);
     onwardTimer = clear(onwardTimer);
     seekTo = null;
     seekLive = false;
     run = { dir: 0, kind: 'step', count: 0, last: -Infinity };
+    if (overLive && held === null) backToLive();
+  }
+
+  /** The bar's catch-up over the live stream goes (a hold that ended, a rewind that never played): the channel is plainly live again, the seek bar gone. */
+  function backToLive(): void {
+    overLive = false;
+    archive.value = null;
+    seekBar(false);
+  }
+
+  /**
+   * RW, or LEFT with the bar hidden, on a channel playing live (step 66e): the programme on air
+   * shows as a catch-up over the live stream, with a seek waiting a step back (`seekBy`: to the
+   * programme's start at most), and the archive plays once the keys rest. `false`: nothing to
+   * rewind (no programme with catch-up, a zap waits, a card, a hold).
+   */
+  function rewindLive(kind: 'step' | 'jump'): boolean {
+    const index = playing.value;
+    const row = carded || held !== null || target.value !== index ? null : rowAt(index);
+    const now = wall();
+    const programme = row === null || options.heldProgramme === undefined ? null : options.heldProgramme(row, now);
+    if (programme === null) return false;
+    archive.value = programme;
+    overLive = true;
+    lastAt = now;
+    seekBar(true);
+    seekBy(-1, kind);
+    return true;
   }
 
   /**
@@ -1093,6 +1145,7 @@ export function createPlayer(options: PlayerOptions): Player {
     held = at;
     if (programme !== null) {
       archive.value = programme;
+      overLive = true;
       lastAt = at;
       seekBar(true);
     }
@@ -1124,8 +1177,7 @@ export function createPlayer(options: PlayerOptions): Player {
   /** A hold ends by itself (step 66d): the channel is plainly live again, the seek bar gone. */
   function release(): void {
     held = null;
-    archive.value = null;
-    seekBar(false);
+    backToLive();
   }
 
   /** The hint after a plain hold goes (step 66d). */
@@ -1168,7 +1220,9 @@ export function createPlayer(options: PlayerOptions): Player {
       const now = wall();
       const target = (seekLive ? now : seekTo === null ? streamAt() : seekTo) + dir * seekStep(kind, run.count);
       const first = shown.start * MINUTE_MS;
-      seekLive = target >= now;
+      // Forward to within the live edge of now, in a catch-up that came from live (step 66e: a hold, a rewind,
+      // a play asked for on air), goes live: the archive has nothing newer, and the keys' time has moved on.
+      seekLive = target >= now - (dir > 0 && (overLive || askedOnAir) ? LIVE_EDGE_MS : 0);
       seekTo = seekLive ? null : Math.min(Math.max(target, first), Math.max(first, shown.end * MINUTE_MS - SEEK_STEP_MS));
     }
     seekTimer = clear(seekTimer);
@@ -1210,13 +1264,15 @@ export function createPlayer(options: PlayerOptions): Player {
     const index = playing.value;
     if (shown === null || index === -1) return;
     if (live) {
-      go(index);
+      // A rewind back at now before it played (step 66e): the live stream never stopped.
+      if (overLive && held === null) backToLive();
+      else go(index);
       return;
     }
     if (to === null) return;
     const state = status.value.state;
     const c = controller;
-    if (held === null && c !== null && status.value.container === 'hls' && to >= streamFrom && (state === 'playing' || state === 'paused' || state === 'buffering')) {
+    if (!overLive && c !== null && status.value.container === 'hls' && to >= streamFrom && (state === 'playing' || state === 'paused' || state === 'buffering')) {
       const mine = seq;
       void c.seek(to - streamFrom).then((ok) => {
         // The engine refused: a new URL from there.
@@ -1226,8 +1282,10 @@ export function createPlayer(options: PlayerOptions): Player {
       position.value = { time: to, seeking: false, live: false };
       return;
     }
-    // Whole minutes: the target is within the programme, which starts on one.
-    playRow(index, shown, Math.round(to / MINUTE_MS) * MINUTE_MS);
+    // Whole minutes: the target is within the programme, which starts on one. From a stream that is
+    // still live (a hold, a rewind: step 66e), down to the target's minute: the newest minutes are
+    // the ones a provider may not have yet.
+    playRow(index, shown, (overLive ? Math.floor(to / MINUTE_MS) : Math.round(to / MINUTE_MS)) * MINUTE_MS);
   };
 
   /** A movie's seek (step 26c): inside the stream on show, else (or when the engine refuses) a new play from there. */
@@ -1302,6 +1360,12 @@ export function createPlayer(options: PlayerOptions): Player {
   /** The bar's channel's programme on air from its start, out of the archive (the slot shows only while there is one). */
   const startOver = (): void => {
     go(target.value, startOverNow());
+  };
+
+  /** "Go live" (step 66e): the bar's channel live; a rewind still waiting over the live stream only goes. */
+  const goLive = (): void => {
+    if (overLive && held === null) cancelSeek();
+    else go(target.value);
   };
 
   /**
@@ -1448,10 +1512,11 @@ export function createPlayer(options: PlayerOptions): Player {
     info.value = false;
     open.value = false;
     archive.value = null;
-    position.value = null;
     const left = film;
     film = null;
     movie.value = null;
+    // The position, the time behind live and "Go live" (step 66e) go with them.
+    showPosition();
     const shown = screen.value;
     screen.value = null;
     carded = false;
@@ -1522,7 +1587,8 @@ export function createPlayer(options: PlayerOptions): Player {
         return true;
       case 'FF':
       case 'RW':
-        if (!archived) return false;
+        // On live (step 66e): RW rewinds; FF has nothing ahead.
+        if (!archived) return intent === 'RW' && rewindLive('jump');
         seekBy(intent === 'FF' ? 1 : -1, 'jump');
         return true;
       case 'PREV_CH':
@@ -1584,6 +1650,8 @@ export function createPlayer(options: PlayerOptions): Player {
           seekBy(intent === 'RIGHT' ? 1 : -1, 'step');
           return true;
         }
+        // Live with the bar hidden (step 66e): LEFT rewinds a minute.
+        if (intent === 'LEFT' && !info.value && rewindLive('step')) return true;
         if (!info.value && focus.zone === 'actions') {
           showInfo();
           return true;
@@ -1604,6 +1672,7 @@ export function createPlayer(options: PlayerOptions): Player {
     else if (action === 'favourite') openFavourites();
     else if (action === 'edit') openEdit();
     else if (action === 'startOver') startOver();
+    else if (action === 'goLive') goLive();
     // OK on a catch-up's or a movie's seek bar (steps 25d, 26c; hidden, the focus is on it) pauses it or plays it on.
     else if (focus.zone === 'seek') togglePause();
     // "Still watching?" (step 39c): "Keep watching", or the way out.
@@ -1665,11 +1734,13 @@ export function createPlayer(options: PlayerOptions): Player {
 
   // "Start over" (step 66c): a channel's bar has its seventh button while the programme on air on
   // the bar's channel can start over. It follows the bar's row, live or catch-up, and the list.
+  // "Go live" (step 66e) takes the place while the catch-up came from live.
   const stopSlot = effect(() => {
     if (options.listed !== undefined) void options.listed.value;
+    const goingLive = fromLive.value;
     const top = screen.value;
     if (top === null || actions.peek() === MOVIE_ACTIONS) return;
-    const buttons = startOverNow() === null ? CHANNEL_ACTIONS : START_OVER_ACTIONS;
+    const buttons = goingLive ? GO_LIVE_ACTIONS : startOverNow() === null ? CHANNEL_ACTIONS : START_OVER_ACTIONS;
     // (The same buttons again change nothing: neither the signal nor the zone tells anyone.)
     actions.value = buttons;
     top.update(actionsZone(buttons.length));

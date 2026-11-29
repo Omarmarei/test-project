@@ -486,6 +486,28 @@ html[data-player='on'] .player-stage {
   white-space: nowrap;
 }
 
+/*
+ * "Go live" (step 66e) at the end of the seek bar's row, after the time behind live: the row of
+ * six buttons has no room for a seventh. The seek bar gives up the width (its timeline flexes);
+ * its focus ring stays its own.
+ */
+.player__seek-row {
+  display: flex;
+  align-items: center;
+  margin-top: var(--space-3);
+}
+
+.player__seek-row .player__seek {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
+}
+
+.player__seek-row .z-button {
+  flex: none;
+  margin-left: var(--space-5);
+}
+
 /* The error card: in the middle, above the info bar. */
 .player__card {
   position: absolute;
@@ -553,13 +575,18 @@ html[data-player='on'] .player-stage {
   margin-right: var(--space-5);
 }
 
+/* The row's buttons never shrink (step 66e: flex squeezed the pencil when "Picture: Stretch" filled the row). */
 .player__actions .z-button {
+  flex: none;
   margin-right: var(--space-5);
 }
 
-/* Larger text (step 58a): the six buttons' words are a quarter wider, so less room around them keeps the row inside the bar. */
+/*
+ * Larger text (step 58a): the six buttons' words are a quarter wider, so less room around them keeps the row inside the bar.
+ * With "Picture: Stretch" in English they need 1604 px (step 66e, measured): 8 px gaps leave 20 of the bar's 1664.
+ */
 html[data-large-text='on'] .player__actions .z-button {
-  margin-right: var(--space-3);
+  margin-right: var(--space-2);
   padding: 0 var(--space-4);
 }
 

@@ -185,10 +185,13 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
   const seek = useZone(binding, screen, 'seek');
   const buttons = [];
   const shown = player.actions.value;
-  // "Start over" (step 66c) is the last action, drawn at the end of the programme's line: the row of six has no room for it.
+  // "Start over" (step 66c) is the last action, drawn at the end of the programme's line, and "Go live" (step 66e) at the end
+  // of the seek bar's row: the row of six has no room for a seventh.
   const slot = shown.indexOf('startOver');
-  for (let i = 0; i < shown.length; i += 1) if (i !== slot) buttons.push(actionButton(player, i18n, shown[i]!, actions, i, starred));
+  const back = shown.indexOf('goLive');
+  for (let i = 0; i < shown.length; i += 1) if (i !== slot && i !== back) buttons.push(actionButton(player, i18n, shown[i]!, actions, i, starred));
   const startOver = slot === -1 ? null : <Button key="startOver" label={t('player.startOver')} {...actions.item(slot)} testId="player-start-over" />;
+  const goLive = back === -1 ? null : <Button key="goLive" label={t('player.goLive')} {...actions.item(back)} testId="player-go-live" />;
   if (movie !== null) {
     // A show's episode (step 27c1): the show's name, then "S1 E2 · title".
     const episode = movie.episode;
@@ -244,7 +247,15 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
           {startOver}
         </div>
       )}
-      {archive !== null && <SeekBar player={player} i18n={i18n} span={archiveSpan(archive)} movie={false} {...seek.item(0)} state={seek.state(0)} />}
+      {archive !== null &&
+        (goLive === null ? (
+          <SeekBar player={player} i18n={i18n} span={archiveSpan(archive)} movie={false} {...seek.item(0)} state={seek.state(0)} />
+        ) : (
+          <div class="player__seek-row">
+            <SeekBar player={player} i18n={i18n} span={archiveSpan(archive)} movie={false} {...seek.item(0)} state={seek.state(0)} />
+            {goLive}
+          </div>
+        ))}
       {archive === null && next !== null && (
         <div class="player__next" data-testid="player-next">
           <span class="player__time">
