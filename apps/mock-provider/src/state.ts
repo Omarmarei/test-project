@@ -64,6 +64,11 @@ export function requestTz(state: MockState, request: FastifyRequest): string {
   return request.mock?.tz ?? state.fixture.server.timezone;
 }
 
+/** Seconds this request's archive runs behind now (a `catchup-lag` fault, RELAY step 66a); 0 without one. */
+export function requestCatchupLag(request: FastifyRequest): number {
+  return request.mock?.plan.catchupLag?.lagS ?? 0;
+}
+
 /** `http://host:port` as the client addressed us, so LAN clients get LAN URLs back. */
 export function baseUrl(request: FastifyRequest): string {
   return `http://${request.host || '127.0.0.1'}`;

@@ -1,0 +1,6 @@
+description: Every archive runs 120 s behind now, as on a panel that records in chunks (RELAY step 66a). A start in the last 120 s answers 404 "Not in the archive yet"; live plays as before.
+rules:
+  # No match: every request carries the lag, and only the archive reads it.
+  - faults:
+      - type: catchup-lag
+        lag_s: 120

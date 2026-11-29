@@ -240,6 +240,40 @@ describe('catch-up', () => {
     expect((await get('/flussonic/lablo/lablo-test/106/manifest.mpd')).statusCode).toBe(404);
     expect((await get('/flussonic/lablo/lablo-test/999/mpegts')).statusCode).toBe(404);
   });
+
+  // RELAY step 66a: an archive holds what has aired. The asked length stays in X-Mock-Archive-Duration.
+  it('serves a programme on air up to now and no further, as TS and HLS, in every form', async () => {
+    app = await mock();
+    const end = (res: Awaited<ReturnType<typeof get>>) => Number(res.headers['x-mock-archive-end']);
+    // Xtream: on air since 11:30, asked to 12:30.
+    const xtream = await get('/timeshift/lablo/lablo-test/60/2026-11-02:11-30/101.ts');
+    expect(xtream.statusCode).toBe(200);
+    expect(archiveHeaders(xtream)).toEqual({ channel: '101', start: NOW_SEC - 1800, duration: 3600 });
+    expect(end(xtream)).toBe(NOW_SEC);
+    expect(xtream.rawPayload.toString('latin1')).toMatch(new RegExp(`start=${NOW_SEC - 1800} dur=1800(?!\\d)`));
+    const php = await get('/streaming/timeshift.php?username=lablo&password=lablo-test&stream=101&start=2026-11-02:11-30&duration=60');
+    expect(end(php)).toBe(NOW_SEC);
+    // M3U default, its end in the future.
+    expect(end(await get(`/catchup/lablo/lablo-test/102.ts?start=${NOW_SEC - 900}&end=${NOW_SEC + 900}`))).toBe(NOW_SEC);
+    // Flussonic: the archive and HLS forms with a length past now, and timeshift_abs (to now anyway).
+    expect(end(await get(`/flussonic/lablo/lablo-test/106/archive-${NOW_SEC - 300}-900.ts`))).toBe(NOW_SEC);
+    expect(end(await get(`/flussonic/lablo/lablo-test/106/timeshift_abs-${NOW_SEC - 300}.ts`))).toBe(NOW_SEC);
+    const index = await get(`/flussonic/lablo/lablo-test/106/index-${NOW_SEC - 300}-900.m3u8`);
+    expect(end(index)).toBe(NOW_SEC);
+    const listed = index.body.split('\n').filter((l) => l.startsWith('http'));
+    // Every listed segment has aired: the last one starts 6 s before now and answers.
+    expect(listed).toHaveLength(50);
+    expect(listed[49]).toMatch(new RegExp(`/106/${SEQ_NOW - 1}\\.ts$`));
+    expect(index.body.trim().endsWith('#EXT-X-ENDLIST')).toBe(true);
+    expect((await get(listed[49]!.slice('http://tv-lab.local:8080'.length))).statusCode).toBe(200);
+    // ?utc=&lutc= with lutc past now.
+    expect(end(await get(`/live/lablo/lablo-test/103.ts?utc=${NOW_SEC - 600}&lutc=${NOW_SEC + 600}`))).toBe(NOW_SEC);
+    // A programme gone by is served whole: its end is its own.
+    expect(end(await get('/timeshift/lablo/lablo-test/30/2026-11-02:10-00/101.ts'))).toBe(TWO_HOURS_AGO + 1800);
+    expect(end(await get(`/catchup/lablo/lablo-test/102.ts?start=${TWO_HOURS_AGO}&end=${TWO_HOURS_AGO + 2700}`))).toBe(TWO_HOURS_AGO + 2700);
+    // The oracle headers are exposed to the dev loop's browser.
+    expect(String(xtream.headers['access-control-expose-headers'])).toContain('x-mock-archive-end');
+  });
 });
 
 describe('images', () => {

@@ -837,6 +837,35 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - ADR-010;
     - `apps/mock-provider/src/streams.ts:115-130`;
     - architecture.md's "Built in step 25d".
+  - **Refined in leg 183 (before building):**
+    - **The lines still point right,** with two drifts: player-state's seeking is now `seekBy`/`applySeek` at :1019-1079, and the mock's archive is `sendArchive` at `streams.ts:102-131`. The guide's OK is `onSelect` at `guide-state.ts:529-553`: a cell on air plays live at once (`options.play`), and only a programme gone by opens the details.
+    - **What the mock does today:**
+      - any start before now is served (so a programme on air already plays from its start);
+      - TS gets the whole asked window, into the future too (`FileMedia.archiveTs` loops segments up to start + duration);
+      - an HLS archive lists every segment to start + duration, and the segment route refuses those still in the future. A start ≥ now answers 404.
+    - **66a's shape:**
+      - **The lag is a fault type, `catchup-lag`,** with `lag_s` (positional, so `?mock_fault=catchup-lag:120`), not a new key at the scenario's root. It is read the way `timezone` is: by the handler, per request. So a scenario rule can give it to one channel, user or path, and the per-test `parseScenario` and mid-test `app.mockState.scenario` patterns work as they are. The step's `catchup_lag_s` is that fault's `lag_s`.
+      - **An archive never serves past now − lag** (lag 0 without the fault). TS gets the window up to there; an HLS archive lists the segments up to there and keeps `#EXT-X-ENDLIST`. It is a snapshot of what is recorded, so a played-out archive ends, and 66b decides between playing on and going live.
+      - A start at or after now − lag but before now answers **404 "Not in the archive yet"**. A start at or after now keeps "Outside the archive window".
+      - `X-Mock-Archive-Duration` stays the asked length (what the URL resolved to, as tests check today). A new **`X-Mock-Archive-End`** (epoch s, exposed to CORS) says where the served part ends.
+      - The live HLS segment route doesn't read the lag: live shares it.
+      - **Scenario `catchup-lag`:** every archive 120 s behind (a rule with no `match`). A start 0–120 s back is refused, so "now minus one 60 s step" (minute-cut: 60–119 s back) always is. 66f's one minute further back (120–179 s) plays, except exactly on the 120 s boundary. 66f's e2e picks its own `lag_s` where it needs a sure answer, and a bigger one for the second refusal (then live with a message).
+      - **Tests:**
+        - `faults.test.ts`: the fault's case, parsing (positional; a missing or negative value refused), the shipped list (`catchup-lag` sorts second) and `available` 11 → 12;
+        - `streams.test.ts`: the clip at now, without the fault, for every archive form;
+        - `test/core-mock.test.ts`, the oracle for 66b: core's URLs for a programme on air, in every M3U mode and Xtream's, against a mock 10 minutes into the slot. They are served to now, or to now − 120 with the fault, and the newest minute is refused under the lag.
+    - **What 66b–66f need, found now:**
+      - **66b:** `inArchive` accepts a programme with `start < now` on a channel with catch-up (the end may be ahead). `windowOf`'s end stays the programme's end, and the mock clips it. On the archive's end (`ended`), when its served end is within 2 minutes of now, go live (`go(index)`). Otherwise play on from where it stopped (a new URL). `canWatchFromStart` and the guide's `archive: true` details follow `inArchive`, so the details' "From the start" appears for the programme on air too: decide whether that is wanted or whether the guide's own menu (66c) is the one place.
+      - **66c, e2e and text-fit:**
+        - a new `e2e/live-start-over.spec.ts` in en and ar: "Start over" in the live info bar asks the mock for the programme's start (`X-Mock-Archive-Start`) with the mock at `now: () => Date.now()`, the archive held in the page (memory iptv-mock-provider-gotchas, leg 63) so the player stays "Connecting…";
+        - the guide's current cell: OK opens Watch live / Start over on a channel with catch-up (101), and plays at once on one without (104);
+        - text-fit: `look('player')` already shows the live info bar on 101, so the new button is in it. The guide's new menu gets its own `look('guide-now-menu')` in the walk's guide step.
+      - **66d/66e, e2e and text-fit:**
+        - pause and resume need a picture, so the full flow goes in `player-media.spec.ts` (`LABLO_E2E_MEDIA=1`, CI's media job), as 25a's catch-up pause does;
+        - the non-media e2e checks the requests: resume after N minutes asks the archive for the pause minute, RW asks now minus a step, FF past now goes live;
+        - "N min behind live" and "Go live" are new info-bar text: a `look('player-behind')` after a pause in the walk's player step, in both sizes;
+        - the hint when resuming without catch-up gets an e2e line on 104 (no archive).
+      - **66f:** the retry ladder is a refused newest minute, then one minute back, then live with a message. Where the lag found per source lives is 66f's refinement: the data layer's per-source facts, beside `panelZone`, are the first candidate. Its e2e runs over scenario `catchup-lag` and a bigger `lag_s`.
   - [ ] 66a. **The mock's archive of a programme in progress.**
     - The mock serves catch-up of a programme on air up to now minus a lag (`catchup_lag_s`, in a scenario), and answers 404 for minutes past that.
     - Add the scenario to `faults.test.ts` and the runbook.

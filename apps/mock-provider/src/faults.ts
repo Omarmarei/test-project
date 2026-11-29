@@ -26,6 +26,7 @@ export const FAULT_TYPES = [
   'truncate',
   'gzip',
   'timezone',
+  'catchup-lag',
   'json-quirks',
   'no-cors',
 ] as const;
@@ -42,6 +43,8 @@ export type Fault =
   | { type: 'truncate'; bytes: number | undefined; fraction: number | undefined }
   | { type: 'gzip'; mode: 'encoding' | 'raw' }
   | { type: 'timezone'; tz: string; xmltv: XmltvOffsetStyle }
+  /** The archive holds up to now − `lagS` seconds (RELAY step 66a): newer starts answer 404. */
+  | { type: 'catchup-lag'; lagS: number }
   | { type: 'bom' | 'crlf' | 'invalid-utf8' | 'malformed-m3u' | 'json-quirks' | 'no-cors' };
 
 export type FaultOf<T extends FaultType> = Extract<Fault, { type: T }>;
@@ -56,6 +59,7 @@ const PRIMARY: Partial<Record<FaultType, string>> = {
   truncate: 'bytes',
   gzip: 'mode',
   timezone: 'tz',
+  'catchup-lag': 'lag_s',
 };
 
 export function parseFault(f: Fields): Fault {
@@ -108,6 +112,9 @@ export function parseFault(f: Fields): Fault {
       if (!isValidTimeZone(tz)) throw new FixtureError(`${f.where}.tz: unknown time zone ${tz}`);
       return { type, tz, xmltv: f.oneOf('xmltv', XMLTV_OFFSET_STYLES, 'local') };
     }
+    case 'catchup-lag':
+      f.only(['type', 'lag_s']);
+      return { type, lagS: f.int('lag_s') };
     default:
       f.only(['type']);
       return { type };
@@ -274,6 +281,7 @@ export interface FaultPlan {
   truncate?: FaultOf<'truncate'>;
   gzip?: FaultOf<'gzip'>;
   timezone?: FaultOf<'timezone'>;
+  catchupLag?: FaultOf<'catchup-lag'>;
   bom: boolean;
   crlf: boolean;
   invalidUtf8: boolean;
@@ -309,6 +317,9 @@ export function planFaults(faults: readonly Fault[]): FaultPlan {
         break;
       case 'timezone':
         plan.timezone = f;
+        break;
+      case 'catchup-lag':
+        plan.catchupLag = f;
         break;
       case 'bom':
         plan.bom = true;

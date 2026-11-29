@@ -887,6 +887,13 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
 - **No test-only seam:** the env parsers keep pinning the hosts; the stand-ins check the adapters (now also a missing bucket, a wrong secret, a wrong token), the fakes the routes.
 - **Not verified until step 34:** the CORS file's format as wrangler reads it (read back with `cors list`), the public bucket's Cache Rule, the pings against R2 and Upstash themselves, and a phone's upload through R2's CORS.
 
+**Built in step 66a: the mock's archive of a programme on air** (`apps/mock-provider/src/streams.ts`'s `sendArchive`, `faults.ts`'s `catchup-lag`, `state.ts`'s `requestCatchupLag`; scenario `catchup-lag`; runbook mock-provider.md "Catch-up modes" and "Faults"; RELAY step 66's refinement):
+- **The archive holds what has aired:** up to now, or now minus a `catchup-lag` fault's `lag_s`. A window past there is served to there: TS is cut, and an HLS archive lists the segments up to it and keeps `#EXT-X-ENDLIST` (a snapshot: a played-out archive ends). Before this, a window into the future was served whole.
+- A start at or after now − lag (before now) answers 404 `Not in the archive yet`. A start at or after now keeps `Outside the archive window`.
+- `X-Mock-Archive-Duration` stays the asked length. The new `X-Mock-Archive-End` says where the served part ends, and is exposed to CORS.
+- **A fault, not a scenario key:** read by the handler like `timezone`, so rules give it per channel, account or path, and `?mock_fault=catchup-lag:120` works per request. Live HLS shares the segment route and never lags.
+- **The oracle for start over (66b):** `test/core-mock.test.ts` asks for a programme on air through core's URLs in every M3U mode and Xtream's, against a mock 10 minutes into the slot.
+
 **State:**
 - Signals hold UI and session state.
 - Domain stores are plain classes that expose signals: `ProfileStore`, `SourceStore`, `PlayerStore` (mirrors the controller) and `SettingsStore`.
