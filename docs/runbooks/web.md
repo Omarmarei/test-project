@@ -22,7 +22,8 @@ see "No outbound network" below.
 | Command | What it does |
 |---|---|
 | `pnpm web:db` | Starts the local Postgres 17 in Docker (`apps/web/docker-compose.yml`) on `127.0.0.1:54329` and waits until it is ready. The data stays in the `lablo-web_postgres` volume. Needs Docker Desktop running. |
-| `pnpm web:db:down` | Stops it (the volume stays; `docker compose -f apps/web/docker-compose.yml down -v` deletes the data too). |
+| `pnpm web:db:down` | Stops it, and the stand-ins (the volume stays; `docker compose -f apps/web/docker-compose.yml down -v` deletes the data too). |
+| `pnpm web:stand-ins` | Starts the production services' stand-ins (step 65a): an S3 server on `127.0.0.1:54330` and Redis behind an Upstash-style REST API on `127.0.0.1:54331`. `LABLO_STAND_INS=1 pnpm test:web` then runs the R2 and Upstash adapters' contract against them ("The production adapters" below). |
 | `pnpm web:dev` | `next dev` on http://localhost:3100. |
 | `pnpm build:web` | `next build` (Turbopack). |
 | `pnpm --filter @lablo/web start` | `next start` on port 3100, after a build. |
@@ -94,22 +95,31 @@ specs:
 - CommonJS's `require` and `module`.
 
 The database connection goes through Prisma and node-postgres, which the lint doesn't see (they
-are libraries, and the URL is ours). The real R2 and Upstash adapters (step 31 or 34) will need a
-narrow exception for their own file, with a test that proves it is that narrow.
-**The one exception so far (step 31b):** `apps/web/src/phone/api.ts`, the phone page's requests,
-runs in the phone's browser and may call `fetch` (`PHONE_API_RULES`: everything else in the block
-still holds there). It calls only relative `/v1/pair/` paths, plus the encrypted file's `PUT` to the
-presigned URL they answer (step 31d1: only one `presignedUrlSchema` takes, a `/dev/blob/` path on the
-same origin until R2), and the page's content security policy (`connect-src 'self'`) holds the
-browser to its own origin.
-`test/lint-web-outbound.test.ts` proves each form is rejected in `apps/web` and still allowed in the
-TV app, the mock, the tools and the tests.
+are libraries, and the URL is ours).
+
+**Three files may call `fetch`** (`FETCH_ALLOWED_RULES`: everything else in the block still holds
+there):
+
+- `apps/web/src/phone/api.ts` (step 31b), the phone page's requests: it runs in the phone's browser
+  and calls only relative `/v1/pair/` paths, plus the encrypted file's `PUT` to the presigned URL
+  they answer (step 31d1: only one `presignedUrlSchema` takes, a `/dev/blob/` path on the same
+  origin in development, R2's in production). The page's content security policy (`connect-src`)
+  holds the browser to those origins.
+- `apps/web/src/server/r2-blob-store.ts` and `upstash-rate-limiter.ts` (step 65a), each at the one
+  origin its env names. A lint can't read a host built from env, so the hosts are pinned where they
+  are built: `services.ts` builds R2's from the account ID (`<id>.r2.cloudflarestorage.com`) and
+  takes only an https origin on `upstash.io` for Upstash, and `service-request.ts` checks every
+  request's origin before `fetch` ("The production adapters" below).
+
+`test/lint-web-outbound.test.ts` proves each form is rejected in `apps/web`, that `fetch` passes in
+those three files and fails beside them, and that the TV app, the mock, the tools and the tests are
+left as they are.
 
 ## The blob store and the rate limiter (step 29b2a)
 
 `apps/web/src/server/blob-store.ts` and `rate-limit.ts` (architecture.md §3.2, "Built in step
-29b2a"). Production gets R2 and Upstash adapters in step 31 or 34, each with a narrow, tested
-exception in `NO_OUTBOUND_RULES`; until then only the fakes exist.
+29b2a"): the interfaces and the memory fakes. The production adapters, R2 and Upstash, came in step
+65a ("The production adapters" below).
 
 - **`BlobStore`:** `put`, `get`, `delete`, `presignPut(key, size, ttlMs)` (exactly `size` bytes)
   and `presignGet(key, ttlMs)`, 1 s to 24 h. Large bodies never pass through the backend: the
@@ -133,6 +143,58 @@ exception in `NO_OUTBOUND_RULES`; until then only the fakes exist.
 The routes will check every body against `@lablo/protocol`'s schemas (zod), the same ones the TV
 and the phone page use. When the first route imports a workspace package (step 30), add it to
 `apps/web`'s dependencies and to `transpilePackages` in `next.config.ts`.
+
+## The production adapters (step 65a)
+
+R2 for the blob store and Upstash for the rate limiter, behind the interfaces above (architecture.md
+"Built in step 65a"). No SDK: the vendors' clients make requests of their own, which the lint
+couldn't see.
+
+- **Which ones a process gets** (`services.ts` `createServices`): each real adapter when all its
+  env names are set, the memory fake when none is; a partial set is an error naming the missing
+  ones (names only, never a value). On Vercel (`VERCEL` set) it refuses unless both services and
+  `LABLO_RATE_SECRET` are set, and the routes answer 503: a random secret per instance would give
+  each instance its own keys in the shared limiter.
+
+  | Name | What it holds |
+  |---|---|
+  | `R2_ACCOUNT_ID` | The Cloudflare account ID (32 hex characters). The S3 origin is built from it: `https://<id>.r2.cloudflarestorage.com`. |
+  | `R2_BUCKET` | The bucket (3 to 63 lower-case letters, digits and hyphens). |
+  | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | An R2 API token's S3 key pair, read and write on that bucket only. |
+  | `UPSTASH_REDIS_REST_URL` | The database's REST origin, `https://<name>.upstash.io` (no path). |
+  | `UPSTASH_REDIS_REST_TOKEN` | The database's REST token (not the read-only one). |
+  | `LABLO_RATE_SECRET` | The secret addresses are hashed under, at least 32 characters (above). |
+
+- **The R2 store** (`r2-blob-store.ts`): path-style requests, `<origin>/<bucket>/<key>`, region
+  `auto`, signed with AWS SigV4 by hand (`sigv4.ts`, pure; its tests use vectors from botocore,
+  `apps/web/test/sigv4-vectors.py`). `put`, `get` and `delete` are header-signed over the body's
+  SHA-256; `get` gives null for a 404, and deleting nothing is fine. `presignPut` signs
+  `content-length`, so R2 refuses another size (403; the memory fake says 400); `presignGet` signs
+  the host. `X-Amz-Expires` is the ttl in whole seconds, and `expiresAt` the signing second plus
+  that. 10 s per request.
+- **The Upstash limiter** (`upstash-rate-limiter.ts`): one `POST <origin>/` per decision, an
+  `EVAL` of a Lua script that keeps the memory limiter's sliding-window log in a sorted set, with
+  the caller's clock. 2 s per request. When Upstash fails, the route answers 503 (fail closed: a
+  pairing code's guesses stay limited). Unlike the fake, a key used with two rules keeps only the
+  current rule's window; every scope has one rule.
+- **Every request** (`service-request.ts`): its origin checked before `fetch`, `redirect: 'error'`,
+  `cache: 'no-store'`, a timeout. A failure is a `ServiceError` whose `code` (`R2_HTTP_503`,
+  `UPSTASH_TIMEOUT`, …) is all the route's log shows: never a URL (a presigned one carries a
+  signature, and R2's host names the account), a token or a body.
+- **The contract** (`apps/web/test/contract/`): one suite per interface, the same cases for every
+  implementation.
+  - `pnpm test` runs it against the fakes (`contract.test.ts`), and against the real R2 and
+    Upstash when their names are set in the shell; otherwise those suites are skipped, and their
+    names say why. A real run's keys go under `contract/<run>/` (deleted as it goes; a failed run
+    can leave a few bytes behind) and `contract:<run>:` (gone after the window).
+  - `LABLO_STAND_INS=1 pnpm test:web` runs it against the stand-ins (`contract.web.test.ts`;
+    `pnpm web:stand-ins` first): versitygw, an S3 server that checks SigV4 signatures, presigned
+    URLs and signed headers (MinIO's images left Docker Hub in 2025), and Redis behind
+    serverless-redis-http, Upstash's REST API. Their keys are made-up strings bound to 127.0.0.1.
+    CI's web job starts them and sets `LABLO_STAND_INS=1`.
+- **Not yet (step 65b):** the phone page's `connect-src` gets R2's origin, the bucket's CORS (a
+  `PUT` from the page's origin, a `GET` from any) and its lifecycle rule, `/v1/health` over both
+  services, and the deploy checklist.
 
 ## Pairing (step 31a)
 
@@ -166,8 +228,9 @@ work is in `apps/web/src/server/pair.ts`; each route under `src/app/v1/pair/` is
     characters. Without it each process makes a random one (fine for one process).
   - (`LABLO_DEV_BLOB_URL` is gone since step 31d1: the memory store's URLs are paths on the
     API's own origin, so nothing needs setting for a phone on the LAN.)
-  - On Vercel (`VERCEL` set) the routes answer 503 until step 34 adds the R2 and Upstash adapters:
-    the memory fakes never run there.
+  - On Vercel (`VERCEL` set) the routes answer 503 unless R2's, Upstash's and
+    `LABLO_RATE_SECRET` are all set (step 65a, "The production adapters" below): the memory fakes
+    never run there.
 - **Try it:** `pnpm web:db`, then `pnpm --filter @lablo/web exec prisma migrate deploy` (the
   `pair_progress` migration), `pnpm build:web` and `pnpm --filter @lablo/web start`; a scripted
   TV and phone (`@lablo/crypto`'s `newBoxKeyPair`, `sealPairPayload`, `openPairPayload`) can then
@@ -520,7 +583,8 @@ The `web` job runs when a pull request changes `apps/web/`, `packages/protocol/`
 lockfile, the workspace file, the workflows); since step 31c3 also the TV app, the packages'
 sources, the mock provider, and the TV pairing spec's own files (`e2e/pairing-api.spec.ts` and
 the helpers it imports, `tools/engines/src/pair-phone.ts` and the harness's config). It starts a
-`postgres:17-alpine` service on port 54329, runs `pnpm test:web` and `pnpm build:web`, installs
+`postgres:17-alpine` service on port 54329 and the stand-ins (`pnpm web:stand-ins`, with
+`LABLO_STAND_INS=1`: step 65a), runs `pnpm test:web` and `pnpm build:web`, installs
 Chromium and runs `pnpm e2e:web` (the phone page and the TV's pairing), and uploads both
 projects' screenshots (`phone-screenshots`: `phone-*.png`, `pair-api-*.png`). Lint, typecheck and
 the unit tests run in `verify`.

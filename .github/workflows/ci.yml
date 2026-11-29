@@ -254,6 +254,8 @@ jobs:
     env:
       DATABASE_URL: postgresql://lablo@127.0.0.1:54329/lablo
       NEXT_TELEMETRY_DISABLED: '1'
+      # The R2 store and the Upstash limiter run their contract against the stand-ins (RELAY step 65a).
+      LABLO_STAND_INS: '1'
     steps:
       - uses: actions/checkout@v7
 
@@ -266,6 +268,10 @@ jobs:
 
       # Its postinstall generates the Prisma client (apps/web/src/generated, gitignored).
       - run: pnpm install --frozen-lockfile
+
+      # An S3 server and Redis behind an Upstash-style REST API (apps/web/docker-compose.yml's
+      # `stand-ins` profile, without its Postgres: the service container above is that).
+      - run: pnpm web:stand-ins
 
       - run: pnpm test:web
 

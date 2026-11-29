@@ -80,8 +80,8 @@ const WEBOS_GLOBALS = ['webOS', 'PalmSystem', 'PalmServiceBridge'];
 /**
  * No outbound network from the backend (RELAY step 29a; PLAN.md "Backend", ADR-005): our servers
  * never fetch a user-supplied URL and never relay, proxy or transcode streams. `apps/web` talks
- * only to its own database (through Prisma); the R2 and Upstash adapters will get a narrow, tested
- * exception for their own file (steps 31 or 34). Proven by test/lint-web-outbound.test.ts.
+ * only to its own database (through Prisma), and the R2 and Upstash adapters to their own origins
+ * (FETCH_ALLOWED_RULES, step 65a). Proven by test/lint-web-outbound.test.ts.
  */
 const OUTBOUND_MESSAGE =
   'apps/web makes no outbound requests (ADR-005: our servers never fetch a user-supplied URL or relay a stream). See the "no outbound network" block in eslint.config.js.';
@@ -122,17 +122,24 @@ const NO_OUTBOUND_RULES = {
 };
 
 /**
- * The phone page's requests (RELAY step 31b): `apps/web/src/phone/api.ts` runs in the phone's
- * browser and calls its own origin's `/v1/pair/` routes, and PUTs the encrypted M3U file to the
- * presigned URL they give (step 31d1: a `/dev/blob/` path on the same origin in development, R2's in
- * production; `presignedUrlSchema` checked first), so it alone may use `fetch`. This replaces
- * only the block's two globals rules (a later config block replaces the rules it names, and keeps
- * the others): the import and `import()` rules still apply there, and so do the other globals (no
- * XMLHttpRequest, WebSocket, EventSource or require). The page's content security policy
- * (`connect-src 'self'`) keeps the browser on its origin.
+ * The files that may call `fetch`, and nothing else the block refuses. This replaces only the
+ * block's two globals rules (a later config block replaces the rules it names, and keeps the
+ * others): the import and `import()` rules still apply there, and so do the other globals (no
+ * XMLHttpRequest, WebSocket, EventSource or require).
+ *
+ * - **The phone page's requests** (RELAY step 31b): `apps/web/src/phone/api.ts` runs in the
+ *   phone's browser and calls its own origin's `/v1/pair/` routes, and PUTs the encrypted M3U file
+ *   to the presigned URL they give (step 31d1: a `/dev/blob/` path on the same origin in
+ *   development, R2's in production; `presignedUrlSchema` checked first). The page's content
+ *   security policy (`connect-src`) keeps the browser on those origins.
+ * - **The production services' adapters** (step 65a): `apps/web/src/server/r2-blob-store.ts` and
+ *   `upstash-rate-limiter.ts`, each at the one origin its env names. A lint can't read a host
+ *   built from env, so the hosts are pinned where they are built: services.ts takes only R2's
+ *   `<account>.r2.cloudflarestorage.com` and an https origin on upstash.io, and service-request.ts
+ *   checks each request's origin before `fetch`.
  * @type {import('eslint').Linter.RulesRecord}
  */
-const PHONE_API_RULES = {
+const FETCH_ALLOWED_RULES = {
   ...restrictGlobalGroups([
     { names: [...TIZEN_GLOBALS, ...WEBOS_GLOBALS], message: PLATFORM_MESSAGE },
     { names: OUTBOUND_GLOBALS.filter((name) => name !== 'fetch'), message: OUTBOUND_MESSAGE },
@@ -337,9 +344,9 @@ export default defineConfig(
     rules: NO_OUTBOUND_RULES,
   },
   {
-    // ... except the phone page's own requests to its origin (PHONE_API_RULES).
-    files: ['apps/web/src/phone/api.ts'],
-    rules: PHONE_API_RULES,
+    // ... except the phone page's requests and the R2 and Upstash adapters (FETCH_ALLOWED_RULES).
+    files: ['apps/web/src/phone/api.ts', 'apps/web/src/server/r2-blob-store.ts', 'apps/web/src/server/upstash-rate-limiter.ts'],
+    rules: FETCH_ALLOWED_RULES,
   },
   {
     // UI text only from the catalogs (RELAY step 12b, ADR-011). Tests, e2e and test/ may hold any text.

@@ -1,6 +1,6 @@
 /**
- * Rate limiting (architecture.md §3.2-3.3; RELAY step 29b2a): Upstash Redis in production (step
- * 31 or 34 adds that adapter, with a narrow exception in the outbound-network lint),
+ * Rate limiting (architecture.md §3.2-3.3; RELAY step 29b2a): Upstash Redis in production
+ * (upstash-rate-limiter.ts, step 65a, with a narrow exception in the outbound-network lint),
  * `MemoryRateLimiter` in development and tests.
  *
  * IP addresses are used for rate limiting only and never stored: a route limits on `rateKey`,
@@ -33,7 +33,8 @@ export function retryAfterSeconds(decision: Extract<RateDecision, { ok: false }>
   return String(Math.max(1, Math.ceil(decision.retryAfterMs / 1000)));
 }
 
-function checkRule(rule: RateRule): void {
+/** Every limiter refuses a rule that allows nothing or has no window, before anything else (RangeError). */
+export function checkRule(rule: RateRule): void {
   if (!Number.isInteger(rule.limit) || rule.limit < 1) throw new RangeError('a limit is at least 1 request');
   if (!Number.isInteger(rule.windowMs) || rule.windowMs < 1) throw new RangeError('a window is at least 1 ms');
 }

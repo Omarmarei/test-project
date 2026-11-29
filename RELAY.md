@@ -750,6 +750,32 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - `createServices` works on Vercel.
     - The lint allows exactly these hosts, in their two files only.
     - **Done when:** standard done; contract tests run the same suite against the fakes, and against the real services when the env is set.
+    - **Refined in leg 181 (before building):**
+      - **No SDK.** `apps/web` has no S3 or Redis client, and both vendors' clients make requests of their own that the lint can't see. Signing is AWS SigV4 by hand on `node:crypto`, in `apps/web/src/server/sigv4.ts` (pure: no network). Its tests use vectors made by botocore 1.43.85 (`apps/web/test/sigv4-vectors.py` regenerates them), with made-up credentials that look like no real key.
+      - **The R2 store** (`r2-blob-store.ts`):
+        - path-style requests to one origin, `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com/<R2_BUCKET>/<key>`, region `auto`, service `s3`;
+        - `put`, `get` and `delete` are header-signed with the body's SHA-256. `get` turns a 404 into null; `delete` of nothing is fine;
+        - `presignPut(key, size, ttl)` is query-signed with `content-length` among the signed headers, so another length is refused (403 at R2; the fake answers 400). `presignGet` signs the host only. `X-Amz-Expires` is the ttl in whole seconds; `expiresAt` is the signing second plus that;
+        - every request has `redirect: 'error'`, `cache: 'no-store'` and a 10 s timeout, and its URL is checked to be on the store's origin before `fetch`;
+        - a failure throws a `ServiceError` whose `code` (`R2_HTTP_503`…) is all the route's log shows (`errorKind`). Never a URL: a presigned one carries a signature, and the host names the account.
+      - **The Upstash limiter** (`upstash-rate-limiter.ts`):
+        - one REST call per request: `POST <UPSTASH_REDIS_REST_URL>` with `["EVAL", script, "1", key, now, windowMs, limit, member]` and `Authorization: Bearer <token>`;
+        - the script keeps the memory limiter's sliding-window log in a sorted set: trim to the window, count, refuse without counting, else add and `PEXPIRE` the window. So the decisions match exactly. `now` is the caller's clock, injectable as for the fake;
+        - a 2 s timeout. A failure throws a `ServiceError`, so the route answers 503, as for any service failure today. That fails closed: a pairing code's guesses stay limited while Upstash is down;
+        - one difference from the fake: a key used with two rules keeps only the current rule's window (the fake keeps the longest). Every scope has one rule, so no route sees it.
+      - **`createServices`:**
+        - `r2ConfigFrom(env)` reads `R2_ACCOUNT_ID` (32 hex), `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`;
+        - `upstashConfigFrom(env)` reads `UPSTASH_REDIS_REST_URL` (https on `*.upstash.io`, no path) and `UPSTASH_REDIS_REST_TOKEN`;
+        - none of a service's names set gives null; some set gives an error naming the missing ones (names only, never a value);
+        - the real adapter when its env is set, the fake otherwise;
+        - on Vercel, both services and `LABLO_RATE_SECRET` must be set, else it refuses as now (the routes answer 503). A per-process secret would give each instance its own keys in a shared limiter.
+      - **The lint:** `fetch` is allowed in exactly the two adapter files, with the phone page's rule set (renamed `FETCH_ALLOWED_RULES`); the rest of the block still holds there. A lint can't read a host built from env, so the hosts are pinned where they're built: the env parsers take only those two host shapes, over https, and each adapter checks every request's origin. `test/lint-web-outbound.test.ts` proves `fetch` passes in the two files and fails beside them.
+      - **Contract tests** (`apps/web/test/contract/`): one suite per interface, run
+        - against the fakes, always (`contract.test.ts`, in `pnpm test`);
+        - against R2 and Upstash when their env is set (`contract.test.ts`). Otherwise they skip, and the suite's name says why: CI has no such env;
+        - against stand-ins (`contract.web.test.ts`, in `pnpm test:web`, when `LABLO_STAND_INS=1`): an S3 server that checks SigV4 (versitygw; MinIO's images left Docker Hub in 2025) and Redis behind an Upstash-style REST API (serverless-redis-http), from `pnpm web:stand-ins` (apps/web/docker-compose.yml's `stand-ins` profile). **Built in, not planned:** CI's web job starts them too, so the signer and the Lua script are checked against real servers on every web change, not only at step 34.
+        - Each run uses its own key prefix. A changed, expired or other-method URL gets 403; another length gets 400 or 403.
+      - **Left for 65b:** the phone page's `connect-src` gets the R2 origin; the bucket's CORS (PUT from the page, GET from any) and lifecycle rule; `/v1/health`; the env table and the deploy checklist.
   - [ ] 65b. **The production shape.**
     - `next build` with the production env names.
     - `/v1/health` checks both services.

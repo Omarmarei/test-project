@@ -5,10 +5,10 @@
  * else a later step chooses to keep outside Postgres.
  *
  * Large bodies never pass through the backend: the phone PUTs the encrypted M3U file straight to
- * a presigned URL, and the TV GETs it from one. The R2 adapter (step 31 or 34) signs those with
- * R2's S3 API and gets a narrow, tested exception in the outbound-network lint (eslint.config.js
- * `NO_OUTBOUND_RULES`). The fake is in memory: it can't serve a deployment with more than one
- * instance, so production must never use it.
+ * a presigned URL, and the TV GETs it from one. The R2 adapter (r2-blob-store.ts, step 65a) signs
+ * those with R2's S3 API and has a narrow, tested exception in the outbound-network lint
+ * (eslint.config.js `FETCH_ALLOWED_RULES`). The fake is in memory: it can't serve a deployment
+ * with more than one instance, so production must never use it.
  */
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
@@ -42,12 +42,19 @@ export function isBlobKey(key: string): boolean {
   return KEY.test(key);
 }
 
-function checkKey(key: string): void {
+/** Every store refuses what isn't a blob key, before anything else (RangeError). */
+export function checkKey(key: string): void {
   if (!isBlobKey(key)) throw new RangeError('not a blob key');
 }
 
-function checkTtl(ttlMs: number): void {
+/** Every store presigns for 1 s to 24 h, in whole milliseconds. */
+export function checkTtl(ttlMs: number): void {
   if (!Number.isInteger(ttlMs) || ttlMs < 1000 || ttlMs > 86400000) throw new RangeError('a presigned URL lives 1 s to 24 h');
+}
+
+/** A presigned PUT's size: a whole number of bytes. */
+export function checkSize(size: number): void {
+  if (!Number.isSafeInteger(size) || size < 0) throw new RangeError('a size is a whole number of bytes');
 }
 
 /** The answer a presigned request gets from the fake, as R2 would give it. */
@@ -116,7 +123,7 @@ export class MemoryBlobStore implements BlobStore {
 
   presignPut(key: string, size: number, ttlMs: number): Promise<PresignedRequest> {
     checkKey(key);
-    if (!Number.isSafeInteger(size) || size < 0) throw new RangeError('a size is a whole number of bytes');
+    checkSize(size);
     checkTtl(ttlMs);
     return Promise.resolve(this.presign('PUT', key, size, ttlMs));
   }

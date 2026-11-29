@@ -24,5 +24,40 @@ services:
       timeout: 5s
       retries: 30
 
+  # The production services' stand-ins (RELAY step 65a; profile `stand-ins`: `pnpm web:stand-ins`
+  # starts them beside Postgres, CI's web job too). apps/web/test/contract.web.test.ts runs the R2
+  # store and the Upstash limiter against them when LABLO_STAND_INS=1. Bound to 127.0.0.1; their keys
+  # are made-up strings that guard nothing (apps/web/test/contract/subjects.ts holds the same ones).
+  s3:
+    # An S3 server that checks SigV4 signatures, presigned URLs and signed headers as R2 does
+    # (MinIO's images left Docker Hub in 2025). Region `auto`, R2's.
+    image: versity/versitygw:v1.11.0
+    profiles: [stand-ins]
+    environment:
+      ROOT_ACCESS_KEY_ID: lablo-stand-in
+      ROOT_SECRET_ACCESS_KEY: lablo-stand-in-not-a-secret
+      VGW_REGION: auto
+      VGW_BACKEND: posix
+      VGW_BACKEND_ARG: /tmp
+    ports:
+      - '127.0.0.1:54330:7070'
+
+  redis:
+    image: redis:7-alpine
+    profiles: [stand-ins]
+
+  # Upstash's REST API in front of the Redis above (Upstash's own suggestion for local work).
+  redis-rest:
+    image: hiett/serverless-redis-http:latest@sha256:5b0bb9239fce53abf87b2018a7a0deb9ec7bd900c5360738fe5fbeeb426f9150
+    profiles: [stand-ins]
+    environment:
+      SRH_MODE: env
+      SRH_TOKEN: lablo-stand-in-not-a-secret
+      SRH_CONNECTION_STRING: redis://redis:6379
+    ports:
+      - '127.0.0.1:54331:80'
+    depends_on:
+      - redis
+
 volumes:
   postgres:

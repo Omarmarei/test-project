@@ -182,3 +182,37 @@ describe('the phone page’s requests (RELAY step 31b)', () => {
     },
   );
 });
+
+describe('the production services’ adapters (RELAY step 65a)', () => {
+  const ADAPTERS = ['apps/web/src/server/r2-blob-store.ts', 'apps/web/src/server/upstash-rate-limiter.ts'];
+
+  it.each(ADAPTERS)('lets %s call fetch: R2 or Upstash, at the origin its env names', async (file) => {
+    expect(await lint(file, "export const a = (url: string) => fetch(url, { method: 'POST' });\n")).toEqual([]);
+  });
+
+  it.each(
+    ADAPTERS.flatMap((file) => [
+      [file, 'export const a = new XMLHttpRequest();\n', 'no-restricted-globals'],
+      [file, "export const a = new WebSocket('wss://x.example');\n", 'no-restricted-globals'],
+      [file, "import http from 'node:http';\nexport const a = http;\n", 'no-restricted-imports'],
+      [file, "import { request } from 'undici';\nexport const a = request;\n", 'no-restricted-imports'],
+      [file, "export const a = import('node:https');\n", 'no-restricted-syntax'],
+      [file, "const r = require;\nexport const a = r('node:https');\n", 'no-restricted-globals'],
+    ]),
+  )('still refuses the rest in %s: %s', async (file, code, rule) => {
+    expect(await rejected(file, code)).toBe(rule);
+  });
+
+  it.each([
+    'apps/web/src/server/sigv4.ts',
+    'apps/web/src/server/service-request.ts',
+    'apps/web/src/server/services.ts',
+    'apps/web/src/server/blob-store.ts',
+    'apps/web/src/server/rate-limit.ts',
+    'apps/web/src/server/r2-blob-store.tsx',
+    'apps/web/src/server/r2/blob-store.ts',
+    'apps/web/src/app/r2-blob-store.ts',
+  ])('refuses fetch beside them: %s', async (file) => {
+    expect(await rejected(file, "export const a = () => fetch('https://x.example');\n")).toBe('no-restricted-globals');
+  });
+});
