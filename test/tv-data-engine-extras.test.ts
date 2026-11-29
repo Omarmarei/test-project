@@ -1,15 +1,16 @@
 import { buildEpgBucket } from '@lablo/core';
-import type { RpcHandlers, RpcPort } from '@lablo/data';
-import { CancelError, CancelSource, ExtrasService, beginEpgGeneration, commitEpgGeneration, openDatabase, putEpgBuckets, serveRpc } from '@lablo/data';
+import type { GuideScanResult, RpcHandlers, RpcPort } from '@lablo/data';
+import { CancelError, CancelSource, ExtrasService, QueryService, beginEpgGeneration, commitEpgGeneration, openDatabase, putEpgBuckets, putEpgChannels, serveRpc } from '@lablo/data';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DataEngineOptions, WorkerError, WorkerLike } from '../apps/tv/src/data/engine';
 import { DataEngine } from '../apps/tv/src/data/engine';
-import { freshFactory } from '../packages/data/src/test-support';
+import { freshFactory, ingest, item } from '../packages/data/src/test-support';
 
 /**
- * The extras worker in the app's data engine (RELAY step 62b, apps/tv/src/data/engine.ts): persistent, started once by
+ * The extras worker in the app's data engine (RELAY steps 62b and 68c, apps/tv/src/data/engine.ts): persistent, started once by
  * `startExtras` (main.tsx calls it after the first paint) or by the first scan, told of every
- * busy change, and started afresh after it dies.
+ * busy change, and started afresh after it dies; `guideMatches` puts its matches on live channels
+ * through the query worker.
  */
 
 const ports: MessagePort[] = [];
@@ -60,12 +61,31 @@ const never = (): WorkerLike => {
   throw new Error('not started in these tests');
 };
 
-/** An engine whose extras workers serve the real `ExtrasService` on one fake database. */
+const DAY = 20394;
+/** A scan's time: the start of the guide's day, so nothing has ended. */
+const AT = DAY * 1440 * 60_000;
+/** The live channels: One and its +1 (One Plus) both take the guide's channel `a`. */
+const ONE = item('tv', 'live', 1, 'One', 'News');
+const PLUS = item('tv', 'live', 2, 'One Plus', 'News');
+
+/** Each text's matches, counted over the guides. */
+const matched = (result: GuideScanResult): number[] => result.texts.map((t) => t.guides.reduce((n, g) => n + g.matches.length, 0));
+
+/** An engine whose extras workers serve the real `ExtrasService` on one fake database, and its query worker the real `QueryService`. */
 async function setup(options: Partial<DataEngineOptions> = {}) {
   const factory = freshFactory();
   const db = await openDatabase(factory);
+  await ingest(db, 'tv', [ONE, PLUS]);
   const gen = await beginEpgGeneration(db, 'g');
-  const day = 20394;
+  const day = DAY;
+  await putEpgChannels(db, 'g', gen, {
+    matches: [
+      { key: ONE.key, channel: 'a', method: 'id', ambiguous: false, shift: 0 },
+      { key: PLUS.key, channel: 'a', method: 'id', ambiguous: false, shift: 1 },
+    ],
+    channels: [],
+    unmatched: [],
+  });
   await putEpgBuckets(db, 'g', gen, [
     buildEpgBucket(
       'a',
@@ -79,7 +99,7 @@ async function setup(options: Partial<DataEngineOptions> = {}) {
   const started: FakeWorker[] = [];
   const reports: WorkerError[] = [];
   const engine = new DataEngine({
-    startQueryWorker: never,
+    startQueryWorker: () => fakeWorker(new QueryService({ openDb: () => openDatabase(factory) }).handlers()),
     startIngestWorker: never,
     startEpgWorker: never,
     startConfigWorker: never,
@@ -106,14 +126,17 @@ describe('the data engine: the extras worker', () => {
     t.engine.startExtras();
     t.engine.startExtras();
     expect(t.started).toHaveLength(1);
-    await expect(t.engine.scanGuides({ query: 'news' })).resolves.toMatchObject({ programmes: 3, matched: 2 });
+    expect(matched(await t.engine.scanGuides({ texts: ['news'], at: AT }))).toEqual([2]);
     expect(t.started).toHaveLength(1);
   });
 
   it('starts it at the first scan when startExtras was never called, and keeps it for the next', async () => {
     const t = await setup();
-    expect(await t.engine.scanGuides({ query: 'news' })).toEqual({ guides: [{ epgSrc: 'g', gen: 1, programmes: 3, matched: 2 }], programmes: 3, matched: 2, buckets: 1, restarts: 0 });
-    await t.engine.scanGuides({ query: 'film' });
+    const first = await t.engine.scanGuides({ texts: ['news'], at: AT });
+    expect({ ...first, texts: matched(first) }).toEqual({ texts: [2], programmes: 3, buckets: 1, restarts: 0, cached: 0 });
+    // The same worker, so its cache: nothing read again.
+    expect((await t.engine.scanGuides({ texts: ['news'], at: AT })).buckets).toBe(0);
+    await t.engine.scanGuides({ texts: ['film'], at: AT });
     expect(t.started).toHaveLength(1);
     expect(t.started[0]!.terminated).toBe(false);
   });
@@ -121,7 +144,7 @@ describe('the data engine: the extras worker', () => {
   it('passes a cancel token through', async () => {
     const t = await setup();
     const source = new CancelSource();
-    const scan = t.engine.scanGuides({ query: 'news' }, source.token);
+    const scan = t.engine.scanGuides({ texts: ['news'], at: AT }, source.token);
     source.cancel();
     await expect(scan).rejects.toBeInstanceOf(CancelError);
   });
@@ -158,12 +181,12 @@ describe('the data engine: the extras worker', () => {
     const first = t.started[0]!;
     // A scan that never answers (the worker is about to die).
     first.postMessage = () => undefined;
-    const pending = t.engine.scanGuides({ query: 'news' });
+    const pending = t.engine.scanGuides({ texts: ['news'], at: AT });
     first.fire({ message: 'Uncaught RangeError: Out of memory', lineno: 3, colno: 4 });
     await expect(pending).rejects.toThrow(/^Extras worker failed: Uncaught RangeError: Out of memory$/);
     expect(t.reports).toEqual([{ worker: 'extras', message: 'Uncaught RangeError: Out of memory', line: 3, col: 4 }]);
     expect(first.terminated).toBe(true);
-    await expect(t.engine.scanGuides({ query: 'news' })).resolves.toMatchObject({ matched: 2 });
+    expect(matched(await t.engine.scanGuides({ texts: ['news'], at: AT }))).toEqual([2]);
     expect(t.started).toHaveLength(2);
     // The dead one hears no more busy changes; the new one does.
     t.engine.noteActivity();
@@ -177,10 +200,10 @@ describe('the data engine: the extras worker', () => {
     t.engine.startExtras();
     const first = t.started[0]!;
     first.fire({ message: 'Uncaught Error: one' });
-    await t.engine.scanGuides({ query: 'news' });
+    await t.engine.scanGuides({ texts: ['news'], at: AT });
     first.fire({ message: 'Uncaught Error: two' });
     expect(t.started[1]!.terminated).toBe(false);
-    await expect(t.engine.scanGuides({ query: 'news' })).resolves.toMatchObject({ matched: 2 });
+    expect(matched(await t.engine.scanGuides({ texts: ['news'], at: AT }))).toEqual([2]);
     expect(t.started).toHaveLength(2);
   });
 
@@ -191,13 +214,53 @@ describe('the data engine: the extras worker', () => {
     expect(t.started[0]!.terminated).toBe(true);
     t.engine.startExtras();
     expect(t.started).toHaveLength(1);
-    await expect(t.engine.scanGuides({ query: 'news' })).rejects.toThrow('The data engine was disposed');
+    await expect(t.engine.scanGuides({ texts: ['news'], at: AT })).rejects.toThrow('The data engine was disposed');
   });
 
   it('an engine without an extras worker starts none, and its scans reject', async () => {
     const t = await setup({ startExtrasWorker: undefined });
     t.engine.startExtras();
     expect(t.started).toHaveLength(0);
-    await expect(t.engine.scanGuides({ query: 'news' })).rejects.toThrow('This data engine has no extras worker');
+    await expect(t.engine.scanGuides({ texts: ['news'], at: AT })).rejects.toThrow('This data engine has no extras worker');
+    await expect(t.engine.guideMatches({ texts: ['news'], at: AT })).rejects.toThrow('This data engine has no extras worker');
+  });
+});
+
+describe('the data engine: guideMatches (step 68c)', () => {
+  it("gives each text's programmes on the live channels that show them, in their own time, by start then channel", async () => {
+    const t = await setup();
+    const answers = await t.engine.guideMatches({ texts: ['news', 'zzz'], at: AT });
+    const m = DAY * 1440;
+    expect(answers).toEqual([
+      {
+        text: 'news',
+        matches: [
+          { key: ONE.key, start: m, end: m + 60, title: 'Evening News' },
+          // One Plus shows it an hour later.
+          { key: PLUS.key, start: m + 60, end: m + 120, title: 'Evening News' },
+          { key: ONE.key, start: m + 120, end: m + 180, title: 'News at Ten' },
+          { key: PLUS.key, start: m + 180, end: m + 240, title: 'News at Ten' },
+        ],
+        capped: false,
+      },
+      { text: 'zzz', matches: [], capped: false },
+    ]);
+    // An hour later, One's "Evening News" has ended; One Plus's hasn't.
+    const [later] = await t.engine.guideMatches({ texts: ['news'], at: AT + 60 * 60_000 });
+    expect(later!.matches.map((x) => `${x.key === ONE.key ? 'One' : 'Plus'} ${x.start - m}`)).toEqual(['Plus 60', 'One 120', 'Plus 180']);
+  });
+
+  it("scans at the engine's clock when no time is given", async () => {
+    const t = await setup({ now: () => AT + 2 * 60 * 60_000 });
+    const [news] = await t.engine.guideMatches({ texts: ['news'] });
+    expect(news!.matches.map((x) => x.start - DAY * 1440)).toEqual([120, 180]);
+  });
+
+  it('passes a cancel token to the scan', async () => {
+    const t = await setup();
+    const source = new CancelSource();
+    const found = t.engine.guideMatches({ texts: ['news'], at: AT }, source.token);
+    source.cancel();
+    await expect(found).rejects.toBeInstanceOf(CancelError);
   });
 });

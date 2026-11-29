@@ -171,9 +171,10 @@ for (const platform of ['tizen', 'webos'] as const) {
       await expect(page.getByTestId('hello')).toHaveCount(0);
       await expect(page.getByTestId('gallery')).toHaveCount(0);
     }
-    // The extras worker (step 62b), inlined as a Blob worker and started after the first paint,
-    // answers from file:// (a fresh install: no guide yet).
-    expect(await page.evaluate(() => window.__LABLO_TEST__!.scanGuides('news'))).toEqual({ guides: 0, buckets: 0, programmes: 0, matched: 0, restarts: 0 });
+    // The extras worker (steps 62b and 68c), inlined as a Blob worker and started after the first
+    // paint, answers from file:// (a fresh install: no guide yet), and so do its matches on live channels.
+    expect(await page.evaluate(() => window.__LABLO_TEST__!.scanGuides('news'))).toEqual({ guides: 0, buckets: 0, programmes: 0, matched: 0, restarts: 0, cached: 0 });
+    expect(await page.evaluate(() => window.__LABLO_TEST__!.guideMatches('news'))).toEqual({ matches: [], capped: false });
     // Their styles are the test copy's only: the gallery's (gallery.css) and the hello screen's (dev-screens.css).
     for (const rule of ['.gallery {', '.hello {', '.focus__grid {']) {
       expect(readFileSync(path.join(DIST, platform, 'app.css'), 'utf8')).not.toContain(rule);

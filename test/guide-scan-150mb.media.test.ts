@@ -1,13 +1,14 @@
-// RELAY step 62b "Done when", the bench: one full scan of the scale guide by the extras worker's
-// service. The 150 MB guide (`pnpm fixtures`) is read as the EPG worker reads it (core's
+// RELAY steps 62b and 68c "Done when", the bench: full scans of the scale guide by the extras
+// worker's service. The 150 MB guide (`pnpm fixtures`) is read as the EPG worker reads it (core's
 // EpgGuideReader, every live channel of the 200k playlist wanted, the full tier's window: 668,536
 // programmes in 34,748 channel-day buckets, the count S6 kept on the 2020 Samsung) and stored as the
 // refresh stores it (`putEpgBuckets`, ten buckets a transaction, then the commit), in fake
 // IndexedDB. Then `ExtrasService.scan` reads every bucket of the guide's current generation in
-// chunks, puts every title through `normalizeName` and counts the ones holding the query: the
-// step-62b stand-in for step 68c's scan, and the work PLAN-2 §6.7 asks to benchmark first. Its
-// counts are checked against the load's own, its time against a budget; the times are printed.
-// Runs in `pnpm test:media` (CI job `media`).
+// chunks and puts every title through core's `scanGuide` (`normalizeName` once, then each text's
+// words): the work PLAN-2 §6.7 asks to benchmark first. Timed: one text with no cache (against a
+// calibrated budget), ten texts in one pass, and a scan the cache answers. Each answer is checked
+// against the load's own matching; the times are printed. Runs in `pnpm test:media` (CI job
+// `media`).
 
 import { createReadStream, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,8 +16,9 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { createGunzip } from 'node:zlib';
 import type { EpgBucket } from '@lablo/core';
-import { EpgGuideReader, EpgWantedSet, normalizeName, searchTerms } from '@lablo/core';
-import { ExtrasService, beginEpgGeneration, commitEpgGeneration, openDatabase, putEpgBuckets } from '@lablo/data';
+import { EpgGuideReader, EpgWantedSet, GUIDE_SCAN_MAX, normalizeName, searchTerms } from '@lablo/core';
+import type { GuideScanResult } from '@lablo/data';
+import { ExtrasService, SCAN_SHIFT_MARGIN, beginEpgGeneration, commitEpgGeneration, openDatabase, putEpgBuckets } from '@lablo/data';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { freshFactory } from '../packages/data/src/test-support';
 import { EPG_BENCH_NOW, parsePlaylistItems } from '../tools/bench/src/suites';
@@ -28,9 +30,18 @@ const playlist = join(fixtures, 'playlist.m3u');
 const PROGRAMMES = 668_536;
 const BUCKETS = 34_748;
 const QUERY = 'news';
+/**
+ * Ten texts for one pass (step 68d follows up to 10), words the scale guide's titles use, in both
+ * languages. Generic words only: no team, league or broadcaster names (step 68f).
+ */
+const TEXTS = [QUERY, 'weather', 'match day', 'cartoon', 'movie', 'family', 'market close', 'الطقس', 'نشرة', 'live'];
+/** The scans' time: the guide's window was cut at it. */
+const AT = EPG_BENCH_NOW;
+/** Guide minutes: what ended by then is left out (the service's `from`). */
+const FROM = Math.floor(AT / 60_000) - SCAN_SHIFT_MARGIN;
 
 /**
- * The budget, in calibrations (RELAY step 53's method). A calibration is the scan's kinds of work
+ * The budget of one text's scan with no cache, in calibrations (RELAY step 53's method). A calibration is the scan's kinds of work
  * in this file's own code, timed in the same process just before each measured scan: a quarter of
  * the guide's buckets (`CALIBRATION_SHARE`), stored at the start in a fake IndexedDB store of their
  * own, read back 100 at a time, each read in its own transaction (the structured clone and the
@@ -109,14 +120,37 @@ async function calibration(db: IDBDatabase): Promise<number> {
   return ms;
 }
 
+/** One text's matches as the load found them: `channel start`, sorted as the scan sorts. */
+interface Expected {
+  /** Every match not ended by `FROM`. */
+  readonly all: number;
+  /** The `GUIDE_SCAN_MAX` soonest, by start then channel. */
+  readonly kept: string[];
+}
+
 interface Loaded {
   readonly factory: IDBFactory;
-  /** Programmes and buckets stored, and the titles holding the query, counted as they were stored. */
+  /** Programmes and buckets stored, counted as they were stored. */
   readonly programmes: number;
   readonly buckets: number;
-  readonly matched: number;
+  /** Per text of `TEXTS`, what a scan at `AT` must answer. */
+  readonly expected: Expected[];
   readonly calibrationDb: IDBDatabase;
   readonly ms: number;
+}
+
+/** A scan's matches of text `t` as `channel start` (one guide). */
+const keptOf = (result: GuideScanResult, t: number): string[] => result.texts[t]!.guides[0]!.matches.map((m) => `${m.channel} ${m.start}`);
+
+/** Checks a scan of `TEXTS.slice(0, n)` against the load's own matching. */
+function checkAnswer(result: GuideScanResult, n: number): void {
+  expect(result.texts).toHaveLength(n);
+  for (let t = 0; t < n; t++) {
+    const want = loaded.expected[t]!;
+    expect(result.texts[t]!.guides.map((g) => [g.epgSrc, g.gen])).toEqual([['scale', 1]]);
+    expect(keptOf(result, t), TEXTS[t]).toEqual(want.kept);
+    expect(result.texts[t]!.guides[0]!.capped, TEXTS[t]).toBe(want.all > GUIDE_SCAN_MAX);
+  }
 }
 
 /** The guide read and stored as the EPG worker does it (see the file's comment). */
@@ -127,12 +161,12 @@ async function load(): Promise<Loaded> {
   const db = await openDatabase(factory);
   const gen = await beginEpgGeneration(db, 'scale');
   const reader = new EpgGuideReader({ epgSrc: 'scale', wanted: EpgWantedSet.fromItems(live), tier: 'full', nowMs: EPG_BENCH_NOW, languages: ['ar', 'en'] });
-  const terms = searchTerms(normalizeName(QUERY));
+  const terms = TEXTS.map((text) => searchTerms(normalizeName(text)));
+  const found: { start: number; channel: string }[][] = TEXTS.map(() => []);
   const sample: { title: string[] }[] = [];
   let pending: EpgBucket[] = [];
   let buckets = 0;
   let programmes = 0;
-  let matched = 0;
   const store = async (all: boolean): Promise<void> => {
     while (pending.length >= 10 || (all && pending.length > 0)) {
       const batch = pending.slice(0, 10);
@@ -143,7 +177,13 @@ async function load(): Promise<Loaded> {
         if (buckets % CALIBRATION_SHARE === 0) sample.push({ title: b.title });
         buckets++;
         programmes += b.title.length;
-        for (const title of b.title) if (terms.every((term) => normalizeName(title).indexOf(term) !== -1)) matched++;
+        b.title.forEach((title, i) => {
+          if (b.end[i]! <= FROM) return;
+          const name = normalizeName(title);
+          terms.forEach((words, t) => {
+            if (words.every((word) => name.indexOf(word) !== -1)) found[t]!.push({ start: b.start[i]!, channel: b.channel });
+          });
+        });
       }
       await putEpgBuckets(db, 'scale', gen, batch);
     }
@@ -158,7 +198,11 @@ async function load(): Promise<Loaded> {
   await commitEpgGeneration(db, 'scale', gen, EPG_BENCH_NOW);
   db.close();
   expect(reader.report().programmes.kept).toBe(PROGRAMMES);
-  return { factory, programmes, buckets, matched, calibrationDb: await calibrationStore(sample), ms: performance.now() - t };
+  const expected = found.map((list): Expected => {
+    list.sort((a, b) => a.start - b.start || (a.channel < b.channel ? -1 : a.channel > b.channel ? 1 : 0));
+    return { all: list.length, kept: list.slice(0, GUIDE_SCAN_MAX).map((m) => `${m.channel} ${m.start}`) };
+  });
+  return { factory, programmes, buckets, expected, calibrationDb: await calibrationStore(sample), ms: performance.now() - t };
 }
 
 let loaded: Loaded;
@@ -167,15 +211,23 @@ beforeAll(async () => {
   loaded = await load();
 });
 
-describe('the extras worker at scale: one full scan of the 150 MB guide', () => {
-  it(`reads all ${PROGRAMMES.toLocaleString('en')} programmes and finds every "${QUERY}" in ≤ ${LIMIT} calibrations`, async () => {
+/** A service with no cache yet, on the database already open: a timed scan pays no open. */
+const fresh = (db: IDBDatabase): ExtrasService => new ExtrasService({ openDb: () => Promise.resolve(db) });
+
+/** Median ms of one text's scans with no cache, as the budget's test measured them (for the ratios below). */
+let oneTextMs = 0;
+
+describe('the extras worker at scale: full scans of the 150 MB guide', () => {
+  it(`reads all ${PROGRAMMES.toLocaleString('en')} programmes and finds every "${QUERY}" with no cache in ≤ ${LIMIT} calibrations`, async () => {
     expect(loaded.programmes).toBe(PROGRAMMES);
     expect(loaded.buckets).toBe(BUCKETS);
-    const service = new ExtrasService({ openDb: () => openDatabase(loaded.factory) });
-    // A first scan, not timed: the database opened, the code warm.
-    const first = await service.scan({ query: QUERY });
-    expect(first).toEqual({ guides: [{ epgSrc: 'scale', gen: 1, programmes: PROGRAMMES, matched: loaded.matched }], programmes: PROGRAMMES, matched: loaded.matched, buckets: BUCKETS, restarts: 0 });
-    expect(loaded.matched).toBeGreaterThan(1_000);
+    // More than a pass keeps: the cut to the soonest is in the timed work.
+    expect(loaded.expected[0]!.all).toBeGreaterThan(GUIDE_SCAN_MAX);
+    const db = await openDatabase(loaded.factory);
+    // A first scan, not timed: the code warm.
+    const first = await fresh(db).scan({ texts: [QUERY], at: AT });
+    expect({ programmes: first.programmes, buckets: first.buckets, restarts: first.restarts, cached: first.cached }).toEqual({ programmes: PROGRAMMES, buckets: BUCKETS, restarts: 0, cached: 0 });
+    checkAnswer(first, 1);
 
     const ms: number[] = [];
     const units: number[] = [];
@@ -186,22 +238,55 @@ describe('the extras worker at scale: one full scan of the 150 MB guide', () => 
       collect();
       let took = 0;
       for (let k = 0; k < SLOWDOWN; k++) {
+        const service = fresh(db);
         const t = performance.now();
-        const result = await service.scan({ query: QUERY });
+        const result = await service.scan({ texts: [QUERY], at: AT });
         took += performance.now() - t;
-        expect(result.matched).toBe(loaded.matched);
+        expect(result.buckets).toBe(BUCKETS);
       }
       ms.push(took / SLOWDOWN);
       units.push(took / calibrated);
       calibrations.push(calibrated);
     }
-    const scanMs = median(ms);
+    oneTextMs = median(ms);
     console.log(
-      `guide scan (150 MB guide, ${PROGRAMMES} programmes, ${BUCKETS} buckets, ${loaded.matched} "${QUERY}"): ` +
+      `guide scan, one text (150 MB guide, ${PROGRAMMES} programmes, ${BUCKETS} buckets, ${loaded.expected[0]!.all} "${QUERY}" not ended, ${GUIDE_SCAN_MAX} kept): ` +
         `${median(units).toFixed(2)} calibrations (budget ${LIMIT}; runs ${units.map((u) => u.toFixed(2)).join(' ')}), ` +
-        `scan ${scanMs.toFixed(0)} ms (${Math.round(PROGRAMMES / (scanMs / 1000)).toLocaleString('en')} programmes/s), ` +
+        `scan ${oneTextMs.toFixed(0)} ms (${Math.round(PROGRAMMES / (oneTextMs / 1000)).toLocaleString('en')} programmes/s), ` +
         `scans ${ms.map((m) => m.toFixed(0)).join(' ')} ms, calibration ${median(calibrations).toFixed(0)} ms (${calibrations.map((c) => c.toFixed(0)).join(' ')}), the load ${(loaded.ms / 1000).toFixed(1)} s, slowdown ${SLOWDOWN}`,
     );
+    db.close();
     expect(median(units)).toBeLessThanOrEqual(LIMIT);
+  }, 600_000);
+
+  it(`scans ${TEXTS.length} texts in one pass, well under ${TEXTS.length} passes' time, and a cached scan reads nothing`, async () => {
+    expect(oneTextMs).toBeGreaterThan(0);
+    const db = await openDatabase(loaded.factory);
+    checkAnswer(await fresh(db).scan({ texts: TEXTS, at: AT }), TEXTS.length);
+    const ten: number[] = [];
+    const cachedMs: number[] = [];
+    for (let s = 0; s < 5; s++) {
+      collect();
+      const service = fresh(db);
+      let t = performance.now();
+      const result = await service.scan({ texts: TEXTS, at: AT });
+      ten.push(performance.now() - t);
+      expect(result.buckets).toBe(BUCKETS);
+      // Again on the same service: every text cached for this generation.
+      t = performance.now();
+      const again = await service.scan({ texts: TEXTS, at: AT + 60 * 60_000 });
+      cachedMs.push(performance.now() - t);
+      expect({ buckets: again.buckets, programmes: again.programmes, cached: again.cached }).toEqual({ buckets: 0, programmes: 0, cached: 1 });
+    }
+    db.close();
+    const tenMs = median(ten);
+    const cached = median(cachedMs);
+    console.log(
+      `guide scan, ${TEXTS.length} texts in one pass: ${tenMs.toFixed(0)} ms (${(tenMs / oneTextMs).toFixed(2)}× one text's ${oneTextMs.toFixed(0)} ms; runs ${ten.map((m) => m.toFixed(0)).join(' ')}), ` +
+        `matches not ended ${loaded.expected.map((e) => e.all).join(' ')}; from the cache ${cached.toFixed(1)} ms (runs ${cachedMs.map((m) => m.toFixed(1)).join(' ')})`,
+    );
+    // One pass: the titles are normalized once, not once per text.
+    expect(tenMs).toBeLessThan(oneTextMs * 3);
+    expect(cached).toBeLessThan(oneTextMs / 10);
   }, 600_000);
 });

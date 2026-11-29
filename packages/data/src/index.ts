@@ -117,6 +117,9 @@ export type {
   LocatedChannel,
   NumberRequest,
   NumberedChannel,
+  ProgrammeMatch,
+  ProgrammeMatches,
+  ProgrammeMatchesRequest,
   ProgrammeRequest,
   QueryServiceOptions,
   QueryStatus,
@@ -130,7 +133,7 @@ export type {
   UnlockAnswer,
   LockState,
 } from './query-service';
-export { GUIDE_CHANNELS_MAX_ROWS, GUIDE_MAX_READS, KEY_ITEMS_MAX, QueryService, UNLOCK_TRIES, UNLOCK_WAIT_MS, UNMATCHED_MAX_ROWS } from './query-service';
+export { GUIDE_CHANNELS_MAX_ROWS, GUIDE_MAX_READS, KEY_ITEMS_MAX, PROGRAMME_MATCHES_MAX, QueryService, UNLOCK_TRIES, UNLOCK_WAIT_MS, UNMATCHED_MAX_ROWS } from './query-service';
 export type { GroupLock, LockRef, ParentalChange, ParentalDoc, ParentalPin, ParentalState } from './parental';
 export { MAX_GROUP_LOCKS, PIN_LENGTH, applyParentalChange, isLockRef, isPin, lockId, parentalOf } from './parental';
 export type { Reminder, ReminderChange } from './reminders';
@@ -144,10 +147,10 @@ export { Fnv1a, NetworkError, decodeUtf8, fetchTransport, tapBytes } from './byt
 export type { GunzipMode } from './gunzip';
 export { GzipError, MaybeGunzip, hasNativeGunzip } from './gunzip';
 
-// The extras worker (RELAY step 62b): its service and the walk over the guides.
-export type { ExtrasServiceOptions, GuideScanCount, GuideScanRequest, GuideScanResult } from './extras-service';
-export { ExtrasService } from './extras-service';
-export type { GuideFound, GuideVisit, WalkOptions, WalkResult } from './guide-scan';
+// The extras worker (RELAY steps 62b and 68c): its service, the guide scan and the walk over the guides.
+export type { ExtrasServiceOptions, GuideScanFound, GuideScanRequest, GuideScanResult, TextScan } from './extras-service';
+export { ExtrasService, SCAN_CACHE_TEXTS, SCAN_SHIFT_MARGIN, SCAN_TEXTS_MAX } from './extras-service';
+export type { GuideFound, GuidePass, GuideVisit, WalkOptions, WalkResult } from './guide-scan';
 export { GuideScanError, MAX_PASSES, SCAN_CHUNK, walkGuides } from './guide-scan';
 export type { Clock, DutyCycle, ThrottleOptions, ThrottleStats } from './throttle';
 export { BUSY_MAX_MS, BUSY_POLL_MS, LOW_TIER_DUTY, REAL_CLOCK, Throttle, YIELD_EVERY_MS } from './throttle';

@@ -121,5 +121,7 @@ export {
   searchSegments,
   searchTerms,
 } from './search';
+export type { GuideMatch, GuideScanOptions, GuideScanVisit, GuideTextFound } from './guide-scan';
+export { GUIDE_SCAN_MAX, guideScanTerms, scanGuide } from './guide-scan';
 export type { QrLevel, QrMatrix, QrOptions } from './qr';
 export { QR_MAX_VERSION, encodeQr, qrFits } from './qr';

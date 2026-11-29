@@ -1,13 +1,15 @@
-// The extras worker as the TV runs it (RELAY step 62b): `packages/data/src/extras.worker.ts` bundled
+// The extras worker as the TV runs it (RELAY steps 62b and 68c): `packages/data/src/extras.worker.ts` bundled
 // by the TV pipeline (Rollup IIFE, Babel chrome 68, core-js, the ES2019 gate), checked against the
 // worker budget, then started in a fresh realm that stands in for a Chromium 68 worker (none of
 // the newer APIs Chromium 68 lacks, no `globalThis`, no code generation). IndexedDB is
 // fake-indexeddb holding two guides as the EPG worker writes them; a UI-side ExtrasClient scans
-// them, with Arabic titles, through a busy pause and a guide refreshed between two scans.
+// them for two texts at once (one Arabic), again from the cache, through a busy pause and a guide
+// refreshed between two scans.
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { buildEpgBucket } from '@lablo/core';
 import type { EpgBucket } from '@lablo/core';
+import type { GuideScanResult } from '@lablo/data';
 import { beginEpgGeneration, commitEpgGeneration, createExtrasClient, openDatabase, putEpgBuckets } from '@lablo/data';
 import { describe, expect, it } from 'vitest';
 import { freshFactory } from '../packages/data/src/test-support';
@@ -16,6 +18,10 @@ import { bundleIife } from '../tools/build/src/bundle';
 import { CHROMIUM_68_MISSING, pipe } from './realm-support';
 
 const DAY = 20394;
+/** The scans' time: the guides' day, so nothing has ended. */
+const AT = DAY * 1440 * 60_000;
+/** Each text's titles, guide by guide: `epgSrc:title,title`. */
+const titles = (result: GuideScanResult): string[][] => result.texts.map((t) => t.guides.map((g) => `${g.epgSrc}:${g.matches.map((m) => m.title).join(',')}`));
 const bucket = (channel: string, titles: string[]): EpgBucket =>
   buildEpgBucket(
     channel,
@@ -62,35 +68,38 @@ describe('the bundled extras worker', () => {
     vm.runInContext(code, realm);
 
     const client = createExtrasClient(uiPort);
-    expect(await client.call('scan', { query: 'news' })).toEqual({
-      guides: [
-        { epgSrc: 'h', gen: 1, programmes: 1, matched: 1 },
-        { epgSrc: 'g', gen: 1, programmes: 3, matched: 1 },
-      ],
-      programmes: 4,
-      matched: 2,
-      buckets: 3,
-      restarts: 0,
-    });
-    expect((await client.call('scan', { query: 'الاخبار' })).matched).toBe(1);
+    const first = await client.call('scan', { texts: ['news', 'الاخبار'], at: AT });
+    expect(titles(first)).toEqual([
+      ['h:News at Ten', 'g:Evening News'],
+      ['h:', 'g:نشرة الأخبار'],
+    ]);
+    expect(first.texts[0]!.guides[0]).toEqual({ epgSrc: 'h', gen: 1, matches: [{ channel: 'z', start: DAY * 1440, end: DAY * 1440 + 60, title: 'News at Ten' }], capped: false });
+    expect({ programmes: first.programmes, buckets: first.buckets, restarts: first.restarts, cached: first.cached }).toEqual({ programmes: 4, buckets: 3, restarts: 0, cached: 0 });
+    // Asked again: the cache answers, nothing read.
+    const again = await client.call('scan', { texts: ['الأخبار'], at: AT });
+    expect(titles(again)).toEqual([['h:', 'g:نشرة الأخبار']]);
+    expect({ buckets: again.buckets, cached: again.cached }).toEqual({ buckets: 0, cached: 2 });
 
     // A busy UI holds the scan; idle again, it answers.
     await client.call('setBusy', { busy: true });
     let answered = false;
-    const held = client.call('scan', { query: 'film' }).then((r) => {
+    const held = client.call('scan', { texts: ['film'], at: AT }).then((r) => {
       answered = true;
       return r;
     });
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(answered).toBe(false);
     await client.call('setBusy', { busy: false });
-    expect((await held).matched).toBe(1);
+    expect(titles(await held)).toEqual([['h:', 'g:Film']]);
 
     // A refresh of h between two scans: the next scan reads its new generation.
     const gen = await beginEpgGeneration(db, 'h', 0);
     await putEpgBuckets(db, 'h', gen, [bucket('z', ['Late News', 'Morning News'])]);
     await commitEpgGeneration(db, 'h', gen, 2_000, { rank: 0 });
     db.close();
-    expect((await client.call('scan', { query: 'news' })).guides[0]).toEqual({ epgSrc: 'h', gen: 2, programmes: 2, matched: 2 });
+    const after = await client.call('scan', { texts: ['news'], at: AT });
+    expect(titles(after)).toEqual([['h:Late News,Morning News', 'g:Evening News']]);
+    expect(after.texts[0]!.guides[0]!.gen).toBe(2);
+    expect({ buckets: after.buckets, cached: after.cached }).toEqual({ buckets: 1, cached: 1 });
   }, 120_000);
 });

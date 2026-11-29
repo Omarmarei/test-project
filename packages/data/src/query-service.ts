@@ -47,6 +47,9 @@
  *   is found in its source's loaded segment (the key map's hashes), and only the chunks of the
  *   items found are read. `located` gives one live channel's place and item the same way (step
  *   68b1: a reminder's Watch plays it from its group).
+ * - `programmeMatches` puts the guide scan's matches (step 68c: the extras worker's, per guide
+ *   channel, in guide time) on the live channels each guide channel feeds now, in their own time
+ *   (`programmeMatches` below).
  * - `blocked` tells, for each URL, whether its host or a parent is on the signed config's blocklist
  *   (step 30b2, `blocklist.ts`): the list comes from the config worker's cached copy, read when
  *   first asked and again at `reloadConfig` (the app calls it after a config refresh).
@@ -82,6 +85,7 @@ import type { EpgBucketKey, EpgDeclaredChannels, EpgMeta, StoredEpgMatch } from 
 import { epgDeclared, getEpgMetas, readEpgBuckets, readEpgChannels, readEpgDeclared } from './epg-store';
 import { epgMappingKey, epgOverridesOf } from './epg-overrides';
 import type { RpcContext } from './rpc';
+import type { GuideScanFound } from './extras-service';
 import type { ByteTransport } from './bytes';
 import type { Blocklist } from './blocklist';
 import { cachedBlocklist } from './blocklist';
@@ -356,6 +360,34 @@ export interface LocatedChannel extends ItemRef {
   item: CatalogItem;
 }
 
+/** Matches `programmeMatches` gives per scan at most: the soonest. */
+export const PROGRAMME_MATCHES_MAX = 500;
+
+/** The guide scan's answers (step 68c), one per text: what each guide's generation gave. */
+export interface ProgrammeMatchesRequest {
+  scans: readonly { readonly guides: readonly GuideScanFound[] }[];
+  /** Epoch ms (default: now). */
+  at?: number;
+}
+
+/**
+ * A programme the guide scan found, on a live channel, in that channel's time (UTC epoch minutes
+ * after its tvg-shift and its guide's offset, as the grid shows it). A `Reminder`'s shape.
+ */
+export interface ProgrammeMatch {
+  key: ContentKey;
+  start: number;
+  end: number;
+  title: string;
+}
+
+export interface ProgrammeMatches {
+  /** By start, then key; at most `PROGRAMME_MATCHES_MAX`. */
+  matches: ProgrammeMatch[];
+  /** More matched: a guide's scan was capped, or this list was cut. */
+  capped: boolean;
+}
+
 /** `unlock`'s answer (step 38). */
 export interface UnlockAnswer {
   /** `ok`: the session is unlocked; `wrong`: not the PIN; `wait`: too many wrong ones, for `waitMs` more; `no-pin`: none is set. */
@@ -496,6 +528,7 @@ export class QueryService {
       itemsByKey: (req: KeyItemsRequest): Promise<CatalogItem[]> => this.itemsByKey(req),
       numbered: (req: NumberRequest): Promise<NumberedChannel | null> => this.numbered(req),
       located: (req: LocateRequest): Promise<LocatedChannel | null> => this.located(req),
+      programmeMatches: (req: ProgrammeMatchesRequest): Promise<ProgrammeMatches[]> => this.programmeMatches(req),
       profile: (): Promise<LoadedProfile | null> => this.profile(),
       editProfile: (edit: ProfileEdit): Promise<boolean> => this.editProfile(edit),
       blocked: (arg: { urls: string[] }): Promise<boolean[]> => this.blocked(arg.urls),
@@ -1166,6 +1199,62 @@ export class QueryService {
     const item = (await this.items([ref]))[0];
     // (Gone with an old generation; or a key's hash that only collides finds another channel.)
     return !item || item.key !== req.key ? null : { ...ref, item };
+  }
+
+  /**
+   * The guide scan's matches on live channels (step 68c). Each guide channel's matches go to the
+   * live channels it feeds now (the links: one guide per channel, as the grid and now/next take
+   * it), only when the link's generation is the one scanned (a refresh between the two workers
+   * leaves that guide out until both have it), moved by the channel's tvg-shift and its guide's
+   * offset. Left out: a programme ended by `at`, a channel gone from the catalog, and a locked one
+   * (as `itemsByKey` leaves them out). Per scan, by start then key, the `PROGRAMME_MATCHES_MAX`
+   * soonest. One pass over the links per call, and none when nothing matched.
+   */
+  async programmeMatches(req: ProgrammeMatchesRequest): Promise<ProgrammeMatches[]> {
+    await this.ensureLoaded();
+    const at = Math.floor((req.at ?? this.clock()) / 60_000);
+    // Per guide channel found, the live ones it feeds now (a guide scanned in another generation is
+    // left out below, when the answers are made).
+    const fed = new Map<string, Map<string, { key: ContentKey; shift: number }[]>>();
+    const loaded = (g: GuideScanFound): boolean => this.epgActive.some((a) => a.epgSrc === g.epgSrc && a.gen === g.gen);
+    for (const scan of req.scans) {
+      for (const g of scan.guides) {
+        const channels = fed.get(g.epgSrc) ?? new Map<string, { key: ContentKey; shift: number }[]>();
+        fed.set(g.epgSrc, channels);
+        for (const m of g.matches) if (!channels.has(m.channel)) channels.set(m.channel, []);
+      }
+    }
+    const gate = this.gate();
+    // (A link's generation is its guide's loaded one.)
+    this.epgLinks.forEach((link, key) => {
+      const feeds = fed.get(link.epgSrc)?.get(link.channel);
+      if (feeds === undefined) return;
+      const ref = this.refOfKey(key, 'live');
+      if (ref === null || (gate !== null && (gate.categoryLocked(ref.src, ref.kind, ref.catIdx) || gate.channelLocked(key)))) return;
+      feeds.push({ key, shift: this.shiftOf(link) });
+    });
+    return req.scans.map((scan) => {
+      const matches: ProgrammeMatch[] = [];
+      let capped = false;
+      for (const g of scan.guides) {
+        if (!loaded(g)) continue;
+        if (g.capped) capped = true;
+        const channels = fed.get(g.epgSrc)!;
+        for (const m of g.matches) {
+          for (const live of channels.get(m.channel)!) {
+            const end = m.end + live.shift;
+            if (end > at) matches.push({ key: live.key, start: m.start + live.shift, end, title: m.title });
+          }
+        }
+      }
+      // (A channel has one programme per start: a total order, which Chromium 68's unstable sort keeps.)
+      matches.sort((a, b) => a.start - b.start || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+      if (matches.length > PROGRAMME_MATCHES_MAX) {
+        matches.length = PROGRAMME_MATCHES_MAX;
+        capped = true;
+      }
+      return { matches, capped };
+    });
   }
 
   /** The profile's record of source `src` (`null`: no profile, or no such source). */

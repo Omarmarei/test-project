@@ -223,26 +223,60 @@ describe('the config in the test hook (step 30c1)', () => {
   });
 });
 
-describe('the guide scan in the test hook (step 62b)', () => {
-  it("scans through the engine and gives the counts only, no guide's id", async () => {
+describe('the guide scan in the test hook (steps 62b and 68c)', () => {
+  const match = (channel: string, start: number) => ({ channel, start, end: start + 30, title: `News ${start}` });
+  const live = { key: 'x:tv:live:1', start: 60, end: 90, title: 'News 60' };
+
+  it("scans one text through the engine and gives the counts only, no guide's id", async () => {
     const asked: unknown[] = [];
     const target: TestHookTarget = {};
     installTestHook(target, null, null, null, null, {
       scanGuides: (request) => {
         asked.push(request);
-        return Promise.resolve({ guides: [{ epgSrc: 'g', gen: 3, programmes: 10, matched: 2 }, { epgSrc: 'h', gen: 1, programmes: 5, matched: 1 }], programmes: 15, matched: 3, buckets: 4, restarts: 1 });
+        return Promise.resolve({
+          texts: [
+            {
+              text: 'news',
+              guides: [
+                { epgSrc: 'g', gen: 3, matches: [match('a', 0), match('b', 30)], capped: false },
+                { epgSrc: 'h', gen: 1, matches: [match('c', 0)], capped: true },
+              ],
+            },
+          ],
+          programmes: 15,
+          buckets: 4,
+          restarts: 1,
+          cached: 1,
+        });
+      },
+      guideMatches: () => Promise.reject(new Error('not asked')),
+    });
+    await expect(target.__LABLO_TEST__!.scanGuides('news')).resolves.toEqual({ guides: 2, programmes: 15, matched: 3, buckets: 4, restarts: 1, cached: 1 });
+    expect(asked).toEqual([{ texts: ['news'] }]);
+  });
+
+  it("gives one text's matches on live channels through the engine", async () => {
+    const asked: unknown[] = [];
+    const target: TestHookTarget = {};
+    installTestHook(target, null, null, null, null, {
+      scanGuides: () => Promise.reject(new Error('not asked')),
+      guideMatches: (request) => {
+        asked.push(request);
+        return Promise.resolve([{ matches: [live], capped: true }]);
       },
     });
-    await expect(target.__LABLO_TEST__!.scanGuides('news')).resolves.toEqual({ guides: 2, programmes: 15, matched: 3, buckets: 4, restarts: 1 });
-    expect(asked).toEqual([{ query: 'news' }]);
+    await expect(target.__LABLO_TEST__!.guideMatches('news')).resolves.toEqual({ matches: [live], capped: true });
+    expect(asked).toEqual([{ texts: ['news'] }]);
   });
 
   it("passes a failed scan's error on, and has none without an engine (the developer screens)", async () => {
     const target: TestHookTarget = {};
-    installTestHook(target, null, null, null, null, { scanGuides: () => Promise.reject(new Error('Extras worker failed: boom')) });
+    installTestHook(target, null, null, null, null, { scanGuides: () => Promise.reject(new Error('Extras worker failed: boom')), guideMatches: () => Promise.reject(new Error('Extras worker failed: bang')) });
     await expect(target.__LABLO_TEST__!.scanGuides('x')).rejects.toThrow('boom');
+    await expect(target.__LABLO_TEST__!.guideMatches('x')).rejects.toThrow('bang');
     const bare: TestHookTarget = {};
     installTestHook(bare);
     await expect(bare.__LABLO_TEST__!.scanGuides('x')).resolves.toBeNull();
+    await expect(bare.__LABLO_TEST__!.guideMatches('x')).resolves.toBeNull();
   });
 });

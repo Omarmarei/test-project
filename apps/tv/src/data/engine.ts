@@ -57,6 +57,7 @@
  *   starts it. It reads the guide stores read-only (the guide scan; step 68c) beside the refresh
  *   slot, hears every busy change, and reads `epg_meta` itself at each scan, so it needs no news
  *   of a refresh. One that dies is reported and replaced by a fresh one at the next call.
+ *   `guideMatches` (step 68c) chains its scan and the query worker's `programmeMatches`.
  * - **a full store** (step 39s1, storage-room.ts): a refresh makes its own room (the guides go;
  *   its ingest worker's `room` event makes the query worker reload). A profile save that fails for
  *   space deletes the guides in a short-lived ingest worker (`dropGuides`) and is tried once more.
@@ -142,6 +143,7 @@ import type {
   ExtrasClient,
   GuideScanRequest,
   GuideScanResult,
+  ProgrammeMatch,
 } from '@lablo/data/client';
 import {
   createBackupClient,
@@ -235,6 +237,16 @@ export interface DataEngineOptions {
 
 /** The engine's workers, as `onWorkerError` names them. */
 export type WorkerName = 'query' | 'ingest' | 'epg' | 'config' | 'pair' | 'backup' | 'telemetry' | 'extras';
+
+/** One text's programmes to come on live channels (`guideMatches`, step 68c). */
+export interface GuideTextMatches {
+  /** The text as asked. */
+  readonly text: string;
+  /** By start, then channel key; each a `Reminder`'s shape. */
+  readonly matches: ProgrammeMatch[];
+  /** More matched than `matches` holds. */
+  readonly capped: boolean;
+}
 
 /** A worker's uncaught error as its `Worker` hears it (Chromium gives no stack, and `error: null`). */
 export interface WorkerError {
@@ -798,8 +810,9 @@ export class DataEngine {
   }
 
   /**
-   * The extras worker's guide scan (step 62b's stand-in: counts; step 68c's matches): every guide's
-   * current generation, read in chunks, pausing while keys are pressed. Starts the worker if needed.
+   * The extras worker's guide scan (steps 62b and 68c): each text's matches per guide's current
+   * generation, in guide time, read in chunks (pausing while keys are pressed) or from its cache.
+   * Starts the worker if needed. Features want `guideMatches`, which puts them on live channels.
    */
   scanGuides(request: GuideScanRequest, cancel?: CancelToken): Promise<GuideScanResult> {
     try {
@@ -808,6 +821,19 @@ export class DataEngine {
     } catch (error) {
       return Promise.reject(error);
     }
+  }
+
+  /**
+   * The programmes still to come (or on air) whose titles hold every word of each text, on the
+   * live channels that show them (step 68c): the extras worker's scan, then the query worker puts
+   * each guide channel's matches on the live channels it feeds, in their own time, leaving out
+   * ended, gone and locked ones. One answer per text, in order; at most `SCAN_TEXTS_MAX` texts.
+   */
+  async guideMatches(request: GuideScanRequest, cancel?: CancelToken): Promise<GuideTextMatches[]> {
+    const at = request.at ?? (this.options.now ? this.options.now() : Date.now());
+    const scan = await this.scanGuides({ texts: request.texts, at }, cancel);
+    const found = await this.query.call('programmeMatches', { scans: scan.texts, at });
+    return scan.texts.map((t, i) => ({ text: t.text, matches: found[i]!.matches, capped: found[i]!.capped }));
   }
 
   blocked(urls: string[]): Promise<boolean[]> {

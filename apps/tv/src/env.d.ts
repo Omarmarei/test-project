@@ -60,19 +60,30 @@ interface Window {
     sendTelemetry(): Promise<{ readonly state: string; readonly [field: string]: unknown } | null>;
     /** An alert through the alert host (step 62a), resolving with its answer: a button's id, `timeout`, `closed` or `replaced` (`null`: no host). */
     alert(alert: LabloTestAlert): Promise<string | null>;
-    /** A guide scan through the extras worker (step 62b), resolving with its counts (`null`: no engine). */
-    scanGuides(query: string): Promise<LabloGuideScan | null>;
+    /** A guide scan of one text through the extras worker (steps 62b and 68c), resolving with its counts (`null`: no engine). */
+    scanGuides(text: string): Promise<LabloGuideScan | null>;
+    /** One text's programmes on live channels (step 68c), by start then channel (`null`: no engine). */
+    guideMatches(text: string): Promise<LabloGuideMatches | null>;
   };
 }
 
-/** A guide scan's counts (RELAY step 62b, `GuideScanView` in src/test-hook.ts): no guide's id. */
+/** A guide scan's counts (RELAY steps 62b and 68c, `GuideScanView` in src/test-hook.ts): no guide's id. */
 interface LabloGuideScan {
   /** Guides read whole. */
   readonly guides: number;
   readonly buckets: number;
   readonly programmes: number;
+  /** The text's matches kept, over every guide. */
   readonly matched: number;
   readonly restarts: number;
+  /** Guide passes answered from the cache. */
+  readonly cached: number;
+}
+
+/** One text's programmes on live channels (RELAY step 68c, `GuideMatchesView` in src/test-hook.ts): times in UTC epoch minutes, as the grid's. */
+interface LabloGuideMatches {
+  readonly matches: readonly { readonly key: string; readonly start: number; readonly end: number; readonly title: string }[];
+  readonly capped: boolean;
 }
 
 interface Window {
