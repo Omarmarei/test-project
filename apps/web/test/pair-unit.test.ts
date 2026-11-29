@@ -209,7 +209,7 @@ describe('the services', () => {
   });
 
   it('refuse on Vercel, where the fakes must never run', () => {
-    expect(() => createServices({ VERCEL: '1' })).toThrow('no production blob store or rate limiter yet (RELAY step 34)');
+    expect(() => createServices({ VERCEL: '1' })).toThrow('on Vercel the services need R2_ACCOUNT_ID');
   });
 
   it('are made once per process', () => {
