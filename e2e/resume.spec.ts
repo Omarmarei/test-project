@@ -114,6 +114,9 @@ test('a relaunch plays the last channel the query worker gives, finds its row, z
   await expect(player).toHaveAttribute('data-playing', '3');
   await expect(player).toHaveAttribute('data-target', '3');
 
+  // Only the last channel's stream so far: the live list under the player previewed nothing while its check ran (step 67b).
+  expect(streams.filter((s) => s.indexOf('/111.') === -1)).toEqual([]);
+
   // Back lands on its row, in that category.
   await remote.press('BACK');
   await remote.expectFocus('live/channels/3');

@@ -203,6 +203,8 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
         await test.step('the list keeps its channels through a refresh where the panel renumbered every stream', async () => {
           const before = m.requests.filter((url) => url.indexOf('action=get_live_streams') !== -1).length;
           const guidesBefore = m.requests.filter((url) => url.indexOf('/xmltv.php') !== -1).length;
+          // On the rail meanwhile: no preview of the list's row (step 67b) asks for a stream the panel stops serving.
+          await remote.go('LEFT', 'live/rail/1');
           m.app.mockState.catalog = renumbered(catalog, 1000);
           await page.clock.fastForward('12:30:00');
           await expect.poll(() => m.requests.filter((url) => url.indexOf('action=get_live_streams') !== -1).length, { timeout: 20_000 }).toBe(before + 1);
@@ -218,6 +220,7 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
             ['2', ordered[2]!.name],
           ]);
           // The list plays the renumbered streams.
+          await remote.go('RIGHT', 'live/channels/0');
           await remote.press('OK');
           await remote.press('DIGIT_2');
           await expect(player).toHaveAttribute('data-playing', '1', { timeout: 5_000 });

@@ -17,7 +17,8 @@ import type { Page } from '@playwright/test';
  *   (`translate="no"`: names, programmes) and typed text may be;
  * - the first other element that draws a box (a background, a border, a background image) or
  *   clips is the text's box: every line must lie inside it (the border box; the padding box when
- *   it clips). That is the finding.
+ *   it clips). That is the finding. A box that holds the app's own words (a badge) must also lie
+ *   inside the first ancestor that clips it, where any of it shows (step 67b).
  * A line is its line box (the line height around the glyphs' middle): a font's glyph box is
  * taller than a tight line (Noto Sans: 1.36 em; a title's line is 1.19 em), and the glyphs drawn
  * stay inside the line. Lines more than `TOLERANCE` px out count (sub-pixel layout). A colour
@@ -131,6 +132,25 @@ export function misfits(page: Page, root = 'body'): Promise<Misfit[]> {
           const worst = Math.max(0, ...lines.map((line) => out(line, box, true, true)));
           // Out of a box that doesn't clip, but cut off where nobody sees it (a name pushed away for a screen reader): not a misfit.
           if (worst > tolerance && (clips || seen(lines, el.parentElement))) found.push({ text: text.slice(0, 60), box: name(el), by: Math.ceil(worst), how: clips ? 'clipped' : 'spills' });
+          else if (own && !clips) boxCut(outer(el), el, text);
+          return;
+        }
+      };
+      /**
+       * A painted box that holds the app's own words (a badge), cut by the first ancestor that
+       * clips it: the words are cut with it (step 67b: the live list's narrow rows cut "Catch-up",
+       * whose text fits its badge). A box wholly out of sight (a row past a list's end) is not cut.
+       */
+      const boxCut = (box: Box, from: Element, text: string): void => {
+        for (let el: Element | null = from.parentElement; el !== null && el !== document.body; el = el.parentElement) {
+          const style = getComputedStyle(el);
+          const across = style.overflowX !== 'visible';
+          const down = style.overflowY !== 'visible';
+          if (!across && !down) continue;
+          const clip = inner(el, style);
+          const past = out(box, clip, across, down);
+          const showing = Math.min(box.r, clip.r) > Math.max(box.l, clip.l) && Math.min(box.b, clip.b) > Math.max(box.t, clip.t);
+          if (past > tolerance && showing) found.push({ text: text.slice(0, 60), box: name(el), by: Math.ceil(past), how: 'cut' });
           return;
         }
       };

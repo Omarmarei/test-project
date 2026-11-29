@@ -10,6 +10,7 @@ import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
+import { colours } from './colours';
 import { doc, startConfigServer } from './config-server';
 import { programmes } from '../apps/mock-provider/src/epg';
 import { guideOf, ordered } from './live-rows';
@@ -74,6 +75,11 @@ import { misfits } from './text-fit';
  *
  * The setup funnel (RELAY step 63a): the first play to its first frame sends `first_play` once,
  * with nothing of the source; a zap sends none, and Lablo's test stream counts as no play.
+ *
+ * The live list's preview (RELAY step 67b), in English and Arabic: resting on "Lablo Test 1 SMPTE"
+ * plays it in the box at the list's inline end, its picture moving, the screen's background
+ * around the box (the hole); OK opens the player full screen (one play: previews don't count) and
+ * Back brings the preview again.
  */
 const MEDIA_DIR = path.resolve(import.meta.dirname, '../.cache/media');
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
@@ -465,26 +471,6 @@ test("the first play to its first frame sends the funnel's first play, once; a z
   }
 });
 
-/** The screen's colour (r, g, b) at each point, from a screenshot the page decodes itself. */
-async function colours(page: Page, points: ReadonlyArray<readonly [number, number]>): Promise<number[][]> {
-  const png = (await page.screenshot({ animations: 'disabled' })).toString('base64');
-  return page.evaluate(
-    async ({ png, points }) => {
-      const img = new Image();
-      img.src = `data:image/png;base64,${png}`;
-      await img.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = img.width;
-      canvas.height = img.height;
-      const ctx = canvas.getContext('2d');
-      if (ctx === null) return [];
-      ctx.drawImage(img, 0, 0);
-      return points.map(([x, y]) => Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3)));
-    },
-    { png, points },
-  );
-}
-
 /** Black: the side bars. The SMPTE HD bars' edges are 40% grey. */
 const dark = (rgb: number[]): boolean => rgb.every((v) => v < 24);
 
@@ -523,6 +509,47 @@ test('the picture in 4:3 on a real live channel: the 16:9 bars squeezed into the
   await remote.expectFocus('live/channels/0');
   expect(errors).toEqual([]);
 });
+
+/** The screen's background (`--color-bg`, #0b0f14), around the preview's box. */
+const BG = [11, 15, 20];
+
+for (const [locale, lang] of [
+  ['en-US', 'en'],
+  ['ar-SA', 'ar'],
+] as const) {
+  test(`the live list's preview plays a real picture in its box, the screen's background around it (step 67b), in ${lang}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await remote.expectFocus('live/channels/0');
+    const column = page.getByTestId('live-preview');
+    await expect(column).toHaveAttribute('data-previews', '1', { timeout: 5_000 });
+    await expect(column).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await expectMoving(page);
+    // The SMPTE bars in the box (x 1184, or 96 in Arabic; y 134; 640x360); the background beside it and under the column's lines.
+    const x = lang === 'ar' ? 96 : 1184;
+    expect((await colours(page, [[x + 160, 200], [x + 480, 200], [x + 320, 300]])).map(dark)).toEqual([false, false, false]);
+    const gap = lang === 'ar' ? 96 + 640 + 16 : 1184 - 16;
+    expect(await colours(page, [[gap, 300], [x + 320, 1000]])).toEqual([BG, BG]);
+    await page.screenshot({ path: path.join(SHOTS, `live-preview-media-${lang}.png`), animations: 'disabled' });
+    // OK: the player full screen, the picture edge to edge; previews aren't plays.
+    await remote.press('OK');
+    const player = page.getByTestId('player');
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await expect(player).toHaveAttribute('data-plays', '1');
+    await expect(page.locator('html')).toHaveAttribute('data-preview', 'off');
+    await expectMoving(page);
+    expect((await colours(page, [[24, 200], [1896, 200]])).map(dark)).toEqual([false, false]);
+    // Back: the preview again, in the box.
+    await remote.press('BACK');
+    await remote.expectFocus('live/channels/0');
+    await expect(column).toHaveAttribute('data-previews', '2', { timeout: 5_000 });
+    await expect(column).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    expect((await colours(page, [[x + 160, 200]])).map(dark)).toEqual([false]);
+    expect(errors).toEqual([]);
+  });
+}
 
 /** The `<video>`'s no-picture limit (`NO_PICTURE_MS` in packages/player/src/html5-engine.ts). */
 const NO_PICTURE_MS = 5000;

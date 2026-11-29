@@ -30,7 +30,7 @@ import { GateApp } from './gate/GateApp';
 import { createGate, noticesShownOf, refusalFor } from './gate/gate-state';
 import { LiveApp } from './live/LiveApp';
 import type { Live } from './live/live-state';
-import { createLive } from './live/live-state';
+import { createLive, previewBox } from './live/live-state';
 import type { Guide } from './guide/guide-state';
 import { createGuide, guideFromPlayer } from './guide/guide-state';
 import { createFavouriteMenu } from './player/favourite-menu';
@@ -60,7 +60,7 @@ import { createPlayerMemory, railRefOf } from './player/player-memory';
 import { playTuning } from './player/play-tuning';
 import type { Player } from './player/player-state';
 import { createPlayer } from './player/player-state';
-import { createStage, setPlayerChrome } from './player/stage';
+import { createStage, setPlayerChrome, setPreviewChrome } from './player/stage';
 import { createOnboarding } from './onboarding/onboarding-state';
 import type { LifecycleSource } from './parental/parental';
 import { createParental } from './parental/parental';
@@ -477,6 +477,24 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // the Samsung TV).
   const resumeCheck = resume === null ? null : dataEngine().itemsByKey({ keys: [resume.item.key], kind: 'live', sources: [resume.item.src], limit: 1 });
   let player: Player | null = null;
+  /** The live list's preview box (step 67b) in the language on show, under the storage line when it shows. */
+  const boxNow = (full: boolean) => previewBox(document.documentElement.dir === 'rtl', full);
+  // The last channel's start goes first (step 20c1): a preview asked before its check settles waits for it.
+  let resuming = resumeCheck !== null;
+  let heldPreview: number | null = null;
+  /** The live list's preview (step 67b): its row plays in the box, or ends (`null`); none while the gate stops the app. */
+  const previewRow = (index: number | null): void => {
+    if (resuming) heldPreview = index;
+    else if (index === null) player?.endPreview();
+    else if (!gateStopped) player?.preview(index, boxNow(storage.full.peek()));
+  };
+  /** The last channel's check settled: a preview asked meanwhile plays now, unless the last channel did. */
+  const resumed = (): void => {
+    resuming = false;
+    const held = heldPreview;
+    heldPreview = null;
+    if (held !== null) previewRow(held);
+  };
   /** The player: made further down, before any key reaches the live screen (Settings › "Player" uses it, step 38d3). */
   const livePlayer = (): Player => player!;
   /** The language on show: onboarding's, or the one Settings › "Language" switched to (`null`: the TV's). */
@@ -517,6 +535,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     lockEntry: () => lockEntry(),
     // The red key on a channel of the list (step 39b).
     favourite: (item) => favourite(item),
+    // The focused channel in the box beside the list (step 67b).
+    preview: previewRow,
   });
   // The red key's favourites panel over the list (step 39b): the info bar's panel, on the live screen.
   const listFavourites = createFavouriteMenu({
@@ -836,6 +856,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     list: live.list,
     player: watchedPlayer,
     chrome: (on) => setPlayerChrome(document, on),
+    // The live list's preview (step 67b): the page's hole around its box.
+    previewChrome: (on) => setPreviewChrome(document, on),
     // Back from the player: the list on the channel that played, and the guide when the player opened from it.
     closed: (index) => {
       live.focusRow(index);
@@ -897,14 +919,24 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // The channel watched last plays once the query worker gives it (step 38b): a locked one, or one
   // gone from the catalog, doesn't play; nor does it once the user has moved on.
   if (resume !== null && resumeCheck !== null) {
-    const resumed = player;
+    const last = player;
     resumeCheck.then(
         (found) => {
-          if (found.length > 0 && live.nav.top === live.home) resumed.resume({ item: resume.item, number: resume.number }, resume.index);
+          if (found.length > 0 && live.nav.top === live.home) last.resume({ item: resume.item, number: resume.number }, resume.index);
+          resumed();
         },
-        (error: unknown) => console.warn('The last channel could not be checked', error),
+        (error: unknown) => {
+          console.warn('The last channel could not be checked', error);
+          resumed();
+        },
       );
   }
+  // The storage line came or went (step 39s1): the preview's box moves with the list.
+  const previewed = player;
+  storage.full.subscribe((full) => {
+    const at = previewed.previewing.peek();
+    if (at !== -1) previewed.preview(at, boxNow(full));
+  });
   showFocus(live.nav);
   paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} />, into);
   paint();
@@ -930,6 +962,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   gated = {
     stop: () => {
       player?.close();
+      // The live list's preview too (step 67b): nothing plays under the gate.
+      player?.endPreview();
       refreshes?.dispose();
       refreshes = null;
       backup.stop();

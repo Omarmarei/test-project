@@ -45,6 +45,11 @@ test.afterAll(async () => {
   await app.close();
 });
 
+/** The stage's `<video>`'s top, as the engine placed it for the preview's box (step 67b; `null`: no video made yet). */
+function videoTop(page: Page): Promise<string | null> {
+  return page.evaluate(() => (document.querySelector('#stage video') as HTMLVideoElement | null)?.style.top ?? null);
+}
+
 async function text(locator: Locator): Promise<string> {
   return stripIsolates((await locator.textContent()) ?? '');
 }
@@ -128,6 +133,10 @@ for (const { locale, tag } of [
       // The rail and the list keep every row under it.
       expect((await rows(page)).length).toBe(drawn);
       await expectInSafeArea(page.getByTestId(`channels`).locator('.z-vlist__item').last());
+      // The preview's box under the line (step 67b): the column and the stage's <video>, 36 px lower.
+      await expect(page.getByTestId('live-preview')).toHaveAttribute('data-on', 'true');
+      expect((await page.getByTestId('live-screen').boundingBox())!.y).toBe(170);
+      await expect.poll(() => videoTop(page)).toBe('170px');
       await page.screenshot({ path: path.join(SHOTS, `storage-full-${tag}.png`) });
     });
 
@@ -148,10 +157,17 @@ for (const { locale, tag } of [
     });
 
     await test.step('room again: the refresh 2 h later goes through, and the line goes', async () => {
+      // On the list again: its preview under the line.
+      await remote.go('DOWN', 'live/channels/0');
+      await expect(page.getByTestId('live-preview')).toHaveAttribute('data-on', 'true');
+      await expect.poll(() => videoTop(page)).toBe('170px');
       await store!.room();
       await page.clock.fastForward('02:01:00');
       await expect(line).toHaveCount(0, { timeout: 30_000 });
       await settled(live, 30_000);
+      // The box moved up with the list, the picture with it (step 67b).
+      expect((await page.getByTestId('live-screen').boundingBox())!.y).toBe(134);
+      await expect.poll(() => videoTop(page)).toBe('134px');
     });
     expect(errors).toEqual([]);
   });

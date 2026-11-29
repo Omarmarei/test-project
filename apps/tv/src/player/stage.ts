@@ -21,3 +21,12 @@ export function createStage(doc: Document): HTMLElement {
 export function setPlayerChrome(doc: Document, on: boolean): void {
   doc.documentElement.setAttribute('data-player', on ? 'on' : 'off');
 }
+
+/**
+ * The live list's preview (RELAY step 67b) on or off. `html[data-preview='on']` shows the stage
+ * and makes `html` and `body` transparent, as the player does; the live screen paints its own
+ * background around the box (`.live__screen.is-on`), so only the box shows the picture.
+ */
+export function setPreviewChrome(doc: Document, on: boolean): void {
+  doc.documentElement.setAttribute('data-preview', on ? 'on' : 'off');
+}

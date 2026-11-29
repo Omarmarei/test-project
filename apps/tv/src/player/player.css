@@ -24,12 +24,16 @@
   z-index: 1;
 }
 
+/* The live list's preview (step 67b) too: the live screen paints the background around its box. */
 html[data-player='on'],
-html[data-player='on'] body {
+html[data-player='on'] body,
+html[data-preview='on'],
+html[data-preview='on'] body {
   background: transparent;
 }
 
-html[data-player='on'] .player-stage {
+html[data-player='on'] .player-stage,
+html[data-preview='on'] .player-stage {
   visibility: visible;
 }
 

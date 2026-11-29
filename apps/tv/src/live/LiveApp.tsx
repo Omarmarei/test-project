@@ -75,7 +75,7 @@ function line(i18n: AppI18n, programme: EpgNowNext['now'], clock: number, withPr
   return { title: programme.title, time: i18n.time(new Date(start)), progress };
 }
 
-function ChannelRow({ live, i18n, index, row, item }: { live: Live; i18n: AppI18n; index: number; row: LiveRow | null; item: ItemBinding }) {
+function ChannelRow({ live, i18n, index, row, item, narrow }: { live: Live; i18n: AppI18n; index: number; row: LiveRow | null; item: ItemBinding; narrow: boolean }) {
   const { t } = i18n;
   if (row === null) return <ListRow name="" {...item} testId={`row-${index}`} />;
   const guide = live.guide(row.item.key);
@@ -84,7 +84,8 @@ function ChannelRow({ live, i18n, index, row, item }: { live: Live; i18n: AppI18
   if (row.item.catchup !== null) badges.push(<Badge key="catchup" label={t('badge.catchUp')} />);
   if (row.item.radio) badges.push(<Badge key="radio" label={t('badge.radio')} />);
   const now = guide === undefined ? undefined : line(i18n, guide.now, clock, true);
-  const next = guide === undefined ? undefined : line(i18n, guide.next, clock, false);
+  // Beside the preview (step 67b) the row has no room for its next column: the preview's column shows the focused channel's.
+  const next = guide === undefined || narrow ? undefined : line(i18n, guide.next, clock, false);
   return (
     <ListRow
       number={row.number}
@@ -97,6 +98,61 @@ function ChannelRow({ live, i18n, index, row, item }: { live: Live; i18n: AppI18
       {...item}
       testId={`row-${index}`}
     />
+  );
+}
+
+/**
+ * The preview's column (RELAY step 67b), at the body's inline end: the box the focused channel
+ * plays in (a panel until it does; then a hole in the screen's background, `is-on`, over the
+ * player's stage), and under it the list's focused channel: its name, the programme on now and
+ * the next one. A preview that fails says so in the box; OK opens the player as ever.
+ */
+function PreviewColumn({ live, i18n, player, at }: { live: Live; i18n: AppI18n; player: Player; at: number }) {
+  const { t } = i18n;
+  const on = player.previewing.value !== -1;
+  const state = player.status.value.state;
+  const failed = on && state === 'failed';
+  const row = live.row(at);
+  const guide = row === null ? undefined : live.guide(row.item.key);
+  const clock = live.clock.value;
+  const now = guide === undefined ? undefined : line(i18n, guide.now, clock, false);
+  const next = guide === undefined ? undefined : line(i18n, guide.next, clock, false);
+  return (
+    <aside class="live__preview" data-testid="live-preview" data-on={on ? 'true' : 'false'} data-state={on ? state : 'idle'} data-previews={player.previews.value}>
+      <div class={on ? 'live__screen is-on' : 'live__screen'} data-testid="live-screen">
+        {failed && (
+          <p class="live__screen-failed" role="status" data-testid="live-preview-failed">
+            {t('live.previewFailed')}
+          </p>
+        )}
+      </div>
+      {row !== null && (
+        <div class="live__info" data-testid="live-preview-info">
+          <p class="live__info-name" dir="auto" translate={false}>
+            {row.item.name}
+          </p>
+          {now !== undefined && (
+            <p class="live__info-line" data-testid="live-preview-now">
+              <span class="live__info-time">{now.time}</span>
+              <span class="live__info-title" dir="auto" translate={false}>
+                {now.title}
+              </span>
+            </p>
+          )}
+          {next !== undefined && (
+            <p class="live__info-line live__info-next" data-testid="live-preview-next">
+              <span class="live__info-time">
+                {t('guide.next')}
+                {next.time !== undefined && ` · ${next.time}`}
+              </span>
+              <span class="live__info-title" dir="auto" translate={false}>
+                {next.title}
+              </span>
+            </p>
+          )}
+        </div>
+      )}
+    </aside>
   );
 }
 
@@ -286,8 +342,9 @@ function LiveScreen({
             gap={LIVE.rowGap}
             class="live__channels"
             testId="channels"
-            renderItem={(i, item) => <ChannelRow live={live} i18n={i18n} index={i} row={live.row(i)} item={item} />}
+            renderItem={(i, item) => <ChannelRow live={live} i18n={i18n} index={i} row={live.row(i)} item={item} narrow={player !== null} />}
           />
+          {player !== null && <PreviewColumn live={live} i18n={i18n} player={player} at={live.home.position('channels').index} />}
         </div>
       )}
 

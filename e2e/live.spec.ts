@@ -53,14 +53,14 @@ interface Layout {
 function layout(page: Page): Promise<Layout> {
   return page.evaluate((safe) => {
     const name = (el: Element): string => `${el.className}: ${(el.textContent ?? '').slice(0, 40)}`;
-    const boxes = '.z-chip, .z-row, .live__title, .live__meta, .live__clock, .z-button';
+    const boxes = '.z-chip, .z-row, .live__title, .live__meta, .live__clock, .z-button, .live__preview, .live__screen';
     const outside: string[] = [];
     for (const el of Array.from(document.querySelectorAll(boxes))) {
       const r = el.getBoundingClientRect();
       if (r.left < safe.left || r.top < safe.top || r.right > safe.right + 0.5 || r.bottom > safe.bottom + 0.5) outside.push(name(el));
     }
     // tools/engines/src/live.ts measures the same boxes and labels in Chromium 68.
-    const labels = '.live__title, .live__clock, .z-chip__label:not([translate="no"]), .z-row__next-head';
+    const labels = '.live__title, .live__clock, .z-chip__label:not([translate="no"]), .live__info-time';
     const cut = Array.from(document.querySelectorAll(labels))
       .filter((el) => el.scrollWidth > el.clientWidth + 1)
       .map(name);
@@ -97,7 +97,11 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(SHOTS, `live-${name}.png`), animations: 'disabled' });
 }
 
-/** Checks the rows on show against the mock: numbers, names, and now/next from its guide. */
+/**
+ * Checks the rows on show against the mock: numbers, names, and now from its guide. Beside the
+ * preview (step 67b) the rows have no next column: the column under the box shows the focused
+ * row's channel, its now and next.
+ */
 async function checkRows(page: Page, root: Locator, from: number, placeholder: string): Promise<void> {
   await settled(root);
   const before = Date.now();
@@ -114,9 +118,16 @@ async function checkRows(page: Page, root: Locator, from: number, placeholder: s
       expect(row.now, channel.name).toBe(placeholder);
     } else {
       expect(titles, channel.name).toContain(row.nowTitle);
-      expect(row.next, channel.name).not.toBeNull();
     }
+    expect(row.next, channel.name).toBeNull();
   }
+  const shown = drawn.find((r) => r.state === 'focused' || r.state === 'memory');
+  if (shown === undefined) return;
+  const channel = ordered[shown.index]!;
+  const column = page.getByTestId('live-preview-info');
+  await expect(column.locator('.live__info-name')).toHaveText(channel.name);
+  if (nowTitles(channel, before - 60_000, after).length > 0) await expect(column.getByTestId('live-preview-next').locator('.live__info-title')).toHaveText(/\S/);
+  else await expect(column.getByTestId('live-preview-next')).toHaveCount(0);
 }
 
 test.describe('the live screen by keys (pnpm dev, after onboarding)', () => {
