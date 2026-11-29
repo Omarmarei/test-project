@@ -1618,9 +1618,33 @@ describe('Home (RELAY step 68e2): "Coming up for you"', () => {
     // (A dispose forgets the shelves.)
     expect(t.titles()).toEqual([]);
     const calls = engine.liveCalls.length;
-    t.list.value = [];
+    t.list.value = [rem('s1', 1, 45, 'After')];
     await flush();
     expect(engine.liveCalls).toHaveLength(calls);
+  });
+
+  it('drops a read of an empty Home that closed or was disposed meanwhile', async () => {
+    const engine = new FakeEngine();
+    engine.known[A.key] = A;
+    const t = await setup({ engine, reminders: [], left: [] });
+    expect(t.home.status.value).toBe('empty');
+    engine.hold.add('live');
+    t.list.value = [rem('s1', 1, 30, 'First')];
+    await flush();
+    await t.press('BACK');
+    engine.held.live[0]!.resolve([A]);
+    await flush();
+    expect(t.home.programme(0)).toBeNull();
+    const other = new FakeEngine();
+    other.known[A.key] = A;
+    const u = await setup({ engine: other, reminders: [], left: [] });
+    other.hold.add('live');
+    u.list.value = [rem('s1', 1, 30, 'First')];
+    await flush();
+    u.home.dispose();
+    other.held.live[0]!.resolve([A]);
+    await flush();
+    expect(u.home.programme(0)).toBeNull();
   });
 
   it('drops a read whose Home closed, and logs one that failed', async () => {

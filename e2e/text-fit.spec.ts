@@ -268,6 +268,14 @@ for (const { locale, tag } of [
         const home = page.getByTestId('home-screen');
         await settled(home);
         await expect(page.getByTestId('home-coming-1').locator('.home__programme-channel')).toHaveText('Lablo Radio Test');
+        // The channel's name on one line, as wide as the caption's text.
+        const name = await page.getByTestId('home-coming-1').evaluate((tile) => {
+          const own = tile.querySelector('.home__programme-channel')!;
+          const box = own.getBoundingClientRect();
+          const title = tile.querySelector('.z-tile__title')!.getBoundingClientRect();
+          return { left: Math.round(box.left - title.left), right: Math.round(box.right - title.right), lines: Math.round(box.height / parseFloat(getComputedStyle(own).lineHeight)) };
+        });
+        expect(name).toEqual({ left: 0, right: 0, lines: 1 });
         await look('home-coming');
         await moved('OK', /^home-programme\//);
         await expect(page.getByTestId('programme-remind')).toBeVisible();
