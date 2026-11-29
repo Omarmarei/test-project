@@ -1274,6 +1274,73 @@ describe('PlayerController: the preview box (RELAY step 67a)', () => {
     expect(r.engine.placing).toEqual(['rect 1184,214,640,360']);
     expect(r.player.preview).toEqual(BOX);
   });
+
+  it("keeps fifty random preview moves in order (RELAY step 67d1): one connection, close before open, nothing loads or plays after a stop", async () => {
+    let seed = 20261129;
+    // The generator's high bits (its low ones cycle).
+    const random = (n: number): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return Math.floor(seed / 65536) % n;
+    };
+    const r = rig(() => ({ loadMs: 50 * random(4), frameMs: 300 + 50 * random(6) }));
+    // A slow close (AVPlay's), and an engine whose old load's events still arrive.
+    r.engine.stopMs = 300;
+    r.engine.leaky = true;
+    /** The stream that may show a picture (`null`: none, after a stop). */
+    let wanted: string | null = null;
+    let shown = 0;
+    r.player.subscribe((s) => {
+      if (s.state !== 'playing') return;
+      expect(s.key).toBe(wanted);
+      shown += 1;
+    });
+    /** The engine's loads when the last stop came (`null`: a play came since). */
+    let stoppedAt: number | null = null;
+    const play = (box: typeof BOX | null): void => {
+      if (stoppedAt !== null) expect(r.engine.loads).toHaveLength(stoppedAt);
+      stoppedAt = null;
+      r.player.setPreview(box);
+      const req = live(1 + random(6));
+      wanted = req.key;
+      void r.player.play(req);
+    };
+    const stop = (): void => {
+      // The live list's move: the box goes, then the stream stops.
+      r.player.setPreview(null);
+      void r.player.stop();
+      wanted = null;
+      stoppedAt = r.engine.loads.length;
+    };
+    let stops = 0;
+    for (let i = 0; i < 50; i++) {
+      const roll = random(6);
+      if (wanted === null || roll === 0) play(BOX);
+      else if (roll === 1 || roll === 2) {
+        stop();
+        stops += 1;
+      }
+      // OK takes the preview's stream over: only the box goes.
+      else if (roll === 3) r.player.setPreview(null);
+      // Back keeps the player's stream: only the box comes.
+      else if (roll === 4) r.player.setPreview(BOX);
+      // The player's own play (OK on another row, a zap): on the whole screen.
+      else play(null);
+      await r.clock.advance(50 * random(14));
+    }
+    stop();
+    await r.clock.advance(10_000);
+    // The walk played pictures and stopped them, many times.
+    expect(stops).toBeGreaterThan(5);
+    expect(shown).toBeGreaterThan(5);
+    // The last stop closed the provider's connection; nothing opened after it.
+    expect(r.engine.loads).toHaveLength(stoppedAt!);
+    expect(r.engine.open).toBe(0);
+    expect(r.player.status.state).toBe('idle');
+    expectCloseBeforeOpen(r.engine);
+    const tokens = r.engine.loads.map((l) => l.token);
+    expect(tokens.slice().sort((a, b) => a - b)).toEqual(tokens);
+    expect(r.engine.rect).toBe('full');
+  });
 });
 
 describe('PlayerController: the position and seeking (RELAY step 25d)', () => {

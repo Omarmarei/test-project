@@ -1062,6 +1062,43 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - Rapid moves through the list open no stream for each channel passed.
     - The provider's single connection is respected (close before open).
     - **Done when:** standard done.
+    - **Refined in leg 193 (before building):**
+      - **What the code already does:**
+        - The list's 600 ms wait starts again on every move, and only on a row that has been read (a chunk that comes in later starts it then).
+        - A move ends a preview at once (`preview(null)`), so the next row's stream opens at least 600 ms after the last one stopped.
+        - The app has one controller, and its `open` awaits the engine's `stop()` before any `load` (controller.test's "fifty random zaps" pins it).
+        - player-state's tests pin "ends one row before it plays another", the take-over (no play) and Back's keep (no stop).
+        - The mock refuses a live `.ts` over the account's `max_connections` (`hold`, released when the response closes).
+      - **Split:** 67d1 is the tests at scale. 67d2 is the resting preview's end: a change of behaviour with a line in the box, carried as an open call since leg 190.
+      - **Open calls decided (reversible):**
+        - **A preview keeps the whole retry ladder.** Its opens are one at a time (close before open), and a real dead stream fails fast (404 and 403 are definitive). A slow start on the Samsung needed the ladder (39s7), and OK's take-over keeps the same stream. Look again with 67e's numbers from the TVs.
+        - **Previews still report `play_result`** (no protocol change): nothing in the scale tests depends on it.
+        - **A preview left resting:** 67d2.
+    - [ ] 67d1. **The preview at scale: the tests.**
+      - **Unit (live-state):** a seeded walk of 300 keys over the 1,205-row list (DOWN, UP, CH+/CH−, the rail and back), with gaps around the wait (599, 600 and 601 ms among them). The asks must be exactly the rests of 600 ms or more on a channel row (an oracle built from the focus's segments), each at its wait's end, each ended (`null`) before the next.
+      - **Unit (controller):** a preview's calls at random times (the box, a play, no box and a stop, the player's own play, a kept box), with a slow stop and a leaky engine: close before open, and nothing loads after a stop until the next play.
+      - **e2e** (`e2e/live-preview-scale.spec.ts`, en and ar):
+        - the setup: a big catalog (5,000 channels), the account at `max_connections: 1`, endless live `.ts`;
+        - the keys: bursts of DOWN and CH− (rows not yet read), DOWNs paced inside the wait, OK (the take-over), Back (kept), the rail;
+        - the checks: the mock's stream requests, in order, are only the rested rows' streams (none for a channel passed); no request is refused over the limit; the connection is free once the rail ends the preview.
+      - **Done when:** standard done.
+      - **Built in leg 193 (tests only, no app code changed):**
+        - **live-state.test.ts, "the preview at scale":**
+          - The seeded walk. Chunk reads are held and come in halfway through rests of 120 ms or more. The oracle starts each wait when the row is read. The walk crosses 120+ rows within the wait and asks 30+ previews.
+          - A row reached by 70 CH− before its chunk is in waits from when the chunk comes in. New rows coming in while it plays (another source's row read) restart nothing. A row left for the rail before its chunk came starts nothing.
+        - **controller.test.ts:** fifty random preview moves (stop 300 ms, a leaky engine): close before open, no load or picture after a stop, the connection closed at the end.
+        - **e2e/live-preview-scale.spec.ts** (en and ar, about 15 s each):
+          - the mock: `max_connections: 1` and endless `PlaceholderMedia`;
+          - the keys: 20 DOWNs, 12 CH−, 8 DOWNs 300 ms apart, OK, Back, one more rest, then the rail at once;
+          - the checks: the request runs equal the 5 rested streams; the `.ts` connections never overlap and all close; no refusal; the `<video>` has no stream for 2 s behind the rail; nothing is asked after.
+        - **Found:** desktop Chromium holds a live `.ts` for about 250 ms (it can't play TS), then the ladder goes to HLS, whose short requests the mock doesn't count against the limit. Real panels may count an HLS session for a while after its last segment: a provider question for 67e and real providers.
+        - **Mutation** (`artifacts/mutate67d1.py`, list `artifacts/mutate67d1-list.md` written before the run): unit 8/9, then 9/9; e2e 3/4, then 4/4 (each survivor got a test, above).
+    - [ ] 67d2. **A preview left resting** (refine first). Leg 193's proposal:
+      - A preview, or a stream kept after Back, ends after the "Still watching?" hours with no key (Settings › Player; "Never": it never ends). There is no prompt.
+      - The box goes back to a panel with a line, and the next key starts the focused channel's wait again.
+      - It frees the provider's connection and lets the screensaver back (the controller allows it once idle).
+      - Today "Still watching?" counts only while the player's screen is open (`watch-guard.ts`), and every key reaches `live.activity()` and `player.activity()`.
+      - **Done when:** standard done, with text-fit for the line.
   - [ ] 67e. **[needs TV]** The box's place and size, black flashes, the 4:3 mode, and moving fast, on both TVs.
     - **Done when:** results.md has the rows and screenshots.
 
