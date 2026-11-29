@@ -151,8 +151,13 @@ for (const { locale, tag } of [
       await remote.go('OK', 'live/channels/0');
       await settled(live);
       expect((await rows(page)).map((r) => stripIsolates(r.name))).toEqual([ADULT.name]);
+      // An adult channel never previews (step 67c), unlocked too: nothing asks for its stream before OK.
+      const resting = streamAsks();
+      await page.waitForTimeout(1_500);
+      expect(streamAsks()).toBe(resting);
+      await expect(page.getByTestId('live-preview')).toHaveAttribute('data-on', 'false');
       await remote.go('OK', 'player/actions/0');
-      await expect.poll(streamAsks).toBeGreaterThan(0);
+      await expect.poll(streamAsks).toBeGreaterThan(resting);
       // (The dev server's mock streams don't play in this browser: the player keeps opening, and a
       // hidden app's opening stream is opened again when it shows, unless the pad holds it.)
       await setHidden(page, true);

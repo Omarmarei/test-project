@@ -20,12 +20,18 @@ import { RemoteDriver } from './remote-driver';
  * languages. The mock's synthetic streams don't play on the desktop (they open for the retry
  * ladder's length): the box shows the stage's black. Stream 104 (row 5) is gone from the panel, so
  * its preview fails within seconds: the box's line. player-media.spec.ts plays a real picture in it.
+ *
+ * Step 67c: OK takes the preview's stream over (the player's screen, no new play), BACK draws the
+ * player's stream back into the box (no new preview, no wait), and the radio channel (row 10)
+ * never previews.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 /** The screen's background (`--color-bg`, #0b0f14), around the hole. */
 const BG = [11, 15, 20];
 /** Row 5 of "All channels" is stream 104, gone from the panel (as in player.spec.ts). */
 const GONE = 5;
+/** Row 10 of "All channels" is the radio channel (stream 108). */
+const RADIO = 10;
 
 let app: MockServer;
 let host: string;
@@ -140,18 +146,44 @@ for (const [locale, lang] of [
     await expect(column).toHaveAttribute('data-previews', '4', { timeout: 5_000 });
     await expect(html).toHaveAttribute('data-preview', 'on');
 
-    // OK opens the player: the whole screen, the hole closed.
+    // OK opens the player on the preview's stream (step 67c): the whole screen, the hole closed, one play, no new preview.
     await remote.press('OK');
     await expect.poll(() => remote.focusPath()).toMatch(/^player\/(actions|card)\/0$/);
     await expect(html).toHaveAttribute('data-preview', 'off');
     await expect(html).toHaveAttribute('data-player', 'on');
+    await expect(page.getByTestId('player')).toHaveAttribute('data-plays', '1');
     expect(await videoBox(page)).toEqual({ left: '0px', top: '0px', width: '100%', height: '100%' });
-    // Back: the list on its row, and the preview again after the wait, in the box.
+    // Back (step 67c): the list on its row, the stream back in the box at once: no wait, no new preview.
     await remote.press('BACK');
     await remote.expectFocus('live/channels/3');
-    await expect(column).toHaveAttribute('data-previews', '5', { timeout: 5_000 });
+    await expect(column).toHaveAttribute('data-on', 'true');
     await expect(html).toHaveAttribute('data-preview', 'on');
     expect(await videoBox(page)).toEqual({ left: `${x}px`, top: '134px', width: '640px', height: '360px' });
+    await page.waitForTimeout(1_500);
+    await expect(column).toHaveAttribute('data-previews', '4');
+    await expectColumn(column, 3, from);
+    // OK and Back again, then to the rail at once: the kept stream ends with the move (the list knew it was on).
+    await remote.press('OK');
+    await expect(page.getByTestId('player')).toHaveAttribute('data-plays', '2');
+    await remote.press('BACK');
+    await remote.expectFocus('live/channels/3');
+    await remote.go(ar ? 'RIGHT' : 'LEFT', 'live/rail/0');
+    await expect(column).toHaveAttribute('data-on', 'false');
+    await page.waitForTimeout(1_000);
+    await expect(column).toHaveAttribute('data-on', 'false');
+    await expect(column).toHaveAttribute('data-previews', '4');
+    await remote.go(ar ? 'LEFT' : 'RIGHT', 'live/channels/3');
+    await expect(column).toHaveAttribute('data-previews', '5', { timeout: 5_000 });
+
+    // The radio channel never previews: a move ends the preview, and its row has no wait.
+    await remote.press('DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN');
+    await remote.expectFocus(`live/channels/${RADIO}`);
+    await expect(column).toHaveAttribute('data-on', 'false');
+    await expect(html).toHaveAttribute('data-preview', 'off');
+    await page.waitForTimeout(1_500);
+    await expect(column).toHaveAttribute('data-previews', '5');
+    await expect(column).toHaveAttribute('data-on', 'false');
+    await expect(column.locator('.live__info-name')).toHaveText(ordered[RADIO]!.name);
     expect(unexpected()).toEqual([]);
   });
 }

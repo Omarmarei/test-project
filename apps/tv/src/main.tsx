@@ -858,11 +858,13 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     chrome: (on) => setPlayerChrome(document, on),
     // The live list's preview (step 67b): the page's hole around its box.
     previewChrome: (on) => setPreviewChrome(document, on),
-    // Back from the player: the list on the channel that played, and the guide when the player opened from it.
-    closed: (index) => {
-      live.focusRow(index);
+    // Back from the player: the list on the channel that played (its preview on when Back kept the stream, step 67c), and the guide when the player opened from it.
+    closed: (index, kept) => {
+      live.focusRow(index, kept);
       guide.follow(index);
     },
+    // BACK on a live channel (step 67c): its stream goes on in the live list's box, when the player closes onto the list itself, not under the gate, for a channel that may preview.
+    keep: (_index, row) => (!gateStopped && live.nav.top === live.home && live.mayPreview(row) ? boxNow(storage.full.peek()) : null),
     tuned: (row, index) => memory.tuned(row.item, row.number, live.shownCategory(), index),
     outputFormats: (src) => sourceFacts.get(src)?.outputFormats ?? null,
     catchupRequest: (row, programme, from) => catchupRequest(row, programme, sourceFacts.get(row.item.src), Date.now(), from),
@@ -937,6 +939,12 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     const at = previewed.previewing.peek();
     if (at !== -1) previewed.preview(at, boxNow(full));
   });
+  // The config's disable-playback lifted (step 67c): the focused channel previews again, with no move.
+  let refusedBefore = playRefusal.peek() !== null;
+  playRefusal.subscribe((rule) => {
+    if (refusedBefore && rule === null) live.previewChanged();
+    refusedBefore = rule !== null;
+  });
   showFocus(live.nav);
   paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} />, into);
   paint();
@@ -970,6 +978,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       telemetry.stop();
     },
     resume: () => {
+      // The live list's preview again (step 67c), with no move.
+      live.previewChanged();
       // Under a hold (a removal, an add) the last to let go starts them.
       if (refreshHold.holders() === 0) startRefreshes(live, guide, [movies, series], search, home, readFacts);
       backup.start();

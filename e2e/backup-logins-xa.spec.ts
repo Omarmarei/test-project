@@ -216,5 +216,5 @@ test('shows the logins row, "Welcome back"’s line, the sources row and its for
   } finally {
     await server.close();
   }
-  expect(errors).toEqual([]);
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
 });

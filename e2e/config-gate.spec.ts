@@ -186,6 +186,14 @@ test("disable-app arriving while the live list's preview plays (step 67b): the p
     await page.waitForTimeout(1_000);
     await expect(column).toHaveAttribute('data-previews', '1');
     await remote.expectFocus('live/channels/0');
+
+    // The rule is lifted (step 67c): the focused channel previews again after its wait, with no move.
+    server.serve(devSignedAnswer(doc({}, Date.now() + 2_000)));
+    expect(await page.evaluate(() => window.__LABLO_TEST__!.refreshConfig())).toMatchObject({ status: 'fresh', kill: null });
+    await expect(page.getByTestId('gate')).toHaveCount(0);
+    await expect(column).toHaveAttribute('data-previews', '2', { timeout: 5_000 });
+    await expect(html).toHaveAttribute('data-preview', 'on');
+    await remote.expectFocus('live/channels/0');
     expect(errors).toEqual([]);
   });
 });

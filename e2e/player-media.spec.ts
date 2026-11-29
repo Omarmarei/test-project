@@ -79,7 +79,8 @@ import { misfits } from './text-fit';
  * The live list's preview (RELAY step 67b), in English and Arabic: resting on "Lablo Test 1 SMPTE"
  * plays it in the box at the list's inline end, its picture moving, the screen's background
  * around the box (the hole); OK opens the player full screen (one play: previews don't count) and
- * Back brings the preview again.
+ * Back brings the preview again. Since step 67c on the same stream both ways: the `<video>` gets no
+ * new source and no `load()`.
  */
 const MEDIA_DIR = path.resolve(import.meta.dirname, '../.cache/media');
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
@@ -178,8 +179,12 @@ test('plays a live channel in the app, zaps to the next, and shows "Reconnecting
 
   await remote.press('BACK');
   await remote.expectFocus('live/channels/1');
-  // Stopped: the stage's element holds no source.
-  expect(await page.evaluate(() => (document.querySelector('#stage video') as HTMLVideoElement).getAttribute('src'))).toBeNull();
+  // The stream goes on in the live list's box (step 67c); to the rail, it stops: the stage's element holds no source.
+  await expect(page.getByTestId('live-preview')).toHaveAttribute('data-on', 'true');
+  const src = (): Promise<string | null> => page.evaluate(() => (document.querySelector('#stage video') as HTMLVideoElement).getAttribute('src'));
+  expect(await src()).not.toBeNull();
+  await remote.go('LEFT', 'live/rail/0');
+  await expect.poll(src).toBeNull();
   // The failed segments are logged by the browser.
   expect(errors.filter((e) => e.indexOf('status of 503') === -1)).toEqual([]);
 });
@@ -533,7 +538,9 @@ for (const [locale, lang] of [
     const gap = lang === 'ar' ? 96 + 640 + 16 : 1184 - 16;
     expect(await colours(page, [[gap, 300], [x + 320, 1000]])).toEqual([BG, BG]);
     await page.screenshot({ path: path.join(SHOTS, `live-preview-media-${lang}.png`), animations: 'disabled' });
-    // OK: the player full screen, the picture edge to edge; previews aren't plays.
+    // From here, every new source and every load() on a media element (step 67c: none, the stream plays on).
+    await countMediaLoads(page);
+    // OK: the player full screen on the same stream, the picture edge to edge; previews aren't plays.
     await remote.press('OK');
     const player = page.getByTestId('player');
     await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
@@ -541,14 +548,46 @@ for (const [locale, lang] of [
     await expect(page.locator('html')).toHaveAttribute('data-preview', 'off');
     await expectMoving(page);
     expect((await colours(page, [[24, 200], [1896, 200]])).map(dark)).toEqual([false, false]);
-    // Back: the preview again, in the box.
+    // Back: the same stream in the box at once, still playing: no new preview.
     await remote.press('BACK');
     await remote.expectFocus('live/channels/0');
-    await expect(column).toHaveAttribute('data-previews', '2', { timeout: 5_000 });
-    await expect(column).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await expect(column).toHaveAttribute('data-on', 'true');
+    await expect(column).toHaveAttribute('data-state', 'playing');
+    await expectMoving(page);
     expect((await colours(page, [[x + 160, 200]])).map(dark)).toEqual([false]);
+    expect(await column.getAttribute('data-previews')).toBe('1');
+    expect(await mediaLoads(page)).toEqual({ srcs: 0, loads: 0 });
     expect(errors).toEqual([]);
   });
+}
+
+/** Counts, from now on, each `src` set and each `load()` on the page's media elements (step 67c). */
+async function countMediaLoads(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __mediaLoads: { srcs: number; loads: number } };
+    w.__mediaLoads = { srcs: 0, loads: 0 };
+    const proto = HTMLMediaElement.prototype;
+    const load = proto.load;
+    proto.load = function (this: HTMLMediaElement): void {
+      w.__mediaLoads.loads += 1;
+      load.call(this);
+    };
+    const src = Object.getOwnPropertyDescriptor(proto, 'src')!;
+    Object.defineProperty(proto, 'src', {
+      configurable: true,
+      enumerable: src.enumerable,
+      get: src.get,
+      set(this: HTMLMediaElement, value: string): void {
+        w.__mediaLoads.srcs += 1;
+        src.set!.call(this, value);
+      },
+    });
+  });
+}
+
+/** What `countMediaLoads` counted. */
+function mediaLoads(page: Page): Promise<{ srcs: number; loads: number }> {
+  return page.evaluate(() => (window as unknown as { __mediaLoads: { srcs: number; loads: number } }).__mediaLoads);
 }
 
 /** The `<video>`'s no-picture limit (`NO_PICTURE_MS` in packages/player/src/html5-engine.ts). */

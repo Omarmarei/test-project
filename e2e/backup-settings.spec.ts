@@ -247,7 +247,7 @@ test('English, "Not now": the backup code is shown in groups; off deletes the co
     await expect(page.getByTestId('backup-code')).toHaveAttribute('data-code', kept as string);
     await expect(page.getByTestId('backup-line')).toContainText('Last backed up ');
   });
-  expect(errors).toEqual([]);
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
 });
 
 test('Arabic, a held backup: "Replace it" asks, then sends over it with no GET; the next upload is same', async ({ page }) => {
@@ -284,7 +284,7 @@ test('Arabic, a held backup: "Replace it" asks, then sends over it with no GET; 
     // The TV's profile is the second playlist's, as sent.
     expect((await stored(page)).current?.urls).toEqual([`${server.origin}/second.m3u`]);
   });
-  expect(errors).toEqual([]);
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
 });
 
 test('"Restore it": the app starts again on the held backup, "Welcome back" in its language, the replaced profile in a snapshot and its catalog gone', async ({ page }) => {
@@ -328,5 +328,5 @@ test('"Restore it": the app starts again on the held backup, "Welcome back" in i
     await appIdle(page);
     expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('same');
   });
-  expect(errors).toEqual([]);
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
 });

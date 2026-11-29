@@ -143,6 +143,12 @@ test('opens a channel, zaps with the debounce, finds a number, goes back to the 
   await remote.press('BACK');
   await remote.expectFocus('live/channels/7');
   await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
+  // The stream goes on in the live list's box (step 67c): the player's route off, the stage seen through the hole.
+  await expect(page.locator('html')).toHaveAttribute('data-preview', 'on');
+  expect(await chrome(page)).toMatchObject({ route: 'off', stage: 'visible' });
+  // To the rail: it stops, the stage hidden.
+  await remote.go('LEFT', 'live/rail/0');
+  await expect(page.locator('html')).toHaveAttribute('data-preview', 'off');
   expect(await chrome(page)).toMatchObject({ route: 'off', stage: 'hidden' });
   expect(errors).toEqual([]);
 });

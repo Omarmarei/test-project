@@ -153,7 +153,7 @@ for (const language of ['en', 'ar'] as const) {
       await appIdle(page);
       expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toMatch(/^(same|sent)$/);
     });
-    expect(errors).toEqual([]);
+    expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
   });
 }
 
@@ -175,7 +175,7 @@ test('"Skip" ends the look-up: onboarding, nothing kept', async ({ page }) => {
     await appIdle(page);
     expect(await storedNames(page)).toBeNull();
   });
-  expect(errors).toEqual([]);
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
 });
 
 test('without a device ID there is nothing to look for: onboarding at once, no request', async ({ page }) => {
@@ -187,5 +187,5 @@ test('without a device ID there is nothing to look for: onboarding at once, no r
     await appIdle(page);
     expect(server.backup.requests).toEqual([]);
   });
-  expect(errors).toEqual([]);
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
 });

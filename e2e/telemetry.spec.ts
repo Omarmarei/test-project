@@ -68,6 +68,23 @@ async function withServer(config: Record<string, unknown>, run: (server: ConfigS
 async function onboard(page: Page, server: ConfigServer, locale: string | null = null): Promise<void> {
   const remote = new RemoteDriver(page);
   await addM3uAndWatch(remote, `${server.origin.replace(/^http:\/\//, '')}${LIST_PATH}`, `api=${server.origin}${locale === null ? '' : `&locale=${locale}`}`);
+  await toRail(page);
+}
+
+/**
+ * The focus to the rail: the live list previews its focused channel once the focus rests 600 ms
+ * (step 67b), and its port 9 stream's failed play would be one more event in the counts here.
+ */
+async function toRail(page: Page): Promise<void> {
+  const remote = new RemoteDriver(page);
+  const rtl = (await page.locator('html').getAttribute('dir')) === 'rtl';
+  await remote.press(rtl ? 'RIGHT' : 'LEFT');
+  await expect.poll(() => remote.focusPath()).toMatch(/^live\/rail\//);
+}
+
+/** Back to the list from the rail (`rtl`: the list is on the left). */
+async function toList(remote: RemoteDriver, rtl: boolean): Promise<void> {
+  await remote.go(rtl ? 'LEFT' : 'RIGHT', 'live/channels/0');
 }
 
 function sendNow(page: Page): Promise<unknown> {
@@ -284,9 +301,18 @@ function fits(page: Page, testId: string): Promise<boolean> {
   }, testId);
 }
 
-/** Errors but the stand-in's refusals (Chromium logs each non-2xx answer). */
+/**
+ * Errors but the browser's refusal of the playlist's streams on port 9 (an unsafe port): the live
+ * list previews its focused channel once the focus has rested 600 ms (step 67b), which a slow run
+ * reaches before the test leaves the live screen.
+ */
+function pageErrors(errors: string[]): string[] {
+  return errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1);
+}
+
+/** Errors but the stand-in's refusals (Chromium logs each non-2xx answer), and the port 9 refusal. */
 function realErrors(errors: string[]): string[] {
-  return errors.filter((e) => !/the server responded with a status of 50[03]/.test(e));
+  return pageErrors(errors).filter((e) => !/the server responded with a status of 50[03]/.test(e));
 }
 
 test("posts the start's events from the live screen, which the server reads whole, with nothing of the source in them", async ({ page }) => {
@@ -322,6 +348,7 @@ test("posts the start's events from the live screen, which the server reads whol
     // A restart: the same ID, and the same capability isn't sent again.
     await page.reload();
     await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
+    await toRail(page);
     await expect.poll(async () => ((await sendNow(page)) as { state: string } | null)?.state).toBe('sent');
     const again = serverRead(server.telemetry.posts[server.telemetry.posts.length - 1]!);
     expect(again.installId).toBe(batch.installId);
@@ -331,7 +358,7 @@ test("posts the start's events from the live screen, which the server reads whol
     expect(again.events[0]).toMatchObject({ catalog: '1+' });
     expectNothingOfTheSource(server);
   });
-  expect(errors).toEqual([]);
+  expect(pageErrors(errors)).toEqual([]);
 });
 
 test('sends the day-7 return once, at a send 7 days or more after the recorded install (step 63a)', async ({ page }) => {
@@ -357,11 +384,12 @@ test('sends the day-7 return once, at a send 7 days or more after the recorded i
     expect(await sendNow(page)).toEqual({ state: 'empty' });
     await page.reload();
     await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
+    await toRail(page);
     await expect.poll(async () => ((await sendNow(page)) as { state: string } | null)?.state).toBe('sent');
     expect(serverRead(server.telemetry.posts[server.telemetry.posts.length - 1]!).events.map((e) => e.kind)).toEqual(['app_start']);
     expectNothingOfTheSource(server);
   });
-  expect(errors).toEqual([]);
+  expect(pageErrors(errors)).toEqual([]);
 });
 
 for (const locale of ['en-US', 'ar-SA'] as const) {
@@ -388,7 +416,7 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
       expect(stepsOf(added)).toEqual(['first_source']);
       expectNothingOfTheSource(server);
     });
-    expect(errors).toEqual([]);
+    expect(pageErrors(errors)).toEqual([]);
   });
 }
 
@@ -406,7 +434,7 @@ test('sends from the first screen of a start whose profile holds the consent ans
     expect(serverRead(server.telemetry.posts[0]!).events.map((e) => e.kind)).toContain('app_start');
     expectNothingOfTheSource(server);
   });
-  expect(errors).toEqual([]);
+  expect(pageErrors(errors)).toEqual([]);
 });
 
 test("holds onboarding's sends under the gate's disable-app, as the live screen's (step 63b)", async ({ page }) => {
@@ -426,7 +454,7 @@ test("holds onboarding's sends under the gate's disable-app, as the live screen'
     await setHidden(page, false);
     expect(server.telemetry.posts).toEqual([]);
   });
-  expect(errors).toEqual([]);
+  expect(pageErrors(errors)).toEqual([]);
 });
 
 test('sends nothing from onboarding with the reports off: a profile that says so, started again before its first source (step 63b)', async ({ page }) => {
@@ -445,7 +473,7 @@ test('sends nothing from onboarding with the reports off: a profile that says so
     expect(server.telemetry.posts).toEqual([]);
     expect(await telemetryKv(page)).toEqual({});
   });
-  expect(errors).toEqual([]);
+  expect(pageErrors(errors)).toEqual([]);
 });
 
 test('keeps the events through a refusal and sends them again; the switch off clears the queue and the ID, and sends nothing', async ({ page }) => {
@@ -462,6 +490,7 @@ test('keeps the events through a refusal and sends them again; the switch off cl
     // Queued again, then off: the next send clears it all and posts nothing.
     await page.reload();
     await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
+    await toRail(page);
     server.telemetry.statuses.push(500);
     await expect.poll(async () => ((await sendNow(page)) as { state: string } | null)?.state).toBe('failed');
     expect(Object.keys(await telemetryKv(page)).sort()).toEqual(['telemetry.capability', 'telemetry.funnel', 'telemetry.id', 'telemetry.queue']);
@@ -473,6 +502,7 @@ test('keeps the events through a refusal and sends them again; the switch off cl
     // A start with the switch off records nothing and makes no ID.
     await page.reload();
     await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
+    await toRail(page);
     expect(await sendNow(page)).toEqual({ state: 'off' });
     expect(await telemetryKv(page)).toEqual({});
     expect(server.telemetry.posts).toHaveLength(3);
@@ -491,7 +521,7 @@ test("samples by the config's rates: a kind at 0 is never sent", async ({ page }
     expect(serverRead(server.telemetry.posts[0]!).events.map((e) => e.kind).sort()).toEqual(['app_start', 'funnel', 'funnel', 'ingest_done']);
     expect((await telemetryKv(page))['telemetry.capability']).toBeUndefined();
   });
-  expect(errors).toEqual([]);
+  expect(pageErrors(errors)).toEqual([]);
 });
 
 test('posts the events of use: the playlist and its guide read, their match, and a play its stream refused, with nothing of the source in them', async ({ page }) => {
@@ -515,7 +545,7 @@ test('posts the events of use: the playlist and its guide read, their match, and
       // OK on the first channel: the browser refuses its stream's port (9, an unsafe port) and the
       // player gives up (no first frame: no `first_play`).
       const remote = new RemoteDriver(page);
-      await remote.expectFocus('live/channels/0');
+      await toList(remote, false);
       await remote.press('OK');
       const player = page.getByTestId('player');
       await expect(player).toHaveAttribute('data-state', 'failed', { timeout: 20_000 });
@@ -529,7 +559,7 @@ test('posts the events of use: the playlist and its guide read, their match, and
     guidedPlaylist,
   );
   // (The browser logs its refusal of port 9.)
-  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
+  expect(pageErrors(errors)).toEqual([]);
 });
 
 test("records the page's uncaught errors and unhandled rejections as crashes, once each, and posts them scrubbed of the source", async ({ page }) => {
@@ -607,6 +637,7 @@ for (const [locale, language] of [
       // Settings: the header's last button (its end: the left in Arabic), then the "Usage and crash reports" row.
       const remote = new RemoteDriver(page);
       const side = language === 'ar' ? 'LEFT' : 'RIGHT';
+      await toList(remote, language === 'ar');
       await remote.go('UP', 'live/header/0');
       for (let i = 1; i <= 5; i += 1) await remote.go(side, `live/header/${i}`);
       await remote.go('OK', SETTINGS_FIRST);
@@ -655,6 +686,7 @@ for (const [locale, language] of [
       expect(await sendNow(page)).toEqual({ state: 'empty' });
       await page.reload();
       await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
+      await toRail(page);
       await expect.poll(async () => ((await sendNow(page)) as { state: string } | null)?.state).toBe('sent');
       const batch = serverRead(server.telemetry.posts[server.telemetry.posts.length - 1]!);
       expect(batch.installId).not.toBe(before['telemetry.id']);
@@ -701,6 +733,7 @@ for (const [locale, language] of [
       // Settings: the header's last button, then the "Send a report to support" row.
       const remote = new RemoteDriver(page);
       const side = language === 'ar' ? 'LEFT' : 'RIGHT';
+      await toList(remote, language === 'ar');
       await remote.go('UP', 'live/header/0');
       for (let i = 1; i <= 5; i += 1) await remote.go(side, `live/header/${i}`);
       await remote.go('OK', SETTINGS_FIRST);
