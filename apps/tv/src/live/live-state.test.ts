@@ -20,6 +20,7 @@ import {
   GUIDE_TTL_MS,
   LIVE,
   LIVE_BODY,
+  PREVIEW_DELAY_MS,
   RAIL_VISIBLE,
   createLive,
   KEY_BATCH,
@@ -28,6 +29,7 @@ import {
   findEntry,
   groupNameKey,
   lockFocus,
+  previewBox,
   railEntries,
 } from './live-state';
 
@@ -288,6 +290,7 @@ async function setup(
     openHome?: () => void;
     lockEntry?: () => void;
     favourite?: (item: CatalogItem) => void;
+    preview?: (index: number | null) => void;
   } = {},
 ) {
   const engine = options.engine ?? new FakeEngine();
@@ -310,6 +313,7 @@ async function setup(
     ...(options.openHome === undefined ? {} : { openHome: options.openHome }),
     ...(options.lockEntry === undefined ? {} : { lockEntry: options.lockEntry }),
     ...(options.favourite === undefined ? {} : { favourite: options.favourite }),
+    ...(options.preview === undefined ? {} : { preview: options.preview }),
   });
   if (options.settle !== false) await flush();
   const at = (): string => {
@@ -3065,5 +3069,278 @@ describe('parental control on the rail (RELAY step 38b)', () => {
     movies.lockState = () => Promise.resolve({ pin: true, unlocked: false, kinds: ['movie'] });
     const v = await setup({ engine: movies });
     expect(v.live.rail.value.map((e) => e.kind)).toEqual(['all', 'category', 'category']);
+  });
+});
+
+describe('the preview while browsing (RELAY step 67b)', () => {
+  /** A live screen whose preview asks are recorded (`null`: it ends). */
+  const previewed = async (options: Parameters<typeof setup>[0] = {}) => {
+    const asked: (number | null)[] = [];
+    const t = await setup({ ...options, preview: (index) => asked.push(index) });
+    return { ...t, asked };
+  };
+
+  it("puts the box at the body's inline end, top-aligned with the list; mirrored in Arabic, lower under the storage line", () => {
+    expect(previewBox(false, false)).toEqual({ x: 1184, y: 134, width: 640, height: 360 });
+    expect(previewBox(true, false)).toEqual({ x: 96, y: 134, width: 640, height: 360 });
+    expect(previewBox(false, true)).toEqual({ x: 1184, y: 170, width: 640, height: 360 });
+    expect(previewBox(true, true)).toEqual({ x: 96, y: 170, width: 640, height: 360 });
+    // The rail, the list (584 px) and the box fill the content box, 32 px apart; the box is 16:9.
+    expect(LIVE.railWidth + LIVE.columnGap + 584 + LIVE.columnGap + LIVE.previewWidth).toBe(LIVE.width);
+    expect(LIVE.previewWidth * 9).toBe(LIVE.previewHeight * 16);
+  });
+
+  it('plays the focused channel once the focus has rested on its row for PREVIEW_DELAY_MS', async () => {
+    expect(PREVIEW_DELAY_MS).toBe(600);
+    const t = await previewed();
+    expect(t.at()).toBe('live · channels 0');
+    t.clock.advance(PREVIEW_DELAY_MS - 1);
+    expect(t.asked).toEqual([]);
+    t.clock.advance(1);
+    expect(t.asked).toEqual([0]);
+    // Nothing more while it rests.
+    t.clock.advance(10 * PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0]);
+  });
+
+  it('starts nothing for a move inside the wait: the wait starts again on the new row', async () => {
+    const t = await previewed();
+    t.clock.advance(PREVIEW_DELAY_MS - 100);
+    await t.press('DOWN', 'DOWN');
+    t.clock.advance(PREVIEW_DELAY_MS - 1);
+    expect(t.asked).toEqual([]);
+    t.clock.advance(1);
+    expect(t.asked).toEqual([2]);
+  });
+
+  it('ends a preview as soon as the focus moves, and plays the next row after its own wait', async () => {
+    const t = await previewed();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    await t.press('DOWN');
+    expect(t.asked).toEqual([0, null]);
+    t.clock.advance(PREVIEW_DELAY_MS - 1);
+    expect(t.asked).toEqual([0, null]);
+    t.clock.advance(1);
+    expect(t.asked).toEqual([0, null, 1]);
+    // A page of the list: one end, one wait.
+    await t.press('CH_DOWN', 'CH_DOWN');
+    const row = t.live.nav.snapshot().index;
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0, null, 1, null, row]);
+  });
+
+  it('ends it on the rail, the header or any screen over the list, and waits again back on the list', async () => {
+    const t = await previewed();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    await t.press('LEFT');
+    expect(t.at()).toBe('live · rail 0');
+    expect(t.asked).toEqual([0, null]);
+    t.clock.advance(2 * PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0, null]);
+    await t.press('RIGHT');
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0, null, 0]);
+    await t.press('UP');
+    expect(t.at()).toBe('live · header 0');
+    expect(t.asked).toEqual([0, null, 0, null]);
+    await t.press('DOWN');
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0, null, 0, null, 0]);
+    // A screen over the list (the guide, Settings, a dialog, the PIN pad, the player), even one whose zone has the list's name.
+    t.live.nav.push({ id: 'guide', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] });
+    await flush();
+    expect(t.asked).toEqual([0, null, 0, null, 0, null]);
+    t.clock.advance(2 * PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0, null, 0, null, 0, null]);
+    t.live.nav.pop();
+    await flush();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0, null, 0, null, 0, null, 0]);
+  });
+
+  it('ends nothing and starts no wait on the rail or the header when nothing previews', async () => {
+    const t = await previewed();
+    await t.press('LEFT', 'UP', 'DOWN', 'RIGHT');
+    expect(t.asked).toEqual([]);
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0]);
+  });
+
+  it('previews nothing while the list loads, has no channels or failed', async () => {
+    const engine = new FakeEngine();
+    engine.hold = new Set(['profile']);
+    const t = await previewed({ engine });
+    t.clock.advance(2 * PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([]);
+    engine.held.profile![0]!.resolve(engine.profileDoc);
+    await flush();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0]);
+    // A reload ("Try again") ends it with the list.
+    engine.hold = new Set(['profile']);
+    t.live.reload();
+    await flush();
+    expect(t.live.status.value).toBe('loading');
+    expect(t.asked).toEqual([0, null]);
+
+    const none = new FakeEngine();
+    none.catalog = {};
+    const empty = await previewed({ engine: none });
+    expect(empty.live.status.value).toBe('empty');
+    empty.clock.advance(2 * PREVIEW_DELAY_MS);
+    expect(empty.asked).toEqual([]);
+
+    const broken = new FakeEngine();
+    broken.failProfile = true;
+    const failed = await previewed({ engine: broken });
+    expect(failed.live.status.value).toBe('failed');
+    failed.clock.advance(2 * PREVIEW_DELAY_MS);
+    expect(failed.asked).toEqual([]);
+  });
+
+  it('ends it when a refresh leaves no live channel under a favourites list on show', async () => {
+    const engine = new FakeEngine();
+    const mine = { id: 'l1', name: 'Mine', keys: ['x:s1:live:0-0', 'x:s1:live:0-1'] };
+    engine.profileDoc = { doc: { v: 2, sources: [S1, S2], favouriteLists: [mine] }, newer: false, migratedFrom: null };
+    const t = await previewed({ engine });
+    await t.press('LEFT', 'DOWN', 'OK');
+    expect(t.at()).toBe('live · channels 0');
+    expect(t.live.row(0)?.item.key).toBe('x:s1:live:0-0');
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0]);
+    engine.catalog = {};
+    t.live.catalogChanged();
+    await settleAll();
+    expect(t.live.status.value).toBe('empty');
+    expect(t.asked).toEqual([0, null]);
+  });
+
+  it("waits for a row's chunk before the wait starts, and keeps the wait through new data on the same row", async () => {
+    const engine = new FakeEngine();
+    engine.hold = new Set(['chunk']);
+    const t = await previewed({ engine });
+    expect(t.live.row(0)).toBeNull();
+    t.clock.advance(2 * PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([]);
+    const news = engine.held.chunk!.find((h) => h.arg === 's1|0|0')!;
+    const sports = engine.held.chunk!.find((h) => h.arg === 's1|2|0')!;
+    news.resolve(chunkItems('s1', 0, 0));
+    await flush();
+    t.clock.advance(PREVIEW_DELAY_MS - 100);
+    // Another chunk comes in the wait: the row is the same, the wait goes on.
+    sports.resolve(chunkItems('s1', 2, 0));
+    await flush();
+    expect(t.asked).toEqual([]);
+    t.clock.advance(100);
+    expect(t.asked).toEqual([0]);
+    // Focused again (a re-render, a click on it): nothing changes.
+    t.live.home.focus('channels', 0);
+    await flush();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0]);
+  });
+
+  it('ends it for a row whose chunk is still on its way', async () => {
+    const t = await previewed();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    t.engine.hold = new Set(['chunk']);
+    t.live.home.focus('channels', 700);
+    await flush();
+    expect(t.live.row(700)).toBeNull();
+    expect(t.asked).toEqual([0, null]);
+    t.clock.advance(2 * PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0, null]);
+    for (const held of t.engine.held.chunk!.splice(0)) held.resolve(chunkItems('s1', 2, 1));
+    await flush();
+    expect(t.live.row(700)).not.toBeNull();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0, null, 700]);
+  });
+
+  it('keeps a preview whose channel a refresh moved to another row; ends one whose row has another channel now', async () => {
+    const t = await previewed({ startCategory: { src: 's1', name: 'Sports' } });
+    t.live.focusRow(600);
+    await flush();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([600]);
+    swapCatalog(t.engine, refreshedCatalog());
+    t.live.catalogChanged();
+    await settleAll();
+    expect(t.at()).toBe('live · channels 601');
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([600]);
+
+    const u = await previewed();
+    u.live.focusRow(1);
+    await flush();
+    u.clock.advance(PREVIEW_DELAY_MS);
+    expect(u.asked).toEqual([1]);
+    const refreshed = refreshedCatalog();
+    swapCatalog(u.engine, {
+      catalog: refreshed.catalog,
+      items: (src, catIdx, chunk) => refreshed.items(src, catIdx, chunk).map((i) => (i.key === 'x:s1:live:0-1' ? { ...i, key: 'x:s1:live:0-9' } : i)),
+    });
+    u.live.catalogChanged();
+    await settleAll();
+    expect(u.at()).toBe('live · channels 1');
+    expect(u.asked).toEqual([1, null]);
+    u.clock.advance(PREVIEW_DELAY_MS);
+    expect(u.asked).toEqual([1, null, 1]);
+  });
+
+  it("plays the channel's row as it is when the wait ends: a refresh in the wait moved it", async () => {
+    const t = await previewed({ startCategory: { src: 's1', name: 'Sports' } });
+    t.live.focusRow(600);
+    await flush();
+    t.clock.advance(PREVIEW_DELAY_MS - 100);
+    swapCatalog(t.engine, refreshedCatalog());
+    t.live.catalogChanged();
+    await settleAll();
+    expect(t.at()).toBe('live · channels 601');
+    expect(t.asked).toEqual([]);
+    t.clock.advance(100);
+    expect(t.asked).toEqual([601]);
+  });
+
+  it('waits again after a reload that came while a refresh looked for the channel', async () => {
+    const t = await previewed();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0]);
+    t.engine.hold = new Set(['chunk']);
+    t.live.catalogChanged();
+    await settleAll();
+    t.live.reload();
+    await settleAll();
+    expect(t.asked).toEqual([0, null]);
+    t.engine.hold = new Set();
+    for (const held of t.engine.held.chunk!.splice(0)) {
+      const [src, catIdx, chunk] = String(held.arg).split('|');
+      held.resolve(t.engine.items(src!, Number(catIdx), Number(chunk)));
+    }
+    await settleAll();
+    expect(t.at()).toBe('live · channels 0');
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0, null, 0]);
+  });
+
+  it('ends a preview and its wait when the screen is disposed', async () => {
+    const t = await previewed();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    t.live.dispose();
+    expect(t.asked).toEqual([0, null]);
+
+    const u = await previewed();
+    u.clock.advance(PREVIEW_DELAY_MS - 1);
+    u.live.dispose();
+    expect(u.clock.pending()).toBe(0);
+    u.clock.advance(PREVIEW_DELAY_MS);
+    expect(u.asked).toEqual([]);
+  });
+
+  it('sets no wait without a preview to play', async () => {
+    const t = await setup();
+    const timers = t.clock.pending();
+    await t.press('DOWN');
+    expect(t.clock.pending()).toBe(timers);
   });
 });

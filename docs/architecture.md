@@ -949,6 +949,11 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
 - **Only the rect, only for a change:** `setPreview` calls `engine.setRect` alone (never `setFit`), and the same box again (or none twice) calls nothing: fewer calls on an open AVPlay, the black-flash risk 67e checks on the TVs.
 - **The box outlives plays:** zaps, stops, plays and a hide keep it (the engines keep the rect), so a preview set before a play applies to it, and step 67c's OK is `setPreview(null)` with the stream playing on.
 
+**Built in step 67b1: the live list's preview, its logic** (`live-state.ts`'s `followPreview`, `previewBox`; `player-state.ts`'s `preview`, `endPreview`; RELAY step 67b; the screen's part is 67b2):
+- **When:** the live screen asks `preview(index)` once the focus has rested `PREVIEW_DELAY_MS` (600 ms) on a channel row that is read, on its own screen while the list is in, and `preview(null)` as soon as the focus leaves that channel, the list or the screen (only once one played). Channels are compared by key: new data, or a refresh that moved the channel's row, change nothing; while a refresh looks for the focused channel (`relocating`) the preview holds, since the row shows another channel or none in between.
+- **Where:** `previewBox(rtl, storageLine)`, 640×360 at the body's inline end, top-aligned with the list (x 1184, or 96 in Arabic: the CSS is mirrored by postcss-rtlcss, the rect isn't; y 134, or 170 under the storage line).
+- **Who plays it:** the player, through the app's one controller: the box (`setPreview`), then the hole (`previewChrome`), then `liveRequest`, its screen closed (no info bar, no hold, not `tuned`, not counted in `plays`). An end closes the hole, drops the box, then stops the stream; the player opening drops the box and plays its own stream (step 67c keeps the preview's). The config's refusal keeps previews off and ends one. A preview's failure is the player's `status`, with no card.
+
 **State:**
 - Signals hold UI and session state.
 - Domain stores are plain classes that expose signals: `ProfileStore`, `SourceStore`, `PlayerStore` (mirrors the controller) and `SettingsStore`.

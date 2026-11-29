@@ -4,7 +4,7 @@ import type { CatalogItem, ContentKey } from '@lablo/core';
 import type { EpgNowNext } from '@lablo/data';
 import type { Intent, LifecycleEvent } from '@lablo/platform-api';
 import { DIGIT_INTENTS } from '@lablo/platform-api';
-import type { PictureMode, PlayerStatus, PlayOptions, PlayRequest, StreamStats, SubtitleView } from '@lablo/player';
+import type { PictureMode, PlayerStatus, PlayOptions, PlayRequest, Rect, StreamStats, SubtitleView } from '@lablo/player';
 import { NO_TRACKS, nextPicture, streamCandidates } from '@lablo/player';
 import type { Focus, Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import type { Refusal } from '../gate/gate-state';
@@ -285,6 +285,8 @@ export interface PlayerLike {
   durationMs(): number;
   /** Asks the config's blocklist again about the stream on show (step 30c3b: a config refresh). */
   checkBlocklist(): void;
+  /** Draws every stream inside `box` from now on (step 67a; `null`: the whole screen), the stream playing on. */
+  setPreview(box: Rect | null): void;
 }
 
 /** A show's episode (step 27c1): the show, and the episode's season, number and title, for the info bar. */
@@ -347,6 +349,11 @@ export interface PlayerOptions {
   readonly player: () => PlayerLike;
   /** The player route is on or off: the app makes the page transparent over the stage. */
   readonly chrome: (on: boolean) => void;
+  /**
+   * The live list's preview (step 67b) opens or closes its hole: the app makes the page
+   * transparent over the stage around the live screen's box.
+   */
+  readonly previewChrome?: (on: boolean) => void;
   /** The player closed; `index` is the row that played last (the live list focuses it). */
   readonly closed: (index: number) => void;
   /** A channel's stream opened: row `index` of the list (step 20c1: the app keeps the last channel). */
@@ -521,6 +528,19 @@ export interface Player {
    * that calls it draws again when they change.
    */
   radio(): RadioCard | null;
+  /** The live list's row playing in its preview box (step 67b; `-1`: none), from the ask on. */
+  readonly previewing: ReadonlySignal<number>;
+  /** Previews opened since the app started (step 67b: the e2e checks the wait with it; `plays` leaves them out). */
+  readonly previews: ReadonlySignal<number>;
+  /**
+   * Plays row `index` of the list inside `box` (step 67b: the live list's preview, a place on the
+   * 1920x1080 screen) with the player's screen closed: no info bar, no hold, not the last channel
+   * (`tuned`), not a play. The same row again moves only its box. Nothing while the player shows
+   * or the config refuses playback.
+   */
+  preview(index: number, box: Rect): void;
+  /** Ends the preview: its hole closes, the picture leaves the box, its stream stops. */
+  endPreview(): void;
   /** Opens the player on row `index` of the list and plays it at once. */
   show(index: number): void;
   /**
@@ -623,6 +643,8 @@ export function createPlayer(options: PlayerOptions): Player {
   const info = signal(false);
   const entry = signal<NumberEntry | null>(null);
   const plays = signal(0);
+  const previewing = signal(-1);
+  const previews = signal(0);
   const subtitles = signal<SubtitleView>(NO_SUBTITLES);
   const picture = signal<PictureMode>(options.picture ?? 'fit');
   const watchClock = signal(options.watchClock === true);
@@ -717,6 +739,9 @@ export function createPlayer(options: PlayerOptions): Player {
   let savedAt = 0;
   /** The app is hidden: the engine let the stream go, so its position isn't read (step 26d). */
   let hidden = false;
+  /** The preview's box (step 67b), and whether its stream opened (its hole is open, the controller has the box). */
+  let previewIn: Rect | null = null;
+  let previewOpened = false;
   /** The next episode's countdown (step 27c2). */
   let nextTimer: unknown = null;
 
@@ -1496,9 +1521,57 @@ export function createPlayer(options: PlayerOptions): Player {
     }, ZAP_DELAY_MS);
   };
 
+  /**
+   * Ends the live list's preview (step 67b): a row still being read is dropped; an opened stream's
+   * hole closes first (the page is opaque again), then the picture leaves the box, then the stream
+   * stops (`stop`; the player opening plays its own stream instead).
+   */
+  const endPreview = (stop: boolean): void => {
+    if (previewing.value === -1) return;
+    seq += 1;
+    previewing.value = -1;
+    if (!previewOpened) return;
+    previewOpened = false;
+    if (options.previewChrome !== undefined) options.previewChrome(false);
+    const c = ctrl();
+    c.setPreview(null);
+    if (stop) void c.stop();
+  };
+
+  /** Plays row `index` in the live list's box (step 67b): the box first, then the hole, then the stream. */
+  const preview = (index: number, box: Rect): void => {
+    if (open.value || refusalNow() !== null) return;
+    if (index === previewing.value) {
+      // The same row: only its box moves (the storage line came or went), the stream plays on.
+      previewIn = box;
+      if (previewOpened) ctrl().setPreview(box);
+      return;
+    }
+    endPreview(true);
+    seq += 1;
+    const mine = seq;
+    previewing.value = index;
+    previewIn = box;
+    const start = (row: LiveRow | null): void => {
+      // (The player opening ends the preview first: `seq` drops this start.)
+      if (mine !== seq || row === null) return;
+      const c = ctrl();
+      c.setPreview(previewIn);
+      previewOpened = true;
+      if (options.previewChrome !== undefined) options.previewChrome(true);
+      previews.value += 1;
+      void c.play(liveRequest(row, options.outputFormats === undefined ? null : options.outputFormats(row.item.src)));
+    };
+    const row = list.row(index);
+    if (row !== null) start(row);
+    else list.load(index).then(start, () => undefined);
+  };
+
   /** Puts the player's screen on the navigator and the page over the stage (`false`: it is open already). */
   const openScreen = (buttons: readonly PlayerAction[] = CHANNEL_ACTIONS): boolean => {
     if (open.value) return false;
+    // The live list's preview goes first (step 67b): the full screen never shows in its box, and the player's play replaces its stream.
+    endPreview(false);
     open.value = true;
     under = nav.top.id;
     carded = false;
@@ -1887,7 +1960,12 @@ export function createPlayer(options: PlayerOptions): Player {
     options.refusal === undefined
       ? () => undefined
       : options.refusal.subscribe((rule) => {
-          if (rule === null || !open.value) return;
+          if (rule === null) return;
+          // A preview (step 67b) ends: nothing plays while the rule holds.
+          if (!open.value) {
+            endPreview(true);
+            return;
+          }
           if (refused.peek() === null) refuse(rule, true);
           // Already refused: the card shows the newest copy of the rule.
           else refused.value = rule;
@@ -1970,6 +2048,10 @@ export function createPlayer(options: PlayerOptions): Player {
     radio(): RadioCard | null {
       return radioCard(rowAt(playing.value), status.value.state, movie.value !== null, failedLogo.value);
     },
+    previewing,
+    previews,
+    preview,
+    endPreview: () => endPreview(true),
     show(index: number): void {
       if (openScreen()) go(index);
     },
@@ -2024,6 +2106,7 @@ export function createPlayer(options: PlayerOptions): Player {
     close,
     dispose(): void {
       close();
+      endPreview(true);
       stopSlot();
       stopLifecycle();
       stopRefusal();
