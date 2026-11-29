@@ -284,9 +284,18 @@ function fits(page: Page, testId: string): Promise<boolean> {
   }, testId);
 }
 
-/** Errors but the stand-in's refusals (Chromium logs each non-2xx answer). */
+/**
+ * Errors but the browser's refusal of the playlist's streams on port 9 (an unsafe port): the live
+ * list previews its focused channel once the focus has rested 600 ms (step 67b), which a slow run
+ * reaches before the test leaves the live screen.
+ */
+function pageErrors(errors: string[]): string[] {
+  return errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1);
+}
+
+/** Errors but the stand-in's refusals (Chromium logs each non-2xx answer), and the port 9 refusal. */
 function realErrors(errors: string[]): string[] {
-  return errors.filter((e) => !/the server responded with a status of 50[03]/.test(e));
+  return pageErrors(errors).filter((e) => !/the server responded with a status of 50[03]/.test(e));
 }
 
 test("posts the start's events from the live screen, which the server reads whole, with nothing of the source in them", async ({ page }) => {
@@ -331,7 +340,7 @@ test("posts the start's events from the live screen, which the server reads whol
     expect(again.events[0]).toMatchObject({ catalog: '1+' });
     expectNothingOfTheSource(server);
   });
-  expect(errors).toEqual([]);
+  expect(pageErrors(errors)).toEqual([]);
 });
 
 test('sends the day-7 return once, at a send 7 days or more after the recorded install (step 63a)', async ({ page }) => {
@@ -361,7 +370,7 @@ test('sends the day-7 return once, at a send 7 days or more after the recorded i
     expect(serverRead(server.telemetry.posts[server.telemetry.posts.length - 1]!).events.map((e) => e.kind)).toEqual(['app_start']);
     expectNothingOfTheSource(server);
   });
-  expect(errors).toEqual([]);
+  expect(pageErrors(errors)).toEqual([]);
 });
 
 for (const locale of ['en-US', 'ar-SA'] as const) {
@@ -388,7 +397,7 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
       expect(stepsOf(added)).toEqual(['first_source']);
       expectNothingOfTheSource(server);
     });
-    expect(errors).toEqual([]);
+    expect(pageErrors(errors)).toEqual([]);
   });
 }
 
@@ -406,7 +415,7 @@ test('sends from the first screen of a start whose profile holds the consent ans
     expect(serverRead(server.telemetry.posts[0]!).events.map((e) => e.kind)).toContain('app_start');
     expectNothingOfTheSource(server);
   });
-  expect(errors).toEqual([]);
+  expect(pageErrors(errors)).toEqual([]);
 });
 
 test("holds onboarding's sends under the gate's disable-app, as the live screen's (step 63b)", async ({ page }) => {
@@ -426,7 +435,7 @@ test("holds onboarding's sends under the gate's disable-app, as the live screen'
     await setHidden(page, false);
     expect(server.telemetry.posts).toEqual([]);
   });
-  expect(errors).toEqual([]);
+  expect(pageErrors(errors)).toEqual([]);
 });
 
 test('sends nothing from onboarding with the reports off: a profile that says so, started again before its first source (step 63b)', async ({ page }) => {
@@ -445,7 +454,7 @@ test('sends nothing from onboarding with the reports off: a profile that says so
     expect(server.telemetry.posts).toEqual([]);
     expect(await telemetryKv(page)).toEqual({});
   });
-  expect(errors).toEqual([]);
+  expect(pageErrors(errors)).toEqual([]);
 });
 
 test('keeps the events through a refusal and sends them again; the switch off clears the queue and the ID, and sends nothing', async ({ page }) => {
@@ -491,7 +500,7 @@ test("samples by the config's rates: a kind at 0 is never sent", async ({ page }
     expect(serverRead(server.telemetry.posts[0]!).events.map((e) => e.kind).sort()).toEqual(['app_start', 'funnel', 'funnel', 'ingest_done']);
     expect((await telemetryKv(page))['telemetry.capability']).toBeUndefined();
   });
-  expect(errors).toEqual([]);
+  expect(pageErrors(errors)).toEqual([]);
 });
 
 test('posts the events of use: the playlist and its guide read, their match, and a play its stream refused, with nothing of the source in them', async ({ page }) => {
@@ -529,7 +538,7 @@ test('posts the events of use: the playlist and its guide read, their match, and
     guidedPlaylist,
   );
   // (The browser logs its refusal of port 9.)
-  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
+  expect(pageErrors(errors)).toEqual([]);
 });
 
 test("records the page's uncaught errors and unhandled rejections as crashes, once each, and posts them scrubbed of the source", async ({ page }) => {
