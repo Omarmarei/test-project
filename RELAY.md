@@ -728,6 +728,18 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - **64a has no screen:** e2e and the text-fit check come with 64b's row.
   - [ ] 64b. **The row.** "Connection speed" on Check the connection, shown when the config names a file, in en and ar.
     - **Done when:** standard done.
+    - **Refined in leg 180 (before building):**
+      - **Main** gives `speed: { file: () => config.policy.value.speedTest }`, read at each check. It is not tied to playback: `disable-playback` keeps the line, unlike the test stream's button.
+      - **The page's state** (`connection-check.ts`, its own signal `speed`, so `ConnectionState` is unchanged): `null` without a file; `waiting` until the servers' answers are in, so the download doesn't slow their answers; then `measuring`, then the result. Offline it is `none` and nothing is measured. The line takes a source's place: five sources, or four with the test stream's line too.
+      - **Stops:** "Check again", the page closing (a watch on the navigator while it measures: Close or Back takes the page off the stack), the test stream starting (the line says "Not measured"; a finished result stays), and dispose. The measurement is not in `pending`.
+      - **The line** goes after the internet's: "Measuring…" with a 4 px bar that fills over the 8 s (a CSS `scaleX` animation, no layout), then "42 Mbit/s" (whole from 10, a tenth below) and what it is enough for. 4K and HD read `ok`, SD and too slow `warn`. When it couldn't measure, it says "Couldn't measure it" with the status, "Couldn't reach the server", or "No answer within 8 seconds".
+      - **The Arabic words** avoid Latin letters (the catalog rule): الدقة الفائقة for 4K, الدقة العالية for HD, الدقة العادية for SD.
+      - **The page's verdict is unchanged:** the line explains a slow link itself.
+      - **e2e** (`connection-check.spec.ts`, against the mock's file through the config stand-in):
+        - in en, ar and en-XA: the line after the internet's, 4K on 127.0.0.1, inside the safe area, with `misfits` empty;
+        - in en and ar: the file paced at 1,000 kbit/s gives "Measuring…" with its bar, then too slow;
+        - in en: a refused link (400), and a config without the file.
+      - **The text-fit walk** opens "Check the connection" with a config naming both files, so both extra lines are checked at both text sizes.
 - [ ] 65. **The server's production adapters.** Code only; the accounts are step 34's. 2 legs.
   - **Refine first against:**
     - `apps/web/src/server/blob-store.ts`, `rate-limit.ts` and `services.ts`;

@@ -9,7 +9,7 @@ import { createNavigator } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appI18n } from '../i18n';
 import type { LastPlay } from '../player/last-play';
-import type { ConnectionState, TestPlayer, TestResult, TestStreamHost } from './connection-check';
+import type { ConnectionState, SpeedHost, SpeedLine, TestPlayer, TestResult, TestStreamHost } from './connection-check';
 import {
   CONNECTION_SCREEN,
   CONNECTION_SOURCES_MAX,
@@ -22,7 +22,8 @@ import {
   createConnectionCheck,
   testRequest,
 } from './connection-check';
-import { ConnectionView, TestStreamView, internetText, lastText, seconds, sourceText, testText, testViewText } from './ConnectionPage';
+import { ConnectionView, TestStreamView, internetText, lastText, seconds, sourceText, speedNumber, speedText, testText, testViewText } from './ConnectionPage';
+import type { SpeedFile, SpeedResult, SpeedRun } from './speed-test';
 
 /**
  * Settings › "Check the connection" (RELAY step 40a): the page's state (the profile read, the
@@ -152,7 +153,7 @@ function testHost(link: string | null = LINK) {
   return { host, fake, told, control, setNow: (ms: number) => (at = ms) };
 }
 
-function setup(options: { online?: () => boolean; last?: () => LastPlay | null; test?: TestStreamHost } = {}) {
+function setup(options: { online?: () => boolean; last?: () => LastPlay | null; test?: TestStreamHost; speed?: SpeedHost } = {}) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
     rootBack: 'exit-dialog',
@@ -162,7 +163,17 @@ function setup(options: { online?: () => boolean; last?: () => LastPlay | null; 
   nav.push({ id: 'settings', zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: 11, visible: 7 }] });
   const profile = held<LoadedProfile | null>();
   const check = held<SourceProbe[]>();
-  const page = createConnectionCheck(nav, { profile: () => profile.fn() }, { online: options.online ?? (() => true), last: options.last ?? (() => null), checkSources: (s) => check.fn(s), ...(options.test === undefined ? {} : { test: options.test }) });
+  const page = createConnectionCheck(
+    nav,
+    { profile: () => profile.fn() },
+    {
+      online: options.online ?? (() => true),
+      last: options.last ?? (() => null),
+      checkSources: (s) => check.fn(s),
+      ...(options.test === undefined ? {} : { test: options.test }),
+      ...(options.speed === undefined ? {} : { speed: options.speed }),
+    },
+  );
   return { nav, page, profile, check };
 }
 
@@ -544,6 +555,357 @@ describe('the test stream (RELAY step 40b)', () => {
   });
 });
 
+const FILE: SpeedFile = { url: 'https://media.lablo.example/test/speed-25mb.bin', bytes: 25_000_000 };
+
+/**
+ * A speed host: the config's file (changeable), and each measurement, settled and cancelled by the
+ * test. `lazy`: a cancel doesn't settle the measurement (one that still answers after it was stopped).
+ */
+function speedHost(file: SpeedFile | null = FILE, lazy = false) {
+  const runs: { file: SpeedFile; resolve: (result: SpeedResult) => void; cancels: number }[] = [];
+  const control = { file };
+  const host: SpeedHost = {
+    file: () => control.file,
+    measure: (asked): SpeedRun => {
+      let resolve: (result: SpeedResult | null) => void = () => undefined;
+      const result = new Promise<SpeedResult | null>((r) => {
+        resolve = r;
+      });
+      const run = { file: asked, resolve: (value: SpeedResult) => resolve(value), cancels: 0 };
+      runs.push(run);
+      return {
+        result,
+        cancel: () => {
+          run.cancels += 1;
+          if (!lazy) resolve(null);
+        },
+      };
+    },
+  };
+  return { host, runs, control };
+}
+
+const MEASURED: SpeedResult = { state: 'measured', mbps: 42.4 };
+
+describe('the speed row (RELAY step 64b)', () => {
+  /** Answers run `run`'s profile read and servers' check with one source. */
+  async function answered(s: ReturnType<typeof setup>, run = 0): Promise<void> {
+    s.profile.calls[run]!.resolve(profileOf([source('a')]));
+    await flush();
+    s.check.calls[run]!.resolve([LIST_OK]);
+    await flush();
+  }
+
+  it('has no row without a file in the config, and lists six sources', async () => {
+    const speed = speedHost(null);
+    const s = setup({ speed: speed.host });
+    s.page.open();
+    expect(s.page.speed.value).toBeNull();
+    s.profile.calls[0]!.resolve(profileOf(['1', '2', '3', '4', '5', '6', '7'].map((id) => source(id))));
+    await flush();
+    expect(s.check.calls[0]!.arg).toHaveLength(CONNECTION_SOURCES_MAX);
+    s.check.calls[0]!.resolve([]);
+    await flush();
+    expect(speed.runs).toHaveLength(0);
+    expect(s.page.speed.value).toBeNull();
+    // No host at all: no row either.
+    const none = setup();
+    none.page.open();
+    expect(none.page.speed.value).toBeNull();
+  });
+
+  it("waits for the servers' answers, then measures the file; the result stays", async () => {
+    const speed = speedHost();
+    const s = setup({ speed: speed.host });
+    s.page.open();
+    expect(s.page.speed.value).toEqual({ state: 'waiting' });
+    s.profile.calls[0]!.resolve(profileOf(['1', '2', '3', '4', '5', '6', '7'].map((id) => source(id))));
+    await flush();
+    // Its line takes a source's place: five sources.
+    expect(s.check.calls[0]!.arg).toHaveLength(CONNECTION_SOURCES_MAX - 1);
+    expect(speed.runs).toHaveLength(0);
+    s.check.calls[0]!.resolve([LIST_OK]);
+    await flush();
+    expect(speed.runs.map((r) => r.file)).toEqual([FILE]);
+    expect(s.page.speed.value).toEqual({ state: 'measuring' });
+    // The page is done with the workers: the measurement doesn't count.
+    expect(s.page.pending.value).toBe(0);
+    speed.runs[0]!.resolve(MEASURED);
+    await flush();
+    expect(s.page.speed.value).toEqual(MEASURED);
+    expect(speed.runs[0]!.cancels).toBe(0);
+  });
+
+  it("lists four sources with the test stream's line too", async () => {
+    const s = setup({ speed: speedHost().host, test: testHost().host });
+    s.page.open();
+    s.profile.calls[0]!.resolve(profileOf(['1', '2', '3', '4', '5', '6', '7'].map((id) => source(id))));
+    await flush();
+    expect(s.check.calls[0]!.arg).toHaveLength(CONNECTION_SOURCES_WITH_TEST - 1);
+  });
+
+  it('measures after a failed profile read or a failed check, and with no source', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const a = speedHost();
+    const failedRead = setup({ speed: a.host });
+    failedRead.page.open();
+    failedRead.profile.calls[0]!.reject(new Error('idb'));
+    await flush();
+    expect(a.runs).toHaveLength(1);
+    const b = speedHost();
+    const failedCheck = setup({ speed: b.host });
+    failedCheck.page.open();
+    failedCheck.profile.calls[0]!.resolve(profileOf([source('a')]));
+    await flush();
+    failedCheck.check.calls[0]!.reject(new Error('worker'));
+    await flush();
+    expect(b.runs).toHaveLength(1);
+    const c = speedHost();
+    const empty = setup({ speed: c.host });
+    empty.page.open();
+    empty.profile.calls[0]!.resolve(null);
+    await flush();
+    expect(c.runs).toHaveLength(1);
+  });
+
+  it('measures nothing offline: not measured', async () => {
+    const speed = speedHost();
+    const s = setup({ online: () => false, speed: speed.host });
+    s.page.open();
+    await flush();
+    expect(s.page.speed.value).toEqual({ state: 'none' });
+    expect(speed.runs).toHaveLength(0);
+  });
+
+  it('"Check again" cancels the measurement and measures again after the new answers; the old result is dropped', async () => {
+    const speed = speedHost();
+    const s = setup({ speed: speed.host });
+    s.page.open();
+    await answered(s);
+    s.page.again();
+    expect(speed.runs[0]!.cancels).toBe(1);
+    expect(s.page.speed.value).toEqual({ state: 'waiting' });
+    speed.runs[0]!.resolve(MEASURED);
+    await flush();
+    expect(s.page.speed.value).toEqual({ state: 'waiting' });
+    await answered(s, 1);
+    expect(speed.runs).toHaveLength(2);
+    speed.runs[1]!.resolve({ state: 'failed', why: 'network', status: 0 });
+    await flush();
+    expect(s.page.speed.value).toEqual({ state: 'failed', why: 'network', status: 0 });
+  });
+
+  it("measures once for checks that overlap: the older check's answers start nothing", async () => {
+    const speed = speedHost();
+    const s = setup({ speed: speed.host });
+    s.page.open();
+    s.page.again();
+    // The first check's profile read comes after the second started: it asks no server and measures nothing.
+    s.profile.calls[0]!.resolve(profileOf([source('a')]));
+    await flush();
+    expect(s.check.calls).toHaveLength(0);
+    expect(speed.runs).toHaveLength(0);
+    s.profile.calls[1]!.resolve(profileOf([source('a')]));
+    await flush();
+    s.check.calls[0]!.resolve([LIST_OK]);
+    await flush();
+    expect(speed.runs).toHaveLength(1);
+  });
+
+  it("reads the config's file at each check: a file gone takes the row away", async () => {
+    const speed = speedHost();
+    const s = setup({ speed: speed.host });
+    s.page.open();
+    await answered(s);
+    speed.control.file = null;
+    s.page.again();
+    expect(speed.runs[0]!.cancels).toBe(1);
+    expect(s.page.speed.value).toBeNull();
+    await answered(s, 1);
+    expect(speed.runs).toHaveLength(1);
+  });
+
+  it('closing the page cancels the measurement (Close, then Back)', async () => {
+    const speed = speedHost();
+    const s = setup({ speed: speed.host });
+    s.page.open();
+    await answered(s);
+    s.nav.top.focus('actions', 1);
+    s.nav.handle('OK');
+    expect(s.nav.snapshot().screen).toBe('settings');
+    expect(speed.runs[0]!.cancels).toBe(1);
+    s.page.open();
+    await answered(s, 1);
+    expect(speed.runs[1]!.cancels).toBe(0);
+    s.nav.handle('BACK');
+    expect(speed.runs[1]!.cancels).toBe(1);
+    // A move on the next screen cancels nothing more.
+    s.nav.handle('DOWN');
+    expect(speed.runs.map((r) => r.cancels)).toEqual([1, 1]);
+  });
+
+  it('keeps measuring while the page stays open; the test stream stops it: not measured', async () => {
+    const speed = speedHost();
+    const test = testHost();
+    const s = setup({ speed: speed.host, test: test.host });
+    s.page.open();
+    await answered(s);
+    s.nav.handle('RIGHT');
+    expect(speed.runs[0]!.cancels).toBe(0);
+    s.page.test();
+    expect(speed.runs[0]!.cancels).toBe(1);
+    expect(s.page.speed.value).toEqual({ state: 'none' });
+    speed.runs[0]!.resolve(MEASURED);
+    await flush();
+    expect(s.page.speed.value).toEqual({ state: 'none' });
+  });
+
+  it('the test stream while the servers answer: no measurement after their answers; a result stays through a test', async () => {
+    const speed = speedHost();
+    const test = testHost();
+    const s = setup({ speed: speed.host, test: test.host });
+    s.page.open();
+    s.page.test();
+    expect(s.page.speed.value).toEqual({ state: 'none' });
+    await answered(s);
+    expect(speed.runs).toHaveLength(0);
+    expect(s.page.speed.value).toEqual({ state: 'none' });
+    s.page.endTest();
+    s.page.again();
+    await answered(s, 1);
+    speed.runs[0]!.resolve(MEASURED);
+    await flush();
+    s.page.test();
+    expect(s.page.speed.value).toEqual(MEASURED);
+    expect(speed.runs[0]!.cancels).toBe(0);
+  });
+
+  it('leaves no watch on the navigator after a result, a cancel or a close', async () => {
+    const speed = speedHost();
+    const s = setup({ speed: speed.host });
+    let watching = 0;
+    const subscribe = s.nav.subscribe.bind(s.nav);
+    vi.spyOn(s.nav, 'subscribe').mockImplementation((listener) => {
+      watching += 1;
+      const stop = subscribe(listener);
+      return () => {
+        watching -= 1;
+        stop();
+      };
+    });
+    s.page.open();
+    await answered(s);
+    expect(watching).toBe(1);
+    speed.runs[0]!.resolve(MEASURED);
+    await flush();
+    expect(watching).toBe(0);
+    s.page.again();
+    await answered(s, 1);
+    expect(watching).toBe(1);
+    s.page.again();
+    expect(watching).toBe(0);
+    await answered(s, 2);
+    s.nav.handle('BACK');
+    expect(watching).toBe(0);
+    expect(speed.runs.map((r) => r.cancels)).toEqual([0, 1, 1]);
+  });
+
+  it('drops a stopped measurement that still answers, even while a newer one runs', async () => {
+    const speed = speedHost(FILE, true);
+    const s = setup({ speed: speed.host });
+    s.page.open();
+    await answered(s);
+    s.page.again();
+    await answered(s, 1);
+    expect(s.page.speed.value).toEqual({ state: 'measuring' });
+    speed.runs[0]!.resolve(MEASURED);
+    await flush();
+    expect(s.page.speed.value).toEqual({ state: 'measuring' });
+    speed.runs[1]!.resolve({ state: 'measured', mbps: 3 });
+    await flush();
+    expect(s.page.speed.value).toEqual({ state: 'measured', mbps: 3 });
+  });
+
+  it('dispose cancels the measurement', async () => {
+    const speed = speedHost();
+    const s = setup({ speed: speed.host });
+    s.page.open();
+    await answered(s);
+    s.page.dispose();
+    expect(speed.runs[0]!.cancels).toBe(1);
+  });
+});
+
+describe('the speed row in words (RELAY step 64b)', () => {
+  it('rounds to whole Mbit/s from 10, to a tenth below, never under 0.1', () => {
+    expect(speedNumber(412.6)).toBe(413);
+    expect(speedNumber(10)).toBe(10);
+    expect(speedNumber(9.96)).toBe(10);
+    expect(speedNumber(9.94)).toBe(9.9);
+    expect(speedNumber(2.04)).toBe(2);
+    expect(speedNumber(0.01)).toBe(0.1);
+  });
+
+  it('says each state, the speed and what it is enough for, in English and Arabic', () => {
+    const line = (state: SpeedLine, i18n = en) => speedText(i18n, state);
+    expect(line({ state: 'waiting' })).toEqual({ value: 'Checking…', detail: null, tone: 'checking' });
+    expect(line({ state: 'measuring' })).toEqual({ value: 'Measuring…', detail: null, tone: 'checking' });
+    expect(line({ state: 'none' })).toEqual({ value: 'Not measured', detail: null, tone: 'info' });
+    expect(line({ state: 'measured', mbps: 42.4 })).toEqual({ value: '42 Mbit/s', detail: 'Fast enough for 4K', tone: 'ok' });
+    expect(line({ state: 'measured', mbps: 12.2 })).toEqual({ value: '12 Mbit/s', detail: 'Enough for HD, not for 4K', tone: 'ok' });
+    expect(line({ state: 'measured', mbps: 4.25 })).toEqual({ value: '4.3 Mbit/s', detail: 'Enough for SD, not for HD', tone: 'warn' });
+    expect(line({ state: 'measured', mbps: 1.04 })).toEqual({ value: '1 Mbit/s', detail: 'Too slow for smooth video', tone: 'warn' });
+    expect(line({ state: 'failed', why: 'status', status: 404 })).toEqual({ value: "Couldn't measure it", detail: 'Answered with error 404', tone: 'warn' });
+    expect(line({ state: 'failed', why: 'network', status: 0 })).toEqual({ value: "Couldn't measure it", detail: "Couldn't reach the server", tone: 'warn' });
+    expect(line({ state: 'failed', why: 'no-data', status: 0 })).toEqual({ value: "Couldn't measure it", detail: 'No answer within 8 seconds', tone: 'warn' });
+    const arabic = (state: SpeedLine) => {
+      const text = line(state, ar);
+      return { value: stripIsolates(text.value), detail: text.detail === null ? null : stripIsolates(text.detail), tone: text.tone };
+    };
+    expect(arabic({ state: 'measuring' })).toEqual({ value: 'جارٍ القياس…', detail: null, tone: 'checking' });
+    expect(arabic({ state: 'none' })).toEqual({ value: 'لم تُقَس', detail: null, tone: 'info' });
+    expect(arabic({ state: 'measured', mbps: 42.4 })).toEqual({ value: '42 ميغابت/ث', detail: 'سريعة بما يكفي للدقة الفائقة', tone: 'ok' });
+    expect(arabic({ state: 'measured', mbps: 12 })).toMatchObject({ detail: 'تكفي للدقة العالية، لا للدقة الفائقة' });
+    expect(arabic({ state: 'measured', mbps: 4 })).toMatchObject({ detail: 'تكفي للدقة العادية، لا للدقة العالية' });
+    expect(arabic({ state: 'measured', mbps: 1 })).toMatchObject({ detail: 'أبطأ من أن يُعرض الفيديو بسلاسة' });
+    expect(arabic({ state: 'failed', why: 'no-data', status: 0 })).toEqual({ value: 'تعذّر قياسها', detail: 'لا إجابة خلال 8 ثوانٍ', tone: 'warn' });
+  });
+
+  it('draws its line after the internet\'s, with a bar while it measures', async () => {
+    const speed = speedHost();
+    const { page, profile, check } = setup({ speed: speed.host });
+    page.open();
+    const byTestId = (root: unknown, id: string): VNode[] => walk(root).filter((v) => (v.props as Props)['data-testid'] === id);
+    const bars = (root: unknown): number => walk(root).filter((v) => (v.props as Props)['class'] === 'connection__bar').length;
+    let drawn: unknown = ConnectionView({ i18n: en, check: page, button: () => idle });
+    expect(textOf(byTestId(drawn, 'connection-speed-value'))).toBe('Checking…');
+    expect(bars(drawn)).toBe(0);
+    profile.calls[0]!.resolve(profileOf([source('a')]));
+    await flush();
+    check.calls[0]!.resolve([LIST_OK]);
+    await flush();
+    drawn = ConnectionView({ i18n: en, check: page, button: () => idle });
+    const ids = walk(drawn)
+      .map((v) => (v.props as Props)['data-testid'])
+      .filter((id) => typeof id === 'string' && /^connection-(internet|speed|source-\d|last|test)$/.test(id));
+    expect(ids).toEqual(['connection-internet', 'connection-speed', 'connection-source-0', 'connection-last']);
+    expect(textOf(walk(byTestId(drawn, 'connection-speed')).filter((v) => (v.props as Props)['class'] === 'connection__name'))).toBe('Connection speed');
+    expect(textOf(byTestId(drawn, 'connection-speed-value'))).toBe('Measuring…');
+    expect(bars(drawn)).toBe(1);
+    speed.runs[0]!.resolve(MEASURED);
+    await flush();
+    drawn = ConnectionView({ i18n: en, check: page, button: () => idle });
+    expect(textOf(byTestId(drawn, 'connection-speed-value'))).toBe('42 Mbit/s');
+    expect(textOf(byTestId(drawn, 'connection-speed-detail'))).toBe('Fast enough for 4K');
+    expect((byTestId(drawn, 'connection-speed')[0]!.props as Props)['data-tone']).toBe('ok');
+    expect(bars(drawn)).toBe(0);
+    // Without a file: no line.
+    const plain = setup();
+    plain.page.open();
+    expect(byTestId(ConnectionView({ i18n: en, check: plain.page, button: () => idle }), 'connection-speed')).toHaveLength(0);
+  });
+});
+
 describe('connectionVerdict', () => {
   const blockedAccount = (status: string): SourceProbe => ({ kind: 'answered', status: 200, ms: 1, account: { auth: true, status, expDate: null, activeCons: null, maxConnections: null }, playlist: null });
 
@@ -797,7 +1159,7 @@ describe('the page in words', () => {
       [stateOf([ACTIVE]), "Your internet and your provider answer. If a channel doesn't play, try it again, or send a report to support from Settings."],
     ];
     for (const [state, words] of verdicts) {
-      const page = { state: { value: state }, pending: { value: 0 } } as unknown as Parameters<typeof ConnectionView>[0]['check'];
+      const page = { state: { value: state }, pending: { value: 0 }, speed: { value: null } } as unknown as Parameters<typeof ConnectionView>[0]['check'];
       const drawn = ConnectionView({ i18n: en, check: page, button: () => idle });
       const verdict = walk(drawn).filter((v) => (v.props as Props)['data-testid'] === 'connection-verdict');
       expect(textOf(verdict)).toBe(words);

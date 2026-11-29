@@ -6,6 +6,8 @@ import { accountProblemCode, containerOf } from '@lablo/player';
 import type { Navigator, Screen } from '@lablo/ui';
 import { storedSources } from '../onboarding/engine-loader';
 import type { LastPlay } from '../player/last-play';
+import type { SpeedFile, SpeedResult, SpeedRun } from './speed-test';
+import { measureSpeed } from './speed-test';
 
 /**
  * Settings › "Check the connection" (RELAY step 40a, PLAN.md §4 pillar 4: "Is it the app or my
@@ -27,6 +29,13 @@ import type { LastPlay } from '../player/last-play';
  * Its first frame makes the test "played" (kept even if the stream fails later: the question was
  * whether this TV plays video); a give-up before any frame makes it "failed". Close, Back or STOP
  * stop it and return to the page. The result stays until the page closes, and the verdict reads it.
+ *
+ * **The connection speed** (step 64b): when the signed config names Lablo's speed test file
+ * (`speed.file()`, read at each check), the page has a "Connection speed" line after the
+ * internet's, and lists one source fewer. Once the servers' answers are in (so the download
+ * doesn't slow their answers), it measures the file (`speed-test.ts`, at most 8 s): the line says
+ * the speed and what it is enough for. Offline it measures nothing. "Check again", the page
+ * closing, the test stream starting and dispose stop it. It is not in `pending`. Nothing is sent.
  *
  * Main-safe as the settings are: no `trim`, `.sort(`, regex, `for…of` or object spread.
  */
@@ -70,6 +79,20 @@ export interface TestStreamHost {
   readonly now?: () => number;
 }
 
+/** Lablo's speed test file (step 64b): what main gives. */
+export interface SpeedHost {
+  /** The config's file now; `null` without one. */
+  readonly file: () => SpeedFile | null;
+  /** The measurement (default `measureSpeed`). */
+  readonly measure?: (file: SpeedFile) => SpeedRun;
+}
+
+/**
+ * The speed line (step 64b): waiting for the servers' answers, measuring, not measured (offline, or
+ * stopped by the test stream), or the measurement's result.
+ */
+export type SpeedLine = { readonly state: 'waiting' } | { readonly state: 'measuring' } | { readonly state: 'none' } | SpeedResult;
+
 /** What main gives. */
 export interface ConnectionOptions {
   /** Whether the TV says it is online (`navigator.onLine`). */
@@ -80,6 +103,8 @@ export interface ConnectionOptions {
   readonly checkSources: (sources: readonly StoredSource[]) => Promise<SourceProbe[]>;
   /** Lablo's test stream (step 40b); without it there is no "Test stream" button. */
   readonly test?: TestStreamHost;
+  /** Lablo's speed test file (step 64b); without it there is no "Connection speed" line. */
+  readonly speed?: SpeedHost;
 }
 
 /** One source's line: its name, and its server's answer (`null`: being checked). */
@@ -133,6 +158,8 @@ export interface ConnectionCheck {
   readonly pending: ReadonlySignal<number>;
   /** The test screen's bar (step 40b). */
   readonly testView: ReadonlySignal<TestView>;
+  /** The speed line (step 64b); `null` when the config named no file at this check. */
+  readonly speed: ReadonlySignal<SpeedLine | null>;
   /** Opens the page and checks. */
   open(): void;
   /** "Check again". */
@@ -221,6 +248,7 @@ export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, 
   const state = signal<ConnectionState>({ online: true, sources: null, failed: false, last: null, testable: false, test: null });
   const pending = signal(0);
   const testView = signal<TestView>({ phase: 'opening', failure: null });
+  const speed = signal<SpeedLine | null>(null);
   let runs = 0;
   let disposed = false;
   let page: Screen | null = null;
@@ -228,6 +256,8 @@ export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, 
   let testing: { readonly player: TestPlayer; readonly unsubscribe: () => void } | null = null;
   /** The test screen is open (its stream may have stopped: playback turned off, step 50c). */
   let onTestScreen = false;
+  /** The speed measurement running, and the removal of its watch on the page. */
+  let measuring: { readonly run: SpeedRun; readonly unfollow: () => void } | null = null;
 
   const testable = (): boolean => options.test !== undefined && options.test.link() !== null;
 
@@ -241,6 +271,35 @@ export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, 
     state.value = { online: now.online, sources: now.sources, failed: now.failed, last: now.last, testable: now.testable, test };
   };
 
+  /** Stops the speed measurement; its result is dropped. */
+  const stopSpeed = (): void => {
+    const now = measuring;
+    if (now === null) return;
+    measuring = null;
+    now.unfollow();
+    now.run.cancel();
+  };
+
+  /** Measures the file while this page stays open. */
+  const startSpeed = (file: SpeedFile): void => {
+    const run = (options.speed!.measure ?? measureSpeed)(file);
+    const shown = page;
+    // Close or Back: the page leaves the stack, and the download stops with it.
+    const unfollow = nav.subscribe(() => {
+      if (shown !== null && !shown.open) stopSpeed();
+    });
+    measuring = { run, unfollow };
+    speed.value = { state: 'measuring' };
+    void run.result.then((result) => {
+      const now = measuring;
+      // Stopped (a newer check, the page closing, the test stream, dispose): its result is dropped.
+      if (now?.run !== run) return;
+      measuring = null;
+      now.unfollow();
+      speed.value = result;
+    });
+  };
+
   const check = (): void => {
     runs += 1;
     const run = runs;
@@ -248,6 +307,9 @@ export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, 
     const online = options.online();
     const last = options.last();
     const canTest = testable();
+    const file = options.speed === undefined ? null : options.speed.file();
+    stopSpeed();
+    speed.value = file === null ? null : { state: online ? 'waiting' : 'none' };
     if (page !== null && page.open) page.update({ kind: 'list', id: 'actions', axis: 'horizontal', count: actionsCount(canTest) });
     put(online, online ? null : [], false, last, canTest);
     if (!online) return;
@@ -256,7 +318,8 @@ export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, 
     engine
       .profile()
       .then((profile) => {
-        listed = storedSources(profile).slice(0, canTest ? CONNECTION_SOURCES_WITH_TEST : CONNECTION_SOURCES_MAX);
+        // The speed's line takes a source's place, as the test stream's does.
+        listed = storedSources(profile).slice(0, (canTest ? CONNECTION_SOURCES_WITH_TEST : CONNECTION_SOURCES_MAX) - (file === null ? 0 : 1));
         if (!current()) return null;
         put(
           online,
@@ -295,7 +358,12 @@ export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, 
               canTest,
             );
         },
-      );
+      )
+      .then(() => {
+        // The servers' answers are in: the speed, unless a newer check or the test stream came first.
+        const line = speed.peek();
+        if (file !== null && current() && line !== null && line.state === 'waiting') startSpeed(file);
+      });
   };
 
   /** Stops the test playing (its listener first: the stop's `idle` is none of its business). */
@@ -332,6 +400,12 @@ export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, 
     const player = host.player();
     let session = -1;
     let played = false;
+    // The test stream and the speed would share the connection: the measurement stops (step 64b).
+    const line = speed.peek();
+    if (line !== null && (line.state === 'waiting' || line.state === 'measuring')) {
+      stopSpeed();
+      speed.value = { state: 'none' };
+    }
     testView.value = { phase: 'opening', failure: null };
     nav.push({
       id: TEST_SCREEN,
@@ -386,6 +460,7 @@ export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, 
     state,
     pending,
     testView,
+    speed,
     open(): void {
       setTest(null);
       const canTest = testable();
@@ -406,6 +481,7 @@ export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, 
     dispose(): void {
       disposed = true;
       stopTest();
+      stopSpeed();
     },
   };
 }

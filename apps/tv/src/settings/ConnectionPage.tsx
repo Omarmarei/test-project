@@ -7,8 +7,10 @@ import type { AppI18n, MessageKey } from '../i18n';
 import type { LastPlay } from '../player/last-play';
 import { ACCOUNT_TEXT, CATEGORY_TEXT } from '../player/PlayerScreen';
 import { containerName } from '../player/stream-info';
-import type { ConnectionCheck, ConnectionState, ConnectionVerdict, TestResult, TestView } from './connection-check';
+import type { ConnectionCheck, ConnectionState, ConnectionVerdict, SpeedLine, TestResult, TestView } from './connection-check';
 import { connectionVerdict } from './connection-check';
+import type { SpeedVerdict } from './speed-test';
+import { SPEED_LIMIT_MS, speedVerdict } from './speed-test';
 
 /**
  * Settings › "Check the connection" as drawn (RELAY step 40a): the verdict first, in large type
@@ -20,6 +22,10 @@ import { connectionVerdict } from './connection-check';
  * With a test stream in the config (step 40b) the page has its line (after the last stream's) and
  * a "Test stream" button between the two; the test screen (`TestStreamPage`) is the player's
  * picture with a bar at the bottom: the test's name, the player's state and "Close".
+ *
+ * With a speed test file in the config (step 64b) the page has a "Connection speed" line after
+ * the internet's: "Measuring…" with a bar that fills over the test's 8 s, then the speed and what
+ * it is enough for.
  */
 
 /** How a line reads: `ok`, `warn` (the warning colour), `info`, or `checking`. */
@@ -50,6 +56,14 @@ const VERDICT_TEXT: Readonly<Record<ConnectionVerdict, MessageKey>> = {
   ok: 'connection.verdict.ok',
 };
 
+/** What the speed is enough for, in words (step 64b). */
+const SPEED_TEXT: Readonly<Record<SpeedVerdict, MessageKey>> = {
+  uhd: 'connection.speed.uhd',
+  hd: 'connection.speed.hd',
+  sd: 'connection.speed.sd',
+  slow: 'connection.speed.slow',
+};
+
 /** Whether the TV, a source or the last stream answered well (`data-verdict`'s colour). */
 function verdictTone(verdict: ConnectionVerdict | null): LineTone {
   return verdict === null ? 'checking' : verdict === 'ok' ? 'ok' : 'warn';
@@ -58,6 +72,25 @@ function verdictTone(verdict: ConnectionVerdict | null): LineTone {
 /** Seconds with one decimal, at least 0.1 (a fast answer never reads "0 s"). */
 export function seconds(ms: number): number {
   return Math.max(1, Math.round(ms / 100)) / 10;
+}
+
+/** Mbit/s as shown: whole from 10, a tenth below, at least 0.1. */
+export function speedNumber(mbps: number): number {
+  return mbps >= 10 ? Math.round(mbps) : Math.max(1, Math.round(mbps * 10)) / 10;
+}
+
+/** The speed line (step 64b): waiting, measuring, not measured, the speed and what it is enough for, or why it couldn't be measured. */
+export function speedText(i18n: AppI18n, line: SpeedLine): LineText {
+  const { t } = i18n;
+  if (line.state === 'waiting') return { value: t('connection.checking'), detail: null, tone: 'checking' };
+  if (line.state === 'measuring') return { value: t('connection.measuring'), detail: null, tone: 'checking' };
+  if (line.state === 'none') return { value: t('connection.speedNone'), detail: null, tone: 'info' };
+  if (line.state === 'failed') {
+    const why = line.why === 'status' ? t('connection.status', { status: line.status }) : line.why === 'network' ? t('connection.unreachable') : t('connection.timeout', { n: SPEED_LIMIT_MS / 1000 });
+    return { value: t('connection.speedFailed'), detail: why, tone: 'warn' };
+  }
+  const verdict = speedVerdict(line.mbps);
+  return { value: t('connection.mbps', { mbps: speedNumber(line.mbps) }), detail: t(SPEED_TEXT[verdict]), tone: verdict === 'uhd' || verdict === 'hd' ? 'ok' : 'warn' };
 }
 
 /** The internet's line: the TV's own flag, then whether any server answered. */
@@ -133,8 +166,8 @@ export function testViewText(i18n: AppI18n, view: TestView): LineText {
   return { value: t(view.phase === 'reconnecting' ? 'player.reconnecting' : 'player.connecting'), detail: null, tone: 'checking' };
 }
 
-/** One line, a plain function (not a component: the view's tests read its markup whole). */
-function lineView(name: string, text: LineText, testId: string, own: boolean): VNode {
+/** One line, a plain function (not a component: the view's tests read its markup whole); `bar`: the speed's while it measures. */
+function lineView(name: string, text: LineText, testId: string, own: boolean, bar = false): VNode {
   return (
     <div key={testId} class={`connection__line is-${text.tone}`} data-testid={testId} data-tone={text.tone}>
       <div class="connection__top">
@@ -155,6 +188,7 @@ function lineView(name: string, text: LineText, testId: string, own: boolean): V
           {text.detail}
         </span>
       )}
+      {bar && <span class="connection__bar" aria-hidden="true" />}
     </div>
   );
 }
@@ -166,6 +200,7 @@ export function ConnectionView({ i18n, check, button }: { i18n: AppI18n; check: 
   const verdict = connectionVerdict(state);
   const tone = verdictTone(verdict);
   const sources = state.sources ?? [];
+  const speed = check.speed.value;
   return (
     <div class="settings__page connection" data-testid="connection" data-verdict={verdict ?? ''}>
       <header class="settings__header">
@@ -176,6 +211,7 @@ export function ConnectionView({ i18n, check, button }: { i18n: AppI18n; check: 
       </p>
       <div class="connection__lines">
         {lineView(t('connection.internet'), internetText(i18n, state), 'connection-internet', false)}
+        {speed !== null && lineView(t('connection.speed'), speedText(i18n, speed), 'connection-speed', false, speed.state === 'measuring')}
         {sources.map((line, i) => lineView(line.name, sourceText(i18n, line.probe), `connection-source-${i}`, true))}
         {lineView(t('connection.last'), lastText(i18n, state.last), 'connection-last', false)}
         {state.testable && lineView(t('connection.test'), testText(i18n, state.test), 'connection-test', false)}

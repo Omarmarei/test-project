@@ -600,7 +600,8 @@ html[data-large-text='on'] .settings__row > .settings__hint {
  * "Check the connection" (step 40a), inside the safe area's 972 px: the header (80), the verdict
  * (two lines at most: 112, then 16), eight lines of 76 px with 8 px between them (the internet's,
  * six sources', the last stream's: 664), then the buttons (24 + 56). With the test stream's line
- * (step 40b) five sources at most: the same eight lines.
+ * (step 40b) five sources at most: the same eight lines; with the speed's line (step 64b) one
+ * source fewer again.
  */
 .connection__verdict {
   flex: none;
@@ -633,6 +634,7 @@ html[data-large-text='on'] .settings__row > .settings__hint {
 
 /* At least 76 px; taller with larger text, its name and detail lines whole (step 58a). */
 .connection__line {
+  position: relative;
   box-sizing: border-box;
   min-height: 76px;
   padding: var(--space-1) var(--space-5);
@@ -697,6 +699,30 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   color: var(--color-text-muted);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
+}
+
+/*
+ * The speed's bar while it measures (step 64b): along the line's foot, filling over the test's
+ * 8 s (`SPEED_LIMIT_MS`) from the reading start; a transform, so it costs no layout.
+ */
+.connection__bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--color-accent);
+  transform-origin: left center;
+  animation: connection-speed 8s linear forwards;
+}
+
+@keyframes connection-speed {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
 }
 
 .connection__buttons {

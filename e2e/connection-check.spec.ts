@@ -12,6 +12,7 @@ import { devSignedAnswer } from '../tools/engines/src/config';
 import { doc, startConfigServer } from './config-server';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { untranslated } from './parental-steps';
+import { misfits } from './text-fit';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 
@@ -30,9 +31,17 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  * player's code, and back on the page the line and the verdict say so, "Last stream" untouched.
  * In English, a config without the link takes the button and the line away. Without a config
  * (step 40a's test) there is neither. The played path is in the media e2e (player-media.spec.ts).
+ *
+ * "Connection speed" (RELAY step 64b), with a config naming the mock's speed test file, in the three
+ * languages: the line after the internet's, measured fast enough for 4K on 127.0.0.1, inside the
+ * safe area with its text whole. In English and Arabic, the file paced at 1,000 kbit/s: "Measuring…"
+ * with its bar, then too slow (the pace caps the speed, so no timing budget). In English, a link the
+ * server refuses (400) and a config without the file.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const SAFE = { left: 96, top: 54, right: 1824, bottom: 1026 };
+/** The speed test file's size (step 64b): the mock serves it at /speedtest/<bytes>. */
+const FILE_BYTES = 25_000_000;
 
 let app: MockServer;
 let host: string;
@@ -342,6 +351,100 @@ for (const { locale, tag } of [
 
       // The 404s the test stream got are the only errors (the browser logs each).
       expect(errors.filter((e) => !e.includes('the server responded with a status of 404'))).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  test(`"Connection speed" (step 64b): the line after the internet's, measured from Lablo's file, inside the safe area (${locale})`, async ({ page }) => {
+    test.setTimeout(150_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const server = await startConfigServer('');
+    /** The config naming the mock's file (its `?kbps=` pace, if any), dated `at`; `refresh`: the app takes it now. */
+    const serveFile = async (query: string, at: number, refresh: boolean): Promise<void> => {
+      server.serve(devSignedAnswer(doc({ kill: [], speedTest: { url: `http://${host}/speedtest/${FILE_BYTES}${query}`, bytes: FILE_BYTES } }, at)));
+      if (refresh) expect(await page.evaluate(() => window.__LABLO_TEST__!.refreshConfig())).toMatchObject({ status: 'fresh' });
+    };
+    /** The speed line once measured: its tone, value and detail. */
+    const measured = async (): Promise<{ tone: string; value: string; detail: string }> => {
+      await expect(page.getByTestId('connection-speed')).toHaveAttribute('data-tone', /^(ok|warn|info)$/, { timeout: 30_000 });
+      return { tone: (await page.getByTestId('connection-speed').getAttribute('data-tone')) ?? '', value: await text(page, 'connection-speed-value'), detail: await text(page, 'connection-speed-detail') };
+    };
+    /** The number in a speed line's value ("6,523 Mbit/s", "1 Mbit/s"): its digits and point, the separators dropped. */
+    const mbps = (value: string): number => Number(value.replace(/[^\d.]/g, ''));
+    try {
+      await serveFile('', Date.now(), false);
+      const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(server.origin)}`);
+      await settled(live);
+      await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.config()?.status ?? null)).toBe('fresh');
+      await openSettings(remote, next);
+      await toSettingsRow(remote, 'connection');
+      await remote.go('OK', 'connection-check/actions/0');
+
+      await test.step('the line after the internet\'s; the file on 127.0.0.1 reads fast enough for 4K', async () => {
+        // Measured once the servers' answers are in: every line is there.
+        const line = await measured();
+        const ids = await page.locator('.connection__line').evaluateAll((lines) => lines.map((l) => l.getAttribute('data-testid')));
+        expect(ids).toEqual(['connection-internet', 'connection-speed', 'connection-source-0', 'connection-last']);
+        expect(line.tone).toBe('ok');
+        expect(mbps(line.value)).toBeGreaterThanOrEqual(25);
+        await expect(page.locator('.connection__bar')).toHaveCount(0);
+        if (words !== null) {
+          expect(stripIsolates((await page.locator('[data-testid=connection-speed] .connection__name').textContent()) ?? '')).toBe(words['connection.speed']);
+          expect(line.value.endsWith(stripIsolates(words['connection.mbps'].split('{mbps, number}')[1]!))).toBe(true);
+          expect(line.detail).toBe(words['connection.speed.uhd']);
+        } else {
+          expect(await untranslated(page, '[data-testid=settings-screen]')).toEqual([]);
+        }
+        for (const id of ['connection-internet', 'connection-speed', 'connection-last', 'connection-again', 'connection-close']) {
+          const box = (await page.getByTestId(id).boundingBox())!;
+          expect(box.x, id).toBeGreaterThanOrEqual(SAFE.left);
+          expect(box.y, id).toBeGreaterThanOrEqual(SAFE.top);
+          expect(box.x + box.width, id).toBeLessThanOrEqual(SAFE.right);
+          expect(box.y + box.height, id).toBeLessThanOrEqual(SAFE.bottom);
+        }
+        expect((await page.getByTestId('connection-speed').boundingBox())!.height).toBe(76);
+        expect(await misfits(page, '[data-testid=connection]')).toEqual([]);
+        await page.screenshot({ path: path.join(SHOTS, `connection-speed-${tag}.png`), animations: 'disabled' });
+      });
+
+      if (tag !== 'en-XA') {
+        await test.step('"Check again" with the file paced at 1,000 kbit/s: "Measuring…" with its bar for about 8 s, then too slow', async () => {
+          await serveFile('?kbps=1000', Date.now() + 1_000, true);
+          await remote.press('OK');
+          await expect(page.getByTestId('connection-speed-value')).toHaveText(words!['connection.measuring']);
+          await expect(page.locator('[data-testid=connection-speed] .connection__bar')).toHaveCount(1);
+          const line = await measured();
+          expect(line.tone).toBe('warn');
+          expect(mbps(line.value)).toBeLessThan(3);
+          expect(line.detail).toBe(words!['connection.speed.slow']);
+          await expect(page.locator('.connection__bar')).toHaveCount(0);
+          expect(await misfits(page, '[data-testid=connection]')).toEqual([]);
+          await page.screenshot({ path: path.join(SHOTS, `connection-speed-slow-${tag}.png`), animations: 'disabled' });
+        });
+      }
+
+      if (tag === 'en') {
+        await test.step('a link the server refuses: couldn\'t measure it, with the status', async () => {
+          server.serve(devSignedAnswer(doc({ kill: [], speedTest: { url: `http://${host}/speedtest/0`, bytes: FILE_BYTES } }, Date.now() + 2_000)));
+          expect(await page.evaluate(() => window.__LABLO_TEST__!.refreshConfig())).toMatchObject({ status: 'fresh' });
+          await remote.press('OK');
+          const line = await measured();
+          expect(line).toEqual({ tone: 'warn', value: EN['connection.speedFailed'], detail: EN['connection.status'].replace('{status}', '400') });
+        });
+
+        await test.step('a config without the file: no line at the next check', async () => {
+          server.serve(devSignedAnswer(doc({ kill: [] }, Date.now() + 3_000)));
+          expect(await page.evaluate(() => window.__LABLO_TEST__!.refreshConfig())).toMatchObject({ status: 'fresh' });
+          await remote.press('OK');
+          await expect(page.getByTestId('connection-speed')).toHaveCount(0);
+          expect(await verdict(page)).toBe('ok');
+        });
+      }
+
+      // The refused link's 400 is the only error (the browser logs it).
+      expect(errors.filter((e) => !e.includes('the server responded with a status of 400'))).toEqual([]);
     } finally {
       await server.close();
     }

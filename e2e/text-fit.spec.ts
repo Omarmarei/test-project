@@ -5,7 +5,10 @@ import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { SETTINGS_ITEMS } from '../apps/tv/src/settings/settings-items';
+import { devSignedAnswer } from '../tools/engines/src/config';
 import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
+import type { ConfigServer } from './config-server';
+import { doc, startConfigServer } from './config-server';
 import { settled, startWatching, toSourceTypes, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow } from './settings-rows';
@@ -24,6 +27,8 @@ import { misfits } from './text-fit';
  * film, series and a show, home, search (empty, with results, and the app's own keyboard), every
  * Settings row's page (Player's lower rows and its Accessibility page too, Sources' row menu and
  * add form), Back on the live screen, and the player. Screenshots: artifacts/screenshots/text-fit/.
+ * "Check the connection" opens with a config naming the test stream and the speed test file (step
+ * 64b), its speed measured first.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots/text-fit');
 
@@ -31,14 +36,19 @@ type Key = Parameters<RemoteDriver['press']>[0];
 
 let app: MockServer;
 let host: string;
+/** The config for "Check the connection": the test stream's line and the speed's (steps 40b, 64b). */
+let config: ConfigServer;
 
 test.beforeAll(async () => {
   mkdirSync(SHOTS, { recursive: true });
   app = await mock({ now: () => Date.now() });
   host = (await listen(app)).replace(/^http:\/\//, '');
+  config = await startConfigServer('');
+  config.serve(devSignedAnswer(doc({ kill: [], testStream: { url: `${config.origin}/test/pattern.m3u8` }, speedTest: { url: `http://${host}/speedtest/25000000`, bytes: 25_000_000 } })));
 });
 test.afterAll(async () => {
   await app.close();
+  await config.close();
 });
 
 function focus(page: Page): Promise<string> {
@@ -172,7 +182,8 @@ for (const { locale, tag } of [
         for (const item of SETTINGS_ITEMS) {
           // "Send a report to support" sends one: nothing to see past its row.
           if (item === 'report') continue;
-          await fresh();
+          await fresh(item === 'connection' ? `&api=${encodeURIComponent(config.origin)}` : '');
+          if (item === 'connection') await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.config()?.status ?? null)).toBe('fresh');
           await openSettings(remote, next);
           await toSettingsRow(remote, item);
           const before = await focus(page);
@@ -182,6 +193,8 @@ for (const { locale, tag } of [
             .poll(() => focus(page), { timeout: 3_000 })
             .not.toBe(before)
             .catch(() => undefined);
+          // The speed measured (a missing line fails too).
+          if (item === 'connection') await expect(page.getByTestId('connection-speed')).toHaveAttribute('data-tone', /^(ok|warn|info)$/, { timeout: 30_000 });
           await look(`settings-${item}`);
           if (item === 'player') {
             for (let i = 1; i <= 8; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
