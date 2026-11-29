@@ -249,6 +249,8 @@ export interface LiveOptions {
    * the box. `null`: it ends (the focus left the channel, the list or the screen).
    */
   readonly preview?: (index: number | null) => void;
+  /** "Preview while browsing" at the start (step 67c2; absent: on). */
+  readonly previews?: boolean;
 }
 
 /** Where the search found a channel (step 28a: a `SearchHit`'s place, and the item's key). */
@@ -307,8 +309,16 @@ export interface Live {
    */
   focusRow(index: number, kept?: boolean): void;
   /**
+   * "Preview while browsing" (step 67c2): on, the box's column beside the list; off, the list at
+   * its full width and nothing previews.
+   */
+  readonly previews: ReadonlySignal<boolean>;
+  /** Settings › "Player" changed it: at once (a preview on ends; on again, the focused channel waits again). */
+  setPreviews(on: boolean): void;
+  /**
    * Whether `row`'s channel may preview (step 67c): not radio, not in a group served adult or
-   * locked (an unlocked session's), not one the user locked.
+   * locked (an unlocked session's), not one the user locked; and none while "Preview while
+   * browsing" is off (step 67c2).
    */
   mayPreview(row: LiveRow): boolean;
   /**
@@ -684,6 +694,8 @@ export function createLive(options: LiveOptions): Live {
   let previewKey: ContentKey | null = null;
   let previewTimer: unknown = null;
   let previewOn = false;
+  /** "Preview while browsing" (step 67c2). */
+  const previews = signal(options.previews !== false);
   /** The row a refresh looks for the focused channel from (`-1`: none): the preview holds there meanwhile. */
   let relocating = -1;
   /** The zone under the header the focus was in last: DOWN from the header goes back to it. */
@@ -902,7 +914,7 @@ export function createLive(options: LiveOptions): Live {
    */
   const mayPreview = (row: LiveRow): boolean => {
     const item = row.item;
-    return !item.radio && lockedKeys[item.key] !== true && guardedGroups[groupId({ src: item.src, name: item.group })] !== true;
+    return previews.peek() && !item.radio && lockedKeys[item.key] !== true && guardedGroups[groupId({ src: item.src, name: item.group })] !== true;
   };
 
   /**
@@ -959,6 +971,13 @@ export function createLive(options: LiveOptions): Live {
       previewOn = true;
       options.preview!(previewAt);
     }, PREVIEW_DELAY_MS);
+  };
+
+  /** What may preview changed (step 67c; the setting, step 67c2): a preview on ends, and the focused channel waits again. */
+  const previewChanged = (): void => {
+    // (`followPreview` ends one on: the key it compares with is gone.)
+    previewKey = null;
+    followPreview(nav.snapshot());
   };
 
   /**
@@ -1504,11 +1523,13 @@ export function createLive(options: LiveOptions): Live {
     guide: (key) => guides.get(key)?.value,
     focusRow,
     mayPreview,
-    previewChanged(): void {
-      // (`followPreview` ends one on: the key it compares with is gone.)
-      previewKey = null;
-      followPreview(nav.snapshot());
+    previews,
+    setPreviews(on: boolean): void {
+      if (on === previews.peek()) return;
+      previews.value = on;
+      previewChanged();
     },
+    previewChanged,
     playFound,
     playKept,
     shownCategory,

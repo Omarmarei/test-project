@@ -965,6 +965,11 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
 - **What never previews** (`mayPreview`): radio (`item.radio`); a channel the user locked (`ChannelEdit.locked`); a channel of a group served `adult` or `locked`, matched by the item's `group` and source as the query worker's `itemLocked` does. While the session is locked none of those are in the list; an unlocked session's are, and adult never previews even with "Lock adult groups" off, since a preview starts by itself. Their rows' box stays a panel with the name, now and next under it.
 - **Asked again:** `previewChanged()` ends a preview and starts the focused channel's wait again; main calls it when the gate or the config's disable-playback lifts. After a catalog refresh finds the focused channel, the list asks for its preview again; the player opens it again only when the row's request changed, else only its row follows.
 
+**Built in step 67c2: the setting "Preview while browsing"** (`player-memory.ts`'s `preview`; `player-settings.ts`'s ninth row; `live-state.ts`'s `previews`, `setPreviews`; `LiveApp.tsx`; RELAY step 67c):
+- **Kept** in the profile's `player.options` as `preview: 'off'`, absent when on (the default). Settings › "Player"'s ninth row, before "Accessibility": Off, then On, as the clock's row (the reading end's arrow towards On, OK round).
+- **Off means no column and no preview:** `live.previews` is false, so `LiveApp` draws no `PreviewColumn` and the rows keep their next column (the list at its full width, 1256 px: the layout before step 67b2, with 67b2's `ListRow.css` rules); `mayPreview` says no for every row, so no row waits, and main's `keep` gives no box, so BACK from the player stops the stream as before step 67c.
+- **A change applies at once:** main writes the profile and calls `live.setPreviews(on)`, which calls `previewChanged()`: off ends a preview on; on starts the focused channel's wait (under Settings, once the list is back on show).
+
 **State:**
 - Signals hold UI and session state.
 - Domain stores are plain classes that expose signals: `ProfileStore`, `SourceStore`, `PlayerStore` (mirrors the controller) and `SettingsStore`.

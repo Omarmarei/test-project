@@ -291,6 +291,7 @@ async function setup(
     lockEntry?: () => void;
     favourite?: (item: CatalogItem) => void;
     preview?: (index: number | null) => void;
+    previews?: boolean;
   } = {},
 ) {
   const engine = options.engine ?? new FakeEngine();
@@ -314,6 +315,7 @@ async function setup(
     ...(options.lockEntry === undefined ? {} : { lockEntry: options.lockEntry }),
     ...(options.favourite === undefined ? {} : { favourite: options.favourite }),
     ...(options.preview === undefined ? {} : { preview: options.preview }),
+    ...(options.previews === undefined ? {} : { previews: options.previews }),
   });
   if (options.settle !== false) await flush();
   const at = (): string => {
@@ -3507,5 +3509,91 @@ describe("the preview's channels, Back from the player and what may preview (REL
     expect(u.asked).toEqual([]);
     u.clock.advance(1);
     expect(u.asked).toEqual([0]);
+  });
+});
+
+describe('the setting "Preview while browsing" (RELAY step 67c2)', () => {
+  /** A live screen whose preview asks are recorded (`null`: it ends). */
+  const previewed = async (options: Parameters<typeof setup>[0] = {}) => {
+    const asked: (number | null)[] = [];
+    const t = await setup({ ...options, preview: (index) => asked.push(index) });
+    return { ...t, asked };
+  };
+
+  it('is on unless main says otherwise', async () => {
+    const t = await previewed();
+    expect(t.live.previews.value).toBe(true);
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0]);
+  });
+
+  it('off from the start: no channel may preview, so no row waits and nothing plays', async () => {
+    const t = await previewed({ previews: false });
+    expect(t.live.previews.value).toBe(false);
+    expect(t.live.mayPreview(t.live.row(0)!)).toBe(false);
+    t.clock.advance(2 * PREVIEW_DELAY_MS);
+    await t.press('DOWN');
+    t.clock.advance(2 * PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([]);
+    // Back from the player with it off: the kept stream ends (main's `keep` asks `mayPreview` too).
+    t.live.focusRow(2, true);
+    await flush();
+    expect(t.asked).toEqual([null]);
+    t.clock.advance(2 * PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([null]);
+  });
+
+  it('turned off: a preview ends at once and no wait starts; on again: the focused channel\'s wait starts with no move', async () => {
+    const t = await previewed();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0]);
+    t.live.setPreviews(false);
+    expect(t.live.previews.value).toBe(false);
+    expect(t.asked).toEqual([0, null]);
+    t.clock.advance(2 * PREVIEW_DELAY_MS);
+    await t.press('DOWN');
+    t.clock.advance(2 * PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0, null]);
+    expect(t.live.mayPreview(t.live.row(0)!)).toBe(false);
+    t.live.setPreviews(true);
+    expect(t.live.previews.value).toBe(true);
+    expect(t.live.mayPreview(t.live.row(0)!)).toBe(true);
+    t.clock.advance(PREVIEW_DELAY_MS - 1);
+    expect(t.asked).toEqual([0, null]);
+    t.clock.advance(1);
+    expect(t.asked).toEqual([0, null, 1]);
+  });
+
+  it('turned off within the wait: nothing plays; the same value again restarts nothing', async () => {
+    const t = await previewed();
+    t.clock.advance(PREVIEW_DELAY_MS - 1);
+    t.live.setPreviews(false);
+    t.clock.advance(2 * PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([]);
+    t.live.setPreviews(false);
+    expect(t.asked).toEqual([]);
+
+    const u = await previewed();
+    u.clock.advance(PREVIEW_DELAY_MS - 1);
+    u.live.setPreviews(true);
+    u.clock.advance(1);
+    expect(u.asked).toEqual([0]);
+    // On and playing: on again neither ends it nor asks it again.
+    u.live.setPreviews(true);
+    u.clock.advance(2 * PREVIEW_DELAY_MS);
+    expect(u.asked).toEqual([0]);
+  });
+
+  it('turned on under Settings: the wait starts once the list is back on show', async () => {
+    const t = await previewed({ previews: false });
+    t.live.nav.push({ id: 'player-settings', zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: 10 }] });
+    await flush();
+    t.live.setPreviews(true);
+    t.clock.advance(2 * PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([]);
+    t.live.nav.pop();
+    await flush();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0]);
   });
 });

@@ -535,8 +535,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     lockEntry: () => lockEntry(),
     // The red key on a channel of the list (step 39b).
     favourite: (item) => favourite(item),
-    // The focused channel in the box beside the list (step 67b).
+    // The focused channel in the box beside the list (step 67b), unless "Preview while browsing" is off (step 67c2).
     preview: previewRow,
+    previews: memory.preview(),
   });
   // The red key's favourites panel over the list (step 39b): the info bar's panel, on the live screen.
   const listFavourites = createFavouriteMenu({
@@ -764,6 +765,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
           clock: made.watchClock.value,
           still: made.stillHours.value,
           buffer: memory.bufferMode(),
+          preview: memory.preview(),
           captionBg: memory.captionBackground(),
           captionColor: memory.captionColor(),
           largeText: memory.largeText(),
@@ -780,6 +782,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       setSleep: (minutes) => livePlayer().setSleep(minutes),
       // "Buffering" (step 39d): the profile's, read at the next play.
       setBuffer: (mode) => memory.setBufferMode(mode),
+      // "Preview while browsing" (step 67c2): the profile's, and the live screen's at once.
+      setPreview: (on) => {
+        memory.setPreview(on);
+        live.setPreviews(on);
+      },
       // Step 43: the captions' look and "Larger text" (the profile's, shown at once).
       setCaptionBg: (value) => {
         memory.setCaptionBackground(value);

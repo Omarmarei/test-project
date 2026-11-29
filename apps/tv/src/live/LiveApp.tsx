@@ -245,6 +245,8 @@ function LiveScreen({
   const selected = live.selected.value;
   // Read here so that the rows render again when chunks or now/next arrive.
   const version = live.version.value;
+  // The preview's column (step 67b) while "Preview while browsing" is on (step 67c2); off, the list at its full width with its next column.
+  const previewer = live.previews.value ? player : null;
   const retry = useZone(binding, home, 'retry');
   const header = useZone(binding, home, 'header');
   const dialog = focus.screen === 'exit' ? useZone(binding, binding.nav.top, 'buttons') : null;
@@ -344,9 +346,9 @@ function LiveScreen({
             gap={LIVE.rowGap}
             class="live__channels"
             testId="channels"
-            renderItem={(i, item) => <ChannelRow live={live} i18n={i18n} index={i} row={live.row(i)} item={item} narrow={player !== null} />}
+            renderItem={(i, item) => <ChannelRow live={live} i18n={i18n} index={i} row={live.row(i)} item={item} narrow={previewer !== null} />}
           />
-          {player !== null && <PreviewColumn live={live} i18n={i18n} player={player} at={live.home.position('channels').index} />}
+          {previewer !== null && <PreviewColumn live={live} i18n={i18n} player={previewer} at={live.home.position('channels').index} />}
         </div>
       )}
 
