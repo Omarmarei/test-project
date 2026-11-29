@@ -171,6 +171,65 @@ describe('walkGuides', () => {
     expect(walk.buckets).toBe(4);
   });
 
+  it("reads nothing of a guide whose visit skips it (step 68c: cached), answering its end in the guide's place", async () => {
+    await guide('h', [bucket('z', 0, ['Z0'])], 0);
+    await guide('g', [bucket('a', 0, ['A0']), bucket('b', 0, ['B0'])], 1);
+    await guide('k', [bucket('y', 0, ['Y0'])], 2);
+    const record = recorder();
+    const c = counted();
+    const walk = await walkGuides(db, (g) => (g.epgSrc === 'g' ? { skip: true, bucket: () => expect.unreachable('a skipped guide is read'), end: () => [`cached ${g.epgSrc} ${g.gen}`] } : record(g)), c.options);
+    expect(walk.guides).toEqual([
+      { epgSrc: 'h', gen: 1, found: ['z/0:Z0'] },
+      { epgSrc: 'g', gen: 1, found: ['cached g 1'] },
+      { epgSrc: 'k', gen: 1, found: ['y/0:Y0'] },
+    ]);
+    // h's and k's buckets only, and only their chunks' checkpoints.
+    expect(walk.buckets).toBe(2);
+    expect(c.calls()).toBe(2);
+  });
+
+  it("tells each pass its generation's commit time, on a restart too", async () => {
+    const first = await beginEpgGeneration(db, 'g', 0);
+    await putEpgBuckets(db, 'g', first, [bucket('a', 0, ['A-old']), bucket('b', 0, ['B-old'])]);
+    await commitEpgGeneration(db, 'g', first, 5_000, { rank: 0 });
+    const passes: string[] = [];
+    const c = counted(
+      async (n) => {
+        if (n !== 2) return;
+        const next = await beginEpgGeneration(db, 'g', 0);
+        await putEpgBuckets(db, 'g', next, [bucket('a', 0, ['A-new'])]);
+        await commitEpgGeneration(db, 'g', next, 7_000, { rank: 0 });
+      },
+      { chunk: 1 },
+    );
+    const record = recorder();
+    await walkGuides(
+      db,
+      (g) => {
+        passes.push(`${g.epgSrc} ${g.gen} ${g.updatedAt}`);
+        return record(g);
+      },
+      c.options,
+    );
+    expect(passes).toEqual(['g 1 5000', 'g 2 7000']);
+  });
+
+  it('skips a restarted pass whose new generation the visit skips', async () => {
+    await guide('g', [bucket('a', 0, ['A-old']), bucket('b', 0, ['B-old'])]);
+    const c = counted(
+      async (n) => {
+        if (n === 2) await guide('g', [bucket('a', 0, ['A-new'])]);
+      },
+      { chunk: 1 },
+    );
+    const record = recorder();
+    const walk = await walkGuides(db, (g) => (g.gen === 2 ? { skip: true, bucket: () => expect.unreachable('a skipped pass is read'), end: () => ['cached 2'] } : record(g)), c.options);
+    expect(walk.guides).toEqual([{ epgSrc: 'g', gen: 2, found: ['cached 2'] }]);
+    expect(walk.restarts).toBe(1);
+    expect(walk.buckets).toBe(1);
+    expect(c.calls()).toBe(2);
+  });
+
   it('restarts on a new generation even while the old one is still stored (the meta decides, not what is left)', async () => {
     await guide('g', [bucket('a', 0, ['A-old']), bucket('b', 0, ['B-old'])]);
     const c = counted(

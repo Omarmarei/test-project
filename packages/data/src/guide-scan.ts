@@ -16,6 +16,8 @@
  *   `MAX_PASSES` passes, then `GuideScanError` `swapped`); when the guide is gone (deleted, or
  *   back to generation 0), the guide is dropped. A pass gives its result only once it has read its
  *   whole generation, so a walk never mixes two generations of a guide.
+ * - **A skipped pass** (`GuideVisit.skip`, step 68c's cache): nothing of that generation is read
+ *   and no checkpoint runs for it; its `end` answers in the guide's place.
  * - **Between chunks:** `checkpoint` (the extras service passes the ingest's `Throttle`: it pauses
  *   while the UI is busy and yields a task every 50 ms, so cancel and busy messages get through).
  *
@@ -37,10 +39,22 @@ export const MAX_PASSES = 3;
 
 /** One pass over a guide's generation: shown each bucket, asked for its result once it has seen them all. */
 export interface GuideVisit<R> {
+  /** Nothing of this generation needs reading (step 68c: what the visit wants is cached): `end` answers at once. */
+  readonly skip?: boolean;
   /** One stored bucket (a channel's programmes starting on one UTC day), in key order: channel, then day. */
   bucket(bucket: EpgBucket): void;
   /** What the pass found, once it has read the whole generation. */
   end(): R;
+}
+
+/**
+ * The generation a pass reads. `updatedAt` is its commit time (`EpgMeta.updatedAt`): with `gen` it
+ * names the generation for good, since a guide deleted and stored again starts at generation 1.
+ */
+export interface GuidePass {
+  readonly epgSrc: string;
+  readonly gen: number;
+  readonly updatedAt: number | null;
 }
 
 /** A guide's generation and what its pass found. */
@@ -80,9 +94,10 @@ export class GuideScanError extends Error {
 /** A stored bucket without its key's channel and day (epg-store.ts writes it so). */
 type StoredBucket = Omit<EpgBucket, 'channel' | 'day' | 'merge'>;
 
-/** One chunk: the guide's generation now, and (while it is still the pass's) the buckets read. */
+/** One chunk: the guide's generation now and its commit time, and (while it is still the pass's) the buckets read. */
 interface Chunk {
   readonly gen: number;
+  readonly updatedAt: number | null;
   readonly keys: IDBValidKey[];
   readonly values: StoredBucket[];
 }
@@ -91,14 +106,15 @@ interface Chunk {
 function readChunk(db: IDBDatabase, epgSrc: string, gen: number, after: IDBValidKey | null, chunk: number): Promise<Chunk> {
   return transact<Chunk>(db, [STORE.epgMeta, STORE.epgBuckets], 'readonly', (tx, done) => {
     onSuccess(tx.objectStore(STORE.epgMeta).get(epgSrc), (value) => {
-      const now = (value as EpgMeta | undefined)?.gen ?? 0;
-      done({ gen: now, keys: [], values: [] });
+      const meta = value as EpgMeta | undefined;
+      const now = meta?.gen ?? 0;
+      done({ gen: now, updatedAt: meta?.updatedAt ?? null, keys: [], values: [] });
       if (now !== gen) return;
       const upper = [epgSrc, gen, []];
       const range = after === null ? IDBKeyRange.bound([epgSrc, gen], upper) : IDBKeyRange.bound(after, upper, true, false);
       const store = tx.objectStore(STORE.epgBuckets);
       onSuccess(store.getAllKeys(range, chunk), (keys) => {
-        onSuccess(store.getAll(range, chunk), (values) => done({ gen, keys, values: values as StoredBucket[] }));
+        onSuccess(store.getAll(range, chunk), (values) => done({ gen, updatedAt: meta?.updatedAt ?? null, keys, values: values as StoredBucket[] }));
       });
     });
   });
@@ -111,7 +127,7 @@ const free = (): Promise<void> => Promise.resolve();
  * visit `visit` made for its pass. Rejects with `CancelError` once `token` is cancelled, with
  * `GuideScanError` for a guide that keeps changing, or with the database's error.
  */
-export async function walkGuides<R>(db: IDBDatabase, visit: (guide: { readonly epgSrc: string; readonly gen: number }) => GuideVisit<R>, options: WalkOptions = {}): Promise<WalkResult<R>> {
+export async function walkGuides<R>(db: IDBDatabase, visit: (guide: GuidePass) => GuideVisit<R>, options: WalkOptions = {}): Promise<WalkResult<R>> {
   const token = options.token ?? NEVER;
   const checkpoint = options.checkpoint ?? free;
   const chunk = options.chunk ?? SCAN_CHUNK;
@@ -124,9 +140,13 @@ export async function walkGuides<R>(db: IDBDatabase, visit: (guide: { readonly e
     const epgSrc = meta.epgSrc;
     let gen = meta.gen;
     let passes = 1;
-    let pass = visit({ epgSrc, gen });
+    let pass = visit({ epgSrc, gen, updatedAt: meta.updatedAt });
     let after: IDBValidKey | null = null;
     for (;;) {
+      if (pass.skip === true) {
+        guides.push({ epgSrc, gen, found: pass.end() });
+        break;
+      }
       await checkpoint(token);
       // (The throttle's checkpoint throws once cancelled; one that resolves anyway can't read on.)
       token.throwIfCancelled();
@@ -138,7 +158,7 @@ export async function walkGuides<R>(db: IDBDatabase, visit: (guide: { readonly e
         passes++;
         restarts++;
         gen = read.gen;
-        pass = visit({ epgSrc, gen });
+        pass = visit({ epgSrc, gen, updatedAt: read.updatedAt });
         after = null;
         continue;
       }

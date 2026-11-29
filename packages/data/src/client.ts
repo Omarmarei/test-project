@@ -47,7 +47,7 @@ export type { KeyItemsRequest } from './query-service';
 // Number entry's lookup of a user's number (step 36a2).
 export type { NumberRequest, NumberedChannel } from './query-service';
 // A reminder's Watch (step 68b1): a live channel's place by its key.
-export type { LocateRequest, LocatedChannel } from './query-service';
+export type { LocateRequest, LocatedChannel, ProgrammeMatch, ProgrammeMatches, ProgrammeMatchesRequest } from './query-service';
 // Parental control (step 38): parental.ts imports nothing at run time and uses nothing Babel
 // polyfills; the PIN's hash and the locks are the query worker's.
 export type { LockState, UnlockAnswer } from './query-service';
@@ -205,8 +205,8 @@ export function createBackupClient(port: RpcPort & { onerror?: ((event: ErrorEve
   return client;
 }
 
-// The extras worker (RELAY step 62b): the scan's request and its answer.
-export type { GuideScanCount, GuideScanRequest, GuideScanResult } from './extras-service';
+// The extras worker (RELAY steps 62b and 68c): the scan's request and its answer.
+export type { GuideScanFound, GuideScanRequest, GuideScanResult, TextScan } from './extras-service';
 
 /** The extras worker's RPC methods (extras.worker.ts, RELAY step 62b). */
 export type ExtrasHandlers = ReturnType<ExtrasService['handlers']>;

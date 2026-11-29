@@ -363,7 +363,7 @@ const alerts = createAlertHost({
 /**
  * The focus of the screen on show, as `window.__LABLO_TEST__.focusPath()` (RELAY step 14b), and
  * the config's last answer and a refresh now (step 30c1); an alert through the host (step 62a); a
- * guide scan through the extras worker (step 62b).
+ * guide scan through the extras worker (step 62b), and its matches on live channels (step 68c).
  */
 const showFocus = installTestHook(
   window,
@@ -375,7 +375,7 @@ const showFocus = installTestHook(
   },
   telemetry,
   alerts,
-  { scanGuides: (request) => dataEngine().scanGuides(request) },
+  { scanGuides: (request) => dataEngine().scanGuides(request), guideMatches: (request) => dataEngine().guideMatches(request) },
 );
 
 /**

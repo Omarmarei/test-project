@@ -94,7 +94,7 @@ describe('the data engine: onWorkerError', () => {
       ['backup', () => t.engine.backupStatus(BACKUP), /^Backup worker failed: Uncaught Error: backup$/],
       ['pair', () => t.engine.pairing().open('http://api.test'), /^Pair worker failed: Uncaught Error: pair$/],
       ['query', () => t.engine.summary(), /^Query worker failed: Uncaught Error: query$/],
-      ['extras', () => t.engine.scanGuides({ query: 'news' }), /^Extras worker failed: Uncaught Error: extras$/],
+      ['extras', () => t.engine.scanGuides({ texts: ['news'] }), /^Extras worker failed: Uncaught Error: extras$/],
     ];
     for (let i = 0; i < cases.length; i++) {
       const [name, call, failed] = cases[i]!;

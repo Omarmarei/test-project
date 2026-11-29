@@ -1,5 +1,5 @@
 import type { ReadonlySignal } from '@preact/signals';
-import type { BackupUploadResult, ConfigResult, ConfigStatus, GuideScanRequest, GuideScanResult, TelemetrySendResult } from '@lablo/data';
+import type { BackupUploadResult, ConfigResult, ConfigStatus, GuideScanRequest, GuideScanResult, ProgrammeMatch, TelemetrySendResult } from '@lablo/data';
 import type { Focus, Navigator } from '@lablo/ui';
 import type { AlertHandle, AlertSpec } from './alerts/alert-host';
 import { ALERT_PRIORITY } from './alerts/alert-host';
@@ -23,8 +23,10 @@ import { ALERT_PRIORITY } from './alerts/alert-host';
  *   answer is plain data with no URL.
  * - **An alert** (step 62a): one through the alert host, its words in both languages from the
  *   test (as the config's messages are), resolving with its answer. No feature queues one yet.
- * - **The guide scan** (step 62b): one through the extras worker, resolving with its counts only
- *   (how many guides, buckets, programmes and matches; no guide's id). No feature scans yet.
+ * - **The guide scan** (steps 62b and 68c): one text through the extras worker, resolving with its
+ *   counts only (how many guides, buckets, programmes and matches, passes from the cache; no
+ *   guide's id), and the same text's matches on live channels (`guideMatches`: keys, times and
+ *   titles). No feature scans yet.
  */
 export interface LabloTestHook {
   /** `screen/zone/index` of the screen on show (`live/channels/3`), or null before one shows. */
@@ -49,8 +51,10 @@ export interface LabloTestHook {
   sendTelemetry(): Promise<{ readonly state: string; readonly [field: string]: unknown } | null>;
   /** An alert through the alert host (step 62a), resolving with its answer (`null`: no host here). */
   alert(alert: TestAlert): Promise<string | null>;
-  /** A guide scan through the extras worker (step 62b), resolving with its counts (`null`: no engine here). */
-  scanGuides(query: string): Promise<GuideScanView | null>;
+  /** A guide scan of one text through the extras worker (steps 62b and 68c), resolving with its counts (`null`: no engine here). */
+  scanGuides(text: string): Promise<GuideScanView | null>;
+  /** One text's programmes on live channels (step 68c: the engine's `guideMatches`; `null`: no engine here). */
+  guideMatches(text: string): Promise<GuideMatchesView | null>;
 }
 
 /** A guide scan's answer as a test reads it (`LabloGuideScan` in env.d.ts): counts only. */
@@ -59,13 +63,23 @@ export interface GuideScanView {
   readonly guides: number;
   readonly buckets: number;
   readonly programmes: number;
+  /** The text's matches kept, over every guide. */
   readonly matched: number;
   readonly restarts: number;
+  /** Guide passes answered from the cache. */
+  readonly cached: number;
 }
 
-/** What the hook scans the guides through (main.tsx's data engine, step 62b). */
+/** One text's programmes on live channels, as a test reads them (`LabloGuideMatches` in env.d.ts). */
+export interface GuideMatchesView {
+  readonly matches: readonly ProgrammeMatch[];
+  readonly capped: boolean;
+}
+
+/** What the hook scans the guides through (main.tsx's data engine, steps 62b and 68c). */
 export interface GuideScanHookSource {
   scanGuides(request: GuideScanRequest): Promise<GuideScanResult>;
+  guideMatches(request: GuideScanRequest): Promise<readonly GuideMatchesView[]>;
 }
 
 /** Words in both languages (the pseudo-locale reads the English). */
@@ -166,7 +180,7 @@ export function configView(result: ConfigResult | null): ConfigView | null {
  * `config` (the developer screens), `config()` is null and `refreshConfig()` resolves null;
  * without `backup`, `backupIdle()` is true and `uploadBackup()` resolves null; without `telemetry`,
  * `sendTelemetry()` resolves null; without `alerts`, `alert()` resolves null; without `guides`,
- * `scanGuides()` resolves null.
+ * `scanGuides()` and `guideMatches()` resolve null.
  */
 export function installTestHook(
   target: TestHookTarget,
@@ -193,16 +207,16 @@ export function installTestHook(
         return Promise.reject(error);
       }
     },
-    scanGuides: (query) =>
+    scanGuides: (text) =>
       guides === null
         ? Promise.resolve(null)
-        : guides.scanGuides({ query }).then((result) => ({
-            guides: result.guides.length,
-            buckets: result.buckets,
-            programmes: result.programmes,
-            matched: result.matched,
-            restarts: result.restarts,
-          })),
+        : guides.scanGuides({ texts: [text] }).then((result) => {
+            const found = result.texts[0]!.guides;
+            let matched = 0;
+            for (const g of found) matched += g.matches.length;
+            return { guides: found.length, buckets: result.buckets, programmes: result.programmes, matched, restarts: result.restarts, cached: result.cached };
+          }),
+    guideMatches: (text) => (guides === null ? Promise.resolve(null) : guides.guideMatches({ texts: [text] }).then((answers) => ({ matches: answers[0]!.matches, capped: answers[0]!.capped }))),
   };
   return (nav) => {
     current = nav;
