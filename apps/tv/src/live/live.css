@@ -153,7 +153,7 @@
   box-shadow: 0 0 0 1920px var(--color-bg);
 }
 
-/* A preview that didn't play: one line or two, in the box. */
+/* A preview that didn't play, or one that ended by itself (step 67d2): one line or two, in the box. */
 .live__screen-failed {
   margin: 0;
   padding: 0 var(--space-6);

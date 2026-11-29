@@ -865,6 +865,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     chrome: (on) => setPlayerChrome(document, on),
     // The live list's preview (step 67b): the page's hole around its box.
     previewChrome: (on) => setPreviewChrome(document, on),
+    // A preview left resting (step 67d2): the list says why and waits for a key.
+    previewRested: (reason) => live.restPreview(reason),
     // Back from the player: the list on the channel that played (its preview on when Back kept the stream, step 67c), and the guide when the player opened from it.
     closed: (index, kept) => {
       live.focusRow(index, kept);

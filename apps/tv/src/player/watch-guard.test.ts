@@ -65,6 +65,11 @@ function setup(hours: number | null = 4) {
       // The player closes.
       guard.watching(false);
     },
+    rested: (reason) => {
+      told.push(`rested ${reason}`);
+      // The player ends its preview (step 67d2).
+      guard.previewing(false);
+    },
   });
   return { clock, guard, told, state };
 }
@@ -523,5 +528,123 @@ describe('"Still watching?" and the sleep timer: the app hidden (RELAY step 39c)
     expect(prompted.clock.pending()).toBe(1);
     prompted.guard.dispose();
     expect(prompted.clock.pending()).toBe(0);
+  });
+});
+
+describe('a preview left resting (RELAY step 67d2)', () => {
+  it('counts while a preview is on with the player closed, and ends it after the hours with no key: no prompt', () => {
+    const t = setup(4);
+    t.guard.previewing(true);
+    t.clock.advance(4 * HOUR - 1);
+    expect(t.told).toEqual([]);
+    t.clock.advance(1);
+    expect(t.told).toEqual(['rested idle']);
+    expect(t.guard.prompt.value).toBeNull();
+    // Nothing counts once it ended.
+    expect(t.clock.pending()).toBe(0);
+  });
+
+  it('starts again at each key, and from zero when a preview starts; the same preview again restarts nothing', () => {
+    const t = setup(2);
+    t.guard.previewing(true);
+    t.clock.advance(2 * HOUR - 1);
+    t.guard.activity();
+    t.clock.advance(2 * HOUR - 1);
+    expect(t.told).toEqual([]);
+    // It ends (the focus left the row): nothing counts.
+    t.guard.previewing(false);
+    expect(t.clock.pending()).toBe(0);
+    t.clock.advance(HOUR);
+    t.guard.previewing(true);
+    t.clock.advance(HOUR);
+    t.guard.previewing(true);
+    t.clock.advance(HOUR - 1);
+    expect(t.told).toEqual([]);
+    t.clock.advance(1);
+    expect(t.told).toEqual(['rested idle']);
+  });
+
+  it('never ends one set to never; other hours count from their setting', () => {
+    const t = setup(null);
+    t.guard.previewing(true);
+    t.clock.advance(100 * HOUR);
+    expect(t.told).toEqual([]);
+    expect(t.clock.pending()).toBe(0);
+    t.guard.setHours(6);
+    t.clock.advance(HOUR);
+    t.guard.setHours(2);
+    t.clock.advance(2 * HOUR - 1);
+    expect(t.told).toEqual([]);
+    t.clock.advance(1);
+    expect(t.told).toEqual(['rested idle']);
+  });
+
+  it('the player opening takes the count over: its prompt, not an end; Back\'s kept stream counts from the close', () => {
+    const t = setup(2);
+    t.guard.previewing(true);
+    t.clock.advance(HOUR);
+    // OK on the row: the preview gives way to the player, whose count starts from zero.
+    t.guard.previewing(false);
+    t.guard.watching(true);
+    t.clock.advance(2 * HOUR - 1);
+    expect(t.told).toEqual([]);
+    t.clock.advance(1);
+    expect(t.told).toEqual(['shown before']);
+
+    const u = setup(2);
+    u.guard.watching(true);
+    u.clock.advance(HOUR);
+    // Back: the player closes, its stream goes on in the box.
+    u.guard.watching(false);
+    u.guard.previewing(true);
+    u.clock.advance(2 * HOUR - 1);
+    expect(u.told).toEqual([]);
+    u.clock.advance(1);
+    expect(u.told).toEqual(['rested idle']);
+    expect(u.guard.prompt.value).toBeNull();
+  });
+
+  it('stops counting while the app is hidden, and starts from zero when it is back', () => {
+    const t = setup(2);
+    t.guard.previewing(true);
+    t.clock.advance(HOUR);
+    t.guard.hidden();
+    expect(t.clock.pending()).toBe(0);
+    t.clock.advance(5 * HOUR);
+    t.guard.visible();
+    t.clock.advance(2 * HOUR - 1);
+    expect(t.told).toEqual([]);
+    t.clock.advance(1);
+    expect(t.told).toEqual(['rested idle']);
+  });
+
+  it('the sleep timer ends a preview too, with its reason, and is off from then', () => {
+    const t = setup(4);
+    t.guard.setSleep(30);
+    t.guard.previewing(true);
+    t.clock.advance(30 * MINUTE - 1);
+    expect(t.told).toEqual([]);
+    t.clock.advance(1);
+    expect(t.told).toEqual(['rested sleep']);
+    expect(t.guard.sleep.value).toBeNull();
+    expect(t.guard.prompt.value).toBeNull();
+    expect(t.clock.pending()).toBe(0);
+  });
+
+  it('a sleep timer that ended with nothing on leaves a later preview alone', () => {
+    const t = setup(4);
+    t.guard.setSleep(30);
+    t.clock.advance(30 * MINUTE);
+    expect(t.guard.sleep.value).toBeNull();
+    t.guard.previewing(true);
+    t.clock.advance(4 * HOUR - 1);
+    expect(t.told).toEqual([]);
+  });
+
+  it('a key with no preview and the player closed counts nothing', () => {
+    const t = setup(2);
+    t.guard.activity();
+    t.guard.visible();
+    expect(t.clock.pending()).toBe(0);
   });
 });

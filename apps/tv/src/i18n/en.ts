@@ -283,6 +283,9 @@ export const EN = {
   'live.retry': 'Try again',
   // The preview's box beside the list (step 67b), when the channel doesn't play there.
   'live.previewFailed': "This channel didn't play here. Press OK to open it.",
+  // The box after a preview ended by itself (step 67d2): no button for "Still watching?"'s hours, or the sleep timer.
+  'live.previewRested': 'No button has been pressed for a while. Press any button to play it again.',
+  'live.previewSlept': 'The sleep timer has ended. Press any button to play it again.',
 
   // What was left part way (RELAY step 27d): first in the movies and series rails when there is any.
   'continue.title': 'Continue watching',

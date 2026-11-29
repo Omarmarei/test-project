@@ -17,6 +17,10 @@ import type { Timers } from '../live/live-state';
  *   waits, and `retry` shows it. A card that comes while it shows takes its place (`covered`),
  *   and it waits again. A key drops a waiting no-key prompt; a waiting sleep prompt stays.
  * - **The app hidden:** both counts stop and the prompt goes (leaving the app is an answer).
+ * - **A preview left resting** (step 67d2): the no-key count runs while the live list's preview is
+ *   on too (`previewing`: asked, or a stream Back kept in the box), from zero when it starts. A
+ *   count that ends then, the no-key one or the sleep timer, asks nothing: `rested` ends the
+ *   preview, with the reason.
  */
 
 /** The hours "Still watching?" can wait for a key. */
@@ -67,6 +71,8 @@ export interface WatchGuardOptions {
   readonly kept: () => void;
   /** The countdown ended: the player closes. */
   readonly stop: () => void;
+  /** A count ended while the live list's preview was on with the player closed (step 67d2): the preview ends, with no prompt. */
+  readonly rested: (reason: StillReason) => void;
 }
 
 export interface WatchGuard {
@@ -82,6 +88,8 @@ export interface WatchGuard {
   setSleep(minutes: number | null): void;
   /** The player opened or closed. */
   watching(on: boolean): void;
+  /** The live list's preview started or ended (step 67d2): it counts as the player does, and ends with no prompt. */
+  previewing(on: boolean): void;
   /** A key was pressed (while the prompt shows, its own keys answer it: nothing here). */
   activity(): void;
   /** "Keep watching": the prompt goes and the count starts again. */
@@ -104,6 +112,8 @@ export function createWatchGuard(options: WatchGuardOptions): WatchGuard {
   const sleep = signal<SleepTimer | null>(null);
   /** The player is open. */
   let open = false;
+  /** The live list's preview is on (step 67d2). */
+  let preview = false;
   /** The app is hidden. */
   let away = false;
   /** A prompt that waits for room. */
@@ -150,18 +160,25 @@ export function createWatchGuard(options: WatchGuardOptions): WatchGuard {
     tick();
   };
 
-  /** A count ended: its prompt shows, or waits for room. One prompt answers for both counts. */
+  /**
+   * A count ended: its prompt shows, or waits for room. One prompt answers for both counts. With
+   * the player closed, the live list's preview ends instead (step 67d2).
+   */
   const due = (reason: StillReason): void => {
     if (prompt.value !== null) return;
+    if (!open) {
+      options.rested(reason);
+      return;
+    }
     waiting = reason;
     ask();
   };
 
-  /** The no-key count from zero: none while the player is closed, the app hidden, or set to never. */
+  /** The no-key count from zero: none while neither the player nor a preview is on, the app hidden, or set to never. */
   const count = (): void => {
     idleTimer = clear(idleTimer);
     const after = hours.value;
-    if (!open || away || after === null) return;
+    if ((!open && !preview) || away || after === null) return;
     idleTimer = timers.set(() => {
       idleTimer = null;
       due('idle');
@@ -180,9 +197,9 @@ export function createWatchGuard(options: WatchGuardOptions): WatchGuard {
     }
     sleepTimer = timers.set(() => {
       sleepTimer = null;
-      // Off from now; the prompt only when something plays.
+      // Off from now; the prompt only when something plays (a preview ends, step 67d2).
       sleep.value = null;
-      if (open) due('sleep');
+      if (open || preview) due('sleep');
     }, left);
   };
 
@@ -210,6 +227,11 @@ export function createWatchGuard(options: WatchGuardOptions): WatchGuard {
         tickTimer = clear(tickTimer);
         prompt.value = null;
       }
+      count();
+    },
+    previewing(on: boolean): void {
+      if (on === preview) return;
+      preview = on;
       count();
     },
     activity(): void {

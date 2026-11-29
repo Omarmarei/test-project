@@ -1099,6 +1099,29 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - It frees the provider's connection and lets the screensaver back (the controller allows it once idle).
       - Today "Still watching?" counts only while the player's screen is open (`watch-guard.ts`), and every key reaches `live.activity()` and `player.activity()`.
       - **Done when:** standard done, with text-fit for the line.
+      - **Refined in leg 194 (before building):**
+        - **The count lives in the player's guard (`watch-guard.ts`), not in live-state.** The guard already has the hours, "Never", the count from the last key, the app hidden and back, a change of hours, and the sleep timer. The sleep timer must end a preview too (below), and only the guard knows it.
+          - The guard gets `previewing(on)`. Its no-key count runs while the player is open **or** a preview is on (asked or playing, `previewing` ≠ -1).
+          - A count that ends during a preview shows no prompt: the guard calls `rested(reason)`. The player ends its preview (`endPreview(true)`: the hole closes, the box goes, the stream stops, so the controller lets the screensaver back once idle), then tells the app (`previewRested(reason)`). Main tells the list (`live.restPreview(reason)`).
+        - **What starts the count again:** each key (`activity`), a preview starting (from zero, as the player opening does), Back's keep (a key, and a preview starting), other hours (`setHours`), the app back (`visible`). A preview whose box only moves (the same stream after a refresh, the storage line) doesn't restart it.
+        - **The sleep timer ends a preview too** (new). Today, with the player closed, it only goes back to Off, so a stream kept in the box after Back played on past it. With a preview on, it ends the preview with its own line.
+        - **The app hidden:** both counts stop, as today. The no-key count starts from zero when the app is back.
+        - **The line,** in the box in place of the empty panel (`live-preview-rested`, the failure line's style), with the reason, in words the prompt already uses:
+          - no key: "No button has been pressed for a while. Press any button to play it again." / «لم يُضغط أي زر منذ مدة. اضغط أي زر لتشغيلها مجددًا.» (`live.previewRested`);
+          - the sleep timer: "The sleep timer has ended. Press any button to play it again." / «انتهى مؤقّت النوم. اضغط أي زر لتشغيلها مجددًا.» (`live.previewSlept`).
+          - No hours show, so no plural.
+        - **Which key brings it back:** any key the remote sends (and an alert's key). The focused channel's 600 ms wait starts again; a move starts the new row's.
+          - Pointer moves and the wheel don't count, as for "Still watching?".
+          - Nothing else restarts it: new data, a catalog refresh, the config's refusal lifting, the gate's resume, the setting.
+          - live-state keeps `previewRest` (`'idle' | 'sleep' | null`); `followPreview` starts nothing while it is set; `activity()` clears it and starts the focused channel's wait.
+        - **Tests:**
+          - unit: watch-guard (counts during a preview, no prompt, `rested` with each reason, "Never", other hours, keys, hidden and back, the player opening ends the preview's count); player-state (the end's order, `previewRested`, the screensaver's idle state, Back's kept stream counted, a box move doesn't restart); live-state (`restPreview`: no wait on new data or a refresh, a key starts the wait, a move the new row's);
+          - e2e (en, ar) on `page.clock`: four hours with no key end the preview, the line shows, no stream asked after, the `<video>` empty; a key within the hours starts the count again; a key brings it back after 600 ms; the sleep timer's line;
+          - text-fit: the line at both sizes, in en and ar;
+          - mutation with the list written first; a press-these-keys list.
+      - **Built in leg 194:** `watch-guard.ts` (`previewing(on)`, the `rested` option; `count` runs while the player or a preview is on; `due` with the player closed calls `rested`; the sleep timer's end reaches a preview), `player-state.ts` (`previewRested`; `guard.previewing` on a preview's start, Back's keep and the end; the guard's `rested` ends the preview, then tells the app), `live-state.ts` (`PreviewRest`, `previewRest`, `restPreview`; `followPreview` holds while it is set; `activity` clears it and calls `previewChanged`), `main.tsx` (`previewRested` to `live.restPreview`), `LiveApp.tsx` (the line `live-preview-rested`, `data-reason`), en/ar catalogs (`live.previewRested`, `live.previewSlept`). architecture.md "Built in step 67d2".
+        - **Tests first** (20 failures before the code; one pin passed): watch-guard +8, player-state +10, live-state +5. e2e: `e2e/live-preview-rest.spec.ts` (en, ar, on `page.clock`: a key within the hours restarts the count; four hours with no key end the preview: the line, no hole, the `<video>` empty, no stream asked over two more hours; DOWN brings it back after the wait; the sleep timer at 30 minutes ends it with its own line). text-fit: the look `live-preview-rested` at both sizes in en and ar, last in the walk (Back keeps the restarted player's stream in the box, then four hours pass); the sleep line is the shorter of the two.
+        - **Mutation** (`artifacts/mutate67d2.py`, list `artifacts/mutate67d2-list.md` written before the run): unit 17/17 and e2e 4/4 on the first pass (the e2e kills are assertions; the control run passed).
   - [ ] 67e. **[needs TV]** The box's place and size, black flashes, the 4:3 mode, and moving fast, on both TVs.
     - **Done when:** results.md has the rows and screenshots.
 

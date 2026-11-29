@@ -105,13 +105,15 @@ function ChannelRow({ live, i18n, index, row, item, narrow }: { live: Live; i18n
  * The preview's column (RELAY step 67b), at the body's inline end: the box the focused channel
  * plays in (a panel until it does; then a hole in the screen's background, `is-on`, over the
  * player's stage), and under it the list's focused channel: its name, the programme on now and
- * the next one. A preview that fails says so in the box; OK opens the player as ever.
+ * the next one. A preview that fails says so in the box; OK opens the player as ever. One that
+ * ended by itself (step 67d2: no key for hours, or the sleep timer) says why until a key.
  */
 function PreviewColumn({ live, i18n, player, at }: { live: Live; i18n: AppI18n; player: Player; at: number }) {
   const { t } = i18n;
   const on = player.previewing.value !== -1;
   const state = player.status.value.state;
   const failed = on && state === 'failed';
+  const rest = on ? null : live.previewRest.value;
   // Painted again as rows and now/next arrive (step 67c: a channel that never previews has no preview's signals to wake it).
   void live.version.value;
   const row = live.row(at);
@@ -125,6 +127,11 @@ function PreviewColumn({ live, i18n, player, at }: { live: Live; i18n: AppI18n; 
         {failed && (
           <p class="live__screen-failed" role="status" data-testid="live-preview-failed">
             {t('live.previewFailed')}
+          </p>
+        )}
+        {rest !== null && (
+          <p class="live__screen-failed" role="status" data-testid="live-preview-rested" data-reason={rest}>
+            {t(rest === 'sleep' ? 'live.previewSlept' : 'live.previewRested')}
           </p>
         )}
       </div>
