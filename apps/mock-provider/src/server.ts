@@ -35,6 +35,7 @@ import { attributionHtml } from './open-movies';
 import type { MediaSource } from './media';
 import { PlaceholderMedia } from './media';
 import { registerPlaylist } from './playlist';
+import { registerSpeedFile } from './speed-file';
 import type { MockState } from './state';
 import { ConnectionTracker, baseUrl, requestParams } from './state';
 import { registerStreams } from './streams';
@@ -268,6 +269,7 @@ export async function buildServer(options: MockServerOptions = {}): Promise<Mock
   registerXmltv(app, state);
   registerStreams(app, state);
   registerSubtitleFiles(app, state);
+  registerSpeedFile(app);
   if (options.labLogDir !== null) registerLabLogs(app, options.labLogDir ?? DEFAULT_LAB_LOG_DIR);
   // The lab's probes and its scale source store nothing, so they stay on with the collector off.
   registerLabProbes(app);
@@ -332,6 +334,7 @@ export async function buildServer(options: MockServerOptions = {}): Promise<Mock
         `Lab:      ${base}/__lab/bytes?lines=N   ${base}/__lab/echo?cors=0   ${base}/__lab/redirect?to=/__lab/echo`,
         `Lab:      ${base}/__lab/source   ${base}/__lab/media   (the S6 source and the player batteries' media)`,
         `Subtitles: ${base}/subtitles/U/P/<id>.<eng|ara>.<srt|vtt>[?charset=windows-1256]   (beside a film or an episode)`,
+        `Speed:    ${base}/speedtest/<bytes>[?kbps=N]   (the speed test's file, 1 to 50000000 random bytes, paced at N kbit/s)`,
         `Media:    ${state.media.kind}   Credits: ${base}/attribution`,
         '',
         'Test accounts (fixtures/server.yaml):',

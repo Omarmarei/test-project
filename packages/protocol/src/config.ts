@@ -65,6 +65,22 @@ export const testStream = z.object({
   url: link,
 });
 
+/** The speed test's file: at least this many bytes (a smaller one measures nothing). */
+export const SPEED_TEST_MIN_BYTES = 1000000;
+/** At most this many: the most a TV downloads for one test. */
+export const SPEED_TEST_MAX_BYTES = 50000000;
+
+/**
+ * Lablo's speed test file (RELAY step 64a): Settings › "Check the connection" downloads it for up
+ * to 8 s and reads the speed. Optional, as `testStream` (an old app drops the field).
+ * `bytes` is the file's size, and the most a TV downloads (the test ends there). `pnpm
+ * sign-config sign` takes only an https link: every TV downloads it from Lablo's storage.
+ */
+export const speedTest = z.object({
+  url: link,
+  bytes: z.int().check(z.gte(SPEED_TEST_MIN_BYTES), z.lte(SPEED_TEST_MAX_BYTES)),
+});
+
 export const configDocSchema = z
   .object({
     v: z.literal(1),
@@ -80,6 +96,7 @@ export const configDocSchema = z
     flags: z.record(z.string().check(z.regex(/^[a-z][A-Za-z0-9]{0,39}$/)), z.boolean()),
     tunables,
     testStream: z.optional(testStream),
+    speedTest: z.optional(speedTest),
   })
   .check(
     z.refine((doc) => doc.expiresAt > doc.issuedAt, { message: 'expiresAt must be after issuedAt', path: ['expiresAt'] }),

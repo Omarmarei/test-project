@@ -176,6 +176,7 @@ describe('checking the doc', () => {
         flags: { newGuide: true },
         tunables: { liveBufferSeconds: 4 },
         testStream: { url: 'HTTPS://media.lablo.example/test/pattern.m3u8' },
+        speedTest: { url: 'HTTPS://media.lablo.example/test/speed-25mb.bin', bytes: 25_000_000 },
       }),
       NOW,
       30,
@@ -188,6 +189,14 @@ describe('checking the doc', () => {
     expect(docProblems(stampDoc(source({ testStream: { url: 'http://127.0.0.1:8080/live/u/p/101.m3u8' } }), NOW, 30))).toStrictEqual([message]);
     expect(docProblems(stampDoc(source({ testStream: { url: 'HTTP://media.lablo.example/test/pattern.m3u8' } }), NOW, 30))).toStrictEqual([message]);
     expect(docProblems(stampDoc(source({ testStream: { url: 'https://media.lablo.example/test/pattern.mp4' } }), NOW, 30))).toStrictEqual([]);
+  });
+
+  it("wants the speed test's file on https (step 64a)", () => {
+    const message = "speedTest.url: must be an https:// link (the TVs download it from Lablo's storage)";
+    const file = (url: string) => source({ speedTest: { url, bytes: 25_000_000 } });
+    expect(docProblems(stampDoc(file('http://127.0.0.1:8080/speedtest/25000000'), NOW, 30))).toStrictEqual([message]);
+    expect(docProblems(stampDoc(file('HTTP://media.lablo.example/test/speed-25mb.bin'), NOW, 30))).toStrictEqual([message]);
+    expect(docProblems(stampDoc(file('https://media.lablo.example/test/speed-25mb.bin'), NOW, 30))).toStrictEqual([]);
   });
 
   it("names the schema's issues by path", () => {

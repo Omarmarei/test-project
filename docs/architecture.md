@@ -841,6 +841,20 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
 - **Mutation by hand** (`artifacts/mutate63b.py`, the list written before the run): 11/11 killed (7 unit, 4 e2e).
 - **Size:** main.js own code 427.5 → 427.7 KB (Tizen), 413.7 → 414.0 KB (webOS); the workers, settings.js, ar.js and app.css unchanged.
 
+**Built in step 64a: the speed test's measurement** (`packages/protocol/src/config.ts` `speedTest`; `packages/data/src/config-policy.ts`; `tools/sign-config`; `apps/tv/src/settings/speed-test.ts`; the mock's `/speedtest/` route, `apps/mock-provider/src/speed-file.ts`; runbook config.md; RELAY step 64a's refinement):
+- **The config field** `speedTest {url, bytes}` beside `testStream`, optional (an old app drops it): `url` a link, which `sign` takes only on https; `bytes` the file's size, 1,000,000 to 50,000,000, and the most a TV downloads. The policy gives `speedTest: {url, bytes} | null`.
+- **The measurement** (`measureSpeed`, in settings.js once step 64b's row imports it): one XHR GET as a blob, the link with `t=` the time (the TV's HTTP cache never answers). It ends at the load, at `bytes`, at 8 s (`SPEED_LIMIT_MS`, then `abort()`), or at `cancel()`. A status outside 2xx at the headers, a network error, or no byte by the end is a failure (`status`, `network`, `no-data`). The speed runs from the first progress sample to the last; a window under 500 ms takes the bytes over the whole time from the send. No progress callback: nothing repaints during the download. Nothing is sent.
+- **The verdict** (`speedVerdict`): 4K from 25 Mbit/s, HD (1080p) from 10, SD from 3, below that too slow. The sources (Netflix's and YouTube's help pages) and the reasons Lablo asks more are in `speed-test.ts` and RELAY step 64a.
+- **The mock's file:** `/speedtest/<bytes>` (1 to 50,000,000 random bytes, `content-length`, `cache-control: no-store`, CORS), paced by `?kbps=` at N kbit/s at most.
+- **Tests:**
+  - `speed-test.test.ts` 15 (a fake XHR firing what Chromium fires, abort's events too, on a fake clock: the request, the window from the first bytes, progress of 0 bytes ignored, the end at `bytes` and at 8 s, the short window's edge, a load with no progress before it, no division by no time, the status edges, a network error, no data, cancel, one abort and no timer left);
+  - `protocol.test.ts`'s samples +7 (`config.full` holds the field; not http, no bytes, a fraction, both edges and one past each);
+  - `config-policy.test.ts` +1, sign-config `config.test.ts` +1 and its good doc, the config worker's bundle test (the field through the bundled schema);
+  - the mock: `speed-file.test.ts` 4 and `speed-body.test.ts` 2 (the bytes, their headers, the limits, the largest file whole, the pace never faster, the timer stopped when the client goes), and the endpoint table.
+- **Mutation by hand** (`artifacts/mutate64a.py`, the list written before the run): 52/52 killed. The first run's one survivor, an 8 s limit cut to 7 s, passed because the test read the constant: the limits are now pinned as numbers.
+- **Size:** the config worker 102.2 → 102.3 KB; main.js, settings.js (nothing imports the module before 64b), ar.js and app.css unchanged.
+- **Not yet:** the row and the e2e (step 64b).
+
 **State:**
 - Signals hold UI and session state.
 - Domain stores are plain classes that expose signals: `ProfileStore`, `SourceStore`, `PlayerStore` (mirrors the controller) and `SettingsStore`.

@@ -33,6 +33,9 @@ export {
   KILL_MODES,
   killRule,
   signedConfigSchema,
+  SPEED_TEST_MAX_BYTES,
+  SPEED_TEST_MIN_BYTES,
+  speedTest,
   tunables,
   versionRange,
 } from './config';

@@ -61,6 +61,7 @@ Dates are relative to "today" (UTC midnight), so `exp_date` stays fixed all day.
 | `GET /flussonic/{u}/{p}/{id}/index.m3u8\|mpegts\|index-{s}-{d}.m3u8\|archive-{s}-{d}.ts\|timeshift_abs-{s}.ts` | Flussonic-style live and catch-up (epoch seconds). |
 | `GET /images/{kind}-{id}.png` | Logos and posters (a 1×1 PNG). |
 | `GET /attribution` | Credits for the Blender open movies (CC BY) and a note on the generated media. |
+| `GET /speedtest/{bytes}[?kbps=N]` | The speed test's file for dev and e2e (RELAY step 64a; in production Lablo's storage serves it): `bytes` random bytes (1 to 50,000,000), `content-length`, `cache-control: no-store`; `kbps` paces it at N kbit/s at most. A `t=` the TV adds is ignored. |
 | `POST/GET /__lab/logs[/{session}]` | LAN log collector (below). |
 | `GET /__lab/bytes`, `/__lab/echo`, `/__lab/redirect` | The Lablo Lab's probes (below). |
 | `GET /__lab/source`, `/__lab/guide.xml.gz`, `/__lab/media` | The lab's scale source (S6) and the player batteries' media (S4, S5, S8), below. |

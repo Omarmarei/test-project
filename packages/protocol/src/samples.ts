@@ -90,6 +90,7 @@ const configFull = {
     telemetrySampling: { play_result: 0.1, crash: 1 },
   },
   testStream: { url: 'https://media.lablo.example/test/pattern.m3u8' },
+  speedTest: { url: 'https://media.lablo.example/test/speed-25mb.bin', bytes: 25000000 },
 };
 
 const sealed = { phonePk: KEY, nonce: NONCE, ct: CT_18 };
@@ -125,6 +126,13 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'config.tunable-too-big', schema: 'configDoc', input: config({ tunables: { liveBufferSeconds: 61 } }), issues: ['too_big@tunables.liveBufferSeconds'] },
   { name: 'config.test-stream-not-http', schema: 'configDoc', input: config({ testStream: { url: 'ftp://media.lablo.example/pattern.ts' } }), issues: ['invalid_format@testStream.url'] },
   { name: 'config.test-stream-no-url', schema: 'configDoc', input: config({ testStream: {} }), issues: ['invalid_type@testStream.url'] },
+  { name: 'config.speed-test-not-http', schema: 'configDoc', input: config({ speedTest: { url: 'ftp://media.lablo.example/speed.bin', bytes: 25000000 } }), issues: ['invalid_format@speedTest.url'] },
+  { name: 'config.speed-test-no-bytes', schema: 'configDoc', input: config({ speedTest: { url: 'https://media.lablo.example/speed.bin' } }), issues: ['invalid_type@speedTest.bytes'] },
+  { name: 'config.speed-test-bytes-fraction', schema: 'configDoc', input: config({ speedTest: { url: 'https://media.lablo.example/speed.bin', bytes: 1000000.5 } }), issues: ['invalid_type@speedTest.bytes'] },
+  { name: 'config.speed-test-too-small', schema: 'configDoc', input: config({ speedTest: { url: 'https://media.lablo.example/speed.bin', bytes: 999999 } }), issues: ['too_small@speedTest.bytes'] },
+  { name: 'config.speed-test-too-big', schema: 'configDoc', input: config({ speedTest: { url: 'https://media.lablo.example/speed.bin', bytes: 50000001 } }), issues: ['too_big@speedTest.bytes'] },
+  { name: 'config.speed-test-smallest', schema: 'configDoc', input: config({ speedTest: { url: 'https://media.lablo.example/speed.bin', bytes: 1000000 } }), issues: [] },
+  { name: 'config.speed-test-largest', schema: 'configDoc', input: config({ speedTest: { url: 'https://media.lablo.example/speed.bin', bytes: 50000000 } }), issues: [] },
   { name: 'config.sampling-over-one', schema: 'configDoc', input: config({ tunables: { telemetrySampling: { crash: 1.5 } } }), issues: ['too_big@tunables.telemetrySampling.crash'] },
   {
     name: 'config.two-issues',

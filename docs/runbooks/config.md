@@ -66,7 +66,8 @@ config is a normal change: sign, verify, commit.
   "blocklist": { "salt": "<fixed, never change it>", "hashes": ["<43 characters>", "..."] },
   "flags": { "newGuide": true },
   "tunables": { "liveBufferSeconds": 4 },
-  "testStream": { "url": "https://<Lablo's storage>/test/pattern.m3u8" }
+  "testStream": { "url": "https://<Lablo's storage>/test/pattern.m3u8" },
+  "speedTest": { "url": "https://<Lablo's storage>/test/speed-25mb.bin", "bytes": 25000000 }
 }
 ```
 
@@ -89,6 +90,20 @@ config is a normal change: sign, verify, commit.
   an `https://` link (every TV plays it from Lablo's storage; the e2e stand-in's http link to the
   mock is for tests). The committed config names none until step 34 hosts the file. Played as a
   file (`vod`): a file ends with "The test stream has ended.", a live stream plays on.
+- **`speedTest`** (step 64a, optional): Lablo's speed test file, which Settings › "Check the
+  connection" downloads for up to 8 s to read the connection's speed (the row comes with step
+  64b). `bytes` is the file's exact size, 1,000,000 to 50,000,000, and the most a TV downloads.
+  `sign` takes only an `https://` link. Nothing is sent back. The file on Lablo's storage:
+  - **random bytes** (incompressible): `head -c 25000000 /dev/urandom > speed-25mb.bin`. 25 MB
+    lasts the 8 s at 25 Mbit/s, the 4K line, so a slower link always reads its own speed;
+  - served with **`Access-Control-Allow-Origin: *`** (the desktop app's XHR is cross-origin and
+    fails as a network error without it; an engine that enforces CORS on a TV would too) and a
+    browser cache lifetime of zero (`Cache-Control: no-store` to the TV);
+  - the TV adds `?t=<time>` to the link, so its own cache never answers. **The CDN's cache key
+    must ignore the query string** on this path, or every test pulls the file from the origin
+    (still a measurement, of the origin rather than the edge);
+  - the mock serves one for dev and e2e: `http://127.0.0.1:<port>/speedtest/<bytes>[?kbps=N]`
+    (paced at N kbit/s at most).
 - Unknown fields are refused by `sign` and stripped by older apps; a change older apps must not
   misread needs a new `v` (they refuse it and keep their cached config).
 
