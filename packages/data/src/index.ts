@@ -113,6 +113,8 @@ export type {
   GuideRow,
   ItemRef,
   KeyItemsRequest,
+  LocateRequest,
+  LocatedChannel,
   NumberRequest,
   NumberedChannel,
   ProgrammeRequest,

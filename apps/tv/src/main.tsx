@@ -57,6 +57,9 @@ import { catchupRequest, heldProgramme, startOverProgramme } from './player/catc
 import { createLastPlay } from './player/last-play';
 import { appearance } from './player/appearance';
 import { createPlayerMemory, railRefOf } from './player/player-memory';
+import { createReminderClock } from './reminders/reminder-clock';
+import { createReminderStore } from './reminders/reminder-store';
+import { watchReminder } from './reminders/reminder-watch';
 import { playTuning } from './player/play-tuning';
 import type { Player } from './player/player-state';
 import { createPlayer } from './player/player-state';
@@ -80,6 +83,8 @@ import { installTestHook } from './test-hook';
 const memory = createPlayerMemory({ edit: (edit) => dataEngine().editProfile(edit) });
 /** Where each movie was left (RELAY step 26d): filled from the start's profile, saved by the player. */
 const progress = createMovieProgress({ edit: (edit) => dataEngine().editProfile(edit) });
+/** The reminders (RELAY step 68b1): filled from the start's profile, changed by the guide's "Remind me" and the alerts. */
+const reminders = createReminderStore({ edit: (edit) => dataEngine().editProfile(edit), read: () => dataEngine().profile() });
 const platform = createPlatform({ redirects: memory.redirects });
 platform.registerKeys();
 // The app's own keyboard (step 40e) says its words in the page's language each time it opens.
@@ -628,6 +633,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     map: (target) => settings.use((file) => file.settings.mapping.open(target)),
     // "Watch from the start" (step 25a): the programme from the channel's archive, the player over the guide.
     catchup: (index, programme) => player?.catchup(index, programme),
+    // "Remind me" on a programme to come (step 68b1).
+    reminders: {
+      has: (target) => reminders.has(target.key, target.start),
+      toggle: (target) => reminders.toggle({ key: target.key, start: target.start, end: target.end, title: target.title }),
+    },
   });
   // The header's "Settings" (step 22b2): the guides screen changes the guide list, then reads it.
   // A guide's time offset (step 24b) needs no refresh: the screens ask their programmes again.
@@ -942,6 +952,20 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
         },
       );
   }
+  // The reminders' alerts (step 68b1): one minute before, through the alert host, while the app shows.
+  // Watch plays the channel from its group, as a search hit (the player closed first).
+  const watching = player;
+  createReminderClock({
+    reminders: reminders.list,
+    alerts,
+    // Its channel at alert time: none when it is gone or locked now (no alert then).
+    find: (reminder) => dataEngine().located({ key: reminder.key }),
+    watch: (channel) => watchReminder(watching, (found) => void live.playFound(found), channel),
+    done: (reminder) => {
+      reminders.remove(reminder.key, reminder.start);
+    },
+    lifecycle: (listener) => platform.onLifecycle(listener),
+  }).start();
   // The storage line came or went (step 39s1): the preview's box moves with the list.
   const previewed = player;
   storage.full.subscribe((full) => {
@@ -1072,6 +1096,7 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   appearance.setCaptionColor(memory.captionColor());
   appearance.setLargeText(memory.largeText());
   progress.load(profile);
+  reminders.load(profile);
   // Telemetry's switch (step 33b1): on unless the profile says `telemetry: false`.
   telemetry.load(telemetryOn(profile));
   const start = startPoint(profile);

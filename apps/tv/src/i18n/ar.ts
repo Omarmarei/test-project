@@ -47,6 +47,16 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'details.length': '{n, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتان} few {# دقائق} many {# دقيقةً} other {# دقيقة}}',
   'details.noDescription': 'لا يوجد وصف',
   'details.failed': 'تعذّرت قراءة التفاصيل.',
+  'details.remind': 'ذكّرني',
+  'details.reminded': 'تم ضبط التذكير',
+  'reminder.soon': 'يبدأ بعد دقيقة',
+  'reminder.onNow': 'يُعرض الآن',
+  'reminder.message': '{title} على {channel}، {times}.',
+  'reminder.untitled': 'برنامج على {channel}، {times}.',
+  'reminder.watch': 'شاهد',
+  'reminder.dismiss': 'تجاهل',
+  'details.remindersFull':
+    '{n, plural, zero {لديك # تذكير. احذف واحدًا منها لإضافة آخر.} one {لديك تذكير واحد. احذفه لإضافة آخر.} two {لديك تذكيران. احذف أحدهما لإضافة آخر.} few {لديك # تذكيرات. احذف واحدًا منها لإضافة آخر.} many {لديك # تذكيرًا. احذف واحدًا منها لإضافة آخر.} other {لديك # تذكير. احذف واحدًا منها لإضافة آخر.}}',
 
   'badge.live': 'مباشر',
   'badge.new': 'جديد',

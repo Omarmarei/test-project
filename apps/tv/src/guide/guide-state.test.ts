@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LiveRow, Timers } from '../live/live-state';
 import type { GuideEngine, GuideList } from './guide-state';
 import { GUIDE, GUIDE_ASK_MS, GUIDE_DAYS, GUIDE_GRID, GUIDE_KEEP, GUIDE_REACH, GUIDE_SCREEN, GUIDE_VISIBLE, askedDays, createGuide, dayOf, guideDays, guideFromPlayer, guideRange, mergeDays } from './guide-state';
+import type { DetailsReminders } from './programme-details';
 import { DETAILS_SCREEN } from './programme-details';
 import { NOW_ACTIONS, NOW_SCREEN } from './now-menu';
 
@@ -234,7 +235,7 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
 };
 
-function setupGuide(options: { count?: number; chunks?: number[]; start?: number; engine?: FakeEngine; list?: FakeList; tier?: 'full' | 'low' } = {}) {
+function setupGuide(options: { count?: number; chunks?: number[]; start?: number; engine?: FakeEngine; list?: FakeList; tier?: 'full' | 'low'; reminders?: DetailsReminders } = {}) {
   const engine = options.engine ?? new FakeEngine();
   const count = options.count ?? 1000;
   const list = options.list ?? new FakeList(count, options.chunks ?? range(0, Math.ceil(count / 100)));
@@ -250,7 +251,7 @@ function setupGuide(options: { count?: number; chunks?: number[]; start?: number
   const closed = vi.fn();
   const map = vi.fn();
   const catchup = vi.fn();
-  const guide = createGuide({ nav, engine, list, play, closed, map, catchup, now: clock.now, timers: clock.timers, tier: () => options.tier ?? 'full' });
+  const guide = createGuide({ nav, engine, list, play, closed, map, catchup, now: clock.now, timers: clock.timers, tier: () => options.tier ?? 'full', ...(options.reminders === undefined ? {} : { reminders: options.reminders }) });
   const at = (): string => {
     const f = nav.snapshot();
     return `${f.screen} · ${f.zone} ${f.index}${f.time === null ? '' : ` @${f.time - midnight(0)}`}`;
@@ -750,6 +751,36 @@ describe('OK and Back in the guide', () => {
     await t.press('LEFT', 'LEFT', 'OK');
     expect(t.guide.details.shown.value?.target).toMatchObject({ start: before, title: `P2-${before / length}` });
     expect(t.engine.programmes[1]).toEqual({ key: keyOf(2), start: before });
+  });
+
+  it('opens a programme to come with "Remind me" when it has reminders, one gone by without (step 68b1)', async () => {
+    const toggle = vi.fn((): 'added' | 'removed' | 'full' => 'added');
+    const t = setup({ reminders: { has: () => false, toggle } });
+    t.open(2);
+    await flush();
+    const length = lengthOf(2);
+    const next = (onAir(2, NOW) + 1) * length;
+    await t.press('RIGHT', 'OK');
+    const coming = { key: keyOf(2), channel: { number: 3, name: 'Channel 2' }, start: next, end: next + length, title: `P2-${next / length}`, archive: false, coming: true };
+    expect(t.guide.details.shown.value?.target).toEqual(coming);
+    expect(t.guide.details.actions(coming)).toEqual(['remind', 'watch', 'map', 'close']);
+    // OK on "Remind me": the reminders have it, the dialog stays.
+    await t.press('OK');
+    expect(toggle).toHaveBeenCalledWith(coming);
+    expect(t.at()).toBe('programme · actions 0');
+    await t.press('BACK');
+    // One gone by: no `coming`.
+    const before = (onAir(2, NOW) - 1) * length;
+    await t.press('LEFT', 'LEFT', 'OK');
+    expect(t.guide.details.shown.value?.target).toMatchObject({ start: before });
+    expect(t.guide.details.shown.value?.target).not.toHaveProperty('coming');
+    await t.press('BACK');
+    // A programme that starts the minute after now is to come.
+    const soon = setup({ reminders: { has: () => false, toggle }, start: (next - 1) * MINUTE + 59_000 });
+    soon.open(2);
+    await flush();
+    await soon.press('RIGHT', 'OK');
+    expect(soon.guide.details.shown.value?.target).toMatchObject({ start: next, coming: true });
   });
 
   it('gives the details the programme’s own times where the range cuts its cell', async () => {

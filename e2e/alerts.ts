@@ -5,7 +5,8 @@ import { stripIsolates } from '../packages/core/src/bidi';
 /**
  * The alert host from e2e (RELAY step 62a): an alert through the test hook
  * (`window.__LABLO_TEST__.alert`), its answer kept on the page so a test can press keys meanwhile.
- * No feature queues an alert yet; these words stand in for a reminder's (step 68b).
+ * `REMINDER` is longer than a real reminder's alert (step 68b1, reminders.spec.ts: two buttons):
+ * the text-fit walk checks the larger card.
  */
 
 /** A reminder's words, at about the length step 68b's will have: three buttons, a two-line message. */

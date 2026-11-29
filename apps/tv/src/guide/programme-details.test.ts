@@ -4,7 +4,8 @@ import type { ProgrammeRequest } from '@lablo/data';
 import type { Intent } from '@lablo/platform-api';
 import { bindFocus, createNavigator } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DetailsShown, DetailsTarget } from './programme-details';
+import { signal } from '@preact/signals';
+import type { DetailsReminders, DetailsShown, DetailsTarget } from './programme-details';
 import { DETAILS_ACTIONS, DETAILS_SCREEN, createDetails, detailsActions } from './programme-details';
 import { appI18n } from '../i18n';
 import { ProgrammeDialog, detailsLines } from './ProgrammeDialog';
@@ -12,6 +13,8 @@ import { ProgrammeDialog, detailsLines } from './ProgrammeDialog';
 const target = (start: number, title = `At ${start}`): DetailsTarget => ({ key: 'x:s1:live:0-1', channel: { number: 2, name: 'Channel 1' }, start, end: start + 30, title });
 /** A programme in the channel's archive (step 25a). */
 const archived = (start: number): DetailsTarget => ({ ...target(start), archive: true });
+/** A programme to come (step 68b1): "Remind me" first when the dialog has reminders. */
+const coming = (start: number, title?: string): DetailsTarget => ({ ...target(start, title), coming: true });
 /** The buttons of a dialog without "Watch from the start". */
 const DETAILS_WATCH = 0;
 const DETAILS_MAP = 1;
@@ -24,7 +27,25 @@ interface Held {
   reject(error: unknown): void;
 }
 
-function setup() {
+/** Reminders as main keeps them (step 68b1): a signal of the programmes reminded, at most `cap`. */
+function fakeReminders(cap = 100) {
+  const on = signal<readonly string[]>([]);
+  const id = (t: DetailsTarget): string => `${t.key}@${t.start}`;
+  const toggle = vi.fn((t: DetailsTarget): 'added' | 'removed' | 'full' => {
+    const list = on.value;
+    if (list.indexOf(id(t)) !== -1) {
+      on.value = list.filter((x) => x !== id(t));
+      return 'removed';
+    }
+    if (list.length >= cap) return 'full';
+    on.value = list.concat([id(t)]);
+    return 'added';
+  });
+  const reminders: DetailsReminders = { has: (t) => on.value.indexOf(id(t)) !== -1, toggle };
+  return { on, toggle, reminders };
+}
+
+function setup(options: { reminders?: DetailsReminders } = {}) {
   const held: Held[] = [];
   const engine = {
     programme: (req: ProgrammeRequest): Promise<EpgProgramme | null> => new Promise((resolve, reject) => held.push({ req, resolve, reject })),
@@ -50,6 +71,7 @@ function setup() {
       tracked += 1;
       return request();
     },
+    ...(options.reminders === undefined ? {} : { reminders: options.reminders }),
   });
   const press = async (...keys: Intent[]): Promise<void> => {
     for (const key of keys) nav.handle(key);
@@ -253,6 +275,100 @@ describe('"Watch from the start" in the details (RELAY step 25a)', () => {
   });
 });
 
+describe('"Remind me" in the details (RELAY step 68b1)', () => {
+  it('comes first, focused, for a programme to come, and moves the other buttons one on', async () => {
+    expect(detailsActions(false, true)).toEqual(['remind', 'watch', 'map', 'close']);
+    expect(detailsActions(false, false)).toEqual(['watch', 'map', 'close']);
+    // (A programme in the archive has ended: it is never to come.)
+    expect(detailsActions(true, true)).toEqual(['archive', 'watch', 'map', 'close']);
+    const r = fakeReminders();
+    const t = setup({ reminders: r.reminders });
+    t.details.open(coming(600));
+    expect(t.at()).toBe(`${DETAILS_SCREEN} · ${DETAILS_ACTIONS} 0`);
+    expect(t.nav.top.zone(DETAILS_ACTIONS)).toMatchObject({ count: 4 });
+    expect(t.details.actions(coming(600))).toEqual(['remind', 'watch', 'map', 'close']);
+    await t.press('RIGHT', 'OK');
+    expect(t.watch).toHaveBeenCalledWith(coming(600));
+    t.details.open(coming(630));
+    await t.press('RIGHT', 'RIGHT', 'OK');
+    expect(t.map).toHaveBeenCalledWith(coming(630));
+    t.details.open(coming(660));
+    await t.press('RIGHT', 'RIGHT', 'RIGHT', 'OK');
+    expect(t.at()).toBe('guide · grid 0');
+    expect(r.toggle).not.toHaveBeenCalled();
+    // One gone by, or on air, has no "Remind me".
+    t.details.open(target(690));
+    expect(t.nav.top.zone(DETAILS_ACTIONS)).toMatchObject({ count: 3 });
+    expect(t.details.actions(target(690))).toEqual(['watch', 'map', 'close']);
+  });
+
+  it('adds the reminder on OK and takes it out on the next, the dialog open and its focus kept', async () => {
+    const r = fakeReminders();
+    const t = setup({ reminders: r.reminders });
+    t.details.open(coming(600));
+    expect(t.details.reminded()).toBe(false);
+    await t.press('OK');
+    expect(r.toggle).toHaveBeenCalledTimes(1);
+    expect(r.toggle).toHaveBeenCalledWith(coming(600));
+    expect(t.at()).toBe(`${DETAILS_SCREEN} · ${DETAILS_ACTIONS} 0`);
+    expect(t.details.shown.value?.target).toEqual(coming(600));
+    expect(t.details.reminded()).toBe(true);
+    expect(t.details.full.value).toBe(false);
+    await t.press('OK');
+    expect(r.toggle).toHaveBeenCalledTimes(2);
+    expect(t.details.reminded()).toBe(false);
+    expect(r.on.value).toEqual([]);
+    // Back still closes it; nothing else was called.
+    await t.press('BACK');
+    expect(t.at()).toBe('guide · grid 0');
+    expect([t.watch.mock.calls.length, t.map.mock.calls.length, t.fromStart.mock.calls.length]).toEqual([0, 0, 0]);
+    // Closed, it says no reminder.
+    expect(t.details.reminded()).toBe(false);
+  });
+
+  it('says so when an add is refused at the cap, until an add or a removal goes through or it opens again', async () => {
+    const r = fakeReminders(1);
+    const t = setup({ reminders: r.reminders });
+    t.details.open(coming(600));
+    await t.press('OK');
+    await t.press('BACK');
+    t.details.open(coming(630));
+    expect(t.details.full.value).toBe(false);
+    await t.press('OK');
+    expect(r.toggle).toHaveBeenCalledTimes(2);
+    expect(t.details.full.value).toBe(true);
+    expect(t.details.reminded()).toBe(false);
+    expect(t.at()).toBe(`${DETAILS_SCREEN} · ${DETAILS_ACTIONS} 0`);
+    // Closed and opened again: no line.
+    await t.press('BACK');
+    t.details.open(coming(630));
+    expect(t.details.full.value).toBe(false);
+    await t.press('OK');
+    expect(t.details.full.value).toBe(true);
+    // Room made meanwhile (another dialog's removal): the next OK adds it, and the line goes.
+    r.on.value = [];
+    await t.press('OK');
+    expect(t.details.full.value).toBe(false);
+    expect(t.details.reminded()).toBe(true);
+    // A close takes the line too.
+    r.on.value = ['x'];
+    await t.press('OK', 'OK');
+    expect(t.details.full.value).toBe(true);
+    await t.press('BACK');
+    expect(t.details.full.value).toBe(false);
+  });
+
+  it('gives a programme to come the plain buttons when the dialog has no reminders', async () => {
+    const t = setup();
+    t.details.open(coming(600));
+    expect(t.nav.top.zone(DETAILS_ACTIONS)).toMatchObject({ count: 3 });
+    expect(t.details.actions(coming(600))).toEqual(['watch', 'map', 'close']);
+    expect(t.details.reminded()).toBe(false);
+    await t.press('OK');
+    expect(t.watch).toHaveBeenCalledWith(coming(600));
+  });
+});
+
 describe('the details’ lines', () => {
   it('are the read programme’s texts, trimmed, and empty before it is read', () => {
     expect(detailsLines({ target: target(1), status: 'reading', programme: null })).toEqual({ sub: '', category: '', episode: '', desc: '' });
@@ -380,6 +496,46 @@ describe('the details dialog as drawn', () => {
     // A read that found nothing says there is no description.
     const none = await draw(null, 'read');
     expect(byClass(none.props.body, 'details__note').map(textOf)).toEqual(['No description']);
+  });
+
+  it('draws "Remind me" first, as the primary, for a programme to come, and "Reminder set" once it has one (step 68b1)', async () => {
+    const r = fakeReminders(1);
+    const t = setup({ reminders: r.reminders });
+    t.details.open(coming(600));
+    const drawn = (locale: string) => {
+      const dialog = ProgrammeDialog({ details: t.details, i18n: appI18n(locale, { isolate: false }), binding: bindFocus(t.nav) })!;
+      const props = dialog.props as Props & { body: unknown };
+      return {
+        buttons: walk(props.children).filter((v) => typeof v.type === 'function').map((b) => [(b.props as Props).label, (b.props as Props).testId, (b.props as Props).variant, (b.props as Props).state]),
+        reminded: (walk(props.body)[0]!.props as Props)['data-reminded'],
+        full: byClass(props.body, 'details__full').map((v) => [textOf(v), (v.props as Props)['data-testid']]),
+      };
+    };
+    expect(drawn('en-US')).toEqual({
+      buttons: [
+        ['Remind me', 'programme-remind', 'primary', 'focused'],
+        ['Watch the channel', 'programme-watch', 'secondary', 'idle'],
+        ['Guide channel', 'programme-map', 'secondary', 'idle'],
+        ['Close', 'programme-close', 'secondary', 'idle'],
+      ],
+      reminded: 'false',
+      full: [],
+    });
+    expect(drawn('ar-SA').buttons.map((b) => b[0])).toEqual(['ذكّرني', 'شاهد القناة', 'قناة الدليل', 'إغلاق']);
+    await t.press('OK');
+    expect(drawn('en-US').buttons[0]).toEqual(['Reminder set', 'programme-remind', 'primary', 'focused']);
+    expect(drawn('en-US').reminded).toBe('true');
+    expect(drawn('ar-SA').buttons[0]![0]).toBe('تم ضبط التذكير');
+    // The cap's line (step 68a's 100: `MAX_REMINDERS`).
+    await t.press('BACK');
+    t.details.open(coming(630));
+    await t.press('OK');
+    expect(drawn('en-US').full).toEqual([['You have 100 reminders. Remove one to add another.', 'programme-full']]);
+    expect(drawn('ar-SA').full).toEqual([['لديك 100 تذكير. احذف واحدًا منها لإضافة آخر.', 'programme-full']]);
+    // A programme gone by: no `data-reminded`.
+    await t.press('BACK');
+    t.details.open(target(400));
+    expect(drawn('en-US').reminded).toBeUndefined();
   });
 
   it('titles a programme with no title with our words, and draws nothing once closed', async () => {

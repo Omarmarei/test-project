@@ -52,6 +52,17 @@ export const EN = {
   'details.length': '{n, plural, one {# minute} other {# minutes}}',
   'details.noDescription': 'No description',
   'details.failed': "Couldn't read the details.",
+  // "Remind me" on a programme to come (step 68b1; "Reminder set" once it has one: OK takes it out), and the cap's line (`MAX_REMINDERS`).
+  'details.remind': 'Remind me',
+  'details.reminded': 'Reminder set',
+  'details.remindersFull': '{n, plural, one {You have # reminder. Remove it to add another.} other {You have # reminders. Remove one to add another.}}',
+  // A reminder's alert (step 68b1): its title, then what is on where and when.
+  'reminder.soon': 'Starting in 1 minute',
+  'reminder.onNow': 'On now',
+  'reminder.message': '{title} on {channel}, {times}.',
+  'reminder.untitled': 'A programme on {channel}, {times}.',
+  'reminder.watch': 'Watch',
+  'reminder.dismiss': 'Dismiss',
 
   // Badges.
   'badge.live': 'LIVE',

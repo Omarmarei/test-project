@@ -45,7 +45,8 @@
  *   chunk is read.
  * - `itemsByKey` gives the catalog items of ContentKeys ("Continue watching", step 27d): each key
  *   is found in its source's loaded segment (the key map's hashes), and only the chunks of the
- *   items found are read.
+ *   items found are read. `located` gives one live channel's place and item the same way (step
+ *   68b1: a reminder's Watch plays it from its group).
  * - `blocked` tells, for each URL, whether its host or a parent is on the signed config's blocklist
  *   (step 30b2, `blocklist.ts`): the list comes from the config worker's cached copy, read when
  *   first asked and again at `reloadConfig` (the app calls it after a config refresh).
@@ -61,7 +62,7 @@
  * - Parental control (step 38, `lock-view.ts`): every `categories` marks the adult and the locked
  *   categories (`adult`, `locked`), their places kept. While the session is locked (a new worker
  *   starts locked), nothing of a locked category or channel is served: `chunk` gives none of its
- *   items, `items` gives `null` for them (and so `numbered` none), and `itemsByKey`, `search`,
+ *   items, `items` gives `null` for them (and so `numbered` and `located` none), and `itemsByKey`, `search`,
  *   `recent` and `unmatched` leave them out. `unlock` checks the PIN (five wrong in a row: a
  *   minute's wait), `checkPin` the same without unlocking (step 38c), `relock` locks again,
  *   `lockState` says how things stand, `setPin` keeps a new PIN's salt and hash (and ends a
@@ -341,6 +342,20 @@ export interface NumberedChannel extends ItemRef {
   hidden: boolean;
 }
 
+/**
+ * A reminder's Watch (step 68b1): the live channel `key`'s place. No source list: a removed
+ * source's catalog is gone (and its reminders with it), and main would need core's `keySource`
+ * (search.ts brings typed-array polyfills into main.js).
+ */
+export interface LocateRequest {
+  key: ContentKey;
+}
+
+/** A live channel as `located` finds it: where it is stored now, and the item as shown. */
+export interface LocatedChannel extends ItemRef {
+  item: CatalogItem;
+}
+
 /** `unlock`'s answer (step 38). */
 export interface UnlockAnswer {
   /** `ok`: the session is unlocked; `wrong`: not the PIN; `wait`: too many wrong ones, for `waitMs` more; `no-pin`: none is set. */
@@ -480,6 +495,7 @@ export class QueryService {
       recent: (req: RecentRequest): Promise<RecentItem[]> => this.recent(req),
       itemsByKey: (req: KeyItemsRequest): Promise<CatalogItem[]> => this.itemsByKey(req),
       numbered: (req: NumberRequest): Promise<NumberedChannel | null> => this.numbered(req),
+      located: (req: LocateRequest): Promise<LocatedChannel | null> => this.located(req),
       profile: (): Promise<LoadedProfile | null> => this.profile(),
       editProfile: (edit: ProfileEdit): Promise<boolean> => this.editProfile(edit),
       blocked: (arg: { urls: string[] }): Promise<boolean[]> => this.blocked(arg.urls),
@@ -1136,6 +1152,20 @@ export class QueryService {
     const item = (await this.items([ref]))[0];
     // (Gone with an old generation; or a key's hash that only collides finds another channel.)
     return !item || item.key !== edit.key ? null : { ...ref, item, hidden: edit.hidden === true };
+  }
+
+  /**
+   * Where live channel `req.key` is stored now, and its item (step 68b1: a reminder's Watch plays
+   * it from its group, as a search hit): `null` when no catalog holds it (its source removed, or
+   * the channel gone), or it is locked now (`items` gives `null` for a locked one).
+   */
+  async located(req: LocateRequest): Promise<LocatedChannel | null> {
+    await this.ensureLoaded();
+    const ref = this.refOfKey(req.key, 'live');
+    if (ref === null) return null;
+    const item = (await this.items([ref]))[0];
+    // (Gone with an old generation; or a key's hash that only collides finds another channel.)
+    return !item || item.key !== req.key ? null : { ...ref, item };
   }
 
   /** The profile's record of source `src` (`null`: no profile, or no such source). */

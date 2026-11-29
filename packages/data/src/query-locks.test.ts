@@ -177,6 +177,14 @@ describe('QueryService: nothing locked served while the session is locked (step 
     expect((await q.numbered({ number: 50, sources: ['tv'] }))!.item.name).toBe('Night One');
   });
 
+  it("finds no locked channel's place by its key (step 68b1: a reminder's Watch)", async () => {
+    expect(await q.located({ key: ch(4).key })).toBeNull();
+    expect(await q.located({ key: ch(6).key })).toBeNull();
+    expect((await q.located({ key: ch(1).key }))!.item.name).toBe('News One');
+    await unlocked();
+    expect(await q.located({ key: ch(4).key })).toEqual({ ...refOf(4), item: ch(4) });
+  });
+
   it('leaves locked items out of "Recently added"', async () => {
     expect((await q.recent({ sources: ['tv'], kind: 'movie' })).map((r) => r.item.name)).toEqual(['Big Film']);
     await unlocked();
@@ -216,6 +224,7 @@ describe("QueryService: a channel the user locked (step 38)", () => {
     expect((await unmatchedNames()).rows).toEqual(['News One', 'News Two', 'News Three', 'Sport Two', 'Morning', 'Night Other']);
     expect(await channel({ op: 'number', item: favItem(ch(7)), number: 70 })).toBe(true);
     expect(await q.numbered({ number: 70, sources: ['tv'] })).toBeNull();
+    expect(await q.located({ key: ch(7).key })).toBeNull();
   });
 
   it('serves it again once unlocked, not hidden', async () => {
@@ -454,5 +463,38 @@ describe('QueryService: the locks read and taken (step 38)', () => {
     await q.reload();
     expect(await cats('tx')).toEqual(['XXX 1 adult locked', 'Y 1']);
     expect(await served('tx')).toEqual(['Y One']);
+  });
+});
+
+describe("QueryService: a live channel's place by its key (step 68b1: a reminder's Watch)", () => {
+  it('gives where it is stored and the item, as a read by that place gives it', async () => {
+    for (const n of [1, 3, 7, 8]) {
+      const found = await q.located({ key: ch(n).key });
+      expect(found).toEqual({ ...refOf(n), item: ch(n) });
+      expect(await q.items([refOf(n)])).toEqual([found!.item]);
+    }
+    expect(await q.located({ key: TW[1]!.key })).toEqual({ src: 'tw', kind: 'live', gen: 1, catIdx: 1, chunk: 0, slot: 0, item: TW[1] });
+  });
+
+  it('finds nothing of a source with no catalog (a removed one), another kind, or a key no catalog holds', async () => {
+    expect(await q.located({ key: item('tz', 'live', 1, 'News One').key })).toBeNull();
+    expect(await q.located({ key: ch(9).key })).toBeNull();
+    expect(await q.located({ key: ch(11).key })).toBeNull();
+    expect(await q.located({ key: item('tv', 'live', 99, 'Gone').key })).toBeNull();
+    expect(await q.located({ key: 'not a key' })).toBeNull();
+  });
+
+  it("finds a channel the user hid: it isn't locked", async () => {
+    expect(await channel({ op: 'hide', item: favItem(ch(2)) })).toBe(true);
+    expect(await q.located({ key: ch(2).key })).toEqual({ ...refOf(2), item: ch(2) });
+  });
+
+  it("finds a new generation's place after a refresh moved the channel", async () => {
+    await ingest(db, 'tv', [ch(7), ch(1)], { chunkSize: 2 });
+    await q.reload();
+    const found = await q.located({ key: ch(1).key });
+    expect(found).toMatchObject({ src: 'tv', kind: 'live', catIdx: 1, chunk: 0, slot: 0 });
+    expect(found!.gen).toBeGreaterThan(1);
+    expect(found!.item.name).toBe('News One');
   });
 });
