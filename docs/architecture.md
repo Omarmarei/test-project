@@ -970,6 +970,11 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
 - **Off means no column and no preview:** `live.previews` is false, so `LiveApp` draws no `PreviewColumn` and the rows keep their next column (the list at its full width, 1256 px: the layout before step 67b2, with 67b2's `ListRow.css` rules); `mayPreview` says no for every row, so no row waits, and main's `keep` gives no box, so BACK from the player stops the stream as before step 67c.
 - **A change applies at once:** main writes the profile and calls `live.setPreviews(on)`, which calls `previewChanged()`: off ends a preview on; on starts the focused channel's wait (under Settings, once the list is back on show).
 
+**Tested at scale in step 67d1** (tests only, no code change; RELAY step 67d):
+- **The list's wait** (`live-state.test.ts`, "the preview at scale"): a seeded walk of 300 keys over 1,205 channels asks for exactly the rows the focus rested on for 600 ms once read, each ended before the next; a row reached before its chunk waits from when the chunk comes in, and new rows coming in while a preview plays restart nothing.
+- **Close before open** (`controller.test.ts`): a preview's calls at random times, with a slow close and a leaky engine, keep one connection, load nothing after a stop and show no picture after it.
+- **As a provider sees it** (`e2e/live-preview-scale.spec.ts`, en and ar): 5,000 channels, an account allowing one connection, endless live streams. Bursts, pages and paced moves ask only for the rested rows' streams, each closed before the next opens; none is refused over the limit; nothing plays behind the rail. On the desktop, Chromium holds a live `.ts` for about 250 ms (it can't play TS) before the ladder goes to HLS.
+
 **State:**
 - Signals hold UI and session state.
 - Domain stores are plain classes that expose signals: `ProfileStore`, `SourceStore`, `PlayerStore` (mirrors the controller) and `SettingsStore`.

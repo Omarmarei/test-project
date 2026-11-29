@@ -3597,3 +3597,165 @@ describe('the setting "Preview while browsing" (RELAY step 67c2)', () => {
     expect(t.asked).toEqual([0]);
   });
 });
+
+describe('the preview at scale (RELAY step 67d1)', () => {
+  /** A seeded walk's next number below `n` (the same walk on every run; the generator's high bits: its low ones cycle). */
+  const walker = (seed: number) => (n: number): number => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return Math.floor(seed / 65536) % n;
+  };
+
+  it('asks only for the rows the focus rested on for the wait once read, each ended before the next: 300 keys over 1,205 channels, the reads coming in mid-rest', async () => {
+    const engine = new FakeEngine();
+    const asks: { readonly index: number | null; readonly at: number }[] = [];
+    let now = (): number => 0;
+    const t = await setup({ engine, preview: (index) => asks.push({ index, at: now() }) });
+    now = t.clock.now;
+    expect((t.live.home.zone('channels') as { count: number }).count).toBe(1205);
+    const random = walker(20261129);
+    // Gaps around the wait, its edges among them: mostly inside it (keys held or pressed fast), a quarter at or past it.
+    const SHORT = [0, 30, 120, 250, 400, 550, PREVIEW_DELAY_MS - 1];
+    const LONG = [PREVIEW_DELAY_MS, PREVIEW_DELAY_MS + 1, 900, 2500];
+    const gap = (): number => (random(4) === 0 ? LONG[random(LONG.length)]! : SHORT[random(SHORT.length)]!);
+    // From now on each chunk read waits, and comes in halfway through the next rest of 120 ms or
+    // more (fast keys outrun the reads): new rows come in while the focus rests on one.
+    engine.hold = new Set(['chunk']);
+    /** Rests in which reads came in. */
+    let readsIn = 0;
+    const release = async (): Promise<void> => {
+      const reads = engine.held.chunk!.splice(0);
+      if (reads.length > 0) readsIn += 1;
+      for (const read of reads) {
+        const [src, cat, chunk] = (read.arg as string).split('|');
+        read.resolve(engine.items(src!, Number(cat), Number(chunk)));
+      }
+      await flush();
+    };
+    /** Where the focus was, from when, and since when its row was read (the oracle's segments). */
+    type Segment = { readonly path: string; readonly from: number; readAt: number | null };
+    const rowOf = (path: string): number | null => {
+      const m = /^live · channels (\d+)$/.exec(path);
+      return m === null ? null : Number(m[1]);
+    };
+    const segmentAt = (path: string): Segment => {
+      const row = rowOf(path);
+      return { path, from: t.clock.now(), readAt: row !== null && t.live.row(row) !== null ? t.clock.now() : null };
+    };
+    const segments: Segment[] = [segmentAt(t.at())];
+    /** A rest of `ms`: the reads asked so far come in halfway, unless it is shorter than a read. */
+    const rest = async (ms: number): Promise<void> => {
+      const half = Math.floor(ms / 2);
+      t.clock.advance(half);
+      if (ms >= 120) await release();
+      const last = segments[segments.length - 1]!;
+      const row = rowOf(last.path);
+      if (last.readAt === null && row !== null && t.live.row(row) !== null) last.readAt = t.clock.now();
+      t.clock.advance(ms - half);
+    };
+    const passed = new Set<string>();
+    for (let k = 0; k < 300; k += 1) {
+      await rest(gap());
+      const here = t.at();
+      // On the rail, back to the list (a rail move would change the category); on the header, back down.
+      let key: Intent;
+      if (here.indexOf('live · rail') === 0) key = 'RIGHT';
+      else if (here.indexOf('live · header') === 0) key = 'DOWN';
+      else {
+        const roll = random(20);
+        // Down the list on the whole, by rows and pages, so it crosses its chunks.
+        key = roll < 7 ? 'DOWN' : roll < 9 ? 'UP' : roll < 15 ? 'CH_DOWN' : roll < 17 ? 'CH_UP' : 'LEFT';
+      }
+      await t.press(key);
+      const path = t.at();
+      passed.add(path);
+      if (path !== segments[segments.length - 1]!.path) segments.push(segmentAt(path));
+    }
+    await rest(gap());
+    const end = t.clock.now();
+
+    // The oracle: a rest of the wait or longer on a channel row, from when its row is read, asks
+    // for it at the wait's end; the move after it ends it.
+    const expected: { index: number | null; at: number }[] = [];
+    /** Rows the focus passed within the wait (or before they were read): none of them may ask. */
+    let passedBy = 0;
+    segments.forEach((segment, i) => {
+      const until = i + 1 < segments.length ? segments[i + 1]!.from : end;
+      const row = rowOf(segment.path);
+      if (row === null) return;
+      if (segment.readAt === null || until - segment.readAt < PREVIEW_DELAY_MS) {
+        passedBy += 1;
+        return;
+      }
+      expected.push({ index: row, at: segment.readAt + PREVIEW_DELAY_MS });
+      if (i + 1 < segments.length) expected.push({ index: null, at: until });
+    });
+    expect(asks).toEqual(expected);
+    // Each preview ended before the next one asked: never two rows in a row.
+    for (let i = 1; i < asks.length; i += 1) expect(asks[i - 1]!.index === null || asks[i]!.index === null).toBe(true);
+    // The walk went far and both ways: many rows passed within the wait, rests at or past it, and
+    // a chunk read coming in during a rest (a landing on a row not read yet: the next test).
+    expect([...passed].filter((p) => p.indexOf('live · channels') === 0).length).toBeGreaterThan(100);
+    expect(passedBy).toBeGreaterThan(150);
+    expect(asks.filter((a) => a.index !== null).length).toBeGreaterThan(30);
+    expect(readsIn).toBeGreaterThan(0);
+  });
+
+  it("starts a row's wait only once its chunk is in, however long the read takes, and starts nothing for a row the focus left meanwhile", async () => {
+    const engine = new FakeEngine();
+    const asked: (number | null)[] = [];
+    const t = await setup({ engine, preview: (index) => asked.push(index) });
+    /** The reads held so far come in. */
+    const release = async (): Promise<void> => {
+      engine.hold = new Set();
+      for (const read of engine.held.chunk!.splice(0)) {
+        const [src, cat, chunk] = (read.arg as string).split('|');
+        read.resolve(engine.items(src!, Number(cat), Number(chunk)));
+      }
+      await flush();
+    };
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(asked).toEqual([0]);
+    // The reads now wait: page jumps land on rows not read yet.
+    engine.hold = new Set(['chunk']);
+    for (let i = 0; i < 70; i += 1) await t.press('CH_DOWN');
+    const far = t.live.nav.snapshot().index;
+    expect(far).toBeGreaterThan(600);
+    expect(t.live.row(far)).toBeNull();
+    expect(asked).toEqual([0, null]);
+    t.clock.advance(5 * PREVIEW_DELAY_MS);
+    expect(asked).toEqual([0, null]);
+    // Its chunk comes in: the wait starts then, and the row plays after it.
+    await release();
+    expect(t.live.row(far)).not.toBeNull();
+    t.clock.advance(PREVIEW_DELAY_MS - 1);
+    expect(asked).toEqual([0, null]);
+    t.clock.advance(1);
+    expect(asked).toEqual([0, null, far]);
+    // New rows coming in while it plays (the player's list reads the last row, another source's) change nothing.
+    engine.hold = new Set(['chunk']);
+    void t.live.list.load(1204);
+    await flush();
+    expect(engine.held.chunk).toHaveLength(1);
+    await release();
+    t.clock.advance(2 * PREVIEW_DELAY_MS);
+    expect(asked).toEqual([0, null, far]);
+
+    // A row still being read when the focus leaves the list: its chunk coming in starts nothing.
+    engine.hold = new Set(['chunk']);
+    for (let i = 0; i < 45; i += 1) await t.press('CH_DOWN');
+    const later = t.live.nav.snapshot().index;
+    expect(later).toBeGreaterThan(1002);
+    expect(t.live.row(later)).toBeNull();
+    expect(asked).toEqual([0, null, far, null]);
+    await t.press('LEFT');
+    expect(t.at()).toBe('live · rail 0');
+    await release();
+    t.clock.advance(5 * PREVIEW_DELAY_MS);
+    expect(asked).toEqual([0, null, far, null]);
+    // Back on the list, on that row: it waits and plays.
+    await t.press('RIGHT');
+    expect(t.at()).toBe(`live · channels ${later}`);
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(asked).toEqual([0, null, far, null, later]);
+  });
+});
