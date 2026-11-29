@@ -24,6 +24,7 @@ see "No outbound network" below.
 | `pnpm web:db` | Starts the local Postgres 17 in Docker (`apps/web/docker-compose.yml`) on `127.0.0.1:54329` and waits until it is ready. The data stays in the `lablo-web_postgres` volume. Needs Docker Desktop running. |
 | `pnpm web:db:down` | Stops it, and the stand-ins (the volume stays; `docker compose -f apps/web/docker-compose.yml down -v` deletes the data too). |
 | `pnpm web:stand-ins` | Starts the production services' stand-ins (step 65a): an S3 server on `127.0.0.1:54330` and Redis behind an Upstash-style REST API on `127.0.0.1:54331`. `LABLO_STAND_INS=1 pnpm test:web` then runs the R2 and Upstash adapters' contract against them ("The production adapters" below). |
+| `pnpm web:r2-config --origin https://<host> --out <dir>` | Writes the R2 buckets' lifecycle and CORS files for wrangler and prints the commands that apply them (step 65b, "Deploying" below). It changes no bucket. |
 | `pnpm web:dev` | `next dev` on http://localhost:3100. |
 | `pnpm build:web` | `next build` (Turbopack). |
 | `pnpm --filter @lablo/web start` | `next start` on port 3100, after a build. |
@@ -42,7 +43,7 @@ database: `apps/web/test/*.test.ts`, and `test/lint-web-outbound.test.ts`).
 3. Copy `apps/web/.env.example` to `apps/web/.env` (gitignored). It holds only
    `DATABASE_URL=postgresql://lablo@127.0.0.1:54329/lablo`.
 4. `pnpm --filter @lablo/web exec prisma migrate deploy` (the development database), then
-   `pnpm web:dev` and open http://localhost:3100/v1/health: `{"ok":true,"db":"up"}`.
+   `pnpm web:dev` and open http://localhost:3100/v1/health: `{"ok":true,"db":"up","blobs":"up","limiter":"up"}` (the memory fakes, without the R2 and Upstash names).
 
 **No password exists anywhere.** The local Postgres listens on 127.0.0.1 only and trusts its
 connections (`POSTGRES_HOST_AUTH_METHOD: trust`), and CI's service container does the same. The repo
@@ -75,11 +76,22 @@ will live only in Vercel's settings and in a gitignored `.env`, which Omar fills
 
 ## `GET /v1/health`
 
-`{"ok":true,"db":"up"}` with status 200 when the database answers `SELECT 1` within 2 s
-(`HEALTH_TIMEOUT_MS`), else `{"ok":false,"db":"down"}` with 503. Never cached
-(`cache-control: no-store`). The answer never says why; the server log gets only the error's kind
-(`health: the database is down (ECONNREFUSED)`, or Prisma's `P2010`), because a driver's message
-can name the host. A missing `DATABASE_URL` is "down" too.
+`{"ok":true,"db":"up","blobs":"up","limiter":"up"}` with status 200 when the database answers
+`SELECT 1`, the blob store answers its `ping()` and the rate limiter answers its own (step 65b),
+each within 2 s (`HEALTH_TIMEOUT_MS`, all three at once). Anything down gives 503 with that part
+`"down"`. Never cached (`cache-control: no-store`).
+
+- **The answer never says why.** The server log gets only what is down and the error's kind
+  (`health: the database is down (ECONNREFUSED)`, Prisma's `P2010`, `health: the blob store is down
+  (R2_HTTP_403)`), because a driver's message can name the host. A missing `DATABASE_URL` is
+  "down" too, and so are both services when `createServices` refuses (Vercel without their env).
+- **The pings:** the memory fakes answer at once. R2: a signed GET of `health/ping`, a key nothing
+  writes; a 200 or a 404 for the object is up, `NoSuchBucket` is `R2_NO_BUCKET`, a wrong or
+  revoked key `R2_HTTP_403`. Upstash: `PING` answers `PONG`; a wrong token is `UPSTASH_HTTP_401`.
+- **The services' answer is reused for 10 s per instance** (`SERVICES_CHECK_REUSE_MS`; requests
+  during a check share it). The route is public, and each check costs an R2 read and an Upstash
+  command: this caps them at one each per instance every 10 s, however often it is asked. So a
+  service that comes back shows up within 10 s. The database is asked on every request, as before.
 
 ## No outbound network
 
@@ -104,7 +116,7 @@ there):
   and calls only relative `/v1/pair/` paths, plus the encrypted file's `PUT` to the presigned URL
   they answer (step 31d1: only one `presignedUrlSchema` takes, a `/dev/blob/` path on the same
   origin in development, R2's in production). The page's content security policy (`connect-src`)
-  holds the browser to those origins.
+  holds the browser to those origins (R2's from the build's `R2_ACCOUNT_ID`, step 65b).
 - `apps/web/src/server/r2-blob-store.ts` and `upstash-rate-limiter.ts` (step 65a), each at the one
   origin its env names. A lint can't read a host built from env, so the hosts are pinned where they
   are built: `services.ts` builds R2's from the account ID (`<id>.r2.cloudflarestorage.com`) and
@@ -158,7 +170,7 @@ couldn't see.
 
   | Name | What it holds |
   |---|---|
-  | `R2_ACCOUNT_ID` | The Cloudflare account ID (32 hex characters). The S3 origin is built from it: `https://<id>.r2.cloudflarestorage.com`. |
+  | `R2_ACCOUNT_ID` | The Cloudflare account ID (32 hex characters). The S3 origin is built from it: `https://<id>.r2.cloudflarestorage.com`. **The build reads it too** (step 65b): the phone page's `connect-src` names that origin. |
   | `R2_BUCKET` | The bucket (3 to 63 lower-case letters, digits and hyphens). |
   | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | An R2 API token's S3 key pair, read and write on that bucket only. |
   | `UPSTASH_REDIS_REST_URL` | The database's REST origin, `https://<name>.upstash.io` (no path). |
@@ -192,9 +204,134 @@ couldn't see.
     URLs and signed headers (MinIO's images left Docker Hub in 2025), and Redis behind
     serverless-redis-http, Upstash's REST API. Their keys are made-up strings bound to 127.0.0.1.
     CI's web job starts them and sets `LABLO_STAND_INS=1`.
-- **Not yet (step 65b):** the phone page's `connect-src` gets R2's origin, the bucket's CORS (a
-  `PUT` from the page's origin, a `GET` from any) and its lifecycle rule, `/v1/health` over both
-  services, and the deploy checklist.
+- **A missing bucket** (step 65b): `get`, `delete` and `ping` read a 404 whose code is
+  `NoSuchBucket` as a failure (`R2_NO_BUCKET`), and any other 404 as no object. Before, a misnamed
+  bucket looked empty ("no backup") instead of failing.
+- **No stand-in for the built app** (step 65b): the env parsers take only R2's and Upstash's own
+  hosts, so `next start` can't be pointed at the stand-ins. The adapters meet them in the contract
+  suite, and the routes' wiring is tested with the fakes; a test-only switch in production code
+  wasn't worth it.
+
+## Deploying (step 65b; run in step 34)
+
+Nothing below has run yet. Step 34 does it once Omar has made the accounts; **each production
+migration and deploy, and applying the buckets' settings, needs his one-word OK**. Values go into
+Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or the chat.
+
+### What Omar makes (step 34)
+
+1. **Vercel:** a project on this repo with root directory `apps/web`, and the domain. The phone
+   page and the API share its origin, `https://<domain>`, which is also the TV's
+   `PRODUCTION_API_BASE` (tv-defines.config.ts).
+2. **Neon:** Postgres 17 → `DATABASE_URL`.
+3. **Cloudflare R2:**
+   - **the pairing bucket**, private (no public access, no custom domain: presigned URLs "cannot be
+     used with custom domains") → `R2_BUCKET`, and the account ID → `R2_ACCOUNT_ID`;
+   - **an R2 API token**, "Object Read & Write", scoped to that bucket only → `R2_ACCESS_KEY_ID`
+     and `R2_SECRET_ACCESS_KEY` (its S3 key pair);
+   - **the public bucket** for the speed test file and the test stream, connected to a custom
+     domain on Lablo's zone (for example `media.<domain>`): Cloudflare's cache needs one.
+4. **Upstash:** a Redis database near Vercel's functions → `UPSTASH_REDIS_REST_URL` and
+   `UPSTASH_REDIS_REST_TOKEN` (not the read-only token).
+5. **`LABLO_RATE_SECRET`:** 32 or more random characters, for example
+   `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`, kept in his
+   password manager. Changing it later only resets the rate limits.
+6. The config keys (config.md, "The keys") and the later steps' keys (RELAY step 34's list).
+
+### Vercel's environment
+
+Set each name for Production (and for Preview, if previews should work: without the services
+they answer 503).
+
+| Name | Read by | Notes |
+|---|---|---|
+| `DATABASE_URL` | the runtime, and `prisma migrate deploy` from this PC | Neon's pooled URL. |
+| `R2_ACCOUNT_ID` | **the build** and the runtime | The build fails on Vercel without it (the phone page's `connect-src`). Changing it needs a new deploy. |
+| `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | the runtime | |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | the runtime | `https://<name>.upstash.io`, no path. |
+| `LABLO_RATE_SECRET` | the runtime | At least 32 characters. |
+
+`VERCEL` is Vercel's own. With it set, `createServices` refuses a missing name (the routes answer
+503 and health says which part is down), and the build refuses a missing `R2_ACCOUNT_ID`.
+
+### The order
+
+1. **The accounts and the env** (above).
+2. **The buckets' settings** (Omar's OK): `pnpm web:r2-config --origin https://<domain> --out
+   artifacts/r2 --bucket <R2_BUCKET> --public-bucket <public bucket>` writes three files
+   (`apps/web/deploy/r2-bucket.ts`) and prints the commands. After `npx wrangler login` (Omar's
+   Cloudflare login: lifecycle rules need the "Workers R2 Storage Write" permission, more than the
+   app's token has), run them, then the printed `list` commands to read back what each bucket
+   holds.
+   - **The pairing bucket's lifecycle:** objects under `pair/` and `contract/` go 86,400 s after
+     upload; `backup/` stays. Cloudflare removes them "typically … within 24 hours" after that.
+   - **The pairing bucket's CORS:** a `PUT` from `https://<domain>` only (the phone sends a typeless
+     Blob, so no header is allowed), a `GET` from `*` with `content-length` exposed (the TV is
+     file:// or its own app's origin, and checks the encrypted length before reading).
+   - **The public bucket's CORS:** `GET` and `HEAD` from `*`.
+   - `cors set` replaces the bucket's CORS rules (the API "Replaces the … CORS rules"); take
+     `lifecycle set` as replacing its lifecycle rules too, and read both back with `list`. A rule
+     R2 made itself (such as one that aborts unfinished multipart uploads) may go: nothing here
+     uploads in parts. CORS changes "can, in rare cases, take up to 30 seconds".
+3. **The public files** (config.md, `speedTest` and `testStream`):
+   - **the speed test file:** `head -c 25000000 /dev/urandom > speed-25mb.bin`, then
+     `npx wrangler r2 object put <public bucket>/test/speed-25mb.bin --file speed-25mb.bin
+     --content-type application/octet-stream --remote`;
+   - **the test stream** (a 60 s test card with a 1 kHz tone, H.264 720p and AAC, 4 s segments;
+     checked with ffmpeg 7 in leg 182):
+     `ffmpeg -f lavfi -i "testsrc2=size=1280x720:rate=25" -f lavfi -i
+     "sine=frequency=1000:sample_rate=48000" -t 60 -c:v libx264 -profile:v main -level 3.1
+     -pix_fmt yuv420p -g 50 -keyint_min 50 -sc_threshold 0 -b:v 2500k -c:a aac -b:a 128k -ac 2
+     -f hls -hls_time 4 -hls_playlist_type vod -hls_segment_filename "pattern-%03d.ts"
+     pattern.m3u8`, then each file put under `test/` (`--content-type
+     application/vnd.apple.mpegurl` for the playlist, `video/mp2t` for the segments);
+   - **a Cache Rule** on the public host's `/test/*`: eligible for cache, the cache key's query
+     string set to "Ignore query string" (the TV adds `?t=<time>` to the speed link so its own cache
+     never answers), and an Edge TTL that caches the file at the edge. Then check: `curl -sI
+     "https://media.<domain>/test/speed-25mb.bin?t=1"` and again with `?t=2`: the second says
+     `cf-cache-status: HIT`; with `-H "Origin: https://example.com"` the answer carries
+     `access-control-allow-origin: *`.
+   - The config doc then names both links, and Omar signs it (config.md).
+4. **The first migration** (Omar's OK): `pnpm --filter @lablo/web exec prisma migrate deploy` with
+   Neon's URL, then a schema query (RELAY "Definition of done", item 3).
+5. **The first deploy** (Omar's OK).
+6. **The checks:**
+   - `curl -s https://<domain>/v1/health` gives `{"ok":true,"db":"up","blobs":"up","limiter":"up"}`.
+     A part that is down names itself, and Vercel's log has its code: `R2_HTTP_403` (the token),
+     `R2_NO_BUCKET` (the bucket's name), `UPSTASH_HTTP_401` (the token), `…_TIMEOUT`;
+   - `curl -sI https://<domain>/p`: the `content-security-policy` has
+     `connect-src 'self' https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`;
+   - a phone sends an M3U file to a TV (the PUT passes R2's CORS, the TV gets the file);
+   - the contract against the real services from this PC: the `R2_*` and `UPSTASH_*` names set in
+     the shell, then `pnpm exec vitest run apps/web/test/contract.test.ts` (keys under
+     `contract/<run>/`; the lifecycle sweeps what a failed run leaves). It also settles whether R2
+     refuses a PUT of another length than the signed `content-length` (versitygw does).
+
+### What Cloudflare's docs say (read 2026-11-29, leg 182)
+
+- **Lifecycle file** (developers.cloudflare.com/r2/buckets/object-lifecycles/): the JSON "should be
+  in the format of the request body of the put object lifecycle configuration API": `rules` of
+  `{id, enabled, conditions: {prefix}, deleteObjectsTransition: {condition: {type: "Age", maxAge}}}`,
+  maxAge "an age in seconds" (the API reference). "Objects will typically be removed from a bucket
+  within 24 hours of the `x-amz-expiration` value." "Managing object lifecycles is a bucket-level
+  action, and requires an API token with the `Workers R2 Storage Write` permission group."
+- **CORS file** (the CORS API, developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/cors/methods/update/):
+  "rules: optional array of object { allowed, id, exposeHeaders, maxAgeSeconds }"; `allowed` has
+  `origins`, `methods` ("GET", "PUT", "POST", "DELETE", "HEAD") and `headers`. The wrangler guide's
+  example has the same shape: `{"rules": [{"allowed": {"origins": [...], "methods": ["GET"]}}]}`.
+  The wrangler command page doesn't name the format, so read the rules back with `cors list`.
+- **Presigned URLs and CORS** (developers.cloudflare.com/r2/buckets/cors/): "When a browser makes a
+  request to a presigned URL on a different origin, the browser enforces CORS." "Without a CORS
+  policy, browser-based uploads and downloads using presigned URLs will fail". Presigned URLs
+  "cannot be used with custom domains".
+- **The token** (developers.cloudflare.com/r2/api/tokens/): Object Read & Write "Allows the ability to
+  read, write, and list objects in specific buckets", and such a token can be scoped "to a set of
+  buckets".
+- **Errors** (developers.cloudflare.com/r2/api/error-codes/): `NoSuchKey` 404 "The specified object
+  key does not exist."; `NoSuchBucket` 404 "The specified bucket does not exist."
+- **The public bucket's cache** (developers.cloudflare.com/r2/buckets/public-buckets/ and the Cache
+  Rules settings page): a custom domain lets the bucket use Cloudflare's cache; "only certain file
+  types are cached" by default; the cache key's query string can be set to "Ignore query string".
 
 ## Pairing (step 31a)
 
@@ -253,8 +390,8 @@ A phone can send an M3U file instead of a link (architecture.md §3.3 A, step 4,
 - **The URLs:** R2's own (https) in production, from step 34; in development and tests, paths on
   the API's origin (`/dev/blob/...`), which the upload and file answers' schema takes as exactly
   that shape (no other host, no dots, nothing escaped). The page's `connect-src 'self'` covers them;
-  **step 34 adds R2's host to it**, and the R2 bucket needs a CORS rule allowing a `PUT` from the
-  page's origin and a `GET` from any.
+  with R2 the build adds R2's origin from `R2_ACCOUNT_ID` (step 65b), and the bucket's CORS rules
+  allow a `PUT` from the page's origin and a `GET` from any ("Deploying" above).
 - **The development route** `src/app/dev/blob/[...key]/route.ts` (the work in
   `src/server/dev-blob.ts`): `PUT` (the body read with a cap of the URL's own size) and `GET`
   (`application/octet-stream`, `access-control-allow-origin: *`: the TV is another origin), both
@@ -295,7 +432,8 @@ post and the progress poll.
   place and keeps what was typed. Its text is `src/phone/catalog.ts` (its own: `apps/web` can't
   import the TV's catalogs), in the TV's terms.
 - **Headers in a production build** (`next.config.ts` `pageHeaders`): `Content-Security-Policy`
-  (`connect-src 'self'`, `default-src 'self'`, `frame-ancestors 'none'` and the rest),
+  (`connect-src 'self'`, plus R2's origin when the build has `R2_ACCOUNT_ID` (step 65b),
+  `default-src 'self'`, `frame-ancestors 'none'` and the rest),
   `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`. `next dev` gets none (its
   reloads need eval and a websocket), so check headers against `next start`.
 - **Try it on the desktop:** `pnpm web:db`, `pnpm --filter @lablo/web exec prisma migrate deploy`,
@@ -584,7 +722,9 @@ lockfile, the workspace file, the workflows); since step 31c3 also the TV app, t
 sources, the mock provider, and the TV pairing spec's own files (`e2e/pairing-api.spec.ts` and
 the helpers it imports, `tools/engines/src/pair-phone.ts` and the harness's config). It starts a
 `postgres:17-alpine` service on port 54329 and the stand-ins (`pnpm web:stand-ins`, with
-`LABLO_STAND_INS=1`: step 65a), runs `pnpm test:web` and `pnpm build:web`, installs
+`LABLO_STAND_INS=1`: step 65a), runs `pnpm test:web` and `pnpm build:web` (with every production
+env name set to made-up values, step 65b; the phone and legal specs then expect R2's origin in the
+pages' policy, from `LABLO_E2E_R2_ACCOUNT_ID`), installs
 Chromium and runs `pnpm e2e:web` (the phone page and the TV's pairing), and uploads both
 projects' screenshots (`phone-screenshots`: `phone-*.png`, `pair-api-*.png`). Lint, typecheck and
 the unit tests run in `verify`.

@@ -19,6 +19,8 @@ export type RateDecision = { readonly ok: true; readonly remaining: number } | {
 export interface RateLimiter {
   /** Counts one request against `key` and says whether it may go ahead. */
   limit(key: string, rule: RateRule): Promise<RateDecision>;
+  /** Resolves when the limiter answers and lets this server in; rejects otherwise (`GET /v1/health`, step 65b). */
+  ping(): Promise<void>;
 }
 
 /** `<scope>:<b64url(HMAC-SHA256(secret, value))>`: what the limiter keys on instead of an IP. */
@@ -66,6 +68,11 @@ export class MemoryRateLimiter implements RateLimiter {
     entry.times = [...entry.times.filter((at) => at > now - entry.windowMs), now];
     this.log.set(key, entry);
     return Promise.resolve({ ok: true, remaining: rule.limit - recent.length - 1 });
+  }
+
+  /** Always there: it is this process's memory. */
+  ping(): Promise<void> {
+    return Promise.resolve();
   }
 
   /** The keys it holds (tests). */

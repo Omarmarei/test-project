@@ -40,6 +40,22 @@ export const R2_BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 /** An access key or secret: printable, no spaces, at most 256 characters. */
 export const R2_KEY_PART = /^[\x21-\x7e]{1,256}$/;
 
+/** What `ping` asks for (step 65b): a key no route writes (`health/` is nobody's prefix), so R2 answers NoSuchKey. */
+export const PING_KEY = 'health/ping';
+
+/**
+ * Whether a 404 is S3's `NoSuchBucket` rather than `NoSuchKey` (both 404 at R2): a misnamed
+ * bucket must fail, not look empty. Read from the error's code only; a body that doesn't arrive
+ * counts as no object, as before.
+ */
+async function noBucket(response: Response): Promise<boolean> {
+  try {
+    return (await response.text()).includes('<Code>NoSuchBucket</Code>');
+  } catch {
+    return false;
+  }
+}
+
 export class R2BlobStore implements BlobStore {
   private readonly origin: string;
   private readonly bucket: string;
@@ -72,8 +88,8 @@ export class R2BlobStore implements BlobStore {
     checkKey(key);
     return this.request('GET', key).then(async (response) => {
       if (response.status === 200) return new Uint8Array(await response.arrayBuffer());
+      if (response.status === 404) return this.noObject(response);
       await drain(response);
-      if (response.status === 404) return null;
       throw new ServiceError(`R2_HTTP_${response.status}`);
     });
   }
@@ -81,9 +97,29 @@ export class R2BlobStore implements BlobStore {
   delete(key: string): Promise<void> {
     checkKey(key);
     return this.request('DELETE', key).then(async (response) => {
+      // S3 answers 204 whether or not there was an object; a 404 for the object is as good.
+      if (response.status === 404) {
+        await this.noObject(response);
+        return;
+      }
       await drain(response);
-      // S3 answers 204 whether or not there was an object; 404 is as good.
-      if (response.status !== 204 && response.status !== 200 && response.status !== 404) throw new ServiceError(`R2_HTTP_${response.status}`);
+      if (response.status !== 204 && response.status !== 200) throw new ServiceError(`R2_HTTP_${response.status}`);
+    });
+  }
+
+  /**
+   * Whether R2 answers and lets this key in (`GET /v1/health`, step 65b): a signed GET of
+   * `PING_KEY`. A 200 or a 404 for the object is up (reachable, and the signature accepted);
+   * `NoSuchBucket`, a 403 (a wrong or revoked key) and the rest reject.
+   */
+  ping(): Promise<void> {
+    return this.request('GET', PING_KEY).then(async (response) => {
+      if (response.status === 404) {
+        await this.noObject(response);
+        return;
+      }
+      await drain(response);
+      if (response.status !== 200) throw new ServiceError(`R2_HTTP_${response.status}`);
     });
   }
 
@@ -98,6 +134,12 @@ export class R2BlobStore implements BlobStore {
     checkKey(key);
     checkTtl(ttlMs);
     return Promise.resolve(this.presigned('GET', key, ttlMs));
+  }
+
+  /** A 404's meaning: null for no object; `R2_NO_BUCKET` when the bucket itself isn't there. */
+  private async noObject(response: Response): Promise<null> {
+    if (await noBucket(response)) throw new ServiceError('R2_NO_BUCKET');
+    return null;
   }
 
   private path(key: string): string {

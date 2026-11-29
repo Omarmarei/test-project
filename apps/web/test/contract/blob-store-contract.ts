@@ -26,6 +26,11 @@ export function blobStoreContract(subject: () => BlobSubject): void {
   const run = randomBytes(12).toString('base64url');
   const key = (name: string): string => `contract/${run}/${name}`;
 
+  it('answers a ping (step 65b: GET /v1/health)', async () => {
+    const { store } = subject();
+    await expect(store.ping()).resolves.toBeUndefined();
+  });
+
   it('puts, gets and deletes bytes, all 256 values intact, and an empty object', async () => {
     const { store } = subject();
     const all = Uint8Array.from({ length: 256 }, (_v, i) => i);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import config, { PHONE_CSP, pageHeaders } from '../next.config';
+import config, { buildR2Origin, pageHeaders, phoneCsp } from '../next.config';
 import type { Message, MessageKey } from '../src/phone/catalog';
 import { AR, CATALOGS, EN, fileSize, FSI, PDI, statusKey, statusTitle, t } from '../src/phone/catalog';
 import { FILE_MAX_BYTES } from '../src/phone/form';
@@ -153,46 +153,84 @@ describe('the language', () => {
 });
 
 describe('the phone page’s headers', () => {
-  it('hold the page to its own origin in a production build', async () => {
-    expect(PHONE_CSP.split('; ')).toEqual([
-      "default-src 'self'",
-      "connect-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data:",
-      "font-src 'self'",
-      "form-action 'self'",
-      "base-uri 'none'",
-      "frame-ancestors 'none'",
-      "object-src 'none'",
-    ]);
-    expect(pageHeaders(true)).toEqual([
-      {
-        source: '/p',
-        headers: [
-          { key: 'Content-Security-Policy', value: PHONE_CSP },
-          { key: 'Referrer-Policy', value: 'no-referrer' },
-          { key: 'X-Content-Type-Options', value: 'nosniff' },
-        ],
-      },
-      ...['/terms', '/privacy'].map((source) => ({
-        source,
-        headers: [
-          { key: 'Content-Security-Policy', value: PHONE_CSP },
-          { key: 'Referrer-Policy', value: 'no-referrer' },
-          { key: 'X-Content-Type-Options', value: 'nosniff' },
-        ],
-      })),
-    ]);
-    expect(pageHeaders(false)).toEqual([]);
-    // The config's own: none under Vitest (NODE_ENV=test), the policy under NODE_ENV=production.
-    expect(await config.headers!()).toEqual([]);
-    const before = process.env.NODE_ENV;
+  const ACCOUNT = '0123456789abcdef0123456789abcdef';
+  const R2_ORIGIN = `https://${ACCOUNT}.r2.cloudflarestorage.com`;
+  const policy = (connect: string): string[] => [
+    "default-src 'self'",
+    connect,
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+  ];
+  const headersWith = (csp: string) =>
+    ['/p', '/terms', '/privacy'].map((source) => ({
+      source,
+      headers: [
+        { key: 'Content-Security-Policy', value: csp },
+        { key: 'Referrer-Policy', value: 'no-referrer' },
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+      ],
+    }));
+
+  it('hold the page to its own origin, and to R2’s for the file’s PUT once the build knows the account', () => {
+    expect(phoneCsp(null).split('; ')).toEqual(policy("connect-src 'self'"));
+    expect(phoneCsp(R2_ORIGIN).split('; ')).toEqual(policy(`connect-src 'self' ${R2_ORIGIN}`));
+  });
+
+  it('read R2’s origin from the build’s R2_ACCOUNT_ID, with the services’ own check', () => {
+    expect(buildR2Origin({})).toBeNull();
+    expect(buildR2Origin({ R2_ACCOUNT_ID: '' })).toBeNull();
+    expect(buildR2Origin({ R2_ACCOUNT_ID: ACCOUNT })).toBe(R2_ORIGIN);
+    expect(buildR2Origin({ R2_ACCOUNT_ID: ACCOUNT, VERCEL: '1' })).toBe(R2_ORIGIN);
+    // An empty VERCEL is not Vercel.
+    expect(buildR2Origin({ VERCEL: '' })).toBeNull();
+    for (const id of ['0123456789ABCDEF0123456789ABCDEF', `${ACCOUNT}0`, ACCOUNT.slice(1), 'example.com', `${ACCOUNT}.evil.example`]) {
+      expect(() => buildR2Origin({ R2_ACCOUNT_ID: id })).toThrow(new Error('R2_ACCOUNT_ID is not a Cloudflare account ID (32 hex characters)'));
+    }
+  });
+
+  it('refuse a Vercel build without R2_ACCOUNT_ID: every file upload would be blocked', () => {
+    for (const env of [{ VERCEL: '1' }, { VERCEL: '1', R2_ACCOUNT_ID: '' }]) {
+      expect(() => buildR2Origin(env)).toThrow(new Error("on Vercel the build needs R2_ACCOUNT_ID (the phone page's connect-src; RELAY step 34)"));
+      expect(() => pageHeaders(true, env)).toThrow('on Vercel the build needs R2_ACCOUNT_ID');
+    }
+  });
+
+  it('go on the phone page and the legal pages in a production build only', () => {
+    expect(pageHeaders(true, {})).toEqual(headersWith(phoneCsp(null)));
+    expect(pageHeaders(true, { R2_ACCOUNT_ID: ACCOUNT })).toEqual(headersWith(phoneCsp(R2_ORIGIN)));
+    // `next dev` gets none, and reads nothing.
+    expect(pageHeaders(false, { R2_ACCOUNT_ID: 'not an id', VERCEL: '1' })).toEqual([]);
+  });
+
+  it('come from the build’s own env in the config', async () => {
+    const env = process.env as Record<string, string | undefined>;
+    const before = { NODE_ENV: env.NODE_ENV, R2_ACCOUNT_ID: env.R2_ACCOUNT_ID, VERCEL: env.VERCEL };
+    const restore = () => {
+      for (const [name, value] of Object.entries(before)) {
+        if (value === undefined) delete env[name];
+        else env[name] = value;
+      }
+    };
     try {
-      (process.env as Record<string, string>).NODE_ENV = 'production';
-      expect(await config.headers!()).toEqual(pageHeaders(true));
+      delete env.R2_ACCOUNT_ID;
+      delete env.VERCEL;
+      // None under Vitest (NODE_ENV=test), the policy under NODE_ENV=production.
+      expect(await config.headers!()).toEqual([]);
+      env.NODE_ENV = 'production';
+      expect(await config.headers!()).toEqual(headersWith(phoneCsp(null)));
+      env.R2_ACCOUNT_ID = ACCOUNT;
+      expect(await config.headers!()).toEqual(headersWith(phoneCsp(R2_ORIGIN)));
+      delete env.R2_ACCOUNT_ID;
+      env.VERCEL = '1';
+      await expect(config.headers!()).rejects.toThrow('on Vercel the build needs R2_ACCOUNT_ID');
     } finally {
-      (process.env as Record<string, string | undefined>).NODE_ENV = before;
+      restore();
     }
   });
 });

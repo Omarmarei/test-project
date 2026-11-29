@@ -3,6 +3,7 @@ import { MemoryBlobStore } from '../src/server/blob-store';
 import { R2BlobStore } from '../src/server/r2-blob-store';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { createServices, r2ConfigFrom, resetServices, upstashConfigFrom } from '../src/server/services';
+import { r2Origin } from '../src/server/r2-origin';
 import { UpstashRateLimiter } from '../src/server/upstash-rate-limiter';
 
 /**
@@ -146,5 +147,14 @@ describe('createServices', () => {
     expect(thrown(() => createServices({ VERCEL: '1', ...UPSTASH, ...SECRET, R2_BUCKET: 'lablo-files' }))).toBe(
       'R2 needs R2_ACCOUNT_ID, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY too',
     );
+  });
+});
+
+describe('r2Origin (shared with next.config.ts, step 65b)', () => {
+  it('builds R2’s S3 origin from an account ID, and refuses anything else', () => {
+    expect(r2Origin(ACCOUNT)).toBe(`https://${ACCOUNT}.r2.cloudflarestorage.com`);
+    for (const id of ['', ACCOUNT.toUpperCase(), `${ACCOUNT}0`, 'evil.example/', `${ACCOUNT}.evil.example`]) {
+      expect(() => r2Origin(id)).toThrow(new Error('R2_ACCOUNT_ID is not a Cloudflare account ID (32 hex characters)'));
+    }
   });
 });

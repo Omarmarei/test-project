@@ -256,6 +256,9 @@ jobs:
       NEXT_TELEMETRY_DISABLED: '1'
       # The R2 store and the Upstash limiter run their contract against the stand-ins (RELAY step 65a).
       LABLO_STAND_INS: '1'
+      # The made-up account the build below names (step 65b): the phone and legal specs expect its
+      # R2 origin in the pages' connect-src.
+      LABLO_E2E_R2_ACCOUNT_ID: 0123456789abcdef0123456789abcdef
     steps:
       - uses: actions/checkout@v7
 
@@ -275,7 +278,18 @@ jobs:
 
       - run: pnpm test:web
 
+      # Built as production is (RELAY step 65b): every production env name set, with made-up values
+      # that open nothing. `headers()` runs at build time, so the pages' policy names R2's origin.
+      # Only this step: the runtime would refuse these (the e2e server uses the memory fakes).
       - run: pnpm build:web
+        env:
+          R2_ACCOUNT_ID: ${{ env.LABLO_E2E_R2_ACCOUNT_ID }}
+          R2_BUCKET: lablo-ci
+          R2_ACCESS_KEY_ID: lablo-ci-not-a-key
+          R2_SECRET_ACCESS_KEY: lablo-ci-not-a-secret
+          UPSTASH_REDIS_REST_URL: https://lablo-ci.upstash.io
+          UPSTASH_REDIS_REST_TOKEN: lablo-ci-not-a-token
+          LABLO_RATE_SECRET: lablo-ci-rate-secret-not-a-real-one-00
 
       # Chromium for the Playwright specs (apps/web/e2e, e2e/pairing-api.spec.ts).
       - run: pnpm exec playwright install --with-deps chromium

@@ -79,9 +79,25 @@ export class UpstashRateLimiter implements RateLimiter {
     const now = this.now();
     // Two requests in one millisecond are two entries: the member is the time and 12 random bytes.
     const member = `${now}-${randomBytes(12).toString('base64url')}`;
-    const body = JSON.stringify(['EVAL', SLIDING_WINDOW_SCRIPT, '1', key, String(now), String(rule.windowMs), String(rule.limit), member]);
+    return this.command(['EVAL', SLIDING_WINDOW_SCRIPT, '1', key, String(now), String(rule.windowMs), String(rule.limit), member]).then((result) => {
+      if (!Array.isArray(result) || result.length !== 2 || !whole(result[1]) || result[1] < 0) throw new ServiceError('UPSTASH_BAD_ANSWER');
+      if (result[0] === 1) return { ok: true, remaining: result[1] };
+      if (result[0] === 0 && result[1] >= 1) return { ok: false, retryAfterMs: result[1] };
+      throw new ServiceError('UPSTASH_BAD_ANSWER');
+    });
+  }
+
+  /** Whether Upstash answers and takes the token (`GET /v1/health`, step 65b): `PING` answers `PONG`. */
+  ping(): Promise<void> {
+    return this.command(['PING']).then((result) => {
+      if (result !== 'PONG') throw new ServiceError('UPSTASH_BAD_ANSWER');
+    });
+  }
+
+  /** One command over the REST API: its `result`, or a `ServiceError`. */
+  private command(words: readonly string[]): Promise<unknown> {
     const headers = { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' };
-    return serviceRequest('UPSTASH', this.send, this.origin, `${this.origin}/`, { method: 'POST', headers, body }, this.timeoutMs).then(async (response) => {
+    return serviceRequest('UPSTASH', this.send, this.origin, `${this.origin}/`, { method: 'POST', headers, body: JSON.stringify(words) }, this.timeoutMs).then(async (response) => {
       if (response.status !== 200) {
         await drain(response);
         throw new ServiceError(`UPSTASH_HTTP_${response.status}`);
@@ -93,11 +109,7 @@ export class UpstashRateLimiter implements RateLimiter {
         throw new ServiceError('UPSTASH_BAD_ANSWER');
       }
       if (typeof answer === 'object' && answer !== null && 'error' in answer) throw new ServiceError('UPSTASH_ERROR');
-      const result = typeof answer === 'object' && answer !== null ? (answer as { result?: unknown }).result : undefined;
-      if (!Array.isArray(result) || result.length !== 2 || !whole(result[1]) || result[1] < 0) throw new ServiceError('UPSTASH_BAD_ANSWER');
-      if (result[0] === 1) return { ok: true, remaining: result[1] };
-      if (result[0] === 0 && result[1] >= 1) return { ok: false, retryAfterMs: result[1] };
-      throw new ServiceError('UPSTASH_BAD_ANSWER');
+      return typeof answer === 'object' && answer !== null ? (answer as { result?: unknown }).result : undefined;
     });
   }
 }

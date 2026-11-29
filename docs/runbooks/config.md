@@ -103,7 +103,9 @@ config is a normal change: sign, verify, commit.
     must ignore the query string** on this path, or every test pulls the file from the origin
     (still a measurement, of the origin rather than the edge);
   - the mock serves one for dev and e2e: `http://127.0.0.1:<port>/speedtest/<bytes>[?kbps=N]`
-    (paced at N kbit/s at most).
+    (paced at N kbit/s at most);
+  - where it goes, with the test stream: R2's public bucket behind Lablo's custom domain, and how
+    to check its cache and CORS: web.md, "Deploying" (step 65b).
 - Unknown fields are refused by `sign` and stripped by older apps; a change older apps must not
   misread needs a new `v` (they refuse it and keep their cached config).
 

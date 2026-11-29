@@ -5,6 +5,7 @@ import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { GET } from '../src/app/v1/health/route';
 import { createDb } from '../src/server/db';
+import { resetServices } from '../src/server/services';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { forbiddenColumn, prisma, WEB } from './web-db';
 
@@ -127,7 +128,7 @@ describe('the Prisma client', () => {
   });
 });
 
-describe('GET /v1/health', () => {
+describe('GET /v1/health (the services are the memory fakes here)', () => {
   const saved = process.env.DATABASE_URL;
 
   afterEach(() => {
@@ -143,7 +144,7 @@ describe('GET /v1/health', () => {
 
   it('answers 200 with the database up', async () => {
     process.env.DATABASE_URL = url;
-    expect(await get()).toStrictEqual({ status: 200, cache: 'no-store', body: { ok: true, db: 'up' } });
+    expect(await get()).toStrictEqual({ status: 200, cache: 'no-store', body: { ok: true, db: 'up', blobs: 'up', limiter: 'up' } });
   });
 
   it('answers 503 within its time when nothing listens at DATABASE_URL', async () => {
@@ -152,7 +153,7 @@ describe('GET /v1/health', () => {
     closed.port = '1';
     process.env.DATABASE_URL = closed.toString();
     const started = Date.now();
-    expect(await get()).toStrictEqual({ status: 503, cache: 'no-store', body: { ok: false, db: 'down' } });
+    expect(await get()).toStrictEqual({ status: 503, cache: 'no-store', body: { ok: false, db: 'down', blobs: 'up', limiter: 'up' } });
     expect(Date.now() - started).toBeLessThan(5000);
     // Back up once the URL is right again: the client follows DATABASE_URL.
     process.env.DATABASE_URL = url;
@@ -162,7 +163,28 @@ describe('GET /v1/health', () => {
   it('answers 503 without a DATABASE_URL', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     delete process.env.DATABASE_URL;
-    expect(await get()).toStrictEqual({ status: 503, cache: 'no-store', body: { ok: false, db: 'down' } });
+    expect(await get()).toStrictEqual({ status: 503, cache: 'no-store', body: { ok: false, db: 'down', blobs: 'up', limiter: 'up' } });
     expect(errors).toHaveBeenCalledWith('health: the database is down (Error)');
+  });
+
+  it('asks the process’s services: down, each named in the log, when they refuse (Vercel without their env)', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    process.env.DATABASE_URL = url;
+    const env = process.env as Record<string, string | undefined>;
+    const vercel = env.VERCEL;
+    // A fresh route module: the one above has reused its services' answer (10 s).
+    vi.resetModules();
+    resetServices();
+    env.VERCEL = '1';
+    try {
+      const fresh = await import('../src/app/v1/health/route');
+      const response = await fresh.GET();
+      expect({ status: response.status, body: await response.json() }).toStrictEqual({ status: 503, body: { ok: false, db: 'up', blobs: 'down', limiter: 'down' } });
+      expect(errors.mock.calls.map((call) => String(call[0]))).toStrictEqual(['health: the blob store is down (Error)', 'health: the rate limiter is down (Error)']);
+    } finally {
+      if (vercel === undefined) delete env.VERCEL;
+      else env.VERCEL = vercel;
+      resetServices();
+    }
   });
 });

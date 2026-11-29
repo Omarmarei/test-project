@@ -1,4 +1,7 @@
-import { beforeAll, describe } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { R2BlobStore } from '../src/server/r2-blob-store';
+import { ServiceError } from '../src/server/service-request';
+import { UpstashRateLimiter } from '../src/server/upstash-rate-limiter';
 import { blobStoreContract, type BlobSubject } from './contract/blob-store-contract';
 import { rateLimiterContract, type LimiterSubject } from './contract/rate-limiter-contract';
 import { readyStandIns, s3BlobSubject, STAND_IN_REDIS_REST, STAND_IN_S3, upstashLimiterSubject } from './contract/subjects';
@@ -31,5 +34,31 @@ describe.skipIf(!on)(`the stand-ins${skipped}`, () => {
       subject = upstashLimiterSubject(STAND_IN_REDIS_REST);
     });
     rateLimiterContract(() => subject);
+  });
+
+  // What GET /v1/health tells apart (step 65b): a bucket that isn't there, a refused key or token.
+  describe('the adapters fail as health and the routes expect', () => {
+    const codeOf = (work: Promise<unknown>): Promise<unknown> =>
+      work.then(
+        () => 'resolved',
+        (error: unknown) => (error instanceof ServiceError ? error.code : error),
+      );
+
+    it('the R2 store says R2_NO_BUCKET for a bucket that is not there, for a ping, a get and a delete', async () => {
+      const store = new R2BlobStore({ ...STAND_IN_S3, bucket: 'lablo-no-such-bucket' });
+      expect(await codeOf(store.ping())).toBe('R2_NO_BUCKET');
+      expect(await codeOf(store.get('contract/x'))).toBe('R2_NO_BUCKET');
+      expect(await codeOf(store.delete('contract/x'))).toBe('R2_NO_BUCKET');
+    });
+
+    it('the R2 store says R2_HTTP_403 for a wrong secret', async () => {
+      const store = new R2BlobStore({ ...STAND_IN_S3, secretAccessKey: 'lablo-stand-in-wrong-secret' });
+      expect(await codeOf(store.ping())).toBe('R2_HTTP_403');
+    });
+
+    it('the Upstash limiter says UPSTASH_HTTP_401 for a wrong token', async () => {
+      const limiter = new UpstashRateLimiter({ ...STAND_IN_REDIS_REST, token: 'lablo-stand-in-wrong-token' });
+      expect(await codeOf(limiter.ping())).toBe('UPSTASH_HTTP_401');
+    });
   });
 });

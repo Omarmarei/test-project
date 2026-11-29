@@ -434,7 +434,7 @@ describe('the rate limits', () => {
 
   it('key on an HMAC of the address, never the address', async () => {
     const keys: string[] = [];
-    const spy: BackupDeps['limiter'] = { limit: (key, rule) => (keys.push(key), limiter.limit(key, rule)) };
+    const spy: BackupDeps['limiter'] = { limit: (key, rule) => (keys.push(key), limiter.limit(key, rule)), ping: () => Promise.resolve() };
     const tv = newTv();
     await put(tv, sealed(tv), { ip: '203.0.113.77' }, deps({ limiter: spy }));
     await get(tv, { ip: '203.0.113.77' }, deps({ limiter: spy }));

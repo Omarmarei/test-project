@@ -19,6 +19,11 @@ export function rateLimiterContract(subject: () => LimiterSubject): void {
   const run = randomBytes(12).toString('base64url');
   const key = (name: string): string => `contract:${run}:${name}`;
 
+  it('answers a ping (step 65b: GET /v1/health)', async () => {
+    const { limiter } = subject();
+    await expect(limiter.ping()).resolves.toBeUndefined();
+  });
+
   it('lets `limit` requests through in a window, then says when the next one may come', async () => {
     const { limiter, elapse } = subject();
     const rule = { limit: 3, windowMs: 60_000 };
