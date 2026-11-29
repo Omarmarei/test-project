@@ -1,7 +1,6 @@
 import { PAIR_STATUSES, pairStatusFits } from '@lablo/protocol';
 import { AR, EN } from '../src/phone/catalog';
-import { PHONE_CSP } from '../next.config';
-import { alert, endCode, expect, openQr, phone, plain, shot, test } from './support';
+import { alert, BUILT_CSP, endCode, expect, openQr, phone, plain, shot, test } from './support';
 
 /**
  * The phone page `/p` against `next start` (RELAY step 31b's "Done when"): the QR link and the
@@ -15,7 +14,7 @@ test('the QR link: an Xtream login, sealed for the TV, then each state of the pr
   const set = await tv();
   const answer = await page.goto(set.qrPath);
   // The browser keeps the page's own origin: the policy that says so is on the page.
-  expect(answer?.headers()['content-security-policy']).toBe(PHONE_CSP);
+  expect(answer?.headers()['content-security-policy']).toBe(BUILT_CSP);
   expect(answer?.headers()['referrer-policy']).toBe('no-referrer');
 
   await expect(phone(page)).toHaveAttribute('data-view', 'form');

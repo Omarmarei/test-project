@@ -299,6 +299,18 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
 - [x] 33d2. **The TV's "Send a report"** Detail: docs/relay-archive.md, "Step 33d2".
 - [ ] 34. **[needs Omar] Production infrastructure.** **Deferred by Omar on 2026-11-19 (after leg 120): the relay goes on with step 35; step 34 waits until he says the accounts and keys are ready.** Legs skip it until then.
   - **Omar:** creates the Vercel/Neon/R2/Upstash accounts and the domain, and puts the keys in `.env` himself.
+  - **Exactly what Omar creates** (step 65b; runbook web.md "Deploying" holds the order and the checks):
+    1. **Vercel:** a project on `Omarmarei/Lablo`, root directory `apps/web`, and the domain (`https://<domain>`: the API, the phone page `/p`, and the TV's `PRODUCTION_API_BASE`).
+    2. **Neon:** a Postgres 17 database → `DATABASE_URL`.
+    3. **Cloudflare R2:**
+       - the pairing bucket, private (no public access, no custom domain) → `R2_BUCKET`; the account ID → `R2_ACCOUNT_ID`;
+       - an R2 API token, "Object Read & Write", scoped to that bucket only → `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`;
+       - a second, public bucket on a custom domain of Lablo's zone (e.g. `media.<domain>`) for the speed test file and the test stream.
+    4. **Upstash:** a Redis database near Vercel's functions → `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` (not the read-only one).
+    5. **`LABLO_RATE_SECRET`:** 32+ random characters, in his password manager.
+    6. **Into Vercel himself** (Production, and Preview if wanted): all eight names above. `R2_ACCOUNT_ID` is read at build time too: a Vercel build fails without it.
+    7. **A Cloudflare login on this PC** (`npx wrangler login`) or the commands run by him: `pnpm web:r2-config` prints them (lifecycle and CORS on the two buckets need more than the app's token). Applying them needs his OK.
+    8. **The config keys** (below) and the phase 2 keys (further below).
   - **Omar, the config key ceremony** (`docs/runbooks/config.md`, from step 30a): `pnpm sign-config keygen` twice (the current key and the next one, for rotation) on his own machine, each seed into his password manager and on paper, never into the repo or the chat; he gives Claude the two public keys for `config/keys.json` and signs the production config himself (`pnpm sign-config sign --key <file>`).
   - **Claude:** the first production migration and deploy, each with Omar's one-word OK; then verifies the live endpoints.
   - **Added by phase 2 (2026-11-28):**
@@ -788,6 +800,31 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - **The bucket's config as files:** the lifecycle rule (`pair/` after 1 day) and CORS (a `PUT` from the phone page's origin with `content-length`, a `GET` from any origin: the TV is file:// or the app's own). Cloudflare's `wrangler r2 bucket lifecycle` and `wrangler r2 bucket cors` take them; check their file formats on Cloudflare's docs.
       - **The speed test file** (64a) and the test stream go on Lablo's storage with CORS `*`, no browser cache, and a CDN cache key that ignores the query (runbook config.md, `speedTest`): `test/speed-25mb.bin`, 25,000,000 random bytes.
       - The stand-ins can't stand in for the env parsers (they pin R2's and Upstash's hosts): a check of the built app against them needs a test-only seam, or none.
+    - **Refined in leg 182 (before building):**
+      - **The phone page's policy at build time** (`next.config.ts`):
+        - `phoneCsp(r2Origin)` replaces the `PHONE_CSP` constant; `pageHeaders(production, env)` reads `R2_ACCOUNT_ID` with services.ts's own check (shared from `src/server/r2-origin.ts`);
+        - with it, `connect-src 'self' https://<id>.r2.cloudflarestorage.com`: the presigned PUT's origin (path-style, so one origin per account); without it, `'self'` alone, as now;
+        - a malformed one fails the build, naming the variable. On Vercel (`VERCEL` is set at build too) a missing one fails the build: the runtime there refuses without R2 anyway, and a page without R2's origin would block every file upload;
+        - headers are fixed at build, so a changed account needs a new deploy (as any Vercel env change does).
+      - **CI builds with the production names** (made-up values, in the build step only: the runtime refuses a partial R2 set): the `R2_*` and `UPSTASH_*` names and `LABLO_RATE_SECRET`. The phone and legal e2e then check that the served policy carries R2's origin (`LABLO_E2E_R2_ACCOUNT_ID`, the same made-up ID; unset locally, so `'self'`).
+      - **A `ping()` on both interfaces:**
+        - the fakes resolve;
+        - R2: a signed GET of `health/ping` (never written). A 200, or a 404 that isn't `NoSuchBucket`, is up; `NoSuchBucket` throws `R2_NO_BUCKET`; 403 and the rest throw `R2_HTTP_<status>`;
+        - `get` and `delete` read `NoSuchBucket` as a failure too (65a gave null and "fine"): a misnamed bucket looked like "no backup";
+        - Upstash: `["PING"]`, which answers `{"result":"PONG"}`.
+        - Cloudflare's error codes (quoted in the runbook): `NoSuchKey` 404 "The specified object key does not exist.", `NoSuchBucket` 404 "The specified bucket does not exist."
+      - **`/v1/health`:**
+        - the body is `{"ok", "db", "blobs", "limiter"}`, each `up` or `down`; 200 only when all three are up;
+        - each check has 2 s, and they run in parallel. The log names which one is down and the error's kind, nothing more;
+        - **the services' answer is reused for 10 s per instance** (`SERVICES_CHECK_REUSE_MS`; concurrent calls share one check). The route is public, and each check is a paid R2 read and an Upstash command. The database's check stays per request, as before.
+      - **The bucket's config as code** (`apps/web/deploy/r2-bucket.ts`, pure; `pnpm web:r2-config --origin <the page's origin> --out <dir>` writes wrangler's files). Formats from Cloudflare's docs, quoted in the runbook:
+        - **lifecycle** (`rules[]` of `{id, enabled, conditions: {prefix}, deleteObjectsTransition: {condition: {type: "Age", maxAge}}}`, "the format of the request body of the put object lifecycle configuration API"): `pair/` and `contract/` (the real contract run's leftovers) after 86,400 s. Cloudflare removes objects "typically … within 24 hours of the `x-amz-expiration` value", so a file can outlive its day by up to a day; the routes delete files on use anyway;
+        - **CORS** (`rules[]` of `{id, allowed: {origins, methods, headers}, exposeHeaders, maxAgeSeconds}`, the CORS API's PUT body; the wrangler page doesn't name its format, so step 34 checks with `wrangler r2 bucket cors list`): a PUT from the page's origin only (the phone PUTs a typeless Blob, so no header needs allowing), a GET from `*` (the TV is file:// or its own app origin);
+        - **the public bucket** (the speed file and the test stream): GET and HEAD from `*`.
+      - **Two buckets:** the pairing bucket stays private: presigned URLs only, which "cannot be used with custom domains". The speed file and the test stream go on a second, public bucket behind a custom domain: Cloudflare's cache needs one, and a Cache Rule makes the cache key ignore the query string.
+      - **The env table and the deploy checklist** go in web.md: Vercel's env for every environment, then the order (accounts, keys, env, bucket config, first migration, first deploy, health, the policy checked with curl, a phone upload, the contract against the real services).
+      - **No test-only seam for the stand-ins:** the parsers keep pinning R2's and Upstash's hosts. The adapters meet the stand-ins in the contract suite, and the routes' wiring is tested with the fakes. One more env switch in production code isn't worth it.
+      - **Step 34's list** is rewritten to say exactly what Omar creates.
 
 ### Phase 13: player features
 - [ ] 66. **Start over, and pause and rewind on live (#2).** 7 legs. docs/PLAN-2.md §6.5.

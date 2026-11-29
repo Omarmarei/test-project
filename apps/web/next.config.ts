@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { NextConfig } from 'next';
+import { r2Origin } from './src/server/r2-origin';
 
 /**
  * The phone page's content security policy (RELAY step 31b): its scripts may talk only to this
@@ -7,51 +8,69 @@ import type { NextConfig } from 'next';
  * nothing from another host. `'unsafe-inline'` is for Next's inline bootstrap scripts and React's
  * style attributes: a nonce would need a proxy and per-request rendering, for a page that renders
  * no one else's HTML.
+ *
+ * With R2 (step 65b) the page also PUTs the encrypted M3U file straight to a presigned URL on
+ * R2's S3 origin (`r2Origin`), so `connect-src` names that origin too: one per account, since the
+ * store's URLs are path-style.
  */
-export const PHONE_CSP = [
-  "default-src 'self'",
-  "connect-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "form-action 'self'",
-  "base-uri 'none'",
-  "frame-ancestors 'none'",
-  "object-src 'none'",
-].join('; ');
+export function phoneCsp(r2: string | null): string {
+  return [
+    "default-src 'self'",
+    r2 === null ? "connect-src 'self'" : `connect-src 'self' ${r2}`,
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+  ].join('; ');
+}
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+const isSet = (env: Env, name: string): boolean => env[name] !== undefined && env[name] !== '';
+
+/**
+ * R2's origin for the policy, from the build's `R2_ACCOUNT_ID` (step 65b): `headers()` runs at
+ * build time, so Vercel's build env needs it as well as the runtime's. Without it, null (the memory
+ * store's URLs are on this origin); a malformed one fails the build. On Vercel (`VERCEL` is set
+ * at build too) a missing one fails the build: the runtime there refuses without R2
+ * (services.ts), and a policy without R2's origin would block every file upload.
+ */
+export function buildR2Origin(env: Env): string | null {
+  if (isSet(env, 'R2_ACCOUNT_ID')) return r2Origin(env.R2_ACCOUNT_ID!);
+  if (isSet(env, 'VERCEL')) throw new Error("on Vercel the build needs R2_ACCOUNT_ID (the phone page's connect-src; RELAY step 34)");
+  return null;
+}
 
 type Headers = Awaited<ReturnType<NonNullable<NextConfig['headers']>>>;
 
-/** The pages' headers in a production build (`/p`, `/terms`, `/privacy`); `next dev` gets none (its reloads use eval and a websocket). */
-export function pageHeaders(production: boolean): Headers {
+/**
+ * The pages' headers in a production build (`/p`, `/terms`, `/privacy`), from the build's env;
+ * `next dev` gets none and reads nothing (its reloads use eval and a websocket). Fixed at build:
+ * a changed `R2_ACCOUNT_ID` needs a new deploy.
+ */
+export function pageHeaders(production: boolean, env: Env): Headers {
   if (!production) return [];
-  return [
-    {
-      source: '/p',
-      headers: [
-        { key: 'Content-Security-Policy', value: PHONE_CSP },
-        { key: 'Referrer-Policy', value: 'no-referrer' },
-        { key: 'X-Content-Type-Options', value: 'nosniff' },
-      ],
-    },
-    // The legal pages (step 40d): plain text pages under the same policy; they open from the stores' listings and the TV's
-    // text, so they may be linked from anywhere, and send no referrer of their own.
-    ...['/terms', '/privacy'].map((source) => ({
-      source,
-      headers: [
-        { key: 'Content-Security-Policy', value: PHONE_CSP },
-        { key: 'Referrer-Policy', value: 'no-referrer' },
-        { key: 'X-Content-Type-Options', value: 'nosniff' },
-      ],
-    })),
-  ];
+  const csp = phoneCsp(buildR2Origin(env));
+  // The legal pages (step 40d): plain text pages under the same policy; they open from the stores' listings and the TV's
+  // text, so they may be linked from anywhere, and send no referrer of their own.
+  return ['/p', '/terms', '/privacy'].map((source) => ({
+    source,
+    headers: [
+      { key: 'Content-Security-Policy', value: csp },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+    ],
+  }));
 }
 
 /** The backend (RELAY step 29a, docs/runbooks/web.md) and its pages (step 31b). */
 const config: NextConfig = {
   poweredByHeader: false,
-  headers: async () => pageHeaders(process.env.NODE_ENV === 'production'),
+  headers: async () => pageHeaders(process.env.NODE_ENV === 'production', process.env),
   reactStrictMode: true,
   // The workspace packages ship TypeScript source (RELAY step 30a: /v1/config reads the protocol).
   // Turbopack compiled them without this too (they resolve outside node_modules); it says so.

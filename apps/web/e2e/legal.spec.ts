@@ -1,7 +1,6 @@
 import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT_MARK, LEGAL_UPDATED, legalDoc } from '@lablo/protocol/legal';
 import type { LegalDocId, LegalLang } from '@lablo/protocol/legal';
-import { PHONE_CSP } from '../next.config';
-import { expect, shot, test } from './support';
+import { BUILT_CSP, expect, shot, test } from './support';
 
 /**
  * The legal pages `/terms` and `/privacy` against `next start` (RELAY step 40d's "Done when"): each
@@ -18,7 +17,7 @@ for (const id of DOCS) {
     test(`/${id}?lang=${lang}: the whole document, the draft mark, the direction, the headers`, async ({ page }) => {
       const answer = await page.goto(`/${id}?lang=${lang}`);
       expect(answer?.status()).toBe(200);
-      expect(answer?.headers()['content-security-policy']).toBe(PHONE_CSP);
+      expect(answer?.headers()['content-security-policy']).toBe(BUILT_CSP);
       expect(answer?.headers()['referrer-policy']).toBe('no-referrer');
       expect(answer?.headers()['x-content-type-options']).toBe('nosniff');
 

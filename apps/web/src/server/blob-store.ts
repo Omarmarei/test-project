@@ -30,6 +30,8 @@ export interface BlobStore {
   presignPut(key: string, size: number, ttlMs: number): Promise<PresignedRequest>;
   /** A URL to GET the object from, for `ttlMs`. */
   presignGet(key: string, ttlMs: number): Promise<PresignedRequest>;
+  /** Resolves when the store answers and lets this server in; rejects otherwise (`GET /v1/health`, step 65b). */
+  ping(): Promise<void>;
 }
 
 /**
@@ -108,6 +110,11 @@ export class MemoryBlobStore implements BlobStore {
   delete(key: string): Promise<void> {
     checkKey(key);
     this.objects.delete(key);
+    return Promise.resolve();
+  }
+
+  /** Always there: it is this process's memory. */
+  ping(): Promise<void> {
     return Promise.resolve();
   }
 

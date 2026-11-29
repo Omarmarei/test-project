@@ -153,6 +153,7 @@ describe('devBlob', () => {
       delete: () => Promise.resolve(),
       presignPut: () => Promise.reject(new Error('unused')),
       presignGet: () => Promise.reject(new Error('unused')),
+      ping: () => Promise.resolve(),
     };
     expect((await devBlob(request('GET', `/dev/blob/${KEY}?m=GET&n=&e=1&s=x`), env, servicesWith(other))).status).toBe(404);
     expect((await devBlob(request('PUT', `/dev/blob/${KEY}?m=PUT&n=1&e=1&s=x`, bytes(1)), env, servicesWith(other))).status).toBe(404);

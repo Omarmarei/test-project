@@ -16,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import type { BlobStore } from './blob-store';
 import { MemoryBlobStore } from './blob-store';
 import { R2_BUCKET, R2_KEY_PART, R2BlobStore, type S3Endpoint } from './r2-blob-store';
+import { r2Origin } from './r2-origin';
 import type { RateLimiter } from './rate-limit';
 import { MemoryRateLimiter } from './rate-limit';
 import { UPSTASH_TOKEN, UpstashRateLimiter, type UpstashEndpoint } from './upstash-rate-limiter';
@@ -59,13 +60,13 @@ export function rateSecretFrom(env: Env): string {
 export function r2ConfigFrom(env: Env): S3Endpoint | null {
   const values = read(env, 'R2', R2_ENV);
   if (values === null) return null;
-  if (!/^[0-9a-f]{32}$/.test(values.R2_ACCOUNT_ID)) throw new Error('R2_ACCOUNT_ID is not a Cloudflare account ID (32 hex characters)');
+  const origin = r2Origin(values.R2_ACCOUNT_ID);
   if (!R2_BUCKET.test(values.R2_BUCKET)) throw new Error('R2_BUCKET is not a bucket name (3 to 63 lower-case letters, digits and hyphens)');
   for (const name of ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'] as const) {
     if (!R2_KEY_PART.test(values[name])) throw new Error(`${name} holds a space or is too long`);
   }
   return {
-    origin: `https://${values.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    origin,
     bucket: values.R2_BUCKET,
     accessKeyId: values.R2_ACCESS_KEY_ID,
     secretAccessKey: values.R2_SECRET_ACCESS_KEY,

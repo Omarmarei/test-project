@@ -154,3 +154,43 @@ describe('UpstashRateLimiter', () => {
     expect(make('http://127.0.0.1:54331')).not.toThrow();
   });
 });
+
+describe('UpstashRateLimiter: the ping (step 65b)', () => {
+  it('pings with one PING to its own origin, with its token', async () => {
+    const { limiter, calls } = upstash(() => json({ result: 'PONG' }));
+    await expect(limiter.ping()).resolves.toBeUndefined();
+    expect(calls).toHaveLength(1);
+    const [{ url, init }] = calls as [Call];
+    expect(url).toBe(`${URL_}/`);
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe('["PING"]');
+    expect(init.headers).toStrictEqual({ authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' });
+    expect(init.redirect).toBe('error');
+    expect(init.cache).toBe('no-store');
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('throws a ServiceError for a refused token, an error answer, or anything but PONG', async () => {
+    const refused = new Response('{"error":"Unauthorized"}', { status: 401 });
+    const answers: Response[] = [
+      refused,
+      new Response('', { status: 500 }),
+      json({ error: 'ERR something' }),
+      json({ result: 'PONG!' }),
+      json({ result: ['PONG'] }),
+      json({}),
+      json(null),
+      new Response('PONG', { status: 200 }),
+    ];
+    const { limiter } = upstash(() => answers.shift()!);
+    const codes = [];
+    for (let i = 0; i < 8; i++) codes.push(await serviceError(limiter.ping()));
+    expect(codes).toStrictEqual(['UPSTASH_HTTP_401', 'UPSTASH_HTTP_500', 'UPSTASH_ERROR', 'UPSTASH_BAD_ANSWER', 'UPSTASH_BAD_ANSWER', 'UPSTASH_BAD_ANSWER', 'UPSTASH_BAD_ANSWER', 'UPSTASH_BAD_ANSWER']);
+    expect(refused.bodyUsed).toBe(true);
+  });
+
+  it('says UPSTASH_NETWORK and UPSTASH_TIMEOUT for a ping as for a decision', async () => {
+    expect(await serviceError(upstash(() => 'fail').limiter.ping())).toBe('UPSTASH_NETWORK');
+    expect(await serviceError(upstash(() => 'hang', 20).limiter.ping())).toBe('UPSTASH_TIMEOUT');
+  });
+});

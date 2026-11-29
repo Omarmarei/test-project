@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { R2_TIMEOUT_MS, R2BlobStore, type S3Endpoint } from '../src/server/r2-blob-store';
 import { ServiceError } from '../src/server/service-request';
 import { errorKind } from '../src/server/health';
+import { signHeaders } from '../src/server/sigv4';
 
 /**
  * The R2 blob store's requests (RELAY step 65a), against a fake `fetch`: what it sends, and what
@@ -189,5 +190,77 @@ describe('R2BlobStore', () => {
     expect(make({ accessKeyId: '' })).toThrow(RangeError);
     expect(make({ secretAccessKey: '' })).toThrow(RangeError);
     expect(make({ origin: 'http://127.0.0.1:54330', bucket: 'abc' })).not.toThrow();
+  });
+});
+
+describe('R2BlobStore: the ping and a missing bucket (step 65b)', () => {
+  /** S3's error bodies, as R2 sends them (Cloudflare's error codes: NoSuchKey and NoSuchBucket, both 404). */
+  const NO_KEY = '<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>';
+  const NO_BUCKET = '<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchBucket</Code><Message>The specified bucket does not exist.</Message></Error>';
+
+  it('pings with one header-signed GET of a key it never writes, on its own origin', async () => {
+    const { store, calls } = r2(() => new Response(NO_KEY, { status: 404 }));
+    await expect(store.ping()).resolves.toBeUndefined();
+    expect(calls).toHaveLength(1);
+    const [{ url, init }] = calls as [Call];
+    expect(url).toBe(`${ENDPOINT.origin}/lablo-test/health/ping`);
+    expect(init.method).toBe('GET');
+    expect(init.body).toBeUndefined();
+    // Signed as any GET (sigv4.test.ts holds botocore's vectors for the signer).
+    expect(init.headers).toStrictEqual(
+      signHeaders({ method: 'GET', origin: ENDPOINT.origin, path: '/lablo-test/health/ping' }, new Uint8Array(0), AT, {
+        accessKeyId: ENDPOINT.accessKeyId,
+        secretAccessKey: ENDPOINT.secretAccessKey,
+        region: 'auto',
+        service: 's3',
+      }),
+    );
+    expect(init.redirect).toBe('error');
+    expect(init.cache).toBe('no-store');
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('is up on a 200 or any 404 but a missing bucket, and reads the answer to its end', async () => {
+    const answers = [new Response(BODY, { status: 200 }), new Response(NO_KEY, { status: 404 }), new Response('<Error/>', { status: 404 }), new Response(null, { status: 404 })];
+    const sent = [...answers];
+    const { store } = r2(() => sent.shift()!);
+    for (let i = 0; i < answers.length; i++) await expect(store.ping()).resolves.toBeUndefined();
+    expect(answers.map((answer) => answer.bodyUsed)).toStrictEqual([true, true, true, false]);
+  });
+
+  it('says R2_NO_BUCKET for a missing bucket, and R2_HTTP_<status> for a refused key or a failing service', async () => {
+    const statuses: [number, string][] = [
+      [404, NO_BUCKET],
+      [403, '<Error><Code>InvalidAccessKeyId</Code></Error>'],
+      [401, ''],
+      [500, ''],
+      [503, ''],
+    ];
+    const answers = statuses.map(([status, body]) => new Response(body, { status }));
+    const sent = [...answers];
+    const { store } = r2(() => sent.shift()!);
+    const codes = [];
+    for (let i = 0; i < statuses.length; i++) codes.push(await serviceError(store.ping()));
+    expect(codes).toStrictEqual(['R2_NO_BUCKET', 'R2_HTTP_403', 'R2_HTTP_401', 'R2_HTTP_500', 'R2_HTTP_503']);
+    expect(answers.every((answer) => answer.bodyUsed)).toBe(true);
+  });
+
+  it('says R2_NETWORK and R2_TIMEOUT for a ping as for any request', async () => {
+    expect(await serviceError(r2(() => 'fail').store.ping())).toBe('R2_NETWORK');
+    expect(await serviceError(r2(() => 'hang', { timeoutMs: 20 }).store.ping())).toBe('R2_TIMEOUT');
+  });
+
+  it('gets and deletes as before on NoSuchKey, and fails on a missing bucket rather than finding nothing', async () => {
+    const { store } = r2((call) => new Response(call.url.includes('/gone') ? NO_KEY : NO_BUCKET, { status: 404 }));
+    expect(await store.get('backup/gone')).toBeNull();
+    await expect(store.delete('backup/gone')).resolves.toBeUndefined();
+    expect(await serviceError(store.get('backup/x'))).toBe('R2_NO_BUCKET');
+    expect(await serviceError(store.delete('backup/x'))).toBe('R2_NO_BUCKET');
+  });
+
+  it('finds the bucket missing only from the error code, not from the words around it', async () => {
+    const { store } = r2(() => new Response('<Error><Code>NoSuchKey</Code><Message>NoSuchBucket</Message></Error>', { status: 404 }));
+    expect(await store.get('backup/x')).toBeNull();
+    await expect(store.ping()).resolves.toBeUndefined();
   });
 });

@@ -7,6 +7,14 @@ import { newBoxKeyPair, openPairPayload, sha256, toBase64Url, utf8 } from '@labl
 import type { PairPayload, PairPurpose, PairStatus } from '@lablo/protocol';
 import { pairCreateResponseSchema, pairFileUrlResponseSchema, pairPayloadSchema, pairPollResponseSchema } from '@lablo/protocol';
 import { E2E_DATABASE, serverUrl, WEB, withDatabase } from '../test/web-db';
+import { buildR2Origin, phoneCsp } from '../next.config';
+
+/**
+ * The pages' policy as the build under test made it (RELAY step 65b): CI builds with made-up
+ * production env names, `R2_ACCOUNT_ID` among them, and gives the same ID to the specs as
+ * `LABLO_E2E_R2_ACCOUNT_ID`; a local build without one has `connect-src 'self'` alone.
+ */
+export const BUILT_CSP = phoneCsp(buildR2Origin({ R2_ACCOUNT_ID: process.env.LABLO_E2E_R2_ACCOUNT_ID }));
 
 /**
  * What the phone page's specs share (RELAY step 31b): a scripted TV over the API, an address per
