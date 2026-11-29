@@ -4,7 +4,7 @@ import type { CatalogItem, ContentKey } from '@lablo/core';
 import type { EpgNowNext, ProfileEdit } from '@lablo/data';
 import type { FavouriteList } from '@lablo/data/client';
 import type { Intent, LifecycleEvent } from '@lablo/platform-api';
-import type { PictureMode, PlaybackFailure, PlayerState, PlayerStatus, PlayerTracks, PlayOptions, PlayRequest, StreamStats, SubtitleView } from '@lablo/player';
+import type { PictureMode, PlaybackFailure, PlayerState, PlayerStatus, PlayerTracks, PlayOptions, PlayRequest, Rect, StreamStats, SubtitleView } from '@lablo/player';
 import { NO_STATS, NO_TRACKS } from '@lablo/player';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
@@ -170,6 +170,14 @@ class FakeController implements PlayerLike {
   /** The length a VOD shows (step 26c), and each play's options. */
   duration = 0;
   readonly options: PlayOptions[] = [];
+  /** Each preview box the player set (step 67b), and its calls in order with the plays, the stops and the page's changes. */
+  readonly boxes: (Rect | null)[] = [];
+  readonly order: string[] = [];
+
+  setPreview(box: Rect | null): void {
+    this.boxes.push(box);
+    this.order.push(box === null ? 'box none' : `box ${box.x},${box.y},${box.width},${box.height}`);
+  }
 
   durationMs(): number {
     const state = this.status.state;
@@ -241,6 +249,7 @@ class FakeController implements PlayerLike {
 
   play(req: PlayRequest, opts: PlayOptions = {}): Promise<void> {
     this.plays.push(req);
+    this.order.push(`play ${req.key}`);
     this.options.push(opts);
     this.subtitleDelay = this.delayFor[req.key] ?? 0;
     this.set('opening', null, req.key);
@@ -249,6 +258,7 @@ class FakeController implements PlayerLike {
 
   stop(): Promise<void> {
     this.stops += 1;
+    this.order.push('stop');
     this.set('idle', null, null);
     return Promise.resolve();
   }
@@ -384,7 +394,12 @@ function setup(
       made += 1;
       return controller;
     },
-    chrome: (on) => chrome.push(on),
+    // The page's changes go in the controller's log too (step 67b: the hole, the box and the stream in order).
+    chrome: (on) => {
+      chrome.push(on);
+      controller.order.push(`player ${on ? 'on' : 'off'}`);
+    },
+    previewChrome: (on) => controller.order.push(`preview ${on ? 'on' : 'off'}`),
     closed: (index) => closed.push(index),
     tuned: (r, index) => tuned.push(`${r.item.key} @${index}`),
     sized: (size) => sized.push(size),
@@ -5761,5 +5776,200 @@ describe('the player: "Still watching?" and the sleep timer (RELAY step 39c)', (
     expect(t.clock.pending()).toBe(1);
     t.player.dispose();
     expect(t.clock.pending()).toBe(0);
+  });
+});
+
+describe("the player: the live list's preview (RELAY step 67b)", () => {
+  /** The live screen's box (live-state's `previewBox`), and the same box under the storage line. */
+  const BOX: Rect = { x: 1184, y: 134, width: 640, height: 360 };
+  const LOWER: Rect = { x: 1184, y: 170, width: 640, height: 360 };
+  const RULE: Refusal = { id: 'no-play', message: null };
+  /** A preview opening on row `n` in `BOX`, and ending, as the controller's log has them. */
+  const opens = (n: number): string[] => ['box 1184,134,640,360', 'preview on', `play x:s1:live:${n}`];
+  const ENDS = ['preview off', 'box none', 'stop'];
+
+  it("plays a row in the box with the player's screen closed: no screen, no info bar, not the last channel, not a play", () => {
+    const t = setup();
+    t.player.preview(2, BOX);
+    // The box first, then the hole, then the stream: the picture never shows on the whole screen.
+    expect(t.controller.order).toEqual(opens(2));
+    expect(t.controller.plays).toEqual([liveRequest(row(2))]);
+    expect(t.at()).toBe('live · channels 0');
+    expect(t.nav.snapshot().depth).toBe(1);
+    expect(t.chrome).toEqual([]);
+    expect(t.player).toMatchObject({ open: { value: false }, info: { value: false }, previewing: { value: 2 }, previews: { value: 1 }, plays: { value: 0 }, playing: { value: -1 }, target: { value: 0 } });
+    expect(t.player.screen.value).toBeNull();
+    expect(t.tuned).toEqual([]);
+    // Its status is the controller's, as for any stream.
+    expect(t.player.status.value.state).toBe('opening');
+  });
+
+  it("asks only for the formats the source's account allows, as the player does", () => {
+    const t = setup('ltr', { outputFormats: () => ['m3u8'] });
+    t.player.preview(2, BOX);
+    expect(t.controller.plays).toEqual([liveRequest(row(2), ['m3u8'])]);
+  });
+
+  it('moves only its box for the same row again (the storage line came or went): the stream plays on', () => {
+    const t = setup();
+    t.player.preview(2, BOX);
+    t.player.preview(2, LOWER);
+    expect(t.controller.order).toEqual([...opens(2), 'box 1184,170,640,360']);
+    expect(t.player.previews.value).toBe(1);
+  });
+
+  it('ends one row before it plays another', () => {
+    const t = setup();
+    t.player.preview(2, BOX);
+    t.player.preview(3, BOX);
+    expect(t.controller.order).toEqual([...opens(2), ...ENDS, ...opens(3)]);
+    expect(t.player.previewing.value).toBe(3);
+    expect(t.player.previews.value).toBe(2);
+  });
+
+  it('ends: the hole closes, then the box goes, then the stream stops; nothing when none plays', () => {
+    const t = setup();
+    t.player.endPreview();
+    expect(t.made()).toBe(0);
+    t.player.preview(2, BOX);
+    t.controller.set('playing');
+    t.player.endPreview();
+    // The page is opaque again before the picture leaves the box.
+    expect(t.controller.order).toEqual([...opens(2), ...ENDS]);
+    expect(t.player.previewing.value).toBe(-1);
+    expect(t.player.status.value.state).toBe('idle');
+    t.player.endPreview();
+    expect(t.controller.order).toEqual([...opens(2), ...ENDS]);
+  });
+
+  it("plays a row the list hasn't read once it is in; an end or another row first drops the late answer", async () => {
+    const t = setup();
+    t.player.preview(15, BOX);
+    expect(t.player.previewing.value).toBe(15);
+    expect(t.controller.order).toEqual([]);
+    t.list.loads[0]!.resolve();
+    await flush();
+    expect(t.controller.order).toEqual(opens(15));
+
+    // Ended while its row is read: nothing plays, nothing stops, the hole never opened.
+    const u = setup();
+    u.player.preview(16, BOX);
+    u.player.endPreview();
+    expect(u.player.previewing.value).toBe(-1);
+    u.list.loads[0]!.resolve();
+    await flush();
+    expect(u.controller.order).toEqual([]);
+
+    // Another row first: only that one plays.
+    const v = setup();
+    v.player.preview(17, BOX);
+    v.player.preview(3, LOWER);
+    v.list.loads[0]!.resolve();
+    await flush();
+    expect(v.controller.order).toEqual(['box 1184,170,640,360', 'preview on', 'play x:s1:live:3']);
+    expect(v.player.previewing.value).toBe(3);
+
+    // The same row again while it is read: it plays once, in the newer box.
+    const w = setup();
+    w.player.preview(18, BOX);
+    w.player.preview(18, LOWER);
+    expect(w.list.loads).toHaveLength(1);
+    w.list.loads[0]!.resolve();
+    await flush();
+    expect(w.controller.order).toEqual(['box 1184,170,640,360', 'preview on', 'play x:s1:live:18']);
+  });
+
+  it("leaves the player's own play alone: an end asked while the player opens a row still being read", async () => {
+    const t = setup();
+    t.player.show(15);
+    // The live list ends its preview as the player's screen comes over it.
+    t.player.endPreview();
+    t.list.loads[0]!.resolve();
+    await flush();
+    expect(t.controller.order).toEqual(['player on', 'play x:s1:live:15']);
+    expect(t.player.playing.value).toBe(15);
+  });
+
+  it('gives way to the player opening: the hole closes and the box goes first, and the player plays its channel', () => {
+    const t = setup();
+    t.player.preview(2, BOX);
+    t.player.show(2);
+    // No stop of its own: the player's play replaces the stream (step 67c keeps it).
+    expect(t.controller.order).toEqual([...opens(2), 'preview off', 'box none', 'player on', 'play x:s1:live:2']);
+    expect(t.player).toMatchObject({ previewing: { value: -1 }, previews: { value: 1 }, plays: { value: 1 }, playing: { value: 2 } });
+    expect(t.tuned).toEqual(['x:s1:live:2 @2']);
+    expect(t.at()).toBe('player · actions 0');
+  });
+
+  it('drops a row still being read when the player opens over it', async () => {
+    const t = setup();
+    t.player.preview(15, BOX);
+    t.player.show(3);
+    t.list.loads[0]!.resolve();
+    await flush();
+    expect(t.controller.order).toEqual(['player on', 'play x:s1:live:3']);
+    expect(t.player.previewing.value).toBe(-1);
+  });
+
+  it('does nothing while the player shows; after it closes, a row previews again', () => {
+    const t = setup();
+    t.player.show(2);
+    t.player.preview(5, BOX);
+    expect(t.player.previewing.value).toBe(-1);
+    t.player.endPreview();
+    expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2']);
+    expect(t.player.previewing.value).toBe(-1);
+    t.player.close();
+    t.player.preview(5, BOX);
+    expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', 'player off', 'stop', ...opens(5)]);
+  });
+
+  it('shows no card and pushes nothing when its stream fails; its failure is the status', () => {
+    const t = setup();
+    t.player.preview(2, BOX);
+    t.controller.set('failed', NOT_FOUND);
+    expect(t.at()).toBe('live · channels 0');
+    expect(t.player.status.value.state).toBe('failed');
+    expect(t.player.previewing.value).toBe(2);
+    expect(t.player.refused.value).toBeNull();
+    // The blocklist's refusal too: no card while the player is closed.
+    t.controller.set('failed', { category: 'blocked', code: 'BLOCKLIST', detail: '', account: null });
+    expect(t.player.refused.value).toBeNull();
+    expect(t.nav.snapshot().depth).toBe(1);
+  });
+
+  it("follows the config's disable-playback: nothing previews while it holds, and a rule that arrives ends a preview", () => {
+    const rule = signal<Refusal | null>(RULE);
+    const t = setup('ltr', { refusal: rule });
+    t.player.preview(2, BOX);
+    expect(t.controller.order).toEqual([]);
+    expect(t.player.previewing.value).toBe(-1);
+    rule.value = null;
+    t.player.preview(2, BOX);
+    expect(t.player.previewing.value).toBe(2);
+    rule.value = RULE;
+    expect(t.player.previewing.value).toBe(-1);
+    expect(t.controller.order).toEqual([...opens(2), ...ENDS]);
+    // No card: the player isn't open.
+    expect(t.at()).toBe('live · channels 0');
+    expect(t.player.refused.value).toBeNull();
+  });
+
+  it("refuses a row read late when the config's rule came meanwhile", async () => {
+    const rule = signal<Refusal | null>(null);
+    const t = setup('ltr', { refusal: rule });
+    t.player.preview(15, BOX);
+    rule.value = RULE;
+    t.list.loads[0]!.resolve();
+    await flush();
+    expect(t.controller.order).toEqual([]);
+    expect(t.player.previewing.value).toBe(-1);
+  });
+
+  it('ends a preview when the player is disposed', () => {
+    const t = setup();
+    t.player.preview(2, BOX);
+    t.player.dispose();
+    expect(t.controller.order).toEqual([...opens(2), ...ENDS]);
   });
 });

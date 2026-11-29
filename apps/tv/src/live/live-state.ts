@@ -5,6 +5,7 @@ import type { CategoryInfo, EpgNowNext, LoadedProfile, ShortEpgNowNext, ShortEpg
 import type { FavouriteList, GroupRef, KeyItemsRequest, LockState, NumberRequest, NumberedChannel } from '@lablo/data/client';
 import { channelEditsOf, favouriteListsOf, groupId, groupOrderOf, hiddenGroupsOf } from '@lablo/data/client';
 import type { Platform } from '@lablo/platform-api';
+import type { Rect } from '@lablo/player';
 import type { Focus, FocusBinding, Navigator, Screen, ScreenSpec, ZoneSpec } from '@lablo/ui';
 import { LAYOUT, SCREEN, bindFocus, createNavigator, fits } from '@lablo/ui';
 import type { FocusedChannel } from '../data/engine';
@@ -79,7 +80,27 @@ export const LIVE = {
   rowGap: 8,
   /** The storage line under the header (step 39s1): 32 px and a 4 px gap, taken from the body's spare room. */
   storageLine: 36,
+  /** The preview's box (step 67b): 16:9 at the body's inline end, `columnGap` from the list. */
+  previewWidth: 640,
+  previewHeight: 360,
 } as const;
+
+/** How long the list's focus rests on a channel before it plays in the box (step 67b: the short EPG's wait). */
+export const PREVIEW_DELAY_MS = 600;
+
+/**
+ * The preview's picture on the 1920x1080 screen (step 67b): at the body's inline end, its top on
+ * the list's, so 36 px lower under the storage line. Mirrored here for Arabic: postcss-rtlcss
+ * mirrors the CSS, not the rect the controller gets.
+ */
+export function previewBox(rtl: boolean, storageLine: boolean): Rect {
+  return {
+    x: rtl ? SCREEN.safeX : SCREEN.width - SCREEN.safeX - LIVE.previewWidth,
+    y: SCREEN.safeY + LIVE.headerHeight + LIVE.headerGap + (storageLine ? LIVE.storageLine : 0),
+    width: LIVE.previewWidth,
+    height: LIVE.previewHeight,
+  };
+}
 
 /** The rail's and the list's height: the safe area less the header. */
 export const LIVE_BODY = SCREEN.height - 2 * SCREEN.safeY - LIVE.headerHeight - LIVE.headerGap;
@@ -223,6 +244,11 @@ export interface LiveOptions {
   readonly lockEntry?: () => void;
   /** The red key on a channel of the list (step 39b): the favourites panel for `item`. */
   readonly favourite?: (item: CatalogItem) => void;
+  /**
+   * The list's focus rested on row `index` for `PREVIEW_DELAY_MS` (step 67b): its channel plays in
+   * the box. `null`: it ends (the focus left the channel, the list or the screen).
+   */
+  readonly preview?: (index: number | null) => void;
 }
 
 /** Where the search found a channel (step 28a: a `SearchHit`'s place, and the item's key). */
@@ -635,6 +661,13 @@ export function createLive(options: LiveOptions): Live {
   let minuteTimer: unknown = null;
   /** The channel the short EPG was last asked for (`null`: none). */
   let focusedKey: ContentKey | null = null;
+  /** The preview (step 67b): the list's row the focus rests on, its channel (`null`: none, or not read yet), the wait, and whether it plays. */
+  let previewAt = -1;
+  let previewKey: ContentKey | null = null;
+  let previewTimer: unknown = null;
+  let previewOn = false;
+  /** The row a refresh looks for the focused channel from (`-1`: none): the preview holds there meanwhile. */
+  let relocating = -1;
   /** The zone under the header the focus was in last: DOWN from the header goes back to it. */
   let lastBody = 'channels';
 
@@ -844,6 +877,43 @@ export function createLive(options: LiveOptions): Live {
     );
   };
 
+  /** Ends the preview's wait, and the preview when it plays. */
+  const endPreview = (): void => {
+    if (previewTimer !== null) timers.clear(previewTimer);
+    previewTimer = null;
+    if (!previewOn) return;
+    previewOn = false;
+    options.preview!(null);
+  };
+
+  /**
+   * The preview (step 67b): once the focus rests on a channel of the list for `PREVIEW_DELAY_MS`,
+   * on the live screen's own screen while the list is in, the channel plays in the box. Any other
+   * channel, zone or screen ends it at once (a move inside the wait opens nothing). The same
+   * channel goes on through new data and a refresh that moved its row, and holds while a refresh
+   * looks for its row.
+   */
+  const followPreview = (focus: Focus): void => {
+    if (options.preview === undefined) return;
+    const onList = focus.screen === 'live' && focus.zone === 'channels' && status.value === 'ready';
+    if (onList && focus.index === relocating) return;
+    const row = onList ? rowAt(focus.index) : null;
+    const key = row === null ? null : row.item.key;
+    if (key !== null && key === previewKey) {
+      previewAt = focus.index;
+      return;
+    }
+    endPreview();
+    previewAt = focus.index;
+    previewKey = key;
+    if (key === null) return;
+    previewTimer = timers.set(() => {
+      previewTimer = null;
+      previewOn = true;
+      options.preview!(previewAt);
+    }, PREVIEW_DELAY_MS);
+  };
+
   /**
    * Leaves the header for the zone it came from, on its item (the pointer may have taken the
    * focus there from any row); `false` while that zone is empty (the screen is loading: a load
@@ -869,7 +939,9 @@ export function createLive(options: LiveOptions): Live {
       }
       scheduleGuides();
     }
-    followFocus(nav.snapshot());
+    const focus = nav.snapshot();
+    followFocus(focus);
+    followPreview(focus);
   }
 
   /** Row `i` of the list on show, reading its chunk when needed (the player's zapping). */
@@ -1156,6 +1228,9 @@ export function createLive(options: LiveOptions): Live {
     chunks.clear();
     guides.clear();
     home.update(retryZone(0));
+    // The preview ends with the list (step 67b).
+    relocating = -1;
+    followPreview(nav.snapshot());
     track(readSources).then(
       (read) => {
         if (disposed || seq !== loadSeq) {
@@ -1229,16 +1304,27 @@ export function createLive(options: LiveOptions): Live {
         }
         // (No bump: the new rail redraws the screen, and each chunk read bumps.)
         settle();
+        // The preview holds on the focused row until its channel is found (step 67b).
+        relocating = key === null || entries.length === 0 ? -1 : place;
         afterChange();
         // No channel there (a list that was empty): nothing to look for in every chunk.
         if (key === null) return;
+        /** The search is over: the preview follows the focus again, wherever it is. */
+        const found = (): void => {
+          if (seq !== loadSeq) return;
+          relocating = -1;
+          followPreview(nav.snapshot());
+        };
         findRow(place, (item) => item.key === key).then(
-          (found) => {
+          (at) => {
             // Gone from the list (or a newer load came), or the focus is elsewhere now: it stays.
-            if (found === -1 || home.active !== 'channels' || home.position('channels').index !== place) return;
-            home.focus('channels', found);
+            if (at !== -1 && home.active === 'channels' && home.position('channels').index === place) {
+              relocating = -1;
+              home.focus('channels', at);
+            }
+            found();
           },
-          () => undefined,
+          found,
         );
       },
       (error: unknown) => {
@@ -1389,6 +1475,7 @@ export function createLive(options: LiveOptions): Live {
       binding.dispose();
       if (focusedKey !== null) void engine.focusChannel(null);
       focusedKey = null;
+      endPreview();
     },
   };
 }
