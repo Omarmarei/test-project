@@ -125,3 +125,5 @@ export type { GuideMatch, GuideScanOptions, GuideScanVisit, GuideTextFound } fro
 export { GUIDE_SCAN_MAX, guideScanTerms, scanGuide } from './guide-scan';
 export type { QrLevel, QrMatrix, QrOptions } from './qr';
 export { QR_MAX_VERSION, encodeQr, qrFits } from './qr';
+export type { AsrSchool, CivilDay, HighLatitudeRule, IshaRule, Prayer, PrayerMethod, PrayerMethodRule, PrayerOptions, PrayerPlace, PrayerTimes, SunPosition } from './prayer-times';
+export { PRAYERS, PRAYER_METHODS, SUNRISE_ANGLE, julianDay, prayerTimes, sunPosition } from './prayer-times';
