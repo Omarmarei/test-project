@@ -614,6 +614,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'player.moviePosition': 'الموضع في الفيلم',
   'player.watchLive': 'شاهد البث المباشر',
   'player.toGuide': 'العودة إلى الدليل',
+  'player.startOver': 'ابدأ من البداية',
   'player.refused.title': 'التشغيل متوقف',
   'player.refused.text': 'لا يشغّل لابلو أي محتوى حاليًا. حاول مرة أخرى لاحقًا.',
   'player.blocked.title': 'تعذّر تشغيل هذا المحتوى',

@@ -670,6 +670,8 @@ export const EN = {
   'player.moviePosition': 'Position in the movie',
   'player.watchLive': 'Watch live',
   'player.toGuide': 'Back to the guide',
+  // Start over (RELAY step 66c): the programme on air from its start, out of the channel's archive (the info bar, the guide's cell on air).
+  'player.startOver': 'Start over',
   'player.refused.title': 'Playback is turned off',
   'player.refused.text': "Lablo isn't playing anything right now. Try again later.",
   'player.blocked.title': "Can't play this",

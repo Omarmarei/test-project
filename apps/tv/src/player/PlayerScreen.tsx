@@ -182,7 +182,10 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
   const seek = useZone(binding, screen, 'seek');
   const buttons = [];
   const shown = player.actions.value;
-  for (let i = 0; i < shown.length; i += 1) buttons.push(actionButton(player, i18n, shown[i]!, actions, i, starred));
+  // "Start over" (step 66c) is the last action, drawn at the end of the programme's line: the row of six has no room for it.
+  const slot = shown.indexOf('startOver');
+  for (let i = 0; i < shown.length; i += 1) if (i !== slot) buttons.push(actionButton(player, i18n, shown[i]!, actions, i, starred));
+  const startOver = slot === -1 ? null : <Button key="startOver" label={t('player.startOver')} {...actions.item(slot)} testId="player-start-over" />;
   if (movie !== null) {
     // A show's episode (step 27c1): the show's name, then "S1 E2 · title".
     const episode = movie.episode;
@@ -222,15 +225,19 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
           </span>
         </div>
       ) : now !== null ? (
-        <div class="player__now" data-testid="player-now">
+        <div class={startOver === null ? 'player__now' : 'player__now player__now--start-over'} data-testid="player-now">
           <span class="player__time">{span(i18n, now)}</span>
           <ProgressBar value={progress} size="s" class="player__progress" />
           <span class="player__title" dir="auto" translate={false}>
             {now.title}
           </span>
+          {startOver}
         </div>
       ) : (
-        <div class="player__now player__now--none">{guide === undefined ? '' : t('guide.none')}</div>
+        <div class={startOver === null ? 'player__now player__now--none' : 'player__now player__now--none player__now--start-over'}>
+          {guide === undefined ? '' : t('guide.none')}
+          {startOver}
+        </div>
       )}
       {archive !== null && <SeekBar player={player} i18n={i18n} span={archiveSpan(archive)} movie={false} {...seek.item(0)} state={seek.state(0)} />}
       {archive === null && next !== null && (

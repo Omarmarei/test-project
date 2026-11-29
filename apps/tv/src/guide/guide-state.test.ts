@@ -9,6 +9,7 @@ import type { LiveRow, Timers } from '../live/live-state';
 import type { GuideEngine, GuideList } from './guide-state';
 import { GUIDE, GUIDE_ASK_MS, GUIDE_DAYS, GUIDE_GRID, GUIDE_KEEP, GUIDE_REACH, GUIDE_SCREEN, GUIDE_VISIBLE, askedDays, createGuide, dayOf, guideDays, guideFromPlayer, guideRange, mergeDays } from './guide-state';
 import { DETAILS_SCREEN } from './programme-details';
+import { NOW_ACTIONS, NOW_SCREEN } from './now-menu';
 
 const MINUTE = 60_000;
 
@@ -1087,6 +1088,156 @@ describe('OK and Back in the guide', () => {
     await t.press('BACK');
     t.guide.follow(1);
     expect(t.at()).toBe('live · channels 0');
+  });
+});
+
+describe('the guide\'s cell on air: "Watch live" or "Start over" (RELAY step 66c)', () => {
+  /** Channel 4's programme on air (45 minutes long). */
+  const current = (): { start: number; end: number; title: string } => {
+    const k = onAir(4, NOW);
+    return { start: k * lengthOf(4), end: (k + 1) * lengthOf(4), title: `P4-${k}` };
+  };
+
+  it('opens a menu on OK on the programme on air of a channel with catch-up, "Watch live" first and focused', async () => {
+    const t = setup();
+    t.list.catchup.add(4);
+    t.open(4);
+    await flush();
+    await t.press('OK');
+    expect(t.play).not.toHaveBeenCalled();
+    expect(t.nav.top.id).toBe(NOW_SCREEN);
+    expect(t.at()).toBe(`${NOW_SCREEN} · actions 0`);
+    expect(t.nav.top.zone('actions')).toMatchObject({ kind: 'list', axis: 'horizontal', count: 2 });
+    expect(NOW_ACTIONS).toEqual(['live', 'startOver']);
+    const shown = t.guide.nowMenu.shown.value!;
+    expect(shown).toMatchObject({ key: keyOf(4), ...current() });
+    expect(shown.channel).toEqual(t.guide.channel(4));
+    // The details aren't read for it.
+    expect(t.engine.programmes).toEqual([]);
+    expect(t.guide.details.shown.value).toBeNull();
+  });
+
+  it('"Watch live" plays the channel, the menu closed first', async () => {
+    const t = setup();
+    t.list.catchup.add(4);
+    t.open(4);
+    await flush();
+    let top = '';
+    t.play.mockImplementation(() => {
+      top = t.nav.top.id;
+    });
+    await t.press('OK', 'OK');
+    expect(t.play).toHaveBeenCalledTimes(1);
+    expect(t.play).toHaveBeenCalledWith(4);
+    expect(top).toBe(GUIDE_SCREEN);
+    expect(t.guide.nowMenu.shown.value).toBeNull();
+    expect(t.catchup).not.toHaveBeenCalled();
+  });
+
+  it('"Start over" plays the programme on air from the archive, the menu closed first', async () => {
+    const t = setup();
+    t.list.catchup.add(4);
+    t.open(4);
+    await flush();
+    let top = '';
+    t.catchup.mockImplementation(() => {
+      top = t.nav.top.id;
+    });
+    await t.press('OK', 'RIGHT');
+    expect(t.at()).toBe(`${NOW_SCREEN} · actions 1`);
+    await t.press('OK');
+    expect(t.catchup).toHaveBeenCalledTimes(1);
+    expect(t.catchup).toHaveBeenCalledWith(4, current());
+    expect(top).toBe(GUIDE_SCREEN);
+    expect(t.guide.nowMenu.shown.value).toBeNull();
+    expect(t.play).not.toHaveBeenCalled();
+  });
+
+  it('closes on Back on the same cell, and opens again', async () => {
+    const t = setup();
+    t.list.catchup.add(4);
+    t.open(4);
+    await flush();
+    const time = t.position().time;
+    await t.press('OK', 'RIGHT', 'BACK');
+    expect(t.at()).toMatch(/^guide · grid 4 @/);
+    expect(t.position().time).toBe(time);
+    expect(t.guide.nowMenu.shown.value).toBeNull();
+    expect(t.play).not.toHaveBeenCalled();
+    expect(t.catchup).not.toHaveBeenCalled();
+    // Again: "Watch live" focused again.
+    await t.press('OK');
+    expect(t.at()).toBe(`${NOW_SCREEN} · actions 0`);
+  });
+
+  it("plays at once on a channel without catch-up, with no programme on air, past the archive's days, or in a guide that has no catch-up", async () => {
+    const t = setup();
+    t.list.catchup.add(9);
+    t.list.catchupDays.set(5, 0);
+    t.open(2);
+    await flush();
+    await t.press('OK');
+    expect(t.play).toHaveBeenLastCalledWith(2);
+    expect(t.nav.top.id).toBe(GUIDE_SCREEN);
+    // Channel 9 has no guide: its placeholder holds now.
+    t.guide.follow(9);
+    await t.rest();
+    await t.press('OK');
+    expect(t.play).toHaveBeenLastCalledWith(9);
+    expect(t.nav.top.id).toBe(GUIDE_SCREEN);
+    // An archive of no days doesn't hold the programme on air.
+    t.guide.follow(5);
+    await t.rest();
+    await t.press('OK');
+    expect(t.play).toHaveBeenLastCalledWith(5);
+    expect(t.play).toHaveBeenCalledTimes(3);
+    expect(t.guide.nowMenu.shown.value).toBeNull();
+    // A guide the app gave no `catchup`.
+    const nav = createNavigator({ root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 10 }] }, rootBack: 'exit-dialog', exit: () => undefined, exitDialog: () => undefined, now: () => 0 });
+    const clock = manualTimers(T0);
+    const list = new FakeList(10, [0]);
+    list.catchup.add(4);
+    const play = vi.fn();
+    const bare = createGuide({ nav, engine: new FakeEngine(), list, play, closed: vi.fn(), now: clock.now, timers: clock.timers });
+    bare.open(4);
+    clock.advance(0);
+    // Its programmes read: the cell on air is a programme, not a placeholder.
+    clock.advance(GUIDE_ASK_MS);
+    await flush();
+    expect(guideCellAt(bare.schedule(4), bare.zone(), NOW)?.programme).toBeGreaterThanOrEqual(0);
+    nav.handle('OK');
+    await flush();
+    expect(play).toHaveBeenCalledWith(4);
+    expect(bare.nowMenu.shown.value).toBeNull();
+  });
+
+  it('plays live or from the start only the channel the menu is about, after a catalog swap under it', async () => {
+    const t = setup();
+    t.list.catchup.add(4);
+    t.open(4);
+    await flush();
+    await t.press('OK');
+    // The channel moved a row up in the new list: the guide's focus follows it.
+    t.guide.listChanging();
+    t.list.shift = 1;
+    await flush();
+    expect(t.position().index).toBe(3);
+    expect(t.nav.top.id).toBe(NOW_SCREEN);
+    await t.press('OK');
+    expect(t.play).toHaveBeenCalledWith(3);
+    await t.press('OK', 'RIGHT', 'OK');
+    expect(t.catchup).toHaveBeenCalledTimes(1);
+    expect(t.catchup.mock.calls[0]![0]).toBe(3);
+    // The channel gone: its row holds another channel now, which plays neither way.
+    await t.press('OK');
+    t.list.findAt = () => -1;
+    t.guide.listChanging();
+    t.list.shift = 2;
+    await flush();
+    await t.press('OK');
+    expect(t.nav.top.id).toBe(GUIDE_SCREEN);
+    expect(t.play).toHaveBeenCalledTimes(1);
+    expect(t.catchup).toHaveBeenCalledTimes(1);
   });
 });
 

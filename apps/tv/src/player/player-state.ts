@@ -1,5 +1,5 @@
 import type { ReadonlySignal } from '@preact/signals';
-import { signal } from '@preact/signals';
+import { effect, signal } from '@preact/signals';
 import type { CatalogItem, ContentKey } from '@lablo/core';
 import type { EpgNowNext } from '@lablo/data';
 import type { Intent, LifecycleEvent } from '@lablo/platform-api';
@@ -131,6 +131,12 @@ import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
  * - **Edit channel** (step 36c): the info bar's last button, a pencil, opens settings.js's "Edit
  *   channel" menu over the player for the channel on the bar (`editChannel`), as the star opens
  *   the favourites. A movie has no pencil. The menu closes with the player, and when a card shows.
+ * - **"Start over"** (step 66c): while a channel plays live and its programme on air can be watched
+ *   from its start (`startOver`), the info bar has a seventh button, last (`START_OVER_ACTION`),
+ *   drawn at the end of the programme's line: the row of six has no room for it. It follows the
+ *   bar's channel (a waiting zap's too), the list's now/next and its minute (`listed`), and goes
+ *   while a catch-up plays; the focus on it falls back to the pencil. OK plays the programme from
+ *   the archive (`catchup`'s path, so 66b's live edge takes over at the archive's end).
  * - **"Still watching?" and the sleep timer** (step 39c, `watch-guard.ts`): after the set hours
  *   with no key (`activity`: every key the remote sends, on any screen), or when the sleep timer
  *   ends, a prompt takes the card's zone with "Keep watching" (focused) and the cards' way out.
@@ -335,6 +341,14 @@ export interface PlayerOptions {
   readonly catchupRequest?: (row: LiveRow, programme: ArchiveProgramme, from?: number) => PlayRequest | null;
   /** The programme `row`'s channel aired at `at` (epoch ms; step 25d: a catch-up playing on past its programme). */
   readonly programmeAt?: (row: LiveRow, at: number) => Promise<ArchiveProgramme | null>;
+  /**
+   * "Start over" (step 66c): the programme on air on `row`'s channel when it can be watched from
+   * its start out of the channel's archive (`null`: no now/next, no catch-up, or none on air).
+   * Asked again whenever `listed` changes.
+   */
+  readonly startOver?: (row: LiveRow) => ArchiveProgramme | null;
+  /** Changes when the list's rows or now/next arrive, and on its minute tick (step 66c: the info bar's "Start over" follows it). */
+  readonly listed?: ReadonlySignal<unknown>;
   readonly timers?: Timers;
   /** The clock the stream info measures its rates by, and held keys are timed by (ms; default `Date.now`). */
   readonly now?: () => number;
@@ -494,11 +508,15 @@ export const PICTURE_ACTION = 3;
 export const FAVOURITE_ACTION = 4;
 /** The info bar's "Edit channel" (step 36c): last, after the star. */
 export const EDIT_ACTION = 5;
+/** The info bar's "Start over" (step 66c): after the six, while the programme on air can start over; drawn on the programme's line. */
+export const START_OVER_ACTION = 6;
 
 /** An info bar button. */
-export type PlayerAction = 'previous' | 'tracks' | 'stats' | 'picture' | 'favourite' | 'edit';
+export type PlayerAction = 'previous' | 'tracks' | 'stats' | 'picture' | 'favourite' | 'edit' | 'startOver';
 /** A channel's buttons (`ACTIONS` of them, at `TRACKS_ACTION`, `STATS_ACTION`, `PICTURE_ACTION`, `FAVOURITE_ACTION` and `EDIT_ACTION`). */
 export const CHANNEL_ACTIONS: readonly PlayerAction[] = ['previous', 'tracks', 'stats', 'picture', 'favourite', 'edit'];
+/** A channel's buttons with "Start over" (step 66c), at `START_OVER_ACTION`. */
+const START_OVER_ACTIONS: readonly PlayerAction[] = [...CHANNEL_ACTIONS, 'startOver'];
 /** A movie's (step 26c): no "Previous channel", no "Favourites", no "Edit channel". */
 export const MOVIE_ACTIONS: readonly PlayerAction[] = ['tracks', 'stats', 'picture'];
 
@@ -1172,6 +1190,18 @@ export function createPlayer(options: PlayerOptions): Player {
     playRow(index, programme);
   };
 
+  /** "Start over" (step 66c): the programme on air on the bar's channel that can start over, while it plays live (`null`: none). */
+  const startOverNow = (): ArchiveProgramme | null => {
+    if (options.startOver === undefined || archive.value !== null) return null;
+    const row = rowAt(target.value);
+    return row === null ? null : options.startOver(row);
+  };
+
+  /** The bar's channel's programme on air from its start, out of the archive (the slot shows only while there is one). */
+  const startOver = (): void => {
+    go(target.value, startOverNow());
+  };
+
   /**
    * Plays `row`, a channel the list doesn't hold (steps 35d and 36b), pinned at row `at`: zapping
    * goes on through the list from there, and it is the last channel (`tuned`).
@@ -1469,6 +1499,7 @@ export function createPlayer(options: PlayerOptions): Player {
     else if (action === 'previous') previousChannel();
     else if (action === 'favourite') openFavourites();
     else if (action === 'edit') openEdit();
+    else if (action === 'startOver') startOver();
     // OK on a catch-up's or a movie's seek bar (steps 25d, 26c; hidden, the focus is on it) pauses it or plays it on.
     else if (focus.zone === 'seek') togglePause();
     // "Still watching?" (step 39c): "Keep watching", or the way out.
@@ -1527,6 +1558,18 @@ export function createPlayer(options: PlayerOptions): Player {
       : options.blocklist.subscribe(() => {
           if (open.value && controller !== null) controller.checkBlocklist();
         });
+
+  // "Start over" (step 66c): a channel's bar has its seventh button while the programme on air on
+  // the bar's channel can start over. It follows the bar's row, live or catch-up, and the list.
+  const stopSlot = effect(() => {
+    if (options.listed !== undefined) void options.listed.value;
+    const top = screen.value;
+    if (top === null || actions.peek() === MOVIE_ACTIONS) return;
+    const buttons = startOverNow() === null ? CHANNEL_ACTIONS : START_OVER_ACTIONS;
+    // (The same buttons again change nothing: neither the signal nor the zone tells anyone.)
+    actions.value = buttons;
+    top.update(actionsZone(buttons.length));
+  });
 
   return {
     open,
@@ -1633,6 +1676,7 @@ export function createPlayer(options: PlayerOptions): Player {
     close,
     dispose(): void {
       close();
+      stopSlot();
       stopLifecycle();
       stopRefusal();
       stopBlocklist();

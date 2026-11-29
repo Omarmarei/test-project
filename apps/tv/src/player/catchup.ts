@@ -92,6 +92,16 @@ export function canWatchFromStart(row: LiveRow, programme: Pick<ArchiveProgramme
 }
 
 /**
+ * The programme the live info bar's "Start over" plays (step 66c): `now`, the channel's programme
+ * on air by its now/next, when it is still on air at `nowMs` and `row`'s archive holds it from its
+ * start; else `null` (no programme, or one that ended before the now/next moved on).
+ */
+export function startOverProgramme(row: LiveRow, now: Pick<ArchiveProgramme, 'start' | 'end' | 'title'> | null, nowMs: number): ArchiveProgramme | null {
+  if (now === null || nowMs >= now.end * MINUTE_MS || !canWatchFromStart(row, now, nowMs)) return null;
+  return { start: now.start, end: now.end, title: now.title };
+}
+
+/**
  * How many days are left to watch `programme` from an archive of `days` at `nowMs`: the local
  * calendar days from today to the day it leaves the archive (0: it leaves today). `null` when
  * the channel states no days.

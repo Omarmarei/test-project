@@ -357,6 +357,24 @@ html[data-player='on'] .player-stage {
   color: var(--color-text-muted);
 }
 
+/*
+ * "Start over" (step 66c) at the end of the programme's line: the row of six buttons has no room
+ * for a seventh (leg 184 measured 80 px left in English, 70 px with Larger text). The line grows
+ * to the button's height; the title gives way (an ellipsis: the provider's text).
+ */
+.player__now--start-over {
+  height: 72px;
+}
+
+.player__now .z-button {
+  flex: none;
+  margin-left: var(--space-5);
+}
+
+.player__now--none .z-button {
+  margin-left: auto;
+}
+
 .player__next {
   margin-top: var(--space-2);
   color: var(--color-text-muted);

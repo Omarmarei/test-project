@@ -23,8 +23,9 @@ import { misfits } from './text-fit';
  *
  * One walk per language and size: onboarding (checked at the normal size: larger text is a
  * setting, so a first start is never large), then Larger text on as a viewer turns it on, then
- * each screen from a fresh start: live, an alert over it (step 62a), its header, the guide, movies and a
- * film, series and a show, home, search (empty, with results, and the app's own keyboard), every
+ * each screen from a fresh start: live, an alert over it (step 62a), its header, the guide and its
+ * cell on air's menu (step 66c), movies and a film, series and a show, home, search (empty, with
+ * results, and the app's own keyboard), every
  * Settings row's page (Player's lower rows and its Accessibility page too, Sources' row menu and
  * add form), Back on the live screen, and the player. Screenshots: artifacts/screenshots/text-fit/.
  * "Check the connection" opens with a config naming the test stream and the speed test file (step
@@ -131,6 +132,9 @@ for (const { locale, tag } of [
         await look('live-header');
         await moved('OK', /^guide\//);
         await look('guide');
+        // The cell on air of a channel with catch-up: "Watch live" or "Start over" (step 66c).
+        await moved('OK', /^guide-now\//);
+        await look('guide-now-menu');
       });
 
       await test.step('movies and a film, series and a show, home', async () => {
@@ -220,6 +224,8 @@ for (const { locale, tag } of [
         await look('live-back');
         await fresh();
         await moved('OK', /^player\//);
+        // The first channel has catch-up: "Start over" at the end of the programme's line (step 66c).
+        await expect(page.getByTestId('player-start-over')).toBeVisible();
         await look('player');
       });
 

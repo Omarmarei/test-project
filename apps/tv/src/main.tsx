@@ -53,7 +53,7 @@ import type { Onboarding } from './onboarding/onboarding-state';
 import type { Pairing } from './pairing/pair-state';
 import { createPairing } from './pairing/pair-state';
 import { appPlayer, trackPreferences } from './player/app-player';
-import { catchupRequest } from './player/catchup';
+import { catchupRequest, startOverProgramme } from './player/catchup';
 import { createLastPlay } from './player/last-play';
 import { appearance } from './player/appearance';
 import { createPlayerMemory, railRefOf } from './player/player-memory';
@@ -852,6 +852,12 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
           const now = found.length === 0 ? null : found[0]!.now;
           return now === null ? null : { start: now.start, end: now.end, title: now.title };
         }),
+    // "Start over" on the info bar (step 66c): the programme on air by the list's now/next, when the archive holds it; asked again as the list or its minute moves.
+    startOver: (row) => {
+      const guide = live.list.guide(row.item.key);
+      return startOverProgramme(row, guide === undefined ? null : guide.now, Date.now());
+    },
+    listed: computed(() => [live.version.value, live.clock.value]),
     ...(kept === null ? {} : { subtitleSize: kept }),
     sized: (size) => memory.setSubtitleSize(size),
     ...(picture === null ? {} : { picture }),

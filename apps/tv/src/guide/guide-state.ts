@@ -9,6 +9,8 @@ import type { ArchiveProgramme } from '../player/catchup';
 import { archiveDays, archiveDaysLeft, archiveFrom, inArchive } from '../player/catchup';
 import type { ZapList } from '../player/player-state';
 import type { MappingTarget } from '../settings/mapping-state';
+import type { NowMenu } from './now-menu';
+import { createNowMenu } from './now-menu';
 import type { Details, DetailsEngine, DetailsTarget } from './programme-details';
 import { createDetails } from './programme-details';
 
@@ -43,7 +45,9 @@ import { createDetails } from './programme-details';
  *   list that changed, are dropped.
  * - **OK** on the cell that holds now (the programme on air, or a channel with no guide) plays
  *   the channel: the player opens over the guide, and Back from it comes back here, on the
- *   channel that played. OK on a programme gone by or to come opens its details (step 24a,
+ *   channel that played. On a channel whose archive holds the programme on air (step 66c), OK
+ *   opens a small menu instead (`now-menu.ts`): "Watch live", then "Start over", which plays it
+ *   from the archive (`catchup`). OK on a programme gone by or to come opens its details (step 24a,
  *   `programme-details.ts`), whose "Watch the channel" plays the channel the guide has focused
  *   when it is still that programme's, and whose "Guide channel" opens the manual mapping's
  *   picker on its channel (step 24e); OK on a placeholder elsewhere does nothing (catch-up is
@@ -231,6 +235,8 @@ export interface Guide {
   readonly pending: ReadonlySignal<number>;
   /** The programme details dialog over the guide. */
   readonly details: Details;
+  /** The cell on air's menu over the guide (step 66c): "Watch live" or "Start over". */
+  readonly nowMenu: NowMenu;
   /** The grid's zone as it is now (its range, rows and cell). */
   zone(): EpgZone;
   /** Row `row`'s programmes over the days read (`null`: none read yet: placeholders). */
@@ -509,41 +515,64 @@ export function createGuide(options: GuideOptions): Guide {
     options.closed(row);
   };
 
+  /**
+   * The row the guide has focused when it still holds `target`'s channel, else -1: the guide is on
+   * top again once a dialog closed, and a catalog swap under the dialog may have moved its focus.
+   */
+  const rowOf = (target: { readonly key: ContentKey }): number => {
+    const index = screen.value?.position(GUIDE_GRID).index ?? -1;
+    return list.row(index)?.item.key === target.key ? index : -1;
+  };
+  const playOn = (target: { readonly key: ContentKey }): void => {
+    const index = rowOf(target);
+    if (index !== -1) options.play(index);
+  };
+  /** The programme from the archive, while the focus is still on its channel. */
+  const fromArchive = (target: { readonly key: ContentKey; readonly start: number; readonly end: number; readonly title: string }): void => {
+    const index = rowOf(target);
+    if (index !== -1) options.catchup?.(index, { start: target.start, end: target.end, title: target.title });
+  };
+
   const details = createDetails({
     nav,
     engine,
     track,
-    // The guide is on top again; a catalog swap may have moved its focus to another channel.
-    watch: (target) => {
-      const index = screen.value?.position(GUIDE_GRID).index ?? -1;
-      if (list.row(index)?.item.key === target.key) options.play(index);
-    },
+    watch: playOn,
     map: (target) => options.map?.({ key: target.key, name: target.channel.name }),
-    // "Watch from the start" (step 25a): the programme from the archive, while the focus is still on its channel.
-    fromStart: (target) => {
-      const index = screen.value?.position(GUIDE_GRID).index ?? -1;
-      if (list.row(index)?.item.key === target.key) options.catchup?.(index, { start: target.start, end: target.end, title: target.title });
-    },
+    // "Watch from the start" (step 25a).
+    fromStart: fromArchive,
   });
+
+  // The cell on air's menu (step 66c): "Watch live", "Start over".
+  const nowMenu = createNowMenu({ nav, live: playOn, startOver: fromArchive });
 
   const onSelect = (focus: Focus): void => {
     const now = Math.floor(clockNow() / MINUTE_MS);
     const programmes = schedule(focus.index);
     const cell = guideCellAt(programmes, zone, focus.time ?? now);
     if (cell === null) return;
+    const p = cell.programme;
+    const row = list.row(focus.index);
+    const days = daysOf(focus.index);
+    const nowMs = clockNow();
     if (cell.start <= now && now < cell.end) {
+      // Start over (step 66c): the programme on air in the channel's archive gets the menu.
+      // (`daysOf` is null in a guide given no `catchup`.)
+      if (p >= 0 && programmes !== null && row !== null && days !== null) {
+        const on = { start: programmes.start[p]!, end: programmes.end[p]! };
+        if (inArchive(archiveFrom(days, nowMs), on, nowMs)) {
+          nowMenu.open({ key: row.item.key, channel: channel(focus.index), start: on.start, end: on.end, title: programmes.title[p] ?? '' });
+          return;
+        }
+      }
       options.play(focus.index);
       return;
     }
-    const p = cell.programme;
-    const row = list.row(focus.index);
     if (p < 0 || programmes === null || row === null) return;
     const start = programmes.start[p]!;
     const end = programmes.end[p]!;
     const target: DetailsTarget = { key: row.item.key, channel: channel(focus.index), start, end, title: programmes.title[p] ?? '', archive: false };
     // A programme gone by in the channel's archive can be watched from the start (step 25a), for as many days as are left (25c).
-    const days = daysOf(focus.index);
-    const nowMs = clockNow();
     if (days !== null && inArchive(archiveFrom(days, nowMs), { start, end }, nowMs)) {
       const left = archiveDaysLeft(days, { start }, nowMs);
       details.open(left === null ? { ...target, archive: true } : { ...target, archive: true, daysLeft: left });
@@ -591,6 +620,7 @@ export function createGuide(options: GuideOptions): Guide {
     version,
     pending,
     details,
+    nowMenu,
     zone: () => zone,
     schedule,
     channel,

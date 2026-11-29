@@ -3,9 +3,11 @@ import { GuideGrid, guideCellAt } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
 import type { Mapping } from '../settings/mapping-state';
 import { MappingReading } from './MappingReading';
+import { NowMenu } from './NowMenu';
 import type { Guide } from './guide-state';
 import { GUIDE_GRID } from './guide-state';
 import { ProgrammeDialog } from './ProgrammeDialog';
+import { NOW_SCREEN } from './now-menu';
 import { DETAILS_SCREEN } from './programme-details';
 import './guide.css';
 
@@ -123,6 +125,7 @@ export function GuideScreen({ guide, i18n, binding, focus, clock, listVersion, m
         testId="guide"
       />
       {focus.screen === DETAILS_SCREEN && <ProgrammeDialog details={guide.details} i18n={i18n} binding={binding} />}
+      {focus.screen === NOW_SCREEN && <NowMenu menu={guide.nowMenu} i18n={i18n} binding={binding} />}
     </main>
   );
 }
