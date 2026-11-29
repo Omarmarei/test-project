@@ -8,6 +8,7 @@ import { Badge, Button, Chip, Dialog, LAYOUT, ListRow, Spinner, VirtualList, con
 import { GuideScreen } from '../guide/GuideScreen';
 import type { Guide } from '../guide/guide-state';
 import { GUIDE_SCREEN } from '../guide/guide-state';
+import { NOW_SCREEN } from '../guide/now-menu';
 import { DETAILS_SCREEN } from '../guide/programme-details';
 import { HomeScreen } from '../home/HomeScreen';
 import type { Home } from '../home/home-state';
@@ -165,8 +166,8 @@ function LiveScreen({
   if (over && player !== null) return <PlayerScreen live={live} player={player} i18n={i18n} over={above && loaded !== null ? <loaded.Over settings={loaded.settings} i18n={i18n} binding={binding} focus={focus} /> : null} />;
   // The settings screens (step 22b2) paint instead of the live screen.
   if (loaded !== null && loaded.screens.indexOf(focus.screen) !== -1) return <loaded.Screen settings={loaded.settings} i18n={i18n} binding={binding} focus={focus} />;
-  // The guide (step 23c) paints instead of the live screen, with its programme details (24a) over it; the player opens over it.
-  if (guide !== null && (focus.screen === GUIDE_SCREEN || focus.screen === DETAILS_SCREEN)) return <GuideScreen guide={guide} i18n={i18n} binding={binding} focus={focus} clock={live.clock.value} listVersion={live.version.value} mapping={loaded === null ? null : loaded.settings.mapping} />;
+  // The guide (step 23c) paints instead of the live screen, with its programme details (24a) or its cell on air's menu (66c) over it; the player opens over it.
+  if (guide !== null && (focus.screen === GUIDE_SCREEN || focus.screen === DETAILS_SCREEN || focus.screen === NOW_SCREEN)) return <GuideScreen guide={guide} i18n={i18n} binding={binding} focus={focus} clock={live.clock.value} listVersion={live.version.value} mapping={loaded === null ? null : loaded.settings.mapping} />;
   // The movies screen (step 26a) paints instead of the live screen.
   if (movies !== null && focus.screen === MOVIES_SCREEN) return <MoviesScreen movies={movies} i18n={i18n} binding={binding} focus={focus} clock={live.clock.value} />;
   // The series screen (step 27a): the movies screen for series.

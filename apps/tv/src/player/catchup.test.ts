@@ -1,8 +1,8 @@
-import type { CatalogItem, CatchupInfo } from '@lablo/core';
+import type { CatalogItem, CatchupInfo, EpgProgramme } from '@lablo/core';
 import { fixedZone } from '@lablo/core';
 import { describe, expect, it } from 'vitest';
 import type { LiveRow } from '../live/live-state';
-import { HELD_PRESSES, JUMP_STEP_MS, SEEK_STEP_MS, archiveDays, archiveDaysLeft, archiveFrom, canWatchFromStart, catchupRequest, inArchive, seekStep } from './catchup';
+import { HELD_PRESSES, JUMP_STEP_MS, SEEK_STEP_MS, archiveDays, archiveDaysLeft, archiveFrom, canWatchFromStart, catchupRequest, inArchive, seekStep, startOverProgramme } from './catchup';
 
 const MINUTE_MS = 60_000;
 const DAY = 1440;
@@ -69,6 +69,32 @@ describe('which programmes can be watched from the start (RELAY step 25a)', () =
     expect(canWatchFromStart(row(XC7, 'http://cdn.example/ch/index.m3u8'), programme(120), NOW_MS)).toBe(false);
     // An M3U mode that can: `shift` on any URL.
     expect(canWatchFromStart(row({ mode: 'shift', days: 1, source: null }, 'http://cdn.example/ch/index.m3u8'), programme(120), NOW_MS)).toBe(true);
+  });
+});
+
+describe('the programme the live info bar can start over (RELAY step 66c)', () => {
+  it('is the programme on air, from its start, on a channel whose archive holds it', () => {
+    expect(startOverProgramme(row(XC7), programme(30), NOW_MS)).toEqual({ start: NOW - 30, end: NOW + 30, title: 'Evening News' });
+    // Only what the bar needs: the guide's other fields stay behind.
+    const full: EpgProgramme = { ...programme(30), sub: 'Part 2', desc: 'About it', category: 'News', episode: '', flags: 0 };
+    expect(startOverProgramme(row(XC7), full, NOW_MS)).toEqual({ start: NOW - 30, end: NOW + 30, title: 'Evening News' });
+    // Its last millisecond on air, and its first one after its first minute began.
+    expect(startOverProgramme(row(XC7), programme(60), NOW_MS - 1)).toEqual(programme(60));
+    expect(startOverProgramme(row(XC7), programme(0), NOW_MS + 1)).toEqual(programme(0));
+  });
+
+  it('is none once it has ended, before it has begun, with no programme, without catch-up, or past the archive days', () => {
+    // Ended this minute: the guide's now/next is behind, and a programme gone by is the guide's to offer.
+    expect(startOverProgramme(row(XC7), programme(60), NOW_MS)).toBeNull();
+    expect(startOverProgramme(row(XC7), programme(120), NOW_MS)).toBeNull();
+    // Starting now, or later.
+    expect(startOverProgramme(row(XC7), programme(0), NOW_MS)).toBeNull();
+    expect(startOverProgramme(row(XC7), programme(-10), NOW_MS)).toBeNull();
+    expect(startOverProgramme(row(XC7), null, NOW_MS)).toBeNull();
+    expect(startOverProgramme(row(null), programme(30), NOW_MS)).toBeNull();
+    expect(startOverProgramme(row(XC7, 'http://cdn.example/ch/index.m3u8'), programme(30), NOW_MS)).toBeNull();
+    // An archive of no days keeps nothing that started before this minute.
+    expect(startOverProgramme(row({ mode: 'xc', days: 0, source: null }), programme(30), NOW_MS)).toBeNull();
   });
 });
 

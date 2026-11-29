@@ -179,7 +179,9 @@ for (const { locale, tag } of [
       await remote.go('UP', 'live/channels/0');
       await remote.go('UP', 'live/header/5');
       await remote.go('GUIDE', 'guide/grid/0');
-      // A channel played from the guide: the key closes the player back onto the guide, as Back does.
+      // A channel played from the guide ("Watch live" on its cell on air once its programmes are in: step 66c): the key closes the player back onto the guide, as Back does.
+      await settled(page.getByTestId('guide-screen'));
+      await remote.go('OK', 'guide-now/actions/0');
       await remote.go('OK', 'player/actions/0');
       await expect(player).toHaveAttribute('data-playing', '0');
       await remote.go('GUIDE', 'guide/grid/0');

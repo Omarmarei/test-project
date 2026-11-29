@@ -1,4 +1,5 @@
-import { effect, signal } from '@preact/signals';
+import type { Signal } from '@preact/signals';
+import { computed, effect, signal } from '@preact/signals';
 import type { CatalogItem, ContentKey } from '@lablo/core';
 import type { EpgNowNext, ProfileEdit } from '@lablo/data';
 import type { FavouriteList } from '@lablo/data/client';
@@ -30,6 +31,7 @@ import {
   PLAY_ON_MS,
   POSITION_MS,
   SEEK_DELAY_MS,
+  START_OVER_ACTION,
   STATS_ACTION,
   TRACKS_ACTION,
   ZAP_DELAY_MS,
@@ -331,6 +333,8 @@ function setup(
     picture?: PictureMode;
     catchupRequest?: PlayerOptions['catchupRequest'];
     programmeAt?: PlayerOptions['programmeAt'];
+    startOver?: PlayerOptions['startOver'];
+    listed?: PlayerOptions['listed'];
     /** The wall clock's time when the test starts (it moves with the test's clock). */
     wallAt?: number;
     refusal?: PlayerOptions['refusal'];
@@ -392,6 +396,8 @@ function setup(
     ...(kept.picture === undefined ? {} : { picture: kept.picture }),
     ...(kept.catchupRequest === undefined ? {} : { catchupRequest: kept.catchupRequest }),
     ...(kept.programmeAt === undefined ? {} : { programmeAt: kept.programmeAt }),
+    ...(kept.startOver === undefined ? {} : { startOver: kept.startOver }),
+    ...(kept.listed === undefined ? {} : { listed: kept.listed }),
     ...(kept.wallAt === undefined ? {} : { clock: () => kept.wallAt! + clock.now() }),
     ...(kept.refusal === undefined ? {} : { refusal: kept.refusal }),
     ...(kept.blocklist === undefined ? {} : { blocklist: kept.blocklist }),
@@ -2247,6 +2253,171 @@ describe('the player: start over, a programme on air from its archive (RELAY ste
     expect(u.clock.pending()).toBe(0);
     u.clock.advance(0);
     expect(starts(u)).toEqual([START]);
+  });
+});
+
+describe('the info bar\'s "Start over" (RELAY step 66c)', () => {
+  const MIN = 60_000;
+  /** Now, in minutes: 40 minutes into a programme with 20 to go. */
+  const NOW_MIN = 29_500_000;
+  const ON_AIR: ArchiveProgramme = { start: NOW_MIN - 40, end: NOW_MIN + 20, title: 'On Air' };
+  const START = ON_AIR.start * MIN;
+  const archiveOf = (r: LiveRow, p: ArchiveProgramme, from?: number): PlayRequest => ({
+    key: r.item.key,
+    src: r.item.src,
+    mode: 'catchup',
+    candidates: [{ url: `http://panel.test/timeshift/${from ?? p.start * MIN}/${r.number}.ts`, container: 'ts' }],
+  });
+  const starts = (t: ReturnType<typeof setup>): (number | string)[] => t.controller.plays.map((p) => (p.mode === 'catchup' ? Number(p.candidates[0]!.url.split('/')[4]) : 'live'));
+  const WITH = [...CHANNEL_ACTIONS, 'startOver'];
+  /** The player with "Start over" on the rows in `can` (each row asked is counted in `asked`); `listed` stands for the list's version and minute. */
+  const open = (can: Set<number> = new Set([4]), listed = signal(0)) => {
+    const asked: number[] = [];
+    const t = setup('ltr', {
+      catchupRequest: archiveOf,
+      wallAt: NOW_MIN * MIN,
+      startOver: (r) => {
+        asked.push(r.number - 1);
+        return can.has(r.number - 1) ? ON_AIR : null;
+      },
+      listed,
+    });
+    return { ...t, can, listed, asked };
+  };
+  const zone = (t: ReturnType<typeof setup>): number => (t.player.screen.value!.zone('actions') as { count: number }).count;
+
+  it("is a seventh button, last, while the programme on air on the bar's channel can start over", async () => {
+    expect(START_OVER_ACTION).toBe(ACTIONS);
+    const t = open();
+    t.player.show(4);
+    expect(t.player.actions.value).toEqual(WITH);
+    expect(t.player.actions.value[START_OVER_ACTION]).toBe('startOver');
+    expect(zone(t)).toBe(ACTIONS + 1);
+    // The others keep their places.
+    expect(t.player.actions.value.slice(0, ACTIONS)).toEqual(CHANNEL_ACTIONS);
+    // RIGHT past the pencil reaches it, and no further.
+    await t.press('RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT');
+    expect(t.at()).toBe('player · actions 6');
+    await t.press('RIGHT');
+    expect(t.at()).toBe('player · actions 6');
+    // A zap to a channel whose programme can't start over: six buttons at once, the focus on the pencil.
+    await t.press('CH_UP');
+    expect(t.player.target.value).toBe(5);
+    expect(t.player.actions.value).toBe(CHANNEL_ACTIONS);
+    expect(zone(t)).toBe(ACTIONS);
+    expect(t.at()).toBe('player · actions 5');
+    // And back.
+    await t.press('CH_DOWN');
+    expect(t.player.actions.value).toEqual(WITH);
+    expect(zone(t)).toBe(ACTIONS + 1);
+  });
+
+  it('is never there when the app gives no start over', () => {
+    const t = setup('ltr', { catchupRequest: archiveOf, wallAt: NOW_MIN * MIN });
+    t.player.show(4);
+    expect(t.player.actions.value).toBe(CHANNEL_ACTIONS);
+    expect(zone(t)).toBe(ACTIONS);
+  });
+
+  it("plays the programme on air from the archive on OK, on the bar's channel; then it goes, and comes back live", async () => {
+    const t = open();
+    t.player.show(4);
+    await t.press('RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'OK');
+    expect(starts(t)).toEqual(['live', START]);
+    expect(t.controller.plays[1]).toEqual(archiveOf(row(4), ON_AIR));
+    expect(t.player.archive.value).toEqual(ON_AIR);
+    expect(t.player.playing.value).toBe(4);
+    expect(t.at()).toBe('player · seek 0');
+    // The catch-up's bar: the six buttons only.
+    expect(t.player.actions.value).toBe(CHANNEL_ACTIONS);
+    expect(zone(t)).toBe(ACTIONS);
+    // A start over (66b): its archive ending at the live edge goes live, and the button is back.
+    t.controller.set('playing');
+    t.controller.media = 39 * MIN;
+    t.clock.advance(POSITION_MS);
+    t.controller.set('ended');
+    t.clock.advance(0);
+    expect(starts(t)).toEqual(['live', START, 'live']);
+    expect(t.player.actions.value).toEqual(WITH);
+    expect(zone(t)).toBe(ACTIONS + 1);
+  });
+
+  it("starts over the bar's channel while a zap waits, not the one playing", async () => {
+    const t = open(new Set([4, 5]));
+    t.player.show(4);
+    await t.press('RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'CH_UP');
+    expect(t.player.target.value).toBe(5);
+    expect(t.at()).toBe('player · actions 6');
+    await t.press('OK');
+    expect(starts(t)).toEqual(['live', START]);
+    expect(t.controller.plays[1]).toEqual(archiveOf(row(5), ON_AIR));
+    expect(t.player.playing.value).toBe(5);
+    // The zap's own play never comes.
+    t.clock.advance(ZAP_DELAY_MS);
+    expect(starts(t)).toEqual(['live', START]);
+  });
+
+  it('comes when the now/next arrives late, and goes when the programme can no longer start over', async () => {
+    const t = open(new Set());
+    t.player.show(4);
+    expect(t.player.actions.value).toBe(CHANNEL_ACTIONS);
+    // The row's now/next came in (the list's version moved).
+    t.can.add(4);
+    t.listed.value += 1;
+    expect(t.player.actions.value).toEqual(WITH);
+    expect(zone(t)).toBe(ACTIONS + 1);
+    await t.press('RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT');
+    expect(t.at()).toBe('player · actions 6');
+    // The minute moved past the programme's end, and the next one isn't known yet: the focus falls back to the pencil.
+    t.can.delete(4);
+    t.listed.value += 1;
+    expect(t.player.actions.value).toBe(CHANNEL_ACTIONS);
+    expect(zone(t)).toBe(ACTIONS);
+    expect(t.at()).toBe('player · actions 5');
+    expect(t.player.actions.value[EDIT_ACTION]).toBe('edit');
+  });
+
+  it('is never in a movie, and nothing is asked once the player is closed or disposed', () => {
+    const MOVIE: CatalogItem = { ...row(0).item, key: 'x:s1:movie:201', kind: 'movie', name: 'Sintel', url: 'http://panel.test/movie/u/p/201.mkv' };
+    const t = open();
+    t.player.playMovie({ item: MOVIE, request: { key: MOVIE.key, src: 's1', mode: 'vod', candidates: [{ url: MOVIE.url, container: 'mkv' }] }, lengthMs: null, closed: () => undefined });
+    expect(t.player.actions.value).toBe(MOVIE_ACTIONS);
+    t.listed.value += 1;
+    expect(t.player.actions.value).toBe(MOVIE_ACTIONS);
+    expect(zone(t)).toBe(MOVIE_ACTIONS.length);
+    t.player.close();
+    // A channel after the movie: its own buttons.
+    t.player.show(4);
+    expect(t.player.actions.value).toEqual(WITH);
+    expect(zone(t)).toBe(ACTIONS + 1);
+    t.player.close();
+    const before = t.asked.length;
+    t.listed.value += 1;
+    expect(t.asked.length).toBe(before);
+    t.player.show(5);
+    expect(t.player.actions.value).toBe(CHANNEL_ACTIONS);
+    t.player.dispose();
+    const after = t.asked.length;
+    t.listed.value += 1;
+    expect(t.asked.length).toBe(after);
+  });
+
+  it('lets go of the list once disposed', () => {
+    // The app's `listed` is a computed over the list's signals: read only while the player listens.
+    const source = signal(0);
+    let read = 0;
+    const listed = computed(() => {
+      read += 1;
+      return source.value;
+    });
+    const t = open(new Set([4]), listed as unknown as Signal<number>);
+    t.player.show(4);
+    const before = read;
+    source.value += 1;
+    expect(read).toBe(before + 1);
+    t.player.dispose();
+    source.value += 1;
+    expect(read).toBe(before + 1);
   });
 });
 

@@ -231,7 +231,10 @@ test.describe('the guide screen by keys (pnpm dev, after onboarding)', () => {
       expect(await cutLabels(page)).toEqual([]);
       await page.screenshot({ path: path.join(SHOTS, `guide-${locale}.png`), animations: 'disabled' });
 
-      // OK on the programme on air plays the channel; Back from the player comes back here.
+      // OK on the programme on air of this channel (seven days of catch-up) asks "Watch live" or
+      // "Start over" (step 66c, live-start-over.spec.ts); "Watch live" plays the channel, and Back
+      // from the player comes back here.
+      await remote.go('OK', 'guide-now/actions/0');
       await remote.go('OK', 'player/actions/0');
       await expect(page.getByTestId('player')).toHaveAttribute('data-playing', '0');
       await remote.go('BACK', 'guide/grid/0');
