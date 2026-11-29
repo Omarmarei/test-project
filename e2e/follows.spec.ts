@@ -12,7 +12,7 @@ import { guideOf, ordered } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { fromSettingsRow, openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
 
 /**
@@ -132,6 +132,40 @@ function storedReminders(page: Page): Promise<{ start: number; title: string }[]
         };
       }),
   );
+}
+
+/** The stored profile's follows, reminders and skips (step 68e1): each reminder as `key@start`. */
+function storedDoc(page: Page): Promise<{ follows: unknown[]; reminders: string[]; skips: string[] }> {
+  return page.evaluate(
+    () =>
+      new Promise<{ follows: unknown[]; reminders: string[]; skips: string[] }>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const req = db.transaction('profile').objectStore('profile').get('current');
+          req.onsuccess = () => {
+            db.close();
+            const doc = (req.result as { doc?: { follows?: unknown[]; reminders?: { key: string; start: number }[]; reminderSkips?: { key: string; start: number }[] } } | undefined)?.doc;
+            resolve({
+              follows: doc?.follows ?? [],
+              reminders: (doc?.reminders ?? []).map((r) => `${r.key}@${r.start}`),
+              skips: (doc?.reminderSkips ?? []).map((s) => `${s.key}@${s.start}`),
+            });
+          };
+          req.onerror = () => reject(req.error);
+        };
+      }),
+  );
+}
+
+/** `text`'s matches on live channels whose alert minute is still ahead (as "Remind me of all" takes them), as `key@start`, by start then key. */
+function ahead(page: Page, text: string): Promise<string[]> {
+  return page.evaluate(async (t) => {
+    const found = await window.__LABLO_TEST__!.guideMatches(t);
+    const now = Date.now();
+    return (found?.matches ?? []).filter((m) => m.start * 60_000 - 60_000 > now).map((m) => `${m.key}@${m.start}`);
+  }, text);
 }
 
 /** The catch-up channel whose programmes step 68d2 follows: 101, seven days of archive. */
@@ -255,7 +289,7 @@ for (const { locale, tag } of [
     });
 
     await test.step('OK on it: its programmes by day, with their channels, the first focused', async () => {
-      await remote.go('OK', 'follow/rows/1');
+      await remote.go('OK', 'follow/rows/2');
       const one = page.getByTestId('follow');
       await expect(one).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
       await settled(settings);
@@ -285,7 +319,7 @@ for (const { locale, tag } of [
     });
 
     await test.step('"Stop following": back to an empty page, the profile without it', async () => {
-      await remote.go('UP', 'follow/rows/0');
+      await remote.go('UP', 'follow/rows/1');
       await remote.go('OK', 'follows/rows/0');
       await expect(follows).toHaveAttribute('data-count', '0');
       await expect(page.getByTestId('follows-intro')).toHaveText(says.none);
@@ -331,10 +365,10 @@ test.describe('a match’s details (RELAY step 68d2)', () => {
 
       await test.step('a match to come: "Remind me" focused, "Watch the channel", "Close"', async () => {
         await remote.go('DOWN', 'follows/rows/1');
-        await remote.go('OK', 'follow/rows/1');
+        await remote.go('OK', 'follow/rows/2');
         await expect(one).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
         await settled(settings);
-        await expect(page.getByTestId('follow-row-1')).toHaveAttribute('data-start', String(coming.start));
+        await expect(page.getByTestId('follow-row-2')).toHaveAttribute('data-start', String(coming.start));
         await remote.go('OK', 'follow-programme/actions/0');
         await expect(dialog).toBeVisible();
         await expect(dialog.locator('.z-dialog__title')).toHaveText(coming.title);
@@ -362,7 +396,7 @@ test.describe('a match’s details (RELAY step 68d2)', () => {
         await expect(dialog).toHaveCount(0);
         await expect(player).toContainText(CATCHUP.name);
         await expect(player).toHaveAttribute('data-archive', '');
-        await remote.go('BACK', 'follow/rows/1');
+        await remote.go('BACK', 'follow/rows/2');
         await expect(player).toHaveCount(0);
         await expect(one).toBeVisible();
       });
@@ -370,10 +404,10 @@ test.describe('a match’s details (RELAY step 68d2)', () => {
       await test.step('a match on air: "Watch live" focused, "Start over", "Close"', async () => {
         await remote.go('BACK', 'follows/rows/1');
         await remote.go('DOWN', 'follows/rows/2');
-        await remote.go('OK', 'follow/rows/1');
+        await remote.go('OK', 'follow/rows/2');
         await expect(one).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
         await settled(settings);
-        await expect(page.getByTestId('follow-row-1')).toHaveAttribute('data-start', String(onAir.start));
+        await expect(page.getByTestId('follow-row-2')).toHaveAttribute('data-start', String(onAir.start));
         await remote.go('OK', 'follow-programme/actions/0');
         await expect(dialog.locator('.z-dialog__title')).toHaveText(onAir.title);
         expect(await text(page, 'programme-live')).toBe(words['player.watchLive']);
@@ -396,14 +430,101 @@ test.describe('a match’s details (RELAY step 68d2)', () => {
         // (Channel 101 or 112: both carry 101's guide and its archive.)
         expect(mine[0]!.url).toMatch(new RegExp(`^/timeshift/${U}/${P}/\\d+/\\d{4}-\\d{2}-\\d{2}:\\d{2}-\\d{2}/(101|112)\\.ts$`));
         for (const a of mine) expect([a.status, a.start]).toEqual([200, onAir.start * 60]);
-        await remote.go('BACK', 'follow/rows/1');
+        await remote.go('BACK', 'follow/rows/2');
       });
 
       await test.step('"Watch live": the channel live', async () => {
         await remote.go('OK', 'follow-programme/actions/0');
         await remote.go('OK', 'player/actions/0');
         await expect(player).toHaveAttribute('data-archive', '');
-        await remote.go('BACK', 'follow/rows/1');
+        await remote.go('BACK', 'follow/rows/2');
+      });
+      expect(errors).toEqual([]);
+    });
+  }
+});
+
+test.describe('"Remind me of all" (RELAY step 68e1)', () => {
+  for (const { locale, tag } of [
+    { locale: 'en-US', tag: 'en' },
+    { locale: 'ar-SA', tag: 'ar' },
+  ] as const) {
+    const words = tag === 'ar' ? AR : EN;
+    const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+
+    test(`the switch adds a reminder for each programme to come; one taken out stays out; a start adds them (${locale})`, async ({ page }) => {
+      test.setTimeout(300_000);
+      const errors = trackErrors(page);
+      const remote = new RemoteDriver(page);
+      const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+      await settled(live);
+      // A programme to come in 3 minutes or more: its alert minute ahead for the whole test.
+      const { next: coming } = await steadyOnAir();
+      await expect.poll(() => matchCount(page, coming.title), { timeout: 30_000 }).toBeGreaterThan(0);
+      await restartWith(page, { follows: [{ text: coming.title }] }, `/?locale=${locale}`);
+      await expect(live).toHaveAttribute('data-status', 'ready');
+      await settled(live);
+      const settings = page.getByTestId('settings-screen');
+      const one = page.getByTestId('follow');
+      const reminders = page.getByTestId('reminders');
+      const expected = await ahead(page, coming.title);
+      expect(expected.length).toBeGreaterThan(0);
+      expect(expected.some((id) => id.endsWith(`@${coming.start}`))).toBe(true);
+
+      await test.step('the text’s page: the switch off first, "Stop following", then the matches (the first focused)', async () => {
+        await openSettings(remote, next);
+        await toSettingsRow(remote, 'follows');
+        await remote.go('OK', 'follows/rows/0');
+        await expect(page.getByTestId('follows')).toHaveAttribute('data-count', '1', { timeout: 10_000 });
+        await remote.go('DOWN', 'follows/rows/1');
+        await remote.go('OK', 'follow/rows/2');
+        await expect(one).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
+        await settled(settings);
+        await expect(page.getByTestId('follow-row-0')).toHaveAttribute('data-value', 'off');
+        expect(await text(page, 'follow-remind')).toBe(words['follows.remind']);
+        expect(await text(page, 'follow-remind-value')).toBe(words['follows.off']);
+        expect(await text(page, 'follow-remind-line')).toBe(words['follows.remindOffHint']);
+        expect(await text(page, 'follow-stop')).toBe(words['follows.stop']);
+        await expect(page.getByTestId('follow-row-2')).toHaveAttribute('data-start', /\d+/);
+        expect((await storedDoc(page)).reminders).toEqual([]);
+      });
+
+      await test.step('OK on it: on, the profile’s switch, and a reminder for each match ahead', async () => {
+        await remote.go('UP', 'follow/rows/1');
+        await remote.go('UP', 'follow/rows/0');
+        await remote.press('OK');
+        await expect(page.getByTestId('follow-row-0')).toHaveAttribute('data-value', 'on');
+        expect(await text(page, 'follow-remind-value')).toBe(words['follows.on']);
+        expect(await text(page, 'follow-remind-line')).toBe(words['follows.remindOnHint']);
+        await expect.poll(() => storedDoc(page).then((d) => d.reminders), { timeout: 15_000 }).toEqual(expected);
+        expect((await storedDoc(page)).follows).toEqual([{ text: coming.title, remind: true }]);
+        await remote.expectFocus('follow/rows/0');
+        await settled(settings);
+        expect(await misfits(page)).toEqual([]);
+        await page.screenshot({ path: path.join(SHOTS, `follows-remind-on-${tag}.png`), animations: 'disabled' });
+      });
+
+      await test.step('the first taken out on the Reminders page: its skip kept, and a run (as after a refresh) leaves it out', async () => {
+        await remote.go('BACK', 'follows/rows/1');
+        await remote.go('BACK', settingsRow('follows'));
+        await fromSettingsRow(remote, 'follows', 'reminders');
+        await remote.press('OK');
+        await expect(reminders).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
+        await settled(settings);
+        const [key, start] = expected[0]!.split('@');
+        await expect(page.getByTestId('reminders-row-0')).toHaveAttribute('data-key', key!);
+        await expect(page.getByTestId('reminders-row-0')).toHaveAttribute('data-start', start!);
+        await remote.go('OK', 'reminder-menu/actions/0');
+        await remote.press('OK');
+        await expect.poll(() => storedDoc(page)).toEqual({ follows: [{ text: coming.title, remind: true }], reminders: expected.slice(1), skips: [expected[0]] });
+        expect(await page.evaluate(() => window.__LABLO_TEST__!.remindFollows())).toBe(true);
+        expect((await storedDoc(page)).reminders).toEqual(expected.slice(1));
+      });
+
+      await test.step('a start with the switch on and no reminders adds them all (the start’s run)', async () => {
+        await restartWith(page, { follows: [{ text: coming.title, remind: true }], reminders: [], reminderSkips: [] }, `/?locale=${locale}`);
+        await expect(live).toHaveAttribute('data-status', 'ready');
+        await expect.poll(() => storedDoc(page).then((d) => d.reminders), { timeout: 30_000 }).toEqual(expected);
       });
       expect(errors).toEqual([]);
     });

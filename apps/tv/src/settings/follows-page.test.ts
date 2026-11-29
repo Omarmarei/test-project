@@ -12,7 +12,7 @@ import { KEY_BATCH } from '../live/live-state';
 import { GROUPS_VISIBLE } from './groups-state';
 import type { DetailsReminders, DetailsTarget } from '../guide/programme-details';
 import type { FollowsEngine, FollowsHost } from './follows-page';
-import { FOLLOW_ADD, FOLLOW_CANCEL, FOLLOW_DETAILS, FOLLOW_FIELD, FOLLOW_SAVE, FOLLOW_SCREEN, FOLLOW_SCREENS, FOLLOWS_SCREEN, createFollowsPage, followRows, localDay } from './follows-page';
+import { FOLLOW_ADD, FOLLOW_CANCEL, FOLLOW_DETAILS, FOLLOW_FIELD, FOLLOW_FIRST_MATCH, FOLLOW_REMIND_ROW, FOLLOW_SAVE, FOLLOW_SCREEN, FOLLOW_SCREENS, FOLLOW_STOP_ROW, FOLLOWS_SCREEN, createFollowsPage, followRows, localDay } from './follows-page';
 
 /**
  * Settings › "My teams" (RELAY step 68d1): the followed texts with their scans, the add dialog,
@@ -145,8 +145,9 @@ function fakeHost() {
   });
   const reminders: DetailsReminders = { has: (t) => on.indexOf(id(t)) !== -1, toggle };
   const watch = vi.fn<FollowsHost['watch']>();
-  const host: FollowsHost = { reminders, watch };
-  return { host, toggle, watch };
+  const remindAll = vi.fn<FollowsHost['remindAll']>();
+  const host: FollowsHost = { reminders, watch, remindAll };
+  return { host, toggle, watch, remindAll };
 }
 
 function setup(engine = new FakeEngine(), host?: FollowsHost) {
@@ -491,7 +492,7 @@ describe("a text's page (step 68d1)", () => {
     await t.ok(1);
     expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 0`);
     expect(t.page.shown.value).toEqual({ text: 'Clock', status: 'loading' });
-    expect(t.count()).toBe(1);
+    expect(t.count()).toBe(2);
     expect(engine.keyCalls).toEqual([{ keys: ['a', 'x', 'b', 'c'], kind: 'live', sources: ['s1', 's2'], limit: 4 }]);
     engine.release('keys');
     await flush();
@@ -501,8 +502,8 @@ describe("a text's page (step 68d1)", () => {
       ['b', 'Beta', 1, true],
       ['c', 'Gamma', 2, true],
     ]);
-    expect(t.count()).toBe(4);
-    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 1`);
+    expect(t.count()).toBe(5);
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 2`);
     expect(t.page.pending.value).toBe(0);
   });
 
@@ -514,7 +515,7 @@ describe("a text's page (step 68d1)", () => {
     await t.press('DOWN');
     engine.release('keys');
     await flush();
-    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 0`);
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 1`);
   });
 
   it(`reads the names ${KEY_BATCH} keys a call`, async () => {
@@ -553,15 +554,15 @@ describe("a text's page (step 68d1)", () => {
     await flush();
     expect(engine.keyCalls).toHaveLength(1);
     expect(t.page.rows.value).toHaveLength(3);
-    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 1`);
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 2`);
   });
 
-  it('has only "Stop following" for no matches (no read), and says a failed scan or a failed read', async () => {
+  it('has only the switch and "Stop following" for no matches (no read), and says a failed scan or a failed read', async () => {
     const t = await onText();
     await t.ok(2);
     expect(t.page.shown.value).toEqual({ text: 'Bars', status: 'ready' });
     expect(t.engine.keyCalls).toEqual([]);
-    expect(t.count()).toBe(1);
+    expect(t.count()).toBe(2);
     expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 0`);
     await t.press('BACK');
 
@@ -571,7 +572,7 @@ describe("a text's page (step 68d1)", () => {
     const u = await onText(failing);
     await u.ok(1);
     expect(u.page.shown.value).toEqual({ text: 'Clock', status: 'failed' });
-    expect(u.count()).toBe(1);
+    expect(u.count()).toBe(2);
 
     const unnamed = new FakeEngine();
     unnamed.fail.add('keys');
@@ -579,7 +580,7 @@ describe("a text's page (step 68d1)", () => {
     await v.ok(1);
     expect(v.page.shown.value).toEqual({ text: 'Clock', status: 'failed' });
     expect(v.page.rows.value).toEqual([]);
-    expect(v.count()).toBe(1);
+    expect(v.count()).toBe(2);
     expect(warn).toHaveBeenCalledTimes(2);
   });
 
@@ -609,7 +610,7 @@ describe("a text's page (step 68d1)", () => {
     await flush();
     expect(t.page.shown.value).toEqual({ text: 'Tone', status: 'ready' });
     expect(t.page.rows.value).toEqual([]);
-    expect(t.count()).toBe(1);
+    expect(t.count()).toBe(2);
   });
 
   it('reads a newer answer’s names once the page scans again under it', async () => {
@@ -628,7 +629,7 @@ describe("a text's page (step 68d1)", () => {
   it('stops following: the text out, back on the row that takes its place', async () => {
     const t = await onText();
     await t.ok(2);
-    await t.ok(0);
+    await t.ok(1);
     expect(t.engine.edits).toEqual([{ kind: 'follow', change: { op: 'remove', text: 'Bars' } }]);
     expect(t.engine.doc.follows).toEqual([{ text: 'Clock' }, { text: 'Tone' }]);
     expect(t.page.texts.value).toEqual([{ text: 'Clock' }, { text: 'Tone' }]);
@@ -637,10 +638,10 @@ describe("a text's page (step 68d1)", () => {
     expect(t.count()).toBe(3);
     // The last one: the row above.
     await t.ok(2);
-    await t.ok(0);
+    await t.ok(1);
     expect(t.where()).toBe(`${FOLLOWS_SCREEN} · rows 1`);
     await t.ok(1);
-    await t.ok(0);
+    await t.ok(1);
     expect(t.where()).toBe(`${FOLLOWS_SCREEN} · rows 0`);
     expect(t.count()).toBe(1);
     expect('follows' in t.engine.doc).toBe(false);
@@ -651,7 +652,7 @@ describe("a text's page (step 68d1)", () => {
     await t.ok(1);
     t.engine.refuse = true;
     t.engine.doc = { ...t.engine.doc, follows: [{ text: 'Bars' }] } as ProfileDoc;
-    await t.ok(0);
+    await t.ok(1);
     expect(t.page.shown.value).toBeNull();
     expect(t.page.texts.value).toEqual([{ text: 'Bars' }]);
     expect(t.count()).toBe(2);
@@ -659,7 +660,7 @@ describe("a text's page (step 68d1)", () => {
     const u = await onText();
     u.engine.hold.add('edit');
     await u.ok(3);
-    await u.ok(0);
+    await u.ok(1);
     await u.press('OK');
     expect(u.engine.edits).toHaveLength(1);
     u.engine.fail.add('edit');
@@ -667,7 +668,7 @@ describe("a text's page (step 68d1)", () => {
     u.engine.release('edit');
     await flush();
     expect(u.page.problem.value).toBe('failed');
-    expect(u.where()).toBe(`${FOLLOW_SCREEN} · rows 0`);
+    expect(u.where()).toBe(`${FOLLOW_SCREEN} · rows 1`);
     expect(u.page.texts.value).toHaveLength(3);
   });
 
@@ -675,7 +676,7 @@ describe("a text's page (step 68d1)", () => {
     const t = await onText();
     t.engine.hold.add('edit');
     await t.ok(1);
-    await t.ok(0);
+    await t.ok(1);
     await t.press('BACK');
     await t.ok(2);
     expect(t.page.shown.value).toMatchObject({ text: 'Bars' });
@@ -696,7 +697,7 @@ describe('a match’s details (step 68d2)', () => {
   const GAMMA = m('c', at(1, 19, 45), 30);
   const ALPHA = m('a', at(1, 21));
 
-  /** "Clock"'s page with its three matches (rows 1–3), and main's host. */
+  /** "Clock"'s page with its three matches (rows 2–4), and main's host. */
   async function onPage(engine = new FakeEngine(), withHost = true) {
     engine.withFollows('Clock').found = { Clock: { matches: [DELTA, GAMMA, ALPHA] } };
     const h = fakeHost();
@@ -704,7 +705,7 @@ describe('a match’s details (step 68d2)', () => {
     t.page.open();
     await flush();
     await t.ok(1);
-    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 1`);
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 2`);
     return { ...t, ...h };
   }
   const shownTarget = (t: { page: ReturnType<typeof createFollowsPage> }): DetailsTarget | undefined => t.page.details?.shown.value?.target;
@@ -714,7 +715,7 @@ describe('a match’s details (step 68d2)', () => {
     engine.hold.add('programme');
     const t = await onPage(engine);
     expect(t.page.textScreen.value?.id).toBe(FOLLOW_SCREEN);
-    await t.ok(3);
+    await t.ok(4);
     expect(t.where()).toBe(`${FOLLOW_DETAILS} · actions 0`);
     const target = { key: 'a', channel: { name: 'Alpha' }, start: ALPHA.start, end: ALPHA.end, title: ALPHA.title, archive: false, coming: true, onAir: false };
     expect(t.page.details!.shown.value).toEqual({ target, status: 'reading', programme: null });
@@ -734,12 +735,12 @@ describe('a match’s details (step 68d2)', () => {
     // "Watch the channel": the host once the dialog has closed, the text's page under it.
     await t.press('RIGHT', 'OK');
     expect(t.watch).toHaveBeenCalledWith('a', null);
-    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 3`);
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 4`);
     // "Close", and Back, close it on the match.
     await t.press('OK', 'RIGHT', 'RIGHT', 'OK');
-    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 3`);
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 4`);
     await t.press('OK', 'BACK');
-    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 3`);
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 4`);
     expect(t.watch).toHaveBeenCalledTimes(1);
     expect(t.page.textScreen.value?.id).toBe(FOLLOW_SCREEN);
   });
@@ -754,15 +755,15 @@ describe('a match’s details (step 68d2)', () => {
     expect(t.watch).toHaveBeenLastCalledWith('d', null);
     await t.press('OK', 'RIGHT', 'OK');
     expect(t.watch).toHaveBeenLastCalledWith('d', { start: DELTA.start, end: DELTA.end, title: DELTA.title });
-    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 1`);
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 2`);
     // Gamma's channel has no archive: "Watch live" and "Close".
-    await t.ok(2);
+    await t.ok(3);
     expect(shownTarget(t)).toMatchObject({ key: 'c', archive: false, coming: false, onAir: true });
     expect(t.page.details!.actions(shownTarget(t)!)).toEqual(['live', 'close']);
     await t.press('BACK');
     // At its very start a programme is on air (its archive holds nothing yet).
     t.clock.now = ALPHA.start * MINUTE;
-    await t.ok(3);
+    await t.ok(4);
     expect(shownTarget(t)).toMatchObject({ key: 'a', archive: false, coming: false, onAir: true });
     expect(t.toggle).not.toHaveBeenCalled();
   });
@@ -777,7 +778,7 @@ describe('a match’s details (step 68d2)', () => {
     await t.press('OK');
     expect(t.watch).toHaveBeenLastCalledWith('d', { start: DELTA.start, end: DELTA.end, title: DELTA.title });
     // Gamma's, over and no archive.
-    await t.ok(2);
+    await t.ok(3);
     expect(t.page.details!.actions(shownTarget(t)!)).toEqual(['watch', 'close']);
   });
 
@@ -785,13 +786,13 @@ describe('a match’s details (step 68d2)', () => {
     const bare = await onPage(new FakeEngine(), false);
     expect(bare.page.details).toBeNull();
     await bare.press('OK');
-    expect(bare.where()).toBe(`${FOLLOW_SCREEN} · rows 1`);
+    expect(bare.where()).toBe(`${FOLLOW_SCREEN} · rows 2`);
     const engine = new FakeEngine();
     const t = await onPage(engine);
     engine.hold.add('edit');
-    await t.ok(0);
     await t.ok(1);
-    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 1`);
+    await t.ok(2);
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 2`);
     expect(t.page.details!.shown.value).toBeNull();
     engine.release('edit');
     await flush();
@@ -808,6 +809,114 @@ describe('a match’s details (step 68d2)', () => {
     engine.release('programme');
     await flush();
     expect(t.page.details!.shown.value?.status).toBe('reading');
+  });
+});
+
+describe('"Remind me of all": the switch on a text’s page (step 68e1)', () => {
+  /** "Clock"'s page (with its matches) and Bars', with main's host. */
+  async function onSwitch(engine = new FakeEngine(), withHost = true) {
+    engine.withFollows('Clock', 'Bars').found = { Clock: { matches: [m('a', at(1, 21)), m('b', at(2, 9))] } };
+    const h = fakeHost();
+    const t = setup(engine, withHost ? h.host : undefined);
+    t.page.open();
+    await flush();
+    await t.ok(1);
+    return { ...t, ...h };
+  }
+
+  it('is row 0, "Stop following" row 1, the matches from row 2 (the first focused)', async () => {
+    expect([FOLLOW_REMIND_ROW, FOLLOW_STOP_ROW, FOLLOW_FIRST_MATCH]).toEqual([0, 1, 2]);
+    const t = await onSwitch();
+    expect(t.count()).toBe(4);
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 2`);
+    expect(t.page.reminds('Clock')).toBe(false);
+  });
+
+  it('turns on with OK: the profile’s switch, the texts, then main adds the reminders; OK again turns it off and adds nothing', async () => {
+    const t = await onSwitch();
+    await t.ok(FOLLOW_REMIND_ROW);
+    expect(t.engine.edits).toEqual([{ kind: 'follow', change: { op: 'remind', text: 'Clock', on: true } }]);
+    expect(t.engine.doc.follows).toEqual([{ text: 'Clock', remind: true }, { text: 'Bars' }]);
+    expect(t.page.texts.value).toEqual([{ text: 'Clock', remind: true }, { text: 'Bars' }]);
+    expect(t.page.reminds('Clock')).toBe(true);
+    expect(t.page.reminds('Bars')).toBe(false);
+    expect(t.remindAll).toHaveBeenCalledTimes(1);
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 0`);
+    expect(t.page.shown.value).toEqual({ text: 'Clock', status: 'ready' });
+    await t.press('OK');
+    expect(t.engine.edits[1]).toEqual({ kind: 'follow', change: { op: 'remind', text: 'Clock', on: false } });
+    expect(t.page.texts.value).toEqual([{ text: 'Clock' }, { text: 'Bars' }]);
+    expect(t.page.reminds('Clock')).toBe(false);
+    expect(t.remindAll).toHaveBeenCalledTimes(1);
+    expect(t.page.pending.value).toBe(0);
+  });
+
+  it('writes the switch without main’s host (nothing to tell)', async () => {
+    const t = await onSwitch(new FakeEngine(), false);
+    await t.ok(FOLLOW_REMIND_ROW);
+    expect(t.engine.doc.follows).toEqual([{ text: 'Clock', remind: true }, { text: 'Bars' }]);
+    expect(t.page.reminds('Clock')).toBe(true);
+  });
+
+  it('reads the texts again when the edit answers false, and stays on the page', async () => {
+    const t = await onSwitch();
+    t.engine.refuse = true;
+    t.engine.doc = { ...t.engine.doc, follows: [{ text: 'Clock', remind: true }, { text: 'Bars' }] } as ProfileDoc;
+    await t.ok(FOLLOW_REMIND_ROW);
+    expect(t.page.texts.value).toEqual([{ text: 'Clock', remind: true }, { text: 'Bars' }]);
+    expect(t.page.reminds('Clock')).toBe(true);
+    expect(t.remindAll).not.toHaveBeenCalled();
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 0`);
+    expect(t.page.shown.value).toMatchObject({ text: 'Clock' });
+  });
+
+  it('says a failed edit on its own row and stays; OK while an edit is out sends nothing more, nor does Stop', async () => {
+    const t = await onSwitch();
+    t.engine.hold.add('edit');
+    await t.ok(FOLLOW_REMIND_ROW);
+    await t.press('OK');
+    await t.ok(FOLLOW_STOP_ROW);
+    expect(t.engine.edits).toHaveLength(1);
+    t.engine.fail.add('edit');
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    t.engine.release('edit');
+    await flush();
+    expect(t.page.problem.value).toBe('remind');
+    expect(t.page.reminds('Clock')).toBe(false);
+    expect(t.remindAll).not.toHaveBeenCalled();
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 1`);
+    // The next try clears it.
+    t.engine.fail.delete('edit');
+    t.engine.hold.delete('edit');
+    await t.ok(FOLLOW_REMIND_ROW);
+    expect(t.page.problem.value).toBeNull();
+    expect(t.page.reminds('Clock')).toBe(true);
+  });
+
+  it('still tells main when Back left My teams before the edit landed (the switch is on)', async () => {
+    const t = await onSwitch();
+    t.engine.hold.add('edit');
+    await t.ok(FOLLOW_REMIND_ROW);
+    await t.press('BACK', 'BACK');
+    expect(t.where()).toBe('settings · items 0');
+    t.engine.release('edit');
+    await flush();
+    expect(t.remindAll).toHaveBeenCalledTimes(1);
+    expect(t.engine.doc.follows).toEqual([{ text: 'Clock', remind: true }, { text: 'Bars' }]);
+  });
+
+  it('keeps each text’s switch through an add and a Stop following', async () => {
+    const engine = new FakeEngine();
+    engine.doc = { ...engine.doc, follows: [{ text: 'Clock', remind: true }, { text: 'Bars' }] } as ProfileDoc;
+    const t = setup(engine);
+    t.page.open();
+    await flush();
+    expect(t.page.reminds('Clock')).toBe(true);
+    await t.follow('Dawn');
+    expect(t.page.texts.value).toEqual([{ text: 'Clock', remind: true }, { text: 'Bars' }, { text: 'Dawn' }]);
+    await t.ok(2);
+    await t.ok(FOLLOW_STOP_ROW);
+    expect(t.page.texts.value).toEqual([{ text: 'Clock', remind: true }, { text: 'Dawn' }]);
   });
 });
 

@@ -1254,7 +1254,7 @@ describe('the settings screen', () => {
     expect(t.at()).toBe('settings · items 5');
     // A match's details come with main's host (step 68d2).
     expect(settings.follows!.details).toBeNull();
-    const host = { reminders: { has: () => false, toggle: () => 'added' as const }, watch: vi.fn() };
+    const host = { reminders: { has: () => false, toggle: () => 'added' as const }, watch: vi.fn(), remindAll: vi.fn() };
     const hosted = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined }, follows: { engine: follows, host } });
     expect(hosted.follows!.details).not.toBeNull();
   });

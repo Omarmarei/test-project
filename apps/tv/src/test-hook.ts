@@ -26,7 +26,9 @@ import { ALERT_PRIORITY } from './alerts/alert-host';
  * - **The guide scan** (steps 62b and 68c): one text through the extras worker, resolving with its
  *   counts only (how many guides, buckets, programmes and matches, passes from the cache; no
  *   guide's id), and the same text's matches on live channels (`guideMatches`: keys, times and
- *   titles). No feature scans yet.
+ *   titles).
+ * - **"Remind me of all"** (step 68e1): a run now (`remindFollows`), as after a guide refresh,
+ *   resolving `true` once it has ended.
  */
 export interface LabloTestHook {
   /** `screen/zone/index` of the screen on show (`live/channels/3`), or null before one shows. */
@@ -55,6 +57,8 @@ export interface LabloTestHook {
   scanGuides(text: string): Promise<GuideScanView | null>;
   /** One text's programmes on live channels (step 68c: the engine's `guideMatches`; `null`: no engine here). */
   guideMatches(text: string): Promise<GuideMatchesView | null>;
+  /** "Remind me of all"'s run now (step 68e1), as after a guide refresh: `true` once it has ended (`null`: no engine here). */
+  remindFollows(): Promise<boolean | null>;
 }
 
 /** A guide scan's answer as a test reads it (`LabloGuideScan` in env.d.ts): counts only. */
@@ -80,6 +84,8 @@ export interface GuideMatchesView {
 export interface GuideScanHookSource {
   scanGuides(request: GuideScanRequest): Promise<GuideScanResult>;
   guideMatches(request: GuideScanRequest): Promise<readonly GuideMatchesView[]>;
+  /** "Remind me of all"'s run (step 68e1). */
+  remindFollows(): Promise<void>;
 }
 
 /** Words in both languages (the pseudo-locale reads the English). */
@@ -180,7 +186,7 @@ export function configView(result: ConfigResult | null): ConfigView | null {
  * `config` (the developer screens), `config()` is null and `refreshConfig()` resolves null;
  * without `backup`, `backupIdle()` is true and `uploadBackup()` resolves null; without `telemetry`,
  * `sendTelemetry()` resolves null; without `alerts`, `alert()` resolves null; without `guides`,
- * `scanGuides()` and `guideMatches()` resolve null.
+ * `scanGuides()`, `guideMatches()` and `remindFollows()` resolve null.
  */
 export function installTestHook(
   target: TestHookTarget,
@@ -217,6 +223,7 @@ export function installTestHook(
             return { guides: found.length, buckets: result.buckets, programmes: result.programmes, matched, restarts: result.restarts, cached: result.cached };
           }),
     guideMatches: (text) => (guides === null ? Promise.resolve(null) : guides.guideMatches({ texts: [text] }).then((answers) => ({ matches: answers[0]!.matches, capped: answers[0]!.capped }))),
+    remindFollows: () => (guides === null ? Promise.resolve(null) : guides.remindFollows().then(() => true)),
   };
   return (nav) => {
     current = nav;

@@ -250,6 +250,7 @@ describe('the guide scan in the test hook (steps 62b and 68c)', () => {
         });
       },
       guideMatches: () => Promise.reject(new Error('not asked')),
+      remindFollows: () => Promise.reject(new Error('not asked')),
     });
     await expect(target.__LABLO_TEST__!.scanGuides('news')).resolves.toEqual({ guides: 2, programmes: 15, matched: 3, buckets: 4, restarts: 1, cached: 1 });
     expect(asked).toEqual([{ texts: ['news'] }]);
@@ -264,6 +265,7 @@ describe('the guide scan in the test hook (steps 62b and 68c)', () => {
         asked.push(request);
         return Promise.resolve([{ matches: [live], capped: true }]);
       },
+      remindFollows: () => Promise.reject(new Error('not asked')),
     });
     await expect(target.__LABLO_TEST__!.guideMatches('news')).resolves.toEqual({ matches: [live], capped: true });
     expect(asked).toEqual([{ texts: ['news'] }]);
@@ -271,12 +273,44 @@ describe('the guide scan in the test hook (steps 62b and 68c)', () => {
 
   it("passes a failed scan's error on, and has none without an engine (the developer screens)", async () => {
     const target: TestHookTarget = {};
-    installTestHook(target, null, null, null, null, { scanGuides: () => Promise.reject(new Error('Extras worker failed: boom')), guideMatches: () => Promise.reject(new Error('Extras worker failed: bang')) });
+    installTestHook(target, null, null, null, null, {
+      scanGuides: () => Promise.reject(new Error('Extras worker failed: boom')),
+      guideMatches: () => Promise.reject(new Error('Extras worker failed: bang')),
+      remindFollows: () => Promise.reject(new Error('Query worker failed: bump')),
+    });
     await expect(target.__LABLO_TEST__!.scanGuides('x')).rejects.toThrow('boom');
     await expect(target.__LABLO_TEST__!.guideMatches('x')).rejects.toThrow('bang');
+    await expect(target.__LABLO_TEST__!.remindFollows()).rejects.toThrow('bump');
     const bare: TestHookTarget = {};
     installTestHook(bare);
     await expect(bare.__LABLO_TEST__!.scanGuides('x')).resolves.toBeNull();
     await expect(bare.__LABLO_TEST__!.guideMatches('x')).resolves.toBeNull();
+    await expect(bare.__LABLO_TEST__!.remindFollows()).resolves.toBeNull();
+  });
+
+  it('runs "Remind me of all" now and says when it has ended (step 68e1)', async () => {
+    const target: TestHookTarget = {};
+    let end: () => void = () => undefined;
+    let runs = 0;
+    installTestHook(target, null, null, null, null, {
+      scanGuides: () => Promise.reject(new Error('not asked')),
+      guideMatches: () => Promise.reject(new Error('not asked')),
+      remindFollows: () => {
+        runs += 1;
+        return new Promise<void>((resolve) => {
+          end = resolve;
+        });
+      },
+    });
+    let answer: boolean | null | undefined;
+    void target.__LABLO_TEST__!.remindFollows().then((a) => {
+      answer = a;
+    });
+    await Promise.resolve();
+    expect([runs, answer]).toEqual([1, undefined]);
+    end();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(answer).toBe(true);
   });
 });

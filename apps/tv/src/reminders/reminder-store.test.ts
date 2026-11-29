@@ -174,3 +174,51 @@ describe("main's reminders (RELAY step 68b1)", () => {
     expect(t.store.list.value).toBe(before);
   });
 });
+
+describe('"Remind me of all"’s adds: addAll (RELAY step 68e1)', () => {
+  it('sends one auto edit with the reminders and its now, shows nothing before the answer, then the profile’s', async () => {
+    const t = setup();
+    t.store.load(profileOf([at('a', NOW + 60)]));
+    const before = t.store.list.value;
+    const given = [at('b', NOW + 90), at('c', NOW + 120)];
+    expect(t.store.addAll(given)).toBe(true);
+    expect(t.edits.map((e) => e.edit)).toEqual([{ kind: 'reminder', change: { op: 'auto', reminders: given, now: NOW * MINUTE } }]);
+    // (A copy: the caller's list can change after.)
+    expect((t.edits[0]!.edit as { change: { reminders: Reminder[] } }).change.reminders).not.toBe(given);
+    expect(t.store.list.value).toBe(before);
+    t.edits[0]!.resolve(true);
+    await flush();
+    expect(t.reads).toHaveLength(1);
+    t.reads[0]!.resolve(profileOf([at('a', NOW + 60), at('b', NOW + 90)]));
+    await flush();
+    expect(t.store.list.value).toEqual([at('a', NOW + 60), at('b', NOW + 90)]);
+  });
+
+  it('sends nothing for no reminders', () => {
+    const t = setup();
+    t.store.load(profileOf([]));
+    expect(t.store.addAll([])).toBe(false);
+    expect(t.edits).toHaveLength(0);
+  });
+
+  it('shares the edits’ order: a toggle after it reads last, and a failed add still reads again', async () => {
+    const t = setup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    t.store.load(profileOf([]));
+    t.store.addAll([at('b', NOW + 90)]);
+    t.store.toggle(at('a', NOW + 60));
+    t.edits[0]!.resolve(true);
+    await flush();
+    expect(t.reads).toHaveLength(0);
+    t.edits[1]!.resolve(true);
+    await flush();
+    t.reads[0]!.resolve(profileOf([at('a', NOW + 60), at('b', NOW + 90)]));
+    await flush();
+    expect(t.store.list.value).toEqual([at('a', NOW + 60), at('b', NOW + 90)]);
+    t.store.addAll([at('c', NOW + 120)]);
+    t.edits[2]!.reject(new Error('quota'));
+    await flush();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(t.reads).toHaveLength(2);
+  });
+});

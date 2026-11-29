@@ -107,15 +107,17 @@ export function loginsProfile(): ProfileDoc {
   doc.channels = [doc.player.last!];
   // A reminder (step 68a): no login in it, so a backup without logins keeps it.
   doc.reminders = [{ key: 'x:s1:live:7', start: 29_000_000, end: 29_000_060, title: 'Reminder kept' }];
-  // A followed text (step 68d1): no login in it either.
-  doc.follows = [{ text: 'Follow kept' }];
+  // A reminder taken out (step 68e1): a key and a start.
+  doc.reminderSkips = [{ key: 'x:s1:live:7', start: 29_000_120 }];
+  // A followed text (step 68d1), "Remind me of all" on (step 68e1): no login in it either.
+  doc.follows = [{ text: 'Follow kept', remind: true }];
   doc.backupLogins = false;
   return doc;
 }
 
 /** What a backup without logins must never hold of `loginsProfile`, and what it must keep. */
 const LOGIN_MARKERS = ['check-user', 'check-pass', 'check-token', 'get.php', 'guide.xml', '/live/'];
-const KEPT_MARKERS = ['"base":"http://panel.invalid:8080"', '"origin":"http://lists.invalid"', '"origin":"http://epg.invalid"', '"backupLogins":false', '"title":"Reminder kept"', '"text":"Follow kept"'];
+const KEPT_MARKERS = ['"base":"http://panel.invalid:8080"', '"origin":"http://lists.invalid"', '"origin":"http://epg.invalid"', '"backupLogins":false', '"title":"Reminder kept"', '"text":"Follow kept","remind":true', '"reminderSkips":[{"key":"x:s1:live:7","start":29000120}]'];
 
 /** What `text` (a backup's JSON of `loginsProfile`) holds that it must not, and lacks that it must keep: `''` when neither (step 32d4a). */
 export function backupLeaks(text: string): string {

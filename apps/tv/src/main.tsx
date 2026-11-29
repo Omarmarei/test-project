@@ -59,6 +59,7 @@ import { appearance } from './player/appearance';
 import { createPlayerMemory, railRefOf } from './player/player-memory';
 import { createReminderClock } from './reminders/reminder-clock';
 import { createReminderStore } from './reminders/reminder-store';
+import { createFollowReminders } from './reminders/follow-reminders';
 import { foundOf, watchReminder } from './reminders/reminder-watch';
 import type { DetailsReminders } from './guide/programme-details';
 import { playTuning } from './player/play-tuning';
@@ -86,6 +87,11 @@ const memory = createPlayerMemory({ edit: (edit) => dataEngine().editProfile(edi
 const progress = createMovieProgress({ edit: (edit) => dataEngine().editProfile(edit) });
 /** The reminders (RELAY step 68b1): filled from the start's profile, changed by the guide's "Remind me" and the alerts. */
 const reminders = createReminderStore({ edit: (edit) => dataEngine().editProfile(edit), read: () => dataEngine().profile() });
+/**
+ * "Remind me of all" (RELAY step 68e1): the followed texts' matches added as reminders, after each
+ * refresh that swapped a guide or a catalog in, when a switch turns on, and once after the start.
+ */
+const followReminders = createFollowReminders({ engine: { profile: () => dataEngine().profile(), guideMatches: (request) => dataEngine().guideMatches(request) }, reminders });
 const platform = createPlatform({ redirects: memory.redirects });
 platform.registerKeys();
 // The app's own keyboard (step 40e) says its words in the page's language each time it opens.
@@ -376,7 +382,7 @@ const showFocus = installTestHook(
   },
   telemetry,
   alerts,
-  { scanGuides: (request) => dataEngine().scanGuides(request), guideMatches: (request) => dataEngine().guideMatches(request) },
+  { scanGuides: (request) => dataEngine().scanGuides(request), guideMatches: (request) => dataEngine().guideMatches(request), remindFollows: () => followReminders.run() },
 );
 
 /**
@@ -457,10 +463,13 @@ function startRefreshes(live: Live, guide: Guide, posters: readonly Movies[], se
       for (const screen of posters) screen.catalogChanged();
       search.catalogChanged();
       home.catalogChanged();
+      // A new channel can carry a followed text's programme (step 68e1).
+      void followReminders.run();
     },
     onGuides: () => {
       live.guidesChanged();
       guide.guidesChanged();
+      void followReminders.run();
     },
   });
   refreshes.start(firstMs);
@@ -849,6 +858,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
               (error: unknown) => console.warn('The channel of a followed programme was not found', error),
             );
         },
+        // "Remind me of all" turned on (step 68e1): the reminders now.
+        remindAll: () => void followReminders.run(),
       },
     },
   };
@@ -1140,7 +1151,11 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   // After the start's screen has painted: the config never delays it.
   config.start();
   // The extras worker (step 62b), started after that paint too, so a feature's first scan never waits for it.
-  afterPaint(() => dataEngine().startExtras());
+  afterPaint(() => {
+    dataEngine().startExtras();
+    // "Remind me of all" catches up (step 68e1): a run that failed, or room freed under the cap.
+    void followReminders.run();
+  });
 }
 
 /**

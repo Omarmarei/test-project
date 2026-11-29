@@ -54,8 +54,8 @@ export type { LockState, UnlockAnswer } from './query-service';
 export type { GroupLock, LockRef, ParentalChange, ParentalState } from './parental';
 export { PIN_LENGTH, isPin, parentalOf } from './parental';
 // Reminders (step 68a): reminders.ts imports nothing at run time, so main reads them as stored.
-export type { Reminder, ReminderChange } from './reminders';
-export { MAX_REMINDERS, REMINDER_TITLE_MAX, applyReminderChange, remindersOf } from './reminders';
+export type { Reminder, ReminderChange, ReminderSkip } from './reminders';
+export { MAX_REMINDERS, MAX_REMINDER_SKIPS, REMINDER_AUTO_AHEAD_MS, REMINDER_AUTO_MAX, REMINDER_TITLE_MAX, applyReminderChange, reminderSkipsAfter, reminderSkipsOf, remindersOf } from './reminders';
 // The followed texts (step 68d1): follows.ts imports nothing, so settings.js reads them as stored.
 export type { Follow, FollowChange } from './follows';
 export { FOLLOW_TEXT_MAX, MAX_FOLLOWS, followText, followsOf, sameFollow } from './follows';

@@ -315,7 +315,8 @@ for (const { locale, tag } of [
             await look('settings-reminders-none');
           }
           // "My teams" (step 68d1): the add dialog's empty line, a long text with its line, its
-          // programmes by day, then a text with none; each taken out again.
+          // programmes by day, then a text with none and its "Remind me of all" on (step 68e1); each
+          // taken out again.
           if (item === 'follows') {
             const root = page.getByTestId('settings-screen');
             const add = async (text: string): Promise<void> => {
@@ -337,20 +338,29 @@ for (const { locale, tag } of [
             await remote.go('BACK', 'follows/rows/0');
             await add(tag === 'ar' ? 'نشرة الاختبار المسائية' : 'Clock and Tone');
             await look('settings-follows-text');
-            await remote.go('OK', 'follow/rows/1');
+            await remote.go('OK', 'follow/rows/2');
             await expect(page.getByTestId('follow')).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
             await look('settings-follows-matches');
             // A match's details (step 68d2): the guide's dialog over the page (on air or to come, by the clock).
             await remote.go('OK', 'follow-programme/actions/0');
             await expect(page.getByTestId('programme-body')).toHaveAttribute('data-status', /^(read|failed)$/, { timeout: 10_000 });
             await look('settings-follows-details');
-            await remote.go('BACK', 'follow/rows/1');
-            await remote.go('UP', 'follow/rows/0');
+            await remote.go('BACK', 'follow/rows/2');
+            await remote.go('UP', 'follow/rows/1');
             await remote.go('OK', 'follows/rows/0');
             await add('zzzz');
             await remote.go('OK', 'follow/rows/0');
             await expect(page.getByTestId('follow')).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
             await look('settings-follows-nothing');
+            // (No programme: turning it on adds no reminder for a later clock jump.)
+            await remote.press('OK');
+            await expect(page.getByTestId('follow-row-0')).toHaveAttribute('data-value', 'on');
+            await settled(root);
+            await look('settings-follows-remind-on');
+            await remote.press('OK');
+            await expect(page.getByTestId('follow-row-0')).toHaveAttribute('data-value', 'off');
+            await settled(root);
+            await remote.go('DOWN', 'follow/rows/1');
             await remote.go('OK', 'follows/rows/0');
           }
           if (item === 'player') {
