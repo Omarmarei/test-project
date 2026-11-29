@@ -3,7 +3,7 @@
  * title-safe margins, a 56 px header and a 24 px gap, then the 892 px body: two shelves at a time,
  * 32 px apart, each a 44 px title, a 12 px gap and a row of 8 poster tiles of 184 x 276 px with
  * 24 px gaps (HOME in home-state.ts); "Recent channels" (step 28b2) a row of 6 channel tiles of
- * 264 x 148 px instead. Physical properties for LTR: postcss-rtlcss mirrors them for
+ * 264 x 148 px instead, and so does "Coming up for you" (step 68e2). Physical properties for LTR: postcss-rtlcss mirrors them for
  * Arabic, and the rows run from the right by themselves (dir="rtl").
  */
 .home {
@@ -83,6 +83,33 @@
 .home__channel .z-tile__image {
   padding: 16px 24px 48px;
   object-fit: contain;
+}
+
+/*
+ * "Coming up for you" (step 68e2): the channel's logo whole above a two-line caption (the
+ * programme's title, then when it starts), clear of it at both text sizes; without a logo, the
+ * channel's name at the top, cut on one line (the badge's place, as wide as the caption's text).
+ */
+.home__programme .z-tile__image {
+  padding: 12px 24px calc(var(--line-height-label) + var(--line-height-caption) + 16px);
+  object-fit: contain;
+}
+
+.home__programme .z-tile__badge {
+  top: var(--space-3);
+  left: var(--space-3);
+  right: var(--space-3);
+}
+
+.home__programme-channel {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+  font-weight: var(--font-weight-bold);
 }
 
 .home__message {

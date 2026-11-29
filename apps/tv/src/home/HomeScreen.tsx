@@ -1,18 +1,36 @@
 import type { Focus, FocusBinding } from '@lablo/ui';
 import { Button, LAYOUT, Spinner, Tile, VirtualList, useZone } from '@lablo/ui';
+import { ProgrammeDialog } from '../guide/ProgrammeDialog';
 import type { AppI18n, MessageKey } from '../i18n';
 import { episodeLabel } from '../movies/movies-state';
+import { localDay } from '../reminders/local-day';
 import type { Home, ShelfId } from './home-state';
-import { HOME, HOME_CHANNELS, HOME_RETRY, HOME_SHELVES } from './home-state';
+import { HOME, HOME_CHANNELS, HOME_COMING, HOME_RETRY, HOME_SHELVES } from './home-state';
 import './home.css';
+
+const MINUTE_MS = 60_000;
 
 /** Each shelf's title. */
 export const SHELF_TITLES: Readonly<Record<ShelfId, MessageKey>> = {
+  coming: 'home.coming',
   continue: 'continue.title',
   channels: 'home.channels',
   movies: 'home.movies',
   series: 'home.series',
 };
+
+/**
+ * When a programme of "Coming up for you" (step 68e2) starts, as its tile says it at `at` (ms):
+ * "On now" once it has started, else "Today" or the weekday (its short name: the tile is narrow;
+ * a reminder is at most the guide's 7 days ahead) and its time. Our words only: never cut.
+ */
+export function comingWhen(i18n: AppI18n, start: number, at: number): string {
+  const ms = start * MINUTE_MS;
+  if (ms <= at) return i18n.t('reminder.onNow');
+  const date = new Date(ms);
+  const day = localDay(ms) === localDay(at) ? i18n.t('follows.today') : i18n.weekday(date, 'short');
+  return `${day} ${i18n.time(date)}`;
+}
 
 interface Props {
   readonly home: Home;
@@ -30,7 +48,9 @@ interface Props {
  * A tile draws its poster when `home.poster` gives one, else its title on the tile's background,
  * and its bar when the item was left part way. "Recent channels" (step 28b2) is a row of
  * landscape channel tiles: the logo whole over the name, else the name. Names are the provider's
- * data (`Tile`: `dir="auto"`, `translate=false`).
+ * data (`Tile`: `dir="auto"`, `translate=false`). "Coming up for you" (step 68e2) has channel tiles
+ * too: the channel's logo whole (else its name at the top), over the programme's title and when it
+ * starts (`comingWhen`, at the clock's minute); its details open over Home (`ProgrammeDialog`).
  */
 export function HomeScreen({ home, i18n, binding, focus, clock }: Props) {
   const { t } = i18n;
@@ -87,7 +107,8 @@ export function HomeScreen({ home, i18n, binding, focus, clock }: Props) {
       {status === 'ready' && (
         <div class="home__body">
           {inView.map((shelf) => {
-            const channels = shelf === HOME_CHANNELS;
+            // ("Recent channels" and "Coming up for you" have landscape channel tiles.)
+            const channels = shelf === HOME_CHANNELS || shelf === HOME_COMING;
             return (
               <section key={shelf} class={channels ? 'home__shelf home__shelf--channels' : 'home__shelf'} data-testid={`home-shelf-${shelf}`}>
                 <h2 class="home__shelf-title">{t(SHELF_TITLES[shelf])}</h2>
@@ -102,6 +123,29 @@ export function HomeScreen({ home, i18n, binding, focus, clock }: Props) {
                   renderItem={(i, item) => {
                     const found = home.item(shelf, i);
                     const poster = home.poster(shelf, i);
+                    if (shelf === HOME_COMING) {
+                      const programme = home.programme(i);
+                      return (
+                        <Tile
+                          class="home__programme"
+                          title={programme === null ? '' : programme.title === '' ? t('reminders.untitled') : programme.title}
+                          subtitle={programme === null ? undefined : comingWhen(i18n, programme.start, clock)}
+                          image={poster}
+                          badge={
+                            // The channel's name until its logo shows (none, not asked yet, or failed).
+                            poster === undefined && found !== null ? (
+                              <span class="home__programme-channel" dir="auto" translate={false}>
+                                {found.name}
+                              </span>
+                            ) : undefined
+                          }
+                          onImageLoad={poster === undefined ? undefined : () => home.posterLoaded(poster)}
+                          onImageError={poster === undefined ? undefined : () => home.posterFailed(poster)}
+                          {...item}
+                          testId={`home-${shelf}-${i}`}
+                        />
+                      );
+                    }
                     if (channels) {
                       return (
                         <Tile
@@ -137,6 +181,8 @@ export function HomeScreen({ home, i18n, binding, focus, clock }: Props) {
           })}
         </div>
       )}
+      {/* A programme's details over Home (step 68e2). */}
+      {home.details !== null && <ProgrammeDialog details={home.details} i18n={i18n} binding={binding} />}
     </main>
   );
 }

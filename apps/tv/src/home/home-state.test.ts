@@ -1,21 +1,27 @@
 import { effect, signal } from '@preact/signals';
-import type { CatalogItem, DeviceTier } from '@lablo/core';
-import type { KeyItemsRequest, LastChannel, LoadedProfile, RecentItem, RecentRequest, SourceRecord } from '@lablo/data';
+import type { EpgProgramme, CatalogItem, DeviceTier } from '@lablo/core';
+import type { KeyItemsRequest, LastChannel, LoadedProfile, ProgrammeRequest, RecentItem, RecentRequest, SourceRecord } from '@lablo/data';
+import type { Reminder } from '@lablo/data/client';
 import type { Intent } from '@lablo/platform-api';
 import { LAYOUT, createNavigator, fits } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
+import type { DetailsTarget } from '../guide/programme-details';
+import { DETAILS_SCREEN } from '../guide/programme-details';
 import type { Timers } from '../live/live-state';
 import { LIVE, LIVE_BODY } from '../live/live-state';
 import { CONTINUE_MAX } from '../movies/movies-state';
 import { POSTER_TIERS } from '../movies/posters';
-import type { HomeEngine, HomeOptions, ShelfId } from './home-state';
+import { FOLLOW_DETAILS } from '../settings/follows-page';
+import type { HomeComing, HomeEngine, HomeOptions, ShelfId } from './home-state';
 import {
   CHANNEL_SHELF_HEIGHT,
   CHANNEL_TILES,
   HOME,
   HOME_BODY,
   HOME_CHANNELS,
+  HOME_COMING,
   HOME_CONTINUE,
+  HOME_DETAILS,
   HOME_MOVIES,
   HOME_RETRY,
   HOME_SCREEN,
@@ -81,8 +87,22 @@ class FakeEngine implements HomeEngine {
   failProfile = false;
   failRecent = false;
   failKeys = false;
-  hold = new Set<'profile' | 'recent' | 'keys' | 'live'>();
-  readonly held: { profile: Held<LoadedProfile | null>[]; recent: Held<RecentItem[]>[]; keys: Held<CatalogItem[]>[]; live: Held<CatalogItem[]>[] } = { profile: [], recent: [], keys: [], live: [] };
+  hold = new Set<'profile' | 'recent' | 'keys' | 'live' | 'programme'>();
+  readonly held: { profile: Held<LoadedProfile | null>[]; recent: Held<RecentItem[]>[]; keys: Held<CatalogItem[]>[]; live: Held<CatalogItem[]>[]; programme: Held<EpgProgramme | null>[] } = {
+    profile: [],
+    recent: [],
+    keys: [],
+    live: [],
+    programme: [],
+  };
+  /** The details' reads of a programme (step 68e2). */
+  readonly programmeCalls: ProgrammeRequest[] = [];
+
+  programme(req: ProgrammeRequest): Promise<EpgProgramme | null> {
+    this.programmeCalls.push(req);
+    if (this.hold.has('programme')) return new Promise((resolve, reject) => this.held.programme.push({ arg: req.key, resolve, reject }));
+    return Promise.resolve(null);
+  }
   /** What `recent` gives for each kind (default: none). */
   newest: Record<Kind, RecentItem[]> = { movie: [], series: [] };
   /** The catalog's items by key, as `itemsByKey` finds them (default: none). */
@@ -112,7 +132,12 @@ class FakeEngine implements HomeEngine {
     if (req.kind === 'live') {
       this.liveCalls.push(req);
       const given: CatalogItem[] = [];
-      for (const key of req.keys) if (!this.withheld.has(key) && given.length < req.limit) given.push({ key } as CatalogItem);
+      // (A live channel the catalog knows comes whole, from the sources asked: "Coming up for you" draws its logo and name.)
+      for (const key of req.keys) {
+        const item = this.known[key];
+        if (this.withheld.has(key) || given.length >= req.limit || (item !== undefined && req.sources.indexOf(item.src) === -1)) continue;
+        given.push(item ?? ({ key } as CatalogItem));
+      }
       if (this.hold.has('live')) return new Promise((resolve, reject) => this.held.live.push({ arg: 'live', resolve, reject }));
       return this.failKeys ? Promise.reject(new Error('read failed')) : Promise.resolve(given);
     }
@@ -202,6 +227,8 @@ async function setup(
     /** The channels played last (step 28b2); absent: no memory. */
     channels?: LastChannel[];
     play?: (channel: LastChannel) => void;
+    /** Main's reminders (step 68e2); absent: no "Coming up for you". */
+    reminders?: Reminder[];
   } = {},
 ) {
   const engine = options.engine ?? new FakeEngine();
@@ -225,12 +252,31 @@ async function setup(
   // The player memory's channels played last: a new list after each channel played, as `tuned` does.
   let recent: readonly LastChannel[] = options.channels ?? [];
   const memory = { recent: () => recent };
+  // Main's reminders (step 68e2): "Reminder set" in the details takes one out of the list, "Remind me" adds it back.
+  const list = signal<readonly Reminder[]>(options.reminders ?? []);
+  let now = NOW;
+  const toggles: DetailsTarget[] = [];
+  const coming: HomeComing = {
+    list,
+    reminders: {
+      has: (target) => list.value.some((r) => r.key === target.key && r.start === target.start),
+      toggle: (target) => {
+        toggles.push(target);
+        const had = list.peek().some((r) => r.key === target.key && r.start === target.start);
+        list.value = had ? list.peek().filter((r) => r.key !== target.key || r.start !== target.start) : sorted(list.peek().concat([{ key: target.key, start: target.start, end: target.end, title: target.title }]));
+        return had ? 'removed' : 'added';
+      },
+    },
+    watch: vi.fn(),
+  };
   const home = createHome({
     nav,
     engine,
     timers: clock.timers,
+    clock: () => now,
     select,
     play,
+    ...(options.reminders === undefined ? {} : { coming }),
     ...(options.channels === undefined ? {} : { channels: memory }),
     ...(options.tier === undefined ? {} : { tier: () => options.tier! }),
     ...(progress === undefined ? {} : { progress }),
@@ -287,7 +333,53 @@ async function setup(
   const setRecent = (next: LastChannel[]): void => {
     recent = next;
   };
-  return { engine, clock, nav, home, kept, select, play, at, press, shelf, withPosters, rest, away, played, setRecent };
+  /** The wall clock (ms) from now on. */
+  const setNow = (ms: number): void => {
+    now = ms;
+  };
+  /** "Coming up for you"'s titles, up to `n` tiles. */
+  const titles = (n = 25): string[] => {
+    const out: string[] = [];
+    for (let i = 0; i < n && home.programme(i) !== null; i += 1) out.push(home.programme(i)!.title);
+    return out;
+  };
+  return { engine, clock, nav, home, kept, select, play, at, press, shelf, withPosters, rest, away, played, setRecent, list, coming, toggles, setNow, titles };
+}
+
+/** The tests' wall clock: 2026-11-30 18:00 UTC. */
+const NOW = Date.UTC(2026, 10, 30, 18, 0);
+const NOW_MIN = NOW / 60_000;
+
+/** Reminders by start then key, as main's store keeps them. */
+function sorted(list: readonly Reminder[]): Reminder[] {
+  return list.slice().sort((a, b) => a.start - b.start || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+
+/** Live channel `n` of `src` as the catalog gives it (`catchup`: a 7-day archive). */
+function live(src: string, n: number, options: { logo?: boolean; catchup?: boolean } = {}): CatalogItem {
+  return {
+    ...entry(src, 'movie', n),
+    key: `x:${src}:live:${n}`,
+    kind: 'live',
+    name: `Channel ${src} ${n}`,
+    url: `http://panel.test:8080/live/u/p/${n}.ts`,
+    logo: options.logo === false ? null : `http://img.test/${src}/live/${n}.png`,
+    catchup: options.catchup === true ? { mode: 'xc', days: 7, source: null } : null,
+  };
+}
+
+/** A reminder on channel `n` of `src`, starting `from` minutes after NOW, `length` minutes long. */
+function rem(src: string, n: number, from: number, title: string, length = 30): Reminder {
+  return { key: `x:${src}:live:${n}`, start: NOW_MIN + from, end: NOW_MIN + from + length, title };
+}
+
+/** An engine that knows live channels `items` (and the default shelves' items). */
+function knowing(...items: CatalogItem[]): FakeEngine {
+  const engine = new FakeEngine();
+  engine.newest = { movie: dated('movie', 3), series: dated('series', 2) };
+  for (const item of LEFT) engine.known[item.key] = item;
+  for (const item of items) engine.known[item.key] = item;
+  return engine;
 }
 
 describe('Home (RELAY step 28b1): the layout', () => {
@@ -302,7 +394,7 @@ describe('Home (RELAY step 28b1): the layout', () => {
     expect(8 * LAYOUT.posterWidth + 7 * HOME.tileGap).toBeLessThanOrEqual(LIVE.width);
     // home.css uses the same numbers.
     expect(HOME).toEqual({ headerHeight: 56, headerGap: 24, titleHeight: 44, titleGap: 12, tileGap: 24, shelfGap: 32 });
-    expect(SHELF_ORDER).toEqual([HOME_CONTINUE, HOME_CHANNELS, HOME_MOVIES, HOME_SERIES]);
+    expect(SHELF_ORDER).toEqual([HOME_COMING, HOME_CONTINUE, HOME_CHANNELS, HOME_MOVIES, HOME_SERIES]);
     expect(HOME_SHELF_MAX).toBe(20);
     expect(CONTINUE_MAX).toBe(HOME_SHELF_MAX);
   });
@@ -313,7 +405,7 @@ describe('Home (RELAY step 28b1): the layout', () => {
     expect(CHANNEL_TILES).toBe(6);
     expect(CHANNEL_TILES).toBe(fits(LIVE.width, LAYOUT.tileWidth, HOME.tileGap));
     expect(6 * LAYOUT.tileWidth + 5 * HOME.tileGap).toBeLessThanOrEqual(LIVE.width);
-    expect(SHELF_ORDER.map(tilesInView)).toEqual([8, 6, 8, 8]);
+    expect(SHELF_ORDER.map(tilesInView)).toEqual([6, 8, 6, 8, 8]);
     // The poster shelves are the tallest: two of anything fit, three of the shortest don't.
     expect(CHANNEL_SHELF_HEIGHT).toBeLessThan(SHELF_HEIGHT);
     expect(HOME_BODY - (CHANNEL_SHELF_HEIGHT + 2 * SHELF_HEIGHT + 2 * HOME.shelfGap)).toBeLessThan(0);
@@ -1221,5 +1313,404 @@ describe('Home (RELAY step 28b1): the posters', () => {
     expect(c.home.screen.value).toBeNull();
     expect(c.nav.snapshot().depth).toBe(1);
     expect(c.engine.recentCalls).toEqual([]);
+  });
+});
+
+describe('Home (RELAY step 68e2): "Coming up for you"', () => {
+  const A = live('s1', 1);
+  const B = live('s2', 2, { catchup: true });
+  const MIN = 60_000;
+
+  it("lists main's reminders first, soonest first, each with its channel, and opens on it", async () => {
+    const t = await setup({ engine: knowing(A, B), reminders: [rem('s1', 1, 30, 'First'), rem('s2', 2, 90, 'Second'), rem('s1', 1, 200, 'Third')] });
+    expect(t.home.shelves.value).toEqual([HOME_COMING, HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    expect(t.titles()).toEqual(['First', 'Second', 'Third']);
+    expect(t.home.programme(1)).toEqual(rem('s2', 2, 90, 'Second'));
+    expect(t.home.item(HOME_COMING, 1)).toEqual(B);
+    expect(t.home.item(HOME_COMING, 2)).toEqual(A);
+    expect(t.home.programme(3)).toBeNull();
+    expect(t.home.item(HOME_COMING, 3)).toBeNull();
+    // One read for the channels: each key once, from the stored sources.
+    expect(t.engine.liveCalls).toEqual([{ keys: [A.key, B.key], kind: 'live', sources: ['s1', 's2'], limit: 2 }]);
+    expect(t.at()).toBe('home · coming 0');
+    await t.press('RIGHT', 'RIGHT', 'RIGHT');
+    expect(t.at()).toBe('home · coming 2');
+    await t.press('DOWN');
+    expect(t.at()).toBe('home · continue 0');
+    await t.press('UP', 'UP');
+    expect(t.at()).toBe('home · coming 2');
+    // Its tiles are channel tiles: 6 in view.
+    expect(tilesInView(HOME_COMING)).toBe(CHANNEL_TILES);
+  });
+
+  it('leaves out the ended ones and the channels the query worker keeps back or a removed source has; 20 at most', async () => {
+    const gone = live('s3', 4);
+    const old = live('s1', 5);
+    const engine = knowing(A, B, gone, old);
+    engine.withheld.add(B.key);
+    const t = await setup({
+      engine,
+      reminders: [rem('s1', 5, -60, 'Ended', 60), rem('s1', 1, -30, 'Ends in a minute', 31), rem('s2', 2, 5, 'Kept back'), rem('s3', 4, 6, 'Removed source'), rem('s1', 1, 10, 'Next')],
+    });
+    expect(t.titles()).toEqual(['Ends in a minute', 'Next']);
+    // An ended one's channel isn't asked for it.
+    expect(engine.liveCalls).toEqual([{ keys: [A.key, B.key, gone.key], kind: 'live', sources: ['s1', 's2'], limit: 3 }]);
+    const many: Reminder[] = [];
+    for (let n = 1; n <= 25; n += 1) many.push(rem('s1', 1, n, `R${n}`));
+    const u = await setup({ engine: knowing(A), reminders: many });
+    const titles = u.titles();
+    expect(titles).toHaveLength(HOME_SHELF_MAX);
+    expect(titles[0]).toBe('R1');
+    expect(titles[19]).toBe('R20');
+  });
+
+  it("hides the shelf with no reminder, none not ended, none given, or without main's reminders; asks nothing then", async () => {
+    const none = await setup({ engine: knowing(A), reminders: [] });
+    expect(none.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    expect(none.engine.liveCalls).toEqual([]);
+    expect(none.at()).toBe('home · continue 0');
+    // Ended at this minute: gone.
+    const ended = await setup({ engine: knowing(A), reminders: [rem('s1', 1, -30, 'Ended', 30)] });
+    expect(ended.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    expect(ended.engine.liveCalls).toEqual([]);
+    const held = knowing(A);
+    held.withheld.add(A.key);
+    expect((await setup({ engine: held, reminders: [rem('s1', 1, 30, 'Locked')] })).home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    const without = await setup({ engine: knowing(A) });
+    expect(without.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    expect(without.home.details).toBeNull();
+    without.list.value = [rem('s1', 1, 30, 'Not listened to')];
+    await flush();
+    expect(without.engine.liveCalls).toEqual([]);
+    // Only reminders: Home isn't empty.
+    const engine = new FakeEngine();
+    engine.known[A.key] = A;
+    const only = await setup({ engine, reminders: [rem('s1', 1, 30, 'Only')], left: [] });
+    expect(only.home.status.value).toBe('ready');
+    expect(only.home.shelves.value).toEqual([HOME_COMING]);
+  });
+
+  it("fails like the other reads when the channels can't be read", async () => {
+    const engine = knowing(A);
+    engine.failKeys = true;
+    const t = await setup({ engine, reminders: [rem('s1', 1, 30, 'First')], left: [] });
+    expect(t.home.status.value).toBe('failed');
+  });
+
+  it('opens the guide\'s details over Home on OK, under their own id: to come, "Remind me" first, no "Guide channel"', async () => {
+    const engine = knowing(A, B);
+    engine.hold.add('programme');
+    const t = await setup({ engine, reminders: [rem('s1', 1, 30, 'First'), rem('s2', 2, 90, 'Second')] });
+    expect(HOME_DETAILS).not.toBe(DETAILS_SCREEN);
+    expect(HOME_DETAILS).not.toBe(FOLLOW_DETAILS);
+    await t.press('RIGHT', 'OK');
+    expect(t.nav.snapshot().screen).toBe(HOME_DETAILS);
+    const details = t.home.details!;
+    const target = details.shown.value!.target;
+    expect(target).toEqual({ key: B.key, channel: { name: B.name }, start: NOW_MIN + 90, end: NOW_MIN + 120, title: 'Second', archive: false, coming: true, onAir: false });
+    expect(details.actions(target)).toEqual(['remind', 'watch', 'close']);
+    expect(details.reminded()).toBe(true);
+    expect(engine.programmeCalls).toEqual([{ key: B.key, start: NOW_MIN + 90 }]);
+    // Its read counts in `pending`.
+    const before = t.home.pending.value;
+    engine.held.programme[0]!.resolve(null);
+    await flush();
+    expect(t.home.pending.value).toBe(before - 1);
+    expect(details.shown.value!.status).toBe('read');
+    expect(t.select).not.toHaveBeenCalled();
+    expect(t.play).not.toHaveBeenCalled();
+    // Back closes it onto its tile; "Close" too.
+    await t.press('BACK');
+    expect(t.at()).toBe('home · coming 1');
+    engine.hold.delete('programme');
+    await t.press('OK', 'RIGHT', 'RIGHT', 'OK');
+    expect(t.at()).toBe('home · coming 1');
+    expect(t.coming.watch).not.toHaveBeenCalled();
+    // "Watch the channel": the dialog closes, then `watch` plays the channel live.
+    await t.press('OK', 'RIGHT', 'OK');
+    expect(t.at()).toBe('home · coming 1');
+    expect(t.coming.watch).toHaveBeenCalledWith(B.key, null);
+  });
+
+  it('on air at OK: "Watch live" and, from the archive, "Start over"; each goes to `watch` once the dialog has closed', async () => {
+    const t = await setup({ engine: knowing(A, B), reminders: [rem('s2', 2, -10, 'On air'), rem('s1', 1, -5, 'Also on air')] });
+    await t.press('OK');
+    let target = t.home.details!.shown.value!.target;
+    expect(target).toEqual({ key: B.key, channel: { name: B.name }, start: NOW_MIN - 10, end: NOW_MIN + 20, title: 'On air', archive: true, coming: false, onAir: true });
+    expect(t.home.details!.actions(target)).toEqual(['live', 'startOver', 'close']);
+    await t.press('RIGHT', 'OK');
+    expect(t.at()).toBe('home · coming 0');
+    expect(t.coming.watch).toHaveBeenCalledWith(B.key, { start: NOW_MIN - 10, end: NOW_MIN + 20, title: 'On air' });
+    await t.press('OK', 'OK');
+    expect(t.coming.watch).toHaveBeenLastCalledWith(B.key, null);
+    // Without an archive: "Watch live" alone.
+    await t.press('RIGHT', 'OK');
+    target = t.home.details!.shown.value!.target;
+    expect(target).toMatchObject({ key: A.key, archive: false, coming: false, onAir: true });
+    expect(t.home.details!.actions(target)).toEqual(['live', 'close']);
+  });
+
+  it('takes the buttons from the clock at OK: started since the read, on air; ended, the past ones', async () => {
+    const t = await setup({ engine: knowing(A), reminders: [rem('s1', 1, 30, 'Soon')] });
+    const shown = (): DetailsTarget => t.home.details!.shown.value!.target;
+    t.setNow(NOW + 30 * MIN - 1);
+    await t.press('OK');
+    expect(shown()).toMatchObject({ coming: true, onAir: false });
+    await t.press('BACK');
+    t.setNow(NOW + 30 * MIN);
+    await t.press('OK');
+    expect(shown()).toMatchObject({ coming: false, onAir: true });
+    await t.press('BACK');
+    t.setNow(NOW + 60 * MIN - 1);
+    await t.press('OK');
+    expect(shown()).toMatchObject({ coming: false, onAir: true });
+    await t.press('BACK');
+    t.setNow(NOW + 60 * MIN);
+    await t.press('OK');
+    expect(shown()).toMatchObject({ coming: false, onAir: false, archive: false });
+    expect(t.home.details!.actions(shown())).toEqual(['watch', 'close']);
+    await t.press('OK');
+    expect(t.coming.watch).toHaveBeenCalledWith(A.key, null);
+  });
+
+  it('reads the shelf again under the dialog when "Reminder set" takes one out; the dialog stays, Back lands on the tile in its place', async () => {
+    const t = await setup({ engine: knowing(A, B), reminders: [rem('s1', 1, 30, 'First'), rem('s2', 2, 90, 'Second'), rem('s1', 1, 200, 'Third')] });
+    await t.press('RIGHT', 'OK', 'OK');
+    expect(t.toggles).toHaveLength(1);
+    expect(t.toggles[0]).toMatchObject({ key: B.key, start: NOW_MIN + 90 });
+    expect(t.titles()).toEqual(['First', 'Third']);
+    expect(t.nav.snapshot().screen).toBe(HOME_DETAILS);
+    expect(t.home.details!.reminded()).toBe(false);
+    expect(t.engine.liveCalls).toHaveLength(2);
+    // "Remind me" puts it back, "Reminder set" takes it out again.
+    await t.press('OK');
+    expect(t.titles()).toEqual(['First', 'Second', 'Third']);
+    await t.press('OK');
+    expect(t.titles()).toEqual(['First', 'Third']);
+    await t.press('BACK');
+    expect(t.at()).toBe('home · coming 1');
+    expect(t.home.programme(1)!.title).toBe('Third');
+  });
+
+  it("reads the shelf again when main's list changes, on top or under the player: the focus stays on its programme", async () => {
+    const t = await setup({ engine: knowing(A, B), reminders: [rem('s1', 1, 30, 'First'), rem('s2', 2, 90, 'Second')] });
+    await t.press('RIGHT');
+    t.list.value = sorted(t.list.peek().concat([rem('s2', 2, 10, 'Sooner')]));
+    await flush();
+    expect(t.titles()).toEqual(['Sooner', 'First', 'Second']);
+    expect(t.at()).toBe('home · coming 2');
+    // Another on the same channel, later: the focus stays on its programme, not on its channel.
+    t.list.value = sorted(t.list.peek().concat([rem('s2', 2, 300, 'Later')]));
+    await flush();
+    expect(t.titles()).toEqual(['Sooner', 'First', 'Second', 'Later']);
+    expect(t.at()).toBe('home · coming 2');
+    // Under the player (an alert's minute takes the first out): read, the focus kept, Back on it.
+    t.nav.push({ id: 'player', zones: [{ kind: 'list', id: 'seek', axis: 'horizontal', count: 1 }] });
+    t.list.value = t.list.peek().slice(1);
+    await flush();
+    expect(t.titles()).toEqual(['First', 'Second', 'Later']);
+    t.nav.pop();
+    await flush();
+    expect(t.at()).toBe('home · coming 1');
+    // Its programme gone: its place, clamped; the shelf gone: the first shelf's first tile.
+    t.list.value = t.list.peek().slice(0, 1);
+    await flush();
+    expect(t.titles()).toEqual(['First']);
+    expect(t.at()).toBe('home · coming 0');
+    t.list.value = [];
+    await flush();
+    expect(t.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    expect(t.at()).toBe('home · continue 0');
+    // (The last read had nothing to ask.)
+    expect(t.engine.liveCalls).toHaveLength(5);
+  });
+
+  it('adds the shelf to an empty Home, and above the others with the focus kept on its tile', async () => {
+    const engine = new FakeEngine();
+    engine.known[A.key] = A;
+    const t = await setup({ engine, reminders: [], left: [] });
+    expect(t.home.status.value).toBe('empty');
+    t.list.value = [rem('s1', 1, 30, 'First')];
+    await flush();
+    expect(t.home.status.value).toBe('ready');
+    expect(t.home.shelves.value).toEqual([HOME_COMING]);
+    expect(t.at()).toBe('home · coming 0');
+    const u = await setup({ engine: knowing(A), reminders: [] });
+    await u.press('DOWN', 'RIGHT');
+    expect(u.at()).toBe('home · movies 1');
+    expect(u.home.top.value).toBe(0);
+    u.list.value = [rem('s1', 1, 30, 'First')];
+    await flush();
+    expect(u.home.shelves.value).toEqual([HOME_COMING, HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    expect(u.at()).toBe('home · movies 1');
+    expect(u.home.top.value).toBe(1);
+  });
+
+  it('reads nothing while closed, loading or failed; a change while the load read is read after it', async () => {
+    const engine = knowing(A, B);
+    engine.hold.add('live');
+    const t = await setup({ engine, reminders: [rem('s1', 1, 30, 'First')] });
+    expect(t.home.status.value).toBe('loading');
+    t.list.value = sorted(t.list.peek().concat([rem('s2', 2, 60, 'Second')]));
+    await flush();
+    expect(engine.liveCalls).toHaveLength(1);
+    engine.hold.delete('live');
+    engine.held.live[0]!.resolve([A]);
+    await flush();
+    // The load showed what it read, then read the change.
+    expect(engine.liveCalls).toHaveLength(2);
+    expect(t.titles()).toEqual(['First', 'Second']);
+    // Failed: nothing until "Try again".
+    engine.failKeys = true;
+    t.home.catalogChanged();
+    await flush();
+    expect(t.home.status.value).toBe('failed');
+    const failedCalls = engine.liveCalls.length;
+    t.list.value = t.list.peek().slice(1);
+    await flush();
+    expect(engine.liveCalls).toHaveLength(failedCalls);
+    engine.failKeys = false;
+    await t.press('OK');
+    expect(t.titles()).toEqual(['Second']);
+    // Closed: nothing; opened again, read.
+    await t.press('BACK');
+    expect(t.home.screen.value).toBeNull();
+    const closedCalls = engine.liveCalls.length;
+    t.list.value = [rem('s1', 1, 30, 'First')];
+    await flush();
+    expect(engine.liveCalls).toHaveLength(closedCalls);
+    t.home.open();
+    await flush();
+    expect(t.titles()).toEqual(['First']);
+  });
+
+  it('takes the newest of two reads, and drops one that a load or a dispose came after', async () => {
+    const engine = knowing(A, B);
+    const t = await setup({ engine, reminders: [rem('s1', 1, 30, 'First')] });
+    engine.hold.add('live');
+    t.list.value = sorted(t.list.peek().concat([rem('s2', 2, 60, 'Second')]));
+    t.list.value = t.list.peek().slice(1);
+    await flush();
+    expect(engine.held.live).toHaveLength(2);
+    engine.held.live[1]!.resolve([B]);
+    await flush();
+    expect(t.titles()).toEqual(['Second']);
+    engine.held.live[0]!.resolve([A, B]);
+    await flush();
+    expect(t.titles()).toEqual(['Second']);
+    // A read, then a load (a catalog swap): the read's answer is dropped.
+    t.list.value = [rem('s1', 1, 30, 'First')];
+    await flush();
+    engine.hold.delete('live');
+    t.home.catalogChanged();
+    await flush();
+    expect(t.titles()).toEqual(['First']);
+    engine.held.live[2]!.resolve([]);
+    await flush();
+    expect(t.titles()).toEqual(['First']);
+    // A read, then a dispose: dropped; a change after it reads nothing.
+    engine.hold.add('live');
+    t.list.value = [rem('s2', 2, 60, 'Second')];
+    await flush();
+    t.home.dispose();
+    engine.held.live[3]!.resolve([B]);
+    await flush();
+    // (A dispose forgets the shelves.)
+    expect(t.titles()).toEqual([]);
+    const calls = engine.liveCalls.length;
+    t.list.value = [rem('s1', 1, 45, 'After')];
+    await flush();
+    expect(engine.liveCalls).toHaveLength(calls);
+  });
+
+  it('drops a read of an empty Home that closed or was disposed meanwhile', async () => {
+    const engine = new FakeEngine();
+    engine.known[A.key] = A;
+    const t = await setup({ engine, reminders: [], left: [] });
+    expect(t.home.status.value).toBe('empty');
+    engine.hold.add('live');
+    t.list.value = [rem('s1', 1, 30, 'First')];
+    await flush();
+    await t.press('BACK');
+    engine.held.live[0]!.resolve([A]);
+    await flush();
+    expect(t.home.programme(0)).toBeNull();
+    const other = new FakeEngine();
+    other.known[A.key] = A;
+    const u = await setup({ engine: other, reminders: [], left: [] });
+    other.hold.add('live');
+    u.list.value = [rem('s1', 1, 30, 'First')];
+    await flush();
+    u.home.dispose();
+    other.held.live[0]!.resolve([A]);
+    await flush();
+    expect(u.home.programme(0)).toBeNull();
+  });
+
+  it('drops a read whose Home closed, and logs one that failed', async () => {
+    const engine = knowing(A, B);
+    const t = await setup({ engine, reminders: [rem('s1', 1, 30, 'First')] });
+    engine.hold.add('live');
+    t.list.value = [rem('s2', 2, 60, 'Second')];
+    await flush();
+    await t.press('BACK');
+    engine.held.live[0]!.resolve([B]);
+    await flush();
+    expect(t.home.screen.value).toBeNull();
+    expect(t.home.shelves.value).toEqual([]);
+    engine.hold.delete('live');
+    t.home.open();
+    await flush();
+    expect(t.titles()).toEqual(['Second']);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    engine.failKeys = true;
+    t.list.value = [rem('s1', 1, 30, 'First')];
+    await flush();
+    expect(warn).toHaveBeenCalledWith('"Coming up for you" could not be read', expect.any(Error));
+    expect(t.titles()).toEqual(['Second']);
+    expect(t.home.status.value).toBe('ready');
+    warn.mockRestore();
+  });
+
+  it('reads the shelf again on a catalog swap, the focus on its programme', async () => {
+    const engine = knowing(A, B);
+    const t = await setup({ engine, reminders: [rem('s1', 1, 30, 'First'), rem('s2', 2, 90, 'Second')] });
+    await t.press('RIGHT');
+    engine.hold.add('live');
+    t.list.value = sorted(t.list.peek().concat([rem('s1', 1, 10, 'Sooner')]));
+    await flush();
+    engine.hold.delete('live');
+    // (The load reads it too: the read held is dropped.)
+    t.home.catalogChanged();
+    await flush();
+    expect(t.titles()).toEqual(['Sooner', 'First', 'Second']);
+    expect(t.at()).toBe('home · coming 2');
+    engine.held.live[0]!.resolve([]);
+    await flush();
+    expect(t.titles()).toEqual(['Sooner', 'First', 'Second']);
+  });
+
+  it("drops the details' read once Home is disposed", async () => {
+    const engine = knowing(A);
+    engine.hold.add('programme');
+    const t = await setup({ engine, reminders: [rem('s1', 1, 30, 'First')] });
+    await t.press('OK');
+    t.home.dispose();
+    engine.held.programme[0]!.resolve(null);
+    await flush();
+    expect(t.home.details!.shown.value!.status).toBe('reading');
+  });
+
+  it("asks the channels' logos for the 6 tiles in view, the shelf first; a channel with none asks nothing", async () => {
+    const items: CatalogItem[] = [];
+    const reminders: Reminder[] = [];
+    for (let n = 0; n < 8; n += 1) {
+      items.push(live('s1', 10 + n, { logo: n !== 3 }));
+      reminders.push(rem('s1', 10 + n, 10 + n, `R${n}`));
+    }
+    const t = await setup({ engine: knowing(...items), reminders });
+    await t.rest();
+    expect(t.withPosters(HOME_COMING, 0, 8)).toEqual([0, 1, 2, 4, 5]);
+    expect(t.home.poster(HOME_COMING, 0)).toBe(items[0]!.logo);
   });
 });

@@ -12,7 +12,7 @@ import { NOW_SCREEN } from '../guide/now-menu';
 import { DETAILS_SCREEN } from '../guide/programme-details';
 import { HomeScreen } from '../home/HomeScreen';
 import type { Home } from '../home/home-state';
-import { HOME_SCREEN } from '../home/home-state';
+import { HOME_DETAILS, HOME_SCREEN } from '../home/home-state';
 import type { AppI18n } from '../i18n';
 import { appI18n, loadLanguage, switchedTag } from '../i18n';
 import type { Player } from '../player/player-state';
@@ -243,8 +243,8 @@ function LiveScreen({
   if (show !== null && focus.screen === SHOW_SCREEN) return <ShowDetailsScreen details={show} i18n={i18n} binding={binding} focus={focus} clock={live.clock.value} />;
   // The search (step 28a) paints instead of the live screen; the player and the details open over it.
   if (search !== null && focus.screen === SEARCH_SCREEN) return <SearchScreen search={search} i18n={i18n} binding={binding} focus={focus} />;
-  // Home (step 28b1) paints instead of the live screen; the details open over it.
-  if (shelves !== null && focus.screen === HOME_SCREEN) return <HomeScreen home={shelves} i18n={i18n} binding={binding} focus={focus} clock={live.clock.value} />;
+  // Home (step 28b1) paints instead of the live screen; the details open over it, and a programme's (step 68e2) in it.
+  if (shelves !== null && (focus.screen === HOME_SCREEN || focus.screen === HOME_DETAILS)) return <HomeScreen home={shelves} i18n={i18n} binding={binding} focus={focus} clock={live.clock.value} />;
   const status = live.status.value;
   const entries = live.rail.value;
   const shown = live.category.value;

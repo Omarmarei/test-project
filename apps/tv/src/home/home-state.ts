@@ -2,20 +2,26 @@ import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
 import type { CatalogItem, ContentKey, DeviceTier } from '@lablo/core';
 import type { KeyItemsRequest, LastChannel, LoadedProfile, RecentItem, RecentRequest } from '@lablo/data';
+import type { Reminder } from '@lablo/data/client';
 import type { Focus, Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import { LAYOUT, SCREEN, fits } from '@lablo/ui';
+import type { Details, DetailsEngine, DetailsReminders } from '../guide/programme-details';
+import { createDetails } from '../guide/programme-details';
 import type { Timers } from '../live/live-state';
 import { KEY_BATCH, LIVE } from '../live/live-state';
 import type { MovieShares } from '../movies/movie-progress';
 import { CONTINUE_MAX } from '../movies/movies-state';
 import { POSTER_TIERS, PosterLoader } from '../movies/posters';
 import { storedSources } from '../onboarding/engine-loader';
+import type { ArchiveProgramme } from '../player/catchup';
+import { canWatchFromStart } from '../player/catchup';
 
 /**
  * Home (RELAY step 28b1, architecture.md §1.2 "Built in step 28b1"): shelves of poster tiles,
  * pushed on the live navigator by the header's "Home" and painted instead of the live screen.
  * The app still opens on the live screen.
  *
+ *   coming    ("Coming up for you": the reminders not ended, soonest first; step 68e2)
  *   continue  ("Continue watching": movies and shows left part way, newest first)
  *   channels  ("Recent channels": the channels played last, newest first; step 28b2)
  *   movies    ("Recently added movies": the newest movies across the sources)
@@ -33,6 +39,14 @@ import { storedSources } from '../onboarding/engine-loader';
  *   38b: never a locked one while the session is locked). OK plays one from its group on the live
  *   list (`play`: `Live.playKept`), the player over Home; Back from it returns to Home, where
  *   the channel now leads the shelf, the focus on it.
+ * - **Coming up for you** (step 68e2): main's reminders (`coming.list`) not ended at the read's
+ *   minute, in their order (start, then key), each whose channel the query worker gives (one
+ *   `itemsByKey` for their keys: gone or locked now, left out), as landscape channel tiles. OK opens
+ *   the guide's details over Home under their own id (`HOME_DETAILS`), the buttons by the clock at
+ *   OK: "Remind me" for one to come, "Watch live" and "Start over" on air, no "Guide channel";
+ *   Watch and Start over go to `coming.watch` once the dialog has closed (the player over Home).
+ *   Read again alone whenever main's list changes while Home shows a shelf or none (also under the
+ *   dialog or the player: an alert's minute, "Reminder set", "Remind me of all"'s adds).
  * - **Keys:** LEFT/RIGHT along a shelf (mirrored in Arabic), UP/DOWN between the shelves shown,
  *   each keeping its place; UP from the first shelf goes nowhere. OK on a tile: `select` (a
  *   movie's details, a show's details, as on their own screens); Back from them returns to the
@@ -51,17 +65,20 @@ import { storedSources } from '../onboarding/engine-loader';
  */
 
 export const HOME_SCREEN = 'home';
+export const HOME_COMING = 'coming';
 export const HOME_CONTINUE = 'continue';
 export const HOME_CHANNELS = 'channels';
 export const HOME_MOVIES = 'movies';
 export const HOME_SERIES = 'series';
 export const HOME_RETRY = 'retry';
+/** A programme's details over Home (step 68e2): the guide's dialog under its own id (the guide paints for `programme`). */
+export const HOME_DETAILS = 'home-programme';
 
 /** A shelf: its zone's id. */
-export type ShelfId = typeof HOME_CONTINUE | typeof HOME_CHANNELS | typeof HOME_MOVIES | typeof HOME_SERIES;
+export type ShelfId = typeof HOME_COMING | typeof HOME_CONTINUE | typeof HOME_CHANNELS | typeof HOME_MOVIES | typeof HOME_SERIES;
 
-/** The shelves, top to bottom. */
-export const SHELF_ORDER: readonly ShelfId[] = [HOME_CONTINUE, HOME_CHANNELS, HOME_MOVIES, HOME_SERIES];
+/** The shelves, top to bottom ("Coming up for you" first: it runs out of time). */
+export const SHELF_ORDER: readonly ShelfId[] = [HOME_COMING, HOME_CONTINUE, HOME_CHANNELS, HOME_MOVIES, HOME_SERIES];
 
 /** A shelf lists this many tiles at most ("Continue watching": `CONTINUE_MAX`, the same 20). */
 export const HOME_SHELF_MAX = 20;
@@ -93,15 +110,17 @@ export const HOME_TILES = fits(LIVE.width, LAYOUT.posterWidth, HOME.tileGap);
 /** "Recent channels"' tiles in view at once (landscape channel tiles, step 28b2). */
 export const CHANNEL_TILES = fits(LIVE.width, LAYOUT.tileWidth, HOME.tileGap);
 
-/** Shelf `id`'s tiles in view at once. */
+/** Shelf `id`'s tiles in view at once ("Recent channels" and "Coming up for you" have channel tiles). */
 export function tilesInView(id: ShelfId): number {
-  return id === HOME_CHANNELS ? CHANNEL_TILES : HOME_TILES;
+  return id === HOME_CHANNELS || id === HOME_COMING ? CHANNEL_TILES : HOME_TILES;
 }
+
+const MINUTE_MS = 60_000;
 
 export type HomeStatus = 'loading' | 'ready' | 'empty' | 'failed';
 
-/** What Home needs from the data engine (a `DataEngine` fits; tests pass a fake). */
-export interface HomeEngine {
+/** What Home needs from the data engine (a `DataEngine` fits; tests pass a fake): a programme's details read it. */
+export interface HomeEngine extends DetailsEngine {
   profile(): Promise<LoadedProfile | null>;
   /** The newest items of one kind across the sources, newest first (step 26e). */
   recent(req: RecentRequest): Promise<RecentItem[]>;
@@ -124,6 +143,30 @@ export interface HomeOptions {
   readonly channels?: { recent(): readonly LastChannel[] };
   /** OK on a channel's tile (step 28b2): it plays from its group on the live list. */
   readonly play?: (channel: LastChannel) => void;
+  /** "Coming up for you" (step 68e2): main's reminders, and what a programme's details do. Absent: no such shelf. */
+  readonly coming?: HomeComing;
+  /** The wall clock (ms): the reminders not ended, and the details' buttons. Default `Date.now`. */
+  readonly clock?: () => number;
+}
+
+/** What "Coming up for you" needs from main (step 68e2). */
+export interface HomeComing {
+  /** Main's reminders (not ended as last read or changed), by start then key. */
+  readonly list: ReadonlySignal<readonly Reminder[]>;
+  /** "Remind me" and "Reminder set" in the details. */
+  readonly reminders: DetailsReminders;
+  /**
+   * "Watch the channel" and "Watch live" (`programme` null), or "Start over" (that programme from
+   * the channel's archive): channel `key` from its group, the player over Home. Nothing plays when
+   * it is gone, or locked now.
+   */
+  watch(key: ContentKey, programme: ArchiveProgramme | null): void;
+}
+
+/** A tile of "Coming up for you": the reminder and its channel as the query worker gives it. */
+export interface ComingProgramme {
+  readonly reminder: Reminder;
+  readonly channel: CatalogItem;
 }
 
 export interface Home {
@@ -138,8 +181,12 @@ export interface Home {
   readonly version: ReadonlySignal<number>;
   /** Reads in flight, a rest not over yet, and posters downloading. */
   readonly pending: ReadonlySignal<number>;
-  /** Tile `index` of `shelf` (`null`: none). */
+  /** Tile `index` of `shelf` (`null`: none); on "Coming up for you", the programme's channel. */
   item(shelf: ShelfId, index: number): CatalogItem | null;
+  /** The reminder of "Coming up for you"'s tile `index` (`null`: none). */
+  programme(index: number): Reminder | null;
+  /** A programme's details over Home (step 68e2; `null` without `coming`). */
+  readonly details: Details | null;
   /** The poster tile `index` of `shelf` draws (`undefined`: none, its title on the tile's background). */
   poster(shelf: ShelfId, index: number): string | undefined;
   /**
@@ -193,24 +240,25 @@ function retryZone(count: number): ZoneSpec {
   return { kind: 'list', id: HOME_RETRY, axis: 'horizontal', count };
 }
 
-/** Every shelf's items: what a read gives ("Recent channels": the channels as kept). */
-type Lists = Record<Exclude<ShelfId, typeof HOME_CHANNELS>, CatalogItem[]> & { channels: LastChannel[] };
+/** Every shelf's items: what a read gives ("Recent channels": the channels as kept; "Coming up for you": the programmes). */
+type Lists = Record<Exclude<ShelfId, typeof HOME_CHANNELS | typeof HOME_COMING>, CatalogItem[]> & { channels: LastChannel[]; coming: ComingProgramme[] };
 
 function noLists(): Lists {
-  return { continue: [], channels: [], movies: [], series: [] };
+  return { coming: [], continue: [], channels: [], movies: [], series: [] };
 }
 
-/** The focused tile before a shelf changed: its shelf, its place and its item's key. */
+/** The focused tile before a shelf changed: its shelf, its place and what it shows (`tileId`). */
 interface Kept {
   readonly zone: ShelfId;
   readonly index: number;
-  readonly key: ContentKey;
+  readonly id: string;
 }
 
 export function createHome(options: HomeOptions): Home {
   const { nav, engine } = options;
   const timers = options.timers ?? defaultTimers;
   const tier = (): DeviceTier => options.tier?.() ?? 'full';
+  const clock = options.clock ?? Date.now;
 
   const screen = signal<Screen | null>(null);
   const status = signal<HomeStatus>('loading');
@@ -230,6 +278,10 @@ export function createHome(options: HomeOptions): Home {
   let sourceIds: string[] = [];
   /** The channels played last as "Recent channels" was last read from them (`null`: never). */
   let channelsRead: readonly LastChannel[] | null = null;
+  /** Main's reminders as "Coming up for you" was last read from them (`null`: never). */
+  let comingRead: readonly Reminder[] | null = null;
+  /** Bumps on each read of "Coming up for you" alone (and with each load): answers from before are dropped. */
+  let comingSeq = 0;
   let lists: Lists = noLists();
   let requests = 0;
   let restTimer: unknown = null;
@@ -255,7 +307,15 @@ export function createHome(options: HomeOptions): Home {
     return running;
   }
 
-  const itemAt = (shelf: ShelfId, i: number): CatalogItem | null => (shelf === HOME_CHANNELS ? (lists.channels[i]?.item ?? null) : (lists[shelf][i] ?? null));
+  const itemAt = (shelf: ShelfId, i: number): CatalogItem | null =>
+    shelf === HOME_CHANNELS ? (lists.channels[i]?.item ?? null) : shelf === HOME_COMING ? (lists.coming[i]?.channel ?? null) : (lists[shelf][i] ?? null);
+
+  /** What tile `i` of `shelf` shows: its item's key; on "Coming up for you", its programme (a channel can have several). */
+  const tileId = (shelf: ShelfId, i: number): string => {
+    if (shelf !== HOME_COMING) return itemAt(shelf, i)!.key;
+    const { reminder } = lists.coming[i]!;
+    return `${reminder.start} ${reminder.key}`;
+  };
 
   /**
    * Moves `top` as little as it can to show the focused shelf, within the shelves shown (none
@@ -307,7 +367,7 @@ export function createHome(options: HomeOptions): Home {
   const keep = (shown: Screen): Kept => {
     const zone = shown.active as ShelfId;
     const index = shown.position(zone).index;
-    return { zone, index, key: itemAt(zone, index)!.key };
+    return { zone, index, id: tileId(zone, index) };
   };
 
   /**
@@ -326,7 +386,7 @@ export function createHome(options: HomeOptions): Home {
     status.value = order.length === 0 ? 'empty' : 'ready';
     if (kept !== null && next[kept.zone].length > 0) {
       let place = kept.index;
-      for (let i = 0; i < next[kept.zone].length; i += 1) if (itemAt(kept.zone, i)!.key === kept.key) place = i;
+      for (let i = 0; i < next[kept.zone].length; i += 1) if (tileId(kept.zone, i) === kept.id) place = i;
       shown.focus(kept.zone, place);
     } else if (order.length > 0) {
       // A first read, or the focused shelf gone: the first shelf's first tile.
@@ -381,6 +441,39 @@ export function createHome(options: HomeOptions): Home {
     });
   };
 
+  /**
+   * "Coming up for you" (step 68e2): main's reminders not ended now, each whose channel the query
+   * worker gives from sources `ids` (one call for their keys: a channel gone, or locked while the
+   * session is locked, is left out), at most `HOME_SHELF_MAX` (none without `coming`).
+   */
+  const readComing = (ids: readonly string[]): Promise<ComingProgramme[]> => {
+    const coming = options.coming;
+    if (coming === undefined) return Promise.resolve([]);
+    const all = coming.list.peek();
+    comingRead = all;
+    const now = clock();
+    const ahead: Reminder[] = [];
+    const keys: ContentKey[] = [];
+    // (At most `MAX_REMINDERS` reminders, so their keys fit one call: `KEY_BATCH`.)
+    for (let i = 0; i < all.length; i += 1) {
+      const reminder = all[i]!;
+      if (reminder.end * MINUTE_MS <= now) continue;
+      ahead.push(reminder);
+      if (keys.indexOf(reminder.key) === -1) keys.push(reminder.key);
+    }
+    if (keys.length === 0) return Promise.resolve([]);
+    return engine.itemsByKey({ keys, kind: 'live', sources: ids.slice(), limit: keys.length }).then((found) => {
+      const given = new Map<ContentKey, CatalogItem>();
+      for (let i = 0; i < found.length; i += 1) given.set(found[i]!.key, found[i]!);
+      const out: ComingProgramme[] = [];
+      for (let i = 0; i < ahead.length && out.length < HOME_SHELF_MAX; i += 1) {
+        const channel = given.get(ahead[i]!.key);
+        if (channel !== undefined) out.push({ reminder: ahead[i]!, channel });
+      }
+      return out;
+    });
+  };
+
   /** The stored sources, then every shelf. */
   const readShelves = async (): Promise<{ ids: string[]; lists: Lists }> => {
     const records = storedSources(await engine.profile());
@@ -391,15 +484,17 @@ export function createHome(options: HomeOptions): Home {
       engine.recent({ sources: ids, kind: 'movie', limit: HOME_SHELF_MAX }),
       engine.recent({ sources: ids, kind: 'series', limit: HOME_SHELF_MAX }),
       readChannels(ids),
+      readComing(ids),
     ] as const);
-    return { ids, lists: { continue: read[0], channels: read[3], movies: items(read[1]), series: items(read[2]) } };
+    return { ids, lists: { coming: read[4], continue: read[0], channels: read[3], movies: items(read[1]), series: items(read[2]) } };
   };
 
   /** Reads every shelf. `kept`: a catalog swap's focused tile; without it, the loading screen first. */
   const load = (kept?: Kept): void => {
     seq += 1;
-    // (A read of "Continue watching" alone still out is dropped: this load reads it too.)
+    // (A read of "Continue watching" or "Coming up for you" alone still out is dropped: this load reads them too.)
     continueSeq += 1;
+    comingSeq += 1;
     const mine = seq;
     if (kept === undefined) {
       status.value = 'loading';
@@ -411,6 +506,8 @@ export function createHome(options: HomeOptions): Home {
         if (disposed || mine !== seq || shown === null) return;
         sourceIds = read.ids;
         apply(shown, read.lists, kept ?? null);
+        // Main's reminders changed while it read: "Coming up for you" again.
+        refreshComing();
       },
       (error: unknown) => {
         const shown = screen.value;
@@ -437,7 +534,7 @@ export function createHome(options: HomeOptions): Home {
         // (A load since bumped the number.)
         const shown = screen.value;
         if (disposed || mine !== continueSeq || shown === null) return;
-        apply(shown, { continue: found, channels: lists.channels, movies: lists.movies, series: lists.series }, keep(shown));
+        apply(shown, { coming: lists.coming, continue: found, channels: lists.channels, movies: lists.movies, series: lists.series }, keep(shown));
       },
       // (The next opening reads it again.)
       (error: unknown) => console.warn('"Continue watching" could not be read', error),
@@ -453,10 +550,63 @@ export function createHome(options: HomeOptions): Home {
       (channels) => {
         // (A load since reads them too.)
         if (disposed || mine !== seq || screen.value !== shown) return;
-        apply(shown, { continue: lists.continue, channels, movies: lists.movies, series: lists.series }, keep(shown));
+        apply(shown, { coming: lists.coming, continue: lists.continue, channels, movies: lists.movies, series: lists.series }, keep(shown));
       },
       (error: unknown) => console.warn('"Recent channels" could not be read', error),
     );
+  };
+
+  /**
+   * Reads "Coming up for you" again when main's reminders changed since its last read, while Home
+   * shows its shelves or none (also under the details or the player). Loading or failed: the load
+   * reads them.
+   */
+  function refreshComing(): void {
+    const coming = options.coming;
+    const shown = screen.value;
+    const state = status.value;
+    if (coming === undefined || shown === null || (state !== 'ready' && state !== 'empty') || coming.list.peek() === comingRead) return;
+    comingSeq += 1;
+    const mine = comingSeq;
+    track(readComing(sourceIds)).then(
+      (found) => {
+        // (A load or a newer read since bumped the number.)
+        if (disposed || mine !== comingSeq || screen.value !== shown) return;
+        apply(shown, { coming: found, continue: lists.continue, channels: lists.channels, movies: lists.movies, series: lists.series }, status.value === 'ready' ? keep(shown) : null);
+      },
+      (error: unknown) => console.warn('"Coming up for you" could not be read', error),
+    );
+  }
+
+  /** A programme's details over Home (step 68e2): the guide's dialog under its own id, with no "Guide channel". */
+  const details =
+    options.coming === undefined
+      ? null
+      : createDetails({
+          nav,
+          id: HOME_DETAILS,
+          engine,
+          track: (request) => track(request()),
+          reminders: options.coming.reminders,
+          watch: (target) => options.coming!.watch(target.key, null),
+          fromStart: (target) => options.coming!.watch(target.key, { start: target.start, end: target.end, title: target.title }),
+        });
+
+  /** OK on "Coming up for you"'s tile `at`: its details, the buttons by the clock now. */
+  const openProgramme = (at: number): void => {
+    const { reminder, channel } = lists.coming[at]!;
+    const now = clock();
+    const coming = reminder.start * MINUTE_MS > now;
+    details!.open({
+      key: reminder.key,
+      channel: { name: channel.name },
+      start: reminder.start,
+      end: reminder.end,
+      title: reminder.title,
+      archive: canWatchFromStart({ item: channel }, reminder, now),
+      coming,
+      onAir: !coming && reminder.end * MINUTE_MS > now,
+    });
   };
 
   const close = (): void => {
@@ -479,6 +629,7 @@ export function createHome(options: HomeOptions): Home {
   /** OK on a tile (one is always there: the navigator selects only an item) or on "Try again". */
   const onSelect = (focus: Focus): void => {
     if (focus.zone === HOME_RETRY) load();
+    else if (focus.zone === HOME_COMING) openProgramme(focus.index);
     else if (focus.zone === HOME_CHANNELS) options.play?.(lists.channels[focus.index]!);
     else options.select?.(itemAt(focus.zone as ShelfId, focus.index)!);
   };
@@ -495,6 +646,8 @@ export function createHome(options: HomeOptions): Home {
     refreshContinued();
     refreshChannels(shown);
   });
+  // Main's reminders changed (an alert's minute, "Reminder set", "Remind me of all"): "Coming up for you" again.
+  const stopComing = options.coming === undefined ? null : options.coming.list.subscribe(refreshComing);
 
   return {
     screen,
@@ -504,6 +657,10 @@ export function createHome(options: HomeOptions): Home {
     version,
     pending,
     item: itemAt,
+    programme(i: number): Reminder | null {
+      return lists.coming[i]?.reminder ?? null;
+    },
+    details,
     poster(shelf: ShelfId, i: number): string | undefined {
       const item = itemAt(shelf, i);
       return item === null ? undefined : posters.src(item.logo);
@@ -548,6 +705,8 @@ export function createHome(options: HomeOptions): Home {
       disposed = true;
       stopRest();
       stopFollowing();
+      stopComing?.();
+      details?.dispose();
       lists = noLists();
       posters.clear();
       syncPending();

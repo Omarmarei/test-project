@@ -2,10 +2,13 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
+import { xtreamKey } from '@lablo/core';
+import { programmes } from '../apps/mock-provider/src/epg';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
-import { catalog } from './live-rows';
+import { catalog, guideOf, ordered } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 
 /**
@@ -26,6 +29,14 @@ import { RemoteDriver } from './remote-driver';
  * every channel. Home lists both, the newest first, as landscape channel tiles; OK on Lablo Kids
  * Test plays it from "Kids"; Back returns to Home with it first, the focus on it; Back closes Home,
  * the live list on "Kids". A relaunch (the profile's version 7) keeps the list.
+ *
+ * "Coming up for you" (step 68e2): three reminders written into the profile for 101's programmes
+ * (two later today, unless midnight comes between, and one a day on). Home leads with them,
+ * soonest first, as channel tiles: the logo whole over the title and "Today" with the time (or the
+ * weekday). OK on the first: the guide's details over Home, "Reminder set" focused and no "Guide
+ * channel"; OK turns it to "Remind me", and the profile and the shelf lose it while the dialog
+ * stays; Back lands on the tile in its place. "Watch the channel" on it plays 101, the player over
+ * Home; Back returns to Home.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const SAFE = { left: 96, top: 54, right: 1824, bottom: 1026 };
@@ -46,6 +57,10 @@ const SAYS = {
     series: 'Recently updated series',
     shows: ['مسلسل الاختبار', 'Lablo Test Series'],
     resume: 'Resume from 0:40',
+    coming: 'Coming up for you',
+    today: 'Today',
+    remind: 'Remind me',
+    reminded: 'Reminder set',
   },
   ar: {
     home: 'الرئيسية',
@@ -57,6 +72,10 @@ const SAYS = {
     series: 'مسلسلات حُدّثت مؤخرًا',
     shows: ['مسلسل الاختبار', 'Lablo Test Series'],
     resume: 'استئناف من 0:40',
+    coming: 'برامج قادمة لك',
+    today: 'اليوم',
+    remind: 'ذكّرني',
+    reminded: 'تم ضبط التذكير',
   },
 } as const;
 
@@ -347,6 +366,151 @@ test.describe('Home by keys (RELAY step 28b1)', () => {
       await settled(home);
       shown = await drawn(page);
       expect(shown.shelves[0]!.tiles).toEqual(['Lablo Kids Test', 'Lablo Test 2 Clock']);
+      // (The mock's streams never play.)
+      expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
+    });
+  }
+});
+
+/** The catch-up channel whose programmes "Coming up for you" (step 68e2) shows: 101, the panel's first. */
+const CHANNEL = ordered[0]!;
+const MINUTE = 60_000;
+
+/** 101's programmes starting at `from` (ms) or later, `n` of them, in minutes. */
+function startingFrom(from: number, n: number): { start: number; end: number; title: string }[] {
+  return programmes(guideOf(CHANNEL)!, from, from + 24 * 60 * MINUTE)
+    .filter((p) => p.start >= from)
+    .slice(0, n)
+    .map((p) => ({ start: p.start / MINUTE, end: p.stop / MINUTE, title: p.title }));
+}
+
+/** The reminders the stored profile holds: each one's start (minutes). */
+function storedStarts(page: Page): Promise<number[]> {
+  return page.evaluate(
+    () =>
+      new Promise<number[]>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const req = db.transaction('profile').objectStore('profile').get('current');
+          req.onsuccess = () => {
+            db.close();
+            const list = (req.result as { doc?: { reminders?: { start: number }[] } } | undefined)?.doc?.reminders ?? [];
+            resolve(list.map((r) => r.start));
+          };
+          req.onerror = () => reject(req.error);
+        };
+      }),
+  );
+}
+
+/** "Coming up for you"'s tiles as drawn: the title, the line under it, the channel's name at the top (when no logo shows). */
+function comingTiles(page: Page) {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll('[data-testid^="home-coming-"].z-tile')).map((tile) => ({
+      title: tile.querySelector('.z-tile__title')?.textContent ?? '',
+      line: tile.querySelector('.z-tile__subtitle')?.textContent ?? '',
+      channel: tile.querySelector('.home__programme-channel')?.textContent ?? null,
+      logo: tile.querySelector('.z-tile__image') !== null,
+    })),
+  );
+}
+
+test.describe('"Coming up for you" (RELAY step 68e2)', () => {
+  for (const [locale, language] of [
+    ['en-US', 'en'],
+    ['ar-SA', 'ar'],
+  ] as const) {
+    test(`main's reminders lead Home, soonest first; OK opens their details over Home: "Reminder set" takes one out, "Watch the channel" plays it, Back returns to Home (${locale})`, async ({ page }) => {
+      test.setTimeout(150_000);
+      const errors = trackErrors(page);
+      const says = SAYS[language];
+      const forward = language === 'ar' ? 'LEFT' : 'RIGHT';
+      // The channels' logos: a wide one (the mock's are 1x1), to see it whole above the caption.
+      await page.route('**/images/channel-*.png', (route) =>
+        route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="400" height="100" fill="#d8dee6"/><rect x="12" y="12" width="76" height="76" fill="#2a9d8f"/></svg>' }),
+      );
+      const remote = new RemoteDriver(page);
+      const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+      await settled(live);
+      // 101's next two programmes starting ten minutes on at least (no alert comes during the test), and one a day on.
+      const now = Date.now();
+      const [first, second] = startingFrom(now + 10 * MINUTE, 2);
+      const [later] = startingFrom(now + 26 * 60 * MINUTE, 1);
+      const key = xtreamKey('s1', 'live', CHANNEL.id);
+      const reminders = [first!, second!, later!].map((p) => ({ key, start: p.start, end: p.end, title: p.title }));
+      await restartWith(page, { reminders }, `/?locale=${locale}`);
+      await expect(live).toHaveAttribute('data-status', 'ready');
+      await settled(live);
+      const home = page.getByTestId('home-screen');
+      const dialog = page.getByTestId('programme');
+
+      // Home: "Coming up for you" first, the soonest first, the focus on it.
+      await remote.press('UP');
+      await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '')).toMatch(/^live\/header\/\d+$/);
+      const at = Number((await page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '')).split('/')[2]);
+      for (let i = at + 1; i <= 3; i += 1) await remote.go(forward, `live/header/${i}`);
+      await remote.go('OK', 'home/coming/0');
+      await settled(home);
+      await expect(home).toHaveAttribute('data-shelves', /^coming /);
+      const shown = await drawn(page);
+      expect(shown.shelves[0]!.title).toBe(says.coming);
+      expect(shown).toMatchObject({ scroll: [1920, 1080], outside: [], cut: [] });
+      // The shelf as tall as "Recent channels": the next shelf's title 204 + 32 px under its own.
+      expect(shown.tops[0]).toEqual([134, 190]);
+      expect(shown.tops[1]![0]).toBe(370);
+      const tiles = await comingTiles(page);
+      expect(tiles.map((t) => t.title)).toEqual([first!.title, second!.title, later!.title]);
+      const today = (start: number): boolean => new Date(start * MINUTE).toDateString() === new Date(now).toDateString();
+      for (const [i, p] of [first!, second!, later!].entries()) {
+        const line = tiles[i]!.line.replace(MARKS, '');
+        // "Today" and its time, or the weekday: our words, never cut.
+        if (today(p.start)) expect(line.startsWith(`${says.today} `)).toBe(true);
+        else expect(line).not.toContain(says.today);
+        expect(line).toMatch(/\d{1,2}:\d{2}/);
+      }
+      // The logo whole above the two-line caption: no name over it.
+      expect(tiles[0]).toMatchObject({ logo: true, channel: null });
+      const box = (await page.getByTestId('home-coming-0').boundingBox())!;
+      expect([box.width, box.height]).toEqual([264, 148]);
+      const second0 = (await page.getByTestId('home-coming-1').boundingBox())!;
+      if (language === 'ar') expect(second0.x).toBeLessThan(box.x);
+      else expect(second0.x).toBeGreaterThan(box.x);
+      const logo = await page.getByTestId('home-coming-0').locator('.z-tile__image').evaluate((img) => {
+        const style = getComputedStyle(img);
+        return [(img as HTMLImageElement).naturalWidth, style.objectFit, style.paddingTop, style.paddingBottom];
+      });
+      expect(logo).toEqual([400, 'contain', '12px', '78px']);
+      await page.screenshot({ path: path.join(SHOTS, `home-coming-${locale}.png`), animations: 'disabled' });
+
+      // OK on the first: the guide's details over Home, "Reminder set" focused, no "Guide channel".
+      await remote.go('OK', 'home-programme/actions/0');
+      await expect(dialog).toBeVisible();
+      await expect(page.getByTestId('programme-remind')).toHaveText(says.reminded);
+      await expect(page.getByTestId('programme-watch')).toBeVisible();
+      await expect(page.getByTestId('programme-map')).toHaveCount(0);
+      await expect(home).toBeVisible();
+      // OK: "Remind me"; the profile and the shelf lose it, the dialog stays.
+      await remote.press('OK');
+      await expect(page.getByTestId('programme-remind')).toHaveText(says.remind);
+      await expect.poll(() => storedStarts(page)).toEqual([second!.start, later!.start]);
+      await expect.poll(async () => (await comingTiles(page)).map((t) => t.title)).toEqual([second!.title, later!.title]);
+      await remote.expectFocus('home-programme/actions/0');
+      // Back: on the tile in its place.
+      await remote.go('BACK', 'home/coming/0');
+      await expect(dialog).toHaveCount(0);
+
+      // "Watch the channel" on the next: 101 plays, the player over Home; Back returns to Home.
+      await remote.go('OK', 'home-programme/actions/0');
+      await remote.go(forward, 'home-programme/actions/1');
+      await remote.go('OK', 'player/actions/0');
+      await expect(page.getByTestId('player-name')).toHaveText(CHANNEL.name);
+      await remote.go('BACK', 'home/coming/0');
+      await settled(home);
+      expect((await comingTiles(page)).map((t) => t.title)).toEqual([second!.title, later!.title]);
+      // Back closes Home onto "Home".
+      await remote.go('BACK', 'live/header/3');
       // (The mock's streams never play.)
       expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
     });
