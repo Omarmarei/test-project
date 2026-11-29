@@ -31,25 +31,37 @@ import type { GuideChannel, Navigator } from '@lablo/ui';
  *   it out ("Reminder set" once it has one); the dialog stays open, its focus kept. An add
  *   refused at the cap (`MAX_REMINDERS`) says so in the dialog (`full`) until an OK goes through
  *   or the dialog closes.
+ * - **Over "My teams"** (step 68d2) the same dialog opens on a match, under its own screen id
+ *   (`id`), with no "Guide channel" (no `map`). A programme on air (`target.onAir`) has **Watch
+ *   live** (focused: `watch`), then **Start over** when its archive holds it from its start
+ *   (`target.archive`: `fromStart`), then "Close".
  */
 
 /** The dialog's id on the navigator, and its one zone's. */
 export const DETAILS_SCREEN = 'programme';
 export const DETAILS_ACTIONS = 'actions';
 
-/** The dialog's buttons: "Remind me", "Watch from the start", "Watch the channel", "Guide channel", "Close". */
-export type DetailsAction = 'remind' | 'archive' | 'watch' | 'map' | 'close';
+/**
+ * The dialog's buttons: "Remind me", "Watch from the start", "Watch the channel", "Guide channel",
+ * "Close"; on air (step 68d2), "Watch live" and "Start over".
+ */
+export type DetailsAction = 'remind' | 'archive' | 'watch' | 'map' | 'close' | 'live' | 'startOver';
 
 const ARCHIVE_ACTIONS: readonly DetailsAction[] = ['archive', 'watch', 'map', 'close'];
 const COMING_ACTIONS: readonly DetailsAction[] = ['remind', 'watch', 'map', 'close'];
 const PLAIN_ACTIONS: readonly DetailsAction[] = ['watch', 'map', 'close'];
+const ON_AIR_ACTIONS: readonly DetailsAction[] = ['live', 'startOver', 'close'];
+const LIVE_ACTIONS: readonly DetailsAction[] = ['live', 'close'];
 
 /**
  * The buttons in order: "Watch from the start" first for a programme in the archive, "Remind me"
- * first for one to come that can be reminded of (step 68b1).
+ * first for one to come that can be reminded of (step 68b1); "Guide channel" only when the dialog
+ * can map (`map`). On air (step 68d2): "Watch live", then "Start over" when the archive holds it.
  */
-export function detailsActions(archive: boolean, remind = false): readonly DetailsAction[] {
-  return archive ? ARCHIVE_ACTIONS : remind ? COMING_ACTIONS : PLAIN_ACTIONS;
+export function detailsActions(archive: boolean, remind = false, map = true, onAir = false): readonly DetailsAction[] {
+  if (onAir) return archive ? ON_AIR_ACTIONS : LIVE_ACTIONS;
+  const actions = archive ? ARCHIVE_ACTIONS : remind ? COMING_ACTIONS : PLAIN_ACTIONS;
+  return map ? actions : actions.filter((action) => action !== 'map');
 }
 
 /** A programme the grid shows, as the dialog opens on it. */
@@ -60,7 +72,7 @@ export interface DetailsTarget {
   readonly start: number;
   readonly end: number;
   readonly title: string;
-  /** It can be watched from the start, out of the channel's archive (step 25a). */
+  /** It can be watched from the start, out of the channel's archive (step 25a; on air, step 68d2: start over). */
   readonly archive?: boolean;
   /**
    * With `archive`, the local calendar days left before it leaves the archive (step 25c: 0, it
@@ -69,6 +81,8 @@ export interface DetailsTarget {
   readonly daysLeft?: number;
   /** It starts after now (step 68b1): "Remind me", when the dialog has reminders. */
   readonly coming?: boolean;
+  /** It is on air (step 68d2, over "My teams"): "Watch live", and "Start over" with `archive`. */
+  readonly onAir?: boolean;
 }
 
 /** What "Remind me" (step 68b1) does: main's reminders. */
@@ -97,12 +111,14 @@ export interface DetailsEngine {
 export interface DetailsOptions {
   /** The live screen's navigator: the dialog is a screen on it, over the guide. */
   readonly nav: Navigator;
+  /** The dialog's id on the navigator (step 68d2: "My teams" has its own); default `DETAILS_SCREEN`. */
+  readonly id?: string;
   readonly engine: DetailsEngine;
-  /** "Watch the channel": the dialog has closed. */
+  /** "Watch the channel", or "Watch live" (step 68d2): the dialog has closed. */
   readonly watch: (target: DetailsTarget) => void;
-  /** "Guide channel" (step 24e): the dialog has closed. */
+  /** "Guide channel" (step 24e): the dialog has closed. Absent: no such button (step 68d2). */
   readonly map?: (target: DetailsTarget) => void;
-  /** "Watch from the start" (step 25a): the dialog has closed. */
+  /** "Watch from the start" (step 25a), or "Start over" (step 68d2): the dialog has closed. */
   readonly fromStart?: (target: DetailsTarget) => void;
   /** Runs a read (the guide counts it in its `pending`). */
   readonly track?: <T>(request: () => Promise<T>) => Promise<T>;
@@ -132,7 +148,7 @@ export function createDetails(options: DetailsOptions): Details {
   /** Bumps on each close and dispose (an open always follows one, or none yet): an answer from before is dropped. */
   let seq = 0;
 
-  const actionsOf = (target: DetailsTarget): readonly DetailsAction[] => detailsActions(target.archive === true, target.coming === true && options.reminders !== undefined);
+  const actionsOf = (target: DetailsTarget): readonly DetailsAction[] => detailsActions(target.archive === true, target.coming === true && options.reminders !== undefined, options.map !== undefined, target.onAir === true);
 
   const close = (): void => {
     seq += 1;
@@ -160,7 +176,7 @@ export function createDetails(options: DetailsOptions): Details {
       shown.value = { target, status: 'reading', programme: null };
       const actions = actionsOf(target);
       nav.push({
-        id: DETAILS_SCREEN,
+        id: options.id ?? DETAILS_SCREEN,
         zones: [{ kind: 'list', id: DETAILS_ACTIONS, axis: 'horizontal', count: actions.length }],
         onIntent: (intent) => {
           if (intent !== 'BACK') return false;
@@ -175,8 +191,8 @@ export function createDetails(options: DetailsOptions): Details {
             return;
           }
           close();
-          if (action === 'archive') options.fromStart?.(target);
-          else if (action === 'watch') options.watch(target);
+          if (action === 'archive' || action === 'startOver') options.fromStart?.(target);
+          else if (action === 'watch' || action === 'live') options.watch(target);
           else if (action === 'map') options.map?.(target);
         },
       });

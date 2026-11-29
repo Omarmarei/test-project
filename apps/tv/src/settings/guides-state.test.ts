@@ -1224,6 +1224,7 @@ describe('the settings screen', () => {
       editProfile: vi.fn(() => Promise.resolve(true)),
       guideMatches: vi.fn((req: { texts: string[] }) => Promise.resolve(req.texts.map((text) => ({ text, matches: [], capped: false })))),
       itemsByKey: vi.fn(() => Promise.resolve([])),
+      programme: vi.fn(() => Promise.resolve(null)),
     };
     const reminders = { list: signal([]), remove: vi.fn(() => true) };
     const settings = createSettings({
@@ -1251,6 +1252,11 @@ describe('the settings screen', () => {
     // Disposed with the settings: it opens no more.
     settings.follows!.open();
     expect(t.at()).toBe('settings · items 5');
+    // A match's details come with main's host (step 68d2).
+    expect(settings.follows!.details).toBeNull();
+    const host = { reminders: { has: () => false, toggle: () => 'added' as const }, watch: vi.fn() };
+    const hosted = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined }, follows: { engine: follows, host } });
+    expect(hosted.follows!.details).not.toBeNull();
   });
 
   it('lists "Parental control" with the PIN pad (step 38c1) after the channels, seven rows in view and the list scrolling to its last row', async () => {
@@ -1460,7 +1466,7 @@ describe('the settings screen', () => {
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
     });
     expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'parental', 'player', 'language', 'backup', 'telemetry', 'connection', 'report', 'help', 'about']);
-    expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc']);
+    expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc']);
     // Without a backup page (step 32d2b) there is no "Backup" row, nor without a switch "Usage and crash reports" (step 33b3).
     expect(settings.backup).toBeNull();
     expect(settings.telemetry).toBeNull();

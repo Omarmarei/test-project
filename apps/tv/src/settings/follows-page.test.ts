@@ -1,5 +1,5 @@
-import type { CatalogItem } from '@lablo/core';
-import type { GuideScanRequest, KeyItemsRequest, LoadedProfile, ProfileDoc, ProfileEdit, SourceRecord } from '@lablo/data';
+import type { CatalogItem, EpgProgramme } from '@lablo/core';
+import type { GuideScanRequest, KeyItemsRequest, LoadedProfile, ProfileDoc, ProfileEdit, ProgrammeRequest, SourceRecord } from '@lablo/data';
 import { applyProfileEdit, emptyProfile } from '@lablo/data';
 import type { ProgrammeMatch } from '@lablo/data/client';
 import { MAX_FOLLOWS } from '@lablo/data/client';
@@ -10,8 +10,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GuideTextMatches } from '../data/engine';
 import { KEY_BATCH } from '../live/live-state';
 import { GROUPS_VISIBLE } from './groups-state';
-import type { FollowsEngine } from './follows-page';
-import { FOLLOW_ADD, FOLLOW_CANCEL, FOLLOW_FIELD, FOLLOW_SAVE, FOLLOW_SCREEN, FOLLOW_SCREENS, FOLLOWS_SCREEN, createFollowsPage, followRows, localDay } from './follows-page';
+import type { DetailsReminders, DetailsTarget } from '../guide/programme-details';
+import type { FollowsEngine, FollowsHost } from './follows-page';
+import { FOLLOW_ADD, FOLLOW_CANCEL, FOLLOW_DETAILS, FOLLOW_FIELD, FOLLOW_SAVE, FOLLOW_SCREEN, FOLLOW_SCREENS, FOLLOWS_SCREEN, createFollowsPage, followRows, localDay } from './follows-page';
 
 /**
  * Settings › "My teams" (RELAY step 68d1): the followed texts with their scans, the add dialog,
@@ -47,27 +48,33 @@ function item(key: string, name: string): CatalogItem {
   };
 }
 
-/** The live channels the worker gives (`x` is gone, or locked now). */
-const ITEMS: Record<string, CatalogItem> = { a: item('a', 'Alpha'), b: item('b', 'Beta'), c: item('c', 'Gamma') };
+/** The live channels the worker gives (`x` is gone, or locked now); `d` has a 7-day archive (step 68d2's "Start over"). */
+const ITEMS: Record<string, CatalogItem> = {
+  a: item('a', 'Alpha'),
+  b: item('b', 'Beta'),
+  c: item('c', 'Gamma'),
+  d: { ...item('d', 'Delta'), url: 'http://panel.test:8080/live/u/p/104.ts', catchup: { mode: 'xc', days: 7, source: null } },
+};
 const S1: SourceRecord = { id: 's1', type: 'm3u', name: 'Home', url: 'http://lists.test/a.m3u', added: 1 };
 const S2: SourceRecord = { id: 's2', type: 'm3u', name: 'Away', url: 'http://lists.test/b.m3u', added: 2 };
 
 const m = (key: string, start: number, length = 60, title = `${key}@${start}`): ProgrammeMatch => ({ key, start, end: start + length, title });
 
-type Kind = 'read' | 'edit' | 'scan' | 'keys';
+type Kind = 'read' | 'edit' | 'scan' | 'keys' | 'programme';
 
 class FakeEngine implements FollowsEngine {
   doc: ProfileDoc = { ...emptyProfile(), sources: [S1, S2] } as ProfileDoc;
   readonly edits: ProfileEdit[] = [];
   readonly scans: GuideScanRequest[] = [];
   readonly keyCalls: KeyItemsRequest[] = [];
+  readonly programmeCalls: ProgrammeRequest[] = [];
   /** Each text's matches as the engine answers them (none: no matches). */
   found: Record<string, { matches: ProgrammeMatch[]; capped?: boolean }> = {};
   fail = new Set<Kind>();
   /** The edit answers `false` without writing (the profile changed under the page). */
   refuse = false;
   hold = new Set<Kind>();
-  private readonly held: Record<Kind, Array<() => void>> = { read: [], edit: [], scan: [], keys: [] };
+  private readonly held: Record<Kind, Array<() => void>> = { read: [], edit: [], scan: [], keys: [], programme: [] };
 
   withFollows(...texts: string[]): this {
     this.doc = { ...this.doc, follows: texts.map((text) => ({ text })) } as ProfileDoc;
@@ -115,13 +122,34 @@ class FakeEngine implements FollowsEngine {
     this.keyCalls.push(req);
     return this.answer('keys', () => req.keys.filter((k) => ITEMS[k] !== undefined).map((k) => ITEMS[k]!));
   }
+
+  programme(req: ProgrammeRequest): Promise<EpgProgramme | null> {
+    this.programmeCalls.push(req);
+    return this.answer('programme', () => null);
+  }
 }
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 40; i += 1) await Promise.resolve();
 };
 
-function setup(engine = new FakeEngine()) {
+/** Main's side of a match's details (step 68d2): reminders that toggle, and Watch. */
+function fakeHost() {
+  const on: string[] = [];
+  const id = (t: DetailsTarget): string => `${t.key}@${t.start}`;
+  const toggle = vi.fn((t: DetailsTarget): 'added' | 'removed' => {
+    const at = on.indexOf(id(t));
+    if (at === -1) on.push(id(t));
+    else on.splice(at, 1);
+    return at === -1 ? 'added' : 'removed';
+  });
+  const reminders: DetailsReminders = { has: (t) => on.indexOf(id(t)) !== -1, toggle };
+  const watch = vi.fn<FollowsHost['watch']>();
+  const host: FollowsHost = { reminders, watch };
+  return { host, toggle, watch };
+}
+
+function setup(engine = new FakeEngine(), host?: FollowsHost) {
   const nav = createNavigator({
     root: { id: 'settings', zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: 14 }] },
     rootBack: 'exit-dialog',
@@ -141,7 +169,8 @@ function setup(engine = new FakeEngine()) {
     textKey: (event: KeyLike): TextKey | null => (event.key === 'Enter' ? 'done' : null),
     onSoftKeyboard: () => () => undefined,
   };
-  const page = createFollowsPage({ nav, engine, platform, find, clock: () => NOW });
+  const clock = { now: NOW };
+  const page = createFollowsPage({ nav, engine, platform, find, clock: () => clock.now, ...(host === undefined ? {} : { host }) });
   const where = (): string => {
     const f = nav.snapshot();
     return `${f.screen} · ${f.zone} ${f.index}`;
@@ -164,7 +193,7 @@ function setup(engine = new FakeEngine()) {
     await press('OK');
   };
   const count = (): number => (nav.top.zone('rows') as { count: number }).count;
-  return { nav, engine, page, find, input, where, press, ok, follow, count };
+  return { nav, engine, page, find, input, where, press, ok, follow, count, clock };
 }
 
 /** The page opened and settled on `engine`. */
@@ -661,9 +690,131 @@ describe("a text's page (step 68d1)", () => {
   });
 });
 
+describe('a match’s details (step 68d2)', () => {
+  /** Delta's on air with its archive (19:30–20:30), Gamma's on air without one (19:45–20:15), Alpha's to come (21:00). */
+  const DELTA = m('d', at(1, 19, 30), 60);
+  const GAMMA = m('c', at(1, 19, 45), 30);
+  const ALPHA = m('a', at(1, 21));
+
+  /** "Clock"'s page with its three matches (rows 1–3), and main's host. */
+  async function onPage(engine = new FakeEngine(), withHost = true) {
+    engine.withFollows('Clock').found = { Clock: { matches: [DELTA, GAMMA, ALPHA] } };
+    const h = fakeHost();
+    const t = setup(engine, withHost ? h.host : undefined);
+    t.page.open();
+    await flush();
+    await t.ok(1);
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 1`);
+    return { ...t, ...h };
+  }
+  const shownTarget = (t: { page: ReturnType<typeof createFollowsPage> }): DetailsTarget | undefined => t.page.details?.shown.value?.target;
+
+  it('opens the guide’s details over the page for a match to come: "Remind me" (focused), "Watch the channel", "Close"', async () => {
+    const engine = new FakeEngine();
+    engine.hold.add('programme');
+    const t = await onPage(engine);
+    expect(t.page.textScreen.value?.id).toBe(FOLLOW_SCREEN);
+    await t.ok(3);
+    expect(t.where()).toBe(`${FOLLOW_DETAILS} · actions 0`);
+    const target = { key: 'a', channel: { name: 'Alpha' }, start: ALPHA.start, end: ALPHA.end, title: ALPHA.title, archive: false, coming: true, onAir: false };
+    expect(t.page.details!.shown.value).toEqual({ target, status: 'reading', programme: null });
+    expect(t.page.details!.actions(target)).toEqual(['remind', 'watch', 'close']);
+    // Its programme's read, counted until it answers.
+    expect(t.engine.programmeCalls).toEqual([{ key: 'a', start: ALPHA.start }]);
+    expect(t.page.pending.value).toBe(1);
+    t.engine.release('programme');
+    await flush();
+    expect(t.page.pending.value).toBe(0);
+    expect(t.page.details!.shown.value?.status).toBe('read');
+    // "Remind me": main's reminders; the dialog stays.
+    await t.press('OK');
+    expect(t.toggle).toHaveBeenCalledWith(target);
+    expect(t.page.details!.reminded()).toBe(true);
+    expect(t.where()).toBe(`${FOLLOW_DETAILS} · actions 0`);
+    // "Watch the channel": the host once the dialog has closed, the text's page under it.
+    await t.press('RIGHT', 'OK');
+    expect(t.watch).toHaveBeenCalledWith('a', null);
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 3`);
+    // "Close", and Back, close it on the match.
+    await t.press('OK', 'RIGHT', 'RIGHT', 'OK');
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 3`);
+    await t.press('OK', 'BACK');
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 3`);
+    expect(t.watch).toHaveBeenCalledTimes(1);
+    expect(t.page.textScreen.value?.id).toBe(FOLLOW_SCREEN);
+  });
+
+  it('gives a match on air "Watch live", and "Start over" when its channel’s archive holds it', async () => {
+    const t = await onPage();
+    // Delta's archive holds it.
+    await t.press('OK');
+    expect(shownTarget(t)).toEqual({ key: 'd', channel: { name: 'Delta' }, start: DELTA.start, end: DELTA.end, title: DELTA.title, archive: true, coming: false, onAir: true });
+    expect(t.page.details!.actions(shownTarget(t)!)).toEqual(['live', 'startOver', 'close']);
+    await t.press('OK');
+    expect(t.watch).toHaveBeenLastCalledWith('d', null);
+    await t.press('OK', 'RIGHT', 'OK');
+    expect(t.watch).toHaveBeenLastCalledWith('d', { start: DELTA.start, end: DELTA.end, title: DELTA.title });
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 1`);
+    // Gamma's channel has no archive: "Watch live" and "Close".
+    await t.ok(2);
+    expect(shownTarget(t)).toMatchObject({ key: 'c', archive: false, coming: false, onAir: true });
+    expect(t.page.details!.actions(shownTarget(t)!)).toEqual(['live', 'close']);
+    await t.press('BACK');
+    // At its very start a programme is on air (its archive holds nothing yet).
+    t.clock.now = ALPHA.start * MINUTE;
+    await t.ok(3);
+    expect(shownTarget(t)).toMatchObject({ key: 'a', archive: false, coming: false, onAir: true });
+    expect(t.toggle).not.toHaveBeenCalled();
+  });
+
+  it('gives a match that ended while the page showed the guide’s past programme’s buttons', async () => {
+    const t = await onPage();
+    // At its very end Delta's programme is over: from its archive.
+    t.clock.now = DELTA.end * MINUTE;
+    await t.press('OK');
+    expect(shownTarget(t)).toMatchObject({ key: 'd', archive: true, coming: false, onAir: false });
+    expect(t.page.details!.actions(shownTarget(t)!)).toEqual(['archive', 'watch', 'close']);
+    await t.press('OK');
+    expect(t.watch).toHaveBeenLastCalledWith('d', { start: DELTA.start, end: DELTA.end, title: DELTA.title });
+    // Gamma's, over and no archive.
+    await t.ok(2);
+    expect(t.page.details!.actions(shownTarget(t)!)).toEqual(['watch', 'close']);
+  });
+
+  it('does nothing without main’s host, or while "Stop following" is out', async () => {
+    const bare = await onPage(new FakeEngine(), false);
+    expect(bare.page.details).toBeNull();
+    await bare.press('OK');
+    expect(bare.where()).toBe(`${FOLLOW_SCREEN} · rows 1`);
+    const engine = new FakeEngine();
+    const t = await onPage(engine);
+    engine.hold.add('edit');
+    await t.ok(0);
+    await t.ok(1);
+    expect(t.where()).toBe(`${FOLLOW_SCREEN} · rows 1`);
+    expect(t.page.details!.shown.value).toBeNull();
+    engine.release('edit');
+    await flush();
+    expect(t.where()).toBe(`${FOLLOWS_SCREEN} · rows 0`);
+    expect(t.page.textScreen.value).toBeNull();
+  });
+
+  it('drops its read once the page is disposed', async () => {
+    const engine = new FakeEngine();
+    engine.hold.add('programme');
+    const t = await onPage(engine);
+    await t.press('OK');
+    t.page.dispose();
+    engine.release('programme');
+    await flush();
+    expect(t.page.details!.shown.value?.status).toBe('reading');
+  });
+});
+
 describe('the page’s screens and its end (step 68d1)', () => {
-  it('names its three screens', () => {
-    expect(FOLLOW_SCREENS).toEqual([FOLLOWS_SCREEN, FOLLOW_ADD, FOLLOW_SCREEN]);
+  it('names its screens: a match’s details too (step 68d2)', () => {
+    expect(FOLLOW_SCREENS).toEqual([FOLLOWS_SCREEN, FOLLOW_ADD, FOLLOW_SCREEN, FOLLOW_DETAILS]);
+    expect(FOLLOW_DETAILS).toBe('follow-programme');
   });
 
   it('opens nothing once disposed, and drops what lands after', async () => {

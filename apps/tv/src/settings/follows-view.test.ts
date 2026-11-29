@@ -193,5 +193,11 @@ describe('Settings › "My teams" as drawn (RELAY step 68d1)', () => {
     expect(byTestId(loading, 'follow-loading')).toHaveLength(1);
     expect(textOf(byTestId(FollowView({ i18n: en, text: 'Clock', status: 'failed', answer: { state: 'failed' }, rows: 0, list })!, 'follow-intro')[0])).toBe("Couldn't look in the guides");
     expect(textOf(byTestId(FollowView({ i18n: ar, text: 'Clock', status: 'ready', answer: done([at(1, 21)]), rows: 1, list })!, 'follow-intro')[0])).toBe('برنامج واحد قادم');
+    // A match's details (step 68d2) over the page, after its list.
+    const dialog = h('div', { 'data-testid': 'the-dialog' });
+    const over = FollowView({ i18n: en, text: 'Clock', status: 'ready', answer: done([at(1, 21)]), rows: 1, list, dialog })!;
+    const order = walk(over).map((v) => (v.props as Props)['data-testid']).filter((id) => id === 'the-list' || id === 'the-dialog');
+    expect(order).toEqual(['the-list', 'the-dialog']);
+    expect(byTestId(ready, 'the-dialog')).toHaveLength(0);
   });
 });

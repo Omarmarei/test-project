@@ -170,6 +170,24 @@ Step 21's LG half (RELAY 21L, leg 171), on Omar's OLED55A1PVA (2021, webOS 6, fi
 - **Not run:** the full 2 h (the TV's standby ended run 3 at 86 minutes) and a soak with a working `.m3u8` beside the `.ts` (run 1's case, where the switch rung ends the stalls). Both belong to the LG soak again after step 59.
 - The tunnel (`ares-inspect`) dropped once on its own after about 25 minutes ("Unable to connect to the device", while the TV stayed on); `pnpm tv inspect --webos tv` again brought it back. The TV was in standby when the session began (23:18), until Omar turned it on (23:29), and went to standby again at about 01:34.
 
+## From the LG TV (2026-11-29)
+
+Relay leg 200, on Omar's OLED55A1PVA (webOS 6, firmware 03.60.96, Chromium 79), driven from this PC with nobody at the TV (`pnpm tv --webos` and `artifacts/lg-drive.ts` through `ares-inspect`; Lablo muted after the launch). The store build of main `4c41304` (step 68d1 merged), installed in place (the profile kept: one source, the mock at 192.168.1.x:8080 with its generated media). Media events from a recorder in the page; screenshots `artifacts/screenshots/lg200-*.png` (gitignored). The Samsung wasn't reachable (the PC on 192.168.1.x), so 66g, 67e and 68g keep their Samsung halves.
+
+- **66g, the LG half: pass.** On "Lablo Test 1 SMPTE" (101, `.ts`, seven days of archive), full screen:
+  - **PAUSE** (key 19): the `<video>` paused on the live `.ts` (its connection kept, a `stalled` event 30 s later); the bar "Paused · 29:51 · 1 min behind live · Go live". **PLAY** (415) after 90 s: the archive from the pause minute (`/timeshift/…/31/2026-11-29:19-29/101.ts`), the picture 0.75 s after the key.
+  - **RW** (412) twice: 5 minutes back each (7, then 12 min behind live), a new archive URL each, the picture 0.8–0.9 s after the key. **RIGHT** on the seek bar: one minute on (a new `.ts` archive request); OK there pauses it.
+  - **Go live** (the seventh button): live `.ts` again, the picture 0.8 s after OK. **Start over** (the seventh button on live): the archive from the programme's start (`/60/…:19-00/101.ts`), `currentTime` from 0, the picture 0.9 s after OK. With the bar hidden, the first OK only shows the bar.
+  - Not run here: an HLS archive (the account gives `.ts` first; RIGHT in an HLS archive needs the `hls` account) and an archive's end.
+- **67e, the LG half: pass.**
+  - **The box's place and size:** the `<video>` at 1184,134, 640x360, exactly the hole (`.live__screen.is-on`, z-index -1 with its 1920 px shadow); in Arabic mirrored at 96,134. In 4:3 the picture is 480x360 80 px in (1264 in English, 176 in Arabic); full screen 4:3 is 240,0,1440x1080. `html` and `body` transparent while `data-preview='on'`.
+  - **Moving fast:** the first DOWN stops the preview (`abort`/`emptied` 114 ms after the key); five more DOWNs 590 ms apart open nothing; the new channel loads 655 ms after the last key and plays 0.57 s later.
+  - **OK and Back:** no media event at all: the same stream goes full screen (0,0,1920,1080) and back into the box; so no reload and no black from a reopen. Back from an archive played in full screen reloads live in the box (1.3 s).
+  - **Black flashes by eye:** not checkable from the PC: the LG's video is on its own plane, so screenshots show the hole empty.
+- **68g, the LG half: pass.** A reminder set in the guide (OK on channel 1's 22:00 programme, "Reminder set") alerted at 21:59 over the full-screen player playing 101 live: the card "Starting in 1 minute", the title and channel, Watch and Dismiss. Watch on the channel already playing live closed the card and changed nothing (no media event).
+- **Settings › My teams on the TV:** the add dialog with the app's own keyboard: "clock" typed by arrows and OK (30 presses), Done, "Follow": the row "124 coming up · one is on now"; its page by day ("Today", "Tomorrow"), names and times as on the desktop. A scan of the mock's guide (1,369 programmes, one guide) took 63 ms cold and 5 ms cached on the TV. The scan at scale stays 68g's Samsung half.
+- The TV's picture mode and language were put back (Fit, English) after the checks.
+
 ## Still to run (step 16, closed in step 60)
 
 Step 16 closed on 2026-11-28 (relay step 60, leg 173). Samsung starts at 2020 since [ADR-015](../adr/ADR-015-samsung-minimum-tizen55.md), so the 2018 set and the Remote Test Lab are no longer needed. Each row below is **run**, **moved** to the step that now owns it, or **not needed**.

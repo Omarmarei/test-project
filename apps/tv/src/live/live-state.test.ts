@@ -2013,6 +2013,22 @@ describe('a channel the search found (RELAY step 28a)', () => {
     expect(play).toHaveBeenLastCalledWith(1);
   });
 
+  it('hands a programme to the player with the row (step 68d2: a match\u2019s "Start over" over "My teams")', async () => {
+    const play = vi.fn();
+    const t = await setup({ play });
+    const programme = { start: 100, end: 160, title: 'On air' };
+    expect(await t.live.playFound(sports700, programme)).toBe(true);
+    expect(play).toHaveBeenCalledWith(700, programme);
+    expect(t.live.selected.value).toBe('x:s1:live:2-700');
+    expect(t.live.home.position('channels').index).toBe(700);
+    // Without one: the row alone, as the search plays it.
+    expect(await t.live.playFound({ key: 'x:s1:live:0-2', src: 's1', catIdx: 0, chunk: 0, slot: 2 })).toBe(true);
+    expect(play.mock.calls[1]).toEqual([2]);
+    // A channel gone: nothing plays.
+    expect(await t.live.playFound({ ...sports700, key: 'x:s1:live:2-9999' }, programme)).toBe(false);
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps the screen's own zone when it isn't the list: Back from the search lands on the header", async () => {
     const play = vi.fn();
     const t = await setup({ play });
@@ -2498,6 +2514,10 @@ describe('a channel of a hidden group (RELAY step 35d)', () => {
     expect(playOver).toHaveBeenLastCalledWith({ item: numbered, number: 42 }, 2);
     expect(await t.live.playFound({ key: found.key, src: 's1', catIdx: 2, chunk: 9, slot: 4, item: found })).toBe(true);
     expect(playOver).toHaveBeenLastCalledWith({ item: found, number: 8 }, 2);
+    // A programme to start over (step 68d2): over the list it plays live (no catch-up there).
+    expect(await t.live.playFound({ key: found.key, src: 's1', catIdx: 2, chunk: 1, slot: 200, item: found }, { start: 1, end: 2, title: 'x' })).toBe(true);
+    expect(playOver).toHaveBeenLastCalledWith({ item: found, number: 704 }, 2);
+    expect(play).not.toHaveBeenCalled();
   });
 
   it('plays nothing for a hit whose category is gone or not hidden, or without its item', async () => {

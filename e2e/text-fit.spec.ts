@@ -340,6 +340,11 @@ for (const { locale, tag } of [
             await remote.go('OK', 'follow/rows/1');
             await expect(page.getByTestId('follow')).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
             await look('settings-follows-matches');
+            // A match's details (step 68d2): the guide's dialog over the page (on air or to come, by the clock).
+            await remote.go('OK', 'follow-programme/actions/0');
+            await expect(page.getByTestId('programme-body')).toHaveAttribute('data-status', /^(read|failed)$/, { timeout: 10_000 });
+            await look('settings-follows-details');
+            await remote.go('BACK', 'follow/rows/1');
             await remote.go('UP', 'follow/rows/0');
             await remote.go('OK', 'follows/rows/0');
             await add('zzzz');

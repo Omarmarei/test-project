@@ -8,7 +8,11 @@ import type { Platform } from '@lablo/platform-api';
 import type { EditorBinding, Focus, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
 import { bindEditor, createTextEditor } from '@lablo/ui';
 import type { GuideTextMatches } from '../data/engine';
+import type { Details, DetailsEngine, DetailsReminders } from '../guide/programme-details';
+import { createDetails } from '../guide/programme-details';
 import { KEY_BATCH } from '../live/live-state';
+import type { ArchiveProgramme } from '../player/catchup';
+import { canWatchFromStart } from '../player/catchup';
 import { storedSources } from '../onboarding/engine-loader';
 import { GROUPS_VISIBLE } from './groups-state';
 
@@ -41,6 +45,13 @@ import { GROUPS_VISIBLE } from './groups-state';
  * - **Stop following** takes the text out (no question: adding it back is quick) and goes back to
  *   the texts, the focus on the row that takes its place (there too when Back left the page before
  *   the edit landed).
+ * - **OK on a match** (step 68d2, with main's `host`) opens the guide's details over the page, under
+ *   its own id (`FOLLOW_DETAILS`), the buttons by the clock at OK (the page doesn't tick): to come,
+ *   "Remind me", "Watch the channel", "Close"; on air, "Watch live", then "Start over" when the
+ *   channel's archive holds it from its start (the channel's item, kept from the names' read);
+ *   ended meanwhile, the guide's past programme's. Never "Guide channel". Watch and Start over go
+ *   to `host.watch` once the dialog has closed: the player opens over the page, and Back from it
+ *   returns here. Nothing while "Stop following" is out (its answer leaves the page).
  * - `pending` counts the reads and edits in flight: 0 means the page is settled (e2e).
  */
 
@@ -49,8 +60,10 @@ export const FOLLOWS_SCREEN = 'follows';
 export const FOLLOW_ADD = 'follow-add';
 /** One text's page. */
 export const FOLLOW_SCREEN = 'follow';
+/** A match's details over a text's page (step 68d2): the guide's dialog under its own id. */
+export const FOLLOW_DETAILS = 'follow-programme';
 /** The screens the page puts on the live navigator. */
-export const FOLLOW_SCREENS: readonly string[] = [FOLLOWS_SCREEN, FOLLOW_ADD, FOLLOW_SCREEN];
+export const FOLLOW_SCREENS: readonly string[] = [FOLLOWS_SCREEN, FOLLOW_ADD, FOLLOW_SCREEN, FOLLOW_DETAILS];
 /** The add dialog's input (the text editor finds it by this id). */
 export const FOLLOW_FIELD = 'follow-text-input';
 /** The add dialog's buttons. */
@@ -82,17 +95,31 @@ export interface FollowShown {
   readonly status: FollowsStatus;
 }
 
-/** What the page needs from the data engine (a `DataEngine` fits; tests pass a fake). */
-export interface FollowsEngine {
+/** What the page needs from the data engine (a `DataEngine` fits; tests pass a fake): a match's details read its programme. */
+export interface FollowsEngine extends DetailsEngine {
   profile(): Promise<LoadedProfile | null>;
   editProfile(edit: ProfileEdit): Promise<boolean>;
   guideMatches(request: GuideScanRequest): Promise<GuideTextMatches[]>;
   itemsByKey(req: KeyItemsRequest): Promise<CatalogItem[]>;
 }
 
+/** What a match's details need from main (step 68d2). */
+export interface FollowsHost {
+  /** "Remind me": main's reminders, as the guide's details have them. */
+  readonly reminders: DetailsReminders;
+  /**
+   * "Watch the channel" and "Watch live" (`programme` null), or "Start over" (that programme from
+   * the channel's archive): channel `key` from its group, the player over the page. Nothing plays
+   * when it is gone, or locked now.
+   */
+  watch(key: ContentKey, programme: ArchiveProgramme | null): void;
+}
+
 export interface FollowsPageOptions {
   readonly nav: Navigator;
   readonly engine: FollowsEngine;
+  /** A match's details (step 68d2); absent: OK on a match does nothing. */
+  readonly host?: FollowsHost;
   readonly platform: Pick<Platform, 'textKey' | 'onSoftKeyboard'>;
   /** Finds the field's input (tests); default `document.getElementById`. */
   readonly find?: TextEditorOptions['find'];
@@ -115,6 +142,10 @@ export interface FollowsPage {
   readonly editor: EditorBinding;
   /** The text whose page shows (`null`: none). */
   readonly shown: ReadonlySignal<FollowShown | null>;
+  /** That page while it is on the stack (its list paints under a match's details). */
+  readonly textScreen: ReadonlySignal<Screen | null>;
+  /** A match's details (step 68d2; `null` without a host). */
+  readonly details: Details | null;
   readonly rows: ReadonlySignal<readonly FollowRow[]>;
   /** Reads and edits in flight: 0 means settled (e2e). */
   readonly pending: ReadonlySignal<number>;
@@ -181,6 +212,7 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
   const text = signal('');
   const problem = signal<FollowProblem | null>(null);
   const shown = signal<FollowShown | null>(null);
+  const textScreen = signal<Screen | null>(null);
   const rows = signal<readonly FollowRow[]>([]);
   const pending = signal(0);
   const textEditor = createTextEditor({ platform: options.platform, nav, find: options.find });
@@ -200,6 +232,8 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
   let keyed = false;
   /** The answer whose names the text's page read (or reads). */
   let named: FollowAnswer | null = null;
+  /** The text's page's channels, as its names' read gave them (Start over reads their archive). */
+  let items: ReadonlyMap<ContentKey, CatalogItem> = new Map();
   /** Stops following the answers (the text's page closed). */
   let unfollow: (() => void) | null = null;
 
@@ -213,6 +247,20 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
   };
 
   const zone = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count, visible: GROUPS_VISIBLE });
+
+  const host = options.host;
+  const details =
+    host === undefined
+      ? null
+      : createDetails({
+          nav,
+          id: FOLLOW_DETAILS,
+          engine,
+          track: (request) => track(request()),
+          reminders: host.reminders,
+          watch: (target) => host.watch(target.key, null),
+          fromStart: (target) => host.watch(target.key, { start: target.start, end: target.end, title: target.title }),
+        });
 
   /** The texts' zone follows the texts (row 0 is "Add"); `focus`: the row to focus, clamped. */
   const showTexts = (focus?: number): void => {
@@ -364,7 +412,15 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
       (found) => {
         if (mine !== page) return;
         const names = new Map<ContentKey, string>();
-        for (let c = 0; c < found.length; c += 1) for (let i = 0; i < found[c]!.length; i += 1) names.set(found[c]![i]!.key, found[c]![i]!.name);
+        const kept = new Map<ContentKey, CatalogItem>();
+        for (let c = 0; c < found.length; c += 1) {
+          for (let i = 0; i < found[c]!.length; i += 1) {
+            const channel = found[c]![i]!;
+            names.set(channel.key, channel.name);
+            kept.set(channel.key, channel);
+          }
+        }
+        items = kept;
         showRows(answer, names);
       },
       (error: unknown) => {
@@ -380,6 +436,7 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
     unfollow?.();
     unfollow = null;
     shown.value = null;
+    textScreen.value = null;
     rows.value = [];
     problem.value = null;
     nav.pop();
@@ -417,6 +474,27 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
     );
   };
 
+  /**
+   * OK on match `at` of the text's page (step 68d2): its details, the buttons by the clock now. (A
+   * row is there only for a channel the names' read gave, so its item is kept.)
+   */
+  const openMatch = (at: number): void => {
+    if (details === null || saving) return;
+    const { match, channel } = rows.peek()[at]!;
+    const now = clock();
+    const coming = match.start * MINUTE_MS > now;
+    details.open({
+      key: match.key,
+      channel: { name: channel },
+      start: match.start,
+      end: match.end,
+      title: match.title,
+      archive: canWatchFromStart({ item: items.get(match.key)! }, match, now),
+      coming,
+      onAir: !coming && match.end * MINUTE_MS > now,
+    });
+  };
+
   /** OK on a text: its page. */
   const openText = (followed: string): void => {
     page += 1;
@@ -426,7 +504,7 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
     problem.value = null;
     rows.value = [];
     shown.value = { text: followed, status: 'loading' };
-    nav.push({
+    textScreen.value = nav.push({
       id: FOLLOW_SCREEN,
       zones: [zone(1)],
       onIntent: (intent) => {
@@ -436,8 +514,8 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
         return true;
       },
       onSelect: (focus) => {
-        // (OK on a match opens its details in step 68d2.)
         if (focus.index === FOLLOW_STOP_ROW) stop(followed);
+        else openMatch(focus.index - 1);
       },
     });
     // (`subscribe` calls at once: an answer in already is read now, a later one when it lands.)
@@ -457,6 +535,8 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
     problem,
     editor,
     shown,
+    textScreen,
+    details,
     rows,
     pending,
     setText(value: string): void {
@@ -496,6 +576,7 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
       page += 1;
       unfollow?.();
       textEditor.dispose();
+      details?.dispose();
     },
   };
 }

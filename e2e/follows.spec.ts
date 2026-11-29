@@ -2,10 +2,15 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
+import { programmes } from '../apps/mock-provider/src/epg';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
-import { ordered } from './live-rows';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { EN } from '../apps/tv/src/i18n/en';
+import { stripIsolates } from '../packages/core/src/bidi';
+import { guideOf, ordered } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
@@ -22,15 +27,38 @@ import { misfits } from './text-fit';
  * - "Stop following": back to an empty page, the profile without it.
  * Each look fits its boxes (the text-fit check; both sizes in text-fit.spec.ts). No team, league
  * or broadcaster names: the mock's own titles.
+ *
+ * RELAY step 68d2, OK on a match: the texts are the titles of "Lablo Test 1 SMPTE"'s (101, seven
+ * days of archive) programme on air and the one after it, written into the profile:
+ * - the one to come: the guide's details over the page, "Remind me" (focused), "Watch the
+ *   channel", "Close" and no "Guide channel"; OK sets the reminder (the profile holds it);
+ *   "Watch the channel" plays the channel live, the player over the page; Back returns to it;
+ * - the one on air: "Watch live" (focused), "Start over", "Close"; "Start over" plays the
+ *   programme from the archive, from its start (the mock is asked for it); "Watch live" plays live.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
+const MINUTE = 60_000;
+
+/** One archive answer of the mock: the path asked, its status and the window's start (s). */
+interface ArchiveAnswer {
+  readonly url: string;
+  readonly status: number;
+  readonly start: number;
+}
 
 let app: MockServer;
 let host: string;
+const answers: ArchiveAnswer[] = [];
 
 test.beforeAll(async () => {
   mkdirSync(SHOTS, { recursive: true });
   app = await mock({ now: () => Date.now() });
+  // Before listen: the hook sees every archive answer (step 68d2's "Start over").
+  app.addHook('onResponse', async (request, reply) => {
+    const start = reply.getHeader('x-mock-archive-start');
+    if (request.url.indexOf('/timeshift/') === -1 && start === undefined) return;
+    answers.push({ url: request.url, status: reply.statusCode, start: Number(start ?? NaN) });
+  });
   host = (await listen(app)).replace(/^http:\/\//, '');
 });
 test.afterAll(async () => {
@@ -83,6 +111,50 @@ function stored(page: Page): Promise<string[]> {
         };
       }),
   );
+}
+
+/** The reminders the stored profile holds: each one's start (minutes) and title. */
+function storedReminders(page: Page): Promise<{ start: number; title: string }[]> {
+  return page.evaluate(
+    () =>
+      new Promise<{ start: number; title: string }[]>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const req = db.transaction('profile').objectStore('profile').get('current');
+          req.onsuccess = () => {
+            db.close();
+            const list = (req.result as { doc?: { reminders?: { start: number; title: string }[] } } | undefined)?.doc?.reminders ?? [];
+            resolve(list.map((r) => ({ start: r.start, title: r.title })));
+          };
+          req.onerror = () => reject(req.error);
+        };
+      }),
+  );
+}
+
+/** The catch-up channel whose programmes step 68d2 follows: 101, seven days of archive. */
+const CATCHUP = ordered[0]!;
+
+/** 101's programme on air at `ms`, in minutes. */
+function onAirAt(ms: number): { start: number; end: number; title: string } {
+  const p = programmes(guideOf(CATCHUP)!, ms, ms + 1)[0]!;
+  return { start: p.start / MINUTE, end: p.stop / MINUTE, title: p.title };
+}
+
+/** 101's programme on air with three minutes of it left at least (waiting for the next one if not), and the one after it. */
+async function steadyOnAir(): Promise<{ now: { start: number; end: number; title: string }; next: { start: number; end: number; title: string } }> {
+  for (;;) {
+    const ms = Date.now();
+    const now = onAirAt(ms);
+    if (now.end * MINUTE - ms >= 3 * MINUTE) return { now, next: onAirAt(now.end * MINUTE) };
+    await new Promise((resolve) => setTimeout(resolve, now.end * MINUTE - ms + 2_000));
+  }
+}
+
+async function text(page: Page, testId: string): Promise<string> {
+  return stripIsolates((await page.getByTestId(testId).first().textContent()) ?? '');
 }
 
 /** The engine's matches for `text` (the test hook), as many as there are. */
@@ -223,3 +295,117 @@ for (const { locale, tag } of [
     expect(errors).toEqual([]);
   });
 }
+
+test.describe('a match’s details (RELAY step 68d2)', () => {
+  test.beforeAll(() => {
+    expect([CATCHUP.id, CATCHUP.archiveDays]).toEqual([101, 7]);
+  });
+
+  for (const { locale, tag } of [
+    { locale: 'en-US', tag: 'en' },
+    { locale: 'ar-SA', tag: 'ar' },
+  ] as const) {
+    const words = tag === 'ar' ? AR : EN;
+    const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+
+    test(`OK on a match: "Remind me" and "Watch the channel" for one to come, "Start over" for one on air (${locale})`, async ({ page }) => {
+      test.setTimeout(300_000);
+      const errors = trackErrors(page);
+      const remote = new RemoteDriver(page);
+      const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+      await settled(live);
+      const { now: onAir, next: coming } = await steadyOnAir();
+      await expect.poll(() => matchCount(page, onAir.title), { timeout: 30_000 }).toBeGreaterThan(0);
+      // The two titles followed: the one to come first.
+      await restartWith(page, { follows: [{ text: coming.title }, { text: onAir.title }] }, `/?locale=${locale}`);
+      await expect(live).toHaveAttribute('data-status', 'ready');
+      await settled(live);
+      const settings = page.getByTestId('settings-screen');
+      const one = page.getByTestId('follow');
+      const dialog = page.getByTestId('programme');
+      const player = page.getByTestId('player');
+      await openSettings(remote, next);
+      await toSettingsRow(remote, 'follows');
+      await remote.go('OK', 'follows/rows/0');
+      await expect(page.getByTestId('follows')).toHaveAttribute('data-count', '2', { timeout: 10_000 });
+
+      await test.step('a match to come: "Remind me" focused, "Watch the channel", "Close"', async () => {
+        await remote.go('DOWN', 'follows/rows/1');
+        await remote.go('OK', 'follow/rows/1');
+        await expect(one).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
+        await settled(settings);
+        await expect(page.getByTestId('follow-row-1')).toHaveAttribute('data-start', String(coming.start));
+        await remote.go('OK', 'follow-programme/actions/0');
+        await expect(dialog).toBeVisible();
+        await expect(dialog.locator('.z-dialog__title')).toHaveText(coming.title);
+        await expect(dialog).toContainText(CATCHUP.name);
+        expect(await text(page, 'programme-remind')).toBe(words['details.remind']);
+        expect(await text(page, 'programme-watch')).toBe(words['details.watch']);
+        expect(await text(page, 'programme-close')).toBe(words['details.close']);
+        await expect(page.getByTestId('programme-map')).toHaveCount(0);
+        await expect(page.getByTestId('programme-remind')).toHaveAttribute('data-state', 'focused');
+        await settled(settings);
+        expect(await misfits(page)).toEqual([]);
+        await page.screenshot({ path: path.join(SHOTS, `follows-details-coming-${tag}.png`), animations: 'disabled' });
+      });
+
+      await test.step('"Remind me": "Reminder set", the profile holds it', async () => {
+        await remote.press('OK');
+        await expect(page.getByTestId('programme-remind')).toHaveText(words['details.reminded']);
+        await expect.poll(() => storedReminders(page)).toEqual([{ start: coming.start, title: coming.title }]);
+        await remote.expectFocus('follow-programme/actions/0');
+      });
+
+      await test.step('"Watch the channel": the channel live, the player over the page; Back returns to it', async () => {
+        await remote.go(next, 'follow-programme/actions/1');
+        await remote.go('OK', 'player/actions/0');
+        await expect(dialog).toHaveCount(0);
+        await expect(player).toContainText(CATCHUP.name);
+        await expect(player).toHaveAttribute('data-archive', '');
+        await remote.go('BACK', 'follow/rows/1');
+        await expect(player).toHaveCount(0);
+        await expect(one).toBeVisible();
+      });
+
+      await test.step('a match on air: "Watch live" focused, "Start over", "Close"', async () => {
+        await remote.go('BACK', 'follows/rows/1');
+        await remote.go('DOWN', 'follows/rows/2');
+        await remote.go('OK', 'follow/rows/1');
+        await expect(one).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
+        await settled(settings);
+        await expect(page.getByTestId('follow-row-1')).toHaveAttribute('data-start', String(onAir.start));
+        await remote.go('OK', 'follow-programme/actions/0');
+        await expect(dialog.locator('.z-dialog__title')).toHaveText(onAir.title);
+        expect(await text(page, 'programme-live')).toBe(words['player.watchLive']);
+        expect(await text(page, 'programme-start-over')).toBe(words['player.startOver']);
+        expect(await text(page, 'programme-close')).toBe(words['details.close']);
+        await expect(page.getByTestId('programme-remind')).toHaveCount(0);
+        await expect(page.getByTestId('programme-live')).toHaveAttribute('data-state', 'focused');
+        await settled(settings);
+        expect(await misfits(page)).toEqual([]);
+        await page.screenshot({ path: path.join(SHOTS, `follows-details-on-air-${tag}.png`), animations: 'disabled' });
+      });
+
+      await test.step('"Start over": the programme from the archive, from its start; Back returns to the page', async () => {
+        await remote.go(next, 'follow-programme/actions/1');
+        const asked = answers.length;
+        await remote.go('OK', 'player/seek/0');
+        await expect(player).toHaveAttribute('data-archive', String(onAir.start));
+        await expect.poll(() => answers.length).toBeGreaterThan(asked);
+        const mine = answers.slice(asked);
+        // (Channel 101 or 112: both carry 101's guide and its archive.)
+        expect(mine[0]!.url).toMatch(new RegExp(`^/timeshift/${U}/${P}/\\d+/\\d{4}-\\d{2}-\\d{2}:\\d{2}-\\d{2}/(101|112)\\.ts$`));
+        for (const a of mine) expect([a.status, a.start]).toEqual([200, onAir.start * 60]);
+        await remote.go('BACK', 'follow/rows/1');
+      });
+
+      await test.step('"Watch live": the channel live', async () => {
+        await remote.go('OK', 'follow-programme/actions/0');
+        await remote.go('OK', 'player/actions/0');
+        await expect(player).toHaveAttribute('data-archive', '');
+        await remote.go('BACK', 'follow/rows/1');
+      });
+      expect(errors).toEqual([]);
+    });
+  }
+});

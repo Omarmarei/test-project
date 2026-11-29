@@ -5,6 +5,11 @@ import type { Player } from '../player/player-state';
 /** What Watch needs from the player (a `Player` fits). */
 export type WatchPlayer = Pick<Player, 'open' | 'movie' | 'archive' | 'playing' | 'row' | 'close'>;
 
+/** A located channel as the live path plays a search hit (`playFound`). */
+export function foundOf(channel: LocatedChannel): FoundChannel {
+  return { key: channel.item.key, src: channel.src, catIdx: channel.catIdx, chunk: channel.chunk, slot: channel.slot, item: channel.item };
+}
+
 /**
  * A reminder's Watch (RELAY step 68b1): the channel from its group, as a search hit (`playFound`:
  * its group shown, its row focused and played; a hidden one plays over the list). The player
@@ -17,5 +22,5 @@ export function watchReminder(player: WatchPlayer, playFound: (found: FoundChann
     if (row !== null && row.item.key === channel.item.key) return;
     player.close();
   }
-  playFound({ key: channel.item.key, src: channel.src, catIdx: channel.catIdx, chunk: channel.chunk, slot: channel.slot, item: channel.item });
+  playFound(foundOf(channel));
 }
