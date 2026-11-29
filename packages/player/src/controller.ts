@@ -40,10 +40,10 @@ import type { ContentKey, SubtitleCue } from '@lablo/core';
 import { SubtitleTrack, cueText } from '@lablo/core';
 import type { Clock } from './clock';
 import { SYSTEM_CLOCK } from './clock';
-import type { Container, EngineBuffer, EngineEvent, EngineStats, LoadOptions, PlayMode, PlaybackError, PlayerEngine } from './engine';
+import type { Container, EngineBuffer, EngineEvent, EngineStats, LoadOptions, PlayMode, PlaybackError, PlayerEngine, Rect } from './engine';
 import { isPlaybackError } from './engine';
 import type { PictureMode } from './picture';
-import { pictureLayout, pictureModes } from './picture';
+import { pictureLayout, pictureModes, placeIn } from './picture';
 import type { AccountStatus, PlaybackFailure } from './failure';
 import { blockedFailure, classifyFailure, wantsAccountCheck } from './failure';
 import type { PlayTuning, WatchdogConfig } from './ladder';
@@ -255,6 +255,12 @@ function sameTexts(a: readonly string[], b: readonly string[]): boolean {
   return true;
 }
 
+/** Two preview boxes in the same place, or both none (RELAY step 67a). */
+function sameBox(a: Rect | null, b: Rect | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+
 /** An engine cue showing until `until` (the controller's clock). */
 interface EngineCue {
   readonly text: string;
@@ -295,6 +301,10 @@ export class PlayerController {
   private readonly reportTo: ((report: PlayerReport) => void) | undefined;
   /** What the screensaver was last told (the TV's default: allowed). */
   private screenSaverAllowed = true;
+  /** The picture mode shown (step 20c2b), kept so the preview box (step 67a) can place it again. */
+  private mode: PictureMode = 'fit';
+  /** The preview box (step 67a): every picture is drawn inside it; `null`: the whole screen. */
+  private box: Rect | null = null;
   private readonly unsubscribe: () => void;
   private listeners: ((status: PlayerStatus) => void)[] = [];
 
@@ -652,15 +662,40 @@ export class PlayerController {
   }
 
   /**
-   * Shows every stream from now on in `mode` (step 20c2b): its rect and fit go to the engine,
-   * which keeps them for every load. A mode the engine can't show is `fit`. Returns the mode shown.
+   * Shows every stream from now on in `mode` (step 20c2b): its rect (inside the preview box while
+   * there is one, step 67a) and fit go to the engine, which keeps them for every load. A mode the
+   * engine can't show is `fit`. Returns the mode shown.
    */
   setPicture(mode: PictureMode): PictureMode {
     const shown = this.pictureModes.indexOf(mode) === -1 ? 'fit' : mode;
-    const layout = pictureLayout(shown);
-    this.engine.setRect(layout.rect);
-    this.engine.setFit(layout.fit);
+    this.mode = shown;
+    this.engine.setRect(this.placed());
+    this.engine.setFit(pictureLayout(shown).fit);
     return shown;
+  }
+
+  /** The preview box (step 67a), or `null` while the picture fills the screen. */
+  get preview(): Rect | null {
+    return this.box;
+  }
+
+  /**
+   * Draws every stream from now on inside `box`, a place on the 1920×1080 screen (RELAY step 67a:
+   * the live screen's preview), or on the whole screen again (`null`). The picture mode keeps its
+   * place in the box (4:3's window is the same share of it, `placeIn`) and its fit. Only the
+   * engine's rect changes, and only for a box that differs: a stream plays on (nothing stops or
+   * reopens), and the engine keeps the rect for every later play.
+   */
+  setPreview(box: Rect | null): void {
+    if (sameBox(box, this.box)) return;
+    this.box = box;
+    this.engine.setRect(this.placed());
+  }
+
+  /** The mode shown's rect: its own on the whole screen, or drawn into the preview box. */
+  private placed(): Rect | 'full' {
+    const rect = pictureLayout(this.mode).rect;
+    return this.box === null ? rect : placeIn(rect, this.box);
   }
 
   /** Stops playback and lets go of the engine (the platform owns and destroys it). */

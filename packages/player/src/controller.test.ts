@@ -1168,6 +1168,114 @@ describe('PlayerController: the picture (RELAY step 20c2b)', () => {
   });
 });
 
+describe('PlayerController: the preview box (RELAY step 67a)', () => {
+  /** The live screen's box: 640×360 beside the list. */
+  const BOX = { x: 1184, y: 214, width: 640, height: 360 };
+  /** 4:3's window inside it: the same share of the box (FOUR_THREE's 240 of 1920 is 80 of 640). */
+  const BOX_FOUR_THREE = { x: 1264, y: 214, width: 480, height: 360 };
+
+  it('draws the picture inside the box and on the whole screen again, with the stream playing on', async () => {
+    const r = rig();
+    expect(r.player.preview).toBeNull();
+    void r.player.play(live(1));
+    await r.clock.advance(500);
+    const session = r.player.status.session;
+    const log = r.engine.log.slice();
+    expect(r.player.status.state).toBe('playing');
+    r.player.setPreview(BOX);
+    expect(r.player.preview).toEqual(BOX);
+    expect([r.engine.rect, r.engine.fit]).toEqual([BOX, 'contain']);
+    await r.clock.advance(500);
+    r.player.setPreview(null);
+    expect(r.player.preview).toBeNull();
+    expect([r.engine.rect, r.engine.fit]).toEqual(['full', 'contain']);
+    await r.clock.advance(500);
+    // Only the rect moved: no stop, load, pause or play since, the same session, still playing.
+    expect(r.engine.placing).toEqual(['rect 1184,214,640,360', 'rect full']);
+    expect(r.engine.log).toEqual(log);
+    expect(r.engine.loads).toHaveLength(1);
+    expect(r.player.status.session).toBe(session);
+    expect(r.player.status.state).toBe('playing');
+  });
+
+  it('keeps the picture mode inside the box: 4:3 at the same share, each mode its own fit', () => {
+    const r = rig();
+    r.player.setPicture('4:3');
+    r.player.setPreview(BOX);
+    expect([r.engine.rect, r.engine.fit]).toEqual([BOX_FOUR_THREE, 'fill']);
+    // A mode chosen while the box is set goes into the box.
+    expect(r.player.setPicture('zoom')).toBe('zoom');
+    expect([r.engine.rect, r.engine.fit]).toEqual([BOX, 'cover']);
+    expect(r.player.setPicture('4:3')).toBe('4:3');
+    expect([r.engine.rect, r.engine.fit]).toEqual([BOX_FOUR_THREE, 'fill']);
+    // Back on the whole screen in the mode chosen last.
+    r.player.setPreview(null);
+    expect([r.engine.rect, r.engine.fit]).toEqual([{ x: 240, y: 0, width: 1440, height: 1080 }, 'fill']);
+  });
+
+  it('places the mode shown, not the one asked for, when the engine lacks it (4:3 needs a stretch)', () => {
+    const r = rig();
+    r.engine.fits = ['contain', 'cover'];
+    expect(r.player.setPicture('4:3')).toBe('fit');
+    expect([r.engine.rect, r.engine.fit]).toEqual(['full', 'contain']);
+    r.player.setPreview(BOX);
+    expect([r.engine.rect, r.engine.fit]).toEqual([BOX, 'contain']);
+    r.player.setPreview(null);
+    expect([r.engine.rect, r.engine.fit]).toEqual(['full', 'contain']);
+  });
+
+  it('calls the engine only for a change: a box moves the rect alone, the same box again nothing', () => {
+    const r = rig();
+    r.player.setPicture('stretch');
+    expect(r.engine.placing).toEqual(['rect full', 'fit fill']);
+    // Before any box, "no box" changes nothing.
+    r.player.setPreview(null);
+    r.player.setPreview(BOX);
+    r.player.setPreview({ ...BOX });
+    r.player.setPreview({ ...BOX, x: 96 });
+    r.player.setPreview({ ...BOX, x: 96, y: 150 });
+    r.player.setPreview({ ...BOX, x: 96, y: 150, width: 768 });
+    r.player.setPreview({ ...BOX, x: 96, y: 150, width: 768, height: 432 });
+    r.player.setPreview({ x: 96, y: 150, width: 768, height: 432 });
+    r.player.setPreview(null);
+    r.player.setPreview(null);
+    r.player.setPreview(BOX);
+    expect(r.engine.placing).toEqual([
+      'rect full',
+      'fit fill',
+      'rect 1184,214,640,360',
+      'rect 96,214,640,360',
+      'rect 96,150,640,360',
+      'rect 96,150,768,360',
+      'rect 96,150,768,432',
+      'rect full',
+      'rect 1184,214,640,360',
+    ]);
+  });
+
+  it('keeps the box for every later play: a zap, a stop, a play again and a hide stay in it', async () => {
+    const r = rig();
+    r.player.setPreview(BOX);
+    void r.player.play(live(1));
+    await r.clock.advance(500);
+    void r.player.play(live(2));
+    await r.clock.advance(500);
+    void r.player.stop();
+    await r.clock.advance(100);
+    expect(r.player.status.state).toBe('idle');
+    void r.player.play(live(3));
+    await r.clock.advance(500);
+    r.player.hide();
+    r.player.show();
+    await r.clock.advance(1000);
+    expect(r.engine.loads).toHaveLength(3);
+    expect(r.player.status.state).toBe('playing');
+    expect(r.engine.rect).toEqual(BOX);
+    expect(r.engine.placing).toEqual(['rect 1184,214,640,360']);
+    expect(r.player.preview).toEqual(BOX);
+  });
+});
+
 describe('PlayerController: the position and seeking (RELAY step 25d)', () => {
   /** A catch-up programme from its archive's HLS playlist. */
   const archive: PlayRequest = { key: 's1:live:7', src: 's1', mode: 'catchup', candidates: [{ url: `${BASE}/timeshift/u/p/60/2026-11-05:20-00/7.m3u8`, container: 'hls' }] };
