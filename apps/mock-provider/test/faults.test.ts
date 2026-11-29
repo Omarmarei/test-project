@@ -241,6 +241,55 @@ const cases: Record<FaultType, () => Promise<void>> = {
     expect(shift.headers['x-mock-archive-start']).toBe(String(NOW_SEC - 7200));
   },
 
+  // RELAY step 66a: the archive of a programme on air runs `lag_s` behind now.
+  async 'catchup-lag'() {
+    app = await mock();
+    // On air since 11:30 (NOW is 12:00 UTC), asked to its end at 12:30.
+    const onAir = '/timeshift/lablo/lablo-test/60/2026-11-02:11-30/101.ts';
+    const lagged = await inject(withFault(onAir, 'catchup-lag:120'));
+    expect(lagged.statusCode).toBe(200);
+    expect(lagged.headers['x-mock-archive-start']).toBe(String(NOW_SEC - 1800));
+    // The asked length stays what the URL said; the served part ends at now − lag.
+    expect(lagged.headers['x-mock-archive-duration']).toBe('3600');
+    expect(lagged.headers['x-mock-archive-end']).toBe(String(NOW_SEC - 120));
+    expect(lagged.rawPayload.toString('latin1')).toMatch(new RegExp(`start=${NOW_SEC - 1800} dur=${1800 - 120}(?!\\d)`));
+    // A lag of 0 is the plain archive: up to now.
+    expect((await inject(withFault(onAir, 'catchup-lag:0'))).headers['x-mock-archive-end']).toBe(String(NOW_SEC));
+
+    // The newest minutes aren't in the archive yet, now − lag itself included (nothing is recorded from there).
+    const from = (hhmm: string): string => withFault(`/timeshift/lablo/lablo-test/30/2026-11-02:${hhmm}/101.ts`, 'catchup-lag:lag_s=120');
+    for (const hhmm of ['11-59', '11-58']) {
+      const refused = await inject(from(hhmm));
+      expect(refused.statusCode, hhmm).toBe(404);
+      expect(refused.body).toBe('Not in the archive yet');
+      expect(refused.headers['x-mock-archive-start']).toBeUndefined();
+    }
+    const edge = await inject(from('11-57'));
+    expect(edge.statusCode).toBe(200);
+    expect(edge.headers['x-mock-archive-end']).toBe(String(NOW_SEC - 120));
+    expect(edge.rawPayload.toString('latin1')).toMatch(new RegExp(`start=${NOW_SEC - 180} dur=60(?!\\d)`));
+    // A start at or after now stays outside the window.
+    const future = await inject(from('12-00'));
+    expect(future.statusCode).toBe(404);
+    expect(future.body).toBe('Outside the archive window');
+
+    // An HLS archive lists the segments up to now − lag, and has ended.
+    const hls = await inject(withFault(`/live/lablo/lablo-test/103.m3u8?utc=${NOW_SEC - 600}&lutc=${NOW_SEC + 600}`, 'catchup-lag:120'));
+    expect(hls.statusCode).toBe(200);
+    expect(hls.headers['x-mock-archive-end']).toBe(String(NOW_SEC - 120));
+    const segments = hls.body.split('\n').filter((l) => l.startsWith('http'));
+    expect(segments).toHaveLength(80);
+    expect(segments[79]).toMatch(new RegExp(`/hls/lablo/lablo-test/103/${(NOW_SEC - 126) / 6}\\.ts$`));
+    expect(hls.body.trim().endsWith('#EXT-X-ENDLIST')).toBe(true);
+    // An edge inside a segment keeps that segment (its start has been recorded).
+    const odd = await inject(withFault(`/live/lablo/lablo-test/103.m3u8?utc=${NOW_SEC - 600}&lutc=${NOW_SEC}`, 'catchup-lag:100'));
+    expect(odd.body.split('\n').filter((l) => l.startsWith('http'))).toHaveLength(Math.ceil(500 / 6));
+    // Live shares the segment route and never lags: its playlist and newest segment answer as before.
+    const live = await inject(withFault('/live/lablo/lablo-test/101.m3u8', 'catchup-lag:120'));
+    expect(live.body.split('\n').filter((l) => l.startsWith('http'))).toHaveLength(6);
+    expect((await inject(withFault(`/hls/lablo/lablo-test/101/${NOW_SEC / 6 - 1}.ts`, 'catchup-lag:120'))).statusCode).toBe(200);
+  },
+
   async 'json-quirks'() {
     app = await mock();
     const info = (await inject(withFault(api(), 'json-quirks'))).json<{ user_info: Record<string, unknown> }>();
@@ -284,6 +333,8 @@ describe('fault parsing', () => {
     ]);
     expect(parseFaultFlags('stall:after_ms=60000:outage_ms=25000')).toEqual([{ type: 'stall', afterBytes: undefined, afterMs: 60_000, holdMs: 120_000, outageMs: 25_000 }]);
     expect(parseFaultFlags('truncate')).toEqual([{ type: 'truncate', bytes: undefined, fraction: 0.5 }]);
+    expect(parseFaultFlags('catchup-lag:120')).toEqual([{ type: 'catchup-lag', lagS: 120 }]);
+    expect(parseFaultFlags('catchup-lag:lag_s=0')).toEqual([{ type: 'catchup-lag', lagS: 0 }]);
   });
 
   it.each([
@@ -296,6 +347,9 @@ describe('fault parsing', () => {
     ['an out-of-range fraction', 'truncate:fraction=2'],
     ['a non-numeric value', 'slow-headers:soon'],
     ['an impossible status', 'status:700'],
+    ['a catch-up lag without its seconds', 'catchup-lag'],
+    ['a negative catch-up lag', 'catchup-lag:-5'],
+    ['a catch-up lag with an unknown key', 'catchup-lag:120:lag_ms=5'],
   ])('rejects %s', (_name, flags) => {
     expect(() => parseFaultFlags(flags)).toThrow(FixtureError);
   });
@@ -368,6 +422,7 @@ describe('scenario rules', () => {
     const shipped = listScenarios();
     expect(shipped.map((s) => s.name)).toEqual([
       'broken-playlist',
+      'catchup-lag',
       'flaky-live',
       'gzip-epg',
       // (By file name: '-' sorts before '.'.)
@@ -401,6 +456,10 @@ describe('scenario rules', () => {
     expect(scenarioFaults(hls404, ctx({ path: '/live/lablo/lablo-test/107.m3u8' })).map((f) => f.type)).toEqual(['stall', 'status']);
     expect(scenarioFaults(hls404, ctx({ path: '/live/lablo/lablo-test/107.m3u8' })).filter((f) => f.type === 'status')).toMatchObject([{ type: 'status', status: 404 }]);
     expect(scenarioFaults(hls404, vod)).toEqual([]);
+    // Step 66a: every request carries the lag; only the archive reads it.
+    const lag = loadScenario('catchup-lag');
+    expect(scenarioFaults(lag, ctx({ path: '/timeshift/lablo/lablo-test/60/2026-11-02:11-30/101.ts' }))).toEqual([{ type: 'catchup-lag', lagS: 120 }]);
+    expect(scenarioFaults(lag, live)).toEqual([{ type: 'catchup-lag', lagS: 120 }]);
   });
 });
 
@@ -456,6 +515,21 @@ describe('shipped scenarios against the server', () => {
     expect(short.epg_listings).toHaveLength(2);
     expect((await inject(M3U)).body).toContain('url-tvg=');
   });
+
+  it('catchup-lag: every archive runs 120 s behind now, and live plays as before (step 66a)', async () => {
+    app = await mock({ scenario: 'catchup-lag' });
+    const onAir = await inject('/timeshift/lablo/lablo-test/60/2026-11-02:11-30/101.ts');
+    expect(onAir.statusCode).toBe(200);
+    expect(onAir.headers['x-mock-archive-end']).toBe(String(NOW_SEC - 120));
+    // "Now minus one 60 s step", cut to the minute, is always inside the lag; a minute further back plays.
+    expect((await inject('/timeshift/lablo/lablo-test/30/2026-11-02:11-59/101.ts')).statusCode).toBe(404);
+    expect((await inject('/timeshift/lablo/lablo-test/30/2026-11-02:11-57/101.ts')).statusCode).toBe(200);
+    expect((await inject(`/flussonic/lablo/lablo-test/106/timeshift_abs-${NOW_SEC - 60}.ts`)).statusCode).toBe(404);
+    expect((await inject('/live/lablo/lablo-test/101.ts')).statusCode).toBe(200);
+    // A programme gone by is whole.
+    const past = await inject('/timeshift/lablo/lablo-test/30/2026-11-02:10-00/101.ts');
+    expect(past.headers['x-mock-archive-end']).toBe(String(NOW_SEC - 7200 + 1800));
+  });
 });
 
 describe('scenario control', () => {
@@ -474,7 +548,7 @@ describe('scenario control', () => {
     expect((await put(null)).json()).toEqual({ active: null });
     expect((await inject('/live/lablo/lablo-test/101.ts')).statusCode).toBe(200);
     const listed = (await inject('/__mock/scenarios')).json<{ active: null; available: { name: string }[] }>();
-    expect(listed.available).toHaveLength(11);
+    expect(listed.available).toHaveLength(12);
   });
 
   it('never faults the control and lab endpoints', async () => {

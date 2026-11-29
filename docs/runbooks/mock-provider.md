@@ -82,7 +82,9 @@ Each catalog channel with `archive_days` advertises catch-up in the M3U in one m
 | 105 | `catchup="shift"` | Stream URL + `?utc={utc}&lutc={lutc}`. |
 | 106 | `catchup="flussonic"`, stream URL `…/flussonic/{u}/{p}/106/mpegts` | `…/archive-{utc}-{duration}.ts`, `…/index-{utc}-{duration}.m3u8`, `…/timeshift_abs-{utc}.ts` |
 
-Archive responses carry `X-Mock-Archive-Channel`, `X-Mock-Archive-Start` (epoch s) and `X-Mock-Archive-Duration` (s), so a test can check exactly what a built URL resolved to. A start outside the archive window, or a channel without archive, answers 404; a malformed start or duration answers 400.
+Archive responses carry `X-Mock-Archive-Channel`, `X-Mock-Archive-Start` (epoch s) and `X-Mock-Archive-Duration` (s, the window the URL asked for), so a test can check exactly what a built URL resolved to. A start outside the archive window, or a channel without archive, answers 404; a malformed start or duration answers 400.
+
+**A programme on air** (RELAY step 66a): the archive holds what has aired, up to now, or now minus a `catchup-lag` fault's seconds. A window that runs past there is served up to there. TS is cut, and an HLS archive lists the segments up to there, the one the end falls in included, and keeps `#EXT-X-ENDLIST`: it is a snapshot, so a played-out archive ends. `X-Mock-Archive-End` (epoch s) says where the served part ends. A start at or after now minus the lag (and before now) answers 404 `Not in the archive yet`. A start at or after now still answers `Outside the archive window`. The live HLS segment route never lags.
 
 ## Catalog (`fixtures/catalog.yaml`)
 
@@ -303,6 +305,7 @@ Two ways to inject them:
 | `truncate` | `bytes`, `fraction` (0.5) | Cuts the body short. |
 | `gzip` | `mode`: `encoding` (default) or `raw` | `encoding`: `Content-Encoding: gzip`. `raw`: a gzip body served as `application/gzip` with no `Content-Encoding`, so the client must gunzip it itself. Works on streams too. |
 | `timezone` | `tz`, `xmltv`: `local` (default), `utc`, `none`, `colon` | The panel's zone (`server_info.timezone`, short-EPG times, timeshift starts) and how XMLTV offsets are written: `+0545`, `+0000` (UTC times), no offset at all, or `+05:45`. |
+| `catchup-lag` | `lag_s` (required) | The archive runs `lag_s` seconds behind now (RELAY step 66a): a window is served up to now − `lag_s`, and a start after that answers 404 `Not in the archive yet`. Live is untouched. `?mock_fault=catchup-lag:120`. |
 | `json-quirks` | | Numbers ↔ numeric strings, `null` → `""`, and series `episodes` as an array of arrays instead of an object. |
 | `no-cors` | | No `Access-Control-Allow-Origin`. |
 
@@ -336,6 +339,7 @@ Unknown keys are errors, so a typo fails loudly. Shipped scenarios:
 | `live-outages-hls-404` | `live-outages` with every live `.m3u8` answering 404 at once (a status fault, before any outage hold), as on a provider whose HLS is off. Each outage then reaches the app's ladder on the `.ts`: the reopen is held, the switch to the `.m3u8` fails at once, and the backoff must go back to the `.ts` (RELAY step 59; on the LG the `<video>` reports the 404 as `MEDIA_ERR_SRC_NOT_SUPPORTED`, read as `network`). Step 21's LG soak. Playwright's Chromium plays no TS, so the desktop never reaches this path: the controller's tests do. |
 | `slow-provider` | 3 s before headers on `player_api.php`, 8 s on `get.php` and `xmltv.php`. |
 | `broken-playlist` | `get.php` with malformed entries, invalid UTF-8, CRLF and a BOM. |
+| `catchup-lag` | Every archive runs 120 s behind now (RELAY step 66a: start over, and pause and rewind on live). A start in the last 120 s answers 404, so "now minus one 60 s step", cut to the minute (60–119 s back), always does. One minute further back (120–179 s) plays, except exactly on the 120 s boundary. For a sure answer, or a second refusal, pass a `catchup-lag` fault with its own `lag_s` in a test's scenario. |
 | `gzip-epg` | `xmltv.php` gzip-encoded; `get.php` as a raw gzip body. |
 | `no-xmltv` | `xmltv.php` answers 404, as on panels that turn their guide off, while `get_short_epg` still answers: every live channel is unmatched, so the app's short-EPG fallback (step 9c) gives now/next. |
 | `odd-timezone` | A panel in Asia/Kathmandu (+05:45) whose XMLTV times have no offset. |

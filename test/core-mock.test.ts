@@ -320,6 +320,65 @@ describe('catch-up URLs against the mock', () => {
   });
 });
 
+// RELAY step 66a (for 66b's start over): core's URLs for a programme on air, against the mock's
+// archive of it, which runs to now, or to now minus `catchup-lag`'s seconds.
+describe('catch-up of a programme on air against the mock', () => {
+  /** Ten minutes into the slot that starts at NOW on every channel (slots are aligned to the epoch). */
+  const LATER = NOW + 10 * MINUTE;
+  let onAir: MockServer;
+  let onAirBase: string;
+
+  beforeAll(async () => {
+    onAir = await mock({ now: () => LATER });
+    onAirBase = await listen(onAir);
+  });
+  afterAll(async () => {
+    await onAir.close();
+  });
+
+  async function served(url: string, fault?: string): Promise<{ status: number; start: number; end: number; body: string }> {
+    const res = await fetch(withFault(url, fault));
+    const body = res.status === 200 ? '' : await res.text();
+    if (res.status === 200) await res.body?.cancel();
+    return { status: res.status, start: Number(res.headers.get('x-mock-archive-start')), end: Number(res.headers.get('x-mock-archive-end')), body };
+  }
+
+  it('every mode resolves to its start and is served to now, or to now minus the lag; the newest minute is refused under a lag', async () => {
+    const acc = { base: onAirBase, username: 'lablo', password: 'lablo-test' };
+    const parser = new M3uCatalogParser('m3u');
+    const items = [...parser.push(await readAll(await transport().get(xtreamM3uUrl(acc)))), ...parser.end()];
+    const nowSec = LATER / 1000;
+    const modes: string[] = [];
+    for (const c of catalog.live.filter((x) => x.archiveDays > 0)) {
+      const item = items.find((i) => i.kind === 'live' && new RegExp(`/${c.id}(?:\\.ts|/mpegts)$`).test(i.url))!;
+      const p = programmes(c, LATER, LATER + 1).find((x) => x.start <= LATER && LATER < x.stop)!;
+      expect(p.start).toBe(NOW);
+      const whole: CatchupWindow = { startMs: p.start, endMs: p.stop, nowMs: LATER };
+      const newest: CatchupWindow = { ...whole, startMs: LATER - MINUTE };
+      const forms = c.catchup === 'flussonic' ? [undefined, 'hls', 'archive'] as const : [undefined];
+      for (const flussonic of forms) {
+        const url = (w: CatchupWindow): string => m3uCatchupUrl(item.url, item.catchup, w, flussonic === undefined ? {} : { flussonic })!;
+        const name = `${c.id} ${c.catchup} ${flussonic ?? ''}`;
+        expect(await served(url(whole)), name).toMatchObject({ status: 200, start: p.start / 1000, end: nowSec });
+        expect(await served(url(whole), 'catchup-lag:120'), name).toMatchObject({ status: 200, start: p.start / 1000, end: nowSec - 120 });
+        expect(await served(url(newest)), name).toMatchObject({ status: 200, start: nowSec - 60, end: nowSec });
+        expect(await served(url(newest), 'catchup-lag:120'), name).toMatchObject({ status: 404, body: 'Not in the archive yet' });
+      }
+      modes.push(c.catchup ?? 'none');
+    }
+    expect(new Set(modes)).toEqual(new Set(['xc', 'default', 'append', 'shift', 'flussonic']));
+
+    // The Xtream client's own URL, in a panel zone that isn't UTC.
+    const fault = 'timezone:tz=Asia/Kathmandu';
+    const client = new XtreamClient(acc, transport(fault), 'mock');
+    await client.login();
+    const p = programmes(channel(101), LATER, LATER + 1).find((x) => x.start <= LATER && LATER < x.stop)!;
+    const url = client.catchupUrl(101, { startMs: p.start, endMs: p.stop, nowMs: LATER });
+    expect(await served(url, fault)).toMatchObject({ status: 200, start: p.start / 1000, end: nowSec });
+    expect(await served(url, `${fault},catchup-lag:120`)).toMatchObject({ status: 200, start: p.start / 1000, end: nowSec - 120 });
+  });
+});
+
 describe('get.php detection against the mock', () => {
   it('upgrades the playlist link of every test account, including one with special characters', async () => {
     for (const [username, password] of [['lablo', 'lablo-test'], ['special+user@lablo.test', 'p@ss/w0rd&?# é']]) {

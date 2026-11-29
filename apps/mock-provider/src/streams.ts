@@ -7,7 +7,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Account, LiveChannel } from './config';
 import { HLS_SEGMENT_SECONDS } from './media';
 import type { MockState } from './state';
-import { baseUrl, enc, findAccount, requestParams, requestTz } from './state';
+import { baseUrl, enc, findAccount, requestCatchupLag, requestParams, requestTz } from './state';
 import { parseTimeshiftStart } from './time';
 
 const TEXT = 'text/plain; charset=utf-8';
@@ -98,7 +98,12 @@ function sendLiveHls(state: MockState, request: FastifyRequest, reply: FastifyRe
     .send(hlsPlaylist(baseUrl(request), account.username, account.password, channel.id, nowSeq - LIVE_WINDOW, LIVE_WINDOW, false));
 }
 
-/** Serves a catch-up window, or 404 when the channel has no archive for it. */
+/**
+ * Serves a catch-up window, or 404 when the channel has no archive for it. The archive holds what
+ * has aired (RELAY step 66a): up to now, or now minus a `catchup-lag` fault's seconds, so a
+ * programme on air is served to there and a start after it isn't in the archive yet. The window
+ * asked for stays in X-Mock-Archive-Duration; X-Mock-Archive-End says where the served part ends.
+ */
 function sendArchive(
   state: MockState,
   request: FastifyRequest,
@@ -117,17 +122,22 @@ function sendArchive(
   if (startSec < nowSec - channel.archiveDays * 86_400 || startSec >= nowSec) {
     return reply.code(404).type(TEXT).send('Outside the archive window');
   }
+  const recorded = nowSec - requestCatchupLag(request);
+  if (startSec >= recorded) return reply.code(404).type(TEXT).send('Not in the archive yet');
+  const endSec = Math.min(startSec + durationSec, recorded);
   void reply
     .header('x-mock-archive-channel', String(channel.id))
     .header('x-mock-archive-start', String(startSec))
-    .header('x-mock-archive-duration', String(durationSec));
+    .header('x-mock-archive-duration', String(durationSec))
+    .header('x-mock-archive-end', String(endSec));
   if (format === 'm3u8') {
+    // Whole segments: the one the end falls in is kept (its start has been recorded). Ended either way: a snapshot.
     const first = Math.floor(startSec / HLS_SEGMENT_SECONDS);
-    const count = Math.max(1, Math.ceil((startSec + durationSec) / HLS_SEGMENT_SECONDS) - first);
+    const count = Math.max(1, Math.ceil(endSec / HLS_SEGMENT_SECONDS) - first);
     return reply.type(HLS).send(hlsPlaylist(baseUrl(request), account.username, account.password, channel.id, first, count, true));
   }
   if (!hold(state, reply, account)) return reply;
-  return reply.type('video/mp2t').send(state.media.archiveTs(channel.id, startSec, durationSec));
+  return reply.type('video/mp2t').send(state.media.archiveTs(channel.id, startSec, endSec - startSec));
 }
 
 type Range = { start: number; end: number } | 'unsatisfiable' | undefined;
