@@ -11,7 +11,8 @@ import { EN } from '../apps/tv/src/i18n/en';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { doc, startConfigServer } from './config-server';
-import { ordered } from './live-rows';
+import { programmes } from '../apps/mock-provider/src/epg';
+import { guideOf, ordered } from './live-rows';
 import { addXtreamAndWatch, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
@@ -865,6 +866,59 @@ for (const [locale, tag] of [
     await expectMoving(page);
     expect(archiveStarts.length).toBe(served);
     expect(errors).toEqual([]);
+  });
+
+  test(`steps a refused minute back (step 66f, ${locale}): under a 120 s lag, LEFT's minute is refused and a minute further back plays, its picture moving`, async ({ page }) => {
+    test.setTimeout(330_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await remote.press('OK');
+    const player = page.getByTestId('player');
+    await expect(page.getByTestId('player-now')).toBeVisible();
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    // The first 20 s of a minute, three minutes into the programme on air (live-lag.spec.ts says why).
+    const MINUTE = 60_000;
+    await expect
+      .poll(
+        async () => {
+          const now = Date.now();
+          if (now % MINUTE < 20_000 && now - programmes(guideOf(ordered[0]!)!, now, now + 1)[0]!.start >= 3 * MINUTE) return true;
+          await page.waitForTimeout(500);
+          return false;
+        },
+        { timeout: 240_000, intervals: [0] },
+      )
+      .toBe(true);
+    app.mockState.scenario = parseScenario({ description: 'Every archive 120 s behind now', rules: [{ faults: [{ type: 'catchup-lag', lag_s: 120 }] }] }, 'catchup-lag');
+    try {
+      if ((await player.getAttribute('data-info')) === 'true') await remote.press('INFO');
+      await expect(player).toHaveAttribute('data-info', 'false');
+      const asked = archiveStarts.length;
+      const pressed = Date.now();
+      await remote.press('LEFT');
+      expect(pressed % MINUTE).toBeLessThan(40_000);
+      const first = Math.floor((pressed - MINUTE) / MINUTE) * 60;
+      // The refusals carry no archive headers: every window served is the minute further back.
+      await expect.poll(() => archiveStarts.length, { timeout: 60_000 }).toBeGreaterThan(asked);
+      expect(archiveStarts.slice(asked).every((s) => s === first - 60)).toBe(true);
+      await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+      await expect(player).not.toHaveAttribute('data-archive', '');
+      await expect(page.getByTestId('player-card')).toHaveCount(0);
+      await expectMoving(page);
+      // The bar hides once the picture plays: DOWN shows it (and moves to the buttons), behind live.
+      await expect.poll(async () => {
+        await remote.press('DOWN');
+        return remote.focusPath();
+      }).toBe('player/actions/0');
+      await expect(page.getByTestId('player-seek')).toHaveAttribute('data-behind', /^[2-9]$/);
+      await expect(page.getByTestId('player-go-live')).toBeVisible();
+      await page.screenshot({ path: path.join(SHOTS, `player-live-stepped-${tag}.png`), animations: 'disabled' });
+    } finally {
+      app.mockState.scenario = null;
+    }
+    // The refusals' own lines: the browser logs each archive answered 404.
+    expect(errors.filter((e) => e !== 'console: Failed to load resource: the server responded with a status of 404 (Not Found)')).toEqual([]);
   });
 }
 

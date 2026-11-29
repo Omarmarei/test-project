@@ -1,4 +1,4 @@
-import type { ReadonlySignal } from '@preact/signals';
+import type { ReadonlySignal, Signal } from '@preact/signals';
 import { effect, signal } from '@preact/signals';
 import type { CatalogItem, ContentKey } from '@lablo/core';
 import type { EpgNowNext } from '@lablo/data';
@@ -154,6 +154,22 @@ import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
  *   catch-up came from live (a hold, a rewind, a play asked for on air), the info bar has "Go
  *   live", a seventh button, last (`GO_LIVE_ACTION`), drawn at the end of the seek bar's row: it
  *   plays the bar's channel live.
+ * - **Catch-up from live, its edge cases** (step 66f): a catch-up that came from live (asked while
+ *   its programme was on air, and every play that carries it on: a seek, a play-on, the run-on, a
+ *   step back) is a chain (`liveChain`), which "behind live", "Go live" and the live edge read.
+ *   - **Refused** (it failed before its first frame with a provider failure that isn't the
+ *     account's: a provider rarely says 404 through a `<video>`): within `NEWEST_MS` of now it
+ *     plays one minute further back, once per ask, while that stays in the programme; else, or
+ *     refused again, the channel plays live with a hint (`notYet`). Each refusal within
+ *     `NEWEST_MS` teaches the source its lag (for the app's run): later catch-ups start at least
+ *     that far behind now (never before their programme), and the source's live edge grows to it.
+ *   - **A hold with catch-up outlives its stream:** when the controller leaves the pause by itself
+ *     (a provider that dropped the paused connection, the app's return, a failure), the stream
+ *     stops and the hold stays (`holding`); resume plays the archive from the pause minute.
+ *   - **The run-on:** at its programme's end it plays on into the next programme (`programmeAt`),
+ *     or live when that end is within the live edge; without a next programme, the end card.
+ *   - **A reconnect near now** (a player that sends no `ended` at an archive's end stalls there)
+ *     goes live: the archive has nothing newer.
  * - **"Still watching?" and the sleep timer** (step 39c, `watch-guard.ts`): after the set hours
  *   with no key (`activity`: every key the remote sends, on any screen), or when the sleep timer
  *   ends, a prompt takes the card's zone with "Keep watching" (focused) and the cards' way out.
@@ -191,6 +207,14 @@ export const PLAY_ON_MS = 5000;
  * then. When it ends this close to now (or more), it goes live; further behind, it plays on.
  */
 export const LIVE_EDGE_MS = 120_000;
+/**
+ * Step 66f: a catch-up from live refused this close to now (or closer) is the provider's lag: it
+ * steps a minute further back, and the source learns the lag. Further back, a refusal is the
+ * archive's own gap: live, with the hint.
+ */
+export const NEWEST_MS = 600_000;
+/** The failure codes of the account's own problems (`accountProblemCode`): never a refused archive (step 66f). */
+const ACCOUNT_CODES: readonly string[] = ['PRV-AUTH', 'PRV-EXPIRED', 'PRV-BLOCKED', 'PRV-MAX-CONNECTIONS'];
 
 /** The next episode plays this many seconds after an episode's end (step 27c2). */
 export const NEXT_COUNTDOWN_S = 10;
@@ -475,6 +499,10 @@ export interface Player {
   readonly behind: ReadonlySignal<number | null>;
   /** A plain pause on live played on live (step 66d): the hint shows for `INFO_MS`. */
   readonly liveAgain: ReadonlySignal<boolean>;
+  /** A catch-up from live refused, its step back too (step 66f): the channel plays live, and this hint shows for `INFO_MS`. */
+  readonly notYet: ReadonlySignal<boolean>;
+  /** PLAY_PAUSE holds the channel (step 66d), its stream paused or (step 66f) stopped under a hold with catch-up: the bar says "Paused". */
+  readonly holding: ReadonlySignal<boolean>;
   /** The movie playing (step 26c; `null`: a channel). */
   readonly movie: ReadonlySignal<PlayingMovie | null>;
   /** The info bar's buttons, in order: a movie's have no "Previous channel". */
@@ -602,6 +630,8 @@ export function createPlayer(options: PlayerOptions): Player {
   const position = signal<ArchivePosition | null>(null);
   const behind = signal<number | null>(null);
   const liveAgain = signal(false);
+  const notYet = signal(false);
+  const holding = signal(false);
   /** The catch-up on the bar came from live (step 66e: "Go live" shows): set with `behind`. */
   const fromLive = signal(false);
   const movie = signal<PlayingMovie | null>(null);
@@ -655,7 +685,21 @@ export function createPlayer(options: PlayerOptions): Player {
   let playedOn: ArchiveProgramme | null = null;
   /** The catch-up on show was asked for while its programme was on air (step 66b: a start over, cut at that time). */
   let askedOnAir = false;
-  /** A start over whose archive ended short: live, or on from where it stopped, once the status has been told. */
+  /**
+   * The catch-up on show came from live on this channel (step 66f): asked while its programme was on
+   * air, or carrying on one that did (a seek, a play-on, the run-on, a step back, a hold's resume).
+   */
+  let liveChain = false;
+  /** When the catch-up on show was asked for (wall clock), and whether it has shown a frame (step 66f). */
+  let askedAt = 0;
+  let framed = false;
+  /** The catch-up on show is a refused one's step back (step 66f): a refusal of it goes live. */
+  let steppedBack = false;
+  /** The programme whose run-on was asked for (step 66f): a second `ended` shows the card. */
+  let ranOn: ArchiveProgramme | null = null;
+  /** How far behind now each source's archive runs, as its refusals taught (step 66f; ms, for the app's run). */
+  const lags = new Map<string, number>();
+  /** The next step after the stream's status (step 66b's play-on; step 66f's step back, run-on and live), from a 0 ms timer. */
   let onwardTimer: unknown = null;
   /** PLAY_PAUSE on live held the channel (step 66d): when (epoch ms; `null`: no hold). */
   let held: number | null = null;
@@ -681,6 +725,30 @@ export function createPlayer(options: PlayerOptions): Player {
     return null;
   };
 
+  /** Runs `next` from a 0 ms timer once the status has been told to everyone (one at a time; `cancelSeek` drops it). */
+  const later = (next: () => void): void => {
+    if (onwardTimer === null)
+      onwardTimer = timers.set(() => {
+        onwardTimer = null;
+        next();
+      }, 0);
+  };
+
+  /** The hold (step 66d): when, and the bar's "Paused". */
+  const hold = (at: number | null): void => {
+    held = at;
+    holding.value = at !== null;
+  };
+
+  /** How far behind now `src`'s archive runs, as its refusals taught (step 66f; 0: none found). */
+  const lagOf = (src: string): number => lags.get(src) ?? 0;
+
+  /** The live edge of the channel playing (step 66f): 66b's `LIVE_EDGE_MS`, or its source's lag when larger. */
+  const edge = (): number => {
+    const row = rowAt(playing.value);
+    return row === null ? LIVE_EDGE_MS : Math.max(LIVE_EDGE_MS, lagOf(row.item.src));
+  };
+
   /** "Still watching?" and the sleep timer (step 39c): the prompt has room while no card is up, and closes the player at zero. */
   const guard = createWatchGuard({
     timers,
@@ -699,7 +767,7 @@ export function createPlayer(options: PlayerOptions): Player {
     infoTimer = timers.set(() => {
       infoTimer = null;
       const state = status.value.state;
-      if (refused.value !== null || state === 'opening' || state === 'failed' || state === 'paused' || state === 'ended') {
+      if (refused.value !== null || held !== null || state === 'opening' || state === 'failed' || state === 'paused' || state === 'ended') {
         armInfo();
         return;
       }
@@ -743,8 +811,16 @@ export function createPlayer(options: PlayerOptions): Player {
 
   const onStatus = (s: PlayerStatus): void => {
     status.value = s;
+    if (s.state === 'playing') framed = true;
     // A hold (step 66d) ends when the controller leaves the pause by itself (the app's return reopens the stream live; a failure).
-    if (held !== null && s.state !== 'paused') release();
+    // With catch-up (step 66f) it outlives its stream: the stream stops, and resume plays the archive from the pause minute.
+    if (held !== null && s.state !== 'paused' && s.state !== 'idle') {
+      if (archive.value !== null && !(s.state === 'failed' && s.failure!.category === 'blocked')) {
+        void ctrl().stop();
+        return;
+      }
+      release();
+    }
     // The blocklist refused the stream's server (step 30c3b): the refusal card, as for disable-playback.
     if (s.state === 'failed' && s.failure!.category === 'blocked' && open.value) {
       refuse(BLOCKLIST_REFUSAL, true);
@@ -754,11 +830,30 @@ export function createPlayer(options: PlayerOptions): Player {
       resumeFrame = false;
       mark('lablo:resume-frame');
     }
-    // Start over (step 66b): an archive asked for while its programme was on air, ended more than a
-    // minute short of the programme's end, was cut at that time. No card: `onward` goes on.
-    if (s.state === 'ended' && askedOnAir && archive.value !== null && lastAt < archive.value.end * MINUTE_MS - MINUTE_MS) {
-      if (onwardTimer === null) onwardTimer = timers.set(onward, 0);
-      return;
+    const shown = archive.value;
+    if (shown !== null && liveChain && !overLive) {
+      // Refused (step 66f): failed before its first frame, as the provider's (not the account's). No card: a step back, or live.
+      if (s.state === 'failed' && !framed && s.failure!.category === 'provider' && ACCOUNT_CODES.indexOf(s.failure!.code) === -1) {
+        later(stepBack);
+        return;
+      }
+      const last = shown.end * MINUTE_MS - MINUTE_MS;
+      // Start over (step 66b): an archive asked for while its programme was on air, ended more than a
+      // minute short of the programme's end, was cut at that time. No card: `onward` goes on.
+      if (s.state === 'ended' && askedOnAir && lastAt < last) {
+        later(onward);
+        return;
+      }
+      // At its programme's end (step 66f): on into the next programme (once; then the card).
+      if (s.state === 'ended' && lastAt >= last && ranOn !== shown && options.programmeAt !== undefined) {
+        later(runOn);
+        return;
+      }
+      // A reconnect near now (step 66f: a player that sends no `ended` stalls at the archive's end): live.
+      if (s.state === 'reconnecting' && wall() - lastAt <= edge()) {
+        later(() => go(playing.value));
+        return;
+      }
     }
     // A movie that stopped (step 26d): where it was, or watched once it ended.
     if (s.state === 'failed' || s.state === 'ended') keepFilm();
@@ -832,6 +927,8 @@ export function createPlayer(options: PlayerOptions): Player {
    * movie's place is kept first. (A waiting seek goes with the stream: `onStatus` on its stop.)
    */
   const refuse = (rule: Refusal, playing: boolean): void => {
+    // A hold ends first (step 66f: one with catch-up would outlive the stopped stream).
+    if (held !== null) release();
     if (playing) keepFilm();
     refused.value = rule;
     seq += 1;
@@ -854,10 +951,12 @@ export function createPlayer(options: PlayerOptions): Player {
    * Opens row `index`'s stream now (reading its chunk first when needed): live, or `programme`
    * from the channel's archive (step 25a).
    */
-  const playRow = (index: number, programme: ArchiveProgramme | null = null, from?: number): void => {
+  const playRow = (index: number, programme: ArchiveProgramme | null = null, from?: number, keep = false, stepped = false): void => {
+    // `keep`: the play carries on the catch-up on show, or the hold's or rewind's over the live stream (step 66f's chain).
+    const chained = keep && (liveChain || overLive);
     zapTimer = clear(zapTimer);
     // Any play ends a hold and its hint (step 66d), and a rewind's wait over the live stream (step 66e).
-    held = null;
+    hold(null);
     overLive = false;
     cancelSeek();
     dropHint();
@@ -865,7 +964,14 @@ export function createPlayer(options: PlayerOptions): Player {
     const mine = seq;
     const start = (row: LiveRow | null): void => {
       if (mine !== seq || !open.value || row === null) return;
-      const request = programme === null || options.catchupRequest === undefined ? null : options.catchupRequest(row, programme, from);
+      const now = wall();
+      // The lag the source's refusals taught (step 66f): a catch-up nearer now starts that far back, never before its programme.
+      let at = from;
+      if (programme !== null) {
+        const latest = now - lagOf(row.item.src);
+        if ((from === undefined ? programme.start * MINUTE_MS : from) > latest) at = Math.max(programme.start * MINUTE_MS, Math.floor(latest / MINUTE_MS) * MINUTE_MS);
+      }
+      const request = programme === null || options.catchupRequest === undefined ? null : options.catchupRequest(row, programme, at);
       if (playing.value !== -1 && playing.value !== index) previous.value = playing.value;
       const pinned = pin.peek();
       const resumed = pinned !== null && pinned.row === row;
@@ -886,9 +992,14 @@ export function createPlayer(options: PlayerOptions): Player {
       plays.value += 1;
       archive.value = request === null ? null : programme;
       // Step 25d: where the stream starts, and so where it is until it shows a picture.
-      streamFrom = request === null || programme === null ? 0 : from === undefined ? programme.start * MINUTE_MS : from;
+      streamFrom = request === null || programme === null ? 0 : at === undefined ? programme.start * MINUTE_MS : at;
       lastAt = streamFrom;
-      askedOnAir = request !== null && programme !== null && programme.end * MINUTE_MS > wall();
+      askedOnAir = request !== null && programme !== null && programme.end * MINUTE_MS > now;
+      liveChain = request !== null && (askedOnAir || chained);
+      askedAt = now;
+      framed = false;
+      steppedBack = stepped;
+      ranOn = null;
       const c = ctrl();
       void c.play(request ?? liveRequest(row, options.outputFormats === undefined ? null : options.outputFormats(row.item.src)));
       seekBar(request !== null);
@@ -1002,7 +1113,7 @@ export function createPlayer(options: PlayerOptions): Player {
     if (shown !== null && length > 0 && length !== shown.lengthMs) movie.value = { item: shown.item, lengthMs: length, fromMs: shown.fromMs, episode: shown.episode };
     position.value = archive.value === null && shown === null ? null : { time: seekLive ? wall() : seekTo === null ? streamAt() : seekTo, seeking: seekTo !== null || seekLive, live: seekLive };
     // The time behind live (step 66d): a catch-up over the live stream (a hold, a rewind's wait), or one asked for while its programme was on air.
-    const came = archive.value !== null && (overLive || askedOnAir);
+    const came = archive.value !== null && (overLive || liveChain);
     fromLive.value = came;
     const at = position.value;
     behind.value = at === null || at.live || !came ? null : Math.max(1, Math.floor((wall() - at.time) / MINUTE_MS));
@@ -1142,7 +1253,7 @@ export function createPlayer(options: PlayerOptions): Player {
     const row = rowAt(index);
     const programme = row === null || options.heldProgramme === undefined ? null : options.heldProgramme(row, at);
     controller.pause();
-    held = at;
+    hold(at);
     if (programme !== null) {
       archive.value = programme;
       overLive = true;
@@ -1163,27 +1274,33 @@ export function createPlayer(options: PlayerOptions): Player {
     const shown = archive.value;
     if (shown !== null) {
       showInfo();
-      playRow(index, shown, minute);
+      playRow(index, shown, minute, true);
       return;
     }
     go(index);
-    liveAgain.value = true;
-    hintTimer = timers.set(() => {
-      hintTimer = null;
-      liveAgain.value = false;
-    }, INFO_MS);
+    hint(liveAgain);
   }
 
   /** A hold ends by itself (step 66d): the channel is plainly live again, the seek bar gone. */
   function release(): void {
-    held = null;
+    hold(null);
     backToLive();
   }
 
-  /** The hint after a plain hold goes (step 66d). */
+  /** Shows a hint above the bar for `INFO_MS` (step 66d's `liveAgain`, step 66f's `notYet`). */
+  function hint(which: Signal<boolean>): void {
+    which.value = true;
+    hintTimer = timers.set(() => {
+      hintTimer = null;
+      which.value = false;
+    }, INFO_MS);
+  }
+
+  /** The hints above the bar go (step 66d). */
   function dropHint(): void {
     hintTimer = clear(hintTimer);
     liveAgain.value = false;
+    notYet.value = false;
   }
 
   /** Pauses the catch-up, or plays it on; a held channel plays on from the archive (step 66d). */
@@ -1222,7 +1339,7 @@ export function createPlayer(options: PlayerOptions): Player {
       const first = shown.start * MINUTE_MS;
       // Forward to within the live edge of now, in a catch-up that came from live (step 66e: a hold, a rewind,
       // a play asked for on air), goes live: the archive has nothing newer, and the keys' time has moved on.
-      seekLive = target >= now - (dir > 0 && (overLive || askedOnAir) ? LIVE_EDGE_MS : 0);
+      seekLive = target >= now - (dir > 0 && (overLive || liveChain) ? edge() : 0);
       seekTo = seekLive ? null : Math.min(Math.max(target, first), Math.max(first, shown.end * MINUTE_MS - SEEK_STEP_MS));
     }
     seekTimer = clear(seekTimer);
@@ -1241,13 +1358,63 @@ export function createPlayer(options: PlayerOptions): Player {
    * newer); otherwise on from the minute it stopped, to the programme's end, as a seek would.
    */
   const onward = (): void => {
-    onwardTimer = null;
     const shown = archive.value;
     const index = playing.value;
     if (shown === null || index === -1 || !open.value) return;
     const at = lastAt;
-    if (wall() - at <= LIVE_EDGE_MS || at - streamFrom < MINUTE_MS) go(index);
-    else playRow(index, shown, Math.floor(at / MINUTE_MS) * MINUTE_MS);
+    if (wall() - at <= edge() || at - streamFrom < MINUTE_MS) go(index);
+    else playRow(index, shown, Math.floor(at / MINUTE_MS) * MINUTE_MS, true);
+  };
+
+  /**
+   * A catch-up from live was refused (step 66f). Within `NEWEST_MS` of now the source learns its
+   * lag (how far behind it was asked, plus the minute that follows), and it plays one minute further
+   * back, once per ask, while that stays in the programme. Otherwise the channel live, with the hint.
+   */
+  const stepBack = (): void => {
+    const shown = archive.value;
+    const index = playing.value;
+    const row = rowAt(index);
+    if (shown === null || row === null || !open.value) return;
+    const by = askedAt - streamFrom;
+    const newest = by <= NEWEST_MS;
+    if (newest) lags.set(row.item.src, Math.max(lagOf(row.item.src), by + MINUTE_MS));
+    const back = streamFrom - MINUTE_MS;
+    if (newest && !steppedBack && back >= shown.start * MINUTE_MS) {
+      playRow(index, shown, back, true, true);
+      return;
+    }
+    go(index);
+    hint(notYet);
+  };
+
+  /**
+   * A catch-up from live played to its programme's end (step 66f): live when that end is within the
+   * live edge of now; else on into the next programme from its start, as a play of the chain. No
+   * next programme (no guide there): the end card (`onStatus` again, with `ranOn` set).
+   */
+  const runOn = (): void => {
+    const shown = archive.value;
+    const index = playing.value;
+    const row = rowAt(index);
+    if (shown === null || row === null || !open.value) return;
+    ranOn = shown;
+    const end = shown.end * MINUTE_MS;
+    if (wall() - end <= edge()) {
+      go(index);
+      return;
+    }
+    const still = (): boolean => archive.value === shown && open.value && status.value.state === 'ended';
+    options.programmeAt!(row, end).then(
+      (found) => {
+        if (!still()) return;
+        if (found !== null && found.start >= shown.end) playRow(index, found, undefined, true);
+        else onStatus(status.value);
+      },
+      () => {
+        if (still()) onStatus(status.value);
+      },
+    );
   };
 
   /** The keys rested: live, inside an HLS archive on show, or a new URL from the target cut to the minute. */
@@ -1276,7 +1443,7 @@ export function createPlayer(options: PlayerOptions): Player {
       const mine = seq;
       void c.seek(to - streamFrom).then((ok) => {
         // The engine refused: a new URL from there.
-        if (!ok && mine === seq && archive.value === shown) playRow(index, shown, Math.round(to / MINUTE_MS) * MINUTE_MS);
+        if (!ok && mine === seq && archive.value === shown) playRow(index, shown, Math.round(to / MINUTE_MS) * MINUTE_MS, true);
       });
       // The target until the engine has moved.
       position.value = { time: to, seeking: false, live: false };
@@ -1285,7 +1452,7 @@ export function createPlayer(options: PlayerOptions): Player {
     // Whole minutes: the target is within the programme, which starts on one. From a stream that is
     // still live (a hold, a rewind: step 66e), down to the target's minute: the newest minutes are
     // the ones a provider may not have yet.
-    playRow(index, shown, (overLive ? Math.floor(to / MINUTE_MS) : Math.round(to / MINUTE_MS)) * MINUTE_MS);
+    playRow(index, shown, (overLive ? Math.floor(to / MINUTE_MS) : Math.round(to / MINUTE_MS)) * MINUTE_MS, true);
   };
 
   /** A movie's seek (step 26c): inside the stream on show, else (or when the engine refuses) a new play from there. */
@@ -1502,6 +1669,8 @@ export function createPlayer(options: PlayerOptions): Player {
     zapTimer = clear(zapTimer);
     entryTimer = clear(entryTimer);
     infoTimer = clear(infoTimer);
+    // A hold goes with the player (step 66f: one with catch-up outlives its stopped stream).
+    hold(null);
     cancelSeek();
     positionTimer = clear(positionTimer);
     stopNext();
@@ -1788,6 +1957,8 @@ export function createPlayer(options: PlayerOptions): Player {
     position,
     behind,
     liveAgain,
+    notYet,
+    holding,
     movie,
     actions,
     upNext,

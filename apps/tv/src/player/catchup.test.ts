@@ -121,6 +121,21 @@ describe('the programme a pause on live stands in (RELAY step 66d)', () => {
   });
 });
 
+describe('a channel whose catch-up days are unknown (RELAY step 66f)', () => {
+  const NO_DAYS: CatchupInfo = { mode: 'xc', days: null, source: null };
+
+  it('starts over and holds the programme on air as a channel with days does, however long ago it began', () => {
+    expect(archiveDays(row(NO_DAYS))).toBe(Infinity);
+    expect(startOverProgramme(row(NO_DAYS), programme(30), NOW_MS)).toEqual({ start: NOW - 30, end: NOW + 30, title: 'Evening News' });
+    expect(heldProgramme(row(NO_DAYS), { now: programme(30), next: null }, NOW_MS)).toEqual({ start: NOW - 30, end: NOW + 30, title: 'Evening News' });
+    // A film that began five hours ago: the provider's answer decides (a refusal from live goes live with the player's hint).
+    expect(startOverProgramme(row(NO_DAYS), programme(300, 360), NOW_MS)).toEqual({ start: NOW - 300, end: NOW + 60, title: 'Evening News' });
+    // Still nothing to come, or ended.
+    expect(startOverProgramme(row(NO_DAYS), programme(-10), NOW_MS)).toBeNull();
+    expect(startOverProgramme(row(NO_DAYS), programme(60), NOW_MS)).toBeNull();
+  });
+});
+
 describe("a programme's catch-up request (RELAY step 25a)", () => {
   it("plays the programme's shown times from the archive, in the panel's zone and the account's formats", () => {
     const p = programme(120, 90);
