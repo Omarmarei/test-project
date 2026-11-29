@@ -51,6 +51,10 @@ import { misfits } from './text-fit';
  * Test FR - Mire" (no archive) the pause is plain ("Paused" in the bar's head),
  * and PLAY_PAUSE plays it live again with the hint. Both bars, and the hint, fit at both text sizes.
  *
+ * Rewind on live (RELAY step 66e), in English and Arabic: RW on "Lablo Test 1 SMPTE" plays its
+ * archive from the minute five minutes back (or the programme's start), the picture moving, behind
+ * live; "Go live" at the end of the seek bar's row (fitting at both text sizes) plays it live again.
+ *
  * Catch-up from the guide (RELAY step 25a): "From the start" in a programme's details plays it
  * from the archive (the desktop refuses the `.ts` timeshift; its `.m3u8` form plays), and the
  * mock served the programme's own start.
@@ -808,6 +812,58 @@ for (const [locale, tag] of [
     await expect(hint).toHaveCount(0, { timeout: 10_000 });
     await expectMoving(page);
     expect(archiveStarts.length).toBe(before);
+    expect(errors).toEqual([]);
+  });
+
+  test(`rewinds live (step 66e, ${locale}): RW plays the archive from five minutes back with its picture moving; "Go live" plays live again`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const words = tag === 'ar' ? AR : EN;
+    const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await remote.press('OK');
+    const player = page.getByTestId('player');
+    await expect(page.getByTestId('player-now')).toBeVisible();
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await expectMoving(page);
+
+    // RW on 101: one archive play, from the minute five minutes back (or the programme's start), its picture moving.
+    const asked = archiveStarts.length;
+    const pressed = Date.now();
+    await remote.press('RW');
+    await expect.poll(() => archiveStarts.length, { timeout: 15_000 }).toBeGreaterThan(asked);
+    const answered = Date.now();
+    const onAir = Number(await player.getAttribute('data-archive'));
+    const from = archiveStarts[asked]! / 60;
+    const rewound = (ms: number): number => Math.max(Math.floor((ms - 5 * 60_000) / 60_000), onAir);
+    expect([rewound(pressed), rewound(answered)]).toContain(from);
+    expect(archiveStarts.slice(asked).every((s) => s === from * 60)).toBe(true);
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await expectMoving(page);
+    const seek = page.getByTestId('player-seek');
+    await expect(seek).toHaveAttribute('data-behind', /^[1-9]\d*$/);
+
+    // "Go live" at the seek bar's row's end, the seventh button (DOWN shows the bar first if it hid).
+    await expect.poll(async () => {
+      await remote.press('DOWN');
+      return remote.focusPath();
+    }).toBe('player/actions/0');
+    const button = page.getByTestId('player-go-live');
+    await expect(button).toBeVisible();
+    expect(stripIsolates((await button.textContent()) ?? '')).toBe(words['player.goLive']);
+    await expectFits(page, '[data-testid=player-bar]');
+    await page.screenshot({ path: path.join(SHOTS, `player-live-rewound-${tag}.png`), animations: 'disabled' });
+    for (let i = 1; i <= 6; i += 1) await remote.go(next, `player/actions/${i}`);
+    const plays = Number(await player.getAttribute('data-plays'));
+    const served = archiveStarts.length;
+    await remote.press('OK');
+    await expect(player).toHaveAttribute('data-plays', String(plays + 1));
+    await expect(player).toHaveAttribute('data-archive', '');
+    await expect(button).toHaveCount(0);
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await expectMoving(page);
+    expect(archiveStarts.length).toBe(served);
     expect(errors).toEqual([]);
   });
 }

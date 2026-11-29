@@ -27,9 +27,11 @@ import { misfits } from './text-fit';
  * cell on air's menu (step 66c), movies and a film, series and a show, home, search (empty, with
  * results, and the app's own keyboard), every
  * Settings row's page (Player's lower rows and its Accessibility page too, Sources' row menu and
- * add form), Back on the live screen, and the player (then its "Start over", whose seek bar ends
- * with the time behind live: step 66d; a pause needs a picture, so player-media.spec.ts checks the
- * paused bar). Screenshots: artifacts/screenshots/text-fit/.
+ * add form), Back on the live screen, and the player (with "Picture: Stretch", its longest row:
+ * step 66e; then its "Start over", whose seek bar ends with the time behind live and "Go live":
+ * steps 66d and 66e; a pause needs a picture, so player-media.spec.ts checks the paused bar). At
+ * each look at the player no button of the info bar may reach into its padding (`misfits` measures
+ * a box's border, not its padding). Screenshots: artifacts/screenshots/text-fit/.
  * "Check the connection" opens with a config naming the test stream and the speed test file (step
  * 64b), its speed measured first.
  */
@@ -75,6 +77,30 @@ for (const { locale, tag } of [
         const list = await misfits(page);
         if (list.length > 0) found[name] = list;
         await page.screenshot({ path: path.join(SHOTS, `${tag}-${size}-${name}.png`), animations: 'disabled' });
+      };
+      /**
+       * The info bar's buttons that reach into its padding, or an icon button squeezed out of its square (step 66e: with
+       * "Picture: Stretch" and Larger text the row was full, and flex narrowed the pencil).
+       */
+      const inBar = async (name: string): Promise<void> => {
+        const out = await page.evaluate(() => {
+          const bar = document.querySelector('[data-testid=player-bar]');
+          if (bar === null) return [{ text: 'no info bar', box: 'player-bar', by: 0, how: 'spills' as const }];
+          const style = getComputedStyle(bar);
+          const r = bar.getBoundingClientRect();
+          const left = r.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+          const right = r.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+          const found: Array<{ text: string; box: string; by: number; how: 'spills' | 'clipped' }> = [];
+          for (const button of bar.querySelectorAll('.z-button')) {
+            const b = button.getBoundingClientRect();
+            const id = button.getAttribute('data-testid') ?? button.textContent ?? '';
+            const by = Math.max(left - b.left, b.right - right);
+            if (by > 1) found.push({ text: id, box: 'player-bar padding', by: Math.ceil(by), how: 'spills' });
+            if (button.classList.contains('z-button--icon') && Math.abs(b.width - b.height) > 1) found.push({ text: id, box: 'its square', by: Math.ceil(Math.abs(b.width - b.height)), how: 'clipped' });
+          }
+          return found;
+        });
+        if (out.length > 0) found[`${name}-padding`] = out;
       };
       const moved = async (key: Key, prefix: RegExp): Promise<void> => {
         await remote.press(key);
@@ -229,11 +255,20 @@ for (const { locale, tag } of [
         // The first channel has catch-up: "Start over" at the end of the programme's line (step 66c).
         await expect(page.getByTestId('player-start-over')).toBeVisible();
         await look('player');
-        // "Start over" plays the programme on air from the archive: its seek bar ends with the time behind live (step 66d).
-        for (let i = 1; i <= 6; i += 1) await remote.go(next, `player/actions/${i}`);
+        await inBar('player');
+        // "Picture" twice: fit, zoom, stretch, the row's longest words (step 66e).
+        for (let i = 1; i <= 3; i += 1) await remote.go(next, `player/actions/${i}`);
+        await remote.press('OK', 'OK');
+        await expect(page.getByTestId('player-picture')).toContainText(tag === 'ar' ? 'تمديد' : 'Stretch');
+        await look('player-stretch');
+        await inBar('player-stretch');
+        // "Start over" plays the programme on air from the archive: its seek bar ends with the time behind live (step 66d) and "Go live" (step 66e).
+        for (let i = 4; i <= 6; i += 1) await remote.go(next, `player/actions/${i}`);
         await remote.go('OK', 'player/seek/0');
         await expect(page.getByTestId('player-seek')).toHaveAttribute('data-behind', /^[1-9]\d*$/);
+        await expect(page.getByTestId('player-go-live')).toBeVisible();
         await look('player-behind');
+        await inBar('player-behind');
       });
 
       expect(found).toEqual({});

@@ -676,6 +676,8 @@ export const EN = {
   // a channel without catch-up plays on live after a pause.
   'player.behind': '{n, plural, one {# min behind live} other {# min behind live}}',
   'player.liveAgain': 'This channel has no catch-up: back to live',
+  // Rewind on live (RELAY step 66e): the info bar's button at the end of a catch-up's seek bar, while it came from live: the channel live again.
+  'player.goLive': 'Go live',
   'player.refused.title': 'Playback is turned off',
   'player.refused.text': "Lablo isn't playing anything right now. Try again later.",
   'player.blocked.title': "Can't play this",
