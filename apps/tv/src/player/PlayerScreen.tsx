@@ -93,7 +93,7 @@ function SeekBar({ player, i18n, span, movie, state, onHover, onPress }: { playe
       onMouseEnter={onHover}
       onClick={onPress}
     >
-      {player.status.value.state === 'paused' && <Badge label={t('player.paused')} />}
+      {(player.status.value.state === 'paused' || player.holding.value) && <Badge label={t('player.paused')} />}
       <div class="player__timeline" dir="ltr">
         <span class="player__elapsed" data-testid="player-elapsed">
           {i18n.duration(elapsed / 1000)}
@@ -538,6 +538,11 @@ export function PlayerScreen({ live, player, i18n, over = null }: { live: Live; 
         {player.liveAgain.value && (
           <p class="player__hint" role="status" data-testid="player-live-again">
             {t('player.liveAgain')}
+          </p>
+        )}
+        {player.notYet.value && (
+          <p class="player__hint" role="status" data-testid="player-not-yet">
+            {t('player.notYet')}
           </p>
         )}
         {subtitles.cues.length > 0 && <SubtitleOverlay cues={subtitles.cues} size={player.menu.size.value} background={appearance.captionBackground.value} color={appearance.captionColor.value} />}
