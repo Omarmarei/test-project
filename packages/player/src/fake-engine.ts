@@ -119,6 +119,8 @@ export class FakeEngine implements PlayerEngine {
   /** The rect and fit the engine was last given. */
   rect: Rect | 'full' = 'full';
   fit: PictureFit = 'contain';
+  /** Every `setRect` and `setFit`, in order (RELAY step 67a): `rect full`, `rect <x>,<y>,<width>,<height>`, `fit <fit>`. */
+  readonly placing: string[] = [];
   /** What the controller called, in order: `load <token> <container>`, `stop`, `closed`, `pause`, `play`. */
   readonly log: string[] = [];
   readonly loads: FakeLoad[] = [];
@@ -267,10 +269,12 @@ export class FakeEngine implements PlayerEngine {
 
   setRect(r: Rect | 'full'): void {
     this.rect = r;
+    this.placing.push(r === 'full' ? 'rect full' : `rect ${r.x},${r.y},${r.width},${r.height}`);
   }
 
   setFit(fit: PictureFit): void {
     this.fit = fit;
+    this.placing.push(`fit ${fit}`);
   }
 
   getTracks(): { audio: Track[]; text: Track[] } {

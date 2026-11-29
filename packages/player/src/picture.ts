@@ -8,6 +8,7 @@
  * - `stretch`: the picture stretched to the screen;
  * - `4:3`: the picture stretched to a 4:3 window in the middle of the screen (a 4:3 broadcast
  *   sent stretched to 16:9).
+ * In the live screen's preview box (step 67a) each mode is drawn into the box (`placeIn`).
  */
 
 import type { PictureFit, Rect } from './engine';
@@ -35,6 +36,26 @@ const LAYOUTS: Readonly<Record<PictureMode, PictureLayout>> = {
 
 export function pictureLayout(mode: PictureMode): PictureLayout {
   return LAYOUTS[mode];
+}
+
+/** The screen's size: the space every rect is in (AVPlay's `setDisplayRect`, the app's CSS pixels). */
+const SCREEN_WIDTH = 1920;
+const SCREEN_HEIGHT = 1080;
+
+/**
+ * Where `rect`, a place on the whole screen, sits when the screen is drawn into `box` (RELAY step
+ * 67a: the live screen's preview): the same share of the box. The edges are rounded to whole
+ * pixels, not the sizes, so 4:3's window stays in the middle of a box of any size.
+ */
+export function placeIn(rect: Rect | 'full', box: Rect): Rect {
+  if (rect === 'full') return box;
+  const across = box.width / SCREEN_WIDTH;
+  const down = box.height / SCREEN_HEIGHT;
+  const left = Math.round(box.x + rect.x * across);
+  const top = Math.round(box.y + rect.y * down);
+  const right = Math.round(box.x + (rect.x + rect.width) * across);
+  const bottom = Math.round(box.y + (rect.y + rect.height) * down);
+  return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 /** The modes an engine with `fits` can show, in order (`fit` always). */

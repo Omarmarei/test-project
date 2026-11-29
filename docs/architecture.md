@@ -942,6 +942,13 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
 - **A reconnect near now** goes live: a play of the chain that goes `reconnecting` within the live edge of now (a player that sends no `ended` stalls at the archive's end, and the controller's watchdog reconnects it after 20 s). Further back, the controller's reconnect plays on from where it was.
 - **A channel whose catch-up days are unknown** (`archiveDays` `Infinity`): start over, the hold and the rewind work as with known days; a provider that keeps no archive after all refuses every play from live, which ends live with the hint. A programme gone by from the guide keeps 25a's error card.
 
+**Built in step 67a: the preview box in the controller** (`PlayerController.setPreview`, `preview`; `picture.ts`'s `placeIn`; RELAY step 67's refinement):
+- **The engines already move an open picture:** AVPlay's `setRect` calls `setDisplayRect` at once on an open player and keeps the rect for every later open; the `<video>` takes `left`/`top`/`width`/`height` in px on the fixed 1920×1080 stage; `FallbackEngine` gives both engines each call. Nothing reopens or reloads (`html5-engine.test.ts` pins that a playing `<video>` moved keeps its `src` and gets no `load()`).
+- **`setPreview(box | null)`:** the box is a place on the 1920×1080 screen (the live screen's, step 67b). While it is set, the picture mode's own layout is drawn into it: `placeIn(rect, box)` puts the whole screen in the box and 4:3's window (`FOUR_THREE`) at the same share of it (a 640×360 box: a 480×360 window 80 px in), its edges rounded to whole pixels (not its sizes, so it stays in the middle). The mode's fit is unchanged. `null` puts the mode back on the whole screen.
+- **The mode is kept** (`setPicture` stores the mode shown, not the one asked for), so a mode chosen during a preview lands in the box, and a box set later places the mode chosen before.
+- **Only the rect, only for a change:** `setPreview` calls `engine.setRect` alone (never `setFit`), and the same box again (or none twice) calls nothing: fewer calls on an open AVPlay, the black-flash risk 67e checks on the TVs.
+- **The box outlives plays:** zaps, stops, plays and a hide keep it (the engines keep the rect), so a preview set before a play applies to it, and step 67c's OK is `setPreview(null)` with the stream playing on.
+
 **State:**
 - Signals hold UI and session state.
 - Domain stores are plain classes that expose signals: `ProfileStore`, `SourceStore`, `PlayerStore` (mirrors the controller) and `SettingsStore`.

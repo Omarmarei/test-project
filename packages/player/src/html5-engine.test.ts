@@ -462,6 +462,22 @@ describe('Html5Engine: play, pause, seek, rect, stats, position', () => {
     expect(r.video.style).toEqual({ left: '0', top: '0', width: '100%', height: '100%', objectFit: '' });
   });
 
+  it('moves the picture of a stream playing without reloading it (step 67a: the preview box)', async () => {
+    const r = rig();
+    quiet(r.engine.load(MP4, 1));
+    await startPlaying(r);
+    await settle();
+    const before = r.video.log.slice();
+    const seen = r.seen();
+    r.engine.setRect({ x: 1184, y: 214, width: 640, height: 360 });
+    expect(r.video.style).toEqual({ left: '1184px', top: '214px', width: '640px', height: '360px', objectFit: '' });
+    r.engine.setRect('full');
+    // Only the element's box changed: no new src, load(), pause or play, and no event.
+    expect(r.video.log).toEqual(before);
+    expect(r.video.src).toBe(MP4.url);
+    expect(r.seen()).toEqual(seen);
+  });
+
   it('does every fit through object-fit, and keeps it across loads', async () => {
     const r = rig();
     expect(r.engine.caps.fits).toEqual(['contain', 'fill', 'cover']);
