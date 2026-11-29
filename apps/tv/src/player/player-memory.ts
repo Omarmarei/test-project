@@ -26,7 +26,8 @@ import { DEFAULT_STILL_HOURS, STILL_HOURS } from './watch-guard';
  * - Settings › "Player"'s other rows, kept by name in the profile's `player.options` (step 39a:
  *   "Clock while watching", `clock: 'on'`, absent when off; step 39c: "Still watching?",
  *   `stillWatching: 'off'`, `'2'` or `'6'`, absent for its default 4 hours; step 39d:
- *   "Buffering", `buffer: 'stable'`, absent for Fast start), to the player;
+ *   "Buffering", `buffer: 'stable'`, absent for Fast start), to the player; step 67c2:
+ *   "Preview while browsing", `preview: 'off'`, absent when on, to the live screen;
  * - the channels played last (step 28b2, the profile's `channels`, version 7), to Home: the
  *   query worker puts each new last channel first in the same write, and `tuned` does the same
  *   here.
@@ -83,6 +84,9 @@ export interface PlayerMemory {
   setCaptionBackground(value: CaptionBackground): void;
   captionColor(): CaptionColor;
   setCaptionColor(value: CaptionColor): void;
+  /** "Preview while browsing" (step 67c2; on until set). */
+  preview(): boolean;
+  setPreview(on: boolean): void;
 }
 
 /** A track language Settings › "Player" offers (step 38d3): the app's two. */
@@ -228,6 +232,7 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
   let largeText = false;
   let captionBackground: CaptionBackground = 'dark';
   let captionColor: CaptionColor = 'white';
+  let preview = true;
 
   const write = (change: PlayerChange): void => {
     options.edit({ kind: 'player', change }).catch((error: unknown) => console.warn('The player memory was not saved', error));
@@ -313,6 +318,8 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
       largeText = isRecord(storedOptions) && own(storedOptions, 'largeText') === 'on';
       captionBackground = asCaptionBackground(isRecord(storedOptions) ? own(storedOptions, 'captionBg') : undefined);
       captionColor = asCaptionColor(isRecord(storedOptions) ? own(storedOptions, 'captionColor') : undefined);
+      // Anything but `off` is on.
+      preview = !(isRecord(storedOptions) && own(storedOptions, 'preview') === 'off');
       last = lastChannelOf(profile);
       channels = recentChannelsOf(profile);
     },
@@ -386,6 +393,13 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
       if (value === captionColor) return;
       captionColor = value;
       write({ field: 'option', name: 'captionColor', value: value === 'white' ? null : value });
+    },
+    preview: () => preview,
+    setPreview(on: boolean): void {
+      if (on === preview) return;
+      preview = on;
+      // On, the default, leaves nothing stored.
+      write({ field: 'option', name: 'preview', value: on ? null : 'off' });
     },
   };
 }

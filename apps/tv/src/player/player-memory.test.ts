@@ -376,6 +376,41 @@ describe('createPlayerMemory', () => {
     expect([again.bufferMode(), again.stillHours()]).toEqual(['stable', 2]);
   });
 
+  it('keeps "Preview while browsing" (step 67c2) in the profile\'s options: on with nothing stored, `preview: \'off\'` for off', () => {
+    const { memory, edits } = rig();
+    expect(memory.preview()).toBe(true);
+    const read = (options: unknown): boolean => {
+      memory.load(profile({ options }));
+      return memory.preview();
+    };
+    expect(read({ preview: 'off' })).toBe(false);
+    // Anything else is on: another word, no options, options that aren't a record, an inherited name.
+    for (const options of [{ preview: 'on' }, { preview: 'OFF' }, { preview: false }, { clock: 'on' }, {}, 'preview', null, undefined, Object.create({ preview: 'off' })]) {
+      expect(read(options)).toBe(true);
+    }
+    expect(read({ preview: 'off' })).toBe(false);
+    memory.load(profile({}));
+    expect(memory.preview()).toBe(true);
+    memory.setPreview(true);
+    expect(edits).toEqual([]);
+    memory.setPreview(false);
+    memory.setPreview(false);
+    memory.setPreview(true);
+    expect(changes(edits)).toEqual([
+      { field: 'option', name: 'preview', value: 'off' },
+      { field: 'option', name: 'preview', value: null },
+    ]);
+    expect(memory.preview()).toBe(true);
+    // The profile after the writes reads back the same; another option is kept beside it.
+    let doc: ProfileDoc = { ...emptyProfile(), player: { ...emptyProfile().player, options: { buffer: 'stable' } } };
+    memory.setPreview(false);
+    for (const edit of edits) doc = applyProfileEdit(doc, edit) ?? doc;
+    expect(doc.player.options).toEqual({ buffer: 'stable', preview: 'off' });
+    const again = rig().memory;
+    again.load({ doc, newer: false, migratedFrom: null });
+    expect([again.preview(), again.bufferMode()]).toEqual([false, 'stable']);
+  });
+
   it('keeps a change for the run when the write fails, and says so', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { memory } = rig(true);

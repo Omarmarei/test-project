@@ -9,9 +9,12 @@ import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { colours } from './colours';
-import { nowTitles, ordered } from './live-rows';
+import { nowTitles, ordered, rows } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { untranslated } from './parental-steps';
+import { appIdle } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
+import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 
 /**
  * The live list's preview (RELAY step 67b): once the focus rests on a channel for 600 ms, it plays
@@ -24,6 +27,11 @@ import { RemoteDriver } from './remote-driver';
  * Step 67c: OK takes the preview's stream over (the player's screen, no new play), BACK draws the
  * player's stream back into the box (no new preview, no wait), and the radio channel (row 10)
  * never previews.
+ *
+ * Step 67c2: Settings › "Player"'s ninth row, "Preview while browsing" (on until turned off, kept
+ * as `preview: 'off'`). Off, the list is back at its full width with its next column, a rest asks
+ * for no stream, and Back from the player stops it; on again, the column and a preview after the
+ * wait; a restart keeps it off. In English, Arabic and the pseudo-locale.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 /** The screen's background (`--color-bg`, #0b0f14), around the hole. */
@@ -35,11 +43,16 @@ const RADIO = 10;
 
 let app: MockServer;
 let host: string;
+/** Every live stream request the mock received (step 67c2: off asks for none), in order. */
+const streams: string[] = [];
 
 test.beforeAll(async () => {
   mkdirSync(SHOTS, { recursive: true });
   const scenario = parseScenario({ description: 'Stream 104 is gone', rules: [{ match: { path: '/live/**', stream_id: 104 }, faults: [{ type: 'status', status: 404 }] }] }, 'preview-e2e');
   app = await mock({ now: () => Date.now(), scenario });
+  app.addHook('onRequest', async (request) => {
+    if (request.url.indexOf('/live/') === 0) streams.push(request.url);
+  });
   host = (await listen(app)).replace(/^http:\/\//, '');
 });
 test.afterAll(async () => {
@@ -52,6 +65,32 @@ function videoBox(page: Page) {
     const v = document.querySelector('#stage video') as HTMLVideoElement | null;
     return v === null ? null : { left: v.style.left, top: v.style.top, width: v.style.width, height: v.style.height };
   });
+}
+
+/** The stage's `<video>`'s stream (`null`: none, or stopped: the engine drops its `src`). */
+function videoSrc(page: Page): Promise<string | null> {
+  return page.evaluate(() => document.querySelector('#stage video')?.getAttribute('src') ?? null);
+}
+
+/** The profile's `player.options` (absent: `null`), read from IndexedDB. */
+function storedOptions(page: Page): Promise<unknown> {
+  return page.evaluate(
+    () =>
+      new Promise<unknown>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const req = db.transaction('profile').objectStore('profile').get('current');
+          req.onsuccess = () => {
+            db.close();
+            const player = (req.result as { doc?: { player?: { options?: unknown } } } | undefined)?.doc?.player;
+            resolve(player?.options ?? null);
+          };
+          req.onerror = () => reject(req.error);
+        };
+      }),
+  );
 }
 
 /** The column under the box shows row `index`'s channel: its name, and the programme on now from the guide. */
@@ -185,5 +224,140 @@ for (const [locale, lang] of [
     await expect(column).toHaveAttribute('data-on', 'false');
     await expect(column.locator('.live__info-name')).toHaveText(ordered[RADIO]!.name);
     expect(unexpected()).toEqual([]);
+  });
+}
+
+for (const { locale, tag } of [
+  { locale: 'en-US', tag: 'en' },
+  { locale: 'ar-SA', tag: 'ar' },
+  { locale: 'en-XA', tag: 'en-XA' },
+] as const) {
+  test(`"Preview while browsing" (step 67c2): off, the full-width list with its next column and no stream asked; on again, the box; kept through a restart (${locale})`, async ({ page }) => {
+    test.setTimeout(150_000);
+    const errors = trackErrors(page);
+    const words = tag === 'ar' ? AR : tag === 'en' ? EN : null;
+    const ar = tag === 'ar';
+    const next = ar ? 'LEFT' : 'RIGHT';
+    const back = ar ? 'RIGHT' : 'LEFT';
+    const remote = new RemoteDriver(page);
+    const root = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await remote.expectFocus('live/channels/0');
+    await settled(root);
+    const column = page.getByTestId('live-preview');
+    const html = page.locator('html');
+    const row = page.getByTestId('player-settings-preview');
+    const text = async (selector: string): Promise<string> => stripIsolates((await page.locator(selector).first().textContent()) ?? '');
+    /** The list's place: the rail's end to the body's (1256 px), or to the box's column (584 px). */
+    const listBox = async () => {
+      const box = (await page.getByTestId('channels').boundingBox())!;
+      return { x: Math.round(box.x), width: Math.round(box.width) };
+    };
+    /** From the live list to Settings › "Player"'s ninth row. */
+    const toPreviewRow = async (): Promise<void> => {
+      await openSettings(remote, next);
+      await toSettingsRow(remote, 'player');
+      await remote.go('OK', 'player-settings/rows/0');
+      for (let i = 1; i <= 8; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
+    };
+    /** From Settings › "Player" back to the live list's first channel. */
+    const backToList = async (): Promise<void> => {
+      await remote.go('BACK', settingsRow('player'));
+      await remote.go('BACK', 'live/header/5');
+      await remote.go('DOWN', 'live/channels/0');
+    };
+
+    // On by default: the first rest previews, beside the narrow list.
+    await expect(column).toHaveAttribute('data-previews', '1', { timeout: 5_000 });
+    expect(await listBox()).toEqual({ x: ar ? 96 + 640 + 32 : 568, width: 584 });
+
+    await test.step("Settings › Player's ninth row: On; the reading end's arrow keeps it, the other turns it off, kept as `preview: 'off'`", async () => {
+      await toPreviewRow();
+      await expect(row).toHaveAttribute('data-value', 'on');
+      if (words !== null) {
+        expect(await text('[data-testid=player-settings-preview] .settings__name')).toBe(words['playerSettings.preview']);
+        expect(await text('[data-testid=player-settings-preview-value]')).toBe(words['playerSettings.on']);
+        expect(await text('[data-testid=player-settings-preview] .settings__hint')).toBe(words['playerSettings.previewHint']);
+      }
+      await expect.poll(() => storedOptions(page)).toBeNull();
+      await remote.press(next);
+      await expect(row).toHaveAttribute('data-value', 'on');
+      await remote.press(back);
+      await expect(row).toHaveAttribute('data-value', 'off');
+      if (words !== null) expect(await text('[data-testid=player-settings-preview-value]')).toBe(words['playerSettings.off']);
+      await expect.poll(() => storedOptions(page)).toEqual({ preview: 'off' });
+      if (words === null) expect(await untranslated(page, '[data-testid=settings-screen]')).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `settings-player-preview-${tag}.png`), animations: 'disabled' });
+    });
+
+    await test.step('off: the list at its full width with its next column; rests ask for no stream', async () => {
+      const from = streams.length;
+      await backToList();
+      await expect(column).toHaveCount(0);
+      expect(await listBox()).toEqual({ x: ar ? 96 : 568, width: 1256 });
+      await expect.poll(async () => (await rows(page)).filter((r) => r.next !== null).length, { timeout: 10_000 }).toBeGreaterThan(0);
+      await page.waitForTimeout(1_500);
+      await remote.go('DOWN', 'live/channels/1');
+      await page.waitForTimeout(1_500);
+      await expect(html).toHaveAttribute('data-preview', 'off');
+      expect(await videoSrc(page)).toBeNull();
+      expect(streams.slice(from)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `live-no-preview-${tag}.png`), animations: 'disabled' });
+    });
+
+    await test.step('off: OK plays the channel afresh; Back stops its stream (nothing kept in a box)', async () => {
+      const from = streams.length;
+      await remote.press('OK');
+      await expect.poll(() => remote.focusPath()).toMatch(/^player\/(actions|card)\/0$/);
+      await expect(page.getByTestId('player')).toHaveAttribute('data-plays', '1');
+      await expect.poll(() => streams.length).toBeGreaterThan(from);
+      await remote.press('BACK');
+      await remote.expectFocus('live/channels/1');
+      await expect(html).toHaveAttribute('data-preview', 'off');
+      await expect.poll(() => videoSrc(page)).toBeNull();
+      await expect(column).toHaveCount(0);
+      const stopped = streams.length;
+      await page.waitForTimeout(1_500);
+      expect(streams.length).toBe(stopped);
+    });
+
+    await test.step('on again (OK goes round): the column at once, and a preview after the wait', async () => {
+      await remote.go('UP', 'live/channels/0');
+      await toPreviewRow();
+      await expect(row).toHaveAttribute('data-value', 'off');
+      await remote.press('OK');
+      await expect(row).toHaveAttribute('data-value', 'on');
+      await expect.poll(() => storedOptions(page)).toEqual({});
+      await backToList();
+      expect(await listBox()).toEqual({ x: ar ? 96 + 640 + 32 : 568, width: 584 });
+      await expect(page.locator('[data-testid=channels] .z-row__next')).toHaveCount(0);
+      await expect(column).toHaveAttribute('data-previews', '2', { timeout: 5_000 });
+      await expect(column).toHaveAttribute('data-on', 'true');
+      await expect(html).toHaveAttribute('data-preview', 'on');
+    });
+
+    await test.step('off again, then a restart keeps it off: the last channel plays, Back stops it, no column', async () => {
+      await toPreviewRow();
+      await remote.press(back);
+      await expect(row).toHaveAttribute('data-value', 'off');
+      await expect.poll(() => storedOptions(page)).toEqual({ preview: 'off' });
+      await appIdle(page);
+      await page.goto(`/?locale=${locale}`);
+      // The last channel (row 1) plays by itself.
+      await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^player\/(actions|card)\/0$/);
+      await remote.press('BACK');
+      await remote.expectFocus('live/channels/1');
+      await expect.poll(() => videoSrc(page)).toBeNull();
+      await expect(column).toHaveCount(0);
+      const from = streams.length;
+      await page.waitForTimeout(1_500);
+      // No preview since the start: the page never marked one.
+      await expect(html).not.toHaveAttribute('data-preview', 'on');
+      expect(streams.slice(from)).toEqual([]);
+      await remote.go('UP', 'live/channels/0');
+      await toPreviewRow();
+      await expect(row).toHaveAttribute('data-value', 'off');
+    });
+
+    expect(errors).toEqual([]);
   });
 }

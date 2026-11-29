@@ -52,6 +52,7 @@ function page(values: PlayerShown, modes: readonly PictureMode[] = ['fit', 'zoom
     clock: signal(values.clock),
     still: signal(values.still),
     buffer: signal(values.buffer),
+    preview: signal(values.preview),
     captionBg: signal(values.captionBg),
     captionColor: signal(values.captionColor),
     largeText: signal(values.largeText),
@@ -61,7 +62,7 @@ function page(values: PlayerShown, modes: readonly PictureMode[] = ['fit', 'zoom
   };
 }
 
-const START: PlayerShown = { audio: null, subtitles: null, size: 'm', picture: 'fit', clock: false, still: 4, sleep: null, buffer: 'fast', captionBg: 'dark', captionColor: 'white', largeText: false };
+const START: PlayerShown = { audio: null, subtitles: null, size: 'm', picture: 'fit', clock: false, still: 4, sleep: null, buffer: 'fast', preview: true, captionBg: 'dark', captionColor: 'white', largeText: false };
 /** 21:30 on 2026-11-24 in the test's zone (the catalogs' times are the locale's). */
 const UNTIL = new Date(2026, 10, 24, 21, 30).getTime();
 const SLEEPING: SleepTimer = { minutes: 60, until: UNTIL };
@@ -110,6 +111,13 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     expect(playerRowText(ar, 'buffer', { ...START, buffer: 'stable' })).toEqual({ name: 'التخزين المؤقت', value: 'ثابت', hint: 'للمزوّدين البطيئين: ينتظر مدة أطول قبل إعادة الاتصال، وقد يتأخر بدء التشغيل' });
   });
 
+  it('names "Preview while browsing" with On or Off and its line (step 67c2), in English and Arabic', () => {
+    expect(playerRowText(en, 'preview', START)).toEqual({ name: 'Preview while browsing', value: 'On', hint: 'Plays the highlighted channel in a box beside the list' });
+    expect(playerRowText(en, 'preview', { ...START, preview: false }).value).toBe('Off');
+    expect(playerRowText(ar, 'preview', START)).toEqual({ name: 'المعاينة أثناء التصفح', value: 'مفعّلة', hint: 'تشغّل القناة المحددة في مربع بجانب القائمة' });
+    expect(playerRowText(ar, 'preview', { ...START, preview: false }).value).toBe('متوقفة');
+  });
+
   it('names the caption box and colour and "Larger text" (step 43), in English and Arabic', () => {
     expect(playerRowText(en, 'captionBg', START)).toMatchObject({ name: 'Caption background', value: 'Dark' });
     expect(playerRowText(en, 'captionBg', { ...START, captionBg: 'solid' }).value).toBe('Solid');
@@ -137,11 +145,11 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     const asked: number[] = [];
     const root = PlayerSettingsView({
       i18n: en,
-      page: page({ audio: 'ar', subtitles: null, size: 'l', picture: '4:3', clock: true, still: 6, sleep: SLEEPING, buffer: 'stable', captionBg: 'dark', captionColor: 'white', largeText: false }, ['fit', 'stretch', '4:3']),
+      page: page({ audio: 'ar', subtitles: null, size: 'l', picture: '4:3', clock: true, still: 6, sleep: SLEEPING, buffer: 'stable', preview: true, captionBg: 'dark', captionColor: 'white', largeText: false }, ['fit', 'stretch', '4:3']),
       item: (i) => (asked.push(i), i === 1 ? focused : idle),
     });
     expect(asked).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    expect(walk(root).find((v) => propsOf(v)['role'] === 'menu')?.props).toMatchObject({ 'data-top': 0, 'data-count': 9 });
+    expect(walk(root).find((v) => propsOf(v)['role'] === 'menu')?.props).toMatchObject({ 'data-top': 0, 'data-count': 10 });
     expect(byTestId(root, 'player-settings-buffer')).toEqual([]);
     expect(propsOf(byTestId(root, 'player-settings')[0])['data-modes']).toBe('fit stretch 4:3');
     const rows = ['audio', 'subtitles', 'size', 'picture', 'clock', 'still', 'sleep'].map((row) => propsOf(byTestId(root, `player-settings-${row}`)[0]));
@@ -169,7 +177,7 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     const asked: number[] = [];
     const root = PlayerSettingsView({ i18n: ar, page: page({ ...START, buffer: 'stable' }), item: (i) => (asked.push(i), i === 7 ? focused : idle), top: 1 });
     expect(asked).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(walk(root).find((v) => propsOf(v)['role'] === 'menu')?.props).toMatchObject({ 'data-top': 1, 'data-count': 9 });
+    expect(walk(root).find((v) => propsOf(v)['role'] === 'menu')?.props).toMatchObject({ 'data-top': 1, 'data-count': 10 });
     expect(byTestId(root, 'player-settings-audio')).toEqual([]);
     const row = propsOf(byTestId(root, 'player-settings-buffer')[0]);
     expect(row).toMatchObject({ 'data-value': 'stable', 'data-state': 'focused' });
@@ -179,17 +187,30 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     expect(textOf(byTestId(fast, 'player-settings-buffer')[0])).toBe('BufferingFast startPlayback starts sooner, and a stalled stream reconnects quickly');
   });
 
-  it('draws "Accessibility" last as the settings list draws its rows: its name and what its page holds, no value (step 55)', () => {
+  it('draws "Preview while browsing" ninth, its value as stored: `on` or `off` (step 67c2)', () => {
     const asked: number[] = [];
     const root = PlayerSettingsView({ i18n: en, page: page(START), item: (i) => (asked.push(i), i === 8 ? focused : idle), top: 2 });
     expect(asked).toEqual([2, 3, 4, 5, 6, 7, 8]);
+    const row = propsOf(byTestId(root, 'player-settings-preview')[0]);
+    expect(row).toMatchObject({ class: 'settings__row settings__switch is-focused', role: 'menuitem', 'data-value': 'on', 'data-state': 'focused' });
+    expect(textOf(byTestId(root, 'player-settings-preview')[0])).toBe('Preview while browsingOnPlays the highlighted channel in a box beside the list');
+    expect(textOf(byTestId(root, 'player-settings-preview-value')[0])).toBe('On');
+    const off = PlayerSettingsView({ i18n: ar, page: page({ ...START, preview: false }), item: () => idle, top: 2 });
+    expect(propsOf(byTestId(off, 'player-settings-preview')[0])['data-value']).toBe('off');
+    expect(textOf(byTestId(off, 'player-settings-preview-value')[0])).toBe('متوقفة');
+  });
+
+  it('draws "Accessibility" last as the settings list draws its rows: its name and what its page holds, no value (step 55)', () => {
+    const asked: number[] = [];
+    const root = PlayerSettingsView({ i18n: en, page: page(START), item: (i) => (asked.push(i), i === 9 ? focused : idle), top: 3 });
+    expect(asked).toEqual([3, 4, 5, 6, 7, 8, 9]);
     const row = byTestId(root, 'player-settings-access')[0];
     expect(propsOf(row)).toMatchObject({ class: 'settings__row is-focused', role: 'menuitem', 'data-state': 'focused' });
     expect(propsOf(row)['data-value']).toBeUndefined();
     expect(textOf(row)).toBe('AccessibilityCaption background and colour, and larger text');
     // Step 43's rows are not on this page any more.
     for (const name of ['captionBg', 'captionColor', 'largeText']) expect(byTestId(root, `player-settings-${name}`)).toEqual([]);
-    const arabic = PlayerSettingsView({ i18n: ar, page: page(START), item: () => idle, top: 2 });
+    const arabic = PlayerSettingsView({ i18n: ar, page: page(START), item: () => idle, top: 3 });
     expect(textOf(byTestId(arabic, 'player-settings-access')[0])).toBe('إمكانية الوصولخلفية الترجمة ولونها، والنص الأكبر');
   });
 

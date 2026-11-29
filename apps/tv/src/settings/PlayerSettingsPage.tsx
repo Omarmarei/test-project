@@ -17,6 +17,7 @@ import { settingsWindow } from './settings-window';
  * "Still watching?" (step 39c) is named by its prompt's title; the sleep timer's line says when
  * playback stops while it runs. "Buffering" (step 39d) says what its value does. The page draws
  * `SETTINGS_VISIBLE` rows from `top`, the focus engine's window, as the settings list does.
+ * "Preview while browsing" (step 67c2) is On or Off with a line that says what it shows.
  * "Accessibility" (step 55), the last row, is drawn as the settings list's rows are (its name and
  * what its page holds, no value); its page draws step 43's three rows as this page draws its own.
  */
@@ -52,6 +53,7 @@ export function playerRowText(i18n: AppI18n, row: PlayerValueRow, values: Player
   if (row === 'captionBg') return { name: t('playerSettings.captionBg'), value: t(BACKGROUND_TEXT[values.captionBg]), hint: t('playerSettings.captionBgHint') };
   if (row === 'captionColor') return { name: t('playerSettings.captionColor'), value: t(COLOR_TEXT[values.captionColor]), hint: t('playerSettings.captionColorHint') };
   if (row === 'largeText') return { name: t('playerSettings.largeText'), value: t(values.largeText ? 'playerSettings.on' : 'playerSettings.off'), hint: t('playerSettings.largeTextHint') };
+  if (row === 'preview') return { name: t('playerSettings.preview'), value: t(values.preview ? 'playerSettings.on' : 'playerSettings.off'), hint: t('playerSettings.previewHint') };
   if (row === 'buffer') {
     const stable = values.buffer === 'stable';
     return { name: t('playerSettings.buffer'), value: t(stable ? 'playerSettings.stable' : 'playerSettings.fast'), hint: t(stable ? 'playerSettings.stableHint' : 'playerSettings.fastHint') };
@@ -72,6 +74,7 @@ function rawValue(row: PlayerValueRow, values: PlayerShown): string {
   if (row === 'captionBg') return values.captionBg;
   if (row === 'captionColor') return values.captionColor;
   if (row === 'largeText') return values.largeText ? 'on' : 'off';
+  if (row === 'preview') return values.preview ? 'on' : 'off';
   return row === 'size' ? values.size : values.picture;
 }
 
@@ -85,6 +88,7 @@ function shown(page: PlayerSettings): PlayerShown {
     clock: page.clock.value,
     still: page.still.value,
     buffer: page.buffer.value,
+    preview: page.preview.value,
     captionBg: page.captionBg.value,
     captionColor: page.captionColor.value,
     largeText: page.largeText.value,

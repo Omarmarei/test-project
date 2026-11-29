@@ -794,6 +794,8 @@ export const EN = {
   'playerSettings.color.green': 'Green',
   'playerSettings.largeText': 'Larger text',
   'playerSettings.largeTextHint': 'Makes every text about a quarter bigger, in the whole app',
+  'playerSettings.preview': 'Preview while browsing',
+  'playerSettings.previewHint': 'Plays the highlighted channel in a box beside the list',
   'playerSettings.access': 'Accessibility',
   'playerSettings.accessHint': 'Caption background and colour, and larger text',
   'player.still.title': 'Still watching?',

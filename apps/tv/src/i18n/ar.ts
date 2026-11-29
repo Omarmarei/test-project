@@ -726,6 +726,8 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'playerSettings.color.green': 'أخضر',
   'playerSettings.largeText': 'نص أكبر',
   'playerSettings.largeTextHint': 'يكبّر كل النصوص بنحو الربع في التطبيق كله',
+  'playerSettings.preview': 'المعاينة أثناء التصفح',
+  'playerSettings.previewHint': 'تشغّل القناة المحددة في مربع بجانب القائمة',
   'playerSettings.access': 'إمكانية الوصول',
   'playerSettings.accessHint': 'خلفية الترجمة ولونها، والنص الأكبر',
   'player.still.title': 'هل ما زلت تشاهد؟',

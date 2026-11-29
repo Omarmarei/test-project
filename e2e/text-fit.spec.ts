@@ -12,7 +12,7 @@ import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { settled, startWatching, toSourceTypes, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, toSettingsRow } from './settings-rows';
+import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import type { Misfit } from './text-fit';
 import { misfits } from './text-fit';
 
@@ -26,7 +26,8 @@ import { misfits } from './text-fit';
  * setting, so a first start is never large), then Larger text on as a viewer turns it on, then
  * each screen from a fresh start: live, an alert over it (step 62a), its header, the guide and its
  * cell on air's menu (step 66c), the live list's preview with its failure line (step 67b: stream
- * 104, row 5, is gone from the panel, as in player.spec.ts), movies and a film, series and a
+ * 104, row 5, is gone from the panel, as in player.spec.ts) and with "Preview while browsing" off
+ * (step 67c2: the list at its full width with its next column), movies and a film, series and a
  * show, home, search (empty, with results, and the app's own keyboard), every
  * Settings row's page (Player's lower rows and its Accessibility page too, Sources' row menu and
  * add form), Back on the live screen, and the player (with "Picture: Stretch", its longest row:
@@ -142,7 +143,7 @@ for (const { locale, tag } of [
           await openSettings(remote, next);
           await toSettingsRow(remote, 'player');
           await remote.go('OK', 'player-settings/rows/0');
-          for (let i = 1; i <= 8; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
+          for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
           await remote.go('OK', 'player-access/rows/0');
           await remote.go('DOWN', 'player-access/rows/1');
           await remote.go('DOWN', 'player-access/rows/2');
@@ -174,6 +175,28 @@ for (const { locale, tag } of [
         for (let i = 1; i <= 5; i += 1) await remote.go('DOWN', `live/channels/${i}`);
         await expect(page.getByTestId('live-preview-failed')).toBeVisible({ timeout: 20_000 });
         await look('live-preview');
+      });
+
+      await test.step('"Preview while browsing" off: the list at its full width with its next column (step 67c2)', async () => {
+        /** Settings › Player's ninth row, OK (On and Off go round), then back on the list's first channel. */
+        const toggle = async (value: 'on' | 'off'): Promise<void> => {
+          await openSettings(remote, next);
+          await toSettingsRow(remote, 'player');
+          await remote.go('OK', 'player-settings/rows/0');
+          for (let i = 1; i <= 8; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
+          await remote.press('OK');
+          await expect(page.getByTestId('player-settings-preview')).toHaveAttribute('data-value', value);
+          await remote.go('BACK', settingsRow('player'));
+          await remote.go('BACK', 'live/header/5');
+          await remote.go('DOWN', 'live/channels/0');
+        };
+        await fresh();
+        await toggle('off');
+        await expect(page.getByTestId('live-preview')).toHaveCount(0);
+        await expect(page.locator('[data-testid=channels] .z-row__next').first()).toBeVisible({ timeout: 10_000 });
+        await look('live-no-preview');
+        await toggle('on');
+        await expect(page.getByTestId('live-preview')).toHaveCount(1);
       });
 
       await test.step('movies and a film, series and a show, home', async () => {
@@ -240,7 +263,7 @@ for (const { locale, tag } of [
           if (item === 'connection') await expect(page.getByTestId('connection-speed')).toHaveAttribute('data-tone', /^(ok|warn|info)$/, { timeout: 30_000 });
           await look(`settings-${item}`);
           if (item === 'player') {
-            for (let i = 1; i <= 8; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
+            for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
             await look('settings-player-bottom');
             await remote.go('OK', 'player-access/rows/0');
             await look('settings-player-access');

@@ -1262,7 +1262,7 @@ describe('the settings screen', () => {
       }),
       values: vi.fn(() => {
         calls.push('values');
-        return { audio: 'ar' as const, subtitles: null, size: 'l' as const, picture: 'stretch' as const, clock: true, still: 2, buffer: 'stable' as const, captionBg: 'dark' as const, captionColor: 'white' as const, largeText: false };
+        return { audio: 'ar' as const, subtitles: null, size: 'l' as const, picture: 'stretch' as const, clock: true, still: 2, buffer: 'stable' as const, preview: false, captionBg: 'dark' as const, captionColor: 'white' as const, largeText: false };
       }),
       setAudio: vi.fn(),
       setSubtitles: vi.fn(),
@@ -1276,6 +1276,7 @@ describe('the settings screen', () => {
       setCaptionBg: vi.fn(),
       setCaptionColor: vi.fn(),
       setLargeText: vi.fn(),
+      setPreview: vi.fn(),
     };
     const settings = createSettings({
       nav: t.nav,
@@ -1302,7 +1303,7 @@ describe('the settings screen', () => {
     // The modes first, then the values.
     expect(calls).toEqual(['modes', 'values']);
     const page = settings.player!;
-    expect([page.audio.value, page.subtitles.value, page.size.value, page.picture.value, page.clock.value, page.still.value, page.buffer.value]).toEqual(['ar', null, 'l', 'stretch', true, 2, 'stable']);
+    expect([page.audio.value, page.subtitles.value, page.size.value, page.picture.value, page.clock.value, page.still.value, page.buffer.value, page.preview.value]).toEqual(['ar', null, 'l', 'stretch', true, 2, 'stable', false]);
     expect(page.modes.value).toEqual(['fit', 'stretch', '4:3']);
     await t.press('BACK');
     expect(t.at()).toBe('settings · items 5');
