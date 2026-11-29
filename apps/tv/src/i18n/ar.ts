@@ -615,6 +615,8 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'player.watchLive': 'شاهد البث المباشر',
   'player.toGuide': 'العودة إلى الدليل',
   'player.startOver': 'ابدأ من البداية',
+  'player.behind': 'متأخر عن البث المباشر {n, plural, zero {بـ# دقيقة} one {بدقيقة واحدة} two {بدقيقتين} few {بـ# دقائق} many {بـ# دقيقة} other {بـ# دقيقة}}',
+  'player.liveAgain': 'لا تتوفر إعادة المشاهدة على هذه القناة: عودة إلى البث المباشر',
   'player.refused.title': 'التشغيل متوقف',
   'player.refused.text': 'لا يشغّل لابلو أي محتوى حاليًا. حاول مرة أخرى لاحقًا.',
   'player.blocked.title': 'تعذّر تشغيل هذا المحتوى',

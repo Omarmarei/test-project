@@ -335,6 +335,7 @@ function setup(
     programmeAt?: PlayerOptions['programmeAt'];
     startOver?: PlayerOptions['startOver'];
     listed?: PlayerOptions['listed'];
+    heldProgramme?: PlayerOptions['heldProgramme'];
     /** The wall clock's time when the test starts (it moves with the test's clock). */
     wallAt?: number;
     refusal?: PlayerOptions['refusal'];
@@ -398,6 +399,7 @@ function setup(
     ...(kept.programmeAt === undefined ? {} : { programmeAt: kept.programmeAt }),
     ...(kept.startOver === undefined ? {} : { startOver: kept.startOver }),
     ...(kept.listed === undefined ? {} : { listed: kept.listed }),
+    ...(kept.heldProgramme === undefined ? {} : { heldProgramme: kept.heldProgramme }),
     ...(kept.wallAt === undefined ? {} : { clock: () => kept.wallAt! + clock.now() }),
     ...(kept.refusal === undefined ? {} : { refusal: kept.refusal }),
     ...(kept.blocklist === undefined ? {} : { blocklist: kept.blocklist }),
@@ -1988,9 +1990,9 @@ describe("the player: catch-up's position, pause, seeking and end (RELAY step 25
     expect(t.player.position.value).toBeNull();
     expect(t.tuned).toEqual(['x:s1:live:4 @4']);
     expect(t.at()).toBe('player · actions 0');
-    // Live, the catch-up's keys do nothing.
+    // Live, the catch-up's seek keys do nothing (PLAY_PAUSE holds the channel since step 66d).
     t.controller.set('playing');
-    await t.press('FF', 'PLAY_PAUSE');
+    await t.press('FF', 'RW');
     t.clock.advance(SEEK_DELAY_MS);
     expect(t.controller.plays).toHaveLength(3);
     expect(t.controller.pauses).toEqual([]);
@@ -2418,6 +2420,255 @@ describe('the info bar\'s "Start over" (RELAY step 66c)', () => {
     t.player.dispose();
     source.value += 1;
     expect(read).toBe(before + 1);
+  });
+});
+
+describe('the player: pause on live (RELAY step 66d)', () => {
+  const MIN = 60_000;
+  /** Now, in minutes: 40 minutes into a programme with 20 to go. */
+  const NOW_MIN = 29_500_000;
+  const ON_AIR: ArchiveProgramme = { start: NOW_MIN - 40, end: NOW_MIN + 20, title: 'On Air' };
+  const START = ON_AIR.start * MIN;
+  /** The test's wall clock starts 40 s into the minute `NOW_MIN`. */
+  const WALL = NOW_MIN * MIN + 40_000;
+  const archiveOf = (r: LiveRow, p: ArchiveProgramme, from?: number): PlayRequest => ({
+    key: r.item.key,
+    src: r.item.src,
+    mode: 'catchup',
+    candidates: [{ url: `http://panel.test/timeshift/${from ?? p.start * MIN}/${r.number}.ts`, container: 'ts' }],
+  });
+  const starts = (t: ReturnType<typeof setup>): (number | string)[] => t.controller.plays.map((p) => (p.mode === 'catchup' ? Number(p.candidates[0]!.url.split('/')[4]) : 'live'));
+  /** The player with catch-up on the rows in `can`: the programme on air holds any pause time (each one asked is in `asked`). */
+  const open = (can: Set<number> = new Set([4])) => {
+    const asked: string[] = [];
+    const t = setup('ltr', {
+      catchupRequest: archiveOf,
+      wallAt: WALL,
+      heldProgramme: (r, at) => {
+        asked.push(`${r.number - 1} @${at}`);
+        return can.has(r.number - 1) ? ON_AIR : null;
+      },
+    });
+    return { ...t, asked };
+  };
+  /** Row 4 playing live with a picture, then PLAY_PAUSE (`after`: ms of the test's clock first). */
+  const held = async (can?: Set<number>, after = 0) => {
+    const t = open(can);
+    t.player.show(4);
+    t.controller.set('playing');
+    // The live stream's own clock: never the archive's.
+    t.controller.media = 3_600_000;
+    t.clock.advance(after);
+    await t.press('PLAY_PAUSE');
+    return t;
+  };
+  const seekCount = (t: ReturnType<typeof setup>): number => (t.player.screen.value!.zone('seek') as { count: number }).count;
+
+  it('holds a channel with catch-up on its picture: a paused catch-up of the programme on air at the pause time, with no new stream', async () => {
+    const t = await held();
+    expect(t.controller.pauses).toEqual(['pause']);
+    expect(t.player.status.value.state).toBe('paused');
+    expect(t.asked).toEqual([`4 @${WALL}`]);
+    expect(starts(t)).toEqual(['live']);
+    expect(t.player.archive.value).toEqual(ON_AIR);
+    expect(t.at()).toBe('player · seek 0');
+    expect(seekCount(t)).toBe(1);
+    expect(t.player.position.value).toEqual({ time: WALL, seeking: false, live: false });
+    expect(t.player.behind.value).toBe(1);
+    // It stays where it was paused as the minutes pass, the bar up, the time behind live growing.
+    t.clock.advance(5 * MIN + 30_000);
+    expect(t.player.position.value).toEqual({ time: WALL, seeking: false, live: false });
+    expect(t.player.behind.value).toBe(5);
+    expect(t.player.info.value).toBe(true);
+    expect(starts(t)).toEqual(['live']);
+  });
+
+  it('plays on from the archive at the pause minute after any time, on PLAY_PAUSE or OK on the seek bar, behind live', async () => {
+    const t = await held();
+    t.clock.advance(7 * MIN);
+    await t.press('PLAY_PAUSE');
+    // Cut to the minute it was paused in.
+    const MINUTE = NOW_MIN * MIN;
+    expect(starts(t)).toEqual(['live', MINUTE]);
+    expect(t.controller.plays[1]).toEqual(archiveOf(row(4), ON_AIR, MINUTE));
+    // A new stream, not the held one played on.
+    expect(t.controller.pauses).toEqual(['pause']);
+    expect(t.player.archive.value).toEqual(ON_AIR);
+    expect(t.player.playing.value).toBe(4);
+    expect(t.at()).toBe('player · seek 0');
+    // The catch-up isn't the last channel: only the first live play was.
+    expect(t.tuned).toEqual(['x:s1:live:4 @4']);
+    // Its picture, 90 s in: 6 min 11 s behind now.
+    t.controller.set('playing');
+    t.controller.media = 90_000;
+    t.clock.advance(POSITION_MS);
+    expect(t.player.position.value).toEqual({ time: MINUTE + 90_000, seeking: false, live: false });
+    expect(t.player.behind.value).toBe(6);
+    // 66b's live edge: the archive ends six minutes behind now, so it plays on from that minute.
+    t.controller.set('ended');
+    t.clock.advance(0);
+    expect(starts(t)).toEqual(['live', MINUTE, MINUTE + MIN]);
+    // OK on the seek bar resumes a hold too.
+    const u = await held();
+    await u.press('OK');
+    expect(starts(u)).toEqual(['live', NOW_MIN * MIN]);
+    expect(u.controller.pauses).toEqual(['pause']);
+  });
+
+  it('pauses plainly without catch-up: the bar stays up, and PLAY_PAUSE plays the channel live again with a hint', async () => {
+    const t = await held(new Set());
+    expect(t.controller.pauses).toEqual(['pause']);
+    expect(t.player.status.value.state).toBe('paused');
+    expect(t.asked).toEqual([`4 @${WALL}`]);
+    expect(t.player.archive.value).toBeNull();
+    expect(seekCount(t)).toBe(0);
+    expect(t.player.position.value).toBeNull();
+    expect(t.player.behind.value).toBeNull();
+    expect(t.at()).toBe('player · actions 0');
+    t.clock.advance(3 * INFO_MS);
+    expect(t.player.info.value).toBe(true);
+    expect(t.player.liveAgain.value).toBe(false);
+    await t.press('PLAY_PAUSE');
+    expect(starts(t)).toEqual(['live', 'live']);
+    expect(t.controller.plays[1]).toEqual(liveRequest(row(4)));
+    expect(t.controller.pauses).toEqual(['pause']);
+    expect(t.player.liveAgain.value).toBe(true);
+    expect(t.player.info.value).toBe(true);
+    // The hint goes with the bar's time.
+    t.clock.advance(INFO_MS - 1);
+    expect(t.player.liveAgain.value).toBe(true);
+    t.clock.advance(1);
+    expect(t.player.liveAgain.value).toBe(false);
+    // Paused again, the same; a play takes the hint away at once.
+    t.controller.set('playing');
+    await t.press('PLAY_PAUSE', 'PLAY_PAUSE');
+    expect(t.player.liveAgain.value).toBe(true);
+    await t.press('CH_UP');
+    t.clock.advance(ZAP_DELAY_MS);
+    expect(starts(t)).toEqual(['live', 'live', 'live', 'live']);
+    expect(t.player.liveAgain.value).toBe(false);
+    // A close takes it away, and leaves nothing waiting.
+    t.controller.set('playing');
+    await t.press('PLAY_PAUSE', 'PLAY_PAUSE');
+    expect(t.player.liveAgain.value).toBe(true);
+    t.player.close();
+    expect(t.player.liveAgain.value).toBe(false);
+    expect(t.clock.pending()).toBe(0);
+    // An app that gives no programme pauses plainly.
+    const u = setup('ltr', { catchupRequest: archiveOf, wallAt: WALL });
+    u.player.show(4);
+    u.controller.set('playing');
+    await u.press('PLAY_PAUSE');
+    expect(u.controller.pauses).toEqual(['pause']);
+    expect(u.player.archive.value).toBeNull();
+  });
+
+  it('shows the time behind live in a start over and its play-ons, not in a programme gone by, nor for a seek past now', async () => {
+    const t = setup('ltr', { catchupRequest: archiveOf, wallAt: WALL });
+    t.player.catchup(4, ON_AIR);
+    t.controller.set('playing');
+    t.controller.media = 10 * MIN;
+    t.clock.advance(POSITION_MS);
+    // 30 min 41 s behind now.
+    expect(t.player.behind.value).toBe(30);
+    // A waiting seek: its target's. Ten minutes back: 40 min 41 s.
+    await t.press('RW', 'RW');
+    expect(t.player.behind.value).toBe(40);
+    t.clock.advance(SEEK_DELAY_MS);
+    // FF past now: "Live", no time behind.
+    await t.press('FF', 'FF', 'FF', 'FF', 'FF', 'FF', 'FF', 'FF', 'FF');
+    expect(t.player.position.value).toMatchObject({ live: true });
+    expect(t.player.behind.value).toBeNull();
+    // A movie after it (the start over was the last channel play): its own time, none behind live.
+    const MOVIE: CatalogItem = { ...row(0).item, key: 'x:s1:movie:201', kind: 'movie', name: 'Sintel', url: 'http://panel.test/movie/u/p/201.mkv' };
+    t.player.close();
+    t.player.playMovie({ item: MOVIE, request: { key: MOVIE.key, src: 's1', mode: 'vod', candidates: [{ url: MOVIE.url, container: 'mkv' }] }, lengthMs: null, closed: () => undefined });
+    t.controller.set('playing');
+    t.controller.media = 60_000;
+    t.clock.advance(POSITION_MS);
+    expect(t.player.position.value).toMatchObject({ time: 60_000 });
+    expect(t.player.behind.value).toBeNull();
+    // A programme gone by: the time it aired, not behind live.
+    const gone: ArchiveProgramme = { start: NOW_MIN - 180, end: NOW_MIN - 120, title: 'Gone By' };
+    const u = setup('ltr', { catchupRequest: archiveOf, wallAt: WALL });
+    u.player.catchup(4, gone);
+    u.controller.set('playing');
+    u.clock.advance(POSITION_MS);
+    expect(u.player.position.value).not.toBeNull();
+    expect(u.player.behind.value).toBeNull();
+    // Live: none.
+    const v = setup('ltr', { catchupRequest: archiveOf, wallAt: WALL });
+    v.player.show(4);
+    expect(v.player.behind.value).toBeNull();
+    expect(START).toBeLessThan(WALL);
+  });
+
+  it("takes the seek keys as a catch-up's: a URL from the pause time (the held stream is live), and FF past now goes live", async () => {
+    // Paused 10 s into a minute: a minute back rounds to the minute before.
+    const t = await held(undefined, 30_000);
+    t.controller.container = 'hls';
+    t.controller.set('paused');
+    await t.press('LEFT');
+    expect(t.player.position.value).toEqual({ time: WALL + 30_000 - MIN, seeking: true, live: false });
+    t.clock.advance(SEEK_DELAY_MS);
+    expect(t.controller.seeks).toEqual([]);
+    expect(starts(t)).toEqual(['live', NOW_MIN * MIN]);
+    expect(t.player.archive.value).toEqual(ON_AIR);
+    const u = await held();
+    await u.press('FF');
+    expect(u.player.behind.value).toBeNull();
+    u.clock.advance(SEEK_DELAY_MS);
+    expect(starts(u)).toEqual(['live', 'live']);
+    expect(u.player.archive.value).toBeNull();
+  });
+
+  it('ends the hold with a zap, and when the controller leaves the pause by itself', async () => {
+    const t = await held(new Set([4, 5]));
+    await t.press('CH_UP');
+    t.clock.advance(ZAP_DELAY_MS);
+    expect(starts(t)).toEqual(['live', 'live']);
+    expect(t.player.archive.value).toBeNull();
+    t.controller.set('playing');
+    await t.press('PLAY_PAUSE');
+    expect(t.controller.pauses).toEqual(['pause', 'pause']);
+    expect(t.asked).toEqual([`4 @${WALL}`, `5 @${WALL + ZAP_DELAY_MS}`]);
+    // The app hidden and shown again: the controller reopens the stream live.
+    const u = await held();
+    u.controller.set('reconnecting');
+    expect(u.player.archive.value).toBeNull();
+    expect(seekCount(u)).toBe(0);
+    expect(u.player.position.value).toBeNull();
+    expect(u.player.behind.value).toBeNull();
+    expect(u.at()).toBe('player · actions 0');
+    u.controller.set('playing');
+    await u.press('PLAY_PAUSE');
+    expect(u.controller.pauses).toEqual(['pause', 'pause']);
+    expect(starts(u)).toEqual(['live']);
+    // The held connection failed: the error card, whose "Try again" plays the channel live.
+    const v = await held();
+    v.controller.set('failed', NOT_FOUND);
+    expect(v.player.archive.value).toBeNull();
+    expect(v.at()).toBe('player · card 0');
+    await v.press('OK');
+    expect(starts(v)).toEqual(['live', 'live']);
+  });
+
+  it('does nothing with no picture, or while a zap waits; buffering counts as a picture', async () => {
+    const t = open();
+    t.player.show(4);
+    await t.press('PLAY_PAUSE');
+    expect(t.controller.pauses).toEqual([]);
+    expect(t.asked).toEqual([]);
+    t.controller.set('playing');
+    await t.press('CH_UP', 'PLAY_PAUSE');
+    expect(t.controller.pauses).toEqual([]);
+    expect(t.player.archive.value).toBeNull();
+    t.clock.advance(ZAP_DELAY_MS);
+    t.controller.set('playing');
+    t.controller.set('buffering');
+    await t.press('PLAY_PAUSE');
+    expect(t.controller.pauses).toEqual(['pause']);
+    expect(t.player.status.value.state).toBe('paused');
   });
 });
 

@@ -240,6 +240,17 @@ html[data-player='on'] .player-stage {
   bottom: var(--safe-y);
 }
 
+/* A channel without catch-up played on live after a pause (step 66d): the hint above the info bar. */
+.player__hint {
+  display: inline-block;
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  background: var(--color-scrim);
+  border-radius: var(--radius-m);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
 /* The subtitles: centred, each cue a block in its own direction on a scrim. */
 .subtitles {
   margin-bottom: var(--space-5);

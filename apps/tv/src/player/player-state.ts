@@ -137,6 +137,15 @@ import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
  *   bar's channel (a waiting zap's too), the list's now/next and its minute (`listed`), and goes
  *   while a catch-up plays; the focus on it falls back to the pencil. OK plays the programme from
  *   the archive (`catchup`'s path, so 66b's live edge takes over at the archive's end).
+ * - **Pause on live** (step 66d): PLAY_PAUSE on a channel playing live with a picture holds it: the
+ *   engine pauses on its picture (the controller lets the screensaver come, as Samsung's
+ *   certification wants on a pause). With catch-up (`heldProgramme`: the programme on air then)
+ *   the info bar shows that programme as a paused catch-up at the pause time, with no new stream;
+ *   PLAY_PAUSE or OK on the seek bar plays it from the archive from the pause minute, and the seek
+ *   keys are the catch-up's. Without, PLAY_PAUSE plays the channel live again with a hint
+ *   (`liveAgain`). Any play ends the hold, and so does the controller leaving the pause by itself
+ *   (the app's return reopens the stream live; a failure). While a catch-up is a hold or was asked
+ *   for on air (a start over, a resume), `behind` says how many minutes behind live it is.
  * - **"Still watching?" and the sleep timer** (step 39c, `watch-guard.ts`): after the set hours
  *   with no key (`activity`: every key the remote sends, on any screen), or when the sleep timer
  *   ends, a prompt takes the card's zone with "Keep watching" (focused) and the cards' way out.
@@ -349,6 +358,11 @@ export interface PlayerOptions {
   readonly startOver?: (row: LiveRow) => ArchiveProgramme | null;
   /** Changes when the list's rows or now/next arrive, and on its minute tick (step 66c: the info bar's "Start over" follows it). */
   readonly listed?: ReadonlySignal<unknown>;
+  /**
+   * Pause on live (step 66d): the programme on air on `row`'s channel at `at` (epoch ms, the pause)
+   * when its archive can play it from there (`null`, or absent: a plain pause).
+   */
+  readonly heldProgramme?: (row: LiveRow, at: number) => ArchiveProgramme | null;
   readonly timers?: Timers;
   /** The clock the stream info measures its rates by, and held keys are timed by (ms; default `Date.now`). */
   readonly now?: () => number;
@@ -444,6 +458,14 @@ export interface Player {
    * `time` is its media time (ms from its start).
    */
   readonly position: ReadonlySignal<ArchivePosition | null>;
+  /**
+   * Whole minutes (at least 1) behind live (step 66d), from the position (a waiting seek's target)
+   * to now, while a catch-up is a hold or was asked for while its programme was on air (a start
+   * over, a resume, their play-ons); `null` otherwise, and for a waiting seek past now.
+   */
+  readonly behind: ReadonlySignal<number | null>;
+  /** A plain pause on live played on live (step 66d): the hint shows for `INFO_MS`. */
+  readonly liveAgain: ReadonlySignal<boolean>;
   /** The movie playing (step 26c; `null`: a channel). */
   readonly movie: ReadonlySignal<PlayingMovie | null>;
   /** The info bar's buttons, in order: a movie's have no "Previous channel". */
@@ -565,6 +587,8 @@ export function createPlayer(options: PlayerOptions): Player {
   const watchClock = signal(options.watchClock === true);
   const archive = signal<ArchiveProgramme | null>(null);
   const position = signal<ArchivePosition | null>(null);
+  const behind = signal<number | null>(null);
+  const liveAgain = signal(false);
   const movie = signal<PlayingMovie | null>(null);
   const actions = signal<readonly PlayerAction[]>(CHANNEL_ACTIONS);
   const upNext = signal<UpNext | null>(null);
@@ -618,6 +642,10 @@ export function createPlayer(options: PlayerOptions): Player {
   let askedOnAir = false;
   /** A start over whose archive ended short: live, or on from where it stopped, once the status has been told. */
   let onwardTimer: unknown = null;
+  /** PLAY_PAUSE on live held the channel (step 66d): when (epoch ms; `null`: no hold). */
+  let held: number | null = null;
+  /** The hint after a plain hold played on live (step 66d). */
+  let hintTimer: unknown = null;
   /** The movie's request and where Back goes (step 26c). */
   let film: MoviePlay | null = null;
   /** When the movie's position was last saved (`keyClock`, step 26d). */
@@ -694,6 +722,8 @@ export function createPlayer(options: PlayerOptions): Player {
 
   const onStatus = (s: PlayerStatus): void => {
     status.value = s;
+    // A hold (step 66d) ends when the controller leaves the pause by itself (the app's return reopens the stream live; a failure).
+    if (held !== null && s.state !== 'paused') release();
     // The blocklist refused the stream's server (step 30c3b): the refusal card, as for disable-playback.
     if (s.state === 'failed' && s.failure!.category === 'blocked' && open.value) {
       refuse(BLOCKLIST_REFUSAL, true);
@@ -806,6 +836,9 @@ export function createPlayer(options: PlayerOptions): Player {
   const playRow = (index: number, programme: ArchiveProgramme | null = null, from?: number): void => {
     zapTimer = clear(zapTimer);
     cancelSeek();
+    // Any play ends a hold and its hint (step 66d).
+    held = null;
+    dropHint();
     seq += 1;
     const mine = seq;
     const start = (row: LiveRow | null): void => {
@@ -924,7 +957,7 @@ export function createPlayer(options: PlayerOptions): Player {
   /** Where the catch-up stream is now: its start plus its media time while it shows a picture, else where it was last. */
   const streamAt = (): number => {
     const state = status.value.state;
-    if (controller !== null && !hidden && (state === 'playing' || state === 'paused' || state === 'buffering')) lastAt = streamFrom + controller.positionMs();
+    if (held === null && controller !== null && !hidden && (state === 'playing' || state === 'paused' || state === 'buffering')) lastAt = streamFrom + controller.positionMs();
     return lastAt;
   };
 
@@ -946,6 +979,9 @@ export function createPlayer(options: PlayerOptions): Player {
     const length = shown === null || controller === null ? 0 : controller.durationMs();
     if (shown !== null && length > 0 && length !== shown.lengthMs) movie.value = { item: shown.item, lengthMs: length, fromMs: shown.fromMs, episode: shown.episode };
     position.value = archive.value === null && shown === null ? null : { time: seekLive ? wall() : seekTo === null ? streamAt() : seekTo, seeking: seekTo !== null || seekLive, live: seekLive };
+    // The time behind live (step 66d): a hold, or a catch-up asked for while its programme was on air.
+    const at = position.value;
+    behind.value = at === null || at.live || archive.value === null || (held === null && !askedOnAir) ? null : Math.max(1, Math.floor((wall() - at.time) / MINUTE_MS));
   };
 
   /**
@@ -1036,8 +1072,74 @@ export function createPlayer(options: PlayerOptions): Player {
     run = { dir: 0, kind: 'step', count: 0, last: -Infinity };
   }
 
-  /** Pauses the catch-up, or plays it on. */
+  /**
+   * PLAY_PAUSE on live (step 66d): a channel playing live with a picture is held (the engine pauses
+   * on it); with catch-up the bar shows the programme on air then as a paused catch-up, with no new
+   * stream. A held channel plays on (`resumeHeld`). `false`: nothing to pause (no picture, or a zap
+   * waits).
+   */
+  function pauseLive(): boolean {
+    if (held !== null) {
+      resumeHeld();
+      return true;
+    }
+    const state = status.value.state;
+    const index = playing.value;
+    if (controller === null || target.value !== index || (state !== 'playing' && state !== 'buffering')) return false;
+    const at = wall();
+    const row = rowAt(index);
+    const programme = row === null || options.heldProgramme === undefined ? null : options.heldProgramme(row, at);
+    controller.pause();
+    held = at;
+    if (programme !== null) {
+      archive.value = programme;
+      lastAt = at;
+      seekBar(true);
+    }
+    showInfo();
+    return true;
+  }
+
+  /**
+   * A held channel plays on (step 66d): with catch-up, its programme from the archive from the
+   * pause minute (66b's live edge takes over at the archive's end); else live again, with the hint.
+   */
+  function resumeHeld(): void {
+    const minute = Math.floor(held! / MINUTE_MS) * MINUTE_MS;
+    const index = playing.value;
+    const shown = archive.value;
+    if (shown !== null) {
+      showInfo();
+      playRow(index, shown, minute);
+      return;
+    }
+    go(index);
+    liveAgain.value = true;
+    hintTimer = timers.set(() => {
+      hintTimer = null;
+      liveAgain.value = false;
+    }, INFO_MS);
+  }
+
+  /** A hold ends by itself (step 66d): the channel is plainly live again, the seek bar gone. */
+  function release(): void {
+    held = null;
+    archive.value = null;
+    seekBar(false);
+  }
+
+  /** The hint after a plain hold goes (step 66d). */
+  function dropHint(): void {
+    hintTimer = clear(hintTimer);
+    liveAgain.value = false;
+  }
+
+  /** Pauses the catch-up, or plays it on; a held channel plays on from the archive (step 66d). */
   const togglePause = (): void => {
+    if (held !== null) {
+      resumeHeld();
+      return;
+    }
     const state = status.value.state;
     if (controller !== null && (state === 'playing' || state === 'buffering')) controller.pause();
     else if (controller !== null && state === 'paused') controller.resume();
@@ -1114,7 +1216,7 @@ export function createPlayer(options: PlayerOptions): Player {
     if (to === null) return;
     const state = status.value.state;
     const c = controller;
-    if (c !== null && status.value.container === 'hls' && to >= streamFrom && (state === 'playing' || state === 'paused' || state === 'buffering')) {
+    if (held === null && c !== null && status.value.container === 'hls' && to >= streamFrom && (state === 'playing' || state === 'paused' || state === 'buffering')) {
       const mine = seq;
       void c.seek(to - streamFrom).then((ok) => {
         // The engine refused: a new URL from there.
@@ -1339,6 +1441,7 @@ export function createPlayer(options: PlayerOptions): Player {
     cancelSeek();
     positionTimer = clear(positionTimer);
     stopNext();
+    dropHint();
     // "Still watching?" and its count go with the player (step 39c); the sleep timer runs on.
     guard.watching(false);
     entry.value = null;
@@ -1413,7 +1516,8 @@ export function createPlayer(options: PlayerOptions): Player {
         if (!inFilm) zap(intent === 'UP' ? 1 : -1);
         return true;
       case 'PLAY_PAUSE':
-        if (!archived) return false;
+        // On live (step 66d): a hold, or a held channel played on.
+        if (!archived) return pauseLive();
         togglePause();
         return true;
       case 'FF':
@@ -1611,6 +1715,8 @@ export function createPlayer(options: PlayerOptions): Player {
     },
     archive,
     position,
+    behind,
+    liveAgain,
     movie,
     actions,
     upNext,

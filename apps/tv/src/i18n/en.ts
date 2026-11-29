@@ -672,6 +672,10 @@ export const EN = {
   'player.toGuide': 'Back to the guide',
   // Start over (RELAY step 66c): the programme on air from its start, out of the channel's archive (the info bar, the guide's cell on air).
   'player.startOver': 'Start over',
+  // Pause on live (RELAY step 66d): how far a catch-up of the channel's programme on air is behind live (the seek bar's end), and the hint when
+  // a channel without catch-up plays on live after a pause.
+  'player.behind': '{n, plural, one {# min behind live} other {# min behind live}}',
+  'player.liveAgain': 'This channel has no catch-up: back to live',
   'player.refused.title': 'Playback is turned off',
   'player.refused.text': "Lablo isn't playing anything right now. Try again later.",
   'player.blocked.title': "Can't play this",

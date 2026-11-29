@@ -6,12 +6,16 @@ import { parseScenario } from '../apps/mock-provider/src/faults';
 import { FileMedia } from '../apps/mock-provider/src/file-media';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { EN } from '../apps/tv/src/i18n/en';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { doc, startConfigServer } from './config-server';
+import { ordered } from './live-rows';
 import { addXtreamAndWatch, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { misfits } from './text-fit';
 
 /**
  * The player in the app on the generated media (RELAY step 20a; `pnpm e2e:media`, in
@@ -40,6 +44,12 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  * Radio (RELAY step 37b): the mock's radio channel (MP3 in HLS segments, no picture) plays through
  * the `<video>` past the 5 s a picture would have had, with the radio card on the dark stage, in
  * English, Arabic and the pseudo-locale.
+ *
+ * Pause on live (RELAY step 66d), in English and Arabic: PLAY_PAUSE on "Lablo Test 1 SMPTE" (seven
+ * days of archive) holds its picture as a paused catch-up of the programme on air ("Paused", "1 min
+ * behind live"); PLAY_PAUSE again asks the archive for the pause minute and plays it. On "Lablo
+ * Test FR - Mire" (no archive) the pause is plain ("Paused" in the bar's head),
+ * and PLAY_PAUSE plays it live again with the hint. Both bars, and the hint, fit at both text sizes.
  *
  * Catch-up from the guide (RELAY step 25a): "From the start" in a programme's details plays it
  * from the archive (the desktop refuses the `.ts` timeshift; its `.m3u8` form plays), and the
@@ -715,6 +725,92 @@ test('plays a programme gone by from the archive: "From the start" in its detail
   await remote.go('BACK', 'guide/grid/0');
   expect(errors).toEqual([]);
 });
+
+/** The player's bar (and what sits over it) has every line inside its box, at both text sizes (step 66d: the walk has no picture to pause). */
+async function expectFits(page: Page, root: string): Promise<void> {
+  expect(await misfits(page, root)).toEqual([]);
+  await page.evaluate(() => document.documentElement.setAttribute('data-large-text', 'on'));
+  try {
+    await page.waitForTimeout(300);
+    expect(await misfits(page, root)).toEqual([]);
+  } finally {
+    await page.evaluate(() => document.documentElement.removeAttribute('data-large-text'));
+  }
+}
+
+for (const [locale, tag] of [
+  ['en-US', 'en'],
+  ['ar-SA', 'ar'],
+] as const) {
+  test(`pauses live (step 66d, ${locale}): with catch-up it holds the picture and plays the archive from the pause minute; without, live again with a hint`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const words = tag === 'ar' ? AR : EN;
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    expect([ordered[0]!.id, ordered[0]!.archiveDays, ordered[2]!.id, ordered[2]!.archiveDays]).toEqual([101, 7, 110, 0]);
+    await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await remote.press('OK');
+    const player = page.getByTestId('player');
+    // The list's now/next for the channel is in (the bar shows its programme).
+    await expect(page.getByTestId('player-now')).toBeVisible();
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await expectMoving(page);
+
+    // 101 (seven days of archive): PLAY_PAUSE holds the picture, as a paused catch-up of the programme on air.
+    await remote.press('PLAY_PAUSE');
+    await expect(player).toHaveAttribute('data-state', 'paused');
+    await expect(player).not.toHaveAttribute('data-archive', '');
+    await remote.expectFocus('player/seek/0');
+    const seek = page.getByTestId('player-seek');
+    expect(stripIsolates((await seek.textContent()) ?? '')).toContain(words['player.paused']);
+    await expect(seek).toHaveAttribute('data-behind', '1');
+    expect(stripIsolates((await page.getByTestId('player-aired').textContent()) ?? '')).toContain(tag === 'ar' ? 'متأخر عن البث المباشر' : 'min behind live');
+    const still = (await video(page))!;
+    expect(still.width).toBeGreaterThan(0);
+    await page.waitForTimeout(1000);
+    expect((await video(page))!).toMatchObject({ paused: true, time: still.time });
+    const pausedAt = Number(await seek.getAttribute('data-at'));
+    await expectFits(page, '[data-testid=player-bar]');
+    await page.screenshot({ path: path.join(SHOTS, `player-live-paused-${tag}.png`), animations: 'disabled' });
+
+    // Resumed after two segments' time: the archive from the pause minute, its picture moving. (Its end is 66b's: the
+    // desktop's HLS player didn't always send `ended` at an archive's end, leg 185, so the e2e doesn't wait for it.)
+    await page.waitForTimeout(12_000);
+    const asked = archiveStarts.length;
+    await remote.press('PLAY_PAUSE');
+    await expect.poll(() => archiveStarts.length, { timeout: 15_000 }).toBeGreaterThan(asked);
+    expect(archiveStarts.slice(asked).every((s) => s === Math.floor(pausedAt / 60_000) * 60)).toBe(true);
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await expect(player).not.toHaveAttribute('data-archive', '');
+    await expectMoving(page);
+
+    // 110 (no archive): a plain pause, "Paused" in the bar's head; PLAY_PAUSE plays it live again with the hint.
+    await remote.press('CH_UP');
+    await remote.press('CH_UP');
+    await expect(player).toHaveAttribute('data-playing', '2');
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await remote.press('PLAY_PAUSE');
+    await expect(player).toHaveAttribute('data-state', 'paused');
+    await expect(page.getByTestId('player-paused')).toBeVisible();
+    await expect(seek).toHaveCount(0);
+    await expect(player).toHaveAttribute('data-archive', '');
+    await expectFits(page, '[data-testid=player-bar]');
+    const plays = Number(await player.getAttribute('data-plays'));
+    const before = archiveStarts.length;
+    await remote.press('PLAY_PAUSE');
+    await expect(player).toHaveAttribute('data-plays', String(plays + 1));
+    const hint = page.getByTestId('player-live-again');
+    await expect(hint).toBeVisible();
+    expect(stripIsolates((await hint.textContent()) ?? '')).toBe(words['player.liveAgain']);
+    await expectFits(page, '.player__bottom');
+    await page.screenshot({ path: path.join(SHOTS, `player-live-again-${tag}.png`), animations: 'disabled' });
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await expect(hint).toHaveCount(0, { timeout: 10_000 });
+    await expectMoving(page);
+    expect(archiveStarts.length).toBe(before);
+    expect(errors).toEqual([]);
+  });
+}
 
 test('plays a movie from its details, seeks inside it with the frames moving on, and ends on "The movie has ended" (step 26c)', async ({ page }) => {
   test.setTimeout(150_000);

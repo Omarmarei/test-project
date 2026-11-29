@@ -27,7 +27,9 @@ import { misfits } from './text-fit';
  * cell on air's menu (step 66c), movies and a film, series and a show, home, search (empty, with
  * results, and the app's own keyboard), every
  * Settings row's page (Player's lower rows and its Accessibility page too, Sources' row menu and
- * add form), Back on the live screen, and the player. Screenshots: artifacts/screenshots/text-fit/.
+ * add form), Back on the live screen, and the player (then its "Start over", whose seek bar ends
+ * with the time behind live: step 66d; a pause needs a picture, so player-media.spec.ts checks the
+ * paused bar). Screenshots: artifacts/screenshots/text-fit/.
  * "Check the connection" opens with a config naming the test stream and the speed test file (step
  * 64b), its speed measured first.
  */
@@ -227,6 +229,11 @@ for (const { locale, tag } of [
         // The first channel has catch-up: "Start over" at the end of the programme's line (step 66c).
         await expect(page.getByTestId('player-start-over')).toBeVisible();
         await look('player');
+        // "Start over" plays the programme on air from the archive: its seek bar ends with the time behind live (step 66d).
+        for (let i = 1; i <= 6; i += 1) await remote.go(next, `player/actions/${i}`);
+        await remote.go('OK', 'player/seek/0');
+        await expect(page.getByTestId('player-seek')).toHaveAttribute('data-behind', /^[1-9]\d*$/);
+        await look('player-behind');
       });
 
       expect(found).toEqual({});
