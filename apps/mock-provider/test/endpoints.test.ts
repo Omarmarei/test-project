@@ -48,6 +48,7 @@ const PROBES: Record<string, Probe> = {
   'GET /images/:file': { url: '/images/movie-201.png', status: 200 },
   'GET /subtitles/:u/:p/:file': { url: '/subtitles/lablo/lablo-test/206.eng.srt', status: 200 },
   'GET /attribution': { url: '/attribution', status: 200 },
+  'GET /speedtest/:bytes': { url: '/speedtest/1000', status: 200 },
   'POST /__lab/logs/:session': { method: 'POST', url: '/__lab/logs/endpoints', payload: '{"ok":true}', contentType: 'application/json', status: 200 },
   'GET /__lab/logs': { url: '/__lab/logs', status: 200 },
   'GET /__lab/logs/:session': { url: '/__lab/logs/endpoints', status: 200 },

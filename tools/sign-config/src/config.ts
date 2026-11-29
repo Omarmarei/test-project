@@ -148,6 +148,9 @@ export function docProblems(doc: unknown): string[] {
   // Every TV plays the test stream from Lablo's storage (step 40b); a test's http link must never ship.
   const test = parsed.data.testStream;
   if (test !== undefined && test.url.slice(0, 8).toLowerCase() !== 'https://') problems.push("testStream.url: must be an https:// link (the TVs play it from Lablo's storage)");
+  // The speed test's file too (step 64a).
+  const speed = parsed.data.speedTest;
+  if (speed !== undefined && speed.url.slice(0, 8).toLowerCase() !== 'https://') problems.push("speedTest.url: must be an https:// link (the TVs download it from Lablo's storage)");
   const hashes = parsed.data.blocklist.hashes;
   for (let i = 1; i < hashes.length; i++) {
     if (!(hashes[i - 1]! < hashes[i]!)) {

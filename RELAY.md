@@ -706,6 +706,26 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - The result in Mbit/s, with a verdict against HD and 4K bitrates.
     - The mock serves a test file for dev and e2e.
     - **Done when:** standard done.
+    - **Refined in leg 180 (before building):**
+      - **The config field** `speedTest {url, bytes}`, beside `testStream`:
+        - optional, so an old app drops it;
+        - `url` is a `link`, and `pnpm sign-config sign` takes only https, as for `testStream`;
+        - `bytes` is a whole number from 1,000,000 to 50,000,000 (`SPEED_TEST_MIN_BYTES`, `SPEED_TEST_MAX_BYTES`): the file's size, and the most a TV downloads;
+        - the policy gives `speedTest: {url, bytes} | null`.
+      - **The measurement** (`apps/tv/src/settings/speed-test.ts`, in settings.js; main.js is unchanged until 64b passes the policy's file to the page):
+        - one XHR GET with `responseType 'blob'` (the bytes stay out of the page's heap; the code reads only `loaded`), the XHR path the subtitle loader already runs on the TVs;
+        - the link gets `t=<Date.now()>` added, so the TV's own HTTP cache never answers (the CDN's cache key ignores the query: the runbook);
+        - it ends at the load event, at `bytes` received, at 8 s (`SPEED_LIMIT_MS`, a timer, then `abort()`), or at `cancel()` (the page closing);
+        - a status outside 2xx at the headers is `failed` `status`; `onerror` (offline, DNS, CORS) is `failed` `network`; no byte by the end is `failed` `no-data`;
+        - **the speed** runs from the first progress sample to the last, so the connection's set-up and the server's first answer stay out; a window under 500 ms (a fast link finishing the file at once) takes the bytes over the whole time from the send;
+        - no progress callback: 64b's row animates its bar over the 8 s in CSS, so nothing repaints during the download;
+        - nothing is sent (no telemetry).
+      - **The verdict** (`speedVerdict`): 4K from 25 Mbit/s, HD (1080p) from 10, SD from 3, below that too slow.
+        - **Sources** (read 2026-11-29): Netflix help, node 306: 720p "3 Mbps or higher", 1080p "5 Mbps or higher", 4K "15 Mbps or higher". YouTube help, answer 78358: "HD 720p | 2.5 Mbps", "HD 1080p | 5 Mbps", "4K UHD | 20 Mbps".
+        - **Lablo asks more for HD and 4K:** a provider's channel is one fixed bitrate (no ladder to step down to), it is live (a few seconds of buffer), and the test measures one connection to Lablo's storage, not to the provider's server. SD's 3 is Netflix's 720p figure.
+      - **The mock's test file:** `GET /speedtest/:bytes` (1 to 50,000,000 bytes): incompressible bytes, a `content-length`, `cache-control: no-store`, and CORS as on every mock route. `?kbps=N` paces it at N kbit/s. Faults apply as on any provider path.
+      - **How e2e times it (64b), with no ms budgets:** an unpaced file on 127.0.0.1 reads 4K on any PC; a file paced at 1,000 kbit/s reads too slow (the pacing caps it); the middle verdicts are unit tests on a fake clock.
+      - **64a has no screen:** e2e and the text-fit check come with 64b's row.
   - [ ] 64b. **The row.** "Connection speed" on Check the connection, shown when the config names a file, in en and ar.
     - **Done when:** standard done.
 - [ ] 65. **The server's production adapters.** Code only; the accounts are step 34's. 2 legs.

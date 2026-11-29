@@ -179,6 +179,13 @@ describe('configPolicy', () => {
     expect(configPolicy(doc(), TV).testStream).toBeNull();
     expect(noPolicy().testStream).toBeNull();
   });
+
+  it("gives the speed test's file, null without one (step 64a)", () => {
+    const file = { url: 'https://media.lablo.example/test/speed-25mb.bin', bytes: 25_000_000 };
+    expect(configPolicy(doc({ speedTest: file }), TV).speedTest).toStrictEqual(file);
+    expect(configPolicy(doc(), TV).speedTest).toBeNull();
+    expect(noPolicy().speedTest).toBeNull();
+  });
 });
 
 describe('policyStops', () => {
