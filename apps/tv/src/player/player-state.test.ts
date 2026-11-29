@@ -75,6 +75,8 @@ class FakeList implements ZapList {
   readonly loaded = new Set<number>([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   /** A row that is a radio channel (step 37b; `-1`: none). */
   radioAt = -1;
+  /** Rows that show another row's channel (step 67c: a refresh moved it there). */
+  readonly shows = new Map<number, number>();
   readonly loads: { index: number; resolve: () => void }[] = [];
   /** One read per row while it is on its way (the live screen joins reads of a chunk). */
   private readonly reading = new Map<number, Promise<LiveRow | null>>();
@@ -91,7 +93,7 @@ class FakeList implements ZapList {
 
   row(index: number): LiveRow | null {
     if (!this.loaded.has(index)) return null;
-    const shown = row(index);
+    const shown = row(this.shows.get(index) ?? index);
     return index === this.radioAt ? { item: { ...shown.item, radio: true }, number: shown.number } : shown;
   }
 
@@ -358,6 +360,8 @@ function setup(
     toGuide?: PlayerOptions['toGuide'];
     /** "Still watching?"'s hours as the app kept them (step 39c; `null`: never; left out: the default). */
     stillHours?: number | null;
+    /** The box Back keeps a live channel's stream in (step 67c). */
+    keep?: PlayerOptions['keep'];
   } = {},
 ) {
   const list = new FakeList();
@@ -379,6 +383,8 @@ function setup(
   });
   const chrome: boolean[] = [];
   const closed: number[] = [];
+  /** Whether each close kept its stream in the live list's box (step 67c). */
+  const backKept: boolean[] = [];
   /** Each movie position the player gave the app (step 26d): `key @position /length` and `ended`. */
   const saved: string[] = [];
   /** The app's visibility (step 26d): the listeners the player added, and `emit` to send an event. */
@@ -400,7 +406,10 @@ function setup(
       controller.order.push(`player ${on ? 'on' : 'off'}`);
     },
     previewChrome: (on) => controller.order.push(`preview ${on ? 'on' : 'off'}`),
-    closed: (index) => closed.push(index),
+    closed: (index, kept) => {
+      closed.push(index);
+      backKept.push(kept);
+    },
     tuned: (r, index) => tuned.push(`${r.item.key} @${index}`),
     sized: (size) => sized.push(size),
     pictured: (mode) => pictured.push(mode),
@@ -422,6 +431,7 @@ function setup(
     ...(kept.blocklist === undefined ? {} : { blocklist: kept.blocklist }),
     ...(kept.favourites === undefined ? {} : { favourites: kept.favourites }),
     ...(kept.editChannel === undefined ? {} : { editChannel: kept.editChannel }),
+    ...(kept.keep === undefined ? {} : { keep: kept.keep }),
     timers: clock.timers,
     now: clock.now,
     progressed: (item, positionMs, lengthMs, ended, show, more) =>
@@ -449,7 +459,7 @@ function setup(
     }
     await flush();
   };
-  return { list, controller, clock, nav, player, chrome, closed, tuned, sized, pictured, watchClocked, stillSet, saved, emit, listening: () => lifecycleListeners.length, press, key, at, made: () => made };
+  return { list, controller, clock, nav, player, chrome, closed, backKept, tuned, sized, pictured, watchClocked, stillSet, saved, emit, listening: () => lifecycleListeners.length, press, key, at, made: () => made };
 }
 
 describe('the player: opening and closing (RELAY step 20a)', () => {
@@ -5890,14 +5900,14 @@ describe("the player: the live list's preview (RELAY step 67b)", () => {
     expect(t.player.playing.value).toBe(15);
   });
 
-  it('gives way to the player opening: the hole closes and the box goes first, and the player plays its channel', () => {
+  it('gives way to the player opening on another row: the hole closes and the box goes first, and the player plays its channel', () => {
     const t = setup();
     t.player.preview(2, BOX);
-    t.player.show(2);
-    // No stop of its own: the player's play replaces the stream (step 67c keeps it).
-    expect(t.controller.order).toEqual([...opens(2), 'preview off', 'box none', 'player on', 'play x:s1:live:2']);
-    expect(t.player).toMatchObject({ previewing: { value: -1 }, previews: { value: 1 }, plays: { value: 1 }, playing: { value: 2 } });
-    expect(t.tuned).toEqual(['x:s1:live:2 @2']);
+    t.player.show(3);
+    // No stop of its own: the player's play replaces the stream (step 67c takes over the same channel's).
+    expect(t.controller.order).toEqual([...opens(2), 'preview off', 'box none', 'player on', 'play x:s1:live:3']);
+    expect(t.player).toMatchObject({ previewing: { value: -1 }, previews: { value: 1 }, plays: { value: 1 }, playing: { value: 3 } });
+    expect(t.tuned).toEqual(['x:s1:live:3 @3']);
     expect(t.at()).toBe('player · actions 0');
   });
 
@@ -5971,5 +5981,289 @@ describe("the player: the live list's preview (RELAY step 67b)", () => {
     t.player.preview(2, BOX);
     t.player.dispose();
     expect(t.controller.order).toEqual([...opens(2), ...ENDS]);
+  });
+});
+
+describe('the player: to full screen and back (RELAY step 67c)', () => {
+  const BOX: Rect = { x: 1184, y: 134, width: 640, height: 360 };
+  const LOWER: Rect = { x: 1184, y: 170, width: 640, height: 360 };
+  const RULE: Refusal = { id: 'no-play', message: null };
+  /** A preview opening on row `n` in `BOX`, and ending, as the controller's log has them. */
+  const opens = (n: number): string[] => ['box 1184,134,640,360', 'preview on', `play x:s1:live:${n}`];
+  const ENDS = ['preview off', 'box none', 'stop'];
+  /** The preview giving way to the player's screen with its stream playing on: no stop, no play. */
+  const TAKEN = ['preview off', 'box none', 'player on'];
+  /** Back drawing the player's stream into `BOX`: the page opaque, the box, the hole; no stop. */
+  const KEPT = ['player off', 'box 1184,134,640,360', 'preview on'];
+  /** The player on row `n` playing live with a picture, its stream kept in `BOX` on Back (each ask in `asked`). */
+  const watching = (n: number, box: Rect | null = BOX, kept: Parameters<typeof setup>[1] = {}) => {
+    const asked: string[] = [];
+    /** The screen on top when the app was asked (the player's is gone by then). */
+    const tops: string[] = [];
+    const t = setup('ltr', {
+      ...kept,
+      keep: (index, r) => {
+        asked.push(`${r.item.key} @${index}`);
+        tops.push(t.nav.top.id);
+        return box;
+      },
+    });
+    t.player.show(n);
+    t.controller.set('playing');
+    return { ...t, asked, tops };
+  };
+
+  it("OK on the channel previewing takes its stream over: the player's screen on the whole screen, no new play", () => {
+    const t = setup();
+    t.player.preview(2, BOX);
+    t.controller.set('playing');
+    const session = t.controller.status.session;
+    t.player.show(2);
+    // The box goes and the hole closes before the player's page; nothing stops, nothing plays.
+    expect(t.controller.order).toEqual([...opens(2), ...TAKEN]);
+    expect(t.controller.plays).toHaveLength(1);
+    expect(t.controller.stops).toBe(0);
+    expect(t.controller.status.session).toBe(session);
+    // As a fresh play: the screen and its info bar, the last channel, a play.
+    expect(t.at()).toBe('player · actions 0');
+    expect(t.player).toMatchObject({ open: { value: true }, info: { value: true }, playing: { value: 2 }, target: { value: 2 }, previewing: { value: -1 }, previews: { value: 1 }, plays: { value: 1 } });
+    expect(t.player.status.value.state).toBe('playing');
+    expect(t.player.archive.value).toBeNull();
+    expect(t.tuned).toEqual(['x:s1:live:2 @2']);
+    expect(t.chrome).toEqual([true]);
+    // The bar hides after its time, as for any play with a picture.
+    t.clock.advance(INFO_MS);
+    expect(t.player.info.value).toBe(false);
+  });
+
+  it('takes over a stream still opening: it keeps opening, and a failure then shows the card, whose first button plays it afresh', async () => {
+    const t = setup();
+    t.player.preview(2, BOX);
+    t.player.show(2);
+    expect(t.controller.order).toEqual([...opens(2), ...TAKEN]);
+    expect(t.player.status.value.state).toBe('opening');
+    // Opening keeps the bar up.
+    t.clock.advance(INFO_MS);
+    expect(t.player.info.value).toBe(true);
+    t.controller.set('failed', NOT_FOUND);
+    expect(t.at()).toBe('player · card 0');
+    await t.press('OK');
+    expect(t.controller.played()).toEqual([2, 2]);
+  });
+
+  it('plays afresh when the preview failed or ended, for another row, or when OK came within the wait', () => {
+    for (const state of ['failed', 'ended'] as const) {
+      const t = setup();
+      t.player.preview(2, BOX);
+      t.controller.set(state, state === 'failed' ? NOT_FOUND : null);
+      t.player.show(2);
+      expect(t.controller.order).toEqual([...opens(2), 'preview off', 'box none', 'player on', 'play x:s1:live:2']);
+      expect(t.player.plays.value).toBe(1);
+    }
+    // Nothing previews (the list's wait hadn't ended): the player's own play.
+    const u = setup();
+    u.player.show(2);
+    expect(u.controller.order).toEqual(['player on', 'play x:s1:live:2']);
+  });
+
+  it("plays afresh when the row's request changed since the preview opened (the account's formats, a renumbered stream)", () => {
+    let formats: readonly string[] | null = null;
+    const t = setup('ltr', { outputFormats: () => formats });
+    t.player.preview(2, BOX);
+    t.controller.set('playing');
+    formats = ['m3u8'];
+    t.player.show(2);
+    expect(t.controller.order).toEqual([...opens(2), 'preview off', 'box none', 'player on', 'play x:s1:live:2']);
+    expect(t.controller.plays[1]).toEqual(liveRequest(row(2), ['m3u8']));
+  });
+
+  it('takes over the same channel at another row, by its key (a refresh moved it), and not another channel at its row', () => {
+    const t = setup();
+    t.player.preview(2, BOX);
+    t.controller.set('playing');
+    t.list.shows.set(5, 2);
+    t.player.show(5);
+    expect(t.controller.order).toEqual([...opens(2), ...TAKEN]);
+    expect(t.player.playing.value).toBe(5);
+    expect(t.tuned).toEqual(['x:s1:live:2 @5']);
+
+    // Row 2 shows another channel now: a fresh play of that one.
+    const u = setup();
+    u.player.preview(2, BOX);
+    u.controller.set('playing');
+    u.list.shows.set(2, 6);
+    u.player.show(2);
+    expect(u.controller.order).toEqual([...opens(2), 'preview off', 'box none', 'player on', 'play x:s1:live:6']);
+  });
+
+  it("opens the same row again when its request changed (a refresh renumbered it, the account's formats); follows its channel to another row", () => {
+    let formats: readonly string[] | null = null;
+    const t = setup('ltr', { outputFormats: () => formats });
+    t.player.preview(2, BOX);
+    t.controller.set('playing');
+    t.player.preview(2, BOX);
+    expect(t.controller.order).toEqual([...opens(2), 'box 1184,134,640,360']);
+    formats = ['m3u8'];
+    t.player.preview(2, BOX);
+    expect(t.controller.order).toEqual([...opens(2), 'box 1184,134,640,360', ...ENDS, ...opens(2)]);
+    expect(t.controller.plays[1]).toEqual(liveRequest(row(2), ['m3u8']));
+    expect(t.player.previews.value).toBe(2);
+
+    // The channel at another row now: only its row and its box follow.
+    const u = setup();
+    u.player.preview(2, BOX);
+    u.list.shows.set(5, 2);
+    u.player.preview(5, LOWER);
+    expect(u.controller.order).toEqual([...opens(2), 'box 1184,170,640,360']);
+    expect(u.player.previewing.value).toBe(5);
+    expect(u.player.previews.value).toBe(1);
+    // Another channel at another row: it opens.
+    u.player.preview(6, BOX);
+    expect(u.controller.order).toEqual([...opens(2), 'box 1184,170,640,360', ...ENDS, ...opens(6)]);
+  });
+
+  it("keeps PRE-CH's channel through a take-over", async () => {
+    const t = setup();
+    t.player.show(1);
+    t.player.close();
+    t.player.preview(2, BOX);
+    t.controller.set('playing');
+    t.player.show(2);
+    expect(t.player.previous.value).toBe(1);
+    await t.press('PREV_CH');
+    expect(t.controller.played()).toEqual([1, 2, 1]);
+  });
+
+  it("BACK draws a live channel's stream into the box the app gives: the page opaque, then the box, then the hole; no stop", async () => {
+    const t = watching(2);
+    await t.press('BACK');
+    expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', ...KEPT]);
+    expect(t.controller.stops).toBe(0);
+    expect(t.asked).toEqual(['x:s1:live:2 @2']);
+    // Asked once the player's screen is gone: the app sees the screen it closes onto.
+    expect(t.tops).toEqual(['live']);
+    expect(t.closed).toEqual([2]);
+    expect(t.backKept).toEqual([true]);
+    expect(t.player).toMatchObject({ open: { value: false }, info: { value: false }, previewing: { value: 2 }, previews: { value: 0 }, plays: { value: 1 } });
+    expect(t.player.screen.value).toBeNull();
+    expect(t.nav.snapshot().depth).toBe(1);
+    expect(t.player.status.value.state).toBe('playing');
+    // The list's own end, as for any preview: the hole closes, the box goes, the stream stops.
+    t.player.endPreview();
+    expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', ...KEPT, ...ENDS]);
+  });
+
+  it('keeps a stream still opening or reconnecting; the list asking for the same row then moves only its box', async () => {
+    for (const state of ['opening', 'reconnecting', 'buffering'] as const) {
+      const t = watching(2);
+      t.controller.set(state);
+      await t.press('BACK');
+      expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', ...KEPT]);
+      t.player.preview(2, LOWER);
+      expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', ...KEPT, 'box 1184,170,640,360']);
+      expect(t.player.previews.value).toBe(0);
+    }
+  });
+
+  it('takes the kept stream over again on OK; another row asked ends it first', async () => {
+    const t = watching(2);
+    await t.press('BACK');
+    t.player.show(2);
+    expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', ...KEPT, ...TAKEN]);
+    expect(t.controller.plays).toHaveLength(1);
+    expect(t.player.plays.value).toBe(2);
+    await t.press('BACK');
+    t.player.preview(4, BOX);
+    expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', ...KEPT, ...TAKEN, ...KEPT, ...ENDS, ...opens(4)]);
+  });
+
+  it('keeps the stream playing, not the channel a waiting zap shows on the bar', async () => {
+    const t = watching(2);
+    await t.press('UP');
+    expect(t.player.target.value).toBe(3);
+    await t.press('BACK');
+    expect(t.asked).toEqual(['x:s1:live:2 @2']);
+    expect(t.closed).toEqual([2]);
+    expect(t.player.previewing.value).toBe(2);
+    t.clock.advance(ZAP_DELAY_MS);
+    expect(t.controller.plays).toHaveLength(1);
+  });
+
+  it('stops as before when the app gives no box', async () => {
+    const t = watching(2, null);
+    await t.press('BACK');
+    expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', 'player off', 'stop']);
+    expect(t.asked).toEqual(['x:s1:live:2 @2']);
+    expect(t.backKept).toEqual([false]);
+    expect(t.player.previewing.value).toBe(-1);
+  });
+
+  it('stops for STOP, the Guide key, the card\'s Back and the app\'s own close, without asking', async () => {
+    const t = watching(2, BOX, { toGuide: () => () => undefined });
+    await t.press('STOP');
+    t.player.show(3);
+    t.controller.set('playing');
+    await t.press('GUIDE');
+    t.player.show(4);
+    t.controller.set('playing');
+    t.player.close();
+    expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', 'player off', 'stop', 'player on', 'play x:s1:live:3', 'player off', 'stop', 'player on', 'play x:s1:live:4', 'player off', 'stop']);
+    expect(t.asked).toEqual([]);
+    expect(t.backKept).toEqual([false, false, false]);
+
+    // The config's refusal: its card's button closes the player, nothing to keep.
+    const rule = signal<Refusal | null>(null);
+    const u = watching(2, BOX, { refusal: rule });
+    rule.value = RULE;
+    await u.press('BACK');
+    expect(u.asked).toEqual([]);
+    expect(u.player.previewing.value).toBe(-1);
+  });
+
+  it('stops on BACK after a failure, a hold, a catch-up, a movie or a channel pinned over the list', async () => {
+    const failed = watching(2);
+    failed.controller.set('failed', NOT_FOUND);
+    await failed.press('BACK');
+    expect(failed.controller.order.slice(-2)).toEqual(['player off', 'stop']);
+
+    // A plain hold (step 66d): the stream paused on its picture.
+    const held = watching(2);
+    await held.press('PLAY_PAUSE');
+    expect(held.player.status.value.state).toBe('paused');
+    await held.press('BACK');
+    expect(held.controller.order.slice(-2)).toEqual(['player off', 'stop']);
+
+    // A programme from the archive.
+    const evening: ArchiveProgramme = { start: 29_000_000, end: 29_000_060, title: 'Evening News' };
+    const archived = watching(2, BOX, {
+      catchupRequest: (r) => ({ key: r.item.key, src: r.item.src, mode: 'catchup', candidates: [{ url: `http://panel.test/timeshift/u/p/60/1/${r.number + 99}.ts`, container: 'ts' }] }),
+    });
+    await archived.press('BACK');
+    archived.player.catchup(2, evening);
+    archived.controller.set('playing');
+    await archived.press('BACK');
+    expect(archived.controller.order.slice(-2)).toEqual(['player off', 'stop']);
+    expect(archived.asked).toEqual(['x:s1:live:2 @2']);
+
+    // A movie: Back goes to its details.
+    const film: CatalogItem = { ...row(0).item, key: 'x:s1:movie:201', kind: 'movie', name: 'Sintel', url: 'http://panel.test/movie/u/p/201.mkv' };
+    const movie = setup('ltr', { keep: () => BOX });
+    // A channel played first: the movie leaves it as `playing`.
+    movie.player.show(2);
+    movie.player.close();
+    movie.player.playMovie({ item: film, request: { key: film.key, src: 's1', mode: 'vod', candidates: [{ url: film.url, container: 'mkv' }] }, lengthMs: null, closed: () => undefined });
+    movie.controller.set('playing');
+    await movie.press('BACK');
+    expect(movie.controller.order.slice(-2)).toEqual(['player off', 'stop']);
+    expect(movie.player.previewing.value).toBe(-1);
+
+    // A channel the list doesn't hold at that row (step 35d).
+    const over = watching(2);
+    await over.press('BACK');
+    over.player.over(row(17), 3);
+    over.controller.set('playing');
+    await over.press('BACK');
+    expect(over.controller.order.slice(-2)).toEqual(['player off', 'stop']);
+    expect(over.asked).toEqual(['x:s1:live:2 @2']);
   });
 });

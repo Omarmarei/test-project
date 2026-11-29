@@ -354,8 +354,17 @@ export interface PlayerOptions {
    * transparent over the stage around the live screen's box.
    */
   readonly previewChrome?: (on: boolean) => void;
-  /** The player closed; `index` is the row that played last (the live list focuses it). */
-  readonly closed: (index: number) => void;
+  /**
+   * The player closed; `index` is the row that played last (the live list focuses it). `kept`:
+   * BACK kept its stream on in the live list's box (step 67c, `keep`).
+   */
+  readonly closed: (index: number, kept: boolean) => void;
+  /**
+   * BACK from a live channel (step 67c): the box its stream goes on in (the live list's preview, a
+   * place on the 1920x1080 screen), or `null`: it stops, as ever. Asked only for a live stream
+   * that is still on (not failed, ended or paused) of a row of the list.
+   */
+  readonly keep?: (index: number, row: LiveRow) => Rect | null;
   /** A channel's stream opened: row `index` of the list (step 20c1: the app keeps the last channel). */
   readonly tuned?: (row: LiveRow, index: number) => void;
   /** A source's `allowed_output_formats` (step 20c2a; `null`: not known, every format is tried). */
@@ -625,6 +634,13 @@ export function liveRequest(row: LiveRow, outputFormats: readonly string[] | nul
   return channelRequest(row, 'live', streamCandidates(row.item.url, 'live', outputFormats));
 }
 
+/** Whether two requests ask for the same content at the same URLs, in the same order (step 67c). */
+export function sameRequest(a: PlayRequest, b: PlayRequest): boolean {
+  if (a.key !== b.key || a.candidates.length !== b.candidates.length) return false;
+  for (let i = 0; i < a.candidates.length; i += 1) if (a.candidates[i]!.url !== b.candidates[i]!.url) return false;
+  return true;
+}
+
 const defaultTimers: Timers = {
   set: (run, ms) => setTimeout(run, ms),
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -742,6 +758,10 @@ export function createPlayer(options: PlayerOptions): Player {
   /** The preview's box (step 67b), and whether its stream opened (its hole is open, the controller has the box). */
   let previewIn: Rect | null = null;
   let previewOpened = false;
+  /** The request the preview's stream opened with (step 67c: OK takes it over while the row's request is the same). */
+  let previewAsk: PlayRequest | null = null;
+  /** The live request the player played last (`null`: a catch-up's; step 67c: Back keeps it on in the box). */
+  let liveAsk: PlayRequest | null = null;
   /** The next episode's countdown (step 27c2). */
   let nextTimer: unknown = null;
 
@@ -946,6 +966,12 @@ export function createPlayer(options: PlayerOptions): Player {
   /** The config's rule refusing playback now (step 30c2b), else `null`. */
   const refusalNow = (): Refusal | null => (options.refusal === undefined ? null : options.refusal.peek());
 
+  /** Row `row`'s live request, with the formats its source's account allows. */
+  const askLive = (row: LiveRow): PlayRequest => liveRequest(row, options.outputFormats === undefined ? null : options.outputFormats(row.item.src));
+
+  /** Whether the preview's stream is row `row`'s channel with the request it would get now (step 67c: a refresh may renumber it). */
+  const previewIs = (row: LiveRow): boolean => previewAsk !== null && sameRequest(previewAsk, askLive(row));
+
   /**
    * The config refuses playback (step 30c2b): whatever waited goes, the stream stops, and the card
    * shows the rule with its one button, focused. `playing` (the rule arrived while it played): a
@@ -976,7 +1002,8 @@ export function createPlayer(options: PlayerOptions): Player {
    * Opens row `index`'s stream now (reading its chunk first when needed): live, or `programme`
    * from the channel's archive (step 25a).
    */
-  const playRow = (index: number, programme: ArchiveProgramme | null = null, from?: number, keep = false, stepped = false): void => {
+  const playRow = (index: number, programme: ArchiveProgramme | null = null, from?: number, keep = false, stepped = false, taken = false): void => {
+    // `taken` (step 67c): the stream plays already, the live list's preview's: the player takes it over without a new play.
     // `keep`: the play carries on the catch-up on show, or the hold's or rewind's over the live stream (step 66f's chain).
     const chained = keep && (liveChain || overLive);
     zapTimer = clear(zapTimer);
@@ -1026,7 +1053,9 @@ export function createPlayer(options: PlayerOptions): Player {
       steppedBack = stepped;
       ranOn = null;
       const c = ctrl();
-      void c.play(request ?? liveRequest(row, options.outputFormats === undefined ? null : options.outputFormats(row.item.src)));
+      const ask = request ?? askLive(row);
+      liveAsk = request === null ? ask : null;
+      if (!taken) void c.play(ask);
       seekBar(request !== null);
       menu.showDelay(c.subtitleDelay);
       // The resumed channel was the last channel already: the list's row says where it is now.
@@ -1538,11 +1567,18 @@ export function createPlayer(options: PlayerOptions): Player {
     if (stop) void c.stop();
   };
 
-  /** Plays row `index` in the live list's box (step 67b): the box first, then the hole, then the stream. */
+  /**
+   * Plays row `index` in the live list's box (step 67b): the box first, then the hole, then the
+   * stream. The same row, or the channel playing at another row (step 67c: a refresh moved it),
+   * moves only its box while the row's request is the one the stream opened with; a changed one
+   * (a renumbered stream, other formats) opens again.
+   */
   const preview = (index: number, box: Rect): void => {
     if (open.value || refusalNow() !== null) return;
-    if (index === previewing.value) {
-      // The same row: only its box moves (the storage line came or went), the stream plays on.
+    const row = list.row(index);
+    if (index === previewing.value ? row === null || !previewOpened || previewIs(row) : previewOpened && row !== null && previewIs(row)) {
+      // Only its box moves (the storage line came or went), the stream plays on.
+      previewing.value = index;
       previewIn = box;
       if (previewOpened) ctrl().setPreview(box);
       return;
@@ -1552,19 +1588,32 @@ export function createPlayer(options: PlayerOptions): Player {
     const mine = seq;
     previewing.value = index;
     previewIn = box;
-    const start = (row: LiveRow | null): void => {
+    const start = (read: LiveRow | null): void => {
       // (The player opening ends the preview first: `seq` drops this start.)
-      if (mine !== seq || row === null) return;
+      if (mine !== seq || read === null) return;
       const c = ctrl();
+      const ask = askLive(read);
       c.setPreview(previewIn);
       previewOpened = true;
+      previewAsk = ask;
       if (options.previewChrome !== undefined) options.previewChrome(true);
       previews.value += 1;
-      void c.play(liveRequest(row, options.outputFormats === undefined ? null : options.outputFormats(row.item.src)));
+      void c.play(ask);
     };
-    const row = list.row(index);
     if (row !== null) start(row);
     else list.load(index).then(start, () => undefined);
+  };
+
+  /**
+   * Whether OK on row `index` takes the preview's stream over (step 67c): it plays that row's
+   * channel with the row's request as it is now, and is still on (opening, playing, buffering,
+   * reconnecting).
+   */
+  const takesPreview = (index: number): boolean => {
+    if (!previewOpened) return false;
+    const row = list.row(index);
+    const state = status.value.state;
+    return row !== null && previewIs(row) && state !== 'failed' && state !== 'idle' && state !== 'ended';
   };
 
   /** Puts the player's screen on the navigator and the page over the stage (`false`: it is open already). */
@@ -1583,11 +1632,14 @@ export function createPlayer(options: PlayerOptions): Player {
     return true;
   };
 
-  /** Goes straight to row `index` (no debounce: one deliberate action), or to `programme` in its archive. */
-  const go = (index: number, programme: ArchiveProgramme | null = null): void => {
+  /**
+   * Goes straight to row `index` (no debounce: one deliberate action), or to `programme` in its
+   * archive. `taken` (step 67c): the live list's preview's stream of that row plays on, as the player's.
+   */
+  const go = (index: number, programme: ArchiveProgramme | null = null, taken = false): void => {
     point(index);
     showInfo();
-    playRow(index, programme);
+    playRow(index, programme, undefined, false, false, taken);
   };
 
   /** "Start over" (step 66c): the programme on air on the bar's channel that can start over, while it plays live (`null`: none). */
@@ -1668,7 +1720,7 @@ export function createPlayer(options: PlayerOptions): Player {
   const openEdit = (): void => {
     const row = rowAt(target.value);
     const edit = options.editChannel;
-    if (edit !== undefined && row !== null && menuRoom()) edit.open(row.item, barAgain, close);
+    if (edit !== undefined && row !== null && menuRoom()) edit.open(row.item, barAgain, () => close());
   };
 
   /** The menus over the player go (a card shows, or the player closes): their screens are on top of its own. */
@@ -1731,8 +1783,24 @@ export function createPlayer(options: PlayerOptions): Player {
     }, DIGITS_MS);
   };
 
-  const close = (): void => {
+  /**
+   * BACK on a live channel (step 67c): the row whose stream may go on in the live list's box, else
+   * `null` (it stops). Only a live stream of a row of the list that is still on: no catch-up on the
+   * bar (a hold's or a rewind's over the live stream too), no movie, no channel pinned over the
+   * list; not failed, idle (a refusal stopped it), ended or paused (a plain hold). (Read before the
+   * close clears them; the app is asked once the player's screen is gone.)
+   */
+  const keptRow = (): LiveRow | null => {
+    const state = status.value.state;
+    if (options.keep === undefined || film !== null || archive.value !== null || pin.peek() !== null) return null;
+    if (state === 'failed' || state === 'idle' || state === 'ended' || state === 'paused') return null;
+    return list.row(playing.value);
+  };
+
+  /** Closes the player's screen; `back` (the BACK key, step 67c): a live stream may go on in the live list's box. */
+  const close = (back = false): void => {
     if (!open.value) return;
+    const kept = back ? keptRow() : null;
     // A movie left (step 26d): where it was, before the stream stops.
     keepFilm();
     // The menus' screens are on top of the player's: they go first.
@@ -1767,11 +1835,21 @@ export function createPlayer(options: PlayerOptions): Player {
     pin.value = null;
     if (shown !== null && shown.open) nav.pop();
     options.chrome(false);
-    if (controller !== null) void controller.stop();
+    // The app says where (the screen under the player is on top again).
+    const box = kept === null ? null : options.keep!(playing.value, kept);
+    if (box !== null) {
+      // Into the live list's box (step 67c): the page is opaque again, then the picture goes into the box, then the hole opens; the stream plays on.
+      previewing.value = playing.value;
+      previewIn = box;
+      previewOpened = true;
+      previewAsk = liveAsk;
+      ctrl().setPreview(box);
+      if (options.previewChrome !== undefined) options.previewChrome(true);
+    } else if (controller !== null) void controller.stop();
     resumeFrame = false;
     // A movie goes back to its details; a channel to its row.
     if (left !== null) left.closed();
-    else options.closed(playing.value !== -1 ? playing.value : target.value);
+    else options.closed(playing.value !== -1 ? playing.value : target.value, box !== null);
   };
 
   /** The list found the pinned channel (resumed, or kept through a catalog refresh) at row `found` (`-1`: it isn't in the list). */
@@ -1868,7 +1946,8 @@ export function createPlayer(options: PlayerOptions): Player {
         return true;
       case 'BACK':
         if (entry.value !== null) cancelEntry();
-        else close();
+        // A live stream may go on in the live list's box (step 67c).
+        else close(true);
         return true;
       case 'STOP':
         close();
@@ -2053,7 +2132,9 @@ export function createPlayer(options: PlayerOptions): Player {
     preview,
     endPreview: () => endPreview(true),
     show(index: number): void {
-      if (openScreen()) go(index);
+      // The live list's preview of this row's channel (step 67c): the player takes its stream over, with no new play.
+      const taken = takesPreview(index);
+      if (openScreen()) go(index, null, taken);
     },
     catchup(index: number, programme: ArchiveProgramme): void {
       if (openScreen()) go(index, programme);
@@ -2103,7 +2184,7 @@ export function createPlayer(options: PlayerOptions): Player {
         () => undefined,
       );
     },
-    close,
+    close: () => close(),
     dispose(): void {
       close();
       endPreview(true);

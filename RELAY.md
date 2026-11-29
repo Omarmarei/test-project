@@ -1007,6 +1007,45 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - A setting "Preview while browsing", on by default.
     - **Open from leg 190 (decide in refine):** (1) a preview the player ends by itself (the gate's stop, a config refusal) comes back only after the next move: live-state still counts it as on, and nothing asks again when the gate or the refusal lifts; (2) a preview keeps the request it opened with through a catalog refresh (same key): a refresh that renumbers its stream or changes the account's formats leaves it retrying the old URL (favourites.spec and refresh.spec now keep their provider changes off a resting preview). Both rare; 67c's OK-without-restart touches the same code.
     - **Done when:** standard done.
+    - **Refined in leg 191 (before building):**
+      - **Split like 67b:** 67c1 is the player's and the list's logic, with e2e for OK and Back. 67c2 is the setting. The setting changes the live screen's layout (off: no column), so the text-fit walk, the live specs and the Chromium 68 walk come back with it.
+      - **OK on a previewing channel takes its stream over** (`show(index)`). The take-over happens when the preview's stream is open on that row's channel and isn't `failed`, `idle` or `ended`. The channel is compared by key, and the request's URLs must be unchanged (a refresh may renumber the stream). The player then opens with no new play:
+        - the box goes (`setPreview(null)`) and the hole closes;
+        - the player's screen comes as for a fresh play: the info bar, the seek bar's zone, PRE-CH's channel, `tuned`, and a count in `plays`;
+        - its status is the stream's own: `opening` keeps opening, and the ladder runs on.
+        - A failed preview, OK within the wait, or a channel whose request changed gets a fresh play, as before.
+        - The controller reports per stream (telemetry's `play_result`, the funnel's first play), so the take-over reports nothing more.
+      - **BACK on a live channel draws its stream back into the box** (`close(true)`, the BACK key only). STOP, the Guide key, the card's buttons, "Still watching?" and the sleep timer stop it as before.
+        - **When:** the stream is live (no catch-up, hold or rewind over it, no movie, no refusal, no channel pinned over the list) and not `failed`, `idle`, `ended` or `paused`.
+        - **The app decides** (`keep(index, row)`, a box or `null`): main gives one when the player closes onto the live screen's own screen, not under the gate, for a channel that may preview.
+        - **Then:** the page goes opaque, the picture goes into the box and the hole opens, with no stop.
+        - **The list learns it** through `closed(index, true)` and `focusRow(i, true)`: the preview is on for that row with no wait. It ends when the focus isn't there or the channel may not preview.
+      - **Radio, locked and adult channels never preview** (live-state's `mayPreview`).
+        - Radio: by `item.radio`.
+        - While the session is locked, locked groups and channels aren't in the list at all (step 38's query worker). What can still show is an unlocked session's: a channel in a category served `locked` or `adult` (matched by its `group`, as the query worker's `itemLocked` does), or a channel the user locked (`ChannelEdit.locked` in the profile).
+        - Adult never previews, even with "Lock adult groups" off: a preview starts by itself.
+        - Such a row's box stays a panel, with the row's name, now and next under it. A channel that becomes one under the focus (an edit, a lock) ends its preview.
+      - **Leg 190's open items:**
+        - (1) `live.previewChanged()` starts the focused channel's wait again. Main calls it when the gate or the config's refusal lifts; 67c2 calls it when the setting changes.
+        - (2) After a refresh finds the focused channel, the list asks for its preview again (`preview(index)`). The player restarts the stream only when the row's request changed (a renumbered stream, other formats); otherwise only its row index follows.
+    - [ ] 67c1. **The logic: OK, Back, the channels that never preview, and leg 190's items.**
+      - Unit tests (player-state, live-state); mutation with the list written first.
+      - e2e in en and ar: OK opens no new stream (player-media.spec: no `load()` on the `<video>`), Back's box plays on with no new preview, and a radio row has no preview.
+      - **Done when:** standard done.
+      - **Built in leg 191:**
+        - **player-state.ts:** `takesPreview` and `go`/`playRow`'s `taken` (no new play), `sameRequest`, the preview's kept request (`previewAsk`) and the player's (`liveAsk`); `keptRow` and `close(true)` from the BACK key, the app asked (`keep`) once the player's screen is gone; `closed(index, kept)`; `preview` follows its channel to another row and opens it again when the row's request changed.
+        - **live-state.ts:** `mayPreview` (radio, the user's locked channels, groups served adult or locked, by `groupId`), `focusRow(i, kept)` (`keepPreview`), `previewChanged`, and the ask again after a refresh found the channel.
+        - **main.tsx:** `keep` (the live screen itself, not under the gate, a channel that may preview), `closed`'s `kept`, and `previewChanged` when the gate or disable-playback lifts.
+        - architecture.md "Built in step 67c1".
+      - **Found while building:** the app was first asked for the box before the player's screen popped, so main's "back on the live screen" check always said no (live-preview.spec caught it). It is now asked after the pop, and a unit test pins the screen on top then. Four guards in `keptRow` were behind others (a hold is paused or a catch-up, a refusal stops the stream, a rewind is a catch-up on the bar): they left the code.
+        The full e2e found two more. The column under the box repainted only on the preview's own signals, so a row that never previews (the radio channel) didn't show its now/next once the guide came (live.spec); `PreviewColumn` now reads the list's version. And two specs had pinned "Back stops the stream" (player.spec's stage, player-media.spec's `src` after a reconnect): they now see it go on in the box, and stop on the rail.
+      - **Tests:** player-state +14 (67b's "gives way to the player opening" now on another row); live-state +7 (67b's refresh test: asked again at the new row). e2e: live-preview.spec (OK one play and no new preview; Back's box at once, then the rail ends it at once; the radio row; en, ar), player-media.spec (no new `src` and no `load()` on OK and Back, the picture moving in the box; en, ar), config-gate.spec (lifted: the preview again, no move), config-modes.spec (disable-playback lifted after the list's ask: the preview again), parental.spec (the adult channel, unlocked: no stream asked before OK).
+      - **Mutation** (`artifacts/mutate67c1.py`, list `artifacts/mutate67c1-list.md` written before the run): first pass 47/50 (a movie test that played no channel first; an equivalent end call, which left the code; a spec that lifted the rule inside the wait), then 49/49; with the column's mutant added after the full e2e, 50/50.
+    - [ ] 67c2. **The setting "Preview while browsing"**, on by default.
+      - A Settings › Player row before "Accessibility", kept in `player.options` (`preview: 'off'`, absent when on).
+      - Off: no column. The list goes back to its full width with its next column (the layout before 67b2), and nothing previews. A change applies at once (`previewChanged`).
+      - The text-fit walk of both layouts at both sizes, in en and ar; the Chromium 68 walk if the layout changes.
+      - **Done when:** standard done.
   - [ ] 67d. **Tests at scale.**
     - e2e in en and ar.
     - Rapid moves through the list open no stream for each channel passed.

@@ -300,7 +300,22 @@ export interface Live {
   /** A channel's now/next (`undefined`: not asked yet). */
   guide(key: ContentKey): EpgNowNext | undefined;
   /** Focuses row `index` of the list (the channel the player played last). */
-  focusRow(index: number): void;
+  /**
+   * Focuses row `index` (Back from the player: the channel it played last). `kept` (step 67c):
+   * the player kept that channel's stream on in the box, so its preview is on with no wait; it
+   * ends at once when the focus can't be on that row or the channel may not preview.
+   */
+  focusRow(index: number, kept?: boolean): void;
+  /**
+   * Whether `row`'s channel may preview (step 67c): not radio, not in a group served adult or
+   * locked (an unlocked session's), not one the user locked.
+   */
+  mayPreview(row: LiveRow): boolean;
+  /**
+   * What may preview changed (step 67c: the gate or the config's refusal lifted, the setting):
+   * a preview on ends, and the focused channel's wait starts again.
+   */
+  previewChanged(): void;
   /**
    * Plays a channel the search found (step 28a): the list shows its category, focused on it, and
    * the player opens it. `false` (nothing played) when the list isn't ready, the category is gone,
@@ -645,6 +660,9 @@ export function createLive(options: LiveOptions): Live {
   let hiddenGroups: Record<string, number> = {};
   /** The channels the user hid (step 36b), by key. */
   let hiddenKeys: Record<string, true> = {};
+  /** What never previews (step 67c): the channels the user locked, by key; the groups served adult or locked, by `groupId`. */
+  let lockedKeys: Record<string, true> = {};
+  let guardedGroups: Record<string, true> = {};
   /** The favourites list on show (`null`: a category or "All channels", read by chunk through `index`). */
   let keyed: KeyedRows | null = null;
   /** Loaded chunks, oldest use first (a Map keeps insertion order). */
@@ -877,6 +895,34 @@ export function createLive(options: LiveOptions): Live {
     );
   };
 
+  /**
+   * Radio, adult and locked channels never preview (step 67c). While the session is locked, locked
+   * groups and channels aren't in the list at all; an unlocked session's are: a channel of a group
+   * served adult or locked (by its `group`, as the query worker matches it), or one the user locked.
+   */
+  const mayPreview = (row: LiveRow): boolean => {
+    const item = row.item;
+    return !item.radio && lockedKeys[item.key] !== true && guardedGroups[groupId({ src: item.src, name: item.group })] !== true;
+  };
+
+  /**
+   * Back from the player kept row `i`'s stream on in the box (step 67c): its preview is on with no
+   * wait while the focus is on that row of the list and the channel may preview; else it ends.
+   */
+  const keepPreview = (i: number): void => {
+    const focus = nav.snapshot();
+    const row = focus.screen === 'live' && focus.zone === 'channels' && focus.index === i && status.value === 'ready' ? rowAt(i) : null;
+    if (row === null || !mayPreview(row)) {
+      options.preview!(null);
+      return;
+    }
+    if (previewTimer !== null) timers.clear(previewTimer);
+    previewTimer = null;
+    previewAt = i;
+    previewKey = row.item.key;
+    previewOn = true;
+  };
+
   /** Ends the preview's wait, and the preview when it plays. */
   const endPreview = (): void => {
     if (previewTimer !== null) timers.clear(previewTimer);
@@ -898,7 +944,8 @@ export function createLive(options: LiveOptions): Live {
     const onList = focus.screen === 'live' && focus.zone === 'channels' && status.value === 'ready';
     if (onList && focus.index === relocating) return;
     const row = onList ? rowAt(focus.index) : null;
-    const key = row === null ? null : row.item.key;
+    // A channel that may not preview (step 67c) is as no channel: no wait, and a preview ends on it.
+    const key = row === null || !mayPreview(row) ? null : row.item.key;
     if (key !== null && key === previewKey) {
       previewAt = focus.index;
       return;
@@ -1045,11 +1092,12 @@ export function createLive(options: LiveOptions): Live {
   };
 
   /** Focuses row `i` of the list (the channel the player played last; under the search, the live screen's zone stays). */
-  const focusRow = (i: number): void => {
+  const focusRow = (i: number, kept = false): void => {
     const zone = home.active;
     const place = home.position(zone).index;
     home.focus('channels', i);
     keepZone(zone, place);
+    if (kept && options.preview !== undefined) keepPreview(i);
   };
 
   /**
@@ -1209,6 +1257,11 @@ export function createLive(options: LiveOptions): Live {
     hiddenKeys = Object.create(null) as Record<string, true>;
     const edits = channelEditsOf(doc);
     for (let i = 0; i < edits.length; i += 1) if (edits[i]!.hidden === true) hiddenKeys[edits[i]!.key] = true;
+    // What never previews (step 67c).
+    lockedKeys = Object.create(null) as Record<string, true>;
+    for (let i = 0; i < edits.length; i += 1) if (edits[i]!.locked === true) lockedKeys[edits[i]!.key] = true;
+    guardedGroups = Object.create(null) as Record<string, true>;
+    for (const source of all) for (const cat of source.categories) if (cat.adult === true || cat.locked === true) guardedGroups[groupId({ src: source.src, name: cat.name })] = true;
     rail.value = entries;
     home.update(railZone(entries.length));
     return entries;
@@ -1314,6 +1367,8 @@ export function createLive(options: LiveOptions): Live {
           if (seq !== loadSeq) return;
           relocating = -1;
           followPreview(nav.snapshot());
+          // Still on (step 67c): asked again at its row, so the player opens it again if the row's request changed.
+          if (previewOn) options.preview!(previewAt);
         };
         findRow(place, (item) => item.key === key).then(
           (at) => {
@@ -1448,6 +1503,12 @@ export function createLive(options: LiveOptions): Live {
     row: rowAt,
     guide: (key) => guides.get(key)?.value,
     focusRow,
+    mayPreview,
+    previewChanged(): void {
+      // (`followPreview` ends one on: the key it compares with is gone.)
+      previewKey = null;
+      followPreview(nav.snapshot());
+    },
     playFound,
     playKept,
     shownCategory,

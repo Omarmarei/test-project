@@ -178,10 +178,14 @@ test('disable-playback arriving while a channel plays: the stream stops, the car
     await expect.poll(() => stageStopped(page)).toBe(true);
     await remote.press('BACK');
     await remote.expectFocus('live/channels/3');
+    // The list's wait ends under the rule: nothing previews.
+    await page.waitForTimeout(1_000);
+    await expect(page.getByTestId('live-preview')).toHaveAttribute('data-on', 'false');
 
-    // Lifted: the next channel plays.
+    // Lifted: the focused channel previews again with no move (step 67c), and OK plays it.
     server.serve(devSignedAnswer(doc({}, Date.now() + 2_000)));
     expect(await page.evaluate(() => window.__LABLO_TEST__!.refreshConfig())).toMatchObject({ status: 'fresh', kill: null });
+    await expect(page.getByTestId('live-preview')).toHaveAttribute('data-on', 'true', { timeout: 5_000 });
     await remote.press('OK');
     await expect(page.getByTestId('player')).toHaveAttribute('data-plays', '2');
     await expect(page.getByTestId('player')).toHaveAttribute('data-refused', '');

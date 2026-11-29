@@ -112,6 +112,8 @@ function PreviewColumn({ live, i18n, player, at }: { live: Live; i18n: AppI18n; 
   const on = player.previewing.value !== -1;
   const state = player.status.value.state;
   const failed = on && state === 'failed';
+  // Painted again as rows and now/next arrive (step 67c: a channel that never previews has no preview's signals to wake it).
+  void live.version.value;
   const row = live.row(at);
   const guide = row === null ? undefined : live.guide(row.item.key);
   const clock = live.clock.value;
