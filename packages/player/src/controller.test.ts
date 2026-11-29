@@ -974,6 +974,23 @@ describe('PlayerController: the screensaver (RELAY step 19)', () => {
     expect(calls).toEqual([false, true, false, true, false, true]);
   });
 
+  it("comes back while a live stream is paused too (RELAY step 66d: Samsung's certification wants it on a pause)", async () => {
+    const calls: boolean[] = [];
+    const r = rig(() => ({ frameMs: 500 }), { screenSaver: (allowed) => calls.push(allowed) });
+    void r.player.play(live(1));
+    await r.clock.advance(1000);
+    expect(r.player.status.state).toBe('playing');
+    r.player.pause();
+    expect(r.player.status.state).toBe('paused');
+    expect(calls).toEqual([false, true]);
+    // Minutes paused: the watchdog rests, and nothing keeps it away.
+    await r.clock.advance(10 * 60_000);
+    expect(r.player.status.state).toBe('paused');
+    expect(calls).toEqual([false, true]);
+    r.player.resume();
+    expect(calls).toEqual([false, true, false]);
+  });
+
   it('stays away through a reconnect, and comes back when the player gives up', async () => {
     const calls: boolean[] = [];
     const unsupported: PlaybackError = { kind: 'unsupported', code: 'PLAYER_ERROR_NOT_SUPPORTED_FORMAT' };

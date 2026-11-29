@@ -101,6 +101,23 @@ export function startOverProgramme(row: LiveRow, now: Pick<ArchiveProgramme, 'st
   return { start: now.start, end: now.end, title: now.title };
 }
 
+/** A programme of a channel's now/next, as `heldProgramme` reads it. */
+type ListedProgramme = Pick<ArchiveProgramme, 'start' | 'end' | 'title'>;
+
+/**
+ * The programme a pause on live at `atMs` stands in (step 66d): of the channel's now/next, the one
+ * on air at that time, when `row`'s URL can carry catch-up (its archive then holds the pause
+ * minute, and resume plays the programme from there). `null`: a plain pause (no catch-up, or no
+ * now/next holding the time).
+ */
+export function heldProgramme(row: LiveRow, nowNext: { readonly now: ListedProgramme | null; readonly next: ListedProgramme | null } | undefined, atMs: number): ArchiveProgramme | null {
+  if (nowNext === undefined || archiveDays(row) === null) return null;
+  for (const p of [nowNext.now, nowNext.next]) {
+    if (p !== null && p.start * MINUTE_MS <= atMs && atMs < p.end * MINUTE_MS) return { start: p.start, end: p.end, title: p.title };
+  }
+  return null;
+}
+
 /**
  * How many days are left to watch `programme` from an archive of `days` at `nowMs`: the local
  * calendar days from today to the day it leaves the archive (0: it leaves today). `null` when

@@ -80,6 +80,8 @@ function SeekBar({ player, i18n, span, movie, state, onHover, onPress }: { playe
   const elapsed = Math.min(length === null ? Infinity : length, Math.max(0, at - start));
   const seeking = position !== null && position.seeking;
   const live = position !== null && position.live;
+  // Behind live (step 66d): a hold, a start over or a resume, in place of the time aired.
+  const behind = player.behind.value;
   return (
     <div
       class={`player__seek${seeking ? ' is-seeking' : ''}${state === 'focused' ? ' is-focused' : state === 'memory' ? ' is-memory' : ''}`}
@@ -87,6 +89,7 @@ function SeekBar({ player, i18n, span, movie, state, onHover, onPress }: { playe
       data-at={at}
       data-seeking={String(seeking)}
       data-live={String(live)}
+      data-behind={behind === null ? '' : behind}
       onMouseEnter={onHover}
       onClick={onPress}
     >
@@ -102,7 +105,7 @@ function SeekBar({ player, i18n, span, movie, state, onHover, onPress }: { playe
       </div>
       {!movie && (
         <span class="player__aired" data-testid="player-aired">
-          {live ? t('player.live') : t('player.aired', { time: i18n.time(new Date(at)) })}
+          {live ? t('player.live') : behind !== null ? t('player.behind', { n: behind }) : t('player.aired', { time: i18n.time(new Date(at)) })}
         </span>
       )}
     </div>
@@ -213,6 +216,8 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
           {row === null ? '' : row.item.name}
         </span>
         {row !== null && row.item.catchup !== null && <Badge label={t('badge.catchUp')} />}
+        {/* A plain pause on live (step 66d): with catch-up, the seek bar says it. */}
+        {archive === null && player.status.value.state === 'paused' && player.target.value === player.playing.value && <Badge label={t('player.paused')} testId="player-paused" />}
         <span class="player__clock">{i18n.time(new Date(clock))}</span>
       </div>
       {archive !== null ? (
@@ -519,6 +524,11 @@ export function PlayerScreen({ live, player, i18n, over = null }: { live: Live; 
         </div>
       )}
       <div class="player__bottom">
+        {player.liveAgain.value && (
+          <p class="player__hint" role="status" data-testid="player-live-again">
+            {t('player.liveAgain')}
+          </p>
+        )}
         {subtitles.cues.length > 0 && <SubtitleOverlay cues={subtitles.cues} size={player.menu.size.value} background={appearance.captionBackground.value} color={appearance.captionColor.value} />}
         {screen !== null && menu === null && panel === null && over === null && player.info.value && (
           <InfoBar live={live} player={player} i18n={i18n} screen={screen} binding={binding} row={row} guide={guide} archive={archive} movie={movie} starred={starred} />

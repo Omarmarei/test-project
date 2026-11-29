@@ -53,7 +53,7 @@ import type { Onboarding } from './onboarding/onboarding-state';
 import type { Pairing } from './pairing/pair-state';
 import { createPairing } from './pairing/pair-state';
 import { appPlayer, trackPreferences } from './player/app-player';
-import { catchupRequest, startOverProgramme } from './player/catchup';
+import { catchupRequest, heldProgramme, startOverProgramme } from './player/catchup';
 import { createLastPlay } from './player/last-play';
 import { appearance } from './player/appearance';
 import { createPlayerMemory, railRefOf } from './player/player-memory';
@@ -858,6 +858,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       return startOverProgramme(row, guide === undefined ? null : guide.now, Date.now());
     },
     listed: computed(() => [live.version.value, live.clock.value]),
+    // Pause on live (step 66d): the programme on air at the pause by the list's now/next, when the channel has catch-up.
+    heldProgramme: (row, at) => heldProgramme(row, live.list.guide(row.item.key), at),
     ...(kept === null ? {} : { subtitleSize: kept }),
     sized: (size) => memory.setSubtitleSize(size),
     ...(picture === null ? {} : { picture }),

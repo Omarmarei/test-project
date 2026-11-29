@@ -2,7 +2,7 @@ import type { CatalogItem, CatchupInfo, EpgProgramme } from '@lablo/core';
 import { fixedZone } from '@lablo/core';
 import { describe, expect, it } from 'vitest';
 import type { LiveRow } from '../live/live-state';
-import { HELD_PRESSES, JUMP_STEP_MS, SEEK_STEP_MS, archiveDays, archiveDaysLeft, archiveFrom, canWatchFromStart, catchupRequest, inArchive, seekStep, startOverProgramme } from './catchup';
+import { HELD_PRESSES, JUMP_STEP_MS, SEEK_STEP_MS, archiveDays, archiveDaysLeft, archiveFrom, canWatchFromStart, catchupRequest, heldProgramme, inArchive, seekStep, startOverProgramme } from './catchup';
 
 const MINUTE_MS = 60_000;
 const DAY = 1440;
@@ -95,6 +95,29 @@ describe('the programme the live info bar can start over (RELAY step 66c)', () =
     expect(startOverProgramme(row(XC7, 'http://cdn.example/ch/index.m3u8'), programme(30), NOW_MS)).toBeNull();
     // An archive of no days keeps nothing that started before this minute.
     expect(startOverProgramme(row({ mode: 'xc', days: 0, source: null }), programme(30), NOW_MS)).toBeNull();
+  });
+});
+
+describe('the programme a pause on live stands in (RELAY step 66d)', () => {
+  it("is the now/next's programme on air at the pause time, on a channel with catch-up", () => {
+    expect(heldProgramme(row(XC7), { now: programme(30), next: programme(-30) }, NOW_MS)).toEqual({ start: NOW - 30, end: NOW + 30, title: 'Evening News' });
+    // Only what the player needs: the guide's other fields stay behind.
+    const full: EpgProgramme = { ...programme(30), sub: 'Part 2', desc: 'About it', category: 'News', episode: '', flags: 0 };
+    expect(heldProgramme(row(XC7), { now: full, next: null }, NOW_MS)).toEqual({ start: NOW - 30, end: NOW + 30, title: 'Evening News' });
+    // The now/next hasn't moved on yet: the next one, from its first millisecond.
+    const next = { ...programme(0, 45), title: 'Weather' };
+    expect(heldProgramme(row(XC7), { now: programme(60), next }, NOW_MS)).toEqual({ start: NOW, end: NOW + 45, title: 'Weather' });
+    // The now's last millisecond is still its own.
+    expect(heldProgramme(row(XC7), { now: programme(60), next }, NOW_MS - 1)).toEqual({ start: NOW - 60, end: NOW, title: 'Evening News' });
+  });
+
+  it('is none without a now/next holding the time, or without catch-up', () => {
+    expect(heldProgramme(row(XC7), { now: programme(120), next: programme(60) }, NOW_MS)).toBeNull();
+    expect(heldProgramme(row(XC7), { now: programme(-10), next: programme(-70) }, NOW_MS)).toBeNull();
+    expect(heldProgramme(row(XC7), { now: null, next: null }, NOW_MS)).toBeNull();
+    expect(heldProgramme(row(XC7), undefined, NOW_MS)).toBeNull();
+    expect(heldProgramme(row(null), { now: programme(30), next: null }, NOW_MS)).toBeNull();
+    expect(heldProgramme(row(XC7, 'http://cdn.example/ch/index.m3u8'), { now: programme(30), next: null }, NOW_MS)).toBeNull();
   });
 });
 
