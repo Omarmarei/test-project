@@ -237,6 +237,22 @@ describe('QueryService', () => {
     expect(await client.call('profile')).toEqual({ doc: { v: 10, sources: [] }, newer: true, migratedFrom: null });
     db.close();
   });
+
+  it('keeps reminders over RPC (step 68a): the first one creates the field, the same again writes nothing, the last one takes it away', async () => {
+    const { db, svc } = await service();
+    const { port1, port2 } = new MessageChannel();
+    opened.push(port1, port2);
+    serveRpc(port1, svc.handlers());
+    const client = createDataClient(port2 as unknown as RpcPort);
+    const now = Date.UTC(2026, 11, 1, 18, 0);
+    const reminder = { key: 'x:s1:live:7', start: now / 60_000 + 30, end: now / 60_000 + 60, title: 'Late show' };
+    expect(await client.call('editProfile', { kind: 'reminder', change: { op: 'add', reminder, now } })).toBe(true);
+    expect(await client.call('editProfile', { kind: 'reminder', change: { op: 'add', reminder, now } })).toBe(false);
+    expect((await client.call('profile'))!.doc).toMatchObject({ v: 9, reminders: [reminder] });
+    expect(await client.call('editProfile', { kind: 'reminder', change: { op: 'remove', key: reminder.key, start: reminder.start, now } })).toBe(true);
+    expect('reminders' in (await client.call('profile'))!.doc).toBe(false);
+    db.close();
+  });
 });
 
 describe('QueryService.recent ("Recently added", RELAY step 26e)', () => {

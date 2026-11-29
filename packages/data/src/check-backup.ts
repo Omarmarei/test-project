@@ -105,13 +105,15 @@ export function loginsProfile(): ProfileDoc {
   doc.guides = [{ id: 'g1', url: 'http://epg.invalid/check-token/guide.xml' }];
   doc.player = { last: { item, number: 7, category: null, index: 0, started: 3 }, containers: {}, redirects: {}, tracks: {}, subtitleSize: null };
   doc.channels = [doc.player.last!];
+  // A reminder (step 68a): no login in it, so a backup without logins keeps it.
+  doc.reminders = [{ key: 'x:s1:live:7', start: 29_000_000, end: 29_000_060, title: 'Reminder kept' }];
   doc.backupLogins = false;
   return doc;
 }
 
 /** What a backup without logins must never hold of `loginsProfile`, and what it must keep. */
 const LOGIN_MARKERS = ['check-user', 'check-pass', 'check-token', 'get.php', 'guide.xml', '/live/'];
-const KEPT_MARKERS = ['"base":"http://panel.invalid:8080"', '"origin":"http://lists.invalid"', '"origin":"http://epg.invalid"', '"backupLogins":false'];
+const KEPT_MARKERS = ['"base":"http://panel.invalid:8080"', '"origin":"http://lists.invalid"', '"origin":"http://epg.invalid"', '"backupLogins":false', '"title":"Reminder kept"'];
 
 /** What `text` (a backup's JSON of `loginsProfile`) holds that it must not, and lacks that it must keep: `''` when neither (step 32d4a). */
 export function backupLeaks(text: string): string {
