@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ProfileDoc } from './profile';
 import { applyProfileEdit, emptyProfile } from './profile';
-import type { Reminder } from './reminders';
-import { MAX_REMINDERS, REMINDER_TITLE_MAX, applyReminderChange, remindersOf } from './reminders';
+import type { Reminder, ReminderSkip } from './reminders';
+import { MAX_REMINDERS, MAX_REMINDER_SKIPS, REMINDER_AUTO_AHEAD_MS, REMINDER_AUTO_MAX, REMINDER_TITLE_MAX, applyReminderChange, reminderSkipsAfter, reminderSkipsOf, remindersOf } from './reminders';
 
 const MINUTE = 60_000;
 /** Now: 2026-12-01 18:00 UTC, in epoch ms. */
@@ -209,9 +209,12 @@ describe("applyProfileEdit's reminders (step 68a)", () => {
     const one = edit(emptyProfile(), reminder(10))!;
     expect(one.reminders).toEqual([reminder(10)]);
     expect(one.v).toBe(9);
+    // (Taken out ahead of its alert: its skip stays, step 68e1.)
     const none = applyProfileEdit(one, { kind: 'reminder', change: { op: 'remove', key: 'x:s1:live:7', start: at(10), now: NOW } })!;
     expect('reminders' in none).toBe(false);
-    expect(none).toEqual(emptyProfile());
+    expect(none).toEqual({ ...emptyProfile(), reminderSkips: [{ key: 'x:s1:live:7', start: at(10) }] });
+    const gone = applyProfileEdit(one, { kind: 'reminder', change: { op: 'remove', key: 'x:s1:live:7', start: at(10), now: NOW + 9 * MINUTE } })!;
+    expect(gone).toEqual(emptyProfile());
   });
 
   it('writes nothing when the change changes nothing', () => {
@@ -224,5 +227,127 @@ describe("applyProfileEdit's reminders (step 68a)", () => {
     const doc: ProfileDoc = { ...emptyProfile(), cleanNames: true, favourites: [{ key: 'x:s1:live:1', src: 's1', kind: 'live', normName: 'a', added: 1, missingSince: null }] };
     const next = edit(doc, reminder(10))!;
     expect(next).toEqual({ ...doc, reminders: [reminder(10)] });
+  });
+});
+
+describe('applyReminderChange: auto, "Remind me of all"’s adds (step 68e1)', () => {
+  const auto = (doc: unknown, reminders: unknown, now = NOW): Reminder[] | null => applyReminderChange(doc, { op: 'auto', reminders: reminders as Reminder[], now });
+
+  it('adds every programme whose alert minute is still ahead, by start then key, in one list', () => {
+    const doc = withReminders([reminder(20)]);
+    expect(auto(doc, [reminder(30, 'x:s1:live:9'), reminder(10), reminder(30, 'x:s1:live:2')])).toEqual([reminder(10), reminder(20), reminder(30, 'x:s1:live:2'), reminder(30, 'x:s1:live:9')]);
+  });
+
+  it(`leaves a programme on air, or starting ${REMINDER_AUTO_AHEAD_MS / 1000} s from now or sooner: its alert would come at once`, () => {
+    expect(auto(emptyProfile(), [reminder(-5), reminder(1), reminder(2)])).toEqual([reminder(2)]);
+    expect(auto(emptyProfile(), [reminder(1)], NOW - 1)).toEqual([reminder(1)]);
+    expect(auto(emptyProfile(), [reminder(-5), reminder(1)])).toBeNull();
+  });
+
+  it('keeps a programme reminded already as it is stored (a new title or end changes nothing)', () => {
+    const doc = withReminders([reminder(10, 'x:s1:live:7', 30, 'Old')]);
+    expect(auto(doc, [reminder(10, 'x:s1:live:7', 45, 'New')])).toBeNull();
+    expect(auto(doc, [reminder(10, 'x:s1:live:7', 45, 'New'), reminder(20)])).toEqual([reminder(10, 'x:s1:live:7', 30, 'Old'), reminder(20)]);
+  });
+
+  it('leaves a programme whose reminder was taken out (its skip)', () => {
+    const doc = { ...withReminders([]), reminderSkips: [{ key: 'x:s1:live:7', start: at(10) }] };
+    expect(auto(doc, [reminder(10), reminder(20), reminder(10, 'x:s1:live:8')])).toEqual([reminder(10, 'x:s1:live:8'), reminder(20)]);
+    expect(auto(doc, [reminder(10)])).toBeNull();
+  });
+
+  it(`stops at ${MAX_REMINDERS}, the soonest given first`, () => {
+    const doc = withReminders(many(MAX_REMINDERS - 1));
+    const next = auto(doc, [reminder(7), reminder(5), reminder(6)])!;
+    expect(next).toHaveLength(MAX_REMINDERS);
+    expect(next[0]).toEqual(reminder(5));
+    expect(next.some((r) => r.start === at(6) || r.start === at(7))).toBe(false);
+    expect(auto(withReminders(many(MAX_REMINDERS)), [reminder(5)])).toBeNull();
+  });
+
+  it('takes the valid ones of what it is given, each title clipped, and nothing from what isn’t a list', () => {
+    const long = { key: 'x:s1:live:7', start: at(40), end: at(70), title: `  ${'t'.repeat(REMINDER_TITLE_MAX + 5)}  ` };
+    expect(auto(emptyProfile(), [null, 'x', { key: '', start: at(10), end: at(20), title: '' }, { key: 'x:s1:live:7', start: at(10), end: at(5), title: '' }, { ...reminder(20), title: 3 }, long])).toEqual([
+      { key: 'x:s1:live:7', start: at(40), end: at(70), title: 't'.repeat(REMINDER_TITLE_MAX) },
+    ]);
+    expect(auto(emptyProfile(), 'x')).toBeNull();
+    expect(auto(emptyProfile(), null)).toBeNull();
+    expect(auto(emptyProfile(), [])).toBeNull();
+    expect(auto(emptyProfile(), [reminder(10)], NaN)).toBeNull();
+  });
+
+  it('drops the past ones in the same write', () => {
+    expect(auto(withReminders([reminder(-120), reminder(10)]), [reminder(30)])).toEqual([reminder(10), reminder(30)]);
+  });
+
+  it(`is the alert clock's lead (REMINDER_LEAD_MS, 60 s); main sends at most MAX_REMINDERS + MAX_REMINDER_SKIPS`, () => {
+    expect(REMINDER_AUTO_AHEAD_MS).toBe(60_000);
+    expect(REMINDER_AUTO_MAX).toBe(MAX_REMINDERS + MAX_REMINDER_SKIPS);
+  });
+});
+
+describe('the skips: a reminder taken out is not added back (step 68e1)', () => {
+  const skip = (n: number, key = 'x:s1:live:7'): ReminderSkip => ({ key, start: at(n) });
+  const withBoth = (reminders: unknown, reminderSkips: unknown): ProfileDoc => ({ ...emptyProfile(), reminders, reminderSkips }) as ProfileDoc;
+  const editRemove = (doc: ProfileDoc, n: number, now = NOW, key = 'x:s1:live:7'): ProfileDoc | null => applyProfileEdit(doc, { kind: 'reminder', change: { op: 'remove', key, start: at(n), now } });
+  const editAdd = (doc: ProfileDoc, r: Reminder, now = NOW): ProfileDoc | null => applyProfileEdit(doc, { kind: 'reminder', change: { op: 'add', reminder: r, now } });
+
+  it('reads the valid ones whose alert minute is still ahead, a programme once, in the order taken out; the latest ones at the cap', () => {
+    expect(reminderSkipsOf(emptyProfile(), NOW)).toEqual([]);
+    expect(reminderSkipsOf(null, NOW)).toEqual([]);
+    expect(reminderSkipsOf({ reminderSkips: 'x' }, NOW)).toEqual([]);
+    const doc = { reminderSkips: [skip(30), null, { key: '', start: at(40) }, { key: 'x:s1:live:7', start: at(40) + 0.5 }, { key: 7, start: at(40) }, skip(1), skip(-10), skip(10), skip(30), { ...skip(50), extra: 1 }] };
+    expect(reminderSkipsOf(doc, NOW)).toEqual([skip(30), skip(10), skip(50)]);
+    expect(reminderSkipsOf({ reminderSkips: [skip(1)] }, NOW - 1)).toEqual([skip(1)]);
+    const lots: ReminderSkip[] = [];
+    for (let i = 0; i < MAX_REMINDER_SKIPS + 3; i += 1) lots.push(skip(10 + i));
+    expect(reminderSkipsOf({ reminderSkips: lots }, NOW)).toEqual(lots.slice(3));
+  });
+
+  it('a remove of a programme whose alert minute is ahead keeps its skip, after the others', () => {
+    const next = editRemove(withBoth([reminder(10), reminder(20)], [skip(30, 'x:s1:live:8')]), 20)!;
+    expect(next.reminders).toEqual([reminder(10)]);
+    expect(next.reminderSkips).toEqual([skip(30, 'x:s1:live:8'), skip(20)]);
+  });
+
+  it('a remove at the alert minute or later keeps none (the alert’s own)', () => {
+    expect('reminderSkips' in editRemove(withReminders([reminder(1)]), 1)!).toBe(false);
+    expect(editRemove(withReminders([reminder(1)]), 1, NOW - 1)!.reminderSkips).toEqual([skip(1)]);
+    expect('reminderSkips' in editRemove(withReminders([reminder(-5)]), -5)!).toBe(false);
+  });
+
+  it('the user’s add takes its skip out', () => {
+    const next = editAdd(withBoth([], [skip(10), skip(20)]), reminder(10))!;
+    expect(next.reminders).toEqual([reminder(10)]);
+    expect(next.reminderSkips).toEqual([skip(20)]);
+    expect('reminderSkips' in editAdd(withBoth([], [skip(10)]), reminder(10))!).toBe(false);
+  });
+
+  it('a skip goes once its alert minute has come, with any edit that writes; one that writes nothing keeps them as stored', () => {
+    const doc = withBoth([reminder(40)], [skip(1), skip(30)]);
+    expect(editAdd(doc, reminder(50))!.reminderSkips).toEqual([skip(30)]);
+    expect(applyProfileEdit(doc, { kind: 'reminder', change: { op: 'auto', reminders: [reminder(60)], now: NOW } })!.reminderSkips).toEqual([skip(30)]);
+    expect(editAdd(doc, reminder(40))).toBeNull();
+  });
+
+  it(`keeps ${MAX_REMINDER_SKIPS}: past the cap the one taken out first goes`, () => {
+    const lots: ReminderSkip[] = [];
+    for (let i = 0; i < MAX_REMINDER_SKIPS; i += 1) lots.push(skip(100 + i));
+    const next = editRemove(withBoth([reminder(10)], lots), 10)!;
+    expect(next.reminderSkips).toHaveLength(MAX_REMINDER_SKIPS);
+    expect(next.reminderSkips![0]).toEqual(skip(101));
+    expect(next.reminderSkips![MAX_REMINDER_SKIPS - 1]).toEqual(skip(10));
+  });
+
+  it('a programme taken out again moves to the end, once', () => {
+    const doc = withBoth([reminder(10)], [skip(10), skip(20)]);
+    expect(editRemove(doc, 10)!.reminderSkips).toEqual([skip(20), skip(10)]);
+  });
+
+  it('reminderSkipsAfter gives the skips after a change, from the document as given', () => {
+    const doc = withBoth([reminder(10)], [skip(20)]);
+    expect(reminderSkipsAfter(doc, { op: 'remove', key: 'x:s1:live:7', start: at(10), now: NOW })).toEqual([skip(20), skip(10)]);
+    expect(reminderSkipsAfter(doc, { op: 'add', reminder: reminder(20), now: NOW })).toEqual([]);
+    expect(reminderSkipsAfter(doc, { op: 'auto', reminders: [reminder(20)], now: NOW })).toEqual([skip(20)]);
   });
 });

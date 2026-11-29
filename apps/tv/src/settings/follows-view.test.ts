@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
 import type { FollowAnswer, FollowRow, FollowsPage } from './follows-page';
 import { FOLLOW_FIELD } from './follows-page';
-import { AddDialogView, AddItem, FollowView, FollowsView, MatchItem, StopItem, TextItem, dayName, followLine, matchLine, rowDay } from './FollowsPage';
+import { AddDialogView, AddItem, FollowView, FollowsView, MatchItem, RemindItem, StopItem, TextItem, dayName, followLine, matchLine, rowDay } from './FollowsPage';
 import { itemText } from './SettingsScreen';
 
 /**
@@ -148,11 +148,29 @@ describe('Settings › "My teams" as drawn (RELAY step 68d1)', () => {
 
   it('draws "Stop following" with what it does, or its failure', () => {
     const stop = StopItem({ i18n: en, failed: false, item: focused })!;
-    expect(propsOf(stop)).toMatchObject({ 'data-testid': 'follow-row-0', class: 'groups__row is-focused' });
+    expect(propsOf(stop)).toMatchObject({ 'data-testid': 'follow-row-1', class: 'groups__row is-focused' });
     expect(textOf(byTestId(stop, 'follow-stop')[0])).toBe('Stop following');
     expect(textOf(byTestId(stop, 'follow-stop-line')[0])).toBe('Lablo stops looking for these words');
     expect(textOf(byTestId(StopItem({ i18n: en, failed: true, item: idle })!, 'follow-stop-line')[0])).toBe("Couldn't save it. Try again.");
     expect(ar.t('follows.stop')).toBe('إيقاف المتابعة');
+  });
+
+  it('draws "Remind me of all" with its value and what it does, or its failure (step 68e1)', () => {
+    const off = RemindItem({ i18n: en, on: false, failed: false, item: focused })!;
+    expect(propsOf(off)).toMatchObject({ 'data-testid': 'follow-row-0', 'data-value': 'off', class: 'groups__row is-focused' });
+    expect(textOf(byTestId(off, 'follow-remind')[0])).toBe('Remind me of all');
+    expect(propsOf(byTestId(off, 'follow-remind-value')[0])).toMatchObject({ class: 'settings__value' });
+    expect(textOf(byTestId(off, 'follow-remind-value')[0])).toBe('Off');
+    expect(textOf(byTestId(off, 'follow-remind-line')[0])).toBe('Sets a reminder for each programme here, and for new ones');
+    const on = RemindItem({ i18n: en, on: true, failed: false, item: idle })!;
+    expect(propsOf(on)).toMatchObject({ 'data-value': 'on', class: 'groups__row' });
+    expect(textOf(byTestId(on, 'follow-remind-value')[0])).toBe('On');
+    expect(textOf(byTestId(on, 'follow-remind-line')[0])).toBe('Lablo adds the new ones each time it reads the guides');
+    expect(textOf(byTestId(RemindItem({ i18n: en, on: true, failed: true, item: idle })!, 'follow-remind-line')[0])).toBe("Couldn't save it. Try again.");
+    const arabic = RemindItem({ i18n: ar, on: true, failed: false, item: idle })!;
+    expect(textOf(byTestId(arabic, 'follow-remind')[0])).toBe('ذكّرني بها كلها');
+    expect(textOf(byTestId(arabic, 'follow-remind-value')[0])).toBe('مفعّل');
+    expect(ar.t('follows.off')).toBe('متوقف');
   });
 
   it('draws a match with its day on its day’s first row only, the title as data, the channel and times', () => {

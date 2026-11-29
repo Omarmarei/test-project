@@ -24,7 +24,7 @@ import { GROUPS_VISIBLE } from './groups-state';
  *
  *   follows      rows  (row 0 "Add a team or show", then a row per text in the order added)
  *   follow-add   field, actions  ("Follow", "Cancel": the add dialog, over the page)
- *   follow       rows  (one text: row 0 "Stop following", then its matches by day)
+ *   follow       rows  (one text: row 0 "Remind me of all", row 1 "Stop following", then its matches by day)
  *
  * - **The texts** are the profile's `follows` (step 68d1, at most `MAX_FOLLOWS`), read at each
  *   opening, then one `guideMatches` for every text (the extras worker's cache makes a text
@@ -39,9 +39,12 @@ import { GROUPS_VISIBLE } from './groups-state';
  * - **OK on a text** opens its page: its matches from the page's answer (no scan of its own), each
  *   whose channel the worker gives (the stored sources' `itemsByKey`, `KEY_BATCH` keys a call: a
  *   channel gone or locked now is left out, as on the Reminders page). The focus starts on the
- *   first match, or on "Stop following" when there is none, and moves there when the rows come in
+ *   first match, or on the switch when there is none, and moves there when the rows come in
  *   before any key was pressed. Each row knows its local day relative to the scan's (`days`) and
  *   whether it is its day's first (`first`): the view names the day on that row only.
+ * - **"Remind me of all"** (step 68e1, row 0): OK flips the text's switch in the profile (as Stop's
+ *   edit: one at a time; an answer `false` reads the texts again; a failure shows on its row). Once
+ *   it is on, main adds the reminders (`host.remindAll`), even when Back left the page meanwhile.
  * - **Stop following** takes the text out (no question: adding it back is quick) and goes back to
  *   the texts, the focus on the row that takes its place (there too when Back left the page before
  *   the edit landed).
@@ -69,13 +72,16 @@ export const FOLLOW_FIELD = 'follow-text-input';
 /** The add dialog's buttons. */
 export const FOLLOW_SAVE = 0;
 export const FOLLOW_CANCEL = 1;
-/** Row 0 of the texts: "Add a team or show"; of a text's page: "Stop following". */
+/** Row 0 of the texts: "Add a team or show". */
 export const FOLLOW_ADD_ROW = 0;
-export const FOLLOW_STOP_ROW = 0;
+/** A text's page: row 0 "Remind me of all" (step 68e1), row 1 "Stop following", the matches from row 2. */
+export const FOLLOW_REMIND_ROW = 0;
+export const FOLLOW_STOP_ROW = 1;
+export const FOLLOW_FIRST_MATCH = 2;
 
 export type FollowsStatus = 'loading' | 'ready' | 'failed';
-/** The add dialog's problem (`empty`: nothing typed), or a failed edit (the dialog's, or Stop following's). */
-export type FollowProblem = 'empty' | 'failed';
+/** The add dialog's problem (`empty`: nothing typed), a failed edit (the dialog's, or Stop following's), or a failed switch (`remind`, step 68e1). */
+export type FollowProblem = 'empty' | 'failed' | 'remind';
 
 /** A text's scan: its matches and the scan's time (ms), or a failed scan. No answer yet: looking. */
 export type FollowAnswer = { readonly state: 'done'; readonly matches: readonly ProgrammeMatch[]; readonly capped: boolean; readonly at: number } | { readonly state: 'failed' };
@@ -113,6 +119,8 @@ export interface FollowsHost {
    * when it is gone, or locked now.
    */
   watch(key: ContentKey, programme: ArchiveProgramme | null): void;
+  /** A text's "Remind me of all" turned on (step 68e1): main adds the reminders now. */
+  remindAll(): void;
 }
 
 export interface FollowsPageOptions {
@@ -147,6 +155,8 @@ export interface FollowsPage {
   /** A match's details (step 68d2; `null` without a host). */
   readonly details: Details | null;
   readonly rows: ReadonlySignal<readonly FollowRow[]>;
+  /** Whether `text`'s "Remind me of all" is on (step 68e1; reads the texts). */
+  reminds(text: string): boolean;
   /** Reads and edits in flight: 0 means settled (e2e). */
   readonly pending: ReadonlySignal<number>;
   setText(value: string): void;
@@ -391,8 +401,8 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
     shown.value = { text: on.text, status: answer.state === 'done' ? 'ready' : 'failed' };
     const top = nav.top;
     if (top.id !== FOLLOW_SCREEN) return;
-    top.update(zone(1 + next.length));
-    if (!keyed && next.length > 0) top.focus('rows', 1);
+    top.update(zone(FOLLOW_FIRST_MATCH + next.length));
+    if (!keyed && next.length > 0) top.focus('rows', FOLLOW_FIRST_MATCH);
   };
 
   /** Reads the names of `answer`'s channels for page `mine`, `KEY_BATCH` keys a call. */
@@ -440,6 +450,36 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
     rows.value = [];
     problem.value = null;
     nav.pop();
+  };
+
+  const reminds = (followed: string): boolean => texts.value.some((f) => f.text === followed && f.remind === true);
+
+  /** "Remind me of all" flipped for `followed` (step 68e1); on, main adds the reminders. */
+  const remind = (followed: string): void => {
+    if (saving) return;
+    const on = !reminds(followed);
+    const mine = opening;
+    saving = true;
+    problem.value = null;
+    track(engine.editProfile({ kind: 'follow', change: { op: 'remind', text: followed, on } })).then(
+      (wrote) => {
+        saving = false;
+        // (The switch is on whether or not the page is still open.)
+        if (wrote && on) host?.remindAll();
+        if (mine !== opening) return;
+        if (!wrote) {
+          void read(mine, false);
+          return;
+        }
+        texts.value = texts.peek().map((f) => (f.text !== followed ? f : on ? { text: followed, remind: true } : { text: followed }));
+      },
+      (error: unknown) => {
+        saving = false;
+        if (mine !== opening) return;
+        console.warn('"Remind me of all" was not saved', error);
+        problem.value = 'remind';
+      },
+    );
   };
 
   /** "Stop following": the text out of the profile, back to the texts on the row that takes its place. */
@@ -506,7 +546,7 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
     shown.value = { text: followed, status: 'loading' };
     textScreen.value = nav.push({
       id: FOLLOW_SCREEN,
-      zones: [zone(1)],
+      zones: [zone(FOLLOW_FIRST_MATCH)],
       onIntent: (intent) => {
         keyed = true;
         if (intent !== 'BACK') return false;
@@ -514,8 +554,9 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
         return true;
       },
       onSelect: (focus) => {
-        if (focus.index === FOLLOW_STOP_ROW) stop(followed);
-        else openMatch(focus.index - 1);
+        if (focus.index === FOLLOW_REMIND_ROW) remind(followed);
+        else if (focus.index === FOLLOW_STOP_ROW) stop(followed);
+        else openMatch(focus.index - FOLLOW_FIRST_MATCH);
       },
     });
     // (`subscribe` calls at once: an answer in already is read now, a later one when it lands.)
@@ -538,6 +579,7 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
     textScreen,
     details,
     rows,
+    reminds,
     pending,
     setText(value: string): void {
       text.value = value;

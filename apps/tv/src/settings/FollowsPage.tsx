@@ -6,12 +6,13 @@ import { ProgrammeDialog } from '../guide/ProgrammeDialog';
 import type { AppI18n } from '../i18n';
 import { GROUPS } from './groups-state';
 import type { FollowAnswer, FollowRow, FollowsPage, FollowsStatus } from './follows-page';
-import { FOLLOW_ADD, FOLLOW_CANCEL, FOLLOW_DETAILS, FOLLOW_FIELD, FOLLOW_SAVE, FOLLOW_SCREEN, localDay } from './follows-page';
+import { FOLLOW_ADD, FOLLOW_CANCEL, FOLLOW_DETAILS, FOLLOW_FIELD, FOLLOW_FIRST_MATCH, FOLLOW_REMIND_ROW, FOLLOW_SAVE, FOLLOW_SCREEN, FOLLOW_STOP_ROW, localDay } from './follows-page';
 
 /**
  * Settings › "My teams" (RELAY step 68d1): the texts' page (a header, a line under it, "Add a team
  * or show", then a row per text with what the guides hold for it), the add dialog over it, and one
- * text's page ("Stop following", then its matches by day). The rows are drawn as the channels'
+ * text's page ("Remind me of all" with its value, step 68e1; "Stop following"; then its matches by
+ * day). The rows are drawn as the channels'
  * rows are (settings.css's `groups__*`); a match row has a day column (`follows__*`) naming its
  * day on the day's first row only. The texts and the titles are data (`dir=auto`,
  * `translate=false`). A match's details (step 68d2) are the guide's dialog over the text's page.
@@ -149,11 +150,40 @@ export function FollowsView({ i18n, status, count, list, dialog }: { i18n: AppI1
   );
 }
 
+/** "Remind me of all" (step 68e1): its value beside it, and under it what it does or its failure. */
+export function RemindItem({ i18n, on, failed, item }: { i18n: AppI18n; on: boolean; failed: boolean; item: ItemBinding }) {
+  const { t } = i18n;
+  return (
+    <div
+      class={rowClass('groups__row', item)}
+      role="option"
+      aria-selected={item.state === 'focused' ? 'true' : 'false'}
+      data-testid={`follow-row-${FOLLOW_REMIND_ROW}`}
+      data-value={on ? 'on' : 'off'}
+      data-state={item.state}
+      onMouseMove={item.onHover}
+      onClick={item.onPress}
+    >
+      <div class="groups__top">
+        <span class="groups__name" data-testid="follow-remind">
+          {t('follows.remind')}
+        </span>
+        <span class="settings__value" data-testid="follow-remind-value">
+          {t(on ? 'follows.on' : 'follows.off')}
+        </span>
+      </div>
+      <span class="groups__line" data-testid="follow-remind-line">
+        {failed ? t('follows.saveFailed') : t(on ? 'follows.remindOnHint' : 'follows.remindOffHint')}
+      </span>
+    </div>
+  );
+}
+
 /** "Stop following", and under it what it does or its failure. */
 export function StopItem({ i18n, failed, item }: { i18n: AppI18n; failed: boolean; item: ItemBinding }) {
   const { t } = i18n;
   return (
-    <div class={rowClass('groups__row', item)} role="option" aria-selected={item.state === 'focused' ? 'true' : 'false'} data-testid="follow-row-0" data-state={item.state} onMouseMove={item.onHover} onClick={item.onPress}>
+    <div class={rowClass('groups__row', item)} role="option" aria-selected={item.state === 'focused' ? 'true' : 'false'} data-testid={`follow-row-${FOLLOW_STOP_ROW}`} data-state={item.state} onMouseMove={item.onHover} onClick={item.onPress}>
       <div class="groups__top">
         <span class="groups__name" data-testid="follow-stop">
           {t('follows.stop')}
@@ -232,7 +262,8 @@ function TextPage({ i18n, binding, focus, page }: { i18n: AppI18n; binding: Focu
   const rows = page.rows.value;
   const answer = page.answers.value.get(shown.text);
   const at = answer !== undefined && answer.state === 'done' ? answer.at : 0;
-  const failed = page.problem.value === 'failed';
+  const problem = page.problem.value;
+  const on = page.reminds(shown.text);
   return (
     <FollowView
       i18n={i18n}
@@ -250,8 +281,9 @@ function TextPage({ i18n, binding, focus, page }: { i18n: AppI18n; binding: Focu
           class="groups__list"
           testId="follow-list"
           renderItem={(i, item) => {
-            if (i === 0) return <StopItem i18n={i18n} failed={failed} item={item} />;
-            const row = rows[i - 1];
+            if (i === FOLLOW_REMIND_ROW) return <RemindItem i18n={i18n} on={on} failed={problem === 'remind'} item={item} />;
+            if (i === FOLLOW_STOP_ROW) return <StopItem i18n={i18n} failed={problem === 'failed'} item={item} />;
+            const row = rows[i - FOLLOW_FIRST_MATCH];
             return row === undefined ? null : <MatchItem i18n={i18n} row={row} at={at} index={i} item={item} />;
           }}
         />

@@ -44,6 +44,8 @@ interface Window {
     scanGuides(text: string): Promise<LabloGuideScan | null>;
     /** One text's programmes on live channels (step 68c), by start then channel (`null`: no engine). */
     guideMatches(text: string): Promise<LabloGuideMatches | null>;
+    /** "Remind me of all"'s run now (step 68e1), as after a guide refresh: `true` once it has ended (`null`: no engine). */
+    remindFollows(): Promise<boolean | null>;
   };
 }
 

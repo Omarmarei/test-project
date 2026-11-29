@@ -136,8 +136,8 @@ export type {
 export { GUIDE_CHANNELS_MAX_ROWS, GUIDE_MAX_READS, KEY_ITEMS_MAX, PROGRAMME_MATCHES_MAX, QueryService, UNLOCK_TRIES, UNLOCK_WAIT_MS, UNMATCHED_MAX_ROWS } from './query-service';
 export type { GroupLock, LockRef, ParentalChange, ParentalDoc, ParentalPin, ParentalState } from './parental';
 export { MAX_GROUP_LOCKS, PIN_LENGTH, applyParentalChange, isLockRef, isPin, lockId, parentalOf } from './parental';
-export type { Reminder, ReminderChange } from './reminders';
-export { MAX_REMINDERS, REMINDER_TITLE_MAX, applyReminderChange, remindersOf } from './reminders';
+export type { Reminder, ReminderChange, ReminderSkip } from './reminders';
+export { MAX_REMINDERS, MAX_REMINDER_SKIPS, REMINDER_AUTO_AHEAD_MS, REMINDER_AUTO_MAX, REMINDER_TITLE_MAX, applyReminderChange, reminderSkipsAfter, reminderSkipsOf, remindersOf } from './reminders';
 export type { Follow, FollowChange } from './follows';
 export { FOLLOW_TEXT_MAX, MAX_FOLLOWS, applyFollowChange, followText, followsOf, sameFollow } from './follows';
 export type { LoadedCategories } from './lock-view';

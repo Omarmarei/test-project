@@ -1343,10 +1343,53 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - **Tests:** unit: `detailsActions` (the on-air orders, no `map`), `createDetails` (`id`, `live` → `watch`, `startOver` → `fromStart`); the page (the three cases at OK's minute, Start over only with the archive, the items kept, the host's calls, nothing while Stop is out, the read counted, dispose); the view (the dialog over the text's page); live-state's `playFound` with a programme (shown category and hidden group); main's mapping by the e2e. e2e en/ar in `e2e/follows.spec.ts`: a match to come (Remind me → "Reminder set" and the profile's reminder; Watch the channel plays it, Back on the text's page), an on-air match on the catch-up channel (Start over plays the archive from the programme's start). Text-fit: the dialog to come and on air, both sizes. Mutation with the list written first.
         - **Size:** settings.js about +2 KB (171.4 of 200), main.js the `play` option's programme.
       - **Built in leg 200** (architecture.md "Built in step 68d2"): as refined. `createDetails`'s `id`, `detailsActions(archive, remind, map, onAir)`, actions `live`/`startOver`; the page's `host` (`FollowsHost`: `reminders`, `watch(key, programme)`), `textScreen`, `details`, `FOLLOW_DETAILS`; `playFound(found, programme?)` and `play(row, programme?)`; `foundOf` in reminder-watch.ts; `archiveDays`/`canWatchFromStart` take any `{ item }`. Text-fit looks at the first match's details (on air or to come by the clock) at both sizes; the e2e checks both cases at normal size. **Mutation:** 37/37 unit, 6/6 e2e. **Sizes:** settings.js 171.4 → 172.2 KB, main.js Tizen 451.8 → 452.4, webOS 438.0 → 438.7.
-  - [ ] 68e. **Remind me of all.**
+  - [ ] 68e. **Remind me of all.** Split in leg 201 into 68e1 and 68e2.
     - A switch for each followed text that adds reminders for new matches after each guide refresh.
     - A Home shelf, "Coming up for you".
     - **Done when:** standard done.
+    - **Refined in leg 201 (before building), against follows.ts, reminders.ts, main's reminder store and alert clock, the refresh schedule, the My teams page and Home:**
+      - **Split in two legs:**
+        - **68e1: the switch and the adds.** The follow's switch, the automatic adds (one edit), the memory of removed ones, and main's runs.
+        - **68e2: the Home shelf "Coming up for you".** Home's shelves are poster and channel tiles read at each opening; a programme shelf needs its own tile, read and OK path (the details over Home). Its own leg.
+      - **The switch: `Follow.remind`** (follows.ts; still no version bump, the pins stay at 9):
+        - `{ text, remind?: true }`: absent is off, the default. `followsOf` keeps `remind` only when it is `true`.
+        - the edit `{ op: 'remind', text, on }`: the stored text's switch set. A text not there, or a switch already so, writes nothing.
+        - Stop following takes the text and its switch.
+        - **Turning it off stops the adds; the reminders it added stay** (call, reversible): the Reminders page lists them, each removable. Taking them out would need each reminder to name the text that added it.
+      - **Where: a row on the text's page**, before "Stop following":
+        - row 0 "Remind me of all", its value ("On" / "Off") beside it, and a line under it (off: what it does; on: when it adds; a failed edit: "Couldn't save it. Try again.");
+        - row 1 "Stop following", the matches from row 2. OK flips the switch. The focus still starts on the first match (with none, on the switch);
+        - drawn as the parental page's locked-group row (`groups__top` with `settings__value`): no new CSS, so no `verify:engines` run.
+      - **What an add takes** (decided in the data layer, so the worker's own copy of the profile decides):
+        - each match whose alert minute is still ahead: it starts more than `REMINDER_AUTO_AHEAD_MS` (60 s) after now, the alert clock's `REMINDER_LEAD_MS` (a test pins them equal). A match on air, or starting within the minute, is left: its reminder would alert at once;
+        - not reminded already (the same key and start: the stored one is kept as it is);
+        - not taken out before (below);
+        - soonest first, until `MAX_REMINDERS`.
+      - **One edit for many:** `{ op: 'auto', reminders, now }` (reminders.ts): one write for every match added; `null` (nothing written) when none was. The worker sorts what it is given. Main sends the soonest `MAX_REMINDERS + MAX_REMINDER_SKIPS` (200) distinct ones: more could never be added.
+      - **A reminder taken out is not added back** (else each guide refresh would bring back what the user removed): the profile's optional field `reminderSkips`, each `{ key, start }`, in the order taken out, at most `MAX_REMINDER_SKIPS` (100; past the cap the one taken out first goes; built so in leg 201: "the soonest goes" would drop the one just taken out):
+        - a remove that wrote, of a programme whose alert minute is still ahead, keeps its skip. The alert's own removal comes at the alert minute: no skip;
+        - an add that wrote (the user's "Remind me") takes its skip out: the user asked again;
+        - a skip goes once its programme's alert minute has come (no add can take it then), with any reminder edit that writes;
+        - a source's removal drops its skips (`removeSourceFromProfile`), as it drops its reminders;
+        - the backup: the document goes whole. `check-backup`'s no-logins profile gets a skip and a `remind` that must come through (`KEPT_MARKERS`). Neither holds text, so no new "no plaintext" needle.
+      - **Main's runs** (`apps/tv/src/reminders/follow-reminders.ts`, `createFollowReminders`):
+        - a run reads the profile, takes the texts with the switch on (none: nothing scans), asks one `guideMatches` for them, and hands the candidates to `reminders.addAll`. The store sends the edit, then reads the reminders again as after its other edits. Nothing shows before the worker answers: only it knows the skips;
+        - **after a refresh pass swapped a guide or a catalog in** (the schedule's `onGuides` and `onCatalog`: a new channel can carry matches);
+        - **when a switch turns on** (the page's host: `remindAll()`);
+        - **once after the start's first paint**, with the extras worker: a run that failed, or room freed under the cap, catches up;
+        - one at a time: a run asked while one runs makes one more after it. A failed scan or edit is logged; the next trigger tries again.
+      - **The page** (settings.js): `texts` carries `remind`; the switch's edit is guarded as Stop's (`saving`; an answer `false` reads the texts again; a failure shows on its own row: `FollowProblem` `'remind'`); off to on calls `host.remindAll()`. The row shows no count of the reminders made (main's store doesn't count per text).
+      - **Not in 68e1:** a "full" line when `MAX_REMINDERS` stops the adds (the Reminders page shows them, and the details' "Remind me" says so); "Remove all" on the Reminders page.
+      - **Tests:**
+        - unit: follows.ts (`remind` read and kept, the edit, the profile's edit); reminders.ts (`auto`: the minute ahead, the stored kept, skips, the cap, the order, nothing written; the skips: a remove ahead keeps one, none at the alert minute, an add takes it out, past ones go, the cap; `REMINDER_AUTO_AHEAD_MS === REMINDER_LEAD_MS`); source-removal; check-backup; the store's `addAll`; follow-reminders.ts (no switch, no scan; the candidates; the 200; one at a time; failures); the page (row 0, the flip, `false`, a failure, `remindAll` only off to on, the rows moved down one); the view;
+        - e2e en/ar (`e2e/follows.spec.ts`): a programme to come followed (as in 68d2), the switch turned on: the profile's reminders are its matches; one taken out on the Reminders page: its skip is stored, and a run (`__LABLO_TEST__.remindFollows()`, as after a refresh) leaves it out; a restart with the switch stored on and no reminders adds them (the start's run);
+        - text-fit: the text's page with the switch on and off, both sizes;
+        - mutation with the list written first.
+      - **Size:** settings.js about +1 KB (172.2 of 200); main.js the runner and the store's `addAll`, about +1.5 KB (452.4 of 500).
+    - [ ] 68e1. The switch "Remind me of all" on a text's page, the automatic adds (one edit, the minute ahead, the cap), the removed ones kept out, and main's runs. **Done when:** standard done.
+      - **Built in leg 201** (architecture.md "Built in step 68e1"): as refined, with two changes: the skips keep the order taken out (past the cap the one taken out first goes, not the soonest, which could be the one just taken out); with no match the text's page focuses the switch. `Follow.remind` and `{ op: 'remind' }`; `{ op: 'auto' }`, `reminderSkips`, `reminderSkipsOf`/`reminderSkipsAfter`, `REMINDER_AUTO_AHEAD_MS`, `REMINDER_AUTO_MAX`, `MAX_REMINDER_SKIPS`; the store's `addAll`; `follow-reminders.ts` (`createFollowReminders`, `followCandidates`); main's runs after `onGuides`/`onCatalog`, from the page's `host.remindAll` and after the start's first paint; `__LABLO_TEST__.remindFollows()`. **Mutation:** 63/63 unit, 3/3 e2e. **Sizes:** settings.js 172.2 → 172.8 KB, main.js Tizen 452.4 → 455.3, webOS 438.7 → 441.6, query worker 112.6 → 114.0.
+    - [ ] 68e2. The Home shelf "Coming up for you". **Done when:** standard done.
+      - **To refine first (leg 201's notes):** what it lists (the reminders to come, soonest first? or the followed texts' matches, merged by start?); its tile (Home has poster tiles 184x276 and channel tiles 264x148; a programme needs its channel's logo or name, its title, day and time); OK (the guide's details over Home under their own id, as 68d2 over My teams; or the text's page); read at each opening, as the other shelves; where it sits (first?); hidden with nothing to list.
   - [ ] 68f. **Wording and limits.**
     - No team, league or broadcaster names in the app, the tests or the store copy. A test scans the catalogs for them.
     - Low-memory TVs scan fewer days.

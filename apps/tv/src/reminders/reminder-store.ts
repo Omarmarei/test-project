@@ -16,6 +16,9 @@ import { MAX_REMINDERS, applyReminderChange, remindersOf } from '@lablo/data/cli
  *   again from the profile, so a source's removal (which drops its reminders in the worker) and
  *   a write that failed show here too. A read that went out before a newer edit is dropped; a
  *   read that finds the same reminders keeps the list as it is (its readers aren't woken).
+ * - **Many at once** (`addAll`, step 68e1, "Remind me of all"): one `auto` edit, and nothing shown
+ *   before its answer: only the worker knows which programmes the user took out (the skips). The
+ *   read after it shows what it added.
  */
 
 /** What "Remind me" did: `full` for an add refused at the cap, `unchanged` for one that changed nothing. */
@@ -41,6 +44,8 @@ export interface ReminderStore {
   toggle(reminder: Reminder): ReminderToggle;
   /** Takes the programme's reminder out (`false`: it had none). */
   remove(key: ContentKey, start: number): boolean;
+  /** "Remind me of all"'s adds (step 68e1): one edit for them all (`false`: none given, nothing sent). */
+  addAll(reminders: readonly Reminder[]): boolean;
 }
 
 /** Whether `a` and `b` hold the same reminders, in the same order. */
@@ -64,11 +69,8 @@ export function createReminderStore(options: ReminderStoreOptions): ReminderStor
     if (!sameList(list.peek(), next)) list.value = next;
   };
 
-  /** Applies `change` here, then in the profile; `false` when it changes nothing. */
-  const change = (made: ReminderChange): boolean => {
-    const next = applyReminderChange({ reminders: list.peek() }, made);
-    if (next === null) return false;
-    list.value = next;
+  /** Sends `made` to the profile, then reads the reminders again unless a newer edit went out. */
+  const send = (made: ReminderChange): void => {
     edits += 1;
     const mine = edits;
     const readAgain = (): void => {
@@ -84,6 +86,14 @@ export function createReminderStore(options: ReminderStoreOptions): ReminderStor
       console.warn('A reminder was not kept', error);
       readAgain();
     });
+  };
+
+  /** Applies `change` here, then in the profile; `false` when it changes nothing. */
+  const change = (made: ReminderChange): boolean => {
+    const next = applyReminderChange({ reminders: list.peek() }, made);
+    if (next === null) return false;
+    list.value = next;
+    send(made);
     return true;
   };
 
@@ -108,5 +118,10 @@ export function createReminderStore(options: ReminderStoreOptions): ReminderStor
       return remindersOf({ reminders: list.peek() }, clock()).length >= MAX_REMINDERS ? 'full' : 'unchanged';
     },
     remove,
+    addAll(reminders: readonly Reminder[]): boolean {
+      if (reminders.length === 0) return false;
+      send({ op: 'auto', reminders: reminders.slice(), now: clock() });
+      return true;
+    },
   };
 }

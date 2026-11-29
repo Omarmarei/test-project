@@ -135,3 +135,44 @@ describe("applyProfileEdit's follows (step 68d1)", () => {
     expect(applyProfileEdit(doc, { kind: 'follow', change: { op: 'add', text: 'Clock' } })).toEqual({ ...doc, follows: [{ text: 'Clock' }] });
   });
 });
+
+describe('"Remind me of all": a follow’s switch (step 68e1)', () => {
+  const remind = (doc: unknown, text: string, on: boolean): Follow[] | null => applyFollowChange(doc, { op: 'remind', text, on });
+
+  it('reads `remind` only when it is true, and keeps it in the copy', () => {
+    const doc = withFollows([{ text: 'Clock', remind: true }, { text: 'Bars', remind: false }, { text: 'Tone', remind: 'yes' }, { text: 'Lip', remind: 1 }]);
+    expect(followsOf(doc)).toEqual([{ text: 'Clock', remind: true }, { text: 'Bars' }, { text: 'Tone' }, { text: 'Lip' }]);
+  });
+
+  it('turns a stored text’s switch on, and off, in its place', () => {
+    const doc = withFollows([{ text: 'Bars' }, { text: 'Clock' }, { text: 'Tone' }]);
+    const on = remind(doc, 'Clock', true)!;
+    expect(on).toEqual([{ text: 'Bars' }, { text: 'Clock', remind: true }, { text: 'Tone' }]);
+    expect(remind(withFollows(on), 'Clock', false)).toEqual([{ text: 'Bars' }, { text: 'Clock' }, { text: 'Tone' }]);
+  });
+
+  it('writes nothing for a switch already so, a text not stored as given, or a switch that isn’t a boolean', () => {
+    const doc = withFollows([{ text: 'Clock', remind: true }, { text: 'Bars' }]);
+    expect(remind(doc, 'Clock', true)).toBeNull();
+    expect(remind(doc, 'Bars', false)).toBeNull();
+    expect(remind(doc, 'clock', false)).toBeNull();
+    expect(remind(doc, 'Nope', true)).toBeNull();
+    expect(applyFollowChange(doc, { op: 'remind', text: 'Bars', on: 'yes' as unknown as boolean })).toBeNull();
+    expect(applyFollowChange(doc, { op: 'remind', text: 7 as unknown as string, on: true })).toBeNull();
+  });
+
+  it('keeps the switch through an add and a remove of other texts; a removed text takes its switch', () => {
+    const doc = withFollows([{ text: 'Clock', remind: true }, { text: 'Bars', remind: true }]);
+    expect(add(doc, 'Tone')).toEqual([{ text: 'Clock', remind: true }, { text: 'Bars', remind: true }, { text: 'Tone' }]);
+    expect(remove(doc, 'Clock')).toEqual([{ text: 'Bars', remind: true }]);
+  });
+
+  it('is the profile’s edit, the version unchanged', () => {
+    const one: ProfileDoc = { ...emptyProfile(), follows: [{ text: 'Clock' }] };
+    const on = applyProfileEdit(one, { kind: 'follow', change: { op: 'remind', text: 'Clock', on: true } })!;
+    expect(on.follows).toEqual([{ text: 'Clock', remind: true }]);
+    expect(on.v).toBe(9);
+    expect(applyProfileEdit(on, { kind: 'follow', change: { op: 'remind', text: 'Clock', on: true } })).toBeNull();
+    expect(applyProfileEdit(on, { kind: 'follow', change: { op: 'remind', text: 'Clock', on: false } })).toEqual(one);
+  });
+});

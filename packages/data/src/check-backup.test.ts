@@ -37,13 +37,15 @@ describe('checkBackup (the backup worker on the old engines, steps 32b, 32c1, 32
       'holds check-user; holds check-pass; holds check-token; holds get.php; holds guide.xml; holds /live/; lacks "origin":"http://lists.invalid"; lacks "origin":"http://epg.invalid"; ',
     );
     expect(backupLeaks('{}')).toBe(
-      'lacks "base":"http://panel.invalid:8080"; lacks "origin":"http://lists.invalid"; lacks "origin":"http://epg.invalid"; lacks "backupLogins":false; lacks "title":"Reminder kept"; lacks "text":"Follow kept"; ',
+      'lacks "base":"http://panel.invalid:8080"; lacks "origin":"http://lists.invalid"; lacks "origin":"http://epg.invalid"; lacks "backupLogins":false; lacks "title":"Reminder kept"; lacks "text":"Follow kept","remind":true; lacks "reminderSkips":[{"key":"x:s1:live:7","start":29000120}]; ',
     );
     expect(loginsProfile().backupLogins).toBe(false);
     // A reminder holds no login (step 68a): the backup without logins keeps it whole.
     expect(withoutLogins(loginsProfile())['reminders']).toEqual(loginsProfile().reminders);
     // Nor does a followed text (step 68d1).
-    expect(withoutLogins(loginsProfile())['follows']).toEqual([{ text: 'Follow kept' }]);
+    expect(withoutLogins(loginsProfile())['follows']).toEqual([{ text: 'Follow kept', remind: true }]);
+    // Nor does a skip (step 68e1).
+    expect(withoutLogins(loginsProfile())['reminderSkips']).toEqual([{ key: 'x:s1:live:7', start: 29_000_120 }]);
   });
 
   it("holds a new install's profile unlike the backup's (its source and language), so a restore that wrote nothing shows", () => {

@@ -34,8 +34,8 @@ import { epgOverridesOf, isEpgPin } from './epg-overrides';
 import type { StoredGuide, UserGuide } from './epg-sources';
 import { epgOffsetsOf, isEpgOffset } from './epg-sources';
 import { MAX_NOTICES, isRuleId } from './config-constants';
-import type { Reminder, ReminderChange } from './reminders';
-import { applyReminderChange } from './reminders';
+import type { Reminder, ReminderChange, ReminderSkip } from './reminders';
+import { applyReminderChange, reminderSkipsAfter } from './reminders';
 import type { Follow, FollowChange } from './follows';
 import { applyFollowChange } from './follows';
 import type { FavouriteChange, GroupChange } from './favourite-edits';
@@ -348,6 +348,11 @@ export type ProfileV9 = Omit<ProfileV8, 'v' | 'sources' | 'guides'> & {
    * version 9 documents written before it need no migration; no field when there are none.
    */
   reminders?: Reminder[];
+  /**
+   * The programmes whose reminders were taken out ahead of their alert (step 68e1, reminders.ts):
+   * "Remind me of all" doesn't add them back. Optional, so no version bump.
+   */
+  reminderSkips?: ReminderSkip[];
   /**
    * The texts Settings › "My teams" looks for in the guides' titles (step 68d1, follows.ts), in
    * the order added. Optional, so version 9 documents written before it need no migration; no
@@ -851,6 +856,9 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit): ProfileDoc
     const next: ProfileDoc = { ...doc };
     if (reminders.length > 0) next.reminders = reminders;
     else delete next.reminders;
+    const skips = reminderSkipsAfter(doc, edit.change);
+    if (skips.length > 0) next.reminderSkips = skips;
+    else delete next.reminderSkips;
     return next;
   }
   if (edit.kind === 'follow') {
