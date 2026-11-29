@@ -826,6 +826,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       }),
     // A source whose refresh failed for space says so on its row (step 39s1).
     storageFull: (src) => storage.sourceFull(src),
+    // Settings › "Reminders" (step 68b2): main's list, so a removal reaches the alert clock and the guide's details at once.
+    reminders,
   };
   // settings.js loads the first time Settings opens (or the guide's "Guide channel"): a loading screen meanwhile, Back cancels.
   const settings = createLazyFile<LoadedSettings>({

@@ -1208,6 +1208,37 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - en/ar words: `details.remind`, `details.reminded` ("Reminder set" / "تم ضبط التذكير"), `details.remindersFull`, `reminder.*`.
         - **Calls (reversible):** "Reminder set" instead of "Don't remind me"; a channel not found at alert time (gone or locked now) gives no alert and takes the reminder out; `closed` (dispose) keeps the reminder; Watch over the player playing that very channel live changes nothing.
     - [ ] 68b2. The Reminders page, in a lazy file, to see and remove them. **Done when:** standard done; its size in the row.
+      - **Refined in leg 197 (before building):**
+        - **Where: Settings › "Reminders"**, a row after "Channels" (the viewer's own lists: groups, channels, reminders), there only when main gives the reminders (as every optional row).
+          - **The lazy file is settings.js:** `APP_LAZY` already gives it everything under `apps/tv/src/settings/`, with the loader, the loading screen and a budget (154.5 of 200 KB). A file of its own would need a second loader, loading screen and budget line for about 5 KB.
+          - **Not the guide:** it has one zone (the grid) and no header row to hold a button. **Not the live header:** its six buttons fill it. **Not Home:** its shelves are poster tiles, and 68e gives Home "Coming up for you".
+          - The guide's details stay the way to add one, and to take one programme's out.
+        - **The page** (`settings/reminders-page.ts`, `RemindersPage.tsx`; screen `reminders`, zone `rows`):
+          - a header "Reminders", a line under it ("Lablo reminds you a minute before each programme, while it is open. Press OK on one to remove it."), then the rows;
+          - **no reminders:** the line says "You have no reminders. In the guide, open a programme to come and choose "Remind me"." and no list;
+          - while the names are read, a spinner; a failed read: "Couldn't read your reminders."
+        - **A row:** the title on top (no title: "No title"), and under it "{channel} · {day} · {start} – {end}" (Arabic "… من {start} إلى {end}": the catalog test wants Arabic words in every Arabic string): the day as the details dialog writes it (`i18n.date(…, 'day')`), the times in the TV's format (`i18n.time`).
+          - **The channel's name:** the stored sources' `itemsByKey` for the page's keys (at most `MAX_REMINDERS` 100 = `KEY_BATCH`, so one call), read when the page opens and again when a key it hasn't read comes in.
+          - **A channel the worker doesn't give is left out:** gone from the catalog, or locked now. A locked channel's programme must not show to whoever is watching (68b1's alert rule), and the worker can't tell the page which of the two it is. The alert clock drops such a reminder at its minute anyway (68b1), and an ended one leaves the profile at the next edit. Each opening reads again, so an unlock shows them.
+        - **The rows are main's list:** the page reads the store's `list` (passed to settings.js with `remove`), minus the ones ended at now's minute, in its order (by start, then key).
+          - So a removal shows at once, and so does an alert answered while the page is open (Watch, Dismiss and a timeout take one out).
+          - The zone follows the count. The focus stays on its index, clamped: on the row that takes the removed one's place.
+        - **OK on a row:** a dialog (screen `reminder-menu`, zone `actions`): the title, the row's line, "Remove reminder" (focused) and "Cancel".
+          - "Remove reminder" goes through the store's `remove` (main's list at once, then the profile), so the alert clock and the details' label follow. The dialog closes.
+          - "Cancel" or Back closes it. A dialog whose reminder went meanwhile (its alert answered) removes nothing and closes.
+        - **Not in this step:** "Remove all" (68e's automatic adds may want it), and Watch for one on air (its alert already offers Watch).
+        - **Tests:**
+          - unit: the page's rows (order, ended ones out, not found, locked left out, no title), the read (one batch, the stored sources, a failed read, a read after a new key, a closed page drops the answer), OK's dialog, remove and cancel, the focus clamped, the zone following the list; the Settings rows (`items` with and without the option; the two `SETTINGS_ITEMS` pins);
+          - e2e en/ar `e2e/reminders-page.spec.ts`: two reminders made in the guide; the page lists both in order with title, channel, day and times; Cancel keeps one; "Remove reminder" takes it out of the page and the profile, the focus on the other; a jump to a minute before the removed one's start brings no alert; the last removal shows the empty line;
+          - text-fit: the page with a row, its dialog, and empty, at both sizes (Settings' loop makes one in the guide first);
+          - mutation with the list written first.
+        - **Size:** settings.js +about 5 KB (154.5 of 200); main.js only the option's wiring.
+      - **Built in leg 197** (architecture.md "Built in step 68b2"):
+        - `apps/tv/src/settings/reminders-page.ts` (the page's state: rows from main's list and the names, the dialog), `RemindersPage.tsx` (the rows drawn with the channels' row CSS: no CSS changed);
+        - the Settings row `reminders` after `channels` (`settings-items.ts`), its page in `settings-state.ts` (option `reminders`, main's store) and `SettingsScreen.tsx`; main passes its store;
+        - en/ar words `settings.reminders`, `settings.remindersHint`, `reminders.*`.
+        - **Calls (reversible):** the row in Settings; a channel not found is left out, not shown as "not found"; the dialog's "Remove reminder" is focused; no "Remove all".
+        - **Mutation:** 54/54 on the final code (`artifacts/mutate68b2-list.md`; the dialog's `row === undefined` check survived as redundant and went). **Sizes:** settings.js 154.5 → 159.1 KB, main.js Tizen 449.1 → 449.6 (the English words), webOS 435.3 → 435.9, ar.js 53.4 → 54.1, workers unchanged. No row or list CSS changed (the channels' row classes), so no `verify:engines` run.
   - [ ] 68c. **The guide scan.**
     - `scanGuide(terms)` in core, run by the extras worker in chunks, over every guide's current generation.
     - Cached per text and generation.

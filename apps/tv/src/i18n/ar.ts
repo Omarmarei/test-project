@@ -55,6 +55,13 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'reminder.untitled': 'برنامج على {channel}، {times}.',
   'reminder.watch': 'شاهد',
   'reminder.dismiss': 'تجاهل',
+  'reminders.title': 'التذكيرات',
+  'reminders.intro': 'يذكّرك لابلو قبل بدء كل برنامج بدقيقة ما دام مفتوحًا. اضغط «موافق» على أحدها لحذفه.',
+  'reminders.none': 'ليس لديك أي تذكير. افتح في الدليل برنامجًا قادمًا واختر «ذكّرني».',
+  'reminders.failedRead': 'تعذّرت قراءة تذكيراتك.',
+  'reminders.untitled': 'بلا عنوان',
+  'reminders.line': '{channel} · {day} · من {start} إلى {end}',
+  'reminders.remove': 'حذف التذكير',
   'details.remindersFull':
     '{n, plural, zero {لديك # تذكير. احذف واحدًا منها لإضافة آخر.} one {لديك تذكير واحد. احذفه لإضافة آخر.} two {لديك تذكيران. احذف أحدهما لإضافة آخر.} few {لديك # تذكيرات. احذف واحدًا منها لإضافة آخر.} many {لديك # تذكيرًا. احذف واحدًا منها لإضافة آخر.} other {لديك # تذكير. احذف واحدًا منها لإضافة آخر.}}',
 
@@ -419,6 +426,8 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'settings.groupsHint': 'قوائم مفضلتك، والمجموعات التي تظهر وترتيبها',
   'settings.channels': 'القنوات',
   'settings.channelsHint': 'تنظيف الأسماء، والقنوات التي أعدت تسميتها أو ترقيمها أو أخفيتها أو أقفلتها',
+  'settings.reminders': 'التذكيرات',
+  'settings.remindersHint': 'البرامج التي يذكّرك بها لابلو قبل بدئها بدقيقة',
   'guides.title': 'أدلة التلفزيون',
   'guides.add': 'إضافة دليل',
   'guides.intro': 'تأتي البرامج من أول دليل في هذه القائمة فيه القناة. الأدلة التي أضفتها تأتي أولًا.',
