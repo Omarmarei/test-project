@@ -25,7 +25,8 @@ import { misfits } from './text-fit';
  * One walk per language and size: onboarding (checked at the normal size: larger text is a
  * setting, so a first start is never large), then Larger text on as a viewer turns it on, then
  * each screen from a fresh start: live, an alert over it (step 62a), its header, the guide and its
- * cell on air's menu (step 66c), the live list's preview with its failure line (step 67b: stream
+ * cell on air's menu (step 66c), a programme to come's details with "Remind me" and "Reminder
+ * set" and the cap's line (step 68b1: the reminder taken out again, so no later clock jump alerts), the live list's preview with its failure line (step 67b: stream
  * 104, row 5, is gone from the panel, as in player.spec.ts) and with "Preview while browsing" off
  * (step 67c2: the list at its full width with its next column), movies and a film, series and a
  * show, home, search (empty, with results, and the app's own keyboard), every
@@ -41,6 +42,8 @@ import { misfits } from './text-fit';
  * 64b), its speed measured first.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots/text-fit');
+/** The programme details' line at the cap of reminders (step 68b1: `details.remindersFull` at 100). */
+const FULL = { en: 'You have 100 reminders. Remove one to add another.', ar: 'لديك 100 تذكير. احذف واحدًا منها لإضافة آخر.' };
 
 type Key = Parameters<RemoteDriver['press']>[0];
 
@@ -170,6 +173,28 @@ for (const { locale, tag } of [
         // The cell on air of a channel with catch-up: "Watch live" or "Start over" (step 66c).
         await moved('OK', /^guide-now\//);
         await look('guide-now-menu');
+        // The next programme's details: "Remind me" first (step 68b1), then "Reminder set" with
+        // the cap's line as the dialog draws it (100 reminders are too many keys), then taken out
+        // again: no reminder may alert in a later step's clock jump.
+        await moved('BACK', /^guide\//);
+        await remote.press(next);
+        await moved('OK', /^programme\//);
+        await expect(page.getByTestId('programme-remind')).toBeVisible();
+        await expect(page.getByTestId('programme-body')).toHaveAttribute('data-status', 'read', { timeout: 10_000 });
+        await look('guide-details-coming');
+        await remote.press('OK');
+        await expect(page.getByTestId('programme-body')).toHaveAttribute('data-reminded', 'true');
+        await page.evaluate((text) => {
+          const line = document.createElement('p');
+          line.className = 'details__note details__full';
+          line.setAttribute('data-testid', 'programme-full-copy');
+          line.textContent = text;
+          document.querySelector('[data-testid=programme-when]')!.after(line);
+        }, FULL[tag]);
+        await look('guide-details-reminded');
+        await page.evaluate(() => document.querySelector('[data-testid=programme-full-copy]')?.remove());
+        await remote.press('OK');
+        await expect(page.getByTestId('programme-body')).toHaveAttribute('data-reminded', 'false');
       });
 
       await test.step("the live list's preview: the column under the box, and the box's failure line (step 67b)", async () => {

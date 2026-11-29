@@ -11,7 +11,7 @@ import type { ZapList } from '../player/player-state';
 import type { MappingTarget } from '../settings/mapping-state';
 import type { NowMenu } from './now-menu';
 import { createNowMenu } from './now-menu';
-import type { Details, DetailsEngine, DetailsTarget } from './programme-details';
+import type { Details, DetailsEngine, DetailsReminders, DetailsTarget } from './programme-details';
 import { createDetails } from './programme-details';
 
 /**
@@ -221,6 +221,8 @@ export interface GuideOptions {
    * list and plays `programme` from the channel's archive.
    */
   readonly catchup?: (index: number, programme: ArchiveProgramme) => void;
+  /** "Remind me" in the details of a programme to come (step 68b1): main's reminders. */
+  readonly reminders?: DetailsReminders;
   /** The wall clock in ms (the range, the cursor's start, what is on air). */
   readonly now?: () => number;
   readonly timers?: Timers;
@@ -541,6 +543,8 @@ export function createGuide(options: GuideOptions): Guide {
     map: (target) => options.map?.({ key: target.key, name: target.channel.name }),
     // "Watch from the start" (step 25a).
     fromStart: fromArchive,
+    // "Remind me" (step 68b1).
+    ...(options.reminders === undefined ? {} : { reminders: options.reminders }),
   });
 
   // The cell on air's menu (step 66c): "Watch live", "Start over".
@@ -578,7 +582,8 @@ export function createGuide(options: GuideOptions): Guide {
       details.open(left === null ? { ...target, archive: true } : { ...target, archive: true, daysLeft: left });
       return;
     }
-    details.open(target);
+    // A programme to come (step 68b1): "Remind me", when the guide has reminders.
+    details.open(options.reminders !== undefined && start > now ? { ...target, coming: true } : target);
   };
 
   /** Widens (or narrows) the open guide's range to the stored guides' past days: the focus stays, and the days read are kept. */

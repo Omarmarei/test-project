@@ -28,7 +28,8 @@
  *   (step 27b, kept 24 h in the query worker);
  * - `recent` gives the newest movies across the sources ("Recently added", step 26e), from the
  *   lists the ingest keeps;
- * - `itemsByKey` gives the catalog items of ContentKeys ("Continue watching", step 27d);
+ * - `itemsByKey` gives the catalog items of ContentKeys ("Continue watching", step 27d), and
+ *   `located` one live channel's place and item (a reminder's Watch, step 68b1);
  * - `unlock`, `checkPin`, `relock`, `lockState` and `setPin` are parental control's (step 38): the query worker
  *   checks the PIN, keeps the session's unlock and serves nothing locked while it is locked;
  * - a **config worker** starts for each config refresh (`refreshConfig`, step 30b2): it answers
@@ -131,6 +132,8 @@ import type {
   DiagSendRequest,
   DiagSendResult,
   LockState,
+  LocateRequest,
+  LocatedChannel,
   NumberRequest,
   NumberedChannel,
   TelemetrySendRequest,
@@ -990,6 +993,14 @@ export class DataEngine {
    */
   numbered(req: NumberRequest): Promise<NumberedChannel | null> {
     return this.query.call('numbered', req);
+  }
+
+  /**
+   * Where live channel `req.key` is stored now, and its item (step 68b1: a reminder's Watch plays
+   * it from its group); `null` when no catalog holds it (its source removed, or the channel gone), or it is locked now.
+   */
+  located(req: LocateRequest): Promise<LocatedChannel | null> {
+    return this.query.call('located', req);
   }
 
   /**

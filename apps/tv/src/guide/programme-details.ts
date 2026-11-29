@@ -26,21 +26,30 @@ import type { GuideChannel, Navigator } from '@lablo/ui';
  *   on its channel, for one the guides matched wrongly; Back from it comes back to the guide. **Close**
  *   and Back close it, the guide's focus where it was. Only the dialog's own keys close it: it is
  *   on top then.
+ * - **Remind me** (step 68b1) comes first, and has the focus, for a programme to come
+ *   (`target.coming`) when the guide has reminders (`reminders`). OK adds its reminder, or takes
+ *   it out ("Reminder set" once it has one); the dialog stays open, its focus kept. An add
+ *   refused at the cap (`MAX_REMINDERS`) says so in the dialog (`full`) until an OK goes through
+ *   or the dialog closes.
  */
 
 /** The dialog's id on the navigator, and its one zone's. */
 export const DETAILS_SCREEN = 'programme';
 export const DETAILS_ACTIONS = 'actions';
 
-/** The dialog's buttons: "Watch from the start", "Watch the channel", "Guide channel", "Close". */
-export type DetailsAction = 'archive' | 'watch' | 'map' | 'close';
+/** The dialog's buttons: "Remind me", "Watch from the start", "Watch the channel", "Guide channel", "Close". */
+export type DetailsAction = 'remind' | 'archive' | 'watch' | 'map' | 'close';
 
 const ARCHIVE_ACTIONS: readonly DetailsAction[] = ['archive', 'watch', 'map', 'close'];
+const COMING_ACTIONS: readonly DetailsAction[] = ['remind', 'watch', 'map', 'close'];
 const PLAIN_ACTIONS: readonly DetailsAction[] = ['watch', 'map', 'close'];
 
-/** The buttons in order: "Watch from the start" first for a programme in the archive. */
-export function detailsActions(archive: boolean): readonly DetailsAction[] {
-  return archive ? ARCHIVE_ACTIONS : PLAIN_ACTIONS;
+/**
+ * The buttons in order: "Watch from the start" first for a programme in the archive, "Remind me"
+ * first for one to come that can be reminded of (step 68b1).
+ */
+export function detailsActions(archive: boolean, remind = false): readonly DetailsAction[] {
+  return archive ? ARCHIVE_ACTIONS : remind ? COMING_ACTIONS : PLAIN_ACTIONS;
 }
 
 /** A programme the grid shows, as the dialog opens on it. */
@@ -58,6 +67,16 @@ export interface DetailsTarget {
    * leaves today). Absent when the channel states no days.
    */
   readonly daysLeft?: number;
+  /** It starts after now (step 68b1): "Remind me", when the dialog has reminders. */
+  readonly coming?: boolean;
+}
+
+/** What "Remind me" (step 68b1) does: main's reminders. */
+export interface DetailsReminders {
+  /** Whether `target`'s programme has a reminder: read in a paint, so it reads a signal. */
+  has(target: DetailsTarget): boolean;
+  /** Adds `target`'s reminder, or takes it out when it has one: `full` for an add refused at the cap. */
+  toggle(target: DetailsTarget): 'added' | 'removed' | 'full' | 'unchanged';
 }
 
 /** `reading`: the read is out; `read`: it answered (`programme` may still be `null`); `failed`: it didn't. */
@@ -87,11 +106,19 @@ export interface DetailsOptions {
   readonly fromStart?: (target: DetailsTarget) => void;
   /** Runs a read (the guide counts it in its `pending`). */
   readonly track?: <T>(request: () => Promise<T>) => Promise<T>;
+  /** "Remind me" for a programme to come (step 68b1; absent: none). */
+  readonly reminders?: DetailsReminders;
 }
 
 export interface Details {
   /** The dialog while it shows. */
   readonly shown: ReadonlySignal<DetailsShown | null>;
+  /** An add was refused at the cap (step 68b1): the dialog says so. */
+  readonly full: ReadonlySignal<boolean>;
+  /** The buttons for `target`, in order. */
+  actions(target: DetailsTarget): readonly DetailsAction[];
+  /** Whether the programme on show has a reminder (`false` while none shows, or without reminders). */
+  reminded(): boolean;
   /** Opens the dialog on `target` and reads the rest of the programme. */
   open(target: DetailsTarget): void;
   dispose(): void;
@@ -101,12 +128,16 @@ export function createDetails(options: DetailsOptions): Details {
   const { nav, engine } = options;
   const track = options.track ?? (<T>(request: () => Promise<T>): Promise<T> => request());
   const shown = signal<DetailsShown | null>(null);
+  const full = signal(false);
   /** Bumps on each close and dispose (an open always follows one, or none yet): an answer from before is dropped. */
   let seq = 0;
+
+  const actionsOf = (target: DetailsTarget): readonly DetailsAction[] => detailsActions(target.archive === true, target.coming === true && options.reminders !== undefined);
 
   const close = (): void => {
     seq += 1;
     shown.value = null;
+    full.value = false;
     nav.pop();
   };
 
@@ -117,11 +148,17 @@ export function createDetails(options: DetailsOptions): Details {
 
   return {
     shown,
+    full,
+    actions: actionsOf,
+    reminded(): boolean {
+      const on = shown.value;
+      return on !== null && options.reminders !== undefined && options.reminders.has(on.target);
+    },
     open(target: DetailsTarget): void {
       if (shown.value !== null) return;
       const mine = seq;
       shown.value = { target, status: 'reading', programme: null };
-      const actions = detailsActions(target.archive === true);
+      const actions = actionsOf(target);
       nav.push({
         id: DETAILS_SCREEN,
         zones: [{ kind: 'list', id: DETAILS_ACTIONS, axis: 'horizontal', count: actions.length }],
@@ -131,8 +168,13 @@ export function createDetails(options: DetailsOptions): Details {
           return true;
         },
         onSelect: (focus) => {
-          close();
           const action = actions[focus.index];
+          // "Remind me" (step 68b1): the dialog stays, its label follows the reminders.
+          if (action === 'remind') {
+            full.value = options.reminders!.toggle(target) === 'full';
+            return;
+          }
+          close();
           if (action === 'archive') options.fromStart?.(target);
           else if (action === 'watch') options.watch(target);
           else if (action === 'map') options.map?.(target);

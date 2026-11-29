@@ -46,6 +46,8 @@ export type { RecentRequest } from './query-service';
 export type { KeyItemsRequest } from './query-service';
 // Number entry's lookup of a user's number (step 36a2).
 export type { NumberRequest, NumberedChannel } from './query-service';
+// A reminder's Watch (step 68b1): a live channel's place by its key.
+export type { LocateRequest, LocatedChannel } from './query-service';
 // Parental control (step 38): parental.ts imports nothing at run time and uses nothing Babel
 // polyfills; the PIN's hash and the locks are the query worker's.
 export type { LockState, UnlockAnswer } from './query-service';
@@ -53,7 +55,7 @@ export type { GroupLock, LockRef, ParentalChange, ParentalState } from './parent
 export { PIN_LENGTH, isPin, parentalOf } from './parental';
 // Reminders (step 68a): reminders.ts imports nothing at run time, so main reads them as stored.
 export type { Reminder, ReminderChange } from './reminders';
-export { MAX_REMINDERS, REMINDER_TITLE_MAX, remindersOf } from './reminders';
+export { MAX_REMINDERS, REMINDER_TITLE_MAX, applyReminderChange, remindersOf } from './reminders';
 
 // The signed config's policy as the app keeps and enforces it (steps 30b2 and 30c): config-policy.ts
 // and config-constants.ts import no schema, so main gets none of the config worker's code.

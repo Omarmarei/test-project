@@ -1,13 +1,16 @@
+import { MAX_REMINDERS } from '@lablo/data/client';
 import type { FocusBinding } from '@lablo/ui';
 import { Button, Dialog, Spinner, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../i18n';
 import type { DetailsAction, Details, DetailsShown } from './programme-details';
-import { DETAILS_ACTIONS, detailsActions } from './programme-details';
+import { DETAILS_ACTIONS } from './programme-details';
 
 const MINUTE_MS = 60_000;
 
 /** Each button's text and test id; the first one is the primary. */
 const ACTION_TEXT: Readonly<Record<DetailsAction, readonly [MessageKey, string]>> = {
+  // ("Reminder set" once it has one: step 68b1.)
+  remind: ['details.remind', 'programme-remind'],
   archive: ['details.archive', 'programme-archive'],
   watch: ['details.watch', 'programme-watch'],
   map: ['details.mapping', 'programme-map'],
@@ -40,7 +43,9 @@ interface Props {
  * times and length (the grid's), for a programme in the archive the days left to watch it (step
  * 25c), then the sub-title, the category and episode, and the
  * description as the guide gives them. The guide's texts are the provider's data (`dir="auto"`,
- * `translate=false`); the times follow the page's direction, as in the guide's header.
+ * `translate=false`); the times follow the page's direction, as in the guide's header. For a
+ * programme to come, "Remind me" or "Reminder set" first (step 68b1), and the cap's line under
+ * the times when an add was refused.
  */
 export function ProgrammeDialog({ details, i18n, binding }: Props) {
   const { t } = i18n;
@@ -51,8 +56,11 @@ export function ProgrammeDialog({ details, i18n, binding }: Props) {
   const lines = detailsLines(shown);
   const time = (minute: number): string => i18n.time(new Date(minute * MINUTE_MS));
   const tags = [lines.category, lines.episode].filter((text) => text !== '');
+  const buttons = details.actions(target);
+  // (Read in the paint: the label follows main's reminders.)
+  const reminded = buttons[0] === 'remind' ? details.reminded() : null;
   const body = (
-    <div class="details" data-testid="programme-body" data-status={status}>
+    <div class="details" data-testid="programme-body" data-status={status} data-reminded={reminded === null ? undefined : String(reminded)}>
       <p class="details__channel" data-testid="programme-channel">
         {target.channel.number !== undefined && <span class="details__number">{target.channel.number}</span>}
         <span class="details__name" dir="auto" translate={false}>
@@ -77,6 +85,12 @@ export function ProgrammeDialog({ details, i18n, binding }: Props) {
           </span>
         )}
       </p>
+      {/* An add refused at the cap (step 68b1). */}
+      {details.full.value && (
+        <p class="details__note details__full" data-testid="programme-full">
+          {t('details.remindersFull', { n: MAX_REMINDERS })}
+        </p>
+      )}
       {tags.length > 0 && (
         <p class="details__tags" data-testid="programme-tags">
           {tags.map((text, i) => (
@@ -109,11 +123,11 @@ export function ProgrammeDialog({ details, i18n, binding }: Props) {
       )}
     </div>
   );
-  const buttons = detailsActions(target.archive === true);
   return (
     <Dialog title={target.title === '' ? t('guide.noInfo') : target.title} data={target.title !== ''} body={body} wide testId="programme">
       {buttons.map((action, i) => {
-        const [label, testId] = ACTION_TEXT[action];
+        const [text, testId] = ACTION_TEXT[action];
+        const label = action === 'remind' && reminded === true ? 'details.reminded' : text;
         return <Button key={action} label={t(label)} variant={i === 0 ? 'primary' : 'secondary'} {...actions.item(i)} testId={testId} />;
       })}
     </Dialog>

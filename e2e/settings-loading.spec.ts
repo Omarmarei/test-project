@@ -157,12 +157,13 @@ test('the first open from the guide\'s "Guide channel": the guide for a moment, 
   await remote.go('OK', 'guide/grid/0');
   const guide = page.getByTestId('guide-screen');
   await settled(guide);
-  // The first channel's next programme (no catch-up): its details' second action is "Guide channel".
+  // The first channel's next programme (no catch-up): its details' third action is "Guide channel" (after "Remind me", step 68b1).
   const onAir = (await readGrid(page, 'guide-screen', '.guide__header > *')).time;
   await remote.press('RIGHT');
   await expect.poll(async () => (await readGrid(page, 'guide-screen', '.guide__header > *')).time).toBeGreaterThan(onAir);
   await remote.go('OK', 'programme/actions/0');
   await remote.go('RIGHT', 'programme/actions/1');
+  await remote.go('RIGHT', 'programme/actions/2');
   await expect(page.getByTestId('programme-map')).toHaveText('Guide channel');
 
   // The details close and the guide stays painted (not the live screen) until the spinner.
