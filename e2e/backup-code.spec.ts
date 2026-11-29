@@ -232,7 +232,7 @@ test('English: the code from Settings typed after a wipe brings the sources back
     expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('same');
     expect(server.backup.requests).toHaveLength(settledAt);
   });
-  expect(errors).toEqual([]);
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
 });
 
 test('Arabic: the screen right to left with the code left to right; Back while restoring cancels it', async ({ page }) => {
@@ -286,5 +286,5 @@ test('Arabic: the screen right to left with the code left to right; Back while r
     // Back again: the source screen on the row.
     await remote.go('BACK', 'source/types/3');
   });
-  expect(errors).toEqual([]);
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
 });
