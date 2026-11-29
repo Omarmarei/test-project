@@ -61,7 +61,7 @@ describe('lablo/no-hard-coded-text', () => {
     ['text from the catalogs', "<Button label={t('action.play')} />"],
     ['a catalog call inside a template', "<p>{`${t('gallery.title')} / ${name}`}</p>"],
     ['the provider’s text under translate={false}', '<span translate={false}>Lablo Sports 1 <b>HD</b></span>'],
-    ['translate="no"', '<span translate="no">MBC 1</span>'],
+    ['translate="no"', '<span translate="no">LBO 1</span>'],
     ['a technical mark with data', '<Badge label="HD" tone="outline" data />'],
     ['data={true}', '<Badge label="5.1" data={true} />'],
     ['punctuation and digits', "<p>{' · '}240 / 7200 (35%)</p>"],

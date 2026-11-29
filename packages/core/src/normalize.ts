@@ -10,7 +10,7 @@
  *   hamza carriers lose the hamza (`ؤ` → `و`, `ئ` → `ي`); Persian `ی` → `ي`, `ک` → `ك`;
  * - Arabic-Indic (`٠-٩`) and extended (`۰-۹`) digits → ASCII digits;
  * - `'`, `` ` ``, `.`, soft hyphens, zero-width and bidi controls, variation selectors removed;
- * - other punctuation, symbols and emoji become spaces (`+` and `&` are kept: `Canal+`);
+ * - other punctuation, symbols and emoji become spaces (`+` and `&` are kept: `Summit+`);
  * - whitespace collapsed to single spaces and trimmed.
  *
  * FROZEN: M3U ContentKeys hash this output (ADR-009). Any change to what it returns changes
@@ -187,12 +187,12 @@ const QUALITY_TOKENS = new Set([
 /**
  * A leading country or category tag with a separator: `AR: `, `|UK| `, `UK | `, `FR - `, `[AR] `,
  * `(US) `, `VIP: `. Two letters in any case, or three or four capitals (`UAE`, `KSA`, `EXYU`).
- * A hyphen counts only with a space beside it, so `Al-Jazeera` keeps its `Al`.
+ * A hyphen counts only with a space beside it, so `Al-Sahel` keeps its `Al`.
  */
 const PREFIX_TAG = /^[\s|[(]*(?:[A-Za-z]{2}|[A-Z]{3,4})\s*(?:[|:\])]|\s-|-\s)[\s|:\])-]*/;
 /**
  * A channel name without its leading country or category tags (`PREFIX_TAG`, up to three:
- * `AR | MBC 1 HD` is `MBC 1 HD`), as "Clean channel names" shows it (RELAY step 36a) and
+ * `AR | LBO 1 HD` is `LBO 1 HD`), as "Clean channel names" shows it (RELAY step 36a) and
  * `matchName` starts from. Quality words, trailing tags and everything after the tags stay, as the
  * provider wrote them. A name that is all tags stays whole: a name is never emptied.
  */
@@ -212,7 +212,7 @@ const SUFFIX_TAG = /\s*[[(|]\s*(?:[A-Za-z]{2}|[A-Z]{3,4})\s*[\])|]?\s*$/;
 /**
  * The EPG matching form of a channel name (architecture.md §1.5 step 4.5): country and category
  * tags and quality tokens (HD, FHD, 4K, HEVC, 1080p…) removed, then normalized, with no spaces
- * at all (`AR: MBC 1 HD` and `MBC1` both give `mbc1`). Applied to playlist names and XMLTV
+ * at all (`AR: LBO 1 HD` and `LBO1` both give `lbo1`). Applied to playlist names and XMLTV
  * display names alike. Falls back to the plain normalized name with spaces removed when
  * stripping would leave nothing.
  */

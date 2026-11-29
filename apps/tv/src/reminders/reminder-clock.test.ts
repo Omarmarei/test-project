@@ -38,7 +38,9 @@ function manualTimers(start: number) {
     due: () => queue.map((t) => t.at - now).sort((a, b) => a - b),
     advance(ms: number): void {
       const end = now + ms;
-      for (;;) {
+      // A timer that sets itself again at the same time would run for ever: fail instead (step 68f's mutants).
+      for (let runs = 0; ; runs++) {
+        if (runs > 10_000) throw new Error('The timers ran over 10,000 times in one advance');
         queue.sort((a, b) => a.at - b.at || a.id - b.id);
         const next = queue[0];
         if (next === undefined || next.at > end) break;
@@ -364,5 +366,63 @@ describe('the reminder clock (RELAY step 68b1)', () => {
     await flush();
     expect(late.shown).toEqual([]);
     expect(late.done).not.toHaveBeenCalled();
+  });
+});
+
+describe("the reminder clock's edges (RELAY step 68f)", () => {
+  const en = appI18n('en-US', { isolate: false });
+
+  it('alerts at once, with no timer, when the minute before starts right now', async () => {
+    const t = setup([at('a', NOW + 2)], { start: (NOW + 2) * MINUTE - REMINDER_LEAD_MS });
+    t.reminderClock.start();
+    await flush();
+    expect(t.shown.map((s) => s.spec.text(en).title)).toEqual(['Starting in 1 minute']);
+    expect(t.clock.due()).toEqual([]);
+  });
+
+  it('says "On now" from the very start of the programme', async () => {
+    const t = setup([at('a', NOW + 2)], { start: (NOW + 2) * MINUTE });
+    t.reminderClock.start();
+    await flush();
+    expect(t.shown.map((s) => s.spec.text(en).title)).toEqual(['On now']);
+  });
+
+  it('drops one whose programme ends just as its channel is found', async () => {
+    let answer: (c: LocatedChannel | null) => void = () => undefined;
+    // On air until NOW + 1, the minute after T0's.
+    const t = setup([at('a', NOW - 29, 'Ends now', 30)], { found: () => new Promise((resolve) => (answer = resolve)) });
+    t.reminderClock.start();
+    t.clock.jump((NOW + 1) * MINUTE - T0);
+    answer(channelOf('a'));
+    await flush();
+    expect(t.shown).toEqual([]);
+    expect(t.done).toHaveBeenCalledWith(at('a', NOW - 29, 'Ends now', 30));
+  });
+
+  it('closes only the alerts of the ones taken out', async () => {
+    const t = setup([at('a', NOW + 1), at('b', NOW + 1)]);
+    t.reminderClock.start();
+    await flush();
+    expect(t.shown).toHaveLength(2);
+    t.reminders.value = [at('b', NOW + 1)];
+    await flush();
+    expect(t.shown.map((s) => s.closed)).toEqual([true, false]);
+    // `b` answered: it goes, and `a` (taken out) stays out.
+    t.shown[1]!.answer('dismiss');
+    await flush();
+    expect(t.done).toHaveBeenCalledTimes(1);
+    expect(t.reminders.value).toEqual([]);
+  });
+
+  it('never starts once disposed', async () => {
+    const t = setup([at('a', NOW + 1), at('b', NOW + 30)]);
+    t.reminderClock.dispose();
+    t.reminderClock.start();
+    t.reminders.value = [at('c', NOW + 1)];
+    t.emit('visible');
+    await flush();
+    expect(t.find).not.toHaveBeenCalled();
+    expect(t.listeners).toHaveLength(0);
+    expect(t.clock.due()).toEqual([]);
   });
 });

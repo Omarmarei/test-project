@@ -11,13 +11,13 @@ describe('readDebugParams', () => {
 
   it('takes a pasted playlist URL, with its own ? and &, as the last parameter', () => {
     expect(readDebugParams(`?source=${MOCK}`)).toEqual({ source: MOCK, query: null, force: false, error: null });
-    expect(readDebugParams(`?tier=low&q=sky news&source=${MOCK}`)).toEqual({ source: MOCK, query: 'sky news', force: false, error: null });
+    expect(readDebugParams(`?tier=low&q=ski news&source=${MOCK}`)).toEqual({ source: MOCK, query: 'ski news', force: false, error: null });
   });
 
   it('decodes a percent-encoded source and query', () => {
     const q = encodeURIComponent('اخبار');
     expect(readDebugParams(`?q=${q}&source=${encodeURIComponent(MOCK)}`)).toEqual({ source: MOCK, query: 'اخبار', force: false, error: null });
-    expect(readDebugParams('?q=sky+news')).toEqual({ source: null, query: 'sky news', force: false, error: null });
+    expect(readDebugParams('?q=ski+news')).toEqual({ source: null, query: 'ski news', force: false, error: null });
   });
 
   it('only matches a whole source parameter', () => {

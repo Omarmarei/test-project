@@ -77,7 +77,7 @@ The app bundles its fonts (Lablo Sans), isolates the text it puts into sentences
 |---|---|---|
 | `fonts` | Asks `document.fonts` for both weights of the Latin and the Arabic Lablo Sans faces, then reads every face's status. | all four `loaded` |
 | `shaping` | Draws `مسلسلات` and `لا` in Lablo Sans at 48 px, joined and with a zero-width non-joiner between their letters. Joined Arabic is narrower: the letters lose their tails, and lam-alef becomes one glyph. Fails when the Arabic face isn't loaded, since then a fallback font was measured. | the word under 95 % of its letters apart, lam-alef under 90 % |
-| `bidi` | The old-engine harness's bidi probe: a Latin name ending in a digit before a count (`MBC 1 · 240 قناة`), and a name starting with a digit (`1 Lablo قناة`), in a right-to-left line, isolated by `isolateText` and not (the controls). The isolation must keep each name in one piece, and draw nothing. | both lines isolated, both controls showing the problem |
+| `bidi` | The old-engine harness's bidi probe: a Latin name ending in a digit before a count (`LBO 1 · 240 قناة`), and a name starting with a digit (`1 Lablo قناة`), in a right-to-left line, isolated by `isolateText` and not (the controls). The isolation must keep each name in one piece, and draw nothing. | both lines isolated, both controls showing the problem |
 | `intl` | For `ar-SA`, `ar-AE`, `ar` and `en-US`: the calendar and digits `Intl` picks, its date, time and number, the app's own, and whether they match (`sameAsIntl`). Also `Intl.PluralRules` and the time zone. | `info` |
 
 - The notes show the Arabic words, so a person in front of the TV sees them drawn: they must join, and read right to left.

@@ -41,15 +41,15 @@ const byKey = (m: EpgMatcher): Record<string, string> => Object.fromEntries(m.ma
 
 describe('epgWantedChannel', () => {
   it('takes live items only, with both names, the Xtream flag, catch-up days and tvg-shift', () => {
-    const m3u = liveItem('AR: MBC 1 HD', { epgId: ' mbc1.ae ', tvgName: 'MBC One', catchup: { mode: 'shift', days: 3, source: null }, tvgShift: -2 });
+    const m3u = liveItem('AR: LBO 1 HD', { epgId: ' lbo1.ae ', tvgName: 'LBO One', catchup: { mode: 'shift', days: 3, source: null }, tvgShift: -2 });
     const c = epgWantedChannel(m3u)!;
     expect(c).toEqual({
       key: m3u.key,
-      name: 'AR: MBC 1 HD',
-      epgId: 'mbc1.ae',
+      name: 'AR: LBO 1 HD',
+      epgId: 'lbo1.ae',
       xtream: false,
-      names: ['ar mbc 1 hd', 'mbc one'],
-      matchNames: ['mbc1', 'mbcone'],
+      names: ['ar lbo 1 hd', 'lbo one'],
+      matchNames: ['lbo1', 'lboone'],
       catchupDays: 3,
       shiftHours: -2,
     });
@@ -63,9 +63,9 @@ describe('epgWantedChannel', () => {
 
 describe('xmltvIdStem', () => {
   it('drops an @variant and a 2-3 letter country suffix, or gives null', () => {
-    expect(xmltvIdStem('BBCOne.uk@HD')).toBe('BBCOne');
-    expect(xmltvIdStem('BBCOne.uk')).toBe('BBCOne');
-    expect(xmltvIdStem('mbc1.ae')).toBe('mbc1');
+    expect(xmltvIdStem('ORBOne.uk@HD')).toBe('ORBOne');
+    expect(xmltvIdStem('ORBOne.uk')).toBe('ORBOne');
+    expect(xmltvIdStem('lbo1.ae')).toBe('lbo1');
     expect(xmltvIdStem('Channel@SD')).toBe('Channel');
     expect(xmltvIdStem('epg1.lablo.test')).toBeNull();
     expect(xmltvIdStem('plain')).toBeNull();
@@ -82,20 +82,20 @@ describe('EpgMatcher: the cascade', () => {
   });
 
   it('matches the normalized display name, then the match name, then the id stem', () => {
-    const byName = liveItem('Al Jazéera  News', { epgId: 'nowhere' });
+    const byName = liveItem('Al Sahél  News', { epgId: 'nowhere' });
     const byTvgName = liveItem('Channel 9', { tvgName: 'قناة الأخبار' });
-    const byMatch = liveItem('AR: MBC 1 HD');
-    const byStem = liveItem('UK | BBC One FHD');
+    const byMatch = liveItem('AR: LBO 1 HD');
+    const byStem = liveItem('UK | ORB One FHD');
     const none = liveItem('Nothing Like It');
     const m = matcherFor(
       [byName, byTvgName, byMatch, byStem, none],
-      [channel('aj', 'AL JAZEERA NEWS'), channel('news.ar', 'قناه الاخبار'), channel('mbc', 'MBC1'), channel('BBCOne.uk@HD')],
+      [channel('aj', 'AL SAHEL NEWS'), channel('news.ar', 'قناه الاخبار'), channel('lbo', 'LBO1'), channel('ORBOne.uk@HD')],
     );
     expect(byKey(m)).toEqual({
       [byName.key]: 'aj name',
       [byTvgName.key]: 'news.ar name',
-      [byMatch.key]: 'mbc match-name',
-      [byStem.key]: 'BBCOne.uk@HD match-name',
+      [byMatch.key]: 'lbo match-name',
+      [byStem.key]: 'ORBOne.uk@HD match-name',
     });
     expect(m.unmatched().map((c) => c.key)).toEqual([none.key]);
   });

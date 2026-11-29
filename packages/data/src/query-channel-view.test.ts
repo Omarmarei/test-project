@@ -19,13 +19,13 @@ import { favItem, freshFactory, ingest, item } from './test-support';
 const withChno = (it: CatalogItem, chno: number): CatalogItem => ({ ...it, chno });
 /** Source `tv`: "News" (channels 1-4, chunks of 2) and "Sport" (5-7); two movies. Source `tw`: one channel. */
 const TV: CatalogItem[] = [
-  item('tv', 'live', 1, 'AR | Al Jazeera HD', 'News'),
-  item('tv', 'live', 2, 'UK: BBC News', 'News'),
-  withChno(item('tv', 'live', 3, 'Sky News', 'News'), 103),
-  item('tv', 'live', 4, 'CNN', 'News'),
-  item('tv', 'live', 5, 'beIN Sports 1', 'Sport'),
-  item('tv', 'live', 6, '|AR| MBC Pro', 'Sport'),
-  item('tv', 'live', 7, 'Dubai Sports', 'Sport'),
+  item('tv', 'live', 1, 'AR | Al Sahel HD', 'News'),
+  item('tv', 'live', 2, 'UK: ORB News', 'News'),
+  withChno(item('tv', 'live', 3, 'Ski News', 'News'), 103),
+  item('tv', 'live', 4, 'Pulse', 'News'),
+  item('tv', 'live', 5, 'Falcon Sports 1', 'Sport'),
+  item('tv', 'live', 6, '|AR| LBO Pro', 'Sport'),
+  item('tv', 'live', 7, 'Harbor Sports', 'Sport'),
   item('tv', 'movie', 8, 'AR | Movie Night', 'Films'),
   item('tv', 'movie', 9, 'UK: Second Film', 'Films'),
 ];
@@ -75,8 +75,8 @@ const found = async (query: string, sources?: string[]): Promise<string[]> => {
 };
 
 const PLAIN = {
-  News: [['AR | Al Jazeera HD/-', 'UK: BBC News/-'], ['Sky News/103', 'CNN/-']],
-  Sport: [['beIN Sports 1/-', '|AR| MBC Pro/-'], ['Dubai Sports/-']],
+  News: [['AR | Al Sahel HD/-', 'UK: ORB News/-'], ['Ski News/103', 'Pulse/-']],
+  Sport: [['Falcon Sports 1/-', '|AR| LBO Pro/-'], ['Harbor Sports/-']],
 };
 
 describe('QueryService: the view of the changed channels (step 36a2)', () => {
@@ -97,7 +97,7 @@ describe('QueryService: the view of the changed channels (step 36a2)', () => {
       ['News', 4, [2, 2], [1, 3]],
       ['Sport', 3, [2, 1], [1]],
     ]);
-    expect(await served()).toEqual({ News: [['AR | Al Jazeera HD/-'], ['Sky News/103']], Sport: [['beIN Sports 1/-'], ['Dubai Sports/-']] });
+    expect(await served()).toEqual({ News: [['AR | Al Sahel HD/-'], ['Ski News/103']], Sport: [['Falcon Sports 1/-'], ['Harbor Sports/-']] });
     // `shownChunks` gives each served chunk's length.
     for (const info of infos) {
       const lengths: number[] = [];
@@ -105,10 +105,10 @@ describe('QueryService: the view of the changed channels (step 36a2)', () => {
       expect(shownChunks(info)).toEqual(lengths);
     }
     // Search finds it where the provider stores it; items and keys read it.
-    const result = await q.search({ query: 'bbc' });
+    const result = await q.search({ query: 'orb' });
     expect(result.hits.map((h) => [h.catIdx, h.chunk, h.slot])).toEqual([[0, 0, 1]]);
-    expect((await q.items(result.hits))[0]!.name).toBe('UK: BBC News');
-    expect((await q.itemsByKey({ keys: [ch(4).key, ch(6).key], kind: 'live', sources: ['tv'], limit: 2 })).map((x) => x.name)).toEqual(['CNN', '|AR| MBC Pro']);
+    expect((await q.items(result.hits))[0]!.name).toBe('UK: ORB News');
+    expect((await q.itemsByKey({ keys: [ch(4).key, ch(6).key], kind: 'live', sources: ['tv'], limit: 2 })).map((x) => x.name)).toEqual(['Pulse', '|AR| LBO Pro']);
     // So do the guides' "without a guide" list, the movies and the other source.
     expect((await q.unmatched({ sources: ['tv'], offset: 0, limit: 10 })).rows.map((r) => r.name)).toEqual(PLAIN.News.flat().concat(PLAIN.Sport.flat()).map((s) => s.slice(0, s.indexOf('/'))));
     // (The movies' category 0, chunk 0 has a slot 1 too: nothing of it is hidden.)
@@ -117,28 +117,28 @@ describe('QueryService: the view of the changed channels (step 36a2)', () => {
     expect(await served('tw')).toEqual({ Misc: [['AR: Other One/-']] });
     // Shown again: back in its chunk.
     expect(await edit({ op: 'show', key: ch(4).key })).toBe(true);
-    expect((await served()).News).toEqual([['AR | Al Jazeera HD/-'], ['Sky News/103', 'CNN/-']]);
+    expect((await served()).News).toEqual([['AR | Al Sahel HD/-'], ['Ski News/103', 'Pulse/-']]);
     expect((await q.categories('tv', 'live'))[0]!.hidden).toEqual([1]);
     // A second hidden channel in the same chunk, hidden after the one that follows it: the places ascending.
     expect(await hide(1)).toBe(true);
-    expect((await served()).News).toEqual([[], ['Sky News/103', 'CNN/-']]);
+    expect((await served()).News).toEqual([[], ['Ski News/103', 'Pulse/-']]);
     expect((await q.categories('tv', 'live'))[0]!.hidden).toEqual([0, 1]);
   });
 
   it("shows the user's names and numbers on every live item read; the stored items and their normalized names stay the provider's", async () => {
-    expect(await rename(ch(1), 'Jazeera')).toBe(true);
+    expect(await rename(ch(1), 'Sahel')).toBe(true);
     expect(await renumber(1, 7)).toBe(true);
     expect(await renumber(3, 50)).toBe(true);
-    expect((await served()).News).toEqual([['Jazeera/7', 'UK: BBC News/-'], ['Sky News/50', 'CNN/-']]);
+    expect((await served()).News).toEqual([['Sahel/7', 'UK: ORB News/-'], ['Ski News/50', 'Pulse/-']]);
     const [one] = await q.items([refOf(1)]);
-    expect(one).toEqual({ ...ch(1), name: 'Jazeera', chno: 7 });
-    expect(one!.normName).toBe(normalizeName('AR | Al Jazeera HD'));
+    expect(one).toEqual({ ...ch(1), name: 'Sahel', chno: 7 });
+    expect(one!.normName).toBe(normalizeName('AR | Al Sahel HD'));
     expect((await q.itemsByKey({ keys: [ch(3).key], kind: 'live', sources: ['tv'], limit: 1 }))[0]).toEqual({ ...ch(3), chno: 50 });
-    expect((await q.unmatched({ sources: ['tv'], offset: 0, limit: 1 })).rows[0]!.name).toBe('Jazeera');
+    expect((await q.unmatched({ sources: ['tv'], offset: 0, limit: 1 })).rows[0]!.name).toBe('Sahel');
     // The provider's again: the cached chunk was never changed.
     expect(await rename(ch(1), null)).toBe(true);
     expect(await renumber(3, null)).toBe(true);
-    expect((await served()).News).toEqual([['AR | Al Jazeera HD/7', 'UK: BBC News/-'], ['Sky News/103', 'CNN/-']]);
+    expect((await served()).News).toEqual([['AR | Al Sahel HD/7', 'UK: ORB News/-'], ['Ski News/103', 'Pulse/-']]);
     expect(await edit({ op: 'reset', key: ch(1).key })).toBe(true);
     expect(await served()).toEqual(PLAIN);
   });
@@ -146,20 +146,20 @@ describe('QueryService: the view of the changed channels (step 36a2)', () => {
   it('cleans the live names of their leading tags while the switch is on; a name the user gave, and movies, stay', async () => {
     expect(await clean(true)).toBe(true);
     expect(await served()).toEqual({
-      News: [['Al Jazeera HD/-', 'BBC News/-'], ['Sky News/103', 'CNN/-']],
-      Sport: [['beIN Sports 1/-', 'MBC Pro/-'], ['Dubai Sports/-']],
+      News: [['Al Sahel HD/-', 'ORB News/-'], ['Ski News/103', 'Pulse/-']],
+      Sport: [['Falcon Sports 1/-', 'LBO Pro/-'], ['Harbor Sports/-']],
     });
     expect(await served('tw')).toEqual({ Misc: [['Other One/-']] });
     expect(await served('tv', 'movie')).toEqual({ Films: [['AR | Movie Night/-', 'UK: Second Film/-']] });
     expect((await q.items([movieRef(0), movieRef(1)])).map((x) => x!.name)).toEqual(['AR | Movie Night', 'UK: Second Film']);
-    expect(await nameOf(6)).toBe('MBC Pro');
+    expect(await nameOf(6)).toBe('LBO Pro');
     // A name that needs no cleaning is the stored item itself.
     const [sky] = await q.items([refOf(3)]);
     expect((await q.chunk({ src: 'tv', kind: 'live', catIdx: 0, chunk: 1 }))[0]).toBe(sky);
     expect(await rename(ch(2), 'UK: Mine')).toBe(true);
     expect(await nameOf(2)).toBe('UK: Mine');
     expect(await clean(false)).toBe(true);
-    expect(await nameOf(6)).toBe('|AR| MBC Pro');
+    expect(await nameOf(6)).toBe('|AR| LBO Pro');
     expect(await nameOf(2)).toBe('UK: Mine');
   });
 
@@ -172,7 +172,7 @@ describe('QueryService: the view of the changed channels (step 36a2)', () => {
     expect(await found('football', ['tw', 'tv'])).toEqual(['tw:Football Two', 'tv:Football One', 'tv:Football Six']);
     expect(await found('football', ['tv'])).toEqual(['tv:Football One', 'tv:Football Six']);
     expect(await found('football', ['tw'])).toEqual(['tw:Football Two']);
-    expect(await found('bein')).toEqual(['tv:Football One']);
+    expect(await found('falcon')).toEqual(['tv:Football One']);
     expect(await found('other')).toEqual(['tw:Football Two']);
     // Found by both names: one hit.
     expect(await rename(ch(7), 'Sports Dubai')).toBe(true);
@@ -234,7 +234,7 @@ describe('QueryService: the view of the changed channels (step 36a2)', () => {
     await stored({ hidden: true }, true);
     expect(await nameOf(2)).toBe('Two');
     await q.reload();
-    expect(await nameOf(2)).toBe('BBC News');
+    expect(await nameOf(2)).toBe('ORB News');
     expect((await q.categories('tv', 'live'))[0]!.hidden).toEqual([1]);
   });
 
@@ -254,7 +254,7 @@ describe('QueryService: the view of the changed channels (step 36a2)', () => {
     expect(await clean(true)).toBe(false);
     expect(await q.editProfile({ kind: 'answers', answers: { language: 'ar' } })).toBe(true);
     expect(await q.editProfile({ kind: 'favourite', change: { op: 'newList', id: 'l1', name: null, item: favItem(ch(2)) } })).toBe(true);
-    expect((await served()).News).toEqual([['BBC News/-'], ['Sky News/103', 'CNN/-']]);
+    expect((await served()).News).toEqual([['ORB News/-'], ['Ski News/103', 'Pulse/-']]);
   });
 });
 

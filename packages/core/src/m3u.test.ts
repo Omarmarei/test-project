@@ -49,7 +49,7 @@ describe('M3uParser golden', () => {
   // Built in code: .gitattributes would turn CRLF in a checked-in file into LF.
   const lines = [
     `${BOM}#EXTM3U url-tvg="http://epg.test/a.xml.gz, http://epg.test/b.xml" x-tvg-url="http://epg.test/b.xml" catchup="shift"`, // 1
-    '#EXTINF:-1 tvg-id="bbc1.uk" tvg-name="BBC One" tvg-logo="http://img.test/bbc1.png" group-title="UK, News" tvg-chno="101",BBC One HD, London', // 2
+    '#EXTINF:-1 tvg-id="orb1.uk" tvg-name="ORB One" tvg-logo="http://img.test/orb1.png" group-title="UK, News" tvg-chno="101",ORB One HD, London', // 2
     'http://p.test/live/user/pass/1.ts', // 3
     '   ', // 4: blank (not empty: after line 3's \r, an empty line's \n would make a CRLF)
     "  #extinf:0 tvg-id='single' group-title=Bare radio=true , Radio, One  ", // 5
@@ -77,8 +77,8 @@ describe('M3uParser golden', () => {
   const expected: Parsed = {
     entries: [
       entry({
-        title: 'BBC One HD, London',
-        attrs: attrs({ 'tvg-id': 'bbc1.uk', 'tvg-name': 'BBC One', 'tvg-logo': 'http://img.test/bbc1.png', 'group-title': 'UK, News', 'tvg-chno': '101' }),
+        title: 'ORB One HD, London',
+        attrs: attrs({ 'tvg-id': 'orb1.uk', 'tvg-name': 'ORB One', 'tvg-logo': 'http://img.test/orb1.png', 'group-title': 'UK, News', 'tvg-chno': '101' }),
         url: 'http://p.test/live/user/pass/1.ts',
         line: 3,
       }),

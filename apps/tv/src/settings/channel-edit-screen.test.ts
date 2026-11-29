@@ -64,7 +64,7 @@ function edit(change: Partial<Pick<ChannelEdit, 'hidden' | 'name' | 'number' | '
 function editorOf(state: { target?: EditTarget | null; actions?: EditAction[]; problem?: EditProblem | null; text?: string; over?: boolean; pending?: number; editing?: string | null; screen?: Screen | null }): ChannelEditor {
   return {
     screen: signal(state.screen === undefined ? ({ id: EDIT_SCREEN } as Screen) : state.screen),
-    target: signal(state.target === undefined ? { key: 'a', item: channel('MBC 1'), edit: null, name: 'MBC 1' } : state.target),
+    target: signal(state.target === undefined ? { key: 'a', item: channel('LBO 1'), edit: null, name: 'LBO 1' } : state.target),
     actions: signal(state.actions ?? ['rename', 'number', 'hide', 'cancel']),
     over: signal(state.over ?? true),
     pending: signal(state.pending ?? 0),
@@ -122,7 +122,7 @@ describe('the panel over the player', () => {
     expect(props['data-problem']).toBe('');
     expect(textOf(walk(root).find((v) => v.type === 'h2'))).toBe('Edit channel');
     const name = byTestId(root, 'channel-edit-name')[0]!;
-    expect(textOf(name)).toBe('MBC 1');
+    expect(textOf(name)).toBe('LBO 1');
     expect((name.props as Props).dir).toBe('auto');
     expect((name.props as Props).translate).toBe(false);
     const rows = ['rename', 'number', 'hide', 'cancel'].map((a) => byTestId(root, `channel-edit-${a}`)[0]!);
@@ -189,10 +189,10 @@ describe('the forms', () => {
   const field = (root: VNode): Props => walk(root).find((v) => v.type === TextField)!.props as Props;
 
   it('renames in a text field of up to 60 characters, empty for the provider’s name', () => {
-    const root = EditFormView({ i18n: en, editor: editorOf({ text: 'MBC 1' }), number: false, field: focused, action: () => idle });
+    const root = EditFormView({ i18n: en, editor: editorOf({ text: 'LBO 1' }), number: false, field: focused, action: () => idle });
     expect(root.type).toBe(Dialog);
     expect(root.props).toMatchObject({ title: 'Rename the channel', message: undefined, testId: 'channel-rename' });
-    expect(field(root)).toMatchObject({ id: CHANNEL_NAME_FIELD, kind: 'text', value: 'MBC 1', maxLength: 60, label: 'Name (optional)', hint: "Leave it empty for the provider's name", error: null, testId: 'channel-rename-field', state: 'focused' });
+    expect(field(root)).toMatchObject({ id: CHANNEL_NAME_FIELD, kind: 'text', value: 'LBO 1', maxLength: 60, label: 'Name (optional)', hint: "Leave it empty for the provider's name", error: null, testId: 'channel-rename-field', state: 'focused' });
     const buttons = walk(root).filter((v) => v.type === Button);
     expect(buttons.map((b) => [(b.props as Props).label, (b.props as Props).testId])).toEqual([
       ['Save', 'channel-rename-save'],
@@ -214,7 +214,7 @@ describe('the "Channels" page', () => {
   const binding = {} as FocusBinding;
   const focus: Focus = { screen: CHANNELS_SCREEN, zone: 'rows', index: 0, pointer: false, dir: 'ltr', depth: 3 } as Focus;
   const rows: EditTarget[] = [
-    { key: 'a', item: channel('MBC 1', 42), edit: edit({ hidden: true, number: 42 }), name: 'MBC 1' },
+    { key: 'a', item: channel('LBO 1', 42), edit: edit({ hidden: true, number: 42 }), name: 'LBO 1' },
     { key: 'z', item: null, edit: edit({ name: 'Old' }), name: 'Old' },
   ];
   const settingsOf = (state: { status?: ChannelsStatus; rows?: EditTarget[]; clean?: boolean | null; failed?: boolean; editor?: ChannelEditor; screen?: Screen | null }): Settings =>
@@ -286,7 +286,7 @@ describe('the "Channels" page', () => {
     expect((hidden.props as Props)['data-found']).toBe('true');
     expect(textOf(byTestId(hidden, 'channels-row-0-number'))).toBe('42');
     const name = byTestId(hidden, 'channels-row-0-name')[0]!;
-    expect(textOf(name)).toBe('MBC 1');
+    expect(textOf(name)).toBe('LBO 1');
     expect((name.props as Props).translate).toBe(false);
     expect(textOf(byTestId(hidden, 'channels-row-0-line'))).toBe('Hidden · Renumbered');
     const missing = EditedItem({ i18n: en, row: rows[1]!, index: 1, item: idle });

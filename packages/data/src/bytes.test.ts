@@ -57,7 +57,7 @@ describe('Fnv1a', () => {
   });
 
   it('gives the same digest and byte count however the bytes are chunked', () => {
-    const bytes = utf8('#EXTM3U\n#EXTINF:-1 group-title="أخبار",قناة الجزيرة\nhttp://p.test/1.ts\n'.repeat(20));
+    const bytes = utf8('#EXTM3U\n#EXTINF:-1 group-title="أخبار",قناة الواحة\nhttp://p.test/1.ts\n'.repeat(20));
     const whole = new Fnv1a();
     whole.update(bytes);
     for (const sizes of [[1], [7, 3, 1000], [2, 2, 2, 2, 2], [bytes.length - 1]]) {

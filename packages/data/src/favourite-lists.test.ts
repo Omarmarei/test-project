@@ -117,7 +117,7 @@ describe('favourite-edits: the items the app adds', () => {
   it('takes an item with a key, a source, a kind, a normalized name and an add time', () => {
     expect(isFavouriteItem(item(1))).toBe(true);
     expect(isFavouriteItem(item(1, { group: 'News', epgId: null }))).toBe(true);
-    expect(isFavouriteItem(item(1, { epgId: 'bbc.uk' }))).toBe(true);
+    expect(isFavouriteItem(item(1, { epgId: 'orb.uk' }))).toBe(true);
     expect(isFavouriteItem(item(1, { kind: 'movie' }))).toBe(true);
     expect(isFavouriteItem(item(1, { kind: 'series' }))).toBe(true);
     const bad: Record<string, unknown>[] = [

@@ -180,7 +180,7 @@ export interface BidiState {
   /** `Lablo 1`, and the same as `isolateText` gives it: equal when the isolation draws nothing. */
   readonly plain: number;
   readonly isolated: number;
-  /** `MBC 1 · 240 قناة`: the name and the count, isolated and not (the control). */
+  /** `LBO 1 · 240 قناة`: the name and the count, isolated and not (the control). */
   readonly trailing: BidiPair;
   readonly trailingControl: BidiPair;
   /** `1 Lablo قناة`: the digit and the name, isolated and not. */
@@ -207,8 +207,8 @@ const WORD = 'قناة';
 export const BIDI_LINES = {
   plain: 'Lablo 1',
   isolated: isolateText('Lablo 1', 'rtl'),
-  trailing: `${isolateText('MBC 1', 'rtl')} · 240 ${WORD}`,
-  trailingControl: `MBC 1 · 240 ${WORD}`,
+  trailing: `${isolateText('LBO 1', 'rtl')} · 240 ${WORD}`,
+  trailingControl: `LBO 1 · 240 ${WORD}`,
   leading: `${isolateText('1 Lablo', 'rtl')} ${WORD}`,
   leadingControl: `1 Lablo ${WORD}`,
 } as const;
@@ -218,7 +218,7 @@ export const BIDI_LINES = {
  * the i18n runtime isolates them (core's `isolateText`, ADR-011).
  * 1. Width: the isolated span is as wide as the plain one (no tofu, no gap).
  * 2. A Latin name ending in a digit, then a count, in an RTL line. Not isolated, the count joins
- *    the name's run (bidi rule W7) and `MBC 1 · 240` reads left to right with the name on the
+ *    the name's run (bidi rule W7) and `LBO 1 · 240` reads left to right with the name on the
  *    left; isolated, the name stays one unit at the line's start, on the right.
  * 3. A name starting with a digit: not isolated, the digit splits off to the name's right;
  *    isolated, `1 Lablo` reads left to right as one unit.
@@ -254,8 +254,8 @@ export const BIDI_EXPRESSION = `(function () {
     return JSON.stringify({
       plain: width(${jsString(BIDI_LINES.plain)}),
       isolated: width(${jsString(BIDI_LINES.isolated)}),
-      trailing: pair(${jsString(BIDI_LINES.trailing)}, 'MBC', '240'),
-      trailingControl: pair(${jsString(BIDI_LINES.trailingControl)}, 'MBC', '240'),
+      trailing: pair(${jsString(BIDI_LINES.trailing)}, 'LBO', '240'),
+      trailingControl: pair(${jsString(BIDI_LINES.trailingControl)}, 'LBO', '240'),
       leading: pair(${jsString(BIDI_LINES.leading)}, '1', 'Lablo'),
       leadingControl: pair(${jsString(BIDI_LINES.leadingControl)}, '1', 'Lablo')
     });

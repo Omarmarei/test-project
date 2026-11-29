@@ -130,10 +130,13 @@ export function createReminderClock(options: ReminderClockOptions): ReminderCloc
     );
   };
 
-  /** Alerts every reminder whose minute has come, then sets the timer for the next. */
+  /**
+   * Alerts every reminder whose minute has come, then sets the timer for the next. (Never after
+   * `dispose`: it has stopped the timer, the list's subscription and the lifecycle's listener.)
+   */
   const arm = (): void => {
     stopTimer();
-    if (disposed || hidden) return;
+    if (hidden) return;
     const now = clock();
     const all = reminders.peek();
     for (let i = 0; i < all.length; i += 1) {

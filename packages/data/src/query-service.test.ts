@@ -18,9 +18,9 @@ afterEach(() => {
 
 function catalog(src: string): CatalogItem[] {
   return [
-    item(src, 'live', 1, 'MBC Drama HD', 'AR | Drama'),
-    item(src, 'live', 2, 'Sky News', 'UK | News'),
-    item(src, 'live', 3, 'الجزيرة الإخبارية', 'AR | News'),
+    item(src, 'live', 1, 'LBO Drama HD', 'AR | Drama'),
+    item(src, 'live', 2, 'Ski News', 'UK | News'),
+    item(src, 'live', 3, 'الواحة الإخبارية', 'AR | News'),
     item(src, 'live', 4, 'News 24', 'UK | News'),
     item(src, 'movie', 10, 'News of the World', 'EN | Drama'),
     item(src, 'movie', 11, 'Golden River', 'EN | Drama'),
@@ -50,7 +50,7 @@ describe('QueryService', () => {
     expect(opens()).toBe(1);
     expect(result.total).toBe(4);
     const items = await svc.items(result.hits);
-    expect(items.map((i) => `${i!.kind}:${i!.name}`)).toEqual(['live:News 24', 'live:Sky News', 'movie:News of the World', 'series:Breaking News']);
+    expect(items.map((i) => `${i!.kind}:${i!.name}`)).toEqual(['live:News 24', 'live:Ski News', 'movie:News of the World', 'series:Breaking News']);
     expect(await svc.status()).toMatchObject({
       sources: [{ src: 'tv', gen: 1 }],
       segments: [
@@ -73,12 +73,12 @@ describe('QueryService', () => {
       const result = await svc.search(req);
       return (await svc.items(result.hits)).map((i) => `${i!.src}:${i!.name}`);
     };
-    expect(await names({ query: 'news', kinds: ['live'] })).toEqual(['b:Sky News', 'a:News 24', 'b:News 24', 'a:Sky News']);
+    expect(await names({ query: 'news', kinds: ['live'] })).toEqual(['b:Ski News', 'a:News 24', 'b:News 24', 'a:Ski News']);
     // An edit's favourites count at once, with no reload (a key of no loaded source boosts nothing).
     expect(await svc.editProfile({ kind: 'favourite', change: { op: 'newList', id: 'l1', name: null, item: favItem(catalog('a')[4]!) } })).toBe(true);
     expect(await svc.editProfile({ kind: 'favourite', change: { op: 'add', list: 'l1', item: favItem(item('zz', 'live', 1, 'News 1')) } })).toBe(true);
     expect(await names({ query: 'news', kinds: ['movie'], sources: ['b', 'a'] })).toEqual(['a:News of the World', 'b:News of the World']);
-    expect(await names({ query: 'الاخباريه', sources: ['b'] })).toEqual(['b:الجزيرة الإخبارية']);
+    expect(await names({ query: 'الاخباريه', sources: ['b'] })).toEqual(['b:الواحة الإخبارية']);
     db.close();
   });
 
@@ -100,8 +100,8 @@ describe('QueryService', () => {
     await svc.chunk({ src: 'tv', kind: 'live', catIdx: 2, chunk: 0 });
     // With the store wiped, only cached chunks still answer.
     await transact(db, STORE.chunks, 'readwrite', (tx) => tx.objectStore(STORE.chunks).clear());
-    expect((await svc.chunk({ src: 'tv', kind: 'live', catIdx: 0, chunk: 0 })).map((i) => i.name)).toEqual(['MBC Drama HD']);
-    expect((await svc.chunk({ src: 'tv', kind: 'live', catIdx: 2, chunk: 0 })).map((i) => i.name)).toEqual(['الجزيرة الإخبارية']);
+    expect((await svc.chunk({ src: 'tv', kind: 'live', catIdx: 0, chunk: 0 })).map((i) => i.name)).toEqual(['LBO Drama HD']);
+    expect((await svc.chunk({ src: 'tv', kind: 'live', catIdx: 2, chunk: 0 })).map((i) => i.name)).toEqual(['الواحة الإخبارية']);
     expect(await svc.chunk({ src: 'tv', kind: 'live', catIdx: 1, chunk: 1 })).toEqual([]);
     db.close();
   });
@@ -171,10 +171,10 @@ describe('QueryService', () => {
     opened.push(port1, port2);
     serveRpc(port1, svc.handlers());
     const client = createDataClient(port2 as unknown as RpcPort);
-    const result = await client.call('search', { query: 'mbc' });
+    const result = await client.call('search', { query: 'lbo' });
     expect(result.hits).toHaveLength(1);
     const [found] = await client.call('items', { refs: result.hits });
-    expect(found).toMatchObject({ key: 'x:tv:live:1', name: 'MBC Drama HD', url: 'http://p.test/live/u/p/1.ts' });
+    expect(found).toMatchObject({ key: 'x:tv:live:1', name: 'LBO Drama HD', url: 'http://p.test/live/u/p/1.ts' });
     expect(await client.call('editProfile', { kind: 'favourite', change: { op: 'newList', id: 'l1', name: 'Mine', item: favItem(found!) } })).toBe(true);
     expect((await client.call('status')).segments).toHaveLength(3);
     const source = new CancelSource();
