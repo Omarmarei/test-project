@@ -6,8 +6,10 @@
  *   side of the list the rail is on, the exit dialog, and the page's clock.
  * - The keys the TVs don't share (`TV_KEYS`): CH+, CH− and Back, with each adapter's key codes.
  * - What the screen must show for the harness's fixture (`railFailures`, `rowFailures`): the
- *   rail's categories with their counts, each row's number and name, and now/next from the
- *   fixture's guide (every 8th live channel has hourly programmes), or the placeholder.
+ *   rail's categories with their counts, each row's number and name, and now from the fixture's
+ *   guide (every 8th live channel has hourly programmes), or the placeholder. Beside the preview
+ *   (RELAY step 67b) the rows have no next column: the column under the box names the list's row
+ *   (focused, or kept while the focus is elsewhere) and shows its next programme.
  * - `PLATFORM_BACK_STUB`: Back on the rail leaves a webOS app through `PalmSystem.platformBack()`.
  *   The desktop engine has no `PalmSystem`, and the adapter's fallback (`window.close()`) would
  *   end the run, so the walk puts a counting stand-in there first.
@@ -23,8 +25,8 @@ import type { TvPlatform } from './scenario';
 export type LiveLanguage = 'en' | 'ar';
 
 /** The boxes and labels of `layout()` in e2e/live.spec.ts. */
-export const LIVE_BOXES = '.z-chip, .z-row, .live__title, .live__meta, .live__clock, .z-button';
-export const LIVE_LABELS = '.live__title, .live__clock, .z-chip__label:not([translate="no"]), .z-row__next-head';
+export const LIVE_BOXES = '.z-chip, .z-row, .live__title, .live__meta, .live__clock, .z-button, .live__preview, .live__screen';
+export const LIVE_LABELS = '.live__title, .live__clock, .z-chip__label:not([translate="no"]), .live__info-time';
 
 /** Rows the channel list shows at 1080p (apps/tv live-state `CHANNELS_VISIBLE`): CH+/CH− page by it. */
 export const CHANNELS_VISIBLE = 9;
@@ -66,7 +68,13 @@ export interface LiveRowView {
   readonly now: string | null;
   /** The now line's whole text: the placeholder for a channel without a guide. */
   readonly nowText: string | null;
+  /** The row's own next column: none beside the preview (step 67b). */
   readonly next: string | null;
+  /** The list's row (focused, or kept while the focus is elsewhere): the column under the preview's box shows it. Absent: no. */
+  readonly listed?: boolean;
+  /** For the list's row: the column's channel name, and its next programme (null: none drawn). */
+  readonly infoName?: string | null;
+  readonly infoNext?: string | null;
 }
 
 /** A chip of the rail as drawn. */
@@ -107,6 +115,7 @@ export const LIVE_VIEW_FUNCTION = `function liveView(live) {
       return root ? Array.prototype.slice.call(root.querySelectorAll('.z-vlist__item')) : [];
     }
     var channels = live ? live.querySelector('[data-testid="channels"]') : null;
+    var info = live ? live.querySelector('[data-testid="live-preview-info"]') : null;
     var rail = live ? live.querySelector('[data-testid="rail"]') : null;
     var side = null;
     if (channels && rail) {
@@ -128,13 +137,19 @@ export const LIVE_VIEW_FUNCTION = `function liveView(live) {
         };
       }),
       rows: items(channels).map(function (item) {
+        var row = item.querySelector('.z-row');
+        var state = row ? row.getAttribute('data-state') : null;
+        var listed = state === 'focused' || state === 'memory';
         return {
           i: Number(item.getAttribute('data-index')),
           number: text(item, '.z-row__number'),
           name: text(item, '.z-row__name'),
           now: text(item, '.z-row__now .z-row__title'),
           nowText: text(item, '.z-row__now'),
-          next: text(item, '.z-row__next .z-row__title')
+          next: text(item, '.z-row__next .z-row__title'),
+          listed: listed,
+          infoName: listed && info ? text(info, '.live__info-name') : null,
+          infoNext: listed && info ? text(info, '[data-testid="live-preview-next"] .live__info-title') : null
         };
       }),
       railSide: side,
@@ -179,22 +194,30 @@ export function nowHours(clock: number): number[] {
 /** The fixture guide's title of a channel's programme at UTC hour `hour` (fixture.ts `fixtureXmltv`). */
 export const programmeTitle = (channel: Pick<ListedChannel, 'tvgId'>, hour: number): string => `${channel.tvgId} ${hour % 24}h`;
 
-/** What is wrong with one drawn row (null: nothing). */
+/**
+ * What is wrong with one drawn row (null: nothing). Its next programme is under the preview's box
+ * (step 67b), for the list's row only: no row has a next column of its own.
+ */
 function rowProblem(row: LiveRowView, channel: ListedChannel, number: number, language: LiveLanguage, clock: number): string | null {
   const problems: string[] = [];
   if (plain(row.number) !== String(number)) problems.push(`number ${row.number === null ? 'missing' : `"${row.number}"`}, expected ${number}`);
   if (plain(row.name) !== channel.name) problems.push(`name ${row.name === null ? 'missing' : `"${plain(row.name)}"`}`);
+  const own = plain(row.next);
+  if (own !== null) problems.push(`a next column "${own}" in the row (the column under the box shows it)`);
+  const listed = row.listed === true;
+  const infoName = listed ? plain(row.infoName ?? null) : null;
+  if (listed && infoName !== channel.name) problems.push(`the column under the box names ${infoName === null ? 'no channel' : `"${infoName}"`}`);
   const now = plain(row.now);
-  const next = plain(row.next);
+  const next = listed ? plain(row.infoNext ?? null) : null;
   if (channel.guide) {
     const hour = nowHours(clock).find((h) => now === programmeTitle(channel, h));
     if (hour === undefined) problems.push(`now ${now === null ? 'missing' : `"${now}"`}, expected "${nowHours(clock).map((h) => programmeTitle(channel, h)).join('" or "')}"`);
-    else if (next !== programmeTitle(channel, hour + 1)) problems.push(`next ${next === null ? 'missing' : `"${next}"`}, expected "${programmeTitle(channel, hour + 1)}"`);
+    else if (listed && next !== programmeTitle(channel, hour + 1)) problems.push(`next under the box ${next === null ? 'missing' : `"${next}"`}, expected "${programmeTitle(channel, hour + 1)}"`);
   } else {
     const shown = plain(row.nowText);
     if (now !== null) problems.push(`a programme "${now}" on a channel without a guide`);
     else if (shown !== LIVE_TEXT[language].noGuide) problems.push(`now line ${shown === null || shown === '' ? 'empty' : `"${shown}"`}, expected the placeholder "${LIVE_TEXT[language].noGuide}"`);
-    if (next !== null) problems.push(`a next programme "${next}" on a channel without a guide`);
+    if (next !== null) problems.push(`a next programme "${next}" under the box on a channel without a guide`);
   }
   return problems.length === 0 ? null : problems.join(', ');
 }
@@ -223,8 +246,8 @@ export function unfilledRows(view: Pick<LiveView, 'rows'>): string {
 
 /**
  * The list's rows against the fixture: the window from `data-top` of the category on show, each
- * row's number (its place in "All channels") and name, and now/next from the fixture's guide at
- * the page's clock, or the placeholder.
+ * row's number (its place in "All channels") and name, and now from the fixture's guide at the
+ * page's clock, or the placeholder; the list's row's next under the preview's box (step 67b).
  */
 export function rowFailures(view: LiveView, categories: readonly ListedCategory[], language: LiveLanguage): string[] {
   const entry = view.category === null ? null : listedEntry(categories, view.category);

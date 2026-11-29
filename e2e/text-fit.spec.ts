@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
+import { parseScenario } from '../apps/mock-provider/src/faults';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { SETTINGS_ITEMS } from '../apps/tv/src/settings/settings-items';
@@ -24,8 +25,9 @@ import { misfits } from './text-fit';
  * One walk per language and size: onboarding (checked at the normal size: larger text is a
  * setting, so a first start is never large), then Larger text on as a viewer turns it on, then
  * each screen from a fresh start: live, an alert over it (step 62a), its header, the guide and its
- * cell on air's menu (step 66c), movies and a film, series and a show, home, search (empty, with
- * results, and the app's own keyboard), every
+ * cell on air's menu (step 66c), the live list's preview with its failure line (step 67b: stream
+ * 104, row 5, is gone from the panel, as in player.spec.ts), movies and a film, series and a
+ * show, home, search (empty, with results, and the app's own keyboard), every
  * Settings row's page (Player's lower rows and its Accessibility page too, Sources' row menu and
  * add form), Back on the live screen, and the player (with "Picture: Stretch", its longest row:
  * step 66e; then its "Start over", whose seek bar ends with the time behind live and "Go live":
@@ -46,7 +48,9 @@ let config: ConfigServer;
 
 test.beforeAll(async () => {
   mkdirSync(SHOTS, { recursive: true });
-  app = await mock({ now: () => Date.now() });
+  // Stream 104 (row 5) is gone: the live list's preview of it fails within seconds (step 67b).
+  const scenario = parseScenario({ description: 'Stream 104 is gone', rules: [{ match: { path: '/live/**', stream_id: 104 }, faults: [{ type: 'status', status: 404 }] }] }, 'text-fit');
+  app = await mock({ now: () => Date.now(), scenario });
   host = (await listen(app)).replace(/^http:\/\//, '');
   config = await startConfigServer('');
   config.serve(devSignedAnswer(doc({ kill: [], testStream: { url: `${config.origin}/test/pattern.m3u8` }, speedTest: { url: `http://${host}/speedtest/25000000`, bytes: 25_000_000 } })));
@@ -163,6 +167,13 @@ for (const { locale, tag } of [
         // The cell on air of a channel with catch-up: "Watch live" or "Start over" (step 66c).
         await moved('OK', /^guide-now\//);
         await look('guide-now-menu');
+      });
+
+      await test.step("the live list's preview: the column under the box, and the box's failure line (step 67b)", async () => {
+        await fresh();
+        for (let i = 1; i <= 5; i += 1) await remote.go('DOWN', `live/channels/${i}`);
+        await expect(page.getByTestId('live-preview-failed')).toBeVisible({ timeout: 20_000 });
+        await look('live-preview');
       });
 
       await test.step('movies and a film, series and a show, home', async () => {

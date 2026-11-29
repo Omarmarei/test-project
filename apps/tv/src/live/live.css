@@ -2,7 +2,8 @@
  * The live screen (RELAY step 14a): 1920x1080, everything inside the title-safe margins
  * (96 x 54 px), nothing scrolls. The sizes match LIVE in live-state.ts: a 1728 px content box,
  * a 56 px header and a 24 px gap, then an 892 px body: the rail (440 px wide, 12 chips of 64 px
- * with 8 px gaps) and, 32 px further, the channel list (9 rows of 88 px with 8 px gaps). Physical
+ * with 8 px gaps) and, 32 px further, the channel list (9 rows of 88 px with 8 px gaps), then
+ * (step 67b) the preview's 640 px column, 32 px further. Physical
  * properties for LTR: postcss-rtlcss mirrors them for Arabic, which puts the rail on the right.
  */
 .live {
@@ -114,6 +115,89 @@
 .live__channels {
   flex: 1;
   min-width: 0;
+}
+
+/*
+ * The preview's column (step 67b): 640 px at the body's inline end, 32 px from the list
+ * (LIVE.previewWidth, LIVE.columnGap), so the list is 584 px and its rows drop their next column.
+ * At its top the 640x360 box (previewBox in live-state.ts puts the picture there), under it the
+ * list's focused channel.
+ */
+.live__preview {
+  flex: none;
+  width: 640px;
+  margin-left: 32px;
+}
+
+/* The box: a panel until the channel plays. */
+.live__screen {
+  display: flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  height: 360px;
+  overflow: hidden;
+  border-radius: var(--radius-m);
+  background: var(--color-surface);
+}
+
+/*
+ * While it plays, a hole: html and body are transparent (html[data-preview='on'], player.css), and
+ * the box's shadow paints the screen's background everywhere around it. At z-index -1 (in #app's
+ * stacking context, z-index 1) it paints under every other part of the screen; .live's overflow
+ * clips the shadow to the screen. Only the box shows the stage's picture.
+ */
+.live__screen.is-on {
+  z-index: -1;
+  background: transparent;
+  box-shadow: 0 0 0 1920px var(--color-bg);
+}
+
+/* A preview that didn't play: one line or two, in the box. */
+.live__screen-failed {
+  margin: 0;
+  padding: 0 var(--space-6);
+  text-align: center;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.live__info {
+  margin-top: var(--space-5);
+}
+
+.live__info-name {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  font-size: var(--font-size-heading);
+  line-height: var(--line-height-heading);
+  font-weight: var(--font-weight-bold);
+}
+
+.live__info-line {
+  display: flex;
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  white-space: nowrap;
+}
+
+.live__info-time {
+  flex: none;
+  margin-right: var(--space-3);
+}
+
+/* The provider's titles: cut at the column's end (their own direction, the screen's side). */
+.live__info-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
 }
 
 /*

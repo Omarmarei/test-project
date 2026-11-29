@@ -163,6 +163,33 @@ test('in Arabic: the notice and disable-app over onboarding, in the doc\'s Arabi
   });
 });
 
+test("disable-app arriving while the live list's preview plays (step 67b): the preview ends under the gate", async ({ page }) => {
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  await withServer(devSignedAnswer(doc()), async (server) => {
+    await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=en-US&api=${encodeURIComponent(server.origin)}`);
+    await configSettled(page);
+    await remote.expectFocus('live/channels/0');
+    const column = page.getByTestId('live-preview');
+    const html = page.locator('html');
+    await expect(column).toHaveAttribute('data-previews', '1', { timeout: 5_000 });
+    await expect(html).toHaveAttribute('data-preview', 'on');
+
+    server.serve(devSignedAnswer(doc({ kill: [disableApp] }, Date.now() + 1_000)));
+    expect(await page.evaluate(() => window.__LABLO_TEST__!.refreshConfig())).toMatchObject({ status: 'fresh', kill: { id: 'paused', mode: 'disable-app' } });
+    await expect(page.getByTestId('gate')).toHaveAttribute('data-kind', 'disabled');
+    // Nothing plays under the gate: the hole closed, the box a panel, and no new preview. (disable-app
+    // is also the player's refusal, which ends a preview first; the gate's own stop ends one under
+    // the update screen, which the browser platform never gets: no minVersion.)
+    await expect(html).toHaveAttribute('data-preview', 'off');
+    await expect(column).toHaveAttribute('data-on', 'false');
+    await page.waitForTimeout(1_000);
+    await expect(column).toHaveAttribute('data-previews', '1');
+    await remote.expectFocus('live/channels/0');
+    expect(errors).toEqual([]);
+  });
+});
+
 test('disable-app arriving while a channel plays: the player closes, the keys are the gate\'s, and a refresh without it gives the app back', async ({ page }) => {
   const errors = trackErrors(page);
   const remote = new RemoteDriver(page);

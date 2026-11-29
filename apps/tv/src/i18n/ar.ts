@@ -261,6 +261,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'live.failed': 'تعذّرت قراءة قنواتك.',
   'live.storageFull': 'مساحة تخزين لابلو ممتلئة، فلا يمكن حفظ التحديثات. أزِل دليل تلفزيون لا تستخدمه من الإعدادات لتوفير مساحة.',
   'live.retry': 'إعادة المحاولة',
+  'live.previewFailed': 'تعذّر تشغيل هذه القناة هنا. اضغط «موافق» لفتحها.',
 
   'continue.title': 'متابعة المشاهدة',
   'movies.open': 'الأفلام',

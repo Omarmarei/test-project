@@ -126,9 +126,9 @@ describe('the live screen of the old-engine harness (RELAY step 14c)', () => {
 
   it('reads the marks the live screen, its virtual lists, rows and chips draw', () => {
     const marks: Array<[string, string[]]> = [
-      ['apps/tv/src/live/LiveApp.tsx', ['data-category={shown}', 'testId="rail"', 'testId="channels"', '<span class="live__category"', 'testId="exit-dialog"']],
+      ['apps/tv/src/live/LiveApp.tsx', ['data-category={shown}', 'testId="rail"', 'testId="channels"', '<span class="live__category"', 'testId="exit-dialog"', 'data-testid="live-preview-info"', '<p class="live__info-name"', 'data-testid="live-preview-next"', '<span class="live__info-title"']],
       ['packages/ui/src/components/VirtualList.tsx', ['<div key={i} class="z-vlist__item" data-index={i}', 'data-top={from}']],
-      ['packages/ui/src/components/ListRow.tsx', ['<span class="z-row__number">', '<span class="z-row__name"', '<div class="z-row__now">', '<span class="z-row__title"', '<div class="z-row__next">']],
+      ['packages/ui/src/components/ListRow.tsx', ['<span class="z-row__number">', '<span class="z-row__name"', '<div class="z-row__now">', '<span class="z-row__title"', '<div class="z-row__next">', "data-state={state ?? 'idle'}"]],
       ['packages/ui/src/components/Chip.tsx', ["selected ? ' is-selected' : ''", '<span class="z-chip__label"', '<span class="z-chip__count">']],
       ['packages/ui/src/components/Dialog.tsx', ['data-testid={testId}']],
       ['apps/tv/src/test-hook.ts', ['target.__LABLO_TEST__ = {', 'focusPath: () =>']],

@@ -72,7 +72,8 @@ function drawn(language: WalkLanguage, category: number, top: number): Pick<Live
     name: channel.name,
     now: channel.guide ? programmeTitle(channel, 14) : null,
     nowText: channel.guide ? `2:00 PM${programmeTitle(channel, 14)}` : LIVE_TEXT[language].noGuide,
-    next: channel.guide ? programmeTitle(channel, 15) : null,
+    // Beside the preview (step 67b) no row has a next column; live.test.ts checks the one under the box.
+    next: null,
   }));
   const chips = Array.from({ length: 12 }, (_v, i) => {
     const at = listedEntry(CATEGORIES, i)!;
@@ -859,7 +860,7 @@ describe('evaluateWalk on the live screen', () => {
     ]);
   });
 
-  it('checks the rows against the fixture: the numbers, the names, now/next and the placeholder', () => {
+  it('checks the rows against the fixture: the numbers, the names, now, no next column (step 67b) and the placeholder', () => {
     const walked = changedAt('en', 'relaunch', (there) => ({
       rows: there.rows.map((row) => {
         if (row.i === 0) return { ...row, number: '2', name: 'Lablo Channel 2' };
@@ -869,7 +870,7 @@ describe('evaluateWalk on the live screen', () => {
       }),
     }));
     expect(evaluateWalk(walked, CHECK)).toEqual([
-      'the relaunch: 3 of 9 rows wrong: row 0 (Lablo Channel 1): number "2", expected 1, name "Lablo Channel 2"; row 2 (Lablo Channel 25): next "fixture.25 16h", expected "fixture.25 15h"; row 3 (Lablo Channel 37): a programme "fixture.37 14h" on a channel without a guide',
+      'the relaunch: 3 of 9 rows wrong: row 0 (Lablo Channel 1): number "2", expected 1, name "Lablo Channel 2"; row 2 (Lablo Channel 25): a next column "fixture.25 16h" in the row (the column under the box shows it); row 3 (Lablo Channel 37): a programme "fixture.37 14h" on a channel without a guide',
     ]);
   });
 

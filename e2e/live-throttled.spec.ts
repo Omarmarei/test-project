@@ -108,11 +108,11 @@ test.describe('the live screen at 4x CPU throttle on a large catalog', () => {
     await expect(page.getByTestId('live-meta').locator('[data-n]')).toHaveAttribute('data-n', String(CHANNELS));
 
     const runs: Run[] = [await zap(remote, root, 'full')];
-    // The rows on show after the run: the panel's numbers, names and now/next.
+    // The rows on show after the run: the panel's numbers, names and now; next under the preview's box (step 67b), for the focused row.
     const first = page.locator('[data-testid=channels] .z-vlist__item').first();
     await expect(first.locator('.z-row__number')).toHaveText(String(catalog.live.find((c) => c.categoryId === 1029)!.num));
     await expect(first.locator('.z-row__now .z-row__title')).toHaveText(/\S/);
-    await expect(first.locator('.z-row__next .z-row__title')).toHaveText(/\S/);
+    await expect(page.getByTestId('live-preview-next').locator('.live__info-title')).toHaveText(/\S/);
 
     // The forced low tier: the same source, motion off.
     runs.push(await zap(remote, root, 'low'));

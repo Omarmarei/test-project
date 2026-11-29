@@ -22,7 +22,11 @@ import {
 const CATEGORIES = liveCategories(fixtureEntries());
 const CLOCK = Date.UTC(2026, 10, 4, 14, 30);
 
-/** The live screen as the app draws it for rail entry `category` from row `top`, at `clock` (programmes of `hour`). */
+/**
+ * The live screen as the app draws it for rail entry `category` from row `top`, at `clock`
+ * (programmes of `hour`). The first row drawn is the list's: the column under the preview's box
+ * (step 67b) names it and shows its next programme; no row has a next column.
+ */
 function view(category: number, top: number, { language = 'en', hour = 14, clock = CLOCK }: { language?: 'en' | 'ar'; hour?: number; clock?: number } = {}): LiveView {
   const entry = listedEntry(CATEGORIES, category)!;
   return {
@@ -39,7 +43,10 @@ function view(category: number, top: number, { language = 'en', hour = 14, clock
       name: channel.name,
       now: channel.guide ? programmeTitle(channel, hour) : null,
       nowText: channel.guide ? `2:00 PM${programmeTitle(channel, hour)}` : LIVE_TEXT[language].noGuide,
-      next: channel.guide ? programmeTitle(channel, hour + 1) : null,
+      next: null,
+      listed: n === 0,
+      infoName: n === 0 ? channel.name : null,
+      infoNext: n === 0 && channel.guide ? programmeTitle(channel, hour + 1) : null,
     })),
     railSide: language === 'ar' ? 'right' : 'left',
     dialog: false,
@@ -55,7 +62,7 @@ describe('the live probes', () => {
   });
 
   it('read the rows and chips the virtual lists draw, and the exit dialog', () => {
-    for (const mark of ['[data-testid="channels"]', '[data-testid="rail"]', '.z-vlist__item', "getAttribute('data-top')", "getAttribute('data-category')", '[data-testid="exit-dialog"]', ' is-selected ']) {
+    for (const mark of ['[data-testid="channels"]', '[data-testid="rail"]', '.z-vlist__item', "getAttribute('data-top')", "getAttribute('data-category')", '[data-testid="exit-dialog"]', ' is-selected ', "getAttribute('data-state')", '[data-testid="live-preview-info"]', '.live__info-name', '[data-testid="live-preview-next"] .live__info-title']) {
       expect(LIVE_VIEW_FUNCTION).toContain(mark);
     }
   });
@@ -154,16 +161,43 @@ describe('rowFailures', () => {
     expect(rowFailures(own, CATEGORIES, 'en')).toEqual([`1 of 9 rows wrong: row 0 (${shown.channels[0]!.name}): number "1", expected ${shown.allStart + 1}`]);
   });
 
-  it("reports another channel's programme, a missing next one, and the next hour's as now", () => {
+  it("reports another channel's programme, a missing next one under the box, and the next hour's as now", () => {
     const drawn = view(0, 0);
     const rows = drawn.rows.map((row) => {
-      if (row.i === 0) return { ...row, now: 'fixture.13 14h' };
-      if (row.i === 2) return { ...row, next: null };
-      if (row.i === 5) return { ...row, now: 'fixture.73 15h', next: 'fixture.73 16h' };
+      if (row.i === 0) return { ...row, infoNext: null };
+      if (row.i === 2) return { ...row, now: 'fixture.13 14h' };
+      if (row.i === 5) return { ...row, now: 'fixture.73 15h' };
       return row;
     });
     expect(rowFailures({ ...drawn, rows }, CATEGORIES, 'en')).toEqual([
-      '3 of 9 rows wrong: row 0 (Lablo Channel 1): now "fixture.13 14h", expected "fixture.1 14h"; row 2 (Lablo Channel 25): next missing, expected "fixture.25 15h"; row 5 (Lablo Channel 73): now "fixture.73 15h", expected "fixture.73 14h"',
+      '3 of 9 rows wrong: row 0 (Lablo Channel 1): next under the box missing, expected "fixture.1 15h"; row 2 (Lablo Channel 25): now "fixture.13 14h", expected "fixture.25 14h"; row 5 (Lablo Channel 73): now "fixture.73 15h", expected "fixture.73 14h"',
+    ]);
+  });
+
+  it("reads next under the preview's box for the list's row only, kept there while the focus is elsewhere", () => {
+    const drawn = view(0, 0);
+    // The list's row is the third (Lablo Channel 25 has a guide): the column shows it, row 0 is a plain row.
+    const moved = drawn.rows.map((row) => {
+      const channel = listedEntry(CATEGORIES, 0)!.channels[row.i]!;
+      return row.i === 2 ? { ...row, listed: true, infoName: channel.name, infoNext: programmeTitle(channel, 15) } : { ...row, listed: false, infoName: null, infoNext: null };
+    });
+    expect(listedEntry(CATEGORIES, 0)!.channels[2]!.guide).toBe(true);
+    expect(rowFailures({ ...drawn, rows: moved }, CATEGORIES, 'en')).toEqual([]);
+    // The column a row behind: another channel's name and next.
+    const behind = moved.map((row) => (row.i === 2 ? { ...row, infoName: 'Lablo Channel 13', infoNext: 'fixture.13 15h' } : row));
+    expect(rowFailures({ ...drawn, rows: behind }, CATEGORIES, 'en')).toEqual([
+      '1 of 9 rows wrong: row 2 (Lablo Channel 25): the column under the box names "Lablo Channel 13", next under the box "fixture.13 15h", expected "fixture.25 15h"',
+    ]);
+    // No column under the box at all.
+    const none = moved.map((row) => (row.i === 2 ? { ...row, infoName: null, infoNext: null } : row));
+    expect(rowFailures({ ...drawn, rows: none }, CATEGORIES, 'en')).toEqual(['1 of 9 rows wrong: row 2 (Lablo Channel 25): the column under the box names no channel, next under the box missing, expected "fixture.25 15h"']);
+  });
+
+  it('reports a next column in any row (the rows beside the preview have none)', () => {
+    const drawn = view(0, 0);
+    const rows = drawn.rows.map((row) => (row.i === 0 ? { ...row, next: 'fixture.1 15h' } : row.i === 4 ? { ...row, next: 'fixture.61 15h' } : row));
+    expect(rowFailures({ ...drawn, rows }, CATEGORIES, 'en')).toEqual([
+      '2 of 9 rows wrong: row 0 (Lablo Channel 1): a next column "fixture.1 15h" in the row (the column under the box shows it); row 4 (Lablo Channel 61): a next column "fixture.61 15h" in the row (the column under the box shows it)',
     ]);
   });
 
@@ -178,12 +212,17 @@ describe('rowFailures', () => {
     const rows = drawn.rows.map((row) => {
       if (row.i === 1) return { ...row, nowText: LIVE_TEXT.en.noGuide };
       if (row.i === 3) return { ...row, nowText: '' };
-      if (row.i === 4) return { ...row, next: 'fixture.61 15h' };
       return row;
     });
     expect(rowFailures({ ...drawn, rows }, CATEGORIES, 'ar')).toEqual([
-      `3 of 9 rows wrong: row 1 (Lablo Channel 13): now line "No guide for this channel", expected the placeholder "${LIVE_TEXT.ar.noGuide}"; row 3 (Lablo Channel 37): now line empty, expected the placeholder "${LIVE_TEXT.ar.noGuide}"; row 4 (Lablo Channel 61): a next programme "fixture.61 15h" on a channel without a guide`,
+      `2 of 9 rows wrong: row 1 (Lablo Channel 13): now line "No guide for this channel", expected the placeholder "${LIVE_TEXT.ar.noGuide}"; row 3 (Lablo Channel 37): now line empty, expected the placeholder "${LIVE_TEXT.ar.noGuide}"`,
     ]);
+    // The list's row without a guide: nothing next under the box either.
+    const unguided = view(0, 1, { language: 'ar' });
+    expect(unguided.rows[0]).toMatchObject({ i: 1, listed: true, infoNext: null });
+    expect(rowFailures(unguided, CATEGORIES, 'ar')).toEqual([]);
+    const shown = unguided.rows.map((row) => (row.i === 1 ? { ...row, infoNext: 'fixture.13 15h' } : row));
+    expect(rowFailures({ ...unguided, rows: shown }, CATEGORIES, 'ar')).toEqual(['1 of 9 rows wrong: row 1 (Lablo Channel 13): a next programme "fixture.13 15h" under the box on a channel without a guide']);
   });
 
   it('reports missing numbers and names', () => {

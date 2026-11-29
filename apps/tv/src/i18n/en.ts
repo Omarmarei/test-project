@@ -281,6 +281,8 @@ export const EN = {
   'live.failed': "Couldn't read your channels.",
   'live.storageFull': "Lablo's storage is full, so updates can't be saved. Remove a TV guide you don't use in Settings to make room.",
   'live.retry': 'Try again',
+  // The preview's box beside the list (step 67b), when the channel doesn't play there.
+  'live.previewFailed': "This channel didn't play here. Press OK to open it.",
 
   // What was left part way (RELAY step 27d): first in the movies and series rails when there is any.
   'continue.title': 'Continue watching',
