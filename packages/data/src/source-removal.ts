@@ -8,7 +8,7 @@
  *   - `favourites` (`src`), `favouriteLists[].keys` (ContentKeys), `hiddenGroups` / `groupOrder` (`src`)
  *   - `channelEdits` (`src`), `parental.groups` (`src`)
  *   - `player`: `last` and `channels` (the item's key), `containers` / `redirects` (by id), `tracks` (keys)
- *   - `progress` and `shows` (keys; a show's last episode's key too)
+ *   - `progress` and `shows` (keys; a show's last episode's key too), `reminders` (the channel's key, step 68a)
  *   - `epgOffsets` (`<src>:xmltv`, `<src>:tvg<n>` and the typed guide's `u~<src>`), `epgOverrides` (the
  *     channel's key, and a pin into one of the source's guides)
  *
@@ -126,6 +126,11 @@ export function removeSourceFromProfile(doc: ProfileDoc, src: string): ProfileDo
   if (order !== null) {
     if (order.length > 0) next.groupOrder = order;
     else delete next.groupOrder;
+  }
+  const reminders = without(doc.reminders, (r) => ofSource(r.key, src));
+  if (reminders !== null) {
+    if (reminders.length > 0) next.reminders = reminders;
+    else delete next.reminders;
   }
   const edits = without(doc.channelEdits, (e) => e.src === src);
   if (edits !== null) {

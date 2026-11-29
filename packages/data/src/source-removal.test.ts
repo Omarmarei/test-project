@@ -45,6 +45,11 @@ function full(): ProfileDoc {
     shows: { 'x:s2:series:8': { episode: 'x:s2:episode:90', watched: false, updated: 1 }, 'x:s1:series:9': { episode: 'x:s1:episode:91', watched: true, updated: 1 } },
     epgOffsets: { 's1:xmltv': 60, 's2:xmltv': 30, 's2:tvg1': -30, 'u~s2': 90, 'u~g1': 120 },
     epgOverrides: { 'x:s2:live:2': pin, 'x:s1:live:1': { epgSrc: 's2:xmltv', channel: 'q' }, 'x:s1:live:4': { epgSrc: 'u~g1', channel: 'z' }, 'x:s1:live:5': { epgSrc: '', channel: null } },
+    reminders: [
+      { key: 'x:s2:live:2', start: 100, end: 130, title: 'Two' },
+      { key: 'x:s1:live:1', start: 110, end: 140, title: 'One' },
+      { key: 'm:s2:abc:0', start: 120, end: 150, title: 'M3U' },
+    ],
   };
 }
 
@@ -83,6 +88,7 @@ describe('removeSourceFromProfile (step 40f)', () => {
     expect(Object.keys(removed.shows)).toEqual(['x:s1:series:9']);
     expect(removed.epgOffsets).toEqual({ 's1:xmltv': 60, 'u~g1': 120 });
     expect(Object.keys(removed.epgOverrides!).sort()).toEqual(['x:s1:live:4', 'x:s1:live:5']);
+    expect(removed.reminders).toEqual([{ key: 'x:s1:live:1', start: 110, end: 140, title: 'One' }]);
   });
 
   it('keeps the last channel when it is the other source’s, and the user’s own guides and offsets', () => {
@@ -91,6 +97,7 @@ describe('removeSourceFromProfile (step 40f)', () => {
     expect(removed.guides.map((g) => g.id)).toEqual(['s2', 'g1']);
     expect(removed.epgOffsets).toEqual({ 's2:xmltv': 30, 's2:tvg1': -30, 'u~s2': 90, 'u~g1': 120 });
     expect(Object.keys(removed.epgOverrides!)).toEqual(['x:s2:live:2']);
+    expect(removed.reminders!.map((r) => r.key)).toEqual(['x:s2:live:2', 'm:s2:abc:0']);
   });
 
   it('is a source never in the profile: nothing changes, and the document is left alone', () => {
@@ -101,7 +108,7 @@ describe('removeSourceFromProfile (step 40f)', () => {
   });
 
   it('leaves a profile of one source with nothing optional behind, and does not touch the input', () => {
-    const doc: ProfileDoc = { ...emptyProfile(), sources: [source('s1')], favourites: [fav('s1', 1)], hiddenGroups: [{ src: 's1', name: 'X' }], epgOffsets: { 's1:xmltv': 30 }, parental: { groups: [{ src: 's1', kind: 'live', name: 'A', locked: true }] } };
+    const doc: ProfileDoc = { ...emptyProfile(), sources: [source('s1')], favourites: [fav('s1', 1)], hiddenGroups: [{ src: 's1', name: 'X' }], epgOffsets: { 's1:xmltv': 30 }, parental: { groups: [{ src: 's1', kind: 'live', name: 'A', locked: true }] }, reminders: [{ key: 'm:s1:abc:0', start: 1, end: 2, title: '' }] };
     const before = JSON.stringify(doc);
     const removed = removeSourceFromProfile(doc, 's1')!;
     expect(removed).toEqual({ ...emptyProfile() });
@@ -121,12 +128,17 @@ describe('removeSourceFromProfile (step 40f)', () => {
       epgOffsets: { 's1:xmltv': 30, 's10:xmltv': 60 },
       progress: { 'x:s1:movie:1': watch, 'x:s10:movie:2': watch },
       player: { ...emptyProfile().player, containers: { s1: 'ts', s10: 'hls' } },
+    reminders: [
+      { key: 'x:s1:live:1', start: 1, end: 2, title: 'a' },
+      { key: 'x:s10:live:1', start: 1, end: 2, title: 'b' },
+    ],
     };
     const removed = removeSourceFromProfile(doc, 's1')!;
     expect(removed.favourites.map((f) => f.src)).toEqual(['s10']);
     expect(removed.epgOffsets).toEqual({ 's10:xmltv': 60 });
     expect(Object.keys(removed.progress)).toEqual(['x:s10:movie:2']);
     expect(removed.player.containers).toEqual({ s10: 'hls' });
+    expect(removed.reminders).toEqual([{ key: 'x:s10:live:1', start: 1, end: 2, title: 'b' }]);
   });
 });
 

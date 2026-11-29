@@ -51,6 +51,9 @@ export type { NumberRequest, NumberedChannel } from './query-service';
 export type { LockState, UnlockAnswer } from './query-service';
 export type { GroupLock, LockRef, ParentalChange, ParentalState } from './parental';
 export { PIN_LENGTH, isPin, parentalOf } from './parental';
+// Reminders (step 68a): reminders.ts imports nothing at run time, so main reads them as stored.
+export type { Reminder, ReminderChange } from './reminders';
+export { MAX_REMINDERS, REMINDER_TITLE_MAX, remindersOf } from './reminders';
 
 // The signed config's policy as the app keeps and enforces it (steps 30b2 and 30c): config-policy.ts
 // and config-constants.ts import no schema, so main gets none of the config worker's code.

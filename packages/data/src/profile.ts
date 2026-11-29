@@ -25,7 +25,7 @@
  * `epgOverrides`, step 24d; `ShowProgress.more`, step 27d; `noticesShown`, step 30c2a;
  * `telemetry`, step 33b1; `favouriteLists`, `hiddenGroups` and `groupOrder`, step 35a;
  * `channelEdits` and `cleanNames`, step 36a; `PlayerMemoryDoc.audioLang` and `subtitleLang`,
- * step 38d3; `PlayerMemoryDoc.options`, step 39a).
+ * step 38d3; `PlayerMemoryDoc.options`, step 39a; `reminders`, step 68a).
  */
 
 import type { CatalogItem, ContentKey, ContentKind, EpgOverride, XtreamAccount } from '@lablo/core';
@@ -34,6 +34,8 @@ import { epgOverridesOf, isEpgPin } from './epg-overrides';
 import type { StoredGuide, UserGuide } from './epg-sources';
 import { epgOffsetsOf, isEpgOffset } from './epg-sources';
 import { MAX_NOTICES, isRuleId } from './config-constants';
+import type { Reminder, ReminderChange } from './reminders';
+import { applyReminderChange } from './reminders';
 import type { FavouriteChange, GroupChange } from './favourite-edits';
 import { applyFavouriteChange, applyGroupChange } from './favourite-edits';
 import type { FavouriteList, GroupRef } from './favourite-lists';
@@ -339,6 +341,11 @@ export type ProfileV9 = Omit<ProfileV8, 'v' | 'sources' | 'guides'> & {
    * no migration; no field: no PIN, adult groups locked, no choices.
    */
   parental?: ParentalDoc;
+  /**
+   * The programmes to be reminded of (step 68a, reminders.ts), by start, then key. Optional, so
+   * version 9 documents written before it need no migration; no field when there are none.
+   */
+  reminders?: Reminder[];
 };
 
 /** The current profile shape. */
@@ -523,7 +530,9 @@ export type ProfileEdit =
   /** "Clean channel names" (step 36a): on keeps `cleanNames: true`, off takes the field away. One that isn't a boolean changes nothing. */
   | { kind: 'cleanNames'; on: boolean }
   /** Parental control (step 38, parental.ts): the PIN, "Lock adult groups", a group's lock. One that changes nothing writes nothing. */
-  | { kind: 'parental'; change: ParentalChange };
+  | { kind: 'parental'; change: ParentalChange }
+  /** A reminder added or removed (step 68a, reminders.ts); the ended ones go with it. One that changes nothing, or goes past the cap, writes nothing. */
+  | { kind: 'reminder'; change: ReminderChange };
 
 const USER_GUIDE = 'u~';
 
@@ -824,6 +833,14 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit): ProfileDoc
     const next: ProfileDoc = { ...doc };
     if (parental !== null) next.parental = parental;
     else delete next.parental;
+    return next;
+  }
+  if (edit.kind === 'reminder') {
+    const reminders = applyReminderChange(doc, edit.change);
+    if (reminders === null) return null;
+    const next: ProfileDoc = { ...doc };
+    if (reminders.length > 0) next.reminders = reminders;
+    else delete next.reminders;
     return next;
   }
   if (edit.kind === 'cleanNames') {

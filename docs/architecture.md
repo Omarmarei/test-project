@@ -981,6 +981,14 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
 - **The list waits for a key:** `previewRest` (`'idle'` or `'sleep'`) holds `followPreview` back, so new data, a catalog refresh, the config's refusal lifting or the gate's resume start nothing. The next key the remote sends (`activity`, an alert's key too) clears it and starts the focused channel's 600 ms wait; a move starts the new row's. Pointer moves and the wheel don't count, as for "Still watching?".
 - **The box says why** until then, in the failure line's style: "No button has been pressed for a while. Press any button to play it again." or "The sleep timer has ended. Press any button to play it again." (`live.previewRested`, `live.previewSlept`).
 
+**Built in step 68a: reminders in the data** (`packages/data/src/reminders.ts`; `profile.ts`'s `reminders` field and `reminder` edit; `source-removal.ts`; `check-backup.ts`; RELAY step 68's refinement):
+- **A reminder** is `{ key, start, end, title }`: the live channel's ContentKey (never its number: keys survive a refresh, ADR-009), the programme's start and end in UTC epoch minutes (the guide's units, `EpgProgramme`), and its title, trimmed and cut to 200 code units without splitting a pair. `key` and `start` name one programme. The profile keeps them in the optional field `reminders` (no field when there are none), so the version stays 9.
+- **Past ones go:** a reminder is past once its programme has ended, so one opened during the programme can still be shown (68b1). `remindersOf(doc, now)` never gives a past one; an edit that changes something drops them in the same write; an edit that changes nothing writes nothing (`editProfile` answers `false`).
+- **The cap refuses:** at 100 not past (`MAX_REMINDERS`), an add writes nothing. Reads and writes keep them by start, then key; a read gives the soonest 100.
+- **Edits:** `{ kind: 'reminder', change }`, `{ op: 'add', reminder, now }` (the same programme with a new end or title replaces it in its place) or `{ op: 'remove', key, start, now }`; `now` is the caller's, in epoch ms. A source's removal takes its reminders.
+- **The backup** sends the document whole, so reminders travel and a restore brings them back. A ContentKey holds no login, so a backup without logins keeps them (`check-backup`'s `KEPT_MARKERS`); `e2e/backup-api.spec.ts` finds their titles only inside the opened envelope.
+- Main reads them through `@lablo/data/client` (`remindersOf`, `MAX_REMINDERS`, `REMINDER_TITLE_MAX`): reminders.ts imports nothing at run time.
+
 **State:**
 - Signals hold UI and session state.
 - Domain stores are plain classes that expose signals: `ProfileStore`, `SourceStore`, `PlayerStore` (mirrors the controller) and `SettingsStore`.
@@ -991,7 +999,7 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
 
 | Data | Where it lives | Size | After a webOS wipe |
 |---|---|---|---|
-| **Profile doc**: sources (credentials encrypted), favourites lists, hidden and reordered groups, channel-number overrides, EPG match overrides, audio/subtitle preferences, VOD and series progress (latest 500), last channel, recent channels, settings, parental PIN hash | Memory (signals), IDB `profile` (current plus 3 rolling snapshots), webOS DB8 mirror if spike S2 shows it survives, encrypted cloud backup | < 300 KB gzipped | Restored automatically from the cloud at startup |
+| **Profile doc**: sources (credentials encrypted), favourites lists, hidden and reordered groups, channel-number overrides, EPG match overrides, audio/subtitle preferences, VOD and series progress (latest 500), last channel, recent channels, settings, parental PIN hash, reminders (up to 100 not ended, step 68a) | Memory (signals), IDB `profile` (current plus 3 rolling snapshots), webOS DB8 mirror if spike S2 shows it survives, encrypted cloud backup | < 300 KB gzipped | Restored automatically from the cloud at startup |
 | Catalog (live, VOD, series, categories) | IDB `catalog_chunks`, 500 items per record, versioned by generation | 5–60 MB | Re-ingested from the provider |
 | Search text and key index | IDB `catalog_index` (typed arrays) plus query-worker memory | 5–15 MB | Rebuilt with the catalog |
 | EPG programmes | IDB `epg_buckets`, keyed `[epgSrc, gen, channel, day]` (step 9b: XMLTV channel id and UTC day, by generation) | 10–100 MB, by tier | Re-ingested |
