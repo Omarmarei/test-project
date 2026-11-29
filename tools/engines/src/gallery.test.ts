@@ -122,12 +122,12 @@ describe('the gallery probe', () => {
 
   it('isolates its lines exactly as the i18n runtime does in Arabic, and nothing else differs from the controls', () => {
     expect(BIDI_LINES.isolated).toBe(isolateText('Lablo 1', 'rtl'));
-    expect(BIDI_LINES.trailing.startsWith(isolateText('MBC 1', 'rtl'))).toBe(true);
+    expect(BIDI_LINES.trailing.startsWith(isolateText('LBO 1', 'rtl'))).toBe(true);
     expect(BIDI_LINES.leading.startsWith(isolateText('1 Lablo', 'rtl'))).toBe(true);
     expect(stripIsolates(BIDI_LINES.isolated)).toBe(BIDI_LINES.plain);
     expect(stripIsolates(BIDI_LINES.trailing)).toBe(BIDI_LINES.trailingControl);
     expect(stripIsolates(BIDI_LINES.leading)).toBe(BIDI_LINES.leadingControl);
-    expect(BIDI_LINES.trailingControl).toBe('MBC 1 · 240 قناة');
+    expect(BIDI_LINES.trailingControl).toBe('LBO 1 · 240 قناة');
   });
 
   it('writes string literals that read back as the same text', () => {

@@ -27,7 +27,7 @@ describe('the bundled query worker', () => {
     const db = await openDatabase(factory);
     await ingest(db, 'tv', [
       item('tv', 'live', 1, 'قناة الأخبار', 'AR | News'),
-      item('tv', 'live', 2, 'Sky News HD', 'UK | News'),
+      item('tv', 'live', 2, 'Ski News HD', 'UK | News'),
       item('tv', 'movie', 3, 'News of the World', 'EN | Drama'),
     ]);
     db.close();
@@ -64,7 +64,7 @@ describe('the bundled query worker', () => {
     const result = await client.call('search', { query: 'news' });
     expect(result.total).toBe(2);
     const items = await client.call('items', { refs: result.hits });
-    expect(items.map((i) => i?.name)).toEqual(['Sky News HD', 'News of the World']);
+    expect(items.map((i) => i?.name)).toEqual(['Ski News HD', 'News of the World']);
     expect((await client.call('search', { query: 'الاخبار' })).hits).toHaveLength(1);
     // A favourites list (step 35a): its name trimmed, and the movie boosted at once.
     const movie = { key: 'x:tv:movie:3', src: 'tv', kind: 'movie' as const, normName: 'news of the world', added: 1 };
@@ -72,14 +72,14 @@ describe('the bundled query worker', () => {
     expect((await client.call('profile'))!.doc).toMatchObject({ favouriteLists: [{ id: 'l1', name: 'Films', keys: ['x:tv:movie:3'] }] });
     expect((await client.call('search', { query: 'news' })).hits.map((h) => h.favourite)).toEqual([true, false]);
     // A changed channel (step 36a): renamed (trimmed), then numbered; a number another has moves; the switch.
-    const channel = { key: 'x:tv:live:1', src: 'tv', kind: 'live' as const, normName: 'sky news hd', added: 2 };
-    expect(await client.call('editProfile', { kind: 'channel', change: { op: 'rename', item: channel, name: ' Sky ' } })).toBe(true);
+    const channel = { key: 'x:tv:live:1', src: 'tv', kind: 'live' as const, normName: 'ski news hd', added: 2 };
+    expect(await client.call('editProfile', { kind: 'channel', change: { op: 'rename', item: channel, name: ' Ski ' } })).toBe(true);
     expect(await client.call('editProfile', { kind: 'channel', change: { op: 'number', item: channel, number: 7 } })).toBe(true);
     expect(await client.call('editProfile', { kind: 'channel', change: { op: 'number', item: { ...channel, key: 'x:tv:live:2' }, number: 7 } })).toBe(true);
     expect(await client.call('editProfile', { kind: 'cleanNames', on: true })).toBe(true);
     expect((await client.call('profile'))!.doc).toMatchObject({
       channelEdits: [
-        { key: 'x:tv:live:1', name: 'Sky', missingSince: null },
+        { key: 'x:tv:live:1', name: 'Ski', missingSince: null },
         { key: 'x:tv:live:2', number: 7 },
       ],
       cleanNames: true,
@@ -89,8 +89,8 @@ describe('the bundled query worker', () => {
     // The worker shows them at once (step 36a2): the names and numbers served, the new name searched,
     // the number found; a hidden channel out of its chunk, with its place in its category.
     const shown = async (catIdx: number): Promise<string[]> => (await client.call('chunk', { src: 'tv', kind: 'live', catIdx, chunk: 0 })).map((i) => `${i.name}/${i.chno}`);
-    expect([await shown(0), await shown(1)]).toEqual([['Sky/null'], ['Sky News HD/7']]);
-    expect((await client.call('items', { refs: (await client.call('search', { query: 'sky' })).hits })).map((i) => i?.key)).toEqual(['x:tv:live:1', 'x:tv:live:2']);
+    expect([await shown(0), await shown(1)]).toEqual([['Ski/null'], ['Ski News HD/7']]);
+    expect((await client.call('items', { refs: (await client.call('search', { query: 'ski' })).hits })).map((i) => i?.key)).toEqual(['x:tv:live:1', 'x:tv:live:2']);
     expect(await client.call('numbered', { number: 7, sources: ['tv'] })).toMatchObject({ catIdx: 1, slot: 0, item: { key: 'x:tv:live:2', chno: 7 }, hidden: false });
     expect(await client.call('editProfile', { kind: 'channel', change: { op: 'hide', item: { ...channel, key: 'x:tv:live:2' } } })).toBe(true);
     expect((await client.call('categories', { src: 'tv', kind: 'live' })).map((c) => c.hidden)).toEqual([undefined, [0]]);

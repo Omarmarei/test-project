@@ -160,8 +160,8 @@ export function measureShaping(width: (text: string) => number): ShapingAnswer {
 export const BIDI_LINES = {
   plain: 'Lablo 1',
   isolated: isolateText('Lablo 1', 'rtl'),
-  trailing: `${isolateText('MBC 1', 'rtl')} · 240 ${ARABIC_WORD}`,
-  trailingControl: `MBC 1 · 240 ${ARABIC_WORD}`,
+  trailing: `${isolateText('LBO 1', 'rtl')} · 240 ${ARABIC_WORD}`,
+  trailingControl: `LBO 1 · 240 ${ARABIC_WORD}`,
   leading: `${isolateText('1 Lablo', 'rtl')} ${ARABIC_WORD}`,
   leadingControl: `1 Lablo ${ARABIC_WORD}`,
 } as const;
@@ -176,7 +176,7 @@ export interface BidiAnswer {
   /** `Lablo 1`, and the same as `isolateText` gives it: equal when the isolation draws nothing. */
   readonly plain: number;
   readonly isolated: number;
-  /** `MBC 1 · 240 قناة`: the name and the count, isolated and not (the control). */
+  /** `LBO 1 · 240 قناة`: the name and the count, isolated and not (the control). */
   readonly trailing: BidiPair;
   readonly trailingControl: BidiPair;
   /** `1 Lablo قناة`: the digit and the name, isolated and not. */
@@ -224,8 +224,8 @@ export function measureBidi(box: HTMLElement, width: (text: string) => number): 
   return {
     plain: width(BIDI_LINES.plain),
     isolated: width(BIDI_LINES.isolated),
-    trailing: pair(BIDI_LINES.trailing, 'MBC', '240'),
-    trailingControl: pair(BIDI_LINES.trailingControl, 'MBC', '240'),
+    trailing: pair(BIDI_LINES.trailing, 'LBO', '240'),
+    trailingControl: pair(BIDI_LINES.trailingControl, 'LBO', '240'),
     leading: pair(BIDI_LINES.leading, '1', 'Lablo'),
     leadingControl: pair(BIDI_LINES.leadingControl, '1', 'Lablo'),
   };

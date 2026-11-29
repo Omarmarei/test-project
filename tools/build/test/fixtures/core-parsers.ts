@@ -55,7 +55,7 @@ export function run(): string {
   out.push(String(decodeBase64Utf8('2YbYtNix2Kk=')));
 
   const builder = new SearchIndexBuilder('tv', 'live', 3);
-  ['Sky News', 'قناة الأخبار', 'News 24', 'Renews'].forEach((name, i) => {
+  ['Ski News', 'قناة الأخبار', 'News 24', 'Renews'].forEach((name, i) => {
     if (i % 2 === 0) builder.beginChunk(i, 0);
     builder.add(`x:tv:live:${i}`, normalizeName(name));
   });

@@ -10,7 +10,7 @@ describe('hash53', () => {
     expect(hash53Base36('a')).toBe('2anprqldv96');
     expect(hash53Base36('b')).toBe('18chrnwmejl');
     expect(hash53Base36('ab')).toBe('s4jcso2wfd');
-    expect(hash53Base36('قناه الجزيره')).toBe(hash53Base36('قناه الجزيره'));
+    expect(hash53Base36('قناه الواحه')).toBe(hash53Base36('قناه الواحه'));
   });
 
   it('returns safe integers below 2^53', () => {
@@ -87,24 +87,24 @@ describe('xtreamKey', () => {
 describe('M3U keys', () => {
   it('are pinned for a tvg-id entry and a name+group entry', () => {
     // Golden values: if these change, every stored M3U favourite is orphaned (ADR-009).
-    expect(m3uKeyHash({ tvgId: 'bbc1.uk', normName: 'bbc one', normGroup: 'uk' })).toBe('1dp8o63arjt');
-    expect(m3uKeyHash({ tvgId: null, normName: 'bbc one', normGroup: 'uk' })).toBe('1hl9g6qycux');
+    expect(m3uKeyHash({ tvgId: 'orb1.uk', normName: 'orb one', normGroup: 'uk' })).toBe('lp4u3la9h6');
+    expect(m3uKeyHash({ tvgId: null, normName: 'orb one', normGroup: 'uk' })).toBe('2cze7i7h5rq');
     const keys = new M3uKeyAllocator('s1');
-    const fields = { tvgId: null, normName: normalizeName('قناة الجزيرة'), normGroup: normalizeName('AR | أخبار') };
+    const fields = { tvgId: null, normName: normalizeName('قناة الواحة'), normGroup: normalizeName('AR | أخبار') };
     expect(keys.next(fields)).toBe(`m:s1:${m3uKeyHash(fields)}:0`);
     expect(keys.next(fields)).toBe(`m:s1:${m3uKeyHash(fields)}:1`);
   });
 
   it('ignore tvg-id case and surrounding spaces, and the group when a tvg-id is present', () => {
-    const a = m3uKeyHash({ tvgId: ' BBC1.uk ', normName: 'bbc one', normGroup: 'uk' });
-    expect(a).toBe(m3uKeyHash({ tvgId: 'bbc1.uk', normName: 'bbc one', normGroup: 'news' }));
+    const a = m3uKeyHash({ tvgId: ' ORB1.uk ', normName: 'orb one', normGroup: 'uk' });
+    expect(a).toBe(m3uKeyHash({ tvgId: 'orb1.uk', normName: 'orb one', normGroup: 'news' }));
     // An empty tvg-id is no tvg-id.
-    expect(m3uKeyHash({ tvgId: ' ', normName: 'bbc one', normGroup: 'uk' })).toBe(m3uKeyHash({ tvgId: null, normName: 'bbc one', normGroup: 'uk' }));
+    expect(m3uKeyHash({ tvgId: ' ', normName: 'orb one', normGroup: 'uk' })).toBe(m3uKeyHash({ tvgId: null, normName: 'orb one', normGroup: 'uk' }));
   });
 
   it('keep HD and SD variants that share a tvg-id apart', () => {
-    const hd = m3uKeyHash({ tvgId: 'mbc1.ae', normName: 'mbc 1 hd', normGroup: 'ar' });
-    const sd = m3uKeyHash({ tvgId: 'mbc1.ae', normName: 'mbc 1 sd', normGroup: 'ar' });
+    const hd = m3uKeyHash({ tvgId: 'lbo1.ae', normName: 'lbo 1 hd', normGroup: 'ar' });
+    const sd = m3uKeyHash({ tvgId: 'lbo1.ae', normName: 'lbo 1 sd', normGroup: 'ar' });
     expect(hd).not.toBe(sd);
   });
 

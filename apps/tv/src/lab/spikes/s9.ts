@@ -56,7 +56,7 @@ const bidi: Check = {
       const failures = bidiFailures(answer);
       return Promise.resolve(
         failures.length === 0
-          ? { status: 'pass', value: answer, note: `${ltr(`MBC 1 · 240 ${ARABIC_WORD}`)} and ${ltr(`1 Lablo ${ARABIC_WORD}`)} held together; the isolation is not drawn` }
+          ? { status: 'pass', value: answer, note: `${ltr(`LBO 1 · 240 ${ARABIC_WORD}`)} and ${ltr(`1 Lablo ${ARABIC_WORD}`)} held together; the isolation is not drawn` }
           : { status: 'fail', value: answer, note: failures.join('; ') },
       );
     } finally {

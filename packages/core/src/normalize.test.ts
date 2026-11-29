@@ -20,7 +20,7 @@ describe('normalizeName golden', () => {
     ['آمال', 'امال'],
     [`ٱلله`, 'الله'],
     ['رِياضة', 'رياضه'],
-    ['قناة الجزيرة', 'قناه الجزيره'],
+    ['قناة الواحة', 'قناه الواحه'],
     ['موسيقى', 'موسيقي'],
     ['اقتـصاد', 'اقتصاد'],
     [`مُ${SHADDA}حَ${SUKUN}مد${TATWEEL}${TATWEEL}`, 'محمد'],
@@ -44,16 +44,16 @@ describe('normalizeName golden', () => {
     ['Þór', 'thor'],
     ['İstanbul', 'istanbul'],
     // Compatibility forms.
-    ['beIN Sports 1 ᴴᴰ', 'bein sports 1 hd'],
+    ['Falcon Sports 1 ᴴᴰ', 'falcon sports 1 hd'],
     ['ＬＡＢＬＯ ＴＶ', 'lablo tv'],
-    [`${ch(0xd835, 0xdc01, 0xd835, 0xdc01, 0xd835, 0xdc02)}`, 'bbc'], // mathematical bold B B C
+    [`${ch(0xd835, 0xdc0e, 0xd835, 0xdc11, 0xd835, 0xdc01)}`, 'orb'], // mathematical bold O R B
     ['① Channel', '1 channel'],
     ['ﻻ', 'لا'],
     // Punctuation and symbols.
-    ['AR: MBC 1 HD', 'ar mbc 1 hd'],
-    ['|UK| BBC One', 'uk bbc one'],
-    ['Al-Jazeera', 'al jazeera'],
-    ['Canal+ & Co', 'canal+ & co'],
+    ['AR: LBO 1 HD', 'ar lbo 1 hd'],
+    ['|UK| ORB One', 'uk orb one'],
+    ['Al-Sahel', 'al sahel'],
+    ['Summit+ & Co', 'summit+ & co'],
     ["Don't Look Up", 'dont look up'],
     ['S.W.A.T.', 'swat'],
     ['Lablo™ ®', 'lablo'],
@@ -73,23 +73,23 @@ describe('normalizeName golden', () => {
 
 describe('matchName golden', () => {
   it.each([
-    ['AR: MBC 1 HD', 'mbc1'],
-    ['|UK| BBC One FHD', 'bbcone'],
-    ['UK | BBC One', 'bbcone'],
+    ['AR: LBO 1 HD', 'lbo1'],
+    ['|UK| ORB One FHD', 'orbone'],
+    ['UK | ORB One', 'orbone'],
     ['FR - TF1 4K', 'tf1'],
-    ['[AR] Rotana Cinema', 'rotanacinema'],
-    ['(US) CNN', 'cnn'],
+    ['[AR] Cedar Cinema', 'cedarcinema'],
+    ['(US) Pulse', 'pulse'],
     ['KSA: SBC HEVC', 'sbc'],
-    ['VIP | AR: beIN Sports 1 ᴴᴰ', 'beinsports1'],
-    ['MBC 1 (AR)', 'mbc1'],
-    ['MBC 1 [UK]', 'mbc1'],
-    ['MBC 1 |AR|', 'mbc1'],
-    ['MBC1', 'mbc1'],
-    ['Al-Jazeera', 'aljazeera'],
-    ['beIN Sports', 'beinsports'],
-    ['MBC 1', 'mbc1'],
-    ['Canal+ 1080p', 'canal+'],
-    ['قناة الجزيرة HD', 'قناهالجزيره'],
+    ['VIP | AR: Falcon Sports 1 ᴴᴰ', 'falconsports1'],
+    ['LBO 1 (AR)', 'lbo1'],
+    ['LBO 1 [UK]', 'lbo1'],
+    ['LBO 1 |AR|', 'lbo1'],
+    ['LBO1', 'lbo1'],
+    ['Al-Sahel', 'alsahel'],
+    ['Falcon Sports', 'falconsports'],
+    ['LBO 1', 'lbo1'],
+    ['Summit+ 1080p', 'summit+'],
+    ['قناة الواحة HD', 'قناهالواحه'],
     ['AR: HD', 'hd'],
     ['HD', 'hd'],
     ['', ''],
@@ -98,35 +98,35 @@ describe('matchName golden', () => {
   });
 
   it('gives XMLTV display names and decorated playlist names the same form', () => {
-    expect(matchName('AR: MBC Drama FHD')).toBe(matchName('MBC Drama'));
-    expect(matchName('|AR| الجزيرة الوثائقية ᴴᴰ')).toBe(matchName('الجزيرة الوثائقيه'));
+    expect(matchName('AR: LBO Drama FHD')).toBe(matchName('LBO Drama'));
+    expect(matchName('|AR| الواحة الوثائقية ᴴᴰ')).toBe(matchName('الواحة الوثائقيه'));
   });
 });
 
 describe('cleanName golden (step 36a: "Clean channel names")', () => {
   it.each([
-    ['AR: MBC 1 HD', 'MBC 1 HD'],
-    ['|UK| BBC One FHD', 'BBC One FHD'],
-    ['UK | BBC One', 'BBC One'],
+    ['AR: LBO 1 HD', 'LBO 1 HD'],
+    ['|UK| ORB One FHD', 'ORB One FHD'],
+    ['UK | ORB One', 'ORB One'],
     ['FR - TF1 4K', 'TF1 4K'],
-    ['[AR] Rotana Cinema', 'Rotana Cinema'],
-    ['(US) CNN', 'CNN'],
+    ['[AR] Cedar Cinema', 'Cedar Cinema'],
+    ['(US) Pulse', 'Pulse'],
     ['KSA: SBC HEVC', 'SBC HEVC'],
-    ['VIP | AR: beIN Sports 1 ᴴᴰ', 'beIN Sports 1 ᴴᴰ'],
-    ['|AR| الجزيرة الوثائقية ᴴᴰ', 'الجزيرة الوثائقية ᴴᴰ'],
+    ['VIP | AR: Falcon Sports 1 ᴴᴰ', 'Falcon Sports 1 ᴴᴰ'],
+    ['|AR| الواحة الوثائقية ᴴᴰ', 'الواحة الوثائقية ᴴᴰ'],
     ['AR | قناة دبي', 'قناة دبي'],
     // Up to three tags, as `matchName` strips.
     ['AR: UK: FR: DE: Arte', 'DE: Arte'],
     // Trailing tags and quality words stay.
-    ['MBC 1 (AR)', 'MBC 1 (AR)'],
-    ['MBC 1 |AR|', 'MBC 1 |AR|'],
-    ['Canal+ 1080p', 'Canal+ 1080p'],
+    ['LBO 1 (AR)', 'LBO 1 (AR)'],
+    ['LBO 1 |AR|', 'LBO 1 |AR|'],
+    ['Summit+ 1080p', 'Summit+ 1080p'],
     // No tag: as written.
-    ['Al-Jazeera', 'Al-Jazeera'],
-    ['beIN Sports', 'beIN Sports'],
-    ['BBC One', 'BBC One'],
-    ['MBC 1', 'MBC 1'],
-    ['قناة الجزيرة HD', 'قناة الجزيرة HD'],
+    ['Al-Sahel', 'Al-Sahel'],
+    ['Falcon Sports', 'Falcon Sports'],
+    ['ORB One', 'ORB One'],
+    ['LBO 1', 'LBO 1'],
+    ['قناة الواحة HD', 'قناة الواحة HD'],
     // Never emptied: a name that is all tags stays whole.
     ['AR: HD', 'HD'],
     ['AR |', 'AR |'],
@@ -137,7 +137,7 @@ describe('cleanName golden (step 36a: "Clean channel names")', () => {
   });
 
   it('is where matchName starts: the same form from the cleaned name', () => {
-    for (const name of ['AR: MBC 1 HD', 'VIP | AR: beIN Sports 1 ᴴᴰ', '|AR| الجزيرة الوثائقية ᴴᴰ', 'MBC 1 (AR)']) expect(matchName(cleanName(name))).toBe(matchName(name));
+    for (const name of ['AR: LBO 1 HD', 'VIP | AR: Falcon Sports 1 ᴴᴰ', '|AR| الواحة الوثائقية ᴴᴰ', 'LBO 1 (AR)']) expect(matchName(cleanName(name))).toBe(matchName(name));
   });
 });
 

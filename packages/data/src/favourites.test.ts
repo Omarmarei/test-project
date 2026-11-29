@@ -57,10 +57,10 @@ describe('reconcileFavourites', () => {
   });
 
   it('falls back to the tvg-id when no item has the name (an M3U rename)', () => {
-    const f = fav(withEpg(item('tv', 'live', 1, 'MBC 1', 'AR'), 'mbc1.ae'));
-    expect(reconcile([f], [withEpg(item('tv', 'live', 2, 'MBC One', 'AR'), 'MBC1.ae')]).report.rematched).toEqual([{ from: 'x:tv:live:1', to: 'x:tv:live:2' }]);
+    const f = fav(withEpg(item('tv', 'live', 1, 'LBO 1', 'AR'), 'lbo1.ae'));
+    expect(reconcile([f], [withEpg(item('tv', 'live', 2, 'LBO One', 'AR'), 'LBO1.ae')]).report.rematched).toEqual([{ from: 'x:tv:live:1', to: 'x:tv:live:2' }]);
     // HD and SD variants share the tvg-id: the group can't tell them apart either.
-    const variants = [withEpg(item('tv', 'live', 2, 'MBC One HD', 'AR'), 'mbc1.ae'), withEpg(item('tv', 'live', 3, 'MBC One SD', 'AR'), 'mbc1.ae')];
+    const variants = [withEpg(item('tv', 'live', 2, 'LBO One HD', 'AR'), 'lbo1.ae'), withEpg(item('tv', 'live', 3, 'LBO One SD', 'AR'), 'lbo1.ae')];
     expect(reconcile([f], variants).report.rematched).toEqual([]);
     // ...but when only one is in the favourite's group, that one.
     variants[1] = { ...variants[1]!, group: 'Other' };

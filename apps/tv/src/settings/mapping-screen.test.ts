@@ -150,7 +150,7 @@ describe('the picker as drawn (step 24e)', () => {
     empty.mapping.setQuery('  ');
     await flush();
     expect(searchHint(en, empty.mapping)).toBe('Your guides have no channels yet.');
-    empty.mapping.setQuery('bbc');
+    empty.mapping.setQuery('orb');
     await flush();
     expect(searchHint(en, empty.mapping)).toBe('No guide channel has these words.');
     const failed = await draw({ fail: true });

@@ -71,7 +71,7 @@ describe('search segments', () => {
 });
 
 describe('searchSegments ranking', () => {
-  const live = segment('a', 'live', ['MBC Drama HD', 'Sky News', 'News', 'Newsroom 24', 'Renews TV', 'AR: الجزيرة الإخبارية', 'قناة الأخبار']);
+  const live = segment('a', 'live', ['LBO Drama HD', 'Ski News', 'News', 'Newsroom 24', 'Renews TV', 'AR: الواحة الإخبارية', 'قناة الأخبار']);
   const movies = segment('a', 'movie', ['News of the World', 'Bignews Show', 'Golden News']);
   const series = segment('a', 'series', ['News Hour S01E01']);
   const segs = [series, movies, live];
@@ -80,7 +80,7 @@ describe('searchSegments ranking', () => {
     expect(brief(searchSegments(segs, 'NEWS').hits, segs)).toEqual([
       'live:news:exact',
       'live:newsroom 24:start',
-      'live:sky news:word',
+      'live:ski news:word',
       'movie:news of the world:start',
       'movie:golden news:word',
       'series:news hour s01e01:start',
@@ -98,7 +98,7 @@ describe('searchSegments ranking', () => {
     // A favourite that only matches inside a word stays behind every word match.
     expect(brief(searchSegments(segs, 'news', { favourites: favs }).hits, segs)).toEqual([
       'live:newsroom 24:start:fav',
-      'live:sky news:word:fav',
+      'live:ski news:word:fav',
       'live:news:exact',
       'movie:news of the world:start',
       'movie:golden news:word',
@@ -109,14 +109,14 @@ describe('searchSegments ranking', () => {
   });
 
   it('folds Arabic and Latin the way names were folded, and ANDs query words in any order', () => {
-    expect(brief(searchSegments(segs, 'الاخبار').hits, segs)).toEqual(['live:ar الجزيره الاخباريه:word', 'live:قناه الاخبار:word']);
-    expect(brief(searchSegments(segs, 'أخبار').hits, segs)).toEqual(['live:ar الجزيره الاخباريه:substring', 'live:قناه الاخبار:substring']);
-    expect(brief(searchSegments(segs, 'الجزيرة').hits, segs)).toEqual(['live:ar الجزيره الاخباريه:word']);
-    expect(brief(searchSegments(segs, 'drama mbc').hits, segs)).toEqual(['live:mbc drama hd:word']);
-    expect(brief(searchSegments(segs, 'mbc drama').hits, segs)).toEqual(['live:mbc drama hd:start']);
-    expect(brief(searchSegments(segs, 'mbc dram hd').hits, segs)).toEqual(['live:mbc drama hd:word']);
-    expect(brief(searchSegments(segs, 'mbc rama').hits, segs)).toEqual(['live:mbc drama hd:substring']);
-    expect(searchSegments(segs, 'mbc news').hits).toEqual([]);
+    expect(brief(searchSegments(segs, 'الاخبار').hits, segs)).toEqual(['live:ar الواحه الاخباريه:word', 'live:قناه الاخبار:word']);
+    expect(brief(searchSegments(segs, 'أخبار').hits, segs)).toEqual(['live:ar الواحه الاخباريه:substring', 'live:قناه الاخبار:substring']);
+    expect(brief(searchSegments(segs, 'الواحة').hits, segs)).toEqual(['live:ar الواحه الاخباريه:word']);
+    expect(brief(searchSegments(segs, 'drama lbo').hits, segs)).toEqual(['live:lbo drama hd:word']);
+    expect(brief(searchSegments(segs, 'lbo drama').hits, segs)).toEqual(['live:lbo drama hd:start']);
+    expect(brief(searchSegments(segs, 'lbo dram hd').hits, segs)).toEqual(['live:lbo drama hd:word']);
+    expect(brief(searchSegments(segs, 'lbo rama').hits, segs)).toEqual(['live:lbo drama hd:substring']);
+    expect(searchSegments(segs, 'lbo news').hits).toEqual([]);
   });
 
   it('returns nothing for a query with nothing searchable', () => {
@@ -152,7 +152,7 @@ describe('searchSegments ranking', () => {
 });
 
 describe('searchSegments with other names (step 36a2: the names the user gave channels)', () => {
-  const live = segment('a', 'live', ['MBC Drama HD', 'Sky News', 'Al Jazeera', 'Newsroom 24']);
+  const live = segment('a', 'live', ['LBO Drama HD', 'Ski News', 'Al Sahel', 'Newsroom 24']);
   const movies = segment('a', 'movie', ['News of the World']);
   const segs = [live, movies];
   const other = (index: number, name: string) => ({ index, normName: normalizeName(name) });
@@ -172,28 +172,28 @@ describe('searchSegments with other names (step 36a2: the names the user gave ch
 
   it("finds an item by its other name, in that name's class, before its segment's own names of the class", () => {
     const result = find('NEWS');
-    expect(brief(result.hits, segs)).toEqual(['live:newsroom 24:start', 'live:al jazeera:word', 'live:sky news:word', 'movie:news of the world:start']);
+    expect(brief(result.hits, segs)).toEqual(['live:newsroom 24:start', 'live:al sahel:word', 'live:ski news:word', 'movie:news of the world:start']);
     expect(result.total).toBe(4);
     // Where the item is stored, as its own name's hit would say.
     expect(result.hits[1]).toEqual({ src: 'a', kind: 'live', gen: 1, index: 2, catIdx: 0, chunk: 0, slot: 2, match: 'word', favourite: false });
-    expect(brief(find('my news').hits, segs)).toEqual(['live:al jazeera:exact']);
-    expect(brief(find('news my').hits, segs)).toEqual(['live:al jazeera:word']);
+    expect(brief(find('my news').hits, segs)).toEqual(['live:al sahel:exact']);
+    expect(brief(find('news my').hits, segs)).toEqual(['live:al sahel:word']);
   });
 
   it('finds an item found by both names once, by its other name; by its own name when only that one matches', () => {
     const both = find('drama');
-    expect(brief(both.hits, segs)).toEqual(['live:mbc drama hd:exact']);
+    expect(brief(both.hits, segs)).toEqual(['live:lbo drama hd:exact']);
     expect(both.total).toBe(1);
-    expect(brief(find('mbc').hits, segs)).toEqual(['live:mbc drama hd:start']);
-    expect(brief(find('jazeera').hits, segs)).toEqual(['live:al jazeera:word']);
+    expect(brief(find('lbo').hits, segs)).toEqual(['live:lbo drama hd:start']);
+    expect(brief(find('sahel').hits, segs)).toEqual(['live:al sahel:word']);
     // Without the other names, the same items rank by their own.
-    expect(brief(searchSegments(segs, 'drama').hits, segs)).toEqual(['live:mbc drama hd:word']);
+    expect(brief(searchSegments(segs, 'drama').hits, segs)).toEqual(['live:lbo drama hd:word']);
     expect(searchSegments(segs, 'my news').hits).toEqual([]);
   });
 
   it("boosts a favourite found by its other name, and leaves out a kind not asked for", () => {
     const favs = favouriteMarks(segs, ['x:a:k:2']);
-    expect(brief(find('news', { favourites: favs }).hits, segs)).toEqual(['live:al jazeera:word:fav', 'live:newsroom 24:start', 'live:sky news:word', 'movie:news of the world:start']);
+    expect(brief(find('news', { favourites: favs }).hits, segs)).toEqual(['live:al sahel:word:fav', 'live:newsroom 24:start', 'live:ski news:word', 'movie:news of the world:start']);
     expect(brief(find('news', { kinds: ['movie'] }).hits, segs)).toEqual(['movie:news of the world:start']);
     expect(find('drama', { kinds: ['movie'] })).toEqual({ query: 'drama', hits: [], total: 0 });
   });
@@ -210,7 +210,7 @@ describe('searchSegments with other names (step 36a2: the names the user gave ch
 });
 
 describe('searchSegments with items never found (step 38: what parental control locks)', () => {
-  const live = segment('a', 'live', ['MBC Drama HD', 'Sky News', 'Al Jazeera', 'Newsroom 24']);
+  const live = segment('a', 'live', ['LBO Drama HD', 'Ski News', 'Al Sahel', 'Newsroom 24']);
   const movies = segment('a', 'movie', ['News of the World', 'Late News']);
   const segs = [live, movies];
   const other = (index: number, name: string) => ({ index, normName: normalizeName(name) });
@@ -221,7 +221,7 @@ describe('searchSegments with items never found (step 38: what parental control 
     expect(brief(result.hits, segs)).toEqual(['movie:news of the world:start', 'movie:late news:word']);
     expect(result.total).toBe(2);
     const second = searchSegments(segs, 'news', { hide: [null, (i: number) => i === 0] });
-    expect(brief(second.hits, segs)).toEqual(['live:newsroom 24:start', 'live:sky news:word', 'movie:late news:word']);
+    expect(brief(second.hits, segs)).toEqual(['live:newsroom 24:start', 'live:ski news:word', 'movie:late news:word']);
     expect(second.total).toBe(3);
     // Every hit when nothing is hidden.
     expect(searchSegments(segs, 'news', { hide: [null, null] }).total).toBe(4);
@@ -230,12 +230,12 @@ describe('searchSegments with items never found (step 38: what parental control 
   it('leaves out an item found by its other name too', () => {
     const aliases = [searchAliases([other(2, 'My News')]), null];
     expect(searchSegments(segs, 'my news', { aliases, hide: [(i: number) => i === 2, null] })).toEqual({ query: 'my news', hits: [], total: 0 });
-    expect(brief(searchSegments(segs, 'my news', { aliases }).hits, segs)).toEqual(['live:al jazeera:exact']);
+    expect(brief(searchSegments(segs, 'my news', { aliases }).hits, segs)).toEqual(['live:al sahel:exact']);
   });
 
   it('asks only about the items a query finds', () => {
     const asked: number[] = [];
-    searchSegments(segs, 'sky', { hide: [(i: number) => (asked.push(i), false), null] });
+    searchSegments(segs, 'ski', { hide: [(i: number) => (asked.push(i), false), null] });
     expect(asked).toEqual([1]);
   });
 });
@@ -339,7 +339,7 @@ describe('searchSegments against a naive oracle', () => {
 
 const WORDS = [
   ['Last', 'Night', 'City', 'Shadow', 'River', 'Golden', 'Silent', 'Broken', 'Hidden', 'Summer', 'Storm', 'Island', 'Secret', 'Kingdom', 'Heart', 'Fire'],
-  ['الليل', 'المدينة', 'الظل', 'النهر', 'الذهبي', 'الصامت', 'الخفي', 'الصيف', 'الشتاء', 'العاصفة', 'الجزيرة', 'السر', 'المملكة', 'القلب', 'النار', 'الأخير'],
+  ['الليل', 'المدينة', 'الظل', 'النهر', 'الذهبي', 'الصامت', 'الخفي', 'الصيف', 'الشتاء', 'العاصفة', 'الواحة', 'السر', 'المملكة', 'القلب', 'النار', 'الأخير'],
   ['Nuit', 'Ville', 'Ombre', 'Rivière', 'Doré', 'Été', 'Hiver', 'Tempête', 'Île', 'Royaume', 'Cœur', 'Feu'],
   ['Noche', 'Ciudad', 'Sombra', 'Río', 'Dorado', 'Verano', 'Invierno', 'Tormenta', 'Isla', 'Reino', 'Corazón', 'Fuego'],
 ];
@@ -379,7 +379,7 @@ describe('search at 200k items', () => {
     expect(segs.reduce((n, s) => n + s.count, 0)).toBe(200_000);
     const favs = favouriteMarks(segs, Array.from({ length: 500 }, (_, i) => `x:big:movie:${i * 97}`));
     const times: Record<string, number> = {};
-    for (const q of ['a', 'e', 'ال', 'ni', 'st', 'sto', 'golden', 'الجزيرة', 'cœur', 'storm 4', 'river night', 'zzz', 'ri']) {
+    for (const q of ['a', 'e', 'ال', 'ni', 'st', 'sto', 'golden', 'الواحة', 'cœur', 'storm 4', 'river night', 'zzz', 'ri']) {
       let result = searchSegments(segs, q, { favourites: favs });
       times[q] = bestOf(3, () => {
         result = searchSegments(segs, q, { favourites: favs });

@@ -13,7 +13,7 @@ describe('firstStrongDirection', () => {
     ['قناة لابلو', 'rtl'],
     ['1 Lablo', 'ltr'],
     ['24 قناة', 'rtl'],
-    ['(HD) MBC', 'ltr'],
+    ['(HD) LBO', 'ltr'],
     ['שלום', 'rtl'],
     ['Привет', 'ltr'],
     ['Ελλάδα', 'ltr'],
@@ -71,7 +71,7 @@ describe('firstStrongDirection', () => {
 
 describe('isolateText', () => {
   it('wraps FSI…PDI in the text’s own mark, then the sentence’s', () => {
-    expect(isolateText('MBC 1', 'rtl')).toBe(`${RLM}${LRM}${FSI}MBC 1${PDI}${LRM}${RLM}`);
+    expect(isolateText('LBO 1', 'rtl')).toBe(`${RLM}${LRM}${FSI}LBO 1${PDI}${LRM}${RLM}`);
     expect(isolateText('قناة 1', 'ltr')).toBe(`${LRM}${RLM}${FSI}قناة 1${PDI}${RLM}${LRM}`);
     expect(isolateText('قناة', 'rtl')).toBe(`${RLM}${RLM}${FSI}قناة${PDI}${RLM}${RLM}`);
     // No letter: left to right, as FSI decides.

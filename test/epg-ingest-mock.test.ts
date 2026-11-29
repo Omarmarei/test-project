@@ -2,12 +2,12 @@
 // mock provider over a real socket, with the real fetch transport. The mock imports nothing from
 // core or data, so its programme schedule is an independent oracle. "Done when": a refresh of the
 // mock stores exactly the mock's schedule, and now/next comes back from the store (the crash case
-// is in packages/data/src/epg-ingest.test.ts).
+// is in packages/data/src/epg-ingest.test.ts). Step 68f: the guide scan reads the days the tier stores.
 
-import type { CatalogItem, EpgBucket } from '@lablo/core';
+import type { CatalogItem, DeviceTier, EpgBucket, GuideMatch } from '@lablo/core';
 import { epgProgrammes } from '@lablo/core';
 import type { ByteTransport, EpgRefreshJob } from '@lablo/data';
-import { QueryService, STORE, epgGuides, fetchTransport, getEpgMeta, getSources, openDatabase, runEpgRefresh, runIngest } from '@lablo/data';
+import { ExtrasService, QueryService, SCAN_SHIFT_MARGIN, STORE, epgGuides, fetchTransport, getEpgMeta, getSources, openDatabase, runEpgRefresh, runIngest } from '@lablo/data';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadCatalog, loadServerFixture } from '../apps/mock-provider/src/config';
 import { epgWindow as mockWindow, programmes } from '../apps/mock-provider/src/epg';
@@ -45,13 +45,13 @@ function transport(fault?: string): ByteTransport {
   return { get: (url, request) => inner.get(fault === undefined ? url : `${url}&mock_fault=${encodeURIComponent(fault)}`, request) };
 }
 
-/** The mock's own schedule per XMLTV id, cut to [from, to). */
-function oracle(from = -Infinity, to = Infinity): Map<string, string[]> {
+/** The mock's own schedule per XMLTV id, cut to [from, to), with the guide reaching `futureDays` ahead. */
+function oracle(from = -Infinity, to = Infinity, futureDays = fixture.server.epgFutureDays): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const c of catalog.live) {
     const id = c.xmltvId ?? c.epgId;
     if (id === null || out.has(id)) continue;
-    const w = mockWindow(c, NOW, fixture.server.epgFutureDays);
+    const w = mockWindow(c, NOW, futureDays);
     const list = programmes(c, w.from, w.to).filter((p) => p.stop > from && p.start < to);
     out.set(
       id,
@@ -150,5 +150,61 @@ describe('EPG refresh of the mock provider through the data layer', () => {
     const r = await refresh({ guides, tier: 'full', languages: ['ar', 'en'] }, fault);
     expect(r.outcomes[0]!.result).toMatchObject({ status: 'committed', summary: { matched: 11 } });
     expect(await storedSchedule('xt:xmltv')).toEqual(oracle());
+  });
+});
+
+describe('the guide scan reads the days the tier stores (RELAY step 68f: low-memory TVs scan fewer days)', () => {
+  /** The mock's guide reaches further than either tier keeps. */
+  const FUTURE = 9;
+  const TEXT = 'Clock and Tone';
+  beforeEach(() => {
+    app.mockState.fixture = { ...fixture, server: { ...fixture.server, epgFutureDays: FUTURE } };
+  });
+  afterEach(() => {
+    app.mockState.fixture = fixture;
+  });
+
+  /** The scan's matches for `TEXT` in the panel's guide refreshed at `tier`, as "channel start-end title". */
+  async function scanAt(tier: DeviceTier): Promise<string[]> {
+    await runIngest({ src: 'pl', source: { type: 'm3u', url: `${base}/get.php?username=${U}&password=${P}&type=m3u_plus` } }, { db, transport: transport(), now: () => NOW });
+    const guides = epgGuides([{ src: 'pl', type: 'm3u' }], await getSources(db));
+    const r = await refresh({ guides, tier, languages: ['ar', 'en'] });
+    expect(r.outcomes[0]!.result).toMatchObject({ status: 'committed' });
+    const scan = await new ExtrasService({ openDb: async () => db }).scan({ texts: [TEXT], at: NOW });
+    const found = scan.texts[0]!.guides;
+    expect(found.map((g) => [g.epgSrc, g.capped])).toEqual([['pl:tvg0', false]]);
+    return found[0]!.matches.map((m: GuideMatch) => `${m.channel} ${m.start}-${m.end} ${m.title}`);
+  }
+
+  /** The mock's own programmes titled `TEXT` that the scan wants (not ended by its margin) and starting within `days`. */
+  function expected(days: number): string[] {
+    const from = NOW / MINUTE - SCAN_SHIFT_MARGIN;
+    const rows: { start: number; line: string }[] = [];
+    for (const [id, list] of oracle(-Infinity, NOW + days * DAY, FUTURE)) {
+      for (const row of list) {
+        const [span, ...rest] = row.split(' ');
+        const [start, end] = span!.split('-').map(Number);
+        const title = rest.join(' ').split(' | ')[0]!;
+        if (end! > from && title.startsWith(`${TEXT} `)) rows.push({ start: start!, line: `${id} ${start}-${end} ${title}` });
+      }
+    }
+    return rows.sort((a, b) => a.start - b.start || (a.line < b.line ? -1 : a.line > b.line ? 1 : 0)).map((r) => r.line);
+  }
+
+  /** The latest start among `lines`, in days after now. */
+  const reach = (lines: string[]): number => Math.max(...lines.map((l) => Number(l.split(' ')[1]!.split('-')[0]))) / (DAY / MINUTE) - NOW / DAY;
+
+  it('reaches 3 days ahead on a low-tier TV', async () => {
+    const found = await scanAt('low');
+    expect(found).toEqual(expected(3));
+    expect(reach(found)).toBeGreaterThan(2.9);
+    expect(reach(found)).toBeLessThan(3);
+  });
+
+  it('reaches 7 days ahead on a full-tier TV', async () => {
+    const found = await scanAt('full');
+    expect(found).toEqual(expected(7));
+    expect(reach(found)).toBeGreaterThan(6.9);
+    expect(reach(found)).toBeLessThan(7);
   });
 });

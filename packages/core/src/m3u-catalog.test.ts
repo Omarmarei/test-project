@@ -33,11 +33,11 @@ describe('M3uCatalogParser golden', () => {
   const longName = `Very ${'long '.repeat(80)}name`;
   const text = [
     '#EXTM3U url-tvg="http://epg.test/guide.xml.gz"',
-    '#EXTINF:-1 tvg-id="mbc1.ae" tvg-name="MBC 1" tvg-logo="http://img.test/mbc1.png" group-title="AR | عام" tvg-chno="7" tvg-shift="+2" catchup="xc" catchup-days="5",AR: MBC 1 HD',
+    '#EXTINF:-1 tvg-id="lbo1.ae" tvg-name="LBO 1" tvg-logo="http://img.test/lbo1.png" group-title="AR | عام" tvg-chno="7" tvg-shift="+2" catchup="xc" catchup-days="5",AR: LBO 1 HD',
     'http://p.test/live/u/p/1.ts',
-    '#EXTINF:-1 tvg-id="mbc1.ae" group-title="AR | عام",AR: MBC 1 SD',
+    '#EXTINF:-1 tvg-id="lbo1.ae" group-title="AR | عام",AR: LBO 1 SD',
     'http://p.test/live/u/p/2.ts',
-    '#EXTINF:-1 tvg-id="MBC1.ae" group-title="AR | Backup",AR: MBC 1 HD',
+    '#EXTINF:-1 tvg-id="LBO1.ae" group-title="AR | Backup",AR: LBO 1 HD',
     'http://p.test/live/u/p/3.ts',
     '#EXTGRP:أخبار',
     '#EXTINF:-1,قناةُ الأخبار ١',
@@ -90,7 +90,7 @@ describe('M3uCatalogParser golden', () => {
 
   it('classifies, names and normalizes', () => {
     expect(items.map((i) => i.kind)).toEqual(['live', 'live', 'live', 'live', 'live', 'movie', 'movie', 'series', 'live', 'live', 'live', 'live', 'live', 'live', 'live']);
-    expect(byUrl(1)).toMatchObject({ name: 'AR: MBC 1 HD', normName: 'ar mbc 1 hd', matchName: 'mbc1', tvgName: 'MBC 1', chno: 7, tvgShift: 2, epgId: 'mbc1.ae' });
+    expect(byUrl(1)).toMatchObject({ name: 'AR: LBO 1 HD', normName: 'ar lbo 1 hd', matchName: 'lbo1', tvgName: 'LBO 1', chno: 7, tvgShift: 2, epgId: 'lbo1.ae' });
     expect(byUrl(4)).toMatchObject({ group: 'أخبار', normName: 'قناه الاخبار 1' });
     expect(byUrl(6)).toMatchObject({ kind: 'movie', logo: null, matchName: null });
     expect(byUrl(10)).toMatchObject({ name: 'Name From Attribute', tvgName: null });

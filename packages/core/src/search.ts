@@ -25,7 +25,7 @@
  * Results are capped (200 by default); `total` counts every match. An item with another name is
  * found once: by that name when it matches, else by its own.
  *
- * Query words are ANDed: `mbc drama` finds `drama mbc 1`. The query goes through
+ * Query words are ANDed: `lbo drama` finds `drama lbo 1`. The query goes through
  * `normalizeName`, the same folding the names went through (Arabic letter forms, diacritics,
  * Arabic-Indic digits, accents, case).
  *

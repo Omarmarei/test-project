@@ -106,7 +106,7 @@ describe("S9's bidi probe", () => {
     expect(stripIsolates(BIDI_LINES.leading)).toBe(BIDI_LINES.leadingControl);
     expect(BIDI_LINES.trailing).not.toBe(BIDI_LINES.trailingControl);
     expect(BIDI_LINES.leading).not.toBe(BIDI_LINES.leadingControl);
-    expect(BIDI_LINES.trailingControl).toBe('MBC 1 · 240 قناة');
+    expect(BIDI_LINES.trailingControl).toBe('LBO 1 · 240 قناة');
     expect(BIDI_LINES.leadingControl).toBe('1 Lablo قناة');
   });
 

@@ -210,13 +210,13 @@ describe("a guide's declared channels (step 24d)", () => {
   it('searches the id and every display name, normalized, and shows the name for the UI languages', () => {
     expect(
       epgDeclared([
-        { id: 'BBCOne.uk', name: 'BBC One', names: ['BBC One', 'Ãrte Ünïcode', 'قناة الجزيرة'] },
+        { id: 'ORBOne.uk', name: 'ORB One', names: ['ORB One', 'Ãrte Ünïcode', 'قناة الواحة'] },
         { id: 'only.id', name: 'only.id', names: [] },
       ]),
     ).toEqual({
-      ids: ['BBCOne.uk', 'only.id'],
-      names: ['BBC One', 'only.id'],
-      search: [`bbconeuk${SEP}bbc one${SEP}arte unicode${SEP}قناه الجزيره`, 'onlyid'],
+      ids: ['ORBOne.uk', 'only.id'],
+      names: ['ORB One', 'only.id'],
+      search: [`orboneuk${SEP}orb one${SEP}arte unicode${SEP}قناه الواحه`, 'onlyid'],
     });
     expect(epgDeclared([])).toEqual({ ids: [], names: [], search: [] });
   });

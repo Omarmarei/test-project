@@ -30,7 +30,7 @@ export interface BigCatalogOptions {
 /** Every `NO_GUIDE_EVERY`th channel has no guide id: its row says so. */
 export const NO_GUIDE_EVERY = 10;
 
-const GROUPS = ['EN | News', 'AR | أخبار', 'Sports HD', 'AR | MBC Group HD', 'FR | Cinéma', 'Kids | أطفال', 'ES | Deportes', 'Documentary 4K'] as const;
+const GROUPS = ['EN | News', 'AR | أخبار', 'Sports HD', 'AR | LBO Group HD', 'FR | Cinéma', 'Kids | أطفال', 'ES | Deportes', 'Documentary 4K'] as const;
 const NAMES = ['Lablo Test {n} HD', 'قناة الاختبار {n}', 'Test Channel {n} FHD', 'Lablo Radio {n}', 'Chaîne Test {n}'] as const;
 
 function fill(pattern: string, n: number): string {
@@ -126,7 +126,7 @@ const GUIDE_SLOTS = 4;
  */
 export const DENSE_MINUTES = [30, 15, 45, 60, 20, 90, 30, 50, 70, 25] as const;
 /** Titles of a dense guide: short ones, and long ones the cells cut. */
-const DENSE_TITLES = [...TITLES, 'Documentary Hour: The Deserts of Arabia, Part 2', 'الدوري السعودي: الهلال ضد النصر - البث المباشر', 'Late Night Talk with Special Guests'] as const;
+const DENSE_TITLES = [...TITLES, 'Documentary Hour: The Deserts of Arabia, Part 2', 'دوري الصحراء: الصقر ضد النسر - البث المباشر', 'Late Night Talk with Special Guests'] as const;
 
 /** The days a dense guide covers either side of `now`. */
 export interface DenseGuide {

@@ -59,11 +59,11 @@ const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 const NOW = Date.UTC(2026, 10, 2, 12);
 const GUIDE_URL = 'http://p.test/guide.xml';
 
-/** An M3U playlist: `news` channels named "Sky News n", the rest "Channel n". */
+/** An M3U playlist: `news` channels named "Ski News n", the rest "Channel n". */
 function playlist(count: number, newsEvery = 4, guide = false): string {
   const lines = [guide ? `#EXTM3U url-tvg="${GUIDE_URL}"` : '#EXTM3U'];
   for (let i = 1; i <= count; i++) {
-    const name = i % newsEvery === 0 ? `Sky News ${i}` : `Channel ${i}`;
+    const name = i % newsEvery === 0 ? `Ski News ${i}` : `Channel ${i}`;
     lines.push(`#EXTINF:-1 tvg-id="ch${i}" group-title="Group ${i % 3}",${name}`, `http://p.test/live/${i}.ts`);
   }
   return `${lines.join('\n')}\n`;
@@ -377,10 +377,10 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     expect(s.engine.refreshing).toBe(false);
 
     expect(await s.engine.summary()).toEqual({ sources: 1, items: 1200, stale: 0 });
-    const found = await s.engine.search('sky news');
+    const found = await s.engine.search('ski news');
     expect(found.total).toBe(300);
     expect(found.names).toHaveLength(3);
-    for (const name of found.names) expect(name).toMatch(/^Sky News \d+$/);
+    for (const name of found.names) expect(name).toMatch(/^Ski News \d+$/);
 
     // The next refresh gets a 304 and reports `unchanged`; the catalog stays.
     const again = await s.engine.refresh(job());
@@ -393,14 +393,14 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     const s = setup(() => ({ body: playlist(40) }));
     await s.engine.start();
     await s.engine.refresh(job());
-    const result = await s.engine.find({ query: 'sky news', sources: ['debug'], limit: 5 });
+    const result = await s.engine.find({ query: 'ski news', sources: ['debug'], limit: 5 });
     expect(result.total).toBe(10);
     expect(result.hits).toHaveLength(5);
     const items = await s.engine.items(result.hits.map((h) => ({ src: h.src, kind: h.kind, gen: h.gen, catIdx: h.catIdx, chunk: h.chunk, slot: h.slot })));
     expect(items).toHaveLength(5);
-    for (const found of items) expect(found!.name).toMatch(/^Sky News \d+$/);
+    for (const found of items) expect(found!.name).toMatch(/^Ski News \d+$/);
     // A source not asked lists nothing.
-    expect((await s.engine.find({ query: 'sky news', sources: ['other'] })).total).toBe(0);
+    expect((await s.engine.find({ query: 'ski news', sources: ['other'] })).total).toBe(0);
     // Cancelled: rejected, never answered.
     const cancel = new CancelSource();
     const running = s.engine.find({ query: 'channel' }, cancel.token);
@@ -634,7 +634,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
       offset: 0,
       rows: [
         { key: seven!.key, name: 'Channel 7', src: 'debug', category: 'Group 1' },
-        { name: 'Sky News 8', src: 'debug', category: 'Group 2' },
+        { name: 'Ski News 8', src: 'debug', category: 'Group 2' },
       ],
     });
 
