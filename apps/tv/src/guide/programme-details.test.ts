@@ -172,7 +172,7 @@ describe('the programme details (RELAY step 24a)', () => {
     expect(t.map).toHaveBeenCalledWith(target(600));
     expect([top, shown]).toEqual(['guide', null]);
     expect(t.watch).not.toHaveBeenCalled();
-    // A dialog with no `map` closes on it all the same.
+    // A dialog with no `map` has no "Guide channel" (step 68d2): its second button is "Close".
     const nav = createNavigator({ root: { id: 'guide', zones: [{ kind: 'list', id: 'grid', axis: 'vertical', count: 1 }] }, rootBack: 'exit-dialog', exit: () => undefined, exitDialog: () => undefined, now: () => 0 });
     const watch = vi.fn();
     const bare = createDetails({ nav, engine: { programme: () => Promise.resolve(null) }, watch });
@@ -369,6 +369,63 @@ describe('"Remind me" in the details (RELAY step 68b1)', () => {
   });
 });
 
+describe('the details over "My teams" (RELAY step 68d2)', () => {
+  /** A programme on air; `archive`: its archive holds it from its start. */
+  const onAir = (start: number, archive: boolean): DetailsTarget => ({ ...target(start), onAir: true, archive });
+  const follow = () => createNavigator({ root: { id: 'follow', zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: 3 }] }, rootBack: 'exit-dialog', exit: () => undefined, exitDialog: () => undefined, now: () => 0 });
+
+  it('has no "Guide channel" without a `map`, and "Watch live" then "Start over" on air', () => {
+    expect(detailsActions(false, false, false)).toEqual(['watch', 'close']);
+    expect(detailsActions(false, true, false)).toEqual(['remind', 'watch', 'close']);
+    expect(detailsActions(true, false, false)).toEqual(['archive', 'watch', 'close']);
+    expect(detailsActions(true, false, true, true)).toEqual(['live', 'startOver', 'close']);
+    expect(detailsActions(true, true, false, true)).toEqual(['live', 'startOver', 'close']);
+    expect(detailsActions(false, false, true, true)).toEqual(['live', 'close']);
+    // The guide's, with its map, as before.
+    expect(detailsActions(false, true, true)).toEqual(['remind', 'watch', 'map', 'close']);
+    expect(detailsActions(true, false, true)).toEqual(['archive', 'watch', 'map', 'close']);
+  });
+
+  it('opens under its own id, and hands "Watch live" to `watch` and "Start over" to `fromStart` once it has closed', () => {
+    const nav = follow();
+    const tops: string[] = [];
+    const watch = vi.fn(() => tops.push(nav.top.id));
+    const fromStart = vi.fn(() => tops.push(nav.top.id));
+    const r = fakeReminders();
+    const details = createDetails({ nav, id: 'follow-programme', engine: { programme: () => Promise.resolve(null) }, watch, fromStart, reminders: r.reminders });
+    details.open(onAir(600, true));
+    expect(nav.snapshot()).toMatchObject({ screen: 'follow-programme', zone: DETAILS_ACTIONS, index: 0 });
+    expect(nav.top.zone(DETAILS_ACTIONS)).toMatchObject({ count: 3 });
+    expect(details.actions(onAir(600, true))).toEqual(['live', 'startOver', 'close']);
+    nav.handle('OK');
+    expect(watch).toHaveBeenCalledWith(onAir(600, true));
+    expect(fromStart).not.toHaveBeenCalled();
+    details.open(onAir(600, true));
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    expect(fromStart).toHaveBeenCalledWith(onAir(600, true));
+    expect(tops).toEqual(['follow', 'follow']);
+    expect(details.shown.value).toBeNull();
+    // On air with no archive: "Watch live" and "Close".
+    details.open(onAir(600, false));
+    expect(nav.top.zone(DETAILS_ACTIONS)).toMatchObject({ count: 2 });
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    expect(nav.top.id).toBe('follow');
+    // To come: "Remind me", "Watch the channel", "Close" (no map).
+    details.open(coming(700));
+    expect(details.actions(coming(700))).toEqual(['remind', 'watch', 'close']);
+    nav.handle('OK');
+    expect(r.toggle).toHaveBeenCalledWith(coming(700));
+    expect(nav.top.id).toBe('follow-programme');
+    nav.handle('RIGHT');
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    expect(nav.top.id).toBe('follow');
+    expect([watch.mock.calls.length, fromStart.mock.calls.length]).toEqual([1, 1]);
+  });
+});
+
 describe('the details’ lines', () => {
   it('are the read programme’s texts, trimmed, and empty before it is read', () => {
     expect(detailsLines({ target: target(1), status: 'reading', programme: null })).toEqual({ sub: '', category: '', episode: '', desc: '' });
@@ -456,6 +513,21 @@ describe('the details dialog as drawn', () => {
       ['Close', 'programme-close', 'secondary', 'idle'],
     ]);
     expect(draw('ar-SA').map((b) => b[0])).toEqual(['من البداية', 'شاهد القناة', 'قناة الدليل', 'إغلاق']);
+  });
+
+  it('draws "Watch live" and "Start over" for a programme on air (step 68d2)', () => {
+    const t = setup();
+    t.details.open({ ...target(600), onAir: true, archive: true });
+    const draw = (locale: string) => {
+      const dialog = ProgrammeDialog({ details: t.details, i18n: appI18n(locale, { isolate: false }), binding: bindFocus(t.nav) })!;
+      return walk((dialog.props as Props).children).filter((v) => typeof v.type === 'function').map((b) => [(b.props as Props).label, (b.props as Props).testId, (b.props as Props).variant]);
+    };
+    expect(draw('en-US')).toEqual([
+      ['Watch live', 'programme-live', 'primary'],
+      ['Start over', 'programme-start-over', 'secondary'],
+      ['Close', 'programme-close', 'secondary'],
+    ]);
+    expect(draw('ar-SA').map((b) => b[0])).toEqual(['شاهد البث المباشر', 'ابدأ من البداية', 'إغلاق']);
   });
 
   it('says how many days a programme in the archive has left (step 25c), and nothing without them', () => {

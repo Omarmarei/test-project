@@ -10,6 +10,7 @@ import type { Focus, FocusBinding, Navigator, Screen, ScreenSpec, ZoneSpec } fro
 import { LAYOUT, SCREEN, bindFocus, createNavigator, fits } from '@lablo/ui';
 import type { FocusedChannel } from '../data/engine';
 import { mark } from '../marks';
+import type { ArchiveProgramme } from '../player/catchup';
 import type { ZapList } from '../player/player-state';
 import { storedSources } from '../onboarding/engine-loader';
 import type { ChunkRef, ListPart } from './channel-index';
@@ -213,8 +214,11 @@ export interface LiveOptions {
   readonly timers?: Timers;
   /** The navigator's clock (the click pairing). */
   readonly navNow?: () => number;
-  /** OK on row `index` of the list on show: the player opens it (step 20a). */
-  readonly play?: (index: number) => void;
+  /**
+   * OK on row `index` of the list on show: the player opens it (step 20a). `programme` (step 68d2,
+   * a match's "Start over"): it plays that programme from the channel's archive instead.
+   */
+  readonly play?: (index: number, programme?: ArchiveProgramme) => void;
   /**
    * A channel of a hidden group (step 35d), from the search or Home: the player plays `row` over
    * the list on show, pinned at its row `guess` (the list's focused row).
@@ -342,9 +346,10 @@ export interface Live {
   /**
    * Plays a channel the search found (step 28a): the list shows its category, focused on it, and
    * the player opens it. `false` (nothing played) when the list isn't ready, the category is gone,
-   * or the channel isn't in it any more.
+   * or the channel isn't in it any more. `programme` (step 68d2, "Start over" over "My teams"):
+   * that programme from the channel's archive; a channel played over the list plays live.
    */
-  playFound(found: FoundChannel): Promise<boolean>;
+  playFound(found: FoundChannel, programme?: ArchiveProgramme): Promise<boolean>;
   /**
    * Plays a channel played before (step 28b2: Home's "Recent channels"), as `playFound` does: the
    * list shows rail entry `ref` (by name; "All channels" when it is gone), focused on channel
@@ -1141,7 +1146,7 @@ export function createLive(options: LiveOptions): Live {
    * says (the search reads on through the category for a hit of an older generation), focused,
    * and played. Under the search, the screen's active zone stays (`keepZone`).
    */
-  const playFound = async (found: FoundChannel): Promise<boolean> => {
+  const playFound = async (found: FoundChannel, programme?: ArchiveProgramme): Promise<boolean> => {
     await loaded;
     // (A list that failed or is empty has no rail; `findRow` reads nothing then, nor once disposed.)
     const entries = rail.value;
@@ -1158,14 +1163,15 @@ export function createLive(options: LiveOptions): Live {
       return part !== undefined && playOver(found.item, () => part.first + storedOffset(part, found.chunk, found.slot) + 1);
     }
     // (-1, an address of an older catalog: the search then starts at the top.)
-    return playIn(at, found.key, () => index.rowOfStored(found));
+    return playIn(at, found.key, () => index.rowOfStored(found), programme);
   };
 
   /**
    * Shows rail entry `at`, then finds channel `key` from row `guess()` (read once the entry is on
-   * show), focuses it and plays it. Under another screen, the live screen's zone stays.
+   * show), focuses it and plays it (`programme`: that one from its archive). Under another screen,
+   * the live screen's zone stays.
    */
-  const playIn = async (at: number, key: ContentKey, guess: () => number): Promise<boolean> => {
+  const playIn = async (at: number, key: ContentKey, guess: () => number, programme?: ArchiveProgramme): Promise<boolean> => {
     const zone = home.active;
     const place = home.position(zone).index;
     showCategory(at);
@@ -1175,7 +1181,8 @@ export function createLive(options: LiveOptions): Live {
     keepZone(zone, place);
     if (row === -1) return false;
     selected.value = key;
-    options.play?.(row);
+    if (programme === undefined) options.play?.(row);
+    else options.play?.(row, programme);
     return true;
   };
 

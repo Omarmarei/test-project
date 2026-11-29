@@ -2,10 +2,11 @@ import type { ComponentChildren } from 'preact';
 import { MAX_FOLLOWS, FOLLOW_TEXT_MAX } from '@lablo/data/client';
 import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Button, Dialog, Spinner, TextField, VirtualList, useZone } from '@lablo/ui';
+import { ProgrammeDialog } from '../guide/ProgrammeDialog';
 import type { AppI18n } from '../i18n';
 import { GROUPS } from './groups-state';
 import type { FollowAnswer, FollowRow, FollowsPage, FollowsStatus } from './follows-page';
-import { FOLLOW_ADD, FOLLOW_CANCEL, FOLLOW_FIELD, FOLLOW_SAVE, FOLLOW_SCREEN, localDay } from './follows-page';
+import { FOLLOW_ADD, FOLLOW_CANCEL, FOLLOW_DETAILS, FOLLOW_FIELD, FOLLOW_SAVE, FOLLOW_SCREEN, localDay } from './follows-page';
 
 /**
  * Settings › "My teams" (RELAY step 68d1): the texts' page (a header, a line under it, "Add a team
@@ -13,7 +14,7 @@ import { FOLLOW_ADD, FOLLOW_CANCEL, FOLLOW_FIELD, FOLLOW_SAVE, FOLLOW_SCREEN, lo
  * text's page ("Stop following", then its matches by day). The rows are drawn as the channels'
  * rows are (settings.css's `groups__*`); a match row has a day column (`follows__*`) naming its
  * day on the day's first row only. The texts and the titles are data (`dir=auto`,
- * `translate=false`).
+ * `translate=false`). A match's details (step 68d2) are the guide's dialog over the text's page.
  */
 
 const MINUTE_MS = 60_000;
@@ -198,8 +199,8 @@ export function MatchItem({ i18n, row, at, index, item }: { i18n: AppI18n; row: 
   );
 }
 
-/** A text's page as drawn: the text as the header, the count (or none, too many, a failure), a spinner while reading, the list. */
-export function FollowView({ i18n, text, status, answer, rows, list }: { i18n: AppI18n; text: string; status: FollowsStatus; answer: FollowAnswer | undefined; rows: number; list: ComponentChildren }) {
+/** A text's page as drawn: the text as the header, the count (or none, too many, a failure), a spinner while reading, the list, a match's details over it. */
+export function FollowView({ i18n, text, status, answer, rows, list, dialog }: { i18n: AppI18n; text: string; status: FollowsStatus; answer: FollowAnswer | undefined; rows: number; list: ComponentChildren; dialog?: ComponentChildren }) {
   const { t } = i18n;
   const capped = answer !== undefined && answer.state === 'done' && answer.capped ? answer.matches.length : null;
   const line = status === 'failed' ? t('follows.failed') : status === 'loading' ? t('follows.looking') : capped !== null ? t('follows.tooMany', { n: capped }) : rows === 0 ? t('follows.noMatches') : t('follows.matches', { n: rows });
@@ -219,13 +220,15 @@ export function FollowView({ i18n, text, status, answer, rows, list }: { i18n: A
           <Spinner size="l" />
         </div>
       )}
+      {dialog}
     </div>
   );
 }
 
-function TextPage({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBinding; page: FollowsPage }) {
+function TextPage({ i18n, binding, focus, page }: { i18n: AppI18n; binding: FocusBinding; focus: Focus; page: FollowsPage }) {
   const shown = page.shown.value;
-  if (shown === null) return null;
+  const screen = page.textScreen.value;
+  if (shown === null || screen === null) return null;
   const rows = page.rows.value;
   const answer = page.answers.value.get(shown.text);
   const at = answer !== undefined && answer.state === 'done' ? answer.at : 0;
@@ -240,7 +243,7 @@ function TextPage({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBindin
       list={
         <VirtualList
           binding={binding}
-          screen={binding.nav.top}
+          screen={screen}
           zone="rows"
           itemSize={GROUPS.rowHeight}
           gap={GROUPS.rowGap}
@@ -253,12 +256,13 @@ function TextPage({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBindin
           }}
         />
       }
+      dialog={focus.screen === FOLLOW_DETAILS && page.details !== null ? <ProgrammeDialog details={page.details} i18n={i18n} binding={binding} /> : null}
     />
   );
 }
 
 export function FollowsPageScreen({ i18n, binding, focus, page }: { i18n: AppI18n; binding: FocusBinding; focus: Focus; page: FollowsPage }) {
-  if (focus.screen === FOLLOW_SCREEN) return <TextPage i18n={i18n} binding={binding} page={page} />;
+  if (focus.screen === FOLLOW_SCREEN || focus.screen === FOLLOW_DETAILS) return <TextPage i18n={i18n} binding={binding} focus={focus} page={page} />;
   const screen = page.screen.value;
   if (screen === null) return null;
   const status = page.status.value;

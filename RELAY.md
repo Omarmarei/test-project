@@ -963,6 +963,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - **Tests:** `player-state.test.ts`: the refusal and the step back (request starts, once per ask), live with the hint after a second refusal, at a programme's start, past `NEWEST_MS`, failures that don't count (offline, unsupported, an account problem, a failure after a frame, a programme gone by from the guide); the lag learned (the next rewind and resume start further back, not before the programme; another source untouched; the larger live edge for FF and the play-on); the hold kept through `reconnecting` and `failed` (one stop, "Paused", the bar up, resume from the pause minute), a plain hold ended as before, the blocklist's refusal not kept; the run-on (the next programme behind live, live inside the edge, the card without a next programme); `reconnecting` near live goes live and further back doesn't; behind live and "Go live" kept by a seek after the programme went off air. `catchup.test.ts`: start over and the hold on a channel with no days. **e2e** `live-lag.spec.ts` (en, ar) over scenario `catchup-lag`: LEFT with the bar hidden on 101 asks a minute back (404), then a minute further (200); with a 240 s lag both are refused and the bar is live with the hint (`misfits` on it at both sizes). `player-media.spec.ts`: the step back plays with its picture moving.
   - [ ] 66g. **[needs TV]** Start over, pause and rewind on the LG and the Samsung, together with step 41's catch-up list: position from 0, RIGHT in an HLS archive, the PLAY and PAUSE keys.
     - **Done when:** results.md has the rows; any fault becomes a step.
+    - **LG half run in leg 200** (results.md "From the LG TV (2026-11-29)": pause, PLAY, RW, RIGHT, Go live, Start over all pass on `.ts`); the Samsung half and an HLS archive remain.
 - [ ] 67. **Live preview while browsing (#7).** 5 legs. PLAN-2 §6.6.
   - **Refine first against:**
     - `packages/player/src/engine.ts:202` (`setRect`), `controller.ts:658-662` (`setPicture`), `html5-engine.ts:265-278`;
@@ -1125,6 +1126,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - **CI's first run** failed `storage-full.spec.ts` in all three locales: it jumps the clock 12 hours with no key, then expected the box still playing under the storage line. That is 67d2 working. The spec now sees the rest's line in the box, and a key (INFO) brings the preview back before it checks the box's place. `favourites.spec` and `refresh.spec` also jump 10+ hours but never check the box.
   - [ ] 67e. **[needs TV]** The box's place and size, black flashes, the 4:3 mode, and moving fast, on both TVs.
     - **Done when:** results.md has the rows and screenshots.
+    - **LG half run in leg 200** (results.md "From the LG TV (2026-11-29)": place and size in en/ar and 4:3, moving fast, OK/Back with no reload; flashes by eye can't be seen from the PC); the Samsung half remains.
 
 ### Phase 14: the guide's features and the prayer pack
 - [ ] 68. **Reminders and Follow my team (#4).** 7 legs. PLAN-2 §6.7.
@@ -1325,6 +1327,22 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - **changed from the refine:** Stop following focuses the row that takes the text's place even when Back left the page before the edit landed (mutation found the "focus where Back took it" rule left a stale row); with no matches the names' read is skipped by its own loop (a redundant check went).
         - **Calls (reversible):** the row in Settings; "My teams" / "فرقي"; texts in the order added, equal ignoring case; a text of punctuation only is kept and finds nothing; no question before Stop following; a text's page doesn't tick while open.
     - [ ] 68d2. OK on a match: the details with Watch live / Start over / Remind me. **Done when:** standard done.
+      - **Refined in leg 200 (before building), against the guide's details, the live path and main's hosts:**
+        - **The dialog is the guide's** (`createDetails` and `ProgrammeDialog`, both in main.js already: settings.js pays only the page's wiring), with **its own screen id**: `createDetails` takes an `id` option (default `programme`), and the page pushes `follow-programme` (`FOLLOW_DETAILS`, in `FOLLOW_SCREENS`). LiveApp checks the settings screens before the guide, so the settings screen paints it: `FollowsPageScreen` draws the text's page with `ProgrammeDialog` over it.
+        - **The buttons, by the match at OK's minute** (the page doesn't tick: the clock is read at OK):
+          - **to come** (starts after now): "Remind me" (focused; "Reminder set" once set), "Watch the channel", "Close";
+          - **on air**: "Watch live" (focused), "Start over" when the channel's archive holds it from its start (`canWatchFromStart` on the channel's `CatalogItem`: the page keeps the items its names' read gives, not only the names), "Close";
+          - **ended meanwhile** (it ended while the page showed): as the guide's past programme: "Watch from the start" when the archive holds it, "Watch the channel", "Close";
+          - **never "Guide channel"**: that's the guide's repair tool. `detailsActions(archive, remind, map, onAir)` drops it when the dialog has no `map`; the guide always passes one, so its orders stay.
+          - New actions `live` and `startOver`, worded `player.watchLive` / `player.startOver` (the guide's now menu's): no new words.
+        - **While its read is out:** as in the guide: the title, the channel's name (no number: a match has no list place), the day, times and length at once, a spinner until `programme({ key, start })` answers (counted in the page's `pending`).
+        - **Main's hosts** (the `follows` option grows): `reminders` (the guide's `has`/`toggle` on main's store, one object for both) and `watch(key, programme | null)`: the channel by `located({ key })` (null: gone or locked now, nothing plays), then `watchReminder`'s path with `live.playFound(found, programme)`.
+        - **The live path:** `playFound(found, programme?)` hands the programme to `playIn`, whose `options.play(row, programme?)` main maps to `player.catchup(index, programme)` (start over: the archive from the programme's start, as the guide's now menu) or `player.show(index)`. A channel of a hidden group plays over the list (`playOver`) **live**: no catch-up there (proposal).
+        - **After Watch / Start over:** the dialog closes first; the player opens over "My teams" (as from the search); Back from it returns to the text's page, the focus on the match.
+        - **Edge:** OK on a match while "Stop following" is out does nothing (its answer pops the text's page).
+        - **Tests:** unit: `detailsActions` (the on-air orders, no `map`), `createDetails` (`id`, `live` → `watch`, `startOver` → `fromStart`); the page (the three cases at OK's minute, Start over only with the archive, the items kept, the host's calls, nothing while Stop is out, the read counted, dispose); the view (the dialog over the text's page); live-state's `playFound` with a programme (shown category and hidden group); main's mapping by the e2e. e2e en/ar in `e2e/follows.spec.ts`: a match to come (Remind me → "Reminder set" and the profile's reminder; Watch the channel plays it, Back on the text's page), an on-air match on the catch-up channel (Start over plays the archive from the programme's start). Text-fit: the dialog to come and on air, both sizes. Mutation with the list written first.
+        - **Size:** settings.js about +2 KB (171.4 of 200), main.js the `play` option's programme.
+      - **Built in leg 200** (architecture.md "Built in step 68d2"): as refined. `createDetails`'s `id`, `detailsActions(archive, remind, map, onAir)`, actions `live`/`startOver`; the page's `host` (`FollowsHost`: `reminders`, `watch(key, programme)`), `textScreen`, `details`, `FOLLOW_DETAILS`; `playFound(found, programme?)` and `play(row, programme?)`; `foundOf` in reminder-watch.ts; `archiveDays`/`canWatchFromStart` take any `{ item }`. Text-fit looks at the first match's details (on air or to come by the clock) at both sizes; the e2e checks both cases at normal size. **Mutation:** 37/37 unit, 6/6 e2e. **Sizes:** settings.js 171.4 → 172.2 KB, main.js Tizen 451.8 → 452.4, webOS 438.0 → 438.7.
   - [ ] 68e. **Remind me of all.**
     - A switch for each followed text that adds reminders for new matches after each guide refresh.
     - A Home shelf, "Coming up for you".
@@ -1335,6 +1353,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - **Done when:** standard done; mutation covers the scan and the reminder clock.
   - [ ] 68g. **[needs TV]** The scan's time at scale on the Samsung, and an alert over AVPlay and over the LG's `<video>`.
     - **Done when:** results.md has the rows.
+    - **LG half run in leg 200:** the alert over the LG's `<video>` passed (results.md "From the LG TV (2026-11-29)"); the Samsung's scan at scale and the alert over AVPlay remain.
 - [ ] 69. **Ramadan and prayer pack (#3).** 7 legs. PLAN-2 §6.8.
   - **Refine first against:**
     - 62a;

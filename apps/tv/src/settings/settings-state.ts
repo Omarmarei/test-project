@@ -23,7 +23,7 @@ import { PARENTAL_SCREENS, createParentalPage } from './parental-page';
 import type { PlayerSettings, PlayerSettingsOptions } from './player-settings';
 import type { RemindersHost, RemindersPage } from './reminders-page';
 import { REMINDER_SCREENS, createRemindersPage } from './reminders-page';
-import type { FollowsEngine, FollowsPage } from './follows-page';
+import type { FollowsEngine, FollowsHost, FollowsPage } from './follows-page';
 import { FOLLOW_SCREENS, createFollowsPage } from './follows-page';
 import { PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_SCREEN, createPlayerSettings } from './player-settings';
 import type { SettingsItem } from './settings-items';
@@ -137,8 +137,8 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   readonly player?: PlayerSettingsOptions;
   /** Main's reminders (step 68b2, its store); without them there is no "Reminders" row. */
   readonly reminders?: RemindersHost;
-  /** "My teams" (step 68d1): the engine's guide scan with the profile; without it there is no row. */
-  readonly follows?: { readonly engine: FollowsEngine };
+  /** "My teams" (step 68d1): the engine's guide scan with the profile; without it there is no row. `host`: a match's details (step 68d2). */
+  readonly follows?: { readonly engine: FollowsEngine; readonly host?: FollowsHost };
 }
 
 export interface Settings {
@@ -248,7 +248,7 @@ export function createSettings(options: SettingsOptions): Settings {
   const language = options.language === undefined ? null : createLanguageChoice(nav, options.language);
   const player = options.player === undefined ? null : createPlayerSettings(nav, options.player);
   const reminders = options.reminders === undefined ? null : createRemindersPage({ nav, engine: options.engine, reminders: options.reminders });
-  const follows = options.follows === undefined ? null : createFollowsPage({ nav, engine: options.follows.engine, platform: options.platform, find: options.find });
+  const follows = options.follows === undefined ? null : createFollowsPage({ nav, engine: options.follows.engine, platform: options.platform, find: options.find, ...(options.follows.host === undefined ? {} : { host: options.follows.host }) });
   const items = SETTINGS_ITEMS.filter(
     (item) =>
       (item !== 'backup' || backup !== null) &&

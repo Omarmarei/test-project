@@ -65,7 +65,7 @@ const PROBE: CatchupWindow = { startMs: 0, endMs: MINUTE_MS, nowMs: MINUTE_MS };
  * guide reaches), or `null` when its URL can carry no catch-up. The guide keeps it per row
  * (step 25c): the grid's marks and the details ask it for every programme.
  */
-export function archiveDays(row: LiveRow): number | null {
+export function archiveDays(row: Pick<LiveRow, 'item'>): number | null {
   const info = row.item.catchup;
   if (info === null || catchupCandidates(row.item.url, info, PROBE).length === 0) return null;
   return info.days === null ? Infinity : info.days;
@@ -86,7 +86,7 @@ export function inArchive(from: number, programme: Pick<ArchiveProgramme, 'start
 }
 
 /** Whether `programme` on `row`'s channel can be watched from the start at `nowMs` (on air too: start over). */
-export function canWatchFromStart(row: LiveRow, programme: Pick<ArchiveProgramme, 'start' | 'end'>, nowMs: number): boolean {
+export function canWatchFromStart(row: Pick<LiveRow, 'item'>, programme: Pick<ArchiveProgramme, 'start' | 'end'>, nowMs: number): boolean {
   const days = archiveDays(row);
   return days !== null && inArchive(archiveFrom(days, nowMs), programme, nowMs);
 }

@@ -59,7 +59,8 @@ import { appearance } from './player/appearance';
 import { createPlayerMemory, railRefOf } from './player/player-memory';
 import { createReminderClock } from './reminders/reminder-clock';
 import { createReminderStore } from './reminders/reminder-store';
-import { watchReminder } from './reminders/reminder-watch';
+import { foundOf, watchReminder } from './reminders/reminder-watch';
+import type { DetailsReminders } from './guide/programme-details';
 import { playTuning } from './player/play-tuning';
 import type { Player } from './player/player-state';
 import { createPlayer } from './player/player-state';
@@ -522,7 +523,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   const live = createLive({
     platform,
     engine: dataEngine(),
-    play: (index) => player?.show(index),
+    // A match's "Start over" over "My teams" (step 68d2): that programme from the channel's archive.
+    play: (index, programme) => (programme === undefined ? player?.show(index) : player?.catchup(index, programme)),
     // A search hit or a recent channel in a hidden group (step 35d): it plays over the list on show.
     playOver: (row, guess) => player?.over(row, guess),
     startCategory: resume === null ? null : railRefOf(resume),
@@ -621,6 +623,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     channels: memory,
     play: (channel) => void live.playKept(railRefOf(channel), channel.item.key, channel.index, { item: channel.item, number: channel.number }),
   });
+  // "Remind me" on a programme to come (step 68b1): in the guide's details, and over "My teams" (step 68d2).
+  const detailsReminders: DetailsReminders = {
+    has: (target) => reminders.has(target.key, target.start),
+    toggle: (target) => reminders.toggle({ key: target.key, start: target.start, end: target.end, title: target.title }),
+  };
   // The header's "Guide" (step 23c): the grid over the list's category; OK on air plays, Back returns to the list.
   const guide = createGuide({
     nav: live.nav,
@@ -634,10 +641,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     // "Watch from the start" (step 25a): the programme from the channel's archive, the player over the guide.
     catchup: (index, programme) => player?.catchup(index, programme),
     // "Remind me" on a programme to come (step 68b1).
-    reminders: {
-      has: (target) => reminders.has(target.key, target.start),
-      toggle: (target) => reminders.toggle({ key: target.key, start: target.start, end: target.end, title: target.title }),
-    },
+    reminders: detailsReminders,
   });
   // The header's "Settings" (step 22b2): the guides screen changes the guide list, then reads it.
   // A guide's time offset (step 24b) needs no refresh: the screens ask their programmes again.
@@ -828,8 +832,25 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     storageFull: (src) => storage.sourceFull(src),
     // Settings › "Reminders" (step 68b2): main's list, so a removal reaches the alert clock and the guide's details at once.
     reminders,
-    // Settings › "My teams" (step 68d1): the followed texts' scans.
-    follows: { engine: dataEngine() },
+    // Settings › "My teams" (step 68d1): the followed texts' scans. A match's details (step 68d2): "Remind me" on
+    // main's reminders; Watch and Start over play the channel from its group, the player over the page (as from the
+    // search; nothing when it is gone or locked now).
+    follows: {
+      engine: dataEngine(),
+      host: {
+        reminders: detailsReminders,
+        watch: (key, programme) => {
+          dataEngine()
+            .located({ key })
+            .then(
+              (channel) => {
+                if (channel !== null) void live.playFound(foundOf(channel), programme === null ? undefined : programme);
+              },
+              (error: unknown) => console.warn('The channel of a followed programme was not found', error),
+            );
+        },
+      },
+    },
   };
   // settings.js loads the first time Settings opens (or the guide's "Guide channel"): a loading screen meanwhile, Back cancels.
   const settings = createLazyFile<LoadedSettings>({

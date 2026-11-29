@@ -15,6 +15,9 @@ const ACTION_TEXT: Readonly<Record<DetailsAction, readonly [MessageKey, string]>
   watch: ['details.watch', 'programme-watch'],
   map: ['details.mapping', 'programme-map'],
   close: ['details.close', 'programme-close'],
+  // On air, over "My teams" (step 68d2): the guide's now menu's words.
+  live: ['player.watchLive', 'programme-live'],
+  startOver: ['player.startOver', 'programme-start-over'],
 };
 
 /** The texts of the dialog's lines that come from the guide (`''`: the guide has none). */
