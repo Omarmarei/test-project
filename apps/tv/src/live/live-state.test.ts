@@ -3759,3 +3759,91 @@ describe('the preview at scale (RELAY step 67d1)', () => {
     expect(asked).toEqual([0, null, far, null, later]);
   });
 });
+
+describe('a preview left resting (RELAY step 67d2)', () => {
+  /** A live screen whose preview asks are recorded (`null`: it ends). */
+  const previewed = async (options: Parameters<typeof setup>[0] = {}) => {
+    const asked: (number | null)[] = [];
+    const t = await setup({ ...options, preview: (index) => asked.push(index) });
+    return { ...t, asked };
+  };
+  /** A key as the remote sends it: told as activity first, then handled. */
+  const key = async (t: Awaited<ReturnType<typeof previewed>>, ...keys: Intent[]): Promise<void> => {
+    for (const k of keys) {
+      t.live.activity();
+      t.live.nav.handle(k);
+    }
+    await flush();
+  };
+
+  it('the player ended it: the box is told, the reason shows, and no wait starts until a key', async () => {
+    const t = await previewed();
+    expect(t.live.previewRest.value).toBeNull();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0]);
+    t.live.restPreview('idle');
+    expect(t.asked).toEqual([0, null]);
+    expect(t.live.previewRest.value).toBe('idle');
+    t.clock.advance(10 * PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0, null]);
+  });
+
+  it("a key starts the focused channel's wait again, and the reason goes", async () => {
+    const t = await previewed();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    t.live.restPreview('sleep');
+    expect(t.live.previewRest.value).toBe('sleep');
+    await key(t, 'INFO');
+    expect(t.live.previewRest.value).toBeNull();
+    t.clock.advance(PREVIEW_DELAY_MS - 1);
+    expect(t.asked).toEqual([0, null]);
+    t.clock.advance(1);
+    expect(t.asked).toEqual([0, null, 0]);
+  });
+
+  it("a key that moves starts the new row's wait; one to the rail starts none, and back on the list it waits", async () => {
+    const t = await previewed();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    t.live.restPreview('idle');
+    await key(t, 'DOWN');
+    t.clock.advance(PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0, null, 1]);
+
+    const u = await previewed();
+    u.clock.advance(PREVIEW_DELAY_MS);
+    u.live.restPreview('idle');
+    await key(u, 'LEFT');
+    expect(u.at()).toBe('live · rail 0');
+    expect(u.live.previewRest.value).toBeNull();
+    u.clock.advance(10 * PREVIEW_DELAY_MS);
+    expect(u.asked).toEqual([0, null]);
+    await key(u, 'RIGHT');
+    u.clock.advance(PREVIEW_DELAY_MS);
+    expect(u.asked).toEqual([0, null, 0]);
+  });
+
+  it('nothing but a key starts it again: new now/next, a catalog swap, what may preview changing', async () => {
+    const t = await previewed();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    t.live.restPreview('idle');
+    t.live.guidesChanged();
+    await flush();
+    t.live.catalogChanged();
+    await flush();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    await flush();
+    t.live.previewChanged();
+    t.clock.advance(10 * PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0, null]);
+    expect(t.live.previewRest.value).toBe('idle');
+  });
+
+  it('a key while a preview plays, or with none ended, changes nothing', async () => {
+    const t = await previewed();
+    t.clock.advance(PREVIEW_DELAY_MS);
+    t.live.activity();
+    t.clock.advance(10 * PREVIEW_DELAY_MS);
+    expect(t.asked).toEqual([0]);
+    expect(t.live.previewRest.value).toBeNull();
+  });
+});

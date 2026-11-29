@@ -385,6 +385,8 @@ function setup(
   const closed: number[] = [];
   /** Whether each close kept its stream in the live list's box (step 67c). */
   const backKept: boolean[] = [];
+  /** Each preview the player ended by itself, and why (step 67d2: no key for the hours, or the sleep timer). */
+  const rested: string[] = [];
   /** Each movie position the player gave the app (step 26d): `key @position /length` and `ended`. */
   const saved: string[] = [];
   /** The app's visibility (step 26d): the listeners the player added, and `emit` to send an event. */
@@ -406,6 +408,7 @@ function setup(
       controller.order.push(`player ${on ? 'on' : 'off'}`);
     },
     previewChrome: (on) => controller.order.push(`preview ${on ? 'on' : 'off'}`),
+    previewRested: (reason) => rested.push(reason),
     closed: (index, kept) => {
       closed.push(index);
       backKept.push(kept);
@@ -459,7 +462,7 @@ function setup(
     }
     await flush();
   };
-  return { list, controller, clock, nav, player, chrome, closed, backKept, tuned, sized, pictured, watchClocked, stillSet, saved, emit, listening: () => lifecycleListeners.length, press, key, at, made: () => made };
+  return { list, controller, clock, nav, player, chrome, closed, backKept, rested, tuned, sized, pictured, watchClocked, stillSet, saved, emit, listening: () => lifecycleListeners.length, press, key, at, made: () => made };
 }
 
 describe('the player: opening and closing (RELAY step 20a)', () => {
@@ -6265,5 +6268,162 @@ describe('the player: to full screen and back (RELAY step 67c)', () => {
     await over.press('BACK');
     expect(over.controller.order.slice(-2)).toEqual(['player off', 'stop']);
     expect(over.asked).toEqual(['x:s1:live:2 @2']);
+  });
+});
+
+describe('the player: a preview left resting (RELAY step 67d2)', () => {
+  const HOUR = 3_600_000;
+  const MINUTE = 60_000;
+  const WALL = Date.UTC(2026, 10, 24, 18, 0, 0);
+  const BOX: Rect = { x: 1184, y: 134, width: 640, height: 360 };
+  const LOWER: Rect = { x: 1184, y: 170, width: 640, height: 360 };
+  const opens = (n: number): string[] => ['box 1184,134,640,360', 'preview on', `play x:s1:live:${n}`];
+  const ENDS = ['preview off', 'box none', 'stop'];
+  const KEPT = ['player off', 'box 1184,134,640,360', 'preview on'];
+
+  it('ends a preview after four hours with no key: the hole closes, the box goes, the stream stops, the app hears why; no prompt', () => {
+    const t = setup();
+    t.player.preview(2, BOX);
+    t.controller.set('playing');
+    t.clock.advance(4 * HOUR - 1);
+    expect(t.rested).toEqual([]);
+    expect(t.player.previewing.value).toBe(2);
+    t.clock.advance(1);
+    expect(t.controller.order).toEqual([...opens(2), ...ENDS]);
+    expect(t.rested).toEqual(['idle']);
+    expect(t.player.previewing.value).toBe(-1);
+    // Idle: the controller lets the TV's screensaver back.
+    expect(t.player.status.value.state).toBe('idle');
+    expect(t.player.still.value).toBeNull();
+    expect(t.player.open.value).toBe(false);
+    expect(t.at()).toBe('live · channels 0');
+    // Once: nothing more ends or plays later.
+    t.clock.advance(10 * HOUR);
+    expect(t.rested).toEqual(['idle']);
+    expect(t.controller.order).toEqual([...opens(2), ...ENDS]);
+  });
+
+  it('starts the count again at each key, whatever screen took it', async () => {
+    const t = setup();
+    t.player.preview(2, BOX);
+    t.clock.advance(4 * HOUR - 1);
+    await t.key('INFO');
+    t.clock.advance(4 * HOUR - 1);
+    expect(t.rested).toEqual([]);
+    t.clock.advance(1);
+    expect(t.rested).toEqual(['idle']);
+  });
+
+  it("counts from the preview's start: a box that only moves restarts nothing, another row starts from zero", () => {
+    const t = setup('ltr', { stillHours: 2 });
+    t.player.preview(2, BOX);
+    t.clock.advance(HOUR);
+    t.player.preview(2, LOWER);
+    t.clock.advance(HOUR);
+    expect(t.rested).toEqual(['idle']);
+
+    const u = setup('ltr', { stillHours: 2 });
+    u.player.preview(2, BOX);
+    u.clock.advance(HOUR);
+    u.player.preview(3, BOX);
+    u.clock.advance(2 * HOUR - 1);
+    expect(u.rested).toEqual([]);
+    u.clock.advance(1);
+    expect(u.rested).toEqual(['idle']);
+    expect(u.controller.order).toEqual([...opens(2), ...ENDS, ...opens(3), ...ENDS]);
+  });
+
+  it('never ends one set to "Never"; hours set later count from then', () => {
+    const t = setup('ltr', { stillHours: null });
+    t.player.preview(2, BOX);
+    t.clock.advance(100 * HOUR);
+    expect(t.rested).toEqual([]);
+    expect(t.player.previewing.value).toBe(2);
+    t.player.setStillHours(2);
+    t.clock.advance(2 * HOUR - 1);
+    expect(t.rested).toEqual([]);
+    t.clock.advance(1);
+    expect(t.rested).toEqual(['idle']);
+  });
+
+  it('drops a row still being read: nothing plays when it comes in', async () => {
+    const t = setup('ltr', { stillHours: 2 });
+    t.player.preview(15, BOX);
+    t.clock.advance(2 * HOUR);
+    expect(t.rested).toEqual(['idle']);
+    expect(t.player.previewing.value).toBe(-1);
+    t.list.loads[0]!.resolve();
+    await flush();
+    expect(t.controller.order).toEqual([]);
+  });
+
+  it('counts nothing once the list ended it, and nothing with no preview', () => {
+    const t = setup('ltr', { stillHours: 2 });
+    t.player.preview(2, BOX);
+    t.player.endPreview();
+    t.clock.advance(10 * HOUR);
+    expect(t.rested).toEqual([]);
+    t.player.activity();
+    t.clock.advance(10 * HOUR);
+    expect(t.rested).toEqual([]);
+  });
+
+  it("OK on the row takes the stream over: the player's prompt counts instead, and nothing ends by itself", () => {
+    const t = setup();
+    t.player.preview(2, BOX);
+    t.controller.set('playing');
+    t.clock.advance(HOUR);
+    t.player.show(2);
+    t.clock.advance(4 * HOUR - 1);
+    expect(t.player.still.value).toBeNull();
+    t.clock.advance(1);
+    expect(t.player.still.value).toEqual({ reason: 'idle', seconds: PROMPT_SECONDS });
+    expect(t.rested).toEqual([]);
+    expect(t.player.open.value).toBe(true);
+  });
+
+  it("ends a stream Back kept in the box after the hours, counted from the Back", async () => {
+    const t = setup('ltr', { stillHours: 2, keep: () => BOX });
+    t.player.show(2);
+    t.controller.set('playing');
+    t.clock.advance(HOUR);
+    await t.key('BACK');
+    expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', ...KEPT]);
+    t.clock.advance(2 * HOUR - 1);
+    expect(t.rested).toEqual([]);
+    t.clock.advance(1);
+    expect(t.rested).toEqual(['idle']);
+    expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', ...KEPT, ...ENDS]);
+  });
+
+  it('the sleep timer ends a preview too, with its reason, and is off from then', () => {
+    const t = setup('ltr', { wallAt: WALL });
+    t.player.setSleep(30);
+    t.player.preview(2, BOX);
+    t.controller.set('playing');
+    t.clock.advance(30 * MINUTE - 1);
+    expect(t.rested).toEqual([]);
+    t.clock.advance(1);
+    expect(t.rested).toEqual(['sleep']);
+    expect(t.controller.order).toEqual([...opens(2), ...ENDS]);
+    expect(t.player.sleep.value).toBeNull();
+    expect(t.player.still.value).toBeNull();
+    // The no-key count ended with it.
+    t.clock.advance(10 * HOUR);
+    expect(t.rested).toEqual(['sleep']);
+  });
+
+  it('stops the count while the app is hidden, and counts from zero when it is back', () => {
+    const t = setup('ltr', { stillHours: 2 });
+    t.player.preview(2, BOX);
+    t.clock.advance(HOUR);
+    t.emit('hidden');
+    t.clock.advance(10 * HOUR);
+    expect(t.rested).toEqual([]);
+    t.emit('visible');
+    t.clock.advance(2 * HOUR - 1);
+    expect(t.rested).toEqual([]);
+    t.clock.advance(1);
+    expect(t.rested).toEqual(['idle']);
   });
 });

@@ -89,6 +89,12 @@ export const LIVE = {
 export const PREVIEW_DELAY_MS = 600;
 
 /**
+ * Why a preview ended by itself (step 67d2): no key for "Still watching?"'s hours, or the sleep
+ * timer ended. The box says so until a key.
+ */
+export type PreviewRest = 'idle' | 'sleep';
+
+/**
  * The preview's picture on the 1920x1080 screen (step 67b): at the body's inline end, its top on
  * the list's, so 36 px lower under the storage line. Mirrored here for Arabic: postcss-rtlcss
  * mirrors the CSS, not the rect the controller gets.
@@ -326,6 +332,13 @@ export interface Live {
    * a preview on ends, and the focused channel's wait starts again.
    */
   previewChanged(): void;
+  /** Why the last preview ended by itself (step 67d2), until a key; `null`: it didn't. */
+  readonly previewRest: ReadonlySignal<PreviewRest | null>;
+  /**
+   * The player ended the preview by itself (step 67d2): the box says why, and no channel waits or
+   * previews again until a key (`activity`), whatever data or refresh comes meanwhile.
+   */
+  restPreview(reason: PreviewRest): void;
   /**
    * Plays a channel the search found (step 28a): the list shows its category, focused on it, and
    * the player opens it. `false` (nothing played) when the list isn't ready, the category is gone,
@@ -342,7 +355,7 @@ export interface Live {
   playKept(ref: RailRef, key: ContentKey, guess: number, kept?: LiveRow): Promise<boolean>;
   /** The rail entry on show as the profile keeps it (`null`: "All channels", or nothing yet). */
   shownCategory(): RailRef;
-  /** A remote key was pressed (a running refresh pauses). */
+  /** A remote key was pressed (a running refresh pauses; after a preview's rest the focused channel waits again, step 67d2). */
   activity(): void;
   /** Reads the sources and categories again (the failure screen's "Try again"). */
   reload(): void;
@@ -696,6 +709,8 @@ export function createLive(options: LiveOptions): Live {
   let previewOn = false;
   /** "Preview while browsing" (step 67c2). */
   const previews = signal(options.previews !== false);
+  /** Why the last preview ended by itself (step 67d2; `null` once a key came). */
+  const previewRest = signal<PreviewRest | null>(null);
   /** The row a refresh looks for the focused channel from (`-1`: none): the preview holds there meanwhile. */
   let relocating = -1;
   /** The zone under the header the focus was in last: DOWN from the header goes back to it. */
@@ -952,7 +967,8 @@ export function createLive(options: LiveOptions): Live {
    * looks for its row.
    */
   const followPreview = (focus: Focus): void => {
-    if (options.preview === undefined) return;
+    // After a rest (step 67d2) nothing waits until a key.
+    if (options.preview === undefined || previewRest.peek() !== null) return;
     const onList = focus.screen === 'live' && focus.zone === 'channels' && status.value === 'ready';
     if (onList && focus.index === relocating) return;
     const row = onList ? rowAt(focus.index) : null;
@@ -1530,10 +1546,21 @@ export function createLive(options: LiveOptions): Live {
       previewChanged();
     },
     previewChanged,
+    previewRest,
+    restPreview(reason: PreviewRest): void {
+      endPreview();
+      previewRest.value = reason;
+    },
     playFound,
     playKept,
     shownCategory,
-    activity: () => engine.noteActivity(),
+    activity(): void {
+      engine.noteActivity();
+      if (previewRest.peek() === null) return;
+      // A key after a preview's rest (step 67d2): the focused channel waits again.
+      previewRest.value = null;
+      previewChanged();
+    },
     reload: load,
     guidesChanged,
     catalogChanged: () => void reread(true),

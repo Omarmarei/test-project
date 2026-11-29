@@ -21,7 +21,7 @@ import type { StreamInfoPanel } from './stream-info';
 import { createStreamInfo } from './stream-info';
 import type { SubtitleSize, TrackMenu, TrackSection } from './track-menu';
 import { createTrackMenu } from './track-menu';
-import type { SleepTimer, StillPrompt } from './watch-guard';
+import type { SleepTimer, StillPrompt, StillReason } from './watch-guard';
 import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
 
 /**
@@ -179,6 +179,10 @@ import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
  *   does nothing else. After `PROMPT_SECONDS` the player closes as Back does. A card wins: the
  *   prompt waits under the error, end or refusal card and shows once it goes. The app hiding
  *   takes the prompt away and stops the counts.
+ * - **A preview left resting** (step 67d2): the live list's preview, or a stream Back kept in the
+ *   box, counts as the player does, from its start. After the hours with no key, or at the sleep
+ *   timer's end, it ends with no prompt (the provider's connection is free and the screensaver may
+ *   come), and the app hears why (`previewRested`).
  */
 
 /** The info bar's stream opens this long after the last zap key. */
@@ -354,6 +358,11 @@ export interface PlayerOptions {
    * transparent over the stage around the live screen's box.
    */
   readonly previewChrome?: (on: boolean) => void;
+  /**
+   * The live list's preview ended by itself (step 67d2): no key for "Still watching?"'s hours
+   * (`idle`), or the sleep timer ended (`sleep`). The list waits for a key before it previews again.
+   */
+  readonly previewRested?: (reason: StillReason) => void;
   /**
    * The player closed; `index` is the row that played last (the live list focuses it). `kept`:
    * BACK kept its stream on in the live list's box (step 67c, `keep`).
@@ -804,6 +813,11 @@ export function createPlayer(options: PlayerOptions): Player {
     shown: () => askStill(),
     kept: () => stillKept(),
     stop: () => close(),
+    // A preview left resting (step 67d2): it ends, then the app hears why.
+    rested: (reason) => {
+      endPreview(true);
+      if (options.previewRested !== undefined) options.previewRested(reason);
+    },
   });
 
   /** Hides the info bar `INFO_MS` from now, unless the stream is opening, paused, ended or failed. */
@@ -1559,6 +1573,7 @@ export function createPlayer(options: PlayerOptions): Player {
     if (previewing.value === -1) return;
     seq += 1;
     previewing.value = -1;
+    guard.previewing(false);
     if (!previewOpened) return;
     previewOpened = false;
     if (options.previewChrome !== undefined) options.previewChrome(false);
@@ -1587,6 +1602,8 @@ export function createPlayer(options: PlayerOptions): Player {
     seq += 1;
     const mine = seq;
     previewing.value = index;
+    // "Still watching?"'s hours count from here (step 67d2).
+    guard.previewing(true);
     previewIn = box;
     const start = (read: LiveRow | null): void => {
       // (The player opening ends the preview first: `seq` drops this start.)
@@ -1840,6 +1857,8 @@ export function createPlayer(options: PlayerOptions): Player {
     if (box !== null) {
       // Into the live list's box (step 67c): the page is opaque again, then the picture goes into the box, then the hole opens; the stream plays on.
       previewing.value = playing.value;
+      // "Still watching?"'s hours count from the close (step 67d2).
+      guard.previewing(true);
       previewIn = box;
       previewOpened = true;
       previewAsk = liveAsk;

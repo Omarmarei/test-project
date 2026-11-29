@@ -32,7 +32,9 @@ import { misfits } from './text-fit';
  * Settings row's page (Player's lower rows and its Accessibility page too, Sources' row menu and
  * add form), Back on the live screen, and the player (with "Picture: Stretch", its longest row:
  * step 66e; then its "Start over", whose seek bar ends with the time behind live and "Go live":
- * steps 66d and 66e; a pause needs a picture, so player-media.spec.ts checks the paused bar). At
+ * steps 66d and 66e; a pause needs a picture, so player-media.spec.ts checks the paused bar), and
+ * last the live list's box after a preview left resting ended (step 67d2: Back keeps the stream in
+ * the box, then four hours pass on `page.clock`). At
  * each look at the player no button of the info bar may reach into its padding (`misfits` measures
  * a box's border, not its padding). Screenshots: artifacts/screenshots/text-fit/.
  * "Check the connection" opens with a config naming the test stream and the speed test file (step
@@ -303,6 +305,18 @@ for (const { locale, tag } of [
         await expect(page.getByTestId('player-go-live')).toBeVisible();
         await look('player-behind');
         await inBar('player-behind');
+      });
+
+      await test.step("the live list's preview ended by itself: the box's line (step 67d2; after the player, since a start now reopens it, on a clock the test moves)", async () => {
+        await page.clock.install();
+        await page.goto(`/?locale=${locale}`);
+        await expect.poll(() => focus(page), { timeout: 20_000 }).toMatch(/^player\//);
+        // Back: the stream goes on in the box, and four hours with no key end it. (The longer of its two lines: no key.)
+        await moved('BACK', /^live\/channels\//);
+        await expect(page.getByTestId('live-preview')).toHaveAttribute('data-on', 'true', { timeout: 10_000 });
+        await page.clock.fastForward('04:00:05');
+        await expect(page.getByTestId('live-preview-rested')).toHaveAttribute('data-reason', 'idle');
+        await look('live-preview-rested');
       });
 
       expect(found).toEqual({});
