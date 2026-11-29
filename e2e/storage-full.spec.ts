@@ -22,7 +22,8 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  *
  * The 12-hour catalog refresh then fails even after deleting the guides, and the live screen says
  * so under its header; Settings › "Sources" says it on the source's row. With room again, the
- * refresh 2 h later goes through and the line goes. The page's clock is Playwright's
+ * refresh 2 h later goes through and the line goes. Twelve hours with no key end the live list's
+ * preview (step 67d2): a key brings it back under the line. The page's clock is Playwright's
  * (`fastForward` fires each timer that fell due once); the mock and the workers keep the real clock.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
@@ -134,6 +135,10 @@ for (const { locale, tag } of [
       expect((await rows(page)).length).toBe(drawn);
       await expectInSafeArea(page.getByTestId(`channels`).locator('.z-vlist__item').last());
       // The preview's box under the line (step 67b): the column and the stage's <video>, 36 px lower.
+      // Twelve hours with no key ended the preview (step 67d2): a key that does nothing on the list brings it back.
+      await expect(page.getByTestId('live-preview-rested')).toHaveAttribute('data-reason', 'idle');
+      expect((await page.getByTestId('live-screen').boundingBox())!.y).toBe(170);
+      await remote.press('INFO');
       await expect(page.getByTestId('live-preview')).toHaveAttribute('data-on', 'true');
       expect((await page.getByTestId('live-screen').boundingBox())!.y).toBe(170);
       await expect.poll(() => videoTop(page)).toBe('170px');
