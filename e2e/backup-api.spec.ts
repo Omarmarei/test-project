@@ -198,8 +198,10 @@ async function wipe(page: Page): Promise<void> {
  */
 /** Two reminders' titles (step 68a): in the clear only on the TV and inside the opened envelope. */
 const REMINDER_TITLES = ['Evening concert by the old harbour', 'Cooking at the river house'];
+/** Two followed texts (step 68d1): in the clear only on the TV and inside the opened envelope too. */
+const FOLLOW_TEXTS = ['Lighthouse keepers weekly', 'Mountain rescue diaries'];
 
-function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' | 'reminders'> {
+function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' | 'reminders' | 'follows'> {
   const channels = [catalog.live[0]!, catalog.live[3]!];
   const movie = catalog.movies[0]!;
   const show = catalog.series[0]!;
@@ -216,6 +218,8 @@ function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' |
       const start = Math.floor(now / 60_000) + 60 * (i + 1);
       return { key: xtreamKey('s1', 'live', ch.id), start, end: start + 45, title: REMINDER_TITLES[i]! };
     }),
+    // The followed texts (step 68d1).
+    follows: FOLLOW_TEXTS.map((text) => ({ text })),
   };
 }
 
@@ -298,6 +302,7 @@ for (const language of ['en', 'ar'] as const) {
         expect(Object.keys(opened!.progress as object)).toHaveLength(2);
         expect(opened!.favourites).toHaveLength(2);
         expect((opened!.reminders as Array<{ title: string }>).map((r) => r.title)).toEqual(REMINDER_TITLES);
+        expect(opened!.follows).toEqual(FOLLOW_TEXTS.map((text) => ({ text })));
       } else {
         expect(opened!.guides).toEqual([{ id: 's1', url: guideLink() }]);
       }
@@ -310,8 +315,8 @@ for (const language of ['en', 'ar'] as const) {
       expect(readEnvelope(blobBytes.toString('utf8'))).toEqual(envelope);
       expect(await backupRow(keys.lookupId)).toEqual({ writeTokenHash: tokenHash(keys.writeToken), size: blobBytes.length });
 
-      // "No plaintext": the source, the favourites' names and the reminders' titles, in the clear only on the TV and inside the opened envelope.
-      const names = language === 'en' ? [...(doc.favourites as Array<{ normName: string }>).map((f) => f.normName), ...REMINDER_TITLES] : [ARABIC_NAME];
+      // "No plaintext": the source, the favourites' names, the reminders' titles and the followed texts, in the clear only on the TV and inside the opened envelope.
+      const names = language === 'en' ? [...(doc.favourites as Array<{ normName: string }>).map((f) => f.normName), ...REMINDER_TITLES, ...FOLLOW_TEXTS] : [ARABIC_NAME];
       const needles = language === 'en' ? [host, U, P, `http://${host}`, ...names] : [host, U, P, m3uLink(), guideLink(), '/get.php?username=', '/xmltv.php?username=', ...names];
       expect(leaks(JSON.stringify(opened), needles)).toEqual(needles);
       for (const request of front.received) {
@@ -344,6 +349,7 @@ for (const language of ['en', 'ar'] as const) {
       expect(restored.progress).toEqual(opened!.progress);
       expect(restored.shows).toEqual(opened!.shows);
       expect(restored.reminders).toEqual(opened!.reminders);
+      expect(restored.follows).toEqual(opened!.follows);
       await appIdle(page);
     });
     expect(errors).toEqual([]);

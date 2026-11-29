@@ -1271,11 +1271,60 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - `searchTerms` stays in search.ts: `normalize.ts` has its own typed array, so moving it spares nothing;
         - no prune of gone guides from the cache (memory only, bounded by the 16 texts; a gone guide is never answered, the walk lists only stored ones).
       - **Calls (reversible):** titles only (not sub-titles); a word anywhere in the title, as the search (so "real" finds "surreal"); 500 kept per text and guide and per text after the map; hidden channels stay (the search finds them too).
-  - [ ] 68d. **The My teams page.**
+  - [ ] 68d. **The My teams page.** Split in leg 199 into 68d1 and 68d2.
     - Add up to 10 texts with the app's keyboard.
     - Matches are grouped by day. OK opens the programme's details: Watch live / Start over / Remind me.
     - In a lazy file.
     - **Done when:** standard done.
+    - **Refined in leg 199 (before building), against 68b2's page, 68c's `guideMatches`, the guide's details and the channel editor's form:**
+      - **Split in two legs:**
+        - **68d1: the texts and the pages.** The profile's texts, Settings › "My teams" (the texts, each with what the guides hold for it), the add dialog with the app's keyboard, and one text's page: its matches by day and "Stop following".
+        - **68d2: OK on a match.** The guide's details dialog with Watch live / Start over / Remind me, and the live path that starts a found channel over from its archive.
+      - **Where: Settings › "My teams"**, a row after "Reminders", in settings.js:
+        - `APP_LAZY` already gives settings.js everything under `apps/tv/src/settings/` (159.1 of 200 KB). A file of its own would need its own loader, loading screen and budget line.
+        - Not the live header (its six buttons are full), not the guide (one zone, no header row), not Home (68e gives it "Coming up for you", which can open this page through `settings.use`).
+      - **The texts: the profile's optional field `follows`** (`packages/data/src/follows.ts`; no version bump, the pins stay at 9):
+        - `Follow` is `{ text }`, an object so that 68e can add its switch without a new shape;
+        - at most `MAX_FOLLOWS` (10, the scan's `SCAN_TEXTS_MAX`: a test pins them equal); a text at most `FOLLOW_TEXT_MAX` (40) code units, as a list's name;
+        - `followText(text)`: trimmed, each run of spaces one space, cut without half a surrogate pair; `''` refused;
+        - in the order added. A text equal to one there (after `toLowerCase`) writes nothing, and so does an add at 10;
+        - edits `{ kind: 'follow', change }` with `{ op: 'add', text }` and `{ op: 'remove', text }`; an edit that changes nothing writes nothing;
+        - **not a source's:** a source's removal keeps them;
+        - **the backup:** the document goes whole; `check-backup`'s no-logins profile holds a text that must come through (`KEPT_MARKERS`); the "no plaintext" e2e (`e2e/backup-api.spec.ts`, en) adds two texts: they join the needles, and the restore brings them back;
+        - a text of punctuation only has no words and finds nothing. Telling it apart needs core's search.ts (typed arrays: never main or settings.js), so the page just says nothing is to come.
+      - **Page 1, `follows`** (`settings/follows-page.ts`, `FollowsPage.tsx`; one zone `rows`):
+        - header "My teams", a line under it: what the page does, or with no texts how to start;
+        - **row 0 "Add a team or show"**, always first. Under it: "Up to 10"; at 10, "You follow 10. Stop following one to add another." and OK does nothing;
+        - **a row per text**, in the profile's order: the text (data: `dir=auto`, `translate=false`) and under it "Looking in the guides…", "{n} to come · next {day} {time}", "Nothing to come in the guides", "Over {n} to come: add a word" (`capped`) or "Couldn't look in the guides";
+        - **reads at each opening:** the profile, then one `guideMatches` for every text (the cache makes it cheap). An added text scans again (the others come from the cache). A read for a closed page is dropped.
+      - **The add dialog, `follow-add`** (as the channel editor's rename form: `createTextEditor`, `TextField`): title "Add a team or show", a line ("Lablo lists the programmes to come whose titles hold every word."), the field, "Follow" and "Cancel":
+        - empty after trimming: "Type a word or a name.";
+        - a text followed already: the dialog closes and that text's row is focused;
+        - added: the profile's edit, the dialog closes, the new row is focused and the page scans again;
+        - a failed edit: "Couldn't save it. Try again." An edit answering `false` (the profile changed under it) reads the texts again and closes.
+      - **Page 2, `follow`** (one text; one zone `rows`):
+        - the header is the text (data); the line under it: "{n} programmes to come", "Nothing to come in the guides for these words.", or "Over {n} to come. Add a word to narrow it.";
+        - **row 0 "Stop following"**: takes the text out (no question: adding it back is quick), back to page 1 with the focus on the row that takes its place;
+        - **rows 1… the matches by day**, in the worker's order (start, then channel key). A row: a day column, then the title (data; "No title") over "{channel} · {start} – {end}". **The day column names the day only on its day's first row** ("Today", "Tomorrow", else `i18n.date(…, 'day')`, by the TV's local day), so the days read as groups;
+        - the focus starts on the first match, or on "Stop following" when there is none;
+        - **names:** `itemsByKey` over the text's channel keys, `KEY_BATCH` (100) a call. A match whose channel the worker doesn't give (gone, or locked now) is left out, as on the Reminders page. A spinner while they are read;
+        - the page uses page 1's answer: no scan of its own; it doesn't tick while open (a programme ending while it shows stays until the next opening);
+        - **OK on a match does nothing in 68d1** (68d2 opens the details).
+      - **CSS:** a match row is the channels' row (`groups__row`) with a day column: new `follows__*` classes, so `pnpm verify:engines --self-test --engine chrome68` runs before CI.
+      - **en/ar words:** `settings.follows` ("My teams" / "فرقي") and its hint, and `follows.*`. No team, league or broadcaster names (68f's rule): the e2e and fixtures use the mock's titles ("Clock and Tone", "نشرة الاختبار المسائية").
+      - **Tests:**
+        - unit: `follows.ts` (the text's rules, the cap, the order, the profile's edit, `MAX_FOLLOWS === SCAN_TEXTS_MAX`), the query worker's edit over RPC, `check-backup`; page 1 (the rows' lines, the reads, a read for a closed page, the cap, the add: empty, followed already, added, failed, `false`), page 2 (the day groups by local day, today and tomorrow, names in batches, left out, the focus, Stop following); the views; the Settings pins (`SETTINGS_ITEMS`, the rows with and without the option);
+        - e2e en/ar `e2e/follows.spec.ts`: empty; add "clock" with the keyboard; its row's count equals `__LABLO_TEST__.guideMatches('clock')` less the channels left out; page 2's rows by day with the channels' names; an empty text's error; a text followed already; Stop following; the profile holds the texts;
+        - text-fit: page 1 with texts, the add dialog with its error, page 2 with matches and empty, at both sizes;
+        - mutation with the list written first.
+      - **Size:** settings.js about +8 KB (159.1 of 200); main.js the English words and the option's wiring.
+    - [ ] 68d1. The texts in the profile (`follows`), Settings › "My teams" with the add dialog (the app's keyboard), and one text's page: its matches by day and "Stop following". **Done when:** standard done.
+      - **Built in leg 199** (architecture.md "Built in step 68d1"):
+        - data: `packages/data/src/follows.ts` (`Follow`, `FollowChange`, `MAX_FOLLOWS` 10, `FOLLOW_TEXT_MAX` 40, `followText`, `sameFollow`, `followsOf`, `applyFollowChange`), `profile.ts`'s `follows` field and `follow` edit, exported from `@lablo/data` and `@lablo/data/client`; `check-backup`'s kept text; `e2e/backup-api.spec.ts`'s two texts (needles, restore);
+        - the page: `settings/follows-page.ts` (the texts, the scans, the add dialog, a text's page, Stop following), `FollowsPage.tsx`, settings.css's `follows__match`/`follows__day`/`follows__body`; the Settings row `follows` after `reminders` (option `follows: { engine }`, main passes `dataEngine()`); en/ar words `settings.follows*`, `follows.*`;
+        - **changed from the refine:** Stop following focuses the row that takes the text's place even when Back left the page before the edit landed (mutation found the "focus where Back took it" rule left a stale row); with no matches the names' read is skipped by its own loop (a redundant check went).
+        - **Calls (reversible):** the row in Settings; "My teams" / "فرقي"; texts in the order added, equal ignoring case; a text of punctuation only is kept and finds nothing; no question before Stop following; a text's page doesn't tick while open.
+    - [ ] 68d2. OK on a match: the details with Watch live / Start over / Remind me. **Done when:** standard done.
   - [ ] 68e. **Remind me of all.**
     - A switch for each followed text that adds reminders for new matches after each guide refresh.
     - A Home shelf, "Coming up for you".

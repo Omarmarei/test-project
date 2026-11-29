@@ -25,7 +25,7 @@
  * `epgOverrides`, step 24d; `ShowProgress.more`, step 27d; `noticesShown`, step 30c2a;
  * `telemetry`, step 33b1; `favouriteLists`, `hiddenGroups` and `groupOrder`, step 35a;
  * `channelEdits` and `cleanNames`, step 36a; `PlayerMemoryDoc.audioLang` and `subtitleLang`,
- * step 38d3; `PlayerMemoryDoc.options`, step 39a; `reminders`, step 68a).
+ * step 38d3; `PlayerMemoryDoc.options`, step 39a; `reminders`, step 68a; `follows`, step 68d1).
  */
 
 import type { CatalogItem, ContentKey, ContentKind, EpgOverride, XtreamAccount } from '@lablo/core';
@@ -36,6 +36,8 @@ import { epgOffsetsOf, isEpgOffset } from './epg-sources';
 import { MAX_NOTICES, isRuleId } from './config-constants';
 import type { Reminder, ReminderChange } from './reminders';
 import { applyReminderChange } from './reminders';
+import type { Follow, FollowChange } from './follows';
+import { applyFollowChange } from './follows';
 import type { FavouriteChange, GroupChange } from './favourite-edits';
 import { applyFavouriteChange, applyGroupChange } from './favourite-edits';
 import type { FavouriteList, GroupRef } from './favourite-lists';
@@ -346,6 +348,12 @@ export type ProfileV9 = Omit<ProfileV8, 'v' | 'sources' | 'guides'> & {
    * version 9 documents written before it need no migration; no field when there are none.
    */
   reminders?: Reminder[];
+  /**
+   * The texts Settings › "My teams" looks for in the guides' titles (step 68d1, follows.ts), in
+   * the order added. Optional, so version 9 documents written before it need no migration; no
+   * field when there are none.
+   */
+  follows?: Follow[];
 };
 
 /** The current profile shape. */
@@ -532,7 +540,9 @@ export type ProfileEdit =
   /** Parental control (step 38, parental.ts): the PIN, "Lock adult groups", a group's lock. One that changes nothing writes nothing. */
   | { kind: 'parental'; change: ParentalChange }
   /** A reminder added or removed (step 68a, reminders.ts); the ended ones go with it. One that changes nothing, or goes past the cap, writes nothing. */
-  | { kind: 'reminder'; change: ReminderChange };
+  | { kind: 'reminder'; change: ReminderChange }
+  /** A text followed or no longer (step 68d1, follows.ts). One that changes nothing, or goes past the cap, writes nothing. */
+  | { kind: 'follow'; change: FollowChange };
 
 const USER_GUIDE = 'u~';
 
@@ -841,6 +851,14 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit): ProfileDoc
     const next: ProfileDoc = { ...doc };
     if (reminders.length > 0) next.reminders = reminders;
     else delete next.reminders;
+    return next;
+  }
+  if (edit.kind === 'follow') {
+    const follows = applyFollowChange(doc, edit.change);
+    if (follows === null) return null;
+    const next: ProfileDoc = { ...doc };
+    if (follows.length > 0) next.follows = follows;
+    else delete next.follows;
     return next;
   }
   if (edit.kind === 'cleanNames') {

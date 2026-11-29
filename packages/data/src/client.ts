@@ -56,6 +56,9 @@ export { PIN_LENGTH, isPin, parentalOf } from './parental';
 // Reminders (step 68a): reminders.ts imports nothing at run time, so main reads them as stored.
 export type { Reminder, ReminderChange } from './reminders';
 export { MAX_REMINDERS, REMINDER_TITLE_MAX, applyReminderChange, remindersOf } from './reminders';
+// The followed texts (step 68d1): follows.ts imports nothing, so settings.js reads them as stored.
+export type { Follow, FollowChange } from './follows';
+export { FOLLOW_TEXT_MAX, MAX_FOLLOWS, followText, followsOf, sameFollow } from './follows';
 
 // The signed config's policy as the app keeps and enforces it (steps 30b2 and 30c): config-policy.ts
 // and config-constants.ts import no schema, so main gets none of the config worker's code.

@@ -566,6 +566,39 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   line-height: var(--line-height-body);
 }
 
+/*
+ * "My teams" (step 68d1): a text's match is a channels' row with a day column at the inline start,
+ * naming its day on the day's first row only, so the days read as groups. The title and the line
+ * under it share the rest.
+ */
+.groups__row.follows__match {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+}
+
+.follows__day {
+  flex: none;
+  width: 320px;
+  margin-right: var(--space-6);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  color: var(--color-accent);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-bold);
+}
+
+.follows__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
 .groups__row.is-hidden .groups__name {
   color: var(--color-text-muted);
 }

@@ -50,6 +50,8 @@ function full(): ProfileDoc {
       { key: 'x:s1:live:1', start: 110, end: 140, title: 'One' },
       { key: 'm:s2:abc:0', start: 120, end: 150, title: 'M3U' },
     ],
+    // The followed texts (step 68d1) are no source's.
+    follows: [{ text: 'Clock' }, { text: 'Bars' }],
   };
 }
 
@@ -89,6 +91,7 @@ describe('removeSourceFromProfile (step 40f)', () => {
     expect(removed.epgOffsets).toEqual({ 's1:xmltv': 60, 'u~g1': 120 });
     expect(Object.keys(removed.epgOverrides!).sort()).toEqual(['x:s1:live:4', 'x:s1:live:5']);
     expect(removed.reminders).toEqual([{ key: 'x:s1:live:1', start: 110, end: 140, title: 'One' }]);
+    expect(removed.follows).toEqual([{ text: 'Clock' }, { text: 'Bars' }]);
   });
 
   it('keeps the last channel when it is the other source’s, and the user’s own guides and offsets', () => {

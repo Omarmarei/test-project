@@ -23,6 +23,8 @@ import { PARENTAL_SCREENS, createParentalPage } from './parental-page';
 import type { PlayerSettings, PlayerSettingsOptions } from './player-settings';
 import type { RemindersHost, RemindersPage } from './reminders-page';
 import { REMINDER_SCREENS, createRemindersPage } from './reminders-page';
+import type { FollowsEngine, FollowsPage } from './follows-page';
+import { FOLLOW_SCREENS, createFollowsPage } from './follows-page';
 import { PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_SCREEN, createPlayerSettings } from './player-settings';
 import type { SettingsItem } from './settings-items';
 import { SETTINGS_ITEMS } from './settings-items';
@@ -92,7 +94,7 @@ export const SETTINGS_SCREENS: readonly string[] = [
   ADD_SCREEN,
   BACKUP_SCREEN,
   BACKUP_CONFIRM,
-].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN]);
+].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, FOLLOW_SCREENS, PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN]);
 
 export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | 'engine'> {
   readonly nav: Navigator;
@@ -135,6 +137,8 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   readonly player?: PlayerSettingsOptions;
   /** Main's reminders (step 68b2, its store); without them there is no "Reminders" row. */
   readonly reminders?: RemindersHost;
+  /** "My teams" (step 68d1): the engine's guide scan with the profile; without it there is no row. */
+  readonly follows?: { readonly engine: FollowsEngine };
 }
 
 export interface Settings {
@@ -173,6 +177,8 @@ export interface Settings {
   readonly player: PlayerSettings | null;
   /** "Reminders" (step 68b2), when the app gives its reminders. */
   readonly reminders: RemindersPage | null;
+  /** "My teams" (step 68d1), when the app gives its engine for it. */
+  readonly follows: FollowsPage | null;
   /** The settings screen's rows: `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders. */
   readonly items: readonly SettingsItem[];
   /** Opens the settings screen. */
@@ -242,6 +248,7 @@ export function createSettings(options: SettingsOptions): Settings {
   const language = options.language === undefined ? null : createLanguageChoice(nav, options.language);
   const player = options.player === undefined ? null : createPlayerSettings(nav, options.player);
   const reminders = options.reminders === undefined ? null : createRemindersPage({ nav, engine: options.engine, reminders: options.reminders });
+  const follows = options.follows === undefined ? null : createFollowsPage({ nav, engine: options.follows.engine, platform: options.platform, find: options.find });
   const items = SETTINGS_ITEMS.filter(
     (item) =>
       (item !== 'backup' || backup !== null) &&
@@ -251,7 +258,8 @@ export function createSettings(options: SettingsOptions): Settings {
       (item !== 'parental' || parental !== null) &&
       (item !== 'player' || player !== null) &&
       (item !== 'language' || language !== null) &&
-      (item !== 'reminders' || reminders !== null),
+      (item !== 'reminders' || reminders !== null) &&
+      (item !== 'follows' || follows !== null),
   );
   const open = (): void => {
     nav.push({
@@ -273,6 +281,7 @@ export function createSettings(options: SettingsOptions): Settings {
         else if (item === 'player') player?.open();
         else if (item === 'language') language?.open();
         else if (item === 'reminders') reminders?.open();
+        else if (item === 'follows') follows?.open();
       },
     });
     // The usage reports' row shows the stored switch, read again at each opening.
@@ -299,6 +308,7 @@ export function createSettings(options: SettingsOptions): Settings {
     language,
     player,
     reminders,
+    follows,
     items,
     open,
     openSources(): void {
@@ -328,6 +338,7 @@ export function createSettings(options: SettingsOptions): Settings {
       channels.dispose();
       parental?.dispose();
       reminders?.dispose();
+      follows?.dispose();
     },
   };
 }

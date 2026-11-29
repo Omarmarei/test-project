@@ -253,6 +253,20 @@ describe('QueryService', () => {
     expect('reminders' in (await client.call('profile'))!.doc).toBe(false);
     db.close();
   });
+
+  it('keeps the followed texts over RPC (step 68d1): the first one creates the field, the same text again writes nothing, the last one takes it away', async () => {
+    const { db, svc } = await service();
+    const { port1, port2 } = new MessageChannel();
+    opened.push(port1, port2);
+    serveRpc(port1, svc.handlers());
+    const client = createDataClient(port2 as unknown as RpcPort);
+    expect(await client.call('editProfile', { kind: 'follow', change: { op: 'add', text: ' Clock  and tone ' } })).toBe(true);
+    expect(await client.call('editProfile', { kind: 'follow', change: { op: 'add', text: 'clock and tone' } })).toBe(false);
+    expect((await client.call('profile'))!.doc).toMatchObject({ v: 9, follows: [{ text: 'Clock and tone' }] });
+    expect(await client.call('editProfile', { kind: 'follow', change: { op: 'remove', text: 'Clock and tone' } })).toBe(true);
+    expect('follows' in (await client.call('profile'))!.doc).toBe(false);
+    db.close();
+  });
 });
 
 describe('QueryService.recent ("Recently added", RELAY step 26e)', () => {
