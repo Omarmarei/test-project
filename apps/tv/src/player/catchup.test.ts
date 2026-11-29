@@ -47,11 +47,16 @@ describe('which programmes can be watched from the start (RELAY step 25a)', () =
     expect(canWatchFromStart(row({ mode: 'xc', days: 1, source: null }), programme(DAY + 1), NOW_MS)).toBe(false);
   });
 
-  it('not one on air or to come', () => {
+  it('one on air too, from its start (step 66b: start over), but not one to come', () => {
     // On air: it ends a minute from now (and a millisecond counts).
-    expect(canWatchFromStart(row(XC7), programme(59), NOW_MS)).toBe(false);
-    expect(canWatchFromStart(row(XC7), programme(60), NOW_MS - 1)).toBe(false);
+    expect(canWatchFromStart(row(XC7), programme(59), NOW_MS)).toBe(true);
+    expect(canWatchFromStart(row(XC7), programme(60), NOW_MS - 1)).toBe(true);
+    // Started a millisecond ago; starting now, or later, it hasn't begun.
+    expect(canWatchFromStart(row(XC7), programme(0), NOW_MS + 1)).toBe(true);
+    expect(canWatchFromStart(row(XC7), programme(0), NOW_MS)).toBe(false);
     expect(canWatchFromStart(row(XC7), programme(-30), NOW_MS)).toBe(false);
+    // Not without catch-up on the channel.
+    expect(canWatchFromStart(row(null), programme(30), NOW_MS)).toBe(false);
   });
 
   it('as far back as the guide reaches when the channel states no days', () => {
@@ -95,6 +100,15 @@ describe("a programme's catch-up request (RELAY step 25a)", () => {
     expect(Object.keys(catchupRequest(radio, programme(120, 90), undefined, NOW_MS)!)).not.toContain('hints');
   });
 
+  it("asks for a programme on air from its start to its end, ahead of now (step 66b: the archive serves what has aired)", () => {
+    const onAir = programme(30, 90);
+    expect(catchupRequest(row(XC7), onAir, undefined, NOW_MS)!.candidates[0]).toEqual({ url: 'http://panel.test:8080/timeshift/u/p/90/2026-11-05:11-30/101.ts', container: 'ts' });
+    // An M3U `default` source: its end is the programme's, an hour from now.
+    const source = 'http://panel.test:8080/catchup/u/p/101.ts?start={utc}&end={utcend}';
+    const m3u = catchupRequest(row({ mode: 'default', days: 1, source }), onAir, undefined, NOW_MS)!;
+    expect(m3u.candidates[0]!.url).toBe(`http://panel.test:8080/catchup/u/p/101.ts?start=${onAir.start * 60}&end=${onAir.end * 60}`);
+  });
+
   it("is null when the channel's URL can't carry one", () => {
     expect(catchupRequest(row(null), programme(120), undefined, NOW_MS)).toBeNull();
     expect(catchupRequest(row(XC7, 'http://cdn.example/ch/index.m3u8'), programme(120), { outputFormats: null, zone: fixedZone(0) }, NOW_MS)).toBeNull();
@@ -119,12 +133,14 @@ describe("a channel's archive, as the guide marks it (RELAY step 25c)", () => {
     expect(archiveFrom(Infinity, NOW_MS)).toBe(-Infinity);
   });
 
-  it('holds a programme that has ended and started at its first minute or later, as canWatchFromStart', () => {
+  it('holds a programme that has started, at its first minute or later, as canWatchFromStart (step 66b: on air too)', () => {
     const from = archiveFrom(7, NOW_MS);
     for (const [ago, length] of [
       [120, 60],
       [60, 60],
       [59, 60],
+      [1, 60],
+      [0, 60],
       [-30, 60],
       [7 * DAY, 60],
       [7 * DAY + 1, 60],
@@ -135,7 +151,8 @@ describe("a channel's archive, as the guide marks it (RELAY step 25c)", () => {
     }
     expect(inArchive(from, programme(120), NOW_MS)).toBe(true);
     expect(inArchive(from, programme(7 * DAY + 1), NOW_MS)).toBe(false);
-    expect(inArchive(from, programme(59), NOW_MS)).toBe(false);
+    expect(inArchive(from, programme(59), NOW_MS)).toBe(true);
+    expect(inArchive(from, programme(0), NOW_MS)).toBe(false);
     expect(inArchive(-Infinity, programme(300 * DAY), NOW_MS)).toBe(true);
   });
 

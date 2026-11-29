@@ -894,6 +894,16 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
 - **A fault, not a scenario key:** read by the handler like `timezone`, so rules give it per channel, account or path, and `?mock_fault=catchup-lag:120` works per request. Live HLS shares the segment route and never lags.
 - **The oracle for start over (66b):** `test/core-mock.test.ts` asks for a programme on air through core's URLs in every M3U mode and Xtream's, against a mock 10 minutes into the slot.
 
+**Built in step 66b: start over in the data and the player** (`apps/tv/src/player/catchup.ts`'s `inArchive`; `player-state.ts`'s `LIVE_EDGE_MS`, `askedOnAir`, `onward`; RELAY step 66b's refinement):
+- **`inArchive` holds a programme that has started**: gone by or on air, from the archive's first minute. `canWatchFromStart` follows it. A programme to come, or one starting this very minute, is not in it.
+  - The guide's catch-up marks keep to programmes that have ended: `GuideGrid` checks them itself (`ends <= now`).
+  - The guide's OK on the cell on air still plays live: the menu with "Start over" is 66c's.
+- **The request** for a programme on air runs from its start (or a seek's minute) to its end, ahead of now, as 25d's `catchupRequest` already wrote it. The archive serves what has aired (66a).
+- **The archive's end:** a catch-up asked for while its programme was on air (`askedOnAir`, set per play) that ends more than a minute short of the programme's end was cut at the time it was asked for. No end card shows; `onward` goes on after the status is told (a timer, dropped with a waiting seek on a zap, a number, a close or another play):
+  - **live** (`go`, the last channel as any live play) when it stopped within `LIVE_EDGE_MS` (2 minutes) of now, or when this play gave under a minute: the archive has nothing newer, as with a provider whose lag exceeds the edge;
+  - otherwise **on from the minute it stopped** to the programme's end, as a seek by URL. A viewer stays as far behind as when they started over, so each play gives about that much.
+- **Unchanged:** an archive that reaches its programme's last minute, or one asked for after the programme had ended, shows the end card ("Watch live", "Back to the guide"). FF past now goes live, as in 25d.
+
 **State:**
 - Signals hold UI and session state.
 - Domain stores are plain classes that expose signals: `ProfileStore`, `SourceStore`, `PlayerStore` (mirrors the controller) and `SettingsStore`.

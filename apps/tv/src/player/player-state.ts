@@ -163,6 +163,11 @@ export const POSITION_MS = 1000;
  * its `ended` comes before the position gets this far).
  */
 export const PLAY_ON_MS = 5000;
+/**
+ * Start over (step 66b): an archive asked for while its programme was on air holds what had aired
+ * then. When it ends this close to now (or more), it goes live; further behind, it plays on.
+ */
+export const LIVE_EDGE_MS = 120_000;
 
 /** The next episode plays this many seconds after an episode's end (step 27c2). */
 export const NEXT_COUNTDOWN_S = 10;
@@ -591,6 +596,10 @@ export function createPlayer(options: PlayerOptions): Player {
   let positionTimer: unknown = null;
   /** The programme whose end the catch-up played past, once its successor was asked for. */
   let playedOn: ArchiveProgramme | null = null;
+  /** The catch-up on show was asked for while its programme was on air (step 66b: a start over, cut at that time). */
+  let askedOnAir = false;
+  /** A start over whose archive ended short: live, or on from where it stopped, once the status has been told. */
+  let onwardTimer: unknown = null;
   /** The movie's request and where Back goes (step 26c). */
   let film: MoviePlay | null = null;
   /** When the movie's position was last saved (`keyClock`, step 26d). */
@@ -675,6 +684,12 @@ export function createPlayer(options: PlayerOptions): Player {
     if (resumeFrame && s.state === 'playing') {
       resumeFrame = false;
       mark('lablo:resume-frame');
+    }
+    // Start over (step 66b): an archive asked for while its programme was on air, ended more than a
+    // minute short of the programme's end, was cut at that time. No card: `onward` goes on.
+    if (s.state === 'ended' && askedOnAir && archive.value !== null && lastAt < archive.value.end * MINUTE_MS - MINUTE_MS) {
+      if (onwardTimer === null) onwardTimer = timers.set(onward, 0);
+      return;
     }
     // A movie that stopped (step 26d): where it was, or watched once it ended.
     if (s.state === 'failed' || s.state === 'ended') keepFilm();
@@ -800,6 +815,7 @@ export function createPlayer(options: PlayerOptions): Player {
       // Step 25d: where the stream starts, and so where it is until it shows a picture.
       streamFrom = request === null || programme === null ? 0 : from === undefined ? programme.start * MINUTE_MS : from;
       lastAt = streamFrom;
+      askedOnAir = request !== null && programme !== null && programme.end * MINUTE_MS > wall();
       const c = ctrl();
       void c.play(request ?? liveRequest(row, options.outputFormats === undefined ? null : options.outputFormats(row.item.src)));
       seekBar(request !== null);
@@ -993,9 +1009,10 @@ export function createPlayer(options: PlayerOptions): Player {
     focusSeek();
   }
 
-  /** Drops a waiting seek and its key run. */
+  /** Drops a waiting seek and its key run, and a start over's waiting next step (step 66b). */
   function cancelSeek(): void {
     seekTimer = clear(seekTimer);
+    onwardTimer = clear(onwardTimer);
     seekTo = null;
     seekLive = false;
     run = { dir: 0, kind: 'step', count: 0, last: -Infinity };
@@ -1042,6 +1059,21 @@ export function createPlayer(options: PlayerOptions): Player {
     focusSeek();
     showInfo();
     showPosition();
+  };
+
+  /**
+   * A start over's archive ended short of its programme's end (step 66b): live when it stopped
+   * within `LIVE_EDGE_MS` of now, or when this play gave under a minute (the archive has nothing
+   * newer); otherwise on from the minute it stopped, to the programme's end, as a seek would.
+   */
+  const onward = (): void => {
+    onwardTimer = null;
+    const shown = archive.value;
+    const index = playing.value;
+    if (shown === null || index === -1 || !open.value) return;
+    const at = lastAt;
+    if (wall() - at <= LIVE_EDGE_MS || at - streamFrom < MINUTE_MS) go(index);
+    else playRow(index, shown, Math.floor(at / MINUTE_MS) * MINUTE_MS);
   };
 
   /** The keys rested: live, inside an HLS archive on show, or a new URL from the target cut to the minute. */

@@ -76,12 +76,16 @@ export function archiveFrom(days: number, nowMs: number): number {
   return days === Infinity ? -Infinity : Math.ceil((nowMs - days * DAY_MS) / MINUTE_MS);
 }
 
-/** Whether `programme` is in an archive starting at minute `from` (`archiveFrom`) at `nowMs`: it has ended, and it started then or later. */
+/**
+ * Whether `programme` is in an archive starting at minute `from` (`archiveFrom`) at `nowMs`: it
+ * has started (gone by, or on air: step 66b's start over, whose archive holds what has aired), and
+ * it started then or later. (The guide's catch-up marks stay on programmes that have ended.)
+ */
 export function inArchive(from: number, programme: Pick<ArchiveProgramme, 'start' | 'end'>, nowMs: number): boolean {
-  return programme.end * MINUTE_MS <= nowMs && programme.start >= from;
+  return programme.start * MINUTE_MS < nowMs && programme.start >= from;
 }
 
-/** Whether `programme` on `row`'s channel can be watched from the start at `nowMs`. */
+/** Whether `programme` on `row`'s channel can be watched from the start at `nowMs` (on air too: start over). */
 export function canWatchFromStart(row: LiveRow, programme: Pick<ArchiveProgramme, 'start' | 'end'>, nowMs: number): boolean {
   const days = archiveDays(row);
   return days !== null && inArchive(archiveFrom(days, nowMs), programme, nowMs);
