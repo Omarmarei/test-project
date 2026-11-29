@@ -1,6 +1,6 @@
-# Lablo IPTV: relay leg 183 opening prompt (written by leg 182, 2026-11-29)
+# Lablo IPTV: relay leg 184 opening prompt (written by leg 183, 2026-11-29)
 
-You are leg 183 of relay run `iptv-20261101-214120`. The product, **Lablo**, is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It ships Arabic (RTL) and English, and launches in the GCC and North America.
+You are leg 184 of relay run `iptv-20261101-214120`. The product, **Lablo**, is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It ships Arabic (RTL) and English, and launches in the GCC and North America.
 
 **Phase 2 is under way.** [docs/PLAN-2.md](docs/PLAN-2.md) (Omar, 2026-11-28) builds **Lablo 1.1**:
 - a paid app: a 6-week trial from each TV's install, then a lock, with purchase in the launch build;
@@ -11,120 +11,107 @@ You are leg 183 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 **v1** is git tag `v1` at `daa8d58`: never move or delete it. A built copy is in `D:/Claude Code PlayGround/Lablo-v1/`. RELAY.md's "Phase 2: Omar's decisions" (above the steps) holds his nine decisions. Phases 11–19 hold steps 60–86.
 
 ## Status
-- **Legs 1–181** did steps 1–33, 35–40, 39s1–39s7, 43–45, 48–64 and 65a. Detail of older steps is in `docs/relay-archive.md`: grep it, never read it whole. RELAY.md is about 250 KB: read the top, the "Standard done" block (phase 11), your step, and the last progress rows. Grep the rest.
-- **Leg 182 (this one) did step 65b, the production shape, so step 65 is done** (PR #217, merged as `702c924`; tick `28ba066`). Code and docs only: no account, deploy or migration.
-  - **The phone page's policy at build time** (`apps/web/next.config.ts`): `phoneCsp(r2)` and `buildR2Origin(env)`. With the build's `R2_ACCOUNT_ID`, `connect-src 'self' https://<id>.r2.cloudflarestorage.com`; without it `'self'` alone. One check shared with services.ts (`src/server/r2-origin.ts`). A malformed ID fails the build, and so does a Vercel build without one.
-  - **CI's web job builds with every production env name** set to made-up values (the build step only). The phone and legal specs expect R2's origin through `LABLO_E2E_R2_ACCOUNT_ID` (job env); `e2e/support.ts` `BUILT_CSP`.
-  - **`ping()` on `BlobStore` and `RateLimiter`:**
-    - the fakes resolve;
-    - R2 does a signed GET of `health/ping`: a 200 or a 404 for the object is up, `NoSuchBucket` is `R2_NO_BUCKET`, 403 is a refused key;
-    - Upstash sends `PING` and expects `PONG`.
-    - `get` and `delete` now fail on `NoSuchBucket` too (before, a misnamed bucket looked like "no backup").
-  - **`GET /v1/health`** answers `{ok, db, blobs, limiter}`:
-    - each check has 2 s, and they run at once; 200 only when all are up;
-    - the services' answer is reused for 10 s per instance (`servicesCheck` in health.ts), since the route is public and each check is a paid call.
-  - **The buckets' settings as code** (`apps/web/deploy/r2-bucket.ts`; `pnpm web:r2-config --origin https://<host> --out <dir> [--bucket …] [--public-bucket …]`) writes wrangler's files:
-    - the lifecycle file: `pair/` and `contract/` go after 86,400 s;
-    - the pairing bucket's CORS: a PUT from the page's origin, a GET from any with `content-length` exposed;
-    - the public bucket's CORS: GET and HEAD from any.
-    - Formats come from Cloudflare's docs, quoted in the runbook.
-  - **Docs:** runbook web.md "Deploying" (what Omar makes, Vercel's env table, the order, the checks after deploy, an ffmpeg test-stream recipe checked here) and "`GET /v1/health`"; architecture.md "Built in step 65b"; **RELAY step 34 now lists exactly what Omar creates.**
-  - **Mutation:** 73/73 (68 unit, 2 route, 3 against the stand-ins).
-  - **Sizes:** no TV bundle changed (main.js Tizen still 428.1 KB).
+- **Legs 1–182** did steps 1–33, 35–40, 39s1–39s7, 43–45, 48–65. Detail of older steps is in `docs/relay-archive.md`: grep it, never read it whole. RELAY.md is about 265 KB: read the top, the "Standard done" block (phase 11), your step, and the last progress rows. Grep the rest.
+- **Leg 183 (this one) refined step 66 and did 66a and 66b.** Mock and player code only: no deploy, no migration.
+  - **Step 66 refined** (the block "Refined in leg 183" under step 66 in RELAY.md): the line references checked, 66a's shape, and what 66b–66f need (e2e specs, text-fit looks, where pause goes).
+  - **66a, the mock's archive of a programme on air** (PR #218, merged as `729848c`; tick `ea5119f`):
+    - the archive serves only what has aired: a catch-up window past now is cut at now (TS shorter; HLS listed to there, with `#EXT-X-ENDLIST`: a snapshot);
+    - the fault **`catchup-lag`** (`lag_s`, positional: `?mock_fault=catchup-lag:120`) cuts at now − lag. A start inside the lag answers **404 `Not in the archive yet`**; live never lags;
+    - **`X-Mock-Archive-End`** (CORS-exposed) says where the served part ends. `X-Mock-Archive-Duration` stays the asked length;
+    - scenario **`catchup-lag`** (120 s), the runbook's rows, architecture.md "Built in step 66a";
+    - tests in `faults.test.ts`, `streams.test.ts`, and `test/core-mock.test.ts` ("catch-up of a programme on air": core's URLs in every mode against a mock 10 minutes into the slot). Mutation 21/21.
+  - **66b, start over in the data and the player** (PR #219, merged as `79ec15a`; tick `4ecab11`):
+    - `inArchive` (`apps/tv/src/player/catchup.ts`) holds a programme that has **started**, gone by or on air; `canWatchFromStart` follows. The guide's catch-up marks keep their own ended-only check (`GuideGrid.tsx:104`). The guide's OK on the cell on air still plays live: that is 66c's to change;
+    - `player-state.ts`: **`askedOnAir`** is set per play (the programme was on air when the play was asked for). On `ended` more than a minute short of the programme's end, no end card shows; a 0 ms timer (dropped in `cancelSeek`) runs **`onward`**:
+      - **live** (`go(index)`) when it stopped within **`LIVE_EDGE_MS` = 2 min** of now, or when that play gave under a minute;
+      - otherwise **on from the minute it stopped** (a new URL, as a seek);
+    - **the end card is unchanged** at the programme's last minute, and for an archive asked for after its programme ended;
+    - tests in `catchup.test.ts` and `player-state.test.ts` (+5, the describe "start over, a programme on air from its archive"). Mutation 17/17. main.js (Tizen) **428.5 KB** (+0.4).
 - **The 3 riskiest changes merged this leg** (standing merge rule):
-  1. **A Vercel build now fails without `R2_ACCOUNT_ID`.** The first deploy at step 34 needs it set for the build, not only the runtime. The page's policy is fixed at build, so a changed account needs a redeploy.
-  2. **`/v1/health` now calls R2 and Upstash** (at most once per 10 s per instance) and answers 503 when either is down. Any uptime monitor pointed at it will see the services' outages too.
-  3. **R2 `get`/`delete` now throw `R2_NO_BUCKET` on a 404 whose body says `NoSuchBucket`.** It was null/fine before. The detection rests on R2's XML body, checked on versitygw only until step 34.
-- **Next: step 66** (phase 13: start over, and pause and rewind on live; 7 legs; PLAN-2 §6.5). Refine first, then 66a (the mock's archive of a programme in progress).
+  1. **`inArchive` now accepts programmes on air.** Every caller that meant "gone by" now also gets "on air". Today that is only the guide's `onSelect` (which plays the cell on air live first) and `canWatchFromStart` (tests only). A new caller must not assume "ended".
+  2. **A start over's archive end never shows the end card when it stops short**: it goes live, or plays on. A provider whose archive stops short of an on-air programme for another reason (a broken recording) therefore plays on once, then goes live after a play of under a minute. It is checked against the fake controller only; the real path needs 66c's buttons.
+  3. **The mock's archives now stop at now.** Any test that asked for a window into the future and read its body length or label now sees less. All of CI passed (9/9 on both PRs).
+- **Next: step 66c** (Start over in the UI: the live info bar's button, and the guide's menu on the cell on air). Refine first against the files below, then build under "Standard done".
 
 ## Read first
 1. **RELAY.md:**
    - "Phase 2: Omar's decisions";
    - the "Standard done" block at the top of phase 11;
-   - **step 66** (phase 13), with its "Refine first against" list;
-   - the last progress row (leg 182).
-2. **docs/PLAN-2.md §6.5** (start over, pause, rewind) and ADR-010 (catch-up).
-3. **Step 66's files:**
-   - `apps/tv/src/player/catchup.ts` (`inArchive`, `archiveDays`) and `player-state.ts` (seeking, keys);
-   - `packages/core/src/catchup.ts`;
-   - `packages/player/src/controller.ts` (pause, `KEEPS_SCREENSAVER_AWAY`);
-   - `apps/tv/src/guide/guide-state.ts`;
-   - `apps/mock-provider/src/streams.ts`, and the mock's scenarios and `faults.test.ts`;
-   - architecture.md's "Built in step 25d";
-   - runbook docs/runbooks/mock-provider.md (scenarios, fault syntax).
-4. **Memory:** iptv-mock-provider-gotchas, iptv-ui-test-gotchas, iptv-text-fit-check, iptv-parser-test-patterns, mutation-script-windows, iptv-relay-overlap-ci, iptv-repo-public-lablo, iptv-player-settings-rows (if a row is added), iptv-tv-bundle-polyfills (main-safe code at 68).
+   - **step 66** (phase 13): its "Refine first against" list, **leg 183's "Refined" block** (66c's e2e and text-fit needs are written there), 66b's refinement, and the 66c/66d/66e lines;
+   - the last two progress rows (leg 183).
+2. **docs/PLAN-2.md §6.5**; architecture.md "Built in step 25a", "Built in step 25d", "Built in step 66a" and "Built in step 66b".
+3. **66c's files:**
+   - `apps/tv/src/player/player-state.ts`: `CHANNEL_ACTIONS` (:501, the info bar's buttons: previous, tracks, stats, picture, favourite, edit), `ACTIONS` (:486), `catchup(index, programme)`, `go`, `playRow`;
+   - `apps/tv/src/player/PlayerScreen.tsx` (the info bar, `SeekBar`);
+   - how the live info bar knows the programme on air (`EpgNowNext`, the `programmeAt` option);
+   - `apps/tv/src/guide/guide-state.ts` `onSelect` (:529-553) and `ProgrammeDialog.tsx` / `programme-details.ts` (the details' buttons, "From the start");
+   - the catalogs (`apps/tv/src/i18n/`): new strings in en and ar;
+   - e2e: `guide-catchup.spec.ts` (25a's flow: archive answers recorded by an `onResponse` hook), `player.spec.ts`, `text-fit.spec.ts` (the walk's guide and player steps).
+4. **Memory:** iptv-mock-provider-gotchas (leg 183: on air needs NOW + 10 min; channels without archive are 104 and 107–111), iptv-ui-test-gotchas (leg 183's timer lesson), iptv-text-fit-check, iptv-player-settings-rows (if a row is added), iptv-relay-overlap-ci, iptv-repo-public-lablo, iptv-tv-bundle-polyfills (main-safe code at 68), mutation-script-windows.
 
 ## Next steps, in order
 1. **Check the state.**
    - `git -C "<wt>" status` is clean.
-   - `git log --oneline -3` shows this handover's commit on top of `28ba066` (tick 65b) and `702c924` (PR #217's merge).
-   - origin/main is `702c924`, with no open PR.
+   - `git log --oneline -3` shows this handover's commit on top of `4ecab11` (tick 66b) and `79ec15a` (PR #219's merge).
+   - origin/main is `79ec15a`, with no open PR.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
-2. **Step 66: refine first** (write it into the step, as 65b's refinement was):
-   - check each "Refine first against" line still points at the right code (line numbers drift);
-   - decide how 66a's `catchup_lag_s` scenario plugs into the mock's scenario and fault syntax (memory iptv-mock-provider-gotchas: Host-header URLs, the pinned clock, per-test catalogs);
-   - say which e2e and text-fit checks 66c–66e need (new buttons in the info bar and the guide's OK menu, "behind live").
-3. **Build 66a** under "Standard done":
+2. **Step 66c: refine first** (write a "Refined in leg 184" block into 66c):
+   - where "Start over" sits among `CHANNEL_ACTIONS` (a 7th button changes `ACTIONS`, the index constants and every test pinning them; or it replaces nothing and shows only when the programme on air can start over: decide);
+   - what the info bar needs to know the programme on air and whether the channel has catch-up (`archiveDays(row)`, `canWatchFromStart`);
+   - the guide's cell on air: OK opens a small menu (Watch live / Start over) only on a channel with catch-up, and plays at once on one without (110 in e2e);
+   - the strings (en, ar; Arabic with no Latin letters).
+3. **Build 66c** under "Standard done":
    - failing tests first, *run* before the code;
-   - the mutant list written first, reusing `artifacts/mutate63a.py`'s runner through importlib as `artifacts/mutate65b.py` does;
-   - the runbook's scenario list.
-   66a is mock-only: the media job runs only if the player or data layer changes.
+   - the mutant list written first (copy `artifacts/mutate66b.py`'s shape: the runner `mutate63a.py` through importlib);
+   - e2e `e2e/live-start-over.spec.ts` in en and ar (the mock at `now: () => Date.now()`; the archive held in the page with `page.route('**/timeshift/**', …)` so the player stays "Connecting…"; check `X-Mock-Archive-Start` = the programme's start);
+   - text-fit: the guide's menu as `look('guide-now-menu')`, and check `look('player')` shows the new button;
+   - a "press these keys" list for Omar.
 4. **CI and merge** per memory iptv-repo-public-lablo:
-   - a secrets scan, then make the repo public, wait about 30 s, push, `gh pr create`;
+   - a secrets scan of `79ec15a..HEAD`, then make the repo public, wait about 30 s, push, `gh pr create`;
    - wait about 20 s, then one background watcher;
    - merge on green (a merge commit, branch kept), and make the repo private again at once;
    - wait about 20 s, then fetch, `git merge --ff-only origin/main`, tick the step, add the row, commit.
-5. **Then 66b** if the leg is light; otherwise write leg 184's handover.
+5. **Then 66d** if the leg is light; otherwise write leg 185's handover.
 
 ## Git state to expect
-- **The worktree:** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. Pushed: origin/main `702c924`, then `28ba066` (tick 65b), then this handover's commit.
+- **The worktree:** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. Pushed: origin/main `79ec15a`. Local, then pushed with the handover: `4ecab11` (tick 66b), then this handover's commit.
 - **The main checkout** (`D:/Claude Code PlayGround/IPTV`) is far behind and untouched.
-- **Nothing is in production:** no deploy and no migration. The dev database is at `20261123160000_pair_purpose` (65a and 65b needed none).
-- **The relay run:** session 182 of cap 400.
+- **Nothing is in production:** no deploy and no migration. The dev database is at `20261123160000_pair_purpose`.
+- **The relay run:** session 183 of cap 400.
 - **Gitignored but present:**
-  - `node_modules`, `apps/web/.env`, and `apps/web/.next`: leg 182's build, made **with the made-up production names**, so its `/p` policy names `https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com`. A local `pnpm e2e:web` against it needs `LABLO_E2E_R2_ACCOUNT_ID=0123456789abcdef0123456789abcdef`, or run `pnpm build:web` first;
-  - `dist/`: leg 180's build of 64b (no TV change since);
+  - `node_modules`, `apps/web/.env`, and `apps/web/.next`: leg 182's build, made with the made-up production names, so its `/p` policy names a made-up R2 origin. A local `pnpm e2e:web` against it needs `LABLO_E2E_R2_ACCOUNT_ID=0123456789abcdef0123456789abcdef`, or run `pnpm build:web` first;
+  - `dist/`: **leg 183's build of 66b**;
   - `.cache/fixtures`, `.cache/media`, `.cache/engines`;
   - `artifacts/`:
-    - the mutation scripts: `mutate63a.py` (the runner), `mutate64a.py`, `mutate64b.py`, `mutate65a.py`, `mutate65b.py`;
-    - their logs: `mutate65b-unit.log`, `mutate65b-unit-rerun.log`, `mutate65b-db-stand.log`, `verify65b-test.log`;
-    - the r2 config sample `artifacts/r2/`, the test-stream sample `artifacts/test-stream/`;
-    - the 21L tools, `artifacts/probe61c/`, screenshots.
-- **Docker:** `lablo-web-postgres-1` is up (the web app's dev database). The stand-ins (`lablo-web-s3-1`, `-redis-1`, `-redis-rest-1`) are stopped; `pnpm web:stand-ins` starts them in seconds.
+    - the mutation scripts: `mutate63a.py` (the runner), `mutate64a.py`, `mutate64b.py`, `mutate65a.py`, `mutate65b.py`, `mutate66a.py`, `mutate66b.py`;
+    - the logs `mutate66a-unit.log`, `mutate66b-unit.log`, `verify66a-test.log`, `verify66b-test.log`, `build66b.log`;
+    - the 21L tools, `artifacts/probe61c/`, the r2 and test-stream samples, screenshots.
+- **Docker:** `lablo-web-postgres-1` is up. The stand-ins are stopped (`pnpm web:stand-ins` starts them).
 - **The Samsung's raw lab logs** are at `D:/tmp/lablo-samsung/artifacts/lab-logs/`, outside the repo. Its scripts hold the TV's address: never copy them in.
-- Nothing else is running: no mock, inspector, soak, watcher, vitest or `next start`.
+- Nothing else is running: no mock, inspector, watcher, vitest or `next start`.
 
 ## Verified vs not
-- **Verified (leg 182):**
-  - **PR #217:** CI 9/9 green on the first run. The web job (3m12s) built with the production names, and the specs found R2's origin in the policy. Media took 12m15s and engines 9m29s.
-  - **Locally:**
-    - lint and typecheck;
-    - `pnpm test`: 9,982 passed, none failed;
-    - `LABLO_STAND_INS=1 pnpm test:web`: 118/118;
-    - `VERCEL=1 next build` without the ID fails with the message;
-    - `next build` with all production names passes, and `routes-manifest.json` has R2's origin on `/p`, `/terms` and `/privacy`;
-    - `e2e:web --project=phone`: 24/24, and a control run without the e2e ID fails;
-    - `next start`: `/v1/health` gives 200 with all four up;
-    - mutation 73/73.
-  - **Tests were written first and seen failing** before the code.
+- **Verified (leg 183):**
+  - **PR #218:** CI 9/9 green on the first run (e2e 10m28s and 9m56s, media 11m51s; engines skipped for a mock-only change).
+  - **PR #219:** CI 9/9 green on the first run (engines chrome68 10m53s, media 12m11s, e2e 9m9s and 9m33s).
+  - **Locally:** lint and typecheck; `pnpm test` 9,989 passed after 66a and 9,995 after 66b, none failed; `build:tv` within every budget; mutation 21/21 (66a) and 17/17 (66b).
+  - **Tests were written first and seen failing** before the code: 6 failures for 66a, 5 for 66b.
 - **Not verified:**
-  - **Against the real services (step 34):** the adapters and their pings against R2 and Upstash themselves; whether R2 enforces a signed `content-length`; R2's real `NoSuchBucket` body; the CORS file as wrangler reads it (`cors list`); the public bucket's Cache Rule; a phone's upload through R2's CORS; the adapters inside Next's patched `fetch` on Vercel.
-  - **On the TVs:** the speed test on Chromium 68 and the TVs (64b); the funnel and onboarding sends on a real TV (63a/63b); ar.js and the 68-targeted build on the real TVs, and the Tizen `.wgt` holding ar.js; `AbortController`, `ResizeObserver` and `Intl.PluralRules` on the TVs themselves.
-  - **Later steps:** the scan's time on the 2020 Samsung, and an alert over AVPlay and over the LG's video plane (step 68g); LG Audio Guidance reading the alert card (step 86).
+  - **Start over on screen:** nothing can start over yet (66c). The archive's end (live, or on from where it stopped) is checked only against the fake controller.
+  - **Real providers:** how far behind their archives of a programme on air run (PLAN-2's risk), and whether an archive past now is cut (as the mock does now), grows, or is refused.
+  - **On the TVs:** everything since step 61 (the Chromium 68 build, ar.js, the speed test, the funnel sends); step 66g's start over, pause and rewind, with step 41's catch-up list.
+  - **Against the real services (step 34):** the adapters and pings against R2 and Upstash, R2's `NoSuchBucket` body, the CORS file as wrangler reads it, a phone's upload through R2's CORS.
   - **Outside the code:** a 2026 Samsung's user agent; Samsung Checkout's Partner question and LG's payment coverage; the stores' view of trial-then-lock; every leg estimate.
 - Migrations and deploys: none.
 
 ## Gotchas and lessons (still true)
 **This leg:**
-- **`next.config.ts` can import a relative TS module** (`./src/server/r2-origin`): Next compiles the config to a temporary `next.config.compiled.js`. Keep such modules import-free.
-- **`headers()` runs at build** and lands in `.next/routes-manifest.json`: read that file to check a build's CSP. A throwing `headers()` stops `next build` early with the message.
-- **CI's production env names go in the build step only.** In the job env they would reach `test:web` and `next start`, where a partial R2 set makes every route 503.
-- **versitygw answers like R2:** `<Code>NoSuchBucket</Code>` with 404 for an object in a missing bucket, and 403 for a wrong secret. serverless-redis-http answers 401 for a wrong token.
-- **A route module's module-level state persists across tests in one file** (the health route's 10 s reuse). Use `vi.resetModules()`, then `await import(route)`; the services stay on `globalThis` (`resetServices()`).
-- **Writing the mutant list first found a gap again:** the route's wiring of the services check was untested. The run's one real survivor was `pairCors` called directly with a bad origin. Keep writing the list first.
-- **Heredoc python patches broke twice** (TS template literals, `\n`). Write every patch script with the Write tool; Edit lines with backslashes.
-- **Cloudflare R2's formats**, quoted with their URLs, are in web.md "Deploying" › "What Cloudflare's docs say". Lifecycle deletion happens "typically … within 24 hours" after the age.
-- **`gh pr merge` worked first time** this leg (no GraphQL 500).
+- **The mock's archives stop at now** (66a). For a programme on air in a test, the pinned NOW (12:00) starts a new slot on every channel: use `mock({ now: () => NOW + 10 * MINUTE })`. The placeholder archive's label ends with 0xFF padding: match `dur=60(?!\d)`, not `dur=60 `.
+- **`FakeController.set` tells listeners on every call**, the same state twice included. A "schedule once" guard looks equivalent to mutation until a test sends the state twice, then closes and checks `clock.pending()` is 0.
+- **A status handler that starts a play** does it from a 0 ms timer (`timers.set(fn, 0)`), cleared in `cancelSeek`, not inside the controller's callback.
+- **A check shows `pending | 0` while its job is `in_progress`.** Read the run's jobs (`gh api …/actions/runs/<id>/jobs`) before calling it queued.
+- **CI scope:** a mock-only change runs media and skips engines; an `apps/tv/src/player` change runs engines (chrome68) and media.
+- **Overlapping CI worked again:** 66b's tests and code were built and mutated while 66a's CI ran. Its RELAY refinement waited until after 66a's tick commit, so the two RELAY.md edits stayed in separate commits.
 
 **Older, still true:**
 - **The Arabic catalog test refuses Latin letters** ("HD" and "4K" fail): use Arabic words, or pass Latin text as an argument.
@@ -137,18 +124,20 @@ You are leg 183 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
   - equivalent mutants hide in guards;
   - never wrap a mutation script in an outer `timeout`;
   - web mutants that only an e2e catches need `build:web` in their command.
+- **`next.config.ts` can import a relative TS module** (keep it import-free); `headers()` runs at build and lands in `.next/routes-manifest.json`. CI's production env names go in the web job's build step only.
+- **A route module's module-level state persists across tests in one file:** `vi.resetModules()`, then `await import(route)`.
 - **`devSignedAnswer(doc(fields, at))`:** `at` is the doc's date; 0 gives an expired doc.
-- **Python patch scripts:** write them with the Write tool into the job's tmp, use `newline=""`, run with `python -X utf8`.
+- **Python patch scripts:** write them with the Write tool into the job's tmp, use `newline=""`, run with `python -X utf8`. Heredoc patches break on TS template literals and `\n`.
 - **Before a full e2e, run `pnpm build:tv` if protocol samples changed** (`crypto-vectors.spec.ts`, `tv-bundle.spec.ts` read `dist/`).
 - **`search-throttled` can flake on CI:** rerun once.
 - **A calibrated budget must sit below CI's 3× too** (memory timing-budgets-calibrated).
-- **`gh pr merge` can get a GraphQL 500 and not merge.** `gh api -X PUT repos/Omarmarei/Lablo/pulls/N/merge -f merge_method=merge` works.
+- **`gh pr merge` can get a GraphQL 500 and not merge.** `gh api -X PUT repos/Omarmarei/Lablo/pulls/N/merge -f merge_method=merge` works. (It merged first time on both PRs this leg.)
 - **A new worker entry needs:** `packages/data/package.json` exports, the `boundaries/entry-point` allow-list in `eslint.config.js`, `WorkerName` in engine.ts (and `engine-worker-error.test.ts`), and `workers.ts`.
 - **`page.evaluate` awaits a returned promise.** Store an answer on `window` and poll it.
 - **A root outside `#app` is invisible to `RemoteDriver.expectFocus`.**
 - **Main-safe code at Chromium 68** (main.js, settings.js, ar.js; packages/player too):
   - **Avoid:** `JSON.stringify` (+4.9 KB), a `Uint8Array` value (+5.2 KB), `flat`/`flatMap` (+3.2 KB), `Object.fromEntries` (+2.3 KB), and `at`, `replaceAll`, `matchAll`, `allSettled`, `hasOwn`.
-  - **Free:** `trim`, `.split(`, regex `.test`, `new RegExp`, `for…of`, spreads, destructuring, `finally`, `Object.values`/`entries`, `padStart`, `.sort(`, `indexOf`, optional chaining.
+  - **Free:** `trim`, `.split(`, regex `.test`, `new RegExp`, `for…of`, spreads, destructuring, `finally`, `Object.values`/`entries`, `padStart`, `.sort(`, `indexOf`, optional chaining, `Math.floor`.
   - Write ES2019, with UI text from the catalogs. (`apps/web` runs on Node: none of this applies there.)
 - **vitest `setupFiles` share the test file's module instances.** `test/vitest-setup.ts` sets `LOADED.ar = AR`.
 - **The root tsconfig checks `test/` and `e2e/` without JSX.** A module they import must not import `@lablo/ui`.
@@ -167,24 +156,25 @@ You are leg 183 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 **Build and CSS:**
 - **After a change to VirtualList, ListRow or row heights,** run `pnpm verify:engines --self-test` before CI.
 - **Budgets now:**
-  - Tizen main.js 428.1 of 500 KB;
+  - Tizen main.js 428.5 of 500 KB (webOS 414.7);
   - settings.js 156.0 of 200;
   - ar.js 51.5 of 200;
   - workers: query 108.6, pair 107.0, backup 103.7, config 102.3, ingest 101.7, epg 79.7, telemetry 44.8, extras 32.7 (each of 150).
 - **A new lazy file needs its line in `APP_LAZY`.** e2e can't import a module that imports CSS. Never set ms budgets from this PC.
-- **CI scope:** a new package under `packages/` fails `test/ci-changes.test.ts` until listed. A `.github/` change runs every job. `packages/player/src/` and the data layer run the media job; an apps/tv-only change skips it. An `apps/web` change runs the web job (with the stand-ins, and the production-named build).
+- **CI scope:** a new package under `packages/` fails `test/ci-changes.test.ts` until listed. A `.github/` change runs every job. `packages/player/src/`, the data layer and `apps/mock-provider` run the media job; an `apps/tv`-only change skips media but runs engines when the player or boot code changes. An `apps/web` change runs the web job.
 
 **CI and GitHub:**
 - **Visibility:** PRIVATE except during CI. Make it public before a push to an open PR, a rerun or a PR create; wait about 30 s; make it private right after; wait about 20 s before the next git call. CI runs on pull requests only. A push to the branch with no PR open needs no flip.
 - **CI waits:**
   - one background watcher: `until gh pr checks N > file; grep -q -E "pass|fail" file && ! grep -q -E "pending|in_progress|queued" file; do read -t 45 < /dev/zero; done`;
+  - or bounded foreground loops of 12 × 45 s;
   - wait about 20 s after `gh pr create` or a push, then check the checks show as pending.
-  - CI has 9 checks. Known flakes: `auto-next` ar-SA, telemetry 30 s, `epg-declared-300mb`, `search-throttled`. Use `gh run rerun <run> --failed` once the whole run is done.
+  - CI has 9 checks, about 12–13 min. Known flakes: `auto-next` ar-SA, telemetry 30 s, `epg-declared-300mb`, `search-throttled`. Use `gh run rerun <run> --failed` once the whole run is done.
   - `gh run view --job N --log` can come back empty: `gh api repos/Omarmarei/Lablo/actions/jobs/<id>/logs` works.
 - **No branch protection on main.**
 
 **The shell on this PC:**
-- Heavy work one at a time; `--workers=2` for e2e; check free memory first (8.2 GB free this leg).
+- Heavy work one at a time; `--workers=2` for e2e; check free memory first (8.4 GB free this leg).
 - **Smart App Control:** before every pnpm or node tool command, run `export NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""`.
 - **Docker paths from Git Bash:** `MSYS_NO_PATHCONV=1 docker run …` when an argument is a container path.
 - **Python:** `newline=""` and `python -X utf8`. No `jq` (use `gh --jq`). `rm` on a shell variable is refused. Foreground `sleep` is blocked: use `read -t N < /dev/zero`.
@@ -205,31 +195,29 @@ You are leg 183 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 - **MP4 subtitles on the Samsung:** leave, hide, or demux. Not blocking.
 - **The speed thresholds** (25 / 10 / 3 Mbit/s): constants in `speed-test.ts`; Omar can change them.
 - **The limiter fails closed** (Upstash down gives 503 on every rate-limited route, the TV's telemetry and diag too). The relay chose it for pairing's sake. Omar can ask for fail-open on telemetry only. Not blocking.
-- **Preview deployments at step 34:** whether previews get their own database or none (without the services they answer 503). Step 34's call.
+- **Preview deployments at step 34:** whether previews get their own database or none. Step 34's call.
+- **Start over's live edge** (66b): 2 minutes (`LIVE_EDGE_MS`), and a play of under a minute goes live. Constants; Omar can change them. Not blocking.
 - **Later fixes without a step:**
   - a reference check of Lablo's server on the connection page (needs step 34);
   - AVPlay's `UNKNOWN_ERROR_EVENT_FROM_PLAYER` mapping;
   - back-to-back outages can outlast the ladder (Samsung).
 
 ## Checks for Omar
-1. **65b (nothing on screen):**
-   - `pnpm web:r2-config --origin https://lablo.example --out artifacts/r2` writes three JSON files and prints the wrangler commands;
-   - `pnpm build:web`, then `pnpm --filter @lablo/web start`; http://localhost:3100/v1/health shows `{"ok":true,"db":"up","blobs":"up","limiter":"up"}`;
-   - after step 34: the runbook web.md "Deploying" checklist, top to bottom.
-2. **65a (optional):** `pnpm web:stand-ins`, then `LABLO_STAND_INS=1 pnpm test:web apps/web/test/contract.web.test.ts` gives 17 passed. After step 34, with the `R2_*` and `UPSTASH_*` names set in the shell, `pnpm exec vitest run apps/web/test/contract.test.ts` runs the suite against the real R2 and Upstash.
-3. **The connection speed (64b)** in `pnpm dev` with `pnpm mock` and the config stand-in (runbook config.md, "Trying it locally") naming `speedTest: {url: "http://127.0.0.1:<mock port>/speedtest/25000000", bytes: 25000000}`, opened with `?api=<its origin>`:
-   - Settings › Check the connection: "Connection speed" says "Checking…", then "Measuring…" with a bar, then a speed and "Fast enough for 4K";
-   - add `?kbps=1000` to the file's link and press "Check again": about 8 s of bar, then "Too slow for smooth video".
-4. **The funnel (63a/63b)** in `pnpm dev` with a fresh profile: `await __LABLO_TEST__.sendTelemetry()` answers `null` on the language screen and a send on the consent screen. The query: `psql "$DATABASE_URL" -f apps/web/sql/funnel.sql`.
-5. **The extras worker (62b)**, in `pnpm dev` after onboarding with a guide: `__LABLO_TEST__.scanGuides('news').then(console.log)`.
-6. **The alert host (62a)**, in `pnpm dev` on the live screen: the command in leg 177's progress row.
-7. **The Chromium 68 build, ar.js and the speed line on the real TVs:** install today's main on the LG and the Samsung; open live, the guide, Settings and the player once; switch to Arabic. A leg does it when a TV answers by itself.
-8. **Press these keys for 61d** (`pnpm dev` or a TV): `?locale=ar-SA` on a fresh profile; Settings › Language › العربية; relaunch.
-9. **On the LG, after step 59:** the full 2 h soak under `live-outages-hls-404`, and once with both containers working.
-10. **On the Samsung:** 39s7's inflow rule; step 21's 50 zaps and 2 h soak; step 58's Larger text and key icons.
-11. **Audio Guidance** on an LG that offers it (part of step 86).
-12. **The store pack and beta kit:** skim `docs/store/README.md` and `docs/store/beta.md`. The Arabic texts need a native read, including 64b's speed words.
-13. **Release:** `pnpm release:check --no-build`.
+1. **66a (nothing on screen):** run `pnpm mock --scenario catchup-lag`. In another terminal, `curl -sI "http://127.0.0.1:8080/timeshift/lablo/lablo-test/120/<today, YYYY-MM-DD>:<the last hour, UTC, HH>-00/101.ts"` (two hours from the last full hour, so past now) shows `X-Mock-Archive-End` (epoch s) two minutes before now. A start one minute ago answers `404 Not in the archive yet`.
+2. **66b (nothing on screen until 66c):** no keys yet; 66c's list will cover start over.
+3. **65b:** `pnpm web:r2-config --origin https://lablo.example --out artifacts/r2` writes three JSON files; `pnpm build:web`, then `pnpm --filter @lablo/web start`, and http://localhost:3100/v1/health shows `{"ok":true,"db":"up","blobs":"up","limiter":"up"}`. After step 34: the runbook web.md "Deploying" checklist, top to bottom.
+4. **65a (optional):** `pnpm web:stand-ins`, then `LABLO_STAND_INS=1 pnpm test:web apps/web/test/contract.web.test.ts` gives 17 passed.
+5. **The connection speed (64b)** in `pnpm dev` with `pnpm mock` and the config stand-in (runbook config.md, "Trying it locally"), opened with `?api=<its origin>`: Settings › Check the connection shows "Checking…", "Measuring…" with a bar, then a speed and "Fast enough for 4K"; with `?kbps=1000` on the file's link, about 8 s of bar, then "Too slow for smooth video".
+6. **The funnel (63a/63b)** in `pnpm dev` with a fresh profile: `await __LABLO_TEST__.sendTelemetry()` answers `null` on the language screen and a send on the consent screen. The query: `psql "$DATABASE_URL" -f apps/web/sql/funnel.sql`.
+7. **The extras worker (62b)**, in `pnpm dev` after onboarding with a guide: `__LABLO_TEST__.scanGuides('news').then(console.log)`.
+8. **The alert host (62a)**, in `pnpm dev` on the live screen: the command in leg 177's progress row.
+9. **The Chromium 68 build, ar.js and the speed line on the real TVs:** install today's main on the LG and the Samsung; open live, the guide, Settings and the player once; switch to Arabic. A leg does it when a TV answers by itself.
+10. **Press these keys for 61d** (`pnpm dev` or a TV): `?locale=ar-SA` on a fresh profile; Settings › Language › العربية; relaunch.
+11. **On the LG, after step 59:** the full 2 h soak under `live-outages-hls-404`, and once with both containers working.
+12. **On the Samsung:** 39s7's inflow rule; step 21's 50 zaps and 2 h soak; step 58's Larger text and key icons.
+13. **Audio Guidance** on an LG that offers it (part of step 86).
+14. **The store pack and beta kit:** skim `docs/store/README.md` and `docs/store/beta.md`. The Arabic texts need a native read, including 64b's speed words.
+15. **Release:** `pnpm release:check --no-build`.
 
 ## Carry-forward reminders for Omar (repeat in each handover until he confirms)
 - **Secrets: rotate the lionz IPTV provider password** (pasted 2026-11-25; never in the repo).
@@ -253,7 +241,7 @@ You are leg 183 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
     - 63, row or list CSS changes run `pnpm verify:engines --self-test` before CI;
     - 64, a screen that paints text awaits `loadLanguage` first (step 61d);
     - 65, a new overlay root over the app waits while the gate shows and goes into the text-fit walk (step 62a);
-    - 66, CLAUDE.md's "run `verify:engines --self-test` locally after changes to … workers or boot code" against legs 177–182 relying on CI's engines job: one of the two should change;
+    - 66, CLAUDE.md's "run `verify:engines --self-test` locally after changes to … workers or boot code" against legs 177–183 relying on CI's engines job: one of the two should change;
     - 67, a new data worker needs its package export, the eslint entry-point allow-list, `WorkerName` and `workers.ts` (step 62b);
     - 68, a full e2e after a protocol sample change runs `pnpm build:tv` first (crypto-vectors reads `dist/`);
     - 69, Arabic catalog strings carry no Latin letters (step 64b);
