@@ -21,6 +21,8 @@ import { MAPPING_SCREEN, createMapping } from './mapping-state';
 import type { ParentalAsk, ParentalPage, ParentalPageEngine } from './parental-page';
 import { PARENTAL_SCREENS, createParentalPage } from './parental-page';
 import type { PlayerSettings, PlayerSettingsOptions } from './player-settings';
+import type { RemindersHost, RemindersPage } from './reminders-page';
+import { REMINDER_SCREENS, createRemindersPage } from './reminders-page';
 import { PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_SCREEN, createPlayerSettings } from './player-settings';
 import type { SettingsItem } from './settings-items';
 import { SETTINGS_ITEMS } from './settings-items';
@@ -90,7 +92,7 @@ export const SETTINGS_SCREENS: readonly string[] = [
   ADD_SCREEN,
   BACKUP_SCREEN,
   BACKUP_CONFIRM,
-].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN]);
+].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN]);
 
 export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | 'engine'> {
   readonly nav: Navigator;
@@ -131,6 +133,8 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   readonly language?: LanguageOptions;
   /** The player's languages, subtitle size and picture (step 38d3, main's); without them there is no "Player" row. */
   readonly player?: PlayerSettingsOptions;
+  /** Main's reminders (step 68b2, its store); without them there is no "Reminders" row. */
+  readonly reminders?: RemindersHost;
 }
 
 export interface Settings {
@@ -167,7 +171,9 @@ export interface Settings {
   readonly language: LanguageChoice | null;
   /** "Player" (step 38d3), when the app gives the player's values. */
   readonly player: PlayerSettings | null;
-  /** The settings screen's rows: `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" only with the player's values, "Language" only with the switch. */
+  /** "Reminders" (step 68b2), when the app gives its reminders. */
+  readonly reminders: RemindersPage | null;
+  /** The settings screen's rows: `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders. */
   readonly items: readonly SettingsItem[];
   /** Opens the settings screen. */
   open(): void;
@@ -235,6 +241,7 @@ export function createSettings(options: SettingsOptions): Settings {
       : createParentalPage({ nav, engine: options.engine, pad, changed: options.locksChanged, lifecycle: options.lifecycle, platform: options.platform, find: options.find, now: options.now, phone });
   const language = options.language === undefined ? null : createLanguageChoice(nav, options.language);
   const player = options.player === undefined ? null : createPlayerSettings(nav, options.player);
+  const reminders = options.reminders === undefined ? null : createRemindersPage({ nav, engine: options.engine, reminders: options.reminders });
   const items = SETTINGS_ITEMS.filter(
     (item) =>
       (item !== 'backup' || backup !== null) &&
@@ -243,7 +250,8 @@ export function createSettings(options: SettingsOptions): Settings {
       (item !== 'connection' || connection !== null) &&
       (item !== 'parental' || parental !== null) &&
       (item !== 'player' || player !== null) &&
-      (item !== 'language' || language !== null),
+      (item !== 'language' || language !== null) &&
+      (item !== 'reminders' || reminders !== null),
   );
   const open = (): void => {
     nav.push({
@@ -264,6 +272,7 @@ export function createSettings(options: SettingsOptions): Settings {
         else if (item === 'parental') parental?.open();
         else if (item === 'player') player?.open();
         else if (item === 'language') language?.open();
+        else if (item === 'reminders') reminders?.open();
       },
     });
     // The usage reports' row shows the stored switch, read again at each opening.
@@ -289,6 +298,7 @@ export function createSettings(options: SettingsOptions): Settings {
     parental,
     language,
     player,
+    reminders,
     items,
     open,
     openSources(): void {
@@ -317,6 +327,7 @@ export function createSettings(options: SettingsOptions): Settings {
       channel.dispose();
       channels.dispose();
       parental?.dispose();
+      reminders?.dispose();
     },
   };
 }

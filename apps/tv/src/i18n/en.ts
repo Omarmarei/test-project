@@ -63,6 +63,14 @@ export const EN = {
   'reminder.untitled': 'A programme on {channel}, {times}.',
   'reminder.watch': 'Watch',
   'reminder.dismiss': 'Dismiss',
+  // Settings › "Reminders" (step 68b2): main's reminders, each row's line, and OK's dialog.
+  'reminders.title': 'Reminders',
+  'reminders.intro': 'Lablo reminds you a minute before each programme, while it is open. Press OK on one to remove it.',
+  'reminders.none': 'You have no reminders. In the guide, open a programme to come and choose "Remind me".',
+  'reminders.failedRead': "Couldn't read your reminders.",
+  'reminders.untitled': 'No title',
+  'reminders.line': '{channel} · {day} · {start} – {end}',
+  'reminders.remove': 'Remove reminder',
 
   // Badges.
   'badge.live': 'LIVE',
@@ -464,6 +472,9 @@ export const EN = {
   // "Channels" (step 36c): "Clean channel names", and the channels the user changed.
   'settings.channels': 'Channels',
   'settings.channelsHint': 'Clean names, and the channels you renamed, renumbered, hid or locked',
+  // "Reminders" (step 68b2).
+  'settings.reminders': 'Reminders',
+  'settings.remindersHint': 'The programmes Lablo reminds you of, a minute before they start',
   'guides.title': 'TV guides',
   'guides.add': 'Add a guide',
   'guides.intro': 'Programmes come from the first guide in this list that has the channel. Your own guides come first.',

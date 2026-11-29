@@ -31,7 +31,7 @@ import { misfits } from './text-fit';
  * (step 67c2: the list at its full width with its next column), movies and a film, series and a
  * show, home, search (empty, with results, and the app's own keyboard), every
  * Settings row's page (Player's lower rows and its Accessibility page too, Sources' row menu and
- * add form), Back on the live screen, and the player (with "Picture: Stretch", its longest row:
+ * add form, "Reminders" with a row made in the guide, its dialog, then empty: step 68b2), Back on the live screen, and the player (with "Picture: Stretch", its longest row:
  * step 66e; then its "Start over", whose seek bar ends with the time behind live and "Go live":
  * steps 66d and 66e; a pause needs a picture, so player-media.spec.ts checks the paused bar), and
  * last the live list's box after a preview left resting ended (step 67d2: Back keeps the stream in
@@ -277,6 +277,19 @@ for (const { locale, tag } of [
           if (item === 'report') continue;
           await fresh(item === 'connection' ? `&api=${encodeURIComponent(config.origin)}` : '');
           if (item === 'connection') await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.config()?.status ?? null)).toBe('fresh');
+          // "Reminders" (step 68b2): one made in the guide first (the first channel's next programme), so the page has a row.
+          if (item === 'reminders') {
+            await header(0);
+            await moved('OK', /^guide\//);
+            await settled(page.getByTestId('guide-screen'));
+            await remote.press(next);
+            await moved('OK', /^programme\//);
+            await expect(page.getByTestId('programme-remind')).toBeVisible();
+            await remote.press('OK');
+            await expect(page.getByTestId('programme-body')).toHaveAttribute('data-reminded', 'true');
+            await moved('BACK', /^guide\//);
+            await moved('BACK', /^live\/channels\//);
+          }
           await openSettings(remote, next);
           await toSettingsRow(remote, item);
           const before = await focus(page);
@@ -288,7 +301,17 @@ for (const { locale, tag } of [
             .catch(() => undefined);
           // The speed measured (a missing line fails too).
           if (item === 'connection') await expect(page.getByTestId('connection-speed')).toHaveAttribute('data-tone', /^(ok|warn|info)$/, { timeout: 30_000 });
+          // (The channel's name read: the row drawn.)
+          if (item === 'reminders') await expect(page.getByTestId('reminders')).toHaveAttribute('data-count', '1', { timeout: 10_000 });
           await look(`settings-${item}`);
+          // Its dialog, then "Remove reminder": the page empty (and no reminder left for a later clock jump).
+          if (item === 'reminders') {
+            await remote.go('OK', 'reminder-menu/actions/0');
+            await look('settings-reminders-menu');
+            await remote.go('OK', 'reminders/rows/-1');
+            await expect(page.getByTestId('reminders')).toHaveAttribute('data-count', '0');
+            await look('settings-reminders-none');
+          }
           if (item === 'player') {
             for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
             await look('settings-player-bottom');

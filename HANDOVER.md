@@ -1,6 +1,6 @@
-# Lablo IPTV: relay leg 196 opening prompt (written by leg 195, 2026-11-29)
+# Lablo IPTV: relay leg 197 opening prompt (written by leg 196, 2026-11-29)
 
-You are leg 196 of relay run `iptv-20261101-214120`. The product, **Lablo**, is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It ships Arabic (RTL) and English, and launches in the GCC and North America.
+You are leg 197 of relay run `iptv-20261101-214120`. The product, **Lablo**, is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It ships Arabic (RTL) and English, and launches in the GCC and North America.
 
 **Phase 2 is under way.** [docs/PLAN-2.md](docs/PLAN-2.md) (Omar, 2026-11-28) builds **Lablo 1.1**:
 - a paid app: a 6-week trial from each TV's install, then a lock, with purchase in the launch build;
@@ -11,98 +11,90 @@ You are leg 196 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 **v1** is git tag `v1` at `daa8d58`: never move or delete it. A built copy is in `D:/Claude Code PlayGround/Lablo-v1/`. RELAY.md's "Phase 2: Omar's decisions" (above the steps) holds his nine decisions. Phases 11–19 hold steps 60–86.
 
 ## Status
-- **Legs 1–194** did steps 1–33, 35–40, 39s1–39s7, 43–45, 48–65, 66a–66f and 67a–67d. Detail of older steps is in `docs/relay-archive.md`: grep it, never read it whole. RELAY.md is about 350 KB: read the top, the "Standard done" block (phase 11), your step, and the last progress rows. Grep the rest.
-- **Leg 195 (this one) refined step 68, then built and merged 68a, "Reminders in the data"** (PLAN-2 §6.7). **68a is ticked.**
-  - **Refined** (RELAY's block "Refined in leg 195" under step 68):
-    - a reminder is `{ key, start, end, title }`: the live channel's ContentKey (never its number), the programme's start and end in UTC epoch minutes, and its title (at most 200 code units);
-    - `end` was added to PLAN's fields, so a programme on air can still be told;
-    - past ones (the programme has ended) are left out of every read and dropped by every edit that changes something; an edit that changes nothing writes nothing;
-    - at 100 an add is refused; reminders are kept by start, then key;
-    - a removed source takes its reminders; the backup sends them whole (a key never holds a login).
-  - **68b split** into **68b1** (Remind me and the alert clock) and **68b2** (the Reminders page). **68b1 was refined while CI ran** (its block "Refined in leg 195"); check it against the code before building.
-  - **Built:**
-    - `packages/data/src/reminders.ts`;
-    - the profile's optional `reminders` field and its `reminder` edit (no version bump: the profile stays at 9);
-    - source removal takes a source's reminders;
-    - the backup: `check-backup`'s no-logins profile keeps a reminder, and `e2e/backup-api.spec.ts` (en) finds the titles only inside the opened envelope.
-  - **PR #231, merged as `9601a09`** (green on the first run). Tests: reminders +24, source-removal (5 pins), query-service +1, check-backup (+1 pin). Mutation: 27/27 on the first pass.
+- **Legs 1–195** did steps 1–33, 35–40, 39s1–39s7, 43–45, 48–65, 66a–66f, 67a–67d and 68a. Detail of older steps is in `docs/relay-archive.md`: grep it, never read it whole. RELAY.md is about 375 KB: read the top, the "Standard done" block (phase 11), your step, and the last progress rows. Grep the rest.
+- **Leg 196 (this one) checked and built 68b1, "Remind me" and the alert clock** (PLAN-2 §6.7). **68b1 is ticked.**
+  - **Checked** (RELAY's block "Checked in leg 196" under 68b1):
+    - Watch needs the channel's place: a new query call **`located({ key })`** (an `ItemRef` and the item, as `numbered`; `null` when no catalog holds it or it is locked now), then the search's `live.playFound`;
+    - the player closes first, unless it already plays that channel live (then the alert only goes);
+    - a reminder whose channel isn't found at alert time (gone, or locked now) **doesn't alert, and goes** (no locked channel's programme on screen);
+    - the alert's words are fixed when it is queued; one rule for every late case (start-up, back from hidden, a late timer: alert at once while the programme hasn't ended).
+  - **Built** (block "Built in leg 196"; architecture.md "Built in step 68b1"):
+    - `apps/tv/src/reminders/`: `reminder-store.ts` (main's list: from the start's profile, changed at once with the worker's `applyReminderChange`, read again after the last edit), `reminder-clock.ts` (one timer a minute before the soonest, at most an hour ahead, none while hidden; Watch / Dismiss / timeout take the reminder out; `closed` and `replaced` keep it), `reminder-watch.ts`;
+    - the details' `remind` action: "Remind me" first and focused for a programme to come, **"Reminder set"** once it has one (OK takes it out; "Don't remind me" pushed "Close" to a second row in English); the cap's line; the guide's `reminders` option;
+    - en/ar words `details.remind`, `details.reminded`, `details.remindersFull`, `reminder.*`;
+    - `applyReminderChange` is exported from `@lablo/data/client`.
+  - **PR #232, merged as `1a3b187`** (green on the first run). Mutation 58/58. main.js Tizen 443.1 → 449.1 KB.
   - **The repo is PRIVATE.** Nothing deployed, no migration.
 - **No TV answered** (the LG timed out; the PC is on 192.168.1.x, not the Samsung's hotspot): **66g and 67e stay open** (`[needs TV]`).
-- **Next: step 68b1, "Remind me" and the alert clock** (phase 14, PLAN-2 §6.7). It is a full UI step: build it alone in this leg.
+- **Next: step 68b2, the Reminders page** (phase 14, PLAN-2 §6.7): "The Reminders page, in a lazy file, to see and remove them. **Done when:** standard done; its size in the row." Refine it first (where it opens from, its rows, an empty state), then build. It is a full UI step: build it alone in this leg.
 
 ## Read first
 1. **RELAY.md:**
    - "Phase 2: Omar's decisions";
    - the "Standard done" block at the top of phase 11;
-   - **step 68** in full: its "Refined in leg 195" block, 68a's "Built in leg 195", and **68b1's own "Refined in leg 195" block**;
+   - **step 68** in full: "Refined in leg 195", 68a's "Built in leg 195", 68b1's "Refined in leg 195", "Checked in leg 196" and "Built in leg 196", and 68b2's line;
    - 67e (`[needs TV]`), 66g (`[needs TV]`);
-   - the last progress rows (legs 194 and 195).
+   - the last progress rows (legs 195 and 196).
 2. **docs/PLAN-2.md §6.7** (Reminders and Follow my team).
-3. **docs/architecture.md:** "Built in step 68a", "Built in step 62a" (the alert host).
-4. **For 68b1** (grep; line numbers drift):
-   - `packages/data/src/reminders.ts` (`remindersOf`, `ReminderChange`, `MAX_REMINDERS`), exported from `@lablo/data/client`;
-   - `apps/tv/src/guide/programme-details.ts` (`DetailsTarget` holds key, start, end and title in the grid's minutes; `detailsActions`), `ProgrammeDialog.tsx`, `guide-state.ts`, and its tests;
-   - `apps/tv/src/alerts/alert-host.ts` (`AlertSpec`: id, priority, actions, text, until; `show` returns `{ answer, close }`); `main.tsx`'s `createAlertHost` (about line 351);
-   - `e2e/alerts.ts` (`pushAlert`, `REMINDER`, `expectShown`, `expectAnswer`); `e2e/text-fit.spec.ts`;
-   - `apps/tv/src/data/engine.ts` (`profile`, `editProfile`, `itemsByKey`);
-   - how the guide plays a channel (`options.watch` in programme-details) and how main plays a channel found by key.
-5. **Memory:** iptv-ui-test-gotchas (legs 190–194), iptv-data-layer-test-gotchas (leg 195), iptv-i18n-on-demand, iptv-store-build-test-copy, iptv-repo-public-lablo, gh-pr-checks-watch-race, iptv-ci-media-ffmpeg-apt, mutation-script-windows, iptv-tv-bundle-polyfills, iptv-text-fit-check, iptv-tv-autonomous-muted, iptv-relay-overlap-ci, iptv-mock-provider-gotchas (the guide's pinned clock).
+3. **docs/architecture.md:** "Built in step 68b1", "Built in step 68a", "Built in step 62a" (the alert host), and how an existing lazy file is built (grep "APP_LAZY", "Built in step 61d" for ar.js, "settings.js").
+4. **For 68b2** (grep; line numbers drift):
+   - `apps/tv/src/reminders/reminder-store.ts` (`list`, `remove`, `has`): the page reads and removes through it (main's list), so the clock and the dialog follow at once;
+   - `apps/tv/src/lazy/lazy-file.ts` (`createLazyFile`: a loading screen, Back cancels) and how main loads settings.js (`createLazyFile<LoadedSettings>`, about line 820 of `main.tsx`);
+   - `tools/build/src/` `APP_LAZY` (one line per lazy file) and memory iptv-store-build-test-copy;
+   - where the page could open from: Settings (`apps/tv/src/settings/settings-items.ts`; pinned row counts in tests), the guide, or Home; decide in the refine and write why;
+   - `e2e/reminders.spec.ts` (`stored(page)` reads the profile's reminders; `toMinuteBefore`), `e2e/text-fit.spec.ts` (every new screen at both sizes), `e2e/settings-rows.ts` if it opens from Settings.
+5. **Memory:** iptv-ui-test-gotchas (legs 190–196), iptv-tv-bundle-polyfills (leg 196: no `@lablo/core` search.ts in main), iptv-i18n-on-demand, iptv-store-build-test-copy, iptv-repo-public-lablo, gh-pr-checks-watch-race, iptv-ci-media-ffmpeg-apt, mutation-script-windows, iptv-text-fit-check, iptv-tv-autonomous-muted, iptv-relay-overlap-ci, iptv-mock-provider-gotchas, use-write-tool-for-doc-batches.
 
 ## Next steps, in order
 1. **Check the state.**
    - `git -C "<wt>" status` is clean.
-   - `git -C "<wt>" log --oneline -4` shows this handover's commit, then `eebf5f0` (RELAY tick 68a, 68b1 refined, leg 195's row), `9601a09` (PR #231's merge), `f8c2737` (68a).
-   - `origin/main` is `9601a09`; `origin/relay/iptv-20261101-214120` is `f8c2737` (the two docs commits on top are local only, as usual after a merge).
+   - `git -C "<wt>" log --oneline -4` shows this handover's commit, then `310fa8a` (RELAY tick 68b1, leg 196's row), `1a3b187` (PR #232's merge), `c1338be` (68b1).
+   - `origin/main` is `1a3b187`; `origin/relay/iptv-20261101-214120` is `c1338be` (the two docs commits on top are local only, as usual after a merge).
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
-2. **66g/67e, only if a TV answers by itself:** `tools/tv/node_modules/.bin/ares-device.CMD --system-info --device tv` (LG). Try the Samsung only when the PC is on Omar's hotspot (10.157.x; memory iptv-samsung-tv). If one answers: install today's main, mute Lablo after every launch, run 66g's list, then 67e's box checks (the box's place and size, black flashes on OK and Back, the 4:3 mode, moving fast), 67c1's OK/Back on AVPlay and webOS's `<video>` plane, 67c2's off switch, and 67d2's rest (the sleep timer at 30 minutes is the quickest). Otherwise go on.
-3. **Step 68b1.**
-   - First check 68b1's refine against the code; write any change into the block ("Checked in leg 196").
-   - The refine's proposal: a reminder alerts once, so any answer but `replaced` removes it. On-air reminders alert at start-up ("On now").
-   - Then build with tests first:
-     - the dialog's actions (`remind` first and focused for a programme to come; "Don't remind me" when its reminder exists; the cap's line);
-     - the alert clock (`apps/tv/src/reminders/reminder-clock.ts`) with a fake timer;
-     - the alert's words in en/ar.
-   - Then e2e en/ar with `page.clock` (OK on a programme to come, Remind me, a jump to a minute before, the alert, Watch plays it, Dismiss removes it); the text-fit check for the new button and the alert at both sizes; a "press these keys" list; mutation with the list written first.
-   - **Before CI, grep `e2e/` for long clock jumps** (`fastForward('0[4-9]`, `fastForward('1[0-9]`): a reminder alert may now show after a jump if a spec stores a reminder (none do yet). The jumps are in favourites.spec, refresh.spec, storage-full.spec, still-watching.spec, text-fit.spec and live-preview-rest.spec.
+2. **66g/67e, only if a TV answers by itself:** `tools/tv/node_modules/.bin/ares-device.CMD --system-info --device tv` (LG). Try the Samsung only when the PC is on Omar's hotspot (10.157.x; memory iptv-samsung-tv). If one answers: install today's main, mute Lablo after every launch, run 66g's list, then 67e's box checks, 67c1's OK/Back on AVPlay and webOS's `<video>` plane, 67c2's off switch, 67d2's rest (the sleep timer at 30 minutes is the quickest), and 68b1's alert over AVPlay and the LG's `<video>` (68g's second half). Otherwise go on.
+3. **Step 68b2.**
+   - Refine first and write the block into RELAY ("Refined in leg 197"): where it opens from, its rows (title, channel name, day and times; the channel's name needs a look-up: `itemsByKey` for the page's keys, at most `KEY_ITEMS_MAX` 100 = `MAX_REMINDERS`), what OK on a row does (remove? a menu with "Remove reminder" and "Watch" for one on air?), the empty state, and how a removal shows (the store's `remove`).
+   - Then tests first; the page's file in `APP_LAZY`; en/ar; e2e en/ar (make reminders through the guide as `reminders.spec.ts` does, or a new test hook); the text-fit check for the page (empty and with rows) at both sizes; a "press these keys" list; mutation with the list written first.
+   - **Before CI, grep `e2e/` for long clock jumps** (`fastForward('0[4-9]`, `fastForward('1[0-9]`): a spec that stores a reminder and then jumps sees its alert take the keys. text-fit.spec takes its reminder out again for that reason.
 4. **CI and merge** (memory iptv-repo-public-lablo, gh-pr-checks-watch-race):
-   - a secrets scan of `9601a09..HEAD`;
+   - a secrets scan of `1a3b187..HEAD`;
    - make the repo public, wait about 30 s, push, `gh pr create`; wait about 20 s, check the checks show as pending, then start ONE background watcher;
    - **on green:** merge (merge commit, branch kept: `gh pr merge N --merge`, or `gh api -X PUT repos/Omarmarei/Lablo/pulls/N/merge -f merge_method=merge` after a GraphQL 500), then make the repo private at once;
    - **on red:** make it private first, read the job log (`gh api repos/Omarmarei/Lablo/actions/jobs/<id>/logs`, then grep `✘`), and the trace (`gh run download <run> --name playwright-report-N`); a known flake (memory iptv-ci-media-ffmpeg-apt): public again, `gh run rerun <run> --failed`; a real failure: fix, commit, public again, push;
    - wait about 20 s, `git fetch`, `git merge --ff-only origin/main`, tick the step, add the leg's row, commit.
    - **The 3 riskiest changes** go in the final report (standing merge rule).
-5. **After 68b1:** 68b2 (the Reminders page in a lazy file), then 68c (the guide scan), 68d (My teams), 68e (Remind me of all, maybe with 68f), 68g `[needs TV]`.
+5. **After 68b2:** 68c (the guide scan), 68d (My teams), 68e (Remind me of all, maybe with 68f), 68g `[needs TV]`.
 
 ## Git state to expect
 - **The worktree:** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
-  - Local: this handover's commit on `eebf5f0` (RELAY tick 68a, 68b1 refined, leg 195's row) on `9601a09` (PR #231's merge) on `f8c2737` (68a) on `b1611a3` (leg 194's handover).
-  - The remote branch is at `f8c2737`; `origin/main` at `9601a09`.
+  - Local: this handover's commit on `310fa8a` (RELAY tick 68b1, leg 196's row) on `1a3b187` (PR #232's merge) on `c1338be` (68b1) on `63b1ef5` (leg 195's handover).
+  - The remote branch is at `c1338be`; `origin/main` at `1a3b187`.
 - **The main checkout** (`D:/Claude Code PlayGround/IPTV`) is far behind and untouched.
 - **Nothing is in production:** no deploy and no migration. The dev database is at `20261123160000_pair_purpose`.
-- **The relay run:** session 195 of cap 400.
+- **The relay run:** session 196 of cap 400.
 - **Gitignored but present:**
   - `node_modules`, `apps/web/.env`, `apps/web/.next` (leg 182's build; a local `pnpm e2e:web` needs `LABLO_E2E_R2_ACCOUNT_ID=0123456789abcdef0123456789abcdef`);
-  - `dist/`: leg 195's build of 68a;
+  - `dist/`: leg 196's build of 68b1;
   - `.cache/fixtures`, `.cache/media`, `.cache/engines`;
   - `artifacts/`:
-    - `mutate68a.py`, `mutate68a-list.md` (with results), `mutate68a-unit.log`;
-    - leg 195's logs: `e2e68a-backup-api.log`, `test68a.log`, `lint68a.log`, `typecheck68a.log`, `build68a.log`;
-    - the earlier runners (`mutate63a.py` is the base; `mutate67c1.py`…`mutate68a.py` load it), the 21L tools, `artifacts/probe61c/`; `67b-ui.patch` and `67b2-draft/` (applied long ago: delete whenever).
+    - `mutate68b1.py`, `mutate68b1-list.md` (with the run's notes), `mutate68b1-unit.log`, `-e2e.log`, `-rerun*.log`;
+    - leg 196's logs: `e2e68b1-*.log`, `test68b1*.log`, `lint68b1.log`, `typecheck68b1.log`, `build68b1.log`;
+    - screenshots: `artifacts/screenshots/reminder-*.png`, `artifacts/screenshots/text-fit/*-guide-details-*.png`;
+    - the earlier runners (`mutate63a.py` is the base; `mutate67c1.py`…`mutate68b1.py` load it), `poly-probe.py` (leg 29's; its `bundle.generate` pattern no longer matches bundle.ts: see memory iptv-tv-bundle-polyfills, leg 196), the 21L tools, `artifacts/probe61c/`; `67b-ui.patch` and `67b2-draft/` (applied long ago: delete whenever).
 - **Docker:** `lablo-web-postgres-1` is up. The stand-ins are stopped.
 - **The Samsung's raw lab logs** are at `D:/tmp/lablo-samsung/artifacts/lab-logs/`, outside the repo. Its scripts hold the TV's address: never copy them in.
 - Nothing else is running: no mock, inspector, watcher, vitest or `next start`.
 
 ## Verified vs not
-- **Verified (leg 195):**
-  - on CI: PR #231's first run green (9 checks: engines chrome68 10m26s, media 16m21s, e2e 8m38s and 13m28s, throttled 2m13s), merged;
-  - locally: lint, typecheck; `pnpm test` 10,203 passed (386 files); `e2e:web` backup-api (en, ar); mutation 27/27; `build:tv`: main.js Tizen 443.1 KB (unchanged), webOS 429.3, settings.js 154.5, ar.js 52.5, query worker 110.2 (+1.6), ingest 101.8.
+- **Verified (leg 196):**
+  - on CI: PR #232's first run green (9 checks: engines chrome68 9m31s, media 14m51s, e2e 11m28s and 13m31s, throttled 1m56s), merged;
+  - locally: lint, typecheck; `pnpm test` 10,276 passed (389 files); e2e `reminders.spec.ts` (en, ar), guide, guide-mapping, settings-loading, alerts, guide-catchup (19 passed), text-fit (4; en normal failed once in its last step under 2 workers and passed alone); mutation 58/58; `build:tv`: main.js Tizen 449.1 KB, webOS 435.3, ar.js 53.4, settings.js 154.5, query worker 110.4, the rest unchanged.
 - **Not verified:**
-  - **Reminders on screen:** nothing reads them yet (68b1).
-  - **On the TVs:** 67b, 67c1, 67c2 and 67d2 on AVPlay and webOS's `<video>` plane (whether the hole shows the picture, whether `setDisplayRect` moves it without a flash on OK and Back: 67e). Also everything since step 61, 66c–66f and 66g's whole list.
+  - **Reminders on the TVs:** an alert over AVPlay and over the LG's `<video>` plane; Watch from an alert on a TV (68g).
+  - **Whether a TV keeps timers while Lablo is hidden:** the clock re-arms on visible, so a minute missed while hidden alerts at once ("On now"), but a TV that suspends without a `visible` event would miss it.
+  - **On the TVs:** 67b, 67c1, 67c2 and 67d2 on AVPlay and webOS's `<video>` plane (67e). Also everything since step 61, 66c–66f and 66g's whole list.
   - **Whether the TV's own screensaver comes** once a rested preview stops.
-  - **Real providers:**
-    - **HLS sessions:** the mock counts only live `.ts` against `max_connections`. Real panels may count an HLS session for a while after its last segment, so a move from an HLS preview to another channel could be refused on a one-connection account (67e and real providers; the same applies to zapping since v1);
-    - archive lag and refusals, paused live connections.
+  - **Real providers:** HLS sessions counted against `max_connections` after their last segment; archive lag and refusals, paused live connections.
   - **Pointer users (LG Magic Remote):** pointer moves and the wheel don't count as keys for "Still watching?" or a preview's rest; a click is untested on a TV.
   - **Against the real services (step 34):** R2, Upstash, R2's CORS, a phone's upload.
   - **Outside the code:** a 2026 Samsung's user agent; Samsung Checkout's Partner question and LG's payment coverage; the stores' view of trial-then-lock; every leg estimate.
@@ -110,65 +102,58 @@ You are leg 196 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 
 ## Gotchas and lessons (still true)
 **This leg:**
-- **A new optional profile field touches five places:**
-  - its module (a reader that copies field by field, imports nothing at run time);
-  - `profile.ts` (the type, the `ProfileEdit` kind, the branch in `applyProfileEdit` that deletes the field when empty);
-  - `source-removal.ts`, when it names a source by key;
-  - `index.ts` and `client.ts` exports;
-  - the backup checks: `check-backup`'s `KEPT_MARKERS` change is pinned by the `backupLeaks('{}')` string in `check-backup.test.ts`.
-  - With no version bump, the version pins stay as they are.
-- **`pnpm e2e:web --project=tv e2e/backup-api.spec.ts --workers=1`** with `LABLO_E2E_R2_ACCOUNT_ID=0123456789abcdef0123456789abcdef` runs locally in about 25 s against leg 182's `.next` and the Postgres container, and leaves no server behind.
+- **Never import `keySource` (or anything from core's `search.ts`) into main:** Babel injects polyfills per file, and search.ts's typed-array `.sort`/`.set` brought `es.typed-array.*` and `array-buffer-view-core` into main.js (+5 KB minified, 15 KB rendered). `located` dropped its `sources` list for this.
+- **Measuring main's modules now:** leg 29's `artifacts/poly-probe.py` no longer matches `bundle.ts` (`generate` takes `split ? SPLIT_OUTPUT : …` and returns chunks). Leg 196's probe patched `bundleIife` after `if (entry === undefined) throw …` to print `entry.modules` rows when `ZZ_PROBE=1` and `input` ends in `main.tsx`, called with `{ platform: 'tizen', split: true }`; run with `node --import tsx` from `tools/build/src/zz-poly-probe.ts`, then delete it. Before/after: copy the changed files aside, `git show HEAD:<f> > <f>`, probe, copy back. Core-js modules in main: 136.
+- **The wide dialog's buttons wrap** (`flex-wrap: wrap`, about 1,104 px for the row): four buttons with "Don't remind me" went to two rows in English at normal size. Pick short labels for a toggle that changes width.
+- **`page.clock.install()` before onboarding survives `page.reload()`:** the fake time carries on. After a reload the last channel watched resumes in the player (alerts then show over the player).
+- **A redundant guard can't die in mutation:** check before the run whether a guard is covered by another (leg 196 found the clock's `disposed` and "still in the list" checks covered by forgetting the id) and remove it.
+- **text-fit's last step** (the resumed player's Back, then `page.clock`) failed once under 2 workers locally; it passed alone and on CI.
+- **Python patch scripts:** a bash heredoc still mangled `\\n` in a pattern this leg: always Write the script.
+
+**Leg 195, still true:**
+- **A new optional profile field touches five places:** its module; `profile.ts` (type, `ProfileEdit` kind, delete-when-empty); `source-removal.ts`; `index.ts` and `client.ts`; `check-backup`'s `KEPT_MARKERS` (pinned by `backupLeaks('{}')`).
+- **`pnpm e2e:web --project=tv e2e/backup-api.spec.ts --workers=1`** with `LABLO_E2E_R2_ACCOUNT_ID=0123456789abcdef0123456789abcdef` runs locally in about 25 s.
 - **Programme details exist only in the guide.** Search lists no programmes; 68d's matches will open the same dialog.
-- **`DetailsTarget`'s times are the grid's** (UTC minutes after the tvg-shift): a reminder made from it matches what the user saw.
+- **`DetailsTarget`'s times are the grid's** (UTC minutes after the tvg-shift).
 
 **Leg 194, still true:**
-- **A clock jump of 4+ hours with no key ends the live list's preview** (67d2). An e2e that jumps and then checks the box must see `live-preview-rested` (`data-reason="idle"`), then press INFO (`remote.press('INFO')`) and wait for `data-on="true"`. Grep `e2e/` for long jumps before CI.
-- **`page.clock.install()` works mid-test** when a `page.goto` follows: keep such a step last (a page clock hours ahead of the mock shifts the guide and the archive's edge).
+- **A clock jump of 4+ hours with no key ends the live list's preview** (67d2): see `live-preview-rested` (`data-reason="idle"`), then INFO brings it back. Grep `e2e/` for long jumps before CI.
+- **`page.clock.install()` works mid-test** when a `page.goto` follows: keep such a step last.
 - **Text-fit's walk ends with the player**; a step after it starts from `player/…`.
-- **The sleep timer row** is Settings › Player's row 6 (`player-settings-sleep`); `next` (RIGHT, LEFT in Arabic) steps it to 30.
+- **The sleep timer row** is Settings › Player's row 6 (`player-settings-sleep`).
 - **One background CI watcher only.**
 
 **Leg 193, still true:**
-- **A one-connection provider in an e2e:** `mock({ fixture: { ...f, accounts: f.accounts.map(...maxConnections: 1) }, media: new PlaceholderMedia({ liveIntervalMs: 20 }) })` with `f = loadServerFixture()`. Only live `.ts` counts (HLS never). Time an aborted endless stream with `reply.raw.once('close')` in `onRequest`.
-- **Desktop Chromium holds a live `.ts` for about 250 ms**, then the ladder goes to `.m3u8`.
+- **A one-connection provider in an e2e:** `mock({ fixture: { ...f, accounts: f.accounts.map(...maxConnections: 1) }, media: new PlaceholderMedia({ liveIntervalMs: 20 }) })` with `f = loadServerFixture()`. Only live `.ts` counts.
 - **The list's first preview can start before `settled(root)`:** take a request log's count at the test's start.
-- **Seeded walks:** use the LCG's high bits (`Math.floor(seed / 65536) % n`).
-- **Python patch scripts:** Write the script (a bash heredoc can mangle a `\'`), `newline=""`, and assert each search string occurs once.
+- **Seeded walks:** use the LCG's high bits.
 
 **Leg 192, still true:**
 - **`openSettings` (e2e/settings-rows.ts) presses UP once and expects the header:** call it from the list's row 0.
 - **`html[data-preview]` is absent, not `off`, until a preview has run since the start.**
-- **Settings › Player has 10 rows:** "Still watching?" is row 5, the sleep timer row 6, "Preview while browsing" row 8, "Accessibility" row 9.
+- **Settings › Player has 10 rows:** "Still watching?" row 5, the sleep timer row 6, "Preview while browsing" row 8, "Accessibility" row 9.
 - **A fast e2e kill can be real:** always do the control run. Never run mutation while a local e2e runs.
 
 **Leg 191, still true:**
 - **Ask an app callback that reads "what is on top" only after the screen pops.**
-- **A Preact component that reads plain data repaints only when one of its signals changes:** `PreviewColumn` reads `live.version.value`.
+- **A Preact component that reads plain data repaints only when one of its signals changes.**
 - **The port 9 specs see a resting preview on slow CI runs:** `toRail` or a filter.
-- **BACK keeps a live stream playing in the box** (with previews on): a spec that checks "stopped" after Back must go to the rail first.
-- **Reading a CI failure:** `gh run download <run> --repo Omarmarei/Lablo --name playwright-report-N --dir <tmp>`, unzip the test's `trace.zip`, line up the `console` event's time with the `before` actions in `1-trace.trace`.
+- **BACK keeps a live stream playing in the box** (with previews on).
+- **Reading a CI failure:** `gh run download <run> --repo Omarmarei/Lablo --name playwright-report-N --dir <tmp>`, unzip the test's `trace.zip`.
 
-**Leg 190, still true:**
-- **A preview starts 600 ms after any rest on the live list, in every e2e** (with the setting on, the default). A spec that changes the provider under it: move the focus to the rail first.
-- **The preview's state can satisfy the player's `data-container`/`data-plays` before the player's own request reaches the mock:** poll the request log.
+**Leg 190 and older, still true:**
+- **A preview starts 600 ms after any rest on the live list, in every e2e.** A spec that changes the provider under it: move the focus to the rail first.
 - **With the default e2e mock (4 KB live TS), the synthetic live stream opens for about 44 s** before it fails. To fail fast, 404 a stream with a scenario.
-- **The live screen isn't painted while the player is open.**
 - **`--project=throttled` runs the whole chromium project first:** add `--no-deps`.
 - **Mutation via e2e:** never run another e2e, `pnpm test`, lint or typecheck while it runs; wait for its `DONE` line.
-
-**Legs 185–189, still true:**
-- **A test that names a constant the code doesn't export yet can hang vitest for good:** add stubs first (leg 195 did: a stub module, then the tests). A hung vitest: `taskkill /PID <its pnpm pid> /T /F`.
-- **A catalog refresh first shows the new list at the old focus index** until `findRow` moves the focus.
+- **A test that names a constant the code doesn't export yet can hang vitest for good:** add stubs first. A hung vitest: `taskkill /PID <its pnpm pid> /T /F`.
 - **The player's shared `seq`:** anything that bumps it while the player is open drops the player's own pending row load or seek.
-- **The controller's first play logs `stop` before `load`.** `await player.stop()` under `FakeClock` never settles: `void player.stop(); await clock.advance(100);`.
-- **A manual clock hides "the keys take time".**
+- **The controller's first play logs `stop` before `load`.** `await player.stop()` under `FakeClock` never settles.
 - **The desktop's keys:** Space PLAY/PAUSE, `r` RW, `f` FF, `i` INFO; PageUp/PageDown are CH+/CH−.
-- **`LiveApp.tsx` paints the guide only for the screen ids it lists** (the details' `DETAILS_SCREEN` is one).
-
-**Older, still true:**
+- **`LiveApp.tsx` paints the guide only for the screen ids it lists.**
 - **The mock's archives stop at now** (66a): for a programme on air use `mock({ now: () => NOW + 10 * MINUTE })`.
 - **A check shows `pending | 0` while its job is `in_progress`.**
-- **CI scope:** an `apps/tv/src/player` or `packages/player` source change runs engines (chrome68) and media; an `e2e/` change runs every e2e job; a `packages/data` change ran all 9 (leg 195).
+- **CI scope:** an `apps/tv/src/player` or `packages/player` change runs engines and media; an `e2e/` change runs every e2e job; a `packages/data` change runs all 9.
 - **The Arabic catalog test refuses Latin letters**, and a plural in Arabic needs one in English too.
 - **Numbers on screen:** English groups thousands; ar-SA uses Latin digits.
 - **Mutation:** a test that computes with a constant can't kill a changed constant; never wrap a mutation script in an outer `timeout`.
@@ -179,8 +164,8 @@ You are leg 196 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 - **`page.evaluate` awaits a returned promise:** store an answer on `window` and poll it.
 - **A root outside `#app` is invisible to `RemoteDriver.expectFocus`** (the alert host has its own root: use `e2e/alerts.ts`).
 - **Main-safe code at Chromium 68** (main.js, settings.js, ar.js; packages/player too):
-  - **Avoid:** `JSON.stringify` (+4.9 KB), a `Uint8Array` value (+5.2 KB), `flat`/`flatMap`, `Object.fromEntries`, `at`, `replaceAll`, `matchAll`, `allSettled`, `hasOwn`; CSS `min()`/`max()`.
-  - **Free:** `trim`, `.split(`, regex `.test`, `for…of`, spreads, destructuring, `finally`, `Object.values`/`entries`, `padStart`, `.sort(`, `indexOf`, optional chaining, `Map`, Preact `effect`/`computed`, CSS `calc()`.
+  - **Avoid:** `JSON.stringify` (+4.9 KB), a `Uint8Array` value (+5.2 KB), core's `search.ts` (+5 KB), `flat`/`flatMap`, `Object.fromEntries`, `at`, `replaceAll`, `matchAll`, `allSettled`, `hasOwn`; CSS `min()`/`max()`.
+  - **Free:** `trim`, `.split(`, regex `.test`, `for…of`, spreads, destructuring, `finally`, `Object.values`/`entries`/`keys`, `padStart`, `.sort(`, `indexOf`, optional chaining, `Map`, Preact `effect`/`computed`, CSS `calc()`, `Number.isSafeInteger`.
   - Write ES2019, with UI text from the catalogs.
 - **vitest `setupFiles` share the test file's module instances.** `test/vitest-setup.ts` sets `LOADED.ar = AR`.
 - **The root tsconfig checks `test/` and `e2e/` without JSX.** A module they import must not import `@lablo/ui`.
@@ -198,10 +183,10 @@ You are leg 196 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 **Build and CSS:**
 - **After a change to VirtualList, ListRow, row heights or the list's width,** run `pnpm verify:engines --self-test --engine chrome68` before CI (about 10 min; needs `pnpm build:tv` and Docker).
 - **Budgets now:**
-  - Tizen main.js 443.1 of 500 KB (webOS 429.3);
+  - Tizen main.js 449.1 of 500 KB (webOS 435.3);
   - settings.js 154.5 of 200;
-  - ar.js 52.5 of 200;
-  - workers: query 110.2, pair 107.0, backup 103.7, config 102.3, ingest 101.8, epg 79.7, telemetry 44.8, extras 32.7 (each of 150).
+  - ar.js 53.4 of 200;
+  - workers: query 110.4, pair 107.0, backup 103.7, config 102.3, ingest 101.8, epg 79.7, telemetry 44.8, extras 32.7 (each of 150).
 - **A new lazy file needs its line in `APP_LAZY`.** e2e can't import a module that imports CSS. Never set ms budgets from this PC.
 - **CI scope:** a new package under `packages/` fails `test/ci-changes.test.ts` until listed. A `.github/` change runs every job.
 
@@ -232,18 +217,18 @@ You are leg 196 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 - **TVs, autonomous and muted:** never ask Omar to act at a TV; use one only when it answers by itself; mute Lablo after every launch; no Wake-on-LAN at night; never soak his real provider. Steps 66g and 67e are `[needs TV]`: legs skip them when no TV answers.
 
 ## Open decisions and gates
-- **Leg 195's calls (reversible, none blocking):**
-  - a reminder keeps `end` as well as PLAN's key, start and title; a reminder is past once its programme has ended;
-  - the channel by its key, with no re-matching (a reminder lives at most 7 days);
-  - the 100 cap refuses (it doesn't drop the oldest);
-  - an edit that changes nothing writes nothing (so the past ones go only with a change; reads leave them out anyway);
-  - 68b split into 68b1 and 68b2; 68f may join 68e's leg;
-  - 68b1's proposals: "Remind me" only in the guide's details, first and focused for a programme to come; a reminder alerts once (any answer but `replaced` removes it); a programme on air at start-up alerts at once.
-- **Leg 194's calls:** the preview's rest count lives in the player's guard; the sleep timer's end also ends a preview; no prompt over the list; any key brings it back; the line reuses the prompt's words.
+- **Leg 196's calls (reversible, none blocking):**
+  - the toggle reads "Remind me" / "Reminder set" (OK on "Reminder set" takes it out), not "Don't remind me";
+  - a reminder whose channel is gone or locked at alert time gives no alert and is taken out;
+  - Watch closes the player first (a movie's place kept), unless it already plays that channel live;
+  - `closed` (the clock disposed) keeps the reminder; Watch, Dismiss and a timeout take it out;
+  - `located` has no source list (a removed source's catalog and reminders are gone with it).
+- **Leg 195's calls:** a reminder keeps `end`; the channel by its key, no re-matching; the 100 cap refuses; an edit that changes nothing writes nothing; 68b split into 68b1 and 68b2; 68f may join 68e's leg.
+- **Leg 194's calls:** the preview's rest count lives in the player's guard; the sleep timer's end also ends a preview; no prompt over the list; any key brings it back.
 - **Leg 193's calls:** 67d split into 67d1 and 67d2; a preview keeps the whole retry ladder; previews still report `play_result`.
-- **Leg 192's calls:** "Preview while browsing" in Settings › Player (row 9 of 10), on by default; off = the full-width list with its next column, and Back stops the stream.
-- **Leg 191's calls:** OK takes over only a still-on stream whose row request is unchanged; BACK alone keeps the stream, only for a live stream of a list row; adult never previews; radio, adult and locked rows show a plain panel.
-- **Leg 190's and 67b's calls (reversible):** names cut before badges; the gate's stop ends a preview; 640×360 at the list's inline end; 600 ms of rest; previews aren't in `plays`; a failure is a line in the box; no preview under the gate.
+- **Leg 192's calls:** "Preview while browsing" in Settings › Player, on by default; off = the full-width list with its next column.
+- **Leg 191's calls:** OK takes over only a still-on stream whose row request is unchanged; BACK alone keeps the stream; adult never previews.
+- **Leg 190's and 67b's calls (reversible):** names cut before badges; the gate's stop ends a preview; 640×360 at the list's inline end; 600 ms of rest.
 - **66f–66c's calls (reversible):** as in RELAY's rows 184–187.
 - **The pairing screen as a lazy file:** left out of 61d (10.7 KB, the next lever).
 - **The store tickets** (PLAN-2 §9): their answers can change steps 72–76 (and 68f's wording limits).
@@ -251,51 +236,38 @@ You are leg 196 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 - **MP4 subtitles on the Samsung:** leave, hide, or demux.
 - **The speed thresholds** (25 / 10 / 3 Mbit/s): constants in `speed-test.ts`; Omar can change them.
 - **The limiter fails closed** (Upstash down gives 503 on every rate-limited route). Omar can ask for fail-open on telemetry only.
-- **Preview deployments at step 34:** whether previews get their own database or none. Step 34's call.
+- **Preview deployments at step 34:** whether previews get their own database or none.
 - **Start over's live edge** (2 minutes, `LIVE_EDGE_MS`): constants; Omar can change them.
 - **Later fixes without a step:** a reference check of Lablo's server on the connection page (needs step 34); AVPlay's `UNKNOWN_ERROR_EVENT_FROM_PLAYER` mapping; back-to-back outages can outlast the ladder (Samsung); the `tv-data-engine-extras` test's real timers.
 
 ## Checks for Omar
-1. **68a:** nothing to press yet. Reminders live only in the profile; 68b1 brings a keys list.
-2. **Press these keys for 67d2** (`pnpm mock` and `pnpm dev`; add the mock's Xtream login as onboarding offers it):
-   - Settings › Player, DOWN to "Sleep timer" (the seventh row), RIGHT once: "30 minutes". Back twice, DOWN to the list.
-   - Rest on a channel: the box plays it. Leave the remote alone for 30 minutes: the box empties and says "The sleep timer has ended. Press any button to play it again."
-   - Press any button (DOWN, or `i`): the line goes at once, and after a moment the focused channel plays again.
-   - The no-key end is the same after "Still watching?"'s hours (Settings › Player, sixth row: 2 hours is the shortest), with "No button has been pressed for a while. Press any button to play it again."
-   - OK, then Back: the channel goes on in the box; it ends after the same hours with no key.
-   - `?locale=ar-SA`: the same, mirrored (LEFT steps the sleep timer to 30).
-3. **Press these keys for 67d1:**
-   - On the live list, hold DOWN for a few seconds: nothing plays in the box while the focus moves; let go, and after a moment the channel you stopped on plays.
-   - Press CH− (PageDown) a dozen times quickly: the same, once the rows you land on have their names.
-   - OK, then Back: the same channel goes on in the box; LEFT to the rail (RIGHT in Arabic): the box empties and nothing plays.
-4. **Press these keys for 67c2:**
-   - Settings › Player, DOWN to "Preview while browsing" (the ninth row): On. LEFT: Off.
-   - Back twice to the list: the list fills the width, each row ends with "Next · …"; rest on a channel: no box, nothing plays.
-   - OK: the channel plays full screen; Back: the list, the stream stopped.
-   - Settings › Player › "Preview while browsing", OK: On. Back to the list: the box beside the list, and after a moment the channel plays in it (with `pnpm mock:media` run once).
-5. **Press these keys for 67c1** (`pnpm mock:media` once, then `pnpm mock` and `pnpm dev`):
-   - Rest on "Lablo Test 1 SMPTE": the colour bars play in the box.
-   - OK: full screen at once, the bars moving on with no black gap or restart.
-   - Back: the list, the bars still moving in the box at once (no wait).
-   - LEFT to the rail at once: the box empties.
-   - DOWN to "Lablo Radio Test": no preview; the box stays a panel, with its name, now and next under it.
-   - Settings › Parental control: unlock with your PIN, open the 18+ group: its channel doesn't preview; OK plays it.
-   - `?locale=ar-SA`: the same, the box on the left (RIGHT to the rail).
-6. **Press these keys for 67b2:** rest on "Lablo Test 1 SMPTE" (the box plays, the screen dark around it); DOWN quickly through a few rows (nothing plays until you stop); Settings › Player › Accessibility › Larger text (long names end in "…", the "Catch-up" badges stay whole).
-7. **Press these keys for 66f** (`pnpm mock:media` once, then `pnpm mock --scenario catchup-lag` and `pnpm dev`): on "Lablo Test 1 SMPTE" live, in the first half of a minute: `i`, then LEFT: after a few seconds the picture plays from about 2–3 minutes back ("2 min behind live", "Go live"), with no error card. More detail in RELAY's row 187.
-8. **Press these keys for 66e, 66d and 66c:** `r` shows the seek bar with "5 min behind live" and "Go live"; Space pauses with "1 min behind live"; "Start over" at the end of the programme's line (RIGHT six times; LEFT in Arabic). More detail in RELAY's rows 184–186.
-9. **66a (nothing on screen):** `pnpm mock --scenario catchup-lag`; `curl -sI "http://127.0.0.1:8080/timeshift/lablo/lablo-test/120/<today, YYYY-MM-DD>:<the last hour, UTC, HH>-00/101.ts"` shows `X-Mock-Archive-End` two minutes before now.
-10. **65b:** `pnpm web:r2-config --origin https://lablo.example --out artifacts/r2` writes three JSON files. Then `pnpm build:web` and `pnpm --filter @lablo/web start`: http://localhost:3100/v1/health shows `{"ok":true,"db":"up","blobs":"up","limiter":"up"}`.
+1. **Press these keys for 68b1** (`pnpm mock` and `pnpm dev`; add the mock's Xtream login as onboarding offers it):
+   - On the live list, UP to the header, OK on "Guide". Pick a channel whose next programme starts within a few minutes (the grid shows the times). RIGHT (LEFT in Arabic) to that programme, OK: the details open with "Remind me" first and focused.
+   - OK: it says "Reminder set"; OK again: "Remind me"; OK once more: "Reminder set". Back.
+   - A minute before the programme starts, a card comes over whatever is on screen: "Starting in 1 minute", the title, the channel and the times, "Watch" focused, "Dismiss" beside it. Keys don't reach the screen under it.
+   - OK on "Watch": the channel plays (its group shows on the list under the player). Back: the screen you were on.
+   - Set another, and press Back on its card: it goes, nothing plays.
+   - Set one, then reload the page (F5) after that programme has started: "On now" shows at once.
+   - `?locale=ar-SA`: the same, mirrored ("ذكّرني" / "تم ضبط التذكير"; the card "يبدأ بعد دقيقة" with "شاهد" and "تجاهل").
+2. **Press these keys for 67d2:** Settings › Player, DOWN to "Sleep timer" (the seventh row), RIGHT once: "30 minutes". Rest on a channel: the box plays it; leave the remote 30 minutes: the box empties with "The sleep timer has ended. Press any button to play it again."; any button brings it back. `?locale=ar-SA` the same (LEFT steps the timer).
+3. **Press these keys for 67d1:** hold DOWN on the live list (nothing plays while the focus moves); CH− a dozen times quickly; OK then Back (the same channel in the box); LEFT to the rail (RIGHT in Arabic): the box empties.
+4. **Press these keys for 67c2:** Settings › Player › "Preview while browsing" (the ninth row) Off: the list fills the width with "Next · …", OK plays full screen, Back stops it; On again: the box beside the list.
+5. **Press these keys for 67c1** (`pnpm mock:media` once): rest on "Lablo Test 1 SMPTE" (bars in the box); OK (full screen, no gap); Back (the bars still moving in the box); "Lablo Radio Test" doesn't preview; an unlocked 18+ channel doesn't preview; `?locale=ar-SA` the box on the left.
+6. **Press these keys for 67b2:** rest on "Lablo Test 1 SMPTE"; DOWN quickly through a few rows; Settings › Player › Accessibility › Larger text (long names end in "…").
+7. **Press these keys for 66f** (`pnpm mock --scenario catchup-lag`): on "Lablo Test 1 SMPTE" live, in the first half of a minute: `i`, then LEFT: the picture from about 2–3 minutes back. More in RELAY's row 187.
+8. **Press these keys for 66e, 66d and 66c:** `r` shows "5 min behind live" and "Go live"; Space pauses with "1 min behind live"; "Start over" at the end of the programme's line. More in RELAY's rows 184–186.
+9. **66a:** `pnpm mock --scenario catchup-lag`; `curl -sI "http://127.0.0.1:8080/timeshift/lablo/lablo-test/120/<today>:<last hour UTC>-00/101.ts"` shows `X-Mock-Archive-End` two minutes before now.
+10. **65b:** `pnpm web:r2-config --origin https://lablo.example --out artifacts/r2`; then `pnpm build:web` and `pnpm --filter @lablo/web start`: http://localhost:3100/v1/health shows `{"ok":true,"db":"up","blobs":"up","limiter":"up"}`.
 11. **65a (optional):** `pnpm web:stand-ins`, then `LABLO_STAND_INS=1 pnpm test:web apps/web/test/contract.web.test.ts` gives 17 passed.
-12. **The connection speed (64b)** in `pnpm dev` with `pnpm mock` and the config stand-in (runbook config.md, "Trying it locally"), opened with `?api=<its origin>`: Settings › Check the connection shows a speed with "Fast enough for 4K".
-13. **The funnel (63a/63b)** in `pnpm dev` with a fresh profile: `await __LABLO_TEST__.sendTelemetry()` answers `null` on the language screen and a send on the consent screen. The query is `psql "$DATABASE_URL" -f apps/web/sql/funnel.sql`.
-14. **The extras worker (62b)**, in `pnpm dev` after onboarding with a guide: `__LABLO_TEST__.scanGuides('news').then(console.log)`.
-15. **On the real TVs (step 66g, 67e and what's open since 61):** install today's main on the LG and the Samsung, then open live (rest on a channel: does the box show the picture, with no flash as it moves? OK and Back: does the picture move without a black flash? "Preview while browsing" off: the full-width list; a rested preview: does the TV's screensaver come?), the guide, Settings and the player once; press PLAY/PAUSE on a live channel twice, then RW, then "Go live"; leave a pause for 10+ minutes and resume; switch to Arabic. A leg does it when a TV answers by itself.
-16. **Press these keys for 61d** (`pnpm dev` or a TV): `?locale=ar-SA` on a fresh profile; Settings › Language › العربية; relaunch.
+12. **The connection speed (64b):** Settings › Check the connection with the config stand-in shows "Fast enough for 4K".
+13. **The funnel (63a/63b):** `await __LABLO_TEST__.sendTelemetry()` answers `null` on the language screen and a send on the consent screen; `psql "$DATABASE_URL" -f apps/web/sql/funnel.sql`.
+14. **The extras worker (62b):** `__LABLO_TEST__.scanGuides('news').then(console.log)`.
+15. **On the real TVs (66g, 67e, 68g and what's open since 61):** install today's main on the LG and the Samsung; the preview box and OK/Back without a black flash; "Preview while browsing" off; whether the TV's screensaver comes after a rested preview; a reminder's alert over the playing picture and its Watch; the guide, Settings and the player once; PLAY/PAUSE twice, RW, "Go live"; a 10+ minute pause; Arabic. A leg does it when a TV answers by itself.
+16. **Press these keys for 61d:** `?locale=ar-SA` on a fresh profile; Settings › Language › العربية; relaunch.
 17. **On the LG, after step 59:** the full 2 h soak under `live-outages-hls-404`, and once with both containers working.
 18. **On the Samsung:** 39s7's inflow rule; step 21's 50 zaps and 2 h soak; step 58's Larger text and key icons.
 19. **Audio Guidance** on an LG that offers it (part of step 86).
-20. **The store pack and beta kit:** skim `docs/store/README.md` and `docs/store/beta.md`. The Arabic texts need a native read: 64b's speed words, 66c's "ابدأ من البداية", 66d's "متأخر عن البث المباشر بـ… دقيقة" and "لا تتوفر إعادة المشاهدة على هذه القناة: عودة إلى البث المباشر", 66e's "انتقل إلى البث المباشر", 66f's "هذا الجزء غير متوفر في أرشيف القناة بعد: عودة إلى البث المباشر", 67b2's "تعذّر تشغيل هذه القناة هنا. اضغط «موافق» لفتحها.", 67c2's "المعاينة أثناء التصفح" / "تشغّل القناة المحددة في مربع بجانب القائمة", and 67d2's "لم يُضغط أي زر منذ مدة. اضغط أي زر لتشغيلها مجددًا." / "انتهى مؤقّت النوم. اضغط أي زر لتشغيلها مجددًا.".
+20. **The store pack and beta kit:** skim `docs/store/README.md` and `docs/store/beta.md`. The Arabic texts need a native read: 64b's speed words, 66c's "ابدأ من البداية", 66d's "متأخر عن البث المباشر بـ… دقيقة" and "لا تتوفر إعادة المشاهدة على هذه القناة: عودة إلى البث المباشر", 66e's "انتقل إلى البث المباشر", 66f's "هذا الجزء غير متوفر في أرشيف القناة بعد: عودة إلى البث المباشر", 67b2's "تعذّر تشغيل هذه القناة هنا. اضغط «موافق» لفتحها.", 67c2's "المعاينة أثناء التصفح" / "تشغّل القناة المحددة في مربع بجانب القائمة", 67d2's "لم يُضغط أي زر منذ مدة. اضغط أي زر لتشغيلها مجددًا." / "انتهى مؤقّت النوم. اضغط أي زر لتشغيلها مجددًا.", and 68b1's "ذكّرني", "تم ضبط التذكير", "لديك 100 تذكير. احذف واحدًا منها لإضافة آخر.", "يبدأ بعد دقيقة", "يُعرض الآن", "{title} على {channel}، {times}." and "برنامج على {channel}، {times}.".
 21. **Release:** `pnpm release:check --no-build`.
 
 ## Carry-forward reminders for Omar (repeat in each handover until he confirms)
