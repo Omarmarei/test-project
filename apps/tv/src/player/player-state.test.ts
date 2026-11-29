@@ -21,6 +21,7 @@ import {
   FAVOURITE_ACTION,
   HOLD_MS,
   INFO_MS,
+  LIVE_EDGE_MS,
   MISSING_MS,
   MOVIE_ACTIONS,
   NEXT_COUNTDOWN_S,
@@ -2114,6 +2115,138 @@ describe("the player: catch-up's position, pause, seeking and end (RELAY step 25
     t.list.loads[0]!.resolve();
     await flush();
     expect(starts(t)).toEqual([START, 'live', START, 'live', START, START, 'live']);
+  });
+});
+
+describe('the player: start over, a programme on air from its archive (RELAY step 66b)', () => {
+  const MIN = 60_000;
+  /** Now, in minutes: 40 minutes into a programme with 20 to go. */
+  const NOW_MIN = 29_500_000;
+  const ON_AIR: ArchiveProgramme = { start: NOW_MIN - 40, end: NOW_MIN + 20, title: 'On Air' };
+  const START = ON_AIR.start * MIN;
+  const archiveOf = (r: LiveRow, p: ArchiveProgramme, from?: number): PlayRequest => ({
+    key: r.item.key,
+    src: r.item.src,
+    mode: 'catchup',
+    candidates: [{ url: `http://panel.test/timeshift/${from ?? p.start * MIN}/${r.number}.ts`, container: 'ts' }],
+  });
+  const starts = (t: ReturnType<typeof setup>): (number | string)[] => t.controller.plays.map((p) => (p.mode === 'catchup' ? Number(p.candidates[0]!.url.split('/')[4]) : 'live'));
+  /** Starts row 4's programme over now, shows its picture, and reads the position at `media` ms of it. */
+  const startedOver = (media: number, programme = ON_AIR) => {
+    const t = setup('ltr', { catchupRequest: archiveOf, wallAt: NOW_MIN * MIN });
+    t.player.catchup(4, programme);
+    t.controller.set('playing');
+    t.controller.media = media;
+    t.clock.advance(POSITION_MS);
+    return t;
+  };
+
+  it('plays it from its start on the seek bar, as a programme gone by', () => {
+    const t = startedOver(0);
+    expect(starts(t)).toEqual([START]);
+    expect(t.at()).toBe('player · seek 0');
+    expect(t.player.archive.value).toEqual(ON_AIR);
+    expect(t.player.position.value).toEqual({ time: START, seeking: false, live: false });
+  });
+
+  it('goes live, with no end card, when the archive ends near the live edge', async () => {
+    // A minute behind now (and the second the position was read). The ended state said twice (new tracks) goes live once.
+    const t = startedOver(39 * MIN);
+    t.controller.set('ended');
+    t.controller.set('ended');
+    t.clock.advance(0);
+    expect(starts(t)).toEqual([START, 'live']);
+    expect(t.controller.plays[1]).toEqual(liveRequest(row(4)));
+    expect(t.player.archive.value).toBeNull();
+    expect(t.player.position.value).toBeNull();
+    expect(t.tuned).toEqual(['x:s1:live:4 @4']);
+    expect(t.at()).toBe('player · actions 0');
+    // Exactly at the edge: live too.
+    const u = startedOver(40 * MIN - LIVE_EDGE_MS + POSITION_MS);
+    u.controller.set('ended');
+    u.clock.advance(0);
+    expect(starts(u)).toEqual([START, 'live']);
+  });
+
+  it('plays on from the minute it stopped when it ends further behind, and goes live once a play gives under a minute', async () => {
+    // Ten minutes in: the archive was cut 30 minutes behind now. Just past the edge counts as behind.
+    const t = startedOver(10 * MIN + 30_000);
+    t.controller.set('ended');
+    t.clock.advance(0);
+    const onward = START + 10 * MIN;
+    expect(starts(t)).toEqual([START, onward]);
+    expect(t.player.archive.value).toEqual(ON_AIR);
+    expect(t.at()).toBe('player · seek 0');
+    expect(t.tuned).toEqual([]);
+    // No card came between.
+    expect(t.player.screen.value!.zone('card')).toMatchObject({ count: 0 });
+    // It plays from there: the position follows the new start.
+    t.controller.set('playing');
+    t.controller.media = 5 * MIN;
+    t.clock.advance(POSITION_MS);
+    expect(t.player.position.value).toEqual({ time: onward + 5 * MIN, seeking: false, live: false });
+    // Exactly a minute played on: on again.
+    t.controller.media = MIN;
+    t.clock.advance(POSITION_MS);
+    t.controller.set('ended');
+    t.clock.advance(0);
+    expect(starts(t)).toEqual([START, onward, onward + MIN]);
+    // Under a minute: the archive has nothing newer, so live.
+    t.controller.set('playing');
+    t.controller.media = MIN - 1000;
+    t.clock.advance(POSITION_MS);
+    t.controller.set('ended');
+    t.clock.advance(0);
+    expect(starts(t)).toEqual([START, onward, onward + MIN, 'live']);
+    // And just behind the edge plays on (a second past it).
+    const u = startedOver(40 * MIN - LIVE_EDGE_MS);
+    u.controller.set('ended');
+    u.clock.advance(0);
+    expect(starts(u)).toEqual([START, START + 38 * MIN]);
+  });
+
+  it("shows the end card as before at the programme's end, and when a programme gone by stops short", async () => {
+    // Asked on air, it ended an hour later in its last minute: that is its end.
+    const t = startedOver(0);
+    t.clock.advance(60 * MIN);
+    t.controller.media = 59 * MIN;
+    t.clock.advance(POSITION_MS);
+    t.controller.set('ended');
+    t.clock.advance(0);
+    expect(t.at()).toBe('player · card 0');
+    expect(starts(t)).toEqual([START]);
+    // A second short of its last minute: it plays on from there.
+    const v = startedOver(0);
+    v.clock.advance(60 * MIN);
+    v.controller.media = 59 * MIN - 1000;
+    v.clock.advance(POSITION_MS);
+    v.controller.set('ended');
+    v.clock.advance(0);
+    expect(starts(v)).toEqual([START, START + 58 * MIN]);
+    // A programme that had ended when it was asked for, cut short by the archive: the card.
+    const gone: ArchiveProgramme = { start: NOW_MIN - 180, end: NOW_MIN - 120, title: 'Gone By' };
+    const u = startedOver(10 * MIN, gone);
+    u.controller.set('ended');
+    u.clock.advance(0);
+    expect(u.at()).toBe('player · card 0');
+    expect(starts(u)).toEqual([gone.start * MIN]);
+  });
+
+  it("drops a waiting play-on when a zap, a close or another play comes first", async () => {
+    const t = startedOver(10 * MIN);
+    t.controller.set('ended');
+    await t.press('CH_UP');
+    t.clock.advance(ZAP_DELAY_MS);
+    expect(starts(t)).toEqual([START, 'live']);
+    expect(t.controller.plays[1]).toEqual(liveRequest(row(5)));
+    // The ended state said twice leaves one step waiting, and the close drops it.
+    const u = startedOver(39 * MIN);
+    u.controller.set('ended');
+    u.controller.set('ended');
+    u.player.close();
+    expect(u.clock.pending()).toBe(0);
+    u.clock.advance(0);
+    expect(starts(u)).toEqual([START]);
   });
 });
 

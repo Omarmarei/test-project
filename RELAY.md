@@ -875,6 +875,19 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - The request ends at the programme's end.
     - Reaching the live edge goes live, through the existing play-on and go-live paths.
     - **Done when:** standard done.
+    - **Refined in leg 183 (before building):**
+      - **`inArchive`:** a programme that has started (`start` before now), gone by or on air, from the archive's first minute. A programme to come, or one starting this very minute, is not in it. `canWatchFromStart` follows. Changing it is safe:
+        - the guide's catch-up marks are `GuideGrid`'s own check (`ends <= now`, `packages/ui/src/components/GuideGrid.tsx:104`), so the cell on air gets no mark;
+        - the guide's OK plays the cell on air live before it asks `inArchive` (66c changes that).
+      - **The request** already runs from the programme's start to its end, ahead of now (25d's `windowOf`). A test pins it for Xtream and an M3U `default` source.
+      - **The archive's end:** 66a's mock ends an archive of a programme on air where it was cut (a snapshot). The player tells a start over by `askedOnAir`: the programme was on air when this play was asked for, set per play. On `ended` more than a minute short of the programme's end, no end card shows; a timer (dropped with a waiting seek) runs `onward`:
+        - **live** (`go`: the last channel, as any live play) when it stopped within `LIVE_EDGE_MS` = 2 minutes of now, or when this play gave under a minute. The archive then has nothing newer, as with a provider whose lag exceeds the edge;
+        - otherwise **on from the minute it stopped**, as a seek by URL. A viewer stays as far behind as when they started over, so each play gives about that much.
+      - **Unchanged:**
+        - the end card ("Watch live", "Back to the guide") at the programme's last minute;
+        - the end card for an archive asked for after its programme ended (a provider's short archive);
+        - 25d's FF past now going live, and its play-on for streams that run past the end.
+      - **No UI yet:** nothing starts over until 66c's button and menu, so 66b has no e2e or text-fit. 66c's e2e covers the path. The main.js change goes in the row's sizes.
   - [ ] 66c. **Start over in the UI.**
     - A "Start over" button in the live info bar.
     - On the guide's current cell, OK opens Watch live / Start over.
