@@ -697,6 +697,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
           setPlayerChrome(document, on);
         },
       },
+      // Lablo's speed test file (step 64b): the config's, read at each check.
+      speed: { file: () => config.policy.value.speedTest },
     },
     // "Channel groups" (step 35d): after each edit the live screen reads the lists and groups again.
     listsChanged: () => void live.listsChanged(),

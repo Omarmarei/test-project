@@ -853,7 +853,19 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
   - the mock: `speed-file.test.ts` 4 and `speed-body.test.ts` 2 (the bytes, their headers, the limits, the largest file whole, the pace never faster, the timer stopped when the client goes), and the endpoint table.
 - **Mutation by hand** (`artifacts/mutate64a.py`, the list written before the run): 52/52 killed. The first run's one survivor, an 8 s limit cut to 7 s, passed because the test read the constant: the limits are now pinned as numbers.
 - **Size:** the config worker 102.2 → 102.3 KB; main.js, settings.js (nothing imports the module before 64b), ar.js and app.css unchanged.
-- **Not yet:** the row and the e2e (step 64b).
+- **Not yet:** the row and the e2e (step 64b, below).
+
+**Built in step 64b: the "Connection speed" line** (`apps/tv/src/settings/connection-check.ts` and `ConnectionPage.tsx`; `settings.css`; the catalogs; `main.tsx`; e2e `connection-check.spec.ts` and `text-fit.spec.ts`; RELAY step 64b's refinement):
+- **Main** gives `speed: { file: () => config.policy.value.speedTest }`, read at each check (not tied to playback).
+- **The page's state** is its own signal `speed` (`ConnectionState` unchanged): `null` without a file; `waiting` until the servers' answers are in (the download would slow their answers); `measuring`; the result. Offline `none`. The line takes a source's place (five sources; four with the test stream's line).
+- **Stops:** "Check again", the page leaving the stack (a navigator watch while it measures), the test stream starting (`none`; a finished result stays), dispose. A stopped measurement that still answers is dropped, even while a newer one runs. Not in `pending`.
+- **The line** after the internet's: "Measuring…" with a 4 px bar filling over 8 s (a `scaleX` animation: no layout), then the speed (whole from 10 Mbit/s, a tenth below, at least 0.1) and what it is enough for (4K and HD `ok`, SD and too slow `warn`), or why it couldn't be measured. The Arabic words have no Latin letters (الدقة الفائقة, العالية, العادية).
+- **Tests:**
+  - `connection-check.test.ts` +17 (the state: no file, waiting then measuring then the result, the sources' count, after a failed read or check and with no source, offline, "Check again", overlapping checks, a file gone, Close and Back, the test stream while measuring and while waiting, no navigator watch left, a late answer from a stopped measurement, dispose; the words in English and Arabic, the number's rounding, the line's place and bar);
+  - e2e `connection-check.spec.ts` +3 (en, ar, en-XA: the line after the internet's, 4K on 127.0.0.1, inside the safe area with `misfits` empty; en and ar: paced at 1,000 kbit/s, "Measuring…" with its bar, then too slow; en: a refused link's 400 and a config without the file);
+  - `text-fit.spec.ts`: "Check the connection" with a config naming both files, at both text sizes in both languages.
+- **Mutation by hand** (`artifacts/mutate64b.py`, the list written before the run): 27/27 killed (25 unit, 2 e2e, the e2e kills checked against a passing control). The first run's one survivor, the identity check on a result, needed a measurement that still answers after its cancel: that test was added.
+- **Size:** main.js own code 427.7 → 428.1 KB (Tizen), 414.0 → 414.4 KB (webOS) (the English words); settings.js 153.4 → 156.0; ar.js 50.9 → 51.5; app.css 118.1 → 118.8; the workers unchanged.
 
 **State:**
 - Signals hold UI and session state.

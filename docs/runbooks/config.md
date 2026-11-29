@@ -91,8 +91,8 @@ config is a normal change: sign, verify, commit.
   mock is for tests). The committed config names none until step 34 hosts the file. Played as a
   file (`vod`): a file ends with "The test stream has ended.", a live stream plays on.
 - **`speedTest`** (step 64a, optional): Lablo's speed test file, which Settings › "Check the
-  connection" downloads for up to 8 s to read the connection's speed (the row comes with step
-  64b). `bytes` is the file's exact size, 1,000,000 to 50,000,000, and the most a TV downloads.
+  connection" downloads for up to 8 s to read the connection's speed (its line: "What the TV
+  shows" below). `bytes` is the file's exact size, 1,000,000 to 50,000,000, and the most a TV downloads.
   `sign` takes only an `https://` link. Nothing is sent back. The file on Lablo's storage:
   - **random bytes** (incompressible): `head -c 25000000 /dev/urandom > speed-25mb.bin`. 25 MB
     lasts the 8 s at 25 Mbit/s, the 4K line, so a slower link always reads its own speed;
@@ -304,6 +304,14 @@ stops plays and adds, and `disable-playback` also stops adds.
   - **Not covered:** on LG (webOS) and the desktop the TV follows a stream's redirects itself, so
     only the stream's own link is checked; an HLS stream's playlists and segments on other
     servers; a movie's subtitle files.
+- **The connection speed** (step 64b): with `speedTest` in the doc, Settings › "Check the
+  connection" has a "Connection speed" line after the internet's, and lists one source fewer.
+  Once the providers' servers have answered, the TV downloads the file for up to 8 s
+  ("Measuring…" with a bar), then shows the speed ("42 Mbit/s") and what it is enough for: 4K
+  from 25 Mbit/s, HD from 10, SD from 3, below that "Too slow for smooth video". A failure says
+  "Couldn't measure it" with the status, "Couldn't reach the server", or "No answer within 8
+  seconds". Offline nothing is measured. "Check again", leaving the page and the test stream stop
+  the download. It is not playback, so `disable-playback` keeps it. Nothing is sent back.
 - **The test stream** (step 40b): with `testStream` in the doc and no `disable-playback` (or
   stronger) in force, Settings › "Check the connection" has a "Test stream" button and line. The
   button plays the link on the app's own player, as a channel plays, under a bar ("If you see the
