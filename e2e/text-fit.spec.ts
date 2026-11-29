@@ -31,7 +31,8 @@ import { misfits } from './text-fit';
  * (step 67c2: the list at its full width with its next column), movies and a film, series and a
  * show, home, search (empty, with results, and the app's own keyboard), every
  * Settings row's page (Player's lower rows and its Accessibility page too, Sources' row menu and
- * add form, "Reminders" with a row made in the guide, its dialog, then empty: step 68b2), Back on the live screen, and the player (with "Picture: Stretch", its longest row:
+ * add form, "Reminders" with a row made in the guide, its dialog, then empty: step 68b2; "My teams" empty, its add
+ * dialog's empty line, a text with its line, its programmes by day and a text with none: step 68d1), Back on the live screen, and the player (with "Picture: Stretch", its longest row:
  * step 66e; then its "Start over", whose seek bar ends with the time behind live and "Go live":
  * steps 66d and 66e; a pause needs a picture, so player-media.spec.ts checks the paused bar), and
  * last the live list's box after a preview left resting ended (step 67d2: Back keeps the stream in
@@ -303,6 +304,7 @@ for (const { locale, tag } of [
           if (item === 'connection') await expect(page.getByTestId('connection-speed')).toHaveAttribute('data-tone', /^(ok|warn|info)$/, { timeout: 30_000 });
           // (The channel's name read: the row drawn.)
           if (item === 'reminders') await expect(page.getByTestId('reminders')).toHaveAttribute('data-count', '1', { timeout: 10_000 });
+          if (item === 'follows') await expect(page.getByTestId('follows')).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
           await look(`settings-${item}`);
           // Its dialog, then "Remove reminder": the page empty (and no reminder left for a later clock jump).
           if (item === 'reminders') {
@@ -311,6 +313,40 @@ for (const { locale, tag } of [
             await remote.go('OK', 'reminders/rows/-1');
             await expect(page.getByTestId('reminders')).toHaveAttribute('data-count', '0');
             await look('settings-reminders-none');
+          }
+          // "My teams" (step 68d1): the add dialog's empty line, a long text with its line, its
+          // programmes by day, then a text with none; each taken out again.
+          if (item === 'follows') {
+            const root = page.getByTestId('settings-screen');
+            const add = async (text: string): Promise<void> => {
+              await remote.go('OK', 'follow-add/field/0');
+              await remote.press('OK');
+              await expect(root).toHaveAttribute('data-editing', 'follow-text-input');
+              await page.keyboard.type(text);
+              await remote.press('OK');
+              await remote.expectFocus('follow-add/actions/0');
+              await remote.go('OK', 'follows/rows/1');
+              await expect(page.getByTestId('follows-row-1')).toHaveAttribute('data-scan', 'done', { timeout: 10_000 });
+              await settled(root);
+            };
+            await remote.go('OK', 'follow-add/field/0');
+            await remote.go('DOWN', 'follow-add/actions/0');
+            await remote.press('OK');
+            await expect(page.locator('[data-testid=follow-add] [data-problem=empty]')).toHaveCount(1);
+            await look('settings-follows-add');
+            await remote.go('BACK', 'follows/rows/0');
+            await add(tag === 'ar' ? 'نشرة الاختبار المسائية' : 'Clock and Tone');
+            await look('settings-follows-text');
+            await remote.go('OK', 'follow/rows/1');
+            await expect(page.getByTestId('follow')).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
+            await look('settings-follows-matches');
+            await remote.go('UP', 'follow/rows/0');
+            await remote.go('OK', 'follows/rows/0');
+            await add('zzzz');
+            await remote.go('OK', 'follow/rows/0');
+            await expect(page.getByTestId('follow')).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
+            await look('settings-follows-nothing');
+            await remote.go('OK', 'follows/rows/0');
           }
           if (item === 'player') {
             for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);

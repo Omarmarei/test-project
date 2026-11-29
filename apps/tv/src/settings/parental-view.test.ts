@@ -63,14 +63,14 @@ describe("the settings list's window (RELAY step 38c1)", () => {
     const list: readonly SettingsItem[] = SETTINGS_ITEMS;
     const asked: number[] = [];
     const first = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), i === 0 ? focused : idle), telemetry: null });
-    expect(rowIds(first)).toEqual(['settings-sources', 'settings-guides', 'settings-groups', 'settings-channels', 'settings-reminders', 'settings-parental', 'settings-player']);
+    expect(rowIds(first)).toEqual(['settings-sources', 'settings-guides', 'settings-groups', 'settings-channels', 'settings-reminders', 'settings-follows', 'settings-parental']);
     expect(asked).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    expect(propsOf(walk(first).find((v) => propsOf(v)['role'] === 'menu'))).toMatchObject({ 'data-top': 0, 'data-count': 14 });
+    expect(propsOf(walk(first).find((v) => propsOf(v)['role'] === 'menu'))).toMatchObject({ 'data-top': 0, 'data-count': 15 });
     asked.length = 0;
-    // The last window (step 68b2: fourteen rows).
-    const last = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), idle), telemetry: null, top: 7 });
+    // The last window (step 68d1: fifteen rows).
+    const last = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), idle), telemetry: null, top: 8 });
     expect(rowIds(last)).toEqual(['settings-language', 'settings-backup', 'settings-telemetry', 'settings-connection', 'settings-report', 'settings-help', 'settings-about']);
-    expect(asked).toEqual([7, 8, 9, 10, 11, 12, 13]);
+    expect(asked).toEqual([8, 9, 10, 11, 12, 13, 14]);
     expect(textOf(byTestId(last, 'settings-connection')[0])).toBe('Check the connectionIs it the app or your provider?');
     expect(textOf(byTestId(last, 'settings-help')[0])).toBe("HelpAdding a source, error codes, the remote's keys and support");
     expect(textOf(byTestId(last, 'settings-about')[0])).toBe('About LabloThe version, the terms of use and the privacy policy');

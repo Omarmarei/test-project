@@ -1,7 +1,7 @@
 /**
  * The settings screen's rows by id, in screen order (RELAY step 38d1): what the viewer sets up
  * first comes first (the sources, their guides, the groups and channels, then the reminders, step
- * 68b2: the viewer's own lists), then who may watch
+ * 68b2, and "My teams", step 68d1: the viewer's own lists), then who may watch
  * what, then how the player plays (step 38d3), then the app's language (step 38d2), then the
  * app's own matters (the backup, the reports, "Check the connection" before the report to support,
  * step 40a, "Help", step 40c, and "About Lablo" last, step 40d).
@@ -10,6 +10,6 @@
  * and addresses a row by its id: a new row, or a new order, moves no test.
  */
 
-export type SettingsItem = 'sources' | 'guides' | 'groups' | 'channels' | 'reminders' | 'parental' | 'player' | 'language' | 'backup' | 'telemetry' | 'connection' | 'report' | 'help' | 'about';
+export type SettingsItem = 'sources' | 'guides' | 'groups' | 'channels' | 'reminders' | 'follows' | 'parental' | 'player' | 'language' | 'backup' | 'telemetry' | 'connection' | 'report' | 'help' | 'about';
 
-export const SETTINGS_ITEMS: readonly SettingsItem[] = ['sources', 'guides', 'groups', 'channels', 'reminders', 'parental', 'player', 'language', 'backup', 'telemetry', 'connection', 'report', 'help', 'about'];
+export const SETTINGS_ITEMS: readonly SettingsItem[] = ['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'parental', 'player', 'language', 'backup', 'telemetry', 'connection', 'report', 'help', 'about'];

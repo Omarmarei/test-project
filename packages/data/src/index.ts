@@ -138,6 +138,8 @@ export type { GroupLock, LockRef, ParentalChange, ParentalDoc, ParentalPin, Pare
 export { MAX_GROUP_LOCKS, PIN_LENGTH, applyParentalChange, isLockRef, isPin, lockId, parentalOf } from './parental';
 export type { Reminder, ReminderChange } from './reminders';
 export { MAX_REMINDERS, REMINDER_TITLE_MAX, applyReminderChange, remindersOf } from './reminders';
+export type { Follow, FollowChange } from './follows';
+export { FOLLOW_TEXT_MAX, MAX_FOLLOWS, applyFollowChange, followText, followsOf, sameFollow } from './follows';
 export type { LoadedCategories } from './lock-view';
 export { LockView } from './lock-view';
 

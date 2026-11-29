@@ -324,6 +324,7 @@ describe('where the screens paint', () => {
     channels: { pending: signal(0), screen: signal(null) },
     parental: null,
     reminders: null,
+    follows: null,
   };
   const paints = (screen: string, over: boolean): boolean => {
     const settings = { ...base, channel: { pending: signal(0), over: signal(over), editor: { editing: signal(null) } } } as unknown as Settings;

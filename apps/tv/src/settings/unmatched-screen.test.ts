@@ -192,7 +192,7 @@ describe('"Channels without a guide" as drawn (step 24c)', () => {
     const channels = { pending: signal(512) };
     // And "Check the connection"'s (step 40a).
     const connection = { pending: signal(1024) };
-    const settings = { guides: { pending: signal(2), editor: { editing: signal<string | null>(null) } }, unmatched: t.list, mapping, sources, backup, telemetry, report, connection, groups, channel, channels, parental: null, reminders: null } as unknown as Settings;
+    const settings = { guides: { pending: signal(2), editor: { editing: signal<string | null>(null) } }, unmatched: t.list, mapping, sources, backup, telemetry, report, connection, groups, channel, channels, parental: null, reminders: null, follows: null } as unknown as Settings;
     const draw2 = () => SettingsScreen({ settings, i18n: t.i18n, binding: t.binding, focus: t.nav.snapshot() });
     let root = draw2();
     expect((root.props as Props)['data-pending']).toBe(2047);
@@ -200,6 +200,12 @@ describe('"Channels without a guide" as drawn (step 24c)', () => {
     expect((SettingsScreen({ settings: { ...settings, telemetry: null }, i18n: t.i18n, binding: t.binding, focus: t.nav.snapshot() }).props as Props)['data-pending']).toBe(2015);
     expect((SettingsScreen({ settings: { ...settings, report: null }, i18n: t.i18n, binding: t.binding, focus: t.nav.snapshot() }).props as Props)['data-pending']).toBe(1983);
     expect((SettingsScreen({ settings: { ...settings, connection: null }, i18n: t.i18n, binding: t.binding, focus: t.nav.snapshot() }).props as Props)['data-pending']).toBe(1023);
+    // And "My teams"' reads and edits (step 68d1), its add field too.
+    const follows = { pending: signal(2048), editor: { editing: signal<string | null>(null) } };
+    const withFollows = { ...settings, follows } as unknown as Settings;
+    expect((SettingsScreen({ settings: withFollows, i18n: t.i18n, binding: t.binding, focus: t.nav.snapshot() }).props as Props)['data-pending']).toBe(4095);
+    follows.editor.editing.value = 'follow-text-input';
+    expect((SettingsScreen({ settings: withFollows, i18n: t.i18n, binding: t.binding, focus: t.nav.snapshot() }).props as Props)['data-editing']).toBe('follow-text-input');
     expect((root.props as Props)['data-screen']).toBe('unmatched');
     expect((root.props as Props)['data-editing']).toBe('');
     // The list's page gets the mapping's reading count.

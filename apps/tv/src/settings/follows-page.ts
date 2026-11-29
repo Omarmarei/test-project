@@ -1,0 +1,501 @@
+import type { ReadonlySignal } from '@preact/signals';
+import { signal } from '@preact/signals';
+import type { CatalogItem, ContentKey } from '@lablo/core';
+import type { GuideScanRequest, LoadedProfile, ProfileEdit } from '@lablo/data';
+import type { Follow, KeyItemsRequest, ProgrammeMatch } from '@lablo/data/client';
+import { MAX_FOLLOWS, followText, followsOf, sameFollow } from '@lablo/data/client';
+import type { Platform } from '@lablo/platform-api';
+import type { EditorBinding, Focus, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
+import { bindEditor, createTextEditor } from '@lablo/ui';
+import type { GuideTextMatches } from '../data/engine';
+import { KEY_BATCH } from '../live/live-state';
+import { storedSources } from '../onboarding/engine-loader';
+import { GROUPS_VISIBLE } from './groups-state';
+
+/**
+ * Settings › "My teams" (RELAY step 68d1, PLAN-2 §6.7 "Follow my team"; architecture.md "Built in
+ * step 68d1"): the texts the user follows, each with the programmes to come whose titles hold its
+ * words (the engine's `guideMatches`, step 68c), pushed on the live navigator from the settings
+ * screen.
+ *
+ *   follows      rows  (row 0 "Add a team or show", then a row per text in the order added)
+ *   follow-add   field, actions  ("Follow", "Cancel": the add dialog, over the page)
+ *   follow       rows  (one text: row 0 "Stop following", then its matches by day)
+ *
+ * - **The texts** are the profile's `follows` (step 68d1, at most `MAX_FOLLOWS`), read at each
+ *   opening, then one `guideMatches` for every text (the extras worker's cache makes a text
+ *   scanned before cheap). An added text scans again. An answer for an earlier opening, or an
+ *   earlier scan, is dropped.
+ * - **Add** (row 0) opens the dialog, unless `MAX_FOLLOWS` are followed (the row says so). Its
+ *   field types with the app's keyboard (the channel editor's form: `createTextEditor`). "Follow"
+ *   takes the text as `followText` leaves it: empty says so; one followed already (case ignored)
+ *   closes the dialog on that text's row; else the profile's edit, then the new row is focused and
+ *   the page scans again. An edit answering `false` (the profile changed under the page) reads the
+ *   texts again and closes; a failed one says so.
+ * - **OK on a text** opens its page: its matches from the page's answer (no scan of its own), each
+ *   whose channel the worker gives (the stored sources' `itemsByKey`, `KEY_BATCH` keys a call: a
+ *   channel gone or locked now is left out, as on the Reminders page). The focus starts on the
+ *   first match, or on "Stop following" when there is none, and moves there when the rows come in
+ *   before any key was pressed. Each row knows its local day relative to the scan's (`days`) and
+ *   whether it is its day's first (`first`): the view names the day on that row only.
+ * - **Stop following** takes the text out (no question: adding it back is quick) and goes back to
+ *   the texts, the focus on the row that takes its place (there too when Back left the page before
+ *   the edit landed).
+ * - `pending` counts the reads and edits in flight: 0 means the page is settled (e2e).
+ */
+
+export const FOLLOWS_SCREEN = 'follows';
+/** The add dialog over the page. */
+export const FOLLOW_ADD = 'follow-add';
+/** One text's page. */
+export const FOLLOW_SCREEN = 'follow';
+/** The screens the page puts on the live navigator. */
+export const FOLLOW_SCREENS: readonly string[] = [FOLLOWS_SCREEN, FOLLOW_ADD, FOLLOW_SCREEN];
+/** The add dialog's input (the text editor finds it by this id). */
+export const FOLLOW_FIELD = 'follow-text-input';
+/** The add dialog's buttons. */
+export const FOLLOW_SAVE = 0;
+export const FOLLOW_CANCEL = 1;
+/** Row 0 of the texts: "Add a team or show"; of a text's page: "Stop following". */
+export const FOLLOW_ADD_ROW = 0;
+export const FOLLOW_STOP_ROW = 0;
+
+export type FollowsStatus = 'loading' | 'ready' | 'failed';
+/** The add dialog's problem (`empty`: nothing typed), or a failed edit (the dialog's, or Stop following's). */
+export type FollowProblem = 'empty' | 'failed';
+
+/** A text's scan: its matches and the scan's time (ms), or a failed scan. No answer yet: looking. */
+export type FollowAnswer = { readonly state: 'done'; readonly matches: readonly ProgrammeMatch[]; readonly capped: boolean; readonly at: number } | { readonly state: 'failed' };
+
+/** A match on a text's page: its channel's name, its local day relative to the scan's, and whether it is that day's first row. */
+export interface FollowRow {
+  readonly match: ProgrammeMatch;
+  readonly channel: string;
+  /** 0: the scan's day, 1: the next… (local calendar days, whatever daylight saving does). */
+  readonly days: number;
+  readonly first: boolean;
+}
+
+/** The text whose page is on show, and its rows' state. */
+export interface FollowShown {
+  readonly text: string;
+  readonly status: FollowsStatus;
+}
+
+/** What the page needs from the data engine (a `DataEngine` fits; tests pass a fake). */
+export interface FollowsEngine {
+  profile(): Promise<LoadedProfile | null>;
+  editProfile(edit: ProfileEdit): Promise<boolean>;
+  guideMatches(request: GuideScanRequest): Promise<GuideTextMatches[]>;
+  itemsByKey(req: KeyItemsRequest): Promise<CatalogItem[]>;
+}
+
+export interface FollowsPageOptions {
+  readonly nav: Navigator;
+  readonly engine: FollowsEngine;
+  readonly platform: Pick<Platform, 'textKey' | 'onSoftKeyboard'>;
+  /** Finds the field's input (tests); default `document.getElementById`. */
+  readonly find?: TextEditorOptions['find'];
+  /** The wall clock (ms): the scan's time. Default `Date.now`. */
+  readonly clock?: () => number;
+}
+
+export interface FollowsPage {
+  /** The texts' page while it is on the stack. */
+  readonly screen: ReadonlySignal<Screen | null>;
+  readonly status: ReadonlySignal<FollowsStatus>;
+  readonly texts: ReadonlySignal<readonly Follow[]>;
+  /** Each text's scan, by the text (none yet: looking). */
+  readonly answers: ReadonlySignal<ReadonlyMap<string, FollowAnswer>>;
+  /** The add dialog shows. */
+  readonly adding: ReadonlySignal<boolean>;
+  /** The add dialog's text as typed. */
+  readonly text: ReadonlySignal<string>;
+  readonly problem: ReadonlySignal<FollowProblem | null>;
+  readonly editor: EditorBinding;
+  /** The text whose page shows (`null`: none). */
+  readonly shown: ReadonlySignal<FollowShown | null>;
+  readonly rows: ReadonlySignal<readonly FollowRow[]>;
+  /** Reads and edits in flight: 0 means settled (e2e). */
+  readonly pending: ReadonlySignal<number>;
+  setText(value: string): void;
+  /** Opens the texts' page and reads them. */
+  open(): void;
+  dispose(): void;
+}
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 86_400_000;
+
+/** `ms`'s local calendar day, as a day number (local midnights as UTC dates: whole days, whatever daylight saving does). */
+export function localDay(ms: number): number {
+  const d = new Date(ms);
+  return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS);
+}
+
+/**
+ * A text's page's rows: its matches in their order, each whose channel has a name in `names`,
+ * with its local day relative to `at`'s (the scan's) and whether it is that day's first row.
+ */
+export function followRows(matches: readonly ProgrammeMatch[], names: ReadonlyMap<ContentKey, string>, at: number): FollowRow[] {
+  const today = localDay(at);
+  const rows: FollowRow[] = [];
+  let last: number | null = null;
+  for (let i = 0; i < matches.length; i += 1) {
+    const match = matches[i]!;
+    const channel = names.get(match.key);
+    if (channel === undefined) continue;
+    const days = localDay(match.start * MINUTE_MS) - today;
+    rows.push({ match, channel, days, first: days !== last });
+    last = days;
+  }
+  return rows;
+}
+
+/** The distinct channel keys of `matches`, in order. */
+function keysOf(matches: readonly ProgrammeMatch[]): ContentKey[] {
+  const seen = new Set<ContentKey>();
+  const keys: ContentKey[] = [];
+  for (let i = 0; i < matches.length; i += 1) {
+    const key = matches[i]!.key;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    keys.push(key);
+  }
+  return keys;
+}
+
+const FORM_ZONES: ZoneSpec[] = [
+  { kind: 'list', id: 'field', axis: 'vertical', count: 1, neighbours: { down: 'actions' } },
+  { kind: 'list', id: 'actions', axis: 'horizontal', count: 2, neighbours: { up: 'field' } },
+];
+
+export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
+  const { nav, engine } = options;
+  const clock = options.clock ?? Date.now;
+  const screen = signal<Screen | null>(null);
+  const status = signal<FollowsStatus>('loading');
+  const texts = signal<readonly Follow[]>([]);
+  const answers = signal<ReadonlyMap<string, FollowAnswer>>(new Map());
+  const adding = signal(false);
+  const text = signal('');
+  const problem = signal<FollowProblem | null>(null);
+  const shown = signal<FollowShown | null>(null);
+  const rows = signal<readonly FollowRow[]>([]);
+  const pending = signal(0);
+  const textEditor = createTextEditor({ platform: options.platform, nav, find: options.find });
+  const editor = bindEditor(textEditor);
+  let disposed = false;
+  /** Bumps when the page closes or is disposed: a read for an earlier opening is dropped. */
+  let opening = 0;
+  /** Bumps with each scan: an earlier scan's answer is dropped. */
+  let scans = 0;
+  /** Bumps when a text's page opens or closes: its names' read for an earlier one is dropped. */
+  let page = 0;
+  /** The stored sources' ids, as this opening's profile read gave them. */
+  let sources: string[] = [];
+  /** An edit is out: OK on "Follow" or "Stop following" waits for it. */
+  let saving = false;
+  /** A key was pressed on the text's page: the rows coming in leave the focus alone. */
+  let keyed = false;
+  /** The answer whose names the text's page read (or reads). */
+  let named: FollowAnswer | null = null;
+  /** Stops following the answers (the text's page closed). */
+  let unfollow: (() => void) | null = null;
+
+  const track = <T>(request: Promise<T>): Promise<T> => {
+    pending.value += 1;
+    const settle = (): void => {
+      pending.value -= 1;
+    };
+    request.then(settle, settle);
+    return request;
+  };
+
+  const zone = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count, visible: GROUPS_VISIBLE });
+
+  /** The texts' zone follows the texts (row 0 is "Add"); `focus`: the row to focus, clamped. */
+  const showTexts = (focus?: number): void => {
+    const shownScreen = screen.peek();
+    if (shownScreen === null) return;
+    const count = 1 + texts.peek().length;
+    shownScreen.update(zone(count));
+    if (focus !== undefined) shownScreen.focus('rows', Math.min(focus, count - 1));
+  };
+
+  /** Scans every text for opening `mine`. */
+  const scan = (mine: number): void => {
+    const list = texts.peek().map((f) => f.text);
+    if (list.length === 0) return;
+    scans += 1;
+    const seq = scans;
+    const at = clock();
+    track(engine.guideMatches({ texts: list, at })).then(
+      (found) => {
+        if (mine !== opening || seq !== scans) return;
+        const next = new Map(answers.peek());
+        for (let i = 0; i < found.length; i += 1) next.set(found[i]!.text, { state: 'done', matches: found[i]!.matches, capped: found[i]!.capped, at });
+        answers.value = next;
+      },
+      (error: unknown) => {
+        if (mine !== opening || seq !== scans) return;
+        console.warn('The guides could not be scanned for the followed texts', error);
+        const next = new Map(answers.peek());
+        for (let i = 0; i < list.length; i += 1) if (!next.has(list[i]!)) next.set(list[i]!, { state: 'failed' });
+        answers.value = next;
+      },
+    );
+  };
+
+  /** Reads the profile's texts for opening `mine` (the opening's read, or again after an edit answered `false`). */
+  const read = (mine: number, first: boolean): Promise<void> =>
+    track(engine.profile()).then(
+      (profile) => {
+        if (mine !== opening) return;
+        sources = storedSources(profile).map((s) => s.id);
+        texts.value = followsOf(profile === null ? null : profile.doc);
+        status.value = 'ready';
+        showTexts();
+        scan(mine);
+      },
+      (error: unknown) => {
+        if (mine !== opening) return;
+        console.warn('The followed texts could not be read', error);
+        if (first) status.value = 'failed';
+      },
+    );
+
+  const closeAdd = (): void => {
+    textEditor.close();
+    adding.value = false;
+    nav.pop();
+  };
+
+  /** "Follow": the dialog's text added, or the row of the same text focused. */
+  const save = (): void => {
+    if (saving) return;
+    const typed = followText(text.peek());
+    if (typed === '') {
+      problem.value = 'empty';
+      return;
+    }
+    const list = texts.peek();
+    for (let i = 0; i < list.length; i += 1) {
+      if (!sameFollow(list[i]!.text, typed)) continue;
+      closeAdd();
+      showTexts(1 + i);
+      return;
+    }
+    const mine = opening;
+    saving = true;
+    problem.value = null;
+    track(engine.editProfile({ kind: 'follow', change: { op: 'add', text: typed } })).then(
+      (wrote) => {
+        saving = false;
+        if (mine !== opening) return;
+        // (Back may have closed the dialog meanwhile: the focus then stays where it went.)
+        const open = adding.peek();
+        if (open) closeAdd();
+        if (!wrote) {
+          void read(mine, false);
+          return;
+        }
+        texts.value = texts.peek().concat([{ text: typed }]);
+        showTexts(open ? texts.peek().length : undefined);
+        scan(mine);
+      },
+      (error: unknown) => {
+        saving = false;
+        if (mine !== opening) return;
+        console.warn('The followed text was not saved', error);
+        problem.value = 'failed';
+      },
+    );
+  };
+
+  const openAdd = (): void => {
+    text.value = '';
+    problem.value = null;
+    adding.value = true;
+    nav.push({
+      id: FOLLOW_ADD,
+      zones: FORM_ZONES,
+      initial: 'field',
+      onIntent: (intent) => {
+        if (intent !== 'BACK') return false;
+        closeAdd();
+        return true;
+      },
+      onSelect: (focus: Focus) => {
+        if (focus.zone === 'field') textEditor.open(FOLLOW_FIELD);
+        else if (focus.index === FOLLOW_SAVE) save();
+        else closeAdd();
+      },
+    });
+  };
+
+  /** The text's page's rows from `answer` (its names read, or a failed scan). */
+  const showRows = (answer: FollowAnswer, names: ReadonlyMap<ContentKey, string>): void => {
+    const on = shown.peek();
+    if (on === null) return;
+    const next = answer.state === 'done' ? followRows(answer.matches, names, answer.at) : [];
+    rows.value = next;
+    shown.value = { text: on.text, status: answer.state === 'done' ? 'ready' : 'failed' };
+    const top = nav.top;
+    if (top.id !== FOLLOW_SCREEN) return;
+    top.update(zone(1 + next.length));
+    if (!keyed && next.length > 0) top.focus('rows', 1);
+  };
+
+  /** Reads the names of `answer`'s channels for page `mine`, `KEY_BATCH` keys a call. */
+  const readNames = (mine: number, answer: FollowAnswer): void => {
+    named = answer;
+    if (answer.state !== 'done') {
+      showRows(answer, new Map());
+      return;
+    }
+    const keys = keysOf(answer.matches);
+    const calls: Promise<CatalogItem[]>[] = [];
+    for (let i = 0; i < keys.length; i += KEY_BATCH) {
+      const batch = keys.slice(i, i + KEY_BATCH);
+      calls.push(engine.itemsByKey({ keys: batch, kind: 'live', sources, limit: batch.length }));
+    }
+    track(Promise.all(calls)).then(
+      (found) => {
+        if (mine !== page) return;
+        const names = new Map<ContentKey, string>();
+        for (let c = 0; c < found.length; c += 1) for (let i = 0; i < found[c]!.length; i += 1) names.set(found[c]![i]!.key, found[c]![i]!.name);
+        showRows(answer, names);
+      },
+      (error: unknown) => {
+        if (mine !== page) return;
+        console.warn('The followed text’s channels could not be read', error);
+        showRows({ state: 'failed' }, new Map());
+      },
+    );
+  };
+
+  const closeText = (): void => {
+    page += 1;
+    unfollow?.();
+    unfollow = null;
+    shown.value = null;
+    rows.value = [];
+    problem.value = null;
+    nav.pop();
+  };
+
+  /** "Stop following": the text out of the profile, back to the texts on the row that takes its place. */
+  const stop = (followed: string): void => {
+    if (saving) return;
+    const mine = opening;
+    saving = true;
+    problem.value = null;
+    track(engine.editProfile({ kind: 'follow', change: { op: 'remove', text: followed } })).then(
+      (wrote) => {
+        saving = false;
+        if (mine !== opening) return;
+        // (Back may have left the text's page meanwhile, maybe for another text's.)
+        const open = shown.peek()?.text === followed;
+        if (open) closeText();
+        if (!wrote) {
+          void read(mine, false);
+          return;
+        }
+        const list = texts.peek();
+        let at = 0;
+        while (at < list.length && list[at]!.text !== followed) at += 1;
+        texts.value = list.filter((f) => f.text !== followed);
+        showTexts(1 + at);
+      },
+      (error: unknown) => {
+        saving = false;
+        if (mine !== opening) return;
+        console.warn('The followed text was not taken out', error);
+        problem.value = 'failed';
+      },
+    );
+  };
+
+  /** OK on a text: its page. */
+  const openText = (followed: string): void => {
+    page += 1;
+    const mine = page;
+    keyed = false;
+    named = null;
+    problem.value = null;
+    rows.value = [];
+    shown.value = { text: followed, status: 'loading' };
+    nav.push({
+      id: FOLLOW_SCREEN,
+      zones: [zone(1)],
+      onIntent: (intent) => {
+        keyed = true;
+        if (intent !== 'BACK') return false;
+        closeText();
+        return true;
+      },
+      onSelect: (focus) => {
+        // (OK on a match opens its details in step 68d2.)
+        if (focus.index === FOLLOW_STOP_ROW) stop(followed);
+      },
+    });
+    // (`subscribe` calls at once: an answer in already is read now, a later one when it lands.)
+    unfollow = answers.subscribe((map) => {
+      const answer = map.get(followed);
+      if (answer !== undefined && answer !== named) readNames(mine, answer);
+    });
+  };
+
+  return {
+    screen,
+    status,
+    texts,
+    answers,
+    adding,
+    text,
+    problem,
+    editor,
+    shown,
+    rows,
+    pending,
+    setText(value: string): void {
+      text.value = value;
+      if (problem.peek() === 'empty') problem.value = null;
+    },
+    open(): void {
+      if (disposed) return;
+      opening += 1;
+      status.value = 'loading';
+      texts.value = [];
+      answers.value = new Map();
+      sources = [];
+      screen.value = nav.push({
+        id: FOLLOWS_SCREEN,
+        zones: [zone(0)],
+        onSelect: (focus) => {
+          if (focus.index === FOLLOW_ADD_ROW) {
+            if (texts.peek().length < MAX_FOLLOWS) openAdd();
+            return;
+          }
+          openText(texts.peek()[focus.index - 1]!.text);
+        },
+        onIntent: (intent) => {
+          if (intent !== 'BACK') return false;
+          opening += 1;
+          screen.value = null;
+          nav.pop();
+          return true;
+        },
+      });
+      void read(opening, true);
+    },
+    dispose(): void {
+      disposed = true;
+      opening += 1;
+      page += 1;
+      unfollow?.();
+      textEditor.dispose();
+    },
+  };
+}
