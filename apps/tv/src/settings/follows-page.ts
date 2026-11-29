@@ -14,6 +14,7 @@ import { KEY_BATCH } from '../live/live-state';
 import type { ArchiveProgramme } from '../player/catchup';
 import { canWatchFromStart } from '../player/catchup';
 import { storedSources } from '../onboarding/engine-loader';
+import { localDay } from '../reminders/local-day';
 import { GROUPS_VISIBLE } from './groups-state';
 
 /**
@@ -166,13 +167,9 @@ export interface FollowsPage {
 }
 
 const MINUTE_MS = 60_000;
-const DAY_MS = 86_400_000;
 
-/** `ms`'s local calendar day, as a day number (local midnights as UTC dates: whole days, whatever daylight saving does). */
-export function localDay(ms: number): number {
-  const d = new Date(ms);
-  return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS);
-}
+// (In main.js since step 68e2: Home's "Coming up for you" says "Today" with it too.)
+export { localDay };
 
 /**
  * A text's page's rows: its matches in their order, each whose channel has a name in `names`,

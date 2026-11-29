@@ -62,6 +62,7 @@ import { createReminderStore } from './reminders/reminder-store';
 import { createFollowReminders } from './reminders/follow-reminders';
 import { foundOf, watchReminder } from './reminders/reminder-watch';
 import type { DetailsReminders } from './guide/programme-details';
+import type { ArchiveProgramme } from './player/catchup';
 import { playTuning } from './player/play-tuning';
 import type { Player } from './player/player-state';
 import { createPlayer } from './player/player-state';
@@ -618,8 +619,27 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       else selectSeries(item, { episode: (episode) => details.open(episode), show: (found) => show.open(found) });
     },
   });
+  // "Remind me" on a programme to come (step 68b1): in the guide's details, over "My teams" (step 68d2) and over Home (step 68e2).
+  const detailsReminders: DetailsReminders = {
+    has: (target) => reminders.has(target.key, target.start),
+    toggle: (target) => reminders.toggle({ key: target.key, start: target.start, end: target.end, title: target.title }),
+  };
+  // A programme's channel from its details over "My teams" (step 68d2) or Home (step 68e2): Watch and
+  // Watch live play it live, Start over the programme from its archive; the channel from its group,
+  // the player over the screen (as from the search). Nothing plays when it is gone or locked now.
+  const watchProgramme = (key: ContentKey, programme: ArchiveProgramme | null): void => {
+    dataEngine()
+      .located({ key })
+      .then(
+        (channel) => {
+          if (channel !== null) void live.playFound(foundOf(channel), programme === null ? undefined : programme);
+        },
+        (error: unknown) => console.warn("A programme's channel was not found", error),
+      );
+  };
   // The header's "Home" (step 28b1): shelves of what was left part way, the newest movies and the series updated last; OK on a tile opens its details, as on its own screen.
   // "Recent channels" (step 28b2): OK plays the channel from its group on the live list, the player over Home; Back returns to Home.
+  // "Coming up for you" (step 68e2): main's reminders; OK opens the programme's details over Home.
   const home = createHome({
     nav: live.nav,
     engine: dataEngine(),
@@ -631,12 +651,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     progress,
     channels: memory,
     play: (channel) => void live.playKept(railRefOf(channel), channel.item.key, channel.index, { item: channel.item, number: channel.number }),
+    coming: { list: reminders.list, reminders: detailsReminders, watch: watchProgramme },
   });
-  // "Remind me" on a programme to come (step 68b1): in the guide's details, and over "My teams" (step 68d2).
-  const detailsReminders: DetailsReminders = {
-    has: (target) => reminders.has(target.key, target.start),
-    toggle: (target) => reminders.toggle({ key: target.key, start: target.start, end: target.end, title: target.title }),
-  };
   // The header's "Guide" (step 23c): the grid over the list's category; OK on air plays, Back returns to the list.
   const guide = createGuide({
     nav: live.nav,
@@ -848,16 +864,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       engine: dataEngine(),
       host: {
         reminders: detailsReminders,
-        watch: (key, programme) => {
-          dataEngine()
-            .located({ key })
-            .then(
-              (channel) => {
-                if (channel !== null) void live.playFound(foundOf(channel), programme === null ? undefined : programme);
-              },
-              (error: unknown) => console.warn('The channel of a followed programme was not found', error),
-            );
-        },
+        watch: watchProgramme,
         // "Remind me of all" turned on (step 68e1): the reminders now.
         remindAll: () => void followReminders.run(),
       },

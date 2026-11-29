@@ -342,6 +342,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
 
   'home.open': 'الرئيسية',
   'home.title': 'الرئيسية',
+  'home.coming': 'برامج قادمة لك',
   'home.channels': 'القنوات الأخيرة',
   'home.movies': 'أفلام أضيفت حديثًا',
   'home.series': 'مسلسلات حُدّثت مؤخرًا',

@@ -2,14 +2,16 @@ import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
 import type { CatalogItem } from '@lablo/core';
 import type { KeyItemsRequest, LastChannel, LoadedProfile, RecentItem, RecentRequest, SourceRecord } from '@lablo/data';
+import type { Reminder } from '@lablo/data/client';
 import type { Focus, ItemBinding } from '@lablo/ui';
 import { LAYOUT, bindFocus, createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
+import { ProgrammeDialog } from '../guide/ProgrammeDialog';
 import { appI18n } from '../i18n';
 import type { Timers } from '../live/live-state';
 import type { ShelfId } from './home-state';
-import { HOME, HOME_CHANNELS, HOME_CONTINUE, HOME_MOVIES, HOME_SERIES, SHELF_ORDER, createHome } from './home-state';
-import { HomeScreen, SHELF_TITLES } from './HomeScreen';
+import { HOME, HOME_CHANNELS, HOME_COMING, HOME_CONTINUE, HOME_DETAILS, HOME_MOVIES, HOME_SERIES, SHELF_ORDER, createHome } from './home-state';
+import { HomeScreen, SHELF_TITLES, comingWhen } from './HomeScreen';
 
 /**
  * Home as drawn (RELAY step 28b1): the page in each state and its tiles, called as functions over
@@ -100,7 +102,24 @@ const CHANNEL: LastChannel = {
   started: 1,
 };
 
-async function draw(options: { movies?: number; series?: number; left?: boolean; fail?: boolean; hold?: boolean; channels?: LastChannel[] } = {}) {
+/** The page's clock: a Monday, 18:05 on the TV's own clock (local time: "Today" is the TV's day). */
+const NOW = new Date(2026, 10, 16, 18, 5).getTime();
+const MIN = 60_000;
+const at = (date: Date): number => date.getTime() / MIN;
+
+/** Live channels as the catalog gives them (step 68e2): one with a logo, one without. */
+const LOGO = { ...made('movie', 8, 'Lablo Test 1'), key: 'x:s1:live:8', kind: 'live' as const, logo: 'http://img.test/live/8.png' };
+const BARE = { ...made('movie', 9, 'Lablo Test 2'), key: 'x:s1:live:9', kind: 'live' as const, logo: null };
+const LIVE: Record<string, CatalogItem> = { [LOGO.key]: LOGO, [BARE.key]: BARE };
+
+/** "Coming up for you"'s reminders: on air, later today, tomorrow (a Tuesday), and an untitled one. */
+const REMINDERS: Reminder[] = [
+  { key: BARE.key, start: at(new Date(2026, 10, 16, 18, 0)), end: at(new Date(2026, 10, 16, 19, 0)), title: 'Clock and Tone' },
+  { key: LOGO.key, start: at(new Date(2026, 10, 16, 21, 30)), end: at(new Date(2026, 10, 16, 22, 0)), title: 'Evening news' },
+  { key: LOGO.key, start: at(new Date(2026, 10, 17, 9, 0)), end: at(new Date(2026, 10, 17, 10, 0)), title: '' },
+];
+
+async function draw(options: { movies?: number; series?: number; left?: boolean; fail?: boolean; hold?: boolean; channels?: LastChannel[]; reminders?: Reminder[] } = {}) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'header', axis: 'horizontal', count: 6 }] },
     rootBack: 'exit-dialog',
@@ -118,8 +137,9 @@ async function draw(options: { movies?: number; series?: number; left?: boolean;
       return options.fail === true ? Promise.reject(new Error('worker gone')) : Promise.resolve({ doc: { v: 6, sources: [S1] }, newer: false, migratedFrom: null });
     },
     recent: (req: RecentRequest): Promise<RecentItem[]> => Promise.resolve(req.kind === 'movie' ? recent('movie', options.movies ?? 3) : recent('series', options.series ?? 2)),
-    // ("Recent channels", step 38b: the query worker gives every live key asked.)
-    itemsByKey: (req: KeyItemsRequest): Promise<CatalogItem[]> => Promise.resolve(req.kind === 'live' ? req.keys.map((key) => ({ key }) as CatalogItem) : LEFT.filter((i) => i.kind === req.kind)),
+    // ("Recent channels", step 38b: the query worker gives every live key asked; the ones it knows whole, step 68e2.)
+    itemsByKey: (req: KeyItemsRequest): Promise<CatalogItem[]> => Promise.resolve(req.kind === 'live' ? req.keys.map((key) => LIVE[key] ?? ({ key } as CatalogItem)) : LEFT.filter((i) => i.kind === req.kind)),
+    programme: () => Promise.resolve(null),
   };
   const shares: Record<string, number> = { [LEFT[0]!.key]: 0.25 };
   const progress = { version: signal(0), share: (k: string) => shares[k], unfinished: () => (options.left === false ? [] : LEFT.map((i) => i.key)) };
@@ -127,7 +147,17 @@ async function draw(options: { movies?: number; series?: number; left?: boolean;
   console.warn = () => undefined;
   const clock = heldTimers();
   const channels = options.channels;
-  const home = createHome({ nav, engine, timers: clock.timers, progress, ...(channels === undefined ? {} : { channels: { recent: () => channels } }) });
+  const list = signal<readonly Reminder[]>(options.reminders ?? []);
+  const coming = { list, reminders: { has: () => true, toggle: () => 'removed' as const }, watch: () => undefined };
+  const home = createHome({
+    nav,
+    engine,
+    timers: clock.timers,
+    clock: () => NOW,
+    progress,
+    ...(channels === undefined ? {} : { channels: { recent: () => channels } }),
+    ...(options.reminders === undefined ? {} : { coming }),
+  });
   home.open();
   await flush();
   console.warn = warn;
@@ -137,7 +167,7 @@ async function draw(options: { movies?: number; series?: number; left?: boolean;
     nav,
     home,
     rest: clock.rest,
-    page: (locale = 'en-US') => HomeScreen({ home, i18n: appI18n(locale, { isolate: false }), binding, focus: focus(), clock: Date.UTC(2026, 10, 16, 18, 5) }),
+    page: (locale = 'en-US', clockAt = NOW) => HomeScreen({ home, i18n: appI18n(locale, { isolate: false }), binding, focus: focus(), clock: clockAt }),
   };
 }
 
@@ -154,8 +184,8 @@ function tile(page: unknown, shelf: ShelfId, i: number, state: ItemBinding['stat
 describe('Home as drawn (step 28b1)', () => {
   it('titles every shelf in both catalogs', () => {
     expect(Object.keys(SHELF_TITLES)).toEqual(SHELF_ORDER.slice());
-    expect(SHELF_ORDER.map((s) => en.t(SHELF_TITLES[s]))).toEqual(['Continue watching', 'Recent channels', 'Recently added movies', 'Recently updated series']);
-    expect(SHELF_ORDER.map((s) => ar.t(SHELF_TITLES[s]))).toEqual(['متابعة المشاهدة', 'القنوات الأخيرة', 'أفلام أضيفت حديثًا', 'مسلسلات حُدّثت مؤخرًا']);
+    expect(SHELF_ORDER.map((s) => en.t(SHELF_TITLES[s]))).toEqual(['Coming up for you', 'Continue watching', 'Recent channels', 'Recently added movies', 'Recently updated series']);
+    expect(SHELF_ORDER.map((s) => ar.t(SHELF_TITLES[s]))).toEqual(['برامج قادمة لك', 'متابعة المشاهدة', 'القنوات الأخيرة', 'أفلام أضيفت حديثًا', 'مسلسلات حُدّثت مؤخرًا']);
     expect([en.t('home.open'), ar.t('home.open'), en.t('home.title'), ar.t('home.title')]).toEqual(['Home', 'الرئيسية', 'Home', 'الرئيسية']);
   });
 
@@ -280,5 +310,89 @@ describe('Home as drawn (step 28b1)', () => {
     const t = await draw();
     t.nav.handle('BACK');
     expect(t.page()).toBeNull();
+  });
+});
+
+describe('"Coming up for you" as drawn (step 68e2)', () => {
+  it('says when a programme starts: "On now" once started, else "Today" or the short weekday, and its time', () => {
+    const today = at(new Date(2026, 10, 16, 21, 30));
+    expect(comingWhen(en, today, NOW)).toBe(`Today ${en.time(new Date(today * MIN))}`);
+    expect(comingWhen(ar, today, NOW)).toBe(`اليوم ${ar.time(new Date(today * MIN))}`);
+    // Late tonight is still today; past midnight, the weekday.
+    const late = at(new Date(2026, 10, 16, 23, 59));
+    expect(comingWhen(en, late, NOW)).toBe(`Today ${en.time(new Date(late * MIN))}`);
+    const tomorrow = at(new Date(2026, 10, 17, 0, 0));
+    expect(comingWhen(en, tomorrow, NOW)).toBe(`Tue ${en.time(new Date(tomorrow * MIN))}`);
+    expect(comingWhen(ar, tomorrow, NOW)).toBe(`${ar.weekday(new Date(tomorrow * MIN), 'short')} ${ar.time(new Date(tomorrow * MIN))}`);
+    expect(ar.weekday(new Date(tomorrow * MIN), 'short')).toBe('الثلاثاء');
+    // A week on: its weekday, the same as today's.
+    const week = at(new Date(2026, 10, 23, 9, 0));
+    expect(comingWhen(en, week, NOW)).toBe(`Mon ${en.time(new Date(week * MIN))}`);
+    // Started at this very minute, or before: on now.
+    expect(comingWhen(en, NOW / MIN, NOW)).toBe('On now');
+    expect(comingWhen(en, NOW / MIN - 30, NOW)).toBe('On now');
+    expect(comingWhen(ar, NOW / MIN, NOW)).toBe('يُعرض الآن');
+    expect(comingWhen(en, NOW / MIN, NOW - 1)).not.toBe('On now');
+  });
+
+  it("draws it first, as channel tiles: the programme's title over when it starts, the channel's name until its logo shows", async () => {
+    const t = await draw({ reminders: REMINDERS });
+    const page = t.page();
+    expect(props(page as VNode)).toMatchObject({ 'data-shelves': 'coming continue movies series', 'data-zone': HOME_COMING });
+    expect(byClass(page, 'home__shelf-title').map(textOf)).toEqual(['Coming up for you', 'Continue watching']);
+    expect(byClass(t.page('ar-SA'), 'home__shelf-title').map(textOf)).toEqual(['برامج قادمة لك', 'متابعة المشاهدة']);
+    expect(props(byTestId(page, 'home-shelf-coming')[0]!).class).toBe('home__shelf home__shelf--channels');
+    expect(props(byTestId(page, 'home-coming')[0]!)).toMatchObject({ zone: HOME_COMING, itemSize: LAYOUT.tileWidth, gap: HOME.tileGap, class: 'home__tiles home__tiles--channels' });
+    // On air: "On now"; no logo: the channel's name at the top, the provider's text.
+    const onAir = tile(page, HOME_COMING, 0, 'focused');
+    expect(props(onAir)).toMatchObject({ class: 'home__programme', title: 'Clock and Tone', subtitle: 'On now', state: 'focused', testId: 'home-coming-0' });
+    expect(props(onAir).image).toBeUndefined();
+    expect(props(onAir).poster).toBeUndefined();
+    expect(props(onAir).progress).toBeUndefined();
+    const name = props(onAir).badge as VNode;
+    expect(props(name)).toMatchObject({ class: 'home__programme-channel', dir: 'auto', translate: false });
+    expect(textOf(name)).toBe('Lablo Test 2');
+    // Later today, then tomorrow untitled: "No title".
+    const later = tile(page, HOME_COMING, 1);
+    expect(props(later)).toMatchObject({ title: 'Evening news', subtitle: comingWhen(en, REMINDERS[1]!.start, NOW) });
+    expect(props(later).subtitle).toMatch(/^Today /);
+    const untitled = tile(page, HOME_COMING, 2);
+    expect(props(untitled)).toMatchObject({ title: 'No title', subtitle: comingWhen(en, REMINDERS[2]!.start, NOW) });
+    expect(props(tile(t.page('ar-SA'), HOME_COMING, 2)).title).toBe('بلا عنوان');
+    expect(props(tile(t.page('ar-SA'), HOME_COMING, 0)).subtitle).toBe('يُعرض الآن');
+    // The clock's minute moves: the words follow it.
+    expect(props(tile(t.page('en-US', REMINDERS[1]!.start * MIN), HOME_COMING, 1)).subtitle).toBe('On now');
+    // Past the shelf's end: an empty tile.
+    expect(props(tile(page, HOME_COMING, 4))).toMatchObject({ title: '', subtitle: undefined, badge: undefined });
+    // Its logo once the view rested (the name goes); a logo that failed brings the name back.
+    t.rest();
+    const rested = tile(t.page(), HOME_COMING, 1);
+    expect(props(rested).image).toBe('http://img.test/live/8.png');
+    expect(props(rested).badge).toBeUndefined();
+    expect(props(tile(t.page(), HOME_COMING, 0)).badge).toBeDefined();
+    const downloading = t.home.pending.value;
+    (props(rested).onImageLoad as () => void)();
+    expect(t.home.pending.value).toBe(downloading - 1);
+    (props(tile(t.page(), HOME_COMING, 2)).onImageError as () => void)();
+    const failed = tile(t.page(), HOME_COMING, 1);
+    expect(props(failed).image).toBeUndefined();
+    expect(textOf(props(failed).badge)).toBe('Lablo Test 1');
+  });
+
+  it("draws a programme's details over Home: the guide's dialog, on OK", async () => {
+    const t = await draw({ reminders: REMINDERS });
+    const dialog = (): VNode | undefined => walk(t.page()).find((v) => v.type === ProgrammeDialog);
+    expect(props(dialog()!).details).toBe(t.home.details);
+    t.nav.handle('RIGHT');
+    t.nav.handle('OK');
+    await flush();
+    const page = t.page();
+    expect(props(page as VNode)).toMatchObject({ 'data-screen': HOME_DETAILS, 'data-zone': 'actions' });
+    expect(t.home.details!.shown.value!.target.title).toBe('Evening news');
+    // The shelves still draw under it.
+    expect(byClass(page, 'home__shelf-title').map(textOf)).toEqual(['Coming up for you', 'Continue watching']);
+    // Without main's reminders: no dialog.
+    const without = await draw();
+    expect(walk(without.page()).some((v) => v.type === ProgrammeDialog)).toBe(false);
   });
 });

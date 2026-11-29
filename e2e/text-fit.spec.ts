@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
+import { xtreamKey } from '@lablo/core';
 import { parseScenario } from '../apps/mock-provider/src/faults';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
@@ -11,6 +12,7 @@ import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { settled, startWatching, toSourceTypes, typeInto } from './onboard';
+import { restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import type { Misfit } from './text-fit';
@@ -29,7 +31,9 @@ import { misfits } from './text-fit';
  * set" and the cap's line (step 68b1: the reminder taken out again, so no later clock jump alerts), the live list's preview with its failure line (step 67b: stream
  * 104, row 5, is gone from the panel, as in player.spec.ts) and with "Preview while browsing" off
  * (step 67c2: the list at its full width with its next column), movies and a film, series and a
- * show, home, search (empty, with results, and the app's own keyboard), every
+ * show, home, home's "Coming up for you" and a programme's details over it (step 68e2: three
+ * reminders written into the profile, one on a channel with no logo, its name drawn instead; taken
+ * out again after the look), search (empty, with results, and the app's own keyboard), every
  * Settings row's page (Player's lower rows and its Accessibility page too, Sources' row menu and
  * add form, "Reminders" with a row made in the guide, its dialog, then empty: step 68b2; "My teams" empty, its add
  * dialog's empty line, a text with its line, its programmes by day and a text with none: step 68d1), Back on the live screen, and the player (with "Picture: Stretch", its longest row:
@@ -244,6 +248,35 @@ for (const { locale, tag } of [
         await header(3);
         await moved('OK', /^home\//);
         await look('home');
+      });
+
+      await test.step('home: "Coming up for you" and a programme\'s details over it (step 68e2)', async () => {
+        // 101 later today (or past midnight, a weekday), 108 (no logo: its name) a day on, 103 two days on.
+        const now = Date.now();
+        const at = (ms: number): number => Math.floor(ms / 60_000);
+        const reminders = [
+          { key: xtreamKey('s1', 'live', 101), start: at(now + 90 * 60_000), end: at(now + 150 * 60_000), title: 'Clock and Tone' },
+          { key: xtreamKey('s1', 'live', 108), start: at(now + 26 * 3_600_000), end: at(now + 27 * 3_600_000), title: 'نشرة الاختبار المسائية' },
+          { key: xtreamKey('s1', 'live', 103), start: at(now + 50 * 3_600_000), end: at(now + 51 * 3_600_000), title: 'Clock and Tone, the evening test card in full' },
+        ];
+        await restartWith(page, { reminders }, `/?locale=${locale}`);
+        await expect.poll(() => focus(page), { timeout: 20_000 }).toMatch(/^live\//);
+        if (size === 'large') await expect(page.locator('html')).toHaveAttribute('data-large-text', 'on');
+        await settled(page.getByTestId('live'));
+        await header(3);
+        await moved('OK', /^home\/coming\//);
+        const home = page.getByTestId('home-screen');
+        await settled(home);
+        await expect(page.getByTestId('home-coming-1').locator('.home__programme-channel')).toHaveText('Lablo Radio Test');
+        await look('home-coming');
+        await moved('OK', /^home-programme\//);
+        await expect(page.getByTestId('programme-remind')).toBeVisible();
+        await look('home-coming-details');
+        await moved('BACK', /^home\/coming\//);
+        await moved('BACK', /^live\/header\//);
+        // (Taken out again: no alert comes over a later look, nor a row on the Reminders page.)
+        await restartWith(page, { reminders: [] }, `/?locale=${locale}`);
+        await expect.poll(() => focus(page), { timeout: 20_000 }).toMatch(/^live\//);
       });
 
       await test.step('search: empty, with results, and the own keyboard', async () => {
