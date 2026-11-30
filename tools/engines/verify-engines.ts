@@ -19,8 +19,10 @@
  * counts, "Start watching" to the live screen (step 14a), and a relaunch that skips onboarding
  * to it, then the live screen by keys: CH−/CH+, the rail, a category, Back and the exit, then
  * the grid guide from the header's "Guide" (step 23e: every cell, slot label and the now line
- * against GUIDE_LAYOUT, across rows and time) (artifacts/engines/onboarding-*.png: the form,
- * done, live, category, on Tizen exit, and guide screens).
+ * against GUIDE_LAYOUT, across rows and time), the movies screen, and the settings with
+ * Settings › "Prayer times", where the city picker (cities.js) takes a typed city (step 69e1w)
+ * (artifacts/engines/onboarding-*.png: the form, done, live, category, on Tizen exit, guide,
+ * movies, settings, city picker and prayer screens).
  * Then onboarding by phone (step 31c2b): the source screen's "Use your phone" in English and
  * in Arabic from a fresh database, against the stand-in pairing API on the host (the container's
  * 127.0.0.1:8091 forwarded to it), a scripted phone sending the fixture playlist's link: the
@@ -211,7 +213,7 @@ function onboardingSummary(run: OnboardingRun): string {
     .filter((walk) => walk.steps.length > 0)
     .map(
       (walk) =>
-        `${walk.language}: first screen ${seconds(stepTime(walk, 'start'))}, load ${seconds(stepTime(walk, 'add'))}, relaunch ${seconds(stepTime(walk, 'relaunch'))}, CH− ${seconds(stepTime(walk, 'live-page-down'))}, category ${seconds(stepTime(walk, 'live-category'))}, guide ${seconds(stepTime(walk, 'guide-open'))}, guide CH− ${seconds(stepTime(walk, 'guide-page'))}`,
+        `${walk.language}: first screen ${seconds(stepTime(walk, 'start'))}, load ${seconds(stepTime(walk, 'add'))}, relaunch ${seconds(stepTime(walk, 'relaunch'))}, CH− ${seconds(stepTime(walk, 'live-page-down'))}, category ${seconds(stepTime(walk, 'live-category'))}, guide ${seconds(stepTime(walk, 'guide-open'))}, guide CH− ${seconds(stepTime(walk, 'guide-page'))}, city picker ${seconds(stepTime(walk, 'city-open'))}`,
     );
   return walks.length === 0 ? '' : `  ${walks.join('; ')}`;
 }

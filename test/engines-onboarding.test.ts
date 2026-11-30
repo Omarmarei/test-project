@@ -1,15 +1,20 @@
-// RELAY steps 13c, 14a, 14c and 23e: the old-engine harness walks onboarding to the live screen,
-// the live screen by keys and the grid guide, with its own ES5 probes and constants (tools/* may
+// RELAY steps 13c, 14a, 14c, 23e and 69e1w: the old-engine harness walks onboarding to the live
+// screen, the live screen by keys, the grid guide and Settings › "Prayer times" with the city
+// picker, with its own ES5 probes and constants (tools/* may
 // not import the app, @lablo/ui or @lablo/data). This keeps them equal to the app's, to the data
 // layer's, to the TV adapters' and to the e2e tests'.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { CITY_DATA } from '../apps/tv/src/cities/cities-data';
+import { createCityBook, parseCities } from '../apps/tv/src/cities/city-book';
+import { COUNTRIES } from '../apps/tv/src/cities/countries';
 import { readScreen } from '../apps/tv/src/data/params';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
 import { FORM_FIELDS, checkForm } from '../apps/tv/src/onboarding/form';
+import { SETTINGS_ITEMS } from '../apps/tv/src/settings/settings-items';
 import { DB_NAME, STORE } from '../packages/data/src/schema';
 import { buildTizenKeyMap } from '../packages/platform-tizen/src/keys';
 import { webosKeyToIntent } from '../packages/platform-webos/src/index';
@@ -33,7 +38,27 @@ import {
 } from '../tools/engines/src/guide';
 import { CHANNELS_VISIBLE, LIVE_BOXES, LIVE_LABELS, LIVE_TEXT, LIVE_VIEW_FUNCTION, PLATFORM_BACK_STUB, TV_KEYS } from '../tools/engines/src/live';
 import { MOVIES_BOXES, MOVIES_GRID_SIZE, MOVIES_LABELS, MOVIES_LAYOUT, MOVIES_TEXT, MOVIES_VIEW_FUNCTION } from '../tools/engines/src/movies';
-import { APP_DATABASE, LAYOUT_BOXES, LAYOUT_LABELS, PLAYLIST_INPUT, SOURCE_NAME, WALK_EXPRESSION, guideSteps, onboardingUrl, playlistLink, walkSteps } from '../tools/engines/src/onboarding';
+import {
+  APP_DATABASE,
+  CITY_BOXES,
+  CITY_INPUT,
+  CITY_LABELS,
+  CITY_QUERY,
+  LAYOUT_BOXES,
+  LAYOUT_LABELS,
+  MAKKAH,
+  PLAYLIST_INPUT,
+  PRAYER_PAGE_ROWS,
+  SETTINGS_PRAYER,
+  SOURCE_NAME,
+  WALK_EXPRESSION,
+  WALK_LANGUAGES,
+  guideSteps,
+  onboardingUrl,
+  playlistLink,
+  settingsSteps,
+  walkSteps,
+} from '../tools/engines/src/onboarding';
 import { CSS_SEEDS, GUIDE_CELL_X, WALK_SEEDS, seedCss } from '../tools/engines/src/variants';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -237,7 +262,7 @@ describe('the grid guide of the old-engine harness (RELAY step 23e)', () => {
     for (const mark of ['[data-testid="guide"]', "'.z-guide__row'", "'.z-guide__cell'", "'.z-guide__slot'", "'.z-guide__now'", "'data-programme'", "'data-state'"]) expect(GRID_VIEW_FUNCTION).toContain(mark);
     expect(WALK_EXPRESSION).toContain(`var guide = document.querySelector('[data-testid="guide-screen"]');`);
     expect(WALK_EXPRESSION).toContain(`guide.getAttribute('data-pending') === '0'`);
-    expect(WALK_EXPRESSION).toContain('var shown = ob || live || guide || movies || settings;');
+    expect(WALK_EXPRESSION).toContain('var shown = ob || live || guide || movies || settings || picker;');
   });
 
   it("takes the cells' left: var(--x) and its mirror out of GuideGrid.css as the TV build makes it, and nothing else", async () => {
@@ -325,5 +350,76 @@ describe('the movies screen of the old-engine harness (RELAY step 26b)', () => {
     expect(WALK_EXPRESSION).toContain(`movies.getAttribute('data-pending') === '0'`);
     expect(MOVIES_BOXES).toBe('.z-chip, .z-tile, .movies__header > *');
     expect(MOVIES_LABELS).toBe('.movies__title, .movies__clock, .z-chip__label:not([translate="no"])');
+  });
+});
+
+describe('Settings › "Prayer times" and the city picker in the old-engine harness (RELAY step 69e1w)', () => {
+  it('goes down to the "Prayer times" row by its place in the settings', () => {
+    expect(SETTINGS_PRAYER).toBe(SETTINGS_ITEMS.indexOf('prayer'));
+    // The settings open on their first row (step 35e), and Back on the page puts the focus back on its row.
+    expect(settingsSteps('en', 'tizen').find((s) => s.id === 'prayer-close')?.expect).toMatchObject({ screen: 'settings', zone: 'items', index: SETTINGS_PRAYER });
+  });
+
+  it("types into the picker's field by the id the text editor finds its input by", () => {
+    expect(read('apps/tv/src/cities/city-picker.ts')).toContain(`export const CITY_FIELD_ID = '${CITY_INPUT}';`);
+    expect(read('apps/tv/src/cities/CityPicker.tsx')).toContain('id={CITY_FIELD_ID}');
+    expect(read('packages/ui/src/components/TextField.tsx')).toContain('id={id}');
+  });
+
+  it("expects the picker's and the page's own screens and zones", () => {
+    const picker = read('apps/tv/src/cities/city-picker.ts');
+    for (const mark of ["export const CITY_PICKER_SCREEN = 'city-picker';", "export const CITY_FIELD = 'field';", "export const CITY_RESULTS = 'results';"]) expect(picker).toContain(mark);
+    const page = read('apps/tv/src/settings/prayer-page.ts');
+    expect(page).toContain("export const PRAYER_SCREEN = 'prayer-times';");
+    expect(page).toContain("const zone = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows',");
+    const steps = settingsSteps('ar', 'webos');
+    const at = (id: string): string => {
+      const e = steps.find((s) => s.id === id)!.expect;
+      return `${e.screen}/${e.zone}/${e.index}`;
+    };
+    expect([at('prayer-open'), at('city-open'), at('city-done'), at('city-pick')]).toEqual(['prayer-times/rows/0', 'city-picker/field/0', 'city-picker/results/0', 'prayer-times/rows/0']);
+  });
+
+  it('types a text that finds Makkah alone, in each language', () => {
+    const book = createCityBook(parseCities(CITY_DATA), COUNTRIES);
+    for (const language of WALK_LANGUAGES) expect(book.search(CITY_QUERY[language]).map((city) => String(city.id)), language).toEqual([MAKKAH]);
+  });
+
+  it("expects the page's rows once a city is set", () => {
+    const rows = /export const PRAYER_ROWS: readonly PrayerPageRow\[\] = \[([^\]]+)\];/.exec(read('apps/tv/src/settings/prayer-page.ts'))?.[1];
+    expect(rows?.split(',').length).toBe(PRAYER_PAGE_ROWS);
+  });
+
+  it('reads the marks the picker and the page draw', () => {
+    const marks: ReadonlyArray<readonly [string, readonly string[]]> = [
+      [
+        'apps/tv/src/cities/CityPicker.tsx',
+        [
+          'data-testid="city-picker"',
+          'data-ready="true"',
+          'data-query={query}',
+          'data-count={found.length}',
+          "data-editing={picker.editor.editing.value ?? ''}",
+          'data-screen={focus.screen}',
+          'data-zone={focus.zone}',
+          'data-index={focus.index}',
+          'data-testid={`city-${index}`}',
+          "data-id={city === undefined ? '' : city.id}",
+          '<h1 class="city-picker__title">',
+          'return `city-picker__row${state}`;',
+          '<span class="city-picker__name" dir="auto" translate={false}>',
+        ],
+      ],
+      ['apps/tv/src/settings/PrayerPage.tsx', ['data-testid="prayer-times" data-count={rows.length}', 'data-testid={`prayer-${row}`}', 'data-value={rawValue(row, doc)}', "if (row === 'city') return String(doc.city.id);"]],
+      // The picker paints instead of the settings: the probe finds one or the other.
+      ['apps/tv/src/live/LiveApp.tsx', ['return <opened.file.Picker picker={opened.picker}']],
+      ['apps/tv/src/cities/city-picker.css', ['.city-picker__title {', '.city-picker__row {', '.city-picker__name {']],
+    ];
+    for (const [file, wanted] of marks) {
+      const source = read(file);
+      for (const mark of wanted) expect(source, `${file}: ${mark}`).toContain(mark);
+    }
+    expect(CITY_BOXES).toBe('.z-field, .city-picker__title, .city-picker__row');
+    expect(CITY_LABELS).toBe('.city-picker__title, .z-field__label, .z-field__note, .city-picker__name');
   });
 });

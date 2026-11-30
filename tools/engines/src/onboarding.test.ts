@@ -39,6 +39,13 @@ import {
   onboardingUrl,
   settingsSteps,
   HEADER_SETTINGS,
+  SETTINGS_PRAYER,
+  CITY_INPUT,
+  CITY_QUERY,
+  MAKKAH,
+  PRAYER_PAGE_ROWS,
+  CITY_BOXES,
+  CITY_LABELS,
   playlistLink,
   profileFailures,
   resetDatabase,
@@ -129,6 +136,12 @@ const BASE: WalkState = {
   moviesCategory: null,
   moviesTop: null,
   films: null,
+  picker: false,
+  query: null,
+  found: null,
+  firstCity: null,
+  prayerRows: null,
+  city: null,
 };
 
 /** CLOCK in minutes: the guide opens on it. */
@@ -284,6 +297,21 @@ describe('the onboarding probes', () => {
     expect(WALK_EXPRESSION).toContain("all(live ? '.z-chip, .z-row,");
     expect(WALK_EXPRESSION).toContain('var view = liveView(live);');
   });
+
+  it("reads the city picker (step 69c2) and the prayer page's city row (step 69e1), and measures the picker by its own boxes and labels", () => {
+    expect(WALK_EXPRESSION).toContain(`var picker = document.querySelector('[data-testid="city-picker"]');`);
+    expect(WALK_EXPRESSION).toContain(`picker !== null && picker.getAttribute('data-ready') === 'true'`);
+    expect(WALK_EXPRESSION).toContain(`picker.getAttribute('data-query')`);
+    expect(WALK_EXPRESSION).toContain(`picker.getAttribute('data-count')`);
+    expect(WALK_EXPRESSION).toContain(`picker.querySelector('[data-testid="city-0"]')`);
+    expect(WALK_EXPRESSION).toContain(`document.querySelector('[data-testid="prayer-times"]')`);
+    expect(WALK_EXPRESSION).toContain(`document.querySelector('[data-testid="prayer-city"]')`);
+    expect(WALK_EXPRESSION).toContain('var shown = ob || live || guide || movies || settings || picker;');
+    expect(WALK_EXPRESSION).toContain(`picker ? '${CITY_BOXES}'`);
+    expect(WALK_EXPRESSION).toContain(`picker ? '${CITY_LABELS}'`);
+    // The picker's field is edited as onboarding's: its data-editing and the input's DOM focus.
+    expect(WALK_EXPRESSION).toContain("var editor = ob || picker;");
+  });
 });
 
 describe('walkSteps', () => {
@@ -357,6 +385,19 @@ describe('walkSteps', () => {
       'ArrowRight',
       'ArrowRight',
       'Enter',
+      'ArrowDown',
+      'ArrowDown',
+      'ArrowDown',
+      'ArrowDown',
+      'ArrowDown',
+      'ArrowDown',
+      'Enter',
+      'Enter',
+      'Enter',
+      '"mecca"',
+      'Enter',
+      'Enter',
+      'Back',
       'Back',
     ]);
     const tail = [...liveSteps('en', 'webos'), ...guideSteps('en', 'webos'), ...moviesSteps('en', 'webos'), ...settingsSteps('en', 'webos')];
@@ -393,14 +434,14 @@ describe('walkSteps', () => {
     expect(stepOf('add')).toMatchObject({ wait: 'load', shot: 'done', layout: 'done' });
   });
 
-  it('measures the six screens of the e2e test on the way, then the live screen, its next window, a category, (Tizen) the exit dialog, the guide and the movies screen; saves the settings', () => {
+  it('measures the six screens of the e2e test on the way, then the live screen, its next window, a category, (Tizen) the exit dialog, the guide, the movies screen and the city picker; saves the settings, the picker and the prayer page', () => {
     const six = ['language', 'disclaimer', 'consent', 'source', 'form', 'done'];
     const guide = ['guide', 'paged guide', 'later guide', 'earlier guide'];
     const movies = ['movies', 'paged movies', 'movies category'];
-    expect(walkSteps('ar', LINK, 'tizen').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...six, 'live', 'paged live', 'category', 'exit dialog', ...guide, ...movies]);
-    expect(walkSteps('en', LINK, 'webos').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...six, 'live', 'paged live', 'category', ...guide, ...movies]);
-    expect(walkSteps('en', LINK, 'tizen').flatMap((s) => (s.shot === undefined ? [] : [s.shot]))).toEqual(['form', 'done', 'live', 'category', 'exit', 'guide', 'guide-later', 'guide-earlier', 'movies', 'movies-category', 'settings']);
-    expect(walkSteps('en', LINK, 'webos').flatMap((s) => (s.shot === undefined ? [] : [s.shot]))).toEqual(['form', 'done', 'live', 'category', 'guide', 'guide-later', 'guide-earlier', 'movies', 'movies-category', 'settings']);
+    expect(walkSteps('ar', LINK, 'tizen').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...six, 'live', 'paged live', 'category', 'exit dialog', ...guide, ...movies, 'city picker']);
+    expect(walkSteps('en', LINK, 'webos').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...six, 'live', 'paged live', 'category', ...guide, ...movies, 'city picker']);
+    expect(walkSteps('en', LINK, 'tizen').flatMap((s) => (s.shot === undefined ? [] : [s.shot]))).toEqual(['form', 'done', 'live', 'category', 'exit', 'guide', 'guide-later', 'guide-earlier', 'movies', 'movies-category', 'settings', 'cities', 'prayer']);
+    expect(walkSteps('en', LINK, 'webos').flatMap((s) => (s.shot === undefined ? [] : [s.shot]))).toEqual(['form', 'done', 'live', 'category', 'guide', 'guide-later', 'guide-earlier', 'movies', 'movies-category', 'settings', 'cities', 'prayer']);
   });
 });
 
@@ -542,17 +583,70 @@ describe('settingsSteps (RELAY step 35e)', () => {
 
   it("goes along the header to its last button, OK, and Back with the TV's own key", () => {
     expect(HEADER_SETTINGS).toBe(5);
-    expect(codes('tizen')).toEqual([39, 39, 39, 39, 13, 10009]);
-    expect(codes('webos')).toEqual([39, 39, 39, 39, 13, 461]);
-    expect(codes('webos', 'ar')).toEqual([37, 37, 37, 37, 13, 461]);
+    expect(SETTINGS_PRAYER).toBe(6);
+    const prayer = [40, 40, 40, 40, 40, 40, 13, 13, 13, 13, 13];
+    expect(codes('tizen')).toEqual([39, 39, 39, 39, 13, ...prayer, 10009, 10009]);
+    expect(codes('webos')).toEqual([39, 39, 39, 39, 13, ...prayer, 461, 461]);
+    expect(codes('webos', 'ar')).toEqual([37, 37, 37, 37, 13, ...prayer, 461, 461]);
   });
 
   it("starts where the movies steps end, opens the settings on their first row (settings.js loaded), and closes them on the header's \"Settings\"", () => {
     for (const platform of ['tizen', 'webos'] as const) expect(moviesSteps('en', platform).at(-1)?.expect).toMatchObject({ screen: 'live', zone: 'header', index: 1 });
-    const [to, open, close] = settingsSteps('ar', 'webos');
+    const steps = settingsSteps('ar', 'webos');
+    const [to, open] = steps;
+    const close = steps.at(-1);
     expect(to?.expect).toEqual({ screen: 'live', zone: 'header', index: HEADER_SETTINGS, live: true, liveIdle: true, category: GUIDE_ENTRY });
     expect(open).toMatchObject({ id: 'settings-open', expect: { screen: 'settings', zone: 'items', index: 0, settings: true, language: 'ar', dir: 'rtl' }, shot: 'settings', wait: 'load' });
     expect(close?.expect).toEqual({ screen: 'live', zone: 'header', index: HEADER_SETTINGS, live: true, liveIdle: true, category: GUIDE_ENTRY, settings: false });
+  });
+
+  it('opens "Prayer times" by its row, the picker (cities.js loads), types the city in the walk\'s language as char events, ends the edit on the results, and picks Makkah: the page grows to its ten rows', () => {
+    const steps = settingsSteps('ar', 'tizen');
+    const ar = { language: 'ar', dir: 'rtl' };
+    const of = (id: string): WalkStep => steps.find((s) => s.id === id)!;
+    expect(steps.map((s) => s.id)).toEqual(['settings-to', 'settings-open', 'settings-prayer', 'prayer-open', 'city-open', 'city-edit', 'city-type', 'city-done', 'city-pick', 'prayer-close', 'settings-close']);
+    expect(of('settings-prayer')).toMatchObject({ keys: Array.from({ length: SETTINGS_PRAYER }, () => ({ key: 'ArrowDown', keyCode: 40 })), wait: 'key' });
+    expect(of('settings-prayer').expect).toEqual({ screen: 'settings', zone: 'items', index: SETTINGS_PRAYER, settings: true, ...ar });
+    // No city yet (each walk starts from a fresh database): the city's row alone.
+    expect(of('prayer-open').expect).toEqual({ screen: 'prayer-times', zone: 'rows', index: 0, settings: true, prayerRows: 1, city: '', ...ar });
+    expect(of('city-open')).toMatchObject({ keys: [{ keyCode: 13 }], wait: 'load' });
+    expect(of('city-open').expect).toEqual({ screen: 'city-picker', zone: 'field', index: 0, picker: true, editing: '', ...ar });
+    expect(of('city-edit').expect).toEqual({ screen: 'city-picker', zone: 'field', index: 0, picker: true, editing: CITY_INPUT, active: CITY_INPUT, ...ar });
+    expect(of('city-type')).toMatchObject({ type: 'مكة', layout: 'city picker', shot: 'cities', wait: 'key' });
+    expect(of('city-type').keys).toBeUndefined();
+    expect(of('city-type').expect).toEqual({ screen: 'city-picker', zone: 'field', index: 0, picker: true, editing: CITY_INPUT, active: CITY_INPUT, query: 'مكة', found: 1, firstCity: MAKKAH, ...ar });
+    expect(of('city-done').expect).toEqual({ screen: 'city-picker', zone: 'results', index: 0, picker: true, editing: '', active: 'BODY', found: 1, firstCity: MAKKAH, ...ar });
+    expect(of('city-pick')).toMatchObject({ shot: 'prayer', wait: 'key' });
+    expect(of('city-pick').expect).toEqual({ screen: 'prayer-times', zone: 'rows', index: 0, settings: true, picker: false, prayerRows: PRAYER_PAGE_ROWS, city: MAKKAH, ...ar });
+    expect(of('prayer-close')).toMatchObject({ keys: [{ keyCode: 10009 }], wait: 'key' });
+    expect(of('prayer-close').expect).toEqual({ screen: 'settings', zone: 'items', index: SETTINGS_PRAYER, settings: true, ...ar });
+    // The English walk types the name as a viewer would: «mecca».
+    expect(CITY_QUERY).toEqual({ en: 'mecca', ar: 'مكة' });
+    expect(settingsSteps('en', 'webos').find((s) => s.id === 'city-type')).toMatchObject({ type: 'mecca', expect: { query: 'mecca', language: 'en', dir: 'ltr' } });
+    expect(MAKKAH).toBe('104515');
+    expect(PRAYER_PAGE_ROWS).toBe(10);
+  });
+
+  it('stops a walk whose picker found no city for the text typed, and says so', () => {
+    const stopped = stoppedAt('ar', 'city-type', { found: 0, firstCity: null });
+    expect(evaluateWalk(stopped, CHECK)[0]).toBe(
+      'typing "مكة" (char events): expected city-picker · field 0, editing city-field, DOM focus on city-field, language ar, dir="rtl", the city picker, "مكة" in its field, 1 city found, city 104515 first; saw city-picker · field 0, the city picker: "مكة", 0 found, editing city-field, DOM focus on city-field, language ar, dir="rtl"',
+    );
+    expect(evaluateOnboarding(run([walk('en'), stopped]), { major: 53 }, CHECK)[0]).toMatch(/^in Arabic: typing "مكة"/);
+  });
+
+  it('stops a walk whose pick left the page without the city, and says so', () => {
+    const walk = stoppedAt('en', 'city-pick', { prayerRows: 1, city: '' });
+    expect(evaluateWalk(walk, CHECK)[0]).toBe(
+      'OK on the first city: expected prayer-times · rows 0, language en, dir="ltr", the settings, no city picker, the prayer page with 10 rows, city 104515 set; saw prayer-times · rows 0, the settings, the prayer page: 1 row, no city set, no DOM focus, language en, dir="ltr"',
+    );
+  });
+
+  it('stops a walk still on cities.js\'s loading screen, and says so', () => {
+    const walk = stoppedAt('en', 'city-open', { picker: false, screen: 'cities-loading', zone: 'retry', index: 0, editing: null, hook: 'cities-loading/retry/0' });
+    expect(evaluateWalk(walk, CHECK)[0]).toBe(
+      'OK on "Choose your city" (cities.js loads): expected city-picker · field 0, no edit, language en, dir="ltr", the city picker; saw cities-loading · retry 0, no DOM focus, language en, dir="ltr"',
+    );
   });
 
   it('stops a walk whose settings never showed, and says so', () => {
