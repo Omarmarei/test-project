@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import type { HijriAdjust } from '@lablo/core';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import type { EngineMute } from '@lablo/player';
 import type { AlertedPrayer, PrayerDoc } from '@lablo/data/client';
@@ -36,8 +37,8 @@ const TODAY = civilDay(MORNING);
 const TOMORROW = civilDay(MORNING + 24 * HOUR);
 /** Today's Dhuhr as the clock alerts it: the shown minute. */
 const minuteOf = (ms: number): number => Math.round(ms / MINUTE) * MINUTE;
-const DHUHR = minuteOf(prayerDayTimes(MAKKAH, TODAY)!.dhuhr);
-const ASR = minuteOf(prayerDayTimes(MAKKAH, TODAY)!.asr);
+const DHUHR = minuteOf(prayerDayTimes(MAKKAH, TODAY, 0)!.dhuhr);
+const ASR = minuteOf(prayerDayTimes(MAKKAH, TODAY, 0)!.asr);
 
 /** Timers run by hand, with a clock that `advance` moves (as in reminder-clock.test.ts). */
 function manualTimers(start: number) {
@@ -84,9 +85,10 @@ interface Shown {
   closed: boolean;
 }
 
-function setup(doc: PrayerDoc | null, start: number, act?: PrayerActs) {
+function setup(doc: PrayerDoc | null, start: number, act?: PrayerActs, hijri: HijriAdjust = 0) {
   const clock = manualTimers(start);
   const settings = signal<PrayerDoc | null>(doc);
+  const adjust = signal<HijriAdjust>(hijri);
   const shown: Shown[] = [];
   const alerts = {
     show: (spec: AlertSpec) => {
@@ -108,6 +110,7 @@ function setup(doc: PrayerDoc | null, start: number, act?: PrayerActs) {
   const listeners: Array<(event: LifecycleEvent) => void> = [];
   const prayerClock = createPrayerClock({
     settings,
+    adjust,
     alerts,
     timers: clock.timers,
     clock: clock.now,
@@ -120,7 +123,7 @@ function setup(doc: PrayerDoc | null, start: number, act?: PrayerActs) {
   const lifecycle = (event: LifecycleEvent): void => {
     for (const listener of listeners.slice()) listener(event);
   };
-  return { clock, settings, shown, prayerClock, lifecycle };
+  return { clock, settings, adjust, shown, prayerClock, lifecycle };
 }
 
 const flush = async (): Promise<void> => {
@@ -128,6 +131,32 @@ const flush = async (): Promise<void> => {
 };
 
 describe('the prayer clock (RELAY step 69e2a)', () => {
+  it("follows the Hijri adjust (step 69f2): Isha 90 minutes after Maghrib on the table's 1 Ramadan with -1, 120 with 0, armed again when it changes", () => {
+    const day = { year: 2027, month: 2, day: 8 };
+    const doc = withAlerts({ isha: { kind: 'notice' } });
+    const table = minuteOf(prayerDayTimes(doc, day, 0)!.isha);
+    const viewer = minuteOf(prayerDayTimes(doc, day, -1)!.isha);
+    expect(table - viewer).toBe(30 * MINUTE);
+    const start = viewer - 20 * MINUTE;
+    const t = setup(doc, start, undefined, -1);
+    t.prayerClock.start();
+    expect(t.clock.due()).toEqual([20 * MINUTE]);
+    t.adjust.value = 0;
+    expect(t.clock.due()).toEqual([50 * MINUTE]);
+    t.clock.advance(20 * MINUTE);
+    expect(t.shown).toEqual([]);
+    t.clock.advance(30 * MINUTE);
+    expect(t.shown.map((s) => s.spec.id)).toEqual(['prayer:isha:2027-2-8']);
+    // Back to -1 after the card: Isha's minute already alerted that day, nothing again.
+    t.adjust.value = -1;
+    expect(t.shown.length).toBe(1);
+    t.prayerClock.dispose();
+    // Disposed: an adjust changing sets no timer.
+    t.adjust.value = 0;
+    t.settings.value = withAlerts({ isha: { kind: 'notice' } }, { method: 'mwl' });
+    expect(t.clock.due()).toEqual([]);
+  });
+
   it('names an alert by its prayer and the TV’s date, and gives the card one button', () => {
     expect(prayerAlertId('isha', { year: 2026, month: 11, day: 30 })).toBe('prayer:isha:2026-11-30');
     expect(prayerAlertId('fajr', { year: 2027, month: 2, day: 7 })).toBe('prayer:fajr:2027-2-7');
@@ -236,7 +265,7 @@ describe('the prayer clock (RELAY step 69e2a)', () => {
     // A prayer computed 30 seconds or more past its minute (on one of the next days).
     let found: { name: AlertedPrayer; at: number } | null = null;
     for (let d = 0; d < 30 && found === null; d += 1) {
-      const times = prayerDayTimes(MAKKAH, civilDay(MORNING + d * 24 * HOUR))!;
+      const times = prayerDayTimes(MAKKAH, civilDay(MORNING + d * 24 * HOUR), 0)!;
       for (const name of ALERTED_PRAYERS) {
         if (times[name] % MINUTE >= 30_000) {
           found = { name, at: times[name] };

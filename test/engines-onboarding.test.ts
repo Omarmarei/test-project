@@ -48,6 +48,7 @@ import {
   LAYOUT_LABELS,
   MAKKAH,
   PLAYLIST_INPUT,
+  PRAYER_EMPTY_ROWS,
   PRAYER_PAGE_ROWS,
   SETTINGS_PRAYER,
   SOURCE_NAME,
@@ -388,6 +389,9 @@ describe('Settings › "Prayer times" and the city picker in the old-engine harn
   it("expects the page's rows once a city is set", () => {
     const rows = /export const PRAYER_ROWS: readonly PrayerPageRow\[\] = \[([^\]]+)\];/.exec(read('apps/tv/src/settings/prayer-page.ts'))?.[1];
     expect(rows?.split(',').length).toBe(PRAYER_PAGE_ROWS);
+    // With no city (step 69f2): the city's row and the Hijri date's two.
+    const empty = /export const NO_CITY_ROWS: readonly PrayerPageRow\[\] = \[([^\]]+)\];/.exec(read('apps/tv/src/settings/prayer-page.ts'))?.[1];
+    expect(empty?.split(',').length).toBe(PRAYER_EMPTY_ROWS);
   });
 
   it('reads the marks the picker and the page draw', () => {
@@ -410,7 +414,7 @@ describe('Settings › "Prayer times" and the city picker in the old-engine harn
           '<span class="city-picker__name" dir="auto" translate={false}>',
         ],
       ],
-      ['apps/tv/src/settings/PrayerPage.tsx', ['data-testid="prayer-times" data-count={rows.length}', 'data-testid={`prayer-${row}`}', 'data-value={rawValue(row, doc)}', "if (row === 'city') return String(doc.city.id);"]],
+      ['apps/tv/src/settings/PrayerPage.tsx', ['data-testid="prayer-times" data-count={rows.length}', 'data-testid={`prayer-${row}`}', 'data-value={rawValue(row, doc, hijri)}', "if (row === 'city') return String(doc.city.id);"]],
       // The picker paints instead of the settings: the probe finds one or the other.
       ['apps/tv/src/live/LiveApp.tsx', ['return <opened.file.Picker picker={opened.picker}']],
       ['apps/tv/src/cities/city-picker.css', ['.city-picker__title {', '.city-picker__row {', '.city-picker__name {']],

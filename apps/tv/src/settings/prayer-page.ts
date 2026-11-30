@@ -1,7 +1,8 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { computed, signal } from '@preact/signals';
-import type { AsrSchool, CivilDay, HighLatitudeRule, Prayer, PrayerTimes } from '@lablo/core';
-import type { AlertedPrayer, PrayerAlert, PrayerAlertKind, PrayerDoc } from '@lablo/data/client';
+import type { AsrSchool, CivilDay, HighLatitudeRule, HijriAdjust, HijriDate, Prayer, PrayerTimes } from '@lablo/core';
+import { hijriFromCivil } from '@lablo/core';
+import type { AlertedPrayer, HijriDoc, PrayerAlert, PrayerAlertKind, PrayerDoc } from '@lablo/data/client';
 import { PRAYER_ADJUST_MAX, PRAYER_ALERT_DEFAULT, PRAYER_ALERT_KINDS, PRAYER_ALERT_MINUTES, PRAYER_METHOD_NAMES } from '@lablo/data/client';
 import type { Navigator, Screen, ScreenSpec, ZoneSpec } from '@lablo/ui';
 import type { CityChoice } from '../cities/city-picker';
@@ -22,6 +23,9 @@ import { SETTINGS_VISIBLE } from './settings-window';
  *   school   Asr: standard (Shafi'i, Maliki, Hanbali), Hanafi
  *   far      the far-north rule: the middle of the night, a seventh of it, the twilight angle
  *   fajr … isha   today's times (sunrise among them); OK opens the prayer's page
+ *   hijri    (step 69f2) the Hijri date beside the clock: Off, On; its line says today's date
+ *   hijriAdjust      a day behind Umm al-Qura's table, as it, a day ahead (the times and the
+ *            Ramadan countdowns follow it). These two show before a city is chosen too.
  *
  * The value rows change as "Player"'s do (`nextValue`): OK goes round, LEFT and RIGHT step towards
  * the reading end and stop at the ends. A prayer's page has "Move the time": whole minutes from
@@ -38,11 +42,16 @@ export const PRAYER_SCREEN = 'prayer-times';
 /** A prayer's page, over the prayer times. */
 export const PRAYER_TIME_SCREEN = 'prayer-time';
 
-/** The page's rows: the settings, then the six times. */
-export type PrayerPageRow = 'city' | 'method' | 'school' | 'far' | Prayer;
-export const PRAYER_ROWS: readonly PrayerPageRow[] = ['city', 'method', 'school', 'far', 'fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'];
-/** The page's rows while no city is chosen. */
-const CITY_ONLY: readonly PrayerPageRow[] = ['city'];
+/** The page's rows: the settings, the six times, then the Hijri date's two (step 69f2). */
+export type PrayerPageRow = 'city' | 'method' | 'school' | 'far' | Prayer | 'hijri' | 'hijriAdjust';
+export const PRAYER_ROWS: readonly PrayerPageRow[] = ['city', 'method', 'school', 'far', 'fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha', 'hijri', 'hijriAdjust'];
+/** The page's rows while no city is chosen: the date needs none (step 69f2). */
+export const NO_CITY_ROWS: readonly PrayerPageRow[] = ['city', 'hijri', 'hijriAdjust'];
+
+/** "Hijri date"'s values: off first (the default). */
+export const HIJRI_SHOW_CHOICES: readonly boolean[] = [false, true];
+/** "Adjust the Hijri date"'s values: a day behind, as the table (the default), a day ahead. */
+export const HIJRI_ADJUST_CHOICES: readonly HijriAdjust[] = [-1, 0, 1];
 
 /** Asr's values: standard first (the default). */
 export const SCHOOL_CHOICES: readonly AsrSchool[] = ['shafii', 'hanafi'];
@@ -79,6 +88,10 @@ export interface PrayerHost {
   readonly settings: ReadonlySignal<PrayerDoc | null>;
   /** New settings, whole: the store shows them at once and writes them. */
   set(next: PrayerDoc | null): void;
+  /** The Hijri date's settings as main's store shows them (step 69f2; `{}`: the defaults). */
+  readonly hijri: ReadonlySignal<HijriDoc>;
+  /** New Hijri settings, whole: the store shows them at once and writes them. */
+  setHijri(next: HijriDoc): void;
   /** Opens the city picker; `answer` gets the pick, or null on Back. */
   pick(answer: (choice: CityChoice | null) => void): void;
   /** The wall clock (ms). Default `Date.now`. */
@@ -93,6 +106,10 @@ export interface PrayerPage {
   readonly screen: ReadonlySignal<Screen | null>;
   /** The store's settings. */
   readonly settings: ReadonlySignal<PrayerDoc | null>;
+  /** The store's Hijri settings (step 69f2). */
+  readonly hijri: ReadonlySignal<HijriDoc>;
+  /** Today's Hijri date with the adjust, shown or not (`null`: outside the table). */
+  readonly hijriDate: ReadonlySignal<HijriDate | null>;
   /** The rows on show: the city's alone until one is chosen. */
   readonly rows: ReadonlySignal<readonly PrayerPageRow[]>;
   /** The TV's date the times are for (read at each opening and each change). */
@@ -111,8 +128,9 @@ export interface PrayerPage {
   dispose(): void;
 }
 
-function isPrayer(row: PrayerPageRow | undefined): row is Prayer {
-  return row !== undefined && row !== 'city' && row !== 'method' && row !== 'school' && row !== 'far';
+/** Whether `row` is one of the six times. */
+export function isPrayer(row: PrayerPageRow | undefined): row is Prayer {
+  return row !== undefined && row !== 'city' && row !== 'method' && row !== 'school' && row !== 'far' && row !== 'hijri' && row !== 'hijriAdjust';
 }
 
 /** `doc` with prayer `name` moved to `minutes` (0: not moved); no `adjust` once no prayer is moved. */
@@ -142,13 +160,15 @@ function lasting(kind: PrayerAlertKind, minutes: number): PrayerAlert {
 
 export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
   const clock = host.clock ?? Date.now;
-  const { settings } = host;
+  const { settings, hijri } = host;
   const day = signal<CivilDay>(civilDay(clock()));
   const prayer = signal<Prayer | null>(null);
   const screen = signal<Screen | null>(null);
-  const rows = computed(() => (settings.value === null ? CITY_ONLY : PRAYER_ROWS));
-  const times = computed(() => (settings.value === null ? null : prayerDayTimes(settings.value, day.value)));
-  const computedTimes = computed(() => (settings.value === null ? null : prayerDayTimes(settings.value, day.value, false)));
+  const rows = computed(() => (settings.value === null ? NO_CITY_ROWS : PRAYER_ROWS));
+  const adjust = computed<HijriAdjust>(() => hijri.value.adjust ?? 0);
+  const times = computed(() => (settings.value === null ? null : prayerDayTimes(settings.value, day.value, adjust.value)));
+  const computedTimes = computed(() => (settings.value === null ? null : prayerDayTimes(settings.value, day.value, adjust.value, false)));
+  const hijriDate = computed(() => hijriFromCivil(day.value, adjust.value));
   const timeRows = computed(() => {
     const name = prayer.value;
     if (name === null) return MOVE_ONLY;
@@ -165,6 +185,32 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
     host.set(next);
   };
 
+  /** Stores the Hijri settings `next` (the date and the times read for the TV's date again). */
+  const storeHijri = (next: HijriDoc): void => {
+    day.value = civilDay(clock());
+    host.setHijri(next);
+  };
+
+  /** "Hijri date" or its adjust moved by `step` (step 69f2): with or without a city. */
+  const changeHijri = (row: 'hijri' | 'hijriAdjust', step: 0 | 1 | -1): void => {
+    const now = hijri.peek();
+    const out: HijriDoc = { ...now };
+    if (row === 'hijri') {
+      const on = now.show === true;
+      const next = nextValue(HIJRI_SHOW_CHOICES, on, step);
+      if (next === on) return;
+      if (next) out.show = true;
+      else delete out.show;
+    } else {
+      const was = now.adjust ?? 0;
+      const next = nextValue(HIJRI_ADJUST_CHOICES, was, step);
+      if (next === was) return;
+      if (next === 0) delete out.adjust;
+      else out.adjust = next;
+    }
+    storeHijri(out);
+  };
+
   const pickCity = (): void => {
     host.pick((choice) => {
       const doc = settings.peek();
@@ -179,6 +225,10 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
 
   /** Row `row`'s value moved by `step` (OK: 0, round the values; LEFT/RIGHT: towards an end). */
   const change = (row: PrayerPageRow | undefined, step: 0 | 1 | -1): void => {
+    if (row === 'hijri' || row === 'hijriAdjust') {
+      changeHijri(row, step);
+      return;
+    }
     const doc = settings.peek();
     if (doc === null) return;
     if (row === 'method') {
@@ -301,6 +351,8 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
   return {
     screen,
     settings,
+    hijri,
+    hijriDate,
     rows,
     day,
     times,

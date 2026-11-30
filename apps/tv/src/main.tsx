@@ -65,6 +65,7 @@ import { createPrayerClock } from './prayer/prayer-clock';
 import { playerActs } from './prayer/prayer-acts';
 import { createPrayerStore } from './prayer/prayer-store';
 import { ramadanCountdown } from './prayer/ramadan';
+import { shownHijri } from './prayer/hijri-date';
 import { createFollowReminders } from './reminders/follow-reminders';
 import { foundOf, watchReminder } from './reminders/reminder-watch';
 import type { DetailsReminders } from './guide/programme-details';
@@ -898,6 +899,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     prayer: {
       settings: prayer.settings,
       set: (next) => prayer.set(next),
+      // The Hijri date's rows (step 69f2).
+      hijri: prayer.hijri,
+      setHijri: (next) => prayer.setHijri(next),
       pick: (answer) => (cityPicker === null ? answer(null) : cityPicker.pick(answer)),
     },
   };
@@ -1049,6 +1053,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // Pause and Mute (step 69e2b): the player, its controller once made, and the TV's screen reader.
   createPrayerClock({
     settings: prayer.settings,
+    adjust: prayer.adjust,
     alerts,
     lifecycle: (listener) => platform.onLifecycle(listener),
     act: playerActs({ player: watching, controller: () => (watched ? watchedPlayer() : null), screenReader: () => platform.screenReader() }),
@@ -1065,10 +1070,12 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     if (refusedBefore && rule === null) live.previewChanged();
     refusedBefore = rule !== null;
   });
-  // Ramadan's Iftar and Suhoor countdowns (step 69f1): on the live screen's minute tick, with a city chosen.
-  const ramadan = computed(() => ramadanCountdown(prayer.settings.value, live.clock.value));
+  // Ramadan's Iftar and Suhoor countdowns (step 69f1): on the live screen's minute tick, with a city chosen; the fast days by the
+  // viewer's Hijri adjust (step 69f2). The Hijri date beside the clock (step 69f2), with its option on.
+  const ramadan = computed(() => ramadanCountdown(prayer.settings.value, live.clock.value, prayer.adjust.value));
+  const hijriDate = computed(() => shownHijri(prayer.hijri.value, live.clock.value));
   showFocus(live.nav);
-  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} />, into);
+  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} />, into);
   paint();
   // The player's engines (AVPlay's object on Tizen) take most of a second to make on the Samsung TV
   // (step 39s4): made once the live screen has painted, while the query worker answers the check

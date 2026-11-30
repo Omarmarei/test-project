@@ -57,6 +57,12 @@
   color: var(--color-text);
 }
 
+/* The Hijri date (step 69f2), in the meta line's place too, beside the clock (rtlcss puts it on the left in Arabic). */
+.live__hijri {
+  color: var(--color-text);
+  text-align: right;
+}
+
 /* The header's parts sit 24 px apart: five buttons fit with text 40 % longer (en-XA). */
 .live__clock {
   flex: none;

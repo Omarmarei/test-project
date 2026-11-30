@@ -26,7 +26,7 @@
  * `telemetry`, step 33b1; `favouriteLists`, `hiddenGroups` and `groupOrder`, step 35a;
  * `channelEdits` and `cleanNames`, step 36a; `PlayerMemoryDoc.audioLang` and `subtitleLang`,
  * step 38d3; `PlayerMemoryDoc.options`, step 39a; `reminders`, step 68a; `follows`, step 68d1;
- * `prayer`, step 69e1).
+ * `prayer`, step 69e1; `hijri`, step 69f2).
  */
 
 import type { CatalogItem, ContentKey, ContentKind, EpgOverride, XtreamAccount } from '@lablo/core';
@@ -41,6 +41,8 @@ import type { Follow, FollowChange } from './follows';
 import { applyFollowChange } from './follows';
 import type { PrayerDoc } from './prayer';
 import { applyPrayer } from './prayer';
+import type { HijriDoc } from './hijri';
+import { applyHijri } from './hijri';
 import type { FavouriteChange, GroupChange } from './favourite-edits';
 import { applyFavouriteChange, applyGroupChange } from './favourite-edits';
 import type { FavouriteList, GroupRef } from './favourite-lists';
@@ -368,6 +370,12 @@ export type ProfileV9 = Omit<ProfileV8, 'v' | 'sources' | 'guides'> & {
    * a city is chosen.
    */
   prayer?: PrayerDoc;
+  /**
+   * The Hijri date's settings (step 69f2, hijri.ts): shown beside the clock, and its adjust.
+   * Optional, so version 9 documents written before it need no migration; no field while both are
+   * their defaults.
+   */
+  hijri?: HijriDoc;
 };
 
 /** The current profile shape. */
@@ -558,7 +566,9 @@ export type ProfileEdit =
   /** A text followed or no longer (step 68d1, follows.ts). One that changes nothing, or goes past the cap, writes nothing. */
   | { kind: 'follow'; change: FollowChange }
   /** The prayer settings, whole (step 69e1, prayer.ts); `null` takes them out. Settings that read as none, or the stored ones again, write nothing. */
-  | { kind: 'prayer'; prayer: PrayerDoc | null };
+  | { kind: 'prayer'; prayer: PrayerDoc | null }
+  /** The Hijri date's settings, whole (step 69f2, hijri.ts); the defaults take the field out. The stored ones again write nothing. */
+  | { kind: 'hijri'; hijri: HijriDoc };
 
 const USER_GUIDE = 'u~';
 
@@ -886,6 +896,14 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit): ProfileDoc
     const next: ProfileDoc = { ...doc };
     if (prayer !== null) next.prayer = prayer;
     else delete next.prayer;
+    return next;
+  }
+  if (edit.kind === 'hijri') {
+    const hijri = applyHijri(doc, edit.hijri);
+    if (hijri === undefined) return null;
+    const next: ProfileDoc = { ...doc };
+    if (hijri !== null) next.hijri = hijri;
+    else delete next.hijri;
     return next;
   }
   if (edit.kind === 'cleanNames') {

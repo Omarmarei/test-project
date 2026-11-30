@@ -108,16 +108,16 @@ for (const { locale, tag } of [
     await settled(live);
     const root = page.getByTestId('prayer-times');
 
-    await test.step('no city yet: the city\'s row alone, which asks for one', async () => {
+    await test.step('no city yet: the city\'s row, which asks for one, and the Hijri date\'s two (step 69f2)', async () => {
       await openSettings(remote, forward);
       await toSettingsRow(remote, 'prayer');
       await remote.go('OK', 'prayer-times/rows/0');
-      await expect(root).toHaveAttribute('data-count', '1');
+      await expect(root).toHaveAttribute('data-count', '3');
       expect(await textOf(page.getByTestId('prayer-city'))).toBe(`${words['cities.title']}${words['prayer.chooseHint']}`);
       expect(await misfits(page)).toEqual([]);
     });
 
-    await test.step('OK: the picker; Makkah picked: ten rows, the city as the picker showed it, its country\'s method', async () => {
+    await test.step('OK: the picker; Makkah picked: twelve rows, the city as the picker showed it, its country\'s method', async () => {
       await remote.press('OK');
       await expect.poll(() => remote.focusPath(), { timeout: 10_000 }).toBe('city-picker/field/0');
       const picker = page.getByTestId('city-picker');
@@ -128,7 +128,7 @@ for (const { locale, tag } of [
       await remote.press('OK');
       await remote.expectFocus('city-picker/results/0');
       await remote.go('OK', 'prayer-times/rows/0');
-      await expect(root).toHaveAttribute('data-count', '10');
+      await expect(root).toHaveAttribute('data-count', '12');
       await expect(page.getByTestId('prayer-city')).toHaveAttribute('data-value', String(MAKKAH));
       expect(await textOf(page.getByTestId('prayer-city'))).toBe(`${LABEL[tag]}${words['prayer.cityHint']}`);
       await expect(page.getByTestId('prayer-method')).toHaveAttribute('data-value', 'ummAlQura');
@@ -187,7 +187,7 @@ for (const { locale, tag } of [
       await openSettings(remote, forward);
       await toSettingsRow(remote, 'prayer');
       await remote.go('OK', 'prayer-times/rows/0');
-      await expect(root).toHaveAttribute('data-count', '10');
+      await expect(root).toHaveAttribute('data-count', '12');
       await expect(page.getByTestId('prayer-city')).toHaveAttribute('data-value', String(MAKKAH));
       await expect(page.getByTestId('prayer-method')).toHaveAttribute('data-value', 'mwl');
     });

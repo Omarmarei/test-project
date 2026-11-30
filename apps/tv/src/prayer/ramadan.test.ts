@@ -33,7 +33,7 @@ const minute = (ms: number): number => Math.round(ms / MIN) * MIN;
 
 /** `doc`'s Fajr and Maghrib on `day`, rounded, checked to fall on that date in the TV's zone. */
 function fast(doc: PrayerDoc, day: CivilDay): { fajr: number; maghrib: number } {
-  const times = prayerDayTimes(doc, day);
+  const times = prayerDayTimes(doc, day, 0);
   expect(times).not.toBeNull();
   const fajr = minute(times!.fajr);
   const maghrib = minute(times!.maghrib);
@@ -52,54 +52,54 @@ const suhoor = (due: number): RamadanCountdown => ({ kind: 'suhoor', due });
 describe('ramadanCountdown (RELAY step 69f1)', () => {
   it('needs a city: no settings, no countdown', () => {
     const { fajr } = fast(MAKKAH, MID_RAMADAN);
-    expect(ramadanCountdown(null, fajr + HOUR)).toBeNull();
+    expect(ramadanCountdown(null, fajr + HOUR, 0)).toBeNull();
   });
 
   it('shows nothing outside Ramadan, at any hour', () => {
     const day = { year: 2026, month: 11, day: 30 };
     const { fajr, maghrib } = fast(MAKKAH, day);
-    for (const now of [startOf(day), fajr - 1, fajr, fajr + HOUR, maghrib - 1, maghrib, maghrib + HOUR, endOf(day)]) expect(ramadanCountdown(MAKKAH, now)).toBeNull();
+    for (const now of [startOf(day), fajr - 1, fajr, fajr + HOUR, maghrib - 1, maghrib, maghrib + HOUR, endOf(day)]) expect(ramadanCountdown(MAKKAH, now, 0)).toBeNull();
   });
 
   it("on a fast day: Suhoor ends at the day's Fajr, then Iftar at its Maghrib, then Suhoor at the next day's Fajr", () => {
     const today = fast(MAKKAH, MID_RAMADAN);
     const tomorrow = fast(MAKKAH, NEXT_DAY);
-    expect(ramadanCountdown(MAKKAH, startOf(MID_RAMADAN))).toEqual(suhoor(today.fajr));
-    expect(ramadanCountdown(MAKKAH, today.fajr - 1)).toEqual(suhoor(today.fajr));
-    expect(ramadanCountdown(MAKKAH, today.fajr)).toEqual(iftar(today.maghrib));
-    expect(ramadanCountdown(MAKKAH, today.fajr + 6 * HOUR)).toEqual(iftar(today.maghrib));
-    expect(ramadanCountdown(MAKKAH, today.maghrib - 1)).toEqual(iftar(today.maghrib));
-    expect(ramadanCountdown(MAKKAH, today.maghrib)).toEqual(suhoor(tomorrow.fajr));
-    expect(ramadanCountdown(MAKKAH, endOf(MID_RAMADAN))).toEqual(suhoor(tomorrow.fajr));
+    expect(ramadanCountdown(MAKKAH, startOf(MID_RAMADAN), 0)).toEqual(suhoor(today.fajr));
+    expect(ramadanCountdown(MAKKAH, today.fajr - 1, 0)).toEqual(suhoor(today.fajr));
+    expect(ramadanCountdown(MAKKAH, today.fajr, 0)).toEqual(iftar(today.maghrib));
+    expect(ramadanCountdown(MAKKAH, today.fajr + 6 * HOUR, 0)).toEqual(iftar(today.maghrib));
+    expect(ramadanCountdown(MAKKAH, today.maghrib - 1, 0)).toEqual(iftar(today.maghrib));
+    expect(ramadanCountdown(MAKKAH, today.maghrib, 0)).toEqual(suhoor(tomorrow.fajr));
+    expect(ramadanCountdown(MAKKAH, endOf(MID_RAMADAN), 0)).toEqual(suhoor(tomorrow.fajr));
   });
 
   it("the night's Suhoor crosses a month's end (28 February to 1 March)", () => {
     const today = fast(MAKKAH, { year: 2027, month: 2, day: 28 });
     const tomorrow = fast(MAKKAH, { year: 2027, month: 3, day: 1 });
-    expect(ramadanCountdown(MAKKAH, today.maghrib + MIN)).toEqual(suhoor(tomorrow.fajr));
+    expect(ramadanCountdown(MAKKAH, today.maghrib + MIN, 0)).toEqual(suhoor(tomorrow.fajr));
   });
 
   it("the eve of 1 Ramadan: nothing until Maghrib, then the first Suhoor's end", () => {
     const eve = fast(MAKKAH, SHABAN_30);
     const first = fast(MAKKAH, RAMADAN_1);
-    expect(ramadanCountdown(MAKKAH, startOf(SHABAN_30))).toBeNull();
-    expect(ramadanCountdown(MAKKAH, eve.fajr - 1)).toBeNull();
-    expect(ramadanCountdown(MAKKAH, eve.fajr + HOUR)).toBeNull();
-    expect(ramadanCountdown(MAKKAH, eve.maghrib - 1)).toBeNull();
-    expect(ramadanCountdown(MAKKAH, eve.maghrib)).toEqual(suhoor(first.fajr));
-    expect(ramadanCountdown(MAKKAH, startOf(RAMADAN_1))).toEqual(suhoor(first.fajr));
-    expect(ramadanCountdown(MAKKAH, first.fajr)).toEqual(iftar(first.maghrib));
+    expect(ramadanCountdown(MAKKAH, startOf(SHABAN_30), 0)).toBeNull();
+    expect(ramadanCountdown(MAKKAH, eve.fajr - 1, 0)).toBeNull();
+    expect(ramadanCountdown(MAKKAH, eve.fajr + HOUR, 0)).toBeNull();
+    expect(ramadanCountdown(MAKKAH, eve.maghrib - 1, 0)).toBeNull();
+    expect(ramadanCountdown(MAKKAH, eve.maghrib, 0)).toEqual(suhoor(first.fajr));
+    expect(ramadanCountdown(MAKKAH, startOf(RAMADAN_1), 0)).toEqual(suhoor(first.fajr));
+    expect(ramadanCountdown(MAKKAH, first.fajr, 0)).toEqual(iftar(first.maghrib));
   });
 
   it("the last fast: Iftar, then nothing on Eid's eve and Eid", () => {
     const last = fast(MAKKAH, LAST_FAST);
     const eid = fast(MAKKAH, EID);
-    expect(ramadanCountdown(MAKKAH, last.fajr - 1)).toEqual(suhoor(last.fajr));
-    expect(ramadanCountdown(MAKKAH, last.maghrib - 1)).toEqual(iftar(last.maghrib));
-    expect(ramadanCountdown(MAKKAH, last.maghrib)).toBeNull();
-    expect(ramadanCountdown(MAKKAH, endOf(LAST_FAST))).toBeNull();
-    expect(ramadanCountdown(MAKKAH, eid.fajr - 1)).toBeNull();
-    expect(ramadanCountdown(MAKKAH, eid.fajr + HOUR)).toBeNull();
+    expect(ramadanCountdown(MAKKAH, last.fajr - 1, 0)).toEqual(suhoor(last.fajr));
+    expect(ramadanCountdown(MAKKAH, last.maghrib - 1, 0)).toEqual(iftar(last.maghrib));
+    expect(ramadanCountdown(MAKKAH, last.maghrib, 0)).toBeNull();
+    expect(ramadanCountdown(MAKKAH, endOf(LAST_FAST), 0)).toBeNull();
+    expect(ramadanCountdown(MAKKAH, eid.fajr - 1, 0)).toBeNull();
+    expect(ramadanCountdown(MAKKAH, eid.fajr + HOUR, 0)).toBeNull();
   });
 
   it("follows the viewer's minutes on Fajr and Maghrib (the prayer page's)", () => {
@@ -108,9 +108,9 @@ describe('ramadanCountdown (RELAY step 69f1)', () => {
     const today = fast(moved, MID_RAMADAN);
     expect(today.fajr).toBe(plain.fajr - 5 * MIN);
     expect(today.maghrib).toBe(plain.maghrib + 3 * MIN);
-    expect(ramadanCountdown(moved, today.fajr - 1)).toEqual(suhoor(today.fajr));
-    expect(ramadanCountdown(moved, plain.maghrib + MIN)).toEqual(iftar(today.maghrib));
-    expect(ramadanCountdown(moved, today.maghrib)).toEqual(suhoor(fast(moved, NEXT_DAY).fajr));
+    expect(ramadanCountdown(moved, today.fajr - 1, 0)).toEqual(suhoor(today.fajr));
+    expect(ramadanCountdown(moved, plain.maghrib + MIN, 0)).toEqual(iftar(today.maghrib));
+    expect(ramadanCountdown(moved, today.maghrib, 0)).toEqual(suhoor(fast(moved, NEXT_DAY).fajr));
   });
 
   it('counts to the minute the rows show: a time rounded up still counts until its minute', () => {
@@ -119,46 +119,74 @@ describe('ramadanCountdown (RELAY step 69f1)', () => {
     const roundsUp = (name: 'fajr' | 'maghrib'): PrayerDoc => {
       for (let i = 0; i < 400; i += 1) {
         const doc: PrayerDoc = { ...MAKKAH, city: { ...MAKKAH.city, longitude: 39.8 + i * 0.001 } };
-        const at = seconds(prayerDayTimes(doc, MID_RAMADAN)![name]);
+        const at = seconds(prayerDayTimes(doc, MID_RAMADAN, 0)![name]);
         if (at > 35 && at < 55) return doc;
       }
       throw new Error(`no longitude rounds ${name} up`);
     };
     const early = roundsUp('fajr');
-    const raw = prayerDayTimes(early, MID_RAMADAN)!;
+    const raw = prayerDayTimes(early, MID_RAMADAN, 0)!;
     const { fajr } = fast(early, MID_RAMADAN);
     expect(fajr).toBeGreaterThan(raw.fajr);
     expect(fajr % MIN).toBe(0);
-    expect(ramadanCountdown(early, raw.fajr + 1000)).toEqual(suhoor(fajr));
+    expect(ramadanCountdown(early, raw.fajr + 1000, 0)).toEqual(suhoor(fajr));
     const late = roundsUp('maghrib');
-    const rawLate = prayerDayTimes(late, MID_RAMADAN)!;
+    const rawLate = prayerDayTimes(late, MID_RAMADAN, 0)!;
     const { maghrib } = fast(late, MID_RAMADAN);
     expect(maghrib).toBeGreaterThan(rawLate.maghrib);
     expect(maghrib % MIN).toBe(0);
-    expect(ramadanCountdown(late, rawLate.maghrib + 1000)).toEqual(iftar(maghrib));
+    expect(ramadanCountdown(late, rawLate.maghrib + 1000, 0)).toEqual(iftar(maghrib));
   });
 
   it("shows nothing where the maths can't give the day's times (polar night)", () => {
     const pole: PrayerDoc = { ...MAKKAH, city: { ...MAKKAH.city, latitude: 89.5, longitude: 0 }, method: 'mwl' };
-    expect(prayerDayTimes(pole, MID_RAMADAN)).toBeNull();
-    expect(prayerDayTimes(pole, NEXT_DAY)).toBeNull();
-    for (const hour of [1, 12, 23]) expect(ramadanCountdown(pole, new Date(2027, 1, 22, hour).getTime())).toBeNull();
+    expect(prayerDayTimes(pole, MID_RAMADAN, 0)).toBeNull();
+    expect(prayerDayTimes(pole, NEXT_DAY, 0)).toBeNull();
+    for (const hour of [1, 12, 23]) expect(ramadanCountdown(pole, new Date(2027, 1, 22, hour).getTime(), 0)).toBeNull();
   });
 
   it("shows nothing on the eve of 1 Ramadan when that day's Maghrib can't be given", () => {
     const pole: PrayerDoc = { ...MAKKAH, city: { ...MAKKAH.city, latitude: 89.5, longitude: 0 }, method: 'mwl' };
-    expect(prayerDayTimes(pole, SHABAN_30)).toBeNull();
-    expect(ramadanCountdown(pole, new Date(2027, 1, 7, 23).getTime())).toBeNull();
+    expect(prayerDayTimes(pole, SHABAN_30, 0)).toBeNull();
+    expect(ramadanCountdown(pole, new Date(2027, 1, 7, 23).getTime(), 0)).toBeNull();
   });
 
   it("shows nothing after Maghrib when the next day has no times (polar night begins: 12 December 2032, Ramadan 1454, at 66.45° N)", () => {
     const far: PrayerDoc = { ...MAKKAH, city: { ...MAKKAH.city, latitude: 66.45, longitude: 18 }, method: 'mwl' };
     const day = { year: 2032, month: 12, day: 11 };
-    const times = prayerDayTimes(far, day);
+    const times = prayerDayTimes(far, day, 0);
     expect(times).not.toBeNull();
-    expect(prayerDayTimes(far, { year: 2032, month: 12, day: 12 })).toBeNull();
-    expect(ramadanCountdown(far, minute(times!.maghrib) - MIN)).toEqual(iftar(minute(times!.maghrib)));
-    expect(ramadanCountdown(far, new Date(2032, 11, 11, 23).getTime())).toBeNull();
+    expect(prayerDayTimes(far, { year: 2032, month: 12, day: 12 }, 0)).toBeNull();
+    expect(ramadanCountdown(far, minute(times!.maghrib) - MIN, 0)).toEqual(iftar(minute(times!.maghrib)));
+    expect(ramadanCountdown(far, new Date(2032, 11, 11, 23).getTime(), 0)).toBeNull();
+  });
+});
+
+describe("ramadanCountdown: the viewer's Hijri adjust (RELAY step 69f2)", () => {
+  it('with -1 the month starts and ends a day later: 8 February is the eve, 9 March the last fast', () => {
+    const eve = fast(MAKKAH, RAMADAN_1);
+    const first = fast(MAKKAH, { year: 2027, month: 2, day: 9 });
+    expect(ramadanCountdown(MAKKAH, fast(MAKKAH, SHABAN_30).maghrib, -1)).toBeNull();
+    expect(ramadanCountdown(MAKKAH, eve.fajr - 1, -1)).toBeNull();
+    expect(ramadanCountdown(MAKKAH, eve.fajr + HOUR, -1)).toBeNull();
+    expect(ramadanCountdown(MAKKAH, eve.maghrib, -1)).toEqual(suhoor(first.fajr));
+    const last = fast(MAKKAH, LAST_FAST);
+    const late = fast(MAKKAH, EID);
+    expect(ramadanCountdown(MAKKAH, last.maghrib, -1)).toEqual(suhoor(late.fajr));
+    expect(ramadanCountdown(MAKKAH, late.fajr + HOUR, -1)).toEqual(iftar(late.maghrib));
+    expect(ramadanCountdown(MAKKAH, late.maghrib, -1)).toBeNull();
+  });
+
+  it('with +1 a day earlier: 7 February is the first fast, 7 March the last', () => {
+    const before = fast(MAKKAH, { year: 2027, month: 2, day: 6 });
+    const first = fast(MAKKAH, SHABAN_30);
+    expect(ramadanCountdown(MAKKAH, before.maghrib - 1, 1)).toBeNull();
+    expect(ramadanCountdown(MAKKAH, before.maghrib, 1)).toEqual(suhoor(first.fajr));
+    expect(ramadanCountdown(MAKKAH, first.fajr + HOUR, 1)).toEqual(iftar(first.maghrib));
+    const last = fast(MAKKAH, { year: 2027, month: 3, day: 7 });
+    expect(ramadanCountdown(MAKKAH, last.fajr + HOUR, 1)).toEqual(iftar(last.maghrib));
+    expect(ramadanCountdown(MAKKAH, last.maghrib, 1)).toBeNull();
+    expect(ramadanCountdown(MAKKAH, fast(MAKKAH, LAST_FAST).fajr + HOUR, 1)).toBeNull();
   });
 });
 

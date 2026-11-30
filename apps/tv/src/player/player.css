@@ -352,8 +352,12 @@ html[data-preview='on'] .player-stage {
   margin-right: var(--space-5);
 }
 
-/* Ramadan's Iftar or Suhoor countdown (step 69f1): before the clock; the channel's name gives it room. */
-.player__countdown {
+/*
+ * Ramadan's Iftar or Suhoor countdown (step 69f1) and the Hijri date (step 69f2): before the clock,
+ * in that order; the channel's name gives them room.
+ */
+.player__countdown,
+.player__hijri {
   flex: none;
   margin-right: var(--space-5);
   white-space: nowrap;

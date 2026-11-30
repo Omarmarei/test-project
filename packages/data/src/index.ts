@@ -142,6 +142,8 @@ export type { Follow, FollowChange } from './follows';
 export { FOLLOW_TEXT_MAX, MAX_FOLLOWS, applyFollowChange, followText, followsOf, sameFollow } from './follows';
 export type { AlertedPrayer, PrayerAlert, PrayerAlertKind, PrayerCity, PrayerDoc, StoredHighLatitude } from './prayer';
 export { ALERTED_PRAYERS, PRAYER_ADJUST_MAX, PRAYER_ALERT_DEFAULT, PRAYER_ALERT_KINDS, PRAYER_ALERT_MINUTES, PRAYER_LABEL_MAX, PRAYER_METHOD_NAMES, applyPrayer, prayerOf, samePrayer } from './prayer';
+export type { HijriDoc } from './hijri';
+export { applyHijri, hijriOf, sameHijri } from './hijri';
 export type { LoadedCategories } from './lock-view';
 export { LockView } from './lock-view';
 

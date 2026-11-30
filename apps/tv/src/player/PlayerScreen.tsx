@@ -1,6 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import type { VNode } from 'preact';
-import type { EpgProgramme } from '@lablo/core';
+import type { EpgProgramme, HijriDate } from '@lablo/core';
 import type { EpgNowNext } from '@lablo/data';
 import type { PictureMode, PlaybackFailure } from '@lablo/player';
 import type { FocusBinding, ItemBinding, ItemState, Screen } from '@lablo/ui';
@@ -11,6 +11,7 @@ import type { AppI18n, MessageKey } from '../i18n';
 import type { Live, LiveRow } from '../live/live-state';
 import type { RamadanCountdown } from '../prayer/ramadan';
 import { countdownText } from '../prayer/ramadan';
+import { hijriText } from '../prayer/hijri-date';
 import type { ArchiveProgramme } from './catchup';
 import type { EpisodeMark, Player, PlayerAction, PlayingMovie, UpNext } from './player-state';
 import { BLOCKLIST_REFUSAL } from './player-state';
@@ -178,6 +179,8 @@ interface InfoBarProps {
   readonly starred: boolean;
   /** Ramadan's Iftar or Suhoor countdown (step 69f1), before the clock. */
   readonly ramadan: ReadonlySignal<RamadanCountdown | null> | null;
+  /** The Hijri date (step 69f2), before the clock (after the countdown). */
+  readonly hijri: ReadonlySignal<HijriDate | null> | null;
 }
 
 /** Ramadan's countdown on the info bar's head (step 69f1), before the clock; nothing outside Ramadan. */
@@ -190,10 +193,21 @@ function barCountdown(i18n: AppI18n, countdown: RamadanCountdown | null, clock: 
   );
 }
 
-function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, movie, starred, ramadan }: InfoBarProps) {
+/** The Hijri date on the info bar's head (step 69f2), before the clock; nothing with the option off. */
+function barHijri(i18n: AppI18n, date: HijriDate | null) {
+  if (date === null) return null;
+  return (
+    <span class="player__hijri" data-testid="player-hijri" data-date={`${date.year}-${date.month}-${date.day}`}>
+      {hijriText(i18n, date)}
+    </span>
+  );
+}
+
+function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, movie, starred, ramadan, hijri }: InfoBarProps) {
   const { t } = i18n;
   const clock = live.clock.value;
   const countdown = barCountdown(i18n, ramadan === null ? null : ramadan.value, clock);
+  const date = barHijri(i18n, hijri === null ? null : hijri.value);
   const now = guide === undefined ? null : guide.now;
   const next = guide === undefined ? null : guide.next;
   const progress = now === null || now.end <= now.start ? 0 : (clock - now.start * MINUTE_MS) / ((now.end - now.start) * MINUTE_MS);
@@ -218,6 +232,7 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
             {episode === null ? movie.item.name : episode.show.name}
           </span>
           {countdown}
+          {date}
           <span class="player__clock">{i18n.time(new Date(clock))}</span>
         </div>
         {episode !== null && <EpisodeLine i18n={i18n} episode={episode} class="player__episode" testId="player-episode" />}
@@ -239,6 +254,7 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
         {/* A plain pause on live (step 66d): with catch-up, the seek bar says it. */}
         {archive === null && player.status.value.state === 'paused' && player.target.value === player.playing.value && <Badge label={t('player.paused')} testId="player-paused" />}
         {countdown}
+        {date}
         <span class="player__clock">{i18n.time(new Date(clock))}</span>
       </div>
       {archive !== null ? (
@@ -435,7 +451,21 @@ function StillCard({ prompt, i18n, screen, binding, movie }: { prompt: StillProm
  * black side bars itself, under everything else: outside its 4:3 box the `<video>` leaves the
  * stage transparent, and so the page's own colour would show (AVPlay's plane is black there).
  */
-export function PlayerScreen({ live, player, i18n, over = null, ramadan = null }: { live: Live; player: Player; i18n: AppI18n; over?: VNode | null; ramadan?: ReadonlySignal<RamadanCountdown | null> | null }) {
+export function PlayerScreen({
+  live,
+  player,
+  i18n,
+  over = null,
+  ramadan = null,
+  hijri = null,
+}: {
+  live: Live;
+  player: Player;
+  i18n: AppI18n;
+  over?: VNode | null;
+  ramadan?: ReadonlySignal<RamadanCountdown | null> | null;
+  hijri?: ReadonlySignal<HijriDate | null> | null;
+}) {
   const { t } = i18n;
   const binding = live.binding;
   const focus = useFocus(binding);
@@ -565,7 +595,7 @@ export function PlayerScreen({ live, player, i18n, over = null, ramadan = null }
         )}
         {subtitles.cues.length > 0 && <SubtitleOverlay cues={subtitles.cues} size={player.menu.size.value} background={appearance.captionBackground.value} color={appearance.captionColor.value} />}
         {screen !== null && menu === null && panel === null && over === null && player.info.value && (
-          <InfoBar live={live} player={player} i18n={i18n} screen={screen} binding={binding} row={row} guide={guide} archive={archive} movie={movie} starred={starred} ramadan={ramadan} />
+          <InfoBar live={live} player={player} i18n={i18n} screen={screen} binding={binding} row={row} guide={guide} archive={archive} movie={movie} starred={starred} ramadan={ramadan} hijri={hijri} />
         )}
       </div>
       {menu !== null && <TrackMenuPanel menu={player.menu} tracks={status.tracks} feed={subtitles.feed} i18n={i18n} screen={menu} binding={binding} />}

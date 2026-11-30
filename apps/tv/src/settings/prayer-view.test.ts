@@ -1,12 +1,12 @@
 import { signal } from '@preact/signals';
 import type { VNode } from 'preact';
-import type { Prayer, PrayerTimes } from '@lablo/core';
-import type { PrayerDoc } from '@lablo/data/client';
+import type { HijriDate, Prayer, PrayerTimes } from '@lablo/core';
+import type { HijriDoc, PrayerDoc } from '@lablo/data/client';
 import type { ItemBinding } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
 import type { PrayerPage, PrayerPageRow } from './prayer-page';
-import { PRAYER_ROWS, prayerTimeRows } from './prayer-page';
+import { NO_CITY_ROWS, PRAYER_ROWS, prayerTimeRows } from './prayer-page';
 import { NO_TIME, PrayerTimeView, PrayerTimesView, prayerRowText, shownTime, timeText } from './PrayerPage';
 
 /**
@@ -51,10 +51,15 @@ const at = (h: number, m: number, s = 0): number => new Date(2026, 10, 30, h, m,
 const TIMES: PrayerTimes = { fajr: at(5, 12, 29), sunrise: at(6, 31, 31), dhuhr: at(11, 58), asr: at(15, 5), maghrib: at(17, 25), isha: at(18, 55) };
 const COMPUTED: PrayerTimes = { ...TIMES, isha: at(18, 52) };
 
-function page(doc: PrayerDoc | null, times: PrayerTimes | null = TIMES, prayer: Prayer | null = null): PrayerPage {
+/** 20 Jumada al-Akhirah 1448: the table's date of 30 November 2026. */
+const TODAY: HijriDate = { year: 1448, month: 6, day: 20 };
+
+function page(doc: PrayerDoc | null, times: PrayerTimes | null = TIMES, prayer: Prayer | null = null, hijri: HijriDoc = {}, hijriDate: HijriDate | null = TODAY): PrayerPage {
   return {
     settings: signal(doc),
-    rows: signal(doc === null ? ['city'] : PRAYER_ROWS),
+    hijri: signal(hijri),
+    hijriDate: signal(hijriDate),
+    rows: signal(doc === null ? NO_CITY_ROWS : PRAYER_ROWS),
     day: signal({ year: 2026, month: 11, day: 30 }),
     times: signal(times),
     computed: signal(times === null ? null : COMPUTED),
@@ -77,7 +82,8 @@ describe('the times as shown', () => {
 });
 
 describe('prayerRowText (RELAY step 69e1)', () => {
-  const text = (i18n: typeof en, row: PrayerPageRow, doc: PrayerDoc | null, times: PrayerTimes | null = TIMES) => prayerRowText(i18n, row, doc, times);
+  const text = (i18n: typeof en, row: PrayerPageRow, doc: PrayerDoc | null, times: PrayerTimes | null = TIMES, hijri: HijriDoc = {}, date: HijriDate | null = TODAY) =>
+    prayerRowText(i18n, row, doc, times, hijri, date);
 
   it('asks for a city while none is chosen', () => {
     expect(text(en, 'city', null)).toEqual({ name: 'Choose your city', value: null, hint: 'Lablo computes the prayer times for the city you choose' });
@@ -135,12 +141,34 @@ describe('prayerRowText (RELAY step 69e1)', () => {
     expect(text(ar, 'isha', alerts).hint).toBe(`${ar.t('prayer.asComputed')} · ${ar.t('prayer.alert.mute')} ${ar.t('playerSettings.sleepFor', { n: 30 })}`);
     expect(text(ar, 'fajr', alerts).hint).toBe(`${ar.t('prayer.asComputed')} · ${ar.t('prayer.alert.notice')}`);
   });
+
+  it("shows the Hijri date's rows with or without a city (step 69f2): on or off with today's date, and the adjust", () => {
+    for (const doc of [null, MAKKAH]) {
+      expect(text(en, 'hijri', doc)).toEqual({ name: 'Hijri date', value: 'Off', hint: 'Today 20 Jumada al-Akhirah 1448. Shown beside the clock when on' });
+      expect(text(en, 'hijri', doc, TIMES, { show: true }).value).toBe('On');
+      expect(text(en, 'hijriAdjust', doc)).toEqual({ name: 'Adjust the Hijri date', value: 'Umm al-Qura', hint: 'If your country starts the month a day before or after Umm al-Qura' });
+    }
+    expect(text(en, 'hijriAdjust', null, null, { adjust: -1 }).value).toBe('1 day behind');
+    expect(text(en, 'hijriAdjust', null, null, { show: true, adjust: 1 }).value).toBe('1 day ahead');
+    expect(text(ar, 'hijri', null)).toEqual({ name: 'التاريخ الهجري', value: 'متوقف', hint: 'اليوم 20 جمادى الآخرة 1448. يظهر بجانب الساعة عند تفعيله' });
+    expect(text(ar, 'hijri', null, null, { show: true }).value).toBe('مفعّل');
+    expect(text(ar, 'hijriAdjust', null)).toEqual({ name: 'تعديل التاريخ الهجري', value: 'أم القرى', hint: 'إن كان بلدك يبدأ الشهر قبل أم القرى أو بعدها بيوم' });
+    expect(text(ar, 'hijriAdjust', null, null, { adjust: -1 }).value).toBe('متأخر يومًا');
+    expect(text(ar, 'hijriAdjust', null, null, { adjust: 1 }).value).toBe('متقدم يومًا');
+    // A date outside the table (a TV whose clock isn't set yet): the dash.
+    expect(text(en, 'hijri', null, null, {}, null).hint).toBe(`Today ${NO_TIME}. Shown beside the clock when on`);
+  });
 });
 
 describe('PrayerTimesView', () => {
-  it('draws the city’s row alone while none is chosen, with no value', () => {
+  it('draws the city’s row and the Hijri date’s two while no city is chosen, the city’s with no value', () => {
     const view = PrayerTimesView({ i18n: en, page: page(null, null), item: () => idle });
-    expect(propsOf(byTestId(view, 'prayer-times')[0])['data-count']).toBe(1);
+    expect(propsOf(byTestId(view, 'prayer-times')[0])['data-count']).toBe(3);
+    expect(propsOf(byTestId(view, 'prayer-hijri')[0])).toMatchObject({ 'data-value': 'off', class: 'settings__row settings__switch' });
+    expect(propsOf(byTestId(view, 'prayer-hijri')[0])['data-time']).toBeUndefined();
+    expect(textOf(byTestId(view, 'prayer-hijri-value')[0])).toBe('Off');
+    expect(propsOf(byTestId(view, 'prayer-hijriAdjust')[0])['data-value']).toBe('0');
+    expect(textOf(byTestId(view, 'prayer-hijriAdjust-value')[0])).toBe('Umm al-Qura');
     const row = byTestId(view, 'prayer-city')[0];
     expect(textOf(row)).toBe('Choose your cityLablo computes the prayer times for the city you choose');
     expect(propsOf(row)['data-value']).toBe('');
@@ -149,7 +177,7 @@ describe('PrayerTimesView', () => {
 
   it('draws the rows in view, each with its value and the time in `data-time`, rounded', () => {
     const view = PrayerTimesView({ i18n: en, page: page({ ...MAKKAH, adjust: { fajr: 2 } }), item: (i) => (i === 1 ? focused : idle) });
-    expect(propsOf(byTestId(view, 'prayer-times')[0])['data-count']).toBe(10);
+    expect(propsOf(byTestId(view, 'prayer-times')[0])['data-count']).toBe(12);
     expect(propsOf(byTestId(view, 'prayer-city')[0])['data-value']).toBe('104515');
     expect(propsOf(byTestId(view, 'prayer-method')[0])).toMatchObject({ 'data-value': 'ummAlQura', 'data-state': 'focused', class: 'settings__row settings__switch is-focused' });
     expect(textOf(byTestId(view, 'prayer-method-value')[0])).toBe('Umm al-Qura');
@@ -169,6 +197,15 @@ describe('PrayerTimesView', () => {
     const fromTop = PrayerTimesView({ i18n: ar, page: page({ ...MAKKAH, asr: 'hanafi' }), item: () => idle });
     expect(propsOf(byTestId(fromTop, 'prayer-school')[0])['data-value']).toBe('hanafi');
     expect(textOf(byTestId(view, 'prayer-isha-value')[0])).toBe(ar.time(new Date(at(18, 55))));
+  });
+
+  it('draws the Hijri date’s rows at the page’s end (step 69f2), with their stored values', () => {
+    const view = PrayerTimesView({ i18n: ar, page: page(MAKKAH, TIMES, null, { show: true, adjust: -1 }, { year: 1448, month: 9, day: 14 }), item: () => idle, top: 5, at: 11 });
+    expect(propsOf(byTestId(view, 'prayer-hijri')[0])['data-value']).toBe('on');
+    expect(textOf(byTestId(view, 'prayer-hijri')[0])).toContain('14 رمضان 1448');
+    expect(propsOf(byTestId(view, 'prayer-hijriAdjust')[0])['data-value']).toBe('-1');
+    expect(textOf(byTestId(view, 'prayer-hijriAdjust-value')[0])).toBe('متأخر يومًا');
+    expect(propsOf(byTestId(view, 'prayer-hijriAdjust')[0])['data-time']).toBeUndefined();
   });
 
   it('draws no time while the maths give none', () => {
