@@ -32,6 +32,12 @@ export {
   configResponseSchema,
   KILL_MODES,
   killRule,
+  LICENCE_RULES_MAX,
+  LICENCE_TOKEN_KEYS_MAX,
+  licencePolicy,
+  licenceRule,
+  ruleId,
+  ruleMatch,
   signedConfigSchema,
   SPEED_TEST_MAX_BYTES,
   SPEED_TEST_MIN_BYTES,
@@ -39,7 +45,57 @@ export {
   tunables,
   versionRange,
 } from './config';
-export type { ConfigDoc, ConfigResponse, KillMode, SignedConfig } from './config';
+export type { ConfigDoc, ConfigResponse, KillMode, LicencePolicy, SignedConfig } from './config';
+
+export {
+  householdSeatRequestSchema,
+  LICENCE_DEV_SEED_LABEL,
+  LICENCE_PRODUCTS,
+  LICENCE_SEATS_MAX,
+  LICENCE_STATES,
+  LICENCE_STORES,
+  LICENCE_TOKEN_MAX_CHARS,
+  LICENCE_TOKEN_MAX_DAYS,
+  licenceCheckRequestSchema,
+  licenceRedeemRequestSchema,
+  licenceSchema,
+  licenceTokenDocSchema,
+  licenceTokenResponseSchema,
+  paymentStartRequestSchema,
+  paymentStartResponseSchema,
+  purchaseRequestSchema,
+  SEAT_LABEL_CT_MAX_CHARS,
+  SEAT_LABEL_MAX_BYTES,
+  sealedLabelSchema,
+  seatListRequestSchema,
+  seatListResponseSchema,
+  seatRemoveRequestSchema,
+  seatSchema,
+  storeRef,
+  voucherCode,
+} from './licence';
+export type {
+  HouseholdSeatRequest,
+  Licence,
+  LicenceCheckRequest,
+  LicenceProduct,
+  LicenceRedeemRequest,
+  LicenceState,
+  LicenceStore,
+  LicenceTokenDoc,
+  LicenceTokenResponse,
+  PaymentStartRequest,
+  PaymentStartResponse,
+  PurchaseRequest,
+  SealedLabel,
+  Seat,
+  SeatListRequest,
+  SeatListResponse,
+  SeatRemoveRequest,
+} from './licence';
+
+export { compareVersions, licenceRuleFor, matchesRule, RULE_DAY_MS, trialEndsAt, versionParts } from './rules';
+export type { RuleInput, RuleMatch } from './rules';
 
 export {
   pairCode,

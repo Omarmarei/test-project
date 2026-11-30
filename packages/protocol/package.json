@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "zod schemas and types shared by the TV app and the backend: config doc, pairing payload, backup envelope, telemetry events.",
+  "description": "zod schemas and types shared by the TV app and the backend: config doc, pairing payload, backup envelope, telemetry events, the licence.",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
@@ -12,7 +12,8 @@
     "./backup-limits": "./src/backup-limits.ts",
     "./legal": "./src/legal.ts",
     "./scrub": "./src/scrub.ts",
-    "./telemetry-buckets": "./src/telemetry-buckets.ts"
+    "./telemetry-buckets": "./src/telemetry-buckets.ts",
+    "./rules": "./src/rules.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

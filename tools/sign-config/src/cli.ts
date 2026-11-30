@@ -16,6 +16,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import type { ConfigDoc } from '@lablo/protocol';
 import {
   ConfigError,
   DAY_MS,
@@ -159,7 +160,10 @@ function sign(env: CliEnv, args: Args): void {
         : `this seed's public key ${publicKey} is not in config/keys.json's production keys`,
     ]);
   }
-  const signed = signConfig(readJson(env, CONFIG_FILES.source), seed, env.now, days);
+  const source = readJson(env, CONFIG_FILES.source);
+  const signed = signConfig(source, seed, env.now, days);
+  // What verify checks against keys.json (the licence's token keys, step 70a), before anything is written.
+  verifyConfig(signed, source, keys);
   writeJson(env, CONFIG_FILES.signed, signed);
   env.log(`Signed ${CONFIG_FILES.signed} with the ${dev ? 'dev' : 'production'} key ${publicKey}.`);
   env.log(`It holds until ${new Date(env.now + days * DAY_MS).toISOString()} (${days} days).`);
@@ -174,6 +178,17 @@ function verify(env: CliEnv): void {
   env.log(`${CONFIG_FILES.signed} is good: signed with the ${verified.signedBy} key, it matches ${CONFIG_FILES.source}.`);
   env.log(`Issued ${new Date(verified.doc.issuedAt).toISOString()}, expires ${new Date(verified.doc.expiresAt).toISOString()} (${days} days left).`);
   env.log(`${verified.doc.kill.length} kill rules, ${verified.doc.blocklist.hashes.length} blocked hosts.`);
+  env.log(licenceLine(verified.doc));
+}
+
+const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
+/** The licence policy in one line (step 70a). */
+function licenceLine(doc: ConfigDoc): string {
+  const licence = doc.licence;
+  if (licence === undefined) return 'No licence policy: the lock is off on every TV.';
+  const on = licence.rules.filter((rule) => rule.lock).length;
+  return `Licence: ${plural(licence.rules.length, 'rule', 'rules')} (${on} with the lock on), a ${licence.trialDays}-day trial, ${licence.graceDays} days' grace offline, ${plural(licence.tokenKeys.length, 'token key', 'token keys')}.`;
 }
 
 function changeBlocklist(env: CliEnv, args: Args, block: boolean): void {

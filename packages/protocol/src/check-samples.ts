@@ -15,6 +15,19 @@ import type * as z from 'zod/mini';
 import { backupEnvelopeSchema, lookupIdSchema } from './backup';
 import { configDocSchema, configResponseSchema } from './config';
 import {
+  householdSeatRequestSchema,
+  licenceCheckRequestSchema,
+  licenceRedeemRequestSchema,
+  licenceTokenDocSchema,
+  licenceTokenResponseSchema,
+  paymentStartRequestSchema,
+  paymentStartResponseSchema,
+  purchaseRequestSchema,
+  seatListRequestSchema,
+  seatListResponseSchema,
+  seatRemoveRequestSchema,
+} from './licence';
+import {
   pairCreateRequestSchema,
   pairCreateResponseSchema,
   pairFileUrlResponseSchema,
@@ -61,6 +74,17 @@ export const SAMPLE_SCHEMAS: Readonly<Record<SampleSchema, z.ZodMiniType>> = {
   lookupId: lookupIdSchema,
   telemetryBatch: telemetryBatchSchema,
   telemetryEvent: telemetryEventSchema,
+  licenceCheckRequest: licenceCheckRequestSchema,
+  licenceRedeemRequest: licenceRedeemRequestSchema,
+  householdSeatRequest: householdSeatRequestSchema,
+  seatListRequest: seatListRequestSchema,
+  seatRemoveRequest: seatRemoveRequestSchema,
+  seatListResponse: seatListResponseSchema,
+  purchaseRequest: purchaseRequestSchema,
+  paymentStartRequest: paymentStartRequestSchema,
+  paymentStartResponse: paymentStartResponseSchema,
+  licenceTokenResponse: licenceTokenResponseSchema,
+  licenceTokenDoc: licenceTokenDocSchema,
 };
 
 /** The name the results carry: `protocol:` and the sample's own. */

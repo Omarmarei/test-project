@@ -1713,6 +1713,52 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - The config's `licence` policy: `rules[]` per platform, country and version; `trialDays`; `graceDays`; `tokenKeys`. sign-config supports it.
     - `docs/store/payments-questions.md`: the two tickets for Omar (PLAN-2 §9).
     - **Done when:** standard done.
+    - **Refined in leg 215 (before building):**
+      - **What the code gave:**
+        - the config's kill rules match in `packages/data/src/config-policy.ts` (`ruleMatches`, `compareVersions`); the server may import only `protocol` and `crypto`, so it can't reuse them;
+        - `signedConfigSchema` (`{doc, sig}`: a doc's exact text and its signature) and `verifySignature` (any of several keys) already fit a signed token;
+        - the backup's `writeToken` is "first writer claims it" (`tokenHash`: b64url SHA-256 of a 32-byte token);
+        - the backup code (`backup-code.ts`): 26 Crockford characters, 128 bits;
+        - sign-config: `docProblems` refuses unknown fields, `verifyConfig` has the keys; the dev config key is SHA-256 of a public label;
+        - `apps/web`'s errors are `{error}` with a status (`http.ts`).
+      - **What the stores' pages say (read this leg, quoted in ADR-016):**
+        - Samsung's server API is `https://checkoutapi.samsungcheckout.com/openapi` (`/invoice/verify`, `/invoice/apply`), signed with the DPI security key ("Do not expose this key"). The TV picks `DEV` (staging) or `PRD`, but no page names a staging host: a ticket question.
+        - Paymentwall calls us; we never call it. Pingbacks come from `216.127.71.0/24`, signed (v2 MD5, v3 SHA-256, the sorted parameters plus the secret key), and are answered `OK`. Type 0 is a purchase, type 2 a chargeback or refund. `uid` is the widget call's.
+      - **Decisions (written into ADR-016):**
+        - **A schema-free `@lablo/protocol/rules`:** `versionParts` and `compareVersions` move there from data (data re-exports them), with `matchesRule`, `licenceRuleFor` (the first matching rule; none means the lock is off) and `trialEndsAt` (the later of first seen and the rule's `from`, plus `trialDays`). The server and the TV's licence worker share them.
+        - **The config's `licence` block is optional,** so older docs and v1 apps are unchanged: `rules[]` of `{id, match, lock, from?}` (`from` is required when `lock` is on, absent when off: the late switch-on), `trialDays` 1–365, `graceDays` 0–90, `tokenKeys` 1–4. `config/config.json` gets no block yet (step 72 adds it).
+        - **sign-config refuses:** duplicate rule ids; a rule after one that matches every TV; a token key listed twice; a token key that is also a config key; the dev licence key in a config signed with a production key.
+        - **The token** `{doc, sig}`: `doc` is a discriminated union on `state` (`trial` with `trialEnds`, `licensed` with `licence: pass {until} | lifetime`, `locked`, `exempt`), plus `v`, `tvIdHash`, `seats` 0–5, `serverNow`, `expiresAt` (after `serverNow`, at most 31 days later).
+        - **The requests:**
+          - every request carries `tvId` and `secret` (bytes32), and household requests also carry `householdId` and `auth`;
+          - check: platform and version (the country comes from the geo header, as for the config);
+          - redeem: a 12-character Crockford voucher;
+          - household create, seat add, seat list, seat remove: the seat id is 16 random bytes from the server, and each label is sealed (`{nonce, ct}`, at most 160 bytes plain);
+          - purchase: Samsung's invoice or the fake store's receipt, as an opaque reference of 1–128 characters with no `/`, `.` or space;
+          - the Paymentwall start: an https link answered.
+        - **Products** `pass` and `lifetime`; **stores** `samsung`, `paymentwall` and `fake` (development and e2e; a production server refuses it).
+        - **A dev licence key:** the public label `lablo.licence.dev-key.v1`, as the config's dev key.
+        - **No server, TV or UI code** (71 and 72 build those). No row crosses the server yet, so there is no no-plaintext test. Instead, samples prove that no request field takes free text (a URL in each string field is refused).
+    - **Built in leg 215** (architecture.md "Designed in step 70a"):
+      - `docs/adr/ADR-016-licence-trial-token-household.md`; ADR-005 marked amended (the licence service; Samsung Checkout's host its one outbound call); the ADR index.
+      - `packages/protocol/src/licence.ts`: the requests (`licenceCheckRequestSchema`, `licenceRedeemRequestSchema`, `householdSeatRequestSchema` for both create and join, `seatListRequestSchema`, `seatRemoveRequestSchema`, `purchaseRequestSchema`, `paymentStartRequestSchema`), the answers (`seatListResponseSchema`, `paymentStartResponseSchema`, `licenceTokenResponseSchema`), the token's doc (`licenceTokenDocSchema`) and the constants.
+      - `packages/protocol/src/config.ts`: `ruleId` and `ruleMatch`, shared by the kill rules and `licenceRule`; `licencePolicy`; `configDocSchema.licence` (optional).
+      - `packages/protocol/src/rules.ts` (`@lablo/protocol/rules`, in package.json's exports and the eslint entry-point list). data's config-policy now matches the kill rules through it and re-exports `compareVersions` and `versionParts`.
+      - sign-config:
+        - `licenceDevPublicKey`;
+        - `docProblems` gains the licence's checks;
+        - `keyProblems` checks the token keys against keys.json, run by `verifyConfig`;
+        - `sign` verifies what it signed before writing;
+        - `verify` prints the policy in one line.
+      - `docs/store/payments-questions.md`: the two tickets, ready to paste. PLAN-2 §9's questions plus Samsung's staging host and custom ID (Q5, Q6) and LG's Paymentwall contract (Q5). Listed in docs/store/README.md.
+      - **Tests and checks:**
+        - **Tests:** written first (12 failing on missing modules).
+        - **The protocol samples:** 88 new (licence 63, config's licence 25), run by the vectors page on Chromium 68 in CI's engines job.
+        - **The no-free-text test:** a panel link, a name and an email in each string field of every request sample.
+        - **sign-config:** 9 new tests, and 2 in cli.test.
+        - **Mutation:** `artifacts/mutate70a.py`, 92 mutants written before the run. 91 killed; the survivor, `rules-fourth-part`, is equivalent. The first run's two gaps were closed by a receipt sample with a dot and a test with two catch-all rules in a row.
+        - **Full `pnpm test`:** 11,447 passed. lint and typecheck are clean.
+        - **Sizes:** main.js 479.2 of 500 KB (unchanged); the config worker 103.4 (+1.1); the pair worker 108.1 (+1.1).
   - [ ] 70b. **The TV's licence keys.**
     - `licenceKey = HMAC(master, "licence")`, the `tvId`, the secret that proves possession, and the check of the token's signature.
     - Test vectors shared by the TV and the server, checked on Chromium 68.

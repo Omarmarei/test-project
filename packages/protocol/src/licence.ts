@@ -1,0 +1,189 @@
+/**
+ * The licence (ADR-016, RELAY step 70a; the server's routes are step 71b, the TV's worker 72a):
+ * what the TV sends to `/v1/licence/*`, and the signed token the server answers.
+ *
+ * - **The TV** proves who it is with `tvId` and `secret`, both from its licence key (step 70b).
+ *   The server keeps only their SHA-256 hashes, and the first TV to send a `tvId` claims it, as
+ *   with the backup's write token. Never a device ID, the backup's `lookupId`, or an email.
+ * - **A household** (the Lablo code, step 70c) is `householdId` and `auth`, both from the
+ *   household key. The server keeps `auth`'s hash. Seat labels arrive sealed under that key.
+ * - **The token** is `{doc, sig}`: the doc's exact text and its Ed25519 signature by the server's
+ *   online key, which the config's `licence.tokenKeys` lists. The TV verifies the signature
+ *   before it parses the text with `licenceTokenDocSchema`.
+ *
+ * No request field takes free text: every string is a fixed-format value (base64url bytes, an
+ * enum, a version, a voucher code, a store reference), so nothing a person typed, and no URL,
+ * can reach the server through these requests (`licence.test.ts`).
+ */
+import * as z from 'zod/mini';
+import { appVersion, base64UrlLength, base64UrlRange, bytes16, bytes32, epochMs, MAC_BYTES, nonce24, platform, signature64 } from './wire';
+
+/** The TVs one licence covers (Omar's decision 2). */
+export const LICENCE_SEATS_MAX = 5;
+/** The longest a token holds after the server's time in it; the TV checks every 12 h. */
+export const LICENCE_TOKEN_MAX_DAYS = 31;
+/** The token's text (a few hundred characters today). */
+export const LICENCE_TOKEN_MAX_CHARS = 2048;
+/** A seat's label before sealing, in UTF-8 bytes (40 characters of Arabic at 4 bytes each). */
+export const SEAT_LABEL_MAX_BYTES = 160;
+/** The sealed label's `ct`, in characters. */
+export const SEAT_LABEL_CT_MAX_CHARS = base64UrlLength(SEAT_LABEL_MAX_BYTES + MAC_BYTES);
+/**
+ * The dev token key's seed is SHA-256 of this label: public on purpose, as the config's dev key.
+ * Development and test servers sign tokens with it; sign-config refuses it in a config signed
+ * with a production key.
+ */
+export const LICENCE_DEV_SEED_LABEL = 'lablo.licence.dev-key.v1';
+
+/** The two one-time products (Omar's decision 2): a 1-year pass and lifetime. */
+export const LICENCE_PRODUCTS = ['pass', 'lifetime'] as const;
+export type LicenceProduct = (typeof LICENCE_PRODUCTS)[number];
+/** Where a licence was bought; `fake` is the browser's store (development and e2e; production refuses it). */
+export const LICENCE_STORES = ['samsung', 'paymentwall', 'fake'] as const;
+export type LicenceStore = (typeof LICENCE_STORES)[number];
+/** The token's states. */
+export const LICENCE_STATES = ['trial', 'licensed', 'locked', 'exempt'] as const;
+export type LicenceState = (typeof LICENCE_STATES)[number];
+
+/** A voucher as the TV sends it: 12 Crockford base32 characters (no I, L, O, U), about 60 bits. */
+export const voucherCode = z.string().check(z.regex(/^[0-9A-HJKMNP-TV-Z]{12}$/));
+
+/**
+ * A store's own reference to a purchase (Samsung's invoice id, the fake store's receipt): opaque,
+ * 1 to 128 characters with no `/`, `.`, `:` or space, so it can't be a URL. The server keeps
+ * only its hash.
+ */
+export const storeRef = z.string().check(z.regex(/^[A-Za-z0-9_-]{1,128}$/));
+
+/** An https link the server made (Paymentwall's hosted form). */
+const httpsLink = z.string().check(z.maxLength(2048), z.regex(/^https:\/\/\S+$/));
+
+/** A seat's label, sealed on the TV under a key from the household key: `secretbox(label, nonce, key)`. */
+export const sealedLabelSchema = z.object({
+  nonce: nonce24,
+  ct: base64UrlRange(MAC_BYTES, SEAT_LABEL_MAX_BYTES + MAC_BYTES),
+});
+export type SealedLabel = z.infer<typeof sealedLabelSchema>;
+
+/** The TV's proof: `tvId` and the secret that proves it owns it (step 70b). */
+const tvFields = { tvId: bytes32, secret: bytes32 };
+/** The household's proof: its id and the token that proves the caller holds its key (step 70c). */
+const householdFields = { householdId: bytes32, auth: bytes32 };
+
+/**
+ * `POST /v1/licence/check`, at the first paint and every 12 h: registers the TV the first time,
+ * then answers its token. The country comes from the request's geo header, as for the config.
+ */
+export const licenceCheckRequestSchema = z.object({ ...tvFields, platform, appVersion });
+export type LicenceCheckRequest = z.infer<typeof licenceCheckRequestSchema>;
+
+/** `POST /v1/licence/redeem`: a voucher (a beta tester's lifetime, a reviewer's). */
+export const licenceRedeemRequestSchema = z.object({ ...tvFields, code: voucherCode });
+export type LicenceRedeemRequest = z.infer<typeof licenceRedeemRequestSchema>;
+
+/**
+ * `POST /v1/licence/household` (create: the first TV claims `householdId`) and
+ * `POST /v1/licence/seat` (join: a TV that holds the household key takes a seat, at most 5).
+ * Both seat the calling TV under its sealed label and answer its token.
+ */
+export const householdSeatRequestSchema = z.object({ ...tvFields, ...householdFields, label: sealedLabelSchema });
+export type HouseholdSeatRequest = z.infer<typeof householdSeatRequestSchema>;
+
+/** `POST /v1/licence/seats`: the household's TVs. */
+export const seatListRequestSchema = z.object({ ...tvFields, ...householdFields });
+export type SeatListRequest = z.infer<typeof seatListRequestSchema>;
+
+/** `POST /v1/licence/seat/remove`: any TV in the household removes any seat (its own too). */
+export const seatRemoveRequestSchema = z.object({ ...tvFields, ...householdFields, seat: bytes16 });
+export type SeatRemoveRequest = z.infer<typeof seatRemoveRequestSchema>;
+
+/** One TV in the household: a random id the server gives the seat, its sealed label, and when. */
+export const seatSchema = z.object({
+  seat: bytes16,
+  label: sealedLabelSchema,
+  addedAt: epochMs,
+  /** Its latest check. */
+  seenAt: epochMs,
+  /** The TV that asked. */
+  self: z.boolean(),
+});
+export type Seat = z.infer<typeof seatSchema>;
+
+/** The answer to the seat list and to a removal. */
+export const seatListResponseSchema = z.object({
+  seats: z.array(seatSchema).check(z.maxLength(LICENCE_SEATS_MAX)),
+});
+export type SeatListResponse = z.infer<typeof seatListResponseSchema>;
+
+/**
+ * `POST /v1/licence/purchase`: a purchase the TV made in a store whose receipt the server checks
+ * (Samsung Checkout's invoice, verified and applied with the DPI key on the server; the fake
+ * store's receipt). The licence joins the household.
+ */
+export const purchaseRequestSchema = z.object({
+  ...tvFields,
+  ...householdFields,
+  store: z.enum(['samsung', 'fake']),
+  product: z.enum(LICENCE_PRODUCTS),
+  receipt: storeRef,
+});
+export type PurchaseRequest = z.infer<typeof purchaseRequestSchema>;
+
+/**
+ * `POST /v1/licence/payment`: Paymentwall's hosted form for the household, signed on the server
+ * with the project's secret key. The TV opens it, or shows it as a QR code to pay on a phone;
+ * Paymentwall's pingback to the server adds the licence, and the TV's next check sees it.
+ */
+export const paymentStartRequestSchema = z.object({
+  ...tvFields,
+  ...householdFields,
+  store: z.literal('paymentwall'),
+  product: z.enum(LICENCE_PRODUCTS),
+});
+export type PaymentStartRequest = z.infer<typeof paymentStartRequestSchema>;
+
+export const paymentStartResponseSchema = z.object({ url: httpsLink, exp: epochMs });
+export type PaymentStartResponse = z.infer<typeof paymentStartResponseSchema>;
+
+/** The token: the doc's exact text and its signature (check, redeem, household, seat and purchase answer it). */
+export const licenceTokenResponseSchema = z.object({
+  doc: z.string().check(z.minLength(2), z.maxLength(LICENCE_TOKEN_MAX_CHARS)),
+  sig: signature64,
+});
+export type LicenceTokenResponse = z.infer<typeof licenceTokenResponseSchema>;
+
+/** A licence: a 1-year pass until a time (passes bought again extend it), or lifetime. */
+export const licenceSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('pass'), until: epochMs }), z.object({ kind: z.literal('lifetime') })]);
+export type Licence = z.infer<typeof licenceSchema>;
+
+const tokenFields = {
+  v: z.literal(1),
+  /** b64url(SHA-256(tvId)): the TV checks the token is its own. */
+  tvIdHash: bytes32,
+  /** The TVs in the household; 0 when the TV is in none. */
+  seats: z.int().check(z.gte(0), z.lte(LICENCE_SEATS_MAX)),
+  /** The server's clock when it signed: the TV never counts time from before the largest it has seen. */
+  serverNow: epochMs,
+  /** The token holds until then; offline, the TV keeps it `graceDays` more. */
+  expiresAt: epochMs,
+};
+
+const MAX_TOKEN_MS = LICENCE_TOKEN_MAX_DAYS * 86400000;
+
+/**
+ * The token's doc. `trial` carries its end; `licensed` its licence; `locked` and `exempt` (the
+ * lock is off for this TV's store and country) nothing more. A field an older app doesn't know
+ * is dropped; a new state needs a new `v`.
+ */
+export const licenceTokenDocSchema = z
+  .discriminatedUnion('state', [
+    z.object({ ...tokenFields, state: z.literal('trial'), trialEnds: epochMs }),
+    z.object({ ...tokenFields, state: z.literal('licensed'), licence: licenceSchema }),
+    z.object({ ...tokenFields, state: z.literal('locked') }),
+    z.object({ ...tokenFields, state: z.literal('exempt') }),
+  ])
+  .check(
+    z.refine((token) => token.expiresAt > token.serverNow, { message: 'expiresAt must be after serverNow', path: ['expiresAt'] }),
+    z.refine((token) => token.expiresAt - token.serverNow <= MAX_TOKEN_MS, { message: `a token holds at most ${LICENCE_TOKEN_MAX_DAYS} days`, path: ['expiresAt'] }),
+  );
+export type LicenceTokenDoc = z.infer<typeof licenceTokenDocSchema>;

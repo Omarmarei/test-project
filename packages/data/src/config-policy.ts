@@ -9,9 +9,13 @@
  * notices are listed apart from the strongest rule.
  *
  * TV code (a worker bundle): no `split`, array destructuring or object spread (Babel's helpers and
- * by-name polyfills), version numbers read with `charCodeAt`.
+ * by-name polyfills).
  */
 import type { ConfigDoc, KillMode } from '@lablo/protocol';
+import { compareVersions, matchesRule } from '@lablo/protocol/rules';
+
+// The version reading moved to `@lablo/protocol/rules` in step 70a; data's callers keep these names.
+export { compareVersions, versionParts } from '@lablo/protocol/rules';
 
 /** The platforms a build reports; `browser` is the desktop dev app. */
 export type ConfigPlatform = 'tizen' | 'webos' | 'browser';
@@ -74,59 +78,12 @@ export function policyStops(policy: ConfigPolicy, mode: Exclude<KillMode, 'notic
 }
 
 /**
- * major.minor.patch as three numbers, or `null` for anything else (a sign, a fourth part, a
- * missing part, more than 5 digits in a part).
- */
-export function versionParts(version: string): number[] | null {
-  const parts = [0, 0, 0];
-  let part = 0;
-  let digits = 0;
-  for (let i = 0; i < version.length; i++) {
-    const c = version.charCodeAt(i);
-    if (c === 46 /* . */) {
-      if (digits === 0 || part === 2) return null;
-      part++;
-      digits = 0;
-    } else if (c >= 48 && c <= 57 && digits < 5) {
-      parts[part] = parts[part]! * 10 + (c - 48);
-      digits++;
-    } else {
-      return null;
-    }
-  }
-  return digits === 0 || part !== 2 ? null : parts;
-}
-
-/**
- * Below zero when `a` is older than `b`, zero when equal, above zero when newer; `NaN` when either
- * isn't major.minor.patch (so no comparison holds: a rule naming versions doesn't match, and no
- * update is asked for).
- */
-export function compareVersions(a: string, b: string): number {
-  const x = versionParts(a);
-  const y = versionParts(b);
-  if (x === null || y === null) return NaN;
-  for (let i = 0; i < 3; i++) {
-    if (x[i] !== y[i]) return x[i]! - y[i]!;
-  }
-  return 0;
-}
-
-/**
  * True when every condition the rule has holds for this TV. A rule naming countries needs a known
- * country; the desktop `browser` platform matches only rules without a platform.
+ * country; the desktop `browser` platform matches only rules without a platform. The matching is
+ * `@lablo/protocol/rules`' (step 70a), which the server shares for the licence's rules.
  */
 export function ruleMatches(rule: KillRule, input: PolicyInput): boolean {
-  const match = rule.match;
-  if (match.platform !== undefined && match.platform !== input.platform) return false;
-  const versions = match.versions;
-  if (versions !== undefined) {
-    if (versions.min !== undefined && !(compareVersions(input.version, versions.min) >= 0)) return false;
-    if (versions.max !== undefined && !(compareVersions(input.version, versions.max) <= 0)) return false;
-  }
-  const countries = match.countries;
-  if (countries !== undefined && (input.country === null || countries.indexOf(input.country) === -1)) return false;
-  return true;
+  return matchesRule(rule.match, input);
 }
 
 function policyRule(rule: KillRule): PolicyRule {
