@@ -133,7 +133,7 @@ export class SamsungDpiClient implements SamsungCheckout {
     } catch {
       throw badAnswer();
     }
-    if (typeof answer !== 'object' || answer === null || Array.isArray(answer)) throw badAnswer();
+    if (typeof answer !== 'object' || answer === null) throw badAnswer();
     const status = (answer as Answer).CPStatus;
     if (typeof status !== 'string') throw badAnswer();
     if (status !== SUCCESS) throw new ServiceError(`SAMSUNG_DPI_${/^\d{1,10}$/.test(status) ? status : 'STATUS'}`);
