@@ -14,8 +14,9 @@
   - `apps/web/src/server/licence.ts` and `licence-setup.ts` (step 71b1): the check, the token, the signing key and the policy (§D's "Built in step 71b1");
   - `apps/web/src/server/licence.ts` (step 71b2): redeem, the household and its seats (§F's "Built in step 71b2");
   - `apps/web/src/server/licence.ts`'s `purchaseLicence` and `apps/web/src/server/stores/` (step 71c1): the purchase, Samsung's DPI client and passes that stack (§F's and §G's "Built in step 71c1");
-  - `apps/web/src/server/licence.ts`'s `paymentwallPingback` and `apps/web/src/server/stores/paymentwall.ts` (step 71c2): Paymentwall's pingback (§F's and §G's "Built in step 71c2").
-- **Built later:** the rest of the server (71d the admin CLI), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase on the TV (74–76).
+  - `apps/web/src/server/licence.ts`'s `paymentwallPingback` and `apps/web/src/server/stores/paymentwall.ts` (step 71c2): Paymentwall's pingback (§F's and §G's "Built in step 71c2");
+  - `apps/web/admin/` (step 71d): the admin CLI `pnpm licence`, and the `lock` voucher in `licence.ts` (§F's "Built in step 71d"; docs/runbooks/licence.md).
+- **Built later:** the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase on the TV (74–76).
 
 ## Context
 - **Omar's decisions (PLAN-2 §2):**
@@ -76,6 +77,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **One salt for every platform and app id,** since a household spans a Samsung and an LG.
   - **The `link` envelope carries the code's text, not the key** (a reversible call, leg 216): the TV already in boxes the code to the new TV's pairing key as a pairing payload (`sealHouseholdLink`, `openHouseholdLink`). The new TV derives the key itself, so it can show the code in Settings like the first TV (step 73a). The code and the key give the same power over the household.
   - The Lablo code and the backup code share a format. A backup code typed where the Lablo code goes gives a household the server doesn't know, so the join is refused.
+- **Support names a household by its Lablo code** (step 71d): the user reads it off a TV, and the admin CLI derives the id and the label key on the operator's machine. Only the id reaches the database, so the server still never sees the code; the key opens the seats' labels there, so support can tell the TVs apart.
 
 ### C. Policy in the signed config
 `licence` (optional; a v1 app drops it):
@@ -154,7 +156,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 - **Built so far:** `check` (step 71b1); `redeem`, `household`, `seat`, `seats` and `seat/remove` (step 71b2); `purchase` (step 71c1); Paymentwall's pingback (step 71c2; its refusals are in "Built in step 71c2" below). Their refusals: 400 a body the protocol refuses (and the `browser` platform on Vercel), 413 over 2 KB, 401 another secret for a claimed `tvId` (and, for the list and the removal, a TV the server doesn't know, or another household `auth`), 404 an unknown voucher, household or seat, 409 a voucher used up, a sixth seat, or a TV seated in another household, 429 past a rate limit, 503 when the database, a service or the setup fails.
 - **Built in step 71b2** (`apps/web/src/server/licence.ts`; runbook web.md "The licence routes"). Calls made there (reversible until step 34's production migration):
   - **The licence's platforms** are `tizen`, `webos` and `browser` (the desktop dev app's, which matches only rules naming no platform). A server on Vercel refuses `browser` with 400. Check, redeem, the household's create and join, and purchase carry `platform` and `appVersion`, because the token they answer follows today's rule.
-  - **A voucher:** the server keeps the SHA-256 of its code's text. One TV uses it once: the licence's receipt is the SHA-256 of the code's hash, a colon and the TV's `tvIdHash`, so the same TV redeeming again gets its token and uses nothing more. The use and the licence are one statement, so a voucher is never used past `maxUses` and a use never goes without its licence. A `pass` voucher gives a year from the redeem; today's vouchers are `lifetime` (step 71d adds the reviewer's kind). A licence refunded on that TV isn't given again.
+  - **A voucher:** the server keeps the SHA-256 of its code's text. One TV uses it once: the licence's receipt is the SHA-256 of the code's hash, a colon and the TV's `tvIdHash`, so the same TV redeeming again gets its token and uses nothing more. The use and the licence are one statement, so a voucher is never used past `maxUses` and a use never goes without its licence. A `pass` voucher gives a year from the redeem; a `lock` voucher (step 71d) gives no licence and ends the TV's trial. A licence refunded on that TV isn't given again.
   - **A voucher's licence belongs to the TV's household** if the TV has a seat, else to the TV. It moves to the household the TV makes or joins later.
   - **The household's seats change under its row's lock** (`SELECT … FOR UPDATE`): at most five, whatever the timing (three joins at once on a household of four give one seat).
   - **Create on a household that exists, with the right `auth`,** seats the TV as a join does (a retry after a lost answer, or a second TV with the code). **A TV seated there already** gets its new label. **A TV seated in another household** is refused (409): its seat must be removed first.
@@ -174,6 +176,12 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **Type 0 gives the household `uid` names the licence**, kept with `ref`'s hash; a resent `ref` writes nothing. **Type 2 marks it refunded,** in one statement that writes it refunded if its purchase never came (a late purchase then adds nothing) and keeps the first refund's date. Other types answer `OK` and change nothing.
   - **A test pingback** (`is_test=1`) for a real household gives a real licence (only our dashboard's tool, or a test-mode widget our server signed, sends one; the admin CLI refunds it); for an unknown household or product it answers `OK` and writes nothing. A live one answers 404, which Paymentwall's dashboard shows.
   - **No rate limit:** the source and the signature refuse before any database or limiter call, and a limit could hold back Paymentwall's own resends after an outage.
+- **Built in step 71d** (`apps/web/admin/`, `pnpm licence`; `licence.ts`'s `VOUCHER_KINDS` and `endTrial`; docs/runbooks/licence.md). Calls made there (reversible until step 34):
+  - **The voucher kinds** are `lifetime` (a beta tester's, a reviewer's full app), `pass` (a year from the redeem) and `lock`. The store tickets promise reviewers "a voucher code that unlocks the full app, and another that shows the locked state": `lifetime` is the first, `lock` the second.
+  - **A `lock` voucher** writes no licence. Its redeem reads the voucher's kind first; then, in one statement, it counts a use (while under `maxUses`) and sets the TV's `lockFrom` 365 days back (the config's largest `trialDays`), so the trial is over under any rule that locks. The rule still decides: where none locks, the TV stays `exempt`, and a licence still wins. Each redeem uses a use, the same TV's too (no licence row records it). The redeem answers the token with the new date.
+  - **The CLI** reads `DATABASE_URL` (the env, else `apps/web/.env`) and names the host, port and database on its first line (never the user or the password; `(not local)` for another host). Its writes (`voucher`, `refund`, `seat-remove`) are dry runs until `--yes`: a production write is Omar's word each time. A voucher's code is printed once, at creation; the row keeps `voucherHash(code)`.
+  - **A refund** sets `refundedAt` where it is null (the first date stays), by a store's reference (`storeRefHash`), a licence's number, or a voucher: `--voucher` closes it first (`uses = maxUses`) and refunds every licence it gave, in one transaction.
+  - **A seat reset** removes one seat or all under the household row's lock, as the route's removal. The household is named by the Lablo code (asked for, never on the command line) or by its id.
 - **No request field takes free text.** Every string is base64url bytes, an enum, a version, a voucher code or a store reference (1–128 characters, no `/`, `.`, `:` or space). A sample test puts a URL, a name and an email in each field and checks each is refused.
 
 ### G. The store hosts (step 71c builds the calls)
@@ -213,7 +221,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **A licence has one owner:** a household, or the TV that redeemed a voucher before it had a Lablo code (the redeem request carries no household). It moves to the household that TV makes or joins, so it outlives the TV.
   - **A voucher's licence** has store `voucher`, and its receipt hash is the hash of the voucher's code hash and the redeeming TV, so the same TV redeeming twice uses the voucher once.
   - **Refunded is a date** (`refundedAt`), which also says when.
-  - **No row is deleted by another's delete:** every foreign key refuses, and the admin CLI (step 71d) removes rows in order.
+  - **No row is deleted by another's delete:** every foreign key refuses. The admin CLI (step 71d) deletes seats only; anything else (a household's erasure, if counsel's text offers one) goes by hand in the order docs/runbooks/licence.md gives.
   - **A `Trial` row is kept for good:** deleting it would start that TV's trial again. Counsel's privacy text says so (a hash per TV, with no end date).
 
 ## Options not taken

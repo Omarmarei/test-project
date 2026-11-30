@@ -25,6 +25,7 @@ see "No outbound network" below.
 | `pnpm web:db:down` | Stops it, and the stand-ins (the volume stays; `docker compose -f apps/web/docker-compose.yml down -v` deletes the data too). |
 | `pnpm web:stand-ins` | Starts the production services' stand-ins (step 65a): an S3 server on `127.0.0.1:54330` and Redis behind an Upstash-style REST API on `127.0.0.1:54331`. `LABLO_STAND_INS=1 pnpm test:web` then runs the R2 and Upstash adapters' contract against them ("The production adapters" below). |
 | `pnpm web:r2-config --origin https://<host> --out <dir>` | Writes the R2 buckets' lifecycle and CORS files for wrangler and prints the commands that apply them (step 65b, "Deploying" below). It changes no bucket. |
+| `pnpm licence <command>` | The licence's admin CLI (step 71d): vouchers, refunds, seat resets and lookups against `DATABASE_URL`'s database; writes are dry runs until `--yes`. See [licence.md](licence.md). |
 | `pnpm web:dev` | `next dev` on http://localhost:3100. |
 | `pnpm build:web` | `next build` (Turbopack). |
 | `pnpm --filter @lablo/web start` | `next start` on port 3100, after a build. |
@@ -742,7 +743,8 @@ store. Step 71a makes the tables; the routes come in step 71b, so nothing writes
   `Licence_one_owner`, `Licence_until_by_kind`, `Licence_voucher_by_store`,
   `Voucher_uses_within_max`.
 - **Deleting:** every foreign key refuses. Remove a household's licences, then its seats, then
-  the household. A TV's row goes only once no seat and no licence names it.
+  the household. A TV's row goes only once no seat and no licence names it. The admin CLI
+  (`pnpm licence`, step 71d) deletes seats only ([licence.md](licence.md)).
 - **The migration** `licence_tables` is applied to the local development database only
   (`prisma migrate deploy`, leg 217). Production is step 34's, with Omar's OK.
 - **Tests:** `pnpm test:web` (`apps/web/test/database.web.test.ts`: the nine tables, each licence
@@ -818,10 +820,11 @@ wrapper.
   | `POST /v1/licence/seats` | `{tvId, secret, householdId, auth}` | `{seats: [{seat, label, addedAt, seenAt, self}]}` |
   | `POST /v1/licence/seat/remove` | the same, plus `seat` | the seats left |
 
-  - **A voucher** is a `Voucher` row with the SHA-256 of its code (`voucherHash`); step 71d's
-    `pnpm licence` makes them. Until then, by hand on a local database:
-    `INSERT INTO "Voucher" ("codeHash", "kind", "maxUses") VALUES ('<b64url SHA-256 of the code>', 'lifetime', 1)`.
-    One TV uses it once; a redeem answers 404 for an unknown code and 409 once it is used up.
+  - **A voucher** is a `Voucher` row with the SHA-256 of its code (`voucherHash`):
+    `pnpm licence voucher --kind lifetime|pass|lock --yes` makes them and prints each code once
+    ([licence.md](licence.md)). One TV uses a `lifetime` or `pass` code once; a `lock` code
+    (step 71d) gives no licence and ends the TV's trial, using a use at each redeem. A redeem
+    answers 404 for an unknown code and 409 once it is used up.
   - **A household** is made by its first TV's create; the first TV to send a `householdId`
     claims it with its `auth`. Another `auth` is refused (401); a sixth seat, or a TV seated in
     another household, gets 409. A TV's own voucher licences move to the household it joins.
@@ -893,7 +896,8 @@ wrapper.
     TVs lock at their next check. A refund that comes before its purchase writes the licence
     refunded, so the purchase then adds nothing. **Other types** answer `OK` and change nothing.
   - **A test pingback** (`is_test=1`, from the project's Test Pingback Tool or a test payment)
-    for a real household gives a real licence (the admin CLI, step 71d, refunds it); for an
+    for a real household gives a real licence (`pnpm licence refund --store paymentwall --ref <ref>`
+    refunds it); for an
     unknown household or product it answers `OK` and writes nothing. A live one for an unknown
     household or product answers 404, so Paymentwall's dashboard shows it.
   - **Its refusals** (no CORS header; only Paymentwall calls it): 400 a malformed query or another

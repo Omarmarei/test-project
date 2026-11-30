@@ -1,0 +1,149 @@
+# Runbook: the licence's admin CLI (`pnpm licence`)
+
+The support path of [ADR-016](../adr/ADR-016-licence-trial-token-household.md): vouchers, refunds,
+seat resets and lookups, run by hand against the licence tables (RELAY step 71d). The code is in
+`apps/web/admin/` (`licence.ts` the entry, `licence-cli.ts` the commands, `licence-admin.ts` the
+database work); the routes the TVs call are in [web.md](web.md) "The licence routes".
+
+## Before you run it
+- **The database** is `DATABASE_URL` from the environment, or else `apps/web/.env`'s (as for the
+  Prisma CLI and `pnpm test:web`). Locally: `pnpm web:db`, then the `.env` from `.env.example`.
+- **Every run's first line names it:** `database: <host>:<port>/<name>`, never the user or the
+  password, with `(not local)` for any host but `localhost`, `127.0.0.1` or `[::1]`. Read it
+  before anything else.
+- **Writes are dry runs until `--yes`.** `voucher`, `refund` and `seat-remove` print what they
+  would change, with counts, and write nothing. `lookup` only reads.
+- **A production write is Omar's word, each time** (global CLAUDE.md). Run the dry run, show him
+  its output, and rerun with `--yes` only after his yes. Nothing is in production before step 34.
+- **Against production** (after step 34): put the production `DATABASE_URL` in the shell for one
+  command and take it out after, never in a file in the repo. In PowerShell:
+  `$env:DATABASE_URL = '<from Vercel>'; pnpm licence lookup --voucher <code>; Remove-Item Env:DATABASE_URL`.
+- **Exit codes:** 0 done (a dry run too); 1 nothing found, a refusal or an error (the message
+  says which); 2 bad arguments (the usage follows, and nothing was opened).
+- **No log file:** the output goes to the terminal only. A voucher's code is printed once, when
+  it is made. The Lablo code is never printed.
+
+## The commands
+| Command | Does | Writes |
+|---|---|---|
+| `pnpm licence voucher --kind lifetime\|pass\|lock [--uses N] [--count M] [--yes]` | makes M codes (1–500, default 1) of N uses each (1–1000, default 1) | with `--yes` |
+| `pnpm licence refund --store samsung\|paymentwall\|fake --ref <ref> [--yes]` | refunds the licence of that purchase | with `--yes` |
+| `pnpm licence refund --licence <number> [--yes]` | refunds that licence | with `--yes` |
+| `pnpm licence refund --voucher <code> [--yes]` | refunds every licence the voucher gave and closes it | with `--yes` |
+| `pnpm licence seat-remove (--code \| --household <id>) (--seat <id> \| --all) [--yes]` | frees a seat of the household, or all of them | with `--yes` |
+| `pnpm licence lookup --voucher <code>` | the voucher: kind, uses, made, its licences | no |
+| `pnpm licence lookup --store … --ref …` or `--licence <number>` | the licence, and its household's seat count | no |
+| `pnpm licence lookup --code` or `--household <id>` | the household: its seats, its licences, and what counts now | no |
+
+`pnpm licence` alone (or `--help`) prints the usage.
+
+### Vouchers
+- **The kinds:**
+
+  | Kind | A redeem gives | For |
+  |---|---|---|
+  | `lifetime` | a lifetime licence (to the TV's household if it has a seat, else to the TV; it follows the TV into a household later) | beta testers, a reviewer's full app, support's replacement |
+  | `pass` | a pass of a year from the redeem (passes stack) | support's replacement for a pass |
+  | `lock` | no licence: the TV's trial ends at once (its lock-on date moves 365 days back) | a reviewer, or a beta tester, who must see the lock |
+
+- **A code** is 12 characters of Crockford's alphabet (0–9 and A–Z without I, L, O and U), about
+  60 random bits. The CLI prints each once; the server keeps its SHA-256 only, so a lost code is
+  gone: make another and close the old one (`refund --voucher`). The CLI reads a typed code as
+  the TV does: spaces and dashes dropped, lower case as upper, I and L as 1, O as 0.
+- **Uses:** one TV uses a `lifetime` or `pass` code once (the same TV again gets its token and
+  uses nothing more). A `lock` code uses a use at every redeem, the same TV's too, because it
+  writes no licence to find again.
+- **A `lock` code shows the lock only where the config locks:** the TV's licence rule still
+  decides. Where the signed config keeps the lock off for that store and country, the TV stays
+  `exempt`; a licence still wins (`licensed`). A TV whose trial a `lock` code ended stays past its
+  trial: if the lock comes on there later, it is locked at once. Redeem it before a full-app code.
+- **Beta testers:** one `lifetime` code each, one use: `pnpm licence voucher --kind lifetime --count 20 --yes`.
+  The licence goes to the tester's household, so their other TVs share it.
+- **Store reviewers** (the tickets promise "a voucher code that unlocks the full app, and another
+  that shows the locked state"): for each submission, a `lock` code and a `lifetime` code, a few
+  uses each (`--uses 5`). The form's "Voucher Code" field says which is which, and that the lock
+  code goes first. If a code leaks, take it back with `refund --voucher`.
+- **Where a TV takes a code:** Settings › Licence and the lock card (steps 72–74). Until then,
+  the redeem route by hand ([web.md](web.md) "The licence routes").
+
+### Refunds
+- **What a refund does:** the licence's `refundedAt` is set to now, and it no longer counts. Each
+  TV in the household reads `locked` (or `trial` or `exempt`, by its rule) at its next check, every
+  12 hours; a TV that stays offline keeps its token at most 7 days plus the config's `graceDays`.
+  A licence refunded already keeps its first date.
+- **Samsung:** refunds come through a Samsung ticket (no API, no notice). Take the `InvoiceID` from
+  the ticket, then `pnpm licence refund --store samsung --ref <InvoiceID>`.
+- **Paymentwall:** refunds, chargebacks and fraud arrive as type 2 pingbacks and need nothing by
+  hand. By hand only for a test pingback's licence, or a refund whose pingback never came:
+  `pnpm licence refund --store paymentwall --ref <ref>`.
+- **A voucher's licences:** `--licence <number>` for one TV's (`lookup --voucher` lists them), or
+  `--voucher <code>` for all of them, which also closes the voucher (`uses` set to `maxUses`): no
+  TV can redeem it after. A refunded TV can't redeem the same voucher again.
+
+### Seat resets
+- **The household is named by its Lablo code** (`--code`): the user reads it off any of their TVs
+  (Settings, step 73a). The CLI asks for it (`Lablo code: `); never put it on the command line,
+  where the shell's history would keep it. The CLI derives the household's id and label key on
+  this machine; only the id reaches the database.
+- **With the code the seats show their labels** (the names the user gave the TVs, opened here),
+  their added date and their last check, so the dead TV is the one not seen for weeks. A label that
+  doesn't open says so (a TV sealed it under another key).
+- **Without the code,** `--household <id>` (from a receipt's lookup) shows the labels sealed: tell
+  the TVs apart by "last seen".
+- **What stays:** the removed TV keeps its trial; the household keeps its licences; an empty
+  household stays for the code to join again. A removed TV that checks again reads its own state
+  (its trial, or its own licences).
+
+### Lookups
+- **`lookup --voucher <code>`:** `voucher: <kind>, uses <n> of <max>, made <date>`, then its
+  licences. A closed voucher reads `uses <max> of <max>`.
+- **`lookup --store … --ref …` / `--licence <number>`:** the licence (kind, store, given, until,
+  refunded, owner), then `household <id>: <n> of 5 seats`.
+- **`lookup --code` / `--household <id>`:** the household, its seats, its licences and
+  `counts now:` (`lifetime`, `a pass until <date>` with the passes stacked, or `nothing`), as the
+  token would say.
+- **Dates** are UTC (`2026-12-01T09:00:00.000Z`). A licence's number is its row's `id`.
+
+## What support does
+1. **"I want a refund" (Samsung):** Samsung's ticket decides it. Once Samsung has refunded:
+   `pnpm licence refund --store samsung --ref <InvoiceID>` (the dry run first), then `--yes` with
+   Omar's word. The TVs lock at their next check.
+2. **"I lost my Lablo code":** any TV still in the household shows it in Settings (step 73a). If
+   every TV is gone, the code can't be found again (the server never had it):
+   1. find the purchase: `pnpm licence lookup --store <store> --ref <the receipt's reference>`
+      (for Paymentwall, which field of its receipt holds `ref` is step 75's first test purchase to
+      check);
+   2. make a voucher of the same kind, one use, and send it to the user: they make a new household
+      on a TV and redeem it there (a `pass` voucher gives a full year from its redeem);
+   3. refund the old licence (`--licence <number>`) so the purchase counts once.
+3. **"A dead TV holds a seat":** remove it from any TV in the household (Settings › Licence, step
+   73), or from a new TV that has the code when all five seats are taken. If that fails:
+   `pnpm licence seat-remove --code --seat <id>` with the user's code, choosing the seat by its
+   label or its last check.
+4. **"My voucher doesn't work":** `pnpm licence lookup --voucher <code>`. `No such voucher.`: a
+   typo (the CLI reads it as the TV does), or a code never made. `uses <max> of <max>`: used up or
+   closed; make another if it should work.
+5. **A voucher code leaked:** `pnpm licence refund --voucher <code>`, then `--yes`.
+6. **A request to delete a household's data** (if counsel's text offers one): the CLI deletes
+   seats only. By hand, in one transaction and with Omar's word: the household's licences, then
+   its seats, then the household (every foreign key refuses a delete out of order). A TV's
+   `Trial` row stays: deleting it would start that TV's trial again (counsel's text says so).
+
+## By hand (locally)
+1. `pnpm web:db`, then `pnpm web:dev`.
+2. `pnpm licence voucher --kind lifetime --yes`: note the code.
+3. Redeem it: `curl -s -X POST http://localhost:3100/v1/licence/redeem -H "content-type: application/json" -d "{\"tvId\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"secret\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"platform\":\"webos\",\"appVersion\":\"1.1.0\",\"code\":\"<code>\"}"`:
+   the token's doc says `"state":"licensed"`.
+4. `pnpm licence lookup --voucher <code>`: `uses 1 of 1`, one licence, `a TV with no household`.
+5. `pnpm licence refund --voucher <code>` (a dry run), then with `--yes`: the same TV's check
+   ([web.md](web.md)'s `curl`) says `"state":"exempt"`.
+6. A `lock` code redeemed on the dev server answers `exempt`: the bundled config has no licence
+   policy until step 72, so no rule locks. Its use shows in `lookup --voucher`.
+
+## Tests
+- `pnpm test`: `apps/web/test/licence-cli.test.ts` (the arguments, the codes, the database line,
+  the run's exit codes, the voucher kinds).
+- `pnpm test:web`: `apps/web/test/licence-admin.web.test.ts` against Postgres (each command
+  through `runLicenceCli` with the test's client: vouchers made and redeemed, dry runs that write
+  nothing, refunds the token sees, the `lock` kind under a locking rule and an open one, seats
+  removed, the lookups, and the no-plaintext search over the output and every table).
