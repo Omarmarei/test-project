@@ -1,4 +1,5 @@
 import { createHash, createPrivateKey, createPublicKey, sign as nodeSign, verify as nodeVerify } from 'node:crypto';
+import { configDocSchema } from '@lablo/protocol';
 import { describe, expect, it } from 'vitest';
 import {
   ConfigError,
@@ -14,6 +15,8 @@ import {
   docProblems,
   expiryProblem,
   formatSeed,
+  keyProblems,
+  licenceDevPublicKey,
   parseKeys,
   parseSeed,
   publicKeyOf,
@@ -312,6 +315,90 @@ describe('signing and verifying', () => {
     expect(expiryProblem(doc, doc.expiresAt - 1)).toBeNull();
     expect(expiryProblem(doc, doc.expiresAt)).toBe(`the config expired on ${new Date(doc.expiresAt).toISOString()}: sign it again`);
     expect(expiryProblem(doc, doc.expiresAt + DAY_MS)).not.toBeNull();
+  });
+});
+
+describe('the licence policy (step 70a, ADR-016)', () => {
+  const TOKEN_A = publicKeyOf(seedOf(7));
+  const TOKEN_B = publicKeyOf(seedOf(8));
+  const on = (id: string, match: object) => ({ id, match, lock: true, from: NOW });
+  const off = (id: string, match: object) => ({ id, match, lock: false });
+  const licence = (over: Record<string, unknown> = {}) => ({
+    rules: [on('lg-gcc', { platform: 'webos', countries: ['AE', 'SA'] }), off('everyone-else', {})],
+    trialDays: 42,
+    graceDays: 14,
+    tokenKeys: [TOKEN_A, TOKEN_B],
+    ...over,
+  });
+  const checked = (over: Record<string, unknown> = {}) => docProblems(stampDoc(source({ licence: licence(over) }), NOW, 30));
+  const parsedDoc = (over: Record<string, unknown> = {}) => configDocSchema.parse(stampDoc(source({ licence: licence(over) }), NOW, 30));
+
+  it("derives the dev licence key from its public label, apart from the config's dev key", () => {
+    expect(licenceDevPublicKey()).toBe(nodePublicKey(new Uint8Array(createHash('sha256').update('lablo.licence.dev-key.v1').digest())));
+    expect(licenceDevPublicKey()).not.toBe(devPublicKey());
+  });
+
+  it('passes a good policy, and a doc without one', () => {
+    expect(checked()).toStrictEqual([]);
+    expect(checked({ rules: [] })).toStrictEqual([]);
+    expect(docProblems(stampDoc(source(), NOW, 30))).toStrictEqual([]);
+  });
+
+  it('refuses a rule id used twice', () => {
+    expect(checked({ rules: [on('lg', { platform: 'webos' }), off('lg', { platform: 'tizen' })] })).toStrictEqual(['licence.rules[1].id: lg is used twice']);
+  });
+
+  it('refuses a rule after one that matches every TV, which could never apply', () => {
+    expect(checked({ rules: [off('everyone', {}), on('lg', { platform: 'webos' })] })).toStrictEqual([
+      'licence.rules[1]: never applies: licence.rules[0] (everyone) before it matches every TV',
+    ]);
+    expect(checked({ rules: [off('everyone', { versions: {} }), on('lg', { platform: 'webos' }), on('samsung', { platform: 'tizen' })] })).toStrictEqual([
+      'licence.rules[1]: never applies: licence.rules[0] (everyone) before it matches every TV',
+      'licence.rules[2]: never applies: licence.rules[0] (everyone) before it matches every TV',
+    ]);
+    expect(checked({ rules: [off('everyone', {}), on('all-on', {}), on('lg', { platform: 'webos' })] })).toStrictEqual([
+      'licence.rules[1]: never applies: licence.rules[0] (everyone) before it matches every TV',
+      'licence.rules[2]: never applies: licence.rules[0] (everyone) before it matches every TV',
+    ]);
+    expect(checked({ rules: [on('new', { versions: { min: '1.1.0' } }), off('rest', {})] })).toStrictEqual([]);
+    expect(checked({ rules: [on('old', { versions: { max: '1.0.9' } }), off('rest', {})] })).toStrictEqual([]);
+    expect(checked({ rules: [on('us', { countries: ['US'] }), off('rest', {})] })).toStrictEqual([]);
+  });
+
+  it('refuses a token key listed twice', () => {
+    expect(checked({ tokenKeys: [TOKEN_A, TOKEN_B, TOKEN_A] })).toStrictEqual(['licence.tokenKeys[2]: listed twice']);
+  });
+
+  it("refuses the schema's issues by path, and a field it would strip", () => {
+    expect(checked({ trialDays: 0 })).toStrictEqual([expect.stringMatching(/^licence\.trialDays: /)]);
+    expect(checked({ rules: [{ ...off('rest', {}), from: NOW }] })).toStrictEqual(['licence.rules[0].from: not a field of the config (a typo?)']);
+  });
+
+  it('refuses a token key that is also a config key: the licence keys sign tokens only', () => {
+    expect(keyProblems(parsedDoc({ tokenKeys: [TOKEN_A, devPublicKey()] }), DEV_KEYS)).toStrictEqual([
+      'licence.tokenKeys[1]: is a config signing key (keys.json); the licence has keys of its own',
+    ]);
+    expect(keyProblems(parsedDoc({ tokenKeys: [publicKeyOf(PROD_B)] }), PROD_KEYS)).toStrictEqual([
+      'licence.tokenKeys[0]: is a config signing key (keys.json); the licence has keys of its own',
+    ]);
+    expect(keyProblems(parsedDoc(), PROD_KEYS)).toStrictEqual([]);
+  });
+
+  it('allows the dev licence key only while there are no production keys', () => {
+    expect(keyProblems(parsedDoc({ tokenKeys: [licenceDevPublicKey()] }), DEV_KEYS)).toStrictEqual([]);
+    expect(keyProblems(parsedDoc({ tokenKeys: [TOKEN_A, licenceDevPublicKey()] }), PROD_KEYS)).toStrictEqual([
+      'licence.tokenKeys[1]: is the dev licence key, which a production config never trusts',
+    ]);
+    expect(keyProblems(parsedDoc(), DEV_KEYS)).toStrictEqual([]);
+    expect(keyProblems(verifyConfig(signConfig(source(), devSeed(), NOW, 30), source(), DEV_KEYS).doc, PROD_KEYS)).toStrictEqual([]);
+  });
+
+  it('makes verify refuse a signed doc whose token keys are wrong', () => {
+    const doc = source({ licence: licence({ tokenKeys: [licenceDevPublicKey()] }) });
+    expect(problemsOf(() => verifyConfig(signConfig(doc, PROD_A, NOW, 30), doc, PROD_KEYS))).toStrictEqual([
+      'licence.tokenKeys[0]: is the dev licence key, which a production config never trusts',
+    ]);
+    expect(verifyConfig(signConfig(doc, devSeed(), NOW, 30), doc, DEV_KEYS).doc.licence?.tokenKeys).toStrictEqual([licenceDevPublicKey()]);
   });
 });
 

@@ -1,0 +1,154 @@
+# ADR-016: The licence: a trial per TV, a signed token, a household of 5 TVs, and the store hosts the server may call
+
+- **Status:** Accepted. Built on Omar's phase 2 decisions 1–4 and 7 (2026-11-28, docs/PLAN-2.md §2).
+- **Date:** 2026-11-30 (relay step 70a)
+- **Amends:** [ADR-005](ADR-005-servers-never-touch-provider-urls.md)'s list of what the backend handles, and its rule against outbound calls: the backend now also runs the licence service, and it may call fixed store hosts.
+- **Implemented in:**
+  - `packages/protocol/src/licence.ts`: the requests and the token;
+  - `packages/protocol/src/config.ts`: the config's `licence` policy;
+  - `packages/protocol/src/rules.ts`: the rule matching that the TV and the server share;
+  - `tools/sign-config`: the policy's checks.
+- **Built later:** the TV's keys (step 70b) and the household's (70c), the server (71), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase (74–76).
+
+## Context
+- **Omar's decisions (PLAN-2 §2):**
+  - Lablo is paid, with no free tier. Every TV gets the full app for 6 weeks from its own install, with a countdown from day 1. Then the app locks, but Settings, Check the connection, Send a report, Help, Backup, About and Licence stay open.
+  - One licence covers 5 TVs. It is transferable and can be refunded within 14 days. There are two one-time products, priced per country: a 1-year pass and lifetime.
+  - Purchase is in the launch build. The signed config switches the lock per store and country. Where it comes on late, the TVs there get 6 weeks from that day.
+  - Closed-beta testers get a free lifetime licence (vouchers).
+  - "These TVs are mine" is a Lablo code, with no email.
+- **ADR-005:** our servers never fetch a provider URL, and hold nothing that identifies a user's provider. **ADR-006:** pairing and backup are end to end. The backup's `master` comes from the device ID, or from a random backup code when the user said "Not now". The server keeps only the hash of the write token, and the first writer claims it.
+- **What the stores' pages say** (read 2026-11-30; PLAN-2 §4 has the rest):
+  - **Samsung Checkout:**
+    - The seller's server calls `strUrlDPI = "https://checkoutapi.samsungcheckout.com/openapi"`, at `/invoice/verify` and `/invoice/apply`, with the DPI security key: "Do not expose this key."
+    - The TV's Billing API chooses `"DEV"` ("Staging server") or `"PRD"` ("Operating server"). No page names a staging host for the server's calls.
+    - Sources: [implementing the purchase process](https://developer.samsung.com/smarttv/develop/guides/samsung-checkout/implementing-the-purchase-process.html), [Billing API](https://developer.samsung.com/smarttv/develop/api-references/samsung-product-api-references/billing-api.html).
+  - **Paymentwall:**
+    - Paymentwall calls the merchant. Its pingback carries `uid` ("The value of parameter "uid" from Widget call"), `goodsid`, `type`, `ref` and a signature.
+    - Type 0 means "When product is purchased". Type 2 means "When user initiates a chargeback, requests a refund, or is implicated in fraudulent activity".
+    - The merchant answers `OK`; any other answer is resent "within 30 minutes".
+    - Pingbacks come from "216.127.71.0/24".
+    - The signature is MD5 (version 2) or SHA-256 (version 3) over the sorted parameters followed by the secret key.
+    - Sources: [pingbacks](https://docs.paymentwall.com/reference/pingback-home), [signature calculation](https://docs.paymentwall.com/reference/signature-calculation).
+    - The hosted form and its QR code load from Paymentwall (`api.paymentwall.com`), and its widget call is signed with the project's secret key ([Smart TV SDK](https://docs.paymentwall.com/integration/sdks/smart_tv), [digital goods](https://docs.paymentwall.com/integration/widget/digital-goods)).
+
+## Decision
+
+### A. Who a TV is (step 70b builds the keys and their test vectors)
+```
+licenceKey = HMAC-SHA256(master, "licence")        master: ADR-006's backup master
+tvId       = b64url(HMAC-SHA256(licenceKey, "id"))
+secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
+```
+- Every licence request carries `tvId` and `secret`.
+- The server keeps `tokenHash(tvId)` and `tokenHash(secret)` (b64url SHA-256). The first TV to send a `tvId` claims it, as with the backup's write token. A later request with another secret is refused.
+- The server never sees the device ID, the backup's `lookupId` or its write token. It can't link a licence to a backup.
+- A TV that refused the device ID has a `master` from its backup code. A reinstall without the code starts a new trial there. Counsel reviews the consent wording that says so.
+
+### B. The household: the Lablo code (step 70c builds the keys, 73 the screens)
+- **The household key** comes from a random Lablo code in the backup code's format (26 Crockford characters, 128 bits), through scrypt.
+- **The server sees:**
+  - `householdId`, a b64url HMAC of the household key;
+  - `auth`, another HMAC of it, of which it keeps only the hash (first writer claims it);
+  - each seat's label, sealed under a key from the household key (`secretbox`, at most 160 bytes plain).
+- **It never sees** the code or the key.
+- **Seats:**
+  - A TV joins by typing the code, or by a QR or short code from a TV already in. That route is pairing's new purpose `link`, which sends the key sealed to the new TV.
+  - At most 5 TVs. Any TV in the household can remove any TV.
+  - A licence belongs to the household, so every TV in it is licensed.
+- **The server's seat ids** are 16 random bytes. A TV learns no other TV's `tvId`.
+
+### C. Policy in the signed config
+`licence` (optional; a v1 app drops it):
+- `rules[]`: `{id, match: {platform?, versions?, countries?}, lock: true, from}` or `{id, match, lock: false}`. `match` is the kill rules' match.
+  - **The first rule that matches a TV decides.**
+  - **No rule matching means the lock is off:** no countdown and no lock, so a store and country that has not approved payments still launches.
+  - `from` is the day the lock came on for those TVs. A TV first seen before it gets the whole trial from that day (the late switch-on).
+- `trialDays` (1–365; 42 at launch), `graceDays` (0–90; the days a TV keeps its last token offline after it expires).
+- `tokenKeys` (1–4): the public keys that may sign a token.
+- **sign-config refuses:**
+  - a rule id used twice;
+  - a rule after one that matches every TV (it could never apply);
+  - a token key listed twice;
+  - a token key that also signs the config (keys.json);
+  - the dev licence key in a config signed with a production key.
+- **The matching lives in `@lablo/protocol/rules`** (`matchesRule`, `licenceRuleFor`, `trialEndsAt`, and the version comparison moved from data). The server and the TV's licence worker compute the same answer.
+
+### D. State: a per-TV token, signed online
+- **`{doc, sig}`:** the token's exact text and its Ed25519 signature, the same pattern as the config. The server's online key (`LABLO_LICENCE_KEY`, an env value) signs it. The TV verifies the signature against the config's `tokenKeys` before it parses the text.
+- **The doc** is `{v: 1, tvIdHash, state, seats, serverNow, expiresAt}`, plus by state:
+  - `trial`: `trialEnds`;
+  - `licensed`: `licence`, either `{kind: "pass", until}` or `{kind: "lifetime"}`;
+  - `locked`;
+  - `exempt`: the lock is off for this TV.
+
+  `expiresAt` is after `serverNow`, and at most 31 days after it.
+- **The server works out the state** from its own rows and the config's rules:
+  - `trialEnds = max(firstSeen, rule.from) + trialDays`;
+  - a household licence wins;
+  - a pass past its `until` and a refunded licence give `locked`.
+- **Key rotation:**
+  1. add the new public key to `tokenKeys` and sign the config;
+  2. wait until TVs have it (the config refreshes every 6 h);
+  3. sign with the new key;
+  4. drop the old key once the last token it signed has expired.
+- **The dev licence key's seed** is SHA-256 of the public label `lablo.licence.dev-key.v1`, as for the config's dev key. Development and test servers sign with it.
+
+### E. On the TV (step 72 builds it)
+- The licence worker checks after the first paint and every 12 h, and caches the token. main.js gets only a small state signal.
+- **The clock:**
+  - The TV counts time as the later of its own clock and the largest `serverNow` it has seen, plus the running time it has counted since.
+  - Setting the clock back never extends a trial. Blocking the server doesn't freeze the clock either.
+- **Before its first token** (offline from the first start, with the lock on for its rule), the TV counts the trial from its own first start.
+- **Offline,** a token holds until `expiresAt`, and then `graceDays` more. After that the TV is locked until a check answers. The lock card says it couldn't check, and Settings and the rest stay open.
+- **Telemetry** never carries `tvId`, the secret, `householdId` or the household key. Step 72 adds the trial's, the lock's and the purchase's funnel steps.
+
+### F. The routes (step 71b builds them; every body is JSON, every answer `{error}` on failure)
+| Route | Body | Answer |
+|---|---|---|
+| `POST /v1/licence/check` | `tvId`, `secret`, `platform`, `appVersion` (the country from the geo header) | the token |
+| `POST /v1/licence/redeem` | `tvId`, `secret`, `code` (12 Crockford characters) | the token |
+| `POST /v1/licence/household` | `tvId`, `secret`, `householdId`, `auth`, the sealed `label` | the token (the household is made, the TV seated) |
+| `POST /v1/licence/seat` | the same | the token (the TV joins; at most 5) |
+| `POST /v1/licence/seats` | `tvId`, `secret`, `householdId`, `auth` | `{seats: [{seat, label, addedAt, seenAt, self}]}` |
+| `POST /v1/licence/seat/remove` | the same, plus `seat` | the seats |
+| `POST /v1/licence/purchase` | the household's, plus `store` (`samsung`, or `fake` outside production), `product`, `receipt` | the token |
+| `POST /v1/licence/payment` | the household's, plus `store: "paymentwall"`, `product` | `{url, exp}`: Paymentwall's hosted form, signed on the server |
+| `GET /v1/licence/paymentwall` | Paymentwall's pingback | `OK` |
+
+- **No request field takes free text.** Every string is base64url bytes, an enum, a version, a voucher code or a store reference (1–128 characters, no `/`, `.`, `:` or space). A sample test puts a URL, a name and an email in each field and checks each is refused.
+
+### G. The store hosts (step 71c builds the calls)
+- **The server's only outbound host is Samsung Checkout's DPI API,** `checkoutapi.samsungcheckout.com` (under `/openapi`: verify, apply, the purchase list), plus Samsung's staging host once Samsung names it (payments-questions.md asks).
+  - The DPI key stays on the server.
+  - These are constants in `apps/web/src/server/stores/`, the one place the outbound lint will allow them. The hosts never come from a request, and they are never a provider's.
+- **Paymentwall gets no outbound call.**
+  - Its pingback comes in to `GET /v1/licence/paymentwall`.
+  - The server checks the signature with the project's secret key (version 3, SHA-256, when the project allows it) and keeps `ref`'s hash so a purchase counts once.
+  - It answers `OK`. Type 0 adds the licence to the household named by `uid` (the `householdId`); type 2 marks it refunded.
+  - The source range `216.127.71.0/24` is a second check, never the only one.
+  - The widget link the TV opens is built and signed on our server; only the TV or the phone fetches it.
+- **What crosses the server, and what it stores** (step 71a's tables):
+  - the TV's hashes, its platform, first seen and the lock-on date;
+  - the household's id and the hash of its auth;
+  - seats with sealed labels;
+  - licences: kind, until, store, the hash of the receipt or `ref`, refunded;
+  - vouchers: the hash of the code, kind, uses.
+  - Never a device ID, an email, an IP address (rate limits use ADR-005's HMAC of it), a provider's data or a payment card.
+
+## Options not taken
+- **Accounts with an email** (Omar's decision 7: no email). A code is all the identity a licence needs, and we hold nothing that names a person.
+- **The store's own purchase as the licence, with no server.** That route can't cover 5 TVs across two brands, can't hold the 1-year term Samsung's Limited Period can't (90 days at most), and can't take vouchers.
+- **A trial kept only on the TV.** A reinstall or a cleared database would reset it. The server's first-seen row survives both, because `tvId` comes from the device ID.
+- **The server's answer with no signed token.** The TV would need the server at every start, and an outage would lock paying users. A token signed for up to 31 days, plus `graceDays`, rides out an outage.
+- **Rules where the strongest match wins (the kill rules' way).** A lock has no ladder. The first match lets a rule for one country sit above a catch-all.
+
+## Consequences
+- **ADR-005 is amended:** the backend's list gains the licence service, and its outbound rule gains Samsung Checkout's host.
+- **The server's state wins.** A merge or seat bug that locks a paying user has a support path: a voucher, the admin CLI (step 71d), a seat reset.
+- **A clock set back or a blocked server can't extend a trial.** A blocked server can keep a licensed TV licensed for at most the token's life plus `graceDays`.
+- **Refunds:**
+  - Samsung's go through a Samsung ticket (no refund API), and the admin CLI marks the licence refunded;
+  - Paymentwall's arrive as type 2 pingbacks;
+  - either way the TV locks at its next check.
+- **The store tickets can change steps 72–76** (docs/store/payments-questions.md). Until both stores answer, the config's rules keep the lock off.

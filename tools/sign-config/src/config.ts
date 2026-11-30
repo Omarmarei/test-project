@@ -10,8 +10,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { blocklistHost } from '@lablo/core';
 import { blocklistHash, fromBase64Url, sha256, signDetached, signKeyPairFromSeed, toBase64Url, utf8, verifySignature } from '@lablo/crypto';
-import type { ConfigDoc, SignedConfig } from '@lablo/protocol';
-import { configDocSchema, signedConfigSchema } from '@lablo/protocol';
+import type { ConfigDoc, LicencePolicy, SignedConfig } from '@lablo/protocol';
+import { configDocSchema, LICENCE_DEV_SEED_LABEL, signedConfigSchema } from '@lablo/protocol';
 
 export const DAY_MS = 86_400_000;
 /** How long a signature holds by default, and at most. */
@@ -48,6 +48,15 @@ export function publicKeyOf(seed: Uint8Array): string {
 
 export function devPublicKey(): string {
   return publicKeyOf(devSeed());
+}
+
+/**
+ * The dev licence key's public key (ADR-016): SHA-256 of `LICENCE_DEV_SEED_LABEL`, public on
+ * purpose. Development and test servers sign licence tokens with it; a config signed with a
+ * production key never lists it (`keyProblems`).
+ */
+export function licenceDevPublicKey(): string {
+  return publicKeyOf(sha256(utf8(LICENCE_DEV_SEED_LABEL)));
 }
 
 export function formatSeed(seed: Uint8Array): string {
@@ -138,7 +147,53 @@ export function strippedPaths(input: unknown, output: unknown, path = ''): strin
   });
 }
 
-/** Every problem with a dated doc: the schema's issues, fields it would strip, the blocklist's order. */
+/** A licence rule that matches every TV: no platform, no countries, no version bound. */
+function matchesEveryTv(match: LicencePolicy['rules'][number]['match']): boolean {
+  const versions = match.versions;
+  return match.platform === undefined && match.countries === undefined && (versions === undefined || (versions.min === undefined && versions.max === undefined));
+}
+
+/**
+ * The licence policy's problems the schema can't see (step 70a, ADR-016): a rule id used twice,
+ * a rule after one that matches every TV (the first match decides, so it never applies), a token
+ * key listed twice.
+ */
+function licenceProblems(licence: LicencePolicy): string[] {
+  const problems: string[] = [];
+  const ids = new Set<string>();
+  let everyone = -1;
+  licence.rules.forEach((rule, i) => {
+    if (ids.has(rule.id)) problems.push(`licence.rules[${i}].id: ${rule.id} is used twice`);
+    ids.add(rule.id);
+    if (everyone !== -1) problems.push(`licence.rules[${i}]: never applies: licence.rules[${everyone}] (${licence.rules[everyone]!.id}) before it matches every TV`);
+    else if (matchesEveryTv(rule.match)) everyone = i;
+  });
+  licence.tokenKeys.forEach((key, i) => {
+    if (licence.tokenKeys.indexOf(key) !== i) problems.push(`licence.tokenKeys[${i}]: listed twice`);
+  });
+  return problems;
+}
+
+/**
+ * The licence's token keys against the config's keys (ADR-016): a key that signs the config never
+ * signs tokens (the online server holds the token key; the config's stays offline), and once
+ * production keys exist the dev licence key, whose seed is public, is never trusted.
+ */
+export function keyProblems(doc: ConfigDoc, keys: Keys): string[] {
+  const licence = doc.licence;
+  if (licence === undefined) return [];
+  const configKeys = [...keys.production, keys.dev];
+  const problems: string[] = [];
+  licence.tokenKeys.forEach((key, i) => {
+    if (configKeys.includes(key)) problems.push(`licence.tokenKeys[${i}]: is a config signing key (keys.json); the licence has keys of its own`);
+    else if (keys.production.length > 0 && key === licenceDevPublicKey()) {
+      problems.push(`licence.tokenKeys[${i}]: is the dev licence key, which a production config never trusts`);
+    }
+  });
+  return problems;
+}
+
+/** Every problem with a dated doc: the schema's issues, fields it would strip, the blocklist's order, the licence's rules. */
 export function docProblems(doc: unknown): string[] {
   const parsed = configDocSchema.safeParse(doc);
   if (!parsed.success) {
@@ -158,6 +213,7 @@ export function docProblems(doc: unknown): string[] {
       break;
     }
   }
+  if (parsed.data.licence !== undefined) problems.push(...licenceProblems(parsed.data.licence));
   return problems;
 }
 
@@ -208,13 +264,16 @@ export function verifyConfig(signedRaw: unknown, source: unknown, keys: Keys): V
   }
   const problems = docProblems(doc);
   if (problems.length > 0) throw new ConfigError(problems);
+  const parsed = configDocSchema.parse(doc);
+  const badKeys = keyProblems(parsed, keys);
+  if (badKeys.length > 0) throw new ConfigError(badKeys);
   const undated: Record<string, unknown> = { ...(doc as Record<string, unknown>) };
   delete undated.issuedAt;
   delete undated.expiresAt;
   if (!isDeepStrictEqual(undated, source)) {
     throw new ConfigError(['config.signed.json: its doc is not config.json: run pnpm sign-config sign']);
   }
-  return { doc: configDocSchema.parse(doc), signedBy: keys.production.length > 0 ? 'production' : 'dev' };
+  return { doc: parsed, signedBy: keys.production.length > 0 ? 'production' : 'dev' };
 }
 
 /** Why a verified doc can't be served at `now`, or null while it holds. */

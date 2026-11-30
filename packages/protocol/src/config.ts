@@ -31,15 +31,23 @@ export const configMessage = z.object({
   ar: text(400),
 });
 
-/** A rule matches when every condition it has holds; one with no conditions matches everyone. */
+/** A rule's stable name: 1 to 40 of lowercase ASCII letters, digits and `-`. */
+export const ruleId = z.string().check(z.regex(/^[a-z0-9-]{1,40}$/));
+
+/**
+ * A rule's conditions (`@lablo/protocol/rules`' `matchesRule`): it matches when every condition
+ * it has holds; one with no conditions matches everyone.
+ */
+export const ruleMatch = z.object({
+  platform: z.optional(platform),
+  versions: z.optional(versionRange),
+  countries: z.optional(z.array(country).check(z.minLength(1), z.maxLength(250))),
+});
+
 export const killRule = z.object({
   /** A stable name, so the app shows a notice once. */
-  id: z.string().check(z.regex(/^[a-z0-9-]{1,40}$/)),
-  match: z.object({
-    platform: z.optional(platform),
-    versions: z.optional(versionRange),
-    countries: z.optional(z.array(country).check(z.minLength(1), z.maxLength(250))),
-  }),
+  id: ruleId,
+  match: ruleMatch,
   mode: z.enum(KILL_MODES),
   message: z.optional(configMessage),
 });
@@ -81,6 +89,35 @@ export const speedTest = z.object({
   bytes: z.int().check(z.gte(SPEED_TEST_MIN_BYTES), z.lte(SPEED_TEST_MAX_BYTES)),
 });
 
+/** The licence's rules (ADR-016). */
+export const LICENCE_RULES_MAX = 100;
+/** The token keys a doc lists: the one signing now, the next, and room to rotate. */
+export const LICENCE_TOKEN_KEYS_MAX = 4;
+
+/**
+ * Whether the lock is on for the TVs a rule matches (ADR-016, RELAY step 70a). The first rule
+ * that matches a TV decides (`licenceRuleFor`); none means the lock is off. `from` is the day the
+ * lock came on: a TV first seen before it gets the whole trial from that day.
+ */
+export const licenceRule = z.discriminatedUnion('lock', [
+  z.object({ id: ruleId, match: ruleMatch, lock: z.literal(true), from: epochMs }),
+  z.object({ id: ruleId, match: ruleMatch, lock: z.literal(false) }),
+]);
+
+/**
+ * The licence's policy (ADR-016): which TVs the lock is on for, the trial's and the offline
+ * grace's days, and the public keys that may sign a licence token (the server's online key, and
+ * the next one while it rotates). Optional: without it the lock is off on every TV, and a v1 app
+ * drops the field.
+ */
+export const licencePolicy = z.object({
+  rules: z.array(licenceRule).check(z.maxLength(LICENCE_RULES_MAX)),
+  trialDays: z.int().check(z.gte(1), z.lte(365)),
+  graceDays: z.int().check(z.gte(0), z.lte(90)),
+  tokenKeys: z.array(bytes32).check(z.minLength(1), z.maxLength(LICENCE_TOKEN_KEYS_MAX)),
+});
+export type LicencePolicy = z.infer<typeof licencePolicy>;
+
 export const configDocSchema = z
   .object({
     v: z.literal(1),
@@ -97,6 +134,7 @@ export const configDocSchema = z
     tunables,
     testStream: z.optional(testStream),
     speedTest: z.optional(speedTest),
+    licence: z.optional(licencePolicy),
   })
   .check(
     z.refine((doc) => doc.expiresAt > doc.issuedAt, { message: 'expiresAt must be after issuedAt', path: ['expiresAt'] }),

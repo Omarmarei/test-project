@@ -8,6 +8,7 @@
  * ASCII only (non-ASCII text is built from char codes).
  */
 import { BACKUP_CT_MAX_CHARS } from './backup';
+import { SEAT_LABEL_CT_MAX_CHARS } from './licence';
 import { PAIR_CT_MAX_CHARS } from './pairing';
 
 export type SampleSchema =
@@ -27,7 +28,18 @@ export type SampleSchema =
   | 'backupEnvelope'
   | 'lookupId'
   | 'telemetryBatch'
-  | 'telemetryEvent';
+  | 'telemetryEvent'
+  | 'licenceCheckRequest'
+  | 'licenceRedeemRequest'
+  | 'householdSeatRequest'
+  | 'seatListRequest'
+  | 'seatRemoveRequest'
+  | 'seatListResponse'
+  | 'purchaseRequest'
+  | 'paymentStartRequest'
+  | 'paymentStartResponse'
+  | 'licenceTokenResponse'
+  | 'licenceTokenDoc';
 
 export interface ProtocolSample {
   readonly name: string;
@@ -98,6 +110,36 @@ const file = { key: ID, fileKey: KEY, base: NONCE, size: 1048577 };
 const event = { kind: 'stall', at: T0, recovered: true, attempts: 2 };
 
 const config = (changes: Record<string, unknown>): Record<string, unknown> => ({ ...configMinimal, ...changes });
+
+const DAY = 86400000;
+/** The licence policy (RELAY step 70a): the lock on for the LG in two countries from T0, off for the rest. */
+const licencePolicy = {
+  rules: [
+    { id: 'lg-gcc', match: { platform: 'webos', countries: ['AE', 'SA'] }, lock: true, from: T0 },
+    { id: 'everyone-else', match: {}, lock: false },
+  ],
+  trialDays: 42,
+  graceDays: 14,
+  tokenKeys: [KEY, KEY_2],
+};
+const withLicence = (changes: Record<string, unknown>): Record<string, unknown> => config({ licence: { ...licencePolicy, ...changes } });
+const withLicenceRule = (rule: Record<string, unknown>): Record<string, unknown> => withLicence({ rules: [rule] });
+/** `count` rules, each for one version. */
+const licenceRules = (count: number): Array<Record<string, unknown>> => {
+  const rules: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < count; i++) rules.push({ id: `v${i}`, match: { versions: { min: `1.${i}.0`, max: `1.${i}.9` } }, lock: false });
+  return rules;
+};
+
+/** A TV's proof and a household's (step 70a): 32-byte values, base64url. */
+const tv = { tvId: KEY, secret: KEY_2 };
+const household = { householdId: KEY_2, auth: KEY };
+const label = { nonce: NONCE, ct: CT_17 };
+const seat = { seat: ID, label, addedAt: T0, seenAt: T1, self: true };
+/** A panel's link with a login: no licence field may take it. */
+const PANEL = 'https://panel.example/get.php?username=u&password=p';
+const token = { v: 1, tvIdHash: KEY, seats: 0, serverNow: T0, expiresAt: T0 + 7 * DAY };
+const trialToken = { ...token, state: 'trial', trialEnds: T0 + 42 * DAY };
 const withKill = (changes: Record<string, unknown>): Record<string, unknown> => config({ kill: [{ ...killRule, ...changes }] });
 
 export const SAMPLES: readonly ProtocolSample[] = [
@@ -140,6 +182,38 @@ export const SAMPLES: readonly ProtocolSample[] = [
     input: config({ v: 2, flags: { radio: 'yes' } }),
     issues: ['invalid_value@v', 'invalid_type@flags.radio'],
   },
+  // The licence policy (step 70a).
+  { name: 'config.licence', schema: 'configDoc', input: withLicence({}), issues: [] },
+  { name: 'config.licence-no-rules', schema: 'configDoc', input: withLicence({ rules: [] }), issues: [] },
+  { name: 'config.licence-100-rules', schema: 'configDoc', input: withLicence({ rules: licenceRules(100) }), issues: [] },
+  { name: 'config.licence-101-rules', schema: 'configDoc', input: withLicence({ rules: licenceRules(101) }), issues: ['too_big@licence.rules'] },
+  { name: 'config.licence-rule-versions', schema: 'configDoc', input: withLicenceRule({ id: 'new-builds', match: { versions: { min: '1.1.0' } }, lock: true, from: T1 }), issues: [] },
+  { name: 'config.licence-lock-on-no-from', schema: 'configDoc', input: withLicenceRule({ id: 'on', match: {}, lock: true }), issues: ['invalid_type@licence.rules.0.from'] },
+  {
+    name: 'config.licence-lock-off-from-dropped',
+    schema: 'configDoc',
+    input: withLicenceRule({ id: 'off', match: {}, lock: false, from: T0 }),
+    issues: [],
+    output: withLicenceRule({ id: 'off', match: {}, lock: false }),
+  },
+  { name: 'config.licence-lock-not-boolean', schema: 'configDoc', input: withLicenceRule({ id: 'on', match: {}, lock: 'on', from: T0 }), issues: ['invalid_union@licence.rules.0.lock'] },
+  { name: 'config.licence-from-negative', schema: 'configDoc', input: withLicenceRule({ id: 'on', match: {}, lock: true, from: -1 }), issues: ['too_small@licence.rules.0.from'] },
+  { name: 'config.licence-rule-id-upper', schema: 'configDoc', input: withLicenceRule({ id: 'LG', match: {}, lock: false }), issues: ['invalid_format@licence.rules.0.id'] },
+  { name: 'config.licence-rule-country-lower', schema: 'configDoc', input: withLicenceRule({ id: 'gcc', match: { countries: ['ae'] }, lock: false }), issues: ['invalid_format@licence.rules.0.match.countries.0'] },
+  { name: 'config.licence-rule-platform-unknown', schema: 'configDoc', input: withLicenceRule({ id: 'tv', match: { platform: 'android' }, lock: false }), issues: ['invalid_value@licence.rules.0.match.platform'] },
+  { name: 'config.licence-trial-zero', schema: 'configDoc', input: withLicence({ trialDays: 0 }), issues: ['too_small@licence.trialDays'] },
+  { name: 'config.licence-trial-year', schema: 'configDoc', input: withLicence({ trialDays: 365 }), issues: [] },
+  { name: 'config.licence-trial-too-long', schema: 'configDoc', input: withLicence({ trialDays: 366 }), issues: ['too_big@licence.trialDays'] },
+  { name: 'config.licence-trial-fraction', schema: 'configDoc', input: withLicence({ trialDays: 41.5 }), issues: ['invalid_type@licence.trialDays'] },
+  { name: 'config.licence-no-grace', schema: 'configDoc', input: withLicence({ graceDays: 0 }), issues: [] },
+  { name: 'config.licence-grace-negative', schema: 'configDoc', input: withLicence({ graceDays: -1 }), issues: ['too_small@licence.graceDays'] },
+  { name: 'config.licence-grace-90', schema: 'configDoc', input: withLicence({ graceDays: 90 }), issues: [] },
+  { name: 'config.licence-grace-too-long', schema: 'configDoc', input: withLicence({ graceDays: 91 }), issues: ['too_big@licence.graceDays'] },
+  { name: 'config.licence-no-token-keys', schema: 'configDoc', input: withLicence({ tokenKeys: [] }), issues: ['too_small@licence.tokenKeys'] },
+  { name: 'config.licence-four-token-keys', schema: 'configDoc', input: withLicence({ tokenKeys: [KEY, KEY_2, KEY, KEY_2] }), issues: [] },
+  { name: 'config.licence-five-token-keys', schema: 'configDoc', input: withLicence({ tokenKeys: [KEY, KEY_2, KEY, KEY_2, KEY] }), issues: ['too_big@licence.tokenKeys'] },
+  { name: 'config.licence-token-key-short', schema: 'configDoc', input: withLicence({ tokenKeys: [ID] }), issues: ['invalid_format@licence.tokenKeys.0'] },
+  { name: 'config.licence-no-rules-field', schema: 'configDoc', input: config({ licence: { trialDays: 42, graceDays: 14, tokenKeys: [KEY] } }), issues: ['invalid_type@licence.rules'] },
   { name: 'configResponse.valid', schema: 'configResponse', input: { doc: '{"v":1}', sig: SIG, country: 'AE' }, issues: [] },
   { name: 'configResponse.no-country', schema: 'configResponse', input: { doc: '{"v":1}', sig: SIG, country: null }, issues: [] },
   { name: 'configResponse.country-missing', schema: 'configResponse', input: { doc: '{"v":1}', sig: SIG }, issues: ['invalid_type@country'] },
@@ -247,6 +321,104 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'backup.envelope-no-ct', schema: 'backupEnvelope', input: { v: 1, kdf: 'scrypt-15-8-1', nonce: NONCE }, issues: ['invalid_type@ct'] },
   { name: 'backup.lookup-id', schema: 'lookupId', input: KEY_2, issues: [] },
   { name: 'backup.lookup-id-31', schema: 'lookupId', input: `${'x'.repeat(41)}A`, issues: ['invalid_format@'] },
+
+  // The licence (RELAY step 70a, ADR-016): the TV's requests, the household's, the store's, the signed token.
+  { name: 'licence.check', schema: 'licenceCheckRequest', input: { ...tv, platform: 'webos', appVersion: '1.1.0' }, issues: [] },
+  {
+    name: 'licence.check-fields-dropped',
+    schema: 'licenceCheckRequest',
+    input: { ...tv, platform: 'tizen', appVersion: '1.1.0', country: 'AE', deviceId: 'DUID-123', lookupId: KEY },
+    issues: [],
+    output: { ...tv, platform: 'tizen', appVersion: '1.1.0' },
+  },
+  { name: 'licence.check-secret-short', schema: 'licenceCheckRequest', input: { ...tv, secret: ID, platform: 'webos', appVersion: '1.1.0' }, issues: ['invalid_format@secret'] },
+  { name: 'licence.check-tv-id-panel', schema: 'licenceCheckRequest', input: { ...tv, tvId: PANEL, platform: 'webos', appVersion: '1.1.0' }, issues: ['invalid_format@tvId'] },
+  { name: 'licence.check-no-version', schema: 'licenceCheckRequest', input: { ...tv, platform: 'webos' }, issues: ['invalid_type@appVersion'] },
+  { name: 'licence.check-browser', schema: 'licenceCheckRequest', input: { ...tv, platform: 'browser', appVersion: '1.1.0' }, issues: ['invalid_value@platform'] },
+  { name: 'licence.redeem', schema: 'licenceRedeemRequest', input: { ...tv, code: '7K3M9QZT2W4X' }, issues: [] },
+  { name: 'licence.redeem-code-short', schema: 'licenceRedeemRequest', input: { ...tv, code: '7K3M9QZT2W4' }, issues: ['invalid_format@code'] },
+  { name: 'licence.redeem-code-with-u', schema: 'licenceRedeemRequest', input: { ...tv, code: '7K3M9QZT2W4U' }, issues: ['invalid_format@code'] },
+  { name: 'licence.redeem-code-lower', schema: 'licenceRedeemRequest', input: { ...tv, code: '7k3m9qzt2w4x' }, issues: ['invalid_format@code'] },
+  { name: 'licence.redeem-code-dashed', schema: 'licenceRedeemRequest', input: { ...tv, code: '7K3M-9QZT-2W4X' }, issues: ['invalid_format@code'] },
+  { name: 'licence.household', schema: 'householdSeatRequest', input: { ...tv, ...household, label }, issues: [] },
+  { name: 'licence.household-no-label', schema: 'householdSeatRequest', input: { ...tv, ...household }, issues: ['invalid_type@label'] },
+  { name: 'licence.household-label-plain', schema: 'householdSeatRequest', input: { ...tv, ...household, label: 'Living room' }, issues: ['invalid_type@label'] },
+  { name: 'licence.household-label-ct-15', schema: 'householdSeatRequest', input: { ...tv, ...household, label: { nonce: NONCE, ct: 'c'.repeat(20) } }, issues: ['too_small@label.ct'] },
+  {
+    name: 'licence.household-label-longest',
+    schema: 'householdSeatRequest',
+    input: { ...tv, ...household, label: { nonce: NONCE, ct: 'c'.repeat(SEAT_LABEL_CT_MAX_CHARS - (SEAT_LABEL_CT_MAX_CHARS % 4)) } },
+    issues: [],
+  },
+  {
+    name: 'licence.household-label-too-long',
+    schema: 'householdSeatRequest',
+    input: { ...tv, ...household, label: { nonce: NONCE, ct: 'c'.repeat(SEAT_LABEL_CT_MAX_CHARS + 4 - (SEAT_LABEL_CT_MAX_CHARS % 4)) } },
+    issues: ['too_big@label.ct'],
+  },
+  { name: 'licence.household-auth-short', schema: 'householdSeatRequest', input: { ...tv, ...household, auth: ID, label }, issues: ['invalid_format@auth'] },
+  { name: 'licence.seats', schema: 'seatListRequest', input: { ...tv, ...household }, issues: [] },
+  { name: 'licence.seats-no-auth', schema: 'seatListRequest', input: { ...tv, householdId: KEY_2 }, issues: ['invalid_type@auth'] },
+  { name: 'licence.seat-remove', schema: 'seatRemoveRequest', input: { ...tv, ...household, seat: ID }, issues: [] },
+  { name: 'licence.seat-remove-32', schema: 'seatRemoveRequest', input: { ...tv, ...household, seat: KEY }, issues: ['invalid_format@seat'] },
+  { name: 'licence.seat-list', schema: 'seatListResponse', input: { seats: [seat, { ...seat, self: false }] }, issues: [] },
+  { name: 'licence.seat-list-empty', schema: 'seatListResponse', input: { seats: [] }, issues: [] },
+  { name: 'licence.seat-list-five', schema: 'seatListResponse', input: { seats: [seat, seat, seat, seat, seat] }, issues: [] },
+  { name: 'licence.seat-list-six', schema: 'seatListResponse', input: { seats: [seat, seat, seat, seat, seat, seat] }, issues: ['too_big@seats'] },
+  { name: 'licence.seat-list-no-self', schema: 'seatListResponse', input: { seats: [{ seat: ID, label, addedAt: T0, seenAt: T1 }] }, issues: ['invalid_type@seats.0.self'] },
+  { name: 'licence.purchase-samsung', schema: 'purchaseRequest', input: { ...tv, ...household, store: 'samsung', product: 'pass', receipt: 'DPI2027011012345' }, issues: [] },
+  { name: 'licence.purchase-fake', schema: 'purchaseRequest', input: { ...tv, ...household, store: 'fake', product: 'lifetime', receipt: 'fake-1_A' }, issues: [] },
+  { name: 'licence.purchase-paymentwall', schema: 'purchaseRequest', input: { ...tv, ...household, store: 'paymentwall', product: 'pass', receipt: 'b1493096790' }, issues: ['invalid_value@store'] },
+  { name: 'licence.purchase-product-unknown', schema: 'purchaseRequest', input: { ...tv, ...household, store: 'samsung', product: 'monthly', receipt: 'r1' }, issues: ['invalid_value@product'] },
+  { name: 'licence.purchase-receipt-slash', schema: 'purchaseRequest', input: { ...tv, ...household, store: 'samsung', product: 'pass', receipt: 'a/b' }, issues: ['invalid_format@receipt'] },
+  { name: 'licence.purchase-receipt-host', schema: 'purchaseRequest', input: { ...tv, ...household, store: 'samsung', product: 'pass', receipt: 'panel-1.example' }, issues: ['invalid_format@receipt'] },
+  { name: 'licence.purchase-receipt-longest', schema: 'purchaseRequest', input: { ...tv, ...household, store: 'samsung', product: 'pass', receipt: 'r'.repeat(128) }, issues: [] },
+  { name: 'licence.purchase-receipt-too-long', schema: 'purchaseRequest', input: { ...tv, ...household, store: 'samsung', product: 'pass', receipt: 'r'.repeat(129) }, issues: ['invalid_format@receipt'] },
+  { name: 'licence.purchase-receipt-empty', schema: 'purchaseRequest', input: { ...tv, ...household, store: 'samsung', product: 'pass', receipt: '' }, issues: ['invalid_format@receipt'] },
+  { name: 'licence.payment-start', schema: 'paymentStartRequest', input: { ...tv, ...household, store: 'paymentwall', product: 'lifetime' }, issues: [] },
+  { name: 'licence.payment-start-samsung', schema: 'paymentStartRequest', input: { ...tv, ...household, store: 'samsung', product: 'lifetime' }, issues: ['invalid_value@store'] },
+  {
+    name: 'licence.payment-started',
+    schema: 'paymentStartResponse',
+    input: { url: 'https://api.paymentwall.com/api/subscription?key=k1&uid=u1&widget=p1_1&sign_version=3&sign=ab', exp: T1 },
+    issues: [],
+  },
+  { name: 'licence.payment-started-http', schema: 'paymentStartResponse', input: { url: 'http://api.paymentwall.com/api/subscription?key=k1', exp: T1 }, issues: ['invalid_format@url'] },
+  { name: 'licence.payment-started-no-exp', schema: 'paymentStartResponse', input: { url: 'https://api.paymentwall.com/api/subscription?key=k1' }, issues: ['invalid_type@exp'] },
+  { name: 'licence.token-response', schema: 'licenceTokenResponse', input: { doc: '{"v":1}', sig: SIG }, issues: [] },
+  { name: 'licence.token-response-sig-short', schema: 'licenceTokenResponse', input: { doc: '{"v":1}', sig: KEY }, issues: ['invalid_format@sig'] },
+  { name: 'licence.token-response-doc-too-long', schema: 'licenceTokenResponse', input: { doc: 'x'.repeat(2049), sig: SIG }, issues: ['too_big@doc'] },
+  { name: 'licence.token-trial', schema: 'licenceTokenDoc', input: trialToken, issues: [] },
+  { name: 'licence.token-pass', schema: 'licenceTokenDoc', input: { ...token, state: 'licensed', licence: { kind: 'pass', until: T0 + 365 * DAY }, seats: 2 }, issues: [] },
+  { name: 'licence.token-lifetime', schema: 'licenceTokenDoc', input: { ...token, state: 'licensed', licence: { kind: 'lifetime' }, seats: 5 }, issues: [] },
+  { name: 'licence.token-locked', schema: 'licenceTokenDoc', input: { ...token, state: 'locked' }, issues: [] },
+  { name: 'licence.token-exempt', schema: 'licenceTokenDoc', input: { ...token, state: 'exempt' }, issues: [] },
+  {
+    name: 'licence.token-fields-dropped',
+    schema: 'licenceTokenDoc',
+    input: { ...token, state: 'exempt', trialEnds: T1, licence: { kind: 'lifetime' }, deviceId: 'DUID-123' },
+    issues: [],
+    output: { ...token, state: 'exempt' },
+  },
+  {
+    name: 'licence.token-lifetime-until-dropped',
+    schema: 'licenceTokenDoc',
+    input: { ...token, state: 'licensed', licence: { kind: 'lifetime', until: T1 } },
+    issues: [],
+    output: { ...token, state: 'licensed', licence: { kind: 'lifetime' } },
+  },
+  { name: 'licence.token-trial-no-end', schema: 'licenceTokenDoc', input: { ...token, state: 'trial' }, issues: ['invalid_type@trialEnds'] },
+  { name: 'licence.token-licensed-no-licence', schema: 'licenceTokenDoc', input: { ...token, state: 'licensed' }, issues: ['invalid_type@licence'] },
+  { name: 'licence.token-pass-no-until', schema: 'licenceTokenDoc', input: { ...token, state: 'licensed', licence: { kind: 'pass' } }, issues: ['invalid_type@licence.until'] },
+  { name: 'licence.token-licence-kind-unknown', schema: 'licenceTokenDoc', input: { ...token, state: 'licensed', licence: { kind: 'monthly' } }, issues: ['invalid_union@licence.kind'] },
+  { name: 'licence.token-state-unknown', schema: 'licenceTokenDoc', input: { ...token, state: 'grace' }, issues: ['invalid_union@state'] },
+  { name: 'licence.token-version-2', schema: 'licenceTokenDoc', input: { ...trialToken, v: 2 }, issues: ['invalid_value@v'] },
+  { name: 'licence.token-seats-six', schema: 'licenceTokenDoc', input: { ...trialToken, seats: 6 }, issues: ['too_big@seats'] },
+  { name: 'licence.token-seats-negative', schema: 'licenceTokenDoc', input: { ...trialToken, seats: -1 }, issues: ['too_small@seats'] },
+  { name: 'licence.token-tv-hash-short', schema: 'licenceTokenDoc', input: { ...trialToken, tvIdHash: ID }, issues: ['invalid_format@tvIdHash'] },
+  { name: 'licence.token-expires-at-now', schema: 'licenceTokenDoc', input: { ...trialToken, expiresAt: T0 }, issues: ['custom@expiresAt'] },
+  { name: 'licence.token-expires-in-31-days', schema: 'licenceTokenDoc', input: { ...trialToken, expiresAt: T0 + 31 * DAY }, issues: [] },
+  { name: 'licence.token-expires-too-late', schema: 'licenceTokenDoc', input: { ...trialToken, expiresAt: T0 + 31 * DAY + 1 }, issues: ['custom@expiresAt'] },
 
   // Telemetry (architecture.md §3.4).
   { name: 'telemetry.batch', schema: 'telemetryBatch', input: { installId: ID, platform: 'tizen', appVersion: '1.0.12', events: [event, { kind: 'later' }] }, issues: [] },

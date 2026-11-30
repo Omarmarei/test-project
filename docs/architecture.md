@@ -2292,6 +2292,24 @@ export type PlayRequest = { key: ContentKey; src: string; mode: 'live'|'vod'|'ca
 
 **Retention:** pairing rows are deleted after 1 h (R2 objects after 24 h); backups after 180 days without an update; telemetry after 90 days; diagnostics reports after 30 days (step 33d1). IP addresses are used for rate limiting only and never stored.
 
+**Designed in step 70a: the licence's wire and policy** ([ADR-016](adr/ADR-016-licence-trial-token-household.md); phase 2, PLAN-2 §6.1):
+- **The routes** (step 71b): `POST /v1/licence/check`, `redeem`, `household`, `seat`, `seats`, `seat/remove`, `purchase`, `payment`, and Paymentwall's pingback `GET /v1/licence/paymentwall`. ADR-016 §F has the table.
+- **The schemas** (`packages/protocol/src/licence.ts`):
+  - every request carries the TV's `tvId` and `secret` (bytes32), and a household's requests carry `householdId` and `auth`;
+  - a seat's label is sealed (`{nonce, ct}`, at most 160 bytes plain);
+  - a voucher is 12 Crockford characters, a store's receipt an opaque 1–128 character reference;
+  - no request field takes free text (`licence.test.ts` puts a panel link, a name and an email in each).
+- **The token:** `{doc, sig}` like the config, with the doc a union on `state`:
+  - `trial` with `trialEnds`;
+  - `licensed` with a `pass` until a time, or `lifetime`;
+  - `locked`;
+  - `exempt`.
+
+  Every state also carries `v`, `tvIdHash`, `seats` (0–5), `serverNow` and `expiresAt` (at most 31 days after `serverNow`).
+- **The config's `licence`** (optional): `rules[]` (`{id, match, lock: true, from}` or `{id, match, lock: false}`; the first match decides; none means the lock is off), `trialDays`, `graceDays`, `tokenKeys`. sign-config refuses a duplicate rule id, a rule after a catch-all, a duplicate token key, a token key that signs the config, and the dev licence key (label `lablo.licence.dev-key.v1`) in a production-signed config. `config/config.json` has no block yet (step 72).
+- **`@lablo/protocol/rules`** (schema-free): `versionParts` and `compareVersions` (moved from data's config-policy, which re-exports them), `matchesRule`, `licenceRuleFor`, `trialEndsAt`. The server and the TV share them.
+- **The store hosts:** Samsung Checkout's `checkoutapi.samsungcheckout.com` is the server's one outbound host (step 71c). Paymentwall only calls in. `docs/store/payments-questions.md` holds the two store tickets.
+
 **Built in step 29a: the web app, its database, its lint and CI** (`apps/web`: `src/app/v1/health/route.ts`, `src/server/health.ts`, `src/server/db.ts`, `prisma/schema.prisma` and its first migration, `prisma.config.ts`, `next.config.ts`, `docker-compose.yml`, `.env.example`; `eslint.config.js`'s `NO_OUTBOUND_RULES`; `vitest.web.config.ts`; CI's `web` job; runbook `docs/runbooks/web.md`):
 - **The stack, as pinned:** Next.js 16.4.4 (16.4.5 since step 29b2b: no advisory, its native SWC binding loads under Smart App Control) (App Router, Turbopack builds), React 19.3.1, Prisma 7.10.1 with the Rust-free client (the `prisma-client` generator into the gitignored `src/generated/prisma`, run by the app's postinstall; a wasm query compiler; node-postgres through `@prisma/adapter-pg`, connect timeout 2 s), Postgres 17. Under Smart App Control the native SWC binding loads and the schema engine (`prisma migrate`) starts; `allowBuilds` gained `@prisma/engines` and `prisma`.
 - **The local database:** `postgres:17-alpine` in Docker on `127.0.0.1:54329`, `trust` authentication, so no password exists anywhere (CI's service container the same). `DATABASE_URL` comes from the environment or the gitignored `apps/web/.env`.

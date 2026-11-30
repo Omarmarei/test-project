@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CONFIG_FILES, insideRepo, runSignConfig, type CliEnv } from './cli';
-import { DAY_MS, devPublicKey, formatSeed, publicKeyOf, verifyConfig, parseKeys } from './config';
+import { DAY_MS, devPublicKey, formatSeed, licenceDevPublicKey, publicKeyOf, verifyConfig, parseKeys } from './config';
 
 /** `pnpm sign-config`'s commands on a throwaway repo (RELAY step 30a). */
 
@@ -114,6 +114,23 @@ describe('sign and verify', () => {
     expect(lines[0]).toBe(`${CONFIG_FILES.signed} is good: signed with the dev key, it matches ${CONFIG_FILES.source}.`);
     expect(lines[1]).toContain('(29 days left)');
     expect(lines[2]).toBe('0 kill rules, 0 blocked hosts.');
+    expect(lines[3]).toBe('No licence policy: the lock is off on every TV.');
+  });
+
+  it('reports the licence policy (step 70a)', () => {
+    const rules = [{ id: 'lg', match: { platform: 'webos' }, lock: true, from: NOW }, { id: 'rest', match: {}, lock: false }];
+    writeJson(CONFIG_FILES.source, { ...source, licence: { rules, trialDays: 42, graceDays: 14, tokenKeys: [licenceDevPublicKey()] } });
+    expect(run(['sign', '--dev'])).toBe(0);
+    lines = [];
+    expect(run(['verify'])).toBe(0);
+    expect(lines[3]).toBe("Licence: 2 rules (1 with the lock on), a 42-day trial, 14 days' grace offline, 1 token key.");
+  });
+
+  it('refuses to sign token keys that are config keys, and writes nothing (step 70a)', () => {
+    writeJson(CONFIG_FILES.source, { ...source, licence: { rules: [], trialDays: 42, graceDays: 14, tokenKeys: [devPublicKey()] } });
+    expect(run(['sign', '--dev'])).toBe(1);
+    expect(lines).toStrictEqual(['error: licence.tokenKeys[0]: is a config signing key (keys.json); the licence has keys of its own']);
+    expect(existsSync(path.join(root, CONFIG_FILES.signed))).toBe(false);
   });
 
   it('signs for 180 days by default', () => {

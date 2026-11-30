@@ -302,7 +302,8 @@ export default defineConfig(
       // `@lablo/protocol/legal` (step 40d), `@lablo/protocol/backup-limits` (step 32c1), `@lablo/protocol/scrub`, the telemetry
       // scrubber the TV's workers use without zod (step 33a), and
       // `@lablo/protocol/telemetry-buckets`, telemetry's kinds and buckets for the TV's main bundle
-      // and its telemetry worker (step 33b1), and core
+      // and its telemetry worker (step 33b1), and `@lablo/protocol/rules`, the config's rule matching
+      // that data's config-policy and the server share (step 70a), and core
       // `@lablo/core/check-qr`, the QR encoder's golden cases (step 31c1). data's fifth worker is
       // the pairing client's (step 31c1), its sixth the backup's (step 32b), with
       // `@lablo/data/check-backup`, that worker's checks for the vectors page (step 32b), its
@@ -316,7 +317,7 @@ export default defineConfig(
             { target: ['data'], allow: ['src/client.ts', 'src/query.worker.ts', 'src/ingest.worker.ts', 'src/epg.worker.ts', 'src/config.worker.ts', 'src/pair.worker.ts', 'src/backup.worker.ts', 'src/telemetry.worker.ts', 'src/extras.worker.ts', 'src/check-backup.ts'] },
             { target: ['core'], allow: ['src/check-qr.ts'] },
             { target: ['crypto'], allow: ['src/check-vectors.ts', 'src/backup-code.ts'] },
-            { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts'] },
+            { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/rules.ts'] },
           ],
         },
       ],
