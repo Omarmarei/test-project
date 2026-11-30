@@ -7,8 +7,9 @@
   - `packages/protocol/src/licence.ts`: the requests and the token;
   - `packages/protocol/src/config.ts`: the config's `licence` policy;
   - `packages/protocol/src/rules.ts`: the rule matching that the TV and the server share;
-  - `tools/sign-config`: the policy's checks.
-- **Built later:** the TV's keys (step 70b) and the household's (70c), the server (71), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase (74–76).
+  - `tools/sign-config`: the policy's checks;
+  - `packages/crypto/src/licence.ts` (step 70b): the TV's keys (`licenceKeys`) and the token's signature (`signLicenceToken`, `verifyLicenceToken`), with shared vectors in `packages/crypto/test/vectors.json`.
+- **Built later:** the household's keys (70c), the server (71), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase (74–76).
 
 ## Context
 - **Omar's decisions (PLAN-2 §2):**
@@ -44,6 +45,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 - The server keeps `tokenHash(tvId)` and `tokenHash(secret)` (b64url SHA-256). The first TV to send a `tvId` claims it, as with the backup's write token. A later request with another secret is refused.
 - The server never sees the device ID, the backup's `lookupId` or its write token. It can't link a licence to a backup.
 - A TV that refused the device ID has a `master` from its backup code. A reinstall without the code starts a new trial there. Counsel reviews the consent wording that says so.
+- **Built in step 70b** (`packages/crypto/src/licence.ts`): `licenceKeys(master)` gives `tvId`, `secret` and `tvIdHash` (= `tokenHash(tvId)`, the token's field). The master is kept only once the backup worker's `prepare` has run, so the licence worker (72a) derives it through that path before its first check.
 
 ### B. The household: the Lablo code (step 70c builds the keys, 73 the screens)
 - **The household key** comes from a random Lablo code in the backup code's format (26 Crockford characters, 128 bits), through scrypt.

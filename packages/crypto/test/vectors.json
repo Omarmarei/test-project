@@ -398,5 +398,118 @@
       "host": "xn--mgbh0fb.xn--kgbechtv",
       "hash": "wUWI2g5E9GBEnTErsLdPJQhLZtVJtN7goi4GoYB2ZRQ"
     }
+  ],
+  "licence": [
+    {
+      "master": "3e70166ab6d3e5e23a012eaf85bb40605ad904e1b319d51173ff6e91759d457b",
+      "tvId": "7M5zEAvXUW0GM8rdOD_aHYeQwKi3VMRY15DdGhBoJUw",
+      "secret": "5g9o6jEyvdr1KEgUjqMqOBVrQ2XeKpQhjSzIUiwhgiU",
+      "tvIdHash": "Uu-_wi-4_X0c8olmaNGvl5B3O5pzcWj98iH8f17KASo",
+      "secretHash": "nV9za6W3BFIizT4YwIC654t2vuyJJzuRorxapb76pUI"
+    },
+    {
+      "master": "51708faecdec0b2a496887a6c5e4032241607f9ebddcfb1a39587796b5d4f312",
+      "tvId": "jBU-Nan56FLqsC9ippFHQ7CnrplxbQ-Auiy5ORG407M",
+      "secret": "EuLENLnjoPsDnhiYc4roqoaqlQ7CxNHuqR2YGfvZjGI",
+      "tvIdHash": "81d97SPxj0iWszR9tev9RjVVFRkxc7N39qkNv3rBO5k",
+      "secretHash": "_p2Ipp6xuxFtNo_hYGUpDRia1CVMdjwFz4z8KPzGdzI"
+    }
+  ],
+  "licenceToken": [
+    {
+      "seed": "527190afceed0c2b4a6988a7c6e504234261809fbeddfc1b3a597897b6d5f413",
+      "publicKey": "snQyYkN5iyJ3bOfaC2KP18S-zqWPKjqJGhka3lpzCHk",
+      "doc": "{\"v\":1,\"tvIdHash\":\"Uu-_wi-4_X0c8olmaNGvl5B3O5pzcWj98iH8f17KASo\",\"state\":\"trial\",\"seats\":0,\"serverNow\":1796029200000,\"expiresAt\":1796634000000,\"trialEnds\":1799571600000}",
+      "sig": "OfhhDfrrt4pEyNaKRlJq1Sm_R2eiNV0OV6r-qt8ERpiCuMUOj8GPvfzGycOn8MrMaVADYiAhlpng5aIDmgQQAw"
+    },
+    {
+      "seed": "d4ee9dea81258e3102414d8041e5bb20a850d913055b04d511dc42385458feff",
+      "publicKey": "c_8rcVjpCzxLV6y0PHmZI1R60164-8En0aNTuXXuiV4",
+      "doc": "{\"v\":1,\"tvIdHash\":\"81d97SPxj0iWszR9tev9RjVVFRkxc7N39qkNv3rBO5k\",\"state\":\"licensed\",\"seats\":2,\"serverNow\":1796029200000,\"expiresAt\":1798707600000,\"licence\":{\"kind\":\"lifetime\"}}",
+      "sig": "YIv5CckGhcliQgqSoCtTh9ndYtBuqFUkxcAS_6ewbt_nsfc6Wylx3VgD9IWgf6E_LCYikhVXVo3u-GOwr_0xBw"
+    }
+  ],
+  "licenceVerify": [
+    {
+      "doc": "{\"v\":1,\"tvIdHash\":\"Uu-_wi-4_X0c8olmaNGvl5B3O5pzcWj98iH8f17KASo\",\"state\":\"trial\",\"seats\":0,\"serverNow\":1796029200000,\"expiresAt\":1796634000000,\"trialEnds\":1799571600000}",
+      "sig": "OfhhDfrrt4pEyNaKRlJq1Sm_R2eiNV0OV6r-qt8ERpiCuMUOj8GPvfzGycOn8MrMaVADYiAhlpng5aIDmgQQAw",
+      "tokenKeys": [
+        "snQyYkN5iyJ3bOfaC2KP18S-zqWPKjqJGhka3lpzCHk"
+      ],
+      "valid": true
+    },
+    {
+      "doc": "{\"v\":1,\"tvIdHash\":\"Uu-_wi-4_X0c8olmaNGvl5B3O5pzcWj98iH8f17KASo\",\"state\":\"trial\",\"seats\":0,\"serverNow\":1796029200000,\"expiresAt\":1796634000000,\"trialEnds\":1799571600000}",
+      "sig": "OfhhDfrrt4pEyNaKRlJq1Sm_R2eiNV0OV6r-qt8ERpiCuMUOj8GPvfzGycOn8MrMaVADYiAhlpng5aIDmgQQAw",
+      "tokenKeys": [
+        "c_8rcVjpCzxLV6y0PHmZI1R60164-8En0aNTuXXuiV4",
+        "snQyYkN5iyJ3bOfaC2KP18S-zqWPKjqJGhka3lpzCHk"
+      ],
+      "valid": true
+    },
+    {
+      "doc": "{\"v\":1,\"tvIdHash\":\"81d97SPxj0iWszR9tev9RjVVFRkxc7N39qkNv3rBO5k\",\"state\":\"licensed\",\"seats\":2,\"serverNow\":1796029200000,\"expiresAt\":1798707600000,\"licence\":{\"kind\":\"lifetime\"}}",
+      "sig": "YIv5CckGhcliQgqSoCtTh9ndYtBuqFUkxcAS_6ewbt_nsfc6Wylx3VgD9IWgf6E_LCYikhVXVo3u-GOwr_0xBw",
+      "tokenKeys": [
+        "c_8rcVjpCzxLV6y0PHmZI1R60164-8En0aNTuXXuiV4",
+        "snQyYkN5iyJ3bOfaC2KP18S-zqWPKjqJGhka3lpzCHk"
+      ],
+      "valid": true
+    },
+    {
+      "doc": "{\"v\":1,\"tvIdHash\":\"Uu-_wi-4_X0c8olmaNGvl5B3O5pzcWj98iH8f17KASo\",\"state\":\"trial\",\"seats\":0,\"serverNow\":1796029200000,\"expiresAt\":1796634000000,\"trialEnds\":1799571600000}",
+      "sig": "OfhhDfrrt4pEyNaKRlJq1Sm_R2eiNV0OV6r-qt8ERpiCuMUOj8GPvfzGycOn8MrMaVADYiAhlpng5aIDmgQQAw",
+      "tokenKeys": [
+        "c_8rcVjpCzxLV6y0PHmZI1R60164-8En0aNTuXXuiV4"
+      ],
+      "valid": false
+    },
+    {
+      "doc": "{\"v\":1,\"tvIdHash\":\"Uu-_wi-4_X0c8olmaNGvl5B3O5pzcWj98iH8f17KASo\",\"state\":\"trial\",\"seats\":5,\"serverNow\":1796029200000,\"expiresAt\":1796634000000,\"trialEnds\":1799571600000}",
+      "sig": "OfhhDfrrt4pEyNaKRlJq1Sm_R2eiNV0OV6r-qt8ERpiCuMUOj8GPvfzGycOn8MrMaVADYiAhlpng5aIDmgQQAw",
+      "tokenKeys": [
+        "snQyYkN5iyJ3bOfaC2KP18S-zqWPKjqJGhka3lpzCHk"
+      ],
+      "valid": false
+    },
+    {
+      "doc": "{\"v\":1,\"tvIdHash\":\"Uu-_wi-4_X0c8olmaNGvl5B3O5pzcWj98iH8f17KASo\",\"state\":\"trial\",\"seats\":0,\"serverNow\":1796029200000,\"expiresAt\":1796634000000,\"trialEnds\":1799571600000}",
+      "sig": "OfhhDfrrt4pEyNaKRlJq1Sm_R2ejNV0OV6r-qt8ERpiCuMUOj8GPvfzGycOn8MrMaVADYiAhlpng5aIDmgQQAw",
+      "tokenKeys": [
+        "snQyYkN5iyJ3bOfaC2KP18S-zqWPKjqJGhka3lpzCHk"
+      ],
+      "valid": false
+    },
+    {
+      "doc": "{\"v\":1,\"tvIdHash\":\"Uu-_wi-4_X0c8olmaNGvl5B3O5pzcWj98iH8f17KASo\",\"state\":\"trial\",\"seats\":0,\"serverNow\":1796029200000,\"expiresAt\":1796634000000,\"trialEnds\":1799571600000}",
+      "sig": "OfhhDfrrt4pEyNaKRlJq1Sm_R2eiNV0OV6r-qt8ERpiCuMUOj8GPvfzGycOn8MrMaVADYiAhlpng5aIDmgQQ",
+      "tokenKeys": [
+        "snQyYkN5iyJ3bOfaC2KP18S-zqWPKjqJGhka3lpzCHk"
+      ],
+      "valid": false
+    },
+    {
+      "doc": "{\"v\":1,\"tvIdHash\":\"Uu-_wi-4_X0c8olmaNGvl5B3O5pzcWj98iH8f17KASo\",\"state\":\"trial\",\"seats\":0,\"serverNow\":1796029200000,\"expiresAt\":1796634000000,\"trialEnds\":1799571600000}",
+      "sig": "OfhhDfrrt4pEyNaKRlJq1Sm_R2eiNV0OV6r-qt8ERpiCuMUOj8GPvfzGycOn8MrMaVADYiAhlpng5aIDmgQQAw==",
+      "tokenKeys": [
+        "snQyYkN5iyJ3bOfaC2KP18S-zqWPKjqJGhka3lpzCHk"
+      ],
+      "valid": false
+    },
+    {
+      "doc": "{\"v\":1,\"tvIdHash\":\"Uu-_wi-4_X0c8olmaNGvl5B3O5pzcWj98iH8f17KASo\",\"state\":\"trial\",\"seats\":0,\"serverNow\":1796029200000,\"expiresAt\":1796634000000,\"trialEnds\":1799571600000}",
+      "sig": "OfhhDfrrt4pEyNaKRlJq1Sm_R2eiNV0OV6r-qt8ERpiCuMUOj8GPvfzGycOn8MrMaVADYiAhlpng5aIDmgQQAw",
+      "tokenKeys": [
+        "snQyYkN5iyJ3bOfaC2KP18S-zqWPKjqJGhka3lpzCA",
+        "snQyYkN5iyJ3bOfaC2KP18S-zqWPKjqJGhka3lpzCHk"
+      ],
+      "valid": true
+    },
+    {
+      "doc": "{\"v\":1,\"tvIdHash\":\"Uu-_wi-4_X0c8olmaNGvl5B3O5pzcWj98iH8f17KASo\",\"state\":\"trial\",\"seats\":0,\"serverNow\":1796029200000,\"expiresAt\":1796634000000,\"trialEnds\":1799571600000}",
+      "sig": "OfhhDfrrt4pEyNaKRlJq1Sm_R2eiNV0OV6r-qt8ERpiCuMUOj8GPvfzGycOn8MrMaVADYiAhlpng5aIDmgQQAw",
+      "tokenKeys": [],
+      "valid": false
+    }
   ]
 }

@@ -42,13 +42,17 @@ describe('the shared vectors', () => {
 
   it('cover every function of the package', () => {
     expect(vectors.version).toBe(1);
-    for (const section of ['base64url', 'base64urlInvalid', 'sha256', 'hmacSha256', 'hkdfSha256', 'scrypt', 'backup', 'pairing', 'frameNonces', 'file', 'ed25519', 'verify', 'blocklist'] as const) {
+    for (const section of ['base64url', 'base64urlInvalid', 'sha256', 'hmacSha256', 'hkdfSha256', 'scrypt', 'backup', 'pairing', 'frameNonces', 'file', 'ed25519', 'verify', 'blocklist', 'licence', 'licenceToken', 'licenceVerify'] as const) {
       expect(vectors[section].length, section).toBeGreaterThan(0);
     }
     // The backup as the TV derives it, a file of three frames whose nonces carry, both answers of verify.
     expect(vectors.backup[0]!.envelope.kdf).toBe('scrypt-15-8-1');
     expect(vectors.file.some((file) => file.frames.length === 3)).toBe(true);
     expect(vectors.verify.some((v) => v.valid) && vectors.verify.some((v) => !v.valid)).toBe(true);
+    // The licence chain starts at the backup vector's master (the TV's own path); both answers of the token check.
+    expect(vectors.licence[0]!.master).toBe(vectors.backup[0]!.master);
+    expect(vectors.licenceToken.length).toBe(2);
+    expect(vectors.licenceVerify.some((v) => v.valid) && vectors.licenceVerify.some((v) => !v.valid)).toBe(true);
   });
 
   it('all pass in Node', async () => {
@@ -68,6 +72,9 @@ describe('the shared vectors', () => {
         vectors.ed25519.length +
         vectors.verify.length +
         vectors.blocklist.length +
+        2 * vectors.licence.length +
+        2 * vectors.licenceToken.length +
+        vectors.licenceVerify.length +
         2,
     );
     expect(new Set(results.map((r) => r.name)).size).toBe(results.length);
@@ -97,6 +104,16 @@ describe('the shared vectors', () => {
     ['ed25519', (v) => void (v.ed25519[0]!.signature = otherHex(v.ed25519[0]!.signature)), ['ed25519[0]']],
     ['verify', (v) => void (v.verify[3]!.valid = true), ['verify[3]']],
     ['blocklist', (v) => void (v.blocklist[1]!.host = 'example.test'), ['blocklist[1]']],
+    ['licence master', (v) => void (v.licence[0]!.master = otherHex(v.licence[0]!.master)), ['licence[0].keys']],
+    ['licence tvId', (v) => void (v.licence[0]!.tvId = otherB64(v.licence[0]!.tvId)), ['licence[0].keys', 'licence[0].hashes']],
+    ['licence secret', (v) => void (v.licence[1]!.secret = otherB64(v.licence[1]!.secret)), ['licence[1].keys', 'licence[1].hashes']],
+    ['licence tvIdHash', (v) => void (v.licence[1]!.tvIdHash = otherB64(v.licence[1]!.tvIdHash)), ['licence[1].keys', 'licence[1].hashes']],
+    ['licence secretHash', (v) => void (v.licence[1]!.secretHash = otherB64(v.licence[1]!.secretHash)), ['licence[1].hashes']],
+    ['licence token seed', (v) => void (v.licenceToken[0]!.seed = otherHex(v.licenceToken[0]!.seed)), ['licenceToken[0].sign']],
+    ['licence token key', (v) => void (v.licenceToken[0]!.publicKey = otherB64(v.licenceToken[0]!.publicKey)), ['licenceToken[0].sign', 'licenceToken[0].verify']],
+    ['licence token doc', (v) => void (v.licenceToken[1]!.doc = v.licenceToken[1]!.doc.replace('"seats":2', '"seats":3')), ['licenceToken[1].sign', 'licenceToken[1].verify']],
+    ['licence token sig', (v) => void (v.licenceToken[1]!.sig = otherB64(v.licenceToken[1]!.sig)), ['licenceToken[1].sign', 'licenceToken[1].verify']],
+    ['licence verify', (v) => void (v.licenceVerify[3]!.valid = true), ['licenceVerify[3]']],
   ])('catch a changed vector: %s', async (_label, edit, failing) => {
     const results = await checkVectors(changed(edit));
     expect(results.filter((r) => !r.ok).map((r) => r.name)).toEqual(failing);

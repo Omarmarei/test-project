@@ -35,4 +35,6 @@ export {
 export type { SignKeyPair } from './sign';
 export { signDetached, signKeyPairFromSeed, verifySignature } from './sign';
 export { blocklistHash } from './blocklist';
+export type { LicenceKeys, SignedToken } from './licence';
+export { licenceKeys, signLicenceToken, verifyLicenceToken } from './licence';
 export { pinHash } from './pin';

@@ -110,6 +110,30 @@ export function makeVectors(): CryptoVectors {
   const signatureA = ed25519Sign(seedA, config);
   const signatureB = ed25519Sign(seedB, config);
 
+  // The licence (ADR-016): the chain from the backup's master, then a second TV.
+  const licence = [master, patternBytes(32, 81)].map((licenceMaster) => {
+    const licenceKey = hmac(licenceMaster, text('licence'));
+    const tvId = hmac(licenceKey, text('id'));
+    const secret = hmac(licenceKey, text('secret'));
+    return { master: hex(licenceMaster), tvId: b64url(tvId), secret: b64url(secret), tvIdHash: b64url(sha256(tvId)), secretHash: b64url(sha256(secret)) };
+  });
+  // Two signers: a pattern seed, then the dev licence key (SHA-256 of its public label).
+  const day = 86400000;
+  const serverNow = Date.UTC(2026, 10, 30, 9, 0, 0);
+  const tokenDocs = [
+    { v: 1, tvIdHash: licence[0]!.tvIdHash, state: 'trial', seats: 0, serverNow, expiresAt: serverNow + 7 * day, trialEnds: serverNow + 41 * day },
+    { v: 1, tvIdHash: licence[1]!.tvIdHash, state: 'licensed', seats: 2, serverNow, expiresAt: serverNow + 31 * day, licence: { kind: 'lifetime' } },
+  ].map((doc) => JSON.stringify(doc));
+  const tokenSeeds = [patternBytes(32, 82), sha256(text('lablo.licence.dev-key.v1'))];
+  const licenceToken = tokenSeeds.map((seed, i) => ({
+    seed: hex(seed),
+    publicKey: b64url(publicKeyOf(ED25519_PKCS8, seed)),
+    doc: tokenDocs[i]!,
+    sig: b64url(ed25519Sign(seed, text(tokenDocs[i]!))),
+  }));
+  const [tokenA, tokenD] = licenceToken as [CryptoVectors['licenceToken'][number], CryptoVectors['licenceToken'][number]];
+  const sigA = Buffer.from(tokenA.sig, 'base64url');
+
   const zero = new Uint8Array(24);
   const allFf = new Uint8Array(24).fill(0xff);
 
@@ -209,6 +233,21 @@ export function makeVectors(): CryptoVectors {
       host,
       hash: b64url(sha256(text(`kL9x-2026${host}`))),
     })),
+    licence,
+    licenceToken,
+    licenceVerify: [
+      { doc: tokenA.doc, sig: tokenA.sig, tokenKeys: [tokenA.publicKey], valid: true },
+      { doc: tokenA.doc, sig: tokenA.sig, tokenKeys: [tokenD.publicKey, tokenA.publicKey], valid: true },
+      // The right key first of two (case 1 has it last): the check tries every key, in any order.
+      { doc: tokenD.doc, sig: tokenD.sig, tokenKeys: [tokenD.publicKey, tokenA.publicKey], valid: true },
+      { doc: tokenA.doc, sig: tokenA.sig, tokenKeys: [tokenD.publicKey], valid: false },
+      { doc: tokenA.doc.replace('"seats":0', '"seats":5'), sig: tokenA.sig, tokenKeys: [tokenA.publicKey], valid: false },
+      { doc: tokenA.doc, sig: b64url(flipped(new Uint8Array(sigA), 20)), tokenKeys: [tokenA.publicKey], valid: false },
+      { doc: tokenA.doc, sig: b64url(new Uint8Array(sigA.subarray(0, 63))), tokenKeys: [tokenA.publicKey], valid: false },
+      { doc: tokenA.doc, sig: `${tokenA.sig}==`, tokenKeys: [tokenA.publicKey], valid: false },
+      { doc: tokenA.doc, sig: tokenA.sig, tokenKeys: [b64url(new Uint8Array(Buffer.from(tokenA.publicKey, 'base64url').subarray(0, 31))), tokenA.publicKey], valid: true },
+      { doc: tokenA.doc, sig: tokenA.sig, tokenKeys: [], valid: false },
+    ],
   };
 }
 
