@@ -193,7 +193,7 @@ describe("the household's vectors speak the protocol (ADR-016 §B, step 70c)", (
     expect(VECTORS.household.length).toBeGreaterThan(1);
     const tv = VECTORS.licence[0]!;
     for (const household of VECTORS.household) {
-      const request = { tvId: tv.tvId, secret: tv.secret, householdId: household.householdId, auth: household.auth, label: household.sealedLabel };
+      const request = { tvId: tv.tvId, secret: tv.secret, platform: 'webos', appVersion: '1.1.0', householdId: household.householdId, auth: household.auth, label: household.sealedLabel };
       expect(householdSeatRequestSchema.parse(request)).toEqual(request);
       expect(bytes32.safeParse(household.authHash).success).toBe(true);
     }

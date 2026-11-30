@@ -16,7 +16,7 @@
  * can reach the server through these requests (`licence.test.ts`).
  */
 import * as z from 'zod/mini';
-import { appVersion, base64UrlLength, base64UrlRange, bytes16, bytes32, epochMs, MAC_BYTES, nonce24, platform, signature64 } from './wire';
+import { appVersion, base64UrlLength, base64UrlRange, bytes16, bytes32, epochMs, MAC_BYTES, nonce24, signature64 } from './wire';
 
 /** The TVs one licence covers (Omar's decision 2). */
 export const LICENCE_SEATS_MAX = 5;
@@ -45,6 +45,14 @@ export type LicenceStore = (typeof LICENCE_STORES)[number];
 export const LICENCE_STATES = ['trial', 'licensed', 'locked', 'exempt'] as const;
 export type LicenceState = (typeof LICENCE_STATES)[number];
 
+/**
+ * The platforms a licence request names (step 71b2): the TVs', and the desktop dev app's `browser`,
+ * which matches only licence rules naming no platform. A production server refuses `browser`, as
+ * it refuses the `fake` store. Telemetry and diagnostics keep `PLATFORMS` (the TVs only).
+ */
+export const LICENCE_PLATFORMS = ['tizen', 'webos', 'browser'] as const;
+export type LicencePlatform = (typeof LICENCE_PLATFORMS)[number];
+
 /** A voucher as the TV sends it: 12 Crockford base32 characters (no I, L, O, U), about 60 bits. */
 export const voucherCode = z.string().check(z.regex(/^[0-9A-HJKMNP-TV-Z]{12}$/));
 
@@ -69,16 +77,21 @@ export type SealedLabel = z.infer<typeof sealedLabelSchema>;
 const tvFields = { tvId: bytes32, secret: bytes32 };
 /** The household's proof: its id and the token that proves the caller holds its key (step 70c). */
 const householdFields = { householdId: bytes32, auth: bytes32 };
+/**
+ * The app that asks, on every request that answers a token (step 71b2): the token's state follows
+ * today's licence rule, which matches on the platform and the version.
+ */
+const appFields = { platform: z.enum(LICENCE_PLATFORMS), appVersion };
 
 /**
  * `POST /v1/licence/check`, at the first paint and every 12 h: registers the TV the first time,
  * then answers its token. The country comes from the request's geo header, as for the config.
  */
-export const licenceCheckRequestSchema = z.object({ ...tvFields, platform, appVersion });
+export const licenceCheckRequestSchema = z.object({ ...tvFields, ...appFields });
 export type LicenceCheckRequest = z.infer<typeof licenceCheckRequestSchema>;
 
 /** `POST /v1/licence/redeem`: a voucher (a beta tester's lifetime, a reviewer's). */
-export const licenceRedeemRequestSchema = z.object({ ...tvFields, code: voucherCode });
+export const licenceRedeemRequestSchema = z.object({ ...tvFields, ...appFields, code: voucherCode });
 export type LicenceRedeemRequest = z.infer<typeof licenceRedeemRequestSchema>;
 
 /**
@@ -86,10 +99,10 @@ export type LicenceRedeemRequest = z.infer<typeof licenceRedeemRequestSchema>;
  * `POST /v1/licence/seat` (join: a TV that holds the household key takes a seat, at most 5).
  * Both seat the calling TV under its sealed label and answer its token.
  */
-export const householdSeatRequestSchema = z.object({ ...tvFields, ...householdFields, label: sealedLabelSchema });
+export const householdSeatRequestSchema = z.object({ ...tvFields, ...appFields, ...householdFields, label: sealedLabelSchema });
 export type HouseholdSeatRequest = z.infer<typeof householdSeatRequestSchema>;
 
-/** `POST /v1/licence/seats`: the household's TVs. */
+/** `POST /v1/licence/seats`: the household's TVs (no token, so no platform or version). */
 export const seatListRequestSchema = z.object({ ...tvFields, ...householdFields });
 export type SeatListRequest = z.infer<typeof seatListRequestSchema>;
 
@@ -122,6 +135,7 @@ export type SeatListResponse = z.infer<typeof seatListResponseSchema>;
  */
 export const purchaseRequestSchema = z.object({
   ...tvFields,
+  ...appFields,
   ...householdFields,
   store: z.enum(['samsung', 'fake']),
   product: z.enum(LICENCE_PRODUCTS),

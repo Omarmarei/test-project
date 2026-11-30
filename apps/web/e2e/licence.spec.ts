@@ -1,13 +1,15 @@
 import { randomBytes } from 'node:crypto';
-import { licenceKeys, sha256, signKeyPairFromSeed, toBase64Url, tokenHash, utf8, verifyLicenceToken } from '@lablo/crypto';
-import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protocol';
+import { householdKeys, licenceKeys, openSeatLabel, sealSeatLabel, sha256, signKeyPairFromSeed, toBase64Url, tokenHash, utf8, verifyLicenceToken } from '@lablo/crypto';
+import type { LicenceTokenDoc } from '@lablo/protocol';
+import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, licenceTokenResponseSchema, seatListResponseSchema } from '@lablo/protocol';
 import { expect, sql, test } from './support';
 
 /**
- * The licence check over HTTP (RELAY step 71b1) against `next start`: a scripted TV, calling from
- * a `file://` page's origin (`Origin: null`), checks twice and is refused with another secret.
- * The route's own answers are unit-tested against Postgres (apps/web/test/licence.web.test.ts);
- * this proves the built server bundles the config, signs with the dev key and serves them.
+ * The licence over HTTP (RELAY steps 71b1 and 71b2) against `next start`: scripted TVs, calling
+ * from a `file://` page's origin (`Origin: null`), check, redeem a voucher, make a household, join
+ * it, list its seats and remove one. The routes' own answers are unit-tested against Postgres
+ * (apps/web/test/licence.web.test.ts and licence-household.web.test.ts); this proves the built
+ * server bundles the config, signs with the dev key and serves every route.
  */
 
 const DEV_PUBLIC_KEY = toBase64Url(signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL))).publicKey);
@@ -53,6 +55,58 @@ test('a TV checks its licence: a token signed with the dev key, and a row of has
   const other = licenceKeys(new Uint8Array(randomBytes(32)));
   const refused = await request.post(path, { headers: from, data: { ...body, secret: other.secret } });
   expect([refused.status(), await refused.json(), refused.headers()['access-control-allow-origin']]).toStrictEqual([401, { error: 'unauthorized' }, '*']);
-  const bad = await request.post(path, { headers: from, data: { ...body, platform: 'browser' } });
+  const bad = await request.post(path, { headers: from, data: { ...body, platform: 'android' } });
   expect([bad.status(), await bad.json()]).toStrictEqual([400, { error: 'bad_request' }]);
+  // The desktop dev app's platform: taken outside Vercel (refused on Vercel, step 71b2).
+  const desk = await request.post(path, { headers: from, data: { ...body, platform: 'browser' } });
+  expect(desk.status()).toBe(200);
+});
+
+test('a TV redeems a voucher, makes a household with a second TV, lists its seats and removes one', async ({ request, address }) => {
+  const from = { 'x-forwarded-for': address, origin: 'null' };
+  const app = { platform: 'tizen', appVersion: '1.1.0' };
+  const [one, two] = [licenceKeys(new Uint8Array(randomBytes(32))), licenceKeys(new Uint8Array(randomBytes(32)))];
+  const home = householdKeys(new Uint8Array(randomBytes(32)));
+  const doc = async (answer: Awaited<ReturnType<typeof request.post>>): Promise<LicenceTokenDoc> => {
+    expect([answer.status(), answer.headers()['access-control-allow-origin']]).toStrictEqual([200, '*']);
+    const token = licenceTokenResponseSchema.parse(await answer.json());
+    expect(verifyLicenceToken(token, [DEV_PUBLIC_KEY])).toBe(true);
+    return licenceTokenDocSchema.parse(JSON.parse(token.doc));
+  };
+
+  // A voucher as the admin CLI will make it (step 71d): only its code's hash.
+  const code = Array.from(randomBytes(12), (byte) => '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[byte % 32]).join('');
+  const codeHash = toBase64Url(sha256(utf8(code)));
+  expect(await sql(`INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses") VALUES ($1, 'lifetime', 1, 0)`, [codeHash])).toBe(1);
+  const preflight = await request.fetch('/v1/licence/redeem', { method: 'OPTIONS', headers: { ...from, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' } });
+  expect([preflight.status(), preflight.headers()['access-control-allow-methods']]).toStrictEqual([204, 'POST, OPTIONS']);
+  const redeemed = await doc(await request.post('/v1/licence/redeem', { headers: from, data: { tvId: one.tvId, secret: one.secret, ...app, code } }));
+  expect([redeemed.tvIdHash, redeemed.state, redeemed.state === 'licensed' && redeemed.licence]).toStrictEqual([one.tvIdHash, 'licensed', { kind: 'lifetime' }]);
+  expect(await sql(`SELECT 1 FROM "Voucher" WHERE "codeHash" = $1 AND "uses" = 1`, [codeHash])).toBe(1);
+  const usedUp = await request.post('/v1/licence/redeem', { headers: from, data: { tvId: two.tvId, secret: two.secret, ...app, code } });
+  expect([usedUp.status(), await usedUp.json()]).toStrictEqual([409, { error: 'conflict' }]);
+
+  // The household: the first TV makes it (its licence moves there), the second joins and is licensed by it.
+  const seat = (tv: typeof one, text: string) => ({ tvId: tv.tvId, secret: tv.secret, ...app, householdId: home.householdId, auth: home.auth, label: sealSeatLabel(text, home.labelKey) });
+  expect(await doc(await request.post('/v1/licence/household', { headers: from, data: seat(one, 'Living room') }))).toMatchObject({ state: 'licensed', seats: 1 });
+  expect(await doc(await request.post('/v1/licence/seat', { headers: from, data: seat(two, 'Bedroom') }))).toMatchObject({ tvIdHash: two.tvIdHash, state: 'licensed', seats: 2 });
+  expect(await sql(`SELECT 1 FROM "Licence" WHERE "householdId" = $1 AND "tvIdHash" IS NULL AND "store" = 'voucher'`, [home.householdId])).toBe(1);
+  expect(await sql(`SELECT 1 FROM "Household" WHERE "id" = $1 AND "authHash" = $2`, [home.householdId, tokenHash(home.auth)])).toBe(1);
+
+  // The list, then the first TV's seat removed by the second.
+  const proof = (tv: typeof one) => ({ tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth });
+  const listed = await request.post('/v1/licence/seats', { headers: from, data: proof(two) });
+  expect(listed.status()).toBe(200);
+  const seats = seatListResponseSchema.parse(await listed.json()).seats;
+  expect(seats.map((s) => [openSeatLabel(s.label, home.labelKey), s.self])).toStrictEqual([
+    ['Living room', false],
+    ['Bedroom', true],
+  ]);
+  const removed = await request.post('/v1/licence/seat/remove', { headers: from, data: { ...proof(two), seat: seats[0]!.seat } });
+  expect(removed.status()).toBe(200);
+  expect(seatListResponseSchema.parse(await removed.json()).seats.map((s) => s.self)).toStrictEqual([true]);
+  expect(await doc(await request.post('/v1/licence/check', { headers: from, data: { tvId: one.tvId, secret: one.secret, ...app } }))).toMatchObject({ state: 'exempt', seats: 0 });
+  // Neither the labels nor the code reach a row as text.
+  expect(await sql(`SELECT 1 FROM "Seat" WHERE row_to_json("Seat")::text LIKE '%Bedroom%' OR row_to_json("Seat")::text LIKE $1`, [`%${home.auth}%`])).toBe(0);
+  expect(await sql(`SELECT 1 FROM "Licence" WHERE row_to_json("Licence")::text LIKE $1`, [`%${code}%`])).toBe(0);
 });

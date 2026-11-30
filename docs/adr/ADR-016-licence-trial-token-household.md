@@ -11,8 +11,9 @@
   - `packages/crypto/src/licence.ts` (step 70b): the TV's keys (`licenceKeys`) and the token's signature (`signLicenceToken`, `verifyLicenceToken`), with shared vectors in `packages/crypto/test/vectors.json`;
   - `packages/crypto/src/household.ts` (step 70c): the Lablo code's keys, the sealed seat label and the `link` envelope, with shared vectors;
   - `apps/web/prisma/schema.prisma` and its migration `licence_tables` (step 71a): the server's five tables (§G);
-  - `apps/web/src/server/licence.ts` and `licence-setup.ts` (step 71b1): the check, the token, the signing key and the policy (§D's "Built in step 71b1").
-- **Built later:** the rest of the server (71b2–71d), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase (74–76).
+  - `apps/web/src/server/licence.ts` and `licence-setup.ts` (step 71b1): the check, the token, the signing key and the policy (§D's "Built in step 71b1");
+  - `apps/web/src/server/licence.ts` (step 71b2): redeem, the household and its seats (§F's "Built in step 71b2").
+- **Built later:** the rest of the server (71c–71d), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase (74–76).
 
 ## Context
 - **Omar's decisions (PLAN-2 §2):**
@@ -139,17 +140,26 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 | Route | Body | Answer |
 |---|---|---|
 | `POST /v1/licence/check` | `tvId`, `secret`, `platform`, `appVersion` (the country from the geo header) | the token |
-| `POST /v1/licence/redeem` | `tvId`, `secret`, `code` (12 Crockford characters) | the token |
-| `POST /v1/licence/household` | `tvId`, `secret`, `householdId`, `auth`, the sealed `label` | the token (the household is made, the TV seated) |
+| `POST /v1/licence/redeem` | `tvId`, `secret`, `platform`, `appVersion`, `code` (12 Crockford characters) | the token |
+| `POST /v1/licence/household` | `tvId`, `secret`, `platform`, `appVersion`, `householdId`, `auth`, the sealed `label` | the token (the household is made, the TV seated) |
 | `POST /v1/licence/seat` | the same | the token (the TV joins; at most 5) |
 | `POST /v1/licence/seats` | `tvId`, `secret`, `householdId`, `auth` | `{seats: [{seat, label, addedAt, seenAt, self}]}` |
 | `POST /v1/licence/seat/remove` | the same, plus `seat` | the seats |
-| `POST /v1/licence/purchase` | the household's, plus `store` (`samsung`, or `fake` outside production), `product`, `receipt` | the token |
+| `POST /v1/licence/purchase` | the household's, plus `platform`, `appVersion`, `store` (`samsung`, or `fake` outside production), `product`, `receipt` | the token |
 | `POST /v1/licence/payment` | the household's, plus `store: "paymentwall"`, `product` | `{url, exp}`: Paymentwall's hosted form, signed on the server |
 | `GET /v1/licence/paymentwall` | Paymentwall's pingback | `OK` |
 
-- **Built so far:** `check` (step 71b1). Its refusals: 400 a body the protocol refuses, 413 over 2 KB, 401 another secret for a claimed `tvId`, 429 past a rate limit, 503 when the database, a service or the setup fails.
-- **For step 71b2:** the token that redeem and the household's routes answer needs today's rule, so those requests gain `platform` and `appVersion`. The check also takes the dev app's `browser` platform, which a server on Vercel refuses, as it refuses the `fake` store.
+- **Built so far:** `check` (step 71b1); `redeem`, `household`, `seat`, `seats` and `seat/remove` (step 71b2). Their refusals: 400 a body the protocol refuses (and the `browser` platform on Vercel), 413 over 2 KB, 401 another secret for a claimed `tvId` (and, for the list and the removal, a TV the server doesn't know, or another household `auth`), 404 an unknown voucher, household or seat, 409 a voucher used up, a sixth seat, or a TV seated in another household, 429 past a rate limit, 503 when the database, a service or the setup fails.
+- **Built in step 71b2** (`apps/web/src/server/licence.ts`; runbook web.md "The licence routes"). Calls made there (reversible until step 34's production migration):
+  - **The licence's platforms** are `tizen`, `webos` and `browser` (the desktop dev app's, which matches only rules naming no platform). A server on Vercel refuses `browser` with 400. Check, redeem, the household's create and join, and purchase carry `platform` and `appVersion`, because the token they answer follows today's rule.
+  - **A voucher:** the server keeps the SHA-256 of its code's text. One TV uses it once: the licence's receipt is the SHA-256 of the code's hash, a colon and the TV's `tvIdHash`, so the same TV redeeming again gets its token and uses nothing more. The use and the licence are one statement, so a voucher is never used past `maxUses` and a use never goes without its licence. A `pass` voucher gives a year from the redeem; today's vouchers are `lifetime` (step 71d adds the reviewer's kind). A licence refunded on that TV isn't given again.
+  - **A voucher's licence belongs to the TV's household** if the TV has a seat, else to the TV. It moves to the household the TV makes or joins later.
+  - **The household's seats change under its row's lock** (`SELECT … FOR UPDATE`): at most five, whatever the timing (three joins at once on a household of four give one seat).
+  - **Create on a household that exists, with the right `auth`,** seats the TV as a join does (a retry after a lost answer, or a second TV with the code). **A TV seated there already** gets its new label. **A TV seated in another household** is refused (409): its seat must be removed first.
+  - **The seat list and the removal need the household's `auth` and a TV the server knows, not a seat:** a new TV with the code can free a dead TV's seat when all five are taken. They register no TV. The list is ordered by the time each seat was added, then by its id.
+  - **A removed TV** keeps its `Trial` row (its trial counts on); the household keeps its licences; an empty household stays, for the code to join again.
+  - **A TV that never checked** is registered by redeem, create and join, as by a check.
+  - **Rate limits per caller address:** 10 redeems an hour (a voucher is about 60 bits); 30 creates, joins and removals together in 10 minutes; 60 seat lists in 10 minutes.
 - **No request field takes free text.** Every string is base64url bytes, an enum, a version, a voucher code or a store reference (1–128 characters, no `/`, `.`, `:` or space). A sample test puts a URL, a name and an email in each field and checks each is refused.
 
 ### G. The store hosts (step 71c builds the calls)

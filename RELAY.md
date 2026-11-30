@@ -315,7 +315,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
   - **Claude:** the first production migration and deploy, each with Omar's one-word OK; then verifies the live endpoints.
   - **Added by phase 2 (2026-11-28):**
     - **More accounts for Omar:** Cloudflare Workers for the relay (step 77) and an email provider for the opt-in (step 83).
-    - **More keys:** the licence-signing key (step 71), backed up in two places like the config keys; its public key goes into the signed config. Since step 71b1: `pnpm sign-config keygen --out <file outside the repo>` makes it, Omar puts the file's line into Vercel as `LABLO_LICENCE_KEY`, and the printed public key goes into `config/config.json`'s `licence.tokenKeys` (runbook web.md "The licence check"). Without it on Vercel the licence routes answer 503.
+    - **More keys:** the licence-signing key (step 71), backed up in two places like the config keys; its public key goes into the signed config. Since step 71b1: `pnpm sign-config keygen --out <file outside the repo>` makes it, Omar puts the file's line into Vercel as `LABLO_LICENCE_KEY`, and the printed public key goes into `config/config.json`'s `licence.tokenKeys` (runbook web.md "The licence routes"). Without it on Vercel the licence routes answer 503.
     - **More env vars:** the Samsung DPI key and the Paymentwall keys (steps 75–76), which Omar puts in Vercel himself.
     - **Code:** the R2 and Upstash adapters are built before this step, in step 65.
 
@@ -1950,6 +1950,26 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - **Rate limits per caller address:** redeem 10 an hour (a voucher is 60 bits); household create, join and removal 30 in 10 minutes together; the seat list 60 in 10 minutes.
         - **The no-plaintext search's needles:** the label's text (English and Arabic), the Lablo code, the household key, `auth`, the voucher's code, beside the `tvId` and the secret.
         - **The e2e** (`apps/web/e2e/licence.spec.ts`, API-only): a voucher row made by `sql()`, redeemed; a household made, a second TV joined, listed and removed.
+      - **Refined in leg 219 (before building; each point checked against the code):** the design holds, with these changes and additions:
+        - **`production` comes from the setup:** `licenceSetupFrom` returns `production` (`VERCEL` set) beside the key and the policy, and `licenceDeps()` passes it on, so the rule lives in one place.
+        - **A TV seated in another household is refused before anything is written** (409): create checks the TV's seat before it inserts the household, so a refused create leaves no household behind.
+        - **A `pass` voucher** gives a year from the redeem (`LICENCE_PASS_MS`, 365 days); today's vouchers are `lifetime`. The kind decides `until` inside the statement, so the CHECK `Licence_until_by_kind` holds.
+        - **Dates in raw SQL:** the pg adapter sends a `Date` as UTC text with no zone, so `${date}::timestamp(3)` stores that UTC time whatever the session's zone (the `CASE` and the `SELECT` list need the cast; an untyped parameter there reads as text).
+        - **A refunded voucher licence isn't given again** to the same TV: its receipt is there, so a second redeem answers the token (no longer licensed) and uses nothing.
+        - **The list's order** is `addedAt`, then `id` byte by byte (`COLLATE "C"`): Postgres's default collation would order base64url ids by its own rules.
+        - **A unique clash** (`23505`, two redeems by the same TV at once) is read through the driver adapter's wrapping (`code`, `originalCode`, `kind: UniqueConstraintViolation`, `meta`, `cause`).
+        - **The e2e's refused body** is `platform: 'android'` now (`browser` is taken outside Vercel).
+      - **Built in leg 219** (architecture.md "Built in step 71b2"; ADR-016 §F's "Built in step 71b2"; runbooks/web.md "The licence routes", renamed from "The licence check"):
+        - **The protocol:** `LICENCE_PLATFORMS` and `appFields` in `packages/protocol/src/licence.ts`; check, redeem, the household's two requests and purchase carry `platform` and `appVersion`; `licence.check-browser` is accepted; seven new samples.
+        - **`apps/web/src/server/licence.ts`:** `redeemLicence` (`useVoucher`, one statement), `createHousehold` and `joinHousehold` (`seatIn`, one transaction under `SELECT … FOR UPDATE`), `listSeats`, `removeSeat`, `voucherHash`, `voucherReceiptHash`, `uniqueViolation`, `LICENCE_PASS_MS`, three new limits; `licence-setup.ts`'s `production`.
+        - **The routes:** `src/app/v1/licence/{redeem,household,seat,seats,seat/remove}/route.ts`.
+        - **No schema change and no migration** (71a's tables). No TV code.
+        - **Tests and checks:**
+          - **Tests first:** `licence-household.web.test.ts` (46 against Postgres, written before the module), the protocol's sample and field tests, the setup's `production` test (each failing first).
+          - **The no-plaintext search** through the route files: every table's rows and the log hold none of the two TVs' ids and secrets (text, hex, base64 runs), the Lablo code, the household's key or `auth`, the labels ("Living room", «غرفة الجلوس») or the voucher's code; controls prove the search finds them.
+          - **Mutation:** `artifacts/mutate71b2.py`, 123 mutants written before the run. Run 1 killed 113. Two were equivalent and left the list (the receipt's NOT EXISTS, held by the unique index; the fast `given` answer, held by the fallback count). Eight gaps were closed by tests (the `browser` route outside Vercel, an unseated TV's voucher beside other households, a failure that isn't a clash, the adapter's 23505 spellings, the redeem's own rule, another household's seats in the count and in the list, a list of five). Then 121/121.
+          - **Locally:** `pnpm test:web` (194 passed), the full `pnpm test` (11,574 passed, 14 skipped), `pnpm lint`, `pnpm typecheck`, `pnpm build:web` (the six licence routes), the e2e spec against the build (two tests, with `backup.spec.ts`).
+          - **Sizes:** unchanged (main.js 479.2 of 500 KB, settings.js 184.4 of 200).
   - [ ] 71c. **Store verification.**
     - Samsung's `/invoice/verify` and `/invoice/apply`; the DPI key stays on the server.
     - The Paymentwall pingback, with its signature checked.

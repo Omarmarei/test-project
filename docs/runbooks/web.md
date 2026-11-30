@@ -244,7 +244,7 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
    `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`, kept in his
    password manager. Changing it later only resets the rate limits.
 6. **`LABLO_LICENCE_KEY`** (step 71b1): the licence's signing seed, made with
-   `pnpm sign-config keygen --out <file outside the repo>` ("The licence check" below). Its
+   `pnpm sign-config keygen --out <file outside the repo>` ("The licence routes" below). Its
    public key goes into the config's `licence.tokenKeys` before the config is signed.
 7. The config keys (config.md, "The keys") and the later steps' keys (RELAY step 34's list).
 
@@ -729,16 +729,17 @@ store. Step 71a makes the tables; the routes come in step 71b, so nothing writes
   table's columns pinned, each constraint refused by Postgres by name); `pnpm test` runs
   `web-db.test.ts` (the column guards).
 
-## The licence check (step 71b1)
+## The licence routes (steps 71b1 and 71b2)
 
-How a TV learns its state ([ADR-016](../adr/ADR-016-licence-trial-token-household.md) §A, §D and
-§F). The work is in `apps/web/src/server/licence.ts` (the check and the token) and
-`licence-setup.ts` (the signing key and the policy); `src/app/v1/licence/check/route.ts` is a thin
-wrapper. Redeem, the household and the seats come in step 71b2.
+How a TV learns its state, redeems a voucher and joins its household
+([ADR-016](../adr/ADR-016-licence-trial-token-household.md) §A, §B, §D and §F). The work is in
+`apps/web/src/server/licence.ts` (the routes and the token) and `licence-setup.ts` (the signing
+key, the policy and whether this is production); each `src/app/v1/licence/*/route.ts` is a thin
+wrapper.
 
 | Call | Body | Answers |
 |---|---|---|
-| `POST /v1/licence/check` | `{tvId, secret, platform, appVersion}` (at most 2 KB) | the token `{doc, sig}` |
+| `POST /v1/licence/check` | `{tvId, secret, platform, appVersion}` (at most 2 KB; `platform` is `tizen`, `webos`, or the dev app's `browser`, refused on Vercel) | the token `{doc, sig}` |
 
 - **The token's doc** is `{v: 1, tvIdHash, state, seats, serverNow, expiresAt}`, plus `trialEnds`
   for `trial` and `licence` for `licensed`. It holds 7 days (`LICENCE_TOKEN_LIFE_MS`).
@@ -773,8 +774,8 @@ wrapper. Redeem, the household and the seats come in step 71b2.
 - **Rotating it** (ADR-016 §D): add the new public key to `tokenKeys` and sign the config; wait a
   day (TVs refresh the config every 6 h); change `LABLO_LICENCE_KEY` and redeploy; drop the old
   key from `tokenKeys` 7 days later, once the last token it signed has expired.
-- **The refusals:** 400 a body the protocol refuses (the dev app's `browser` platform too, until
-  step 71b2); 413 over 2 KB; 401 another secret for a claimed `tvId`; 429 past 120 checks in 10
+- **The refusals:** 400 a body the protocol refuses (the dev app's `browser` platform too, on
+  Vercel); 413 over 2 KB; 401 another secret for a claimed `tvId`; 429 past 120 checks in 10
   minutes from one address, or past 100 new TVs in a day from one address (`Retry-After`; a TV
   the server knows never meets the second limit); 503 when the database, a service or the setup
   fails.
@@ -787,6 +788,31 @@ wrapper. Redeem, the household and the seats come in step 71b2.
 - **By hand** (after `pnpm web:dev`):
   `curl -s -X POST http://localhost:3100/v1/licence/check -H "content-type: application/json" -d "{\"tvId\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"secret\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"platform\":\"webos\",\"appVersion\":\"1.1.0\"}"`
   answers a token whose doc says `"state":"exempt"`.
+- **The licence routes of step 71b2** (ADR-016 §B and §F's "Built in step 71b2"):
+
+  | Call | Body | Answers |
+  |---|---|---|
+  | `POST /v1/licence/redeem` | `{tvId, secret, platform, appVersion, code}` | the token |
+  | `POST /v1/licence/household` | `{tvId, secret, platform, appVersion, householdId, auth, label: {nonce, ct}}` | the token (the household made, the TV seated) |
+  | `POST /v1/licence/seat` | the same | the token (the TV joins; at most 5) |
+  | `POST /v1/licence/seats` | `{tvId, secret, householdId, auth}` | `{seats: [{seat, label, addedAt, seenAt, self}]}` |
+  | `POST /v1/licence/seat/remove` | the same, plus `seat` | the seats left |
+
+  - **A voucher** is a `Voucher` row with the SHA-256 of its code (`voucherHash`); step 71d's
+    `pnpm licence` makes them. Until then, by hand on a local database:
+    `INSERT INTO "Voucher" ("codeHash", "kind", "maxUses") VALUES ('<b64url SHA-256 of the code>', 'lifetime', 1)`.
+    One TV uses it once; a redeem answers 404 for an unknown code and 409 once it is used up.
+  - **A household** is made by its first TV's create; the first TV to send a `householdId`
+    claims it with its `auth`. Another `auth` is refused (401); a sixth seat, or a TV seated in
+    another household, gets 409. A TV's own voucher licences move to the household it joins.
+  - **The seat list and a removal** need the household's `auth` and a TV the server knows (any
+    TV with the code, seated or not). A removed TV keeps its trial; the household its licences.
+  - **Their refusals:** 400 a body the protocol refuses (and `browser` on Vercel), 413 over 2 KB,
+    401, 404 (an unknown voucher, household or seat), 409, 429 past 10 redeems an hour, 30
+    creates, joins and removals in 10 minutes, or 60 lists in 10 minutes, from one address; 503.
+  - **Tests:** `apps/web/test/licence-household.web.test.ts` (42 against Postgres, with the
+    no-plaintext search over the labels' text, the Lablo code, the household's key and `auth` and
+    the voucher's code); the e2e's second test (a voucher, a household of two, a seat removed).
 - **No migration:** the tables are step 71a's. Nothing here is in production before step 34.
 
 ## The wipe restored from the real API (step 32d1)
