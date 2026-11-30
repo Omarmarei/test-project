@@ -148,6 +148,12 @@ describe('the setup', () => {
     expect(licenceSetupFrom({ LABLO_LICENCE_KEY: SEED_TEXT }, signedWith(undefined))).toMatchObject({ policy: null, signer: { publicKey: nodePublicKey(SEED) } });
   });
 
+  it('says whether this is production (Vercel), where the desktop dev app’s `browser` is refused (step 71b2)', () => {
+    expect(licenceSetupFrom({}, signedWith(undefined)).production).toBe(false);
+    expect(licenceSetupFrom({ VERCEL: '' }, signedWith(undefined)).production).toBe(false);
+    expect(licenceSetupFrom({ VERCEL: '1', LABLO_LICENCE_KEY: SEED_TEXT }, signedWith(undefined)).production).toBe(true);
+  });
+
   it('takes a key the config’s tokenKeys list, wherever it is in them', () => {
     const mine = nodePublicKey(SEED);
     const other = nodePublicKey(new Uint8Array(32).fill(9));

@@ -38,7 +38,7 @@ const SIGNER = { publicKey: toBase64Url(PAIR.publicKey), secretKey: PAIR.secretK
 const DEV_PUBLIC_KEY = toBase64Url(signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL))).publicKey);
 
 function deps(changes: Partial<LicenceDeps> = {}): LicenceDeps {
-  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, signer: SIGNER, policy: null, ...changes };
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, signer: SIGNER, policy: null, production: false, ...changes };
 }
 
 type Rule = LicencePolicy['rules'][number];
@@ -246,7 +246,7 @@ describe('who may check as a TV', () => {
       { ...good, secret: undefined },
       { ...good, tvId: tv.tvId.slice(1) },
       { ...good, secret: `${tv.secret}A` },
-      { ...good, platform: 'browser' },
+      { ...good, platform: 'android' },
       { ...good, platform: 'http://panel.example:8080' },
       { ...good, appVersion: '1.1' },
       { ...good, appVersion: 'marker@example.com' },
@@ -542,6 +542,10 @@ describe('the rate limits', () => {
     expect(LICENCE_LIMITS).toStrictEqual({
       check: { scope: 'licence-check', rule: { limit: 120, windowMs: 600_000 } },
       register: { scope: 'licence-register', rule: { limit: 100, windowMs: 86_400_000 } },
+      // Step 71b2's routes (licence-household.web.test.ts).
+      redeem: { scope: 'licence-redeem', rule: { limit: 10, windowMs: 3_600_000 } },
+      household: { scope: 'licence-household', rule: { limit: 30, windowMs: 600_000 } },
+      seats: { scope: 'licence-seats', rule: { limit: 60, windowMs: 600_000 } },
     });
     const tv = newTv();
     for (let i = 0; i < 119; i++) expect((await check(tv)).status, `check ${i}`).toBe(200);

@@ -5,6 +5,7 @@ import {
   base64UrlLength,
   householdSeatRequestSchema,
   LICENCE_DEV_SEED_LABEL,
+  LICENCE_PLATFORMS,
   LICENCE_PRODUCTS,
   LICENCE_SEATS_MAX,
   LICENCE_STATES,
@@ -13,6 +14,7 @@ import {
   LICENCE_TOKEN_MAX_DAYS,
   licenceTokenDocSchema,
   pairCode,
+  PLATFORMS,
   SEAT_LABEL_CT_MAX_CHARS,
   SEAT_LABEL_MAX_BYTES,
   voucherCode,
@@ -61,6 +63,11 @@ describe('the limits and lists', () => {
     expect(LICENCE_DEV_SEED_LABEL).toBe('lablo.licence.dev-key.v1');
   });
 
+  it("name the TVs' platforms and the desktop dev app's, while telemetry keeps the TVs' (step 71b2)", () => {
+    expect(LICENCE_PLATFORMS).toEqual(['tizen', 'webos', 'browser']);
+    expect(PLATFORMS).toEqual(['tizen', 'webos']);
+  });
+
   it('give every state a valid token sample, and the union no other state', () => {
     const states = valid('licenceTokenDoc').map((s) => (s.input as { state: string }).state);
     for (const state of LICENCE_STATES) expect(states).toContain(state);
@@ -90,6 +97,22 @@ describe('the requests', () => {
       }
     }
     expect(checked).toBeGreaterThan(100);
+  });
+
+  it('name the platform and version wherever they answer a token, and nowhere else (step 71b2)', () => {
+    const answersToken: readonly SampleSchema[] = ['licenceCheckRequest', 'licenceRedeemRequest', 'householdSeatRequest', 'purchaseRequest'];
+    for (const schema of REQUESTS) {
+      const sample = valid(schema)[0]!.input as Record<string, unknown>;
+      const fields = ['platform', 'appVersion'].filter((field) => field in sample);
+      expect([schema, fields]).toEqual([schema, answersToken.includes(schema) ? ['platform', 'appVersion'] : []]);
+      if (!answersToken.includes(schema)) continue;
+      for (const field of ['platform', 'appVersion']) {
+        const rest = { ...sample };
+        delete rest[field];
+        expect([schema, field, SAMPLE_SCHEMAS[schema].safeParse(rest).success]).toEqual([schema, field, false]);
+      }
+      expect([schema, SAMPLE_SCHEMAS[schema].safeParse({ ...sample, platform: 'browser' }).success]).toEqual([schema, true]);
+    }
   });
 
   it("carry a seat's label sealed, never as text", () => {

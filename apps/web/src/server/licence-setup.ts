@@ -46,6 +46,8 @@ export interface LicenceSetup {
   readonly signer: LicenceSigner;
   /** The config's licence policy; null when it has none (the lock is off on every TV). */
   readonly policy: LicencePolicy | null;
+  /** On Vercel (`VERCEL` set): the desktop dev app's `browser` platform is refused (step 71b2). */
+  readonly production: boolean;
 }
 
 const isSet = (env: Env, name: string): boolean => env[name] !== undefined && env[name] !== '';
@@ -88,14 +90,14 @@ export function licencePolicyFrom(signed: unknown): LicencePolicy | null {
   return doc.licence ?? null;
 }
 
-/** The key and the policy, refused when the policy's `tokenKeys` don't list the key. */
+/** The key and the policy, refused when the policy's `tokenKeys` don't list the key; and whether this is production. */
 export function licenceSetupFrom(env: Env, signed: unknown): LicenceSetup {
   const signer = licenceSignerFrom(env);
   const policy = licencePolicyFrom(signed);
   if (policy !== null && !policy.tokenKeys.includes(signer.publicKey)) {
     throw new LicenceSetupError('the config’s licence.tokenKeys do not list the licence key’s public key');
   }
-  return { signer, policy };
+  return { signer, policy, production: isSet(env, 'VERCEL') };
 }
 
 const kept = globalThis as typeof globalThis & { labloLicenceSetup?: LicenceSetup };

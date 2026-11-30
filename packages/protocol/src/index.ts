@@ -50,6 +50,7 @@ export type { ConfigDoc, ConfigResponse, KillMode, LicencePolicy, SignedConfig }
 export {
   householdSeatRequestSchema,
   LICENCE_DEV_SEED_LABEL,
+  LICENCE_PLATFORMS,
   LICENCE_PRODUCTS,
   LICENCE_SEATS_MAX,
   LICENCE_STATES,
@@ -78,6 +79,7 @@ export type {
   HouseholdSeatRequest,
   Licence,
   LicenceCheckRequest,
+  LicencePlatform,
   LicenceProduct,
   LicenceRedeemRequest,
   LicenceState,
