@@ -216,3 +216,35 @@ describe('the production services’ adapters (RELAY step 65a)', () => {
     expect(await rejected(file, "export const a = () => fetch('https://x.example');\n")).toBe('no-restricted-globals');
   });
 });
+
+describe('Samsung Checkout’s DPI client (RELAY step 71c1, ADR-016 §G)', () => {
+  const DPI = 'apps/web/src/server/stores/samsung-dpi.ts';
+
+  it('lets the DPI client call fetch: Samsung’s two hosts, pinned in the file', async () => {
+    expect(await lint(DPI, "export const a = (url: string) => fetch(url, { method: 'POST' });\n")).toEqual([]);
+  });
+
+  it.each([
+    ['export const a = new XMLHttpRequest();\n', 'no-restricted-globals'],
+    ["export const a = new WebSocket('wss://x.example');\n", 'no-restricted-globals'],
+    ["import https from 'node:https';\nexport const a = https;\n", 'no-restricted-imports'],
+    ["import { request } from 'undici';\nexport const a = request;\n", 'no-restricted-imports'],
+    ["export const a = import('node:http');\n", 'no-restricted-syntax'],
+    ["const r = require;\nexport const a = r('node:https');\n", 'no-restricted-globals'],
+  ])('still refuses the rest there: %s', async (code, rule) => {
+    expect(await rejected(DPI, code)).toBe(rule);
+  });
+
+  it.each([
+    'apps/web/src/server/stores/products.ts',
+    'apps/web/src/server/stores/paymentwall.ts',
+    'apps/web/src/server/stores/index.ts',
+    'apps/web/src/server/stores/samsung-dpi.tsx',
+    'apps/web/src/server/stores/samsung/dpi.ts',
+    'apps/web/src/server/samsung-dpi.ts',
+    'apps/web/src/server/licence.ts',
+    'apps/web/src/app/v1/licence/purchase/route.ts',
+  ])('refuses fetch in every other file, the stores’ folder included: %s', async (file) => {
+    expect(await rejected(file, "export const a = () => fetch('https://checkoutapi.samsungcheckout.com/openapi/invoice/list');\n")).toBe('no-restricted-globals');
+  });
+});

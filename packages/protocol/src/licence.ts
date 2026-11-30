@@ -16,7 +16,7 @@
  * can reach the server through these requests (`licence.test.ts`).
  */
 import * as z from 'zod/mini';
-import { appVersion, base64UrlLength, base64UrlRange, bytes16, bytes32, epochMs, MAC_BYTES, nonce24, signature64 } from './wire';
+import { appVersion, base64UrlLength, base64UrlRange, bytes16, bytes32, country, epochMs, MAC_BYTES, nonce24, signature64 } from './wire';
 
 /** The TVs one licence covers (Omar's decision 2). */
 export const LICENCE_SEATS_MAX = 5;
@@ -131,12 +131,14 @@ export type SeatListResponse = z.infer<typeof seatListResponseSchema>;
 /**
  * `POST /v1/licence/purchase`: a purchase the TV made in a store whose receipt the server checks
  * (Samsung Checkout's invoice, verified and applied with the DPI key on the server; the fake
- * store's receipt). The licence joins the household.
+ * store's receipt). The licence joins the household. `country` is the TV's own (step 71c1):
+ * Samsung's calls name it, and Samsung says it "must be retrieved from the TV"; the fake ignores it.
  */
 export const purchaseRequestSchema = z.object({
   ...tvFields,
   ...appFields,
   ...householdFields,
+  country,
   store: z.enum(['samsung', 'fake']),
   product: z.enum(LICENCE_PRODUCTS),
   receipt: storeRef,
