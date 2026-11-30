@@ -13,8 +13,9 @@
   - `apps/web/prisma/schema.prisma` and its migration `licence_tables` (step 71a): the server's five tables (§G);
   - `apps/web/src/server/licence.ts` and `licence-setup.ts` (step 71b1): the check, the token, the signing key and the policy (§D's "Built in step 71b1");
   - `apps/web/src/server/licence.ts` (step 71b2): redeem, the household and its seats (§F's "Built in step 71b2");
-  - `apps/web/src/server/licence.ts`'s `purchaseLicence` and `apps/web/src/server/stores/` (step 71c1): the purchase, Samsung's DPI client and passes that stack (§F's and §G's "Built in step 71c1").
-- **Built later:** the rest of the server (71c2 Paymentwall's pingback, 71d the admin CLI), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase on the TV (74–76).
+  - `apps/web/src/server/licence.ts`'s `purchaseLicence` and `apps/web/src/server/stores/` (step 71c1): the purchase, Samsung's DPI client and passes that stack (§F's and §G's "Built in step 71c1");
+  - `apps/web/src/server/licence.ts`'s `paymentwallPingback` and `apps/web/src/server/stores/paymentwall.ts` (step 71c2): Paymentwall's pingback (§F's and §G's "Built in step 71c2").
+- **Built later:** the rest of the server (71d the admin CLI), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase on the TV (74–76).
 
 ## Context
 - **Omar's decisions (PLAN-2 §2):**
@@ -150,7 +151,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 | `POST /v1/licence/payment` | the household's, plus `store: "paymentwall"`, `product` | `{url, exp}`: Paymentwall's hosted form, signed on the server |
 | `GET /v1/licence/paymentwall` | Paymentwall's pingback | `OK` |
 
-- **Built so far:** `check` (step 71b1); `redeem`, `household`, `seat`, `seats` and `seat/remove` (step 71b2); `purchase` (step 71c1). Their refusals: 400 a body the protocol refuses (and the `browser` platform on Vercel), 413 over 2 KB, 401 another secret for a claimed `tvId` (and, for the list and the removal, a TV the server doesn't know, or another household `auth`), 404 an unknown voucher, household or seat, 409 a voucher used up, a sixth seat, or a TV seated in another household, 429 past a rate limit, 503 when the database, a service or the setup fails.
+- **Built so far:** `check` (step 71b1); `redeem`, `household`, `seat`, `seats` and `seat/remove` (step 71b2); `purchase` (step 71c1); Paymentwall's pingback (step 71c2; its refusals are in "Built in step 71c2" below). Their refusals: 400 a body the protocol refuses (and the `browser` platform on Vercel), 413 over 2 KB, 401 another secret for a claimed `tvId` (and, for the list and the removal, a TV the server doesn't know, or another household `auth`), 404 an unknown voucher, household or seat, 409 a voucher used up, a sixth seat, or a TV seated in another household, 429 past a rate limit, 503 when the database, a service or the setup fails.
 - **Built in step 71b2** (`apps/web/src/server/licence.ts`; runbook web.md "The licence routes"). Calls made there (reversible until step 34's production migration):
   - **The licence's platforms** are `tizen`, `webos` and `browser` (the desktop dev app's, which matches only rules naming no platform). A server on Vercel refuses `browser` with 400. Check, redeem, the household's create and join, and purchase carry `platform` and `appVersion`, because the token they answer follows today's rule.
   - **A voucher:** the server keeps the SHA-256 of its code's text. One TV uses it once: the licence's receipt is the SHA-256 of the code's hash, a colon and the TV's `tvIdHash`, so the same TV redeeming again gets its token and uses nothing more. The use and the licence are one statement, so a voucher is never used past `maxUses` and a use never goes without its licence. A `pass` voucher gives a year from the redeem; today's vouchers are `lifetime` (step 71d adds the reviewer's kind). A licence refunded on that TV isn't given again.
@@ -168,6 +169,11 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **Passes stack** ("passes bought again extend it"): at each check, the passes that count are taken in the order they were given; each starts at the later of its own start and the previous end, and lasts its own length. A second pass adds a year to the latest end; a refunded pass takes its year back; two purchases at once need no lock. A row's `until` stays its own end (a year from when it was given); a voucher's pass stacks the same way.
   - **The product ids are constants, the same at both stores:** `LABLO_PASS_1Y` and `LABLO_LIFETIME` (Samsung's `ItemID`, Paymentwall's `goodsid`). The DPI portal holds the pass as a Consumable (a Limited Period item holds 90 days at most) and lifetime as a Non-consumable.
   - **Rate limit:** 20 purchases in 10 minutes per caller address (a Samsung purchase reads Samsung's list).
+- **Built in step 71c2** (`paymentwallPingback`; runbook web.md "The licence routes"). Calls made there (reversible until step 34's production migration):
+  - **The pingback answers `OK`** as plain text with no CORS header (only Paymentwall's server calls it). Its refusals: 400 a malformed query or a signature version other than 3, 413 over 4096 characters, 401 outside Paymentwall's range on Vercel or a wrong signature, 404 an unknown household or product (live), 503 an unset env or a failed database.
+  - **Type 0 gives the household `uid` names the licence**, kept with `ref`'s hash; a resent `ref` writes nothing. **Type 2 marks it refunded,** in one statement that writes it refunded if its purchase never came (a late purchase then adds nothing) and keeps the first refund's date. Other types answer `OK` and change nothing.
+  - **A test pingback** (`is_test=1`) for a real household gives a real licence (only our dashboard's tool, or a test-mode widget our server signed, sends one; the admin CLI refunds it); for an unknown household or product it answers `OK` and writes nothing. A live one answers 404, which Paymentwall's dashboard shows.
+  - **No rate limit:** the source and the signature refuse before any database or limiter call, and a limit could hold back Paymentwall's own resends after an outage.
 - **No request field takes free text.** Every string is base64url bytes, an enum, a version, a voucher code or a store reference (1–128 characters, no `/`, `.`, `:` or space). A sample test puts a URL, a name and an email in each field and checks each is refused.
 
 ### G. The store hosts (step 71c builds the calls)
@@ -186,6 +192,14 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - It answers `OK`. Type 0 adds the licence to the household named by `uid` (the `householdId`); type 2 marks it refunded.
   - The source range `216.127.71.0/24` is a second check, never the only one.
   - The widget link the TV opens is built and signed on our server; only the TV or the phone fetches it.
+- **Built in step 71c2** (`apps/web/src/server/stores/paymentwall.ts`; docs/research/04-store-server-apis.md Part 2):
+  - **The checks come before any database work, cheapest first:** the query; the source on Vercel; the env; the signature. Each must pass.
+  - **The query:** at most 4096 characters; parameter names a letter then letters, digits or underscores, each once (PHP's `$_GET` renames `.` and spaces, nests `a[b]` and sorts digit names as numbers, so only plain names sort the same at both ends); `uid`, `goodsid`, `type` (1 to 3 digits), `ref` (1 to 256 characters) and `sig`; `sign_version` `3`.
+  - **The signature (version 3 only):** SHA-256 in lowercase hex over every parameter but `sig`, sorted by name, `name=value` joined with nothing between (empty values kept), the secret key appended; compared in constant time. Checked against vectors from Python's hashlib with a made-up secret.
+  - **The source:** `216.127.71.0/24`, Paymentwall's one documented range (the SDKs' five older addresses are left out), on Vercel only. Vercel's edge writes `x-forwarded-for` itself ("we currently overwrite the X-Forwarded-For header and do not forward external IPs. This restriction is in place to prevent IP spoofing", its request-headers page, read 2026-11-30), so the first entry is Paymentwall's address.
+  - **`uid` is the household id** (43 base64url characters); anything else is an unknown household without a database read. The Smart TV page calls `uid` "Alphanumeric, up to 64 characters long", and the household id has `-` and `_`: step 75a checks that the widget takes it, or sends the id's 64 hex characters and this route then reads both.
+  - **A refund goes by `ref` alone**: a type 2 is taken to carry its type 0's `ref` (the docs: "Make sure you have a record of reference value with type=0 pingback"). Unconfirmed; step 75's first test refund checks it.
+  - **Its env** (`PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY`, both or none; the project key is the widget's `key`, step 75a) is read on the first pingback, so an unset or malformed value answers 503 for the pingback only, and the log names the variables, never a value.
 - **What crosses the server, and what it stores** (step 71a's tables):
   - the TV's hashes, its platform, first seen and the lock-on date;
   - the household's id and the hash of its auth;
