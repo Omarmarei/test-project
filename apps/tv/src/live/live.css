@@ -52,6 +52,11 @@
   color: var(--color-text);
 }
 
+/* Ramadan's Iftar or Suhoor countdown (step 69f1), in the meta line's place: the meta line's box, in the text's colour. */
+.live__countdown {
+  color: var(--color-text);
+}
+
 /* The header's parts sit 24 px apart: five buttons fit with text 40 % longer (en-XA). */
 .live__clock {
   flex: none;

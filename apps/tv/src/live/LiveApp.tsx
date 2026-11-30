@@ -38,6 +38,8 @@ import { LoadingScreen } from '../lazy/LoadingScreen';
 import type { LoadedSettings } from '../settings/settings';
 import { railIcon } from '../parental/icons';
 import type { Parental } from '../parental/parental';
+import type { RamadanCountdown } from '../prayer/ramadan';
+import { countdownText } from '../prayer/ramadan';
 import { NO_PIN_SCREEN, PIN_SCREEN } from '../parental/parental';
 import { NoPinScreen, PinPadScreen } from '../parental/PinPad';
 import type { Live, LiveRow, RailEntry } from './live-state';
@@ -190,6 +192,7 @@ function LiveScreen({
   parental,
   favourites,
   storageFull,
+  ramadan,
 }: {
   live: Live;
   i18n: AppI18n;
@@ -211,6 +214,8 @@ function LiveScreen({
   favourites: FavouriteMenu | null;
   /** Lablo's storage on the TV is full (step 39s1). */
   storageFull: boolean;
+  /** Ramadan's Iftar or Suhoor countdown (step 69f1), beside the clock in the header and the info bar. */
+  ramadan: ReadonlySignal<RamadanCountdown | null> | null;
 }) {
   const { t } = i18n;
   const { binding, home } = live;
@@ -232,7 +237,7 @@ function LiveScreen({
   // The list's own favourites panel (step 39b) has the same screens: the live screen paints under it.
   const listPanel = favourites === null ? null : favourites.screen.value;
   const over = above || focus.screen === 'player' || focus.screen === 'tracks' || (listPanel === null && (focus.screen === FAVOURITES_SCREEN || focus.screen === NEW_LIST_SCREEN));
-  if (over && player !== null) return <PlayerScreen live={live} player={player} i18n={i18n} over={above && loaded !== null ? <loaded.Over settings={loaded.settings} i18n={i18n} binding={binding} focus={focus} /> : null} />;
+  if (over && player !== null) return <PlayerScreen live={live} player={player} i18n={i18n} ramadan={ramadan} over={above && loaded !== null ? <loaded.Over settings={loaded.settings} i18n={i18n} binding={binding} focus={focus} /> : null} />;
   // The settings screens (step 22b2) paint instead of the live screen.
   if (loaded !== null && loaded.screens.indexOf(focus.screen) !== -1) return <loaded.Screen settings={loaded.settings} i18n={i18n} binding={binding} focus={focus} />;
   // The city picker (step 69c2), once cities.js is in, paints instead of the screen it opened over.
@@ -265,6 +270,7 @@ function LiveScreen({
   const header = useZone(binding, home, 'header');
   const dialog = focus.screen === 'exit' ? useZone(binding, binding.nav.top, 'buttons') : null;
   const heading = entry === undefined ? null : entryLabel(entry, t);
+  const countdown = ramadan === null ? null : ramadan.value;
 
   return (
     <main
@@ -285,23 +291,31 @@ function LiveScreen({
     >
       <header class="live__header">
         <h1 class="live__title">{t('live.title')}</h1>
-        <p class="live__meta" data-testid="live-meta">
-          {heading !== null && entry !== undefined && (
-            <span>
-              <span class="live__category" dir={heading.data ? 'auto' : undefined} translate={heading.data ? false : undefined}>
-                {heading.label}
-              </span>
-              {' · '}
-              {entry.source !== undefined && (
-                <span class="live__source" dir="auto" translate={false} data-testid="live-source">
-                  {entry.source}
+        {/* Ramadan's countdown (step 69f1) takes the meta line's place while it shows: the rail's chip says the group and its count, and with
+            Larger text the header has no room for both. */}
+        {countdown === null ? (
+          <p class="live__meta" data-testid="live-meta">
+            {heading !== null && entry !== undefined && (
+              <span>
+                <span class="live__category" dir={heading.data ? 'auto' : undefined} translate={heading.data ? false : undefined}>
+                  {heading.label}
                 </span>
-              )}
-              {entry.source !== undefined && ' · '}
-              <span data-n={entry.count}>{t('live.channels', { n: entry.count })}</span>
-            </span>
-          )}
-        </p>
+                {' · '}
+                {entry.source !== undefined && (
+                  <span class="live__source" dir="auto" translate={false} data-testid="live-source">
+                    {entry.source}
+                  </span>
+                )}
+                {entry.source !== undefined && ' · '}
+                <span data-n={entry.count}>{t('live.channels', { n: entry.count })}</span>
+              </span>
+            )}
+          </p>
+        ) : (
+          <p class="live__meta live__countdown" data-testid="live-countdown" data-kind={countdown.kind} data-due={countdown.due}>
+            {countdownText(i18n, countdown, live.clock.value)}
+          </p>
+        )}
         <p class="live__clock" data-testid="live-clock">
           {i18n.time(new Date(live.clock.value))}
         </p>
@@ -412,6 +426,8 @@ interface Props {
   readonly favourites?: FavouriteMenu | null;
   /** Lablo's storage on the TV is full (step 39s1): a line under the header says so. */
   readonly storageFull?: ReadonlySignal<boolean>;
+  /** Ramadan's Iftar or Suhoor countdown (step 69f1; `null`: none), beside the clock in the header and the info bar. */
+  readonly ramadan?: ReadonlySignal<RamadanCountdown | null> | null;
 }
 
 /**
@@ -422,7 +438,7 @@ interface Props {
  * first (step 61d: ar.js): the spinner, or on a switch the old language, stays meanwhile; a file
  * that fails gives English in the region.
  */
-export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull }: Props) {
+export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull, ramadan = null }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
   useEffect(() => {
     let closed = false;
@@ -471,5 +487,5 @@ export function LiveApp({ platform, live, language, player = null, settings = nu
       </main>
     );
   }
-  return <LiveScreen live={live} i18n={i18n.value} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} shelves={home} parental={parental} favourites={favourites} storageFull={storageFull?.value === true} />;
+  return <LiveScreen live={live} i18n={i18n.value} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} shelves={home} parental={parental} favourites={favourites} storageFull={storageFull?.value === true} ramadan={ramadan} />;
 }
