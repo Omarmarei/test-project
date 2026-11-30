@@ -1,5 +1,5 @@
 import type { ReadonlySignal } from '@preact/signals';
-import type { CivilDay } from '@lablo/core';
+import type { CivilDay, HijriAdjust } from '@lablo/core';
 import type { AlertedPrayer, PrayerAlert, PrayerCity, PrayerDoc } from '@lablo/data/client';
 import type { EngineMute } from '@lablo/player';
 import { ALERTED_PRAYERS, PRAYER_ALERT_DEFAULT } from '@lablo/data/client';
@@ -17,7 +17,8 @@ import { civilDay, prayerDayTimes } from './prayer-store';
  *
  * - **One timer:** for the next alerted prayer's minute (the minute the page shows: the time
  *   rounded), today's or tomorrow's on the TV's dates, at most `PRAYER_CHECK_MS` ahead (a TV's clock
- *   can jump). Set again when the settings change and when the app shows; none while hidden.
+ *   can jump). Set again when the settings or the Hijri adjust change (step 69f2) and when the app
+ *   shows; none while hidden.
  * - **Late is now** within the alert's length: a start or a show 3 minutes after a 10-minute
  *   alert's minute alerts at once, its card ending at the length's end; past it, nothing.
  * - **Once per prayer and day** in the app's run (`prayerAlertId`): a change that keeps a prayer
@@ -92,6 +93,8 @@ export interface PrayerActs {
 export interface PrayerClockOptions {
   /** Main's prayer settings (the store's). */
   readonly settings: ReadonlySignal<PrayerDoc | null>;
+  /** The viewer's Hijri adjust (step 69f2, the store's): Isha's 120 minutes in Ramadan follow it. */
+  readonly adjust: ReadonlySignal<HijriAdjust>;
   readonly alerts: Pick<AlertHost, 'show'>;
   /** The app hidden and shown (default: none). */
   readonly lifecycle?: LifecycleSource;
@@ -170,6 +173,7 @@ export function createPrayerClock(options: PrayerClockOptions): PrayerClock {
   let started = false;
   let disposed = false;
   let unsubscribe: (() => void) | null = null;
+  let unadjust: (() => void) | null = null;
   let unlisten: (() => void) | null = null;
 
   const stopTimer = (): void => {
@@ -242,7 +246,7 @@ export function createPrayerClock(options: PrayerClockOptions): PrayerClock {
     const now = clock();
     let next = Infinity;
     for (const day of [civilDay(now), civilDay(now + DAY)]) {
-      const times = prayerDayTimes(doc, day);
+      const times = prayerDayTimes(doc, day, options.adjust.peek());
       if (times === null) continue;
       for (let i = 0; i < ALERTED_PRAYERS.length; i += 1) {
         const name = ALERTED_PRAYERS[i]!;
@@ -298,6 +302,8 @@ export function createPrayerClock(options: PrayerClockOptions): PrayerClock {
       if (started || disposed) return;
       started = true;
       unsubscribe = settings.subscribe(() => changed());
+      // The Hijri adjust (step 69f2) moves Isha on Ramadan's first day and the day after its last: the timer again.
+      unadjust = options.adjust.subscribe(() => arm());
       if (options.lifecycle !== undefined) {
         unlisten = options.lifecycle((event) => {
           hidden = event === 'hidden';
@@ -315,6 +321,7 @@ export function createPrayerClock(options: PrayerClockOptions): PrayerClock {
       disposed = true;
       stopTimer();
       unsubscribe?.();
+      unadjust?.();
       unlisten?.();
       endAll();
       handled = {};

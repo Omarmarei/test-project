@@ -1,4 +1,5 @@
 import type { ReadonlySignal } from '@preact/signals';
+import type { HijriDate } from '@lablo/core';
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { EpgNowNext } from '@lablo/data';
@@ -40,6 +41,7 @@ import { railIcon } from '../parental/icons';
 import type { Parental } from '../parental/parental';
 import type { RamadanCountdown } from '../prayer/ramadan';
 import { countdownText } from '../prayer/ramadan';
+import { hijriText } from '../prayer/hijri-date';
 import { NO_PIN_SCREEN, PIN_SCREEN } from '../parental/parental';
 import { NoPinScreen, PinPadScreen } from '../parental/PinPad';
 import type { Live, LiveRow, RailEntry } from './live-state';
@@ -193,6 +195,7 @@ function LiveScreen({
   favourites,
   storageFull,
   ramadan,
+  hijri,
 }: {
   live: Live;
   i18n: AppI18n;
@@ -216,6 +219,8 @@ function LiveScreen({
   storageFull: boolean;
   /** Ramadan's Iftar or Suhoor countdown (step 69f1), beside the clock in the header and the info bar. */
   ramadan: ReadonlySignal<RamadanCountdown | null> | null;
+  /** The Hijri date (step 69f2; `null`: the option off), beside the clock in the header and the info bar. */
+  hijri: ReadonlySignal<HijriDate | null> | null;
 }) {
   const { t } = i18n;
   const { binding, home } = live;
@@ -237,7 +242,7 @@ function LiveScreen({
   // The list's own favourites panel (step 39b) has the same screens: the live screen paints under it.
   const listPanel = favourites === null ? null : favourites.screen.value;
   const over = above || focus.screen === 'player' || focus.screen === 'tracks' || (listPanel === null && (focus.screen === FAVOURITES_SCREEN || focus.screen === NEW_LIST_SCREEN));
-  if (over && player !== null) return <PlayerScreen live={live} player={player} i18n={i18n} ramadan={ramadan} over={above && loaded !== null ? <loaded.Over settings={loaded.settings} i18n={i18n} binding={binding} focus={focus} /> : null} />;
+  if (over && player !== null) return <PlayerScreen live={live} player={player} i18n={i18n} ramadan={ramadan} hijri={hijri} over={above && loaded !== null ? <loaded.Over settings={loaded.settings} i18n={i18n} binding={binding} focus={focus} /> : null} />;
   // The settings screens (step 22b2) paint instead of the live screen.
   if (loaded !== null && loaded.screens.indexOf(focus.screen) !== -1) return <loaded.Screen settings={loaded.settings} i18n={i18n} binding={binding} focus={focus} />;
   // The city picker (step 69c2), once cities.js is in, paints instead of the screen it opened over.
@@ -271,6 +276,7 @@ function LiveScreen({
   const dialog = focus.screen === 'exit' ? useZone(binding, binding.nav.top, 'buttons') : null;
   const heading = entry === undefined ? null : entryLabel(entry, t);
   const countdown = ramadan === null ? null : ramadan.value;
+  const date = hijri === null ? null : hijri.value;
 
   return (
     <main
@@ -292,8 +298,13 @@ function LiveScreen({
       <header class="live__header">
         <h1 class="live__title">{t('live.title')}</h1>
         {/* Ramadan's countdown (step 69f1) takes the meta line's place while it shows: the rail's chip says the group and its count, and with
-            Larger text the header has no room for both. */}
-        {countdown === null ? (
+            Larger text the header has no room for both. The Hijri date (step 69f2) too, beside the clock, when no countdown shows. */}
+        {countdown === null && date !== null && (
+          <p class="live__meta live__hijri" data-testid="live-hijri" data-date={`${date.year}-${date.month}-${date.day}`}>
+            {hijriText(i18n, date)}
+          </p>
+        )}
+        {countdown !== null || date !== null ? null : (
           <p class="live__meta" data-testid="live-meta">
             {heading !== null && entry !== undefined && (
               <span>
@@ -311,7 +322,8 @@ function LiveScreen({
               </span>
             )}
           </p>
-        ) : (
+        )}
+        {countdown !== null && (
           <p class="live__meta live__countdown" data-testid="live-countdown" data-kind={countdown.kind} data-due={countdown.due}>
             {countdownText(i18n, countdown, live.clock.value)}
           </p>
@@ -428,6 +440,8 @@ interface Props {
   readonly storageFull?: ReadonlySignal<boolean>;
   /** Ramadan's Iftar or Suhoor countdown (step 69f1; `null`: none), beside the clock in the header and the info bar. */
   readonly ramadan?: ReadonlySignal<RamadanCountdown | null> | null;
+  /** The Hijri date (step 69f2; `null`: none), beside the clock in the header and the info bar. */
+  readonly hijri?: ReadonlySignal<HijriDate | null> | null;
 }
 
 /**
@@ -438,7 +452,7 @@ interface Props {
  * first (step 61d: ar.js): the spinner, or on a switch the old language, stays meanwhile; a file
  * that fails gives English in the region.
  */
-export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull, ramadan = null }: Props) {
+export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull, ramadan = null, hijri = null }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
   useEffect(() => {
     let closed = false;
@@ -487,5 +501,5 @@ export function LiveApp({ platform, live, language, player = null, settings = nu
       </main>
     );
   }
-  return <LiveScreen live={live} i18n={i18n.value} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} shelves={home} parental={parental} favourites={favourites} storageFull={storageFull?.value === true} ramadan={ramadan} />;
+  return <LiveScreen live={live} i18n={i18n.value} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} shelves={home} parental={parental} favourites={favourites} storageFull={storageFull?.value === true} ramadan={ramadan} hijri={hijri} />;
 }

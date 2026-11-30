@@ -16,6 +16,7 @@ const OSLO: PrayerDoc = {
 };
 
 const profileWith = (prayer: unknown): LoadedProfile => ({ doc: { v: 9, prayer } }) as unknown as LoadedProfile;
+const docProfile = (doc: Record<string, unknown>): LoadedProfile => ({ doc: { v: 9, ...doc } }) as unknown as LoadedProfile;
 
 describe('civilDay (RELAY step 69e1)', () => {
   it("is the TV's local date of a moment", () => {
@@ -27,15 +28,26 @@ describe('civilDay (RELAY step 69e1)', () => {
 
 describe('isRamadan', () => {
   it('follows the Umm al-Qura table: 1448 runs from 8 February to 8 March 2027', () => {
-    expect(isRamadan({ year: 2027, month: 2, day: 7 })).toBe(false);
-    expect(isRamadan({ year: 2027, month: 2, day: 8 })).toBe(true);
-    expect(isRamadan({ year: 2027, month: 3, day: 8 })).toBe(true);
-    expect(isRamadan({ year: 2027, month: 3, day: 9 })).toBe(false);
-    expect(isRamadan({ year: 2026, month: 11, day: 30 })).toBe(false);
+    expect(isRamadan({ year: 2027, month: 2, day: 7 }, 0)).toBe(false);
+    expect(isRamadan({ year: 2027, month: 2, day: 8 }, 0)).toBe(true);
+    expect(isRamadan({ year: 2027, month: 3, day: 8 }, 0)).toBe(true);
+    expect(isRamadan({ year: 2027, month: 3, day: 9 }, 0)).toBe(false);
+    expect(isRamadan({ year: 2026, month: 11, day: 30 }, 0)).toBe(false);
   });
 
   it('is never Ramadan outside the table', () => {
-    expect(isRamadan({ year: 2100, month: 1, day: 1 })).toBe(false);
+    expect(isRamadan({ year: 2100, month: 1, day: 1 }, 0)).toBe(false);
+  });
+
+  it("follows the viewer's adjust (step 69f2): a day later with -1, a day earlier with +1", () => {
+    expect(isRamadan({ year: 2027, month: 2, day: 8 }, -1)).toBe(false);
+    expect(isRamadan({ year: 2027, month: 2, day: 9 }, -1)).toBe(true);
+    expect(isRamadan({ year: 2027, month: 3, day: 9 }, -1)).toBe(true);
+    expect(isRamadan({ year: 2027, month: 3, day: 10 }, -1)).toBe(false);
+    expect(isRamadan({ year: 2027, month: 2, day: 6 }, 1)).toBe(false);
+    expect(isRamadan({ year: 2027, month: 2, day: 7 }, 1)).toBe(true);
+    expect(isRamadan({ year: 2027, month: 3, day: 7 }, 1)).toBe(true);
+    expect(isRamadan({ year: 2027, month: 3, day: 8 }, 1)).toBe(false);
   });
 });
 
@@ -43,33 +55,49 @@ describe('prayerDayTimes', () => {
   const day = { year: 2026, month: 11, day: 30 };
 
   it("gives core's times for the city with the settings' method, standard Asr and the middle of the night by default", () => {
-    expect(prayerDayTimes(MAKKAH, day)).toEqual(prayerTimes(day, { latitude: 21.43, longitude: 39.83 }, { method: 'ummAlQura', asr: 'shafii', highLatitude: 'middle', ramadan: false }));
-    expect(prayerDayTimes(OSLO, day)).toEqual(prayerTimes(day, { latitude: 59.91, longitude: 10.75 }, { method: 'mwl', asr: 'shafii', highLatitude: 'middle', ramadan: false }));
+    expect(prayerDayTimes(MAKKAH, day, 0)).toEqual(prayerTimes(day, { latitude: 21.43, longitude: 39.83 }, { method: 'ummAlQura', asr: 'shafii', highLatitude: 'middle', ramadan: false }));
+    expect(prayerDayTimes(OSLO, day, 0)).toEqual(prayerTimes(day, { latitude: 59.91, longitude: 10.75 }, { method: 'mwl', asr: 'shafii', highLatitude: 'middle', ramadan: false }));
   });
 
   it('passes Hanafi, the far-north rule and the minutes on', () => {
     const summer = { year: 2027, month: 6, day: 21 };
     const doc: PrayerDoc = { ...OSLO, asr: 'hanafi', highLatitude: 'seventh', adjust: { fajr: 3, isha: -2 } };
-    expect(prayerDayTimes(doc, summer)).toEqual(prayerTimes(summer, { latitude: 59.91, longitude: 10.75 }, { method: 'mwl', asr: 'hanafi', highLatitude: 'seventh', adjust: { fajr: 3, isha: -2 }, ramadan: false }));
-    expect(prayerDayTimes({ ...OSLO, highLatitude: 'angle' }, summer)).toEqual(prayerTimes(summer, { latitude: 59.91, longitude: 10.75 }, { method: 'mwl', asr: 'shafii', highLatitude: 'angle', ramadan: false }));
+    expect(prayerDayTimes(doc, summer, 0)).toEqual(prayerTimes(summer, { latitude: 59.91, longitude: 10.75 }, { method: 'mwl', asr: 'hanafi', highLatitude: 'seventh', adjust: { fajr: 3, isha: -2 }, ramadan: false }));
+    expect(prayerDayTimes({ ...OSLO, highLatitude: 'angle' }, summer, 0)).toEqual(prayerTimes(summer, { latitude: 59.91, longitude: 10.75 }, { method: 'mwl', asr: 'shafii', highLatitude: 'angle', ramadan: false }));
     // Hanafi's Asr is later.
-    expect(prayerDayTimes(doc, summer)!.asr).toBeGreaterThan(prayerDayTimes(OSLO, summer)!.asr);
+    expect(prayerDayTimes(doc, summer, 0)!.asr).toBeGreaterThan(prayerDayTimes(OSLO, summer, 0)!.asr);
   });
 
   it("leaves the minutes out when asked: the computed time (a prayer's page shows both)", () => {
     const moved: PrayerDoc = { ...MAKKAH, adjust: { dhuhr: 5 } };
-    expect(prayerDayTimes(moved, day)!.dhuhr - prayerDayTimes(moved, day, false)!.dhuhr).toBe(5 * MIN);
-    expect(prayerDayTimes(moved, day, false)).toEqual(prayerDayTimes(MAKKAH, day));
+    expect(prayerDayTimes(moved, day, 0)!.dhuhr - prayerDayTimes(moved, day, 0, false)!.dhuhr).toBe(5 * MIN);
+    expect(prayerDayTimes(moved, day, 0, false)).toEqual(prayerDayTimes(MAKKAH, day, 0));
   });
 
   it("gives Umm al-Qura's Isha 120 minutes after Maghrib in Ramadan, 90 outside it", () => {
-    const ramadan = prayerDayTimes(MAKKAH, { year: 2027, month: 2, day: 20 })!;
+    const ramadan = prayerDayTimes(MAKKAH, { year: 2027, month: 2, day: 20 }, 0)!;
     expect(ramadan.isha - ramadan.maghrib).toBe(120 * MIN);
-    const before = prayerDayTimes(MAKKAH, { year: 2027, month: 2, day: 7 })!;
+    const before = prayerDayTimes(MAKKAH, { year: 2027, month: 2, day: 7 }, 0)!;
     expect(before.isha - before.maghrib).toBe(90 * MIN);
     // Other methods don't change in Ramadan.
     const mwl = { ...MAKKAH, method: 'mwl' as const };
-    expect(prayerDayTimes(mwl, { year: 2027, month: 2, day: 20 })).toEqual(prayerTimes({ year: 2027, month: 2, day: 20 }, MAKKAH.city, { method: 'mwl', asr: 'shafii', highLatitude: 'middle', ramadan: true }));
+    expect(prayerDayTimes(mwl, { year: 2027, month: 2, day: 20 }, 0)).toEqual(prayerTimes({ year: 2027, month: 2, day: 20 }, MAKKAH.city, { method: 'mwl', asr: 'shafii', highLatitude: 'middle', ramadan: true }));
+  });
+
+  it("moves Isha's 120 minutes with the viewer's adjust (step 69f2)", () => {
+    const gap = (day: { year: number; month: number; day: number }, adjust: -1 | 0 | 1): number => {
+      const times = prayerDayTimes(MAKKAH, day, adjust)!;
+      return (times.isha - times.maghrib) / MIN;
+    };
+    const first = { year: 2027, month: 2, day: 8 };
+    const eve = { year: 2027, month: 2, day: 7 };
+    const eid = { year: 2027, month: 3, day: 9 };
+    expect([gap(eve, 0), gap(first, 0), gap(eid, 0)]).toEqual([90, 120, 90]);
+    expect([gap(eve, -1), gap(first, -1), gap(eid, -1)]).toEqual([90, 90, 120]);
+    expect([gap(eve, 1), gap(first, 1), gap(eid, 1)]).toEqual([120, 120, 90]);
+    // The minutes still apply on top.
+    expect(prayerDayTimes({ ...MAKKAH, adjust: { isha: 4 } }, first, -1)!.isha).toBe(prayerDayTimes(MAKKAH, first, -1)!.isha + 4 * MIN);
+    expect(prayerDayTimes({ ...MAKKAH, adjust: { isha: 4 } }, first, -1, false)).toEqual(prayerDayTimes(MAKKAH, first, -1));
   });
 });
 
@@ -95,6 +123,7 @@ function store(start: unknown = undefined) {
       stored = value;
     },
     readNow: (n: number) => reads[n]!(stored === undefined ? ({ doc: { v: 9 } } as unknown as LoadedProfile) : profileWith(stored)),
+    readDoc: (n: number, doc: Record<string, unknown>) => reads[n]!(docProfile(doc)),
   };
 }
 
@@ -189,5 +218,96 @@ describe('createPrayerStore', () => {
     expect(s.made.settings.value).toBe(shown);
     expect(woken).toBe(1);
     stop();
+  });
+});
+
+describe("createPrayerStore: the Hijri date's settings (RELAY step 69f2)", () => {
+  it("reads the start's settings, checked; the defaults without a profile", () => {
+    const s = store();
+    expect(s.made.hijri.value).toEqual({});
+    expect(s.made.adjust.value).toBe(0);
+    s.made.load(docProfile({ hijri: { show: true, adjust: 2 } }));
+    expect(s.made.hijri.value).toEqual({ show: true });
+    expect(s.made.adjust.value).toBe(0);
+    s.made.load(docProfile({ hijri: { adjust: -1 }, prayer: MAKKAH }));
+    expect(s.made.hijri.value).toEqual({ adjust: -1 });
+    expect(s.made.adjust.value).toBe(-1);
+    expect(s.made.settings.value).toEqual(MAKKAH);
+    s.made.load(null);
+    expect(s.made.hijri.value).toEqual({});
+    expect(s.made.adjust.value).toBe(0);
+  });
+
+  it('shows new settings at once, checked, then writes them whole; the ones shown write nothing', () => {
+    const s = store();
+    s.made.setHijri({ show: true, adjust: 1 });
+    expect(s.made.hijri.value).toEqual({ show: true, adjust: 1 });
+    expect(s.made.adjust.value).toBe(1);
+    expect(s.edits).toEqual([{ kind: 'hijri', hijri: { show: true, adjust: 1 } }]);
+    s.made.setHijri({ show: true, adjust: 1 });
+    s.made.setHijri({ show: true, adjust: 1, extra: 1 } as unknown as { show: true; adjust: 1 });
+    expect(s.edits.length).toBe(1);
+    // A value the app doesn't know reads as its default.
+    s.made.setHijri({ show: true, adjust: 2 as unknown as 1 });
+    expect(s.made.hijri.value).toEqual({ show: true });
+    expect(s.edits[1]).toEqual({ kind: 'hijri', hijri: { show: true } });
+    s.made.setHijri({});
+    expect(s.made.hijri.value).toEqual({});
+    expect(s.made.adjust.value).toBe(0);
+    expect(s.edits[2]).toEqual({ kind: 'hijri', hijri: {} });
+    expect(s.edits.length).toBe(3);
+  });
+
+  it("reads them again after the last Hijri write, apart from the prayer settings' writes", async () => {
+    const s = store();
+    s.made.setHijri({ show: true });
+    s.made.set(MAKKAH);
+    // The Hijri write's answer: a prayer write went out after it, but it counts its own.
+    s.answers[0]!(true);
+    await flush();
+    expect(s.reads.length).toBe(1);
+    // The profile has no Hijri settings (the write failed in the worker): the store shows the defaults, and keeps the city.
+    s.readDoc(0, { prayer: MAKKAH });
+    await flush();
+    expect(s.made.hijri.value).toEqual({});
+    expect(s.made.settings.value).toEqual(MAKKAH);
+    // A newer Hijri write before its read lands: the read is dropped.
+    s.made.setHijri({ adjust: -1 });
+    s.answers[2]!(true);
+    await flush();
+    expect(s.reads.length).toBe(2);
+    s.made.setHijri({ adjust: 1 });
+    s.readDoc(1, { hijri: { adjust: -1 } });
+    await flush();
+    expect(s.made.hijri.value).toEqual({ adjust: 1 });
+  });
+
+  it('keeps the shown settings when the read finds the same ones (their readers are not woken)', async () => {
+    const s = store();
+    s.made.setHijri({ show: true });
+    const shown = s.made.hijri.value;
+    let woken = 0;
+    const stop = s.made.hijri.subscribe(() => (woken += 1));
+    s.answers[0]!(true);
+    await flush();
+    s.readDoc(0, { hijri: { show: true } });
+    await flush();
+    expect(s.made.hijri.value).toBe(shown);
+    expect(woken).toBe(1);
+    stop();
+  });
+
+  it('reads them again after a write that failed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const s = store();
+    s.made.setHijri({ show: true });
+    s.answers[0]!(new Error('quota'));
+    await flush();
+    expect(s.reads.length).toBe(1);
+    expect(warn).toHaveBeenCalled();
+    s.readDoc(0, {});
+    await flush();
+    expect(s.made.hijri.value).toEqual({});
+    warn.mockRestore();
   });
 });

@@ -60,6 +60,8 @@ function full(): ProfileDoc {
     follows: [{ text: 'Clock', remind: true }, { text: 'Bars' }],
     // Nor are the prayer settings (step 69e1).
     prayer: { city: { id: 292223, label: { en: 'Dubai, United Arab Emirates', ar: 'دبي، الإمارات' }, country: 'AE', latitude: 25.08, longitude: 55.31 }, method: 'dubai', adjust: { isha: 2 } },
+    // Nor are the Hijri date's settings (step 69f2).
+    hijri: { show: true, adjust: 1 },
   };
 }
 
@@ -102,6 +104,7 @@ describe('removeSourceFromProfile (step 40f)', () => {
     expect(removed.reminderSkips).toEqual([{ key: 'x:s1:live:1', start: 200 }]);
     expect(removed.follows).toEqual([{ text: 'Clock', remind: true }, { text: 'Bars' }]);
     expect(removed.prayer).toEqual(full().prayer);
+    expect(removed.hijri).toEqual({ show: true, adjust: 1 });
   });
 
   it('keeps the last channel when it is the other source’s, and the user’s own guides and offsets', () => {

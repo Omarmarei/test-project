@@ -1,4 +1,4 @@
-import type { CivilDay } from '@lablo/core';
+import type { CivilDay, HijriAdjust } from '@lablo/core';
 import type { PrayerDoc } from '@lablo/data/client';
 import type { AppI18n } from '../i18n';
 import { civilDay, isRamadan, prayerDayTimes } from './prayer-store';
@@ -12,7 +12,7 @@ import { civilDay, isRamadan, prayerDayTimes } from './prayer-store';
  * D + 1 is a fast day, to D + 1's Fajr (the night before 1 Ramadan has one; Eid's eve has none).
  * The times are the viewer's (the prayer page's minutes included), rounded to the minute as the
  * rows and the alerts show them; a day the maths can't give shows nothing. The month is the
- * table's at adjust 0 (`isRamadan`) until 69f2's adjust.
+ * table's with the viewer's Hijri adjust (`isRamadan`, step 69f2): the fast days move with it.
  *
  * Main-safe: core's maths and the table are main's already (prayer-store.ts).
  */
@@ -32,26 +32,29 @@ export interface RamadanCountdown {
 const MINUTE = 60_000;
 
 /** `doc`'s Fajr and Maghrib on `day`, rounded to the minute; null when the maths can't give them. */
-function fastTimes(doc: PrayerDoc, day: CivilDay): { fajr: number; maghrib: number } | null {
-  const times = prayerDayTimes(doc, day);
+function fastTimes(doc: PrayerDoc, day: CivilDay, adjust: HijriAdjust): { fajr: number; maghrib: number } | null {
+  const times = prayerDayTimes(doc, day, adjust);
   return times === null ? null : { fajr: Math.round(times.fajr / MINUTE) * MINUTE, maghrib: Math.round(times.maghrib / MINUTE) * MINUTE };
 }
 
-/** The countdown at `now` (ms) for the prayer settings `doc`, or null (none chosen, not Ramadan, no times). */
-export function ramadanCountdown(doc: PrayerDoc | null, now: number): RamadanCountdown | null {
+/**
+ * The countdown at `now` (ms) for the prayer settings `doc` and the viewer's Hijri `adjust`, or null
+ * (none chosen, not Ramadan, no times).
+ */
+export function ramadanCountdown(doc: PrayerDoc | null, now: number, adjust: HijriAdjust): RamadanCountdown | null {
   if (doc === null) return null;
   const day = civilDay(now);
   const d = new Date(now);
   const next = civilDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12).getTime());
-  const fasting = isRamadan(day);
-  const eve = isRamadan(next);
+  const fasting = isRamadan(day, adjust);
+  const eve = isRamadan(next, adjust);
   if (!fasting && !eve) return null;
-  const today = fastTimes(doc, day);
+  const today = fastTimes(doc, day, adjust);
   if (today === null) return null;
   if (fasting && now < today.fajr) return { kind: 'suhoor', due: today.fajr };
   if (fasting && now < today.maghrib) return { kind: 'iftar', due: today.maghrib };
   if (!eve || now < today.maghrib) return null;
-  const tomorrow = fastTimes(doc, next);
+  const tomorrow = fastTimes(doc, next, adjust);
   return tomorrow === null ? null : { kind: 'suhoor', due: tomorrow.fajr };
 }
 

@@ -144,7 +144,7 @@ for (const { locale, tag } of [
       await remote.press('OK');
       await remote.expectFocus('city-picker/results/0');
       await remote.go('OK', 'prayer-times/rows/0');
-      await expect(root).toHaveAttribute('data-count', '10');
+      await expect(root).toHaveAttribute('data-count', '12');
       await expect(page.getByTestId('prayer-city')).toHaveAttribute('data-value', String(MAKKAH));
       for (let i = 1; i <= DHUHR_ROW; i += 1) await remote.go('DOWN', `prayer-times/rows/${i}`);
       // The clock's minute is the row's (rounded), core's for Makkah on that day.

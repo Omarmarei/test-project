@@ -286,6 +286,23 @@ describe('QueryService', () => {
     expect(await client.call('editProfile', { kind: 'prayer', prayer: null })).toBe(false);
     db.close();
   });
+
+  it("keeps the Hijri date's settings over RPC (step 69f2): the first write creates the field, the same again writes nothing, the defaults take it away", async () => {
+    const { db, svc } = await service();
+    const { port1, port2 } = new MessageChannel();
+    opened.push(port1, port2);
+    serveRpc(port1, svc.handlers());
+    const client = createDataClient(port2 as unknown as RpcPort);
+    expect(await client.call('editProfile', { kind: 'hijri', hijri: {} })).toBe(false);
+    expect(await client.call('editProfile', { kind: 'hijri', hijri: { show: true } })).toBe(true);
+    expect((await client.call('profile'))!.doc).toMatchObject({ v: 9, hijri: { show: true } });
+    expect(await client.call('editProfile', { kind: 'hijri', hijri: { show: true } })).toBe(false);
+    expect(await client.call('editProfile', { kind: 'hijri', hijri: { show: true, adjust: -1 } })).toBe(true);
+    expect((await client.call('profile'))!.doc.hijri).toEqual({ show: true, adjust: -1 });
+    expect(await client.call('editProfile', { kind: 'hijri', hijri: {} })).toBe(true);
+    expect('hijri' in (await client.call('profile'))!.doc).toBe(false);
+    db.close();
+  });
 });
 
 describe('QueryService.recent ("Recently added", RELAY step 26e)', () => {

@@ -1,10 +1,10 @@
 import type { ReadonlySignal } from '@preact/signals';
-import { signal } from '@preact/signals';
-import type { CivilDay, PrayerOptions, PrayerTimes } from '@lablo/core';
+import { computed, signal } from '@preact/signals';
+import type { CivilDay, HijriAdjust, PrayerOptions, PrayerTimes } from '@lablo/core';
 import { hijriFromCivil, prayerTimes } from '@lablo/core';
 import type { LoadedProfile, ProfileEdit } from '@lablo/data';
-import type { PrayerDoc } from '@lablo/data/client';
-import { prayerOf, samePrayer } from '@lablo/data/client';
+import type { HijriDoc, PrayerDoc } from '@lablo/data/client';
+import { hijriOf, prayerOf, sameHijri, samePrayer } from '@lablo/data/client';
 
 /**
  * Main's prayer settings and times (RELAY step 69e1, architecture.md "Built in step 69e1"): the
@@ -19,7 +19,11 @@ import { prayerOf, samePrayer } from '@lablo/data/client';
  *   dropped, and one that finds the settings shown keeps them (their readers aren't woken).
  * - **The day's times** (`prayerDayTimes`): `day` is the TV's local date (`civilDay`), the times
  *   UTC epoch ms, shown in the TV's zone. Umm al-Qura's Isha moves to 120 minutes after Maghrib in
- *   the Hijri month of Ramadan (`isRamadan`, the table at adjust 0 until 69f's setting).
+ *   the Hijri month of Ramadan (`isRamadan`), with the viewer's Hijri adjust (step 69f2).
+ * - **The Hijri date's settings** (step 69f2, the profile's `hijri`): shown beside the clock, and
+ *   the adjust (`adjust`: −1, 0 or +1 days on Umm al-Qura's table) that the times, the alert
+ *   clock and the Ramadan countdowns all take. Written as the prayer settings are, each field
+ *   with its own writes (a read after one field's write shows only that field).
  *
  * Main-safe: settings.js imports this module free (main imports it for the store).
  */
@@ -34,10 +38,16 @@ export interface PrayerStoreOptions {
 export interface PrayerStore {
   /** The settings as last read or changed (`null`: no city chosen). */
   readonly settings: ReadonlySignal<PrayerDoc | null>;
+  /** The Hijri date's settings as last read or changed (step 69f2; `{}`: the defaults). */
+  readonly hijri: ReadonlySignal<HijriDoc>;
+  /** The viewer's Hijri adjust (step 69f2): the times, the alert clock and the countdowns take it. */
+  readonly adjust: ReadonlySignal<HijriAdjust>;
   /** The start's profile (`null`: none). */
   load(profile: LoadedProfile | null): void;
   /** New settings, whole (`null` takes them out): shown at once, then written. */
   set(next: PrayerDoc | null): void;
+  /** New Hijri settings, whole (step 69f2; `{}`: the defaults): shown at once, then written. */
+  setHijri(next: HijriDoc): void;
 }
 
 /** The TV's local date of the moment `ms`. */
@@ -46,53 +56,75 @@ export function civilDay(ms: number): CivilDay {
   return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
 }
 
-/** Whether `day` falls in the Hijri month of Ramadan (the Umm al-Qura table; never outside it). */
-export function isRamadan(day: CivilDay): boolean {
-  const hijri = hijriFromCivil(day);
+/**
+ * Whether `day` falls in the Hijri month of Ramadan (the Umm al-Qura table, with the viewer's
+ * `adjust`: step 69f2; never outside the table).
+ */
+export function isRamadan(day: CivilDay, adjust: HijriAdjust): boolean {
+  const hijri = hijriFromCivil(day, adjust);
   return hijri !== null && hijri.month === 9;
 }
 
 /**
- * `doc`'s times on `day` (UTC epoch ms), with its minutes unless `withAdjust` is false (the
- * computed times a prayer's page shows beside); `null` when the maths can't give them.
+ * `doc`'s times on `day` (UTC epoch ms), Ramadan's by the viewer's Hijri `adjust` (step 69f2),
+ * with its minutes unless `withAdjust` is false (the computed times a prayer's page shows beside);
+ * `null` when the maths can't give them.
  */
-export function prayerDayTimes(doc: PrayerDoc, day: CivilDay, withAdjust = true): PrayerTimes | null {
-  const base: PrayerOptions = { method: doc.method, asr: doc.asr ?? 'shafii', highLatitude: doc.highLatitude ?? 'middle', ramadan: isRamadan(day) };
+export function prayerDayTimes(doc: PrayerDoc, day: CivilDay, adjust: HijriAdjust, withAdjust = true): PrayerTimes | null {
+  const base: PrayerOptions = { method: doc.method, asr: doc.asr ?? 'shafii', highLatitude: doc.highLatitude ?? 'middle', ramadan: isRamadan(day, adjust) };
   const options: PrayerOptions = withAdjust && doc.adjust !== undefined ? { ...base, adjust: doc.adjust } : base;
   return prayerTimes(day, doc.city, options);
 }
 
-export function createPrayerStore(options: PrayerStoreOptions): PrayerStore {
-  const settings = signal<PrayerDoc | null>(null);
+/**
+ * A profile field's writer: `send(value)` writes it (`edit`), then, after the last write's answer
+ * (or failure), reads the profile again and `show`s the field as stored; a read that went out
+ * before a newer write is dropped.
+ */
+function writer<T>(options: PrayerStoreOptions, name: string, edit: (value: T) => ProfileEdit, show: (doc: unknown) => void): (value: T) => void {
   /** Bumps with each write sent: only the last one's read is taken. */
   let writes = 0;
-
-  const show = (next: PrayerDoc | null): void => {
-    if (!samePrayer(settings.peek(), next)) settings.value = next;
-  };
-
-  const send = (prayer: PrayerDoc | null): void => {
+  return (value: T): void => {
     writes += 1;
     const mine = writes;
     const readAgain = (): void => {
       if (mine !== writes) return;
       options.read().then(
         (profile) => {
-          if (mine === writes && profile !== null) show(prayerOf(profile.doc));
+          if (mine === writes && profile !== null) show(profile.doc);
         },
-        (error: unknown) => console.warn('The prayer settings could not be read again', error),
+        (error: unknown) => console.warn(`The ${name} could not be read again`, error),
       );
     };
-    options.edit({ kind: 'prayer', prayer }).then(readAgain, (error: unknown) => {
-      console.warn('The prayer settings were not kept', error);
+    options.edit(edit(value)).then(readAgain, (error: unknown) => {
+      console.warn(`The ${name} were not kept`, error);
       readAgain();
     });
   };
+}
+
+export function createPrayerStore(options: PrayerStoreOptions): PrayerStore {
+  const settings = signal<PrayerDoc | null>(null);
+  const hijri = signal<HijriDoc>({});
+  const adjust = computed<HijriAdjust>(() => hijri.value.adjust ?? 0);
+
+  const show = (next: PrayerDoc | null): void => {
+    if (!samePrayer(settings.peek(), next)) settings.value = next;
+  };
+  const showHijri = (next: HijriDoc): void => {
+    if (!sameHijri(hijri.peek(), next)) hijri.value = next;
+  };
+
+  const send = writer<PrayerDoc | null>(options, 'prayer settings', (prayer) => ({ kind: 'prayer', prayer }), (doc) => show(prayerOf(doc)));
+  const sendHijri = writer<HijriDoc>(options, 'Hijri date settings', (value) => ({ kind: 'hijri', hijri: value }), (doc) => showHijri(hijriOf(doc)));
 
   return {
     settings,
+    hijri,
+    adjust,
     load(profile: LoadedProfile | null): void {
       settings.value = profile === null ? null : prayerOf(profile.doc);
+      hijri.value = profile === null ? {} : hijriOf(profile.doc);
     },
     set(next: PrayerDoc | null): void {
       const read = next === null ? null : prayerOf({ prayer: next });
@@ -100,6 +132,13 @@ export function createPrayerStore(options: PrayerStoreOptions): PrayerStore {
       if ((next !== null && read === null) || samePrayer(settings.peek(), read)) return;
       settings.value = read;
       send(read);
+    },
+    setHijri(next: HijriDoc): void {
+      const read = hijriOf({ hijri: next });
+      // (The ones shown change nothing.)
+      if (sameHijri(hijri.peek(), read)) return;
+      hijri.value = read;
+      sendHijri(read);
     },
   };
 }

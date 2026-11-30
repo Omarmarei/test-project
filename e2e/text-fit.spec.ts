@@ -463,7 +463,8 @@ for (const { locale, tag } of [
           // borough), the page's top and bottom, and a prayer's page with its time moved.
           if (item === 'prayer') {
             const prayer = page.getByTestId('prayer-times');
-            if ((await prayer.getAttribute('data-count')) === '1') {
+            // (No city yet: the city's row and the Hijri date's two, step 69f2.)
+            if ((await prayer.getAttribute('data-count')) === '3') {
               await remote.press('OK');
               await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('city-picker/field/0');
               const picker = page.getByTestId('city-picker');
@@ -476,12 +477,26 @@ for (const { locale, tag } of [
               await expect.poll(() => focus(page)).toBe('city-picker/results/0');
               await remote.go('OK', 'prayer-times/rows/0');
             }
-            await expect(prayer).toHaveAttribute('data-count', '10');
+            await expect(prayer).toHaveAttribute('data-count', '12');
             // (The city's label, for the card below: its row is drawn only at the page's top.)
             const city = (await page.getByTestId('prayer-city').locator('.settings__name').textContent()) ?? '';
             await look('settings-prayer-city');
             for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `prayer-times/rows/${i}`);
             await look('settings-prayer-bottom');
+            // The Hijri date's rows (step 69f2): on, a day ahead (today's date on the line), then as they were.
+            await remote.go('DOWN', 'prayer-times/rows/10');
+            await remote.press('OK');
+            await expect(page.getByTestId('prayer-hijri')).toHaveAttribute('data-value', 'on');
+            await remote.go('DOWN', 'prayer-times/rows/11');
+            await remote.press(next);
+            await expect(page.getByTestId('prayer-hijriAdjust')).toHaveAttribute('data-value', '1');
+            await look('settings-prayer-hijri');
+            await remote.press(back);
+            await expect(page.getByTestId('prayer-hijriAdjust')).toHaveAttribute('data-value', '0');
+            await remote.go('UP', 'prayer-times/rows/10');
+            await remote.press('OK');
+            await expect(page.getByTestId('prayer-hijri')).toHaveAttribute('data-value', 'off');
+            await remote.go('UP', 'prayer-times/rows/9');
             await remote.go('OK', 'prayer-time/rows/0');
             await remote.press(next);
             await expect(page.getByTestId('prayer-move')).not.toHaveAttribute('data-value', '0');

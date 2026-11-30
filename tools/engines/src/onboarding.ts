@@ -760,17 +760,22 @@ export const CITY_QUERY: Readonly<Record<WalkLanguage, string>> = { en: 'mecca',
 /** Makkah's GeoNames id: the one city either text finds, and the city row's `data-value` once picked. */
 export const MAKKAH = '104515';
 
-/** The prayer page's rows once a city is set (apps/tv `PRAYER_ROWS`): the city, method, Asr, far north, the six times. */
-export const PRAYER_PAGE_ROWS = 10;
+/**
+ * The prayer page's rows once a city is set (apps/tv `PRAYER_ROWS`): the city, method, Asr, far
+ * north, the six times, the Hijri date and its adjust (step 69f2).
+ */
+export const PRAYER_PAGE_ROWS = 12;
+/** The prayer page's rows with no city yet (apps/tv `NO_CITY_ROWS`): the city's, the Hijri date and its adjust (step 69f2). */
+export const PRAYER_EMPTY_ROWS = 3;
 /**
  * Settings by keys (RELAY step 35e), from the header's "Movies" where the movies steps end: along
  * the header to "Settings" (its last button), OK, which loads settings.js by a script tag the
  * first time (the loader at the top of main.js) and opens the settings on their first row. Then
- * "Prayer times" (step 69e1w): down to its row, OK (no city yet: the city's row alone), OK, which
+ * "Prayer times" (step 69e1w): down to its row, OK (no city yet: the city's row and the Hijri date's two), OK, which
  * loads cities.js the same way and opens the city picker on its field (step 69c2); OK gives the
  * field's input DOM focus, the city's name is typed as `char` events (`mecca`, or «مكة» in the
  * Arabic walk: one city, Makkah), OK ends the edit on the first result, and OK picks it: back on
- * the page, now its ten rows with Makkah's id on the city's. Back to the settings on that row,
+ * the page, now its twelve rows with Makkah's id on the city's. Back to the settings on that row,
  * and Back to the header's "Settings".
  */
 export function settingsSteps(language: WalkLanguage, platform: TvPlatform): WalkStep[] {
@@ -803,7 +808,7 @@ export function settingsSteps(language: WalkLanguage, platform: TvPlatform): Wal
       id: 'prayer-open',
       label: 'OK on "Prayer times"',
       keys: [KEY.enter],
-      expect: { screen: 'prayer-times', zone: 'rows', index: 0, settings: true, prayerRows: 1, city: '', language, dir },
+      expect: { screen: 'prayer-times', zone: 'rows', index: 0, settings: true, prayerRows: PRAYER_EMPTY_ROWS, city: '', language, dir },
       wait: 'key',
     },
     { id: 'city-open', label: 'OK on "Choose your city" (cities.js loads)', keys: [KEY.enter], expect: onPicker('field', { editing: '' }), wait: 'load' },
