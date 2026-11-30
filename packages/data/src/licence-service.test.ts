@@ -344,6 +344,34 @@ describe('LicenceService', () => {
     expect(t.sent).toEqual([]);
   });
 
+  it('keeps its names and limits: the kv keys, 10 s and 4 KB', () => {
+    expect([LICENCE_MASTER_KEY, LICENCE_TOKEN_KEY, LICENCE_CLOCK_KEY, LICENCE_FIRST_KEY]).toEqual(['licence.master', 'licence.token', 'licence.clock', 'licence.first']);
+    expect([LICENCE_TIMEOUT_MS, LICENCE_ANSWER_MAX_BYTES]).toEqual([10_000, 4096]);
+  });
+
+  it('takes an answer of exactly the cap, and refuses one byte more', async () => {
+    const padded = (length: number) => answer() + ' '.repeat(length - answer().length);
+    expect((await setup({ respond: () => ({ body: padded(LICENCE_ANSWER_MAX_BYTES) }) }).service.run(REQUEST)).token).toBe('fresh');
+    expect((await setup({ respond: () => ({ body: padded(LICENCE_ANSWER_MAX_BYTES + 1) }) }).service.run(REQUEST)).failure).toBe('too-large');
+  });
+
+  it('gives the cached state first without a policy too: exempt', async () => {
+    const t = setup();
+    const cached: LicenceResult[] = [];
+    await t.service.run({ ...REQUEST, policy: null }, (r) => cached.push(r));
+    expect(cached).toEqual([{ status: { state: 'exempt', ends: null, reason: null, seats: 0, now: T0, changesAt: null }, token: 'none', failure: null }]);
+  });
+
+  it('chooses a new key when the kept one isn’t one (another source, the wrong length, not text)', async () => {
+    for (const record of [{ source: 'code', master: toBase64Url(DEVICE_MASTER) }, { source: 'seed', master: toBase64Url(DEVICE_MASTER.slice(0, 16)) }, { source: 'device', master: 7 }]) {
+      const t = setup();
+      await put(t.factory, LICENCE_MASTER_KEY, record);
+      expect((await t.service.run(REQUEST)).token, JSON.stringify(record)).toBe('fresh');
+      expect(t.randoms).toEqual([32]);
+      expect(await kv(t.factory, LICENCE_MASTER_KEY)).toEqual({ source: 'seed', master: toBase64Url(SEED) });
+    }
+  });
+
   it('refuses a request that isn’t one', async () => {
     const t = setup();
     const bad: Partial<Record<keyof LicenceRunRequest, unknown>>[] = [

@@ -131,6 +131,11 @@ function setup(options: { policy?: PolicyLicence | null | undefined; lifecycle?:
 }
 
 describe('createLicenceSchedule', () => {
+  it('keeps its times and its storage key: 12 h, 30 minutes, 5 minutes', () => {
+    expect([LICENCE_CHECK_MS, LICENCE_RETRY_MS, LICENCE_COUNT_MS]).toEqual([12 * HOUR, HOUR / 2, HOUR / 12]);
+    expect(LICENCE_COUNTED_KEY).toBe('lablo.licence.counted');
+  });
+
   it('runs once the start has painted and the config’s policy is known, with the build, the policy and the count', async () => {
     const t = setup({ policy: undefined });
     t.schedule.start();
