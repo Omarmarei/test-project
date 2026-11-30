@@ -2,6 +2,7 @@ import type { ReadonlySignal } from '@preact/signals';
 import type { BackupUploadResult, ConfigResult, ConfigStatus, GuideScanRequest, GuideScanResult, ProgrammeMatch, TelemetrySendResult } from '@lablo/data';
 import type { Focus, Navigator } from '@lablo/ui';
 import type { AlertHandle, AlertSpec } from './alerts/alert-host';
+import type { City } from './cities/city-book';
 import { ALERT_PRIORITY } from './alerts/alert-host';
 
 /**
@@ -29,6 +30,9 @@ import { ALERT_PRIORITY } from './alerts/alert-host';
  *   titles).
  * - **"Remind me of all"** (step 68e1): a run now (`remindFollows`), as after a guide refresh,
  *   resolving `true` once it has ended.
+ * - **The cities** (step 69c1): a search of the city list, which loads cities.js the first time,
+ *   resolving with the rows (public GeoNames data), until the picker (69c2) and the prayer page
+ *   (69e) reach it.
  */
 export interface LabloTestHook {
   /** `screen/zone/index` of the screen on show (`live/channels/3`), or null before one shows. */
@@ -59,6 +63,16 @@ export interface LabloTestHook {
   guideMatches(text: string): Promise<GuideMatchesView | null>;
   /** "Remind me of all"'s run now (step 68e1), as after a guide refresh: `true` once it has ended (`null`: no engine here). */
   remindFollows(): Promise<boolean | null>;
+  /** The city list's search (step 69c1: loads cities.js the first time), at most 50 rows (`null`: no list here). */
+  findCities(text: string): Promise<readonly CityView[] | null>;
+}
+
+/** A city as a test reads it (`LabloCity` in env.d.ts): its search words left out. */
+export type CityView = Omit<City, 'also'>;
+
+/** What the hook searches the cities through (main.tsx: apps/tv/src/lazy/cities-file.ts's `loadCities`). */
+export interface CitiesHookSource {
+  search(text: string): Promise<readonly City[]>;
 }
 
 /** A guide scan's answer as a test reads it (`LabloGuideScan` in env.d.ts): counts only. */
@@ -186,7 +200,8 @@ export function configView(result: ConfigResult | null): ConfigView | null {
  * `config` (the developer screens), `config()` is null and `refreshConfig()` resolves null;
  * without `backup`, `backupIdle()` is true and `uploadBackup()` resolves null; without `telemetry`,
  * `sendTelemetry()` resolves null; without `alerts`, `alert()` resolves null; without `guides`,
- * `scanGuides()`, `guideMatches()` and `remindFollows()` resolve null.
+ * `scanGuides()`, `guideMatches()` and `remindFollows()` resolve null; without `cities`,
+ * `findCities()` resolves null.
  */
 export function installTestHook(
   target: TestHookTarget,
@@ -195,6 +210,7 @@ export function installTestHook(
   telemetry: TelemetryHookSource | null = null,
   alerts: AlertHookSource | null = null,
   guides: GuideScanHookSource | null = null,
+  cities: CitiesHookSource | null = null,
 ): (nav: Pick<Navigator, 'snapshot'> | null) => void {
   let current: Pick<Navigator, 'snapshot'> | null = null;
   target.__LABLO_TEST__ = {
@@ -224,6 +240,10 @@ export function installTestHook(
           }),
     guideMatches: (text) => (guides === null ? Promise.resolve(null) : guides.guideMatches({ texts: [text] }).then((answers) => ({ matches: answers[0]!.matches, capped: answers[0]!.capped }))),
     remindFollows: () => (guides === null ? Promise.resolve(null) : guides.remindFollows().then(() => true)),
+    findCities: (text) =>
+      cities === null
+        ? Promise.resolve(null)
+        : cities.search(text).then((found) => found.map(({ id, en, ar, country, region, latitude, longitude }) => ({ id, en, ar, country, region, latitude, longitude }))),
   };
   return (nav) => {
     current = nav;

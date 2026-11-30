@@ -30,11 +30,15 @@ export interface LazyRule {
  *   code's codeGroups).
  * - ar.js holds the Arabic catalog (step 61d): main.js keeps English, the fallback, and
  *   apps/tv/src/i18n/index.ts's `loadLanguage`.
+ * - cities.js holds everything under apps/tv/src/cities/ (step 69c1: GeoNames' cities for prayer
+ *   times, the country table, the search): main.js keeps apps/tv/src/lazy/cities-file.ts's
+ *   `loadCities`, which settings.js asks too.
  */
 export const APP_LAZY: LazyRule = {
   files: [
     { file: 'settings.js', only: ['apps/tv/src/settings/', LEGAL_MODULE] },
     { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts'] },
+    { file: 'cities.js', only: ['apps/tv/src/cities/'] },
   ],
 };
 

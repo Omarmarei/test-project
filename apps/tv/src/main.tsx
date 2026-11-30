@@ -17,6 +17,7 @@ import { createRefreshHold } from './data/refresh-hold';
 import type { RefreshScheduler } from './data/refresh-scheduler';
 import { createRefreshScheduler } from './data/refresh-scheduler';
 import { createStorageState } from './data/storage-state';
+import { loadCities } from './lazy/cities-file';
 import { createLazyFile } from './lazy/lazy-file';
 import type { LoadedSettings } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
@@ -371,7 +372,8 @@ const alerts = createAlertHost({
 /**
  * The focus of the screen on show, as `window.__LABLO_TEST__.focusPath()` (RELAY step 14b), and
  * the config's last answer and a refresh now (step 30c1); an alert through the host (step 62a); a
- * guide scan through the extras worker (step 62b), and its matches on live channels (step 68c).
+ * guide scan through the extras worker (step 62b), and its matches on live channels (step 68c); the
+ * city list's search, which loads cities.js (step 69c1).
  */
 const showFocus = installTestHook(
   window,
@@ -384,6 +386,7 @@ const showFocus = installTestHook(
   telemetry,
   alerts,
   { scanGuides: (request) => dataEngine().scanGuides(request), guideMatches: (request) => dataEngine().guideMatches(request), remindFollows: () => followReminders.run() },
+  { search: (text) => loadCities().then((book) => book.search(text)) },
 );
 
 /**

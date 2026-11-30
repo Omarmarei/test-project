@@ -19,6 +19,7 @@
     "fixtures": "tsx tools/fixtures/fixtures.ts",
     "sign-config": "tsx tools/sign-config/sign-config.ts",
     "fonts": "tsx tools/fonts/fonts.ts",
+    "cities": "tsx tools/cities/cities.ts",
     "bench": "node --expose-gc --import tsx tools/bench/bench.ts",
     "epg:report": "node --import tsx tools/bench/epg-report.ts",
     "lint": "eslint . --max-warnings 0",
