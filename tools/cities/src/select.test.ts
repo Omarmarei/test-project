@@ -151,6 +151,10 @@ describe('Arabic names', () => {
     expect(displayArabic('اَلدَّوْحَة')).toBe('الدوحة');
     expect(displayArabic('بغدادٌ هٰذا')).toBe('بغداد هذا');
     expect(displayArabic('  السيب   الجديدة ')).toBe('السيب الجديدة');
+    // Some North American towns' Arabic adds the state or the county after a comma (step 69c2): the town alone (its row carries the state).
+    expect(displayArabic('بورتلاند، أوريغون')).toBe('بورتلاند');
+    expect(displayArabic('مورريتا، ريفيرسيدي، كاليفورنيا')).toBe('مورريتا');
+    expect(displayArabic('دايتون, أوهايو')).toBe('دايتون');
     // GeoNames' Hafar Al-Batin ends in a left-to-right mark; El Oued is in presentation forms.
     expect(displayArabic('حفر الباطن\u200e')).toBe('حفر الباطن');
     expect(displayArabic('\u200f\u202bحفر\u2066\u200b الباطن\u2069\u202c\ufeff')).toBe('حفر الباطن');

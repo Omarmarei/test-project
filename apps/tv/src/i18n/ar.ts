@@ -386,6 +386,11 @@ export const AR: Readonly<Record<MessageKey, string>> = {
 
   'lazy.failed': 'تعذّر فتح هذه الشاشة.',
 
+  'cities.title': 'اختر مدينتك',
+  'cities.field': 'المدينة',
+  'cities.hint': 'اكتب بداية الاسم بالعربية أو الإنجليزية',
+  'cities.none': 'لا توجد في القائمة مدينة تبدأ هكذا.',
+
   'settings.open': 'الإعدادات',
   'settings.title': 'الإعدادات',
   'settings.guides': 'أدلة التلفزيون',

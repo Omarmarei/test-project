@@ -32,6 +32,16 @@ export const LEGAL_CONTACT = 'lablo.iptv@gmail.com';
 /** How long the servers keep what they keep, in days (architecture.md §3.2 "Retention"); the privacy text says the same numbers. */
 export const RETENTION_DAYS = { backup: 180, telemetry: 90, report: 30 } as const;
 
+/**
+ * GeoNames' credit (RELAY step 69c2): the city list for prayer times (cities.js) is GeoNames' data
+ * under CC BY 4.0, whose §3(a)(1) asks for the source, the licence and its address, a note that it
+ * was changed, and its disclaimer. On About's info page and in the terms' last section.
+ */
+export const GEONAMES_CREDIT: Readonly<Record<LegalLang, string>> = {
+  en: 'City names and coordinates: GeoNames (geonames.org), CC BY 4.0 (creativecommons.org/licenses/by/4.0), filtered and changed by Lablo; provided as is.',
+  ar: 'أسماء المدن وإحداثياتها من GeoNames على geonames.org، بترخيص CC BY 4.0 المنشور على creativecommons.org/licenses/by/4.0، وقد اختارها لابلو وعدّلها، وتُقدَّم كما هي.',
+};
+
 export interface LegalSection {
   readonly heading: string;
   readonly paragraphs: readonly string[];
@@ -48,6 +58,8 @@ export interface LegalChrome {
   readonly about: string;
   readonly aboutLine: string;
   readonly disclaimer: readonly string[];
+  /** Others' data the app ships, as their licences ask (step 69c2: GeoNames' cities, CC BY 4.0). */
+  readonly credits: readonly string[];
   readonly version: string;
   readonly terms: string;
   readonly termsHint: string;
@@ -107,6 +119,7 @@ const EN_TERMS: LegalDoc = {
       paragraphs: [
         'Lablo is provided as it is and as available, free of charge, without any promise that it works with your provider or never fails. To the extent the law allows, we are not liable for loss from its use, or from what you watch with it.',
         `We may update these terms; the date is on the web page. The governing law and the court will be named in the final text. Questions: ${LEGAL_CONTACT}.`,
+        GEONAMES_CREDIT.en,
       ],
     },
   ],
@@ -210,6 +223,7 @@ const AR_TERMS: LegalDoc = {
       paragraphs: [
         'يُقدَّم لابلو كما هو وحسب توفّره ومجانًا، دون أي وعد بأنه يعمل مع مزوّدك أو بأنه لن يتعطّل. وبالقدر الذي يسمح به القانون لا نتحمّل مسؤولية أي خسارة ناتجة عن استخدامه أو عمّا تشاهده به.',
         `قد نحدّث هذه الشروط، وتاريخ آخر تحديث على صفحة الويب. وسيُذكر القانون الواجب التطبيق والمحكمة المختصة في النص النهائي. للاستفسار: ${LEGAL_CONTACT}.`,
+        GEONAMES_CREDIT.ar,
       ],
     },
   ],
@@ -277,6 +291,7 @@ const EN_CHROME: LegalChrome = {
     'Lablo is a player. It provides no channels, films or other content, and it is not linked to any provider.',
     'To watch, add a playlist or a login from a provider you have the right to use. You are responsible for what you add.',
   ],
+  credits: [GEONAMES_CREDIT.en],
   version: 'Version',
   terms: 'Terms of use',
   termsHint: 'What you may and may not do with Lablo',
@@ -299,6 +314,7 @@ const AR_CHROME: LegalChrome = {
     'لابلو مشغّل. لا يقدّم أي قنوات أو أفلام أو محتوى آخر، وليس مرتبطًا بأي مزوّد.',
     'لكي تشاهد أضف قائمة تشغيل أو بيانات دخول من مزوّد لك الحق في استخدامه. أنت المسؤول عمّا تضيفه.',
   ],
+  credits: [GEONAMES_CREDIT.ar],
   version: 'الإصدار',
   terms: 'شروط الاستخدام',
   termsHint: 'ما يجوز لك وما لا يجوز مع لابلو',

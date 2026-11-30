@@ -48,6 +48,8 @@ interface Window {
     remindFollows(): Promise<boolean | null>;
     /** The city list's search (step 69c1: loads cities.js the first time), at most 50 rows by population (`null`: no list). */
     findCities(text: string): Promise<readonly LabloCity[] | null>;
+    /** The city picker on the live screen (step 69c2: loads cities.js the first time), resolving with the picked city's id (`null`: Back, or no picker here). */
+    openCityPicker(): Promise<number | null>;
   };
 }
 

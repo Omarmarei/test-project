@@ -118,6 +118,11 @@ export function AboutInfoView({ i18n, version, button }: { i18n: AppI18n; versio
           </p>
         )}
         {chrome.disclaimer.map((text, n) => paragraphView(i18n, text, n))}
+        {chrome.credits.map((text, n) => (
+          <p key={`credit-${n}`} class="help__p help__credits" data-testid="about-credits">
+            {local(i18n, text)}
+          </p>
+        ))}
       </div>
       <div class="help__buttons">
         <Button label={t('action.close')} variant="primary" {...button(0)} testId="about-close" />

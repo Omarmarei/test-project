@@ -33,7 +33,8 @@ import { misfits } from './text-fit';
  * (step 67c2: the list at its full width with its next column), movies and a film, series and a
  * show, home, home's "Coming up for you" and a programme's details over it (step 68e2: three
  * reminders written into the profile, one on a channel with no logo, its name drawn instead; taken
- * out again after the look), search (empty, with results, and the app's own keyboard), every
+ * out again after the look), search (empty, with results, and the app's own keyboard), the city
+ * picker (step 69c2: empty, its longest rows, and the app's own keyboard), every
  * Settings row's page (Player's lower rows and its Accessibility page too, Sources' row menu and
  * add form, "Reminders" with a row made in the guide, its dialog, then empty: step 68b2; "My teams" empty, its add
  * dialog's empty line, a text with its line, its programmes by day and a text with none: step 68d1), Back on the live screen, and the player (with "Picture: Stretch", its longest row:
@@ -306,6 +307,35 @@ for (const { locale, tag } of [
         await remote.press('OK');
         await expect(page.locator('.z-kbd')).toBeVisible();
         await look('keyboard');
+      });
+
+      await test.step('the city picker (step 69c2): empty, the longest rows, a state, and the own keyboard', async () => {
+        await fresh();
+        await page.evaluate(() => void window.__LABLO_TEST__!.openCityPicker());
+        await expect.poll(() => focus(page), { timeout: 10_000 }).toMatch(/^city-picker\//);
+        await look('city-picker-empty');
+        const root = page.getByTestId('city-picker');
+        // The longest rows in each language («مدينة الملك فيصل العسكرية، السعودية»; a Montreal borough's long English name in Arabic too), and US rows with their states.
+        const texts = tag === 'ar' ? ['الملك فيصل', 'riviere des prairies', 'springfield'] : ['mohammed bin zayed', 'riviere des prairies', 'springfield'];
+        for (const [n, text] of texts.entries()) {
+          await remote.press('OK');
+          await expect(root).toHaveAttribute('data-editing', 'city-field');
+          await page.keyboard.press('Control+A');
+          await page.keyboard.press('Backspace');
+          await page.keyboard.type(text);
+          await expect(root).toHaveAttribute('data-query', text);
+          await expect(root).not.toHaveAttribute('data-count', '0');
+          await remote.press('OK');
+          await expect.poll(() => focus(page)).toBe('city-picker/results/0');
+          await look(`city-picker-${n}`);
+          await moved('BACK', /^city-picker\/field\//);
+        }
+        await fresh('&keyboard=own');
+        await page.evaluate(() => void window.__LABLO_TEST__!.openCityPicker());
+        await expect.poll(() => focus(page), { timeout: 10_000 }).toMatch(/^city-picker\//);
+        await remote.press('OK');
+        await expect(page.locator('.z-kbd')).toBeVisible();
+        await look('city-picker-keyboard');
       });
 
       await test.step('every Settings row, Player and Accessibility, Sources\' row menu and add form', async () => {
