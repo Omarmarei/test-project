@@ -311,3 +311,104 @@ describe("createPrayerStore: the Hijri date's settings (RELAY step 69f2)", () =>
     warn.mockRestore();
   });
 });
+
+describe("createPrayerStore: the prayer feature's switch (RELAY step 69h)", () => {
+  it("reads the start's switch: on by default and without a profile, off only with the field true", () => {
+    const s = store();
+    expect(s.made.enabled.value).toBe(true);
+    s.made.load(docProfile({ prayerOff: true, prayer: MAKKAH, hijri: { show: true } }));
+    expect(s.made.enabled.value).toBe(false);
+    // Off keeps the settings: the page still reads them.
+    expect(s.made.settings.value).toEqual(MAKKAH);
+    expect(s.made.hijri.value).toEqual({ show: true });
+    s.made.load(docProfile({ prayerOff: 'yes', prayer: MAKKAH }));
+    expect(s.made.enabled.value).toBe(true);
+    s.made.load(docProfile({ prayerOff: true }));
+    s.made.load(null);
+    expect(s.made.enabled.value).toBe(true);
+  });
+
+  it("gives main's readers nothing while off: no settings, the Hijri date's defaults; the stored ones while on", () => {
+    const s = store();
+    s.made.load(docProfile({ prayer: MAKKAH, hijri: { show: true, adjust: -1 } }));
+    expect(s.made.active.value).toEqual(MAKKAH);
+    expect(s.made.shownHijri.value).toEqual({ show: true, adjust: -1 });
+    s.made.setEnabled(false);
+    expect(s.made.active.value).toBeNull();
+    expect(s.made.shownHijri.value).toEqual({});
+    expect(s.made.settings.value).toEqual(MAKKAH);
+    expect(s.made.hijri.value).toEqual({ show: true, adjust: -1 });
+    // A change while off is kept, and shows once on again.
+    s.made.set(OSLO);
+    expect(s.made.active.value).toBeNull();
+    s.made.setEnabled(true);
+    expect(s.made.active.value).toEqual(OSLO);
+    expect(s.made.shownHijri.value).toEqual({ show: true, adjust: -1 });
+  });
+
+  it('shows the switch at once, then writes it; the state shown again writes nothing', () => {
+    const s = store();
+    s.made.setEnabled(true);
+    expect(s.edits).toEqual([]);
+    s.made.setEnabled(false);
+    expect(s.made.enabled.value).toBe(false);
+    expect(s.edits).toEqual([{ kind: 'prayerOff', off: true }]);
+    s.made.setEnabled(false);
+    expect(s.edits.length).toBe(1);
+    s.made.setEnabled(true);
+    expect(s.made.enabled.value).toBe(true);
+    expect(s.edits[1]).toEqual({ kind: 'prayerOff', off: false });
+    expect(s.edits.length).toBe(2);
+  });
+
+  it("reads the switch again after its last write, apart from the other settings' writes", async () => {
+    const s = store();
+    s.made.setEnabled(false);
+    s.made.set(MAKKAH);
+    s.answers[0]!(true);
+    await flush();
+    expect(s.reads.length).toBe(1);
+    // The profile has no switch (the write failed in the worker): the store shows it on, and keeps the city.
+    s.readDoc(0, { prayer: MAKKAH });
+    await flush();
+    expect(s.made.enabled.value).toBe(true);
+    expect(s.made.settings.value).toEqual(MAKKAH);
+    // A newer switch write before its read lands: the read is dropped.
+    s.made.setEnabled(false);
+    s.answers[2]!(true);
+    await flush();
+    expect(s.reads.length).toBe(2);
+    s.made.setEnabled(true);
+    s.readDoc(1, { prayerOff: true });
+    await flush();
+    expect(s.made.enabled.value).toBe(true);
+  });
+
+  it('reads the switch again after a write that failed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const s = store();
+    s.made.setEnabled(false);
+    s.answers[0]!(new Error('quota'));
+    await flush();
+    expect(s.reads.length).toBe(1);
+    expect(warn).toHaveBeenCalled();
+    s.readDoc(0, {});
+    await flush();
+    expect(s.made.enabled.value).toBe(true);
+    warn.mockRestore();
+  });
+
+  it("keeps the shown switch when the read finds the same state (its readers are not woken)", async () => {
+    const s = store();
+    s.made.setEnabled(false);
+    let woken = 0;
+    const stop = s.made.enabled.subscribe(() => (woken += 1));
+    s.answers[0]!(true);
+    await flush();
+    s.readDoc(0, { prayerOff: true });
+    await flush();
+    expect(s.made.enabled.value).toBe(false);
+    expect(woken).toBe(1);
+    stop();
+  });
+});

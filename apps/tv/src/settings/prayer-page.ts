@@ -27,6 +27,18 @@ import { SETTINGS_VISIBLE } from './settings-window';
  *   hijriAdjust      a day behind Umm al-Qura's table, as it, a day ahead (the times and the
  *            Ramadan countdowns follow it). These two show before a city is chosen too.
  *
+ * Step 69h (Omar, 2026-11-30: prayer features can be turned off):
+ *
+ *   enabled  the prayer feature: Off, On (row 0, always). Off leaves it the page's only row and
+ *            hides the times, the alerts, the Hijri date and the countdowns everywhere (main's
+ *            store gives its readers nothing), keeping every setting. The page opens on the
+ *            city's row while on (OK picks a city, as before), on the switch while off.
+ *   countdown        the Ramadan countdowns: Off, On (with a city; on stored as no field).
+ *   remove   "Remove the city" (with a city; the last row): OK asks first (`PRAYER_REMOVE_SCREEN`,
+ *            "Cancel" focused); "Remove" takes the prayer settings out (the city, the method,
+ *            the minutes, the alerts, the countdown's switch), keeps the Hijri date's and the
+ *            switch, and puts the focus on the city's row.
+ *
  * The value rows change as "Player"'s do (`nextValue`): OK goes round, LEFT and RIGHT step towards
  * the reading end and stop at the ends. A prayer's page has "Move the time": whole minutes from
  * -`PRAYER_ADJUST_MAX` to +`PRAYER_ADJUST_MAX`; then (step 69e2a, not Sunrise) "Alert": Off, Notice,
@@ -41,15 +53,29 @@ import { SETTINGS_VISIBLE } from './settings-window';
 export const PRAYER_SCREEN = 'prayer-times';
 /** A prayer's page, over the prayer times. */
 export const PRAYER_TIME_SCREEN = 'prayer-time';
+/** "Remove the city"'s question, over the prayer times (step 69h). */
+export const PRAYER_REMOVE_SCREEN = 'prayer-remove';
+/** The question's buttons: "Remove", then "Cancel" (which has the focus). */
+export const REMOVE_YES = 0;
+export const REMOVE_NO = 1;
 
-/** The page's rows: the settings, the six times, then the Hijri date's two (step 69f2). */
-export type PrayerPageRow = 'city' | 'method' | 'school' | 'far' | Prayer | 'hijri' | 'hijriAdjust';
-export const PRAYER_ROWS: readonly PrayerPageRow[] = ['city', 'method', 'school', 'far', 'fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha', 'hijri', 'hijriAdjust'];
+/**
+ * The page's rows: the switch (step 69h), the settings, the six times, the Hijri date's two (step
+ * 69f2), the countdown and the removal (step 69h).
+ */
+export type PrayerPageRow = 'enabled' | 'city' | 'method' | 'school' | 'far' | Prayer | 'hijri' | 'hijriAdjust' | 'countdown' | 'remove';
+export const PRAYER_ROWS: readonly PrayerPageRow[] = ['enabled', 'city', 'method', 'school', 'far', 'fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha', 'hijri', 'hijriAdjust', 'countdown', 'remove'];
 /** The page's rows while no city is chosen: the date needs none (step 69f2). */
-export const NO_CITY_ROWS: readonly PrayerPageRow[] = ['city', 'hijri', 'hijriAdjust'];
+export const NO_CITY_ROWS: readonly PrayerPageRow[] = ['enabled', 'city', 'hijri', 'hijriAdjust'];
+/** The page's rows while the prayer feature is off (step 69h): the switch alone. */
+export const OFF_ROWS: readonly PrayerPageRow[] = ['enabled'];
+/** The city's row while on: the page opens on it. */
+const CITY_ROW = 1;
 
+/** An Off / On row's values (the switch, the countdown, the Hijri date): off first. */
+export const SWITCH_CHOICES: readonly boolean[] = [false, true];
 /** "Hijri date"'s values: off first (the default). */
-export const HIJRI_SHOW_CHOICES: readonly boolean[] = [false, true];
+export const HIJRI_SHOW_CHOICES: readonly boolean[] = SWITCH_CHOICES;
 /** "Adjust the Hijri date"'s values: a day behind, as the table (the default), a day ahead. */
 export const HIJRI_ADJUST_CHOICES: readonly HijriAdjust[] = [-1, 0, 1];
 
@@ -92,6 +118,10 @@ export interface PrayerHost {
   readonly hijri: ReadonlySignal<HijriDoc>;
   /** New Hijri settings, whole: the store shows them at once and writes them. */
   setHijri(next: HijriDoc): void;
+  /** The prayer feature on (step 69h), as main's store shows it. */
+  readonly enabled: ReadonlySignal<boolean>;
+  /** The prayer feature on or off: the store shows it at once and writes it. */
+  setEnabled(on: boolean): void;
   /** Opens the city picker; `answer` gets the pick, or null on Back. */
   pick(answer: (choice: CityChoice | null) => void): void;
   /** The wall clock (ms). Default `Date.now`. */
@@ -108,9 +138,11 @@ export interface PrayerPage {
   readonly settings: ReadonlySignal<PrayerDoc | null>;
   /** The store's Hijri settings (step 69f2). */
   readonly hijri: ReadonlySignal<HijriDoc>;
+  /** The prayer feature on (step 69h). */
+  readonly enabled: ReadonlySignal<boolean>;
   /** Today's Hijri date with the adjust, shown or not (`null`: outside the table). */
   readonly hijriDate: ReadonlySignal<HijriDate | null>;
-  /** The rows on show: the city's alone until one is chosen. */
+  /** The rows on show: the switch alone while off; no settings or times until a city is chosen. */
   readonly rows: ReadonlySignal<readonly PrayerPageRow[]>;
   /** The TV's date the times are for (read at each opening and each change). */
   readonly day: ReadonlySignal<CivilDay>;
@@ -130,7 +162,7 @@ export interface PrayerPage {
 
 /** Whether `row` is one of the six times. */
 export function isPrayer(row: PrayerPageRow | undefined): row is Prayer {
-  return row !== undefined && row !== 'city' && row !== 'method' && row !== 'school' && row !== 'far' && row !== 'hijri' && row !== 'hijriAdjust';
+  return row === 'fajr' || row === 'sunrise' || row === 'dhuhr' || row === 'asr' || row === 'maghrib' || row === 'isha';
 }
 
 /** `doc` with prayer `name` moved to `minutes` (0: not moved); no `adjust` once no prayer is moved. */
@@ -160,11 +192,11 @@ function lasting(kind: PrayerAlertKind, minutes: number): PrayerAlert {
 
 export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
   const clock = host.clock ?? Date.now;
-  const { settings, hijri } = host;
+  const { settings, hijri, enabled } = host;
   const day = signal<CivilDay>(civilDay(clock()));
   const prayer = signal<Prayer | null>(null);
   const screen = signal<Screen | null>(null);
-  const rows = computed(() => (settings.value === null ? NO_CITY_ROWS : PRAYER_ROWS));
+  const rows = computed(() => (!enabled.value ? OFF_ROWS : settings.value === null ? NO_CITY_ROWS : PRAYER_ROWS));
   const adjust = computed<HijriAdjust>(() => hijri.value.adjust ?? 0);
   const times = computed(() => (settings.value === null ? null : prayerDayTimes(settings.value, day.value, adjust.value)));
   const computedTimes = computed(() => (settings.value === null ? null : prayerDayTimes(settings.value, day.value, adjust.value, false)));
@@ -179,8 +211,8 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
 
   const zone = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count, visible: SETTINGS_VISIBLE });
 
-  /** Stores `next` (the times are read for the TV's date again). */
-  const store = (next: PrayerDoc): void => {
+  /** Stores `next` (the times are read for the TV's date again); `null` takes the settings out (step 69h). */
+  const store = (next: PrayerDoc | null): void => {
     day.value = civilDay(clock());
     host.set(next);
   };
@@ -219,6 +251,7 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
       if (doc?.asr !== undefined) next.asr = doc.asr;
       if (doc?.highLatitude !== undefined) next.highLatitude = doc.highLatitude;
       if (doc?.alerts !== undefined) next.alerts = doc.alerts;
+      if (doc?.countdown !== undefined) next.countdown = doc.countdown;
       store(next);
     });
   };
@@ -227,6 +260,12 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
   const change = (row: PrayerPageRow | undefined, step: 0 | 1 | -1): void => {
     if (row === 'hijri' || row === 'hijriAdjust') {
       changeHijri(row, step);
+      return;
+    }
+    if (row === 'enabled') {
+      const on = enabled.peek();
+      const next = nextValue(SWITCH_CHOICES, on, step);
+      if (next !== on) host.setEnabled(next);
       return;
     }
     const doc = settings.peek();
@@ -249,6 +288,14 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
       const out: PrayerDoc = { ...doc };
       if (next === 'middle') delete out.highLatitude;
       else out.highLatitude = next;
+      store(out);
+    } else if (row === 'countdown') {
+      const shown = doc.countdown !== false;
+      const next = nextValue(SWITCH_CHOICES, shown, step);
+      if (next === shown) return;
+      const out: PrayerDoc = { ...doc };
+      if (next) delete out.countdown;
+      else out.countdown = false;
       store(out);
     }
   };
@@ -320,6 +367,28 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
     unfollowTime = timeRows.subscribe((list) => opened.update(zone(list.length)));
   };
 
+  /** "Remove the city" (step 69h): asks first, "Cancel" focused; "Remove" takes the settings out, the focus on the city's row. */
+  const askRemove = (): void => {
+    const asked = nav.push({
+      id: PRAYER_REMOVE_SCREEN,
+      zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 2 }],
+      onIntent: (intent) => {
+        if (intent !== 'BACK') return false;
+        nav.pop();
+        return true;
+      },
+      onSelect: (focus) => {
+        nav.pop();
+        if (focus.index !== REMOVE_YES) return;
+        store(null);
+        // (The rows follow the store at once: the city's row is there to take the focus.)
+        screen.peek()?.focus('rows', CITY_ROW);
+      },
+    });
+    // The safe answer first: the city, the minutes and the alerts can't be had back by this page.
+    asked.focus('actions', REMOVE_NO);
+  };
+
   const close = (): void => {
     unfollow?.();
     unfollow = null;
@@ -344,6 +413,7 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
       const row = rows.peek()[focus.index];
       if (row === 'city') pickCity();
       else if (isPrayer(row)) openPrayer(row);
+      else if (row === 'remove') askRemove();
       else change(row, 0);
     },
   };
@@ -352,6 +422,7 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
     screen,
     settings,
     hijri,
+    enabled,
     hijriDate,
     rows,
     day,
@@ -362,6 +433,8 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
     open(): void {
       day.value = civilDay(clock());
       const opened = nav.push({ ...spec, zones: [zone(rows.peek().length)] });
+      // (Step 69h: the switch is row 0; while on, the page opens on the city's row below it.)
+      if (enabled.peek()) opened.focus('rows', CITY_ROW);
       screen.value = opened;
       // (`subscribe` calls at once: the count is the opening's already.)
       unfollow = rows.subscribe((list) => opened.update(zone(list.length)));

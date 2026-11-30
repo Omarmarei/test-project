@@ -1262,7 +1262,7 @@ describe('the settings screen', () => {
 
   it('lists "Prayer times" after "My teams" with main\'s prayer store (step 69e1), which opens its page; disposed with the settings', async () => {
     const t = setup();
-    const store = { settings: signal(null), set: vi.fn(), pick: vi.fn(), hijri: signal({}), setHijri: vi.fn() };
+    const store = { settings: signal(null), set: vi.fn(), pick: vi.fn(), hijri: signal({}), setHijri: vi.fn(), enabled: signal(true), setEnabled: vi.fn() };
     const without = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined } });
     expect(without.prayer).toBeNull();
     expect(without.items).not.toContain('prayer');
@@ -1272,8 +1272,8 @@ describe('the settings screen', () => {
     for (let i = 0; i < 4; i += 1) await t.press('DOWN');
     await t.press('OK');
     expect(t.nav.top.id).toBe(PRAYER_SCREEN);
-    // The city's row, and the Hijri date's two (step 69f2).
-    expect(settings.prayer!.rows.value).toEqual(['city', 'hijri', 'hijriAdjust']);
+    // The switch (step 69h), the city's row (focused), and the Hijri date's two (step 69f2).
+    expect(settings.prayer!.rows.value).toEqual(['enabled', 'city', 'hijri', 'hijriAdjust']);
     await t.press('OK');
     expect(store.pick).toHaveBeenCalledTimes(1);
     await t.press('BACK');
@@ -1282,7 +1282,7 @@ describe('the settings screen', () => {
     settings.prayer!.open();
     settings.dispose();
     store.settings.value = { city: { id: 1, label: { en: 'A', ar: 'ا' }, country: 'SA', latitude: 1, longitude: 2 }, method: 'mwl' } as never;
-    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(3);
+    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(4);
   });
 
   it('lists "Parental control" with the PIN pad (step 38c1) after the channels, seven rows in view and the list scrolling to its last row', async () => {
@@ -1492,7 +1492,7 @@ describe('the settings screen', () => {
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
     });
     expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'backup', 'telemetry', 'connection', 'report', 'help', 'about']);
-    expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'prayer-times', 'prayer-time', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc']);
+    expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'prayer-times', 'prayer-time', 'prayer-remove', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc']);
     // Without a backup page (step 32d2b) there is no "Backup" row, nor without a switch "Usage and crash reports" (step 33b3).
     expect(settings.backup).toBeNull();
     expect(settings.telemetry).toBeNull();

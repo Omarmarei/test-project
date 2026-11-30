@@ -26,7 +26,7 @@
  * `telemetry`, step 33b1; `favouriteLists`, `hiddenGroups` and `groupOrder`, step 35a;
  * `channelEdits` and `cleanNames`, step 36a; `PlayerMemoryDoc.audioLang` and `subtitleLang`,
  * step 38d3; `PlayerMemoryDoc.options`, step 39a; `reminders`, step 68a; `follows`, step 68d1;
- * `prayer`, step 69e1; `hijri`, step 69f2).
+ * `prayer`, step 69e1; `hijri`, step 69f2; `prayerOff`, step 69h).
  */
 
 import type { CatalogItem, ContentKey, ContentKind, EpgOverride, XtreamAccount } from '@lablo/core';
@@ -40,7 +40,7 @@ import { applyReminderChange, reminderSkipsAfter } from './reminders';
 import type { Follow, FollowChange } from './follows';
 import { applyFollowChange } from './follows';
 import type { PrayerDoc } from './prayer';
-import { applyPrayer } from './prayer';
+import { applyPrayer, applyPrayerOff } from './prayer';
 import type { HijriDoc } from './hijri';
 import { applyHijri } from './hijri';
 import type { FavouriteChange, GroupChange } from './favourite-edits';
@@ -376,6 +376,12 @@ export type ProfileV9 = Omit<ProfileV8, 'v' | 'sources' | 'guides'> & {
    * their defaults.
    */
   hijri?: HijriDoc;
+  /**
+   * The prayer feature switched off (step 69h, prayer.ts): no prayer times, alerts, Hijri date or
+   * Ramadan countdown, with every setting kept. Optional, so version 9 documents written before it
+   * need no migration; no field while it is on.
+   */
+  prayerOff?: true;
 };
 
 /** The current profile shape. */
@@ -568,7 +574,9 @@ export type ProfileEdit =
   /** The prayer settings, whole (step 69e1, prayer.ts); `null` takes them out. Settings that read as none, or the stored ones again, write nothing. */
   | { kind: 'prayer'; prayer: PrayerDoc | null }
   /** The Hijri date's settings, whole (step 69f2, hijri.ts); the defaults take the field out. The stored ones again write nothing. */
-  | { kind: 'hijri'; hijri: HijriDoc };
+  | { kind: 'hijri'; hijri: HijriDoc }
+  /** The prayer feature switched off or on (step 69h, prayer.ts); on takes the field out. The stored state again writes nothing. */
+  | { kind: 'prayerOff'; off: boolean };
 
 const USER_GUIDE = 'u~';
 
@@ -904,6 +912,14 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit): ProfileDoc
     const next: ProfileDoc = { ...doc };
     if (hijri !== null) next.hijri = hijri;
     else delete next.hijri;
+    return next;
+  }
+  if (edit.kind === 'prayerOff') {
+    const off = applyPrayerOff(doc, edit.off === true);
+    if (off === undefined) return null;
+    const next: ProfileDoc = { ...doc };
+    if (off !== null) next.prayerOff = off;
+    else delete next.prayerOff;
     return next;
   }
   if (edit.kind === 'cleanNames') {

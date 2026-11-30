@@ -42,7 +42,8 @@ function fastTimes(doc: PrayerDoc, day: CivilDay, adjust: HijriAdjust): { fajr: 
  * (none chosen, not Ramadan, no times).
  */
 export function ramadanCountdown(doc: PrayerDoc | null, now: number, adjust: HijriAdjust): RamadanCountdown | null {
-  if (doc === null) return null;
+  // (Step 69h: the countdown switched off on the prayer page.)
+  if (doc === null || doc.countdown === false) return null;
   const day = civilDay(now);
   const d = new Date(now);
   const next = civilDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12).getTime());

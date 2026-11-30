@@ -45,9 +45,9 @@ const FIRST = Date.UTC(2027, 1, 8, 14 - RIYADH_HOURS);
 /** 14:00 in Riyadh on 9 December 2026 (29 Jumada al-Akhirah 1448). */
 const LONGEST = Date.UTC(2026, 11, 9, 14 - RIYADH_HOURS);
 /** The prayer page's rows: Isha's, the Hijri date's and its adjust's. */
-const ISHA_ROW = 9;
-const HIJRI_ROW = 10;
-const ADJUST_ROW = 11;
+const ISHA_ROW = 10;
+const HIJRI_ROW = 11;
+const ADJUST_ROW = 12;
 
 test.use({ timezoneId: 'Asia/Riyadh' });
 
@@ -149,7 +149,7 @@ for (const { locale, tag } of [
     const openPrayer = async (): Promise<void> => {
       await openSettings(remote, next);
       await toSettingsRow(remote, 'prayer');
-      await remote.go('OK', 'prayer-times/rows/0');
+      await remote.go('OK', 'prayer-times/rows/1');
     };
     /** Back from the prayer page to the live list's channels. */
     const toLive = async (): Promise<void> => {
@@ -158,19 +158,19 @@ for (const { locale, tag } of [
       await moved('DOWN', /^live\/channels\//);
     };
 
-    await test.step('15 Ramadan with no city: the page\'s three rows; "Hijri date" on; the adjust both ways; the profile', async () => {
+    await test.step('15 Ramadan with no city: the page\'s four rows; "Hijri date" on; the adjust both ways; the profile', async () => {
       await startAt(FAST, {}, quiet);
       await openPrayer();
-      await expect(root).toHaveAttribute('data-count', '3');
+      await expect(root).toHaveAttribute('data-count', '4');
       const date = page.getByTestId('prayer-hijri');
       await expect(date).toHaveAttribute('data-value', 'off');
       expect(await textOf(date)).toBe(`${words['prayer.hijri']}${words['prayer.hijri.off']}${hijriHint(dateText(9, 15))}`);
       expect(await textOf(page.getByTestId('prayer-hijriAdjust'))).toBe(`${words['prayer.hijriAdjust']}${words['prayer.method.ummAlQura']}${words['prayer.hijriAdjustHint']}`);
-      await remote.go('DOWN', `prayer-times/rows/1`);
+      await remote.go('DOWN', `prayer-times/rows/2`);
       await remote.press('OK');
       await expect(date).toHaveAttribute('data-value', 'on');
       expect(await textOf(page.getByTestId('prayer-hijri-value'))).toBe(words['prayer.hijri.on']);
-      await remote.go('DOWN', `prayer-times/rows/2`);
+      await remote.go('DOWN', `prayer-times/rows/3`);
       const adjust = page.getByTestId('prayer-hijriAdjust');
       await remote.press(next);
       await expect(adjust).toHaveAttribute('data-value', '1');
@@ -213,8 +213,8 @@ for (const { locale, tag } of [
       expect(await textOf(header)).toBe(dateText(8, 30));
       await expect(page.getByTestId('live-countdown')).toHaveCount(0);
       await openPrayer();
-      await expect(root).toHaveAttribute('data-count', '12');
-      for (let i = 1; i <= ISHA_ROW; i += 1) await remote.go('DOWN', `prayer-times/rows/${i}`);
+      await expect(root).toHaveAttribute('data-count', '15');
+      for (let i = 2; i <= ISHA_ROW; i += 1) await remote.go('DOWN', `prayer-times/rows/${i}`);
       const out = firstDay(false);
       const fast = firstDay(true);
       expect(fast.isha - out.isha).toBe(30 * MINUTE);

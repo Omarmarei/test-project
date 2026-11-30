@@ -1,12 +1,13 @@
 import type { AsrSchool, HighLatitudeRule, HijriAdjust, HijriDate, Prayer, PrayerMethod, PrayerTimes } from '@lablo/core';
 import type { HijriDoc, PrayerAlert, PrayerDoc } from '@lablo/data/client';
 import { PRAYER_ALERT_DEFAULT } from '@lablo/data/client';
+import type { ComponentChildren } from 'preact';
 import type { FocusBinding, ItemBinding, Screen } from '@lablo/ui';
-import { useZone } from '@lablo/ui';
+import { Button, Dialog, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../i18n';
 import { hijriText } from '../prayer/hijri-date';
 import type { PrayerAlertChoice, PrayerPage, PrayerPageRow, PrayerTimeRow } from './prayer-page';
-import { isPrayer } from './prayer-page';
+import { REMOVE_NO, REMOVE_YES, isPrayer } from './prayer-page';
 import { settingsWindow } from './settings-window';
 
 /**
@@ -20,6 +21,11 @@ import { settingsWindow } from './settings-window';
  * pause or a mute, "For" (not on Sunrise). The Hijri date's two rows (step 69f2) end the page, and
  * show before a city is chosen too: "Hijri date" On or Off with today's date on its line (the adjust
  * applied), and its adjust.
+ *
+ * Step 69h: the prayer feature's switch first ("Prayer times" On or Off, its line saying what Off
+ * does, or that nothing shows), alone while off; with a city, "Ramadan countdown" On or Off and
+ * "Remove the city" (drawn as the city's row: a name and a line, no value) end the page. The
+ * removal's question is drawn over the page ("Remove" as the danger button, then "Cancel").
  */
 
 const METHOD_TEXT: Readonly<Record<PrayerMethod, MessageKey>> = {
@@ -88,11 +94,21 @@ function alertLine(i18n: AppI18n, alert: PrayerAlert): string {
 }
 
 /**
- * A row's name, its value (`null`: the city's row, which has none) and its line; the Hijri date's
- * rows (step 69f2) from `hijri` and today's date `date`, with or without a city.
+ * A row's name, its value (`null`: the city's row and the removal, which have none) and its line;
+ * the Hijri date's rows (step 69f2) from `hijri` and today's date `date`, with or without a city;
+ * the switch (step 69h) from `enabled`.
  */
-export function prayerRowText(i18n: AppI18n, row: PrayerPageRow, doc: PrayerDoc | null, times: PrayerTimes | null, hijri: HijriDoc, date: HijriDate | null): { name: string; value: string | null; hint: string } {
+export function prayerRowText(
+  i18n: AppI18n,
+  row: PrayerPageRow,
+  doc: PrayerDoc | null,
+  times: PrayerTimes | null,
+  hijri: HijriDoc,
+  date: HijriDate | null,
+  enabled = true,
+): { name: string; value: string | null; hint: string } {
   const { t } = i18n;
+  if (row === 'enabled') return { name: t('prayer.enabled'), value: t(enabled ? 'prayer.enabled.on' : 'prayer.enabled.off'), hint: t(enabled ? 'prayer.enabledHint.on' : 'prayer.enabledHint.off') };
   if (row === 'hijri') return { name: t('prayer.hijri'), value: t(hijri.show === true ? 'prayer.hijri.on' : 'prayer.hijri.off'), hint: t('prayer.hijriHint', { date: date === null ? NO_TIME : hijriText(i18n, date) }) };
   if (row === 'hijriAdjust') return { name: t('prayer.hijriAdjust'), value: t(ADJUST_TEXT[hijri.adjust ?? 0]), hint: t('prayer.hijriAdjustHint') };
   if (row === 'city') {
@@ -103,6 +119,8 @@ export function prayerRowText(i18n: AppI18n, row: PrayerPageRow, doc: PrayerDoc 
   if (row === 'method') return { name: t('prayer.method'), value: t(METHOD_TEXT[doc.method]), hint: t('prayer.methodHint') };
   if (row === 'school') return { name: t('prayer.school'), value: t(SCHOOL_TEXT[doc.asr ?? 'shafii']), hint: t('prayer.schoolHint') };
   if (row === 'far') return { name: t('prayer.far'), value: t(FAR_TEXT[doc.highLatitude ?? 'middle']), hint: t('prayer.farHint') };
+  if (row === 'countdown') return { name: t('prayer.countdown'), value: t(doc.countdown === false ? 'prayer.countdown.off' : 'prayer.countdown.on'), hint: t('prayer.countdownHint') };
+  if (row === 'remove') return { name: t('prayer.remove'), value: null, hint: t('prayer.removeHint') };
   const moved = movedText(i18n, doc.adjust?.[row] ?? 0);
   const alert = row === 'sunrise' ? undefined : doc.alerts?.[row];
   return { name: t(PRAYER_TEXT[row]), value: timeText(i18n, times === null ? null : times[row]), hint: alert === undefined ? moved : `${moved}${ALERT_JOIN}${alertLine(i18n, alert)}` };
@@ -110,9 +128,11 @@ export function prayerRowText(i18n: AppI18n, row: PrayerPageRow, doc: PrayerDoc 
 
 /**
  * A row's value as stored (`data-value`): the method, `shafii` or `hanafi`, the rule, a prayer's
- * minutes; the city's id; the Hijri date `on` or `off`, its adjust (step 69f2).
+ * minutes; the city's id; the Hijri date `on` or `off`, its adjust (step 69f2); the switch and the
+ * countdown `on` or `off`, nothing for the removal (step 69h).
  */
-function rawValue(row: PrayerPageRow, doc: PrayerDoc | null, hijri: HijriDoc): string {
+function rawValue(row: PrayerPageRow, doc: PrayerDoc | null, hijri: HijriDoc, enabled: boolean): string {
+  if (row === 'enabled') return enabled ? 'on' : 'off';
   if (row === 'hijri') return hijri.show === true ? 'on' : 'off';
   if (row === 'hijriAdjust') return String(hijri.adjust ?? 0);
   if (doc === null) return '';
@@ -120,16 +140,19 @@ function rawValue(row: PrayerPageRow, doc: PrayerDoc | null, hijri: HijriDoc): s
   if (row === 'method') return doc.method;
   if (row === 'school') return doc.asr ?? 'shafii';
   if (row === 'far') return doc.highLatitude ?? 'middle';
+  if (row === 'countdown') return doc.countdown === false ? 'off' : 'on';
+  if (row === 'remove') return '';
   return String(doc.adjust?.[row] ?? 0);
 }
 
 /** One row (called, not a component, so VNode tests see it). */
-function prayerRow(i18n: AppI18n, row: PrayerPageRow, doc: PrayerDoc | null, times: PrayerTimes | null, hijri: HijriDoc, date: HijriDate | null, binding: ItemBinding) {
-  const text = prayerRowText(i18n, row, doc, times, hijri, date);
+function prayerRow(i18n: AppI18n, row: PrayerPageRow, doc: PrayerDoc | null, times: PrayerTimes | null, hijri: HijriDoc, date: HijriDate | null, enabled: boolean, binding: ItemBinding) {
+  const text = prayerRowText(i18n, row, doc, times, hijri, date, enabled);
+  const raw = rawValue(row, doc, hijri, enabled);
   const time = !isPrayer(row) || times === null ? undefined : shownTime(times[row]);
   if (text.value === null) {
     return (
-      <div key={row} class={rowClass('settings__row', binding)} role="menuitem" data-testid={`prayer-${row}`} data-state={binding.state} data-value={rawValue(row, doc, hijri)} onMouseMove={binding.onHover} onClick={binding.onPress}>
+      <div key={row} class={rowClass('settings__row', binding)} role="menuitem" data-testid={`prayer-${row}`} data-state={binding.state} data-value={raw} onMouseMove={binding.onHover} onClick={binding.onPress}>
         <span class="settings__name">{text.name}</span>
         <span class="settings__hint">{text.hint}</span>
       </div>
@@ -142,7 +165,7 @@ function prayerRow(i18n: AppI18n, row: PrayerPageRow, doc: PrayerDoc | null, tim
       role="menuitem"
       data-testid={`prayer-${row}`}
       data-state={binding.state}
-      data-value={rawValue(row, doc, hijri)}
+      data-value={raw}
       data-time={time}
       onMouseMove={binding.onHover}
       onClick={binding.onPress}
@@ -158,10 +181,25 @@ function prayerRow(i18n: AppI18n, row: PrayerPageRow, doc: PrayerDoc | null, tim
   );
 }
 
-/** The page as drawn, hook-free: the rows in its window from `top`. */
-export function PrayerTimesView({ i18n, page, item, top = 0, at }: { i18n: AppI18n; page: PrayerPage; item: (index: number) => ItemBinding; top?: number; at?: number }) {
+/** The page as drawn, hook-free: the rows in its window from `top`; the removal's question over it (step 69h). */
+export function PrayerTimesView({
+  i18n,
+  page,
+  item,
+  top = 0,
+  at,
+  dialog = null,
+}: {
+  i18n: AppI18n;
+  page: PrayerPage;
+  item: (index: number) => ItemBinding;
+  top?: number;
+  at?: number;
+  dialog?: ComponentChildren;
+}) {
   const { t } = i18n;
   const doc = page.settings.value;
+  const enabled = page.enabled.value;
   const rows = page.rows.value;
   const times = page.times.value;
   const hijri = page.hijri.value;
@@ -173,10 +211,27 @@ export function PrayerTimesView({ i18n, page, item, top = 0, at }: { i18n: AppI1
         <h1 class="settings__title">{t('settings.prayer')}</h1>
       </header>
       <div class="settings__items" role="menu" data-top={from} data-count={rows.length} style={{ '--settings-row': `${height}px` }}>
-        {rows.slice(from, to).map((row, n) => prayerRow(i18n, row, doc, times, hijri, date, item(from + n)))}
+        {rows.slice(from, to).map((row, n) => prayerRow(i18n, row, doc, times, hijri, date, enabled, item(from + n)))}
       </div>
+      {dialog}
     </div>
   );
+}
+
+/** "Remove the city"'s question as drawn, hook-free (step 69h): "Remove" first, then "Cancel" (focused first). */
+export function PrayerRemoveView({ i18n, item }: { i18n: AppI18n; item: (index: number) => ItemBinding }) {
+  const { t } = i18n;
+  return (
+    <Dialog title={t('prayer.removeTitle')} message={t('prayer.removeBody')} testId="prayer-remove-ask">
+      <Button label={t('prayer.removeYes')} variant="danger" {...item(REMOVE_YES)} testId="prayer-remove-yes" />
+      <Button label={t('action.cancel')} {...item(REMOVE_NO)} testId="prayer-remove-no" />
+    </Dialog>
+  );
+}
+
+function PrayerRemove({ i18n, binding }: { i18n: AppI18n; binding: FocusBinding }) {
+  const zone = useZone(binding, binding.nav.top, 'actions');
+  return <PrayerRemoveView i18n={i18n} item={(index) => zone.item(index)} />;
 }
 
 /** "Move the time"'s value: not moved, or how far. */
@@ -235,16 +290,20 @@ export function PrayerTimeView({ i18n, page, item }: { i18n: AppI18n; page: Pray
   );
 }
 
-/** The page on its own screen (the picker's loading screen and the picker go over it). */
-export function PrayerTimesPage({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBinding; page: PrayerPage }) {
+/**
+ * The page on its own screen (the picker's loading screen and the picker go over it); `asking`:
+ * the removal's question is on top (step 69h).
+ */
+export function PrayerTimesPage({ i18n, binding, page, asking = false }: { i18n: AppI18n; binding: FocusBinding; page: PrayerPage; asking?: boolean }) {
   const screen = page.screen.value;
   if (screen === null) return null;
-  return <PrayerRows i18n={i18n} binding={binding} screen={screen} page={page} />;
+  return <PrayerRows i18n={i18n} binding={binding} screen={screen} page={page} asking={asking} />;
 }
 
-function PrayerRows({ i18n, binding, screen, page }: { i18n: AppI18n; binding: FocusBinding; screen: Screen; page: PrayerPage }) {
+function PrayerRows({ i18n, binding, screen, page, asking }: { i18n: AppI18n; binding: FocusBinding; screen: Screen; page: PrayerPage; asking: boolean }) {
   const zone = useZone(binding, screen, 'rows');
-  return <PrayerTimesView i18n={i18n} page={page} item={(i) => zone.item(i)} top={zone.position.top} at={zone.position.index} />;
+  const dialog = asking ? <PrayerRemove i18n={i18n} binding={binding} /> : null;
+  return <PrayerTimesView i18n={i18n} page={page} item={(i) => zone.item(i)} top={zone.position.top} at={zone.position.index} dialog={dialog} />;
 }
 
 export function PrayerTimePage({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBinding; page: PrayerPage }) {

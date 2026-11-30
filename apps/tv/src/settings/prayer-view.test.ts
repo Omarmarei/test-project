@@ -6,8 +6,9 @@ import type { ItemBinding } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
 import type { PrayerPage, PrayerPageRow } from './prayer-page';
-import { NO_CITY_ROWS, PRAYER_ROWS, prayerTimeRows } from './prayer-page';
-import { NO_TIME, PrayerTimeView, PrayerTimesView, prayerRowText, shownTime, timeText } from './PrayerPage';
+import { NO_CITY_ROWS, OFF_ROWS, PRAYER_ROWS, prayerTimeRows } from './prayer-page';
+import { NO_TIME, PrayerRemoveView, PrayerTimeView, PrayerTimesView, prayerRowText, shownTime, timeText } from './PrayerPage';
+import { Button, Dialog } from '@lablo/ui';
 
 /**
  * Settings › "Prayer times" as drawn (RELAY step 69e1): the city's row as the picker showed it in
@@ -54,12 +55,13 @@ const COMPUTED: PrayerTimes = { ...TIMES, isha: at(18, 52) };
 /** 20 Jumada al-Akhirah 1448: the table's date of 30 November 2026. */
 const TODAY: HijriDate = { year: 1448, month: 6, day: 20 };
 
-function page(doc: PrayerDoc | null, times: PrayerTimes | null = TIMES, prayer: Prayer | null = null, hijri: HijriDoc = {}, hijriDate: HijriDate | null = TODAY): PrayerPage {
+function page(doc: PrayerDoc | null, times: PrayerTimes | null = TIMES, prayer: Prayer | null = null, hijri: HijriDoc = {}, hijriDate: HijriDate | null = TODAY, enabled = true): PrayerPage {
   return {
     settings: signal(doc),
     hijri: signal(hijri),
+    enabled: signal(enabled),
     hijriDate: signal(hijriDate),
-    rows: signal(doc === null ? NO_CITY_ROWS : PRAYER_ROWS),
+    rows: signal(!enabled ? OFF_ROWS : doc === null ? NO_CITY_ROWS : PRAYER_ROWS),
     day: signal({ year: 2026, month: 11, day: 30 }),
     times: signal(times),
     computed: signal(times === null ? null : COMPUTED),
@@ -163,7 +165,7 @@ describe('prayerRowText (RELAY step 69e1)', () => {
 describe('PrayerTimesView', () => {
   it('draws the city’s row and the Hijri date’s two while no city is chosen, the city’s with no value', () => {
     const view = PrayerTimesView({ i18n: en, page: page(null, null), item: () => idle });
-    expect(propsOf(byTestId(view, 'prayer-times')[0])['data-count']).toBe(3);
+    expect(propsOf(byTestId(view, 'prayer-times')[0])['data-count']).toBe(4);
     expect(propsOf(byTestId(view, 'prayer-hijri')[0])).toMatchObject({ 'data-value': 'off', class: 'settings__row settings__switch' });
     expect(propsOf(byTestId(view, 'prayer-hijri')[0])['data-time']).toBeUndefined();
     expect(textOf(byTestId(view, 'prayer-hijri-value')[0])).toBe('Off');
@@ -176,8 +178,8 @@ describe('PrayerTimesView', () => {
   });
 
   it('draws the rows in view, each with its value and the time in `data-time`, rounded', () => {
-    const view = PrayerTimesView({ i18n: en, page: page({ ...MAKKAH, adjust: { fajr: 2 } }), item: (i) => (i === 1 ? focused : idle) });
-    expect(propsOf(byTestId(view, 'prayer-times')[0])['data-count']).toBe(12);
+    const view = PrayerTimesView({ i18n: en, page: page({ ...MAKKAH, adjust: { fajr: 2 } }), item: (i) => (i === 2 ? focused : idle) });
+    expect(propsOf(byTestId(view, 'prayer-times')[0])['data-count']).toBe(15);
     expect(propsOf(byTestId(view, 'prayer-city')[0])['data-value']).toBe('104515');
     expect(propsOf(byTestId(view, 'prayer-method')[0])).toMatchObject({ 'data-value': 'ummAlQura', 'data-state': 'focused', class: 'settings__row settings__switch is-focused' });
     expect(textOf(byTestId(view, 'prayer-method-value')[0])).toBe('Umm al-Qura');
@@ -191,7 +193,7 @@ describe('PrayerTimesView', () => {
   });
 
   it('draws the rows from the window’s top', () => {
-    const view = PrayerTimesView({ i18n: ar, page: page({ ...MAKKAH, asr: 'hanafi', highLatitude: 'seventh' }), item: () => idle, top: 3, at: 9 });
+    const view = PrayerTimesView({ i18n: ar, page: page({ ...MAKKAH, asr: 'hanafi', highLatitude: 'seventh' }), item: () => idle, top: 4, at: 10 });
     expect(byTestId(view, 'prayer-city')).toEqual([]);
     expect(propsOf(byTestId(view, 'prayer-far')[0])['data-value']).toBe('seventh');
     const fromTop = PrayerTimesView({ i18n: ar, page: page({ ...MAKKAH, asr: 'hanafi' }), item: () => idle });
@@ -200,7 +202,7 @@ describe('PrayerTimesView', () => {
   });
 
   it('draws the Hijri date’s rows at the page’s end (step 69f2), with their stored values', () => {
-    const view = PrayerTimesView({ i18n: ar, page: page(MAKKAH, TIMES, null, { show: true, adjust: -1 }, { year: 1448, month: 9, day: 14 }), item: () => idle, top: 5, at: 11 });
+    const view = PrayerTimesView({ i18n: ar, page: page(MAKKAH, TIMES, null, { show: true, adjust: -1 }, { year: 1448, month: 9, day: 14 }), item: () => idle, top: 6, at: 12 });
     expect(propsOf(byTestId(view, 'prayer-hijri')[0])['data-value']).toBe('on');
     expect(textOf(byTestId(view, 'prayer-hijri')[0])).toContain('14 رمضان 1448');
     expect(propsOf(byTestId(view, 'prayer-hijriAdjust')[0])['data-value']).toBe('-1');
@@ -209,7 +211,7 @@ describe('PrayerTimesView', () => {
   });
 
   it('draws no time while the maths give none', () => {
-    const view = PrayerTimesView({ i18n: en, page: page(MAKKAH, null), item: () => idle, top: 3, at: 9 });
+    const view = PrayerTimesView({ i18n: en, page: page(MAKKAH, null), item: () => idle, top: 4, at: 10 });
     expect(textOf(byTestId(view, 'prayer-isha-value')[0])).toBe(NO_TIME);
     expect(propsOf(byTestId(view, 'prayer-isha')[0])['data-time']).toBeUndefined();
   });
@@ -277,5 +279,69 @@ describe('PrayerTimeView', () => {
   it('draws nothing without settings or a prayer', () => {
     expect(PrayerTimeView({ i18n: en, page: page(null, null, 'fajr'), item: () => idle })).toBeNull();
     expect(PrayerTimeView({ i18n: en, page: page(MAKKAH, TIMES, null), item: () => idle })).toBeNull();
+  });
+});
+
+describe('the switch, the countdown and the removal as drawn (RELAY step 69h)', () => {
+  const text = (i18n: typeof en, row: PrayerPageRow, doc: PrayerDoc | null, enabled = true) => prayerRowText(i18n, row, doc, TIMES, {}, TODAY, enabled);
+
+  it('names the switch with its state and what Off does, in English and Arabic', () => {
+    expect(text(en, 'enabled', MAKKAH)).toEqual({ name: 'Prayer times', value: 'On', hint: 'Off hides the times, alerts, Hijri date and Ramadan countdown' });
+    expect(text(en, 'enabled', null, false)).toEqual({ name: 'Prayer times', value: 'Off', hint: 'Nothing about prayer shows. Your settings are kept' });
+    expect(text(ar, 'enabled', null)).toEqual({ name: 'مواقيت الصلاة', value: 'مفعّلة', hint: 'عند الإيقاف تختفي المواقيت والتنبيهات والتاريخ الهجري والعد التنازلي' });
+    expect(text(ar, 'enabled', MAKKAH, false)).toEqual({ name: 'مواقيت الصلاة', value: 'متوقفة', hint: 'لا يظهر شيء من ميزات الصلاة. تبقى إعداداتك محفوظة' });
+  });
+
+  it('names the countdown’s row with its state, and the removal with no value', () => {
+    expect(text(en, 'countdown', MAKKAH)).toEqual({ name: 'Ramadan countdown', value: 'On', hint: 'Iftar and Suhoor beside the clock in Ramadan' });
+    expect(text(en, 'countdown', { ...MAKKAH, countdown: false }).value).toBe('Off');
+    expect(text(ar, 'countdown', MAKKAH)).toEqual({ name: 'العد التنازلي لرمضان', value: 'مفعّل', hint: 'موعد الإفطار والإمساك بجانب الساعة في رمضان' });
+    expect(text(ar, 'countdown', { ...MAKKAH, countdown: false }).value).toBe('متوقف');
+    expect(text(en, 'remove', MAKKAH)).toEqual({ name: 'Remove the city', value: null, hint: 'Prayer times stop until you choose a city again' });
+    expect(text(ar, 'remove', MAKKAH)).toEqual({ name: 'إزالة المدينة', value: null, hint: 'تتوقف مواقيت الصلاة حتى تختار مدينة من جديد' });
+  });
+
+  it('draws the switch alone while off, with its stored state', () => {
+    const view = PrayerTimesView({ i18n: en, page: page(MAKKAH, TIMES, null, { show: true }, TODAY, false), item: () => focused });
+    expect(propsOf(byTestId(view, 'prayer-times')[0])['data-count']).toBe(1);
+    expect(propsOf(byTestId(view, 'prayer-enabled')[0])).toMatchObject({ 'data-value': 'off', class: 'settings__row settings__switch is-focused' });
+    expect(textOf(byTestId(view, 'prayer-enabled-value')[0])).toBe('Off');
+    expect(byTestId(view, 'prayer-city')).toEqual([]);
+    expect(byTestId(view, 'prayer-hijri')).toEqual([]);
+  });
+
+  it('draws the switch first while on, then the city; the countdown and the removal end the page', () => {
+    const top = PrayerTimesView({ i18n: en, page: page(MAKKAH), item: () => idle });
+    expect(propsOf(byTestId(top, 'prayer-enabled')[0])['data-value']).toBe('on');
+    expect(propsOf(byTestId(top, 'prayer-city')[0])['data-value']).toBe('104515');
+    const end = PrayerTimesView({ i18n: ar, page: page({ ...MAKKAH, countdown: false }), item: () => idle, top: 8, at: 14 });
+    expect(propsOf(byTestId(end, 'prayer-countdown')[0])['data-value']).toBe('off');
+    expect(textOf(byTestId(end, 'prayer-countdown-value')[0])).toBe('متوقف');
+    const remove = byTestId(end, 'prayer-remove')[0];
+    expect(propsOf(remove)['data-value']).toBe('');
+    expect(textOf(remove)).toBe('إزالة المدينةتتوقف مواقيت الصلاة حتى تختار مدينة من جديد');
+    expect(byTestId(end, 'prayer-remove-value')).toEqual([]);
+    const on = PrayerTimesView({ i18n: en, page: page(MAKKAH), item: () => idle, top: 8, at: 13 });
+    expect(propsOf(byTestId(on, 'prayer-countdown')[0])['data-value']).toBe('on');
+  });
+
+  it('draws the question: "Remove" as the danger button, then "Cancel"', () => {
+    const asked = PrayerRemoveView({ i18n: en, item: (i) => (i === 1 ? focused : idle) });
+    expect(asked.type).toBe(Dialog);
+    expect(asked.props as Props).toMatchObject({ title: 'Remove the city?', message: 'Its prayer times, the minutes you moved and the alerts go with it. The Hijri date stays.', testId: 'prayer-remove-ask' });
+    const buttons = (dialog: VNode) => walk(dialog).filter((v) => v.type === Button).map((b) => [(b.props as Props)['label'], (b.props as Props)['variant'], (b.props as Props)['testId'], (b.props as Props)['state']]);
+    expect(buttons(asked)).toEqual([
+      ['Remove', 'danger', 'prayer-remove-yes', 'idle'],
+      ['Cancel', undefined, 'prayer-remove-no', 'focused'],
+    ]);
+    const arAsked = PrayerRemoveView({ i18n: ar, item: () => idle });
+    expect(arAsked.props as Props).toMatchObject({ title: 'إزالة المدينة؟', message: 'تُحذف معها مواقيت الصلاة والدقائق التي عدّلتها والتنبيهات. يبقى التاريخ الهجري.' });
+    expect(buttons(arAsked).map((b) => b[0])).toEqual(['إزالة', 'إلغاء']);
+  });
+
+  it('draws the question over the page when given', () => {
+    const dialog = PrayerRemoveView({ i18n: en, item: () => idle });
+    const root = PrayerTimesView({ i18n: en, page: page(MAKKAH), item: () => idle, dialog });
+    expect(walk(root)).toContain(dialog);
   });
 });
