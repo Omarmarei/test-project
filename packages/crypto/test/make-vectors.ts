@@ -134,6 +134,31 @@ export function makeVectors(): CryptoVectors {
   const [tokenA, tokenD] = licenceToken as [CryptoVectors['licenceToken'][number], CryptoVectors['licenceToken'][number]];
   const sigA = Buffer.from(tokenA.sig, 'base64url');
 
+  // The household (ADR-016 §B): two Lablo codes, each with a seat label sealed; then the link.
+  const household = [
+    { code: '3J98T1W45HQZ6K0R2VXN8M7CPD', label: 'Living room', nonce: patternBytes(24, 91) },
+    { code: '0123456789ABCDEFGHJKMNPQRS', label: 'غرفة النوم', nonce: patternBytes(24, 92) },
+  ].map((h) => {
+    const key = scrypt(text(h.code), text('lablo.household.v1'), 32768, 8, 1, 32);
+    const auth = hmac(key, text('auth'));
+    const labelKey = hkdf(key, new Uint8Array(0), text('label'), 32);
+    return {
+      code: h.code,
+      key: hex(key),
+      householdId: b64url(hmac(key, text('household'))),
+      auth: b64url(auth),
+      authHash: b64url(sha256(auth)),
+      labelKey: hex(labelKey),
+      label: h.label,
+      labelNonce: hex(h.nonce),
+      sealedLabel: { nonce: b64url(h.nonce), ct: b64url(nacl.secretbox(text(h.label), h.nonce, labelKey)) },
+    };
+  });
+  const linkTvSecretKey = patternBytes(32, 93);
+  const linkSenderSecretKey = patternBytes(32, 94);
+  const linkNonce = patternBytes(24, 95);
+  const linkCode = household[0]!.code;
+
   const zero = new Uint8Array(24);
   const allFf = new Uint8Array(24).fill(0xff);
 
@@ -247,6 +272,20 @@ export function makeVectors(): CryptoVectors {
       { doc: tokenA.doc, sig: `${tokenA.sig}==`, tokenKeys: [tokenA.publicKey], valid: false },
       { doc: tokenA.doc, sig: tokenA.sig, tokenKeys: [b64url(new Uint8Array(Buffer.from(tokenA.publicKey, 'base64url').subarray(0, 31))), tokenA.publicKey], valid: true },
       { doc: tokenA.doc, sig: tokenA.sig, tokenKeys: [], valid: false },
+    ],
+    household,
+    householdLink: [
+      {
+        code: linkCode,
+        tvSecretKey: hex(linkTvSecretKey),
+        senderSecretKey: hex(linkSenderSecretKey),
+        nonce: hex(linkNonce),
+        sealed: {
+          phonePk: b64url(publicKeyOf(X25519_PKCS8, linkSenderSecretKey)),
+          nonce: b64url(linkNonce),
+          ct: b64url(nacl.box(text(linkCode), linkNonce, publicKeyOf(X25519_PKCS8, linkTvSecretKey), linkSenderSecretKey)),
+        },
+      },
     ],
   };
 }

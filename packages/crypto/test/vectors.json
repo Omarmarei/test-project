@@ -511,5 +511,48 @@
       "tokenKeys": [],
       "valid": false
     }
+  ],
+  "household": [
+    {
+      "code": "3J98T1W45HQZ6K0R2VXN8M7CPD",
+      "key": "a4cfbe9f6f0a4f6b584e6d4577df385d07c91beb4756ee656495634fa25c781f",
+      "householdId": "W799Q6zMUvj9oxiqIMj4bduSMBZrLb4Z3F1Ht-NDvBM",
+      "auth": "1vC2CpPAwvWqRjB-6qsIzjfI9Ue-MwxZ8iuPObLeuio",
+      "authHash": "qv5V8UAAClYAH5fIMogGvbRG8E5rC0uC0YHOHCnjtN8",
+      "labelKey": "f63a3956e06d06184a9814a2258984fd5c6f97c0a4804fd60d913ed8baa69d9a",
+      "label": "Living room",
+      "labelNonce": "5b7a99b8d7f61534537291b0cfee0d2c4b6a89a8c7e60524",
+      "sealedLabel": {
+        "nonce": "W3qZuNf2FTRTcpGwz-4NLEtqiajH5gUk",
+        "ct": "gzKn9EqOPR4y1Dke6Jy-efQlQXqkJriP1wHd"
+      }
+    },
+    {
+      "code": "0123456789ABCDEFGHJKMNPQRS",
+      "key": "5de6af824a0213d16103c30d97ff0a008b758871000af342b0724ff0bf34cf5a",
+      "householdId": "xq84xXBBKOxaWydsoXSmxhIsMVTkjW91XXmzQSzKpyk",
+      "auth": "2cdGS3MjLl-Id2L-g_GyA6JxRvHN9a99E234LTxVxoA",
+      "authHash": "Kppa0pksWufiUeWmy-hoVgt-76dJYNP4VNosZoKRf3E",
+      "labelKey": "b6c5ddc640796e8400c378862089221a255c36e71bd2dac3cfb0be5d14509d57",
+      "label": "\u063a\u0631\u0641\u0629 \u0627\u0644\u0646\u0648\u0645",
+      "labelNonce": "5c7b9ab9d8f71635547392b1d0ef0e2d4c6b8aa9c8e70625",
+      "sealedLabel": {
+        "nonce": "XHuaudj3FjVUc5Kx0O8OLUxriqnI5wYl",
+        "ct": "Pd9H9Pi2D6xQR-NGj13Su-JjtZ3bHrCS2LMx1bMhn92Zbpk"
+      }
+    }
+  ],
+  "householdLink": [
+    {
+      "code": "3J98T1W45HQZ6K0R2VXN8M7CPD",
+      "tvSecretKey": "5d7c9bbad9f81736557493b2d1f00f2e4d6c8baac9e80726456483a2c1e0ff1e",
+      "senderSecretKey": "5e7d9cbbdaf91837567594b3d2f1102f4e6d8cabcae90827466584a3c2e1001f",
+      "nonce": "5f7e9dbcdbfa1938577695b4d3f211304f6e8daccbea0928",
+      "sealed": {
+        "phonePk": "FjbmouBoevq4hpdEn-xXJNU8CGwPhm7dWA3QkJPsVRA",
+        "nonce": "X36dvNv6GThXdpW00_IRME9ujazL6gko",
+        "ct": "ProDXnZD4KaCPhNjCffUfT_JZG4tbe_fm2CQCjiprZ8zqwsCVhv2nhP0"
+      }
+    }
   ]
 }

@@ -1803,6 +1803,37 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - The household key from a random code (the backup code's format, scrypt), `householdId`, the seat token and the sealed `link` envelope.
     - Test vectors.
     - **Done when:** standard done.
+    - **Refined in leg 216 (before building):**
+      - **What the code gave:**
+        - `backup-code.ts`: `backupCodeText` (16 bytes to 26 Crockford characters) and `readBackupCode` (what a person typed, read as the canonical code, or null).
+        - `pairing.ts`: `sealPairPayload` and `openPairPayload` (an ephemeral sender's `box` to the TV's pairing key, `{phonePk, nonce, ct}`): the `link` purpose can carry its payload with them, unchanged.
+        - `backup.ts`'s pattern: HMACs for the server's values, HKDF for keys, `secretbox` with a 24-byte nonce for envelopes.
+        - protocol: `householdFields` (`householdId`, `auth`: bytes32) and `sealedLabelSchema` (`nonce24`, a `ct` of 16 to 176 bytes) from 70a. `PAIR_PURPOSES` is `add` and `check`; 73b adds `link`.
+        - data decodes UTF-8 with `TextDecoder('utf-8', {fatal: true})` (backup-plain.ts); Chromium 68 has it.
+      - **Decisions:**
+        - **`packages/crypto/src/household.ts`, exported from the index:**
+          - `newHouseholdCode()`: 16 random bytes in the backup code's text;
+          - `deriveHouseholdKey(code)`: scrypt N=2^15, r=8, p=1 (as the backup) under one salt for every platform, `lablo.household.v1`, since a household spans brands. It takes only the canonical code, so a typed one goes through `readBackupCode` first;
+          - `householdKeys(key)`: `householdId` and `auth` (HMACs under `household` and `auth`), and `labelKey` (HKDF, info `label`);
+          - `sealSeatLabel` and `openSeatLabel`: `secretbox` of the label's UTF-8. Opening gives null for another key, a changed box, a bad nonce, or bytes that aren't UTF-8;
+          - `sealHouseholdLink` and `openHouseholdLink`: the code's text as a pairing payload.
+        - **The `link` envelope carries the code, not the key** (reversible; ADR-016 §B updated). The new TV derives the key itself and can show the code in Settings like the first TV (73a). The code and the key give the same power over the household.
+        - **The label's length is not padded.** The server sees a label's length within 16 bytes of tag; a room name's length tells it little.
+        - **The 160-byte limit stays in protocol** (`SEAT_LABEL_MAX_BYTES`). crypto seals any length, and the root test proves 160 bytes fit `sealedLabelSchema` and 161 don't.
+        - **"The seat token"** in the step's text is `auth`, as the protocol names it.
+        - **No subpath:** the household's code runs in a worker (73a), never in main.js.
+        - **The vectors:** `household` (two codes, one with an Arabic label: key, `householdId`, `auth`, `authHash`, `labelKey`, the sealed label) and `householdLink` (the first code boxed to a fixed TV key).
+        - **No UI, so no e2e or text-fit.** Nothing crosses a server yet (71b and 73 send it).
+    - **Built in leg 216** (architecture.md "Built in step 70c"; ADR-016 §B's "Built in step 70c"):
+      - `packages/crypto/src/household.ts`: `HOUSEHOLD_SALT`, `HOUSEHOLD_SCRYPT`, `newHouseholdCode`, `deriveHouseholdKey`, `householdKeys`, `sealSeatLabel`, `openSeatLabel`, `sealHouseholdLink`, `openHouseholdLink`, with the types `HouseholdKeys` and `SealedSeatLabel`, exported from the index.
+      - **The vectors:** `make-vectors.ts` computes 2 `household` and 1 `householdLink` entries with Node's crypto. `check-vectors.ts` runs them as 12 new checks (two more scrypt runs: about 0.1 s each on Chromium 68).
+      - **Tests and checks:**
+        - **Tests:** written before the module: `household.test.ts` (18), `vectors.test.ts` (12 new "catch a changed vector" cases), `test/protocol-crypto.test.ts` (3 new).
+        - **Mutation:** `artifacts/mutate70c.py`, 27 mutants written before the run, all 27 killed. One vector case was added before the run: a household key equal to its label key, which only the open check's "opened under the household key" catches.
+        - **Locally:**
+          - the full `pnpm test` (11,508 passed, 14 skipped), `pnpm lint`, `pnpm typecheck`, `build:tv`, and `e2e/crypto-vectors.spec.ts` in current Chromium;
+          - the first full run failed `test/crypto-vectors-bundle.test.ts`: its vm realm, which stands in for a Chromium 68 worker, had no `TextDecoder`, so the label and link checks answered null. The realm now gets `TextDecoder` beside `TextEncoder`, since Chromium has had it in pages and workers since 38. CI's engines job proves it on Chromium 68.
+        - **Sizes:** all unchanged (main.js 479.2 of 500 KB), since nothing in the app imports the module yet.
 - [ ] 71. **The licence server.** 4 legs.
   - **Refine first against:**
     - `apps/web/prisma/schema.prisma`;

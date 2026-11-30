@@ -35,6 +35,18 @@ export {
 export type { SignKeyPair } from './sign';
 export { signDetached, signKeyPairFromSeed, verifySignature } from './sign';
 export { blocklistHash } from './blocklist';
+export type { HouseholdKeys, SealedSeatLabel } from './household';
+export {
+  HOUSEHOLD_SALT,
+  HOUSEHOLD_SCRYPT,
+  deriveHouseholdKey,
+  householdKeys,
+  newHouseholdCode,
+  openHouseholdLink,
+  openSeatLabel,
+  sealHouseholdLink,
+  sealSeatLabel,
+} from './household';
 export type { LicenceKeys, SignedToken } from './licence';
 export { licenceKeys, signLicenceToken, verifyLicenceToken } from './licence';
 export { pinHash } from './pin';

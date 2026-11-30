@@ -41,6 +41,9 @@ describe('the crypto vectors worker bundle', () => {
     const realm = vm.createContext({
       postMessage: (message: WorkerReply) => replies.push(JSON.parse(JSON.stringify(message)) as WorkerReply),
       TextEncoder,
+      // A seat label and the household link decode UTF-8 with it (step 70c); Chromium has had
+      // TextDecoder, `fatal` included, in pages and workers since 38.
+      TextDecoder,
       // Chromium 68 has crypto.getRandomValues in pages and workers.
       crypto: { getRandomValues: (array: Uint8Array): Uint8Array => randomFillSync(array) },
       setTimeout,
