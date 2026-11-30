@@ -106,6 +106,7 @@ describe('the bundled config worker', () => {
         tunables: {},
         testStream: 'https://media.lablo.example/test/pattern.m3u8',
         speedTest: { url: 'https://media.lablo.example/test/speed-25mb.bin', bytes: 25_000_000 },
+        licence: null,
       },
       issuedAt: now - 60_000,
       expiresAt: now + 86_400_000,
