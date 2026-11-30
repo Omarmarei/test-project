@@ -62,6 +62,7 @@ import { createPlayerMemory, railRefOf } from './player/player-memory';
 import { createReminderClock } from './reminders/reminder-clock';
 import { createReminderStore } from './reminders/reminder-store';
 import { createPrayerClock } from './prayer/prayer-clock';
+import { playerActs } from './prayer/prayer-acts';
 import { createPrayerStore } from './prayer/prayer-store';
 import { createFollowReminders } from './reminders/follow-reminders';
 import { foundOf, watchReminder } from './reminders/reminder-watch';
@@ -952,6 +953,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     previewChrome: (on) => setPreviewChrome(document, on),
     // A preview left resting (step 67d2): the list says why and waits for a key.
     previewRested: (reason) => live.restPreview(reason),
+    // A prayer alert's pause ended the preview (step 69e2b): its end has the list preview its focused channel again.
+    previewAgain: () => live.previewChanged(),
     // Back from the player: the list on the channel that played (its preview on when Back kept the stream, step 67c), and the guide when the player opened from it.
     closed: (index, kept) => {
       live.focusRow(index, kept);
@@ -1042,7 +1045,13 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     lifecycle: (listener) => platform.onLifecycle(listener),
   }).start();
   // The prayer alerts (step 69e2a): a card at each alerted prayer's minute, while the app shows.
-  createPrayerClock({ settings: prayer.settings, alerts, lifecycle: (listener) => platform.onLifecycle(listener) }).start();
+  // Pause and Mute (step 69e2b): the player, its controller once made, and the TV's screen reader.
+  createPrayerClock({
+    settings: prayer.settings,
+    alerts,
+    lifecycle: (listener) => platform.onLifecycle(listener),
+    act: playerActs({ player: watching, controller: () => (watched ? watchedPlayer() : null), screenReader: () => platform.screenReader() }),
+  }).start();
   // The storage line came or went (step 39s1): the preview's box moves with the list.
   const previewed = player;
   storage.full.subscribe((full) => {

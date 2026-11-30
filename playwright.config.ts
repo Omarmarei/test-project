@@ -29,7 +29,7 @@ export default defineConfig({
   },
   projects: [
     // pairing-api.spec.ts, no-plaintext.spec.ts, backup-api.spec.ts and backup-logins.spec.ts need `next start` and its database: `pnpm e2e:web` runs them (RELAY steps 31c3, 31e, 32d1, 32d4b).
-    { name: 'chromium', testIgnore: /(throttled|lab-scale|lab-media|playback-media|player-media|pairing-api|no-plaintext|backup-api|backup-logins)\.spec\.ts$/ },
+    { name: 'chromium', testIgnore: /(throttled|lab-scale|lab-media|playback-media|player-media|prayer-media|pairing-api|no-plaintext|backup-api|backup-logins)\.spec\.ts$/ },
     // The CPU-throttled timings (RELAY steps 14b and 23d) run after every other test, one test
     // at a time (one worker: the live list's file and the grid's never overlap), so no other
     // browser competes for the CPU while they measure. Their trace keeps the actions, the console
@@ -49,9 +49,9 @@ export default defineConfig({
     ...(LAB_SCALE ? [{ name: 'lab-scale', testMatch: /lab-scale\.spec\.ts$/, fullyParallel: false }] : []),
     // S5 on the generated media (needs `pnpm mock:media`, which pnpm test:media runs first; about 2 min).
     ...(LAB_MEDIA ? [{ name: 'lab-media', testMatch: /lab-media\.spec\.ts$/, fullyParallel: false }] : []),
-    // Live, VOD and catch-up through Html5Engine and the PlayerController, and the player in the
-    // app (RELAY step 20a) (needs `pnpm mock:media`).
-    ...(E2E_MEDIA ? [{ name: 'playback-media', testMatch: /(playback|player)-media\.spec\.ts$/, fullyParallel: false }] : []),
+    // Live, VOD and catch-up through Html5Engine and the PlayerController, the player in the app
+    // (RELAY step 20a), and a prayer alert's pause and mute (step 69e2b) (needs `pnpm mock:media`).
+    ...(E2E_MEDIA ? [{ name: 'playback-media', testMatch: /(playback|player|prayer)-media\.spec\.ts$/, fullyParallel: false }] : []),
   ],
   webServer: {
     command: `pnpm --filter @lablo/app-tv exec vite --port ${PORT} --strictPort`,

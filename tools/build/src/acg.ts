@@ -28,8 +28,9 @@ export const LUNA_ACG: Readonly<Record<string, string | null>> = {
 /**
  * The lab's groups: the luna calls its spikes make (S3's LGUDID, S11's Audio Guidance). The
  * app's own manifest (platforms/webos/appinfo.json) declares `deviceinfo.query` since step 32b
- * (the backup reads the LGUDID after "Allow"); the adapter's other luna-backed `Platform` methods
- * are in its bundle, but no app code calls them.
+ * (the backup reads the LGUDID after "Allow") and `settings.query` since step 69e2b (a prayer
+ * alert's mute asks whether the screen reader is on; on LG the mute is the `<video>`'s, so the ask
+ * isn't reached there today); the adapter's `speak` is in its bundle, but no app code calls it.
  */
 export const LAB_ACG: readonly string[] = ['deviceinfo.query', 'settings.query'];
 
