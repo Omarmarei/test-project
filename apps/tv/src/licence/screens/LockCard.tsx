@@ -1,0 +1,101 @@
+import type { LicenceLockReason } from '@lablo/data/client';
+import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
+import { Button, Dialog, useZone } from '@lablo/ui';
+import type { AppI18n } from '../../i18n';
+import type { LicenceCheck } from './licence-page';
+import { checkLine } from './LicencePage';
+import type { LockCard } from './lock-card';
+import { LICENCE_EXIT_SCREEN } from './lock-card';
+import './licence.css';
+
+/**
+ * The lock card as drawn (RELAY step 72c), in the Licence page's frame: "Lablo is locked", why,
+ * what stays open, the check's line, then Buy, "I already have a licence", "Check now" and
+ * Settings. "Exit Lablo?" draws over it while its screen is on top.
+ */
+
+/** Why it is locked, in words (`null`, known only from the last start's hint: the trial or pass ended). */
+export function lockLine(i18n: AppI18n, reason: LicenceLockReason | null): string {
+  return reason === 'unchecked' ? i18n.t('licence.unchecked') : i18n.t('lock.over');
+}
+
+/** The card as drawn, hook-free. */
+export function LockCardView({
+  i18n,
+  reason,
+  check,
+  exit,
+  button,
+  exitButton,
+}: {
+  i18n: AppI18n;
+  reason: LicenceLockReason | null;
+  check: LicenceCheck;
+  /** "Exit Lablo?" over it. */
+  exit: boolean;
+  button: (index: number) => ItemBinding;
+  exitButton: (index: number) => ItemBinding;
+}) {
+  const { t } = i18n;
+  const line = checkLine(i18n, check);
+  return (
+    <div class="licence__page" data-testid="licence-lock" data-reason={reason ?? 'over'} data-check={check}>
+      <header class="licence__header">
+        <h1 class="licence__title" data-testid="licence-lock-title">
+          {t('licence.locked')}
+        </h1>
+      </header>
+      <div class="licence__body">
+        <p class="licence__p" data-testid="licence-lock-line">
+          {lockLine(i18n, reason)}
+        </p>
+        <p class="licence__p licence__check" data-testid="licence-lock-open">
+          {t('lock.open')}
+        </p>
+        {line !== null && (
+          <p class={check === 'failed' ? 'licence__p licence__check licence__check--warn' : 'licence__p licence__check'} role="status" data-testid="licence-lock-check-line" data-tone={check === 'failed' ? 'warn' : 'info'}>
+            {line}
+          </p>
+        )}
+      </div>
+      <div class="licence__buttons">
+        <Button label={t('lock.buy')} variant="primary" {...button(0)} testId="lock-buy" />
+        <Button label={t('lock.have')} {...button(1)} testId="lock-have" />
+        <Button label={t('licence.check')} {...button(2)} testId="lock-check" />
+        <Button label={t('settings.open')} {...button(3)} testId="lock-settings" />
+      </div>
+      {exit && (
+        <Dialog title={t('exit.title')} message={t('exit.message')} testId="exit-dialog">
+          <Button label={t('exit.stay')} {...exitButton(0)} testId="exit-stay" />
+          <Button label={t('exit.confirm')} {...exitButton(1)} testId="exit-leave" />
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The card on the live navigator (licence.js's screens `licence-lock` and `licence-exit`): the
+ * live screen paints it while one of them is on top.
+ */
+export function LockScreen({ lock, i18n, binding, focus }: { lock: LockCard; i18n: AppI18n; binding: FocusBinding; focus: Focus }) {
+  const exit = focus.screen === LICENCE_EXIT_SCREEN;
+  // The card's buttons are its own screen's (kept, not the navigator's top): under "Exit Lablo?" they draw as they were, unfocused.
+  const buttons = useZone(binding, lock.screen ?? binding.nav.top, 'actions');
+  const exitButtons = exit ? useZone(binding, binding.nav.top, 'buttons') : null;
+  return (
+    <main
+      class="licence"
+      data-testid="licence-lock-screen"
+      data-ready="true"
+      data-language={i18n.locale.pseudo ? 'pseudo' : i18n.locale.language}
+      data-screen={focus.screen}
+      data-zone={focus.zone}
+      data-index={focus.index}
+      data-pointer={String(focus.pointer)}
+      data-dir={focus.dir}
+    >
+      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} />
+    </main>
+  );
+}

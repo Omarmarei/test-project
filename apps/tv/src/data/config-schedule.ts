@@ -1,5 +1,5 @@
 import type { ReadonlySignal } from '@preact/signals';
-import { signal } from '@preact/signals';
+import { batch, signal } from '@preact/signals';
 import type { ConfigPolicy, ConfigResult, ConfigRunRequest } from '@lablo/data';
 import type { LifecycleEvent } from '@lablo/platform-api';
 // The client entry only: the package index would pull every data module's polyfills into main.
@@ -90,8 +90,11 @@ export function createConfigSchedule(options: ConfigScheduleOptions): ConfigSche
 
   const apply = (result: ConfigResult): void => {
     if (disposed) return;
-    last.value = result;
-    policy.value = result.policy;
+    // Together (step 72c): main's licence policy reads both, and an answer with the old policy ran the licence worker with none.
+    batch(() => {
+      last.value = result;
+      policy.value = result.policy;
+    });
   };
 
   const clearTimer = (): void => {

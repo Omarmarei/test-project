@@ -14,7 +14,9 @@ import { eventMs } from './telemetry-events';
  *
  * Step 63a adds the setup funnel's steps main sees: `install` at each start, `first_source` at a
  * catalog read with items, `first_play` at a first frame. Main records each once a session; the
- * telemetry worker keeps each once an install and adds the day-7 return itself.
+ * telemetry worker keeps each once an install and adds the day-7 return itself. Step 72c adds the
+ * licence's: `trial_start` the first time it reads a trial, `locked` the first time it reads the
+ * lock (`licenceStep`).
  */
 
 /** A play's report (`PlayerReport` of type `play`). */
@@ -22,8 +24,8 @@ export type PlayReport = Extract<PlayerReport, { type: 'play' }>;
 /** A stall's report. */
 export type StallReport = Extract<PlayerReport, { type: 'stall' }>;
 
-/** The funnel's steps main sees (step 63a); the telemetry worker adds `return_d7`. */
-export type SeenStep = 'install' | 'first_source' | 'first_play';
+/** The funnel's steps main sees (step 63a; the licence's, step 72c); the telemetry worker adds `return_d7`. */
+export type SeenStep = 'install' | 'first_source' | 'first_play' | 'trial_start' | 'locked';
 /** Reports a funnel step main has seen, at a time. */
 export type Funnel = (step: SeenStep, at: number) => void;
 
@@ -39,6 +41,12 @@ export function createFunnel(record: (event: TelemetryEvent) => void): Funnel {
     seen.push(step);
     record({ kind: 'funnel', at, step });
   };
+}
+
+/** The funnel's step a licence state reaches (step 72c): a trial `trial_start`, the lock `locked`; none for the others. */
+export function licenceStep(state: 'trial' | 'licensed' | 'locked' | 'exempt'): SeenStep | null {
+  if (state === 'trial') return 'trial_start';
+  return state === 'locked' ? 'locked' : null;
 }
 
 /** An error code's longest length (the protocol's `errorCode`). */

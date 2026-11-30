@@ -1,0 +1,105 @@
+import type { ReadonlySignal } from '@preact/signals';
+import type { LicenceLockReason } from '@lablo/data/client';
+import type { RootBackPolicy } from '@lablo/platform-api';
+import type { Navigator, Screen, ZoneSpec } from '@lablo/ui';
+import { LICENCE_LOCK_SCREEN } from '../licence-lock';
+import type { LicenceCheck, LicenceChecker } from './licence-page';
+
+/**
+ * The lock card (RELAY step 72c, decision 1), licence.js's screen right above the live list:
+ * main's trigger (`createLicenceLock`) shows it whenever the licence is locked and the live list
+ * or a covered screen would show. It says why (the trial or pass ended; or Lablo couldn't check
+ * for too long) and what stays open, then four buttons in a row:
+ *
+ *   Buy                       72c: the Licence page (74a: the Buy screen);
+ *   I already have a licence  72c: the Licence page (73b: the QR and the short code);
+ *   Check now                 a licence run now, the check the page shares ("Checking…", then how it went);
+ *   Settings                  Settings, over the card (Back returns to it).
+ *
+ * It opens on Buy, or on "Check now" when Lablo couldn't check. Back is the platform's root Back:
+ * where that is the app's exit dialog (Tizen, the browser), "Exit Lablo?" over the card; where it
+ * leaves (webOS), it leaves.
+ *
+ * licence.js code (a lazy file).
+ */
+
+/** The card's buttons, in order. */
+export const LOCK_ACTIONS = ['buy', 'have', 'check', 'settings'] as const;
+/** "Exit Lablo?" over the card. */
+export const LICENCE_EXIT_SCREEN = 'licence-exit';
+
+const ACTIONS: readonly ZoneSpec[] = [{ kind: 'list', id: 'actions', axis: 'horizontal', count: LOCK_ACTIONS.length }];
+const EXIT_BUTTONS: readonly ZoneSpec[] = [{ kind: 'list', id: 'buttons', axis: 'horizontal', count: 2 }];
+
+export interface LockCardOptions {
+  /** The live screen's navigator. */
+  readonly nav: Navigator;
+  /** Why the TV is locked (main's `LicenceSchedule.locked`). */
+  readonly locked: ReadonlySignal<LicenceLockReason | null>;
+  /** The check the Licence page shares. */
+  readonly check: LicenceChecker;
+  /** Buy and "I already have a licence": the Licence page in 72c. */
+  readonly page: () => void;
+  /** Opens Settings over the card. */
+  readonly settings: () => void;
+  /** The platform's root Back (`Platform.rootBackPolicy()`). */
+  readonly rootBack: RootBackPolicy;
+  /** Leaves the app (`Platform.exitApp()`). */
+  readonly leave: () => void;
+}
+
+export interface LockCard {
+  /** Why it is locked. */
+  readonly reason: ReadonlySignal<LicenceLockReason | null>;
+  readonly check: ReadonlySignal<LicenceCheck>;
+  /** The card's screen once opened: its buttons draw from it under "Exit Lablo?" too. */
+  readonly screen: Screen | null;
+  /** Pushes the card on the navigator. */
+  open(): void;
+}
+
+export function createLockCard(options: LockCardOptions): LockCard {
+  const { nav, check } = options;
+
+  const exitDialog = (): void => {
+    nav.push({
+      id: LICENCE_EXIT_SCREEN,
+      zones: EXIT_BUTTONS,
+      onSelect: (focus) => {
+        if (focus.index === 1) options.leave();
+        // The browser can't close its tab, so the dialog closes either way.
+        nav.pop();
+      },
+    });
+  };
+
+  let card: Screen | null = null;
+  return {
+    reason: options.locked,
+    check: check.check,
+    get screen() {
+      return card;
+    },
+    open() {
+      check.opened();
+      const screen = nav.push({
+        id: LICENCE_LOCK_SCREEN,
+        zones: ACTIONS,
+        onIntent: (intent) => {
+          if (intent !== 'BACK') return false;
+          if (options.rootBack === 'platform-back') options.leave();
+          else exitDialog();
+          return true;
+        },
+        onSelect: (focus) => {
+          const action = LOCK_ACTIONS[focus.index];
+          if (action === 'check') check.run();
+          else if (action === 'settings') options.settings();
+          else options.page();
+        },
+      });
+      card = screen;
+      if (options.locked.peek() === 'unchecked') screen.focus('actions', LOCK_ACTIONS.indexOf('check'));
+    },
+  };
+}

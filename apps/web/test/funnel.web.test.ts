@@ -65,16 +65,22 @@ describe('the funnel query (apps/web/sql/funnel.sql)', () => {
     await step('D', 'return_d7', 25);
     // E: steps with no install row (a TV whose install was sent before the window, or sampled): outside.
     await step('E', 'first_play', 2);
+    // The licence's steps (step 72c): B's trial began, C's too and it locked.
+    await step('C', 'locked', 0);
+    await step('B', 'trial_start', 3);
+    await step('C', 'trial_start', 1);
     const { rows } = await raw.query<{ step: string; installs: number }>(FUNNEL_SQL);
     expect(rows).toEqual([
       { step: 'install', installs: 3 },
       { step: 'first_source', installs: 2 },
       { step: 'first_play', installs: 1 },
       { step: 'return_d7', installs: 1 },
+      { step: 'trial_start', installs: 2 },
+      { step: 'locked', installs: 1 },
     ]);
   });
 
-  it("puts a step the list doesn't know last (step 72's), and answers no rows without installs", async () => {
+  it("puts a step the list doesn't know last (step 74's), and answers no rows without installs", async () => {
     expect((await raw.query(FUNNEL_SQL)).rows).toEqual([]);
     await step('A', 'purchased', 2);
     await step('A', 'install', 2);

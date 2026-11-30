@@ -8,12 +8,12 @@ import type { LicenceView } from '../licence-schedule';
  * Settings › "Licence" (RELAY step 72b), licence.js's page: the licence's state in words (the
  * trial's or the pass's days and end, lifetime, why it is locked, the lock off here) and the TVs
  * on it, then "Check now" (a licence run now: "Checking…", then "Checked just now" or that it
- * couldn't) and "Close". Back closes it too. 72c adds Buy and "I already have a licence", 73 the
- * TVs.
+ * couldn't) and "Close". Back closes it too. 73 adds the TVs.
  *
  * The state is main's licence schedule's (`LicenceSource`): the page reads its view and asks it
  * for a run. A check started before the page closed keeps going; the page shows it at its next
- * opening, and its answer after.
+ * opening, and its answer after. The lock card (step 72c) shares the page's check
+ * (`createLicenceCheck`): one "Check now" runs at a time, and both show it.
  *
  * licence.js code (a lazy file): main-safe as the settings are.
  */
@@ -39,6 +39,39 @@ export interface LicencePageOptions {
   /** The live screen's navigator. */
   readonly nav: Navigator;
   readonly licence: LicenceSource;
+  /** The check it shares with the lock card (default: its own). */
+  readonly check?: LicenceChecker;
+}
+
+/** "Check now" (the page's and the lock card's): its state, and a run. */
+export interface LicenceChecker {
+  readonly check: ReadonlySignal<LicenceCheck>;
+  /** A licence run now, unless one from here runs already. */
+  run(): void;
+  /** A screen showing it opened: a finished check's line goes, one still running stays. */
+  opened(): void;
+}
+
+export function createLicenceCheck(licence: LicenceSource): LicenceChecker {
+  const check = signal<LicenceCheck>('idle');
+  return {
+    check,
+    run() {
+      if (check.peek() === 'checking') return;
+      check.value = 'checking';
+      licence.checkNow().then(
+        (result) => {
+          check.value = result !== null && result.failure === null ? 'checked' : 'failed';
+        },
+        () => {
+          check.value = 'failed';
+        },
+      );
+    },
+    opened() {
+      if (check.peek() !== 'checking') check.value = 'idle';
+    },
+  };
 }
 
 export interface LicencePage {
@@ -51,30 +84,18 @@ export interface LicencePage {
 
 export function createLicencePage(options: LicencePageOptions): LicencePage {
   const { nav, licence } = options;
-  const check = signal<LicenceCheck>('idle');
-  const run = (): void => {
-    if (check.peek() === 'checking') return;
-    check.value = 'checking';
-    licence.checkNow().then(
-      (result) => {
-        check.value = result !== null && result.failure === null ? 'checked' : 'failed';
-      },
-      () => {
-        check.value = 'failed';
-      },
-    );
-  };
+  const checker = options.check ?? createLicenceCheck(licence);
   return {
     view: licence.view,
-    check,
+    check: checker.check,
     open() {
       // A check from an earlier opening still running shows as such; a finished one's line is gone.
-      if (check.peek() !== 'checking') check.value = 'idle';
+      checker.opened();
       nav.push({
         id: LICENCE_SCREEN,
         zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: LICENCE_ACTIONS.length }],
         onSelect: (focus) => {
-          if (LICENCE_ACTIONS[focus.index] === 'check') run();
+          if (LICENCE_ACTIONS[focus.index] === 'check') checker.run();
           else nav.pop();
         },
       });

@@ -2157,6 +2157,31 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - Settings, Check the connection, Send a report, Help, Backup, About and Licence stay open.
     - The config's rule applies per store and country. A late switch-on gives 6 weeks from that day.
     - Add step 63's funnel steps.
+    - **Refined in leg 226** (against `licence-schedule.ts`, `licence-file.ts`, `lazy-file.ts`, licence.js (`licence.ts`, `licence-page.ts`, `LicencePage.tsx`), `gate/gate-state.ts` and `GateApp.tsx`, `main.tsx`'s gate, preview, resume, `watchProgramme`, alert host and `showLive`, `live-state.ts`'s navigator and root Back, `LiveApp.tsx`'s screen order, `alerts/alert-host.ts` (`until`), the navigator's `subscribe`/`batch`, `settings-items.ts`, `usage-events.ts`'s funnel, `@lablo/protocol`'s `FUNNEL_STEPS` and `rules.ts`, `apps/web/sql/funnel.sql`, the e2e stand-in and `lockingLicence`; reversible calls until step 34):
+      - **Where:** a screen on the live navigator (`licence-lock`, licence.js), right above the live list (the root). **Not a gate-like root** (the config gate's own root takes every key): Settings opens over the card on the same navigator, and Back from Settings returns to the card.
+      - **main.js keeps the trigger** (`apps/tv/src/licence/licence-lock.ts`, `createLicenceLock`):
+        - when the licence turns locked, it stops the player and the live list's preview;
+        - whenever the navigator's top is the live list or a covered screen, it closes the screens down to the live list and shows the card (licence.js, behind its loading screen the first time);
+        - covered: the guide with its details and menu, movies, series and their details, search, Home with its details, the player with its tracks and favourites menus (and settings.js's screens over the player);
+        - it looks after each navigation (one microtask later: the navigator tells its listeners inside its own batch), so any path to a covered screen meets the card: Back out of Settings, "Watch" from Settings › My teams, Back on licence.js's loading screen.
+      - **Open while locked** (decision 1; PLAN-2 §2: "so users can still reach their data"): the card's "Settings" opens the whole Settings screen. That covers Check the connection with its test stream, Send a report, Help, Backup, About and Licence, and also the sources, guides and the other rows. Reminders, My teams and Prayer times can be set, but their alerts wait (below).
+      - **The card:**
+        - "Lablo is locked" (the page's heading);
+        - the reason: `over` "Your free trial or pass has ended. Buy a licence to keep watching, or add this TV to a licence you have."; `unchecked` the page's line ("Lablo couldn't check your licence for too long…");
+        - "Settings, Check the connection, Help and your backup stay open.";
+        - buttons Buy · I already have a licence · Check now · Settings, focused on Buy (`over`) or on Check now (`unchecked`). "Check now"'s line is the page's, and the card and the page share one check.
+        - **Back:** the platform's root Back. On Tizen and in the browser, licence.js's own "Exit Lablo?" dialog over the card (the `exit.*` words); on webOS, Back leaves.
+      - **Buy and "I already have a licence" in 72c:** both open the Licence page (its state and "Check now"). 74a points Buy at its Buy screen, and 73b the other at its QR and code.
+      - **Unlocked** (a check answers trial, licensed or exempt): the card closes if it is on top, or when Back reaches it; the preview comes back.
+      - **What stops under the lock:**
+        - the player (live, catch-up, movies and series), the preview (`previewRow` refuses), and the resumed channel at start;
+        - "Watch" from Settings › My teams (`watchProgramme` shows the card);
+        - the alert host: reminders', follows' and prayer alerts wait, and their `until` ends them.
+        - **What goes on:** refreshes, the backup and telemetry (Settings stays usable, and the funnel needs telemetry). Check the connection's test stream still plays.
+      - **At start:** `localStorage` `lablo.licence.locked` holds the last answer's lock reason (removed otherwise). A locked TV then knows it at its first paint: no resumed channel, no preview, the card at once. The worker's cached answer decides after that. `LicenceSchedule.locked` = the view's reason, or the hint before the first answer.
+      - **Per store and country, and the late switch-on:** the worker's `licenceRuleFor` and `trialEndsAt` (72a) already do this. In e2e, a rule for another country or platform leaves the TV exempt, and a rule from a later day counts the trial from that day.
+      - **Funnel** (step 63a's, once an install): `trial_start` the first time the licence reads `trial`, `locked` the first time it reads `locked`. Added to `FUNNEL_STEPS` and to funnel.sql's order; 74 adds `purchase`. Each event is the step and its time only.
+      - **Budget:** main.js gets the controller, the hint and the card's English words. The card's view, CSS, check and exit dialog go in licence.js.
     - **Done when:** standard done.
   - [ ] 72d. **Tests over time.** e2e with the clock pinned on days 1, 41, 42 and 43; offline grace; the clock set back; unlock by voucher; the lock off by config; in en and ar.
     - **Done when:** standard done.

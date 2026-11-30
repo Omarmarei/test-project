@@ -1,0 +1,239 @@
+import type { VNode } from 'preact';
+import { signal } from '@preact/signals';
+import type { LicenceLockReason, LicenceResult } from '@lablo/data/client';
+import type { RootBackPolicy } from '@lablo/platform-api';
+import type { ItemBinding } from '@lablo/ui';
+import { createNavigator } from '@lablo/ui';
+import { describe, expect, it } from 'vitest';
+import { appI18n } from '../../i18n';
+import { AR } from '../../i18n/ar';
+import { EN } from '../../i18n/en';
+import { LICENCE_LOCK_SCREEN } from '../licence-lock';
+import type { LicenceView } from '../licence-schedule';
+import { createLicenceCheck, createLicencePage } from './licence-page';
+import { LICENCE_EXIT_SCREEN, LOCK_ACTIONS, createLockCard } from './lock-card';
+import { LockCardView, lockLine } from './LockCard';
+
+// RELAY step 72c: licence.js's lock card. It says why Lablo is locked and what stays open, and
+// offers Buy, "I already have a licence" (in 72c both open the Licence page), "Check now" (shared
+// with the page) and Settings. Back is the platform's root Back.
+
+const T0 = Date.UTC(2027, 1, 23, 9, 0, 0);
+const en = appI18n('en-US', { isolate: false });
+const ar = appI18n('ar-SA', { isolate: false });
+const xa = appI18n('en-XA', { isolate: false });
+const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: () => undefined } as unknown as ItemBinding;
+
+type Props = Record<string, unknown> & { children?: unknown };
+function walk(node: unknown, out: VNode[] = []): VNode[] {
+  if (Array.isArray(node)) {
+    for (const child of node) walk(child, out);
+    return out;
+  }
+  if (node === null || typeof node !== 'object' || !('props' in node)) return out;
+  const v = node as VNode;
+  out.push(v);
+  walk((v.props as Props).children, out);
+  return out;
+}
+const propsOf = (v: unknown): Props => ((v as VNode | undefined)?.props ?? {}) as Props;
+// An element's `data-testid`, or a component's `testId` (which the Button and the Dialog put on their element).
+const byTestId = (root: unknown, id: string): VNode[] => walk(root).filter((v) => propsOf(v)['data-testid'] === id || propsOf(v)['testId'] === id);
+const textOf = (node: unknown): string => {
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (node === null || typeof node !== 'object' || !('props' in node)) return '';
+  return textOf((node as VNode).props.children);
+};
+
+const answer = (failure: LicenceResult['failure']): LicenceResult => ({ status: { state: 'locked', ends: null, reason: 'over', seats: 0, now: T0, changesAt: null }, token: failure === null ? 'fresh' : 'none', failure });
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+function setup(reason: LicenceLockReason | null = 'over', rootBack: RootBackPolicy = 'exit-dialog') {
+  const nav = createNavigator({ root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] }, rootBack: 'exit-dialog', exit: () => undefined, exitDialog: () => undefined });
+  const locked = signal<LicenceLockReason | null>(reason);
+  const asks: Array<(r: LicenceResult | null) => void> = [];
+  const licence = {
+    view: signal<LicenceView | null>(null),
+    checkNow: () => new Promise<LicenceResult | null>((resolve) => asks.push(resolve)),
+  };
+  const check = createLicenceCheck(licence);
+  const page = createLicencePage({ nav, licence, check });
+  const calls: string[] = [];
+  const card = createLockCard({
+    nav,
+    locked,
+    check,
+    page: () => {
+      calls.push('page');
+      page.open();
+    },
+    settings: () => calls.push('settings'),
+    rootBack,
+    leave: () => calls.push('leave'),
+  });
+  return { nav, locked, asks, check, page, card, calls };
+}
+
+describe('the lock card’s state', () => {
+  it('keeps its screens and its buttons by value', () => {
+    expect(LICENCE_LOCK_SCREEN).toBe('licence-lock');
+    expect(LICENCE_EXIT_SCREEN).toBe('licence-exit');
+    expect(LOCK_ACTIONS).toEqual(['buy', 'have', 'check', 'settings']);
+  });
+
+  it('opens over the live list on Buy when the trial or pass ended, its four buttons in a row', () => {
+    const { nav, card } = setup('over');
+    card.open();
+    expect(nav.snapshot()).toMatchObject({ screen: 'licence-lock', zone: 'actions', index: 0, depth: 2 });
+    expect(nav.top.zone('actions')).toMatchObject({ kind: 'list', id: 'actions', axis: 'horizontal', count: 4 });
+    expect(card.reason.value).toBe('over');
+  });
+
+  it('opens on "Check now" when Lablo couldn’t check for too long', () => {
+    const { nav, card } = setup('unchecked');
+    card.open();
+    expect(nav.snapshot()).toMatchObject({ screen: 'licence-lock', index: 2 });
+  });
+
+  it('Buy and "I already have a licence" open the Licence page (72c; then 74a’s and 73b’s screens); Back returns to the card', () => {
+    const { nav, card, calls } = setup();
+    card.open();
+    nav.handle('OK');
+    expect(calls).toEqual(['page']);
+    expect(nav.top.id).toBe('licence');
+    nav.handle('BACK');
+    expect(nav.snapshot()).toMatchObject({ screen: 'licence-lock', index: 0 });
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    expect(calls).toEqual(['page', 'page']);
+    expect(nav.top.id).toBe('licence');
+  });
+
+  it('"Settings" opens Settings', () => {
+    const { nav, card, calls } = setup();
+    card.open();
+    nav.handle('RIGHT');
+    nav.handle('RIGHT');
+    nav.handle('RIGHT');
+    expect(nav.snapshot()).toMatchObject({ index: 3 });
+    nav.handle('OK');
+    expect(calls).toEqual(['settings']);
+  });
+
+  it('"Check now": "Checking…", then its answer; the page shows the same check', async () => {
+    const { nav, card, asks, page } = setup('unchecked');
+    card.open();
+    nav.handle('OK');
+    expect(card.check.value).toBe('checking');
+    nav.handle('OK');
+    expect(asks).toHaveLength(1);
+    asks[0]!(answer('network'));
+    await settle();
+    expect(card.check.value).toBe('failed');
+    expect(page.check.value).toBe('failed');
+    nav.handle('OK');
+    asks[1]!(answer(null));
+    await settle();
+    expect(card.check.value).toBe('checked');
+  });
+
+  it('opens again with no check’s line, or "Checking…" while one runs', async () => {
+    const { nav, card, asks } = setup('unchecked');
+    card.open();
+    nav.handle('OK');
+    asks[0]!(answer(null));
+    await settle();
+    nav.pop();
+    card.open();
+    expect(card.check.value).toBe('idle');
+    nav.handle('OK');
+    nav.pop();
+    card.open();
+    expect(card.check.value).toBe('checking');
+  });
+
+  it('Back asks "Exit Lablo?" over the card where the platform’s root Back does (Tizen, the browser): Stay keeps it, Exit leaves', () => {
+    const { nav, card, calls } = setup('over', 'exit-dialog');
+    card.open();
+    nav.handle('BACK');
+    expect(nav.snapshot()).toMatchObject({ screen: 'licence-exit', zone: 'buttons', index: 0 });
+    expect(nav.top.zone('buttons')).toMatchObject({ kind: 'list', axis: 'horizontal', count: 2 });
+    nav.handle('OK');
+    expect(nav.top.id).toBe('licence-lock');
+    expect(calls).toEqual([]);
+    nav.handle('BACK');
+    nav.handle('BACK');
+    expect(nav.top.id).toBe('licence-lock');
+    nav.handle('BACK');
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    expect(calls).toEqual(['leave']);
+    // (The browser can't close its tab: the dialog closes either way.)
+    expect(nav.top.id).toBe('licence-lock');
+  });
+
+  it('Back leaves at once where the platform’s root Back does (webOS)', () => {
+    const { nav, card, calls } = setup('over', 'platform-back');
+    card.open();
+    nav.handle('BACK');
+    expect(calls).toEqual(['leave']);
+    expect(nav.top.id).toBe('licence-lock');
+  });
+
+  it('takes the colour and Guide keys: nothing opens under it', () => {
+    const { nav, card, calls } = setup();
+    card.open();
+    for (const key of ['GUIDE', 'GREEN', 'BLUE', 'RED'] as const) nav.handle(key);
+    expect(nav.snapshot()).toMatchObject({ screen: 'licence-lock', index: 0, depth: 2 });
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('the lock card’s words', () => {
+  it('says why it is locked, in English and Arabic', () => {
+    expect(lockLine(en, 'over')).toBe(EN['lock.over']);
+    expect(lockLine(en, 'unchecked')).toBe(EN['licence.unchecked']);
+    expect(lockLine(ar, 'over')).toBe(AR['lock.over']);
+    expect(lockLine(ar, 'unchecked')).toBe(AR['licence.unchecked']);
+    // Known only from the last start's hint, before the worker answers: the reason it kept.
+    expect(lockLine(en, null)).toBe(EN['lock.over']);
+  });
+
+  it('words its buttons and what stays open (Arabic with no Latin letters)', () => {
+    expect([EN['lock.buy'], EN['lock.have'], EN['lock.open']]).toEqual(['Buy', 'I already have a licence', 'Settings, Check the connection, Help and your backup stay open.']);
+    expect(EN['lock.over']).toBe('Your trial or pass has ended. Buy a licence to keep watching, or add this TV to a licence you have.');
+    for (const key of ['lock.buy', 'lock.have', 'lock.open', 'lock.over'] as const) expect(AR[key], key).not.toMatch(/[A-Za-z]/);
+  });
+});
+
+describe('the lock card as drawn', () => {
+  it('draws the title, the reason, what stays open and the four buttons; no check’s line before a check', () => {
+    const v = LockCardView({ i18n: en, reason: 'over', check: 'idle', exit: false, button: () => idle, exitButton: () => idle });
+    expect(propsOf(byTestId(v, 'licence-lock')[0])['data-reason']).toBe('over');
+    expect(textOf(byTestId(v, 'licence-lock-title'))).toBe('Lablo is locked');
+    expect(textOf(byTestId(v, 'licence-lock-line'))).toBe(EN['lock.over']);
+    expect(textOf(byTestId(v, 'licence-lock-open'))).toBe(EN['lock.open']);
+    expect(byTestId(v, 'licence-lock-check-line')).toHaveLength(0);
+    expect(['lock-buy', 'lock-have', 'lock-check', 'lock-settings'].map((id) => propsOf(byTestId(v, id)[0])['label'])).toEqual(['Buy', 'I already have a licence', 'Check now', 'Settings']);
+    expect(propsOf(byTestId(v, 'lock-buy')[0])['variant']).toBe('primary');
+    expect(byTestId(v, 'exit-dialog')).toHaveLength(0);
+  });
+
+  it('draws the check’s line, warned when it failed, and "Exit Lablo?" over the card', () => {
+    const v = LockCardView({ i18n: ar, reason: 'unchecked', check: 'failed', exit: true, button: () => idle, exitButton: () => idle });
+    expect(textOf(byTestId(v, 'licence-lock-line'))).toBe(AR['licence.unchecked']);
+    const line = byTestId(v, 'licence-lock-check-line')[0];
+    expect(textOf(line)).toBe(AR['licence.checkFailed']);
+    expect(propsOf(line)['data-tone']).toBe('warn');
+    expect(propsOf(byTestId(v, 'exit-dialog')[0])['title']).toBe(AR['exit.title']);
+    expect(['exit-stay', 'exit-leave'].map((id) => propsOf(byTestId(v, id)[0])['label'])).toEqual([AR['exit.stay'], AR['exit.confirm']]);
+  });
+
+  it('pseudo-localizes in en-XA', () => {
+    const v = LockCardView({ i18n: xa, reason: 'over', check: 'checking', exit: false, button: () => idle, exitButton: () => idle });
+    expect(textOf(byTestId(v, 'licence-lock-title'))).not.toBe('Lablo is locked');
+    expect(textOf(byTestId(v, 'licence-lock-check-line'))).not.toBe(EN['licence.checking']);
+    expect(propsOf(byTestId(v, 'licence-lock-check-line')[0])['data-tone']).toBe('info');
+  });
+});

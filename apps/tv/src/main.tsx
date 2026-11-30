@@ -12,6 +12,8 @@ import { BackupStartApp } from './backup/BackupStartApp';
 import { lookupRequest } from './backup/lookup-request';
 import { createConfigSchedule } from './data/config-schedule';
 import { createLicenceSchedule } from './licence/licence-schedule';
+import type { LicenceLock } from './licence/licence-lock';
+import { createLicenceLock } from './licence/licence-lock';
 import type { DataEngine, SourceFacts } from './data/engine';
 import { readApiBase, readRestored, readScreen, restartUrl } from './data/params';
 import { createRefreshHold } from './data/refresh-hold';
@@ -36,19 +38,20 @@ import { LiveApp } from './live/LiveApp';
 import type { Live } from './live/live-state';
 import { createLive, previewBox } from './live/live-state';
 import type { Guide } from './guide/guide-state';
-import { createGuide, guideFromPlayer } from './guide/guide-state';
-import { createFavouriteMenu } from './player/favourite-menu';
+import { GUIDE_SCREEN, createGuide, guideFromPlayer } from './guide/guide-state';
+import { NOW_SCREEN } from './guide/now-menu';
+import { FAVOURITES_SCREEN, NEW_LIST_SCREEN, createFavouriteMenu } from './player/favourite-menu';
 import type { Movies } from './movies/movies-state';
-import { createMovies, selectSeries } from './movies/movies-state';
+import { MOVIES_SCREEN, SERIES_SCREEN, createMovies, selectSeries } from './movies/movies-state';
 import { episodePlay } from './shows/episode-play';
-import { createShowDetails } from './shows/show-details';
-import { createMovieDetails, movieFacts, movieRequest } from './movies/movie-details';
+import { SHOW_SCREEN, createShowDetails } from './shows/show-details';
+import { MOVIE_SCREEN, createMovieDetails, movieFacts, movieRequest } from './movies/movie-details';
 import type { ResumePoint } from './movies/movie-progress';
 import { createMovieProgress } from './movies/movie-progress';
 import type { Search } from './search/search-state';
-import { createSearch } from './search/search-state';
+import { SEARCH_SCREEN, createSearch } from './search/search-state';
 import type { Home } from './home/home-state';
-import { createHome } from './home/home-state';
+import { HOME_DETAILS, HOME_SCREEN, createHome } from './home/home-state';
 import { createEngineLoader } from './onboarding/engine-loader';
 import type { SourceDraft } from './onboarding/form';
 import type { LoadResult, SourceLoader } from './onboarding/loader';
@@ -71,6 +74,7 @@ import { shownHijri } from './prayer/hijri-date';
 import { createFollowReminders } from './reminders/follow-reminders';
 import { foundOf, watchReminder } from './reminders/reminder-watch';
 import type { DetailsReminders } from './guide/programme-details';
+import { DETAILS_SCREEN } from './guide/programme-details';
 import type { ArchiveProgramme } from './player/catchup';
 import { playTuning } from './player/play-tuning';
 import type { Player } from './player/player-state';
@@ -85,7 +89,7 @@ import { createCrashReporter, listenForCrashes } from './telemetry/crash-state';
 import { appStartEvent, capabilityEvent, deviceProbes, diagParts } from './telemetry/telemetry-events';
 import { onboardingSends } from './telemetry/onboarding-sends';
 import { createTelemetry, telemetryOn } from './telemetry/telemetry-state';
-import { createFunnel, recordPlayer, recordRefresh } from './telemetry/usage-events';
+import { createFunnel, licenceStep, recordPlayer, recordRefresh } from './telemetry/usage-events';
 import { installTestHook } from './test-hook';
 
 /**
@@ -248,6 +252,11 @@ const telemetry = createTelemetry({
 });
 /** The setup funnel's steps this session sees (step 63a); the telemetry worker sends each once an install. */
 const funnel = createFunnel((event) => telemetry.record(event));
+// The licence's steps (step 72c): the first trial it reads (only where a rule locks the TV), and the first lock.
+licence.view.subscribe((view) => {
+  const step = view === null ? null : licenceStep(view.state);
+  if (step !== null) funnel(step, Date.now());
+});
 
 /**
  * The diagnostics report (RELAY step 33d2), sent when the user asks in Settings: main's parts (the
@@ -383,12 +392,13 @@ let alertKey: () => void = () => undefined;
 /**
  * The alert host (RELAY step 62a): a card over every screen and the player, in a root of its own
  * before the gate's, with a queue by priority. It waits while the gate shows a view, and takes
- * every key while an alert shows.
+ * every key while an alert shows. Under the licence's lock (step 72c) it waits too: the features
+ * are out of reach, and an alert's `until` ends it meanwhile.
  */
 const alerts = createAlertHost({
   platform,
   target: window,
-  blocked: computed(() => gate.view.value !== null),
+  blocked: computed(() => gate.view.value !== null || licence.locked.value !== null),
   activity: () => alertKey(),
 });
 
@@ -535,16 +545,18 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // the Samsung TV).
   const resumeCheck = resume === null ? null : dataEngine().itemsByKey({ keys: [resume.item.key], kind: 'live', sources: [resume.item.src], limit: 1 });
   let player: Player | null = null;
+  /** The licence's lock over this screen (step 72c), made once it has painted. */
+  let licenceLock: LicenceLock | null = null;
   /** The live list's preview box (step 67b) in the language on show, under the storage line when it shows. */
   const boxNow = (full: boolean) => previewBox(document.documentElement.dir === 'rtl', full);
   // The last channel's start goes first (step 20c1): a preview asked before its check settles waits for it.
   let resuming = resumeCheck !== null;
   let heldPreview: number | null = null;
-  /** The live list's preview (step 67b): its row plays in the box, or ends (`null`); none while the gate stops the app. */
+  /** The live list's preview (step 67b): its row plays in the box, or ends (`null`); none while the gate stops the app, nor under the licence's lock (step 72c). */
   const previewRow = (index: number | null): void => {
     if (resuming) heldPreview = index;
     else if (index === null) player?.endPreview();
-    else if (!gateStopped) player?.preview(index, boxNow(storage.full.peek()));
+    else if (!gateStopped && licence.locked.peek() === null) player?.preview(index, boxNow(storage.full.peek()));
   };
   /** The last channel's check settled: a preview asked meanwhile plays now, unless the last channel did. */
   const resumed = (): void => {
@@ -669,7 +681,12 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // A programme's channel from its details over "My teams" (step 68d2) or Home (step 68e2): Watch and
   // Watch live play it live, Start over the programme from its archive; the channel from its group,
   // the player over the screen (as from the search). Nothing plays when it is gone or locked now.
+  // Under the licence's lock (step 72c) the lock card shows instead.
   const watchProgramme = (key: ContentKey, programme: ArchiveProgramme | null): void => {
+    if (licenceLock !== null && licenceLock.holds()) {
+      licenceLock.cover();
+      return;
+    }
     dataEngine()
       .located({ key })
       .then(
@@ -750,8 +767,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     live.guidesChanged();
     guide.guidesChanged();
   };
-  // licence.js (step 72b): the Licence page, loaded the first time Settings' "Licence" opens it, behind its own loading screen.
-  const licencePage = createLicenceFileHost({ nav: live.nav, licence });
+  // licence.js (step 72b): the Licence page, loaded the first time Settings' "Licence" opens it, behind its own loading screen;
+  // the lock card too (step 72c), with Settings over it and the platform's root Back.
+  const licencePage = createLicenceFileHost({ nav: live.nav, licence, settings: () => openSettings(), rootBack: platform.rootBackPolicy(), leave: () => platform.exitApp() });
   // The settings' screens are in settings.js (step 35e): what they need from here is kept, and they are made when the file is in.
   const settingsOptions: SettingsOptions = {
     nav: live.nav,
@@ -1050,7 +1068,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     const last = player;
     resumeCheck.then(
         (found) => {
-          if (found.length > 0 && live.nav.top === live.home) last.resume({ item: resume.item, number: resume.number }, resume.index);
+          // Not under the licence's lock (step 72c: known at the first paint from the last start's hint).
+          if (found.length > 0 && live.nav.top === live.home && licence.locked.peek() === null) last.resume({ item: resume.item, number: resume.number }, resume.index);
           resumed();
         },
         (error: unknown) => {
@@ -1121,6 +1140,23 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   telemetry.start();
   // The licence's first run once this screen has painted (step 72a); not stopped by the gate.
   licence.start();
+  // The lock (step 72c): over the live list and the covered screens, the lock card; Settings and the rest stay open.
+  // Locked already (the last start's hint): the card at once.
+  const covered = [GUIDE_SCREEN, DETAILS_SCREEN, NOW_SCREEN, MOVIES_SCREEN, SERIES_SCREEN, MOVIE_SCREEN, SHOW_SCREEN, SEARCH_SCREEN, HOME_SCREEN, HOME_DETAILS, 'player', 'tracks', FAVOURITES_SCREEN, NEW_LIST_SCREEN];
+  licenceLock = createLicenceLock({
+    nav: live.nav,
+    home: live.home,
+    locked: licence.locked,
+    // settings.js's screens over the player ("Edit channel") go with it.
+    covers: (id) => covered.indexOf(id) !== -1 || (settings.loaded.peek()?.over(id) ?? false),
+    stop: () => {
+      player?.close();
+      player?.endPreview();
+    },
+    show: () => licencePage.lock(),
+    lifted: () => live.previewChanged(),
+  });
+  licenceLock.start();
   if (toSources) settings.use((file) => file.settings.openSources());
   else if (toGuides) settings.use((file) => file.settings.openGuides());
   // Under the gate's `disable-app` or update (step 30c2a): the player closes, the refreshes and the backup's uploads stop, until it lifts.

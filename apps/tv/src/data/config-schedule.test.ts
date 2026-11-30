@@ -1,3 +1,4 @@
+import { computed } from '@preact/signals';
 import type { ConfigPolicy, ConfigResult, ConfigRunRequest } from '@lablo/data';
 import { CONFIG_REFRESH_MS, CONFIG_RETRY_MS, noPolicy } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
@@ -156,6 +157,20 @@ describe('createConfigSchedule', () => {
     await finish(result('fresh', 'new'));
     expect(schedule.policy.value.kill?.id).toBe('new');
     expect(schedule.last.value?.status).toBe('fresh');
+  });
+
+  it('changes the answer and its policy together: nothing reading both sees one without the other (step 72c: main’s licence policy)', async () => {
+    const { engine, schedule, paint, finish } = setup();
+    // As main reads the licence's policy: none known before the first answer, then the answer's.
+    const both = computed(() => (schedule.last.value === null ? 'none' : `${schedule.last.value.status}:${schedule.policy.value.kill?.id ?? '-'}`));
+    const seen: string[] = [];
+    const stop = both.subscribe((value) => seen.push(value));
+    schedule.start();
+    paint();
+    engine.last.cached(result('cached', 'old'));
+    await finish(result('fresh', 'new'));
+    stop();
+    expect(seen).toEqual(['none', 'cached:old', 'fresh:new']);
   });
 
   it(`runs again ${CONFIG_REFRESH_MS / 3_600_000} h after a run that brought a new doc`, async () => {
