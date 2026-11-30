@@ -17,7 +17,6 @@ import { createRefreshHold } from './data/refresh-hold';
 import type { RefreshScheduler } from './data/refresh-scheduler';
 import { createRefreshScheduler } from './data/refresh-scheduler';
 import { createStorageState } from './data/storage-state';
-import type { City } from './cities/city-book';
 import type { CityPickerHost } from './lazy/cities-file';
 import { createCityPickerHost, loadCities } from './lazy/cities-file';
 import { createLazyFile } from './lazy/lazy-file';
@@ -62,6 +61,7 @@ import { appearance } from './player/appearance';
 import { createPlayerMemory, railRefOf } from './player/player-memory';
 import { createReminderClock } from './reminders/reminder-clock';
 import { createReminderStore } from './reminders/reminder-store';
+import { createPrayerStore } from './prayer/prayer-store';
 import { createFollowReminders } from './reminders/follow-reminders';
 import { foundOf, watchReminder } from './reminders/reminder-watch';
 import type { DetailsReminders } from './guide/programme-details';
@@ -91,6 +91,8 @@ const memory = createPlayerMemory({ edit: (edit) => dataEngine().editProfile(edi
 const progress = createMovieProgress({ edit: (edit) => dataEngine().editProfile(edit) });
 /** The reminders (RELAY step 68b1): filled from the start's profile, changed by the guide's "Remind me" and the alerts. */
 const reminders = createReminderStore({ edit: (edit) => dataEngine().editProfile(edit), read: () => dataEngine().profile() });
+/** The prayer settings (RELAY step 69e1): filled from the start's profile, changed by Settings › "Prayer times". */
+const prayer = createPrayerStore({ edit: (edit) => dataEngine().editProfile(edit), read: () => dataEngine().profile() });
 /**
  * "Remind me of all" (RELAY step 68e1): the followed texts' matches added as reminders, after each
  * refresh that swapped a guide or a catalog in, when a switch turns on, and once after the start.
@@ -393,7 +395,7 @@ const showFocus = installTestHook(
   {
     search: (text) => loadCities().then((book) => book.search(text)),
     // Before the live screen there is no picker; Back on cities.js's loading screen leaves it unanswered.
-    pick: () => new Promise<City | null>((resolve) => (cityPicker === null ? resolve(null) : cityPicker.pick(resolve))),
+    pick: () => new Promise<{ readonly id: number } | null>((resolve) => (cityPicker === null ? resolve(null) : cityPicker.pick((choice) => resolve(choice === null ? null : choice.city)))),
   },
   {
     // The player's mute (step 69d), made now if nothing has played yet.
@@ -888,6 +890,13 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
         remindAll: () => void followReminders.run(),
       },
     },
+    // Settings › "Prayer times" (step 69e1): main's prayer store, and the city picker on the live
+    // screen (cities.js loads behind its own loading screen the first time).
+    prayer: {
+      settings: prayer.settings,
+      set: (next) => prayer.set(next),
+      pick: (answer) => (cityPicker === null ? answer(null) : cityPicker.pick(answer)),
+    },
   };
   // settings.js loads the first time Settings opens (or the guide's "Guide channel"): a loading screen meanwhile, Back cancels.
   const settings = createLazyFile<LoadedSettings>({
@@ -1162,6 +1171,7 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   appearance.setLargeText(memory.largeText());
   progress.load(profile);
   reminders.load(profile);
+  prayer.load(profile);
   // Telemetry's switch (step 33b1): on unless the profile says `telemetry: false`.
   telemetry.load(telemetryOn(profile));
   const start = startPoint(profile);

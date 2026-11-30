@@ -1,7 +1,7 @@
 import type { Navigator } from '@lablo/ui';
-import type { City, CityBook } from '../cities/city-book';
+import type { CityBook } from '../cities/city-book';
 import type { CitiesFile } from '../cities/cities';
-import type { CityPicker, CityPickerOptions } from '../cities/city-picker';
+import type { CityChoice, CityPicker, CityPickerOptions } from '../cities/city-picker';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
 import type { LazyFile } from './lazy-file';
 import { createLazyFile } from './lazy-file';
@@ -90,14 +90,18 @@ export interface CityPickerHostOptions {
 export interface CityPickerHost {
   /** The loading screen's phase and the file once loaded: the live screen paints both. */
   readonly file: LazyFile<OpenedCities>;
-  /** Opens the picker (after cities.js's loading screen the first time); `answer` gets the city picked, or null on Back. Back on the loading screen opens nothing. */
-  pick(answer: (city: City | null) => void): void;
+  /**
+   * Opens the picker (after cities.js's loading screen the first time); `answer` gets the pick as
+   * the prayer settings keep it (step 69e1: the picker's `choice`), or null on Back. Back on the
+   * loading screen opens nothing.
+   */
+  pick(answer: (choice: CityChoice | null) => void): void;
 }
 
 /**
  * The city picker's host in main (RELAY step 69c2): the first pick loads cities.js behind its
- * loading screen and makes the picker once; each pick opens it. Until Settings › "Prayer times"
- * (69e) asks it, only the test hook does (`__LABLO_TEST__.openCityPicker`).
+ * loading screen and makes the picker once; each pick opens it. Settings › "Prayer times" asks it
+ * (step 69e1), and the test hook (`__LABLO_TEST__.openCityPicker`).
  */
 export function createCityPickerHost(options: CityPickerHostOptions): CityPickerHost {
   const { nav, platform } = options;
@@ -110,6 +114,6 @@ export function createCityPickerHost(options: CityPickerHostOptions): CityPicker
   });
   return {
     file,
-    pick: (answer) => file.use((opened) => opened.picker.open(answer)),
+    pick: (answer) => file.use((opened) => opened.picker.open((city) => answer(city === null ? null : opened.picker.choice(city)))),
   };
 }

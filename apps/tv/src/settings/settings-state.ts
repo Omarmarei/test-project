@@ -25,6 +25,8 @@ import type { RemindersHost, RemindersPage } from './reminders-page';
 import { REMINDER_SCREENS, createRemindersPage } from './reminders-page';
 import type { FollowsEngine, FollowsHost, FollowsPage } from './follows-page';
 import { FOLLOW_SCREENS, createFollowsPage } from './follows-page';
+import type { PrayerHost, PrayerPage } from './prayer-page';
+import { PRAYER_SCREEN, PRAYER_TIME_SCREEN, createPrayerPage } from './prayer-page';
 import { PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_SCREEN, createPlayerSettings } from './player-settings';
 import type { SettingsItem } from './settings-items';
 import { SETTINGS_ITEMS } from './settings-items';
@@ -94,7 +96,7 @@ export const SETTINGS_SCREENS: readonly string[] = [
   ADD_SCREEN,
   BACKUP_SCREEN,
   BACKUP_CONFIRM,
-].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, FOLLOW_SCREENS, PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN]);
+].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, FOLLOW_SCREENS, [PRAYER_SCREEN, PRAYER_TIME_SCREEN], PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN]);
 
 export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | 'engine'> {
   readonly nav: Navigator;
@@ -139,6 +141,8 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   readonly reminders?: RemindersHost;
   /** "My teams" (step 68d1): the engine's guide scan with the profile; without it there is no row. `host`: a match's details (step 68d2). */
   readonly follows?: { readonly engine: FollowsEngine; readonly host?: FollowsHost };
+  /** "Prayer times" (step 69e1): main's prayer store and the city picker's host; without them there is no row. */
+  readonly prayer?: PrayerHost;
 }
 
 export interface Settings {
@@ -179,6 +183,8 @@ export interface Settings {
   readonly reminders: RemindersPage | null;
   /** "My teams" (step 68d1), when the app gives its engine for it. */
   readonly follows: FollowsPage | null;
+  /** "Prayer times" (step 69e1), when the app gives its store and picker. */
+  readonly prayer: PrayerPage | null;
   /** The settings screen's rows: `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders. */
   readonly items: readonly SettingsItem[];
   /** Opens the settings screen. */
@@ -249,6 +255,7 @@ export function createSettings(options: SettingsOptions): Settings {
   const player = options.player === undefined ? null : createPlayerSettings(nav, options.player);
   const reminders = options.reminders === undefined ? null : createRemindersPage({ nav, engine: options.engine, reminders: options.reminders });
   const follows = options.follows === undefined ? null : createFollowsPage({ nav, engine: options.follows.engine, platform: options.platform, find: options.find, ...(options.follows.host === undefined ? {} : { host: options.follows.host }) });
+  const prayer = options.prayer === undefined ? null : createPrayerPage(nav, options.prayer);
   const items = SETTINGS_ITEMS.filter(
     (item) =>
       (item !== 'backup' || backup !== null) &&
@@ -259,7 +266,8 @@ export function createSettings(options: SettingsOptions): Settings {
       (item !== 'player' || player !== null) &&
       (item !== 'language' || language !== null) &&
       (item !== 'reminders' || reminders !== null) &&
-      (item !== 'follows' || follows !== null),
+      (item !== 'follows' || follows !== null) &&
+      (item !== 'prayer' || prayer !== null),
   );
   const open = (): void => {
     nav.push({
@@ -282,6 +290,7 @@ export function createSettings(options: SettingsOptions): Settings {
         else if (item === 'language') language?.open();
         else if (item === 'reminders') reminders?.open();
         else if (item === 'follows') follows?.open();
+        else if (item === 'prayer') prayer?.open();
       },
     });
     // The usage reports' row shows the stored switch, read again at each opening.
@@ -309,6 +318,7 @@ export function createSettings(options: SettingsOptions): Settings {
     player,
     reminders,
     follows,
+    prayer,
     items,
     open,
     openSources(): void {
@@ -339,6 +349,7 @@ export function createSettings(options: SettingsOptions): Settings {
       parental?.dispose();
       reminders?.dispose();
       follows?.dispose();
+      prayer?.dispose();
     },
   };
 }

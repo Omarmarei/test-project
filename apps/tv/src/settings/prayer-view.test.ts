@@ -1,0 +1,198 @@
+import { signal } from '@preact/signals';
+import type { VNode } from 'preact';
+import type { Prayer, PrayerTimes } from '@lablo/core';
+import type { PrayerDoc } from '@lablo/data/client';
+import type { ItemBinding } from '@lablo/ui';
+import { describe, expect, it } from 'vitest';
+import { appI18n } from '../i18n';
+import type { PrayerPage, PrayerPageRow } from './prayer-page';
+import { PRAYER_ROWS } from './prayer-page';
+import { NO_TIME, PrayerTimeView, PrayerTimesView, prayerRowText, shownTime, timeText } from './PrayerPage';
+
+/**
+ * Settings › "Prayer times" as drawn (RELAY step 69e1): the city's row as the picker showed it in
+ * the page's language, the settings' values, today's times rounded to the minute, the lines under
+ * them, and a prayer's page, in English and Arabic.
+ */
+
+type Props = Record<string, unknown> & { children?: unknown };
+
+function walk(node: unknown, out: VNode[] = []): VNode[] {
+  if (Array.isArray(node)) {
+    for (const child of node) walk(child, out);
+    return out;
+  }
+  if (node === null || typeof node !== 'object' || !('props' in node)) return out;
+  const v = node as VNode;
+  out.push(v);
+  walk((v.props as Props).children, out);
+  return out;
+}
+const byTestId = (root: unknown, id: string): VNode[] => walk(root).filter((v) => (v.props as Props)['data-testid'] === id);
+const textOf = (node: unknown): string => {
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (node === null || typeof node !== 'object' || !('props' in node)) return '';
+  return textOf(((node as VNode).props as Props).children);
+};
+const propsOf = (node: VNode | undefined): Props => (node === undefined ? {} : (node.props as Props));
+
+const en = appI18n('en-US', { isolate: false });
+const ar = appI18n('ar-SA', { isolate: false });
+const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: () => undefined };
+const focused: ItemBinding = { state: 'focused', onHover: () => undefined, onPress: () => undefined };
+
+const MAKKAH: PrayerDoc = {
+  city: { id: 104515, label: { en: 'Makkah, Saudi Arabia', ar: 'مكة، السعودية' }, country: 'SA', latitude: 21.43, longitude: 39.83 },
+  method: 'ummAlQura',
+};
+
+const at = (h: number, m: number, s = 0): number => new Date(2026, 10, 30, h, m, s).getTime();
+const TIMES: PrayerTimes = { fajr: at(5, 12, 29), sunrise: at(6, 31, 31), dhuhr: at(11, 58), asr: at(15, 5), maghrib: at(17, 25), isha: at(18, 55) };
+const COMPUTED: PrayerTimes = { ...TIMES, isha: at(18, 52) };
+
+function page(doc: PrayerDoc | null, times: PrayerTimes | null = TIMES, prayer: Prayer | null = null): PrayerPage {
+  return {
+    settings: signal(doc),
+    rows: signal(doc === null ? ['city'] : PRAYER_ROWS),
+    day: signal({ year: 2026, month: 11, day: 30 }),
+    times: signal(times),
+    computed: signal(times === null ? null : COMPUTED),
+    prayer: signal(prayer),
+    screen: signal(null),
+    open: () => undefined,
+    dispose: () => undefined,
+  };
+}
+
+describe('the times as shown', () => {
+  it('rounds to the minute and shows the dash for none', () => {
+    expect(shownTime(at(5, 12, 29))).toBe(at(5, 12));
+    expect(shownTime(at(5, 12, 30))).toBe(at(5, 13));
+    expect(timeText(en, at(5, 12, 31))).toBe('5:13 AM');
+    expect(timeText(en, null)).toBe(NO_TIME);
+    expect(NO_TIME).toBe('–');
+  });
+});
+
+describe('prayerRowText (RELAY step 69e1)', () => {
+  const text = (i18n: typeof en, row: PrayerPageRow, doc: PrayerDoc | null, times: PrayerTimes | null = TIMES) => prayerRowText(i18n, row, doc, times);
+
+  it('asks for a city while none is chosen', () => {
+    expect(text(en, 'city', null)).toEqual({ name: 'Choose your city', value: null, hint: 'Lablo computes the prayer times for the city you choose' });
+    expect(text(ar, 'city', null)).toEqual({ name: 'اختر مدينتك', value: null, hint: 'يحسب لابلو مواقيت الصلاة للمدينة التي تختارها' });
+    // (No other row shows then.)
+    expect(text(en, 'method', null)).toEqual({ name: '', value: null, hint: '' });
+  });
+
+  it("names the city as the picker showed it, in the page's language", () => {
+    expect(text(en, 'city', MAKKAH)).toEqual({ name: 'Makkah, Saudi Arabia', value: null, hint: "Today's times are computed for this city. OK to change it" });
+    expect(text(ar, 'city', MAKKAH).name).toBe('مكة، السعودية');
+    expect(text(appI18n('en-XA', { isolate: false }), 'city', MAKKAH).name).toBe('Makkah, Saudi Arabia');
+  });
+
+  it('shows the method, Asr and the far-north rule in words', () => {
+    expect(text(en, 'method', MAKKAH)).toEqual({ name: 'Calculation method', value: 'Umm al-Qura', hint: "Chosen with your city's country. Follow your local mosque" });
+    expect(text(ar, 'method', { ...MAKKAH, method: 'isna' }).value).toBe('أمريكا الشمالية');
+    const methods: Array<[PrayerDoc['method'], string]> = [
+      ['mwl', 'Muslim World League'],
+      ['isna', 'North America'],
+      ['egypt', 'Egypt'],
+      ['karachi', 'Karachi'],
+      ['dubai', 'Dubai'],
+      ['kuwait', 'Kuwait'],
+      ['qatar', 'Qatar'],
+    ];
+    for (const [method, words] of methods) expect(text(en, 'method', { ...MAKKAH, method }).value).toBe(words);
+    expect(text(en, 'school', MAKKAH)).toEqual({ name: 'Asr calculation', value: 'Standard', hint: "Standard: Shafi'i, Maliki and Hanbali. Asr is later for Hanafi" });
+    expect(text(en, 'school', { ...MAKKAH, asr: 'hanafi' }).value).toBe('Hanafi');
+    expect(text(ar, 'school', MAKKAH).value).toBe('الجمهور');
+    expect(text(en, 'far', MAKKAH)).toEqual({ name: 'Far north', value: 'Middle of the night', hint: 'Sets Fajr and Isha where twilight lasts all night in summer' });
+    expect(text(en, 'far', { ...MAKKAH, highLatitude: 'seventh' }).value).toBe('A seventh of the night');
+    expect(text(en, 'far', { ...MAKKAH, highLatitude: 'angle' }).value).toBe('Twilight angle');
+    expect(text(ar, 'far', { ...MAKKAH, highLatitude: 'angle' }).value).toBe('زاوية الشفق');
+  });
+
+  it("shows each prayer's time today, and how far it is moved", () => {
+    expect(text(en, 'fajr', MAKKAH)).toEqual({ name: 'Fajr', value: '5:12 AM', hint: 'As computed for today' });
+    expect(text(en, 'sunrise', MAKKAH).value).toBe('6:32 AM');
+    expect(text(en, 'maghrib', MAKKAH).name).toBe('Maghrib');
+    const moved = { ...MAKKAH, adjust: { isha: 3, dhuhr: -1 } };
+    expect(text(en, 'isha', moved).hint).toBe('3 min later than computed');
+    expect(text(en, 'dhuhr', moved).hint).toBe('1 min earlier than computed');
+    expect(text(ar, 'isha', moved)).toEqual({ name: 'العشاء', value: ar.time(new Date(at(18, 55))), hint: 'بعد الوقت المحسوب بـ3 دقائق' });
+    expect(text(ar, 'dhuhr', moved).hint).toBe('قبل الوقت المحسوب بدقيقة');
+    expect(text(en, 'asr', MAKKAH, null).value).toBe(NO_TIME);
+  });
+});
+
+describe('PrayerTimesView', () => {
+  it('draws the city’s row alone while none is chosen, with no value', () => {
+    const view = PrayerTimesView({ i18n: en, page: page(null, null), item: () => idle });
+    expect(propsOf(byTestId(view, 'prayer-times')[0])['data-count']).toBe(1);
+    const row = byTestId(view, 'prayer-city')[0];
+    expect(textOf(row)).toBe('Choose your cityLablo computes the prayer times for the city you choose');
+    expect(propsOf(row)['data-value']).toBe('');
+    expect(byTestId(view, 'prayer-city-value')).toEqual([]);
+  });
+
+  it('draws the rows in view, each with its value and the time in `data-time`, rounded', () => {
+    const view = PrayerTimesView({ i18n: en, page: page({ ...MAKKAH, adjust: { fajr: 2 } }), item: (i) => (i === 1 ? focused : idle) });
+    expect(propsOf(byTestId(view, 'prayer-times')[0])['data-count']).toBe(10);
+    expect(propsOf(byTestId(view, 'prayer-city')[0])['data-value']).toBe('104515');
+    expect(propsOf(byTestId(view, 'prayer-method')[0])).toMatchObject({ 'data-value': 'ummAlQura', 'data-state': 'focused', class: 'settings__row settings__switch is-focused' });
+    expect(textOf(byTestId(view, 'prayer-method-value')[0])).toBe('Umm al-Qura');
+    expect(propsOf(byTestId(view, 'prayer-school')[0])['data-value']).toBe('shafii');
+    expect(propsOf(byTestId(view, 'prayer-far')[0])['data-value']).toBe('middle');
+    expect(propsOf(byTestId(view, 'prayer-fajr')[0])).toMatchObject({ 'data-value': '2', 'data-time': at(5, 12) });
+    expect(propsOf(byTestId(view, 'prayer-sunrise')[0])['data-time']).toBe(at(6, 32));
+    expect(propsOf(byTestId(view, 'prayer-method')[0])['data-time']).toBeUndefined();
+    // Seven in view from the top.
+    expect(byTestId(view, 'prayer-maghrib')).toEqual([]);
+  });
+
+  it('draws the rows from the window’s top', () => {
+    const view = PrayerTimesView({ i18n: ar, page: page({ ...MAKKAH, asr: 'hanafi', highLatitude: 'seventh' }), item: () => idle, top: 3, at: 9 });
+    expect(byTestId(view, 'prayer-city')).toEqual([]);
+    expect(propsOf(byTestId(view, 'prayer-far')[0])['data-value']).toBe('seventh');
+    const fromTop = PrayerTimesView({ i18n: ar, page: page({ ...MAKKAH, asr: 'hanafi' }), item: () => idle });
+    expect(propsOf(byTestId(fromTop, 'prayer-school')[0])['data-value']).toBe('hanafi');
+    expect(textOf(byTestId(view, 'prayer-isha-value')[0])).toBe(ar.time(new Date(at(18, 55))));
+  });
+
+  it('draws no time while the maths give none', () => {
+    const view = PrayerTimesView({ i18n: en, page: page(MAKKAH, null), item: () => idle, top: 3, at: 9 });
+    expect(textOf(byTestId(view, 'prayer-isha-value')[0])).toBe(NO_TIME);
+    expect(propsOf(byTestId(view, 'prayer-isha')[0])['data-time']).toBeUndefined();
+  });
+});
+
+describe('PrayerTimeView', () => {
+  it("says today's time and the computed one, then the move", () => {
+    const view = PrayerTimeView({ i18n: en, page: page({ ...MAKKAH, adjust: { isha: 3 } }, TIMES, 'isha'), item: () => focused });
+    expect(propsOf(byTestId(view, 'prayer-time')[0])['data-prayer']).toBe('isha');
+    expect(textOf(view)).toContain('Isha');
+    expect(textOf(byTestId(view, 'prayer-time-intro')[0])).toBe('Today 6:55 PM, computed 6:52 PM. Match it to your local mosque.');
+    expect(propsOf(byTestId(view, 'prayer-move')[0])).toMatchObject({ 'data-value': '3', 'data-state': 'focused' });
+    expect(textOf(byTestId(view, 'prayer-move-value')[0])).toBe('3 min later');
+  });
+
+  it('says the move in each direction and in Arabic', () => {
+    const later = (doc: PrayerDoc, i18n = en): string => textOf(byTestId(PrayerTimeView({ i18n, page: page(doc, TIMES, 'fajr'), item: () => idle }), 'prayer-move-value')[0]);
+    expect(later(MAKKAH)).toBe('Not moved');
+    expect(later({ ...MAKKAH, adjust: { fajr: -1 } })).toBe('1 min earlier');
+    expect(later({ ...MAKKAH, adjust: { fajr: 2 } }, ar)).toBe('بعده بدقيقتين');
+    expect(later({ ...MAKKAH, adjust: { fajr: -11 } }, ar)).toBe('قبله بـ11 دقيقة');
+    expect(later(MAKKAH, ar)).toBe('دون تحريك');
+  });
+
+  it('draws the dash for a time the maths give none', () => {
+    const view = PrayerTimeView({ i18n: en, page: page(MAKKAH, null, 'fajr'), item: () => idle });
+    expect(textOf(byTestId(view, 'prayer-time-intro')[0])).toBe(`Today ${NO_TIME}, computed ${NO_TIME}. Match it to your local mosque.`);
+  });
+
+  it('draws nothing without settings or a prayer', () => {
+    expect(PrayerTimeView({ i18n: en, page: page(null, null, 'fajr'), item: () => idle })).toBeNull();
+    expect(PrayerTimeView({ i18n: en, page: page(MAKKAH, TIMES, null), item: () => idle })).toBeNull();
+  });
+});

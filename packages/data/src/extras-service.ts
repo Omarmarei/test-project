@@ -1,7 +1,7 @@
 /**
  * The extras worker's service (RELAY steps 62b and 68c, PLAN-2 §6.0 and §6.7): the persistent
  * worker beside the query worker that runs the guide scan, and will hold the reminders' look-ups
- * (68e) and the prayer maths (69). It reads the guide stores read-only (`walkGuides`,
+ * (68e); the prayer maths run in main (step 69e's refine). It reads the guide stores read-only (`walkGuides`,
  * guide-scan.ts) and opens the database at its first call, so an extras worker that nothing has
  * asked yet holds no connection.
  *

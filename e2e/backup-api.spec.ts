@@ -200,8 +200,10 @@ async function wipe(page: Page): Promise<void> {
 const REMINDER_TITLES = ['Evening concert by the old harbour', 'Cooking at the river house'];
 /** Two followed texts (step 68d1): in the clear only on the TV and inside the opened envelope too. */
 const FOLLOW_TEXTS = ['Lighthouse keepers weekly', 'Mountain rescue diaries'];
+/** The prayer settings' city (step 69e1): its labels in the clear only on the TV and inside the opened envelope too. */
+const PRAYER = { city: { id: 104515, label: { en: 'Makkah, Saudi Arabia', ar: 'مكة المكرمة، السعودية' }, country: 'SA', latitude: 21.43, longitude: 39.83 }, method: 'ummAlQura' } as const;
 
-function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' | 'reminders' | 'follows'> {
+function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' | 'reminders' | 'follows' | 'prayer'> {
   const channels = [catalog.live[0]!, catalog.live[3]!];
   const movie = catalog.movies[0]!;
   const show = catalog.series[0]!;
@@ -220,6 +222,8 @@ function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' |
     }),
     // The followed texts (step 68d1).
     follows: FOLLOW_TEXTS.map((text) => ({ text })),
+    // The prayer settings (step 69e1).
+    prayer: { city: { ...PRAYER.city, label: { ...PRAYER.city.label } }, method: PRAYER.method },
   };
 }
 
@@ -303,6 +307,7 @@ for (const language of ['en', 'ar'] as const) {
         expect(opened!.favourites).toHaveLength(2);
         expect((opened!.reminders as Array<{ title: string }>).map((r) => r.title)).toEqual(REMINDER_TITLES);
         expect(opened!.follows).toEqual(FOLLOW_TEXTS.map((text) => ({ text })));
+        expect(opened!.prayer).toEqual(PRAYER);
       } else {
         expect(opened!.guides).toEqual([{ id: 's1', url: guideLink() }]);
       }
@@ -315,8 +320,8 @@ for (const language of ['en', 'ar'] as const) {
       expect(readEnvelope(blobBytes.toString('utf8'))).toEqual(envelope);
       expect(await backupRow(keys.lookupId)).toEqual({ writeTokenHash: tokenHash(keys.writeToken), size: blobBytes.length });
 
-      // "No plaintext": the source, the favourites' names, the reminders' titles and the followed texts, in the clear only on the TV and inside the opened envelope.
-      const names = language === 'en' ? [...(doc.favourites as Array<{ normName: string }>).map((f) => f.normName), ...REMINDER_TITLES, ...FOLLOW_TEXTS] : [ARABIC_NAME];
+      // "No plaintext": the source, the favourites' names, the reminders' titles, the followed texts and the prayer city, in the clear only on the TV and inside the opened envelope.
+      const names = language === 'en' ? [...(doc.favourites as Array<{ normName: string }>).map((f) => f.normName), ...REMINDER_TITLES, ...FOLLOW_TEXTS, PRAYER.city.label.en, PRAYER.city.label.ar] : [ARABIC_NAME];
       const needles = language === 'en' ? [host, U, P, `http://${host}`, ...names] : [host, U, P, m3uLink(), guideLink(), '/get.php?username=', '/xmltv.php?username=', ...names];
       expect(leaks(JSON.stringify(opened), needles)).toEqual(needles);
       for (const request of front.received) {
@@ -350,6 +355,7 @@ for (const language of ['en', 'ar'] as const) {
       expect(restored.shows).toEqual(opened!.shows);
       expect(restored.reminders).toEqual(opened!.reminders);
       expect(restored.follows).toEqual(opened!.follows);
+      expect(restored.prayer).toEqual(opened!.prayer);
       await appIdle(page);
     });
     expect(errors).toEqual([]);

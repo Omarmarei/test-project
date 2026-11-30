@@ -2,6 +2,8 @@ import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
 import type { EditorBinding, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
 import { SCREEN, bindEditor, createTextEditor, fits } from '@lablo/ui';
+import type { PrayerMethod } from '@lablo/core';
+import type { PrayerCity } from '@lablo/data/client';
 import type { City, CityBook } from './city-book';
 
 /**
@@ -68,6 +70,16 @@ export function cityWhere(line: CityLine, language: CityLanguage): string {
   return line.region === null ? `${join}${line.country}` : `${join}${line.region}${join}${line.country}`;
 }
 
+/**
+ * What a pick gives Settings › "Prayer times" (step 69e1): the city as the profile keeps it (its row
+ * in each language, so main never loads cities.js to show it), and the method its country starts
+ * with (the Muslim World League's for a country missing from the table).
+ */
+export interface CityChoice {
+  readonly city: PrayerCity;
+  readonly method: PrayerMethod;
+}
+
 export interface CityPickerOptions {
   /** The live screen's navigator: the picker is a screen on it. */
   readonly nav: Navigator;
@@ -89,6 +101,8 @@ export interface CityPicker {
   readonly found: ReadonlySignal<readonly City[]>;
   /** A row's words in `language`. */
   line(city: City, language: CityLanguage): CityLine;
+  /** The pick as the prayer settings keep it (step 69e1). */
+  choice(city: City): CityChoice;
   /** Opens the picker on the field, with nothing typed; `answer` gets the city picked, or null. */
   open(answer: (city: City | null) => void): void;
   setQuery(value: string): void;
@@ -126,6 +140,13 @@ export function createCityPicker(options: CityPickerOptions): CityPicker {
     return counts;
   };
 
+  const lineOf = (city: City, language: CityLanguage): CityLine => {
+    const name = nameOf(city, language);
+    const country = book.country(city.country);
+    const repeated = counted(language).get(`${city.country}|${name}`)! > 1;
+    return { name, region: repeated ? city.region : null, country: country === null ? city.country : country[language] };
+  };
+
   /** Closes the picker and answers `city`. */
   const close = (city: City | null): void => {
     const answer = waiting;
@@ -143,11 +164,17 @@ export function createCityPicker(options: CityPickerOptions): CityPicker {
     editor,
     query,
     found,
-    line(city, language) {
-      const name = nameOf(city, language);
+    line: lineOf,
+    choice(city) {
+      const label = (language: CityLanguage): string => {
+        const line = lineOf(city, language);
+        return line.name + cityWhere(line, language);
+      };
       const country = book.country(city.country);
-      const repeated = counted(language).get(`${city.country}|${name}`)! > 1;
-      return { name, region: repeated ? city.region : null, country: country === null ? city.country : country[language] };
+      return {
+        city: { id: city.id, label: { en: label('en'), ar: label('ar') }, country: city.country, latitude: city.latitude, longitude: city.longitude },
+        method: country === null ? 'mwl' : country.method,
+      };
     },
     open(answer) {
       const earlier = waiting;

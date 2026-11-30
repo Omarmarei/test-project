@@ -268,3 +268,24 @@ describe('a row’s words', () => {
     expect(cityWhere({ name: 'مكة المكرمة', region: null, country: 'السعودية' }, 'ar')).toBe('، السعودية');
   });
 });
+
+describe('a pick for the prayer settings (step 69e1)', () => {
+  it('gives the city as the profile keeps it: its row in each language, its country and place, and the country’s method', () => {
+    const t = setup();
+    expect(t.picker.choice(CITIES[0]!)).toEqual({
+      city: { id: 1, label: { en: 'Makkah, Saudi Arabia', ar: 'مكة المكرمة، السعودية' }, country: 'SA', latitude: 1, longitude: 2 },
+      method: 'ummAlQura',
+    });
+    // The state where the name repeats; the English name where there is no Arabic one.
+    expect(t.picker.choice(CITIES[1]!)).toEqual({
+      city: { id: 2, label: { en: 'Springfield, IL, United States', ar: 'Springfield، IL، الولايات المتحدة' }, country: 'US', latitude: 1, longitude: 2 },
+      method: 'isna',
+    });
+    expect(t.picker.choice(CITIES[9]!).method).toBe('mwl');
+  });
+
+  it('gives the Muslim World League’s method for a country missing from the table', () => {
+    const t = setup();
+    expect(t.picker.choice(CITIES[8]!)).toEqual({ city: { id: 9, label: { en: 'Springfield, AU', ar: 'Springfield، AU' }, country: 'AU', latitude: 1, longitude: 2 }, method: 'mwl' });
+  });
+});
