@@ -1851,6 +1851,29 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - The guard tests change on purpose: the table count. There is still no raw device ID and no email.
     - The production migration is step 34's, with Omar's OK.
     - **Done when:** standard done.
+    - **Refined in leg 217 (before building):**
+      - **What the code gave:**
+        - `schema.prisma` keeps enumerations as `String` with their values in code (`kind`, `status`, `purpose`, `platform`), ids as the wire's own text, and hashes as text. `PairSession.payload` keeps a sealed payload as `Json`.
+        - The guards in `database.web.test.ts`: the table list, pinned exactly; the drift check (`prisma migrate diff`) between the migrations and the schema; no column whose words are in `FORBIDDEN_COLUMN_WORDS` (`pass` is one of them, so a pass's end is `until`).
+        - `tokenHash` (crypto) is the b64url SHA-256 of a 32-byte token: the hash of `tvId`, `secret` and `auth`. A receipt and a voucher code are not 32 bytes, so 71b hashes those itself (b64url SHA-256 of the text).
+        - Each test run migrates a fresh `lablo_test` from `prisma/migrations`, so a constraint written by hand into a migration is tested as it will run.
+        - The protocol's seat (`seat`, `label {nonce, ct}`, `addedAt`, `seenAt`), `LICENCE_PRODUCTS` (`pass`, `lifetime`), `LICENCE_STORES` (`samsung`, `paymentwall`, `fake`), `PLATFORMS` (`tizen`, `webos`).
+      - **The tables** (ADR-016 §G's list, nothing more):
+        - **`Trial`:** `tvIdHash` (the key), `secretHash`, `platform`, `firstSeen`, `lockFrom` (null until a rule locks this TV's store and country; 71b writes it once, the later of `firstSeen` and the rule's `from`, so a later rule or another country can't move a trial that began). No "last seen" on a TV outside a household.
+        - **`Household`:** `id` (the `householdId` as sent), `authHash`, `createdAt`.
+        - **`Seat`:** `id` (16 random bytes, base64url), `householdId`, `tvIdHash` (unique: a TV sits in one household), `labelNonce` and `labelCt` (the sealed label as two text columns, so the row needs no JSON check on the way out), `addedAt`, `seenAt`. The five-seat limit is 71b's, in one statement.
+        - **`Licence`:** `id`, the owner, `kind`, `until`, `store`, `receiptHash`, `voucherHash`, `refundedAt` (a date says "refunded" and when), `createdAt`.
+          - **One owner:** `householdId`, or `tvIdHash` for a voucher redeemed on a TV with no Lablo code yet (the redeem request carries no household). 71b moves it to the household when that TV makes or joins one, so the licence outlives the TV.
+          - **`store`** is the protocol's three plus `voucher`. `(store, receiptHash)` is unique: a purchase counts once. A voucher's licence keeps the hash of its code hash and the redeeming TV there, so the same TV redeeming twice makes one licence, and `voucherHash` points at the voucher (71d's lookup).
+        - **`Voucher`:** `codeHash` (the key), `kind` (what it gives), `maxUses`, `uses`, `createdAt`. A reviewer's kind comes with 71d.
+      - **Constraints the schema can't say, written into the migration:** a licence has exactly one owner; `until` is null exactly for `lifetime`; `voucherHash` is set exactly for `store = 'voucher'`; a voucher's `uses` stays within 0 and `maxUses` (at least 1). Every foreign key refuses a delete (no cascade): the admin CLI removes rows on purpose.
+      - **The guards:**
+        - the table list becomes the nine; each licence table's columns are pinned exactly, so a new column is a change someone made on purpose;
+        - **a new guard, `plainSecretColumn`:** a column named for a secret (`secret`, `auth`, `token`, `receipt`, `voucher`, `code`, or `tv` with `id`) must end in `Hash`. `DiagReport.code` is the one listed exception (a support code the TV shows);
+        - the forbidden words stay as they are.
+      - **Tests first:** `web-db.test.ts` (the new guard), `database.web.test.ts` (the tables, the pins, a round trip and each constraint refused by Postgres). Mutation over the migration's SQL and the guard, the list written first.
+      - **No route yet,** so nothing crosses the server: no no-plaintext test (71b's done-when has it), no e2e, no UI.
+      - **The dev migration** runs on the local Docker database only (test-only, no approval). Production is step 34's.
   - [ ] 71b. **Endpoints.**
     - check: registers or reads, and answers a signed token with `serverNow`;
     - redeem, household create, seat add and remove (at most 5);

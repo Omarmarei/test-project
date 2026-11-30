@@ -61,10 +61,17 @@ will live only in Vercel's settings and in a gitignored `.env`, which Omar fills
   works (no datasource needed).
 - **The tables** (`apps/web/prisma/schema.prisma`, architecture.md §3.2–3.4): `PairSession`,
   `Backup` (the metadata; the envelope goes to R2), `TelemetryEvent`, `DiagReport`. Steps 31–33
-  change their own table with their own migration.
+  change their own table with their own migration. Step 71a adds the licence's five: `Trial`,
+  `Household`, `Seat`, `Licence`, `Voucher` ("The licence's tables" below).
 - **Never a column for an IP address, a URL, a host, a device id or a credential.**
   `database.web.test.ts` splits every column's name into words and rejects those
   (`FORBIDDEN_COLUMN_WORDS` in `apps/web/test/web-db.ts`).
+- **A secret is kept only as its hash** (step 71a). A column named for one (`secret`, `auth`,
+  `token`, `receipt`, `voucher`, `code`, `key`, or `tv` with `id`) must end in `Hash`
+  (`plainSecretColumn`). `DiagReport.code` is the one exception the test lists.
+- **A rule Prisma's schema can't say** (a CHECK) is written by hand at the end of the generated
+  migration, named `<Table>_<rule>`, with a test that has Postgres refuse a broken row by that
+  name. The drift check doesn't see a CHECK, so only that test holds it.
 - **A schema change:** edit `schema.prisma`, start `pnpm web:db`, then
   `pnpm --filter @lablo/web exec prisma migrate dev --name <what-changed>`. It writes
   `prisma/migrations/<timestamp>_<name>/migration.sql` and applies it to the development database.
@@ -692,6 +699,30 @@ Where a TV sends the report the user asks for in Settings ("Send a report to sup
 - **By hand in the dev app** (`pnpm dev`, then `?api=<a local next start>`): the real route
   answers 400 to the dev app's `browser` platform, so the row says "Couldn't send it"; the
   e2e's stand-in is the way to see a code.
+
+## The licence's tables (step 71a)
+
+[ADR-016](../adr/ADR-016-licence-trial-token-household.md) §G lists what the licence service may
+store. Step 71a makes the tables; the routes come in step 71b, so nothing writes them yet.
+
+| Table | Holds | Notes |
+|---|---|---|
+| `Trial` | `tvIdHash`, `secretHash`, `platform`, `firstSeen`, `lockFrom` | One row per TV, kept for good (a deleted row would start that TV's trial again). `lockFrom` is the lock-on date, written once. |
+| `Household` | `id`, `authHash`, `createdAt` | `id` is the `householdId` the TV sends. |
+| `Seat` | `id`, `householdId`, `tvIdHash`, `labelNonce`, `labelCt`, `addedAt`, `seenAt` | A TV sits in one household (`tvIdHash` unique). The label is sealed on the TV. |
+| `Licence` | `id`, `householdId` or `tvIdHash`, `kind`, `until`, `store`, `receiptHash`, `voucherHash`, `refundedAt`, `createdAt` | One owner. `(store, receiptHash)` unique. |
+| `Voucher` | `codeHash`, `kind`, `maxUses`, `uses`, `createdAt` | Only the code's hash. |
+
+- **The CHECK constraints** (by hand, at the end of `licence_tables`'s `migration.sql`):
+  `Licence_one_owner`, `Licence_until_by_kind`, `Licence_voucher_by_store`,
+  `Voucher_uses_within_max`.
+- **Deleting:** every foreign key refuses. Remove a household's licences, then its seats, then
+  the household. A TV's row goes only once no seat and no licence names it.
+- **The migration** `licence_tables` is applied to the local development database only
+  (`prisma migrate deploy`, leg 217). Production is step 34's, with Omar's OK.
+- **Tests:** `pnpm test:web` (`apps/web/test/database.web.test.ts`: the nine tables, each licence
+  table's columns pinned, each constraint refused by Postgres by name); `pnpm test` runs
+  `web-db.test.ts` (the column guards).
 
 ## The wipe restored from the real API (step 32d1)
 
