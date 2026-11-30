@@ -313,4 +313,24 @@ describe('the guide scan in the test hook (steps 62b and 68c)', () => {
     await Promise.resolve();
     expect(answer).toBe(true);
   });
+
+  it('finds cities through cities.js, as plain rows, and none without a source (step 69c1)', async () => {
+    const asked: string[] = [];
+    const makkah = { id: 104515, en: 'Makkah', ar: 'مكة المكرمة', also: 'Mecca', country: 'SA', region: null, latitude: 21.43, longitude: 39.83 };
+    const target: TestHookTarget = {};
+    installTestHook(target, null, null, null, null, null, {
+      search: (text) => {
+        asked.push(text);
+        return text === 'boom' ? Promise.reject(new Error('cities.js did not load')) : Promise.resolve([makkah]);
+      },
+    });
+    await expect(target.__LABLO_TEST__!.findCities('mecca')).resolves.toEqual([
+      { id: 104515, en: 'Makkah', ar: 'مكة المكرمة', country: 'SA', region: null, latitude: 21.43, longitude: 39.83 },
+    ]);
+    await expect(target.__LABLO_TEST__!.findCities('boom')).rejects.toThrow('cities.js did not load');
+    expect(asked).toEqual(['mecca', 'boom']);
+    const bare: TestHookTarget = {};
+    installTestHook(bare);
+    await expect(bare.__LABLO_TEST__!.findCities('mecca')).resolves.toBeNull();
+  });
 });

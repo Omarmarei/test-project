@@ -364,6 +364,12 @@ importers:
         specifier: ^22.20.5
         version: 22.20.5
 
+  tools/cities:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+
   tools/device:
     dependencies:
       '@webos-tools/cli':

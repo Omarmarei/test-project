@@ -1,0 +1,13 @@
+{
+  "name": "@lablo/tools-cities",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "pnpm cities: the TV app's city list (apps/tv/src/cities/cities-data.ts) from GeoNames' cities15000 and alternateNamesV2 dumps, with Lablo's hand-written Arabic names. Run by hand, never in CI.",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5"
+  }
+}

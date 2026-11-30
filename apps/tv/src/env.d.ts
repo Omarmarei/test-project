@@ -66,7 +66,20 @@ interface Window {
     guideMatches(text: string): Promise<LabloGuideMatches | null>;
     /** "Remind me of all"'s run now (step 68e1), as after a guide refresh: `true` once it has ended (`null`: no engine). */
     remindFollows(): Promise<boolean | null>;
+    /** The city list's search (step 69c1: loads cities.js the first time), at most 50 rows by population (`null`: no list). */
+    findCities(text: string): Promise<readonly LabloCity[] | null>;
   };
+}
+
+/** A city of the list (RELAY step 69c1, `CityView` in src/test-hook.ts): GeoNames' public data. */
+interface LabloCity {
+  readonly id: number;
+  readonly en: string;
+  readonly ar: string | null;
+  readonly country: string;
+  readonly region: string | null;
+  readonly latitude: number;
+  readonly longitude: number;
 }
 
 /** A guide scan's counts (RELAY steps 62b and 68c, `GuideScanView` in src/test-hook.ts): no guide's id. */

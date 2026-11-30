@@ -183,6 +183,32 @@ for (const platform of ['tizen', 'webos'] as const) {
     expect(errors).toEqual([]);
   });
 
+  test(`the store ${platform} bundle loads cities.js on the first city search, once, and again after a failed load (step 69c1)`, async ({ page }) => {
+    expect(existsSync(path.join(DIST, platform, 'index.html')), `${DIST} is missing: run pnpm build:tv before pnpm e2e`).toBe(true);
+    const copy = test.info().outputPath(platform);
+    cpSync(path.join(DIST, platform), copy, { recursive: true });
+    const citiesJs = path.join(copy, 'cities.js');
+    // The city list is cities.js's alone: main.js keeps the loader.
+    expect(readFileSync(citiesJs, 'utf8')).toContain('Dearborn');
+    expect(readFileSync(path.join(copy, 'main.js'), 'utf8')).not.toContain('Dearborn');
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+    renameSync(citiesJs, `${citiesJs}.away`);
+    await page.goto(pathToFileURL(path.join(copy, 'index.html')).href);
+    await expect(page.getByTestId('onboarding')).toHaveAttribute('data-ready', 'true');
+    // Missing: the search fails, and the next one asks for the file again.
+    const failed = await page.evaluate(() => window.__LABLO_TEST__!.findCities('makkah').then(() => 'found', (error: unknown) => String(error)));
+    expect(failed).not.toBe('found');
+    renameSync(`${citiesJs}.away`, citiesJs);
+    const makkah = await page.evaluate(() => window.__LABLO_TEST__!.findCities('مكة'));
+    expect(makkah?.[0]).toEqual({ id: 104515, en: 'Makkah', ar: 'مكة المكرمة', country: 'SA', region: null, latitude: 21.43, longitude: 39.83 });
+    const springfields = await page.evaluate(() => window.__LABLO_TEST__!.findCities('springfield'));
+    expect(springfields?.map((city) => city.region).sort()).toEqual(['IL', 'MA', 'MO', 'OH', 'OR']);
+    // In once, by a script tag that is gone again.
+    expect(await page.evaluate(() => document.querySelectorAll('script[src="cities.js"]').length)).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
   test(`the ${platform} bundle starts on onboarding from file://, types into a field by remote keys, loads settings.js on the first open of Settings (step 35e) and switches to Arabic there (step 38d2)`, async ({ page }) => {
     expect(existsSync(path.join(DIST, platform, 'index.html')), `${DIST} is missing: run pnpm build:tv before pnpm e2e`).toBe(true);
     // A copy of the store build: its settings.js is taken away for a while.
