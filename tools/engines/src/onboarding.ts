@@ -38,9 +38,15 @@
  *    grid is measured against MOVIES_LAYOUT from the inline start, each tile's title and poster
  *    checked against the fixture (the posters drawn, decoded at their files' size; the movies
  *    without one, or whose poster fails, show the title), and the rail and the focused tile.
+ * 9. The settings (RELAY step 35e, settings.js) and Settings › "Prayer times" (step 69e1w): down
+ *    to its row, OK (no city yet: one row), OK, which loads cities.js and opens the city picker;
+ *    OK gives its field DOM focus, the city's name is typed as `char` events (`mecca`, or «مكة»
+ *    in Arabic: Makkah alone), OK ends the edit on the first result, OK picks it, and the page
+ *    shows its ten rows with Makkah's id on the city's. The picker is measured by its own boxes
+ *    (the field, the title, the rows; a name cut). Back twice to the header.
  * Each screen on the way is measured as in the e2e test (1920x1080, the safe area, no label
- * cut), and the form, done, live, category, (Tizen) exit, guide and movies screens are saved as
- * screenshots.
+ * cut), and the form, done, live, category, (Tizen) exit, guide, movies, settings, city picker and
+ * prayer screens are saved as screenshots.
  * At every step the focus engine (`window.__LABLO_TEST__`, step 14b) and the screen drawing it
  * must agree.
  *
@@ -99,6 +105,10 @@ export const SOURCE_NAME = new URL(FIXTURE_ORIGIN).hostname;
 export const LAYOUT_BOXES = '.z-button, .z-field, .z-progress, .z-spinner, .onboarding__title, .onboarding__text, .onboarding__note, .onboarding__counts';
 export const LAYOUT_LABELS = '.z-button__label, .onboarding__title, .z-field__label, .z-field__note';
 
+/** The city picker's boxes and labels (step 69e1w; apps/tv cities/city-picker.css): the field, the title, each city's row; a name cut. */
+export const CITY_BOXES = '.z-field, .city-picker__title, .city-picker__row';
+export const CITY_LABELS = '.city-picker__title, .z-field__label, .z-field__note, .city-picker__name';
+
 /** Onboarding and the live screen as the harness sees them. */
 export interface WalkState extends LiveView {
   readonly href: string;
@@ -135,7 +145,16 @@ export interface WalkState extends LiveView {
   readonly films: MoviesView | null;
   /** `[data-testid=settings-screen]`: the settings show, their file loaded (RELAY step 35e: settings.js). */
   readonly settings: boolean;
-  /** `data-screen`, `data-zone`, `data-index` and `data-language` of onboarding, the live screen or the guide; onboarding's `data-editing`. */
+  /** `[data-testid=city-picker][data-ready=true]`: the city picker shows, cities.js loaded (RELAY step 69c2). */
+  readonly picker: boolean;
+  /** The picker's field text (`data-query`), how many cities it found (`data-count`), and the first one's GeoNames id (null elsewhere). */
+  readonly query: string | null;
+  readonly found: number | null;
+  readonly firstCity: string | null;
+  /** Settings › "Prayer times" (RELAY step 69e1): its row count, and its city row's `data-value` (the city's id; '' with none set; null elsewhere). */
+  readonly prayerRows: number | null;
+  readonly city: string | null;
+  /** `data-screen`, `data-zone`, `data-index` and `data-language` of onboarding, the live screen or the guide; onboarding's and the picker's `data-editing`. */
   readonly screen: string | null;
   readonly zone: string | null;
   readonly index: number | null;
@@ -185,13 +204,14 @@ export const WALK_EXPRESSION = `(function () {
   var guide = document.querySelector('[data-testid="guide-screen"]');
   var movies = document.querySelector('[data-testid="movies-screen"]');
   var settings = document.querySelector('[data-testid="settings-screen"]') || document.querySelector('[data-testid="lazy-loading"]');
-  var shown = ob || live || guide || movies || settings;
+  var picker = document.querySelector('[data-testid="city-picker"]');
+  var shown = ob || live || guide || movies || settings || picker;
   var outside = [];
-  all(live ? '${LIVE_BOXES}' : guide ? '${GUIDE_BOXES}' : movies ? '${MOVIES_BOXES}' : '${LAYOUT_BOXES}').forEach(function (el) {
+  all(live ? '${LIVE_BOXES}' : guide ? '${GUIDE_BOXES}' : movies ? '${MOVIES_BOXES}' : picker ? '${CITY_BOXES}' : '${LAYOUT_BOXES}').forEach(function (el) {
     var r = el.getBoundingClientRect();
     if (r.left < SAFE.left || r.top < SAFE.top || r.right > SAFE.right + 0.5 || r.bottom > SAFE.bottom + 0.5) outside.push(name(el));
   });
-  var cut = all(live ? '${LIVE_LABELS}' : guide ? '${GUIDE_LABELS}' : movies ? '${MOVIES_LABELS}' : '${LAYOUT_LABELS}')
+  var cut = all(live ? '${LIVE_LABELS}' : guide ? '${GUIDE_LABELS}' : movies ? '${MOVIES_LABELS}' : picker ? '${CITY_LABELS}' : '${LAYOUT_LABELS}')
     .filter(function (el) { return el.scrollWidth > el.clientWidth + 1; })
     .map(name);
   var view = liveView(live);
@@ -201,6 +221,10 @@ export const WALK_EXPRESSION = `(function () {
   var hook = window.__LABLO_TEST__;
   var liveCount = live ? live.querySelector('[data-testid="live-meta"] [data-n]') : null;
   var input = document.getElementById('${PLAYLIST_INPUT}');
+  var editor = ob || picker;
+  var firstCity = picker ? picker.querySelector('[data-testid="city-0"]') : null;
+  var prayer = document.querySelector('[data-testid="prayer-times"]');
+  var cityRow = document.querySelector('[data-testid="prayer-city"]');
   var status = document.querySelector('[data-testid="load-status"]');
   var error = document.querySelector('[data-testid="load-error"]');
   var active = document.activeElement;
@@ -226,10 +250,16 @@ export const WALK_EXPRESSION = `(function () {
     moviesTop: films ? films.top : null,
     films: films,
     settings: document.querySelector('[data-testid="settings-screen"]') !== null,
+    picker: picker !== null && picker.getAttribute('data-ready') === 'true',
+    query: picker ? picker.getAttribute('data-query') : null,
+    found: picker ? Number(picker.getAttribute('data-count')) : null,
+    firstCity: firstCity ? firstCity.getAttribute('data-id') : null,
+    prayerRows: prayer ? Number(prayer.getAttribute('data-count')) : null,
+    city: cityRow ? cityRow.getAttribute('data-value') : null,
     screen: shown ? shown.getAttribute('data-screen') : null,
     zone: shown ? shown.getAttribute('data-zone') : null,
     index: shown && shown.hasAttribute('data-index') ? Number(shown.getAttribute('data-index')) : null,
-    editing: ob ? ob.getAttribute('data-editing') : null,
+    editing: editor ? editor.getAttribute('data-editing') : null,
     language: shown ? shown.getAttribute('data-language') : null,
     hook: hook && hook.focusPath ? hook.focusPath() : null,
     category: view.category,
@@ -389,11 +419,19 @@ export interface Expectation {
   readonly moviesTop?: number;
   /** The settings show (their file loaded, step 35e). */
   readonly settings?: boolean;
+  /** The city picker shows (cities.js loaded, step 69c2); the text in its field, the cities found, the first one's id. */
+  readonly picker?: boolean;
+  readonly query?: string;
+  readonly found?: number;
+  readonly firstCity?: string;
+  /** Settings › "Prayer times" (step 69e1): its rows, and the city set ('' for none). */
+  readonly prayerRows?: number;
+  readonly city?: string;
 }
 
 export type Key = { readonly key: string; readonly keyCode: number };
-/** The screens a walk saves: the typed form, the done screen, the live screen, a category, the exit dialog (Tizen), the guide as it opens, later on and earlier, the movies screen and a category of it, and the settings. */
-export type WalkShot = 'form' | 'done' | 'live' | 'category' | 'exit' | 'guide' | 'guide-later' | 'guide-earlier' | 'movies' | 'movies-category' | 'settings';
+/** The screens a walk saves: the typed form, the done screen, the live screen, a category, the exit dialog (Tizen), the guide as it opens, later on and earlier, the movies screen and a category of it, the settings, the city picker with the city typed, and the prayer page with it set. */
+export type WalkShot = 'form' | 'done' | 'live' | 'category' | 'exit' | 'guide' | 'guide-later' | 'guide-earlier' | 'movies' | 'movies-category' | 'settings' | 'cities' | 'prayer';
 export const KEY = {
   enter: { key: 'Enter', keyCode: 13 },
   up: { key: 'ArrowUp', keyCode: 38 },
@@ -453,6 +491,14 @@ export type StepId =
   | 'movies-close'
   | 'settings-to'
   | 'settings-open'
+  | 'settings-prayer'
+  | 'prayer-open'
+  | 'city-open'
+  | 'city-edit'
+  | 'city-type'
+  | 'city-done'
+  | 'city-pick'
+  | 'prayer-close'
   | 'settings-close';
 
 /**
@@ -702,11 +748,30 @@ export function moviesSteps(language: WalkLanguage, platform: TvPlatform): WalkS
 /** The live header's "Settings": its last button (apps/tv `HEADER_SETTINGS`). */
 export const HEADER_SETTINGS = 5;
 
+/** Settings' "Prayer times" row (apps/tv `SETTINGS_ITEMS.indexOf('prayer')`, step 69e1). */
+export const SETTINGS_PRAYER = 6;
+
+/** The city picker's field input (apps/tv `CITY_FIELD_ID`, step 69c2): the text editor gives it DOM focus. */
+export const CITY_INPUT = 'city-field';
+
+/** What each walk types into the picker: Makkah's name as a viewer would type it, in the walk's language. */
+export const CITY_QUERY: Readonly<Record<WalkLanguage, string>> = { en: 'mecca', ar: 'مكة' };
+
+/** Makkah's GeoNames id: the one city either text finds, and the city row's `data-value` once picked. */
+export const MAKKAH = '104515';
+
+/** The prayer page's rows once a city is set (apps/tv `PRAYER_ROWS`): the city, method, Asr, far north, the six times. */
+export const PRAYER_PAGE_ROWS = 10;
 /**
  * Settings by keys (RELAY step 35e), from the header's "Movies" where the movies steps end: along
  * the header to "Settings" (its last button), OK, which loads settings.js by a script tag the
- * first time (the loader at the top of main.js) and opens the settings on their first row, and
- * Back to the header's "Settings".
+ * first time (the loader at the top of main.js) and opens the settings on their first row. Then
+ * "Prayer times" (step 69e1w): down to its row, OK (no city yet: the city's row alone), OK, which
+ * loads cities.js the same way and opens the city picker on its field (step 69c2); OK gives the
+ * field's input DOM focus, the city's name is typed as `char` events (`mecca`, or «مكة» in the
+ * Arabic walk: one city, Makkah), OK ends the edit on the first result, and OK picks it: back on
+ * the page, now its ten rows with Makkah's id on the city's. Back to the settings on that row,
+ * and Back to the header's "Settings".
  */
 export function settingsSteps(language: WalkLanguage, platform: TvPlatform): WalkStep[] {
   const tv = TV_KEYS[platform];
@@ -714,7 +779,9 @@ export function settingsSteps(language: WalkLanguage, platform: TvPlatform): Wal
   const along = ar ? KEY.left : KEY.right;
   const dir = ar ? 'rtl' : 'ltr';
   const onLive = (index: number, more: Expectation = {}): Expectation => ({ screen: 'live', zone: 'header', index, live: true, liveIdle: true, category: GUIDE_ENTRY, ...more });
+  const onPicker = (zone: string, more: Expectation): Expectation => ({ screen: 'city-picker', zone, index: 0, picker: true, ...more, language, dir });
   const moves = HEADER_SETTINGS - 1;
+  const query = CITY_QUERY[language];
   return [
     { id: 'settings-to', label: `${along.key} ${moves} times to "Settings"`, keys: Array.from({ length: moves }, () => along), expect: onLive(HEADER_SETTINGS), wait: 'live' },
     {
@@ -724,6 +791,47 @@ export function settingsSteps(language: WalkLanguage, platform: TvPlatform): Wal
       expect: { screen: 'settings', zone: 'items', index: 0, settings: true, language, dir },
       shot: 'settings',
       wait: 'load',
+    },
+    {
+      id: 'settings-prayer',
+      label: `ArrowDown ${SETTINGS_PRAYER} times to "Prayer times"`,
+      keys: Array.from({ length: SETTINGS_PRAYER }, () => KEY.down),
+      expect: { screen: 'settings', zone: 'items', index: SETTINGS_PRAYER, settings: true, language, dir },
+      wait: 'key',
+    },
+    {
+      id: 'prayer-open',
+      label: 'OK on "Prayer times"',
+      keys: [KEY.enter],
+      expect: { screen: 'prayer-times', zone: 'rows', index: 0, settings: true, prayerRows: 1, city: '', language, dir },
+      wait: 'key',
+    },
+    { id: 'city-open', label: 'OK on "Choose your city" (cities.js loads)', keys: [KEY.enter], expect: onPicker('field', { editing: '' }), wait: 'load' },
+    { id: 'city-edit', label: 'OK on the city field', keys: [KEY.enter], expect: onPicker('field', { editing: CITY_INPUT, active: CITY_INPUT }), wait: 'key' },
+    {
+      id: 'city-type',
+      label: `typing "${query}" (char events)`,
+      type: query,
+      expect: onPicker('field', { editing: CITY_INPUT, active: CITY_INPUT, query, found: 1, firstCity: MAKKAH }),
+      layout: 'city picker',
+      shot: 'cities',
+      wait: 'key',
+    },
+    { id: 'city-done', label: 'OK to end the edit', keys: [KEY.enter], expect: onPicker('results', { editing: '', active: 'BODY', found: 1, firstCity: MAKKAH }), wait: 'key' },
+    {
+      id: 'city-pick',
+      label: 'OK on the first city',
+      keys: [KEY.enter],
+      expect: { screen: 'prayer-times', zone: 'rows', index: 0, settings: true, picker: false, prayerRows: PRAYER_PAGE_ROWS, city: MAKKAH, language, dir },
+      shot: 'prayer',
+      wait: 'key',
+    },
+    {
+      id: 'prayer-close',
+      label: `Back (key ${tv.back.keyCode}) to the settings`,
+      keys: [tv.back],
+      expect: { screen: 'settings', zone: 'items', index: SETTINGS_PRAYER, settings: true, language, dir },
+      wait: 'key',
     },
     { id: 'settings-close', label: `Back (key ${tv.back.keyCode}) to the header`, keys: [tv.back], expect: { ...onLive(HEADER_SETTINGS), settings: false }, wait: 'live' },
   ];
@@ -842,7 +950,7 @@ export function describeState(state: WalkState): string {
   if (state.guide) parts.push(state.guideIdle ? 'the guide' : 'the guide, its data requests still running');
   if (state.screen !== null) parts.push(`${state.screen} · ${state.zone ?? '-'} ${state.index ?? '-'}`);
   else if (!state.live) parts.push(state.onboarding ? 'onboarding' : 'no screen yet');
-  if (state.screen !== null && !state.onboarding && !state.live && !state.guide && !state.movies && !state.settings) parts.push('not ready');
+  if (state.screen !== null && !state.onboarding && !state.live && !state.guide && !state.movies && !state.settings && !state.picker) parts.push('not ready');
   const drawn = drawnPath(state);
   if (drawn !== null && state.hook !== drawn) parts.push(`the focus engine at ${state.hook ?? 'nothing'}`);
   if (state.live) parts.push(`category ${state.category ?? '-'}, rows from ${state.top ?? '-'}`);
@@ -851,6 +959,11 @@ export function describeState(state: WalkState): string {
   }
   if (state.movies) parts.push(`${state.moviesIdle ? 'the movies screen' : 'the movies screen, its reads or posters still running'}: category ${state.moviesCategory ?? '-'}, rows from ${state.moviesTop ?? '-'}`);
   if (state.settings) parts.push('the settings');
+  if (state.picker) parts.push(`the city picker: "${state.query ?? ''}", ${state.found ?? 'none'} found${state.firstCity === null ? '' : `, ${state.firstCity} first`}`);
+  // (Other walks' states, read before step 69e1w, may lack the page's fields.)
+  if (typeof state.prayerRows === 'number') {
+    parts.push(`the prayer page: ${state.prayerRows} row${state.prayerRows === 1 ? '' : 's'}, ${typeof state.city === 'string' && state.city !== '' ? `city ${state.city} set` : 'no city set'}`);
+  }
   if (state.dialog) parts.push('the exit dialog');
   if (state.platformBack > 0) parts.push(`platformBack() called ${state.platformBack} time${state.platformBack === 1 ? '' : 's'}`);
   if (state.editing !== null && state.editing !== '') parts.push(`editing ${state.editing}`);
@@ -880,6 +993,13 @@ export function describeExpectation(expect: Expectation): string {
   if (expect.movies === false) parts.push('no movies screen');
   if (expect.settings === true) parts.push('the settings');
   if (expect.settings === false) parts.push('no settings');
+  if (expect.picker === true) parts.push('the city picker');
+  if (expect.picker === false) parts.push('no city picker');
+  if (expect.query !== undefined) parts.push(`"${expect.query}" in its field`);
+  if (expect.found !== undefined) parts.push(`${expect.found} ${expect.found === 1 ? 'city' : 'cities'} found`);
+  if (expect.firstCity !== undefined) parts.push(`city ${expect.firstCity} first`);
+  if (expect.prayerRows !== undefined) parts.push(`the prayer page with ${expect.prayerRows} row${expect.prayerRows === 1 ? '' : 's'}`);
+  if (expect.city !== undefined) parts.push(expect.city === '' ? 'no city set' : `city ${expect.city} set`);
   if (expect.moviesCategory !== undefined || expect.moviesTop !== undefined) parts.push(`movies category ${expect.moviesCategory ?? '*'}, rows from ${expect.moviesTop ?? '*'}`);
   if (expect.time !== undefined) parts.push(`the cursor at ${expect.time < 0 ? 'the programme the keys lead to (the cursor before the keys was not read)' : utcTime(expect.time)}`);
   if (expect.dialog !== undefined) parts.push(expect.dialog ? 'the exit dialog' : 'no exit dialog');
