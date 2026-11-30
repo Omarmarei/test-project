@@ -201,7 +201,7 @@ describe('the config doc', () => {
 describe('the setup funnel (RELAY step 63a)', () => {
   it('is a telemetry kind whose steps are pinned (step 72 appends its own; a server older than the app drops a step it does not know)', () => {
     expect(TELEMETRY_KINDS).toEqual(['app_start', 'ingest_done', 'play_result', 'stall', 'epg_match', 'capability', 'crash', 'funnel']);
-    expect(FUNNEL_STEPS).toEqual(['install', 'first_source', 'first_play', 'return_d7']);
+    expect(FUNNEL_STEPS).toEqual(['install', 'first_source', 'first_play', 'return_d7', 'trial_start', 'locked']);
     for (const step of FUNNEL_STEPS) expect(telemetryEventSchema.safeParse({ kind: 'funnel', at: 1, step }).success).toBe(true);
     expect(readTelemetryEvents([{ kind: 'funnel', at: 1, step: 'purchased' }, { kind: 'funnel', at: 2, step: 'install', host: 'panel.example' }])).toEqual({
       events: [{ kind: 'funnel', at: 2, step: 'install' }],

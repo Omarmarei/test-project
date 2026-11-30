@@ -3,8 +3,8 @@ import type { LicenceResult, LicenceRunRequest, LicenceStatus, PolicyLicence } f
 import type { LifecycleEvent } from '@lablo/platform-api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
-import type { LicenceEngine, RunningClock } from './licence-schedule';
-import { LICENCE_CHECK_MS, LICENCE_COUNT_MS, LICENCE_COUNTED_KEY, LICENCE_RETRY_MS, createLicenceSchedule, licenceViewOf, runningClock } from './licence-schedule';
+import type { HintStorage, LicenceEngine, RunningClock } from './licence-schedule';
+import { LICENCE_CHECK_MS, LICENCE_COUNT_MS, LICENCE_COUNTED_KEY, LICENCE_LOCKED_KEY, LICENCE_RETRY_MS, createLicenceSchedule, licenceViewOf, lockReasonOf, readLockHint, runningClock } from './licence-schedule';
 
 // RELAY step 72a (ADR-016 §E): when main asks the licence worker, and what it keeps of the answer.
 
@@ -86,7 +86,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function setup(options: { policy?: PolicyLicence | null | undefined; lifecycle?: boolean; request?: () => Promise<typeof BUILD> } = {}) {
+function setup(options: { policy?: PolicyLicence | null | undefined; lifecycle?: boolean; request?: () => Promise<typeof BUILD>; hint?: HintStorage | null } = {}) {
   const engine = new FakeEngine();
   const time = manualTimers(T0);
   const policy = signal<PolicyLicence | null | undefined>('policy' in options ? options.policy : POLICY);
@@ -117,6 +117,7 @@ function setup(options: { policy?: PolicyLicence | null | undefined; lifecycle?:
     now: time.now,
     timers: time.timers,
     running,
+    hint: 'hint' in options ? options.hint : null,
   });
   schedules.push(schedule);
   return {
@@ -383,6 +384,95 @@ describe('createLicenceSchedule', () => {
     t.time.advance(10 * LICENCE_CHECK_MS);
     await settle();
     expect(t.engine.runs).toHaveLength(1);
+  });
+});
+
+/** A `localStorage` stand-in for the lock's hint. */
+function hintStorage(initial: string | null = null) {
+  const kept = new Map<string, string>();
+  if (initial !== null) kept.set(LICENCE_LOCKED_KEY, initial);
+  return {
+    kept,
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+  };
+}
+
+describe('the lock at start (step 72c): the last answer’s reason, kept for the next start', () => {
+  it('keeps its storage key', () => {
+    expect(LICENCE_LOCKED_KEY).toBe('lablo.licence.locked');
+  });
+
+  it('reads a kept reason, and nothing else', () => {
+    expect(readLockHint(hintStorage('over'))).toBe('over');
+    expect(readLockHint(hintStorage('unchecked'))).toBe('unchecked');
+    for (const bad of [null, '', 'locked', 'OVER', 'trial']) expect(readLockHint(hintStorage(bad)), String(bad)).toBeNull();
+    expect(readLockHint(null)).toBeNull();
+    const broken = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => undefined,
+      removeItem: () => undefined,
+    };
+    expect(readLockHint(broken)).toBeNull();
+  });
+
+  it('gives the view’s reason once there is a view, else the hint’s', () => {
+    const view = (state: 'trial' | 'licensed' | 'locked' | 'exempt', reason: 'over' | 'unchecked' | null = null) => ({ state, ends: null, reason, seats: 0, ahead: 0 });
+    expect(lockReasonOf(null, null)).toBeNull();
+    expect(lockReasonOf(null, 'unchecked')).toBe('unchecked');
+    expect(lockReasonOf(view('locked', 'unchecked'), null)).toBe('unchecked');
+    expect(lockReasonOf(view('locked', 'over'), 'unchecked')).toBe('over');
+    // A locked view without its reason reads as over.
+    expect(lockReasonOf(view('locked'), null)).toBe('over');
+    for (const state of ['trial', 'licensed', 'exempt'] as const) expect(lockReasonOf(view(state), 'over'), state).toBeNull();
+  });
+
+  it('is locked from the hint before the first answer, then as each answer says, and keeps the reason (removed when not locked)', async () => {
+    const storage = hintStorage('unchecked');
+    const t = setup({ hint: storage });
+    expect(t.schedule.locked.value).toBe('unchecked');
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.cached(result(status('locked', { reason: 'over' }), 'cached'));
+    expect(t.schedule.locked.value).toBe('over');
+    expect(storage.kept.get(LICENCE_LOCKED_KEY)).toBe('over');
+    t.engine.last.resolve(result(status('trial', { ends: T0 + HOUR })));
+    await settle();
+    expect(t.schedule.locked.value).toBeNull();
+    expect(storage.kept.has(LICENCE_LOCKED_KEY)).toBe(false);
+  });
+
+  it('is not locked with no hint, nor with no storage, before the first answer', () => {
+    expect(setup({ hint: hintStorage() }).schedule.locked.value).toBeNull();
+    expect(setup({ hint: null }).schedule.locked.value).toBeNull();
+  });
+
+  it('runs on when the storage throws', async () => {
+    const broken = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+      removeItem: () => {
+        throw new Error('SecurityError');
+      },
+    };
+    const t = setup({ hint: broken });
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.resolve(result(status('locked', { reason: 'over' })));
+    await settle();
+    expect(t.schedule.locked.value).toBe('over');
+    const asked = t.schedule.checkNow();
+    await settle();
+    t.engine.last.resolve(result(status('exempt')));
+    await expect(asked).resolves.toEqual(result(status('exempt')));
+    expect(t.schedule.locked.value).toBeNull();
   });
 });
 

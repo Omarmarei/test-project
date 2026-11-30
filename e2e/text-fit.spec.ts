@@ -47,7 +47,8 @@ import { misfits } from './text-fit';
  * last the live list's box after a preview left resting ended (step 67d2: Back keeps the stream in
  * the box, then four hours pass on `page.clock`). The licence (step 72b): the config locks every
  * TV, so a start on the config server shows the trial's chip in the header, Settings' last row
- * "Licence", and its page (the trial, "Check now" failing, a pass with two TVs). At
+ * "Licence", and its page (the trial, "Check now" failing, a pass with two TVs); then the lock card
+ * (step 72c: "Check now" failing, "Exit Lablo?" over it, the longer line of a TV not checked). At
  * each look at the player no button of the info bar may reach into its padding (`misfits` measures
  * a box's border, not its padding). Screenshots: artifacts/screenshots/text-fit/.
  * "Check the connection" opens with a config naming the test stream and the speed test file (step
@@ -566,6 +567,30 @@ for (const { locale, tag } of [
             await expect(shown).toHaveAttribute('data-check', 'checked', { timeout: 15_000 });
             await expect(page.getByTestId('licence-seats')).toBeVisible();
             await look('settings-licence-pass');
+            // The lock card (step 72c): the server says locked; Back out of Settings meets the card. Then "Check now"
+            // failing, "Exit Lablo?" over it, and the longer line of a TV not checked for too long; a trial lifts it again.
+            config.licence.next = { state: 'locked' };
+            await remote.press('OK');
+            await expect(shown).toHaveAttribute('data-state', 'locked', { timeout: 15_000 });
+            await remote.go('BACK', settingsRow('licence'));
+            await remote.press('BACK');
+            await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('licence-lock/actions/0');
+            await look('licence-lock');
+            config.licence.next = null;
+            await remote.go(next, 'licence-lock/actions/1');
+            await remote.go(next, 'licence-lock/actions/2');
+            await remote.press('OK');
+            await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-check', 'failed', { timeout: 15_000 });
+            await page.evaluate((line) => {
+              document.querySelector('[data-testid=licence-lock-line]')!.textContent = line;
+            }, (tag === 'ar' ? AR : EN)['licence.unchecked']);
+            await look('licence-lock-unchecked');
+            await remote.go('BACK', 'licence-exit/buttons/0');
+            await look('licence-lock-exit');
+            await remote.go('OK', 'licence-lock/actions/2');
+            config.licence.next = { state: 'trial', trialEnds: Date.now() + 42 * 86_400_000 };
+            await remote.press('OK');
+            await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);
             config.licence.next = null;
           }
           if (item === 'player') {

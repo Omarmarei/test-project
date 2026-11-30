@@ -1,0 +1,297 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import type { MockServer } from '../apps/mock-provider/src/server';
+import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { EN } from '../apps/tv/src/i18n/en';
+import { stripIsolates } from '../packages/core/src/bidi';
+import { devSignedAnswer } from '../tools/engines/src/config';
+import { devLicenceTokenKey, lockingLicence } from '../tools/engines/src/licence-stand-in';
+import { expectAnswer, expectShown, notice, pushAlert, shownAlert } from './alerts';
+import type { ConfigServer } from './config-server';
+import { doc, startConfigServer } from './config-server';
+import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { RemoteDriver } from './remote-driver';
+import { SETTINGS_ROWS, SETTINGS_FIRST, fromSettingsRow, settingsRow } from './settings-rows';
+
+/**
+ * RELAY step 72c: the licence's lock, in English and Arabic, against the e2e config server (a
+ * config whose rule locks every TV) and its licence stand-in (tokens signed with the dev licence
+ * key; 503 until the test gives an answer).
+ *
+ * - **The trial or pass ended** (the stand-in's `locked`): the lock card over the live screen,
+ *   "Lablo is locked", why, what stays open; Buy · I already have a licence · Check now · Settings,
+ *   on Buy. The colour keys open nothing under it. Buy and "I already have a licence" open the
+ *   Licence page (72c); Settings opens over the card with "Check the connection" and the rest, and
+ *   Back returns to the card. Back on the card: "Exit Lablo?" (Stay keeps it). The funnel's
+ *   `trial_start` and `locked` (the step and its time only). A check that answers lifetime: the
+ *   card goes, the live list is back.
+ * - **Not checked for too long** (a token past its hold, no grace, the check failing): the card
+ *   says so, on "Check now"; it fails, then a trial's token lifts the lock.
+ * - **At start** (the last answer's reason kept in `localStorage`): after a reload the card shows
+ *   at once and the channel watched last doesn't play (no stream asked).
+ * - **Per store and country** (English): a rule for another country or platform leaves the TV
+ *   exempt; one for its country from a later day counts the trial from that day.
+ */
+const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
+const DAY = 86_400_000;
+
+let app: MockServer;
+let host: string;
+let config: ConfigServer;
+
+test.beforeAll(async () => {
+  mkdirSync(SHOTS, { recursive: true });
+  app = await mock({ now: () => Date.now() });
+  host = (await listen(app)).replace(/^http:\/\//, '');
+  config = await startConfigServer('');
+});
+test.afterAll(async () => {
+  await app.close();
+  await config.close();
+});
+test.afterEach(() => {
+  config.licence.next = null;
+});
+
+function focus(page: Page): Promise<string> {
+  return page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '');
+}
+
+function licence(page: Page): Promise<LabloLicenceView | null> {
+  return page.evaluate(() => window.__LABLO_TEST__?.licence() ?? null);
+}
+
+function checkNow(page: Page): Promise<LabloLicenceView | null> {
+  return page.evaluate(() => window.__LABLO_TEST__?.checkLicence() ?? Promise.resolve(null));
+}
+
+const text = async (page: Page, id: string): Promise<string> => stripIsolates((await page.getByTestId(id).textContent()) ?? '');
+
+/** The funnel steps the telemetry stand-in got from post `from` on, with each event's keys. */
+function funnelEvents(from: number): { step: unknown; keys: string[] }[] {
+  const out: { step: unknown; keys: string[] }[] = [];
+  for (const post of config.telemetry.posts.slice(from)) {
+    const batch = JSON.parse(post) as { events: Record<string, unknown>[] };
+    for (const event of batch.events) if (event['kind'] === 'funnel') out.push({ step: event['step'], keys: Object.keys(event).sort() });
+  }
+  return out;
+}
+
+for (const { locale, tag } of [
+  { locale: 'en-US', tag: 'en' },
+  { locale: 'ar-SA', tag: 'ar' },
+] as const) {
+  const words = tag === 'ar' ? AR : EN;
+  // The key towards the reading end.
+  const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+
+  test(`the lock card: over the live screen, Settings open under it, the exit dialog, the funnel, unlocked by a check (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    // The lock on for every TV since yesterday; the check fails at first, so the TV counts its own trial.
+    config.serve(devSignedAnswer(doc({ licence: lockingLicence(12, Date.now() - DAY) })));
+    const posts = config.telemetry.posts.length;
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}`);
+    await settled(live);
+    await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+
+    await test.step('the server says the trial ended: the card over the live list, on Buy; why, and what stays open', async () => {
+      config.licence.next = { state: 'locked' };
+      await expect.poll(() => checkNow(page).then((v) => v?.state ?? null), { timeout: 15_000 }).toBe('locked');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
+      const card = page.getByTestId('licence-lock');
+      await expect(card).toHaveAttribute('data-reason', 'over');
+      await expect(page.getByTestId('licence-lock-screen')).toHaveAttribute('data-language', tag);
+      expect(await text(page, 'licence-lock-title')).toBe(words['licence.locked']);
+      expect(await text(page, 'licence-lock-line')).toBe(words['lock.over']);
+      expect(await text(page, 'licence-lock-open')).toBe(words['lock.open']);
+      expect([await text(page, 'lock-buy'), await text(page, 'lock-have'), await text(page, 'lock-check'), await text(page, 'lock-settings')]).toEqual([words['lock.buy'], words['lock.have'], words['licence.check'], words['settings.open']]);
+      // Nothing of the live screen under it.
+      await expect(page.getByTestId('channels')).toHaveCount(0);
+      await page.screenshot({ path: path.join(SHOTS, `licence-lock-${tag}-over.png`) });
+      // The colour keys and the Guide key open nothing.
+      await remote.press('GREEN', 'BLUE', 'GUIDE', 'RED');
+      await expect.poll(() => focus(page)).toBe('licence-lock/actions/0');
+    });
+
+    await test.step('Buy and "I already have a licence" open the Licence page (until 74a and 73b); Back returns to the card', async () => {
+      await remote.go('OK', 'licence/actions/0');
+      await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'locked');
+      expect(await text(page, 'licence-heading')).toBe(words['licence.locked']);
+      expect(await text(page, 'licence-line')).toBe(words['licence.over']);
+      await remote.go('BACK', 'licence-lock/actions/0');
+      await remote.go(next, 'licence-lock/actions/1');
+      await remote.go('OK', 'licence/actions/0');
+      await remote.go('BACK', 'licence-lock/actions/1');
+    });
+
+    await test.step('Settings opens over the card, "Licence" among its rows; "Check the connection" opens; Back returns to the card', async () => {
+      await remote.go(next, 'licence-lock/actions/2');
+      await remote.go(next, 'licence-lock/actions/3');
+      await remote.go('OK', SETTINGS_FIRST);
+      await expect(page.locator('.settings__items')).toHaveAttribute('data-count', String(SETTINGS_ROWS.length));
+      await fromSettingsRow(remote, SETTINGS_ROWS[0]!, 'connection');
+      await remote.press('OK');
+      await expect.poll(() => focus(page)).toMatch(/^connection-check\//);
+      await remote.go('BACK', settingsRow('connection'));
+      await remote.go('BACK', 'licence-lock/actions/3');
+    });
+
+    await test.step('Back on the card: "Exit Lablo?" over it; Stay keeps the card', async () => {
+      await remote.go('BACK', 'licence-exit/buttons/0');
+      await expect(page.getByTestId('exit-dialog')).toBeVisible();
+      await expect(page.getByTestId('licence-lock')).toBeVisible();
+      await page.screenshot({ path: path.join(SHOTS, `licence-lock-${tag}-exit.png`) });
+      await remote.go('OK', 'licence-lock/actions/3');
+      await expect(page.getByTestId('exit-dialog')).toHaveCount(0);
+    });
+
+    await test.step('an alert waits under the lock (the features are out of reach)', async () => {
+      await pushAlert(page, notice('under-lock'));
+      await page.waitForTimeout(1_000);
+      expect((await shownAlert(page)).id).toBe('');
+      await expect.poll(() => focus(page)).toBe('licence-lock/actions/3');
+    });
+
+    await test.step('the funnel: the trial began, then the lock; the step and its time only', async () => {
+      await page.evaluate(() => window.__LABLO_TEST__?.sendTelemetry());
+      await expect.poll(() => config.telemetry.posts.length).toBeGreaterThan(posts);
+      const funnel = funnelEvents(posts).filter((e) => e.step === 'trial_start' || e.step === 'locked');
+      expect(funnel.map((e) => e.step).sort()).toEqual(['locked', 'trial_start']);
+      for (const event of funnel) expect(event.keys).toEqual(['at', 'kind', 'step']);
+    });
+
+    await test.step('a check that answers lifetime: the card goes, the live list is back', async () => {
+      config.licence.next = { state: 'licensed', licence: { kind: 'lifetime' }, seats: 1 };
+      await remote.go(tag === 'ar' ? 'RIGHT' : 'LEFT', 'licence-lock/actions/2');
+      await remote.press('OK');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);
+      await expect(page.getByTestId('channels')).toBeVisible();
+      expect((await licence(page))?.state).toBe('licensed');
+      // The alert that waited shows now.
+      await expectShown(page, 'under-lock');
+      await remote.press('OK');
+      await expectAnswer(page, 'under-lock', 'ok');
+    });
+
+    expect(errors).toEqual([]);
+  });
+
+  test(`not checked for too long: the card on "Check now", which fails, then lifts the lock (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    // No days' grace: a token past its hold locks at once where the rule locks.
+    config.serve(devSignedAnswer(doc({ licence: lockingLicence(12, Date.now() - DAY, 0) })));
+    config.licence.next = { state: 'trial', trialEnds: Date.now() + 12 * DAY, holdMs: 6_000 };
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}`);
+    await settled(live);
+    await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+    // On the guide (a covered screen) when the lock comes.
+    await remote.press('GREEN');
+    await expect.poll(() => focus(page)).toMatch(/^guide\//);
+    // The server goes away; the token's hold ends.
+    config.licence.next = null;
+
+    await test.step('the card over the guide says Lablo couldn\'t check, on "Check now"', async () => {
+      await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-lock/actions/2');
+      await expect(page.getByTestId('guide-screen')).toHaveCount(0);
+      await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'unchecked');
+      expect(await text(page, 'licence-lock-line')).toBe(words['licence.unchecked']);
+      await page.screenshot({ path: path.join(SHOTS, `licence-lock-${tag}-unchecked.png`) });
+    });
+
+    await test.step('"Check now" fails (503), then a trial\'s token lifts the lock', async () => {
+      await remote.press('OK');
+      await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-check', 'failed', { timeout: 15_000 });
+      expect(await text(page, 'licence-lock-check-line')).toBe(words['licence.checkFailed']);
+      config.licence.next = { state: 'trial', trialEnds: Date.now() + 12 * DAY };
+      await remote.press('OK');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);
+      expect((await licence(page))?.state).toBe('trial');
+      await expect(page.getByTestId('live-licence')).toHaveAttribute('data-days', '12');
+    });
+
+    expect(errors).toEqual([]);
+  });
+
+  test(`locked at start: the card at once after a reload, and the channel watched last doesn't play (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    // Every screen on top, as the test hook's focus path, from each page load on (polled every 5 ms).
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      (window as unknown as { __screens: string[] }).__screens = seen;
+      setInterval(() => {
+        const path = window.__LABLO_TEST__?.focusPath() ?? '';
+        if (path !== '' && seen[seen.length - 1] !== path) seen.push(path);
+      }, 5);
+    });
+    const screens = (): Promise<string[]> => page.evaluate(() => (window as unknown as { __screens: string[] }).__screens.slice());
+    config.serve(devSignedAnswer(doc({ licence: lockingLicence(12, Date.now() - DAY) })));
+    config.licence.next = { state: 'trial', trialEnds: Date.now() + 12 * DAY };
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}`);
+    await settled(live);
+    await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+
+    await test.step('a channel plays; the lock comes: the player closes under the card', async () => {
+      await remote.press('OK');
+      await expect.poll(() => focus(page)).toMatch(/^player\//);
+      config.licence.next = { state: 'locked' };
+      await expect.poll(() => checkNow(page).then((v) => v?.state ?? null), { timeout: 15_000 }).toBe('locked');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
+      await expect(page.getByTestId('player')).toHaveCount(0);
+      // The player closed, not only covered: the page is opaque again.
+      await expect(page.locator('html')).toHaveAttribute('data-player', 'off');
+      // (The recorder saw the player: it would see it after the reload too.)
+      expect((await screens()).some((s) => s.startsWith('player/'))).toBe(true);
+    });
+
+    await test.step('after a reload: the card from the first paint (never the live list), and the channel watched last never opens', async () => {
+      await page.reload();
+      await expect.poll(() => focus(page), { timeout: 20_000 }).toBe('licence-lock/actions/0');
+      // The worker's answer comes after: locked still.
+      await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('locked');
+      await page.waitForTimeout(1_000);
+      await expect.poll(() => focus(page)).toBe('licence-lock/actions/0');
+      // (Before the config schedule set its answer and policy together, the first licence run went without a policy: exempt,
+      // and the live list showed for a moment.)
+      const seen = await screens();
+      expect(seen.filter((s) => /^(live|player)\//.test(s))).toEqual([]);
+      expect(seen[seen.length - 1]).toBe('licence-lock/actions/0');
+    });
+
+    expect(errors).toEqual([]);
+  });
+}
+
+test('per store and country: a rule for another country or platform leaves the TV exempt; one for its country from a later day counts the trial from that day', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const block = (match: Record<string, unknown>, from: number) => ({ rules: [{ id: 'e2e-store', match, lock: true, from }], trialDays: 12, graceDays: 7, tokenKeys: [devLicenceTokenKey()] });
+  // The e2e config server's country is AE.
+  config.serve(devSignedAnswer(doc({ licence: block({ countries: ['US'] }, Date.now() - DAY) })));
+  const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=en-US&api=${encodeURIComponent(config.origin)}`);
+  await settled(live);
+  await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('exempt');
+  await expect(page.getByTestId('live-licence')).toHaveCount(0);
+
+  // Another store's rule (webOS): exempt still.
+  config.serve(devSignedAnswer(doc({ licence: block({ platform: 'webos' }, Date.now() - DAY) })));
+  await page.evaluate(() => window.__LABLO_TEST__?.refreshConfig());
+  await expect.poll(() => checkNow(page).then((v) => v?.state ?? null), { timeout: 15_000 }).toBe('exempt');
+
+  // This TV's country, the lock on from two days on: the 12 days count from then (14 left).
+  config.serve(devSignedAnswer(doc({ licence: block({ countries: ['AE'] }, Date.now() + 2 * DAY) })));
+  await page.evaluate(() => window.__LABLO_TEST__?.refreshConfig());
+  await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 15_000 }).toBe('trial');
+  await expect(page.getByTestId('live-licence')).toHaveAttribute('data-days', '14');
+  await expect(page.getByTestId('licence-lock')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

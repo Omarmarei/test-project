@@ -12,6 +12,7 @@ import {
   STALL_ATTEMPTS_MAX,
   catalogIngestEvent,
   createFunnel,
+  licenceStep,
   epgChanged,
   epgIngestEvents,
   epgMatch,
@@ -161,6 +162,23 @@ describe('the funnel (RELAY step 63a)', () => {
     recordPlayer(AT + 2, play({ ttffMs: 0 }), (event) => recorded.push(event), reached);
     expect(steps).toEqual([['first_play', AT + 2]]);
     expect(recorded).toEqual([playerEvent(AT, failed), playerEvent(AT + 1, { type: 'stall', recovered: true, attempts: 1 }), playerEvent(AT + 2, play({ ttffMs: 0 }))]);
+  });
+
+  it('gives the licence’s steps (step 72c): a trial’s start and the lock, each the server reads; none for a licence or the lock off', () => {
+    expect(licenceStep('trial')).toBe('trial_start');
+    expect(licenceStep('locked')).toBe('locked');
+    expect(licenceStep('licensed')).toBeNull();
+    expect(licenceStep('exempt')).toBeNull();
+    const recorded: TelemetryEvent[] = [];
+    const reached = createFunnel((event) => recorded.push(event));
+    reached('trial_start', AT);
+    reached('locked', AT + 1);
+    reached('trial_start', AT + 2);
+    expect(recorded).toEqual([
+      { kind: 'funnel', at: AT, step: 'trial_start' },
+      { kind: 'funnel', at: AT + 1, step: 'locked' },
+    ]);
+    for (const event of recorded) expect(serverReads(event)).toBe(true);
   });
 });
 

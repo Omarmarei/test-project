@@ -15,9 +15,10 @@ export type TelemetryKind = (typeof TELEMETRY_KINDS)[number];
 /**
  * The setup funnel's steps (RELAY step 63a), each sent once per install: the first start, the first
  * catalog read with items, the first play to its first frame, and a send 7 days or more after the
- * install. Step 72 appends the trial's, the lock's and the purchase's.
+ * install. Step 72c appends the licence's: the first time it reads a trial (where a rule locks the
+ * TV), and the first time it reads the lock; step 74 the purchase's.
  */
-export const FUNNEL_STEPS = ['install', 'first_source', 'first_play', 'return_d7'] as const;
+export const FUNNEL_STEPS = ['install', 'first_source', 'first_play', 'return_d7', 'trial_start', 'locked'] as const;
 export type FunnelStep = (typeof FUNNEL_STEPS)[number];
 
 /** A count's order of magnitude: `'0'`, `'1+'`, `'10+'` up to `'1M+'`. */

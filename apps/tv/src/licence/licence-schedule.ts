@@ -1,5 +1,5 @@
 import type { ReadonlySignal } from '@preact/signals';
-import { signal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 import type { LicenceLockReason, LicenceResult, LicenceRunRequest, LicenceViewState, PolicyLicence } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import { afterPaint } from '../data/after-paint';
@@ -24,6 +24,9 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  *   when the app hides. The worker's clock floor grows by it, so a clock set back while the server
  *   is blocked still runs out a token.
  * - **One at a time:** a run never starts while another runs.
+ * - **The lock at start** (step 72c): each answer keeps its lock reason in `localStorage`
+ *   (`LICENCE_LOCKED_KEY`; removed when it isn't locked), so the next start knows a locked TV at
+ *   its first paint, before the worker answers: `locked` reads the hint until the first answer.
  *
  * Main-bundle code: no `JSON.stringify`, `split` or newer built-ins.
  */
@@ -38,6 +41,8 @@ export const LICENCE_COUNT_MS = 5 * 60 * 1000;
 const MIN_WAIT_MS = 1000;
 /** `localStorage`'s key for the running-time count (whole ms). */
 export const LICENCE_COUNTED_KEY = 'lablo.licence.counted';
+/** `localStorage`'s key for the last answer's lock reason (step 72c): absent when it wasn't locked. */
+export const LICENCE_LOCKED_KEY = 'lablo.licence.locked';
 
 /** What main shows: the worker's state without its clock. */
 export interface LicenceView {
@@ -60,6 +65,36 @@ export interface LicenceView {
 export function licenceViewOf(result: LicenceResult, at: number): LicenceView {
   const s = result.status;
   return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, ahead: s.now - at };
+}
+
+/** The storage the lock's hint is kept in (`localStorage`; tests pass a fake). */
+export type HintStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/** The lock reason the last start kept (`null`: none, one that isn't a reason, or storage that throws). */
+export function readLockHint(storage: HintStorage | null): LicenceLockReason | null {
+  try {
+    const text = storage === null ? null : storage.getItem(LICENCE_LOCKED_KEY);
+    return text === 'over' || text === 'unchecked' ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps `reason` for the next start, or removes it (best effort). */
+function keepLockHint(storage: HintStorage | null, reason: LicenceLockReason | null): void {
+  try {
+    if (storage === null) return;
+    if (reason === null) storage.removeItem(LICENCE_LOCKED_KEY);
+    else storage.setItem(LICENCE_LOCKED_KEY, reason);
+  } catch {
+    // The next start waits for the worker's answer instead.
+  }
+}
+
+/** Why the TV is locked: the view's reason once there is a view (`over` when it gives none), else the hint's; `null`: not locked. */
+export function lockReasonOf(view: LicenceView | null, hint: LicenceLockReason | null): LicenceLockReason | null {
+  if (view === null) return hint;
+  return view.state === 'locked' ? (view.reason ?? 'over') : null;
 }
 
 /** What the schedule needs from the data engine (a `DataEngine` fits; tests pass a fake). */
@@ -125,6 +160,8 @@ export interface LicenceScheduleOptions {
   readonly timers?: SchedulerTimers;
   /** The running-time count (default: `performance.now`, kept in `localStorage`). */
   readonly running?: RunningClock;
+  /** Where the lock's hint is kept (default: `localStorage`; `null`: nowhere). */
+  readonly hint?: HintStorage | null;
 }
 
 export interface LicenceSchedule {
@@ -132,6 +169,8 @@ export interface LicenceSchedule {
   readonly view: ReadonlySignal<LicenceView | null>;
   /** The last answer, `null` before the first. */
   readonly last: ReadonlySignal<LicenceResult | null>;
+  /** Why the TV is locked (`null`: it isn't): the view's, or before the first answer the last start's hint (step 72c). */
+  readonly locked: ReadonlySignal<LicenceLockReason | null>;
   /** The first run after the next paint, then the schedule. Only the first call counts. */
   start(): void;
   /** A run now, or right after the one in progress, resolving with its answer (`null`: its worker died, before `start()`, or once disposed). */
@@ -156,14 +195,17 @@ function policyKey(policy: PolicyLicence | null | undefined): string {
   return key;
 }
 
-function defaultRunning(): RunningClock {
-  let storage: CountStorage | null = null;
+/** `localStorage`, or none where reading it throws. */
+function localStore(): Storage | null {
   try {
-    storage = window.localStorage;
+    return window.localStorage;
   } catch {
-    storage = null;
+    return null;
   }
-  return runningClock(storage, () => performance.now());
+}
+
+function defaultRunning(): RunningClock {
+  return runningClock(localStore(), () => performance.now());
 }
 
 export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceSchedule {
@@ -171,8 +213,11 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
   const now = options.now ?? (() => Date.now());
   const timers = options.timers ?? defaultTimers;
   const running = options.running ?? defaultRunning();
+  const hints = options.hint === undefined ? localStore() : options.hint;
+  const hint = readLockHint(hints);
   const last = signal<LicenceResult | null>(null);
   const view = signal<LicenceView | null>(null);
+  const locked = computed(() => lockReasonOf(view.value, hint));
   let timer: unknown = null;
   let countTimer: unknown = null;
   /** When the next run is due on the TV's clock (none before the first run). */
@@ -195,6 +240,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
     if (disposed) return;
     view.value = licenceViewOf(result, now());
     last.value = result;
+    keepLockHint(hints, lockReasonOf(view.peek(), null));
   };
 
   const schedule = (ms: number): void => {
@@ -270,6 +316,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
   return {
     view,
     last,
+    locked,
     start() {
       if (started || disposed) return;
       started = true;

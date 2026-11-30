@@ -1,14 +1,16 @@
-// RELAY step 72b: main's host of licence.js (Settings › "Licence"; 72c's lock card opens it too).
+// RELAY step 72b: main's host of licence.js (Settings › "Licence"; step 72c's lock card opens it too).
 import { signal } from '@preact/signals';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
+import type { LicenceLockReason } from '@lablo/data/client';
+import { LICENCE_LOCK_SCREEN } from '../licence/licence-lock';
 import type { LicenceView } from '../licence/licence-schedule';
-import type { LicenceFile } from '../licence/screens/licence';
-import type { LicencePageOptions } from '../licence/screens/licence-page';
+import type { LicenceFile, LicenceFileOptions } from '../licence/screens/licence';
 import { LICENCE_SCREEN } from '../licence/screens/licence-page';
+import { LICENCE_EXIT_SCREEN } from '../licence/screens/lock-card';
 import { LICENCE_LOADING, createLicenceFileHost } from './licence-file';
 
-function setup(load?: (options: LicencePageOptions) => Promise<LicenceFile>) {
+function setup(load?: (options: LicenceFileOptions) => Promise<LicenceFile>) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
     rootBack: 'exit-dialog',
@@ -16,8 +18,11 @@ function setup(load?: (options: LicencePageOptions) => Promise<LicenceFile>) {
     exitDialog: () => undefined,
   });
   nav.push({ id: 'settings', zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: 17, visible: 7 }] });
-  const licence = { view: signal<LicenceView | null>(null), checkNow: () => Promise.resolve(null) };
-  return { nav, licence, host: createLicenceFileHost(load === undefined ? { nav, licence } : { nav, licence, load }) };
+  const licence = { view: signal<LicenceView | null>(null), locked: signal<LicenceLockReason | null>('over'), checkNow: () => Promise.resolve(null) };
+  const settings = (): void => undefined;
+  const leave = (): void => undefined;
+  const base = { nav, licence, settings, rootBack: 'exit-dialog' as const, leave };
+  return { nav, licence, base, host: createLicenceFileHost(load === undefined ? base : { ...base, load }) };
 }
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -28,10 +33,10 @@ describe('createLicenceFileHost', () => {
   });
 
   it('loads licence.js the first time behind its own loading screen, then opens the page; later at once', async () => {
-    const asked: LicencePageOptions[] = [];
+    const asked: LicenceFileOptions[] = [];
     let give: (file: LicenceFile) => void = () => undefined;
     const opened: number[] = [];
-    const { nav, licence, host } = setup(
+    const { nav, licence, base, host } = setup(
       (options) =>
         new Promise<LicenceFile>((resolve) => {
           asked.push(options);
@@ -41,8 +46,8 @@ describe('createLicenceFileHost', () => {
     expect(host.file.id).toBe(LICENCE_LOADING);
     host.open();
     expect(nav.top.id).toBe(LICENCE_LOADING);
-    expect(asked).toEqual([{ nav, licence }]);
-    const file = { page: { view: licence.view, check: signal('idle'), open: () => opened.push(1) }, Screen: () => null, screens: [LICENCE_SCREEN] } as unknown as LicenceFile;
+    expect(asked).toEqual([base]);
+    const file = { page: { view: licence.view, check: signal('idle'), open: () => opened.push(1) }, lock: { open: () => opened.push(2) }, Screen: () => null, screens: [LICENCE_SCREEN] } as unknown as LicenceFile;
     give(file);
     await settle();
     // The loading screen gone, the page opened over Settings.
@@ -51,13 +56,25 @@ describe('createLicenceFileHost', () => {
     expect(host.file.loaded.value).toBe(file);
     host.open();
     expect(opened).toEqual([1, 1]);
+    // The lock card (step 72c) from the same file.
+    host.lock();
+    expect(opened).toEqual([1, 1, 2]);
     expect(asked).toHaveLength(1);
+  });
+
+  it('shows the lock card the first time behind the same loading screen', async () => {
+    const { nav, host } = setup();
+    nav.pop();
+    host.lock();
+    expect(nav.top.id).toBe(LICENCE_LOADING);
+    await expect.poll(() => nav.top.id).toBe(LICENCE_LOCK_SCREEN);
+    expect(nav.snapshot().depth).toBe(2);
   });
 
   it('loads the app’s licence.js by default: the page on the navigator', async () => {
     const { nav, host } = setup();
     host.open();
     await expect.poll(() => nav.top.id).toBe(LICENCE_SCREEN);
-    expect(host.file.loaded.value?.screens).toEqual([LICENCE_SCREEN]);
+    expect(host.file.loaded.value?.screens).toEqual([LICENCE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN]);
   });
 });

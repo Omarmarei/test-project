@@ -259,9 +259,9 @@ function LiveScreen({
   // The city picker (step 69c2), once cities.js is in, paints instead of the screen it opened over.
   const opened = cities === null ? null : cities.file.loaded.value;
   if (opened !== null && opened.file.screens.indexOf(focus.screen) !== -1) return <opened.file.Picker picker={opened.picker} i18n={i18n} binding={binding} focus={focus} />;
-  // The Licence page (step 72b), once licence.js is in, paints instead of the screen it opened over.
+  // The Licence page (step 72b) and the lock card with its exit dialog (step 72c), once licence.js is in, paint instead of the screen under them.
   const licensing = licencePage === null ? null : licencePage.file.loaded.value;
-  if (licensing !== null && licensing.screens.indexOf(focus.screen) !== -1) return <licensing.Screen page={licensing.page} i18n={i18n} binding={binding} focus={focus} />;
+  if (licensing !== null && licensing.screens.indexOf(focus.screen) !== -1) return <licensing.Screen file={licensing} i18n={i18n} binding={binding} focus={focus} />;
   // The guide (step 23c) paints instead of the live screen, with its programme details (24a) or its cell on air's menu (66c) over it; the player opens over it.
   if (guide !== null && (focus.screen === GUIDE_SCREEN || focus.screen === DETAILS_SCREEN || focus.screen === NOW_SCREEN)) return <GuideScreen guide={guide} i18n={i18n} binding={binding} focus={focus} clock={live.clock.value} listVersion={live.version.value} mapping={loaded === null ? null : loaded.settings.mapping} />;
   // The movies screen (step 26a) paints instead of the live screen.
@@ -467,7 +467,7 @@ interface Props {
   readonly hijri?: ReadonlySignal<HijriDate | null> | null;
   /** The licence's state (step 72b; `null`: none): the header's countdown. */
   readonly licence?: ReadonlySignal<LicenceView | null> | null;
-  /** licence.js's pages (step 72b; `null`: none paint), loaded the first time Settings › "Licence" opens. */
+  /** licence.js's pages (step 72b; `null`: none paint), loaded the first time Settings › "Licence" or the lock card (step 72c) opens. */
   readonly licencePage?: LicenceFileHost | null;
 }
 

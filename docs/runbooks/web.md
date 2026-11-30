@@ -622,6 +622,9 @@ architecture.md §3.4 "Built in step 33b1" has the design; this is how to see it
   Step 63a adds `funnel`, `{step}` alone, each step once per install ID: `install` (the first
   start), `first_source` (the first catalog read with items), `first_play` (the first play to its
   first frame) and `return_d7` (the first send 7 days or more after `install`, by the TV's clock).
+  Step 72c adds the licence's: `trial_start` (the first time the licence reads a trial, so only
+  where a rule locks the TV) and `locked` (the first time it reads the lock). Neither carries
+  more than the step and its time: no `tvId`, secret or household.
 
   To see them in the dev app: add a playlist with a guide, play a channel, then
   `await window.__LABLO_TEST__.sendTelemetry()`; the stand-in or the network panel shows the
@@ -663,7 +666,8 @@ this copy word for word. Run it with `psql "$DATABASE_URL" -f apps/web/sql/funne
 
 ```sql
 -- The setup funnel (RELAY step 63b): the installs whose `install` came in the last 30 days (the
--- server's clock), and how many of them reached each step, each install once.
+-- server's clock), and how many of them reached each step, each install once. The licence's
+-- steps (step 72c) come last: a trial's start and the lock.
 WITH cohort AS (
   SELECT DISTINCT "installId" FROM "TelemetryEvent"
   WHERE kind = 'funnel' AND data->>'step' = 'install' AND "receivedAt" >= now() - interval '30 days'
@@ -672,7 +676,7 @@ SELECT e.data->>'step' AS step, count(DISTINCT e."installId")::int AS installs
 FROM "TelemetryEvent" e JOIN cohort c ON c."installId" = e."installId"
 WHERE e.kind = 'funnel'
 GROUP BY 1
-ORDER BY array_position(ARRAY['install', 'first_source', 'first_play', 'return_d7'], e.data->>'step'), 1;
+ORDER BY array_position(ARRAY['install', 'first_source', 'first_play', 'return_d7', 'trial_start', 'locked'], e.data->>'step'), 1;
 ```
 
 - It counts distinct install IDs, so a step sent twice (a post cut off mid-way) counts once.
