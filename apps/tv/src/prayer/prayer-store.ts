@@ -4,7 +4,7 @@ import type { CivilDay, HijriAdjust, PrayerOptions, PrayerTimes } from '@lablo/c
 import { hijriFromCivil, prayerTimes } from '@lablo/core';
 import type { LoadedProfile, ProfileEdit } from '@lablo/data';
 import type { HijriDoc, PrayerDoc } from '@lablo/data/client';
-import { hijriOf, prayerOf, sameHijri, samePrayer } from '@lablo/data/client';
+import { hijriOf, prayerOf, prayerOffOf, sameHijri, samePrayer } from '@lablo/data/client';
 
 /**
  * Main's prayer settings and times (RELAY step 69e1, architecture.md "Built in step 69e1"): the
@@ -42,12 +42,20 @@ export interface PrayerStore {
   readonly hijri: ReadonlySignal<HijriDoc>;
   /** The viewer's Hijri adjust (step 69f2): the times, the alert clock and the countdowns take it. */
   readonly adjust: ReadonlySignal<HijriAdjust>;
+  /** The prayer feature on (step 69h; the profile's `prayerOff` absent): Off keeps every setting. */
+  readonly enabled: ReadonlySignal<boolean>;
+  /** What main's readers (the alert clock, the countdowns) take: the settings while on, else `null`. */
+  readonly active: ReadonlySignal<PrayerDoc | null>;
+  /** What the header's and the bar's Hijri date take: the Hijri settings while on, else `{}`. */
+  readonly shownHijri: ReadonlySignal<HijriDoc>;
   /** The start's profile (`null`: none). */
   load(profile: LoadedProfile | null): void;
   /** New settings, whole (`null` takes them out): shown at once, then written. */
   set(next: PrayerDoc | null): void;
   /** New Hijri settings, whole (step 69f2; `{}`: the defaults): shown at once, then written. */
   setHijri(next: HijriDoc): void;
+  /** The prayer feature on or off (step 69h): shown at once, then written. */
+  setEnabled(on: boolean): void;
 }
 
 /** The TV's local date of the moment `ms`. */
@@ -107,6 +115,10 @@ export function createPrayerStore(options: PrayerStoreOptions): PrayerStore {
   const settings = signal<PrayerDoc | null>(null);
   const hijri = signal<HijriDoc>({});
   const adjust = computed<HijriAdjust>(() => hijri.value.adjust ?? 0);
+  const enabled = signal(true);
+  const active = computed(() => (enabled.value ? settings.value : null));
+  const NO_HIJRI: HijriDoc = {};
+  const shownHijri = computed(() => (enabled.value ? hijri.value : NO_HIJRI));
 
   const show = (next: PrayerDoc | null): void => {
     if (!samePrayer(settings.peek(), next)) settings.value = next;
@@ -117,14 +129,26 @@ export function createPrayerStore(options: PrayerStoreOptions): PrayerStore {
 
   const send = writer<PrayerDoc | null>(options, 'prayer settings', (prayer) => ({ kind: 'prayer', prayer }), (doc) => show(prayerOf(doc)));
   const sendHijri = writer<HijriDoc>(options, 'Hijri date settings', (value) => ({ kind: 'hijri', hijri: value }), (doc) => showHijri(hijriOf(doc)));
+  const sendEnabled = writer<boolean>(
+    options,
+    'prayer switch settings',
+    (on) => ({ kind: 'prayerOff', off: !on }),
+    (doc) => {
+      enabled.value = !prayerOffOf(doc);
+    },
+  );
 
   return {
     settings,
     hijri,
     adjust,
+    enabled,
+    active,
+    shownHijri,
     load(profile: LoadedProfile | null): void {
       settings.value = profile === null ? null : prayerOf(profile.doc);
       hijri.value = profile === null ? {} : hijriOf(profile.doc);
+      enabled.value = profile === null || !prayerOffOf(profile.doc);
     },
     set(next: PrayerDoc | null): void {
       const read = next === null ? null : prayerOf({ prayer: next });
@@ -139,6 +163,11 @@ export function createPrayerStore(options: PrayerStoreOptions): PrayerStore {
       if (sameHijri(hijri.peek(), read)) return;
       hijri.value = read;
       sendHijri(read);
+    },
+    setEnabled(on: boolean): void {
+      if (enabled.peek() === on) return;
+      enabled.value = on;
+      sendEnabled(on);
     },
   };
 }

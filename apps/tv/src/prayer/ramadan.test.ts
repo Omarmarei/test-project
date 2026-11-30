@@ -55,6 +55,14 @@ describe('ramadanCountdown (RELAY step 69f1)', () => {
     expect(ramadanCountdown(null, fajr + HOUR, 0)).toBeNull();
   });
 
+  it('shows nothing with the countdown switched off (step 69h), on a day it would show', () => {
+    const { fajr, maghrib } = fast(MAKKAH, MID_RAMADAN);
+    expect(ramadanCountdown(MAKKAH, fajr + HOUR, 0)).not.toBeNull();
+    expect(ramadanCountdown(MAKKAH, maghrib + HOUR, 0)).not.toBeNull();
+    const off: PrayerDoc = { ...MAKKAH, countdown: false };
+    for (const now of [fajr - HOUR, fajr + HOUR, maghrib + HOUR]) expect(ramadanCountdown(off, now, 0)).toBeNull();
+  });
+
   it('shows nothing outside Ramadan, at any hour', () => {
     const day = { year: 2026, month: 11, day: 30 };
     const { fajr, maghrib } = fast(MAKKAH, day);

@@ -902,6 +902,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       // The Hijri date's rows (step 69f2).
       hijri: prayer.hijri,
       setHijri: (next) => prayer.setHijri(next),
+      // The prayer feature's switch (step 69h).
+      enabled: prayer.enabled,
+      setEnabled: (on) => prayer.setEnabled(on),
       pick: (answer) => (cityPicker === null ? answer(null) : cityPicker.pick(answer)),
     },
   };
@@ -1052,7 +1055,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // The prayer alerts (step 69e2a): a card at each alerted prayer's minute, while the app shows.
   // Pause and Mute (step 69e2b): the player, its controller once made, and the TV's screen reader.
   createPrayerClock({
-    settings: prayer.settings,
+    // The settings while the prayer feature is on (step 69h): off, no alert, and a card on show closes.
+    settings: prayer.active,
     adjust: prayer.adjust,
     alerts,
     lifecycle: (listener) => platform.onLifecycle(listener),
@@ -1072,8 +1076,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   });
   // Ramadan's Iftar and Suhoor countdowns (step 69f1): on the live screen's minute tick, with a city chosen; the fast days by the
   // viewer's Hijri adjust (step 69f2). The Hijri date beside the clock (step 69f2), with its option on.
-  const ramadan = computed(() => ramadanCountdown(prayer.settings.value, live.clock.value, prayer.adjust.value));
-  const hijriDate = computed(() => shownHijri(prayer.hijri.value, live.clock.value));
+  // Neither while the prayer feature is off (step 69h).
+  const ramadan = computed(() => ramadanCountdown(prayer.active.value, live.clock.value, prayer.adjust.value));
+  const hijriDate = computed(() => shownHijri(prayer.shownHijri.value, live.clock.value));
   showFocus(live.nav);
   paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} />, into);
   paint();

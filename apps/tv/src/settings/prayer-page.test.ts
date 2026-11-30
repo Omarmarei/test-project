@@ -6,7 +6,23 @@ import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import type { CityChoice } from '../cities/city-picker';
 import { prayerDayTimes } from '../prayer/prayer-store';
-import { ALERT_CHOICES, FAR_CHOICES, HIJRI_ADJUST_CHOICES, HIJRI_SHOW_CHOICES, MOVE_CHOICES, NO_CITY_ROWS, PRAYER_ROWS, PRAYER_SCREEN, PRAYER_TIME_SCREEN, SCHOOL_CHOICES, createPrayerPage, prayerTimeRows } from './prayer-page';
+import {
+  ALERT_CHOICES,
+  FAR_CHOICES,
+  HIJRI_ADJUST_CHOICES,
+  HIJRI_SHOW_CHOICES,
+  MOVE_CHOICES,
+  NO_CITY_ROWS,
+  OFF_ROWS,
+  PRAYER_REMOVE_SCREEN,
+  PRAYER_ROWS,
+  PRAYER_SCREEN,
+  PRAYER_TIME_SCREEN,
+  SCHOOL_CHOICES,
+  SWITCH_CHOICES,
+  createPrayerPage,
+  prayerTimeRows,
+} from './prayer-page';
 
 /**
  * Settings › "Prayer times" (RELAY step 69e1): the city by the picker, the method, Asr, the
@@ -27,7 +43,7 @@ const DUBAI: CityChoice = {
   method: 'dubai',
 };
 
-function setup(start: PrayerDoc | null = null, startHijri: HijriDoc = {}) {
+function setup(start: PrayerDoc | null = null, startHijri: HijriDoc = {}, startEnabled = true) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
     rootBack: 'exit-dialog',
@@ -40,6 +56,8 @@ function setup(start: PrayerDoc | null = null, startHijri: HijriDoc = {}) {
   const sets: Array<PrayerDoc | null> = [];
   const hijri = signal<HijriDoc>(startHijri);
   const hijriSets: HijriDoc[] = [];
+  const enabled = signal(startEnabled);
+  const enabledSets: boolean[] = [];
   const picks: Array<(choice: CityChoice | null) => void> = [];
   let now = NOW;
   const page = createPrayerPage(nav, {
@@ -52,6 +70,11 @@ function setup(start: PrayerDoc | null = null, startHijri: HijriDoc = {}) {
     setHijri: (next) => {
       hijriSets.push(next);
       hijri.value = next;
+    },
+    enabled,
+    setEnabled: (on) => {
+      enabledSets.push(on);
+      enabled.value = on;
     },
     pick: (answer) => {
       picks.push(answer);
@@ -72,16 +95,19 @@ function setup(start: PrayerDoc | null = null, startHijri: HijriDoc = {}) {
     nav.pop();
     picks[picks.length - 1]!(choice);
   };
-  return { nav, page, settings, sets, hijri, hijriSets, picks, at, press, answer, setNow: (ms: number) => (now = ms) };
+  return { nav, page, settings, sets, hijri, hijriSets, enabled, enabledSets, picks, at, press, answer, setNow: (ms: number) => (now = ms) };
 }
 
 const chosen = (choice: CityChoice, more: Partial<PrayerDoc> = {}): PrayerDoc => ({ city: choice.city, method: choice.method, ...more });
 
 describe('the rows', () => {
-  it('are the city, the method, Asr, the far-north rule, the six times, then the Hijri date and its adjust', () => {
-    expect(PRAYER_ROWS).toEqual(['city', 'method', 'school', 'far', 'fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha', 'hijri', 'hijriAdjust']);
-    // With no city (step 69f2): the city's row and the Hijri date's two.
-    expect(NO_CITY_ROWS).toEqual(['city', 'hijri', 'hijriAdjust']);
+  it('are the switch, the city, the method, Asr, the far-north rule, the six times, the Hijri date and its adjust, the countdown and the removal', () => {
+    expect(PRAYER_ROWS).toEqual(['enabled', 'city', 'method', 'school', 'far', 'fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha', 'hijri', 'hijriAdjust', 'countdown', 'remove']);
+    // With no city (step 69f2): the switch (step 69h), the city's row and the Hijri date's two.
+    expect(NO_CITY_ROWS).toEqual(['enabled', 'city', 'hijri', 'hijriAdjust']);
+    // Off (step 69h): the switch alone.
+    expect(OFF_ROWS).toEqual(['enabled']);
+    expect(SWITCH_CHOICES).toEqual([false, true]);
     expect(HIJRI_SHOW_CHOICES).toEqual([false, true]);
     expect(HIJRI_ADJUST_CHOICES).toEqual([-1, 0, 1]);
     expect(SCHOOL_CHOICES).toEqual(['shafii', 'hanafi']);
@@ -109,11 +135,11 @@ describe('Settings › "Prayer times" (RELAY step 69e1)', () => {
   it('opens with the city’s row and the Hijri date’s two while no city is chosen, and OK on the city opens the picker', () => {
     const t = setup();
     t.page.open();
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 0`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 1`);
     expect(t.page.rows.value).toEqual(NO_CITY_ROWS);
-    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(3);
+    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(4);
     t.press('DOWN', 'DOWN', 'DOWN');
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 2`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 3`);
     t.press('UP', 'UP');
     t.press('OK');
     expect(t.picks.length).toBe(1);
@@ -127,10 +153,10 @@ describe('Settings › "Prayer times" (RELAY step 69e1)', () => {
     t.answer(MAKKAH);
     expect(t.sets).toEqual([chosen(MAKKAH)]);
     expect(t.page.rows.value).toEqual(PRAYER_ROWS);
-    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(12);
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 0`);
+    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(15);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 1`);
     t.press('DOWN', 'DOWN');
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 2`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 3`);
   });
 
   it('keeps everything on Back in the picker', () => {
@@ -139,7 +165,7 @@ describe('Settings › "Prayer times" (RELAY step 69e1)', () => {
     t.press('OK');
     t.answer(null);
     expect(t.sets).toEqual([]);
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 0`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 1`);
   });
 
   it('changes nothing when the city picked is the one set', () => {
@@ -164,9 +190,9 @@ describe('Settings › "Prayer times" (RELAY step 69e1)', () => {
     t.press('DOWN', 'DOWN', 'DOWN');
     t.settings.value = null;
     expect(t.page.rows.value).toEqual(NO_CITY_ROWS);
-    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(3);
+    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(4);
     // The focus kept within the rows (step 69f2: the last is the Hijri date's adjust).
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 2`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 3`);
   });
 
   it('goes round the methods on OK, and steps towards the reading end on LEFT and RIGHT, stopping at the ends', () => {
@@ -241,7 +267,7 @@ describe('Settings › "Prayer times" (RELAY step 69e1)', () => {
     for (let i = 0; i < 4; i += 1) t.press('DOWN');
     t.press('LEFT', 'RIGHT');
     expect(t.sets).toEqual([]);
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 4`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 5`);
   });
 
   it('closes on Back, back to its row of the settings', () => {
@@ -270,7 +296,7 @@ describe('a prayer’s page', () => {
     expect(t.at()).toBe(`${PRAYER_TIME_SCREEN} · rows 0`);
     expect((t.nav.top.zone('rows') as { count: number }).count).toBe(2);
     t.press('BACK');
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 6`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 7`);
   });
 
   it('moves the time a minute with LEFT and RIGHT, towards the reading end, up to 30 either way', () => {
@@ -323,12 +349,12 @@ describe('dispose', () => {
     t.page.open();
     t.page.dispose();
     t.settings.value = null;
-    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(12);
+    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(15);
   });
 });
 
 describe('a prayer’s alert (RELAY step 69e2a)', () => {
-  /** Settings at Makkah with `more`, the page open on prayer row `row` (4 Fajr … 9 Isha), its page opened. */
+  /** Settings at Makkah with `more`, the page open `row` rows below the city's (4 Fajr … 9 Isha), its page opened. */
   function onPrayer(row: number, more: Partial<PrayerDoc> = {}) {
     const t = setup(chosen(MAKKAH, more));
     t.page.open();
@@ -442,11 +468,11 @@ describe('a prayer’s alert (RELAY step 69e2a)', () => {
       update(spec);
     };
     t.press('BACK');
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 4`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 5`);
     const top = t.nav.top;
     t.settings.value = chosen(MAKKAH);
     expect(t.nav.top).toBe(top);
-    expect((top.zone('rows') as { count: number }).count).toBe(12);
+    expect((top.zone('rows') as { count: number }).count).toBe(15);
     // The closed page's screen hears no more.
     expect(updates).toEqual([]);
   });
@@ -488,7 +514,7 @@ describe('the Hijri date’s rows (RELAY step 69f2)', () => {
     t.press('LEFT');
     expect(t.hijriSets[3]).toEqual({});
     // Neither the picker nor a prayer's page opened, and the prayer settings stayed as they were.
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 1`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 2`);
     expect(t.picks).toEqual([]);
     expect(t.sets).toEqual([]);
   });
@@ -511,7 +537,7 @@ describe('the Hijri date’s rows (RELAY step 69f2)', () => {
     expect(t.hijriSets[3]).toEqual({ show: true });
     t.press('OK', 'OK');
     expect(t.hijriSets.slice(4)).toEqual([{ show: true, adjust: 1 }, { show: true, adjust: -1 }]);
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 2`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 3`);
   });
 
   it('come after the six times with a city; the times and today’s Hijri date follow the adjust', () => {
@@ -524,7 +550,7 @@ describe('the Hijri date’s rows (RELAY step 69f2)', () => {
     expect(t.page.computed.value).toEqual(prayerDayTimes(chosen(MAKKAH), day, -1, false));
     expect(t.page.hijriDate.value).toEqual({ year: 1448, month: 8, day: 30 });
     for (let i = 0; i < 11; i += 1) t.press('DOWN');
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 11`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 12`);
     t.press('RIGHT');
     expect(t.hijriSets).toEqual([{}]);
     expect((t.page.times.value!.isha - t.page.times.value!.maghrib) / 60_000).toBe(120);
@@ -552,5 +578,167 @@ describe('the Hijri date’s rows (RELAY step 69f2)', () => {
     t.hijri.value = { adjust: 1 };
     expect(t.page.hijri.value).toEqual({ adjust: 1 });
     expect(t.page.hijriDate.value).toEqual({ year: 1448, month: 6, day: 21 });
+  });
+});
+
+describe('the prayer feature’s switch (RELAY step 69h)', () => {
+  it('opens on the city’s row while on, the switch above it; on the switch alone while off', () => {
+    const t = setup(chosen(MAKKAH));
+    t.page.open();
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 1`);
+    expect(t.page.enabled.value).toBe(true);
+    t.press('UP');
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 0`);
+    const off = setup(chosen(MAKKAH), { show: true }, false);
+    off.page.open();
+    expect(off.page.rows.value).toEqual(OFF_ROWS);
+    expect((off.nav.top.zone('rows') as { count: number }).count).toBe(1);
+    expect(off.at()).toBe(`${PRAYER_SCREEN} · rows 0`);
+  });
+
+  it('switches off and on with OK, LEFT and RIGHT; off shows the switch alone and keeps every setting', () => {
+    const t = setup(chosen(MAKKAH, { alerts: { isha: { kind: 'mute' } } }), { show: true });
+    t.page.open();
+    t.press('UP', 'OK');
+    expect(t.enabledSets).toEqual([false]);
+    expect(t.page.rows.value).toEqual(OFF_ROWS);
+    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(1);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 0`);
+    // LEFT stops at Off (the reading start in English); RIGHT goes on.
+    t.press('LEFT');
+    expect(t.enabledSets.length).toBe(1);
+    t.press('RIGHT');
+    expect(t.enabledSets[1]).toBe(true);
+    expect(t.page.rows.value).toEqual(PRAYER_ROWS);
+    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(15);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 0`);
+    t.press('RIGHT');
+    expect(t.enabledSets.length).toBe(2);
+    t.press('OK');
+    expect(t.enabledSets[2]).toBe(false);
+    // The settings and the Hijri date's stayed as they were.
+    expect(t.sets).toEqual([]);
+    expect(t.hijriSets).toEqual([]);
+    expect(t.picks).toEqual([]);
+  });
+
+  it('steps towards the reading end in Arabic: LEFT turns it on', () => {
+    const t = setup(null, {}, false);
+    t.page.open();
+    t.nav.setDir('rtl');
+    t.press('RIGHT');
+    expect(t.enabledSets).toEqual([]);
+    t.press('LEFT');
+    expect(t.enabledSets).toEqual([true]);
+    expect(t.page.rows.value).toEqual(NO_CITY_ROWS);
+  });
+
+  it('follows the store: a switch write that failed shows the rows again', () => {
+    const t = setup(chosen(MAKKAH));
+    t.page.open();
+    t.enabled.value = false;
+    expect(t.page.rows.value).toEqual(OFF_ROWS);
+    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(1);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 0`);
+    t.enabled.value = true;
+    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(15);
+  });
+
+  it('has no city, Hijri or time rows to act on while off: OK and LEFT/RIGHT touch only the switch', () => {
+    const t = setup(chosen(MAKKAH), {}, false);
+    t.page.open();
+    t.press('DOWN', 'DOWN', 'OK');
+    expect(t.picks).toEqual([]);
+    expect(t.enabledSets).toEqual([true]);
+  });
+});
+
+describe('the Ramadan countdown’s row (RELAY step 69h)', () => {
+  /** The countdown's row: 13 rows below the city's (the switch is row 0). */
+  const toCountdown = (t: ReturnType<typeof setup>): void => {
+    for (let i = 0; i < 12; i += 1) t.press('DOWN');
+  };
+
+  it('switches the countdown off and on, on stored as no field', () => {
+    const t = setup(chosen(MAKKAH));
+    t.page.open();
+    toCountdown(t);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 13`);
+    t.press('OK');
+    expect(t.sets).toEqual([chosen(MAKKAH, { countdown: false })]);
+    t.press('LEFT');
+    expect(t.sets.length).toBe(1);
+    t.press('RIGHT');
+    expect(t.sets[1]).toEqual(chosen(MAKKAH));
+    expect('countdown' in t.sets[1]!).toBe(false);
+    t.press('RIGHT');
+    expect(t.sets.length).toBe(2);
+    t.press('OK');
+    expect(t.sets[2]).toEqual(chosen(MAKKAH, { countdown: false }));
+    expect(t.hijriSets).toEqual([]);
+    expect(t.enabledSets).toEqual([]);
+  });
+
+  it('keeps the countdown switched off on a new city', () => {
+    const t = setup(chosen(MAKKAH, { countdown: false }));
+    t.page.open();
+    t.press('OK');
+    t.answer(DUBAI);
+    expect(t.sets).toEqual([{ city: DUBAI.city, method: 'dubai', countdown: false }]);
+  });
+});
+
+describe('"Remove the city" (RELAY step 69h)', () => {
+  /** The page at Makkah with `more`, the focus on "Remove the city" (14 rows below the city's... the last row). */
+  function onRemove(more: Partial<PrayerDoc> = {}, hijri: HijriDoc = {}) {
+    const t = setup(chosen(MAKKAH, more), hijri);
+    t.page.open();
+    for (let i = 0; i < 13; i += 1) t.press('DOWN');
+    return t;
+  }
+
+  it('is the last row, and asks first: OK opens the question with "Cancel" focused', () => {
+    const t = onRemove();
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 14`);
+    t.press('LEFT', 'RIGHT');
+    expect(t.sets).toEqual([]);
+    t.press('OK');
+    expect(t.at()).toBe(`${PRAYER_REMOVE_SCREEN} · actions 1`);
+    expect(t.page.screen.value!.id).toBe(PRAYER_SCREEN);
+    expect(t.sets).toEqual([]);
+  });
+
+  it('keeps everything on "Cancel" or Back, back on the row', () => {
+    const t = onRemove();
+    t.press('OK', 'OK');
+    expect(t.sets).toEqual([]);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 14`);
+    t.press('OK', 'BACK');
+    expect(t.sets).toEqual([]);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 14`);
+  });
+
+  it('takes the settings out on "Remove": the city’s row with the focus, the Hijri date and the switch kept', () => {
+    const t = onRemove({ alerts: { isha: { kind: 'pause' } }, adjust: { fajr: 3 }, countdown: false }, { show: true, adjust: 1 });
+    t.press('OK', 'LEFT');
+    expect(t.at()).toBe(`${PRAYER_REMOVE_SCREEN} · actions 0`);
+    t.press('OK');
+    expect(t.sets).toEqual([null]);
+    expect(t.page.rows.value).toEqual(NO_CITY_ROWS);
+    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(4);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 1`);
+    expect(t.hijriSets).toEqual([]);
+    expect(t.enabledSets).toEqual([]);
+    expect(t.page.hijri.value).toEqual({ show: true, adjust: 1 });
+    // OK on the city's row opens the picker again.
+    t.press('OK');
+    expect(t.picks.length).toBe(1);
+  });
+
+  it('shows no countdown or removal row while no city is chosen', () => {
+    const t = setup();
+    t.page.open();
+    expect(t.page.rows.value.indexOf('countdown')).toBe(-1);
+    expect(t.page.rows.value.indexOf('remove')).toBe(-1);
   });
 });

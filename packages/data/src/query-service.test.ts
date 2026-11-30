@@ -303,6 +303,21 @@ describe('QueryService', () => {
     expect('hijri' in (await client.call('profile'))!.doc).toBe(false);
     db.close();
   });
+
+  it('keeps the prayer feature switched off over RPC (step 69h): Off writes the field, Off again nothing, On takes it away', async () => {
+    const { db, svc } = await service();
+    const { port1, port2 } = new MessageChannel();
+    opened.push(port1, port2);
+    serveRpc(port1, svc.handlers());
+    const client = createDataClient(port2 as unknown as RpcPort);
+    expect(await client.call('editProfile', { kind: 'prayerOff', off: false })).toBe(false);
+    expect(await client.call('editProfile', { kind: 'prayerOff', off: true })).toBe(true);
+    expect((await client.call('profile'))!.doc).toMatchObject({ v: 9, prayerOff: true });
+    expect(await client.call('editProfile', { kind: 'prayerOff', off: true })).toBe(false);
+    expect(await client.call('editProfile', { kind: 'prayerOff', off: false })).toBe(true);
+    expect('prayerOff' in (await client.call('profile'))!.doc).toBe(false);
+    db.close();
+  });
 });
 
 describe('QueryService.recent ("Recently added", RELAY step 26e)', () => {

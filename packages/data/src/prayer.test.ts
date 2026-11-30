@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PRAYER_METHODS, PRAYERS } from '@lablo/core';
 import type { PrayerDoc } from './prayer';
-import { ALERTED_PRAYERS, PRAYER_ADJUST_MAX, PRAYER_ALERT_DEFAULT, PRAYER_ALERT_KINDS, PRAYER_ALERT_MINUTES, PRAYER_LABEL_MAX, PRAYER_METHOD_NAMES, applyPrayer, prayerOf, samePrayer } from './prayer';
+import { ALERTED_PRAYERS, PRAYER_ADJUST_MAX, PRAYER_ALERT_DEFAULT, PRAYER_ALERT_KINDS, PRAYER_ALERT_MINUTES, PRAYER_LABEL_MAX, PRAYER_METHOD_NAMES, applyPrayer, applyPrayerOff, prayerOf, prayerOffOf, samePrayer } from './prayer';
 
 /** Makkah as the picker gives it (step 69e1). */
 const MAKKAH: PrayerDoc = {
@@ -186,5 +186,50 @@ describe('the alerts (RELAY step 69e2a)', () => {
     expect(applyPrayer({ prayer: MAKKAH }, stored)).toEqual(stored);
     expect(applyPrayer({ prayer: stored }, { ...stored, alerts: { isha: { kind: 'mute', minutes: 15 } } })).toBeUndefined();
     expect(applyPrayer({ prayer: stored }, MAKKAH)).toEqual(MAKKAH);
+  });
+});
+
+describe('the Ramadan countdown’s switch (RELAY step 69h)', () => {
+  it('keeps the countdown off as stored, and reads anything else as shown (no field)', () => {
+    expect(prayerOf({ prayer: { ...MAKKAH, countdown: false } })).toEqual({ ...MAKKAH, countdown: false });
+    expect(prayerOf({ prayer: { ...MAKKAH, countdown: true } })).toEqual(MAKKAH);
+    expect(prayerOf({ prayer: { ...MAKKAH, countdown: 'no' } })).toEqual(MAKKAH);
+    expect(prayerOf({ prayer: { ...MAKKAH, countdown: 0 } })).toEqual(MAKKAH);
+    expect('countdown' in prayerOf({ prayer: MAKKAH })!).toBe(false);
+  });
+
+  it('compares the switch in samePrayer, and writes a change of it alone', () => {
+    const off: PrayerDoc = { ...MAKKAH, countdown: false };
+    expect(samePrayer(off, MAKKAH)).toBe(false);
+    expect(samePrayer(off, { ...MAKKAH, countdown: false })).toBe(true);
+    expect(applyPrayer({ prayer: MAKKAH }, off)).toEqual(off);
+    expect(applyPrayer({ prayer: off }, { ...MAKKAH, countdown: false })).toBeUndefined();
+    expect(applyPrayer({ prayer: off }, MAKKAH)).toEqual(MAKKAH);
+  });
+});
+
+describe('the prayer feature’s switch (RELAY step 69h)', () => {
+  it('reads Off only from the field set to true, on from anything else', () => {
+    expect(prayerOffOf({ v: 9, prayerOff: true })).toBe(true);
+    expect(prayerOffOf({ v: 9 })).toBe(false);
+    expect(prayerOffOf({ v: 9, prayerOff: false })).toBe(false);
+    expect(prayerOffOf({ v: 9, prayerOff: 'true' })).toBe(false);
+    expect(prayerOffOf({ v: 9, prayerOff: 1 })).toBe(false);
+    expect(prayerOffOf(null)).toBe(false);
+    expect(prayerOffOf('x')).toBe(false);
+  });
+
+  it('reads only its own field, not an inherited one', () => {
+    expect(prayerOffOf(Object.create({ prayerOff: true }))).toBe(false);
+  });
+
+  it('stores Off as true, takes the field out for On, and writes nothing for the stored state again', () => {
+    expect(applyPrayerOff({ v: 9 }, true)).toBe(true);
+    expect(applyPrayerOff({ v: 9, prayerOff: true }, true)).toBeUndefined();
+    expect(applyPrayerOff({ v: 9, prayerOff: true }, false)).toBeNull();
+    expect(applyPrayerOff({ v: 9 }, false)).toBeUndefined();
+    // A field that reads as On is taken out by On, so the document holds only `true`.
+    expect(applyPrayerOff({ v: 9, prayerOff: 'x' }, false)).toBeNull();
+    expect(applyPrayerOff({ v: 9, prayerOff: 'x' }, true)).toBe(true);
   });
 });

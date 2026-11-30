@@ -28,7 +28,7 @@ import { PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_SCREEN } from './player-settings'
 import { CONNECTION_SCREEN, TEST_SCREEN } from './connection-check';
 import { ConnectionPage, TestStreamPage } from './ConnectionPage';
 import { PlayerAccessPage, PlayerSettingsPage } from './PlayerSettingsPage';
-import { PRAYER_SCREEN, PRAYER_TIME_SCREEN } from './prayer-page';
+import { PRAYER_REMOVE_SCREEN, PRAYER_SCREEN, PRAYER_TIME_SCREEN } from './prayer-page';
 import { PrayerTimePage, PrayerTimesPage } from './PrayerPage';
 import { ABOUT_DOC_SCREEN, ABOUT_INFO_SCREEN, ABOUT_SCREEN } from './about-page';
 import { AboutDocPage, AboutInfoPage, AboutListPage } from './AboutPage';
@@ -944,7 +944,9 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
       {settings.follows !== null && FOLLOW_SCREENS.indexOf(focus.screen) !== -1 && <FollowsPageScreen i18n={i18n} binding={binding} focus={focus} page={settings.follows} />}
       {parental !== null && PARENTAL_SCREENS.indexOf(focus.screen) !== -1 && <ParentalPageScreen i18n={i18n} binding={binding} focus={focus} page={parental} />}
       {parental !== null && focus.screen === CHECK_SCREEN && checking !== null && <LoginDialog i18n={i18n} binding={binding} form={parental.check.form} source={checking} />}
-      {settings.prayer !== null && focus.screen === PRAYER_SCREEN && <PrayerTimesPage i18n={i18n} binding={binding} page={settings.prayer} />}
+      {settings.prayer !== null && (focus.screen === PRAYER_SCREEN || focus.screen === PRAYER_REMOVE_SCREEN) && (
+        <PrayerTimesPage i18n={i18n} binding={binding} page={settings.prayer} asking={focus.screen === PRAYER_REMOVE_SCREEN} />
+      )}
       {settings.prayer !== null && focus.screen === PRAYER_TIME_SCREEN && <PrayerTimePage i18n={i18n} binding={binding} page={settings.prayer} />}
       {settings.player !== null && focus.screen === PLAYER_SETTINGS_SCREEN && <PlayerSettingsPage i18n={i18n} binding={binding} page={settings.player} />}
       {settings.player !== null && focus.screen === PLAYER_ACCESS_SCREEN && <PlayerAccessPage i18n={i18n} binding={binding} page={settings.player} />}

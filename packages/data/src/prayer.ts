@@ -14,6 +14,8 @@ import type { Prayer, PrayerMethod } from '@lablo/core';
  *   -`PRAYER_ADJUST_MAX` to +`PRAYER_ADJUST_MAX`, no zero entries), "follow your local mosque".
  * - **The alerts** (step 69e2a): per prayer but Sunrise, a notice, a pause or a mute, a pause's or
  *   a mute's length (`PRAYER_ALERT_MINUTES`; absent: `PRAYER_ALERT_DEFAULT`); absent: Off.
+ * - **The Ramadan countdown's switch** (step 69h): `countdown: false` hides Iftar's and Suhoor's
+ *   countdowns; absent: shown.
  * - **Read with checks** (`prayerOf`): a city missing a part or with one out of range, or a method
  *   the app doesn't know, reads as no settings; an Asr, a rule or a minute it doesn't know reads
  *   as the default. What it gives is a copy with the defaults left out.
@@ -22,6 +24,10 @@ import type { Prayer, PrayerMethod } from '@lablo/core';
  * - **Not a source's:** a source's removal keeps them. **The backup** sends the document whole,
  *   sealed on the TV (the city is personal data: it never leaves the TV in the clear); it holds no
  *   login, so a backup without logins keeps it too.
+ *
+ * **The prayer feature's switch** (step 69h) is the profile's own optional field `prayerOff: true`
+ * (absent: on), outside `prayer`: Off also hides the Hijri date (field `hijri`) and holds with no
+ * city chosen. Off keeps every setting for when it is on again (`prayerOffOf`, `applyPrayerOff`).
  *
  * Main and settings.js read it through `@lablo/data/client`, so this module imports nothing at run
  * time (core's types only), and stays main-safe: no `JSON.stringify`.
@@ -69,6 +75,8 @@ export interface PrayerDoc {
   adjust?: Partial<Record<Prayer, number>>;
   /** The alerts per prayer (step 69e2a), in the prayers' order; absent: none (Off). */
   alerts?: Partial<Record<AlertedPrayer, PrayerAlert>>;
+  /** The Ramadan countdowns (step 69h): `false` hides them; absent: shown. */
+  countdown?: false;
 }
 
 /** The prayers that can alert, in their order. */
@@ -175,6 +183,7 @@ export function prayerOf(doc: unknown): PrayerDoc | null {
   if (adjust !== null) out.adjust = adjust;
   const alerts = alertsOf(field(stored, 'alerts'));
   if (alerts !== null) out.alerts = alerts;
+  if (field(stored, 'countdown') === false) out.countdown = false;
   return out;
 }
 
@@ -184,7 +193,7 @@ export function samePrayer(a: PrayerDoc | null, b: PrayerDoc | null): boolean {
   const x = a.city;
   const y = b.city;
   if (x.id !== y.id || x.country !== y.country || x.latitude !== y.latitude || x.longitude !== y.longitude || x.label.en !== y.label.en || x.label.ar !== y.label.ar) return false;
-  if (a.method !== b.method || a.asr !== b.asr || a.highLatitude !== b.highLatitude) return false;
+  if (a.method !== b.method || a.asr !== b.asr || a.highLatitude !== b.highLatitude || a.countdown !== b.countdown) return false;
   for (let i = 0; i < PRAYER_NAMES.length; i += 1) {
     const name = PRAYER_NAMES[i]!;
     if ((a.adjust?.[name] ?? 0) !== (b.adjust?.[name] ?? 0)) return false;
@@ -208,4 +217,18 @@ export function applyPrayer(doc: unknown, next: PrayerDoc | null): PrayerDoc | n
   const read = prayerOf({ prayer: next });
   if (read === null || samePrayer(read, prayerOf(doc))) return undefined;
   return read;
+}
+
+/** Whether a profile document of any version has the prayer feature switched off (step 69h): its own field `prayerOff` is `true`. */
+export function prayerOffOf(doc: unknown): boolean {
+  return typeof doc === 'object' && doc !== null && Object.prototype.hasOwnProperty.call(doc, 'prayerOff') && (doc as Record<string, unknown>)['prayerOff'] === true;
+}
+
+/**
+ * What the profile's edit stores for the switch (step 69h): `true` for Off, `null` to take the field
+ * out for On, or `undefined` for no write (the stored state again, or On with no field).
+ */
+export function applyPrayerOff(doc: unknown, off: boolean): true | null | undefined {
+  if (off) return prayerOffOf(doc) ? undefined : true;
+  return typeof doc === 'object' && doc !== null && Object.prototype.hasOwnProperty.call(doc, 'prayerOff') ? null : undefined;
 }

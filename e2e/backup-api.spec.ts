@@ -203,7 +203,7 @@ const FOLLOW_TEXTS = ['Lighthouse keepers weekly', 'Mountain rescue diaries'];
 /** The prayer settings' city (step 69e1): its labels in the clear only on the TV and inside the opened envelope too. */
 const PRAYER = { city: { id: 104515, label: { en: 'Makkah, Saudi Arabia', ar: 'مكة المكرمة، السعودية' }, country: 'SA', latitude: 21.43, longitude: 39.83 }, method: 'ummAlQura' } as const;
 
-function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' | 'reminders' | 'follows' | 'prayer' | 'hijri'> {
+function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' | 'reminders' | 'follows' | 'prayer' | 'hijri' | 'prayerOff'> {
   const channels = [catalog.live[0]!, catalog.live[3]!];
   const movie = catalog.movies[0]!;
   const show = catalog.series[0]!;
@@ -226,6 +226,8 @@ function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' |
     prayer: { city: { ...PRAYER.city, label: { ...PRAYER.city.label } }, method: PRAYER.method },
     // The Hijri date's settings (step 69f2): inside the sealed profile too.
     hijri: { show: true, adjust: -1 },
+    // The prayer feature switched off (step 69h).
+    prayerOff: true,
   };
 }
 
@@ -311,6 +313,7 @@ for (const language of ['en', 'ar'] as const) {
         expect(opened!.follows).toEqual(FOLLOW_TEXTS.map((text) => ({ text })));
         expect(opened!.prayer).toEqual(PRAYER);
         expect(opened!.hijri).toEqual({ show: true, adjust: -1 });
+        expect(opened!.prayerOff).toBe(true);
       } else {
         expect(opened!.guides).toEqual([{ id: 's1', url: guideLink() }]);
       }
@@ -360,6 +363,7 @@ for (const language of ['en', 'ar'] as const) {
       expect(restored.follows).toEqual(opened!.follows);
       expect(restored.prayer).toEqual(opened!.prayer);
       expect(restored.hijri).toEqual(opened!.hijri);
+      expect(restored.prayerOff).toBe(true);
       await appIdle(page);
     });
     expect(errors).toEqual([]);
