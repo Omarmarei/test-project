@@ -28,6 +28,8 @@
  *   the live edge, VOD and catch-up where they were (webOS stops a hidden app's media).
  * - **Autoplay:** a desktop browser may refuse sound before a key press; the engine then plays
  *   muted. TVs don't refuse.
+ * - **Mute** (RELAY step 69d): the element's `muted`, which every later source keeps. An unmute
+ *   keeps the autoplay refusal's mute: that one is the browser's, not the app's.
  */
 
 import type { Clock } from './clock';
@@ -181,6 +183,8 @@ export class Html5Engine implements PlayerEngine {
   /** The element has a source (a stop must close it). */
   private loaded = false;
   private destroyed = false;
+  /** A desktop browser refused sound before a key press: the element stays muted. */
+  private autoMuted = false;
   private pollTimer: unknown = null;
   private readonly handlers: ReadonlyArray<readonly [string, () => void]> = [
     ['loadedmetadata', () => this.onMetadata()],
@@ -210,6 +214,7 @@ export class Html5Engine implements PlayerEngine {
       preloadSlots: 0,
       rates: [1],
       fits: HTML5_FITS,
+      mute: 'stream',
     };
     for (const [type, handler] of this.handlers) video.addEventListener(type, handler);
     if (audio !== undefined && audio.addEventListener !== undefined) {
@@ -279,6 +284,10 @@ export class Html5Engine implements PlayerEngine {
 
   setFit(fit: PictureFit): void {
     this.video.style.objectFit = fit;
+  }
+
+  setMuted(muted: boolean): void {
+    this.video.muted = muted || this.autoMuted;
   }
 
   getTracks(): { audio: Track[]; text: Track[] } {
@@ -429,6 +438,7 @@ export class Html5Engine implements PlayerEngine {
     started.then(undefined, (reason: unknown) => {
       // A desktop browser refuses sound before a key press (a page a test opened): play muted then.
       if ((reason as { name?: unknown } | null)?.name !== 'NotAllowedError' || this.video.muted) return;
+      this.autoMuted = true;
       this.video.muted = true;
       const again = this.video.play();
       if (again !== undefined) again.then(undefined, () => undefined);

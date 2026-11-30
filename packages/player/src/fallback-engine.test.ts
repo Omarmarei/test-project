@@ -293,3 +293,48 @@ describe('FallbackEngine: the picture (RELAY step 20c2b)', () => {
     expect([primary.fit, fallback.fit]).toEqual(['fill', 'fill']);
   });
 });
+
+describe('FallbackEngine: the mute (RELAY step 69d)', () => {
+  /** A primary that refuses HLS, as AVPlay may, and a fallback `<video>` that plays it. */
+  function pair(primaryMute: FakeEngine['muteKind'], fallbackMute: FakeEngine['muteKind']) {
+    const clock = new FakeClock();
+    const primary = new FakeEngine(clock, (s) => (s.container === 'hls' ? { loadMs: 100, loadError: UNSUPPORTED, frameMs: null } : {}));
+    const fallback = new FakeEngine(clock);
+    primary.muteKind = primaryMute;
+    fallback.muteKind = fallbackMute;
+    return { clock, primary, fallback, engine: new FallbackEngine(primary, fallback) };
+  }
+
+  it('mutes and unmutes both engines, so either plays silent', async () => {
+    const { clock, primary, fallback, engine } = pair('device', 'stream');
+    engine.setMuted(true);
+    expect([primary.muted, fallback.muted]).toEqual([true, true]);
+    void engine.load(HLS, 1);
+    await clock.advance(150);
+    expect(engine.current).toBe(fallback);
+    engine.setMuted(false);
+    expect([primary.muted, fallback.muted]).toEqual([false, false]);
+    expect(primary.log.filter((line) => line.startsWith('muted'))).toEqual(['muted true', 'muted false']);
+    expect(fallback.log.filter((line) => line.startsWith('muted'))).toEqual(['muted true', 'muted false']);
+  });
+
+  it("says device when either engine's mute is the TV's, whichever plays", async () => {
+    const tv = pair('device', 'stream');
+    expect(tv.engine.caps.mute).toBe('device');
+    void tv.engine.load(HLS, 1);
+    await tv.clock.advance(150);
+    expect(tv.engine.current).toBe(tv.fallback);
+    expect(tv.engine.caps.mute).toBe('device');
+    expect(pair('stream', 'device').engine.caps.mute).toBe('device');
+  });
+
+  it("otherwise says the active engine's: none while a primary with no mute plays, stream once the <video> does", async () => {
+    const { clock, fallback, engine } = pair('none', 'stream');
+    expect(engine.caps.mute).toBe('none');
+    void engine.load(HLS, 1);
+    await clock.advance(150);
+    expect(engine.current).toBe(fallback);
+    expect(engine.caps.mute).toBe('stream');
+    expect(pair('stream', 'none').engine.caps.mute).toBe('stream');
+  });
+});

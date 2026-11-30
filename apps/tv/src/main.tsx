@@ -375,7 +375,8 @@ const alerts = createAlertHost({
  * The focus of the screen on show, as `window.__LABLO_TEST__.focusPath()` (RELAY step 14b), and
  * the config's last answer and a refresh now (step 30c1); an alert through the host (step 62a); a
  * guide scan through the extras worker (step 62b), and its matches on live channels (step 68c); the
- * city list's search, which loads cities.js (step 69c1), and its picker on the live screen (69c2).
+ * city list's search, which loads cities.js (step 69c1), and its picker on the live screen (69c2);
+ * the player's mute (step 69d).
  */
 let cityPicker: CityPickerHost | null = null;
 const showFocus = installTestHook(
@@ -393,6 +394,14 @@ const showFocus = installTestHook(
     search: (text) => loadCities().then((book) => book.search(text)),
     // Before the live screen there is no picker; Back on cities.js's loading screen leaves it unanswered.
     pick: () => new Promise<City | null>((resolve) => (cityPicker === null ? resolve(null) : cityPicker.pick(resolve))),
+  },
+  {
+    // The player's mute (step 69d), made now if nothing has played yet.
+    setMuted: (on) => {
+      const player = watchedPlayer();
+      player.setMuted(on);
+      return player.muteKind;
+    },
   },
 );
 

@@ -13,6 +13,7 @@ export type {
   EngineBuffer,
   EngineCaps,
   EngineEvent,
+  EngineMute,
   EngineSource,
   EngineStats,
   LoadOptions,

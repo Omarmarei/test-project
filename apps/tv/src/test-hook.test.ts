@@ -356,4 +356,21 @@ describe('the guide scan in the test hook (steps 62b and 68c)', () => {
     installTestHook(bare);
     await expect(bare.__LABLO_TEST__!.openCityPicker()).resolves.toBeNull();
   });
+
+  it("sets the app player's mute and answers what it silences, null without a player (step 69d)", () => {
+    const calls: boolean[] = [];
+    const target: TestHookTarget = {};
+    installTestHook(target, null, null, null, null, null, null, {
+      setMuted: (on) => {
+        calls.push(on);
+        return 'device';
+      },
+    });
+    expect(target.__LABLO_TEST__!.mute(true)).toBe('device');
+    expect(target.__LABLO_TEST__!.mute(false)).toBe('device');
+    expect(calls).toEqual([true, false]);
+    const bare: TestHookTarget = {};
+    installTestHook(bare);
+    expect(bare.__LABLO_TEST__!.mute(true)).toBeNull();
+  });
 });

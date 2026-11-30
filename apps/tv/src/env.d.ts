@@ -70,6 +70,8 @@ interface Window {
     findCities(text: string): Promise<readonly LabloCity[] | null>;
     /** The city picker on the live screen (step 69c2: loads cities.js the first time), resolving with the picked city's id (`null`: Back, or no picker here). */
     openCityPicker(): Promise<number | null>;
+    /** The app player's mute (step 69d: makes the player if none exists yet), answering what it silences on this TV (`null`: no player here). */
+    mute(on: boolean): 'stream' | 'device' | 'none' | null;
   };
 }
 

@@ -1117,6 +1117,16 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
 - **Tests:** `city-picker.test.ts` (layout numbers, the screen by keys, the 50-row cap, new text from the top, a pick, Back, a second open, closed, dispose, a row's words), `city-picker-screen.test.ts` (the page and rows as drawn, en and ar), `cities-file.test.ts` (the host), `lazy-file.test.ts` (the id), `test-hook.test.ts`, `legal.test.ts` and `about-page.test.ts` (the credit), `select.test.ts` and `cities.test.ts` (no comma in an Arabic name); `e2e/city-picker.spec.ts` (en and ar: cities.js's own loading screen, the rows, the states, Makkah by «مكة» and "mecca", no match, a pick, Back; the app's own keyboard), the text-fit walk (empty, the longest rows, Springfield's states, the own keyboard; both sizes).
 - **Not yet:** the engines walk that types a city on Chromium 68 (69e, by keys from Settings).
 
+**Built in step 69d: the mute** (`packages/player/src/engine.ts`, `html5-engine.ts`, `fallback-engine.ts`, `controller.ts`; `packages/platform-tizen/src/tv-mute.ts`, `avplay-engine.ts`, `index.ts`; RELAY 69d's "Refined in leg 208" and "Built in leg 208"):
+- **The engine API:** `PlayerEngine.setMuted(muted)`, kept for every later load and engine change (as `setRect` and `setFit`), safe with nothing loaded. `EngineCaps.mute` says what it silences: `stream` (the `<video>`'s `muted`: this engine's sound only), `device` (the TV's own mute: every sound the TV makes, Voice Guide's too) or `none`. `PlayerController.setMuted`, `muted` and `muteKind` pass it on; nothing stops or reopens.
+- **The `<video>`** (webOS, the desktop, Tizen's HLS fallback): `muted` is the app's mute or a desktop browser's autoplay refusal's; an unmute keeps the refusal's (`autoMuted`).
+- **AVPlay has no mute on a 2020 set** (`disableAudioStream` came with Tizen 6.5), so the Samsung's mute is the TV's own: `TvMute` over `tizen.tvaudiocontrol.setMute`/`isMute`, given to `AvplayEngine` (option `mute`; without it `none`). Its privilege `tv.audio` is deprecated since Tizen 5.0: none in config.xml. `FallbackEngine` mutes both engines and says `device` when either does.
+- **The TV's mute outlives Lablo,** so `TvMute` gives it back by rules: it mutes only while Lablo wants silence and its page shows; a TV the viewer had muted is left alone (and stays muted); it unmutes its own mute only, when the mute ends, on `visibilitychange` to hidden, on `pagehide`, and before `exitApp`; on show it mutes again while wanted; the viewer's mute or volume keys win until the next mute. A `localStorage` mark (`lablo.tvMuted`) lives while its own mute is on: `createTizenPlatform` unmutes a TV still muted under a mark at the next start (a crash, the TV switched off).
+- **No mute key and no screen:** 69e's prayer alerts are the first user. The test hook `__LABLO_TEST__.mute(on)` sets the app player's mute (making the player if none exists) and answers `muteKind`; 69g uses it on the TVs.
+- **For 69e:** a `device` mute silences Voice Guide too, so an alert that mutes with the screen reader on needs its own rule there.
+- **Tests:** `tv-mute.test.ts` (each rule, a refusing or unreadable TV, the mark in storage, the page's events), the engines (`html5-engine`, `avplay-engine`, `fallback-engine`), the controller, `index.test.ts` (the wiring, the start's recovery, the exit, one `TvMute` per run), `test-hook.test.ts`; `e2e/mute.spec.ts` (the desktop's `<video>` muted through the preview, the player and zaps, unmuted after; en only: nothing on screen changes).
+- **Not yet:** the TV's mute on the 2020 Samsung itself, and the LG's `<video>.muted` (69g, `[needs TV]`).
+
 **State:**
 - Signals hold UI and session state.
 - Domain stores are plain classes that expose signals: `ProfileStore`, `SourceStore`, `PlayerStore` (mirrors the controller) and `SettingsStore`.
@@ -1745,12 +1755,14 @@ Profile schema changes go through versioned migrations with fixture tests. A mig
 export interface PlayerEngine {
   readonly kind: 'avplay' | 'html5' | 'mse';
   readonly caps: { maxHeight: number; trackSwitch: 'reliable'|'unreliable'|'none';
-                   deliversSubtitleText: boolean; preloadSlots: number; rates: number[]; fits: PictureFit[] };
+                   deliversSubtitleText: boolean; preloadSlots: number; rates: number[]; fits: PictureFit[];
+                   mute: 'stream'|'device'|'none' };
   load(source: EngineSource, token: number, opts?: { startMs?: number }): Promise<void>;  // one URL: the controller picks it
   play(): void; pause(): void; seek(ms: number): Promise<void>;
   stop(): Promise<void>;                 // must close the network connection (provider connection limits)
   setRect(r: Rect | 'full'): void;       // AVPlay setDisplayRect / CSS on the single <video>
   setFit(fit: 'contain'|'fill'|'cover'): void;  // AVPlay setDisplayMethod / object-fit (step 20c2b)
+  setMuted(muted: boolean): void;        // <video>.muted / the TV's own mute under AVPlay (step 69d)
   getTracks(): { audio: Track[]; text: Track[] };
   selectAudio(id: string): Promise<boolean>; selectText(id: string | null): Promise<boolean>;
   positionMs(): number; stats(): EngineStats;

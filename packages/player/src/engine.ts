@@ -113,6 +113,14 @@ export interface Rect {
 export type PictureFit = 'contain' | 'fill' | 'cover';
 
 /**
+ * What an engine's mute silences (RELAY step 69d, `setMuted`): `stream` its own sound only (the
+ * `<video>`'s `muted`); `device` every sound the TV makes, Voice Guide's too (AVPlay has no mute on
+ * a 2020 Samsung, so the TV's own: `tizen.tvaudiocontrol`); `none` nothing (AVPlay on a TV without
+ * that API).
+ */
+export type EngineMute = 'stream' | 'device' | 'none';
+
+/**
  * What an engine says about the stream it plays (the stream info, RELAY step 20c2a). Each engine
  * says what it can: the `<video>` counts frames and bytes (the app measures the frame rate and
  * bitrate between two readings), AVPlay names the codecs and declares a bitrate.
@@ -157,6 +165,8 @@ export interface EngineCaps {
   readonly rates: readonly number[];
   /** The fits `setFit` can do; `contain` always (the `<video>`: all three; AVPlay: no `cover`). */
   readonly fits: readonly PictureFit[];
+  /** What `setMuted` silences (step 69d). */
+  readonly mute: EngineMute;
 }
 
 export interface LoadOptions {
@@ -206,6 +216,11 @@ export interface PlayerEngine {
    * Kept for every later load. A fit the engine lacks (not in `caps.fits`) is `contain`.
    */
   setFit(fit: PictureFit): void;
+  /**
+   * Turns the sound off or on again (RELAY step 69d: 69e's prayer alerts mute for a while). Kept
+   * for every later load, as `setRect`; safe with nothing loaded. `caps.mute` says what it silences.
+   */
+  setMuted(muted: boolean): void;
   getTracks(): { audio: Track[]; text: Track[] };
   selectAudio(id: string): Promise<boolean>;
   selectText(id: string | null): Promise<boolean>;

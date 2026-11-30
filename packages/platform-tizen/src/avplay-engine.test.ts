@@ -109,7 +109,7 @@ describe('AvplayEngine: opening a source', () => {
     // The track list is readable from READY on.
     expect(r.events()).toEqual(['tracks']);
     expect(r.engine.kind).toBe('avplay');
-    expect(r.engine.caps).toEqual({ maxHeight: 2160, trackSwitch: 'reliable', deliversSubtitleText: true, preloadSlots: 0, rates: [1], fits: ['contain', 'fill'] });
+    expect(r.engine.caps).toEqual({ maxHeight: 2160, trackSwitch: 'reliable', deliversSubtitleText: true, preloadSlots: 0, rates: [1], fits: ['contain', 'fill'], mute: 'none' });
   });
 
   it('sees the first frame when the clock moves while PLAYING, once, with the load token', async () => {
@@ -898,5 +898,44 @@ describe('AvplayEngine: the inflow (RELAY step 39s7)', () => {
     await playing(r);
     r.avplay.getStreamingProperty = () => '0';
     expect(r.engine.inflow()).toBe('b0');
+  });
+});
+
+describe("AvplayEngine: the mute (RELAY step 69d: the TV's own, AVPlay has none on a 2020 set)", () => {
+  /** A `TvMute` stand-in: every call. */
+  function tvMute() {
+    const calls: boolean[] = [];
+    return { calls, set: (muted: boolean): void => void calls.push(muted) };
+  }
+
+  it("mutes through the TV's mute it was given, and says device", async () => {
+    const mute = tvMute();
+    const r = rig({ mute });
+    expect(r.engine.caps.mute).toBe('device');
+    r.engine.setMuted(true);
+    expect(mute.calls).toEqual([true]);
+    await playing(r);
+    r.engine.setMuted(false);
+    expect(mute.calls).toEqual([true, false]);
+    // AVPlay itself is not touched.
+    expect(r.avplay.log.filter((c) => /mute|volume|AudioStream/i.test(c))).toEqual([]);
+  });
+
+  it('says none and does nothing without one (a TV without tvaudiocontrol)', () => {
+    for (const r of [rig(), rig({ mute: null })]) {
+      expect(r.engine.caps.mute).toBe('none');
+      expect(() => r.engine.setMuted(true)).not.toThrow();
+    }
+  });
+
+  it('gives the sound back when destroyed while muted', () => {
+    const mute = tvMute();
+    const r = rig({ mute });
+    r.engine.setMuted(true);
+    r.engine.destroy();
+    expect(mute.calls).toEqual([true, false]);
+    const quiet = tvMute();
+    rig({ mute: quiet }).engine.destroy();
+    expect(quiet.calls).toEqual([]);
   });
 });

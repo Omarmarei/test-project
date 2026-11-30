@@ -22,6 +22,8 @@
     <tizen:privilege name="http://tizen.org/privilege/unlimitedstorage"/>
     <!-- Model and firmware for the hello screen and diagnostics (webapis.productinfo). -->
     <tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>
+    <!-- No tv.audio: the mute under AVPlay (tizen.tvaudiocontrol, RELAY step 69d) needs none since
+         Tizen 5.0 (Samsung's reference: the privilege "has been deprecated since 5.0"). -->
     <!-- Users' own playlist and EPG hosts can be anywhere (spike S7). -->
     <access origin="*" subdomains="true"/>
     <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>

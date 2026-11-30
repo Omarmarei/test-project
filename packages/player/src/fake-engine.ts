@@ -9,7 +9,7 @@
  */
 
 import type { Clock } from './clock';
-import type { EngineCaps, EngineEvent, EngineSource, EngineStats, LoadOptions, PictureFit, PlaybackError, PlayerEngine, Rect, Track } from './engine';
+import type { EngineCaps, EngineEvent, EngineMute, EngineSource, EngineStats, LoadOptions, PictureFit, PlaybackError, PlayerEngine, Rect, Track } from './engine';
 import { NO_STATS } from './engine';
 
 /** Node's `setImmediate` (not in the DOM lib); Windows clamps `setTimeout(0)` to its timer tick. */
@@ -112,16 +112,20 @@ const ABORTED: PlaybackError = { kind: 'app', code: 'ABORTED' };
 export class FakeEngine implements PlayerEngine {
   readonly kind = 'html5' as const;
   get caps(): EngineCaps {
-    return { maxHeight: 1080, trackSwitch: this.trackSwitch, deliversSubtitleText: this.deliversText, preloadSlots: 0, rates: [1], fits: this.fits };
+    return { maxHeight: 1080, trackSwitch: this.trackSwitch, deliversSubtitleText: this.deliversText, preloadSlots: 0, rates: [1], fits: this.fits, mute: this.muteKind };
   }
   /** `caps.fits`. */
   fits: readonly PictureFit[] = ['contain', 'fill', 'cover'];
+  /** `caps.mute` (RELAY step 69d). */
+  muteKind: EngineMute = 'stream';
+  /** What `setMuted` was last given; each call is logged `muted <true|false>`. */
+  muted = false;
   /** The rect and fit the engine was last given. */
   rect: Rect | 'full' = 'full';
   fit: PictureFit = 'contain';
   /** Every `setRect` and `setFit`, in order (RELAY step 67a): `rect full`, `rect <x>,<y>,<width>,<height>`, `fit <fit>`. */
   readonly placing: string[] = [];
-  /** What the controller called, in order: `load <token> <container>`, `stop`, `closed`, `pause`, `play`. */
+  /** What the controller called, in order: `load <token> <container>`, `stop`, `closed`, `pause`, `play`, `muted <true|false>`. */
   readonly log: string[] = [];
   readonly loads: FakeLoad[] = [];
   /** Connections open now, and the most ever open at once. */
@@ -275,6 +279,11 @@ export class FakeEngine implements PlayerEngine {
   setFit(fit: PictureFit): void {
     this.fit = fit;
     this.placing.push(`fit ${fit}`);
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.log.push(`muted ${String(muted)}`);
   }
 
   getTracks(): { audio: Track[]; text: Track[] } {
