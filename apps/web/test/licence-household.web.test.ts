@@ -217,7 +217,14 @@ describe('a voucher', () => {
     const tv = newTv();
     await check(tv);
     const failing = { ...client, $queryRaw: () => Promise.reject(new Error('boom')), trial: client.trial, licence: client.licence, voucher: client.voucher } as unknown as PrismaClient;
-    await expect(redeemLicence(deps({ db: () => failing }), request('redeem', { ...tvBody(tv), code: newCode() }))).rejects.toThrow('boom');
+    // The voucher's kind is read first (step 71d), so the statement runs for a known voucher.
+    const code = newCode();
+    await voucher(code);
+    await expect(redeemLicence(deps({ db: () => failing }), request('redeem', { ...tvBody(tv), code }))).rejects.toThrow('boom');
+    const lock = newCode();
+    await voucher(lock, 1, 'lock');
+    await expect(redeemLicence(deps({ db: () => failing }), request('redeem', { ...tvBody(tv), code: lock }))).rejects.toThrow('boom');
+    expect(await client.voucher.findMany({ orderBy: { kind: 'asc' }, select: { kind: true, uses: true } })).toStrictEqual([{ kind: 'lifetime', uses: 0 }, { kind: 'lock', uses: 0 }]);
   });
 
   it('registers a TV that never checked, with the platform it names', async () => {

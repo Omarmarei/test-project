@@ -1,0 +1,465 @@
+/**
+ * `pnpm licence <command>` (RELAY step 71d, docs/runbooks/licence.md): the licence's admin CLI,
+ * run by hand against the database `DATABASE_URL` names (ADR-016's support path).
+ *
+ *   voucher --kind lifetime|pass|lock [--uses N] [--count M] [--yes]
+ *   refund (--store samsung|paymentwall|fake --ref <ref> | --voucher <code> | --licence <number>) [--yes]
+ *   seat-remove (--code | --household <id>) (--seat <id> | --all) [--yes]
+ *   lookup (--store … --ref … | --voucher <code> | --licence <number> | --code | --household <id>)
+ *
+ * - **The first line names the database** (host, port and name; never the user or the password),
+ *   with "(not local)" for any host but this machine's.
+ * - **Writes are dry runs until `--yes`:** they print what they would change, and write nothing.
+ *   A production write is Omar's word each time (global CLAUDE.md).
+ * - **A voucher's code is printed once,** when it is made; the row keeps its hash.
+ * - **The Lablo code is asked for** (`--code` takes no value: a shell keeps its history), read as
+ *   a TV reads a typed one, and turned into the household's id and label key here. Only the id
+ *   reaches the database; with the key the seats' labels open, so support can tell the TVs apart.
+ * - **Exit codes:** 0 done (a dry run too), 1 nothing found or a refusal, 2 bad arguments.
+ */
+import { parseArgs } from 'node:util';
+import { deriveHouseholdKey, householdKeys, openSeatLabel, readBackupCode } from '@lablo/crypto';
+import { bytes16, bytes32, LICENCE_SEATS_MAX, voucherCode } from '@lablo/protocol';
+import type { PrismaClient } from '../src/generated/prisma/client';
+import type { VoucherKind } from '../src/server/licence';
+import { countingLicence, VOUCHER_KINDS } from '../src/server/licence';
+import type { HouseholdFound, LicenceRef, LicenceRow, ReceiptStore, VoucherFound } from './licence-admin';
+import { findHousehold, findLicences, findVoucher, householdLicences, makeVouchers, RECEIPT_STORES, refundLicences, removeSeats, revokeVoucher, seatCount } from './licence-admin';
+
+export const LICENCE_USAGE: string[] = [
+  'pnpm licence voucher --kind lifetime|pass|lock [--uses N] [--count M] [--yes]',
+  '    makes M codes (1 to 500, default 1) of N uses each (1 to 1000, default 1); each code is printed once',
+  'pnpm licence refund (--store samsung|paymentwall|fake --ref <ref> | --voucher <code> | --licence <number>) [--yes]',
+  '    refunds a licence (its TVs lock at their next check); --voucher refunds all it gave and closes it',
+  'pnpm licence seat-remove (--code | --household <id>) (--seat <id> | --all) [--yes]',
+  '    frees one seat of the household, or all of them',
+  'pnpm licence lookup (--store … --ref … | --voucher <code> | --licence <number> | --code | --household <id>)',
+  '',
+  'Writes are dry runs until --yes. --code asks for the Lablo code: never type it on the command line.',
+  'The database is DATABASE_URL, or apps/web/.env’s. docs/runbooks/licence.md has the rest.',
+];
+
+export type HouseholdRef = { readonly by: 'code' } | { readonly by: 'household'; readonly id: string };
+export type LicenceTarget = LicenceRef | { readonly by: 'voucher'; readonly code: string };
+
+export type LicenceCommand =
+  | { readonly command: 'help' }
+  | { readonly command: 'voucher'; readonly kind: VoucherKind; readonly uses: number; readonly count: number; readonly yes: boolean }
+  | { readonly command: 'refund'; readonly target: LicenceTarget; readonly yes: boolean }
+  /** `seat` null: every seat. */
+  | { readonly command: 'seat-remove'; readonly household: HouseholdRef; readonly seat: string | null; readonly yes: boolean }
+  | { readonly command: 'lookup'; readonly target: LicenceTarget | HouseholdRef };
+
+type Refused = { readonly error: string };
+
+const COMMANDS = ['voucher', 'refund', 'seat-remove', 'lookup'] as const;
+type CommandName = (typeof COMMANDS)[number];
+
+const OPTIONS = {
+  kind: { type: 'string' },
+  uses: { type: 'string' },
+  count: { type: 'string' },
+  yes: { type: 'boolean' },
+  store: { type: 'string' },
+  ref: { type: 'string' },
+  voucher: { type: 'string' },
+  licence: { type: 'string' },
+  code: { type: 'boolean' },
+  household: { type: 'string' },
+  seat: { type: 'string' },
+  all: { type: 'boolean' },
+  help: { type: 'boolean', short: 'h' },
+} as const;
+
+/** The options that take a value: `--household -abc…` is legal (base64url ids and references may start with a dash). */
+const VALUE_OPTIONS = new Set(Object.keys(OPTIONS).filter((name) => OPTIONS[name as keyof typeof OPTIONS].type === 'string').map((name) => `--${name}`));
+
+/** `--name value` as `--name=value`, so Node's parseArgs takes a value that starts with a dash as it is. */
+function joinValues(argv: readonly string[]): string[] {
+  const joined: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (VALUE_OPTIONS.has(arg) && i + 1 < argv.length) {
+      joined.push(`${arg}=${argv[i + 1]!}`);
+      i++;
+    } else {
+      joined.push(arg);
+    }
+  }
+  return joined;
+}
+
+type Values = { -readonly [K in keyof typeof OPTIONS]?: (typeof OPTIONS)[K]['type'] extends 'string' ? string : boolean };
+
+const ALLOWED: Readonly<Record<CommandName, readonly string[]>> = {
+  voucher: ['kind', 'uses', 'count', 'yes'],
+  refund: ['store', 'ref', 'voucher', 'licence', 'yes'],
+  'seat-remove': ['code', 'household', 'seat', 'all', 'yes'],
+  lookup: ['store', 'ref', 'voucher', 'licence', 'code', 'household'],
+};
+
+const USES_MAX = 1000;
+const COUNT_MAX = 500;
+const REF_MAX_CHARS = 256;
+/** Postgres's largest bigint: a licence's number. */
+const LICENCE_ID_MAX = 9223372036854775807n;
+
+/** Crockford's base32, the voucher's alphabet (no I, L, O or U). */
+const VOUCHER_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const VOUCHER_CODE_LENGTH = 12;
+
+/** A new voucher code: 12 random bytes, each byte's low 5 bits a character (60 even bits). */
+export function newVoucherCode(random: (n: number) => Uint8Array): string {
+  const bytes = random(VOUCHER_CODE_LENGTH);
+  let code = '';
+  for (let i = 0; i < VOUCHER_CODE_LENGTH; i++) code += VOUCHER_ALPHABET.charAt(bytes[i]! & 31);
+  return code;
+}
+
+/** A voucher code as typed: spaces and dashes dropped, lower case read as upper, I and L as 1, O as 0. */
+export function readVoucherCode(typed: string): string | null {
+  let code = '';
+  for (const char of typed) {
+    if (char === ' ' || char === '-' || char === '\t' || char === '\n') continue;
+    const upper = char.toUpperCase();
+    code += upper === 'I' || upper === 'L' ? '1' : upper === 'O' ? '0' : upper;
+  }
+  return voucherCode.safeParse(code).success ? code : null;
+}
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** The run's first line: the database's host, port and name, never its user or password. */
+export function databaseLine(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('DATABASE_URL isn’t a database URL');
+  }
+  const port = parsed.port === '' ? '5432' : parsed.port;
+  return `database: ${parsed.hostname}:${port}${parsed.pathname}${LOCAL_HOSTS.has(parsed.hostname) ? '' : ' (not local)'}`;
+}
+
+/** 1 when absent; else 1 to `max`, written plainly. */
+function wholeNumber(text: string | undefined, max: number): number | null {
+  if (text === undefined) return 1;
+  if (!/^[1-9][0-9]*$/.test(text)) return null;
+  const n = Number(text);
+  return n <= max ? n : null;
+}
+
+function isCommand(name: string | undefined): name is CommandName {
+  return (COMMANDS as readonly (string | undefined)[]).includes(name);
+}
+
+/** The licence, voucher or household one target option names, or 'needs' when there isn't exactly one. */
+function targetOf(values: Values): LicenceTarget | HouseholdRef | 'needs' | Refused {
+  const given: string[] = [];
+  if (values.store !== undefined || values.ref !== undefined) given.push('receipt');
+  if (values.voucher !== undefined) given.push('voucher');
+  if (values.licence !== undefined) given.push('licence');
+  if (values.code === true) given.push('code');
+  if (values.household !== undefined) given.push('household');
+  if (given.length !== 1) return 'needs';
+  if (values.voucher !== undefined) {
+    const code = readVoucherCode(values.voucher);
+    return code === null ? { error: '--voucher is a voucher’s 12 characters' } : { by: 'voucher', code };
+  }
+  if (values.licence !== undefined) {
+    const id = /^[1-9][0-9]{0,18}$/.test(values.licence) ? BigInt(values.licence) : null;
+    return id === null || id > LICENCE_ID_MAX ? { error: '--licence is a licence’s number' } : { by: 'licence', id };
+  }
+  if (values.code === true) return { by: 'code' };
+  if (values.household !== undefined) return householdIdOf(values.household);
+  if (values.store === undefined || values.ref === undefined) return 'needs';
+  if (!(RECEIPT_STORES as readonly string[]).includes(values.store)) return { error: '--store is samsung, paymentwall or fake' };
+  if (values.ref.length === 0 || values.ref.length > REF_MAX_CHARS) return { error: '--ref is 1 to 256 characters' };
+  return { by: 'receipt', store: values.store as ReceiptStore, ref: values.ref };
+}
+
+function householdIdOf(id: string): HouseholdRef | Refused {
+  return bytes32.safeParse(id).success ? { by: 'household', id } : { error: '--household is a household’s id (43 characters)' };
+}
+
+/** The command the arguments ask for, or why they can't be run. */
+export function parseLicenceArgs(argv: readonly string[]): LicenceCommand | Refused {
+  let values: Values;
+  let positionals: string[];
+  try {
+    ({ values, positionals } = parseArgs({ args: joinValues(argv), options: OPTIONS, allowPositionals: true, strict: true }));
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
+  if (argv.length === 0 || values.help === true) return { command: 'help' };
+  const [command, ...extra] = positionals;
+  if (!isCommand(command)) return { error: 'unknown command: voucher, refund, seat-remove or lookup' };
+  if (extra.length > 0) return { error: 'one command, then its options (--code takes no value: the CLI asks for the code)' };
+  for (const name of Object.keys(values)) if (!ALLOWED[command].includes(name)) return { error: `--${name} doesn’t go with ${command}` };
+  const yes = values.yes === true;
+
+  if (command === 'voucher') {
+    const kind = (VOUCHER_KINDS as readonly string[]).includes(values.kind ?? '') ? (values.kind as VoucherKind) : null;
+    if (kind === null) return { error: 'voucher needs --kind lifetime, pass or lock' };
+    const uses = wholeNumber(values.uses, USES_MAX);
+    if (uses === null) return { error: '--uses is a whole number from 1 to 1000' };
+    const count = wholeNumber(values.count, COUNT_MAX);
+    if (count === null) return { error: '--count is a whole number from 1 to 500' };
+    return { command, kind, uses, count, yes };
+  }
+  if (command === 'seat-remove') {
+    if ((values.code === true) === (values.household !== undefined)) return { error: 'seat-remove needs --code or --household' };
+    if ((values.seat !== undefined) === (values.all === true)) return { error: 'seat-remove needs --seat <id> or --all' };
+    const household = values.code === true ? ({ by: 'code' } as const) : householdIdOf(values.household!);
+    if ('error' in household) return household;
+    if (values.seat !== undefined && !bytes16.safeParse(values.seat).success) return { error: '--seat is a seat’s id (22 characters)' };
+    return { command, household, seat: values.seat ?? null, yes };
+  }
+  const target = targetOf(values);
+  if (target === 'needs') {
+    return { error: command === 'refund' ? 'refund needs one of --store with --ref, --voucher or --licence' : 'lookup needs one of --store with --ref, --voucher, --licence, --code or --household' };
+  }
+  if ('error' in target) return target;
+  // ALLOWED keeps --code and --household off a refund, so its target is a licence's or a voucher's.
+  return command === 'refund' ? { command, target: target as LicenceTarget, yes } : { command, target };
+}
+
+export interface CliIo {
+  readonly out: (line: string) => void;
+  readonly err: (line: string) => void;
+  /** Asks for a line on the terminal: the Lablo code. */
+  readonly ask: (prompt: string) => Promise<string>;
+  readonly now: () => number;
+  /** `n` random bytes: a voucher's code. */
+  readonly random: (n: number) => Uint8Array;
+}
+
+export interface LicenceConnection {
+  readonly url: string;
+  readonly client: PrismaClient;
+  readonly close: () => Promise<void>;
+}
+
+const DRY_RUN = 'Nothing written: run again with --yes to write.';
+
+const iso = (date: Date): string => date.toISOString();
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+function licenceLines(rows: readonly LicenceRow[]): string[] {
+  return [
+    `licences: ${rows.length}`,
+    ...rows.map((row) => {
+      const parts = [`licence ${row.id}: ${row.kind} (${row.store})`, `given ${iso(row.createdAt)}`];
+      if (row.until !== null) parts.push(`until ${iso(row.until)}`);
+      if (row.refundedAt !== null) parts.push(`refunded ${iso(row.refundedAt)}`);
+      parts.push(row.householdId === null ? 'a TV with no household' : `household ${row.householdId}`);
+      return `  ${parts.join(', ')}`;
+    }),
+  ];
+}
+
+function voucherLines(found: VoucherFound): string[] {
+  return [`voucher: ${found.kind}, uses ${found.uses} of ${found.maxUses}, made ${iso(found.createdAt)}`, ...licenceLines(found.licences)];
+}
+
+/** The household and its seats; each label opened with `labelKey` when the code was given. */
+function householdLines(found: HouseholdFound, labelKey: Uint8Array | null): string[] {
+  return [
+    `household ${found.id}, made ${iso(found.createdAt)}`,
+    `seats: ${found.seats.length} of ${LICENCE_SEATS_MAX}`,
+    ...found.seats.map((seat) => {
+      const opened = labelKey === null ? null : openSeatLabel({ nonce: seat.labelNonce, ct: seat.labelCt }, labelKey);
+      const label = labelKey === null ? '(sealed)' : opened === null ? '(doesn’t open with this code)' : JSON.stringify(opened);
+      return `  seat ${seat.id}: ${label}, added ${iso(seat.addedAt)}, last seen ${iso(seat.seenAt)}`;
+    }),
+  ];
+}
+
+function refunds(n: number, already: number): string {
+  return `${plural(n, 'licence')}${already === 0 ? '' : ` (${already} refunded already keep${already === 1 ? 's' : ''} the first date)`}`;
+}
+
+/** What a refund that changed licences adds: when the TVs see it. */
+function lockNote(refunded: number): string {
+  return refunded === 0 ? '' : ' The TVs lock at their next check.';
+}
+
+/** What counts now among the licences (not refunded; passes stacked), as the token would say. */
+function countsNow(rows: readonly LicenceRow[], now: number): string {
+  const licence = countingLicence(
+    rows.filter((row) => row.refundedAt === null),
+    now,
+  );
+  if (licence === null) return 'nothing';
+  return licence.kind === 'lifetime' ? 'lifetime' : `a pass until ${iso(new Date(licence.until))}`;
+}
+
+async function makeCommand(command: Extract<LicenceCommand, { command: 'voucher' }>, client: PrismaClient, io: CliIo): Promise<number> {
+  const what = `${plural(command.count, `${command.kind} voucher`)} of ${plural(command.uses, 'use')}${command.count === 1 ? '' : ' each'}`;
+  if (!command.yes) {
+    io.out(`Dry run: would make ${what}.`);
+    io.out(DRY_RUN);
+    return 0;
+  }
+  const codes = Array.from({ length: command.count }, () => newVoucherCode(io.random));
+  await makeVouchers(client, codes, command.kind, command.uses, io.now());
+  io.out(`Made ${what}. Shown this once:`);
+  for (const code of codes) io.out(`  ${code}`);
+  return 0;
+}
+
+async function refundCommand(command: Extract<LicenceCommand, { command: 'refund' }>, client: PrismaClient, io: CliIo): Promise<number> {
+  const { target } = command;
+  if (target.by === 'voucher') {
+    const found = await findVoucher(client, target.code);
+    if (found === null) {
+      io.err('No such voucher.');
+      return 1;
+    }
+    for (const line of voucherLines(found)) io.out(line);
+    const already = found.licences.filter((row) => row.refundedAt !== null).length;
+    if (!command.yes) {
+      io.out(`Dry run: would refund ${refunds(found.licences.length - already, already)} and close the voucher.`);
+      io.out(DRY_RUN);
+      return 0;
+    }
+    const refunded = await revokeVoucher(client, target.code, io.now());
+    io.out(`Refunded ${refunds(refunded, already)} and closed the voucher.${lockNote(refunded)}`);
+    return 0;
+  }
+  const rows = await findLicences(client, target);
+  if (rows.length === 0) {
+    io.err('No licence found.');
+    return 1;
+  }
+  for (const line of licenceLines(rows)) io.out(line);
+  const already = rows.filter((row) => row.refundedAt !== null).length;
+  if (!command.yes) {
+    io.out(`Dry run: would refund ${refunds(rows.length - already, already)}.`);
+    io.out(DRY_RUN);
+    return 0;
+  }
+  const refunded = await refundLicences(
+    client,
+    rows.map((row) => row.id),
+    io.now(),
+  );
+  io.out(`Refunded ${refunds(refunded, already)}.${lockNote(refunded)}`);
+  return 0;
+}
+
+/** The household a code (asked for) or an id names, with the label key for a code; else the exit code. */
+async function householdOf(ref: HouseholdRef, client: PrismaClient, io: CliIo): Promise<{ readonly found: HouseholdFound; readonly labelKey: Uint8Array | null } | number> {
+  let householdId: string;
+  let labelKey: Uint8Array | null = null;
+  if (ref.by === 'code') {
+    const code = readBackupCode(await io.ask('Lablo code: '));
+    if (code === null) {
+      io.err('That isn’t a Lablo code.');
+      return 1;
+    }
+    const keys = householdKeys(await deriveHouseholdKey(code));
+    householdId = keys.householdId;
+    labelKey = keys.labelKey;
+  } else {
+    householdId = ref.id;
+  }
+  const found = await findHousehold(client, householdId);
+  if (found === null) {
+    io.err('No such household.');
+    return 1;
+  }
+  return { found, labelKey };
+}
+
+async function seatRemoveCommand(command: Extract<LicenceCommand, { command: 'seat-remove' }>, client: PrismaClient, io: CliIo): Promise<number> {
+  const home = await householdOf(command.household, client, io);
+  if (typeof home === 'number') return home;
+  for (const line of householdLines(home.found, home.labelKey)) io.out(line);
+  const { seat } = command;
+  if (seat !== null && !home.found.seats.some((row) => row.id === seat)) {
+    io.err('No such seat in this household.');
+    return 1;
+  }
+  if (!command.yes) {
+    io.out(`Dry run: would remove ${seat === null ? `all ${plural(home.found.seats.length, 'seat')}` : `seat ${seat}`}.`);
+    io.out(DRY_RUN);
+    return 0;
+  }
+  const gone = await removeSeats(client, home.found.id, seat);
+  if (seat !== null && gone === 0) {
+    io.err('No such seat in this household.');
+    return 1;
+  }
+  io.out(`Removed ${seat === null ? `all ${plural(gone, 'seat')}` : `seat ${seat}`}. Trials and licences stay.`);
+  return 0;
+}
+
+async function lookupCommand(command: Extract<LicenceCommand, { command: 'lookup' }>, client: PrismaClient, io: CliIo): Promise<number> {
+  const { target } = command;
+  if (target.by === 'code' || target.by === 'household') {
+    const home = await householdOf(target, client, io);
+    if (typeof home === 'number') return home;
+    const licences = await householdLicences(client, home.found.id);
+    for (const line of [...householdLines(home.found, home.labelKey), ...licenceLines(licences)]) io.out(line);
+    io.out(`counts now: ${countsNow(licences, io.now())}`);
+    return 0;
+  }
+  if (target.by === 'voucher') {
+    const found = await findVoucher(client, target.code);
+    if (found === null) {
+      io.err('No such voucher.');
+      return 1;
+    }
+    for (const line of voucherLines(found)) io.out(line);
+    return 0;
+  }
+  const rows = await findLicences(client, target);
+  if (rows.length === 0) {
+    io.err('No licence found.');
+    return 1;
+  }
+  for (const line of licenceLines(rows)) io.out(line);
+  for (const row of rows) {
+    if (row.householdId !== null) io.out(`household ${row.householdId}: ${await seatCount(client, row.householdId)} of ${LICENCE_SEATS_MAX} seats`);
+  }
+  return 0;
+}
+
+/**
+ * Runs `pnpm licence <argv>`: the usage for help (2 for bad arguments, connecting to nothing),
+ * else the database's line and the command. Every error ends the run with its message and 1.
+ */
+export async function runLicenceCli(argv: readonly string[], io: CliIo, connect: () => LicenceConnection | Promise<LicenceConnection>): Promise<number> {
+  const command = parseLicenceArgs(argv);
+  if ('error' in command) {
+    for (const line of [command.error, '', ...LICENCE_USAGE]) io.err(line);
+    return 2;
+  }
+  if (command.command === 'help') {
+    for (const line of LICENCE_USAGE) io.out(line);
+    return 0;
+  }
+  let connection: LicenceConnection;
+  try {
+    connection = await connect();
+  } catch (error) {
+    io.err((error as Error).message);
+    return 1;
+  }
+  try {
+    io.out(databaseLine(connection.url));
+    if (command.command === 'voucher') return await makeCommand(command, connection.client, io);
+    if (command.command === 'refund') return await refundCommand(command, connection.client, io);
+    if (command.command === 'seat-remove') return await seatRemoveCommand(command, connection.client, io);
+    return await lookupCommand(command, connection.client, io);
+  } catch (error) {
+    io.err((error as Error).message);
+    return 1;
+  } finally {
+    await connection.close();
+  }
+}
