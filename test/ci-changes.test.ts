@@ -44,6 +44,8 @@ describe('the changes job', () => {
     expect(jobs(['packages/player/src/ladder.ts', 'packages/platform-tizen/src/avplay-engine.ts', 'tools/tv/src/soak.ts']).media).toBe(true);
     expect(jobs(['apps/mock-provider/src/lab-media.ts', 'apps/tv/src/lab/held-socket.ts', 'packages/platform-tizen/src/avplay.ts']).media).toBe(true);
     expect(jobs(['apps/tv/src/data/refresh-hold.ts']).media).toBe(true);
+    // A prayer alert pauses and mutes the player (step 69e2b, prayer-media.spec.ts).
+    expect(jobs(['apps/tv/src/prayer/prayer-clock.ts']).media).toBe(true);
     expect(jobs(['apps/tv/src/settings/connection-check.ts']).media).toBe(false);
   });
 

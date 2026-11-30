@@ -482,6 +482,12 @@ export const EN = {
   'prayer.forHint.mute': 'How long the sound stays off',
   'prayerAlert.notice': 'Prayer time: {time} in {city}',
   'prayerAlert.ok': 'OK',
+  'prayerAlert.paused': 'Prayer time: {time} in {city}. Paused until {until}',
+  'prayerAlert.muted': 'Prayer time: {time} in {city}. Sound off until {until}',
+  'prayerAlert.pausedVoice': 'Prayer time: {time} in {city}. Paused until {until}: muting would silence Voice Guide too',
+  'prayerAlert.pausedNoMute': "Prayer time: {time} in {city}. Paused until {until}: this TV can't mute Lablo alone",
+  'prayerAlert.resume': 'Resume now',
+  'prayerAlert.soundOn': 'Sound on',
 
   // The settings screen and the guides screen (RELAY step 22b2). Links are data; XMLTV is an argument.
   'settings.open': 'Settings',

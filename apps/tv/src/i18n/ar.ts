@@ -442,6 +442,12 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'prayer.forHint.mute': 'مدة كتم الصوت',
   'prayerAlert.notice': 'حان وقت الصلاة: {time} في {city}',
   'prayerAlert.ok': 'حسنًا',
+  'prayerAlert.paused': 'حان وقت الصلاة: {time} في {city}. متوقف مؤقتًا حتى {until}',
+  'prayerAlert.muted': 'حان وقت الصلاة: {time} في {city}. الصوت مكتوم حتى {until}',
+  'prayerAlert.pausedVoice': 'حان وقت الصلاة: {time} في {city}. متوقف مؤقتًا حتى {until}، لأن كتم الصوت سيُسكت الدليل الصوتي أيضًا',
+  'prayerAlert.pausedNoMute': 'حان وقت الصلاة: {time} في {city}. متوقف مؤقتًا حتى {until}، لأن هذا التلفاز لا يستطيع كتم صوت التطبيق وحده',
+  'prayerAlert.resume': 'استئناف الآن',
+  'prayerAlert.soundOn': 'تشغيل الصوت',
 
   'settings.open': 'الإعدادات',
   'settings.title': 'الإعدادات',

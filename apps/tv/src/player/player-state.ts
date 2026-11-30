@@ -364,6 +364,11 @@ export interface PlayerOptions {
    */
   readonly previewRested?: (reason: StillReason) => void;
   /**
+   * A prayer alert's pause ended the live list's preview, and its end gives it back (step 69e2b):
+   * the list previews its focused channel again after its rest.
+   */
+  readonly previewAgain?: () => void;
+  /**
    * The player closed; `index` is the row that played last (the live list focuses it). `kept`:
    * BACK kept its stream on in the live list's box (step 67c, `keep`).
    */
@@ -559,6 +564,19 @@ export interface Player {
   preview(index: number, box: Rect): void;
   /** Ends the preview: its hole closes, the picture leaves the box, its stream stops. */
   endPreview(): void;
+  /**
+   * A prayer alert pauses what plays (step 69e2b): a movie, an episode or a catch-up pauses; a
+   * channel playing live is held (66d); the live list's preview ends. `false`: nothing the alert
+   * may pause (nothing plays, a card shows, or the viewer paused it already).
+   */
+  pauseForAlert(): boolean;
+  /**
+   * The alert's end plays on what `pauseForAlert` paused, while the pause is still the alert's: a
+   * movie where it paused, a hold from the archive at the pause minute or live again (66d), the
+   * preview after the list's rest (`previewAgain`). Nothing after another play, a close or a hold
+   * that ended by itself.
+   */
+  resumeAfterAlert(): void;
   /** Opens the player on row `index` of the list and plays it at once. */
   show(index: number): void;
   /**
@@ -773,6 +791,11 @@ export function createPlayer(options: PlayerOptions): Player {
   let liveAsk: PlayRequest | null = null;
   /** The next episode's countdown (step 27c2). */
   let nextTimer: unknown = null;
+  /**
+   * What a prayer alert paused (step 69e2b), while its end may play it on: a stream's session
+   * (a movie, an episode, a catch-up), a hold's time (live), or the preview.
+   */
+  let alertPause: { readonly session: number } | { readonly held: number } | 'preview' | null = null;
 
   const clear = (handle: unknown): null => {
     if (handle !== null) timers.clear(handle);
@@ -1370,6 +1393,50 @@ export function createPlayer(options: PlayerOptions): Player {
     liveAgain.value = false;
     notYet.value = false;
   }
+
+  /**
+   * A prayer alert's pause (step 69e2b): the preview ends; a movie, an episode or a catch-up with a
+   * picture pauses as PLAY_PAUSE pauses it; a channel playing live is held (66d). `false`: nothing
+   * to pause, and an earlier alert's pause stays as it is.
+   */
+  const pauseForAlert = (): boolean => {
+    const s = status.value;
+    const state = s.state;
+    if (!open.value) {
+      if (previewing.value === -1 || (state !== 'opening' && state !== 'playing' && state !== 'buffering' && state !== 'reconnecting')) return false;
+      endPreview(true);
+      alertPause = 'preview';
+      return true;
+    }
+    // No picture (a card shows only with the stream failed, ended or stopped), or the viewer's own pause or hold: nothing that is the alert's.
+    if (held !== null || (state !== 'playing' && state !== 'buffering')) return false;
+    if (archive.value === null && movie.value === null) {
+      if (!pauseLive()) return false;
+      alertPause = { held: held! };
+      return true;
+    }
+    togglePause();
+    alertPause = { session: s.session };
+    return true;
+  };
+
+  /** The alert's end (step 69e2b): what it paused plays on, while the pause is still the alert's. */
+  const resumeAfterAlert = (): void => {
+    const paused = alertPause;
+    alertPause = null;
+    if (paused === null) return;
+    if (paused === 'preview') {
+      if (!open.value && previewing.value === -1 && options.previewAgain !== undefined) options.previewAgain();
+      return;
+    }
+    // (A close ends a hold and stops a stream: neither is the alert's then.)
+    if ('held' in paused) {
+      if (held === paused.held) resumeHeld();
+      return;
+    }
+    const s = status.value;
+    if (s.session === paused.session && s.state === 'paused') togglePause();
+  };
 
   /** Pauses the catch-up, or plays it on; a held channel plays on from the archive (step 66d). */
   const togglePause = (): void => {
@@ -2150,6 +2217,8 @@ export function createPlayer(options: PlayerOptions): Player {
     previews,
     preview,
     endPreview: () => endPreview(true),
+    pauseForAlert,
+    resumeAfterAlert,
     show(index: number): void {
       // The live list's preview of this row's channel (step 67c): the player takes its stream over, with no new play.
       const taken = takesPreview(index);

@@ -10,6 +10,7 @@ import { prayerTimes } from '../packages/core/src/prayer-times';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { expectShown, shownAlert } from './alerts';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { appIdle, writeProfile } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
@@ -28,6 +29,10 @@ import { misfits } from './text-fit';
  *   itself at the ten minutes' end;
  * - a new start past them: no card.
  * Each look fits its boxes (both sizes in text-fit.spec.ts).
+ *
+ * RELAY step 69e2b, a Pause with only the live list's preview on (en; the media's pause and mute are
+ * prayer-media.spec.ts's): the preview ends under the card ("Paused until …"), and the list previews
+ * its focused channel again once the alert's length ends.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const MINUTE = 60_000;
@@ -60,7 +65,8 @@ function shown(ms: number, tag: 'en' | 'ar'): string {
   const at = new Date(ms + RIYADH_HOURS * 3_600_000);
   const hours = at.getUTCHours();
   const half = hours < 12 ? (tag === 'ar' ? 'ص' : 'AM') : tag === 'ar' ? 'م' : 'PM';
-  return `${hours % 12 === 0 ? 12 : hours % 12}:${String(at.getUTCMinutes()).padStart(2, '0')} ${half}`;
+  // The card's times never break: a no-break space before the day's half.
+  return `${hours % 12 === 0 ? 12 : hours % 12}:${String(at.getUTCMinutes()).padStart(2, '0')}${String.fromCharCode(0xa0)}${half}`;
 }
 
 /** The stored prayer settings, read from IndexedDB. */
@@ -240,3 +246,47 @@ for (const { locale, tag } of [
     expect(errors).toEqual([]);
   });
 }
+
+test("a Pause with only the live list's preview on: it ends under the card, and the list previews again at the alert's end (step 69e2b, en-US)", async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US');
+  await settled(live);
+  // Makkah with a 5-minute Pause on Dhuhr, written into the profile; the clock pinned at 11:40.
+  const city = { id: MAKKAH, label: LABEL, country: 'SA', latitude: 21.42664, longitude: 39.82563 };
+  const dhuhr = Math.round(prayerTimes(DAY, city, { method: 'ummAlQura', asr: 'shafii', highLatitude: 'middle', ramadan: false })!.dhuhr / MINUTE) * MINUTE;
+  await appIdle(page);
+  await page.goto('/?screen=gallery');
+  await writeProfile(page, { prayer: { city, method: 'ummAlQura', alerts: { dhuhr: { kind: 'pause', minutes: 5 } } } });
+  await page.clock.install({ time: PINNED });
+  await page.goto('/?locale=en-US');
+  await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toBe('live/channels/0');
+  await settled(live);
+  const column = page.getByTestId('live-preview');
+  const html = page.locator('html');
+  await expect(column).toHaveAttribute('data-previews', '1', { timeout: 5_000 });
+
+  // Ten seconds before Dhuhr (the first preview's synthetic stream has failed by then), a preview opens on the next row.
+  await clockTo(page, dhuhr - 10_000);
+  await remote.go('DOWN', 'live/channels/1');
+  await expect(column).toHaveAttribute('data-previews', '2', { timeout: 5_000 });
+  await expect(html).toHaveAttribute('data-preview', 'on');
+
+  // Dhuhr: the preview ends under the card, which says until when.
+  await clockTo(page, dhuhr + 1_000);
+  await expectShown(page, ALERT_ID);
+  const card = await shownAlert(page);
+  expect(card.message).toBe(EN['prayerAlert.paused'].replace('{time}', shown(dhuhr, 'en')).replace('{city}', LABEL.en).replace('{until}', shown(dhuhr + 5 * MINUTE, 'en')));
+  expect(card.labels).toEqual([EN['prayerAlert.resume']]);
+  await expect(html).not.toHaveAttribute('data-preview', 'on');
+  await expect(column).toHaveAttribute('data-previews', '2');
+
+  // The length's end: the card goes, and the focused channel previews again after the list's rest.
+  await clockTo(page, dhuhr + 5 * MINUTE + 1_000);
+  await expectShown(page, '');
+  await remote.expectFocus('live/channels/1');
+  await expect(column).toHaveAttribute('data-previews', '3', { timeout: 5_000 });
+  await expect(html).toHaveAttribute('data-preview', 'on');
+  expect(errors.filter((e) => e.indexOf('status of 404') === -1)).toEqual([]);
+});

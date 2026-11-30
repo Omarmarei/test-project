@@ -362,6 +362,8 @@ function setup(
     stillHours?: number | null;
     /** The box Back keeps a live channel's stream in (step 67c). */
     keep?: PlayerOptions['keep'];
+    /** A prayer alert's end gives the preview back (step 69e2b). */
+    previewAgain?: PlayerOptions['previewAgain'];
   } = {},
 ) {
   const list = new FakeList();
@@ -435,6 +437,7 @@ function setup(
     ...(kept.favourites === undefined ? {} : { favourites: kept.favourites }),
     ...(kept.editChannel === undefined ? {} : { editChannel: kept.editChannel }),
     ...(kept.keep === undefined ? {} : { keep: kept.keep }),
+    ...(kept.previewAgain === undefined ? {} : { previewAgain: kept.previewAgain }),
     timers: clock.timers,
     now: clock.now,
     progressed: (item, positionMs, lengthMs, ended, show, more) =>
@@ -6425,5 +6428,273 @@ describe('the player: a preview left resting (RELAY step 67d2)', () => {
     expect(t.rested).toEqual([]);
     t.clock.advance(1);
     expect(t.rested).toEqual(['idle']);
+  });
+});
+
+describe("the player: a prayer alert's pause (RELAY step 69e2b)", () => {
+  const MIN = 60_000;
+  /** Now, in minutes: 40 minutes into a programme with 20 to go (as in step 66d's tests). */
+  const NOW_MIN = 29_500_000;
+  const ON_AIR: ArchiveProgramme = { start: NOW_MIN - 40, end: NOW_MIN + 20, title: 'On Air' };
+  const GONE: ArchiveProgramme = { start: NOW_MIN - 200, end: NOW_MIN - 140, title: 'Gone By' };
+  /** The test's wall clock starts 40 s into the minute `NOW_MIN`. */
+  const WALL = NOW_MIN * MIN + 40_000;
+  const BOX: Rect = { x: 1184, y: 134, width: 640, height: 360 };
+  const archiveOf = (r: LiveRow, p: ArchiveProgramme, from?: number): PlayRequest => ({
+    key: r.item.key,
+    src: r.item.src,
+    mode: 'catchup',
+    candidates: [{ url: `http://panel.test/timeshift/${from ?? p.start * MIN}/${r.number}.ts`, container: 'ts' }],
+  });
+  const starts = (t: ReturnType<typeof setup>): (number | string)[] => t.controller.plays.map((p) => (p.mode === 'catchup' ? Number(p.candidates[0]!.url.split('/')[4]) : 'live'));
+  const film: CatalogItem = { ...row(0).item, key: 'x:s1:movie:201', kind: 'movie', name: 'Sintel', url: 'http://panel.test/movie/u/p/201.mkv' };
+  const request: PlayRequest = { key: film.key, src: 's1', mode: 'vod', candidates: [{ url: film.url, container: 'mkv' }] };
+  /** The player with catch-up on the rows in `can` (the programme on air holds any pause), and each `previewAgain` call. */
+  const open = (can: Set<number> = new Set([4])) => {
+    const again: string[] = [];
+    const t = setup('ltr', {
+      catchupRequest: archiveOf,
+      wallAt: WALL,
+      heldProgramme: (r) => (can.has(r.number - 1) ? ON_AIR : null),
+      previewAgain: () => again.push('again'),
+    });
+    return { ...t, again };
+  };
+  /** Row 4 playing live with a picture. */
+  const live = (can?: Set<number>) => {
+    const t = open(can);
+    t.player.show(4);
+    t.controller.set('playing');
+    t.controller.media = 3_600_000;
+    return t;
+  };
+  /** A movie playing 10 minutes in, its bar hidden. */
+  const movie = () => {
+    const t = open();
+    t.player.playMovie({ item: film, request, lengthMs: 90 * MIN, closed: () => undefined });
+    t.controller.media = 10 * MIN;
+    t.controller.set('playing');
+    t.clock.advance(INFO_MS);
+    return t;
+  };
+
+  it('pauses a movie where it is, the bar up on its seek bar, and plays it on at the end', async () => {
+    const t = movie();
+    expect(t.player.info.value).toBe(false);
+    expect(t.player.pauseForAlert()).toBe(true);
+    expect(t.controller.pauses).toEqual(['pause']);
+    expect(t.player.status.value.state).toBe('paused');
+    expect(t.player.info.value).toBe(true);
+    expect(t.at()).toBe('player · seek 0');
+    // The bar stays up while it is paused.
+    t.clock.advance(10 * MIN);
+    expect(t.player.info.value).toBe(true);
+    t.player.resumeAfterAlert();
+    expect(t.controller.pauses).toEqual(['pause', 'resume']);
+    expect(t.player.status.value.state).toBe('playing');
+    expect(t.controller.plays).toEqual([request]);
+    // The bar goes with its time; a second end does nothing.
+    t.clock.advance(INFO_MS);
+    expect(t.player.info.value).toBe(false);
+    t.player.resumeAfterAlert();
+    expect(t.controller.pauses).toEqual(['pause', 'resume']);
+    await flush();
+  });
+
+  it('pauses a catch-up, buffering counts as playing, and plays it on at the end', () => {
+    const t = open();
+    t.player.catchup(4, GONE);
+    t.controller.set('playing');
+    t.controller.set('buffering');
+    expect(t.player.pauseForAlert()).toBe(true);
+    expect(t.controller.pauses).toEqual(['pause']);
+    expect(t.player.holding.value).toBe(false);
+    t.player.resumeAfterAlert();
+    expect(t.controller.pauses).toEqual(['pause', 'resume']);
+    expect(starts(t)).toEqual([GONE.start * MIN]);
+  });
+
+  it('leaves a movie the viewer paused: not the alert’s pause, so its end plays nothing on', async () => {
+    const t = movie();
+    await t.press('PLAY_PAUSE');
+    expect(t.player.pauseForAlert()).toBe(false);
+    t.player.resumeAfterAlert();
+    expect(t.controller.pauses).toEqual(['pause']);
+    expect(t.player.status.value.state).toBe('paused');
+  });
+
+  it('plays nothing on after the pause stopped being the alert’s: a failure, a close, another play', () => {
+    const failed = movie();
+    expect(failed.player.pauseForAlert()).toBe(true);
+    failed.controller.set('failed', NOT_FOUND);
+    failed.player.resumeAfterAlert();
+    expect(failed.controller.pauses).toEqual(['pause']);
+    expect(failed.at()).toBe('player · card 0');
+    const closed = movie();
+    expect(closed.player.pauseForAlert()).toBe(true);
+    closed.player.close();
+    closed.player.resumeAfterAlert();
+    expect(closed.controller.pauses).toEqual(['pause']);
+    // Another play, paused again by the viewer: a new session, never the alert's.
+    const again = movie();
+    expect(again.player.pauseForAlert()).toBe(true);
+    again.player.close();
+    again.player.playMovie({ item: film, request, lengthMs: 90 * MIN, closed: () => undefined });
+    again.controller.set('playing');
+    again.controller.set('paused');
+    again.player.resumeAfterAlert();
+    expect(again.controller.pauses).toEqual(['pause']);
+    expect(again.player.status.value.state).toBe('paused');
+  });
+
+  it('holds a live channel with catch-up (66d), and plays it on from the archive at the pause minute', () => {
+    const t = live();
+    expect(t.player.pauseForAlert()).toBe(true);
+    expect(t.controller.pauses).toEqual(['pause']);
+    expect(t.player.holding.value).toBe(true);
+    expect(t.player.archive.value).toEqual(ON_AIR);
+    expect(starts(t)).toEqual(['live']);
+    t.clock.advance(10 * MIN);
+    t.player.resumeAfterAlert();
+    expect(starts(t)).toEqual(['live', NOW_MIN * MIN]);
+    expect(t.controller.plays[1]).toEqual(archiveOf(row(4), ON_AIR, NOW_MIN * MIN));
+    expect(t.player.holding.value).toBe(false);
+    t.controller.set('playing');
+    t.controller.media = 0;
+    t.clock.advance(POSITION_MS);
+    expect(t.player.behind.value).toBe(10);
+    t.player.resumeAfterAlert();
+    expect(t.controller.plays).toHaveLength(2);
+  });
+
+  it('holds a live channel without catch-up, and plays it live again at the end, with the hint', () => {
+    const t = live(new Set());
+    expect(t.player.pauseForAlert()).toBe(true);
+    expect(t.player.holding.value).toBe(true);
+    expect(t.player.archive.value).toBeNull();
+    t.player.resumeAfterAlert();
+    expect(starts(t)).toEqual(['live', 'live']);
+    expect(t.controller.plays[1]).toEqual(liveRequest(row(4)));
+    expect(t.player.liveAgain.value).toBe(true);
+  });
+
+  it('keeps a hold with catch-up whose stream the controller let go, and plays the archive at the end', () => {
+    const t = live();
+    expect(t.player.pauseForAlert()).toBe(true);
+    t.controller.set('reconnecting');
+    expect(t.controller.stops).toBe(1);
+    expect(t.player.holding.value).toBe(true);
+    t.player.resumeAfterAlert();
+    expect(starts(t)).toEqual(['live', NOW_MIN * MIN]);
+  });
+
+  it('plays nothing on after a plain hold ended by itself, a zap or a close', async () => {
+    const t = live(new Set());
+    expect(t.player.pauseForAlert()).toBe(true);
+    // The app's return: the controller reopened the stream live.
+    t.controller.set('reconnecting');
+    t.controller.set('playing');
+    expect(t.player.holding.value).toBe(false);
+    t.player.resumeAfterAlert();
+    expect(starts(t)).toEqual(['live']);
+    const u = live();
+    expect(u.player.pauseForAlert()).toBe(true);
+    await u.press('CH_UP');
+    u.clock.advance(ZAP_DELAY_MS);
+    u.controller.set('playing');
+    u.player.resumeAfterAlert();
+    expect(starts(u)).toEqual(['live', 'live']);
+    expect(u.controller.pauses).toEqual(['pause']);
+    const v = live();
+    expect(v.player.pauseForAlert()).toBe(true);
+    v.player.close();
+    v.player.resumeAfterAlert();
+    expect(starts(v)).toEqual(['live']);
+  });
+
+  it('plays nothing on for a later hold of the viewer’s own', async () => {
+    const t = live(new Set());
+    expect(t.player.pauseForAlert()).toBe(true);
+    // The plain hold ended by itself (the app's return); the viewer holds the channel again a minute later.
+    t.controller.set('reconnecting');
+    t.controller.set('playing');
+    t.clock.advance(MIN);
+    await t.press('PLAY_PAUSE');
+    expect(t.player.holding.value).toBe(true);
+    t.player.resumeAfterAlert();
+    expect(starts(t)).toEqual(['live']);
+    expect(t.player.holding.value).toBe(true);
+  });
+
+  it('leaves a hold the viewer made: not the alert’s, so its end plays nothing', async () => {
+    const t = live();
+    await t.press('PLAY_PAUSE');
+    expect(t.player.holding.value).toBe(true);
+    expect(t.player.pauseForAlert()).toBe(false);
+    expect(t.player.holding.value).toBe(true);
+    t.player.resumeAfterAlert();
+    expect(starts(t)).toEqual(['live']);
+    expect(t.controller.pauses).toEqual(['pause']);
+  });
+
+  it('pauses nothing with no picture, a zap waiting, a card, or nothing open', async () => {
+    const opening = open();
+    opening.player.show(4);
+    expect(opening.player.pauseForAlert()).toBe(false);
+    const zapping = live();
+    await zapping.press('CH_UP');
+    expect(zapping.player.pauseForAlert()).toBe(false);
+    const carded = live();
+    carded.controller.set('failed', NOT_FOUND);
+    expect(carded.at()).toBe('player · card 0');
+    expect(carded.player.pauseForAlert()).toBe(false);
+    for (const t of [opening, zapping, carded]) expect(t.controller.pauses).toEqual([]);
+    // Nothing open and no preview: the controller isn't even made.
+    const none = open();
+    expect(none.player.pauseForAlert()).toBe(false);
+    none.player.resumeAfterAlert();
+    expect(none.made()).toBe(0);
+    expect(none.again).toEqual([]);
+  });
+
+  it('ends the live list’s preview, and gives it back at the end while nothing else plays', () => {
+    const t = open();
+    t.player.preview(2, BOX);
+    expect(t.player.pauseForAlert()).toBe(true);
+    expect(t.player.previewing.value).toBe(-1);
+    expect(t.controller.order.slice(-3)).toEqual(['preview off', 'box none', 'stop']);
+    expect(t.again).toEqual([]);
+    t.player.resumeAfterAlert();
+    expect(t.again).toEqual(['again']);
+    t.player.resumeAfterAlert();
+    expect(t.again).toEqual(['again']);
+    // The player opened, or another preview played, meanwhile: nothing to give back.
+    const u = open();
+    u.player.preview(2, BOX);
+    expect(u.player.pauseForAlert()).toBe(true);
+    u.player.show(3);
+    u.player.resumeAfterAlert();
+    const v = open();
+    v.player.preview(2, BOX);
+    expect(v.player.pauseForAlert()).toBe(true);
+    v.player.preview(3, BOX);
+    v.player.resumeAfterAlert();
+    expect([u.again, v.again]).toEqual([[], []]);
+    // A failed preview isn't playing: it stays, and its end gives nothing back.
+    const w = open();
+    w.player.preview(2, BOX);
+    w.controller.set('failed', NOT_FOUND);
+    expect(w.player.pauseForAlert()).toBe(false);
+    expect(w.player.previewing.value).toBe(2);
+    w.player.resumeAfterAlert();
+    expect(w.again).toEqual([]);
+  });
+
+  it('keeps the alert’s pause through an ask that finds nothing to pause', () => {
+    const t = movie();
+    expect(t.player.pauseForAlert()).toBe(true);
+    expect(t.player.pauseForAlert()).toBe(false);
+    t.player.resumeAfterAlert();
+    expect(t.controller.pauses).toEqual(['pause', 'resume']);
   });
 });

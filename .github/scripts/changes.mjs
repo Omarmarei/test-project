@@ -22,13 +22,13 @@ const ENGINES = /^apps\/tv\/|^packages\/[^/]+\/src\/|^packages\/crypto\/test\/|^
  * What the media job's tests exercise (`pnpm verify:media`, `pnpm bench`, the mock's image): the
  * mock and its media, the scale fixtures and benchmarks, the data layer with what it builds on
  * (core, crypto, protocol), and the player through Chromium (player, platform-api,
- * platform-browser; the TV app's player, lab and data folders, and the pages the media specs
+ * platform-browser; the TV app's player, prayer (step 69e2b), lab and data folders, and the pages the media specs
  * open). Left to the nightly run: the screens (packages/ui and the rest of apps/tv/src, covered by
  * the chromium e2e) and the TVs' own platforms (platform-tizen, platform-webos), which Chromium
  * never runs.
  */
 const MEDIA =
-  /^apps\/mock-provider\/|^tools\/(fixtures|bench)\/|^packages\/(core|crypto|data|player|platform-api|platform-browser|protocol)\/src\/|^apps\/tv\/src\/(player|lab|data)\/|^apps\/tv\/(playback|lab)\.html$|^apps\/tv\/vite\.config\.ts$|^vitest\.media\.config\.ts$|^playwright\.config\.ts$/;
+  /^apps\/mock-provider\/|^tools\/(fixtures|bench)\/|^packages\/(core|crypto|data|player|platform-api|platform-browser|protocol)\/src\/|^apps\/tv\/src\/(player|prayer|lab|data)\/|^apps\/tv\/(playback|lab)\.html$|^apps\/tv\/vite\.config\.ts$|^vitest\.media\.config\.ts$|^playwright\.config\.ts$/;
 /** The media tests and specs themselves. */
 const MEDIA_TESTS = /\.media\.test\.ts$|-media\.spec\.ts$/;
 

@@ -40,7 +40,7 @@ import { misfits } from './text-fit';
  * Settings row's page (Player's lower rows and its Accessibility page too, Sources' row menu and
  * add form, "Reminders" with a row made in the guide, its dialog, then empty: step 68b2; "My teams" empty, its add
  * dialog's empty line, a text with its line, its programmes by day and a text with none: step 68d1; "Prayer times" with a prayer's "Alert" on Pause and its "For",
- * then a prayer's card with the city's label: step 69e2a), Back on the live screen, and the player (with "Picture: Stretch", its longest row:
+ * then a prayer's card with the city's label and the longest message: steps 69e2a, 69e2b), Back on the live screen, and the player (with "Picture: Stretch", its longest row:
  * step 66e; then its "Start over", whose seek bar ends with the time behind live and "Go live":
  * steps 66d and 66e; a pause needs a picture, so player-media.spec.ts checks the paused bar), and
  * last the live list's box after a preview left resting ended (step 67d2: Back keeps the stream in
@@ -79,17 +79,25 @@ function focus(page: Page): Promise<string> {
   return page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '');
 }
 
-/** A prayer's card (step 69e2a) in main's catalog words: Isha, a late time and `city` (the page's label). */
+/** The prayer cards' messages (steps 69e2a, 69e2b): a notice, a pause, a mute, a pause in a mute's place. */
+const PRAYER_MESSAGES = ['prayerAlert.notice', 'prayerAlert.paused', 'prayerAlert.muted', 'prayerAlert.pausedVoice', 'prayerAlert.pausedNoMute'] as const;
+
+/**
+ * A prayer's card in main's catalog words: Isha, late times and `city` (the page's label), with the
+ * longest of the cards' messages in each language (a pause in a mute's place) and "Resume now".
+ */
 function prayerCard(city: string): LabloTestAlert {
-  const time = { en: '10:59 PM', ar: '10:59 م' };
+  // The card's times never break (a no-break space before the day's half).
+  const nb = String.fromCharCode(0xa0);
+  const time = { en: `10:59${nb}PM`, ar: `10:59${nb}م` };
+  const until = { en: `11:29${nb}PM`, ar: `11:29${nb}م` };
+  const longest = (catalog: Readonly<Record<(typeof PRAYER_MESSAGES)[number], string>>, tag: 'en' | 'ar'): string =>
+    PRAYER_MESSAGES.map((key) => catalog[key].replace('{time}', time[tag]).replace('{city}', city).replace('{until}', until[tag])).reduce((a, b) => (b.length > a.length ? b : a));
   return {
     id: 'prayer',
     title: { en: EN['prayer.isha'], ar: AR['prayer.isha'] },
-    message: {
-      en: EN['prayerAlert.notice'].replace('{time}', time.en).replace('{city}', city),
-      ar: AR['prayerAlert.notice'].replace('{time}', time.ar).replace('{city}', city),
-    },
-    actions: [{ id: 'dismiss', label: { en: EN['prayerAlert.ok'], ar: AR['prayerAlert.ok'] } }],
+    message: { en: longest(EN, 'en'), ar: longest(AR, 'ar') },
+    actions: [{ id: 'resume', label: { en: EN['prayerAlert.resume'], ar: AR['prayerAlert.resume'] } }],
   };
 }
 
@@ -494,7 +502,7 @@ for (const { locale, tag } of [
             await expectShown(page, 'prayer');
             await look('settings-prayer-card');
             await remote.press('OK');
-            await expectAnswer(page, 'prayer', 'dismiss');
+            await expectAnswer(page, 'prayer', 'resume');
           }
           if (item === 'player') {
             for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
