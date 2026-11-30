@@ -315,7 +315,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
   - **Claude:** the first production migration and deploy, each with Omar's one-word OK; then verifies the live endpoints.
   - **Added by phase 2 (2026-11-28):**
     - **More accounts for Omar:** Cloudflare Workers for the relay (step 77) and an email provider for the opt-in (step 83).
-    - **More keys:** the licence-signing key (step 71), backed up in two places like the config keys; its public key goes into the signed config.
+    - **More keys:** the licence-signing key (step 71), backed up in two places like the config keys; its public key goes into the signed config. Since step 71b1: `pnpm sign-config keygen --out <file outside the repo>` makes it, Omar puts the file's line into Vercel as `LABLO_LICENCE_KEY`, and the printed public key goes into `config/config.json`'s `licence.tokenKeys` (runbook web.md "The licence check"). Without it on Vercel the licence routes answer 503.
     - **More env vars:** the Samsung DPI key and the Paymentwall keys (steps 75–76), which Omar puts in Vercel himself.
     - **Code:** the R2 and Upstash adapters are built before this step, in step 65.
 
@@ -1896,6 +1896,45 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - rate limits;
     - the signing key comes from env (`LABLO_LICENCE_KEY`) and rotates through the config's `tokenKeys`.
     - **Done when:** standard done; the no-plaintext search covers the new tables.
+    - **Split in leg 218** (one leg won't hold it): **71b1** the check, the token and its key; **71b2** redeem, the household and the seats.
+    - **Refined in leg 218 (before building):**
+      - **What the code gave:**
+        - `backup.ts` is the pattern: handlers that take their deps (`db`, `limiter`, `rateSecret`, `now`), a `limited` helper over `rateKey`, `readBody` with a byte cap and the protocol's schema, `TV_CORS` on every answer, and a route wrapper that answers 503 and logs only the error's kind.
+        - "Production" in `apps/web` means `VERCEL` is set (`services.ts`, `dev-blob.ts`).
+        - The config route imports `config/config.signed.json` by a relative path; the same import gives the licence its policy (`configDocSchema`'s optional `licence`). Today's file has no `licence` block, so every TV is `exempt` until step 72 adds one.
+        - `pnpm sign-config keygen --out <file>` makes a 32-byte seed (`lablo-config-seed-v1:` then 43 base64url characters) and prints its public key; `pubkey --key <file>` prints it again. The licence key needs no tool of its own.
+        - `licenceCheckRequestSchema` refuses `platform: 'browser'` (the sample `licence.check-browser`), as telemetry and diagnostics do. Redeem and the household requests carry no platform or version.
+        - `apps/web/e2e` specs can be API-only (`backup.spec.ts`): a scripted TV from `Origin: null`, and `sql()` over the e2e database.
+        - **A finding for 72a (not this step's):** a backup code typed on a second TV of the same brand becomes that TV's master (`backup-service.ts`, "the typed code becomes this TV's own"), so both TVs get one `tvId`: one trial and one seat between them. The server can't tell them apart. 72a decides what the licence key is derived from (for example always the device ID's master where the TV has one).
+      - **Decisions (reversible until step 34's production migration; written into ADR-016):**
+        - **The state's order:** a licence that counts → `licensed`; else no rule or a rule with `lock: false` → `exempt`; else before the trial's end → `trial`; else `locked`. A voucher's TV in a country with the lock off still reads `licensed`, so the redeem's answer shows it worked.
+        - **A licence that counts:** not refunded, and lifetime or a pass whose `until` is after now. Lifetime beats a pass; of several passes the latest `until` wins. The TV's own licences and its household's both count.
+        - **The rule for a check is today's** (the request's platform and version, the geo header's country). **A trial that began and a TV that now matches no locking rule: `exempt`,** because the config must be able to switch the lock off for a store and country (Omar's decision 3). `lockFrom` stays as written, so a lock that comes back counts the same trial on.
+        - **`lockFrom` is written once** in one statement (`COALESCE("lockFrom", …)`): the later of `firstSeen` and the rule's `from`. `trialEnds = lockFrom + trialDays` with today's `trialDays`.
+        - **Registering:** the row is read first; an unknown `tvId` is inserted with `ON CONFLICT DO NOTHING` (the first TV claims it) and read again. Another secret is refused with 401. The row's `platform` is the first check's; the rule uses the request's.
+        - **A token holds 7 days** (`LICENCE_TOKEN_LIFE_MS`; the protocol allows 31). A refund or a removed seat reaches an offline TV after at most 7 days plus `graceDays`.
+        - **`seats` in the token** is the household's seat count, at most 5 even if the table held more (a token the protocol refuses would lock a paying TV).
+        - **Rate limits per caller address** (`rateKey`): 120 checks in 10 minutes, and 100 new TVs a day. `Trial` rows are kept for good, so new rows get their own, slower limit; a known TV never meets it.
+        - **The signing key:** `LABLO_LICENCE_KEY` is the seed's 43 base64url characters (the seed file's whole line is taken too). Unset outside Vercel, the server signs with the dev key. On Vercel it refuses an unset key, a malformed one and the dev key: the licence routes answer 503 and the other routes go on.
+        - **The key must be one the TVs trust:** when the config has a `licence` block, a signing key whose public key isn't in its `tokenKeys` is refused the same way (every TV would drop the token).
+        - **`browser` (for 71b2 and 72):** the check takes `tizen`, `webos` and `browser`; a server on Vercel refuses `browser`, as it refuses the `fake` store. 71b2 makes the protocol change, together with `platform` and `appVersion` on redeem and the household requests (the token they answer needs today's rule).
+        - **The no-plaintext search** runs through the route file over every table's rows and the log, for the `tvId` and the secret in text, hex and base64 forms (`e2e/no-plaintext.ts`'s `leaks`).
+    - [ ] 71b1. **The check, the token and its key.** `POST /v1/licence/check`; `apps/web/src/server/licence.ts` and `licence-setup.ts`.
+      - **Done when:** standard done; the no-plaintext search covers the licence tables' rows.
+      - **Built in leg 218** (architecture.md "Built in step 71b1"; ADR-016 §D's "Built in step 71b1" and §F; runbooks/web.md "The licence check"):
+        - **`apps/web/src/server/licence.ts`:** `checkLicence`, `claimTv`, `tokenFor` (71b2's routes will answer it too), `lockFromOf`, `countingLicence`, `LICENCE_LIMITS`, `LICENCE_TOKEN_LIFE_MS` (7 days), `licenceDeps` and `licenceRoute`.
+        - **`apps/web/src/server/licence-setup.ts`:** `licenceSignerFrom`, `licencePolicyFrom`, `licenceSetupFrom`, `licenceSetup` (one per process) and `LicenceSetupError`.
+        - **`apps/web/src/app/v1/licence/check/route.ts`:** `POST` and the preflight.
+        - **No schema change and no migration.** No protocol, crypto or TV code changed.
+        - **Docs:** `.env.example` and the runbook's Vercel table name `LABLO_LICENCE_KEY`; step 34's list says how Omar makes it.
+        - **Tests and checks:**
+          - **Tests:** written before the modules. `licence.web.test.ts` has 34 tests against Postgres; `licence-setup.test.ts` has 15 (in `pnpm test`); `apps/web/e2e/licence.spec.ts` has one against `next start`.
+          - **The no-plaintext search** (through the route file): every table's rows and the log, searched with `leaks` for the `tvId` and the secret as text, as hex and inside base64 runs, with a seat and a licence row beside the TV's; two controls prove the search would find them.
+          - **Mutation:** `artifacts/mutate71b1.py`, 101 mutants written before the run. The first run killed 100. The gap, `policy-file-unchecked` (the bundled file read without `signedConfigSchema`), was closed by a case with a good doc and no signature. Then 101/101, each by a failing test.
+          - **Locally:** `pnpm test:web` (148 passed), the full `pnpm test` (11,571 passed, 14 skipped), `pnpm lint`, `pnpm typecheck`, `pnpm build:web`, and the e2e spec against the build (with `backup.spec.ts`).
+          - **Sizes:** unchanged, since no TV code changed (main.js 479.2 of 500 KB).
+    - [ ] 71b2. **Redeem, the household and the seats.** `redeem`, `household`, `seat`, `seats`, `seat/remove`; the protocol's `browser`, `platform` and `appVersion` changes above; at most 5 seats in one statement; the TV's own licences move to its household.
+      - **Done when:** standard done; the no-plaintext search covers a sealed label and a voucher code.
   - [ ] 71c. **Store verification.**
     - Samsung's `/invoice/verify` and `/invoice/apply`; the DPI key stays on the server.
     - The Paymentwall pingback, with its signature checked.
@@ -1917,6 +1956,8 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - It keeps the largest `serverNow` it has seen, so a clock set back never extends a trial.
     - It works out the state, with `graceDays` offline.
     - main.js gets only a small state signal.
+    - **Found in leg 218 (decide here, before building):** a backup code typed on a second TV of the same brand becomes that TV's master (`backup-service.ts`: "the typed code becomes this TV's own"), so both TVs derive one `tvId` and share one trial and one seat. The server can't tell them apart. Decide what `licenceKey` comes from on a TV that has a device ID (for example always the device ID's master, whatever the backup's source is), and write it into ADR-016 §A.
+    - **From 71b1:** the check takes `tizen` and `webos` only until 71b2 adds `browser` (refused on Vercel). The server's policy is the bundled config's; an e2e that needs the lock on needs a policy the test server reads (72d's to add, refused on Vercel). To put a TV on day 41, 42 or 43, move its `Trial` row's `firstSeen` and `lockFrom` in the e2e database (`sql()`).
     - **Done when:** standard done.
   - [ ] 72b. **The countdown.**
     - A chip on the live header ("12 days left", with plurals in en and ar), from day 1, while the lock is on for this store.
