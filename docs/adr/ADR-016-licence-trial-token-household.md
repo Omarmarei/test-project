@@ -153,6 +153,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **No `licence` block, or no config yet:** `exempt` and no check. A TV that never reaches our server from its first start therefore never locks (found in leg 224, for Omar: locking after `trialDays` with no config ever is the option).
   - **The check runs** once the live screen has painted (not during onboarding, so the consent is answered first), then every 12 h, 30 minutes after a failure, at the state's next change, and when the config's licence policy changes.
   - **The dev config** carries a block with no rule, 42 days, 7 days' grace and the dev licence key.
+- **Built in step 72b** (architecture.md "Built in step 72b"; reversible until step 34): the countdown "12 days left" in the live header from a trial's first day and in a pass's last 30 days, counted on the trusted clock; Settings' last row "Licence" only where a rule locks the TV or it has a licence, opening licence.js's page with the state and "Check now".
 
 ### F. The routes (step 71b builds them; every body is JSON, every answer `{error}` on failure)
 | Route | Body | Answer |
