@@ -9,7 +9,8 @@
   - `packages/protocol/src/rules.ts`: the rule matching that the TV and the server share;
   - `tools/sign-config`: the policy's checks;
   - `packages/crypto/src/licence.ts` (step 70b): the TV's keys (`licenceKeys`) and the token's signature (`signLicenceToken`, `verifyLicenceToken`), with shared vectors in `packages/crypto/test/vectors.json`;
-  - `packages/crypto/src/household.ts` (step 70c): the Lablo code's keys, the sealed seat label and the `link` envelope, with shared vectors.
+  - `packages/crypto/src/household.ts` (step 70c): the Lablo code's keys, the sealed seat label and the `link` envelope, with shared vectors;
+  - `apps/web/prisma/schema.prisma` and its migration `licence_tables` (step 71a): the server's five tables (§G).
 - **Built later:** the server (71), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase (74–76).
 
 ## Context
@@ -149,6 +150,14 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - licences: kind, until, store, the hash of the receipt or `ref`, refunded;
   - vouchers: the hash of the code, kind, uses.
   - Never a device ID, an email, an IP address (rate limits use ADR-005's HMAC of it), a provider's data or a payment card.
+- **Built in step 71a** (`apps/web/prisma/schema.prisma`, migration `licence_tables`): `Trial`, `Household`, `Seat`, `Licence` and `Voucher`, with exactly the columns above. Calls made there (reversible until step 34's production migration):
+  - **The lock-on date (`Trial.lockFrom`) is written once,** at the first check under a rule that locks: the later of first seen and the rule's `from`. A later rule, or a check from another country, can't move a trial that began. It is null while no rule has locked the TV.
+  - **"Last seen" is kept on a seat only** (the seat list shows it). A TV outside a household has first seen and nothing later.
+  - **A licence has one owner:** a household, or the TV that redeemed a voucher before it had a Lablo code (the redeem request carries no household). It moves to the household that TV makes or joins, so it outlives the TV.
+  - **A voucher's licence** has store `voucher`, and its receipt hash is the hash of the voucher's code hash and the redeeming TV, so the same TV redeeming twice uses the voucher once.
+  - **Refunded is a date** (`refundedAt`), which also says when.
+  - **No row is deleted by another's delete:** every foreign key refuses, and the admin CLI (step 71d) removes rows in order.
+  - **A `Trial` row is kept for good:** deleting it would start that TV's trial again. Counsel's privacy text says so (a hash per TV, with no end date).
 
 ## Options not taken
 - **Accounts with an email** (Omar's decision 7: no email). A code is all the identity a licence needs, and we hold nothing that names a person.

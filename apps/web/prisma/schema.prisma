@@ -1,9 +1,16 @@
 // The backend's tables (docs/architecture.md §3.2–3.4), in their simplest form from RELAY step 29a.
 // Steps 31 (pairing), 32 (backup) and 33 (telemetry) change their own table with their own migration.
 //
+// Step 71a adds the licence's five (ADR-016 §G): Trial, Household, Seat, Licence, Voucher.
+//
 // Never a column for an IP address, a URL, a host, a device id or a credential: the server holds
 // only ciphertext, hashes and schema-checked telemetry (CLAUDE.md "Legal guardrails").
+// A secret (a TV's id or secret, a household's auth, a store's receipt, a voucher's code) is kept
+// only as its hash, in a column whose name ends in `Hash`.
 // apps/web/test/database.web.test.ts reads every column's name.
+//
+// Prisma can't say a CHECK: the licence's four are written by hand at the end of their migration
+// (`licence_tables`), named `<Table>_<rule>`, and tested against Postgres.
 
 generator client {
   provider = "prisma-client"
@@ -88,4 +95,98 @@ model DiagReport {
   createdAt  DateTime @default(now())
 
   @@index([createdAt])
+}
+
+/// A TV the licence service has seen (ADR-016 §A and §D; RELAY step 71a). Kept for good: a row
+/// that went would start that TV's trial again.
+model Trial {
+  /// b64url(SHA-256(tvId)), the token's `tvIdHash`. The tvId itself is never stored.
+  tvIdHash   String    @id
+  /// b64url(SHA-256(secret)), from the first check: the first TV to send a tvId claims it.
+  secretHash String
+  /// tizen or webos, from the first check.
+  platform   String
+  /// The first check.
+  firstSeen  DateTime  @default(now())
+  /// The lock-on date: the later of `firstSeen` and the config rule's `from`, written once, at the
+  /// first check under a rule that locks. The trial counts from it. Null while no rule has locked
+  /// this TV's store and country.
+  lockFrom   DateTime?
+  seat       Seat?
+  licences   Licence[]
+}
+
+/// The TVs under one Lablo code (ADR-016 §B). The server never sees the code or its key.
+model Household {
+  /// The `householdId` as the TV sends it: b64url(HMAC-SHA256(household key, "household")).
+  id        String    @id
+  /// b64url(SHA-256(auth)), from the create: the first writer claims the id.
+  authHash  String
+  createdAt DateTime  @default(now())
+  seats     Seat[]
+  licences  Licence[]
+}
+
+/// A TV's seat in a household: at most 5 (the route's check, step 71b), and one household per TV.
+model Seat {
+  /// 16 random bytes from the server, base64url: all another TV learns of this one.
+  id          String    @id
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  tvIdHash    String    @unique
+  trial       Trial     @relation(fields: [tvIdHash], references: [tvIdHash], onDelete: Restrict)
+  /// The label sealed on the TV under a key from the household key: `secretbox`'s nonce and box,
+  /// base64url. The server can't open it.
+  labelNonce  String
+  labelCt     String
+  addedAt     DateTime  @default(now())
+  /// The seated TV's latest check.
+  seenAt      DateTime  @default(now())
+
+  @@index([householdId])
+}
+
+/// A licence (ADR-016 §D): a pass or lifetime, bought in a store or given by a voucher.
+/// It has exactly one owner (CHECK `Licence_one_owner`): a household, or the TV that redeemed a
+/// voucher before it had a Lablo code; it moves to the household that TV makes or joins.
+model Licence {
+  id          BigInt     @id @default(autoincrement())
+  householdId String?
+  household   Household? @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  tvIdHash    String?
+  trial       Trial?     @relation(fields: [tvIdHash], references: [tvIdHash], onDelete: Restrict)
+  /// pass or lifetime (the protocol's LICENCE_PRODUCTS).
+  kind        String
+  /// A pass's end; null exactly for lifetime (CHECK `Licence_until_by_kind`).
+  until       DateTime?
+  /// samsung, paymentwall or fake (the protocol's LICENCE_STORES), or voucher.
+  store       String
+  /// b64url(SHA-256) of the store's reference (Samsung's invoice id, Paymentwall's `ref`, the fake
+  /// store's receipt); for a voucher, of its code hash and the redeeming TV's `tvIdHash`. With
+  /// `store` it is unique: a purchase, or one TV's use of a voucher, counts once.
+  receiptHash String
+  /// The voucher that gave it; set exactly for `store` voucher (CHECK `Licence_voucher_by_store`).
+  voucherHash String?
+  voucher     Voucher?   @relation(fields: [voucherHash], references: [codeHash], onDelete: Restrict)
+  /// When it was refunded (the admin CLI, or Paymentwall's type 2 pingback): it no longer counts.
+  refundedAt  DateTime?
+  createdAt   DateTime   @default(now())
+
+  @@unique([store, receiptHash])
+  @@index([householdId])
+  @@index([tvIdHash])
+  @@index([voucherHash])
+}
+
+/// A voucher (a beta tester's lifetime, a reviewer's): only the hash of its code.
+model Voucher {
+  /// b64url(SHA-256) of the 12-character code. The admin CLI shows the code once (step 71d).
+  codeHash  String    @id
+  /// What a redemption gives: lifetime (a reviewer's kind comes with step 71d).
+  kind      String
+  /// How many TVs may redeem it, and how many have (CHECK `Voucher_uses_within_max`).
+  maxUses   Int
+  uses      Int       @default(0)
+  createdAt DateTime  @default(now())
+  licences  Licence[]
 }

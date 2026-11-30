@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columnWords, forbiddenColumn, withDatabase } from './web-db';
+import { columnWords, forbiddenColumn, plainSecretColumn, withDatabase } from './web-db';
 
 /** The `pnpm test:web` helpers that need no database (RELAY step 29a). */
 
@@ -72,6 +72,69 @@ describe('forbiddenColumn', () => {
     expect(columnWords('serverURLPath')).toStrictEqual(['server', 'url', 'path']);
     expect(columnWords('client_ip_v4')).toStrictEqual(['client', 'ip', 'v4']);
     expect(columnWords('clientIPAddress')).toStrictEqual(['client', 'ip', 'address']);
+  });
+});
+
+describe('plainSecretColumn (RELAY step 71a)', () => {
+  it.each([
+    'tvId',
+    'tv_id',
+    'tvIdB64',
+    'idOfTv',
+    'secret',
+    'tvSecret',
+    'secretValue',
+    'auth',
+    'householdAuth',
+    'pollToken',
+    'writeToken',
+    'receipt',
+    'storeReceipt',
+    'voucher',
+    'voucherCode',
+    'code',
+    'pairCode',
+    'householdKey',
+    'labelKey',
+    // The hash must be the name's last word.
+    'hashCode',
+    'secretHashed',
+    'tokenHashHex',
+  ])('rejects %s', (name) => {
+    expect(plainSecretColumn(name)).toBe(true);
+  });
+
+  it.each([
+    'tvIdHash',
+    'secretHash',
+    'authHash',
+    'codeHash',
+    'pollTokenHash',
+    'writeTokenHash',
+    'receiptHash',
+    'voucherHash',
+    'receipt_hash',
+    'CODE_HASH',
+    // Not named for a secret.
+    'id',
+    'householdId',
+    'lookupId',
+    'installId',
+    'tvPk',
+    'labelNonce',
+    'labelCt',
+    'kind',
+    'store',
+    'until',
+    'uses',
+    'hash',
+    // Words that only contain a secret's word.
+    'author',
+    'encoded',
+    'keyboard',
+    'tvGuide',
+  ])('allows %s', (name) => {
+    expect(plainSecretColumn(name)).toBe(false);
   });
 });
 

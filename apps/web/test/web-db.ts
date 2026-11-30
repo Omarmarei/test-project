@@ -95,6 +95,23 @@ export function columnWords(name: string): string[] {
     .map((word) => word.toLowerCase());
 }
 
+/**
+ * Words for a value that proves who a caller is, or that a store could recognise (RELAY step 71a):
+ * a TV's or a household's secret, a token, a store's receipt, a voucher, a code, a key. A column
+ * named for one holds its hash, so the name's last word is `hash` (`secretHash`, `codeHash`).
+ */
+export const SECRET_COLUMN_WORDS = new Set(['secret', 'auth', 'token', 'receipt', 'voucher', 'code', 'key']);
+
+/**
+ * Whether a column's name says it keeps a secret as it was sent: one of `SECRET_COLUMN_WORDS`, or
+ * a TV's id (`tv` with `id`: the server keeps `tvIdHash` only, ADR-016 §A), without `hash` last.
+ */
+export function plainSecretColumn(name: string): boolean {
+  const words = columnWords(name);
+  const secret = words.some((word) => SECRET_COLUMN_WORDS.has(word)) || (words.includes('tv') && words.includes('id'));
+  return secret && words[words.length - 1] !== 'hash';
+}
+
 export function forbiddenColumn(name: string): boolean {
   // The whole name too: `IPv4` splits as `I Pv4`.
   return FORBIDDEN_COLUMN_WORDS.has(name.toLowerCase()) || columnWords(name).some((word) => FORBIDDEN_COLUMN_WORDS.has(word));
