@@ -8,8 +8,9 @@
   - `packages/protocol/src/config.ts`: the config's `licence` policy;
   - `packages/protocol/src/rules.ts`: the rule matching that the TV and the server share;
   - `tools/sign-config`: the policy's checks;
-  - `packages/crypto/src/licence.ts` (step 70b): the TV's keys (`licenceKeys`) and the token's signature (`signLicenceToken`, `verifyLicenceToken`), with shared vectors in `packages/crypto/test/vectors.json`.
-- **Built later:** the household's keys (70c), the server (71), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase (74–76).
+  - `packages/crypto/src/licence.ts` (step 70b): the TV's keys (`licenceKeys`) and the token's signature (`signLicenceToken`, `verifyLicenceToken`), with shared vectors in `packages/crypto/test/vectors.json`;
+  - `packages/crypto/src/household.ts` (step 70c): the Lablo code's keys, the sealed seat label and the `link` envelope, with shared vectors.
+- **Built later:** the server (71), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase (74–76).
 
 ## Context
 - **Omar's decisions (PLAN-2 §2):**
@@ -55,10 +56,21 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - each seat's label, sealed under a key from the household key (`secretbox`, at most 160 bytes plain).
 - **It never sees** the code or the key.
 - **Seats:**
-  - A TV joins by typing the code, or by a QR or short code from a TV already in. That route is pairing's new purpose `link`, which sends the key sealed to the new TV.
+  - A TV joins by typing the code, or by a QR or short code from a TV already in. That route is pairing's new purpose `link`, which sends the code sealed to the new TV (step 70c: the code, so the new TV can show it too).
   - At most 5 TVs. Any TV in the household can remove any TV.
   - A licence belongs to the household, so every TV in it is licensed.
 - **The server's seat ids** are 16 random bytes. A TV learns no other TV's `tvId`.
+- **Built in step 70c** (`packages/crypto/src/household.ts`):
+  ```
+  code         26 Crockford characters, 128 random bits (newHouseholdCode)
+  key          = scrypt(code, "lablo.household.v1", N=2^15, r=8, p=1, 32)
+  householdId  = b64url(HMAC-SHA256(key, "household"))
+  auth         = b64url(HMAC-SHA256(key, "auth"))        the server keeps tokenHash(auth)
+  labelKey     = HKDF-SHA256(key, info "label")          a label is secretbox(UTF-8 label, nonce, labelKey)
+  ```
+  - **One salt for every platform and app id,** since a household spans a Samsung and an LG.
+  - **The `link` envelope carries the code's text, not the key** (a reversible call, leg 216): the TV already in boxes the code to the new TV's pairing key as a pairing payload (`sealHouseholdLink`, `openHouseholdLink`). The new TV derives the key itself, so it can show the code in Settings like the first TV (step 73a). The code and the key give the same power over the household.
+  - The Lablo code and the backup code share a format. A backup code typed where the Lablo code goes gives a household the server doesn't know, so the join is refused.
 
 ### C. Policy in the signed config
 `licence` (optional; a v1 app drops it):

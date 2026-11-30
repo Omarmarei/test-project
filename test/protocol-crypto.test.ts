@@ -2,7 +2,8 @@
 // import nothing internal, so this root test holds them together. The protocol's base64url
 // accepts exactly what @lablo/crypto's strict decoder accepts; crypto's wire values (the shared
 // vectors' envelopes, sealed payloads, ids, hashes, signatures) parse; the size limits hold for
-// real ciphertexts; the licence's vectors make requests and tokens the protocol accepts (step 70b);
+// real ciphertexts; the licence's vectors make requests and tokens the protocol accepts (steps 70b
+// and 70c: the TV's keys, the token, the household and its sealed seat labels);
 // and the telemetry schema's lists are the app's own types.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,6 +17,7 @@ import {
   randomBytes,
   sealBackup,
   sealPairPayload,
+  sealSeatLabel,
   signDetached,
   sha256,
   signKeyPairFromSeed,
@@ -33,6 +35,7 @@ import {
   base64UrlRange,
   bytes16,
   bytes32,
+  householdSeatRequestSchema,
   LICENCE_DEV_SEED_LABEL,
   licenceCheckRequestSchema,
   licenceTokenDocSchema,
@@ -41,6 +44,8 @@ import {
   nonce24,
   PAIR_PAYLOAD_MAX_BYTES,
   pairCreateRequestSchema,
+  SEAT_LABEL_MAX_BYTES,
+  sealedLabelSchema,
   sealedPayloadSchema,
   signature64,
   writeTokenSchema,
@@ -180,6 +185,30 @@ describe("the licence's vectors speak the protocol (ADR-016, step 70b)", () => {
     const dev = VECTORS.licenceToken[1]!;
     expect(dev.seed).toBe(toHex(sha256(utf8(LICENCE_DEV_SEED_LABEL))));
     expect(dev.publicKey).toBe(toBase64Url(signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL))).publicKey));
+  });
+});
+
+describe("the household's vectors speak the protocol (ADR-016 §B, step 70c)", () => {
+  it('each household with a TV makes a create or join request; the auth hash is bytes32', () => {
+    expect(VECTORS.household.length).toBeGreaterThan(1);
+    const tv = VECTORS.licence[0]!;
+    for (const household of VECTORS.household) {
+      const request = { tvId: tv.tvId, secret: tv.secret, householdId: household.householdId, auth: household.auth, label: household.sealedLabel };
+      expect(householdSeatRequestSchema.parse(request)).toEqual(request);
+      expect(bytes32.safeParse(household.authHash).success).toBe(true);
+    }
+  });
+
+  it("the link envelope is a pairing payload the server takes", () => {
+    for (const link of VECTORS.householdLink) expect(sealedPayloadSchema.parse(link.sealed)).toEqual(link.sealed);
+  });
+
+  it("a label of the protocol's largest size seals into an accepted label; one byte more does not", () => {
+    const labelKey = randomBytes(32);
+    // 40 Arabic letters of 4 bytes would be the same 160; here 160 one-byte characters.
+    expect(sealedLabelSchema.safeParse(sealSeatLabel('a'.repeat(SEAT_LABEL_MAX_BYTES), labelKey)).success).toBe(true);
+    const over = sealedLabelSchema.safeParse(sealSeatLabel('a'.repeat(SEAT_LABEL_MAX_BYTES + 1), labelKey));
+    expect(over.error?.issues.map((i) => `${i.code}@${i.path.join('.')}`)).toEqual(['too_big@ct']);
   });
 });
 

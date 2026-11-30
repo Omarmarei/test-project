@@ -14,20 +14,26 @@ import {
   boxKeyPairFromSecretKey,
   blocklistHash,
   deriveBackupMaster,
+  deriveHouseholdKey,
   fileCipherLength,
   frameNonce,
   fromBase64Url,
   hkdfSha256,
   hmacSha256,
+  householdKeys,
   licenceKeys,
   openBackup,
   openFile,
+  openHouseholdLink,
   openPairPayload,
+  openSeatLabel,
   randomBytes,
   scrypt,
   sealBackup,
   sealFile,
+  sealHouseholdLink,
   sealPairPayload,
+  sealSeatLabel,
   sha256,
   signDetached,
   signKeyPairFromSeed,
@@ -99,6 +105,26 @@ export interface CryptoVectors {
   readonly licenceToken: ReadonlyArray<{ readonly seed: string; readonly publicKey: string; readonly doc: string; readonly sig: string }>;
   /** The TV's token check, wire values as they come (base64url signature and keys). */
   readonly licenceVerify: ReadonlyArray<{ readonly doc: string; readonly sig: string; readonly tokenKeys: readonly string[]; readonly valid: boolean }>;
+  /** A Lablo code's household (ADR-016 §B): its key, the server's values, a seat label sealed. */
+  readonly household: ReadonlyArray<{
+    readonly code: string;
+    readonly key: string;
+    readonly householdId: string;
+    readonly auth: string;
+    readonly authHash: string;
+    readonly labelKey: string;
+    readonly label: string;
+    readonly labelNonce: string;
+    readonly sealedLabel: { readonly nonce: string; readonly ct: string };
+  }>;
+  /** The code boxed to a new TV's pairing key (pairing purpose `link`). */
+  readonly householdLink: ReadonlyArray<{
+    readonly code: string;
+    readonly tvSecretKey: string;
+    readonly senderSecretKey: string;
+    readonly nonce: string;
+    readonly sealed: SealedPayload;
+  }>;
 }
 
 export interface VectorResult {
@@ -258,6 +284,34 @@ export async function checkVectors(vectors: CryptoVectors): Promise<VectorResult
   for (let i = 0; i < vectors.licenceVerify.length; i++) {
     const v = vectors.licenceVerify[i]!;
     add(`licenceVerify[${i}]`, () => same('valid', String(verifyLicenceToken({ doc: v.doc, sig: v.sig }, v.tokenKeys)), String(v.valid)));
+  }
+  for (let i = 0; i < vectors.household.length; i++) {
+    const v = vectors.household[i]!;
+    add(`household[${i}].key`, async () => same('key', toHex(await deriveHouseholdKey(v.code)), v.key));
+    add(`household[${i}].keys`, () => {
+      const keys = householdKeys(fromHex(v.key));
+      return same('householdId', keys.householdId, v.householdId) + same('auth', keys.auth, v.auth) + same('labelKey', toHex(keys.labelKey), v.labelKey);
+    });
+    add(`household[${i}].authHash`, () => same('authHash', tokenHash(v.auth) ?? 'null', v.authHash));
+    add(`household[${i}].seal`, () => {
+      const sealed = sealSeatLabel(v.label, fromHex(v.labelKey), fromHex(v.labelNonce));
+      return same('nonce', sealed.nonce, v.sealedLabel.nonce) + same('ct', sealed.ct, v.sealedLabel.ct);
+    });
+    add(`household[${i}].open`, () => {
+      const label = openSeatLabel(v.sealedLabel, fromHex(v.labelKey));
+      if (label === null) return 'refused';
+      // Under the household key itself (not the label key) it must not open.
+      return same('label', label, v.label) + (openSeatLabel(v.sealedLabel, fromHex(v.key)) === null ? '' : 'opened under the household key');
+    });
+  }
+  for (let i = 0; i < vectors.householdLink.length; i++) {
+    const v = vectors.householdLink[i]!;
+    add(`householdLink[${i}].seal`, () => {
+      const tv = boxKeyPairFromSecretKey(fromHex(v.tvSecretKey));
+      const sealed = sealHouseholdLink(v.code, tv.publicKey, boxKeyPairFromSecretKey(fromHex(v.senderSecretKey)), fromHex(v.nonce));
+      return same('phonePk', sealed.phonePk, v.sealed.phonePk) + same('nonce', sealed.nonce, v.sealed.nonce) + same('ct', sealed.ct, v.sealed.ct);
+    });
+    add(`householdLink[${i}].open`, () => same('code', openHouseholdLink(v.sealed, fromHex(v.tvSecretKey)) ?? 'null', v.code));
   }
   // The engine's CSPRNG reaches tweetnacl (in a worker too); nothing to compare across engines.
   add('random', () => {

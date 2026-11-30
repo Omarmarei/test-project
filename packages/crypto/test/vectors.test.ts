@@ -42,7 +42,7 @@ describe('the shared vectors', () => {
 
   it('cover every function of the package', () => {
     expect(vectors.version).toBe(1);
-    for (const section of ['base64url', 'base64urlInvalid', 'sha256', 'hmacSha256', 'hkdfSha256', 'scrypt', 'backup', 'pairing', 'frameNonces', 'file', 'ed25519', 'verify', 'blocklist', 'licence', 'licenceToken', 'licenceVerify'] as const) {
+    for (const section of ['base64url', 'base64urlInvalid', 'sha256', 'hmacSha256', 'hkdfSha256', 'scrypt', 'backup', 'pairing', 'frameNonces', 'file', 'ed25519', 'verify', 'blocklist', 'licence', 'licenceToken', 'licenceVerify', 'household', 'householdLink'] as const) {
       expect(vectors[section].length, section).toBeGreaterThan(0);
     }
     // The backup as the TV derives it, a file of three frames whose nonces carry, both answers of verify.
@@ -75,6 +75,8 @@ describe('the shared vectors', () => {
         2 * vectors.licence.length +
         2 * vectors.licenceToken.length +
         vectors.licenceVerify.length +
+        5 * vectors.household.length +
+        2 * vectors.householdLink.length +
         2,
     );
     expect(new Set(results.map((r) => r.name)).size).toBe(results.length);
@@ -114,6 +116,18 @@ describe('the shared vectors', () => {
     ['licence token doc', (v) => void (v.licenceToken[1]!.doc = v.licenceToken[1]!.doc.replace('"seats":2', '"seats":3')), ['licenceToken[1].sign', 'licenceToken[1].verify']],
     ['licence token sig', (v) => void (v.licenceToken[1]!.sig = otherB64(v.licenceToken[1]!.sig)), ['licenceToken[1].sign', 'licenceToken[1].verify']],
     ['licence verify', (v) => void (v.licenceVerify[3]!.valid = true), ['licenceVerify[3]']],
+    ['household code', (v) => void (v.household[0]!.code = '3J98T1W45HQZ6K0R2VXN8M7CPE'), ['household[0].key']],
+    ['household id', (v) => void (v.household[1]!.householdId = otherB64(v.household[1]!.householdId)), ['household[1].keys']],
+    ['household auth', (v) => void (v.household[1]!.auth = otherB64(v.household[1]!.auth)), ['household[1].keys', 'household[1].authHash']],
+    ['household authHash', (v) => void (v.household[0]!.authHash = otherB64(v.household[0]!.authHash)), ['household[0].authHash']],
+    ['household labelKey', (v) => void (v.household[0]!.labelKey = otherHex(v.household[0]!.labelKey)), ['household[0].keys', 'household[0].seal', 'household[0].open']],
+    ['household label', (v) => void (v.household[1]!.label = 'Bedroom'), ['household[1].seal', 'household[1].open']],
+    ['household sealed label', (v) => void (v.household[1]!.sealedLabel.ct = otherB64(v.household[1]!.sealedLabel.ct)), ['household[1].seal', 'household[1].open']],
+    ['household label = key', (v) => void (v.household[0]!.labelKey = v.household[0]!.key), ['household[0].keys', 'household[0].seal', 'household[0].open']],
+    ['household key = labelKey', (v) => void (v.household[0]!.key = v.household[0]!.labelKey), ['household[0].key', 'household[0].keys', 'household[0].open']],
+    ['link code', (v) => void (v.householdLink[0]!.code = v.household[1]!.code), ['householdLink[0].seal', 'householdLink[0].open']],
+    ['link box', (v) => void (v.householdLink[0]!.sealed.ct = otherB64(v.householdLink[0]!.sealed.ct)), ['householdLink[0].seal', 'householdLink[0].open']],
+    ['link sender', (v) => void (v.householdLink[0]!.senderSecretKey = otherHex(v.householdLink[0]!.senderSecretKey)), ['householdLink[0].seal']],
   ])('catch a changed vector: %s', async (_label, edit, failing) => {
     const results = await checkVectors(changed(edit));
     expect(results.filter((r) => !r.ok).map((r) => r.name)).toEqual(failing);
