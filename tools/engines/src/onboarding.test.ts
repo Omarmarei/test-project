@@ -609,7 +609,7 @@ describe('settingsSteps (RELAY step 35e)', () => {
     expect(of('settings-prayer')).toMatchObject({ keys: Array.from({ length: SETTINGS_PRAYER }, () => ({ key: 'ArrowDown', keyCode: 40 })), wait: 'key' });
     expect(of('settings-prayer').expect).toEqual({ screen: 'settings', zone: 'items', index: SETTINGS_PRAYER, settings: true, ...ar });
     // No city yet (each walk starts from a fresh database): the city's row and the Hijri date's two (step 69f2).
-    expect(of('prayer-open').expect).toEqual({ screen: 'prayer-times', zone: 'rows', index: 0, settings: true, prayerRows: PRAYER_EMPTY_ROWS, city: '', ...ar });
+    expect(of('prayer-open').expect).toEqual({ screen: 'prayer-times', zone: 'rows', index: 1, settings: true, prayerRows: PRAYER_EMPTY_ROWS, city: '', ...ar });
     expect(of('city-open')).toMatchObject({ keys: [{ keyCode: 13 }], wait: 'load' });
     expect(of('city-open').expect).toEqual({ screen: 'city-picker', zone: 'field', index: 0, picker: true, editing: '', ...ar });
     expect(of('city-edit').expect).toEqual({ screen: 'city-picker', zone: 'field', index: 0, picker: true, editing: CITY_INPUT, active: CITY_INPUT, ...ar });
@@ -618,15 +618,15 @@ describe('settingsSteps (RELAY step 35e)', () => {
     expect(of('city-type').expect).toEqual({ screen: 'city-picker', zone: 'field', index: 0, picker: true, editing: CITY_INPUT, active: CITY_INPUT, query: 'مكة', found: 1, firstCity: MAKKAH, ...ar });
     expect(of('city-done').expect).toEqual({ screen: 'city-picker', zone: 'results', index: 0, picker: true, editing: '', active: 'BODY', found: 1, firstCity: MAKKAH, ...ar });
     expect(of('city-pick')).toMatchObject({ shot: 'prayer', wait: 'key' });
-    expect(of('city-pick').expect).toEqual({ screen: 'prayer-times', zone: 'rows', index: 0, settings: true, picker: false, prayerRows: PRAYER_PAGE_ROWS, city: MAKKAH, ...ar });
+    expect(of('city-pick').expect).toEqual({ screen: 'prayer-times', zone: 'rows', index: 1, settings: true, picker: false, prayerRows: PRAYER_PAGE_ROWS, city: MAKKAH, ...ar });
     expect(of('prayer-close')).toMatchObject({ keys: [{ keyCode: 10009 }], wait: 'key' });
     expect(of('prayer-close').expect).toEqual({ screen: 'settings', zone: 'items', index: SETTINGS_PRAYER, settings: true, ...ar });
     // The English walk types the name as a viewer would: «mecca».
     expect(CITY_QUERY).toEqual({ en: 'mecca', ar: 'مكة' });
     expect(settingsSteps('en', 'webos').find((s) => s.id === 'city-type')).toMatchObject({ type: 'mecca', expect: { query: 'mecca', language: 'en', dir: 'ltr' } });
     expect(MAKKAH).toBe('104515');
-    expect(PRAYER_PAGE_ROWS).toBe(12);
-    expect(PRAYER_EMPTY_ROWS).toBe(3);
+    expect(PRAYER_PAGE_ROWS).toBe(15);
+    expect(PRAYER_EMPTY_ROWS).toBe(4);
   });
 
   it('stops a walk whose picker found no city for the text typed, and says so', () => {
@@ -640,7 +640,7 @@ describe('settingsSteps (RELAY step 35e)', () => {
   it('stops a walk whose pick left the page without the city, and says so', () => {
     const walk = stoppedAt('en', 'city-pick', { prayerRows: PRAYER_EMPTY_ROWS, city: '' });
     expect(evaluateWalk(walk, CHECK)[0]).toBe(
-      'OK on the first city: expected prayer-times · rows 0, language en, dir="ltr", the settings, no city picker, the prayer page with 12 rows, city 104515 set; saw prayer-times · rows 0, the settings, the prayer page: 3 rows, no city set, no DOM focus, language en, dir="ltr"',
+      'OK on the first city: expected prayer-times · rows 1, language en, dir="ltr", the settings, no city picker, the prayer page with 15 rows, city 104515 set; saw prayer-times · rows 1, the settings, the prayer page: 4 rows, no city set, no DOM focus, language en, dir="ltr"',
     );
   });
 

@@ -43,7 +43,7 @@ const RIYADH_HOURS = 3;
 const MAKKAH = 104515;
 const LABEL = { en: 'Makkah, Saudi Arabia', ar: 'مكة المكرمة، السعودية' };
 /** Dhuhr's row on the page: the city, the method, Asr's school, far north, Fajr, Sunrise, then Dhuhr. */
-const DHUHR_ROW = 6;
+const DHUHR_ROW = 7;
 const ALERT_ID = 'prayer:dhuhr:2026-11-30';
 
 test.use({ timezoneId: 'Asia/Riyadh' });
@@ -133,7 +133,7 @@ for (const { locale, tag } of [
     await test.step('Makkah by the picker; Dhuhr\'s page: "Move the time" and "Alert", Off', async () => {
       await openSettings(remote, forward);
       await toSettingsRow(remote, 'prayer');
-      await remote.go('OK', 'prayer-times/rows/0');
+      await remote.go('OK', 'prayer-times/rows/1');
       await remote.press('OK');
       await expect.poll(() => remote.focusPath(), { timeout: 10_000 }).toBe('city-picker/field/0');
       const picker = page.getByTestId('city-picker');
@@ -143,10 +143,10 @@ for (const { locale, tag } of [
       await expect(picker).toHaveAttribute('data-count', '1');
       await remote.press('OK');
       await remote.expectFocus('city-picker/results/0');
-      await remote.go('OK', 'prayer-times/rows/0');
-      await expect(root).toHaveAttribute('data-count', '12');
+      await remote.go('OK', 'prayer-times/rows/1');
+      await expect(root).toHaveAttribute('data-count', '15');
       await expect(page.getByTestId('prayer-city')).toHaveAttribute('data-value', String(MAKKAH));
-      for (let i = 1; i <= DHUHR_ROW; i += 1) await remote.go('DOWN', `prayer-times/rows/${i}`);
+      for (let i = 2; i <= DHUHR_ROW; i += 1) await remote.go('DOWN', `prayer-times/rows/${i}`);
       // The clock's minute is the row's (rounded), core's for Makkah on that day.
       dhuhr = Number(await page.getByTestId('prayer-dhuhr').getAttribute('data-time'));
       const city = (await storedPrayer(page))!['city'] as { latitude: number; longitude: number };
