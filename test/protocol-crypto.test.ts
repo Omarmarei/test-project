@@ -2,7 +2,8 @@
 // import nothing internal, so this root test holds them together. The protocol's base64url
 // accepts exactly what @lablo/crypto's strict decoder accepts; crypto's wire values (the shared
 // vectors' envelopes, sealed payloads, ids, hashes, signatures) parse; the size limits hold for
-// real ciphertexts; and the telemetry schema's lists are the app's own types.
+// real ciphertexts; the licence's vectors make requests and tokens the protocol accepts (step 70b);
+// and the telemetry schema's lists are the app's own types.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DeviceTier } from '@lablo/core';
@@ -16,10 +17,12 @@ import {
   sealBackup,
   sealPairPayload,
   signDetached,
+  sha256,
   signKeyPairFromSeed,
   toBase64Url,
   tokenHash,
   utf8,
+  verifyLicenceToken,
 } from '@lablo/crypto';
 import type { Container, PlaybackErrorKind, PlayerEngine, PlayMode } from '@lablo/player';
 import type { TelemetryEvent } from '@lablo/protocol';
@@ -30,6 +33,10 @@ import {
   base64UrlRange,
   bytes16,
   bytes32,
+  LICENCE_DEV_SEED_LABEL,
+  licenceCheckRequestSchema,
+  licenceTokenDocSchema,
+  licenceTokenResponseSchema,
   lookupIdSchema,
   nonce24,
   PAIR_PAYLOAD_MAX_BYTES,
@@ -46,6 +53,7 @@ const VECTORS = JSON.parse(readFileSync(join(import.meta.dirname, '../packages/c
 };
 
 const fromHex = (hex: string): Uint8Array => Uint8Array.from(hex.match(/../g) ?? [], (h) => parseInt(h, 16));
+const toHex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 const anyLength = base64UrlRange(0, 4096);
 
 /** A small deterministic generator: the cases are the same on every run. */
@@ -138,6 +146,40 @@ describe("crypto's wire values parse", () => {
     expect(signature64.safeParse(toBase64Url(signDetached(utf8('{"v":1}'), keys.secretKey))).success).toBe(true);
     expect(bytes32.safeParse(blocklistHash('salt-of-sixteen-', 'example.test')).success).toBe(true);
     expect(bytes32.safeParse(tokenHash(toBase64Url(randomBytes(32)))).success).toBe(true);
+  });
+});
+
+describe("the licence's vectors speak the protocol (ADR-016, step 70b)", () => {
+  it("each TV's tvId and secret make a check request; the hashes are the server's bytes32", () => {
+    expect(VECTORS.licence.length).toBeGreaterThan(1);
+    for (const licence of VECTORS.licence) {
+      const request = { tvId: licence.tvId, secret: licence.secret, platform: 'tizen', appVersion: '1.1.0' };
+      expect(licenceCheckRequestSchema.parse(request)).toEqual(request);
+      expect(bytes32.safeParse(licence.tvIdHash).success).toBe(true);
+      expect(bytes32.safeParse(licence.secretHash).success).toBe(true);
+    }
+  });
+
+  it("each token is an answer the TV takes: a signed doc for one of the vectors' TVs", () => {
+    const tvIdHashes = VECTORS.licence.map((licence) => licence.tvIdHash);
+    const states: string[] = [];
+    for (const token of VECTORS.licenceToken) {
+      const answer = licenceTokenResponseSchema.parse({ doc: token.doc, sig: token.sig });
+      expect(verifyLicenceToken(answer, [token.publicKey])).toBe(true);
+      const doc = licenceTokenDocSchema.parse(JSON.parse(token.doc));
+      expect(tvIdHashes).toContain(doc.tvIdHash);
+      expect(bytes32.safeParse(token.publicKey).success).toBe(true);
+      states.push(doc.state);
+    }
+    // The first token is for the chain's TV (the backup vector's master).
+    expect(JSON.parse(VECTORS.licenceToken[0]!.doc).tvIdHash).toBe(VECTORS.licence[0]!.tvIdHash);
+    expect(states).toEqual(['trial', 'licensed']);
+  });
+
+  it("the second signer is the dev licence key: its seed is SHA-256 of the protocol's label", () => {
+    const dev = VECTORS.licenceToken[1]!;
+    expect(dev.seed).toBe(toHex(sha256(utf8(LICENCE_DEV_SEED_LABEL))));
+    expect(dev.publicKey).toBe(toBase64Url(signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL))).publicKey));
   });
 });
 

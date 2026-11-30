@@ -1763,6 +1763,42 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - `licenceKey = HMAC(master, "licence")`, the `tvId`, the secret that proves possession, and the check of the token's signature.
     - Test vectors shared by the TV and the server, checked on Chromium 68.
     - **Done when:** standard done.
+    - **Refined in leg 216 (before building):**
+      - **What the code gave:**
+        - **The master** (ADR-006) is kept in `kv` under `backup.master` (`{source, check, master}`), but only once the backup worker's `prepare` has run (`BackupService.master`, backup-service.ts:619-635). A TV that never reached Backup has no master yet. **For 72a:** derive it through the backup worker's own path (the device secret, or the backup code) before the first check.
+        - `backupKeys` uses the labels `lookup` and `write` (HMAC) and `enc` and `local` (HKDF). `licence` is a fifth label, so no licence value links to a backup value without the master.
+        - `tokenHash`: b64url SHA-256 of a 32-byte token. It is the server's hash of `tvId` and of `secret`, and the token's `tvIdHash`.
+        - **The config's signature check** (data's `config-check.ts`, `signedDoc`): `fromBase64Url(sig)`, then `verifySignature(utf8(doc), sig, keys)` with keys already decoded. The licence's `tokenKeys` arrive as base64url strings in the config doc.
+        - **The shared vectors:**
+          - `make-vectors.ts` computes them with Node's crypto;
+          - `check-vectors.ts` runs them in Node, in the vectors page and its Blob worker (Chromium 68, CI's engines job), and in `e2e/crypto-vectors.spec.ts`;
+          - the harness compares against Node's names, so a new section needs no harness change;
+          - `test/protocol-crypto.test.ts` ties crypto's wire values to protocol's schemas.
+        - crypto has `"sideEffects": false`. Only main.js's imports go through subpaths (`@lablo/crypto/backup-code`).
+      - **Decisions:**
+        - **`packages/crypto/src/licence.ts`, exported from the index:**
+          - `licenceKeys(master)` gives `{tvId, secret, tvIdHash}`. A master that isn't 32 bytes throws, as in `backupKeys`. `licenceKey` stays inside.
+          - `signLicenceToken(doc, secretKey)` gives `{doc, sig}`. It is for the server (71b) and the tests. `secretKey` is tweetnacl's 64-byte form from `signKeyPairFromSeed`, so the server derives its pair once.
+          - `verifyLicenceToken({doc, sig}, tokenKeys)` gives a boolean. The signature and keys are base64url, as on the wire. A key that isn't 32 bytes of base64url is skipped, not an error: the config's schema already refuses one, and a rotation never breaks on it.
+          - **No `licenceDevSeed` in crypto:** crypto can't import protocol's label. The server computes `sha256(utf8(LICENCE_DEV_SEED_LABEL))`, as sign-config does. The vectors carry the dev key's seed, and the root test ties it to protocol's label.
+        - **No subpath.** main.js never derives licence keys (ADR-016 §E: main gets only a state signal). The licence worker (72a) imports from the index, tree-shaken by `sideEffects: false`, and it holds tweetnacl anyway for the signature.
+        - **The vectors** (`test/vectors.json`):
+          - `licence`: 2 masters (the backup vector's, then a pattern one), each with `tvId`, `secret`, `tvIdHash` and `secretHash`;
+          - `licenceToken`: 2 signers (a pattern seed, then the dev seed), each with `seed`, `publicKey`, the token's `doc` and `sig`;
+          - `licenceVerify`: valid and refused cases (the second of two keys, a wrong key, a doc changed by one character, a changed signature, a signature that isn't base64url or is 63 bytes, a broken key beside the right one, no key).
+        - **The root test** (`test/protocol-crypto.test.ts`):
+          - the vectors' `tvId` and `secret` make a check request the protocol accepts;
+          - each token parses as `licenceTokenResponseSchema`, and its doc as `licenceTokenDocSchema`, with the chain vector's `tvIdHash`;
+          - the dev signer's seed is SHA-256 of `LICENCE_DEV_SEED_LABEL`.
+        - **No UI, so no e2e or text-fit.** Nothing crosses a server yet, so no no-plaintext test (71b adds one).
+    - **Built in leg 216** (architecture.md "Built in step 70b"; ADR-016 §A's "Built in step 70b"):
+      - `packages/crypto/src/licence.ts`: `licenceKeys`, `signLicenceToken`, `verifyLicenceToken`, and the types `LicenceKeys` and `SignedToken`, exported from the index.
+      - **The vectors:** `make-vectors.ts` computes 2 `licence`, 2 `licenceToken` and 10 `licenceVerify` entries with Node's crypto. `check-vectors.ts` runs them as 18 new checks, so the vectors page proves them on Chromium 68 in CI's engines job.
+      - **Tests and checks:**
+        - **Tests:** written first (15 failing on the missing module and sections). `licence.test.ts` has 15 tests; `vectors.test.ts` has 10 new "catch a changed vector" cases; `test/protocol-crypto.test.ts` has 3 new tests.
+        - **Mutation:** `artifacts/mutate70b.py`, 28 mutants written before the run. The first run killed 27. The gap, `verify-last-key-only`, was closed by a unit case and the `licenceVerify[2]` vector, both with the right key first of two. Then 28/28.
+        - **Locally:** the full `pnpm test` (11,475 passed, 14 skipped), `pnpm lint`, `pnpm typecheck`, `build:tv`, and `e2e/crypto-vectors.spec.ts` in current Chromium.
+        - **Sizes:** all unchanged (main.js 479.2 of 500 KB on Tizen), since nothing in the app imports the module yet.
   - [ ] 70c. **The Lablo code's keys.**
     - The household key from a random code (the backup code's format, scrypt), `householdId`, the seat token and the sealed `link` envelope.
     - Test vectors.

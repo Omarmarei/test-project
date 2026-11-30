@@ -19,6 +19,7 @@ import {
   fromBase64Url,
   hkdfSha256,
   hmacSha256,
+  licenceKeys,
   openBackup,
   openFile,
   openPairPayload,
@@ -30,9 +31,11 @@ import {
   sha256,
   signDetached,
   signKeyPairFromSeed,
+  signLicenceToken,
   toBase64Url,
   tokenHash,
   utf8,
+  verifyLicenceToken,
   verifySignature,
   FILE_FRAME_BYTES,
   FILE_FRAME_OVERHEAD,
@@ -84,6 +87,18 @@ export interface CryptoVectors {
   readonly ed25519: ReadonlyArray<{ readonly seed: string; readonly publicKey: string; readonly message: string; readonly signature: string }>;
   readonly verify: ReadonlyArray<{ readonly message: string; readonly signature: string; readonly publicKeys: readonly string[]; readonly valid: boolean }>;
   readonly blocklist: ReadonlyArray<{ readonly salt: string; readonly host: string; readonly hash: string }>;
+  /** The TV's licence values from a backup master (ADR-016 §A), and the server's hashes of them. */
+  readonly licence: ReadonlyArray<{
+    readonly master: string;
+    readonly tvId: string;
+    readonly secret: string;
+    readonly tvIdHash: string;
+    readonly secretHash: string;
+  }>;
+  /** A token signed by a seed's key: `doc` the exact text, `sig` and `publicKey` base64url (ADR-016 §D). */
+  readonly licenceToken: ReadonlyArray<{ readonly seed: string; readonly publicKey: string; readonly doc: string; readonly sig: string }>;
+  /** The TV's token check, wire values as they come (base64url signature and keys). */
+  readonly licenceVerify: ReadonlyArray<{ readonly doc: string; readonly sig: string; readonly tokenKeys: readonly string[]; readonly valid: boolean }>;
 }
 
 export interface VectorResult {
@@ -221,6 +236,28 @@ export async function checkVectors(vectors: CryptoVectors): Promise<VectorResult
   for (let i = 0; i < vectors.blocklist.length; i++) {
     const v = vectors.blocklist[i]!;
     add(`blocklist[${i}]`, () => same('hash', blocklistHash(v.salt, v.host), v.hash));
+  }
+  for (let i = 0; i < vectors.licence.length; i++) {
+    const v = vectors.licence[i]!;
+    add(`licence[${i}].keys`, () => {
+      const keys = licenceKeys(fromHex(v.master));
+      return same('tvId', keys.tvId, v.tvId) + same('secret', keys.secret, v.secret) + same('tvIdHash', keys.tvIdHash, v.tvIdHash);
+    });
+    // What the server keeps of each (its tokenHash), from the wire values alone.
+    add(`licence[${i}].hashes`, () => same('tvIdHash', tokenHash(v.tvId) ?? 'null', v.tvIdHash) + same('secretHash', tokenHash(v.secret) ?? 'null', v.secretHash));
+  }
+  for (let i = 0; i < vectors.licenceToken.length; i++) {
+    const v = vectors.licenceToken[i]!;
+    add(`licenceToken[${i}].sign`, () => {
+      const pair = signKeyPairFromSeed(fromHex(v.seed));
+      const token = signLicenceToken(v.doc, pair.secretKey);
+      return same('publicKey', toBase64Url(pair.publicKey), v.publicKey) + same('sig', token.sig, v.sig);
+    });
+    add(`licenceToken[${i}].verify`, () => (verifyLicenceToken({ doc: v.doc, sig: v.sig }, [v.publicKey]) ? '' : 'refused'));
+  }
+  for (let i = 0; i < vectors.licenceVerify.length; i++) {
+    const v = vectors.licenceVerify[i]!;
+    add(`licenceVerify[${i}]`, () => same('valid', String(verifyLicenceToken({ doc: v.doc, sig: v.sig }, v.tokenKeys)), String(v.valid)));
   }
   // The engine's CSPRNG reaches tweetnacl (in a worker too); nothing to compare across engines.
   add('random', () => {
