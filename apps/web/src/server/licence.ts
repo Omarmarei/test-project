@@ -25,7 +25,8 @@
  *
  * **A voucher** is used in one statement: its count goes up and the licence is written together,
  * or neither. The licence belongs to the TV's household if it has a seat, else to the TV, and
- * moves to the household the TV makes or joins later.
+ * moves to the household the TV makes or joins later. A `lock` voucher (a reviewer's, step 71d)
+ * writes no licence: in one statement it counts a use and ends the TV's trial.
  *
  * **A household's seats change under its row's lock** (`SELECT … FOR UPDATE` in a transaction):
  * at most five, whatever the timing of the joins.
@@ -84,6 +85,20 @@ export const LICENCE_TOKEN_LIFE_MS = 7 * RULE_DAY_MS;
 
 /** A pass: a year from when it was given (a voucher of kind `pass`; a purchase, step 71c1). Passes stack. */
 export const LICENCE_PASS_MS = 365 * RULE_DAY_MS;
+
+/**
+ * What a voucher gives (step 71d; the admin CLI makes them): `lifetime` (a beta tester's, a
+ * reviewer's full app), `pass` (a year from the redeem), or `lock` (a reviewer's: it shows the
+ * lock by ending the TV's trial, and gives no licence).
+ */
+export const VOUCHER_KINDS = ['lifetime', 'pass', 'lock'] as const;
+export type VoucherKind = (typeof VOUCHER_KINDS)[number];
+
+/**
+ * How far back a `lock` voucher sets the TV's lock-on date: the config's largest `trialDays`
+ * (365), so the trial is over under any rule that locks.
+ */
+export const LOCK_VOUCHER_BACK_MS = 365 * RULE_DAY_MS;
 
 /** A licence request's body: the largest (a household's, with a sealed label) is under 1 KB. */
 export const LICENCE_BODY_MAX_BYTES = 2048;
@@ -280,9 +295,13 @@ export function uniqueViolation(error: unknown): boolean {
  * Uses voucher `codeHash` for TV `tvIdHash`, in one statement: its count goes up while it is
  * under its limit and this TV has no licence from it yet, and the licence is written from it
  * (owned by the TV's household if it has a seat, else by the TV). Nothing written: this TV's use
- * exists already (`given`), or the voucher is unknown or used up.
+ * exists already (`given`), or the voucher is unknown or used up. A `lock` voucher instead ends
+ * the TV's trial (`ended`, with the lock-on date it wrote).
  */
-async function useVoucher(client: PrismaClient, tvIdHash: string, codeHash: string, now: number): Promise<'given' | 'unknown' | 'used'> {
+async function useVoucher(client: PrismaClient, tvIdHash: string, codeHash: string, now: number): Promise<'given' | { readonly ended: Date } | 'unknown' | 'used'> {
+  const found = await client.voucher.findUnique({ where: { codeHash }, select: { kind: true } });
+  if (found === null) return 'unknown';
+  if (found.kind === 'lock') return endTrial(client, tvIdHash, codeHash, now);
   const receiptHash = voucherReceiptHash(codeHash, tvIdHash);
   const at = new Date(now);
   const passEnd = new Date(now + LICENCE_PASS_MS);
@@ -310,8 +329,28 @@ async function useVoucher(client: PrismaClient, tvIdHash: string, codeHash: stri
     // The same TV redeeming twice at once: the other statement wrote this receipt first.
     if (!uniqueViolation(error)) throw error;
   }
-  if ((await client.licence.count({ where: { store: 'voucher', receiptHash } })) > 0) return 'given';
-  return (await client.voucher.count({ where: { codeHash } })) === 0 ? 'unknown' : 'used';
+  return (await client.licence.count({ where: { store: 'voucher', receiptHash } })) > 0 ? 'given' : 'used';
+}
+
+/**
+ * A `lock` voucher (a reviewer's, step 71d), in one statement: its count goes up while it is
+ * under its limit, and the TV's lock-on date moves back by the config's largest `trialDays`, so
+ * its trial is over wherever a rule locks (where none does, it stays `exempt`; a licence still
+ * wins). No licence is written, so each redeem uses a use, the same TV's too.
+ */
+async function endTrial(client: PrismaClient, tvIdHash: string, codeHash: string, now: number): Promise<{ readonly ended: Date } | 'used'> {
+  const ended = new Date(now - LOCK_VOUCHER_BACK_MS);
+  // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
+  const rows = await client.$queryRaw<{ tvIdHash: string }[]>`
+    WITH used AS (
+      UPDATE "Voucher" SET "uses" = "uses" + 1
+      WHERE "codeHash" = ${codeHash} AND "uses" < "maxUses"
+      RETURNING "codeHash"
+    )
+    UPDATE "Trial" SET "lockFrom" = ${ended}::timestamp(3)
+    WHERE "tvIdHash" = ${tvIdHash} AND EXISTS (SELECT 1 FROM used)
+    RETURNING "tvIdHash"`;
+  return rows.length === 0 ? 'used' : { ended };
 }
 
 /**
@@ -329,7 +368,9 @@ export async function redeemLicence(deps: LicenceDeps, request: Request): Promis
   const used = await useVoucher(deps.db(), tv.tvIdHash, voucherHash(body.value.code), now);
   if (used === 'unknown') return apiError(404, 'not_found', TV_CORS);
   if (used === 'used') return apiError(409, 'conflict', TV_CORS);
-  return json(await tokenFor(deps, tv, ruleInput(request, body.value), now), 200, TV_CORS);
+  // A lock voucher moved the lock-on date the TV's row was read with.
+  const known = used === 'given' ? tv : { ...tv, lockFrom: used.ended };
+  return json(await tokenFor(deps, known, ruleInput(request, body.value), now), 200, TV_CORS);
 }
 
 /** A seat's id: 16 random bytes, all another TV learns of this one. */

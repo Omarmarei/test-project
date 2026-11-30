@@ -38,6 +38,7 @@
     "web:db:down": "docker compose -f apps/web/docker-compose.yml --profile stand-ins down",
     "web:stand-ins": "docker compose -f apps/web/docker-compose.yml --profile stand-ins up -d s3 redis redis-rest",
     "web:r2-config": "tsx apps/web/deploy/r2-config.ts",
+    "licence": "tsx apps/web/admin/licence.ts",
     "web:dev": "pnpm --filter @lablo/web dev",
     "build:web": "pnpm --filter @lablo/web build",
     "test:web": "vitest run -c vitest.web.config.ts",

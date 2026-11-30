@@ -182,7 +182,7 @@ model Licence {
 model Voucher {
   /// b64url(SHA-256) of the 12-character code. The admin CLI shows the code once (step 71d).
   codeHash  String    @id
-  /// What a redemption gives: lifetime (a reviewer's kind comes with step 71d).
+  /// What a redemption gives: lifetime, pass or lock (`licence.ts`'s VOUCHER_KINDS, step 71d).
   kind      String
   /// How many TVs may redeem it, and how many have (CHECK `Voucher_uses_within_max`).
   maxUses   Int
