@@ -94,7 +94,7 @@ describe('the bundled config worker', () => {
     const first = startWorker(code, factory, () => new Response(configAnswer(doc, configSigner(), 'AE'), { status: 200 }));
     const one = await run(first.port);
     expect(first.asked).toEqual(['http://api.test/v1/config']);
-    expect(one.cached).toEqual([{ status: 'none', policy: { kill: null, notices: [], updateRequired: false, minVersion: null, flags: {}, tunables: {}, testStream: null, speedTest: null }, issuedAt: null, expiresAt: null, failure: null, stored: false }]);
+    expect(one.cached).toEqual([{ status: 'none', policy: { kill: null, notices: [], updateRequired: false, minVersion: null, flags: {}, tunables: {}, testStream: null, speedTest: null, licence: null }, issuedAt: null, expiresAt: null, failure: null, stored: false }]);
     expect(one.result).toEqual({
       status: 'fresh',
       policy: {

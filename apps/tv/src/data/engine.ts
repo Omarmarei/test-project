@@ -52,6 +52,9 @@
  * - a **telemetry worker** starts for each `sendTelemetry` (step 33b1) and ends when it answers: it
  *   keeps the install ID and the events not yet sent in `kv`, and posts them to the telemetry API.
  *   It runs beside the refresh slot.
+ * - a **licence worker** starts for each licence run (`checkLicence`, step 72a) and ends when it
+ *   answers: it keeps the TV's licence key, its token and its clock in `kv`, posts the check, and
+ *   answers the state (the cached one first). It runs beside the refresh slot.
  * - the **extras worker** (step 62b) starts once and keeps running, like the query worker:
  *   `startExtras` (main.tsx calls it after the start's first paint) or the first `scanGuides`
  *   starts it. It reads the guide stores read-only (the guide scan; step 68c) beside the refresh
@@ -143,6 +146,8 @@ import type {
   ExtrasClient,
   GuideScanRequest,
   GuideScanResult,
+  LicenceResult,
+  LicenceRunRequest,
   ProgrammeMatch,
 } from '@lablo/data/client';
 import {
@@ -152,6 +157,7 @@ import {
   createEpgClient,
   createExtrasClient,
   createIngestClient,
+  createLicenceClient,
   createPairClient,
   createTelemetryClient,
   epgGuides,
@@ -207,6 +213,8 @@ export interface DataEngineOptions {
   startTelemetryWorker?: () => WorkerLike;
   /** The extras worker (step 62b); an engine without one scans no guides. */
   startExtrasWorker?: () => WorkerLike;
+  /** The licence worker (step 72a); an engine without one checks no licence. */
+  startLicenceWorker?: () => WorkerLike;
   /** The clock `due` EPG refreshes are decided by (default `Date.now`). */
   now?: () => number;
   /** How long after the last remote key the UI counts as idle again (default 1000 ms). */
@@ -236,7 +244,7 @@ export interface DataEngineOptions {
 }
 
 /** The engine's workers, as `onWorkerError` names them. */
-export type WorkerName = 'query' | 'ingest' | 'epg' | 'config' | 'pair' | 'backup' | 'telemetry' | 'extras';
+export type WorkerName = 'query' | 'ingest' | 'epg' | 'config' | 'pair' | 'backup' | 'telemetry' | 'extras' | 'licence';
 
 /** One text's programmes to come on live channels (`guideMatches`, step 68c). */
 export interface GuideTextMatches {
@@ -787,6 +795,21 @@ export class DataEngine {
     const start = this.options.startTelemetryWorker;
     if (start === undefined) return Promise.reject(new Error('This data engine has no telemetry worker'));
     return this.withWorker('telemetry', start, createTelemetryClient, (client) => client.call('send', request));
+  }
+
+  /**
+   * One licence run (step 72a, ADR-016 §E) in a licence worker of its own, started now and ended
+   * when it answers: `onCached` gets the state from the cached token first, then this resolves with
+   * the check's (or, on a failure, the cached one again and why). A worker that dies rejects; what
+   * it kept stays. Not in the refresh slot (it reads and writes four small records).
+   */
+  checkLicence(request: LicenceRunRequest, onCached?: (result: LicenceResult) => void): Promise<LicenceResult> {
+    const start = this.options.startLicenceWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
+    return this.withWorker('licence', start, createLicenceClient, (client) => {
+      if (onCached) client.on('cached', onCached);
+      return client.call('run', request);
+    });
   }
 
   /**

@@ -1,0 +1,394 @@
+import { createHash } from 'node:crypto';
+import { licenceKeys, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
+import { LICENCE_DEV_SEED_LABEL, licenceCheckRequestSchema } from '@lablo/protocol/licence';
+import { afterEach, describe, expect, it } from 'vitest';
+import { BACKUP_MASTER_KEY, secretCheck } from './backup-master';
+import type { ByteRequest, ByteTransport } from './bytes';
+import { NetworkError } from './bytes';
+import type { PolicyLicence } from './config-policy';
+import { getValue, openDatabase, transact } from './idb';
+import type { LicenceEvents, LicenceResult, LicenceRunRequest } from './licence-service';
+import {
+  LICENCE_ANSWER_MAX_BYTES,
+  LICENCE_CLOCK_KEY,
+  LICENCE_FIRST_KEY,
+  LICENCE_MASTER_KEY,
+  LICENCE_TIMEOUT_MS,
+  LICENCE_TOKEN_KEY,
+  LicenceService,
+  licenceHandlers,
+} from './licence-service';
+import type { RpcPort } from './rpc';
+import { RpcClient, serveRpc } from './rpc';
+import { STORE } from './schema';
+import type { FakeResponse } from './test-support';
+import { fakeTransport, freshFactory } from './test-support';
+import type { Clock } from './throttle';
+
+// RELAY step 72a (ADR-016 §A and §E): the licence worker's service.
+
+const DAY = 86_400_000;
+const T0 = 30 * DAY;
+const DEV = signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL)));
+const OTHER = signKeyPairFromSeed(sha256(utf8('another licence key')));
+const KEY = toBase64Url(DEV.publicKey);
+const POLICY: PolicyLicence = { lockFrom: 0, trialDays: 42, graceDays: 7, tokenKeys: [KEY] };
+const BASE = 'http://127.0.0.1:3100';
+const REQUEST: LicenceRunRequest = { base: BASE, platform: 'webos', appVersion: '1.1.0', appId: 'com.lablo.iptv', secret: null, policy: POLICY, counted: 0 };
+const DEVICE_ID = 'LGUDID-1';
+
+/** The 32 bytes the service's `random` gives: the seed of a TV that said "Not now". */
+const SEED = Uint8Array.from({ length: 32 }, (_, i) => (i * 29 + 7) & 255);
+const SEED_KEYS = licenceKeys(SEED);
+
+/** A master that says which secret, platform and app id it came from (32 bytes). */
+function fakeMaster(secret: string, platform: string, appId: string): Uint8Array {
+  return new Uint8Array(createHash('sha256').update(`${secret}|${platform}|${appId}`).digest());
+}
+const DEVICE_MASTER = fakeMaster(DEVICE_ID, 'webos', 'com.lablo.iptv');
+const DEVICE_KEYS = licenceKeys(DEVICE_MASTER);
+
+/** A token doc's fields for `tvIdHash` (a trial by default), as the server writes them. */
+function doc(fields: Record<string, unknown> = {}, tvIdHash = SEED_KEYS.tvIdHash): Record<string, unknown> {
+  return { v: 1, tvIdHash, state: 'trial', seats: 0, serverNow: T0, expiresAt: T0 + 7 * DAY, trialEnds: T0 + 40 * DAY, ...fields };
+}
+
+/** The check's answer: `fields`' doc signed by `signer`. */
+function answer(fields: Record<string, unknown> = {}, signer = DEV, tvIdHash = SEED_KEYS.tvIdHash): string {
+  return JSON.stringify(signLicenceToken(JSON.stringify(doc(fields, tvIdHash)), signer.secretKey));
+}
+
+/** Lets pending promise callbacks run (fake-indexeddb answers on later tasks). */
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** A clock that moves only when told; `sleep`s resolve as it passes them. */
+function manualClock(start = T0) {
+  let now = start;
+  const sleepers: { at: number; wake: () => void }[] = [];
+  const clock: Clock = {
+    now: () => now,
+    sleep: (ms) => new Promise<void>((wake) => sleepers.push({ at: now + ms, wake })),
+  };
+  return {
+    clock,
+    set(to: number) {
+      now = to;
+    },
+    async advance(ms: number) {
+      now += ms;
+      for (const s of sleepers.splice(0)) {
+        if (s.at <= now) s.wake();
+        else sleepers.push(s);
+      }
+      await settle();
+    },
+  };
+}
+
+interface Sent {
+  url: string;
+  method: string | undefined;
+  headers: Record<string, string>;
+  body: string | undefined;
+}
+
+/** A transport that records each request's method and body, and answers from `respond` (or throws). */
+function recording(respond: () => FakeResponse | 'offline') {
+  const sent: Sent[] = [];
+  const inner = fakeTransport(() => {
+    const r = respond();
+    return r === 'offline' ? {} : r;
+  });
+  const transport: ByteTransport & { cancelled(): number } = {
+    get(url: string, request: ByteRequest = {}) {
+      sent.push({ url, method: request.method, headers: { ...(request.headers ?? {}) }, body: request.body as string | undefined });
+      if (respond() === 'offline') return Promise.reject(new NetworkError());
+      return inner.get(url, request);
+    },
+    cancelled: () => inner.cancelled,
+  };
+  return { sent, transport };
+}
+
+const opened: IDBDatabase[] = [];
+const ports: MessagePort[] = [];
+afterEach(() => {
+  for (const db of opened.splice(0)) db.close();
+  for (const port of ports.splice(0)) port.close();
+});
+
+interface Options {
+  factory?: IDBFactory;
+  respond?: () => FakeResponse | 'offline';
+  /** Makes each opened database refuse read-write transactions. */
+  readOnly?: boolean;
+}
+
+function setup(options: Options = {}) {
+  const factory = options.factory ?? freshFactory();
+  const time = manualClock();
+  const derived: string[] = [];
+  const randoms: number[] = [];
+  const net = recording(options.respond ?? (() => ({ body: answer() })));
+  const service = new LicenceService({
+    openDb: async () => {
+      const db = await openDatabase(factory);
+      opened.push(db);
+      if (options.readOnly) {
+        const transaction = db.transaction.bind(db);
+        db.transaction = ((stores: string | string[], mode?: IDBTransactionMode) => {
+          if (mode === 'readwrite') throw new DOMException('refused', 'QuotaExceededError');
+          return transaction(stores, mode);
+        }) as IDBDatabase['transaction'];
+      }
+      return db;
+    },
+    transport: net.transport,
+    clock: time.clock,
+    derive: (secret, platform, appId) => {
+      derived.push(`${secret}|${platform}|${appId}`);
+      return Promise.resolve(fakeMaster(secret, platform, appId));
+    },
+    random: (length) => {
+      randoms.push(length);
+      return SEED.slice(0, length);
+    },
+  });
+  return { factory, time, derived, randoms, sent: net.sent, cancelled: net.transport.cancelled, service };
+}
+
+async function kv(factory: IDBFactory, key: string): Promise<unknown> {
+  const db = await openDatabase(factory);
+  opened.push(db);
+  return getValue(db, STORE.kv, key);
+}
+
+async function put(factory: IDBFactory, key: string, value: unknown): Promise<void> {
+  const db = await openDatabase(factory);
+  opened.push(db);
+  await transact(db, STORE.kv, 'readwrite', (tx) => {
+    tx.objectStore(STORE.kv).put(value, key);
+  });
+}
+
+/** The status the service gives for a trial token from `answer()` at `now`. */
+const trialAt = (now: number) => ({ state: 'trial', ends: T0 + 40 * DAY, reason: null, seats: 0, now, changesAt: T0 + 14 * DAY });
+
+describe('LicenceService', () => {
+  it('without a licence policy: exempt, with no check and no licence key chosen; the first start and the clock are kept', async () => {
+    const t = setup();
+    const result = await t.service.run({ ...REQUEST, policy: null, counted: 5 });
+    expect(result).toEqual({ status: { state: 'exempt', ends: null, reason: null, seats: 0, now: T0, changesAt: null }, token: 'none', failure: null });
+    expect(t.sent).toEqual([]);
+    expect(t.randoms).toEqual([]);
+    expect(await kv(t.factory, LICENCE_MASTER_KEY)).toBeUndefined();
+    expect(await kv(t.factory, LICENCE_FIRST_KEY)).toBe(T0);
+    expect(await kv(t.factory, LICENCE_CLOCK_KEY)).toEqual({ floor: 0, counted: 5 });
+  });
+
+  it('after "Not now": a random seed of its own, kept, and a check with exactly the four fields', async () => {
+    const t = setup();
+    const result = await t.service.run(REQUEST);
+    expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null });
+    expect(t.randoms).toEqual([32]);
+    expect(t.derived).toEqual([]);
+    expect(await kv(t.factory, LICENCE_MASTER_KEY)).toEqual({ source: 'seed', master: toBase64Url(SEED) });
+    expect(t.sent).toHaveLength(1);
+    const sent = t.sent[0]!;
+    expect([sent.url, sent.method, sent.headers]).toEqual([BASE + '/v1/licence/check', 'POST', { 'content-type': 'application/json' }]);
+    // Exactly these fields, in this order: nothing else about the TV crosses the server.
+    expect(sent.body).toBe(`{"tvId":"${SEED_KEYS.tvId}","secret":"${SEED_KEYS.secret}","platform":"webos","appVersion":"1.1.0"}`);
+    expect(licenceCheckRequestSchema.safeParse(JSON.parse(sent.body!)).success).toBe(true);
+    // The token is kept as it came, and its serverNow is the clock's floor.
+    expect(await kv(t.factory, LICENCE_TOKEN_KEY)).toEqual(JSON.parse(answer()));
+    expect(await kv(t.factory, LICENCE_CLOCK_KEY)).toEqual({ floor: T0, counted: 0 });
+  });
+
+  it('keeps the licence key it chose: a later run with the device ID still sends the seed’s', async () => {
+    const t = setup();
+    await t.service.run(REQUEST);
+    await t.service.run({ ...REQUEST, secret: DEVICE_ID });
+    expect(t.derived).toEqual([]);
+    expect(t.randoms).toEqual([32]);
+    expect(t.sent.map((s) => (JSON.parse(s.body!) as { tvId: string }).tvId)).toEqual([SEED_KEYS.tvId, SEED_KEYS.tvId]);
+  });
+
+  it('after "Allow": the device ID’s master, the backup’s kept one when it is that ID’s (no scrypt); the ID is never sent', async () => {
+    const t = setup({ respond: () => ({ body: answer({}, DEV, DEVICE_KEYS.tvIdHash) }) });
+    await put(t.factory, BACKUP_MASTER_KEY, { source: 'device', check: secretCheck('webos', 'com.lablo.iptv', DEVICE_ID), master: toBase64Url(DEVICE_MASTER) });
+    const result = await t.service.run({ ...REQUEST, secret: DEVICE_ID });
+    expect(result.token).toBe('fresh');
+    expect(t.derived).toEqual([]);
+    expect(t.randoms).toEqual([]);
+    expect(await kv(t.factory, LICENCE_MASTER_KEY)).toEqual({ source: 'device', master: toBase64Url(DEVICE_MASTER) });
+    const body = t.sent[0]!.body!;
+    expect((JSON.parse(body) as { tvId: string }).tvId).toBe(DEVICE_KEYS.tvId);
+    expect(body).not.toContain(DEVICE_ID);
+    expect(body).not.toContain(toBase64Url(DEVICE_MASTER));
+  });
+
+  it('after "Allow" with no backup master for that ID (none, or the code’s): scrypt here, leaving the backup’s record as it was', async () => {
+    for (const record of [undefined, { source: 'code', check: secretCheck('webos', 'com.lablo.iptv', 'ABCD'), master: toBase64Url(SEED) }]) {
+      const t = setup({ respond: () => ({ body: answer({}, DEV, DEVICE_KEYS.tvIdHash) }) });
+      if (record !== undefined) await put(t.factory, BACKUP_MASTER_KEY, record);
+      expect((await t.service.run({ ...REQUEST, secret: DEVICE_ID })).token).toBe('fresh');
+      expect(t.derived).toEqual([`${DEVICE_ID}|webos|com.lablo.iptv`]);
+      expect(await kv(t.factory, LICENCE_MASTER_KEY)).toEqual({ source: 'device', master: toBase64Url(DEVICE_MASTER) });
+      expect(await kv(t.factory, BACKUP_MASTER_KEY)).toEqual(record);
+    }
+  });
+
+  it('gives the cached state first (`onCached`), then the check’s', async () => {
+    const t = setup({ respond: () => ({ body: answer({ serverNow: T0 + 1, state: 'licensed', licence: { kind: 'lifetime' } }) }) });
+    await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED) });
+    await put(t.factory, LICENCE_TOKEN_KEY, JSON.parse(answer()));
+    const cached: LicenceResult[] = [];
+    const result = await t.service.run(REQUEST, (r) => {
+      cached.push(r);
+      // Before the check went out.
+      expect(t.sent).toEqual([]);
+    });
+    expect(cached).toEqual([{ status: trialAt(T0), token: 'cached', failure: null }]);
+    expect(result).toEqual({ status: { state: 'licensed', ends: null, reason: null, seats: 0, now: T0 + 1, changesAt: T0 + 14 * DAY }, token: 'fresh', failure: null });
+  });
+
+  it('on any failure keeps the cached token and says why', async () => {
+    const cases: [string, FakeResponse | 'offline', LicenceResult['failure']][] = [
+      ['offline', 'offline', 'network'],
+      ['a 500', { status: 500 }, 'status'],
+      ['a 503', { status: 503, body: answer() }, 'status'],
+      ['a 429', { status: 429 }, 'rate'],
+      ['a 400', { status: 400 }, 'refused'],
+      ['a 401', { status: 401 }, 'refused'],
+      ['a 413', { status: 413 }, 'refused'],
+      ['an answer past the cap', { body: answer() + ' '.repeat(LICENCE_ANSWER_MAX_BYTES) }, 'too-large'],
+      ['a broken connection', { body: answer(), failAfter: 10 }, 'network'],
+      ['no JSON', { body: 'not json' }, 'bad-token'],
+      ['another shape', { body: '{"doc":"x"}' }, 'bad-token'],
+      ['another key’s signature', { body: answer({}, OTHER) }, 'bad-token'],
+      ['another TV’s token', { body: answer({}, DEV, DEVICE_KEYS.tvIdHash) }, 'bad-token'],
+      ['a doc the protocol refuses', { body: answer({ expiresAt: T0 }) }, 'bad-token'],
+      ['a token older than the cached one', { body: answer({ serverNow: T0 - 1 }) }, 'bad-token'],
+    ];
+    for (const [name, response, failure] of cases) {
+      const t = setup({ respond: () => response });
+      await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED) });
+      await put(t.factory, LICENCE_TOKEN_KEY, JSON.parse(answer()));
+      expect(await t.service.run(REQUEST), name).toEqual({ status: trialAt(T0), token: 'cached', failure });
+      expect(await kv(t.factory, LICENCE_TOKEN_KEY), name).toEqual(JSON.parse(answer()));
+    }
+  });
+
+  it('gives up on an answer that takes longer than the time limit, and cancels it', async () => {
+    let wake = (): void => undefined;
+    const t = setup({ respond: () => ({ body: answer(), beforeChunk: () => new Promise<void>((resolve) => (wake = resolve)) }) });
+    const run = t.service.run(REQUEST);
+    for (let i = 0; i < 50 && t.sent.length === 0; i++) await settle();
+    await t.time.advance(LICENCE_TIMEOUT_MS - 1);
+    let done = false;
+    void run.then(() => (done = true));
+    await settle();
+    expect(done).toBe(false);
+    await t.time.advance(1);
+    expect(await run).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + LICENCE_TIMEOUT_MS, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'timeout' });
+    wake();
+    await settle();
+    expect(t.cancelled()).toBe(1);
+  });
+
+  it('drops a cached token whose key the config no longer lists, and one that isn’t a token', async () => {
+    // The cached token is the dev key's; the config now lists only another.
+    for (const record of [JSON.parse(answer()), { doc: 'x', sig: 'y' }, 'text', null]) {
+      const t = setup({ respond: () => 'offline' });
+      await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED) });
+      await put(t.factory, LICENCE_TOKEN_KEY, record);
+      await put(t.factory, LICENCE_FIRST_KEY, T0);
+      const result = await t.service.run({ ...REQUEST, policy: { ...POLICY, tokenKeys: [toBase64Url(OTHER.publicKey)] } });
+      expect(result.token).toBe('none');
+      expect(result.status.ends).toBe(T0 + 42 * DAY);
+    }
+  });
+
+  it('counts time from the floor when the TV’s clock is set back: the largest serverNow plus the running time since', async () => {
+    let online = true;
+    const t = setup({ respond: () => (online ? { body: answer({ serverNow: T0 + 5 * DAY, expiresAt: T0 + 12 * DAY }) } : 'offline') });
+    await t.service.run({ ...REQUEST, counted: 1_000 });
+    expect(await kv(t.factory, LICENCE_CLOCK_KEY)).toEqual({ floor: T0 + 5 * DAY, counted: 1_000 });
+    online = false;
+    // The clock set back 20 days, after 3 days of running time.
+    t.time.set(T0 - 20 * DAY);
+    const later = await t.service.run({ ...REQUEST, counted: 1_000 + 3 * DAY });
+    expect(later.status.now).toBe(T0 + 8 * DAY);
+    expect(await kv(t.factory, LICENCE_CLOCK_KEY)).toEqual({ floor: T0 + 8 * DAY, counted: 1_000 + 3 * DAY });
+    // Past the hold (expiry + 7 days) by running time alone: locked, it couldn't check.
+    const locked = await t.service.run({ ...REQUEST, counted: 1_000 + 14 * DAY });
+    expect(locked.status).toEqual({ state: 'locked', ends: null, reason: 'unchecked', seats: 0, now: T0 + 19 * DAY, changesAt: null });
+    // A clock ahead of the floor is taken as it is, and doesn't move the floor.
+    t.time.set(T0 + 100 * DAY);
+    expect((await t.service.run({ ...REQUEST, counted: 1_000 + 14 * DAY })).status.now).toBe(T0 + 100 * DAY);
+    expect(await kv(t.factory, LICENCE_CLOCK_KEY)).toEqual({ floor: T0 + 19 * DAY, counted: 1_000 + 14 * DAY });
+  });
+
+  it('keeps the first start of its first run: offline, the trial counts from it', async () => {
+    const t = setup({ respond: () => 'offline' });
+    await t.service.run({ ...REQUEST, policy: null });
+    t.time.set(T0 + 5 * DAY);
+    const result = await t.service.run(REQUEST);
+    expect(result).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + 5 * DAY, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'network' });
+    expect(await kv(t.factory, LICENCE_FIRST_KEY)).toBe(T0);
+  });
+
+  it('sends no check when it can’t keep the licence key it chose (a new seed each run would be a new TV)', async () => {
+    const t = setup({ readOnly: true });
+    expect(await t.service.run(REQUEST)).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'storage' });
+    expect(t.sent).toEqual([]);
+  });
+
+  it('refuses a request that isn’t one', async () => {
+    const t = setup();
+    const bad: Partial<Record<keyof LicenceRunRequest, unknown>>[] = [
+      { base: 'ftp://host' },
+      { base: BASE + '/' },
+      { platform: 'android' },
+      { appVersion: '1.1' },
+      { appVersion: '1.1.0"' },
+      { appId: '' },
+      { secret: '' },
+      { counted: -1 },
+      { counted: NaN },
+      { policy: 'on' },
+    ];
+    for (const fields of bad) {
+      await expect(t.service.run({ ...REQUEST, ...fields } as LicenceRunRequest), JSON.stringify(fields)).rejects.toThrow(TypeError);
+    }
+    expect(t.sent).toEqual([]);
+  });
+});
+
+describe('licenceHandlers', () => {
+  it('serves `run` over RPC: the cached state as an event, then the check’s answer', async () => {
+    const factory = freshFactory();
+    const channel = new MessageChannel();
+    ports.push(channel.port1, channel.port2);
+    serveRpc(
+      channel.port1 as unknown as RpcPort,
+      licenceHandlers({
+        openDb: async () => {
+          const db = await openDatabase(factory);
+          opened.push(db);
+          return db;
+        },
+        transport: fakeTransport(() => ({ body: answer() })),
+        random: (length) => SEED.slice(0, length),
+        clock: manualClock().clock,
+      }),
+    );
+    const client = new RpcClient<ReturnType<typeof licenceHandlers>, LicenceEvents>(channel.port2 as unknown as RpcPort);
+    const events: LicenceResult[] = [];
+    client.on('cached', (r) => events.push(r));
+    const result = await client.call('run', REQUEST);
+    expect(events).toEqual([{ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0, changesAt: T0 + 42 * DAY }, token: 'none', failure: null }]);
+    expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null });
+    client.close();
+  });
+});

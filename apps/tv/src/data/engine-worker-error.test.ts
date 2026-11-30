@@ -53,7 +53,7 @@ function fakeWorker(handlers: RpcHandlers | null = null): FakeWorker {
 
 /** An engine whose workers are fakes, each kept by its name; the query worker answers the EPG refresh's two questions. */
 function setup(options: Partial<DataEngineOptions> = {}) {
-  const started: Record<WorkerName, FakeWorker[]> = { query: [], ingest: [], epg: [], config: [], pair: [], backup: [], telemetry: [], extras: [] };
+  const started: Record<WorkerName, FakeWorker[]> = { query: [], ingest: [], epg: [], config: [], pair: [], backup: [], telemetry: [], extras: [], licence: [] };
   const reports: WorkerError[] = [];
   const make = (name: WorkerName, handlers: RpcHandlers | null = null) => () => {
     const worker = fakeWorker(handlers);
@@ -73,6 +73,7 @@ function setup(options: Partial<DataEngineOptions> = {}) {
     startBackupWorker: make('backup'),
     startTelemetryWorker: make('telemetry'),
     startExtrasWorker: make('extras'),
+    startLicenceWorker: make('licence'),
     onWorkerError: (error) => reports.push(error),
     ...options,
   });
@@ -84,6 +85,7 @@ const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0
 const BACKUP = { platform: 'webos', appId: 'com.lablo.iptv', secret: { kind: 'code' } } as unknown as Parameters<DataEngine['backupStatus']>[0];
 const TELEMETRY = { events: [], base: 'http://api.test', platform: 'webos', appVersion: '1.0.0', sampling: null };
 const CONFIG = { base: 'http://api.test', platform: 'webos', version: '1.0.0', keys: [] } as unknown as Parameters<DataEngine['refreshConfig']>[0];
+const LICENCE: Parameters<DataEngine['checkLicence']>[0] = { base: 'http://api.test', platform: 'webos', appVersion: '1.1.0', appId: 'com.lablo.iptv', secret: null, policy: null, counted: 0 };
 
 describe('the data engine: onWorkerError', () => {
   it("tells of each worker's uncaught error by the worker's name, its message and position, after the worker's calls failed", async () => {
@@ -95,6 +97,7 @@ describe('the data engine: onWorkerError', () => {
       ['pair', () => t.engine.pairing().open('http://api.test'), /^Pair worker failed: Uncaught Error: pair$/],
       ['query', () => t.engine.summary(), /^Query worker failed: Uncaught Error: query$/],
       ['extras', () => t.engine.scanGuides({ texts: ['news'] }), /^Extras worker failed: Uncaught Error: extras$/],
+      ['licence', () => t.engine.checkLicence(LICENCE), /^Licence worker failed: Uncaught Error: licence$/],
     ];
     for (let i = 0; i < cases.length; i++) {
       const [name, call, failed] = cases[i]!;
@@ -158,5 +161,40 @@ describe('the data engine: onWorkerError', () => {
     expect(quiet.reports).toEqual([]);
     // (Nothing to tell is not a failure to tell.)
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the data engine: checkLicence (RELAY step 72a)', () => {
+  const status = (state: string, now: number) => ({ state, ends: null, reason: null, seats: 0, now, changesAt: null });
+
+  it('runs in a licence worker of its own: the cached state first, then the answer; the worker ends after', async () => {
+    const asked: unknown[] = [];
+    const t = setup({
+      startLicenceWorker: () => {
+        const worker = fakeWorker({
+          run: (request: unknown, ctx: { emit(event: string, payload: unknown): void }) => {
+            asked.push(request);
+            ctx.emit('cached', { status: status('trial', 1), token: 'cached', failure: null });
+            return { status: status('licensed', 2), token: 'fresh', failure: null };
+          },
+        } as unknown as RpcHandlers);
+        t.started.licence.push(worker);
+        return worker;
+      },
+    });
+    const cached: unknown[] = [];
+    const result = await t.engine.checkLicence(LICENCE, (r) => cached.push(r));
+    expect(asked).toEqual([LICENCE]);
+    expect(cached).toEqual([{ status: status('trial', 1), token: 'cached', failure: null }]);
+    expect(result).toEqual({ status: status('licensed', 2), token: 'fresh', failure: null });
+    expect(t.started.licence).toHaveLength(1);
+    expect(t.started.licence[0]!.terminated).toBe(true);
+    // No other worker starts for it.
+    expect(t.started.query.length + t.started.config.length + t.started.backup.length).toBe(0);
+  });
+
+  it('refuses without a licence worker', async () => {
+    const t = setup({ startLicenceWorker: undefined });
+    await expect(t.engine.checkLicence(LICENCE)).rejects.toThrow('This data engine has no licence worker');
   });
 });

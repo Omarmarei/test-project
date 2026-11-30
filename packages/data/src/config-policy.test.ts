@@ -186,6 +186,44 @@ describe('configPolicy', () => {
     expect(configPolicy(doc(), TV).speedTest).toBeNull();
     expect(noPolicy().speedTest).toBeNull();
   });
+
+  describe("the licence's policy for this TV (step 72a)", () => {
+    const KEY = 'D'.repeat(42) + 'A';
+    const NEXT = 'E'.repeat(42) + 'A';
+    const licence = (rules: NonNullable<ConfigDoc['licence']>['rules']) => doc({ licence: { rules, trialDays: 42, graceDays: 7, tokenKeys: [KEY, NEXT] } });
+
+    it('is null without a licence block, and in the defaults', () => {
+      expect(configPolicy(doc(), TV).licence).toBeNull();
+      expect(noPolicy().licence).toBeNull();
+    });
+
+    it("gives the first matching rule's lock-on day, the trial's and grace's days and the token keys", () => {
+      const policy = configPolicy(licence([{ id: 'gcc', match: { countries: ['SA', 'AE'] }, lock: true, from: 5_000 }]), TV).licence;
+      expect(policy).toStrictEqual({ lockFrom: 5_000, trialDays: 42, graceDays: 7, tokenKeys: [KEY, NEXT] });
+    });
+
+    it('has no lock-on day when no rule matches, or the first that does keeps the lock off', () => {
+      const gcc = { id: 'gcc', match: { countries: ['SA'] }, lock: true as const, from: 5_000 };
+      expect(configPolicy(licence([gcc]), TV).licence).toStrictEqual({ lockFrom: null, trialDays: 42, graceDays: 7, tokenKeys: [KEY, NEXT] });
+      expect(configPolicy(licence([]), TV).licence!.lockFrom).toBeNull();
+      // The first match decides: an open rule before a locking one keeps the lock off.
+      const open = { id: 'open', match: { platform: 'webos' as const }, lock: false as const };
+      const all = { id: 'all', match: {}, lock: true as const, from: 9_000 };
+      expect(configPolicy(licence([open, all]), TV).licence!.lockFrom).toBeNull();
+      expect(configPolicy(licence([all, open]), TV).licence!.lockFrom).toBe(9_000);
+      // Matched on the platform, the version and the country as the kill rules are.
+      expect(configPolicy(licence([{ id: 'tizen', match: { platform: 'tizen' }, lock: true, from: 1 }]), TV).licence!.lockFrom).toBeNull();
+      expect(configPolicy(licence([{ id: 'new', match: { versions: { min: '1.5.0' } }, lock: true, from: 1 }]), TV).licence!.lockFrom).toBeNull();
+      expect(configPolicy(licence([{ id: 'ae', match: { countries: ['AE'] }, lock: true, from: 1 }]), { ...TV, country: null }).licence!.lockFrom).toBeNull();
+    });
+
+    it("copies the token keys rather than sharing the doc's list", () => {
+      const source = licence([]);
+      const policy = configPolicy(source, TV).licence!;
+      policy.tokenKeys.push('x');
+      expect(source.licence!.tokenKeys).toEqual([KEY, NEXT]);
+    });
+  });
 });
 
 describe('policyStops', () => {

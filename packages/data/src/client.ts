@@ -1,7 +1,8 @@
 /**
  * The UI's side of the data workers: typed RPC clients over the query worker, the ingest worker,
- * the EPG worker, the config worker, the pair worker, the backup worker, the telemetry worker and
- * the extras worker (architecture.md §1.2, §3.3 A, B and C, §3.4; RELAY step 62b).
+ * the EPG worker, the config worker, the pair worker, the backup worker, the telemetry worker, the
+ * extras worker and the licence worker (architecture.md §1.2, §3.3 A, B and C, §3.4; RELAY steps
+ * 62b and 72a).
  * `ui` imports only this part of `@lablo/data`.
  */
 
@@ -11,6 +12,7 @@ export { EPG_AHEAD_MS, EPG_OFFSET_MAX, EPG_OFFSET_STEP, EPG_REFRESH_MS, EPG_RETR
 
 import type { BackupEvents, backupHandlers } from './backup-service';
 import type { ConfigEvents, configHandlers } from './config-service';
+import type { LicenceEvents, licenceHandlers } from './licence-service';
 import type { pairHandlers } from './pair-service';
 import type { EpgEvents, EpgService } from './epg-service';
 import type { ExtrasService } from './extras-service';
@@ -209,6 +211,28 @@ export function createBackupClient(port: RpcPort & { onerror?: ((event: ErrorEve
   if ('onerror' in port) {
     port.onerror = (event: ErrorEvent) => {
       client.fail(new Error(`Backup worker failed: ${event.message || 'unknown error'}`));
+    };
+  }
+  return client;
+}
+
+// The licence (RELAY step 72a): the run's request and its answer, which main reads as a small state.
+export type { LicenceFailure, LicenceResult, LicenceRunRequest, LicenceTokenSource } from './licence-service';
+export type { LicenceLockReason, LicenceStatus, LicenceViewState } from './licence-state';
+export type { PolicyLicence } from './config-policy';
+
+/** The licence worker's RPC methods (licence.worker.ts, RELAY step 72a). */
+export type LicenceHandlers = ReturnType<typeof licenceHandlers>;
+
+/** Calls a licence worker: `run`, event `cached` first. */
+export type LicenceClient = RpcClient<LicenceHandlers, LicenceEvents>;
+
+/** Wraps a started licence worker. If it dies, the run rejects; what it kept stays kept. */
+export function createLicenceClient(port: RpcPort & { onerror?: ((event: ErrorEvent) => void) | null }): LicenceClient {
+  const client = new RpcClient<LicenceHandlers, LicenceEvents>(port);
+  if ('onerror' in port) {
+    port.onerror = (event: ErrorEvent) => {
+      client.fail(new Error(`Licence worker failed: ${event.message || 'unknown error'}`));
     };
   }
   return client;
