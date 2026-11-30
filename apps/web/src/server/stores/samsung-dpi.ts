@@ -23,7 +23,7 @@
  * Samsung's purchases only (the message names the variables) and the checks go on.
  */
 import { createHmac } from 'node:crypto';
-import { LicenceSetupError } from '../licence-setup';
+import { isSet, LicenceSetupError, requiredEnv } from '../licence-setup';
 import { drain, serviceRequest, ServiceError } from '../service-request';
 
 export const SAMSUNG_DPI_ORIGINS = { PRD: 'https://checkoutapi.samsungcheckout.com', DEV: 'https://sbox-checkoutapi.samsungcheckout.com' } as const;
@@ -173,12 +173,6 @@ export class SamsungDpiClient implements SamsungCheckout {
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
-const isSet = (env: Env, name: string): boolean => env[name] !== undefined && env[name] !== '';
-
-/** `a`, `a and b`, `a, b and c`. */
-function listed(names: readonly string[]): string {
-  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
 
 /** The DPI key: printable, no spaces (Samsung shows it only as `********`). */
 const DPI_KEY = /^[\x21-\x7e]{8,256}$/;
@@ -187,12 +181,7 @@ const APP_ID = /^[A-Za-z0-9._-]{1,64}$/;
 
 /** Samsung's setup from the env; a `LicenceSetupError` naming the variables, never a value. */
 export function samsungSetupFrom(env: Env): SamsungDpiSetup {
-  const missing = SAMSUNG_ENV.filter((name) => !isSet(env, name));
-  if (missing.length === SAMSUNG_ENV.length) throw new LicenceSetupError(`Samsung Checkout needs ${listed(SAMSUNG_ENV)} (RELAY step 34)`);
-  if (missing.length > 0) throw new LicenceSetupError(`Samsung Checkout needs ${listed(missing)} too`);
-  const key = env.SAMSUNG_DPI_KEY!;
-  const appId = env.SAMSUNG_APP_ID!;
-  const zone = env.SAMSUNG_DPI_ZONE!;
+  const { SAMSUNG_DPI_KEY: key, SAMSUNG_APP_ID: appId, SAMSUNG_DPI_ZONE: zone } = requiredEnv(env, SAMSUNG_ENV, 'Samsung Checkout');
   if (zone !== 'PRD' && zone !== 'DEV') throw new LicenceSetupError('SAMSUNG_DPI_ZONE is neither PRD nor DEV');
   if (!DPI_KEY.test(key)) throw new LicenceSetupError('SAMSUNG_DPI_KEY is not a key (8 to 256 printable characters, no spaces)');
   if (!APP_ID.test(appId)) throw new LicenceSetupError('SAMSUNG_APP_ID is not an app id (1 to 64 letters, digits, dots, dashes or underscores)');

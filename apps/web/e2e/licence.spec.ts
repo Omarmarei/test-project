@@ -1,16 +1,18 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { householdKeys, licenceKeys, openSeatLabel, sealSeatLabel, sha256, signKeyPairFromSeed, toBase64Url, tokenHash, utf8, verifyLicenceToken } from '@lablo/crypto';
 import type { LicenceTokenDoc } from '@lablo/protocol';
 import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, licenceTokenResponseSchema, seatListResponseSchema } from '@lablo/protocol';
+import { E2E_PAYMENTWALL_ENV } from '../test/web-db';
 import { expect, sql, test } from './support';
 
 /**
- * The licence over HTTP (RELAY steps 71b1, 71b2 and 71c1) against `next start`: scripted TVs, calling
- * from a `file://` page's origin (`Origin: null`), check, redeem a voucher, make a household, join
- * it, list its seats and remove one, and buy two passes in the fake store. The routes' own answers
- * are unit-tested against Postgres (apps/web/test/licence.web.test.ts, licence-household.web.test.ts
- * and licence-purchase.web.test.ts); this proves the built server bundles the config, signs with the
- * dev key and serves every route.
+ * The licence over HTTP (RELAY steps 71b1, 71b2, 71c1 and 71c2) against `next start`: scripted TVs,
+ * calling from a `file://` page's origin (`Origin: null`), check, redeem a voucher, make a
+ * household, join it, list its seats and remove one, and buy two passes in the fake store; a
+ * scripted Paymentwall licenses a household and refunds it. The routes' own answers are
+ * unit-tested against Postgres (apps/web/test/licence.web.test.ts, licence-household.web.test.ts,
+ * licence-purchase.web.test.ts and licence-paymentwall.web.test.ts); this proves the built server
+ * bundles the config, signs with the dev key and serves every route.
  */
 
 const DEV_PUBLIC_KEY = toBase64Url(signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL))).publicKey);
@@ -149,4 +151,57 @@ test('a TV buys two passes in the fake store: they stack; a Samsung purchase wai
   const lower = await request.post('/v1/licence/purchase', { headers: from, data: { ...proof, country: 'us', store: 'fake', product: 'pass', receipt: receipt(4) } });
   expect([lower.status(), await lower.json()]).toStrictEqual([400, { error: 'bad_request' }]);
   expect(await sql(`SELECT 1 FROM "Licence" WHERE "householdId" = $1`, [home.householdId])).toBe(2);
+});
+
+test('Paymentwall’s pingback licenses the household, then refunds it (step 71c2)', async ({ request, address }) => {
+  const from = { 'x-forwarded-for': address, origin: 'null' };
+  const tv = licenceKeys(new Uint8Array(randomBytes(32)));
+  const home = householdKeys(new Uint8Array(randomBytes(32)));
+  const check = { tvId: tv.tvId, secret: tv.secret, platform: 'webos', appVersion: '1.1.0' };
+  const stateOf = async (): Promise<LicenceTokenDoc> => {
+    const answer = await request.post('/v1/licence/check', { headers: from, data: check });
+    expect(answer.status()).toBe(200);
+    const token = licenceTokenResponseSchema.parse(await answer.json());
+    expect(verifyLicenceToken(token, [DEV_PUBLIC_KEY])).toBe(true);
+    return licenceTokenDocSchema.parse(JSON.parse(token.doc));
+  };
+  const made = await request.post('/v1/licence/household', { headers: from, data: { ...check, householdId: home.householdId, auth: home.auth, label: sealSeatLabel('Living room', home.labelKey) } });
+  expect(made.status()).toBe(200);
+
+  // Signed as Paymentwall signs version 3, with the e2e server's made-up secret; sent as Paymentwall sends it.
+  const ref = `b${tv.tvIdHash.slice(0, 10)}`;
+  const pingback = (type: string, secret: string = E2E_PAYMENTWALL_ENV.PAYMENTWALL_SECRET_KEY, extra: Record<string, string> = {}) => {
+    const values: Record<string, string> = { uid: home.householdId, goodsid: 'LABLO_LIFETIME', slength: '', speriod: '', type, ref, sign_version: '3', ...extra };
+    const base = Object.keys(values)
+      .sort()
+      .map((name) => `${name}=${values[name]}`)
+      .join('');
+    const sig = createHash('sha256').update(base + secret, 'utf8').digest('hex');
+    return request.get(`/v1/licence/paymentwall?${new URLSearchParams({ ...values, sig }).toString()}`, { headers: { 'x-forwarded-for': address } });
+  };
+  const ok = async (answer: Awaited<ReturnType<typeof request.get>>): Promise<void> => {
+    expect([answer.status(), await answer.text(), answer.headers()['content-type'], answer.headers()['cache-control'], answer.headers()['access-control-allow-origin']]).toStrictEqual([
+      200,
+      'OK',
+      'text/plain; charset=utf-8',
+      'no-store',
+      undefined,
+    ]);
+  };
+
+  // Another secret is refused; nothing is written.
+  const forged = await pingback('0', 'not-the-secret-key');
+  expect([forged.status(), await forged.json()]).toStrictEqual([401, { error: 'unauthorized' }]);
+  expect(await stateOf()).toMatchObject({ state: 'exempt' });
+
+  await ok(await pingback('0'));
+  expect(await stateOf()).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+  // Resent: counted once. A value with a space and a plus reaches the signature decoded, as PHP's $_GET reads it.
+  await ok(await pingback('0', undefined, { REVENUE: '9.99 USD+tax' }));
+  expect(await sql(`SELECT 1 FROM "Licence" WHERE "householdId" = $1 AND "store" = 'paymentwall'`, [home.householdId])).toBe(1);
+
+  await ok(await pingback('2', undefined, { reason: '9' }));
+  expect(await stateOf()).toMatchObject({ state: 'exempt' });
+  expect(await sql(`SELECT 1 FROM "Licence" WHERE "householdId" = $1 AND "refundedAt" IS NOT NULL AND "receiptHash" = $2`, [home.householdId, toBase64Url(sha256(utf8(ref)))])).toBe(1);
+  expect(await sql(`SELECT 1 FROM "Licence" WHERE row_to_json("Licence")::text LIKE $1`, [`%${ref}%`])).toBe(0);
 });

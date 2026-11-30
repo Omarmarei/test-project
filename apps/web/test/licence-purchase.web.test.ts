@@ -83,8 +83,12 @@ class FakeSamsung implements SamsungCheckout {
 
 let samsung: FakeSamsung;
 
+const noPaymentwall = (): never => {
+  throw new Error('no Paymentwall pingback here');
+};
+
 function deps(changes: Partial<LicenceDeps> = {}): LicenceDeps {
-  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, signer: SIGNER, policy: null, production: false, samsung: () => samsung, ...changes };
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, signer: SIGNER, policy: null, production: false, samsung: () => samsung, paymentwall: noPaymentwall, ...changes };
 }
 
 type Rule = LicencePolicy['rules'][number];

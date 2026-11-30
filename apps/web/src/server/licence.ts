@@ -35,13 +35,19 @@
  * found in the household's purchase list, verified, then applied once the licence is written.
  * **Passes stack:** a second pass adds a year to the latest end, worked out at each check.
  *
- * Every call is rate-limited per caller address through `rateKey` (never the address), and new
- * TVs have a second, slower limit: a `Trial` row is kept for good.
+ * **Paymentwall's pingback** (step 71c2, `GET /v1/licence/paymentwall`): once its query, its
+ * source (on Vercel) and its signature hold, type 0 gives the household `uid` names a licence
+ * kept with `ref`'s hash, and type 2 marks it refunded.
+ *
+ * Every TV call is rate-limited per caller address through `rateKey` (never the address), and new
+ * TVs have a second, slower limit: a `Trial` row is kept for good. The pingback has no limit: it
+ * refuses an unsigned request before any database or limiter call.
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { sha256, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
 import type { Licence, LicencePolicy, LicenceTokenDoc, LicenceTokenResponse, RuleInput, Seat } from '@lablo/protocol';
 import {
+  bytes32,
   householdSeatRequestSchema,
   LICENCE_SEATS_MAX,
   licenceCheckRequestSchema,
@@ -56,13 +62,15 @@ import type { PrismaClient } from '../generated/prisma/client';
 import { requestCountry } from './config';
 import { db } from './db';
 import { errorKind } from './health';
-import type { BodyResult } from './http';
+import type { ApiError, BodyResult } from './http';
 import { apiError, clientIp, json, readBody, TV_CORS } from './http';
 import type { LicenceSigner } from './licence-setup';
 import { licenceSetup, LicenceSetupError } from './licence-setup';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
+import type { PaymentwallSetup } from './stores/paymentwall';
+import { fromPaymentwall, paymentwallSetup, pingbackQuery, signedByPaymentwall } from './stores/paymentwall';
 import { productOfStoreId, storeRefHash } from './stores/products';
 import type { SamsungCheckout } from './stores/samsung-dpi';
 import { samsungCheckout } from './stores/samsung-dpi';
@@ -107,6 +115,8 @@ export interface LicenceDeps {
   readonly production: boolean;
   /** Samsung Checkout for a purchase; throws a `LicenceSetupError` while its env is unset or malformed. */
   readonly samsung: () => SamsungCheckout;
+  /** Paymentwall's keys for its pingback; throws a `LicenceSetupError` while its env is unset or malformed. */
+  readonly paymentwall: () => PaymentwallSetup;
 }
 
 /** Two stored hashes compared in constant time. */
@@ -486,24 +496,96 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   return json(await tokenFor(deps, tv, ruleInput(request, body.value), now), 200, TV_CORS);
 }
 
-/** The process's dependencies: the database when asked, the services, the clock, the key, the policy and Samsung's client. */
+/** The pingback's answer: `OK`, as plain text. Paymentwall resends anything else every 30 minutes. */
+function pingbackOk(): Response {
+  return new Response('OK', { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
+/** A pingback refused, logged by its reason only (never a value, an address, `uid` or `ref`). */
+function pingbackRefused(status: number, error: ApiError, why: string): Response {
+  console.warn(`licence: paymentwall refused (${why})`);
+  return apiError(status, error);
+}
+
+/**
+ * `GET /v1/licence/paymentwall` (step 71c2): Paymentwall's pingback. In this order, each before
+ * any database work: the query (400, or 413 past its cap), the source on Vercel (401 outside
+ * Paymentwall's range), the env (503 via `licenceRoute`) and the version 3 signature (401).
+ *
+ * - **Type 0** gives the household `uid` names the licence `goodsid` names, kept with `ref`'s
+ *   hash (a pass a year from now); a repeat `ref` writes nothing.
+ * - **Type 2** marks it refunded in one statement, writing it refunded if its purchase never came,
+ *   so the purchase arriving later adds nothing; a second refund keeps the first date.
+ * - **Any other type** answers `OK` and changes nothing.
+ * - **An unknown household or product:** 404 when live (Paymentwall resends, and its dashboard
+ *   shows it); `OK` with nothing written for a test pingback (`is_test=1`).
+ *
+ * No CORS header: only Paymentwall's server calls it.
+ */
+export async function paymentwallPingback(deps: LicenceDeps, request: Request): Promise<Response> {
+  const query = pingbackQuery(request.url);
+  if (!query.ok) return query.why === 'size' ? pingbackRefused(413, 'too_large', 'size') : pingbackRefused(400, 'bad_request', query.why);
+  if (deps.production && !fromPaymentwall(clientIp(request.headers))) return pingbackRefused(401, 'unauthorized', 'source');
+  if (!signedByPaymentwall(query.params, deps.paymentwall().secretKey)) return pingbackRefused(401, 'unauthorized', 'signature');
+  const field = (name: string): string => query.params.get(name)!;
+
+  const type = field('type');
+  if (type !== '0' && type !== '2') {
+    console.info(`licence: paymentwall type ${type} changed nothing`);
+    return pingbackOk();
+  }
+  const product = productOfStoreId(field('goodsid'));
+  const householdId = field('uid');
+  // A uid that can't be a household id is unknown without a database read.
+  const unknown = product === null ? 'product' : !bytes32.safeParse(householdId).success || (await deps.db().household.count({ where: { id: householdId } })) === 0 ? 'household' : null;
+  if (unknown !== null) {
+    if (query.params.get('is_test') !== '1') return pingbackRefused(404, 'not_found', unknown);
+    console.info(`licence: paymentwall test pingback changed nothing (${unknown})`);
+    return pingbackOk();
+  }
+
+  const now = deps.now();
+  const at = new Date(now);
+  const until = product === 'lifetime' ? null : new Date(now + LICENCE_PASS_MS);
+  const receiptHash = storeRefHash(field('ref'));
+  const client = deps.db();
+  if (type === '0') {
+    // ON CONFLICT DO NOTHING: a resent purchase, or one its refund came before, adds nothing.
+    await client.licence.createMany({ data: [{ householdId, kind: product!, until, store: 'paymentwall', receiptHash, createdAt: at }], skipDuplicates: true });
+  } else {
+    // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
+    await client.$executeRaw`
+      INSERT INTO "Licence" ("householdId", "kind", "until", "store", "receiptHash", "refundedAt", "createdAt")
+      VALUES (${householdId}, ${product}, ${until}::timestamp(3), 'paymentwall', ${receiptHash}, ${at}::timestamp(3), ${at}::timestamp(3))
+      ON CONFLICT ("store", "receiptHash") DO UPDATE SET "refundedAt" = COALESCE("Licence"."refundedAt", EXCLUDED."refundedAt")`;
+  }
+  return pingbackOk();
+}
+
+/** The process's dependencies: the database when asked, the services, the clock, the key, the policy and the stores' setups. */
 export function licenceDeps(): LicenceDeps {
   const { limiter, rateSecret } = services();
   const { signer, policy, production } = licenceSetup();
-  return { db, limiter, rateSecret, now: Date.now, signer, policy, production, samsung: () => samsungCheckout() };
+  return { db, limiter, rateSecret, now: Date.now, signer, policy, production, samsung: () => samsungCheckout(), paymentwall: () => paymentwallSetup() };
 }
 
 /**
  * Runs a route's operation: 503 when the database, a service or the setup is missing or fails.
  * Only the error's kind reaches the log (a driver's message can name the host; no body is ever
- * logged), except a refused setup's own message, which names a variable and never a value.
+ * logged), except a refused setup's own message, which names a variable and never a value. The
+ * 503 carries `headers`: the TV's CORS, or none for Paymentwall's pingback.
  */
-export async function licenceRoute(name: string, operation: (deps: LicenceDeps) => Promise<Response>, deps: () => LicenceDeps = licenceDeps): Promise<Response> {
+export async function licenceRoute(
+  name: string,
+  operation: (deps: LicenceDeps) => Promise<Response>,
+  deps: () => LicenceDeps = licenceDeps,
+  headers: Readonly<Record<string, string>> = TV_CORS,
+): Promise<Response> {
   try {
     return await operation(deps());
   } catch (error) {
     const why = error instanceof LicenceSetupError ? `${error.name}: ${error.message}` : errorKind(error);
     console.error(`licence: ${name} failed (${why})`);
-    return apiError(503, 'unavailable', TV_CORS);
+    return apiError(503, 'unavailable', headers);
   }
 }

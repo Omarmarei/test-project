@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { E2E_DATABASE, serverUrl, withDatabase } from './apps/web/test/web-db';
+import { E2E_DATABASE, E2E_PAYMENTWALL_ENV, serverUrl, withDatabase } from './apps/web/test/web-db';
 
 /**
  * `pnpm e2e:web` (docs/runbooks/web.md), against `next start` (needs `pnpm build:web`) and a fresh
@@ -45,7 +45,8 @@ export default defineConfig({
       // Never attach to a server another session left running on the same port.
       reuseExistingServer: false,
       timeout: 60_000,
-      env: { DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE), NEXT_TELEMETRY_DISABLED: '1' },
+      // Paymentwall's made-up keys (step 71c2): the e2e signs a pingback with them. Samsung's stay unset (its purchase answers 503).
+      env: { DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE), NEXT_TELEMETRY_DISABLED: '1', ...E2E_PAYMENTWALL_ENV },
     },
     {
       command: `pnpm --filter @lablo/app-tv exec vite --port ${TV_PORT} --strictPort`,
