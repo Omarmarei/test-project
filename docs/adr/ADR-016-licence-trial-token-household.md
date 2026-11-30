@@ -17,7 +17,9 @@
   - `apps/web/src/server/licence.ts`'s `paymentwallPingback` and `apps/web/src/server/stores/paymentwall.ts` (step 71c2): Paymentwall's pingback (§F's and §G's "Built in step 71c2");
   - `apps/web/admin/` (step 71d): the admin CLI `pnpm licence`, and the `lock` voucher in `licence.ts` (§F's "Built in step 71d"; docs/runbooks/licence.md).
   - `packages/data/src/licence-service.ts`, `licence-state.ts` and `licence.worker.ts`, `apps/tv/src/licence/licence-schedule.ts` (step 72a): the TV's licence key, the check, the token, the clock and main's state signal (§A "Decided in step 72a", §E "Built in step 72a").
-- **Built later:** the countdown and the lock (72b–72d), the Lablo code's screens (73), purchase on the TV (74–76).
+  - `apps/tv/src/licence/licence-chip.ts`, `licence/screens/` (licence.js) and `lazy/licence-file.ts` (step 72b): the countdown and the Licence page (§E's "Built in step 72b");
+  - `apps/tv/src/licence/licence-lock.ts` and licence.js's lock card (step 72c): the lock (§E's "Built in step 72c").
+- **Built later:** the tests over time (72d), the Lablo code's screens (73), purchase on the TV (74–76).
 
 ## Context
 - **Omar's decisions (PLAN-2 §2):**
@@ -154,6 +156,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **The check runs** once the live screen has painted (not during onboarding, so the consent is answered first), then every 12 h, 30 minutes after a failure, at the state's next change, and when the config's licence policy changes.
   - **The dev config** carries a block with no rule, 42 days, 7 days' grace and the dev licence key.
 - **Built in step 72b** (architecture.md "Built in step 72b"; reversible until step 34): the countdown "12 days left" in the live header from a trial's first day and in a pass's last 30 days, counted on the trusted clock; Settings' last row "Licence" only where a rule locks the TV or it has a licence, opening licence.js's page with the state and "Check now".
+- **Built in step 72c** (architecture.md "Built in step 72c"; reversible until step 34): the lock card, licence.js's screen right above the live list, whenever the licence is locked and the live list or a covered screen would show (the guide, movies, series, search, Home, the player). It says why and what stays open, and offers Buy, "I already have a licence" (both the Licence page until 74a and 73b), "Check now" and Settings, which opens over the card with everything decision 1 keeps open. The player, the preview, the resumed channel and the alerts stop under it. The last answer's lock reason is kept in `localStorage`, so a locked TV shows the card from its first paint. The funnel gains `trial_start` and `locked` (the step and its time only; no `tvId`, secret or household). The late switch-on and the rule per store and country are 72a's `licenceRuleFor` and `trialEndsAt`, checked in e2e.
 
 ### F. The routes (step 71b builds them; every body is JSON, every answer `{error}` on failure)
 | Route | Body | Answer |
