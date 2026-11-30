@@ -144,6 +144,7 @@ describe('bundleIife (Rollup IIFE + Babel chrome 68 + core-js)', () => {
     expect(bundled).toContain('"username":"special+user","password":"a b"');
     expect(bundled).toContain('news=3:0/0.0/word*,2/2.0/start,3/2.1/substring');
     expect(bundled).toContain('new 24=1:2/2.0/word');
+    expect(bundled).toContain('[{"year":1448,"month":9,"day":1},{"year":1448,"month":1,"day":1},{"year":2077,"month":11,"day":17},30,null]');
   }, 60_000);
 
   it('injects no polyfills for the ES2019+ APIs nothing can call, and still the ones that are needed', async () => {

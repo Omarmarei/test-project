@@ -1473,6 +1473,13 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - **Tests:** every day of 1440–1500 against Node's ICU **only under a behaviour gate** (ICU's answer for a pinned sentinel day matches; memory iptv-parser-test-patterns, leg 84: Node 22 on CI and Node 24 locally may differ), plus pinned literals that always run: each 1 Ramadan, 1 Shawwal and 10 Dhu al-Hijja of 1440–1450 from van Gent's principal-days table (dates are facts; cited, not copied as a file); the table's ends (1 Muharram 1440, 29/30 Dhu al-Hijja 1500, null on either side); the adjust both ways across a month and a year end; fast-check: a round trip for any day in range, months of 29 or 30, years of 354 or 355 days.
       - **Mutation** with the list written first (the bit order, the epoch, the year walk, the edges, the adjust's sign).
       - **Size:** about 1 KB; 69e/69f decide where it lands (main for the clock's Hijri date, measured then).
+    - **Built in leg 205** (architecture.md "Built in step 69b"): as refined, with these findings:
+      - **The table** is 183 hex characters plus 1 Muharram 1440 = day 17,785 after 1970-01-01; 1.1 KB minified (`artifacts/size69b.mjs`). Node 24's ICU and van Gent agree on all 33 principal days of 1440–1450 (1 Ramadan, 1 Shawwal, 10 Dhu al-Hijja), checked before the table was pinned.
+      - **The API** as refined, plus the type `HijriDate` (month 1–12, Muharram first) and `HijriAdjust` (−1 | 0 | 1). An adjust outside those three answers `null` both ways. `civilFromHijri` answers a civil day a day outside the table's civil range when the adjust asks for it (1 Muharram 1440 with +1 is 10 September 2018), so the round trip holds at both ends.
+      - **CI runs Node 22:** the every-day ICU comparison runs only where ICU passes the gate. The pinned literals (van Gent, month lengths, days around month and year ends) always run.
+      - **Tests first:** the test file and a stub module came first (24 of 30 failing), then the module. `hijri.test.ts` (30); a fifth spot check in `bundle.test.ts` (the Chromium 68 fixture's Hijri line).
+      - **Mutation:** 40/40 on the first run (`artifacts/mutate69b-list.md`). One check (`length === null` in `civilFromHijri`) is equivalent at run time and stays for the type.
+      - **Sizes:** unchanged (nothing imports it until 69e/69f).
   - [ ] 69c. **The cities.**
     - GeoNames cities (CC BY 4.0, credited in About) for the GCC, Egypt, the Levant, the Maghreb, North America and Europe's large cities.
     - Names in en and ar, coordinates, and the country's default method.

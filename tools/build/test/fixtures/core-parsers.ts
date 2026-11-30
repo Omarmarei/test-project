@@ -1,4 +1,4 @@
-// Build fixture: core's parsers, search and prayer times (RELAY steps 5-7, 69a) through the TV pipeline. The app doesn't use
+// Build fixture: core's parsers, search, prayer times and the Hijri date (RELAY steps 5-7, 69a, 69b) through the TV pipeline. The app doesn't use
 // them until the data worker does (step 8), so they are tree-shaken out of the TV bundle; this
 // fixture proves they transpile to Chromium 68 code, pass the syntax gate and run without the
 // APIs that engine lacks. bundle.test.ts compares the bundled result with a native run.
@@ -9,9 +9,12 @@ import {
   SearchIndexBuilder,
   SearchSegment,
   XtreamListParser,
+  civilFromHijri,
   decodeBase64Utf8,
   favouriteMarks,
   fixedZone,
+  hijriFromCivil,
+  hijriMonthLength,
   m3uCatchupUrl,
   normalizeName,
   panelZone,
@@ -69,6 +72,7 @@ export function run(): string {
 
   out.push(JSON.stringify(prayerTimes({ year: 2026, month: 11, day: 30 }, { latitude: 21.4225, longitude: 39.8262 }, { method: 'ummAlQura', ramadan: true })));
   out.push(JSON.stringify(prayerTimes({ year: 2026, month: 6, day: 21 }, { latitude: 60, longitude: 10 }, { method: 'mwl', asr: 'hanafi', highLatitude: 'seventh', adjust: { isha: 2 } })));
+  out.push(JSON.stringify([hijriFromCivil({ year: 2027, month: 2, day: 8 }), hijriFromCivil({ year: 2026, month: 6, day: 15 }, 1), civilFromHijri({ year: 1500, month: 12, day: 30 }, -1), hijriMonthLength(1447, 9), hijriFromCivil({ year: 2077, month: 11, day: 17 })]));
   return out.join('\n');
 }
 

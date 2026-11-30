@@ -127,3 +127,5 @@ export type { QrLevel, QrMatrix, QrOptions } from './qr';
 export { QR_MAX_VERSION, encodeQr, qrFits } from './qr';
 export type { AsrSchool, CivilDay, HighLatitudeRule, IshaRule, Prayer, PrayerMethod, PrayerMethodRule, PrayerOptions, PrayerPlace, PrayerTimes, SunPosition } from './prayer-times';
 export { PRAYERS, PRAYER_METHODS, SUNRISE_ANGLE, julianDay, prayerTimes, sunPosition } from './prayer-times';
+export type { HijriAdjust, HijriDate } from './hijri';
+export { HIJRI_FIRST_YEAR, HIJRI_LAST_YEAR, civilFromHijri, hijriFromCivil, hijriMonthLength } from './hijri';
