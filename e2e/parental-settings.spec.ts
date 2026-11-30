@@ -12,7 +12,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { chips, pad, setHidden, toLastEntry, typePin, untranslated } from './parental-steps';
 import { pinFields, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
-import { SETTINGS_FIRST, SETTINGS_ROWS, fromSettingsRow, settingsRow, toSettingsRow } from './settings-rows';
+import { SETTINGS_FIRST, SETTINGS_SHOWN, fromSettingsRow, settingsRow, toSettingsRow } from './settings-rows';
 
 /**
  * Settings › "Parental control" (RELAY step 38c1) on the mock's panel, a PIN written to the
@@ -114,17 +114,18 @@ for (const { locale, tag } of [
     const screen = page.getByTestId('settings-screen');
 
     await test.step('the settings list scrolls to its last row, seven in view; then "Parental control"', async () => {
-      const firstRow = SETTINGS_ROWS[0]!;
-      const lastRow = SETTINGS_ROWS[SETTINGS_ROWS.length - 1]!;
+      // (No locking config here: "Licence" doesn't show, step 72b.)
+      const firstRow = SETTINGS_SHOWN[0]!;
+      const lastRow = SETTINGS_SHOWN[SETTINGS_SHOWN.length - 1]!;
       const menu = page.locator('[data-testid=settings] [role=menu]');
       await openSettings(remote, next);
       await expect(menu).toHaveAttribute('data-top', '0');
-      await expect(menu).toHaveAttribute('data-count', String(SETTINGS_ROWS.length));
+      await expect(menu).toHaveAttribute('data-count', String(SETTINGS_SHOWN.length));
       // The last row is out of view at first; the first one is once the focus reaches the last.
       await expect(page.getByTestId(`settings-${firstRow}`)).toHaveCount(1);
       await expect(page.getByTestId(`settings-${lastRow}`)).toHaveCount(0);
       await toSettingsRow(remote, lastRow);
-      await expect(menu).toHaveAttribute('data-top', String(SETTINGS_ROWS.length - IN_VIEW));
+      await expect(menu).toHaveAttribute('data-top', String(SETTINGS_SHOWN.length - IN_VIEW));
       await expect(page.getByTestId(`settings-${firstRow}`)).toHaveCount(0);
       await expect(page.getByTestId(`settings-${lastRow}`)).toHaveCount(1);
       await fromSettingsRow(remote, lastRow, 'parental');
