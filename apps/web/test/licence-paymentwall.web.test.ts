@@ -1,0 +1,453 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { HouseholdKeys, LicenceKeys } from '@lablo/crypto';
+import { householdKeys, licenceKeys, sealSeatLabel, signKeyPairFromSeed, toBase64Url, tokenHash, verifyLicenceToken } from '@lablo/crypto';
+import type { LicenceTokenDoc } from '@lablo/protocol';
+import { licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protocol';
+import pg from 'pg';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
+import { leaks } from '../../../e2e/no-plaintext';
+import * as pingbackRouteModule from '../src/app/v1/licence/paymentwall/route';
+import type { PrismaClient } from '../src/generated/prisma/client';
+import { createDb } from '../src/server/db';
+import type { LicenceDeps } from '../src/server/licence';
+import { checkLicence, createHousehold, LICENCE_PASS_MS, licenceRoute, paymentwallPingback } from '../src/server/licence';
+import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
+import { MemoryRateLimiter } from '../src/server/rate-limit';
+import { resetServices } from '../src/server/services';
+import { storeRefHash } from '../src/server/stores/products';
+import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
+import { resetPaymentwallSetup } from '../src/server/stores/paymentwall';
+
+/**
+ * Paymentwall's pingback (RELAY step 71c2, ADR-016 §F and §G): `GET /v1/licence/paymentwall`
+ * against a real Postgres. Type 0 gives the household `uid` names a licence kept with `ref`'s
+ * hash; type 2 marks it refunded (written refunded if it never came); the query, the source on
+ * Vercel and the version 3 signature come before any database work. The signature's own vectors
+ * are paymentwall.test.ts's (Python's hashlib); here a pingback is signed by node:crypto.
+ */
+
+const url = inject('databaseUrl');
+let client: PrismaClient;
+let raw: pg.Client;
+
+const T0 = Date.UTC(2026, 11, 1, 9, 0, 0);
+const DAY = 86_400_000;
+const YEAR = 365 * DAY;
+let clock: number;
+let limiter: MemoryRateLimiter;
+let logged: string[];
+
+const PAIR = signKeyPairFromSeed(new Uint8Array(32).fill(7));
+const SIGNER = { publicKey: toBase64Url(PAIR.publicKey), secretKey: PAIR.secretKey };
+const SECRET = 'test-pingback-secret-71c2';
+const SETUP: PaymentwallSetup = { projectKey: 'test-project-key-71c2', secretKey: SECRET };
+const PAYMENTWALL = '216.127.71.12';
+
+const noSamsung = (): never => {
+  throw new Error('no Samsung purchase here');
+};
+
+function deps(changes: Partial<LicenceDeps> = {}): LicenceDeps {
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, signer: SIGNER, policy: null, production: false, samsung: noSamsung, paymentwall: () => SETUP, ...changes };
+}
+
+const newTv = (): LicenceKeys => licenceKeys(new Uint8Array(randomBytes(32)));
+const newHome = (): HouseholdKeys => householdKeys(new Uint8Array(randomBytes(32)));
+const APP = { platform: 'tizen', appVersion: '1.1.0' };
+
+let addresses = 0;
+function post(path: string, body: unknown): Request {
+  addresses += 1;
+  return new Request(`http://localhost:3100/v1/licence/${path}`, { method: 'POST', headers: { 'x-forwarded-for': `203.0.113.${addresses % 250}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+}
+
+/** A household with one TV seated: what step 75's flow makes before it buys. */
+async function seatedHome(): Promise<{ tv: LicenceKeys; home: HouseholdKeys }> {
+  const tv = newTv();
+  const home = newHome();
+  const made = await createHousehold(deps(), post('household', { tvId: tv.tvId, secret: tv.secret, ...APP, householdId: home.householdId, auth: home.auth, label: sealSeatLabel('Living room', home.labelKey) }));
+  expect(made.status).toBe(200);
+  return { tv, home };
+}
+
+/** The TV's state now, from its check. */
+async function stateOf(tv: LicenceKeys): Promise<LicenceTokenDoc> {
+  const response = await checkLicence(deps(), post('check', { tvId: tv.tvId, secret: tv.secret, ...APP }));
+  expect(response.status).toBe(200);
+  const token = licenceTokenResponseSchema.parse(await response.json());
+  expect(verifyLicenceToken(token, [SIGNER.publicKey])).toBe(true);
+  return licenceTokenDocSchema.parse(JSON.parse(token.doc));
+}
+
+const PRODUCT_IDS = { pass: 'LABLO_PASS_1Y', lifetime: 'LABLO_LIFETIME' } as const;
+
+/** A pingback's fields before its signature, as Paymentwall sends a one-time product's. */
+const fields = (uid: string, product: keyof typeof PRODUCT_IDS | string, ref: string, type = '0', extra: Record<string, string> = {}): Record<string, string> => ({
+  uid,
+  goodsid: product in PRODUCT_IDS ? PRODUCT_IDS[product as keyof typeof PRODUCT_IDS] : product,
+  slength: '',
+  speriod: '',
+  type,
+  ref,
+  sign_version: '3',
+  ...extra,
+});
+
+/** The query: `values` and their signature under `secret` (every parameter sorted, the secret appended, SHA-256 hex). */
+function signed(values: Record<string, string>, secret = SECRET): string {
+  const base = Object.keys(values)
+    .sort()
+    .map((name) => `${name}=${values[name]}`)
+    .join('');
+  return new URLSearchParams({ ...values, sig: createHash('sha256').update(base + secret, 'utf8').digest('hex') }).toString();
+}
+
+interface Answer {
+  readonly status: number;
+  readonly body: string;
+  readonly type: string | null;
+  readonly cache: string | null;
+  readonly cors: string | null;
+}
+
+async function answer(response: Response | Promise<Response>): Promise<Answer> {
+  const r = await response;
+  return { status: r.status, body: await r.text(), type: r.headers.get('content-type'), cache: r.headers.get('cache-control'), cors: r.headers.get('access-control-allow-origin') };
+}
+
+const OK: Answer = { status: 200, body: 'OK', type: 'text/plain; charset=utf-8', cache: 'no-store', cors: null };
+const refused = (status: number, error: string): Answer => ({ status, body: JSON.stringify({ error }), type: 'application/json', cache: 'no-store', cors: null });
+
+function pingbackRequest(query: string, ip: string | null = PAYMENTWALL): Request {
+  const headers: Record<string, string> = ip === null ? {} : { 'x-forwarded-for': ip };
+  return new Request(`http://localhost:3100/v1/licence/paymentwall?${query}`, { method: 'GET', headers });
+}
+
+/** A pingback through `licenceRoute`, as the route file runs it (a throw answers 503, without CORS). */
+const pingback = (query: string, d: LicenceDeps = deps(), ip?: string | null): Promise<Answer> =>
+  answer(licenceRoute('paymentwall', (got) => paymentwallPingback(got, pingbackRequest(query, ip)), () => d, {}));
+const send = (values: Record<string, string>, d?: LicenceDeps, ip?: string | null): Promise<Answer> => pingback(signed(values), d, ip);
+
+const licences = () => client.licence.findMany({ orderBy: { id: 'asc' }, select: { householdId: true, tvIdHash: true, kind: true, until: true, store: true, receiptHash: true, voucherHash: true, refundedAt: true, createdAt: true } });
+const row = (householdId: string, kind: 'pass' | 'lifetime', ref: string, at = T0, refundedAt: number | null = null) => ({
+  householdId,
+  tvIdHash: null,
+  kind,
+  until: kind === 'lifetime' ? null : new Date(at + LICENCE_PASS_MS),
+  store: 'paymentwall',
+  receiptHash: storeRefHash(ref),
+  voucherHash: null,
+  refundedAt: refundedAt === null ? null : new Date(refundedAt),
+  createdAt: new Date(at),
+});
+
+async function wipe(): Promise<void> {
+  for (const table of ['Licence', 'Seat', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
+}
+
+beforeAll(async () => {
+  client = createDb(url);
+  raw = new pg.Client({ connectionString: url });
+  await raw.connect();
+});
+
+afterAll(async () => {
+  await wipe();
+  await client.$disconnect();
+  await raw.end();
+});
+
+beforeEach(async () => {
+  await wipe();
+  clock = T0;
+  limiter = new MemoryRateLimiter({ now: () => clock });
+  logged = [];
+  for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+      logged.push(`${method}: ${args.map(String).join(' ')}`);
+    });
+  }
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('a purchase (type 0)', () => {
+  it('gives the household a lifetime licence, kept with ref’s hash, and answers OK as plain text without CORS', async () => {
+    const { tv, home } = await seatedHome();
+    expect(await send(fields(home.householdId, 'lifetime', 'b1493096790'))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'lifetime', 'b1493096790')]);
+    expect(await stateOf(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    expect(logged).toStrictEqual([]);
+  });
+
+  it('gives a pass a year from the pingback; a second pass stacks; the same ref again adds nothing', async () => {
+    const { tv, home } = await seatedHome();
+    expect(await send(fields(home.householdId, 'pass', 'b1'))).toStrictEqual(OK);
+    clock = T0 + DAY;
+    expect(await send(fields(home.householdId, 'pass', 'b2'))).toStrictEqual(OK);
+    clock = T0 + 2 * DAY;
+    // Paymentwall resends a pingback it got no OK for: the licence counts once.
+    expect(await send(fields(home.householdId, 'pass', 'b1'))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'pass', 'b1'), row(home.householdId, 'pass', 'b2', T0 + DAY)]);
+    expect(await stateOf(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: T0 + 2 * YEAR } });
+  });
+
+  it('keeps a ref with the household that had it first', async () => {
+    const one = await seatedHome();
+    const two = await seatedHome();
+    expect(await send(fields(one.home.householdId, 'lifetime', 'b7'))).toStrictEqual(OK);
+    expect(await send(fields(two.home.householdId, 'lifetime', 'b7'))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(one.home.householdId, 'lifetime', 'b7')]);
+    expect(await stateOf(two.tv)).toMatchObject({ state: 'exempt' });
+  });
+
+  it('signs and keeps whatever else the pingback carries, and takes slength and speriod absent', async () => {
+    const { home } = await seatedHome();
+    const extra = fields(home.householdId, 'pass', 'b8', '0', { REVENUE: '9.99', CURRENCY_CODE: 'USD' });
+    delete extra.slength;
+    delete extra.speriod;
+    expect(await send(extra)).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'pass', 'b8')]);
+  });
+});
+
+describe('a refund (type 2)', () => {
+  it('marks the licence refunded: the TV no longer counts it; a second refund keeps the first date; the purchase again adds nothing', async () => {
+    const { tv, home } = await seatedHome();
+    expect(await send(fields(home.householdId, 'lifetime', 'b3'))).toStrictEqual(OK);
+    clock = T0 + DAY;
+    expect(await send(fields(home.householdId, 'lifetime', 'b3', '2', { reason: '9' }))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'lifetime', 'b3', T0, T0 + DAY)]);
+    expect(await stateOf(tv)).toMatchObject({ state: 'exempt' });
+    clock = T0 + 2 * DAY;
+    expect(await send(fields(home.householdId, 'lifetime', 'b3', '2', { reason: '1' }))).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'lifetime', 'b3'))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'lifetime', 'b3', T0, T0 + DAY)]);
+  });
+
+  it('written before its purchase, keeps the licence refunded when the purchase comes', async () => {
+    const { tv, home } = await seatedHome();
+    expect(await send(fields(home.householdId, 'pass', 'b4', '2', { reason: '2' }))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'pass', 'b4', T0, T0)]);
+    clock = T0 + DAY;
+    expect(await send(fields(home.householdId, 'pass', 'b4'))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'pass', 'b4', T0, T0)]);
+    expect(await stateOf(tv)).toMatchObject({ state: 'exempt' });
+    // Lifetime too: written with no end.
+    expect(await send(fields(home.householdId, 'lifetime', 'b4L', '2', { reason: '1' }))).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'lifetime', 'b4L'))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'pass', 'b4', T0, T0), row(home.householdId, 'lifetime', 'b4L', T0 + DAY, T0 + DAY)]);
+    expect(await stateOf(tv)).toMatchObject({ state: 'exempt' });
+  });
+
+  it('takes a stacked pass’s year back', async () => {
+    const { tv, home } = await seatedHome();
+    expect(await send(fields(home.householdId, 'pass', 'b5'))).toStrictEqual(OK);
+    clock = T0 + DAY;
+    expect(await send(fields(home.householdId, 'pass', 'b6'))).toStrictEqual(OK);
+    expect(await stateOf(tv)).toMatchObject({ licence: { kind: 'pass', until: T0 + 2 * YEAR } });
+    expect(await send(fields(home.householdId, 'pass', 'b5', '2', { reason: '9' }))).toStrictEqual(OK);
+    expect(await stateOf(tv)).toMatchObject({ licence: { kind: 'pass', until: T0 + DAY + YEAR } });
+  });
+});
+
+describe('other types', () => {
+  it('answer OK, change nothing and log only their number, for any household', async () => {
+    const { home } = await seatedHome();
+    for (const type of ['1', '12', '201', '220']) expect(await send(fields(home.householdId, 'pass', `b-${type}`, type)), type).toStrictEqual(OK);
+    expect(await send(fields(newHome().householdId, 'nothing-of-ours', 'b-13', '13'))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([]);
+    expect(logged).toStrictEqual(['1', '12', '201', '220', '13'].map((type) => `info: licence: paymentwall type ${type} changed nothing`));
+  });
+});
+
+describe('an unknown household or product', () => {
+  it('answers 404 when live, logged by reason only, and writes nothing', async () => {
+    const { home } = await seatedHome();
+    const stranger = newHome().householdId;
+    for (const type of ['0', '2']) {
+      expect(await send(fields(stranger, 'lifetime', 'b9', type)), `stranger ${type}`).toStrictEqual(refused(404, 'not_found'));
+      expect(await send(fields('not-a-household', 'lifetime', 'b9', type)), `malformed ${type}`).toStrictEqual(refused(404, 'not_found'));
+      expect(await send(fields('', 'lifetime', 'b9', type)), `empty ${type}`).toStrictEqual(refused(404, 'not_found'));
+      expect(await send(fields(home.householdId, 'LABLO_PASS', 'b9', type)), `product ${type}`).toStrictEqual(refused(404, 'not_found'));
+      expect(await send(fields(home.householdId, 'pass', 'b9', type)).then((got) => got.status)).toBe(200);
+      await raw.query('DELETE FROM "Licence"');
+    }
+    // The product is read first: neither known reads as the product.
+    expect(await send(fields(stranger, 'lablo_lifetime', 'b9'))).toStrictEqual(refused(404, 'not_found'));
+    // Neither an unknown product nor a uid that can't be a household id needs the database.
+    const noDb = deps({
+      db: () => {
+        throw new Error('the database was read');
+      },
+    });
+    expect(await send(fields(home.householdId, 'LABLO_PASS', 'b9'), noDb)).toStrictEqual(refused(404, 'not_found'));
+    expect(await send(fields(`${home.householdId.slice(0, 42)}B`, 'pass', 'b9'), noDb)).toStrictEqual(refused(404, 'not_found'));
+    expect(await send(fields(`${home.householdId}A`, 'pass', 'b9'), noDb)).toStrictEqual(refused(404, 'not_found'));
+    const reasons = ['household', 'household', 'household', 'product'];
+    expect(logged).toStrictEqual([...reasons, ...reasons, 'product', 'product', 'household', 'household'].map((why) => `warn: licence: paymentwall refused (${why})`));
+    expect(logged.join('\n')).not.toContain(stranger);
+    expect(await licences()).toStrictEqual([]);
+  });
+
+  it('answers OK and writes nothing for a test pingback (is_test=1)', async () => {
+    const { home } = await seatedHome();
+    expect(await send(fields(newHome().householdId, 'lifetime', 't1356510177', '0', { is_test: '1' }))).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'gold_membership', 't1356510178', '0', { is_test: '1' }))).toStrictEqual(OK);
+    expect(await send(fields(newHome().householdId, 'pass', 't1356510179', '2', { is_test: '1', reason: '9' }))).toStrictEqual(OK);
+    // Only "1" makes it a test.
+    expect(await send(fields(newHome().householdId, 'lifetime', 't1356510180', '0', { is_test: 'true' }))).toStrictEqual(refused(404, 'not_found'));
+    expect(await licences()).toStrictEqual([]);
+    expect(logged).toStrictEqual([
+      'info: licence: paymentwall test pingback changed nothing (household)',
+      'info: licence: paymentwall test pingback changed nothing (product)',
+      'info: licence: paymentwall test pingback changed nothing (household)',
+      'warn: licence: paymentwall refused (household)',
+    ]);
+  });
+
+  it('a test pingback for a real household gives a real licence', async () => {
+    const { tv, home } = await seatedHome();
+    expect(await send(fields(home.householdId, 'lifetime', 't1356510181', '0', { is_test: '1' }))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'lifetime', 't1356510181')]);
+    expect(await stateOf(tv)).toMatchObject({ state: 'licensed' });
+  });
+});
+
+describe('the checks before the database', () => {
+  const noDb = (): never => {
+    throw new Error('the database was read');
+  };
+
+  it('refuses a pingback not signed with the secret (401), without reading the database', async () => {
+    const { home } = await seatedHome();
+    const values = fields(home.householdId, 'lifetime', 'b10');
+    expect(await pingback(signed(values, 'another-test-secret-0000'), deps({ db: noDb }))).toStrictEqual(refused(401, 'unauthorized'));
+    // A value changed after signing, and a parameter added.
+    const query = new URLSearchParams(signed(values));
+    query.set('goodsid', 'LABLO_PASS_1Y');
+    expect(await pingback(query.toString(), deps({ db: noDb }))).toStrictEqual(refused(401, 'unauthorized'));
+    expect(await pingback(`${signed(values)}&is_test=1`, deps({ db: noDb }))).toStrictEqual(refused(401, 'unauthorized'));
+    expect(await licences()).toStrictEqual([]);
+    expect(logged).toStrictEqual(Array(3).fill('warn: licence: paymentwall refused (signature)'));
+  });
+
+  it('refuses a malformed query (400), another version (400) and an oversized one (413), before the env and the database', async () => {
+    const { home } = await seatedHome();
+    const d = deps({ db: noDb, paymentwall: () => SETUP_UNSET() });
+    const values = fields(home.householdId, 'lifetime', 'b11');
+    const { sig: _s, ...unsigned } = Object.fromEntries(new URLSearchParams(signed(values)));
+    expect(await pingback(new URLSearchParams(unsigned).toString(), d)).toStrictEqual(refused(400, 'bad_request'));
+    expect(await pingback(`${signed(values)}&uid=${home.householdId}`, d)).toStrictEqual(refused(400, 'bad_request'));
+    expect(await pingback(`${signed(values)}&a.b=1`, d)).toStrictEqual(refused(400, 'bad_request'));
+    expect(await pingback(signed({ ...values, sign_version: '2' }), d)).toStrictEqual(refused(400, 'bad_request'));
+    expect(await pingback(`${signed(values)}&pad=${'p'.repeat(4096)}`, d)).toStrictEqual(refused(413, 'too_large'));
+    expect(await pingback('', d)).toStrictEqual(refused(400, 'bad_request'));
+    expect(logged).toStrictEqual(['query', 'query', 'query', 'version', 'size', 'query'].map((why) => `warn: licence: paymentwall refused (${why})`));
+  });
+
+  it('on Vercel takes Paymentwall’s range only, before the env and the signature; elsewhere any address', async () => {
+    const { home } = await seatedHome();
+    const live = deps({ production: true });
+    expect(await send(fields(home.householdId, 'pass', 'b12'), live, '216.127.71.200')).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'pass', 'b13'), live, '203.0.113.9')).toStrictEqual(refused(401, 'unauthorized'));
+    expect(await send(fields(home.householdId, 'pass', 'b13'), live, null)).toStrictEqual(refused(401, 'unauthorized'));
+    expect(await pingback(signed(fields(home.householdId, 'pass', 'b13'), 'another-test-secret-0000'), deps({ production: true, db: noDb, paymentwall: () => SETUP_UNSET() }), '203.0.113.9')).toStrictEqual(refused(401, 'unauthorized'));
+    // Vercel's x-forwarded-for holds the one address; its first entry is read.
+    expect(await send(fields(home.householdId, 'pass', 'b14'), live, '216.127.71.7, 203.0.113.9')).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'pass', 'b15'), live, '203.0.113.9, 216.127.71.7')).toStrictEqual(refused(401, 'unauthorized'));
+    expect(await send(fields(home.householdId, 'pass', 'b13'), deps(), '203.0.113.9')).toStrictEqual(OK);
+    expect((await licences()).map((l) => l.receiptHash)).toStrictEqual(['b12', 'b14', 'b13'].map(storeRefHash));
+    expect(logged).toStrictEqual(Array(4).fill('warn: licence: paymentwall refused (source)'));
+  });
+});
+
+/** Paymentwall's env unset, as `paymentwallSetup` refuses it. */
+function SETUP_UNSET(): never {
+  throw new LicenceSetupError('Paymentwall needs PAYMENTWALL_PROJECT_KEY and PAYMENTWALL_SECRET_KEY (RELAY step 34)');
+}
+
+describe('failures', () => {
+  it('answers 503 without CORS while Paymentwall’s env is unset, naming the variables, and writes nothing', async () => {
+    const { home } = await seatedHome();
+    expect(await send(fields(home.householdId, 'lifetime', 'b16'), deps({ paymentwall: SETUP_UNSET }))).toStrictEqual(refused(503, 'unavailable'));
+    expect(await licences()).toStrictEqual([]);
+    expect(logged).toStrictEqual(['error: licence: paymentwall failed (LicenceSetupError: Paymentwall needs PAYMENTWALL_PROJECT_KEY and PAYMENTWALL_SECRET_KEY (RELAY step 34))']);
+  });
+
+  it('answers 503 when the database fails, logging only the error’s kind', async () => {
+    const failing = () => {
+      throw Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:5432 for b17'), { code: 'ECONNREFUSED' });
+    };
+    expect(await send(fields(newHome().householdId, 'lifetime', 'b17'), deps({ db: failing }))).toStrictEqual(refused(503, 'unavailable'));
+    expect(logged).toStrictEqual(['error: licence: paymentwall failed (ECONNREFUSED)']);
+  });
+});
+
+describe('the route', () => {
+  const saved = { ...process.env };
+  const ENV = { PAYMENTWALL_PROJECT_KEY: SETUP.projectKey, PAYMENTWALL_SECRET_KEY: SECRET };
+
+  beforeEach(() => {
+    process.env.DATABASE_URL = url;
+    resetServices();
+    resetLicenceSetup();
+    resetPaymentwallSetup();
+  });
+
+  afterEach(() => {
+    for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+    Object.assign(process.env, saved);
+    resetServices();
+    resetLicenceSetup();
+    resetPaymentwallSetup();
+  });
+
+  it('answers GET only', () => {
+    expect(Object.keys(pingbackRouteModule).sort()).toStrictEqual(['GET', 'dynamic']);
+    expect(pingbackRouteModule.dynamic).toBe('force-dynamic');
+  });
+
+  it('answers 503 without CORS while the env is unset, naming the variables', async () => {
+    for (const name of Object.keys(ENV)) delete process.env[name];
+    expect(await answer(pingbackRouteModule.GET(pingbackRequest(signed(fields(newHome().householdId, 'lifetime', 'b18')))))).toStrictEqual(refused(503, 'unavailable'));
+    expect(logged).toStrictEqual(['error: licence: paymentwall failed (LicenceSetupError: Paymentwall needs PAYMENTWALL_PROJECT_KEY and PAYMENTWALL_SECRET_KEY (RELAY step 34))']);
+  });
+
+  /**
+   * "The server keeps only hashes" (ADR-016 §G): a purchase and a refund through the route file,
+   * with the process's own setup from the env. Every row of every table and every log line is
+   * then searched for both refs, both keys and the signatures, as text, as hex and inside any
+   * base64 run.
+   */
+  it('keeps only the hash of ref, through the process’s setup', async () => {
+    Object.assign(process.env, ENV);
+    const { tv, home } = await seatedHome();
+    const lifetime = 'b2027011012345';
+    const pass = 'b2027011067890';
+    const queries = [signed(fields(home.householdId, 'lifetime', lifetime)), signed(fields(home.householdId, 'pass', pass, '2', { reason: '9' }))];
+    for (const query of queries) expect(await answer(pingbackRouteModule.GET(pingbackRequest(query)))).toStrictEqual(OK);
+    expect(await stateOf(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    expect(await client.licence.count({ where: { refundedAt: { not: null } } })).toBe(1);
+
+    const sigs = queries.map((query) => new URLSearchParams(query).get('sig')!);
+    const needles = [lifetime, pass, SECRET, SETUP.projectKey, ...sigs];
+    const parts: string[] = [...logged];
+    const tables = await raw.query<{ tablename: string }>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE '\\_%'`);
+    for (const { tablename } of tables.rows) {
+      const rows = await raw.query<{ j: unknown }>(`SELECT row_to_json(t) AS j FROM "${tablename}" t`);
+      parts.push(JSON.stringify(rows.rows));
+    }
+    const held = parts.join('\n');
+    // The search sees the rows: it finds what they hold, and would find a ref or a key.
+    expect(held).toContain(storeRefHash(lifetime));
+    expect(held).toContain(storeRefHash(pass));
+    expect(held).toContain(tokenHash(home.auth)!);
+    expect(leaks(`${held}\n${lifetime}`, needles)).toStrictEqual([lifetime]);
+    expect(leaks(`${held}\n${Buffer.from(pass).toString('base64')}`, needles)).toStrictEqual([pass]);
+    expect(leaks(`${held}\nkey=${encodeURIComponent(SECRET)}`, needles)).toStrictEqual([SECRET]);
+    expect(leaks(`${held}\n${sigs[1]}`, needles)).toStrictEqual([sigs[1]]);
+    expect(leaks(held, needles)).toStrictEqual([]);
+    expect(logged).toStrictEqual([]);
+  });
+});

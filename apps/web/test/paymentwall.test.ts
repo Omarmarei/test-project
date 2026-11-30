@@ -1,0 +1,243 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { LicenceSetupError, requiredEnv } from '../src/server/licence-setup';
+import {
+  fromPaymentwall,
+  PAYMENTWALL_ENV,
+  paymentwallSetup,
+  paymentwallSetupFrom,
+  PINGBACK_QUERY_MAX_CHARS,
+  pingbackQuery,
+  pingbackSignature,
+  signedByPaymentwall,
+  resetPaymentwallSetup,
+} from '../src/server/stores/paymentwall';
+
+/**
+ * Paymentwall's pingback, the parts that need no database (RELAY step 71c2,
+ * docs/research/04-store-server-apis.md Part 2): the query it may carry, its source range, its
+ * version 3 signature and the env. The signatures were computed by Python's hashlib from a
+ * made-up secret (never the SDK's test secret).
+ */
+
+const SECRET = 'test-pingback-secret-71c2';
+const OTHER = 'another-test-secret-0000';
+const params = (fields: Record<string, string>): Map<string, string> => new Map(Object.entries(fields));
+
+/** A pingback's URL with `fields` in order, as Paymentwall's query would carry them. */
+const pingbackUrl = (fields: Record<string, string> | string): string =>
+  `https://lablo.example/v1/licence/paymentwall?${typeof fields === 'string' ? fields : new URLSearchParams(fields).toString()}`;
+
+const PURCHASE = { uid: 'u1', goodsid: 'LABLO_LIFETIME', slength: '', speriod: '', type: '0', ref: 'b1493096790', sign_version: '3', sig: 'f'.repeat(64) };
+
+describe('the signature (version 3)', () => {
+  it('is SHA-256 hex over every parameter but sig, sorted, joined with nothing between, the secret appended', () => {
+    // The signature page's own example, at version 3: "goodsid=no1234ref=b1491808025sign_version=3slength=speriod=type=0uid=userid".
+    const doc = { uid: 'userid', goodsid: 'no1234', slength: '', speriod: '', type: '0', ref: 'b1491808025', sign_version: '3' };
+    expect(pingbackSignature(params(doc), SECRET)).toBe('2f2456dd237f60ece9310304bb984e9e05a80ecaa8172554e917aa5f7e8d3fec');
+    expect(pingbackSignature(params(doc), OTHER)).toBe('4bd19c8de392f1b7d60362668e4bd73a2079e168804c2a74a6bbc20beba7cb35');
+    // sig is left out, wherever it stands.
+    expect(pingbackSignature(params({ sig: 'x', ...doc }), SECRET)).toBe('2f2456dd237f60ece9310304bb984e9e05a80ecaa8172554e917aa5f7e8d3fec');
+    expect(pingbackSignature(params({ ...doc, sig: 'y' }), SECRET)).toBe('2f2456dd237f60ece9310304bb984e9e05a80ecaa8172554e917aa5f7e8d3fec');
+  });
+
+  it('signs is_test, reason and a custom parameter too', () => {
+    const refund = { uid: 'H'.repeat(43), goodsid: 'LABLO_PASS_1Y', slength: '', speriod: '', type: '2', ref: 'b123', is_test: '1', reason: '9', REVENUE: '9.99', sign_version: '3' };
+    expect(pingbackSignature(params(refund), SECRET)).toBe('a47f6b4d306c7d77dd9d13edbc5e2909cb258e76e3138e2c4a3e8f30faf3b855');
+    expect(pingbackSignature(params(refund), OTHER)).toBe('076771bf615655db8b835328849de47e109467e02c69be7dac8d8640cdae1a17');
+  });
+
+  it('sorts by byte order (capitals, the underscore, small letters) and signs the values’ UTF-8', () => {
+    const arabic = String.fromCharCode(0x644, 0x627, 0x628, 0x644, 0x648);
+    const order = { a_b: '1', ab: '2', B: '3', a: 'x y+z', uid: arabic, sign_version: '3' };
+    expect(pingbackSignature(params(order), SECRET)).toBe('9750da26425cf9b4030f911a2e90b1558d837927ac2605d76bafe8b4840c351e');
+    expect(pingbackSignature(params(order), OTHER)).toBe('604a7c4255ae4af5d6f94a0254915da6babcf483adf0957b9052e18f0d91278e');
+  });
+
+  it('holds only for the exact signature', () => {
+    const fields = { ...PURCHASE };
+    delete (fields as Partial<typeof fields>).sig;
+    const sig = pingbackSignature(params(fields), SECRET);
+    expect(signedByPaymentwall(params({ ...fields, sig }), SECRET)).toBe(true);
+    expect(signedByPaymentwall(params({ ...fields, sig }), OTHER)).toBe(false);
+    expect(signedByPaymentwall(params({ ...fields, sig: sig.toUpperCase() }), SECRET)).toBe(false);
+    expect(signedByPaymentwall(params({ ...fields, sig: sig.slice(1) }), SECRET)).toBe(false);
+    expect(signedByPaymentwall(params({ ...fields, sig: `${sig}0` }), SECRET)).toBe(false);
+    expect(signedByPaymentwall(params({ ...fields, sig: `${sig.slice(0, 63)}${sig.endsWith('0') ? '1' : '0'}` }), SECRET)).toBe(false);
+    // As long in characters, longer in bytes: refused, not thrown.
+    expect(signedByPaymentwall(params({ ...fields, sig: 'é'.repeat(64) }), SECRET)).toBe(false);
+    expect(signedByPaymentwall(params({ ...fields }), SECRET)).toBe(false);
+    expect(signedByPaymentwall(params({ ...fields, sig: '' }), SECRET)).toBe(false);
+    // A value changed, a parameter added or taken away.
+    expect(signedByPaymentwall(params({ ...fields, goodsid: 'LABLO_PASS_1Y', sig }), SECRET)).toBe(false);
+    expect(signedByPaymentwall(params({ ...fields, is_test: '1', sig }), SECRET)).toBe(false);
+    const fewer = { ...fields, sig };
+    delete (fewer as Partial<typeof fewer>).slength;
+    expect(signedByPaymentwall(params(fewer), SECRET)).toBe(false);
+  });
+});
+
+describe('the query', () => {
+  const read = (fields: Record<string, string> | string) => pingbackQuery(pingbackUrl(fields));
+
+  it('gives every parameter, decoded as PHP’s $_GET decodes them', () => {
+    const got = read('uid=u%2B1&goodsid=LABLO_LIFETIME&slength=&speriod=&type=0&ref=b%201+2&sign_version=3&sig=abc&REVENUE=9.99');
+    expect(got.ok && [...got.params]).toStrictEqual([
+      ['uid', 'u+1'],
+      ['goodsid', 'LABLO_LIFETIME'],
+      ['slength', ''],
+      ['speriod', ''],
+      ['type', '0'],
+      ['ref', 'b 1 2'],
+      ['sign_version', '3'],
+      ['sig', 'abc'],
+      ['REVENUE', '9.99'],
+    ]);
+  });
+
+  it('needs uid, goodsid, type, ref and sig', () => {
+    expect(read(PURCHASE).ok).toBe(true);
+    for (const name of ['uid', 'goodsid', 'type', 'ref', 'sig']) {
+      const fields: Record<string, string> = { ...PURCHASE };
+      delete fields[name];
+      expect(read(fields), name).toStrictEqual({ ok: false, why: 'query' });
+    }
+    // An empty uid or goodsid is read (an unknown household or product); slength and speriod may be absent.
+    expect(read({ ...PURCHASE, uid: '', goodsid: '' }).ok).toBe(true);
+    const { slength: _l, speriod: _p, ...short } = PURCHASE;
+    expect(read(short).ok).toBe(true);
+  });
+
+  it('takes a type of 1 to 3 digits and a ref of 1 to 256 characters', () => {
+    for (const type of ['0', '2', '12', '220']) expect(read({ ...PURCHASE, type }).ok, type).toBe(true);
+    for (const type of ['', '1000', 'x', '-1', ' 0', '0x1', '1.0']) expect(read({ ...PURCHASE, type }), type).toStrictEqual({ ok: false, why: 'query' });
+    expect(read({ ...PURCHASE, ref: 'r'.repeat(256) }).ok).toBe(true);
+    expect(read({ ...PURCHASE, ref: 'r' }).ok).toBe(true);
+    expect(read({ ...PURCHASE, ref: 'r'.repeat(257) })).toStrictEqual({ ok: false, why: 'query' });
+    expect(read({ ...PURCHASE, ref: '' })).toStrictEqual({ ok: false, why: 'query' });
+  });
+
+  it('takes version 3 only', () => {
+    for (const version of ['2', '1', '', '03', '3 ']) expect(read({ ...PURCHASE, sign_version: version }), version).toStrictEqual({ ok: false, why: 'version' });
+    const { sign_version: _v, ...unversioned } = PURCHASE;
+    expect(read(unversioned)).toStrictEqual({ ok: false, why: 'version' });
+  });
+
+  it('takes plain names only, each once, so its sort is Paymentwall’s', () => {
+    const base = new URLSearchParams(PURCHASE).toString();
+    for (const extra of ['a.b=1', 'a%5Bb%5D=1', 'a[b]=1', '9=1', '_a=1', 'a-b=1', 'a%20b=1', '=1', `${'n'.repeat(65)}=1`, 'uid=u2', 'sig=x'])
+      expect(read(`${base}&${extra}`), extra).toStrictEqual({ ok: false, why: 'query' });
+    for (const extra of ['A=1', 'a9=1', 'a_=1', `${'n'.repeat(64)}=1`, 'is_test=1']) expect(read(`${base}&${extra}`).ok, extra).toBe(true);
+    // Empty pieces between the ampersands are no parameters.
+    expect(read(`${base}&&`).ok).toBe(true);
+  });
+
+  it(`refuses a query over ${PINGBACK_QUERY_MAX_CHARS} characters`, () => {
+    expect(PINGBACK_QUERY_MAX_CHARS).toBe(4096);
+    const base = new URLSearchParams(PURCHASE).toString();
+    const pad = (total: number) => `${base}&pad=${'p'.repeat(total - base.length - 5)}`;
+    expect(pad(4096)).toHaveLength(4096);
+    expect(read(pad(4096)).ok).toBe(true);
+    expect(read(pad(4097))).toStrictEqual({ ok: false, why: 'size' });
+  });
+
+  it('refuses no query at all', () => {
+    expect(pingbackQuery('https://lablo.example/v1/licence/paymentwall')).toStrictEqual({ ok: false, why: 'query' });
+    expect(pingbackQuery('https://lablo.example/v1/licence/paymentwall?')).toStrictEqual({ ok: false, why: 'query' });
+  });
+});
+
+describe('the source', () => {
+  it('is Paymentwall’s range, 216.127.71.0/24', () => {
+    for (const address of ['216.127.71.0', '216.127.71.1', '216.127.71.9', '216.127.71.10', '216.127.71.99', '216.127.71.100', '216.127.71.199', '216.127.71.200', '216.127.71.249', '216.127.71.250', '216.127.71.255', '::ffff:216.127.71.12', '::FFFF:216.127.71.12'])
+      expect(fromPaymentwall(address), address).toBe(true);
+    for (const address of [
+      '216.127.71.256',
+      '216.127.71.300',
+      '216.127.71.01',
+      '216.127.71.',
+      '216.127.72.1',
+      '216.127.7.1',
+      '216.127.710.1',
+      '116.127.71.1',
+      '2216.127.71.1',
+      '216.127.71.1 ',
+      '216a127b71c1',
+      '216.127.71.1.5',
+      '174.36.92.186',
+      '::1',
+      '127.0.0.1',
+      'unknown',
+      '',
+    ])
+      expect(fromPaymentwall(address), address).toBe(false);
+  });
+});
+
+describe('the env', () => {
+  afterEach(() => resetPaymentwallSetup());
+
+  const env = { PAYMENTWALL_PROJECT_KEY: 'test-project-key-71c2', PAYMENTWALL_SECRET_KEY: SECRET };
+  const refusal = (values: Record<string, string | undefined>): string => {
+    try {
+      paymentwallSetupFrom(values);
+    } catch (error) {
+      expect(error).toBeInstanceOf(LicenceSetupError);
+      return (error as Error).message;
+    }
+    throw new Error('not refused');
+  };
+
+  it('names the two', () => {
+    expect(PAYMENTWALL_ENV).toStrictEqual(['PAYMENTWALL_PROJECT_KEY', 'PAYMENTWALL_SECRET_KEY']);
+  });
+
+  it('gives the setup when both are set', () => {
+    expect(paymentwallSetupFrom(env)).toStrictEqual({ projectKey: 'test-project-key-71c2', secretKey: SECRET });
+    expect(paymentwallSetupFrom({ ...env, PAYMENTWALL_SECRET_KEY: 's'.repeat(256), PAYMENTWALL_PROJECT_KEY: '12345678' })).toStrictEqual({ projectKey: '12345678', secretKey: 's'.repeat(256) });
+  });
+
+  it('is refused unset, naming the variables and step 34', () => {
+    expect(refusal({})).toBe('Paymentwall needs PAYMENTWALL_PROJECT_KEY and PAYMENTWALL_SECRET_KEY (RELAY step 34)');
+    expect(refusal({ PAYMENTWALL_PROJECT_KEY: '', PAYMENTWALL_SECRET_KEY: '' })).toBe('Paymentwall needs PAYMENTWALL_PROJECT_KEY and PAYMENTWALL_SECRET_KEY (RELAY step 34)');
+  });
+
+  it('is refused when one is set, naming the other', () => {
+    expect(refusal({ ...env, PAYMENTWALL_SECRET_KEY: undefined })).toBe('Paymentwall needs PAYMENTWALL_SECRET_KEY too');
+    expect(refusal({ ...env, PAYMENTWALL_PROJECT_KEY: '' })).toBe('Paymentwall needs PAYMENTWALL_PROJECT_KEY too');
+  });
+
+  it.each([
+    [{ PAYMENTWALL_PROJECT_KEY: 'short' }, 'PAYMENTWALL_PROJECT_KEY is not a key (8 to 256 printable characters, no spaces)'],
+    [{ PAYMENTWALL_PROJECT_KEY: 'has a space' }, 'PAYMENTWALL_PROJECT_KEY is not a key (8 to 256 printable characters, no spaces)'],
+    [{ PAYMENTWALL_SECRET_KEY: 'seven77' }, 'PAYMENTWALL_SECRET_KEY is not a key (8 to 256 printable characters, no spaces)'],
+    [{ PAYMENTWALL_SECRET_KEY: 's'.repeat(257) }, 'PAYMENTWALL_SECRET_KEY is not a key (8 to 256 printable characters, no spaces)'],
+    [{ PAYMENTWALL_SECRET_KEY: 'tab\there-key' }, 'PAYMENTWALL_SECRET_KEY is not a key (8 to 256 printable characters, no spaces)'],
+    [{ PAYMENTWALL_SECRET_KEY: ' leading-space' }, 'PAYMENTWALL_SECRET_KEY is not a key (8 to 256 printable characters, no spaces)'],
+  ])('refuses a malformed value, naming the variable and never the value: %o', (change, message) => {
+    const got = refusal({ ...env, ...change });
+    expect(got).toBe(message);
+    for (const value of Object.values(change)) expect(got).not.toContain(value);
+  });
+
+  it('gives the process one setup, made on first use', () => {
+    expect(() => paymentwallSetup({})).toThrow(LicenceSetupError);
+    const setup = paymentwallSetup(env);
+    expect(paymentwallSetup({})).toBe(setup);
+    resetPaymentwallSetup();
+    expect(() => paymentwallSetup({})).toThrow(LicenceSetupError);
+  });
+});
+
+describe('a store’s env (requiredEnv, both stores)', () => {
+  const who = 'A store';
+  it('gives the values when all are set', () => {
+    expect(requiredEnv({ A: '1', B: '2', C: '' }, ['A', 'B'], who)).toStrictEqual({ A: '1', B: '2' });
+  });
+  it('names them all and step 34 when none is set, and the rest when some are', () => {
+    expect(() => requiredEnv({}, ['A'], who)).toThrow('A store needs A (RELAY step 34)');
+    expect(() => requiredEnv({}, ['A', 'B'], who)).toThrow('A store needs A and B (RELAY step 34)');
+    expect(() => requiredEnv({ B: '' }, ['A', 'B', 'C'], who)).toThrow('A store needs A, B and C (RELAY step 34)');
+    expect(() => requiredEnv({ B: '2' }, ['A', 'B', 'C'], who)).toThrow('A store needs A and C too');
+    expect(() => requiredEnv({ A: '1', B: '2' }, ['A', 'B', 'C'], who)).toThrow('A store needs C too');
+  });
+});

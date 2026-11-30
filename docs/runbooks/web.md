@@ -257,7 +257,14 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
    refused on Vercel's production). The two products are registered there with the ids
    `LABLO_PASS_1Y` (a Consumable: a Limited Period item holds 90 days at most) and
    `LABLO_LIFETIME` (a Non-consumable), "The licence routes" below.
-8. The config keys (config.md, "The keys") and the later steps' keys (RELAY step 34's list).
+8. **Paymentwall** (step 71c2), once its merchant account and project exist, from the project's
+   settings: the project key → `PAYMENTWALL_PROJECT_KEY` and the secret key →
+   `PAYMENTWALL_SECRET_KEY`. In the same settings: the pingback URL
+   `https://<domain>/v1/licence/paymentwall`, **signature version 3** (a version 2 pingback is
+   refused with 400 and the log says `version`), and the two products' ids `LABLO_PASS_1Y` and
+   `LABLO_LIFETIME` (the widget's `ag_external_id`, step 75a). Then send one pingback from the
+   project's Test Pingback Tool with a made-up `uid`: it answers `OK` and writes nothing.
+9. The config keys (config.md, "The keys") and the later steps' keys (RELAY step 34's list).
 
 ### Vercel's environment
 
@@ -273,6 +280,7 @@ they answer 503).
 | `LABLO_RATE_SECRET` | the runtime | At least 32 characters. |
 | `LABLO_LICENCE_KEY` | the runtime (the licence routes) | The seed file's line. Without it, or with the dev key, the licence routes answer 503; the other routes go on. |
 | `SAMSUNG_DPI_KEY`, `SAMSUNG_APP_ID`, `SAMSUNG_DPI_ZONE` | the runtime (a Samsung purchase) | All three or none. Unset or malformed: a Samsung purchase answers 503 and the log names the variables; every other route goes on. `SAMSUNG_DPI_ZONE` is `PRD` or `DEV`; `DEV` is refused where `VERCEL_ENV` is `production`. |
+| `PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY` | the runtime (Paymentwall's pingback; the widget from step 75a) | Both or none. Unset or malformed: the pingback answers 503 (Paymentwall resends it every 30 minutes) and the log names the variables; every other route goes on. |
 
 `VERCEL` is Vercel's own. With it set, `createServices` refuses a missing name (the routes answer
 503 and health says which part is down), and the build refuses a missing `R2_ACCOUNT_ID`. The
@@ -741,7 +749,7 @@ store. Step 71a makes the tables; the routes come in step 71b, so nothing writes
   table's columns pinned, each constraint refused by Postgres by name); `pnpm test` runs
   `web-db.test.ts` (the column guards).
 
-## The licence routes (steps 71b1, 71b2 and 71c1)
+## The licence routes (steps 71b1, 71b2, 71c1 and 71c2)
 
 How a TV learns its state, redeems a voucher and joins its household
 ([ADR-016](../adr/ADR-016-licence-trial-token-household.md) §A, §B, §D and §F). The work is in
@@ -864,6 +872,48 @@ wrapper.
   - **By hand** (after `pnpm web:dev`, with a household made as above): the same body with
     `"country":"US","store":"fake","product":"pass","receipt":"fake-1"` answers a token whose doc
     says `"state":"licensed"`.
+- **Paymentwall's pingback (step 71c2;** ADR-016 §F's and §G's "Built in step 71c2"):
+
+  | Call | From | Answers |
+  |---|---|---|
+  | `GET /v1/licence/paymentwall?uid=…&goodsid=…&type=…&ref=…&sign_version=3&sig=…` | Paymentwall's server | `OK` (`text/plain`), or `{error}` |
+
+  - **Paymentwall calls it** after a payment on the LG's hosted form (steps 75a–75b), and again
+    every 30 minutes until it gets `OK`. **`uid`** is the household id (the widget's `uid`),
+    **`goodsid`** the product (`LABLO_PASS_1Y` or `LABLO_LIFETIME`), **`ref`** Paymentwall's
+    reference, kept only as its b64url SHA-256 in `Licence.receiptHash` (store `paymentwall`).
+  - **The checks, before any database work:** the query (at most 4096 characters; plain names,
+    each once; `uid`, `goodsid`, `type`, `ref`, `sig` present; `sign_version` `3`), the source on
+    Vercel (`216.127.71.0/24`, Paymentwall's one documented range), the env, then the signature:
+    SHA-256 hex over every parameter but `sig`, sorted by name, `name=value` joined with nothing
+    between, the secret key appended (`apps/web/src/server/stores/paymentwall.ts`). No rate limit:
+    an unsigned request costs no database or Upstash call.
+  - **Type 0** gives the household the licence (a pass a year from the pingback; passes stack); a
+    resent `ref` writes nothing. **Type 2** (a refund, a chargeback, fraud) marks it refunded: the
+    TVs lock at their next check. A refund that comes before its purchase writes the licence
+    refunded, so the purchase then adds nothing. **Other types** answer `OK` and change nothing.
+  - **A test pingback** (`is_test=1`, from the project's Test Pingback Tool or a test payment)
+    for a real household gives a real licence (the admin CLI, step 71d, refunds it); for an
+    unknown household or product it answers `OK` and writes nothing. A live one for an unknown
+    household or product answers 404, so Paymentwall's dashboard shows it.
+  - **Its refusals** (no CORS header; only Paymentwall calls it): 400 a malformed query or another
+    signature version; 413 over 4096 characters; 401 outside Paymentwall's range on Vercel, or a
+    wrong signature; 404 as above; 503 when the env is unset or malformed, or the database fails.
+    The log gets one line per refusal, by reason only, for example
+    `licence: paymentwall refused (signature)` (also `query`, `version`, `size`, `source`,
+    `household`, `product`): never `uid`, `ref`, a key or an address. If Paymentwall's dashboard
+    shows 401s and the log says `source`, Paymentwall has sent from outside its documented
+    range: check its pingback page for a new range before widening `RANGE` in `paymentwall.ts`.
+  - **Tests:** `apps/web/test/licence-paymentwall.web.test.ts` (against Postgres, with the
+    no-plaintext search through the route file over both refs, both keys and the signatures),
+    `apps/web/test/paymentwall.test.ts` (the query, the range, the signature against Python's
+    hashlib, the env; in `pnpm test`), the e2e's fourth test (a pingback signed with the e2e
+    server's made-up keys, from `apps/web/test/web-db.ts`: licensed, then refunded).
+  - **By hand** (after `pnpm web:dev` with made-up `PAYMENTWALL_*` values in `apps/web/.env`, and
+    a household made as above): sign the query with those values in Node, for example
+    `node -e "const q={uid:'<householdId>',goodsid:'LABLO_LIFETIME',slength:'',speriod:'',type:'0',ref:'b1',sign_version:'3'};const b=Object.keys(q).sort().map(k=>k+'='+q[k]).join('');q.sig=require('crypto').createHash('sha256').update(b+'<secret key>').digest('hex');console.log(new URLSearchParams(q).toString())"`,
+    then `curl "http://localhost:3100/v1/licence/paymentwall?<that query>"` answers `OK`, and the
+    seated TV's check says `"state":"licensed"`.
 - **No migration:** the tables are step 71a's. Nothing here is in production before step 34.
 
 ## The wipe restored from the real API (step 32d1)

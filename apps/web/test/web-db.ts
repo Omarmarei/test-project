@@ -16,6 +16,12 @@ export const TEST_DATABASE = 'lablo_test';
 /** The same for each `pnpm e2e:web` run (RELAY step 31b; playwright.web.config.ts). */
 export const E2E_DATABASE = 'lablo_e2e';
 
+/**
+ * Paymentwall's keys on the `pnpm e2e:web` server (RELAY step 71c2), so the e2e can sign a
+ * pingback as Paymentwall would. Made up for the tests; never a real project's.
+ */
+export const E2E_PAYMENTWALL_ENV = { PAYMENTWALL_PROJECT_KEY: 'e2e-paymentwall-project-key', PAYMENTWALL_SECRET_KEY: 'e2e-paymentwall-secret-key' } as const;
+
 /** DATABASE_URL from the environment (CI), or else from apps/web/.env (local development). */
 export function serverUrl(): string {
   const envFile = path.join(WEB, '.env');

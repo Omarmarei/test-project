@@ -50,7 +50,26 @@ export interface LicenceSetup {
   readonly production: boolean;
 }
 
-const isSet = (env: Env, name: string): boolean => env[name] !== undefined && env[name] !== '';
+/** Whether the env holds `name` with a value (an empty one counts as unset). */
+export const isSet = (env: Env, name: string): boolean => env[name] !== undefined && env[name] !== '';
+
+/** `a`, `a and b`, `a, b and c`. */
+function listed(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/**
+ * A store's env (steps 71c1 and 71c2): every one of `names`, or a `LicenceSetupError` naming the
+ * ones unset (all of them and step 34 when none is set), never a value.
+ */
+export function requiredEnv<N extends string>(env: Env, names: readonly N[], who: string): Readonly<Record<N, string>> {
+  const missing = names.filter((name) => !isSet(env, name));
+  if (missing.length === names.length) throw new LicenceSetupError(`${who} needs ${listed(names)} (RELAY step 34)`);
+  if (missing.length > 0) throw new LicenceSetupError(`${who} needs ${listed(missing)} too`);
+  const values = {} as Record<N, string>;
+  for (const name of names) values[name] = env[name]!;
+  return values;
+}
 
 /** The dev licence key's seed (ADR-016 §D): public on purpose, for development and tests. */
 export function licenceDevSeed(): Uint8Array {
