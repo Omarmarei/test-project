@@ -16,7 +16,8 @@
   - `apps/web/src/server/licence.ts`'s `purchaseLicence` and `apps/web/src/server/stores/` (step 71c1): the purchase, Samsung's DPI client and passes that stack (§F's and §G's "Built in step 71c1");
   - `apps/web/src/server/licence.ts`'s `paymentwallPingback` and `apps/web/src/server/stores/paymentwall.ts` (step 71c2): Paymentwall's pingback (§F's and §G's "Built in step 71c2");
   - `apps/web/admin/` (step 71d): the admin CLI `pnpm licence`, and the `lock` voucher in `licence.ts` (§F's "Built in step 71d"; docs/runbooks/licence.md).
-- **Built later:** the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase on the TV (74–76).
+  - `packages/data/src/licence-service.ts`, `licence-state.ts` and `licence.worker.ts`, `apps/tv/src/licence/licence-schedule.ts` (step 72a): the TV's licence key, the check, the token, the clock and main's state signal (§A "Decided in step 72a", §E "Built in step 72a").
+- **Built later:** the countdown and the lock (72b–72d), the Lablo code's screens (73), purchase on the TV (74–76).
 
 ## Context
 - **Omar's decisions (PLAN-2 §2):**
@@ -51,8 +52,15 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 - Every licence request carries `tvId` and `secret`.
 - The server keeps `tokenHash(tvId)` and `tokenHash(secret)` (b64url SHA-256). The first TV to send a `tvId` claims it, as with the backup's write token. A later request with another secret is refused.
 - The server never sees the device ID, the backup's `lookupId` or its write token. It can't link a licence to a backup.
-- A TV that refused the device ID has a `master` from its backup code. A reinstall without the code starts a new trial there. Counsel reviews the consent wording that says so.
+- A TV that refused the device ID has a random licence seed of its own (step 72a, below; step 70a had the backup code's master). A reinstall starts a new trial there. Counsel reviews the consent wording that says so.
 - **Built in step 70b** (`packages/crypto/src/licence.ts`): `licenceKeys(master)` gives `tvId`, `secret` and `tvIdHash` (= `tokenHash(tvId)`, the token's field). The master is kept only once the backup worker's `prepare` has run, so the licence worker (72a) derives it through that path before its first check.
+- **Decided in step 72a: what `master` is for the licence** (reversible until step 34; nothing is stored before then):
+  - **After "Allow"** (the profile's consent, read as the backup reads it): the device ID's master, the backup's own (reused from the backup's kept record when it is that ID's, else derived with scrypt in the licence worker). The same TV derives the same `tvId` after a wipe or a reinstall, so its trial and its seat stay.
+  - **Otherwise** ("Not now", or the platform gives no ID): **a random 32-byte licence seed** of the TV's own, kept in IndexedDB and never in the backup. A backup code typed on another TV brings the profile, not the licence.
+  - **Chosen once per install:** the licence worker's first run keeps `{source, master}` (`kv` `licence.master`); later runs use it whatever their request carries, so a device ID that can't be read one day doesn't make the TV a new one to the server.
+  - **Why not the backup code's master:** a restore by code gives the restoring TV the backup's onboarding answers, so its consent is the first TV's "Not now", and it keeps the typed code as its own. Every TV that restored one code would be one TV to the server, with one trial and one seat between them: a code shared online would license any number of TVs.
+  - **Why not the device ID after "Not now":** the consent screen asks "Use this TV's ID for your backup?", and PLAN-2 keeps the refusal. Using the ID for the licence would need new wording, which is counsel's.
+  - **What it costs:** a TV that said "Not now" starts a new trial after a wipe or a reinstall even when its backup code is typed, and joins its household again with the Lablo code (step 73 can carry the code and the old seat's id in the restored profile).
 
 ### B. The household: the Lablo code (step 70c builds the keys, 73 the screens)
 - **The household key** comes from a random Lablo code in the backup code's format (26 Crockford characters, 128 bits), through scrypt.
@@ -129,7 +137,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **`seats`** is the household's seat count, never more than 5 in a token.
   - **The signing key** `LABLO_LICENCE_KEY` is the seed as 43 base64url characters; `pnpm sign-config keygen` makes one. A server on Vercel refuses an unset key, a malformed one and the dev key. Any server refuses a key the config's `tokenKeys` don't list, since every TV would drop its token. A refusal answers 503 on the licence routes only.
   - **Rate limits per caller address:** 120 checks in 10 minutes; 100 new TVs in a day, because a `Trial` row is kept for good.
-  - **Still open, for step 72a:** a backup code typed on a second TV of the same brand becomes that TV's master (ADR-006's restore by code), so both TVs derive one `tvId`: one trial and one seat between them, and the server can't tell them apart. 72a decides what `licenceKey` is derived from on a TV that has a device ID.
+  - **Settled in step 72a** (§A, "Decided in step 72a"): a backup code typed on a second TV of the same brand would have made both TVs one `tvId`; the licence's master is now the device ID's after "Allow", else a random seed the backup never carries.
 
 ### E. On the TV (step 72 builds it)
 - The licence worker checks after the first paint and every 12 h, and caches the token. main.js gets only a small state signal.
@@ -139,6 +147,12 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 - **Before its first token** (offline from the first start, with the lock on for its rule), the TV counts the trial from its own first start.
 - **Offline,** a token holds until `expiresAt`, and then `graceDays` more. After that the TV is locked until a check answers. The lock card says it couldn't check, and Settings and the rest stay open.
 - **Telemetry** never carries `tvId`, the secret, `householdId` or the household key. Step 72 adds the trial's, the lock's and the purchase's funnel steps.
+- **Built in step 72a** (`packages/data/src/licence-service.ts`, `licence-state.ts`, `licence.worker.ts`; `apps/tv/src/licence/licence-schedule.ts`; architecture.md "Built in step 72a"). Calls made there (reversible until step 34):
+  - **The clock's floor** never takes the TV's own clock: the largest `serverNow` seen plus main's running-time count since (kept in `localStorage` every 5 minutes and when the app hides). A clock set wrong forward locks early only while it is wrong.
+  - **A token past its hold** locks every state where the TV's own rule locks (`unchecked`), as above; where the rule keeps the lock off, `exempt`.
+  - **No `licence` block, or no config yet:** `exempt` and no check. A TV that never reaches our server from its first start therefore never locks (found in leg 224, for Omar: locking after `trialDays` with no config ever is the option).
+  - **The check runs** once the live screen has painted (not during onboarding, so the consent is answered first), then every 12 h, 30 minutes after a failure, at the state's next change, and when the config's licence policy changes.
+  - **The dev config** carries a block with no rule, 42 days, 7 days' grace and the dev licence key.
 
 ### F. The routes (step 71b builds them; every body is JSON, every answer `{error}` on failure)
 | Route | Body | Answer |

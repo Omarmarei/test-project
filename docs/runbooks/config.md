@@ -20,6 +20,8 @@ Built in RELAY step 30a: the files, `pnpm sign-config` (`tools/sign-config`), th
 Both config files are committed, so git history is the audit trail. `pnpm test` fails when
 `config.signed.json` isn't `config.json` signed by a trusted key (`tools/sign-config/test/committed.test.ts`).
 
+**The licence block** (RELAY step 72a): the committed config has `licence` with no rule (the lock off on every TV), a 42-day trial, 7 days' grace and the dev licence key as its only `tokenKeys` entry, so the dev server's tokens verify on TVs in development and e2e. Step 34's production config replaces that key with `LABLO_LICENCE_KEY`'s public key (`pnpm sign-config pubkey`): `sign --key` refuses the dev licence key, and a server refuses a key the block doesn't list.
+
 ## Commands
 
 | Command | What it does |

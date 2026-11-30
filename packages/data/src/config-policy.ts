@@ -12,7 +12,7 @@
  * by-name polyfills).
  */
 import type { ConfigDoc, KillMode } from '@lablo/protocol';
-import { compareVersions, matchesRule } from '@lablo/protocol/rules';
+import { compareVersions, licenceRuleFor, matchesRule } from '@lablo/protocol/rules';
 
 // The version reading moved to `@lablo/protocol/rules` in step 70a; data's callers keep these names.
 export { compareVersions, versionParts } from '@lablo/protocol/rules';
@@ -55,6 +55,24 @@ export interface ConfigPolicy {
   testStream: string | null;
   /** Lablo's speed test file and its size (step 64a: Settings › "Check the connection"), `null` when the doc names none. */
   speedTest: { url: string; bytes: number } | null;
+  /** The licence's policy for this TV (step 72a, ADR-016 §C), `null` when the doc has no `licence` block. */
+  licence: PolicyLicence | null;
+}
+
+/**
+ * The doc's licence policy as it applies to this TV (step 72a): main passes it to the licence
+ * worker with each run, so that worker never reads the config itself.
+ */
+export interface PolicyLicence {
+  /**
+   * The lock-on day of the first rule matching this TV (`licenceRuleFor`), `null` when none
+   * matches or the first that does keeps the lock off: then no countdown and no lock.
+   */
+  lockFrom: number | null;
+  trialDays: number;
+  graceDays: number;
+  /** The public keys that may sign a licence token, base64url. */
+  tokenKeys: string[];
 }
 
 type KillRule = ConfigDoc['kill'][number];
@@ -69,7 +87,7 @@ export const KILL_STRENGTH: Readonly<Record<KillMode, number>> = {
 
 /** No config yet (or none that verifies): nothing killed, nothing blocked, no update asked for. */
 export function noPolicy(): ConfigPolicy {
-  return { kill: null, notices: [], updateRequired: false, minVersion: null, flags: {}, tunables: {}, testStream: null, speedTest: null };
+  return { kill: null, notices: [], updateRequired: false, minVersion: null, flags: {}, tunables: {}, testStream: null, speedTest: null, licence: null };
 }
 
 /** True when the policy's kill rule is `mode` or stronger (`policyStops(p, 'disable-playback')`). */
@@ -88,6 +106,18 @@ export function ruleMatches(rule: KillRule, input: PolicyInput): boolean {
 
 function policyRule(rule: KillRule): PolicyRule {
   return { id: rule.id, mode: rule.mode, message: rule.message === undefined ? null : { en: rule.message.en, ar: rule.message.ar } };
+}
+
+/** The doc's licence policy for this TV, `null` without a `licence` block. */
+function policyLicence(licence: ConfigDoc['licence'], input: PolicyInput): PolicyLicence | null {
+  if (licence === undefined) return null;
+  const rule = licenceRuleFor(licence.rules, input);
+  return {
+    lockFrom: rule !== null && rule.lock ? rule.from : null,
+    trialDays: licence.trialDays,
+    graceDays: licence.graceDays,
+    tokenKeys: licence.tokenKeys.slice(),
+  };
 }
 
 /** The doc's policy for this TV (`doc` is verified and parsed by `configDocSchema`). */
@@ -110,5 +140,6 @@ export function configPolicy(doc: ConfigDoc, input: PolicyInput): ConfigPolicy {
     tunables: doc.tunables,
     testStream: doc.testStream === undefined ? null : doc.testStream.url,
     speedTest: doc.speedTest === undefined ? null : { url: doc.speedTest.url, bytes: doc.speedTest.bytes },
+    licence: policyLicence(doc.licence, input),
   };
 }

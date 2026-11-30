@@ -1,0 +1,411 @@
+import { signal } from '@preact/signals';
+import type { LicenceResult, LicenceRunRequest, LicenceStatus, PolicyLicence } from '@lablo/data/client';
+import type { LifecycleEvent } from '@lablo/platform-api';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SchedulerTimers } from '../data/refresh-scheduler';
+import type { LicenceEngine, RunningClock } from './licence-schedule';
+import { LICENCE_CHECK_MS, LICENCE_COUNT_MS, LICENCE_COUNTED_KEY, LICENCE_RETRY_MS, createLicenceSchedule, runningClock } from './licence-schedule';
+
+// RELAY step 72a (ADR-016 §E): when main asks the licence worker, and what it keeps of the answer.
+
+const T0 = Date.UTC(2026, 11, 1, 9, 0, 0);
+const HOUR = 3_600_000;
+const BUILD = { base: 'http://127.0.0.1:3100', platform: 'webos' as const, appVersion: '1.1.0', appId: 'com.lablo.iptv', secret: null };
+const POLICY: PolicyLicence = { lockFrom: 0, trialDays: 42, graceDays: 7, tokenKeys: ['k'] };
+
+function status(state: LicenceStatus['state'], fields: Partial<LicenceStatus> = {}): LicenceStatus {
+  return { state, ends: null, reason: null, seats: 0, now: T0, changesAt: null, ...fields };
+}
+const result = (s: LicenceStatus, token: LicenceResult['token'] = 'fresh', failure: LicenceResult['failure'] = null): LicenceResult => ({ status: s, token, failure });
+
+interface Held {
+  readonly request: LicenceRunRequest;
+  cached(r: LicenceResult): void;
+  resolve(r: LicenceResult): void;
+  reject(error: unknown): void;
+}
+
+/** A data engine whose licence runs are held until the test settles them. */
+class FakeEngine implements LicenceEngine {
+  readonly runs: Held[] = [];
+  checkLicence(request: LicenceRunRequest, onCached?: (r: LicenceResult) => void): Promise<LicenceResult> {
+    return new Promise<LicenceResult>((resolve, reject) => {
+      this.runs.push({ request, cached: (r) => onCached?.(r), resolve, reject });
+    });
+  }
+  get last(): Held {
+    const held = this.runs[this.runs.length - 1];
+    if (held === undefined) throw new Error('no run');
+    return held;
+  }
+}
+
+/** Timers run by hand, with a clock that `advance` moves (as in config-schedule.test.ts). */
+function manualTimers(start: number) {
+  let now = start;
+  let seq = 0;
+  const queue: { id: number; at: number; run: () => void }[] = [];
+  const timers: SchedulerTimers = {
+    set: (run, ms) => {
+      seq += 1;
+      queue.push({ id: seq, at: now + ms, run });
+      return seq;
+    },
+    clear: (handle) => {
+      const i = queue.findIndex((t) => t.id === handle);
+      if (i !== -1) queue.splice(i, 1);
+    },
+  };
+  return {
+    timers,
+    now: () => now,
+    due: () => queue.map((t) => t.at - now).sort((a, b) => a - b),
+    jump(ms: number): void {
+      now += ms;
+    },
+    advance(ms: number): void {
+      const end = now + ms;
+      for (;;) {
+        queue.sort((a, b) => a.at - b.at || a.id - b.id);
+        const next = queue[0];
+        if (next === undefined || next.at > end) break;
+        queue.shift();
+        now = next.at;
+        next.run();
+      }
+      now = end;
+    },
+  };
+}
+
+const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+const schedules: { dispose(): void }[] = [];
+afterEach(() => {
+  for (const s of schedules.splice(0)) s.dispose();
+  vi.restoreAllMocks();
+});
+
+function setup(options: { policy?: PolicyLicence | null | undefined; lifecycle?: boolean; request?: () => Promise<typeof BUILD> } = {}) {
+  const engine = new FakeEngine();
+  const time = manualTimers(T0);
+  const policy = signal<PolicyLicence | null | undefined>('policy' in options ? options.policy : POLICY);
+  let painted: (() => void) | null = null;
+  let listener: ((event: LifecycleEvent) => void) | null = null;
+  const counts = { counted: 0, kept: 0 };
+  const running: RunningClock = {
+    counted: () => counts.counted,
+    keep: () => {
+      counts.kept++;
+    },
+  };
+  const schedule = createLicenceSchedule({
+    engine,
+    request: options.request ?? (() => Promise.resolve(BUILD)),
+    policy,
+    afterPaint: (run) => {
+      painted = run;
+    },
+    lifecycle: options.lifecycle
+      ? (l) => {
+          listener = l;
+          return () => {
+            listener = null;
+          };
+        }
+      : undefined,
+    now: time.now,
+    timers: time.timers,
+    running,
+  });
+  schedules.push(schedule);
+  return {
+    engine,
+    time,
+    policy,
+    counts,
+    schedule,
+    paint: () => painted?.(),
+    lifecycle: (event: LifecycleEvent) => listener?.(event),
+  };
+}
+
+describe('createLicenceSchedule', () => {
+  it('keeps its times and its storage key: 12 h, 30 minutes, 5 minutes', () => {
+    expect([LICENCE_CHECK_MS, LICENCE_RETRY_MS, LICENCE_COUNT_MS]).toEqual([12 * HOUR, HOUR / 2, HOUR / 12]);
+    expect(LICENCE_COUNTED_KEY).toBe('lablo.licence.counted');
+  });
+
+  it('runs once the start has painted and the config’s policy is known, with the build, the policy and the count', async () => {
+    const t = setup({ policy: undefined });
+    t.schedule.start();
+    await settle();
+    expect(t.engine.runs).toEqual([]);
+    t.paint();
+    await settle();
+    // The config's cached copy not read yet: no run.
+    expect(t.engine.runs).toEqual([]);
+    t.counts.counted = 1234;
+    t.policy.value = POLICY;
+    await settle();
+    expect(t.engine.runs.map((r) => r.request)).toEqual([{ ...BUILD, policy: POLICY, counted: 1234 }]);
+    expect(t.counts.kept).toBe(1);
+    // A second start does nothing.
+    t.schedule.start();
+    await settle();
+    expect(t.engine.runs).toHaveLength(1);
+  });
+
+  it('runs with no policy (none in the config) as null', async () => {
+    const t = setup({ policy: null });
+    t.schedule.start();
+    t.paint();
+    await settle();
+    expect(t.engine.last.request.policy).toBeNull();
+  });
+
+  it('shows the cached state at once, then the answer’s; the view is the state without its clock', async () => {
+    const t = setup();
+    expect(t.schedule.view.value).toBeNull();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.cached(result(status('trial', { ends: T0 + 9 * HOUR, changesAt: T0 + 9 * HOUR }), 'cached'));
+    expect(t.schedule.view.value).toEqual({ state: 'trial', ends: T0 + 9 * HOUR, reason: null, seats: 0 });
+    t.engine.last.resolve(result(status('locked', { reason: 'over', seats: 3 })));
+    await settle();
+    expect(t.schedule.view.value).toEqual({ state: 'locked', ends: null, reason: 'over', seats: 3 });
+    expect(t.schedule.last.value).toEqual(result(status('locked', { reason: 'over', seats: 3 })));
+  });
+
+  it('checks again 12 h after a fresh token, 30 minutes after a failure or a dead worker', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.resolve(result(status('licensed')));
+    await settle();
+    expect(t.time.due()).toContain(LICENCE_CHECK_MS);
+    t.time.advance(LICENCE_CHECK_MS - 1);
+    await settle();
+    expect(t.engine.runs).toHaveLength(1);
+    t.time.advance(1);
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+
+    t.engine.last.resolve(result(status('licensed'), 'cached', 'network'));
+    await settle();
+    t.time.advance(LICENCE_RETRY_MS);
+    await settle();
+    expect(t.engine.runs).toHaveLength(3);
+
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    t.engine.last.reject(new Error('Licence worker failed'));
+    await settle();
+    // The state shown stays the last answer's.
+    expect(t.schedule.view.value?.state).toBe('licensed');
+    t.time.advance(LICENCE_RETRY_MS);
+    await settle();
+    expect(t.engine.runs).toHaveLength(4);
+  });
+
+  it('runs again when the state changes by itself (a trial’s end), counted on the trusted clock', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    // The trusted clock is 2 h ahead of the TV's; the trial ends 3 h after it.
+    t.engine.last.resolve(result(status('trial', { now: T0 + 2 * HOUR, ends: T0 + 5 * HOUR, changesAt: T0 + 5 * HOUR })));
+    await settle();
+    t.time.advance(3 * HOUR - 1);
+    await settle();
+    expect(t.engine.runs).toHaveLength(1);
+    t.time.advance(1);
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+  });
+
+  it('waits at least a second for a change that is due already', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.resolve(result(status('trial', { changesAt: T0 })));
+    await settle();
+    expect(t.time.due()).toContain(1000);
+    t.time.advance(1000);
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+  });
+
+  it('runs again when the config’s licence policy changes, not when an equal one comes', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.resolve(result(status('trial')));
+    await settle();
+    t.policy.value = { ...POLICY, tokenKeys: ['k'] };
+    await settle();
+    expect(t.engine.runs).toHaveLength(1);
+    t.policy.value = { ...POLICY, lockFrom: null };
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+    expect(t.engine.last.request.policy).toEqual({ ...POLICY, lockFrom: null });
+    // During a run: once it ends.
+    t.policy.value = null;
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+    t.engine.last.resolve(result(status('exempt')));
+    await settle();
+    expect(t.engine.runs).toHaveLength(3);
+    expect(t.engine.last.request.policy).toBeNull();
+    for (const changed of [{ ...POLICY, trialDays: 30 }, { ...POLICY, graceDays: 1 }, { ...POLICY, tokenKeys: ['k', 'n'] }]) {
+      t.engine.last.resolve(result(status('trial')));
+      await settle();
+      const before = t.engine.runs.length;
+      t.policy.value = POLICY;
+      await settle();
+      t.engine.last.resolve(result(status('trial')));
+      await settle();
+      t.policy.value = changed;
+      await settle();
+      expect(t.engine.runs.length, JSON.stringify(changed)).toBe(before + 2);
+    }
+  });
+
+  it('waits while hidden: a run due then happens when the app is visible; hiding keeps the count', async () => {
+    const t = setup({ lifecycle: true });
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.resolve(result(status('licensed')));
+    await settle();
+    const kept = t.counts.kept;
+    t.lifecycle('hidden');
+    expect(t.counts.kept).toBe(kept + 1);
+    t.time.advance(LICENCE_CHECK_MS);
+    await settle();
+    expect(t.engine.runs).toHaveLength(1);
+    t.lifecycle('visible');
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+    // A TV that slept past the due time runs when it wakes.
+    t.engine.last.resolve(result(status('licensed')));
+    await settle();
+    t.time.jump(LICENCE_CHECK_MS + 1);
+    t.lifecycle('visible');
+    await settle();
+    expect(t.engine.runs).toHaveLength(3);
+  });
+
+  it('keeps the count every 5 minutes while it runs', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    const kept = t.counts.kept;
+    t.time.advance(LICENCE_COUNT_MS);
+    expect(t.counts.kept).toBe(kept + 1);
+    t.time.advance(LICENCE_COUNT_MS);
+    expect(t.counts.kept).toBe(kept + 2);
+  });
+
+  it('checks now on asking, after the run in progress, and answers it', async () => {
+    const t = setup();
+    expect(await t.schedule.checkNow()).toBeNull();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    const asked = t.schedule.checkNow();
+    expect(t.engine.runs).toHaveLength(1);
+    t.engine.last.resolve(result(status('trial')));
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+    t.engine.last.resolve(result(status('licensed')));
+    expect(await asked).toEqual(result(status('licensed')));
+  });
+
+  it('is idle while no worker runs', async () => {
+    const t = setup();
+    expect(t.schedule.idle()).toBe(true);
+    t.schedule.start();
+    t.paint();
+    await settle();
+    expect(t.schedule.idle()).toBe(false);
+    t.engine.last.resolve(result(status('trial')));
+    await settle();
+    expect(t.schedule.idle()).toBe(true);
+  });
+
+  it('treats a request that can’t be made as a failed run', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const t = setup({ request: () => Promise.reject(new Error('no profile')) });
+    t.schedule.start();
+    t.paint();
+    await settle();
+    expect(t.engine.runs).toEqual([]);
+    expect(t.schedule.idle()).toBe(true);
+    expect(t.time.due()).toContain(LICENCE_RETRY_MS);
+  });
+
+  it('stops on dispose: no more runs, an answer that comes is dropped, a waiting ask answers null', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    const asked = t.schedule.checkNow();
+    t.schedule.dispose();
+    expect(await asked).toBeNull();
+    t.engine.last.resolve(result(status('locked')));
+    await settle();
+    expect(t.schedule.view.value).toBeNull();
+    t.time.advance(10 * LICENCE_CHECK_MS);
+    await settle();
+    expect(t.engine.runs).toHaveLength(1);
+  });
+});
+
+describe('runningClock', () => {
+  function storage(initial: string | null) {
+    const kept = new Map<string, string>();
+    if (initial !== null) kept.set(LICENCE_COUNTED_KEY, initial);
+    return { kept, getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
+  }
+
+  it('counts on from the kept count, and keeps whole milliseconds', () => {
+    let perf = 500;
+    const s = storage('10000');
+    const clock = runningClock(s, () => perf);
+    expect(clock.counted()).toBe(10_000);
+    perf = 2_500.7;
+    expect(clock.counted()).toBe(12_000.7);
+    clock.keep();
+    expect(s.kept.get(LICENCE_COUNTED_KEY)).toBe('12000');
+  });
+
+  it('starts from 0 without a kept count, or with one that isn’t a count', () => {
+    for (const bad of [null, '', 'x', '-5', 'Infinity', 'NaN']) {
+      expect(runningClock(storage(bad), () => 7).counted(), String(bad)).toBe(0);
+    }
+  });
+
+  it('counts without storage, or with storage that throws', () => {
+    let perf = 0;
+    const none = runningClock(null, () => perf);
+    perf = 50;
+    expect(none.counted()).toBe(50);
+    none.keep();
+    const broken = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    const clock = runningClock(broken, () => perf);
+    expect(clock.counted()).toBe(0);
+    expect(() => clock.keep()).not.toThrow();
+  });
+});

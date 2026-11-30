@@ -11,6 +11,7 @@ import { createBackupStart } from './backup/backup-start';
 import { BackupStartApp } from './backup/BackupStartApp';
 import { lookupRequest } from './backup/lookup-request';
 import { createConfigSchedule } from './data/config-schedule';
+import { createLicenceSchedule } from './licence/licence-schedule';
 import type { DataEngine, SourceFacts } from './data/engine';
 import { readApiBase, readRestored, readScreen, restartUrl } from './data/params';
 import { createRefreshHold } from './data/refresh-hold';
@@ -218,6 +219,19 @@ const config = createConfigSchedule({
 });
 
 /**
+ * The licence (RELAY step 72a, ADR-016 §E): a licence worker once the live screen has painted and
+ * the config's cached copy is read, then every 12 h; `licence.view` is main's small state signal.
+ * The request is the backup's (the device ID only after "Allow"); the worker reads it only the
+ * first time it chooses the TV's licence key.
+ */
+const licence = createLicenceSchedule({
+  engine: { checkLicence: (request, onCached) => dataEngine().checkLicence(request, onCached) },
+  request: () => backupCall().then((call) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret })),
+  policy: computed(() => (config.last.value === null ? undefined : config.policy.value.licence)),
+  lifecycle: (listener) => platform.onLifecycle(listener),
+});
+
+/**
  * The config's rules inside the app (RELAY step 30c2b): `block-new-sources` refuses onboarding's
  * new source, `disable-playback` every play (and stops one playing); stronger rules do as well.
  */
@@ -382,15 +396,15 @@ const alerts = createAlertHost({
  * the config's last answer and a refresh now (step 30c1); an alert through the host (step 62a); a
  * guide scan through the extras worker (step 62b), and its matches on live channels (step 68c); the
  * city list's search, which loads cities.js (step 69c1), and its picker on the live screen (69c2);
- * the player's mute (step 69d).
+ * the player's mute (step 69d); the licence's state and a run now (step 72a).
  */
 let cityPicker: CityPickerHost | null = null;
 const showFocus = installTestHook(
   window,
   config,
   {
-    // Telemetry's worker writes the database in the background too (step 33b1).
-    idle: () => !lookingUp && backup.idle() && telemetry.idle(),
+    // Telemetry's worker writes the database in the background too (step 33b1), and the licence's (step 72a).
+    idle: () => !lookingUp && backup.idle() && telemetry.idle() && licence.idle(),
     uploadNow: () => backup.uploadNow(),
   },
   telemetry,
@@ -409,6 +423,8 @@ const showFocus = installTestHook(
       return player.muteKind;
     },
   },
+  // The licence's state and a run now (step 72a).
+  licence,
 );
 
 /**
@@ -1098,6 +1114,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   startRefreshes(live, guide, [movies, series], search, home, readFacts, restored ? 0 : undefined);
   backup.start();
   telemetry.start();
+  // The licence's first run once this screen has painted (step 72a); not stopped by the gate.
+  licence.start();
   if (toSources) settings.use((file) => file.settings.openSources());
   else if (toGuides) settings.use((file) => file.settings.openGuides());
   // Under the gate's `disable-app` or update (step 30c2a): the player closes, the refreshes and the backup's uploads stop, until it lifts.

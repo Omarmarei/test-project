@@ -7,5 +7,13 @@
     "hashes": []
   },
   "flags": {},
-  "tunables": {}
+  "tunables": {},
+  "licence": {
+    "rules": [],
+    "trialDays": 42,
+    "graceDays": 7,
+    "tokenKeys": [
+      "c_8rcVjpCzxLV6y0PHmZI1R60164-8En0aNTuXXuiV4"
+    ]
+  }
 }

@@ -65,20 +65,18 @@ import {
   BACKUP_CODE_BYTES,
   backupCodeText,
   backupKeys,
-  backupSalt,
   deriveBackupMaster,
-  fromBase64Url,
   openBackup,
   randomBytes,
   readBackupCode,
   sealBackup,
-  sha256,
   toBase64Url,
-  utf8,
 } from '@lablo/crypto';
 import { BACKUP_CT_MAX_BYTES } from '@lablo/protocol/backup-limits';
 import type { BackupAnswer } from './backup-api';
 import { BackupApi, readEnvelope } from './backup-api';
+import type { BackupSource, MasterRecord } from './backup-master';
+import { BACKUP_MASTER_KEY, readMasterRecord, secretCheck } from './backup-master';
 import { backupPlain, profileHash, readBackupPlain } from './backup-plain';
 import { backupDoc } from './logins';
 import type { ByteTransport } from './bytes';
@@ -90,10 +88,12 @@ import { STORE } from './schema';
 import type { Clock } from './throttle';
 import { REAL_CLOCK } from './throttle';
 
+// The master's record moved to backup-master.ts in step 72a (the licence worker reads it too).
+export type { BackupSource, MasterRecord } from './backup-master';
+export { BACKUP_MASTER_KEY, readMasterRecord, secretCheck } from './backup-master';
+
 /** `kv`'s key for the backup code (26 characters). */
 export const BACKUP_CODE_KEY = 'backup.code';
-/** `kv`'s key for the cached master (`MasterRecord`). */
-export const BACKUP_MASTER_KEY = 'backup.master';
 /** `kv`'s key for what was sent last (`SentRecord`, step 32c1). */
 export const BACKUP_SENT_KEY = 'backup.sent';
 /** `kv`'s key for "the backup is off" (`true`; step 32d2a). No key: on, as onboarding says. */
@@ -108,8 +108,6 @@ export const RESTORE_CLEARS: readonly string[] = [STORE.sources, STORE.chunks, S
 /** secretbox's tag, which the ciphertext adds to the plaintext. */
 const TAG_BYTES = 16;
 
-/** Where the master comes from: the TV's device ID, or the backup code. */
-export type BackupSource = 'device' | 'code';
 
 export interface BackupPrepareRequest {
   /** The build's platform (`tizen`, `webos` or `browser`): part of the scrypt salt. */
@@ -199,15 +197,6 @@ export interface BackupEvents extends Record<string, unknown> {
   progress: number;
 }
 
-/** What `kv` keeps of the master. */
-export interface MasterRecord {
-  source: BackupSource;
-  /** `secretCheck` of the secret it came from. */
-  check: string;
-  /** 32 bytes, base64url. */
-  master: string;
-}
-
 /** A copy under a lookup ID this TV no longer writes, to delete with its own token. */
 export interface OldCopy {
   lookupId: string;
@@ -241,23 +230,6 @@ export interface BackupServiceOptions {
   transport?: ByteTransport;
   /** The clock for the requests' time limit and the restored profile's save time (default the real one). */
   clock?: Clock;
-}
-
-/**
- * Which secret a master came from: b64url(SHA-256(UTF-8(salt + "|" + secret))). It tells a kept
- * master from another secret's without scrypt; anyone who can read it can read the master too.
- */
-export function secretCheck(platform: string, appId: string, secret: string): string {
-  return toBase64Url(sha256(utf8(backupSalt(platform, appId) + '|' + secret)));
-}
-
-/** The kept master if `record` is one for `check`, else `null`. */
-export function readMasterRecord(record: unknown, check: string): Uint8Array | null {
-  if (typeof record !== 'object' || record === null) return null;
-  const { source, check: kept, master } = record as Partial<MasterRecord>;
-  if ((source !== 'device' && source !== 'code') || kept !== check || typeof master !== 'string') return null;
-  const bytes = fromBase64Url(master);
-  return bytes !== null && bytes.length === 32 ? bytes : null;
 }
 
 const isOldCopy = (copy: unknown): copy is OldCopy =>

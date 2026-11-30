@@ -1,0 +1,151 @@
+// The licence worker as the TV runs it (RELAY step 72a): `packages/data/src/licence.worker.ts`
+// bundled by the TV pipeline (Rollup IIFE, Babel chrome 68, core-js, the ES2019 gate), checked
+// against the worker budget, then started in fresh realms that stand in for Chromium 68 workers
+// (none of the newer APIs Chromium 68 lacks, no `globalThis`, no code generation). IndexedDB is
+// fake-indexeddb, shared by the runs as a TV's database is; the realm's `fetch` answers tokens the
+// dev licence key signed, as a dev server does. After "Allow", the real scrypt derives the shared
+// backup vector's master, so the `tvId` sent is the licence vector's.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import vm from 'node:vm';
+import { licenceKeys, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
+import type { LicenceResult, LicenceRunRequest, RpcPort } from '@lablo/data';
+import { createLicenceClient, getValue, LICENCE_MASTER_KEY, openDatabase, STORE } from '@lablo/data';
+import { LICENCE_DEV_SEED_LABEL, licenceCheckRequestSchema } from '@lablo/protocol/licence';
+import { describe, expect, it } from 'vitest';
+import { freshFactory } from '../packages/data/src/test-support';
+import { checkBudget, formatBudget } from '../tools/build/src/budgets';
+import { bundleIife } from '../tools/build/src/bundle';
+import { CHROMIUM_68_MISSING, pipe } from './realm-support';
+
+const DAY = 86_400_000;
+const DEV = signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL)));
+const VECTORS = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'packages', 'crypto', 'test', 'vectors.json'), 'utf8')) as {
+  backup: { deviceSecret: string; platform: string; appId: string; master: string }[];
+  licence: { master: string; tvId: string; tvIdHash: string }[];
+};
+const BACKUP = VECTORS.backup[0]!;
+const LICENCE = VECTORS.licence.find((v) => v.master === BACKUP.master)!;
+
+interface Post {
+  url: string;
+  method: string | undefined;
+  headers: Record<string, string>;
+  body: string;
+}
+
+/** A `fetch` for the realm that records each post and answers a trial token for the TV it names. */
+function devServer(posts: Post[], now: number) {
+  return (url: string, init: { method?: string; headers?: Record<string, string>; body?: string; credentials?: string }): Promise<Response> => {
+    expect(init.credentials).toBe('omit');
+    posts.push({ url, method: init.method, headers: init.headers ?? {}, body: init.body ?? '' });
+    const { tvId } = JSON.parse(init.body ?? '{}') as { tvId: string };
+    const tvIdHash = toBase64Url(sha256(Uint8Array.from(Buffer.from(tvId, 'base64url'))));
+    const doc = JSON.stringify({ v: 1, tvIdHash, state: 'trial', seats: 0, serverNow: now, expiresAt: now + 7 * DAY, trialEnds: now + 42 * DAY });
+    return Promise.resolve(new Response(JSON.stringify(signLicenceToken(doc, DEV.secretKey)), { status: 200 }));
+  };
+}
+
+/** Starts `code` in a fresh Chromium 68 stand-in realm. */
+function startWorker(code: string, factory: IDBFactory, fetch: ReturnType<typeof devServer>, now: number): RpcPort {
+  const [workerPort, uiPort] = pipe();
+  const realm = vm.createContext(
+    {
+      fetch,
+      TextEncoder,
+      TextDecoder,
+      postMessage: workerPort.postMessage,
+      addEventListener: workerPort.addEventListener,
+      removeEventListener: workerPort.removeEventListener,
+      indexedDB: factory,
+      IDBKeyRange,
+      setTimeout,
+      clearTimeout,
+      // The TV's clock, as the worker reads it.
+      Date: class extends Date {
+        static override now(): number {
+          return now;
+        }
+      },
+      crypto: { getRandomValues: (array: Uint8Array): Uint8Array => array.fill(7) },
+    },
+    { codeGeneration: { strings: false, wasm: false } },
+  );
+  vm.runInContext('var self = this;', realm);
+  vm.runInContext(CHROMIUM_68_MISSING, realm);
+  expect(vm.runInContext('typeof globalThis + " " + typeof Object.fromEntries', realm)).toBe('undefined undefined');
+  expect(() => vm.runInContext('new Function("return 1")', realm)).toThrow(/Code generation from strings disallowed/);
+  vm.runInContext(code, realm);
+  return uiPort;
+}
+
+const NOW = 1_800_000_000_000;
+const REQUEST: LicenceRunRequest = {
+  base: 'http://api.test:8091',
+  platform: 'webos',
+  appVersion: '1.1.0',
+  appId: BACKUP.appId,
+  secret: null,
+  policy: { lockFrom: 0, trialDays: 42, graceDays: 7, tokenKeys: [toBase64Url(DEV.publicKey)] },
+  counted: 0,
+};
+
+/** The worker as the TV build bundles it (once for the file). */
+let bundled: Promise<string> | null = null;
+function workerCode(): Promise<string> {
+  bundled ??= bundleIife({ input: join(import.meta.dirname, '..', 'packages', 'data', 'src', 'licence.worker.ts'), platform: 'webos', label: 'licence.worker.js' }).then((b) => b.code);
+  return bundled;
+}
+
+/** One run in a fresh worker: the `cached` events and the answer. */
+async function run(code: string, factory: IDBFactory, posts: Post[], request: LicenceRunRequest): Promise<{ cached: LicenceResult[]; result: LicenceResult }> {
+  const client = createLicenceClient(startWorker(code, factory, devServer(posts, NOW), NOW));
+  const cached: LicenceResult[] = [];
+  client.on('cached', (r) => cached.push(r));
+  const result = await client.call('run', request);
+  client.close();
+  return { cached, result };
+}
+
+describe('the bundled licence worker', () => {
+  it('builds to gated Chromium 68 code within the worker budget, and after "Not now" checks with a seed of its own', async () => {
+    const code = await workerCode();
+    const budget = checkBudget('licence.worker.js', 'worker', code);
+    console.log(formatBudget(budget));
+    expect(budget.ok).toBe(true);
+    // Only the licence's schemas: not the config's, the telemetry's or the backup's.
+    expect(code).not.toContain('blocklist');
+    expect(code).not.toContain('telemetry');
+
+    const tv = freshFactory();
+    const posts: Post[] = [];
+    const first = await run(code, tv, posts, REQUEST);
+    const trial = { state: 'trial', ends: NOW + 42 * DAY, reason: null, seats: 0, now: NOW, changesAt: NOW + 14 * DAY };
+    expect(first.cached).toEqual([{ status: { ...trial, changesAt: NOW + 42 * DAY }, token: 'none', failure: null }]);
+    expect(first.result).toEqual({ status: trial, token: 'fresh', failure: null });
+    // The seed is the realm's random bytes (all 7s here): kept, and its tvId sent.
+    const seedKeys = licenceKeys(new Uint8Array(32).fill(7));
+    expect(posts).toHaveLength(1);
+    expect([posts[0]!.url, posts[0]!.method, posts[0]!.headers]).toEqual(['http://api.test:8091/v1/licence/check', 'POST', { 'content-type': 'application/json' }]);
+    expect(posts[0]!.body).toBe(`{"tvId":"${seedKeys.tvId}","secret":"${seedKeys.secret}","platform":"webos","appVersion":"1.1.0"}`);
+    expect(licenceCheckRequestSchema.safeParse(JSON.parse(posts[0]!.body)).success).toBe(true);
+
+    // A later worker reads the kept token first.
+    const second = await run(code, tv, posts, REQUEST);
+    expect(second.cached).toEqual([{ status: trial, token: 'cached', failure: null }]);
+    expect(posts[1]!.body).toBe(posts[0]!.body);
+  }, 120_000);
+
+  it('after "Allow" derives the device ID’s master with scrypt: the tvId is the shared licence vector’s', async () => {
+    const code = await workerCode();
+    const tv = freshFactory();
+    const posts: Post[] = [];
+    const { result } = await run(code, tv, posts, { ...REQUEST, platform: BACKUP.platform as 'webos', secret: BACKUP.deviceSecret });
+    expect(result.token).toBe('fresh');
+    expect((JSON.parse(posts[0]!.body) as { tvId: string }).tvId).toBe(LICENCE.tvId);
+    expect(posts[0]!.body).not.toContain(BACKUP.deviceSecret);
+    const db = await openDatabase(tv);
+    expect(await getValue(db, STORE.kv, LICENCE_MASTER_KEY)).toEqual({ source: 'device', master: toBase64Url(Uint8Array.from(Buffer.from(BACKUP.master, 'hex'))) });
+    db.close();
+  }, 120_000);
+});

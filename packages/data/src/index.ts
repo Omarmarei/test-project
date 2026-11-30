@@ -245,7 +245,7 @@ export { PanelAnswers } from './panel-answers';
 export type { EpgIngestOptions, EpgOutcome, EpgProgress, EpgRefreshJob, EpgRefreshResult, EpgResult, EpgSwap, EpgWanted } from './epg-ingest';
 export { EPG_INGEST_VERSION, EPG_WRITE_BATCH, readEpgWanted, runEpgIngest, runEpgRefresh } from './epg-ingest';
 
-export type { ConfigPlatform, ConfigPolicy, PolicyInput, PolicyRule } from './config-policy';
+export type { ConfigPlatform, ConfigPolicy, PolicyInput, PolicyLicence, PolicyRule } from './config-policy';
 export { KILL_STRENGTH, compareVersions, configPolicy, noPolicy, policyStops, ruleMatches, versionParts } from './config-policy';
 
 export { Blocklist, asciiHost, cachedBlocklist, punycode, urlHost } from './blocklist';
@@ -293,6 +293,21 @@ export { BACKUP_ANSWER_MAX_BYTES, BACKUP_TIMEOUT_MS, BackupApi, envelopeBody, re
 export type { BackupStandIn, StandInRequest } from './backup-stand-in';
 export { backupStandIn } from './backup-stand-in';
 
+// The licence (RELAY step 72a, ADR-016 §E): the licence worker's service and its state.
+export type { LicenceEvents, LicenceFailure, LicenceMasterRecord, LicenceResult, LicenceRunRequest, LicenceServiceOptions, LicenceSource, LicenceTokenSource } from './licence-service';
+export {
+  LICENCE_ANSWER_MAX_BYTES,
+  LICENCE_CLOCK_KEY,
+  LICENCE_FIRST_KEY,
+  LICENCE_MASTER_KEY,
+  LICENCE_TIMEOUT_MS,
+  LICENCE_TOKEN_KEY,
+  LicenceService,
+  licenceHandlers,
+} from './licence-service';
+export type { LicenceClock, LicenceLockReason, LicenceStatus, LicenceStatusInput, LicenceViewState } from './licence-state';
+export { advanceClock, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
+
 // Telemetry (RELAY step 33b1): the telemetry worker's service.
 export type { DiagParts, DiagSendRequest, DiagSendResult, TelemetrySendRequest, TelemetrySendResult, TelemetryServiceOptions } from './telemetry-service';
 export {
@@ -320,5 +335,5 @@ export { IngestService } from './ingest-service';
 export type { EpgEvents, EpgRunRequest, EpgServiceOptions } from './epg-service';
 export { EpgService } from './epg-service';
 
-export type { BackupClient, BackupHandlers, ConfigClient, ConfigHandlers, DataClient, EpgClient, EpgHandlers, ExtrasClient, ExtrasHandlers, IngestClient, IngestHandlers, PairClient, PairHandlers, QueryHandlers, TelemetryClient, TelemetryHandlers } from './client';
-export { createBackupClient, createConfigClient, createDataClient, createEpgClient, createExtrasClient, createIngestClient, createPairClient, createTelemetryClient } from './client';
+export type { BackupClient, BackupHandlers, ConfigClient, ConfigHandlers, DataClient, EpgClient, EpgHandlers, ExtrasClient, ExtrasHandlers, IngestClient, IngestHandlers, LicenceClient, LicenceHandlers, PairClient, PairHandlers, QueryHandlers, TelemetryClient, TelemetryHandlers } from './client';
+export { createBackupClient, createConfigClient, createDataClient, createEpgClient, createExtrasClient, createIngestClient, createLicenceClient, createPairClient, createTelemetryClient } from './client';

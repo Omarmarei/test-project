@@ -13,7 +13,8 @@
     "./legal": "./src/legal.ts",
     "./scrub": "./src/scrub.ts",
     "./telemetry-buckets": "./src/telemetry-buckets.ts",
-    "./rules": "./src/rules.ts"
+    "./rules": "./src/rules.ts",
+    "./licence": "./src/licence.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

@@ -1,0 +1,128 @@
+/**
+ * The licence's state on the TV (ADR-016 §E, RELAY step 72a): pure, from the cached token, the
+ * config's policy for this TV and the TV's trusted clock. The licence worker works it out at each
+ * run and posts it to main, which shows it (72b's countdown, 72c's lock).
+ *
+ * - **No licence policy** (no config yet, or a config with no `licence` block): `exempt`. Without
+ *   the config's `tokenKeys` no token can be verified, and no rule locks.
+ * - **A token** (verified, this TV's) decides until its `expiresAt` plus `graceDays`: a trial past
+ *   its end and a pass past its `until` are `locked` (`over`); `locked` and `exempt` are the
+ *   server's. Past that hold, the TV's own rule decides: `locked` (`unchecked`) where it locks,
+ *   else `exempt`.
+ * - **No token yet:** the TV's own rule. Where it locks, the trial counts from the TV's own first
+ *   start (or a later lock-on day), then `locked` (`unchecked`).
+ * - **`changesAt`** is when the state changes by itself (a trial's or a pass's end, the token's
+ *   hold), so the app runs the worker again then.
+ *
+ * **The clock:** the later of the TV's clock and a floor that never takes the TV's own clock: the
+ * largest `serverNow` seen, plus the app's running time counted since (main counts it). A clock
+ * set back never goes before the floor, and a clock set wrong forward doesn't stay.
+ *
+ * TV code (a worker bundle): no `split`, array destructuring or object spread.
+ */
+import type { LicenceTokenDoc } from '@lablo/protocol/licence';
+import { RULE_DAY_MS, trialEndsAt } from '@lablo/protocol/rules';
+import type { PolicyLicence } from './config-policy';
+
+/** What the app shows: the trial, a licence, the lock, or no lock for this TV. */
+export type LicenceViewState = 'trial' | 'licensed' | 'locked' | 'exempt';
+
+/** Why a TV is locked: the trial or the pass is over (or the server says so), or no check answered for too long. */
+export type LicenceLockReason = 'over' | 'unchecked';
+
+export interface LicenceStatus {
+  state: LicenceViewState;
+  /** A trial's end, or a pass's (`null` for lifetime and the other states). */
+  ends: number | null;
+  /** Why `locked`; `null` otherwise. */
+  reason: LicenceLockReason | null;
+  /** The TVs in the household, from the token (0 without one). */
+  seats: number;
+  /** The trusted time the state is for. */
+  now: number;
+  /** When the state changes by itself (trusted time), `null` when only a check changes it. */
+  changesAt: number | null;
+}
+
+export interface LicenceStatusInput {
+  policy: PolicyLicence | null;
+  /** The cached or fresh token, verified against the policy's keys and this TV's `tvIdHash`. */
+  token: LicenceTokenDoc | null;
+  /** The TV's first start (the trusted time of the licence worker's first run). */
+  first: number;
+  /** The trusted time. */
+  now: number;
+}
+
+/** What `kv` keeps of the clock: the floor, and main's running-time count when it was set. */
+export interface LicenceClock {
+  floor: number;
+  counted: number;
+}
+
+function status(state: LicenceViewState, ends: number | null, reason: LicenceLockReason | null, seats: number, now: number, changesAt: number | null): LicenceStatus {
+  return { state, ends, reason, seats, now, changesAt };
+}
+
+/** The earlier of `a` and `b` (`b` may be `null`: none). */
+function earlier(a: number, b: number | null): number {
+  return b !== null && b < a ? b : a;
+}
+
+/** The state from a token that still holds (`now` before `holds`). */
+function fromToken(token: LicenceTokenDoc, now: number, holds: number): LicenceStatus {
+  const seats = token.seats;
+  if (token.state === 'trial') {
+    if (now >= token.trialEnds) return status('locked', null, 'over', seats, now, holds);
+    return status('trial', token.trialEnds, null, seats, now, earlier(holds, token.trialEnds));
+  }
+  if (token.state === 'licensed') {
+    const licence = token.licence;
+    if (licence.kind === 'lifetime') return status('licensed', null, null, seats, now, holds);
+    if (now >= licence.until) return status('locked', null, 'over', seats, now, holds);
+    return status('licensed', licence.until, null, seats, now, earlier(holds, licence.until));
+  }
+  if (token.state === 'locked') return status('locked', null, 'over', seats, now, holds);
+  return status('exempt', null, null, seats, now, holds);
+}
+
+/** The licence's state for the app; see the module's comment. */
+export function licenceStatus(input: LicenceStatusInput): LicenceStatus {
+  const { policy, token, now } = input;
+  if (policy === null) return status('exempt', null, null, 0, now, null);
+  if (token !== null) {
+    const holds = token.expiresAt + policy.graceDays * RULE_DAY_MS;
+    if (now < holds) return fromToken(token, now, holds);
+    if (policy.lockFrom === null) return status('exempt', null, null, token.seats, now, null);
+    return status('locked', null, 'unchecked', token.seats, now, null);
+  }
+  if (policy.lockFrom === null) return status('exempt', null, null, 0, now, null);
+  const ends = trialEndsAt(input.first, policy.lockFrom, policy.trialDays);
+  if (now >= ends) return status('locked', null, 'unchecked', 0, now, null);
+  return status('trial', ends, null, 0, now, ends);
+}
+
+/**
+ * The clock after a run: the floor grows by the running time `counted` since the kept clock (none
+ * when the count went back: a wiped count starts again from there), then takes a fresh token's
+ * `serverNow` when that is later.
+ */
+export function advanceClock(kept: LicenceClock | null, counted: number, serverNow: number | null): LicenceClock {
+  let floor = kept === null ? 0 : kept.floor + (counted > kept.counted ? counted - kept.counted : 0);
+  if (serverNow !== null && serverNow > floor) floor = serverNow;
+  return { floor, counted };
+}
+
+/** The trusted time: the later of the TV's clock and the floor. */
+export function trustedNow(clock: LicenceClock | null, tvNow: number): number {
+  return clock !== null && clock.floor > tvNow ? clock.floor : tvNow;
+}
+
+const isCount = (value: unknown): value is number => typeof value === 'number' && isFinite(value) && value >= 0;
+
+/** A kept clock as read from `kv`, or `null` when it isn't one. */
+export function readLicenceClock(record: unknown): LicenceClock | null {
+  if (typeof record !== 'object' || record === null) return null;
+  const { floor, counted } = record as Partial<LicenceClock>;
+  return isCount(floor) && isCount(counted) ? { floor, counted } : null;
+}

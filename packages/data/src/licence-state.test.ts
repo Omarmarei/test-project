@@ -1,0 +1,131 @@
+import type { LicenceTokenDoc } from '@lablo/protocol/licence';
+import { describe, expect, it } from 'vitest';
+import type { PolicyLicence } from './config-policy';
+import type { LicenceStatus } from './licence-state';
+import { advanceClock, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
+
+// RELAY step 72a (ADR-016 §E): the licence's state on the TV, and its clock.
+
+const DAY = 86_400_000;
+const HASH = 'H'.repeat(42) + 'A';
+const ON: PolicyLicence = { lockFrom: 0, trialDays: 42, graceDays: 7, tokenKeys: ['k'] };
+const OFF: PolicyLicence = { ...ON, lockFrom: null };
+/** The TV's first start: day 10. */
+const FIRST = 10 * DAY;
+
+const base = { v: 1 as const, tvIdHash: HASH, seats: 2, serverNow: 20 * DAY, expiresAt: 27 * DAY };
+const trial = (trialEnds: number): LicenceTokenDoc => ({ ...base, state: 'trial', trialEnds });
+const pass = (until: number): LicenceTokenDoc => ({ ...base, state: 'licensed', licence: { kind: 'pass', until } });
+const lifetime: LicenceTokenDoc = { ...base, state: 'licensed', licence: { kind: 'lifetime' } };
+const locked: LicenceTokenDoc = { ...base, state: 'locked' };
+const exempt: LicenceTokenDoc = { ...base, state: 'exempt' };
+/** The token above holds until its expiry plus the 7 days' grace: day 34. */
+const HOLDS = 34 * DAY;
+
+const at = (now: number, token: LicenceTokenDoc | null, policy: PolicyLicence | null = ON, first = FIRST): LicenceStatus => licenceStatus({ policy, token, first, now });
+const view = (state: LicenceStatus['state'], ends: number | null, reason: LicenceStatus['reason'], seats: number, now: number, changesAt: number | null): LicenceStatus => ({ state, ends, reason, seats, now, changesAt });
+
+describe('licenceStatus', () => {
+  it('is exempt with no licence policy (no config, or none in it), whatever the token says', () => {
+    expect(at(21 * DAY, null, null)).toEqual(view('exempt', null, null, 0, 21 * DAY, null));
+    expect(at(21 * DAY, locked, null)).toEqual(view('exempt', null, null, 0, 21 * DAY, null));
+  });
+
+  describe('before the first token: the TV counts the trial from its own first start', () => {
+    it('is exempt where no rule locks this TV', () => {
+      expect(at(500 * DAY, null, OFF)).toEqual(view('exempt', null, null, 0, 500 * DAY, null));
+    });
+
+    it('is a trial of trialDays from the first start, changing at its end', () => {
+      expect(at(11 * DAY, null)).toEqual(view('trial', 52 * DAY, null, 0, 11 * DAY, 52 * DAY));
+      expect(at(52 * DAY - 1, null)).toEqual(view('trial', 52 * DAY, null, 0, 52 * DAY - 1, 52 * DAY));
+    });
+
+    it('counts from a late lock-on day instead of an earlier first start', () => {
+      expect(at(31 * DAY, null, { ...ON, lockFrom: 30 * DAY })).toEqual(view('trial', 72 * DAY, null, 0, 31 * DAY, 72 * DAY));
+      // A one-day trial from a lock-on day after the first start ends a day after that day.
+      expect(at(31 * DAY, null, { ...ON, lockFrom: 30 * DAY, trialDays: 1 })).toEqual(view('locked', null, 'unchecked', 0, 31 * DAY, null));
+    });
+
+    it("is locked (it couldn't check) from the trial's end", () => {
+      expect(at(52 * DAY, null)).toEqual(view('locked', null, 'unchecked', 0, 52 * DAY, null));
+      expect(at(900 * DAY, null)).toEqual(view('locked', null, 'unchecked', 0, 900 * DAY, null));
+    });
+  });
+
+  describe("a token decides until its expiry and the grace's days", () => {
+    it('a trial: its end, and the change at the earlier of its end and the hold', () => {
+      expect(at(21 * DAY, trial(50 * DAY))).toEqual(view('trial', 50 * DAY, null, 2, 21 * DAY, HOLDS));
+      expect(at(21 * DAY, trial(31 * DAY))).toEqual(view('trial', 31 * DAY, null, 2, 21 * DAY, 31 * DAY));
+    });
+
+    it("a trial past its end is locked (it's over), until the hold ends", () => {
+      expect(at(31 * DAY, trial(31 * DAY))).toEqual(view('locked', null, 'over', 2, 31 * DAY, HOLDS));
+      expect(at(31 * DAY - 1, trial(31 * DAY))).toEqual(view('trial', 31 * DAY, null, 2, 31 * DAY - 1, 31 * DAY));
+    });
+
+    it('lifetime: licensed with no end, changing when the hold ends', () => {
+      expect(at(21 * DAY, lifetime)).toEqual(view('licensed', null, null, 2, 21 * DAY, HOLDS));
+    });
+
+    it('a pass: licensed until its end, then locked', () => {
+      expect(at(21 * DAY, pass(33 * DAY))).toEqual(view('licensed', 33 * DAY, null, 2, 21 * DAY, 33 * DAY));
+      expect(at(21 * DAY, pass(400 * DAY))).toEqual(view('licensed', 400 * DAY, null, 2, 21 * DAY, HOLDS));
+      expect(at(33 * DAY, pass(33 * DAY))).toEqual(view('locked', null, 'over', 2, 33 * DAY, HOLDS));
+    });
+
+    it("locked and exempt as the server said, with the token's seats", () => {
+      expect(at(21 * DAY, locked)).toEqual(view('locked', null, 'over', 2, 21 * DAY, HOLDS));
+      expect(at(21 * DAY, exempt)).toEqual(view('exempt', null, null, 2, 21 * DAY, HOLDS));
+      // The token wins over the TV's own rule while it holds (the server matched today's rule).
+      expect(at(21 * DAY, exempt, ON).state).toBe('exempt');
+      expect(at(21 * DAY, trial(50 * DAY), OFF).state).toBe('trial');
+    });
+
+    it("past the hold, the TV's own rule: locked (it couldn't check) where it locks, else exempt", () => {
+      for (const token of [trial(50 * DAY), lifetime, pass(400 * DAY), locked, exempt]) {
+        expect(at(HOLDS, token), token.state).toEqual(view('locked', null, 'unchecked', 2, HOLDS, null));
+        expect(at(HOLDS - 1, token).reason, token.state).not.toBe('unchecked');
+        expect(at(HOLDS, token, OFF), token.state).toEqual(view('exempt', null, null, 2, HOLDS, null));
+      }
+    });
+
+    it('with no grace, the hold ends at the expiry', () => {
+      const noGrace = { ...ON, graceDays: 0 };
+      expect(at(27 * DAY, lifetime, noGrace)).toEqual(view('locked', null, 'unchecked', 2, 27 * DAY, null));
+      expect(at(27 * DAY - 1, lifetime, noGrace)).toEqual(view('licensed', null, null, 2, 27 * DAY - 1, 27 * DAY));
+    });
+  });
+});
+
+describe('the clock', () => {
+  it('starts with no floor and the count it is given', () => {
+    expect(advanceClock(null, 5_000, null)).toEqual({ floor: 0, counted: 5_000 });
+  });
+
+  it('grows by the running time counted since, and by none when the count went back', () => {
+    expect(advanceClock({ floor: 100, counted: 1_000 }, 1_500, null)).toEqual({ floor: 600, counted: 1_500 });
+    expect(advanceClock({ floor: 100, counted: 1_000 }, 1_000, null)).toEqual({ floor: 100, counted: 1_000 });
+    // A wiped count starts again from where it is.
+    expect(advanceClock({ floor: 100, counted: 1_000 }, 400, null)).toEqual({ floor: 100, counted: 400 });
+  });
+
+  it("takes a fresh token's serverNow when it is later, never an earlier one", () => {
+    expect(advanceClock({ floor: 100, counted: 0 }, 50, 1_000)).toEqual({ floor: 1_000, counted: 50 });
+    expect(advanceClock({ floor: 5_000, counted: 0 }, 50, 1_000)).toEqual({ floor: 5_050, counted: 50 });
+    expect(advanceClock(null, 50, 1_000)).toEqual({ floor: 1_000, counted: 50 });
+  });
+
+  it("is the later of the TV's clock and the floor: a clock set back never goes before it", () => {
+    expect(trustedNow({ floor: 1_000, counted: 0 }, 900)).toBe(1_000);
+    expect(trustedNow({ floor: 1_000, counted: 0 }, 1_200)).toBe(1_200);
+    expect(trustedNow(null, 1_200)).toBe(1_200);
+  });
+
+  it('reads a kept clock, and nothing else', () => {
+    expect(readLicenceClock({ floor: 10, counted: 0 })).toEqual({ floor: 10, counted: 0 });
+    for (const bad of [undefined, null, 1, 'x', {}, { floor: 1 }, { counted: 1 }, { floor: -1, counted: 0 }, { floor: 1, counted: -1 }, { floor: NaN, counted: 0 }, { floor: 0, counted: Infinity }, { floor: '1', counted: 0 }]) {
+      expect(readLicenceClock(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
+});

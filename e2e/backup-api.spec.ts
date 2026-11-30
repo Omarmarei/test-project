@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { xtreamKey } from '@lablo/core';
-import { backupKeys, deriveBackupMaster, fromBase64Url, openBackup, tokenHash } from '@lablo/crypto';
+import { backupKeys, deriveBackupMaster, fromBase64Url, licenceKeys, openBackup, tokenHash } from '@lablo/crypto';
 import { readBackupPlain, readEnvelope } from '@lablo/data';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
@@ -263,7 +263,8 @@ for (const language of ['en', 'ar'] as const) {
     const device = `e2e-api-32d1-${language}`;
     await withFront(async (front) => {
       const query = `device=${device}&api=${encodeURIComponent(front.origin)}&locale=${SAYS[language].locale}`;
-      const keys = backupKeys(await deriveBackupMaster(device, BUILD.platform, BUILD.appId));
+      const master = await deriveBackupMaster(device, BUILD.platform, BUILD.appId);
+      const keys = backupKeys(master);
       // A first start: the real route has no backup for this TV, so onboarding.
       if (language === 'en') await addXtreamAndWatch(remote, { host, username: U, password: P }, query);
       else {
@@ -291,6 +292,21 @@ for (const language of ['en', 'ar'] as const) {
       const puts = front.received.filter((r) => r.method === 'PUT' && r.path === `/v1/backup/${keys.lookupId}`);
       expect(puts).toHaveLength(1);
       expect(puts[0]!.headers['x-write-token']).toBe(keys.writeToken);
+
+      // The licence (step 72a), against the real check route: after "Allow" the licence key is the
+      // device ID's master's, and the token the dev server signed verifies. No rule locks (the
+      // committed config's block), so the TV is exempt. Each check carries exactly the four fields.
+      expect(await page.evaluate(() => window.__LABLO_TEST__!.checkLicence())).toEqual({ state: 'exempt', ends: null, reason: null, seats: 0 });
+      const licence = licenceKeys(master);
+      const checks = front.received.filter((r) => r.method === 'POST' && r.path === '/v1/licence/check');
+      // The live screen's first runs (onboarding's end, the reload) and the one asked for.
+      expect(checks.length).toBeGreaterThanOrEqual(2);
+      for (const check of checks) {
+        const body = JSON.parse(check.body.toString('utf8')) as Record<string, unknown>;
+        expect(Object.keys(body)).toEqual(['tvId', 'secret', 'platform', 'appVersion']);
+        expect([body.tvId, body.secret, body.platform]).toEqual([licence.tvId, licence.secret, 'browser']);
+      }
+      expect(front.forwarded.filter((f) => f.path === '/v1/licence/check' && f.method === 'POST').map((f) => f.status)).toEqual(checks.map(() => 200));
 
       // The envelope, opened with keys derived here from the same device ID: the stored document, exactly.
       const envelope = readEnvelope(puts[0]!.body.toString('utf8'));
@@ -336,6 +352,8 @@ for (const language of ['en', 'ar'] as const) {
       }
       expect(leaks(blobBytes, needles), 'the blob').toEqual([]);
       expect(leaks(await everyRow(), needles), 'the rows').toEqual([]);
+      // The licence's rows (step 72a) keep hashes only: never the device ID, the TV's id or its secret.
+      expect(leaks(await everyRow(), [device, licence.tvId, licence.secret]), 'the licence in the rows').toEqual([]);
 
       // The wipe, then a start with no key pressed.
       await wipe(page);
