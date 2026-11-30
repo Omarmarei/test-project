@@ -1,8 +1,8 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { computed, signal } from '@preact/signals';
 import type { AsrSchool, CivilDay, HighLatitudeRule, Prayer, PrayerTimes } from '@lablo/core';
-import type { PrayerDoc } from '@lablo/data/client';
-import { PRAYER_ADJUST_MAX, PRAYER_METHOD_NAMES } from '@lablo/data/client';
+import type { AlertedPrayer, PrayerAlert, PrayerAlertKind, PrayerDoc } from '@lablo/data/client';
+import { PRAYER_ADJUST_MAX, PRAYER_ALERT_DEFAULT, PRAYER_ALERT_KINDS, PRAYER_ALERT_MINUTES, PRAYER_METHOD_NAMES } from '@lablo/data/client';
 import type { Navigator, Screen, ScreenSpec, ZoneSpec } from '@lablo/ui';
 import type { CityChoice } from '../cities/city-picker';
 import { civilDay, prayerDayTimes } from '../prayer/prayer-store';
@@ -24,8 +24,10 @@ import { SETTINGS_VISIBLE } from './settings-window';
  *   fajr … isha   today's times (sunrise among them); OK opens the prayer's page
  *
  * The value rows change as "Player"'s do (`nextValue`): OK goes round, LEFT and RIGHT step towards
- * the reading end and stop at the ends. A prayer's page has one row, "Move the time": whole minutes
- * from -`PRAYER_ADJUST_MAX` to +`PRAYER_ADJUST_MAX` (69e2 adds the alert's rows).
+ * the reading end and stop at the ends. A prayer's page has "Move the time": whole minutes from
+ * -`PRAYER_ADJUST_MAX` to +`PRAYER_ADJUST_MAX`; then (step 69e2a, not Sunrise) "Alert": Off, Notice,
+ * Pause, Mute; and "For" while a pause or a mute is chosen: its length (`PRAYER_ALERT_MINUTES`). The
+ * zone follows the rows. A new city keeps the alerts (the viewer's habit, not the mosque's).
  *
  * Every change goes to main's store whole (`PrayerHost.set`), which shows it at once. The times
  * are core's for the TV's local date (`civilDay`), read at each opening and each change; the rows
@@ -54,9 +56,22 @@ export const MOVE_CHOICES: readonly number[] = (() => {
   return out;
 })();
 
-/** A prayer's page's rows. */
-export type PrayerTimeRow = 'move';
-export const PRAYER_TIME_ROWS: readonly PrayerTimeRow[] = ['move'];
+/** A prayer's page's rows: its minutes, its alert (step 69e2a), the alert's length. */
+export type PrayerTimeRow = 'move' | 'alert' | 'for';
+
+/** "Alert"'s values: Off (no entry) first, then the alerts. */
+export type PrayerAlertChoice = 'off' | PrayerAlertKind;
+export const ALERT_CHOICES: readonly PrayerAlertChoice[] = ['off', ...PRAYER_ALERT_KINDS];
+
+const MOVE_ONLY: readonly PrayerTimeRow[] = ['move'];
+const WITH_ALERT: readonly PrayerTimeRow[] = ['move', 'alert'];
+const WITH_LENGTH: readonly PrayerTimeRow[] = ['move', 'alert', 'for'];
+
+/** Prayer `name`'s page's rows with `alert` set: Sunrise has no alert; "For" only for a pause or a mute. */
+export function prayerTimeRows(name: Prayer, alert: PrayerAlert | undefined): readonly PrayerTimeRow[] {
+  if (name === 'sunrise') return MOVE_ONLY;
+  return alert === undefined || alert.kind === 'notice' ? WITH_ALERT : WITH_LENGTH;
+}
 
 /** What main gives (step 69e1): its prayer store, and the city picker's host. */
 export interface PrayerHost {
@@ -88,6 +103,8 @@ export interface PrayerPage {
   readonly computed: ReadonlySignal<PrayerTimes | null>;
   /** The prayer whose page was opened last. */
   readonly prayer: ReadonlySignal<Prayer | null>;
+  /** That prayer's page's rows (step 69e2a). */
+  readonly timeRows: ReadonlySignal<readonly PrayerTimeRow[]>;
   /** Opens the page over the settings. */
   open(): void;
   /** Stops following the store. */
@@ -108,6 +125,21 @@ function moved(doc: PrayerDoc, name: Prayer, minutes: number): PrayerDoc {
   return out;
 }
 
+/** `doc` with prayer `name`'s alert `alert` (`null`: Off); no `alerts` once none is set. */
+function alerted(doc: PrayerDoc, name: AlertedPrayer, alert: PrayerAlert | null): PrayerDoc {
+  const alerts: Partial<Record<AlertedPrayer, PrayerAlert>> = { ...doc.alerts };
+  if (alert === null) delete alerts[name];
+  else alerts[name] = alert;
+  const out: PrayerDoc = { ...doc, alerts };
+  if (Object.keys(alerts).length === 0) delete out.alerts;
+  return out;
+}
+
+/** A pause or a mute of `minutes` (the default stored as none). */
+function lasting(kind: PrayerAlertKind, minutes: number): PrayerAlert {
+  return minutes === PRAYER_ALERT_DEFAULT ? { kind } : { kind, minutes };
+}
+
 export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
   const clock = host.clock ?? Date.now;
   const { settings } = host;
@@ -117,7 +149,13 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
   const rows = computed(() => (settings.value === null ? CITY_ONLY : PRAYER_ROWS));
   const times = computed(() => (settings.value === null ? null : prayerDayTimes(settings.value, day.value)));
   const computedTimes = computed(() => (settings.value === null ? null : prayerDayTimes(settings.value, day.value, false)));
+  const timeRows = computed(() => {
+    const name = prayer.value;
+    if (name === null) return MOVE_ONLY;
+    return prayerTimeRows(name, name === 'sunrise' ? undefined : settings.value?.alerts?.[name]);
+  });
   let unfollow: (() => void) | null = null;
+  let unfollowTime: (() => void) | null = null;
 
   const zone = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count, visible: SETTINGS_VISIBLE });
 
@@ -134,6 +172,7 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
       const next: PrayerDoc = { city: choice.city, method: choice.method };
       if (doc?.asr !== undefined) next.asr = doc.asr;
       if (doc?.highLatitude !== undefined) next.highLatitude = doc.highLatitude;
+      if (doc?.alerts !== undefined) next.alerts = doc.alerts;
       store(next);
     });
   };
@@ -174,21 +213,61 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
     if (next !== minutes) store(moved(doc, name, next));
   };
 
+  /** The open prayer's alert moved by `step` along Off, Notice, Pause, Mute; a pause's length goes to a mute, and back. */
+  const changeAlert = (step: 0 | 1 | -1): void => {
+    const doc = settings.peek();
+    const name = prayer.peek();
+    if (doc === null || name === null || name === 'sunrise') return;
+    const alert = doc.alerts?.[name];
+    const now: PrayerAlertChoice = alert?.kind ?? 'off';
+    const next = nextValue(ALERT_CHOICES, now, step);
+    if (next === now) return;
+    store(alerted(doc, name, next === 'off' ? null : next === 'notice' ? { kind: next } : lasting(next, alert?.minutes ?? PRAYER_ALERT_DEFAULT)));
+  };
+
+  /** The open prayer's pause or mute made `step` longer or shorter. */
+  const changeLength = (step: 0 | 1 | -1): void => {
+    const doc = settings.peek();
+    const name = prayer.peek();
+    if (doc === null || name === null || name === 'sunrise') return;
+    const alert = doc.alerts?.[name];
+    if (alert === undefined || alert.kind === 'notice') return;
+    const minutes = alert.minutes ?? PRAYER_ALERT_DEFAULT;
+    const next = nextValue(PRAYER_ALERT_MINUTES, minutes, step);
+    if (next !== minutes) store(alerted(doc, name, lasting(alert.kind, next)));
+  };
+
+  /** The prayer's page's row `index` moved by `step`. */
+  const changeTime = (index: number, step: 0 | 1 | -1): void => {
+    const row = timeRows.peek()[index];
+    if (row === 'move') move(step);
+    else if (row === 'alert') changeAlert(step);
+    else if (row === 'for') changeLength(step);
+  };
+
   /** RIGHT goes towards the reading end in English, LEFT in Arabic. */
   const stepOf = (intent: string, dir: string): 1 | -1 => ((intent === 'RIGHT') === (dir === 'ltr') ? 1 : -1);
 
   const openPrayer = (name: Prayer): void => {
     prayer.value = name;
-    nav.push({
+    const opened = nav.push({
       id: PRAYER_TIME_SCREEN,
-      zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: PRAYER_TIME_ROWS.length, visible: SETTINGS_VISIBLE }],
+      zones: [zone(timeRows.peek().length)],
       onIntent: (intent, focus) => {
+        if (intent === 'BACK') {
+          unfollowTime?.();
+          unfollowTime = null;
+          nav.pop();
+          return true;
+        }
         if (intent !== 'LEFT' && intent !== 'RIGHT') return false;
-        move(stepOf(intent, focus.dir));
+        changeTime(focus.index, stepOf(intent, focus.dir));
         return true;
       },
-      onSelect: () => move(0),
+      onSelect: (focus) => changeTime(focus.index, 0),
     });
+    // (`subscribe` calls at once: the count is the opening's already.) "For" comes and goes with the alert.
+    unfollowTime = timeRows.subscribe((list) => opened.update(zone(list.length)));
   };
 
   const close = (): void => {
@@ -227,6 +306,7 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
     times,
     computed: computedTimes,
     prayer,
+    timeRows,
     open(): void {
       day.value = civilDay(clock());
       const opened = nav.push({ ...spec, zones: [zone(rows.peek().length)] });
@@ -237,6 +317,8 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
     dispose(): void {
       unfollow?.();
       unfollow = null;
+      unfollowTime?.();
+      unfollowTime = null;
     },
   };
 }

@@ -1,10 +1,10 @@
 import type { AsrSchool, HighLatitudeRule, Prayer, PrayerMethod, PrayerTimes } from '@lablo/core';
-import type { PrayerDoc } from '@lablo/data/client';
+import type { PrayerAlert, PrayerDoc } from '@lablo/data/client';
+import { PRAYER_ALERT_DEFAULT } from '@lablo/data/client';
 import type { FocusBinding, ItemBinding, Screen } from '@lablo/ui';
 import { useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../i18n';
-import type { PrayerPage, PrayerPageRow } from './prayer-page';
-import { PRAYER_TIME_ROWS } from './prayer-page';
+import type { PrayerAlertChoice, PrayerPage, PrayerPageRow, PrayerTimeRow } from './prayer-page';
 import { settingsWindow } from './settings-window';
 
 /**
@@ -13,8 +13,9 @@ import { settingsWindow } from './settings-window';
  * no value): its name is the city's row as the picker showed it, in the page's language, so a long
  * one has the whole line. It takes the page's direction (a Latin name in an Arabic row still reads
  * from the right, its country to its left). The six times show today's time, rounded to the minute, in the TV's zone
- * (`i18n.time`); their line says how far the viewer moved it. A prayer's page says today's time and
- * the computed one above its "Move the time" row.
+ * (`i18n.time`); their line says how far the viewer moved it, and its alert (step 69e2a). A prayer's
+ * page says today's time and the computed one above its "Move the time" row, then "Alert" and, for a
+ * pause or a mute, "For" (not on Sunrise).
  */
 
 const METHOD_TEXT: Readonly<Record<PrayerMethod, MessageKey>> = {
@@ -37,6 +38,12 @@ export const PRAYER_TEXT: Readonly<Record<Prayer, MessageKey>> = {
   maghrib: 'prayer.maghrib',
   isha: 'prayer.isha',
 };
+
+const ALERT_TEXT: Readonly<Record<PrayerAlertChoice, MessageKey>> = { off: 'prayer.alert.off', notice: 'prayer.alert.notice', pause: 'prayer.alert.pause', mute: 'prayer.alert.mute' };
+const ALERT_HINT: Readonly<Record<PrayerAlertChoice, MessageKey>> = { off: 'prayer.alertHint.off', notice: 'prayer.alertHint.notice', pause: 'prayer.alertHint.pause', mute: 'prayer.alertHint.mute' };
+
+/** Between a prayer's move and its alert on its row's line (no word: the same in every language). */
+export const ALERT_JOIN = ' · ';
 
 /** A time the maths can't give (no word: the same in every language). */
 export const NO_TIME = '–';
@@ -63,6 +70,17 @@ function movedText(i18n: AppI18n, minutes: number): string {
   return minutes > 0 ? i18n.t('prayer.later', { n: minutes }) : i18n.t('prayer.earlier', { n: -minutes });
 }
 
+/** A pause's or a mute's length: "10 minutes". */
+function lengthText(i18n: AppI18n, alert: PrayerAlert): string {
+  return i18n.t('playerSettings.sleepFor', { n: alert.minutes ?? PRAYER_ALERT_DEFAULT });
+}
+
+/** A prayer's alert as its row's line ends: "Notice", "Pause 10 minutes". */
+function alertLine(i18n: AppI18n, alert: PrayerAlert): string {
+  const kind = i18n.t(ALERT_TEXT[alert.kind]);
+  return alert.kind === 'notice' ? kind : `${kind} ${lengthText(i18n, alert)}`;
+}
+
 /** A row's name, its value (`null`: the city's row, which has none) and its line. */
 export function prayerRowText(i18n: AppI18n, row: PrayerPageRow, doc: PrayerDoc | null, times: PrayerTimes | null): { name: string; value: string | null; hint: string } {
   const { t } = i18n;
@@ -74,7 +92,9 @@ export function prayerRowText(i18n: AppI18n, row: PrayerPageRow, doc: PrayerDoc 
   if (row === 'method') return { name: t('prayer.method'), value: t(METHOD_TEXT[doc.method]), hint: t('prayer.methodHint') };
   if (row === 'school') return { name: t('prayer.school'), value: t(SCHOOL_TEXT[doc.asr ?? 'shafii']), hint: t('prayer.schoolHint') };
   if (row === 'far') return { name: t('prayer.far'), value: t(FAR_TEXT[doc.highLatitude ?? 'middle']), hint: t('prayer.farHint') };
-  return { name: t(PRAYER_TEXT[row]), value: timeText(i18n, times === null ? null : times[row]), hint: movedText(i18n, doc.adjust?.[row] ?? 0) };
+  const moved = movedText(i18n, doc.adjust?.[row] ?? 0);
+  const alert = row === 'sunrise' ? undefined : doc.alerts?.[row];
+  return { name: t(PRAYER_TEXT[row]), value: timeText(i18n, times === null ? null : times[row]), hint: alert === undefined ? moved : `${moved}${ALERT_JOIN}${alertLine(i18n, alert)}` };
 }
 
 /** A row's value as stored (`data-value`): the method, `shafii` or `hanafi`, the rule, a prayer's minutes; the city's id. */
@@ -147,6 +167,29 @@ function moveValue(i18n: AppI18n, minutes: number): string {
   return minutes > 0 ? i18n.t('prayer.moveLater', { n: minutes }) : i18n.t('prayer.moveEarlier', { n: -minutes });
 }
 
+/** A prayer's page's row: its name, its value and its line (called, not a component, so VNode tests see it). */
+function timeRow(i18n: AppI18n, row: PrayerTimeRow, minutes: number, alert: PrayerAlert | undefined, binding: ItemBinding) {
+  const { t } = i18n;
+  const kind: PrayerAlertChoice = alert?.kind ?? 'off';
+  const text =
+    row === 'move'
+      ? { name: t('prayer.move'), value: moveValue(i18n, minutes), hint: t('prayer.moveHint'), raw: String(minutes) }
+      : row === 'alert'
+        ? { name: t('prayer.alert'), value: t(ALERT_TEXT[kind]), hint: t(ALERT_HINT[kind], { n: PRAYER_ALERT_DEFAULT }), raw: kind }
+        : { name: t('prayer.for'), value: alert === undefined ? '' : lengthText(i18n, alert), hint: t(kind === 'mute' ? 'prayer.forHint.mute' : 'prayer.forHint.pause'), raw: String(alert?.minutes ?? PRAYER_ALERT_DEFAULT) };
+  return (
+    <div key={row} class={rowClass('settings__row settings__switch', binding)} role="menuitem" data-testid={`prayer-${row}`} data-state={binding.state} data-value={text.raw} onMouseMove={binding.onHover} onClick={binding.onPress}>
+      <div class="settings__top">
+        <span class="settings__name">{text.name}</span>
+        <span class="settings__value" data-testid={`prayer-${row}-value`}>
+          {text.value}
+        </span>
+      </div>
+      <span class="settings__hint">{text.hint}</span>
+    </div>
+  );
+}
+
 /** A prayer's page as drawn, hook-free: today's time and the computed one, then its rows. */
 export function PrayerTimeView({ i18n, page, item }: { i18n: AppI18n; page: PrayerPage; item: (index: number) => ItemBinding }) {
   const { t } = i18n;
@@ -156,8 +199,9 @@ export function PrayerTimeView({ i18n, page, item }: { i18n: AppI18n; page: Pray
   const times = page.times.value;
   const computed = page.computed.value;
   const minutes = doc.adjust?.[name] ?? 0;
-  const binding = item(0);
-  const { height } = settingsWindow(0, PRAYER_TIME_ROWS.length);
+  const alert = name === 'sunrise' ? undefined : doc.alerts?.[name];
+  const rows = page.timeRows.value;
+  const { height } = settingsWindow(0, rows.length);
   return (
     <div class="settings__page" data-testid="prayer-time" data-prayer={name}>
       <header class="settings__header">
@@ -166,16 +210,8 @@ export function PrayerTimeView({ i18n, page, item }: { i18n: AppI18n; page: Pray
       <p class="guides__intro" data-testid="prayer-time-intro">
         {t('prayer.intro', { time: timeText(i18n, times === null ? null : times[name]), computed: timeText(i18n, computed === null ? null : computed[name]) })}
       </p>
-      <div class="settings__items" role="menu" data-count={PRAYER_TIME_ROWS.length} style={{ '--settings-row': `${height}px` }}>
-        <div class={rowClass('settings__row settings__switch', binding)} role="menuitem" data-testid="prayer-move" data-state={binding.state} data-value={String(minutes)} onMouseMove={binding.onHover} onClick={binding.onPress}>
-          <div class="settings__top">
-            <span class="settings__name">{t('prayer.move')}</span>
-            <span class="settings__value" data-testid="prayer-move-value">
-              {moveValue(i18n, minutes)}
-            </span>
-          </div>
-          <span class="settings__hint">{t('prayer.moveHint')}</span>
-        </div>
+      <div class="settings__items" role="menu" data-count={rows.length} style={{ '--settings-row': `${height}px` }}>
+        {rows.map((row, i) => timeRow(i18n, row, minutes, alert, item(i)))}
       </div>
     </div>
   );

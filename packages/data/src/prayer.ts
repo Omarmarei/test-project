@@ -12,6 +12,8 @@ import type { Prayer, PrayerMethod } from '@lablo/core';
  * - **The method** (one of core's eight), Hanafi's Asr (`asr`; absent: standard), the far-north
  *   rule (`highLatitude`; absent: `middle`), and minutes per prayer (`adjust`: whole minutes from
  *   -`PRAYER_ADJUST_MAX` to +`PRAYER_ADJUST_MAX`, no zero entries), "follow your local mosque".
+ * - **The alerts** (step 69e2a): per prayer but Sunrise, a notice, a pause or a mute, a pause's or
+ *   a mute's length (`PRAYER_ALERT_MINUTES`; absent: `PRAYER_ALERT_DEFAULT`); absent: Off.
  * - **Read with checks** (`prayerOf`): a city missing a part or with one out of range, or a method
  *   the app doesn't know, reads as no settings; an Asr, a rule or a minute it doesn't know reads
  *   as the default. What it gives is a copy with the defaults left out.
@@ -42,6 +44,19 @@ export interface PrayerCity {
 /** The far-north rules other than the default (`middle`). */
 export type StoredHighLatitude = 'seventh' | 'angle';
 
+/** The prayers that can alert (RELAY step 69e2a): Sunrise is no prayer. */
+export type AlertedPrayer = Exclude<Prayer, 'sunrise'>;
+
+/** What a prayer's alert does at its time: a card (`notice`), the playback paused, or its sound off (step 69e2b). */
+export type PrayerAlertKind = 'notice' | 'pause' | 'mute';
+
+/** A prayer's alert. */
+export interface PrayerAlert {
+  kind: PrayerAlertKind;
+  /** How long a pause or a mute lasts, one of `PRAYER_ALERT_MINUTES`; absent: `PRAYER_ALERT_DEFAULT` (a notice keeps none). */
+  minutes?: number;
+}
+
 /** The stored settings. */
 export interface PrayerDoc {
   city: PrayerCity;
@@ -52,7 +67,18 @@ export interface PrayerDoc {
   highLatitude?: StoredHighLatitude;
   /** Minutes per prayer on top of the method's, in the prayers' order; absent: none. */
   adjust?: Partial<Record<Prayer, number>>;
+  /** The alerts per prayer (step 69e2a), in the prayers' order; absent: none (Off). */
+  alerts?: Partial<Record<AlertedPrayer, PrayerAlert>>;
 }
+
+/** The prayers that can alert, in their order. */
+export const ALERTED_PRAYERS: readonly AlertedPrayer[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+/** The alerts, in the page's order after Off. */
+export const PRAYER_ALERT_KINDS: readonly PrayerAlertKind[] = ['notice', 'pause', 'mute'];
+/** The lengths a pause or a mute can have, in minutes. */
+export const PRAYER_ALERT_MINUTES: readonly number[] = [5, 10, 15, 20, 30];
+/** A pause's or a mute's length when none is stored, in minutes; a notice's card shows this long too. */
+export const PRAYER_ALERT_DEFAULT = 10;
 
 /** Core's eight methods (a test checks the list against `PRAYER_METHODS`). */
 export const PRAYER_METHOD_NAMES: readonly PrayerMethod[] = ['ummAlQura', 'mwl', 'isna', 'egypt', 'karachi', 'dubai', 'kuwait', 'qatar'];
@@ -112,6 +138,29 @@ function adjustOf(value: unknown): Partial<Record<Prayer, number>> | null {
   return any ? out : null;
 }
 
+/**
+ * The stored alerts, in the prayers' order (step 69e2a): a known kind at one of the five prayers; a
+ * pause's or a mute's length when it is one of the lengths other than the default; null when none is.
+ */
+function alertsOf(value: unknown): Partial<Record<AlertedPrayer, PrayerAlert>> | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const out: Partial<Record<AlertedPrayer, PrayerAlert>> = {};
+  let any = false;
+  for (let i = 0; i < ALERTED_PRAYERS.length; i += 1) {
+    const name = ALERTED_PRAYERS[i]!;
+    if (!Object.prototype.hasOwnProperty.call(value, name)) continue;
+    const stored = (value as Record<string, unknown>)[name];
+    const kind = field(stored, 'kind') as PrayerAlertKind;
+    if (PRAYER_ALERT_KINDS.indexOf(kind) === -1) continue;
+    const alert: PrayerAlert = { kind };
+    const minutes = field(stored, 'minutes') as number;
+    if (kind !== 'notice' && minutes !== PRAYER_ALERT_DEFAULT && PRAYER_ALERT_MINUTES.indexOf(minutes) !== -1) alert.minutes = minutes;
+    out[name] = alert;
+    any = true;
+  }
+  return any ? out : null;
+}
+
 /** The prayer settings of a profile document of any version, checked (see the module's comment); null when none. */
 export function prayerOf(doc: unknown): PrayerDoc | null {
   const stored = field(doc, 'prayer');
@@ -124,6 +173,8 @@ export function prayerOf(doc: unknown): PrayerDoc | null {
   if (rule === 'seventh' || rule === 'angle') out.highLatitude = rule;
   const adjust = adjustOf(field(stored, 'adjust'));
   if (adjust !== null) out.adjust = adjust;
+  const alerts = alertsOf(field(stored, 'alerts'));
+  if (alerts !== null) out.alerts = alerts;
   return out;
 }
 
@@ -137,6 +188,12 @@ export function samePrayer(a: PrayerDoc | null, b: PrayerDoc | null): boolean {
   for (let i = 0; i < PRAYER_NAMES.length; i += 1) {
     const name = PRAYER_NAMES[i]!;
     if ((a.adjust?.[name] ?? 0) !== (b.adjust?.[name] ?? 0)) return false;
+  }
+  for (let i = 0; i < ALERTED_PRAYERS.length; i += 1) {
+    const name = ALERTED_PRAYERS[i]!;
+    const x = a.alerts?.[name];
+    const y = b.alerts?.[name];
+    if (x?.kind !== y?.kind || (x?.minutes ?? PRAYER_ALERT_DEFAULT) !== (y?.minutes ?? PRAYER_ALERT_DEFAULT)) return false;
   }
   return true;
 }

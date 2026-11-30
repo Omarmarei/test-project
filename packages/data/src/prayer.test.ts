@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PRAYER_METHODS, PRAYERS } from '@lablo/core';
 import type { PrayerDoc } from './prayer';
-import { PRAYER_ADJUST_MAX, PRAYER_LABEL_MAX, PRAYER_METHOD_NAMES, applyPrayer, prayerOf, samePrayer } from './prayer';
+import { ALERTED_PRAYERS, PRAYER_ADJUST_MAX, PRAYER_ALERT_DEFAULT, PRAYER_ALERT_KINDS, PRAYER_ALERT_MINUTES, PRAYER_LABEL_MAX, PRAYER_METHOD_NAMES, applyPrayer, prayerOf, samePrayer } from './prayer';
 
 /** Makkah as the picker gives it (step 69e1). */
 const MAKKAH: PrayerDoc = {
@@ -133,5 +133,58 @@ describe('applyPrayer', () => {
   it('writes nothing for settings that read as none', () => {
     expect(applyPrayer({}, { ...MAKKAH, method: 'gulf' } as unknown as PrayerDoc)).toBeUndefined();
     expect(applyPrayer({ prayer: MAKKAH }, cityWith({ latitude: 95 }) as PrayerDoc)).toBeUndefined();
+  });
+});
+
+describe('the alerts (RELAY step 69e2a)', () => {
+  it('alerts at the five prayers (not Sunrise), as a notice, a pause or a mute, for 5 to 30 minutes (10 by default)', () => {
+    expect(ALERTED_PRAYERS).toEqual(PRAYERS.filter((name) => name !== 'sunrise'));
+    expect(PRAYER_ALERT_KINDS).toEqual(['notice', 'pause', 'mute']);
+    expect(PRAYER_ALERT_MINUTES).toEqual([5, 10, 15, 20, 30]);
+    expect(PRAYER_ALERT_DEFAULT).toBe(10);
+  });
+
+  it('keeps each alert as stored, a copy in the prayers’ order, a length other than 10 on a pause or a mute', () => {
+    const alerts = { isha: { kind: 'mute', minutes: 30 }, fajr: { kind: 'notice' }, dhuhr: { kind: 'pause', minutes: 5 }, asr: { kind: 'pause' }, maghrib: { kind: 'mute', minutes: 15 } };
+    const read = prayerOf({ prayer: { ...MAKKAH, alerts } })!;
+    expect(read.alerts).toEqual(alerts);
+    expect(Object.keys(read.alerts!)).toEqual(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha']);
+    expect(read.alerts!.isha).not.toBe(alerts.isha);
+    expect(Object.keys(read)).toEqual(['city', 'method', 'alerts']);
+  });
+
+  it('leaves out an alert at Sunrise or an unknown name, of an unknown kind, or not an object', () => {
+    const alerts = { sunrise: { kind: 'notice' }, jumuah: { kind: 'notice' }, toString: { kind: 'notice' }, fajr: { kind: 'off' }, dhuhr: { kind: 'Notice' }, asr: 'pause', maghrib: null, isha: { kind: 'pause', minutes: 20 } };
+    expect(prayerOf({ prayer: { ...MAKKAH, alerts } })!.alerts).toEqual({ isha: { kind: 'pause', minutes: 20 } });
+  });
+
+  it('reads a length it doesn’t know, or 10, as the default (none stored), and a notice with none', () => {
+    const alerts = { fajr: { kind: 'pause', minutes: 10 }, dhuhr: { kind: 'mute', minutes: 7 }, asr: { kind: 'pause', minutes: '15' }, maghrib: { kind: 'mute', minutes: 0 }, isha: { kind: 'notice', minutes: 20 } };
+    expect(prayerOf({ prayer: { ...MAKKAH, alerts } })!.alerts).toEqual({ fajr: { kind: 'pause' }, dhuhr: { kind: 'mute' }, asr: { kind: 'pause' }, maghrib: { kind: 'mute' }, isha: { kind: 'notice' } });
+  });
+
+  it('has no alerts field once none is kept', () => {
+    for (const alerts of [{}, { sunrise: { kind: 'notice' } }, { fajr: { kind: 'off' } }, null, 'notice', 3]) expect('alerts' in prayerOf({ prayer: { ...MAKKAH, alerts } })!).toBe(false);
+    // Only its own fields: none inherited.
+    expect('alerts' in prayerOf({ prayer: { ...MAKKAH, alerts: Object.create({ fajr: { kind: 'notice' } }) as object } })!).toBe(false);
+  });
+
+  it('compares the alerts in samePrayer: the kind, and the length with 10 for none', () => {
+    const withAlerts = (alerts: PrayerDoc['alerts']): PrayerDoc => ({ ...MAKKAH, alerts });
+    expect(samePrayer(MAKKAH, withAlerts({ fajr: { kind: 'notice' } }))).toBe(false);
+    expect(samePrayer(withAlerts({ fajr: { kind: 'notice' } }), MAKKAH)).toBe(false);
+    expect(samePrayer(withAlerts({ fajr: { kind: 'notice' } }), withAlerts({ fajr: { kind: 'pause' } }))).toBe(false);
+    expect(samePrayer(withAlerts({ fajr: { kind: 'pause' } }), withAlerts({ isha: { kind: 'pause' } }))).toBe(false);
+    expect(samePrayer(withAlerts({ fajr: { kind: 'pause', minutes: 5 } }), withAlerts({ fajr: { kind: 'pause' } }))).toBe(false);
+    expect(samePrayer(withAlerts({ fajr: { kind: 'pause', minutes: 10 } }), withAlerts({ fajr: { kind: 'pause' } }))).toBe(true);
+    expect(samePrayer(withAlerts({ fajr: { kind: 'mute' }, isha: { kind: 'notice' } }), withAlerts({ isha: { kind: 'notice' }, fajr: { kind: 'mute' } }))).toBe(true);
+    expect(samePrayer(withAlerts({}), MAKKAH)).toBe(true);
+  });
+
+  it('writes a change of the alerts alone, and nothing for the stored ones again', () => {
+    const stored = { ...MAKKAH, alerts: { isha: { kind: 'mute' as const, minutes: 15 } } };
+    expect(applyPrayer({ prayer: MAKKAH }, stored)).toEqual(stored);
+    expect(applyPrayer({ prayer: stored }, { ...stored, alerts: { isha: { kind: 'mute', minutes: 15 } } })).toBeUndefined();
+    expect(applyPrayer({ prayer: stored }, MAKKAH)).toEqual(MAKKAH);
   });
 });

@@ -6,7 +6,7 @@ import type { ItemBinding } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
 import type { PrayerPage, PrayerPageRow } from './prayer-page';
-import { PRAYER_ROWS } from './prayer-page';
+import { PRAYER_ROWS, prayerTimeRows } from './prayer-page';
 import { NO_TIME, PrayerTimeView, PrayerTimesView, prayerRowText, shownTime, timeText } from './PrayerPage';
 
 /**
@@ -59,6 +59,7 @@ function page(doc: PrayerDoc | null, times: PrayerTimes | null = TIMES, prayer: 
     times: signal(times),
     computed: signal(times === null ? null : COMPUTED),
     prayer: signal(prayer),
+    timeRows: signal(prayer === null ? ['move'] : prayerTimeRows(prayer, prayer === 'sunrise' ? undefined : doc?.alerts?.[prayer])),
     screen: signal(null),
     open: () => undefined,
     dispose: () => undefined,
@@ -123,6 +124,16 @@ describe('prayerRowText (RELAY step 69e1)', () => {
     expect(text(ar, 'isha', moved)).toEqual({ name: 'العشاء', value: ar.time(new Date(at(18, 55))), hint: 'بعد الوقت المحسوب بـ3 دقائق' });
     expect(text(ar, 'dhuhr', moved).hint).toBe('قبل الوقت المحسوب بدقيقة');
     expect(text(en, 'asr', MAKKAH, null).value).toBe(NO_TIME);
+  });
+
+  it('adds a prayer’s alert to its line (step 69e2a): a notice, or a pause or a mute with its length', () => {
+    const alerts = { ...MAKKAH, adjust: { dhuhr: 2 }, alerts: { fajr: { kind: 'notice' as const }, dhuhr: { kind: 'pause' as const }, isha: { kind: 'mute' as const, minutes: 30 } } };
+    expect(text(en, 'fajr', alerts).hint).toBe('As computed for today · Notice');
+    expect(text(en, 'dhuhr', alerts).hint).toBe('2 min later than computed · Pause 10 minutes');
+    expect(text(en, 'isha', alerts).hint).toBe('As computed for today · Mute 30 minutes');
+    expect(text(en, 'asr', alerts).hint).toBe('As computed for today');
+    expect(text(ar, 'isha', alerts).hint).toBe(`${ar.t('prayer.asComputed')} · ${ar.t('prayer.alert.mute')} ${ar.t('playerSettings.sleepFor', { n: 30 })}`);
+    expect(text(ar, 'fajr', alerts).hint).toBe(`${ar.t('prayer.asComputed')} · ${ar.t('prayer.alert.notice')}`);
   });
 });
 
@@ -189,6 +200,41 @@ describe('PrayerTimeView', () => {
   it('draws the dash for a time the maths give none', () => {
     const view = PrayerTimeView({ i18n: en, page: page(MAKKAH, null, 'fajr'), item: () => idle });
     expect(textOf(byTestId(view, 'prayer-time-intro')[0])).toBe(`Today ${NO_TIME}, computed ${NO_TIME}. Match it to your local mosque.`);
+  });
+
+  it('draws the alert’s row after the move (step 69e2a), Off by default, with its line', () => {
+    const view = PrayerTimeView({ i18n: en, page: page(MAKKAH, TIMES, 'isha'), item: (i) => (i === 1 ? focused : idle) });
+    expect(propsOf(walk(view).find((v) => (v.props as Props)['role'] === 'menu'))['data-count']).toBe(2);
+    expect(propsOf(byTestId(view, 'prayer-alert')[0])).toMatchObject({ 'data-value': 'off', 'data-state': 'focused' });
+    expect(textOf(byTestId(view, 'prayer-alert')[0])).toBe("AlertOffNo alert at this prayer's time");
+    expect(byTestId(view, 'prayer-for')).toEqual([]);
+  });
+
+  it('says each alert, and draws "For" with its length for a pause or a mute', () => {
+    const draw = (alert: NonNullable<PrayerDoc['alerts']>['isha'], i18n = en) => PrayerTimeView({ i18n, page: page({ ...MAKKAH, alerts: { isha: alert! } }, TIMES, 'isha'), item: () => idle });
+    const notice = draw({ kind: 'notice' });
+    expect(textOf(byTestId(notice, 'prayer-alert')[0])).toBe("AlertNoticeA card at the prayer's time, for 10 minutes");
+    expect(byTestId(notice, 'prayer-for')).toEqual([]);
+    const pause = draw({ kind: 'pause' });
+    expect(propsOf(walk(pause).find((v) => (v.props as Props)['role'] === 'menu'))['data-count']).toBe(3);
+    expect(propsOf(byTestId(pause, 'prayer-alert')[0])['data-value']).toBe('pause');
+    expect(textOf(byTestId(pause, 'prayer-alert')[0])).toBe("AlertPausePlayback pauses at the prayer's time, then plays on");
+    expect(propsOf(byTestId(pause, 'prayer-for')[0])['data-value']).toBe('10');
+    expect(textOf(byTestId(pause, 'prayer-for')[0])).toBe('For10 minutesHow long playback stays paused');
+    const mute = draw({ kind: 'mute', minutes: 5 });
+    expect(textOf(byTestId(mute, 'prayer-alert')[0])).toBe("AlertMuteThe sound goes off at the prayer's time, then comes back");
+    expect(propsOf(byTestId(mute, 'prayer-for')[0])['data-value']).toBe('5');
+    expect(textOf(byTestId(mute, 'prayer-for-value')[0])).toBe('5 minutes');
+    expect(textOf(byTestId(mute, 'prayer-for')[0])).toContain('How long the sound stays off');
+    const arabic = draw({ kind: 'mute', minutes: 15 }, ar);
+    expect(textOf(byTestId(arabic, 'prayer-alert-value')[0])).toBe(ar.t('prayer.alert.mute'));
+    expect(textOf(byTestId(arabic, 'prayer-for-value')[0])).toBe(ar.t('playerSettings.sleepFor', { n: 15 }));
+  });
+
+  it('draws no alert for Sunrise', () => {
+    const view = PrayerTimeView({ i18n: en, page: page(MAKKAH, TIMES, 'sunrise'), item: () => idle });
+    expect(byTestId(view, 'prayer-alert')).toEqual([]);
+    expect(byTestId(view, 'prayer-move')).toHaveLength(1);
   });
 
   it('draws nothing without settings or a prayer', () => {

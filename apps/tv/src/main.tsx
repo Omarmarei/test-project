@@ -61,6 +61,7 @@ import { appearance } from './player/appearance';
 import { createPlayerMemory, railRefOf } from './player/player-memory';
 import { createReminderClock } from './reminders/reminder-clock';
 import { createReminderStore } from './reminders/reminder-store';
+import { createPrayerClock } from './prayer/prayer-clock';
 import { createPrayerStore } from './prayer/prayer-store';
 import { createFollowReminders } from './reminders/follow-reminders';
 import { foundOf, watchReminder } from './reminders/reminder-watch';
@@ -1040,6 +1041,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     },
     lifecycle: (listener) => platform.onLifecycle(listener),
   }).start();
+  // The prayer alerts (step 69e2a): a card at each alerted prayer's minute, while the app shows.
+  createPrayerClock({ settings: prayer.settings, alerts, lifecycle: (listener) => platform.onLifecycle(listener) }).start();
   // The storage line came or went (step 39s1): the preview's box moves with the list.
   const previewed = player;
   storage.full.subscribe((full) => {
