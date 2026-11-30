@@ -12,8 +12,9 @@
   - `packages/crypto/src/household.ts` (step 70c): the Lablo code's keys, the sealed seat label and the `link` envelope, with shared vectors;
   - `apps/web/prisma/schema.prisma` and its migration `licence_tables` (step 71a): the server's five tables (§G);
   - `apps/web/src/server/licence.ts` and `licence-setup.ts` (step 71b1): the check, the token, the signing key and the policy (§D's "Built in step 71b1");
-  - `apps/web/src/server/licence.ts` (step 71b2): redeem, the household and its seats (§F's "Built in step 71b2").
-- **Built later:** the rest of the server (71c–71d), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase (74–76).
+  - `apps/web/src/server/licence.ts` (step 71b2): redeem, the household and its seats (§F's "Built in step 71b2");
+  - `apps/web/src/server/licence.ts`'s `purchaseLicence` and `apps/web/src/server/stores/` (step 71c1): the purchase, Samsung's DPI client and passes that stack (§F's and §G's "Built in step 71c1").
+- **Built later:** the rest of the server (71c2 Paymentwall's pingback, 71d the admin CLI), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase on the TV (74–76).
 
 ## Context
 - **Omar's decisions (PLAN-2 §2):**
@@ -145,11 +146,11 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 | `POST /v1/licence/seat` | the same | the token (the TV joins; at most 5) |
 | `POST /v1/licence/seats` | `tvId`, `secret`, `householdId`, `auth` | `{seats: [{seat, label, addedAt, seenAt, self}]}` |
 | `POST /v1/licence/seat/remove` | the same, plus `seat` | the seats |
-| `POST /v1/licence/purchase` | the household's, plus `platform`, `appVersion`, `store` (`samsung`, or `fake` outside production), `product`, `receipt` | the token |
+| `POST /v1/licence/purchase` | the household's, plus `platform`, `appVersion`, `country` (the TV's own, step 71c1), `store` (`samsung`, or `fake` outside production), `product`, `receipt` | the token |
 | `POST /v1/licence/payment` | the household's, plus `store: "paymentwall"`, `product` | `{url, exp}`: Paymentwall's hosted form, signed on the server |
 | `GET /v1/licence/paymentwall` | Paymentwall's pingback | `OK` |
 
-- **Built so far:** `check` (step 71b1); `redeem`, `household`, `seat`, `seats` and `seat/remove` (step 71b2). Their refusals: 400 a body the protocol refuses (and the `browser` platform on Vercel), 413 over 2 KB, 401 another secret for a claimed `tvId` (and, for the list and the removal, a TV the server doesn't know, or another household `auth`), 404 an unknown voucher, household or seat, 409 a voucher used up, a sixth seat, or a TV seated in another household, 429 past a rate limit, 503 when the database, a service or the setup fails.
+- **Built so far:** `check` (step 71b1); `redeem`, `household`, `seat`, `seats` and `seat/remove` (step 71b2); `purchase` (step 71c1). Their refusals: 400 a body the protocol refuses (and the `browser` platform on Vercel), 413 over 2 KB, 401 another secret for a claimed `tvId` (and, for the list and the removal, a TV the server doesn't know, or another household `auth`), 404 an unknown voucher, household or seat, 409 a voucher used up, a sixth seat, or a TV seated in another household, 429 past a rate limit, 503 when the database, a service or the setup fails.
 - **Built in step 71b2** (`apps/web/src/server/licence.ts`; runbook web.md "The licence routes"). Calls made there (reversible until step 34's production migration):
   - **The licence's platforms** are `tizen`, `webos` and `browser` (the desktop dev app's, which matches only rules naming no platform). A server on Vercel refuses `browser` with 400. Check, redeem, the household's create and join, and purchase carry `platform` and `appVersion`, because the token they answer follows today's rule.
   - **A voucher:** the server keeps the SHA-256 of its code's text. One TV uses it once: the licence's receipt is the SHA-256 of the code's hash, a colon and the TV's `tvIdHash`, so the same TV redeeming again gets its token and uses nothing more. The use and the licence are one statement, so a voucher is never used past `maxUses` and a use never goes without its licence. A `pass` voucher gives a year from the redeem; today's vouchers are `lifetime` (step 71d adds the reviewer's kind). A licence refunded on that TV isn't given again.
@@ -160,12 +161,25 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **A removed TV** keeps its `Trial` row (its trial counts on); the household keeps its licences; an empty household stays, for the code to join again.
   - **A TV that never checked** is registered by redeem, create and join, as by a check.
   - **Rate limits per caller address:** 10 redeems an hour (a voucher is about 60 bits); 30 creates, joins and removals together in 10 minutes; 60 seat lists in 10 minutes.
+- **Built in step 71c1** (`purchaseLicence`; runbook web.md "The licence routes"). Calls made there (reversible until step 34's production migration):
+  - **The country comes from the TV:** Samsung says "The country code must be retrieved from the TV", so the purchase request carries `country` (two capital letters) on both stores; the geo header would name another country for a TV abroad or behind a VPN.
+  - **The licence belongs to the household the request proves** (`householdId` and `auth`; unknown → 404, another `auth` → 401). The answer is the calling TV's token, so a TV not seated there sees the licence once it joins. A receipt another household holds → 409; the same receipt again (a lost answer) → the token, nothing more written.
+  - **The fake store** (the desktop dev app and the e2e) takes its receipt and product as they come; Vercel refuses it with 400, as it refuses `browser`.
+  - **Passes stack** ("passes bought again extend it"): at each check, the passes that count are taken in the order they were given; each starts at the later of its own start and the previous end, and lasts its own length. A second pass adds a year to the latest end; a refunded pass takes its year back; two purchases at once need no lock. A row's `until` stays its own end (a year from when it was given); a voucher's pass stacks the same way.
+  - **The product ids are constants, the same at both stores:** `LABLO_PASS_1Y` and `LABLO_LIFETIME` (Samsung's `ItemID`, Paymentwall's `goodsid`). The DPI portal holds the pass as a Consumable (a Limited Period item holds 90 days at most) and lifetime as a Non-consumable.
+  - **Rate limit:** 20 purchases in 10 minutes per caller address (a Samsung purchase reads Samsung's list).
 - **No request field takes free text.** Every string is base64url bytes, an enum, a version, a voucher code or a store reference (1–128 characters, no `/`, `.`, `:` or space). A sample test puts a URL, a name and an email in each field and checks each is refused.
 
 ### G. The store hosts (step 71c builds the calls)
-- **The server's only outbound host is Samsung Checkout's DPI API,** `checkoutapi.samsungcheckout.com` (under `/openapi`: verify, apply, the purchase list), plus Samsung's staging host once Samsung names it (payments-questions.md asks).
+- **The server's only outbound host is Samsung Checkout's DPI API,** `checkoutapi.samsungcheckout.com` (under `/openapi`: verify, apply, the purchase list), plus Samsung's staging host `sbox-checkoutapi.samsungcheckout.com`, which only Samsung's official sample names (payments-questions.md still asks).
   - The DPI key stays on the server.
   - These are constants in `apps/web/src/server/stores/`, the one place the outbound lint will allow them. The hosts never come from a request, and they are never a provider's.
+- **Built in step 71c1** (`apps/web/src/server/stores/samsung-dpi.ts`; docs/research/04-store-server-apis.md Part 1):
+  - **The two hosts are constants by zone** (`SAMSUNG_DPI_ZONE`: `PRD` or `DEV`; `DEV` is refused where `VERCEL_ENV` is `production`), each under `/openapi/invoice/`. The file is the one in `stores/` the outbound lint lets call `fetch`, and every call goes through `serviceRequest`, which checks the origin, follows no redirect and gives up after 5 s.
+  - **`CustomID` is the household id** (43 characters; Samsung allows 100; its FAQ: "If you have a Unique ID, use it"). The TV passes it as `OrderCustomID` to `buyItem` (step 74). The server lists `invoice/list` for the household the request proved, so a TV can claim only an invoice bought for its own household.
+  - **The order:** the list (the invoice there, not cancelled, of the product asked for), verify, the licence row, then apply when the list says it is unapplied. Verify answers no product, so the list is what tells pass from lifetime. A failed apply keeps the row; the TV's retry applies it.
+  - **The DPI key** (`SAMSUNG_DPI_KEY`) only keys the list's `CheckValue` (Base64 HMAC-SHA256 under the key's text over `AppID + CustomID + CountryCode + ItemType + PageNumber`); verify and apply take none. The answer's own `CheckValue` isn't checked: TLS to a pinned host proves who answered.
+  - **Its env** (`SAMSUNG_DPI_KEY`, `SAMSUNG_APP_ID`, `SAMSUNG_DPI_ZONE`, all three or none) is read on the first Samsung purchase, so an unset or malformed value answers 503 for Samsung's purchases only, and the log names the variables, never a value.
 - **Paymentwall gets no outbound call.**
   - Its pingback comes in to `GET /v1/licence/paymentwall`.
   - The server checks the signature with the project's secret key (version 3, SHA-256, when the project allows it) and keeps `ref`'s hash so a purchase counts once.

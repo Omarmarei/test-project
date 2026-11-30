@@ -1,6 +1,6 @@
 /**
- * The licence service (ADR-016; RELAY steps 71b1 and 71b2): `POST /v1/licence/check`, `redeem`,
- * `household`, `seat`, `seats` and `seat/remove`. A TV proves who it is with `tvId` and `secret`,
+ * The licence service (ADR-016; RELAY steps 71b1, 71b2 and 71c1): `POST /v1/licence/check`,
+ * `redeem`, `household`, `seat`, `seats`, `seat/remove` and `purchase`. A TV proves who it is with `tvId` and `secret`,
  * and gets back a token the server signed: its state today (`trial`, `licensed`, `locked` or
  * `exempt`), the server's time, and how long the token holds.
  *
@@ -30,6 +30,11 @@
  * **A household's seats change under its row's lock** (`SELECT … FOR UPDATE` in a transaction):
  * at most five, whatever the timing of the joins.
  *
+ * **A purchase** (step 71c1) gives the household the request proves a licence, kept with the hash
+ * of the store's reference: the fake store's receipt (never in production), or Samsung's invoice,
+ * found in the household's purchase list, verified, then applied once the licence is written.
+ * **Passes stack:** a second pass adds a year to the latest end, worked out at each check.
+ *
  * Every call is rate-limited per caller address through `rateKey` (never the address), and new
  * TVs have a second, slower limit: a `Trial` row is kept for good.
  */
@@ -42,6 +47,7 @@ import {
   licenceCheckRequestSchema,
   licenceRedeemRequestSchema,
   licenceRuleFor,
+  purchaseRequestSchema,
   RULE_DAY_MS,
   seatListRequestSchema,
   seatRemoveRequestSchema,
@@ -57,6 +63,9 @@ import { licenceSetup, LicenceSetupError } from './licence-setup';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
+import { productOfStoreId, storeRefHash } from './stores/products';
+import type { SamsungCheckout } from './stores/samsung-dpi';
+import { samsungCheckout } from './stores/samsung-dpi';
 
 /**
  * How long a token holds (the protocol allows 31 days). The TV checks every 12 h, so a week rides
@@ -65,7 +74,7 @@ import { services } from './services';
  */
 export const LICENCE_TOKEN_LIFE_MS = 7 * RULE_DAY_MS;
 
-/** A pass: a year from when it was given (a voucher of kind `pass`; step 71c's purchases). */
+/** A pass: a year from when it was given (a voucher of kind `pass`; a purchase, step 71c1). Passes stack. */
 export const LICENCE_PASS_MS = 365 * RULE_DAY_MS;
 
 /** A licence request's body: the largest (a household's, with a sealed label) is under 1 KB. */
@@ -75,14 +84,15 @@ export const LICENCE_BODY_MAX_BYTES = 2048;
  * The rate limits per caller address. A TV checks at its start and every 12 h, and many TVs may
  * share one address. New TVs are counted again, per day: each makes a row that is never deleted.
  * A voucher is 60 bits, so redeems are few; the household's writes (create, join, removal) share
- * one limit, and its seat list has its own.
+ * one limit, and its seat list has its own. A purchase reads Samsung's list, so it has its own too.
  */
-export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | 'household' | 'seats', { readonly scope: string; readonly rule: RateRule }>> = {
+export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | 'household' | 'seats' | 'purchase', { readonly scope: string; readonly rule: RateRule }>> = {
   check: { scope: 'licence-check', rule: { limit: 120, windowMs: 600_000 } },
   register: { scope: 'licence-register', rule: { limit: 100, windowMs: 86_400_000 } },
   redeem: { scope: 'licence-redeem', rule: { limit: 10, windowMs: 3_600_000 } },
   household: { scope: 'licence-household', rule: { limit: 30, windowMs: 600_000 } },
   seats: { scope: 'licence-seats', rule: { limit: 60, windowMs: 600_000 } },
+  purchase: { scope: 'licence-purchase', rule: { limit: 20, windowMs: 600_000 } },
 };
 
 export interface LicenceDeps {
@@ -93,8 +103,10 @@ export interface LicenceDeps {
   readonly signer: LicenceSigner;
   /** The signed config's licence policy; null when it has none. */
   readonly policy: LicencePolicy | null;
-  /** On Vercel: the desktop dev app's `browser` platform is refused with 400. */
+  /** On Vercel: the desktop dev app's `browser` platform and the `fake` store are refused with 400. */
   readonly production: boolean;
+  /** Samsung Checkout for a purchase; throws a `LicenceSetupError` while its env is unset or malformed. */
+  readonly samsung: () => SamsungCheckout;
 }
 
 /** Two stored hashes compared in constant time. */
@@ -135,16 +147,21 @@ function ruleInput(request: Request, body: { readonly platform: string; readonly
 
 /**
  * The licence that counts among `rows` (not refunded) at `now`, or null: lifetime if there is
- * one, else the pass that ends last, if that is after now. A kind this server doesn't know counts
- * by its end date.
+ * one, else the passes stacked (step 71c1): in the order they were given, each starts at the later
+ * of its own start and the previous end and lasts its own length (`until − createdAt`), so a
+ * second pass adds a year to the latest end and a refunded one takes its year back. The stack
+ * counts when it ends after now. A kind this server doesn't know counts by its dates.
  */
-export function countingLicence(rows: readonly { readonly kind: string; readonly until: Date | null }[], now: number): Licence | null {
-  let until = now;
+export function countingLicence(rows: readonly { readonly kind: string; readonly until: Date | null; readonly createdAt: Date }[], now: number): Licence | null {
+  const passes: { readonly from: number; readonly length: number }[] = [];
   for (const row of rows) {
     if (row.kind === 'lifetime') return { kind: 'lifetime' };
-    if (row.until !== null && row.until.getTime() > until) until = row.until.getTime();
+    if (row.until !== null) passes.push({ from: row.createdAt.getTime(), length: Math.max(0, row.until.getTime() - row.createdAt.getTime()) });
   }
-  return until > now ? { kind: 'pass', until } : null;
+  passes.sort((a, b) => a.from - b.from);
+  let end = Number.NEGATIVE_INFINITY;
+  for (const pass of passes) end = Math.max(end, pass.from) + pass.length;
+  return end > now ? { kind: 'pass', until: end } : null;
 }
 
 /** The TV a request proved it is: its row's key and what the trial counts from. */
@@ -211,7 +228,7 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
   const householdId = seated.length === 0 ? null : seated[0]!.householdId;
   const seats = householdId === null ? 0 : Math.min(LICENCE_SEATS_MAX, await client.seat.count({ where: { householdId } }));
   const owners = householdId === null ? [{ tvIdHash: tv.tvIdHash }] : [{ tvIdHash: tv.tvIdHash }, { householdId }];
-  const licence = countingLicence(await client.licence.findMany({ where: { refundedAt: null, OR: owners }, select: { kind: true, until: true } }), now);
+  const licence = countingLicence(await client.licence.findMany({ where: { refundedAt: null, OR: owners }, select: { kind: true, until: true, createdAt: true } }), now);
 
   const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS };
   let doc: LicenceTokenDoc;
@@ -424,11 +441,56 @@ export async function removeSeat(deps: LicenceDeps, request: Request): Promise<R
   return json({ seats: await seatsOf(client, householdId, tvIdHash) }, 200, TV_CORS);
 }
 
-/** The process's dependencies: the database when asked, the services, the clock, the key and the policy. */
+/**
+ * `POST /v1/licence/purchase` (step 71c1): a licence for the household the request proves, then
+ * the TV's token. The fake store takes its receipt as it comes (refused in production). Samsung's
+ * invoice must be in the household's purchase list (its `CustomID`), not cancelled, and of the
+ * product asked for; it is verified, the licence written, then applied if Samsung lists it
+ * unapplied (a failed apply answers 503 and keeps the licence, so the TV's retry applies it).
+ * 404 for an unknown household or invoice, 401 for another `auth`, 409 for an invoice that can't
+ * count or a receipt another household holds. The licence is the household's: a TV not seated
+ * there sees it in its token once it joins.
+ */
+export async function purchaseLicence(deps: LicenceDeps, request: Request): Promise<Response> {
+  const refused = await limited(deps, request, 'purchase');
+  if (refused !== null) return refused;
+  const body = await readAppBody(deps, request, purchaseRequestSchema);
+  if (!body.ok) return body.response;
+  const { householdId, auth, country, store, product, receipt } = body.value;
+  if (deps.production && store === 'fake') return apiError(400, 'bad_request', TV_CORS);
+  // Before anything is written: a Samsung purchase while its env is unset answers 503.
+  const samsung = store === 'samsung' ? deps.samsung() : null;
+  const now = deps.now();
+  const tv = await claimTv(deps, request, body.value, now);
+  if (tv instanceof Response) return tv;
+  const client = deps.db();
+  const home = await client.household.findUnique({ where: { id: householdId }, select: { authHash: true } });
+  if (home === null) return refusedBy('unknown');
+  if (!sameHash(home.authHash, tokenHash(auth)!)) return refusedBy('unauthorized');
+
+  let unapplied = false;
+  if (samsung !== null) {
+    const invoice = await samsung.findInvoice(householdId, country, receipt);
+    if (invoice === null) return apiError(404, 'not_found', TV_CORS);
+    if (invoice.cancelled || productOfStoreId(invoice.itemId) !== product) return apiError(409, 'conflict', TV_CORS);
+    await samsung.verify(householdId, country, receipt);
+    unapplied = !invoice.applied;
+  }
+  const receiptHash = storeRefHash(receipt);
+  const until = product === 'lifetime' ? null : new Date(now + LICENCE_PASS_MS);
+  // ON CONFLICT DO NOTHING: a retry, or two at once, keep the one row; it tells whose it is.
+  await client.licence.createMany({ data: [{ householdId, kind: product, until, store, receiptHash, createdAt: new Date(now) }], skipDuplicates: true });
+  const kept = await client.licence.findUnique({ where: { store_receiptHash: { store, receiptHash } }, select: { householdId: true } });
+  if (kept?.householdId !== householdId) return apiError(409, 'conflict', TV_CORS);
+  if (samsung !== null && unapplied) await samsung.apply(householdId, country, receipt);
+  return json(await tokenFor(deps, tv, ruleInput(request, body.value), now), 200, TV_CORS);
+}
+
+/** The process's dependencies: the database when asked, the services, the clock, the key, the policy and Samsung's client. */
 export function licenceDeps(): LicenceDeps {
   const { limiter, rateSecret } = services();
   const { signer, policy, production } = licenceSetup();
-  return { db, limiter, rateSecret, now: Date.now, signer, policy, production };
+  return { db, limiter, rateSecret, now: Date.now, signer, policy, production, samsung: () => samsungCheckout() };
 }
 
 /**

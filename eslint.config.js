@@ -80,8 +80,9 @@ const WEBOS_GLOBALS = ['webOS', 'PalmSystem', 'PalmServiceBridge'];
 /**
  * No outbound network from the backend (RELAY step 29a; PLAN.md "Backend", ADR-005): our servers
  * never fetch a user-supplied URL and never relay, proxy or transcode streams. `apps/web` talks
- * only to its own database (through Prisma), and the R2 and Upstash adapters to their own origins
- * (FETCH_ALLOWED_RULES, step 65a). Proven by test/lint-web-outbound.test.ts.
+ * only to its own database (through Prisma), the R2 and Upstash adapters to their own origins
+ * (FETCH_ALLOWED_RULES, step 65a), and the purchase to Samsung Checkout's DPI hosts (step 71c1).
+ * Proven by test/lint-web-outbound.test.ts.
  */
 const OUTBOUND_MESSAGE =
   'apps/web makes no outbound requests (ADR-005: our servers never fetch a user-supplied URL or relay a stream). See the "no outbound network" block in eslint.config.js.';
@@ -137,6 +138,9 @@ const NO_OUTBOUND_RULES = {
  *   built from env, so the hosts are pinned where they are built: services.ts takes only R2's
  *   `<account>.r2.cloudflarestorage.com` and an https origin on upstash.io, and service-request.ts
  *   checks each request's origin before `fetch`.
+ * - **Samsung Checkout's DPI client** (step 71c1, ADR-016 §G): `apps/web/src/server/stores/samsung-dpi.ts`,
+ *   at Samsung's two hosts only (`checkoutapi` and `sbox-checkoutapi.samsungcheckout.com`), held as
+ *   constants in that file and chosen by `SAMSUNG_DPI_ZONE`; service-request.ts checks the origin.
  * @type {import('eslint').Linter.RulesRecord}
  */
 const FETCH_ALLOWED_RULES = {
@@ -345,8 +349,8 @@ export default defineConfig(
     rules: NO_OUTBOUND_RULES,
   },
   {
-    // ... except the phone page's requests and the R2 and Upstash adapters (FETCH_ALLOWED_RULES).
-    files: ['apps/web/src/phone/api.ts', 'apps/web/src/server/r2-blob-store.ts', 'apps/web/src/server/upstash-rate-limiter.ts'],
+    // ... except the phone page's requests, the R2 and Upstash adapters and Samsung's DPI client (FETCH_ALLOWED_RULES).
+    files: ['apps/web/src/phone/api.ts', 'apps/web/src/server/r2-blob-store.ts', 'apps/web/src/server/upstash-rate-limiter.ts', 'apps/web/src/server/stores/samsung-dpi.ts'],
     rules: FETCH_ALLOWED_RULES,
   },
   {

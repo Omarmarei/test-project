@@ -5,11 +5,12 @@ import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, licenceTokenResponseSche
 import { expect, sql, test } from './support';
 
 /**
- * The licence over HTTP (RELAY steps 71b1 and 71b2) against `next start`: scripted TVs, calling
+ * The licence over HTTP (RELAY steps 71b1, 71b2 and 71c1) against `next start`: scripted TVs, calling
  * from a `file://` page's origin (`Origin: null`), check, redeem a voucher, make a household, join
- * it, list its seats and remove one. The routes' own answers are unit-tested against Postgres
- * (apps/web/test/licence.web.test.ts and licence-household.web.test.ts); this proves the built
- * server bundles the config, signs with the dev key and serves every route.
+ * it, list its seats and remove one, and buy two passes in the fake store. The routes' own answers
+ * are unit-tested against Postgres (apps/web/test/licence.web.test.ts, licence-household.web.test.ts
+ * and licence-purchase.web.test.ts); this proves the built server bundles the config, signs with the
+ * dev key and serves every route.
  */
 
 const DEV_PUBLIC_KEY = toBase64Url(signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL))).publicKey);
@@ -109,4 +110,43 @@ test('a TV redeems a voucher, makes a household with a second TV, lists its seat
   // Neither the labels nor the code reach a row as text.
   expect(await sql(`SELECT 1 FROM "Seat" WHERE row_to_json("Seat")::text LIKE '%Bedroom%' OR row_to_json("Seat")::text LIKE $1`, [`%${home.auth}%`])).toBe(0);
   expect(await sql(`SELECT 1 FROM "Licence" WHERE row_to_json("Licence")::text LIKE $1`, [`%${code}%`])).toBe(0);
+});
+
+test('a TV buys two passes in the fake store: they stack; a Samsung purchase waits for its env (step 71c1)', async ({ request, address }) => {
+  const from = { 'x-forwarded-for': address, origin: 'null' };
+  const tv = licenceKeys(new Uint8Array(randomBytes(32)));
+  const home = householdKeys(new Uint8Array(randomBytes(32)));
+  const proof = { tvId: tv.tvId, secret: tv.secret, platform: 'tizen', appVersion: '1.1.0', householdId: home.householdId, auth: home.auth };
+  const doc = async (answer: Awaited<ReturnType<typeof request.post>>): Promise<LicenceTokenDoc> => {
+    expect([answer.status(), answer.headers()['access-control-allow-origin'], answer.headers()['cache-control']]).toStrictEqual([200, '*', 'no-store']);
+    const token = licenceTokenResponseSchema.parse(await answer.json());
+    expect(verifyLicenceToken(token, [DEV_PUBLIC_KEY])).toBe(true);
+    return licenceTokenDocSchema.parse(JSON.parse(token.doc));
+  };
+  expect(await doc(await request.post('/v1/licence/household', { headers: from, data: { ...proof, label: sealSeatLabel('Living room', home.labelKey) } }))).toMatchObject({ seats: 1 });
+
+  const preflight = await request.fetch('/v1/licence/purchase', { method: 'OPTIONS', headers: { ...from, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' } });
+  expect([preflight.status(), preflight.headers()['access-control-allow-methods']]).toStrictEqual([204, 'POST, OPTIONS']);
+  const receipt = (n: number) => `e2e-${tv.tvIdHash.slice(0, 8)}-${n}`;
+  const buy = (n: number, store = 'fake') => request.post('/v1/licence/purchase', { headers: from, data: { ...proof, country: 'US', store, product: 'pass', receipt: receipt(n) } });
+
+  const first = await doc(await buy(1));
+  expect(first.state === 'licensed' && first.licence).toStrictEqual({ kind: 'pass', until: first.serverNow + 365 * 86_400_000 });
+  // The second pass adds a year to the first's end; the same receipt again adds nothing.
+  const second = await doc(await buy(2));
+  const until = second.state === 'licensed' && second.licence.kind === 'pass' ? second.licence.until : 0;
+  expect(until - first.serverNow).toBeGreaterThanOrEqual(2 * 365 * 86_400_000);
+  expect(until - first.serverNow).toBeLessThan(2 * 365 * 86_400_000 + 600_000);
+  expect(await doc(await buy(2))).toMatchObject({ licence: { kind: 'pass', until } });
+  expect(await sql(`SELECT 1 FROM "Licence" WHERE "householdId" = $1 AND "store" = 'fake' AND "kind" = 'pass'`, [home.householdId])).toBe(2);
+  // Kept only as hashes.
+  expect(await sql(`SELECT 1 FROM "Licence" WHERE row_to_json("Licence")::text LIKE $1`, [`%${receipt(1)}%`])).toBe(0);
+  expect(await sql(`SELECT 1 FROM "Licence" WHERE "receiptHash" = $1`, [toBase64Url(sha256(utf8(receipt(1))))])).toBe(1);
+
+  // No Samsung env on this server: a Samsung purchase answers 503 and writes nothing; a bad country is a 400.
+  const samsung = await buy(3, 'samsung');
+  expect([samsung.status(), await samsung.json(), samsung.headers()['access-control-allow-origin']]).toStrictEqual([503, { error: 'unavailable' }, '*']);
+  const lower = await request.post('/v1/licence/purchase', { headers: from, data: { ...proof, country: 'us', store: 'fake', product: 'pass', receipt: receipt(4) } });
+  expect([lower.status(), await lower.json()]).toStrictEqual([400, { error: 'bad_request' }]);
+  expect(await sql(`SELECT 1 FROM "Licence" WHERE "householdId" = $1`, [home.householdId])).toBe(2);
 });

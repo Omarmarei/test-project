@@ -116,7 +116,7 @@ specs:
 The database connection goes through Prisma and node-postgres, which the lint doesn't see (they
 are libraries, and the URL is ours).
 
-**Three files may call `fetch`** (`FETCH_ALLOWED_RULES`: everything else in the block still holds
+**Four files may call `fetch`** (`FETCH_ALLOWED_RULES`: everything else in the block still holds
 there):
 
 - `apps/web/src/phone/api.ts` (step 31b), the phone page's requests: it runs in the phone's browser
@@ -129,9 +129,14 @@ there):
   are built: `services.ts` builds R2's from the account ID (`<id>.r2.cloudflarestorage.com`) and
   takes only an https origin on `upstash.io` for Upstash, and `service-request.ts` checks every
   request's origin before `fetch` ("The production adapters" below).
+- `apps/web/src/server/stores/samsung-dpi.ts` (step 71c1, ADR-016 §G), Samsung Checkout's DPI
+  client: only Samsung's two hosts, `checkoutapi.samsungcheckout.com` (`PRD`) and
+  `sbox-checkoutapi.samsungcheckout.com` (`DEV`), held as constants in that file and chosen by
+  `SAMSUNG_DPI_ZONE`, never by a request; `service-request.ts` checks the origin before `fetch`.
+  The rest of `stores/` may not call it.
 
 `test/lint-web-outbound.test.ts` proves each form is rejected in `apps/web`, that `fetch` passes in
-those three files and fails beside them, and that the TV app, the mock, the tools and the tests are
+those four files and fails beside them, and that the TV app, the mock, the tools and the tests are
 left as they are.
 
 ## The blob store and the rate limiter (step 29b2a)
@@ -246,7 +251,13 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
 6. **`LABLO_LICENCE_KEY`** (step 71b1): the licence's signing seed, made with
    `pnpm sign-config keygen --out <file outside the repo>` ("The licence routes" below). Its
    public key goes into the config's `licence.tokenKeys` before the config is signed.
-7. The config keys (config.md, "The keys") and the later steps' keys (RELAY step 34's list).
+7. **Samsung Checkout** (step 71c1), once Samsung has approved the app's payments, from the DPI
+   portal: the DPI security key → `SAMSUNG_DPI_KEY` (Samsung: "Do not expose this key"), the app's
+   id there → `SAMSUNG_APP_ID`, and `SAMSUNG_DPI_ZONE` = `PRD` (`DEV` is Samsung's staging zone,
+   refused on Vercel's production). The two products are registered there with the ids
+   `LABLO_PASS_1Y` (a Consumable: a Limited Period item holds 90 days at most) and
+   `LABLO_LIFETIME` (a Non-consumable), "The licence routes" below.
+8. The config keys (config.md, "The keys") and the later steps' keys (RELAY step 34's list).
 
 ### Vercel's environment
 
@@ -261,6 +272,7 @@ they answer 503).
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | the runtime | `https://<name>.upstash.io`, no path. |
 | `LABLO_RATE_SECRET` | the runtime | At least 32 characters. |
 | `LABLO_LICENCE_KEY` | the runtime (the licence routes) | The seed file's line. Without it, or with the dev key, the licence routes answer 503; the other routes go on. |
+| `SAMSUNG_DPI_KEY`, `SAMSUNG_APP_ID`, `SAMSUNG_DPI_ZONE` | the runtime (a Samsung purchase) | All three or none. Unset or malformed: a Samsung purchase answers 503 and the log names the variables; every other route goes on. `SAMSUNG_DPI_ZONE` is `PRD` or `DEV`; `DEV` is refused where `VERCEL_ENV` is `production`. |
 
 `VERCEL` is Vercel's own. With it set, `createServices` refuses a missing name (the routes answer
 503 and health says which part is down), and the build refuses a missing `R2_ACCOUNT_ID`. The
@@ -729,7 +741,7 @@ store. Step 71a makes the tables; the routes come in step 71b, so nothing writes
   table's columns pinned, each constraint refused by Postgres by name); `pnpm test` runs
   `web-db.test.ts` (the column guards).
 
-## The licence routes (steps 71b1 and 71b2)
+## The licence routes (steps 71b1, 71b2 and 71c1)
 
 How a TV learns its state, redeems a voucher and joins its household
 ([ADR-016](../adr/ADR-016-licence-trial-token-household.md) §A, §B, §D and §F). The work is in
@@ -744,8 +756,8 @@ wrapper.
 - **The token's doc** is `{v: 1, tvIdHash, state, seats, serverNow, expiresAt}`, plus `trialEnds`
   for `trial` and `licence` for `licensed`. It holds 7 days (`LICENCE_TOKEN_LIFE_MS`).
 - **The state, in this order:**
-  1. a licence that counts (the TV's own or its household's; not refunded; lifetime, or a pass
-     whose end is after now) → `licensed`;
+  1. a licence that counts (the TV's own or its household's; not refunded; lifetime, or passes
+     whose stacked end is after now: step 71c1) → `licensed`;
   2. no licence rule matches, or the first that does has the lock off → `exempt`;
   3. before the trial's end → `trial`, after it → `locked`.
 - **The rule is today's:** the request's platform and version, and the country from
@@ -813,6 +825,45 @@ wrapper.
   - **Tests:** `apps/web/test/licence-household.web.test.ts` (42 against Postgres, with the
     no-plaintext search over the labels' text, the Lablo code, the household's key and `auth` and
     the voucher's code); the e2e's second test (a voucher, a household of two, a seat removed).
+- **The purchase (step 71c1;** ADR-016 §F's and §G's "Built in step 71c1"):
+
+  | Call | Body | Answers |
+  |---|---|---|
+  | `POST /v1/licence/purchase` | `{tvId, secret, platform, appVersion, householdId, auth, country, store, product, receipt}` | the token |
+
+  - **`store`** is `samsung`, or `fake` outside Vercel (the desktop dev app and the e2e; refused
+    on Vercel with 400). **`country`** is the TV's own, two capital letters ("The country code
+    must be retrieved from the TV"). **`receipt`** is Samsung's `InvoiceID` or the fake store's
+    receipt; the server keeps only its b64url SHA-256 (`storeRefHash`) in `Licence.receiptHash`.
+  - **The licence belongs to the household the request proves** (`householdId` and `auth`). The
+    answer is the calling TV's token: a TV not seated there sees the licence once it joins.
+  - **Samsung's path** (`apps/web/src/server/stores/samsung-dpi.ts`): `invoice/list` for the
+    household (`CustomID` = the household id, the TV's `OrderCustomID` at `buyItem`), `ItemType`
+    `"2"`, pages of 100 until `EOF`, keyed by `CheckValue` (Base64 HMAC-SHA256 under the DPI key
+    over `AppID + CustomID + CountryCode + ItemType + PageNumber`); the invoice must be there, not
+    cancelled, and of the product asked for (`LABLO_PASS_1Y` or `LABLO_LIFETIME`); then
+    `invoice/verify`, the licence row, and `invoice/apply` when the list says it is unapplied.
+  - **Passes stack:** each pass starts at the later of its own start and the previous pass's
+    end, so a second pass adds a year; a refunded pass takes its year back. A row's `until` is its
+    own end; the token's is the stack's.
+  - **A retry** (a lost answer) answers the token and writes nothing more; Samsung's invoice is
+    listed and verified again, and applied only if it still isn't.
+  - **Its refusals:** 400 a body the protocol refuses (and `fake` or `browser` on Vercel); 413;
+    401 another secret or another `auth`; 404 an unknown household, or an invoice the household's
+    list doesn't hold; 409 an invoice cancelled, of another product or not ours, or a receipt
+    another household holds; 429 past 20 purchases in 10 minutes from one address; 503 when the
+    database fails, when Samsung's env is unset or malformed (Samsung purchases only), or when
+    Samsung answers anything but success, an HTTP error, a bad answer or nothing within 5 s
+    (the log shows only `SAMSUNG_…`, never a key, an invoice or a household). A failed apply
+    answers 503 and keeps the licence; the TV's retry applies it.
+  - **Tests:** `apps/web/test/licence-purchase.web.test.ts` (against Postgres, Samsung played by
+    a fake; the no-plaintext search through the route file with the real DPI client behind a
+    scripted `fetch`), `apps/web/test/samsung-dpi.test.ts` (the client and its env, in
+    `pnpm test`), the e2e's third test (two passes in the fake store stack; a Samsung purchase
+    answers 503 on a server without its env).
+  - **By hand** (after `pnpm web:dev`, with a household made as above): the same body with
+    `"country":"US","store":"fake","product":"pass","receipt":"fake-1"` answers a token whose doc
+    says `"state":"licensed"`.
 - **No migration:** the tables are step 71a's. Nothing here is in production before step 34.
 
 ## The wipe restored from the real API (step 32d1)

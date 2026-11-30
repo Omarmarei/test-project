@@ -28,6 +28,7 @@ let raw: pg.Client;
 
 const T0 = Date.UTC(2026, 11, 1, 9, 0, 0);
 const DAY = 86_400_000;
+const YEAR = 365 * DAY;
 const WEEK = 7 * DAY;
 let clock: number;
 let limiter: MemoryRateLimiter;
@@ -37,8 +38,13 @@ const PAIR = signKeyPairFromSeed(new Uint8Array(32).fill(7));
 const SIGNER = { publicKey: toBase64Url(PAIR.publicKey), secretKey: PAIR.secretKey };
 const DEV_PUBLIC_KEY = toBase64Url(signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL))).publicKey);
 
+/** These routes never reach Samsung (the purchase is licence-purchase.web.test.ts's). */
+const noSamsung = (): never => {
+  throw new Error('no Samsung here');
+};
+
 function deps(changes: Partial<LicenceDeps> = {}): LicenceDeps {
-  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, signer: SIGNER, policy: null, production: false, ...changes };
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, signer: SIGNER, policy: null, production: false, samsung: noSamsung, ...changes };
 }
 
 type Rule = LicencePolicy['rules'][number];
@@ -128,6 +134,7 @@ async function licence(owner: { tv: LicenceKeys } | { householdId: string }, kin
       store: 'fake',
       receiptHash: `receipt-${receipts}`,
       refundedAt: refundedAt === null ? null : new Date(refundedAt),
+      createdAt: new Date(clock),
     },
   });
 }
@@ -402,22 +409,48 @@ describe('the rule for a check', () => {
 describe('a licence', () => {
   it('counts when it is lifetime, or a pass whose end is after now', () => {
     const now = T0;
-    const pass = (until: number) => ({ kind: 'pass', until: new Date(until) });
-    const lifetime = { kind: 'lifetime', until: null };
+    const pass = (from: number, until: number) => ({ kind: 'pass', createdAt: new Date(from), until: new Date(until) });
+    const lifetime = { kind: 'lifetime', createdAt: new Date(now - DAY), until: null };
     expect(countingLicence([], now)).toBeNull();
     expect(countingLicence([lifetime], now)).toStrictEqual({ kind: 'lifetime' });
-    expect(countingLicence([pass(now + 1)], now)).toStrictEqual({ kind: 'pass', until: now + 1 });
-    expect(countingLicence([pass(now)], now)).toBeNull();
-    expect(countingLicence([pass(now - DAY)], now)).toBeNull();
-    // Of several passes the latest end; lifetime beats any pass, wherever it is in the rows.
-    expect(countingLicence([pass(now + DAY), pass(now + 3 * DAY), pass(now + 2 * DAY)], now)).toStrictEqual({ kind: 'pass', until: now + 3 * DAY });
-    expect(countingLicence([pass(now + 3 * DAY), pass(now - DAY)], now)).toStrictEqual({ kind: 'pass', until: now + 3 * DAY });
-    expect(countingLicence([pass(now + DAY), lifetime], now)).toStrictEqual({ kind: 'lifetime' });
-    expect(countingLicence([lifetime, pass(now + DAY)], now)).toStrictEqual({ kind: 'lifetime' });
-    expect(countingLicence([pass(now - DAY), lifetime, pass(now - 2 * DAY)], now)).toStrictEqual({ kind: 'lifetime' });
-    // A kind this server doesn't know counts by its date, or not at all without one.
-    expect(countingLicence([{ kind: 'reviewer', until: new Date(now + DAY) }], now)).toStrictEqual({ kind: 'pass', until: now + DAY });
-    expect(countingLicence([{ kind: 'reviewer', until: null }], now)).toBeNull();
+    expect(countingLicence([pass(now - DAY, now + 1)], now)).toStrictEqual({ kind: 'pass', until: now + 1 });
+    expect(countingLicence([pass(now - YEAR, now)], now)).toBeNull();
+    expect(countingLicence([pass(now - YEAR - DAY, now - DAY)], now)).toBeNull();
+    // Lifetime beats any pass, wherever it is in the rows.
+    expect(countingLicence([pass(now - DAY, now + DAY), lifetime], now)).toStrictEqual({ kind: 'lifetime' });
+    expect(countingLicence([lifetime, pass(now - DAY, now + DAY)], now)).toStrictEqual({ kind: 'lifetime' });
+    expect(countingLicence([pass(now - 2 * YEAR, now - DAY), lifetime, pass(now - 2 * YEAR, now - 2 * DAY)], now)).toStrictEqual({ kind: 'lifetime' });
+    // A kind this server doesn't know counts by its dates, or not at all without an end.
+    expect(countingLicence([{ kind: 'reviewer', createdAt: new Date(now - DAY), until: new Date(now + DAY) }], now)).toStrictEqual({ kind: 'pass', until: now + DAY });
+    expect(countingLicence([{ kind: 'reviewer', createdAt: new Date(now - DAY), until: null }], now)).toBeNull();
+  });
+
+  it('of several passes stacks them in the order they were given: each starts at the later of its own start and the last end (step 71c1)', () => {
+    const now = T0;
+    const pass = (from: number, until: number) => ({ kind: 'pass', createdAt: new Date(from), until: new Date(until) });
+    // Bought 10 and 5 days ago: the second year starts where the first ends, in either row order.
+    const first = pass(now - 10 * DAY, now - 10 * DAY + YEAR);
+    const second = pass(now - 5 * DAY, now - 5 * DAY + YEAR);
+    expect(countingLicence([first, second], now)).toStrictEqual({ kind: 'pass', until: now - 10 * DAY + 2 * YEAR });
+    expect(countingLicence([second, first], now)).toStrictEqual({ kind: 'pass', until: now - 10 * DAY + 2 * YEAR });
+    // Three, the middle one given while the first still ran.
+    const third = pass(now - 3 * DAY, now - 3 * DAY + YEAR);
+    expect(countingLicence([third, first, second], now)).toStrictEqual({ kind: 'pass', until: now - 10 * DAY + 3 * YEAR });
+    // A pass given after the last one ended starts on its own day.
+    const lapsed = pass(now - 400 * DAY, now - 400 * DAY + YEAR);
+    const fresh = pass(now - 10 * DAY, now - 10 * DAY + YEAR);
+    expect(countingLicence([fresh, lapsed], now)).toStrictEqual({ kind: 'pass', until: now - 10 * DAY + YEAR });
+    // Two that both ended stay ended, even stacked.
+    expect(countingLicence([pass(now - 3 * YEAR, now - 2 * YEAR), pass(now - 3 * YEAR, now - 2 * YEAR)], now)).toBeNull();
+    // Given at the same moment: two years from it.
+    expect(countingLicence([pass(now - DAY, now - DAY + YEAR), pass(now - DAY, now - DAY + YEAR)], now)).toStrictEqual({ kind: 'pass', until: now - DAY + 2 * YEAR });
+    // A row whose end comes before its start adds nothing, wherever it sorts.
+    expect(countingLicence([pass(now, now - DAY)], now)).toBeNull();
+    expect(countingLicence([pass(now - DAY, now + DAY), pass(now, now - DAY)], now)).toStrictEqual({ kind: 'pass', until: now + DAY });
+    expect(countingLicence([pass(now - 2 * DAY, now - 3 * DAY), pass(now - DAY, now + DAY)], now)).toStrictEqual({ kind: 'pass', until: now + DAY });
+    // Rows of the same start add their lengths, in either order.
+    expect(countingLicence([pass(now - DAY, now + 9 * DAY), pass(now - DAY, now + DAY)], now)).toStrictEqual({ kind: 'pass', until: now + 11 * DAY });
+    expect(countingLicence([pass(now - DAY, now + DAY), pass(now - DAY, now + 9 * DAY)], now)).toStrictEqual({ kind: 'pass', until: now + 11 * DAY });
   });
 
   it('of the TV’s own makes it licensed, past the trial’s end and where the lock is off', async () => {
@@ -494,7 +527,7 @@ describe('a TV with a seat', () => {
     expect(await state(three, {}, d)).toStrictEqual({ v: 1, tvIdHash: three.tvIdHash, state: 'locked', seats: 1, serverNow: clock, expiresAt: clock + WEEK });
   });
 
-  it('counts its own licence beside the household’s: the better of the two', async () => {
+  it('counts its own licence beside the household’s: their passes stack (step 71c1), lifetime beats them', async () => {
     const d = locked();
     const tv = newTv();
     await check(tv, {}, d);
@@ -502,7 +535,7 @@ describe('a TV with a seat', () => {
     await seat(tv, home);
     await licence({ householdId: home }, 'pass', T0 + 30 * DAY);
     await licence({ tv }, 'pass', T0 + 90 * DAY);
-    expect(await state(tv, {}, d)).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: T0 + 90 * DAY }, seats: 1 });
+    expect(await state(tv, {}, d)).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: T0 + 120 * DAY }, seats: 1 });
     await licence({ householdId: home }, 'lifetime');
     expect(await state(tv, {}, d)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
   });
@@ -546,6 +579,8 @@ describe('the rate limits', () => {
       redeem: { scope: 'licence-redeem', rule: { limit: 10, windowMs: 3_600_000 } },
       household: { scope: 'licence-household', rule: { limit: 30, windowMs: 600_000 } },
       seats: { scope: 'licence-seats', rule: { limit: 60, windowMs: 600_000 } },
+      // Step 71c1's purchase (licence-purchase.web.test.ts).
+      purchase: { scope: 'licence-purchase', rule: { limit: 20, windowMs: 600_000 } },
     });
     const tv = newTv();
     for (let i = 0; i < 119; i++) expect((await check(tv)).status, `check ${i}`).toBe(200);

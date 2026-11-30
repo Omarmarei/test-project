@@ -42,8 +42,13 @@ const PAIR = signKeyPairFromSeed(new Uint8Array(32).fill(7));
 const SIGNER = { publicKey: toBase64Url(PAIR.publicKey), secretKey: PAIR.secretKey };
 const DEV_PUBLIC_KEY = toBase64Url(signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL))).publicKey);
 
+/** These routes never reach Samsung (the purchase is licence-purchase.web.test.ts's). */
+const noSamsung = (): never => {
+  throw new Error('no Samsung here');
+};
+
 function deps(changes: Partial<LicenceDeps> = {}): LicenceDeps {
-  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, signer: SIGNER, policy: null, production: false, ...changes };
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, signer: SIGNER, policy: null, production: false, samsung: noSamsung, ...changes };
 }
 
 type Rule = LicencePolicy['rules'][number];
