@@ -243,7 +243,10 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
 5. **`LABLO_RATE_SECRET`:** 32 or more random characters, for example
    `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`, kept in his
    password manager. Changing it later only resets the rate limits.
-6. The config keys (config.md, "The keys") and the later steps' keys (RELAY step 34's list).
+6. **`LABLO_LICENCE_KEY`** (step 71b1): the licence's signing seed, made with
+   `pnpm sign-config keygen --out <file outside the repo>` ("The licence check" below). Its
+   public key goes into the config's `licence.tokenKeys` before the config is signed.
+7. The config keys (config.md, "The keys") and the later steps' keys (RELAY step 34's list).
 
 ### Vercel's environment
 
@@ -257,9 +260,11 @@ they answer 503).
 | `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | the runtime | |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | the runtime | `https://<name>.upstash.io`, no path. |
 | `LABLO_RATE_SECRET` | the runtime | At least 32 characters. |
+| `LABLO_LICENCE_KEY` | the runtime (the licence routes) | The seed file's line. Without it, or with the dev key, the licence routes answer 503; the other routes go on. |
 
 `VERCEL` is Vercel's own. With it set, `createServices` refuses a missing name (the routes answer
-503 and health says which part is down), and the build refuses a missing `R2_ACCOUNT_ID`.
+503 and health says which part is down), and the build refuses a missing `R2_ACCOUNT_ID`. The
+licence's setup refuses a missing or dev `LABLO_LICENCE_KEY` the same way, for its own routes.
 
 ### The order
 
@@ -723,6 +728,66 @@ store. Step 71a makes the tables; the routes come in step 71b, so nothing writes
 - **Tests:** `pnpm test:web` (`apps/web/test/database.web.test.ts`: the nine tables, each licence
   table's columns pinned, each constraint refused by Postgres by name); `pnpm test` runs
   `web-db.test.ts` (the column guards).
+
+## The licence check (step 71b1)
+
+How a TV learns its state ([ADR-016](../adr/ADR-016-licence-trial-token-household.md) §A, §D and
+§F). The work is in `apps/web/src/server/licence.ts` (the check and the token) and
+`licence-setup.ts` (the signing key and the policy); `src/app/v1/licence/check/route.ts` is a thin
+wrapper. Redeem, the household and the seats come in step 71b2.
+
+| Call | Body | Answers |
+|---|---|---|
+| `POST /v1/licence/check` | `{tvId, secret, platform, appVersion}` (at most 2 KB) | the token `{doc, sig}` |
+
+- **The token's doc** is `{v: 1, tvIdHash, state, seats, serverNow, expiresAt}`, plus `trialEnds`
+  for `trial` and `licence` for `licensed`. It holds 7 days (`LICENCE_TOKEN_LIFE_MS`).
+- **The state, in this order:**
+  1. a licence that counts (the TV's own or its household's; not refunded; lifetime, or a pass
+     whose end is after now) → `licensed`;
+  2. no licence rule matches, or the first that does has the lock off → `exempt`;
+  3. before the trial's end → `trial`, after it → `locked`.
+- **The rule is today's:** the request's platform and version, and the country from
+  `x-vercel-ip-country`. A TV whose trial began is `exempt` where the lock is off now. Its lock-on
+  date stays, so the same trial counts on if a lock comes back.
+- **What the server keeps:** a `Trial` row with `tokenHash(tvId)`, `tokenHash(secret)`, the first
+  check's platform and time, and the lock-on date. The first TV to send a `tvId` claims it. A
+  seated TV's check moves its seat's `seenAt`.
+- **The lock-on date** is written once, at the first check under a rule that locks: the later of
+  the first check and the rule's `from`. The trial ends `trialDays` (today's) after it.
+- **The policy** is the `licence` block of `config/config.signed.json`, bundled into the function.
+  The file has none yet (step 72 adds it), so every TV reads `exempt` unless it has a licence.
+- **The signing key** is `LABLO_LICENCE_KEY`:
+  - **Outside Vercel,** unset: the dev key (its seed is SHA-256 of `lablo.licence.dev-key.v1`,
+    public on purpose).
+  - **On Vercel** an unset key, a malformed one and the dev key are refused.
+  - **A key the config's `licence.tokenKeys` don't list is refused everywhere:** every TV would
+    drop its token.
+  - A refusal answers 503 on the licence routes only, and the log says why, for example
+    `licence: check failed (LicenceSetupError: on Vercel the licence needs LABLO_LICENCE_KEY (RELAY step 34))`.
+- **Making the key** (Omar, at step 34; never in the repo or a chat):
+  `pnpm sign-config keygen --out <file outside the repo>` writes the seed and prints its public
+  key. `LABLO_LICENCE_KEY` in Vercel is the file's line (or the 43 characters after the colon).
+  The public key goes into `config/config.json`'s `licence.tokenKeys`, then the config is signed.
+  Keep the seed in the password manager and on paper, like the config keys.
+- **Rotating it** (ADR-016 §D): add the new public key to `tokenKeys` and sign the config; wait a
+  day (TVs refresh the config every 6 h); change `LABLO_LICENCE_KEY` and redeploy; drop the old
+  key from `tokenKeys` 7 days later, once the last token it signed has expired.
+- **The refusals:** 400 a body the protocol refuses (the dev app's `browser` platform too, until
+  step 71b2); 413 over 2 KB; 401 another secret for a claimed `tvId`; 429 past 120 checks in 10
+  minutes from one address, or past 100 new TVs in a day from one address (`Retry-After`; a TV
+  the server knows never meets the second limit); 503 when the database, a service or the setup
+  fails.
+- **Every answer** carries `access-control-allow-origin: *` and `cache-control: no-store`; the
+  preflight allows `content-type`.
+- **Tests:** `pnpm test:web` (`apps/web/test/licence.web.test.ts`, 34 tests against Postgres,
+  with the no-plaintext search over every table's rows and the log); `pnpm test` runs
+  `licence-setup.test.ts` (the key and the policy); `pnpm e2e:web --project=phone licence` (one
+  test over HTTP against `next start`).
+- **By hand** (after `pnpm web:dev`):
+  `curl -s -X POST http://localhost:3100/v1/licence/check -H "content-type: application/json" -d "{\"tvId\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"secret\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"platform\":\"webos\",\"appVersion\":\"1.1.0\"}"`
+  answers a token whose doc says `"state":"exempt"`.
+- **No migration:** the tables are step 71a's. Nothing here is in production before step 34.
 
 ## The wipe restored from the real API (step 32d1)
 

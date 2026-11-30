@@ -2338,6 +2338,24 @@ export type PlayRequest = { key: ContentKey; src: string; mode: 'live'|'vod'|'ca
 - **A secret is kept only as its hash.** The test guard `plainSecretColumn` (`apps/web/test/web-db.ts`) refuses a column named for a secret (`secret`, `auth`, `token`, `receipt`, `voucher`, `code`, `key`, or `tv` with `id`) unless its name ends in `Hash`. `DiagReport.code`, a support code the TV shows, is the one listed exception. `FORBIDDEN_COLUMN_WORDS` still refuses a device ID, an email, an address or a URL.
 - **Tests:** `pnpm test:web` pins the nine tables and each licence table's columns, and has Postgres refuse each broken row by its constraint's name. `web-db.test.ts` (in `pnpm test`) covers the guard.
 
+**Built in step 71b1: the licence check** (`apps/web/src/server/licence.ts`, `licence-setup.ts`, `src/app/v1/licence/check/route.ts`; ADR-016 §D's "Built in step 71b1"; runbook web.md "The licence check"):
+- **`POST /v1/licence/check`** `{tvId, secret, platform, appVersion}` answers the signed token `{doc, sig}`.
+- **`claimTv`:** reads the `Trial` row by `tokenHash(tvId)`. An unknown TV is counted against the new TVs' limit, inserted with `ON CONFLICT DO NOTHING` and read again, so of two first checks at once one claims the id. Another secret's hash is refused with 401 (compared in constant time).
+- **`tokenFor`** (redeem and the household's routes will answer it too, step 71b2):
+  - moves a seated TV's `seenAt` and counts its household's seats (at most 5 in a token);
+  - reads the licences that aren't refunded, the TV's own and its household's, and picks the one that counts (`countingLicence`: lifetime, else the pass that ends last, if after now);
+  - works out the state: `licensed`; else `exempt` when no rule matches or the first that does has the lock off; else `trial` before the lock-on date plus `trialDays`, and `locked` from then on;
+  - signs `JSON.stringify(doc)` with `signLicenceToken`. `serverNow` is the server's clock and `expiresAt` 7 days later.
+- **`lockFromOf`:** one `UPDATE … SET "lockFrom" = COALESCE("lockFrom", …) RETURNING`, so the date is written once and the stored one is always the one answered.
+- **`licence-setup.ts`:**
+  - `licenceSignerFrom(env)`: `LABLO_LICENCE_KEY`'s seed, or the dev key outside Vercel. On Vercel an unset key, a malformed one and the dev key throw `LicenceSetupError`.
+  - `licencePolicyFrom(signed)`: the `licence` block of the bundled `config/config.signed.json`, or null.
+  - `licenceSetupFrom`: refuses a key the policy's `tokenKeys` don't list.
+  - `licenceSetup()`: one per process, on `globalThis`, as the services are.
+- **`licenceRoute`:** 503 with only the error's kind in the log, except a `LicenceSetupError`'s own message (it names a variable, never a value).
+- **Rate limits** (`LICENCE_LIMITS`, through `rateKey`): `licence-check` 120 in 10 minutes, `licence-register` 100 in a day.
+- **Tests:** `licence.web.test.ts` against Postgres (the row and its claim, the trial's dates to the millisecond, the rule's inputs, the licences, the seats, the limits, the route through the process's services with the no-plaintext search); `licence-setup.test.ts` in `pnpm test`; `apps/web/e2e/licence.spec.ts` against `next start`.
+
 **Built in step 29a: the web app, its database, its lint and CI** (`apps/web`: `src/app/v1/health/route.ts`, `src/server/health.ts`, `src/server/db.ts`, `prisma/schema.prisma` and its first migration, `prisma.config.ts`, `next.config.ts`, `docker-compose.yml`, `.env.example`; `eslint.config.js`'s `NO_OUTBOUND_RULES`; `vitest.web.config.ts`; CI's `web` job; runbook `docs/runbooks/web.md`):
 - **The stack, as pinned:** Next.js 16.4.4 (16.4.5 since step 29b2b: no advisory, its native SWC binding loads under Smart App Control) (App Router, Turbopack builds), React 19.3.1, Prisma 7.10.1 with the Rust-free client (the `prisma-client` generator into the gitignored `src/generated/prisma`, run by the app's postinstall; a wasm query compiler; node-postgres through `@prisma/adapter-pg`, connect timeout 2 s), Postgres 17. Under Smart App Control the native SWC binding loads and the schema engine (`prisma migrate`) starts; `allowBuilds` gained `@prisma/engines` and `prisma`.
 - **The local database:** `postgres:17-alpine` in Docker on `127.0.0.1:54329`, `trust` authentication, so no password exists anywhere (CI's service container the same). `DATABASE_URL` comes from the environment or the gitignored `apps/web/.env`.

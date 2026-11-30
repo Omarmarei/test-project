@@ -10,8 +10,9 @@
   - `tools/sign-config`: the policy's checks;
   - `packages/crypto/src/licence.ts` (step 70b): the TV's keys (`licenceKeys`) and the token's signature (`signLicenceToken`, `verifyLicenceToken`), with shared vectors in `packages/crypto/test/vectors.json`;
   - `packages/crypto/src/household.ts` (step 70c): the Lablo code's keys, the sealed seat label and the `link` envelope, with shared vectors;
-  - `apps/web/prisma/schema.prisma` and its migration `licence_tables` (step 71a): the server's five tables (§G).
-- **Built later:** the server (71), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase (74–76).
+  - `apps/web/prisma/schema.prisma` and its migration `licence_tables` (step 71a): the server's five tables (§G);
+  - `apps/web/src/server/licence.ts` and `licence-setup.ts` (step 71b1): the check, the token, the signing key and the policy (§D's "Built in step 71b1").
+- **Built later:** the rest of the server (71b2–71d), the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase (74–76).
 
 ## Context
 - **Omar's decisions (PLAN-2 §2):**
@@ -108,6 +109,22 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   3. sign with the new key;
   4. drop the old key once the last token it signed has expired.
 - **The dev licence key's seed** is SHA-256 of the public label `lablo.licence.dev-key.v1`, as for the config's dev key. Development and test servers sign with it.
+- **Built in step 71b1** (`apps/web/src/server/licence.ts`, `licence-setup.ts`; `POST /v1/licence/check`). Calls made there (reversible until step 34's production migration):
+  - **The state's order:**
+    1. a licence that counts → `licensed`;
+    2. no rule matches, or the first that does has `lock: false` → `exempt`;
+    3. before the trial's end → `trial`; after it → `locked`.
+
+    A licensed TV reads `licensed` even where the lock is off, so a voucher's answer shows that it worked.
+  - **A licence that counts** is not refunded, and is lifetime or a pass whose `until` is after now. Lifetime beats a pass; of several passes the latest end wins. The TV's own licences and its household's both count.
+  - **The rule is today's:** the request's platform and version and the geo header's country, matched with `@lablo/protocol`'s `licenceRuleFor`, as the TV matches them.
+  - **A TV whose trial began, and that now matches no locking rule, is `exempt`.** The config must be able to switch the lock off for a store and country (Omar's decision 3), so today's rule decides and the trial that began does not. The lock-on date stays as written: when a lock is back, the same trial counts on, and one that ended is `locked`. A TV that moves to a country with the lock off (or reaches the server through one) reads `exempt` while it is there.
+  - **The trial's end** is the stored lock-on date plus today's `trialDays`. The date is written in one statement that keeps a date already there.
+  - **A token holds 7 days** (the protocol allows 31). A refund, or a seat removed, reaches a TV that stays offline after at most 7 days plus `graceDays`.
+  - **`seats`** is the household's seat count, never more than 5 in a token.
+  - **The signing key** `LABLO_LICENCE_KEY` is the seed as 43 base64url characters; `pnpm sign-config keygen` makes one. A server on Vercel refuses an unset key, a malformed one and the dev key. Any server refuses a key the config's `tokenKeys` don't list, since every TV would drop its token. A refusal answers 503 on the licence routes only.
+  - **Rate limits per caller address:** 120 checks in 10 minutes; 100 new TVs in a day, because a `Trial` row is kept for good.
+  - **Still open, for step 72a:** a backup code typed on a second TV of the same brand becomes that TV's master (ADR-006's restore by code), so both TVs derive one `tvId`: one trial and one seat between them, and the server can't tell them apart. 72a decides what `licenceKey` is derived from on a TV that has a device ID.
 
 ### E. On the TV (step 72 builds it)
 - The licence worker checks after the first paint and every 12 h, and caches the token. main.js gets only a small state signal.
@@ -131,6 +148,8 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 | `POST /v1/licence/payment` | the household's, plus `store: "paymentwall"`, `product` | `{url, exp}`: Paymentwall's hosted form, signed on the server |
 | `GET /v1/licence/paymentwall` | Paymentwall's pingback | `OK` |
 
+- **Built so far:** `check` (step 71b1). Its refusals: 400 a body the protocol refuses, 413 over 2 KB, 401 another secret for a claimed `tvId`, 429 past a rate limit, 503 when the database, a service or the setup fails.
+- **For step 71b2:** the token that redeem and the household's routes answer needs today's rule, so those requests gain `platform` and `appVersion`. The check also takes the dev app's `browser` platform, which a server on Vercel refuses, as it refuses the `fake` store.
 - **No request field takes free text.** Every string is base64url bytes, an enum, a version, a voucher code or a store reference (1–128 characters, no `/`, `.`, `:` or space). A sample test puts a URL, a name and an email in each field and checks each is refused.
 
 ### G. The store hosts (step 71c builds the calls)
