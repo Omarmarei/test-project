@@ -156,9 +156,9 @@ describe('the database line', () => {
     expect(databaseLine('postgresql://lablo:s3cret@localhost:5433/lablo?schema=public')).toBe('database: localhost:5433/lablo');
     expect(databaseLine('postgres://u:p@127.0.0.1/lablo_test')).toBe('database: 127.0.0.1:5432/lablo_test');
     expect(databaseLine('postgres://u:p@[::1]:6000/x')).toBe('database: [::1]:6000/x');
-    const remote = databaseLine('postgresql://owner:npg_s3cretvalue@ep-quiet-sea-123.eu-central-1.aws.neon.tech/neondb?sslmode=require');
+    const remote = databaseLine('postgresql://owner:made-up-password@ep-quiet-sea-123.eu-central-1.aws.neon.tech/neondb?sslmode=require');
     expect(remote).toBe('database: ep-quiet-sea-123.eu-central-1.aws.neon.tech:5432/neondb (not local)');
-    expect(remote).not.toContain('npg_');
+    expect(remote).not.toContain('made-up-password');
   });
 
   it('refuses a URL it can’t read without repeating it', () => {
