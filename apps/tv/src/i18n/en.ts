@@ -488,6 +488,9 @@ export const EN = {
   'prayerAlert.pausedNoMute': "Prayer time: {time} in {city}. Paused until {until}: this TV can't mute Lablo alone",
   'prayerAlert.resume': 'Resume now',
   'prayerAlert.soundOn': 'Sound on',
+  // Ramadan's countdowns (RELAY step 69f1), beside the clock in the live header and the info bar: {time} is the movie details' length ("2 h 14 min").
+  'ramadan.iftar': 'Iftar in {time}',
+  'ramadan.suhoor': 'Suhoor ends in {time}',
 
   // The settings screen and the guides screen (RELAY step 22b2). Links are data; XMLTV is an argument.
   'settings.open': 'Settings',

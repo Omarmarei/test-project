@@ -64,6 +64,7 @@ import { createReminderStore } from './reminders/reminder-store';
 import { createPrayerClock } from './prayer/prayer-clock';
 import { playerActs } from './prayer/prayer-acts';
 import { createPrayerStore } from './prayer/prayer-store';
+import { ramadanCountdown } from './prayer/ramadan';
 import { createFollowReminders } from './reminders/follow-reminders';
 import { foundOf, watchReminder } from './reminders/reminder-watch';
 import type { DetailsReminders } from './guide/programme-details';
@@ -1064,8 +1065,10 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     if (refusedBefore && rule === null) live.previewChanged();
     refusedBefore = rule !== null;
   });
+  // Ramadan's Iftar and Suhoor countdowns (step 69f1): on the live screen's minute tick, with a city chosen.
+  const ramadan = computed(() => ramadanCountdown(prayer.settings.value, live.clock.value));
   showFocus(live.nav);
-  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} />, into);
+  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} />, into);
   paint();
   // The player's engines (AVPlay's object on Tizen) take most of a second to make on the Samsung TV
   // (step 39s4): made once the live screen has painted, while the query worker answers the check

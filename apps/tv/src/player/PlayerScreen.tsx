@@ -1,3 +1,4 @@
+import type { ReadonlySignal } from '@preact/signals';
 import type { VNode } from 'preact';
 import type { EpgProgramme } from '@lablo/core';
 import type { EpgNowNext } from '@lablo/data';
@@ -8,6 +9,8 @@ import type { Refusal } from '../gate/gate-state';
 import { messageIn } from '../gate/gate-state';
 import type { AppI18n, MessageKey } from '../i18n';
 import type { Live, LiveRow } from '../live/live-state';
+import type { RamadanCountdown } from '../prayer/ramadan';
+import { countdownText } from '../prayer/ramadan';
 import type { ArchiveProgramme } from './catchup';
 import type { EpisodeMark, Player, PlayerAction, PlayingMovie, UpNext } from './player-state';
 import { BLOCKLIST_REFUSAL } from './player-state';
@@ -173,11 +176,24 @@ interface InfoBarProps {
   readonly movie: PlayingMovie | null;
   /** The channel is in a favourites list (step 35c). */
   readonly starred: boolean;
+  /** Ramadan's Iftar or Suhoor countdown (step 69f1), before the clock. */
+  readonly ramadan: ReadonlySignal<RamadanCountdown | null> | null;
 }
 
-function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, movie, starred }: InfoBarProps) {
+/** Ramadan's countdown on the info bar's head (step 69f1), before the clock; nothing outside Ramadan. */
+function barCountdown(i18n: AppI18n, countdown: RamadanCountdown | null, clock: number) {
+  if (countdown === null) return null;
+  return (
+    <span class="player__countdown" data-testid="player-countdown" data-kind={countdown.kind} data-due={countdown.due}>
+      {countdownText(i18n, countdown, clock)}
+    </span>
+  );
+}
+
+function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, movie, starred, ramadan }: InfoBarProps) {
   const { t } = i18n;
   const clock = live.clock.value;
+  const countdown = barCountdown(i18n, ramadan === null ? null : ramadan.value, clock);
   const now = guide === undefined ? null : guide.now;
   const next = guide === undefined ? null : guide.next;
   const progress = now === null || now.end <= now.start ? 0 : (clock - now.start * MINUTE_MS) / ((now.end - now.start) * MINUTE_MS);
@@ -201,6 +217,7 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
           <span class="player__name" dir="auto" translate={false} data-testid="player-name">
             {episode === null ? movie.item.name : episode.show.name}
           </span>
+          {countdown}
           <span class="player__clock">{i18n.time(new Date(clock))}</span>
         </div>
         {episode !== null && <EpisodeLine i18n={i18n} episode={episode} class="player__episode" testId="player-episode" />}
@@ -221,6 +238,7 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
         {row !== null && row.item.catchup !== null && <Badge label={t('badge.catchUp')} />}
         {/* A plain pause on live (step 66d): with catch-up, the seek bar says it. */}
         {archive === null && player.status.value.state === 'paused' && player.target.value === player.playing.value && <Badge label={t('player.paused')} testId="player-paused" />}
+        {countdown}
         <span class="player__clock">{i18n.time(new Date(clock))}</span>
       </div>
       {archive !== null ? (
@@ -417,7 +435,7 @@ function StillCard({ prompt, i18n, screen, binding, movie }: { prompt: StillProm
  * black side bars itself, under everything else: outside its 4:3 box the `<video>` leaves the
  * stage transparent, and so the page's own colour would show (AVPlay's plane is black there).
  */
-export function PlayerScreen({ live, player, i18n, over = null }: { live: Live; player: Player; i18n: AppI18n; over?: VNode | null }) {
+export function PlayerScreen({ live, player, i18n, over = null, ramadan = null }: { live: Live; player: Player; i18n: AppI18n; over?: VNode | null; ramadan?: ReadonlySignal<RamadanCountdown | null> | null }) {
   const { t } = i18n;
   const binding = live.binding;
   const focus = useFocus(binding);
@@ -547,7 +565,7 @@ export function PlayerScreen({ live, player, i18n, over = null }: { live: Live; 
         )}
         {subtitles.cues.length > 0 && <SubtitleOverlay cues={subtitles.cues} size={player.menu.size.value} background={appearance.captionBackground.value} color={appearance.captionColor.value} />}
         {screen !== null && menu === null && panel === null && over === null && player.info.value && (
-          <InfoBar live={live} player={player} i18n={i18n} screen={screen} binding={binding} row={row} guide={guide} archive={archive} movie={movie} starred={starred} />
+          <InfoBar live={live} player={player} i18n={i18n} screen={screen} binding={binding} row={row} guide={guide} archive={archive} movie={movie} starred={starred} ramadan={ramadan} />
         )}
       </div>
       {menu !== null && <TrackMenuPanel menu={player.menu} tracks={status.tracks} feed={subtitles.feed} i18n={i18n} screen={menu} binding={binding} />}

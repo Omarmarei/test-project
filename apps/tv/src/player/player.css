@@ -352,6 +352,15 @@ html[data-preview='on'] .player-stage {
   margin-right: var(--space-5);
 }
 
+/* Ramadan's Iftar or Suhoor countdown (step 69f1): before the clock; the channel's name gives it room. */
+.player__countdown {
+  flex: none;
+  margin-right: var(--space-5);
+  white-space: nowrap;
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
 .player__clock {
   flex: none;
   font-size: var(--font-size-heading);

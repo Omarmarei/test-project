@@ -448,6 +448,8 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'prayerAlert.pausedNoMute': 'حان وقت الصلاة: {time} في {city}. متوقف مؤقتًا حتى {until}، لأن هذا التلفاز لا يستطيع كتم صوت التطبيق وحده',
   'prayerAlert.resume': 'استئناف الآن',
   'prayerAlert.soundOn': 'تشغيل الصوت',
+  'ramadan.iftar': 'الإفطار بعد {time}',
+  'ramadan.suhoor': 'الإمساك بعد {time}',
 
   'settings.open': 'الإعدادات',
   'settings.title': 'الإعدادات',
