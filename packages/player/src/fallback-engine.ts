@@ -64,11 +64,14 @@ export class FallbackEngine implements PlayerEngine {
 
   /**
    * The active engine's, but the fits both have: the picture's mode is chosen once for every
-   * channel, and either engine may play the next one.
+   * channel, and either engine may play the next one. The mute (step 69d) is `device` when either
+   * engine's is: both are muted together, so the TV's own mute (AVPlay's) covers the `<video>` too.
    */
   get caps(): EngineCaps {
-    const fallback = this.fallback.caps.fits;
-    return { ...this.active.caps, fits: this.primary.caps.fits.filter((fit) => fallback.indexOf(fit) !== -1) };
+    const fallback = this.fallback.caps;
+    const primary = this.primary.caps;
+    const mute = primary.mute === 'device' || fallback.mute === 'device' ? 'device' : this.active.caps.mute;
+    return { ...this.active.caps, fits: primary.fits.filter((fit) => fallback.fits.indexOf(fit) !== -1), mute };
   }
 
   /** The engine that plays now (for the platform's picture and tests). */
@@ -117,6 +120,12 @@ export class FallbackEngine implements PlayerEngine {
   setFit(fit: PictureFit): void {
     this.primary.setFit(fit);
     this.fallback.setFit(fit);
+  }
+
+  /** Both engines, like the rect: either may play while the mute lasts. */
+  setMuted(muted: boolean): void {
+    this.primary.setMuted(muted);
+    this.fallback.setMuted(muted);
   }
 
   getTracks(): { audio: Track[]; text: Track[] } {

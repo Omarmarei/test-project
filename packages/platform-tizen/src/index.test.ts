@@ -278,3 +278,133 @@ describe('createEngines (RELAY steps 18 and 19)', () => {
     expect(asked).toEqual(['s1']);
   });
 });
+
+describe("the mute on a Samsung (RELAY step 69d: the TV's own, through tizen.tvaudiocontrol)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** A fake `tizen.tvaudiocontrol`, with every call in `calls` (shared with `exit`). */
+  function audio(calls: string[], on = false) {
+    const api = {
+      on,
+      setMute(mute: boolean): void {
+        calls.push(`setMute ${String(mute)}`);
+        api.on = mute;
+      },
+      isMute: (): boolean => api.on,
+    };
+    return api;
+  }
+
+  /** A `localStorage` stand-in. */
+  function storage(items: Record<string, string> = {}) {
+    return {
+      items,
+      getItem: (key: string): string | null => items[key] ?? null,
+      setItem: (key: string, value: string): void => void (items[key] = value),
+      removeItem: (key: string): void => void delete items[key],
+    };
+  }
+
+  /** A TV: AVPlay, tvaudiocontrol and the exit call, a document that shows, and the storage. */
+  function tv(calls: string[], api: ReturnType<typeof audio> | undefined, store = storage()) {
+    const avplay = new FakeAvplay(new FakeClock());
+    const listeners: Record<string, () => void> = {};
+    vi.stubGlobal('window', {
+      tizen: {
+        ...(api === undefined ? {} : { tvaudiocontrol: api }),
+        application: { getCurrentApplication: () => ({ exit: () => void calls.push('exit') }) },
+      },
+      webapis: { avplay },
+      addEventListener: (type: string, l: () => void) => void (listeners[`window ${type}`] = l),
+    });
+    vi.stubGlobal('document', { hidden: false, addEventListener: (type: string, l: () => void) => void (listeners[`document ${type}`] = l) });
+    vi.stubGlobal('localStorage', store);
+    return { avplay, listeners, store };
+  }
+
+  it("mutes the TV under AVPlay (device), and gives the sound back before the app exits", () => {
+    const calls: string[] = [];
+    const api = audio(calls);
+    const { store } = tv(calls, api);
+    const platform = createTizenPlatform();
+    const { stage, made } = fakeStage();
+    const engine = platform.createEngines(stage)[0]!;
+    expect(engine.caps.mute).toBe('device');
+    engine.setMuted(true);
+    expect(calls).toEqual(['setMute true']);
+    expect(store.items['lablo.tvMuted']).toBe('1');
+    // The <video> fallback is muted too.
+    expect((made[0] as unknown as { muted: boolean }).muted).toBe(true);
+    platform.exitApp();
+    expect(calls).toEqual(['setMute true', 'setMute false', 'exit']);
+    expect(store.items['lablo.tvMuted']).toBeUndefined();
+  });
+
+  it("watches the page: hidden gives the sound back, shown mutes again", () => {
+    const calls: string[] = [];
+    const api = audio(calls);
+    const { listeners } = tv(calls, api);
+    const engine = createTizenPlatform().createEngines(fakeStage().stage)[0]!;
+    engine.setMuted(true);
+    (document as unknown as { hidden: boolean }).hidden = true;
+    listeners['document visibilitychange']!();
+    (document as unknown as { hidden: boolean }).hidden = false;
+    listeners['document visibilitychange']!();
+    listeners['window pagehide']!();
+    expect(calls).toEqual(['setMute true', 'setMute false', 'setMute true', 'setMute false']);
+  });
+
+  it('unmutes at the start a TV still muted under the mark Lablo left, and only then', () => {
+    const calls: string[] = [];
+    const { store } = tv(calls, audio(calls, true), storage({ 'lablo.tvMuted': '1' }));
+    createTizenPlatform();
+    expect(calls).toEqual(['setMute false']);
+    expect(store.items['lablo.tvMuted']).toBeUndefined();
+
+    const mine: string[] = [];
+    tv(mine, audio(mine, true));
+    createTizenPlatform();
+    expect(mine).toEqual([]);
+  });
+
+  it('keeps one TV mute for the run: a second set of engines shares it, and the exit gives its sound back', () => {
+    const calls: string[] = [];
+    tv(calls, audio(calls));
+    const platform = createTizenPlatform();
+    const first = platform.createEngines(fakeStage().stage)[0]!;
+    platform.createEngines(fakeStage().stage);
+    first.setMuted(true);
+    platform.exitApp();
+    expect(calls).toEqual(['setMute true', 'setMute false', 'exit']);
+  });
+
+  it('says none under AVPlay on a TV without tvaudiocontrol, and exits as before', () => {
+    const calls: string[] = [];
+    tv(calls, undefined);
+    const platform = createTizenPlatform();
+    const engine = platform.createEngines(fakeStage().stage)[0]!;
+    expect(engine.caps.mute).toBe('none');
+    engine.setMuted(true);
+    platform.exitApp();
+    expect(calls).toEqual(['exit']);
+  });
+
+  it("mutes the <video> alone where there is no AVPlay (a desktop browser): stream", () => {
+    const { stage, made } = fakeStage();
+    const engine = createTizenEngines(stage, null)[0]!;
+    expect(engine.caps.mute).toBe('stream');
+    engine.setMuted(true);
+    expect((made[0] as unknown as { muted: boolean }).muted).toBe(true);
+  });
+
+  it('gives createTizenEngines the mute it is handed', () => {
+    const set: boolean[] = [];
+    const engine = createTizenEngines(fakeStage().stage, new FakeAvplay(new FakeClock()), { set: (muted) => void set.push(muted) })[0]!;
+    expect(engine.caps.mute).toBe('device');
+    engine.setMuted(true);
+    expect(set).toEqual([true]);
+    expect(createTizenEngines(fakeStage().stage, new FakeAvplay(new FakeClock()))[0]!.caps.mute).toBe('none');
+  });
+});

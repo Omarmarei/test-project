@@ -40,7 +40,7 @@ import type { ContentKey, SubtitleCue } from '@lablo/core';
 import { SubtitleTrack, cueText } from '@lablo/core';
 import type { Clock } from './clock';
 import { SYSTEM_CLOCK } from './clock';
-import type { Container, EngineBuffer, EngineEvent, EngineStats, LoadOptions, PlayMode, PlaybackError, PlayerEngine, Rect } from './engine';
+import type { Container, EngineBuffer, EngineEvent, EngineMute, EngineStats, LoadOptions, PlayMode, PlaybackError, PlayerEngine, Rect } from './engine';
 import { isPlaybackError } from './engine';
 import type { PictureMode } from './picture';
 import { pictureLayout, pictureModes, placeIn } from './picture';
@@ -303,6 +303,7 @@ export class PlayerController {
   private screenSaverAllowed = true;
   /** The picture mode shown (step 20c2b), kept so the preview box (step 67a) can place it again. */
   private mode: PictureMode = 'fit';
+  private mutedOn = false;
   /** The preview box (step 67a): every picture is drawn inside it; `null`: the whole screen. */
   private box: Rect | null = null;
   private readonly unsubscribe: () => void;
@@ -657,6 +658,25 @@ export class PlayerController {
   }
 
   /** The picture modes the engine can show (step 20c2b): `fit` always, `zoom` only where it crops (not AVPlay). */
+  /** Whether the sound is off (`setMuted`, step 69d). */
+  get muted(): boolean {
+    return this.mutedOn;
+  }
+
+  /** What a mute silences on this TV (`caps.mute`): 69e's alerts choose by it. */
+  get muteKind(): EngineMute {
+    return this.engine.caps.mute;
+  }
+
+  /**
+   * Turns the sound off or on again (step 69d: 69e's prayer alerts). The engine keeps it for every
+   * later load, zap and engine change; nothing stops or reopens.
+   */
+  setMuted(muted: boolean): void {
+    this.mutedOn = muted;
+    this.engine.setMuted(muted);
+  }
+
   get pictureModes(): PictureMode[] {
     return pictureModes(this.engine.caps.fits);
   }

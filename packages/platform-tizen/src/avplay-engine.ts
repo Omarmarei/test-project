@@ -22,6 +22,9 @@
  * - **Lifecycle:** `suspend()`/`resume()` are AVPlay's `suspend()`/`restore()` (the player
  *   keeps its place; live without a resume time, VOD at its position). A source that isn't
  *   prepared yet, or a player that refuses, is closed and opened again instead.
+ * - **Mute** (RELAY step 69d): AVPlay has none on a 2020 set (`disableAudioStream` came with
+ *   Tizen 6.5), so `setMuted` is the TV's own mute it is given (`TvMute`, platform-tizen's
+ *   `tv-mute.ts`): `caps.mute` `device`, or `none` without one.
  * - **Tracks:** `getTotalTrackInfo` and `getCurrentStreamInfo`, `setSelectTrack`; ids are the
  *   streams' indexes. Embedded subtitles arrive as `cue` events while a text track is selected
  *   (`setSilentSubtitle(false)`): AVPlay draws none itself.
@@ -97,6 +100,16 @@ export interface AvplayEngineOptions {
   readonly prepareTimeoutMs?: number;
   /** The tallest picture the TV shows. */
   readonly maxHeight?: number;
+  /**
+   * The TV's own mute (RELAY step 69d: `TvMute`, over `tizen.tvaudiocontrol`): AVPlay has none of
+   * its own on a 2020 set. Absent: `setMuted` does nothing and `caps.mute` is `none`.
+   */
+  readonly mute?: AvplayMute | null;
+}
+
+/** What `AvplayEngine` mutes the sound with (step 69d): `TvMute`. */
+export interface AvplayMute {
+  set(muted: boolean): void;
 }
 
 /** One `load()`: what it plays and how far it got. */
@@ -163,6 +176,9 @@ export class AvplayEngine implements PlayerEngine {
   private readonly clock: Clock;
   private readonly framePollMs: number;
   private readonly prepareTimeoutMs: number;
+  private readonly mute: AvplayMute | null;
+  /** The sound is off (`setMuted`): `destroy` gives it back. */
+  private muted = false;
   private listeners: ((e: EngineEvent & { readonly token: number }) => void)[] = [];
   private cur: Load | null = null;
   /** Counts opens and closes: a callback of an earlier one changes nothing. */
@@ -185,9 +201,10 @@ export class AvplayEngine implements PlayerEngine {
     this.clock = options.clock ?? SYSTEM_CLOCK;
     this.framePollMs = options.framePollMs ?? AVPLAY_FRAME_POLL_MS;
     this.prepareTimeoutMs = options.prepareTimeoutMs ?? PREPARE_TIMEOUT_MS;
+    this.mute = options.mute ?? null;
     // A firmware without `setDisplayMethod` shows the picture its own way: nothing to choose.
     const fits: readonly PictureFit[] = typeof api.setDisplayMethod === 'function' ? ['contain', 'fill'] : ['contain'];
-    this.caps = { maxHeight: options.maxHeight ?? 2160, trackSwitch: 'reliable', deliversSubtitleText: true, preloadSlots: 0, rates: [1], fits };
+    this.caps = { maxHeight: options.maxHeight ?? 2160, trackSwitch: 'reliable', deliversSubtitleText: true, preloadSlots: 0, rates: [1], fits, mute: this.mute === null ? 'none' : 'device' };
   }
 
   load(source: EngineSource, token: number, opts: LoadOptions = {}): Promise<void> {
@@ -259,6 +276,12 @@ export class AvplayEngine implements PlayerEngine {
   setFit(fit: PictureFit): void {
     this.fit = fit === 'fill' ? 'fill' : 'contain';
     if (this.opened) this.applyFit();
+  }
+
+  setMuted(muted: boolean): void {
+    if (this.mute === null) return;
+    this.muted = muted;
+    this.mute.set(muted);
   }
 
   getTracks(): { audio: Track[]; text: Track[] } {
@@ -417,6 +440,7 @@ export class AvplayEngine implements PlayerEngine {
   destroy(): void {
     void this.stop();
     this.destroyed = true;
+    if (this.muted) this.setMuted(false);
   }
 
   /** Opens the load's URL and prepares it; `play` follows the prepare. */

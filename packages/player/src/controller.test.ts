@@ -1168,6 +1168,43 @@ describe('PlayerController: the picture (RELAY step 20c2b)', () => {
   });
 });
 
+describe('PlayerController: the mute (RELAY step 69d)', () => {
+  it('gives the engine the mute, which stays across zaps, stops and hide/show', async () => {
+    const r = rig();
+    expect(r.player.muted).toBe(false);
+    r.player.setMuted(true);
+    expect(r.player.muted).toBe(true);
+    expect(r.engine.muted).toBe(true);
+    void r.player.play(live(1));
+    await r.clock.advance(500);
+    void r.player.play(live(2));
+    await r.clock.advance(500);
+    r.player.hide();
+    r.player.show();
+    await r.clock.advance(500);
+    // `await stop()` waits on the fake clock: advance it instead.
+    void r.player.stop();
+    await r.clock.advance(100);
+    expect(r.player.status.state).toBe('idle');
+    // The engine keeps it for every load: the controller said it once, and the stream never stopped for it.
+    expect(r.engine.log.filter((entry) => entry.startsWith('muted'))).toEqual(['muted true']);
+    expect(r.player.muted).toBe(true);
+    r.player.setMuted(false);
+    expect(r.player.muted).toBe(false);
+    expect(r.engine.muted).toBe(false);
+    expect(r.engine.log.filter((entry) => entry.startsWith('muted'))).toEqual(['muted true', 'muted false']);
+  });
+
+  it("names what a mute silences on this TV: the engine's caps", () => {
+    const r = rig();
+    expect(r.player.muteKind).toBe('stream');
+    r.engine.muteKind = 'device';
+    expect(r.player.muteKind).toBe('device');
+    r.engine.muteKind = 'none';
+    expect(r.player.muteKind).toBe('none');
+  });
+});
+
 describe('PlayerController: the preview box (RELAY step 67a)', () => {
   /** The live screen's box: 640×360 beside the list. */
   const BOX = { x: 1184, y: 214, width: 640, height: 360 };

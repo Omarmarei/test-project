@@ -8,7 +8,7 @@ import { appPlayer, trackPreferences, uiTrackPreferences } from './app-player';
 /** An engine whose loads show a frame at once, recording what the controller asks of it. */
 class StubEngine implements PlayerEngine {
   readonly kind = 'html5' as const;
-  readonly caps: EngineCaps = { maxHeight: 1080, trackSwitch: 'none', deliversSubtitleText: false, preloadSlots: 0, rates: [1], fits: ['contain', 'fill', 'cover'] };
+  readonly caps: EngineCaps = { maxHeight: 1080, trackSwitch: 'none', deliversSubtitleText: false, preloadSlots: 0, rates: [1], fits: ['contain', 'fill', 'cover'], mute: 'stream' };
   readonly log: string[] = [];
   /** Each load's options. */
   readonly opts: LoadOptions[] = [];
@@ -38,6 +38,7 @@ class StubEngine implements PlayerEngine {
   }
   setRect(): void {}
   setFit(): void {}
+  setMuted(): void {}
   getTracks() {
     return { audio: this.audio, text: [] };
   }

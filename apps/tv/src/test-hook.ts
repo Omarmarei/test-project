@@ -1,5 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import type { BackupUploadResult, ConfigResult, ConfigStatus, GuideScanRequest, GuideScanResult, ProgrammeMatch, TelemetrySendResult } from '@lablo/data';
+import type { EngineMute } from '@lablo/player';
 import type { Focus, Navigator } from '@lablo/ui';
 import type { AlertHandle, AlertSpec } from './alerts/alert-host';
 import type { City } from './cities/city-book';
@@ -67,6 +68,8 @@ export interface LabloTestHook {
   findCities(text: string): Promise<readonly CityView[] | null>;
   /** The city picker on the live screen (step 69c2: loads cities.js the first time), resolving with the picked city's id (`null`: Back, or no picker here). */
   openCityPicker(): Promise<number | null>;
+  /** The app player's mute (step 69d), answering `muteKind` (`null`: no player here). */
+  mute(on: boolean): EngineMute | null;
 }
 
 /** A city as a test reads it (`LabloCity` in env.d.ts): its search words left out. */
@@ -80,6 +83,12 @@ export interface CitiesHookSource {
 }
 
 /** A guide scan's answer as a test reads it (`LabloGuideScan` in env.d.ts): counts only. */
+/** The app's player, for its mute (step 69d). */
+export interface MuteHookSource {
+  /** Sets the mute and answers what it silences. */
+  setMuted(on: boolean): EngineMute;
+}
+
 export interface GuideScanView {
   /** Guides read whole. */
   readonly guides: number;
@@ -215,6 +224,7 @@ export function installTestHook(
   alerts: AlertHookSource | null = null,
   guides: GuideScanHookSource | null = null,
   cities: CitiesHookSource | null = null,
+  player: MuteHookSource | null = null,
 ): (nav: Pick<Navigator, 'snapshot'> | null) => void {
   let current: Pick<Navigator, 'snapshot'> | null = null;
   target.__LABLO_TEST__ = {
@@ -249,6 +259,7 @@ export function installTestHook(
         ? Promise.resolve(null)
         : cities.search(text).then((found) => found.map(({ id, en, ar, country, region, latitude, longitude }) => ({ id, en, ar, country, region, latitude, longitude }))),
     openCityPicker: () => (cities === null ? Promise.resolve(null) : cities.pick().then((city) => (city === null ? null : city.id))),
+    mute: (on) => (player === null ? null : player.setMuted(on)),
   };
   return (nav) => {
     current = nav;

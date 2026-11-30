@@ -430,6 +430,57 @@ describe('Html5Engine: autoplay', () => {
   });
 });
 
+describe('Html5Engine: mute (RELAY step 69d)', () => {
+  it("silences the element's own sound, kept across loads, stops, suspends and zaps", async () => {
+    const r = rig();
+    expect(r.engine.caps.mute).toBe('stream');
+    // Nothing loaded yet: the element is muted already, and every load plays on it.
+    r.engine.setMuted(true);
+    expect(r.video.muted).toBe(true);
+    quiet(r.engine.load(TS, 1));
+    await settle();
+    expect(r.video.muted).toBe(true);
+    r.engine.suspend();
+    r.engine.resume();
+    await r.engine.stop();
+    quiet(r.engine.load(HLS, 2));
+    await settle();
+    expect(r.video.muted).toBe(true);
+    r.engine.setMuted(false);
+    expect(r.video.muted).toBe(false);
+    r.engine.setMuted(false);
+    expect(r.video.muted).toBe(false);
+  });
+
+  it("keeps a desktop browser's autoplay mute through an unmute", async () => {
+    const r = rig();
+    let calls = 0;
+    r.video.playResult = () => {
+      calls += 1;
+      return calls === 1 ? Promise.reject(Object.assign(new Error('no gesture'), { name: 'NotAllowedError' })) : Promise.resolve();
+    };
+    quiet(r.engine.load(HLS, 1));
+    await settle();
+    expect(r.video.muted).toBe(true);
+    r.engine.setMuted(true);
+    expect(r.video.muted).toBe(true);
+    r.engine.setMuted(false);
+    expect(r.video.muted).toBe(true);
+  });
+
+  it("an unmute before any refusal gives the sound back, and the app's mute stops no retry it needs", async () => {
+    const r = rig();
+    r.engine.setMuted(true);
+    r.engine.setMuted(false);
+    expect(r.video.muted).toBe(false);
+    // Muted by the app, the browser plays: no refusal, no retry.
+    r.engine.setMuted(true);
+    quiet(r.engine.load(HLS, 1));
+    await settle();
+    expect(r.video.log).toEqual([`src ${HLS.url}`, 'play']);
+  });
+});
+
 describe('Html5Engine: play, pause, seek, rect, stats, position', () => {
   it('play() plays only with a load, pause() pauses, seek() sets the clock', async () => {
     const r = rig();
@@ -516,7 +567,7 @@ describe('Html5Engine: play, pause, seek, rect, stats, position', () => {
   it('declares one engine of kind html5 with no preload and one rate', () => {
     const r = rig({ maxHeight: 1080 });
     expect(r.engine.kind).toBe('html5');
-    expect(r.engine.caps).toEqual({ maxHeight: 1080, trackSwitch: 'none', deliversSubtitleText: false, preloadSlots: 0, rates: [1], fits: ['contain', 'fill', 'cover'] });
+    expect(r.engine.caps).toEqual({ maxHeight: 1080, trackSwitch: 'none', deliversSubtitleText: false, preloadSlots: 0, rates: [1], fits: ['contain', 'fill', 'cover'], mute: 'stream' });
     expect(rig().engine.caps.maxHeight).toBe(2160);
   });
 });
