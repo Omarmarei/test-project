@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import type { LifecycleEvent } from '@lablo/platform-api';
-import type { PrayerDoc } from '@lablo/data/client';
+import type { AlertedPrayer, PrayerDoc } from '@lablo/data/client';
+import { ALERTED_PRAYERS } from '@lablo/data/client';
 import { describe, expect, it } from 'vitest';
 import type { AlertSpec } from '../alerts/alert-host';
 import { ALERT_PRIORITY } from '../alerts/alert-host';
@@ -213,6 +214,52 @@ describe('the prayer clock (RELAY step 69e2a)', () => {
     t.lifecycle('visible');
     expect(t.shown).toHaveLength(1);
     expect(t.shown[0]!.spec.until).toBe(DHUHR + 10 * MINUTE);
+  });
+
+  it('alerts nothing while hidden, even when the settings change', () => {
+    const t = setup(MAKKAH, DHUHR + MINUTE);
+    t.prayerClock.start();
+    t.lifecycle('hidden');
+    t.settings.value = withAlerts({ dhuhr: { kind: 'notice' } });
+    expect(t.shown).toEqual([]);
+    expect(t.clock.due()).toEqual([]);
+    t.lifecycle('visible');
+    expect(t.shown).toHaveLength(1);
+  });
+
+  it('alerts at the minute the page shows: the time rounded, not cut', () => {
+    // A prayer computed 30 seconds or more past its minute (on one of the next days).
+    let found: { name: AlertedPrayer; at: number } | null = null;
+    for (let d = 0; d < 30 && found === null; d += 1) {
+      const times = prayerDayTimes(MAKKAH, civilDay(MORNING + d * 24 * HOUR))!;
+      for (const name of ALERTED_PRAYERS) {
+        if (times[name] % MINUTE >= 30_000) {
+          found = { name, at: times[name] };
+          break;
+        }
+      }
+    }
+    expect(found).not.toBeNull();
+    const { name, at } = found!;
+    const cut = Math.floor(at / MINUTE) * MINUTE;
+    const t = setup(withAlerts({ [name]: { kind: 'notice' } }), cut - MINUTE);
+    t.prayerClock.start();
+    t.clock.advance(MINUTE);
+    expect(t.shown).toEqual([]);
+    t.clock.advance(MINUTE);
+    expect(t.shown.map((s) => s.spec.until)).toEqual([cut + MINUTE + 10 * MINUTE]);
+  });
+
+  it('alerts a prayer again when its alert, taken off, is put back within its length', () => {
+    const t = setup(withAlerts({ dhuhr: { kind: 'notice' } }), DHUHR);
+    t.prayerClock.start();
+    expect(t.shown).toHaveLength(1);
+    t.settings.value = MAKKAH;
+    expect(t.shown[0]!.closed).toBe(true);
+    t.clock.advance(2 * MINUTE);
+    t.settings.value = withAlerts({ dhuhr: { kind: 'notice' } });
+    expect(t.shown).toHaveLength(2);
+    expect(t.shown[1]!.spec.until).toBe(DHUHR + 10 * MINUTE);
   });
 
   it('starts once, and dispose closes its cards and sets no more timers', () => {

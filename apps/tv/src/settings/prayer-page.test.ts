@@ -403,6 +403,9 @@ describe('a prayer’s alert (RELAY step 69e2a)', () => {
     expect(t.settings.value!.alerts).toEqual({ maghrib: { kind: 'notice' } });
     t.press('RIGHT');
     expect(t.settings.value!.alerts).toEqual({ maghrib: { kind: 'pause' } });
+    // A mute's length steps as a pause's, and it stays a mute.
+    t.press('RIGHT', 'DOWN', 'RIGHT');
+    expect(t.settings.value!.alerts).toEqual({ maghrib: { kind: 'mute', minutes: 15 } });
   });
 
   it('gives Sunrise no alert: its page keeps its one row', () => {
@@ -418,11 +421,35 @@ describe('a prayer’s alert (RELAY step 69e2a)', () => {
     const t = onPrayer(4);
     t.settings.value = chosen(MAKKAH, { alerts: { fajr: { kind: 'mute' } } });
     expect(t.count()).toBe(3);
+    const fajr = t.nav.top;
+    const updates: number[] = [];
+    const update = fajr.update.bind(fajr);
+    fajr.update = (spec) => {
+      updates.push((spec as { count: number }).count);
+      update(spec);
+    };
     t.press('BACK');
     expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 4`);
     const top = t.nav.top;
     t.settings.value = chosen(MAKKAH);
     expect(t.nav.top).toBe(top);
     expect((top.zone('rows') as { count: number }).count).toBe(10);
+    // The closed page's screen hears no more.
+    expect(updates).toEqual([]);
+  });
+
+  it('stops following the store at dispose, a prayer’s page open', () => {
+    const t = onPrayer(4, { alerts: { fajr: { kind: 'mute' } } });
+    const fajr = t.nav.top;
+    const updates: number[] = [];
+    const update = fajr.update.bind(fajr);
+    fajr.update = (spec) => {
+      updates.push((spec as { count: number }).count);
+      update(spec);
+    };
+    t.page.dispose();
+    t.settings.value = chosen(MAKKAH);
+    expect(updates).toEqual([]);
+    expect(t.count()).toBe(3);
   });
 });

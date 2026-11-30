@@ -6,6 +6,8 @@ import { xtreamKey } from '@lablo/core';
 import { parseScenario } from '../apps/mock-provider/src/faults';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { EN } from '../apps/tv/src/i18n/en';
 import { SETTINGS_ITEMS } from '../apps/tv/src/settings/settings-items';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
@@ -37,7 +39,8 @@ import { misfits } from './text-fit';
  * picker (step 69c2: empty, its longest rows, and the app's own keyboard), every
  * Settings row's page (Player's lower rows and its Accessibility page too, Sources' row menu and
  * add form, "Reminders" with a row made in the guide, its dialog, then empty: step 68b2; "My teams" empty, its add
- * dialog's empty line, a text with its line, its programmes by day and a text with none: step 68d1), Back on the live screen, and the player (with "Picture: Stretch", its longest row:
+ * dialog's empty line, a text with its line, its programmes by day and a text with none: step 68d1; "Prayer times" with a prayer's "Alert" on Pause and its "For",
+ * then a prayer's card with the city's label: step 69e2a), Back on the live screen, and the player (with "Picture: Stretch", its longest row:
  * step 66e; then its "Start over", whose seek bar ends with the time behind live and "Go live":
  * steps 66d and 66e; a pause needs a picture, so player-media.spec.ts checks the paused bar), and
  * last the live list's box after a preview left resting ended (step 67d2: Back keeps the stream in
@@ -74,6 +77,20 @@ test.afterAll(async () => {
 
 function focus(page: Page): Promise<string> {
   return page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '');
+}
+
+/** A prayer's card (step 69e2a) in main's catalog words: Isha, a late time and `city` (the page's label). */
+function prayerCard(city: string): LabloTestAlert {
+  const time = { en: '10:59 PM', ar: '10:59 م' };
+  return {
+    id: 'prayer',
+    title: { en: EN['prayer.isha'], ar: AR['prayer.isha'] },
+    message: {
+      en: EN['prayerAlert.notice'].replace('{time}', time.en).replace('{city}', city),
+      ar: AR['prayerAlert.notice'].replace('{time}', time.ar).replace('{city}', city),
+    },
+    actions: [{ id: 'dismiss', label: { en: EN['prayerAlert.ok'], ar: AR['prayerAlert.ok'] } }],
+  };
 }
 
 for (const { locale, tag } of [
@@ -452,6 +469,8 @@ for (const { locale, tag } of [
               await remote.go('OK', 'prayer-times/rows/0');
             }
             await expect(prayer).toHaveAttribute('data-count', '10');
+            // (The city's label, for the card below: its row is drawn only at the page's top.)
+            const city = (await page.getByTestId('prayer-city').locator('.settings__name').textContent()) ?? '';
             await look('settings-prayer-city');
             for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `prayer-times/rows/${i}`);
             await look('settings-prayer-bottom');
@@ -459,6 +478,23 @@ for (const { locale, tag } of [
             await remote.press(next);
             await expect(page.getByTestId('prayer-move')).not.toHaveAttribute('data-value', '0');
             await look('settings-prayer-time');
+            // Its "Alert" on Pause and "For" (step 69e2a), then Off again: no card in a later look.
+            await remote.go('DOWN', 'prayer-time/rows/1');
+            await remote.press(next, next);
+            await expect(page.getByTestId('prayer-alert')).toHaveAttribute('data-value', 'pause');
+            await remote.go('DOWN', 'prayer-time/rows/2');
+            await look('settings-prayer-alert');
+            await remote.go('UP', 'prayer-time/rows/1');
+            await remote.press(back, back);
+            await expect(page.getByTestId('prayer-alert')).toHaveAttribute('data-value', 'off');
+            await expect(page.getByTestId('prayer-for')).toHaveCount(0);
+            // A prayer's card with the city picked (the longest label) as main's catalog words it, over the page.
+            await remote.go('BACK', 'prayer-times/rows/9');
+            await pushAlert(page, prayerCard(city));
+            await expectShown(page, 'prayer');
+            await look('settings-prayer-card');
+            await remote.press('OK');
+            await expectAnswer(page, 'prayer', 'dismiss');
           }
           if (item === 'player') {
             for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);

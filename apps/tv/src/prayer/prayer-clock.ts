@@ -79,9 +79,9 @@ export function prayerWords(i18n: AppI18n, name: AlertedPrayer, at: number, city
   return { title: t(PRAYER_KEYS[name]), message: t('prayerAlert.notice', { time: i18n.time(new Date(at)), city: label }), labels: [t('prayerAlert.ok')] };
 }
 
-/** How long an alert's card stays, in minutes: a notice's default, a pause's or a mute's own. */
+/** How long an alert's card stays, in minutes: a pause's or a mute's own, else the default (a notice never keeps minutes: `prayerOf`). */
 function lengthOf(alert: PrayerAlert): number {
-  return alert.kind === 'notice' ? PRAYER_ALERT_DEFAULT : (alert.minutes ?? PRAYER_ALERT_DEFAULT);
+  return alert.minutes ?? PRAYER_ALERT_DEFAULT;
 }
 
 export function createPrayerClock(options: PrayerClockOptions): PrayerClock {

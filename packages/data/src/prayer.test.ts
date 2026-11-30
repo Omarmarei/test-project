@@ -165,6 +165,8 @@ describe('the alerts (RELAY step 69e2a)', () => {
 
   it('has no alerts field once none is kept', () => {
     for (const alerts of [{}, { sunrise: { kind: 'notice' } }, { fajr: { kind: 'off' } }, null, 'notice', 3]) expect('alerts' in prayerOf({ prayer: { ...MAKKAH, alerts } })!).toBe(false);
+    // Only its own fields: none inherited.
+    expect('alerts' in prayerOf({ prayer: { ...MAKKAH, alerts: Object.create({ fajr: { kind: 'notice' } }) as object } })!).toBe(false);
   });
 
   it('compares the alerts in samePrayer: the kind, and the length with 10 for none', () => {
