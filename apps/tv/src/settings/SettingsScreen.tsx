@@ -451,6 +451,7 @@ export function itemText(t: Translate, id: SettingsItem): { name: string; hint: 
   if (id === 'reminders') return { name: t('settings.reminders'), hint: t('settings.remindersHint') };
   if (id === 'follows') return { name: t('settings.follows'), hint: t('settings.followsHint') };
   if (id === 'prayer') return { name: t('settings.prayer'), hint: t('settings.prayerHint') };
+  if (id === 'licence') return { name: t('settings.licence'), hint: t('settings.licenceHint') };
   if (id === 'telemetry') return { name: t('settings.telemetry'), hint: t('settings.telemetryOnHint') };
   if (id === 'backup') return { name: t('settings.backup'), hint: t('settings.backupHint') };
   return id === 'sources' ? { name: t('settings.sources'), hint: t('settings.sourcesHint') } : { name: t('settings.guides'), hint: t('settings.guidesHint') };
@@ -913,8 +914,8 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
   // "Language"'s dialog (step 38d2) over the settings' list.
   const language = settings.language;
   const underLanguage = language === null || focus.screen !== LANGUAGE_SCREEN ? null : language.under.value;
-  // (One slot for the list either way: the dialog's opening keeps it mounted.)
-  const listScreen = focus.screen === 'settings' ? binding.nav.top : underLanguage;
+  // (One slot for the list either way: the dialog's opening keeps it mounted.) Its own screen, not the top: under licence.js's loading screen (step 72b) the top is that one.
+  const listScreen = focus.screen === 'settings' ? (settings.list ?? binding.nav.top) : underLanguage;
   return (
     <main
       class="settings"

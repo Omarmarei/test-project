@@ -52,8 +52,9 @@
   color: var(--color-text);
 }
 
-/* Ramadan's Iftar or Suhoor countdown (step 69f1), in the meta line's place: the meta line's box, in the text's colour. */
-.live__countdown {
+/* Ramadan's Iftar or Suhoor countdown (step 69f1) and the licence's (step 72b), in the meta line's place: the meta line's box, in the text's colour. */
+.live__countdown,
+.live__licence {
   color: var(--color-text);
 }
 

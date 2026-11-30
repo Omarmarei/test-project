@@ -296,7 +296,7 @@ for (const language of ['en', 'ar'] as const) {
       // The licence (step 72a), against the real check route: after "Allow" the licence key is the
       // device ID's master's, and the token the dev server signed verifies. No rule locks (the
       // committed config's block), so the TV is exempt. Each check carries exactly the four fields.
-      expect(await page.evaluate(() => window.__LABLO_TEST__!.checkLicence())).toEqual({ state: 'exempt', ends: null, reason: null, seats: 0 });
+      expect(await page.evaluate(() => window.__LABLO_TEST__!.checkLicence())).toEqual({ state: 'exempt', ends: null, reason: null, seats: 0, ahead: expect.any(Number) });
       const licence = licenceKeys(master);
       const checks = front.received.filter((r) => r.method === 'POST' && r.path === '/v1/licence/check');
       // The live screen's first runs (onboarding's end, the reload) and the one asked for.

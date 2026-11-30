@@ -1,5 +1,7 @@
+import type { ReadonlySignal } from '@preact/signals';
 import type { LifecycleEvent } from '@lablo/platform-api';
-import type { Navigator } from '@lablo/ui';
+import type { Navigator, Screen } from '@lablo/ui';
+import type { LicenceView } from '../licence/licence-schedule';
 import type { SourceDraft } from '../onboarding/form';
 import type { LoadResult } from '../onboarding/loader';
 import type { Pairing } from '../pairing/pair-state';
@@ -98,6 +100,17 @@ export const SETTINGS_SCREENS: readonly string[] = [
   BACKUP_CONFIRM,
 ].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, FOLLOW_SCREENS, [PRAYER_SCREEN, PRAYER_TIME_SCREEN, PRAYER_REMOVE_SCREEN], PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN]);
 
+/** "Licence" (step 72b): main's licence state, and its page (licence.js, main's host). */
+export interface LicenceRow {
+  readonly view: ReadonlySignal<LicenceView | null>;
+  open(): void;
+}
+
+/** Whether the "Licence" row shows for `view`: a trial, a licence or the lock; not where the lock is off, nor before the state is known. */
+export function licenceListed(view: LicenceView | null): boolean {
+  return view !== null && view.state !== 'exempt';
+}
+
 export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | 'engine'> {
   readonly nav: Navigator;
   readonly engine: GuidesEngine & UnmatchedEngine & MappingEngine & SourcesEngine & GroupsEngine & ParentalPageEngine;
@@ -143,6 +156,8 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   readonly follows?: { readonly engine: FollowsEngine; readonly host?: FollowsHost };
   /** "Prayer times" (step 69e1): main's prayer store and the city picker's host; without them there is no row. */
   readonly prayer?: PrayerHost;
+  /** "Licence" (step 72b): main's licence state and page; without it there is no row. */
+  readonly licence?: LicenceRow;
 }
 
 export interface Settings {
@@ -185,8 +200,13 @@ export interface Settings {
   readonly follows: FollowsPage | null;
   /** "Prayer times" (step 69e1), when the app gives its store and picker. */
   readonly prayer: PrayerPage | null;
-  /** The settings screen's rows: `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders. */
+  /** The settings screen's rows, as at the last opening (step 72b: "Licence" while `licenceListed`): `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders. */
   readonly items: readonly SettingsItem[];
+  /**
+   * The settings list's screen as last opened (step 72b): the live screen paints the list under
+   * licence.js's loading screen, where the navigator's top is that loading screen.
+   */
+  readonly list: Screen | null;
   /** Opens the settings screen. */
   open(): void;
   /** Opens the settings screen on its "Sources" row, then the sources screen over it ("Welcome back"'s end, step 32d4b). */
@@ -256,21 +276,28 @@ export function createSettings(options: SettingsOptions): Settings {
   const reminders = options.reminders === undefined ? null : createRemindersPage({ nav, engine: options.engine, reminders: options.reminders });
   const follows = options.follows === undefined ? null : createFollowsPage({ nav, engine: options.follows.engine, platform: options.platform, find: options.find, ...(options.follows.host === undefined ? {} : { host: options.follows.host }) });
   const prayer = options.prayer === undefined ? null : createPrayerPage(nav, options.prayer);
-  const items = SETTINGS_ITEMS.filter(
-    (item) =>
-      (item !== 'backup' || backup !== null) &&
-      (item !== 'telemetry' || telemetry !== null) &&
-      (item !== 'report' || report !== null) &&
-      (item !== 'connection' || connection !== null) &&
-      (item !== 'parental' || parental !== null) &&
-      (item !== 'player' || player !== null) &&
-      (item !== 'language' || language !== null) &&
-      (item !== 'reminders' || reminders !== null) &&
-      (item !== 'follows' || follows !== null) &&
-      (item !== 'prayer' || prayer !== null),
-  );
+  const licence = options.licence;
+  // The rows: worked out at each opening ("Licence" follows the licence's state, step 72b).
+  const listed = (): SettingsItem[] =>
+    SETTINGS_ITEMS.filter(
+      (item) =>
+        (item !== 'licence' || (licence !== undefined && licenceListed(licence.view.peek()))) &&
+        (item !== 'backup' || backup !== null) &&
+        (item !== 'telemetry' || telemetry !== null) &&
+        (item !== 'report' || report !== null) &&
+        (item !== 'connection' || connection !== null) &&
+        (item !== 'parental' || parental !== null) &&
+        (item !== 'player' || player !== null) &&
+        (item !== 'language' || language !== null) &&
+        (item !== 'reminders' || reminders !== null) &&
+        (item !== 'follows' || follows !== null) &&
+        (item !== 'prayer' || prayer !== null),
+    );
+  let items = listed();
+  let list: Screen | null = null;
   const open = (): void => {
-    nav.push({
+    items = listed();
+    list = nav.push({
       id: 'settings',
       zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: items.length, visible: SETTINGS_VISIBLE }],
       onSelect: (focus) => {
@@ -291,6 +318,7 @@ export function createSettings(options: SettingsOptions): Settings {
         else if (item === 'reminders') reminders?.open();
         else if (item === 'follows') follows?.open();
         else if (item === 'prayer') prayer?.open();
+        else if (item === 'licence') licence?.open();
       },
     });
     // The usage reports' row shows the stored switch, read again at each opening.
@@ -319,7 +347,12 @@ export function createSettings(options: SettingsOptions): Settings {
     reminders,
     follows,
     prayer,
-    items,
+    get items() {
+      return items;
+    },
+    get list() {
+      return list;
+    },
     open,
     openSources(): void {
       open();

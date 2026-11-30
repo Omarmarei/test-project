@@ -1,0 +1,110 @@
+import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
+import { Button, useZone } from '@lablo/ui';
+import type { AppI18n } from '../../i18n';
+import { PASS_NOTICE_DAYS, licenceDaysLeft } from '../licence-chip';
+import type { LicenceView } from '../licence-schedule';
+import type { LicenceCheck, LicencePage } from './licence-page';
+import { LICENCE_SEAT_LIMIT } from './licence-page';
+import './licence.css';
+
+/**
+ * Settings › "Licence" as drawn (RELAY step 72b): the title, the state's heading and its line,
+ * the TVs on the licence (when it has any), the check's line, then "Check now" and "Close".
+ */
+
+export interface LicenceText {
+  readonly heading: string;
+  readonly line: string;
+  /** "TVs on this licence: 2 of 5", or null with none. */
+  readonly seats: string | null;
+}
+
+/** The days left and the end's date, or that it ended (a trial or a pass past its end, before the worker's run locks it). */
+function leftLine(i18n: AppI18n, view: LicenceView, clock: number, ends: number): string {
+  const days = licenceDaysLeft(view, clock);
+  return days === 0 ? i18n.t('licence.over') : i18n.t('licence.left', { n: days, date: i18n.date(new Date(ends), 'full') });
+}
+
+/** The state in words at `clock` (the TV's: the days count on the trusted clock, as the chip's). */
+export function licenceText(i18n: AppI18n, view: LicenceView | null, clock: number): LicenceText {
+  const { t } = i18n;
+  if (view === null) return { heading: t('licence.unknown'), line: t('licence.unknownLine'), seats: null };
+  const seats = view.seats > 0 ? t('licence.seats', { n: view.seats, max: LICENCE_SEAT_LIMIT }) : null;
+  if (view.state === 'trial') return { heading: t('licence.trial'), line: view.ends === null ? t('licence.over') : leftLine(i18n, view, clock, view.ends), seats };
+  if (view.state === 'licensed') {
+    if (view.ends === null) return { heading: t('licence.lifetime'), line: t('licence.forever'), seats };
+    const days = licenceDaysLeft(view, clock);
+    return { heading: t('licence.pass'), line: days > PASS_NOTICE_DAYS ? t('licence.until', { date: i18n.date(new Date(view.ends), 'full') }) : leftLine(i18n, view, clock, view.ends), seats };
+  }
+  if (view.state === 'locked') return { heading: t('licence.locked'), line: view.reason === 'unchecked' ? t('licence.unchecked') : t('licence.over'), seats };
+  return { heading: t('licence.exempt'), line: t('licence.exemptLine'), seats };
+}
+
+/** "Check now"'s line: none before a check, "Checking…", then how it went. */
+export function checkLine(i18n: AppI18n, check: LicenceCheck): string | null {
+  if (check === 'checking') return i18n.t('licence.checking');
+  if (check === 'checked') return i18n.t('licence.checked');
+  return check === 'failed' ? i18n.t('licence.checkFailed') : null;
+}
+
+/** The page as drawn, hook-free. */
+export function LicencePageView({ i18n, view, check, clock, button }: { i18n: AppI18n; view: LicenceView | null; check: LicenceCheck; clock: number; button: (index: number) => ItemBinding }) {
+  const { t } = i18n;
+  const text = licenceText(i18n, view, clock);
+  const line = checkLine(i18n, check);
+  return (
+    <div class="licence__page" data-testid="licence" data-state={view === null ? 'unknown' : view.state} data-reason={view === null || view.reason === null ? '' : view.reason} data-check={check}>
+      <header class="licence__header">
+        <h1 class="licence__title" data-testid="licence-title">
+          {t('settings.licence')}
+        </h1>
+      </header>
+      <div class="licence__body">
+        <p class="licence__heading" data-testid="licence-heading">
+          {text.heading}
+        </p>
+        <p class="licence__p" data-testid="licence-line">
+          {text.line}
+        </p>
+        {text.seats !== null && (
+          <p class="licence__p" data-testid="licence-seats">
+            {text.seats}
+          </p>
+        )}
+        {line !== null && (
+          <p class={check === 'failed' ? 'licence__p licence__check licence__check--warn' : 'licence__p licence__check'} role="status" data-testid="licence-check-line" data-tone={check === 'failed' ? 'warn' : 'info'}>
+            {line}
+          </p>
+        )}
+      </div>
+      <div class="licence__buttons">
+        <Button label={t('licence.check')} variant="primary" {...button(0)} testId="licence-check" />
+        <Button label={t('action.close')} {...button(1)} testId="licence-close" />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The page on the live navigator (licence.js's `Screen`): the live screen paints it while it is on
+ * top. Its days count on the time of each paint (an answer paints it again), not on a time the
+ * live screen gave earlier: a pass ending in 3 days read 4 a few seconds after its answer.
+ */
+export function LicenceScreen({ page, i18n, binding, focus }: { page: LicencePage; i18n: AppI18n; binding: FocusBinding; focus: Focus }) {
+  const buttons = useZone(binding, binding.nav.top, 'actions');
+  return (
+    <main
+      class="licence"
+      data-testid="licence-screen"
+      data-ready="true"
+      data-language={i18n.locale.pseudo ? 'pseudo' : i18n.locale.language}
+      data-screen={focus.screen}
+      data-zone={focus.zone}
+      data-index={focus.index}
+      data-pointer={String(focus.pointer)}
+      data-dir={focus.dir}
+    >
+      <LicencePageView i18n={i18n} view={page.view.value} check={page.check.value} clock={Date.now()} button={(i) => buttons.item(i)} />
+    </main>
+  );
+}

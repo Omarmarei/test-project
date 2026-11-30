@@ -1,0 +1,78 @@
+/*
+ * The Licence page (RELAY step 72b), licence.js's own: the settings pages' frame (1920x1080 inside
+ * the title-safe margins, a 56 px header and a 24 px gap, as settings.css), then the state's
+ * heading, its line, the TVs on it, the check's line, and the buttons at the bottom. Its own rules,
+ * not settings.css's: 72c's lock card opens licence.js where settings.js never loaded (the TV
+ * build puts all CSS in app.css; the dev server only a loaded file's). Physical properties for
+ * LTR: postcss-rtlcss mirrors them.
+ */
+.licence {
+  display: flex;
+  flex-direction: column;
+  width: var(--screen-width);
+  height: var(--screen-height);
+  padding: var(--safe-y) var(--safe-x);
+  overflow: hidden;
+}
+
+.licence__page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.licence__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 56px;
+  margin-bottom: var(--space-5);
+}
+
+.licence__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-title);
+  font-weight: var(--font-weight-bold);
+}
+
+/* The words: they fit in every language and in en-XA with Larger text (the text-fit walk). */
+.licence__body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.licence__heading {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-heading);
+  line-height: var(--line-height-heading);
+  font-weight: var(--font-weight-bold);
+}
+
+.licence__p {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.licence__check {
+  color: var(--color-text-muted);
+}
+
+.licence__check--warn {
+  color: var(--color-warn);
+}
+
+.licence__buttons {
+  flex: none;
+  margin-top: var(--space-5);
+}
+
+.licence__buttons .z-button {
+  height: 56px;
+  margin-right: var(--space-4);
+}
