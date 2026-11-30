@@ -16,7 +16,8 @@
   - `apps/web/src/server/licence.ts`'s `purchaseLicence` and `apps/web/src/server/stores/` (step 71c1): the purchase, Samsung's DPI client and passes that stack (§F's and §G's "Built in step 71c1");
   - `apps/web/src/server/licence.ts`'s `paymentwallPingback` and `apps/web/src/server/stores/paymentwall.ts` (step 71c2): Paymentwall's pingback (§F's and §G's "Built in step 71c2");
   - `apps/web/admin/` (step 71d): the admin CLI `pnpm licence`, and the `lock` voucher in `licence.ts` (§F's "Built in step 71d"; docs/runbooks/licence.md).
-- **Built later:** the TV's licence worker, countdown and lock (72), the Lablo code's screens (73), purchase on the TV (74–76).
+  - `packages/data/src/licence-service.ts`, `licence-state.ts` and `licence.worker.ts`, `apps/tv/src/licence/licence-schedule.ts` (step 72a): the TV's licence key, the check, the token, the clock and main's state signal (§A "Decided in step 72a", §E "Built in step 72a").
+- **Built later:** the countdown and the lock (72b–72d), the Lablo code's screens (73), purchase on the TV (74–76).
 
 ## Context
 - **Omar's decisions (PLAN-2 §2):**
@@ -146,6 +147,12 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 - **Before its first token** (offline from the first start, with the lock on for its rule), the TV counts the trial from its own first start.
 - **Offline,** a token holds until `expiresAt`, and then `graceDays` more. After that the TV is locked until a check answers. The lock card says it couldn't check, and Settings and the rest stay open.
 - **Telemetry** never carries `tvId`, the secret, `householdId` or the household key. Step 72 adds the trial's, the lock's and the purchase's funnel steps.
+- **Built in step 72a** (`packages/data/src/licence-service.ts`, `licence-state.ts`, `licence.worker.ts`; `apps/tv/src/licence/licence-schedule.ts`; architecture.md "Built in step 72a"). Calls made there (reversible until step 34):
+  - **The clock's floor** never takes the TV's own clock: the largest `serverNow` seen plus main's running-time count since (kept in `localStorage` every 5 minutes and when the app hides). A clock set wrong forward locks early only while it is wrong.
+  - **A token past its hold** locks every state where the TV's own rule locks (`unchecked`), as above; where the rule keeps the lock off, `exempt`.
+  - **No `licence` block, or no config yet:** `exempt` and no check. A TV that never reaches our server from its first start therefore never locks (found in leg 224, for Omar: locking after `trialDays` with no config ever is the option).
+  - **The check runs** once the live screen has painted (not during onboarding, so the consent is answered first), then every 12 h, 30 minutes after a failure, at the state's next change, and when the config's licence policy changes.
+  - **The dev config** carries a block with no rule, 42 days, 7 days' grace and the dev licence key.
 
 ### F. The routes (step 71b builds them; every body is JSON, every answer `{error}` on failure)
 | Route | Body | Answer |
