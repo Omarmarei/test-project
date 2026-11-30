@@ -1,0 +1,309 @@
+import type { ReadonlySignal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
+import type { LicenceLockReason, LicenceResult, LicenceRunRequest, LicenceViewState, PolicyLicence } from '@lablo/data/client';
+import type { LifecycleEvent } from '@lablo/platform-api';
+import { afterPaint } from '../data/after-paint';
+import type { SchedulerTimers } from '../data/refresh-scheduler';
+
+/**
+ * The licence while the app runs (RELAY step 72a, ADR-016 §E). The licence worker decides the
+ * state (`DataEngine.checkLicence`); this schedule decides when it is asked, and keeps the answer
+ * as main's small state signal (`view`), which 72b's countdown and 72c's lock read.
+ *
+ * - **When:** the first run once the live screen has painted (`start`, then `afterPaint`) and the
+ *   config's cached copy has been read (`policy` is no longer `undefined`). Then 12 h after a run
+ *   (`LICENCE_CHECK_MS`), 30 minutes after one whose check failed or whose worker died
+ *   (`LICENCE_RETRY_MS`), and sooner when the state changes by itself (`changesAt`: a trial's end,
+ *   a pass's, the token's hold), at least a second on. A run due while the app is hidden happens
+ *   when it is visible again; a TV that slept past the due time runs at once when it wakes.
+ * - **The config's licence policy changed** (another lock-on day, trial, grace or key list): a
+ *   run now, or right after the one in progress.
+ * - **The cached state first:** the worker's `cached` event sets `view` before its check answers,
+ *   so a locked TV is known locked at once.
+ * - **The running-time count** (`RunningClock`): read for each run, and kept every 5 minutes and
+ *   when the app hides. The worker's clock floor grows by it, so a clock set back while the server
+ *   is blocked still runs out a token.
+ * - **One at a time:** a run never starts while another runs.
+ *
+ * Main-bundle code: no `JSON.stringify`, `split` or newer built-ins.
+ */
+
+/** A run this long after the last one (ADR-016 §E: "every 12 h"). */
+export const LICENCE_CHECK_MS = 12 * 60 * 60 * 1000;
+/** The next try after a check that failed, or a worker that died. */
+export const LICENCE_RETRY_MS = 30 * 60 * 1000;
+/** How often the running-time count is kept while the app runs. */
+export const LICENCE_COUNT_MS = 5 * 60 * 1000;
+/** The shortest wait for a change that is due already. */
+const MIN_WAIT_MS = 1000;
+/** `localStorage`'s key for the running-time count (whole ms). */
+export const LICENCE_COUNTED_KEY = 'lablo.licence.counted';
+
+/** What main shows: the worker's state without its clock. */
+export interface LicenceView {
+  readonly state: LicenceViewState;
+  /** A trial's end, or a pass's (`null` for lifetime and the other states). */
+  readonly ends: number | null;
+  /** Why `locked` (`null` otherwise). */
+  readonly reason: LicenceLockReason | null;
+  /** The TVs in the household. */
+  readonly seats: number;
+}
+
+/** An answer as main shows it: its state without the worker's clock. */
+export function licenceViewOf(result: LicenceResult): LicenceView {
+  const s = result.status;
+  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats };
+}
+
+/** What the schedule needs from the data engine (a `DataEngine` fits; tests pass a fake). */
+export interface LicenceEngine {
+  checkLicence(request: LicenceRunRequest, onCached?: (result: LicenceResult) => void): Promise<LicenceResult>;
+}
+
+/** The app's running time, counted across starts. */
+export interface RunningClock {
+  /** The running time this install has counted, in ms. */
+  counted(): number;
+  /** Keeps the count for the next start (best effort). */
+  keep(): void;
+}
+
+/** The storage the count is kept in (`localStorage`; tests pass a fake). */
+export type CountStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+/**
+ * The running time: the count kept in `storage` (none, or one that isn't a count: 0) plus the time
+ * since this start by `perfNow` (`performance.now`). Storage that throws counts as none.
+ */
+export function runningClock(storage: CountStorage | null, perfNow: () => number): RunningClock {
+  let base = 0;
+  try {
+    const text = storage === null ? null : storage.getItem(LICENCE_COUNTED_KEY);
+    const kept = text === null || text === '' ? 0 : +text;
+    if (isFinite(kept) && kept > 0) base = kept;
+  } catch {
+    // Counted from 0: the worker's floor then grows from the next count it sees.
+  }
+  const started = perfNow();
+  const counted = (): number => {
+    const ran = perfNow() - started;
+    return ran > 0 ? base + ran : base;
+  };
+  return {
+    counted,
+    keep() {
+      try {
+        if (storage !== null) storage.setItem(LICENCE_COUNTED_KEY, '' + Math.floor(counted()));
+      } catch {
+        // Kept at the next try.
+      }
+    },
+  };
+}
+
+/** The run's request but the policy and the count: the build's, and the device ID after "Allow". */
+export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted'>;
+
+export interface LicenceScheduleOptions {
+  readonly engine: LicenceEngine;
+  /** The next run's request, read afresh for each run (the profile's consent decides the device ID). */
+  readonly request: () => Promise<LicenceBuildRequest>;
+  /** The config's licence policy for this TV: `undefined` until the config's cached copy is read, `null` with none. */
+  readonly policy: ReadonlySignal<PolicyLicence | null | undefined>;
+  /** Runs `run` once the next frame has painted (default: an animation frame, then a task). */
+  readonly afterPaint?: (run: () => void) => void;
+  /** Subscribes to the app's visibility (`Platform.onLifecycle`). */
+  readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
+  readonly now?: () => number;
+  readonly timers?: SchedulerTimers;
+  /** The running-time count (default: `performance.now`, kept in `localStorage`). */
+  readonly running?: RunningClock;
+}
+
+export interface LicenceSchedule {
+  /** The state to show, `null` before the first answer (the cached one counts). */
+  readonly view: ReadonlySignal<LicenceView | null>;
+  /** The last answer, `null` before the first. */
+  readonly last: ReadonlySignal<LicenceResult | null>;
+  /** The first run after the next paint, then the schedule. Only the first call counts. */
+  start(): void;
+  /** A run now, or right after the one in progress, resolving with its answer (`null`: its worker died, before `start()`, or once disposed). */
+  checkNow(): Promise<LicenceResult | null>;
+  /** No licence worker is running (none is in the database). */
+  idle(): boolean;
+  /** Stops the schedule (a run in progress finishes, its answer is dropped). */
+  dispose(): void;
+}
+
+const defaultTimers: SchedulerTimers = {
+  set: (run, ms) => setTimeout(run, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+/** A policy as a text that differs when any field does (`null`: none; `undefined`: not known). */
+function policyKey(policy: PolicyLicence | null | undefined): string {
+  if (policy === undefined) return '?';
+  if (policy === null) return '-';
+  let key = policy.lockFrom + '|' + policy.trialDays + '|' + policy.graceDays;
+  for (let i = 0; i < policy.tokenKeys.length; i++) key += '|' + policy.tokenKeys[i];
+  return key;
+}
+
+function defaultRunning(): RunningClock {
+  let storage: CountStorage | null = null;
+  try {
+    storage = window.localStorage;
+  } catch {
+    storage = null;
+  }
+  return runningClock(storage, () => performance.now());
+}
+
+export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceSchedule {
+  const { engine } = options;
+  const now = options.now ?? (() => Date.now());
+  const timers = options.timers ?? defaultTimers;
+  const running = options.running ?? defaultRunning();
+  const last = signal<LicenceResult | null>(null);
+  const view = computed<LicenceView | null>(() => (last.value === null ? null : licenceViewOf(last.value)));
+  let timer: unknown = null;
+  let countTimer: unknown = null;
+  /** When the next run is due on the TV's clock (none before the first run). */
+  let dueAt = Infinity;
+  let started = false;
+  let painted = false;
+  /** The first run has started (later policy changes run again). */
+  let ran = false;
+  let busy = false;
+  /** A run was asked for during a run (a policy change). */
+  let again = false;
+  let hidden = false;
+  let disposed = false;
+  let ranWith = '?';
+  const unsubscribers: (() => void)[] = [];
+  /** `checkNow` calls waiting for the next run's answer. */
+  let waiters: ((result: LicenceResult | null) => void)[] = [];
+
+  const apply = (result: LicenceResult): void => {
+    if (!disposed) last.value = result;
+  };
+
+  const schedule = (ms: number): void => {
+    if (timer !== null) timers.clear(timer);
+    dueAt = now() + ms;
+    timer = timers.set(() => {
+      timer = null;
+      // Hidden: the next `visible` runs it.
+      if (!hidden) void run();
+    }, ms);
+  };
+
+  const keepCount = (): void => {
+    running.keep();
+    countTimer = timers.set(keepCount, LICENCE_COUNT_MS);
+  };
+
+  async function run(): Promise<void> {
+    if (disposed) return;
+    if (busy) {
+      again = true;
+      return;
+    }
+    busy = true;
+    again = false;
+    ran = true;
+    const answered = waiters;
+    waiters = [];
+    const policy = options.policy.peek();
+    ranWith = policyKey(policy);
+    let next = LICENCE_RETRY_MS;
+    let answer: LicenceResult | null = null;
+    try {
+      const build = await options.request();
+      const request: LicenceRunRequest = {
+        base: build.base,
+        platform: build.platform,
+        appVersion: build.appVersion,
+        appId: build.appId,
+        secret: build.secret,
+        policy: policy === undefined ? null : policy,
+        counted: running.counted(),
+      };
+      running.keep();
+      const result = await engine.checkLicence(request, apply);
+      apply(result);
+      answer = result;
+      next = result.failure === null ? LICENCE_CHECK_MS : LICENCE_RETRY_MS;
+      const changesAt = result.status.changesAt;
+      if (changesAt !== null) {
+        const wait = changesAt - result.status.now;
+        if (wait < next) next = wait > MIN_WAIT_MS ? wait : MIN_WAIT_MS;
+      }
+    } catch (error) {
+      // The worker died (or the request couldn't be made): the state shown stays.
+      console.warn('The licence run failed', error);
+    } finally {
+      busy = false;
+    }
+    for (const settle of answered) settle(disposed ? null : answer);
+    if (disposed) return;
+    schedule(next);
+    // A policy change or a `checkNow` came during the run: the next one now.
+    if (again || waiters.length > 0) void run();
+  }
+
+  /** Runs once the start has painted and the policy is known, the first time; later, when the policy changed. */
+  const maybeRun = (): void => {
+    if (disposed || !painted || options.policy.peek() === undefined) return;
+    if (!ran || policyKey(options.policy.peek()) !== ranWith) void run();
+  };
+
+  return {
+    view,
+    last,
+    start() {
+      if (started || disposed) return;
+      started = true;
+      if (options.lifecycle) {
+        unsubscribers.push(
+          options.lifecycle((event) => {
+            if (event === 'hidden') {
+              hidden = true;
+              running.keep();
+              return;
+            }
+            hidden = false;
+            // run() waits for one in progress; its end schedules the next.
+            if (now() >= dueAt) void run();
+          }),
+        );
+      }
+      countTimer = timers.set(keepCount, LICENCE_COUNT_MS);
+      (options.afterPaint ?? afterPaint)(() => {
+        painted = true;
+        maybeRun();
+      });
+      unsubscribers.push(options.policy.subscribe(() => maybeRun()));
+    },
+    checkNow() {
+      if (!started || disposed) return Promise.resolve(null);
+      return new Promise<LicenceResult | null>((resolve) => {
+        waiters.push(resolve);
+        void run();
+      });
+    },
+    idle() {
+      return !busy;
+    },
+    dispose() {
+      disposed = true;
+      if (timer !== null) timers.clear(timer);
+      if (countTimer !== null) timers.clear(countTimer);
+      timer = null;
+      countTimer = null;
+      for (const unsubscribe of unsubscribers.splice(0)) unsubscribe();
+      for (const settle of waiters.splice(0)) settle(null);
+    },
+  };
+}

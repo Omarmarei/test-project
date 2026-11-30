@@ -11,6 +11,14 @@ interface LabloConfigView {
   readonly updateRequired: boolean;
 }
 
+/** `LicenceView` in src/licence/licence-schedule.ts (the test hook's licence state, RELAY step 72a). */
+interface LabloLicenceView {
+  readonly state: 'trial' | 'licensed' | 'locked' | 'exempt';
+  readonly ends: number | null;
+  readonly reason: 'over' | 'unchecked' | null;
+  readonly seats: number;
+}
+
 /** An alert as a test gives it (RELAY step 62a, `TestAlert` in src/test-hook.ts): its words in both languages. */
 interface LabloTestAlert {
   readonly id: string;
@@ -52,6 +60,10 @@ interface Window {
     openCityPicker(): Promise<number | null>;
     /** The app player's mute (step 69d: makes the player if none exists yet), answering what it silences on this TV (`null`: no player here). */
     mute(on: boolean): 'stream' | 'device' | 'none' | null;
+    /** The licence's state (RELAY step 72a), null before its first answer. */
+    licence(): LabloLicenceView | null;
+    /** A licence run now, resolving with its state (null: none ran). */
+    checkLicence(): Promise<LabloLicenceView | null>;
   };
 }
 

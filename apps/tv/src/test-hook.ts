@@ -1,10 +1,12 @@
 import type { ReadonlySignal } from '@preact/signals';
-import type { BackupUploadResult, ConfigResult, ConfigStatus, GuideScanRequest, GuideScanResult, ProgrammeMatch, TelemetrySendResult } from '@lablo/data';
+import type { BackupUploadResult, ConfigResult, ConfigStatus, GuideScanRequest, GuideScanResult, LicenceResult, ProgrammeMatch, TelemetrySendResult } from '@lablo/data';
 import type { EngineMute } from '@lablo/player';
 import type { Focus, Navigator } from '@lablo/ui';
 import type { AlertHandle, AlertSpec } from './alerts/alert-host';
 import type { City } from './cities/city-book';
 import { ALERT_PRIORITY } from './alerts/alert-host';
+import type { LicenceView } from './licence/licence-schedule';
+import { licenceViewOf } from './licence/licence-schedule';
 
 /**
  * `window.__LABLO_TEST__` (RELAY step 14b, architecture.md §4): what the focus engine has
@@ -70,6 +72,16 @@ export interface LabloTestHook {
   openCityPicker(): Promise<number | null>;
   /** The app player's mute (step 69d), answering `muteKind` (`null`: no player here). */
   mute(on: boolean): EngineMute | null;
+  /** The licence's state (step 72a: `LicenceSchedule.view`), `null` before its first answer (and on the developer screens). */
+  licence(): LicenceView | null;
+  /** A licence run now (`LicenceSchedule.checkNow`), resolving with its state (`null`: none ran). */
+  checkLicence(): Promise<LicenceView | null>;
+}
+
+/** What the hook reads the licence from (main.tsx: the app's `LicenceSchedule`, step 72a). */
+export interface LicenceHookSource {
+  readonly view: ReadonlySignal<LicenceView | null>;
+  checkNow(): Promise<LicenceResult | null>;
 }
 
 /** A city as a test reads it (`LabloCity` in env.d.ts): its search words left out. */
@@ -214,7 +226,8 @@ export function configView(result: ConfigResult | null): ConfigView | null {
  * without `backup`, `backupIdle()` is true and `uploadBackup()` resolves null; without `telemetry`,
  * `sendTelemetry()` resolves null; without `alerts`, `alert()` resolves null; without `guides`,
  * `scanGuides()`, `guideMatches()` and `remindFollows()` resolve null; without `cities`,
- * `findCities()` and `openCityPicker()` resolve null.
+ * `findCities()` and `openCityPicker()` resolve null; without `licence`, `licence()` is null and
+ * `checkLicence()` resolves null.
  */
 export function installTestHook(
   target: TestHookTarget,
@@ -225,6 +238,7 @@ export function installTestHook(
   guides: GuideScanHookSource | null = null,
   cities: CitiesHookSource | null = null,
   player: MuteHookSource | null = null,
+  licence: LicenceHookSource | null = null,
 ): (nav: Pick<Navigator, 'snapshot'> | null) => void {
   let current: Pick<Navigator, 'snapshot'> | null = null;
   target.__LABLO_TEST__ = {
@@ -260,6 +274,8 @@ export function installTestHook(
         : cities.search(text).then((found) => found.map(({ id, en, ar, country, region, latitude, longitude }) => ({ id, en, ar, country, region, latitude, longitude }))),
     openCityPicker: () => (cities === null ? Promise.resolve(null) : cities.pick().then((city) => (city === null ? null : city.id))),
     mute: (on) => (player === null ? null : player.setMuted(on)),
+    licence: () => (licence === null ? null : licence.view.peek()),
+    checkLicence: () => (licence === null ? Promise.resolve(null) : licence.checkNow().then((result) => (result === null ? null : licenceViewOf(result)))),
   };
   return (nav) => {
     current = nav;

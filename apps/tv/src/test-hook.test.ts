@@ -1,10 +1,11 @@
 import { signal } from '@preact/signals';
-import type { BackupUploadResult, ConfigResult } from '@lablo/data';
+import type { BackupUploadResult, ConfigResult, LicenceResult } from '@lablo/data';
 import { noPolicy } from '@lablo/data/client';
 import { describe, expect, it } from 'vitest';
 import type { AlertSpec } from './alerts/alert-host';
 import { ALERT_PRIORITY } from './alerts/alert-host';
 import { createFocusDemo } from './focus-demo';
+import type { LicenceView } from './licence/licence-schedule';
 import { appI18n } from './i18n';
 import type { ConfigHookSource, TestHookTarget } from './test-hook';
 import { configView, focusPath, installTestHook, testAlert } from './test-hook';
@@ -156,6 +157,25 @@ describe('the config in the test hook (step 30c1)', () => {
     installTestHook(target, null, null, { sendNow: () => Promise.resolve(answers.shift() ?? null) });
     await expect(target.__LABLO_TEST__!.sendTelemetry()).resolves.toEqual({ state: 'sent', sent: 2, queued: 0 });
     await expect(target.__LABLO_TEST__!.sendTelemetry()).resolves.toBeNull();
+  });
+
+  it("reads the licence's state, and runs a check through it, giving the state (step 72a)", async () => {
+    const view = signal<LicenceView | null>(null);
+    const status = { state: 'locked' as const, ends: null, reason: 'unchecked' as const, seats: 2, now: 5, changesAt: null };
+    const answers: (LicenceResult | null)[] = [{ status, token: 'cached', failure: 'network' }, null];
+    const target: TestHookTarget = {};
+    installTestHook(target, null, null, null, null, null, null, null, { view, checkNow: () => Promise.resolve(answers.shift() ?? null) });
+    const hook = target.__LABLO_TEST__!;
+    expect(hook.licence()).toBeNull();
+    view.value = { state: 'trial', ends: 9, reason: null, seats: 0 };
+    expect(hook.licence()).toEqual({ state: 'trial', ends: 9, reason: null, seats: 0 });
+    await expect(hook.checkLicence()).resolves.toEqual({ state: 'locked', ends: null, reason: 'unchecked', seats: 2 });
+    await expect(hook.checkLicence()).resolves.toBeNull();
+    // Without a schedule (the developer screens): nothing.
+    const bare: TestHookTarget = {};
+    installTestHook(bare);
+    expect(bare.__LABLO_TEST__!.licence()).toBeNull();
+    await expect(bare.__LABLO_TEST__!.checkLicence()).resolves.toBeNull();
   });
 
   it("reads the backup's idle when asked, and uploads through it, giving the state (step 32c2)", async () => {
