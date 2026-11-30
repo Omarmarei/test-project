@@ -363,7 +363,7 @@ for (const language of ['en', 'ar'] as const) {
       expect(restored.follows).toEqual(opened!.follows);
       expect(restored.prayer).toEqual(opened!.prayer);
       expect(restored.hijri).toEqual(opened!.hijri);
-      expect(restored.prayerOff).toBe(true);
+      expect(restored.prayerOff).toEqual(opened!.prayerOff);
       await appIdle(page);
     });
     expect(errors).toEqual([]);
