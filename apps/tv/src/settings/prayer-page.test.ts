@@ -6,7 +6,7 @@ import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import type { CityChoice } from '../cities/city-picker';
 import { prayerDayTimes } from '../prayer/prayer-store';
-import { FAR_CHOICES, MOVE_CHOICES, PRAYER_ROWS, PRAYER_SCREEN, PRAYER_TIME_ROWS, PRAYER_TIME_SCREEN, SCHOOL_CHOICES, createPrayerPage } from './prayer-page';
+import { ALERT_CHOICES, FAR_CHOICES, MOVE_CHOICES, PRAYER_ROWS, PRAYER_SCREEN, PRAYER_TIME_SCREEN, SCHOOL_CHOICES, createPrayerPage, prayerTimeRows } from './prayer-page';
 
 /**
  * Settings › "Prayer times" (RELAY step 69e1): the city by the picker, the method, Asr, the
@@ -75,7 +75,14 @@ describe('the rows', () => {
     expect(PRAYER_ROWS).toEqual(['city', 'method', 'school', 'far', 'fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha']);
     expect(SCHOOL_CHOICES).toEqual(['shafii', 'hanafi']);
     expect(FAR_CHOICES).toEqual(['middle', 'seventh', 'angle']);
-    expect(PRAYER_TIME_ROWS).toEqual(['move']);
+    // A prayer's page (step 69e2a): its minutes, its alert, and the alert's length for a pause or a mute.
+    expect(prayerTimeRows('isha', undefined)).toEqual(['move', 'alert']);
+    expect(prayerTimeRows('fajr', { kind: 'notice' })).toEqual(['move', 'alert']);
+    expect(prayerTimeRows('dhuhr', { kind: 'pause' })).toEqual(['move', 'alert', 'for']);
+    expect(prayerTimeRows('maghrib', { kind: 'mute', minutes: 30 })).toEqual(['move', 'alert', 'for']);
+    // Sunrise is no prayer: no alert.
+    expect(prayerTimeRows('sunrise', { kind: 'notice' })).toEqual(['move']);
+    expect(ALERT_CHOICES).toEqual(['off', 'notice', 'pause', 'mute']);
   });
 
   it('moves a time by whole minutes from 30 earlier to 30 later', () => {
@@ -131,12 +138,12 @@ describe('Settings › "Prayer times" (RELAY step 69e1)', () => {
     expect(t.sets).toEqual([]);
   });
 
-  it('brings a new city’s method, keeps Asr and the far-north rule, and drops the minutes', () => {
-    const t = setup(chosen(MAKKAH, { method: 'mwl', asr: 'hanafi', highLatitude: 'angle', adjust: { fajr: 2 } }));
+  it('brings a new city’s method, keeps Asr, the far-north rule and the alerts, and drops the minutes', () => {
+    const t = setup(chosen(MAKKAH, { method: 'mwl', asr: 'hanafi', highLatitude: 'angle', adjust: { fajr: 2 }, alerts: { isha: { kind: 'pause', minutes: 20 } } }));
     t.page.open();
     t.press('OK');
     t.answer(DUBAI);
-    expect(t.sets).toEqual([{ city: DUBAI.city, method: 'dubai', asr: 'hanafi', highLatitude: 'angle' }]);
+    expect(t.sets).toEqual([{ city: DUBAI.city, method: 'dubai', asr: 'hanafi', highLatitude: 'angle', alerts: { isha: { kind: 'pause', minutes: 20 } } }]);
   });
 
   it('shows the rows again when the store takes the settings away, and the zone follows', () => {
@@ -241,14 +248,14 @@ describe('Settings › "Prayer times" (RELAY step 69e1)', () => {
 });
 
 describe('a prayer’s page', () => {
-  it('opens on OK on a time, with its one row, and Back returns to that time', () => {
+  it('opens on OK on a time, with its two rows, and Back returns to that time', () => {
     const t = setup(chosen(MAKKAH));
     t.page.open();
     for (let i = 0; i < 6; i += 1) t.press('DOWN');
     t.press('OK');
     expect(t.page.prayer.value).toBe('dhuhr');
     expect(t.at()).toBe(`${PRAYER_TIME_SCREEN} · rows 0`);
-    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(1);
+    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(2);
     t.press('BACK');
     expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 6`);
   });
@@ -304,5 +311,118 @@ describe('dispose', () => {
     t.page.dispose();
     t.settings.value = null;
     expect((t.nav.top.zone('rows') as { count: number }).count).toBe(10);
+  });
+});
+
+describe('a prayer’s alert (RELAY step 69e2a)', () => {
+  /** Settings at Makkah with `more`, the page open on prayer row `row` (4 Fajr … 9 Isha), its page opened. */
+  function onPrayer(row: number, more: Partial<PrayerDoc> = {}) {
+    const t = setup(chosen(MAKKAH, more));
+    t.page.open();
+    for (let i = 0; i < row; i += 1) t.press('DOWN');
+    t.press('OK');
+    const count = (): number => (t.nav.top.zone('rows') as { count: number }).count;
+    return { ...t, count };
+  }
+
+  it('steps through Off, Notice, Pause and Mute on the alert’s row, towards the reading end, stopping at the ends', () => {
+    const t = onPrayer(9);
+    expect(t.page.prayer.value).toBe('isha');
+    t.press('DOWN');
+    expect(t.at()).toBe(`${PRAYER_TIME_SCREEN} · rows 1`);
+    t.press('RIGHT');
+    expect(t.settings.value!.alerts).toEqual({ isha: { kind: 'notice' } });
+    t.press('RIGHT');
+    expect(t.settings.value!.alerts).toEqual({ isha: { kind: 'pause' } });
+    t.press('RIGHT');
+    expect(t.settings.value!.alerts).toEqual({ isha: { kind: 'mute' } });
+    const count = t.sets.length;
+    t.press('RIGHT');
+    expect(t.sets.length).toBe(count);
+    t.nav.setDir('rtl');
+    t.press('RIGHT', 'RIGHT', 'RIGHT');
+    expect('alerts' in t.settings.value!).toBe(false);
+    t.press('RIGHT');
+    expect(t.sets.length).toBe(count + 3);
+  });
+
+  it('goes round the alerts on OK, keeping the other prayers’ alerts and the minutes', () => {
+    const t = onPrayer(6, { adjust: { dhuhr: 2 }, alerts: { fajr: { kind: 'mute', minutes: 5 } } });
+    expect(t.page.prayer.value).toBe('dhuhr');
+    t.press('DOWN');
+    const seen: unknown[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      t.press('OK');
+      seen.push(t.settings.value!.alerts?.dhuhr ?? 'off');
+    }
+    expect(seen).toEqual([{ kind: 'notice' }, { kind: 'pause' }, { kind: 'mute' }, 'off']);
+    expect(t.settings.value).toEqual(chosen(MAKKAH, { adjust: { dhuhr: 2 }, alerts: { fajr: { kind: 'mute', minutes: 5 } } }));
+  });
+
+  it('shows "For" only for a pause or a mute: the zone follows', () => {
+    const t = onPrayer(7);
+    expect(t.page.prayer.value).toBe('asr');
+    expect(t.page.timeRows.value).toEqual(['move', 'alert']);
+    expect(t.count()).toBe(2);
+    t.press('DOWN', 'RIGHT');
+    expect(t.count()).toBe(2);
+    t.press('RIGHT');
+    expect(t.page.timeRows.value).toEqual(['move', 'alert', 'for']);
+    expect(t.count()).toBe(3);
+    t.press('DOWN');
+    expect(t.at()).toBe(`${PRAYER_TIME_SCREEN} · rows 2`);
+    t.press('UP', 'LEFT');
+    expect(t.count()).toBe(2);
+    expect(t.at()).toBe(`${PRAYER_TIME_SCREEN} · rows 1`);
+  });
+
+  it('steps the length from 5 to 30 minutes on "For", storing 10 as none, and keeps it from a pause to a mute', () => {
+    const t = onPrayer(8, { alerts: { maghrib: { kind: 'pause' } } });
+    expect(t.page.prayer.value).toBe('maghrib');
+    t.press('DOWN', 'DOWN');
+    t.press('RIGHT');
+    expect(t.settings.value!.alerts).toEqual({ maghrib: { kind: 'pause', minutes: 15 } });
+    t.press('RIGHT', 'RIGHT', 'RIGHT');
+    expect(t.settings.value!.alerts).toEqual({ maghrib: { kind: 'pause', minutes: 30 } });
+    t.press('LEFT', 'LEFT', 'LEFT');
+    expect(t.settings.value!.alerts).toEqual({ maghrib: { kind: 'pause' } });
+    t.press('LEFT');
+    expect(t.settings.value!.alerts).toEqual({ maghrib: { kind: 'pause', minutes: 5 } });
+    const count = t.sets.length;
+    t.press('LEFT');
+    expect(t.sets.length).toBe(count);
+    // OK goes round: from 5 to 10, … 30 to 5.
+    t.press('OK');
+    expect(t.settings.value!.alerts).toEqual({ maghrib: { kind: 'pause' } });
+    t.press('RIGHT', 'RIGHT', 'RIGHT', 'OK');
+    expect(t.settings.value!.alerts).toEqual({ maghrib: { kind: 'pause', minutes: 5 } });
+    // A mute keeps the length; a notice has none, and a pause again starts from 10.
+    t.press('UP', 'RIGHT');
+    expect(t.settings.value!.alerts).toEqual({ maghrib: { kind: 'mute', minutes: 5 } });
+    t.press('LEFT', 'LEFT');
+    expect(t.settings.value!.alerts).toEqual({ maghrib: { kind: 'notice' } });
+    t.press('RIGHT');
+    expect(t.settings.value!.alerts).toEqual({ maghrib: { kind: 'pause' } });
+  });
+
+  it('gives Sunrise no alert: its page keeps its one row', () => {
+    const t = onPrayer(5);
+    expect(t.page.prayer.value).toBe('sunrise');
+    expect(t.count()).toBe(1);
+    t.press('DOWN', 'RIGHT');
+    expect(t.settings.value!.adjust).toEqual({ sunrise: 1 });
+    expect('alerts' in t.settings.value!).toBe(false);
+  });
+
+  it('follows the store while a prayer’s page is open, and stops after Back', () => {
+    const t = onPrayer(4);
+    t.settings.value = chosen(MAKKAH, { alerts: { fajr: { kind: 'mute' } } });
+    expect(t.count()).toBe(3);
+    t.press('BACK');
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 4`);
+    const top = t.nav.top;
+    t.settings.value = chosen(MAKKAH);
+    expect(t.nav.top).toBe(top);
+    expect((top.zone('rows') as { count: number }).count).toBe(10);
   });
 });

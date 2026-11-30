@@ -60,8 +60,8 @@ export { MAX_REMINDERS, MAX_REMINDER_SKIPS, REMINDER_AUTO_AHEAD_MS, REMINDER_AUT
 export type { Follow, FollowChange } from './follows';
 export { FOLLOW_TEXT_MAX, MAX_FOLLOWS, followText, followsOf, sameFollow } from './follows';
 // The prayer settings (step 69e1): prayer.ts imports nothing at run time, so main and settings.js read them as stored.
-export type { PrayerCity, PrayerDoc, StoredHighLatitude } from './prayer';
-export { PRAYER_ADJUST_MAX, PRAYER_LABEL_MAX, PRAYER_METHOD_NAMES, applyPrayer, prayerOf, samePrayer } from './prayer';
+export type { AlertedPrayer, PrayerAlert, PrayerAlertKind, PrayerCity, PrayerDoc, StoredHighLatitude } from './prayer';
+export { ALERTED_PRAYERS, PRAYER_ADJUST_MAX, PRAYER_ALERT_DEFAULT, PRAYER_ALERT_KINDS, PRAYER_ALERT_MINUTES, PRAYER_LABEL_MAX, PRAYER_METHOD_NAMES, applyPrayer, prayerOf, samePrayer } from './prayer';
 
 // The signed config's policy as the app keeps and enforces it (steps 30b2 and 30c): config-policy.ts
 // and config-constants.ts import no schema, so main gets none of the config worker's code.
