@@ -32,8 +32,8 @@ import { SHOW_SCREEN } from '../shows/show-details';
 import { SearchScreen } from '../search/SearchScreen';
 import type { Search } from '../search/search-state';
 import { SEARCH_SCREEN } from '../search/search-state';
+import type { CityPickerHost } from '../lazy/cities-file';
 import type { LazyFile } from '../lazy/lazy-file';
-import { LOADING_SCREEN } from '../lazy/lazy-file';
 import { LoadingScreen } from '../lazy/LoadingScreen';
 import type { LoadedSettings } from '../settings/settings';
 import { railIcon } from '../parental/icons';
@@ -179,6 +179,7 @@ function LiveScreen({
   i18n,
   player,
   settings,
+  cities,
   guide,
   movies,
   series,
@@ -194,6 +195,8 @@ function LiveScreen({
   i18n: AppI18n;
   player: Player | null;
   settings: LazyFile<LoadedSettings> | null;
+  /** The city picker (step 69c2): cities.js's loading screen, then the picker it gives. */
+  cities: CityPickerHost | null;
   guide: Guide | null;
   movies: Movies | null;
   series: Movies | null;
@@ -212,11 +215,12 @@ function LiveScreen({
   const { t } = i18n;
   const { binding, home } = live;
   let focus = useFocus(binding);
-  // settings.js loading (step 35e): its first moments paint the screen under it, then a spinner or its failure.
-  if (settings !== null && focus.screen === LOADING_SCREEN) {
-    const phase = settings.phase.value;
+  // settings.js loading (step 35e), or cities.js for the city picker (step 69c2), each on its own loading screen: its first moments paint the screen under it, then a spinner or its failure.
+  const loading = settings !== null && focus.screen === settings.id ? settings : cities !== null && focus.screen === cities.file.id ? cities.file : null;
+  if (loading !== null) {
+    const phase = loading.phase.value;
     if (phase !== 'quiet') return <LoadingScreen phase={phase} i18n={i18n} binding={binding} focus={focus} />;
-    focus = settings.under.value ?? focus;
+    focus = loading.under.value ?? focus;
   }
   // The PIN pad (step 38b) over everything, the player's stage included.
   if (parental !== null && focus.screen === PIN_SCREEN) return <PinPadScreen parental={parental} i18n={i18n} binding={binding} focus={focus} />;
@@ -231,6 +235,9 @@ function LiveScreen({
   if (over && player !== null) return <PlayerScreen live={live} player={player} i18n={i18n} over={above && loaded !== null ? <loaded.Over settings={loaded.settings} i18n={i18n} binding={binding} focus={focus} /> : null} />;
   // The settings screens (step 22b2) paint instead of the live screen.
   if (loaded !== null && loaded.screens.indexOf(focus.screen) !== -1) return <loaded.Screen settings={loaded.settings} i18n={i18n} binding={binding} focus={focus} />;
+  // The city picker (step 69c2), once cities.js is in, paints instead of the screen it opened over.
+  const opened = cities === null ? null : cities.file.loaded.value;
+  if (opened !== null && opened.file.screens.indexOf(focus.screen) !== -1) return <opened.file.Picker picker={opened.picker} i18n={i18n} binding={binding} focus={focus} />;
   // The guide (step 23c) paints instead of the live screen, with its programme details (24a) or its cell on air's menu (66c) over it; the player opens over it.
   if (guide !== null && (focus.screen === GUIDE_SCREEN || focus.screen === DETAILS_SCREEN || focus.screen === NOW_SCREEN)) return <GuideScreen guide={guide} i18n={i18n} binding={binding} focus={focus} clock={live.clock.value} listVersion={live.version.value} mapping={loaded === null ? null : loaded.settings.mapping} />;
   // The movies screen (step 26a) paints instead of the live screen.
@@ -383,6 +390,8 @@ interface Props {
    * loads the first time they open (step 35e).
    */
   readonly settings?: LazyFile<LoadedSettings> | null;
+  /** The city picker (step 69c2; `null`: none paints), from cities.js, which loads the first time it opens. */
+  readonly cities?: CityPickerHost | null;
   /** The guide the header's "Guide" opens (step 23c; `null`: none paints). */
   readonly guide?: Guide | null;
   /** The movies screen the header's "Movies" opens (step 26a; `null`: none paints). */
@@ -413,7 +422,7 @@ interface Props {
  * first (step 61d: ar.js): the spinner, or on a switch the old language, stays meanwhile; a file
  * that fails gives English in the region.
  */
-export function LiveApp({ platform, live, language, player = null, settings = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull }: Props) {
+export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
   useEffect(() => {
     let closed = false;
@@ -462,5 +471,5 @@ export function LiveApp({ platform, live, language, player = null, settings = nu
       </main>
     );
   }
-  return <LiveScreen live={live} i18n={i18n.value} player={player} settings={settings} guide={guide} movies={movies} series={series} details={details} show={show} search={search} shelves={home} parental={parental} favourites={favourites} storageFull={storageFull?.value === true} />;
+  return <LiveScreen live={live} i18n={i18n.value} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} shelves={home} parental={parental} favourites={favourites} storageFull={storageFull?.value === true} />;
 }

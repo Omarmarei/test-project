@@ -196,12 +196,16 @@ const ALEF_WASLA = /\u0671/g;
 /** Bidi marks, embeddings and isolates, zero-width characters and the BOM. */
 const INVISIBLE = /[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
 
+/** A comma (Latin or Arabic) and what follows: GeoNames' Arabic for some North American towns adds the state or county («بورتلاند، أوريغون»). */
+const AFTER_COMMA = /[,\u060c].*$/;
+
 /**
  * `name` as the list shows it: presentation forms as plain letters (NFKC), no tashkeel, tatweel or
- * invisible marks, the wasla a plain alef, single spaces.
+ * invisible marks, the wasla a plain alef, single spaces, nothing after a comma (step 69c2: the
+ * picker's row adds the state where a name repeats).
  */
 export function displayArabic(name: string): string {
-  return name.normalize('NFKC').replace(INVISIBLE, '').replace(TASHKEEL, '').replace(ALEF_WASLA, 'ا').replace(/\s+/g, ' ').trim();
+  return name.normalize('NFKC').replace(INVISIBLE, '').replace(AFTER_COMMA, '').replace(TASHKEEL, '').replace(ALEF_WASLA, 'ا').replace(/\s+/g, ' ').trim();
 }
 
 const ARABIC_LETTER = /[\u0621-\u064a]/;

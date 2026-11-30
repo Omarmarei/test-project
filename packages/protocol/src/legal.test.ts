@@ -52,6 +52,25 @@ describe('the legal text (RELAY step 40d)', () => {
     expect(LEGAL_DOCS.en.privacy.sections.length).toBe(7);
   });
 
+  it('credits GeoNames in About and in the terms, in both languages, as CC BY 4.0 asks (step 69c2)', () => {
+    for (const lang of LANGS) {
+      const credits = LEGAL_CHROME[lang].credits.join(' ');
+      const terms = legalDoc(lang, 'terms');
+      const last = terms.sections[terms.sections.length - 1]!.paragraphs.join(' ');
+      for (const text of [credits, last]) {
+        expect(text).toContain('GeoNames');
+        expect(text).toContain('geonames.org');
+        expect(text).toContain('CC BY 4.0');
+        expect(text).toContain('creativecommons.org/licenses/by/4.0');
+      }
+    }
+    expect(LEGAL_CHROME.en.credits).toEqual(['City names and coordinates: GeoNames (geonames.org), CC BY 4.0 (creativecommons.org/licenses/by/4.0), filtered and changed by Lablo; provided as is.']);
+    expect(LEGAL_CHROME.en.credits[0]).toContain('changed');
+    expect(LEGAL_CHROME.en.credits[0]).toContain('as is');
+    expect(hasArabic(LEGAL_CHROME.ar.credits.join(''))).toBe(true);
+    expect(hasArabic(LEGAL_CHROME.en.credits.join(''))).toBe(false);
+  });
+
   it('writes the Arabic in Arabic and the English without it', () => {
     for (const id of DOCS) {
       expect(hasArabic(allText('en', id))).toBe(false);

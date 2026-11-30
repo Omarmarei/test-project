@@ -1,7 +1,12 @@
-// RELAY step 69c1: main's loader of cities.js.
-import { describe, expect, it } from 'vitest';
-import type { CityBook } from '../cities/city-book';
-import { createCitiesLoader, loadCities } from './cities-file';
+// RELAY step 69c1: main's loader of cities.js; step 69c2: the picker's host.
+import { createNavigator } from '@lablo/ui';
+import { describe, expect, it, vi } from 'vitest';
+import type { City, CityBook } from '../cities/city-book';
+import type { CitiesFile } from '../cities/cities';
+import type { CityPicker } from '../cities/city-picker';
+import type { SchedulerTimers } from '../data/refresh-scheduler';
+import { CITIES_LOADING, createCitiesLoader, createCityPickerHost, loadCities, loadCitiesFile } from './cities-file';
+import { LOADING_RETRY } from './lazy-file';
 
 const BOOK = { cities: [] } as unknown as CityBook;
 const OTHER = { cities: [] } as unknown as CityBook;
@@ -76,5 +81,84 @@ describe('loadCities', () => {
     const book = await loadCities();
     expect(book.search('makkah')[0]?.id).toBe(104515);
     expect(await loadCities()).toBe(book);
+    // The same load gives the picker's file (step 69c2).
+    const file = await loadCitiesFile();
+    expect(file.book).toBe(book);
+    expect(file.screens).toEqual(['city-picker']);
+  });
+});
+
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+};
+
+/** Timers that never fire: the loading screen stays quiet. */
+const still: SchedulerTimers = { set: () => 0, clear: () => undefined };
+
+function host() {
+  const nav = createNavigator({
+    root: { id: 'live', zones: [{ kind: 'list', id: 'header', axis: 'horizontal', count: 6 }] },
+    rootBack: 'exit-dialog',
+    exit: () => undefined,
+    exitDialog: () => undefined,
+  });
+  const open = vi.fn();
+  const picker = { open } as unknown as CityPicker;
+  const createPicker = vi.fn(() => picker);
+  const file = { book: BOOK, createPicker, Picker: () => null, screens: ['city-picker'] } as unknown as CitiesFile;
+  let asks = 0;
+  let settle: { resolve: (file: CitiesFile) => void; reject: (error: Error) => void } | null = null;
+  const load = (): Promise<CitiesFile> => {
+    asks += 1;
+    return new Promise<CitiesFile>((resolve, reject) => (settle = { resolve, reject }));
+  };
+  const platform = { textKey: () => null, onSoftKeyboard: () => () => undefined };
+  const made = createCityPickerHost({ nav, platform, load, timers: still });
+  const path = (): string => {
+    const f = nav.snapshot();
+    return `${f.screen}/${f.zone}/${f.index}`;
+  };
+  return { nav, made, file, picker, open, createPicker, platform, path, asks: () => asks, settle: () => settle! };
+}
+
+describe('createCityPickerHost (step 69c2)', () => {
+  it('shows the loading screen on the first pick, then makes the picker once and opens it', async () => {
+    const t = host();
+    const first = (_city: City | null): void => undefined;
+    t.made.pick(first);
+    expect(t.made.file.id).toBe(CITIES_LOADING);
+    expect(t.path()).toBe(`${CITIES_LOADING}/${LOADING_RETRY}/-1`);
+    expect(t.asks()).toBe(1);
+    expect(t.open).not.toHaveBeenCalled();
+    t.settle().resolve(t.file);
+    await flush();
+    expect(t.createPicker).toHaveBeenCalledTimes(1);
+    expect(t.createPicker).toHaveBeenCalledWith({ nav: t.nav, platform: t.platform });
+    expect(t.open).toHaveBeenCalledTimes(1);
+    expect(t.open).toHaveBeenCalledWith(first);
+    expect(t.path()).toBe('live/header/0');
+    expect(t.made.file.loaded.value).toEqual({ file: t.file, picker: t.picker });
+    // The next pick opens at once, on the same picker.
+    const second = (_city: City | null): void => undefined;
+    t.made.pick(second);
+    expect(t.open).toHaveBeenLastCalledWith(second);
+    expect(t.createPicker).toHaveBeenCalledTimes(1);
+    expect(t.asks()).toBe(1);
+  });
+
+  it('opens nothing after Back closes the loading screen, and loads again after a failure', async () => {
+    const t = host();
+    t.made.pick(() => undefined);
+    t.nav.back();
+    expect(t.path()).toBe('live/header/0');
+    t.settle().reject(new Error('cities.js did not load'));
+    await flush();
+    expect(t.createPicker).not.toHaveBeenCalled();
+    expect(t.open).not.toHaveBeenCalled();
+    t.made.pick(() => undefined);
+    expect(t.asks()).toBe(2);
+    t.settle().resolve(t.file);
+    await flush();
+    expect(t.open).toHaveBeenCalledTimes(1);
   });
 });

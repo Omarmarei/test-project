@@ -1,0 +1,83 @@
+/*
+ * The city picker (RELAY step 69c2): 1920x1080, everything inside the title-safe margins
+ * (96 x 54 px), as the search screen: a 56 px header and a 24 px gap, the field (150 px) and a
+ * 16 px gap, then 9 rows of 72 px with 8 px gaps (CITY_PICKER in city-picker.ts). Physical
+ * properties for LTR: postcss-rtlcss mirrors them.
+ */
+.city-picker {
+  display: flex;
+  flex-direction: column;
+  width: var(--screen-width);
+  height: var(--screen-height);
+  padding: var(--safe-y) var(--safe-x);
+  overflow: hidden;
+}
+
+.city-picker__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 56px;
+  margin-bottom: var(--space-5);
+}
+
+.city-picker__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-title);
+  font-weight: var(--font-weight-bold);
+}
+
+.city-picker__field {
+  flex: none;
+  height: 150px;
+  margin-bottom: var(--space-4);
+}
+
+.city-picker__list {
+  flex: none;
+}
+
+/* One line: the name (cut first, with an ellipsis), then the country part, each its own flex item. */
+.city-picker__row {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 0 var(--space-6);
+  border: var(--focus-ring) solid transparent;
+  border-radius: var(--radius-m);
+  background: var(--color-surface);
+  white-space: nowrap;
+  font-size: var(--font-size-heading);
+  line-height: var(--line-height-heading);
+}
+
+.city-picker__row.is-memory {
+  border-color: var(--color-border-memory);
+}
+
+.city-picker__row.is-focused {
+  border-color: var(--color-focus);
+  background: var(--color-surface-focus);
+}
+
+/* A name is data (dir=auto): on the page's side all the same. */
+.city-picker__name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  font-weight: var(--font-weight-bold);
+}
+
+.city-picker__where {
+  flex: none;
+  color: var(--color-text-muted);
+}

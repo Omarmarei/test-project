@@ -17,8 +17,9 @@ provided as is.
   a degree; Arabic names are chosen, stripped of tashkeel, corrected, or written where GeoNames has
   none (`tools/cities/src/hand.ts`); some English names are changed and spellings added for search.
 
-About and the legal text carry the same credit (CC BY 4.0 §3(a): the creator, the licence, its link,
-the disclaimer, and that the data was changed).
+About's info page and the terms carry the same credit, with the licence's address (step 69c2:
+`GEONAMES_CREDIT` in `packages/protocol/src/legal.ts`; CC BY 4.0 §3(a): the creator, the licence, its
+link, the disclaimer, and that the data was changed).
 
 ## What is in it
 

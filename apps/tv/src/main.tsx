@@ -17,7 +17,9 @@ import { createRefreshHold } from './data/refresh-hold';
 import type { RefreshScheduler } from './data/refresh-scheduler';
 import { createRefreshScheduler } from './data/refresh-scheduler';
 import { createStorageState } from './data/storage-state';
-import { loadCities } from './lazy/cities-file';
+import type { City } from './cities/city-book';
+import type { CityPickerHost } from './lazy/cities-file';
+import { createCityPickerHost, loadCities } from './lazy/cities-file';
 import { createLazyFile } from './lazy/lazy-file';
 import type { LoadedSettings } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
@@ -373,8 +375,9 @@ const alerts = createAlertHost({
  * The focus of the screen on show, as `window.__LABLO_TEST__.focusPath()` (RELAY step 14b), and
  * the config's last answer and a refresh now (step 30c1); an alert through the host (step 62a); a
  * guide scan through the extras worker (step 62b), and its matches on live channels (step 68c); the
- * city list's search, which loads cities.js (step 69c1).
+ * city list's search, which loads cities.js (step 69c1), and its picker on the live screen (69c2).
  */
+let cityPicker: CityPickerHost | null = null;
 const showFocus = installTestHook(
   window,
   config,
@@ -386,7 +389,11 @@ const showFocus = installTestHook(
   telemetry,
   alerts,
   { scanGuides: (request) => dataEngine().scanGuides(request), guideMatches: (request) => dataEngine().guideMatches(request), remindFollows: () => followReminders.run() },
-  { search: (text) => loadCities().then((book) => book.search(text)) },
+  {
+    search: (text) => loadCities().then((book) => book.search(text)),
+    // Before the live screen there is no picker; Back on cities.js's loading screen leaves it unanswered.
+    pick: () => new Promise<City | null>((resolve) => (cityPicker === null ? resolve(null) : cityPicker.pick(resolve))),
+  },
 );
 
 /**
@@ -879,6 +886,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     load: () => import('./settings/settings').then((file) => file.loadSettings(settingsOptions)),
   });
   openSettings = () => settings.use((file) => file.settings.open());
+  // The city picker (step 69c2): cities.js loads the first time it opens, behind its own loading screen.
+  cityPicker = createCityPickerHost({ nav: live.nav, platform });
+  const cities = cityPicker;
   // Parental control (step 38b): the rails' last entry, the PIN pad, and the end of an unlocked
   // session when the app is hidden. After an unlock or a relock every screen reads again; Back on
   // the pad that asks when the app comes back starts the app again, locked.
@@ -1025,7 +1035,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     refusedBefore = rule !== null;
   });
   showFocus(live.nav);
-  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} />, into);
+  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} />, into);
   paint();
   // The player's engines (AVPlay's object on Tizen) take most of a second to make on the Samsung TV
   // (step 39s4): made once the live screen has painted, while the query worker answers the check

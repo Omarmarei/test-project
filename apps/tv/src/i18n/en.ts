@@ -425,6 +425,12 @@ export const EN = {
   // A screen whose file loads on first open (RELAY step 35e: the settings'), when the file didn't load.
   'lazy.failed': "Couldn't open this screen.",
 
+  // The city picker for prayer times (RELAY step 69c2). The rows are cities.js's data: names, countries and their commas.
+  'cities.title': 'Choose your city',
+  'cities.field': 'City',
+  'cities.hint': 'Type the start of the name, in English or Arabic',
+  'cities.none': 'No city in the list starts like this.',
+
   // The settings screen and the guides screen (RELAY step 22b2). Links are data; XMLTV is an argument.
   'settings.open': 'Settings',
   'settings.title': 'Settings',

@@ -155,6 +155,10 @@ describe('the about views', () => {
     const arView = AboutInfoView({ i18n: ar, version: '1.2.3', button: () => idle });
     expect(textOf(byTestId(arView, 'about-draft')[0])).toBe(LEGAL_DRAFT_MARK.ar);
     expect(textOf(arView)).toContain('لابلو مشغّل');
+    // GeoNames' credit (step 69c2: cities.js ships its data), after the disclaimer.
+    expect(textOf(byTestId(view, 'about-credits')[0])).toBe('City names and coordinates: GeoNames (geonames.org), CC BY 4.0 (creativecommons.org/licenses/by/4.0), filtered and changed by Lablo; provided as is.');
+    expect(textOf(view).indexOf('GeoNames')).toBeGreaterThan(textOf(view).indexOf('It provides no channels'));
+    expect(textOf(byTestId(arView, 'about-credits')[0])).toContain('GeoNames');
   });
 
   it("draws a document's section: the title, the draft mark, the heading, the paragraphs, the page counter and three buttons", () => {

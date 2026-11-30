@@ -36,12 +36,16 @@ export type LoadPhase = 'quiet' | 'spinner' | 'failed';
 
 export interface LazyFileOptions<T> {
   readonly nav: Navigator;
+  /** The loading screen's id on the navigator (default `LOADING_SCREEN`): each lazy file's own, so the live screen paints the right one's phase. */
+  readonly id?: string;
   /** Loads the file (a dynamic `import()`) and makes what it gives. */
   readonly load: () => Promise<T>;
   readonly timers?: SchedulerTimers;
 }
 
 export interface LazyFile<T> {
+  /** Its loading screen's id. */
+  readonly id: string;
   /** What the file gave, once it has loaded (null before). */
   readonly loaded: ReadonlySignal<T | null>;
   /** The loading screen's phase while it is on the navigator. */
@@ -61,6 +65,7 @@ const retryZone = (count: number): ZoneSpec => ({ kind: 'list', id: LOADING_RETR
 
 export function createLazyFile<T>(options: LazyFileOptions<T>): LazyFile<T> {
   const { nav } = options;
+  const id = options.id ?? LOADING_SCREEN;
   const timers = options.timers ?? defaultTimers;
   const loaded = signal<T | null>(null);
   const phase = signal<LoadPhase>('quiet');
@@ -159,6 +164,7 @@ export function createLazyFile<T>(options: LazyFileOptions<T>): LazyFile<T> {
   };
 
   return {
+    id,
     loaded,
     phase,
     under,
@@ -174,7 +180,7 @@ export function createLazyFile<T>(options: LazyFileOptions<T>): LazyFile<T> {
       if (!showing()) {
         under.value = nav.snapshot();
         screen = nav.push({
-          id: LOADING_SCREEN,
+          id,
           zones: [retryZone(0)],
           onSelect: () => {
             if (phase.peek() === 'failed') start();

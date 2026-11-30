@@ -323,6 +323,7 @@ describe('the guide scan in the test hook (steps 62b and 68c)', () => {
         asked.push(text);
         return text === 'boom' ? Promise.reject(new Error('cities.js did not load')) : Promise.resolve([makkah]);
       },
+      pick: () => Promise.resolve(null),
     });
     await expect(target.__LABLO_TEST__!.findCities('mecca')).resolves.toEqual([
       { id: 104515, en: 'Makkah', ar: 'مكة المكرمة', country: 'SA', region: null, latitude: 21.43, longitude: 39.83 },
@@ -332,5 +333,27 @@ describe('the guide scan in the test hook (steps 62b and 68c)', () => {
     const bare: TestHookTarget = {};
     installTestHook(bare);
     await expect(bare.__LABLO_TEST__!.findCities('mecca')).resolves.toBeNull();
+  });
+
+  it('opens the city picker, resolving with the picked city\'s id, null on Back, and null without a source (step 69c2)', async () => {
+    const makkah = { id: 104515, en: 'Makkah', ar: 'مكة المكرمة', also: 'Mecca', country: 'SA', region: null, latitude: 21.43, longitude: 39.83 };
+    const answers = [makkah, null];
+    let picks = 0;
+    const target: TestHookTarget = {};
+    installTestHook(target, null, null, null, null, null, {
+      search: () => Promise.resolve([]),
+      pick: () => {
+        picks += 1;
+        const answer = answers.shift();
+        return answer === undefined ? Promise.reject(new Error('no live screen')) : Promise.resolve(answer);
+      },
+    });
+    await expect(target.__LABLO_TEST__!.openCityPicker()).resolves.toBe(104515);
+    await expect(target.__LABLO_TEST__!.openCityPicker()).resolves.toBeNull();
+    await expect(target.__LABLO_TEST__!.openCityPicker()).rejects.toThrow('no live screen');
+    expect(picks).toBe(3);
+    const bare: TestHookTarget = {};
+    installTestHook(bare);
+    await expect(bare.__LABLO_TEST__!.openCityPicker()).resolves.toBeNull();
   });
 });

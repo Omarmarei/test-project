@@ -251,5 +251,7 @@ export const HAND: HandList = {
     12640357: 'Al-Kharijah: the same town as Al Kharjah (360923)',
     101313: 'Turayf: the same town as Turaif (101312)',
     2216885: 'Zawiya: the same town as Az Zawiyah (2218970)',
+    // Step 69c2 (the picker shows the names): a US consolidated city's "balance" row beside its town's.
+    7160204: 'City of Milford (balance): the same town as Milford, CT (4838652)',
   },
 };

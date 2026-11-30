@@ -1,15 +1,19 @@
 // RELAY step 69c1: the committed city data (written by `pnpm cities`, tools/cities) and cities.js's
 // entry. Pinned cities and names are literals here, checked against GeoNames' own rows and the
 // hand list (tools/cities/src/hand.ts), never read from the data under test.
+import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import type { City } from './city-book';
 import { foldText, parseCities, textWords } from './city-book';
 import { openCities } from './cities';
 import { CITY_DATA, GEONAMES_DATE } from './cities-data';
+import { CITY_PICKER_SCREEN } from './city-picker';
+import { CityPickerScreen } from './CityPicker';
 import { COUNTRIES } from './countries';
 
 const CITIES = parseCities(CITY_DATA);
-const book = openCities();
+const file = openCities();
+const book = file.book;
 const ARAB = ['SA', 'AE', 'KW', 'QA', 'BH', 'OM', 'YE', 'EG', 'SD', 'LY', 'TN', 'DZ', 'MA', 'MR', 'JO', 'LB', 'SY', 'PS', 'IQ'];
 const NORTH_AMERICA = ['US', 'CA'];
 const PROVINCES = ['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'ON', 'PE', 'QC', 'SK', 'YT', 'NT', 'NU'];
@@ -88,6 +92,12 @@ describe('the city data', () => {
     for (const code of Object.keys(COUNTRIES).filter((c) => !ARAB.includes(c) && !NORTH_AMERICA.includes(c))) expect(COUNTRIES[code]!.method, code).toBe('mwl');
   });
 
+  it("keeps a North American town's Arabic name without the state GeoNames adds after a comma (step 69c2)", () => {
+    expect(byId(4499612).ar).toBe('وينستون-سالم');
+    expect(byId(5375911).ar).toBe('مورريتا');
+    expect(byId(4250542).ar).toBe('سبرينج فيلد');
+  });
+
   it('gives every Arab-country city an Arabic name: Arabic letters, no Latin, no tashkeel', () => {
     for (const c of CITIES) {
       if (ARAB.includes(c.country)) expect(c.ar, `${c.id} ${c.en}`).not.toBeNull();
@@ -96,6 +106,8 @@ describe('the city data', () => {
       expect(c.ar, `${c.id} ${c.en}`).not.toMatch(/[A-Za-z\u00c0-\u024f]/u);
       expect(c.ar, `${c.id} ${c.en}`).not.toMatch(TASHKEEL);
       expect(c.ar, `${c.id} ${c.en}`).toBe(c.ar.trim());
+      // No state or county after a comma (step 69c2: GeoNames' Arabic for some North American towns has one).
+      expect(c.ar, `${c.id} ${c.en}`).not.toMatch(/[,\u060c]/u);
     }
     // Arabic letters and spaces; a damma may mark Oman («عُمان», not Amman).
     for (const country of Object.values(COUNTRIES)) expect(country.ar.replace(/\u064f/gu, '')).toMatch(/^[\u0621-\u064a ]+$/u);
@@ -157,6 +169,17 @@ describe('openCities (cities.js)', () => {
     expect(book.cities).toEqual(CITIES);
     expect(book.country('SA')).toEqual(COUNTRIES.SA);
     expect(book.byId(104515)?.en).toBe('Makkah');
+  });
+
+  it('gives the picker on the book, its view and its screen (step 69c2)', () => {
+    expect(file.Picker).toBe(CityPickerScreen);
+    expect(file.screens).toEqual([CITY_PICKER_SCREEN]);
+    const nav = createNavigator({ root: { id: 'live', zones: [{ kind: 'list', id: 'header', axis: 'horizontal', count: 1 }] }, rootBack: 'exit-dialog', exit: () => undefined, exitDialog: () => undefined });
+    const picker = file.createPicker({ nav, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined } });
+    picker.open(() => undefined);
+    expect(nav.top.id).toBe(CITY_PICKER_SCREEN);
+    picker.setQuery('makkah');
+    expect(picker.found.value[0]).toBe(book.byId(104515));
   });
 
   it('finds the large cities first, in English and Arabic', () => {

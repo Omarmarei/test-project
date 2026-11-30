@@ -31,8 +31,8 @@ import { ALERT_PRIORITY } from './alerts/alert-host';
  * - **"Remind me of all"** (step 68e1): a run now (`remindFollows`), as after a guide refresh,
  *   resolving `true` once it has ended.
  * - **The cities** (step 69c1): a search of the city list, which loads cities.js the first time,
- *   resolving with the rows (public GeoNames data), until the picker (69c2) and the prayer page
- *   (69e) reach it.
+ *   resolving with the rows (public GeoNames data); and the picker (step 69c2) on the live screen,
+ *   resolving with the picked city's id, until the prayer page (69e) opens it.
  */
 export interface LabloTestHook {
   /** `screen/zone/index` of the screen on show (`live/channels/3`), or null before one shows. */
@@ -65,6 +65,8 @@ export interface LabloTestHook {
   remindFollows(): Promise<boolean | null>;
   /** The city list's search (step 69c1: loads cities.js the first time), at most 50 rows (`null`: no list here). */
   findCities(text: string): Promise<readonly CityView[] | null>;
+  /** The city picker on the live screen (step 69c2: loads cities.js the first time), resolving with the picked city's id (`null`: Back, or no picker here). */
+  openCityPicker(): Promise<number | null>;
 }
 
 /** A city as a test reads it (`LabloCity` in env.d.ts): its search words left out. */
@@ -73,6 +75,8 @@ export type CityView = Omit<City, 'also'>;
 /** What the hook searches the cities through (main.tsx: apps/tv/src/lazy/cities-file.ts's `loadCities`). */
 export interface CitiesHookSource {
   search(text: string): Promise<readonly City[]>;
+  /** The picker opened on the live screen: the city picked, or null (Back, or no live screen yet). */
+  pick(): Promise<City | null>;
 }
 
 /** A guide scan's answer as a test reads it (`LabloGuideScan` in env.d.ts): counts only. */
@@ -201,7 +205,7 @@ export function configView(result: ConfigResult | null): ConfigView | null {
  * without `backup`, `backupIdle()` is true and `uploadBackup()` resolves null; without `telemetry`,
  * `sendTelemetry()` resolves null; without `alerts`, `alert()` resolves null; without `guides`,
  * `scanGuides()`, `guideMatches()` and `remindFollows()` resolve null; without `cities`,
- * `findCities()` resolves null.
+ * `findCities()` and `openCityPicker()` resolve null.
  */
 export function installTestHook(
   target: TestHookTarget,
@@ -244,6 +248,7 @@ export function installTestHook(
       cities === null
         ? Promise.resolve(null)
         : cities.search(text).then((found) => found.map(({ id, en, ar, country, region, latitude, longitude }) => ({ id, en, ar, country, region, latitude, longitude }))),
+    openCityPicker: () => (cities === null ? Promise.resolve(null) : cities.pick().then((city) => (city === null ? null : city.id))),
   };
   return (nav) => {
     current = nav;

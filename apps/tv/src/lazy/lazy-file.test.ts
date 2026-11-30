@@ -331,3 +331,28 @@ describe('a file loaded on first use (RELAY step 35e)', () => {
     expect(file.phase.value).toBe('failed');
   });
 });
+
+describe('a loading screen of its own (RELAY step 69c2)', () => {
+  it('puts the loading screen under the id it is given, and says which', async () => {
+    const nav = createNavigator({
+      root: { id: 'live', zones: [{ kind: 'list', id: 'header', axis: 'horizontal', count: 6 }] },
+      rootBack: 'exit-dialog',
+      exit: () => undefined,
+      exitDialog: () => undefined,
+    });
+    const clock = manualTimers();
+    let settle: (value: string) => void = () => undefined;
+    const file = createLazyFile<string>({ nav, timers: clock.timers, id: 'cities-loading', load: () => new Promise<string>((resolve) => (settle = resolve)) });
+    expect(file.id).toBe('cities-loading');
+    const opened: string[] = [];
+    file.use((value) => opened.push(value));
+    expect(path(nav)).toBe(`cities-loading/${LOADING_RETRY}/-1`);
+    clock.advance(SPINNER_AFTER_MS);
+    expect(file.phase.value).toBe('spinner');
+    settle('cities');
+    await flush();
+    expect(opened).toEqual(['cities']);
+    expect(path(nav)).toBe('live/header/0');
+    expect(setup().file.id).toBe(LOADING_SCREEN);
+  });
+});
