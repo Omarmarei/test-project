@@ -33,12 +33,16 @@ export interface LazyRule {
  * - cities.js holds everything under apps/tv/src/cities/ (step 69c1: GeoNames' cities for prayer
  *   times, the country table, the search): main.js keeps apps/tv/src/lazy/cities-file.ts's
  *   `loadCities`, which settings.js asks too.
+ * - licence.js holds everything under apps/tv/src/licence/screens/ (step 72b: the Licence page;
+ *   72c's lock card and 74's Buy screen): main.js keeps the licence's schedule and chip
+ *   (apps/tv/src/licence/) and apps/tv/src/lazy/licence-file.ts's host, which settings.js asks.
  */
 export const APP_LAZY: LazyRule = {
   files: [
     { file: 'settings.js', only: ['apps/tv/src/settings/', LEGAL_MODULE] },
     { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts'] },
     { file: 'cities.js', only: ['apps/tv/src/cities/'] },
+    { file: 'licence.js', only: ['apps/tv/src/licence/screens/'] },
   ],
 };
 

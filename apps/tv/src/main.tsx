@@ -20,6 +20,7 @@ import { createRefreshScheduler } from './data/refresh-scheduler';
 import { createStorageState } from './data/storage-state';
 import type { CityPickerHost } from './lazy/cities-file';
 import { createCityPickerHost, loadCities } from './lazy/cities-file';
+import { createLicenceFileHost } from './lazy/licence-file';
 import { createLazyFile } from './lazy/lazy-file';
 import type { LoadedSettings } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
@@ -749,6 +750,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     live.guidesChanged();
     guide.guidesChanged();
   };
+  // licence.js (step 72b): the Licence page, loaded the first time Settings' "Licence" opens it, behind its own loading screen.
+  const licencePage = createLicenceFileHost({ nav: live.nav, licence });
   // The settings' screens are in settings.js (step 35e): what they need from here is kept, and they are made when the file is in.
   const settingsOptions: SettingsOptions = {
     nav: live.nav,
@@ -923,6 +926,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       setEnabled: (on) => prayer.setEnabled(on),
       pick: (answer) => (cityPicker === null ? answer(null) : cityPicker.pick(answer)),
     },
+    // Settings › "Licence" (step 72b): the row while the licence is a trial, a licence or locked; its page in licence.js.
+    licence: { view: licence.view, open: () => licencePage.open() },
   };
   // settings.js loads the first time Settings opens (or the guide's "Guide channel"): a loading screen meanwhile, Back cancels.
   const settings = createLazyFile<LoadedSettings>({
@@ -1096,7 +1101,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   const ramadan = computed(() => ramadanCountdown(prayer.active.value, live.clock.value, prayer.adjust.value));
   const hijriDate = computed(() => shownHijri(prayer.shownHijri.value, live.clock.value));
   showFocus(live.nav);
-  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} />, into);
+  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} licence={licence.view} licencePage={licencePage} />, into);
   paint();
   // The player's engines (AVPlay's object on Tizen) take most of a second to make on the Samsung TV
   // (step 39s4): made once the live screen has painted, while the query worker answers the check

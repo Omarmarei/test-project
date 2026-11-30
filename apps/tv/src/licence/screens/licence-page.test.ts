@@ -1,0 +1,251 @@
+import type { VNode } from 'preact';
+import { signal } from '@preact/signals';
+import type { LicenceResult } from '@lablo/data/client';
+import { LICENCE_SEATS_MAX } from '@lablo/protocol/licence';
+import type { ItemBinding } from '@lablo/ui';
+import { createNavigator } from '@lablo/ui';
+import { describe, expect, it } from 'vitest';
+import { appI18n } from '../../i18n';
+import type { LicenceView } from '../licence-schedule';
+import { LICENCE_ACTIONS, LICENCE_SCREEN, LICENCE_SEAT_LIMIT, createLicencePage } from './licence-page';
+import { LicencePageView, checkLine, licenceText } from './LicencePage';
+
+// RELAY step 72b: Settings › "Licence", licence.js's page: the licence's state in words, and "Check now".
+
+const DAY = 86_400_000;
+const T0 = Date.UTC(2027, 0, 12, 9, 0, 0);
+const en = appI18n('en-US', { isolate: false });
+const ar = appI18n('ar-SA', { isolate: false });
+const xa = appI18n('en-XA', { isolate: false });
+const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: () => undefined } as unknown as ItemBinding;
+
+type Props = Record<string, unknown> & { children?: unknown };
+function walk(node: unknown, out: VNode[] = []): VNode[] {
+  if (Array.isArray(node)) {
+    for (const child of node) walk(child, out);
+    return out;
+  }
+  if (node === null || typeof node !== 'object' || !('props' in node)) return out;
+  const v = node as VNode;
+  out.push(v);
+  walk((v.props as Props).children, out);
+  return out;
+}
+const propsOf = (v: unknown): Props => ((v as VNode | undefined)?.props ?? {}) as Props;
+const byTestId = (root: unknown, id: string): VNode[] => walk(root).filter((v) => propsOf(v)['data-testid'] === id);
+const textOf = (node: unknown): string => {
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (node === null || typeof node !== 'object' || !('props' in node)) return '';
+  return textOf((node as VNode).props.children);
+};
+
+function view(state: LicenceView['state'], fields: Partial<LicenceView> = {}): LicenceView {
+  return { state, ends: null, reason: null, seats: 0, ahead: 0, ...fields };
+}
+const answer = (failure: LicenceResult['failure']): LicenceResult => ({ status: { state: 'trial', ends: null, reason: null, seats: 0, now: T0, changesAt: null }, token: failure === null ? 'fresh' : 'none', failure });
+
+/** A licence source whose checks the test settles. */
+function source(initial: LicenceView | null = view('trial', { ends: T0 + 12 * DAY })) {
+  const shown = signal<LicenceView | null>(initial);
+  const asks: Array<{ resolve: (r: LicenceResult | null) => void; reject: (e: unknown) => void }> = [];
+  return {
+    shown,
+    asks,
+    licence: {
+      view: shown,
+      checkNow: () => new Promise<LicenceResult | null>((resolve, reject) => asks.push({ resolve, reject })),
+    },
+  };
+}
+
+function setup(initial?: LicenceView | null) {
+  const nav = createNavigator({
+    root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
+    rootBack: 'exit-dialog',
+    exit: () => undefined,
+    exitDialog: () => undefined,
+  });
+  nav.push({ id: 'settings', zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: 17, visible: 7 }] });
+  const s = source(initial);
+  return { nav, ...s, page: createLicencePage({ nav, licence: s.licence }) };
+}
+
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('the Licence page’s state', () => {
+  it('keeps its screen, its buttons and the seats’ limit by value', () => {
+    expect(LICENCE_SCREEN).toBe('licence');
+    expect(LICENCE_ACTIONS).toEqual(['check', 'close']);
+    expect(LICENCE_SEAT_LIMIT).toBe(5);
+    expect(LICENCE_SEAT_LIMIT).toBe(LICENCE_SEATS_MAX);
+  });
+
+  it('opens on "Check now", its two buttons in a row', () => {
+    const { nav, page } = setup();
+    page.open();
+    expect(nav.top.id).toBe('licence');
+    expect(nav.snapshot()).toMatchObject({ screen: 'licence', zone: 'actions', index: 0 });
+    expect(nav.top.zone('actions')).toMatchObject({ kind: 'list', id: 'actions', axis: 'horizontal', count: 2 });
+    expect(page.check.value).toBe('idle');
+    // The schedule's view, as it is.
+    expect(page.view.value).toEqual(view('trial', { ends: T0 + 12 * DAY }));
+  });
+
+  it('checks on OK: "Checking…", then checked on a fresh token', async () => {
+    const { nav, page, asks } = setup();
+    page.open();
+    nav.handle('OK');
+    expect(page.check.value).toBe('checking');
+    expect(asks).toHaveLength(1);
+    // A second OK while it checks asks nothing more.
+    nav.handle('OK');
+    expect(asks).toHaveLength(1);
+    asks[0]!.resolve(answer(null));
+    await settle();
+    expect(page.check.value).toBe('checked');
+    // Again: another check.
+    nav.handle('OK');
+    expect(page.check.value).toBe('checking');
+    expect(asks).toHaveLength(2);
+  });
+
+  it.each([
+    ['a failed check', (ask: { resolve: (r: LicenceResult | null) => void; reject: (e: unknown) => void }) => ask.resolve(answer('network'))],
+    ['no run (its worker died)', (ask: { resolve: (r: LicenceResult | null) => void; reject: (e: unknown) => void }) => ask.resolve(null)],
+    ['a run that threw', (ask: { resolve: (r: LicenceResult | null) => void; reject: (e: unknown) => void }) => ask.reject(new Error('gone'))],
+  ])('says it couldn’t check after %s', async (_name, settleIt) => {
+    const { nav, page, asks } = setup();
+    page.open();
+    nav.handle('OK');
+    settleIt(asks[0]!);
+    await settle();
+    expect(page.check.value).toBe('failed');
+  });
+
+  it('closes on "Close" and on Back, and opens again with no check’s line', async () => {
+    const { nav, page, asks } = setup();
+    page.open();
+    nav.handle('OK');
+    asks[0]!.resolve(answer(null));
+    await settle();
+    nav.handle('RIGHT');
+    expect(nav.snapshot()).toMatchObject({ screen: 'licence', index: 1 });
+    nav.handle('OK');
+    expect(nav.top.id).toBe('settings');
+    page.open();
+    expect(page.check.value).toBe('idle');
+    nav.handle('BACK');
+    expect(nav.top.id).toBe('settings');
+  });
+
+  it('opens again with "Checking…" while a check from before still runs, then its answer', async () => {
+    const { nav, page, asks } = setup();
+    page.open();
+    nav.handle('OK');
+    nav.handle('BACK');
+    page.open();
+    expect(page.check.value).toBe('checking');
+    asks[0]!.resolve(answer('timeout'));
+    await settle();
+    expect(page.check.value).toBe('failed');
+  });
+});
+
+describe('the Licence page’s words', () => {
+  it('says a trial’s days left and its end’s date', () => {
+    const text = licenceText(en, view('trial', { ends: T0 + 12 * DAY }), T0);
+    expect(text.heading).toBe('Free trial');
+    expect(text.line).toBe(`12 days left, until ${en.date(new Date(T0 + 12 * DAY), 'full')}.`);
+    expect(text.seats).toBeNull();
+    expect(licenceText(en, view('trial', { ends: T0 + 1 }), T0).line).toBe(`1 day left, until ${en.date(new Date(T0 + 1), 'full')}.`);
+    // Counted on the trusted clock (the view's `ahead`).
+    expect(licenceText(en, view('trial', { ends: T0 + 12 * DAY, ahead: 2 * DAY }), T0).line).toBe(`10 days left, until ${en.date(new Date(T0 + 12 * DAY), 'full')}.`);
+    // Past its end (the worker's run locks it next): ended.
+    expect(licenceText(en, view('trial', { ends: T0 }), T0).line).toBe('Your trial or pass has ended.');
+  });
+
+  it('says a pass’s end, with its days in its last 30', () => {
+    const near = licenceText(en, view('licensed', { ends: T0 + 30 * DAY, seats: 2 }), T0);
+    expect(near.heading).toBe('1-year pass');
+    expect(near.line).toBe(`30 days left, until ${en.date(new Date(T0 + 30 * DAY), 'full')}.`);
+    expect(near.seats).toBe('TVs on this licence: 2 of 5');
+    const far = licenceText(en, view('licensed', { ends: T0 + 30 * DAY + 1, seats: 1 }), T0);
+    expect(far.line).toBe(`Until ${en.date(new Date(T0 + 30 * DAY + 1), 'full')}.`);
+    expect(far.seats).toBe('TVs on this licence: 1 of 5');
+    expect(licenceText(en, view('licensed', { ends: T0 - 1 }), T0).line).toBe('Your trial or pass has ended.');
+  });
+
+  it('says lifetime has no end', () => {
+    expect(licenceText(en, view('licensed', { seats: 5 }), T0)).toEqual({ heading: 'Lifetime licence', line: 'It has no end date.', seats: 'TVs on this licence: 5 of 5' });
+  });
+
+  it('says why it is locked', () => {
+    expect(licenceText(en, view('locked', { reason: 'over', seats: 3 }), T0)).toEqual({ heading: 'Lablo is locked', line: 'Your trial or pass has ended.', seats: 'TVs on this licence: 3 of 5' });
+    expect(licenceText(en, view('locked', { reason: 'unchecked' }), T0)).toEqual({
+      heading: 'Lablo is locked',
+      line: "Lablo couldn't check your licence for too long. Connect the TV to the internet, then choose Check now.",
+      seats: null,
+    });
+  });
+
+  it('says the lock is off here, or that it hasn’t checked yet', () => {
+    expect(licenceText(en, view('exempt'), T0)).toEqual({ heading: 'No licence needed', line: 'Lablo needs no licence here for now.', seats: null });
+    expect(licenceText(en, null, T0)).toEqual({ heading: 'Checking your licence', line: "Lablo hasn't checked your licence yet.", seats: null });
+  });
+
+  it('speaks Arabic, with its plural forms', () => {
+    const when = ar.date(new Date(T0 + 12 * DAY), 'full');
+    expect(licenceText(ar, view('trial', { ends: T0 + 12 * DAY }), T0)).toEqual({ heading: 'الفترة التجريبية المجانية', line: `تبقّى 12 يومًا، حتى ${when}.`, seats: null });
+    expect(licenceText(ar, view('trial', { ends: T0 + 2 * DAY }), T0).line).toBe(`تبقّى يومان، حتى ${ar.date(new Date(T0 + 2 * DAY), 'full')}.`);
+    expect(licenceText(ar, view('trial', { ends: T0 + 3 * DAY }), T0).line).toBe(`تبقّى 3 أيام، حتى ${ar.date(new Date(T0 + 3 * DAY), 'full')}.`);
+    expect(licenceText(ar, view('licensed', { seats: 2 }), T0)).toEqual({ heading: 'ترخيص مدى الحياة', line: 'لا تاريخ لانتهائه.', seats: 'أجهزة التلفاز على هذا الترخيص: 2 من 5' });
+  });
+
+  it('words the header’s chip (main’s catalog: the same for a trial and a pass, short enough for Arabic with Larger text)', () => {
+    expect([1, 2, 12].map((n) => en.t('licence.chip', { n }))).toEqual(['1 day left', '2 days left', '12 days left']);
+    expect([1, 2, 3, 12, 100].map((n) => ar.t('licence.chip', { n }))).toEqual(['تبقّى يوم واحد', 'تبقّى يومان', 'تبقّى 3 أيام', 'تبقّى 12 يومًا', 'تبقّى 100 يوم']);
+  });
+
+  it('says the check’s state', () => {
+    expect(checkLine(en, 'idle')).toBeNull();
+    expect(checkLine(en, 'checking')).toBe('Checking…');
+    expect(checkLine(en, 'checked')).toBe('Checked just now.');
+    expect(checkLine(en, 'failed')).toBe("Lablo couldn't check it. Try again later.");
+  });
+});
+
+describe('the Licence page as drawn', () => {
+  it('draws the title, the state, its line, the seats, the check’s line and the two buttons', () => {
+    const tree = LicencePageView({ i18n: en, view: view('licensed', { ends: T0 + 3 * DAY, seats: 2 }), check: 'failed', clock: T0, button: () => idle });
+    expect(propsOf(byTestId(tree, 'licence')[0])['data-state']).toBe('licensed');
+    expect(propsOf(byTestId(tree, 'licence')[0])['data-check']).toBe('failed');
+    expect(textOf(byTestId(tree, 'licence-title'))).toBe('Licence');
+    expect(textOf(byTestId(tree, 'licence-heading'))).toBe('1-year pass');
+    expect(textOf(byTestId(tree, 'licence-line'))).toBe(`3 days left, until ${en.date(new Date(T0 + 3 * DAY), 'full')}.`);
+    expect(textOf(byTestId(tree, 'licence-seats'))).toBe('TVs on this licence: 2 of 5');
+    expect(textOf(byTestId(tree, 'licence-check-line'))).toBe("Lablo couldn't check it. Try again later.");
+    expect(propsOf(byTestId(tree, 'licence-check-line')[0])['data-tone']).toBe('warn');
+    // The buttons (their `testId`, which the Button puts on its element).
+    const buttons = walk(tree).filter((v) => typeof propsOf(v)['testId'] === 'string');
+    expect(buttons.map((b) => [propsOf(b)['testId'], propsOf(b)['label'], propsOf(b)['variant']])).toEqual([
+      ['licence-check', 'Check now', 'primary'],
+      ['licence-close', 'Close', undefined],
+    ]);
+  });
+
+  it('draws no seats’ line with none, no check’s line before a check, and the unknown state', () => {
+    const tree = LicencePageView({ i18n: en, view: null, check: 'idle', clock: T0, button: () => idle });
+    expect(propsOf(byTestId(tree, 'licence')[0])['data-state']).toBe('unknown');
+    expect(byTestId(tree, 'licence-seats')).toHaveLength(0);
+    expect(byTestId(tree, 'licence-check-line')).toHaveLength(0);
+    const checking = LicencePageView({ i18n: en, view: null, check: 'checking', clock: T0, button: () => idle });
+    expect(propsOf(byTestId(checking, 'licence-check-line')[0])['data-tone']).toBe('info');
+  });
+
+  it('pseudo-localizes in en-XA', () => {
+    const tree = LicencePageView({ i18n: xa, view: view('exempt'), check: 'idle', clock: T0, button: () => idle });
+    expect(textOf(byTestId(tree, 'licence-heading'))).not.toBe('No licence needed');
+    expect(textOf(byTestId(tree, 'licence-heading')).length).toBeGreaterThan('No licence needed'.length);
+  });
+});

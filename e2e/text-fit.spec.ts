@@ -10,6 +10,7 @@ import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
 import { SETTINGS_ITEMS } from '../apps/tv/src/settings/settings-items';
 import { devSignedAnswer } from '../tools/engines/src/config';
+import { lockingLicence } from '../tools/engines/src/licence-stand-in';
 import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
@@ -44,7 +45,9 @@ import { misfits } from './text-fit';
  * step 66e; then its "Start over", whose seek bar ends with the time behind live and "Go live":
  * steps 66d and 66e; a pause needs a picture, so player-media.spec.ts checks the paused bar), and
  * last the live list's box after a preview left resting ended (step 67d2: Back keeps the stream in
- * the box, then four hours pass on `page.clock`). At
+ * the box, then four hours pass on `page.clock`). The licence (step 72b): the config locks every
+ * TV, so a start on the config server shows the trial's chip in the header, Settings' last row
+ * "Licence", and its page (the trial, "Check now" failing, a pass with two TVs). At
  * each look at the player no button of the info bar may reach into its padding (`misfits` measures
  * a box's border, not its padding). Screenshots: artifacts/screenshots/text-fit/.
  * "Check the connection" opens with a config naming the test stream and the speed test file (step
@@ -68,7 +71,10 @@ test.beforeAll(async () => {
   app = await mock({ now: () => Date.now(), scenario });
   host = (await listen(app)).replace(/^http:\/\//, '');
   config = await startConfigServer('');
-  config.serve(devSignedAnswer(doc({ kill: [], testStream: { url: `${config.origin}/test/pattern.m3u8` }, speedTest: { url: `http://${host}/speedtest/25000000`, bytes: 25_000_000 } })));
+  // The licence's lock on for every TV (step 72b): with the check failing, the TV counts its own 42 days.
+  config.serve(
+    devSignedAnswer(doc({ kill: [], testStream: { url: `${config.origin}/test/pattern.m3u8` }, speedTest: { url: `http://${host}/speedtest/25000000`, bytes: 25_000_000 }, licence: lockingLicence(42, Date.now() - 86_400_000) })),
+  );
 });
 test.afterAll(async () => {
   await app.close();
@@ -153,6 +159,11 @@ for (const { locale, tag } of [
         await expect.poll(() => focus(page), { timeout: 20_000 }).toMatch(/^live\//);
         if (size === 'large') await expect(page.locator('html')).toHaveAttribute('data-large-text', 'on');
         await settled(page.getByTestId('live'));
+      };
+      /** A start on the config server (`?api=`), the licence's trial known (step 72b: the chip, Settings' "Licence" row). */
+      const licensed = async (): Promise<void> => {
+        await fresh(`&api=${encodeURIComponent(config.origin)}`);
+        await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.licence()?.state ?? null), { timeout: 20_000 }).toMatch(/^(trial|licensed)$/);
       };
       /** From the live list to the header's button `index`. */
       const header = async (index: number): Promise<void> => {
@@ -364,7 +375,10 @@ for (const { locale, tag } of [
       });
 
       await test.step('every Settings row, Player and Accessibility, Sources\' row menu and add form', async () => {
-        await fresh();
+        // The licence's chip in the header's meta slot (step 72b), and "Licence" the last row.
+        await licensed();
+        await expect(page.getByTestId('live-licence')).toBeVisible();
+        await look('live-licence');
         await openSettings(remote, next);
         await look('settings-top');
         await toSettingsRow(remote, SETTINGS_ITEMS[SETTINGS_ITEMS.length - 1]!);
@@ -372,7 +386,8 @@ for (const { locale, tag } of [
         for (const item of SETTINGS_ITEMS) {
           // "Send a report to support" sends one: nothing to see past its row.
           if (item === 'report') continue;
-          await fresh(item === 'connection' ? `&api=${encodeURIComponent(config.origin)}` : '');
+          if (item === 'licence') await licensed();
+          else await fresh(item === 'connection' ? `&api=${encodeURIComponent(config.origin)}` : '');
           if (item === 'connection') await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.config()?.status ?? null)).toBe('fresh');
           // "Reminders" (step 68b2): one made in the guide first (the first channel's next programme), so the page has a row.
           if (item === 'reminders') {
@@ -401,6 +416,8 @@ for (const { locale, tag } of [
           // (The channel's name read: the row drawn.)
           if (item === 'reminders') await expect(page.getByTestId('reminders')).toHaveAttribute('data-count', '1', { timeout: 10_000 });
           if (item === 'follows') await expect(page.getByTestId('follows')).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
+          // (licence.js loaded, its page on "Check now".)
+          if (item === 'licence') await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('licence/actions/0');
           await look(`settings-${item}`);
           // Its dialog, then "Remove reminder": the page empty (and no reminder left for a later clock jump).
           if (item === 'reminders') {
@@ -536,6 +553,20 @@ for (const { locale, tag } of [
             await look('settings-prayer-card');
             await remote.press('OK');
             await expectAnswer(page, 'prayer', 'resume');
+          }
+          // "Licence" (step 72b): "Check now" failing (the stand-in answers 503), then a pass with two TVs.
+          if (item === 'licence') {
+            const shown = page.getByTestId('licence');
+            await remote.press('OK');
+            await expect(shown).toHaveAttribute('data-check', 'failed', { timeout: 15_000 });
+            await look('settings-licence-failed');
+            config.licence.next = { state: 'licensed', licence: { kind: 'pass', until: Date.now() + 3 * 86_400_000 }, seats: 2 };
+            // (Its days count on the time it paints: a pass ending 3 days from the answer reads 3, step 72b.)
+            await remote.press('OK');
+            await expect(shown).toHaveAttribute('data-check', 'checked', { timeout: 15_000 });
+            await expect(page.getByTestId('licence-seats')).toBeVisible();
+            await look('settings-licence-pass');
+            config.licence.next = null;
           }
           if (item === 'player') {
             for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);

@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { BackupUploadResult, ConfigResult, LicenceResult } from '@lablo/data';
 import { noPolicy } from '@lablo/data/client';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AlertSpec } from './alerts/alert-host';
 import { ALERT_PRIORITY } from './alerts/alert-host';
 import { createFocusDemo } from './focus-demo';
@@ -13,6 +13,11 @@ import { configView, focusPath, installTestHook, testAlert } from './test-hook';
 function demo() {
   return createFocusDemo({ rootBackPolicy: () => 'exit-dialog', exitApp: () => undefined });
 }
+
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('window.__LABLO_TEST__', () => {
   it('writes a focus as screen/zone/index', () => {
@@ -167,9 +172,11 @@ describe('the config in the test hook (step 30c1)', () => {
     installTestHook(target, null, null, null, null, null, null, null, { view, checkNow: () => Promise.resolve(answers.shift() ?? null) });
     const hook = target.__LABLO_TEST__!;
     expect(hook.licence()).toBeNull();
-    view.value = { state: 'trial', ends: 9, reason: null, seats: 0 };
-    expect(hook.licence()).toEqual({ state: 'trial', ends: 9, reason: null, seats: 0 });
-    await expect(hook.checkLicence()).resolves.toEqual({ state: 'locked', ends: null, reason: 'unchecked', seats: 2 });
+    view.value = { state: 'trial', ends: 9, reason: null, seats: 0, ahead: 4 };
+    expect(hook.licence()).toEqual({ state: 'trial', ends: 9, reason: null, seats: 0, ahead: 4 });
+    // The answer's view at the TV's clock now (step 72b: its trusted time 5, so `ahead` is 5 less the clock).
+    vi.spyOn(Date, 'now').mockReturnValue(2);
+    await expect(hook.checkLicence()).resolves.toEqual({ state: 'locked', ends: null, reason: 'unchecked', seats: 2, ahead: 3 });
     await expect(hook.checkLicence()).resolves.toBeNull();
     // Without a schedule (the developer screens): nothing.
     const bare: TestHookTarget = {};

@@ -275,7 +275,7 @@ export function installTestHook(
     openCityPicker: () => (cities === null ? Promise.resolve(null) : cities.pick().then((city) => (city === null ? null : city.id))),
     mute: (on) => (player === null ? null : player.setMuted(on)),
     licence: () => (licence === null ? null : licence.view.peek()),
-    checkLicence: () => (licence === null ? Promise.resolve(null) : licence.checkNow().then((result) => (result === null ? null : licenceViewOf(result)))),
+    checkLicence: () => (licence === null ? Promise.resolve(null) : licence.checkNow().then((result) => (result === null ? null : licenceViewOf(result, Date.now())))),
   };
   return (nav) => {
     current = nav;

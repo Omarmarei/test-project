@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { harnessConfigDoc } from '../tools/engines/src/config';
 import { BackupStandIn, answerBackup, backupPath } from '../tools/engines/src/backup-stand-in';
+import { LicenceStandIn, answerLicence, licencePath } from '../tools/engines/src/licence-stand-in';
 import { answerPair } from '../tools/engines/src/pair-server';
 import { PairStandIn, standInPath } from '../tools/engines/src/pair-stand-in';
 
@@ -15,7 +16,8 @@ import { PairStandIn, standInPath } from '../tools/engines/src/pair-stand-in';
  * file at its blob path too (step 31d2b2a), the backup API's routes (step 32c2: `backup`), and
  * `POST /v1/telemetry` (step 33b1: `telemetry`, each post's raw body kept, answered with the
  * statuses the test gives, 200 after), and `POST /v1/diag` (step 33d2: `diag`, the same, answered
- * 201 with `DIAG_STAND_IN_CODE` after).
+ * 201 with `DIAG_STAND_IN_CODE` after), and `POST /v1/licence/check` (step 72b: `licence`, a
+ * token signed with the dev licence key for the asking TV, or 503 until the test gives one).
  */
 
 /** The support code the stand-in answers a report with. */
@@ -53,6 +55,8 @@ export interface ConfigServer {
   readonly telemetry: TelemetryStandIn;
   /** The diagnostics report's API on this origin (step 33d2). */
   readonly diag: DiagStandIn;
+  /** The licence's check on this origin (step 72b). */
+  readonly licence: LicenceStandIn;
   close(): Promise<void>;
 }
 
@@ -64,7 +68,12 @@ export async function startConfigServer(answer: string): Promise<ConfigServer> {
   const backup = new BackupStandIn();
   const telemetry: TelemetryStandIn = { posts: [], statuses: [] };
   const diag: DiagStandIn = { posts: [], statuses: [] };
+  const licence = new LicenceStandIn();
   const server: Server = createServer((request, response) => {
+    if (licencePath(request.url ?? '')) {
+      answerLicence(licence, request, response);
+      return;
+    }
     if (standInPath(request.url ?? '')) {
       answerPair(pair, request, response);
       return;
@@ -133,6 +142,7 @@ export async function startConfigServer(answer: string): Promise<ConfigServer> {
     backup,
     telemetry,
     diag,
+    licence,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

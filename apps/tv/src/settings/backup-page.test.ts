@@ -747,6 +747,9 @@ describe('the backup page’s words', () => {
   it('names the settings row', () => {
     expect(itemText(en.t, 'backup')).toEqual({ name: 'Backup', hint: 'An encrypted copy of your sources and settings, and its code' });
     expect(itemText(ar.t, 'backup').name).toBe('النسخ الاحتياطي');
+    // Step 72b's row.
+    expect(itemText(en.t, 'licence')).toEqual({ name: 'Licence', hint: 'Your trial or licence, and the TVs on it' });
+    expect(itemText(ar.t, 'licence').name).toBe('الترخيص');
   });
 
   it('says under the switch what runs, the last failure, or when the copy was last written; off, whether its copy is still to delete', () => {

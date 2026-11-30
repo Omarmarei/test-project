@@ -1,5 +1,5 @@
 import type { ReadonlySignal } from '@preact/signals';
-import { computed, signal } from '@preact/signals';
+import { signal } from '@preact/signals';
 import type { LicenceLockReason, LicenceResult, LicenceRunRequest, LicenceViewState, PolicyLicence } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import { afterPaint } from '../data/after-paint';
@@ -48,12 +48,18 @@ export interface LicenceView {
   readonly reason: LicenceLockReason | null;
   /** The TVs in the household. */
   readonly seats: number;
+  /**
+   * How far the worker's trusted time was ahead of this TV's clock at the answer (ms; a few ms
+   * behind counts too): step 72b's countdown counts the time left on the TV's clock plus this, so
+   * a clock set back adds no days.
+   */
+  readonly ahead: number;
 }
 
-/** An answer as main shows it: its state without the worker's clock. */
-export function licenceViewOf(result: LicenceResult): LicenceView {
+/** An answer as main shows it at `at` (the TV's clock): its state, and its trusted time as `ahead`. */
+export function licenceViewOf(result: LicenceResult, at: number): LicenceView {
   const s = result.status;
-  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats };
+  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, ahead: s.now - at };
 }
 
 /** What the schedule needs from the data engine (a `DataEngine` fits; tests pass a fake). */
@@ -166,7 +172,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
   const timers = options.timers ?? defaultTimers;
   const running = options.running ?? defaultRunning();
   const last = signal<LicenceResult | null>(null);
-  const view = computed<LicenceView | null>(() => (last.value === null ? null : licenceViewOf(last.value)));
+  const view = signal<LicenceView | null>(null);
   let timer: unknown = null;
   let countTimer: unknown = null;
   /** When the next run is due on the TV's clock (none before the first run). */
@@ -186,7 +192,9 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
   let waiters: ((result: LicenceResult | null) => void)[] = [];
 
   const apply = (result: LicenceResult): void => {
-    if (!disposed) last.value = result;
+    if (disposed) return;
+    view.value = licenceViewOf(result, now());
+    last.value = result;
   };
 
   const schedule = (ms: number): void => {

@@ -34,6 +34,9 @@ import { SearchScreen } from '../search/SearchScreen';
 import type { Search } from '../search/search-state';
 import { SEARCH_SCREEN } from '../search/search-state';
 import type { CityPickerHost } from '../lazy/cities-file';
+import type { LicenceFileHost } from '../lazy/licence-file';
+import type { LicenceView } from '../licence/licence-schedule';
+import { licenceChip } from '../licence/licence-chip';
 import type { LazyFile } from '../lazy/lazy-file';
 import { LoadingScreen } from '../lazy/LoadingScreen';
 import type { LoadedSettings } from '../settings/settings';
@@ -44,6 +47,7 @@ import { countdownText } from '../prayer/ramadan';
 import { hijriText } from '../prayer/hijri-date';
 import { NO_PIN_SCREEN, PIN_SCREEN } from '../parental/parental';
 import { NoPinScreen, PinPadScreen } from '../parental/PinPad';
+import { headerSlot } from './header-slot';
 import type { Live, LiveRow, RailEntry } from './live-state';
 import { HEADER_GUIDE, HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, LIVE } from './live-state';
 import './live.css';
@@ -196,6 +200,8 @@ function LiveScreen({
   storageFull,
   ramadan,
   hijri,
+  licence,
+  licencePage,
 }: {
   live: Live;
   i18n: AppI18n;
@@ -221,12 +227,17 @@ function LiveScreen({
   ramadan: ReadonlySignal<RamadanCountdown | null> | null;
   /** The Hijri date (step 69f2; `null`: the option off), beside the clock in the header and the info bar. */
   hijri: ReadonlySignal<HijriDate | null> | null;
+  /** The licence's state (step 72b): the header's countdown. */
+  licence: ReadonlySignal<LicenceView | null> | null;
+  /** licence.js's pages (step 72b): its loading screen, then the Licence page it gives. */
+  licencePage: LicenceFileHost | null;
 }) {
   const { t } = i18n;
   const { binding, home } = live;
   let focus = useFocus(binding);
-  // settings.js loading (step 35e), or cities.js for the city picker (step 69c2), each on its own loading screen: its first moments paint the screen under it, then a spinner or its failure.
-  const loading = settings !== null && focus.screen === settings.id ? settings : cities !== null && focus.screen === cities.file.id ? cities.file : null;
+  // settings.js loading (step 35e), cities.js for the city picker (step 69c2), or licence.js (step 72b), each on its own loading screen: its first moments paint the screen under it, then a spinner or its failure.
+  const loading =
+    settings !== null && focus.screen === settings.id ? settings : cities !== null && focus.screen === cities.file.id ? cities.file : licencePage !== null && focus.screen === licencePage.file.id ? licencePage.file : null;
   if (loading !== null) {
     const phase = loading.phase.value;
     if (phase !== 'quiet') return <LoadingScreen phase={phase} i18n={i18n} binding={binding} focus={focus} />;
@@ -248,6 +259,9 @@ function LiveScreen({
   // The city picker (step 69c2), once cities.js is in, paints instead of the screen it opened over.
   const opened = cities === null ? null : cities.file.loaded.value;
   if (opened !== null && opened.file.screens.indexOf(focus.screen) !== -1) return <opened.file.Picker picker={opened.picker} i18n={i18n} binding={binding} focus={focus} />;
+  // The Licence page (step 72b), once licence.js is in, paints instead of the screen it opened over.
+  const licensing = licencePage === null ? null : licencePage.file.loaded.value;
+  if (licensing !== null && licensing.screens.indexOf(focus.screen) !== -1) return <licensing.Screen page={licensing.page} i18n={i18n} binding={binding} focus={focus} />;
   // The guide (step 23c) paints instead of the live screen, with its programme details (24a) or its cell on air's menu (66c) over it; the player opens over it.
   if (guide !== null && (focus.screen === GUIDE_SCREEN || focus.screen === DETAILS_SCREEN || focus.screen === NOW_SCREEN)) return <GuideScreen guide={guide} i18n={i18n} binding={binding} focus={focus} clock={live.clock.value} listVersion={live.version.value} mapping={loaded === null ? null : loaded.settings.mapping} />;
   // The movies screen (step 26a) paints instead of the live screen.
@@ -277,6 +291,10 @@ function LiveScreen({
   const heading = entry === undefined ? null : entryLabel(entry, t);
   const countdown = ramadan === null ? null : ramadan.value;
   const date = hijri === null ? null : hijri.value;
+  // The licence's countdown (step 72b) in the meta slot, after Ramadan's and before the Hijri date (`headerSlot`). Its days count
+  // on the time now: the minute tick (which paints the header again) lags it by up to a minute, which reads a day more on day 1.
+  const chip = licence === null ? null : licenceChip(licence.value, Date.now());
+  const slot = headerSlot(countdown !== null, chip !== null, date !== null);
 
   return (
     <main
@@ -298,13 +316,13 @@ function LiveScreen({
       <header class="live__header">
         <h1 class="live__title">{t('live.title')}</h1>
         {/* Ramadan's countdown (step 69f1) takes the meta line's place while it shows: the rail's chip says the group and its count, and with
-            Larger text the header has no room for both. The Hijri date (step 69f2) too, beside the clock, when no countdown shows. */}
-        {countdown === null && date !== null && (
+            Larger text the header has no room for both. The licence's countdown (step 72b) and the Hijri date (step 69f2) too, in that order. */}
+        {slot === 'hijri' && date !== null && (
           <p class="live__meta live__hijri" data-testid="live-hijri" data-date={`${date.year}-${date.month}-${date.day}`}>
             {hijriText(i18n, date)}
           </p>
         )}
-        {countdown !== null || date !== null ? null : (
+        {slot !== 'meta' ? null : (
           <p class="live__meta" data-testid="live-meta">
             {heading !== null && entry !== undefined && (
               <span>
@@ -326,6 +344,11 @@ function LiveScreen({
         {countdown !== null && (
           <p class="live__meta live__countdown" data-testid="live-countdown" data-kind={countdown.kind} data-due={countdown.due}>
             {countdownText(i18n, countdown, live.clock.value)}
+          </p>
+        )}
+        {slot === 'licence' && chip !== null && (
+          <p class="live__meta live__licence" data-testid="live-licence" data-kind={chip.kind} data-days={chip.days}>
+            {t('licence.chip', { n: chip.days })}
           </p>
         )}
         <p class="live__clock" data-testid="live-clock">
@@ -442,6 +465,10 @@ interface Props {
   readonly ramadan?: ReadonlySignal<RamadanCountdown | null> | null;
   /** The Hijri date (step 69f2; `null`: none), beside the clock in the header and the info bar. */
   readonly hijri?: ReadonlySignal<HijriDate | null> | null;
+  /** The licence's state (step 72b; `null`: none): the header's countdown. */
+  readonly licence?: ReadonlySignal<LicenceView | null> | null;
+  /** licence.js's pages (step 72b; `null`: none paint), loaded the first time Settings › "Licence" opens. */
+  readonly licencePage?: LicenceFileHost | null;
 }
 
 /**
@@ -452,7 +479,7 @@ interface Props {
  * first (step 61d: ar.js): the spinner, or on a switch the old language, stays meanwhile; a file
  * that fails gives English in the region.
  */
-export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull, ramadan = null, hijri = null }: Props) {
+export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull, ramadan = null, hijri = null, licence = null, licencePage = null }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
   useEffect(() => {
     let closed = false;
@@ -501,5 +528,5 @@ export function LiveApp({ platform, live, language, player = null, settings = nu
       </main>
     );
   }
-  return <LiveScreen live={live} i18n={i18n.value} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} shelves={home} parental={parental} favourites={favourites} storageFull={storageFull?.value === true} ramadan={ramadan} hijri={hijri} />;
+  return <LiveScreen live={live} i18n={i18n.value} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} shelves={home} parental={parental} favourites={favourites} storageFull={storageFull?.value === true} ramadan={ramadan} hijri={hijri} licence={licence} licencePage={licencePage} />;
 }

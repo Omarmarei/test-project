@@ -55,6 +55,7 @@ import { REMINDERS_SCREEN } from './reminders-page';
 import { FOLLOWS_SCREEN } from './follows-page';
 import { PRAYER_SCREEN } from './prayer-page';
 import { SETTINGS_ITEMS, SETTINGS_SCREENS, SETTINGS_VISIBLE, createSettings } from './settings-state';
+import type { LicenceView } from '../licence/licence-schedule';
 
 const PANEL: SourceRecord = {
   id: 's1',
@@ -1171,7 +1172,7 @@ describe('the settings screen', () => {
       telemetry: { engine: switchEngine, setOn },
     });
     expect(both.items).toEqual(['sources', 'guides', 'groups', 'channels', 'backup', 'telemetry', 'help', 'about']);
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'backup', 'telemetry', 'connection', 'report', 'help', 'about']);
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence']);
     both.dispose();
   });
 
@@ -1258,6 +1259,47 @@ describe('the settings screen', () => {
     const host = { reminders: { has: () => false, toggle: () => 'added' as const }, watch: vi.fn(), remindAll: vi.fn() };
     const hosted = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined }, follows: { engine: follows, host } });
     expect(hosted.follows!.details).not.toBeNull();
+  });
+
+  it('lists "Licence" last while the licence is a trial, a licence or locked (step 72b), worked out at each opening; OK opens main\'s page', async () => {
+    const t = setup();
+    const platform = { textKey: () => null, onSoftKeyboard: () => () => undefined };
+    const without = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform });
+    expect(without.items).not.toContain('licence');
+    const view = signal<LicenceView | null>(null);
+    const open = vi.fn();
+    const settings = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform, licence: { view, open } });
+    // Not known yet: no row.
+    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'help', 'about']);
+    view.value = { state: 'trial', ends: 1, reason: null, seats: 0, ahead: 0 };
+    // Worked out at the next opening, not under an open list.
+    expect(settings.items).not.toContain('licence');
+    expect(settings.list).toBeNull();
+    settings.open();
+    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'help', 'about', 'licence']);
+    expect((t.nav.top.zone('items') as { count: number }).count).toBe(7);
+    // The list's own screen, which the live screen paints under licence.js's loading screen.
+    expect(settings.list).toBe(t.nav.top);
+    for (let i = 0; i < 6; i += 1) await t.press('DOWN');
+    expect(t.at()).toBe('settings · items 6');
+    await t.press('OK');
+    expect(open).toHaveBeenCalledTimes(1);
+    await t.press('BACK');
+    for (const [state, listed] of [
+      ['licensed', true],
+      ['locked', true],
+      ['exempt', false],
+      ['trial', true],
+    ] as const) {
+      view.value = { state, ends: null, reason: state === 'locked' ? 'over' : null, seats: 0, ahead: 0 };
+      settings.open();
+      expect(settings.items.indexOf('licence') !== -1, state).toBe(listed);
+      expect((t.nav.top.zone('items') as { count: number }).count).toBe(listed ? 7 : 6);
+      await t.press('BACK');
+    }
+    view.value = null;
+    settings.open();
+    expect(settings.items).not.toContain('licence');
   });
 
   it('lists "Prayer times" after "My teams" with main\'s prayer store (step 69e1), which opens its page; disposed with the settings', async () => {
@@ -1491,7 +1533,7 @@ describe('the settings screen', () => {
       offsetChanged: t.offsetChanged,
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
     });
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'backup', 'telemetry', 'connection', 'report', 'help', 'about']);
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence']);
     expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'prayer-times', 'prayer-time', 'prayer-remove', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc']);
     // Without a backup page (step 32d2b) there is no "Backup" row, nor without a switch "Usage and crash reports" (step 33b3).
     expect(settings.backup).toBeNull();

@@ -4,7 +4,7 @@ import type { LifecycleEvent } from '@lablo/platform-api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
 import type { LicenceEngine, RunningClock } from './licence-schedule';
-import { LICENCE_CHECK_MS, LICENCE_COUNT_MS, LICENCE_COUNTED_KEY, LICENCE_RETRY_MS, createLicenceSchedule, runningClock } from './licence-schedule';
+import { LICENCE_CHECK_MS, LICENCE_COUNT_MS, LICENCE_COUNTED_KEY, LICENCE_RETRY_MS, createLicenceSchedule, licenceViewOf, runningClock } from './licence-schedule';
 
 // RELAY step 72a (ADR-016 §E): when main asks the licence worker, and what it keeps of the answer.
 
@@ -171,11 +171,31 @@ describe('createLicenceSchedule', () => {
     t.paint();
     await settle();
     t.engine.last.cached(result(status('trial', { ends: T0 + 9 * HOUR, changesAt: T0 + 9 * HOUR }), 'cached'));
-    expect(t.schedule.view.value).toEqual({ state: 'trial', ends: T0 + 9 * HOUR, reason: null, seats: 0 });
+    expect(t.schedule.view.value).toEqual({ state: 'trial', ends: T0 + 9 * HOUR, reason: null, seats: 0, ahead: 0 });
     t.engine.last.resolve(result(status('locked', { reason: 'over', seats: 3 })));
     await settle();
-    expect(t.schedule.view.value).toEqual({ state: 'locked', ends: null, reason: 'over', seats: 3 });
+    expect(t.schedule.view.value).toEqual({ state: 'locked', ends: null, reason: 'over', seats: 3, ahead: 0 });
     expect(t.schedule.last.value).toEqual(result(status('locked', { reason: 'over', seats: 3 })));
+  });
+
+  it('keeps how far the trusted clock was ahead of the TV’s at each answer (step 72b: the chip counts on it)', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    // The TV's clock 10 days behind the worker's trusted time (a clock set back).
+    t.engine.last.cached(result(status('trial', { ends: T0 + 20 * 24 * HOUR, now: T0 + 10 * 24 * HOUR }), 'cached'));
+    expect(t.schedule.view.value?.ahead).toBe(10 * 24 * HOUR);
+    // The answer an hour later on the TV's clock, the trusted time 10 days and 5 ms ahead of it.
+    t.time.jump(HOUR);
+    t.engine.last.resolve(result(status('trial', { ends: T0 + 20 * 24 * HOUR, now: T0 + HOUR + 10 * 24 * HOUR + 5 })));
+    await settle();
+    expect(t.schedule.view.value).toEqual({ state: 'trial', ends: T0 + 20 * 24 * HOUR, reason: null, seats: 0, ahead: 10 * 24 * HOUR + 5 });
+  });
+
+  it('makes a view of an answer at a time of the TV’s clock', () => {
+    expect(licenceViewOf(result(status('licensed', { ends: T0 + HOUR, seats: 2, now: T0 + 7 })), T0)).toEqual({ state: 'licensed', ends: T0 + HOUR, reason: null, seats: 2, ahead: 7 });
+    expect(licenceViewOf(result(status('exempt', { now: T0 })), T0 + 3).ahead).toBe(-3);
   });
 
   it('checks again 12 h after a fresh token, 30 minutes after a failure or a dead worker', async () => {
