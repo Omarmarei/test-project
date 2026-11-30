@@ -434,6 +434,32 @@ for (const { locale, tag } of [
             await remote.go('DOWN', 'follow/rows/1');
             await remote.go('OK', 'follows/rows/0');
           }
+          // "Prayer times" (step 69e1): the city picked by the picker (the longest row, a Montreal
+          // borough), the page's top and bottom, and a prayer's page with its time moved.
+          if (item === 'prayer') {
+            const prayer = page.getByTestId('prayer-times');
+            if ((await prayer.getAttribute('data-count')) === '1') {
+              await remote.press('OK');
+              await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('city-picker/field/0');
+              const picker = page.getByTestId('city-picker');
+              await remote.press('OK');
+              await expect(picker).toHaveAttribute('data-editing', 'city-field');
+              await page.keyboard.type('riviere des prairies');
+              await expect(picker).toHaveAttribute('data-query', 'riviere des prairies');
+              await expect(picker).not.toHaveAttribute('data-count', '0');
+              await remote.press('OK');
+              await expect.poll(() => focus(page)).toBe('city-picker/results/0');
+              await remote.go('OK', 'prayer-times/rows/0');
+            }
+            await expect(prayer).toHaveAttribute('data-count', '10');
+            await look('settings-prayer-city');
+            for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `prayer-times/rows/${i}`);
+            await look('settings-prayer-bottom');
+            await remote.go('OK', 'prayer-time/rows/0');
+            await remote.press(next);
+            await expect(page.getByTestId('prayer-move')).not.toHaveAttribute('data-value', '0');
+            await look('settings-prayer-time');
+          }
           if (item === 'player') {
             for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
             await look('settings-player-bottom');

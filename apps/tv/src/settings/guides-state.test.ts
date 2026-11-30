@@ -53,6 +53,7 @@ import type { BackupPageEngine, BackupPageHost } from './backup-state';
 import { PARENTAL_SCREEN } from './parental-page';
 import { REMINDERS_SCREEN } from './reminders-page';
 import { FOLLOWS_SCREEN } from './follows-page';
+import { PRAYER_SCREEN } from './prayer-page';
 import { SETTINGS_ITEMS, SETTINGS_SCREENS, SETTINGS_VISIBLE, createSettings } from './settings-state';
 
 const PANEL: SourceRecord = {
@@ -1170,7 +1171,7 @@ describe('the settings screen', () => {
       telemetry: { engine: switchEngine, setOn },
     });
     expect(both.items).toEqual(['sources', 'guides', 'groups', 'channels', 'backup', 'telemetry', 'help', 'about']);
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'parental', 'player', 'language', 'backup', 'telemetry', 'connection', 'report', 'help', 'about']);
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'backup', 'telemetry', 'connection', 'report', 'help', 'about']);
     both.dispose();
   });
 
@@ -1257,6 +1258,30 @@ describe('the settings screen', () => {
     const host = { reminders: { has: () => false, toggle: () => 'added' as const }, watch: vi.fn(), remindAll: vi.fn() };
     const hosted = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined }, follows: { engine: follows, host } });
     expect(hosted.follows!.details).not.toBeNull();
+  });
+
+  it('lists "Prayer times" after "My teams" with main\'s prayer store (step 69e1), which opens its page; disposed with the settings', async () => {
+    const t = setup();
+    const store = { settings: signal(null), set: vi.fn(), pick: vi.fn() };
+    const without = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined } });
+    expect(without.prayer).toBeNull();
+    expect(without.items).not.toContain('prayer');
+    const settings = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined }, prayer: store });
+    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'prayer', 'help', 'about']);
+    settings.open();
+    for (let i = 0; i < 4; i += 1) await t.press('DOWN');
+    await t.press('OK');
+    expect(t.nav.top.id).toBe(PRAYER_SCREEN);
+    expect(settings.prayer!.rows.value).toEqual(['city']);
+    await t.press('OK');
+    expect(store.pick).toHaveBeenCalledTimes(1);
+    await t.press('BACK');
+    expect(t.at()).toBe('settings · items 4');
+    // Disposed with the settings: the page follows the store no more.
+    settings.prayer!.open();
+    settings.dispose();
+    store.settings.value = { city: { id: 1, label: { en: 'A', ar: 'ا' }, country: 'SA', latitude: 1, longitude: 2 }, method: 'mwl' } as never;
+    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(1);
   });
 
   it('lists "Parental control" with the PIN pad (step 38c1) after the channels, seven rows in view and the list scrolling to its last row', async () => {
@@ -1465,8 +1490,8 @@ describe('the settings screen', () => {
       offsetChanged: t.offsetChanged,
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
     });
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'parental', 'player', 'language', 'backup', 'telemetry', 'connection', 'report', 'help', 'about']);
-    expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc']);
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'backup', 'telemetry', 'connection', 'report', 'help', 'about']);
+    expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'prayer-times', 'prayer-time', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc']);
     // Without a backup page (step 32d2b) there is no "Backup" row, nor without a switch "Usage and crash reports" (step 33b3).
     expect(settings.backup).toBeNull();
     expect(settings.telemetry).toBeNull();

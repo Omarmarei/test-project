@@ -25,7 +25,8 @@
  * `epgOverrides`, step 24d; `ShowProgress.more`, step 27d; `noticesShown`, step 30c2a;
  * `telemetry`, step 33b1; `favouriteLists`, `hiddenGroups` and `groupOrder`, step 35a;
  * `channelEdits` and `cleanNames`, step 36a; `PlayerMemoryDoc.audioLang` and `subtitleLang`,
- * step 38d3; `PlayerMemoryDoc.options`, step 39a; `reminders`, step 68a; `follows`, step 68d1).
+ * step 38d3; `PlayerMemoryDoc.options`, step 39a; `reminders`, step 68a; `follows`, step 68d1;
+ * `prayer`, step 69e1).
  */
 
 import type { CatalogItem, ContentKey, ContentKind, EpgOverride, XtreamAccount } from '@lablo/core';
@@ -38,6 +39,8 @@ import type { Reminder, ReminderChange, ReminderSkip } from './reminders';
 import { applyReminderChange, reminderSkipsAfter } from './reminders';
 import type { Follow, FollowChange } from './follows';
 import { applyFollowChange } from './follows';
+import type { PrayerDoc } from './prayer';
+import { applyPrayer } from './prayer';
 import type { FavouriteChange, GroupChange } from './favourite-edits';
 import { applyFavouriteChange, applyGroupChange } from './favourite-edits';
 import type { FavouriteList, GroupRef } from './favourite-lists';
@@ -359,6 +362,12 @@ export type ProfileV9 = Omit<ProfileV8, 'v' | 'sources' | 'guides'> & {
    * field when there are none.
    */
   follows?: Follow[];
+  /**
+   * The prayer settings (step 69e1, prayer.ts): the city the times are for and how they are
+   * computed. Optional, so version 9 documents written before it need no migration; no field until
+   * a city is chosen.
+   */
+  prayer?: PrayerDoc;
 };
 
 /** The current profile shape. */
@@ -547,7 +556,9 @@ export type ProfileEdit =
   /** A reminder added or removed (step 68a, reminders.ts); the ended ones go with it. One that changes nothing, or goes past the cap, writes nothing. */
   | { kind: 'reminder'; change: ReminderChange }
   /** A text followed or no longer (step 68d1, follows.ts). One that changes nothing, or goes past the cap, writes nothing. */
-  | { kind: 'follow'; change: FollowChange };
+  | { kind: 'follow'; change: FollowChange }
+  /** The prayer settings, whole (step 69e1, prayer.ts); `null` takes them out. Settings that read as none, or the stored ones again, write nothing. */
+  | { kind: 'prayer'; prayer: PrayerDoc | null };
 
 const USER_GUIDE = 'u~';
 
@@ -867,6 +878,14 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit): ProfileDoc
     const next: ProfileDoc = { ...doc };
     if (follows.length > 0) next.follows = follows;
     else delete next.follows;
+    return next;
+  }
+  if (edit.kind === 'prayer') {
+    const prayer = applyPrayer(doc, edit.prayer);
+    if (prayer === undefined) return null;
+    const next: ProfileDoc = { ...doc };
+    if (prayer !== null) next.prayer = prayer;
+    else delete next.prayer;
     return next;
   }
   if (edit.kind === 'cleanNames') {

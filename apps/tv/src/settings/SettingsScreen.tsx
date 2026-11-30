@@ -28,6 +28,8 @@ import { PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_SCREEN } from './player-settings'
 import { CONNECTION_SCREEN, TEST_SCREEN } from './connection-check';
 import { ConnectionPage, TestStreamPage } from './ConnectionPage';
 import { PlayerAccessPage, PlayerSettingsPage } from './PlayerSettingsPage';
+import { PRAYER_SCREEN, PRAYER_TIME_SCREEN } from './prayer-page';
+import { PrayerTimePage, PrayerTimesPage } from './PrayerPage';
 import { ABOUT_DOC_SCREEN, ABOUT_INFO_SCREEN, ABOUT_SCREEN } from './about-page';
 import { AboutDocPage, AboutInfoPage, AboutListPage } from './AboutPage';
 import { HELP_SCREEN, HELP_TOPIC_SCREEN } from './help-page';
@@ -448,6 +450,7 @@ export function itemText(t: Translate, id: SettingsItem): { name: string; hint: 
   if (id === 'channels') return { name: t('settings.channels'), hint: t('settings.channelsHint') };
   if (id === 'reminders') return { name: t('settings.reminders'), hint: t('settings.remindersHint') };
   if (id === 'follows') return { name: t('settings.follows'), hint: t('settings.followsHint') };
+  if (id === 'prayer') return { name: t('settings.prayer'), hint: t('settings.prayerHint') };
   if (id === 'telemetry') return { name: t('settings.telemetry'), hint: t('settings.telemetryOnHint') };
   if (id === 'backup') return { name: t('settings.backup'), hint: t('settings.backupHint') };
   return id === 'sources' ? { name: t('settings.sources'), hint: t('settings.sourcesHint') } : { name: t('settings.guides'), hint: t('settings.guidesHint') };
@@ -941,6 +944,8 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
       {settings.follows !== null && FOLLOW_SCREENS.indexOf(focus.screen) !== -1 && <FollowsPageScreen i18n={i18n} binding={binding} focus={focus} page={settings.follows} />}
       {parental !== null && PARENTAL_SCREENS.indexOf(focus.screen) !== -1 && <ParentalPageScreen i18n={i18n} binding={binding} focus={focus} page={parental} />}
       {parental !== null && focus.screen === CHECK_SCREEN && checking !== null && <LoginDialog i18n={i18n} binding={binding} form={parental.check.form} source={checking} />}
+      {settings.prayer !== null && focus.screen === PRAYER_SCREEN && <PrayerTimesPage i18n={i18n} binding={binding} page={settings.prayer} />}
+      {settings.prayer !== null && focus.screen === PRAYER_TIME_SCREEN && <PrayerTimePage i18n={i18n} binding={binding} page={settings.prayer} />}
       {settings.player !== null && focus.screen === PLAYER_SETTINGS_SCREEN && <PlayerSettingsPage i18n={i18n} binding={binding} page={settings.player} />}
       {settings.player !== null && focus.screen === PLAYER_ACCESS_SCREEN && <PlayerAccessPage i18n={i18n} binding={binding} page={settings.player} />}
       {settings.connection !== null && focus.screen === CONNECTION_SCREEN && <ConnectionPage i18n={i18n} binding={binding} check={settings.connection} />}

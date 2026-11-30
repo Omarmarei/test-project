@@ -78,8 +78,8 @@ export type CityView = Omit<City, 'also'>;
 /** What the hook searches the cities through (main.tsx: apps/tv/src/lazy/cities-file.ts's `loadCities`). */
 export interface CitiesHookSource {
   search(text: string): Promise<readonly City[]>;
-  /** The picker opened on the live screen: the city picked, or null (Back, or no live screen yet). */
-  pick(): Promise<City | null>;
+  /** The picker opened on the live screen: the city picked (its id), or null (Back, or no live screen yet). */
+  pick(): Promise<{ readonly id: number } | null>;
 }
 
 /** A guide scan's answer as a test reads it (`LabloGuideScan` in env.d.ts): counts only. */

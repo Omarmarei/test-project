@@ -140,6 +140,8 @@ export type { Reminder, ReminderChange, ReminderSkip } from './reminders';
 export { MAX_REMINDERS, MAX_REMINDER_SKIPS, REMINDER_AUTO_AHEAD_MS, REMINDER_AUTO_MAX, REMINDER_TITLE_MAX, applyReminderChange, reminderSkipsAfter, reminderSkipsOf, remindersOf } from './reminders';
 export type { Follow, FollowChange } from './follows';
 export { FOLLOW_TEXT_MAX, MAX_FOLLOWS, applyFollowChange, followText, followsOf, sameFollow } from './follows';
+export type { PrayerCity, PrayerDoc, StoredHighLatitude } from './prayer';
+export { PRAYER_ADJUST_MAX, PRAYER_LABEL_MAX, PRAYER_METHOD_NAMES, applyPrayer, prayerOf, samePrayer } from './prayer';
 export type { LoadedCategories } from './lock-view';
 export { LockView } from './lock-view';
 

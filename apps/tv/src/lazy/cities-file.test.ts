@@ -3,12 +3,14 @@ import { createNavigator } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
 import type { City, CityBook } from '../cities/city-book';
 import type { CitiesFile } from '../cities/cities';
-import type { CityPicker } from '../cities/city-picker';
+import type { CityChoice, CityPicker } from '../cities/city-picker';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
 import { CITIES_LOADING, createCitiesLoader, createCityPickerHost, loadCities, loadCitiesFile } from './cities-file';
 import { LOADING_RETRY } from './lazy-file';
 
 const BOOK = { cities: [] } as unknown as CityBook;
+/** What the fake picker gives for a pick (step 69e1). */
+const CHOICE: CityChoice = { city: { id: 7, label: { en: 'Seven, Saudi Arabia', ar: 'سبعة، السعودية' }, country: 'SA', latitude: 1, longitude: 2 }, method: 'ummAlQura' };
 const OTHER = { cities: [] } as unknown as CityBook;
 
 /** A file load the test settles by hand. */
@@ -102,8 +104,9 @@ function host() {
     exit: () => undefined,
     exitDialog: () => undefined,
   });
-  const open = vi.fn();
-  const picker = { open } as unknown as CityPicker;
+  const open = vi.fn<(answer: (city: City | null) => void) => void>();
+  const choice = vi.fn(() => CHOICE);
+  const picker = { open, choice } as unknown as CityPicker;
   const createPicker = vi.fn(() => picker);
   const file = { book: BOOK, createPicker, Picker: () => null, screens: ['city-picker'] } as unknown as CitiesFile;
   let asks = 0;
@@ -118,14 +121,13 @@ function host() {
     const f = nav.snapshot();
     return `${f.screen}/${f.zone}/${f.index}`;
   };
-  return { nav, made, file, picker, open, createPicker, platform, path, asks: () => asks, settle: () => settle! };
+  return { nav, made, file, picker, open, choice, createPicker, platform, path, asks: () => asks, settle: () => settle! };
 }
 
 describe('createCityPickerHost (step 69c2)', () => {
   it('shows the loading screen on the first pick, then makes the picker once and opens it', async () => {
     const t = host();
-    const first = (_city: City | null): void => undefined;
-    t.made.pick(first);
+    t.made.pick(() => undefined);
     expect(t.made.file.id).toBe(CITIES_LOADING);
     expect(t.path()).toBe(`${CITIES_LOADING}/${LOADING_RETRY}/-1`);
     expect(t.asks()).toBe(1);
@@ -135,15 +137,28 @@ describe('createCityPickerHost (step 69c2)', () => {
     expect(t.createPicker).toHaveBeenCalledTimes(1);
     expect(t.createPicker).toHaveBeenCalledWith({ nav: t.nav, platform: t.platform });
     expect(t.open).toHaveBeenCalledTimes(1);
-    expect(t.open).toHaveBeenCalledWith(first);
     expect(t.path()).toBe('live/header/0');
     expect(t.made.file.loaded.value).toEqual({ file: t.file, picker: t.picker });
     // The next pick opens at once, on the same picker.
-    const second = (_city: City | null): void => undefined;
-    t.made.pick(second);
-    expect(t.open).toHaveBeenLastCalledWith(second);
+    t.made.pick(() => undefined);
+    expect(t.open).toHaveBeenCalledTimes(2);
     expect(t.createPicker).toHaveBeenCalledTimes(1);
     expect(t.asks()).toBe(1);
+  });
+
+  it("answers the picker's choice for the city picked (step 69e1), and null on Back", async () => {
+    const t = host();
+    const answers: Array<CityChoice | null> = [];
+    t.made.pick((choice) => answers.push(choice));
+    t.settle().resolve(t.file);
+    await flush();
+    const picked = { id: 7 } as City;
+    t.open.mock.calls[0]![0](picked);
+    expect(t.choice).toHaveBeenCalledWith(picked);
+    t.made.pick((choice) => answers.push(choice));
+    t.open.mock.calls[1]![0](null);
+    expect(answers).toEqual([CHOICE, null]);
+    expect(t.choice).toHaveBeenCalledTimes(1);
   });
 
   it('opens nothing after Back closes the loading screen, and loads again after a failure', async () => {

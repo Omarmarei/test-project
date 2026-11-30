@@ -267,6 +267,25 @@ describe('QueryService', () => {
     expect('follows' in (await client.call('profile'))!.doc).toBe(false);
     db.close();
   });
+
+  it('keeps the prayer settings over RPC (step 69e1): the first write creates the field, the same again or a bad one writes nothing, null takes it away', async () => {
+    const { db, svc } = await service();
+    const { port1, port2 } = new MessageChannel();
+    opened.push(port1, port2);
+    serveRpc(port1, svc.handlers());
+    const client = createDataClient(port2 as unknown as RpcPort);
+    const city = { id: 104515, label: { en: 'Makkah, Saudi Arabia', ar: 'مكة، السعودية' }, country: 'SA', latitude: 21.43, longitude: 39.83 };
+    expect(await client.call('editProfile', { kind: 'prayer', prayer: { city, method: 'ummAlQura', adjust: { fajr: 0, isha: 2 } } })).toBe(true);
+    expect((await client.call('profile'))!.doc).toMatchObject({ v: 9, prayer: { city, method: 'ummAlQura', adjust: { isha: 2 } } });
+    expect(await client.call('editProfile', { kind: 'prayer', prayer: { city, method: 'ummAlQura', adjust: { isha: 2 } } })).toBe(false);
+    expect(await client.call('editProfile', { kind: 'prayer', prayer: { city, method: 'gulf' as 'mwl' } })).toBe(false);
+    expect(await client.call('editProfile', { kind: 'prayer', prayer: { city, method: 'mwl', asr: 'hanafi' } })).toBe(true);
+    expect((await client.call('profile'))!.doc.prayer).toEqual({ city, method: 'mwl', asr: 'hanafi' });
+    expect(await client.call('editProfile', { kind: 'prayer', prayer: null })).toBe(true);
+    expect('prayer' in (await client.call('profile'))!.doc).toBe(false);
+    expect(await client.call('editProfile', { kind: 'prayer', prayer: null })).toBe(false);
+    db.close();
+  });
 });
 
 describe('QueryService.recent ("Recently added", RELAY step 26e)', () => {
