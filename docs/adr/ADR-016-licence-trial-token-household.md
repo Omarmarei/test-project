@@ -51,8 +51,15 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 - Every licence request carries `tvId` and `secret`.
 - The server keeps `tokenHash(tvId)` and `tokenHash(secret)` (b64url SHA-256). The first TV to send a `tvId` claims it, as with the backup's write token. A later request with another secret is refused.
 - The server never sees the device ID, the backup's `lookupId` or its write token. It can't link a licence to a backup.
-- A TV that refused the device ID has a `master` from its backup code. A reinstall without the code starts a new trial there. Counsel reviews the consent wording that says so.
+- A TV that refused the device ID has a random licence seed of its own (step 72a, below; step 70a had the backup code's master). A reinstall starts a new trial there. Counsel reviews the consent wording that says so.
 - **Built in step 70b** (`packages/crypto/src/licence.ts`): `licenceKeys(master)` gives `tvId`, `secret` and `tvIdHash` (= `tokenHash(tvId)`, the token's field). The master is kept only once the backup worker's `prepare` has run, so the licence worker (72a) derives it through that path before its first check.
+- **Decided in step 72a: what `master` is for the licence** (reversible until step 34; nothing is stored before then):
+  - **After "Allow"** (the profile's consent, read as the backup reads it): the device ID's master, the backup's own (reused from the backup's kept record when it is that ID's, else derived with scrypt in the licence worker). The same TV derives the same `tvId` after a wipe or a reinstall, so its trial and its seat stay.
+  - **Otherwise** ("Not now", or the platform gives no ID): **a random 32-byte licence seed** of the TV's own, kept in IndexedDB and never in the backup. A backup code typed on another TV brings the profile, not the licence.
+  - **Chosen once per install:** the licence worker's first run keeps `{source, master}` (`kv` `licence.master`); later runs use it whatever their request carries, so a device ID that can't be read one day doesn't make the TV a new one to the server.
+  - **Why not the backup code's master:** a restore by code gives the restoring TV the backup's onboarding answers, so its consent is the first TV's "Not now", and it keeps the typed code as its own. Every TV that restored one code would be one TV to the server, with one trial and one seat between them: a code shared online would license any number of TVs.
+  - **Why not the device ID after "Not now":** the consent screen asks "Use this TV's ID for your backup?", and PLAN-2 keeps the refusal. Using the ID for the licence would need new wording, which is counsel's.
+  - **What it costs:** a TV that said "Not now" starts a new trial after a wipe or a reinstall even when its backup code is typed, and joins its household again with the Lablo code (step 73 can carry the code and the old seat's id in the restored profile).
 
 ### B. The household: the Lablo code (step 70c builds the keys, 73 the screens)
 - **The household key** comes from a random Lablo code in the backup code's format (26 Crockford characters, 128 bits), through scrypt.
@@ -129,7 +136,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **`seats`** is the household's seat count, never more than 5 in a token.
   - **The signing key** `LABLO_LICENCE_KEY` is the seed as 43 base64url characters; `pnpm sign-config keygen` makes one. A server on Vercel refuses an unset key, a malformed one and the dev key. Any server refuses a key the config's `tokenKeys` don't list, since every TV would drop its token. A refusal answers 503 on the licence routes only.
   - **Rate limits per caller address:** 120 checks in 10 minutes; 100 new TVs in a day, because a `Trial` row is kept for good.
-  - **Still open, for step 72a:** a backup code typed on a second TV of the same brand becomes that TV's master (ADR-006's restore by code), so both TVs derive one `tvId`: one trial and one seat between them, and the server can't tell them apart. 72a decides what `licenceKey` is derived from on a TV that has a device ID.
+  - **Settled in step 72a** (§A, "Decided in step 72a"): a backup code typed on a second TV of the same brand would have made both TVs one `tvId`; the licence's master is now the device ID's after "Allow", else a random seed the backup never carries.
 
 ### E. On the TV (step 72 builds it)
 - The licence worker checks after the first paint and every 12 h, and caches the token. main.js gets only a small state signal.
