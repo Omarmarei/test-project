@@ -1,8 +1,8 @@
 # ADR-017: The real-time relay
 
-- **Status:** Accepted (RELAY step 77a, leg 245). The session's section added in step 77b1 (leg 246).
+- **Status:** Accepted (RELAY step 77a, leg 245). The session's section added in step 77b1 (leg 246), the bodies' in step 77b2 (leg 247).
 - **Date:** 2026-12-01
-- **Source:** docs/PLAN-2.md §6.3 and §6.4; RELAY step 77, 77a's "Refined in leg 245" and 77b's "Refined in leg 246"
+- **Source:** docs/PLAN-2.md §6.3 and §6.4; RELAY step 77, 77a's "Refined in leg 245", 77b's "Refined in leg 246" and 77b2's "Refined in leg 247"
 
 ## Context
 Phase 2 adds the phone companion (step 78: the phone as a remote and a keyboard, search on the phone, a lineup editor) and the family helper (step 79: a trusted phone edits a parent's TV from anywhere). Both need a live, two-way channel between a TV and a phone with a key press reaching the TV in well under 300 ms.
@@ -49,6 +49,18 @@ The rules still hold: our servers never see a provider's links, logins or channe
 - **The replay guard:** a frame opens only with a counter above the last one opened, and the counter moves only after the tag checks. Gaps are allowed (the relay drops frames while a seat is empty). A session seals at most 2^32 − 1 frames.
 - **A re-join** (a second `peer: true`): the phone sends a new open, so the session gets new keys and its counters start again (steps 77c and 77d). The phone's `accept()` works once; an accept that doesn't open leaves it waiting.
 - **Shared vectors** (`packages/crypto/test/vectors.json`, sections `relaySession` and `relayLowOrder`) are made with Node's X25519, HKDF and SHA-256 and tweetnacl's `secretbox`, never through the module, and the vectors page checks them on Chromium 68.
+
+**The bodies (step 77b2, `packages/protocol/src/relay-frames.ts`).** What each side says inside a sealed frame.
+- **A body is a JSON object in UTF-8.** `@lablo/protocol/relay-frames` has one schema per direction; `readPhoneBody` and `readTvBody` give the body or null and drop fields they don't know. The entry is outside protocol's index, since the workers that import the index would carry its schemas.
+- **Kinds:**
+  - phone → TV: `hello {n, v, lang, np}`, `key {n, key}` (an Intent), `text {n, text, done}` (the focused field's whole text), `search {n, query, kinds?, from}`, `play {n, key}` (a content key), `lineup {n, of, from}`, `edit {n, edit}`, `bye`;
+  - TV → phone: `hello {v, lang}`, `ack {re, why?}`, `results {re, total, from, rows}`, `lineup {re, total, from, rows}`, `field {input, value, max}`, `bye`.
+  - Rows: `source`, `group`, `list` and `item` (a channel, a movie or a series; search's hits too), with flags that are `true` or absent.
+- **Requests and answers.** Every phone body but `bye` carries `n` (1 to 2^32 − 1) and gets exactly one answer carrying `re: n`: `results` for `search`, `lineup` for `lineup`, `ack` for the rest. A refusal is an `ack` with `why`: `refused` (it changed nothing, or wasn't allowed), `locked` (the PIN or the licence's lock), `missing` (the key is gone), `busy` (a page is in flight), `bad` (it didn't read; `relayRequestNumber` finds its `n`). The TV sends `field` and `bye` unasked.
+- **The handshake's bodies.** The TV's hello rides in the accept. The phone's hello carries Np in `np`; the TV checks it against C (`confirm`) and acks the hello once it takes the session: at once with the QR's key, after its user's OK on the typed-code path. Otherwise the ack says `refused`. Both hellos carry `v` (1) and `lang`; the phone page, always the newest, speaks the TV's version.
+- **Edits** are data's lineup changes (`favourite`, `group`, `channel`) with content keys where data takes catalog items: the TV makes the item from its catalog. A group's `move {group, to}` stands for data's `order`, since 1,000 groups wouldn't fit a frame; the TV makes the order as its Groups screen does. There is no `lock` or `unlock`: the PIN stays on the TV.
+- **Paging within the relay's buckets.** A page holds at most 200 rows and fits one body; `relayPageRows` cuts it by bytes (`relayUtf8Bytes` counts as `TextEncoder` does). A phone keeps one page request in flight. 2,000 channels with typical names are 10 pages of about 19 KB. Each client paces its sends under the relay's buckets, which moved to `@lablo/protocol/relay` (`RELAY_SOCKET_FRAMES`, `RELAY_SOCKET_BYTES`) for that (steps 77c and 77d).
+- **Copies held to their owners.** Protocol imports nothing internal, so it copies what it carries. Root tests hold the copies: the Intents (platform-api), content keys, source ids and the 256-character names (core), the list and channel caps and the edit ops (data). They also turn every wire edit into data's change and have data apply it.
 
 **Close codes, not HTTP errors.** A browser can't read a refused upgrade's status, so the relay accepts every WebSocket upgrade and then closes it with a code (`RELAY_CLOSE` in `@lablo/protocol/relay`):
 

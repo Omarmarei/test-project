@@ -2565,7 +2565,9 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - samples for both directions in `samples.ts` and `SAMPLE_SCHEMAS`, with an invalid case per field a mutant could loosen.
   - [ ] 77c. **The TV's client.** A companion worker (WebSocket, reconnect, the room's life) with its own budget.
     - **Done when:** standard done.
+    - **From 77b2:** the bodies are `@lablo/protocol/relay-frames` (`readPhoneBody`, `relayRequestNumber` for `bad`, `relayPageRows` + `relayUtf8Bytes` to cut pages); pace sends under `RELAY_SOCKET_FRAMES`/`RELAY_SOCKET_BYTES` from `@lablo/protocol/relay`; one answer per request; the vectors page shows the schemas cost about 12 KB with their samples (less without).
   - [ ] 77d. **The phone's client.**
+    - **From 77b2:** `readTvBody`; one page request in flight; speak the TV hello's `v`; pace under the same buckets.
     - The `/r` page's shell in `apps/web`, in en and ar.
     - CSP `connect-src` allows the relay host on that route only, and the lint exception covers its file only.
     - **Done when:** standard done.
@@ -2591,6 +2593,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - **Done when:** standard done.
   - [ ] 78c. **The keyboard.** Text from the phone goes into the TV's focused field; the TV's own keyboard closes while the phone types.
     - **Done when:** standard done.
+    - **From 77b2:** `text {n, text, done}` carries the whole text; the TV's `field {input, value, max}` tells the phone a field is focused. Pin `RELAY_FIELD_INPUTS` (minus `none`) against ui's `TextFieldKind` in a test that can type-check ui (a root test can't: ui's `TextField.tsx`).
   - [ ] 78d. **Search on the phone.** The query runs on the TV; the results are paged to the phone, sealed; OK plays on the TV.
     - **Done when:** standard done.
   - [ ] 78e. **The lineup, read.** The TV pages its groups, lists and channels to the phone.
@@ -2600,6 +2603,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - groups: hide, show, order;
     - channels: hide, rename, number. Lock needs the PIN on the TV.
     - **Done when:** standard done.
+    - **From 77b2:** the wire edits carry keys; the TV makes the `FavouriteItem` from its catalog and a group's `move` into the order its Groups screen would store (test/relay-bodies.test.ts has the smallest version of that mapping).
   - [ ] 78g. **Reordering channels inside a group.** A new data operation, built only if refine shows it fits the 2,000-edit cap and the query worker. Otherwise record that it wasn't done, and why.
     - **Done when:** standard done, or the decision is in the row.
   - [ ] 78h. **The phone page's finish.**

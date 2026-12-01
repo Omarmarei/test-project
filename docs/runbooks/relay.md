@@ -1,6 +1,6 @@
 # Runbook: the real-time relay (`apps/relay`)
 
-The relay carries sealed frames between a TV and a phone over WebSocket: a Cloudflare Worker with a Durable Object per room. The design and its reasons are in [ADR-017](../adr/ADR-017-realtime-relay.md). The frames themselves are made on the devices by `@lablo/crypto`'s relay session (step 77b1, ADR-017's "The session"): an open of 65 bytes, an accept, then sealed frames of 40 bytes and up, all binary. Step 77e adds abuse and load to this runbook. Nothing is deployed yet: Cloudflare's account and the deploy are step 34's.
+The relay carries sealed frames between a TV and a phone over WebSocket: a Cloudflare Worker with a Durable Object per room. The design and its reasons are in [ADR-017](../adr/ADR-017-realtime-relay.md). The frames themselves are made on the devices by `@lablo/crypto`'s relay session (step 77b1, ADR-017's "The session"): an open of 65 bytes, an accept, then sealed frames of 40 bytes and up, all binary. Inside them are JSON bodies (step 77b2, `@lablo/protocol/relay-frames`, ADR-017's "The bodies"), which the relay never sees. The socket buckets the relay enforces are protocol's `RELAY_SOCKET_FRAMES` and `RELAY_SOCKET_BYTES`, so the clients pace under the same numbers. Step 77e adds abuse and load to this runbook. Nothing is deployed yet: Cloudflare's account and the deploy are step 34's.
 
 ## Commands
 

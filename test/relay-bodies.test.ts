@@ -99,7 +99,7 @@ describe('content keys and source ids', () => {
   it('take every shape of key core makes, the longest included', () => {
     const keys = [xtreamKey('s'.repeat(32), 'episode', '9'.repeat(64)), xtreamKey('a', 'live', 0), xtreamKey('A_b-9', 'movie', 'abc-1'), xtreamKey('src1', 'series', 42)];
     const m3u = new M3uKeyAllocator('src1');
-    const fields = { tvgId: 'bbc.one', normName: 'bbc one', normGroup: 'uk' };
+    const fields = { tvgId: 'orb.one', normName: 'orb one', normGroup: 'news' };
     keys.push(m3u.next(fields), m3u.next(fields), new M3uKeyAllocator('z').next({ tvgId: null, normName: '', normGroup: '' }));
     for (const key of keys) expect([key, relayContentKey.safeParse(key).success]).toEqual([key, true]);
   });

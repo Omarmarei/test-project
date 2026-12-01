@@ -36,8 +36,8 @@ import {
 const KEY = 'x:src1:live:12345';
 const M3U_KEY = 'm:src1:k3j9a2:0';
 const GROUP = { src: 'src1', name: 'News' };
-/** "Al Jazeera" in Arabic letters: two UTF-8 bytes each. */
-const ARABIC = String.fromCharCode(0x0627, 0x0644, 0x062c, 0x0632, 0x064a, 0x0631, 0x0629);
+/** "Al Waha", an invented channel name in Arabic letters: two UTF-8 bytes each. */
+const ARABIC = String.fromCharCode(0x0627, 0x0644, 0x0648, 0x0627, 0x062d, 0x0629);
 
 const phone = (body: unknown): boolean => relayPhoneBodySchema.safeParse(body).success;
 const tv = (body: unknown): boolean => relayTvBodySchema.safeParse(body).success;
@@ -213,7 +213,7 @@ describe('the UTF-8 count', () => {
     expect(relayUtf8Bytes('abc')).toBe(3);
     expect(relayUtf8Bytes(String.fromCharCode(0x7f))).toBe(1);
     expect(relayUtf8Bytes(String.fromCharCode(0x80))).toBe(2);
-    expect(relayUtf8Bytes(ARABIC)).toBe(14);
+    expect(relayUtf8Bytes(ARABIC)).toBe(12);
     expect(relayUtf8Bytes(String.fromCharCode(0x7ff))).toBe(2);
     expect(relayUtf8Bytes(String.fromCharCode(0x800))).toBe(3);
     expect(relayUtf8Bytes(String.fromCharCode(0xffff))).toBe(3);
@@ -251,7 +251,7 @@ describe('paging', () => {
   const channel = (i: number, name: string): Extract<RelayRow, { t: 'item' }> => ({ t: 'item', key: `x:src1:live:${100000 + i}`, kind: 'live', name, num: i + 1 });
 
   it("counts a page's body as the head, each row and a comma between rows: JSON.stringify's own bytes", () => {
-    const rows = [channel(0, ARABIC), channel(1, 'BBC One'), channel(2, `${ARABIC} HD`)];
+    const rows = [channel(0, ARABIC), channel(1, 'ORB One'), channel(2, `${ARABIC} HD`)];
     const page = { k: 'lineup', re: 12, total: 3, from: 0, rows };
     const sizes = bytes(rows);
     expect(relayUtf8Bytes(JSON.stringify(page))).toBe(relayUtf8Bytes(head(3)) + sizes[0]! + sizes[1]! + sizes[2]! + 2);
@@ -294,7 +294,7 @@ describe('paging', () => {
   });
 
   it("2,000 channels with typical names page in at most 20 frames, well inside the relay's bursts", () => {
-    const names = ['BBC One HD', `${ARABIC} HD`, 'Sport 1 FHD (backup)', `${ARABIC} ${ARABIC} 4K`, 'Kids'];
+    const names = ['ORB One HD', `${ARABIC} HD`, 'Sport 1 FHD (backup)', `${ARABIC} ${ARABIC} 4K`, 'Kids'];
     const rows: RelayRow[] = [];
     for (let i = 0; i < 2000; i++) rows.push(channel(i, `${names[i % names.length]!} ${i}`));
     const sizes = bytes(rows);
