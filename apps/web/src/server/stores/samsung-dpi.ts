@@ -12,6 +12,10 @@
  *   CountryCode + ItemType + PageNumber`). Verify and apply take none.
  * - **`CustomID` is the household id**, which the TV passes to `buyItem` as `OrderCustomID`
  *   (step 74), so the list holds the household's invoices only.
+ * - **The TV reads two lists itself** (step 76a1): Samsung's product list and the household's
+ *   purchase list, through `webapis.billing`. Their `CheckValue` needs the key, so the server makes
+ *   it (`productsKey`, `purchasesKey`: no call to Samsung) and answers it with the app id and the
+ *   zone, so the TV buys where the server verifies.
  * - **Every call is a JSON POST** with a 5 s limit. Anything but `CPStatus` `"100000"`, an HTTP
  *   error, an answer it can't read or a timeout throws a `ServiceError` whose code (`SAMSUNG_…`)
  *   is all the log shows: never a key, an invoice or a household.
@@ -23,6 +27,7 @@
  * Samsung's purchases only (the message names the variables) and the checks go on.
  */
 import { createHmac } from 'node:crypto';
+import { SAMSUNG_LIST_PAGES_MAX } from '@lablo/protocol';
 import { isSet, LicenceSetupError, requiredEnv } from '../licence-setup';
 import { drain, serviceRequest, ServiceError } from '../service-request';
 
@@ -32,8 +37,8 @@ const PATH = '/openapi/invoice/';
 
 /** How long one call may take; a purchase makes three or more. */
 export const SAMSUNG_DPI_TIMEOUT_MS = 5_000;
-/** Pages of 100 invoices read at most before the list is refused as too long. */
-export const SAMSUNG_LIST_PAGES_MAX = 20;
+/** Pages of 100 invoices read at most before the list is refused as too long (the TV's limit too: protocol's). */
+export { SAMSUNG_LIST_PAGES_MAX };
 /** `CPStatus` for success. */
 const SUCCESS = '100000';
 /** "All items" (Samsung: the server "MUST use 2"). */
@@ -58,7 +63,14 @@ export interface SamsungInvoice {
   readonly applied: boolean;
 }
 
-/** What the purchase route asks of Samsung Checkout (tests give a fake). */
+/** What the TV needs to read one of Samsung's lists itself (step 76a1): protocol's `SamsungListResponse`. */
+export interface SamsungListKey {
+  readonly appId: string;
+  readonly zone: SamsungZone;
+  readonly checkValue: string;
+}
+
+/** What the licence routes ask of Samsung Checkout (tests give a fake). */
 export interface SamsungCheckout {
   /** The invoice `invoiceId` in the list for `customId`, or null when the list has none. */
   findInvoice(customId: string, country: string, invoiceId: string): Promise<SamsungInvoice | null>;
@@ -66,6 +78,10 @@ export interface SamsungCheckout {
   verify(customId: string, country: string, invoiceId: string): Promise<void>;
   /** Tells Samsung the product was given; throws unless it says so. */
   apply(customId: string, country: string, invoiceId: string): Promise<void>;
+  /** The product list's key for `country` (`AppID + CountryCode`); calls nobody. */
+  productsKey(country: string): SamsungListKey;
+  /** The purchase list's for the household `customId`, page `page` (as `findInvoice` keys its own); calls nobody. */
+  purchasesKey(customId: string, country: string, page: number): SamsungListKey;
 }
 
 /** Base64 of HMAC-SHA256 under the key's text, over the fields joined with nothing between. */
@@ -140,8 +156,14 @@ export class SamsungDpiClient implements SamsungCheckout {
     return answer as Answer;
   }
 
-  async findInvoice(customId: string, country: string, invoiceId: string): Promise<SamsungInvoice | null> {
+  /** The purchase list's fields joined for its `CheckValue`. */
+  private purchasesValue(customId: string, country: string, page: number): string {
     const { key, appId } = this.setup;
+    return checkValue(key, [appId, customId, country, ALL_ITEMS, page]);
+  }
+
+  async findInvoice(customId: string, country: string, invoiceId: string): Promise<SamsungInvoice | null> {
+    const { appId } = this.setup;
     for (let page = 1; page <= SAMSUNG_LIST_PAGES_MAX; page++) {
       const answer = await this.call('list', {
         AppID: appId,
@@ -149,7 +171,7 @@ export class SamsungDpiClient implements SamsungCheckout {
         CountryCode: country,
         ItemType: ALL_ITEMS,
         PageNumber: page,
-        CheckValue: checkValue(key, [appId, customId, country, ALL_ITEMS, page]),
+        CheckValue: this.purchasesValue(customId, country, page),
       });
       const details = answer.InvoiceDetails ?? [];
       if (!Array.isArray(details)) throw badAnswer();
@@ -169,6 +191,16 @@ export class SamsungDpiClient implements SamsungCheckout {
 
   async apply(customId: string, country: string, invoiceId: string): Promise<void> {
     await this.call('apply', { AppID: this.setup.appId, InvoiceID: invoiceId, CustomID: customId, CountryCode: country });
+  }
+
+  productsKey(country: string): SamsungListKey {
+    const { key, appId, zone } = this.setup;
+    return { appId, zone, checkValue: checkValue(key, [appId, country]) };
+  }
+
+  purchasesKey(customId: string, country: string, page: number): SamsungListKey {
+    const { appId, zone } = this.setup;
+    return { appId, zone, checkValue: this.purchasesValue(customId, country, page) };
   }
 }
 

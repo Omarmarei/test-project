@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { backupCodeText, householdKeys, licenceKeys, newBoxKeyPair, openHouseholdLink, openSeatLabel, sealSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
-import { LICENCE_DEV_SEED_LABEL, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, purchaseRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
+import { LICENCE_DEV_SEED_LABEL, SAMSUNG_LIST_PAGES_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
 import type { SealedPayloadWire } from '@lablo/protocol/pairing';
 import { sealedPayloadSchema } from '@lablo/protocol/pairing';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,7 +9,7 @@ import type { ByteRequest, ByteTransport } from './bytes';
 import { NetworkError } from './bytes';
 import type { PolicyLicence } from './config-policy';
 import { getValue, openDatabase, transact } from './idb';
-import type { LicenceEvents, LicencePurchase, LicenceResult, LicenceRunRequest } from './licence-service';
+import type { LicenceEvents, LicencePurchase, LicenceResult, LicenceRunRequest, LicenceSamsungRequest } from './licence-service';
 import {
   LICENCE_ANSWER_MAX_BYTES,
   LICENCE_CLOCK_KEY,
@@ -772,6 +772,127 @@ describe('LicenceService: the seat list and the removal (step 73b1)', () => {
   });
 });
 
+describe('LicenceService: Samsung’s lists’ CheckValues (step 76a1)', () => {
+  const KEPT_KEY = fakeHouseholdKey(CODES[0]!);
+  const kept = { code: CODES[0], key: toBase64Url(KEPT_KEY) };
+  const master = { source: 'seed', master: toBase64Url(SEED) };
+  const CHECK_VALUE = 'R4dBBjAxbWOuFba0Yya4dSg1VBCby9XHeoff8NtaEuA=';
+  const KEYED = { appId: '3201911019876', zone: 'DEV', checkValue: CHECK_VALUE };
+
+  async function ready(respond: () => FakeResponse | 'offline' = () => ({ body: JSON.stringify(KEYED) }), household: unknown = kept) {
+    const t = setup({ respond });
+    await put(t.factory, LICENCE_MASTER_KEY, master);
+    if (household !== null) await put(t.factory, LICENCE_HOUSEHOLD_KEY, household);
+    return t;
+  }
+
+  const sentBody = (t: { sent: Sent[] }, i = 0): Record<string, unknown> => JSON.parse(t.sent[i]!.body!) as Record<string, unknown>;
+
+  it('asks the product list’s for the TV’s country with the TV’s two fields only, and answers the key', async () => {
+    const t = await ready();
+    expect(await t.service.samsungList({ base: BASE, list: 'products', country: 'AE' })).toEqual({ ok: true, ...KEYED });
+    expect(t.sent.map((s) => [s.url, s.method, s.headers])).toEqual([[BASE + '/v1/licence/samsung', 'POST', { 'content-type': 'application/json' }]]);
+    const body = sentBody(t);
+    expect(Object.keys(body)).toEqual(['tvId', 'secret', 'country', 'list']);
+    expect(body).toEqual({ tvId: SEED_KEYS.tvId, secret: SEED_KEYS.secret, country: 'AE', list: 'products' });
+    expect(samsungListRequestSchema.safeParse(body).success).toBe(true);
+    // No household needed, none derived.
+    expect(t.keyed).toEqual([]);
+  });
+
+  it('needs no household for the product list', async () => {
+    const t = await ready(undefined, null);
+    expect(await t.service.samsungList({ base: BASE, list: 'products', country: 'US' })).toEqual({ ok: true, ...KEYED });
+    expect(sentBody(t)).toEqual({ tvId: SEED_KEYS.tvId, secret: SEED_KEYS.secret, country: 'US', list: 'products' });
+  });
+
+  it('asks the purchase list’s for the kept household and the page: the TV’s and the household’s fields', async () => {
+    const t = await ready();
+    expect(await t.service.samsungList({ base: BASE, list: 'purchases', country: 'US', page: 3 })).toEqual({ ok: true, ...KEYED });
+    const body = sentBody(t);
+    expect(Object.keys(body)).toEqual(['tvId', 'secret', 'householdId', 'auth', 'country', 'list', 'page']);
+    const keys = householdKeys(KEPT_KEY);
+    expect(body).toEqual({ tvId: SEED_KEYS.tvId, secret: SEED_KEYS.secret, householdId: keys.householdId, auth: keys.auth, country: 'US', list: 'purchases', page: 3 });
+    expect(samsungListRequestSchema.safeParse(body).success).toBe(true);
+    expect((await t.service.samsungList({ base: BASE, list: 'purchases', country: 'US', page: SAMSUNG_LIST_PAGES_MAX })).ok).toBe(true);
+    expect(sentBody(t, 1).page).toBe(20);
+  });
+
+  it('derives and keeps a restored code’s key once, as the seat list does', async () => {
+    const t = await ready(undefined, { code: CODES[0] });
+    expect((await t.service.samsungList({ base: BASE, list: 'purchases', country: 'AE', page: 1 })).ok).toBe(true);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual(kept);
+    expect((await t.service.samsungList({ base: BASE, list: 'purchases', country: 'AE', page: 2 })).ok).toBe(true);
+    expect(t.keyed).toEqual([CODES[0]]);
+  });
+
+  it('sends nothing without the TV’s kept key, nor for the purchase list without a household (`refused`)', async () => {
+    const none = setup();
+    await put(none.factory, LICENCE_HOUSEHOLD_KEY, kept);
+    expect(await none.service.samsungList({ base: BASE, list: 'products', country: 'AE' })).toEqual({ ok: false, failure: 'refused' });
+    expect(await none.service.samsungList({ base: BASE, list: 'purchases', country: 'AE', page: 1 })).toEqual({ ok: false, failure: 'refused' });
+    const empty = await ready(undefined, null);
+    expect(await empty.service.samsungList({ base: BASE, list: 'purchases', country: 'AE', page: 1 })).toEqual({ ok: false, failure: 'refused' });
+    expect([none.sent, empty.sent, none.keyed, empty.keyed]).toEqual([[], [], [], []]);
+  });
+
+  it('says why not: `unknown` for 404 (no household), an answer that isn’t a key `status`', async () => {
+    const cases: [FakeResponse | 'offline', string][] = [
+      [{ status: 404 }, 'unknown'],
+      [{ status: 401 }, 'refused'],
+      [{ status: 400 }, 'refused'],
+      [{ status: 429 }, 'rate'],
+      [{ status: 503 }, 'status'],
+      ['offline', 'network'],
+      [{ body: JSON.stringify({ ...KEYED, zone: 'DUMMY' }) }, 'status'],
+      [{ body: JSON.stringify({ ...KEYED, checkValue: CHECK_VALUE.slice(0, -1) }) }, 'status'],
+      [{ body: JSON.stringify({ appId: KEYED.appId, zone: 'PRD' }) }, 'status'],
+      [{ body: 'not json' }, 'status'],
+      [{ body: 'x'.repeat(LICENCE_ANSWER_MAX_BYTES + 1) }, 'too-large'],
+    ];
+    for (const [response, failure] of cases) {
+      const t = await ready(() => response);
+      expect(await t.service.samsungList({ base: BASE, list: 'products', country: 'AE' }), JSON.stringify(response).slice(0, 60)).toEqual({ ok: false, failure });
+      expect(await t.service.samsungList({ base: BASE, list: 'purchases', country: 'AE', page: 1 }), JSON.stringify(response).slice(0, 60)).toEqual({ ok: false, failure });
+    }
+  });
+
+  it('answers only the key’s three fields', async () => {
+    const t = await ready(() => ({ body: JSON.stringify({ ...KEYED, key: 'never', householdId: 'x' }) }));
+    expect(await t.service.samsungList({ base: BASE, list: 'products', country: 'AE' })).toEqual({ ok: true, ...KEYED });
+  });
+
+  it('gives up after the time limit (`timeout`)', async () => {
+    let wake = (): void => undefined;
+    const t = await ready(() => ({ body: JSON.stringify(KEYED), beforeChunk: () => new Promise<void>((resolve) => (wake = resolve)) }));
+    const pending = t.service.samsungList({ base: BASE, list: 'products', country: 'AE' });
+    for (let i = 0; i < 50 && t.sent.length === 0; i++) await settle();
+    await t.time.advance(LICENCE_TIMEOUT_MS);
+    expect(await pending).toEqual({ ok: false, failure: 'timeout' });
+    wake();
+    await settle();
+    expect(t.cancelled()).toBe(1);
+  });
+
+  it('refuses an ask that isn’t one: the base, the list, the country, the page', async () => {
+    const t = await ready();
+    const asks: unknown[] = [
+      { base: 'ftp://x', list: 'products', country: 'AE' },
+      { base: BASE, list: 'availability', country: 'AE' },
+      { base: BASE, list: 'products', country: 'ae' },
+      { base: BASE, list: 'products', country: 'UAE' },
+      { base: BASE, list: 'products' },
+      { base: BASE, list: 'purchases', country: 'AE' },
+      { base: BASE, list: 'purchases', country: 'AE', page: 0 },
+      { base: BASE, list: 'purchases', country: 'AE', page: SAMSUNG_LIST_PAGES_MAX + 1 },
+      { base: BASE, list: 'purchases', country: 'AE', page: 1.5 },
+      { base: BASE, list: 'purchases', country: 'AE', page: '1' },
+    ];
+    for (const ask of asks) await expect(t.service.samsungList(ask as LicenceSamsungRequest), JSON.stringify(ask)).rejects.toThrow(TypeError);
+    expect(t.sent).toEqual([]);
+  });
+});
+
 describe('LicenceService: sending the code to a new TV (step 73b2b1)', () => {
   /** The code the new TV shows on its link screen (8 Crockford characters). */
   const PAIR = 'ABCD2345';
@@ -1182,6 +1303,9 @@ describe('licenceHandlers', () => {
     expect(await client.call('householdId')).toBe(householdKeys(fakeHouseholdKey(CODES[0]!)).householdId);
     expect((await client.call('run', { ...REQUEST, purchase: { country: 'SA', store: 'fake', product: 'pass', receipt: 'fake-1' } })).failure).toBeNull();
     expect((await client.call('run', { ...REQUEST, voucher: '0123456789AB' })).failure).toBeNull();
+    // `samsungList` (step 76a1): the answer here is no key (`status`).
+    expect(await client.call('samsungList', { base: BASE, list: 'products', country: 'AE' })).toEqual({ ok: false, failure: 'status' });
+    expect(await client.call('samsungList', { base: BASE, list: 'purchases', country: 'AE', page: 1 })).toEqual({ ok: false, failure: 'status' });
     expect(transport.requests.map((r) => r.url)).toEqual([
       BASE + '/v1/licence/check',
       BASE + '/v1/licence/seats',
@@ -1190,6 +1314,8 @@ describe('licenceHandlers', () => {
       BASE + '/v1/link/ABCD2345/status',
       BASE + '/v1/licence/purchase',
       BASE + '/v1/licence/redeem',
+      BASE + '/v1/licence/samsung',
+      BASE + '/v1/licence/samsung',
     ]);
     client.close();
   });

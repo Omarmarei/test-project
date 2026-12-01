@@ -585,6 +585,8 @@ describe('the rate limits', () => {
       seats: { scope: 'licence-seats', rule: { limit: 60, windowMs: 600_000 } },
       // Step 71c1's purchase (licence-purchase.web.test.ts).
       purchase: { scope: 'licence-purchase', rule: { limit: 20, windowMs: 600_000 } },
+      // Step 76a1's Samsung CheckValues (licence-samsung.web.test.ts).
+      store: { scope: 'licence-store', rule: { limit: 60, windowMs: 600_000 } },
     });
     const tv = newTv();
     for (let i = 0; i < 119; i++) expect((await check(tv)).status, `check ${i}`).toBe(200);

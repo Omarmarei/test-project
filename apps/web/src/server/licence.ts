@@ -1,6 +1,6 @@
 /**
  * The licence service (ADR-016; RELAY steps 71b1, 71b2 and 71c1): `POST /v1/licence/check`,
- * `redeem`, `household`, `seat`, `seats`, `seat/remove` and `purchase`. A TV proves who it is with `tvId` and `secret`,
+ * `redeem`, `household`, `seat`, `seats`, `seat/remove`, `purchase` and `samsung`. A TV proves who it is with `tvId` and `secret`,
  * and gets back a token the server signed: its state today (`trial`, `licensed`, `locked` or
  * `exempt`), the server's time, and how long the token holds.
  *
@@ -36,6 +36,10 @@
  * found in the household's purchase list, verified, then applied once the licence is written.
  * **Passes stack:** a second pass adds a year to the latest end, worked out at each check.
  *
+ * **Samsung's lists' CheckValues** (step 76a1, `POST /v1/licence/samsung`): the TV reads Samsung
+ * Checkout's product list and its household's purchase list itself, and the server keys their
+ * `CheckValue` with the DPI key, which never ships in the app. Nothing is written.
+ *
  * **Paymentwall's pingback** (step 71c2, `GET /v1/licence/paymentwall`): once its query, its
  * source (on Vercel) and its signature hold, type 0 gives the household `uid` names a licence
  * kept with `ref`'s hash, and type 2 marks it refunded.
@@ -56,6 +60,7 @@ import {
   licenceRuleFor,
   purchaseRequestSchema,
   RULE_DAY_MS,
+  samsungListRequestSchema,
   seatListRequestSchema,
   seatRemoveRequestSchema,
 } from '@lablo/protocol';
@@ -107,15 +112,17 @@ export const LICENCE_BODY_MAX_BYTES = 2048;
  * The rate limits per caller address. A TV checks at its start and every 12 h, and many TVs may
  * share one address. New TVs are counted again, per day: each makes a row that is never deleted.
  * A voucher is 60 bits, so redeems are few; the household's writes (create, join, removal) share
- * one limit, and its seat list has its own. A purchase reads Samsung's list, so it has its own too.
+ * one limit, and its seat list has its own. A purchase reads Samsung's list, so it has its own too;
+ * so do Samsung's CheckValues (a shelf asks one, a restore one per page of its purchase list).
  */
-export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | 'household' | 'seats' | 'purchase', { readonly scope: string; readonly rule: RateRule }>> = {
+export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | 'household' | 'seats' | 'purchase' | 'store', { readonly scope: string; readonly rule: RateRule }>> = {
   check: { scope: 'licence-check', rule: { limit: 120, windowMs: 600_000 } },
   register: { scope: 'licence-register', rule: { limit: 100, windowMs: 86_400_000 } },
   redeem: { scope: 'licence-redeem', rule: { limit: 10, windowMs: 3_600_000 } },
   household: { scope: 'licence-household', rule: { limit: 30, windowMs: 600_000 } },
   seats: { scope: 'licence-seats', rule: { limit: 60, windowMs: 600_000 } },
   purchase: { scope: 'licence-purchase', rule: { limit: 20, windowMs: 600_000 } },
+  store: { scope: 'licence-store', rule: { limit: 60, windowMs: 600_000 } },
 };
 
 export interface LicenceDeps {
@@ -535,6 +542,29 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   if (kept?.householdId !== householdId) return apiError(409, 'conflict', TV_CORS);
   if (samsung !== null && unapplied) await samsung.apply(householdId, country, receipt);
   return json(await tokenFor(deps, tv, ruleInput(request, body.value), now), 200, TV_CORS);
+}
+
+/**
+ * `POST /v1/licence/samsung` (step 76a1): what the TV needs to read one of Samsung Checkout's lists
+ * itself: the app id, the zone and the list's `CheckValue`. The product list's for the TV's country
+ * to any TV the server knows; the household's purchase list's (its id as the `CustomID`, one page)
+ * to a TV that proves the household. 503 while Samsung's env is unset (before the database), 401 for
+ * an unknown TV or another secret or auth, 404 for no household. Nothing is written or registered.
+ */
+export async function samsungList(deps: LicenceDeps, request: Request): Promise<Response> {
+  const refused = await limited(deps, request, 'store');
+  if (refused !== null) return refused;
+  const body = await readBody(request, LICENCE_BODY_MAX_BYTES, samsungListRequestSchema, TV_CORS);
+  if (!body.ok) return body.response;
+  const samsung = deps.samsung();
+  const tvIdHash = await knownTv(deps, body.value);
+  if (tvIdHash instanceof Response) return tvIdHash;
+  const ask = body.value;
+  if (ask.list === 'products') return json(samsung.productsKey(ask.country), 200, TV_CORS);
+  const home = await deps.db().household.findUnique({ where: { id: ask.householdId }, select: { authHash: true } });
+  if (home === null) return refusedBy('unknown');
+  if (!sameHash(home.authHash, tokenHash(ask.auth)!)) return refusedBy('unauthorized');
+  return json(samsung.purchasesKey(ask.householdId, ask.country, ask.page), 200, TV_CORS);
 }
 
 /** The pingback's answer: `OK`, as plain text. Paymentwall resends anything else every 30 minutes. */

@@ -79,6 +79,14 @@ class FakeSamsung implements SamsungCheckout {
     if (this.applyFails !== null) throw this.applyFails;
     this.invoices.get(invoiceId)!.applied = true;
   }
+
+  productsKey(): never {
+    throw new Error('a purchase keys no list for the TV');
+  }
+
+  purchasesKey(): never {
+    throw new Error('a purchase keys no list for the TV');
+  }
 }
 
 let samsung: FakeSamsung;
