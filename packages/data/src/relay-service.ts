@@ -1,0 +1,597 @@
+/**
+ * The TV's relay client (ADR-017 "The TV's client", RELAY step 77c1): it opens a room on
+ * `apps/relay`, holds the room's tv seat over a WebSocket, accepts a phone's sealed session, and
+ * passes the phone's requests to the app and the app's answers back. The companion worker serves
+ * it (`relayHandlers`, step 77c2) for as long as the phone remote is open, so the socket, the
+ * keys, `tweetnacl`, the bodies' schemas and `JSON.stringify` stay out of the main bundle. Main
+ * and the worker trade plain objects.
+ *
+ * - `open(base, lang)`: `POST <base>/v1/rooms` (the pairing client's time limit, a small answer
+ *   cap), then a new room key pair T and a 16-byte seat key, both in memory only, then the tv seat:
+ *   `ws(s)://…/v1/rooms/<room>/tv?key=<seat key>`. Answers the room, its end and T's public key
+ *   (step 78a's QR). A second `open` ends the room before it.
+ * - **A phone's session:** each `open` frame is accepted at once with T (`acceptRelaySession`,
+ *   the TV's hello inside) and replaces the session before it. Its first sealed frame must be a
+ *   hello whose reveal the open committed to, else an `ack` with `refused` and the session is
+ *   dropped. A confirmed hello goes to the app (`hello`, with the six digits) and waits for `take`
+ *   (its ack) or `refuse`. The TV can't tell whether the phone took T from the QR or from our
+ *   server: the app decides when to take (step 78a).
+ * - **Requests:** on a taken session each readable request goes to the app once (`request`), and
+ *   `answer` sends its one answer. The worker answers some itself: `bad` (unreadable, with a
+ *   number), `refused` (a second hello; anything before `take`), `busy` (a second page request in
+ *   flight, or `RELAY_PENDING_MAX` unanswered). A repeated number still unanswered is dropped.
+ *   A `results` or `lineup` answer is cut to the rows that fit one body.
+ * - **Pacing:** frames leave under a mirror of the relay's buckets (`RELAY_PACE_*`, a margin under
+ *   `RELAY_SOCKET_*`), waiting in order instead of earning a 4008. A new socket starts full.
+ * - **Reconnecting:** the same room and seat key after `RELAY_RETRY_MS` (from the first again once
+ *   the relay's notice comes; `RELAY_TOO_MANY_RETRY_MS` after a 4429; a socket that hasn't opened
+ *   in `RELAY_CONNECT_TIMEOUT_MS` is dropped). The session and its counters survive; frames still
+ *   waiting are dropped, as the relay drops frames to an empty seat. The relay's refusals end the
+ *   room (`ended`). An old socket's handlers come off before it is closed: local workerd delivers
+ *   the close event of a socket the room closed only at its next hibernation, so nothing waits on it.
+ * - `close()`: a sealed `bye` on a taken session, the socket closed with 1000, every key forgotten.
+ *
+ * Results, events and errors never hold a key or a frame. Plain ES2017 with arrays (no `Set`), so
+ * the worker stays small on Chromium 68.
+ */
+import type { BoxKeyPair, RelayTvSession } from '@lablo/crypto';
+import { acceptRelaySession, fromBase64Url, newBoxKeyPair, randomBytes, relayFrameType, toBase64Url, utf8 } from '@lablo/crypto';
+import type { RelayRate } from '@lablo/protocol/relay';
+import { RELAY_CLOSE, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES, relayNoticeSchema, relayOpenResponseSchema } from '@lablo/protocol/relay';
+import type { RelayAckReason, RelayPhoneBody, RelayRow, RelayTvBody } from '@lablo/protocol/relay-frames';
+import { RELAY_BODY_VERSION, RELAY_PAGE_ROWS_MAX, readPhoneBody, relayPageRows, relayRequestNumber, relayUtf8Bytes } from '@lablo/protocol/relay-frames';
+import type { ByteResponse, ByteTransport } from './bytes';
+import { decodeUtf8, tapBytes } from './bytes';
+import { PAIR_RETRY_MS, PAIR_TIMEOUT_MS } from './pair-constants';
+
+/** A margin under one of the relay's buckets: 80% of its burst, 90% of its rate (arrivals bunch up on the way). */
+function paced(rate: RelayRate): RelayRate {
+  return { capacity: Math.floor(rate.capacity * 0.8), perSecond: Math.floor(rate.perSecond * 0.9) };
+}
+/** The frames the client sends at once, then each second: 80, then 18. */
+export const RELAY_PACE_FRAMES: RelayRate = paced(RELAY_SOCKET_FRAMES);
+/** The bytes likewise: about 800 KiB at once, then about 230 KiB a second. */
+export const RELAY_PACE_BYTES: RelayRate = paced(RELAY_SOCKET_BYTES);
+/** The waits before each reconnect; the last repeats. */
+export const RELAY_RETRY_MS: readonly number[] = [1000, 2000, 4000, 8000, 16000, 30000];
+/** The wait after the relay refused too many connections from this address (its limit is per minute). */
+export const RELAY_TOO_MANY_RETRY_MS = 60000;
+/** A socket that hasn't opened by then is dropped and tried again. */
+export const RELAY_CONNECT_TIMEOUT_MS = 10000;
+/** The most requests of one session waiting for the app's answer; past it, `busy`. */
+export const RELAY_PENDING_MAX = 16;
+/** The largest `POST /v1/rooms` answer read (`{room, exp}` is about 60 bytes). */
+export const RELAY_ANSWER_MAX_BYTES = 1024;
+
+const SEAT_KEY_BYTES = 16;
+const NORMAL_CLOSE = 1000;
+const ORIGIN = /^(https?):\/\/[^/?#\s]+$/i;
+const LANG = /^[a-z]{2}$/;
+/** A `Retry-After` in whole seconds (regex `exec`, not `test`: `test` brings a core-js module). */
+const SECONDS = /^\d{1,6}$/;
+
+/** What the client uses of a WebSocket: the worker's own, or a test's fake. */
+export interface RelaySocket {
+  binaryType: BinaryType;
+  onopen: ((event: unknown) => void) | null;
+  onmessage: ((event: { data: unknown }) => void) | null;
+  onclose: ((event: { code: number }) => void) | null;
+  onerror: ((event: unknown) => void) | null;
+  send(data: Uint8Array): void;
+  close(code?: number, reason?: string): void;
+}
+
+/** Timers the tests can drive. */
+export interface RelayTimers {
+  now(): number;
+  set(run: () => void, ms: number): unknown;
+  clear(handle: unknown): void;
+}
+
+export const REAL_RELAY_TIMERS: RelayTimers = {
+  now: () => Date.now(),
+  set: (run, ms) => setTimeout(run, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+/** Why the room couldn't be opened: the pairing client's reasons, or `closed` (closed meanwhile). */
+export type RelayFailure = 'network' | 'timeout' | 'status' | 'rate' | 'malformed' | 'too-large' | 'closed';
+
+export type RelayOpenResult =
+  /** `key`: T's public key in base64url, for the QR. `exp` is on the relay's clock. */
+  | { readonly ok: true; readonly room: string; readonly exp: number; readonly key: string }
+  | { readonly ok: false; readonly failure: RelayFailure; readonly retryMs: number | null };
+
+/** Why the room ended: its time (4000), it is gone (4404), another socket holds the seat (4001, 4409), or the relay refused us (our bug). */
+export type RelayEndReason = 'time' | 'gone' | 'taken' | 'refused';
+
+/** A phone's request the app answers. */
+export type RelayRequest = Exclude<RelayPhoneBody, { k: 'hello' } | { k: 'bye' }>;
+/** The app's answer to one request. */
+export type RelayAnswer = Extract<RelayTvBody, { re: number }>;
+/** The focused field (step 78c). */
+export type RelayField = Omit<Extract<RelayTvBody, { k: 'field' }>, 'k'>;
+
+/** What the client tells the app, unasked. */
+export interface RelayEvents {
+  /** The tv seat is held (from the relay's notice) or not, and whether a phone holds its seat. */
+  link: { readonly connected: boolean; readonly peer: boolean };
+  /** A phone's hello whose reveal checked: `take` or `refuse` it. `sas`: the six digits it shows. */
+  hello: { readonly session: number; readonly sas: string; readonly lang: string };
+  /** A request of a taken session: `answer` it once. */
+  request: { readonly session: number; readonly body: RelayRequest };
+  /** A session the app saw ended: a bye, `refuse`, a new open, or the room's end. */
+  left: { readonly session: number };
+  /** The room is over: open another for a new QR. */
+  ended: { readonly why: RelayEndReason };
+}
+
+export type RelayEmit = <K extends keyof RelayEvents>(name: K, value: RelayEvents[K]) => void;
+
+export interface RelayServiceOptions {
+  readonly transport: ByteTransport;
+  readonly socket: (url: string) => RelaySocket;
+  readonly emit: RelayEmit;
+  readonly timers?: RelayTimers;
+  /** T for each room (default `newBoxKeyPair`; the tests pass a known one). */
+  readonly keyPair?: () => BoxKeyPair;
+  /** The seat key's bytes (default `randomBytes`). */
+  readonly random?: (length: number) => Uint8Array;
+}
+
+interface Room {
+  readonly url: string;
+  readonly keys: BoxKeyPair;
+  readonly lang: string;
+}
+
+interface Bucket {
+  level: number;
+  at: number;
+}
+
+/** One socket: its frames waiting to leave and its buckets. */
+interface Link {
+  readonly ws: RelaySocket;
+  open: boolean;
+  readonly queue: Uint8Array[];
+  readonly frames: Bucket;
+  readonly bytes: Bucket;
+  /** The connect time limit, or the wait for tokens. */
+  timer: unknown;
+}
+
+interface Session {
+  readonly id: number;
+  readonly tv: RelayTvSession;
+  /** `hello`: waiting for the phone's hello; `asked`: shown to the app; `taken`. */
+  phase: 'hello' | 'asked' | 'taken';
+  /** The hello's request number (its ack goes with `take` or `refuse`). */
+  hello: number;
+  /** Request numbers the app hasn't answered yet. */
+  readonly pending: number[];
+  /** The page request in flight (`search`, `lineup`), or null. */
+  page: number | null;
+}
+
+type Answer = { readonly failure: null; readonly status: number; readonly retryAfter: string | null; readonly text: string } | { readonly failure: 'network' | 'timeout' | 'too-large' };
+
+function retryAfterMs(value: string | null): number {
+  if (value === null || SECONDS.exec(value) === null) return PAIR_RETRY_MS;
+  return Math.max(1, Number(value)) * 1000;
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The end a close code means, or null: try again. */
+function endOf(code: number): RelayEndReason | null {
+  if (code === RELAY_CLOSE.ended) return 'time';
+  if (code === RELAY_CLOSE.noRoom) return 'gone';
+  if (code === RELAY_CLOSE.replaced || code === RELAY_CLOSE.seatTaken) return 'taken';
+  if (code === RELAY_CLOSE.badRequest || code === RELAY_CLOSE.unsupported || code === RELAY_CLOSE.tooBig) return 'refused';
+  return null;
+}
+
+function refill(bucket: Bucket, rate: RelayRate, now: number): void {
+  if (now > bucket.at) {
+    bucket.level = Math.min(rate.capacity, bucket.level + ((now - bucket.at) * rate.perSecond) / 1000);
+    bucket.at = now;
+  }
+}
+
+/** Milliseconds until `bucket` holds `amount`. */
+function waitFor(bucket: Bucket, rate: RelayRate, amount: number): number {
+  return bucket.level >= amount ? 0 : ((amount - bucket.level) * 1000) / rate.perSecond;
+}
+
+/** A page's body cut to the rows that fit one body. */
+function fitPage<B extends { readonly rows: readonly RelayRow[] }>(body: B): B {
+  const rows = body.rows.slice(0, RELAY_PAGE_ROWS_MAX);
+  const head = relayUtf8Bytes(JSON.stringify({ ...body, rows: [] }));
+  const fit = relayPageRows(
+    rows.map((row) => relayUtf8Bytes(JSON.stringify(row))),
+    head,
+  );
+  return fit === body.rows.length ? body : { ...body, rows: rows.slice(0, fit) };
+}
+
+export class RelayService {
+  private readonly timers: RelayTimers;
+  private readonly keyPair: () => BoxKeyPair;
+  private readonly random: (length: number) => Uint8Array;
+  private readonly decoder = new TextDecoder('utf-8', { fatal: true });
+  private room: Room | null = null;
+  private link: Link | null = null;
+  private session: Session | null = null;
+  /** Bumps on every `close`: an `open` whose request began before it joins nothing. */
+  private epoch = 0;
+  private sessions = 0;
+  private attempt = 0;
+  private retry: unknown = null;
+  /** The tv seat is held (the relay's notice came on this socket). */
+  private connected = false;
+
+  constructor(private readonly options: RelayServiceOptions) {
+    this.timers = options.timers ?? REAL_RELAY_TIMERS;
+    this.keyPair = options.keyPair ?? newBoxKeyPair;
+    this.random = options.random ?? randomBytes;
+  }
+
+  /** A new room, ending the one before it. Throws for a base that isn't an http(s) origin or a language that isn't two letters. */
+  async open(base: string, lang: string): Promise<RelayOpenResult> {
+    if (ORIGIN.exec(base) === null) throw new Error('The relay base must be an http(s) origin');
+    if (LANG.exec(lang) === null) throw new Error('The language must be two letters');
+    this.close();
+    const epoch = this.epoch;
+    const answer = await this.post(base + '/v1/rooms');
+    if (this.epoch !== epoch) return { ok: false, failure: 'closed', retryMs: null };
+    if (answer.failure !== null) return { ok: false, failure: answer.failure, retryMs: null };
+    if (answer.status === 429) return { ok: false, failure: 'rate', retryMs: retryAfterMs(answer.retryAfter) };
+    if (answer.status !== 201) return { ok: false, failure: 'status', retryMs: null };
+    const opened = relayOpenResponseSchema.safeParse(parseJson(answer.text));
+    if (!opened.success) return { ok: false, failure: 'malformed', retryMs: null };
+    const { room, exp } = opened.data;
+    const keys = this.keyPair();
+    const seat = toBase64Url(this.random(SEAT_KEY_BYTES));
+    // http → ws, https → wss.
+    this.room = { url: 'ws' + base.slice(4) + '/v1/rooms/' + room + '/tv?key=' + seat, keys, lang };
+    this.attempt = 0;
+    this.connect();
+    return { ok: true, room, exp, key: toBase64Url(keys.publicKey) };
+  }
+
+  /** Takes the session whose hello the app saw: its ack goes. False when it isn't waiting. */
+  take(id: number): boolean {
+    const session = this.session;
+    if (session === null || session.id !== id || session.phase !== 'asked') return false;
+    session.phase = 'taken';
+    this.ack(session, session.hello);
+    return true;
+  }
+
+  /** Refuses the session whose hello the app saw: its hello is acked `refused` and it ends. */
+  refuse(id: number): boolean {
+    const session = this.session;
+    if (session === null || session.id !== id || session.phase !== 'asked') return false;
+    this.ack(session, session.hello, 'refused');
+    this.leave();
+    return true;
+  }
+
+  /** Sends the answer to an unanswered request of the current session, once. */
+  answer(body: RelayAnswer): boolean {
+    const session = this.session;
+    if (session === null || session.phase !== 'taken') return false;
+    const i = session.pending.indexOf(body.re);
+    if (i < 0) return false;
+    session.pending.splice(i, 1);
+    if (session.page === body.re) session.page = null;
+    this.seal(session, body.k === 'ack' ? body : fitPage(body));
+    return true;
+  }
+
+  /** Tells a taken session's phone the focused field. */
+  field(field: RelayField): boolean {
+    const session = this.session;
+    if (session === null || session.phase !== 'taken') return false;
+    this.seal(session, { k: 'field', input: field.input, value: field.value, max: field.max });
+    return true;
+  }
+
+  /** Ends the room: a bye to a taken session, the socket closed, the keys forgotten. Says nothing more. */
+  close(): void {
+    this.epoch++;
+    const session = this.session;
+    const link = this.link;
+    // The last frame: past the queue, which closing drops.
+    if (session !== null && session.phase === 'taken' && link !== null && link.open) link.ws.send(session.tv.seal(utf8('{"k":"bye"}')));
+    this.session = null;
+    this.room = null;
+    this.drop();
+    if (this.retry !== null) this.timers.clear(this.retry);
+    this.retry = null;
+    this.connected = false;
+  }
+
+  private connect(): void {
+    const room = this.room!;
+    const ws = this.options.socket(room.url);
+    ws.binaryType = 'arraybuffer';
+    const now = this.timers.now();
+    const link: Link = {
+      ws,
+      open: false,
+      queue: [],
+      frames: { level: RELAY_PACE_FRAMES.capacity, at: now },
+      bytes: { level: RELAY_PACE_BYTES.capacity, at: now },
+      timer: null,
+    };
+    this.link = link;
+    link.timer = this.timers.set(() => {
+      link.timer = null;
+      this.lost(link, null);
+    }, RELAY_CONNECT_TIMEOUT_MS);
+    ws.onopen = () => {
+      if (this.link !== link) return;
+      this.timers.clear(link.timer);
+      link.timer = null;
+      link.open = true;
+    };
+    ws.onmessage = (event) => {
+      if (this.link === link) this.receive(event.data);
+    };
+    ws.onclose = (event) => {
+      if (this.link === link) this.lost(link, event.code);
+    };
+    ws.onerror = () => undefined;
+  }
+
+  /** Takes the socket's handlers off and closes it, without waiting for its close event. */
+  private drop(): void {
+    const link = this.link;
+    if (link === null) return;
+    this.link = null;
+    if (link.timer !== null) this.timers.clear(link.timer);
+    link.timer = null;
+    link.queue.length = 0;
+    const ws = link.ws;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onclose = null;
+    ws.onerror = null;
+    try {
+      ws.close(NORMAL_CLOSE);
+    } catch {
+      // Closed already.
+    }
+  }
+
+  /** The socket closed (`code`) or never opened (`null`): end the room on a refusal, else try again. */
+  private lost(link: Link, code: number | null): void {
+    if (this.link !== link) return;
+    this.drop();
+    if (this.connected) {
+      this.connected = false;
+      this.options.emit('link', { connected: false, peer: false });
+    }
+    const end = code === null ? null : endOf(code);
+    if (end !== null) {
+      const shown = this.session !== null && this.session.phase !== 'hello';
+      const id = this.session === null ? 0 : this.session.id;
+      this.session = null;
+      this.room = null;
+      if (shown) this.options.emit('left', { session: id });
+      this.options.emit('ended', { why: end });
+      return;
+    }
+    const wait = code === RELAY_CLOSE.tooMany ? RELAY_TOO_MANY_RETRY_MS : RELAY_RETRY_MS[Math.min(this.attempt, RELAY_RETRY_MS.length - 1)]!;
+    this.attempt++;
+    this.retry = this.timers.set(() => {
+      this.retry = null;
+      if (this.room !== null) this.connect();
+    }, wait);
+  }
+
+  private receive(data: unknown): void {
+    if (typeof data === 'string') {
+      const notice = relayNoticeSchema.safeParse(parseJson(data));
+      if (!notice.success) return;
+      this.attempt = 0;
+      this.connected = true;
+      this.options.emit('link', { connected: true, peer: notice.data.peer });
+      return;
+    }
+    if (!(data instanceof ArrayBuffer)) return;
+    const frame = new Uint8Array(data);
+    const type = relayFrameType(frame);
+    if (type === 'open') this.accept(frame);
+    else if (type === 'sealed') this.sealed(frame);
+  }
+
+  /** A phone's open: a new session, replacing the one before it. */
+  private accept(frame: Uint8Array): void {
+    const room = this.room!;
+    const hello = utf8(JSON.stringify({ k: 'hello', v: RELAY_BODY_VERSION, lang: room.lang }));
+    const accepted = acceptRelaySession(room.keys, frame, hello);
+    if (accepted === null) return;
+    this.leave();
+    this.session = { id: ++this.sessions, tv: accepted.session, phase: 'hello', hello: 0, pending: [], page: null };
+    this.send(accepted.frame);
+  }
+
+  private sealed(frame: Uint8Array): void {
+    const session = this.session;
+    if (session === null) return;
+    const bytes = session.tv.open(frame);
+    if (bytes === null) return;
+    let text = '';
+    try {
+      text = this.decoder.decode(bytes);
+    } catch {
+      // Not UTF-8: as unreadable as any other text.
+    }
+    const body = readPhoneBody(text);
+    if (session.phase === 'hello') {
+      this.first(session, body, text);
+      return;
+    }
+    if (body === null) {
+      const n = relayRequestNumber(text);
+      if (n !== null) this.ack(session, n, 'bad');
+      return;
+    }
+    if (body.k === 'bye') {
+      this.leave();
+      return;
+    }
+    if (session.phase === 'asked' || body.k === 'hello') {
+      this.ack(session, body.n, 'refused');
+      return;
+    }
+    if (session.pending.indexOf(body.n) >= 0) return;
+    const paged = body.k === 'search' || body.k === 'lineup';
+    if ((paged && session.page !== null) || session.pending.length >= RELAY_PENDING_MAX) {
+      this.ack(session, body.n, 'busy');
+      return;
+    }
+    session.pending.push(body.n);
+    if (paged) session.page = body.n;
+    this.options.emit('request', { session: session.id, body });
+  }
+
+  /** The session's first sealed frame: the hello revealing what its open committed to, or the session ends. */
+  private first(session: Session, body: RelayPhoneBody | null, text: string): void {
+    if (body !== null && body.k === 'hello') {
+      const reveal = fromBase64Url(body.np);
+      const sas = reveal === null ? null : session.tv.confirm(reveal);
+      if (sas !== null) {
+        session.phase = 'asked';
+        session.hello = body.n;
+        this.options.emit('hello', { session: session.id, sas, lang: body.lang });
+        return;
+      }
+    }
+    const n = body === null ? relayRequestNumber(text) : body.k === 'bye' ? null : body.n;
+    if (n !== null) this.ack(session, n, 'refused');
+    this.session = null;
+  }
+
+  /** Ends the current session; the app hears of it when it saw its hello. */
+  private leave(): void {
+    const session = this.session;
+    if (session === null) return;
+    this.session = null;
+    if (session.phase !== 'hello') this.options.emit('left', { session: session.id });
+  }
+
+  private ack(session: Session, re: number, why?: RelayAckReason): void {
+    this.seal(session, why === undefined ? { k: 'ack', re } : { k: 'ack', re, why });
+  }
+
+  private seal(session: Session, body: RelayTvBody): void {
+    this.send(session.tv.seal(utf8(JSON.stringify(body))));
+  }
+
+  /** Queues a frame on an open socket (dropped otherwise) and sends what the buckets allow. */
+  private send(frame: Uint8Array): void {
+    const link = this.link;
+    if (link === null || !link.open) return;
+    link.queue.push(frame);
+    if (link.timer === null) this.pump(link);
+  }
+
+  private pump(link: Link): void {
+    while (link.queue.length > 0) {
+      const frame = link.queue[0]!;
+      const now = this.timers.now();
+      refill(link.frames, RELAY_PACE_FRAMES, now);
+      refill(link.bytes, RELAY_PACE_BYTES, now);
+      const wait = Math.max(waitFor(link.frames, RELAY_PACE_FRAMES, 1), waitFor(link.bytes, RELAY_PACE_BYTES, frame.length));
+      if (wait > 0) {
+        link.timer = this.timers.set(() => {
+          link.timer = null;
+          if (this.link === link) this.pump(link);
+        }, Math.ceil(wait));
+        return;
+      }
+      link.frames.level -= 1;
+      link.bytes.level -= frame.length;
+      link.queue.shift();
+      link.ws.send(frame);
+    }
+  }
+
+  /** The answer's status and text within `PAIR_TIMEOUT_MS`, at most `RELAY_ANSWER_MAX_BYTES`. */
+  private post(url: string): Promise<Answer> {
+    return new Promise<Answer>((resolve) => {
+      let settled = false;
+      let response: ByteResponse | null = null;
+      const timer = this.timers.set(() => {
+        if (settled) return;
+        settled = true;
+        if (response !== null) response.cancel();
+        resolve({ failure: 'timeout' });
+      }, PAIR_TIMEOUT_MS);
+      void this.read(url, (r) => {
+        response = r;
+        if (settled) r.cancel();
+      }).then((answer) => {
+        if (settled) return;
+        settled = true;
+        this.timers.clear(timer);
+        resolve(answer);
+      });
+    });
+  }
+
+  private async read(url: string, opened: (response: ByteResponse) => void): Promise<Answer> {
+    let response: ByteResponse;
+    try {
+      response = await this.options.transport.get(url, { method: 'POST', headers: {} });
+    } catch {
+      return { failure: 'network' };
+    }
+    opened(response);
+    let bytes = 0;
+    let tooLarge = false;
+    const text = decodeUtf8(
+      tapBytes(response, (chunk) => {
+        bytes += chunk.length;
+        if (bytes > RELAY_ANSWER_MAX_BYTES) {
+          tooLarge = true;
+          throw new Error('The relay answer is too large');
+        }
+      }),
+    );
+    let out = '';
+    try {
+      for (;;) {
+        const piece = await text.read();
+        if (piece === null) return { failure: null, status: response.status, retryAfter: response.header('retry-after'), text: out };
+        out += piece;
+      }
+    } catch {
+      text.cancel();
+      return { failure: tooLarge ? 'too-large' : 'network' };
+    }
+  }
+}
+
+/** The companion worker's RPC methods (step 77c2): one `RelayService` for the worker's life. */
+export function relayHandlers(options: RelayServiceOptions) {
+  const service = new RelayService(options);
+  return {
+    open: (req: { base: string; lang: string }): Promise<RelayOpenResult> => service.open(req.base, req.lang),
+    take: (req: { session: number }): boolean => service.take(req.session),
+    refuse: (req: { session: number }): boolean => service.refuse(req.session),
+    answer: (req: { body: RelayAnswer }): boolean => service.answer(req.body),
+    field: (req: RelayField): boolean => service.field(req),
+    close: (): void => service.close(),
+  };
+}

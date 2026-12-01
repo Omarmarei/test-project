@@ -261,6 +261,20 @@ export { CONFIG_KEY, CONFIG_MAX_BYTES, CONFIG_REFRESH_MS, CONFIG_RETRY_MS, CONFI
 // The pairing client (RELAY step 31c1): the pair worker's service.
 export type { PairCode, PairFailure, PairFileFailure, PairFileResult, PairOpenResult, PairPollResult, PairServiceOptions, PairStatusResult } from './pair-service';
 export { PAIR_ANSWER_MAX_BYTES, PAIR_POLL_MS, PAIR_RETRY_MS, PAIR_TIMEOUT_MS, PairService, pairHandlers, readPayload, retryAfterMs } from './pair-service';
+// The TV's relay client (RELAY step 77c1, ADR-017): the companion worker's service.
+export type { RelayAnswer, RelayEmit, RelayEndReason, RelayEvents, RelayFailure, RelayField, RelayOpenResult, RelayRequest, RelayServiceOptions, RelaySocket, RelayTimers } from './relay-service';
+export {
+  REAL_RELAY_TIMERS,
+  RELAY_ANSWER_MAX_BYTES,
+  RELAY_CONNECT_TIMEOUT_MS,
+  RELAY_PACE_BYTES,
+  RELAY_PACE_FRAMES,
+  RELAY_PENDING_MAX,
+  RELAY_RETRY_MS,
+  RELAY_TOO_MANY_RETRY_MS,
+  RelayService,
+  relayHandlers,
+} from './relay-service';
 // The phone's M3U file (RELAY step 31d2a): opened in the pair worker, read by the ingest worker.
 export type { FileFrameHandlers, FileSecret } from './file-frames';
 export { FileError, openFileFrames, serveFileFrames } from './file-frames';
