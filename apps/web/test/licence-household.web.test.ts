@@ -562,6 +562,10 @@ describe('a seat’s removal', () => {
     // The removed TV's next check: no seat, no licence.
     expect(tokenDoc(await check(two, locked()))).toMatchObject({ state: 'trial', seats: 0 });
     expect(tokenDoc(await check(one, locked()))).toMatchObject({ state: 'licensed', seats: 1 });
+    // Step 73c: once its own trial is over, its next check locks it; the household's TV stays licensed.
+    clock = T0 + 43 * DAY;
+    expect(tokenDoc(await check(two, locked()))).toMatchObject({ state: 'locked', seats: 0 });
+    expect(tokenDoc(await check(one, locked()))).toMatchObject({ state: 'licensed', seats: 1 });
   });
 
   it('may be made by a TV with the code and no seat: a dead TV’s seat, when all five are taken', async () => {

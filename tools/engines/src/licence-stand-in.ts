@@ -33,6 +33,12 @@
  *   came, `self` for the asking TV;
  * - `seat()` adds a TV the test sealed itself (another TV of the household);
  * - a check from a seated TV counts its household's seats, unless `next` names them.
+ *
+ * **A household's licence** (step 73c, as the server's `tokenFor`): `licensed()` gives a household
+ * one (a purchase's or a voucher's; `null` takes it away, as a refund). A token answer (`next`,
+ * `household`, `join`) for a TV seated there is then `licensed` with it; a TV with no seat (one
+ * removed too) gets the answer as it is. No answer yet and a status stay as they are (the server
+ * down).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
@@ -119,10 +125,15 @@ export interface StandInSeat {
   seenAt: number;
 }
 
-/** A household as the stand-in keeps it: its `auth`'s hash and its seats in the order they came. */
+/** A household's licence (step 73c). */
+export type StandInLicence = { readonly kind: 'pass'; readonly until: number } | { readonly kind: 'lifetime' };
+
+/** A household as the stand-in keeps it: its `auth`'s hash, its seats in the order they came, and its licence. */
 export interface StandInHousehold {
   readonly authHash: string;
   readonly seats: StandInSeat[];
+  /** What its seated TVs are licensed by (step 73c; `null`: nothing). */
+  licence: StandInLicence | null;
 }
 
 const FOUR_FIELDS = 'auth,householdId,secret,tvId';
@@ -174,10 +185,17 @@ export class LicenceStandIn {
     return seat;
   }
 
+  /** Gives the household `householdId` a licence, or takes it away (`null`, as a refund): its seated TVs' answers say it (step 73c). */
+  licensed(householdId: string, licence: StandInLicence | null): void {
+    const household = this.households.get(householdId);
+    if (household === undefined) throw new Error('the stand-in has no such household');
+    household.licence = licence;
+  }
+
   private householdOf(householdId: string, auth: string): StandInHousehold {
     let household = this.households.get(householdId);
     if (household === undefined) {
-      household = { authHash: tokenHash(auth)!, seats: [] };
+      household = { authHash: tokenHash(auth)!, seats: [], licence: null };
       this.households.set(householdId, household);
     }
     return household;
@@ -218,7 +236,7 @@ export class LicenceStandIn {
     this.householdOf(householdId, auth);
     const seated = this.seatIn(householdId, tvId, label);
     if (seated !== 'seated') return [409, '{"error":"conflict"}'];
-    return this.token(tvId, next.seats === undefined ? { ...next, seats: this.households.get(householdId)!.seats.length } : next);
+    return this.token(tvId, this.forTv(tvId, next));
   }
 
   private joinOne(parsed: unknown): [number, string] {
@@ -234,7 +252,7 @@ export class LicenceStandIn {
     if (next === null) return [503, '{"error":"unavailable"}'];
     const seated = this.seatIn(householdId, tvId, label);
     if (seated !== 'seated') return [409, '{"error":"conflict"}'];
-    return this.token(tvId, next.seats === undefined ? { ...next, seats: household.seats.length } : next);
+    return this.token(tvId, this.forTv(tvId, next));
   }
 
   /** The seat list, or a removal then the list. */
@@ -260,11 +278,21 @@ export class LicenceStandIn {
     const request = licenceCheckRequestSchema.safeParse(parsed);
     if (!request.success || keysOf(parsed) !== 'appVersion,platform,secret,tvId') return [400, '{"error":"invalid"}'];
     this.tvs.add(request.data.tvId);
-    // A seated TV's token counts its household's seats unless the answer names them (as the server's).
-    const next = this.next;
-    const mine = next !== null && !('status' in next) && next.seats === undefined ? this.seatOf(request.data.tvId) : null;
-    if (mine !== null) return this.token(request.data.tvId, { ...next!, seats: this.households.get(mine.householdId)!.seats.length } as LicenceStandInNext);
-    return this.token(request.data.tvId, next);
+    return this.token(request.data.tvId, this.forTv(request.data.tvId, this.next));
+  }
+
+  /**
+   * `next` for the TV `tvId` as the server answers it: seated in a household with a licence,
+   * `licensed` with it (step 73c); a seated TV's token counts its household's seats unless the
+   * answer names them. No answer and a status stay.
+   */
+  private forTv(tvId: string, next: LicenceStandInNext | null): LicenceStandInNext | null {
+    if (next === null || 'status' in next) return next;
+    const mine = this.seatOf(tvId);
+    if (mine === null) return next;
+    const household = this.households.get(mine.householdId)!;
+    const seats = next.seats ?? household.seats.length;
+    return household.licence === null ? { ...next, seats } : ({ ...next, state: 'licensed', licence: household.licence, seats } as LicenceStandInNext);
   }
 
   /** `next`'s answer for the TV `tvId`: a token signed with the dev licence key, a status, or 503. */

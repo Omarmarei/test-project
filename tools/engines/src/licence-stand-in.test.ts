@@ -171,6 +171,65 @@ describe('LicenceStandIn', () => {
     expect((await standIn.answer('POST', LICENCE_SEAT_PATH, listBody(second))).status).toBe(400);
   });
 
+  it('answers a household’s licence to its seated TVs (step 73c, as the server’s tokenFor); a TV with no seat gets `next`', async () => {
+    const standIn = new LicenceStandIn(() => NOW);
+    const home = toBase64Url(new Uint8Array(32).fill(3));
+    const auth = toBase64Url(new Uint8Array(32).fill(4));
+    const second = toBase64Url(new Uint8Array(32).fill(8));
+    const label = { nonce: toBase64Url(new Uint8Array(24).fill(1)), ct: toBase64Url(new Uint8Array(20).fill(1)) };
+    const seatBody = (tvId: string) => new TextEncoder().encode(JSON.stringify({ tvId, secret: SECRET, platform: 'browser', appVersion: '1.1.0', householdId: home, auth, label }));
+    const check = (tvId: string) => standIn.answer('POST', LICENCE_CHECK_PATH, body({ tvId }));
+    const doc = (answer: { body: unknown }) => JSON.parse((JSON.parse(String(answer.body)) as { doc: string }).doc) as Record<string, unknown>;
+    const lifetime = { kind: 'lifetime' } as const;
+
+    standIn.household = { state: 'trial', trialEnds: NOW + DAY };
+    expect((await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, seatBody(TV_ID))).status).toBe(200);
+    standIn.next = { state: 'locked' };
+    // No licence yet: `next` for every TV, the seats counted for a seated one.
+    expect(doc(await check(TV_ID))).toMatchObject({ state: 'locked', seats: 1 });
+    expect(standIn.households.get(home)?.licence ?? null).toBeNull();
+
+    standIn.licensed(home, lifetime);
+    // The seated TV: `licensed` with the household's licence, the seats counted, signed as any answer.
+    expect(doc(await check(TV_ID))).toEqual({ v: 1, tvIdHash: tokenHash(TV_ID), state: 'licensed', licence: lifetime, seats: 1, serverNow: NOW, expiresAt: NOW + 7 * DAY });
+    // A TV with no seat: `next`, no seats.
+    expect(doc(await check(second))).toEqual({ v: 1, tvIdHash: tokenHash(second), state: 'locked', seats: 0, serverNow: NOW, expiresAt: NOW + 7 * DAY });
+    // Its join: the household's licence over `join`'s state, two seats.
+    standIn.join = { state: 'trial', trialEnds: NOW + DAY };
+    const joined = await standIn.answer('POST', LICENCE_SEAT_PATH, seatBody(second));
+    expect([joined.status, doc(joined)]).toEqual([200, { v: 1, tvIdHash: tokenHash(second), state: 'licensed', licence: lifetime, seats: 2, serverNow: NOW, expiresAt: NOW + 7 * DAY }]);
+    // A create (the same TV again, its label renewed) too.
+    expect(doc(await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, seatBody(TV_ID)))).toMatchObject({ state: 'licensed', licence: lifetime, seats: 2 });
+    // The answer's named seats, hold and time stay.
+    standIn.next = { state: 'exempt', seats: 4, holdMs: 1000, at: NOW - DAY };
+    expect(doc(await check(second))).toEqual({ v: 1, tvIdHash: tokenHash(second), state: 'licensed', licence: lifetime, seats: 4, serverNow: NOW - DAY, expiresAt: NOW - DAY + 1000 });
+    // A pass.
+    const pass = { kind: 'pass', until: NOW + 30 * DAY } as const;
+    standIn.licensed(home, pass);
+    standIn.next = { state: 'trial', trialEnds: NOW + DAY };
+    expect(doc(await check(TV_ID))).toMatchObject({ state: 'licensed', licence: pass, seats: 2 });
+    // The server down stays down: no answer yet, or a status.
+    standIn.next = null;
+    expect((await check(TV_ID)).status).toBe(503);
+    standIn.next = { status: 500 };
+    expect((await check(TV_ID)).status).toBe(500);
+    standIn.join = { status: 502 };
+    expect((await standIn.answer('POST', LICENCE_SEAT_PATH, seatBody(second))).status).toBe(502);
+
+    // The second TV removed: its own answer again, at its next check; the first keeps the licence.
+    standIn.next = { state: 'locked' };
+    const seat = standIn.households.get(home)!.seats.find((one) => one.tvId === second)!.seat;
+    const listBody = new TextEncoder().encode(JSON.stringify({ tvId: TV_ID, secret: SECRET, householdId: home, auth, seat }));
+    expect((await standIn.answer('POST', LICENCE_SEAT_REMOVE_PATH, listBody)).status).toBe(200);
+    expect(doc(await check(second))).toMatchObject({ state: 'locked', seats: 0 });
+    expect(doc(await check(TV_ID))).toMatchObject({ state: 'licensed', licence: pass, seats: 1 });
+    // No licence any more (a refund): `next` again.
+    standIn.licensed(home, null);
+    expect(doc(await check(TV_ID))).toMatchObject({ state: 'locked', seats: 1 });
+    // Only a household it keeps.
+    expect(() => standIn.licensed(toBase64Url(new Uint8Array(32).fill(13)), lifetime)).toThrow(/no such household/);
+  });
+
   it('answers the TV’s preflight', async () => {
     const answer = await new LicenceStandIn(() => NOW).answer('OPTIONS', LICENCE_CHECK_PATH, new Uint8Array());
     expect(answer.status).toBe(204);
