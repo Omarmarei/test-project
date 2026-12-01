@@ -29,7 +29,7 @@ export default defineConfig({
   },
   projects: [
     // pairing-api.spec.ts, no-plaintext.spec.ts, backup-api.spec.ts, backup-logins.spec.ts and licence-voucher-api.spec.ts need `next start` and its database: `pnpm e2e:web` runs them (RELAY steps 31c3, 31e, 32d1, 32d4b, 72d).
-    { name: 'chromium', testIgnore: /(throttled|lab-scale|lab-media|playback-media|player-media|prayer-media|pairing-api|no-plaintext|backup-api|backup-logins|licence-voucher-api|licence-household-api|licence-seats-api|licence-link-api|licence-add-tv-api)\.spec\.ts$/ },
+    { name: 'chromium', testIgnore: /(throttled|lab-scale|lab-media|playback-media|player-media|prayer-media|pairing-api|no-plaintext|backup-api|backup-logins|licence-voucher-api|licence-household-api|licence-seats-api|licence-link-api|licence-add-tv-api|licence-two-tvs-api)\.spec\.ts$/ },
     // The CPU-throttled timings (RELAY steps 14b and 23d) run after every other test, one test
     // at a time (one worker: the live list's file and the grid's never overlap), so no other
     // browser competes for the CPU while they measure. Their trace keeps the actions, the console
