@@ -1,3 +1,4 @@
+import type { LicenceSeatsResult } from '@lablo/data/client';
 import type { DeviceInfo } from '@lablo/platform-api';
 import type { AppI18n } from '../../i18n';
 import type { LicenceView } from '../licence-schedule';
@@ -16,6 +17,11 @@ import type { LicenceView } from '../licence-schedule';
  *   code needs a source's login typed again).
  * - **The code screen** (`LICENCE_CODE_SCREEN`): the code in groups of four, what it is for, and
  *   "Done". The code comes from the licence worker for each showing; it never sits in main.
+ * - **Step 73b1:** "Type a Lablo code" (`join`: seats.ts's screen) with no seat, or with a seat and
+ *   no code kept; "Add this TV" (`add`) with no seat and a code kept (a restore's, a failed
+ *   create's, or this TV removed): 73a's create with the kept code, which the server takes as a
+ *   join, then the code screen after the parental PIN when one is set (the code was kept before:
+ *   only a new code shows at once); "Your TVs" (`tvs`) with a seat and a code kept.
  */
 
 /** The code screen's id. */
@@ -24,11 +30,14 @@ export const LICENCE_CODE_SCREEN = 'licence-code';
 /** A label's characters at most (the server keeps 160 bytes of UTF-8: 40 characters at 4 bytes each). */
 export const HOUSEHOLD_LABEL_MAX = 40;
 
-/** The page's household button: make the code, or show it. */
-export type HouseholdAction = 'make' | 'show';
+/** The page's household buttons: make the code, add this TV with the kept one, type one, show it, the TVs. */
+export type HouseholdAction = 'make' | 'add' | 'join' | 'show' | 'tvs';
 
-/** "Make a Lablo code"'s state: none since the page opened, making, or why it didn't work. */
-export type HouseholdMaking = 'idle' | 'making' | 'failed' | 'conflict';
+/**
+ * "Make a Lablo code"'s (and "Add this TV"'s) state: none since the page opened, making, why it
+ * didn't work, or `joined` (step 73b1: this TV is on a code now, by "Add this TV" or a typed code).
+ */
+export type HouseholdMaking = 'idle' | 'making' | 'failed' | 'conflict' | 'joined';
 
 /** What licence.js needs from main for the household. */
 export interface HouseholdHost {
@@ -40,17 +49,22 @@ export interface HouseholdHost {
   hasPin(): Promise<boolean>;
   /** The PIN pad (main's parental control): `done` after the right PIN; closed without it, nothing. */
   ask(done: () => void): void;
+  /** The household's TVs (step 73b1): the kept code's household, or `code`'s (typed). */
+  seats(code: string | null): Promise<LicenceSeatsResult>;
+  /** Frees `seat` and answers the TVs left (step 73b1). */
+  remove(seat: string, code: string | null): Promise<LicenceSeatsResult>;
 }
 
 /**
- * The household's button for `view`: `make` with no seat (a code kept or not: a create that
- * failed, or a code a restore brought, seats the TV with that code), `show` with a seat and a code
- * kept, none with a seat and no code kept (its code is on the other TVs; 73b types it).
+ * The household's buttons for `view`: with no seat, `make` (no code kept) or `add` (a code kept:
+ * a create that failed, a restored code, or this TV removed, seats the TV with that code), then
+ * `join`; with a seat and a code kept, `show` and `tvs`; with a seat and no code kept (its code is
+ * on the other TVs), `join`.
  */
-export function householdAction(view: LicenceView | null): HouseholdAction | null {
-  if (view === null) return null;
-  if (view.seats === 0) return 'make';
-  return view.household ? 'show' : null;
+export function householdActions(view: LicenceView | null): HouseholdAction[] {
+  if (view === null) return [];
+  if (view.seats === 0) return [view.household ? 'add' : 'make', 'join'];
+  return view.household ? ['show', 'tvs'] : ['join'];
 }
 
 /** This TV's label in the household: its brand and model, at most `HOUSEHOLD_LABEL_MAX` characters. */
@@ -68,12 +82,15 @@ export interface HouseholdLine {
   readonly tone: 'info' | 'warn' | null;
 }
 
-export function householdLine(i18n: AppI18n, view: LicenceView | null, making: HouseholdMaking): HouseholdLine | null {
+/** `adding`: the making is "Add this TV"'s (step 73b1), worded as an add. */
+export function householdLine(i18n: AppI18n, view: LicenceView | null, making: HouseholdMaking, adding = false): HouseholdLine | null {
   const { t } = i18n;
-  if (making === 'making') return { text: t('licence.making'), tone: 'info' };
-  if (making === 'failed') return { text: t('licence.makeFailed'), tone: 'warn' };
+  if (making === 'making') return { text: t(adding ? 'licence.adding' : 'licence.making'), tone: 'info' };
+  if (making === 'failed') return { text: t(adding ? 'licence.addFailed' : 'licence.makeFailed'), tone: 'warn' };
   if (making === 'conflict') return { text: t('licence.makeConflict'), tone: 'warn' };
-  const action = householdAction(view);
-  if (action === 'make') return { text: t('licence.about'), tone: null };
-  return view !== null && action === null ? { text: t('licence.codeElsewhere'), tone: null } : null;
+  if (view === null) return null;
+  // Only while the TV has a seat: one removed since (Your TVs) reads as below.
+  if (making === 'joined' && view.seats > 0) return { text: t('licence.joined'), tone: 'info' };
+  if (view.seats === 0) return { text: t(view.household ? 'licence.codeKept' : 'licence.about'), tone: null };
+  return view.household ? null : { text: t('licence.codeElsewhere'), tone: null };
 }

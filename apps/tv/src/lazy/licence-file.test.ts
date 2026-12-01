@@ -9,6 +9,7 @@ import type { LicenceFile, LicenceFileOptions } from '../licence/screens/licence
 import { LICENCE_CODE_SCREEN } from '../licence/screens/household';
 import { LICENCE_SCREEN } from '../licence/screens/licence-page';
 import { LICENCE_EXIT_SCREEN } from '../licence/screens/lock-card';
+import { LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN } from '../licence/screens/seats';
 import { LICENCE_LOADING, createLicenceFileHost } from './licence-file';
 
 function setup(load?: (options: LicenceFileOptions) => Promise<LicenceFile>) {
@@ -22,7 +23,9 @@ function setup(load?: (options: LicenceFileOptions) => Promise<LicenceFile>) {
   const licence = { view: signal<LicenceView | null>(null), locked: signal<LicenceLockReason | null>('over'), checkNow: () => Promise.resolve(null) };
   const settings = (): void => undefined;
   const leave = (): void => undefined;
-  const base = { nav, licence, settings, rootBack: 'exit-dialog' as const, leave };
+  // The typed Lablo code's keys and keyboard (step 73b1): handed to licence.js as they are.
+  const platform = { textKey: () => null, onSoftKeyboard: () => () => undefined } as unknown as LicenceFileOptions['platform'];
+  const base = { nav, licence, settings, rootBack: 'exit-dialog' as const, leave, platform };
   return { nav, licence, base, host: createLicenceFileHost(load === undefined ? base : { ...base, load }) };
 }
 
@@ -76,6 +79,6 @@ describe('createLicenceFileHost', () => {
     const { nav, host } = setup();
     host.open();
     await expect.poll(() => nav.top.id).toBe(LICENCE_SCREEN);
-    expect(host.file.loaded.value?.screens).toEqual([LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN]);
+    expect(host.file.loaded.value?.screens).toEqual([LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN]);
   });
 });

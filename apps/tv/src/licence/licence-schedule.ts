@@ -30,6 +30,7 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  * - **A create** (step 73a): `checkNow({label})` makes the next run a create (the request's
  *   `household`): the household made and this TV seated, in place of the check. It waits for the
  *   run in progress, as any run; its answer sets `view` (the seats, and that a code is kept).
+ *   `checkNow({label, code})` (step 73b1) makes it a join of the typed code's household.
  * - **The TV's clock set** (step 72d): at the 5-minute tick and when the app shows, the TV's clock
  *   is compared with the running time (`performance.now`). A move of more than `LICENCE_JUMP_MS`
  *   either way since the last look (a clock set back or ahead, a sleep) runs the licence again:
@@ -158,9 +159,11 @@ export function runningClock(storage: CountStorage | null, perfNow: () => number
 /** The run's request but the policy, the count and a create: the build's, and the device ID after "Allow". */
 export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'household'>;
 
-/** A create (step 73a): this TV's label in the household. */
+/** A create (step 73a): this TV's label in the household; with a typed `code`, a join (step 73b1). */
 export interface LicenceCreate {
   readonly label: string;
+  /** A Lablo code exactly as a TV makes it (`readBackupCode` reads the typed text). */
+  readonly code?: string;
 }
 
 export interface LicenceScheduleOptions {
@@ -326,7 +329,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
         policy: policy === undefined ? null : policy,
         counted: running.counted(),
       };
-      if (household !== null) request.household = { label: household.label };
+      if (household !== null) request.household = household.code === undefined ? { label: household.label } : { label: household.label, code: household.code };
       running.keep();
       const result = await engine.checkLicence(request, apply);
       apply(result);

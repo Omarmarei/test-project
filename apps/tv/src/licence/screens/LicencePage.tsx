@@ -12,14 +12,17 @@ import './licence.css';
 /**
  * Settings › "Licence" as drawn (RELAY step 72b): the title, the state's heading and its line,
  * the TVs on the licence (when it has any), the household's line (step 73a), the check's line,
- * then "Check now", the Lablo code's button and "Close".
+ * then "Check now", the Lablo code's buttons (73a, 73b1) and "Close".
  */
 
 /** Each button's words, test id and look. */
 const BUTTONS: Readonly<Record<LicenceAction, readonly [MessageKey, string, 'primary' | undefined]>> = {
   check: ['licence.check', 'licence-check', 'primary'],
   make: ['licence.make', 'licence-make', undefined],
+  add: ['licence.add', 'licence-add', undefined],
+  join: ['licence.join', 'licence-join', undefined],
   show: ['licence.show', 'licence-show', undefined],
+  tvs: ['licence.tvs', 'licence-tvs', undefined],
   close: ['action.close', 'licence-close', undefined],
 };
 
@@ -70,6 +73,7 @@ export function LicencePageView({
   button,
   household = false,
   making = 'idle',
+  adding = false,
 }: {
   i18n: AppI18n;
   view: LicenceView | null;
@@ -78,11 +82,12 @@ export function LicencePageView({
   button: (index: number) => ItemBinding;
   household?: boolean;
   making?: HouseholdMaking;
+  adding?: boolean;
 }) {
   const { t } = i18n;
   const text = licenceText(i18n, view, clock);
   const line = checkLine(i18n, check);
-  const home = household ? householdLine(i18n, view, making) : null;
+  const home = household ? householdLine(i18n, view, making, adding) : null;
   const actions = licenceActions(view, household);
   return (
     <div class="licence__page" data-testid="licence" data-state={view === null ? 'unknown' : view.state} data-reason={view === null || view.reason === null ? '' : view.reason} data-check={check}>
@@ -148,7 +153,7 @@ export function LicenceScreen({ page, i18n, binding, focus }: { page: LicencePag
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <LicencePageView i18n={i18n} view={page.view.value} check={page.check.value} clock={Date.now()} button={(i) => buttons.item(i)} household={page.household} making={page.making.value} />
+      <LicencePageView i18n={i18n} view={page.view.value} check={page.check.value} clock={Date.now()} button={(i) => buttons.item(i)} household={page.household} making={page.making.value} adding={page.adding.value} />
     </main>
   );
 }

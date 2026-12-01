@@ -1,0 +1,470 @@
+import type { VNode } from 'preact';
+import { signal } from '@preact/signals';
+import type { LicenceResult, LicenceSeat, LicenceSeatsResult } from '@lablo/data/client';
+import type { ItemBinding } from '@lablo/ui';
+import { createNavigator } from '@lablo/ui';
+import { describe, expect, it, vi } from 'vitest';
+import { appI18n } from '../../i18n';
+import type { LicenceCreate, LicenceView } from '../licence-schedule';
+import type { HouseholdHost } from './household';
+import { LICENCE_SCREEN, createLicencePage } from './licence-page';
+import { JOIN_FIELD, LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN, joinActions, joinNotice, tvsActions } from './seats';
+import { JoinScreenView, TvsScreenView, joinProblemText, seatName } from './SeatsScreens';
+
+// RELAY step 73b1: "Type a Lablo code" and Your TVs, licence.js's screens over the Licence page.
+
+const T0 = Date.UTC(2027, 0, 12, 9, 0, 0);
+const DAY = 86_400_000;
+const en = appI18n('en-US', { isolate: false });
+const ar = appI18n('ar-SA', { isolate: false });
+const CODE = '7ABCDEFGHJKMNPQRSTVWXYZ012';
+const TYPED = '7abc defg-hjkm npqr stvw xyz0 12';
+/** An Arabic letter (U+0600 to U+06FF). */
+const ARABIC = new RegExp('[' + String.fromCharCode(0x600) + '-' + String.fromCharCode(0x6ff) + ']');
+const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: () => undefined } as unknown as ItemBinding;
+const editing = { editing: false, onEditStart: () => undefined, onEditEnd: () => undefined } as never;
+
+type Props = Record<string, unknown> & { children?: unknown };
+function walk(node: unknown, out: VNode[] = []): VNode[] {
+  if (Array.isArray(node)) {
+    for (const child of node) walk(child, out);
+    return out;
+  }
+  if (node === null || typeof node !== 'object' || !('props' in node)) return out;
+  const v = node as VNode;
+  out.push(v);
+  walk((v.props as Props).children, out);
+  return out;
+}
+const propsOf = (v: unknown): Props => ((v as VNode | undefined)?.props ?? {}) as Props;
+const byTestId = (root: unknown, id: string): VNode[] => walk(root).filter((v) => propsOf(v)['data-testid'] === id || propsOf(v)['testId'] === id);
+const textOf = (node: unknown): string => {
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (node === null || typeof node !== 'object' || !('props' in node)) return '';
+  return textOf((node as VNode).props.children);
+};
+const buttonsOf = (tree: unknown) =>
+  walk(tree)
+    .filter((v) => typeof propsOf(v)['testId'] === 'string' && typeof propsOf(v)['label'] === 'string' && propsOf(v)['name'] === undefined && propsOf(v)['id'] === undefined)
+    .map((b) => [propsOf(b)['testId'], propsOf(b)['label']]);
+
+function view(fields: Partial<LicenceView> = {}): LicenceView {
+  return { state: 'trial', ends: T0 + 40 * DAY, reason: null, seats: 0, household: false, ahead: 0, ...fields };
+}
+const answer = (failure: LicenceResult['failure'], seats = 2): LicenceResult => ({ status: { state: 'trial', ends: null, reason: null, seats, now: T0, changesAt: null }, token: failure === null ? 'fresh' : 'none', failure, household: failure === null });
+
+const SELF: LicenceSeat = { seat: 'AQEBAQEBAQEBAQEBAQEBAQ', label: 'LG OLED55A1PVA', addedAt: T0 - 2 * DAY, seenAt: T0, self: true };
+const DEN: LicenceSeat = { seat: 'AgICAgICAgICAgICAgICAg', label: 'Samsung UA32T5300AUXEG', addedAt: T0 - DAY, seenAt: T0, self: false };
+const LOST: LicenceSeat = { seat: 'AwMDAwMDAwMDAwMDAwMDAw', label: null, addedAt: T0, seenAt: T0, self: false };
+
+/** A list zone's count on the top screen. */
+const countOf = (nav: { top: { zone(id: string): unknown } }, id: string): number => (nav.top.zone(id) as { count: number }).count;
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+
+interface Pending<T> {
+  readonly args: unknown[];
+  resolve(value: T): void;
+  reject(error: unknown): void;
+}
+
+function setup(initial: LicenceView | null = view()) {
+  const nav = createNavigator({
+    root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
+    rootBack: 'exit-dialog',
+    exit: () => undefined,
+    exitDialog: () => undefined,
+  });
+  nav.push({ id: 'settings', zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: 17, visible: 7 }] });
+  const shown = signal<LicenceView | null>(initial);
+  const asks: Array<Pending<LicenceResult | null> & { create: LicenceCreate | undefined }> = [];
+  const lists: Pending<LicenceSeatsResult>[] = [];
+  const removals: Pending<LicenceSeatsResult>[] = [];
+  const edits: string[] = [];
+  const pending = <T,>(list: Pending<T>[], args: unknown[]): Promise<T> => new Promise<T>((resolve, reject) => list.push({ args, resolve, reject }));
+  const host: HouseholdHost = {
+    code: () => Promise.resolve(CODE),
+    info: () => Promise.resolve({ platform: 'tizen', model: 'UA32T5300AUXEG' }),
+    hasPin: () => Promise.resolve(false),
+    ask: () => undefined,
+    seats: (code) => pending(lists, [code]),
+    remove: (seat, code) => pending(removals, [seat, code]),
+  };
+  const licence = {
+    view: shown,
+    checkNow: (create?: LicenceCreate) => new Promise<LicenceResult | null>((resolve, reject) => asks.push({ args: [create], create, resolve, reject })),
+  };
+  const page = createLicencePage({
+    nav,
+    licence,
+    household: host,
+    editor: {
+      open: (id: string) => {
+        edits.push(id);
+        return true;
+      },
+    },
+  });
+  const seats = page.seats!;
+  /** Focuses the page's button `id` and presses OK. */
+  const press = (id: string): void => {
+    const index = ['check', 'make', 'add', 'join', 'show', 'tvs', 'close'].filter((a) => a === 'check' || a === 'close' || walkActions().indexOf(a) !== -1).indexOf(id);
+    nav.top.focus('actions', index);
+    nav.handle('OK');
+  };
+  const walkActions = (): string[] => {
+    const v = shown.peek();
+    if (v === null) return [];
+    if (v.seats === 0) return [v.household ? 'add' : 'make', 'join'];
+    return v.household ? ['show', 'tvs'] : ['join'];
+  };
+  return { nav, shown, asks, lists, removals, edits, page, seats, press };
+}
+
+describe('the household’s screens: ids and buttons', () => {
+  it('keeps the screens’ ids and the field’s by value', () => {
+    expect([LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, JOIN_FIELD]).toEqual(['licence-join', 'licence-tvs', 'licence-remove', 'licence-join-code']);
+  });
+
+  it('offers "See the TVs" only for a full code, and "Try again" only after a failure', () => {
+    expect(joinActions(null)).toEqual(['join']);
+    for (const notice of ['unknown', 'elsewhere', 'failed'] as const) expect(joinActions(notice)).toEqual(['join']);
+    expect(joinActions('full')).toEqual(['join', 'see']);
+    expect(tvsActions('loading')).toEqual(['close']);
+    expect(tvsActions('ready')).toEqual(['close']);
+    expect(tvsActions('failed')).toEqual(['retry', 'close']);
+  });
+
+  it('reads a join’s answer: worked, no household, full (no seat) or elsewhere (a seat), any other failure', () => {
+    expect(joinNotice(answer(null), false)).toBeNull();
+    expect(joinNotice(answer('unknown'), false)).toBe('unknown');
+    expect(joinNotice(answer('conflict'), false)).toBe('full');
+    expect(joinNotice(answer('conflict'), true)).toBe('elsewhere');
+    for (const failure of ['network', 'timeout', 'status', 'rate', 'refused', 'too-large', 'bad-token', 'storage'] as const) expect(joinNotice(answer(failure), false)).toBe('failed');
+    expect(joinNotice(null, false)).toBe('failed');
+  });
+});
+
+describe('"Type a Lablo code"', () => {
+  it('opens from the page with an empty field; OK on the field opens the editor; the text drawn in upper case, in groups of four', () => {
+    const t = setup();
+    t.page.open();
+    t.press('join');
+    expect(t.nav.top.id).toBe(LICENCE_JOIN_SCREEN);
+    expect(t.seats.join.text.value).toBe('');
+    t.nav.top.focus('field', 0);
+    t.nav.handle('OK');
+    expect(t.edits).toEqual([JOIN_FIELD]);
+    t.seats.join.setText(TYPED);
+    expect(t.seats.join.text.value).toBe('7ABC DEFG HJKM NPQR STVW XYZ0 12');
+  });
+
+  it('checks the field first: nothing typed, too short, not a code; no run starts, the focus back on the field', async () => {
+    const t = setup();
+    t.page.open();
+    t.press('join');
+    const cases: [string, string][] = [
+      ['', 'required'],
+      ['7ABC DEFG', 'length'],
+      ['@@@@ @@@@ @@@@ @@@@ @@@@ @@@@ @@', 'invalid'],
+    ];
+    for (const [typed, problem] of cases) {
+      t.seats.join.setText(typed);
+      t.nav.top.focus('actions', 0);
+      t.nav.handle('OK');
+      expect(t.seats.join.problem.value, typed).toBe(problem);
+      expect(t.nav.top.active, typed).toBe('field');
+    }
+    await settle();
+    expect(t.asks).toHaveLength(0);
+  });
+
+  it('joins with the typed code and this TV’s label; "Close" while joining; it works: back to the page, whose line says so, and the field is emptied', async () => {
+    const t = setup();
+    t.page.open();
+    t.press('join');
+    t.seats.join.setText(TYPED);
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    expect(t.seats.join.phase.value).toBe('joining');
+    expect([countOf(t.nav, 'field'), countOf(t.nav, 'actions')]).toEqual([0, 1]);
+    await settle();
+    expect(t.asks.map((a) => a.create)).toEqual([{ label: 'Samsung UA32T5300AUXEG', code: CODE }]);
+    t.asks[0]!.resolve(answer(null));
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.making.value).toBe('joined');
+    expect([t.seats.join.text.value, t.seats.join.phase.value]).toEqual(['', 'typing']);
+  });
+
+  it('Back or "Close" while joining leaves; the run goes on, and the page’s line says when it worked', async () => {
+    const t = setup();
+    t.page.open();
+    t.press('join');
+    t.seats.join.setText(CODE);
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    await settle();
+    // "Close" (the one button while joining).
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    t.asks[0]!.resolve(answer(null));
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.making.value).toBe('joined');
+    // Back too.
+    t.press('join');
+    t.seats.join.setText(CODE);
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    t.nav.handle('BACK');
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+  });
+
+  it('says why it didn’t work, the focus on the field (no household) or the button; a full code offers its TVs for the typed code', async () => {
+    const t = setup();
+    t.page.open();
+    t.press('join');
+    const run = async (failure: LicenceResult['failure'] | 'died'): Promise<void> => {
+      t.seats.join.setText(TYPED);
+      t.nav.top.focus('actions', 0);
+      t.nav.handle('OK');
+      await settle();
+      const ask = t.asks[t.asks.length - 1]!;
+      if (failure === 'died') ask.reject(new Error('worker'));
+      else ask.resolve(answer(failure));
+      await settle();
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await run('unknown');
+    expect([t.nav.top.id, t.seats.join.notice.value, t.seats.join.phase.value, t.nav.top.active]).toEqual([LICENCE_JOIN_SCREEN, 'unknown', 'typing', 'field']);
+    await run('network');
+    expect([t.seats.join.notice.value, t.nav.top.active, t.nav.top.position('actions').index]).toEqual(['failed', 'actions', 0]);
+    await run('died');
+    expect(t.seats.join.notice.value).toBe('failed');
+    await run('conflict');
+    expect([t.seats.join.notice.value, countOf(t.nav, 'actions'), t.nav.top.position('actions').index]).toEqual(['full', 2, 1]);
+    // "See the TVs": the typed code's list, and a removal from it names the typed code too.
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(LICENCE_TVS_SCREEN);
+    expect(t.lists.map((l) => l.args)).toEqual([[CODE]]);
+    t.lists[0]!.resolve({ ok: true, seats: [DEN, LOST] });
+    await settle();
+    t.nav.handle('OK');
+    t.nav.handle('RIGHT');
+    t.nav.handle('OK');
+    expect(t.removals.map((r) => r.args)).toEqual([[DEN.seat, CODE]]);
+    t.removals[0]!.resolve({ ok: true, seats: [LOST] });
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_TVS_SCREEN);
+    // Typing again clears the answer.
+    t.nav.handle('BACK');
+    t.seats.join.setText('7');
+    expect([t.seats.join.notice.value, countOf(t.nav, 'actions')]).toEqual([null, 1]);
+    // A TV with a seat (on another code) gets `elsewhere` for a 409.
+    t.shown.value = view({ seats: 2 });
+    await run('conflict');
+    expect(t.seats.join.notice.value).toBe('elsewhere');
+    expect(countOf(t.nav, 'actions')).toBe(1);
+  });
+
+  it('shows only the latest join’s failure, and a failure after the screen closed changes nothing on top', async () => {
+    const t = setup();
+    t.page.open();
+    t.press('join');
+    t.seats.join.setText(CODE);
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    await settle();
+    t.nav.handle('BACK');
+    t.asks[0]!.resolve(answer('unknown'));
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.making.value).toBe('idle');
+  });
+});
+
+describe('Your TVs', () => {
+  it('opens from the page on the kept code’s TVs: loading, then the list; OK on a TV asks to remove it; Cancel and Back keep it', async () => {
+    const t = setup(view({ seats: 3, household: true }));
+    t.page.open();
+    t.press('tvs');
+    expect([t.nav.top.id, t.seats.tvs.state.value]).toEqual([LICENCE_TVS_SCREEN, 'loading']);
+    expect(t.lists.map((l) => l.args)).toEqual([[null]]);
+    expect([countOf(t.nav, 'rows'), countOf(t.nav, 'actions')]).toEqual([0, 1]);
+    t.lists[0]!.resolve({ ok: true, seats: [SELF, DEN, LOST] });
+    await settle();
+    expect([t.seats.tvs.state.value, t.seats.tvs.seats.value]).toEqual(['ready', [SELF, DEN, LOST]]);
+    expect(countOf(t.nav, 'rows')).toBe(3);
+    t.nav.top.focus('rows', 1);
+    t.nav.handle('OK');
+    expect([t.nav.top.id, t.seats.tvs.removing.value, t.seats.tvs.remove.value]).toEqual([LICENCE_REMOVE_SCREEN, DEN, 'asking']);
+    // Cancel is the first button.
+    t.nav.handle('OK');
+    expect([t.nav.top.id, t.seats.tvs.removing.value]).toEqual([LICENCE_TVS_SCREEN, null]);
+    t.nav.handle('OK');
+    t.nav.handle('BACK');
+    expect([t.nav.top.id, t.seats.tvs.removing.value]).toEqual([LICENCE_TVS_SCREEN, null]);
+    expect(t.removals).toHaveLength(0);
+    // "Close".
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+  });
+
+  it('removes a TV: the answer’s list, and a licence run so the page’s count follows', async () => {
+    const t = setup(view({ seats: 3, household: true }));
+    t.page.open();
+    t.press('tvs');
+    t.lists[0]!.resolve({ ok: true, seats: [SELF, DEN, LOST] });
+    await settle();
+    t.nav.top.focus('rows', 2);
+    t.nav.handle('OK');
+    t.nav.handle('RIGHT');
+    t.nav.handle('OK');
+    expect(t.seats.tvs.remove.value).toBe('removing');
+    expect(t.removals.map((r) => r.args)).toEqual([[LOST.seat, null]]);
+    // A second OK while it runs sends nothing more.
+    t.nav.handle('OK');
+    expect(t.removals).toHaveLength(1);
+    t.removals[0]!.resolve({ ok: true, seats: [SELF, DEN] });
+    await settle();
+    expect([t.nav.top.id, t.seats.tvs.seats.value, countOf(t.nav, 'rows')]).toEqual([LICENCE_TVS_SCREEN, [SELF, DEN], 2]);
+    expect(t.asks.map((a) => a.create)).toEqual([undefined]);
+  });
+
+  it('keeps the dialog on a failed removal (to try again); a seat gone meanwhile loads the list again', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const t = setup(view({ seats: 3, household: true }));
+    t.page.open();
+    t.press('tvs');
+    t.lists[0]!.resolve({ ok: true, seats: [SELF, DEN] });
+    await settle();
+    t.nav.top.focus('rows', 1);
+    t.nav.handle('OK');
+    t.nav.handle('RIGHT');
+    t.nav.handle('OK');
+    t.removals[0]!.resolve({ ok: false, failure: 'network' });
+    await settle();
+    expect([t.nav.top.id, t.seats.tvs.remove.value]).toEqual([LICENCE_REMOVE_SCREEN, 'failed']);
+    t.nav.handle('OK');
+    t.removals[1]!.reject(new Error('worker'));
+    await settle();
+    expect(t.seats.tvs.remove.value).toBe('failed');
+    t.nav.handle('OK');
+    t.removals[2]!.resolve({ ok: false, failure: 'unknown' });
+    await settle();
+    expect([t.nav.top.id, t.seats.tvs.state.value, t.lists.length]).toEqual([LICENCE_TVS_SCREEN, 'loading', 2]);
+    expect(t.asks).toHaveLength(1);
+  });
+
+  it('says it couldn’t load the TVs, with "Try again"', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const t = setup(view({ seats: 2, household: true }));
+    t.page.open();
+    t.press('tvs');
+    t.lists[0]!.resolve({ ok: false, failure: 'network' });
+    await settle();
+    expect([t.seats.tvs.state.value, countOf(t.nav, 'actions')]).toEqual(['failed', 2]);
+    // The focus on "Try again" (no TV to focus).
+    expect([t.nav.top.active, t.nav.top.position('actions').index]).toEqual(['actions', 0]);
+    t.nav.handle('OK');
+    expect(t.seats.tvs.state.value).toBe('loading');
+    t.lists[1]!.reject(new Error('worker'));
+    await settle();
+    expect(t.seats.tvs.state.value).toBe('failed');
+    // An earlier opening’s answer is dropped.
+    t.nav.top.focus('actions', 1);
+    t.nav.handle('OK');
+    t.press('tvs');
+    t.press('tvs');
+    expect(t.lists).toHaveLength(3);
+  });
+
+  it('drops an earlier load’s answer', async () => {
+    const t = setup(view({ seats: 2, household: true }));
+    t.page.open();
+    t.press('tvs');
+    t.nav.handle('BACK');
+    t.press('tvs');
+    t.lists[0]!.resolve({ ok: true, seats: [SELF] });
+    await settle();
+    expect(t.seats.tvs.state.value).toBe('loading');
+    t.lists[1]!.resolve({ ok: true, seats: [SELF, DEN] });
+    await settle();
+    expect(t.seats.tvs.seats.value).toEqual([SELF, DEN]);
+  });
+});
+
+describe('the household’s screens as drawn', () => {
+  it('draws the join: the field left to right, its problem, the notice, and the buttons; joining: a spinner and "Close"', () => {
+    const typing = JoinScreenView({ i18n: en, phase: 'typing', text: '7ABC', problem: 'length', notice: 'full', field: idle, button: () => idle, edit: editing, onValue: () => undefined });
+    expect(textOf(byTestId(typing, 'licence-join-title'))).toBe('Type a Lablo code');
+    expect(textOf(byTestId(typing, 'licence-join-body'))).toBe("You'll find it on your other TVs, in Settings › Licence. It has 26 letters and digits.");
+    const field = byTestId(typing, 'licence-join-field')[0];
+    expect([propsOf(field)['dir'], propsOf(field)['value'], propsOf(field)['id'], propsOf(field)['error']]).toEqual(['ltr', '7ABC', JOIN_FIELD, 'A Lablo code has 26 letters and digits. Check that none is missing or extra.']);
+    expect(textOf(byTestId(typing, 'licence-join-notice'))).toBe('This code has 5 TVs already. Remove one to add this TV.');
+    expect(buttonsOf(typing)).toEqual([
+      ['licence-join-confirm', 'Add this TV'],
+      ['licence-join-see', 'See the TVs'],
+    ]);
+    const joining = JoinScreenView({ i18n: en, phase: 'joining', text: '', problem: null, notice: null, field: idle, button: () => idle, edit: editing, onValue: () => undefined });
+    expect(textOf(byTestId(joining, 'licence-join-title'))).toBe('Adding this TV…');
+    expect(buttonsOf(joining)).toEqual([['licence-join-close', 'Close']]);
+    expect(byTestId(joining, 'licence-join-field')).toHaveLength(0);
+  });
+
+  it('words every problem and notice in both languages', () => {
+    for (const i18n of [en, ar]) {
+      for (const problem of ['required', 'length', 'invalid'] as const) expect(joinProblemText(i18n.t, problem)).toBeTruthy();
+      expect(joinProblemText(i18n.t, null)).toBeNull();
+      for (const notice of ['unknown', 'full', 'elsewhere', 'failed'] as const) {
+        const tree = JoinScreenView({ i18n, phase: 'typing', text: '', problem: null, notice, field: idle, button: () => idle, edit: editing, onValue: () => undefined });
+        const text = textOf(byTestId(tree, 'licence-join-notice'));
+        if (i18n === ar) expect(text).toMatch(ARABIC);
+        else expect(text).not.toBe('');
+      }
+    }
+    expect(joinProblemText(en.t, 'invalid')).toBe("This isn't a Lablo code. Check it against the one on your other TV.");
+  });
+
+  it('draws Your TVs: the count, a row per TV (its label as data, "A TV" for one that doesn’t open, "This TV" for its own, the date added)', () => {
+    const tree = TvsScreenView({ i18n: en, state: 'ready', seats: [SELF, DEN, LOST], removing: null, remove: 'asking', row: () => idle, button: () => idle, dialogButton: () => idle });
+    expect(textOf(byTestId(tree, 'licence-tvs-title'))).toBe('Your TVs');
+    expect(textOf(byTestId(tree, 'licence-tvs-line'))).toBe('TVs on this licence: 3 of 5');
+    const rows = [0, 1, 2].map((i) => byTestId(tree, 'licence-tv-' + i)[0]);
+    expect(rows.map((r) => propsOf(r)['name'])).toEqual(['LG OLED55A1PVA', 'Samsung UA32T5300AUXEG', 'A TV']);
+    expect(rows.map((r) => propsOf(r)['badges'] !== undefined)).toEqual([true, false, false]);
+    expect(propsOf(rows[0])['placeholder']).toBe('Added ' + en.date(new Date(SELF.addedAt), 'full'));
+    expect(buttonsOf(tree)).toEqual([['licence-tvs-close', 'Close']]);
+    expect(byTestId(tree, 'licence-remove')).toHaveLength(0);
+    expect(seatName(en.t, LOST)).toBe('A TV');
+    expect(seatName(ar.t, LOST)).toMatch(ARABIC);
+  });
+
+  it('draws loading and the failure with "Try again"', () => {
+    const loading = TvsScreenView({ i18n: en, state: 'loading', seats: [], removing: null, remove: 'asking', row: () => idle, button: () => idle, dialogButton: () => idle });
+    expect(textOf(byTestId(loading, 'licence-tvs-line'))).toBe('Loading your TVs…');
+    const failed = TvsScreenView({ i18n: ar, state: 'failed', seats: [], removing: null, remove: 'asking', row: () => idle, button: () => idle, dialogButton: () => idle });
+    expect(textOf(byTestId(failed, 'licence-tvs-line'))).toMatch(ARABIC);
+    expect(buttonsOf(failed).map((b) => b[0])).toEqual(['licence-tvs-retry', 'licence-tvs-close']);
+  });
+
+  it('draws the removal’s dialog: another TV by its label, this TV in words; removing and a failure', () => {
+    const other = TvsScreenView({ i18n: en, state: 'ready', seats: [SELF, DEN], removing: DEN, remove: 'asking', row: () => idle, button: () => idle, dialogButton: () => idle });
+    const dialog = byTestId(other, 'licence-remove')[0];
+    expect([propsOf(dialog)['title'], propsOf(dialog)['message']]).toEqual(['Remove Samsung UA32T5300AUXEG?', 'It loses this licence at its next check. It can be added again with the Lablo code.']);
+    expect(buttonsOf(other).slice(-2)).toEqual([
+      ['licence-remove-cancel', 'Cancel'],
+      ['licence-remove-confirm', 'Remove'],
+    ]);
+    const self = TvsScreenView({ i18n: en, state: 'ready', seats: [SELF], removing: SELF, remove: 'removing', row: () => idle, button: () => idle, dialogButton: () => idle });
+    expect([propsOf(byTestId(self, 'licence-remove')[0])['title'], propsOf(byTestId(self, 'licence-remove')[0])['message']]).toEqual(['Remove this TV?', 'Removing…']);
+    const failed = TvsScreenView({ i18n: ar, state: 'ready', seats: [SELF, LOST], removing: LOST, remove: 'failed', row: () => idle, button: () => idle, dialogButton: () => idle });
+    expect(propsOf(byTestId(failed, 'licence-remove')[0])['message']).toMatch(ARABIC);
+    expect(propsOf(byTestId(failed, 'licence-remove')[0])['title']).toMatch(ARABIC);
+  });
+});

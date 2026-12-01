@@ -87,3 +87,50 @@
   word-spacing: 16px;
   text-align: left;
 }
+
+/* "Type a Lablo code" (step 73b1): the field as onboarding's backup code's, a label column then the box. */
+.licence__field {
+  margin: 0 0 var(--space-4);
+}
+
+.licence__field .z-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.licence__field .z-field__label {
+  flex: none;
+  width: 360px;
+  margin: 0;
+  padding-right: var(--space-5);
+}
+
+.licence__field .z-field__box {
+  flex: none;
+  width: 960px;
+}
+
+.licence__field .z-field__note {
+  flex: none;
+  width: 960px;
+  margin-left: 360px;
+}
+
+.licence__spinner {
+  margin: var(--space-5) 0 0;
+}
+
+/* Your TVs (step 73b1): at most five rows, the list's own row height. */
+.licence__rows {
+  width: 1200px;
+  max-width: 100%;
+}
+
+/* A TV's two lines (its label, when it was added) grow the row with Larger text: the list's fixed row clipped them by 2 px (the text-fit walk). */
+.licence__rows .z-row {
+  height: auto;
+  min-height: var(--row-height);
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+}

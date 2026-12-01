@@ -29,20 +29,29 @@
  *   `householdId`, `auth` and the label sealed under the household's label key; its token is
  *   taken as the check's. Every answer says whether a code is kept (`household`); `code()` reads
  *   it, for licence.js to show it. The code and the key never leave the TV.
+ * - **The join** (step 73b1): a run whose `household` carries a typed `code` joins that household
+ *   instead (`POST <base>/v1/licence/seat`, the create's seven fields), never the create: a
+ *   mistyped code names a household the server doesn't know (404, `unknown`), where a create
+ *   would make one. The code and its key are kept only once its token is taken, replacing what
+ *   was kept, so a mistyped code is never kept.
+ * - **The seats** (step 73b1): `seats()` lists the household's TVs (`POST <base>/v1/licence/seats`)
+ *   and `remove()` frees one (`POST <base>/v1/licence/seat/remove`), each label opened with the
+ *   household's label key. Both name the TV by its kept key and the household by the kept code,
+ *   or by a typed one (a TV with no seat freeing one on a full code); no token comes back.
  *
  * Answers and failures never hold a URL, an id or a secret: the app may log them.
  */
-import { deriveBackupMaster, deriveHouseholdKey, fromBase64Url, householdKeys, licenceKeys, newHouseholdCode, randomBytes, sealSeatLabel, toBase64Url, utf8, verifyLicenceToken } from '@lablo/crypto';
+import { deriveBackupMaster, deriveHouseholdKey, fromBase64Url, householdKeys, licenceKeys, newHouseholdCode, openSeatLabel, randomBytes, sealSeatLabel, toBase64Url, utf8, verifyLicenceToken } from '@lablo/crypto';
 import type { LicenceKeys } from '@lablo/crypto';
 import type { LicencePlatform, LicenceTokenDoc } from '@lablo/protocol/licence';
-import { LICENCE_PLATFORMS, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protocol/licence';
+import { LICENCE_PLATFORMS, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, seatListResponseSchema } from '@lablo/protocol/licence';
 import { versionParts } from '@lablo/protocol/rules';
 import { BACKUP_MASTER_KEY, readMasterRecord, secretCheck } from './backup-master';
 import type { DeriveMaster } from './backup-service';
 import type { ByteResponse, ByteTransport } from './bytes';
 import type { PolicyLicence } from './config-policy';
 import type { HouseholdRecord } from './household-record';
-import { LICENCE_HOUSEHOLD_KEY, readHousehold } from './household-record';
+import { LICENCE_HOUSEHOLD_KEY, isHouseholdCode, readHousehold } from './household-record';
 import { getValue, transact } from './idb';
 import type { LicenceClock, LicenceStatus } from './licence-state';
 import { advanceClock, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
@@ -95,17 +104,48 @@ export interface LicenceRunRequest {
   /**
    * A create (step 73a): the household made, or the kept one, and this TV seated in it under
    * `label` (the TV's brand and model; at most `SEAT_LABEL_MAX_BYTES` of UTF-8), in place of the check.
+   * With `code` (step 73b1, a typed Lablo code exactly as a TV makes it), a join of that household.
    */
-  household?: { label: string } | null;
+  household?: { label: string; code?: string } | null;
 }
+
+/** A seat list's request (step 73b1). */
+export interface LicenceSeatsRequest {
+  /** The API's origin, `http(s)://host[:port]`, no path. */
+  base: string;
+  /** A typed Lablo code (exactly as a TV makes it) naming the household; default the kept one. */
+  code?: string | null;
+}
+
+/** A removal's request (step 73b1): the seat to free. */
+export interface LicenceRemoveRequest extends LicenceSeatsRequest {
+  /** The server's seat id: 16 bytes, base64url. */
+  seat: string;
+}
+
+/** One TV in the household, its label opened (step 73b1). */
+export interface LicenceSeat {
+  seat: string;
+  /** The TV's label, or `null` when it doesn't open with the household's label key. */
+  label: string | null;
+  addedAt: number;
+  /** Its latest check. */
+  seenAt: number;
+  /** This TV. */
+  self: boolean;
+}
+
+/** The household's TVs, or why not (`refused` too when no TV key or household is kept: nothing sent). */
+export type LicenceSeatsResult = { ok: true; seats: LicenceSeat[] } | { ok: false; failure: LicenceFailure };
 
 /**
  * Why the check (or the create) gave no token: no connection, the time limit, a status, 429, a
  * refusal (400, 401, 413; a create with no policy), a 409 (a create: a sixth seat, or the TV seated
- * in another household), a long answer, a bad token, or storage that can't keep the TV's key or
- * its household.
+ * in another household), a 404 for a join or the seats (`unknown`: no household has the code, or
+ * the seat is gone), a long answer, a bad token, or storage that can't keep the TV's key or its
+ * household.
  */
-export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'too-large' | 'bad-token' | 'storage';
+export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'too-large' | 'bad-token' | 'storage';
 
 /** Where the state's token came from: this check, the cache, or none. */
 export type LicenceTokenSource = 'fresh' | 'cached' | 'none';
@@ -140,7 +180,8 @@ export interface LicenceServiceOptions {
   deriveHousehold?: (code: string) => Promise<Uint8Array>;
 }
 
-type Answer = { failure: null; text: string } | { failure: LicenceFailure };
+/** An answer's text, or why none (with the status when one came: a 404 is `unknown` where a household is named). */
+type Answer = { failure: null; text: string } | { failure: LicenceFailure; status: number };
 
 const ORIGIN = /^https?:\/\/[^/?#\s]+$/i;
 
@@ -166,6 +207,16 @@ function checkRequest(request: LicenceRunRequest): void {
   if (policy !== null && !isPolicy(policy)) throw new TypeError("A licence run's policy is the config's, or null");
   if (typeof counted !== 'number' || !isFinite(counted) || counted < 0) throw new TypeError("A licence run's count is a time in ms");
   if (household !== undefined && household !== null && (typeof household !== 'object' || !isLabel(household.label))) throw new TypeError("A create's label is text of 1 to 160 bytes");
+  if (household !== undefined && household !== null && household.code !== undefined && !isHouseholdCode(household.code)) throw new TypeError("A join's code is a Lablo code as a TV makes it");
+}
+
+/** A seat id: 16 bytes in base64url (22 characters). */
+const SEAT_ID = /^[A-Za-z0-9_-]{22}$/;
+
+function checkSeatsRequest(request: LicenceSeatsRequest, seat: string | null): void {
+  if (ORIGIN.exec(request.base) === null) throw new TypeError("A seat list's base is the API's http(s) origin");
+  if (request.code !== undefined && request.code !== null && !isHouseholdCode(request.code)) throw new TypeError("A seat list's code is a Lablo code as a TV makes it");
+  if (seat !== null && (typeof seat !== 'string' || SEAT_ID.exec(seat) === null)) throw new TypeError('A seat is 16 bytes, base64url');
 }
 
 /** The kept master record's bytes, or `null` when it isn't one. */
@@ -239,6 +290,8 @@ export class LicenceService {
       const first = keptFirst !== null ? keptFirst : trustedNow(clock, this.clock.now());
       const policy = request.policy;
       const create = request.household !== undefined && request.household !== null;
+      // A join (step 73b1): the typed code's household, kept only once its token is taken.
+      const joining = create && typeof request.household!.code === 'string' ? request.household!.code : null;
       let token: LicenceTokenDoc | null = null;
       let source: LicenceTokenSource = 'none';
       let failure: LicenceFailure | null = null;
@@ -252,14 +305,14 @@ export class LicenceService {
         }
         if (onCached) onCached(this.result(policy, token, first, clock, source, null, household));
         // A create keeps its household first: a code that can't be kept is never sent.
-        const made = keys !== null && create ? await this.household(db) : null;
-        if (made !== null) household = true;
+        const made = keys !== null && create ? (joining !== null ? { code: joining, key: await this.deriveHousehold(joining) } : await this.household(db)) : null;
+        if (made !== null && joining === null) household = true;
         if (keys === null || (create && made === null)) {
           failure = 'storage';
         } else {
-          const answer = made !== null ? await this.create(request, keys, made, request.household!.label) : await this.check(request, keys);
+          const answer = made !== null ? await this.create(request, keys, made, request.household!.label, joining !== null) : await this.check(request, keys);
           if (answer.failure !== null) {
-            failure = answer.failure;
+            failure = joining !== null && answer.status === 404 ? 'unknown' : answer.failure;
           } else {
             const value = parseJson(answer.text);
             const doc = readToken(value, policy.tokenKeys, keys);
@@ -270,6 +323,10 @@ export class LicenceService {
               source = 'fresh';
               fresh = value;
               clock = advanceClock(clock, request.counted, doc.serverNow);
+              if (made !== null && joining !== null) {
+                if (await this.keepHousehold(db, made)) household = true;
+                else failure = 'storage';
+              }
             }
           }
         }
@@ -298,15 +355,72 @@ export class LicenceService {
     if (kept !== null && kept.key !== null) return { code: kept.code, key: kept.key };
     const code = kept !== null ? kept.code : this.newCode();
     const key = await this.deriveHousehold(code);
-    const record: HouseholdRecord = { code, key: toBase64Url(key) };
+    return (await this.keepHousehold(db, { code, key })) ? { code, key } : null;
+  }
+
+  /** Keeps `{code, key}` as the household (`false`: it couldn't be kept). */
+  private async keepHousehold(db: IDBDatabase, made: { code: string; key: Uint8Array }): Promise<boolean> {
+    const record: HouseholdRecord = { code: made.code, key: toBase64Url(made.key) };
     try {
       await transact(db, STORE.kv, 'readwrite', (tx) => {
         tx.objectStore(STORE.kv).put(record, LICENCE_HOUSEHOLD_KEY);
       });
+      return true;
     } catch {
-      return null;
+      return false;
     }
-    return { code, key };
+  }
+
+  /** The household's TVs (step 73b1); see the module's comment. */
+  seats(request: LicenceSeatsRequest): Promise<LicenceSeatsResult> {
+    return this.seatCall(request, null);
+  }
+
+  /** Frees a seat and answers the household's TVs (step 73b1). */
+  remove(request: LicenceRemoveRequest): Promise<LicenceSeatsResult> {
+    return this.seatCall(request, request.seat);
+  }
+
+  private async seatCall(request: LicenceSeatsRequest, seat: string | null): Promise<LicenceSeatsResult> {
+    checkSeatsRequest(request, seat);
+    const db = await this.options.openDb();
+    try {
+      const master = readLicenceMaster(await kvValue(db, LICENCE_MASTER_KEY));
+      const named = master === null ? null : await this.named(db, request.code);
+      // The server knows neither an unkept TV key nor a household with no code: nothing to send.
+      if (master === null || named === null) return { ok: false, failure: 'refused' };
+      const keys = licenceKeys(master);
+      const household = householdKeys(named);
+      let body = '{"tvId":"' + keys.tvId + '","secret":"' + keys.secret + '","householdId":"' + household.householdId + '","auth":"' + household.auth + '"';
+      if (seat !== null) body += ',"seat":"' + seat + '"';
+      const answer = await this.post(request.base + (seat === null ? '/v1/licence/seats' : '/v1/licence/seat/remove'), body + '}');
+      if (answer.failure !== null) return { ok: false, failure: answer.status === 404 ? 'unknown' : answer.failure };
+      const list = seatListResponseSchema.safeParse(parseJson(answer.text));
+      if (!list.success) return { ok: false, failure: 'status' };
+      const seats: LicenceSeat[] = [];
+      for (let i = 0; i < list.data.seats.length; i++) {
+        const one = list.data.seats[i]!;
+        seats.push({ seat: one.seat, label: openSeatLabel(one.label, household.labelKey), addedAt: one.addedAt, seenAt: one.seenAt, self: one.self });
+      }
+      return { ok: true, seats };
+    } finally {
+      db.close();
+    }
+  }
+
+  /**
+   * The household key the seats name: a typed code's (never kept), or the kept one's; a kept code
+   * with no key (a restore's) gets it derived and kept. `null`: no code typed or kept.
+   */
+  private async named(db: IDBDatabase, typed: string | null | undefined): Promise<Uint8Array | null> {
+    if (typeof typed === 'string') return this.deriveHousehold(typed);
+    const kept = readHousehold(await kvValue(db, LICENCE_HOUSEHOLD_KEY));
+    if (kept === null) return null;
+    if (kept.key !== null) return kept.key;
+    const key = await this.deriveHousehold(kept.code);
+    // Best effort: the next list derives it again.
+    await this.keepHousehold(db, { code: kept.code, key });
+    return key;
   }
 
   /** The TV's licence keys from the kept master, or one chosen and kept now; `null` when it can't be kept. */
@@ -355,12 +469,15 @@ export class LicenceService {
     return this.post(request.base + '/v1/licence/check', this.fields(request, keys) + '}');
   }
 
-  /** The create (step 73a): the check's fields, the household's id and auth, and the label sealed under its label key. */
-  private create(request: LicenceRunRequest, keys: LicenceKeys, made: { code: string; key: Uint8Array }, label: string): Promise<Answer> {
+  /**
+   * The create (step 73a), or a join (step 73b1: `/seat`): the check's fields, the household's id
+   * and auth, and the label sealed under its label key.
+   */
+  private create(request: LicenceRunRequest, keys: LicenceKeys, made: { code: string; key: Uint8Array }, label: string, join: boolean): Promise<Answer> {
     const household = householdKeys(made.key);
     const sealed = sealSeatLabel(label, household.labelKey);
     const body = this.fields(request, keys) + ',"householdId":"' + household.householdId + '","auth":"' + household.auth + '","label":{"nonce":"' + sealed.nonce + '","ct":"' + sealed.ct + '"}}';
-    return this.post(request.base + '/v1/licence/household', body);
+    return this.post(request.base + (join ? '/v1/licence/seat' : '/v1/licence/household'), body);
   }
 
   /** The answer text within `LICENCE_TIMEOUT_MS` (Chromium 53 can't abort a fetch: a late answer is cancelled when it comes). */
@@ -372,7 +489,7 @@ export class LicenceService {
         if (settled) return;
         settled = true;
         if (response !== null) response.cancel();
-        resolve({ failure: 'timeout' });
+        resolve({ failure: 'timeout', status: 0 });
       });
       void this.exchange(url, body, (opened) => {
         response = opened;
@@ -390,13 +507,13 @@ export class LicenceService {
     try {
       response = await this.options.transport.get(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
     } catch {
-      return { failure: 'network' };
+      return { failure: 'network', status: 0 };
     }
     opened(response);
     const status = response.status;
     if (status !== 200) {
       response.cancel();
-      return { failure: status === 429 ? 'rate' : status === 409 ? 'conflict' : status === 400 || status === 401 || status === 413 ? 'refused' : 'status' };
+      return { failure: status === 429 ? 'rate' : status === 409 ? 'conflict' : status === 400 || status === 401 || status === 413 ? 'refused' : 'status', status };
     }
     const chunks: Uint8Array[] = [];
     let length = 0;
@@ -407,12 +524,12 @@ export class LicenceService {
         length += chunk.length;
         if (length > LICENCE_ANSWER_MAX_BYTES) {
           response.cancel();
-          return { failure: 'too-large' };
+          return { failure: 'too-large', status };
         }
         chunks.push(chunk);
       }
     } catch {
-      return { failure: 'network' };
+      return { failure: 'network', status };
     }
     const bytes = new Uint8Array(length);
     let at = 0;
@@ -433,11 +550,16 @@ async function kvValue(db: IDBDatabase, key: string): Promise<unknown> {
   }
 }
 
-/** The licence worker's RPC methods (licence.worker.ts): `run`, with the cached state as the `cached` event first; `code` (step 73a). */
+/**
+ * The licence worker's RPC methods (licence.worker.ts): `run`, with the cached state as the
+ * `cached` event first; `code` (step 73a); `seats` and `remove` (step 73b1).
+ */
 export function licenceHandlers(options: LicenceServiceOptions) {
   const service = new LicenceService(options);
   return {
     run: (request: LicenceRunRequest, ctx: RpcContext): Promise<LicenceResult> => service.run(request, (cached) => ctx.emit('cached', cached)),
     code: (): Promise<string | null> => service.code(),
+    seats: (request: LicenceSeatsRequest): Promise<LicenceSeatsResult> => service.seats(request),
+    remove: (request: LicenceRemoveRequest): Promise<LicenceSeatsResult> => service.remove(request),
   };
 }

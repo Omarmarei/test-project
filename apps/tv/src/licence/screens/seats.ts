@@ -1,0 +1,349 @@
+import type { ReadonlySignal } from '@preact/signals';
+import { batch, signal } from '@preact/signals';
+import { readBackupCode } from '@lablo/crypto/backup-code';
+import type { LicenceResult, LicenceSeat, LicenceSeatsResult } from '@lablo/data/client';
+import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
+import type { CodeProblem } from '../../onboarding/restore-code';
+import { codeProblem, codeTyped } from '../../onboarding/restore-code';
+import type { HouseholdHost } from './household';
+import { seatLabel } from './household';
+import type { LicenceSource } from './licence-page';
+
+/**
+ * The household's TVs (RELAY step 73b1, ADR-016 §B; PLAN-2 §6.2), licence.js's screens over the
+ * Licence page:
+ *
+ * - **"Type a Lablo code"** (`LICENCE_JOIN_SCREEN`): the own keyboard's field (onboarding's
+ *   `codeTyped` and `codeProblem`: upper case, groups of four), then "Add this TV". OK there checks
+ *   the field first; a code that reads is a join, a licence run on main's schedule
+ *   (`checkNow({label, code})`: the licence worker derives the key and asks for a seat). While it
+ *   runs: "Adding this TV…" (scrypt takes seconds on a TV) and "Close"; Back or Close leaves, and
+ *   the run goes on (its answer sets the view and the page's line). It works: back to the page, whose line says so (`joined`). It doesn't:
+ *   a line under the field, the focus on the field (`unknown`: no TVs use the code), on "See the
+ *   TVs" (`full`: the code has 5 TVs, and this TV has no seat: their list for the typed code, to
+ *   free a dead TV's seat) or on the button (`elsewhere`: this TV is on another code; `failed`).
+ * - **"Your TVs"** (`LICENCE_TVS_SCREEN`): the kept code's TVs, or a typed code's, from the licence
+ *   worker (labels opened there), loading first and "Try again" after a failure. OK on a TV asks
+ *   "Remove …?" (`LICENCE_REMOVE_SCREEN`: Cancel, Remove); a removal answers the new list, and runs
+ *   the licence (`checkNow()`) so the page's count and this TV's own licence follow. A seat gone
+ *   meanwhile (`unknown`) loads the list again.
+ *
+ * The typed code stays in licence.js only while its screen needs it; the kept code never comes
+ * here (the licence worker names the household). licence.js code (a lazy file): main-safe.
+ */
+
+export const LICENCE_JOIN_SCREEN = 'licence-join';
+export const LICENCE_TVS_SCREEN = 'licence-tvs';
+export const LICENCE_REMOVE_SCREEN = 'licence-remove';
+/** The join's input (the text editor finds it by this DOM id). */
+export const JOIN_FIELD = 'licence-join-code';
+
+/** The join screen's state: the field and its button, or a join running. */
+export type JoinPhase = 'typing' | 'joining';
+/** Why a join didn't work. */
+export type JoinNotice = 'unknown' | 'full' | 'elsewhere' | 'failed';
+/** The join's buttons: "Add this TV", and "See the TVs" when the code is full. */
+export type JoinAction = 'join' | 'see';
+/** Your TVs: loading, the list, or a failure. */
+export type TvsState = 'loading' | 'ready' | 'failed';
+/** Your TVs' buttons. */
+export type TvsAction = 'retry' | 'close';
+/** The removal's dialog: asking, removing, or it failed (it stays to try again). */
+export type RemoveState = 'asking' | 'removing' | 'failed';
+
+export interface SeatsOptions {
+  /** The live screen's navigator. */
+  readonly nav: Navigator;
+  readonly licence: LicenceSource;
+  readonly host: HouseholdHost;
+  /** Opens the field's edit (OK on the field). */
+  readonly editor: Pick<TextEditor, 'open'>;
+  /** A join that worked: the page's line says so. */
+  readonly joined: () => void;
+}
+
+export interface JoinScreen {
+  /** The field's text as drawn: upper case, in groups of four. */
+  readonly text: ReadonlySignal<string>;
+  readonly problem: ReadonlySignal<CodeProblem | null>;
+  readonly notice: ReadonlySignal<JoinNotice | null>;
+  readonly phase: ReadonlySignal<JoinPhase>;
+  /** Each change of the field: drawn again, its problem and the last answer cleared. */
+  setText(value: string): void;
+  /** Pushes the screen with an empty field (a join still running shows as such). */
+  open(): void;
+}
+
+export interface TvsScreen {
+  readonly state: ReadonlySignal<TvsState>;
+  readonly seats: ReadonlySignal<readonly LicenceSeat[]>;
+  /** The TV the dialog asks about (`null`: no dialog). */
+  readonly removing: ReadonlySignal<LicenceSeat | null>;
+  readonly remove: ReadonlySignal<RemoveState>;
+  /** The list's screen once opened: its rows draw from it under the dialog too. */
+  readonly screen: Screen | null;
+  /** Pushes the list: the kept code's TVs, or `code`'s (a typed one). */
+  open(code: string | null): void;
+}
+
+export interface Seats {
+  readonly join: JoinScreen;
+  readonly tvs: TvsScreen;
+}
+
+/** The join's buttons for `notice`. */
+export function joinActions(notice: JoinNotice | null): JoinAction[] {
+  return notice === 'full' ? ['join', 'see'] : ['join'];
+}
+
+/** Your TVs' buttons for `state`. */
+export function tvsActions(state: TvsState): TvsAction[] {
+  return state === 'failed' ? ['retry', 'close'] : ['close'];
+}
+
+/** What a join's answer says (`null`: it worked). `seated`: the view says this TV has a seat (on another code, for a 409). */
+export function joinNotice(result: LicenceResult | null, seated: boolean): JoinNotice | null {
+  if (result === null) return 'failed';
+  if (result.failure === null) return null;
+  if (result.failure === 'unknown') return 'unknown';
+  if (result.failure === 'conflict') return seated ? 'elsewhere' : 'full';
+  return 'failed';
+}
+
+function joinZones(phase: JoinPhase, notice: JoinNotice | null): ZoneSpec[] {
+  return [
+    { kind: 'list', id: 'field', axis: 'vertical', count: phase === 'typing' ? 1 : 0, neighbours: { down: 'actions' } },
+    // While joining, one button: "Close" (the run goes on).
+    { kind: 'list', id: 'actions', axis: 'horizontal', count: phase === 'typing' ? joinActions(notice).length : 1, neighbours: { up: 'field' } },
+  ];
+}
+
+function tvsZones(state: TvsState, count: number): ZoneSpec[] {
+  return [
+    { kind: 'list', id: 'rows', axis: 'vertical', count, neighbours: { down: 'actions' } },
+    { kind: 'list', id: 'actions', axis: 'horizontal', count: tvsActions(state).length, neighbours: { up: 'rows' } },
+  ];
+}
+
+const REMOVE_BUTTONS: readonly ZoneSpec[] = [{ kind: 'list', id: 'buttons', axis: 'horizontal', count: 2 }];
+
+export function createSeats(options: SeatsOptions): Seats {
+  const { nav, licence, host, editor } = options;
+
+  // Your TVs.
+  const state = signal<TvsState>('loading');
+  const seats = signal<readonly LicenceSeat[]>([]);
+  const removing = signal<LicenceSeat | null>(null);
+  const remove = signal<RemoveState>('asking');
+  let list: Screen | null = null;
+  /** The household the list names (`null`: the kept code's). */
+  let named: string | null = null;
+  /** Bumps with each opening and load: an earlier one's answer is dropped. */
+  let loads = 0;
+
+  const showList = (result: LicenceSeatsResult): void => {
+    batch(() => {
+      if (result.ok) seats.value = result.seats;
+      state.value = result.ok ? 'ready' : 'failed';
+    });
+    if (list === null || !list.open) return;
+    for (const zone of tvsZones(state.peek(), seats.peek().length)) list.update(zone);
+    // No TV to focus (a failure, or none left): the buttons ("Try again" first).
+    if (seats.peek().length === 0 || !result.ok) list.focus('actions', 0);
+  };
+
+  const load = (): void => {
+    const mine = ++loads;
+    batch(() => {
+      state.value = 'loading';
+      seats.value = [];
+    });
+    if (list !== null && list.open) for (const zone of tvsZones('loading', 0)) list.update(zone);
+    host.seats(named).then(
+      (result) => {
+        if (mine === loads) showList(result);
+      },
+      (error: unknown) => {
+        console.warn('The TVs could not be read', error);
+        if (mine === loads) showList({ ok: false, failure: 'status' });
+      },
+    );
+  };
+
+  const askRemove = (seat: LicenceSeat): void => {
+    batch(() => {
+      removing.value = seat;
+      remove.value = 'asking';
+    });
+    const dialog = nav.push({
+      id: LICENCE_REMOVE_SCREEN,
+      zones: REMOVE_BUTTONS,
+      onIntent: (intent) => {
+        if (intent === 'BACK') removing.value = null;
+        return false;
+      },
+      onSelect: (focus) => {
+        if (focus.index === 0) {
+          removing.value = null;
+          nav.pop();
+          return;
+        }
+        if (remove.peek() === 'removing') return;
+        remove.value = 'removing';
+        const mine = loads;
+        const closeDialog = (): void => {
+          if (nav.top === dialog) {
+            removing.value = null;
+            nav.pop();
+          }
+        };
+        host.remove(seat.seat, named).then(
+          (result) => {
+            if (result.ok || result.failure === 'unknown') {
+              closeDialog();
+              // The list and the page's count (and this TV's licence, when it removed itself) follow.
+              if (mine === loads) {
+                if (result.ok) showList(result);
+                else load();
+              }
+              void licence.checkNow();
+              return;
+            }
+            remove.value = 'failed';
+          },
+          (error: unknown) => {
+            console.warn('The TV could not be removed', error);
+            remove.value = 'failed';
+          },
+        );
+      },
+    });
+  };
+
+  const tvs: TvsScreen = {
+    state,
+    seats,
+    removing,
+    remove,
+    get screen() {
+      return list;
+    },
+    open(code) {
+      named = code;
+      removing.value = null;
+      list = nav.push({
+        id: LICENCE_TVS_SCREEN,
+        zones: tvsZones('loading', 0),
+        onSelect: (focus) => {
+          if (focus.zone === 'rows') {
+            const seat = seats.peek()[focus.index];
+            if (seat !== undefined) askRemove(seat);
+            return;
+          }
+          if (tvsActions(state.peek())[focus.index] === 'retry') load();
+          else nav.pop();
+        },
+      });
+      load();
+    },
+  };
+
+  // Type a Lablo code.
+  const text = signal('');
+  const problem = signal<CodeProblem | null>(null);
+  const notice = signal<JoinNotice | null>(null);
+  const phase = signal<JoinPhase>('typing');
+  let form: Screen | null = null;
+
+  const refresh = (): void => {
+    if (form !== null && form.open) for (const zone of joinZones(phase.peek(), notice.peek())) form.update(zone);
+  };
+
+  /** A join's answer (one runs at a time: "Add this TV" needs the field, which a join hides). */
+  const answered = (result: LicenceResult | null): void => {
+    const found = joinNotice(result, (licence.view.peek()?.seats ?? 0) > 0);
+    if (found === null) {
+      options.joined();
+      batch(() => {
+        text.value = '';
+        phase.value = 'typing';
+      });
+      if (form !== null && nav.top === form) nav.pop();
+      return;
+    }
+    batch(() => {
+      notice.value = found;
+      phase.value = 'typing';
+    });
+    refresh();
+    if (form === null || nav.top !== form) return;
+    if (found === 'unknown') form.focus('field', 0);
+    else form.focus('actions', found === 'full' ? 1 : 0);
+  };
+
+  const submit = (): void => {
+    const typed = text.peek();
+    const found = codeProblem(typed);
+    problem.value = found;
+    if (found !== null) {
+      form?.focus('field', 0);
+      return;
+    }
+    const code = readBackupCode(typed)!;
+    batch(() => {
+      phase.value = 'joining';
+      notice.value = null;
+    });
+    refresh();
+    host
+      .info()
+      .then((info) => licence.checkNow({ label: seatLabel(info), code }))
+      .then(
+        (result) => answered(result),
+        (error: unknown) => {
+          console.warn('The join failed', error);
+          answered(null);
+        },
+      );
+  };
+
+  const join: JoinScreen = {
+    text,
+    problem,
+    notice,
+    phase,
+    setText(value) {
+      batch(() => {
+        text.value = codeTyped(value);
+        problem.value = null;
+        notice.value = null;
+      });
+      refresh();
+    },
+    open() {
+      batch(() => {
+        if (phase.peek() === 'typing') text.value = '';
+        problem.value = null;
+        notice.value = null;
+      });
+      form = nav.push({
+        id: LICENCE_JOIN_SCREEN,
+        zones: joinZones(phase.peek(), null),
+        onSelect: (focus) => {
+          if (phase.peek() === 'joining') {
+            nav.pop();
+            return;
+          }
+          if (focus.zone === 'field') {
+            editor.open(JOIN_FIELD);
+            return;
+          }
+          if (joinActions(notice.peek())[focus.index] === 'see') tvs.open(readBackupCode(text.peek()));
+          else submit();
+        },
+      });
+    },
+  };
+
+  return { join, tvs };
+}

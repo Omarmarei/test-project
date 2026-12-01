@@ -146,8 +146,11 @@ import type {
   ExtrasClient,
   GuideScanRequest,
   GuideScanResult,
+  LicenceRemoveRequest,
   LicenceResult,
   LicenceRunRequest,
+  LicenceSeatsRequest,
+  LicenceSeatsResult,
   ProgrammeMatch,
 } from '@lablo/data/client';
 import {
@@ -820,6 +823,23 @@ export class DataEngine {
     const start = this.options.startLicenceWorker;
     if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
     return this.withWorker('licence', start, createLicenceClient, (client) => client.call('code'));
+  }
+
+  /**
+   * The household's TVs (step 73b1), from a licence worker of its own: the kept code's household,
+   * or a typed code's (a TV with no seat freeing one on a full code). Labels come opened.
+   */
+  licenceSeats(request: LicenceSeatsRequest): Promise<LicenceSeatsResult> {
+    const start = this.options.startLicenceWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
+    return this.withWorker('licence', start, createLicenceClient, (client) => client.call('seats', request));
+  }
+
+  /** Frees a seat of the household (step 73b1), in a licence worker of its own; answers the TVs left. */
+  licenceRemoveSeat(request: LicenceRemoveRequest): Promise<LicenceSeatsResult> {
+    const start = this.options.startLicenceWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
+    return this.withWorker('licence', start, createLicenceClient, (client) => client.call('remove', request));
   }
 
   /**

@@ -1,6 +1,8 @@
 import type { ReadonlySignal } from '@preact/signals';
 import type { LicenceLockReason } from '@lablo/data/client';
 import type { RootBackPolicy } from '@lablo/platform-api';
+import type { EditorBinding, TextEditorOptions } from '@lablo/ui';
+import { bindEditor, createTextEditor } from '@lablo/ui';
 import { LICENCE_LOCK_SCREEN } from '../licence-lock';
 import type { LicencePage, LicencePageOptions } from './licence-page';
 import { LICENCE_CODE_SCREEN } from './household';
@@ -8,6 +10,7 @@ import { LICENCE_SCREEN, createLicenceCheck, createLicencePage } from './licence
 import { LicenceScreens } from './LicenceScreens';
 import type { LockCard } from './lock-card';
 import { LICENCE_EXIT_SCREEN, createLockCard } from './lock-card';
+import { LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN } from './seats';
 
 /**
  * licence.js (RELAY step 72b; PLAN-2 §6.1: "The lock, purchase and Licence screens are in a lazy
@@ -27,6 +30,8 @@ export interface LicenceFile {
   /** Paints the page or the card while one of `screens` is on top. */
   readonly Screen: typeof LicenceScreens;
   readonly screens: readonly string[];
+  /** The typed Lablo code's field (step 73b1): the app's text editor. */
+  readonly editor: EditorBinding;
 }
 
 export interface LicenceFileOptions extends LicencePageOptions {
@@ -38,11 +43,14 @@ export interface LicenceFileOptions extends LicencePageOptions {
   readonly rootBack: RootBackPolicy;
   /** Leaves the app. */
   readonly leave: () => void;
+  /** The platform's keys and keyboard, for the typed Lablo code's field (step 73b1). */
+  readonly platform: TextEditorOptions['platform'];
 }
 
 export function openLicence(options: LicenceFileOptions): LicenceFile {
   const check = createLicenceCheck(options.licence);
-  const page = createLicencePage({ nav: options.nav, licence: options.licence, check, household: options.household });
+  const textEditor = createTextEditor({ platform: options.platform, nav: options.nav });
+  const page = createLicencePage({ nav: options.nav, licence: options.licence, check, household: options.household, editor: textEditor });
   const lock = createLockCard({
     nav: options.nav,
     locked: options.licence.locked,
@@ -53,5 +61,11 @@ export function openLicence(options: LicenceFileOptions): LicenceFile {
     rootBack: options.rootBack,
     leave: options.leave,
   });
-  return { page, lock, Screen: LicenceScreens, screens: [LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN] };
+  return {
+    page,
+    lock,
+    Screen: LicenceScreens,
+    screens: [LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN],
+    editor: bindEditor(textEditor),
+  };
 }

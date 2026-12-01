@@ -1,7 +1,7 @@
 import { sha256, signKeyPairFromSeed, toBase64Url, tokenHash, utf8, verifyLicenceToken } from '@lablo/crypto';
 import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema } from '@lablo/protocol/licence';
 import { describe, expect, it } from 'vitest';
-import { LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LicenceStandIn, devLicenceTokenKey, licencePath, lockingLicence } from './licence-stand-in';
+import { LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_PATH, LICENCE_SEAT_REMOVE_PATH, LicenceStandIn, devLicenceTokenKey, licencePath, lockingLicence } from './licence-stand-in';
 
 // RELAY step 72b: the e2e's stand-in for apps/web's `POST /v1/licence/check`.
 
@@ -76,7 +76,7 @@ describe('LicenceStandIn', () => {
 
   it('answers the household’s create (step 73a): its seven fields, a token with one seat unless it names its seats; 503 until the test gives one', async () => {
     expect(LICENCE_HOUSEHOLD_PATH).toBe('/v1/licence/household');
-    expect([licencePath(LICENCE_CHECK_PATH), licencePath(LICENCE_HOUSEHOLD_PATH + '?x=1'), licencePath('/v1/licence/seat')]).toEqual([true, true, false]);
+    expect([licencePath(LICENCE_CHECK_PATH), licencePath(LICENCE_HOUSEHOLD_PATH + '?x=1'), licencePath('/v1/licence/redeem')]).toEqual([true, true, false]);
     const standIn = new LicenceStandIn(() => NOW);
     const id = toBase64Url(new Uint8Array(32).fill(3));
     const create = (fields: Record<string, unknown> = {}) => body({ householdId: id, auth: id, label: { nonce: toBase64Url(new Uint8Array(24)), ct: toBase64Url(new Uint8Array(20)) }, ...fields });
@@ -104,6 +104,71 @@ describe('LicenceStandIn', () => {
       [LICENCE_HOUSEHOLD_PATH, 400],
       [LICENCE_HOUSEHOLD_PATH, 400],
     ]);
+  });
+
+  it('keeps the households (step 73b1): a create seats the TV; the join, the list and the removal as the server answers them', async () => {
+    expect([LICENCE_SEAT_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_REMOVE_PATH]).toEqual(['/v1/licence/seat', '/v1/licence/seats', '/v1/licence/seat/remove']);
+    expect([licencePath(LICENCE_SEAT_PATH), licencePath(LICENCE_SEATS_PATH), licencePath(LICENCE_SEAT_REMOVE_PATH)]).toEqual([true, true, true]);
+    const standIn = new LicenceStandIn(() => NOW);
+    const home = toBase64Url(new Uint8Array(32).fill(3));
+    const auth = toBase64Url(new Uint8Array(32).fill(4));
+    const other = toBase64Url(new Uint8Array(32).fill(5));
+    const second = toBase64Url(new Uint8Array(32).fill(8));
+    const label = (n: number) => ({ nonce: toBase64Url(new Uint8Array(24).fill(n)), ct: toBase64Url(new Uint8Array(20).fill(n)) });
+    const seatBody = (tvId: string, fields: Record<string, unknown> = {}) => new TextEncoder().encode(JSON.stringify({ tvId, secret: SECRET, platform: 'browser', appVersion: '1.1.0', householdId: home, auth, label: label(1), ...fields }));
+    const listBody = (tvId: string, fields: Record<string, unknown> = {}) => new TextEncoder().encode(JSON.stringify({ tvId, secret: SECRET, householdId: home, auth, ...fields }));
+    const parse = (answer: { body: unknown }) => JSON.parse(String(answer.body)) as { seats: { seat: string; label: unknown; self: boolean; addedAt: number }[] };
+    const doc = (answer: { body: unknown }) => JSON.parse((JSON.parse(String(answer.body)) as { doc: string }).doc) as { seats: number };
+
+    // A join on a household nobody made: 404; no TV seated.
+    standIn.household = { state: 'trial', trialEnds: NOW + DAY };
+    expect((await standIn.answer('POST', LICENCE_SEAT_PATH, seatBody(second))).status).toBe(404);
+    // The create makes it and seats the first TV.
+    const made = await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, seatBody(TV_ID));
+    expect([made.status, doc(made).seats]).toEqual([200, 1]);
+    // Another `auth` for it: 401, for a create and a join.
+    expect((await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, seatBody(second, { auth: other }))).status).toBe(401);
+    expect((await standIn.answer('POST', LICENCE_SEAT_PATH, seatBody(second, { auth: other }))).status).toBe(401);
+    // The join: `household`'s answer by default, the seats counted; `join` answers it when set.
+    const joined = await standIn.answer('POST', LICENCE_SEAT_PATH, seatBody(second, { label: label(2) }));
+    expect([joined.status, doc(joined).seats]).toEqual([200, 2]);
+    standIn.join = { status: 503 };
+    expect((await standIn.answer('POST', LICENCE_SEAT_PATH, seatBody(second))).status).toBe(503);
+    standIn.join = null;
+    // The same TV again: its new label, no new seat.
+    expect(doc(await standIn.answer('POST', LICENCE_SEAT_PATH, seatBody(second, { label: label(6) }))).seats).toBe(2);
+    // The list for the asking TV, in the order they came; a TV the test added.
+    const added = standIn.seat(home, auth, label(7), NOW + 1);
+    const list = await standIn.answer('POST', LICENCE_SEATS_PATH, listBody(second));
+    expect(list.status).toBe(200);
+    expect(parse(list).seats.map((one) => [one.label, one.self])).toEqual([
+      [label(1), false],
+      [label(6), true],
+      [label(7), false],
+    ]);
+    // Full at five: a sixth TV is refused (409); so is a TV seated in another household.
+    standIn.seat(home, auth, label(8));
+    standIn.seat(home, auth, label(9));
+    expect((await standIn.answer('POST', LICENCE_SEAT_PATH, seatBody(other))).status).toBe(409);
+    const away = toBase64Url(new Uint8Array(32).fill(11));
+    standIn.seat(away, auth, label(1));
+    expect((await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, seatBody(TV_ID, { householdId: away }))).status).toBe(409);
+    // A check from a seated TV counts its household's seats unless the answer names them.
+    standIn.next = { state: 'trial', trialEnds: NOW + DAY };
+    expect(doc(await standIn.answer('POST', LICENCE_CHECK_PATH, body({ tvId: second }))).seats).toBe(5);
+    expect(doc(await standIn.answer('POST', LICENCE_CHECK_PATH, body({ tvId: other }))).seats).toBe(0);
+    standIn.next = { state: 'trial', trialEnds: NOW + DAY, seats: 2 };
+    expect(doc(await standIn.answer('POST', LICENCE_CHECK_PATH, body({ tvId: second }))).seats).toBe(2);
+    // The removal answers the list; an unknown seat, household or TV, another auth, a body that isn't one.
+    const removed = await standIn.answer('POST', LICENCE_SEAT_REMOVE_PATH, listBody(second, { seat: added.seat }));
+    expect([removed.status, parse(removed).seats.length]).toEqual([200, 4]);
+    expect((await standIn.answer('POST', LICENCE_SEAT_REMOVE_PATH, listBody(second, { seat: added.seat }))).status).toBe(404);
+    expect((await standIn.answer('POST', LICENCE_SEATS_PATH, listBody(second, { householdId: other }))).status).toBe(404);
+    expect((await standIn.answer('POST', LICENCE_SEATS_PATH, listBody(second, { auth: other }))).status).toBe(401);
+    expect((await standIn.answer('POST', LICENCE_SEATS_PATH, listBody(toBase64Url(new Uint8Array(32).fill(12))))).status).toBe(401);
+    for (const bad of [listBody(second, { extra: 1 }), listBody(second, { seat: added.seat }), seatBody(second)]) expect((await standIn.answer('POST', LICENCE_SEATS_PATH, bad)).status).toBe(400);
+    expect((await standIn.answer('POST', LICENCE_SEAT_REMOVE_PATH, listBody(second))).status).toBe(400);
+    expect((await standIn.answer('POST', LICENCE_SEAT_PATH, listBody(second))).status).toBe(400);
   });
 
   it('answers the TV’s preflight', async () => {

@@ -217,7 +217,7 @@ export function createBackupClient(port: RpcPort & { onerror?: ((event: ErrorEve
 }
 
 // The licence (RELAY step 72a): the run's request and its answer, which main reads as a small state.
-export type { LicenceFailure, LicenceResult, LicenceRunRequest, LicenceTokenSource } from './licence-service';
+export type { LicenceFailure, LicenceRemoveRequest, LicenceResult, LicenceRunRequest, LicenceSeat, LicenceSeatsRequest, LicenceSeatsResult, LicenceTokenSource } from './licence-service';
 export type { LicenceLockReason, LicenceStatus, LicenceViewState } from './licence-state';
 export type { PolicyLicence } from './config-policy';
 
