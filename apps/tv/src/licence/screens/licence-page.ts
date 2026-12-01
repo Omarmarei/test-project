@@ -240,11 +240,12 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
   };
 
   /**
-   * A purchase or a voucher worked (step 74a3): the page thanks; a purchase that made the code
-   * shows it in the Buy screen's place, and otherwise the Buy screen (`over`) closes when on top.
+   * A purchase or a voucher worked (step 74a3): the page thanks when a licence came (`thanks`; not
+   * for a reviewer's `lock` code, step 74b); a purchase that made the code shows it in the Buy
+   * screen's place, and otherwise the Buy screen (`over`) closes when on top.
    */
-  const thank = (made: boolean, over: Screen | null): void => {
-    bought.value = true;
+  const thank = (made: boolean, over: Screen | null, thanks: boolean): void => {
+    if (thanks) bought.value = true;
     const close = (): void => {
       if (over !== null && nav.top === over) nav.pop();
     };

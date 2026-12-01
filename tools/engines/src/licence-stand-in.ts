@@ -48,7 +48,9 @@
  *   stand-in's clock), once per receipt; the token for a seated TV `licensed` with it;
  * - **the voucher** (`POST /v1/licence/redeem`): `voucher()` adds one; `redeem` answers it the same
  *   way; 404 for no such voucher, 409 for one used; the voucher's licence becomes the TV's own,
- *   which its answers (and its later checks) say when its household has none.
+ *   which its answers (and its later checks) say when its household has none. A reviewer's `lock`
+ *   voucher (step 74b) is used up and keeps no licence: its answer is `redeem`'s as it is (the
+ *   test says the trial is over, as the server ends it).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
@@ -173,8 +175,8 @@ export class LicenceStandIn {
   redeem: LicenceStandInNext | null = null;
   /** The receipts taken, and the household each paid for (step 74a3). */
   readonly receipts = new Map<string, string>();
-  /** The vouchers the test gave: each one's licence, `null` once used (step 74a3). */
-  readonly vouchers = new Map<string, StandInLicence | null>();
+  /** The vouchers the test gave: each one's licence (`lock`: a reviewer's, none; step 74b), `null` once used (step 74a3). */
+  readonly vouchers = new Map<string, StandInLicence | 'lock' | null>();
   /** The TVs' own licences, by `tvId` (a voucher's, step 74a3). */
   readonly tvLicences = new Map<string, StandInLicence>();
   /** The households by id (step 73b1). */
@@ -231,8 +233,8 @@ export class LicenceStandIn {
     household.licence = licence;
   }
 
-  /** A voucher the TV can redeem (step 74a3): its code (12 Crockford characters) and the licence it gives. */
-  voucher(code: string, licence: StandInLicence): void {
+  /** A voucher the TV can redeem (step 74a3): its code (12 Crockford characters) and the licence it gives (`lock`: none, step 74b). */
+  voucher(code: string, licence: StandInLicence | 'lock'): void {
     this.vouchers.set(code, licence);
   }
 
@@ -350,7 +352,7 @@ export class LicenceStandIn {
     if (licence === undefined) return [404, '{"error":"not_found"}'];
     if (licence === null) return [409, '{"error":"conflict"}'];
     this.vouchers.set(code, null);
-    this.tvLicences.set(tvId, licence);
+    if (licence !== 'lock') this.tvLicences.set(tvId, licence);
     return this.token(tvId, this.forTv(tvId, next));
   }
 

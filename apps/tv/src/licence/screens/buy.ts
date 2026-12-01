@@ -75,9 +75,10 @@ export interface BuyOptions {
   readonly editor: Pick<TextEditor, 'open'>;
   /**
    * A purchase or a voucher worked. `made`: the purchase made the Lablo code; `over`: this screen,
-   * which the page replaces with the code screen or closes when it is still on top.
+   * which the page replaces with the code screen or closes when it is still on top; `thanks`: a
+   * licence came (a purchase always; a voucher unless it was a reviewer's `lock` code, step 74b).
    */
-  readonly done: (made: boolean, over: Screen | null) => void;
+  readonly done: (made: boolean, over: Screen | null, thanks: boolean) => void;
 }
 
 export interface BuyScreen {
@@ -174,7 +175,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
     pending = null;
     phase.value = 'ready';
     show('actions', 0);
-    options.done(made, screen);
+    options.done(made, screen, true);
   };
 
   const buy = async (offer: StoreOffer, index: number): Promise<void> => {
@@ -218,7 +219,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
     nav,
     licence,
     editor: options.editor,
-    redeemed: () => options.done(false, screen),
+    redeemed: (licensed) => options.done(false, screen, licensed),
   });
 
   return {

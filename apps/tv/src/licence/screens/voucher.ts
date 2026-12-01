@@ -16,7 +16,8 @@ import type { LicenceSource } from './licence-page';
  *   licence run on main's schedule (`checkNow({voucher})`), in place of the check. While it runs:
  *   "Redeeming your voucher…" and "Close"; Back or Close leaves, and the run goes on (its answer
  *   sets the view);
- * - it works: the screen closes (when on top) and `redeemed` closes the Buy screen, the page thanks;
+ * - it works: the screen closes (when on top) and `redeemed` closes the Buy screen; the page thanks
+ *   when the answer is a licence (step 74b: a reviewer's `lock` code is taken but gives none);
  *   it doesn't: a line under the field, the focus on the field (`unknown`: no such voucher;
  *   `used`: used already) or on the button (`failed`).
  *
@@ -82,8 +83,11 @@ export interface VoucherOptions {
   readonly licence: LicenceSource;
   /** Opens the field's edit (OK on the field). */
   readonly editor: Pick<TextEditor, 'open'>;
-  /** A voucher was taken (this screen closed already when it was on top). */
-  readonly redeemed: () => void;
+  /**
+   * A voucher was taken (this screen closed already when it was on top). `licensed`: its answer
+   * says a licence (a reviewer's `lock` code gives none: the trial ends instead, step 74b).
+   */
+  readonly redeemed: (licensed: boolean) => void;
 }
 
 export interface VoucherScreen {
@@ -126,7 +130,7 @@ export function createVoucher(options: VoucherOptions): VoucherScreen {
         phase.value = 'typing';
       });
       if (form !== null && nav.top === form) nav.pop();
-      options.redeemed();
+      options.redeemed(result!.status.state === 'licensed');
       return;
     }
     batch(() => {

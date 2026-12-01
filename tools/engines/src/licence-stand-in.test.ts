@@ -291,6 +291,24 @@ describe('LicenceStandIn', () => {
     for (const bad of [redeem('k7q2m9xw4htb'), redeem('K7Q2M9XW4HTB', { extra: 1 }), standIn.answer('POST', LICENCE_REDEEM_PATH, body())]) expect((await bad).status).toBe(400);
   });
 
+  it('answers a reviewer\u2019s `lock` voucher (step 74b): used up, no licence kept, `redeem`\u2019s answer as it is', async () => {
+    const standIn = new LicenceStandIn(() => NOW);
+    const redeem = (code: string) => standIn.answer('POST', LICENCE_REDEEM_PATH, body({ code }));
+    const doc = (answer: { body: unknown }) => JSON.parse((JSON.parse(String(answer.body)) as { doc: string }).doc) as Record<string, unknown>;
+    standIn.voucher('M3RB7KXH2QDA', 'lock');
+    standIn.redeem = { state: 'locked' };
+    const used = await redeem('M3RB7KXH2QDA');
+    expect([used.status, doc(used)]).toEqual([200, { v: 1, tvIdHash: tokenHash(TV_ID), state: 'locked', seats: 0, serverNow: NOW, expiresAt: NOW + 7 * DAY }]);
+    expect(standIn.vouchers.get('M3RB7KXH2QDA')).toBeNull();
+    expect(standIn.tvLicences.size).toBe(0);
+    expect((await redeem('M3RB7KXH2QDA')).status).toBe(409);
+    // Then a `lifetime` code: licensed, and its next check too.
+    standIn.voucher('K7Q2M9XW4HTB', { kind: 'lifetime' });
+    expect(doc(await redeem('K7Q2M9XW4HTB'))).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    standIn.next = { state: 'locked' };
+    expect(doc(await standIn.answer('POST', LICENCE_CHECK_PATH, body()))).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+  });
+
   it('answers the TV\u2019s preflight', async () => {
     const answer = await new LicenceStandIn(() => NOW).answer('OPTIONS', LICENCE_CHECK_PATH, new Uint8Array());
     expect(answer.status).toBe(204);

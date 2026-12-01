@@ -50,8 +50,8 @@ const buttonsOf = (tree: unknown) =>
 function view(fields: Partial<LicenceView> = {}): LicenceView {
   return { state: 'locked', ends: null, reason: 'over', seats: 0, household: false, ahead: 0, ...fields };
 }
-const answer = (failure: LicenceResult['failure']): LicenceResult => ({
-  status: { state: failure === null ? 'licensed' : 'locked', ends: null, reason: null, seats: 0, now: T0, changesAt: null },
+const answer = (failure: LicenceResult['failure'], state: LicenceResult['status']['state'] = failure === null ? 'licensed' : 'locked'): LicenceResult => ({
+  status: { state, ends: null, reason: null, seats: 0, now: T0, changesAt: null },
   token: failure === null ? 'fresh' : 'none',
   failure,
   household: false,
@@ -193,6 +193,55 @@ describe('"I have a voucher"', () => {
     expect(t.nav.top.id).toBe(LICENCE_SCREEN);
     expect(t.page.bought.value).toBe(true);
     expect([t.voucher.text.value, t.voucher.phase.value]).toEqual(['', 'typing']);
+  });
+
+  // RELAY step 74b: a store reviewer's `lock` code is taken but gives no licence.
+  it('a code taken with no licence (a reviewer’s `lock` code: locked, or exempt where the lock is off): the voucher and Buy screens close; the page doesn’t thank', async () => {
+    for (const state of ['locked', 'exempt', 'trial'] as const) {
+      const t = setup();
+      await t.open();
+      t.submit(VOUCHER);
+      await settle();
+      t.asks[0]!.resolve(answer(null, state));
+      await settle();
+      expect(t.nav.top.id, state).toBe(LICENCE_SCREEN);
+      expect(t.page.bought.value, state).toBe(false);
+      expect([t.voucher.text.value, t.voucher.phase.value, t.voucher.notice.value], state).toEqual(['', 'typing', null]);
+    }
+  });
+
+  it('a `lock` code whose answer comes after "Close": the Buy screen closes too; no thanks', async () => {
+    const t = setup();
+    await t.open();
+    t.submit(VOUCHER);
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(LICENCE_BUY_SCREEN);
+    await settle();
+    t.asks[0]!.resolve(answer(null, 'locked'));
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(false);
+  });
+
+  it('a `lock` code, then a `lifetime` code: the page thanks for the second', async () => {
+    const t = setup();
+    await t.open();
+    t.submit(VOUCHER);
+    await settle();
+    t.asks[0]!.resolve(answer(null, 'locked'));
+    await settle();
+    expect(t.page.bought.value).toBe(false);
+    t.page.buy!.open();
+    await settle();
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    t.submit('M3RB 7KXH 2QDA');
+    await settle();
+    expect(t.asks.map((a) => a.ask)).toEqual([{ voucher: VOUCHER }, { voucher: 'M3RB7KXH2QDA' }]);
+    t.asks[1]!.resolve(answer(null, 'licensed'));
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(true);
   });
 
   it('no such voucher or one used: its notice, the focus on the field; a failure: its notice, the focus on the button', async () => {
