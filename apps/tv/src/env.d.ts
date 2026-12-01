@@ -8,6 +8,8 @@ declare const __APP_ID__: string;
 declare const __APP_VERSION__: string;
 /** Replaced at build time: the config's Ed25519 public keys this build trusts, base64url. */
 declare const __CONFIG_KEYS__: string[];
+/** Replaced at build time (tv-defines.config.ts, step 75a2): Paymentwall's public project key, LG's store (`null`: none). */
+declare const __PAYMENTWALL_KEY__: string | null;
 
 /**
  * Worker imports: `import HelloWorker from './workers/hello.worker?worker'`.

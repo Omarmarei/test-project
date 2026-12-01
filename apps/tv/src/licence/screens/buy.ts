@@ -1,7 +1,8 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
 import type { LicencePurchase, LicenceResult } from '@lablo/data/client';
-import type { DeviceInfo, Store, StoreOffer, StoreShelf } from '@lablo/platform-api';
+import type { DeviceInfo, Store, StoreOffer, StoreProduct, StoreShelf } from '@lablo/platform-api';
+import { PAYMENTWALL_STORE } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { LicenceView } from '../licence-schedule';
 import { seatLabel } from './household';
@@ -30,24 +31,51 @@ import { createVoucher } from './voucher';
  *   receipt once), and the screen opens so until it is taken.
  * - **It works:** `done` with whether the purchase made the code (none was kept before): the page
  *   shows it in this screen's place, or closes this screen, and thanks.
+ * - **A store that tells the server itself** (step 75a2: LG's Paymentwall, whose pingback brings the
+ *   purchase): `paying` while its own screens are open (no buttons; every key is the store's, so
+ *   the screen takes each one from the navigator), then `confirming` (a check at once and every
+ *   `CONFIRM_EVERY_MS`, `CONFIRM_CHECKS` in all) until the licence the purchase gives shows
+ *   (`paidArrived`), from these checks or any other; then `done` as above. After the checks, `late`:
+ *   "Check again" runs one more. Close leaves; the wait goes on, and the screen opens on it.
  *
  * One ask at a time: nothing more is sent while a purchase runs. licence.js code (a lazy file).
  */
 
 export const LICENCE_BUY_SCREEN = 'licence-buy';
 
-/** The screen's state: the shelf loading, the offers (or none), a purchase running, or a receipt not confirmed yet. */
-export type BuyPhase = 'loading' | 'ready' | 'buying' | 'unconfirmed';
+/**
+ * The screen's state: the shelf loading, the offers (or none), a purchase running, or a receipt not
+ * confirmed yet; for a store that tells the server itself (step 75a2), its screens open, the
+ * licence awaited, or not come after the checks.
+ */
+export type BuyPhase = 'loading' | 'ready' | 'buying' | 'paying' | 'confirming' | 'late' | 'unconfirmed';
 /** Why a purchase didn't happen: it failed, or the create was refused. */
 export type BuyNotice = 'failed' | 'conflict';
 /** The screen's buttons. */
-export type BuyAction = 'voucher' | 'retry' | 'close';
+export type BuyAction = 'voucher' | 'retry' | 'again' | 'close';
 
-/** The buttons for `phase`. */
+/** The checks after a purchase the store tells the server itself (step 75a2): at once, then every `CONFIRM_EVERY_MS`. */
+export const CONFIRM_CHECKS = 12;
+export const CONFIRM_EVERY_MS = 5_000;
+
+/** The buttons for `phase` (none while the store's own screens are open). */
 export function buyActions(phase: BuyPhase): BuyAction[] {
-  if (phase === 'buying') return ['close'];
+  if (phase === 'paying') return [];
+  if (phase === 'buying' || phase === 'confirming') return ['close'];
   if (phase === 'unconfirmed') return ['retry', 'close'];
+  if (phase === 'late') return ['again', 'close'];
   return ['voucher', 'close'];
+}
+
+/**
+ * Whether `view` shows the licence a purchase of `product` gives (step 75a2): licensed for life;
+ * for a pass, a pass ending later than `before` (the pass held before the purchase; `null`: none)
+ * does too.
+ */
+export function paidArrived(product: StoreProduct, before: number | null, view: LicenceView | null): boolean {
+  if (view === null || view.state !== 'licensed') return false;
+  if (view.ends === null) return true;
+  return product === 'pass' && (before === null || view.ends > before);
 }
 
 /** Whether a licence can be bought for `view`: a trial, a lock, or a pass (lifetime has nothing to add). */
@@ -86,6 +114,8 @@ export interface BuyScreen {
   /** The store's shelf (`null`: nothing for sale here, or still loading). */
   readonly shelf: ReadonlySignal<StoreShelf | null>;
   readonly notice: ReadonlySignal<BuyNotice | null>;
+  /** The store's own screens are in English only (Paymentwall's, step 75a2). */
+  readonly english: boolean;
   readonly voucher: VoucherScreen;
   /** The screen once opened. */
   readonly screen: Screen | null;
@@ -104,6 +134,10 @@ export function createBuy(options: BuyOptions): BuyScreen {
   /** The receipt the server hasn't taken yet, and whether its purchase made the code. */
   let pending: LicencePurchase | null = null;
   let made = false;
+  /** A paid purchase whose licence the screen awaits (step 75a2): the product, and the pass's end before. */
+  let awaited: { readonly product: StoreProduct; readonly before: number | null } | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let unwatch: (() => void) | null = null;
 
   const offers = (): readonly StoreOffer[] => (phase.peek() === 'ready' ? (shelf.peek()?.offers ?? []) : []);
   const zones = (): ZoneSpec[] => [
@@ -121,7 +155,8 @@ export function createBuy(options: BuyOptions): BuyScreen {
   const shelved = (mine: number, found: StoreShelf | null): void => {
     if (mine !== loads) return;
     batch(() => {
-      shelf.value = found;
+      // A receipt's purchase names the country: a receipt store's shelf without one is none.
+      shelf.value = found !== null && found.country === null && store?.id !== PAYMENTWALL_STORE ? null : found;
       phase.value = 'ready';
     });
     if (offers().length > 0) show('offers', 0);
@@ -178,6 +213,47 @@ export function createBuy(options: BuyOptions): BuyScreen {
     options.done(made, screen, true);
   };
 
+  /** The awaited licence came: the wait ends as a receipt's purchase does. */
+  const arrived = (): void => {
+    if (awaited === null) return;
+    awaited = null;
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    unwatch!();
+    unwatch = null;
+    phase.value = 'ready';
+    show('actions', 0);
+    options.done(made, screen, true);
+  };
+
+  /** A check, and `left - 1` more every `CONFIRM_EVERY_MS` while the licence hasn't come; then `late`. */
+  const confirm = (left: number): void => {
+    timer = null;
+    phase.value = 'confirming';
+    show('actions', 0);
+    licence
+      .checkNow()
+      .catch((error: unknown) => console.warn('The check after a payment failed', error))
+      .then(() => {
+        if (awaited === null) return;
+        if (left > 1) timer = setTimeout(() => confirm(left - 1), CONFIRM_EVERY_MS);
+        else {
+          phase.value = 'late';
+          show('actions', 0);
+        }
+      });
+  };
+
+  /** Paid at a store that tells the server itself: the licence awaited, from these checks or any other. */
+  const awaitLicence = (product: StoreProduct, before: number | null): void => {
+    awaited = { product, before };
+    unwatch = licence.view.subscribe((shown) => {
+      // (A microtask later: the subscribe's first call comes before `unwatch` is set.)
+      if (awaited !== null && paidArrived(awaited.product, awaited.before, shown)) void Promise.resolve().then(arrived);
+    });
+    confirm(CONFIRM_CHECKS);
+  };
+
   const buy = async (offer: StoreOffer, index: number): Promise<void> => {
     const sold = shelf.peek();
     if (store === undefined || sold === null || phase.peek() !== 'ready') return;
@@ -187,7 +263,10 @@ export function createBuy(options: BuyOptions): BuyScreen {
     });
     show('actions', 0);
     // A code new to this TV is shown once it is paid for (73a's code screen).
-    const making = !(licence.view.peek()?.household ?? false);
+    const held = licence.view.peek();
+    const making = !(held?.household ?? false);
+    // A pass held now: the pass bought ends later (step 75a2).
+    const before = held !== null && held.state === 'licensed' ? held.ends : null;
     try {
       const info = await host.info();
       const created = await licence.checkNow({ label: seatLabel(info) });
@@ -200,12 +279,26 @@ export function createBuy(options: BuyOptions): BuyScreen {
         back('failed', index);
         return;
       }
+      if (store.id === PAYMENTWALL_STORE) {
+        // Its own screens take the keys until they close.
+        phase.value = 'paying';
+        show('actions', 0);
+        const paid = await store.buy(offer.product, id);
+        if (!paid.ok) {
+          back(paid.failure === 'cancelled' ? null : 'failed', index);
+          return;
+        }
+        made = making;
+        awaitLicence(offer.product, before);
+        return;
+      }
       const bought = await store.buy(offer.product, id);
       if (!bought.ok) {
         back(bought.failure === 'cancelled' ? null : 'failed', index);
         return;
       }
-      pending = { country: sold.country, store: store.id, product: offer.product, receipt: bought.receipt };
+      // (A receipt store's shelf names its country: `shelved`.)
+      pending = { country: sold.country!, store: store.id, product: offer.product, receipt: bought.receipt };
       made = making;
     } catch (error) {
       console.warn('The purchase failed', error);
@@ -226,20 +319,23 @@ export function createBuy(options: BuyOptions): BuyScreen {
     phase,
     shelf,
     notice,
+    english: store?.id === PAYMENTWALL_STORE,
     voucher,
     get screen() {
       return screen;
     },
     open() {
       notice.value = null;
-      // A purchase running, or a receipt not taken yet, shows as such; otherwise the shelf afresh.
-      const busy = phase.peek() === 'buying' || pending !== null;
+      // A purchase running, a receipt not taken yet, or a licence awaited, shows as such; otherwise the shelf afresh.
+      const busy = phase.peek() === 'buying' || pending !== null || awaited !== null;
       // (Before the push: a platform with no store has its answer at once, and the zones follow it.)
       if (!busy) load();
       screen = nav.push({
         id: LICENCE_BUY_SCREEN,
         zones: zones(),
         initial: 'actions',
+        // The store's own screens are open: every key is theirs.
+        onIntent: () => phase.peek() === 'paying',
         onSelect: (focus) => {
           if (focus.zone === 'offers') {
             const offer = offers()[focus.index];
@@ -249,6 +345,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
           const action = buyActions(phase.peek())[focus.index];
           if (action === 'voucher') voucher.open();
           else if (action === 'retry') void post();
+          else if (action === 'again') confirm(1);
           else nav.pop();
         },
       });

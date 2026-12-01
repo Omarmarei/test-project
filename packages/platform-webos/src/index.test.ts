@@ -330,3 +330,16 @@ describe('createEngines (RELAY step 18)', () => {
     expect(calls).toEqual([{ uri: 'luna://com.webos.media/selectTrack', params: '{"mediaId":"_media7","type":"audio","index":2}' }]);
   });
 });
+
+describe("the webOS platform's store (RELAY step 75a2)", () => {
+  it('is Paymentwall with a project key, and none without one', async () => {
+    expect(createWebosPlatform().store).toBeUndefined();
+    expect(createWebosPlatform({ paymentwallKey: null }).store).toBeUndefined();
+    vi.stubGlobal('window', { document: {} });
+    const store = createWebosPlatform({ paymentwallKey: 't_lablo_test_key' }).store;
+    expect(store?.id).toBe('paymentwall');
+    // (Its page is made, not used, until the Buy screen opens.)
+    await expect(store?.restore()).resolves.toEqual([]);
+    vi.unstubAllGlobals();
+  });
+});

@@ -204,10 +204,14 @@ export type StoreProduct = (typeof STORE_PRODUCTS)[number];
 /**
  * A store the TV buys in and posts the receipt from, as the server names it (protocol's
  * `PURCHASE_STORES`): Samsung Checkout (step 76a), or the desktop's fake (step 74a2). LG's
- * Paymentwall (step 75a) pays by its own form, and its licence comes to the server by pingback.
+ * Paymentwall (step 75a) pays by its own form, and its licence comes to the server by pingback
+ * (`PAYMENTWALL_STORE`).
  */
 export const STORE_IDS = ['samsung', 'fake'] as const;
 export type StoreId = (typeof STORE_IDS)[number];
+
+/** The store that tells the server itself (a `PingbackStore`): LG's Paymentwall (step 75a2). */
+export const PAYMENTWALL_STORE = 'paymentwall';
 
 /** A product as the store sells it here. */
 export interface StoreOffer {
@@ -219,15 +223,25 @@ export interface StoreOffer {
 /** What the store sells here, and where. */
 export interface StoreShelf {
   /**
-   * The country the store sells in: ISO 3166-1 alpha-2, upper case. The purchase names it (Samsung:
-   * "The country code must be retrieved from the TV").
+   * The country the store sells in: ISO 3166-1 alpha-2, upper case. A receipt's purchase names it
+   * (Samsung: "The country code must be retrieved from the TV"), so a `ReceiptStore`'s shelf without
+   * one counts as none. `null`: Paymentwall's (step 75a2), which finds it by the viewer's address.
    */
-  readonly country: string;
+  readonly country: string | null;
   readonly offers: readonly StoreOffer[];
 }
 
-/** A purchase's end: the store's receipt, or why there is none (the viewer `cancelled`, or the store `failed`). */
-export type StoreBuy = { readonly ok: true; readonly receipt: string } | { readonly ok: false; readonly failure: 'cancelled' | 'failed' };
+/** No purchase: the viewer `cancelled`, or the store `failed`. */
+export interface StoreNoSale {
+  readonly ok: false;
+  readonly failure: 'cancelled' | 'failed';
+}
+
+/** A purchase's end at a `ReceiptStore`: the store's receipt, or why there is none. */
+export type StoreBuy = { readonly ok: true; readonly receipt: string } | StoreNoSale;
+
+/** A purchase's end at a `PingbackStore`: paid (the store tells the server itself), or why not. */
+export type StorePaid = { readonly ok: true } | StoreNoSale;
 
 /** A purchase the store holds that the server may not have yet. */
 export interface StoreReceipt {
@@ -237,22 +251,41 @@ export interface StoreReceipt {
 }
 
 /**
- * A TV store (RELAY step 74a2): the products at its own prices, a purchase, and the purchases it
- * holds. The licence worker posts a receipt to the server (`/v1/licence/purchase`), which checks it
- * with the store; the app never decides a licence from the store's answer alone.
+ * What every TV store does (RELAY step 74a2): the products at its own prices, and the purchases it
+ * holds. The app never decides a licence from the store's answer alone: the server's answer does.
  */
-export interface Store {
-  readonly id: StoreId;
+interface StoreShop {
   /** What it sells here, `null` when it can't sell here (no country, no products, the store unreachable). */
   products(): Promise<StoreShelf | null>;
+  /** The purchases it holds that the server may not have (Samsung's unapplied invoices, step 76a). */
+  restore(): Promise<readonly StoreReceipt[]>;
+}
+
+/**
+ * A store whose purchase gives the TV a receipt (step 74a2): the licence worker posts it to the
+ * server (`/v1/licence/purchase`), which checks it with the store. Samsung Checkout, the fake.
+ */
+export interface ReceiptStore extends StoreShop {
+  readonly id: StoreId;
   /**
    * Buys `product` for the household `customId` names (its id: Samsung's `OrderCustomID`, at most
    * 100 characters), so the household is made before a purchase.
    */
   buy(product: StoreProduct, customId: string): Promise<StoreBuy>;
-  /** The purchases it holds that the server may not have (Samsung's unapplied invoices, step 76a). */
-  restore(): Promise<readonly StoreReceipt[]>;
 }
+
+/**
+ * A store that tells the server itself (step 75a2): LG's Paymentwall, whose pingback brings the
+ * purchase to the server; the TV waits for the licence its checks bring.
+ */
+export interface PingbackStore extends StoreShop {
+  readonly id: typeof PAYMENTWALL_STORE;
+  /** Buys `product` for the household `customId` names (its id, as a receipt store's). */
+  buy(product: StoreProduct, customId: string): Promise<StorePaid>;
+}
+
+/** A TV store: one with receipts, or one that tells the server itself (told apart by `id`). */
+export type Store = ReceiptStore | PingbackStore;
 
 /**
  * The only seam between the app and a TV platform. Later steps add the optional extras listed
@@ -327,8 +360,8 @@ export interface Platform {
    */
   speak(text: string): Promise<PlatformCall>;
   /**
-   * The TV's store (RELAY step 74a2): the desktop's fake; Samsung Checkout from step 76a. Absent
-   * where the app buys nothing here (webOS: Paymentwall's form, step 75a).
+   * The TV's store (RELAY step 74a2): the desktop's fake; Paymentwall on webOS with a project key
+   * (step 75a2); Samsung Checkout from step 76a. Absent where the app buys nothing here.
    */
   readonly store?: Store;
   /** Leaves the app the platform's way (on webOS this is Back to the launcher). */

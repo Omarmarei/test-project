@@ -1,17 +1,23 @@
 import type { Platform, PlatformOptions } from '@lablo/platform-api';
 import { BROWSER_KEY_HELP, createBrowserPlatform } from '@lablo/platform-browser';
 import { createTizenPlatform } from '@lablo/platform-tizen';
-import { createWebosPlatform } from '@lablo/platform-webos';
+import { createPaymentwallStore, createWebosPlatform, paymentwallPage } from '@lablo/platform-webos';
 
 /**
  * The platform for this build. `__PLATFORM__` is a literal after replacement, so the
  * bundler drops the other adapters (tools/build checks that they are really gone).
  * `options.redirects`: where Tizen's redirect probe keeps its answers (the profile, step 20c1).
+ * webOS sells through Paymentwall with the build's project key (step 75a2); the desktop takes
+ * Paymentwall's store in place of its fake with `?store=paymentwall` (e2e serve a fake SDK).
  */
 export function createPlatform(options: PlatformOptions = {}): Platform {
   if (__PLATFORM__ === 'tizen') return createTizenPlatform(options);
-  if (__PLATFORM__ === 'webos') return createWebosPlatform();
-  return createBrowserPlatform();
+  if (__PLATFORM__ === 'webos') return createWebosPlatform({ paymentwallKey: __PAYMENTWALL_KEY__ });
+  const browser = createBrowserPlatform();
+  const key = __PAYMENTWALL_KEY__;
+  // (A regex, not URLSearchParams: its constructor would bring polyfills into every TV build's main.js.)
+  if (key === null || !/[?&]store=paymentwall(?:&|$)/.test(location.search)) return browser;
+  return { ...browser, store: createPaymentwallStore({ key, page: paymentwallPage(window) }) };
 }
 
 const TV_KEY_HELP: ReadonlyArray<readonly [string, string]> = [

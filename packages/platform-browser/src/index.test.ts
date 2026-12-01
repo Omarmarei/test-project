@@ -92,7 +92,7 @@ describe('createBrowserPlatform', () => {
     expect(await steered.store!.buy('pass', 'A'.repeat(43))).toEqual({ ok: false, failure: 'cancelled' });
     const platform = createBrowserPlatform(fakeEnv());
     const bought = await platform.store!.buy('lifetime', 'A'.repeat(43));
-    expect(await platform.store!.restore()).toEqual([{ product: 'lifetime', receipt: (bought as { receipt: string }).receipt }]);
+    expect(await platform.store!.restore()).toEqual([{ product: 'lifetime', receipt: 'receipt' in bought ? bought.receipt : '' }]);
   });
 
   it('applies the tier, locale and country URL overrides', async () => {

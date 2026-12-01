@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEV_API_BASE, PRODUCTION_API_BASE, appIdFor, defineValues, readConfigKeys, trustedConfigKeys, tvDefines } from '../../../tv-defines.config';
+import { DEV_API_BASE, DEV_PAYMENTWALL_KEY, PAYMENTWALL_PROJECT_KEY, PRODUCTION_API_BASE, appIdFor, defineValues, readConfigKeys, trustedConfigKeys, tvDefines } from '../../../tv-defines.config';
 import { checkAppinfo, checkConfigXml, fillTemplate } from './platform-files';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
@@ -33,16 +33,20 @@ describe('tvDefines', () => {
     const keys = JSON.parse(readFileSync(path.join(ROOT, 'config/keys.json'), 'utf8')) as { production: string[]; dev: string };
     const { version } = JSON.parse(readFileSync(path.join(ROOT, 'apps/tv/package.json'), 'utf8')) as { version: string };
     expect(keys.dev).toBe(DEV);
-    expect(tvDefines('dev')).toEqual({ apiBase: DEV_API_BASE, version, configKeys: [...keys.production, DEV] });
+    expect(tvDefines('dev')).toEqual({ apiBase: DEV_API_BASE, version, configKeys: [...keys.production, DEV], paymentwallKey: DEV_PAYMENTWALL_KEY });
     expect(tvDefines('package').version).toBe(version);
     // No production domain before step 34: the TV build asks the dev address (on a TV, itself).
     expect(PRODUCTION_API_BASE).toBeNull();
     expect(tvDefines('package').apiBase).toBe('http://127.0.0.1:3100');
+    // Nor a Paymentwall project before step 34 (step 75a2): no store on the LG; the dev app's made-up key.
+    expect(PAYMENTWALL_PROJECT_KEY).toBeNull();
+    expect(tvDefines('package').paymentwallKey).toBeNull();
+    expect(DEV_PAYMENTWALL_KEY).toBe('lablo_dev_paymentwall_key');
   });
 
   it('gives a TV build the dev key while there are no production keys', () => {
     const dir = repo({ production: [], dev: DEV });
-    expect(tvDefines('package', dir)).toEqual({ apiBase: DEV_API_BASE, version: '1.2.3', configKeys: [DEV] });
+    expect(tvDefines('package', dir)).toEqual({ apiBase: DEV_API_BASE, version: '1.2.3', configKeys: [DEV], paymentwallKey: null });
     expect(tvDefines('dev', dir).configKeys).toEqual([DEV]);
   });
 
@@ -53,11 +57,13 @@ describe('tvDefines', () => {
   });
 
   it('turns the constants into define values (JSON literals)', () => {
-    expect(defineValues({ apiBase: 'http://a.test', version: '0.1.0', configKeys: [P1, DEV] })).toEqual({
+    expect(defineValues({ apiBase: 'http://a.test', version: '0.1.0', configKeys: [P1, DEV], paymentwallKey: 't_key' })).toEqual({
       __API_BASE__: '"http://a.test"',
       __APP_VERSION__: '"0.1.0"',
       __CONFIG_KEYS__: `["${P1}","${DEV}"]`,
+      __PAYMENTWALL_KEY__: '"t_key"',
     });
+    expect(defineValues({ apiBase: 'http://a.test', version: '0.1.0', configKeys: [P1], paymentwallKey: null }).__PAYMENTWALL_KEY__).toBe('null');
   });
 });
 

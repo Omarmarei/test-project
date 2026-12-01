@@ -103,8 +103,8 @@ export function checkConfigXml(text: string, version: string): { appId: string }
  * define should have removed it).
  */
 const FOREIGN_MARKERS: Record<TvPlatform, readonly string[]> = {
-  // `com.webos.media`: the lab's luna selectTrack (S5, step 15c2).
-  tizen: ['PalmSystem', 'webOSRelaunch', 'com.webos.media', 'Desktop browser'],
+  // `com.webos.media`: the lab's luna selectTrack (S5, step 15c2); `pwsmart`: Paymentwall's SDK, LG's store (step 75a2).
+  tizen: ['PalmSystem', 'webOSRelaunch', 'com.webos.media', 'Desktop browser', 'pwsmart'],
   // `application/avplayer` and `getTotalTrackInfo`: the lab's AVPlay player (S4, S8, step 15c2).
   webos: ['tvinputdevice', 'productinfo', 'application/avplayer', 'getTotalTrackInfo', 'Desktop browser'],
 };

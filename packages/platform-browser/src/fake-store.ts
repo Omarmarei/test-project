@@ -12,7 +12,7 @@
  *
  * A purchase gives a receipt `fake-` and 32 hex digits; `restore()` gives this page's purchases.
  */
-import type { Store, StoreBuy, StoreOffer, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
+import type { ReceiptStore, StoreBuy, StoreOffer, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
 import { STORE_PRODUCTS } from '@lablo/platform-api';
 
 /** Made-up price text, for a store whose query names none. */
@@ -39,7 +39,7 @@ function hex(bytes: Uint8Array): string {
   return text;
 }
 
-export function createFakeStore(options: FakeStoreOptions): Store {
+export function createFakeStore(options: FakeStoreOptions): ReceiptStore {
   const params = new URLSearchParams(options.search);
   const random = options.random ?? cryptoRandom;
   const mode = params.get('store');
