@@ -4,7 +4,7 @@ import type { LifecycleEvent } from '@lablo/platform-api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
 import type { HintStorage, LicenceEngine, RunningClock } from './licence-schedule';
-import { LICENCE_CHECK_MS, LICENCE_COUNT_MS, LICENCE_COUNTED_KEY, LICENCE_LOCKED_KEY, LICENCE_RETRY_MS, createLicenceSchedule, licenceViewOf, lockReasonOf, readLockHint, runningClock } from './licence-schedule';
+import { LICENCE_CHECK_MS, LICENCE_COUNT_MS, LICENCE_COUNTED_KEY, LICENCE_JUMP_MS, LICENCE_LOCKED_KEY, LICENCE_RETRY_MS, createLicenceSchedule, licenceViewOf, lockReasonOf, readLockHint, runningClock } from './licence-schedule';
 
 // RELAY step 72a (ADR-016 §E): when main asks the licence worker, and what it keeps of the answer.
 
@@ -40,15 +40,21 @@ class FakeEngine implements LicenceEngine {
   }
 }
 
-/** Timers run by hand, with a clock that `advance` moves (as in config-schedule.test.ts). */
+/**
+ * Timers run by hand (as in config-schedule.test.ts), on the running time as a TV's are: `advance`
+ * moves the TV's clock and the running time together; `jump` sets the TV's clock alone (a clock set
+ * back or ahead, a sleep), and fires nothing.
+ */
 function manualTimers(start: number) {
   let now = start;
+  /** The running time (`performance.now`). */
+  let perf = 0;
   let seq = 0;
   const queue: { id: number; at: number; run: () => void }[] = [];
   const timers: SchedulerTimers = {
     set: (run, ms) => {
       seq += 1;
-      queue.push({ id: seq, at: now + ms, run });
+      queue.push({ id: seq, at: perf + ms, run });
       return seq;
     },
     clear: (handle) => {
@@ -59,21 +65,24 @@ function manualTimers(start: number) {
   return {
     timers,
     now: () => now,
-    due: () => queue.map((t) => t.at - now).sort((a, b) => a - b),
+    perf: () => perf,
+    due: () => queue.map((t) => t.at - perf).sort((a, b) => a - b),
     jump(ms: number): void {
       now += ms;
     },
     advance(ms: number): void {
-      const end = now + ms;
+      const end = perf + ms;
       for (;;) {
         queue.sort((a, b) => a.at - b.at || a.id - b.id);
         const next = queue[0];
         if (next === undefined || next.at > end) break;
         queue.shift();
-        now = next.at;
+        now += next.at - perf;
+        perf = next.at;
         next.run();
       }
-      now = end;
+      now += end - perf;
+      perf = end;
     },
   };
 }
@@ -115,6 +124,7 @@ function setup(options: { policy?: PolicyLicence | null | undefined; lifecycle?:
         }
       : undefined,
     now: time.now,
+    perfNow: time.perf,
     timers: time.timers,
     running,
     hint: 'hint' in options ? options.hint : null,
@@ -315,6 +325,148 @@ describe('createLicenceSchedule', () => {
     t.engine.last.resolve(result(status('licensed')));
     await settle();
     t.time.jump(LICENCE_CHECK_MS + 1);
+    t.lifecycle('visible');
+    await settle();
+    expect(t.engine.runs).toHaveLength(3);
+  });
+
+  it('keeps its clock-jump size by value: a minute', () => {
+    expect(LICENCE_JUMP_MS).toBe(60_000);
+  });
+
+  it('runs again when the TV’s clock jumps against the running time, at the 5-minute tick (step 72d: a clock set back adds no days)', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.resolve(result(status('trial', { ends: T0 + 20 * 24 * HOUR })));
+    await settle();
+    expect(t.engine.runs).toHaveLength(1);
+    // The clock set back 10 days while the app shows: the next tick sees it and runs.
+    t.time.jump(-10 * 24 * HOUR);
+    t.time.advance(LICENCE_COUNT_MS);
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+    t.engine.last.resolve(result(status('trial', { ends: T0 + 20 * 24 * HOUR })));
+    await settle();
+    // No jump since: the ticks run nothing.
+    t.time.advance(LICENCE_COUNT_MS);
+    t.time.advance(LICENCE_COUNT_MS);
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+    // Forward too (a clock set ahead).
+    t.time.jump(2 * HOUR);
+    t.time.advance(LICENCE_COUNT_MS);
+    await settle();
+    expect(t.engine.runs).toHaveLength(3);
+  });
+
+  it('takes a minute’s move or less as no jump, either way', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.resolve(result(status('licensed')));
+    await settle();
+    t.time.jump(LICENCE_JUMP_MS);
+    t.time.advance(LICENCE_COUNT_MS);
+    t.time.jump(-LICENCE_JUMP_MS);
+    t.time.advance(LICENCE_COUNT_MS);
+    await settle();
+    expect(t.engine.runs).toHaveLength(1);
+    // Just over a minute back: a jump.
+    t.time.jump(-LICENCE_JUMP_MS - 1);
+    t.time.advance(LICENCE_COUNT_MS);
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+    t.engine.last.resolve(result(status('licensed')));
+    await settle();
+    // Just over a minute on: a jump.
+    t.time.jump(LICENCE_JUMP_MS + 1);
+    t.time.advance(LICENCE_COUNT_MS);
+    await settle();
+    expect(t.engine.runs).toHaveLength(3);
+  });
+
+  it('measures each jump from the last look, so two small moves are not one jump', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.resolve(result(status('licensed')));
+    await settle();
+    t.time.jump(40_000);
+    t.time.advance(LICENCE_COUNT_MS);
+    t.time.jump(40_000);
+    t.time.advance(LICENCE_COUNT_MS);
+    await settle();
+    expect(t.engine.runs).toHaveLength(1);
+  });
+
+  it('takes the clock as it is at each run: a jump before a run isn’t run for again at the next tick', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.resolve(result(status('licensed')));
+    await settle();
+    t.time.jump(-24 * HOUR);
+    const asked = t.schedule.checkNow();
+    await settle();
+    t.engine.last.resolve(result(status('licensed')));
+    await asked;
+    expect(t.engine.runs).toHaveLength(2);
+    t.time.advance(LICENCE_COUNT_MS);
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+  });
+
+  it('runs nothing on a jump before the first run', async () => {
+    const t = setup({ lifecycle: true });
+    t.schedule.start();
+    t.time.jump(-10 * 24 * HOUR);
+    t.time.advance(LICENCE_COUNT_MS);
+    t.lifecycle('hidden');
+    t.time.jump(-HOUR);
+    t.lifecycle('visible');
+    await settle();
+    expect(t.engine.runs).toHaveLength(0);
+    t.paint();
+    await settle();
+    expect(t.engine.runs).toHaveLength(1);
+  });
+
+  it('runs when the app shows after its clock was set back while hidden, a run due or not (step 72d: no stall)', async () => {
+    const t = setup({ lifecycle: true });
+    t.schedule.start();
+    t.paint();
+    await settle();
+    // A trial ending in an hour: the run then is due on the TV's clock.
+    t.engine.last.resolve(result(status('trial', { ends: T0 + HOUR, changesAt: T0 + HOUR })));
+    await settle();
+    t.lifecycle('hidden');
+    // The run comes due while hidden (its timer fires and waits), then the clock is set back a day.
+    t.time.advance(HOUR + 1);
+    await settle();
+    expect(t.engine.runs).toHaveLength(1);
+    t.time.jump(-24 * HOUR);
+    t.lifecycle('visible');
+    await settle();
+    // Before step 72d: not due on the set-back clock, and no timer left, so no run ever came.
+    expect(t.engine.runs).toHaveLength(2);
+    t.engine.last.resolve(result(status('locked', { reason: 'over' })));
+    await settle();
+    // Set back while hidden with nothing due: shown, it runs too (its answer brings the new `ahead`).
+    t.lifecycle('hidden');
+    t.time.jump(-24 * HOUR);
+    t.lifecycle('visible');
+    await settle();
+    expect(t.engine.runs).toHaveLength(3);
+    t.engine.last.resolve(result(status('locked', { reason: 'over' })));
+    await settle();
+    // Hidden and shown with no jump and nothing due: no run.
+    t.lifecycle('hidden');
+    t.time.advance(LICENCE_COUNT_MS);
     t.lifecycle('visible');
     await settle();
     expect(t.engine.runs).toHaveLength(3);

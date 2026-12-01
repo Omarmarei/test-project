@@ -1,0 +1,382 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import type { MockServer } from '../apps/mock-provider/src/server';
+import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
+import { stripIsolates } from '../packages/core/src/bidi';
+import { devSignedAnswer } from '../tools/engines/src/config';
+import { lockingLicence } from '../tools/engines/src/licence-stand-in';
+import type { ConfigServer } from './config-server';
+import { doc, startConfigServer } from './config-server';
+import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { RemoteDriver } from './remote-driver';
+import { SETTINGS_ROWS, openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import type { TvClock } from './tv-clock';
+import { installTvClock, setHidden } from './tv-clock';
+
+/**
+ * RELAY step 72d: the licence over time, in English and Arabic, with the TV's clock moved
+ * (e2e/tv-clock.ts: main's through Playwright's clock, the licence worker's through its script),
+ * against the e2e config server (a config whose rule locks every TV, the trial 42 days) and its
+ * licence stand-in (tokens signed with the dev licence key, at the server's time the test names).
+ *
+ * - **Days 1, 41, 42 and 43 on the server's token** (its clock agreeing with the TV's): "42 days
+ *   left", "2 days left", "1 day left" (the chip; the page on day 42); in day 42's last seconds the
+ *   card comes by itself at the trial's end (`over`); on day 43 the server says `locked`.
+ * - **The same days on the TV's own count** (no check ever answered): the card on day 43 says it
+ *   couldn't check (`unchecked`), on "Check now", and stays after a restart.
+ * - **Offline grace:** a token from day 1 (a week's hold, 7 days' grace), the server gone: day 10
+ *   keeps the trial and its days after a restart; the card comes by itself when the grace ends; the
+ *   server back, "Check now" lifts it.
+ * - **The clock set back** (with no grace): hidden, the clock 10 days back, shown: a run (the
+ *   schedule sees the jump), and the chip keeps its days. A token's short hold with the server gone
+ *   ends on the worker's floor, not on the TV's clock (the card comes). Hidden past a due run, the
+ *   clock set back again, shown: the run happens (before step 72d it never came).
+ * - **The lock off by config:** locked by its own count, the rule turned off: the card goes, with
+ *   no chip and no "Licence" row; the rule back: the card again. Locked by the server (`over`),
+ *   the server then answering `exempt`: the card goes.
+ */
+const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
+const DAY = 86_400_000;
+const HOUR = 3_600_000;
+/** The trial, as the production config will have it. */
+const TRIAL_DAYS = 42;
+/** How long before a change the TV's clock is set, so the change comes by itself while the test waits. */
+const LEAD_MS = 8_000;
+
+let app: MockServer;
+let host: string;
+let config: ConfigServer;
+
+test.beforeAll(async () => {
+  mkdirSync(SHOTS, { recursive: true });
+  app = await mock({ now: () => Date.now() });
+  host = (await listen(app)).replace(/^http:\/\//, '');
+  config = await startConfigServer('');
+});
+test.afterAll(async () => {
+  await app.close();
+  await config.close();
+});
+test.afterEach(() => {
+  config.licence.next = null;
+});
+
+function focus(page: Page): Promise<string> {
+  return page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '');
+}
+
+function licence(page: Page): Promise<LabloLicenceView | null> {
+  return page.evaluate(() => window.__LABLO_TEST__?.licence() ?? null);
+}
+
+function checkNow(page: Page): Promise<LabloLicenceView | null> {
+  return page.evaluate(() => window.__LABLO_TEST__?.checkLicence() ?? Promise.resolve(null));
+}
+
+const text = async (page: Page, id: string): Promise<string> => stripIsolates((await page.getByTestId(id).textContent()) ?? '');
+
+/** The chip's days, or null with no chip. */
+async function chipDays(page: Page): Promise<number | null> {
+  const chip = page.getByTestId('live-licence');
+  if ((await chip.count()) === 0) return null;
+  return Number(await chip.getAttribute('data-days'));
+}
+
+/** The live screen painted again (the chip counts at each paint): down a row and back. */
+async function repaint(remote: RemoteDriver): Promise<void> {
+  await remote.press('DOWN', 'UP');
+}
+
+/** A config whose rule locks every TV since the day before `t0`, with `graceDays`. */
+function lockingConfig(t0: number, graceDays = 7): string {
+  return devSignedAnswer(doc({ licence: lockingLicence(TRIAL_DAYS, t0 - DAY, graceDays) }));
+}
+
+/** The same config with its rule's lock off. */
+function lockOffConfig(t0: number): string {
+  const block = lockingLicence(TRIAL_DAYS, t0 - DAY);
+  return devSignedAnswer(doc({ licence: { ...block, rules: [{ id: 'e2e-lock', match: {}, lock: false, from: t0 - DAY }] } }));
+}
+
+for (const { locale, tag } of [
+  { locale: 'en-US', tag: 'en' },
+  { locale: 'ar-SA', tag: 'ar' },
+] as const) {
+  // The key towards the reading end.
+  const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+  const chip =
+    tag === 'ar'
+      ? { 42: 'تبقّى 42 يومًا', 33: 'تبقّى 33 يومًا', 2: 'تبقّى يومان', 1: 'تبقّى يوم واحد' }
+      : { 42: '42 days left', 33: '33 days left', 2: '2 days left', 1: '1 day left' };
+  const lastDay = tag === 'ar' ? 'تبقّى يوم واحد، حتى ' : '1 day left, until ';
+  const start = (remote: RemoteDriver) => addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}`);
+
+  /** The TV on `day` of its trial (day 1 starts at `t0`), `offset` into it. */
+  const onDay = (tv: TvClock, t0: number, day: number, offset = HOUR): Promise<void> => tv.set(t0 + (day - 1) * DAY + offset);
+
+  test(`days 1, 41, 42 and 43 on the server's token: the days left, then the card at the trial's end by itself (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const tv = await installTvClock(page);
+    const t0 = Date.now();
+    const ends = t0 + TRIAL_DAYS * DAY;
+    config.serve(lockingConfig(t0));
+    // The server's clock agrees with the TV's: each answer is signed at the TV's time, the trial's end the server's.
+    const trial = () => ({ state: 'trial' as const, trialEnds: ends, at: tv.now() });
+    config.licence.next = trial();
+    const live = await start(remote);
+    await settled(live);
+
+    await test.step('day 1: 42 days left', async () => {
+      await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+      await expect.poll(() => chipDays(page)).toBe(42);
+      expect(await text(page, 'live-licence')).toBe(chip[42]);
+    });
+
+    await test.step('day 41: 2 days left; the licence worker reads the TV\'s clock as main does', async () => {
+      const served = await tv.served();
+      await onDay(tv, t0, 41);
+      config.licence.next = trial();
+      expect((await checkNow(page))?.state).toBe('trial');
+      expect(await tv.served()).toBeGreaterThan(served);
+      // The worker's trusted time is the TV's clock (no more than the answer's way to main apart).
+      expect(Math.abs((await licence(page))!.ahead)).toBeLessThan(5_000);
+      await expect.poll(() => chipDays(page)).toBe(2);
+      expect(await text(page, 'live-licence')).toBe(chip[2]);
+    });
+
+    await test.step('day 42: 1 day left, in the chip and on the Licence page', async () => {
+      await onDay(tv, t0, 42);
+      config.licence.next = trial();
+      expect((await checkNow(page))?.state).toBe('trial');
+      await expect.poll(() => chipDays(page)).toBe(1);
+      expect(await text(page, 'live-licence')).toBe(chip[1]);
+      await openSettings(remote, next);
+      await toSettingsRow(remote, 'licence');
+      await remote.go('OK', 'licence/actions/0');
+      expect(await text(page, 'licence-line')).toContain(lastDay);
+      await page.screenshot({ path: path.join(SHOTS, `licence-time-${tag}-day42.png`) });
+      await remote.go(next, 'licence/actions/1');
+      await remote.go('OK', settingsRow('licence'));
+      await remote.press('BACK');
+      await expect.poll(() => focus(page)).toMatch(/^live\//);
+    });
+
+    await test.step('day 42\'s last seconds: the card comes by itself at the trial\'s end (over), with no key and no check asked', async () => {
+      await tv.set(ends - LEAD_MS);
+      config.licence.next = trial();
+      expect((await checkNow(page))?.state).toBe('trial');
+      await expect.poll(() => chipDays(page)).toBe(1);
+      await expect.poll(() => focus(page), { timeout: LEAD_MS + 15_000 }).toBe('licence-lock/actions/0');
+      await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'over');
+      expect((await licence(page))?.state).toBe('locked');
+    });
+
+    await test.step('day 43: the server says locked; the card stays', async () => {
+      await onDay(tv, t0, 43);
+      config.licence.next = { state: 'locked', at: tv.now() };
+      expect((await checkNow(page))?.state).toBe('locked');
+      await expect.poll(() => focus(page)).toBe('licence-lock/actions/0');
+      await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'over');
+    });
+
+    expect(errors).toEqual([]);
+  });
+
+  test(`days 1, 41, 42 and 43 on the TV's own count (no check ever answered): the card says it couldn't check (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const tv = await installTvClock(page);
+    config.serve(lockingConfig(Date.now()));
+    config.licence.next = null;
+    const live = await start(remote);
+    await settled(live);
+
+    // Day 1 begins at the licence worker's first run: the trial ends 42 days after it.
+    await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+    const ends = (await licence(page))!.ends!;
+    const t0 = ends - TRIAL_DAYS * DAY;
+    await expect.poll(() => chipDays(page)).toBe(42);
+
+    await test.step('days 41 and 42: 2 days left, then 1', async () => {
+      await onDay(tv, t0, 41);
+      expect((await checkNow(page))?.state).toBe('trial');
+      await expect.poll(() => chipDays(page)).toBe(2);
+      expect(await text(page, 'live-licence')).toBe(chip[2]);
+      await onDay(tv, t0, 42);
+      expect((await checkNow(page))?.state).toBe('trial');
+      await expect.poll(() => chipDays(page)).toBe(1);
+      expect(await text(page, 'live-licence')).toBe(chip[1]);
+    });
+
+    await test.step('day 42\'s last seconds: at the trial\'s end the card comes by itself, on "Check now" (unchecked)', async () => {
+      await tv.set(ends - LEAD_MS);
+      expect((await checkNow(page))?.state).toBe('trial');
+      await expect.poll(() => focus(page), { timeout: LEAD_MS + 15_000 }).toBe('licence-lock/actions/2');
+      await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'unchecked');
+    });
+
+    await test.step('day 43, after a restart: the card at once, the worker\'s answer locked', async () => {
+      await onDay(tv, t0, 43);
+      await page.reload();
+      await expect.poll(() => focus(page), { timeout: 20_000 }).toBe('licence-lock/actions/2');
+      await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.reason])), { timeout: 20_000 }).toEqual(['locked', 'unchecked']);
+      await page.screenshot({ path: path.join(SHOTS, `licence-time-${tag}-day43.png`) });
+    });
+
+    expect(errors).toEqual([]);
+  });
+
+  test(`offline grace: past the token's hold the trial holds for the grace days, then the card comes by itself (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const tv = await installTvClock(page);
+    const t0 = Date.now();
+    config.serve(lockingConfig(t0, 7));
+    // A week's hold from day 1: it holds until day 8, and 7 days' grace more, to the start of day 15.
+    config.licence.next = { state: 'trial', trialEnds: t0 + TRIAL_DAYS * DAY, at: t0 };
+    const live = await start(remote);
+    await settled(live);
+    await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+    await expect.poll(() => chipDays(page)).toBe(42);
+    // The server goes away.
+    config.licence.next = null;
+
+    await test.step('day 10, after a restart: the token past its hold, in its grace: the trial and its days', async () => {
+      await onDay(tv, t0, 10, 0);
+      await page.reload();
+      await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+      await expect.poll(() => chipDays(page)).toBe(33);
+      expect(await text(page, 'live-licence')).toBe(chip[33]);
+      await expect(page.getByTestId('licence-lock')).toHaveCount(0);
+    });
+
+    await test.step('the grace\'s last seconds: the card comes by itself when it ends (unchecked)', async () => {
+      await tv.set(t0 + 14 * DAY - LEAD_MS);
+      expect((await checkNow(page))?.state).toBe('trial');
+      await expect.poll(() => focus(page), { timeout: LEAD_MS + 15_000 }).toBe('licence-lock/actions/2');
+      await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'unchecked');
+    });
+
+    await test.step('the server back: "Check now" lifts the lock, 28 days left', async () => {
+      config.licence.next = { state: 'trial', trialEnds: t0 + TRIAL_DAYS * DAY, at: tv.now() };
+      await remote.press('OK');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);
+      await expect.poll(() => chipDays(page)).toBe(28);
+    });
+
+    expect(errors).toEqual([]);
+  });
+
+  test(`the clock set back: no days added, a token's hold ends on the worker's floor, and a run due while hidden still comes (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const tv = await installTvClock(page);
+    const t0 = Date.now();
+    const ends = t0 + TRIAL_DAYS * DAY;
+    // No grace: a token past its hold locks at once where the rule locks.
+    config.serve(lockingConfig(t0, 0));
+    // The server's clock stays right from here on (the stand-in's own).
+    config.licence.next = { state: 'trial', trialEnds: ends };
+    const live = await start(remote);
+    await settled(live);
+    await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+    await expect.poll(() => chipDays(page)).toBe(42);
+
+    await test.step('hidden, the TV\'s clock set 10 days back, shown: the licence runs, and the chip keeps its 42 days', async () => {
+      const checks = config.licence.requests.length;
+      await setHidden(page, true);
+      await tv.set(Date.now() - 10 * DAY);
+      await setHidden(page, false);
+      await expect.poll(() => config.licence.requests.length, { timeout: 15_000 }).toBeGreaterThan(checks);
+      // The worker's trusted time (the server's) is 10 days ahead of the TV's clock now.
+      await expect.poll(() => licence(page).then((v) => (v === null ? 0 : Math.round(v.ahead / DAY))), { timeout: 15_000 }).toBe(10);
+      await repaint(remote);
+      expect(await chipDays(page)).toBe(42);
+      expect(await text(page, 'live-licence')).toBe(chip[42]);
+    });
+
+    await test.step('a token holding 8 s, then the server gone: its hold ends on the worker\'s floor, not on the TV\'s clock (10 days back): the card comes', async () => {
+      config.licence.next = { state: 'trial', trialEnds: ends, holdMs: LEAD_MS };
+      expect((await checkNow(page))?.state).toBe('trial');
+      config.licence.next = null;
+      await expect.poll(() => focus(page), { timeout: LEAD_MS + 15_000 }).toBe('licence-lock/actions/2');
+      await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'unchecked');
+    });
+
+    await test.step('hidden past a due run, the clock set back a day more, shown: the run comes, and the card with it', async () => {
+      config.licence.next = { state: 'trial', trialEnds: ends, holdMs: LEAD_MS };
+      await remote.press('OK');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);
+      config.licence.next = null;
+      await setHidden(page, true);
+      // The run at the hold's end comes due while hidden: its timer fires and waits for the app to show.
+      await page.waitForTimeout(LEAD_MS + 2_000);
+      await expect(page.getByTestId('licence-lock')).toHaveCount(0);
+      await tv.set(tv.now() - DAY);
+      await setHidden(page, false);
+      // (Before step 72d: not due on the set-back clock and no timer left, so the run never came.)
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/2');
+      await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'unchecked');
+    });
+
+    expect(errors).toEqual([]);
+  });
+
+  test(`the lock off by config: the card goes; back on, it comes again; the server's exempt lifts its own lock (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const tv = await installTvClock(page);
+    const t0 = Date.now();
+    config.serve(lockingConfig(t0));
+    config.licence.next = null;
+    const live = await start(remote);
+    await settled(live);
+    await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+
+    await test.step('day 43 on its own count: the card', async () => {
+      await onDay(tv, t0, 43);
+      expect((await checkNow(page))?.state).toBe('locked');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/2');
+    });
+
+    await test.step('the config turns the lock off for this TV: the card goes, no chip, and no "Licence" row', async () => {
+      config.serve(lockOffConfig(t0));
+      await page.evaluate(() => window.__LABLO_TEST__?.refreshConfig());
+      await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 15_000 }).toBe('exempt');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);
+      await expect(page.getByTestId('live-licence')).toHaveCount(0);
+      await openSettings(remote, next);
+      await expect(page.locator('.settings__items')).toHaveAttribute('data-count', String(SETTINGS_ROWS.length - 1));
+      await expect(page.getByTestId('settings-licence')).toHaveCount(0);
+      await remote.press('BACK');
+      await expect.poll(() => focus(page)).toMatch(/^live\//);
+    });
+
+    await test.step('the lock back on: the card again', async () => {
+      config.serve(lockingConfig(t0));
+      await page.evaluate(() => window.__LABLO_TEST__?.refreshConfig());
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/2');
+      await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'unchecked');
+    });
+
+    await test.step('the server says locked (over), then that the lock is off for this TV (exempt): the card goes', async () => {
+      config.licence.next = { state: 'locked', at: tv.now() };
+      expect((await checkNow(page))?.state).toBe('locked');
+      await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'over');
+      config.licence.next = { state: 'exempt', at: tv.now() };
+      expect((await checkNow(page))?.state).toBe('exempt');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);
+      await expect(page.getByTestId('live-licence')).toHaveCount(0);
+    });
+
+    expect(errors).toEqual([]);
+  });
+}

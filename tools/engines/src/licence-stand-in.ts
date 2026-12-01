@@ -6,9 +6,10 @@
  * - Until the test gives an answer (`next`), every check is 503: the TV keeps no token and counts
  *   its own trial where its config's rule locks (ADR-016 §E).
  * - An answer is a token doc's state (and its fields) for the asking TV: `tvIdHash` from the
- *   request's `tvId` (`tokenHash`, as the server), `serverNow` the stand-in's clock, a week's hold
- *   (or `holdMs`), signed with the dev licence key (`LICENCE_DEV_SEED_LABEL`), which the e2e's
- *   config lists in `tokenKeys` (`lockingLicence`).
+ *   request's `tvId` (`tokenHash`, as the server), `serverNow` the stand-in's clock (or `at`: the
+ *   server's time the test names, step 72d), a week's hold from then (or `holdMs`), signed with the
+ *   dev licence key (`LICENCE_DEV_SEED_LABEL`), which the e2e's config lists in `tokenKeys`
+ *   (`lockingLicence`).
  * - Or a status (`{status}`), answered with `{error}`.
  * - A body that isn't exactly the check's four fields is 400; the TV's CORS: any origin, an
  *   `OPTIONS` preflight for `content-type`.
@@ -39,11 +40,22 @@ export function lockingLicence(trialDays: number, from: number, graceDays = 7): 
   return { rules: [{ id: 'e2e-lock', match: {}, lock: true, from }], trialDays, graceDays, tokenKeys: [devLicenceTokenKey()] };
 }
 
+/**
+ * A token's own fields: its seats, its hold, and the server's time it is signed at (`at`, default
+ * the stand-in's clock): a token signed days ago, or a server whose clock agrees with a TV's clock
+ * a test has set on (step 72d).
+ */
+interface StandInToken {
+  readonly seats?: number;
+  readonly holdMs?: number;
+  readonly at?: number;
+}
+
 /** What the next checks get: a token's state, or a status. */
 export type LicenceStandInNext =
-  | { readonly state: 'trial'; readonly trialEnds: number; readonly seats?: number; readonly holdMs?: number }
-  | { readonly state: 'licensed'; readonly licence: { readonly kind: 'pass'; readonly until: number } | { readonly kind: 'lifetime' }; readonly seats?: number; readonly holdMs?: number }
-  | { readonly state: 'locked' | 'exempt'; readonly seats?: number; readonly holdMs?: number }
+  | (StandInToken & { readonly state: 'trial'; readonly trialEnds: number })
+  | (StandInToken & { readonly state: 'licensed'; readonly licence: { readonly kind: 'pass'; readonly until: number } | { readonly kind: 'lifetime' } })
+  | (StandInToken & { readonly state: 'locked' | 'exempt' })
   | { readonly status: number };
 
 /** A check the stand-in answered: its parsed body (or the text), and the status. */
@@ -100,7 +112,7 @@ export class LicenceStandIn {
     const next = this.next;
     if (next === null) return [503, '{"error":"unavailable"}'];
     if ('status' in next) return [next.status, '{"error":"stand-in"}'];
-    const serverNow = this.now();
+    const serverNow = next.at ?? this.now();
     const base = { v: 1, tvIdHash: tokenHash(request.data.tvId), state: next.state, seats: next.seats ?? 0, serverNow, expiresAt: serverNow + (next.holdMs ?? HOLD_MS) };
     const doc = next.state === 'trial' ? { ...base, trialEnds: next.trialEnds } : next.state === 'licensed' ? { ...base, licence: next.licence } : base;
     return [200, JSON.stringify(signLicenceToken(JSON.stringify(doc), DEV_KEYS.secretKey))];

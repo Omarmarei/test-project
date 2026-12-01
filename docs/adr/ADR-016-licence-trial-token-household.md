@@ -19,7 +19,8 @@
   - `packages/data/src/licence-service.ts`, `licence-state.ts` and `licence.worker.ts`, `apps/tv/src/licence/licence-schedule.ts` (step 72a): the TV's licence key, the check, the token, the clock and main's state signal (§A "Decided in step 72a", §E "Built in step 72a").
   - `apps/tv/src/licence/licence-chip.ts`, `licence/screens/` (licence.js) and `lazy/licence-file.ts` (step 72b): the countdown and the Licence page (§E's "Built in step 72b");
   - `apps/tv/src/licence/licence-lock.ts` and licence.js's lock card (step 72c): the lock (§E's "Built in step 72c").
-- **Built later:** the tests over time (72d), the Lablo code's screens (73), purchase on the TV (74–76).
+  - `e2e/licence-time.spec.ts`, `e2e/licence-voucher-api.spec.ts` and the schedule's clock-jump watch (step 72d): the tests over time (§E's "Built in step 72d").
+- **Built later:** the Lablo code's screens (73), purchase on the TV (74–76).
 
 ## Context
 - **Omar's decisions (PLAN-2 §2):**
@@ -145,7 +146,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 - The licence worker checks after the first paint and every 12 h, and caches the token. main.js gets only a small state signal.
 - **The clock:**
   - The TV counts time as the later of its own clock and the largest `serverNow` it has seen, plus the running time it has counted since.
-  - Setting the clock back never extends a trial. Blocking the server doesn't freeze the clock either.
+  - Setting the clock back never extends a trial once the TV has had one answer ("Found in step 72d" below). Blocking the server doesn't freeze the clock either.
 - **Before its first token** (offline from the first start, with the lock on for its rule), the TV counts the trial from its own first start.
 - **Offline,** a token holds until `expiresAt`, and then `graceDays` more. After that the TV is locked until a check answers. The lock card says it couldn't check, and Settings and the rest stay open.
 - **Telemetry** never carries `tvId`, the secret, `householdId` or the household key. Step 72 adds the trial's, the lock's and the purchase's funnel steps.
@@ -157,6 +158,8 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **The dev config** carries a block with no rule, 42 days, 7 days' grace and the dev licence key.
 - **Built in step 72b** (architecture.md "Built in step 72b"; reversible until step 34): the countdown "12 days left" in the live header from a trial's first day and in a pass's last 30 days, counted on the trusted clock; Settings' last row "Licence" only where a rule locks the TV or it has a licence, opening licence.js's page with the state and "Check now".
 - **Built in step 72c** (architecture.md "Built in step 72c"; reversible until step 34): the lock card, licence.js's screen right above the live list, whenever the licence is locked and the live list or a covered screen would show (the guide, movies, series, search, Home, the player). It says why and what stays open, and offers Buy, "I already have a licence" (both the Licence page until 74a and 73b), "Check now" and Settings, which opens over the card with everything decision 1 keeps open. The player, the preview, the resumed channel and the alerts stop under it. The last answer's lock reason is kept in `localStorage`, so a locked TV shows the card from its first paint. The funnel gains `trial_start` and `locked` (the step and its time only; no `tvId`, secret or household). The late switch-on and the rule per store and country are 72a's `licenceRuleFor` and `trialEndsAt`, checked in e2e.
+- **Built in step 72d** (architecture.md "Built in step 72d"; reversible until step 34): the licence over time in e2e, with the TV's clock moved in main and in the licence worker alike (`e2e/tv-clock.ts`): days 1, 41, 42 and 43 on the server's token and on the TV's own count, the card coming by itself at the trial's end; the offline grace; the clock set back; a beta tester's voucher unlocking a locked TV against the real API (`pnpm e2e:web`); the lock turned off and on by config. **Found and fixed:** the schedule's due time is on the TV's clock, so a clock set back while the app was hidden left a due run undone with no timer behind it (no more checks until a restart), and the countdown added the days set back until the next run. The schedule now compares the TV's clock with the running time at its 5-minute tick and when the app shows, and a jump of more than a minute either way runs the licence again.
+- **Found in step 72d (a known limit, not fixed):** before its first token the TV counts its own trial on its own clock (the floor starts at the first `serverNow`), so a TV whose checks have never been answered can stretch its own trial by setting its clock back. Such a TV reached the config (the same server) but never the check. A floor from the TV's own first start would close it, but would keep a clock that was wrong forward on that day: a TV first started with a clock set ahead would stay locked after the clock is right. Every TV that gets one answer is held by the server's time from then on.
 
 ### F. The routes (step 71b builds them; every body is JSON, every answer `{error}` on failure)
 | Route | Body | Answer |
@@ -252,7 +255,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 ## Consequences
 - **ADR-005 is amended:** the backend's list gains the licence service, and its outbound rule gains Samsung Checkout's host.
 - **The server's state wins.** A merge or seat bug that locks a paying user has a support path: a voucher, the admin CLI (step 71d), a seat reset.
-- **A clock set back or a blocked server can't extend a trial.** A blocked server can keep a licensed TV licensed for at most the token's life plus `graceDays`.
+- **A clock set back or a blocked server can't extend a trial** once the TV has had one answer (§E, "Found in step 72d": a TV never answered counts on its own clock). A blocked server can keep a licensed TV licensed for at most the token's life plus `graceDays`.
 - **Refunds:**
   - Samsung's go through a Samsung ticket (no refund API), and the admin CLI marks the licence refunded;
   - Paymentwall's arrive as type 2 pingbacks;
