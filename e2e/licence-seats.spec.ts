@@ -128,9 +128,11 @@ for (const { locale, tag } of [
       await toSettingsRow(remote, 'licence');
       await remote.go('OK', 'licence/actions/0');
       expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-make', 'licence-join', 'licence-close']);
-      expect(await text(page, 'licence-join')).toBe(words['licence.join']);
+      expect(await text(page, 'licence-join')).toBe(words['licence.have']);
       await remote.go(next, 'licence/actions/1');
       await remote.go(next, 'licence/actions/2');
+      // Step 73b2a: the link screen first; "Type the Lablo code instead" closes it for the typed code's.
+      await remote.go('OK', 'licence-link/actions/0');
       await remote.go('OK', 'licence-join/field/0');
       expect(await text(page, 'licence-join-title')).toBe(words['licence.join']);
       await expect(page.locator('#licence-join-code')).toHaveAttribute('dir', 'ltr');
@@ -249,6 +251,7 @@ test('a full code: "See the TVs" lists the typed code’s five; one removed, thi
   await remote.go('OK', 'licence/actions/0');
   await remote.go('RIGHT', 'licence/actions/1');
   await remote.go('RIGHT', 'licence/actions/2');
+  await remote.go('OK', 'licence-link/actions/0');
   await remote.go('OK', 'licence-join/field/0');
   await typeCode(remote, join, KNOWN);
   await remote.press('OK');

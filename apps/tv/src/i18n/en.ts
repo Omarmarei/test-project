@@ -626,7 +626,7 @@ export const EN = {
   // The link screen (RELAY step 73b2a): a phone sends the Lablo code to this TV.
   'licence.have': 'I have a Lablo code',
   'licence.linkTitle': 'Add this TV to your Lablo code',
-  'licence.linkPhone': 'Then type your Lablo code on your phone.',
+  'licence.linkPhone': 'Your phone then asks for your Lablo code.',
   'licence.linkPrivate': 'Your Lablo code is encrypted on your phone. Only this TV can read it.',
   'licence.linkType': 'Type the Lablo code instead',
   'lock.over': 'Your trial or pass has ended. Buy a licence to keep watching, or add this TV to a licence you have.',

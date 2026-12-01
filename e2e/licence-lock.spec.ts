@@ -118,14 +118,15 @@ for (const { locale, tag } of [
       await expect.poll(() => focus(page)).toBe('licence-lock/actions/0');
     });
 
-    await test.step('Buy and "I already have a licence" open the Licence page (until 74a and 73b); Back returns to the card', async () => {
+    await test.step('Buy opens the Licence page (until 74a), "I already have a licence" the link screen (73b2a); Back returns to the card', async () => {
       await remote.go('OK', 'licence/actions/0');
       await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'locked');
       expect(await text(page, 'licence-heading')).toBe(words['licence.locked']);
       expect(await text(page, 'licence-line')).toBe(words['licence.over']);
       await remote.go('BACK', 'licence-lock/actions/0');
       await remote.go(next, 'licence-lock/actions/1');
-      await remote.go('OK', 'licence/actions/0');
+      await remote.go('OK', 'licence-link/actions/0');
+      await expect(page.getByTestId('licence-link')).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
       await remote.go('BACK', 'licence-lock/actions/1');
     });
 

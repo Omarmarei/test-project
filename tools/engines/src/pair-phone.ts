@@ -1,5 +1,5 @@
-import { FILE_FRAME_BYTES, fileCipherLength, fileFrameCount, fromBase64Url, newFileKey, newFileNonceBase, sealFile, sealPairPayload, toBase64Url, utf8 } from '@lablo/crypto';
-import type { PairPayload, PairProgressResponse } from '@lablo/protocol';
+import { FILE_FRAME_BYTES, fileCipherLength, fileFrameCount, fromBase64Url, newFileKey, newFileNonceBase, sealFile, sealHouseholdLink, sealPairPayload, toBase64Url, utf8 } from '@lablo/crypto';
+import type { PairPayload, PairProgressResponse, PairPurpose } from '@lablo/protocol';
 import { pairUploadResponseSchema } from '@lablo/protocol';
 
 /**
@@ -16,11 +16,13 @@ import { pairUploadResponseSchema } from '@lablo/protocol';
  * encrypted length, then announced in the sealed payload with its keys.
  */
 
-/** The TV's key for `code` (`GET /v1/pair/:code`). */
-async function tvKey(origin: string, code: string): Promise<Uint8Array> {
+/** The TV's key for `code` (`GET /v1/pair/:code`); `purpose`: the session's must be it. */
+async function tvKey(origin: string, code: string, purpose?: PairPurpose): Promise<Uint8Array> {
   const key = await fetch(`${origin}/v1/pair/${code}`);
   if (key.status !== 200) throw new Error(`The TV's key for ${code}: HTTP ${key.status}`);
-  const tvPk = fromBase64Url(((await key.json()) as { tvPk: string }).tvPk);
+  const answer = (await key.json()) as { tvPk: string; purpose: PairPurpose };
+  if (purpose !== undefined && answer.purpose !== purpose) throw new Error(`The code ${code} is ${answer.purpose}'s, not ${purpose}'s`);
+  const tvPk = fromBase64Url(answer.tvPk);
   if (tvPk === null) throw new Error("The TV's key is not base64url");
   return tvPk;
 }
@@ -35,6 +37,17 @@ async function post(origin: string, code: string, payload: PairPayload, tvPk: Ui
 /** The TV's key for `code` (`GET /v1/pair/:code`), the payload sealed to it and posted. */
 export async function phoneSends(origin: string, code: string, payload: PairPayload): Promise<void> {
   await post(origin, code, payload, await tvKey(origin, code));
+}
+
+/**
+ * A link's Lablo code (RELAY step 73b2a) as the phone page sends it: the TV's key for `code` (the
+ * session must be a link's), the code's text sealed to it (`sealHouseholdLink`, never JSON), posted.
+ */
+export async function phoneLinks(origin: string, code: string, lablo: string): Promise<void> {
+  const tvPk = await tvKey(origin, code, 'link');
+  const sealed = sealHouseholdLink(lablo, tvPk);
+  const posted = await fetch(`${origin}/v1/pair/${code}/payload`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sealed) });
+  if (posted.status !== 200) throw new Error(`The Lablo code for ${code}: HTTP ${posted.status}`);
 }
 
 export interface PhoneFileOptions {

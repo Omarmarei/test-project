@@ -332,3 +332,76 @@ test('the server renders the language before any script runs', async ({ request,
   expect(english).toContain(`<title>${EN['meta.title']}</title>`);
   expect(await html('/p', 'de-DE,fr;q=0.5')).toContain('<div class="phone" lang="en" dir="ltr"');
 });
+
+test.describe('the link to a Lablo code (RELAY step 73b2a)', () => {
+  /** A Lablo code as a TV makes one. */
+  const LABLO = '7ABCDEFGHJKMNPQRSTVWXYZ012';
+
+  test('the QR link: the Lablo code alone, sealed for the TV, then the join', async ({ page, tv, requests }) => {
+    const set = await tv('link');
+    await openQr(page, set);
+    await expect(phone(page)).toHaveAttribute('data-view', 'form');
+    expect(requests.some((url) => new URL(url).pathname === `/v1/pair/${set.code}`)).toBe(false);
+    await expect(page.locator('section[data-purpose]')).toHaveAttribute('data-purpose', 'link');
+    await expect(page.locator('h1')).toHaveText(EN['link.title']);
+    await expect(page.getByText(EN['link.body'])).toBeVisible();
+    // The code alone: no source type, no login, no guide links, no name.
+    await expect(page.locator('input[name="source-type"]')).toHaveCount(0);
+    await expect(page.locator('#server')).toHaveCount(0);
+    await expect(page.getByTestId('epg')).toHaveCount(0);
+    await expect(page.locator('#name')).toHaveCount(0);
+    await expect(page.locator('#lablo')).toHaveAttribute('dir', 'ltr');
+
+    // Nothing typed, then a code too short: the field says so, nothing is sent.
+    await page.getByTestId('send').click();
+    await expect(page.locator('[data-field="lablo"] .phone__problem')).toHaveText(EN['field.required']);
+    await page.locator('#lablo').fill('7abc defg');
+    await expect(page.locator('[data-field="lablo"] .phone__problem')).toContainText('A Lablo code has');
+    await page.locator('#lablo').fill('7abc-defg hjkm npqr stvw xyzo 12');
+    await shot(page, 'phone-link-form-en');
+    await page.getByTestId('send').click();
+    await expect(page.getByTestId('progress')).toHaveAttribute('data-state', 'sent');
+    expect(await set.receiveLink()).toBe(LABLO);
+    await expect(page.getByTestId('progress')).toHaveText(EN['progress.receivedLink']);
+
+    await set.report('joined');
+    await expect(page.getByTestId('result')).toHaveAttribute('data-status', 'joined');
+    await expect(page.getByTestId('result')).toHaveText(EN['done.joined']);
+    await expect(page.locator('h1')).toHaveText(EN['done.joinedTitle']);
+    // The TV takes it from here: nothing to press.
+    await expect(phone(page).getByRole('button', { name: EN['done.fix'] })).toHaveCount(0);
+    await expect(phone(page).getByRole('button', { name: EN['done.another'] })).toHaveCount(0);
+    await shot(page, 'phone-link-joined-en');
+  });
+
+  test.describe('in Arabic', () => {
+    test.use({ locale: 'ar-SA' });
+
+    test('a typed code: the link, a code no TVs use, then fixed with a new code', async ({ page, tv }) => {
+      const set = await tv('link');
+      await page.goto('/p');
+      await page.locator('#code').fill(set.code);
+      await page.locator('#code').press('Enter');
+      await expect(phone(page)).toHaveAttribute('data-view', 'form');
+      // The typed path's purpose is the server's.
+      await expect(page.locator('h1')).toHaveText(AR['link.title'] as string);
+      await page.locator('#lablo').fill(LABLO);
+      await shot(page, 'phone-link-form-ar');
+      await page.getByTestId('send').click();
+      expect(await set.receiveLink()).toBe(LABLO);
+      await expect(page.getByTestId('progress')).toHaveText(AR['progress.receivedLink'] as string);
+      await set.report('unknown_code');
+      await expect(page.getByTestId('result')).toHaveAttribute('data-status', 'unknown_code');
+      await expect(page.getByTestId('result')).toHaveText(AR['done.unknown_code'] as string);
+      await expect(page.locator('h1')).toHaveText(AR['done.failedTitle'] as string);
+      await shot(page, 'phone-link-unknown-ar');
+      // "Fix and send again": a new code from the TV, the typed Lablo code kept.
+      await page.getByRole('button', { name: AR['done.fix'] as string }).click();
+      await expect(phone(page)).toHaveAttribute('data-view', 'code');
+      const again = await tv('link');
+      await page.locator('#code').fill(again.code);
+      await page.locator('#code').press('Enter');
+      await expect(page.locator('#lablo')).toHaveValue(LABLO);
+    });
+  });
+});
