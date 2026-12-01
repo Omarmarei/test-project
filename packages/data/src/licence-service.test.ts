@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { licenceKeys, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
-import { LICENCE_DEV_SEED_LABEL, licenceCheckRequestSchema } from '@lablo/protocol/licence';
+import { backupCodeText, householdKeys, licenceKeys, openSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
+import { LICENCE_DEV_SEED_LABEL, householdSeatRequestSchema, licenceCheckRequestSchema } from '@lablo/protocol/licence';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BACKUP_MASTER_KEY, secretCheck } from './backup-master';
 import type { ByteRequest, ByteTransport } from './bytes';
@@ -12,6 +12,7 @@ import {
   LICENCE_ANSWER_MAX_BYTES,
   LICENCE_CLOCK_KEY,
   LICENCE_FIRST_KEY,
+  LICENCE_HOUSEHOLD_KEY,
   LICENCE_MASTER_KEY,
   LICENCE_TIMEOUT_MS,
   LICENCE_TOKEN_KEY,
@@ -46,6 +47,13 @@ function fakeMaster(secret: string, platform: string, appId: string): Uint8Array
   return new Uint8Array(createHash('sha256').update(`${secret}|${platform}|${appId}`).digest());
 }
 const DEVICE_MASTER = fakeMaster(DEVICE_ID, 'webos', 'com.lablo.iptv');
+
+/** A household key that says which code it came from (32 bytes; the real one is scrypt). */
+function fakeHouseholdKey(code: string): Uint8Array {
+  return new Uint8Array(createHash('sha256').update(`household|${code}`).digest());
+}
+/** The Lablo codes the service makes, in order (`newCode`). */
+const CODES = [1, 2, 3].map((n) => backupCodeText(Uint8Array.from({ length: 16 }, (_, i) => (i * 37 + n * 11) & 255)));
 const DEVICE_KEYS = licenceKeys(DEVICE_MASTER);
 
 /** A token doc's fields for `tvIdHash` (a trial by default), as the server writes them. */
@@ -129,6 +137,8 @@ function setup(options: Options = {}) {
   const time = manualClock();
   const derived: string[] = [];
   const randoms: number[] = [];
+  const codes: string[] = [];
+  const keyed: string[] = [];
   const net = recording(options.respond ?? (() => ({ body: answer() })));
   const service = new LicenceService({
     openDb: async () => {
@@ -153,8 +163,17 @@ function setup(options: Options = {}) {
       randoms.push(length);
       return SEED.slice(0, length);
     },
+    newCode: () => {
+      const code = CODES[codes.length]!;
+      codes.push(code);
+      return code;
+    },
+    deriveHousehold: (code) => {
+      keyed.push(code);
+      return Promise.resolve(fakeHouseholdKey(code));
+    },
   });
-  return { factory, time, derived, randoms, sent: net.sent, cancelled: net.transport.cancelled, service };
+  return { factory, time, derived, randoms, codes, keyed, sent: net.sent, cancelled: net.transport.cancelled, service };
 }
 
 async function kv(factory: IDBFactory, key: string): Promise<unknown> {
@@ -178,7 +197,7 @@ describe('LicenceService', () => {
   it('without a licence policy: exempt, with no check and no licence key chosen; the first start and the clock are kept', async () => {
     const t = setup();
     const result = await t.service.run({ ...REQUEST, policy: null, counted: 5 });
-    expect(result).toEqual({ status: { state: 'exempt', ends: null, reason: null, seats: 0, now: T0, changesAt: null }, token: 'none', failure: null });
+    expect(result).toEqual({ status: { state: 'exempt', ends: null, reason: null, seats: 0, now: T0, changesAt: null }, token: 'none', failure: null, household: false });
     expect(t.sent).toEqual([]);
     expect(t.randoms).toEqual([]);
     expect(await kv(t.factory, LICENCE_MASTER_KEY)).toBeUndefined();
@@ -189,7 +208,7 @@ describe('LicenceService', () => {
   it('after "Not now": a random seed of its own, kept, and a check with exactly the four fields', async () => {
     const t = setup();
     const result = await t.service.run(REQUEST);
-    expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null });
+    expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null, household: false });
     expect(t.randoms).toEqual([32]);
     expect(t.derived).toEqual([]);
     expect(await kv(t.factory, LICENCE_MASTER_KEY)).toEqual({ source: 'seed', master: toBase64Url(SEED) });
@@ -248,8 +267,8 @@ describe('LicenceService', () => {
       // Before the check went out.
       expect(t.sent).toEqual([]);
     });
-    expect(cached).toEqual([{ status: trialAt(T0), token: 'cached', failure: null }]);
-    expect(result).toEqual({ status: { state: 'licensed', ends: null, reason: null, seats: 0, now: T0 + 1, changesAt: T0 + 14 * DAY }, token: 'fresh', failure: null });
+    expect(cached).toEqual([{ status: trialAt(T0), token: 'cached', failure: null, household: false }]);
+    expect(result).toEqual({ status: { state: 'licensed', ends: null, reason: null, seats: 0, now: T0 + 1, changesAt: T0 + 14 * DAY }, token: 'fresh', failure: null, household: false });
   });
 
   it('on any failure keeps the cached token and says why', async () => {
@@ -274,7 +293,7 @@ describe('LicenceService', () => {
       const t = setup({ respond: () => response });
       await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED) });
       await put(t.factory, LICENCE_TOKEN_KEY, JSON.parse(answer()));
-      expect(await t.service.run(REQUEST), name).toEqual({ status: trialAt(T0), token: 'cached', failure });
+      expect(await t.service.run(REQUEST), name).toEqual({ status: trialAt(T0), token: 'cached', failure, household: false });
       expect(await kv(t.factory, LICENCE_TOKEN_KEY), name).toEqual(JSON.parse(answer()));
     }
   });
@@ -290,7 +309,7 @@ describe('LicenceService', () => {
     await settle();
     expect(done).toBe(false);
     await t.time.advance(1);
-    expect(await run).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + LICENCE_TIMEOUT_MS, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'timeout' });
+    expect(await run).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + LICENCE_TIMEOUT_MS, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'timeout', household: false });
     wake();
     await settle();
     expect(t.cancelled()).toBe(1);
@@ -334,18 +353,18 @@ describe('LicenceService', () => {
     await t.service.run({ ...REQUEST, policy: null });
     t.time.set(T0 + 5 * DAY);
     const result = await t.service.run(REQUEST);
-    expect(result).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + 5 * DAY, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'network' });
+    expect(result).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + 5 * DAY, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'network', household: false });
     expect(await kv(t.factory, LICENCE_FIRST_KEY)).toBe(T0);
   });
 
   it('sends no check when it can’t keep the licence key it chose (a new seed each run would be a new TV)', async () => {
     const t = setup({ readOnly: true });
-    expect(await t.service.run(REQUEST)).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'storage' });
+    expect(await t.service.run(REQUEST)).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'storage', household: false });
     expect(t.sent).toEqual([]);
   });
 
   it('keeps its names and limits: the kv keys, 10 s and 4 KB', () => {
-    expect([LICENCE_MASTER_KEY, LICENCE_TOKEN_KEY, LICENCE_CLOCK_KEY, LICENCE_FIRST_KEY]).toEqual(['licence.master', 'licence.token', 'licence.clock', 'licence.first']);
+    expect([LICENCE_MASTER_KEY, LICENCE_TOKEN_KEY, LICENCE_CLOCK_KEY, LICENCE_FIRST_KEY, LICENCE_HOUSEHOLD_KEY]).toEqual(['licence.master', 'licence.token', 'licence.clock', 'licence.first', 'licence.household']);
     expect([LICENCE_TIMEOUT_MS, LICENCE_ANSWER_MAX_BYTES]).toEqual([10_000, 4096]);
   });
 
@@ -359,7 +378,7 @@ describe('LicenceService', () => {
     const t = setup();
     const cached: LicenceResult[] = [];
     await t.service.run({ ...REQUEST, policy: null }, (r) => cached.push(r));
-    expect(cached).toEqual([{ status: { state: 'exempt', ends: null, reason: null, seats: 0, now: T0, changesAt: null }, token: 'none', failure: null }]);
+    expect(cached).toEqual([{ status: { state: 'exempt', ends: null, reason: null, seats: 0, now: T0, changesAt: null }, token: 'none', failure: null, household: false }]);
   });
 
   it('chooses a new key when the kept one isn’t one (another source, the wrong length, not text)', async () => {
@@ -385,11 +404,159 @@ describe('LicenceService', () => {
       { counted: -1 },
       { counted: NaN },
       { policy: 'on' },
+      // A create's label (step 73a): text of 1 to 160 UTF-8 bytes.
+      { household: { label: '' } },
+      { household: { label: 7 } },
+      { household: {} },
+      { household: 'make' },
+      { household: { label: 'x'.repeat(161) } },
+      { household: { label: 'ب'.repeat(81) } },
     ];
     for (const fields of bad) {
       await expect(t.service.run({ ...REQUEST, ...fields } as LicenceRunRequest), JSON.stringify(fields)).rejects.toThrow(TypeError);
     }
     expect(t.sent).toEqual([]);
+  });
+});
+
+describe('LicenceService: the household (step 73a)', () => {
+  const LABEL = 'LG OLED55A1PVA';
+  const MAKE: LicenceRunRequest = { ...REQUEST, household: { label: LABEL } };
+  /** The create's answer: a trial on one seat. */
+  const seated = (fields: Record<string, unknown> = {}) => ({ body: answer({ seats: 1, ...fields }) });
+
+  it('makes the household: a new code and its key kept before the request, then exactly the seven fields, the label sealed; the token taken', async () => {
+    let keptFirst: unknown = 'not read';
+    const t = setup({ respond: () => seated() });
+    const result = await t.service.run(MAKE, () => undefined);
+    expect(result).toEqual({ status: { ...trialAt(T0), seats: 1 }, token: 'fresh', failure: null, household: true });
+    expect(t.codes).toEqual([CODES[0]]);
+    expect(t.keyed).toEqual([CODES[0]]);
+    const key = fakeHouseholdKey(CODES[0]!);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual({ code: CODES[0], key: toBase64Url(key) });
+    // The create in place of the check: nothing else went.
+    expect(t.sent.map((s) => [s.url, s.method, s.headers])).toEqual([[BASE + '/v1/licence/household', 'POST', { 'content-type': 'application/json' }]]);
+    const body = JSON.parse(t.sent[0]!.body!) as Record<string, unknown>;
+    expect(Object.keys(body)).toEqual(['tvId', 'secret', 'platform', 'appVersion', 'householdId', 'auth', 'label']);
+    expect(householdSeatRequestSchema.safeParse(body).success).toBe(true);
+    const keys = householdKeys(key);
+    expect([body.tvId, body.secret, body.platform, body.appVersion, body.householdId, body.auth]).toEqual([SEED_KEYS.tvId, SEED_KEYS.secret, 'webos', '1.1.0', keys.householdId, keys.auth]);
+    const label = body.label as { nonce: string; ct: string };
+    expect(Object.keys(label)).toEqual(['nonce', 'ct']);
+    expect(openSeatLabel(label, keys.labelKey)).toBe(LABEL);
+    // The code, the key and the label in the clear never cross.
+    for (const secret of [CODES[0]!, toBase64Url(key), LABEL, toBase64Url(keys.labelKey)]) expect(t.sent[0]!.body).not.toContain(secret);
+    expect(await kv(t.factory, LICENCE_TOKEN_KEY)).toEqual(JSON.parse(seated().body));
+    keptFirst = await kv(t.factory, LICENCE_FIRST_KEY);
+    expect(keptFirst).toBe(T0);
+  });
+
+  it('keeps the code before it sends: a failed create keeps it, and the next try sends the same household', async () => {
+    let fail = true;
+    const t = setup({ respond: () => (fail ? { status: 503 } : seated()) });
+    const failed = await t.service.run(MAKE);
+    expect([failed.failure, failed.household, failed.token]).toEqual(['status', true, 'none']);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual({ code: CODES[0], key: toBase64Url(fakeHouseholdKey(CODES[0]!)) });
+    fail = false;
+    const made = await t.service.run(MAKE);
+    expect([made.failure, made.household, made.status.seats]).toEqual([null, true, 1]);
+    // One code made, one key derived; both requests name the same household.
+    expect(t.codes).toEqual([CODES[0]]);
+    expect(t.keyed).toEqual([CODES[0]]);
+    const ids = t.sent.map((s) => (JSON.parse(s.body!) as { householdId: string }).householdId);
+    expect(ids).toEqual([householdKeys(fakeHouseholdKey(CODES[0]!)).householdId, householdKeys(fakeHouseholdKey(CODES[0]!)).householdId]);
+    // Each label sealed afresh (a new nonce each time).
+    const nonces = t.sent.map((s) => (JSON.parse(s.body!) as { label: { nonce: string } }).label.nonce);
+    expect(nonces[0]).not.toBe(nonces[1]);
+  });
+
+  it('says `conflict` for a 409 (a sixth seat, or a TV seated in another household); the other failures as the check', async () => {
+    const cases: [FakeResponse | 'offline', LicenceResult['failure']][] = [
+      [{ status: 409 }, 'conflict'],
+      [{ status: 404 }, 'status'],
+      [{ status: 401 }, 'refused'],
+      [{ status: 429 }, 'rate'],
+      ['offline', 'network'],
+      [{ body: answer({ seats: 1 }, OTHER) }, 'bad-token'],
+    ];
+    for (const [response, failure] of cases) {
+      const t = setup({ respond: () => response });
+      const result = await t.service.run(MAKE);
+      expect([result.failure, result.household], JSON.stringify(response)).toEqual([failure, true]);
+    }
+  });
+
+  it('uses a kept code that has no key yet (a restore brought it): its key derived and kept, no new code', async () => {
+    const t = setup({ respond: () => seated() });
+    await put(t.factory, LICENCE_HOUSEHOLD_KEY, { code: CODES[2] });
+    expect((await t.service.run(MAKE)).failure).toBeNull();
+    expect(t.codes).toEqual([]);
+    expect(t.keyed).toEqual([CODES[2]]);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual({ code: CODES[2], key: toBase64Url(fakeHouseholdKey(CODES[2]!)) });
+    expect((JSON.parse(t.sent[0]!.body!) as { householdId: string }).householdId).toBe(householdKeys(fakeHouseholdKey(CODES[2]!)).householdId);
+  });
+
+  it('uses a kept code and key as they are: no scrypt', async () => {
+    const t = setup({ respond: () => seated() });
+    const key = toBase64Url(fakeHouseholdKey(CODES[1]!));
+    await put(t.factory, LICENCE_HOUSEHOLD_KEY, { code: CODES[1], key });
+    expect((await t.service.run(MAKE)).failure).toBeNull();
+    expect([t.codes, t.keyed]).toEqual([[], []]);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual({ code: CODES[1], key });
+  });
+
+  it('makes a new code where the kept record isn’t one (not a code, a key of the wrong length, not an object)', async () => {
+    for (const record of [{ code: 'ABC' }, { code: CODES[1]!.toLowerCase() }, { code: CODES[1], key: toBase64Url(new Uint8Array(16)) }, { code: 7 }, 'text', null]) {
+      const t = setup({ respond: () => seated() });
+      await put(t.factory, LICENCE_HOUSEHOLD_KEY, record);
+      expect((await t.service.run(MAKE)).failure, JSON.stringify(record)).toBeNull();
+      expect(t.codes, JSON.stringify(record)).toEqual([CODES[0]]);
+      expect((await kv(t.factory, LICENCE_HOUSEHOLD_KEY)) as { code: string }).toEqual({ code: CODES[0], key: toBase64Url(fakeHouseholdKey(CODES[0]!)) });
+    }
+  });
+
+  it('without a licence policy: no household made and nothing sent (no key could verify its token)', async () => {
+    const t = setup({ respond: () => seated() });
+    const result = await t.service.run({ ...MAKE, policy: null });
+    expect(result).toEqual({ status: { state: 'exempt', ends: null, reason: null, seats: 0, now: T0, changesAt: null }, token: 'none', failure: 'refused', household: false });
+    expect([t.sent, t.codes, t.keyed]).toEqual([[], [], []]);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toBeUndefined();
+  });
+
+  it('can’t keep the code: nothing sent (a code the TV can’t show again would be lost)', async () => {
+    const t = setup({ readOnly: true, respond: () => seated() });
+    const result = await t.service.run(MAKE);
+    expect([result.failure, result.household]).toEqual(['storage', false]);
+    expect(t.sent).toEqual([]);
+    // The licence key kept already (so only the household's write fails): still nothing sent, no check in its place.
+    const kept = setup({ readOnly: true, respond: () => seated() });
+    await put(kept.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED) });
+    const refused = await kept.service.run(MAKE);
+    expect([refused.failure, refused.household, refused.token]).toEqual(['storage', false, 'none']);
+    expect(kept.sent).toEqual([]);
+  });
+
+  it('a check says whether a code is kept, the cached state too; it never sends the household', async () => {
+    const t = setup();
+    expect((await t.service.run(REQUEST)).household).toBe(false);
+    await put(t.factory, LICENCE_HOUSEHOLD_KEY, { code: CODES[1] });
+    const cached: LicenceResult[] = [];
+    const result = await t.service.run(REQUEST, (r) => cached.push(r));
+    expect([cached[0]!.household, result.household]).toEqual([true, true]);
+    for (const sent of t.sent) expect(sent.url).toBe(BASE + '/v1/licence/check');
+    // Without a policy too.
+    expect((await t.service.run({ ...REQUEST, policy: null })).household).toBe(true);
+  });
+
+  it('`code()` gives the kept code (a restored one too), or null', async () => {
+    const t = setup({ respond: () => seated() });
+    expect(await t.service.code()).toBeNull();
+    await t.service.run(MAKE);
+    expect(await t.service.code()).toBe(CODES[0]);
+    await put(t.factory, LICENCE_HOUSEHOLD_KEY, { code: CODES[2] });
+    expect(await t.service.code()).toBe(CODES[2]);
+    await put(t.factory, LICENCE_HOUSEHOLD_KEY, { code: 'not one' });
+    expect(await t.service.code()).toBeNull();
   });
 });
 
@@ -415,8 +582,10 @@ describe('licenceHandlers', () => {
     const events: LicenceResult[] = [];
     client.on('cached', (r) => events.push(r));
     const result = await client.call('run', REQUEST);
-    expect(events).toEqual([{ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0, changesAt: T0 + 42 * DAY }, token: 'none', failure: null }]);
-    expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null });
+    expect(events).toEqual([{ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0, changesAt: T0 + 42 * DAY }, token: 'none', failure: null, household: false }]);
+    expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null, household: false });
+    // `code` (step 73a): none kept here.
+    expect(await client.call('code')).toBeNull();
     client.close();
   });
 });

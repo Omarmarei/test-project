@@ -813,6 +813,16 @@ export class DataEngine {
   }
 
   /**
+   * The kept Lablo code (step 73a), from a licence worker of its own: licence.js shows it, once
+   * after it is made and then behind the PIN. `null`: none kept.
+   */
+  licenceCode(): Promise<string | null> {
+    const start = this.options.startLicenceWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
+    return this.withWorker('licence', start, createLicenceClient, (client) => client.call('code'));
+  }
+
+  /**
    * Sends the diagnostics report (step 33d2) in a telemetry worker of its own: `sent` with the
    * support code, or `failed`. The worker reads the rest of the report from the database.
    */

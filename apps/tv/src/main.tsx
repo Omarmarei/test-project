@@ -769,7 +769,20 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   };
   // licence.js (step 72b): the Licence page, loaded the first time Settings' "Licence" opens it, behind its own loading screen;
   // the lock card too (step 72c), with Settings over it and the platform's root Back.
-  const licencePage = createLicenceFileHost({ nav: live.nav, licence, settings: () => openSettings(), rootBack: platform.rootBackPolicy(), leave: () => platform.exitApp() });
+  // The Lablo code (step 73a): the licence worker keeps it, the TV's model labels the seat, the parental PIN guards it.
+  const licencePage = createLicenceFileHost({
+    nav: live.nav,
+    licence,
+    settings: () => openSettings(),
+    rootBack: platform.rootBackPolicy(),
+    leave: () => platform.exitApp(),
+    household: {
+      code: () => dataEngine().licenceCode(),
+      info: () => platform.info(),
+      hasPin: () => dataEngine().lockState().then((state) => state.pin),
+      ask: (done) => parental.ask(done),
+    },
+  });
   // The settings' screens are in settings.js (step 35e): what they need from here is kept, and they are made when the file is in.
   const settingsOptions: SettingsOptions = {
     nav: live.nav,

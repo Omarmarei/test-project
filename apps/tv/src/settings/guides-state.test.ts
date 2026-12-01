@@ -1271,7 +1271,7 @@ describe('the settings screen', () => {
     const settings = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform, licence: { view, open } });
     // Not known yet: no row.
     expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'help', 'about']);
-    view.value = { state: 'trial', ends: 1, reason: null, seats: 0, ahead: 0 };
+    view.value = { state: 'trial', ends: 1, reason: null, seats: 0, household: false, ahead: 0 };
     // Worked out at the next opening, not under an open list.
     expect(settings.items).not.toContain('licence');
     expect(settings.list).toBeNull();
@@ -1291,7 +1291,7 @@ describe('the settings screen', () => {
       ['exempt', false],
       ['trial', true],
     ] as const) {
-      view.value = { state, ends: null, reason: state === 'locked' ? 'over' : null, seats: 0, ahead: 0 };
+      view.value = { state, ends: null, reason: state === 'locked' ? 'over' : null, seats: 0, household: false, ahead: 0 };
       settings.open();
       expect(settings.items.indexOf('licence') !== -1, state).toBe(listed);
       expect((t.nav.top.zone('items') as { count: number }).count).toBe(listed ? 7 : 6);

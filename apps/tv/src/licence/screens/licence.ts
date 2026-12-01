@@ -3,6 +3,7 @@ import type { LicenceLockReason } from '@lablo/data/client';
 import type { RootBackPolicy } from '@lablo/platform-api';
 import { LICENCE_LOCK_SCREEN } from '../licence-lock';
 import type { LicencePage, LicencePageOptions } from './licence-page';
+import { LICENCE_CODE_SCREEN } from './household';
 import { LICENCE_SCREEN, createLicenceCheck, createLicencePage } from './licence-page';
 import { LicenceScreens } from './LicenceScreens';
 import type { LockCard } from './lock-card';
@@ -41,7 +42,7 @@ export interface LicenceFileOptions extends LicencePageOptions {
 
 export function openLicence(options: LicenceFileOptions): LicenceFile {
   const check = createLicenceCheck(options.licence);
-  const page = createLicencePage({ nav: options.nav, licence: options.licence, check });
+  const page = createLicencePage({ nav: options.nav, licence: options.licence, check, household: options.household });
   const lock = createLockCard({
     nav: options.nav,
     locked: options.licence.locked,
@@ -52,5 +53,5 @@ export function openLicence(options: LicenceFileOptions): LicenceFile {
     rootBack: options.rootBack,
     leave: options.leave,
   });
-  return { page, lock, Screen: LicenceScreens, screens: [LICENCE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN] };
+  return { page, lock, Screen: LicenceScreens, screens: [LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN] };
 }

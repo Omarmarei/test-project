@@ -16,7 +16,7 @@ const POLICY: PolicyLicence = { lockFrom: 0, trialDays: 42, graceDays: 7, tokenK
 function status(state: LicenceStatus['state'], fields: Partial<LicenceStatus> = {}): LicenceStatus {
   return { state, ends: null, reason: null, seats: 0, now: T0, changesAt: null, ...fields };
 }
-const result = (s: LicenceStatus, token: LicenceResult['token'] = 'fresh', failure: LicenceResult['failure'] = null): LicenceResult => ({ status: s, token, failure });
+const result = (s: LicenceStatus, token: LicenceResult['token'] = 'fresh', failure: LicenceResult['failure'] = null, household = false): LicenceResult => ({ status: s, token, failure, household });
 
 interface Held {
   readonly request: LicenceRunRequest;
@@ -182,10 +182,10 @@ describe('createLicenceSchedule', () => {
     t.paint();
     await settle();
     t.engine.last.cached(result(status('trial', { ends: T0 + 9 * HOUR, changesAt: T0 + 9 * HOUR }), 'cached'));
-    expect(t.schedule.view.value).toEqual({ state: 'trial', ends: T0 + 9 * HOUR, reason: null, seats: 0, ahead: 0 });
+    expect(t.schedule.view.value).toEqual({ state: 'trial', ends: T0 + 9 * HOUR, reason: null, seats: 0, household: false, ahead: 0 });
     t.engine.last.resolve(result(status('locked', { reason: 'over', seats: 3 })));
     await settle();
-    expect(t.schedule.view.value).toEqual({ state: 'locked', ends: null, reason: 'over', seats: 3, ahead: 0 });
+    expect(t.schedule.view.value).toEqual({ state: 'locked', ends: null, reason: 'over', seats: 3, household: false, ahead: 0 });
     expect(t.schedule.last.value).toEqual(result(status('locked', { reason: 'over', seats: 3 })));
   });
 
@@ -201,11 +201,11 @@ describe('createLicenceSchedule', () => {
     t.time.jump(HOUR);
     t.engine.last.resolve(result(status('trial', { ends: T0 + 20 * 24 * HOUR, now: T0 + HOUR + 10 * 24 * HOUR + 5 })));
     await settle();
-    expect(t.schedule.view.value).toEqual({ state: 'trial', ends: T0 + 20 * 24 * HOUR, reason: null, seats: 0, ahead: 10 * 24 * HOUR + 5 });
+    expect(t.schedule.view.value).toEqual({ state: 'trial', ends: T0 + 20 * 24 * HOUR, reason: null, seats: 0, household: false, ahead: 10 * 24 * HOUR + 5 });
   });
 
   it('makes a view of an answer at a time of the TV’s clock', () => {
-    expect(licenceViewOf(result(status('licensed', { ends: T0 + HOUR, seats: 2, now: T0 + 7 })), T0)).toEqual({ state: 'licensed', ends: T0 + HOUR, reason: null, seats: 2, ahead: 7 });
+    expect(licenceViewOf(result(status('licensed', { ends: T0 + HOUR, seats: 2, now: T0 + 7 })), T0)).toEqual({ state: 'licensed', ends: T0 + HOUR, reason: null, seats: 2, household: false, ahead: 7 });
     expect(licenceViewOf(result(status('exempt', { now: T0 })), T0 + 3).ahead).toBe(-3);
   });
 
@@ -499,6 +499,31 @@ describe('createLicenceSchedule', () => {
     expect(await asked).toEqual(result(status('licensed')));
   });
 
+  it('makes the household when asked (step 73a): that run alone carries the create, after the run in progress; its answer says a code is kept', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    expect(t.engine.last.request.household).toBeUndefined();
+    const made = t.schedule.checkNow({ label: 'LG OLED55A1PVA' });
+    // The run in progress first: no second worker meanwhile.
+    expect(t.engine.runs).toHaveLength(1);
+    t.engine.last.resolve(result(status('trial')));
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+    expect(t.engine.last.request).toEqual({ ...BUILD, policy: POLICY, counted: 0, household: { label: 'LG OLED55A1PVA' } });
+    t.engine.last.resolve(result(status('trial', { seats: 1 }), 'fresh', null, true));
+    expect(await made).toEqual(result(status('trial', { seats: 1 }), 'fresh', null, true));
+    expect(t.schedule.view.value).toEqual({ state: 'trial', ends: null, reason: null, seats: 1, household: true, ahead: 0 });
+    // The next run is a check again.
+    const checked = t.schedule.checkNow();
+    await settle();
+    expect(t.engine.runs).toHaveLength(3);
+    expect(t.engine.last.request.household).toBeUndefined();
+    t.engine.last.resolve(result(status('trial', { seats: 1 }), 'fresh', null, true));
+    await checked;
+  });
+
   it('is idle while no worker runs', async () => {
     const t = setup();
     expect(t.schedule.idle()).toBe(true);
@@ -572,7 +597,7 @@ describe('the lock at start (step 72c): the last answer’s reason, kept for the
   });
 
   it('gives the view’s reason once there is a view, else the hint’s', () => {
-    const view = (state: 'trial' | 'licensed' | 'locked' | 'exempt', reason: 'over' | 'unchecked' | null = null) => ({ state, ends: null, reason, seats: 0, ahead: 0 });
+    const view = (state: 'trial' | 'licensed' | 'locked' | 'exempt', reason: 'over' | 'unchecked' | null = null) => ({ state, ends: null, reason, seats: 0, household: false, ahead: 0 });
     expect(lockReasonOf(null, null)).toBeNull();
     expect(lockReasonOf(null, 'unchecked')).toBe('unchecked');
     expect(lockReasonOf(view('locked', 'unchecked'), null)).toBe('unchecked');

@@ -1,16 +1,27 @@
 import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Button, useZone } from '@lablo/ui';
-import type { AppI18n } from '../../i18n';
+import type { AppI18n, MessageKey } from '../../i18n';
 import { PASS_NOTICE_DAYS, licenceDaysLeft } from '../licence-chip';
 import type { LicenceView } from '../licence-schedule';
-import type { LicenceCheck, LicencePage } from './licence-page';
-import { LICENCE_SEAT_LIMIT } from './licence-page';
+import type { HouseholdMaking } from './household';
+import { householdLine } from './household';
+import type { LicenceAction, LicenceCheck, LicencePage } from './licence-page';
+import { LICENCE_SEAT_LIMIT, licenceActions } from './licence-page';
 import './licence.css';
 
 /**
  * Settings › "Licence" as drawn (RELAY step 72b): the title, the state's heading and its line,
- * the TVs on the licence (when it has any), the check's line, then "Check now" and "Close".
+ * the TVs on the licence (when it has any), the household's line (step 73a), the check's line,
+ * then "Check now", the Lablo code's button and "Close".
  */
+
+/** Each button's words, test id and look. */
+const BUTTONS: Readonly<Record<LicenceAction, readonly [MessageKey, string, 'primary' | undefined]>> = {
+  check: ['licence.check', 'licence-check', 'primary'],
+  make: ['licence.make', 'licence-make', undefined],
+  show: ['licence.show', 'licence-show', undefined],
+  close: ['action.close', 'licence-close', undefined],
+};
 
 export interface LicenceText {
   readonly heading: string;
@@ -47,11 +58,32 @@ export function checkLine(i18n: AppI18n, check: LicenceCheck): string | null {
   return check === 'failed' ? i18n.t('licence.checkFailed') : null;
 }
 
-/** The page as drawn, hook-free. */
-export function LicencePageView({ i18n, view, check, clock, button }: { i18n: AppI18n; view: LicenceView | null; check: LicenceCheck; clock: number; button: (index: number) => ItemBinding }) {
+/**
+ * The page as drawn, hook-free. `household`: the page has the Lablo code's button (a host, step
+ * 73a); `making`: how "Make a Lablo code" went.
+ */
+export function LicencePageView({
+  i18n,
+  view,
+  check,
+  clock,
+  button,
+  household = false,
+  making = 'idle',
+}: {
+  i18n: AppI18n;
+  view: LicenceView | null;
+  check: LicenceCheck;
+  clock: number;
+  button: (index: number) => ItemBinding;
+  household?: boolean;
+  making?: HouseholdMaking;
+}) {
   const { t } = i18n;
   const text = licenceText(i18n, view, clock);
   const line = checkLine(i18n, check);
+  const home = household ? householdLine(i18n, view, making) : null;
+  const actions = licenceActions(view, household);
   return (
     <div class="licence__page" data-testid="licence" data-state={view === null ? 'unknown' : view.state} data-reason={view === null || view.reason === null ? '' : view.reason} data-check={check}>
       <header class="licence__header">
@@ -71,6 +103,16 @@ export function LicencePageView({ i18n, view, check, clock, button }: { i18n: Ap
             {text.seats}
           </p>
         )}
+        {home !== null &&
+          (home.tone === null ? (
+            <p class="licence__p" data-testid="licence-household-line">
+              {home.text}
+            </p>
+          ) : (
+            <p class={home.tone === 'warn' ? 'licence__p licence__check licence__check--warn' : 'licence__p licence__check'} role="status" data-testid="licence-household-line" data-tone={home.tone}>
+              {home.text}
+            </p>
+          ))}
         {line !== null && (
           <p class={check === 'failed' ? 'licence__p licence__check licence__check--warn' : 'licence__p licence__check'} role="status" data-testid="licence-check-line" data-tone={check === 'failed' ? 'warn' : 'info'}>
             {line}
@@ -78,8 +120,10 @@ export function LicencePageView({ i18n, view, check, clock, button }: { i18n: Ap
         )}
       </div>
       <div class="licence__buttons">
-        <Button label={t('licence.check')} variant="primary" {...button(0)} testId="licence-check" />
-        <Button label={t('action.close')} {...button(1)} testId="licence-close" />
+        {actions.map((action, i) => {
+          const [words, testId, variant] = BUTTONS[action];
+          return <Button key={action} label={t(words)} variant={variant} {...button(i)} testId={testId} />;
+        })}
       </div>
     </div>
   );
@@ -104,7 +148,7 @@ export function LicenceScreen({ page, i18n, binding, focus }: { page: LicencePag
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <LicencePageView i18n={i18n} view={page.view.value} check={page.check.value} clock={Date.now()} button={(i) => buttons.item(i)} />
+      <LicencePageView i18n={i18n} view={page.view.value} check={page.check.value} clock={Date.now()} button={(i) => buttons.item(i)} household={page.household} making={page.making.value} />
     </main>
   );
 }

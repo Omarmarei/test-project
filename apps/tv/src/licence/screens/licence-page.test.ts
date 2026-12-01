@@ -41,9 +41,9 @@ const textOf = (node: unknown): string => {
 };
 
 function view(state: LicenceView['state'], fields: Partial<LicenceView> = {}): LicenceView {
-  return { state, ends: null, reason: null, seats: 0, ahead: 0, ...fields };
+  return { state, ends: null, reason: null, seats: 0, household: false, ahead: 0, ...fields };
 }
-const answer = (failure: LicenceResult['failure']): LicenceResult => ({ status: { state: 'trial', ends: null, reason: null, seats: 0, now: T0, changesAt: null }, token: failure === null ? 'fresh' : 'none', failure });
+const answer = (failure: LicenceResult['failure']): LicenceResult => ({ status: { state: 'trial', ends: null, reason: null, seats: 0, now: T0, changesAt: null }, token: failure === null ? 'fresh' : 'none', failure, household: false });
 
 /** A licence source whose checks the test settles. */
 function source(initial: LicenceView | null = view('trial', { ends: T0 + 12 * DAY })) {
@@ -76,7 +76,7 @@ const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve,
 describe('the Licence page’s state', () => {
   it('keeps its screen, its buttons and the seats’ limit by value', () => {
     expect(LICENCE_SCREEN).toBe('licence');
-    expect(LICENCE_ACTIONS).toEqual(['check', 'close']);
+    expect(LICENCE_ACTIONS).toEqual(['check', 'make', 'show', 'close']);
     expect(LICENCE_SEAT_LIMIT).toBe(5);
     expect(LICENCE_SEAT_LIMIT).toBe(LICENCE_SEATS_MAX);
   });

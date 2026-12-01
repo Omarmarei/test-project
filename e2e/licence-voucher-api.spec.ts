@@ -202,7 +202,9 @@ for (const { locale, tag } of [
         await remote.go('OK', 'licence/actions/0');
         expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
         expect(await text(page, 'licence-line')).toBe(words['licence.forever']);
+        // ("Make a Lablo code" between, step 73a: no seat yet.)
         await remote.go(next, 'licence/actions/1');
+        await remote.go(next, 'licence/actions/2');
         await remote.go('OK', settingsRow('licence'));
       });
     });

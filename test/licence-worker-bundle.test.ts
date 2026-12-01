@@ -8,10 +8,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
-import { licenceKeys, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
+import { backupCodeText, deriveHouseholdKey, householdKeys, licenceKeys, openSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
 import type { LicenceResult, LicenceRunRequest, RpcPort } from '@lablo/data';
-import { createLicenceClient, getValue, LICENCE_MASTER_KEY, openDatabase, STORE } from '@lablo/data';
-import { LICENCE_DEV_SEED_LABEL, licenceCheckRequestSchema } from '@lablo/protocol/licence';
+import { createLicenceClient, getValue, LICENCE_HOUSEHOLD_KEY, LICENCE_MASTER_KEY, openDatabase, STORE } from '@lablo/data';
+import { LICENCE_DEV_SEED_LABEL, householdSeatRequestSchema, licenceCheckRequestSchema } from '@lablo/protocol/licence';
 import { describe, expect, it } from 'vitest';
 import { freshFactory } from '../packages/data/src/test-support';
 import { checkBudget, formatBudget } from '../tools/build/src/budgets';
@@ -121,8 +121,8 @@ describe('the bundled licence worker', () => {
     const posts: Post[] = [];
     const first = await run(code, tv, posts, REQUEST);
     const trial = { state: 'trial', ends: NOW + 42 * DAY, reason: null, seats: 0, now: NOW, changesAt: NOW + 14 * DAY };
-    expect(first.cached).toEqual([{ status: { ...trial, changesAt: NOW + 42 * DAY }, token: 'none', failure: null }]);
-    expect(first.result).toEqual({ status: trial, token: 'fresh', failure: null });
+    expect(first.cached).toEqual([{ status: { ...trial, changesAt: NOW + 42 * DAY }, token: 'none', failure: null, household: false }]);
+    expect(first.result).toEqual({ status: trial, token: 'fresh', failure: null, household: false });
     // The seed is the realm's random bytes (all 7s here): kept, and its tvId sent.
     const seedKeys = licenceKeys(new Uint8Array(32).fill(7));
     expect(posts).toHaveLength(1);
@@ -132,7 +132,7 @@ describe('the bundled licence worker', () => {
 
     // A later worker reads the kept token first.
     const second = await run(code, tv, posts, REQUEST);
-    expect(second.cached).toEqual([{ status: trial, token: 'cached', failure: null }]);
+    expect(second.cached).toEqual([{ status: trial, token: 'cached', failure: null, household: false }]);
     expect(posts[1]!.body).toBe(posts[0]!.body);
   }, 120_000);
 
@@ -147,5 +147,30 @@ describe('the bundled licence worker', () => {
     const db = await openDatabase(tv);
     expect(await getValue(db, STORE.kv, LICENCE_MASTER_KEY)).toEqual({ source: 'device', master: toBase64Url(Uint8Array.from(Buffer.from(BACKUP.master, 'hex'))) });
     db.close();
+  }, 120_000);
+
+  it('makes the household in the bundle (step 73a): the real scrypt, the label sealed, the code kept and read back', async () => {
+    const code = await workerCode();
+    const tv = freshFactory();
+    const posts: Post[] = [];
+    const made = await run(code, tv, posts, { ...REQUEST, household: { label: 'LG OLED55A1PVA' } });
+    expect([made.result.failure, made.result.household, made.result.token]).toEqual([null, true, 'fresh']);
+    // The realm's random bytes (all 7s): the code is theirs, and its key the real scrypt's.
+    const lablo = backupCodeText(new Uint8Array(16).fill(7));
+    const key = await deriveHouseholdKey(lablo);
+    const keys = householdKeys(key);
+    expect(posts.map((p) => p.url)).toEqual(['http://api.test:8091/v1/licence/household']);
+    const body = JSON.parse(posts[0]!.body) as Record<string, unknown>;
+    expect(householdSeatRequestSchema.safeParse(body).success).toBe(true);
+    expect([body.householdId, body.auth]).toEqual([keys.householdId, keys.auth]);
+    expect(openSeatLabel(body.label as { nonce: string; ct: string }, keys.labelKey)).toBe('LG OLED55A1PVA');
+    for (const secret of [lablo, toBase64Url(key), 'LG OLED55A1PVA']) expect(posts[0]!.body).not.toContain(secret);
+    const db = await openDatabase(tv);
+    expect(await getValue(db, STORE.kv, LICENCE_HOUSEHOLD_KEY)).toEqual({ code: lablo, key: toBase64Url(key) });
+    db.close();
+    // `code` in a later worker.
+    const client = createLicenceClient(startWorker(code, tv, devServer(posts, NOW), NOW));
+    expect(await client.call('code')).toBe(lablo);
+    client.close();
   }, 120_000);
 });

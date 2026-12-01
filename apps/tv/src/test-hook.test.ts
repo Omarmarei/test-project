@@ -167,16 +167,16 @@ describe('the config in the test hook (step 30c1)', () => {
   it("reads the licence's state, and runs a check through it, giving the state (step 72a)", async () => {
     const view = signal<LicenceView | null>(null);
     const status = { state: 'locked' as const, ends: null, reason: 'unchecked' as const, seats: 2, now: 5, changesAt: null };
-    const answers: (LicenceResult | null)[] = [{ status, token: 'cached', failure: 'network' }, null];
+    const answers: (LicenceResult | null)[] = [{ status, token: 'cached', failure: 'network', household: false }, null];
     const target: TestHookTarget = {};
     installTestHook(target, null, null, null, null, null, null, null, { view, checkNow: () => Promise.resolve(answers.shift() ?? null) });
     const hook = target.__LABLO_TEST__!;
     expect(hook.licence()).toBeNull();
-    view.value = { state: 'trial', ends: 9, reason: null, seats: 0, ahead: 4 };
-    expect(hook.licence()).toEqual({ state: 'trial', ends: 9, reason: null, seats: 0, ahead: 4 });
+    view.value = { state: 'trial', ends: 9, reason: null, seats: 0, household: false, ahead: 4 };
+    expect(hook.licence()).toEqual({ state: 'trial', ends: 9, reason: null, seats: 0, household: false, ahead: 4 });
     // The answer's view at the TV's clock now (step 72b: its trusted time 5, so `ahead` is 5 less the clock).
     vi.spyOn(Date, 'now').mockReturnValue(2);
-    await expect(hook.checkLicence()).resolves.toEqual({ state: 'locked', ends: null, reason: 'unchecked', seats: 2, ahead: 3 });
+    await expect(hook.checkLicence()).resolves.toEqual({ state: 'locked', ends: null, reason: 'unchecked', seats: 2, household: false, ahead: 3 });
     await expect(hook.checkLicence()).resolves.toBeNull();
     // Without a schedule (the developer screens): nothing.
     const bare: TestHookTarget = {};

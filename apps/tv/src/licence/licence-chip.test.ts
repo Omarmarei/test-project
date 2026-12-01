@@ -8,7 +8,7 @@ const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 11, 1, 9, 0, 0);
 
 function view(state: LicenceView['state'], fields: Partial<LicenceView> = {}): LicenceView {
-  return { state, ends: null, reason: null, seats: 0, ahead: 0, ...fields };
+  return { state, ends: null, reason: null, seats: 0, household: false, ahead: 0, ...fields };
 }
 
 describe('licenceDaysLeft', () => {
