@@ -1,6 +1,6 @@
 import { encodeQr } from '@lablo/core';
 import type { BoxKeyPair } from '@lablo/crypto';
-import { FILE_FRAME_BYTES, boxKeyPairFromSecretKey, newBoxKeyPair, sealFile, sealPairPayload, toBase64Url, utf8 } from '@lablo/crypto';
+import { FILE_FRAME_BYTES, boxKeyPairFromSecretKey, newBoxKeyPair, sealFile, sealHouseholdLink, sealPairPayload, toBase64Url, utf8 } from '@lablo/crypto';
 import type { PairPayload } from '@lablo/protocol';
 import { PAIR_PAYLOAD_MAX_BYTES } from '@lablo/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -154,6 +154,22 @@ describe('PairService.open', () => {
     const handled = api(scripted([]));
     const handlers = pairHandlers({ transport: handled.transport, keyPair: () => keys });
     const opened = await handlers.open({ base: BASE, purpose: 'check' });
+    expect(opened.ok && opened.code.link).toBe(link);
+    handlers.close();
+  });
+
+  it("asks for a link's code: the purpose in the body, the link ending &p=link (RELAY step 73b2a)", async () => {
+    const keys = keyPair(7);
+    const { service, sent } = setup(scripted([]), [keys]);
+    const result = await service.open(BASE, 'link');
+    const tvPk = toBase64Url(keys.publicKey);
+    expect(sent).toEqual([{ method: 'POST', url: `${BASE}/v1/pair`, headers: { 'content-type': 'application/json' }, body: `{"tvPk":"${tvPk}","purpose":"link"}` }]);
+    expect(JSON.parse(sent[0]!.body!)).toEqual({ tvPk, purpose: 'link' });
+    const link = `${BASE}/p#c=${CODE}&k=${tvPk}&p=link`;
+    expect(result).toEqual({ ok: true, code: { code: CODE, exp: EXP, link, typed: '127.0.0.1:3100/p', qr: encodeQr(link) } });
+    const handled = api(scripted([]));
+    const handlers = pairHandlers({ transport: handled.transport, keyPair: () => keys });
+    const opened = await handlers.open({ base: BASE, purpose: 'link' });
     expect(opened.ok && opened.code.link).toBe(link);
     handlers.close();
   });
@@ -319,6 +335,38 @@ describe('PairService.poll', () => {
     expect(service.hasKey()).toBe(false);
     expect(await service.poll()).toEqual({ state: 'ended' });
     expect(sent).toHaveLength(3);
+  });
+
+  it("a link's payload is the Lablo code's text: opened, never parsed as JSON; the session stays for the status (RELAY step 73b2a)", async () => {
+    const keys = keyPair(9);
+    const LABLO = '7ZZZZZZZZZZZZZZZZZZZZZZZZZ';
+    const { service, sent } = setup(scripted([waiting, ready(sealHouseholdLink(LABLO, keys.publicKey))]), [keys]);
+    await service.open(BASE, 'link');
+    expect(await service.poll()).toEqual({ state: 'waiting' });
+    expect(await service.poll()).toEqual({ state: 'code', code: LABLO });
+    expect(service.hasKey()).toBe(false);
+    expect(await service.poll()).toEqual({ state: 'ended' });
+    expect(await service.status('joined')).toEqual({ ok: true });
+    expect(sent[3]).toEqual({ method: 'POST', url: `${BASE}/v1/pair/s/${SID}/status`, headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` }, body: '{"status":"joined"}' });
+  });
+
+  it("a link's payload that isn't a Lablo code, and a code sent to an add, are unreadable (RELAY step 73b2a)", async () => {
+    const keys = keyPair(9);
+    const LABLO = '0123456789ABCDEFGHJKMNPQRS';
+    // A source sent to a link; a code in lower case, or with its groups' spaces; another key's box.
+    const payloads = [sealed(XTREAM, keys.publicKey), sealPairPayload(utf8(LABLO.toLowerCase()), keys.publicKey), sealPairPayload(utf8('0123 4567 89AB CDEF GHJK MNPQ RS'), keys.publicKey), sealHouseholdLink(LABLO, keyPair(10).publicKey)];
+    for (const payload of payloads) {
+      const { service } = setup(scripted([ready(payload)]), [keys]);
+      await service.open(BASE, 'link');
+      expect(await service.poll()).toEqual({ state: 'unreadable' });
+      expect(service.hasKey()).toBe(false);
+    }
+    const add = setup(scripted([ready(sealHouseholdLink(LABLO, keys.publicKey))]), [keys]);
+    await add.service.open(BASE);
+    expect(await add.service.poll()).toEqual({ state: 'unreadable' });
+    const check = setup(scripted([ready(sealHouseholdLink(LABLO, keys.publicKey))]), [keys]);
+    await check.service.open(BASE, 'check');
+    expect(await check.service.poll()).toEqual({ state: 'unreadable' });
   });
 
   it('opens an M3U link with no name or guides, and keeps unicode', async () => {

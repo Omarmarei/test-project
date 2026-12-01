@@ -4,6 +4,7 @@
  * form checks them and then by the protocol's `pairPayloadSchema`: what passes is exactly what gets
  * sealed for the TV.
  */
+import { readBackupCode } from '@lablo/crypto';
 import type { PairFile, PairPayload, PairPurpose, PairSource } from '@lablo/protocol';
 import { PAIR_EPG_MAX, PAIR_FILE_MAX_BYTES, pairPayloadSchema } from '@lablo/protocol';
 
@@ -33,18 +34,21 @@ export interface FormValues {
   readonly playlist: string;
   readonly epg: readonly string[];
   readonly name: string;
+  /** A link's Lablo code (RELAY step 73b2a), as typed. */
+  readonly lablo: string;
 }
 
-export const EMPTY_VALUES: FormValues = { server: '', username: '', password: '', playlist: '', epg: [''], name: '' };
+export const EMPTY_VALUES: FormValues = { server: '', username: '', password: '', playlist: '', epg: [''], name: '', lablo: '' };
 
 /** A field: the guide links are `epg0` to `epg3`; `file` is the M3U file. */
-export type FieldKey = 'server' | 'username' | 'password' | 'playlist' | 'file' | 'name' | `epg${number}`;
+export type FieldKey = 'server' | 'username' | 'password' | 'playlist' | 'file' | 'name' | 'lablo' | `epg${number}`;
 
 /**
  * Why a field is refused: empty, not an http(s) address, a link with spaces, or too long; for the
- * file, none chosen, an empty one, one over `FILE_MAX_BYTES`, or one that couldn't be read.
+ * file, none chosen, an empty one, one over `FILE_MAX_BYTES`, or one that couldn't be read; for a
+ * link's Lablo code (step 73b2a), one that can't be a code.
  */
-export type FieldProblem = 'required' | 'url' | 'spaces' | 'long' | 'noFile' | 'empty' | 'large' | 'unreadable';
+export type FieldProblem = 'required' | 'url' | 'spaces' | 'long' | 'noFile' | 'empty' | 'large' | 'unreadable' | 'code';
 
 export type FormProblems = Partial<Record<FieldKey, FieldProblem>>;
 
@@ -195,6 +199,22 @@ export function checkFor(purpose: PairPurpose, type: SourceType, values: FormVal
   return purpose === 'check' ? checkForm(type, { ...values, epg: [''], name: '' }) : checkForm(type, values, file);
 }
 
+/**
+ * A link's form (RELAY step 73b2a): the Lablo code alone, read as the TV reads a typed one
+ * (`readBackupCode`: spaces and dashes dropped, lower case as upper, I and L as 1, O as 0). The
+ * code as the TV made it, or why not.
+ */
+export function checkLink(values: Pick<FormValues, 'lablo'>): { readonly problems: FormProblems; readonly code: string | null } {
+  if (values.lablo.trim() === '') return { problems: { lablo: 'required' }, code: null };
+  const code = readBackupCode(values.lablo);
+  return code === null ? { problems: { lablo: 'code' }, code: null } : { problems: {}, code };
+}
+
+/** The form's problems as the target's purpose checks it (a link's: the Lablo code alone). */
+export function problemsFor(purpose: PairPurpose, type: SourceType, values: FormValues, file: FileInfo | null): FormProblems {
+  return purpose === 'link' ? checkLink(values).problems : checkFor(purpose, type, values, file).problems;
+}
+
 /** A checked file payload with the file's real keys: the upload's object key, the frames' key and nonce base. */
 export function withFile(payload: PairPayload, file: PairFile): PairPayload {
   return pairPayloadSchema.parse({ ...payload, source: { type: 'm3u-file', file } });
@@ -202,6 +222,6 @@ export function withFile(payload: PairPayload, file: PairFile): PairPayload {
 
 /** The first refused field in screen order, for the focus. */
 export function firstProblem(type: SourceType, values: FormValues, problems: FormProblems): FieldKey | null {
-  const order: FieldKey[] = [...REQUIRED[type], 'file', ...values.epg.map((_, i): FieldKey => `epg${i}`), 'name'];
+  const order: FieldKey[] = ['lablo', ...REQUIRED[type], 'file', ...values.epg.map((_, i): FieldKey => `epg${i}`), 'name'];
   return order.find((key) => problems[key] !== undefined) ?? null;
 }

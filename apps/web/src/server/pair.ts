@@ -14,8 +14,9 @@
  * - Every route is rate-limited per caller address, through `rateKey` (never the address).
  * - The TV's routes (`createPair`, `pollPair`, `pairStatus`, `pairFileUrl`) answer any origin;
  *   the phone's are same-origin only.
- * - A session has a purpose (RELAY step 38c4): an add, or the PIN's login check (`purpose:
- *   'check'`, kept in the row), which the typed code's key answer gives the phone page and which
+ * - A session has a purpose (RELAY step 38c4): an add, the PIN's login check (`purpose:
+ *   'check'`), or (step 73b2a) a link to a Lablo code (`'link'`: the payload is the code sealed to
+ *   the TV's key), kept in the row; the typed code's key answer gives it to the phone page, and it
  *   decides the statuses the TV may report (`pairStatusFits`).
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -139,9 +140,9 @@ async function codeRow(deps: PairDeps, code: string): Promise<PairSession | null
   return deps.db.pairSession.findUnique({ where: { codeHash: codeHash(code) } });
 }
 
-/** A row's purpose: `check` as kept, else an add (step 38c4). */
+/** A row's purpose: `check` (step 38c4) or `link` (step 73b2a) as kept, else an add. */
 function purposeOf(row: PairSession): PairPurpose {
-  return row.purpose === 'check' ? 'check' : 'add';
+  return row.purpose === 'check' || row.purpose === 'link' ? row.purpose : 'add';
 }
 
 /** The phone has sent its payload (the TV may have read it since). */
@@ -187,8 +188,8 @@ export async function createPair(deps: PairDeps, request: Request): Promise<Resp
           pollTokenHash: tokenHash(pollToken)!,
           createdAt: new Date(now),
           expiresAt: new Date(exp),
-          // Only a check is kept (step 38c4): null is an add.
-          purpose: body.value.purpose === 'check' ? 'check' : null,
+          // Only a check (step 38c4) or a link (step 73b2a) is kept: null is an add.
+          purpose: body.value.purpose === 'check' || body.value.purpose === 'link' ? body.value.purpose : null,
         },
       });
     } catch (error) {
@@ -314,7 +315,8 @@ export async function pollPair(deps: PairDeps, request: Request, sid: string): P
 /**
  * `POST /v1/pair/s/:sid/status`: the TV's category, once, after its read; the file goes. A status
  * that doesn't fit the session's purpose (step 38c4: a check's for an add, or an add's for a
- * check) is refused, 400, and changes nothing.
+ * check; step 73b2a: a link's for another purpose, or another's for a link) is refused, 400, and
+ * changes nothing.
  */
 export async function pairStatus(deps: PairDeps, request: Request, sid: string): Promise<Response> {
   const refused = await limited(deps, request, 'tv', TV_CORS);

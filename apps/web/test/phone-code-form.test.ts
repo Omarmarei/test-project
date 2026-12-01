@@ -3,7 +3,7 @@ import { PAIR_FILE_MAX_BYTES, pairPayloadSchema } from '@lablo/protocol';
 import { describe, expect, it } from 'vitest';
 import { groupCode, normalizeCode, readFragment } from '../src/phone/code';
 import type { FormValues } from '../src/phone/form';
-import { checkForm, EMPTY_VALUES, FILE_MAX_BYTES, fileProblem, firstProblem, nameFromFile, normalizeLink, REQUIRED, withFile } from '../src/phone/form';
+import { checkForm, checkLink, EMPTY_VALUES, FILE_MAX_BYTES, fileProblem, firstProblem, nameFromFile, normalizeLink, REQUIRED, withFile } from '../src/phone/form';
 
 /** The phone page's typed code, QR fragment and forms (RELAY step 31b). */
 
@@ -42,7 +42,9 @@ describe('readFragment', () => {
   it('reads a check’s purpose, and takes anything else as an add (RELAY step 38c4)', () => {
     expect(readFragment(`#c=7K3MQ9XD&k=${KEY}&p=check`)).toEqual({ code: '7K3MQ9XD', tvPk: KEY, purpose: 'check' });
     expect(readFragment(`#p=check&k=${KEY}&c=7K3MQ9XD`)).toEqual({ code: '7K3MQ9XD', tvPk: KEY, purpose: 'check' });
-    for (const p of ['add', 'CHECK', 'checks', '']) expect(readFragment(`#c=7K3MQ9XD&k=${KEY}&p=${p}`)).toEqual({ code: '7K3MQ9XD', tvPk: KEY, purpose: 'add' });
+    // A link's (RELAY step 73b2a).
+    expect(readFragment(`#c=7K3MQ9XD&k=${KEY}&p=link`)).toEqual({ code: '7K3MQ9XD', tvPk: KEY, purpose: 'link' });
+    for (const p of ['add', 'CHECK', 'checks', 'LINK', 'links', '']) expect(readFragment(`#c=7K3MQ9XD&k=${KEY}&p=${p}`)).toEqual({ code: '7K3MQ9XD', tvPk: KEY, purpose: 'add' });
     expect(readFragment(`#c=7K3MQ9XD&p=check`)).toBeNull();
   });
 
@@ -212,5 +214,27 @@ describe('firstProblem', () => {
     expect(firstProblem('m3u', values, { name: 'long' })).toBe('name');
     expect(firstProblem('m3u', values, {})).toBeNull();
     expect(firstProblem('m3u', values, { server: 'required' })).toBeNull();
+  });
+});
+
+describe('checkLink (RELAY step 73b2a)', () => {
+  it('reads the Lablo code as the TV reads a typed one: groups, dashes, lower case, I L O', () => {
+    const code = '7ABCDEFGHJKMNPQRSTVWXYZ012';
+    expect(checkLink({ ...EMPTY_VALUES, lablo: code })).toEqual({ problems: {}, code });
+    expect(checkLink({ ...EMPTY_VALUES, lablo: ' 7abc-defg hjkm npqr stvw xyzo 12 ' })).toEqual({ problems: {}, code: '7ABCDEFGHJKMNPQRSTVWXYZ012' });
+    expect(checkLink({ ...EMPTY_VALUES, lablo: '7ABCDEFGHJKMNPQRSTVWXYZOI2' }).code).toBe('7ABCDEFGHJKMNPQRSTVWXYZ012');
+  });
+
+  it('refuses nothing typed, and anything that can’t be a Lablo code', () => {
+    for (const lablo of ['', '   ']) expect(checkLink({ ...EMPTY_VALUES, lablo })).toEqual({ problems: { lablo: 'required' }, code: null });
+    // Too short, too long, a U, a first character above 7, a symbol.
+    for (const lablo of ['7ABCDEFGHJKMNPQRSTVWXYZ01', '7ABCDEFGHJKMNPQRSTVWXYZ0123', '7ABCDEFGHJKMNPQRSTVWXYZ01U', '8ABCDEFGHJKMNPQRSTVWXYZ012', '7ABCDEFGHJKMNPQRSTVWXYZ01!']) {
+      expect([lablo, checkLink({ ...EMPTY_VALUES, lablo })]).toEqual([lablo, { problems: { lablo: 'code' }, code: null }]);
+    }
+  });
+
+  it('starts empty and comes first in the focus order', () => {
+    expect(EMPTY_VALUES.lablo).toBe('');
+    expect(firstProblem('xtream', EMPTY_VALUES, { lablo: 'code', server: 'required' })).toBe('lablo');
   });
 });

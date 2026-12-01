@@ -25,24 +25,26 @@ export function groupCode(code: string): string {
   return `${code.slice(0, 4)} ${code.slice(4)}`;
 }
 
-/** What the QR link carries after `#`: the code, the TV's public key, and a check's purpose. */
+/** What the QR link carries after `#`: the code, the TV's public key, and a check's or a link's purpose. */
 export interface QrTarget {
   readonly code: string;
   /** The TV's X25519 public key, base64url (from the TV's screen, never from the server). */
   readonly tvPk: string;
-  /** Why the TV shows the code (RELAY step 38c4): to add a source, or to check a login. */
+  /** Why the TV shows the code (RELAY step 38c4): to add a source, or to check a login; step 73b2a: to link the TV to a Lablo code. */
   readonly purpose: PairPurpose;
 }
 
 /**
  * The code and the key from the QR link's fragment (`#c=<code>&k=<tvPk>`, and `&p=check` for the
- * PIN's login check, step 38c4), or null when the code or the key is missing or malformed. Any
- * other `p` is an add. The fragment never reaches the server.
+ * PIN's login check, step 38c4, or `&p=link` for a Lablo code, step 73b2a), or null when the code
+ * or the key is missing or malformed. Any other `p` is an add. The fragment never reaches the
+ * server.
  */
 export function readFragment(hash: string): QrTarget | null {
   const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
   const code = normalizeCode(params.get('c') ?? '');
   const tvPk = params.get('k') ?? '';
   if (code === null || !bytes32.safeParse(tvPk).success) return null;
-  return { code, tvPk, purpose: params.get('p') === 'check' ? 'check' : 'add' };
+  const p = params.get('p');
+  return { code, tvPk, purpose: p === 'check' || p === 'link' ? p : 'add' };
 }

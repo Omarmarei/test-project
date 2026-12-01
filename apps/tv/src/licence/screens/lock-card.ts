@@ -12,7 +12,7 @@ import type { LicenceCheck, LicenceChecker } from './licence-page';
  * for too long) and what stays open, then four buttons in a row:
  *
  *   Buy                       72c: the Licence page (74a: the Buy screen);
- *   I already have a licence  72c: the Licence page (73b: the QR and the short code);
+ *   I already have a licence  73b2a: the link screen (`have`: a QR and a short code), else the Licence page;
  *   Check now                 a licence run now, the check the page shares ("Checking…", then how it went);
  *   Settings                  Settings, over the card (Back returns to it).
  *
@@ -38,8 +38,10 @@ export interface LockCardOptions {
   readonly locked: ReadonlySignal<LicenceLockReason | null>;
   /** The check the Licence page shares. */
   readonly check: LicenceChecker;
-  /** Buy and "I already have a licence": the Licence page in 72c. */
+  /** Buy (the Licence page until 74a), and "I already have a licence" without `have`. */
   readonly page: () => void;
+  /** "I already have a licence" (step 73b2a): the link screen. */
+  readonly have?: () => void;
   /** Opens Settings over the card. */
   readonly settings: () => void;
   /** The platform's root Back (`Platform.rootBackPolicy()`). */
@@ -95,6 +97,7 @@ export function createLockCard(options: LockCardOptions): LockCard {
           const action = LOCK_ACTIONS[focus.index];
           if (action === 'check') check.run();
           else if (action === 'settings') options.settings();
+          else if (action === 'have' && options.have !== undefined) options.have();
           else options.page();
         },
       });

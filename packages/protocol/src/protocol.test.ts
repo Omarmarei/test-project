@@ -29,7 +29,10 @@ import {
   PAIR_PAYLOAD_MAX_BYTES,
   PAIR_PURPOSES,
   PAIR_STATUSES,
+  pairCreateRequestSchema,
   pairStatusFits,
+  pairStatusRequestSchema,
+  pairTvKeyResponseSchema,
   RATE_BUCKETS,
   rateBucket,
   readTelemetryEvents,
@@ -181,11 +184,20 @@ describe('the limits', () => {
   });
 });
 
-describe('the pairing purposes (RELAY step 38c4)', () => {
-  it('fit a check only to match and no_match, an add to every other status', () => {
-    expect(PAIR_PURPOSES).toEqual(['add', 'check']);
+describe('the pairing purposes (RELAY steps 38c4 and 73b2a)', () => {
+  it('fit each purpose to its own statuses: a check to match and no_match, a link to the join, an add to the source', () => {
+    expect(PAIR_PURPOSES).toEqual(['add', 'check', 'link']);
     expect(PAIR_STATUSES.filter((status) => pairStatusFits('check', status))).toEqual(['match', 'no_match']);
     expect(PAIR_STATUSES.filter((status) => pairStatusFits('add', status))).toEqual(['ok', 'auth_failed', 'expired', 'unreachable', 'blocked']);
+    expect(PAIR_STATUSES.filter((status) => pairStatusFits('link', status))).toEqual(['joined', 'unknown_code', 'full', 'elsewhere', 'join_failed']);
+  });
+
+  it('carry the link purpose on the create, the typed code and the status', () => {
+    const tvPk = 'A'.repeat(43);
+    expect(pairCreateRequestSchema.safeParse({ tvPk, purpose: 'link' }).success).toBe(true);
+    expect(pairTvKeyResponseSchema.safeParse({ tvPk, exp: 1, purpose: 'link' }).success).toBe(true);
+    expect(pairStatusRequestSchema.safeParse({ status: 'joined' }).success).toBe(true);
+    expect(pairStatusRequestSchema.safeParse({ status: 'linked' }).success).toBe(false);
   });
 });
 

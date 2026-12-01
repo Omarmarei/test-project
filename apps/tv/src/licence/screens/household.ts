@@ -1,5 +1,6 @@
 import type { LicenceSeatsResult } from '@lablo/data/client';
 import type { DeviceInfo } from '@lablo/platform-api';
+import type { PairSession } from '../../data/engine';
 import type { AppI18n } from '../../i18n';
 import type { LicenceView } from '../licence-schedule';
 
@@ -17,6 +18,8 @@ import type { LicenceView } from '../licence-schedule';
  *   code needs a source's login typed again).
  * - **The code screen** (`LICENCE_CODE_SCREEN`): the code in groups of four, what it is for, and
  *   "Done". The code comes from the licence worker for each showing; it never sits in main.
+ * - **Step 73b2a:** the `join` button reads "I have a Lablo code" and opens the link screen (link.ts:
+ *   a short code and a QR code for a phone), which offers 73b1's typed code too.
  * - **Step 73b1:** "Type a Lablo code" (`join`: seats.ts's screen) with no seat, or with a seat and
  *   no code kept; "Add this TV" (`add`) with no seat and a code kept (a restore's, a failed
  *   create's, or this TV removed): 73a's create with the kept code, which the server takes as a
@@ -53,6 +56,13 @@ export interface HouseholdHost {
   seats(code: string | null): Promise<LicenceSeatsResult>;
   /** Frees `seat` and answers the TVs left (step 73b1). */
   remove(seat: string, code: string | null): Promise<LicenceSeatsResult>;
+  /**
+   * A pairing session in a pair worker of its own (step 73b2a: the link screen). Without it, "I
+   * have a Lablo code" opens the typed code's screen.
+   */
+  pairing?(): PairSession;
+  /** The API's base, which the link's codes are on (with `pairing`). */
+  readonly base?: string;
 }
 
 /**

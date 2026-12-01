@@ -22,12 +22,14 @@ export const PAIR_EPG_MAX = 4;
 
 /**
  * Why the TV shows a code (RELAY step 38c4): to `add` a source, or to `check` a login against the
- * sources it has (the PIN's check). The phone page words its form and its result by it.
+ * sources it has (the PIN's check); or (step 73b2a) to `link` the TV to a Lablo code: the payload
+ * is then the code's text sealed to the TV's key (`@lablo/crypto`'s `sealHouseholdLink`), never
+ * `pairPayloadSchema`'s JSON. The phone page words its form and its result by it.
  */
-export const PAIR_PURPOSES = ['add', 'check'] as const;
+export const PAIR_PURPOSES = ['add', 'check', 'link'] as const;
 export type PairPurpose = (typeof PAIR_PURPOSES)[number];
 
-/** `POST /v1/pair`; no `purpose` is an add (the TV writes it only for a check). */
+/** `POST /v1/pair`; no `purpose` is an add (the TV writes it only for a check or a link). */
 export const pairCreateRequestSchema = z.object({ tvPk: bytes32, purpose: z.optional(z.enum(PAIR_PURPOSES)) });
 export type PairCreateRequest = z.infer<typeof pairCreateRequestSchema>;
 
@@ -39,7 +41,7 @@ export const pairCreateResponseSchema = z.object({
 });
 export type PairCreateResponse = z.infer<typeof pairCreateResponseSchema>;
 
-/** `GET /v1/pair/:code` (the typed-code path: the QR code carries `tvPk` and a check's purpose itself). */
+/** `GET /v1/pair/:code` (the typed-code path: the QR code carries `tvPk` and a check's or a link's purpose itself). */
 export const pairTvKeyResponseSchema = z.object({ tvPk: bytes32, exp: epochMs, purpose: z.enum(PAIR_PURPOSES) });
 export type PairTvKeyResponse = z.infer<typeof pairTvKeyResponseSchema>;
 
@@ -89,17 +91,26 @@ export type PairPollResponse = z.infer<typeof pairPollResponseSchema>;
 
 /**
  * What the TV found when it tried the source: only the category reaches the phone. A check's two
- * (step 38c4): the login is one of the TV's sources' (`match`), or not (`no_match`).
+ * (step 38c4): the login is one of the TV's sources' (`match`), or not (`no_match`). A link's five
+ * (step 73b2a): the TV is on the code now (`joined`); no TVs use the code (`unknown_code`: a
+ * mistyped code); it has 5 TVs (`full`); the TV is on another code (`elsewhere`); or the join
+ * didn't work (`join_failed`).
  */
-export const PAIR_STATUSES = ['ok', 'auth_failed', 'expired', 'unreachable', 'blocked', 'match', 'no_match'] as const;
+export const PAIR_STATUSES = ['ok', 'auth_failed', 'expired', 'unreachable', 'blocked', 'match', 'no_match', 'joined', 'unknown_code', 'full', 'elsewhere', 'join_failed'] as const;
 export type PairStatus = (typeof PAIR_STATUSES)[number];
 
-/** A check's statuses (step 38c4); every other status is an add's. */
+/** A check's statuses (step 38c4). */
 export const PAIR_CHECK_STATUSES: readonly PairStatus[] = ['match', 'no_match'];
+/** A link's statuses (step 73b2a). */
+export const PAIR_LINK_STATUSES: readonly PairStatus[] = ['joined', 'unknown_code', 'full', 'elsewhere', 'join_failed'];
 
-/** Whether `status` answers a session of `purpose`: a check's two for a check, the others for an add. */
+/** Whether `status` answers a session of `purpose`: a check's for a check, a link's for a link, the others for an add. */
 export function pairStatusFits(purpose: PairPurpose, status: PairStatus): boolean {
-  return (PAIR_CHECK_STATUSES.indexOf(status) !== -1) === (purpose === 'check');
+  const check = PAIR_CHECK_STATUSES.indexOf(status) !== -1;
+  const link = PAIR_LINK_STATUSES.indexOf(status) !== -1;
+  if (purpose === 'check') return check;
+  if (purpose === 'link') return link;
+  return !check && !link;
 }
 
 /** `POST /v1/pair/s/:sid/status`. */

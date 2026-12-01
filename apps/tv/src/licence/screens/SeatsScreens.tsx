@@ -27,7 +27,8 @@ export function joinProblemText(t: Translate, problem: CodeProblem | null): stri
   return null;
 }
 
-const NOTICES: Readonly<Record<JoinNotice, MessageKey>> = {
+/** What a join's notice says (the link screen's too, step 73b2a). */
+export const JOIN_NOTICES: Readonly<Record<JoinNotice, MessageKey>> = {
   unknown: 'licence.joinUnknown',
   full: 'licence.joinFull',
   elsewhere: 'licence.joinElsewhere',
@@ -100,7 +101,7 @@ export function JoinScreenView({
         </div>
         {notice !== null && (
           <p class="licence__p licence__check licence__check--warn" role="alert" data-testid="licence-join-notice" data-notice={notice}>
-            {t(NOTICES[notice])}
+            {t(JOIN_NOTICES[notice])}
           </p>
         )}
       </div>

@@ -1,10 +1,13 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
 import type { LicenceResult } from '@lablo/data/client';
+import type { LifecycleEvent } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { LicenceCreate, LicenceView } from '../licence-schedule';
 import type { HouseholdHost, HouseholdMaking } from './household';
 import { LICENCE_CODE_SCREEN, householdActions, seatLabel } from './household';
+import type { LinkScreen } from './link';
+import { createLink } from './link';
 import type { Seats } from './seats';
 import { createSeats } from './seats';
 
@@ -55,6 +58,8 @@ export interface LicencePageOptions {
   readonly household?: HouseholdHost;
   /** The text editor for a typed Lablo code (step 73b1; needed with `household`). */
   readonly editor?: Pick<TextEditor, 'open'>;
+  /** The app's hidden and shown (step 73b2a: the link screen's poll stops while hidden). */
+  readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
 }
 
 /** "Check now" (the page's and the lock card's): its state, and a run. */
@@ -113,6 +118,8 @@ export interface LicencePage {
   readonly code: ReadonlySignal<string | null>;
   /** The join and Your TVs (step 73b1; `null` without a host). */
   readonly seats: Seats | null;
+  /** The link screen (step 73b2a; `null` without a host that pairs). */
+  readonly link: LinkScreen | null;
   /** Opens the page on "Check now". */
   open(): void;
 }
@@ -125,20 +132,25 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
   const adding = signal(false);
   const code = signal<string | null>(null);
   let watching: (() => void) | null = null;
-  const seats =
-    host === undefined
+  const joined = (): void => {
+    batch(() => {
+      making.value = 'joined';
+      adding.value = false;
+    });
+  };
+  const seats = host === undefined ? null : createSeats({ nav, licence, host, editor: options.editor ?? { open: () => false }, joined });
+  // (`seats` is null exactly when `host` is undefined.)
+  const link =
+    seats === null || host!.pairing === undefined
       ? null
-      : createSeats({
+      : createLink({
           nav,
           licence,
-          host,
-          editor: options.editor ?? { open: () => false },
-          joined: () => {
-            batch(() => {
-              making.value = 'joined';
-              adding.value = false;
-            });
-          },
+          host: { info: () => host!.info(), pairing: () => host!.pairing!(), base: host!.base ?? '' },
+          lifecycle: options.lifecycle,
+          type: () => seats.join.open(),
+          see: (code) => seats.tvs.open(code),
+          joined,
         });
 
   const actions = (): LicenceAction[] => licenceActions(licence.view.peek(), host !== undefined);
@@ -229,6 +241,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
     adding,
     code,
     seats,
+    link,
     open() {
       // A check from an earlier opening still running shows as such; a finished one's line is gone.
       checker.opened();
@@ -246,7 +259,10 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
           if (action === 'check') checker.run();
           else if (action === 'make' || action === 'add') make(action === 'add');
           else if (action === 'show') show();
-          else if (action === 'join') seats?.join.open();
+          else if (action === 'join') {
+            if (link !== null) link.open();
+            else seats?.join.open();
+          }
           else if (action === 'tvs') seats?.tvs.open(null);
           else nav.pop();
         },

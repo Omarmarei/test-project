@@ -362,11 +362,12 @@ describe('the household’s words and the code screen as drawn', () => {
     expect(buttonsOf(tree)).toEqual([
       ['licence-check', 'Check now'],
       ['licence-make', 'Make a Lablo code'],
-      ['licence-join', 'Type a Lablo code'],
+      // Step 73b2a: the link screen, which offers the typed code too.
+      ['licence-join', 'I have a Lablo code'],
       ['licence-close', 'Close'],
     ]);
     const add = LicencePageView({ i18n: en, view: view({ household: true }), check: 'idle', clock: T0, button: () => idle, household: true, making: 'idle' });
-    expect(buttonsOf(add).map((b) => b[1])).toEqual(['Check now', 'Add this TV', 'Type a Lablo code', 'Close']);
+    expect(buttonsOf(add).map((b) => b[1])).toEqual(['Check now', 'Add this TV', 'I have a Lablo code', 'Close']);
     expect(textOf(byTestId(tree, 'licence-household-line'))).toBe('A Lablo code says these TVs are yours, with no email. Up to 5 TVs share one licence.');
     const making = LicencePageView({ i18n: en, view: view(), check: 'idle', clock: T0, button: () => idle, household: true, making: 'failed' });
     expect(propsOf(byTestId(making, 'licence-household-line')[0])['data-tone']).toBe('warn');

@@ -1,4 +1,4 @@
-import { boxKeyPairFromSecretKey, FILE_FRAME_BYTES, fileCipherLength, fromBase64Url, openFile, openPairPayload, sealPairPayload, toBase64Url } from '@lablo/crypto';
+import { boxKeyPairFromSecretKey, FILE_FRAME_BYTES, fileCipherLength, fromBase64Url, openFile, openHouseholdLink, openPairPayload, sealHouseholdLink, sealPairPayload, toBase64Url } from '@lablo/crypto';
 import type { PairPayload, PairProgressResponse } from '@lablo/protocol';
 import { pairPayloadSchema } from '@lablo/protocol';
 import { describe, expect, it, vi } from 'vitest';
@@ -272,6 +272,35 @@ describe('send', () => {
     const plain = openPairPayload(sealed, TV.secretKey);
     expect(JSON.parse(new TextDecoder().decode(plain!))).toEqual({ v: 1, source: { type: 'm3u', url: 'http://lists.example/a.m3u' } });
     expect(d.state().view).toEqual({ kind: 'progress', code: CODE, state: 'sent', sentType: 'm3u', purpose: 'check' });
+  });
+
+  it('seals a link’s Lablo code alone, as the TV made it, to the TV’s key, and never the form’s source (RELAY step 73b2a)', async () => {
+    const linkForm = reduce(reduce(initialState('ar'), { type: 'qr', target: { code: CODE, tvPk: KEY, purpose: 'link' } }), {
+      type: 'progressAnswer',
+      code: CODE,
+      result: { ok: true, value: { state: 'open', exp: 5 } },
+    });
+    const typed = [...filled, { type: 'field', key: 'lablo', value: '7abc defg hjkm npqr stvw xyz0 12' }] as const satisfies readonly PageEvent[];
+    const { api, calls } = fakeApi({ send: { ok: true, value: { state: 'sent' } } });
+    const d = driver(typed.reduce<PageState>(reduce, linkForm));
+    await send(d.state(), { api, dispatch: d.dispatch });
+    expect(calls).toHaveLength(1);
+    const [name, code, sealed] = calls[0] as [string, string, Parameters<typeof openPairPayload>[0]];
+    expect([name, code]).toEqual(['send', CODE]);
+    expect(openHouseholdLink(sealed, TV.secretKey)).toBe('7ABCDEFGHJKMNPQRSTVWXYZ012');
+    expect(new TextDecoder().decode(openPairPayload(sealed, TV.secretKey)!)).toBe('7ABCDEFGHJKMNPQRSTVWXYZ012');
+    expect(d.state().view).toEqual({ kind: 'progress', code: CODE, state: 'sent', sentType: 'm3u', purpose: 'link' });
+    // The given seal for a link (the tests'), with the code and the TV's key.
+    const sealLink = vi.fn((lablo: string, tvPk: Uint8Array) => sealHouseholdLink(lablo, tvPk));
+    const again = driver(typed.reduce<PageState>(reduce, linkForm));
+    await send(again.state(), { api, dispatch: again.dispatch, sealLink });
+    expect(sealLink.mock.calls.map((c) => [c[0], c[1]])).toEqual([['7ABCDEFGHJKMNPQRSTVWXYZ012', TV.publicKey]]);
+    // A code that can't be one sends nothing.
+    const bad = driver(reduce(linkForm, { type: 'field', key: 'lablo', value: '7ABC' }));
+    const none = fakeApi({});
+    await send(bad.state(), { api: none.api, dispatch: bad.dispatch });
+    expect(none.calls).toEqual([]);
+    expect(bad.state().problems).toEqual({ lablo: 'code' });
   });
 
   it('uses the given seal: fresh keys per payload by default', async () => {

@@ -79,12 +79,20 @@ export const EN = {
   'check.title': 'Confirm a login on your TV',
   'check.body': 'Your TV asks for the login of one of its sources before it sets a PIN. Type it as your provider gave it.',
 
+  'link.title': 'Add your TV to your Lablo code',
+  'link.body': 'Type the Lablo code from a TV that’s on it: there, open Settings › Licence › Show the Lablo code.',
+  'link.private': 'Your Lablo code is encrypted on this phone. Only the TV showing the code can read it.',
+  'field.lablo': 'Lablo code',
+  'field.labloHint': '{n} letters and numbers, as your TV shows it',
+  'field.labloCode': 'A Lablo code has {n} letters and numbers. Check it against the one on your TV.',
+
   'progress.title': 'Sending to your TV',
   'progress.sent': 'Sent',
   'progress.sentWaiting': 'Sent. Waiting for your TV to pick it up.',
   'progress.received': 'Received by your TV',
   'progress.receivedChecking': 'Your TV has it. Checking the source…',
   'progress.receivedLogin': 'Your TV has it. Checking the login…',
+  'progress.receivedLink': 'Your TV has it. Adding it to your Lablo code…',
   'progress.result': 'Result',
 
   'done.okTitle': 'Added',
@@ -99,6 +107,12 @@ export const EN = {
   'done.match': 'Your TV recognised the login. Choose the new PIN on your TV.',
   'done.noMatchTitle': 'Not confirmed',
   'done.no_match': 'This isn’t the login of a source on your TV.',
+  'done.joinedTitle': 'TV added',
+  'done.joined': 'Your TV is on your Lablo code now.',
+  'done.unknown_code': 'No TVs use this Lablo code. Check it against the one on your other TV.',
+  'done.full': 'This Lablo code has 5 TVs already. Remove one on another TV, in Settings › Licence › Your TVs.',
+  'done.elsewhere': 'This TV is on another Lablo code. Remove it there first, in Settings › Licence › Your TVs.',
+  'done.join_failed': 'Your TV couldn’t join the code. Check its internet connection, then try again.',
   'done.newCode': 'Sending again needs a new code from your TV.',
   'done.fix': 'Fix and send again',
   'done.another': 'Add another source',
@@ -180,12 +194,20 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'check.title': 'تأكيد بيانات الدخول على تلفازك',
   'check.body': 'يطلب تلفازك بيانات الدخول لأحد مصادره قبل تعيين رمز سري. اكتبها كما أعطاك إياها مزوّد الخدمة.',
 
+  'link.title': 'أضِف تلفازك إلى رمز لابلو',
+  'link.body': 'اكتب رمز لابلو من تلفاز مضاف إليه: افتح عليه الإعدادات › الترخيص › عرض رمز لابلو.',
+  'link.private': 'يُشفَّر رمز لابلو على هذا الهاتف، ولا يقرؤه إلا التلفاز الذي يعرض الرمز.',
+  'field.lablo': 'رمز لابلو',
+  'field.labloHint': '{n} حرفًا ورقمًا، كما يعرضه تلفازك',
+  'field.labloCode': 'يتكوّن رمز لابلو من {n} حرفًا ورقمًا. قارنه بالرمز الظاهر على تلفازك.',
+
   'progress.title': 'جارٍ الإرسال إلى تلفازك',
   'progress.sent': 'تم الإرسال',
   'progress.sentWaiting': 'تم الإرسال. بانتظار أن يستلمه تلفازك.',
   'progress.received': 'استلمه تلفازك',
   'progress.receivedChecking': 'استلمه تلفازك. جارٍ التحقق من المصدر…',
   'progress.receivedLogin': 'استلمه تلفازك. جارٍ التحقق من بيانات الدخول…',
+  'progress.receivedLink': 'وصل إلى تلفازك. جارٍ إضافته إلى رمز لابلو…',
   'progress.result': 'النتيجة',
 
   'done.okTitle': 'تمت الإضافة',
@@ -200,6 +222,12 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'done.match': 'تعرّف تلفازك على بيانات الدخول. اختر الرمز السري الجديد على تلفازك.',
   'done.noMatchTitle': 'لم يتم التأكيد',
   'done.no_match': 'هذه ليست بيانات الدخول لأي مصدر على تلفازك.',
+  'done.joinedTitle': 'تمت إضافة التلفاز',
+  'done.joined': 'أصبح تلفازك على رمز لابلو الآن.',
+  'done.unknown_code': 'لا يستخدم أي تلفاز رمز لابلو هذا. قارنه بالرمز الظاهر على تلفازك الآخر.',
+  'done.full': 'على رمز لابلو هذا 5 أجهزة تلفاز بالفعل. أزِل واحدًا من تلفاز آخر، في الإعدادات › الترخيص › أجهزة التلفاز لديك.',
+  'done.elsewhere': 'هذا التلفاز على رمز لابلو آخر. أزِله من هناك أولًا، في الإعدادات › الترخيص › أجهزة التلفاز لديك.',
+  'done.join_failed': 'تعذّر على تلفازك الانضمام إلى الرمز. تحقّق من اتصاله بالإنترنت، ثم حاول مرة أخرى.',
   'done.newCode': 'تحتاج إلى رمز جديد من تلفازك لإعادة الإرسال.',
   'done.fix': 'التعديل والإرسال مجددًا',
   'done.another': 'إضافة مصدر آخر',
@@ -219,12 +247,18 @@ const STATUS_TEXT: Readonly<Record<PairStatus, MessageKey>> = {
   blocked: 'done.blocked',
   match: 'done.match',
   no_match: 'done.no_match',
+  joined: 'done.joined',
+  unknown_code: 'done.unknown_code',
+  full: 'done.full',
+  elsewhere: 'done.elsewhere',
+  join_failed: 'done.join_failed',
 };
 
-/** The done view's title for the TV's status: an add's, or a check's (step 38c4). */
+/** The done view's title for the TV's status: an add's, a check's (step 38c4), or a link's (step 73b2a). */
 export function statusTitle(status: PairStatus): MessageKey {
   if (status === 'ok') return 'done.okTitle';
   if (status === 'match') return 'done.matchTitle';
+  if (status === 'joined') return 'done.joinedTitle';
   return status === 'no_match' ? 'done.noMatchTitle' : 'done.failedTitle';
 }
 
