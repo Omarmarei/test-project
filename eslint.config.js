@@ -339,7 +339,9 @@ export default defineConfig(
       // licence's (step 72a), which reads the licence's schemas from `@lablo/protocol/licence`
       // rather than protocol's index (every other schema and its polyfills would come along), and
       // pairing's from `@lablo/protocol/pairing` for the link's sender (step 73b2b1). The relay
-      // (step 77a) and later the TV's companion worker read `@lablo/protocol/relay`.
+      // (step 77a) and later the TV's companion worker read `@lablo/protocol/relay`; the companion
+      // worker and the phone page read the bodies inside the sealed frames from
+      // `@lablo/protocol/relay-frames` (step 77b2), which the index leaves out.
       'boundaries/entry-point': [
         'error',
         {
@@ -351,7 +353,7 @@ export default defineConfig(
             { target: ['crypto'], allow: ['src/check-vectors.ts', 'src/backup-code.ts'] },
             // platform-tizen's Samsung Checkout (step 76a2), which only licence.js imports (main.js never holds it).
             { target: ['platform-tizen'], allow: ['src/samsung-checkout.ts'] },
-            { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/rules.ts', 'src/licence.ts', 'src/pairing.ts', 'src/relay.ts'] },
+            { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/rules.ts', 'src/licence.ts', 'src/pairing.ts', 'src/relay.ts', 'src/relay-frames.ts'] },
           ],
         },
       ],

@@ -4,12 +4,16 @@
 // vectors' envelopes, sealed payloads, ids, hashes, signatures) parse; the size limits hold for
 // real ciphertexts; the licence's vectors make requests and tokens the protocol accepts (steps 70b
 // and 70c: the TV's keys, the token, the household and its sealed seat labels);
-// the relay session's frames fit the relay's frame sizes (step 77b1);
+// the relay session's frames fit the relay's frame sizes (step 77b1), and the relay's bodies go
+// through a real session as JSON in UTF-8 (step 77b2);
 // and the telemetry schema's lists are the app's own types.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DeviceTier } from '@lablo/core';
 import type { CryptoVectors } from '@lablo/crypto/check-vectors';
+import { SAMPLES } from '@lablo/protocol/check-samples';
+import type { RelayRow } from '@lablo/protocol/relay-frames';
+import * as frames from '@lablo/protocol/relay-frames';
 import {
   BACKUP_KDF,
   RELAY_ACCEPT_BODY_MAX_BYTES,
@@ -267,6 +271,88 @@ describe("the relay session's frames fit the relay (ADR-017, step 77b1)", () => 
     const full = small.session.seal(new Uint8Array(RELAY_BODY_MAX_BYTES));
     expect(empty).toHaveLength(RELAY_FRAME_MIN_BYTES);
     expect(full).toHaveLength(RELAY_FRAME_MAX_BYTES);
+  });
+});
+
+describe("the relay's bodies over a real session (ADR-017, step 77b2)", () => {
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
+  const encode = (body: unknown): Uint8Array => utf8(JSON.stringify(body));
+  const valid = (schema: string): typeof SAMPLES => SAMPLES.filter((s) => s.schema === schema && s.issues.length === 0);
+  /** A phone and a TV joined, the TV's hello in the accept. */
+  function joined(hello: unknown = { k: 'hello', v: 1, lang: 'ar' }) {
+    const tv = newBoxKeyPair();
+    const start = startRelaySession(tv.publicKey);
+    const accepted = acceptRelaySession(tv, start.frame, encode(hello))!;
+    const phone = start.accept(accepted.frame)!;
+    return { tv: accepted.session, phone: phone.session, hello: phone.body };
+  }
+  /** Where `needle` starts in `haystack`, or -1. */
+  function find(haystack: Uint8Array, needle: Uint8Array): number {
+    for (let i = 0; i + needle.length <= haystack.length; i++) {
+      let j = 0;
+      while (j < needle.length && haystack[i + j] === needle[j]) j++;
+      if (j === needle.length) return i;
+    }
+    return -1;
+  }
+
+  it("protocol's body sizes are crypto's", () => {
+    expect(frames.RELAY_BODY_MAX_BYTES).toBe(RELAY_BODY_MAX_BYTES);
+    expect(frames.RELAY_ACCEPT_BODY_MAX_BYTES).toBe(RELAY_ACCEPT_BODY_MAX_BYTES);
+  });
+
+  it('every valid body of each direction goes object, JSON, UTF-8, sealed, opened, text, read', () => {
+    const { tv, phone, hello } = joined();
+    expect(frames.readTvBody(decoder.decode(hello))).toEqual({ k: 'hello', v: 1, lang: 'ar' });
+    const phoneBodies = valid('relayPhoneBody');
+    const tvBodies = valid('relayTvBody');
+    expect(phoneBodies.length).toBeGreaterThan(15);
+    expect(tvBodies.length).toBeGreaterThan(10);
+    for (const sample of phoneBodies) {
+      const body = tv.open(phone.seal(encode(sample.input)));
+      expect([sample.name, frames.readPhoneBody(decoder.decode(body!))]).toEqual([sample.name, sample.output ?? sample.input]);
+      // The other direction's reader refuses it, but for `bye` (the same both ways) and the hello,
+      // whose TV reading drops `n` and `np`: harmless, since each direction has its own key.
+      const k = (sample.input as { k: string }).k;
+      if (k !== 'bye' && k !== 'hello') expect([sample.name, frames.readTvBody(decoder.decode(body!))]).toEqual([sample.name, null]);
+    }
+    for (const sample of tvBodies) {
+      const body = phone.open(tv.seal(encode(sample.input)));
+      expect([sample.name, frames.readTvBody(decoder.decode(body!))]).toEqual([sample.name, sample.output ?? sample.input]);
+      if ((sample.input as { k: string }).k !== 'bye') expect([sample.name, frames.readPhoneBody(decoder.decode(body!))]).toEqual([sample.name, null]);
+    }
+  });
+
+  it("the phone's hello reveals the bytes the TV confirms: the same six digits on both screens", () => {
+    const { tv, phone } = joined();
+    const body = frames.readPhoneBody(decoder.decode(tv.open(phone.seal(encode({ k: 'hello', n: 1, v: 1, lang: 'en', np: toBase64Url(phone.reveal) })))!));
+    if (body === null || body.k !== 'hello') throw new Error('no hello');
+    expect(tv.confirm(fromBase64Url(body.np)!)).toBe(phone.sas);
+    expect(tv.confirm(randomBytes(32))).toBeNull();
+  });
+
+  it('the largest page relayPageRows cuts seals into a frame the relay forwards, and no name shows in it', () => {
+    const { tv, phone } = joined();
+    const marker = `${String.fromCharCode(0x0642, 0x0646, 0x0627, 0x0629)} 7`;
+    const worst = String.fromCharCode(1).repeat(frames.RELAY_NAME_MAX_CHARS);
+    const rows: RelayRow[] = [];
+    for (let i = 0; i < 400; i++) rows.push({ t: 'item', key: `x:src1:live:${i}`, kind: 'live', name: i === 3 ? marker : i % 2 === 0 ? worst : `${marker} ${i}`, num: i + 1, fav: true });
+    const head = frames.relayUtf8Bytes(JSON.stringify({ k: 'lineup', re: 4294967295, total: 400, from: 0, rows: [] }));
+    const count = frames.relayPageRows(
+      rows.map((row) => frames.relayUtf8Bytes(JSON.stringify(row))),
+      head,
+    );
+    const page = { k: 'lineup', re: 4294967295, total: 400, from: 0, rows: rows.slice(0, count) };
+    const plain = encode(page);
+    expect(plain.length).toBeLessThanOrEqual(RELAY_BODY_MAX_BYTES);
+    expect(encode({ ...page, rows: rows.slice(0, count + 1) }).length).toBeGreaterThan(RELAY_BODY_MAX_BYTES);
+    const frame = tv.seal(plain);
+    expect(frame.length).toBeLessThanOrEqual(RELAY_FRAME_MAX_BYTES);
+    expect(frame.length).toBeGreaterThan(RELAY_FRAME_MAX_BYTES - 2600);
+    expect(find(plain, utf8(marker))).toBeGreaterThan(-1);
+    expect(find(frame, utf8(marker))).toBe(-1);
+    expect(find(frame, utf8('x:src1:live:3'))).toBe(-1);
+    expect(frames.readTvBody(decoder.decode(phone.open(frame)!))).toEqual(page);
   });
 });
 

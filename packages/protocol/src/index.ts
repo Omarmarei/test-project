@@ -161,11 +161,15 @@ export {
   RELAY_ROOM_IDLE_MS,
   RELAY_ROOM_TTL_MS,
   RELAY_SEATS,
+  RELAY_SOCKET_BYTES,
+  RELAY_SOCKET_FRAMES,
   relayId,
   relayNoticeSchema,
   relayOpenResponseSchema,
 } from './relay';
-export type { RelayNotice, RelayOpenResponse, RelaySeat } from './relay';
+export type { RelayNotice, RelayOpenResponse, RelayRate, RelaySeat } from './relay';
+// The relay's bodies (step 77b2) are `@lablo/protocol/relay-frames` only: the workers that import
+// this index would carry their schemas.
 
 export {
   COUNT_BUCKETS,

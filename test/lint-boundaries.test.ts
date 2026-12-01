@@ -108,6 +108,8 @@ describe('package boundaries (boundaries/element-types)', () => {
       expect(await lint(file, "import { checkSamples } from '@lablo/protocol/check-samples';\nexport { checkSamples };\n")).toEqual([]);
       expect(await lint(file, "import { scrubText } from '@lablo/protocol/scrub';\nexport { scrubText };\n")).toEqual([]);
       expect(await lint(file, "import { countBucket } from '@lablo/protocol/telemetry-buckets';\nexport { countBucket };\n")).toEqual([]);
+      // The relay's bodies (step 77b2): the TV's companion worker and the phone page.
+      expect(await lint(file, "import { readTvBody } from '@lablo/protocol/relay-frames';\nexport { readTvBody };\n")).toEqual([]);
     }
     const deep = await lint('apps/tv/src/f.ts', "import { SAMPLES } from '../../../packages/protocol/src/samples';\nexport { SAMPLES };\n");
     expect(deep.some((m) => m.startsWith('boundaries/entry-point'))).toBe(true);

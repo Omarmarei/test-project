@@ -2517,6 +2517,52 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - **Done when:** standard done.
   - [ ] 77b2. **The frame bodies** (protocol): hello (the version and language; the phone's `np`), key (an `Intent`), text, search, results, lineup, edit (`ProfileEdit`'s lineup kinds), ack, bye; a zod/mini schema per kind and direction, sized under the session's limits; paging and acks within the relay's buckets; samples; the codec over a real session in test/protocol-crypto.test.ts.
     - **Done when:** standard done.
+    - **Refined in leg 247 (2026-12-01)** (read: ADR-017; protocol's `relay.ts`, `wire.ts`, `samples.ts`, `check-samples.ts`, `index.ts`, `package.json`; crypto's `relay-session.ts`; platform-api's `INTENTS`; data's `ProfileEdit`, `favourite-edits.ts`, `favourite-lists.ts`, `channel-changes.ts`, `channel-edits.ts`; core's `content-key.ts`, `search.ts`, `MAX_TEXT`; `query-service.ts`'s search; apps/tv's `groups-state.ts`, `channel-edit.ts`; ui's `TextField`; `apps/relay/src/limits.ts`; `eslint.config.js`; `test/lint-boundaries.test.ts`, `test/protocol-crypto.test.ts`):
+      - **Its own entry, outside the index:** `packages/protocol/src/relay-frames.ts` as `@lablo/protocol/relay-frames` (package `exports`, eslint's entry-point list, a lint test case).
+        - Not in `relay.ts`: `apps/relay` imports that file, and protocol isn't `sideEffects: false`, so top-level schemas would ride into the relay's bundle.
+        - Not in the index: the pair and config workers import the index, so every schema there rides into them. A test pins that the index doesn't carry it.
+      - **Encoding:** a body is a JSON object, as UTF-8, inside a sealed frame. The senders (the companion worker, the phone page) use `JSON.stringify`; main.js never does. Readers drop unknown fields.
+        - `readPhoneBody(text)` / `readTvBody(text)`: the body, or null (not JSON, or not a body of that direction).
+        - `relayRequestNumber(text)`: a phone body's `n` when the rest doesn't read, so the TV can answer it `bad`.
+      - **Versions:** both hellos carry `v` (`RELAY_BODY_VERSION` 1) and `lang` (two letters: each side's UI language, which the other may follow; 78h decides). The TV's hello comes first (in the accept), so the phone page, always the newest, speaks the TV's version.
+      - **Phone → TV** (`relayPhoneBodySchema`, on `k`). Every body but `bye` carries `n`, a request number (1 to 2^32 − 1), and gets exactly one answer carrying `re: n`:
+        - `hello {n, v, lang, np}`: the reveal (32 bytes). Answered `ack` once the TV takes the session (at once with the QR's key, after the TV's OK on the typed-code path), or `ack` with `why: 'refused'`.
+        - `key {n, key}`: an Intent (`RELAY_KEYS` = platform-api's `INTENTS`).
+        - `text {n, text, done}`: the focused field's whole text (at most 2,048, `link`'s max; empty allowed), `done` = the phone's Enter.
+        - `search {n, query, kinds?, from}` (query at most 100) → `results`.
+        - `play {n, key}`: a ContentKey (search's OK, 78d).
+        - `lineup {n, of, from}` → `lineup`. `of` is one of `{t: 'sources'}`, `{t: 'lists'}`, `{t: 'groups', src}`, `{t: 'group', src, name}`, `{t: 'list', id}`.
+        - `edit {n, edit}`: `{kind: 'favourite' | 'group' | 'channel', change}`, data's changes with keys where data takes items (the TV makes the item from its catalog). A group's `move {group, to}` replaces data's `order`: 1,000 groups wouldn't fit a frame, and the TV makes the order the way its Groups screen does. No `lock`/`unlock`: the PIN stays on the TV (78f).
+        - `bye {}`.
+      - **TV → phone** (`relayTvBodySchema`):
+        - `hello {v, lang}` (the accept's body);
+        - `ack {re, why?}`, where `why` is one of `refused`, `locked`, `missing`, `busy`, `bad`;
+        - `results {re, total, from, rows}` (item rows);
+        - `lineup {re, total, from, rows}`;
+        - `field {input, value, max}`: the focused field (78c), sent unasked; `input` is `none` or ui's `TextFieldKind` (`text`, `url`, `password`, `tel`). 78c pins the list against ui's type (a root test can't type-check ui's .tsx);
+        - `bye {}`.
+      - **Rows** (on `t`):
+        - `source {src, name}`;
+        - `group {src, name, count, hidden?, locked?}`;
+        - `list {id, name | null, count}`;
+        - `item {key, kind, name, num?, hidden?, locked?, fav?, edited?}`. Search's hits are item rows too.
+        - Flags are `true` or absent.
+      - **Values pinned to their owners by root tests:**
+        - a ContentKey matches core's `parseContentKey` on 20,000 strings, and every key shape core makes parses;
+        - a source id matches core's `isSourceId`;
+        - names (provider and source) are at most 256, core's `MAX_TEXT`;
+        - list names 40, list ids 32, channel names 60 and numbers 1–9,999 are data's;
+        - the edit ops are data's (`Same<…>` for tsc, plus a runtime list per kind);
+        - the content kinds are core's.
+      - **Paging within the relay's buckets:**
+        - A page holds at most 200 rows (`RELAY_PAGE_ROWS_MAX`), and its body fits `RELAY_BODY_MAX_BYTES`. `relayPageRows(rowBytes, headBytes)` says how many rows fit, and `relayUtf8Bytes` counts a text's UTF-8 bytes the way `TextEncoder` does.
+        - One page request in flight per phone.
+        - The buckets move to `@lablo/protocol/relay` (`RELAY_SOCKET_FRAMES`, `RELAY_SOCKET_BYTES`), and `apps/relay` takes them from there, so 77c and 77d can pace their sends under them.
+        - A test: 2,000 channels with typical names (Arabic ones included) page in at most 20 frames and well under 1 MiB.
+      - **Sizes:** `RELAY_BODY_MAX_BYTES` 65,496 and `RELAY_ACCEPT_BODY_MAX_BYTES` 65,463 are protocol's own constants, pinned against crypto's in test/protocol-crypto.test.ts. The worst item row (a 256-character name of escaped characters) is about 2.2 KB, so a page always fits at least one row.
+      - **Tests:**
+        - the codec over a real session in test/protocol-crypto.test.ts: every valid sample of each direction goes object → JSON → UTF-8 → seal → open → text → read; the largest page fits; a row's name never shows in its frame;
+        - samples for both directions in `samples.ts` and `SAMPLE_SCHEMAS`, with an invalid case per field a mutant could loosen.
   - [ ] 77c. **The TV's client.** A companion worker (WebSocket, reconnect, the room's life) with its own budget.
     - **Done when:** standard done.
   - [ ] 77d. **The phone's client.**

@@ -1,0 +1,316 @@
+import { describe, expect, it } from 'vitest';
+import * as index from './index';
+import { RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES } from './relay';
+import type { RelayRow } from './relay-frames';
+import {
+  RELAY_ACCEPT_BODY_MAX_BYTES,
+  RELAY_ACK_REASONS,
+  RELAY_BODY_MAX_BYTES,
+  RELAY_BODY_VERSION,
+  RELAY_CHANNEL_NAME_MAX,
+  RELAY_CHANNEL_NUMBER_MAX,
+  RELAY_CHANNEL_OPS,
+  RELAY_CONTENT_KINDS,
+  RELAY_FAVOURITE_OPS,
+  RELAY_FIELD_INPUTS,
+  RELAY_GROUP_OPS,
+  RELAY_KEYS,
+  RELAY_LIST_ID_MAX,
+  RELAY_LIST_NAME_MAX,
+  RELAY_NAME_MAX_CHARS,
+  RELAY_PAGE_ROWS_MAX,
+  RELAY_QUERY_MAX_CHARS,
+  RELAY_REQUEST_MAX,
+  RELAY_TEXT_MAX_CHARS,
+  readPhoneBody,
+  readTvBody,
+  relayContentKey,
+  relayPageRows,
+  relayPhoneBodySchema,
+  relayRequestNumber,
+  relaySourceId,
+  relayTvBodySchema,
+  relayUtf8Bytes,
+} from './relay-frames';
+
+const KEY = 'x:src1:live:12345';
+const M3U_KEY = 'm:src1:k3j9a2:0';
+const GROUP = { src: 'src1', name: 'News' };
+/** "Al Jazeera" in Arabic letters: two UTF-8 bytes each. */
+const ARABIC = String.fromCharCode(0x0627, 0x0644, 0x062c, 0x0632, 0x064a, 0x0631, 0x0629);
+
+const phone = (body: unknown): boolean => relayPhoneBodySchema.safeParse(body).success;
+const tv = (body: unknown): boolean => relayTvBodySchema.safeParse(body).success;
+const edit = (kind: string, change: Record<string, unknown>): Record<string, unknown> => ({ k: 'edit', n: 7, edit: { kind, change } });
+
+/** A valid change for each op of each kind. */
+const CHANGES: Record<string, Record<string, Record<string, unknown>>> = {
+  favourite: {
+    add: { op: 'add', list: 'fav', key: KEY },
+    remove: { op: 'remove', list: 'fav', key: KEY },
+    move: { op: 'move', list: 'fav', key: KEY, to: 3 },
+    newList: { op: 'newList', id: 'l2', name: 'Sport', key: M3U_KEY },
+    rename: { op: 'rename', list: 'fav', name: null },
+    removeList: { op: 'removeList', list: 'fav' },
+    moveList: { op: 'moveList', list: 'fav', to: 0 },
+  },
+  group: {
+    hide: { op: 'hide', group: GROUP },
+    show: { op: 'show', group: GROUP },
+    move: { op: 'move', group: GROUP, to: 12 },
+  },
+  channel: {
+    hide: { op: 'hide', key: KEY },
+    show: { op: 'show', key: KEY },
+    rename: { op: 'rename', key: KEY, name: 'News 24' },
+    number: { op: 'number', key: KEY, number: 9999 },
+    reset: { op: 'reset', key: KEY },
+  },
+};
+
+describe('the relay bodies (ADR-017, step 77b2)', () => {
+  it('pins the version, sizes, caps and lists by value', () => {
+    expect(RELAY_BODY_VERSION).toBe(1);
+    expect(RELAY_BODY_MAX_BYTES).toBe(65496);
+    expect(RELAY_ACCEPT_BODY_MAX_BYTES).toBe(65463);
+    expect(RELAY_REQUEST_MAX).toBe(4294967295);
+    expect(RELAY_TEXT_MAX_CHARS).toBe(2048);
+    expect(RELAY_QUERY_MAX_CHARS).toBe(100);
+    expect(RELAY_NAME_MAX_CHARS).toBe(256);
+    expect(RELAY_LIST_NAME_MAX).toBe(40);
+    expect(RELAY_LIST_ID_MAX).toBe(32);
+    expect(RELAY_CHANNEL_NAME_MAX).toBe(60);
+    expect(RELAY_CHANNEL_NUMBER_MAX).toBe(9999);
+    expect(RELAY_PAGE_ROWS_MAX).toBe(200);
+    expect(RELAY_ACK_REASONS).toEqual(['refused', 'locked', 'missing', 'busy', 'bad']);
+    expect(RELAY_FIELD_INPUTS).toEqual(['none', 'text', 'url', 'password', 'tel']);
+    expect(RELAY_CONTENT_KINDS).toEqual(['live', 'movie', 'series']);
+    expect(RELAY_FAVOURITE_OPS).toEqual(['add', 'remove', 'move', 'newList', 'rename', 'removeList', 'moveList']);
+    expect(RELAY_GROUP_OPS).toEqual(['hide', 'show', 'move']);
+    expect(RELAY_CHANNEL_OPS).toEqual(['hide', 'show', 'rename', 'number', 'reset']);
+    expect(RELAY_KEYS).toHaveLength(31);
+    expect(RELAY_KEYS.slice(0, 8)).toEqual(['UP', 'DOWN', 'LEFT', 'RIGHT', 'OK', 'BACK', 'CH_UP', 'CH_DOWN']);
+  });
+
+  it('pins the relay buckets the clients pace their sends under', () => {
+    expect(RELAY_SOCKET_FRAMES).toEqual({ capacity: 100, perSecond: 20 });
+    expect(RELAY_SOCKET_BYTES).toEqual({ capacity: 1048576, perSecond: 262144 });
+  });
+
+  it("is its own entry: protocol's index doesn't carry it (the pair and config workers import the index)", () => {
+    for (const name of ['relayPhoneBodySchema', 'relayTvBodySchema', 'readPhoneBody', 'RELAY_KEYS', 'relayPageRows']) expect([name, name in index]).toEqual([name, false]);
+    expect('RELAY_SOCKET_FRAMES' in index).toBe(true);
+  });
+
+  it('takes each op of each kind, and its list says exactly which', () => {
+    const lists: Record<string, readonly string[]> = { favourite: RELAY_FAVOURITE_OPS, group: RELAY_GROUP_OPS, channel: RELAY_CHANNEL_OPS };
+    for (const kind of Object.keys(CHANGES)) {
+      expect([kind, Object.keys(CHANGES[kind]!)]).toEqual([kind, [...lists[kind]!]]);
+      for (const op of lists[kind]!) expect([kind, op, phone(edit(kind, CHANGES[kind]![op]!))]).toEqual([kind, op, true]);
+    }
+    // data's ops the wire leaves out: the PIN's on the TV, and a whole order wouldn't fit a frame.
+    expect(phone(edit('channel', { op: 'lock', key: KEY }))).toBe(false);
+    expect(phone(edit('channel', { op: 'unlock', key: KEY }))).toBe(false);
+    expect(phone(edit('group', { op: 'order', groups: [GROUP] }))).toBe(false);
+    expect(phone(edit('parental', { op: 'pin' }))).toBe(false);
+    // An op of another kind.
+    expect(phone(edit('group', CHANGES['favourite']!['add']!))).toBe(false);
+    expect(phone(edit('favourite', CHANGES['channel']!['reset']!))).toBe(false);
+  });
+
+  it('carries keys, not the items data takes: a key and a list, never a catalog item', () => {
+    const item = { key: KEY, src: 'src1', kind: 'live', normName: 'news', added: 5 };
+    expect(relayPhoneBodySchema.parse(edit('favourite', { op: 'add', list: 'fav', key: KEY, item }))).toEqual(edit('favourite', { op: 'add', list: 'fav', key: KEY }));
+    expect(phone(edit('favourite', { op: 'add', list: 'fav', item }))).toBe(false);
+  });
+
+  it('takes every Intent as a key, and nothing else', () => {
+    for (const key of RELAY_KEYS) expect([key, phone({ k: 'key', n: 1, key })]).toEqual([key, true]);
+    for (const key of ['POWER', 'up', '', 'DIGIT_10']) expect([key, phone({ k: 'key', n: 1, key })]).toEqual([key, false]);
+  });
+
+  it('numbers requests from 1 to 2^32 - 1, whole', () => {
+    for (const n of [1, 2, RELAY_REQUEST_MAX]) expect([n, phone({ k: 'key', n, key: 'OK' })]).toEqual([n, true]);
+    for (const n of [0, -1, RELAY_REQUEST_MAX + 1, 1.5, '1', null]) expect([n, phone({ k: 'key', n, key: 'OK' })]).toEqual([n, false]);
+    expect(phone({ k: 'key', key: 'OK' })).toBe(false);
+    for (const re of [1, RELAY_REQUEST_MAX]) expect([re, tv({ k: 'ack', re })]).toEqual([re, true]);
+    for (const re of [0, RELAY_REQUEST_MAX + 1, 2.5]) expect([re, tv({ k: 'ack', re })]).toEqual([re, false]);
+  });
+
+  it("reads a ContentKey the way core's keys are made: Xtream and M3U, nothing else", () => {
+    for (const key of [KEY, M3U_KEY, 'x:a:episode:abc-1', 'x:A_b-9:movie:7', 'm:s:0:123456789', `x:${'s'.repeat(32)}:series:${'9'.repeat(64)}`]) expect([key, relayContentKey.safeParse(key).success]).toEqual([key, true]);
+    for (const key of ['', 'x:src1:live:', 'x:src1:radio:1', 'x:src1:live:1:2', 'x:src 1:live:1', 'x:src1:live:a b', 'm:src1:ABC:0', 'm:src1:abc:01', 'm:src1:abc:1234567890', 'y:src1:live:1', `x:${'s'.repeat(33)}:live:1`, `x:s:live:${'9'.repeat(65)}`, 'm:src1:abcdefghijkl:0', 'm::abc:0'])
+      expect([key, relayContentKey.safeParse(key).success]).toEqual([key, false]);
+  });
+
+  it('reads a source id as 1 to 32 of A-Z a-z 0-9 _ -', () => {
+    for (const src of ['a', 'src1', 'A_b-9', 's'.repeat(32)]) expect([src, relaySourceId.safeParse(src).success]).toEqual([src, true]);
+    for (const src of ['', 's'.repeat(33), 'a b', 'a:b', 'a.b']) expect([src, relaySourceId.safeParse(src).success]).toEqual([src, false]);
+  });
+
+  it('bounds the texts: typed text, the query, names', () => {
+    expect(phone({ k: 'text', n: 1, text: '', done: false })).toBe(true);
+    expect(phone({ k: 'text', n: 1, text: 'a'.repeat(RELAY_TEXT_MAX_CHARS), done: true })).toBe(true);
+    expect(phone({ k: 'text', n: 1, text: 'a'.repeat(RELAY_TEXT_MAX_CHARS + 1), done: true })).toBe(false);
+    expect(phone({ k: 'search', n: 1, query: 'q'.repeat(RELAY_QUERY_MAX_CHARS), from: 0 })).toBe(true);
+    expect(phone({ k: 'search', n: 1, query: 'q'.repeat(RELAY_QUERY_MAX_CHARS + 1), from: 0 })).toBe(false);
+    expect(phone({ k: 'search', n: 1, query: '   ', from: 0 })).toBe(false);
+    const name = (length: number): unknown => ({ k: 'lineup', re: 1, total: 1, from: 0, rows: [{ t: 'source', src: 'src1', name: 'n'.repeat(length) }] });
+    expect(tv(name(RELAY_NAME_MAX_CHARS))).toBe(true);
+    expect(tv(name(RELAY_NAME_MAX_CHARS + 1))).toBe(false);
+    expect(tv(name(0))).toBe(true);
+  });
+
+  it('pages at most 200 rows', () => {
+    const row = { t: 'item', key: KEY, kind: 'live', name: ARABIC };
+    const page = (count: number, k: string): unknown => ({ k, re: 1, total: 500, from: 0, rows: new Array(count).fill(row) });
+    for (const k of ['results', 'lineup']) {
+      expect([k, tv(page(RELAY_PAGE_ROWS_MAX, k))]).toEqual([k, true]);
+      expect([k, tv(page(RELAY_PAGE_ROWS_MAX + 1, k))]).toEqual([k, false]);
+      expect([k, tv(page(0, k))]).toEqual([k, true]);
+    }
+    // Search's hits are item rows only.
+    expect(tv({ k: 'results', re: 1, total: 1, from: 0, rows: [{ t: 'source', src: 'src1', name: 'A' }] })).toBe(false);
+  });
+});
+
+describe('reading a body', () => {
+  it('reads a body of its own direction, dropping fields it does not know', () => {
+    expect(readPhoneBody(JSON.stringify({ k: 'key', n: 4, key: 'OK', later: 1 }))).toEqual({ k: 'key', n: 4, key: 'OK' });
+    expect(readTvBody(JSON.stringify({ k: 'ack', re: 4, later: [] }))).toEqual({ k: 'ack', re: 4 });
+    expect(readPhoneBody('{"k":"bye"}')).toEqual({ k: 'bye' });
+    expect(readTvBody('{"k":"bye"}')).toEqual({ k: 'bye' });
+  });
+
+  it("gives null for text that isn't JSON, isn't an object, or is the other direction's", () => {
+    for (const text of ['', '{', 'key', '{"k":"key","n":4,"key":"OK"', 'null', '5', '"key"', '[]', '[{"k":"bye"}]']) {
+      expect([text, readPhoneBody(text)]).toEqual([text, null]);
+      expect([text, readTvBody(text)]).toEqual([text, null]);
+    }
+    expect(readPhoneBody(JSON.stringify({ k: 'ack', re: 4 }))).toBeNull();
+    expect(readTvBody(JSON.stringify({ k: 'key', n: 4, key: 'OK' }))).toBeNull();
+  });
+
+  it('keeps an inherited name out of the body: __proto__ is just a field it drops', () => {
+    const body = readPhoneBody('{"k":"bye","__proto__":{"polluted":true}}') as Record<string, unknown>;
+    expect(body).toEqual({ k: 'bye' });
+    expect(Object.getPrototypeOf(body)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+  });
+
+  it("gives a body's request number when the rest doesn't read, so the TV can answer it `bad`", () => {
+    expect(relayRequestNumber(JSON.stringify({ k: 'later', n: 9 }))).toBe(9);
+    expect(relayRequestNumber(JSON.stringify({ k: 'key', n: 9, key: 'POWER' }))).toBe(9);
+    expect(relayRequestNumber(JSON.stringify({ n: RELAY_REQUEST_MAX }))).toBe(RELAY_REQUEST_MAX);
+    for (const text of ['', 'x', 'null', '9', '[9]', '{"k":"bye"}', '{"n":0}', '{"n":-1}', '{"n":1.5}', '{"n":"9"}', `{"n":${RELAY_REQUEST_MAX + 1}}`])
+      expect([text, relayRequestNumber(text)]).toEqual([text, null]);
+  });
+});
+
+describe('the UTF-8 count', () => {
+  it('counts 1, 2, 3 and 4 bytes per character, and 3 for a lone surrogate (its replacement)', () => {
+    expect(relayUtf8Bytes('')).toBe(0);
+    expect(relayUtf8Bytes('abc')).toBe(3);
+    expect(relayUtf8Bytes(String.fromCharCode(0x7f))).toBe(1);
+    expect(relayUtf8Bytes(String.fromCharCode(0x80))).toBe(2);
+    expect(relayUtf8Bytes(ARABIC)).toBe(14);
+    expect(relayUtf8Bytes(String.fromCharCode(0x7ff))).toBe(2);
+    expect(relayUtf8Bytes(String.fromCharCode(0x800))).toBe(3);
+    expect(relayUtf8Bytes(String.fromCharCode(0xffff))).toBe(3);
+    // A pair: one character of four bytes.
+    expect(relayUtf8Bytes(String.fromCharCode(0xd83d, 0xde00))).toBe(4);
+    expect(relayUtf8Bytes(String.fromCharCode(0xdbff, 0xdfff))).toBe(4);
+    // Lone halves, a high one at the end, a low one first, a high one before a letter.
+    expect(relayUtf8Bytes(String.fromCharCode(0xd800))).toBe(3);
+    expect(relayUtf8Bytes(String.fromCharCode(0xdc00))).toBe(3);
+    expect(relayUtf8Bytes(String.fromCharCode(0xdc00, 0xd800))).toBe(6);
+    expect(relayUtf8Bytes(`${String.fromCharCode(0xd800)}a`)).toBe(4);
+    expect(relayUtf8Bytes(String.fromCharCode(0xd800, 0xd800, 0xdc00))).toBe(7);
+  });
+
+  it("agrees with TextEncoder on 5,000 strings of every kind of character", () => {
+    const encoder = new TextEncoder();
+    const picks = [0x41, 0x7f, 0x80, 0x627, 0x7ff, 0x800, 0x20ac, 0xd7ff, 0xd800, 0xdbff, 0xdc00, 0xdfff, 0xe000, 0xffff, 0x22];
+    let state = 77;
+    const next = (): number => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return Math.floor((state / 2147483648) * 65536);
+    };
+    for (let i = 0; i < 5000; i++) {
+      let text = '';
+      const length = next() % 12;
+      for (let j = 0; j < length; j++) text += String.fromCharCode(next() % 2 === 0 ? picks[next() % picks.length]! : next());
+      expect([text, relayUtf8Bytes(text)]).toEqual([text, encoder.encode(text).length]);
+    }
+  });
+});
+
+describe('paging', () => {
+  const head = (total: number): string => JSON.stringify({ k: 'lineup', re: 12, total, from: 0, rows: [] });
+  const bytes = (rows: readonly RelayRow[]): number[] => rows.map((row) => relayUtf8Bytes(JSON.stringify(row)));
+  const channel = (i: number, name: string): Extract<RelayRow, { t: 'item' }> => ({ t: 'item', key: `x:src1:live:${100000 + i}`, kind: 'live', name, num: i + 1 });
+
+  it("counts a page's body as the head, each row and a comma between rows: JSON.stringify's own bytes", () => {
+    const rows = [channel(0, ARABIC), channel(1, 'BBC One'), channel(2, `${ARABIC} HD`)];
+    const page = { k: 'lineup', re: 12, total: 3, from: 0, rows };
+    const sizes = bytes(rows);
+    expect(relayUtf8Bytes(JSON.stringify(page))).toBe(relayUtf8Bytes(head(3)) + sizes[0]! + sizes[1]! + sizes[2]! + 2);
+  });
+
+  it('takes rows while the body fits, up to the last byte, and no further', () => {
+    const headBytes = 100;
+    // Three rows that fill the body exactly: head + rows + two commas.
+    const exact = [30000, 30000, RELAY_BODY_MAX_BYTES - headBytes - 60000 - 2];
+    expect(relayPageRows(exact, headBytes)).toBe(3);
+    expect(relayPageRows([30000, 30000, exact[2]! + 1], headBytes)).toBe(2);
+    // The first row has no comma before it.
+    expect(relayPageRows([RELAY_BODY_MAX_BYTES - headBytes], headBytes)).toBe(1);
+    expect(relayPageRows([RELAY_BODY_MAX_BYTES - headBytes + 1], headBytes)).toBe(0);
+    // Rows after one that doesn't fit wait for the next page, even small ones.
+    expect(relayPageRows([10, 70000, 10], headBytes)).toBe(1);
+    expect(relayPageRows([], headBytes)).toBe(0);
+  });
+
+  it('takes at most 200 rows, however small', () => {
+    expect(relayPageRows(new Array(500).fill(10), 50)).toBe(RELAY_PAGE_ROWS_MAX);
+    expect(relayPageRows(new Array(RELAY_PAGE_ROWS_MAX - 1).fill(10), 50)).toBe(RELAY_PAGE_ROWS_MAX - 1);
+  });
+
+  it('a page cut by relayPageRows always fits a sealed body, and parses', () => {
+    // The worst names: 256 characters that JSON escapes to six bytes each.
+    const worst = String.fromCharCode(1).repeat(RELAY_NAME_MAX_CHARS);
+    const rows: RelayRow[] = [];
+    for (let i = 0; i < 300; i++) rows.push({ ...channel(i, worst), hidden: true, locked: true, fav: true, edited: true });
+    const one = relayUtf8Bytes(JSON.stringify(rows[0]));
+    expect(one).toBeGreaterThan(1600);
+    expect(one).toBeLessThan(2500);
+    const count = relayPageRows(bytes(rows), relayUtf8Bytes(head(300)));
+    expect(count).toBeGreaterThan(20);
+    expect(count).toBeLessThan(RELAY_PAGE_ROWS_MAX);
+    const page = { k: 'lineup', re: 12, total: 300, from: 0, rows: rows.slice(0, count) };
+    expect(relayUtf8Bytes(JSON.stringify(page))).toBeLessThanOrEqual(RELAY_BODY_MAX_BYTES);
+    expect(relayUtf8Bytes(JSON.stringify({ ...page, rows: rows.slice(0, count + 1) }))).toBeGreaterThan(RELAY_BODY_MAX_BYTES);
+    expect(readTvBody(JSON.stringify(page))).not.toBeNull();
+  });
+
+  it("2,000 channels with typical names page in at most 20 frames, well inside the relay's bursts", () => {
+    const names = ['BBC One HD', `${ARABIC} HD`, 'Sport 1 FHD (backup)', `${ARABIC} ${ARABIC} 4K`, 'Kids'];
+    const rows: RelayRow[] = [];
+    for (let i = 0; i < 2000; i++) rows.push(channel(i, `${names[i % names.length]!} ${i}`));
+    const sizes = bytes(rows);
+    let from = 0;
+    let frames = 0;
+    let total = 0;
+    while (from < rows.length) {
+      const count = relayPageRows(sizes.slice(from), relayUtf8Bytes(head(rows.length)));
+      expect(count).toBeGreaterThan(0);
+      total += relayUtf8Bytes(JSON.stringify({ k: 'lineup', re: 12, total: rows.length, from, rows: rows.slice(from, from + count) }));
+      from += count;
+      frames += 1;
+    }
+    expect(frames).toBeLessThanOrEqual(20);
+    // Each answer is one frame from the TV and one request from the phone.
+    expect(frames).toBeLessThan(RELAY_SOCKET_FRAMES.capacity / 4);
+    expect(total).toBeLessThan(RELAY_SOCKET_BYTES.capacity / 4);
+  });
+});
