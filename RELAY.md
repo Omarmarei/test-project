@@ -2499,6 +2499,24 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - Each frame is sealed under the session key, with counters and a replay guard.
     - Test vectors.
     - **Done when:** standard done.
+    - **Refined in leg 246 (2026-12-01)** (read: ADR-006, ADR-017; crypto's `pairing.ts`, `household.ts`, `hash.ts`, `check-vectors.ts`, `test/make-vectors.ts`, `test/vectors.test.ts`; protocol's `relay.ts`, `wire.ts`, `pairing.ts`; platform-api's `Intent`; data's `ProfileEdit`; `test/protocol-crypto.test.ts`, `test/crypto-vectors-bundle.test.ts`; PLAN-2 §6.3, §6.4):
+      - **Split in two:** 77b1 the sealed session (crypto), 77b2 the frame bodies (protocol). The bodies need the session's sizes; the session needs nothing from the bodies.
+      - **Three handshake frames, not one `hello` with the phone's key.** With only the phone's ephemeral key against the TV's QR key, a relay that recorded a session could replay the phone's hello and then its frames to the TV (the same keys, counters from 1 again). And a number made from the public keys alone can be ground by a server in the middle of the typed-code path: it tries its own keys until the six digits match (about 2^20 tries). So both sides bring fresh randomness, and the phone commits before it sees the TV's:
+        1. `open` (phone → TV, 65 bytes): type byte 1, the phone's ephemeral X25519 key P, and C = sha256("lablo.relay.v1 commit" ‖ Np), a commitment to 32 random bytes Np.
+        2. `accept` (TV → phone): type byte 2, the TV's ephemeral key E (one per session), then the TV's first sealed frame (counter 1).
+        3. The phone's first sealed frame reveals Np (its hello body, 77b2); the TV checks it against C.
+      - **Keys:** es = X25519(P, T) and ee = X25519(P, E), T being the TV's room key (the QR's, or the server's on the typed-code path); an all-zero result is refused (a low-order key). th = sha256("lablo.relay.v1" ‖ T ‖ P ‖ C ‖ E). Two directional keys, HKDF-SHA256(es ‖ ee, salt th, info "phone>tv" or "tv>phone"), so a reflected frame doesn't open. E keeps a recorded session closed even if the room key leaks later.
+      - **The number** (78a's typed code, 79a's enrolment): HKDF-SHA256(Np, salt th, info "sas", 4 bytes) read as a big-endian uint32, mod 10^6, six digits. A server in the middle has to pick its key toward the phone before the phone reveals Np: one chance in a million per try.
+      - **A sealed frame** is a 24-byte nonce, then secretbox. Nonce: byte 0 the type (3), bytes 1–4 the counter (uint32, little-endian, from 1 per direction and session), bytes 5–7 zero, bytes 8–23 random (so even a lost counter can't repeat a nonce under a key). The relay's 40-byte floor stays (nonce 24, tag 16): no relay change.
+      - **The replay guard:** a frame opens only with a counter above the last one opened, and the counter moves only after the tag checks. Gaps are allowed (the relay drops frames while a seat is empty). `accept()` works once.
+      - **A re-join** (a second `peer: true`): the phone sends a new `open` (77c/77d): new keys, counters from 1.
+      - **Sizes:** a sealed frame's body at most 65,496 bytes, an accept's 65,463 (crypto's own constants; test/protocol-crypto.test.ts pins them against protocol's `RELAY_FRAME_MIN_BYTES`/`RELAY_FRAME_MAX_BYTES`).
+      - **Vectors:** a `relaySession` section made with Node's X25519 (`diffieHellman`), HKDF and SHA-256 and tweetnacl's `secretbox` directly: the open and accept bytes, sealed frames both ways, the number; refusals (a changed tag, a replayed or old counter, a reflected frame, a wrong reveal, a low-order key, a changed E).
+      - **Where:** `packages/crypto/src/relay-session.ts`, exported from the index (crypto is `sideEffects: false`, and the companion worker needs tweetnacl anyway; 77c measures). Nothing in main.js imports it.
+  - [ ] 77b1. **The sealed session** (crypto): the handshake, the directional keys, sealing, the counters and the replay guard, the number; vectors on Chromium 68; ADR-017's section.
+    - **Done when:** standard done.
+  - [ ] 77b2. **The frame bodies** (protocol): hello (the version and language; the phone's `np`), key (an `Intent`), text, search, results, lineup, edit (`ProfileEdit`'s lineup kinds), ack, bye; a zod/mini schema per kind and direction, sized under the session's limits; paging and acks within the relay's buckets; samples; the codec over a real session in test/protocol-crypto.test.ts.
+    - **Done when:** standard done.
   - [ ] 77c. **The TV's client.** A companion worker (WebSocket, reconnect, the room's life) with its own budget.
     - **Done when:** standard done.
   - [ ] 77d. **The phone's client.**

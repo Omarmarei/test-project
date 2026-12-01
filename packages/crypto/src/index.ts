@@ -50,3 +50,16 @@ export {
 export type { LicenceKeys, SignedToken } from './licence';
 export { licenceKeys, signLicenceToken, verifyLicenceToken } from './licence';
 export { pinHash } from './pin';
+export type { RelayFrameType, RelayPhoneSession, RelayPhoneStart, RelaySession, RelayTvSession } from './relay-session';
+export {
+  RELAY_ACCEPT_BODY_MAX_BYTES,
+  RELAY_BODY_MAX_BYTES,
+  RELAY_FRAME_LIMIT_BYTES,
+  RELAY_OPEN_BYTES,
+  RELAY_SAS_DIGITS,
+  RELAY_SEALED_MIN_BYTES,
+  RELAY_SESSION_LABEL,
+  acceptRelaySession,
+  relayFrameType,
+  startRelaySession,
+} from './relay-session';

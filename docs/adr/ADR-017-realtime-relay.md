@@ -1,8 +1,8 @@
 # ADR-017: The real-time relay
 
-- **Status:** Accepted (RELAY step 77a, leg 245).
+- **Status:** Accepted (RELAY step 77a, leg 245). The session's section added in step 77b1 (leg 246).
 - **Date:** 2026-12-01
-- **Source:** docs/PLAN-2.md §6.3 and §6.4; RELAY step 77 and 77a's "Refined in leg 245"
+- **Source:** docs/PLAN-2.md §6.3 and §6.4; RELAY step 77, 77a's "Refined in leg 245" and 77b's "Refined in leg 246"
 
 ## Context
 Phase 2 adds the phone companion (step 78: the phone as a remote and a keyboard, search on the phone, a lineup editor) and the family helper (step 79: a trusted phone edits a parent's TV from anywhere). Both need a live, two-way channel between a TV and a phone with a key press reaching the TV in well under 300 ms.
@@ -29,7 +29,26 @@ The rules still hold: our servers never see a provider's links, logins or channe
 - The relay forwards each **binary** frame, as it came, to the other seat's socket. With nobody in the other seat it drops the frame.
 - It never parses, stores or logs a frame. A frame must be 40 bytes (a 24-byte nonce and a 16-byte tag: the smallest sealed frame) to 64 KiB.
 - A client never sends text. The relay's own **notices are text**: `{t: 'state', peer, exp}` when a socket joins, and to the other seat each time a seat is taken or empties. They carry no user data. The TV needs them for "Phone connected" (78a) and "Helper connected" (79b). A second `peer: true` means the other side connected again, with new keys perhaps.
-- Step 77b seals every frame on the device under the session key (X25519 from `@lablo/crypto`'s pairing, the TV's key in the QR's fragment), with counters and a replay guard. The relay can't tell a sealed frame from any other bytes; the size floor only refuses frames too short to be sealed.
+- Every frame is made on the device by `@lablo/crypto`'s relay session (below, step 77b1): a handshake, then frames sealed under one key per direction, numbered, with a replay guard. The relay can't tell a sealed frame from any other bytes; the size floor only refuses frames too short to be sealed.
+
+**The session (step 77b1, `packages/crypto/src/relay-session.ts`).** The two devices agree keys through the relay without trusting it.
+- **Keys:** T is the TV's room key (X25519), made with the room; the QR's fragment carries it, or, on the typed-code path, our pairing server. P and E are the phone's and the TV's keys for one session, and Np is 32 random bytes of the phone's.
+- **Three handshake frames.** The first byte of every frame is its type.
+
+  | Frame | Way | Bytes |
+  |---|---|---|
+  | open (1) | phone → TV | `01` ‖ P ‖ C, where C = sha256("lablo.relay.v1 commit" ‖ Np): 65 bytes |
+  | accept (2) | TV → phone | `02` ‖ E ‖ the TV's first sealed frame (its hello): 73 bytes and up |
+  | sealed (3) | both | a 24-byte nonce ‖ secretbox(body): 40 bytes and up |
+
+  The phone's first sealed frame reveals Np (its hello, step 77b2), and the TV checks it against C.
+- **Keys of the session:** es = X25519(P, T) and ee = X25519(P, E); an all-zero result (a low-order key) is refused. th = sha256("lablo.relay.v1" ‖ T ‖ P ‖ C ‖ E). The phone→TV key is HKDF-SHA256(es ‖ ee, salt th, info "phone>tv"), the TV→phone key the same with "tv>phone", so a frame sent back to its sender doesn't open. E keeps a recorded session closed even if the room key leaks later.
+- **Why both sides bring randomness.** With the phone's key alone, a relay that recorded a session could send its open again and then its frames, which would open under the same keys with the counters starting again. The TV's fresh E makes every session's keys new.
+- **The number** (step 78a's typed code, step 79a's enrolment): HKDF-SHA256(Np, salt th, info "sas", 4 bytes), read as a big-endian uint32, mod 10^6, six digits. A number made from public keys alone could be ground: a server in the middle tries keys until both screens' numbers match, about 2^20 tries. Here the phone has committed to Np before it sees any key of the TV's, so the server has to choose its key toward the phone without knowing Np: one chance in a million per try. With the QR's key nobody can be in the middle, and the number isn't needed.
+- **A sealed frame's nonce:** byte 0 the type (3); bytes 1–4 the counter, a little-endian uint32 from 1 per direction and session (the accept's frame is the TV's 1); bytes 5–7 zero; bytes 8–23 random, so even a lost counter can't repeat a nonce under a key. A body is at most 65,496 bytes (65,463 in the accept), so every frame fits the relay's 40 bytes to 64 KiB.
+- **The replay guard:** a frame opens only with a counter above the last one opened, and the counter moves only after the tag checks. Gaps are allowed (the relay drops frames while a seat is empty). A session seals at most 2^32 − 1 frames.
+- **A re-join** (a second `peer: true`): the phone sends a new open, so the session gets new keys and its counters start again (steps 77c and 77d). The phone's `accept()` works once; an accept that doesn't open leaves it waiting.
+- **Shared vectors** (`packages/crypto/test/vectors.json`, sections `relaySession` and `relayLowOrder`) are made with Node's X25519, HKDF and SHA-256 and tweetnacl's `secretbox`, never through the module, and the vectors page checks them on Chromium 68.
 
 **Close codes, not HTTP errors.** A browser can't read a refused upgrade's status, so the relay accepts every WebSocket upgrade and then closes it with a code (`RELAY_CLOSE` in `@lablo/protocol/relay`):
 

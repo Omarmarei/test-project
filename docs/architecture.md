@@ -3098,6 +3098,18 @@ envelope   = {v:1, kdf:"scrypt-15-8-1", nonce:24B, ct: secretbox(gzip(profileJSO
 - **Sizes:** main.js 439.5 / 426.8 KB (+1.8 KB), 222 core-js modules (unchanged); the workers unchanged.
 - **Merged:** PR #112 as merge commit `761abbc` on green CI on the first run (verify 13 m 59 s, its `pnpm e2e` 145 passed, unit 5,503 with one skipped; media 12 m 20 s; engines 18 m 57 s: all 114 runs as expected on Chromium 53, 56 and 68, 83 seeded failures caught; `web` skipped by its path filter).
 
+**D. The relay session (phase 2, ADR-017, step 77b1)**
+```
+T  the TV's room key (QR fragment, or the pairing server on the typed-code path)
+P, E  the phone's and the TV's keys for one session      Np  32 random bytes of the phone's
+open    phone → TV   01 ‖ P ‖ C          C  = sha256("lablo.relay.v1 commit" ‖ Np)
+accept  TV → phone   02 ‖ E ‖ sealed     th = sha256("lablo.relay.v1" ‖ T ‖ P ‖ C ‖ E)
+sealed  both ways    nonce ‖ secretbox   keys = HKDF-SHA256(X25519(P,T) ‖ X25519(P,E), salt th, "phone>tv" | "tv>phone")
+nonce = type 03 ‖ counter (u32 LE, from 1 per direction) ‖ 000000 ‖ 16 random bytes
+number = HKDF-SHA256(Np, salt th, "sas", 4) as a big-endian u32 mod 10^6 (the phone reveals Np in its first sealed frame)
+```
+`packages/crypto/src/relay-session.ts`. The reasons (randomness from both sides, the commitment that keeps the number from being ground, the replay guard) are in ADR-017's "The session"; what was built is in §3.5.
+
 ### 3.4 Telemetry
 
 - **Events:** `app_start` (tier, cold-start ms, catalog size bucket), `ingest_done` (kind, ms, size buckets), `play_result` (engine, container, ttffMs, error class and code), `stall` (recovered, attempts), `epg_match` (rate bucket), `capability` (model, firmware, Chromium version, spike-style feature probes), `crash` (scrubbed stack), `funnel` (step 63a: `install`, `first_source`, `first_play`, `return_d7`, each once per install ID).
@@ -3312,6 +3324,19 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
     Writing the list also added four tests: a replaced socket's late frame, its close after the room wakes from hibernation, an idle alarm past the room's end, and a fake alarm cleared when it fires.
 - **Sizes:** the worker's bundle is 64.75 KiB (17.3 KiB gzipped), with zod/mini's schemas and noble's sha256 and no tweetnacl. No TV bundle changed except protocol's new samples on the vectors page.
 - **Found on the way:** local workerd finishes closing a socket that the room closed outside that socket's own event only when the room next hibernates (about 10 s of quiet). The tests wait for CLOSING there. Step 77c's client must not wait on those close events; 77e checks it on Cloudflare.
+
+**Built in step 77b1: the sealed session** (RELAY 77b's "Refined in leg 246"; ADR-017's "The session"; the scheme in §3.3 D):
+- **`packages/crypto/src/relay-session.ts`**, in crypto's index:
+  - `startRelaySession(tvPk)` (the phone): the open frame, then `accept(frame)` once, giving the session (`seal`, `open`, `reveal`, `sas`) and the TV's first body;
+  - `acceptRelaySession(tv, open, body)` (the TV): the session (`seal`, `open`, `confirm(reveal)`) and the accept frame;
+  - `relayFrameType(frame)`: `open`, `accept`, `sealed` or null, by the first byte and the length;
+  - the sizes: `RELAY_OPEN_BYTES` 65, `RELAY_SEALED_MIN_BYTES` 40, `RELAY_FRAME_LIMIT_BYTES` 65,536, `RELAY_BODY_MAX_BYTES` 65,496, `RELAY_ACCEPT_BODY_MAX_BYTES` 65,463, `RELAY_SAS_DIGITS` 6.
+  - A refusal (a frame that doesn't open, a counter not above the last, a low-order key) returns null and changes nothing; a wrong length of a key or salt, a body too large and a 2^32nd frame throw a `RangeError`.
+- **What the relay sees is unchanged:** binary frames of 40 bytes to 64 KiB (the open is 65). `test/protocol-crypto.test.ts` pins crypto's sizes to protocol's `RELAY_FRAME_MIN_BYTES` and `RELAY_FRAME_MAX_BYTES`.
+- **Shared vectors** (`relaySession`, two sessions with frames both ways, one whose number starts with a zero; `relayLowOrder`, four keys): made by `make-vectors.ts` with Node's X25519, HKDF and SHA-256 and tweetnacl's `secretbox`, checked by `check-vectors.ts` in Node, in the Chromium 68 realm test, on the vectors page (e2e) and by the engines job.
+- **Tests:** `relay-session.test.ts` 52 (the frames' layout against a hand-made seal, both directions, the counters past one byte and at 2^32 − 1, the replay guard, tampering of every part, sizes, the handshake's bindings, a replayed open, low-order keys in each place, the number and its leading zeros, a server in the middle); vectors +10; the cross-package pins 2.
+- **Mutation** (`artifacts/mutate77b1.py`, the hand list written first): unit 64 of 67 and vectors 5 of 5 killed, each kill on the test the list named, a passing control in each group. The three left are named equivalents: the TV's two low-order checks (a low-order phone key makes both results zero, so either check refuses it) and `confirm`'s length check (another length hashes to another commitment). Writing the list added five tests (a type check that the length rules hid, byte 6 of the nonce, the receiver reading counters past one byte, a shared secret starting with a zero byte, the commitment's copy) and dropped a salt check that `seal` repeats. The first run left one alive (only the commitment's last byte compared); a test with commitments matching C in one byte now kills it and its first-byte twin.
+- **Sizes:** no shipped TV bundle changed (main.js 489.3 KB on Tizen, 477.2 on webOS; licence.js 50.6; the workers as before). The vectors page grew by the session: its main.js 166.9 → 172.4 KB, its workers 279.2 → 284.7 KB, so the session is about 5.5 KB minified beside tweetnacl and noble (step 77c's companion worker budget).
 
 ## 4. Build tooling and test strategy
 
