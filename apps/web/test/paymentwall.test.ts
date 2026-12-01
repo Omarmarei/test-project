@@ -2,10 +2,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { LicenceSetupError, requiredEnv } from '../src/server/licence-setup';
 import {
   fromPaymentwall,
+  paidAtLeast,
   PAYMENTWALL_ENV,
+  PAYMENTWALL_FLOOR_USD,
   paymentwallSetup,
   paymentwallSetupFrom,
   PINGBACK_QUERY_MAX_CHARS,
+  pingbackHouseholdId,
   pingbackQuery,
   pingbackSignature,
   signedByPaymentwall,
@@ -239,5 +242,43 @@ describe('a store’s env (requiredEnv, both stores)', () => {
     expect(() => requiredEnv({ B: '' }, ['A', 'B', 'C'], who)).toThrow('A store needs A, B and C (RELAY step 34)');
     expect(() => requiredEnv({ B: '2' }, ['A', 'B', 'C'], who)).toThrow('A store needs A and C too');
     expect(() => requiredEnv({ A: '1', B: '2' }, ['A', 'B', 'C'], who)).toThrow('A store needs C too');
+  });
+});
+
+describe('the uid (step 75a1)', () => {
+  // Paymentwall's Smart TV SDK takes an "Alphanumeric, up to 64 characters long" user id, so the
+  // LG sends the household id's 32 bytes as 64 lowercase hex characters.
+  it('maps 64 lowercase hex characters to the household id their bytes spell', () => {
+    expect(pingbackHouseholdId('000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f')).toBe('AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8');
+    expect(pingbackHouseholdId('fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a2')).toBe('__z59vPw7ern5OHe29jV0s_MycbDwL26t7SxrquopaI');
+  });
+
+  it('leaves anything else as it is: a household id, capitals, 63 or 65 characters, other letters', () => {
+    for (const uid of [
+      'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8',
+      '000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F',
+      '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1',
+      '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0',
+      '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1g',
+      '',
+    ])
+      expect(pingbackHouseholdId(uid), uid).toBe(uid);
+  });
+});
+
+describe('the price (step 75a1)', () => {
+  it('has a floor in US dollars per product, far below a real price', () => {
+    expect(PAYMENTWALL_FLOOR_USD).toStrictEqual({ pass: 5, lifetime: 15 });
+  });
+
+  it('takes a payment in dollars and cents at the floor or above', () => {
+    for (const paid of ['5', '5.00', '5.000001', '5.1', '19.99', '1000000', '9999999.999999']) expect(paidAtLeast(paid, 5), paid).toBe(true);
+    expect(paidAtLeast('15', 15)).toBe(true);
+    expect(paidAtLeast('49.99', 15)).toBe(true);
+  });
+
+  it('refuses one under the floor, none, or one that is not a plain amount', () => {
+    for (const paid of ['4.99', '4.999999', '0', '0.30', '14.99']) expect(paidAtLeast(paid, paid === '14.99' ? 15 : 5), paid).toBe(false);
+    for (const paid of [undefined, '', 'abc', '-50', '+50', '1e3', '49,99', ' 49.99', '49.99 ', '.5', '5.', '0x20', '49.9999999', '10000000', 'Infinity', 'NaN']) expect(paidAtLeast(paid, 5), String(paid)).toBe(false);
   });
 });

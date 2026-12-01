@@ -168,10 +168,13 @@ test('Paymentwall’s pingback licenses the household, then refunds it (step 71c
   const made = await request.post('/v1/licence/household', { headers: from, data: { ...check, householdId: home.householdId, auth: home.auth, label: sealSeatLabel('Living room', home.labelKey) } });
   expect(made.status()).toBe(200);
 
-  // Signed as Paymentwall signs version 3, with the e2e server's made-up secret; sent as Paymentwall sends it.
+  // Signed as Paymentwall signs version 3, with the e2e server's made-up secret; sent as Paymentwall sends it:
+  // the uid as the LG sends it (the household id's bytes in hex), and a purchase with what was paid (step 75a1).
   const ref = `b${tv.tvIdHash.slice(0, 10)}`;
+  const uid = Buffer.from(home.householdId, 'base64url').toString('hex');
   const pingback = (type: string, secret: string = E2E_PAYMENTWALL_ENV.PAYMENTWALL_SECRET_KEY, extra: Record<string, string> = {}) => {
-    const values: Record<string, string> = { uid: home.householdId, goodsid: 'LABLO_LIFETIME', slength: '', speriod: '', type, ref, sign_version: '3', ...extra };
+    const paid: Record<string, string> = type === '0' ? { REVENUE_PAYMENT: '49.99' } : {};
+    const values: Record<string, string> = { uid, goodsid: 'LABLO_LIFETIME', slength: '', speriod: '', type, ref, sign_version: '3', ...paid, ...extra };
     const base = Object.keys(values)
       .sort()
       .map((name) => `${name}=${values[name]}`)
@@ -192,6 +195,10 @@ test('Paymentwall’s pingback licenses the household, then refunds it (step 71c
   // Another secret is refused; nothing is written.
   const forged = await pingback('0', 'not-the-secret-key');
   expect([forged.status(), await forged.json()]).toStrictEqual([401, { error: 'unauthorized' }]);
+  expect(await stateOf()).toMatchObject({ state: 'exempt' });
+  // Paid under lifetime's floor: refused, nothing written.
+  const cheap = await pingback('0', undefined, { REVENUE_PAYMENT: '0.30' });
+  expect([cheap.status(), await cheap.json()]).toStrictEqual([400, { error: 'bad_request' }]);
   expect(await stateOf()).toMatchObject({ state: 'exempt' });
 
   await ok(await pingback('0'));

@@ -71,7 +71,7 @@ import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
 import type { PaymentwallSetup } from './stores/paymentwall';
-import { fromPaymentwall, paymentwallSetup, pingbackQuery, signedByPaymentwall } from './stores/paymentwall';
+import { fromPaymentwall, paidAtLeast, PAYMENTWALL_FLOOR_USD, paymentwallSetup, pingbackHouseholdId, pingbackQuery, signedByPaymentwall } from './stores/paymentwall';
 import { productOfStoreId, storeRefHash } from './stores/products';
 import type { SamsungCheckout } from './stores/samsung-dpi';
 import { samsungCheckout } from './stores/samsung-dpi';
@@ -553,8 +553,10 @@ function pingbackRefused(status: number, error: ApiError, why: string): Response
  * any database work: the query (400, or 413 past its cap), the source on Vercel (401 outside
  * Paymentwall's range), the env (503 via `licenceRoute`) and the version 3 signature (401).
  *
- * - **Type 0** gives the household `uid` names the licence `goodsid` names, kept with `ref`'s
- *   hash (a pass a year from now); a repeat `ref` writes nothing.
+ * - **Type 0** gives the household `uid` names (its id, or its 64 hex characters: the LG's, step
+ *   75a1) the licence `goodsid` names, kept with `ref`'s hash (a pass a year from now); a repeat
+ *   `ref` writes nothing. **It must carry what was paid:** `REVENUE_PAYMENT` at or above the
+ *   product's floor, otherwise 400 and nothing written (the price comes from the TV unsigned).
  * - **Type 2** marks it refunded in one statement, writing it refunded if its purchase never came,
  *   so the purchase arriving later adds nothing; a second refund keeps the first date.
  * - **Any other type** answers `OK` and changes nothing.
@@ -576,7 +578,7 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
     return pingbackOk();
   }
   const product = productOfStoreId(field('goodsid'));
-  const householdId = field('uid');
+  const householdId = pingbackHouseholdId(field('uid'));
   // A uid that can't be a household id is unknown without a database read.
   const unknown = product === null ? 'product' : !bytes32.safeParse(householdId).success || (await deps.db().household.count({ where: { id: householdId } })) === 0 ? 'household' : null;
   if (unknown !== null) {
@@ -584,6 +586,7 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
     console.info(`licence: paymentwall test pingback changed nothing (${unknown})`);
     return pingbackOk();
   }
+  if (type === '0' && !paidAtLeast(query.params.get('REVENUE_PAYMENT'), PAYMENTWALL_FLOOR_USD[product!])) return pingbackRefused(400, 'bad_request', 'price');
 
   const now = deps.now();
   const at = new Date(now);

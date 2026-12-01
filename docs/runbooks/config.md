@@ -22,6 +22,14 @@ Both config files are committed, so git history is the audit trail. `pnpm test` 
 
 **The licence block** (RELAY step 72a): the committed config has `licence` with no rule (the lock off on every TV), a 42-day trial, 7 days' grace and the dev licence key as its only `tokenKeys` entry, so the dev server's tokens verify on TVs in development and e2e. Step 34's production config replaces that key with `LABLO_LICENCE_KEY`'s public key (`pnpm sign-config pubkey`): `sign --key` refuses the dev licence key, and a server refuses a key the block doesn't list.
 
+**The LG's lock rule** (RELAY step 75a1; Omar's decision 3): add it only once LG has answered the ticket (`docs/store/payments-questions.md`) and Paymentwall's project is live with `REVENUE_PAYMENT` in its custom pingback parameters (web.md, "Paymentwall"). Until then no rule names `webos`, so every LG is `exempt`. The rule, first in `rules` (the first that matches decides), with the countries LG and Paymentwall cover:
+
+```json
+{ "id": "webos-paymentwall", "match": { "platform": "webos", "countries": ["US", "AE", "SA"] }, "lock": true, "from": 1798761600000 }
+```
+
+`from` is the day the lock comes on (epoch ms; the example is 2027-01-01 UTC): an LG first seen before it gets the whole trial from that day. To switch it off again, set `"lock": false` (ADR-016: an LG whose trial began reads `exempt` while no locking rule matches it, and the same trial counts on if the lock comes back).
+
 ## Commands
 
 | Command | What it does |

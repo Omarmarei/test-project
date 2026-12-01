@@ -81,7 +81,13 @@ async function stateOf(tv: LicenceKeys): Promise<LicenceTokenDoc> {
 
 const PRODUCT_IDS = { pass: 'LABLO_PASS_1Y', lifetime: 'LABLO_LIFETIME' } as const;
 
-/** A pingback's fields before its signature, as Paymentwall sends a one-time product's. */
+/**
+ * What a buyer paid in US dollars, as a purchase's custom parameter `REVENUE_PAYMENT` carries it
+ * (step 75a1): a real price, above its product's floor.
+ */
+const PAID = { pass: '19.99', lifetime: '49.99' } as const;
+
+/** A pingback's fields before its signature, as Paymentwall sends a one-time product's (a purchase of ours with what was paid). */
 const fields = (uid: string, product: keyof typeof PRODUCT_IDS | string, ref: string, type = '0', extra: Record<string, string> = {}): Record<string, string> => ({
   uid,
   goodsid: product in PRODUCT_IDS ? PRODUCT_IDS[product as keyof typeof PRODUCT_IDS] : product,
@@ -90,8 +96,19 @@ const fields = (uid: string, product: keyof typeof PRODUCT_IDS | string, ref: st
   type,
   ref,
   sign_version: '3',
+  ...(type === '0' && product in PAID ? { REVENUE_PAYMENT: PAID[product as keyof typeof PAID] } : {}),
   ...extra,
 });
+
+/** `values` without what was paid. */
+const unpaid = (values: Record<string, string>): Record<string, string> => {
+  const rest = { ...values };
+  delete rest.REVENUE_PAYMENT;
+  return rest;
+};
+
+/** The household id's 32 bytes as 64 lowercase hex characters: the `uid` the LG sends (step 75a1). */
+const hexOf = (householdId: string): string => Buffer.from(householdId, 'base64url').toString('hex');
 
 /** The query: `values` and their signature under `secret` (every parameter sorted, the secret appended, SHA-256 hex). */
 function signed(values: Record<string, string>, secret = SECRET): string {
@@ -208,6 +225,75 @@ describe('a purchase (type 0)', () => {
     delete extra.speriod;
     expect(await send(extra)).toStrictEqual(OK);
     expect(await licences()).toStrictEqual([row(home.householdId, 'pass', 'b8')]);
+  });
+});
+
+describe('the price (REVENUE_PAYMENT, step 75a1)', () => {
+  it('gives nothing for a purchase without it, under its product’s floor or not a plain amount (400, logged as price); its resend at a real price does', async () => {
+    const { tv, home } = await seatedHome();
+    const lifetime = fields(home.householdId, 'lifetime', 'b20');
+    expect(await send(unpaid(lifetime))).toStrictEqual(refused(400, 'bad_request'));
+    expect(await send({ ...lifetime, REVENUE_PAYMENT: '14.99' })).toStrictEqual(refused(400, 'bad_request'));
+    // A pass's price for lifetime: above the pass's floor, under lifetime's.
+    expect(await send({ ...lifetime, REVENUE_PAYMENT: '9.99' })).toStrictEqual(refused(400, 'bad_request'));
+    expect(await send(fields(home.householdId, 'pass', 'b21', '0', { REVENUE_PAYMENT: '4.99' }))).toStrictEqual(refused(400, 'bad_request'));
+    for (const paid of ['', 'abc', '-50', '1e3', '49,99', ' 49.99']) expect(await send({ ...lifetime, REVENUE_PAYMENT: paid }), paid).toStrictEqual(refused(400, 'bad_request'));
+    expect(await licences()).toStrictEqual([]);
+    expect(logged).toStrictEqual(Array<string>(10).fill('warn: licence: paymentwall refused (price)'));
+    // Paymentwall resends what got no OK: at a real price, the licence comes.
+    expect(await send(lifetime)).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'lifetime', 'b20')]);
+    expect(await stateOf(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+  });
+
+  it('takes a payment at its product’s floor', async () => {
+    const { home } = await seatedHome();
+    expect(await send(fields(home.householdId, 'pass', 'b22', '0', { REVENUE_PAYMENT: '5' }))).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'lifetime', 'b23', '0', { REVENUE_PAYMENT: '15.00' }))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'pass', 'b22'), row(home.householdId, 'lifetime', 'b23')]);
+  });
+
+  it('is not needed for a refund', async () => {
+    const { home } = await seatedHome();
+    expect(await send(fields(home.householdId, 'pass', 'b24'))).toStrictEqual(OK);
+    const refund = fields(home.householdId, 'pass', 'b24', '2', { reason: '9' });
+    expect(refund).not.toHaveProperty('REVENUE_PAYMENT');
+    expect(await send(refund)).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'pass', 'b24', T0, T0)]);
+  });
+
+  it('holds a test pingback for a real household to it too; one for an unknown household still answers OK', async () => {
+    const { home } = await seatedHome();
+    expect(await send(unpaid(fields(home.householdId, 'lifetime', 't1356510190', '0', { is_test: '1' })))).toStrictEqual(refused(400, 'bad_request'));
+    expect(await send(unpaid(fields(newHome().householdId, 'lifetime', 't1356510191', '0', { is_test: '1' })))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([]);
+  });
+});
+
+describe('the uid as hex (step 75a1)', () => {
+  it('gives the household its 64 hex characters spell a licence, and takes it back by a refund the same way', async () => {
+    const { tv, home } = await seatedHome();
+    const uid = hexOf(home.householdId);
+    expect(uid).toMatch(/^[0-9a-f]{64}$/);
+    expect(await send(fields(uid, 'lifetime', 'b30'))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'lifetime', 'b30')]);
+    expect(await stateOf(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    clock = T0 + DAY;
+    expect(await send(fields(uid, 'lifetime', 'b30', '2', { reason: '9' }))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'lifetime', 'b30', T0, T0 + DAY)]);
+    expect(logged).toStrictEqual([]);
+  });
+
+  it('reads capitals, 63 or 65 characters as an unknown household (404), without the database', async () => {
+    const { home } = await seatedHome();
+    const uid = hexOf(home.householdId);
+    const noDb = deps({
+      db: () => {
+        throw new Error('the database was read');
+      },
+    });
+    for (const other of [uid.toUpperCase(), uid.slice(1), `${uid}0`]) expect(await send(fields(other, 'lifetime', 'b31'), noDb), other).toStrictEqual(refused(404, 'not_found'));
+    expect(await licences()).toStrictEqual([]);
   });
 });
 

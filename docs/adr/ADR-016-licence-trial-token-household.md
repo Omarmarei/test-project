@@ -43,6 +43,7 @@
     - The signature is MD5 (version 2) or SHA-256 (version 3) over the sorted parameters followed by the secret key.
     - Sources: [pingbacks](https://docs.paymentwall.com/reference/pingback-home), [signature calculation](https://docs.paymentwall.com/reference/signature-calculation).
     - The hosted form and its QR code load from Paymentwall (`api.paymentwall.com`), and its widget call is signed with the project's secret key ([Smart TV SDK](https://docs.paymentwall.com/integration/sdks/smart_tv), [digital goods](https://docs.paymentwall.com/integration/widget/digital-goods)).
+    - **Amended in step 75a1 (Omar, 2026-12-01: "2"):** the LG pays in Paymentwall's own TV screens, its Smart TV SDK (`pwsmart.1.4.js`, loaded from `api.paymentwall.com`). The signed widget call needs the buyer's email ("_required_" in the docs), against decision 7; the SDK takes none. Its session is opened with the public project key only, and it sends the price from the TV unsigned, so the pingback must say what was paid (§G, "Built in step 75a1").
 
 ## Decision
 
@@ -175,7 +176,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 | `POST /v1/licence/seats` | `tvId`, `secret`, `householdId`, `auth` | `{seats: [{seat, label, addedAt, seenAt, self}]}` |
 | `POST /v1/licence/seat/remove` | the same, plus `seat` | the seats |
 | `POST /v1/licence/purchase` | the household's, plus `platform`, `appVersion`, `country` (the TV's own, step 71c1), `store` (`samsung`, or `fake` outside production), `product`, `receipt` | the token |
-| `POST /v1/licence/payment` | the household's, plus `store: "paymentwall"`, `product` | `{url, exp}`: Paymentwall's hosted form, signed on the server |
+| ~~`POST /v1/licence/payment`~~ | dropped in step 75a1: the Smart TV SDK opens its own session with the public project key | |
 | `GET /v1/licence/paymentwall` | Paymentwall's pingback | `OK` |
 
 - **Built so far:** `check` (step 71b1); `redeem`, `household`, `seat`, `seats` and `seat/remove` (step 71b2); `purchase` (step 71c1); Paymentwall's pingback (step 71c2; its refusals are in "Built in step 71c2" below). Their refusals: 400 a body the protocol refuses (and the `browser` platform on Vercel), 413 over 2 KB, 401 another secret for a claimed `tvId` (and, for the list and the removal, a TV the server doesn't know, or another household `auth`), 404 an unknown voucher, household or seat, 409 a voucher used up, a sixth seat, or a TV seated in another household, 429 past a rate limit, 503 when the database, a service or the setup fails.
@@ -224,15 +225,19 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - The server checks the signature with the project's secret key (version 3, SHA-256, when the project allows it) and keeps `ref`'s hash so a purchase counts once.
   - It answers `OK`. Type 0 adds the licence to the household named by `uid` (the `householdId`); type 2 marks it refunded.
   - The source range `216.127.71.0/24` is a second check, never the only one.
-  - The widget link the TV opens is built and signed on our server; only the TV or the phone fetches it.
+  - ~~The widget link the TV opens is built and signed on our server.~~ Dropped in step 75a1: the LG opens Paymentwall's Smart TV SDK with the public project key, and the pingback says what was paid.
 - **Built in step 71c2** (`apps/web/src/server/stores/paymentwall.ts`; docs/research/04-store-server-apis.md Part 2):
   - **The checks come before any database work, cheapest first:** the query; the source on Vercel; the env; the signature. Each must pass.
   - **The query:** at most 4096 characters; parameter names a letter then letters, digits or underscores, each once (PHP's `$_GET` renames `.` and spaces, nests `a[b]` and sorts digit names as numbers, so only plain names sort the same at both ends); `uid`, `goodsid`, `type` (1 to 3 digits), `ref` (1 to 256 characters) and `sig`; `sign_version` `3`.
   - **The signature (version 3 only):** SHA-256 in lowercase hex over every parameter but `sig`, sorted by name, `name=value` joined with nothing between (empty values kept), the secret key appended; compared in constant time. Checked against vectors from Python's hashlib with a made-up secret.
   - **The source:** `216.127.71.0/24`, Paymentwall's one documented range (the SDKs' five older addresses are left out), on Vercel only. Vercel's edge writes `x-forwarded-for` itself ("we currently overwrite the X-Forwarded-For header and do not forward external IPs. This restriction is in place to prevent IP spoofing", its request-headers page, read 2026-11-30), so the first entry is Paymentwall's address.
-  - **`uid` is the household id** (43 base64url characters); anything else is an unknown household without a database read. The Smart TV page calls `uid` "Alphanumeric, up to 64 characters long", and the household id has `-` and `_`: step 75a checks that the widget takes it, or sends the id's 64 hex characters and this route then reads both.
+  - **`uid` is the household id** (43 base64url characters); anything else is an unknown household without a database read. The Smart TV page calls `uid` "Alphanumeric, up to 64 characters long", and the household id has `-` and `_`: step 75a checks that the widget takes it, or sends the id's 64 hex characters and this route then reads both. (Step 75a1: the hex, below.)
   - **A refund goes by `ref` alone**: a type 2 is taken to carry its type 0's `ref` (the docs: "Make sure you have a record of reference value with type=0 pingback"). Unconfirmed; step 75's first test refund checks it.
-  - **Its env** (`PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY`, both or none; the project key is the widget's `key`, step 75a) is read on the first pingback, so an unset or malformed value answers 503 for the pingback only, and the log names the variables, never a value.
+  - **Its env** (`PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY`, both or none; the project key is the Smart TV SDK's `key`, step 75a2) is read on the first pingback, so an unset or malformed value answers 503 for the pingback only, and the log names the variables, never a value.
+- **Built in step 75a1** (`paymentwall.ts`'s `pingbackHouseholdId`, `paidAtLeast` and `PAYMENTWALL_FLOOR_USD`; reversible until step 34):
+  - **`uid` as 64 lowercase hex characters:** the household id's 32 bytes, as the LG sends them (Paymentwall's user id is alphanumeric). The route turns them back into the id; a 43-character id is still taken as it is. Capitals, or 63 or 65 characters, are an unknown household, without a database read.
+  - **What was paid:** the Smart TV SDK sends the price from the TV unsigned (`/api/smart-tv/init-session`'s `amount` and `currencyCode`), so a type 0 must carry Paymentwall's custom pingback parameter `REVENUE_PAYMENT` ("End-user payment in USD", added in the project's settings, step 34) at or above its product's floor: pass US$5, lifetime US$15. Missing, malformed or under it: 400 and nothing written, logged as `price` (Paymentwall resends; its dashboard shows it). It is checked after the unknown household or product (a test pingback for an unknown household still answers `OK`), and holds a test pingback for a real household too. A refund needs none.
+  - **The floor is a backstop,** far below any real price, so prices set per country in Paymentwall's dashboard need no change here. Whether Paymentwall holds a registered product to its dashboard price whatever the TV sends is step 75b's sandbox question (a tampered amount).
 - **What crosses the server, and what it stores** (step 71a's tables):
   - the TV's hashes, its platform, first seen and the lock-on date;
   - the household's id and the hash of its auth;
