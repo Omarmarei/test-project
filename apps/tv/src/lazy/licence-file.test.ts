@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { LicenceLockReason } from '@lablo/data/client';
 import { LICENCE_LOCK_SCREEN } from '../licence/licence-lock';
 import type { LicenceView } from '../licence/licence-schedule';
+import { LICENCE_ADD_TV_SCREEN } from '../licence/screens/add-tv';
 import type { LicenceFile, LicenceFileOptions } from '../licence/screens/licence';
 import { LICENCE_CODE_SCREEN } from '../licence/screens/household';
 import { LICENCE_SCREEN } from '../licence/screens/licence-page';
@@ -80,6 +81,6 @@ describe('createLicenceFileHost', () => {
     const { nav, host } = setup();
     host.open();
     await expect.poll(() => nav.top.id).toBe(LICENCE_SCREEN);
-    expect(host.file.loaded.value?.screens).toEqual([LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN]);
+    expect(host.file.loaded.value?.screens).toEqual([LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_ADD_TV_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN]);
   });
 });

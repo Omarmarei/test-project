@@ -120,6 +120,9 @@ describe('the stand-in’s link sender (step 73b2b1)', () => {
     s.call('POST', `/v1/pair/s/${link.sid}/status`, '{"status":"joined"}', link.pollToken);
     look();
     expect(states).toEqual([{ state: 'open', exp: NOW + STAND_IN_CODE_MS }, { state: 'sent' }, { state: 'received' }, { state: 'done', status: 'joined' }]);
+    // Step 73b2b2: the sender's reads of the progress are counted (the phone's route's are not).
+    s.call('GET', `/v1/pair/${link.code}/status`);
+    expect(link.session.linkReads).toBe(4);
   });
 
   it('answers 404 with CORS for an add’s or a check’s session, which the phone’s routes still answer', () => {

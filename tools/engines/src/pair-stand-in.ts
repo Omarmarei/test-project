@@ -30,7 +30,8 @@
  *   `GET /v1/link/:code/status` answer as the phone's three, for a link's session only (another
  *   purpose's is 404, as an unknown code), each answer with the TV's CORS.
  *
- * The test reads what happened (`sessions`, `blobs`) and can end a code at once (`expire`).
+ * The test reads what happened (`sessions`, `blobs`; a link's sender's reads, `linkReads`) and can
+ * end a code at once (`expire`).
  */
 import { randomBytes } from 'node:crypto';
 import { toBase64Url } from '@lablo/crypto';
@@ -65,6 +66,8 @@ export interface StandInSession {
   status: PairStatus | null;
   /** The TV's polls of this session. */
   polls: number;
+  /** A link's sender's reads of its progress (`GET /v1/link/:code/status`, step 73b2b2). */
+  linkReads: number;
   /** The session's file, while it has one: the blob `pair/<sid>/<fileId>`. */
   fileId: string | null;
   /** Every file uploaded to this session, kept for the test (the real API deletes it with the status). */
@@ -203,7 +206,10 @@ export class PairStandIn {
       return json(200, { tvPk: session.tvPk, exp: session.exp, purpose: session.purpose });
     }
     if (parts.length === 2 && parts[1] === 'payload' && method === 'POST') return this.post(session, body, true);
-    if (parts.length === 2 && parts[1] === 'status' && method === 'GET') return this.progress(session, true);
+    if (parts.length === 2 && parts[1] === 'status' && method === 'GET') {
+      if (session !== undefined) session.linkReads += 1;
+      return this.progress(session, true);
+    }
     return error(404, 'not_found');
   }
 
@@ -227,6 +233,7 @@ export class PairStandIn {
       delivered: false,
       status: null,
       polls: 0,
+      linkReads: 0,
       fileId: null,
       uploads: [],
     };

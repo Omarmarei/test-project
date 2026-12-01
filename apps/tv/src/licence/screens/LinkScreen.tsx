@@ -43,6 +43,10 @@ function linkBody(i18n: AppI18n, view: LinkView) {
             {groupedCode(view.code.code)}
           </p>
           <p class="pair__text">{t('licence.linkPhone')}</p>
+          {/* Step 73b2b2: or a TV already on the code (Your TVs › "Add a TV"). */}
+          <p class="pair__text" data-testid="licence-link-tv">
+            {t('licence.linkTv')}
+          </p>
           <p class={view.trouble ? 'pair__state pair__state--trouble' : 'pair__state'} role="status" data-testid="licence-link-state">
             {view.trouble ? t('pair.trouble') : t('pair.waiting')}
           </p>

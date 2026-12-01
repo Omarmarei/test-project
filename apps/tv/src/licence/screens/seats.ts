@@ -2,9 +2,12 @@ import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
 import { readBackupCode } from '@lablo/crypto/backup-code';
 import type { LicenceResult, LicenceSeat, LicenceSeatsResult } from '@lablo/data/client';
+import type { LifecycleEvent } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { CodeProblem } from '../../onboarding/restore-code';
 import { codeProblem, codeTyped } from '../../onboarding/restore-code';
+import type { AddTvScreen } from './add-tv';
+import { createAddTv } from './add-tv';
 import type { HouseholdHost } from './household';
 import { seatLabel } from './household';
 import type { LicenceSource } from './licence-page';
@@ -27,6 +30,10 @@ import type { LicenceSource } from './licence-page';
  *   "Remove …?" (`LICENCE_REMOVE_SCREEN`: Cancel, Remove); a removal answers the new list, and runs
  *   the licence (`checkNow()`) so the page's count and this TV's own licence follow. A seat gone
  *   meanwhile (`unknown`) loads the list again.
+ * - **"Add a TV"** (step 73b2b2: add-tv.ts) before "Close", only on the kept code's list (not a
+ *   typed code's) with a host that links: after the parental PIN when one is set (sending the code
+ *   to a TV gives that TV the code), as "Show the Lablo code". A TV added loads the list again and
+ *   runs the licence.
  *
  * The typed code stays in licence.js only while its screen needs it; the kept code never comes
  * here (the licence worker names the household). licence.js code (a lazy file): main-safe.
@@ -47,7 +54,7 @@ export type JoinAction = 'join' | 'see';
 /** Your TVs: loading, the list, or a failure. */
 export type TvsState = 'loading' | 'ready' | 'failed';
 /** Your TVs' buttons. */
-export type TvsAction = 'retry' | 'close';
+export type TvsAction = 'retry' | 'add' | 'close';
 /** The removal's dialog: asking, removing, or it failed (it stays to try again). */
 export type RemoveState = 'asking' | 'removing' | 'failed';
 
@@ -60,6 +67,8 @@ export interface SeatsOptions {
   readonly editor: Pick<TextEditor, 'open'>;
   /** A join that worked: the page's line says so. */
   readonly joined: () => void;
+  /** The app's hidden and shown ("Add a TV"'s poll stops while hidden). */
+  readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
 }
 
 export interface JoinScreen {
@@ -82,6 +91,8 @@ export interface TvsScreen {
   readonly remove: ReadonlySignal<RemoveState>;
   /** The list's screen once opened: its rows draw from it under the dialog too. */
   readonly screen: Screen | null;
+  /** The list offers "Add a TV" (step 73b2b2): the kept code's, with a host that links. */
+  readonly adds: ReadonlySignal<boolean>;
   /** Pushes the list: the kept code's TVs, or `code`'s (a typed one). */
   open(code: string | null): void;
 }
@@ -89,6 +100,8 @@ export interface TvsScreen {
 export interface Seats {
   readonly join: JoinScreen;
   readonly tvs: TvsScreen;
+  /** "Add a TV" (step 73b2b2; `null` without a host that links). */
+  readonly add: AddTvScreen | null;
 }
 
 /** The join's buttons for `notice`. */
@@ -96,9 +109,12 @@ export function joinActions(notice: JoinNotice | null): JoinAction[] {
   return notice === 'full' ? ['join', 'see'] : ['join'];
 }
 
-/** Your TVs' buttons for `state`. */
-export function tvsActions(state: TvsState): TvsAction[] {
-  return state === 'failed' ? ['retry', 'close'] : ['close'];
+/** Your TVs' buttons for `state`; `adds`: "Add a TV" before "Close" (step 73b2b2). */
+export function tvsActions(state: TvsState, adds = false): TvsAction[] {
+  const actions: TvsAction[] = state === 'failed' ? ['retry'] : [];
+  if (adds) actions.push('add');
+  actions.push('close');
+  return actions;
 }
 
 /** What a join's answer says (`null`: it worked). `seated`: the view says this TV has a seat (on another code, for a 409). */
@@ -118,10 +134,10 @@ function joinZones(phase: JoinPhase, notice: JoinNotice | null): ZoneSpec[] {
   ];
 }
 
-function tvsZones(state: TvsState, count: number): ZoneSpec[] {
+function tvsZones(state: TvsState, count: number, adds: boolean): ZoneSpec[] {
   return [
     { kind: 'list', id: 'rows', axis: 'vertical', count, neighbours: { down: 'actions' } },
-    { kind: 'list', id: 'actions', axis: 'horizontal', count: tvsActions(state).length, neighbours: { up: 'rows' } },
+    { kind: 'list', id: 'actions', axis: 'horizontal', count: tvsActions(state, adds).length, neighbours: { up: 'rows' } },
   ];
 }
 
@@ -135,6 +151,7 @@ export function createSeats(options: SeatsOptions): Seats {
   const seats = signal<readonly LicenceSeat[]>([]);
   const removing = signal<LicenceSeat | null>(null);
   const remove = signal<RemoveState>('asking');
+  const adds = signal(false);
   let list: Screen | null = null;
   /** The household the list names (`null`: the kept code's). */
   let named: string | null = null;
@@ -147,7 +164,7 @@ export function createSeats(options: SeatsOptions): Seats {
       state.value = result.ok ? 'ready' : 'failed';
     });
     if (list === null || !list.open) return;
-    for (const zone of tvsZones(state.peek(), seats.peek().length)) list.update(zone);
+    for (const zone of tvsZones(state.peek(), seats.peek().length, adds.peek())) list.update(zone);
     // No TV to focus (a failure, or none left): the buttons ("Try again" first).
     if (seats.peek().length === 0 || !result.ok) list.focus('actions', 0);
   };
@@ -158,7 +175,7 @@ export function createSeats(options: SeatsOptions): Seats {
       state.value = 'loading';
       seats.value = [];
     });
-    if (list !== null && list.open) for (const zone of tvsZones('loading', 0)) list.update(zone);
+    if (list !== null && list.open) for (const zone of tvsZones('loading', 0, adds.peek())) list.update(zone);
     host.seats(named).then(
       (result) => {
         if (mine === loads) showList(result);
@@ -220,27 +237,64 @@ export function createSeats(options: SeatsOptions): Seats {
     });
   };
 
+  // "Add a TV" (step 73b2b2): with a host that sends the code.
+  const sender = host.link !== undefined && host.linkProgress !== undefined ? { link: host.link.bind(host), linkProgress: host.linkProgress.bind(host) } : null;
+  const add =
+    sender === null
+      ? null
+      : createAddTv({
+          nav,
+          host: sender,
+          editor,
+          lifecycle: options.lifecycle,
+          // (The add screen sits over the list: the list is open.)
+          added: () => {
+            load();
+            void licence.checkNow();
+          },
+        });
+
+  /** "Add a TV": after the parental PIN when one is set, while the list is on top. */
+  const addTv = (): void => {
+    if (add === null) return;
+    const opened = list;
+    const go = (): void => {
+      if (opened !== null && nav.top === opened) add.open();
+    };
+    host.hasPin().then(
+      (pin) => {
+        if (pin) host.ask(go);
+        else go();
+      },
+      (error: unknown) => console.warn('The PIN could not be read', error),
+    );
+  };
+
   const tvs: TvsScreen = {
     state,
     seats,
     removing,
     remove,
+    adds,
     get screen() {
       return list;
     },
     open(code) {
       named = code;
       removing.value = null;
+      adds.value = code === null && add !== null;
       list = nav.push({
         id: LICENCE_TVS_SCREEN,
-        zones: tvsZones('loading', 0),
+        zones: tvsZones('loading', 0, adds.peek()),
         onSelect: (focus) => {
           if (focus.zone === 'rows') {
             const seat = seats.peek()[focus.index];
             if (seat !== undefined) askRemove(seat);
             return;
           }
-          if (tvsActions(state.peek())[focus.index] === 'retry') load();
+          const action = tvsActions(state.peek(), adds.peek())[focus.index];
+          if (action === 'retry') load();
+          else if (action === 'add') addTv();
           else nav.pop();
         },
       });
@@ -345,5 +399,5 @@ export function createSeats(options: SeatsOptions): Seats {
     },
   };
 
-  return { join, tvs };
+  return { join, tvs, add };
 }

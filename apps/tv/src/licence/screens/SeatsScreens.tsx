@@ -122,10 +122,11 @@ export function seatName(t: Translate, seat: LicenceSeat): string {
 
 const TVS_BUTTONS: Readonly<Record<TvsAction, readonly [MessageKey, string]>> = {
   retry: ['loading.retry', 'licence-tvs-retry'],
+  add: ['licence.addTv', 'licence-tvs-add'],
   close: ['action.close', 'licence-tvs-close'],
 };
 
-/** Your TVs as drawn, hook-free, with the removal's dialog when `removing` is set. */
+/** Your TVs as drawn, hook-free, with the removal's dialog when `removing` is set; `adds`: "Add a TV" (step 73b2b2). */
 export function TvsScreenView({
   i18n,
   state,
@@ -135,6 +136,7 @@ export function TvsScreenView({
   row,
   button,
   dialogButton,
+  adds = false,
 }: {
   i18n: AppI18n;
   state: TvsState;
@@ -144,6 +146,7 @@ export function TvsScreenView({
   row: (index: number) => ItemBinding;
   button: (index: number) => ItemBinding;
   dialogButton: (index: number) => ItemBinding;
+  adds?: boolean;
 }) {
   const { t } = i18n;
   const line = state === 'loading' ? t('licence.tvsLoading') : state === 'failed' ? t('licence.tvsFailed') : t('licence.seats', { n: seats.length, max: LICENCE_SEAT_LIMIT });
@@ -179,7 +182,7 @@ export function TvsScreenView({
         )}
       </div>
       <div class="licence__buttons">
-        {tvsActions(state).map((action, i) => {
+        {tvsActions(state, adds).map((action, i) => {
           const [words, testId] = TVS_BUTTONS[action];
           return <Button key={action} label={t(words)} variant={action === 'retry' ? 'primary' : undefined} {...button(i)} testId={testId} />;
         })}
@@ -263,6 +266,7 @@ export function TvsScreen({ seats, i18n, binding, focus }: { seats: Seats; i18n:
       row={(i) => rows.item(i)}
       button={(i) => buttons.item(i)}
       dialogButton={(i) => dialog!.item(i)}
+      adds={tvs.adds.value}
     />,
   );
 }
