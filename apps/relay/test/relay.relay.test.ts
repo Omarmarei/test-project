@@ -2,7 +2,9 @@
  * The relay in workerd (ADR-017, RELAY step 77a): `wrangler dev` (global-setup.relay.ts) with real
  * WebSockets from Node, so the Durable Object's hibernation API, its alarm, the close codes of a
  * refused upgrade and the rate-limit binding are the runtime's own. The room's logic in detail is
- * in src/room.test.ts. Opens stay under the open limit (10 a minute) until the last test.
+ * in src/room.test.ts. Opens stay under the open limit (10 a minute) until the last test: this
+ * file's 7 after the TV client's 2 (test/relay-client.relay.test.ts, which vitest.relay.config.ts
+ * runs first).
  *
  * Local workerd finishes closing a socket that the room closed outside that socket's own event (a
  * replacement, the room's end) only when the room next hibernates, after about 10 s of quiet:

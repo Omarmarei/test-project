@@ -1,0 +1,949 @@
+import type { BoxKeyPair, RelayPhoneSession } from '@lablo/crypto';
+import { fromBase64Url, newBoxKeyPair, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
+import { RELAY_CLOSE, RELAY_FRAME_MAX_BYTES, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
+import type { RelayRow, RelayTvBody } from '@lablo/protocol/relay-frames';
+import { RELAY_BODY_MAX_BYTES, RELAY_PAGE_ROWS_MAX, readTvBody } from '@lablo/protocol/relay-frames';
+import { describe, expect, it } from 'vitest';
+import type { ByteRequest, ByteResponse, ByteTransport } from './bytes';
+import { NetworkError } from './bytes';
+import { PAIR_RETRY_MS, PAIR_TIMEOUT_MS } from './pair-constants';
+import type { RelayEvents, RelayFailure, RelaySocket, RelayTimers } from './relay-service';
+import {
+  RELAY_ANSWER_MAX_BYTES,
+  RELAY_CONNECT_TIMEOUT_MS,
+  RELAY_PACE_BYTES,
+  RELAY_PACE_FRAMES,
+  RELAY_PENDING_MAX,
+  RELAY_RETRY_MS,
+  RELAY_TOO_MANY_RETRY_MS,
+  RelayService,
+  relayHandlers,
+} from './relay-service';
+import { RpcClient, serveRpc } from './rpc';
+import type { FakeResponse } from './test-support';
+import { fakeTransport } from './test-support';
+
+/**
+ * The TV's relay client (ADR-017, RELAY step 77c1) over a fake relay: a fake transport for
+ * `POST /v1/rooms`, fake sockets the test plays the relay's side of, fake timers, and a phone made
+ * from `@lablo/crypto`'s real session and `@lablo/protocol`'s reader. `test/relay-client.relay.test.ts`
+ * runs it against a real `wrangler dev`.
+ */
+
+const BASE = 'http://127.0.0.1:8790';
+const ROOM = 'R'.repeat(21) + 'A';
+const EXP = 1_800_000_000_000;
+
+class FakeTimers implements RelayTimers {
+  private time = 1_000_000;
+  private seq = 0;
+  private due: { id: number; at: number; run: () => void }[] = [];
+  now = (): number => this.time;
+  set = (run: () => void, ms: number): number => {
+    const id = ++this.seq;
+    this.due.push({ id, at: this.time + ms, run });
+    return id;
+  };
+  clear = (handle: unknown): void => {
+    this.due = this.due.filter((d) => d.id !== handle);
+  };
+  /** How long until each timer set now runs. */
+  waits(): number[] {
+    return this.due.map((d) => d.at - this.time).sort((a, b) => a - b);
+  }
+  advance(ms: number): void {
+    const end = this.time + ms;
+    for (;;) {
+      this.due.sort((a, b) => a.at - b.at || a.id - b.id);
+      const next = this.due[0];
+      if (next === undefined || next.at > end) break;
+      this.due.shift();
+      this.time = Math.max(this.time, next.at);
+      next.run();
+    }
+    this.time = end;
+  }
+}
+
+class FakeSocket implements RelaySocket {
+  binaryType: BinaryType = 'blob';
+  onopen: ((event: unknown) => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onclose: ((event: { code: number }) => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  readonly sent: Uint8Array[] = [];
+  readonly closes: (number | undefined)[] = [];
+  constructor(readonly url: string) {}
+  send(data: Uint8Array): void {
+    this.sent.push(new Uint8Array(data));
+  }
+  close(code?: number): void {
+    this.closes.push(code);
+  }
+  /** The relay's side. */
+  open(): void {
+    this.onopen?.({});
+  }
+  notice(peer: boolean, exp = EXP): void {
+    this.onmessage?.({ data: JSON.stringify({ t: 'state', peer, exp }) });
+  }
+  frame(bytes: Uint8Array): void {
+    this.onmessage?.({ data: bytes.slice().buffer });
+  }
+  drop(code: number): void {
+    this.onclose?.({ code });
+  }
+  get detached(): boolean {
+    return this.onopen === null && this.onmessage === null && this.onclose === null && this.onerror === null;
+  }
+}
+
+type Event = { [K in keyof RelayEvents]: { name: K; value: RelayEvents[K] } }[keyof RelayEvents];
+
+function decode(bytes: Uint8Array): string {
+  return new TextDecoder().decode(bytes);
+}
+
+/** The relay as a test plays it: the room's answer, the sockets the service made, the events it sent. */
+function setup(answer: FakeResponse | 'throw' | 'hang' = { status: 201, body: JSON.stringify({ room: ROOM, exp: EXP }) }) {
+  const timers = new FakeTimers();
+  const sockets: FakeSocket[] = [];
+  const events: Event[] = [];
+  const requests: { url: string; request: ByteRequest }[] = [];
+  const fake = fakeTransport(() => (typeof answer === 'string' ? {} : answer));
+  const transport: ByteTransport = {
+    get(url: string, request: ByteRequest = {}): Promise<ByteResponse> {
+      requests.push({ url, request });
+      if (answer === 'throw') return Promise.reject(new NetworkError());
+      if (answer === 'hang') return new Promise<ByteResponse>(() => undefined);
+      return fake.get(url, request);
+    },
+  };
+  const keys: BoxKeyPair = newBoxKeyPair();
+  const seat = new Uint8Array(16).fill(7);
+  const service = new RelayService({
+    transport,
+    timers,
+    socket: (url) => {
+      const socket = new FakeSocket(url);
+      sockets.push(socket);
+      return socket;
+    },
+    emit: (name, value) => events.push({ name, value } as Event),
+    keyPair: () => keys,
+    random: (length) => seat.slice(0, length),
+  });
+  const socket = (): FakeSocket => sockets[sockets.length - 1]!;
+  const named = <K extends keyof RelayEvents>(name: K): RelayEvents[K][] => events.filter((e) => e.name === name).map((e) => e.value as RelayEvents[K]);
+  return { service, timers, sockets, socket, events, named, requests, keys, cancelled: () => fake.cancelled };
+}
+
+/** A room opened, its socket open and seated (the relay's first notice). */
+async function seated(peer = false) {
+  const s = setup();
+  const opened = await s.service.open(BASE, 'en');
+  expect(opened.ok).toBe(true);
+  s.socket().open();
+  s.socket().notice(peer);
+  return s;
+}
+
+/** A phone with the room's key: a real session from `@lablo/crypto`, reading the TV's frames. */
+class Phone {
+  readonly start: ReturnType<typeof startRelaySession>;
+  session: RelayPhoneSession | null = null;
+  n = 0;
+  private readonly seen = new Map<FakeSocket, number>();
+
+  constructor(tvKey: Uint8Array) {
+    this.start = startRelaySession(tvKey);
+  }
+
+  /** Sends its open on `socket` (as the relay forwards it); returns the TV's hello from the accept. */
+  join(socket: FakeSocket): RelayTvBody | null {
+    const before = socket.sent.length;
+    socket.frame(this.start.frame);
+    const accept = socket.sent[before];
+    if (accept === undefined) return null;
+    this.seen.set(socket, before + 1);
+    const accepted = this.start.accept(accept);
+    if (accepted === null) return null;
+    this.session = accepted.session;
+    return readTvBody(decode(accepted.body));
+  }
+
+  send(socket: FakeSocket, body: unknown): void {
+    socket.frame(this.session!.seal(utf8(JSON.stringify(body))));
+  }
+
+  sendText(socket: FakeSocket, text: string): void {
+    socket.frame(this.session!.seal(utf8(text)));
+  }
+
+  hello(socket: FakeSocket, lang = 'ar', np = toBase64Url(this.session!.reveal)): number {
+    const n = ++this.n;
+    this.send(socket, { k: 'hello', n, v: 1, lang, np });
+    return n;
+  }
+
+  request(socket: FakeSocket, body: Record<string, unknown>): number {
+    const n = ++this.n;
+    this.send(socket, { ...body, n });
+    return n;
+  }
+
+  /** The TV's bodies sent on `socket` since the last read. */
+  read(socket: FakeSocket): RelayTvBody[] {
+    const from = this.seen.get(socket) ?? 0;
+    this.seen.set(socket, socket.sent.length);
+    return socket.sent.slice(from).map((frame) => {
+      const body = this.session!.open(frame);
+      expect(body, 'a TV frame the phone can open').not.toBeNull();
+      return readTvBody(decode(body!))!;
+    });
+  }
+}
+
+/** A seated room with a phone whose hello the TV took. */
+async function taken() {
+  const s = await seated(true);
+  const phone = new Phone(s.keys.publicKey);
+  phone.join(s.socket());
+  const hello = phone.hello(s.socket());
+  const session = s.named('hello')[0]!.session;
+  expect(s.service.take(session)).toBe(true);
+  expect(phone.read(s.socket())).toEqual([{ k: 'ack', re: hello }]);
+  return { ...s, phone, session };
+}
+
+function itemRow(i: number, name = `Channel ${i}`): Extract<RelayRow, { t: 'item' }> {
+  return { t: 'item', key: `x:s1:live:${i}`, kind: 'live', name, num: i + 1 };
+}
+
+describe('the pacing and the times', () => {
+  it('paces at 80% of each relay burst and 90% of each rate, and keeps the times', () => {
+    expect(RELAY_PACE_FRAMES).toEqual({ capacity: 80, perSecond: 18 });
+    expect(RELAY_PACE_BYTES).toEqual({ capacity: 838860, perSecond: 235929 });
+    expect(RELAY_PACE_FRAMES.capacity).toBeLessThan(RELAY_SOCKET_FRAMES.capacity);
+    expect(RELAY_PACE_BYTES.perSecond).toBeLessThan(RELAY_SOCKET_BYTES.perSecond);
+    expect(RELAY_RETRY_MS).toEqual([1000, 2000, 4000, 8000, 16000, 30000]);
+    expect(RELAY_TOO_MANY_RETRY_MS).toBe(60000);
+    expect(RELAY_CONNECT_TIMEOUT_MS).toBe(10000);
+    expect(RELAY_PENDING_MAX).toBe(16);
+    expect(RELAY_ANSWER_MAX_BYTES).toBe(1024);
+  });
+});
+
+describe('opening a room', () => {
+  it('posts for a room, then joins its tv seat with a new seat key; answers the room and the key for the QR', async () => {
+    const s = setup();
+    const opened = await s.service.open(BASE, 'en');
+    expect(opened).toEqual({ ok: true, room: ROOM, exp: EXP, key: toBase64Url(s.keys.publicKey) });
+    expect(s.requests).toEqual([{ url: `${BASE}/v1/rooms`, request: { method: 'POST', headers: {} } }]);
+    expect(s.sockets.map((socket) => socket.url)).toEqual([`ws://127.0.0.1:8790/v1/rooms/${ROOM}/tv?key=${toBase64Url(new Uint8Array(16).fill(7))}`]);
+    expect(s.socket().binaryType).toBe('arraybuffer');
+    // Nothing to tell main until the relay seats the socket.
+    s.socket().open();
+    expect(s.events).toEqual([]);
+    s.socket().notice(false);
+    expect(s.events).toEqual([{ name: 'link', value: { connected: true, peer: false } }]);
+    s.socket().notice(true);
+    expect(s.named('link')).toEqual([
+      { connected: true, peer: false },
+      { connected: true, peer: true },
+    ]);
+  });
+
+  it('joins over wss for an https relay', async () => {
+    const s = setup();
+    await s.service.open('https://relay.example', 'ar');
+    expect(s.socket().url.startsWith('wss://relay.example/v1/rooms/')).toBe(true);
+  });
+
+  it('refuses a base that is not an http(s) origin, and a language that is not two letters', async () => {
+    const s = setup();
+    for (const base of ['ftp://x', 'http://x/path', 'http://x?q', 'relay.example', 'http://']) {
+      await expect(s.service.open(base, 'en'), base).rejects.toThrow();
+    }
+    for (const lang of ['', 'EN', 'eng', 'e1']) await expect(s.service.open(BASE, lang), lang).rejects.toThrow();
+    expect(s.requests).toEqual([]);
+  });
+
+  it.each<[string, FakeResponse | 'throw', RelayFailure, number | null]>([
+    ['no connection', 'throw', 'network', null],
+    ['429 with Retry-After', { status: 429, headers: { 'retry-after': '7' } }, 'rate', 7000],
+    ['429 without it', { status: 429 }, 'rate', PAIR_RETRY_MS],
+    ['429 with a date', { status: 429, headers: { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' } }, 'rate', PAIR_RETRY_MS],
+    ['200 (not 201)', { status: 200, body: JSON.stringify({ room: ROOM, exp: EXP }) }, 'status', null],
+    ['500', { status: 500 }, 'status', null],
+    ['not JSON', { status: 201, body: '{room' }, 'malformed', null],
+    ['a room id that is not 16 bytes', { status: 201, body: JSON.stringify({ room: 'abc', exp: EXP }) }, 'malformed', null],
+    ['no exp', { status: 201, body: JSON.stringify({ room: ROOM }) }, 'malformed', null],
+    ['an answer over the cap', { status: 201, body: JSON.stringify({ room: ROOM, exp: EXP, pad: 'x'.repeat(RELAY_ANSWER_MAX_BYTES) }) }, 'too-large', null],
+  ])('answers why it failed: %s, and joins nothing', async (_name, answer, failure, retryMs) => {
+    const s = setup(answer);
+    expect(await s.service.open(BASE, 'en')).toEqual({ ok: false, failure, retryMs });
+    expect(s.sockets).toEqual([]);
+  });
+
+  it('takes an answer exactly at the cap', async () => {
+    const body = JSON.stringify({ room: ROOM, exp: EXP, pad: '' });
+    const s = setup({ status: 201, body: body.slice(0, -2) + 'x'.repeat(RELAY_ANSWER_MAX_BYTES - body.length) + '"}' });
+    expect((await s.service.open(BASE, 'en')).ok).toBe(true);
+  });
+
+  it('gives up on an answer after the time limit', async () => {
+    const s = setup('hang');
+    const opening = s.service.open(BASE, 'en');
+    await Promise.resolve();
+    s.timers.advance(PAIR_TIMEOUT_MS - 1);
+    let done = false;
+    void opening.then(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(done).toBe(false);
+    s.timers.advance(1);
+    expect(await opening).toEqual({ ok: false, failure: 'timeout', retryMs: null });
+    expect(s.sockets).toEqual([]);
+  });
+
+  it('joins nothing when closed while the room was being opened', async () => {
+    const s = setup();
+    const opening = s.service.open(BASE, 'en');
+    s.service.close();
+    expect(await opening).toEqual({ ok: false, failure: 'closed', retryMs: null });
+    expect(s.sockets).toEqual([]);
+  });
+
+  it('a second open ends the room before it: its socket closed, its handlers off', async () => {
+    const s = await seated();
+    const first = s.socket();
+    expect((await s.service.open(BASE, 'en')).ok).toBe(true);
+    expect(first.closes).toEqual([1000]);
+    expect(first.detached).toBe(true);
+    expect(s.sockets).toHaveLength(2);
+  });
+
+  it('ignores a notice it cannot read', async () => {
+    const s = await seated();
+    s.socket().onmessage?.({ data: '{"t":"state","peer":"yes","exp":1}' });
+    s.socket().onmessage?.({ data: 'not json' });
+    expect(s.named('link')).toHaveLength(1);
+  });
+});
+
+describe('a phone joining', () => {
+  it('accepts its open with the TV hello inside, and shows main its six digits once its reveal checks', async () => {
+    const s = await seated(true);
+    const phone = new Phone(s.keys.publicKey);
+    expect(phone.join(s.socket())).toEqual({ k: 'hello', v: 1, lang: 'en' });
+    expect(s.named('hello')).toEqual([]);
+    phone.hello(s.socket(), 'ar');
+    expect(s.named('hello')).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'ar' }]);
+    // Nothing goes back until main decides.
+    expect(phone.read(s.socket())).toEqual([]);
+  });
+
+  it('take acks the hello once; take of another session, or again, does nothing', async () => {
+    const s = await seated(true);
+    const phone = new Phone(s.keys.publicKey);
+    phone.join(s.socket());
+    const n = phone.hello(s.socket());
+    expect(s.service.take(2)).toBe(false);
+    expect(s.service.refuse(2)).toBe(false);
+    expect(s.service.take(1)).toBe(true);
+    expect(s.service.take(1)).toBe(false);
+    expect(s.service.refuse(1)).toBe(false);
+    expect(phone.read(s.socket())).toEqual([{ k: 'ack', re: n }]);
+  });
+
+  it('refuse acks the hello `refused` and drops the session: its later frames get nothing', async () => {
+    const s = await seated(true);
+    const phone = new Phone(s.keys.publicKey);
+    phone.join(s.socket());
+    const n = phone.hello(s.socket());
+    expect(s.service.refuse(1)).toBe(true);
+    expect(s.named('left')).toEqual([{ session: 1 }]);
+    phone.request(s.socket(), { k: 'key', key: 'OK' });
+    expect(phone.read(s.socket())).toEqual([{ k: 'ack', re: n, why: 'refused' }]);
+    expect(s.named('request')).toEqual([]);
+    expect(s.service.take(1)).toBe(false);
+  });
+
+  it('refuses a first sealed frame that is not a hello, and drops the session without showing it', async () => {
+    const s = await seated(true);
+    const phone = new Phone(s.keys.publicKey);
+    phone.join(s.socket());
+    const n = phone.request(s.socket(), { k: 'key', key: 'OK' });
+    expect(phone.read(s.socket())).toEqual([{ k: 'ack', re: n, why: 'refused' }]);
+    phone.hello(s.socket());
+    expect(phone.read(s.socket())).toEqual([]);
+    expect(s.named('hello')).toEqual([]);
+    expect(s.named('left')).toEqual([]);
+  });
+
+  it('refuses a hello whose reveal is not the one committed to', async () => {
+    const s = await seated(true);
+    const phone = new Phone(s.keys.publicKey);
+    phone.join(s.socket());
+    const other = toBase64Url(new Uint8Array(32).fill(1));
+    const n = phone.hello(s.socket(), 'en', other);
+    expect(phone.read(s.socket())).toEqual([{ k: 'ack', re: n, why: 'refused' }]);
+    expect(s.named('hello')).toEqual([]);
+  });
+
+  it('refuses an unreadable first frame that has a number, and ignores one without', async () => {
+    const s = await seated(true);
+    const phone = new Phone(s.keys.publicKey);
+    phone.join(s.socket());
+    phone.sendText(s.socket(), '{"k":"hello","n":5}');
+    expect(phone.read(s.socket())).toEqual([{ k: 'ack', re: 5, why: 'refused' }]);
+    const again = new Phone(s.keys.publicKey);
+    again.join(s.socket());
+    again.sendText(s.socket(), 'nonsense');
+    expect(again.read(s.socket())).toEqual([]);
+    // That session is gone too: its hello now gets nothing.
+    again.hello(s.socket());
+    expect(again.read(s.socket())).toEqual([]);
+    expect(s.named('hello')).toEqual([]);
+  });
+
+  it('drops frames it cannot open: no session, a changed frame, an accept, junk', async () => {
+    const s = await seated(true);
+    const phone = new Phone(s.keys.publicKey);
+    // A sealed frame before any open.
+    s.socket().frame(new Uint8Array(60).fill(3));
+    s.socket().frame(new Uint8Array(0));
+    phone.join(s.socket());
+    const frame = phone.session!.seal(utf8(JSON.stringify({ k: 'hello', n: 1, v: 1, lang: 'en', np: toBase64Url(phone.session!.reveal) })));
+    frame[frame.length - 1] = frame[frame.length - 1]! ^ 1;
+    s.socket().frame(frame);
+    s.socket().frame(new Uint8Array([2, ...new Uint8Array(80)]));
+    expect(phone.read(s.socket())).toEqual([]);
+    expect(s.events.filter((e) => e.name !== 'link')).toEqual([]);
+    // The session still waits for its hello.
+    phone.hello(s.socket());
+    expect(s.named('hello')).toHaveLength(1);
+  });
+
+  it('ignores an open it cannot accept (a low-order key)', async () => {
+    const s = await seated(true);
+    const open = new Uint8Array(65);
+    open[0] = 1;
+    s.socket().frame(open);
+    expect(s.socket().sent).toEqual([]);
+  });
+
+  it('a new open replaces the session: the old one is left, its answers dropped', async () => {
+    const s = await taken();
+    const n = s.phone.request(s.socket(), { k: 'key', key: 'UP' });
+    const again = new Phone(s.keys.publicKey);
+    expect(again.join(s.socket())).toEqual({ k: 'hello', v: 1, lang: 'en' });
+    expect(s.named('left')).toEqual([{ session: 1 }]);
+    expect(s.service.answer({ k: 'ack', re: n })).toBe(false);
+    again.hello(s.socket(), 'en');
+    expect(s.named('hello').map((h) => h.session)).toEqual([1, 2]);
+    expect(s.service.take(1)).toBe(false);
+    expect(s.service.take(2)).toBe(true);
+  });
+
+  it('a new open before the hello replaces a session main never saw, without a `left`', async () => {
+    const s = await seated(true);
+    new Phone(s.keys.publicKey).join(s.socket());
+    const phone = new Phone(s.keys.publicKey);
+    phone.join(s.socket());
+    phone.hello(s.socket());
+    expect(s.named('left')).toEqual([]);
+    expect(s.named('hello').map((h) => h.session)).toEqual([2]);
+  });
+});
+
+describe('requests', () => {
+  it('before take, refuses each readable request and leaves on bye', async () => {
+    const s = await seated(true);
+    const phone = new Phone(s.keys.publicKey);
+    phone.join(s.socket());
+    phone.hello(s.socket());
+    const key = phone.request(s.socket(), { k: 'key', key: 'OK' });
+    const hello = phone.hello(s.socket());
+    expect(phone.read(s.socket())).toEqual([
+      { k: 'ack', re: key, why: 'refused' },
+      { k: 'ack', re: hello, why: 'refused' },
+    ]);
+    expect(s.named('request')).toEqual([]);
+    phone.send(s.socket(), { k: 'bye' });
+    expect(s.named('left')).toEqual([{ session: 1 }]);
+    expect(s.service.take(1)).toBe(false);
+  });
+
+  it('hands each request to main once; answer sends one answer per request', async () => {
+    const s = await taken();
+    const key = s.phone.request(s.socket(), { k: 'key', key: 'OK' });
+    const text = s.phone.request(s.socket(), { k: 'text', text: 'نص', done: true });
+    expect(s.named('request')).toEqual([
+      { session: 1, body: { k: 'key', n: key, key: 'OK' } },
+      { session: 1, body: { k: 'text', n: text, text: 'نص', done: true } },
+    ]);
+    expect(s.service.answer({ k: 'ack', re: text, why: 'locked' })).toBe(true);
+    expect(s.service.answer({ k: 'ack', re: key })).toBe(true);
+    expect(s.service.answer({ k: 'ack', re: key })).toBe(false);
+    expect(s.service.answer({ k: 'ack', re: 99 })).toBe(false);
+    expect(s.phone.read(s.socket())).toEqual([
+      { k: 'ack', re: text, why: 'locked' },
+      { k: 'ack', re: key },
+    ]);
+  });
+
+  it('acks `bad` itself for an unreadable request with a number, and ignores one without', async () => {
+    const s = await taken();
+    s.phone.sendText(s.socket(), '{"k":"key","n":41,"key":"NOPE"}');
+    s.phone.sendText(s.socket(), '{"k":"key","key":"OK"}');
+    s.phone.sendText(s.socket(), 'not json');
+    s.socket().frame(s.phone.session!.seal(new Uint8Array([0x7b, 0xff, 0x7d])));
+    // Bytes that aren't UTF-8 inside an otherwise good body: unreadable, with no number to answer.
+    const text = utf8('{"k":"text","n":50,"text":"?","done":true}');
+    text[text.indexOf(0x3f)] = 0xff;
+    s.socket().frame(s.phone.session!.seal(text));
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: 41, why: 'bad' }]);
+    expect(s.named('request')).toEqual([]);
+  });
+
+  it('refuses a second hello on a taken session', async () => {
+    const s = await taken();
+    const n = s.phone.hello(s.socket());
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: n, why: 'refused' }]);
+    expect(s.named('hello')).toHaveLength(1);
+  });
+
+  it('answers `busy` to a page request while another is in flight, and takes one after its answer', async () => {
+    const s = await taken();
+    const search = s.phone.request(s.socket(), { k: 'search', query: 'news', from: 0 });
+    const lineup = s.phone.request(s.socket(), { k: 'lineup', of: { t: 'sources' }, from: 0 });
+    const again = s.phone.request(s.socket(), { k: 'search', query: 'news', from: 0 });
+    // Other requests still go through.
+    const key = s.phone.request(s.socket(), { k: 'key', key: 'OK' });
+    expect(s.phone.read(s.socket())).toEqual([
+      { k: 'ack', re: lineup, why: 'busy' },
+      { k: 'ack', re: again, why: 'busy' },
+    ]);
+    expect(s.named('request').map((r) => r.body.n)).toEqual([search, key]);
+    expect(s.service.answer({ k: 'results', re: search, total: 0, from: 0, rows: [] })).toBe(true);
+    const next = s.phone.request(s.socket(), { k: 'lineup', of: { t: 'lists' }, from: 0 });
+    expect(s.named('request').map((r) => r.body.n)).toEqual([search, key, next]);
+  });
+
+  it('frees the page slot when the page request is answered with an ack', async () => {
+    const s = await taken();
+    const search = s.phone.request(s.socket(), { k: 'search', query: 'news', from: 0 });
+    s.service.answer({ k: 'ack', re: search, why: 'locked' });
+    const next = s.phone.request(s.socket(), { k: 'search', query: 'film', from: 0 });
+    expect(s.named('request').map((r) => r.body.n)).toEqual([search, next]);
+  });
+
+  it(`answers \`busy\` past ${RELAY_PENDING_MAX} unanswered requests`, async () => {
+    const s = await taken();
+    for (let i = 0; i < RELAY_PENDING_MAX; i++) s.phone.request(s.socket(), { k: 'key', key: 'OK' });
+    const over = s.phone.request(s.socket(), { k: 'key', key: 'OK' });
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: over, why: 'busy' }]);
+    expect(s.named('request')).toHaveLength(RELAY_PENDING_MAX);
+    s.service.answer({ k: 'ack', re: 2 });
+    const one = s.phone.request(s.socket(), { k: 'key', key: 'OK' });
+    expect(s.named('request').map((r) => r.body.n).pop()).toBe(one);
+  });
+
+  it('drops a request whose number is still unanswered, and takes it again once answered', async () => {
+    const s = await taken();
+    s.phone.send(s.socket(), { k: 'key', n: 9, key: 'OK' });
+    s.phone.send(s.socket(), { k: 'key', n: 9, key: 'BACK' });
+    expect(s.named('request')).toHaveLength(1);
+    s.service.answer({ k: 'ack', re: 9 });
+    s.phone.send(s.socket(), { k: 'key', n: 9, key: 'BACK' });
+    expect(s.named('request').map((r) => r.body)).toEqual([
+      { k: 'key', n: 9, key: 'OK' },
+      { k: 'key', n: 9, key: 'BACK' },
+    ]);
+  });
+
+  it('a bye leaves the session: its unanswered requests get nothing', async () => {
+    const s = await taken();
+    const n = s.phone.request(s.socket(), { k: 'key', key: 'OK' });
+    s.phone.send(s.socket(), { k: 'bye' });
+    expect(s.named('left')).toEqual([{ session: 1 }]);
+    expect(s.service.answer({ k: 'ack', re: n })).toBe(false);
+    expect(s.service.field({ input: 'text', value: '', max: 10 })).toBe(false);
+  });
+
+  it('sends the focused field only on a taken session', async () => {
+    const s = await seated(true);
+    expect(s.service.field({ input: 'text', value: 'a', max: 10 })).toBe(false);
+    const phone = new Phone(s.keys.publicKey);
+    phone.join(s.socket());
+    phone.hello(s.socket());
+    expect(s.service.field({ input: 'text', value: 'a', max: 10 })).toBe(false);
+    s.service.take(1);
+    expect(s.service.field({ input: 'url', value: 'http://', max: 2048 })).toBe(true);
+    expect(phone.read(s.socket()).pop()).toEqual({ k: 'field', input: 'url', value: 'http://', max: 2048 });
+  });
+});
+
+describe('pages', () => {
+  it('sends a page whose rows fit as it is', async () => {
+    const s = await taken();
+    const n = s.phone.request(s.socket(), { k: 'lineup', of: { t: 'group', src: 's1', name: 'News' }, from: 40 });
+    const rows = Array.from({ length: 20 }, (_, i) => itemRow(i));
+    s.service.answer({ k: 'lineup', re: n, total: 500, from: 40, rows });
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'lineup', re: n, total: 500, from: 40, rows }]);
+  });
+
+  it(`cuts a page to ${RELAY_PAGE_ROWS_MAX} rows`, async () => {
+    const s = await taken();
+    const n = s.phone.request(s.socket(), { k: 'search', query: 'a', from: 0 });
+    const rows = Array.from({ length: 250 }, (_, i) => itemRow(i));
+    s.service.answer({ k: 'results', re: n, total: 250, from: 0, rows });
+    const [page] = s.phone.read(s.socket());
+    expect(page).toEqual({ k: 'results', re: n, total: 250, from: 0, rows: rows.slice(0, RELAY_PAGE_ROWS_MAX) });
+  });
+
+  it('cuts a page of long names to what fits one body, keeping its total and from', async () => {
+    const s = await taken();
+    const n = s.phone.request(s.socket(), { k: 'lineup', of: { t: 'list', id: 'fav' }, from: 0 });
+    // 256 characters of three UTF-8 bytes each: about 800 bytes a row.
+    const rows = Array.from({ length: 200 }, (_, i) => itemRow(i, 'ق'.repeat(256)));
+    s.service.answer({ k: 'lineup', re: n, total: 1000, from: 0, rows });
+    const frame = s.socket().sent[s.socket().sent.length - 1]!;
+    expect(frame.length).toBeLessThanOrEqual(RELAY_FRAME_MAX_BYTES);
+    const [page] = s.phone.read(s.socket());
+    if (page?.k !== 'lineup') throw new Error('not a page');
+    expect(page.total).toBe(1000);
+    expect(page.from).toBe(0);
+    expect(page.rows.length).toBeGreaterThan(50);
+    expect(page.rows.length).toBeLessThan(200);
+    expect(page.rows).toEqual(rows.slice(0, page.rows.length));
+    const bytes = new TextEncoder().encode(JSON.stringify(page)).length;
+    expect(bytes).toBeLessThanOrEqual(RELAY_BODY_MAX_BYTES);
+    // One more row would not have fitted.
+    const more = { ...page, rows: rows.slice(0, page.rows.length + 1) };
+    expect(new TextEncoder().encode(JSON.stringify(more)).length).toBeGreaterThan(RELAY_BODY_MAX_BYTES);
+  });
+});
+
+describe('pages, by bytes', () => {
+  it("cuts by the body's own head too: as many rows as fit with it, never one more", async () => {
+    const s = await taken();
+    const n = s.phone.request(s.socket(), { k: 'lineup', of: { t: 'sources' }, from: 0 });
+    const head = new TextEncoder().encode(JSON.stringify({ k: 'lineup', re: n, total: 9999, from: 0, rows: [] })).length;
+    const bytes = (row: RelayRow): number => new TextEncoder().encode(JSON.stringify(row)).length;
+    // A name length whose rows fit one fewer with the head than without it.
+    let rows: RelayRow[] = [];
+    for (let length = 120; length <= 256 && rows.length === 0; length++) {
+      const row = itemRow(0, 'ق'.repeat(length));
+      const r = bytes(row);
+      const withHead = Math.floor((RELAY_BODY_MAX_BYTES - head + 1) / (r + 1));
+      const without = Math.floor((RELAY_BODY_MAX_BYTES + 1) / (r + 1));
+      if (withHead < without && without < RELAY_PAGE_ROWS_MAX) rows = Array.from({ length: RELAY_PAGE_ROWS_MAX }, () => row);
+    }
+    expect(rows.length).toBe(RELAY_PAGE_ROWS_MAX);
+    const r = bytes(rows[0]!);
+    s.service.answer({ k: 'lineup', re: n, total: 9999, from: 0, rows });
+    const [page] = s.phone.read(s.socket());
+    if (page?.k !== 'lineup') throw new Error('not a page');
+    expect(page.rows).toHaveLength(Math.floor((RELAY_BODY_MAX_BYTES - head + 1) / (r + 1)));
+  });
+});
+
+describe('pacing', () => {
+  it(`sends a burst of ${RELAY_PACE_FRAMES.capacity} frames, then ${RELAY_PACE_FRAMES.perSecond} a second, in order`, async () => {
+    const s = await taken();
+    // The accept and the hello's ack took two.
+    expect(s.socket().sent).toHaveLength(2);
+    for (let i = 0; i < 100; i++) s.service.field({ input: 'text', value: String(i), max: 10 });
+    expect(s.socket().sent).toHaveLength(80);
+    s.timers.advance(Math.ceil(1000 / 18) - 1);
+    expect(s.socket().sent).toHaveLength(80);
+    s.timers.advance(1);
+    expect(s.socket().sent).toHaveLength(81);
+    s.timers.advance(1000);
+    // About 18 more in that second (each wait rounds up to a whole millisecond).
+    expect(s.socket().sent.length - 81).toBeGreaterThanOrEqual(17);
+    expect(s.socket().sent.length - 81).toBeLessThanOrEqual(18);
+    s.timers.advance(1000);
+    const values = s.phone.read(s.socket()).map((b) => (b.k === 'field' ? Number(b.value) : -1));
+    expect(values).toEqual(Array.from({ length: 100 }, (_, i) => i));
+  });
+
+  it('refills an idle link only up to its burst', async () => {
+    const s = await taken();
+    s.timers.advance(60000);
+    for (let i = 0; i < 100; i++) s.service.field({ input: 'text', value: String(i), max: 10 });
+    expect(s.socket().sent).toHaveLength(2 + RELAY_PACE_FRAMES.capacity);
+  });
+
+  it('paces bytes too: a burst of about 800 KiB, then about 230 KiB a second', async () => {
+    const s = await taken();
+    // Pages of about 64 KB: the byte bucket holds about 12 of them, the frame bucket 78 more frames.
+    const rows = Array.from({ length: 200 }, (_, i) => itemRow(i, '€'.repeat(100)));
+    for (let i = 0; i < 20; i++) {
+      const n = s.phone.request(s.socket(), { k: 'lineup', of: { t: 'sources' }, from: 0 });
+      expect(s.service.answer({ k: 'lineup', re: n, total: 200, from: 0, rows })).toBe(true);
+    }
+    const frameBytes = s.socket().sent[2]!.length;
+    expect(frameBytes).toBeGreaterThan(60000);
+    expect(s.socket().sent.length).toBeLessThan(20);
+    const sentBytes = (): number => s.socket().sent.reduce((sum, f) => sum + f.length, 0);
+    expect(sentBytes()).toBeLessThanOrEqual(RELAY_PACE_BYTES.capacity);
+    expect(sentBytes()).toBeGreaterThan(RELAY_PACE_BYTES.capacity - frameBytes);
+    const before = sentBytes();
+    s.timers.advance(1000);
+    const second = sentBytes() - before;
+    expect(second).toBeLessThanOrEqual(RELAY_PACE_BYTES.perSecond + frameBytes);
+    expect(second).toBeGreaterThan(RELAY_PACE_BYTES.perSecond - frameBytes);
+  });
+
+  it('starts a new socket with full buckets and drops what was waiting', async () => {
+    const s = await taken();
+    for (let i = 0; i < 100; i++) s.service.field({ input: 'text', value: String(i), max: 10 });
+    const old = s.socket();
+    old.drop(1006);
+    s.timers.advance(RELAY_RETRY_MS[0]!);
+    const fresh = s.socket();
+    expect(fresh).not.toBe(old);
+    fresh.open();
+    expect(fresh.sent).toEqual([]);
+    for (let i = 0; i < 80; i++) s.service.field({ input: 'text', value: String(i), max: 10 });
+    expect(fresh.sent).toHaveLength(80);
+    expect(old.sent).toHaveLength(80);
+  });
+});
+
+describe('reconnecting', () => {
+  it('retries the same room and seat key after 1, 2, 4, 8, 16, then 30 s, and from 1 s again after a notice', async () => {
+    const s = await seated();
+    const url = s.socket().url;
+    const waits: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      s.socket().drop(1006);
+      waits.push(s.timers.waits()[0]!);
+      const count = s.sockets.length;
+      s.timers.advance(waits[i]! - 1);
+      expect(s.sockets).toHaveLength(count);
+      s.timers.advance(1);
+      expect(s.sockets).toHaveLength(count + 1);
+      expect(s.socket().url).toBe(url);
+      s.socket().open();
+    }
+    expect(waits).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);
+    s.socket().notice(false);
+    s.socket().drop(1001);
+    expect(s.timers.waits()).toEqual([1000]);
+  });
+
+  it('tells main the link went down once, and up again with the next notice', async () => {
+    const s = await seated(true);
+    s.socket().drop(1006);
+    s.timers.advance(1000);
+    s.socket().drop(1006);
+    expect(s.named('link')).toEqual([
+      { connected: true, peer: true },
+      { connected: false, peer: false },
+    ]);
+    s.timers.advance(2000);
+    s.socket().open();
+    s.socket().notice(true);
+    expect(s.named('link').pop()).toEqual({ connected: true, peer: true });
+  });
+
+  it(`waits ${RELAY_TOO_MANY_RETRY_MS / 1000} s after too many connections (4429), and retries a 4008`, async () => {
+    const s = await seated();
+    s.socket().drop(RELAY_CLOSE.tooMany);
+    expect(s.timers.waits()).toEqual([RELAY_TOO_MANY_RETRY_MS]);
+    s.timers.advance(RELAY_TOO_MANY_RETRY_MS);
+    s.socket().open();
+    s.socket().drop(RELAY_CLOSE.tooFast);
+    expect(s.sockets).toHaveLength(2);
+    expect(s.timers.waits()).toEqual([2000]);
+  });
+
+  it(`drops a socket that has not opened within ${RELAY_CONNECT_TIMEOUT_MS / 1000} s, without waiting for its close`, async () => {
+    const s = setup();
+    await s.service.open(BASE, 'en');
+    const first = s.socket();
+    s.timers.advance(RELAY_CONNECT_TIMEOUT_MS - 1);
+    expect(first.closes).toEqual([]);
+    s.timers.advance(1);
+    expect(first.closes).toEqual([1000]);
+    expect(first.detached).toBe(true);
+    s.timers.advance(1000);
+    expect(s.sockets).toHaveLength(2);
+    // An opened socket isn't dropped.
+    s.socket().open();
+    s.timers.advance(RELAY_CONNECT_TIMEOUT_MS * 2);
+    expect(s.sockets).toHaveLength(2);
+    expect(s.socket().closes).toEqual([]);
+  });
+
+  it('keeps the session across its own reconnect: the counters go on', async () => {
+    const s = await taken();
+    const old = s.socket();
+    old.drop(1006);
+    expect(old.detached).toBe(true);
+    s.timers.advance(1000);
+    const fresh = s.socket();
+    fresh.open();
+    fresh.notice(true);
+    const n = s.phone.request(fresh, { k: 'key', key: 'DOWN' });
+    expect(s.named('request').pop()).toEqual({ session: 1, body: { k: 'key', n, key: 'DOWN' } });
+    s.service.answer({ k: 'ack', re: n });
+    expect(s.phone.read(fresh)).toEqual([{ k: 'ack', re: n }]);
+    expect(s.named('left')).toEqual([]);
+  });
+
+  it('drops what main sends while the link is down', async () => {
+    const s = await taken();
+    const n = s.phone.request(s.socket(), { k: 'key', key: 'OK' });
+    s.socket().drop(1006);
+    expect(s.service.answer({ k: 'ack', re: n })).toBe(true);
+    expect(s.service.field({ input: 'none', value: '', max: 0 })).toBe(true);
+    s.timers.advance(1000);
+    // A new socket not open yet takes nothing either: nothing stale goes out with the next send.
+    expect(s.service.field({ input: 'none', value: 'stale', max: 0 })).toBe(true);
+    s.socket().open();
+    expect(s.socket().sent).toEqual([]);
+    s.service.field({ input: 'text', value: 'fresh', max: 10 });
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'field', input: 'text', value: 'fresh', max: 10 }]);
+  });
+
+  it.each([
+    [RELAY_CLOSE.ended, 'time'],
+    [RELAY_CLOSE.noRoom, 'gone'],
+    [RELAY_CLOSE.replaced, 'taken'],
+    [RELAY_CLOSE.seatTaken, 'taken'],
+    [RELAY_CLOSE.badRequest, 'refused'],
+    [RELAY_CLOSE.unsupported, 'refused'],
+    [RELAY_CLOSE.tooBig, 'refused'],
+  ] as const)('ends the room on %i (%s): the session left, then ended, and no retry', async (code, why) => {
+    const s = await taken();
+    const n = s.phone.request(s.socket(), { k: 'key', key: 'OK' });
+    s.socket().drop(code);
+    expect(s.events.slice(-3)).toEqual([
+      { name: 'link', value: { connected: false, peer: false } },
+      { name: 'left', value: { session: 1 } },
+      { name: 'ended', value: { why } },
+    ]);
+    s.timers.advance(RELAY_TOO_MANY_RETRY_MS * 2);
+    expect(s.sockets).toHaveLength(1);
+    expect(s.service.answer({ k: 'ack', re: n })).toBe(false);
+    expect(s.service.take(1)).toBe(false);
+  });
+
+  it('ends a room before any phone with no `left`', async () => {
+    const s = await seated();
+    s.socket().drop(RELAY_CLOSE.ended);
+    expect(s.events.slice(1)).toEqual([
+      { name: 'link', value: { connected: false, peer: false } },
+      { name: 'ended', value: { why: 'time' } },
+    ]);
+  });
+
+  it("ends a room whose phone hasn't sent its hello with no `left`", async () => {
+    const s = await seated(true);
+    new Phone(s.keys.publicKey).join(s.socket());
+    s.socket().drop(RELAY_CLOSE.ended);
+    expect(s.named('left')).toEqual([]);
+    expect(s.named('ended')).toEqual([{ why: 'time' }]);
+  });
+
+  it('ends a room whose socket never opened on a refusal code', async () => {
+    const s = setup();
+    await s.service.open(BASE, 'en');
+    s.socket().drop(RELAY_CLOSE.noRoom);
+    expect(s.events).toEqual([{ name: 'ended', value: { why: 'gone' } }]);
+    s.timers.advance(RELAY_CONNECT_TIMEOUT_MS * 2);
+    expect(s.sockets).toHaveLength(1);
+  });
+});
+
+describe('closing', () => {
+  it('sends a sealed bye on a taken session, closes the socket with 1000 and says nothing more', async () => {
+    const s = await taken();
+    const n = s.phone.request(s.socket(), { k: 'key', key: 'OK' });
+    const count = s.events.length;
+    s.service.close();
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'bye' }]);
+    expect(s.socket().closes).toEqual([1000]);
+    expect(s.socket().detached).toBe(true);
+    expect(s.events).toHaveLength(count);
+    expect(s.service.answer({ k: 'ack', re: n })).toBe(false);
+    s.timers.advance(RELAY_TOO_MANY_RETRY_MS);
+    expect(s.sockets).toHaveLength(1);
+    s.service.close();
+  });
+
+  it('sends no bye before take, and closes a room still retrying', async () => {
+    const s = await seated(true);
+    const phone = new Phone(s.keys.publicKey);
+    phone.join(s.socket());
+    phone.hello(s.socket());
+    s.service.close();
+    expect(phone.read(s.socket())).toEqual([]);
+    const t = await seated();
+    t.socket().drop(1006);
+    t.service.close();
+    t.timers.advance(RELAY_RETRY_MS[0]! * 10);
+    expect(t.sockets).toHaveLength(1);
+  });
+
+  it('opens a new room after a close', async () => {
+    const s = await taken();
+    s.service.close();
+    expect((await s.service.open(BASE, 'ar')).ok).toBe(true);
+    s.socket().open();
+    const phone = new Phone(s.keys.publicKey);
+    expect(phone.join(s.socket())).toEqual({ k: 'hello', v: 1, lang: 'ar' });
+  });
+});
+
+describe('relayHandlers over RPC', () => {
+  it('answers in plain objects and pushes its events as the worker would', async () => {
+    const channel = new MessageChannel();
+    const timers = new FakeTimers();
+    const sockets: FakeSocket[] = [];
+    const keys = newBoxKeyPair();
+    const fake = fakeTransport(() => ({ status: 201, body: JSON.stringify({ room: ROOM, exp: EXP }) }));
+    // eslint-disable-next-line prefer-const
+    let server: ReturnType<typeof serveRpc>;
+    const handlers = relayHandlers({
+      transport: fake,
+      timers,
+      socket: (url) => {
+        const socket = new FakeSocket(url);
+        sockets.push(socket);
+        return socket;
+      },
+      emit: (name, value) => server.emit(name, value),
+      keyPair: () => keys,
+    });
+    server = serveRpc(channel.port1, handlers);
+    const client = new RpcClient<typeof handlers, RelayEvents & Record<string, unknown>>(channel.port2);
+    const seen: unknown[] = [];
+    client.on('hello', (value) => seen.push(value));
+    const opened = await client.call('open', { base: BASE, lang: 'en' });
+    expect(opened).toEqual({ ok: true, room: ROOM, exp: EXP, key: toBase64Url(keys.publicKey) });
+    const socket = sockets[0]!;
+    socket.open();
+    socket.notice(true);
+    const phone = new Phone(fromBase64Url((opened as { key: string }).key)!);
+    phone.join(socket);
+    phone.hello(socket);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(seen).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'ar' }]);
+    expect(await client.call('take', { session: 1 })).toBe(true);
+    expect(await client.call('field', { input: 'text', value: 'x', max: 5 })).toBe(true);
+    expect(await client.call('answer', { body: { k: 'ack', re: 77 } })).toBe(false);
+    expect(await client.call('refuse', { session: 1 })).toBe(false);
+    await client.call('close');
+    expect(socket.closes).toEqual([1000]);
+    client.close();
+    server.close();
+    channel.port1.close();
+    channel.port2.close();
+  });
+});

@@ -82,6 +82,11 @@ describe('the changes job', () => {
     expect(jobs(['packages/protocol/src/relay.ts'])).toMatchObject({ relay: true, web: true });
     expect(jobs(['packages/crypto/src/hash.ts']).relay).toBe(true);
     for (const p of ['core', 'data', 'ui', 'player']) expect(jobs([`packages/${p}/src/x.ts`]).relay, p).toBe(false);
+    // The TV's client (step 77c1) and its test against the relay.
+    expect(jobs(['packages/data/src/relay-service.ts']).relay).toBe(true);
+    expect(jobs(['packages/data/src/relay-service.test.ts']).relay).toBe(true);
+    expect(jobs(['test/relay-client.relay.test.ts'])).toMatchObject({ code: true, relay: true });
+    expect(jobs(['packages/data/src/pair-service.ts', 'test/relay-bodies.test.ts']).relay).toBe(false);
     expect(jobs(['apps/web/src/app/page.tsx', 'apps/tv/src/main.tsx']).relay).toBe(false);
     expect(jobs(['docs/runbooks/relay.md']).relay).toBe(false);
   });
