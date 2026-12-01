@@ -14,6 +14,11 @@
  * - Every route is rate-limited per caller address, through `rateKey` (never the address).
  * - The TV's routes (`createPair`, `pollPair`, `pairStatus`, `pairFileUrl`) answer any origin;
  *   the phone's are same-origin only.
+ * - A link's sender (RELAY step 73b2b1): a TV already on a Lablo code sends the code to a new TV's
+ *   link session through `/v1/link/:code…`, the phone's three handlers (`pairTvKey`,
+ *   `postPairPayload`, `pairProgress`) with `link` set: they see a link's row only (another
+ *   purpose's answers 404, as an unknown code, so a TV page can't read or fill an add's or a
+ *   check's session) and answer any origin, every answer. The rate limits are the phone's.
  * - A session has a purpose (RELAY step 38c4): an add, the PIN's login check (`purpose:
  *   'check'`), or (step 73b2a) a link to a Lablo code (`'link'`: the payload is the code sealed to
  *   the TV's key), kept in the row; the typed code's key answer gives it to the phone page, and it
@@ -134,10 +139,16 @@ async function limited(deps: PairDeps, request: Request, which: keyof typeof PAI
   return decision.ok ? null : apiError(429, 'rate_limited', { ...headers, 'retry-after': retryAfterSeconds(decision) });
 }
 
-/** The row of a well-formed code, or null. */
-async function codeRow(deps: PairDeps, code: string): Promise<PairSession | null> {
+/** A code route's answers: a link's (step 73b2b1) carry the TV's CORS, the phone's none. */
+function codeHeaders(link: boolean): Readonly<Record<string, string>> | undefined {
+  return link ? TV_CORS : undefined;
+}
+
+/** The row of a well-formed code, or null; on a link's route (step 73b2b1), a link's row only. */
+async function codeRow(deps: PairDeps, code: string, link: boolean): Promise<PairSession | null> {
   if (!pairCode.safeParse(code).success) return null;
-  return deps.db.pairSession.findUnique({ where: { codeHash: codeHash(code) } });
+  const row = await deps.db.pairSession.findUnique({ where: { codeHash: codeHash(code) } });
+  return row !== null && link && purposeOf(row) !== 'link' ? null : row;
 }
 
 /** A row's purpose: `check` (step 38c4) or `link` (step 73b2a) as kept, else an add. */
@@ -150,10 +161,14 @@ function sent(row: PairSession): boolean {
   return row.payload !== null || row.deliveredAt !== null;
 }
 
-/** Why a code's write found no row to change: 404 for no code (or one past its time), else 409. */
-async function codeRefusal(deps: PairDeps, code: string, now: number): Promise<Response> {
-  const row = await codeRow(deps, code);
-  return row === null || (!sent(row) && row.expiresAt.getTime() <= now) ? apiError(404, 'not_found') : apiError(409, 'conflict');
+/**
+ * Why a code's write found no row to change: 404 for no code (or one past its time, or on a link's
+ * route another purpose's), else 409.
+ */
+async function codeRefusal(deps: PairDeps, code: string, now: number, link = false): Promise<Response> {
+  const row = await codeRow(deps, code, link);
+  const headers = codeHeaders(link);
+  return row === null || (!sent(row) && row.expiresAt.getTime() <= now) ? apiError(404, 'not_found', headers) : apiError(409, 'conflict', headers);
 }
 
 /** Deletes the rows made `PAIR_ROW_TTL_MS` or more ago, and their blobs. How many went. */
@@ -202,33 +217,43 @@ export async function createPair(deps: PairDeps, request: Request): Promise<Resp
   }
 }
 
-/** `GET /v1/pair/:code`: the TV's key for a typed code, and the session's purpose, while the code works. */
-export async function pairTvKey(deps: PairDeps, request: Request, code: string): Promise<Response> {
-  const refused = await limited(deps, request, 'code');
+/**
+ * `GET /v1/pair/:code`: the TV's key for a typed code, and the session's purpose, while the code
+ * works. With `link`, `GET /v1/link/:code` (step 73b2b1): a link's session only, to any origin.
+ */
+export async function pairTvKey(deps: PairDeps, request: Request, code: string, link = false): Promise<Response> {
+  const headers = codeHeaders(link);
+  const refused = await limited(deps, request, 'code', headers);
   if (refused !== null) return refused;
-  const row = await codeRow(deps, code);
-  if (row === null || row.expiresAt.getTime() <= deps.now()) return apiError(404, 'not_found');
+  const row = await codeRow(deps, code, link);
+  if (row === null || row.expiresAt.getTime() <= deps.now()) return apiError(404, 'not_found', headers);
   const answer: PairTvKeyResponse = { tvPk: row.tvPk, exp: row.expiresAt.getTime(), purpose: purposeOf(row) };
-  return json(answer);
+  return json(answer, 200, headers);
 }
 
-/** `POST /v1/pair/:code/payload`: the sealed payload, once, while the code works. */
-export async function postPairPayload(deps: PairDeps, request: Request, code: string): Promise<Response> {
-  const refused = await limited(deps, request, 'code');
+/**
+ * `POST /v1/pair/:code/payload`: the sealed payload, once, while the code works. With `link`,
+ * `POST /v1/link/:code/payload` (step 73b2b1): it fills a link's row only, to any origin.
+ */
+export async function postPairPayload(deps: PairDeps, request: Request, code: string, link = false): Promise<Response> {
+  const headers = codeHeaders(link);
+  const refused = await limited(deps, request, 'code', headers);
   if (refused !== null) return refused;
-  if (!pairCode.safeParse(code).success) return apiError(404, 'not_found');
-  const body = await readBody(request, PAIR_BODY_MAX_BYTES, sealedPayloadSchema);
+  if (!pairCode.safeParse(code).success) return apiError(404, 'not_found', headers);
+  const body = await readBody(request, PAIR_BODY_MAX_BYTES, sealedPayloadSchema, headers);
   if (!body.ok) return body.response;
   const now = deps.now();
   // Only what the schema read: the phone's key, the nonce and the ciphertext.
   const sealed: SealedPayloadWire = { phonePk: body.value.phonePk, nonce: body.value.nonce, ct: body.value.ct };
+  // A link's route fills a link's row only (the parameter is true on the phone's route).
   const stored = await deps.db.$queryRaw<{ id: string }[]>`
     UPDATE "PairSession" SET "payload" = ${JSON.stringify(sealed)}::jsonb
     WHERE "codeHash" = ${codeHash(code)} AND "expiresAt" > ${new Date(now)} AND "payload" IS NULL AND "deliveredAt" IS NULL
+      AND (${!link}::boolean OR "purpose" = 'link')
     RETURNING "id"`;
-  if (stored.length !== 1) return codeRefusal(deps, code, now);
+  if (stored.length !== 1) return codeRefusal(deps, code, now, link);
   const answer: PairProgressResponse = { state: 'sent' };
-  return json(answer);
+  return json(answer, 200, headers);
 }
 
 /**
@@ -256,19 +281,23 @@ export async function pairUploadUrl(deps: PairDeps, request: Request, code: stri
   return json(answer);
 }
 
-/** `GET /v1/pair/:code/status`: how far the phone's payload got. */
-export async function pairProgress(deps: PairDeps, request: Request, code: string): Promise<Response> {
-  const refused = await limited(deps, request, 'phone');
+/**
+ * `GET /v1/pair/:code/status`: how far the phone's payload got. With `link`, `GET
+ * /v1/link/:code/status` (step 73b2b1): a link's session only, to any origin.
+ */
+export async function pairProgress(deps: PairDeps, request: Request, code: string, link = false): Promise<Response> {
+  const headers = codeHeaders(link);
+  const refused = await limited(deps, request, 'phone', headers);
   if (refused !== null) return refused;
-  const row = await codeRow(deps, code);
-  if (row === null) return apiError(404, 'not_found');
+  const row = await codeRow(deps, code, link);
+  if (row === null) return apiError(404, 'not_found', headers);
   let answer: PairProgressResponse;
   if (row.status !== null) answer = { state: 'done', status: row.status as PairStatus };
   else if (row.deliveredAt !== null) answer = { state: 'received' };
   else if (row.payload !== null) answer = { state: 'sent' };
   else if (row.expiresAt.getTime() > deps.now()) answer = { state: 'open', exp: row.expiresAt.getTime() };
-  else return apiError(404, 'not_found');
-  return json(answer);
+  else return apiError(404, 'not_found', headers);
+  return json(answer, 200, headers);
 }
 
 /** The TV's session, by its id and poll token: the row, or the 404 or 401 answer. */

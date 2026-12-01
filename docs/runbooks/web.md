@@ -381,6 +381,9 @@ work is in `apps/web/src/server/pair.ts`; each route under `src/app/v1/pair/` is
 | `GET /v1/pair/s/:sid` (Bearer poll token) | TV | `waiting` (+`exp`), then `ready` (+`payload`) once |
 | `POST /v1/pair/s/:sid/status` `{status}` (Bearer) | TV | `{state: "done", status}`, once, after the read |
 | `GET /v1/pair/s/:sid/file` (Bearer) | TV | a presigned GET `{url, key, exp}`, after the read |
+| `GET /v1/link/:code` | TV on a Lablo code (step 73b2b1) | `{tvPk, exp, purpose: "link"}`, a link's session only |
+| `POST /v1/link/:code/payload` `{phonePk, nonce, ct}` | TV on a Lablo code | `{state: "sent"}`, once |
+| `GET /v1/link/:code/status` | TV on a Lablo code | as the phone's progress |
 
 - **Errors** are `{error}` with the status: 400 `bad_request`, 401 `unauthorized` (the poll token),
   404 `not_found` (a code unknown, malformed or past its 10 minutes), 409 `conflict` (already sent,
@@ -393,6 +396,8 @@ work is in `apps/web/src/server/pair.ts`; each route under `src/app/v1/pair/` is
 - **Rate limits per address, per 10 minutes:** 20 new codes; 30 code guesses (the key, the upload,
   the payload together); 400 progress reads; 400 TV calls.
 - **CORS:** the TV's routes answer any origin and their `OPTIONS` preflight; the phone's don't.
+  `/v1/link/:code…` (step 73b2b1) are the phone's three for a link's session only (another purpose's
+  is 404), with the TV's CORS on every answer, and share the phone's rate limits.
 - **Environment** (both optional locally; Omar sets production's in step 34):
   - `LABLO_RATE_SECRET`: the secret the rate limiter hashes addresses under, at least 32
     characters. Without it each process makes a random one (fine for one process).

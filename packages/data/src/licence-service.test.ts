@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
-import { backupCodeText, householdKeys, licenceKeys, openSeatLabel, sealSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
+import { backupCodeText, householdKeys, licenceKeys, newBoxKeyPair, openHouseholdLink, openSeatLabel, sealSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
 import { LICENCE_DEV_SEED_LABEL, householdSeatRequestSchema, licenceCheckRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
+import type { SealedPayloadWire } from '@lablo/protocol/pairing';
+import { sealedPayloadSchema } from '@lablo/protocol/pairing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BACKUP_MASTER_KEY, secretCheck } from './backup-master';
 import type { ByteRequest, ByteTransport } from './bytes';
@@ -770,6 +772,169 @@ describe('LicenceService: the seat list and the removal (step 73b1)', () => {
   });
 });
 
+describe('LicenceService: sending the code to a new TV (step 73b2b1)', () => {
+  /** The code the new TV shows on its link screen (8 Crockford characters). */
+  const PAIR = 'ABCD2345';
+  const NEW_TV = newBoxKeyPair();
+  const KEY_ANSWER = { tvPk: toBase64Url(NEW_TV.publicKey), exp: T0 + 600_000, purpose: 'link' };
+  const kept = { code: CODES[0], key: toBase64Url(fakeHouseholdKey(CODES[0]!)) };
+
+  interface Answers {
+    key?: FakeResponse | 'offline';
+    payload?: FakeResponse | 'offline';
+    status?: FakeResponse | 'offline';
+  }
+
+  /** A service whose transport answers each link route from `answers` (by the request's path). */
+  async function ready(answers: Answers = {}, household: unknown = kept) {
+    const holder: { sent: Sent[] } = { sent: [] };
+    const t = setup({
+      respond: () => {
+        const url = holder.sent[holder.sent.length - 1]!.url;
+        if (url.endsWith('/payload')) return answers.payload ?? { body: '{"state":"sent"}' };
+        if (url.endsWith('/status')) return answers.status ?? { body: '{"state":"sent"}' };
+        return answers.key ?? { body: JSON.stringify(KEY_ANSWER) };
+      },
+    });
+    holder.sent = t.sent;
+    if (household !== null) await put(t.factory, LICENCE_HOUSEHOLD_KEY, household);
+    return t;
+  }
+
+  it('sends the kept code sealed to the new TV’s key: the key from `GET /v1/link/:code`, the box to its payload, nothing else in the body', async () => {
+    const t = await ready();
+    expect(await t.service.link({ base: BASE, pairCode: PAIR })).toEqual({ ok: true });
+    expect(t.sent.map((s) => [s.url, s.method, s.headers])).toEqual([
+      [`${BASE}/v1/link/${PAIR}`, 'GET', {}],
+      [`${BASE}/v1/link/${PAIR}/payload`, 'POST', { 'content-type': 'application/json' }],
+    ]);
+    const body = JSON.parse(t.sent[1]!.body!) as SealedPayloadWire;
+    expect(Object.keys(body)).toEqual(['phonePk', 'nonce', 'ct']);
+    expect(sealedPayloadSchema.safeParse(body).success).toBe(true);
+    expect(openHouseholdLink(body, NEW_TV.secretKey)).toBe(CODES[0]);
+    // Only the new TV's key opens it; the code and the household key are in no request.
+    expect(openHouseholdLink(body, newBoxKeyPair().secretKey)).toBeNull();
+    for (const sent of t.sent) for (const secret of [CODES[0]!, kept.key]) expect(sent.url + (sent.body ?? '')).not.toContain(secret);
+    // The code's text is what goes: no scrypt, no licence key chosen, the record untouched.
+    expect([t.keyed, t.randoms]).toEqual([[], []]);
+    expect(await kv(t.factory, LICENCE_MASTER_KEY)).toBeUndefined();
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual(kept);
+  });
+
+  it('sends a restore’s `{code}` as it is (no key derived)', async () => {
+    const t = await ready({}, { code: CODES[1] });
+    expect(await t.service.link({ base: BASE, pairCode: PAIR })).toEqual({ ok: true });
+    expect(openHouseholdLink(JSON.parse(t.sent[1]!.body!) as SealedPayloadWire, NEW_TV.secretKey)).toBe(CODES[1]);
+    expect(t.keyed).toEqual([]);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual({ code: CODES[1] });
+  });
+
+  it('sends nothing without a kept code (`refused`): none, or a record that isn’t one', async () => {
+    for (const household of [null, { code: CODES[0]!.toLowerCase() }, { code: CODES[0], key: 'short' }, 'text']) {
+      const t = await ready({}, household);
+      expect([household, await t.service.link({ base: BASE, pairCode: PAIR })]).toEqual([household, { ok: false, failure: 'refused' }]);
+      expect(t.sent).toEqual([]);
+    }
+  });
+
+  it('says why the key gave no box: `unknown` for 404 or a session that isn’t a link’s, and the others as the seats; no payload sent', async () => {
+    const cases: [FakeResponse | 'offline', string][] = [
+      [{ status: 404 }, 'unknown'],
+      [{ body: JSON.stringify({ ...KEY_ANSWER, purpose: 'add' }) }, 'unknown'],
+      [{ body: JSON.stringify({ ...KEY_ANSWER, purpose: 'check' }) }, 'unknown'],
+      [{ status: 429 }, 'rate'],
+      [{ status: 400 }, 'refused'],
+      [{ status: 500 }, 'status'],
+      ['offline', 'network'],
+      [{ body: JSON.stringify({ ...KEY_ANSWER, tvPk: 'short' }) }, 'status'],
+      [{ body: 'not json' }, 'status'],
+      [{ body: 'x'.repeat(LICENCE_ANSWER_MAX_BYTES + 1) }, 'too-large'],
+    ];
+    for (const [key, failure] of cases) {
+      const t = await ready({ key });
+      expect([JSON.stringify(key).slice(0, 60), await t.service.link({ base: BASE, pairCode: PAIR })]).toEqual([JSON.stringify(key).slice(0, 60), { ok: false, failure }]);
+      expect(t.sent.map((s) => s.url)).toEqual([`${BASE}/v1/link/${PAIR}`]);
+    }
+  });
+
+  it('says why the box wasn’t taken: `unknown` for 404 (the code ended), `used` for 409 (sent before), and the others', async () => {
+    const cases: [FakeResponse | 'offline', string][] = [
+      [{ status: 404 }, 'unknown'],
+      [{ status: 409 }, 'used'],
+      [{ status: 429 }, 'rate'],
+      [{ status: 413 }, 'refused'],
+      [{ status: 503 }, 'status'],
+      ['offline', 'network'],
+      [{ body: 'x'.repeat(LICENCE_ANSWER_MAX_BYTES + 1) }, 'too-large'],
+    ];
+    for (const [payload, failure] of cases) {
+      const t = await ready({ payload });
+      expect([JSON.stringify(payload).slice(0, 60), await t.service.link({ base: BASE, pairCode: PAIR })]).toEqual([JSON.stringify(payload).slice(0, 60), { ok: false, failure }]);
+      expect(t.sent).toHaveLength(2);
+    }
+  });
+
+  it('gives up after the time limit (`timeout`), for the key as for the payload', async () => {
+    for (const which of ['key', 'payload'] as const) {
+      let wake = (): void => undefined;
+      const stall: FakeResponse = { body: which === 'key' ? JSON.stringify(KEY_ANSWER) : '{"state":"sent"}', beforeChunk: () => new Promise<void>((resolve) => (wake = resolve)) };
+      const t = await ready({ [which]: stall });
+      const pending = t.service.link({ base: BASE, pairCode: PAIR });
+      for (let i = 0; i < 50 && t.sent.length < (which === 'key' ? 1 : 2); i++) await settle();
+      await t.time.advance(LICENCE_TIMEOUT_MS);
+      expect([which, await pending]).toEqual([which, { ok: false, failure: 'timeout' }]);
+      wake();
+      await settle();
+      expect(t.cancelled()).toBe(1);
+      expect(t.sent).toHaveLength(which === 'key' ? 1 : 2);
+    }
+  });
+
+  it('follows the new TV (`linkProgress`): open, sent, received, done with its status; 404 is `ended`; a failure says why', async () => {
+    let status: FakeResponse | 'offline' = {};
+    const t = setup({ respond: () => status });
+    const cases: [FakeResponse | 'offline', unknown][] = [
+      [{ body: JSON.stringify({ state: 'open', exp: T0 + 600_000 }) }, { state: 'open' }],
+      [{ body: '{"state":"sent"}' }, { state: 'sent' }],
+      [{ body: '{"state":"received"}' }, { state: 'received' }],
+      [{ body: '{"state":"done","status":"joined"}' }, { state: 'done', status: 'joined' }],
+      [{ body: '{"state":"done","status":"full"}' }, { state: 'done', status: 'full' }],
+      [{ status: 404 }, { state: 'ended' }],
+      [{ status: 429 }, { state: 'failed', failure: 'rate' }],
+      [{ status: 500 }, { state: 'failed', failure: 'status' }],
+      ['offline', { state: 'failed', failure: 'network' }],
+      [{ body: '{"state":"done","status":"bogus"}' }, { state: 'failed', failure: 'status' }],
+      [{ body: '{"state":"later"}' }, { state: 'failed', failure: 'status' }],
+      [{ body: 'x'.repeat(LICENCE_ANSWER_MAX_BYTES + 1) }, { state: 'failed', failure: 'too-large' }],
+    ];
+    for (const [answer, progress] of cases) {
+      status = answer;
+      expect([JSON.stringify(answer).slice(0, 60), await t.service.linkProgress({ base: BASE, pairCode: PAIR })]).toEqual([JSON.stringify(answer).slice(0, 60), progress]);
+    }
+    expect(t.sent.every((s) => s.url === `${BASE}/v1/link/${PAIR}/status` && s.method === 'GET' && s.body === undefined)).toBe(true);
+    expect(t.sent).toHaveLength(cases.length);
+  });
+
+  it('refuses a request that isn’t one before anything is sent: the base, a pairing code that isn’t 8 Crockford characters', async () => {
+    const t = await ready();
+    const bad = [
+      { base: 'ftp://x', pairCode: PAIR },
+      { base: `${BASE}/v1`, pairCode: PAIR },
+      { base: BASE, pairCode: PAIR.toLowerCase() },
+      { base: BASE, pairCode: PAIR.slice(1) },
+      { base: BASE, pairCode: `${PAIR}0` },
+      { base: BASE, pairCode: 'ABCD234I' },
+      { base: BASE, pairCode: 'ABCD-234' },
+      { base: BASE, pairCode: 12345678 as unknown as string },
+    ];
+    for (const request of bad) {
+      await expect(t.service.link(request), JSON.stringify(request)).rejects.toThrow(TypeError);
+      await expect(t.service.linkProgress(request), JSON.stringify(request)).rejects.toThrow(TypeError);
+    }
+    expect(t.sent).toEqual([]);
+  });
+});
+
 describe('licenceHandlers', () => {
   it('serves `run` over RPC: the cached state as an event, then the check’s answer', async () => {
     const factory = freshFactory();
@@ -804,7 +969,16 @@ describe('licenceHandlers', () => {
     await put(factory, LICENCE_HOUSEHOLD_KEY, { code: CODES[0], key: toBase64Url(fakeHouseholdKey(CODES[0]!)) });
     expect(await client.call('seats', { base: BASE })).toEqual({ ok: false, failure: 'status' });
     expect(await client.call('remove', { base: BASE, seat: toBase64Url(new Uint8Array(16)) })).toEqual({ ok: false, failure: 'status' });
-    expect(transport.requests.map((r) => r.url)).toEqual([BASE + '/v1/licence/check', BASE + '/v1/licence/seats', BASE + '/v1/licence/seat/remove']);
+    // `link` and `linkProgress` (step 73b2b1): the answer here is no key and no progress (`status`).
+    expect(await client.call('link', { base: BASE, pairCode: 'ABCD2345' })).toEqual({ ok: false, failure: 'status' });
+    expect(await client.call('linkProgress', { base: BASE, pairCode: 'ABCD2345' })).toEqual({ state: 'failed', failure: 'status' });
+    expect(transport.requests.map((r) => r.url)).toEqual([
+      BASE + '/v1/licence/check',
+      BASE + '/v1/licence/seats',
+      BASE + '/v1/licence/seat/remove',
+      BASE + '/v1/link/ABCD2345',
+      BASE + '/v1/link/ABCD2345/status',
+    ]);
     client.close();
   });
 });

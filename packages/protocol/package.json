@@ -14,7 +14,8 @@
     "./scrub": "./src/scrub.ts",
     "./telemetry-buckets": "./src/telemetry-buckets.ts",
     "./rules": "./src/rules.ts",
-    "./licence": "./src/licence.ts"
+    "./licence": "./src/licence.ts",
+    "./pairing": "./src/pairing.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

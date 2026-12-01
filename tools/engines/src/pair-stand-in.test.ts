@@ -86,6 +86,96 @@ describe('the stand-in’s purpose (step 38c4)', () => {
   });
 });
 
+describe('the stand-in’s link sender (step 73b2b1)', () => {
+  const NOT_FOUND = { status: 404, json: { error: 'not_found' } };
+
+  it('names the link’s paths, nothing else', () => {
+    expect(['/v1/link/ABCD2345', '/v1/link/ABCD2345/payload', '/v1/link/ABCD2345/status?a=1'].map(standInPath)).toEqual([true, true, true]);
+    expect(['/v1/link', '/v1/links/ABCD2345', '/v1/linker'].map(standInPath)).toEqual([false, false, false]);
+  });
+
+  it('answers a link’s session as the phone’s routes do, every answer with the TV’s CORS', () => {
+    const s = setup();
+    const link = s.tv('link');
+    const key = s.call('GET', `/v1/link/${link.code}`);
+    expect(key).toMatchObject({ status: 200, json: { tvPk: link.session.tvPk, exp: NOW + STAND_IN_CODE_MS, purpose: 'link' } });
+    expect(key.headers).toMatchObject({ 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
+    const progress = () => s.call('GET', `/v1/link/${link.code}/status`);
+    const states: unknown[] = [];
+    const look = () => {
+      const got = progress();
+      expect([got.status, got.headers['access-control-allow-origin']]).toEqual([200, '*']);
+      states.push(got.json);
+    };
+    look();
+    const sent = s.call('POST', `/v1/link/${link.code}/payload`, JSON.stringify({ ...SEALED, extra: 'dropped' }));
+    expect(sent).toMatchObject({ status: 200, json: { state: 'sent' } });
+    expect(sent.headers['access-control-allow-origin']).toBe('*');
+    expect(link.session.posted).toEqual([SEALED]);
+    look();
+    const again = s.call('POST', `/v1/link/${link.code}/payload`, JSON.stringify(SEALED));
+    expect([again.status, again.json, again.headers['access-control-allow-origin']]).toEqual([409, { error: 'conflict' }, '*']);
+    expect(s.call('GET', `/v1/pair/s/${link.sid}`, '', link.pollToken).json).toEqual({ state: 'ready', payload: SEALED });
+    look();
+    s.call('POST', `/v1/pair/s/${link.sid}/status`, '{"status":"joined"}', link.pollToken);
+    look();
+    expect(states).toEqual([{ state: 'open', exp: NOW + STAND_IN_CODE_MS }, { state: 'sent' }, { state: 'received' }, { state: 'done', status: 'joined' }]);
+  });
+
+  it('answers 404 with CORS for an add’s or a check’s session, which the phone’s routes still answer', () => {
+    const s = setup();
+    for (const one of [s.tv(), s.tv('check')]) {
+      for (const [method, path, body] of [
+        ['GET', `/v1/link/${one.code}`, ''],
+        ['POST', `/v1/link/${one.code}/payload`, JSON.stringify(SEALED)],
+        ['GET', `/v1/link/${one.code}/status`, ''],
+      ] as const) {
+        const got = s.call(method, path, body);
+        expect([one.session.purpose, path.slice(-7), got.status, got.json, got.headers['access-control-allow-origin']]).toEqual([one.session.purpose, path.slice(-7), 404, { error: 'not_found' }, '*']);
+      }
+      expect(one.session.payload).toBeNull();
+      expect(s.call('GET', `/v1/pair/${one.code}`).status).toBe(200);
+      expect(s.call('POST', `/v1/pair/${one.code}/payload`, JSON.stringify(SEALED)).status).toBe(200);
+      // Sent by the phone, still 404 to a TV (a 409 would say a session is there).
+      expect(s.call('POST', `/v1/link/${one.code}/payload`, JSON.stringify(SEALED))).toMatchObject(NOT_FOUND);
+      expect(s.call('GET', `/v1/link/${one.code}/status`)).toMatchObject(NOT_FOUND);
+    }
+  });
+
+  it('refuses as the real routes do, with CORS: an unknown or ended code, a body that isn’t a sealed payload, other paths and methods', () => {
+    const s = setup();
+    const link = s.tv('link');
+    const cors = (got: Called) => got.headers['access-control-allow-origin'];
+    for (const code of ['ABCD2345', 'abcd2345', 'ABCD'].filter((c) => c !== link.code)) {
+      for (const got of [s.call('GET', `/v1/link/${code}`), s.call('POST', `/v1/link/${code}/payload`, JSON.stringify(SEALED)), s.call('GET', `/v1/link/${code}/status`)]) {
+        expect([code, got.status, got.json, cors(got)]).toEqual([code, 404, { error: 'not_found' }, '*']);
+      }
+    }
+    for (const body of ['not json', '{}', JSON.stringify({ ...SEALED, phonePk: 'x' })]) {
+      const got = s.call('POST', `/v1/link/${link.code}/payload`, body);
+      expect([body, got.status, got.json, cors(got)]).toEqual([body, 400, { error: 'bad_request' }, '*']);
+    }
+    for (const [method, path] of [
+      ['POST', `/v1/link/${link.code}`],
+      ['GET', `/v1/link/${link.code}/payload`],
+      ['POST', `/v1/link/${link.code}/upload-url`],
+      ['GET', `/v1/link/${link.code}/status/x`],
+    ] as const) {
+      const got = s.call(method, path, '{"size":16}');
+      expect([method, path, got.status, cors(got)]).toEqual([method, path, 404, '*']);
+    }
+    expect(link.session.fileId).toBeNull();
+    const preflight = s.call('OPTIONS', `/v1/link/${link.code}/payload`);
+    expect([preflight.status, preflight.headers['access-control-allow-origin'], preflight.headers['access-control-allow-headers']]).toEqual([204, '*', 'authorization, content-type']);
+    // Ended with nothing sent: 404 with CORS for the key, the payload and the progress.
+    s.advance(STAND_IN_CODE_MS);
+    for (const got of [s.call('GET', `/v1/link/${link.code}`), s.call('POST', `/v1/link/${link.code}/payload`, JSON.stringify(SEALED)), s.call('GET', `/v1/link/${link.code}/status`)]) {
+      expect([got.status, got.json, cors(got)]).toEqual([404, { error: 'not_found' }, '*']);
+    }
+    expect(link.session.posted).toEqual([]);
+  });
+});
+
 describe('the stand-in’s file (step 31d2b2a)', () => {
   it('names its paths: the pairing API’s and the blob’s, nothing else', () => {
     expect(['/v1/pair', '/v1/pair/ABCD2345', '/v1/pair/s/x/file?a=1', '/dev/blob/pair/a/b?m=GET'].map(standInPath)).toEqual([true, true, true, true]);

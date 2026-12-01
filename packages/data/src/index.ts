@@ -294,7 +294,7 @@ export type { BackupStandIn, StandInRequest } from './backup-stand-in';
 export { backupStandIn } from './backup-stand-in';
 
 // The licence (RELAY step 72a, ADR-016 §E): the licence worker's service and its state.
-export type { LicenceEvents, LicenceFailure, LicenceMasterRecord, LicenceRemoveRequest, LicenceResult, LicenceRunRequest, LicenceSeat, LicenceSeatsRequest, LicenceSeatsResult, LicenceServiceOptions, LicenceSource, LicenceTokenSource } from './licence-service';
+export type { LicenceEvents, LicenceFailure, LicenceLinkFailure, LicenceLinkProgress, LicenceLinkRequest, LicenceLinkResult, LicenceMasterRecord, LicenceRemoveRequest, LicenceResult, LicenceRunRequest, LicenceSeat, LicenceSeatsRequest, LicenceSeatsResult, LicenceServiceOptions, LicenceSource, LicenceTokenSource } from './licence-service';
 // The household's record (step 73a): the licence worker keeps it, the backup seals its code.
 export type { HouseholdRecord } from './household-record';
 export { HOUSEHOLD_FIELD, LICENCE_HOUSEHOLD_KEY, isHouseholdCode, readHousehold } from './household-record';

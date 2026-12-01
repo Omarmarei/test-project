@@ -8,9 +8,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
-import { backupCodeText, deriveHouseholdKey, householdKeys, licenceKeys, openSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
+import { backupCodeText, deriveHouseholdKey, householdKeys, licenceKeys, newBoxKeyPair, openHouseholdLink, openSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
 import type { LicenceResult, LicenceRunRequest, RpcPort } from '@lablo/data';
-import { createLicenceClient, getValue, LICENCE_HOUSEHOLD_KEY, LICENCE_MASTER_KEY, openDatabase, STORE } from '@lablo/data';
+import { createLicenceClient, getValue, LICENCE_HOUSEHOLD_KEY, LICENCE_MASTER_KEY, openDatabase, STORE, transact } from '@lablo/data';
 import { LICENCE_DEV_SEED_LABEL, householdSeatRequestSchema, licenceCheckRequestSchema } from '@lablo/protocol/licence';
 import { describe, expect, it } from 'vitest';
 import { freshFactory } from '../packages/data/src/test-support';
@@ -172,5 +172,37 @@ describe('the bundled licence worker', () => {
     const client = createLicenceClient(startWorker(code, tv, devServer(posts, NOW), NOW));
     expect(await client.call('code')).toBe(lablo);
     client.close();
+  }, 120_000);
+
+  it('sends the kept code to a new TV in the bundle (step 73b2b1): the box opens to the code with the new TV’s key', async () => {
+    const code = await workerCode();
+    const tv = freshFactory();
+    const lablo = backupCodeText(new Uint8Array(16).fill(9));
+    const db = await openDatabase(tv);
+    await transact(db, STORE.kv, 'readwrite', (tx) => {
+      tx.objectStore(STORE.kv).put({ code: lablo }, LICENCE_HOUSEHOLD_KEY);
+    });
+    db.close();
+    const newTv = newBoxKeyPair();
+    const asked: Post[] = [];
+    const server = (url: string, init: { method?: string; headers?: Record<string, string>; body?: string; credentials?: string }): Promise<Response> => {
+      expect(init.credentials).toBe('omit');
+      asked.push({ url, method: init.method, headers: init.headers ?? {}, body: init.body ?? '' });
+      if (url.endsWith('/payload')) return Promise.resolve(new Response('{"state":"sent"}', { status: 200 }));
+      if (url.endsWith('/status')) return Promise.resolve(new Response('{"state":"done","status":"joined"}', { status: 200 }));
+      return Promise.resolve(new Response(JSON.stringify({ tvPk: toBase64Url(newTv.publicKey), exp: NOW + 600_000, purpose: 'link' }), { status: 200 }));
+    };
+    const client = createLicenceClient(startWorker(code, tv, server, NOW));
+    expect(await client.call('link', { base: 'http://api.test:8091', pairCode: 'ABCD2345' })).toEqual({ ok: true });
+    expect(await client.call('linkProgress', { base: 'http://api.test:8091', pairCode: 'ABCD2345' })).toEqual({ state: 'done', status: 'joined' });
+    client.close();
+    expect(asked.map((a) => [a.url, a.method])).toEqual([
+      ['http://api.test:8091/v1/link/ABCD2345', 'GET'],
+      ['http://api.test:8091/v1/link/ABCD2345/payload', 'POST'],
+      ['http://api.test:8091/v1/link/ABCD2345/status', 'GET'],
+    ]);
+    const sealed = JSON.parse(asked[1]!.body) as { phonePk: string; nonce: string; ct: string };
+    expect(openHouseholdLink(sealed, newTv.secretKey)).toBe(lablo);
+    expect(asked[1]!.body).not.toContain(lablo);
   }, 120_000);
 });
