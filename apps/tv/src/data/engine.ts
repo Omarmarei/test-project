@@ -146,6 +146,9 @@ import type {
   ExtrasClient,
   GuideScanRequest,
   GuideScanResult,
+  LicenceLinkProgress,
+  LicenceLinkRequest,
+  LicenceLinkResult,
   LicenceRemoveRequest,
   LicenceResult,
   LicenceRunRequest,
@@ -840,6 +843,20 @@ export class DataEngine {
     const start = this.options.startLicenceWorker;
     if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
     return this.withWorker('licence', start, createLicenceClient, (client) => client.call('remove', request));
+  }
+
+  /** Sends the kept Lablo code to a new TV's link code (step 73b2b2: "Add a TV"), in a licence worker of its own. */
+  licenceLink(request: LicenceLinkRequest): Promise<LicenceLinkResult> {
+    const start = this.options.startLicenceWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
+    return this.withWorker('licence', start, createLicenceClient, (client) => client.call('link', request));
+  }
+
+  /** How far the code sent to a new TV got (step 73b2b2), in a licence worker of its own for each read. */
+  licenceLinkProgress(request: LicenceLinkRequest): Promise<LicenceLinkProgress> {
+    const start = this.options.startLicenceWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
+    return this.withWorker('licence', start, createLicenceClient, (client) => client.call('linkProgress', request));
   }
 
   /**

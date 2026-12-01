@@ -57,7 +57,7 @@ describe('the link screen as drawn', () => {
       const words = walk(tree)
         .filter((v) => v.type === 'p')
         .map(textOf);
-      expect(words).toEqual([i18n.t('pair.scan', { qr: 'QR' }), i18n.t('pair.open'), 'api.test/p', i18n.t('pair.enter'), 'K7M2 X9QA', i18n.t('licence.linkPhone'), i18n.t('pair.waiting'), i18n.t('licence.linkPrivate')]);
+      expect(words).toEqual([i18n.t('pair.scan', { qr: 'QR' }), i18n.t('pair.open'), 'api.test/p', i18n.t('pair.enter'), 'K7M2 X9QA', i18n.t('licence.linkPhone'), i18n.t('licence.linkTv'), i18n.t('pair.waiting'), i18n.t('licence.linkPrivate')]);
       expect(walk(tree).filter((v) => v.type === QrCode).map((v) => propsOf(v)['code'])).toEqual([CODE]);
       expect(buttonsOf(tree)).toEqual([
         ['licence-link-type', i18n.t('licence.linkType')],
@@ -65,7 +65,9 @@ describe('the link screen as drawn', () => {
       ]);
     }
     expect(en.t('licence.linkTitle')).toBe('Add this TV to your Lablo code');
-    for (const key of ['licence.have', 'licence.linkTitle', 'licence.linkPhone', 'licence.linkPrivate', 'licence.linkType'] as const) expect(ar.t(key)).toMatch(ARABIC);
+    // Step 73b2b2: a TV already on the code sends it too.
+    expect(en.t('licence.linkTv')).toBe("Or on a TV that's on the code: Settings › Licence › Your TVs › Add a TV.");
+    for (const key of ['licence.have', 'licence.linkTitle', 'licence.linkPhone', 'licence.linkPrivate', 'licence.linkType', 'licence.linkTv'] as const) expect(ar.t(key)).toMatch(ARABIC);
   });
 
   it('says "still trying" and the note over a new code', () => {

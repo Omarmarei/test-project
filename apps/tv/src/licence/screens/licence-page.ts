@@ -58,7 +58,7 @@ export interface LicencePageOptions {
   readonly household?: HouseholdHost;
   /** The text editor for a typed Lablo code (step 73b1; needed with `household`). */
   readonly editor?: Pick<TextEditor, 'open'>;
-  /** The app's hidden and shown (step 73b2a: the link screen's poll stops while hidden). */
+  /** The app's hidden and shown (step 73b2a: the link screen's poll stops while hidden; step 73b2b2: "Add a TV"'s too). */
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
 }
 
@@ -138,7 +138,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
       adding.value = false;
     });
   };
-  const seats = host === undefined ? null : createSeats({ nav, licence, host, editor: options.editor ?? { open: () => false }, joined });
+  const seats = host === undefined ? null : createSeats({ nav, licence, host, editor: options.editor ?? { open: () => false }, joined, lifecycle: options.lifecycle });
   // (`seats` is null exactly when `host` is undefined.)
   const link =
     seats === null || host!.pairing === undefined

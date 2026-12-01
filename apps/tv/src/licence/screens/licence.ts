@@ -4,6 +4,7 @@ import type { Platform, RootBackPolicy } from '@lablo/platform-api';
 import type { EditorBinding, TextEditorOptions } from '@lablo/ui';
 import { bindEditor, createTextEditor } from '@lablo/ui';
 import { LICENCE_LOCK_SCREEN } from '../licence-lock';
+import { LICENCE_ADD_TV_SCREEN } from './add-tv';
 import type { LicencePage, LicencePageOptions } from './licence-page';
 import { LICENCE_CODE_SCREEN } from './household';
 import { LICENCE_SCREEN, createLicenceCheck, createLicencePage } from './licence-page';
@@ -70,7 +71,7 @@ export function openLicence(options: LicenceFileOptions): LicenceFile {
     page,
     lock,
     Screen: LicenceScreens,
-    screens: [LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN],
+    screens: [LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_ADD_TV_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN],
     editor: bindEditor(textEditor),
   };
 }

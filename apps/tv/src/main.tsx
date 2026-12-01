@@ -784,6 +784,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       // Your TVs (step 73b1): the API's base, the household named by the kept code or a typed one.
       seats: (code) => dataEngine().licenceSeats({ base: configRequest.base, code }),
       remove: (seat, code) => dataEngine().licenceRemoveSeat({ base: configRequest.base, seat, code }),
+      // Your TVs › "Add a TV" (step 73b2b2): the kept code sent to a new TV's link code, and how far it got.
+      link: (pairCode) => dataEngine().licenceLink({ base: configRequest.base, pairCode }),
+      linkProgress: (pairCode) => dataEngine().licenceLinkProgress({ base: configRequest.base, pairCode }),
       // The link screen (step 73b2a): a pair worker of its own, its codes on the API's base.
       pairing: () => dataEngine().pairing(),
       base: configRequest.base,

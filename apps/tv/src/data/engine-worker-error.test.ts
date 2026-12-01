@@ -199,6 +199,36 @@ describe('the data engine: checkLicence (RELAY step 72a)', () => {
     await expect(t.engine.licenceCode()).rejects.toThrow('This data engine has no licence worker');
     await expect(t.engine.licenceSeats({ base: 'http://x' })).rejects.toThrow('This data engine has no licence worker');
     await expect(t.engine.licenceRemoveSeat({ base: 'http://x', seat: 'AAAAAAAAAAAAAAAAAAAAAA' })).rejects.toThrow('This data engine has no licence worker');
+    await expect(t.engine.licenceLink({ base: 'http://x', pairCode: 'ABCDEFGH' })).rejects.toThrow('This data engine has no licence worker');
+    await expect(t.engine.licenceLinkProgress({ base: 'http://x', pairCode: 'ABCDEFGH' })).rejects.toThrow('This data engine has no licence worker');
+  });
+
+  it('sends the Lablo code to a new TV and reads how far it got, in a licence worker of its own each (step 73b2b2), which ends after', async () => {
+    const asked: [string, unknown][] = [];
+    const t = setup({
+      startLicenceWorker: () => {
+        const worker = fakeWorker({
+          link: (request: unknown) => {
+            asked.push(['link', request]);
+            return { ok: false, failure: 'used' };
+          },
+          linkProgress: (request: unknown) => {
+            asked.push(['linkProgress', request]);
+            return { state: 'done', status: 'joined' };
+          },
+        } as unknown as RpcHandlers);
+        t.started.licence.push(worker);
+        return worker;
+      },
+    });
+    expect(await t.engine.licenceLink({ base: 'http://x', pairCode: 'ABCDEFGH' })).toEqual({ ok: false, failure: 'used' });
+    expect(await t.engine.licenceLinkProgress({ base: 'http://x', pairCode: 'ABCD1234' })).toEqual({ state: 'done', status: 'joined' });
+    expect(asked).toEqual([
+      ['link', { base: 'http://x', pairCode: 'ABCDEFGH' }],
+      ['linkProgress', { base: 'http://x', pairCode: 'ABCD1234' }],
+    ]);
+    expect(t.started.licence).toHaveLength(2);
+    expect(t.started.licence.every((worker) => worker.terminated)).toBe(true);
   });
 
   it('lists and removes the seats in a licence worker of its own each (step 73b1), which ends after', async () => {

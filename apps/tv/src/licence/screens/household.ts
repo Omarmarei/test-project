@@ -1,4 +1,4 @@
-import type { LicenceSeatsResult } from '@lablo/data/client';
+import type { LicenceLinkProgress, LicenceLinkResult, LicenceSeatsResult } from '@lablo/data/client';
 import type { DeviceInfo } from '@lablo/platform-api';
 import type { PairSession } from '../../data/engine';
 import type { AppI18n } from '../../i18n';
@@ -63,6 +63,13 @@ export interface HouseholdHost {
   pairing?(): PairSession;
   /** The API's base, which the link's codes are on (with `pairing`). */
   readonly base?: string;
+  /**
+   * Sends the kept Lablo code to a new TV's link code (step 73b2b2: Your TVs › "Add a TV", the
+   * licence worker's `link`). Without it and `linkProgress`, Your TVs has no "Add a TV".
+   */
+  link?(pairCode: string): Promise<LicenceLinkResult>;
+  /** How far the code sent to `pairCode` got (the licence worker's `linkProgress`). */
+  linkProgress?(pairCode: string): Promise<LicenceLinkProgress>;
 }
 
 /**
