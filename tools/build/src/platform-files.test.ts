@@ -4,10 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { checkSyntax } from './syntax-gate';
 import {
   BOOT_ERROR_SCRIPT,
+  CHECKOUT_PRIVILEGES,
+  CHECKOUT_SLOT,
+  PRODUCTINFO_PRIVILEGE,
   TIZEN_REQUIRED_VERSION,
   assertAppVersion,
   checkAppinfo,
   checkConfigXml,
+  fillCheckout,
   fillTemplate,
   foreignCode,
   renderIndexHtml,
@@ -15,6 +19,8 @@ import {
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 const read = (file: string): string => readFileSync(path.join(ROOT, file), 'utf8');
+/** The real config.xml as a build fills it: the Public Seller build, or the Partner build (`checkout`, step 76a2). */
+const tizenConfig = (checkout = false, version = '0.1.0'): string => fillCheckout(fillTemplate(read('platforms/tizen/config.xml'), version), checkout);
 
 describe('index.html', () => {
   it('loads the classic-script bundle after the boot-error handler', () => {
@@ -64,14 +70,15 @@ describe('platform manifests', () => {
   });
 
   it('the real Tizen config.xml passes', () => {
-    expect(checkConfigXml(fillTemplate(read('platforms/tizen/config.xml'), '0.1.0'), '0.1.0')).toEqual({
+    expect(checkConfigXml(tizenConfig(), '0.1.0', false)).toEqual({
       appId: 'LabloIPTV1.Lablo',
     });
+    expect(checkConfigXml(tizenConfig(true), '0.1.0', true)).toEqual({ appId: 'LabloIPTV1.Lablo' });
   });
 
   it('rejects a config.xml with the wrong version', () => {
-    const text = fillTemplate(read('platforms/tizen/config.xml'), '0.1.0');
-    expect(() => checkConfigXml(text, '0.2.0')).toThrow(/widget version/);
+    const text = tizenConfig();
+    expect(() => checkConfigXml(text, '0.2.0', false)).toThrow(/widget version/);
   });
 
   it('pins the oldest Tizen the app installs on: 5.5, the 2020 sets (ADR-015)', () => {
@@ -80,20 +87,58 @@ describe('platform manifests', () => {
   });
 
   it.each(['4.0', '5.0', '6.0', ''])('rejects a config.xml whose required_version is %j (ADR-015)', (version) => {
-    const text = fillTemplate(read('platforms/tizen/config.xml'), '0.1.0').replace('required_version="5.5"', `required_version="${version}"`);
-    expect(() => checkConfigXml(text, '0.1.0')).toThrow(`required_version is "${version}", expected "5.5" (ADR-015)`);
+    const text = tizenConfig().replace('required_version="5.5"', `required_version="${version}"`);
+    expect(() => checkConfigXml(text, '0.1.0', false)).toThrow(`required_version is "${version}", expected "5.5" (ADR-015)`);
   });
 
   it('rejects a config.xml without required_version (ADR-015)', () => {
-    const text = fillTemplate(read('platforms/tizen/config.xml'), '0.1.0').replace(' required_version="5.5"', '');
-    expect(() => checkConfigXml(text, '0.1.0')).toThrow('required_version is missing, expected "5.5" (ADR-015)');
+    const text = tizenConfig().replace(' required_version="5.5"', '');
+    expect(() => checkConfigXml(text, '0.1.0', false)).toThrow('required_version is missing, expected "5.5" (ADR-015)');
   });
 
   it('rejects a config.xml without the unlimitedstorage privilege (step 39s1)', () => {
-    const text = fillTemplate(read('platforms/tizen/config.xml'), '0.1.0');
+    const text = tizenConfig();
     expect(text).toContain('<tizen:privilege name="http://tizen.org/privilege/unlimitedstorage"/>');
     const without = text.replace('<tizen:privilege name="http://tizen.org/privilege/unlimitedstorage"/>', '');
-    expect(() => checkConfigXml(without, '0.1.0')).toThrow(/the unlimitedstorage privilege is missing/);
+    expect(() => checkConfigXml(without, '0.1.0', false)).toThrow(/the unlimitedstorage privilege is missing/);
+  });
+
+  it('declares productinfo in every build, Samsung Checkout’s two privileges only in the Partner build (step 76a2)', () => {
+    expect(PRODUCTINFO_PRIVILEGE).toBe('http://developer.samsung.com/privilege/productinfo');
+    expect(CHECKOUT_PRIVILEGES).toEqual(['http://developer.samsung.com/privilege/billing', 'http://developer.samsung.com/privilege/sso.partner']);
+    expect(CHECKOUT_SLOT).toBe('<!-- {{checkout}} -->');
+    expect(read('platforms/tizen/config.xml')).toContain('    ' + CHECKOUT_SLOT + '\n');
+    const plain = tizenConfig();
+    const partner = tizenConfig(true);
+    for (const text of [plain, partner]) {
+      expect(text).toContain('<tizen:privilege name="' + PRODUCTINFO_PRIVILEGE + '"/>');
+      expect(text).not.toContain('{{checkout}}');
+    }
+    for (const name of CHECKOUT_PRIVILEGES) {
+      expect(plain).not.toContain('"' + name + '"');
+      expect(partner).toContain('    <tizen:privilege name="' + name + '"/>\n');
+    }
+    // Only the slot changes: the two builds' manifests are otherwise the same.
+    expect(partner.replace(/\s*<tizen:privilege name="http:\/\/developer\.samsung\.com\/privilege\/(billing|sso\.partner)"\/>/g, '')).toBe(plain.replace(/\n[ ]*\n/, '\n'));
+  });
+
+  it('rejects a build whose Checkout privileges don’t match it, productinfo missing, or the slot left (step 76a2)', () => {
+    expect(() => checkConfigXml(tizenConfig(true), '0.1.0', false)).toThrow('the billing privilege is declared, but only the Partner build may declare it (step 76a2); the sso.partner privilege is declared, but only the Partner build may declare it (step 76a2)');
+    expect(() => checkConfigXml(tizenConfig(false), '0.1.0', true)).toThrow('the billing privilege is missing from the Partner build (step 76a2); the sso.partner privilege is missing from the Partner build (step 76a2)');
+    const half = tizenConfig(true).replace('<tizen:privilege name="http://developer.samsung.com/privilege/sso.partner"/>', '');
+    expect(() => checkConfigXml(half, '0.1.0', true)).toThrow(/^platforms\/tizen\/config\.xml: the sso\.partner privilege is missing from the Partner build \(step 76a2\)$/);
+    const noInfo = tizenConfig().replace('<tizen:privilege name="' + PRODUCTINFO_PRIVILEGE + '"/>', '');
+    expect(() => checkConfigXml(noInfo, '0.1.0', false)).toThrow(/the productinfo privilege is missing/);
+    const unfilled = fillTemplate(read('platforms/tizen/config.xml'), '0.1.0');
+    expect(() => checkConfigXml(unfilled, '0.1.0', false)).toThrow('the <!-- {{checkout}} --> slot is not filled');
+  });
+
+  it('fills the slot everywhere it is, and refuses a template without it', () => {
+    expect(fillCheckout('a ' + CHECKOUT_SLOT + ' b', false)).toBe('a  b');
+    expect(fillCheckout(CHECKOUT_SLOT + CHECKOUT_SLOT, true)).toBe(
+      ['billing', 'sso.partner', 'billing', 'sso.partner'].map((name, i) => '<tizen:privilege name="http://developer.samsung.com/privilege/' + name + '"/>' + (i % 2 === 0 ? '\n    ' : '')).join(''),
+    );
+    expect(() => fillCheckout('<widget/>', false)).toThrow('platforms/tizen/config.xml has no <!-- {{checkout}} --> slot');
   });
 });
 
@@ -111,5 +156,8 @@ describe('foreignCode', () => {
     // Paymentwall's SDK, LG's store (step 75a2): only in webOS's.
     expect(foreignCode('tizen', '"https://api.paymentwall.com/js/pwsmart/ver/pwsmart.1.4.js"')).toEqual(['pwsmart']);
     expect(foreignCode('webos', '"https://api.paymentwall.com/js/pwsmart/ver/pwsmart.1.4.js"')).toEqual([]);
+    // Samsung Checkout's store (step 76a2): only in Tizen's.
+    expect(foreignCode('webos', 'b.getUserPurchaseList(a,c)')).toEqual(['getUserPurchaseList']);
+    expect(foreignCode('tizen', 'b.getUserPurchaseList(a,c)')).toEqual([]);
   });
 });

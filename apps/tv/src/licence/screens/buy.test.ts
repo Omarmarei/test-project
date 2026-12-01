@@ -1,7 +1,7 @@
 import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
 import type { LicenceResult } from '@lablo/data/client';
-import type { PingbackStore, Store, StoreBuy, StorePaid, StoreProduct, StoreShelf } from '@lablo/platform-api';
+import type { PingbackStore, Store, StoreBuy, StorePaid, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -88,7 +88,7 @@ interface Pending<T> {
   reject(error: unknown): void;
 }
 
-function setup(options: { initial?: LicenceView | null; store?: Store | null; id?: boolean; shelf?: StoreShelf | null } = {}) {
+function setup(options: { initial?: LicenceView | null; store?: Store | null; id?: boolean; shelf?: StoreShelf | null; restoring?: boolean } = {}) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
     rootBack: 'exit-dialog',
@@ -101,12 +101,14 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
   const shelves: Pending<StoreShelf | null>[] = [];
   const buys: Pending<StoreBuy>[] = [];
   const ids: Pending<string | null>[] = [];
+  const restores: Pending<readonly StoreReceipt[]>[] = [];
   const pending = <T,>(list: Pending<T>[], args: unknown[]): Promise<T> => new Promise<T>((resolve, reject) => list.push({ args, resolve, reject }));
   const store: Store = {
     id: 'fake',
     products: () => pending(shelves, []),
     buy: (product: StoreProduct, customId: string) => pending(buys, [product, customId]),
-    restore: () => Promise.resolve([]),
+    // (Step 76a2: `restoring` holds its answers for the test; otherwise none.)
+    restore: (customId: string) => (options.restoring === true ? pending(restores, [customId]) : Promise.resolve([])),
   };
   const host: HouseholdHost = {
     code: () => Promise.resolve(CODE),
@@ -130,6 +132,7 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
   });
   /** Opens the page and its Buy screen, the shelf answered (`pending`: left loading). */
   const openBuy = async (shelf: StoreShelf | null | 'pending' = SHELF): Promise<void> => {
+    const before = ids.length;
     page.open();
     const actions = licenceActions(shown.peek(), true, page.buy !== null);
     nav.top.focus('actions', actions.indexOf('buy'));
@@ -137,6 +140,11 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     if (shelf !== 'pending' && options.store !== null) {
       shelves.at(-1)!.resolve(shelf);
       await settle();
+      // A code kept (step 76a2): the restore's household id, answered unless the test holds the restore.
+      if (ids.length > before && options.restoring !== true) {
+        ids.at(-1)!.resolve(HOUSEHOLD_ID);
+        await settle();
+      }
     }
   };
   /** OK on the offer `index` and the create's answer, then the household's id. */
@@ -147,7 +155,7 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     asks.at(-1)!.resolve(create);
     await settle();
   };
-  return { nav, shown, asks, shelves, buys, ids, page, store, openBuy, buyOffer };
+  return { nav, shown, asks, shelves, buys, ids, restores, page, store, openBuy, buyOffer };
 }
 
 describe('the Buy screen: ids, buttons, who offers it', () => {
@@ -308,7 +316,9 @@ describe('the Buy screen: a purchase', () => {
     const t = setup({ initial: view({ seats: 2, household: true }) });
     await t.openBuy();
     await t.buyOffer(0);
-    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    // (The restore's id came first, step 76a2.)
+    expect(t.ids).toHaveLength(2);
+    t.ids[1]!.resolve(HOUSEHOLD_ID);
     await settle();
     t.buys[0]!.resolve({ ok: true, receipt: RECEIPT });
     await settle();
@@ -325,7 +335,9 @@ describe('the Buy screen: a purchase', () => {
     const t = setup({ initial: view({ seats: 2, household: true }) });
     await t.openBuy();
     await t.buyOffer(0);
-    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    // (The restore's id came first, step 76a2.)
+    expect(t.ids).toHaveLength(2);
+    t.ids[1]!.resolve(HOUSEHOLD_ID);
     await settle();
     t.buys[0]!.resolve({ ok: true, receipt: RECEIPT });
     await settle();
@@ -431,6 +443,142 @@ describe('the Buy screen: a purchase', () => {
     t.nav.handle('BACK');
     await t.openBuy('pending');
     expect(t.page.buy!.phase.value).toBe('loading');
+  });
+});
+
+describe('the Buy screen: the store’s purchases at its opening (step 76a2)', () => {
+  const KEPT = view({ seats: 2, household: true });
+  const R1: StoreReceipt = { product: 'lifetime', receipt: 'R1' };
+  const R2: StoreReceipt = { product: 'pass', receipt: 'R2' };
+
+  /** Opened with a code kept: the shelf answered; the restore's id and the restore held. */
+  async function restoring(initial: LicenceView = KEPT) {
+    const t = setup({ initial, restoring: true });
+    await t.openBuy();
+    return t;
+  }
+
+  it('with a code kept: after the shelf, the household’s id and the store’s purchases, still loading; none: the offers', async () => {
+    const t = await restoring();
+    expect(t.page.buy!.phase.value).toBe('loading');
+    expect([countOf(t.nav, 'offers'), countOf(t.nav, 'actions')]).toEqual([0, 2]);
+    expect(t.ids).toHaveLength(1);
+    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    expect(t.restores.map((r) => r.args)).toEqual([[HOUSEHOLD_ID]]);
+    expect(t.page.buy!.phase.value).toBe('loading');
+    t.restores[0]!.resolve([]);
+    await settle();
+    expect(t.page.buy!.phase.value).toBe('ready');
+    expect(t.page.buy!.shelf.value).toEqual(SHELF);
+    expect(focusOf(t.nav)).toBe('licence-buy/offers/0');
+    expect(t.asks).toEqual([]);
+  });
+
+  it('asks nothing with no code kept, no shelf, or a shelf with no country', async () => {
+    const none = setup({ restoring: true });
+    await none.openBuy();
+    expect([none.page.buy!.phase.value, none.ids.length, none.restores.length]).toEqual(['ready', 0, 0]);
+    for (const shelf of [null, { country: null, offers: SHELF.offers }] as const) {
+      const t = setup({ initial: KEPT, restoring: true });
+      await t.openBuy(shelf);
+      expect([t.page.buy!.phase.value, t.page.buy!.shelf.value, t.ids.length, t.restores.length]).toEqual(['ready', null, 0, 0]);
+    }
+  });
+
+  it('no id kept, an id that fails, a restore that fails: the offers (a warning for a failure)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const noId = await restoring();
+    noId.ids[0]!.resolve(null);
+    await settle();
+    expect([noId.page.buy!.phase.value, noId.restores.length, countOf(noId.nav, 'offers')]).toEqual(['ready', 0, 2]);
+    const idFails = await restoring();
+    idFails.ids[0]!.reject(new Error('worker'));
+    await settle();
+    expect([idFails.page.buy!.phase.value, idFails.restores.length]).toEqual(['ready', 0]);
+    const restoreFails = await restoring();
+    restoreFails.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    restoreFails.restores[0]!.reject(new Error('store'));
+    await settle();
+    expect([restoreFails.page.buy!.phase.value, countOf(restoreFails.nav, 'offers'), restoreFails.asks.length]).toEqual(['ready', 2, 0]);
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+
+  it('posts each purchase in turn as a purchase run with the shelf’s country and the store, Close only; all taken: the thanks, the Buy screen closes', async () => {
+    const t = await restoring();
+    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    t.restores[0]!.resolve([R1, R2]);
+    await settle();
+    expect(t.page.buy!.phase.value).toBe('buying');
+    expect([countOf(t.nav, 'offers'), countOf(t.nav, 'actions')]).toEqual([0, 1]);
+    expect(focusOf(t.nav)).toBe('licence-buy/actions/0');
+    expect(t.asks.map((a) => a.ask)).toEqual([{ purchase: { country: 'AE', store: 'fake', product: 'lifetime', receipt: 'R1' } }]);
+    t.asks[0]!.resolve(answer(null, 'licensed'));
+    await settle();
+    expect(t.asks.map((a) => a.ask)).toEqual([
+      { purchase: { country: 'AE', store: 'fake', product: 'lifetime', receipt: 'R1' } },
+      { purchase: { country: 'AE', store: 'fake', product: 'pass', receipt: 'R2' } },
+    ]);
+    expect(t.page.bought.value).toBe(false);
+    t.asks[1]!.resolve(answer(null, 'licensed'));
+    await settle();
+    // (The household was there: no code screen.)
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(true);
+    expect(t.buys).toEqual([]);
+    expect(t.page.buy!.phase.value).toBe('ready');
+  });
+
+  it('a purchase the server doesn’t take: "Try again" posts it again; the rest wait for the next opening', async () => {
+    const t = await restoring();
+    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    t.restores[0]!.resolve([R1, R2]);
+    await settle();
+    t.asks[0]!.resolve(answer('network'));
+    await settle();
+    expect(t.page.buy!.phase.value).toBe('unconfirmed');
+    expect(t.asks).toHaveLength(1);
+    expect(focusOf(t.nav)).toBe('licence-buy/actions/0');
+    t.nav.handle('OK');
+    await settle();
+    expect(t.asks[1]!.ask).toEqual({ purchase: { country: 'AE', store: 'fake', product: 'lifetime', receipt: 'R1' } });
+    t.asks[1]!.resolve(answer(null, 'licensed'));
+    await settle();
+    expect(t.asks).toHaveLength(2);
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(true);
+  });
+
+  it('an opening while the purchases are read drops the earlier opening’s answer', async () => {
+    const t = await restoring();
+    t.nav.handle('BACK');
+    await t.openBuy();
+    expect(t.ids).toHaveLength(2);
+    t.ids[1]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    t.restores[0]!.resolve([]);
+    await settle();
+    expect(t.page.buy!.phase.value).toBe('ready');
+    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    t.restores[1]!.resolve([R1]);
+    await settle();
+    expect(t.asks).toEqual([]);
+    expect(t.page.buy!.phase.value).toBe('ready');
+  });
+
+  it('a store that tells the server itself: no restore, even with a shelf that names a country', async () => {
+    const restore = vi.fn(() => Promise.resolve([R1]));
+    const store: PingbackStore = { id: 'paymentwall', products: () => Promise.resolve(SHELF), buy: () => Promise.resolve({ ok: true }), restore };
+    const t = setup({ initial: KEPT, store });
+    t.page.open();
+    t.page.buy!.open();
+    await settle();
+    expect([t.page.buy!.phase.value, t.ids.length, restore.mock.calls.length, t.asks.length]).toEqual(['ready', 0, 0, 0]);
   });
 });
 

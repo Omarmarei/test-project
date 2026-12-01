@@ -4,7 +4,7 @@ import path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { LAB_IDS, checkLabServer, labConfigScript, labManifest, lanAddress, renderLabIndexHtml } from './lab';
-import { checkAppinfo, checkConfigXml, fillTemplate } from './platform-files';
+import { checkAppinfo, checkConfigXml, fillCheckout, fillTemplate } from './platform-files';
 import { checkSyntax } from './syntax-gate';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
@@ -27,9 +27,10 @@ describe('the lab manifests (RELAY step 15a)', () => {
   });
 
   it('give Tizen the lab widget, package and application ids and name, nothing else', () => {
-    const app = fillTemplate(read('platforms/tizen/config.xml'), '0.1.3');
+    // (The lab never sells: no Samsung Checkout, step 76a2.)
+    const app = fillCheckout(fillTemplate(read('platforms/tizen/config.xml'), '0.1.3'), false);
     const lab = labManifest('tizen', app);
-    expect(checkConfigXml(lab, '0.1.3')).toEqual({ appId: 'LabloLab01.LabloLab' });
+    expect(checkConfigXml(lab, '0.1.3', false)).toEqual({ appId: 'LabloLab01.LabloLab' });
     expect(lab).toContain('id="https://lablo-iptv.invalid/lab"');
     expect(lab).toContain('package="LabloLab01"');
     expect(lab).toContain('<name>Lablo Lab</name>');

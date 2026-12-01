@@ -152,6 +152,8 @@ import type {
   LicenceRemoveRequest,
   LicenceResult,
   LicenceRunRequest,
+  LicenceSamsungRequest,
+  LicenceSamsungResult,
   LicenceSeatsRequest,
   LicenceSeatsResult,
   ProgrammeMatch,
@@ -846,6 +848,17 @@ export class DataEngine {
     const start = this.options.startLicenceWorker;
     if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
     return this.withWorker('licence', start, createLicenceClient, (client) => client.call('householdId'));
+  }
+
+  /**
+   * What one of Samsung Checkout's lists needs from the server (step 76a2: the store's key), from a
+   * licence worker of its own: the app id, the zone and the list's `CheckValue`. licence.js hands
+   * it to the Samsung store only.
+   */
+  licenceSamsungList(request: LicenceSamsungRequest): Promise<LicenceSamsungResult> {
+    const start = this.options.startLicenceWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
+    return this.withWorker('licence', start, createLicenceClient, (client) => client.call('samsungList', request));
   }
 
   /** Frees a seat of the household (step 73b1), in a licence worker of its own; answers the TVs left. */

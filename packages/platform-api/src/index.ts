@@ -257,8 +257,11 @@ export interface StoreReceipt {
 interface StoreShop {
   /** What it sells here, `null` when it can't sell here (no country, no products, the store unreachable). */
   products(): Promise<StoreShelf | null>;
-  /** The purchases it holds that the server may not have (Samsung's unapplied invoices, step 76a). */
-  restore(): Promise<readonly StoreReceipt[]>;
+  /**
+   * The purchases it holds for the household `customId` names (its id, as `buy`'s) that the server
+   * may not have: Samsung's unapplied invoices (step 76a2). The Buy screen posts each at its opening.
+   */
+  restore(customId: string): Promise<readonly StoreReceipt[]>;
 }
 
 /**
@@ -361,7 +364,8 @@ export interface Platform {
   speak(text: string): Promise<PlatformCall>;
   /**
    * The TV's store (RELAY step 74a2): the desktop's fake; Paymentwall on webOS with a project key
-   * (step 75a2); Samsung Checkout from step 76a. Absent where the app buys nothing here.
+   * (step 75a2). Absent where the app buys nothing here, and on Tizen: licence.js makes Samsung
+   * Checkout's store itself (step 76a2, `@lablo/platform-tizen/checkout`), so main.js never holds it.
    */
   readonly store?: Store;
   /** Leaves the app the platform's way (on webOS this is Back to the launcher). */

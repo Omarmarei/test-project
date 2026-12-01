@@ -52,21 +52,37 @@ describe('createFakeStore', () => {
     for (const country of ['sa', 'SAU', '', 'S1']) expect((await createFakeStore({ search: '?country=' + country }).products())!.country, country).toBe('US');
   });
 
-  it('buys: a receipt the purchase route takes, a new one each time; `restore` gives this page’s purchases in order', async () => {
+  it('buys: a receipt the purchase route takes, a new one each time; `restore` gives none of them (they were posted)', async () => {
     const store = createFakeStore({ search: '', random: counting() });
-    const none = await store.restore();
-    expect(none).toEqual([]);
+    expect(await store.restore(HOUSEHOLD)).toEqual([]);
     const first = await store.buy('lifetime', HOUSEHOLD);
-    // An answer is a copy: a later purchase doesn't change it.
-    expect(none).toEqual([]);
     const second = await store.buy('pass', HOUSEHOLD);
     expect(first).toEqual({ ok: true, receipt: 'fake-' + '00'.repeat(16) });
     expect(second).toEqual({ ok: true, receipt: 'fake-' + '01'.repeat(16) });
     for (const bought of [first, second]) expect(STORE_REF.test((bought as { receipt: string }).receipt)).toBe(true);
-    expect(await store.restore()).toEqual([
-      { product: 'lifetime', receipt: 'fake-' + '00'.repeat(16) },
-      { product: 'pass', receipt: 'fake-' + '01'.repeat(16) },
-    ]);
+    expect(await store.restore(HOUSEHOLD)).toEqual([]);
+  });
+
+  it('?store-held=<product>: holds one purchase the server doesn’t have, which the first `restore` gives (step 76a2)', async () => {
+    for (const product of STORE_PRODUCTS) {
+      const store = createFakeStore({ search: '?store-held=' + product, random: counting() });
+      // (Made with the store: the first random bytes.)
+      expect(await store.restore(HOUSEHOLD)).toEqual([{ product, receipt: 'fake-' + '00'.repeat(16) }]);
+      expect(await store.restore(HOUSEHOLD)).toEqual([]);
+      expect(await store.buy(product, HOUSEHOLD)).toEqual({ ok: true, receipt: 'fake-' + '01'.repeat(16) });
+    }
+    const named = createFakeStore({ search: '?store-held=lifetime&country=SA', random: counting() });
+    expect((await named.products())!.country).toBe('SA');
+    expect((await named.restore(HOUSEHOLD))[0]!.receipt).toMatch(STORE_REF);
+  });
+
+  it('holds none for another product name, gives none for no household or a long one, nor where it can’t sell', async () => {
+    for (const held of ['', 'month', 'Pass', 'LABLO_LIFETIME']) expect(await createFakeStore({ search: '?store-held=' + held }).restore(HOUSEHOLD), held).toEqual([]);
+    const store = createFakeStore({ search: '?store-held=pass' });
+    expect(await store.restore('')).toEqual([]);
+    expect(await store.restore('x'.repeat(101))).toEqual([]);
+    expect(await store.restore('x'.repeat(100))).toHaveLength(1);
+    expect(await createFakeStore({ search: '?store-held=pass&store=none' }).restore(HOUSEHOLD)).toEqual([]);
   });
 
   it('draws its receipts from the platform’s CSPRNG by default', async () => {
@@ -83,18 +99,18 @@ describe('createFakeStore', () => {
     const cancel = createFakeStore({ search: '?store=cancel' });
     expect(await cancel.products()).not.toBeNull();
     expect(await cancel.buy('pass', HOUSEHOLD)).toEqual({ ok: false, failure: 'cancelled' });
-    expect(await cancel.restore()).toEqual([]);
+    expect(await cancel.restore(HOUSEHOLD)).toEqual([]);
     const fail = createFakeStore({ search: '?store=fail' });
     expect(await fail.products()).not.toBeNull();
     expect(await fail.buy('lifetime', HOUSEHOLD)).toEqual({ ok: false, failure: 'failed' });
-    expect(await fail.restore()).toEqual([]);
+    expect(await fail.restore(HOUSEHOLD)).toEqual([]);
   });
 
   it('?store=none: it can’t sell here (no shelf), and a purchase fails', async () => {
     const store = createFakeStore({ search: '?store=none' });
     expect(await store.products()).toBeNull();
     expect(await store.buy('pass', HOUSEHOLD)).toEqual({ ok: false, failure: 'failed' });
-    expect(await store.restore()).toEqual([]);
+    expect(await store.restore(HOUSEHOLD)).toEqual([]);
   });
 
   it('fails a purchase for no household, or one longer than Samsung’s 100 characters, and a product it doesn’t sell', async () => {
@@ -102,7 +118,6 @@ describe('createFakeStore', () => {
     expect(await store.buy('pass', '')).toEqual({ ok: false, failure: 'failed' });
     expect(await store.buy('pass', 'x'.repeat(101))).toEqual({ ok: false, failure: 'failed' });
     expect(await store.buy('month' as 'pass', HOUSEHOLD)).toEqual({ ok: false, failure: 'failed' });
-    expect(await store.restore()).toEqual([]);
     expect((await store.buy('pass', 'x'.repeat(100))).ok).toBe(true);
     expect((await store.buy('pass', 'x')).ok).toBe(true);
   });

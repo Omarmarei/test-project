@@ -1,5 +1,6 @@
-import type { LicenceLinkProgress, LicenceLinkResult, LicenceSeatsResult } from '@lablo/data/client';
+import type { LicenceLinkProgress, LicenceLinkResult, LicenceSamsungResult, LicenceSeatsResult } from '@lablo/data/client';
 import type { DeviceInfo } from '@lablo/platform-api';
+import type { SamsungAsk } from '@lablo/platform-tizen/checkout';
 import type { PairSession } from '../../data/engine';
 import type { AppI18n } from '../../i18n';
 import type { LicenceView } from '../licence-schedule';
@@ -75,6 +76,11 @@ export interface HouseholdHost {
    * which a store's purchase names (Samsung's `CustomID`). Without it the page has no Buy screen.
    */
   id?(): Promise<string | null>;
+  /**
+   * What one of Samsung Checkout's lists needs from our server (step 76a2: the licence worker's
+   * `samsungList` on the API's base). licence.js makes the Samsung store with it; without it, none.
+   */
+  samsungList?(ask: SamsungAsk): Promise<LicenceSamsungResult>;
 }
 
 /**

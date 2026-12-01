@@ -10,6 +10,8 @@ declare const __APP_VERSION__: string;
 declare const __CONFIG_KEYS__: string[];
 /** Replaced at build time (tv-defines.config.ts, step 75a2): Paymentwall's public project key, LG's store (`null`: none). */
 declare const __PAYMENTWALL_KEY__: string | null;
+/** Replaced at build time (tv-defines.config.ts, step 76a2): a Tizen Partner build that sells through Samsung Checkout. */
+declare const __SAMSUNG_CHECKOUT__: boolean;
 
 /**
  * Worker imports: `import HelloWorker from './workers/hello.worker?worker'`.

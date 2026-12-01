@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
 import type { LicencePurchase, LicenceResult } from '@lablo/data/client';
-import type { DeviceInfo, Store, StoreOffer, StoreProduct, StoreShelf } from '@lablo/platform-api';
+import type { DeviceInfo, Store, StoreOffer, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
 import { PAYMENTWALL_STORE } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { LicenceView } from '../licence-schedule';
@@ -19,6 +19,11 @@ import { createVoucher } from './voucher';
  * - **The shelf:** read from the platform's store at each opening (loading first). No store (Tizen
  *   and webOS until steps 76a and 75a), or one that can't sell here or doesn't answer: no offers, a
  *   line that says so, and the voucher still works.
+ * - **The store's purchases the server may not have** (step 76a2: Samsung's unapplied invoices, a
+ *   purchase whose post never came): at an opening with a receipt store, a shelf (it names the
+ *   country) and a Lablo code kept, the household's id and `restore(id)` before the offers; each
+ *   posted as a purchase run (`buying`). One the server doesn't take is `unconfirmed` ("Try again";
+ *   the rest wait for the next opening); all taken: `done` and the thanks.
  * - **OK on an offer**, in this order (Samsung's purchase takes the household's id before there is
  *   a receipt, RELAY 74a2): a create run (`checkNow({label})`, "Make a Lablo code"'s: harmless when
  *   this TV is on its code already), the household's id, the store's purchase with it, then a
@@ -174,12 +179,42 @@ export function createBuy(options: BuyOptions): BuyScreen {
       return;
     }
     store.products().then(
-      (found) => shelved(mine, found),
+      (found) => void restored(mine, found),
       (error: unknown) => {
         console.warn('The store could not be read', error);
         shelved(mine, null);
       },
     );
+  };
+
+  /** The receipt store's purchases the server may not have (step 76a2), each posted before the offers show. */
+  const restored = async (mine: number, found: StoreShelf | null): Promise<void> => {
+    const country = found === null ? null : found.country;
+    const held = licence.view.peek();
+    if (store === undefined || store.id === PAYMENTWALL_STORE || country === null || held === null || !held.household) {
+      shelved(mine, found);
+      return;
+    }
+    let receipts: readonly StoreReceipt[] = [];
+    try {
+      const id = await host.id();
+      if (id !== null) receipts = await store.restore(id);
+    } catch (error) {
+      console.warn('The store’s purchases could not be read', error);
+    }
+    if (mine !== loads) return;
+    if (receipts.length === 0) {
+      shelved(mine, found);
+      return;
+    }
+    // The offers once they are posted (the household was there: no code is made).
+    shelf.value = found;
+    made = false;
+    for (const one of receipts) {
+      pending = { country, store: store.id, product: one.product, receipt: one.receipt };
+      if (!(await send())) return;
+    }
+    finish();
   };
 
   /** Back on the offers with `found`'s line (`null`: quietly, a cancel). */
@@ -191,8 +226,8 @@ export function createBuy(options: BuyOptions): BuyScreen {
     show('offers', index);
   };
 
-  /** Posts the receipt kept: done, or not confirmed yet ("Try again"). */
-  const post = async (): Promise<void> => {
+  /** Posts the receipt kept: taken (`true`), or not confirmed yet ("Try again"). */
+  const send = async (): Promise<boolean> => {
     const purchase = pending!;
     phase.value = 'buying';
     show('actions', 0);
@@ -205,12 +240,22 @@ export function createBuy(options: BuyOptions): BuyScreen {
     if (result === null || result.failure !== null) {
       phase.value = 'unconfirmed';
       show('actions', 0);
-      return;
+      return false;
     }
     pending = null;
+    return true;
+  };
+
+  /** A purchase taken: done, and the thanks. */
+  const finish = (): void => {
     phase.value = 'ready';
     show('actions', 0);
     options.done(made, screen, true);
+  };
+
+  /** Posts the receipt kept: done, or not confirmed yet ("Try again"). */
+  const post = async (): Promise<void> => {
+    if (await send()) finish();
   };
 
   /** The awaited licence came: the wait ends as a receipt's purchase does. */

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { LICENCE_PRODUCTS, PURCHASE_STORES, purchaseRequestSchema } from '../packages/protocol/src/licence';
+import { LICENCE_PRODUCTS, PURCHASE_STORES, SAMSUNG_LIST_PAGES_MAX, purchaseRequestSchema, storeRef } from '../packages/protocol/src/licence';
 import { STORE_IDS, STORE_PRODUCTS } from '../packages/platform-api/src/index';
 import { PAYMENTWALL_PRODUCT_IDS } from '../packages/platform-webos/src/paymentwall';
+import { SAMSUNG_INVOICE, SAMSUNG_PAGES_MAX, SAMSUNG_PRODUCT_IDS } from '../packages/platform-tizen/src/samsung-checkout';
 import { STORE_PRODUCT_IDS } from '../apps/web/src/server/stores/products';
 
 // RELAY step 74a2: platform-api's `Store` imports no protocol, so its lists are pinned to the server's here.
@@ -22,5 +23,12 @@ describe("platform-api's store lists", () => {
 
   it("has the TV ask Paymentwall for the products by the ids the server's pingback reads (step 75a2)", () => {
     expect(PAYMENTWALL_PRODUCT_IDS).toEqual(STORE_PRODUCT_IDS);
+  });
+
+  it("has the TV read Samsung's lists by the server's ids, pages and receipts (step 76a2)", () => {
+    expect(SAMSUNG_PRODUCT_IDS).toEqual(STORE_PRODUCT_IDS);
+    expect(SAMSUNG_PAGES_MAX).toBe(SAMSUNG_LIST_PAGES_MAX);
+    const refs = ['DP0001', 'a-Z_9', 'x'.repeat(128), 'x'.repeat(129), '', 'DP 1', 'DP.1', 'DP/1', 'DP+1', 'DP=1', 'DP' + String.fromCharCode(10)];
+    for (const ref of refs) expect(SAMSUNG_INVOICE.test(ref), ref).toBe(storeRef.safeParse(ref).success);
   });
 });

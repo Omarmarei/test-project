@@ -1,4 +1,4 @@
-import { assertAppVersion, checkAppinfo, checkConfigXml, fillTemplate } from './platform-files';
+import { assertAppVersion, checkAppinfo, checkConfigXml, fillCheckout, fillTemplate } from './platform-files';
 
 /**
  * The release checklist's checks (RELAY step 45), pure so they are tested without a repo:
@@ -20,10 +20,14 @@ export function versionProblems(version: string, tizenTemplate: string, webosTem
   for (const [name, template] of [['platforms/tizen/config.xml', tizenTemplate], ['platforms/webos/appinfo.json', webosTemplate]] as const) {
     if (template.indexOf('{{version}}') === -1) problems.push(`${name} has no {{version}} placeholder`);
   }
-  try {
-    checkConfigXml(fillTemplate(tizenTemplate, version), version);
-  } catch (error) {
-    problems.push((error as Error).message);
+  // Both Tizen builds (step 76a2): the Public Seller build, and the Partner build with Samsung Checkout.
+  for (const checkout of [false, true]) {
+    try {
+      checkConfigXml(fillCheckout(fillTemplate(tizenTemplate, version), checkout), version, checkout);
+    } catch (error) {
+      const message = (error as Error).message;
+      if (problems.indexOf(message) === -1) problems.push(message);
+    }
   }
   try {
     checkAppinfo(fillTemplate(webosTemplate, version), version);

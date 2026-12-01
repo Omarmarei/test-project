@@ -17,7 +17,7 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b a
         { file: 'settings.js', only: ['apps/tv/src/settings/', 'packages/protocol/src/legal.ts'] },
         { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts'] },
         { file: 'cities.js', only: ['apps/tv/src/cities/'] },
-        { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts'] },
+        { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts'] },
       ],
     });
   });
@@ -43,6 +43,10 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b a
     // licence.js's English words (step 74a1), not the catalogs beside them.
     expect(lazyProblems({ modules: [...MAIN, at('apps/tv/src/i18n/en-licence.ts'), at('apps/tv/src/i18n/loaded.ts')], lazy: files() }, APP_LAZY, ROOT)).toEqual([
       'apps/tv/src/i18n/en-licence.ts is in main.js: something main.js holds imports it statically (only the import() that loads licence.js may)',
+    ]);
+    // Samsung Checkout's store (step 76a2), not the rest of platform-tizen.
+    expect(lazyProblems({ modules: [...MAIN, at('packages/platform-tizen/src/samsung-checkout.ts'), at('packages/platform-tizen/src/index.ts')], lazy: files() }, APP_LAZY, ROOT)).toEqual([
+      'packages/platform-tizen/src/samsung-checkout.ts is in main.js: something main.js holds imports it statically (only the import() that loads licence.js may)',
     ]);
   });
 
