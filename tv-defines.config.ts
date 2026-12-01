@@ -19,6 +19,11 @@
  *   `PAYMENTWALL_PROJECT_KEY` (none until step 34: no store on the LG, the Buy screen says so and
  *   takes vouchers); the desktop dev app a made-up key for `?store=paymentwall`, whose e2e serve a
  *   fake SDK. A public key: Paymentwall's secret key stays on the server.
+ * - `__SAMSUNG_CHECKOUT__` (step 76a2): a Tizen build that sells through Samsung Checkout, the Partner
+ *   build. `SAMSUNG_CHECKOUT` stays `false` until Samsung's Q1 answer (docs/store/payments-questions.md):
+ *   on, licence.js makes the Samsung store and the build's config.xml declares the `billing` and
+ *   `sso.partner` privileges (tools/build's `fillCheckout`); off, neither. The desktop's is `false`:
+ *   it takes Samsung's store with `?store=samsung` (step 76a3's fake `webapis`).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -31,6 +36,8 @@ export const PRODUCTION_API_BASE: string | null = null;
 export const PAYMENTWALL_PROJECT_KEY: string | null = null;
 /** A made-up project key for the desktop's `?store=paymentwall` (e2e serve a fake SDK that takes any key). */
 export const DEV_PAYMENTWALL_KEY = 'lablo_dev_paymentwall_key';
+/** The Tizen Partner build, selling through Samsung Checkout (step 76a2): off until Samsung's Q1 answer. */
+export const SAMSUNG_CHECKOUT = false;
 
 /** `package`: a TV build (tools/build); `dev`: the desktop dev app (`pnpm dev`, the e2e tests). */
 export type TvBuildKind = 'package' | 'dev';
@@ -41,6 +48,8 @@ export interface TvDefines {
   readonly configKeys: readonly string[];
   /** `null`: the LG has no store. */
   readonly paymentwallKey: string | null;
+  /** A Tizen build sells through Samsung Checkout (the Partner build). */
+  readonly samsungCheckout: boolean;
 }
 
 /** A 32-byte Ed25519 public key in unpadded base64url (its last character holds 2 unused bits). */
@@ -73,6 +82,7 @@ export function tvDefines(kind: TvBuildKind, root: string = import.meta.dirname)
     version,
     configKeys: trustedConfigKeys(kind, keys),
     paymentwallKey: kind === 'package' ? PAYMENTWALL_PROJECT_KEY : DEV_PAYMENTWALL_KEY,
+    samsungCheckout: kind === 'package' && SAMSUNG_CHECKOUT,
   };
 }
 
@@ -102,5 +112,6 @@ export function defineValues(defines: TvDefines): Record<string, string> {
     __APP_VERSION__: JSON.stringify(defines.version),
     __CONFIG_KEYS__: JSON.stringify(defines.configKeys),
     __PAYMENTWALL_KEY__: JSON.stringify(defines.paymentwallKey),
+    __SAMSUNG_CHECKOUT__: JSON.stringify(defines.samsungCheckout),
   };
 }

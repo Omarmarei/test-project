@@ -13,6 +13,8 @@ const TIZEN = [
   '<tizen:application id="abc.Lablo" package="abc" required_version="5.5"/>',
   '<tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>',
   '<tizen:privilege name="http://tizen.org/privilege/unlimitedstorage"/>',
+  '<tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>',
+  '<!-- {{checkout}} -->',
   '</widget>',
 ].join('\n');
 const WEBOS = JSON.stringify({ id: 'com.x', version: '{{version}}', main: 'index.html', type: 'web', disableBackHistoryAPI: true, requiredACG: [] });
@@ -29,9 +31,16 @@ describe('versionProblems', () => {
     const hard = TIZEN.replace('{{version}}', '1.0.0');
     expect(versionProblems('1.2.3', hard, WEBOS).join('|')).toContain('platforms/tizen/config.xml has no {{version}}');
   });
-  it('flags a Tizen manifest that installs below Tizen 5.5 (ADR-015)', () => {
+  it('flags a Tizen manifest that installs below Tizen 5.5 (ADR-015), once for both builds', () => {
     const old = TIZEN.replace('required_version="5.5"', 'required_version="4.0"');
     expect(versionProblems('1.0.0', old, WEBOS)).toEqual(['platforms/tizen/config.xml: required_version is "4.0", expected "5.5" (ADR-015)']);
+  });
+  it('checks both Tizen builds: one without the Checkout slot, or with a Checkout privilege of its own, fails (step 76a2)', () => {
+    expect(versionProblems('1.0.0', TIZEN.replace('<!-- {{checkout}} -->', ''), WEBOS)).toEqual(['platforms/tizen/config.xml has no <!-- {{checkout}} --> slot']);
+    const fixed = TIZEN.replace('<!-- {{checkout}} -->', '<tizen:privilege name="http://developer.samsung.com/privilege/billing"/><!-- {{checkout}} -->');
+    expect(versionProblems('1.0.0', fixed, WEBOS)).toEqual(['platforms/tizen/config.xml: the billing privilege is declared, but only the Partner build may declare it (step 76a2)']);
+    const noInfo = TIZEN.replace('<tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>', '');
+    expect(versionProblems('1.0.0', noInfo, WEBOS)).toEqual(['platforms/tizen/config.xml: the productinfo privilege is missing']);
   });
 });
 

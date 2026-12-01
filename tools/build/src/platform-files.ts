@@ -80,14 +80,42 @@ export function checkAppinfo(text: string, version: string): { id: string; versi
 /** The oldest Tizen the app installs on: 5.5, the 2020 sets (ADR-015). */
 export const TIZEN_REQUIRED_VERSION = '5.5';
 
-/** Checks the Tizen manifest; returns the application id used to launch the app. */
-export function checkConfigXml(text: string, version: string): { appId: string } {
+/** Every Tizen build reads the model, the firmware and the DUID (steps 2 and 15a), and Checkout's country (step 76a2). */
+export const PRODUCTINFO_PRIVILEGE = 'http://developer.samsung.com/privilege/productinfo';
+/**
+ * Samsung Checkout's privileges (RELAY step 76a2): only the Partner build (`SAMSUNG_CHECKOUT` in
+ * tv-defines.config.ts) declares them, so the Public Seller build never does.
+ */
+export const CHECKOUT_PRIVILEGES: readonly string[] = ['http://developer.samsung.com/privilege/billing', 'http://developer.samsung.com/privilege/sso.partner'];
+/** config.xml's slot for them. */
+export const CHECKOUT_SLOT = '<!-- {{checkout}} -->';
+
+/** Fills config.xml's Checkout slot: the two privileges for the Partner build (`checkout`), nothing otherwise. */
+export function fillCheckout(template: string, checkout: boolean): string {
+  if (!template.includes(CHECKOUT_SLOT)) throw new Error(`platforms/tizen/config.xml has no ${CHECKOUT_SLOT} slot`);
+  const privileges = checkout ? CHECKOUT_PRIVILEGES.map((name) => `<tizen:privilege name="${name}"/>`).join('\n    ') : '';
+  return template.split(CHECKOUT_SLOT).join(privileges);
+}
+
+/**
+ * Checks the Tizen manifest; returns the application id used to launch the app. `checkout`: the
+ * Partner build, which must declare Samsung Checkout's privileges (and no other build may).
+ */
+export function checkConfigXml(text: string, version: string, checkout: boolean): { appId: string } {
   const problems: string[] = [];
   if (!text.includes(`version="${version}"`)) problems.push(`widget version is not "${version}"`);
   if (!text.includes('<content src="index.html"/>')) problems.push('<content src="index.html"/> is missing');
   if (!text.includes('http://tizen.org/privilege/tv.inputdevice')) problems.push('the tv.inputdevice privilege is missing');
   // The catalog and the guides need more than the default quota (step 39s1).
   if (!text.includes('http://tizen.org/privilege/unlimitedstorage')) problems.push('the unlimitedstorage privilege is missing');
+  if (!text.includes(`"${PRODUCTINFO_PRIVILEGE}"`)) problems.push('the productinfo privilege is missing');
+  for (const name of CHECKOUT_PRIVILEGES) {
+    const declared = text.includes(`"${name}"`);
+    const short = name.slice(name.lastIndexOf('/') + 1);
+    if (checkout && !declared) problems.push(`the ${short} privilege is missing from the Partner build (step 76a2)`);
+    if (!checkout && declared) problems.push(`the ${short} privilege is declared, but only the Partner build may declare it (step 76a2)`);
+  }
+  if (text.includes('{{checkout}}')) problems.push(`the ${CHECKOUT_SLOT} slot is not filled`);
   const appId = /<tizen:application\s+id="([^"]+)"/.exec(text)?.[1];
   if (appId === undefined) problems.push('<tizen:application id="…"> is missing');
   const required = /<tizen:application\s[^>]*required_version="([^"]*)"/.exec(text)?.[1];
@@ -105,8 +133,9 @@ export function checkConfigXml(text: string, version: string): { appId: string }
 const FOREIGN_MARKERS: Record<TvPlatform, readonly string[]> = {
   // `com.webos.media`: the lab's luna selectTrack (S5, step 15c2); `pwsmart`: Paymentwall's SDK, LG's store (step 75a2).
   tizen: ['PalmSystem', 'webOSRelaunch', 'com.webos.media', 'Desktop browser', 'pwsmart'],
-  // `application/avplayer` and `getTotalTrackInfo`: the lab's AVPlay player (S4, S8, step 15c2).
-  webos: ['tvinputdevice', 'productinfo', 'application/avplayer', 'getTotalTrackInfo', 'Desktop browser'],
+  // `application/avplayer` and `getTotalTrackInfo`: the lab's AVPlay player (S4, S8, step 15c2);
+  // `getUserPurchaseList`: Samsung Checkout's store (step 76a2), which only Tizen's licence.js may hold.
+  webos: ['tvinputdevice', 'productinfo', 'application/avplayer', 'getTotalTrackInfo', 'Desktop browser', 'getUserPurchaseList'],
 };
 
 export function foreignCode(platform: TvPlatform, code: string): string[] {

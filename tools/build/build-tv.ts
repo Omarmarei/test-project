@@ -44,6 +44,7 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } f
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { tvDefines } from '../../tv-defines.config';
 import { checkLegalRelease } from './src/legal-gate';
 import type { BudgetResult } from './src/budgets';
 import { bundleBudgets, formatBudget, kb } from './src/budgets';
@@ -65,6 +66,7 @@ import {
   assertAppVersion,
   checkAppinfo,
   checkConfigXml,
+  fillCheckout,
   fillTemplate,
   foreignCode,
   renderIndexHtml,
@@ -144,18 +146,21 @@ function stage(
     for (const [from, to] of LICENCES) cpSync(path.join(ROOT, from), path.join(dir, to));
   }
 
+  // The Partner build declares Samsung Checkout's privileges (step 76a2: `SAMSUNG_CHECKOUT`); the lab never sells.
+  const checkout = !lab && tvDefines('package').samsungCheckout;
   const platformDir = path.join(ROOT, 'platforms', platform);
   for (const name of readdirSync(platformDir)) {
     const source = path.join(platformDir, name);
     if (MANIFESTS.has(name)) {
-      const filled = fillTemplate(readFileSync(source, 'utf8'), version);
+      const versioned = fillTemplate(readFileSync(source, 'utf8'), version);
+      const filled = platform === 'tizen' ? fillCheckout(versioned, checkout) : versioned;
       writeFileSync(path.join(dir, name), lab ? labManifest(platform, filled) : filled);
     }
     else cpSync(source, path.join(dir, name), { recursive: true });
   }
 
   if (platform === 'tizen') {
-    checkConfigXml(readFileSync(path.join(dir, 'config.xml'), 'utf8'), version);
+    checkConfigXml(readFileSync(path.join(dir, 'config.xml'), 'utf8'), version, checkout);
     return { dir };
   }
   const { id, requiredACG } = checkAppinfo(readFileSync(path.join(dir, 'appinfo.json'), 'utf8'), version);

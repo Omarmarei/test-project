@@ -324,6 +324,8 @@ export default defineConfig(
             { target: ['data'], allow: ['src/client.ts', 'src/query.worker.ts', 'src/ingest.worker.ts', 'src/epg.worker.ts', 'src/config.worker.ts', 'src/pair.worker.ts', 'src/backup.worker.ts', 'src/telemetry.worker.ts', 'src/extras.worker.ts', 'src/licence.worker.ts', 'src/check-backup.ts'] },
             { target: ['core'], allow: ['src/check-qr.ts'] },
             { target: ['crypto'], allow: ['src/check-vectors.ts', 'src/backup-code.ts'] },
+            // platform-tizen's Samsung Checkout (step 76a2), which only licence.js imports (main.js never holds it).
+            { target: ['platform-tizen'], allow: ['src/samsung-checkout.ts'] },
             { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/rules.ts', 'src/licence.ts', 'src/pairing.ts'] },
           ],
         },

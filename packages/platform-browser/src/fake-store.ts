@@ -8,9 +8,12 @@
  * - `?country=XX`: the country it sells in (two capital letters; otherwise `US`), the same override
  *   as the device info's;
  * - `?store=cancel`: the viewer cancels each purchase; `?store=fail`: the store fails it;
- *   `?store=none`: it can't sell here (no shelf, and a purchase fails).
+ *   `?store=none`: it can't sell here (no shelf, and a purchase fails);
+ * - `?store-held=pass` or `lifetime` (step 76a2): it holds a purchase of that product the server
+ *   doesn't have yet (as Samsung's unapplied invoice), which the first `restore()` gives.
  *
- * A purchase gives a receipt `fake-` and 32 hex digits; `restore()` gives this page's purchases.
+ * A purchase gives a receipt `fake-` and 32 hex digits. `restore()` gives nothing else: a purchase
+ * made here was posted at once (the Buy screen keeps one the server didn't take).
  */
 import type { ReceiptStore, StoreBuy, StoreOffer, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
 import { STORE_PRODUCTS } from '@lablo/platform-api';
@@ -50,7 +53,10 @@ export function createFakeStore(options: FakeStoreOptions): ReceiptStore {
     const price = params.get('store-' + product) ?? FAKE_STORE_PRICES[product];
     if (price !== '') offers.push({ product, price });
   }
-  const bought: StoreReceipt[] = [];
+  const heldProduct = params.get('store-held');
+  /** The purchase held for `restore()` (step 76a2), until it gives it. */
+  let held: StoreReceipt | null = null;
+  for (const product of STORE_PRODUCTS) if (product === heldProduct) held = { product, receipt: 'fake-' + hex(random(16)) };
 
   return {
     id: 'fake',
@@ -61,12 +67,13 @@ export function createFakeStore(options: FakeStoreOptions): ReceiptStore {
       const sold = offers.some((offer) => offer.product === product);
       if (mode === 'none' || mode === 'fail' || !sold || customId === '' || customId.length > CUSTOM_ID_MAX) return Promise.resolve({ ok: false, failure: 'failed' });
       if (mode === 'cancel') return Promise.resolve({ ok: false, failure: 'cancelled' });
-      const receipt = 'fake-' + hex(random(16));
-      bought.push({ product, receipt });
-      return Promise.resolve({ ok: true, receipt });
+      return Promise.resolve({ ok: true, receipt: 'fake-' + hex(random(16)) });
     },
-    restore(): Promise<readonly StoreReceipt[]> {
-      return Promise.resolve(bought.slice());
+    restore(customId: string): Promise<readonly StoreReceipt[]> {
+      if (held === null || mode === 'none' || customId === '' || customId.length > CUSTOM_ID_MAX) return Promise.resolve([]);
+      const given = held;
+      held = null;
+      return Promise.resolve([given]);
     },
   };
 }

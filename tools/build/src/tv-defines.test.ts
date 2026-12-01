@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEV_API_BASE, DEV_PAYMENTWALL_KEY, PAYMENTWALL_PROJECT_KEY, PRODUCTION_API_BASE, appIdFor, defineValues, readConfigKeys, trustedConfigKeys, tvDefines } from '../../../tv-defines.config';
-import { checkAppinfo, checkConfigXml, fillTemplate } from './platform-files';
+import { DEV_API_BASE, DEV_PAYMENTWALL_KEY, PAYMENTWALL_PROJECT_KEY, PRODUCTION_API_BASE, SAMSUNG_CHECKOUT, appIdFor, defineValues, readConfigKeys, trustedConfigKeys, tvDefines } from '../../../tv-defines.config';
+import { checkAppinfo, checkConfigXml, fillCheckout, fillTemplate } from './platform-files';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 const DEV = 'XSL7BTMmu8T8z5VeovgdDDUYpXucxAgRpaNV8mOUSxc';
@@ -33,7 +33,7 @@ describe('tvDefines', () => {
     const keys = JSON.parse(readFileSync(path.join(ROOT, 'config/keys.json'), 'utf8')) as { production: string[]; dev: string };
     const { version } = JSON.parse(readFileSync(path.join(ROOT, 'apps/tv/package.json'), 'utf8')) as { version: string };
     expect(keys.dev).toBe(DEV);
-    expect(tvDefines('dev')).toEqual({ apiBase: DEV_API_BASE, version, configKeys: [...keys.production, DEV], paymentwallKey: DEV_PAYMENTWALL_KEY });
+    expect(tvDefines('dev')).toEqual({ apiBase: DEV_API_BASE, version, configKeys: [...keys.production, DEV], paymentwallKey: DEV_PAYMENTWALL_KEY, samsungCheckout: false });
     expect(tvDefines('package').version).toBe(version);
     // No production domain before step 34: the TV build asks the dev address (on a TV, itself).
     expect(PRODUCTION_API_BASE).toBeNull();
@@ -42,11 +42,14 @@ describe('tvDefines', () => {
     expect(PAYMENTWALL_PROJECT_KEY).toBeNull();
     expect(tvDefines('package').paymentwallKey).toBeNull();
     expect(DEV_PAYMENTWALL_KEY).toBe('lablo_dev_paymentwall_key');
+    // Nor Samsung Checkout before Samsung's Q1 answer (step 76a2): the Public Seller build.
+    expect(SAMSUNG_CHECKOUT).toBe(false);
+    expect(tvDefines('package').samsungCheckout).toBe(false);
   });
 
   it('gives a TV build the dev key while there are no production keys', () => {
     const dir = repo({ production: [], dev: DEV });
-    expect(tvDefines('package', dir)).toEqual({ apiBase: DEV_API_BASE, version: '1.2.3', configKeys: [DEV], paymentwallKey: null });
+    expect(tvDefines('package', dir)).toEqual({ apiBase: DEV_API_BASE, version: '1.2.3', configKeys: [DEV], paymentwallKey: null, samsungCheckout: false });
     expect(tvDefines('dev', dir).configKeys).toEqual([DEV]);
   });
 
@@ -57,13 +60,15 @@ describe('tvDefines', () => {
   });
 
   it('turns the constants into define values (JSON literals)', () => {
-    expect(defineValues({ apiBase: 'http://a.test', version: '0.1.0', configKeys: [P1, DEV], paymentwallKey: 't_key' })).toEqual({
+    expect(defineValues({ apiBase: 'http://a.test', version: '0.1.0', configKeys: [P1, DEV], paymentwallKey: 't_key', samsungCheckout: true })).toEqual({
       __API_BASE__: '"http://a.test"',
       __APP_VERSION__: '"0.1.0"',
       __CONFIG_KEYS__: `["${P1}","${DEV}"]`,
       __PAYMENTWALL_KEY__: '"t_key"',
+      __SAMSUNG_CHECKOUT__: 'true',
     });
-    expect(defineValues({ apiBase: 'http://a.test', version: '0.1.0', configKeys: [P1], paymentwallKey: null }).__PAYMENTWALL_KEY__).toBe('null');
+    const plain = defineValues({ apiBase: 'http://a.test', version: '0.1.0', configKeys: [P1], paymentwallKey: null, samsungCheckout: false });
+    expect([plain.__PAYMENTWALL_KEY__, plain.__SAMSUNG_CHECKOUT__]).toEqual(['null', 'false']);
   });
 });
 
@@ -101,7 +106,7 @@ describe('readConfigKeys and trustedConfigKeys', () => {
 describe("appIdFor (the backup salt's app id, step 32b)", () => {
   it("is each platform's id in its manifest, as the build checks it; the desktop app takes webOS's", () => {
     const webos = checkAppinfo(fillTemplate(readFileSync(path.join(ROOT, 'platforms/webos/appinfo.json'), 'utf8'), '0.1.0'), '0.1.0').id;
-    const tizen = checkConfigXml(fillTemplate(readFileSync(path.join(ROOT, 'platforms/tizen/config.xml'), 'utf8'), '0.1.0'), '0.1.0').appId;
+    const tizen = checkConfigXml(fillCheckout(fillTemplate(readFileSync(path.join(ROOT, 'platforms/tizen/config.xml'), 'utf8'), '0.1.0'), false), '0.1.0', false).appId;
     expect(appIdFor('webos')).toBe(webos);
     expect(appIdFor('tizen')).toBe(tizen);
     expect(appIdFor('browser')).toBe(webos);

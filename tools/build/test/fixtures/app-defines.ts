@@ -4,5 +4,6 @@ declare const __APP_VERSION__: string;
 declare const __CONFIG_KEYS__: string[];
 declare const __APP_ID__: string;
 declare const __PAYMENTWALL_KEY__: string | null;
+declare const __SAMSUNG_CHECKOUT__: boolean;
 
-(globalThis as unknown as { fixture: unknown }).fixture = { base: __API_BASE__, version: __APP_VERSION__, keys: __CONFIG_KEYS__, appId: __APP_ID__, paymentwall: __PAYMENTWALL_KEY__ };
+(globalThis as unknown as { fixture: unknown }).fixture = { base: __API_BASE__, version: __APP_VERSION__, keys: __CONFIG_KEYS__, appId: __APP_ID__, paymentwall: __PAYMENTWALL_KEY__, checkout: __SAMSUNG_CHECKOUT__ };

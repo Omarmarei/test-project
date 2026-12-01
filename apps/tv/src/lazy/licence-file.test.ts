@@ -1,7 +1,7 @@
 // RELAY step 72b: main's host of licence.js (Settings › "Licence"; step 72c's lock card opens it too).
 import { signal } from '@preact/signals';
 import { createNavigator } from '@lablo/ui';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LicenceLockReason } from '@lablo/data/client';
 import { LICENCE_LOCK_SCREEN } from '../licence/licence-lock';
 import type { LicenceView } from '../licence/licence-schedule';
@@ -41,8 +41,14 @@ const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve,
 
 describe('createLicenceFileHost', () => {
   const english = LOADED.en;
+  // The build's constants licence.js reads (step 76a2's Samsung store): as a Tizen build without Samsung Checkout.
+  beforeEach(() => {
+    vi.stubGlobal('__PLATFORM__', 'tizen');
+    vi.stubGlobal('__SAMSUNG_CHECKOUT__', false);
+  });
   afterEach(() => {
     LOADED.en = english;
+    vi.unstubAllGlobals();
   });
 
   it('keeps its loading screen’s id', () => {

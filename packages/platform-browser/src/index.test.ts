@@ -85,14 +85,15 @@ describe('createBrowserPlatform', () => {
     });
   });
 
-  it('sells in a fake store of its own (step 74a2), steered by the page’s query; its purchases last as long as the platform', async () => {
+  it('sells in a fake store of its own (step 74a2), steered by the page’s query; its held purchase lasts as long as the platform', async () => {
     const steered = createBrowserPlatform(fakeEnv({ search: '?store=cancel&country=SA' }));
     expect(steered.store!.id).toBe('fake');
     expect((await steered.store!.products())!.country).toBe('SA');
     expect(await steered.store!.buy('pass', 'A'.repeat(43))).toEqual({ ok: false, failure: 'cancelled' });
-    const platform = createBrowserPlatform(fakeEnv());
-    const bought = await platform.store!.buy('lifetime', 'A'.repeat(43));
-    expect(await platform.store!.restore()).toEqual([{ product: 'lifetime', receipt: 'receipt' in bought ? bought.receipt : '' }]);
+    const platform = createBrowserPlatform(fakeEnv({ search: '?store-held=lifetime' }));
+    expect((await platform.store!.buy('pass', 'A'.repeat(43))).ok).toBe(true);
+    expect(await platform.store!.restore('A'.repeat(43))).toEqual([{ product: 'lifetime', receipt: expect.stringMatching(/^fake-[0-9a-f]{32}$/) as unknown as string }]);
+    expect(await platform.store!.restore('A'.repeat(43))).toEqual([]);
   });
 
   it('applies the tier, locale and country URL overrides', async () => {

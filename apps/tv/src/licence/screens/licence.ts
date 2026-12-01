@@ -1,6 +1,8 @@
 import type { ReadonlySignal } from '@preact/signals';
 import type { LicenceLockReason } from '@lablo/data/client';
 import type { Platform, RootBackPolicy } from '@lablo/platform-api';
+import type { SamsungAsk } from '@lablo/platform-tizen/checkout';
+import { samsungBilling } from '@lablo/platform-tizen/checkout';
 import type { EditorBinding, TextEditorOptions } from '@lablo/ui';
 import { bindEditor, createTextEditor } from '@lablo/ui';
 import { EN_LICENCE } from '../../i18n/en-licence';
@@ -15,6 +17,7 @@ import { LicenceScreens } from './LicenceScreens';
 import type { LockCard } from './lock-card';
 import { LICENCE_EXIT_SCREEN, createLockCard } from './lock-card';
 import { LICENCE_LINK_SCREEN } from './link';
+import { SAMSUNG_QUERY, checkoutStore } from './samsung-store';
 import { LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN } from './seats';
 import { LICENCE_VOUCHER_SCREEN } from './voucher';
 
@@ -28,7 +31,8 @@ import { LICENCE_VOUCHER_SCREEN } from './voucher';
  * What it gives, as settings.js gives `LoadedSettings`: the Licence page and the lock card (step
  * 72c) made on main's licence schedule, sharing one "Check now", and their view with the screens
  * the live screen paints it for (main can't import the view: it is licence.js's). Step 74a3 adds
- * the Buy screen and "I have a voucher", on the platform's store.
+ * the Buy screen and "I have a voucher", on the platform's store; step 76a2 Samsung Checkout's store,
+ * made here on a Tizen build with `__SAMSUNG_CHECKOUT__` (or the desktop's `?store=samsung`).
  *
  * It carries its own English words (apps/tv/src/i18n/en-licence.ts, step 74a1) and adds them to the
  * app's English when it opens, as ar.js adds Arabic: main.js holds none of them.
@@ -67,7 +71,12 @@ export function openLicence(options: LicenceFileOptions): LicenceFile {
   const platform = options.platform;
   const textEditor = createTextEditor({ platform, nav: options.nav });
   const lifecycle = platform.onLifecycle === undefined ? undefined : (listener: Parameters<Platform['onLifecycle']>[0]) => platform.onLifecycle!(listener);
-  const page = createLicencePage({ nav: options.nav, licence: options.licence, check, household: options.household, editor: textEditor, lifecycle, store: platform.store });
+  // Samsung Checkout (step 76a2): the Partner build on Tizen, or the desktop's `?store=samsung` (fake
+  // `webapis`); the literal condition drops it from every other build. Otherwise the platform's store.
+  const host = options.household;
+  const samsungList = host === undefined || host.samsungList === undefined ? undefined : (ask: SamsungAsk) => host.samsungList!(ask);
+  const samsung = (__PLATFORM__ === 'tizen' && __SAMSUNG_CHECKOUT__) || (__PLATFORM__ === 'browser' && SAMSUNG_QUERY.test(location.search)) ? checkoutStore(samsungBilling(window), samsungList) : undefined;
+  const page = createLicencePage({ nav: options.nav, licence: options.licence, check, household: host, editor: textEditor, lifecycle, store: samsung ?? platform.store });
   const { link, buy } = page;
   const lock = createLockCard({
     nav: options.nav,

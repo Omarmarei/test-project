@@ -792,6 +792,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       base: configRequest.base,
       // The Buy screen (step 74a3): the household's id, which the store's purchase names.
       id: () => dataEngine().licenceHouseholdId(),
+      // Samsung Checkout's lists (step 76a2): the server's key for each, on the API's base.
+      samsungList: (ask) => dataEngine().licenceSamsungList({ base: configRequest.base, ...ask }),
     },
     platform,
   });

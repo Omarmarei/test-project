@@ -198,11 +198,11 @@ describe('bundleIife (Rollup IIFE + Babel chrome 68 + core-js)', () => {
   it("replaces the app's build constants: a TV build's by default, or the ones given (step 30b2), and the platform's app id (step 32b)", async () => {
     const own = tvDefines('package');
     const { code } = await bundleIife({ input: fixture('app-defines.ts'), platform: 'webos' });
-    expect(code).not.toMatch(/__(API_BASE|APP_VERSION|CONFIG_KEYS|APP_ID|PAYMENTWALL_KEY)__/);
-    expect(runWithoutModernApis(code)).toEqual({ base: own.apiBase, version: own.version, keys: own.configKeys, appId: 'com.lablo.iptv', paymentwall: own.paymentwallKey });
-    const given = { apiBase: 'http://api.test', version: '9.8.7', configKeys: ['k1', 'k2'], paymentwallKey: 't_key' };
+    expect(code).not.toMatch(/__(API_BASE|APP_VERSION|CONFIG_KEYS|APP_ID|PAYMENTWALL_KEY|SAMSUNG_CHECKOUT)__/);
+    expect(runWithoutModernApis(code)).toEqual({ base: own.apiBase, version: own.version, keys: own.configKeys, appId: 'com.lablo.iptv', paymentwall: own.paymentwallKey, checkout: own.samsungCheckout });
+    const given = { apiBase: 'http://api.test', version: '9.8.7', configKeys: ['k1', 'k2'], paymentwallKey: 't_key', samsungCheckout: true };
     const other = await bundleIife({ input: fixture('app-defines.ts'), platform: 'tizen', defines: given });
-    expect(runWithoutModernApis(other.code)).toEqual({ base: 'http://api.test', version: '9.8.7', keys: ['k1', 'k2'], appId: 'LabloIPTV1.Lablo', paymentwall: 't_key' });
+    expect(runWithoutModernApis(other.code)).toEqual({ base: 'http://api.test', version: '9.8.7', keys: ['k1', 'k2'], appId: 'LabloIPTV1.Lablo', paymentwall: 't_key', checkout: true });
   }, 60_000);
 });
 

@@ -198,6 +198,7 @@ describe('the data engine: checkLicence (RELAY step 72a)', () => {
     await expect(t.engine.checkLicence(LICENCE)).rejects.toThrow('This data engine has no licence worker');
     await expect(t.engine.licenceCode()).rejects.toThrow('This data engine has no licence worker');
     await expect(t.engine.licenceHouseholdId()).rejects.toThrow('This data engine has no licence worker');
+    await expect(t.engine.licenceSamsungList({ base: 'http://x', list: 'products', country: 'AE' })).rejects.toThrow('This data engine has no licence worker');
     await expect(t.engine.licenceSeats({ base: 'http://x' })).rejects.toThrow('This data engine has no licence worker');
     await expect(t.engine.licenceRemoveSeat({ base: 'http://x', seat: 'AAAAAAAAAAAAAAAAAAAAAA' })).rejects.toThrow('This data engine has no licence worker');
     await expect(t.engine.licenceLink({ base: 'http://x', pairCode: 'ABCDEFGH' })).rejects.toThrow('This data engine has no licence worker');
@@ -299,5 +300,29 @@ describe('the data engine: checkLicence (RELAY step 72a)', () => {
     expect(calls).toBe(1);
     expect(t.started.licence).toHaveLength(1);
     expect(t.started.licence[0]!.terminated).toBe(true);
+  });
+
+  it('asks for a Samsung list’s key in a licence worker of its own each (step 76a2), which ends after', async () => {
+    const asked: unknown[] = [];
+    const t = setup({
+      startLicenceWorker: () => {
+        const worker = fakeWorker({
+          samsungList: (request: unknown) => {
+            asked.push(request);
+            return { ok: true, appId: '3201234567890', zone: 'DEV', checkValue: 'cv' };
+          },
+        } as unknown as RpcHandlers);
+        t.started.licence.push(worker);
+        return worker;
+      },
+    });
+    expect(await t.engine.licenceSamsungList({ base: 'http://x', list: 'products', country: 'AE' })).toEqual({ ok: true, appId: '3201234567890', zone: 'DEV', checkValue: 'cv' });
+    expect(await t.engine.licenceSamsungList({ base: 'http://x', list: 'purchases', country: 'AE', page: 2 })).toMatchObject({ ok: true });
+    expect(asked).toEqual([
+      { base: 'http://x', list: 'products', country: 'AE' },
+      { base: 'http://x', list: 'purchases', country: 'AE', page: 2 },
+    ]);
+    expect(t.started.licence).toHaveLength(2);
+    expect(t.started.licence.every((worker) => worker.terminated)).toBe(true);
   });
 });

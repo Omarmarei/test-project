@@ -26,7 +26,7 @@ Samsung asks for a PowerPoint. The content below is the slide outline; building 
 ## 2. Package and listing fields
 | Field | Value / source |
 |---|---|
-| Package | `.wgt` from `pnpm build:tv` for Tizen, signed (step 45 adds the release script) |
+| Package | `.wgt` from `pnpm build:tv` for Tizen, signed (step 45 adds the release script). The Public Seller build declares no `billing` or `sso.partner`; the Partner build (`SAMSUNG_CHECKOUT` in `tv-defines.config.ts`, step 76a2) adds both and sells through Samsung Checkout |
 | Name | Lablo IPTV Player (`listing-en.md`) |
 | Description, keywords | `listing-en.md` |
 | Icons, screenshots | `screenshots.md` |
