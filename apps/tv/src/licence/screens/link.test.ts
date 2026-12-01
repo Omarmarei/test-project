@@ -7,7 +7,7 @@ import { createNavigator } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
 import type { PairFileFeedResult, PairSession } from '../../data/engine';
 import { PAIR_CODES, STATUS_TRIES } from '../../pairing/pair-state';
-import type { LicenceCreate, LicenceView } from '../licence-schedule';
+import type { LicenceAsk, LicenceView } from '../licence-schedule';
 import type { HouseholdHost } from './household';
 import { LICENCE_SCREEN, createLicencePage } from './licence-page';
 import type { LinkView } from './link';
@@ -106,7 +106,7 @@ function result(failure: LicenceResult['failure']): LicenceResult {
 function setup(options: { failSession?: boolean; seats?: number } = {}) {
   const sessions: FakeSession[] = [];
   const timers: Timer[] = [];
-  const runs: Array<{ create: LicenceCreate | undefined; answer: Held<LicenceResult | null> }> = [];
+  const runs: Array<{ create: LicenceAsk | undefined; answer: Held<LicenceResult | null> }> = [];
   const typed = vi.fn();
   const seen: string[] = [];
   const joined = vi.fn();

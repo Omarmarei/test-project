@@ -1,7 +1,7 @@
 import { sha256, signKeyPairFromSeed, toBase64Url, tokenHash, utf8, verifyLicenceToken } from '@lablo/crypto';
 import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema } from '@lablo/protocol/licence';
 import { describe, expect, it } from 'vitest';
-import { LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_PATH, LICENCE_SEAT_REMOVE_PATH, LicenceStandIn, devLicenceTokenKey, licencePath, lockingLicence } from './licence-stand-in';
+import { LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_PATH, LICENCE_SEAT_REMOVE_PATH, LicenceStandIn, devLicenceTokenKey, licencePath, lockingLicence } from './licence-stand-in';
 
 // RELAY step 72b: the e2e's stand-in for apps/web's `POST /v1/licence/check`.
 
@@ -76,7 +76,7 @@ describe('LicenceStandIn', () => {
 
   it('answers the household’s create (step 73a): its seven fields, a token with one seat unless it names its seats; 503 until the test gives one', async () => {
     expect(LICENCE_HOUSEHOLD_PATH).toBe('/v1/licence/household');
-    expect([licencePath(LICENCE_CHECK_PATH), licencePath(LICENCE_HOUSEHOLD_PATH + '?x=1'), licencePath('/v1/licence/redeem')]).toEqual([true, true, false]);
+    expect([licencePath(LICENCE_CHECK_PATH), licencePath(LICENCE_HOUSEHOLD_PATH + '?x=1'), licencePath('/v1/licence/paymentwall')]).toEqual([true, true, false]);
     const standIn = new LicenceStandIn(() => NOW);
     const id = toBase64Url(new Uint8Array(32).fill(3));
     const create = (fields: Record<string, unknown> = {}) => body({ householdId: id, auth: id, label: { nonce: toBase64Url(new Uint8Array(24)), ct: toBase64Url(new Uint8Array(20)) }, ...fields });
@@ -230,7 +230,68 @@ describe('LicenceStandIn', () => {
     expect(() => standIn.licensed(toBase64Url(new Uint8Array(32).fill(13)), lifetime)).toThrow(/no such household/);
   });
 
-  it('answers the TV’s preflight', async () => {
+  it('answers a purchase (step 74a3): its exact fields, the household\u2019s licence from its receipt, once per receipt', async () => {
+    expect([LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH]).toEqual(['/v1/licence/purchase', '/v1/licence/redeem']);
+    expect([licencePath(LICENCE_PURCHASE_PATH), licencePath(LICENCE_REDEEM_PATH)]).toEqual([true, true]);
+    const standIn = new LicenceStandIn(() => NOW);
+    const home = toBase64Url(new Uint8Array(32).fill(3));
+    const auth = toBase64Url(new Uint8Array(32).fill(4));
+    const away = toBase64Url(new Uint8Array(32).fill(5));
+    const label = { nonce: toBase64Url(new Uint8Array(24).fill(1)), ct: toBase64Url(new Uint8Array(20).fill(1)) };
+    const seatBody = (householdId: string) => new TextEncoder().encode(JSON.stringify({ tvId: TV_ID, secret: SECRET, platform: 'browser', appVersion: '1.1.0', householdId, auth, label }));
+    const buy = (fields: Record<string, unknown> = {}) => standIn.answer('POST', LICENCE_PURCHASE_PATH, body({ householdId: home, auth, country: 'AE', store: 'fake', product: 'lifetime', receipt: 'fake-00', ...fields }));
+    const doc = (answer: { body: unknown }) => JSON.parse((JSON.parse(String(answer.body)) as { doc: string }).doc) as Record<string, unknown>;
+
+    standIn.household = { state: 'trial', trialEnds: NOW + DAY };
+    expect((await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, seatBody(home))).status).toBe(200);
+    // 503 until the test gives an answer; a status the test gives; neither keeps a licence.
+    expect((await buy()).status).toBe(503);
+    standIn.purchase = { status: 500 };
+    expect((await buy()).status).toBe(500);
+    expect(standIn.households.get(home)!.licence).toBeNull();
+    standIn.purchase = { state: 'trial', trialEnds: NOW + DAY };
+    // A household it doesn't know, another auth.
+    expect((await buy({ householdId: away })).status).toBe(404);
+    expect((await buy({ auth: away })).status).toBe(401);
+    expect(standIn.households.get(home)!.licence).toBeNull();
+    // Lifetime: the seated TV licensed with it, the seats counted.
+    const bought = await buy();
+    expect([bought.status, doc(bought)]).toEqual([200, { v: 1, tvIdHash: tokenHash(TV_ID), state: 'licensed', licence: { kind: 'lifetime' }, seats: 1, serverNow: NOW, expiresAt: NOW + 7 * DAY }]);
+    expect(standIn.households.get(home)!.licence).toEqual({ kind: 'lifetime' });
+    // The same receipt again (a retry): the same answer, nothing new.
+    expect((await buy()).status).toBe(200);
+    // Another household's receipt: 409.
+    standIn.seat(away, auth, label);
+    expect((await buy({ householdId: away })).status).toBe(409);
+    // A pass: a year from the stand-in's clock.
+    expect(doc(await buy({ product: 'pass', receipt: 'fake-01' }))).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: NOW + 365 * DAY } });
+    // A body that isn't exactly a purchase's.
+    for (const bad of [buy({ extra: 1 }), buy({ store: 'paymentwall' }), buy({ receipt: 'a b' }), standIn.answer('POST', LICENCE_PURCHASE_PATH, body())]) expect((await bad).status).toBe(400);
+  });
+
+  it('answers a voucher (step 74a3): the TV\u2019s own licence from a voucher the test gave, once; 404 for no such voucher, 409 for one used', async () => {
+    const standIn = new LicenceStandIn(() => NOW);
+    const redeem = (code: string, fields: Record<string, unknown> = {}) => standIn.answer('POST', LICENCE_REDEEM_PATH, body({ code, ...fields }));
+    const doc = (answer: { body: unknown }) => JSON.parse((JSON.parse(String(answer.body)) as { doc: string }).doc) as Record<string, unknown>;
+    standIn.voucher('K7Q2M9XW4HTB', { kind: 'lifetime' });
+    // 503 until the test gives an answer; a status; neither uses the voucher.
+    expect((await redeem('K7Q2M9XW4HTB')).status).toBe(503);
+    standIn.redeem = { status: 500 };
+    expect((await redeem('K7Q2M9XW4HTB')).status).toBe(500);
+    standIn.redeem = { state: 'locked' };
+    expect((await redeem('AAAAAAAAAAAA')).status).toBe(404);
+    const used = await redeem('K7Q2M9XW4HTB');
+    expect([used.status, doc(used)]).toEqual([200, { v: 1, tvIdHash: tokenHash(TV_ID), state: 'licensed', licence: { kind: 'lifetime' }, seats: 0, serverNow: NOW, expiresAt: NOW + 7 * DAY }]);
+    expect((await redeem('K7Q2M9XW4HTB')).status).toBe(409);
+    // Its next check answers the TV's own licence.
+    standIn.next = { state: 'locked' };
+    expect(doc(await standIn.answer('POST', LICENCE_CHECK_PATH, body()))).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    // Another TV: `next` as it is.
+    expect(doc(await standIn.answer('POST', LICENCE_CHECK_PATH, body({ tvId: toBase64Url(new Uint8Array(32).fill(8)) })))).toMatchObject({ state: 'locked' });
+    for (const bad of [redeem('k7q2m9xw4htb'), redeem('K7Q2M9XW4HTB', { extra: 1 }), standIn.answer('POST', LICENCE_REDEEM_PATH, body())]) expect((await bad).status).toBe(400);
+  });
+
+  it('answers the TV\u2019s preflight', async () => {
     const answer = await new LicenceStandIn(() => NOW).answer('OPTIONS', LICENCE_CHECK_PATH, new Uint8Array());
     expect(answer.status).toBe(204);
     expect(answer.headers).toMatchObject({ 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' });

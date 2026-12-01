@@ -1,0 +1,259 @@
+import type { ComponentChildren } from 'preact';
+import type { StoreProduct, StoreShelf } from '@lablo/platform-api';
+import type { EditorBinding, FieldEditing, Focus, FocusBinding, ItemBinding } from '@lablo/ui';
+import { Badge, Button, ListRow, Spinner, TextField, useZone } from '@lablo/ui';
+import type { AppI18n, MessageKey } from '../../i18n';
+import type { BuyAction, BuyNotice, BuyPhase, BuyScreen } from './buy';
+import { buyActions } from './buy';
+import type { VoucherNotice, VoucherPhase, VoucherProblem, VoucherScreen } from './voucher';
+import { VOUCHER_FIELD, VOUCHER_LENGTH } from './voucher';
+import './licence.css';
+
+/**
+ * The Buy screen and "I have a voucher" as drawn (RELAY step 74a3). Every word comes from the
+ * catalogs but the store's price text, which is the store's own (never translated); the voucher is
+ * the user's own text, left to right in both languages (the field's `dir="ltr"`).
+ */
+
+type Translate = AppI18n['t'];
+
+/** Each product's name (72b's words) and its line. */
+const PRODUCTS: Readonly<Record<StoreProduct, readonly [MessageKey, MessageKey]>> = {
+  pass: ['licence.pass', 'licence.buyPassLine'],
+  lifetime: ['licence.lifetime', 'licence.buyLifetimeLine'],
+};
+
+const BUY_BUTTONS: Readonly<Record<BuyAction, readonly [MessageKey, string, 'primary' | undefined]>> = {
+  voucher: ['licence.voucher', 'licence-buy-voucher', undefined],
+  retry: ['loading.retry', 'licence-buy-retry', 'primary'],
+  close: ['action.close', 'licence-buy-close', undefined],
+};
+
+const BUY_NOTICES: Readonly<Record<BuyNotice, MessageKey>> = {
+  failed: 'licence.buyFailed',
+  conflict: 'licence.makeConflict',
+};
+
+/** The line under the refund: loading, nothing for sale, buying, or not confirmed (`null`: the offers). */
+function buyLine(t: Translate, phase: BuyPhase, shelf: StoreShelf | null): string | null {
+  if (phase === 'loading') return t('licence.buyLoading');
+  if (phase === 'buying') return t('licence.buying');
+  if (phase === 'unconfirmed') return t('licence.buyUnconfirmed');
+  return shelf === null ? t('licence.buyNone') : null;
+}
+
+/** The Buy screen as drawn, hook-free. */
+export function BuyScreenView({
+  i18n,
+  phase,
+  shelf,
+  notice,
+  row,
+  button,
+}: {
+  i18n: AppI18n;
+  phase: BuyPhase;
+  shelf: StoreShelf | null;
+  notice: BuyNotice | null;
+  row: (index: number) => ItemBinding;
+  button: (index: number) => ItemBinding;
+}) {
+  const { t } = i18n;
+  const line = buyLine(t, phase, shelf);
+  const offers = phase === 'ready' && shelf !== null ? shelf.offers : [];
+  const busy = phase === 'loading' || phase === 'buying';
+  return (
+    <div class="licence__page" data-testid="licence-buy" data-phase={phase} data-notice={notice ?? ''} data-count={offers.length}>
+      <header class="licence__header">
+        <h1 class="licence__title" data-testid="licence-buy-title">
+          {t('licence.buyTitle')}
+        </h1>
+      </header>
+      <div class="licence__body">
+        <p class="licence__p" data-testid="licence-buy-body">
+          {t('licence.buyBody')}
+        </p>
+        <p class="licence__p licence__check" data-testid="licence-buy-refund">
+          {t('licence.buyRefund')}
+        </p>
+        {line !== null && (
+          <p class={phase === 'unconfirmed' ? 'licence__p licence__check licence__check--warn' : 'licence__p'} role="status" data-testid="licence-buy-line">
+            {line}
+          </p>
+        )}
+        {busy && (
+          <div class="licence__spinner">
+            <Spinner size="m" label={line ?? ''} />
+          </div>
+        )}
+        {offers.length > 0 && (
+          <div class="licence__rows" role="listbox" aria-label={t('licence.buyTitle')}>
+            {offers.map((offer, i) => {
+              const [name, about] = PRODUCTS[offer.product];
+              return (
+                <ListRow
+                  key={offer.product}
+                  name={t(name)}
+                  badges={<Badge label={offer.price} tone="accent" data testId="licence-buy-price" />}
+                  placeholder={t(about)}
+                  {...row(i)}
+                  testId={'licence-buy-offer-' + i}
+                />
+              );
+            })}
+          </div>
+        )}
+        {notice !== null && (
+          <p class="licence__p licence__check licence__check--warn" role="alert" data-testid="licence-buy-notice" data-notice={notice}>
+            {t(BUY_NOTICES[notice])}
+          </p>
+        )}
+      </div>
+      <div class="licence__buttons">
+        {buyActions(phase).map((action, i) => {
+          const [words, testId, variant] = BUY_BUTTONS[action];
+          return <Button key={action} label={t(words)} variant={variant} {...button(i)} testId={testId} />;
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** What a voucher's field problem says. */
+export function voucherProblemText(t: Translate, problem: VoucherProblem | null): string | null {
+  if (problem === 'required') return t('licence.voucherRequired');
+  if (problem === 'length') return t('licence.voucherLength', { n: VOUCHER_LENGTH });
+  if (problem === 'invalid') return t('licence.voucherInvalid');
+  return null;
+}
+
+const VOUCHER_NOTICES: Readonly<Record<VoucherNotice, MessageKey>> = {
+  unknown: 'licence.voucherUnknown',
+  used: 'licence.voucherUsed',
+  failed: 'licence.voucherFailed',
+};
+
+/** "I have a voucher" as drawn, hook-free. */
+export function VoucherScreenView({
+  i18n,
+  phase,
+  text,
+  problem,
+  notice,
+  field,
+  button,
+  edit,
+  onValue,
+}: {
+  i18n: AppI18n;
+  phase: VoucherPhase;
+  text: string;
+  problem: VoucherProblem | null;
+  notice: VoucherNotice | null;
+  field: ItemBinding;
+  button: (index: number) => ItemBinding;
+  edit: FieldEditing;
+  onValue: (value: string) => void;
+}) {
+  const { t } = i18n;
+  const attrs = { class: 'licence__page', 'data-testid': 'licence-voucher', 'data-phase': phase, 'data-problem': problem ?? '', 'data-notice': notice ?? '' };
+  if (phase === 'redeeming') {
+    const title = t('licence.redeeming');
+    return (
+      <div {...attrs}>
+        <header class="licence__header">
+          <h1 class="licence__title" data-testid="licence-voucher-title">
+            {title}
+          </h1>
+        </header>
+        <div class="licence__body">
+          <div class="licence__spinner">
+            <Spinner size="m" label={title} />
+          </div>
+        </div>
+        <div class="licence__buttons">
+          <Button label={t('action.close')} {...button(0)} testId="licence-voucher-close" />
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div {...attrs}>
+      <header class="licence__header">
+        <h1 class="licence__title" data-testid="licence-voucher-title">
+          {t('licence.voucherTitle')}
+        </h1>
+      </header>
+      <div class="licence__body">
+        <p class="licence__p" data-testid="licence-voucher-body">
+          {t('licence.voucherBody', { n: VOUCHER_LENGTH })}
+        </p>
+        <div class="licence__field">
+          <TextField id={VOUCHER_FIELD} label={t('licence.voucherField')} value={text} dir="ltr" hint={t('restore.fieldHint')} error={voucherProblemText(t, problem)} onValue={onValue} edit={edit} {...field} testId="licence-voucher-field" />
+        </div>
+        {notice !== null && (
+          <p class="licence__p licence__check licence__check--warn" role="alert" data-testid="licence-voucher-notice" data-notice={notice}>
+            {t(VOUCHER_NOTICES[notice])}
+          </p>
+        )}
+      </div>
+      <div class="licence__buttons">
+        <Button label={t('licence.redeem')} variant="primary" {...button(0)} testId="licence-voucher-confirm" />
+      </div>
+    </div>
+  );
+}
+
+function shell(i18n: AppI18n, focus: Focus, testId: string, children: ComponentChildren, editing = '') {
+  return (
+    <main
+      class="licence"
+      data-testid={testId}
+      data-editing={editing}
+      data-ready="true"
+      data-language={i18n.locale.pseudo ? 'pseudo' : i18n.locale.language}
+      data-screen={focus.screen}
+      data-zone={focus.zone}
+      data-index={focus.index}
+      data-pointer={String(focus.pointer)}
+      data-dir={focus.dir}
+    >
+      {children}
+    </main>
+  );
+}
+
+/** The Buy screen on the live navigator. */
+export function BuyScreenOn({ buy, i18n, binding, focus }: { buy: BuyScreen; i18n: AppI18n; binding: FocusBinding; focus: Focus }) {
+  const rows = useZone(binding, binding.nav.top, 'offers');
+  const buttons = useZone(binding, binding.nav.top, 'actions');
+  return shell(
+    i18n,
+    focus,
+    'licence-buy-screen',
+    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
+  );
+}
+
+/** "I have a voucher" on the live navigator. */
+export function VoucherScreenOn({ voucher, editor, i18n, binding, focus }: { voucher: VoucherScreen; editor: EditorBinding; i18n: AppI18n; binding: FocusBinding; focus: Focus }) {
+  const field = useZone(binding, binding.nav.top, 'field');
+  const buttons = useZone(binding, binding.nav.top, 'actions');
+  return shell(
+    i18n,
+    focus,
+    'licence-voucher-screen',
+    <VoucherScreenView
+      i18n={i18n}
+      phase={voucher.phase.value}
+      text={voucher.text.value}
+      problem={voucher.problem.value}
+      notice={voucher.notice.value}
+      field={field.item(0)}
+      button={(i) => buttons.item(i)}
+      edit={editor.field(VOUCHER_FIELD)}
+      onValue={(value) => voucher.setText(value)}
+    />,
+    editor.editing.value ?? '',
+  );
+}

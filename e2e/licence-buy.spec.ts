@@ -1,0 +1,323 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { deriveHouseholdKey, householdKeys, toBase64Url } from '@lablo/crypto';
+import type { MockServer } from '../apps/mock-provider/src/server';
+import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { stripIsolates } from '../packages/core/src/bidi';
+import { FAKE_STORE_PRICES } from '../packages/platform-browser/src/fake-store';
+import { devSignedAnswer } from '../tools/engines/src/config';
+import { LICENCE_HOUSEHOLD_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH, lockingLicence } from '../tools/engines/src/licence-stand-in';
+import type { ConfigServer } from './config-server';
+import { doc, startConfigServer } from './config-server';
+import { leaks } from './no-plaintext';
+import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { RemoteDriver } from './remote-driver';
+import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+
+/**
+ * RELAY step 74a3: the Buy screen and "I have a voucher", in English and Arabic, against the e2e
+ * config server (a config whose rule locks every TV; the checks answer 503 until a test says, so
+ * the TV counts its own trial), the stand-in's household, purchase and voucher routes, and the
+ * browser's fake store (`?store=`, platform-browser's fake-store.ts).
+ *
+ * - **A purchase from Settings › Licence:** "Buy a licence" before "Close"; the Buy screen: what a
+ *   licence is for, the refund, the two offers at the store's price text. Lifetime: a create, the
+ *   fake store's receipt, then the purchase, which the server can't answer at first: "not
+ *   confirmed", "Try again" posts the same receipt, then the code the purchase made shows; "Done":
+ *   the page says lifetime and thanks. The purchase's exact fields, the household the code names,
+ *   and nothing of the code in the clear.
+ * - **A voucher on the lock card:** Buy, "I have a voucher": a voucher too short, one no one has,
+ *   one used, then a good one typed in lower case with dashes: the card goes, the live list is
+ *   back, the TV licensed for life.
+ * - **The store's answers** (English): the viewer cancelling (quietly back on the offer), the
+ *   store failing (a line), and a store that can't sell here (no offers, the voucher first).
+ */
+const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
+const DAY = 86_400_000;
+/** A code as the TV makes one: 26 Crockford characters. */
+const CODE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+/** Vouchers the stand-in knows: a good one, one used already; and one it doesn't know. */
+const VOUCHER = 'K7Q2M9XW4HTB';
+const USED = 'M3RB7KXH2QDA';
+const STRANGER = 'AAAABBBBCCCC';
+
+let app: MockServer;
+let host: string;
+let config: ConfigServer;
+
+test.beforeAll(async () => {
+  mkdirSync(SHOTS, { recursive: true });
+  app = await mock({ now: () => Date.now() });
+  host = (await listen(app)).replace(/^http:\/\//, '');
+  config = await startConfigServer('');
+  config.serve(devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) })));
+});
+test.afterAll(async () => {
+  await app.close();
+  await config.close();
+});
+test.afterEach(() => {
+  config.licence.next = null;
+  config.licence.household = null;
+  config.licence.purchase = null;
+  config.licence.redeem = null;
+  config.licence.households.clear();
+  config.licence.vouchers.clear();
+  config.licence.tvLicences.clear();
+  config.licence.receipts.clear();
+  // (Tests in one worker share the stand-in: each reads its own requests.)
+  config.licence.requests.length = 0;
+});
+
+function licence(page: Page): Promise<LabloLicenceView | null> {
+  return page.evaluate(() => window.__LABLO_TEST__?.licence() ?? null);
+}
+function checkNow(page: Page): Promise<LabloLicenceView | null> {
+  return page.evaluate(() => window.__LABLO_TEST__?.checkLicence() ?? Promise.resolve(null));
+}
+const focus = (page: Page): Promise<string> => page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '');
+const text = async (page: Page, id: string): Promise<string> => stripIsolates((await page.getByTestId(id).textContent()) ?? '');
+const testIds = (page: Page, selector: string): Promise<string[]> => page.locator(selector).evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid') ?? ''));
+
+/** Types `typed` in the voucher's field, as a remote's keyboard would; the focus ends on "Redeem". */
+async function typeVoucher(remote: RemoteDriver, screen: Locator, typed: string): Promise<void> {
+  await remote.go('UP', 'licence-voucher/field/0');
+  await remote.press('OK');
+  await expect(screen).toHaveAttribute('data-editing', 'licence-voucher-code');
+  await remote.page.keyboard.press('Control+A');
+  await remote.page.keyboard.press('Backspace');
+  await remote.page.keyboard.type(typed);
+  await remote.press('OK');
+  await expect(screen).toHaveAttribute('data-editing', '');
+  await remote.expectFocus('licence-voucher/actions/0');
+}
+
+/** The Buy screen's offers as shown: each product's name and price. */
+async function offers(page: Page): Promise<[string, string][]> {
+  const rows = page.locator('[data-testid^="licence-buy-offer-"]');
+  const out: [string, string][] = [];
+  for (let i = 0; i < (await rows.count()); i++) {
+    const row = rows.nth(i);
+    out.push([stripIsolates((await row.locator('.z-row__name').textContent()) ?? ''), stripIsolates((await row.getByTestId('licence-buy-price').textContent()) ?? '')]);
+  }
+  return out;
+}
+
+for (const { locale, tag } of [
+  { locale: 'en-US', tag: 'en' },
+  { locale: 'ar-SA', tag: 'ar' },
+] as const) {
+  const words = tag === 'ar' ? AR : ENGLISH;
+  // The key towards the reading end.
+  const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+
+  test(`buys lifetime from Settings › Licence: not confirmed, then "Try again"; the code it made; the page thanks (${locale})`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}`);
+    await settled(live);
+    await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
+
+    await test.step('Settings › Licence: "Buy a licence" before "Close"; the Buy screen and its two offers at the store\'s price text', async () => {
+      await openSettings(remote, next);
+      await toSettingsRow(remote, 'licence');
+      await remote.go('OK', 'licence/actions/0');
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-make', 'licence-join', 'licence-buy', 'licence-close']);
+      expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
+      await remote.go(next, 'licence/actions/1');
+      await remote.go(next, 'licence/actions/2');
+      await remote.go(next, 'licence/actions/3');
+      await remote.go('OK', 'licence-buy/offers/0');
+      await expect(page.getByTestId('licence-buy-screen')).toHaveAttribute('data-language', tag);
+      expect(await text(page, 'licence-buy-title')).toBe(words['licence.buyTitle']);
+      expect(await text(page, 'licence-buy-body')).toBe(words['licence.buyBody']);
+      expect(await text(page, 'licence-buy-refund')).toBe(words['licence.buyRefund']);
+      expect(await offers(page)).toEqual([
+        [words['licence.pass'], FAKE_STORE_PRICES.pass],
+        [words['licence.lifetime'], FAKE_STORE_PRICES.lifetime],
+      ]);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-voucher', 'licence-buy-close']);
+      expect(await text(page, 'licence-buy-voucher')).toBe(words['licence.voucher']);
+      await page.screenshot({ path: path.join(SHOTS, `licence-buy-${tag}-offers.png`) });
+    });
+
+    let receipt = '';
+    await test.step('lifetime: a create, the store\'s receipt, then a purchase the server can\'t answer: not confirmed, "Try again"', async () => {
+      config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
+      config.licence.purchase = { status: 503 };
+      await remote.go('DOWN', 'licence-buy/offers/1');
+      await remote.press('OK');
+      await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-phase', 'unconfirmed', { timeout: 60_000 });
+      expect(await text(page, 'licence-buy-line')).toBe(words['licence.buyUnconfirmed']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-retry', 'licence-buy-close']);
+      await remote.expectFocus('licence-buy/actions/0');
+      const posts = config.licence.requests.filter((r) => r.path === LICENCE_PURCHASE_PATH);
+      expect(posts.map((r) => r.status)).toEqual([503]);
+      receipt = String((posts[0]!.body as Record<string, unknown>).receipt);
+      expect(receipt).toMatch(/^fake-[0-9a-f]{32}$/);
+      await page.screenshot({ path: path.join(SHOTS, `licence-buy-${tag}-unconfirmed.png`) });
+    });
+
+    let code = '';
+    await test.step('"Try again" posts the same receipt: taken; the code the purchase made shows in the Buy screen\'s place', async () => {
+      config.licence.purchase = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
+      await remote.press('OK');
+      await expect.poll(() => focus(page), { timeout: 60_000 }).toBe('licence-code/actions/0');
+      code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
+      expect(code).toMatch(CODE);
+      const keys = householdKeys(await deriveHouseholdKey(code));
+      const posts = config.licence.requests.filter((r) => r.path === LICENCE_PURCHASE_PATH);
+      expect(posts.map((r) => r.status)).toEqual([503, 200]);
+      for (const post of posts) {
+        const body = post.body as Record<string, unknown>;
+        expect(Object.keys(body).sort()).toEqual(['appVersion', 'auth', 'country', 'householdId', 'platform', 'product', 'receipt', 'secret', 'store', 'tvId']);
+        expect([body.householdId, body.auth, body.country, body.store, body.product, body.receipt, body.platform]).toEqual([keys.householdId, keys.auth, 'US', 'fake', 'lifetime', receipt, 'browser']);
+      }
+      // One create, before the purchase; nothing of the code in the clear.
+      expect(config.licence.requests.filter((r) => r.path === LICENCE_HOUSEHOLD_PATH).map((r) => r.status)).toEqual([200]);
+      for (const request of config.licence.requests) expect(leaks(JSON.stringify(request.body), [code, toBase64Url(await deriveHouseholdKey(code))]), request.path).toEqual([]);
+    });
+
+    await test.step('"Done": the page says lifetime, thanks, and has no "Buy a licence"', async () => {
+      await remote.press('OK');
+      await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
+      await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
+      expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
+      expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+      expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
+      await page.screenshot({ path: path.join(SHOTS, `licence-buy-${tag}-thanks.png`) });
+      // The focus where "Buy a licence" was: "Close" now.
+      await remote.expectFocus('licence/actions/3');
+      await remote.go('OK', settingsRow('licence'));
+    });
+
+    expect(errors).toEqual([]);
+  });
+
+  test(`a locked TV redeems a voucher from the lock card: too short, unknown, used, then good (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}`);
+    await settled(live);
+    await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+    const screen = page.getByTestId('licence-voucher-screen');
+    const voucher = page.getByTestId('licence-voucher');
+
+    await test.step('locked: the card; Buy opens the Buy screen; "I have a voucher" its field', async () => {
+      config.licence.next = { state: 'locked' };
+      await expect.poll(() => checkNow(page).then((v) => v?.state ?? null), { timeout: 15_000 }).toBe('locked');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
+      await remote.go('OK', 'licence-buy/offers/0');
+      await remote.go('DOWN', 'licence-buy/offers/1');
+      await remote.go('DOWN', 'licence-buy/actions/0');
+      await remote.go('OK', 'licence-voucher/field/0');
+      expect(await text(page, 'licence-voucher-title')).toBe(words['licence.voucherTitle']);
+      // (The length as the locale writes numbers.)
+      expect(await text(page, 'licence-voucher-body')).toContain(words['licence.voucherBody'].split('{')[0]!.trim());
+      await expect(page.locator('#licence-voucher-code')).toHaveAttribute('dir', 'ltr');
+    });
+
+    await test.step('too short: its problem, the focus back on the field, nothing sent', async () => {
+      await typeVoucher(remote, screen, 'K7Q2');
+      await remote.press('OK');
+      await expect(voucher).toHaveAttribute('data-problem', 'length');
+      await remote.expectFocus('licence-voucher/field/0');
+      expect(config.licence.requests.filter((r) => r.path === LICENCE_REDEEM_PATH)).toEqual([]);
+    });
+
+    await test.step('one no one has, then one used: each its notice, the focus on the field', async () => {
+      config.licence.redeem = { state: 'locked' };
+      config.licence.voucher(VOUCHER, { kind: 'lifetime' });
+      config.licence.vouchers.set(USED, null);
+      for (const [typed, notice, key] of [
+        [STRANGER, 'unknown', 'licence.voucherUnknown'],
+        [USED, 'used', 'licence.voucherUsed'],
+      ] as const) {
+        await typeVoucher(remote, screen, typed);
+        await remote.press('OK');
+        await expect(voucher).toHaveAttribute('data-notice', notice, { timeout: 30_000 });
+        expect(await text(page, 'licence-voucher-notice')).toBe(words[key]);
+        await remote.expectFocus('licence-voucher/field/0');
+      }
+      await page.screenshot({ path: path.join(SHOTS, `licence-voucher-${tag}-used.png`) });
+      expect(config.licence.requests.filter((r) => r.path === LICENCE_REDEEM_PATH).map((r) => r.status)).toEqual([404, 409]);
+    });
+
+    await test.step('the good one, typed in lower case with dashes: the card goes, the live list is back, licensed for life', async () => {
+      await typeVoucher(remote, screen, VOUCHER.toLowerCase().replace(/(.{4})(?=.)/g, '$1-'));
+      await expect(page.locator('#licence-voucher-code')).toHaveValue(VOUCHER.replace(/(.{4})(?=.)/g, '$1 '));
+      await remote.press('OK');
+      await expect.poll(() => focus(page), { timeout: 30_000 }).toMatch(/^live\//);
+      expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, reason: null });
+      const redeems = config.licence.requests.filter((r) => r.path === LICENCE_REDEEM_PATH);
+      expect(redeems.map((r) => r.status)).toEqual([404, 409, 200]);
+      const body = redeems[2]!.body as Record<string, unknown>;
+      expect(Object.keys(body).sort()).toEqual(['appVersion', 'code', 'platform', 'secret', 'tvId']);
+      expect(body.code).toBe(VOUCHER);
+      await expect(page.getByTestId('licence-lock-screen')).toHaveCount(0);
+    });
+
+    expect(errors).toEqual([]);
+  });
+}
+
+test('the store\'s answers: the viewer cancels, the store fails, the store can\'t sell here (en-US)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const query = `locale=en-US&api=${encodeURIComponent(config.origin)}`;
+  const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, query);
+  await settled(live);
+  await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+  config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
+  const buy = page.getByTestId('licence-buy');
+
+  /** The app again with the fake store's `mode`, then Settings › Licence › "Buy a licence" (its place: no seat, or one with a code). */
+  const openBuy = async (mode: string, at: string): Promise<void> => {
+    await page.goto(`/?${query}&store=${mode}`);
+    await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
+    await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+    await openSettings(remote, 'RIGHT');
+    await toSettingsRow(remote, 'licence');
+    await remote.go('OK', 'licence/actions/0');
+    for (let i = 1; i <= 3; i++) await remote.go('RIGHT', `licence/actions/${i}`);
+    expect(await text(page, 'licence-buy')).toBe(ENGLISH['licence.buy']);
+    await remote.go('OK', at);
+  };
+
+  await test.step('the viewer cancels in the store: quietly back on the offer, nothing posted', async () => {
+    await openBuy('cancel', 'licence-buy/offers/0');
+    await remote.press('OK');
+    await expect.poll(() => config.licence.requests.filter((r) => r.path === LICENCE_HOUSEHOLD_PATH).length, { timeout: 30_000 }).toBe(1);
+    await expect(buy).toHaveAttribute('data-phase', 'ready', { timeout: 30_000 });
+    await expect(buy).toHaveAttribute('data-notice', '');
+    await remote.expectFocus('licence-buy/offers/0');
+    expect(config.licence.requests.filter((r) => r.path === LICENCE_PURCHASE_PATH)).toEqual([]);
+  });
+
+  await test.step('the store fails: its line, the focus on the offer', async () => {
+    await openBuy('fail', 'licence-buy/offers/0');
+    await remote.go('DOWN', 'licence-buy/offers/1');
+    await remote.press('OK');
+    await expect(buy).toHaveAttribute('data-notice', 'failed', { timeout: 30_000 });
+    expect(await text(page, 'licence-buy-notice')).toBe(ENGLISH['licence.buyFailed']);
+    await remote.expectFocus('licence-buy/offers/1');
+    expect(config.licence.requests.filter((r) => r.path === LICENCE_PURCHASE_PATH)).toEqual([]);
+  });
+
+  await test.step('a store that can\'t sell here: no offers, its line, the focus on "I have a voucher"', async () => {
+    await openBuy('none', 'licence-buy/actions/0');
+    await expect(buy).toHaveAttribute('data-count', '0');
+    expect(await text(page, 'licence-buy-line')).toBe(ENGLISH['licence.buyNone']);
+    expect(await text(page, 'licence-buy-voucher')).toBe(ENGLISH['licence.voucher']);
+  });
+
+  expect(errors).toEqual([]);
+});

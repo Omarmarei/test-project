@@ -125,6 +125,20 @@ describe('the lock card’s state', () => {
     expect(calls).toEqual(['have', 'page']);
   });
 
+  it('Buy opens the Buy screen when it has one (step 74a3); "I already have a licence" stays the link screen', () => {
+    const nav = createNavigator({ root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] }, rootBack: 'exit-dialog', exit: () => undefined, exitDialog: () => undefined });
+    const licence = { view: signal<LicenceView | null>(null), checkNow: () => new Promise<LicenceResult | null>(() => undefined) };
+    const check = createLicenceCheck(licence);
+    const calls: string[] = [];
+    const card = createLockCard({ nav, locked: signal<LicenceLockReason | null>('over'), check, page: () => calls.push('page'), buy: () => calls.push('buy'), have: () => calls.push('have'), settings: () => calls.push('settings'), rootBack: 'exit-dialog', leave: () => undefined });
+    card.open();
+    nav.handle('OK');
+    expect(calls).toEqual(['buy']);
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    expect(calls).toEqual(['buy', 'have']);
+  });
+
   it('"Settings" opens Settings', () => {
     const { nav, card, calls } = setup();
     card.open();

@@ -699,6 +699,53 @@ for (const { locale, tag } of [
             await remote.press('BACK');
             await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('licence-lock/actions/0');
             await look('licence-lock');
+            // The Buy screen from the card's Buy (step 74a3): its offers; "I have a voucher" with a problem, then a
+            // voucher no one has; a refused create's line under the offers (73a's conflict, the longest); a purchase
+            // not confirmed. The stand-in answers `locked` throughout, so the card stays under it.
+            await remote.go('OK', 'licence-buy/offers/0');
+            await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-count', '2');
+            await look('licence-buy');
+            await remote.go('DOWN', 'licence-buy/offers/1');
+            await remote.go('DOWN', 'licence-buy/actions/0');
+            await remote.go('OK', 'licence-voucher/field/0');
+            const voucherScreen = page.getByTestId('licence-voucher-screen');
+            const typeVoucher = async (typed: string): Promise<void> => {
+              await remote.go('UP', 'licence-voucher/field/0');
+              await remote.press('OK');
+              await expect(voucherScreen).toHaveAttribute('data-editing', 'licence-voucher-code');
+              await page.keyboard.press('Control+A');
+              await page.keyboard.press('Backspace');
+              await page.keyboard.type(typed);
+              await remote.press('OK');
+              await expect(voucherScreen).toHaveAttribute('data-editing', '');
+              await remote.expectFocus('licence-voucher/actions/0');
+            };
+            await typeVoucher('K7Q2');
+            await remote.press('OK');
+            await expect(page.getByTestId('licence-voucher')).toHaveAttribute('data-problem', 'length');
+            await look('licence-voucher-problem');
+            config.licence.redeem = { state: 'locked' };
+            await typeVoucher('AAAA BBBB CCCC');
+            await remote.press('OK');
+            await expect(page.getByTestId('licence-voucher')).toHaveAttribute('data-notice', 'unknown', { timeout: 30_000 });
+            await look('licence-voucher-unknown');
+            config.licence.redeem = null;
+            await remote.go('BACK', 'licence-buy/actions/0');
+            await remote.go('UP', 'licence-buy/offers/1');
+            config.licence.household = { status: 409 };
+            await remote.press('OK');
+            await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-notice', 'conflict', { timeout: 30_000 });
+            await remote.expectFocus('licence-buy/offers/1');
+            await look('licence-buy-conflict');
+            config.licence.household = { state: 'locked' };
+            config.licence.purchase = { status: 503 };
+            await remote.press('OK');
+            await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-phase', 'unconfirmed', { timeout: 30_000 });
+            await look('licence-buy-unconfirmed');
+            config.licence.household = null;
+            config.licence.purchase = null;
+            await remote.go(next, 'licence-buy/actions/1');
+            await remote.go('OK', 'licence-lock/actions/0');
             config.licence.next = null;
             await remote.go(next, 'licence-lock/actions/1');
             await remote.go(next, 'licence-lock/actions/2');

@@ -245,7 +245,7 @@ test('from the Licence page: a full code’s TVs, one removed, then joined (en-U
     await expect.poll(() => statusOf(code), { timeout: 15_000 }).toBe('joined');
     expect(await text(page, 'licence-household-line')).toBe(ENGLISH['licence.joined']);
     await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.seats, v.household])), { timeout: 15_000 }).toEqual([5, true]);
-    expect(await page.locator('.licence__buttons [data-testid]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')))).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+    expect(await page.locator('.licence__buttons [data-testid]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')))).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-buy', 'licence-close']);
   });
 
   expect(errors).toEqual([]);

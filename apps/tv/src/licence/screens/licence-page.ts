@@ -1,9 +1,11 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
 import type { LicenceResult } from '@lablo/data/client';
-import type { LifecycleEvent } from '@lablo/platform-api';
+import type { LifecycleEvent, Store } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
-import type { LicenceCreate, LicenceView } from '../licence-schedule';
+import type { LicenceAsk, LicenceView } from '../licence-schedule';
+import type { BuyScreen } from './buy';
+import { buyable, createBuy } from './buy';
 import type { HouseholdHost, HouseholdMaking } from './household';
 import { LICENCE_CODE_SCREEN, householdActions, seatLabel } from './household';
 import type { LinkScreen } from './link';
@@ -26,6 +28,8 @@ import { createSeats } from './seats';
  * seat, "Show the Lablo code" with a seat and a code kept, neither with a seat and no code kept.
  * Step 73b1 adds "Type a Lablo code" (no seat, or a seat and no code kept), "Add this TV" (no seat
  * and a code kept, in place of "Make") and "Your TVs" (a seat and a code kept): household.ts.
+ * Step 74a3 adds "Buy a licence" before "Close" (a trial, a lock or a pass: buy.ts) with a host
+ * that names the household, and the thanks after a purchase or a voucher.
  *
  * licence.js code (a lazy file): main-safe as the settings are.
  */
@@ -33,7 +37,7 @@ import { createSeats } from './seats';
 export const LICENCE_SCREEN = 'licence';
 
 /** The page's buttons, in order (the household's when it has one: `licenceActions`). */
-export const LICENCE_ACTIONS = ['check', 'make', 'add', 'join', 'show', 'tvs', 'close'] as const;
+export const LICENCE_ACTIONS = ['check', 'make', 'add', 'join', 'show', 'tvs', 'buy', 'close'] as const;
 export type LicenceAction = (typeof LICENCE_ACTIONS)[number];
 
 /** The TVs a licence holds (`LICENCE_SEATS_MAX` in `@lablo/protocol/licence`, which licence.js doesn't load: a test pins them equal). */
@@ -45,7 +49,7 @@ export type LicenceCheck = 'idle' | 'checking' | 'checked' | 'failed';
 /** What the page reads and asks of main's licence schedule (`LicenceSchedule` fits). */
 export interface LicenceSource {
   readonly view: ReadonlySignal<LicenceView | null>;
-  checkNow(create?: LicenceCreate): Promise<LicenceResult | null>;
+  checkNow(ask?: LicenceAsk): Promise<LicenceResult | null>;
 }
 
 export interface LicencePageOptions {
@@ -60,6 +64,8 @@ export interface LicencePageOptions {
   readonly editor?: Pick<TextEditor, 'open'>;
   /** The app's hidden and shown (step 73b2a: the link screen's poll stops while hidden; step 73b2b2: "Add a TV"'s too). */
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
+  /** The platform's store, for the Buy screen (step 74a3; none: it says so, and takes vouchers). */
+  readonly store?: Store;
 }
 
 /** "Check now" (the page's and the lock card's): its state, and a run. */
@@ -93,13 +99,17 @@ export function createLicenceCheck(licence: LicenceSource): LicenceChecker {
   };
 }
 
-/** The page's buttons for `view`: "Check now", the household's (with a host), "Close". */
-export function licenceActions(view: LicenceView | null, household: boolean): LicenceAction[] {
+/**
+ * The page's buttons for `view`: "Check now", the household's (with a host), "Buy a licence" (with
+ * a Buy screen, step 74a3, when one can be bought), "Close".
+ */
+export function licenceActions(view: LicenceView | null, household: boolean, buy = false): LicenceAction[] {
   const actions: LicenceAction[] = ['check'];
   if (household) {
     const own = householdActions(view);
     for (let i = 0; i < own.length; i++) actions.push(own[i]!);
   }
+  if (buy && buyable(view)) actions.push('buy');
   actions.push('close');
   return actions;
 }
@@ -120,6 +130,10 @@ export interface LicencePage {
   readonly seats: Seats | null;
   /** The link screen (step 73b2a; `null` without a host that pairs). */
   readonly link: LinkScreen | null;
+  /** The Buy screen (step 74a3; `null` without a host that names the household). */
+  readonly buy: BuyScreen | null;
+  /** A purchase or a voucher worked since the page opened: it thanks. */
+  readonly bought: ReadonlySignal<boolean>;
   /** Opens the page on "Check now". */
   open(): void;
 }
@@ -131,6 +145,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
   const making = signal<HouseholdMaking>('idle');
   const adding = signal(false);
   const code = signal<string | null>(null);
+  const bought = signal(false);
   let watching: (() => void) | null = null;
   const joined = (): void => {
     batch(() => {
@@ -153,11 +168,11 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
           joined,
         });
 
-  const actions = (): LicenceAction[] => licenceActions(licence.view.peek(), host !== undefined);
-  const zone = (): ZoneSpec => ({ kind: 'list', id: 'actions', axis: 'horizontal', count: actions().length });
-
-  /** The code screen over the page, with the kept code; `none` when the worker keeps none. */
-  const showCode = (none: () => void): void => {
+  /**
+   * The code screen over the page, or in place of `over` (step 74a3: the Buy screen) while that is
+   * on top, with the kept code; `none` when the worker keeps none.
+   */
+  const showCode = (none: () => void, over: Screen | null = null): void => {
     if (host === undefined) return;
     host.code().then(
       (kept) => {
@@ -165,8 +180,10 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
           none();
           return;
         }
+        const replacing = over !== null && nav.top === over;
         // Only over the page: one closed meanwhile keeps the code behind the PIN.
-        if (nav.top.id !== LICENCE_SCREEN) return;
+        if (!replacing && nav.top.id !== LICENCE_SCREEN) return;
+        if (replacing) nav.pop();
         code.value = kept;
         nav.push({
           id: LICENCE_CODE_SCREEN,
@@ -222,6 +239,24 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
       );
   };
 
+  /**
+   * A purchase or a voucher worked (step 74a3): the page thanks; a purchase that made the code
+   * shows it in the Buy screen's place, and otherwise the Buy screen (`over`) closes when on top.
+   */
+  const thank = (made: boolean, over: Screen | null): void => {
+    bought.value = true;
+    const close = (): void => {
+      if (over !== null && nav.top === over) nav.pop();
+    };
+    if (made) showCode(close, over);
+    else close();
+  };
+  // (`host.id` is read here, not kept: a host's method may use `this`.)
+  const buy = host === undefined || host.id === undefined ? null : createBuy({ nav, licence, host: { info: () => host.info(), id: () => host.id!() }, store: options.store, editor: options.editor ?? { open: () => false }, done: thank });
+
+  const actions = (): LicenceAction[] => licenceActions(licence.view.peek(), host !== undefined, buy !== null);
+  const zone = (): ZoneSpec => ({ kind: 'list', id: 'actions', axis: 'horizontal', count: actions().length });
+
   const show = (): void => {
     if (host === undefined) return;
     host.hasPin().then(
@@ -242,9 +277,12 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
     code,
     seats,
     link,
+    buy,
+    bought,
     open() {
       // A check from an earlier opening still running shows as such; a finished one's line is gone.
       checker.opened();
+      bought.value = false;
       if (making.peek() !== 'making')
         batch(() => {
           making.value = 'idle';
@@ -264,6 +302,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
             else seats?.join.open();
           }
           else if (action === 'tvs') seats?.tvs.open(null);
+          else if (action === 'buy') buy?.open();
           else nav.pop();
         },
       });

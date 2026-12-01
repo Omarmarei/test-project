@@ -23,8 +23,8 @@ import { SETTINGS_ROWS, SETTINGS_FIRST, fromSettingsRow, settingsRow } from './s
  *
  * - **The trial or pass ended** (the stand-in's `locked`): the lock card over the live screen,
  *   "Lablo is locked", why, what stays open; Buy · I already have a licence · Check now · Settings,
- *   on Buy. The colour keys open nothing under it. Buy and "I already have a licence" open the
- *   Licence page (72c); Settings opens over the card with "Check the connection" and the rest, and
+ *   on Buy. The colour keys open nothing under it. Buy opens the Buy screen (step 74a3), "I
+ *   already have a licence" the link screen (73b2a); Settings opens over the card with "Check the connection" and the rest, and
  *   Back returns to the card. Back on the card: "Exit Lablo?" (Stay keeps it). The funnel's
  *   `trial_start` and `locked` (the step and its time only). A check that answers lifetime: the
  *   card goes, the live list is back.
@@ -118,11 +118,11 @@ for (const { locale, tag } of [
       await expect.poll(() => focus(page)).toBe('licence-lock/actions/0');
     });
 
-    await test.step('Buy opens the Licence page (until 74a), "I already have a licence" the link screen (73b2a); Back returns to the card', async () => {
-      await remote.go('OK', 'licence/actions/0');
-      await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'locked');
-      expect(await text(page, 'licence-heading')).toBe(words['licence.locked']);
-      expect(await text(page, 'licence-line')).toBe(words['licence.over']);
+    await test.step('Buy opens the Buy screen (74a3), "I already have a licence" the link screen (73b2a); Back returns to the card', async () => {
+      // (The browser's fake store: its two offers, the focus on the first.)
+      await remote.go('OK', 'licence-buy/offers/0');
+      expect(await text(page, 'licence-buy-title')).toBe(words['licence.buyTitle']);
+      await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-count', '2');
       await remote.go('BACK', 'licence-lock/actions/0');
       await remote.go(next, 'licence-lock/actions/1');
       await remote.go('OK', 'licence-link/actions/0');

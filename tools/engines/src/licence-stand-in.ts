@@ -39,12 +39,22 @@
  * `household`, `join`) for a TV seated there is then `licensed` with it; a TV with no seat (one
  * removed too) gets the answer as it is. No answer yet and a status stay as they are (the server
  * down).
+ *
+ * **A purchase and a voucher** (step 74a3, as the server's `purchaseLicence` and `redeemLicence`):
+ * - **the purchase** (`POST /v1/licence/purchase`, the route's exact fields): `purchase` answers it
+ *   as `household` answers a create (`null`: 503; a status: that, nothing kept); else 404 for a
+ *   household the stand-in doesn't know, 401 for another `auth`, 409 for a receipt another
+ *   household paid with; the household's licence (lifetime, or a pass for a year from the
+ *   stand-in's clock), once per receipt; the token for a seated TV `licensed` with it;
+ * - **the voucher** (`POST /v1/licence/redeem`): `voucher()` adds one; `redeem` answers it the same
+ *   way; 404 for no such voucher, 409 for one used; the voucher's licence becomes the TV's own,
+ *   which its answers (and its later checks) say when its household has none.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
 import type { SealedLabel } from '@lablo/protocol/licence';
-import { LICENCE_DEV_SEED_LABEL, LICENCE_SEATS_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
+import { LICENCE_DEV_SEED_LABEL, LICENCE_SEATS_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, purchaseRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
 import type { StandInAnswer } from './pair-stand-in';
 
 /** The check's route. */
@@ -55,11 +65,16 @@ export const LICENCE_HOUSEHOLD_PATH = '/v1/licence/household';
 export const LICENCE_SEAT_PATH = '/v1/licence/seat';
 export const LICENCE_SEATS_PATH = '/v1/licence/seats';
 export const LICENCE_SEAT_REMOVE_PATH = '/v1/licence/seat/remove';
-const PATHS = [LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_SEAT_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_REMOVE_PATH];
+/** A store's purchase and a voucher (step 74a3). */
+export const LICENCE_PURCHASE_PATH = '/v1/licence/purchase';
+export const LICENCE_REDEEM_PATH = '/v1/licence/redeem';
+const PATHS = [LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_SEAT_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_REMOVE_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH];
 
 const DAY_MS = 86_400_000;
 /** A token holds a week (the server's, ADR-016 §D). */
 const HOLD_MS = 7 * DAY_MS;
+/** A pass holds a year (the server's `LICENCE_PASS_MS`). */
+const PASS_MS = 365 * DAY_MS;
 
 const DEV_KEYS = signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL)));
 
@@ -138,6 +153,8 @@ export interface StandInHousehold {
 
 const FOUR_FIELDS = 'auth,householdId,secret,tvId';
 const SEVEN_FIELDS = 'appVersion,auth,householdId,label,platform,secret,tvId';
+const PURCHASE_FIELDS = 'appVersion,auth,country,householdId,platform,product,receipt,secret,store,tvId';
+const REDEEM_FIELDS = 'appVersion,code,platform,secret,tvId';
 
 function keysOf(parsed: unknown): string {
   return typeof parsed === 'object' && parsed !== null ? Object.keys(parsed).sort().join(',') : '';
@@ -150,6 +167,16 @@ export class LicenceStandIn {
   household: LicenceStandInNext | null = null;
   /** What the next joins get (`null`: `household`'s answer); the seats counted unless it names them (step 73b1). */
   join: LicenceStandInNext | null = null;
+  /** What the next purchases get (`null`: 503; step 74a3). */
+  purchase: LicenceStandInNext | null = null;
+  /** What the next vouchers get (`null`: 503; step 74a3). */
+  redeem: LicenceStandInNext | null = null;
+  /** The receipts taken, and the household each paid for (step 74a3). */
+  readonly receipts = new Map<string, string>();
+  /** The vouchers the test gave: each one's licence, `null` once used (step 74a3). */
+  readonly vouchers = new Map<string, StandInLicence | null>();
+  /** The TVs' own licences, by `tvId` (a voucher's, step 74a3). */
+  readonly tvLicences = new Map<string, StandInLicence>();
   /** The households by id (step 73b1). */
   readonly households = new Map<string, StandInHousehold>();
   /** Every TV that asked anything (the server registers a TV at its first check, create or join). */
@@ -172,7 +199,19 @@ export class LicenceStandIn {
     }
     const path = url.split('?')[0]!;
     const [status, answer] =
-      path === LICENCE_HOUSEHOLD_PATH ? this.create(parsed) : path === LICENCE_SEAT_PATH ? this.joinOne(parsed) : path === LICENCE_SEATS_PATH ? this.list(parsed, false) : path === LICENCE_SEAT_REMOVE_PATH ? this.list(parsed, true) : this.handle(parsed);
+      path === LICENCE_HOUSEHOLD_PATH
+        ? this.create(parsed)
+        : path === LICENCE_SEAT_PATH
+          ? this.joinOne(parsed)
+          : path === LICENCE_SEATS_PATH
+            ? this.list(parsed, false)
+            : path === LICENCE_SEAT_REMOVE_PATH
+              ? this.list(parsed, true)
+              : path === LICENCE_PURCHASE_PATH
+                ? this.buy(parsed)
+                : path === LICENCE_REDEEM_PATH
+                  ? this.use(parsed)
+                  : this.handle(parsed);
     this.requests.push({ path, body: parsed, status });
     return Promise.resolve(json(status, answer));
   }
@@ -190,6 +229,11 @@ export class LicenceStandIn {
     const household = this.households.get(householdId);
     if (household === undefined) throw new Error('the stand-in has no such household');
     household.licence = licence;
+  }
+
+  /** A voucher the TV can redeem (step 74a3): its code (12 Crockford characters) and the licence it gives. */
+  voucher(code: string, licence: StandInLicence): void {
+    this.vouchers.set(code, licence);
   }
 
   private householdOf(householdId: string, auth: string): StandInHousehold {
@@ -274,6 +318,42 @@ export class LicenceStandIn {
     return [200, JSON.stringify({ seats })];
   }
 
+  /** A store's purchase for the household (step 74a3). */
+  private buy(parsed: unknown): [number, string] {
+    const request = purchaseRequestSchema.safeParse(parsed);
+    if (!request.success || keysOf(parsed) !== PURCHASE_FIELDS) return [400, '{"error":"invalid"}'];
+    const { tvId, householdId, auth, product, receipt } = request.data;
+    this.tvs.add(tvId);
+    const next = this.purchase;
+    if (next === null || 'status' in next) return this.token(tvId, next);
+    const household = this.households.get(householdId);
+    if (household === undefined) return [404, '{"error":"not_found"}'];
+    if (household.authHash !== tokenHash(auth)) return [401, '{"error":"unauthorized"}'];
+    const paid = this.receipts.get(receipt);
+    if (paid !== undefined && paid !== householdId) return [409, '{"error":"conflict"}'];
+    if (paid === undefined) {
+      this.receipts.set(receipt, householdId);
+      household.licence = product === 'lifetime' ? { kind: 'lifetime' } : { kind: 'pass', until: this.now() + PASS_MS };
+    }
+    return this.token(tvId, this.forTv(tvId, next));
+  }
+
+  /** A voucher redeemed: the TV's own licence (step 74a3). */
+  private use(parsed: unknown): [number, string] {
+    const request = licenceRedeemRequestSchema.safeParse(parsed);
+    if (!request.success || keysOf(parsed) !== REDEEM_FIELDS) return [400, '{"error":"invalid"}'];
+    const { tvId, code } = request.data;
+    this.tvs.add(tvId);
+    const next = this.redeem;
+    if (next === null || 'status' in next) return this.token(tvId, next);
+    const licence = this.vouchers.get(code);
+    if (licence === undefined) return [404, '{"error":"not_found"}'];
+    if (licence === null) return [409, '{"error":"conflict"}'];
+    this.vouchers.set(code, null);
+    this.tvLicences.set(tvId, licence);
+    return this.token(tvId, this.forTv(tvId, next));
+  }
+
   private handle(parsed: unknown): [number, string] {
     const request = licenceCheckRequestSchema.safeParse(parsed);
     if (!request.success || keysOf(parsed) !== 'appVersion,platform,secret,tvId') return [400, '{"error":"invalid"}'];
@@ -288,11 +368,14 @@ export class LicenceStandIn {
    */
   private forTv(tvId: string, next: LicenceStandInNext | null): LicenceStandInNext | null {
     if (next === null || 'status' in next) return next;
+    const own = this.tvLicences.get(tvId) ?? null;
     const mine = this.seatOf(tvId);
-    if (mine === null) return next;
+    if (mine === null) return own === null ? next : ({ ...next, state: 'licensed', licence: own } as LicenceStandInNext);
     const household = this.households.get(mine.householdId)!;
     const seats = next.seats ?? household.seats.length;
-    return household.licence === null ? { ...next, seats } : ({ ...next, state: 'licensed', licence: household.licence, seats } as LicenceStandInNext);
+    // The household's licence, else the TV's own (a voucher's, step 74a3).
+    const licence = household.licence ?? own;
+    return licence === null ? { ...next, seats } : ({ ...next, state: 'licensed', licence, seats } as LicenceStandInNext);
   }
 
   /** `next`'s answer for the TV `tvId`: a token signed with the dev licence key, a status, or 503. */
