@@ -177,14 +177,16 @@ export function createAddTv(options: AddTvOptions): AddTvScreen {
     pollTimer = null;
   };
 
+  /**
+   * The next read in `PAIR_POLL_MS`, unless the app is hidden (shown, it reads at once). Every
+   * caller is an answer for this opening while waiting, with no timer set.
+   */
   const schedule = (): void => {
-    clearPoll();
-    if (hidden || !shown() || phase.peek() !== 'waiting') return;
-    pollTimer = timers.set(poll, PAIR_POLL_MS);
+    if (!hidden) pollTimer = timers.set(poll, PAIR_POLL_MS);
   };
 
+  /** Back to the field with why (an answer: no timer is set). */
   const fail = (found: AddTvNotice): void => {
-    clearPoll();
     notice.value = found;
     show('typing', found !== 'rate' && found !== 'failed');
   };

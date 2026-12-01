@@ -16,6 +16,7 @@ import { phoneLinks } from '../tools/engines/src/pair-phone';
 import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
+import { newTv, newTvReads, newTvSays } from './new-tv';
 import { settled, startWatching, toSourceTypes, typeInto } from './onboard';
 import { restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
@@ -647,6 +648,44 @@ for (const { locale, tag } of [
             await remote.go('OK', 'licence-remove/buttons/0');
             await look('licence-remove');
             await remote.go('OK', 'licence-tvs/rows/0');
+            // Your TVs › "Add a TV" (step 73b2b2), its views: a field problem, waiting with the new TV's
+            // read, the longest notice (`join_failed`'s in both languages), then "TV added".
+            for (let i = 1; i < 5; i += 1) await remote.go('DOWN', `licence-tvs/rows/${i}`);
+            await remote.go('DOWN', 'licence-tvs/actions/0');
+            await remote.go('OK', 'licence-add-tv/field/0');
+            const addTv = page.getByTestId('licence-add-tv');
+            const typeLink = async (typed: string): Promise<void> => {
+              await remote.go('UP', 'licence-add-tv/field/0');
+              await remote.press('OK');
+              await expect(page.getByTestId('licence-add-tv-screen')).toHaveAttribute('data-editing', 'licence-add-tv-code');
+              await page.keyboard.press('Control+A');
+              await page.keyboard.press('Backspace');
+              await page.keyboard.type(typed);
+              await remote.press('OK');
+              await expect(page.getByTestId('licence-add-tv-screen')).toHaveAttribute('data-editing', '');
+              await remote.expectFocus('licence-add-tv/actions/0');
+            };
+            await typeLink('7AB');
+            await remote.press('OK');
+            await expect(addTv).toHaveAttribute('data-problem', 'length');
+            await look('licence-add-tv-problem');
+            for (const [status, shown] of [
+              ['join_failed', 'licence-add-tv-notice'],
+              ['joined', 'licence-add-tv-added'],
+            ] as const) {
+              const tv = await newTv(config.origin);
+              await typeLink(tv.code);
+              await remote.press('OK');
+              await expect(addTv).toHaveAttribute('data-phase', 'waiting', { timeout: 30_000 });
+              await newTvReads(tv);
+              await expect(addTv).toHaveAttribute('data-progress', 'received', { timeout: 15_000 });
+              if (status === 'join_failed') await look('licence-add-tv-waiting');
+              await newTvSays(tv, status);
+              await expect(addTv).toHaveAttribute('data-phase', status === 'joined' ? 'added' : 'typing', { timeout: 15_000 });
+              await look(shown);
+            }
+            await remote.press('OK');
+            await expect.poll(() => focus(page)).toMatch(/^licence-tvs\//);
             await remote.go('BACK', 'licence/actions/2');
             await remote.go(back, 'licence/actions/1');
             config.licence.household = null;

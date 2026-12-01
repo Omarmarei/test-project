@@ -247,8 +247,9 @@ export function createSeats(options: SeatsOptions): Seats {
           host: sender,
           editor,
           lifecycle: options.lifecycle,
+          // (The add screen sits over the list: the list is open.)
           added: () => {
-            if (list !== null && list.open) load();
+            load();
             void licence.checkNow();
           },
         });

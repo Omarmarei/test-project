@@ -274,20 +274,21 @@ describe('"Add a TV": sending and waiting', () => {
     t.progress[1]!.resolve({ state: 'received' });
     await flush();
     expect(t.add.received.value).toBe(true);
-    // A poll that couldn't read: "still trying", and the poll goes on.
+    // A poll that couldn't read: "still trying" (what was received stays), and the poll goes on.
     t.tick();
     t.progress[2]!.resolve({ state: 'failed', failure: 'network' });
     await flush();
     expect([t.add.trouble.value, t.add.received.value, t.add.phase.value]).toEqual([true, true, 'waiting']);
     t.tick();
-    t.progress[3]!.reject(new Error('the worker died'));
-    await flush();
-    expect([t.add.trouble.value, t.add.phase.value]).toEqual([true, 'waiting']);
-    t.tick();
-    t.progress[4]!.resolve({ state: 'open' });
+    t.progress[3]!.resolve({ state: 'open' });
     await flush();
     expect([t.add.trouble.value, t.add.received.value]).toEqual([false, false]);
-    expect(t.live()).toHaveLength(1);
+    // A worker that died: "still trying" too, and the poll goes on.
+    t.tick();
+    t.progress[4]!.reject(new Error('the worker died'));
+    await flush();
+    expect([t.add.trouble.value, t.add.phase.value]).toEqual([true, 'waiting']);
+    expect(t.live().map((timer) => timer.ms)).toEqual([PAIR_POLL_MS]);
     expect(t.added()).toBe(0);
   });
 
@@ -357,7 +358,13 @@ describe('"Add a TV": sending and waiting', () => {
     expect(t.nav.top.id).toBe('licence-tvs');
     t.links[0]!.resolve({ ok: true });
     await flush();
-    expect([t.live().length, t.progress.length]).toEqual([0, 0]);
+    expect([t.add.phase.value, t.live().length, t.progress.length]).toEqual(['sending', 0, 0]);
+    t.add.open();
+    t.send('abcd efgh');
+    t.nav.handle('BACK');
+    t.links[1]!.reject(new Error('the worker died'));
+    await flush();
+    expect([t.add.phase.value, t.add.notice.value]).toEqual(['sending', null]);
 
     t.add.open();
     await t.waiting();
@@ -374,6 +381,54 @@ describe('"Add a TV": sending and waiting', () => {
     await flush();
     // Dropped: no "TV added", no reload.
     expect([t.add.phase.value, t.added(), t.live().length]).toEqual(['waiting', 0, 0]);
+    t.add.open();
+    await t.waiting();
+    t.tick();
+    t.nav.handle('BACK');
+    t.progress[1]!.reject(new Error('the worker died'));
+    await flush();
+    expect([t.add.trouble.value, t.live().length]).toEqual([false, 0]);
+  });
+
+  it('starts each send clean: no notice, nothing received, no trouble; an opening after one that waited starts typing', async () => {
+    const t = setup();
+    t.add.open();
+    t.send('abcd efgh');
+    t.links[0]!.resolve({ ok: false, failure: 'rate' });
+    await flush();
+    expect([t.add.notice.value, focusOf(t.nav)]).toEqual(['rate', 'licence-add-tv/actions/0']);
+    // "Send" again, the field as it was.
+    t.nav.handle('OK');
+    expect([t.add.phase.value, t.add.notice.value, t.links.length]).toEqual(['sending', null, 2]);
+    t.links[1]!.resolve({ ok: true });
+    await flush();
+    t.tick();
+    t.progress[0]!.resolve({ state: 'received' });
+    await flush();
+    t.tick();
+    t.progress[1]!.resolve({ state: 'failed', failure: 'timeout' });
+    await flush();
+    expect([t.add.received.value, t.add.trouble.value]).toEqual([true, true]);
+    t.tick();
+    t.progress[2]!.resolve({ state: 'done', status: 'join_failed' });
+    await flush();
+    expect([t.add.phase.value, t.add.notice.value]).toEqual(['typing', 'join-failed']);
+    expect([t.add.received.value, t.add.trouble.value]).toEqual([true, true]);
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    expect([t.add.phase.value, t.add.notice.value, t.add.received.value, t.add.trouble.value]).toEqual(['sending', null, false, false]);
+    t.links[2]!.resolve({ ok: true });
+    await flush();
+    t.tick();
+    t.progress[3]!.resolve({ state: 'received' });
+    await flush();
+    t.tick();
+    t.progress[4]!.resolve({ state: 'failed', failure: 'timeout' });
+    await flush();
+    // Left while waiting, the new TV's code read and the server out of reach: the next opening starts typing.
+    t.nav.handle('BACK');
+    t.add.open();
+    expect([t.add.phase.value, t.add.received.value, t.add.trouble.value, focusOf(t.nav)]).toEqual(['typing', false, false, 'licence-add-tv/field/0']);
   });
 
   it('opens again empty: no text, problem or notice; a send from before it is dropped', async () => {
@@ -414,6 +469,12 @@ describe('"Add a TV": sending and waiting', () => {
     expect(t.live()).toHaveLength(0);
     t.emit('visible');
     expect(t.progress).toHaveLength(2);
+    t.progress[1]!.resolve({ state: 'sent' });
+    await flush();
+    expect(t.live().map((timer) => timer.ms)).toEqual([PAIR_POLL_MS]);
+    // Shown while a timer waits (a second "visible"): nothing more until it runs.
+    t.emit('visible');
+    expect([t.progress.length, t.live().length]).toEqual([2, 1]);
   });
 
   it('shown while not waiting asks nothing; the screen closed stops listening', async () => {
@@ -466,6 +527,7 @@ describe('"Add a TV" as drawn', () => {
     expect(textOf(byTestId(tree, 'licence-add-tv-title'))).toBe('TV added');
     expect(textOf(byTestId(tree, 'licence-add-tv-state'))).toBe('The new TV is on your Lablo code now.');
     expect(buttonsOf(tree)).toEqual([['licence-add-tv-done', 'Done']]);
+    expect(walk(tree).some((v) => propsOf(v)['size'] === 'm')).toBe(false);
   });
 
   it('words every problem and notice in both languages, the Arabic with no Latin letter', () => {
