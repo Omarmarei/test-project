@@ -41,6 +41,9 @@ export type LicenceProduct = (typeof LICENCE_PRODUCTS)[number];
 /** Where a licence was bought; `fake` is the browser's store (development and e2e; production refuses it). */
 export const LICENCE_STORES = ['samsung', 'paymentwall', 'fake'] as const;
 export type LicenceStore = (typeof LICENCE_STORES)[number];
+/** The stores a TV posts a receipt from (`/purchase`); Paymentwall's licence comes by its pingback instead. */
+export const PURCHASE_STORES = ['samsung', 'fake'] as const;
+export type PurchaseStore = (typeof PURCHASE_STORES)[number];
 /** The token's states. */
 export const LICENCE_STATES = ['trial', 'licensed', 'locked', 'exempt'] as const;
 export type LicenceState = (typeof LICENCE_STATES)[number];
@@ -139,7 +142,7 @@ export const purchaseRequestSchema = z.object({
   ...appFields,
   ...householdFields,
   country,
-  store: z.enum(['samsung', 'fake']),
+  store: z.enum(PURCHASE_STORES),
   product: z.enum(LICENCE_PRODUCTS),
   receipt: storeRef,
 });

@@ -544,6 +544,50 @@ describe('createLicenceSchedule', () => {
     await checked;
   });
 
+  it('posts a purchase when asked (step 74a2): that run alone carries the store’s receipt, after the run in progress; its answer shows; the next run is a check', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    const purchase = { country: 'SA', store: 'fake' as const, product: 'lifetime' as const, receipt: 'fake-0123' };
+    const bought = t.schedule.checkNow({ purchase });
+    // The run in progress first: no second worker meanwhile.
+    expect(t.engine.runs).toHaveLength(1);
+    t.engine.last.resolve(result(status('trial'), 'fresh', null, true));
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+    expect(t.engine.last.request).toEqual({ ...BUILD, policy: POLICY, counted: 0, purchase });
+    t.engine.last.resolve(result(status('licensed', { seats: 1 }), 'fresh', null, true));
+    expect(await bought).toEqual(result(status('licensed', { seats: 1 }), 'fresh', null, true));
+    expect(t.schedule.view.value).toEqual({ state: 'licensed', ends: null, reason: null, seats: 1, household: true, ahead: 0 });
+    const checked = t.schedule.checkNow();
+    await settle();
+    expect(t.engine.runs).toHaveLength(3);
+    expect(t.engine.last.request).toEqual({ ...BUILD, policy: POLICY, counted: 0 });
+    t.engine.last.resolve(result(status('licensed', { seats: 1 }), 'fresh', null, true));
+    await checked;
+  });
+
+  it('redeems a voucher when asked (step 74a2): that run alone carries the code; a failure answers as it is; the next run is a check', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.resolve(result(status('trial')));
+    await settle();
+    const redeemed = t.schedule.checkNow({ voucher: '0123456789AB' });
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+    expect(t.engine.last.request).toEqual({ ...BUILD, policy: POLICY, counted: 0, voucher: '0123456789AB' });
+    t.engine.last.resolve(result(status('trial'), 'cached', 'used'));
+    expect(await redeemed).toEqual(result(status('trial'), 'cached', 'used'));
+    const checked = t.schedule.checkNow();
+    await settle();
+    expect(t.engine.last.request).toEqual({ ...BUILD, policy: POLICY, counted: 0 });
+    t.engine.last.resolve(result(status('trial')));
+    await checked;
+  });
+
   it('is idle while no worker runs', async () => {
     const t = setup();
     expect(t.schedule.idle()).toBe(true);

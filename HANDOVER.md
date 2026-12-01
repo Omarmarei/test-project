@@ -1,88 +1,81 @@
-# Lablo IPTV: relay leg 235 opening prompt (written by leg 234, 2026-12-01)
+# Lablo IPTV: relay leg 236 opening prompt (written by leg 235, 2026-12-01)
 
-You are leg 235 of relay run `iptv-20261101-214120`. The product, **Lablo**, is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It ships Arabic (RTL) and English, and launches in the GCC and North America.
+You are leg 236 of relay run `iptv-20261101-214120`. The product, **Lablo**, is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It ships Arabic (RTL) and English, and launches in the GCC and North America.
 
 **Phase 2 is under way.** [docs/PLAN-2.md](docs/PLAN-2.md) (Omar, 2026-11-28) builds **Lablo 1.1**: a paid app (a 6-week trial from each TV's install, then a lock, purchase in the launch build), 14 new features, Samsung 2020 and up, the build at Chromium 68. **v1** is git tag `v1` at `daa8d58`: never move or delete it (a built copy is in `D:/Claude Code PlayGround/Lablo-v1/`). RELAY.md's "Phase 2: Omar's decisions" holds his nine decisions; phases 11–19 hold steps 60–86.
 
 ## Status
-- **Legs 1–233** did steps 1–33, 35–40, 39s1–39s7, 43–45, 48–65, 66a–66f, 67a–67d, 68a–68f, 69a–69h, 70, 71, 72, 73a, 73b. Older detail is in `docs/relay-archive.md`: grep it, never read it whole. RELAY.md is about 700 KB: read the top, the "Standard done" block (phase 11), your step, and the last progress rows; grep the rest.
-- **Leg 234 (this one): step 73c built, mutated and merged; step 73 ticked; 74a split.** PR #270 merged as `47575af`, 9/9 checks on the first run.
-  - **Two TVs in one e2e** (`e2e/two-tvs.ts`): TV B is a browser context of its own (`secondContext(browser)`: its own IndexedDB, so its own TV key; on `e2e:web` also its own `?device=`). Helpers: `tvOn`, `makeCode`, `openTvs`, `moveTo`, `typeIn`, `sendTo`, `shownLinkCode`, `linkFromCard`, `removeRow`, `tvRows`, `checkNow`, `licence`.
-  - **The story:**
-    - A makes the code; its household is licensed (lifetime) and holds four other TVs (five seats);
-    - B's join from A's code is a sixth seat, refused on both TVs in their own words;
-    - A frees a seat, B joins (licensed by the household), and A lists five TVs;
-    - A removes B: B's next check answers its own state while A stays licensed;
-    - no code, key, label key or label crosses in the clear.
-  - **`e2e/licence-two-tvs.spec.ts`** (stand-in): twice, A en/B ar and A ar/B en; B locks at its next check (the card again).
-  - **`e2e/licence-two-tvs-api.spec.ts`** (`e2e:web`, front block `10.250.x.y`, listed in both Playwright configs):
-    - A in Arabic, B in English; the lifetime voucher comes from support's CLI and is redeemed with A's id;
-    - the four other TVs are the test's, joining through the real `POST /v1/licence/seat`;
-    - B comes in by Settings › Licence › "I have a Lablo code";
-    - after the removal, B's next check is `exempt` with no seat (see the gotcha on the bundled config).
-  - **The licence stand-in** (`tools/engines/src/licence-stand-in.ts`): `licensed(householdId, licence | null)` and `StandInHousehold.licence`. As the server's `tokenFor` does, a token answer (`next`, `household`, `join`) for a TV seated in a licensed household becomes `licensed` with that licence. A TV with no seat gets the answer as it is. `null` and a status answer stay as they are. `licensed(id, null)` stands for 74b's refund.
-  - **The server's test** `licence-household.web.test.ts` ("frees the seat…") now goes past the trial: the removed TV is `locked`, the other stays licensed.
-  - **No product code.** main.js unchanged (494.0 of 500 KB on Tizen).
+- **Legs 1–234** did steps 1–33, 35–40, 39s1–39s7, 43–45, 48–65, 66a–66f, 67a–67d, 68a–68f, 69a–69h, 70, 71, 72, 73. Older detail is in `docs/relay-archive.md`: grep it, never read it whole. RELAY.md is about 715 KB: read the top, the "Standard done" block (phase 11), your step, and the last progress rows; grep the rest.
+- **Leg 235 (this one): step 74a1 built, mutated and merged; 74a2 refined.** PR #271 merged as `e26051b`.
+  - **What moved:** licence.js's 87 English words left `apps/tv/src/i18n/en.ts` (main.js) for `apps/tv/src/i18n/en-licence.ts` (`EN_LICENCE`, `LicenceKey`). licence.js's `APP_LAZY` line (`tools/build/src/lazy-files.ts`) lists that file, so the build fails if main.js holds it. Main keeps `licence.chip` (the live header's countdown).
+  - **How they load:** `openLicence` (`apps/tv/src/licence/screens/licence.ts`) calls `addEnglish(EN_LICENCE)` first. `addEnglish` (`apps/tv/src/i18n/loaded.ts`) makes a new `LOADED.en = { ...LOADED.en, ...words }`, so main's `EN` stays as written. ui's `createI18n` reads `catalogs.en[key]` for any key its own catalog lacks, so a runtime made earlier finds the words.
+  - **Types:** `MessageKey` = main's keys | `LicenceKey` (a type-only import). Arabic stays whole in `ar.ts` (ar.js is lazy already).
+  - **Tests and e2e** read `ENGLISH` (`apps/tv/src/i18n/english.ts`: both parts, never imported by the app) where they read licence words: 18 files. `test/vitest-setup.ts` adds the part as it adds Arabic.
+  - **New tests:**
+    - `apps/tv/src/i18n/en-licence.test.ts`, the source rule: each licence-part word is read only under `licence/screens/`, and at least once; no word of `en.ts` is read by licence.js alone; the parts share no key; together they hold Arabic's keys. It also tests `addEnglish` (a runtime made earlier, en-XA, Arabic untouched, `EN` unchanged).
+    - `licence-file.test.ts`: the real licence.js loaded with main's English only.
+    - `lazy-files.test.ts`: the rule and its refusal.
+  - **Sizes:** main.js 494.0 → **488.7 KB** on Tizen (−5.3), 478.4 → 473.1 on webOS; licence.js 31.7 → 37.1; ar.js 72.2, settings.js 186.4, cities.js 114.0 and the workers unchanged (licence worker 116.4 of 150). No core-js module came in (per-file probe). The built licence.js opens `openLicence` with `n.aW(l)`; main exports `aW=function(e){sp.en={...sp.en,...e}}`.
   - **Gates:**
-    - engines unit 465 (stand-in 10), household server tests 46, lint, typecheck;
-    - e2e 2/2 (13 s each), `e2e:web` 1/1, the neighbouring licence specs 31/31;
-    - mutation `artifacts/mutate73c.py`: 15/16 unit (`status-through` equivalent: `token()` answers a status first), and 3/3 e2e with a passing control.
-  - **74a split** (RELAY 74a's "Split in leg 234"): 74a1 the lever, 74a2 `Store`, the fake store and the worker's purchase and redeem, 74a3 the Buy screen and the voucher entry.
-  - **Docs:** architecture.md "Built in step 73c"; RELAY 73c's "Refined in leg 234" and "Built in leg 234"; progress row 234. No schema change, no migration, nothing in production. **The repo is PRIVATE.**
+    - typecheck, lint, `build:tv`; unit 19,442 (apps/tv 6,974, the rest 12,468);
+    - e2e: the licence specs and parental-first-pin 36/36 (en, ar, en-XA); `e2e:web`: voucher, household and add-tv, 6/6;
+    - mutation `artifacts/mutate74a1.py`: 10/10 unit, and 2/2 e2e (the control passed; with the call removed the page showed `licence.trial` where it wants "Free trial").
+  - **CI:** the first run hit two known flakes: the extras setBusy race (unit) and text-fit's XX:59 trap (e2e 2/2, both large-text runs at 07:59 UTC). One `rerun --failed` went 9/9.
+  - **74a2 refined** (RELAY 74a2's "Refined in leg 235"): `Store` in platform-api with `Platform.store()`, the fake store's query controls, the worker's `purchase` (household first) and `redeem`, the engine and host plumbing.
+  - **Docs:** ADR-011's amendment "A lazy file's English words"; architecture.md "Built in step 74a1"; RELAY 74a1's "Refined/Built in leg 235"; progress row 235. No schema change, no migration, nothing in production. **The repo is PRIVATE.**
 
 ## Read first
-1. **RELAY.md:** "Phase 2: Omar's decisions" (1, 2, 3, 4, 7); the "Standard done" block (phase 11) with its "No TV checks for now" line; **step 74** (grep `^- \[ \] 74\. `): 74a's "Split in leg 234", then **74a1**; 74b; the last progress rows (233, 234).
-2. **The code 74a1 builds on** (refine against these first):
-   - the i18n: `apps/tv/src/i18n/en.ts` (the English catalog in main), `ar.ts`, `apps/tv/src/i18n/*` (how `loadLanguage` adds ar.js; the catalog's typing and `t()`), the pseudo-locale (en-XA);
-   - the lazy files: `apps/tv/src/lazy/lazy-file.ts`, `licence-file.ts` and `licence-file.test.ts`, `tools/build/src/lazy-files.ts` (APP_LAZY), `tools/build/src/budgets.ts`;
-   - licence.js's screens (`apps/tv/src/licence/screens/*`), main's one licence word (`licence.chip` in `live/LiveApp.tsx`);
-   - the tests that read words: e2e specs import `EN`/`AR` (`e2e/licence-*.spec.ts`, `e2e/text-fit*.ts`), the catalog parity tests (grep `AR` parity / missing keys in `apps/tv/src/i18n/*.test.ts`).
-3. **Memory:** iptv-tv-bundle-polyfills (leg 234's word count and the measuring method), iptv-i18n-on-demand (step 61d: ar.js), iptv-store-build-test-copy (APP_LAZY, one line per lazy file), iptv-ui-test-gotchas (legs 228–234), iptv-text-fit-check, mutation-script-windows, iptv-repo-public-lablo, gh-pr-checks-watch-race, iptv-ci-media-ffmpeg-apt, bg-watcher-memory-reap.
+1. **RELAY.md:** "Phase 2: Omar's decisions" (1, 2, 3, 4, 7); the "Standard done" block (phase 11) with its "No TV checks for now" line; **step 74** (grep `^- \[ \] 74\. `): 74a's "Split in leg 234", 74a1 (done), then **74a2 and its "Refined in leg 235"**; 74a3; 74b; the last progress rows (234, 235).
+2. **The code 74a2 builds on** (confirm the refinement against these first):
+   - `packages/platform-api/src/index.ts` (`Platform`, `PlatformId`; platform-api imports nothing) and `packages/platform-browser/src/index.ts` (+ its test), and how Tizen/webOS adapters implement `Platform` (they'd answer `store()` with `null` until 75a/76a);
+   - `packages/data/src/licence-service.ts`: `run` (its create/join path, `household()`, `keepHousehold`, `readToken`, `keep`), `seatCall`, `post`, the request checks; `licence.worker.ts`; `licenceHandlers`;
+   - `apps/tv/src/data/engine.ts`'s licence methods (`checkLicence`, `licenceSeats`…: one worker per call);
+   - main's licence host wiring (`apps/tv/src/main.tsx`, `createLicenceFileHost({… household: {…} })`, near line 768) and the licence schedule that supplies the run's fields;
+   - `packages/protocol/src/licence.ts`: `purchaseRequestSchema` (needs `country`), `licenceRedeemRequestSchema`, `voucherCode`, `storeRef`, `LICENCE_PRODUCTS`;
+   - the server: `purchaseLicence` and `redeemLicence` in `apps/web/src/server/licence.ts`;
+   - the stand-in `tools/engines/src/licence-stand-in.ts` (does it answer `/purchase` and `/redeem`? 74a3's e2e needs it) and `e2e/licence-voucher-api.spec.ts` (today's redeem by `fetch`).
+   - **Open in the refinement:** where the TV's `country` comes from for `/purchase` (the schema requires it; the fake ignores it; Samsung's must be "retrieved from the TV": `DeviceInfo`? the config's geo?). Decide by what `info()` and the config give today, and write it into the step.
+3. **Memory:** iptv-i18n-on-demand (74a1's parts and `ENGLISH`), iptv-tv-bundle-polyfills (sizes, the per-file probe), iptv-store-build-test-copy, iptv-data-layer-test-gotchas, iptv-crypto-gotchas, iptv-zod-protocol-gotchas, iptv-web-backend-gotchas, iptv-ui-test-gotchas, mutation-script-windows, iptv-repo-public-lablo, gh-pr-checks-watch-race, iptv-ci-media-ffmpeg-apt, bg-watcher-memory-reap.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean;
-   - `git -C "<wt>" log --oneline -5` shows this handover's commit, `5789058` (73c's tick, row 234, 74a split), `47575af` (PR #270's merge = origin/main), `05bc56a`, `dbf91bf`;
-   - `origin/relay/iptv-20261101-214120` = `05bc56a` (an ancestor), so the next push fast-forwards;
+   - `git -C "<wt>" log --oneline -5` shows this handover's commit, `b73fb30` (74a1's tick, row 235, 74a2 refined), `e26051b` (PR #271's merge = origin/main), `51501b9`, `a67ef72`;
+   - `origin/relay/iptv-20261101-214120` = `51501b9` (an ancestor), so the next push fast-forwards;
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
 2. **No TVs** (option C): don't run `ares-device`.
-3. **Step 74a1, "The lever: licence.js's English words in licence.js"** (Standard done: refine first against the files above, write what changed into the step, tests first).
-   - **The measurement (leg 234):** of `en.ts`'s 88 `licence.*`/`lock.*` words, 87 are read only by licence.js (about 5.5 KB of text). Main reads only `licence.chip`. Re-measure with the method in memory iptv-tv-bundle-polyfills: each key's quoted literal in `apps/tv/src` outside tests and i18n.
-   - **Likely shape (to confirm in the refinement):**
-     - an English part licence.js carries (e.g. `apps/tv/src/i18n/en-licence.ts`, imported only by licence.js), added to the app's English catalog when licence.js loads, as ar.js adds Arabic;
-     - `t()`'s key typing keeps both parts;
-     - the Arabic parity test runs over both parts, and en-XA covers them;
-     - a test pins which file reads each key: every key licence.js reads is in its part, and none main reads is;
-     - e2e that import `EN` keep working (they read the merged words).
-   - Watch the loading order: a licence.js screen must never draw before its English part is in (the loading screen covers the load), and an Arabic TV still needs ar.js.
-   - **Measure main.js before and after** (`pnpm build:tv`; expect about −5 KB), and licence.js's growth (lazy budget 200 KB; it is 31.7).
-   - Mutation of the new loading logic (hand list first); text-fit is N/A unless a view changes.
+3. **Step 74a2, "`Store`, the fake store, the worker's purchase and redeem"** (Standard done: confirm the refinement against the files above, write what changed into the step, tests first).
+   - **Unit tests first:** the worker's `purchase` and `redeem` against a scripted transport (bodies parsed by the protocol schemas; the household made and kept once, before the purchase; tokens verified and kept as a check's; each failure: 404 `unknown`, 409 `conflict`/`used`, the transport's); the fake store's query controls; `StoreProduct` pinned to protocol's `LICENCE_PRODUCTS`.
+   - **Budgets:** main.js has 11.3 KB left (two engine methods and two host lines, about +0.5 KB); the licence worker 116.4 of 150. Probe each changed TV file for core-js (memory iptv-tv-bundle-polyfills); no `JSON.stringify` in main (the worker builds bodies by string, as `seatCall` does).
+   - **No new words in en.ts:** 74a3's Buy screen words go in `en-licence.ts` (and `ar.ts`).
+   - Mutation of the new logic (hand list first). No UI in 74a2: e2e and text-fit wait for 74a3.
 4. **CI and merge** (memory iptv-repo-public-lablo, gh-pr-checks-watch-race):
-   - secrets scan of `47575af..HEAD`; make the repo public; wait ~30 s (`timeout 30 tail -f /dev/null`); push; `gh pr create`; wait ~25 s;
-   - wait with one background poller (`until [ "$(gh pr checks N -R Omarmarei/Lablo --json bucket --jq '[.[] | select(.bucket=="pending")] | length')" = "0" ]; do sleep 45; done`), and do no foreground waits on it;
+   - secrets scan of `e26051b..HEAD`; make the repo public; wait ~30 s (`timeout 30 tail -f /dev/null`); push; `gh pr create`; wait ~25 s;
+   - wait with one background poller (`until [ "$(gh pr checks N -R Omarmarei/Lablo --json bucket --jq '[.[] | select(.bucket=="pending")] | length')" = "0" ]; do sleep 45; done`);
    - green: `gh pr merge N --merge`, then private at once;
-   - red: private first, read the log (`##[error]` too); a known flake gets `gh run rerun <id> --failed` (public again);
-   - then `git fetch`, `git merge --ff-only origin/main`, tick 74a1, add a progress row, commit.
-5. **Then 74a2** if the leg is still light.
+   - red: private first, read the job log (`gh api repos/Omarmarei/Lablo/actions/jobs/<id>/logs`, grep `##[error]` and `✘`); a known flake gets `gh run rerun <id> --failed` (public again);
+   - then `git fetch`, `git merge --ff-only origin/main`, tick 74a2, add a progress row, commit.
+5. **Then 74a3** (the Buy screen and the voucher entry) if the leg is still light.
 
 ## Git state to expect
-- **The worktree:** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. Commits, newest first: this handover's, `5789058`, `47575af` (= origin/main), `05bc56a`, `dbf91bf`, `cce1724`. The two after `47575af` are unpushed.
+- **The worktree:** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. Commits, newest first: this handover's, `b73fb30`, `e26051b` (= origin/main), `51501b9`, `a67ef72`, `5789058`. The two after `e26051b` are unpushed.
 - **The main checkout** (`D:/Claude Code PlayGround/IPTV`) is far behind and untouched.
 - **Nothing in production.** The local dev database (Docker `lablo-web-postgres-1`, `lablo`) is at `20261130124522_licence_tables`; `lablo_e2e` holds e2e rows (the global setup remakes it per `e2e:web` run).
-- **The relay run:** session 234 of cap 400.
+- **The relay run:** session 235 of cap 400.
 - **Gitignored but present:**
-  - `node_modules`, `apps/web/.env`, `apps/web/.next` (current: has `/v1/link`), `apps/web/src/generated/prisma`, `dist/` (leg 233's `build:tv`, still current: no product change since), `.cache/*`;
-  - in `artifacts/`: `mutate73c.py` and its `-unit`/`-e2e` logs, `e2e73c-1.log`, `e2e73c-neighbours.log`, `e2eweb73c-1.log`, `typecheck73c.log`, `lint73c.log`, `unit73c-engines.log`, `unit73c-web.log`, screenshots `licence-two-tvs-*.png`; earlier legs' files.
+  - `node_modules`, `apps/web/.env`, `apps/web/.next` (current: no web change since), `apps/web/src/generated/prisma`, `dist/` (this leg's `build:tv`, current with 74a1), `.cache/*`;
+  - in `artifacts/`: `mutate74a1.py` and its `-unit`/`-e2e` logs, `e2e74a1-licence.log`, `e2eweb74a1.log`, `typecheck74a1.log`, `lint74a1.log`, `build74a1.log`, `unit74a1-tv.log`, `unit74a1-rest.log`; earlier legs' files.
 - **Docker:** `lablo-web-postgres-1` is up.
 
 ## Verified vs not
 - **Verified:**
-  - 73c, by CI 9/9 (PR #270), mutation (15/16 unit with one equivalent, 3/3 e2e) and the local gates above;
-  - 73b2b2, 73b2b1 and 73b2a, by CI 9/9 each (PRs #269, #268, #267) and mutation.
+  - 74a1, by CI 9/9 (PR #271, after one rerun of two known flakes), mutation (10/10 unit, 2/2 e2e), the local gates above, and the built licence.js's call into main's `addEnglish` (read in `dist/`);
+  - 73c, 73b2b2, 73b2b1 and 73b2a, by CI 9/9 each (PRs #270, #269, #268, #267) and mutation.
 - **Not verified:**
+  - **licence.js opened from the store build in a browser:** no e2e opens it from `dist/` (the specs use the dev server; `tv-bundle.spec.ts` covers settings.js, cities.js and ar.js). The AMD call was checked only by reading the built file;
   - **a server-side lock on the real API in e2e**: the bundled config has no locking rule, so the real server answers `exempt`. The lock is shown by the stand-in spec and by the server's unit test with a locking policy;
   - two real TVs linking each other: "Add a TV" on a real TV (the own keyboard there, a licence worker per poll on a 2020 Samsung), and the link from a real phone;
-  - on the real TVs: 73b1's list, 73a's household and PIN pad, 72d's clock-jump watch; the voucher from the TV (74a3);
+  - on the real TVs: licence.js's English words, 73b1's list, 73a's household and PIN pad, 72d's clock-jump watch; the voucher from the TV (74a3);
   - earlier legs' lists:
     - on the TVs or the Chromium 68 walk: the lock card, the webOS Back from the card, and "Watch" from My teams under the lock;
     - the native read of the Arabic strings;
@@ -94,44 +87,42 @@ You are leg 235 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 
 ## Gotchas and lessons (still true)
 **This leg:**
-- **The real server's bundled config has `licence.rules: []`.** On `e2e:web`, every TV with no licence is `exempt`. The server never answers `trial` or `locked` there, and no env setting overrides the policy.
-  - A lock on `e2e:web` is only the TV's own: abort its check (`page.route('**/v1/licence/check', abort)`) and move `licence.first` back (licence-voucher-api.spec.ts).
-  - An exempt TV has no Settings › Licence row, so abort the check before walking to it.
-  - **74b's "a refund that locks at the next check" on `e2e:web` meets this.** Show the server's half by the token (not `licensed`, `seats` 0) and the lock with the stand-in.
-- **Two TVs in one e2e:** `secondContext(browser)` passes `devices['Desktop Chrome']`, the 1920x1080 viewport and the project's `baseURL` explicitly. Give the second context its own `trackErrors` and close it in `finally`. Both pages take keys at once.
-- **A lock answered while a TV onboards races `startWatching`'s focus checks** (the card takes the focus). Keep the stand-in's `next` at `null` while a TV onboards, then answer `locked` and call `checkLicence()`.
-- **An equivalent mutant:** a guard whose case a later function also handles. Keep it for the type narrowing and name it in the script and the docs. Run a comment-only control mutant before reading fast e2e kills.
-- **Heredocs:** a Python heredoc holding a backslash string broke again (a SyntaxError); the same script written with the Write tool ran. Patch and measuring scripts go through Write, then `python -I -X utf8 <file>`.
-- **A busy-wait** (`bash -c 'until false…'`) hit the tool's timeout and moved to the background. To wait, use `timeout N tail -f /dev/null` with N under the call's timeout.
+- **New licence.js words go in `apps/tv/src/i18n/en-licence.ts`** (and `ar.ts`), never in `en.ts`: `en-licence.test.ts` fails on a word licence.js alone reads that sits in `en.ts`, or a licence-part word read outside `licence/screens/`. A main-side word (read by main or settings.js) stays in `en.ts`.
+- **Tests and e2e that read licence words import `ENGLISH`** from `apps/tv/src/i18n/english.ts`. `EN` alone lacks them: tsc flags `EN['licence.x']`, but a `words = ar ? AR : EN` union errors only where it is indexed. To test a load, set `LOADED.en = EN` (cast through `Partial`) and restore it in `afterEach`.
+- **A runtime that asks a licence key before licence.js loads keeps the key** (its parse cache). Main reads none of those keys; keep it so.
+- **The store build's lazy calls:** to check a lazy file's call into main without a browser, read `dist/tv/tizen/<file>.js` for the call (`n.aW(l)`) and main.js for the export (`t.aW=function…`).
+- **`gh run view --log-failed` printed nothing** this leg: fetch a failed job's log with `gh api repos/Omarmarei/Lablo/actions/jobs/<id>/logs`.
+- **Heredocs again:** a Python heredoc with `\n` in a string failed its assert; the same patch went in by the Edit tool. Patch scripts go through Write, then `python -I -X utf8 <file>`.
+- **The shell's cwd** reset to the main checkout after a `cd` into the job's tmp folder: always use absolute worktree paths.
 
-**Leg 233 (73b2b2), still true:**
-- **Pinned lists the full suite finds:** a new licence.js screen joins `apps/tv/src/lazy/licence-file.test.ts`'s `screens`; a new `StandInSession` field reaches the hand-made session in `tools/engines/src/pairing.test.ts`. Run `pnpm typecheck` after the LAST source change of the leg.
-- **A new button before "Close"** moves every `…/actions/N` an e2e presses: grep `e2e/` for the screen's `actions/` paths and button-list assertions.
-- **A background full `pnpm test` gets reaped for memory.** Grep a reaped log for `FAIL`. In the foreground: `vitest run apps/tv --maxWorkers=3`, then `vitest run tools/engines test packages/data packages/ui --maxWorkers=3` (each under 10 minutes).
-- **`e2e:web` CORS proof:** `front.forwarded` keeps only method, path and status; the TV page reading the answers is the proof, plus the request's `origin` header.
-- **`apps/web/.next`** must hold every route an `e2e:web` spec needs: check `apps/web/.next/server/app/v1/` and `pnpm build:web` when one is missing.
+**Leg 234 (73c), still true:**
+- **The real server's bundled config has `licence.rules: []`.** On `e2e:web`, every TV with no licence is `exempt`. A lock there is only the TV's own: abort its check (`page.route('**/v1/licence/check', abort)`) and move `licence.first` back (licence-voucher-api.spec.ts). An exempt TV has no Settings › Licence row. **74b's "a refund that locks at the next check" on `e2e:web` meets this:** show the server's half by the token (not `licensed`, `seats` 0) and the lock with the stand-in.
+- **Two TVs in one e2e** (`e2e/two-tvs.ts`): `secondContext(browser)` passes `devices['Desktop Chrome']`, the 1920x1080 viewport and the project's `baseURL`; give the second context its own `trackErrors` and close it in `finally`.
+- **A lock answered while a TV onboards races `startWatching`'s focus checks:** keep the stand-in's `next` at `null` while a TV onboards, then answer `locked` and call `checkLicence()`.
+- **An equivalent mutant:** a guard whose case a later function also handles. Name it in the script and the docs. Run a comment-only control mutant before reading fast e2e kills.
+- **To wait,** use `timeout N tail -f /dev/null` with N under the call's timeout (a busy-wait moved to the background).
 
-**Leg 232 (73b2b1) and earlier, still true:**
-- **A route-dependent WHERE in `$queryRaw`** (no `Prisma.sql` in the repo): one boolean parameter, `AND (${!link}::boolean OR "purpose" = 'link')`. When an UPDATE gains a filter, the read that explains its refusal needs the same filter.
-- **An eslint mutant's log line has no tail:** apply it once by hand to see the rule fire.
+**Leg 233 and earlier, still true:**
+- **Pinned lists the full suite finds:** a new licence.js screen joins `apps/tv/src/lazy/licence-file.test.ts`'s `screens`; a new `StandInSession` field reaches `tools/engines/src/pairing.test.ts`. Run `pnpm typecheck` after the LAST source change of the leg.
+- **A new button before "Close"** moves every `…/actions/N` an e2e presses: grep `e2e/` for the screen's `actions/` paths.
+- **A background full `pnpm test` gets reaped for memory.** In the foreground: `vitest run apps/tv --maxWorkers=3`, then `vitest run tools test packages apps/web --maxWorkers=3` (each under 10 minutes).
+- **`apps/web/.next`** must hold every route an `e2e:web` spec needs: check `apps/web/.next/server/app/v1/` and `pnpm build:web` when one is missing (a new route in 74a2/74a3 needs none: `/purchase` and `/redeem` exist).
+- **A route-dependent WHERE in `$queryRaw`:** one boolean parameter, `AND (${!link}::boolean OR "purpose" = 'link')`.
 - **The licence worker's GETs** go with no headers (simple requests); its POSTs are preflighted (`content-type`).
 - **Background mutation runs edit sources in place:** run nothing else on the worktree's code until `DONE`, then check `git status`.
-- **Phone page mutants:** `pnpm build:web && playwright … --project=phone` as `['cmd', '/d', '/s', '/c', '<one command>']` with a one-word `-g`; `pnpm build:web` after the run.
-- **The app hidden in e2e:** `setHidden(page, …)`; the pair stand-in's `session.polls` (the new TV's polls) and `session.linkReads` (a sender's reads).
-- **The e2e walks:** the Licence page's third button (no seat) and the lock card's second open `licence-link`; then `remote.go('OK', 'licence-link/actions/0')` → `licence-join/field/0` for the typed code. Close is `licence/actions/3` with no seat; with a seat and a code: check, show, tvs, close. Your TVs' "Add a TV" is `licence-tvs/actions/0` on the kept code's list. The remove dialog: `buttons/0` Cancel, `buttons/1` Remove.
-- **`e2e:web` specs** are listed in both Playwright configs; each takes its own front block (10.250–10.254 are used: the next takes `10.249.x.y`). Specs that run only under `pnpm e2e:web`: `backup-api`, `licence-voucher-api`, `licence-household-api`, `licence-seats-api`, `licence-link-api`, `licence-add-tv-api`, `licence-two-tvs-api`.
-- **`front.forwarded`/`received` include the CORS preflight (OPTIONS):** filter by method. The e2e config server is the worker's: slice requests from the test's start; `households.clear()` where a test seeds them.
+- **The e2e walks:** the Licence page's third button (no seat) and the lock card's second open `licence-link`; `remote.go('OK', 'licence-link/actions/0')` → `licence-join/field/0`. Close is `licence/actions/3` with no seat; with a seat and a code: check, show, tvs, close. "Add a TV" is `licence-tvs/actions/0`. The remove dialog: `buttons/0` Cancel, `buttons/1` Remove. **74a3's Buy button changes these paths:** grep `e2e/` for them.
+- **`e2e:web` specs** are listed in both Playwright configs; each takes its own front block (10.250–10.254 are used: the next takes `10.249.x.y`). `front.forwarded`/`received` include the CORS preflight: filter by method.
 - **Licence types and records:** `LicenceResult` and `LicenceView` carry `household`; the household record is `kv` `licence.household`: `{code, key}` or a restore's `{code}`.
 - **Clocks:** `page.clock` moves main only (`installTvClock` for workers). Never judge a text-fit run or a mutant at XX:59.
 - **Signals:** write two signals a computed reads in one `batch`; defer a navigator listener's push or pop by a microtask.
 - **Tests:** pin timeouts, caps, intervals and storage keys by value; canonical `bytes32`/`bytes16` test ids; a mutant must change what a test can see.
 - **Escapes and text:** Write, Edit and Bash decode backslash-u escapes; Arabic TV catalog strings hold no Latin letters; no team, league or broadcaster names; run vitest from the repo root.
-- **Main-safe code at Chromium 68:** none of `JSON.stringify`, `Uint8Array` values, `flat`, `Object.fromEntries`, `at`, `replaceAll`, `matchAll`, `allSettled`, `hasOwn`; no CSS `min()`/`max()` in main.js; probe new TV files for core-js injections (memory iptv-tv-bundle-polyfills).
+- **Main-safe code at Chromium 68:** none of `JSON.stringify`, `Uint8Array` values, `flat`, `Object.fromEntries`, `at`, `replaceAll`, `matchAll`, `allSettled`, `hasOwn`; no CSS `min()`/`max()` in main.js; probe new TV files for core-js injections.
 
 **CI and GitHub:**
 - **Visibility:** PRIVATE except during CI. Public before a push to an open PR, a rerun or a PR create, then wait ~30 s. Private right after, then wait ~20 s before the next git call.
-- **CI takes about 19 minutes** (PR #270: 19m14s on the slowest job).
-- **Known flakes:** `auto-next` ar-SA, telemetry 30 s, `epg-declared-300mb`, `search-throttled`, the `tv-data-engine-extras` setBusy race, text-fit's resumed-player Back, text-fit at XX:59, and an artifact upload's ECONNRESET.
+- **CI takes about 19–22 minutes** (PR #271's rerun of e2e 2/2: about 22 minutes).
+- **Known flakes:** `auto-next` ar-SA, telemetry 30 s, `epg-declared-300mb`, `search-throttled`, the `tv-data-engine-extras` setBusy race (leg 235 again), text-fit's resumed-player Back, text-fit at XX:59 (leg 235 again), and an artifact upload's ECONNRESET.
 
 **The shell on this PC:**
 - Heavy work one at a time; `--workers=2` for e2e; a Bash call is capped at 10 minutes; background shells can be reaped while idle (memory bg-watcher-memory-reap).
@@ -146,11 +137,12 @@ You are leg 235 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 - **Omar's word:** CLAUDE.md edits need his direct word. TVs: none until the build-out steps are done (option C).
 
 ## Open decisions and gates
-- **Leg 234's small calls** (reversible; RELAY 73c's "Built in leg 234" and 74a's "Split in leg 234"):
-  - the stand-in answers a household's licence to its seated TVs; no answer and a status stay (the server down);
-  - the `e2e:web` twin proves the server's half (no seat, not licensed) and leaves the lock to the stand-in and the server's test;
-  - 74a split three ways, with licence.js's English words as the lever (the pairing screen as a lazy file in reserve).
-- **Earlier legs' calls** stand as written in RELAY (leg 233's sender words, focus after a failure, "TV added" with "Done", a licence worker per poll; leg 231's `/v1/link` routes and the PIN for "Add a TV"; leg 232's preflight headers).
+- **Leg 235's small calls** (reversible; RELAY 74a1's "Refined in leg 235" and 74a2's):
+  - the English part lives beside the catalogs (`i18n/en-licence.ts`) and is listed in `APP_LAZY`, rather than under `licence/screens/`;
+  - licence.js adds its words itself (`openLicence`), not main's host;
+  - Arabic stays whole in `ar.ts`;
+  - 74a2's shape: `Store` in platform-api with `Platform.store()` (`null` on the TVs until 75a/76a), the fake store controlled by the page's query, the household made before a purchase.
+- **Earlier legs' calls** stand as written in RELAY (leg 234's stand-in licence and 74a split; leg 233's sender words, focus after a failure, "TV added" with "Done"; leg 231's `/v1/link` routes and the PIN for "Add a TV"; leg 232's preflight headers).
 - **For Omar (not blocking):**
   - **The never-online TV:** 1. leave it (today); 2. lock (`unchecked`) after `trialDays` with no config ever.
   - **Jerusalem in the city list:** 1. leave it out (today); 2. «القدس» under Palestine; 3. under Israel.
@@ -159,29 +151,24 @@ You are leg 235 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 - **For 75a:** Paymentwall's required `email` against decision 7; `uid` "Alphanumeric".
 - **The store tickets** (`docs/store/payments-questions.md`): their answers can change steps 72–76.
 - **Bookkeeping left as found:** RELAY's parent lines 69c and 69e are unticked though their sub-steps are done; step 69 is open for 69g.
-- **main.js at 99% (494.0 KB):** 74a1's lever comes before any more main-side words.
-- **Later fixes without a step:** a reference check on the connection page (step 34); AVPlay's `UNKNOWN_ERROR_EVENT_FROM_PLAYER` mapping; back-to-back outages (Samsung); the extras test's real timers; text-fit's XX:59 trap; the LG's 9 s buffering on live `.ts` and its one page restart.
+- **main.js at 98% (488.7 KB):** new licence words go to licence.js; the pairing screen as a lazy file (10.7 KB) is the next lever.
+- **Later fixes without a step:** a reference check on the connection page (step 34); AVPlay's `UNKNOWN_ERROR_EVENT_FROM_PLAYER` mapping; back-to-back outages (Samsung); the extras test's real timers (its setBusy race keeps failing CI); text-fit's XX:59 trap; the LG's 9 s buffering on live `.ts` and its one page restart.
 
 ## Checks for Omar
-1. **Send the two store tickets by 3 Dec** (paste from `docs/store/payments-questions.md`). Consider adding: to Samsung's, "May we choose the DPI item ids (LABLO_PASS_1Y, LABLO_LIFETIME)?"; to the LG ticket, the Paymentwall `email` and `uid` questions. **The Samsung Partner application was due 1 Dec.**
-2. **73c, press these keys:** `pnpm exec playwright test e2e/licence-two-tvs.spec.ts --headed --workers=1`. Two windows, TV A and TV B, for each language order:
-   - A: Settings › Licence › "Make a Lablo code", the code, then Your TVs with five TVs;
-   - B: the lock card, "I already have a licence", a link code;
-   - A: "Add a TV", B's code, "Send": both say the code has 5 TVs;
-   - A removes "Living room TV"; B: "Show a new code"; A sends again: B's card closes, A says "TV added" and lists five TVs, B last;
-   - A removes B; B's next check: the lock card again.
-   - The screenshots are in `artifacts/screenshots/licence-two-tvs-*.png`.
-3. **73b2b2:** `e2e/licence-add-tv.spec.ts --headed --workers=1`; **native read (Arabic):** the 20 strings after `licence.linkType` in `apps/tv/src/i18n/ar.ts` (`licence.linkTv` … `licence.addTvJoinFailed`).
-4. **73b2a:** `e2e/licence-link.spec.ts --headed`; native read of the TV's five `licence.*` strings after `licence.removeFailed` and the phone's `link.*`, `field.lablo*`, `progress.receivedLink`, `done.joined…done.join_failed` (`apps/web/src/phone/catalog.ts`).
-5. **73b1:** `e2e/licence-seats.spec.ts --headed`. **73a:** `e2e/licence-household.spec.ts`; **72d:** `e2e/licence-time.spec.ts`; **72c:** `e2e/licence-lock.spec.ts` (all `--headed --workers=1`).
-6. **Decisions:** the never-online TV (1 or 2); Jerusalem (1, 2 or 3); prayer alerts under the lock (1 or 2); the PIN for Your TVs (1 or 2).
-7. **Earlier legs' lists:** 72b's keys (the chip, the row, the page); 72a, 71d, 71c2 and 71c1's docs; 69h's keys; native reads of earlier Arabic strings; the LG notes (`docs/spikes/results.md`, leg 219).
-8. **On the real TVs after the build-out (option C):**
+1. **Send the two store tickets by 3 Dec** (paste from `docs/store/payments-questions.md`). Consider adding: to Samsung's, "May we choose the DPI item ids (LABLO_PASS_1Y, LABLO_LIFETIME)?"; to the LG ticket, the Paymentwall `email` and `uid` questions. **The Samsung Partner application was due 1 Dec (today).**
+2. **74a1, press these keys** (nothing should look different): `pnpm dev`, Settings › Licence in English: "Free trial" (or the state's word), "Check now", "Make a Lablo code"; then switch to Arabic and back. Or `pnpm exec playwright test e2e/licence.spec.ts --headed --workers=1`. A raw key such as `licence.trial` on screen is the bug this step guards against.
+3. **73c:** `pnpm exec playwright test e2e/licence-two-tvs.spec.ts --headed --workers=1` (TV A and TV B, both language orders; screenshots in `artifacts/screenshots/licence-two-tvs-*.png`).
+4. **73b2b2:** `e2e/licence-add-tv.spec.ts --headed --workers=1`; **native read (Arabic):** the 20 strings after `licence.linkType` in `apps/tv/src/i18n/ar.ts` (`licence.linkTv` … `licence.addTvJoinFailed`).
+5. **73b2a:** `e2e/licence-link.spec.ts --headed`; native read of the TV's five `licence.*` strings after `licence.removeFailed` and the phone's `link.*`, `field.lablo*`, `progress.receivedLink`, `done.joined…done.join_failed` (`apps/web/src/phone/catalog.ts`).
+6. **73b1:** `e2e/licence-seats.spec.ts --headed`. **73a:** `e2e/licence-household.spec.ts`; **72d:** `e2e/licence-time.spec.ts`; **72c:** `e2e/licence-lock.spec.ts` (all `--headed --workers=1`).
+7. **Decisions:** the never-online TV (1 or 2); Jerusalem (1, 2 or 3); prayer alerts under the lock (1 or 2); the PIN for Your TVs (1 or 2).
+8. **Earlier legs' lists:** 72b's keys (the chip, the row, the page); 72a, 71d, 71c2 and 71c1's docs; 69h's keys; native reads of earlier Arabic strings; the LG notes (`docs/spikes/results.md`, leg 219).
+9. **On the real TVs after the build-out (option C):**
    - the Samsung halves of 66g, 67e, 68g and 69g; 68d2–69h and the city picker on the Samsung;
    - the LG's 2 h soak; 69h on the LG; Audio Guidance (step 86);
-   - on both TVs: the licence worker, the chip, licence.js's pages, the lock card, the link screen (a real phone scanning the QR), "Add a TV" between the two TVs;
+   - on both TVs: the licence worker, the chip, licence.js's pages in English and Arabic, the lock card, the link screen (a real phone scanning the QR), "Add a TV" between the two TVs;
    - a typed Lablo code's scrypt time on each TV.
-9. **The store pack and beta kit:** `docs/store/README.md`, `docs/store/beta.md`. **Release:** `pnpm release:check --no-build`.
+10. **The store pack and beta kit:** `docs/store/README.md`, `docs/store/beta.md`. **Release:** `pnpm release:check --no-build`.
 
 ## Carry-forward reminders for Omar (repeat in each handover until he confirms)
 - **Secrets: rotate the lionz IPTV provider password** (pasted 2026-11-25; never in the repo).
@@ -203,7 +190,7 @@ You are leg 235 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
   - ADR-016's licence data, kept with no end date; the speed test's 25 MB; the adhan-js notice if its data ships; the GeoNames credit.
 - **GitHub billing:** keep the payment method valid.
 - **Settings:** prune `D:\Claude Code PlayGround\IPTV\.claude\settings.local.json` when the relay ends, if he wants it tighter.
-- **Eighty-nine CLAUDE.md gaps wait for his word:**
+- **Ninety CLAUDE.md gaps wait for his word:**
   - 1–28: `git show d05d5fd:HANDOVER.md`; 29–47: `5fffb27`; 48–54: `081c1ee`; 55: `e85772d`; 56: `6235456`; 57: `b54b260`;
   - 58–74: leg 219's handover (`git show a55c0c7:HANDOVER.md`);
   - 75 (leg 220), 76 (221), 77 (222), 78 (223): as in `git show a0867b9:HANDOVER.md`;
@@ -211,3 +198,4 @@ You are leg 235 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
   - **Candidates 80–87** (legs 225–232): as in `git show bc8df27:HANDOVER.md` (grep "Candidate").
   - **Candidate 88 (leg 233):** after the last source change of a leg, run the full typecheck and every test file that pins a list the change extends, and when a background full run is cut short, read its partial log for failures before leaving the rest to CI.
   - **Candidate 89 (leg 234):** an `e2e:web` spec can't show a lock from the server: the bundled config has no locking rule, so the real server answers `exempt`. Prove the server's half by its token, and the lock with the stand-in and the server's own tests.
+  - **Candidate 90 (leg 235):** English words that only a lazy file reads live in that file's own part (`apps/tv/src/i18n/en-licence.ts` for licence.js), never in `en.ts`; tests and e2e read them through `ENGLISH`.

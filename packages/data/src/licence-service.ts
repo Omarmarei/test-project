@@ -43,13 +43,23 @@
  *   from `GET <base>/v1/link/<pairCode>` (a link's session only), the code sealed to it
  *   (`sealHouseholdLink`), then `POST …/payload`. `linkProgress()` reads `GET …/status` for the
  *   new TV's status. Neither needs the TV's licence key; no code kept: `refused`, nothing sent.
+ * - **A purchase** (step 74a2): a run with `purchase` (the store's country, store, product and
+ *   receipt) posts it for the kept household (`POST <base>/v1/licence/purchase`: the check's four
+ *   fields, the household's id and auth, and the purchase's four), in place of the check; its
+ *   token is taken as the check's. The household comes first, by a create: the store sells to the
+ *   household's id (`householdId()`, Samsung's `CustomID`), so none kept is `refused`, nothing sent.
+ *   404 is `unknown` (no such household), 409 `conflict` (a receipt another household holds).
+ * - **A voucher** (step 74a2): a run with `voucher` redeems it (`POST <base>/v1/licence/redeem`:
+ *   the check's four fields and the code), in place of the check; no household needed. 404 is
+ *   `unknown` (no such voucher), 409 `used`.
  *
- * Answers and failures never hold a URL, an id or a secret: the app may log them.
+ * Answers and failures never hold a URL, an id or a secret: the app may log them. The one
+ * exception is `householdId()`, which main hands only to the store.
  */
 import { deriveBackupMaster, deriveHouseholdKey, fromBase64Url, householdKeys, licenceKeys, newHouseholdCode, openSeatLabel, randomBytes, sealHouseholdLink, sealSeatLabel, toBase64Url, utf8, verifyLicenceToken } from '@lablo/crypto';
 import type { LicenceKeys } from '@lablo/crypto';
-import type { LicencePlatform, LicenceTokenDoc } from '@lablo/protocol/licence';
-import { LICENCE_PLATFORMS, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, seatListResponseSchema } from '@lablo/protocol/licence';
+import type { LicencePlatform, LicenceProduct, LicenceTokenDoc, PurchaseStore } from '@lablo/protocol/licence';
+import { LICENCE_PLATFORMS, LICENCE_PRODUCTS, PURCHASE_STORES, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, seatListResponseSchema, storeRef, voucherCode } from '@lablo/protocol/licence';
 import type { PairStatus } from '@lablo/protocol/pairing';
 import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema } from '@lablo/protocol/pairing';
 import { versionParts } from '@lablo/protocol/rules';
@@ -114,6 +124,20 @@ export interface LicenceRunRequest {
    * With `code` (step 73b1, a typed Lablo code exactly as a TV makes it), a join of that household.
    */
   household?: { label: string; code?: string } | null;
+  /** A purchase (step 74a2): the store's receipt, posted for the kept household in place of the check. */
+  purchase?: LicencePurchase | null;
+  /** A voucher (step 74a2): 12 Crockford characters, redeemed in place of the check. */
+  voucher?: string | null;
+}
+
+/** What a store sold (step 74a2), for the kept household. */
+export interface LicencePurchase {
+  /** The country the store sold in: ISO 3166-1 alpha-2, upper case (Samsung's comes from the TV). */
+  country: string;
+  store: PurchaseStore;
+  product: LicenceProduct;
+  /** The store's own reference: Samsung's invoice id, the fake store's receipt (`storeRef`). */
+  receipt: string;
 }
 
 /** A seat list's request (step 73b1). */
@@ -176,12 +200,14 @@ export type LicenceLinkProgress =
 
 /**
  * Why the check (or the create) gave no token: no connection, the time limit, a status, 429, a
- * refusal (400, 401, 413; a create with no policy), a 409 (a create: a sixth seat, or the TV seated
- * in another household), a 404 for a join or the seats (`unknown`: no household has the code, or
- * the seat is gone), a long answer, a bad token, or storage that can't keep the TV's key or its
- * household.
+ * refusal (400, 401, 413; a create, a purchase or a voucher with no policy; a purchase with no
+ * household kept), a 409 (a create: a sixth seat, or the TV seated in another household; a
+ * purchase: a receipt another household holds), a 404 for a join, the seats, a purchase or a
+ * voucher (`unknown`: no household has the code, the seat is gone, no such voucher), a used
+ * voucher (`used`, a 409), a long answer, a bad token, or storage that can't keep the TV's key or
+ * its household.
  */
-export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'too-large' | 'bad-token' | 'storage';
+export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'used' | 'too-large' | 'bad-token' | 'storage';
 
 /** Where the state's token came from: this check, the cache, or none. */
 export type LicenceTokenSource = 'fresh' | 'cached' | 'none';
@@ -244,6 +270,22 @@ function checkRequest(request: LicenceRunRequest): void {
   if (typeof counted !== 'number' || !isFinite(counted) || counted < 0) throw new TypeError("A licence run's count is a time in ms");
   if (household !== undefined && household !== null && (typeof household !== 'object' || !isLabel(household.label))) throw new TypeError("A create's label is text of 1 to 160 bytes");
   if (household !== undefined && household !== null && household.code !== undefined && !isHouseholdCode(household.code)) throw new TypeError("A join's code is a Lablo code as a TV makes it");
+  const { purchase, voucher } = request;
+  const buying = purchase !== undefined && purchase !== null;
+  const redeeming = voucher !== undefined && voucher !== null;
+  if ((household !== undefined && household !== null ? 1 : 0) + (buying ? 1 : 0) + (redeeming ? 1 : 0) > 1) throw new TypeError('A licence run is a check, a create, a purchase or a voucher: one at a time');
+  if (buying && !isPurchase(purchase)) throw new TypeError("A purchase is the store's country, store, product and receipt");
+  if (redeeming && !voucherCode.safeParse(voucher).success) throw new TypeError('A voucher is 12 Crockford characters, upper case');
+}
+
+/** A country as the purchase names it: ISO 3166-1 alpha-2, upper case (protocol's `country`). */
+const COUNTRY = /^[A-Z]{2}$/;
+
+/** Whether `purchase` is a store's country, a store that posts receipts, a product and a receipt. */
+function isPurchase(purchase: unknown): purchase is LicencePurchase {
+  if (typeof purchase !== 'object' || purchase === null) return false;
+  const { country, store, product, receipt } = purchase as Partial<LicencePurchase>;
+  return COUNTRY.exec(country as string) !== null && PURCHASE_STORES.indexOf(store!) !== -1 && LICENCE_PRODUCTS.indexOf(product!) !== -1 && storeRef.safeParse(receipt).success;
 }
 
 /** A seat id: 16 bytes in base64url (22 characters). */
@@ -328,6 +370,20 @@ export class LicenceService {
     }
   }
 
+  /**
+   * The kept household's id (step 74a2), or `null`: the store sells to it (Samsung's `CustomID`), so
+   * a purchase can name it. A restore's code gets its key derived and kept. Nothing is sent.
+   */
+  async householdId(): Promise<string | null> {
+    const db = await this.options.openDb();
+    try {
+      const key = await this.named(db, null);
+      return key === null ? null : householdKeys(key).householdId;
+    } finally {
+      db.close();
+    }
+  }
+
   /** One run; see the module's comment. */
   async run(request: LicenceRunRequest, onCached?: (result: LicenceResult) => void): Promise<LicenceResult> {
     checkRequest(request);
@@ -341,6 +397,9 @@ export class LicenceService {
       const create = request.household !== undefined && request.household !== null;
       // A join (step 73b1): the typed code's household, kept only once its token is taken.
       const joining = create && typeof request.household!.code === 'string' ? request.household!.code : null;
+      // A purchase or a voucher (step 74a2), in place of the check.
+      const buying = request.purchase !== undefined ? request.purchase : null;
+      const voucher = request.voucher !== undefined ? request.voucher : null;
       let token: LicenceTokenDoc | null = null;
       let source: LicenceTokenSource = 'none';
       let failure: LicenceFailure | null = null;
@@ -356,12 +415,18 @@ export class LicenceService {
         // A create keeps its household first: a code that can't be kept is never sent.
         const made = keys !== null && create ? (joining !== null ? { code: joining, key: await this.deriveHousehold(joining) } : await this.household(db)) : null;
         if (made !== null && joining === null) household = true;
+        // A purchase names the kept household (a restore's code gets its key derived and kept).
+        const paying = keys !== null && buying !== null ? await this.named(db, null) : null;
         if (keys === null || (create && made === null)) {
           failure = 'storage';
+        } else if (buying !== null && paying === null) {
+          failure = 'refused';
         } else {
-          const answer = made !== null ? await this.create(request, keys, made, request.household!.label, joining !== null) : await this.check(request, keys);
+          const answer = made !== null ? await this.create(request, keys, made, request.household!.label, joining !== null) : paying !== null ? await this.purchase(request, keys, paying, buying!) : voucher !== null ? await this.redeem(request, keys, voucher) : await this.check(request, keys);
           if (answer.failure !== null) {
-            failure = joining !== null && answer.status === 404 ? 'unknown' : answer.failure;
+            // A 404 names a household, a voucher or a code the server doesn't know; a voucher's 409 is one used up.
+            const named = joining !== null || buying !== null || voucher !== null;
+            failure = named && answer.status === 404 ? 'unknown' : voucher !== null && answer.status === 409 ? 'used' : answer.failure;
           } else {
             const value = parseJson(answer.text);
             const doc = readToken(value, policy.tokenKeys, keys);
@@ -381,8 +446,8 @@ export class LicenceService {
         }
       } else {
         if (onCached) onCached(this.result(null, null, first, clock, source, null, household));
-        // No key could verify the create's token.
-        if (create) failure = 'refused';
+        // No key could verify the token of a create, a purchase or a voucher.
+        if (create || buying !== null || voucher !== null) failure = 'refused';
       }
       await this.keep(db, clock, keptFirst === null ? first : null, fresh);
       return this.result(policy, token, first, clock, source, failure, household);
@@ -563,6 +628,18 @@ export class LicenceService {
     return this.post(request.base + (join ? '/v1/licence/seat' : '/v1/licence/household'), body);
   }
 
+  /** A purchase (step 74a2): the check's fields, the household's id and auth, and the purchase's four (each checked, so none needs escaping). */
+  private purchase(request: LicenceRunRequest, keys: LicenceKeys, key: Uint8Array, buying: LicencePurchase): Promise<Answer> {
+    const household = householdKeys(key);
+    const body = this.fields(request, keys) + ',"householdId":"' + household.householdId + '","auth":"' + household.auth + '","country":"' + buying.country + '","store":"' + buying.store + '","product":"' + buying.product + '","receipt":"' + buying.receipt + '"}';
+    return this.post(request.base + '/v1/licence/purchase', body);
+  }
+
+  /** A voucher (step 74a2): the check's fields and the code. */
+  private redeem(request: LicenceRunRequest, keys: LicenceKeys, code: string): Promise<Answer> {
+    return this.post(request.base + '/v1/licence/redeem', this.fields(request, keys) + ',"code":"' + code + '"}');
+  }
+
   /** A JSON post's answer text, as `call`. */
   private post(url: string, body: string): Promise<Answer> {
     return this.call(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
@@ -639,15 +716,16 @@ async function kvValue(db: IDBDatabase, key: string): Promise<unknown> {
 }
 
 /**
- * The licence worker's RPC methods (licence.worker.ts): `run`, with the cached state as the
- * `cached` event first; `code` (step 73a); `seats` and `remove` (step 73b1); `link` and
- * `linkProgress` (step 73b2b1).
+ * The licence worker's RPC methods (licence.worker.ts): `run` (a check, a create, a join, a
+ * purchase or a voucher), with the cached state as the `cached` event first; `code` (step 73a);
+ * `seats` and `remove` (step 73b1); `link` and `linkProgress` (step 73b2b1); `householdId` (step 74a2).
  */
 export function licenceHandlers(options: LicenceServiceOptions) {
   const service = new LicenceService(options);
   return {
     run: (request: LicenceRunRequest, ctx: RpcContext): Promise<LicenceResult> => service.run(request, (cached) => ctx.emit('cached', cached)),
     code: (): Promise<string | null> => service.code(),
+    householdId: (): Promise<string | null> => service.householdId(),
     seats: (request: LicenceSeatsRequest): Promise<LicenceSeatsResult> => service.seats(request),
     remove: (request: LicenceRemoveRequest): Promise<LicenceSeatsResult> => service.remove(request),
     link: (request: LicenceLinkRequest): Promise<LicenceLinkResult> => service.link(request),

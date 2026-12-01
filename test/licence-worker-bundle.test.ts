@@ -11,7 +11,7 @@ import vm from 'node:vm';
 import { backupCodeText, deriveHouseholdKey, householdKeys, licenceKeys, newBoxKeyPair, openHouseholdLink, openSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
 import type { LicenceResult, LicenceRunRequest, RpcPort } from '@lablo/data';
 import { createLicenceClient, getValue, LICENCE_HOUSEHOLD_KEY, LICENCE_MASTER_KEY, openDatabase, STORE, transact } from '@lablo/data';
-import { LICENCE_DEV_SEED_LABEL, householdSeatRequestSchema, licenceCheckRequestSchema } from '@lablo/protocol/licence';
+import { LICENCE_DEV_SEED_LABEL, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, purchaseRequestSchema } from '@lablo/protocol/licence';
 import { describe, expect, it } from 'vitest';
 import { freshFactory } from '../packages/data/src/test-support';
 import { checkBudget, formatBudget } from '../tools/build/src/budgets';
@@ -204,5 +204,37 @@ describe('the bundled licence worker', () => {
     const sealed = JSON.parse(asked[1]!.body) as { phonePk: string; nonce: string; ct: string };
     expect(openHouseholdLink(sealed, newTv.secretKey)).toBe(lablo);
     expect(asked[1]!.body).not.toContain(lablo);
+  }, 120_000);
+
+  it('buys and redeems in the bundle (step 74a2): the household’s id for the store, the purchase for it, a voucher; each answer’s token taken', async () => {
+    const code = await workerCode();
+    const tv = freshFactory();
+    // A restore's code: the real scrypt derives its key.
+    const lablo = backupCodeText(new Uint8Array(16).fill(5));
+    const db = await openDatabase(tv);
+    await transact(db, STORE.kv, 'readwrite', (tx) => {
+      tx.objectStore(STORE.kv).put({ code: lablo }, LICENCE_HOUSEHOLD_KEY);
+    });
+    db.close();
+    const keys = householdKeys(await deriveHouseholdKey(lablo));
+    const posts: Post[] = [];
+    const client = createLicenceClient(startWorker(code, tv, devServer(posts, NOW), NOW));
+    expect(await client.call('householdId')).toBe(keys.householdId);
+    client.close();
+    const purchase = { country: 'SA', store: 'fake' as const, product: 'lifetime' as const, receipt: 'fake-' + '0a'.repeat(16) };
+    const bought = await run(code, tv, posts, { ...REQUEST, purchase });
+    const redeemed = await run(code, tv, posts, { ...REQUEST, voucher: '0123456789AB' });
+    for (const answered of [bought, redeemed]) expect([answered.result.failure, answered.result.token, answered.result.household]).toEqual([null, 'fresh', true]);
+    expect(posts.map((p) => p.url)).toEqual(['http://api.test:8091/v1/licence/purchase', 'http://api.test:8091/v1/licence/redeem']);
+    const body = JSON.parse(posts[0]!.body) as Record<string, unknown>;
+    expect(purchaseRequestSchema.safeParse(body).success).toBe(true);
+    expect([body.householdId, body.auth, body.country, body.store, body.product, body.receipt]).toEqual([keys.householdId, keys.auth, 'SA', 'fake', 'lifetime', purchase.receipt]);
+    expect(posts[0]!.body).not.toContain(lablo);
+    expect(licenceRedeemRequestSchema.safeParse(JSON.parse(posts[1]!.body)).success).toBe(true);
+    // A purchase that isn't one is refused in the bundle before anything is sent.
+    const refused = createLicenceClient(startWorker(code, tv, devServer(posts, NOW), NOW));
+    await expect(refused.call('run', { ...REQUEST, purchase: { ...purchase, receipt: 'a/b' } })).rejects.toThrow("A purchase is the store's country, store, product and receipt");
+    refused.close();
+    expect(posts).toHaveLength(2);
   }, 120_000);
 });

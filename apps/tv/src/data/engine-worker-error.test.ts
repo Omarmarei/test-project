@@ -197,6 +197,7 @@ describe('the data engine: checkLicence (RELAY step 72a)', () => {
     const t = setup({ startLicenceWorker: undefined });
     await expect(t.engine.checkLicence(LICENCE)).rejects.toThrow('This data engine has no licence worker');
     await expect(t.engine.licenceCode()).rejects.toThrow('This data engine has no licence worker');
+    await expect(t.engine.licenceHouseholdId()).rejects.toThrow('This data engine has no licence worker');
     await expect(t.engine.licenceSeats({ base: 'http://x' })).rejects.toThrow('This data engine has no licence worker');
     await expect(t.engine.licenceRemoveSeat({ base: 'http://x', seat: 'AAAAAAAAAAAAAAAAAAAAAA' })).rejects.toThrow('This data engine has no licence worker');
     await expect(t.engine.licenceLink({ base: 'http://x', pairCode: 'ABCDEFGH' })).rejects.toThrow('This data engine has no licence worker');
@@ -275,6 +276,26 @@ describe('the data engine: checkLicence (RELAY step 72a)', () => {
       },
     });
     expect(await t.engine.licenceCode()).toBe('7ABCDEFGHJKMNPQRSTVWXYZ012');
+    expect(calls).toBe(1);
+    expect(t.started.licence).toHaveLength(1);
+    expect(t.started.licence[0]!.terminated).toBe(true);
+  });
+
+  it('reads the kept household’s id for the store in a licence worker of its own (step 74a2), which ends after', async () => {
+    let calls = 0;
+    const t = setup({
+      startLicenceWorker: () => {
+        const worker = fakeWorker({
+          householdId: () => {
+            calls++;
+            return 'HOUSEHOLD_ID';
+          },
+        } as unknown as RpcHandlers);
+        t.started.licence.push(worker);
+        return worker;
+      },
+    });
+    expect(await t.engine.licenceHouseholdId()).toBe('HOUSEHOLD_ID');
     expect(calls).toBe(1);
     expect(t.started.licence).toHaveLength(1);
     expect(t.started.licence[0]!.terminated).toBe(true);

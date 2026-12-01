@@ -10,6 +10,10 @@ import { chromiumMajorFromUserAgent } from '@lablo/core';
 import type { DeviceInfo, Intent, KeyLike, KeyRegistration, LifecycleEvent, Platform, PlatformCall, ScreenReaderState, TextKey } from '@lablo/platform-api';
 import { DIGIT_INTENTS } from '@lablo/platform-api';
 import { Html5Engine, createStageVideo } from '@lablo/player';
+import { createFakeStore } from './fake-store';
+
+export { FAKE_STORE_PRICES, createFakeStore } from './fake-store';
+export type { FakeStoreOptions } from './fake-store';
 
 /** `KeyboardEvent.key` values and the Intent each one stands for. */
 const KEY_INTENTS: ReadonlyMap<string, Intent> = new Map<string, Intent>([
@@ -154,6 +158,8 @@ export function createBrowserPlatform(env: BrowserEnv = defaultEnv()): Platform 
     setScreenSaver: (): Promise<PlatformCall> => Promise.resolve('unsupported'),
     screenReader: (): Promise<ScreenReaderState> => Promise.resolve({ on: null, detail: 'a desktop browser has no screen reader setting' }),
     speak: (): Promise<PlatformCall> => Promise.resolve('unsupported'),
+    // The desktop's fake store (step 74a2), steered by the page's query; its purchases last as long as the page.
+    store: createFakeStore({ search: env.search }),
     exitApp: () => env.onExit(),
   };
 }
