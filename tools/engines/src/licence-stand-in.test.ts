@@ -1,7 +1,7 @@
 import { sha256, signKeyPairFromSeed, toBase64Url, tokenHash, utf8, verifyLicenceToken } from '@lablo/crypto';
 import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema } from '@lablo/protocol/licence';
 import { describe, expect, it } from 'vitest';
-import { LICENCE_CHECK_PATH, LicenceStandIn, devLicenceTokenKey, lockingLicence } from './licence-stand-in';
+import { LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LicenceStandIn, devLicenceTokenKey, licencePath, lockingLicence } from './licence-stand-in';
 
 // RELAY step 72b: the e2e's stand-in for apps/web's `POST /v1/licence/check`.
 
@@ -29,7 +29,7 @@ describe('LicenceStandIn', () => {
     const answer = await standIn.answer('POST', LICENCE_CHECK_PATH, body());
     expect(answer.status).toBe(503);
     expect(answer.headers['access-control-allow-origin']).toBe('*');
-    expect(standIn.requests).toEqual([{ body: JSON.parse(new TextDecoder().decode(body())), status: 503 }]);
+    expect(standIn.requests).toEqual([{ path: LICENCE_CHECK_PATH, body: JSON.parse(new TextDecoder().decode(body())), status: 503 }]);
   });
 
   it('answers a token for the asking TV, signed with the dev licence key, holding a week', async () => {
@@ -72,6 +72,38 @@ describe('LicenceStandIn', () => {
     expect((await standIn.answer('POST', LICENCE_CHECK_PATH, new TextEncoder().encode('nope'))).status).toBe(400);
     expect((await standIn.answer('POST', LICENCE_CHECK_PATH, body({ extra: 1 }))).status).toBe(400);
     expect((await standIn.answer('GET', LICENCE_CHECK_PATH, new Uint8Array())).status).toBe(405);
+  });
+
+  it('answers the household’s create (step 73a): its seven fields, a token with one seat unless it names its seats; 503 until the test gives one', async () => {
+    expect(LICENCE_HOUSEHOLD_PATH).toBe('/v1/licence/household');
+    expect([licencePath(LICENCE_CHECK_PATH), licencePath(LICENCE_HOUSEHOLD_PATH + '?x=1'), licencePath('/v1/licence/seat')]).toEqual([true, true, false]);
+    const standIn = new LicenceStandIn(() => NOW);
+    const id = toBase64Url(new Uint8Array(32).fill(3));
+    const create = (fields: Record<string, unknown> = {}) => body({ householdId: id, auth: id, label: { nonce: toBase64Url(new Uint8Array(24)), ct: toBase64Url(new Uint8Array(20)) }, ...fields });
+    expect((await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, create())).status).toBe(503);
+    standIn.household = { state: 'trial', trialEnds: NOW + DAY };
+    // The check's answer stays its own.
+    expect((await standIn.answer('POST', LICENCE_CHECK_PATH, body())).status).toBe(503);
+    const made = await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, create());
+    expect(made.status).toBe(200);
+    expect(JSON.parse(JSON.parse(String(made.body)).doc)).toMatchObject({ tvIdHash: tokenHash(TV_ID), state: 'trial', seats: 1 });
+    standIn.household = { state: 'exempt', seats: 3 };
+    expect(JSON.parse(JSON.parse(String((await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, create())).body)).doc)).toMatchObject({ state: 'exempt', seats: 3 });
+    standIn.household = { status: 409 };
+    expect((await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, create())).status).toBe(409);
+    // A body that isn't exactly the create's: a check's, an extra field, a label in the clear.
+    standIn.household = { state: 'exempt' };
+    for (const bad of [body(), create({ extra: 1 }), create({ label: 'LG' })]) expect((await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, bad)).status).toBe(400);
+    expect(standIn.requests.map((r) => [r.path, r.status])).toEqual([
+      [LICENCE_HOUSEHOLD_PATH, 503],
+      [LICENCE_CHECK_PATH, 503],
+      [LICENCE_HOUSEHOLD_PATH, 200],
+      [LICENCE_HOUSEHOLD_PATH, 200],
+      [LICENCE_HOUSEHOLD_PATH, 409],
+      [LICENCE_HOUSEHOLD_PATH, 400],
+      [LICENCE_HOUSEHOLD_PATH, 400],
+      [LICENCE_HOUSEHOLD_PATH, 400],
+    ]);
   });
 
   it('answers the TV’s preflight', async () => {

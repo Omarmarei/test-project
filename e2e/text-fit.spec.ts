@@ -47,7 +47,8 @@ import { misfits } from './text-fit';
  * last the live list's box after a preview left resting ended (step 67d2: Back keeps the stream in
  * the box, then four hours pass on `page.clock`). The licence (step 72b): the config locks every
  * TV, so a start on the config server shows the trial's chip in the header, Settings' last row
- * "Licence", and its page (the trial, "Check now" failing, a pass with two TVs); then the lock card
+ * "Licence", and its page (the trial, "Check now" failing, a pass with two TVs; step 73a: "Make a
+ * Lablo code" failing, then the code screen); then the lock card
  * (step 72c: "Check now" failing, "Exit Lablo?" over it, the longer line of a TV not checked). At
  * each look at the player no button of the info bar may reach into its padding (`misfits` measures
  * a box's border, not its padding). Screenshots: artifacts/screenshots/text-fit/.
@@ -566,7 +567,27 @@ for (const { locale, tag } of [
             await remote.press('OK');
             await expect(shown).toHaveAttribute('data-check', 'checked', { timeout: 15_000 });
             await expect(page.getByTestId('licence-seats')).toBeVisible();
+            // (Two TVs and no code kept here: the line that the code is on the other TVs, step 73a.)
+            await expect(page.getByTestId('licence-household-line')).toBeVisible();
             await look('settings-licence-pass');
+            // The Lablo code (step 73a): back to a trial with no seat, "Make a Lablo code" failing (503), then made:
+            // the code screen; "Done" back to the page.
+            config.licence.next = { state: 'trial', trialEnds: Date.now() + 42 * 86_400_000 };
+            await remote.press('OK');
+            await expect(shown).toHaveAttribute('data-state', 'trial', { timeout: 15_000 });
+            await expect(page.getByTestId('licence-make')).toBeVisible();
+            await remote.go(next, 'licence/actions/1');
+            await remote.press('OK');
+            await expect(page.getByTestId('licence-household-line')).toHaveAttribute('data-tone', 'warn', { timeout: 30_000 });
+            await look('settings-licence-make-failed');
+            config.licence.household = { state: 'trial', trialEnds: Date.now() + 42 * 86_400_000 };
+            await remote.press('OK');
+            await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
+            await look('licence-code');
+            await remote.go('OK', 'licence/actions/1');
+            await expect(page.getByTestId('licence-show')).toBeVisible();
+            config.licence.household = null;
+            await remote.go(back, 'licence/actions/0');
             // The lock card (step 72c): the server says locked; Back out of Settings meets the card. Then "Check now"
             // failing, "Exit Lablo?" over it, and the longer line of a TV not checked for too long; a trial lifts it again.
             config.licence.next = { state: 'locked' };

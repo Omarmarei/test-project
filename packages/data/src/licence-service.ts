@@ -21,18 +21,28 @@
  *   it is no older than the kept one; on any failure the kept token stays, and the answer says why.
  * - **No licence policy** (no config yet, or none in it): `exempt`, with no check and no key
  *   chosen (nothing could verify a token).
+ * - **The household** (step 73a, ADR-016 §B): a run with `household` makes the TV's household
+ *   (the Lablo code) and seats it, in place of the check: the kept code (a failed create's, or
+ *   one a restore brought) or a new one, its key derived (scrypt) when not kept, both kept in
+ *   `kv` (`licence.household`) before anything is sent, so a lost answer retries with the same
+ *   household. Then `POST <base>/v1/licence/household` with exactly the check's four fields,
+ *   `householdId`, `auth` and the label sealed under the household's label key; its token is
+ *   taken as the check's. Every answer says whether a code is kept (`household`); `code()` reads
+ *   it, for licence.js to show it. The code and the key never leave the TV.
  *
  * Answers and failures never hold a URL, an id or a secret: the app may log them.
  */
-import { deriveBackupMaster, fromBase64Url, licenceKeys, randomBytes, toBase64Url, verifyLicenceToken } from '@lablo/crypto';
+import { deriveBackupMaster, deriveHouseholdKey, fromBase64Url, householdKeys, licenceKeys, newHouseholdCode, randomBytes, sealSeatLabel, toBase64Url, utf8, verifyLicenceToken } from '@lablo/crypto';
 import type { LicenceKeys } from '@lablo/crypto';
 import type { LicencePlatform, LicenceTokenDoc } from '@lablo/protocol/licence';
-import { LICENCE_PLATFORMS, licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protocol/licence';
+import { LICENCE_PLATFORMS, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protocol/licence';
 import { versionParts } from '@lablo/protocol/rules';
 import { BACKUP_MASTER_KEY, readMasterRecord, secretCheck } from './backup-master';
 import type { DeriveMaster } from './backup-service';
 import type { ByteResponse, ByteTransport } from './bytes';
 import type { PolicyLicence } from './config-policy';
+import type { HouseholdRecord } from './household-record';
+import { LICENCE_HOUSEHOLD_KEY, readHousehold } from './household-record';
 import { getValue, transact } from './idb';
 import type { LicenceClock, LicenceStatus } from './licence-state';
 import { advanceClock, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
@@ -49,6 +59,9 @@ export const LICENCE_TOKEN_KEY = 'licence.token';
 export const LICENCE_CLOCK_KEY = 'licence.clock';
 /** `kv`'s key for the TV's first start (a number: the trusted time of the first run). */
 export const LICENCE_FIRST_KEY = 'licence.first';
+// The household's `kv` record (step 73a) is household-record.ts's: the backup worker reads it too.
+export type { HouseholdRecord } from './household-record';
+export { LICENCE_HOUSEHOLD_KEY } from './household-record';
 
 /** How long the check may take, its whole answer read. */
 export const LICENCE_TIMEOUT_MS = 10_000;
@@ -79,10 +92,20 @@ export interface LicenceRunRequest {
   policy: PolicyLicence | null;
   /** The app's running time this install has counted, in ms (main's count). */
   counted: number;
+  /**
+   * A create (step 73a): the household made, or the kept one, and this TV seated in it under
+   * `label` (the TV's brand and model; at most `SEAT_LABEL_MAX_BYTES` of UTF-8), in place of the check.
+   */
+  household?: { label: string } | null;
 }
 
-/** Why the check gave no token: no connection, the time limit, a status, 429, a refusal (400, 401, 413), a long answer, a bad token, or storage that can't keep the TV's key. */
-export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'too-large' | 'bad-token' | 'storage';
+/**
+ * Why the check (or the create) gave no token: no connection, the time limit, a status, 429, a
+ * refusal (400, 401, 413; a create with no policy), a 409 (a create: a sixth seat, or the TV seated
+ * in another household), a long answer, a bad token, or storage that can't keep the TV's key or
+ * its household.
+ */
+export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'too-large' | 'bad-token' | 'storage';
 
 /** Where the state's token came from: this check, the cache, or none. */
 export type LicenceTokenSource = 'fresh' | 'cached' | 'none';
@@ -92,6 +115,8 @@ export interface LicenceResult {
   token: LicenceTokenSource;
   /** Why the check gave no token (`null`: a fresh token, or no check sent without a policy). */
   failure: LicenceFailure | null;
+  /** A Lablo code is kept (step 73a): this TV made or joined a household, or a restore brought its code. */
+  household: boolean;
 }
 
 /** Events the licence worker pushes. */
@@ -109,6 +134,10 @@ export interface LicenceServiceOptions {
   derive?: DeriveMaster;
   /** Default `randomBytes` (the platform's CSPRNG). */
   random?: (length: number) => Uint8Array;
+  /** A new Lablo code (default `newHouseholdCode`). */
+  newCode?: () => string;
+  /** The household key of a code (default `deriveHouseholdKey`, scrypt). */
+  deriveHousehold?: (code: string) => Promise<Uint8Array>;
 }
 
 type Answer = { failure: null; text: string } | { failure: LicenceFailure };
@@ -121,8 +150,13 @@ function isPolicy(policy: unknown): policy is PolicyLicence {
   return (lockFrom === null || typeof lockFrom === 'number') && typeof trialDays === 'number' && typeof graceDays === 'number' && Array.isArray(tokenKeys);
 }
 
+/** Whether `label` is text of 1 to `SEAT_LABEL_MAX_BYTES` UTF-8 bytes. */
+function isLabel(label: unknown): label is string {
+  return typeof label === 'string' && label !== '' && utf8(label).length <= SEAT_LABEL_MAX_BYTES;
+}
+
 function checkRequest(request: LicenceRunRequest): void {
-  const { base, platform, appVersion, appId, secret, policy, counted } = request;
+  const { base, platform, appVersion, appId, secret, policy, counted, household } = request;
   // (`exec` reads anything that isn't text as text, which never matches.)
   if (ORIGIN.exec(base) === null) throw new TypeError("A licence run's base is the API's http(s) origin");
   if (LICENCE_PLATFORMS.indexOf(platform) === -1) throw new TypeError("A licence run's platform is tizen, webos or browser");
@@ -131,6 +165,7 @@ function checkRequest(request: LicenceRunRequest): void {
   if (secret !== null && (typeof secret !== 'string' || secret === '')) throw new TypeError("A licence run's secret is a device ID or null");
   if (policy !== null && !isPolicy(policy)) throw new TypeError("A licence run's policy is the config's, or null");
   if (typeof counted !== 'number' || !isFinite(counted) || counted < 0) throw new TypeError("A licence run's count is a time in ms");
+  if (household !== undefined && household !== null && (typeof household !== 'object' || !isLabel(household.label))) throw new TypeError("A create's label is text of 1 to 160 bytes");
 }
 
 /** The kept master record's bytes, or `null` when it isn't one. */
@@ -171,11 +206,26 @@ export class LicenceService {
   private readonly clock: Clock;
   private readonly derive: DeriveMaster;
   private readonly random: (length: number) => Uint8Array;
+  private readonly newCode: () => string;
+  private readonly deriveHousehold: (code: string) => Promise<Uint8Array>;
 
   constructor(private readonly options: LicenceServiceOptions) {
     this.clock = options.clock ?? REAL_CLOCK;
     this.derive = options.derive ?? deriveBackupMaster;
     this.random = options.random ?? randomBytes;
+    this.newCode = options.newCode ?? newHouseholdCode;
+    this.deriveHousehold = options.deriveHousehold ?? ((code) => deriveHouseholdKey(code));
+  }
+
+  /** The kept Lablo code (step 73a), or `null`: licence.js shows it. */
+  async code(): Promise<string | null> {
+    const db = await this.options.openDb();
+    try {
+      const kept = readHousehold(await kvValue(db, LICENCE_HOUSEHOLD_KEY));
+      return kept === null ? null : kept.code;
+    } finally {
+      db.close();
+    }
   }
 
   /** One run; see the module's comment. */
@@ -188,21 +238,26 @@ export class LicenceService {
       const keptFirst = readFirst(await kvValue(db, LICENCE_FIRST_KEY));
       const first = keptFirst !== null ? keptFirst : trustedNow(clock, this.clock.now());
       const policy = request.policy;
+      const create = request.household !== undefined && request.household !== null;
       let token: LicenceTokenDoc | null = null;
       let source: LicenceTokenSource = 'none';
       let failure: LicenceFailure | null = null;
       let fresh: unknown = null;
+      let household = readHousehold(await kvValue(db, LICENCE_HOUSEHOLD_KEY)) !== null;
       if (policy !== null) {
         const keys = await this.keys(db, request);
         if (keys !== null) {
           token = readToken(await kvValue(db, LICENCE_TOKEN_KEY), policy.tokenKeys, keys);
           if (token !== null) source = 'cached';
         }
-        if (onCached) onCached(this.result(policy, token, first, clock, source, null));
-        if (keys === null) {
+        if (onCached) onCached(this.result(policy, token, first, clock, source, null, household));
+        // A create keeps its household first: a code that can't be kept is never sent.
+        const made = keys !== null && create ? await this.household(db) : null;
+        if (made !== null) household = true;
+        if (keys === null || (create && made === null)) {
           failure = 'storage';
         } else {
-          const answer = await this.check(request, keys);
+          const answer = made !== null ? await this.create(request, keys, made, request.household!.label) : await this.check(request, keys);
           if (answer.failure !== null) {
             failure = answer.failure;
           } else {
@@ -218,18 +273,40 @@ export class LicenceService {
             }
           }
         }
-      } else if (onCached) {
-        onCached(this.result(null, null, first, clock, source, null));
+      } else {
+        if (onCached) onCached(this.result(null, null, first, clock, source, null, household));
+        // No key could verify the create's token.
+        if (create) failure = 'refused';
       }
       await this.keep(db, clock, keptFirst === null ? first : null, fresh);
-      return this.result(policy, token, first, clock, source, failure);
+      return this.result(policy, token, first, clock, source, failure, household);
     } finally {
       db.close();
     }
   }
 
-  private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, first: number, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null): LicenceResult {
-    return { status: licenceStatus({ policy, token, first, now: trustedNow(clock, this.clock.now()) }), token: source, failure };
+  private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, first: number, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null, household: boolean): LicenceResult {
+    return { status: licenceStatus({ policy, token, first, now: trustedNow(clock, this.clock.now()) }), token: source, failure, household };
+  }
+
+  /**
+   * The household to create (step 73a): the kept code and key, a kept code's key derived, or a new
+   * code; kept before the create is sent. `null` when it can't be kept.
+   */
+  private async household(db: IDBDatabase): Promise<{ code: string; key: Uint8Array } | null> {
+    const kept = readHousehold(await kvValue(db, LICENCE_HOUSEHOLD_KEY));
+    if (kept !== null && kept.key !== null) return { code: kept.code, key: kept.key };
+    const code = kept !== null ? kept.code : this.newCode();
+    const key = await this.deriveHousehold(code);
+    const record: HouseholdRecord = { code, key: toBase64Url(key) };
+    try {
+      await transact(db, STORE.kv, 'readwrite', (tx) => {
+        tx.objectStore(STORE.kv).put(record, LICENCE_HOUSEHOLD_KEY);
+      });
+    } catch {
+      return null;
+    }
+    return { code, key };
   }
 
   /** The TV's licence keys from the kept master, or one chosen and kept now; `null` when it can't be kept. */
@@ -269,9 +346,25 @@ export class LicenceService {
     }
   }
 
-  /** The check's answer text within `LICENCE_TIMEOUT_MS` (Chromium 53 can't abort a fetch: a late answer is cancelled when it comes). */
+  /** The check's four fields, as JSON without its closing brace (base64url, an enum and a version need no escaping). */
+  private fields(request: LicenceRunRequest, keys: LicenceKeys): string {
+    return '{"tvId":"' + keys.tvId + '","secret":"' + keys.secret + '","platform":"' + request.platform + '","appVersion":"' + request.appVersion + '"';
+  }
+
   private check(request: LicenceRunRequest, keys: LicenceKeys): Promise<Answer> {
-    const body = '{"tvId":"' + keys.tvId + '","secret":"' + keys.secret + '","platform":"' + request.platform + '","appVersion":"' + request.appVersion + '"}';
+    return this.post(request.base + '/v1/licence/check', this.fields(request, keys) + '}');
+  }
+
+  /** The create (step 73a): the check's fields, the household's id and auth, and the label sealed under its label key. */
+  private create(request: LicenceRunRequest, keys: LicenceKeys, made: { code: string; key: Uint8Array }, label: string): Promise<Answer> {
+    const household = householdKeys(made.key);
+    const sealed = sealSeatLabel(label, household.labelKey);
+    const body = this.fields(request, keys) + ',"householdId":"' + household.householdId + '","auth":"' + household.auth + '","label":{"nonce":"' + sealed.nonce + '","ct":"' + sealed.ct + '"}}';
+    return this.post(request.base + '/v1/licence/household', body);
+  }
+
+  /** The answer text within `LICENCE_TIMEOUT_MS` (Chromium 53 can't abort a fetch: a late answer is cancelled when it comes). */
+  private post(url: string, body: string): Promise<Answer> {
     return new Promise<Answer>((resolve) => {
       let settled = false;
       let response: ByteResponse | null = null;
@@ -281,7 +374,7 @@ export class LicenceService {
         if (response !== null) response.cancel();
         resolve({ failure: 'timeout' });
       });
-      void this.exchange(request.base + '/v1/licence/check', body, (opened) => {
+      void this.exchange(url, body, (opened) => {
         response = opened;
         if (settled) opened.cancel();
       }).then((answer) => {
@@ -303,7 +396,7 @@ export class LicenceService {
     const status = response.status;
     if (status !== 200) {
       response.cancel();
-      return { failure: status === 429 ? 'rate' : status === 400 || status === 401 || status === 413 ? 'refused' : 'status' };
+      return { failure: status === 429 ? 'rate' : status === 409 ? 'conflict' : status === 400 || status === 401 || status === 413 ? 'refused' : 'status' };
     }
     const chunks: Uint8Array[] = [];
     let length = 0;
@@ -340,10 +433,11 @@ async function kvValue(db: IDBDatabase, key: string): Promise<unknown> {
   }
 }
 
-/** The licence worker's RPC methods (licence.worker.ts): `run`, with the cached state as the `cached` event first. */
+/** The licence worker's RPC methods (licence.worker.ts): `run`, with the cached state as the `cached` event first; `code` (step 73a). */
 export function licenceHandlers(options: LicenceServiceOptions) {
   const service = new LicenceService(options);
   return {
     run: (request: LicenceRunRequest, ctx: RpcContext): Promise<LicenceResult> => service.run(request, (cached) => ctx.emit('cached', cached)),
+    code: (): Promise<string | null> => service.code(),
   };
 }

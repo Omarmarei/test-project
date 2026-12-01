@@ -1,27 +1,33 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
 import type { LicenceResult } from '@lablo/data/client';
-import type { Navigator } from '@lablo/ui';
-import type { LicenceView } from '../licence-schedule';
+import type { Navigator, Screen, ZoneSpec } from '@lablo/ui';
+import type { LicenceCreate, LicenceView } from '../licence-schedule';
+import type { HouseholdAction, HouseholdHost, HouseholdMaking } from './household';
+import { LICENCE_CODE_SCREEN, householdAction, seatLabel } from './household';
 
 /**
  * Settings › "Licence" (RELAY step 72b), licence.js's page: the licence's state in words (the
  * trial's or the pass's days and end, lifetime, why it is locked, the lock off here) and the TVs
  * on it, then "Check now" (a licence run now: "Checking…", then "Checked just now" or that it
- * couldn't) and "Close". Back closes it too. 73 adds the TVs.
+ * couldn't), the Lablo code's button (step 73a: household.ts) and "Close". Back closes it too.
  *
  * The state is main's licence schedule's (`LicenceSource`): the page reads its view and asks it
  * for a run. A check started before the page closed keeps going; the page shows it at its next
  * opening, and its answer after. The lock card (step 72c) shares the page's check
  * (`createLicenceCheck`): one "Check now" runs at a time, and both show it.
  *
+ * The buttons follow the view while the page is open (step 73a): "Make a Lablo code" with no
+ * seat, "Show the Lablo code" with a seat and a code kept, neither with a seat and no code kept.
+ *
  * licence.js code (a lazy file): main-safe as the settings are.
  */
 
 export const LICENCE_SCREEN = 'licence';
 
-/** The page's buttons, in order. */
-export const LICENCE_ACTIONS = ['check', 'close'] as const;
+/** The page's buttons, in order (the household's when it has one: `licenceActions`). */
+export const LICENCE_ACTIONS = ['check', 'make', 'show', 'close'] as const;
+export type LicenceAction = (typeof LICENCE_ACTIONS)[number];
 
 /** The TVs a licence holds (`LICENCE_SEATS_MAX` in `@lablo/protocol/licence`, which licence.js doesn't load: a test pins them equal). */
 export const LICENCE_SEAT_LIMIT = 5;
@@ -32,7 +38,7 @@ export type LicenceCheck = 'idle' | 'checking' | 'checked' | 'failed';
 /** What the page reads and asks of main's licence schedule (`LicenceSchedule` fits). */
 export interface LicenceSource {
   readonly view: ReadonlySignal<LicenceView | null>;
-  checkNow(): Promise<LicenceResult | null>;
+  checkNow(create?: LicenceCreate): Promise<LicenceResult | null>;
 }
 
 export interface LicencePageOptions {
@@ -41,6 +47,8 @@ export interface LicencePageOptions {
   readonly licence: LicenceSource;
   /** The check it shares with the lock card (default: its own). */
   readonly check?: LicenceChecker;
+  /** The Lablo code's host (step 73a); without it the page has no household button. */
+  readonly household?: HouseholdHost;
 }
 
 /** "Check now" (the page's and the lock card's): its state, and a run. */
@@ -74,30 +82,128 @@ export function createLicenceCheck(licence: LicenceSource): LicenceChecker {
   };
 }
 
+/** The page's buttons for `view`: "Check now", the household's (with a host), "Close". */
+export function licenceActions(view: LicenceView | null, household: boolean): LicenceAction[] {
+  const action: HouseholdAction | null = household ? householdAction(view) : null;
+  return action === null ? ['check', 'close'] : ['check', action, 'close'];
+}
+
 export interface LicencePage {
   /** The licence's state (`null`: not known yet). */
   readonly view: ReadonlySignal<LicenceView | null>;
   readonly check: ReadonlySignal<LicenceCheck>;
+  /** Whether the page has the household's button (a host). */
+  readonly household: boolean;
+  /** "Make a Lablo code"'s state (step 73a). */
+  readonly making: ReadonlySignal<HouseholdMaking>;
+  /** The code on the code screen while it shows (`null`: none). */
+  readonly code: ReadonlySignal<string | null>;
   /** Opens the page on "Check now". */
   open(): void;
 }
 
 export function createLicencePage(options: LicencePageOptions): LicencePage {
   const { nav, licence } = options;
+  const host = options.household;
   const checker = options.check ?? createLicenceCheck(licence);
+  const making = signal<HouseholdMaking>('idle');
+  const code = signal<string | null>(null);
+  let watching: (() => void) | null = null;
+
+  const actions = (): LicenceAction[] => licenceActions(licence.view.peek(), host !== undefined);
+  const zone = (): ZoneSpec => ({ kind: 'list', id: 'actions', axis: 'horizontal', count: actions().length });
+
+  /** The code screen over the page, with the kept code; `none` when the worker keeps none. */
+  const showCode = (none: () => void): void => {
+    if (host === undefined) return;
+    host.code().then(
+      (kept) => {
+        if (kept === null) {
+          none();
+          return;
+        }
+        // Only over the page: one closed meanwhile keeps the code behind the PIN.
+        if (nav.top.id !== LICENCE_SCREEN) return;
+        code.value = kept;
+        nav.push({
+          id: LICENCE_CODE_SCREEN,
+          zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 1 }],
+          onIntent: (intent) => {
+            if (intent === 'BACK') code.value = null;
+            return false;
+          },
+          onSelect: () => {
+            code.value = null;
+            nav.pop();
+          },
+        });
+      },
+      (error: unknown) => {
+        console.warn('The Lablo code could not be read', error);
+        none();
+      },
+    );
+  };
+
+  const make = (): void => {
+    if (host === undefined || making.peek() === 'making') return;
+    making.value = 'making';
+    host
+      .info()
+      .then((info) => licence.checkNow({ label: seatLabel(info) }))
+      .then(
+        (result) => {
+          if (result === null || result.failure !== null) {
+            making.value = result !== null && result.failure === 'conflict' ? 'conflict' : 'failed';
+            return;
+          }
+          making.value = 'idle';
+          showCode(() => {
+            making.value = 'failed';
+          });
+        },
+        () => {
+          making.value = 'failed';
+        },
+      );
+  };
+
+  const show = (): void => {
+    if (host === undefined) return;
+    host.hasPin().then(
+      (pin) => {
+        if (pin) host.ask(() => showCode(() => undefined));
+        else showCode(() => undefined);
+      },
+      (error: unknown) => console.warn('The PIN could not be read', error),
+    );
+  };
+
   return {
     view: licence.view,
     check: checker.check,
+    household: host !== undefined,
+    making,
+    code,
     open() {
       // A check from an earlier opening still running shows as such; a finished one's line is gone.
       checker.opened();
-      nav.push({
+      if (making.peek() !== 'making') making.value = 'idle';
+      if (watching !== null) watching();
+      const screen: Screen = nav.push({
         id: LICENCE_SCREEN,
-        zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: LICENCE_ACTIONS.length }],
+        zones: [zone()],
         onSelect: (focus) => {
-          if (LICENCE_ACTIONS[focus.index] === 'check') checker.run();
+          const action = actions()[focus.index];
+          if (action === 'check') checker.run();
+          else if (action === 'make') make();
+          else if (action === 'show') show();
           else nav.pop();
         },
+      });
+      // The buttons follow the view (a create's answer, a check's): the zone's count with them.
+      watching = licence.view.subscribe(() => {
+        if (screen.open) screen.update(zone());
       });
     },
   };

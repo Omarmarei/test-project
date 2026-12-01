@@ -46,7 +46,7 @@ const textOf = (node: unknown): string => {
   return textOf((node as VNode).props.children);
 };
 
-const answer = (failure: LicenceResult['failure']): LicenceResult => ({ status: { state: 'locked', ends: null, reason: 'over', seats: 0, now: T0, changesAt: null }, token: failure === null ? 'fresh' : 'none', failure });
+const answer = (failure: LicenceResult['failure']): LicenceResult => ({ status: { state: 'locked', ends: null, reason: 'over', seats: 0, now: T0, changesAt: null }, token: failure === null ? 'fresh' : 'none', failure, household: false });
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 function setup(reason: LicenceLockReason | null = 'over', rootBack: RootBackPolicy = 'exit-dialog') {

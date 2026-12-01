@@ -196,5 +196,26 @@ describe('the data engine: checkLicence (RELAY step 72a)', () => {
   it('refuses without a licence worker', async () => {
     const t = setup({ startLicenceWorker: undefined });
     await expect(t.engine.checkLicence(LICENCE)).rejects.toThrow('This data engine has no licence worker');
+    await expect(t.engine.licenceCode()).rejects.toThrow('This data engine has no licence worker');
+  });
+
+  it('reads the kept Lablo code in a licence worker of its own (step 73a), which ends after', async () => {
+    let calls = 0;
+    const t = setup({
+      startLicenceWorker: () => {
+        const worker = fakeWorker({
+          code: () => {
+            calls++;
+            return '7ABCDEFGHJKMNPQRSTVWXYZ012';
+          },
+        } as unknown as RpcHandlers);
+        t.started.licence.push(worker);
+        return worker;
+      },
+    });
+    expect(await t.engine.licenceCode()).toBe('7ABCDEFGHJKMNPQRSTVWXYZ012');
+    expect(calls).toBe(1);
+    expect(t.started.licence).toHaveLength(1);
+    expect(t.started.licence[0]!.terminated).toBe(true);
   });
 });

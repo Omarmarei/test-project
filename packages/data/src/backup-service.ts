@@ -59,7 +59,14 @@
  * master, `backup.sent` (the next upload answers `same`), and clears every catalog and guide (a
  * load onboarding cancelled may have committed one under an id the backup's sources reuse).
  *
- * `kv` holds one thing that can't be rebuilt from the providers: the backup code.
+ * **The Lablo code** (step 73a, ADR-016 §B): the household's code the licence worker keeps in `kv`
+ * (`licence.household`) is sealed with the profile, as the document's `household` field
+ * (`{code}`; never its key). It counts in what tells one send from another, so a new code sends
+ * at the next upload. Each restore takes it out of the document before the profile is written,
+ * and keeps it as `{code}` only where the TV keeps no code of its own: a TV's own household is
+ * never replaced.
+ *
+ * `kv` holds two things that can't be rebuilt from the providers: the backup code, and the Lablo code.
  */
 import {
   BACKUP_CODE_BYTES,
@@ -80,6 +87,7 @@ import { BACKUP_MASTER_KEY, readMasterRecord, secretCheck } from './backup-maste
 import { backupPlain, profileHash, readBackupPlain } from './backup-plain';
 import { backupDoc } from './logins';
 import type { ByteTransport } from './bytes';
+import { HOUSEHOLD_FIELD, LICENCE_HOUSEHOLD_KEY, isHouseholdCode, readHousehold } from './household-record';
 import { getValue, onSuccess, transact } from './idb';
 import type { AnyProfile } from './profile';
 import { codeRestoreMayWrite, migrateProfile, putProfileFromCode, putProfileIfNone, putProfileOver, storedProfileDoc } from './profile';
@@ -402,6 +410,7 @@ export class BackupService {
           const kv = tx.objectStore(STORE.kv);
           kv.put(record, BACKUP_MASTER_KEY);
           kv.put(sent, BACKUP_SENT_KEY);
+          keepRestoredCode(kv, found.code);
           done(true);
         });
       });
@@ -433,6 +442,7 @@ export class BackupService {
         putProfileOver(tx.objectStore(STORE.profile), found.doc, now, (put) => {
           if (!put) return;
           tx.objectStore(STORE.kv).put(sent, BACKUP_SENT_KEY);
+          keepRestoredCode(tx.objectStore(STORE.kv), found.code);
           // The replaced profile's catalogs and guides go with it (step 32d2b): source ids start
           // again at `s1` after a wipe, so its `s1` may be another server than the backup's.
           for (let i = 0; i < RESTORE_CLEARS.length; i++) tx.objectStore(RESTORE_CLEARS[i]!).clear();
@@ -476,6 +486,7 @@ export class BackupService {
           kv.put(code, BACKUP_CODE_KEY);
           kv.put(record, BACKUP_MASTER_KEY);
           kv.put(sent, BACKUP_SENT_KEY);
+          keepRestoredCode(kv, found.code);
           // A catalog onboarding's loader committed under an id the profile never got goes too.
           for (let i = 0; i < RESTORE_CLEARS.length; i++) tx.objectStore(RESTORE_CLEARS[i]!).clear();
           done(true);
@@ -501,7 +512,7 @@ export class BackupService {
       }
       const doc = worthSending(await storedProfileDoc(db));
       if (doc === null) return { state: 'none' };
-      const json = JSON.stringify(backupDoc(doc));
+      const json = JSON.stringify(withHousehold(backupDoc(doc), await this.householdCode(db)));
       const hash = profileHash(json);
       const keys = backupKeys((await this.master(db, request)).master);
       const ours = sent !== null && sent.lookupId === keys.lookupId;
@@ -544,8 +555,11 @@ export class BackupService {
     }
   }
 
-  /** The backup under `keys`' lookup ID, opened and upgraded to this version (with the hash of the document as stored), or why not. */
-  private async fetch(api: BackupApi, base: string, keys: ReturnType<typeof backupKeys>): Promise<{ readonly doc: AnyProfile; readonly hash: string } | BackupRestoreResult> {
+  /**
+   * The backup under `keys`' lookup ID, opened and upgraded to this version (with the hash of the
+   * document as stored, and the Lablo code it carries, taken out of the profile), or why not.
+   */
+  private async fetch(api: BackupApi, base: string, keys: ReturnType<typeof backupKeys>): Promise<{ readonly doc: AnyProfile; readonly hash: string; readonly code: string | null } | BackupRestoreResult> {
     const answer = await api.get(base, keys.lookupId, true);
     if (answer.failure === 'too-large') return { state: 'unreadable' };
     if (answer.failure === null && answer.status === 404) return { state: 'none' };
@@ -554,10 +568,17 @@ export class BackupService {
     const plain = envelope === null ? null : openBackup(envelope, keys.encKey);
     const stored = plain === null ? null : readBackupPlain(plain);
     if (stored === null) return { state: 'unreadable' };
+    const split = splitHousehold(stored);
     // (Its version was read: the migrations, pure, can't fail on it.)
-    const migrated = migrateProfile(stored);
+    const migrated = migrateProfile(split.doc);
     if (migrated.newer) return { state: 'newer' };
-    return { doc: migrated.doc, hash: profileHash(JSON.stringify(stored)) };
+    return { doc: migrated.doc, hash: profileHash(JSON.stringify(stored)), code: split.code };
+  }
+
+  /** The kept Lablo code (step 73a), or `null`. */
+  private async householdCode(db: IDBDatabase): Promise<string | null> {
+    const kept = readHousehold(await this.kvValue(db, LICENCE_HOUSEHOLD_KEY));
+    return kept === null ? null : kept.code;
   }
 
   /** The backup is off (`backup.off`; one that can't be read counts as on, as onboarding says). */
@@ -682,5 +703,39 @@ export function backupHandlers(options: BackupServiceOptions) {
     restoreCode: (request: BackupCodeRequest, ctx: RpcContext): Promise<BackupRestoreResult> =>
       service.restoreCode(request, percents((fraction) => ctx.emit('progress', fraction))),
     replaceHeld: (request: BackupCallRequest): Promise<BackupUploadResult> => service.replaceHeld(request),
+  };
+}
+
+/**
+ * The document the backup seals (step 73a): the profile's fields as sent, then the kept Lablo code
+ * as `household` (`{code}`), never the key. A `household` field the profile itself carries (an
+ * older app kept a restored one) is dropped: only the code `kv` keeps counts. With no code, the
+ * same fields in the same order: the same text as the profile's.
+ */
+export function withHousehold(doc: object, code: string | null): object {
+  const out: Record<string, unknown> = {};
+  const fields = doc as Record<string, unknown>;
+  for (const key in fields) {
+    if (key !== HOUSEHOLD_FIELD && Object.prototype.hasOwnProperty.call(fields, key)) out[key] = fields[key];
+  }
+  if (code !== null) out[HOUSEHOLD_FIELD] = { code };
+  return out;
+}
+
+/** A restored document without its `household` field, and the Lablo code it held (`null`: none, or not a code). */
+export function splitHousehold(stored: AnyProfile): { doc: AnyProfile; code: string | null } {
+  const fields = stored as unknown as Record<string, unknown>;
+  if (!Object.prototype.hasOwnProperty.call(fields, HOUSEHOLD_FIELD)) return { doc: stored, code: null };
+  const household = fields[HOUSEHOLD_FIELD];
+  const code = typeof household === 'object' && household !== null ? (household as { code?: unknown }).code : undefined;
+  return { doc: withHousehold(stored, null) as AnyProfile, code: isHouseholdCode(code) ? code : null };
+}
+
+/** Keeps a restored Lablo code as `{code}` in the restore's transaction, unless the TV keeps one of its own. */
+function keepRestoredCode(kv: IDBObjectStore, code: string | null): void {
+  if (code === null) return;
+  const request = kv.get(LICENCE_HOUSEHOLD_KEY);
+  request.onsuccess = () => {
+    if (readHousehold(request.result) === null) kv.put({ code }, LICENCE_HOUSEHOLD_KEY);
   };
 }

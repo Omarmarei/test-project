@@ -15,14 +15,20 @@
  *   `OPTIONS` preflight for `content-type`.
  *
  * The test reads each request's body (`requests`): the no-plaintext check over the licence's.
+ *
+ * **The household's create** (`POST /v1/licence/household`, step 73a): a body that isn't exactly
+ * the route's seven fields is 400; else `household` answers it as `next` answers a check (`null`:
+ * 503), with one seat unless it names its seats.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
-import { LICENCE_DEV_SEED_LABEL, licenceCheckRequestSchema } from '@lablo/protocol/licence';
+import { LICENCE_DEV_SEED_LABEL, householdSeatRequestSchema, licenceCheckRequestSchema } from '@lablo/protocol/licence';
 import type { StandInAnswer } from './pair-stand-in';
 
 /** The check's route. */
 export const LICENCE_CHECK_PATH = '/v1/licence/check';
+/** The household's create (step 73a). */
+export const LICENCE_HOUSEHOLD_PATH = '/v1/licence/household';
 
 const DAY_MS = 86_400_000;
 /** A token holds a week (the server's, ADR-016 §D). */
@@ -58,8 +64,9 @@ export type LicenceStandInNext =
   | (StandInToken & { readonly state: 'locked' | 'exempt' })
   | { readonly status: number };
 
-/** A check the stand-in answered: its parsed body (or the text), and the status. */
+/** A request the stand-in answered: its route, its parsed body (or the text), and the status. */
 export interface LicenceStandInRequest {
+  readonly path: string;
   readonly body: unknown;
   readonly status: number;
 }
@@ -76,21 +83,24 @@ function json(status: number, text: string): StandInAnswer {
   return { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...TV_CORS }, body: text };
 }
 
-/** Whether `url` (a request's path and query) is the check's route. */
+/** Whether `url` (a request's path and query) is the check's route, or the household's create. */
 export function licencePath(url: string): boolean {
-  return url.split('?')[0] === LICENCE_CHECK_PATH;
+  const path = url.split('?')[0];
+  return path === LICENCE_CHECK_PATH || path === LICENCE_HOUSEHOLD_PATH;
 }
 
 export class LicenceStandIn {
   /** What the next checks get (`null`: 503). */
   next: LicenceStandInNext | null = null;
-  /** Every check but the preflights, in order. */
+  /** What the next creates get (`null`: 503); one seat unless it names its seats (step 73a). */
+  household: LicenceStandInNext | null = null;
+  /** Every request but the preflights, in order. */
   readonly requests: LicenceStandInRequest[] = [];
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
   /** The answer to one request on the check's path. */
-  answer(method: string, _url: string, body: Uint8Array): Promise<StandInAnswer> {
+  answer(method: string, url: string, body: Uint8Array): Promise<StandInAnswer> {
     if (method === 'OPTIONS') return Promise.resolve({ status: 204, headers: PREFLIGHT, body: '' });
     if (method !== 'POST') return Promise.resolve(json(405, '{"error":"method"}'));
     const text = new TextDecoder().decode(body);
@@ -100,20 +110,34 @@ export class LicenceStandIn {
     } catch {
       // Kept as text: refused below.
     }
-    const [status, answer] = this.handle(parsed);
-    this.requests.push({ body: parsed, status });
+    const path = url.split('?')[0]!;
+    const [status, answer] = path === LICENCE_HOUSEHOLD_PATH ? this.create(parsed) : this.handle(parsed);
+    this.requests.push({ path, body: parsed, status });
     return Promise.resolve(json(status, answer));
+  }
+
+  private create(parsed: unknown): [number, string] {
+    const request = householdSeatRequestSchema.safeParse(parsed);
+    const keys = typeof parsed === 'object' && parsed !== null ? Object.keys(parsed).sort().join(',') : '';
+    if (!request.success || keys !== 'appVersion,auth,householdId,label,platform,secret,tvId') return [400, '{"error":"invalid"}'];
+    const next = this.household;
+    if (next !== null && !('status' in next) && next.seats === undefined) return this.token(request.data.tvId, { ...next, seats: 1 });
+    return this.token(request.data.tvId, next);
   }
 
   private handle(parsed: unknown): [number, string] {
     const request = licenceCheckRequestSchema.safeParse(parsed);
     const keys = typeof parsed === 'object' && parsed !== null ? Object.keys(parsed).sort().join(',') : '';
     if (!request.success || keys !== 'appVersion,platform,secret,tvId') return [400, '{"error":"invalid"}'];
-    const next = this.next;
+    return this.token(request.data.tvId, this.next);
+  }
+
+  /** `next`'s answer for the TV `tvId`: a token signed with the dev licence key, a status, or 503. */
+  private token(tvId: string, next: LicenceStandInNext | null): [number, string] {
     if (next === null) return [503, '{"error":"unavailable"}'];
     if ('status' in next) return [next.status, '{"error":"stand-in"}'];
     const serverNow = next.at ?? this.now();
-    const base = { v: 1, tvIdHash: tokenHash(request.data.tvId), state: next.state, seats: next.seats ?? 0, serverNow, expiresAt: serverNow + (next.holdMs ?? HOLD_MS) };
+    const base = { v: 1, tvIdHash: tokenHash(tvId), state: next.state, seats: next.seats ?? 0, serverNow, expiresAt: serverNow + (next.holdMs ?? HOLD_MS) };
     const doc = next.state === 'trial' ? { ...base, trialEnds: next.trialEnds } : next.state === 'licensed' ? { ...base, licence: next.licence } : base;
     return [200, JSON.stringify(signLicenceToken(JSON.stringify(doc), DEV_KEYS.secretKey))];
   }

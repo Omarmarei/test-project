@@ -27,6 +27,9 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  * - **The lock at start** (step 72c): each answer keeps its lock reason in `localStorage`
  *   (`LICENCE_LOCKED_KEY`; removed when it isn't locked), so the next start knows a locked TV at
  *   its first paint, before the worker answers: `locked` reads the hint until the first answer.
+ * - **A create** (step 73a): `checkNow({label})` makes the next run a create (the request's
+ *   `household`): the household made and this TV seated, in place of the check. It waits for the
+ *   run in progress, as any run; its answer sets `view` (the seats, and that a code is kept).
  * - **The TV's clock set** (step 72d): at the 5-minute tick and when the app shows, the TV's clock
  *   is compared with the running time (`performance.now`). A move of more than `LICENCE_JUMP_MS`
  *   either way since the last look (a clock set back or ahead, a sleep) runs the licence again:
@@ -60,6 +63,8 @@ export interface LicenceView {
   readonly reason: LicenceLockReason | null;
   /** The TVs in the household. */
   readonly seats: number;
+  /** A Lablo code is kept (step 73a; the code itself stays in the licence worker). */
+  readonly household: boolean;
   /**
    * How far the worker's trusted time was ahead of this TV's clock at the answer (ms; a few ms
    * behind counts too): step 72b's countdown counts the time left on the TV's clock plus this, so
@@ -71,7 +76,7 @@ export interface LicenceView {
 /** An answer as main shows it at `at` (the TV's clock): its state, and its trusted time as `ahead`. */
 export function licenceViewOf(result: LicenceResult, at: number): LicenceView {
   const s = result.status;
-  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, ahead: s.now - at };
+  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at };
 }
 
 /** The storage the lock's hint is kept in (`localStorage`; tests pass a fake). */
@@ -150,8 +155,13 @@ export function runningClock(storage: CountStorage | null, perfNow: () => number
   };
 }
 
-/** The run's request but the policy and the count: the build's, and the device ID after "Allow". */
-export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted'>;
+/** The run's request but the policy, the count and a create: the build's, and the device ID after "Allow". */
+export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'household'>;
+
+/** A create (step 73a): this TV's label in the household. */
+export interface LicenceCreate {
+  readonly label: string;
+}
 
 export interface LicenceScheduleOptions {
   readonly engine: LicenceEngine;
@@ -182,8 +192,12 @@ export interface LicenceSchedule {
   readonly locked: ReadonlySignal<LicenceLockReason | null>;
   /** The first run after the next paint, then the schedule. Only the first call counts. */
   start(): void;
-  /** A run now, or right after the one in progress, resolving with its answer (`null`: its worker died, before `start()`, or once disposed). */
-  checkNow(): Promise<LicenceResult | null>;
+  /**
+   * A run now, or right after the one in progress, resolving with its answer (`null`: its worker
+   * died, before `start()`, or once disposed). With `create` (step 73a), that run makes the
+   * household and seats this TV in it, in place of the check.
+   */
+  checkNow(create?: LicenceCreate): Promise<LicenceResult | null>;
   /** No licence worker is running (none is in the database). */
   idle(): boolean;
   /** Stops the schedule (a run in progress finishes, its answer is dropped). */
@@ -247,6 +261,8 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
   const unsubscribers: (() => void)[] = [];
   /** `checkNow` calls waiting for the next run's answer. */
   let waiters: ((result: LicenceResult | null) => void)[] = [];
+  /** The next run's create (step 73a), `null`: a check. */
+  let create: LicenceCreate | null = null;
 
   const apply = (result: LicenceResult): void => {
     if (disposed) return;
@@ -293,6 +309,8 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
     jumped();
     const answered = waiters;
     waiters = [];
+    const household = create;
+    create = null;
     const policy = options.policy.peek();
     ranWith = policyKey(policy);
     let next = LICENCE_RETRY_MS;
@@ -308,6 +326,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
         policy: policy === undefined ? null : policy,
         counted: running.counted(),
       };
+      if (household !== null) request.household = { label: household.label };
       running.keep();
       const result = await engine.checkLicence(request, apply);
       apply(result);
@@ -367,9 +386,10 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
       });
       unsubscribers.push(options.policy.subscribe(() => maybeRun()));
     },
-    checkNow() {
+    checkNow(asked?: LicenceCreate) {
       if (!started || disposed) return Promise.resolve(null);
       return new Promise<LicenceResult | null>((resolve) => {
+        if (asked !== undefined) create = asked;
         waiters.push(resolve);
         void run();
       });

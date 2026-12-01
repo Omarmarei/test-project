@@ -39,9 +39,9 @@ export interface LicenceFileHost {
 const loadLicence = (options: LicenceFileOptions): Promise<LicenceFile> => import('../licence/screens/licence').then((file) => file.openLicence(options));
 
 export function createLicenceFileHost(options: LicenceFileHostOptions): LicenceFileHost {
-  const { nav, licence, settings, rootBack, leave } = options;
+  const { nav, licence, settings, rootBack, leave, household } = options;
   const load = options.load ?? loadLicence;
-  const file = createLazyFile<LicenceFile>({ nav, id: LICENCE_LOADING, timers: options.timers, load: () => load({ nav, licence, settings, rootBack, leave }) });
+  const file = createLazyFile<LicenceFile>({ nav, id: LICENCE_LOADING, timers: options.timers, load: () => load({ nav, licence, settings, rootBack, leave, household }) });
   return {
     file,
     open: () => file.use((opened) => opened.page.open()),

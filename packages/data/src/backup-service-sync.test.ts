@@ -13,6 +13,7 @@ import type { BackupStandIn } from './backup-stand-in';
 import { backupStandIn } from './backup-stand-in';
 import type { ByteRequest, ByteResponse, ByteTransport } from './bytes';
 import { NetworkError } from './bytes';
+import { HOUSEHOLD_FIELD, LICENCE_HOUSEHOLD_KEY } from './household-record';
 import { getValue, openDatabase, transact } from './idb';
 import { withoutLogins } from './logins';
 import type { AnyProfile, ProfileDoc } from './profile';
@@ -1552,5 +1553,120 @@ describe('BackupService.restoreCode: the backup code typed at a first start (ste
     expect(progress).toEqual([0.33, 1]);
     expect(await stored(factory)).toEqual(DOC);
     client.close();
+  });
+});
+
+describe('the Lablo code in the backup (step 73a)', () => {
+  /** Two Lablo codes: this TV's, and another household's. */
+  const MINE = backupCodeText(Uint8Array.from({ length: 16 }, (_, i) => (i * 13 + 5) & 255));
+  const THEIRS = backupCodeText(Uint8Array.from({ length: 16 }, (_, i) => (i * 17 + 9) & 255));
+  /** A household record as the licence worker keeps it: the code and its key. */
+  const HOUSEHOLD = { code: MINE, key: toBase64Url(new Uint8Array(32).fill(7)) };
+  /** What the backup seals for `doc` with `code`: the profile's fields, then the code. */
+  const sealed = (doc: ProfileDoc, code: string) => ({ ...doc, [HOUSEHOLD_FIELD]: { code } });
+
+  it('keeps its field name (pinned: a backup written by one version is read by the next)', () => {
+    expect([HOUSEHOLD_FIELD, LICENCE_HOUSEHOLD_KEY]).toEqual(['household', 'licence.household']);
+  });
+
+  it('seals the kept code with the profile (never its key), and leaves the stored profile as it was', async () => {
+    const s = setup();
+    await save(s.factory, DOC);
+    await putKv(s.factory, LICENCE_HOUSEHOLD_KEY, HOUSEHOLD);
+    expect(await s.service.upload(DEVICE)).toEqual({ state: 'sent' });
+    const opened = held(s.api, DEVICE) as Record<string, unknown>;
+    expect(opened).toEqual(sealed(DOC, MINE));
+    // The code last, after the profile's own fields.
+    expect(Object.keys(opened)).toEqual([...Object.keys(DOC), 'household']);
+    expect(JSON.stringify(opened)).not.toContain(HOUSEHOLD.key);
+    expect(await stored(s.factory)).toEqual(DOC);
+    expect(await kv(s.factory, BACKUP_SENT_KEY)).toEqual(sent(DEVICE, sealed(DOC, MINE)));
+    // In the clear nowhere on the server.
+    expect(s.api.blobs.get(keysOf(DEVICE).lookupId)!).not.toContain(MINE);
+  });
+
+  it('sends again once a household is made, and nothing more while it stays', async () => {
+    const s = setup();
+    await save(s.factory, DOC);
+    expect(await s.service.upload(DEVICE)).toEqual({ state: 'sent' });
+    expect(held(s.api, DEVICE)).toEqual(DOC);
+    await putKv(s.factory, LICENCE_HOUSEHOLD_KEY, { code: MINE });
+    expect(await s.service.upload(DEVICE)).toEqual({ state: 'sent' });
+    expect(held(s.api, DEVICE)).toEqual(sealed(DOC, MINE));
+    expect(await s.service.upload(DEVICE)).toEqual({ state: 'same' });
+  });
+
+  it('adds no code that isn’t one, and drops a `household` field the profile itself carries', async () => {
+    for (const record of [{ code: 'ABC' }, { code: MINE.toLowerCase() }, { code: 7 }, 'text', null]) {
+      const s = setup();
+      await putRaw(s.factory, { ...DOC, household: { code: THEIRS } });
+      await putKv(s.factory, LICENCE_HOUSEHOLD_KEY, record);
+      expect(await s.service.upload(DEVICE), JSON.stringify(record)).toEqual({ state: 'sent' });
+      expect(held(s.api, DEVICE), JSON.stringify(record)).toEqual(DOC);
+    }
+  });
+
+  /** TV `before` sent `DOC` with `MINE` under `request`; then the same API from a wiped TV. */
+  async function wipedWithCode(request: BackupCallRequest = DEVICE, options: Options = {}) {
+    const api = backupStandIn();
+    const before = setup({ api });
+    await save(before.factory, DOC);
+    await putKv(before.factory, LICENCE_HOUSEHOLD_KEY, HOUSEHOLD);
+    expect(await before.service.upload(request)).toEqual({ state: 'sent' });
+    return setup({ ...options, api });
+  }
+
+  it('a restore keeps the code where the TV has none (no key: the licence worker derives it), the profile without it; the next upload sends nothing', async () => {
+    const s = await wipedWithCode();
+    expect(await s.service.restore(DEVICE)).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+    expect(await stored(s.factory)).toEqual(DOC);
+    expect(await kv(s.factory, LICENCE_HOUSEHOLD_KEY)).toEqual({ code: MINE });
+    expect(await kv(s.factory, BACKUP_SENT_KEY)).toEqual(sent(DEVICE, sealed(DOC, MINE)));
+    expect(await s.service.upload(DEVICE)).toEqual({ state: 'same' });
+  });
+
+  it('a restore never replaces the code the TV keeps: its own is sent at the next upload', async () => {
+    const api = backupStandIn();
+    const s = await heldTv(api);
+    // The held backup carries THEIRS; this TV keeps MINE.
+    const keys = keysOf(DEVICE);
+    const response = await api.transport.get(`${BASE}/v1/backup/${keys.lookupId}`, { method: 'PUT', headers: { 'x-write-token': keys.writeToken }, body: envelopeBody(sealBackup(backupPlain(JSON.stringify(sealed(DOC, THEIRS))), keys.encKey)) });
+    expect(response.status).toBe(200);
+    await putKv(s.factory, LICENCE_HOUSEHOLD_KEY, HOUSEHOLD);
+    expect(await s.service.restoreHeld(DEVICE)).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+    expect(await stored(s.factory)).toEqual(DOC);
+    expect(await kv(s.factory, LICENCE_HOUSEHOLD_KEY)).toEqual(HOUSEHOLD);
+    expect(await s.service.upload(DEVICE)).toEqual({ state: 'sent' });
+    expect(held(api, DEVICE)).toEqual(sealed(DOC, MINE));
+  });
+
+  it('a held restore and a typed backup code bring the code too, where the TV keeps none', async () => {
+    const api = backupStandIn();
+    const before = setup({ api });
+    await save(before.factory, DOC);
+    await putKv(before.factory, LICENCE_HOUSEHOLD_KEY, HOUSEHOLD);
+    expect(await before.service.upload(DEVICE)).toEqual({ state: 'sent' });
+    const after = setup({ api });
+    await save(after.factory, NEW_DOC);
+    expect(await after.service.upload(DEVICE)).toEqual({ state: 'held' });
+    expect(await after.service.restoreHeld(DEVICE)).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+    expect(await kv(after.factory, LICENCE_HOUSEHOLD_KEY)).toEqual({ code: MINE });
+    expect(await stored(after.factory)).toEqual(DOC);
+
+    const typed = await wipedWithCode(CODE);
+    expect(await typed.service.restoreCode({ platform: CODE.platform, appId: CODE.appId, base: BASE, code: CODE_SECRET })).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+    expect(await kv(typed.factory, LICENCE_HOUSEHOLD_KEY)).toEqual({ code: MINE });
+    expect(await stored(typed.factory)).toEqual(DOC);
+  });
+
+  it('a backup whose `household` isn’t a code: the profile restored without it, nothing kept', async () => {
+    for (const household of [{ code: 'ABC' }, { code: 7 }, 'text', null, { code: MINE.toLowerCase() }]) {
+      const api = backupStandIn();
+      await putBackup(api, DEVICE, backupPlain(JSON.stringify({ ...DOC, household })));
+      const s = setup({ api });
+      expect(await s.service.restore(DEVICE), JSON.stringify(household)).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+      expect(await stored(s.factory), JSON.stringify(household)).toEqual(DOC);
+      expect(await kv(s.factory, LICENCE_HOUSEHOLD_KEY), JSON.stringify(household)).toBeUndefined();
+    }
   });
 });

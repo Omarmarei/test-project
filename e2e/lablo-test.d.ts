@@ -17,6 +17,8 @@ interface LabloLicenceView {
   readonly ends: number | null;
   readonly reason: 'over' | 'unchecked' | null;
   readonly seats: number;
+  /** A Lablo code is kept (step 73a). */
+  readonly household: boolean;
   readonly ahead: number;
 }
 

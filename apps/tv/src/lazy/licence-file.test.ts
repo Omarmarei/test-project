@@ -6,6 +6,7 @@ import type { LicenceLockReason } from '@lablo/data/client';
 import { LICENCE_LOCK_SCREEN } from '../licence/licence-lock';
 import type { LicenceView } from '../licence/licence-schedule';
 import type { LicenceFile, LicenceFileOptions } from '../licence/screens/licence';
+import { LICENCE_CODE_SCREEN } from '../licence/screens/household';
 import { LICENCE_SCREEN } from '../licence/screens/licence-page';
 import { LICENCE_EXIT_SCREEN } from '../licence/screens/lock-card';
 import { LICENCE_LOADING, createLicenceFileHost } from './licence-file';
@@ -75,6 +76,6 @@ describe('createLicenceFileHost', () => {
     const { nav, host } = setup();
     host.open();
     await expect.poll(() => nav.top.id).toBe(LICENCE_SCREEN);
-    expect(host.file.loaded.value?.screens).toEqual([LICENCE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN]);
+    expect(host.file.loaded.value?.screens).toEqual([LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN]);
   });
 });

@@ -76,3 +76,14 @@
   height: 56px;
   margin-right: var(--space-4);
 }
+
+/* The Lablo code (step 73a): data, left to right in both languages, wide letters for a photo (as the backup code's). */
+.licence__code {
+  margin: 0 0 var(--space-5);
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-title);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 4px;
+  word-spacing: 16px;
+  text-align: left;
+}
