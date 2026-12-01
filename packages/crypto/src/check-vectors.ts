@@ -27,6 +27,8 @@ import {
   openHouseholdLink,
   openPairPayload,
   openSeatLabel,
+  acceptRelaySession,
+  startRelaySession,
   randomBytes,
   scrypt,
   sealBackup,
@@ -125,6 +127,25 @@ export interface CryptoVectors {
     readonly nonce: string;
     readonly sealed: SealedPayload;
   }>;
+  /**
+   * A relay session (ADR-017, step 77b1): the keys and the reveal given, the frames as they go on
+   * the wire (hex), the phone's frames numbered from 1 and the TV's from 2 (the accept's is 1).
+   */
+  readonly relaySession: ReadonlyArray<{
+    readonly tvSecretKey: string;
+    readonly phoneSecretKey: string;
+    readonly tvEphemeralSecretKey: string;
+    readonly reveal: string;
+    readonly open: string;
+    readonly tvBody: string;
+    readonly acceptSalt: string;
+    readonly accept: string;
+    readonly phoneFrames: ReadonlyArray<{ readonly body: string; readonly salt: string; readonly frame: string }>;
+    readonly tvFrames: ReadonlyArray<{ readonly body: string; readonly salt: string; readonly frame: string }>;
+    readonly sas: string;
+  }>;
+  /** Keys of low order (hex): X25519 with each gives zero, so every side refuses them. */
+  readonly relayLowOrder: readonly string[];
 }
 
 export interface VectorResult {
@@ -312,6 +333,87 @@ export async function checkVectors(vectors: CryptoVectors): Promise<VectorResult
       return same('phonePk', sealed.phonePk, v.sealed.phonePk) + same('nonce', sealed.nonce, v.sealed.nonce) + same('ct', sealed.ct, v.sealed.ct);
     });
     add(`householdLink[${i}].open`, () => same('code', openHouseholdLink(v.sealed, fromHex(v.tvSecretKey)) ?? 'null', v.code));
+  }
+  for (let i = 0; i < vectors.relaySession.length; i++) {
+    const v = vectors.relaySession[i]!;
+    const tv = boxKeyPairFromSecretKey(fromHex(v.tvSecretKey));
+    const phone = boxKeyPairFromSecretKey(fromHex(v.phoneSecretKey));
+    const ephemeral = boxKeyPairFromSecretKey(fromHex(v.tvEphemeralSecretKey));
+    const tvSession = () => acceptRelaySession(tv, fromHex(v.open), fromHex(v.tvBody), ephemeral, fromHex(v.acceptSalt));
+    add(`relaySession[${i}].open`, () => same('open', toHex(startRelaySession(tv.publicKey, phone, fromHex(v.reveal)).frame), v.open));
+    add(`relaySession[${i}].accept`, () => {
+      const accepted = tvSession();
+      return accepted === null ? 'refused' : same('accept', toHex(accepted.frame), v.accept);
+    });
+    // The phone: the TV's accept opens to its hello and the number; its frames seal as given and
+    // the TV's open, once each; its own frame doesn't open on its side.
+    add(`relaySession[${i}].phone`, () => {
+      const opened = startRelaySession(tv.publicKey, phone, fromHex(v.reveal)).accept(fromHex(v.accept));
+      if (opened === null) return 'refused the accept';
+      let out = same('tvBody', toHex(opened.body), v.tvBody) + same('sas', opened.session.sas, v.sas);
+      for (let f = 0; f < v.phoneFrames.length; f++) {
+        const frame = v.phoneFrames[f]!;
+        out += same(`phoneFrames[${f}]`, toHex(opened.session.seal(fromHex(frame.body), fromHex(frame.salt))), frame.frame);
+      }
+      for (let f = 0; f < v.tvFrames.length; f++) {
+        const body = opened.session.open(fromHex(v.tvFrames[f]!.frame));
+        out += body === null ? `tvFrames[${f}] refused` : same(`tvFrames[${f}] body`, toHex(body), v.tvFrames[f]!.body);
+      }
+      if (opened.session.open(fromHex(v.tvFrames[0]!.frame)) !== null) out += 'opened a frame twice';
+      if (opened.session.open(fromHex(v.phoneFrames[0]!.frame)) !== null) out += 'opened its own frame';
+      return out;
+    });
+    // The TV: the phone's frames open, once each; the reveal gives the number and a changed one
+    // nothing; its frames seal as given; its own frame doesn't open on its side.
+    add(`relaySession[${i}].tv`, () => {
+      const accepted = tvSession();
+      if (accepted === null) return 'refused the open';
+      let out = '';
+      for (let f = 0; f < v.phoneFrames.length; f++) {
+        const body = accepted.session.open(fromHex(v.phoneFrames[f]!.frame));
+        out += body === null ? `phoneFrames[${f}] refused` : same(`phoneFrames[${f}] body`, toHex(body), v.phoneFrames[f]!.body);
+      }
+      if (accepted.session.open(fromHex(v.phoneFrames[0]!.frame)) !== null) out += 'opened a frame twice';
+      out += same('sas', accepted.session.confirm(fromHex(v.reveal)) ?? 'null', v.sas);
+      const wrong = fromHex(v.reveal);
+      wrong[31] = wrong[31]! ^ 1;
+      if (accepted.session.confirm(wrong) !== null) out += 'confirmed a changed reveal';
+      for (let f = 0; f < v.tvFrames.length; f++) {
+        const frame = v.tvFrames[f]!;
+        out += same(`tvFrames[${f}]`, toHex(accepted.session.seal(fromHex(frame.body), fromHex(frame.salt))), frame.frame);
+      }
+      if (accepted.session.open(fromHex(v.tvFrames[0]!.frame)) !== null) out += 'opened its own frame';
+      return out;
+    });
+  }
+  for (let i = 0; i < vectors.relayLowOrder.length; i++) {
+    const key = fromHex(vectors.relayLowOrder[i]!);
+    add(`relayLowOrder[${i}]`, () => {
+      const tv = boxKeyPairFromSecretKey(patternBytes(32, 201));
+      const reveal = patternBytes(32, 202);
+      let out = '';
+      // As the phone's key in an open, the TV refuses it.
+      const open = new Uint8Array(65);
+      open[0] = 1;
+      open.set(key, 1);
+      open.set(sha256(reveal), 33);
+      if (acceptRelaySession(tv, open, new Uint8Array(0)) !== null) out += 'the TV accepted it as the phone key; ';
+      // As the TV's session key in an accept, the phone refuses it.
+      const start = startRelaySession(tv.publicKey);
+      const good = acceptRelaySession(tv, start.frame, new Uint8Array(0));
+      if (good === null) return 'the TV refused a good open';
+      const bad = new Uint8Array(good.frame);
+      bad.set(key, 1);
+      if (start.accept(bad) !== null) out += 'the phone accepted it as the TV session key; ';
+      // As the TV's room key, the phone won't start.
+      let started = true;
+      try {
+        startRelaySession(key);
+      } catch {
+        started = false;
+      }
+      return out + (started ? 'the phone started with it as the TV key' : '');
+    });
   }
   // The engine's CSPRNG reaches tweetnacl (in a worker too); nothing to compare across engines.
   add('random', () => {

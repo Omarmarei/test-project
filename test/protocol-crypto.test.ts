@@ -4,6 +4,7 @@
 // vectors' envelopes, sealed payloads, ids, hashes, signatures) parse; the size limits hold for
 // real ciphertexts; the licence's vectors make requests and tokens the protocol accepts (steps 70b
 // and 70c: the TV's keys, the token, the household and its sealed seat labels);
+// the relay session's frames fit the relay's frame sizes (step 77b1);
 // and the telemetry schema's lists are the app's own types.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,6 +12,13 @@ import type { DeviceTier } from '@lablo/core';
 import type { CryptoVectors } from '@lablo/crypto/check-vectors';
 import {
   BACKUP_KDF,
+  RELAY_ACCEPT_BODY_MAX_BYTES,
+  RELAY_BODY_MAX_BYTES,
+  RELAY_FRAME_LIMIT_BYTES,
+  RELAY_OPEN_BYTES,
+  RELAY_SEALED_MIN_BYTES,
+  acceptRelaySession,
+  startRelaySession,
   blocklistHash,
   fromBase64Url,
   newBoxKeyPair,
@@ -44,6 +52,8 @@ import {
   nonce24,
   PAIR_PAYLOAD_MAX_BYTES,
   pairCreateRequestSchema,
+  RELAY_FRAME_MAX_BYTES,
+  RELAY_FRAME_MIN_BYTES,
   SEAT_LABEL_MAX_BYTES,
   sealedLabelSchema,
   sealedPayloadSchema,
@@ -236,6 +246,29 @@ describe('the size limits hold for real ciphertexts', () => {
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Play = Extract<TelemetryEvent, { kind: 'play_result' }>;
 type AppStart = Extract<TelemetryEvent, { kind: 'app_start' }>;
+
+describe("the relay session's frames fit the relay (ADR-017, step 77b1)", () => {
+  it("crypto's sizes are the relay's: the floor is an empty sealed frame, the limit the same number", () => {
+    expect(RELAY_SEALED_MIN_BYTES).toBe(RELAY_FRAME_MIN_BYTES);
+    expect(RELAY_FRAME_LIMIT_BYTES).toBe(RELAY_FRAME_MAX_BYTES);
+    expect(RELAY_OPEN_BYTES).toBeGreaterThanOrEqual(RELAY_FRAME_MIN_BYTES);
+  });
+
+  it('every frame a session makes is one the relay forwards: from the empty body to the largest', () => {
+    const tv = newBoxKeyPair();
+    const start = startRelaySession(tv.publicKey);
+    const inRange = (frame: Uint8Array): boolean => frame.length >= RELAY_FRAME_MIN_BYTES && frame.length <= RELAY_FRAME_MAX_BYTES;
+    expect(inRange(start.frame)).toBe(true);
+    const small = acceptRelaySession(tv, start.frame, new Uint8Array(0))!;
+    const large = acceptRelaySession(tv, start.frame, new Uint8Array(RELAY_ACCEPT_BODY_MAX_BYTES))!;
+    expect(inRange(small.frame) && inRange(large.frame)).toBe(true);
+    expect(large.frame).toHaveLength(RELAY_FRAME_MAX_BYTES);
+    const empty = small.session.seal(new Uint8Array(0));
+    const full = small.session.seal(new Uint8Array(RELAY_BODY_MAX_BYTES));
+    expect(empty).toHaveLength(RELAY_FRAME_MIN_BYTES);
+    expect(full).toHaveLength(RELAY_FRAME_MAX_BYTES);
+  });
+});
 
 describe("telemetry speaks the app's own vocabulary", () => {
   it('engines, containers, modes, error kinds and tiers are the app types (checked by tsc)', () => {

@@ -5,12 +5,14 @@
  * - Node's own crypto (OpenSSL): base64url, SHA-256, HMAC, HKDF, scrypt, the X25519 and
  *   Ed25519 public keys, the Ed25519 signatures;
  * - tweetnacl called directly (the package only wraps it): `box` and `secretbox`;
- * - BigInt arithmetic for the frame nonces (the package adds byte by byte).
+ * - BigInt arithmetic for the frame nonces (the package adds byte by byte);
+ * - the relay session (step 77b1) by hand: Node's X25519 (`diffieHellman`), HKDF and SHA-256, and
+ *   tweetnacl's `secretbox` called directly.
  *
  * `pnpm exec tsx packages/crypto/test/make-vectors.ts --write` rewrites the file;
  * `vectors.test.ts` fails when the file and this generator disagree.
  */
-import { createHash, createHmac, createPrivateKey, createPublicKey, hkdfSync, scryptSync, sign } from 'node:crypto';
+import { createHash, createHmac, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, scryptSync, sign } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import nacl from 'tweetnacl';
@@ -37,11 +39,83 @@ function publicKeyOf(pkcs8Prefix: string, secret: Uint8Array): Uint8Array {
   return new Uint8Array(spki.subarray(spki.length - 32));
 }
 const X25519_PKCS8 = '302e020100300506032b656e04220420';
+const X25519_SPKI = '302a300506032b656e032100';
 const ED25519_PKCS8 = '302e020100300506032b657004220420';
 
 function ed25519Sign(seed: Uint8Array, message: Uint8Array): Uint8Array {
   const key = createPrivateKey({ key: Buffer.concat([Buffer.from(ED25519_PKCS8, 'hex'), Buffer.from(seed)]), format: 'der', type: 'pkcs8' });
   return new Uint8Array(sign(null, message, key));
+}
+
+/** X25519 by OpenSSL. */
+function x25519(secret: Uint8Array, peer: Uint8Array): Uint8Array {
+  const privateKey = createPrivateKey({ key: Buffer.concat([Buffer.from(X25519_PKCS8, 'hex'), Buffer.from(secret)]), format: 'der', type: 'pkcs8' });
+  const publicKey = createPublicKey({ key: Buffer.concat([Buffer.from(X25519_SPKI, 'hex'), Buffer.from(peer)]), format: 'der', type: 'spki' });
+  return new Uint8Array(diffieHellman({ privateKey, publicKey }));
+}
+
+/** A relay frame sealed by hand: type 3, the counter (uint32 LE), three zero bytes, the salt, then secretbox. */
+function relayFrame(key: Uint8Array, counter: number, body: Uint8Array, salt: Uint8Array): Uint8Array {
+  const nonce = Buffer.alloc(24);
+  nonce[0] = 3;
+  nonce.writeUInt32LE(counter, 1);
+  Buffer.from(salt).copy(nonce, 8);
+  return new Uint8Array(Buffer.concat([nonce, Buffer.from(nacl.secretbox(body, new Uint8Array(nonce), key))]));
+}
+
+interface RelayPlan {
+  readonly seeds: readonly [number, number, number];
+  readonly revealSeed: number;
+  readonly tvBody: string;
+  readonly phoneBodies: readonly string[];
+  readonly tvBodies: readonly string[];
+}
+
+/** The relay session's numbers, by hand (RELAY 77b's refinement). */
+function relayParts(tvSecret: Uint8Array, phoneSecret: Uint8Array, ephemeralSecret: Uint8Array, reveal: Uint8Array): { phoneToTv: Uint8Array; tvToPhone: Uint8Array; commit: Uint8Array; sas: string } {
+  const tvPk = publicKeyOf(X25519_PKCS8, tvSecret);
+  const phonePk = publicKeyOf(X25519_PKCS8, phoneSecret);
+  const ephemeralPk = publicKeyOf(X25519_PKCS8, ephemeralSecret);
+  const commit = sha256(Buffer.concat([Buffer.from('lablo.relay.v1 commit'), reveal]));
+  const th = sha256(Buffer.concat([Buffer.from('lablo.relay.v1'), tvPk, phonePk, commit, ephemeralPk]));
+  const ikm = Buffer.concat([x25519(phoneSecret, tvPk), x25519(phoneSecret, ephemeralPk)]);
+  const sas = String(Buffer.from(hkdf(reveal, th, text('sas'), 4)).readUInt32BE(0) % 1000000).padStart(6, '0');
+  return { phoneToTv: hkdf(ikm, th, text('phone>tv'), 32), tvToPhone: hkdf(ikm, th, text('tv>phone'), 32), commit, sas };
+}
+
+function relayVector(plan: RelayPlan): CryptoVectors['relaySession'][number] {
+  const [tvSeed, phoneSeed, ephemeralSeed] = plan.seeds;
+  const tvSecret = patternBytes(32, tvSeed);
+  const phoneSecret = patternBytes(32, phoneSeed);
+  const ephemeralSecret = patternBytes(32, ephemeralSeed);
+  const reveal = patternBytes(32, plan.revealSeed);
+  const parts = relayParts(tvSecret, phoneSecret, ephemeralSecret, reveal);
+  const acceptSalt = patternBytes(16, plan.revealSeed + 1);
+  const frames = (key: Uint8Array, first: number, bodies: readonly string[], seed: number): CryptoVectors['relaySession'][number]['phoneFrames'] =>
+    bodies.map((body, i) => {
+      const salt = patternBytes(16, seed + i);
+      return { body: hex(text(body)), salt: hex(salt), frame: hex(relayFrame(key, first + i, text(body), salt)) };
+    });
+  return {
+    tvSecretKey: hex(tvSecret),
+    phoneSecretKey: hex(phoneSecret),
+    tvEphemeralSecretKey: hex(ephemeralSecret),
+    reveal: hex(reveal),
+    open: hex(Buffer.concat([Buffer.of(1), publicKeyOf(X25519_PKCS8, phoneSecret), parts.commit])),
+    tvBody: hex(text(plan.tvBody)),
+    acceptSalt: hex(acceptSalt),
+    accept: hex(Buffer.concat([Buffer.of(2), publicKeyOf(X25519_PKCS8, ephemeralSecret), relayFrame(parts.tvToPhone, 1, text(plan.tvBody), acceptSalt)])),
+    phoneFrames: frames(parts.phoneToTv, 1, plan.phoneBodies, 150),
+    tvFrames: frames(parts.tvToPhone, 2, plan.tvBodies, 170),
+    sas: parts.sas,
+  };
+}
+
+/** The first reveal seed from `from` whose number starts with a zero (the six digits keep it). */
+function zeroLedReveal(seeds: readonly [number, number, number], from: number): number {
+  for (let seed = from; ; seed++) {
+    if (relayParts(patternBytes(32, seeds[0]), patternBytes(32, seeds[1]), patternBytes(32, seeds[2]), patternBytes(32, seed)).sas.startsWith('0')) return seed;
+  }
 }
 
 /** `base` + `index` as 192-bit little-endian numbers, by BigInt. */
@@ -161,6 +235,33 @@ export function makeVectors(): CryptoVectors {
 
   const zero = new Uint8Array(24);
   const allFf = new Uint8Array(24).fill(0xff);
+
+  // The relay session (step 77b1): a remote's opening frames; then an Arabic text, an empty body,
+  // and a number that starts with a zero.
+  const relaySeeds: readonly [number, number, number] = [111, 112, 113];
+  const relaySession = [
+    relayVector({
+      seeds: [101, 102, 103],
+      revealSeed: 104,
+      tvBody: '{"k":"hello","v":1,"lang":"en"}',
+      phoneBodies: ['{"k":"hello","v":1,"np":"..."}', '{"k":"key","key":"OK"}'],
+      tvBodies: ['{"k":"ack","re":2}'],
+    }),
+    relayVector({
+      seeds: relaySeeds,
+      revealSeed: zeroLedReveal(relaySeeds, 120),
+      tvBody: '',
+      phoneBodies: ['{"k":"text","text":"لابلو"}', '', '{"k":"bye"}'],
+      tvBodies: ['', '{"k":"bye"}'],
+    }),
+  ];
+  // Zero, one and the two points of order 8 (libsodium's list of keys to refuse).
+  const relayLowOrder = [
+    '00'.repeat(32),
+    `01${'00'.repeat(31)}`,
+    'e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800',
+    '5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157',
+  ];
 
   return {
     version: 1,
@@ -287,6 +388,8 @@ export function makeVectors(): CryptoVectors {
         },
       },
     ],
+    relaySession,
+    relayLowOrder,
   };
 }
 

@@ -42,7 +42,7 @@ describe('the shared vectors', () => {
 
   it('cover every function of the package', () => {
     expect(vectors.version).toBe(1);
-    for (const section of ['base64url', 'base64urlInvalid', 'sha256', 'hmacSha256', 'hkdfSha256', 'scrypt', 'backup', 'pairing', 'frameNonces', 'file', 'ed25519', 'verify', 'blocklist', 'licence', 'licenceToken', 'licenceVerify', 'household', 'householdLink'] as const) {
+    for (const section of ['base64url', 'base64urlInvalid', 'sha256', 'hmacSha256', 'hkdfSha256', 'scrypt', 'backup', 'pairing', 'frameNonces', 'file', 'ed25519', 'verify', 'blocklist', 'licence', 'licenceToken', 'licenceVerify', 'household', 'householdLink', 'relaySession', 'relayLowOrder'] as const) {
       expect(vectors[section].length, section).toBeGreaterThan(0);
     }
     // The backup as the TV derives it, a file of three frames whose nonces carry, both answers of verify.
@@ -53,6 +53,11 @@ describe('the shared vectors', () => {
     expect(vectors.licence[0]!.master).toBe(vectors.backup[0]!.master);
     expect(vectors.licenceToken.length).toBe(2);
     expect(vectors.licenceVerify.some((v) => v.valid) && vectors.licenceVerify.some((v) => !v.valid)).toBe(true);
+    // The relay: two sessions, one whose number starts with a zero; an empty body; four low-order keys.
+    expect(vectors.relaySession.length).toBe(2);
+    expect(vectors.relaySession.some((v) => v.sas.startsWith('0'))).toBe(true);
+    expect(vectors.relaySession.some((v) => v.tvBody === '' || v.phoneFrames.some((f) => f.body === ''))).toBe(true);
+    expect(vectors.relayLowOrder.length).toBe(4);
   });
 
   it('all pass in Node', async () => {
@@ -77,6 +82,8 @@ describe('the shared vectors', () => {
         vectors.licenceVerify.length +
         5 * vectors.household.length +
         2 * vectors.householdLink.length +
+        4 * vectors.relaySession.length +
+        vectors.relayLowOrder.length +
         2,
     );
     expect(new Set(results.map((r) => r.name)).size).toBe(results.length);
@@ -128,6 +135,17 @@ describe('the shared vectors', () => {
     ['link code', (v) => void (v.householdLink[0]!.code = v.household[1]!.code), ['householdLink[0].seal', 'householdLink[0].open']],
     ['link box', (v) => void (v.householdLink[0]!.sealed.ct = otherB64(v.householdLink[0]!.sealed.ct)), ['householdLink[0].seal', 'householdLink[0].open']],
     ['link sender', (v) => void (v.householdLink[0]!.senderSecretKey = otherHex(v.householdLink[0]!.senderSecretKey)), ['householdLink[0].seal']],
+    ['relay open', (v) => void (v.relaySession[0]!.open = otherHex(v.relaySession[0]!.open)), ['relaySession[0].open', 'relaySession[0].accept', 'relaySession[0].tv']],
+    ['relay reveal', (v) => void (v.relaySession[0]!.reveal = otherHex(v.relaySession[0]!.reveal)), ['relaySession[0].open', 'relaySession[0].phone', 'relaySession[0].tv']],
+    ['relay accept', (v) => void (v.relaySession[1]!.accept = otherHex(v.relaySession[1]!.accept)), ['relaySession[1].accept', 'relaySession[1].phone']],
+    ['relay TV session key', (v) => void (v.relaySession[1]!.tvEphemeralSecretKey = otherHex(v.relaySession[1]!.tvEphemeralSecretKey)), ['relaySession[1].accept', 'relaySession[1].tv']],
+    ['relay phone frame', (v) => void (v.relaySession[0]!.phoneFrames[1]!.frame = otherHex(v.relaySession[0]!.phoneFrames[1]!.frame)), ['relaySession[0].phone', 'relaySession[0].tv']],
+    ['relay phone salt', (v) => void (v.relaySession[0]!.phoneFrames[0]!.salt = otherHex(v.relaySession[0]!.phoneFrames[0]!.salt)), ['relaySession[0].phone']],
+    ['relay TV frame', (v) => void (v.relaySession[1]!.tvFrames[0]!.frame = otherHex(v.relaySession[1]!.tvFrames[0]!.frame)), ['relaySession[1].phone', 'relaySession[1].tv']],
+    // Only the accept carries the TV's hello: the TV's later frames don't change.
+    ['relay TV body', (v) => void (v.relaySession[0]!.tvBody = '00'), ['relaySession[0].accept', 'relaySession[0].phone']],
+    ['relay sas', (v) => void (v.relaySession[1]!.sas = v.relaySession[1]!.sas === '000000' ? '000001' : '000000'), ['relaySession[1].phone', 'relaySession[1].tv']],
+    ['relay low order', (v) => void (v.relayLowOrder[1] = '09'.repeat(32)), ['relayLowOrder[1]']],
   ])('catch a changed vector: %s', async (_label, edit, failing) => {
     const results = await checkVectors(changed(edit));
     expect(results.filter((r) => !r.ok).map((r) => r.name)).toEqual(failing);
