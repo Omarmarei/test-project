@@ -26,6 +26,7 @@ const PRODUCTS: Readonly<Record<StoreProduct, readonly [MessageKey, MessageKey]>
 const BUY_BUTTONS: Readonly<Record<BuyAction, readonly [MessageKey, string, 'primary' | undefined]>> = {
   voucher: ['licence.voucher', 'licence-buy-voucher', undefined],
   retry: ['loading.retry', 'licence-buy-retry', 'primary'],
+  again: ['licence.checkAgain', 'licence-buy-again', 'primary'],
   close: ['action.close', 'licence-buy-close', undefined],
 };
 
@@ -34,13 +35,22 @@ const BUY_NOTICES: Readonly<Record<BuyNotice, MessageKey>> = {
   conflict: 'licence.makeConflict',
 };
 
-/** The line under the refund: loading, nothing for sale, buying, or not confirmed (`null`: the offers). */
+/**
+ * The line under the refund: loading, nothing for sale, buying, or not confirmed; the store's own
+ * screens open, the payment being confirmed, or not come yet (step 75a2). `null`: the offers.
+ */
 function buyLine(t: Translate, phase: BuyPhase, shelf: StoreShelf | null): string | null {
   if (phase === 'loading') return t('licence.buyLoading');
   if (phase === 'buying') return t('licence.buying');
+  if (phase === 'paying') return t('licence.paying');
+  if (phase === 'confirming') return t('licence.confirming');
+  if (phase === 'late') return t('licence.late');
   if (phase === 'unconfirmed') return t('licence.buyUnconfirmed');
   return shelf === null ? t('licence.buyNone') : null;
 }
+
+/** A spinner under the line while something runs. */
+const BUSY: readonly BuyPhase[] = ['loading', 'buying', 'paying', 'confirming'];
 
 /** The Buy screen as drawn, hook-free. */
 export function BuyScreenView({
@@ -48,6 +58,7 @@ export function BuyScreenView({
   phase,
   shelf,
   notice,
+  english = false,
   row,
   button,
 }: {
@@ -55,13 +66,15 @@ export function BuyScreenView({
   phase: BuyPhase;
   shelf: StoreShelf | null;
   notice: BuyNotice | null;
+  /** The store's own screens are in English only (Paymentwall's, step 75a2): said in Arabic. */
+  english?: boolean;
   row: (index: number) => ItemBinding;
   button: (index: number) => ItemBinding;
 }) {
   const { t } = i18n;
   const line = buyLine(t, phase, shelf);
   const offers = phase === 'ready' && shelf !== null ? shelf.offers : [];
-  const busy = phase === 'loading' || phase === 'buying';
+  const busy = BUSY.indexOf(phase) >= 0;
   return (
     <div class="licence__page" data-testid="licence-buy" data-phase={phase} data-notice={notice ?? ''} data-count={offers.length}>
       <header class="licence__header">
@@ -102,6 +115,11 @@ export function BuyScreenView({
               );
             })}
           </div>
+        )}
+        {english && offers.length > 0 && i18n.locale.language === 'ar' && (
+          <p class="licence__p licence__check" data-testid="licence-buy-english">
+            {t('licence.paymentEnglish')}
+          </p>
         )}
         {notice !== null && (
           <p class="licence__p licence__check licence__check--warn" role="alert" data-testid="licence-buy-notice" data-notice={notice}>
@@ -231,7 +249,7 @@ export function BuyScreenOn({ buy, i18n, binding, focus }: { buy: BuyScreen; i18
     i18n,
     focus,
     'licence-buy-screen',
-    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
+    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} english={buy.english} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
   );
 }
 

@@ -268,7 +268,10 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
    payment in USD"): without it every purchase is refused with 400 and the log says `price`
    (step 75a1). For the sandbox, Evaluation Mode on (the Smart TV SDK's page). Then send one
    pingback from the project's Test Pingback Tool with a made-up `uid`: it answers `OK` and
-   writes nothing.
+   writes nothing. **The TV's side** (step 75a2a): the same public project key goes into
+   `tv-defines.config.ts`'s `PAYMENTWALL_PROJECT_KEY` (committed: the LG app sends it to
+   Paymentwall's SDK) before the LG's store build; while it is `null` the LG has no store (the
+   Buy screen says so and takes vouchers). The secret key never leaves Vercel.
 9. The config keys (config.md, "The keys") and the later steps' keys (RELAY step 34's list).
 
 ### Vercel's environment

@@ -108,5 +108,8 @@ describe('foreignCode', () => {
     expect(foreignCode('tizen', '"luna://com.webos.media/selectTrack"')).toEqual(['com.webos.media']);
     expect(foreignCode('tizen', 'a.getTotalTrackInfo()')).toEqual([]);
     expect(foreignCode('webos', '"luna://com.webos.media/selectTrack"')).toEqual([]);
+    // Paymentwall's SDK, LG's store (step 75a2): only in webOS's.
+    expect(foreignCode('tizen', '"https://api.paymentwall.com/js/pwsmart/ver/pwsmart.1.4.js"')).toEqual(['pwsmart']);
+    expect(foreignCode('webos', '"https://api.paymentwall.com/js/pwsmart/ver/pwsmart.1.4.js"')).toEqual([]);
   });
 });

@@ -1,14 +1,15 @@
 import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
 import type { LicenceResult } from '@lablo/data/client';
-import type { Store, StoreBuy, StoreProduct, StoreShelf } from '@lablo/platform-api';
+import type { PingbackStore, Store, StoreBuy, StorePaid, StoreProduct, StoreShelf } from '@lablo/platform-api';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appI18n } from '../../i18n';
+import { AR } from '../../i18n/ar';
 import type { LicenceAsk, LicenceView } from '../licence-schedule';
 import { BuyScreenView } from './BuyScreens';
-import { LICENCE_BUY_SCREEN, buyActions, buyable } from './buy';
+import { CONFIRM_CHECKS, CONFIRM_EVERY_MS, LICENCE_BUY_SCREEN, buyActions, buyable, paidArrived } from './buy';
 import type { HouseholdHost } from './household';
 import { LICENCE_CODE_SCREEN } from './household';
 import { LICENCE_SCREEN, createLicencePage, licenceActions } from './licence-page';
@@ -71,7 +72,11 @@ const answer = (failure: LicenceResult['failure'], state: LicenceResult['status'
 });
 
 const settle = async (): Promise<void> => {
-  for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  // (Under fake timers, step 75a2's: their zero-delay turns.)
+  for (let i = 0; i < 8; i++) {
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+    else await new Promise((resolve) => setTimeout(resolve, 0));
+  }
 };
 /** A list zone's count on the top screen. */
 const countOf = (nav: { top: { zone(id: string): unknown } }, id: string): number => (nav.top.zone(id) as { count: number }).count;
@@ -155,6 +160,10 @@ describe('the Buy screen: ids, buttons, who offers it', () => {
     expect(buyActions('ready')).toEqual(['voucher', 'close']);
     expect(buyActions('buying')).toEqual(['close']);
     expect(buyActions('unconfirmed')).toEqual(['retry', 'close']);
+    // A store that tells the server itself (step 75a2): none while its screens are open, Close while confirming, "Check again" when late.
+    expect(buyActions('paying')).toEqual([]);
+    expect(buyActions('confirming')).toEqual(['close']);
+    expect(buyActions('late')).toEqual(['again', 'close']);
   });
 
   it('is offered for a trial, a lock and a pass; not for lifetime, no licence needed, or a state not known', () => {
@@ -515,5 +524,290 @@ describe('the page’s thanks and its Buy button', () => {
     expect(byTestId(plain, 'licence-bought-line')).toHaveLength(0);
     expect(buttonsOf(plain).map(([id]) => id)).not.toContain('licence-buy');
     expect(textOf(byTestId(LicencePageView({ i18n: ar, view: view(), check: 'idle', clock: T0, button: () => idle, household: true, buy: true, bought: true }), 'licence-bought-line'))).toMatch(ARABIC);
+  });
+});
+
+describe('paidArrived (step 75a2: the licence a pingback store\'s purchase gives)', () => {
+  it('is licensed for life, for either product', () => {
+    for (const product of ['pass', 'lifetime'] as const) {
+      expect(paidArrived(product, null, view({ state: 'licensed', ends: null }))).toBe(true);
+      expect(paidArrived(product, T0 + 100 * DAY, view({ state: 'licensed', ends: null }))).toBe(true);
+    }
+  });
+
+  it('for a pass: a pass ending later than the one held before, or any pass with none before', () => {
+    const ends = T0 + 365 * DAY;
+    expect(paidArrived('pass', null, view({ state: 'licensed', ends }))).toBe(true);
+    expect(paidArrived('pass', ends - 1, view({ state: 'licensed', ends }))).toBe(true);
+    expect(paidArrived('pass', ends, view({ state: 'licensed', ends }))).toBe(false);
+    expect(paidArrived('pass', ends + 1, view({ state: 'licensed', ends }))).toBe(false);
+    expect(paidArrived('lifetime', null, view({ state: 'licensed', ends }))).toBe(false);
+  });
+
+  it('is nothing else: a trial (its end is no pass), a lock, no licence needed, a state not known', () => {
+    for (const product of ['pass', 'lifetime'] as const) {
+      expect(paidArrived(product, null, view())).toBe(false);
+      expect(paidArrived(product, null, view({ state: 'locked', ends: null, reason: 'over' }))).toBe(false);
+      expect(paidArrived(product, null, view({ state: 'exempt', ends: null }))).toBe(false);
+      expect(paidArrived(product, null, null)).toBe(false);
+    }
+  });
+
+  it('keeps its checks by value', () => {
+    expect([CONFIRM_CHECKS, CONFIRM_EVERY_MS]).toEqual([12, 5_000]);
+  });
+});
+
+/** A store that tells the server itself, its shelves and purchases answered by the test. */
+function pingbackStore() {
+  const shelves: Pending<StoreShelf | null>[] = [];
+  const buys: Pending<StorePaid>[] = [];
+  const store: PingbackStore = {
+    id: 'paymentwall',
+    products: () => new Promise<StoreShelf | null>((resolve, reject) => shelves.push({ args: [], resolve, reject })),
+    buy: (product: StoreProduct, customId: string) => new Promise<StorePaid>((resolve, reject) => buys.push({ args: [product, customId], resolve, reject })),
+    restore: () => Promise.resolve([]),
+  };
+  return { store, shelves, buys };
+}
+const PW_SHELF: StoreShelf = { country: null, offers: [{ product: 'pass', price: '$19.99' }, { product: 'lifetime', price: '$49.99' }] };
+const LIFETIME = view({ state: 'licensed', ends: null, seats: 1, household: true });
+
+describe('the Buy screen: a store that tells the server itself (step 75a2)', () => {
+  /** The Buy screen on Paymentwall's shelf, a purchase of `index` paid for up to the store's form. */
+  async function paying(index = 1, initial?: LicenceView) {
+    const pw = pingbackStore();
+    const t = setup({ store: pw.store, ...(initial === undefined ? {} : { initial }) });
+    await t.openBuy('pending');
+    pw.shelves[0]!.resolve(PW_SHELF);
+    await settle();
+    await t.buyOffer(index);
+    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    return { ...t, pw };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('takes a shelf with no country; it is in English only; a receipt store\'s shelf without one is none', async () => {
+    const pw = pingbackStore();
+    const t = setup({ store: pw.store });
+    await t.openBuy('pending');
+    pw.shelves[0]!.resolve(PW_SHELF);
+    await settle();
+    expect(t.page.buy!.shelf.value).toEqual(PW_SHELF);
+    expect(countOf(t.nav, 'offers')).toBe(2);
+    expect(t.page.buy!.english).toBe(true);
+    expect(setup().page.buy!.english).toBe(false);
+    const fake = setup();
+    await fake.openBuy({ country: null, offers: SHELF.offers });
+    expect([fake.page.buy!.shelf.value, countOf(fake.nav, 'offers')]).toEqual([null, 0]);
+  });
+
+  it('after the create and the id: its own screens open, no buttons, every key theirs; nothing posted', async () => {
+    const t = await paying();
+    expect(t.pw.buys.map((b) => b.args)).toEqual([['lifetime', HOUSEHOLD_ID]]);
+    expect(t.page.buy!.phase.value).toBe('paying');
+    expect([countOf(t.nav, 'offers'), countOf(t.nav, 'actions')]).toEqual([0, 0]);
+    for (const intent of ['OK', 'BACK', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'RED', 'CH_UP'] as const) expect(t.nav.handle(intent), intent).toBe('screen');
+    expect(t.nav.top.id).toBe(LICENCE_BUY_SCREEN);
+    expect(t.asks).toHaveLength(1);
+  });
+
+  it('the viewer leaving its screens: quietly back on the offer; its failure: the line; no check', async () => {
+    const left = await paying(1);
+    left.pw.buys[0]!.resolve({ ok: false, failure: 'cancelled' });
+    await settle();
+    expect([left.page.buy!.phase.value, left.page.buy!.notice.value]).toEqual(['ready', null]);
+    expect(focusOf(left.nav)).toBe('licence-buy/offers/1');
+    expect(left.nav.handle('BACK')).toBe('popped');
+    const failed = await paying(0);
+    failed.pw.buys[0]!.resolve({ ok: false, failure: 'failed' });
+    await settle();
+    expect([failed.page.buy!.phase.value, failed.page.buy!.notice.value]).toEqual(['ready', 'failed']);
+    expect(focusOf(failed.nav)).toBe('licence-buy/offers/0');
+    await vi.advanceTimersByTimeAsync(CONFIRM_EVERY_MS * 3);
+    expect([left.asks.length, failed.asks.length]).toEqual([1, 1]);
+  });
+
+  it('paid: "Confirming", Close only; a plain check at once, then one every 5 s, 12 in all; then "Check again"', async () => {
+    const t = await paying();
+    t.pw.buys[0]!.resolve({ ok: true });
+    await settle();
+    expect(t.page.buy!.phase.value).toBe('confirming');
+    expect([countOf(t.nav, 'offers'), countOf(t.nav, 'actions')]).toEqual([0, 1]);
+    expect(focusOf(t.nav)).toBe('licence-buy/actions/0');
+    expect(t.asks.map((a) => a.ask)).toEqual([{ label: 'Samsung UA32T5300AUXEG' }, undefined]);
+    for (let n = 2; n <= CONFIRM_CHECKS; n++) {
+      t.asks.at(-1)!.resolve(answer(null));
+      await settle();
+      await vi.advanceTimersByTimeAsync(CONFIRM_EVERY_MS - 1);
+      expect(t.asks, String(n)).toHaveLength(n);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(t.asks, String(n)).toHaveLength(n + 1);
+      expect(t.asks.at(-1)!.ask).toBeUndefined();
+      expect(t.page.buy!.phase.value).toBe('confirming');
+    }
+    // The 12th check's answer: late.
+    t.asks.at(-1)!.resolve(null);
+    await settle();
+    expect(t.page.buy!.phase.value).toBe('late');
+    expect(buyActions('late')).toEqual(['again', 'close']);
+    expect(focusOf(t.nav)).toBe('licence-buy/actions/0');
+    await vi.advanceTimersByTimeAsync(CONFIRM_EVERY_MS * 2);
+    expect(t.asks).toHaveLength(CONFIRM_CHECKS + 1);
+    // "Check again": one check, then late again.
+    t.nav.handle('OK');
+    expect(t.page.buy!.phase.value).toBe('confirming');
+    expect(t.asks).toHaveLength(CONFIRM_CHECKS + 2);
+    t.asks.at(-1)!.reject(new Error('worker gone'));
+    await settle();
+    expect(t.page.buy!.phase.value).toBe('late');
+    await vi.advanceTimersByTimeAsync(CONFIRM_EVERY_MS * 2);
+    expect(t.asks).toHaveLength(CONFIRM_CHECKS + 2);
+  });
+
+  it('the licence a purchase made the code with: the code in the Buy screen\'s place, the thanks, no more checks', async () => {
+    const t = await paying();
+    t.pw.buys[0]!.resolve({ ok: true });
+    await settle();
+    t.asks.at(-1)!.resolve(answer(null));
+    await settle();
+    // Another check's answer (the licence worker's) brings it between two of these.
+    t.shown.value = LIFETIME;
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_CODE_SCREEN);
+    expect(t.page.code.value).toBe(CODE);
+    expect(t.page.bought.value).toBe(true);
+    expect(t.page.buy!.phase.value).toBe('ready');
+    await vi.advanceTimersByTimeAsync(CONFIRM_EVERY_MS * CONFIRM_CHECKS);
+    expect(t.asks).toHaveLength(2);
+    // The view moves on: nothing more.
+    t.shown.value = view({ state: 'licensed', ends: null, seats: 2, household: true });
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_CODE_SCREEN);
+  });
+
+  it('a check\'s own answer brings it while it runs: done once; a code kept before: the Buy screen closes', async () => {
+    const t = await paying(1, view({ seats: 2, household: true }));
+    t.pw.buys[0]!.resolve({ ok: true });
+    await settle();
+    t.shown.value = LIFETIME;
+    t.asks.at(-1)!.resolve(answer(null, 'licensed'));
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(true);
+    await vi.advanceTimersByTimeAsync(CONFIRM_EVERY_MS * 2);
+    expect(t.asks).toHaveLength(2);
+  });
+
+  it('comes while late, from another check: done', async () => {
+    const t = await paying(1, view({ seats: 2, household: true }));
+    t.pw.buys[0]!.resolve({ ok: true });
+    await settle();
+    for (let n = 1; n <= CONFIRM_CHECKS; n++) {
+      t.asks.at(-1)!.resolve(answer(null));
+      await settle();
+      await vi.advanceTimersByTimeAsync(CONFIRM_EVERY_MS);
+    }
+    expect(t.page.buy!.phase.value).toBe('late');
+    t.shown.value = LIFETIME;
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(true);
+  });
+
+  it('a pass over a pass: the same end isn\'t it, a later one is', async () => {
+    const held = T0 + 30 * DAY;
+    const t = await paying(0, view({ state: 'licensed', ends: held, seats: 2, household: true }));
+    t.pw.buys[0]!.resolve({ ok: true });
+    await settle();
+    t.shown.value = view({ state: 'licensed', ends: held, seats: 3, household: true });
+    await settle();
+    expect(t.page.buy!.phase.value).toBe('confirming');
+    t.shown.value = view({ state: 'licensed', ends: held + 365 * DAY, seats: 3, household: true });
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(true);
+  });
+
+  it('Close leaves while it waits; the screen opens on the wait; it comes after: the page thanks', async () => {
+    const t = await paying(1, view({ seats: 2, household: true }));
+    t.pw.buys[0]!.resolve({ ok: true });
+    await settle();
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    t.asks.at(-1)!.resolve(answer(null));
+    await settle();
+    await vi.advanceTimersByTimeAsync(CONFIRM_EVERY_MS);
+    expect(t.asks).toHaveLength(3);
+    // Opening it again: no shelf read, the wait shown.
+    const actions = licenceActions(t.shown.peek(), true, true);
+    t.nav.top.focus('actions', actions.indexOf('buy'));
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(LICENCE_BUY_SCREEN);
+    expect(t.pw.shelves).toHaveLength(1);
+    expect(t.page.buy!.phase.value).toBe('confirming');
+    expect(focusOf(t.nav)).toBe('licence-buy/actions/0');
+    t.nav.handle('BACK');
+    t.shown.value = LIFETIME;
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(true);
+    // The next opening reads the shelf afresh.
+    t.nav.top.focus('actions', 0);
+    t.page.buy!.open();
+    expect(t.pw.shelves).toHaveLength(2);
+  });
+});
+
+describe('the Buy screen as drawn: the wait (step 75a2)', () => {
+  const draw = (fields: Partial<Parameters<typeof BuyScreenView>[0]> = {}, i18n = en) =>
+    BuyScreenView({ i18n, phase: 'ready', shelf: PW_SHELF, notice: null, row: () => idle, button: () => idle, ...fields });
+  const spinning = (tree: unknown): boolean => walk(tree).some((v) => propsOf(v)['class'] === 'licence__spinner');
+
+  it('paying: its line and a spinner, no buttons; confirming: its line, a spinner and Close; late: its line, "Check again" and Close', () => {
+    const payingTree = draw({ phase: 'paying' });
+    expect(textOf(byTestId(payingTree, 'licence-buy-line'))).toBe('Finish paying on the payment screens.');
+    expect(buttonsOf(payingTree)).toEqual([]);
+    expect(byTestId(payingTree, 'licence-buy-offer-0')).toHaveLength(0);
+    expect(spinning(payingTree)).toBe(true);
+    const confirming = draw({ phase: 'confirming' });
+    expect(textOf(byTestId(confirming, 'licence-buy-line'))).toBe('Confirming your payment…');
+    expect(buttonsOf(confirming)).toEqual([['licence-buy-close', 'Close']]);
+    expect(spinning(confirming)).toBe(true);
+    const late = draw({ phase: 'late' });
+    expect(textOf(byTestId(late, 'licence-buy-line'))).toBe("Your payment hasn't reached Lablo yet. It can take a few minutes.");
+    expect(buttonsOf(late)).toEqual([
+      ['licence-buy-again', 'Check again'],
+      ['licence-buy-close', 'Close'],
+    ]);
+    expect(spinning(late)).toBe(false);
+    expect(spinning(draw({ phase: 'loading', shelf: null }))).toBe(true);
+    expect(spinning(draw({ phase: 'buying' }))).toBe(true);
+    expect(spinning(draw())).toBe(false);
+    expect(spinning(draw({ phase: 'unconfirmed' }))).toBe(false);
+  });
+
+  it('says in Arabic only, with the offers, that the payment screens are in English', () => {
+    const arabic = draw({ english: true }, ar);
+    expect(textOf(byTestId(arabic, 'licence-buy-english'))).toBe(AR['licence.paymentEnglish']);
+    expect(textOf(byTestId(arabic, 'licence-buy-english'))).toMatch(ARABIC);
+    expect(byTestId(draw({ english: true }), 'licence-buy-english')).toHaveLength(0);
+    expect(byTestId(draw({}, ar), 'licence-buy-english')).toHaveLength(0);
+    expect(byTestId(draw({ english: true, shelf: null }, ar), 'licence-buy-english')).toHaveLength(0);
+    expect(byTestId(draw({ english: true, phase: 'confirming' }, ar), 'licence-buy-english')).toHaveLength(0);
+    for (const phase of ['paying', 'confirming', 'late'] as const) {
+      const tree = draw({ phase }, ar);
+      expect(textOf(byTestId(tree, 'licence-buy-line')), phase).toMatch(ARABIC);
+      for (const [, label] of buttonsOf(tree)) expect(label).toMatch(ARABIC);
+    }
   });
 });

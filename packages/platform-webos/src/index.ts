@@ -4,7 +4,8 @@
  * Step 2 covers what the hello app needs: device info from `PalmSystem.deviceInfo`, remote
  * key codes, lifecycle and exit; step 15a the LGUDID (`deviceSecret`) through a luna call
  * (`lunaRequest`, over `PalmServiceBridge`); step 15b2 Audio Guidance and speech (`speech.ts`); step 18 the
- * playback engine (`createEngines`: `Html5Engine`, with luna `selectTrack` as its track-switch fallback). The DB8 mirror
+ * playback engine (`createEngines`: `Html5Engine`, with luna `selectTrack` as its track-switch fallback); step 75a2 the
+ * store, Paymentwall's own TV screens (`paymentwall.ts`), when the build has a project key. The DB8 mirror
  * follows in a later step. The only package allowed to touch `webOS`, `PalmSystem` and
  * `PalmServiceBridge` (lint-enforced). Every API is feature-checked, so the bundle also boots in a
  * desktop browser.
@@ -14,6 +15,7 @@ import type { DeviceInfo, Intent, KeyLike, KeyRegistration, LifecycleEvent, Plat
 import { DIGIT_INTENTS, nativeKeyboardAsked } from '@lablo/platform-api';
 import { Html5Engine, createStageVideo } from '@lablo/player';
 import { parsePalmDeviceInfo, webosVersionFacts } from './device';
+import { createPaymentwallStore, paymentwallPage } from './paymentwall';
 import { readLgudid, webosSelectTrack } from './luna';
 import { readAudioGuidance, webosSpeak } from './speech';
 
@@ -22,6 +24,8 @@ export { parsePalmDeviceInfo, webosChromiumVersion, webosMajorFromChromium, webo
 export type { BridgeFactory, ServiceBridge } from './luna';
 export { DEVICE_ID_URI, LunaError, SELECT_TRACK_URI, jsonText, lgudidFrom, lunaRequest, palmServiceBridge, readLgudid, webosSelectTrack } from './luna';
 export { AUDIO_GUIDANCE_URI, TTS_URI, audioGuidanceFrom, readAudioGuidance, webosSpeak } from './speech';
+export type { PaymentwallGateway, PaymentwallPage, PaymentwallProduct, PaymentwallStoreOptions } from './paymentwall';
+export { PAYMENTWALL_PRODUCT_IDS, PAYMENTWALL_SDK_URL, createPaymentwallStore, householdHex, paymentwallPage, paymentwallPrice } from './paymentwall';
 
 /** LG remote key codes. webOS delivers every key without registration. */
 const WEBOS_KEYS: ReadonlyMap<number, Intent> = new Map<number, Intent>([
@@ -126,9 +130,17 @@ function readDeviceInfo(): DeviceInfo {
   };
 }
 
-export function createWebosPlatform(): Platform {
+export interface WebosPlatformOptions {
+  /** Paymentwall's public project key (the build's `__PAYMENTWALL_KEY__`; `null` or absent: no store). */
+  readonly paymentwallKey?: string | null;
+}
+
+export function createWebosPlatform(options: WebosPlatformOptions = {}): Platform {
+  const key = options.paymentwallKey;
   return {
     id: 'webos',
+    // Paymentwall's own TV screens (step 75a2), with a project key only: none until step 34.
+    ...(key === undefined || key === null ? {} : { store: createPaymentwallStore({ key, page: paymentwallPage(window) }) }),
     // One app-wide `<video>`. Audio tracks switch through its `audioTracks` (154–205 ms on the LG
     // TV, S5); luna `selectTrack` only where the element ignores a switch (ADR-012: LG's ACG table
     // doesn't list it).

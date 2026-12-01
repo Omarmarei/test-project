@@ -15,6 +15,10 @@
  *   there are none, never both: a build with production keys never trusts the dev key, whose seed
  *   is public. The desktop dev app (`dev`) trusts the production keys and the dev key, so it can
  *   run a config signed by either.
+ * - `__PAYMENTWALL_KEY__` (step 75a2): Paymentwall's public project key, LG's store. A TV build takes
+ *   `PAYMENTWALL_PROJECT_KEY` (none until step 34: no store on the LG, the Buy screen says so and
+ *   takes vouchers); the desktop dev app a made-up key for `?store=paymentwall`, whose e2e serve a
+ *   fake SDK. A public key: Paymentwall's secret key stays on the server.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,6 +27,10 @@ import { join } from 'node:path';
 export const DEV_API_BASE = 'http://127.0.0.1:3100';
 /** The production API's origin: none until step 34. */
 export const PRODUCTION_API_BASE: string | null = null;
+/** Paymentwall's public project key for the LG's store (step 75a2): none until step 34. */
+export const PAYMENTWALL_PROJECT_KEY: string | null = null;
+/** A made-up project key for the desktop's `?store=paymentwall` (e2e serve a fake SDK that takes any key). */
+export const DEV_PAYMENTWALL_KEY = 'lablo_dev_paymentwall_key';
 
 /** `package`: a TV build (tools/build); `dev`: the desktop dev app (`pnpm dev`, the e2e tests). */
 export type TvBuildKind = 'package' | 'dev';
@@ -31,6 +39,8 @@ export interface TvDefines {
   readonly apiBase: string;
   readonly version: string;
   readonly configKeys: readonly string[];
+  /** `null`: the LG has no store. */
+  readonly paymentwallKey: string | null;
 }
 
 /** A 32-byte Ed25519 public key in unpadded base64url (its last character holds 2 unused bits). */
@@ -62,6 +72,7 @@ export function tvDefines(kind: TvBuildKind, root: string = import.meta.dirname)
     apiBase: kind === 'package' && PRODUCTION_API_BASE !== null ? PRODUCTION_API_BASE : DEV_API_BASE,
     version,
     configKeys: trustedConfigKeys(kind, keys),
+    paymentwallKey: kind === 'package' ? PAYMENTWALL_PROJECT_KEY : DEV_PAYMENTWALL_KEY,
   };
 }
 
@@ -90,5 +101,6 @@ export function defineValues(defines: TvDefines): Record<string, string> {
     __API_BASE__: JSON.stringify(defines.apiBase),
     __APP_VERSION__: JSON.stringify(defines.version),
     __CONFIG_KEYS__: JSON.stringify(defines.configKeys),
+    __PAYMENTWALL_KEY__: JSON.stringify(defines.paymentwallKey),
   };
 }
