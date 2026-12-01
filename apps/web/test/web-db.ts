@@ -22,6 +22,18 @@ export const E2E_DATABASE = 'lablo_e2e';
  */
 export const E2E_PAYMENTWALL_ENV = { PAYMENTWALL_PROJECT_KEY: 'e2e-paymentwall-project-key', PAYMENTWALL_SECRET_KEY: 'e2e-paymentwall-secret-key' } as const;
 
+/**
+ * Samsung Checkout's env on the `pnpm e2e:web` run's second server (RELAY step 76a3), so the e2e
+ * recomputes the CheckValues the real `POST /v1/licence/samsung` makes. Made up for the tests;
+ * never a real DPI key or app. Only that server has it: on it a Samsung purchase would call
+ * Samsung's real staging host, so no spec posts one there (the main e2e server keeps Samsung's env
+ * unset, and its Samsung purchase answers 503).
+ */
+export const E2E_SAMSUNG_ENV = { SAMSUNG_DPI_KEY: 'e2e-samsung-dpi-key-not-a-real-one', SAMSUNG_APP_ID: '3201911000076', SAMSUNG_DPI_ZONE: 'DEV' } as const;
+
+/** The second server's port (playwright.web.config.ts). */
+export const E2E_SAMSUNG_PORT = Number(process.env.LABLO_WEB_E2E_SAMSUNG_PORT ?? 3102);
+
 /** DATABASE_URL from the environment (CI), or else from apps/web/.env (local development). */
 export function serverUrl(): string {
   const envFile = path.join(WEB, '.env');

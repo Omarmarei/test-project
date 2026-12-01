@@ -51,12 +51,19 @@
  *   which its answers (and its later checks) say when its household has none. A reviewer's `lock`
  *   voucher (step 74b) is used up and keeps no licence: its answer is `redeem`'s as it is (the
  *   test says the trial is over, as the server ends it).
+ *
+ * **Samsung's lists' keys** (`POST /v1/licence/samsung`, step 76a3, as the server's step-76a1
+ * route): the exact fields of the product list's ask or the purchase list's (else 400); `samsung`
+ * set to a status answers it (the server's env unset: 503); 401 for a TV that never asked
+ * anything (the ask doesn't make it known) or another `auth`, 404 for a household it doesn't know;
+ * else the app id, the zone and the list's `CheckValue`, made with the stand-in's own made-up key
+ * (`STAND_IN_SAMSUNG`) by Samsung's formula (`samsungCheckValue`), so a test recomputes it.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
 import type { SealedLabel } from '@lablo/protocol/licence';
-import { LICENCE_DEV_SEED_LABEL, LICENCE_SEATS_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, purchaseRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
+import { LICENCE_DEV_SEED_LABEL, LICENCE_SEATS_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
 import type { StandInAnswer } from './pair-stand-in';
 
 /** The check's route. */
@@ -70,7 +77,17 @@ export const LICENCE_SEAT_REMOVE_PATH = '/v1/licence/seat/remove';
 /** A store's purchase and a voucher (step 74a3). */
 export const LICENCE_PURCHASE_PATH = '/v1/licence/purchase';
 export const LICENCE_REDEEM_PATH = '/v1/licence/redeem';
-const PATHS = [LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_SEAT_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_REMOVE_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH];
+/** Samsung's lists' keys (step 76a3). */
+export const LICENCE_SAMSUNG_PATH = '/v1/licence/samsung';
+const PATHS = [LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_SEAT_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_REMOVE_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH, LICENCE_SAMSUNG_PATH];
+
+/** The stand-in's Samsung setup (step 76a3): made up, never a real DPI key or app. */
+export const STAND_IN_SAMSUNG = { key: 'stand-in-dpi-key-76a3', appId: '3201911000001', zone: 'DEV' } as const;
+
+/** A `CheckValue` as Samsung makes one: Base64 of HMAC-SHA256 under the key's text over `fields` joined with nothing between. */
+export function samsungCheckValue(key: string, fields: readonly (string | number)[]): string {
+  return createHmac('sha256', Buffer.from(key, 'utf8')).update(fields.join(''), 'utf8').digest('base64');
+}
 
 const DAY_MS = 86_400_000;
 /** A token holds a week (the server's, ADR-016 §D). */
@@ -157,6 +174,8 @@ const FOUR_FIELDS = 'auth,householdId,secret,tvId';
 const SEVEN_FIELDS = 'appVersion,auth,householdId,label,platform,secret,tvId';
 const PURCHASE_FIELDS = 'appVersion,auth,country,householdId,platform,product,receipt,secret,store,tvId';
 const REDEEM_FIELDS = 'appVersion,code,platform,secret,tvId';
+const SAMSUNG_PRODUCTS_FIELDS = 'country,list,secret,tvId';
+const SAMSUNG_PURCHASES_FIELDS = 'auth,country,householdId,list,page,secret,tvId';
 
 function keysOf(parsed: unknown): string {
   return typeof parsed === 'object' && parsed !== null ? Object.keys(parsed).sort().join(',') : '';
@@ -173,6 +192,8 @@ export class LicenceStandIn {
   purchase: LicenceStandInNext | null = null;
   /** What the next vouchers get (`null`: 503; step 74a3). */
   redeem: LicenceStandInNext | null = null;
+  /** What the next asks for Samsung's lists' keys get: a status (the server's env unset: 503), or `null`: the keys (step 76a3). */
+  samsung: { readonly status: number } | null = null;
   /** The receipts taken, and the household each paid for (step 74a3). */
   readonly receipts = new Map<string, string>();
   /** The vouchers the test gave: each one's licence (`lock`: a reviewer's, none; step 74b), `null` once used (step 74a3). */
@@ -213,7 +234,9 @@ export class LicenceStandIn {
                 ? this.buy(parsed)
                 : path === LICENCE_REDEEM_PATH
                   ? this.use(parsed)
-                  : this.handle(parsed);
+                  : path === LICENCE_SAMSUNG_PATH
+                    ? this.samsungKey(parsed)
+                    : this.handle(parsed);
     this.requests.push({ path, body: parsed, status });
     return Promise.resolve(json(status, answer));
   }
@@ -354,6 +377,23 @@ export class LicenceStandIn {
     this.vouchers.set(code, null);
     if (licence !== 'lock') this.tvLicences.set(tvId, licence);
     return this.token(tvId, this.forTv(tvId, next));
+  }
+
+  /** Samsung's list's key (step 76a3): the product list's for a TV it knows, the purchase list's page for the household's proof. */
+  private samsungKey(parsed: unknown): [number, string] {
+    const request = samsungListRequestSchema.safeParse(parsed);
+    if (!request.success || keysOf(parsed) !== (request.data.list === 'products' ? SAMSUNG_PRODUCTS_FIELDS : SAMSUNG_PURCHASES_FIELDS)) return [400, '{"error":"invalid"}'];
+    if (this.samsung !== null) return [this.samsung.status, '{"error":"stand-in"}'];
+    const ask = request.data;
+    // As the server: nothing registered, so a TV that never asked anything stays unknown.
+    if (!this.tvs.has(ask.tvId)) return [401, '{"error":"unauthorized"}'];
+    const { key, appId, zone } = STAND_IN_SAMSUNG;
+    if (ask.list === 'products') return [200, JSON.stringify({ appId, zone, checkValue: samsungCheckValue(key, [appId, ask.country]) })];
+    const household = this.households.get(ask.householdId);
+    if (household === undefined) return [404, '{"error":"not_found"}'];
+    if (household.authHash !== tokenHash(ask.auth)) return [401, '{"error":"unauthorized"}'];
+    // Samsung's purchase list: `AppID + CustomID + CountryCode + ItemType ("2", all items) + PageNumber`.
+    return [200, JSON.stringify({ appId, zone, checkValue: samsungCheckValue(key, [appId, ask.householdId, ask.country, '2', ask.page]) })];
   }
 
   private handle(parsed: unknown): [number, string] {

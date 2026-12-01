@@ -1,7 +1,8 @@
+import { createHmac } from 'node:crypto';
 import { sha256, signKeyPairFromSeed, toBase64Url, tokenHash, utf8, verifyLicenceToken } from '@lablo/crypto';
-import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema } from '@lablo/protocol/licence';
+import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, samsungListResponseSchema } from '@lablo/protocol/licence';
 import { describe, expect, it } from 'vitest';
-import { LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_PATH, LICENCE_SEAT_REMOVE_PATH, LicenceStandIn, devLicenceTokenKey, licencePath, lockingLicence } from './licence-stand-in';
+import { LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_PURCHASE_PATH, LICENCE_REDEEM_PATH, LICENCE_SAMSUNG_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_PATH, LICENCE_SEAT_REMOVE_PATH, LicenceStandIn, STAND_IN_SAMSUNG, devLicenceTokenKey, licencePath, lockingLicence, samsungCheckValue } from './licence-stand-in';
 
 // RELAY step 72b: the e2e's stand-in for apps/web's `POST /v1/licence/check`.
 
@@ -307,6 +308,63 @@ describe('LicenceStandIn', () => {
     expect(doc(await redeem('K7Q2M9XW4HTB'))).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
     standIn.next = { state: 'locked' };
     expect(doc(await standIn.answer('POST', LICENCE_CHECK_PATH, body()))).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+  });
+
+  it('answers Samsung’s lists’ keys (step 76a3): each list’s exact fields, a TV it knows, the household’s proof; its own made-up key, Samsung’s formula', async () => {
+    expect(LICENCE_SAMSUNG_PATH).toBe('/v1/licence/samsung');
+    expect(licencePath(LICENCE_SAMSUNG_PATH)).toBe(true);
+    // Made up (never a real key), and Samsung's formula: Base64 of HMAC-SHA256 under the key's text over the fields joined.
+    expect(STAND_IN_SAMSUNG).toEqual({ key: 'stand-in-dpi-key-76a3', appId: '3201911000001', zone: 'DEV' });
+    expect(samsungCheckValue('a-key', ['3201911000001', 'AE', '2', 1])).toBe(createHmac('sha256', 'a-key').update('3201911000001AE21').digest('base64'));
+    const standIn = new LicenceStandIn(() => NOW);
+    const home = toBase64Url(new Uint8Array(32).fill(3));
+    const auth = toBase64Url(new Uint8Array(32).fill(4));
+    const away = toBase64Url(new Uint8Array(32).fill(5));
+    const label = { nonce: toBase64Url(new Uint8Array(24).fill(1)), ct: toBase64Url(new Uint8Array(20).fill(1)) };
+    const ask = (fields: Record<string, unknown>) => standIn.answer('POST', LICENCE_SAMSUNG_PATH, new TextEncoder().encode(JSON.stringify({ tvId: TV_ID, secret: SECRET, ...fields })));
+    const products = { country: 'AE', list: 'products' };
+    const purchases = (fields: Record<string, unknown> = {}) => ({ householdId: home, auth, country: 'AE', list: 'purchases', page: 2, ...fields });
+    const { key, appId } = STAND_IN_SAMSUNG;
+
+    // A TV that never asked anything: 401, and the ask doesn't make it known.
+    expect((await ask(products)).status).toBe(401);
+    expect((await ask(products)).status).toBe(401);
+    await standIn.answer('POST', LICENCE_CHECK_PATH, body());
+    const shelf = await ask(products);
+    expect([shelf.status, JSON.parse(String(shelf.body))]).toEqual([200, { appId, zone: 'DEV', checkValue: samsungCheckValue(key, [appId, 'AE']) }]);
+    expect(samsungListResponseSchema.safeParse(JSON.parse(String(shelf.body))).success).toBe(true);
+    expect(shelf.headers).toMatchObject({ 'access-control-allow-origin': '*', 'content-type': 'application/json' });
+    // Another country, another key.
+    expect(JSON.parse(String((await ask({ ...products, country: 'US' })).body))).toMatchObject({ checkValue: samsungCheckValue(key, [appId, 'US']) });
+
+    // The purchase list: 404 for a household it doesn't know; once there, 401 for another auth; a key per page.
+    expect((await ask(purchases())).status).toBe(404);
+    standIn.seat(home, auth, label);
+    expect((await ask(purchases({ auth: away }))).status).toBe(401);
+    const page = await ask(purchases());
+    expect([page.status, JSON.parse(String(page.body))]).toEqual([200, { appId, zone: 'DEV', checkValue: samsungCheckValue(key, [appId, home, 'AE', '2', 2]) }]);
+    expect(JSON.parse(String((await ask(purchases({ page: 1 }))).body))).toMatchObject({ checkValue: samsungCheckValue(key, [appId, home, 'AE', '2', 1]) });
+
+    // A status the test gives (the server's env unset: 503), for either list; `null` keys again.
+    standIn.samsung = { status: 503 };
+    expect([(await ask(products)).status, (await ask(purchases())).status]).toEqual([503, 503]);
+    standIn.samsung = null;
+    expect((await ask(products)).status).toBe(200);
+
+    // A body that isn't exactly one list's ask.
+    const bad = [
+      ask({ ...products, extra: 1 }),
+      ask({ ...products, page: 1 }),
+      ask({ ...products, householdId: home, auth }),
+      ask({ country: 'ae', list: 'products' }),
+      ask({ country: 'AE', list: 'invoices' }),
+      ask(purchases({ page: 21 })),
+      ask(purchases({ page: 0 })),
+      ask({ country: 'AE', list: 'purchases', page: 1 }),
+      standIn.answer('POST', LICENCE_SAMSUNG_PATH, body()),
+    ];
+    for (const one of bad) expect((await one).status).toBe(400);
+    expect(standIn.requests.filter((r) => r.path === LICENCE_SAMSUNG_PATH).map((r) => r.status)).toEqual([401, 401, 200, 200, 404, 401, 200, 200, 503, 503, 200, 400, 400, 400, 400, 400, 400, 400, 400, 400]);
   });
 
   it('answers the TV\u2019s preflight', async () => {

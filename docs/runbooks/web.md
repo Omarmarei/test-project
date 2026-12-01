@@ -502,7 +502,11 @@ dev app against this server, end to end except for the phone, which is scripted
 
 - **What runs:** `playwright.web.config.ts` starts two web servers: `next start` on 127.0.0.1:3101
   (as for the phone page) and the TV's Vite dev app on `localhost:5393`
-  (`LABLO_WEB_E2E_TV_PORT`). The spec starts the mock provider in its own process, and a **test
+  (`LABLO_WEB_E2E_TV_PORT`). Since step 76a3 a third, the same build on 127.0.0.1:3102
+  (`LABLO_WEB_E2E_SAMSUNG_PORT`) with Samsung's made-up env (`E2E_SAMSUNG_ENV` in
+  `apps/web/test/web-db.ts`), for `e2e/licence-samsung-api.spec.ts` only: the real CheckValues.
+  No spec posts a Samsung purchase there (it would call Samsung's real staging host); the first
+  server keeps Samsung's env unset. The spec starts the mock provider in its own process, and a **test
   front** (`e2e/api-front.ts`) for each test.
 - **The test front:** a pass-through on `127.0.0.1:<port>` before `next start`, given to the TV as
   `?api=`. Every request goes on unchanged (method, path, body, headers; only the connection
