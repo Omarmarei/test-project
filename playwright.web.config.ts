@@ -32,8 +32,8 @@ export default defineConfig({
       testDir: 'e2e',
       // The TV's pairing against the real API (step 31c3), the "no plaintext" run with the real phone page (step 31e),
       // step 32's wipe restored from the real backup routes (step 32d1), a backup without logins (step 32d4b), and a voucher
-      // unlocking a locked TV (step 72d).
-      testMatch: /(pairing-api|no-plaintext|backup-api|backup-logins|licence-voucher-api|licence-household-api|licence-seats-api|licence-link-api|licence-add-tv-api|licence-two-tvs-api|licence-buy-api|licence-reinstall-api)\.spec\.ts$/,
+      // unlocking a locked TV (step 72d); the licence specs after it (steps 73a-75a2b: the LG's Paymentwall purchase last).
+      testMatch: /(pairing-api|no-plaintext|backup-api|backup-logins|licence-voucher-api|licence-household-api|licence-seats-api|licence-link-api|licence-add-tv-api|licence-two-tvs-api|licence-buy-api|licence-reinstall-api|licence-paymentwall-api)\.spec\.ts$/,
       // The TV canvas is 1920x1080, as in `pnpm e2e`.
       use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, baseURL: `http://localhost:${TV_PORT}` },
     },
