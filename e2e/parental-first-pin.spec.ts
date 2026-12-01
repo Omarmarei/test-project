@@ -6,7 +6,7 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { phoneSends } from '../tools/engines/src/pair-phone';
 import type { ConfigServer } from './config-server';
@@ -100,7 +100,7 @@ for (const { locale, tag } of [
   { locale: 'ar-SA', tag: 'ar' },
 ] as const) {
   const ar = tag === 'ar';
-  const words = ar ? AR : EN;
+  const words = ar ? AR : ENGLISH;
   const next = ar ? 'LEFT' : 'RIGHT';
 
   test(`onboarding's done screen sets the first PIN; the live screen starts locked (${locale})`, async ({ page }) => {

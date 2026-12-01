@@ -3,7 +3,7 @@ import { messageArguments, parseMessage, pluralBranches, pseudoLocalize, resolve
 import { describe, expect, it } from 'vitest';
 import { AR } from './ar';
 import type { MessageKey } from './en';
-import { EN } from './en';
+import { ENGLISH as EN } from './english';
 import { LANGUAGE_NAMES, appI18n, otherLanguage, switchedTag } from './index';
 import { LOADED } from './loaded';
 
@@ -24,8 +24,9 @@ function sampleArgs(key: MessageKey): Record<string, string | number> {
 describe('the catalogs', () => {
   it('have the same keys in English and Arabic', () => {
     expect(Object.keys(AR).sort()).toEqual([...KEYS].sort());
-    // (Arabic is in through test/vitest-setup.ts, as on a TV once ar.js has loaded.)
-    expect(LOADED.en).toBe(EN);
+    // (Arabic is in through test/vitest-setup.ts, as on a TV once ar.js has loaded; licence.js's
+    // English words too, as once licence.js has, step 74a1.)
+    expect(LOADED.en).toEqual(EN);
     expect(LOADED.ar).toBe(AR);
   });
 

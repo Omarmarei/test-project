@@ -4,6 +4,7 @@
 - **Date:** 2026-11-03
 - **Amends:** docs/architecture.md §1.2 (i18n runtime in `ui`, plural rules in `core`); implemented in RELAY step 12a (`packages/core/src/plural.ts`, `packages/ui/src/i18n/{message,format,runtime}.ts`, `apps/tv/src/i18n`)
 - **Amended:** 2026-11-28 (RELAY step 61d): catalogs other than English load on demand, one file per language (below, "Catalogs on demand").
+- **Amended:** 2026-12-01 (RELAY step 74a1): English words that only a lazy file reads live in that file (below, "A lazy file's English words").
 
 ## Context
 v1 ships English and Arabic (RTL) from day one, on TV engines as old as Chromium 53 (2018 webOS 4).
@@ -62,6 +63,22 @@ The harness checks both lines on every engine, each against a control without is
 - main.js 470.6 → 420.8 KB on Tizen and 456.9 → 407.0 KB on webOS; `ar.js` 50.9 KB of its 200 KB lazy budget.
 - An Arabic TV's first screen waits for one more local file (a few tens of ms from the TV's storage), in parallel with nothing: the profile read comes first. The first start always loads `ar.js` (onboarding's bilingual first screen).
 - Unit tests see every catalog (`test/vitest-setup.ts` registers Arabic in `apps/tv/src/i18n/loaded.ts`); the loading is tested with fake files and timers, and `e2e/tv-bundle.spec.ts` starts the store build on an Arabic TV with and without `ar.js`.
+
+### A lazy file's English words (RELAY step 74a1, 2026-12-01)
+**Context.** main.js was at 494.0 of 500 KB on Tizen, with steps 74–76 still to add the licence's Buy screen, the voucher entry and two stores' words. 87 of English's 88 `licence.*`/`lock.*` words (about 5.5 KB) were read only by licence.js's screens; main read only the live header's countdown (`licence.chip`).
+
+**Decision.**
+- **English comes in parts.** Main's (`apps/tv/src/i18n/en.ts`) is in main.js. licence.js's (`en-licence.ts`, `EN_LICENCE`) is in licence.js: `APP_LAZY` lists the file with `apps/tv/src/licence/screens/`, so the build fails if main.js holds it.
+- **licence.js adds its words when it opens** (`openLicence` calls `addEnglish(EN_LICENCE)` before making anything). main's host shows the loading screen until then, so none of its screens paints without its words.
+- **`addEnglish`** (`loaded.ts`) makes a new `LOADED.en` with both parts. Main's catalog stays as written. A runtime made before finds the words through its fallback to `LOADED.en`.
+- **`MessageKey`** is main's keys plus `LicenceKey`, by a type-only import (erased: `onlyRemoveTypeImports`). Arabic keeps every key in `ar.ts`: ar.js is a lazy file already, so moving its licence words would shrink ar.js, not main.js.
+- **A source test decides the parts** (`en-licence.test.ts`): it finds each key's quoted literal in the app's sources (no tests, no catalogs). Every licence.js key is read only under `licence/screens/`, and at least once. No key of main's is read by licence.js alone. The parts share no key, and together they hold Arabic's keys.
+- **From here every licence word (steps 74–76) goes in `en-licence.ts`.** Another lazy file's words can follow the same pattern: a part beside the catalog, its `APP_LAZY` line, an `addEnglish` call when it opens, and its rule in the source test.
+
+**Consequences.**
+- main.js 494.0 → 488.7 KB on Tizen and 478.4 → 473.1 KB on webOS; licence.js 31.7 → 37.1 KB of its 200 KB. No core-js module came in (per-file probe).
+- A runtime that asked for a licence.js key before the file loaded would keep showing the key (its parse cache). No screen does: main reads none of those keys, and the source test keeps it so.
+- Tests and e2e that read licence words use `ENGLISH` (`apps/tv/src/i18n/english.ts`: both parts, never imported by the app). `test/vitest-setup.ts` adds licence.js's words as it registers Arabic; `apps/tv/src/lazy/licence-file.test.ts` loads the real licence.js with main's English only and checks that the words come in.
 
 ### Reversing the digit default
 Set `DEFAULT_DIGITS = 'arab'` in `packages/ui/src/i18n/format.ts`, or pass `{ digits: 'arab' }` from a settings screen through `resolveLocale`. Nothing else changes: the formatters, tests and fonts (U+0660–066C are in the Arabic subset) already handle it.

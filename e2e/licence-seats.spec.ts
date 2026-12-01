@@ -6,7 +6,7 @@ import { backupCodeText, deriveHouseholdKey, householdKeys, openSeatLabel, sealS
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { LICENCE_SEATS_PATH, LICENCE_SEAT_PATH, LICENCE_SEAT_REMOVE_PATH, lockingLicence } from '../tools/engines/src/licence-stand-in';
@@ -108,7 +108,7 @@ for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
   { locale: 'ar-SA', tag: 'ar' },
 ] as const) {
-  const words = tag === 'ar' ? AR : EN;
+  const words = tag === 'ar' ? AR : ENGLISH;
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
   test(`types the Lablo code, lists the TVs and removes them (${locale})`, async ({ page }) => {
@@ -256,9 +256,9 @@ test('a full code: "See the TVs" lists the typed code’s five; one removed, thi
   await typeCode(remote, join, KNOWN);
   await remote.press('OK');
   await expect(page.getByTestId('licence-join')).toHaveAttribute('data-notice', 'full', { timeout: 60_000 });
-  expect(await text(page, 'licence-join-notice')).toBe(EN['licence.joinFull']);
+  expect(await text(page, 'licence-join-notice')).toBe(ENGLISH['licence.joinFull']);
   await remote.expectFocus('licence-join/actions/1');
-  expect(await text(page, 'licence-join-see')).toBe(EN['licence.seeTvs']);
+  expect(await text(page, 'licence-join-see')).toBe(ENGLISH['licence.seeTvs']);
   await page.screenshot({ path: path.join(SHOTS, 'licence-seats-en-full.png') });
   await remote.go('OK', 'licence-tvs/rows/0');
   await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '5', { timeout: 60_000 });

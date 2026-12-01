@@ -8,7 +8,7 @@ import { parseScenario } from '../apps/mock-provider/src/faults';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { SETTINGS_ITEMS } from '../apps/tv/src/settings/settings-items';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { lockingLicence } from '../tools/engines/src/licence-stand-in';
@@ -106,9 +106,9 @@ function prayerCard(city: string): LabloTestAlert {
     PRAYER_MESSAGES.map((key) => catalog[key].replace('{time}', time[tag]).replace('{city}', city).replace('{until}', until[tag])).reduce((a, b) => (b.length > a.length ? b : a));
   return {
     id: 'prayer',
-    title: { en: EN['prayer.isha'], ar: AR['prayer.isha'] },
-    message: { en: longest(EN, 'en'), ar: longest(AR, 'ar') },
-    actions: [{ id: 'resume', label: { en: EN['prayerAlert.resume'], ar: AR['prayerAlert.resume'] } }],
+    title: { en: ENGLISH['prayer.isha'], ar: AR['prayer.isha'] },
+    message: { en: longest(ENGLISH, 'en'), ar: longest(AR, 'ar') },
+    actions: [{ id: 'resume', label: { en: ENGLISH['prayerAlert.resume'], ar: AR['prayerAlert.resume'] } }],
   };
 }
 
@@ -706,7 +706,7 @@ for (const { locale, tag } of [
             await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-check', 'failed', { timeout: 15_000 });
             await page.evaluate((line) => {
               document.querySelector('[data-testid=licence-lock-line]')!.textContent = line;
-            }, (tag === 'ar' ? AR : EN)['licence.unchecked']);
+            }, (tag === 'ar' ? AR : ENGLISH)['licence.unchecked']);
             await look('licence-lock-unchecked');
             await remote.go('BACK', 'licence-exit/buttons/0');
             await look('licence-lock-exit');

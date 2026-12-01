@@ -1,7 +1,7 @@
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { devices, expect, test } from '@playwright/test';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
@@ -30,7 +30,7 @@ export interface Tv {
 
 export function tvOn(name: string, page: Page, locale: Locale): Tv {
   const tag = locale === 'ar-SA' ? 'ar' : 'en';
-  return { name, page, remote: new RemoteDriver(page), locale, tag, words: tag === 'ar' ? AR : EN, next: tag === 'ar' ? 'LEFT' : 'RIGHT', errors: trackErrors(page) };
+  return { name, page, remote: new RemoteDriver(page), locale, tag, words: tag === 'ar' ? AR : ENGLISH, next: tag === 'ar' ? 'LEFT' : 'RIGHT', errors: trackErrors(page) };
 }
 
 /** TV B's own browser context: the TV canvas and the dev app's origin, as the project's `use` gives TV A. */

@@ -10,14 +10,14 @@ const lazy = (fileName: string, modules: string[] = []) => ({ fileName, code: ''
 const files = () => [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts']), lazy('cities.js', ['apps/tv/src/cities/cities.ts', 'apps/tv/src/cities/cities-data.ts']), lazy('licence.js', ['apps/tv/src/licence/screens/licence.ts'])];
 const MAIN = [at('apps/tv/src/main.tsx'), at('apps/tv/src/i18n/index.ts'), at('apps/tv/src/i18n/en.ts')];
 
-describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1 and 72b)', () => {
-  it('wants settings.js with all of apps/tv/src/settings/ and the legal text, ar.js with the Arabic catalog, cities.js with all of apps/tv/src/cities/, and licence.js with all of apps/tv/src/licence/screens/', () => {
+describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b and 74a1)', () => {
+  it('wants settings.js with all of apps/tv/src/settings/ and the legal text, ar.js with the Arabic catalog, cities.js with all of apps/tv/src/cities/, and licence.js with all of apps/tv/src/licence/screens/ and its English words', () => {
     expect(APP_LAZY).toEqual({
       files: [
         { file: 'settings.js', only: ['apps/tv/src/settings/', 'packages/protocol/src/legal.ts'] },
         { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts'] },
         { file: 'cities.js', only: ['apps/tv/src/cities/'] },
-        { file: 'licence.js', only: ['apps/tv/src/licence/screens/'] },
+        { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts'] },
       ],
     });
   });
@@ -39,6 +39,10 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1 and 72
     // licence.js's page (step 72b).
     expect(lazyProblems({ modules: [...MAIN, at('apps/tv/src/licence/screens/licence-page.ts')], lazy: files() }, APP_LAZY, ROOT)).toEqual([
       'apps/tv/src/licence/screens/licence-page.ts is in main.js: something main.js holds imports it statically (only the import() that loads licence.js may)',
+    ]);
+    // licence.js's English words (step 74a1), not the catalogs beside them.
+    expect(lazyProblems({ modules: [...MAIN, at('apps/tv/src/i18n/en-licence.ts'), at('apps/tv/src/i18n/loaded.ts')], lazy: files() }, APP_LAZY, ROOT)).toEqual([
+      'apps/tv/src/i18n/en-licence.ts is in main.js: something main.js holds imports it statically (only the import() that loads licence.js may)',
     ]);
   });
 

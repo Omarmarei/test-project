@@ -7,7 +7,7 @@ import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../../i18n';
 import { AR } from '../../i18n/ar';
-import { EN } from '../../i18n/en';
+import { ENGLISH } from '../../i18n/english';
 import { LICENCE_LOCK_SCREEN } from '../licence-lock';
 import type { LicenceView } from '../licence-schedule';
 import { createLicenceCheck, createLicencePage } from './licence-page';
@@ -207,17 +207,17 @@ describe('the lock card’s state', () => {
 
 describe('the lock card’s words', () => {
   it('says why it is locked, in English and Arabic', () => {
-    expect(lockLine(en, 'over')).toBe(EN['lock.over']);
-    expect(lockLine(en, 'unchecked')).toBe(EN['licence.unchecked']);
+    expect(lockLine(en, 'over')).toBe(ENGLISH['lock.over']);
+    expect(lockLine(en, 'unchecked')).toBe(ENGLISH['licence.unchecked']);
     expect(lockLine(ar, 'over')).toBe(AR['lock.over']);
     expect(lockLine(ar, 'unchecked')).toBe(AR['licence.unchecked']);
     // Known only from the last start's hint, before the worker answers: the reason it kept.
-    expect(lockLine(en, null)).toBe(EN['lock.over']);
+    expect(lockLine(en, null)).toBe(ENGLISH['lock.over']);
   });
 
   it('words its buttons and what stays open (Arabic with no Latin letters)', () => {
-    expect([EN['lock.buy'], EN['lock.have'], EN['lock.open']]).toEqual(['Buy', 'I already have a licence', 'Settings, Check the connection, Help and your backup stay open.']);
-    expect(EN['lock.over']).toBe('Your trial or pass has ended. Buy a licence to keep watching, or add this TV to a licence you have.');
+    expect([ENGLISH['lock.buy'], ENGLISH['lock.have'], ENGLISH['lock.open']]).toEqual(['Buy', 'I already have a licence', 'Settings, Check the connection, Help and your backup stay open.']);
+    expect(ENGLISH['lock.over']).toBe('Your trial or pass has ended. Buy a licence to keep watching, or add this TV to a licence you have.');
     for (const key of ['lock.buy', 'lock.have', 'lock.open', 'lock.over'] as const) expect(AR[key], key).not.toMatch(/[A-Za-z]/);
   });
 });
@@ -227,8 +227,8 @@ describe('the lock card as drawn', () => {
     const v = LockCardView({ i18n: en, reason: 'over', check: 'idle', exit: false, button: () => idle, exitButton: () => idle });
     expect(propsOf(byTestId(v, 'licence-lock')[0])['data-reason']).toBe('over');
     expect(textOf(byTestId(v, 'licence-lock-title'))).toBe('Lablo is locked');
-    expect(textOf(byTestId(v, 'licence-lock-line'))).toBe(EN['lock.over']);
-    expect(textOf(byTestId(v, 'licence-lock-open'))).toBe(EN['lock.open']);
+    expect(textOf(byTestId(v, 'licence-lock-line'))).toBe(ENGLISH['lock.over']);
+    expect(textOf(byTestId(v, 'licence-lock-open'))).toBe(ENGLISH['lock.open']);
     expect(byTestId(v, 'licence-lock-check-line')).toHaveLength(0);
     expect(['lock-buy', 'lock-have', 'lock-check', 'lock-settings'].map((id) => propsOf(byTestId(v, id)[0])['label'])).toEqual(['Buy', 'I already have a licence', 'Check now', 'Settings']);
     expect(propsOf(byTestId(v, 'lock-buy')[0])['variant']).toBe('primary');
@@ -248,7 +248,7 @@ describe('the lock card as drawn', () => {
   it('pseudo-localizes in en-XA', () => {
     const v = LockCardView({ i18n: xa, reason: 'over', check: 'checking', exit: false, button: () => idle, exitButton: () => idle });
     expect(textOf(byTestId(v, 'licence-lock-title'))).not.toBe('Lablo is locked');
-    expect(textOf(byTestId(v, 'licence-lock-check-line'))).not.toBe(EN['licence.checking']);
+    expect(textOf(byTestId(v, 'licence-lock-check-line'))).not.toBe(ENGLISH['licence.checking']);
     expect(propsOf(byTestId(v, 'licence-lock-check-line')[0])['data-tone']).toBe('info');
   });
 });

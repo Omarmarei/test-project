@@ -1,7 +1,7 @@
 // RELAY step 72b: main's host of licence.js (Settings › "Licence"; step 72c's lock card opens it too).
 import { signal } from '@preact/signals';
 import { createNavigator } from '@lablo/ui';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { LicenceLockReason } from '@lablo/data/client';
 import { LICENCE_LOCK_SCREEN } from '../licence/licence-lock';
 import type { LicenceView } from '../licence/licence-schedule';
@@ -12,6 +12,10 @@ import { LICENCE_SCREEN } from '../licence/screens/licence-page';
 import { LICENCE_LINK_SCREEN } from '../licence/screens/link';
 import { LICENCE_EXIT_SCREEN } from '../licence/screens/lock-card';
 import { LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN } from '../licence/screens/seats';
+import { EN } from '../i18n/en';
+import { ENGLISH } from '../i18n/english';
+import { appI18n } from '../i18n/index';
+import { LOADED } from '../i18n/loaded';
 import { LICENCE_LOADING, createLicenceFileHost } from './licence-file';
 
 function setup(load?: (options: LicenceFileOptions) => Promise<LicenceFile>) {
@@ -34,6 +38,11 @@ function setup(load?: (options: LicenceFileOptions) => Promise<LicenceFile>) {
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('createLicenceFileHost', () => {
+  const english = LOADED.en;
+  afterEach(() => {
+    LOADED.en = english;
+  });
+
   it('keeps its loading screen’s id', () => {
     expect(LICENCE_LOADING).toBe('licence-loading');
   });
@@ -82,5 +91,17 @@ describe('createLicenceFileHost', () => {
     host.open();
     await expect.poll(() => nav.top.id).toBe(LICENCE_SCREEN);
     expect(host.file.loaded.value?.screens).toEqual([LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_ADD_TV_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN]);
+  });
+
+  it("brings licence.js's English words with it (step 74a1): in before its first screen paints", async () => {
+    // Main's English only, as on a TV that hasn't opened licence.js yet.
+    LOADED.en = EN as Partial<typeof ENGLISH> as typeof ENGLISH;
+    const runtime = appI18n('en-US', { isolate: false });
+    const { nav, host } = setup();
+    host.open();
+    expect(nav.top.id).toBe(LICENCE_LOADING);
+    await expect.poll(() => nav.top.id).toBe(LICENCE_SCREEN);
+    expect(runtime.t('licence.make')).toBe('Make a Lablo code');
+    expect(LOADED.en).toEqual(ENGLISH);
   });
 });

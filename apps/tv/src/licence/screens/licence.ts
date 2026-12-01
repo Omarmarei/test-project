@@ -3,6 +3,8 @@ import type { LicenceLockReason } from '@lablo/data/client';
 import type { Platform, RootBackPolicy } from '@lablo/platform-api';
 import type { EditorBinding, TextEditorOptions } from '@lablo/ui';
 import { bindEditor, createTextEditor } from '@lablo/ui';
+import { EN_LICENCE } from '../../i18n/en-licence';
+import { addEnglish } from '../../i18n/loaded';
 import { LICENCE_LOCK_SCREEN } from '../licence-lock';
 import { LICENCE_ADD_TV_SCREEN } from './add-tv';
 import type { LicencePage, LicencePageOptions } from './licence-page';
@@ -25,6 +27,9 @@ import { LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN } from '
  * 72c) made on main's licence schedule, sharing one "Check now", and their view with the screens
  * the live screen paints it for (main can't import the view: it is licence.js's). 74 adds the Buy
  * screen.
+ *
+ * It carries its own English words (apps/tv/src/i18n/en-licence.ts, step 74a1) and adds them to the
+ * app's English when it opens, as ar.js adds Arabic: main.js holds none of them.
  */
 export interface LicenceFile {
   readonly page: LicencePage;
@@ -50,6 +55,9 @@ export interface LicenceFileOptions extends LicencePageOptions {
 }
 
 export function openLicence(options: LicenceFileOptions): LicenceFile {
+  // licence.js's English words (step 74a1), in before any of its screens paints: main's host shows
+  // its loading screen until this answers.
+  addEnglish(EN_LICENCE);
   const check = createLicenceCheck(options.licence);
   const platform = options.platform;
   const textEditor = createTextEditor({ platform, nav: options.nav });
