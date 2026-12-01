@@ -1,0 +1,259 @@
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { deriveBackupMaster, deriveHouseholdKey, householdKeys, licenceKeys, tokenHash } from '@lablo/crypto';
+import type { MockServer } from '../apps/mock-provider/src/server';
+import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { E2E_DATABASE, WEB, serverUrl, withDatabase } from '../apps/web/test/web-db';
+import { stripIsolates } from '../packages/core/src/bidi';
+import { devSignedAnswer } from '../tools/engines/src/config';
+import { lockingLicence } from '../tools/engines/src/licence-stand-in';
+import { appIdFor } from '../tv-defines.config';
+import type { ApiFront } from './api-front';
+import { startApiFront } from './api-front';
+import { doc } from './config-server';
+import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { RemoteDriver } from './remote-driver';
+import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+
+/**
+ * RELAY step 74b: after a purchase, a reinstall, then a refund, against the real API (`next start`
+ * and `lablo_e2e`, through the test front), in English and Arabic, with the browser's fake store.
+ * The TV has a device ID and its backup is on, as a real TV's: its licence key is the device ID's.
+ *
+ * The real server's bundled config has no locking rule, so the TV's own does at first: the front
+ * serves a config whose rule locks every TV, and the check can't reach the server (the page aborts
+ * it), so the TV counts its own trial and Settings shows "Licence" with "Buy a licence".
+ *
+ * - **Bought:** lifetime through the real household and purchase routes (the fake store's
+ *   receipt): a Licence row on the household. The backup uploaded.
+ * - **Reinstalled:** the app's data wiped, the check let through, the app started again: the
+ *   backup comes back with no key pressed, the code with it, and the real server's first check
+ *   says lifetime: it found the same TV (its key from the device ID) on its seat. Settings ›
+ *   Licence: lifetime, "Show the Lablo code" shows the same code; still one household, one seat.
+ * - **Refunded as support does** (`pnpm licence refund --store fake --ref <receipt> --yes` on
+ *   `lablo_e2e`): the row refunded; the TV's next check is no longer licensed. With no locking
+ *   rule the real server answers `exempt` (with one it answers `locked`: the server's own tests;
+ *   the lock itself is `licence-reinstall.spec.ts`'s, with the stand-in).
+ */
+
+/** The real API (`next start`), as playwright.web.config.ts starts it. */
+const API = `http://127.0.0.1:${Number(process.env.LABLO_WEB_E2E_PORT ?? 3101)}`;
+const ROOT = path.resolve(import.meta.dirname, '..');
+const BUILD = { platform: 'browser', appId: appIdFor('webos') } as const;
+const DAY = 86_400_000;
+/** The TV's licence check, on the front's origin. */
+const CHECK = '**/v1/licence/check';
+
+interface PgClient {
+  connect(): Promise<void>;
+  query<R>(text: string, values: unknown[]): Promise<{ rows: R[] }>;
+  end(): Promise<void>;
+}
+const pg = createRequire(path.join(WEB, 'package.json'))('pg') as { Client: new (config: { connectionString: string }) => PgClient };
+
+async function withClient<T>(run: (client: PgClient) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: withDatabase(serverUrl(), E2E_DATABASE) });
+  await client.connect();
+  try {
+    return await run(client);
+  } finally {
+    await client.end();
+  }
+}
+
+interface LicenceRow {
+  kind: string;
+  until: Date | null;
+  store: string;
+  refundedAt: Date | null;
+}
+
+/** The household's licences, oldest first. */
+function licences(householdId: string): Promise<LicenceRow[]> {
+  return withClient(async (client) => (await client.query<LicenceRow>('SELECT "kind", "until", "store", "refundedAt" FROM "Licence" WHERE "householdId" = $1 ORDER BY "id"', [householdId])).rows);
+}
+
+/** The household's seats: each one's TV. */
+function seats(householdId: string): Promise<string[]> {
+  return withClient(async (client) => (await client.query<{ tvIdHash: string }>('SELECT "tvIdHash" FROM "Seat" WHERE "householdId" = $1 ORDER BY "id"', [householdId])).rows.map((r) => r.tvIdHash));
+}
+
+/** Refunds the fake store's receipt as support does: `pnpm licence refund --store fake --ref <receipt> --yes` on `lablo_e2e`. */
+function refund(receipt: string): string {
+  const tsx = createRequire(path.join(ROOT, 'package.json')).resolve('tsx/cli');
+  const result = spawnSync(process.execPath, [tsx, 'apps/web/admin/licence.ts', 'refund', '--store', 'fake', '--ref', receipt, '--yes'], {
+    cwd: ROOT,
+    env: { ...process.env, DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE) },
+    encoding: 'utf8',
+    timeout: 120_000,
+  });
+  const output = `${result.stdout}${result.stderr}`;
+  expect(result.status, output).toBe(0);
+  return result.stdout;
+}
+
+let app: MockServer;
+let host: string;
+
+test.beforeAll(async () => {
+  app = await mock({ now: () => Date.now() });
+  host = (await listen(app)).replace(/^http:\/\//, '');
+});
+test.afterAll(async () => {
+  await app.close();
+});
+
+let fronts = 0;
+
+async function withFront(run: (front: ApiFront) => Promise<void>): Promise<void> {
+  fronts += 1;
+  const front = await startApiFront({ upstream: API, address: `10.248.${test.info().workerIndex % 250}.${fronts % 250}` });
+  try {
+    await run(front);
+  } finally {
+    await front.close();
+  }
+}
+
+function licence(page: Page): Promise<LabloLicenceView | null> {
+  return page.evaluate(() => window.__LABLO_TEST__?.licence() ?? null);
+}
+function checkNow(page: Page): Promise<LabloLicenceView | null> {
+  return page.evaluate(() => window.__LABLO_TEST__?.checkLicence() ?? Promise.resolve(null));
+}
+const focus = (page: Page): Promise<string> => page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '');
+const text = async (page: Page, id: string): Promise<string> => stripIsolates((await page.getByTestId(id).textContent()) ?? '');
+const testIds = (page: Page, selector: string): Promise<string[]> => page.locator(selector).evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid') ?? ''));
+
+async function appIdle(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => (window.__LABLO_TEST__?.configIdle() ?? false) && (window.__LABLO_TEST__?.backupIdle() ?? false))).toBe(true);
+}
+
+/** The TV's app data wiped (an uninstall): the database deleted from the gallery page, which opens none. */
+async function wipe(page: Page): Promise<void> {
+  await appIdle(page);
+  await page.goto('/?screen=gallery');
+  await expect(page.getByTestId('gallery')).toBeVisible();
+  const result = await page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        const request = indexedDB.deleteDatabase('lablo');
+        request.onsuccess = () => resolve('ok');
+        request.onerror = () => resolve('error');
+        request.onblocked = () => resolve('blocked');
+      }),
+  );
+  expect(result).toBe('ok');
+}
+
+for (const { locale, tag } of [
+  { locale: 'en-US', tag: 'en' },
+  { locale: 'ar-SA', tag: 'ar' },
+] as const) {
+  const words = tag === 'ar' ? AR : ENGLISH;
+  const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+
+  test(`bought with the fake store, reinstalled, refunded, on the real API (${locale})`, async ({ page }) => {
+    test.setTimeout(300_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const device = `e2e-api-74b-${tag}-${Date.now()}`;
+    await withFront(async (front) => {
+      front.serve(devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) })));
+      await page.route(CHECK, (route) => route.abort());
+      const query = `device=${device}&api=${encodeURIComponent(front.origin)}&locale=${locale}`;
+      const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, query);
+      await settled(live);
+      await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
+      const tv = licenceKeys(await deriveBackupMaster(device, BUILD.platform, BUILD.appId));
+      const posts = (path: string) => front.forwarded.filter((f) => f.path === path && f.method === 'POST');
+
+      /** Settings › Licence, on its first button. */
+      const openPage = async (): Promise<void> => {
+        await openSettings(remote, next);
+        await toSettingsRow(remote, 'licence');
+        await remote.go('OK', 'licence/actions/0');
+      };
+      /** From the page's button `at` to "Close" (the fourth), then out of Settings to the live list. */
+      const leave = async (at: number): Promise<void> => {
+        for (let i = at + 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
+        await remote.go('OK', settingsRow('licence'));
+        await remote.press('BACK');
+        await expect.poll(() => focus(page)).toMatch(/^live\//);
+      };
+
+      let code = '';
+      let householdId = '';
+      let receipt = '';
+      await test.step('lifetime through the real household and purchase routes with the fake store; the backup uploaded', async () => {
+        await openPage();
+        for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
+        expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
+        await remote.go('OK', 'licence-buy/offers/0');
+        await remote.go('DOWN', 'licence-buy/offers/1');
+        await remote.press('OK');
+        await expect.poll(() => focus(page), { timeout: 60_000 }).toBe('licence-code/actions/0');
+        code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
+        expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+        householdId = householdKeys(await deriveHouseholdKey(code)).householdId;
+        expect(posts('/v1/licence/purchase').map((f) => f.status)).toEqual([200]);
+        receipt = String((JSON.parse(front.received.find((r) => r.path === '/v1/licence/purchase' && r.method === 'POST')!.body.toString('utf8')) as Record<string, unknown>).receipt);
+        expect(receipt).toMatch(/^fake-[0-9a-f]{32}$/);
+        expect((await licences(householdId)).map((l) => [l.kind, l.until, l.store, l.refundedAt])).toEqual([['lifetime', null, 'fake', null]]);
+        await remote.press('OK');
+        await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
+        expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
+        await leave(3);
+        expect(['sent', 'same']).toContain(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup()));
+      });
+
+      await test.step('reinstalled, the check let through: the backup and the code come back; the real server\'s first check says lifetime (the same TV on its seat)', async () => {
+        await wipe(page);
+        await page.unroute(CHECK);
+        const before = posts('/v1/licence/check').length;
+        await page.goto(`/?${query}`);
+        await expect(page.getByTestId('backup-start')).toHaveAttribute('data-screen', 'welcome', { timeout: 30_000 });
+        await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
+        await settled(page.getByTestId('live'));
+        await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.ends, v.seats, v.household])), { timeout: 30_000 }).toEqual(['licensed', null, 1, true]);
+        const checks = posts('/v1/licence/check').slice(before);
+        expect(checks.length).toBeGreaterThan(0);
+        expect(checks.map((f) => f.status)).toEqual(checks.map(() => 200));
+        // Still one seat, this TV's.
+        expect(await seats(householdId)).toEqual([tokenHash(tv.tvId)]);
+        await expect(page.getByTestId('licence-lock-screen')).toHaveCount(0);
+      });
+
+      await test.step('Settings › Licence: lifetime; "Show the Lablo code" shows the same code', async () => {
+        await openPage();
+        expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+        await remote.go(next, 'licence/actions/1');
+        await remote.press('OK');
+        await expect(page.getByTestId('licence-code-screen')).toBeVisible({ timeout: 30_000 });
+        expect(await page.getByTestId('licence-code-value').getAttribute('data-code')).toBe(code);
+        await remote.go('OK', 'licence/actions/1');
+        await leave(1);
+      });
+
+      await test.step('refunded as support does: the row refunded; the next check isn\'t licensed (exempt: the real server\'s config has no locking rule)', async () => {
+        const said = refund(receipt);
+        expect(said).toContain('Refunded 1 licence. The TVs lock at their next check.');
+        const rows = await licences(householdId);
+        expect(rows.map((l) => [l.kind, l.store])).toEqual([['lifetime', 'fake']]);
+        expect(rows[0]!.refundedAt).not.toBeNull();
+        // The token holds until the next check.
+        expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null });
+        const checked = await checkNow(page);
+        expect(checked).toMatchObject({ state: 'exempt', ends: null, household: true });
+        expect(posts('/v1/licence/check').at(-1)!.status).toBe(200);
+      });
+    });
+    expect(errors).toEqual([]);
+  });
+}

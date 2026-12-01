@@ -63,8 +63,13 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   that shows the locked state"): for each submission, a `lock` code and a `lifetime` code, a few
   uses each (`--uses 5`). The form's "Voucher Code" field says which is which, and that the lock
   code goes first. If a code leaks, take it back with `refund --voucher`.
-- **Where a TV takes a code:** Settings › Licence and the lock card (steps 72–74). Until then,
-  the redeem route by hand ([web.md](web.md) "The licence routes").
+- **Where a TV takes a code** (step 74a3): Settings › Licence › "Buy a licence" › "I have a
+  voucher", or the lock card's Buy › "I have a voucher". On a TV with no store yet (Tizen and
+  webOS until steps 76a and 75a) the Buy screen says so and still takes codes. A `lifetime` or
+  `pass` code thanks ("Thank you. Your licence is on."). A `lock` code doesn't (step 74b): the page
+  says Lablo is locked, Settings stays open, and Back out of Settings shows the lock card, where
+  the reviewer then types the `lifetime` code. The redeem route by hand still works ([web.md](web.md)
+  "The licence routes").
 
 ### Refunds
 - **What a refund does:** the licence's `refundedAt` is set to now, and it no longer counts. Each
