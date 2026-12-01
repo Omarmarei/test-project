@@ -167,11 +167,11 @@ describe('the stand-in’s link sender (step 73b2b1)', () => {
     expect(link.session.fileId).toBeNull();
     const preflight = s.call('OPTIONS', `/v1/link/${link.code}/payload`);
     expect([preflight.status, preflight.headers['access-control-allow-origin'], preflight.headers['access-control-allow-headers']]).toEqual([204, '*', 'authorization, content-type']);
-    // Ended with nothing sent: 404 for the key, the payload and the progress.
+    // Ended with nothing sent: 404 with CORS for the key, the payload and the progress.
     s.advance(STAND_IN_CODE_MS);
-    expect(s.call('GET', `/v1/link/${link.code}`)).toMatchObject(NOT_FOUND);
-    expect(s.call('POST', `/v1/link/${link.code}/payload`, JSON.stringify(SEALED))).toMatchObject(NOT_FOUND);
-    expect(s.call('GET', `/v1/link/${link.code}/status`)).toMatchObject(NOT_FOUND);
+    for (const got of [s.call('GET', `/v1/link/${link.code}`), s.call('POST', `/v1/link/${link.code}/payload`, JSON.stringify(SEALED)), s.call('GET', `/v1/link/${link.code}/status`)]) {
+      expect([got.status, got.json, cors(got)]).toEqual([404, { error: 'not_found' }, '*']);
+    }
     expect(link.session.posted).toEqual([]);
   });
 });
