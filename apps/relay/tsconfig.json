@@ -1,0 +1,11 @@
+// The worker runs in workerd: the Workers runtime's types (no DOM, no Node). Its unit tests sit
+// beside it and use fakes only; test/ (the run against `wrangler dev`) has Node's types.
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": ["src", "wrangler.json"]
+}

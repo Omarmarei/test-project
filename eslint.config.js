@@ -32,6 +32,7 @@ const ELEMENTS = [
   ...PACKAGES.map((name) => ({ type: name, pattern: `packages/${name}`, mode: /** @type {const} */ ('folder') })),
   { type: 'app-tv', pattern: 'apps/tv', mode: /** @type {const} */ ('folder') },
   { type: 'app-web', pattern: 'apps/web', mode: /** @type {const} */ ('folder') },
+  { type: 'app-relay', pattern: 'apps/relay', mode: /** @type {const} */ ('folder') },
   { type: 'app-mock-provider', pattern: 'apps/mock-provider', mode: /** @type {const} */ ('folder') },
   { type: 'tools', pattern: 'tools/*', mode: /** @type {const} */ ('folder') },
 ];
@@ -46,6 +47,8 @@ const ELEMENT_RULES = [
   { from: PLATFORM_ADAPTERS, allow: ['platform-api', 'player', 'core'] },
   { from: ['app-tv'], allow: PACKAGES },
   { from: ['app-web'], allow: ['protocol', 'crypto'] },
+  // The relay (ADR-017, RELAY step 77a), like the backend.
+  { from: ['app-relay'], allow: ['protocol', 'crypto'] },
   { from: ['tools'], allow: ['core', 'protocol', 'crypto'] },
 ];
 
@@ -105,21 +108,40 @@ const OUTBOUND_LIBRARIES = [
 ];
 /** A module name or any path inside it (`axios/lib/adapters/http`), builtins with or without `node:`. */
 const OUTBOUND_MODULE = `^((node:)?(${OUTBOUND_BUILTINS.join('|')})|${OUTBOUND_LIBRARIES.join('|')})(/.*)?$`;
-/** @type {import('eslint').Linter.RulesRecord} */
-const NO_OUTBOUND_RULES = {
+/**
+ * @param {string} app the app's folder, for the require() message
+ * @param {string} message why the app makes no outbound requests
+ * @returns {import('eslint').Linter.RulesRecord}
+ */
+const noOutboundRules = (app, message) => ({
   ...restrictGlobalGroups([
     { names: [...TIZEN_GLOBALS, ...WEBOS_GLOBALS], message: PLATFORM_MESSAGE },
-    { names: OUTBOUND_GLOBALS, message: OUTBOUND_MESSAGE },
+    { names: OUTBOUND_GLOBALS, message },
     // ESM only: CommonJS's `require` (or `module.require`) could load any module past the import rules.
-    { names: ['require', 'module'], message: `No require() in apps/web: use import. ${OUTBOUND_MESSAGE}` },
+    { names: ['require', 'module'], message: `No require() in ${app}: use import. ${message}` },
   ]),
   // Static imports and `export … from`.
-  'no-restricted-imports': ['error', { patterns: [{ regex: OUTBOUND_MODULE, message: OUTBOUND_MESSAGE }] }],
+  'no-restricted-imports': ['error', { patterns: [{ regex: OUTBOUND_MODULE, message }] }],
   'no-restricted-syntax': [
     'error',
     // `import('node:https')`; esquery takes the slash inside the pattern escaped.
-    { selector: `ImportExpression[source.value=/${OUTBOUND_MODULE.replace('/', '\\u002F')}/]`, message: OUTBOUND_MESSAGE },
+    { selector: `ImportExpression[source.value=/${OUTBOUND_MODULE.replace('/', '\\u002F')}/]`, message },
   ],
+});
+const NO_OUTBOUND_RULES = noOutboundRules('apps/web', OUTBOUND_MESSAGE);
+
+/**
+ * The relay (ADR-017, RELAY step 77a) makes no request at all: it forwards sealed frames between
+ * its own rooms' sockets (a `WebSocketPair`, never a `WebSocket` it opens). And it logs nothing,
+ * so no room id, seat key, address or frame can reach a log: `no-console`. Proven by
+ * test/lint-relay.test.ts.
+ */
+const RELAY_OUTBOUND_MESSAGE =
+  'apps/relay makes no outbound requests (ADR-017): it only forwards sealed frames between the sockets of its rooms. See the relay block in eslint.config.js.';
+/** @type {import('eslint').Linter.RulesRecord} */
+const RELAY_RULES = {
+  ...noOutboundRules('apps/relay', RELAY_OUTBOUND_MESSAGE),
+  'no-console': 'error',
 };
 
 /**
@@ -262,6 +284,8 @@ export default defineConfig(
       'apps/web/.next/**',
       'apps/web/next-env.d.ts',
       'apps/web/src/generated/**',
+      // wrangler dev's bundles and local state (apps/relay).
+      '**/.wrangler/**',
     ],
   },
   js.configs.recommended,
@@ -274,7 +298,7 @@ export default defineConfig(
   },
   {
     // Node-side files: root configs, tests, e2e, tools, mock provider, app build configs.
-    files: ['*.{js,ts}', 'test/**/*.{js,ts}', 'e2e/**/*.{js,ts}', 'apps/*/vite.config.ts', 'tools/**/*.{js,ts}', 'apps/mock-provider/**/*.{js,ts}'],
+    files: ['*.{js,ts}', 'test/**/*.{js,ts}', 'e2e/**/*.{js,ts}', 'apps/*/vite.config.ts', 'tools/**/*.{js,ts}', 'apps/mock-provider/**/*.{js,ts}', 'apps/relay/test/**/*.{js,ts}'],
     languageOptions: { globals: globals.node },
   },
   {
@@ -314,7 +338,8 @@ export default defineConfig(
       // seventh telemetry's (step 33b1), its eighth the extras worker (step 62b), its ninth the
       // licence's (step 72a), which reads the licence's schemas from `@lablo/protocol/licence`
       // rather than protocol's index (every other schema and its polyfills would come along), and
-      // pairing's from `@lablo/protocol/pairing` for the link's sender (step 73b2b1).
+      // pairing's from `@lablo/protocol/pairing` for the link's sender (step 73b2b1). The relay
+      // (step 77a) and later the TV's companion worker read `@lablo/protocol/relay`.
       'boundaries/entry-point': [
         'error',
         {
@@ -326,7 +351,7 @@ export default defineConfig(
             { target: ['crypto'], allow: ['src/check-vectors.ts', 'src/backup-code.ts'] },
             // platform-tizen's Samsung Checkout (step 76a2), which only licence.js imports (main.js never holds it).
             { target: ['platform-tizen'], allow: ['src/samsung-checkout.ts'] },
-            { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/rules.ts', 'src/licence.ts', 'src/pairing.ts'] },
+            { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/rules.ts', 'src/licence.ts', 'src/pairing.ts', 'src/relay.ts'] },
           ],
         },
       ],
@@ -357,6 +382,11 @@ export default defineConfig(
     // ... except the phone page's requests, the R2 and Upstash adapters and Samsung's DPI client (FETCH_ALLOWED_RULES).
     files: ['apps/web/src/phone/api.ts', 'apps/web/src/server/r2-blob-store.ts', 'apps/web/src/server/upstash-rate-limiter.ts', 'apps/web/src/server/stores/samsung-dpi.ts'],
     rules: FETCH_ALLOWED_RULES,
+  },
+  {
+    // The relay: no outbound requests and no logs (RELAY_RULES). Its tests in src/ too: they use fakes.
+    files: ['apps/relay/src/**/*.ts'],
+    rules: RELAY_RULES,
   },
   {
     // UI text only from the catalogs (RELAY step 12b, ADR-011). Tests, e2e and test/ may hold any text.

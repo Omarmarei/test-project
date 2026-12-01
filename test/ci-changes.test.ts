@@ -17,7 +17,7 @@ const NIGHTLY_PACKAGES = ['platform-tizen', 'platform-webos', 'ui'];
 
 describe('the changes job', () => {
   it('runs nothing but docs for docs (PR #197)', () => {
-    expect(jobs(['RELAY.md', 'docs/store/README.md', 'docs/store/beta.md'])).toEqual({ code: false, engines: false, media: false, web: false });
+    expect(jobs(['RELAY.md', 'docs/store/README.md', 'docs/store/beta.md'])).toEqual({ code: false, engines: false, media: false, web: false, relay: false });
   });
 
   it('leaves media out of a change to the screens (PR #195, the keyboard)', () => {
@@ -36,8 +36,8 @@ describe('the changes job', () => {
       'packages/ui/src/focus/text-editor-own.test.ts',
       'packages/ui/src/focus/text-editor.ts',
     ];
-    expect(jobs(pr195)).toEqual({ code: true, engines: true, media: false, web: true });
-    expect(jobs(['apps/tv/src/main.tsx', 'docs/architecture.md'])).toEqual({ code: true, engines: true, media: false, web: true }); // PR #198
+    expect(jobs(pr195)).toEqual({ code: true, engines: true, media: false, web: true, relay: false });
+    expect(jobs(['apps/tv/src/main.tsx', 'docs/architecture.md'])).toEqual({ code: true, engines: true, media: false, web: true, relay: false }); // PR #198
   });
 
   it('runs media for the player (PR #196) and for the lab and the mock (PR #194)', () => {
@@ -59,23 +59,35 @@ describe('the changes job', () => {
     for (const p of MEDIA_PACKAGES) expect(jobs([`packages/${p}/src/x.ts`]), p).toMatchObject({ media: true, engines: true, web: true });
     for (const p of NIGHTLY_PACKAGES) expect(jobs([`packages/${p}/src/x.ts`]), p).toMatchObject({ media: false, engines: true, web: true });
     // A package's own unit tests run in verify; web runs for them too (its filter takes tests).
-    expect(jobs(['packages/data/src/epg-store.test.ts'])).toEqual({ code: true, engines: false, media: false, web: true });
+    expect(jobs(['packages/data/src/epg-store.test.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false });
   });
 
   it('runs media for a media test or spec alone, and nothing else', () => {
-    expect(jobs(['test/epg-declared-300mb.media.test.ts'])).toEqual({ code: true, engines: false, media: true, web: false });
-    expect(jobs(['e2e/player-media.spec.ts'])).toEqual({ code: true, engines: false, media: true, web: false });
+    expect(jobs(['test/epg-declared-300mb.media.test.ts'])).toEqual({ code: true, engines: false, media: true, web: false, relay: false });
+    expect(jobs(['e2e/player-media.spec.ts'])).toEqual({ code: true, engines: false, media: true, web: false, relay: false });
     expect(jobs(['vitest.media.config.ts']).media).toBe(true);
   });
 
   it('runs everything for the workspace, the lockfile and the workflow with its script', () => {
     for (const f of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/ci.yml', '.github/scripts/changes.mjs']) {
-      expect(jobs([f]), f).toEqual({ code: true, engines: true, media: true, web: true });
+      expect(jobs([f]), f).toEqual({ code: true, engines: true, media: true, web: true, relay: true });
     }
   });
 
+  it('runs only the relay (and verify) for the relay, and the relay for the packages it imports (step 77a)', () => {
+    expect(jobs(['apps/relay/src/room.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true });
+    expect(jobs(['apps/relay/wrangler.json', 'apps/relay/package.json'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true });
+    expect(jobs(['apps/relay/test/relay.relay.test.ts']).relay).toBe(true);
+    expect(jobs(['vitest.relay.config.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true });
+    expect(jobs(['packages/protocol/src/relay.ts'])).toMatchObject({ relay: true, web: true });
+    expect(jobs(['packages/crypto/src/hash.ts']).relay).toBe(true);
+    for (const p of ['core', 'data', 'ui', 'player']) expect(jobs([`packages/${p}/src/x.ts`]).relay, p).toBe(false);
+    expect(jobs(['apps/web/src/app/page.tsx', 'apps/tv/src/main.tsx']).relay).toBe(false);
+    expect(jobs(['docs/runbooks/relay.md']).relay).toBe(false);
+  });
+
   it('runs only web for the backend', () => {
-    expect(jobs(['apps/web/src/app/page.tsx'])).toEqual({ code: true, engines: false, media: false, web: true });
+    expect(jobs(['apps/web/src/app/page.tsx'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false });
   });
 
   it('prints one line per job for $GITHUB_OUTPUT', () => {
@@ -84,7 +96,7 @@ describe('the changes job', () => {
       const list = join(dir, 'changed.txt');
       writeFileSync(list, 'packages/ui/src/focus/text-editor.ts\r\nRELAY.md\n\n');
       const out = execFileSync(process.execPath, [join(root, '.github', 'scripts', 'changes.mjs'), list], { encoding: 'utf8' });
-      expect(out).toBe('code=true\nengines=true\nmedia=false\nweb=true\n');
+      expect(out).toBe('code=true\nengines=true\nmedia=false\nweb=true\nrelay=false\n');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

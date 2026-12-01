@@ -155,6 +155,19 @@ export { BACKUP_BODY_MAX_BYTES, BACKUP_CT_MAX_BYTES, BACKUP_CT_MAX_CHARS, BACKUP
 export type { BackupEnvelopeWire } from './backup';
 
 export {
+  RELAY_CLOSE,
+  RELAY_FRAME_MAX_BYTES,
+  RELAY_FRAME_MIN_BYTES,
+  RELAY_ROOM_IDLE_MS,
+  RELAY_ROOM_TTL_MS,
+  RELAY_SEATS,
+  relayId,
+  relayNoticeSchema,
+  relayOpenResponseSchema,
+} from './relay';
+export type { RelayNotice, RelayOpenResponse, RelaySeat } from './relay';
+
+export {
   COUNT_BUCKETS,
   countBucket,
   FUNNEL_STEPS,

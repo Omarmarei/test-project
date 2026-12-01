@@ -92,7 +92,8 @@ export function sealSeatLabel(label: string, labelKey: Uint8Array, nonce: Uint8A
 /** UTF-8 text, or null when the bytes aren't UTF-8. */
 function textOf(bytes: Uint8Array): string | null {
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    // `ignoreBOM: false` is the default; the relay's Workers types (step 77a) require it named.
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
   } catch {
     return null;
   }

@@ -1,0 +1,21 @@
+{
+  "name": "@lablo/relay",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The real-time relay (ADR-017): a Cloudflare Worker with a Durable Object per room, forwarding sealed binary frames between a TV and a phone over WebSocket. It never reads a frame and makes no outbound request.",
+  "scripts": {
+    "dev": "wrangler dev --port 8790 --ip 127.0.0.1",
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/tsconfig.json"
+  },
+  "dependencies": {
+    "@lablo/crypto": "workspace:*",
+    "@lablo/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261116.1",
+    "@types/node": "^22.20.5",
+    "wrangler": "4.163.0"
+  }
+}

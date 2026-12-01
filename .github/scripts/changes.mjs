@@ -1,11 +1,13 @@
 // Which CI jobs a pull request needs, from the files it changes (`.github/workflows/ci.yml`'s
 // `changes` job; RELAY steps 40ci and 54). Docs alone run none; the old engines run when the TV
 // bundles or their harness can change; media when the code its tests play, ingest or serve does;
-// web when the backend or the packages it shares with the TV do.
+// web when the backend or the packages it shares with the TV do; relay when the relay or the
+// packages it imports do (step 77a).
 //
 //   node .github/scripts/changes.mjs <file listing the changed paths, one per line>
 //
-// prints `code=…`, `engines=…`, `media=…` and `web=…` lines (true or false) for $GITHUB_OUTPUT.
+// prints `code=…`, `engines=…`, `media=…`, `web=…` and `relay=…` lines (true or false) for
+// $GITHUB_OUTPUT.
 // `test/ci-changes.test.ts` runs it on recorded pull requests.
 
 import { readFileSync } from 'node:fs';
@@ -40,9 +42,15 @@ const WEB =
   /^apps\/(web|tv|mock-provider)\/|^packages\/(protocol|crypto)\/|^packages\/[^/]+\/src\/|^config\/|^vitest\.web\.config\.ts$|^playwright\.web\.config\.ts$|^e2e\/(pairing-api\.spec|api-front|pairing-steps|config-server|onboard|remote-driver|remote-keys)\.ts$|^tools\/engines\/src\/(pair-phone|pair-server|pair-stand-in|config)\.ts$/;
 
 /**
+ * The relay (step 77a, ADR-017): its app (the worker, its tests and `wrangler dev`'s), the two
+ * packages it imports, and the config of `pnpm test:relay`.
+ */
+const RELAY = /^apps\/relay\/|^packages\/(protocol|crypto)\/|^vitest\.relay\.config\.ts$/;
+
+/**
  * The jobs `files` (paths from the repository's root) need.
  * @param {readonly string[]} files
- * @returns {{ code: boolean, engines: boolean, media: boolean, web: boolean }}
+ * @returns {{ code: boolean, engines: boolean, media: boolean, web: boolean, relay: boolean }}
  */
 export function jobsFor(files) {
   // Not docs; then not tests either (what ends up in a build or a tool).
@@ -55,6 +63,7 @@ export function jobsFor(files) {
     engines: any(source, ENGINES),
     media: any(source, MEDIA) || code.some((f) => MEDIA_TESTS.test(f)),
     web: any(code, WEB),
+    relay: any(code, RELAY),
   };
 }
 
