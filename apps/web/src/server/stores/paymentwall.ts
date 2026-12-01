@@ -14,20 +14,28 @@
  *   SDKs' five older addresses are left out). On Vercel the edge writes `x-forwarded-for` itself,
  *   so the route checks it there, as a second check beside the signature.
  *
- * Env (step 34): `PAYMENTWALL_PROJECT_KEY` (the widget's `key`, step 75a) and
+ * - **The uid** (step 75a1): Paymentwall's Smart TV SDK takes an "Alphanumeric, up to 64
+ *   characters long" user id, so the LG sends the household id's 32 bytes as 64 lowercase hex
+ *   characters; `pingbackHouseholdId` turns them back (a base64url id is taken as it is).
+ * - **The price** (step 75a1): the SDK sends the amount from the TV unsigned, so a purchase must
+ *   carry `REVENUE_PAYMENT` ("End-user payment in USD", a custom pingback parameter set in the
+ *   project's settings) at or above its product's floor, `PAYMENTWALL_FLOOR_USD`.
+ *
+ * Env (step 34): `PAYMENTWALL_PROJECT_KEY` (the SDK's `key`, step 75a2) and
  * `PAYMENTWALL_SECRET_KEY`, both or none. They are read on the first pingback, so an unset or
  * malformed value answers 503 for the pingback only (the message names the variables) and the
  * checks go on.
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
+import type { LicenceProduct } from '@lablo/protocol';
 import { LicenceSetupError, requiredEnv } from '../licence-setup';
 
 export const PAYMENTWALL_ENV = ['PAYMENTWALL_PROJECT_KEY', 'PAYMENTWALL_SECRET_KEY'] as const;
 
 export interface PaymentwallSetup {
-  /** The project key: the widget's `key` (step 75a). */
+  /** The project key: the Smart TV SDK's `key` (step 75a2). */
   readonly projectKey: string;
-  /** The secret key: signs the pingback and the widget call. */
+  /** The secret key: signs the pingback. */
   readonly secretKey: string;
 }
 
@@ -74,6 +82,30 @@ export function signedByPaymentwall(params: ReadonlyMap<string, string>, secretK
   const given = Buffer.from(params.get('sig') ?? '', 'utf8');
   const expected = Buffer.from(pingbackSignature(params, secretKey), 'utf8');
   return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+/**
+ * The least a purchase may have paid, in US dollars (step 75a1): far below any real price, so a
+ * price set per country in Paymentwall's dashboard needs no change here. A backstop against an
+ * amount changed on the TV; whether Paymentwall holds a registered product to its dashboard
+ * price is step 75b's sandbox question.
+ */
+export const PAYMENTWALL_FLOOR_USD: Readonly<Record<LicenceProduct, number>> = { pass: 5, lifetime: 15 };
+
+/** An amount: 1 to 7 digits, then at most 6 decimals. */
+const AMOUNT = /^\d{1,7}(?:\.\d{1,6})?$/;
+
+/** True when `paid` (a pingback's `REVENUE_PAYMENT`) is an amount of at least `floorUsd`. */
+export function paidAtLeast(paid: string | undefined, floorUsd: number): boolean {
+  return paid !== undefined && AMOUNT.test(paid) && Number(paid) >= floorUsd;
+}
+
+/** A household id's 32 bytes as the LG sends them: 64 lowercase hex characters. */
+const HEX_UID = /^[0-9a-f]{64}$/;
+
+/** The household id a pingback's `uid` names: 64 hex characters as base64url (step 75a1); anything else as it is. */
+export function pingbackHouseholdId(uid: string): string {
+  return HEX_UID.test(uid) ? Buffer.from(uid, 'hex').toString('base64url') : uid;
 }
 
 /** `216.127.71.0/24`, written as Vercel writes an address (an IPv4-mapped IPv6 form taken too). */

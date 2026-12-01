@@ -263,8 +263,12 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
    `PAYMENTWALL_SECRET_KEY`. In the same settings: the pingback URL
    `https://<domain>/v1/licence/paymentwall`, **signature version 3** (a version 2 pingback is
    refused with 400 and the log says `version`), and the two products' ids `LABLO_PASS_1Y` and
-   `LABLO_LIFETIME` (the widget's `ag_external_id`, step 75a). Then send one pingback from the
-   project's Test Pingback Tool with a made-up `uid`: it answers `OK` and writes nothing.
+   `LABLO_LIFETIME` (Digital Goods products with their prices per region; the Smart TV SDK's
+   `productId`, step 75a2). **Custom Pingback Parameters: add `REVENUE_PAYMENT`** ("End-user
+   payment in USD"): without it every purchase is refused with 400 and the log says `price`
+   (step 75a1). For the sandbox, Evaluation Mode on (the Smart TV SDK's page). Then send one
+   pingback from the project's Test Pingback Tool with a made-up `uid`: it answers `OK` and
+   writes nothing.
 9. The config keys (config.md, "The keys") and the later steps' keys (RELAY step 34's list).
 
 ### Vercel's environment
@@ -890,10 +894,13 @@ wrapper.
   |---|---|---|
   | `GET /v1/licence/paymentwall?uid=…&goodsid=…&type=…&ref=…&sign_version=3&sig=…` | Paymentwall's server | `OK` (`text/plain`), or `{error}` |
 
-  - **Paymentwall calls it** after a payment on the LG's hosted form (steps 75a–75b), and again
-    every 30 minutes until it gets `OK`. **`uid`** is the household id (the widget's `uid`),
-    **`goodsid`** the product (`LABLO_PASS_1Y` or `LABLO_LIFETIME`), **`ref`** Paymentwall's
-    reference, kept only as its b64url SHA-256 in `Licence.receiptHash` (store `paymentwall`).
+  - **Paymentwall calls it** after a payment in its own TV screens on the LG (its Smart TV SDK,
+    steps 75a–75b), and again every 30 minutes until it gets `OK`. **`uid`** names the household:
+    the LG sends the id's 32 bytes as 64 lowercase hex characters (Paymentwall's user id is
+    alphanumeric; step 75a1), and a 43-character id is taken too. **`goodsid`** is the product
+    (`LABLO_PASS_1Y` or `LABLO_LIFETIME`), **`ref`** Paymentwall's reference, kept only as its
+    b64url SHA-256 in `Licence.receiptHash` (store `paymentwall`). **`REVENUE_PAYMENT`** is what
+    the buyer paid in US dollars (a custom pingback parameter, set up as in step 8 above).
   - **The checks, before any database work:** the query (at most 4096 characters; plain names,
     each once; `uid`, `goodsid`, `type`, `ref`, `sig` present; `sign_version` `3`), the source on
     Vercel (`216.127.71.0/24`, Paymentwall's one documented range), the env, then the signature:
@@ -901,7 +908,12 @@ wrapper.
     between, the secret key appended (`apps/web/src/server/stores/paymentwall.ts`). No rate limit:
     an unsigned request costs no database or Upstash call.
   - **Type 0** gives the household the licence (a pass a year from the pingback; passes stack); a
-    resent `ref` writes nothing. **Type 2** (a refund, a chargeback, fraud) marks it refunded: the
+    resent `ref` writes nothing. **It must say what was paid** (step 75a1): `REVENUE_PAYMENT` at
+    or above the product's floor (`PAYMENTWALL_FLOOR_USD`: pass US$5, lifetime US$15), because
+    the Smart TV SDK sends the price from the TV unsigned. Missing, malformed or under it: 400,
+    nothing written, the log says `price`. If the log shows `price` for real buyers, check the
+    project's custom pingback parameters first; a real purchase refused so can be applied with
+    the admin CLI once checked in Paymentwall's dashboard. **Type 2** (a refund, a chargeback, fraud) marks it refunded: the
     TVs lock at their next check. A refund that comes before its purchase writes the licence
     refunded, so the purchase then adds nothing. **Other types** answer `OK` and change nothing.
   - **A test pingback** (`is_test=1`, from the project's Test Pingback Tool or a test payment)
@@ -914,17 +926,19 @@ wrapper.
     wrong signature; 404 as above; 503 when the env is unset or malformed, or the database fails.
     The log gets one line per refusal, by reason only, for example
     `licence: paymentwall refused (signature)` (also `query`, `version`, `size`, `source`,
-    `household`, `product`): never `uid`, `ref`, a key or an address. If Paymentwall's dashboard
+    `household`, `product`, `price`): never `uid`, `ref`, a key or an address. The 400s include
+    `price` (above). If Paymentwall's dashboard
     shows 401s and the log says `source`, Paymentwall has sent from outside its documented
     range: check its pingback page for a new range before widening `RANGE` in `paymentwall.ts`.
   - **Tests:** `apps/web/test/licence-paymentwall.web.test.ts` (against Postgres, with the
     no-plaintext search through the route file over both refs, both keys and the signatures),
     `apps/web/test/paymentwall.test.ts` (the query, the range, the signature against Python's
-    hashlib, the env; in `pnpm test`), the e2e's fourth test (a pingback signed with the e2e
-    server's made-up keys, from `apps/web/test/web-db.ts`: licensed, then refunded).
+    hashlib, the env, the hex `uid` and the floor; in `pnpm test`), the e2e's fourth test (a
+    pingback signed with the e2e server's made-up keys, from `apps/web/test/web-db.ts`, with the
+    hex `uid`: refused under the floor, licensed, then refunded).
   - **By hand** (after `pnpm web:dev` with made-up `PAYMENTWALL_*` values in `apps/web/.env`, and
     a household made as above): sign the query with those values in Node, for example
-    `node -e "const q={uid:'<householdId>',goodsid:'LABLO_LIFETIME',slength:'',speriod:'',type:'0',ref:'b1',sign_version:'3'};const b=Object.keys(q).sort().map(k=>k+'='+q[k]).join('');q.sig=require('crypto').createHash('sha256').update(b+'<secret key>').digest('hex');console.log(new URLSearchParams(q).toString())"`,
+    `node -e "const q={uid:'<householdId>',goodsid:'LABLO_LIFETIME',slength:'',speriod:'',type:'0',ref:'b1',sign_version:'3',REVENUE_PAYMENT:'49.99'};const b=Object.keys(q).sort().map(k=>k+'='+q[k]).join('');q.sig=require('crypto').createHash('sha256').update(b+'<secret key>').digest('hex');console.log(new URLSearchParams(q).toString())"`,
     then `curl "http://localhost:3100/v1/licence/paymentwall?<that query>"` answers `OK`, and the
     seated TV's check says `"state":"licensed"`.
 - **No migration:** the tables are step 71a's. Nothing here is in production before step 34.

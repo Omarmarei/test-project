@@ -1,7 +1,7 @@
 /**
  * The two products as the stores know them (RELAY step 71c1, ADR-016 §G): one id each, the same
  * at both stores. Samsung's invoice names it as its `ItemID`; Paymentwall's pingback as its
- * `goodsid` (the widget's `ag_external_id`, steps 71c2 and 75a). Step 74's runbook registers them
+ * `goodsid` (the Smart TV SDK's `productId`, steps 71c2 and 75a2). Step 74's runbook registers them
  * in Samsung's DPI portal: the pass as a Consumable (a Limited Period item holds 90 days at most),
  * lifetime as a Non-consumable. If Samsung's portal gives ids of its own, they replace these here.
  */
