@@ -1,90 +1,84 @@
-# Lablo IPTV: relay leg 230 opening prompt (written by leg 229, 2026-12-01)
+# Lablo IPTV: relay leg 231 opening prompt (written by leg 230, 2026-12-01)
 
-You are leg 230 of relay run `iptv-20261101-214120`. The product, **Lablo**, is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It ships Arabic (RTL) and English, and launches in the GCC and North America.
+You are leg 231 of relay run `iptv-20261101-214120`. The product, **Lablo**, is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It ships Arabic (RTL) and English, and launches in the GCC and North America.
 
 **Phase 2 is under way.** [docs/PLAN-2.md](docs/PLAN-2.md) (Omar, 2026-11-28) builds **Lablo 1.1**: a paid app (a 6-week trial from each TV's install, then a lock, purchase in the launch build), 14 new features, Samsung 2020 and up, the build at Chromium 68. **v1** is git tag `v1` at `daa8d58`: never move or delete it (a built copy is in `D:/Claude Code PlayGround/Lablo-v1/`). RELAY.md's "Phase 2: Omar's decisions" holds his nine decisions; phases 11–19 hold steps 60–86.
 
 ## Status
-- **Legs 1–228** did steps 1–33, 35–40, 39s1–39s7, 43–45, 48–65, 66a–66f, 67a–67d, 68a–68f, 69a–69h, 70, 71, 72, 73a. Older detail is in `docs/relay-archive.md`: grep it, never read it whole. RELAY.md is about 680 KB: read the top, the "Standard done" block (phase 11), your step, and the last progress rows; grep the rest.
-- **Leg 229 (this one): step 73b refined and split; 73b1 built and merged** (PR #266 as `c283585`; 9/9 after one `rerun --failed` of an artifact upload's `ECONNRESET`). RELAY 73b's "Refined in leg 229" and 73b1's "Done in leg 229"; architecture.md and ADR-016 §B "Built in step 73b1".
-  - **The join is a licence run** (`LicenceRunRequest.household: {label, code}`, main's `checkNow({label, code})`): the worker derives the typed code's key and asks `POST /v1/licence/seat` (never the create: a mistyped code is a 404, the new `LicenceFailure` `unknown`); it keeps `{code, key}` only once the token is taken.
-  - **The seat list and the removal:** the licence worker's `seats({base, code?})` and `remove({base, seat, code?})` (each in a worker of its own: `DataEngine.licenceSeats`/`licenceRemoveSeat`; main's host adds `configRequest.base`). They use the kept TV key and the kept code, or a typed code (a TV with no seat freeing a seat on a full code). Labels are opened on the TV (`null` → "A TV"). Nothing kept → `refused`, nothing sent.
-  - **licence.js** (`seats.ts`, `SeatsScreens.tsx`): "Type a Lablo code" (`licence-join`: the own keyboard's field, `data-editing` on its `main`), "Your TVs" (`licence-tvs`), "Remove …?" (`licence-remove`: Cancel first). A removal runs `checkNow()` so the page follows.
-  - **The page's buttons** (`householdActions`):
-    - no seat: `make` (no code kept) or `add` ("Add this TV": a code kept), then `join`;
-    - a seat and a code: `show`, `tvs`;
-    - a seat and no code: `join`.
-    - "Add this TV" opens the code screen **after the parental PIN** when one is set: only a brand-new code shows at once.
-  - **Found by the e2e:** the "joined" line stayed after this TV removed itself (it now shows only with a seat); "Add this TV" first showed no code; Your TVs' rows clipped 2 px with Larger text (`height: auto` in licence.css now).
-  - **Checks:**
-    - unit: full `pnpm test` 12,259 passed; lint, typecheck;
-    - e2e: `licence-seats.spec.ts` 3/3, the licence specs 24/24, `e2e:web` seats/household/voucher 6/6, text-fit 4/4;
-    - `verify:engines --self-test` ok; mutation 65/65 (`artifacts/mutate73b1.py`).
-    - Sizes: **main.js 491.6 of 500 KB on Tizen (98%, +2.3: the English words)**, webOS 476.0; licence.js 18.5; ar.js 69.5; licence worker 112.1 of 150.
+- **Legs 1–229** did steps 1–33, 35–40, 39s1–39s7, 43–45, 48–65, 66a–66f, 67a–67d, 68a–68f, 69a–69h, 70, 71, 72, 73a, 73b1. Older detail is in `docs/relay-archive.md`: grep it, never read it whole. RELAY.md is about 690 KB: read the top, the "Standard done" block (phase 11), your step, and the last progress rows; grep the rest.
+- **Leg 230 (this one): step 73b2 refined and split; 73b2a built and committed, NOT merged.** The context check stopped the leg before mutation, the PR and CI. RELAY 73b2's "Refined in leg 230", 73b2a's "Built in leg 230", progress row 230.
+  - **The split:** 73b2a = the new TV's link screen and the phone (done locally); 73b2b = a TV already in: Your TVs › "Add a TV" (next after 73b2a merges).
+  - **No pairing move to a lazy file:** the link screen is licence.js's own state (`apps/tv/src/licence/screens/link.ts`, `LinkScreen.tsx`) driving a pair worker. It reuses main's `QrCode`, `groupedCode` (PairPage.tsx), `PAIR_CODES`, `STATUS_TRIES` (pair-state.ts), `PAIR_POLL_MS` and pair.css's classes: free for licence.js. main.js +0.4 KB.
+  - **Protocol** (`packages/protocol/src/pairing.ts`): `PAIR_PURPOSES` = add, check, `link`; `PAIR_LINK_STATUSES` = `joined`, `unknown_code`, `full`, `elsewhere`, `join_failed`; `pairStatusFits` checks each purpose against its own list.
+  - **Server** (`apps/web/src/server/pair.ts`) keeps and answers `link` (the `purpose` column is TEXT with no CHECK: no migration). The pair stand-in does the same.
+  - **Pair worker** (`packages/data/src/pair-service.ts`): `open(base, 'link')` sends `purpose: 'link'`, link `&p=link`; a link session's `poll()` answers `{state: 'code', code}` through `openHouseholdLink` (never JSON); anything else is `unreadable`. pair-state treats a `code` answer as unreadable.
+  - **The link screen** (`licence-link`): "Add this TV to your Lablo code", the short code + QR, the phone's steps, "Your phone then asks for your Lablo code". Buttons:
+    - code/opening: "Type the Lablo code instead", Close;
+    - unavailable: Try again, type; ended: "Show a new code", type;
+    - joining: Close (the join goes on; its worker ends after the status);
+    - failed: the join screen's notices; `full` → "See the TVs" (Your TVs for the received code), "Show a new code"; others → "Show a new code", type.
+    - A join that works: status `joined`, the page's `joined` line, the screen closes (from the lock card, the card closes too).
+    - One status per payload, tried up to `STATUS_TRIES` (2 s, 4 s); the worker ends after the last try.
+  - **Entry points:** the lock card's `have` opens the link screen (`LockCardOptions.have`); Buy still opens the page. The page's `join` button reads "I have a Lablo code" (`licence.have`) and opens the link screen; without a host that pairs it opens 73b1's screen. `HouseholdHost` gained optional `pairing()` and `base`; main.tsx passes `dataEngine().pairing()` and `configRequest.base`. `LicenceFileOptions.platform` may carry `onLifecycle` (main passes the full platform).
+  - **Phone page** (`apps/web/src/phone/`): `p=link` (and a typed code whose answer says `link`) shows a form with one field, `values.lablo` (`checkLink`: `readBackupCode`; problems `required`/`code`), sealed with `sealHouseholdLink` (`FlowDeps.sealLink`). The progress says "Adding it to your Lablo code…". The results:
+    - "TV added" for `joined` (no button);
+    - the failure title for the other four (with "Fix and send again", which keeps the typed code).
+  - **Checks run:**
+    - unit: full `pnpm test` 12,333 passed; lint; typecheck;
+    - e2e: `licence-link.spec.ts` 3/3; licence seats/lock/link 13/13; `e2e:web` link-api + seats-api + `apps/web/e2e/phone.spec.ts` 15/15; text-fit 4/4 (the link screen's `licence-link` and `licence-link-full` at both sizes);
+    - `build:tv`, `build:web` ok.
+    - Sizes: **main.js 492.0 of 500 KB on Tizen (98%)**, webOS 476.4; licence.js 25.3; pair worker 108.8 of 150.
+  - **Not run:** mutation; `verify:engines --self-test` (no list-row CSS changed: the link screen reuses pair.css); the full local `pnpm e2e`.
   - No schema change, no migration, nothing in production. **The repo is PRIVATE.**
-- **Next: step 73b2** (the link by pairing purpose `link`). Refine it first.
 
 ## Read first
-1. **RELAY.md:** "Phase 2: Omar's decisions" (1, 2, 7); the "Standard done" block (phase 11) with its "No TV checks for now" line; **step 73** (grep `^- \[ \] 73\. `: 73a, 73b with its "Refined in leg 229", 73b1 done, **73b2**, 73c); the last progress rows (228, 229).
-2. **PLAN-2 §6.2** and **ADR-016** §B (the `link` envelope: the code's text sealed to the new TV's pairing key; "Built in step 70c", "73a", "73b1").
-3. **The code 73b2 builds on:**
-   - pairing:
-     - the protocol: `packages/protocol/src/pairing.ts` (`PAIR_PURPOSES` = add, check; `pairStatusFits`; 73b2 adds `link` and decides its statuses);
-     - the TV side: `packages/data/src/pair-service.ts` (`open(base, purpose)`, `poll()` reads the payload as JSON through `pairPayloadSchema`: a link's payload is the code's text, so it needs `openHouseholdLink`), the pair worker, `apps/tv/src/pairing/` (`pair-state.ts`, `PairPage.tsx`, `pair-qr.ts`: main.js, 10.7 KB);
-     - the server: `apps/web/src/server/pair.ts` (it keeps the purpose and answers it on `GET /v1/pair/:code`);
-     - the phone page: `apps/web/src/phone/` (`flows.ts`, `form.ts`, `PhonePage.tsx`; `p=check` → `p=link`);
-     - `e2e/pairing-steps.ts`;
-   - the household: `@lablo/crypto`'s `sealHouseholdLink`/`openHouseholdLink`; `licence-service.ts` (73b1's join: a new TV that opened the code joins with `checkNow({label, code})`; the TV already in seals its **kept** code in the licence worker, so the code never reaches main);
-   - licence.js: `seats.ts` (the join screen and Your TVs: 73b2 adds "Add a TV" there), `lock-card.ts` ("I already have a licence" still opens the Licence page: 73b2 opens the link screen), `licence-page.ts`.
-4. **Memory:** iptv-pairing-test-gotchas, iptv-ui-test-gotchas (leg 229's cases), iptv-web-backend-gotchas, iptv-crypto-gotchas, iptv-own-keyboard-gotchas, iptv-tv-bundle-polyfills (**main.js 491.6, 98%**: pairing's lazy file is the lever), iptv-store-build-test-copy, mutation-script-windows, iptv-repo-public-lablo, gh-pr-checks-watch-race, bg-watcher-memory-reap, iptv-ci-media-ffmpeg-apt, iptv-text-fit-check.
+1. **RELAY.md:** "Phase 2: Omar's decisions" (1, 2, 7); the "Standard done" block (phase 11) with its "No TV checks for now" line; **step 73** (grep `^- \[ \] 73\. `: 73b2's "Refined in leg 230", **73b2a** "Built in leg 230", **73b2b**, 73c); the last progress rows (229, 230).
+2. **The code of 73b2a** (the diff `c283585..HEAD`, 3 commits: `f248a7b`, `24c7960`, `d406367`).
+3. **Memory:** mutation-script-windows (with leg 228's "check each mutant is observable" and leg 229's "dead guards get removed, exit 124 after DONE"), iptv-repo-public-lablo, gh-pr-checks-watch-race, iptv-ci-media-ffmpeg-apt, iptv-ui-test-gotchas, iptv-web-backend-gotchas, iptv-pairing-test-gotchas, bg-watcher-memory-reap.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean;
-   - `git -C "<wt>" log --oneline -3`: this handover's commit, `1a8226b` (RELAY tick 73b1), `c283585` (PR #266's merge);
-   - `origin/main` = `c283585`; `origin/relay/iptv-20261101-214120` = `7fa7ca9` (an ancestor), so the next push fast-forwards;
+   - `git -C "<wt>" log --oneline -6`: this handover's commit, `d406367` (RELAY note + row 230), `24c7960` (e2e), `f248a7b` (73b2a), `89190a3`, `1a8226b`;
+   - `origin/main` = `c283585`; `origin/relay/iptv-20261101-214120` = `7fa7ca9` (an ancestor), so the push fast-forwards;
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
 2. **No TVs** (option C): don't run `ares-device`.
-3. **Step 73b2: refine against the code first** (standard done), and write what changes into RELAY 73b2. Points to settle:
-   - **The budget first:** main.js is at 491.6 of 500 KB. A `link` flow in main's pairing code doesn't fit, so move the pairing screen (`apps/tv/src/pairing/`, 10.7 KB) to a lazy file first (its own lazy file, or licence.js for the link screen alone with pairing's states kept shared), or put the link screen in licence.js with its own small state driving the pair worker. Check `APP_LAZY` rules (tools/build/src/lazy-files.ts) and memory iptv-store-build-test-copy.
-   - **The new TV:** a link screen (QR + the 8-character short code, purpose `link`) from the lock card's "I already have a licence" and the page's "Type a Lablo code", with "Type the Lablo code instead" (73b1's screen). Its payload is the code's text sealed to the TV's key (`openHouseholdLink`, never `pairPayloadSchema`); the TV then joins with 73b1's run and reports a pairing status.
-   - **A TV already in:** Your TVs › "Add a TV": types the short code (the own keyboard); the licence worker does `GET /v1/pair/:code` (must answer `link`), `sealHouseholdLink(keptCode, tvPk)`, `POST /v1/pair/:code/payload`, then the screen polls `GET /v1/pair/:code/status`.
-   - **A phone:** the QR's link carries `&p=link`; the phone page asks for the Lablo code (26 characters) and seals it the same way.
-   - **The server:** `PAIR_PURPOSES` gains `link` (stored, answered); decide the link's statuses (`pairStatusFits`).
-   - **No plaintext:** the code sealed to the new TV's key; the `e2e:web` pattern (`licence-seats-api.spec.ts`, `pairing-api.spec.ts`).
-   - If it's too big for one leg, split it again (e.g. TV-to-TV first, the phone second).
-4. **Build:**
-   - tests first, then local checks: `pnpm test`, lint, typecheck, `build:tv` sizes;
-   - the e2e specs it touches, plus a grep of all `e2e/` for changed hook shapes, button indices or row counts;
-   - text-fit for every new screen at both text sizes;
-   - mutation, with the hand list written first and each mutant checked observable. Run text-fit and e2e mutants away from XX:59.
-5. **CI and merge** (memory iptv-repo-public-lablo, gh-pr-checks-watch-race):
-   - Secrets scan of `c283585..HEAD`. Make the repo public, wait ~30 s, push, `gh pr create`, wait ~25 s.
-   - Wait in foreground loops of at most 540 s.
-   - Green: `gh pr merge N --merge`, then private at once. Red: private first, read the log (`##[error]` lines too). A known flake or an infrastructure blip gets `gh run rerun <id> --failed` (public again).
-   - Then `git fetch`, `git merge --ff-only origin/main`, tick 73b2, add the row, commit.
+3. **Mutation of 73b2a**, the hand list written first. Model the script on `artifacts/mutate73b1.py` (imports `mutate63a.py`'s runner). Check each mutant is observable. Candidates:
+   - protocol: `pairStatusFits`'s link list, the link branch;
+   - server: `purposeOf`/`createPair` keeping `link`;
+   - pair service: the `&p=link` suffix and body, the `session.link` branch (`openHouseholdLink` vs JSON), `unreadable` after a link that isn't a code;
+   - pair-state: the `code` guard;
+   - `link.ts`: `linkActions`, `linkStatus`, `PAIR_CODES` renewal, trouble on and off, `wait`'s retryMs, the status retries and `STATUS_TRIES`, `joinsOn` (the worker kept for a join's status), close while joining, `held`/"See the TVs", `type` popping first, hidden/visible;
+   - licence-page: `join` → link when a host pairs; lock-card: `have`;
+   - phone: `readFragment`'s `link`, `checkLink`'s two problems, `problemsFor`, the reducer's link `send`, `flows.send`'s link branch, `statusTitle` for `joined`, ProgressView's `ok`/no button for `joined`, `progress.receivedLink`.
+   - Run unit mutants in chunks, e2e mutants (if any) away from XX:59.
+4. **CI and merge** (memory iptv-repo-public-lablo, gh-pr-checks-watch-race):
+   - secrets scan of `c283585..HEAD`; public; wait ~30 s; push; `gh pr create` (title "feat: step 73b2a, the link by pairing: the new TV's link screen and the phone"); wait ~25 s;
+   - foreground waits of at most 540 s;
+   - green: `gh pr merge N --merge`, then private at once. Red: private first, read the log (`##[error]` too); a known flake gets `gh run rerun <id> --failed` (public again);
+   - then `git fetch`, `git merge --ff-only origin/main`, tick 73b2a (keep 73b2 and 73 open), fill the PR/merge into row 230 or a new row, commit.
+5. **Then 73b2b** (if the leg is still light), refined first. The CORS question: the phone's three routes (`GET /v1/pair/:code`, `POST …/payload`, `GET …/status`) are same-origin on purpose (architecture.md's CORS line), and a preflight can't read the row. A likely shape: new TV routes `/v1/link/:code…` with `TV_CORS` that answer link rows only, reusing pair.ts's handlers. Then the licence worker's `link({base, pairCode})` and Your TVs › "Add a TV". Write the decision into ADR-016 §B and architecture.md.
 
 ## Git state to expect
-- **The worktree:** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`: this handover's commit, on `1a8226b`, on `c283585` (= origin/main). Both are unpushed; they go up with the next push.
+- **The worktree:** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`: this handover's commit on `d406367`, `24c7960`, `f248a7b`, `89190a3`, `1a8226b`, `c283585` (= origin/main). All after `c283585` are unpushed.
 - **The main checkout** (`D:/Claude Code PlayGround/IPTV`) is far behind and untouched.
-- **Nothing in production.** The local dev database (Docker `lablo-web-postgres-1`, `lablo`) is at `20261130124522_licence_tables`; `lablo_e2e` holds the e2e rows.
-- **The relay run:** session 229 of cap 400.
+- **Nothing in production.** The local dev database (Docker `lablo-web-postgres-1`, `lablo`) is at `20261130124522_licence_tables`; `lablo_e2e` holds e2e rows.
+- **The relay run:** session 230 of cap 400.
 - **Gitignored but present:**
-  - `node_modules`, `apps/web/.env`, `apps/web/.next` (no server code changed in 73a or 73b1), `apps/web/src/generated/prisma`, `dist/` (leg 229's `build:tv`), `.cache/*`;
-  - in `artifacts/`: `mutate73b1.py` (65 mutants; imports `mutate63a.py`'s runner), `mutate73b1-unit.log`, `mutate73b1-e2e.log`, `test73b1.log`, `lint73b1.log`, `buildtv73b1.log`, `engines73b1.log`, `e2e73b1-*.log`;
-  - screenshots `artifacts/screenshots/licence-seats-{en,ar}-{join,tvs,remove}.png`, `licence-seats-en-full.png`, and `text-fit/*-licence-{join-problem,join-full,tvs,remove}.png`.
-- **Docker:** `lablo-web-postgres-1` is up. Some node processes from e2e runs may linger; a fresh `pnpm e2e` reuses or restarts its servers.
+  - `node_modules`, `apps/web/.env`, `apps/web/.next` (**built this leg, with 73b2a's server and phone page**), `apps/web/src/generated/prisma`, `dist/` (this leg's `build:tv`), `.cache/*`;
+  - in `artifacts/`: `test73b2a.log`, `lint73b2a.log`, `typecheck73b2a.log`, `buildtv73b2a.log`, `buildweb73b2a.log`, `e2e73b2a-link.log`, `e2e73b2a-licence.log`, `e2eweb73b2a.log`, `textfit73b2a.log`;
+  - screenshots `artifacts/screenshots/licence-link-{en,ar}-{code,unknown}.png`, `licence-link-en-full.png`, `phone-link-{form-en,joined-en,form-ar,unknown-ar}.png`, `text-fit/*-licence-link{,-full}.png`.
+- **Docker:** `lablo-web-postgres-1` is up. Some node processes from e2e runs may linger.
 
 ## Verified vs not
-- **Verified (leg 229):** CI on PR #266 (9/9). Locally:
-  - the full unit suite, lint, typecheck, `build:tv`;
-  - the new e2e specs (stand-in and real API), the licence specs, text-fit 4/4, `verify:engines --self-test`;
-  - mutation 65/65.
+- **Verified (leg 230, locally):**
+  - the full unit suite, lint, typecheck, `build:tv`, `build:web`;
+  - the new and touched e2e (stand-in and the real API) and the real phone page; text-fit 4/4.
 - **Not verified:**
-  - the full `pnpm e2e` locally (CI ran it);
-  - the join/list/removal on a real TV (scrypt for a typed code takes seconds there: "Adding this TV…");
-  - 73a's list: the household made on a real TV, the PIN pad over licence.js on a TV;
-  - 72d's list: the clock-jump watch on a real TV; the voucher redeemed from the TV (74a builds the entry);
+  - **mutation of 73b2a; CI; the merge;**
+  - the full local `pnpm e2e` (CI runs it);
+  - the link on a real TV (a phone scanning the TV's QR, scrypt's seconds there);
+  - 73b1's list (the join/list/removal on a real TV), 73a's (the household made on a real TV, the PIN pad over licence.js), 72d's (the clock-jump watch), the voucher from the TV (74a);
   - earlier legs' lists:
     - on the TVs or the Chromium 68 walk: the lock card; the webOS Back from the card; "Watch" from My teams under the lock;
     - the native read of the Arabic strings;
@@ -95,72 +89,68 @@ You are leg 230 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 - **Migrations and deploys:** none.
 
 ## Gotchas and lessons (still true)
-**This leg (73b1):**
+**This leg (73b2a):**
+- **The e2e walks now take the link screen first:** the page's third button (no seat) and the lock card's second open `licence-link`. To reach 73b1's typed-code screen: `remote.go('OK', 'licence-link/actions/0')`, then `remote.go('OK', 'licence-join/field/0')`. Its "type" pops the link screen first, so Back from the join screen lands on the page.
+- **The scripted phone:** `phoneLinks(origin, code, lablo)` (`tools/engines/src/pair-phone.ts`) checks the session's purpose is `link`. The phone page's e2e fixture (`apps/web/e2e/support.ts`) gained `receiveLink()` (`receive()` parses JSON) and `tv('link')`.
+- **The server's pairing row** is found by `codeHash` = b64url(sha256(code)), not `tokenHash`.
+- **New `e2e:web` spec:** `licence-link-api.spec.ts`, listed in both Playwright configs. Its front's address block is `10.251.x.y` (73a's 10.253, 73b1's 10.252).
+- **`apps/web/.next` must be rebuilt** (`pnpm build:web`) before `e2e:web` after server or phone-page changes.
+- **Bash:** two heredocs in one Bash call (a python heredoc, then `cat > file <<'EOF'` with TS) failed to parse. Write scratch scripts and test files with the Write tool.
+
+**Leg 229 (73b1), still true:**
 - **The Licence page's buttons** (`licenceActions` = check, `householdActions(view)`, close). Close is:
   - `licence/actions/3` with no seat (make/add, join);
-  - `actions/3` with a seat and a code (show, tvs);
-  - `actions/2` with a seat and no code (join).
-  - After a join, Back returns to the page at the third button. Grep e2e for `licence/actions/` when buttons change.
-- **A failed create keeps its code**, so its retry is "Add this TV" (`licence-add`), not "Make" (`licence-make`): specs that retry a failed make press the same index.
-- **`front.forwarded`/`received` include the CORS preflight (OPTIONS, 204):** filter by `method === 'POST'`.
-- **The e2e config server is the worker's:** a stand-in's `requests` and `households` accumulate across a file's tests. Slice from the index the test started at, and `households.clear()` where a test seeds them.
-- **The stand-in** (`tools/engines/src/licence-stand-in.ts`):
-  - it keeps households: create and join seat the TV; 404, 401 and 409 as the server;
-  - `seat(householdId, auth, sealedLabel)` adds a TV a test sealed (`deriveHouseholdKey` of a known code, `householdKeys`, `sealSeatLabel`);
-  - a seated TV's check counts its seats unless `next.seats` is set;
-  - `join` answers joins (default: `household`'s answer).
-- **ListRow is a fixed-height channel row (`overflow: hidden`):** reused for two lines elsewhere, it clips with Larger text. Give it `height: auto` in that screen's CSS, and run `verify:engines --self-test`.
-- **Text-fit flakes seen:** Follows' "add" row-1 `data-scan` (once), and the resumed-player Back (`player/actions/0` vs `live/channels/`). Rerun the one test.
-- **CI:** an artifact upload's `ECONNRESET` fails a job whose tests all passed (`##[error]Failed to CreateArtifact`): `rerun --failed`.
-- **Test helpers:** a default parameter turns `undefined` into the default; use `null` as the "none" sentinel.
-- **Mutation:** a guard that only a state the UI prevents can reach is dead code; remove it rather than keep an equivalent mutant. The runner's outer `timeout` may exit 124 after `DONE`; check `check` passes (sources restored).
+  - `actions/3` with a seat and a code;
+  - `actions/2` with a seat and no code.
+- **A failed create keeps its code:** its retry is "Add this TV" (`licence-add`).
+- **`front.forwarded`/`received` include the CORS preflight (OPTIONS):** filter by `method === 'POST'`.
+- **The e2e config server is the worker's:** slice requests from the test's start; `households.clear()` where a test seeds them.
+- **The licence stand-in** keeps households (`seat(householdId, auth, sealedLabel)`), answers 404/401/409 as the server, and `join` answers joins.
+- **ListRow** is fixed-height: `height: auto` where it holds two lines; run `verify:engines --self-test` after row CSS changes.
+- **Text-fit flakes:** Follows' "add" `data-scan`, the resumed-player Back. Rerun the one test.
+- **CI:** an artifact upload's `ECONNRESET` fails a job whose tests passed: `rerun --failed`.
+- **Mutation:** remove dead guards rather than keep equivalent mutants; the runner may exit 124 after `DONE` (check `check` passes).
 
-**Leg 228 (73a), still true:**
-- **`LicenceResult` and `LicenceView` carry `household`.** Every literal result or view in tests needs it (`backup-api.spec.ts`'s `checkLicence()` toEqual, `test/licence-worker-bundle.test.ts`).
-- **The household record:** `kv` `licence.household` holds `{code, key}` or a restore's `{code}`. `readHousehold` refuses a code that isn't exactly a TV's and a key that isn't 32 bytes.
-- **A read-only database test fails at the first write:** put earlier records first through a separate opening.
-- **A mutant must change what a test can see** (not a throwaway copy, not an unreached path). Python heredocs turn `\\n` into a newline: write patch scripts with the Write tool, and use `chr(92)`.
-- **The bundle test's realm** fills `crypto.getRandomValues` with 7s.
-
-**Leg 227 and earlier, still true:**
-- **Clocks:** `page.clock` moves main only; use `installTvClock` (e2e/tv-clock.ts) for workers. `setSystemTime` doesn't move `performance.now()`. Never judge a text-fit run or a mutant at XX:59.
-- **Signals and the navigator:** write two signals a computed reads in one `batch`. The navigator tells its listeners inside its own batch: defer a listener's push or pop by a microtask. A feature screen added to the live navigator later joins `covered` in main.tsx's lock trigger (licence.js's screens don't).
-- **Settings:** `live.clock` lags by up to a minute. A conditional Settings row goes last (`SETTINGS_SHOWN`); a new settings screen joins `SETTINGS_SCREENS`.
-- **Specs:** `backup-api`, `licence-voucher-api`, `licence-household-api` and `licence-seats-api` run only under `pnpm e2e:web` (they are listed in both Playwright configs).
-- **Test values:** pin timeouts, caps, intervals and storage keys by value. A new `ConfigPolicy` field reaches every literal policy in tests. Use canonical `bytes32`/`bytes16` test ids; `parseArgs` refuses `--opt -value`.
-- **Escapes:** Write, Edit and Bash decode backslash-u escapes. Arabic catalog strings have no Latin letters. No team, league or broadcaster names. Run vitest from the repo root.
+**Leg 228 and earlier, still true:**
+- `LicenceResult` and `LicenceView` carry `household`; a literal one in tests needs it.
+- The household record: `kv` `licence.household` holds `{code, key}` or a restore's `{code}`.
+- A mutant must change what a test can see. Python heredocs turn `\\n` into a newline: write patch scripts with the Write tool, and use `chr(92)`.
+- **Clocks:** `page.clock` moves main only (`installTvClock` for workers); never judge a text-fit run or a mutant at XX:59.
+- **Signals and the navigator:** write two signals a computed reads in one `batch`; defer a navigator listener's push or pop by a microtask.
+- **Specs:** `backup-api`, `licence-voucher-api`, `licence-household-api`, `licence-seats-api` and now `licence-link-api` run only under `pnpm e2e:web`.
+- **Test values:** pin timeouts, caps, intervals and storage keys by value. Canonical `bytes32`/`bytes16` test ids.
+- **Escapes:** Write, Edit and Bash decode backslash-u escapes. Arabic TV catalog strings have no Latin letters. No team, league or broadcaster names. Run vitest from the repo root.
 - **Main-safe code at Chromium 68:**
-  - none of `JSON.stringify`, `Uint8Array` values, `flat`, `Object.fromEntries`, `at`, `replaceAll`, `matchAll`, `allSettled` or `hasOwn`;
+  - none of `JSON.stringify`, `Uint8Array` values, `flat`, `Object.fromEntries`, `at`, `replaceAll`, `matchAll`, `allSettled`, `hasOwn`;
   - no CSS `min()`/`max()` in main.js;
   - probe new TV files for core-js injections.
 
 **CI and GitHub:**
-- **Visibility:** the repo is PRIVATE except during CI. Make it public before a push to an open PR, a rerun or a PR create, then wait ~30 s. Make it private right after, then wait ~20 s before the next git call.
+- **Visibility:** PRIVATE except during CI. Public before a push to an open PR, a rerun or a PR create, then wait ~30 s. Private right after, then wait ~20 s before the next git call.
 - **Known flakes:** `auto-next` ar-SA, telemetry 30 s, `epg-declared-300mb`, `search-throttled`, the `tv-data-engine-extras` setBusy race, text-fit's resumed-player Back, text-fit at XX:59, an artifact upload's ECONNRESET.
 
 **The shell on this PC:**
-- Run heavy work one at a time; use `--workers=2` for e2e. A Bash call is capped at 10 minutes.
+- Heavy work one at a time; `--workers=2` for e2e; a Bash call is capped at 10 minutes.
 - Before every pnpm or node tool: `export NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""`.
-- Docker paths need `MSYS_NO_PATHCONV=1`. Python needs `newline=""` and `python -X utf8`. No `jq` (use `gh --jq`). Wait with `read -t N < /dev/zero`.
+- Docker paths need `MSYS_NO_PATHCONV=1`. Python needs `newline=""` and `python -X utf8`. No `jq` (use `gh --jq`).
 
 ## Working rules
-- **Git:**
-  - never call EnterWorktree; use `git -C "<wt>"` and absolute paths;
-  - commits: scoped `git add`, check `git diff --cached --name-only`, then `git commit -F -` with the session's attribution lines; never a bare `git stash`.
+- **Git:** never call EnterWorktree; use `git -C "<wt>"` and absolute paths. Commits: scoped `git add`, check `git diff --cached --name-only`, then `git commit -F -` with the session's attribution lines; never a bare `git stash`.
 - **Publish-safe repo:** no secrets, TV binaries, certificates, addresses or personal data; env names only; made-up test secrets.
 - **Merges:** IPTV PRs merge on green CI without Omar (merge commit, branch kept), never on red. A persistent red from the CI environment is a needs-you.
 - **Production:** nothing before step 34. Each deploy, production migration, store submission, bucket setting and production data write needs Omar's one-word OK; a local dev migration is test-only.
 - **Omar's word:** CLAUDE.md edits need his direct word. TVs: none until the build-out steps are done (option C).
 
 ## Open decisions and gates
-- **Leg 229's calls (73b1; reversible until step 34; RELAY 73b's "Refined in leg 229" and 73b1's "Done"):**
-  - 73b split into 73b1 (typed code, Your TVs) and 73b2 (link by pairing);
-  - a typed code asks `seat` only, never the create (a mistyped code never makes a household);
-  - the code is kept only after a join's token;
-  - a code kept with no seat (a failed create's, a restore's, this TV removed) shows "Add this TV", and the code then shows after the parental PIN when one is set;
-  - Your TVs and the removal need no PIN (anyone at the TV can remove a TV; a removed TV keeps its code);
-  - the lock card's "I already have a licence" still opens the Licence page until 73b2.
-- **Earlier legs' calls** (73a's, 72a–72d's and before) stand as written in RELAY.
+- **Leg 230's calls (73b2a; reversible until step 34; RELAY 73b2's "Refined in leg 230"):**
+  - 73b2 split into 73b2a (the new TV and the phone) and 73b2b (a TV already in);
+  - the pairing screen stays in main; the link screen is licence.js's own;
+  - a link's five statuses (`joined`, `unknown_code`, `full`, `elsewhere`, `join_failed`);
+  - the page's join button now reads "I have a Lablo code" and opens the link screen; the lock card's "I already have a licence" opens the link screen too (Buy still opens the page until 74a);
+  - a failed join offers "Show a new code" (one status per payload), with "See the TVs" for a full code;
+  - the phone's "joined" result has no button; the failures keep "Fix and send again".
+- **For 73b2b:** how the TV already in reaches the phone's same-origin routes (new TV-CORS routes for link rows only is the likely answer).
+- **Earlier legs' calls** (73b1's, 73a's, 72a–72d's and before) stand as written in RELAY.
 - **For Omar (not blocking):**
   - **The never-online TV:** 1. leave it (today); 2. lock (`unchecked`) after `trialDays` with no config ever.
   - **Jerusalem in the city list:** 1. leave it out (today); 2. «القدس» under Palestine; 3. under Israel.
@@ -168,8 +158,8 @@ You are leg 230 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
   - **Should Your TVs ask the parental PIN?** 1. no (today: removal needs none); 2. yes, when a PIN is set.
 - **For 75a:** Paymentwall's required `email` against decision 7; `uid` "Alphanumeric".
 - **The store tickets** (`docs/store/payments-questions.md`): their answers can change steps 72–76.
-- **Bookkeeping left as found:** RELAY's parent lines 69c and 69e are unticked though their sub-steps are done; step 69 is open for 69g; step 73's parent and 73b's line stay open until 73b2 and 73c.
-- **main.js at 98% (491.6 KB):** move the pairing screen to a lazy file (10.7 KB) before more main-side code. The English catalog lives in main: each batch of strings costs main bytes.
+- **Bookkeeping left as found:** RELAY's parent lines 69c and 69e are unticked though their sub-steps are done; step 69 is open for 69g; steps 73, 73b and 73b2 stay open until 73b2b and 73c.
+- **main.js at 98% (492.0 KB):** the pairing screen (10.7 KB) is still the lever to move to a lazy file before more main-side code. The English catalog lives in main.
 - **Later fixes without a step:**
   - a reference check on the connection page (step 34);
   - AVPlay's `UNKNOWN_ERROR_EVENT_FROM_PLAYER` mapping;
@@ -182,20 +172,25 @@ You are leg 230 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
    - to Samsung's: "May we choose the DPI item ids (LABLO_PASS_1Y, LABLO_LIFETIME)?";
    - to the LG ticket: the Paymentwall `email` and `uid` questions.
    - **The Samsung Partner application was due 1 Dec.**
-2. **73b1, press these keys:** `pnpm exec playwright test e2e/licence-seats.spec.ts --headed --workers=1`. It shows Settings › Licence with no seat: "Type a Lablo code", a code no TVs use, then the right code in lower case. Then Your TVs (three, "This TV" marked), Remove another TV (Cancel first), Remove this TV, and "Add this TV". The full-code test shows "See the TVs".
-   - Screenshots: `artifacts/screenshots/licence-seats-*.png`.
-   - Native read (Arabic): the 29 `licence.*` strings added in `apps/tv/src/i18n/ar.ts` after `licence.codeDone` (`licence.add` … `licence.removeFailed`).
-3. **73a, press these keys:** `pnpm exec playwright test e2e/licence-household.spec.ts --headed --workers=1`.
-4. **72d:** `pnpm exec playwright test e2e/licence-time.spec.ts --headed --workers=1`.
-5. **72c:** `pnpm exec playwright test e2e/licence-lock.spec.ts --headed`.
-6. **Decisions:** the never-online TV (1 or 2); Jerusalem (1, 2 or 3); prayer alerts under the lock (1 or 2); the PIN for Your TVs (1 or 2).
-7. **Earlier legs' lists:** 72b's keys (the chip, the row, the page); 72a, 71d, 71c2 and 71c1's docs; 69h's keys; native reads of earlier Arabic strings; the LG notes (`docs/spikes/results.md`, leg 219).
-8. **On the real TVs after the build-out (option C):**
+2. **73b2a, press these keys:** `pnpm exec playwright test e2e/licence-link.spec.ts --headed --workers=1`. It shows:
+   - the lock card → "I already have a licence" → the link screen (a code and its QR);
+   - a phone's unknown code ("No TVs use this code", "Show a new code");
+   - then the household's code: the card goes, the TV licensed;
+   - from Settings › Licence, "I have a Lablo code" with a full code: "See the TVs", one removed, joined.
+   - Screenshots: `artifacts/screenshots/licence-link-*.png`. The phone page's: `phone-link-*.png` (`pnpm e2e:web` runs it).
+   - Native read (Arabic):
+     - the TV's five `licence.*` strings after `licence.removeFailed` (`licence.have` … `licence.linkType`);
+     - the phone page's `link.*`, `field.lablo*`, `progress.receivedLink` and `done.joined…done.join_failed` in `apps/web/src/phone/catalog.ts`.
+3. **73b1, press these keys:** `pnpm exec playwright test e2e/licence-seats.spec.ts --headed --workers=1` (it now passes the link screen on the way to "Type a Lablo code").
+4. **73a:** `e2e/licence-household.spec.ts`; **72d:** `e2e/licence-time.spec.ts`; **72c:** `e2e/licence-lock.spec.ts` (all `--headed`).
+5. **Decisions:** the never-online TV (1 or 2); Jerusalem (1, 2 or 3); prayer alerts under the lock (1 or 2); the PIN for Your TVs (1 or 2).
+6. **Earlier legs' lists:** 72b's keys (the chip, the row, the page); 72a, 71d, 71c2 and 71c1's docs; 69h's keys; native reads of earlier Arabic strings; the LG notes (`docs/spikes/results.md`, leg 219).
+7. **On the real TVs after the build-out (option C):**
    - the Samsung halves of 66g, 67e, 68g and 69g; 68d2–69h and the city picker on the Samsung;
    - the LG's 2 h soak; 69h on the LG; Audio Guidance (step 86);
-   - the licence worker, the chip, licence.js's pages and the lock card on both TVs;
+   - the licence worker, the chip, licence.js's pages, the lock card and the link screen (a real phone scanning the QR) on both TVs;
    - a typed Lablo code's scrypt time on each TV.
-9. **The store pack and beta kit:** `docs/store/README.md`, `docs/store/beta.md`. **Release:** `pnpm release:check --no-build`.
+8. **The store pack and beta kit:** `docs/store/README.md`, `docs/store/beta.md`. **Release:** `pnpm release:check --no-build`.
 
 ## Carry-forward reminders for Omar (repeat in each handover until he confirms)
 - **Secrets: rotate the lionz IPTV provider password** (pasted 2026-11-25; never in the repo).
@@ -227,3 +222,4 @@ You are leg 230 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
   - **Candidate 82 (leg 227):** a test that pins time must move every clock the code under test reads (main and its workers), and show the move reached each one.
   - **Candidate 83 (leg 228):** before a mutation run, check each mutant changes something a named test can observe; rewrite or drop the ones that don't.
   - **Candidate 84 (leg 229):** a status line or button that depends on a past action must also be checked against the view after a later change (this TV removed, a failed create's kept code): drive the e2e through the follow-on state, not only the happy path.
+  - **Candidate 85 (leg 230):** when the relay's context check stops a leg mid-step, commit what passes, write the step's remaining gates (mutation, CI, merge) into RELAY and the handover, and leave the step unticked.
