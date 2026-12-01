@@ -8,7 +8,8 @@
  * content. A client never sends text.
  *
  * Its own entry point (`@lablo/protocol/relay`), so the TV's companion worker (step 77c) can take
- * the constants without the other schemas.
+ * the constants without the other schemas. The bodies inside the sealed frames (step 77b2) are
+ * `@lablo/protocol/relay-frames`'.
  */
 import * as z from 'zod/mini';
 import { bytes16, epochMs, MAC_BYTES } from './wire';
@@ -26,6 +27,22 @@ export const RELAY_ROOM_IDLE_MS = 600000;
 export const RELAY_FRAME_MIN_BYTES = 24 + MAC_BYTES;
 /** The longest frame the relay forwards. */
 export const RELAY_FRAME_MAX_BYTES = 65536;
+
+/** A token bucket: `capacity` at once, refilled at `perSecond`. */
+export interface RelayRate {
+  readonly capacity: number;
+  readonly perSecond: number;
+}
+
+/**
+ * Each socket's buckets (step 77a): over either, the relay closes the socket (`tooFast`). The
+ * TV's and the phone's clients pace their sends under them (steps 77c and 77d); step 77b2's page
+ * sizes keep a lineup's pages inside the bursts.
+ */
+/** Frames: a burst of 100 (a lineup page's replies), then 20 a second. */
+export const RELAY_SOCKET_FRAMES: RelayRate = { capacity: 100, perSecond: 20 };
+/** Bytes: a burst of 1 MiB (16 frames at the 64 KiB limit), then 256 KiB a second. */
+export const RELAY_SOCKET_BYTES: RelayRate = { capacity: 1048576, perSecond: 262144 };
 
 /**
  * Why the relay closed a socket. A browser can't read a refused upgrade's status, so the relay

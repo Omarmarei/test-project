@@ -43,7 +43,9 @@ export type SampleSchema =
   | 'licenceTokenResponse'
   | 'licenceTokenDoc'
   | 'relayOpenResponse'
-  | 'relayNotice';
+  | 'relayNotice'
+  | 'relayPhoneBody'
+  | 'relayTvBody';
 
 export interface ProtocolSample {
   readonly name: string;
@@ -147,6 +149,14 @@ const PANEL = 'https://panel.example/get.php?username=u&password=p';
 const token = { v: 1, tvIdHash: KEY, seats: 0, serverNow: T0, expiresAt: T0 + 7 * DAY };
 const trialToken = { ...token, state: 'trial', trialEnds: T0 + 42 * DAY };
 const withKill = (changes: Record<string, unknown>): Record<string, unknown> => config({ kill: [{ ...killRule, ...changes }] });
+
+/** The relay's bodies (step 77b2): content keys as core makes them, a group, a phone's edit. */
+const XKEY = 'x:src1:live:12345';
+const MKEY = 'm:src1:k3j9a2:0';
+const GROUP = { src: 'src1', name: 'News' };
+const phoneEdit = (kind: string, change: Record<string, unknown>): Record<string, unknown> => ({ k: 'edit', n: 7, edit: { kind, change } });
+const item = { t: 'item', key: XKEY, kind: 'live', name: AR, num: 12 };
+const lineupPage = (row: Record<string, unknown>): Record<string, unknown> => ({ k: 'lineup', re: 6, total: 40, from: 0, rows: [row] });
 
 export const SAMPLES: readonly ProtocolSample[] = [
   // The config doc (architecture.md §3.3 C).
@@ -541,4 +551,86 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'relay.notice-kind-unknown', schema: 'relayNotice', input: { t: 'frame', peer: true, exp: T1 }, issues: ['invalid_value@t'] },
   { name: 'relay.notice-peer-text', schema: 'relayNotice', input: { t: 'state', peer: 'yes', exp: T1 }, issues: ['invalid_type@peer'] },
   { name: 'relay.notice-exp-fraction', schema: 'relayNotice', input: { t: 'state', peer: false, exp: T1 + 0.5 }, issues: ['invalid_type@exp'] },
+  // The phone's bodies inside sealed frames (step 77b2): each kind, and a refusal per field.
+  { name: 'relay.phone-hello', schema: 'relayPhoneBody', input: { k: 'hello', n: 1, v: 1, lang: 'ar', np: KEY }, issues: [] },
+  { name: 'relay.phone-hello-fields-dropped', schema: 'relayPhoneBody', input: { k: 'hello', n: 1, v: 1, lang: 'en', np: KEY, name: 'My phone' }, issues: [], output: { k: 'hello', n: 1, v: 1, lang: 'en', np: KEY } },
+  { name: 'relay.phone-hello-np-16-bytes', schema: 'relayPhoneBody', input: { k: 'hello', n: 1, v: 1, lang: 'ar', np: ID }, issues: ['invalid_format@np'] },
+  { name: 'relay.phone-hello-lang-upper', schema: 'relayPhoneBody', input: { k: 'hello', n: 1, v: 1, lang: 'AR', np: KEY }, issues: ['invalid_format@lang'] },
+  { name: 'relay.phone-hello-lang-three', schema: 'relayPhoneBody', input: { k: 'hello', n: 1, v: 1, lang: 'ara', np: KEY }, issues: ['invalid_format@lang'] },
+  { name: 'relay.phone-hello-no-np', schema: 'relayPhoneBody', input: { k: 'hello', n: 1, v: 1, lang: 'ar' }, issues: ['invalid_type@np'] },
+  { name: 'relay.phone-hello-v-0', schema: 'relayPhoneBody', input: { k: 'hello', n: 1, v: 0, lang: 'ar', np: KEY }, issues: ['too_small@v'] },
+  { name: 'relay.phone-key', schema: 'relayPhoneBody', input: { k: 'key', n: 2, key: 'DIGIT_7' }, issues: [] },
+  { name: 'relay.phone-key-unknown', schema: 'relayPhoneBody', input: { k: 'key', n: 2, key: 'POWER' }, issues: ['invalid_value@key'] },
+  { name: 'relay.phone-n-0', schema: 'relayPhoneBody', input: { k: 'key', n: 0, key: 'OK' }, issues: ['too_small@n'] },
+  { name: 'relay.phone-n-over-32-bits', schema: 'relayPhoneBody', input: { k: 'key', n: 4294967296, key: 'OK' }, issues: ['too_big@n'] },
+  { name: 'relay.phone-n-fraction', schema: 'relayPhoneBody', input: { k: 'key', n: 1.5, key: 'OK' }, issues: ['invalid_type@n'] },
+  { name: 'relay.phone-n-missing', schema: 'relayPhoneBody', input: { k: 'play', key: XKEY }, issues: ['invalid_type@n'] },
+  { name: 'relay.phone-text', schema: 'relayPhoneBody', input: { k: 'text', n: 3, text: AR, done: false }, issues: [] },
+  { name: 'relay.phone-text-empty', schema: 'relayPhoneBody', input: { k: 'text', n: 3, text: '', done: true }, issues: [] },
+  { name: 'relay.phone-text-too-long', schema: 'relayPhoneBody', input: { k: 'text', n: 3, text: 'u'.repeat(2049), done: false }, issues: ['too_big@text'] },
+  { name: 'relay.phone-text-no-done', schema: 'relayPhoneBody', input: { k: 'text', n: 3, text: 'a' }, issues: ['invalid_type@done'] },
+  { name: 'relay.phone-search', schema: 'relayPhoneBody', input: { k: 'search', n: 4, query: 'news', kinds: ['live', 'movie'], from: 0 }, issues: [] },
+  { name: 'relay.phone-search-any-kind', schema: 'relayPhoneBody', input: { k: 'search', n: 4, query: AR, from: 200 }, issues: [] },
+  { name: 'relay.phone-search-blank', schema: 'relayPhoneBody', input: { k: 'search', n: 4, query: '   ', from: 0 }, issues: ['invalid_format@query'] },
+  { name: 'relay.phone-search-too-long', schema: 'relayPhoneBody', input: { k: 'search', n: 4, query: 'q'.repeat(101), from: 0 }, issues: ['too_big@query'] },
+  { name: 'relay.phone-search-kinds-empty', schema: 'relayPhoneBody', input: { k: 'search', n: 4, query: 'news', kinds: [], from: 0 }, issues: ['too_small@kinds'] },
+  { name: 'relay.phone-search-kinds-four', schema: 'relayPhoneBody', input: { k: 'search', n: 4, query: 'news', kinds: ['live', 'movie', 'series', 'live'], from: 0 }, issues: ['too_big@kinds'] },
+  { name: 'relay.phone-search-kind-unknown', schema: 'relayPhoneBody', input: { k: 'search', n: 4, query: 'news', kinds: ['radio'], from: 0 }, issues: ['invalid_value@kinds.0'] },
+  { name: 'relay.phone-search-from-negative', schema: 'relayPhoneBody', input: { k: 'search', n: 4, query: 'news', from: -1 }, issues: ['too_small@from'] },
+  { name: 'relay.phone-play', schema: 'relayPhoneBody', input: { k: 'play', n: 5, key: MKEY }, issues: [] },
+  { name: 'relay.phone-play-key-unknown-kind', schema: 'relayPhoneBody', input: { k: 'play', n: 5, key: 'x:src1:radio:1' }, issues: ['invalid_format@key'] },
+  { name: 'relay.phone-lineup-sources', schema: 'relayPhoneBody', input: { k: 'lineup', n: 6, of: { t: 'sources' }, from: 0 }, issues: [] },
+  { name: 'relay.phone-lineup-groups', schema: 'relayPhoneBody', input: { k: 'lineup', n: 6, of: { t: 'groups', src: 'src1' }, from: 0 }, issues: [] },
+  { name: 'relay.phone-lineup-groups-no-src', schema: 'relayPhoneBody', input: { k: 'lineup', n: 6, of: { t: 'groups' }, from: 0 }, issues: ['invalid_type@of.src'] },
+  { name: 'relay.phone-lineup-group-no-name', schema: 'relayPhoneBody', input: { k: 'lineup', n: 6, of: { t: 'group', src: 'src1', name: '' }, from: 400 }, issues: [] },
+  { name: 'relay.phone-lineup-list', schema: 'relayPhoneBody', input: { k: 'lineup', n: 6, of: { t: 'list', id: 'fav' }, from: 0 }, issues: [] },
+  { name: 'relay.phone-lineup-scope-unknown', schema: 'relayPhoneBody', input: { k: 'lineup', n: 6, of: { t: 'channels' }, from: 0 }, issues: ['invalid_union@of.t'] },
+  { name: 'relay.phone-lineup-src-space', schema: 'relayPhoneBody', input: { k: 'lineup', n: 6, of: { t: 'groups', src: 'a b' }, from: 0 }, issues: ['invalid_format@of.src'] },
+  { name: 'relay.phone-lineup-group-name-long', schema: 'relayPhoneBody', input: { k: 'lineup', n: 6, of: { t: 'group', src: 'src1', name: 'g'.repeat(257) }, from: 0 }, issues: ['too_big@of.name'] },
+  { name: 'relay.phone-lineup-list-id-long', schema: 'relayPhoneBody', input: { k: 'lineup', n: 6, of: { t: 'list', id: 'l'.repeat(33) }, from: 0 }, issues: ['too_big@of.id'] },
+  { name: 'relay.phone-lineup-list-id-empty', schema: 'relayPhoneBody', input: { k: 'lineup', n: 6, of: { t: 'list', id: '' }, from: 0 }, issues: ['too_small@of.id'] },
+  { name: 'relay.phone-edit-favourite-add', schema: 'relayPhoneBody', input: phoneEdit('favourite', { op: 'add', list: 'fav', key: XKEY }), issues: [] },
+  { name: 'relay.phone-edit-new-list', schema: 'relayPhoneBody', input: phoneEdit('favourite', { op: 'newList', id: 'l2', name: null }), issues: [] },
+  { name: 'relay.phone-edit-list-name-long', schema: 'relayPhoneBody', input: phoneEdit('favourite', { op: 'rename', list: 'fav', name: 'n'.repeat(41) }), issues: ['too_big@edit.change.name'] },
+  { name: 'relay.phone-edit-move-negative', schema: 'relayPhoneBody', input: phoneEdit('favourite', { op: 'move', list: 'fav', key: XKEY, to: -1 }), issues: ['too_small@edit.change.to'] },
+  { name: 'relay.phone-edit-group-move', schema: 'relayPhoneBody', input: phoneEdit('group', { op: 'move', group: GROUP, to: 3 }), issues: [] },
+  { name: 'relay.phone-edit-group-order', schema: 'relayPhoneBody', input: phoneEdit('group', { op: 'order', groups: [GROUP] }), issues: ['invalid_union@edit.change.op'] },
+  { name: 'relay.phone-edit-channel-number-none', schema: 'relayPhoneBody', input: phoneEdit('channel', { op: 'number', key: XKEY, number: null }), issues: [] },
+  { name: 'relay.phone-edit-channel-number-over', schema: 'relayPhoneBody', input: phoneEdit('channel', { op: 'number', key: XKEY, number: 10000 }), issues: ['too_big@edit.change.number'] },
+  { name: 'relay.phone-edit-channel-number-0', schema: 'relayPhoneBody', input: phoneEdit('channel', { op: 'number', key: XKEY, number: 0 }), issues: ['too_small@edit.change.number'] },
+  { name: 'relay.phone-edit-channel-name-long', schema: 'relayPhoneBody', input: phoneEdit('channel', { op: 'rename', key: XKEY, name: 'c'.repeat(61) }), issues: ['too_big@edit.change.name'] },
+  { name: 'relay.phone-edit-channel-name-none', schema: 'relayPhoneBody', input: phoneEdit('channel', { op: 'rename', key: XKEY, name: null }), issues: [] },
+  { name: 'relay.phone-edit-channel-lock', schema: 'relayPhoneBody', input: phoneEdit('channel', { op: 'lock', key: XKEY }), issues: ['invalid_union@edit.change.op'] },
+  { name: 'relay.phone-edit-kind-unknown', schema: 'relayPhoneBody', input: phoneEdit('parental', { op: 'pin', pin: '1234' }), issues: ['invalid_union@edit.kind'] },
+  { name: 'relay.phone-bye', schema: 'relayPhoneBody', input: { k: 'bye' }, issues: [] },
+  { name: 'relay.phone-kind-of-the-tv', schema: 'relayPhoneBody', input: { k: 'ack', re: 1 }, issues: ['invalid_union@k'] },
+  // The TV's bodies (step 77b2).
+  { name: 'relay.tv-hello', schema: 'relayTvBody', input: { k: 'hello', v: 1, lang: 'en' }, issues: [] },
+  { name: 'relay.tv-hello-no-lang', schema: 'relayTvBody', input: { k: 'hello', v: 1 }, issues: ['invalid_type@lang'] },
+  { name: 'relay.tv-ack', schema: 'relayTvBody', input: { k: 'ack', re: 1 }, issues: [] },
+  { name: 'relay.tv-ack-locked', schema: 'relayTvBody', input: { k: 'ack', re: 4294967295, why: 'locked' }, issues: [] },
+  { name: 'relay.tv-ack-why-unknown', schema: 'relayTvBody', input: { k: 'ack', re: 2, why: 'nope' }, issues: ['invalid_value@why'] },
+  { name: 'relay.tv-ack-re-0', schema: 'relayTvBody', input: { k: 'ack', re: 0 }, issues: ['too_small@re'] },
+  { name: 'relay.tv-results', schema: 'relayTvBody', input: { k: 'results', re: 4, total: 1, from: 0, rows: [{ ...item, fav: true, edited: true }] }, issues: [] },
+  { name: 'relay.tv-results-source-row', schema: 'relayTvBody', input: { k: 'results', re: 4, total: 1, from: 0, rows: [{ ...item, t: 'source' }] }, issues: ['invalid_value@rows.0.t'] },
+  { name: 'relay.tv-lineup-source', schema: 'relayTvBody', input: lineupPage({ t: 'source', src: 'src1', name: 'Home' }), issues: [] },
+  { name: 'relay.tv-lineup-group', schema: 'relayTvBody', input: lineupPage({ t: 'group', src: 'src1', name: AR, count: 40, hidden: true, locked: true }), issues: [] },
+  { name: 'relay.tv-lineup-list', schema: 'relayTvBody', input: lineupPage({ t: 'list', id: 'fav', name: null, count: 0 }), issues: [] },
+  { name: 'relay.tv-lineup-item', schema: 'relayTvBody', input: lineupPage({ ...item, hidden: true, locked: true }), issues: [] },
+  { name: 'relay.tv-lineup-row-unknown', schema: 'relayTvBody', input: lineupPage({ t: 'channel', key: XKEY }), issues: ['invalid_union@rows.0.t'] },
+  { name: 'relay.tv-lineup-flag-false', schema: 'relayTvBody', input: lineupPage({ ...item, hidden: false }), issues: ['invalid_value@rows.0.hidden'] },
+  { name: 'relay.tv-lineup-count-negative', schema: 'relayTvBody', input: lineupPage({ t: 'group', src: 'src1', name: 'News', count: -1 }), issues: ['too_small@rows.0.count'] },
+  { name: 'relay.tv-lineup-group-no-count', schema: 'relayTvBody', input: lineupPage({ t: 'group', src: 'src1', name: 'News' }), issues: ['invalid_type@rows.0.count'] },
+  { name: 'relay.tv-lineup-item-num-0', schema: 'relayTvBody', input: lineupPage({ ...item, num: 0 }), issues: ['too_small@rows.0.num'] },
+  { name: 'relay.tv-lineup-item-kind-unknown', schema: 'relayTvBody', input: lineupPage({ ...item, kind: 'radio' }), issues: ['invalid_value@rows.0.kind'] },
+  { name: 'relay.tv-lineup-list-name-blank', schema: 'relayTvBody', input: lineupPage({ t: 'list', id: 'fav', name: '  ', count: 1 }), issues: ['invalid_format@rows.0.name'] },
+  { name: 'relay.tv-lineup-total-negative', schema: 'relayTvBody', input: { k: 'lineup', re: 6, total: -1, from: 0, rows: [] }, issues: ['too_small@total'] },
+  { name: 'relay.tv-field', schema: 'relayTvBody', input: { k: 'field', input: 'url', value: 'http://a.example/get.php', max: 2048 }, issues: [] },
+  { name: 'relay.tv-field-none', schema: 'relayTvBody', input: { k: 'field', input: 'none', value: '', max: 0 }, issues: [] },
+  { name: 'relay.tv-field-input-unknown', schema: 'relayTvBody', input: { k: 'field', input: 'email', value: '', max: 40 }, issues: ['invalid_value@input'] },
+  { name: 'relay.tv-field-max-over', schema: 'relayTvBody', input: { k: 'field', input: 'text', value: '', max: 2049 }, issues: ['too_big@max'] },
+  { name: 'relay.tv-field-value-too-long', schema: 'relayTvBody', input: { k: 'field', input: 'text', value: 'v'.repeat(2049), max: 2048 }, issues: ['too_big@value'] },
+  { name: 'relay.tv-bye', schema: 'relayTvBody', input: { k: 'bye' }, issues: [] },
+  { name: 'relay.tv-kind-of-the-phone', schema: 'relayTvBody', input: { k: 'key', n: 1, key: 'OK' }, issues: ['invalid_union@k'] },
+  { name: 'relay.tv-not-an-object', schema: 'relayTvBody', input: 'bye', issues: ['invalid_type@'] },
 ];

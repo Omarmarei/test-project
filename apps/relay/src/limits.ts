@@ -4,15 +4,15 @@
  * sockets were quiet for seconds, long enough to refill each bucket (capacity / rate ≤ 10 s).
  */
 
-export interface Rate {
-  readonly capacity: number;
-  readonly perSecond: number;
-}
+import type { RelayRate } from '@lablo/protocol/relay';
+import { RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
 
-/** Frames: a burst of 100 (a lineup page's replies), then 20 a second. */
-export const SOCKET_FRAMES: Rate = { capacity: 100, perSecond: 20 };
+export type Rate = RelayRate;
+
+/** Frames: a burst of 100 (a lineup page's replies), then 20 a second (protocol's, step 77b2: the clients pace under them). */
+export const SOCKET_FRAMES: Rate = RELAY_SOCKET_FRAMES;
 /** Bytes: a burst of 1 MiB (16 frames at the 64 KiB limit), then 256 KiB a second. */
-export const SOCKET_BYTES: Rate = { capacity: 1048576, perSecond: 262144 };
+export const SOCKET_BYTES: Rate = RELAY_SOCKET_BYTES;
 
 export interface Bucket {
   level: number;
