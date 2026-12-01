@@ -52,14 +52,19 @@
  * - **A voucher** (step 74a2): a run with `voucher` redeems it (`POST <base>/v1/licence/redeem`:
  *   the check's four fields and the code), in place of the check; no household needed. 404 is
  *   `unknown` (no such voucher), 409 `used`.
+ * - **Samsung's lists' CheckValues** (step 76a1): `samsungList()` asks the server for what
+ *   Samsung Checkout's product list (the TV's two fields and its country) or the kept household's
+ *   purchase list (with the household's id and auth, and the page) needs: the app id, the zone and
+ *   the `CheckValue`, which only the server can key. No TV key kept, or no household for the
+ *   purchase list: `refused`, nothing sent. 404 is `unknown` (no such household).
  *
- * Answers and failures never hold a URL, an id or a secret: the app may log them. The one
- * exception is `householdId()`, which main hands only to the store.
+ * Answers and failures never hold a URL, an id or a secret: the app may log them. The
+ * exceptions are `householdId()` and `samsungList()`'s key, which main hands only to the store.
  */
 import { deriveBackupMaster, deriveHouseholdKey, fromBase64Url, householdKeys, licenceKeys, newHouseholdCode, openSeatLabel, randomBytes, sealHouseholdLink, sealSeatLabel, toBase64Url, utf8, verifyLicenceToken } from '@lablo/crypto';
 import type { LicenceKeys } from '@lablo/crypto';
-import type { LicencePlatform, LicenceProduct, LicenceTokenDoc, PurchaseStore } from '@lablo/protocol/licence';
-import { LICENCE_PLATFORMS, LICENCE_PRODUCTS, PURCHASE_STORES, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, seatListResponseSchema, storeRef, voucherCode } from '@lablo/protocol/licence';
+import type { LicencePlatform, LicenceProduct, LicenceTokenDoc, PurchaseStore, SamsungZone } from '@lablo/protocol/licence';
+import { LICENCE_PLATFORMS, LICENCE_PRODUCTS, PURCHASE_STORES, SAMSUNG_LIST_PAGES_MAX, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, samsungListResponseSchema, seatListResponseSchema, storeRef, voucherCode } from '@lablo/protocol/licence';
 import type { PairStatus } from '@lablo/protocol/pairing';
 import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema } from '@lablo/protocol/pairing';
 import { versionParts } from '@lablo/protocol/rules';
@@ -168,6 +173,23 @@ export interface LicenceSeat {
 
 /** The household's TVs, or why not (`refused` too when no TV key or household is kept: nothing sent). */
 export type LicenceSeatsResult = { ok: true; seats: LicenceSeat[] } | { ok: false; failure: LicenceFailure };
+
+/**
+ * What Samsung's list needs (step 76a1): the product list's for the TV's country, or the kept
+ * household's purchase list's for one page (1 to `SAMSUNG_LIST_PAGES_MAX`).
+ */
+export interface LicenceSamsungRequest {
+  /** The API's origin, `http(s)://host[:port]`, no path. */
+  base: string;
+  list: 'products' | 'purchases';
+  /** The TV's own country (Samsung's `CONFIG_KEY_SERVICE_COUNTRY`): ISO 3166-1 alpha-2, upper case. */
+  country: string;
+  /** The purchase list's page. */
+  page?: number;
+}
+
+/** The app id and zone the server's Samsung calls use, and the list's `CheckValue`; or why not. */
+export type LicenceSamsungResult = { ok: true; appId: string; zone: SamsungZone; checkValue: string } | { ok: false; failure: LicenceFailure };
 
 /** A link's request (step 73b2b1): the code a new TV shows on its link screen. */
 export interface LicenceLinkRequest {
@@ -295,6 +317,14 @@ function checkSeatsRequest(request: LicenceSeatsRequest, seat: string | null): v
   if (ORIGIN.exec(request.base) === null) throw new TypeError("A seat list's base is the API's http(s) origin");
   if (request.code !== undefined && request.code !== null && !isHouseholdCode(request.code)) throw new TypeError("A seat list's code is a Lablo code as a TV makes it");
   if (seat !== null && (typeof seat !== 'string' || SEAT_ID.exec(seat) === null)) throw new TypeError('A seat is 16 bytes, base64url');
+}
+
+function checkSamsungRequest(request: LicenceSamsungRequest): void {
+  if (ORIGIN.exec(request.base) === null) throw new TypeError("A Samsung list's base is the API's http(s) origin");
+  if (request.list !== 'products' && request.list !== 'purchases') throw new TypeError("A Samsung list is Samsung's products or the household's purchases");
+  if (COUNTRY.exec(request.country) === null) throw new TypeError("A Samsung list's country is the TV's: two letters, upper case");
+  const page = request.page;
+  if (request.list === 'purchases' && (typeof page !== 'number' || page % 1 !== 0 || page < 1 || page > SAMSUNG_LIST_PAGES_MAX)) throw new TypeError(`A purchase list's page is 1 to ${SAMSUNG_LIST_PAGES_MAX}`);
 }
 
 function checkLinkRequest(request: LicenceLinkRequest): void {
@@ -537,6 +567,35 @@ export class LicenceService {
     return key;
   }
 
+  /** What Samsung's product list or the household's purchase list needs (step 76a1); see the module's comment. */
+  async samsungList(request: LicenceSamsungRequest): Promise<LicenceSamsungResult> {
+    checkSamsungRequest(request);
+    const db = await this.options.openDb();
+    let body: string;
+    try {
+      const master = readLicenceMaster(await kvValue(db, LICENCE_MASTER_KEY));
+      // The server knows no TV whose key isn't kept.
+      if (master === null) return { ok: false, failure: 'refused' };
+      const keys = licenceKeys(master);
+      body = '{"tvId":"' + keys.tvId + '","secret":"' + keys.secret + '"';
+      if (request.list === 'purchases') {
+        const named = await this.named(db, null);
+        if (named === null) return { ok: false, failure: 'refused' };
+        const household = householdKeys(named);
+        body += ',"householdId":"' + household.householdId + '","auth":"' + household.auth + '"';
+      }
+      // (Each checked: two letters, a list's name, a whole number.)
+      body += ',"country":"' + request.country + '","list":"' + request.list + '"' + (request.list === 'purchases' ? ',"page":' + request.page : '') + '}';
+    } finally {
+      db.close();
+    }
+    const answer = await this.post(request.base + '/v1/licence/samsung', body);
+    if (answer.failure !== null) return { ok: false, failure: answer.status === 404 ? 'unknown' : answer.failure };
+    const keyed = samsungListResponseSchema.safeParse(parseJson(answer.text));
+    if (!keyed.success) return { ok: false, failure: 'status' };
+    return { ok: true, appId: keyed.data.appId, zone: keyed.data.zone, checkValue: keyed.data.checkValue };
+  }
+
   /** Sends the kept code to a new TV's link session (step 73b2b1); see the module's comment. */
   async link(request: LicenceLinkRequest): Promise<LicenceLinkResult> {
     checkLinkRequest(request);
@@ -718,7 +777,8 @@ async function kvValue(db: IDBDatabase, key: string): Promise<unknown> {
 /**
  * The licence worker's RPC methods (licence.worker.ts): `run` (a check, a create, a join, a
  * purchase or a voucher), with the cached state as the `cached` event first; `code` (step 73a);
- * `seats` and `remove` (step 73b1); `link` and `linkProgress` (step 73b2b1); `householdId` (step 74a2).
+ * `seats` and `remove` (step 73b1); `link` and `linkProgress` (step 73b2b1); `householdId` (step 74a2);
+ * `samsungList` (step 76a1).
  */
 export function licenceHandlers(options: LicenceServiceOptions) {
   const service = new LicenceService(options);
@@ -730,5 +790,6 @@ export function licenceHandlers(options: LicenceServiceOptions) {
     remove: (request: LicenceRemoveRequest): Promise<LicenceSeatsResult> => service.remove(request),
     link: (request: LicenceLinkRequest): Promise<LicenceLinkResult> => service.link(request),
     linkProgress: (request: LicenceLinkRequest): Promise<LicenceLinkProgress> => service.linkProgress(request),
+    samsungList: (request: LicenceSamsungRequest): Promise<LicenceSamsungResult> => service.samsungList(request),
   };
 }

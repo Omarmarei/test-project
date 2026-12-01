@@ -287,7 +287,7 @@ they answer 503).
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | the runtime | `https://<name>.upstash.io`, no path. |
 | `LABLO_RATE_SECRET` | the runtime | At least 32 characters. |
 | `LABLO_LICENCE_KEY` | the runtime (the licence routes) | The seed file's line. Without it, or with the dev key, the licence routes answer 503; the other routes go on. |
-| `SAMSUNG_DPI_KEY`, `SAMSUNG_APP_ID`, `SAMSUNG_DPI_ZONE` | the runtime (a Samsung purchase) | All three or none. Unset or malformed: a Samsung purchase answers 503 and the log names the variables; every other route goes on. `SAMSUNG_DPI_ZONE` is `PRD` or `DEV`; `DEV` is refused where `VERCEL_ENV` is `production`. |
+| `SAMSUNG_DPI_KEY`, `SAMSUNG_APP_ID`, `SAMSUNG_DPI_ZONE` | the runtime (a Samsung purchase; Samsung's lists' CheckValues, step 76a1) | All three or none. Unset or malformed: a Samsung purchase and `/v1/licence/samsung` answer 503 and the log names the variables; every other route goes on. The app id and zone also go to the TV (step 76a1), so it buys where the server verifies. `SAMSUNG_DPI_ZONE` is `PRD` or `DEV`; `DEV` is refused where `VERCEL_ENV` is `production`. |
 | `PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY` | the runtime (Paymentwall's pingback; the widget from step 75a) | Both or none. Unset or malformed: the pingback answers 503 (Paymentwall resends it every 30 minutes) and the log names the variables; every other route goes on. |
 
 `VERCEL` is Vercel's own. With it set, `createServices` refuses a missing name (the routes answer
@@ -767,7 +767,7 @@ store. Step 71a makes the tables; the routes come in step 71b, so nothing writes
   table's columns pinned, each constraint refused by Postgres by name); `pnpm test` runs
   `web-db.test.ts` (the column guards).
 
-## The licence routes (steps 71b1, 71b2, 71c1 and 71c2)
+## The licence routes (steps 71b1, 71b2, 71c1, 71c2 and 76a1)
 
 How a TV learns its state, redeems a voucher and joins its household
 ([ADR-016](../adr/ADR-016-licence-trial-token-household.md) §A, §B, §D and §F). The work is in
@@ -891,6 +891,29 @@ wrapper.
   - **By hand** (after `pnpm web:dev`, with a household made as above): the same body with
     `"country":"US","store":"fake","product":"pass","receipt":"fake-1"` answers a token whose doc
     says `"state":"licensed"`.
+- **Samsung's lists' CheckValues (step 76a1;** ADR-016 §G's "Built in step 76a1"):
+
+  | Call | Body | Answers |
+  |---|---|---|
+  | `POST /v1/licence/samsung` | `{tvId, secret, country, list: "products"}`, or `{tvId, secret, householdId, auth, country, list: "purchases", page}` | `{appId, zone, checkValue}` |
+
+  - **Why:** the TV reads Samsung Checkout's product list and its household's purchase list itself
+    (`webapis.billing`, step 76a2), and each needs a `CheckValue` keyed with the DPI key, which
+    never ships in the app. The server makes it from `SAMSUNG_DPI_KEY` and calls nobody: the
+    product list's over `AppID + CountryCode`, the purchase list's over `AppID + CustomID +
+    CountryCode + "2" + PageNumber` (the household id as `CustomID`, as the purchase's own list).
+    `appId` and `zone` are `SAMSUNG_APP_ID` and `SAMSUNG_DPI_ZONE`.
+  - **Who gets which:** the product list's to any TV the server knows (it checked once); the
+    purchase list's to a TV the server knows that proves the household, one page (1 to 20) per
+    ask. Nothing is written or registered.
+  - **Its refusals:** 400 a body the protocol refuses; 413; 401 a TV the server doesn't know,
+    another secret or another `auth`; 404 an unknown household; 429 past 60 asks in 10 minutes
+    from one address (its own limit, `licence-store`); 503 while Samsung's env is unset or
+    malformed (before the database).
+  - **Tests:** `apps/web/test/licence-samsung.web.test.ts` (against Postgres, Samsung played by a
+    fake; through the route file with the real client: the values Python's hmac gives, no call
+    out, neither the key nor a secret in the answers or the log), `samsung-dpi.test.ts`'s "the
+    lists the TV reads itself".
 - **Paymentwall's pingback (step 71c2;** ADR-016 §F's and §G's "Built in step 71c2"):
 
   | Call | From | Answers |

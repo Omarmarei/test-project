@@ -227,6 +227,8 @@ export type {
   LicenceRemoveRequest,
   LicenceResult,
   LicenceRunRequest,
+  LicenceSamsungRequest,
+  LicenceSamsungResult,
   LicenceSeat,
   LicenceSeatsRequest,
   LicenceSeatsResult,

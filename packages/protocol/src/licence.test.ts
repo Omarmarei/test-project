@@ -29,6 +29,7 @@ const REQUESTS: readonly SampleSchema[] = [
   'seatListRequest',
   'seatRemoveRequest',
   'purchaseRequest',
+  'samsungListRequest',
   'paymentStartRequest',
 ];
 

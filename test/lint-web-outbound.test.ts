@@ -244,6 +244,7 @@ describe('Samsung Checkout’s DPI client (RELAY step 71c1, ADR-016 §G)', () =>
     'apps/web/src/server/samsung-dpi.ts',
     'apps/web/src/server/licence.ts',
     'apps/web/src/app/v1/licence/purchase/route.ts',
+    'apps/web/src/app/v1/licence/samsung/route.ts',
   ])('refuses fetch in every other file, the stores’ folder included: %s', async (file) => {
     expect(await rejected(file, "export const a = () => fetch('https://checkoutapi.samsungcheckout.com/openapi/invoice/list');\n")).toBe('no-restricted-globals');
   });

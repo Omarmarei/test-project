@@ -148,6 +148,37 @@ export const purchaseRequestSchema = z.object({
 });
 export type PurchaseRequest = z.infer<typeof purchaseRequestSchema>;
 
+/** Pages of Samsung's purchase list read at most (100 invoices each): the TV's and the server's limit (steps 71c1, 76a1). */
+export const SAMSUNG_LIST_PAGES_MAX = 20;
+/** Samsung Checkout's two zones: `DEV` (staging) and `PRD` (Samsung's `TVServerType`). */
+export const SAMSUNG_ZONES = ['DEV', 'PRD'] as const;
+export type SamsungZone = (typeof SAMSUNG_ZONES)[number];
+
+/**
+ * `POST /v1/licence/samsung` (step 76a1): what the TV needs to read one of Samsung Checkout's
+ * lists itself, whose `CheckValue` only the server can make (it is keyed with the DPI key, which
+ * never ships in the app). The product list's (`AppID + CountryCode`) for any TV the server knows;
+ * the purchase list's (`AppID + CustomID + CountryCode + "2" + PageNumber`, the household's id as
+ * the `CustomID`) for a TV that proves the household. `country` is the TV's own, as for a purchase.
+ */
+export const samsungListRequestSchema = z.discriminatedUnion('list', [
+  z.object({ ...tvFields, country, list: z.literal('products') }),
+  z.object({ ...tvFields, ...householdFields, country, list: z.literal('purchases'), page: z.int().check(z.gte(1), z.lte(SAMSUNG_LIST_PAGES_MAX)) }),
+]);
+export type SamsungListRequest = z.infer<typeof samsungListRequestSchema>;
+
+/**
+ * The answer: the app id and the zone the server's own Samsung calls use (its `SAMSUNG_APP_ID` and
+ * `SAMSUNG_DPI_ZONE`), so the TV buys where the server verifies, and the list's `CheckValue`
+ * (Base64 of an HMAC-SHA256: 32 bytes).
+ */
+export const samsungListResponseSchema = z.object({
+  appId: z.string().check(z.regex(/^[A-Za-z0-9._-]{1,64}$/)),
+  zone: z.enum(SAMSUNG_ZONES),
+  checkValue: z.string().check(z.regex(/^[A-Za-z0-9+/]{43}=$/)),
+});
+export type SamsungListResponse = z.infer<typeof samsungListResponseSchema>;
+
 /**
  * `POST /v1/licence/payment`: Paymentwall's hosted form for the household, signed on the server
  * with the project's secret key. The TV opens it, or shows it as a QR code to pay on a phone;

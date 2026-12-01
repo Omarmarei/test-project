@@ -36,6 +36,8 @@ export type SampleSchema =
   | 'seatRemoveRequest'
   | 'seatListResponse'
   | 'purchaseRequest'
+  | 'samsungListRequest'
+  | 'samsungListResponse'
   | 'paymentStartRequest'
   | 'paymentStartResponse'
   | 'licenceTokenResponse'
@@ -387,6 +389,34 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'licence.purchase-no-country', schema: 'purchaseRequest', input: { ...tv, ...client, ...household, store: 'samsung', product: 'pass', receipt: 'r1' }, issues: ['invalid_type@country'] },
   { name: 'licence.purchase-country-lower', schema: 'purchaseRequest', input: { ...tv, ...client, ...household, country: 'ae', store: 'samsung', product: 'pass', receipt: 'r1' }, issues: ['invalid_format@country'] },
   { name: 'licence.purchase-country-name', schema: 'purchaseRequest', input: { ...tv, ...client, ...household, country: 'UAE', store: 'fake', product: 'pass', receipt: 'r1' }, issues: ['invalid_format@country'] },
+  // Samsung's lists' CheckValues (step 76a1): the product list for the TV's country, the household's purchase list by page.
+  { name: 'licence.samsung-products', schema: 'samsungListRequest', input: { ...tv, country: 'AE', list: 'products' }, issues: [] },
+  { name: 'licence.samsung-purchases', schema: 'samsungListRequest', input: { ...tv, ...household, country: 'US', list: 'purchases', page: 1 }, issues: [] },
+  { name: 'licence.samsung-purchases-last-page', schema: 'samsungListRequest', input: { ...tv, ...household, country: 'US', list: 'purchases', page: 20 }, issues: [] },
+  {
+    name: 'licence.samsung-products-fields-dropped',
+    schema: 'samsungListRequest',
+    input: { ...tv, ...household, ...client, country: 'AE', list: 'products', page: 2 },
+    issues: [],
+    output: { ...tv, country: 'AE', list: 'products' },
+  },
+  { name: 'licence.samsung-purchases-page-0', schema: 'samsungListRequest', input: { ...tv, ...household, country: 'US', list: 'purchases', page: 0 }, issues: ['too_small@page'] },
+  { name: 'licence.samsung-purchases-page-21', schema: 'samsungListRequest', input: { ...tv, ...household, country: 'US', list: 'purchases', page: 21 }, issues: ['too_big@page'] },
+  { name: 'licence.samsung-purchases-page-half', schema: 'samsungListRequest', input: { ...tv, ...household, country: 'US', list: 'purchases', page: 1.5 }, issues: ['invalid_type@page'] },
+  { name: 'licence.samsung-purchases-page-text', schema: 'samsungListRequest', input: { ...tv, ...household, country: 'US', list: 'purchases', page: '1' }, issues: ['invalid_type@page'] },
+  { name: 'licence.samsung-purchases-no-page', schema: 'samsungListRequest', input: { ...tv, ...household, country: 'US', list: 'purchases' }, issues: ['invalid_type@page'] },
+  { name: 'licence.samsung-purchases-no-auth', schema: 'samsungListRequest', input: { ...tv, householdId: KEY_2, country: 'US', list: 'purchases', page: 1 }, issues: ['invalid_type@auth'] },
+  { name: 'licence.samsung-products-country-lower', schema: 'samsungListRequest', input: { ...tv, country: 'ae', list: 'products' }, issues: ['invalid_format@country'] },
+  { name: 'licence.samsung-products-no-country', schema: 'samsungListRequest', input: { ...tv, list: 'products' }, issues: ['invalid_type@country'] },
+  { name: 'licence.samsung-products-secret-short', schema: 'samsungListRequest', input: { ...tv, secret: ID, country: 'AE', list: 'products' }, issues: ['invalid_format@secret'] },
+  { name: 'licence.samsung-list-unknown', schema: 'samsungListRequest', input: { ...tv, country: 'AE', list: 'availability' }, issues: ['invalid_union@list'] },
+  { name: 'licence.samsung-list-none', schema: 'samsungListRequest', input: { ...tv, country: 'AE' }, issues: ['invalid_union@list'] },
+  { name: 'licence.samsung-key', schema: 'samsungListResponse', input: { appId: '3201911019876', zone: 'PRD', checkValue: 'R4dBBjAxbWOuFba0Yya4dSg1VBCby9XHeoff8NtaEuA=' }, issues: [] },
+  { name: 'licence.samsung-key-dev', schema: 'samsungListResponse', input: { appId: 'Lablo_App-1.0', zone: 'DEV', checkValue: `${'+/'.repeat(21)}A=` }, issues: [] },
+  { name: 'licence.samsung-key-zone-dummy', schema: 'samsungListResponse', input: { appId: '3201911019876', zone: 'DUMMY', checkValue: 'R4dBBjAxbWOuFba0Yya4dSg1VBCby9XHeoff8NtaEuA=' }, issues: ['invalid_value@zone'] },
+  { name: 'licence.samsung-key-app-id-host', schema: 'samsungListResponse', input: { appId: 'panel.example/app', zone: 'PRD', checkValue: 'R4dBBjAxbWOuFba0Yya4dSg1VBCby9XHeoff8NtaEuA=' }, issues: ['invalid_format@appId'] },
+  { name: 'licence.samsung-key-base64url', schema: 'samsungListResponse', input: { appId: '3201911019876', zone: 'PRD', checkValue: 'R4dBBjAxbWOuFba0Yya4dSg1VBCby9XHeoff8NtaEuA' }, issues: ['invalid_format@checkValue'] },
+  { name: 'licence.samsung-key-64-bytes', schema: 'samsungListResponse', input: { appId: '3201911019876', zone: 'PRD', checkValue: `${'A'.repeat(86)}==` }, issues: ['invalid_format@checkValue'] },
   { name: 'licence.payment-start', schema: 'paymentStartRequest', input: { ...tv, ...household, store: 'paymentwall', product: 'lifetime' }, issues: [] },
   { name: 'licence.payment-start-samsung', schema: 'paymentStartRequest', input: { ...tv, ...household, store: 'samsung', product: 'lifetime' }, issues: ['invalid_value@store'] },
   {

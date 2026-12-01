@@ -224,6 +224,27 @@ describe('verify and apply', () => {
   });
 });
 
+describe('the lists the TV reads itself (step 76a1)', () => {
+  // Each CheckValue as Python's hmac makes it: Base64 of HMAC-SHA256 under the key's text.
+  it('gives the product list’s CheckValue over the app id and the country, with the zone', () => {
+    expect(new SamsungDpiClient(SETUP).productsKey('AE')).toStrictEqual({ appId: APP_ID, zone: 'PRD', checkValue: 'EKJ4LX+kt8WAESj6fycDMV0fVeuOet6S1fVco+/O5sY=' });
+    expect(new SamsungDpiClient({ ...SETUP, zone: 'DEV' }).productsKey('US')).toStrictEqual({ appId: APP_ID, zone: 'DEV', checkValue: 'j2aXRFr/GiSLDJ/6t+80bOj+Ttcc0yhwsIYg/5MSGPE=' });
+  });
+
+  it('gives the purchase list’s over the app id, the household, the country, every item and the page, as the server’s own list does', () => {
+    expect(new SamsungDpiClient(SETUP).purchasesKey(HOUSEHOLD, 'US', 3)).toStrictEqual({ appId: APP_ID, zone: 'PRD', checkValue: 'g5UsaaJkxfggkxMVzB1LCo7Dd5DU7jPL8k3YwNx1SPM=' });
+    expect(new SamsungDpiClient(SETUP).purchasesKey(HOUSEHOLD, 'AE', 1).checkValue).toBe('riswxvjPhbANXCBL/RXAYkN9UW+87dOzJ3knfoHGIG4=');
+  });
+
+  it('calls nothing: the key only signs here', () => {
+    const { send, sent } = script();
+    const client = new SamsungDpiClient(SETUP, { fetch: send });
+    client.productsKey('AE');
+    client.purchasesKey(HOUSEHOLD, 'AE', 1);
+    expect(sent).toStrictEqual([]);
+  });
+});
+
 describe('the env', () => {
   afterEach(() => resetSamsungCheckout());
 
