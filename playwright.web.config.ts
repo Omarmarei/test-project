@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { E2E_DATABASE, E2E_PAYMENTWALL_ENV, serverUrl, withDatabase } from './apps/web/test/web-db';
+import { E2E_DATABASE, E2E_PAYMENTWALL_ENV, E2E_SAMSUNG_ENV, E2E_SAMSUNG_PORT, serverUrl, withDatabase } from './apps/web/test/web-db';
 
 /**
  * `pnpm e2e:web` (docs/runbooks/web.md), against `next start` (needs `pnpm build:web`) and a fresh
@@ -32,8 +32,9 @@ export default defineConfig({
       testDir: 'e2e',
       // The TV's pairing against the real API (step 31c3), the "no plaintext" run with the real phone page (step 31e),
       // step 32's wipe restored from the real backup routes (step 32d1), a backup without logins (step 32d4b), and a voucher
-      // unlocking a locked TV (step 72d); the licence specs after it (steps 73a-75a2b: the LG's Paymentwall purchase last).
-      testMatch: /(pairing-api|no-plaintext|backup-api|backup-logins|licence-voucher-api|licence-household-api|licence-seats-api|licence-link-api|licence-add-tv-api|licence-two-tvs-api|licence-buy-api|licence-reinstall-api|licence-paymentwall-api)\.spec\.ts$/,
+      // unlocking a locked TV (step 72d); the licence specs after it (steps 73a-75a2b: the LG's Paymentwall purchase last), and
+      // Samsung's lists' keys from the second server (step 76a3).
+      testMatch: /(pairing-api|no-plaintext|backup-api|backup-logins|licence-voucher-api|licence-household-api|licence-seats-api|licence-link-api|licence-add-tv-api|licence-two-tvs-api|licence-buy-api|licence-reinstall-api|licence-paymentwall-api|licence-samsung-api)\.spec\.ts$/,
       // The TV canvas is 1920x1080, as in `pnpm e2e`.
       use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, baseURL: `http://localhost:${TV_PORT}` },
     },
@@ -48,6 +49,15 @@ export default defineConfig({
       timeout: 60_000,
       // Paymentwall's made-up keys (step 71c2): the e2e signs a pingback with them. Samsung's stay unset (its purchase answers 503).
       env: { DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE), NEXT_TELEMETRY_DISABLED: '1', ...E2E_PAYMENTWALL_ENV },
+    },
+    {
+      // The same build with Samsung Checkout's made-up env (step 76a3), for e2e/licence-samsung-api.spec.ts only: the real
+      // route's CheckValues. A Samsung purchase here would call Samsung's real staging host, so no spec posts one.
+      command: `pnpm --filter @lablo/web exec next start --port ${E2E_SAMSUNG_PORT} --hostname 127.0.0.1`,
+      url: `http://127.0.0.1:${E2E_SAMSUNG_PORT}/p`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: { DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE), NEXT_TELEMETRY_DISABLED: '1', ...E2E_SAMSUNG_ENV },
     },
     {
       command: `pnpm --filter @lablo/app-tv exec vite --port ${TV_PORT} --strictPort`,
