@@ -96,6 +96,14 @@ async function linkCode(page: Page): Promise<string> {
 /** The status the TV sent for `code`'s session. */
 const statusOf = (code: string) => config.pair.sessions.find((s) => s.code === code)?.status ?? null;
 
+/** The page hidden or shown, as a TV hides the app (the browser platform reads `document.hidden`). */
+function setHidden(page: Page, hidden: boolean): Promise<void> {
+  return page.evaluate((value) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+}
+
 for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
   { locale: 'ar-SA', tag: 'ar' },
@@ -196,6 +204,17 @@ test('from the Licence page: a full code’s TVs, one removed, then joined (en-U
     await remote.go('RIGHT', 'licence/actions/2');
     await remote.go('OK', 'licence-link/actions/0');
     const code = await linkCode(page);
+    // Hidden, the poll stops (the platform's hidden and shown reach licence.js); shown, it asks at once.
+    const session = config.pair.sessions.find((s) => s.code === code)!;
+    await expect.poll(() => session.polls, { timeout: 15_000 }).toBeGreaterThan(0);
+    await setHidden(page, true);
+    // A poll already on its way may still land.
+    await page.waitForTimeout(1_000);
+    const before = session.polls;
+    await page.waitForTimeout(5_000);
+    expect(session.polls).toBe(before);
+    await setHidden(page, false);
+    await expect.poll(() => session.polls, { timeout: 1_500 }).toBe(before + 1);
     await phoneLinks(config.origin, code, KNOWN);
     await expect(page.getByTestId('licence-link')).toHaveAttribute('data-notice', 'full', { timeout: 60_000 });
     expect(await text(page, 'licence-link-notice')).toBe(EN['licence.joinFull']);

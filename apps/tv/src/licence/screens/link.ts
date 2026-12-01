@@ -139,7 +139,8 @@ export function createLink(options: LinkOptions): LinkScreen {
     const before = view.peek();
     view.value = next;
     if (screen === null || !screen.open) return;
-    if (before.kind !== next.kind || linkActions(before).length !== linkActions(next).length) {
+    // (Each kind has one count of buttons: a full code's failure has two, as the others'.)
+    if (before.kind !== next.kind) {
       screen.update(actionsZone(next));
       screen.focus('actions', 0);
     }
@@ -270,7 +271,7 @@ export function createLink(options: LinkOptions): LinkScreen {
       if (codes < PAIR_CODES) openCode(null);
       else show({ kind: 'ended' });
     } else if (result.state === 'code') {
-      codes = 0;
+      // (No count reset: a join ends with the screen closed or a press that resets it.)
       join(from, result.code);
     } else {
       // `unreadable`, or a source (only an add's session answers one).

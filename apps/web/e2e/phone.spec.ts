@@ -357,6 +357,7 @@ test.describe('the link to a Lablo code (RELAY step 73b2a)', () => {
     await expect(page.locator('[data-field="lablo"] .phone__problem')).toHaveText(EN['field.required']);
     await page.locator('#lablo').fill('7abc defg');
     await expect(page.locator('[data-field="lablo"] .phone__problem')).toContainText('A Lablo code has');
+    await expect(page.locator('[data-field="lablo"] .phone__problem')).toContainText('26');
     await page.locator('#lablo').fill('7abc-defg hjkm npqr stvw xyzo 12');
     await shot(page, 'phone-link-form-en');
     await page.getByTestId('send').click();
@@ -368,7 +369,9 @@ test.describe('the link to a Lablo code (RELAY step 73b2a)', () => {
     await expect(page.getByTestId('result')).toHaveAttribute('data-status', 'joined');
     await expect(page.getByTestId('result')).toHaveText(EN['done.joined']);
     await expect(page.locator('h1')).toHaveText(EN['done.joinedTitle']);
-    // The TV takes it from here: nothing to press.
+    // The TV takes it from here: nothing to press, and no new code needed.
+    await expect(page.getByTestId('result')).toHaveClass('phone__result');
+    await expect(page.getByText(EN['done.newCode'])).toHaveCount(0);
     await expect(phone(page).getByRole('button', { name: EN['done.fix'] })).toHaveCount(0);
     await expect(phone(page).getByRole('button', { name: EN['done.another'] })).toHaveCount(0);
     await shot(page, 'phone-link-joined-en');

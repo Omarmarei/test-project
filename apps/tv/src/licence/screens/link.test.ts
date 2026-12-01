@@ -274,6 +274,44 @@ describe('the link screen’s code', () => {
     expect(s.opens).toHaveLength(PAIR_CODES + 1);
     await s.gives('CCCC0000');
     expect(t.link.view.value).toMatchObject({ kind: 'code', note: null });
+    // "Show a new code" counts again from none: the next code that ends is renewed.
+    await t.tick();
+    await s.polled({ state: 'ended' });
+    expect(t.kind()).toBe('opening');
+  });
+
+  it('a payload resets the count of codes that ended unused', async () => {
+    const t = setup();
+    const s = await t.opened();
+    for (let i = 1; i < PAIR_CODES; i += 1) {
+      await t.tick();
+      await s.polled({ state: 'ended' });
+      await s.gives(`BBBB000${i}`);
+    }
+    await t.tick();
+    await s.polled({ state: 'unreadable' });
+    await s.gives('CCCC0000');
+    await t.tick();
+    await s.polled({ state: 'ended' });
+    expect(t.kind()).toBe('opening');
+  });
+
+  it('each opening counts its own codes', async () => {
+    const t = setup();
+    const s = await t.opened();
+    for (let i = 1; i <= PAIR_CODES; i += 1) {
+      await t.tick();
+      await s.polled({ state: 'ended' });
+      if (i < PAIR_CODES) await s.gives(`BBBB000${i}`);
+    }
+    expect(t.kind()).toBe('ended');
+    t.nav.handle('BACK');
+    await flush();
+    expect(s.closed).toBe(1);
+    const again = await t.opened('CCCC0000');
+    await t.tick();
+    await again.polled({ state: 'ended' });
+    expect(t.kind()).toBe('opening');
   });
 
   it('gives a new code with a note for a payload that is no Lablo code (and for a source), and sends no status', async () => {
@@ -354,6 +392,50 @@ describe('the link screen’s code', () => {
     expect(t.live()).toEqual([]);
     expect(t.typed).not.toHaveBeenCalled();
   });
+
+  it('hidden while a poll runs: its answer sets no timer; shown again while one runs, no second poll', async () => {
+    const t = setup();
+    const s = await t.opened();
+    await t.tick();
+    t.lifecycle('hidden');
+    await s.polled({ state: 'waiting' });
+    expect(t.live()).toEqual([]);
+    t.lifecycle('visible');
+    await flush();
+    expect(s.polls).toHaveLength(2);
+    t.lifecycle('hidden');
+    t.lifecycle('visible');
+    await flush();
+    expect(s.polls).toHaveLength(2);
+    await s.polled({ state: 'waiting' });
+    expect(t.live().map((x) => x.ms)).toEqual([PAIR_POLL_MS]);
+  });
+
+  it('drops a poll’s answer that comes after Close: no join, no status', async () => {
+    const t = setup();
+    const s = await t.opened();
+    await t.tick();
+    t.select(1);
+    await flush();
+    expect(t.nav.top.id).toBe('home');
+    await s.polled({ state: 'code', code: LABLO });
+    expect(t.runs).toEqual([]);
+    expect(s.statuses).toEqual([]);
+    expect(t.kind()).toBe('code');
+  });
+
+  it('opened again over itself (the lock card over the screen): the first worker and listener end, a new one starts', async () => {
+    const t = setup();
+    const first = await t.opened();
+    t.nav.push({ id: 'card', zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 4 }] });
+    t.link.open();
+    await flush();
+    expect(first.closed).toBe(1);
+    expect(t.unsubscribed()).toBe(1);
+    expect(t.hasLifecycle()).toBe(true);
+    expect(t.sessions).toHaveLength(2);
+    expect(t.nav.top.id).toBe(LICENCE_LINK_SCREEN);
+  });
 });
 
 describe('the link screen’s join', () => {
@@ -362,12 +444,40 @@ describe('the link screen’s join', () => {
     const s = await t.came();
     expect(t.kind()).toBe('joining');
     expect(linkActions(t.link.view.value)).toEqual(['close']);
+    // The zone follows: one button, so RIGHT stays on it.
+    t.nav.handle('RIGHT');
+    expect(t.nav.snapshot()).toMatchObject({ zone: 'actions', index: 0 });
     expect(t.runs.map((r) => r.create)).toEqual([{ label: 'Samsung UA32T5300AUXEG', code: LABLO }]);
     expect(t.live()).toEqual([]);
     await t.joinAnswer(result(null));
     expect(s.statuses.map((x) => x.status)).toEqual(['joined']);
     expect(t.link.sent.value).toBe('joined');
     expect(t.joined).toHaveBeenCalledTimes(1);
+    expect(t.nav.top.id).toBe('home');
+    expect(s.closed).toBe(0);
+    await s.statusAnswer({ ok: true });
+    expect(s.closed).toBe(1);
+    // Opened again: no status yet for its payload.
+    t.link.open();
+    expect(t.link.sent.value).toBeNull();
+  });
+
+  it('a join that works pops only its own screen', async () => {
+    const t = setup();
+    await t.came();
+    t.nav.push({ id: 'over', zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: 1 }] });
+    await t.joinAnswer(result(null));
+    expect(t.joined).toHaveBeenCalledTimes(1);
+    expect(t.nav.top.id).toBe('over');
+  });
+
+  it('Back from a failed join: the worker ends after its status, not before', async () => {
+    const t = setup();
+    const s = await t.came();
+    await t.joinAnswer(result('unknown'));
+    expect(t.kind()).toBe('failed');
+    t.nav.handle('BACK');
+    await flush();
     expect(t.nav.top.id).toBe('home');
     expect(s.closed).toBe(0);
     await s.statusAnswer({ ok: true });
@@ -423,6 +533,8 @@ describe('the link screen’s join', () => {
     t.select(1);
     await flush();
     expect(s.opens).toHaveLength(2);
+    // The focus moves to the new view's first button.
+    expect(t.nav.snapshot()).toMatchObject({ zone: 'actions', index: 0 });
     // A new code forgets the one that came.
     await s.gives('FFFF4444');
     expect(linkActions(t.link.view.value)).toEqual(['type', 'close']);

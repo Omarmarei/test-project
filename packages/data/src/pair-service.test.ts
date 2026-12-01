@@ -356,10 +356,13 @@ describe('PairService.poll', () => {
     // A source sent to a link; a code in lower case, or with its groups' spaces; another key's box.
     const payloads = [sealed(XTREAM, keys.publicKey), sealPairPayload(utf8(LABLO.toLowerCase()), keys.publicKey), sealPairPayload(utf8('0123 4567 89AB CDEF GHJK MNPQ RS'), keys.publicKey), sealHouseholdLink(LABLO, keyPair(10).publicKey)];
     for (const payload of payloads) {
-      const { service } = setup(scripted([ready(payload)]), [keys]);
+      const { service, sent } = setup(scripted([ready(payload)]), [keys]);
       await service.open(BASE, 'link');
       expect(await service.poll()).toEqual({ state: 'unreadable' });
       expect(service.hasKey()).toBe(false);
+      // The session is over: no status for it, and nothing more sent.
+      await expect(service.status('join_failed')).rejects.toThrow('No pairing payload was read');
+      expect(sent).toHaveLength(2);
     }
     const add = setup(scripted([ready(sealHouseholdLink(LABLO, keys.publicKey))]), [keys]);
     await add.service.open(BASE);
