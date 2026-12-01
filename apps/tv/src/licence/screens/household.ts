@@ -70,6 +70,11 @@ export interface HouseholdHost {
   link?(pairCode: string): Promise<LicenceLinkResult>;
   /** How far the code sent to `pairCode` got (the licence worker's `linkProgress`). */
   linkProgress?(pairCode: string): Promise<LicenceLinkProgress>;
+  /**
+   * The kept household's id (step 74a3: the licence worker's `householdId`, `null` with none kept),
+   * which a store's purchase names (Samsung's `CustomID`). Without it the page has no Buy screen.
+   */
+  id?(): Promise<string | null>;
 }
 
 /**

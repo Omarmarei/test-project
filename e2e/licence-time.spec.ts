@@ -159,10 +159,11 @@ for (const { locale, tag } of [
       await remote.go('OK', 'licence/actions/0');
       expect(await text(page, 'licence-line')).toContain(lastDay);
       await page.screenshot({ path: path.join(SHOTS, `licence-time-${tag}-day42.png`) });
-      // ("Make a Lablo code" and "Type a Lablo code" between, steps 73a and 73b1: no seat yet.)
+      // ("Make a Lablo code" and "Type a Lablo code" between, steps 73a and 73b1: no seat yet; then "Buy a licence", 74a3.)
       await remote.go(next, 'licence/actions/1');
       await remote.go(next, 'licence/actions/2');
       await remote.go(next, 'licence/actions/3');
+      await remote.go(next, 'licence/actions/4');
       await remote.go('OK', settingsRow('licence'));
       await remote.press('BACK');
       await expect.poll(() => focus(page)).toMatch(/^live\//);

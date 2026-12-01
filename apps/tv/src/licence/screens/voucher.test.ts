@@ -1,0 +1,305 @@
+import type { VNode } from 'preact';
+import { signal } from '@preact/signals';
+import type { LicenceResult } from '@lablo/data/client';
+import type { ItemBinding } from '@lablo/ui';
+import { createNavigator } from '@lablo/ui';
+import { describe, expect, it, vi } from 'vitest';
+import { appI18n } from '../../i18n';
+import type { LicenceAsk, LicenceView } from '../licence-schedule';
+import { VoucherScreenView, voucherProblemText } from './BuyScreens';
+import { LICENCE_BUY_SCREEN } from './buy';
+import { LICENCE_SCREEN, createLicencePage } from './licence-page';
+import { LICENCE_VOUCHER_SCREEN, VOUCHER_FIELD, VOUCHER_LENGTH, readVoucher, voucherNotice, voucherProblem } from './voucher';
+
+// RELAY step 74a3: "I have a voucher", licence.js's screen over the Buy screen.
+
+const T0 = Date.UTC(2027, 0, 12, 9, 0, 0);
+const en = appI18n('en-US', { isolate: false });
+const ar = appI18n('ar-SA', { isolate: false });
+/** An Arabic letter (U+0600 to U+06FF). */
+const ARABIC = new RegExp('[' + String.fromCharCode(0x600) + '-' + String.fromCharCode(0x6ff) + ']');
+const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: () => undefined } as unknown as ItemBinding;
+const editing = { editing: false, onEditStart: () => undefined, onEditEnd: () => undefined } as never;
+const VOUCHER = 'K7Q2M9XW4HTB';
+
+type Props = Record<string, unknown> & { children?: unknown };
+function walk(node: unknown, out: VNode[] = []): VNode[] {
+  if (Array.isArray(node)) {
+    for (const child of node) walk(child, out);
+    return out;
+  }
+  if (node === null || typeof node !== 'object' || !('props' in node)) return out;
+  const v = node as VNode;
+  out.push(v);
+  walk((v.props as Props).children, out);
+  return out;
+}
+const propsOf = (v: unknown): Props => ((v as VNode | undefined)?.props ?? {}) as Props;
+const byTestId = (root: unknown, id: string): VNode[] => walk(root).filter((v) => propsOf(v)['data-testid'] === id || propsOf(v)['testId'] === id);
+const textOf = (node: unknown): string => {
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (node === null || typeof node !== 'object' || !('props' in node)) return '';
+  return textOf((node as VNode).props.children);
+};
+const buttonsOf = (tree: unknown) =>
+  walk(tree)
+    .filter((v) => typeof propsOf(v)['testId'] === 'string' && typeof propsOf(v)['label'] === 'string' && propsOf(v)['id'] === undefined)
+    .map((b) => [propsOf(b)['testId'], propsOf(b)['label']]);
+
+function view(fields: Partial<LicenceView> = {}): LicenceView {
+  return { state: 'locked', ends: null, reason: 'over', seats: 0, household: false, ahead: 0, ...fields };
+}
+const answer = (failure: LicenceResult['failure']): LicenceResult => ({
+  status: { state: failure === null ? 'licensed' : 'locked', ends: null, reason: null, seats: 0, now: T0, changesAt: null },
+  token: failure === null ? 'fresh' : 'none',
+  failure,
+  household: false,
+});
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+const countOf = (nav: { top: { zone(id: string): unknown } }, id: string): number => (nav.top.zone(id) as { count: number }).count;
+const focusOf = (nav: { top: { id: string; active: string; position(id: string): { index: number } } }): string => nav.top.id + '/' + nav.top.active + '/' + nav.top.position(nav.top.active).index;
+
+function setup() {
+  const nav = createNavigator({
+    root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
+    rootBack: 'exit-dialog',
+    exit: () => undefined,
+    exitDialog: () => undefined,
+  });
+  nav.push({ id: 'settings', zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: 17, visible: 7 }] });
+  const shown = signal<LicenceView | null>(view());
+  const asks: Array<{ ask: LicenceAsk | undefined; resolve(r: LicenceResult | null): void; reject(e: unknown): void }> = [];
+  const edits: string[] = [];
+  const page = createLicencePage({
+    nav,
+    licence: { view: shown, checkNow: (ask?: LicenceAsk) => new Promise<LicenceResult | null>((resolve, reject) => asks.push({ ask, resolve, reject })) },
+    household: {
+      code: () => Promise.resolve(null),
+      info: () => Promise.resolve({ platform: 'webos', model: 'OLED55A1PVA' }),
+      hasPin: () => Promise.resolve(false),
+      ask: () => undefined,
+      seats: () => Promise.resolve({ ok: true, seats: [] }),
+      remove: () => Promise.resolve({ ok: true, seats: [] }),
+      id: () => Promise.resolve(null),
+    },
+    editor: {
+      open: (id: string) => {
+        edits.push(id);
+        return true;
+      },
+    },
+  });
+  const voucher = page.buy!.voucher;
+  /** The page, Buy (no store: no shelf), then "I have a voucher". */
+  const open = async (): Promise<void> => {
+    page.open();
+    page.buy!.open();
+    await settle();
+    nav.top.focus('actions', 0);
+    nav.handle('OK');
+  };
+  const submit = (typed: string): void => {
+    voucher.setText(typed);
+    nav.top.focus('actions', 0);
+    nav.handle('OK');
+  };
+  return { nav, asks, edits, page, voucher, open, submit };
+}
+
+describe('the voucher: its text', () => {
+  it('keeps the screen’s id, the field’s and the length by value', () => {
+    expect([LICENCE_VOUCHER_SCREEN, VOUCHER_FIELD, VOUCHER_LENGTH]).toEqual(['licence-voucher', 'licence-voucher-code', 12]);
+  });
+
+  it('reads a voucher as support gives it: spaces and dashes dropped, lower case as upper, I and L as 1, O as 0', () => {
+    expect(readVoucher(VOUCHER)).toBe(VOUCHER);
+    expect(readVoucher('k7q2 m9xw-4htb')).toBe(VOUCHER);
+    expect(readVoucher('IL0O ABCD EFGH')).toBe('1100ABCDEFGH');
+    expect(readVoucher('il0o abcd efgh')).toBe('1100ABCDEFGH');
+    expect(readVoucher(' K7Q2\tM9XW\n4HTB ')).toBe(VOUCHER);
+  });
+
+  it('refuses a U, a symbol, 11 or 13 characters, and nothing', () => {
+    expect(readVoucher('K7Q2M9XW4HTU')).toBeNull();
+    expect(readVoucher('K7Q2M9XW4HT@')).toBeNull();
+    expect(readVoucher('K7Q2M9XW4HT')).toBeNull();
+    expect(readVoucher('K7Q2M9XW4HTBB')).toBeNull();
+    expect(readVoucher('')).toBeNull();
+  });
+
+  it('says why a text can’t be a voucher: nothing, too few or many characters, a character no voucher has', () => {
+    expect(voucherProblem(VOUCHER)).toBeNull();
+    expect(voucherProblem('')).toBe('required');
+    expect(voucherProblem(' - ')).toBe('required');
+    expect(voucherProblem('K7Q2')).toBe('length');
+    expect(voucherProblem('K7Q2 M9XW 4HTB B')).toBe('length');
+    expect(voucherProblem('K7Q2 M9XW 4HTU')).toBe('invalid');
+    expect(voucherProblem('K7Q2 M9XW 4HT!')).toBe('invalid');
+  });
+
+  it('reads a run’s answer: it worked, no such voucher, one used already, anything else', () => {
+    expect(voucherNotice(answer(null))).toBeNull();
+    expect(voucherNotice(answer('unknown'))).toBe('unknown');
+    expect(voucherNotice(answer('used'))).toBe('used');
+    for (const failure of ['network', 'timeout', 'status', 'rate', 'refused', 'conflict', 'too-large', 'bad-token', 'storage'] as const) expect(voucherNotice(answer(failure)), failure).toBe('failed');
+    expect(voucherNotice(null)).toBe('failed');
+  });
+});
+
+describe('"I have a voucher"', () => {
+  it('opens over the Buy screen on its field, empty; OK on the field opens the editor; the text in upper case, in groups of four', async () => {
+    const t = setup();
+    await t.open();
+    expect(t.nav.top.id).toBe(LICENCE_VOUCHER_SCREEN);
+    expect(focusOf(t.nav)).toBe('licence-voucher/field/0');
+    expect(t.voucher.text.value).toBe('');
+    t.nav.handle('OK');
+    expect(t.edits).toEqual([VOUCHER_FIELD]);
+    t.voucher.setText('k7q2-m9xw 4htb');
+    expect(t.voucher.text.value).toBe('K7Q2 M9XW 4HTB');
+  });
+
+  it('checks the field first: no run starts, the problem shows, the focus back on the field; typing clears it', async () => {
+    const t = setup();
+    await t.open();
+    for (const [typed, problem] of [
+      ['', 'required'],
+      ['K7Q2', 'length'],
+      ['K7Q2 M9XW 4HTU', 'invalid'],
+    ] as const) {
+      t.submit(typed);
+      expect(t.voucher.problem.value, typed).toBe(problem);
+      expect(focusOf(t.nav), typed).toBe('licence-voucher/field/0');
+    }
+    t.voucher.setText('K');
+    expect(t.voucher.problem.value).toBeNull();
+    await settle();
+    expect(t.asks).toHaveLength(0);
+  });
+
+  it('redeems the code as read; while it runs: no field, "Close" only; it works: the voucher and Buy screens close, the page thanks', async () => {
+    const t = setup();
+    await t.open();
+    t.submit('k7q2 m9xw 4htb');
+    expect(t.voucher.phase.value).toBe('redeeming');
+    expect([countOf(t.nav, 'field'), countOf(t.nav, 'actions')]).toEqual([0, 1]);
+    await settle();
+    expect(t.asks.map((a) => a.ask)).toEqual([{ voucher: VOUCHER }]);
+    t.asks[0]!.resolve(answer(null));
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(true);
+    expect([t.voucher.text.value, t.voucher.phase.value]).toEqual(['', 'typing']);
+  });
+
+  it('no such voucher or one used: its notice, the focus on the field; a failure: its notice, the focus on the button', async () => {
+    for (const [failure, notice, focus] of [
+      ['unknown', 'unknown', 'licence-voucher/field/0'],
+      ['used', 'used', 'licence-voucher/field/0'],
+      ['network', 'failed', 'licence-voucher/actions/0'],
+    ] as const) {
+      const t = setup();
+      await t.open();
+      t.submit(VOUCHER);
+      await settle();
+      t.asks[0]!.resolve(answer(failure));
+      await settle();
+      expect([t.voucher.phase.value, t.voucher.notice.value], failure).toEqual(['typing', notice]);
+      expect([countOf(t.nav, 'field'), countOf(t.nav, 'actions')]).toEqual([1, 1]);
+      expect(focusOf(t.nav), failure).toBe(focus);
+      expect(t.voucher.text.value).toBe('K7Q2 M9XW 4HTB');
+      t.voucher.setText('K7Q2 M9XW 4HTC');
+      expect(t.voucher.notice.value).toBeNull();
+    }
+  });
+
+  it('a run that throws: the failure notice', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const t = setup();
+    await t.open();
+    t.submit(VOUCHER);
+    await settle();
+    t.asks[0]!.reject(new Error('worker died'));
+    await settle();
+    expect(t.voucher.notice.value).toBe('failed');
+    warn.mockRestore();
+  });
+
+  it('"Close" while it runs leaves for the Buy screen; its answer later closes the Buy screen too, and the page thanks', async () => {
+    const t = setup();
+    await t.open();
+    t.submit(VOUCHER);
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(LICENCE_BUY_SCREEN);
+    await settle();
+    t.asks[0]!.resolve(answer(null));
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(true);
+  });
+
+  it('opened again while it runs: still running; after a notice: an empty field, no notice', async () => {
+    const t = setup();
+    await t.open();
+    t.submit(VOUCHER);
+    t.nav.handle('BACK');
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    expect(t.voucher.phase.value).toBe('redeeming');
+    expect(focusOf(t.nav)).toBe('licence-voucher/actions/0');
+    await settle();
+    t.asks[0]!.resolve(answer('used'));
+    await settle();
+    t.nav.handle('BACK');
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    expect([t.voucher.text.value, t.voucher.notice.value, t.voucher.problem.value]).toEqual(['', null, null]);
+  });
+});
+
+describe('the voucher screen as drawn', () => {
+  const draw = (fields: Partial<Parameters<typeof VoucherScreenView>[0]> = {}, i18n = en) =>
+    VoucherScreenView({ i18n, phase: 'typing', text: '', problem: null, notice: null, field: idle, button: () => idle, edit: editing, onValue: () => undefined, ...fields });
+
+  it('its title, what to type, the field (left to right) and "Redeem"', () => {
+    const tree = draw({ text: 'K7Q2 M9XW' });
+    expect(textOf(byTestId(tree, 'licence-voucher-title'))).toBe('Redeem a voucher');
+    expect(textOf(byTestId(tree, 'licence-voucher-body'))).toBe('Type the code on your voucher. It has 12 letters and digits.');
+    const field = byTestId(tree, 'licence-voucher-field')[0]!;
+    expect(propsOf(field)).toMatchObject({ id: VOUCHER_FIELD, label: 'Voucher code', value: 'K7Q2 M9XW', dir: 'ltr', error: null });
+    expect(buttonsOf(tree)).toEqual([['licence-voucher-confirm', 'Redeem']]);
+  });
+
+  it('each problem and notice in words', () => {
+    expect(voucherProblemText(en.t, 'required')).toBe("Type your voucher's code.");
+    expect(voucherProblemText(en.t, 'length')).toBe('A voucher code has 12 letters and digits. Check that none is missing or extra.');
+    expect(voucherProblemText(en.t, 'invalid')).toBe("This isn't a voucher code. Check it and try again.");
+    expect(voucherProblemText(en.t, null)).toBeNull();
+    expect(propsOf(byTestId(draw({ problem: 'length' }), 'licence-voucher-field')[0])['error']).toBe(voucherProblemText(en.t, 'length'));
+    expect(textOf(byTestId(draw({ notice: 'unknown' }), 'licence-voucher-notice'))).toBe('No voucher has this code. Check it and try again.');
+    expect(textOf(byTestId(draw({ notice: 'used' }), 'licence-voucher-notice'))).toBe('This voucher has been used already.');
+    expect(textOf(byTestId(draw({ notice: 'failed' }), 'licence-voucher-notice'))).toBe("Lablo couldn't redeem it. Try again later.");
+    expect(byTestId(draw(), 'licence-voucher-notice')).toHaveLength(0);
+  });
+
+  it('redeeming: its title, a spinner and "Close", no field', () => {
+    const tree = draw({ phase: 'redeeming' });
+    expect(textOf(byTestId(tree, 'licence-voucher-title'))).toBe('Redeeming your voucher…');
+    expect(byTestId(tree, 'licence-voucher-field')).toHaveLength(0);
+    expect(buttonsOf(tree)).toEqual([['licence-voucher-close', 'Close']]);
+  });
+
+  it('in Arabic: every word in Arabic', () => {
+    for (const fields of [{}, { phase: 'redeeming' as const }, { notice: 'used' as const }, { notice: 'unknown' as const }, { notice: 'failed' as const }]) {
+      const tree = draw(fields, ar);
+      expect(textOf(byTestId(tree, 'licence-voucher-title'))).toMatch(ARABIC);
+      for (const [, label] of buttonsOf(tree)) expect(label).toMatch(ARABIC);
+      for (const notice of byTestId(tree, 'licence-voucher-notice')) expect(textOf(notice)).toMatch(ARABIC);
+    }
+    for (const problem of ['required', 'length', 'invalid'] as const) expect(voucherProblemText(ar.t, problem)).toMatch(ARABIC);
+    expect(textOf(byTestId(draw({}, ar), 'licence-voucher-body'))).toMatch(ARABIC);
+  });
+});

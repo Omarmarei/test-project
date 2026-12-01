@@ -790,6 +790,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       // The link screen (step 73b2a): a pair worker of its own, its codes on the API's base.
       pairing: () => dataEngine().pairing(),
       base: configRequest.base,
+      // The Buy screen (step 74a3): the household's id, which the store's purchase names.
+      id: () => dataEngine().licenceHouseholdId(),
     },
     platform,
   });

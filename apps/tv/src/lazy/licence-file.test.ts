@@ -6,12 +6,14 @@ import type { LicenceLockReason } from '@lablo/data/client';
 import { LICENCE_LOCK_SCREEN } from '../licence/licence-lock';
 import type { LicenceView } from '../licence/licence-schedule';
 import { LICENCE_ADD_TV_SCREEN } from '../licence/screens/add-tv';
+import { LICENCE_BUY_SCREEN } from '../licence/screens/buy';
 import type { LicenceFile, LicenceFileOptions } from '../licence/screens/licence';
 import { LICENCE_CODE_SCREEN } from '../licence/screens/household';
 import { LICENCE_SCREEN } from '../licence/screens/licence-page';
 import { LICENCE_LINK_SCREEN } from '../licence/screens/link';
 import { LICENCE_EXIT_SCREEN } from '../licence/screens/lock-card';
 import { LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN } from '../licence/screens/seats';
+import { LICENCE_VOUCHER_SCREEN } from '../licence/screens/voucher';
 import { EN } from '../i18n/en';
 import { ENGLISH } from '../i18n/english';
 import { appI18n } from '../i18n/index';
@@ -90,7 +92,7 @@ describe('createLicenceFileHost', () => {
     const { nav, host } = setup();
     host.open();
     await expect.poll(() => nav.top.id).toBe(LICENCE_SCREEN);
-    expect(host.file.loaded.value?.screens).toEqual([LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_ADD_TV_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN]);
+    expect(host.file.loaded.value?.screens).toEqual([LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_ADD_TV_SCREEN, LICENCE_BUY_SCREEN, LICENCE_VOUCHER_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN]);
   });
 
   it("brings licence.js's English words with it (step 74a1): in before its first screen paints", async () => {
