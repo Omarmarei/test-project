@@ -85,6 +85,16 @@ describe('createBrowserPlatform', () => {
     });
   });
 
+  it('sells in a fake store of its own (step 74a2), steered by the page’s query; its purchases last as long as the platform', async () => {
+    const steered = createBrowserPlatform(fakeEnv({ search: '?store=cancel&country=SA' }));
+    expect(steered.store!.id).toBe('fake');
+    expect((await steered.store!.products())!.country).toBe('SA');
+    expect(await steered.store!.buy('pass', 'A'.repeat(43))).toEqual({ ok: false, failure: 'cancelled' });
+    const platform = createBrowserPlatform(fakeEnv());
+    const bought = await platform.store!.buy('lifetime', 'A'.repeat(43));
+    expect(await platform.store!.restore()).toEqual([{ product: 'lifetime', receipt: (bought as { receipt: string }).receipt }]);
+  });
+
   it('applies the tier, locale and country URL overrides', async () => {
     const info = await createBrowserPlatform(fakeEnv({ search: '?tier=low&locale=ar-SA&country=SA' })).info();
     expect(info).toMatchObject({ tier: 'low', locale: 'ar-SA', country: 'SA' });

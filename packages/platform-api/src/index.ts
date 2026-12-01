@@ -195,6 +195,66 @@ export interface PlatformOptions {
 }
 
 /**
+ * The two one-time products (Omar's decision 2): a 1-year pass and lifetime. protocol's
+ * `LICENCE_PRODUCTS` (platform-api imports no protocol; test/store-products.test.ts pins the two).
+ */
+export const STORE_PRODUCTS = ['pass', 'lifetime'] as const;
+export type StoreProduct = (typeof STORE_PRODUCTS)[number];
+
+/**
+ * A store the TV buys in and posts the receipt from, as the server names it (protocol's
+ * `PURCHASE_STORES`): Samsung Checkout (step 76a), or the desktop's fake (step 74a2). LG's
+ * Paymentwall (step 75a) pays by its own form, and its licence comes to the server by pingback.
+ */
+export const STORE_IDS = ['samsung', 'fake'] as const;
+export type StoreId = (typeof STORE_IDS)[number];
+
+/** A product as the store sells it here. */
+export interface StoreOffer {
+  readonly product: StoreProduct;
+  /** The store's own price text (its currency, digits and format), shown as it is. */
+  readonly price: string;
+}
+
+/** What the store sells here, and where. */
+export interface StoreShelf {
+  /**
+   * The country the store sells in: ISO 3166-1 alpha-2, upper case. The purchase names it (Samsung:
+   * "The country code must be retrieved from the TV").
+   */
+  readonly country: string;
+  readonly offers: readonly StoreOffer[];
+}
+
+/** A purchase's end: the store's receipt, or why there is none (the viewer `cancelled`, or the store `failed`). */
+export type StoreBuy = { readonly ok: true; readonly receipt: string } | { readonly ok: false; readonly failure: 'cancelled' | 'failed' };
+
+/** A purchase the store holds that the server may not have yet. */
+export interface StoreReceipt {
+  readonly product: StoreProduct;
+  /** The store's own reference (protocol's `storeRef`: 1–128 of `A-Z a-z 0-9 _ -`). */
+  readonly receipt: string;
+}
+
+/**
+ * A TV store (RELAY step 74a2): the products at its own prices, a purchase, and the purchases it
+ * holds. The licence worker posts a receipt to the server (`/v1/licence/purchase`), which checks it
+ * with the store; the app never decides a licence from the store's answer alone.
+ */
+export interface Store {
+  readonly id: StoreId;
+  /** What it sells here, `null` when it can't sell here (no country, no products, the store unreachable). */
+  products(): Promise<StoreShelf | null>;
+  /**
+   * Buys `product` for the household `customId` names (its id: Samsung's `OrderCustomID`, at most
+   * 100 characters), so the household is made before a purchase.
+   */
+  buy(product: StoreProduct, customId: string): Promise<StoreBuy>;
+  /** The purchases it holds that the server may not have (Samsung's unapplied invoices, step 76a). */
+  restore(): Promise<readonly StoreReceipt[]>;
+}
+
+/**
  * The only seam between the app and a TV platform. Later steps add the optional extras listed
  * in docs/architecture.md §1.1.
  */
@@ -266,6 +326,11 @@ export interface Platform {
    * (`unsupported`: Voice Guide reads `aria-live` regions instead).
    */
   speak(text: string): Promise<PlatformCall>;
+  /**
+   * The TV's store (RELAY step 74a2): the desktop's fake; Samsung Checkout from step 76a. Absent
+   * where the app buys nothing here (webOS: Paymentwall's form, step 75a).
+   */
+  readonly store?: Store;
   /** Leaves the app the platform's way (on webOS this is Back to the launcher). */
   exitApp(): void;
 }

@@ -838,6 +838,16 @@ export class DataEngine {
     return this.withWorker('licence', start, createLicenceClient, (client) => client.call('seats', request));
   }
 
+  /**
+   * The kept household's id (step 74a2), from a licence worker of its own: the store's `CustomID`
+   * for a purchase (licence.js hands it to the store only); `null` with none kept.
+   */
+  licenceHouseholdId(): Promise<string | null> {
+    const start = this.options.startLicenceWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
+    return this.withWorker('licence', start, createLicenceClient, (client) => client.call('householdId'));
+  }
+
   /** Frees a seat of the household (step 73b1), in a licence worker of its own; answers the TVs left. */
   licenceRemoveSeat(request: LicenceRemoveRequest): Promise<LicenceSeatsResult> {
     const start = this.options.startLicenceWorker;

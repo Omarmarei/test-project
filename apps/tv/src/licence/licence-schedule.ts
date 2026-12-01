@@ -1,6 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { computed, signal } from '@preact/signals';
-import type { LicenceLockReason, LicenceResult, LicenceRunRequest, LicenceViewState, PolicyLicence } from '@lablo/data/client';
+import type { LicenceLockReason, LicencePurchase, LicenceResult, LicenceRunRequest, LicenceViewState, PolicyLicence } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import { afterPaint } from '../data/after-paint';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
@@ -31,6 +31,9 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  *   `household`): the household made and this TV seated, in place of the check. It waits for the
  *   run in progress, as any run; its answer sets `view` (the seats, and that a code is kept).
  *   `checkNow({label, code})` (step 73b1) makes it a join of the typed code's household.
+ * - **A purchase or a voucher** (step 74a2): `checkNow({purchase})` makes the next run post the
+ *   store's receipt for the kept household, `checkNow({voucher})` redeem a voucher, each in place of
+ *   the check; their answers set `view` as a check's.
  * - **The TV's clock set** (step 72d): at the 5-minute tick and when the app shows, the TV's clock
  *   is compared with the running time (`performance.now`). A move of more than `LICENCE_JUMP_MS`
  *   either way since the last look (a clock set back or ahead, a sleep) runs the licence again:
@@ -156,8 +159,8 @@ export function runningClock(storage: CountStorage | null, perfNow: () => number
   };
 }
 
-/** The run's request but the policy, the count and a create: the build's, and the device ID after "Allow". */
-export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'household'>;
+/** The run's request but the policy, the count and what was asked: the build's, and the device ID after "Allow". */
+export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'household' | 'purchase' | 'voucher'>;
 
 /** A create (step 73a): this TV's label in the household; with a typed `code`, a join (step 73b1). */
 export interface LicenceCreate {
@@ -165,6 +168,19 @@ export interface LicenceCreate {
   /** A Lablo code exactly as a TV makes it (`readBackupCode` reads the typed text). */
   readonly code?: string;
 }
+
+/** A purchase (step 74a2): what the store sold, posted for the kept household. */
+export interface LicenceBuy {
+  readonly purchase: LicencePurchase;
+}
+
+/** A voucher (step 74a2): 12 Crockford characters, upper case. */
+export interface LicenceRedeem {
+  readonly voucher: string;
+}
+
+/** What a run asked for does in place of the check. */
+export type LicenceAsk = LicenceCreate | LicenceBuy | LicenceRedeem;
 
 export interface LicenceScheduleOptions {
   readonly engine: LicenceEngine;
@@ -197,10 +213,11 @@ export interface LicenceSchedule {
   start(): void;
   /**
    * A run now, or right after the one in progress, resolving with its answer (`null`: its worker
-   * died, before `start()`, or once disposed). With `create` (step 73a), that run makes the
-   * household and seats this TV in it, in place of the check.
+   * died, before `start()`, or once disposed). With a create (step 73a), that run makes the
+   * household and seats this TV in it, in place of the check; with a purchase or a voucher (step
+   * 74a2), it posts that instead.
    */
-  checkNow(create?: LicenceCreate): Promise<LicenceResult | null>;
+  checkNow(ask?: LicenceAsk): Promise<LicenceResult | null>;
   /** No licence worker is running (none is in the database). */
   idle(): boolean;
   /** Stops the schedule (a run in progress finishes, its answer is dropped). */
@@ -264,8 +281,8 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
   const unsubscribers: (() => void)[] = [];
   /** `checkNow` calls waiting for the next run's answer. */
   let waiters: ((result: LicenceResult | null) => void)[] = [];
-  /** The next run's create (step 73a), `null`: a check. */
-  let create: LicenceCreate | null = null;
+  /** What the next run was asked for (a create, step 73a; a purchase or a voucher, step 74a2), `null`: a check. */
+  let asked: LicenceAsk | null = null;
 
   const apply = (result: LicenceResult): void => {
     if (disposed) return;
@@ -312,8 +329,8 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
     jumped();
     const answered = waiters;
     waiters = [];
-    const household = create;
-    create = null;
+    const ask = asked;
+    asked = null;
     const policy = options.policy.peek();
     ranWith = policyKey(policy);
     let next = LICENCE_RETRY_MS;
@@ -329,7 +346,11 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
         policy: policy === undefined ? null : policy,
         counted: running.counted(),
       };
-      if (household !== null) request.household = household.code === undefined ? { label: household.label } : { label: household.label, code: household.code };
+      if (ask !== null) {
+        if ('purchase' in ask) request.purchase = ask.purchase;
+        else if ('voucher' in ask) request.voucher = ask.voucher;
+        else request.household = ask.code === undefined ? { label: ask.label } : { label: ask.label, code: ask.code };
+      }
       running.keep();
       const result = await engine.checkLicence(request, apply);
       apply(result);
@@ -389,10 +410,10 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
       });
       unsubscribers.push(options.policy.subscribe(() => maybeRun()));
     },
-    checkNow(asked?: LicenceCreate) {
+    checkNow(ask?: LicenceAsk) {
       if (!started || disposed) return Promise.resolve(null);
       return new Promise<LicenceResult | null>((resolve) => {
-        if (asked !== undefined) create = asked;
+        if (ask !== undefined) asked = ask;
         waiters.push(resolve);
         void run();
       });
