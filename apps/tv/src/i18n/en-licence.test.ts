@@ -1,0 +1,113 @@
+// RELAY step 74a1: licence.js's English words live in licence.js (./en-licence.ts), not in main.js.
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { pseudoLocalize } from '@lablo/ui';
+import { afterEach, describe, expect, it } from 'vitest';
+import { AR } from './ar';
+import { EN } from './en';
+import { EN_LICENCE } from './en-licence';
+import { ENGLISH } from './english';
+import { appI18n } from './index';
+import { LOADED, addEnglish } from './loaded';
+
+const SRC = join(__dirname, '..');
+
+/** The app's sources by their path under apps/tv/src: no tests, no catalogs. */
+function sources(dir = SRC, found: Array<[string, string]> = []): Array<[string, string]> {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    const file = relative(SRC, path).replace(/\\/g, '/');
+    if (statSync(path).isDirectory()) {
+      if (file !== 'i18n') sources(path, found);
+    } else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) {
+      found.push([file, readFileSync(path, 'utf8')]);
+    }
+  }
+  return found;
+}
+
+/** The file that holds a source in the TV build: licence.js holds apps/tv/src/licence/screens/. */
+const holder = (file: string): string => (file.indexOf('licence/screens/') === 0 ? 'licence.js' : 'elsewhere');
+
+/** Each key and the sources that read it (its quoted literal: the screens call `t('licence.make')`). */
+function readers(keys: readonly string[]): Map<string, string[]> {
+  const all = sources();
+  const found = new Map<string, string[]>();
+  for (const key of keys) {
+    const quoted = new RegExp(`['"\`]${key.replace(/\./g, '\\.')}['"\`]`);
+    found.set(
+      key,
+      all.filter(([, text]) => quoted.test(text)).map(([file]) => file),
+    );
+  }
+  return found;
+}
+
+describe("licence.js's English words", () => {
+  const read = readers(Object.keys(ENGLISH));
+
+  it('finds the sources (the scan reads the screens and main alike)', () => {
+    expect(read.get('licence.make')).toEqual(['licence/screens/LicencePage.tsx']);
+    expect(read.get('licence.chip')).toEqual(['live/LiveApp.tsx']);
+    expect(read.get('action.cancel')!.length).toBeGreaterThan(1);
+  });
+
+  it('are read by licence.js alone: none is read anywhere else, so main never shows one before the file is in', () => {
+    const elsewhere = Object.keys(EN_LICENCE).filter((key) => read.get(key)!.some((file) => holder(file) !== 'licence.js'));
+    expect(elsewhere).toEqual([]);
+    const unread = Object.keys(EN_LICENCE).filter((key) => read.get(key)!.length === 0);
+    expect(unread).toEqual([]);
+  });
+
+  it('take every word licence.js alone reads: main.js keeps none of them', () => {
+    const onlyLicence = Object.keys(EN).filter((key) => {
+      const files = read.get(key)!;
+      return files.length > 0 && files.every((file) => holder(file) === 'licence.js');
+    });
+    expect(onlyLicence).toEqual([]);
+  });
+
+  it("share no key with main's English, and together they are the app's English (Arabic has every key)", () => {
+    expect(Object.keys(EN_LICENCE).filter((key) => key in EN)).toEqual([]);
+    expect(Object.keys(ENGLISH).sort()).toEqual([...Object.keys(EN), ...Object.keys(EN_LICENCE)].sort());
+    expect(Object.keys(AR).sort()).toEqual(Object.keys(ENGLISH).sort());
+    // Main's licence word: the live header's countdown.
+    expect('licence.chip' in EN).toBe(true);
+    expect('licence.make' in EN).toBe(false);
+  });
+});
+
+describe('addEnglish', () => {
+  const kept = LOADED.en;
+  afterEach(() => {
+    LOADED.en = kept;
+  });
+
+  it("adds licence.js's words to the app's English, keeping main's; a runtime made before finds them", () => {
+    // (test/vitest-setup.ts adds them, as on a TV once licence.js has loaded.)
+    expect(LOADED.en).toEqual(ENGLISH);
+    LOADED.en = EN as Partial<typeof ENGLISH> as typeof ENGLISH;
+    const before = appI18n('en-US', { isolate: false });
+    const pseudo = appI18n('en-XA', { isolate: false });
+    // Until licence.js is in, its key has no English: the runtime shows the key.
+    expect(appI18n('en-US').t('licence.make')).toBe('licence.make');
+    addEnglish(EN_LICENCE);
+    expect(before.t('licence.make')).toBe('Make a Lablo code');
+    expect(pseudo.t('licence.make')).toBe(pseudoLocalize(EN_LICENCE['licence.make']));
+    expect(appI18n('en-US', { isolate: false }).t('lock.buy')).toBe('Buy');
+    expect(appI18n('en-US', { isolate: false }).t('action.cancel')).toBe(EN['action.cancel']);
+    expect(LOADED.en).toEqual(ENGLISH);
+    // Main's catalog stays as written.
+    expect('licence.make' in EN).toBe(false);
+    // Twice is the same.
+    addEnglish(EN_LICENCE);
+    expect(LOADED.en).toEqual(ENGLISH);
+  });
+
+  it('leaves Arabic as it is', () => {
+    LOADED.en = EN as Partial<typeof ENGLISH> as typeof ENGLISH;
+    addEnglish(EN_LICENCE);
+    expect(LOADED.ar).toBe(AR);
+    expect(appI18n('ar-SA').t('licence.make')).toBe(AR['licence.make']);
+  });
+});

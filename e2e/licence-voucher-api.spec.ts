@@ -8,7 +8,7 @@ import { fromBase64Url, licenceKeys } from '@lablo/crypto';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { E2E_DATABASE, serverUrl, withDatabase } from '../apps/web/test/web-db';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
@@ -144,7 +144,7 @@ for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
   { locale: 'ar-SA', tag: 'ar' },
 ] as const) {
-  const words = tag === 'ar' ? AR : EN;
+  const words = tag === 'ar' ? AR : ENGLISH;
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
   test(`a lifetime voucher unlocks a locked TV through the real API (${locale})`, async ({ page }) => {

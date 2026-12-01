@@ -6,7 +6,7 @@ import { backupCodeText, deriveHouseholdKey, householdKeys, openSeatLabel, sealS
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { LICENCE_SEAT_PATH, lockingLicence } from '../tools/engines/src/licence-stand-in';
@@ -108,7 +108,7 @@ for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
   { locale: 'ar-SA', tag: 'ar' },
 ] as const) {
-  const words = tag === 'ar' ? AR : EN;
+  const words = tag === 'ar' ? AR : ENGLISH;
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
   test(`links the TV from the lock card with a phone (${locale})`, async ({ page }) => {
@@ -199,7 +199,7 @@ test('from the Licence page: a full code’s TVs, one removed, then joined (en-U
     await openSettings(remote, 'RIGHT');
     await toSettingsRow(remote, 'licence');
     await remote.go('OK', 'licence/actions/0');
-    expect(await text(page, 'licence-join')).toBe(EN['licence.have']);
+    expect(await text(page, 'licence-join')).toBe(ENGLISH['licence.have']);
     await remote.go('RIGHT', 'licence/actions/1');
     await remote.go('RIGHT', 'licence/actions/2');
     await remote.go('OK', 'licence-link/actions/0');
@@ -217,10 +217,10 @@ test('from the Licence page: a full code’s TVs, one removed, then joined (en-U
     await expect.poll(() => session.polls, { timeout: 1_500 }).toBe(before + 1);
     await phoneLinks(config.origin, code, KNOWN);
     await expect(page.getByTestId('licence-link')).toHaveAttribute('data-notice', 'full', { timeout: 60_000 });
-    expect(await text(page, 'licence-link-notice')).toBe(EN['licence.joinFull']);
+    expect(await text(page, 'licence-link-notice')).toBe(ENGLISH['licence.joinFull']);
     await expect.poll(() => statusOf(code), { timeout: 15_000 }).toBe('full');
     await remote.expectFocus('licence-link/actions/0');
-    expect([await text(page, 'licence-link-see'), await text(page, 'licence-link-new-code')]).toEqual([EN['licence.seeTvs'], EN['pair.newCode']]);
+    expect([await text(page, 'licence-link-see'), await text(page, 'licence-link-new-code')]).toEqual([ENGLISH['licence.seeTvs'], ENGLISH['pair.newCode']]);
     await page.screenshot({ path: path.join(SHOTS, 'licence-link-en-full.png') });
   });
 
@@ -243,7 +243,7 @@ test('from the Licence page: a full code’s TVs, one removed, then joined (en-U
     await phoneLinks(config.origin, code, KNOWN);
     await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
     await expect.poll(() => statusOf(code), { timeout: 15_000 }).toBe('joined');
-    expect(await text(page, 'licence-household-line')).toBe(EN['licence.joined']);
+    expect(await text(page, 'licence-household-line')).toBe(ENGLISH['licence.joined']);
     await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.seats, v.household])), { timeout: 15_000 }).toEqual([5, true]);
     expect(await page.locator('.licence__buttons [data-testid]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')))).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
   });

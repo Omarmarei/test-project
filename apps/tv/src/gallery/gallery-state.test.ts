@@ -3,7 +3,7 @@ import { LAYOUT, listHeight } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
 import { DEMO_CATEGORIES, DEMO_CHANNELS, DEMO_TILES } from './gallery-data';
 import { appI18n } from '../i18n';
-import { EN } from '../i18n/en';
+import { ENGLISH } from '../i18n/english';
 import { ACTIONS, CHANNELS_VISIBLE, DISABLED_ACTION, GALLERY, RAIL_VISIBLE, createGallery } from './gallery-state';
 
 function setup(rootBack: RootBackPolicy = 'exit-dialog') {
@@ -177,8 +177,8 @@ describe('the gallery’s words', () => {
     const en = appI18n('en-US');
     const ar = appI18n('ar-SA');
     for (const key of [...ACTIONS, ...DEMO_CATEGORIES]) {
-      expect(Object.keys(EN), key).toContain(key);
-      expect(en.t(key), key).toBe(EN[key]);
+      expect(Object.keys(ENGLISH), key).toContain(key);
+      expect(en.t(key), key).toBe(ENGLISH[key]);
       expect(/[\u0600-\u06ff]/.test(ar.t(key)), key).toBe(true);
     }
     expect(DEMO_TILES.length).toBe(6);

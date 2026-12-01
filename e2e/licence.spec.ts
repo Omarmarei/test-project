@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { lockingLicence } from '../tools/engines/src/licence-stand-in';
@@ -69,7 +69,7 @@ for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
   { locale: 'ar-SA', tag: 'ar' },
 ] as const) {
-  const words = tag === 'ar' ? AR : EN;
+  const words = tag === 'ar' ? AR : ENGLISH;
   // The key towards the reading end.
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
   const says =

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
 import { AR } from '../i18n/ar';
-import { EN } from '../i18n/en';
+import { ENGLISH } from '../i18n/english';
 import { HIJRI_MONTHS, hijriText, hijriToday, shownHijri } from './hijri-date';
 
 /**
@@ -63,7 +63,7 @@ describe('hijriText (RELAY step 69f2)', () => {
     for (let month = 1; month <= 12; month += 1) {
       expect(hijriText(en, { year: 1448, month, day: 2 })).toBe(`2 ${english[month - 1]} 1448`);
       expect(hijriText(ar, { year: 1448, month, day: 2 })).toBe(`2 ${arabic[month - 1]} 1448`);
-      expect(EN[HIJRI_MONTHS[month - 1]!]).toContain(english[month - 1]);
+      expect(ENGLISH[HIJRI_MONTHS[month - 1]!]).toContain(english[month - 1]);
       expect(AR[HIJRI_MONTHS[month - 1]!]).toContain(arabic[month - 1]);
     }
   });

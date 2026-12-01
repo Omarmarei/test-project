@@ -9,5 +9,19 @@ type AppCatalog = Readonly<Record<MessageKey, string>>;
  * (`loadLanguage` in ./index.ts; ar.js). Kept apart from ./index.ts, with nothing but the
  * catalogs to import (not even @lablo/ui's types: the root project type-checks test/ without
  * JSX), so a test setup can register a catalog at almost no cost (test/vitest-setup.ts).
+ *
+ * English comes in parts (step 74a1): main's (./en.ts) from the start, and licence.js's words
+ * (./en-licence.ts) once that file adds them (`addEnglish`). Until then a licence.js key has no
+ * English and the runtime would show the key itself, which no screen does: only licence.js's
+ * screens read those keys (./en-licence.test.ts), and they paint after the file has loaded.
  */
-export const LOADED: { readonly en: AppCatalog; ar?: AppCatalog } = { en: EN };
+export const LOADED: { en: AppCatalog; ar?: AppCatalog } = { en: EN as Partial<AppCatalog> as AppCatalog };
+
+/**
+ * Adds a lazy file's English words to the app's English (licence.js's, step 74a1). It makes a new
+ * object, so main's catalog stays as written; a runtime made before finds them too (for a key its
+ * own catalog lacks it reads `LOADED.en`).
+ */
+export function addEnglish(words: Partial<AppCatalog>): void {
+  LOADED.en = { ...LOADED.en, ...words };
+}
