@@ -38,17 +38,24 @@
  *   and `remove()` frees one (`POST <base>/v1/licence/seat/remove`), each label opened with the
  *   household's label key. Both name the TV by its kept key and the household by the kept code,
  *   or by a typed one (a TV with no seat freeing one on a full code); no token comes back.
+ * - **The link's sender** (step 73b2b1): `link()` sends the kept code (a restore's `{code}` too:
+ *   the code's text is what goes) to a new TV's link session, by the code that TV shows: its key
+ *   from `GET <base>/v1/link/<pairCode>` (a link's session only), the code sealed to it
+ *   (`sealHouseholdLink`), then `POST …/payload`. `linkProgress()` reads `GET …/status` for the
+ *   new TV's status. Neither needs the TV's licence key; no code kept: `refused`, nothing sent.
  *
  * Answers and failures never hold a URL, an id or a secret: the app may log them.
  */
-import { deriveBackupMaster, deriveHouseholdKey, fromBase64Url, householdKeys, licenceKeys, newHouseholdCode, openSeatLabel, randomBytes, sealSeatLabel, toBase64Url, utf8, verifyLicenceToken } from '@lablo/crypto';
+import { deriveBackupMaster, deriveHouseholdKey, fromBase64Url, householdKeys, licenceKeys, newHouseholdCode, openSeatLabel, randomBytes, sealHouseholdLink, sealSeatLabel, toBase64Url, utf8, verifyLicenceToken } from '@lablo/crypto';
 import type { LicenceKeys } from '@lablo/crypto';
 import type { LicencePlatform, LicenceTokenDoc } from '@lablo/protocol/licence';
 import { LICENCE_PLATFORMS, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, seatListResponseSchema } from '@lablo/protocol/licence';
+import type { PairStatus } from '@lablo/protocol/pairing';
+import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema } from '@lablo/protocol/pairing';
 import { versionParts } from '@lablo/protocol/rules';
 import { BACKUP_MASTER_KEY, readMasterRecord, secretCheck } from './backup-master';
 import type { DeriveMaster } from './backup-service';
-import type { ByteResponse, ByteTransport } from './bytes';
+import type { ByteRequest, ByteResponse, ByteTransport } from './bytes';
 import type { PolicyLicence } from './config-policy';
 import type { HouseholdRecord } from './household-record';
 import { LICENCE_HOUSEHOLD_KEY, isHouseholdCode, readHousehold } from './household-record';
@@ -138,6 +145,35 @@ export interface LicenceSeat {
 /** The household's TVs, or why not (`refused` too when no TV key or household is kept: nothing sent). */
 export type LicenceSeatsResult = { ok: true; seats: LicenceSeat[] } | { ok: false; failure: LicenceFailure };
 
+/** A link's request (step 73b2b1): the code a new TV shows on its link screen. */
+export interface LicenceLinkRequest {
+  /** The API's origin, `http(s)://host[:port]`, no path. */
+  base: string;
+  /** The new TV's pairing code: 8 Crockford characters, upper case (`pairCode`). */
+  pairCode: string;
+}
+
+/**
+ * Why the code wasn't sent (step 73b2b1): no code kept (`refused`, nothing sent) or a 400, 401 or
+ * 413; no link session has the pairing code, it ended, or it is another purpose's (`unknown`, a
+ * 404); a code was sent to it before (`used`, a 409); 429 (`rate`); no connection, the time limit,
+ * another status or an answer that isn't the key, a long answer.
+ */
+export type LicenceLinkFailure = 'refused' | 'unknown' | 'used' | 'rate' | 'network' | 'timeout' | 'status' | 'too-large';
+
+/** Whether the code went to the new TV's session. */
+export type LicenceLinkResult = { ok: true } | { ok: false; failure: LicenceLinkFailure };
+
+/**
+ * How far the sent code got (step 73b2b1): the new TV's session `open` (nothing sent yet), the code
+ * `sent`, `received` by the new TV, `done` with its status; `ended` (404: the session is gone or
+ * ended with nothing sent); `failed` when the progress couldn't be read.
+ */
+export type LicenceLinkProgress =
+  | { state: 'open' | 'sent' | 'received' | 'ended' }
+  | { state: 'done'; status: PairStatus }
+  | { state: 'failed'; failure: LicenceLinkFailure };
+
 /**
  * Why the check (or the create) gave no token: no connection, the time limit, a status, 429, a
  * refusal (400, 401, 413; a create with no policy), a 409 (a create: a sixth seat, or the TV seated
@@ -217,6 +253,19 @@ function checkSeatsRequest(request: LicenceSeatsRequest, seat: string | null): v
   if (ORIGIN.exec(request.base) === null) throw new TypeError("A seat list's base is the API's http(s) origin");
   if (request.code !== undefined && request.code !== null && !isHouseholdCode(request.code)) throw new TypeError("A seat list's code is a Lablo code as a TV makes it");
   if (seat !== null && (typeof seat !== 'string' || SEAT_ID.exec(seat) === null)) throw new TypeError('A seat is 16 bytes, base64url');
+}
+
+function checkLinkRequest(request: LicenceLinkRequest): void {
+  if (ORIGIN.exec(request.base) === null) throw new TypeError("A link's base is the API's http(s) origin");
+  if (!pairCode.safeParse(request.pairCode).success) throw new TypeError("A link's code is 8 Crockford characters, upper case");
+}
+
+/** A link's failure (step 73b2b1): 404 is `unknown`, 409 `used`, the others as the transport's. */
+function linkFailure(answer: { failure: LicenceFailure; status: number }): LicenceLinkFailure {
+  if (answer.status === 404) return 'unknown';
+  if (answer.status === 409) return 'used';
+  const failure = answer.failure;
+  return failure === 'refused' || failure === 'rate' || failure === 'network' || failure === 'timeout' || failure === 'too-large' ? failure : 'status';
 }
 
 /** The kept master record's bytes, or `null` when it isn't one. */
@@ -423,6 +472,40 @@ export class LicenceService {
     return key;
   }
 
+  /** Sends the kept code to a new TV's link session (step 73b2b1); see the module's comment. */
+  async link(request: LicenceLinkRequest): Promise<LicenceLinkResult> {
+    checkLinkRequest(request);
+    const db = await this.options.openDb();
+    let kept: { code: string } | null;
+    try {
+      kept = readHousehold(await kvValue(db, LICENCE_HOUSEHOLD_KEY));
+    } finally {
+      db.close();
+    }
+    if (kept === null) return { ok: false, failure: 'refused' };
+    const url = request.base + '/v1/link/' + request.pairCode;
+    const key = await this.call(url, { method: 'GET' });
+    if (key.failure !== null) return { ok: false, failure: linkFailure(key) };
+    const session = pairTvKeyResponseSchema.safeParse(parseJson(key.text));
+    if (!session.success) return { ok: false, failure: 'status' };
+    // The route answers a link's session only; any other purpose is no session to send to.
+    if (session.data.purpose !== 'link') return { ok: false, failure: 'unknown' };
+    const sealed = sealHouseholdLink(kept.code, fromBase64Url(session.data.tvPk)!);
+    const body = '{"phonePk":"' + sealed.phonePk + '","nonce":"' + sealed.nonce + '","ct":"' + sealed.ct + '"}';
+    const sent = await this.post(url + '/payload', body);
+    return sent.failure !== null ? { ok: false, failure: linkFailure(sent) } : { ok: true };
+  }
+
+  /** How far the code sent to a new TV got (step 73b2b1); see the module's comment. */
+  async linkProgress(request: LicenceLinkRequest): Promise<LicenceLinkProgress> {
+    checkLinkRequest(request);
+    const answer = await this.call(request.base + '/v1/link/' + request.pairCode + '/status', { method: 'GET' });
+    if (answer.failure !== null) return answer.status === 404 ? { state: 'ended' } : { state: 'failed', failure: linkFailure(answer) };
+    const progress = pairProgressResponseSchema.safeParse(parseJson(answer.text));
+    if (!progress.success) return { state: 'failed', failure: 'status' };
+    return progress.data.state === 'done' ? { state: 'done', status: progress.data.status } : { state: progress.data.state };
+  }
+
   /** The TV's licence keys from the kept master, or one chosen and kept now; `null` when it can't be kept. */
   private async keys(db: IDBDatabase, request: LicenceRunRequest): Promise<LicenceKeys | null> {
     const kept = readLicenceMaster(await kvValue(db, LICENCE_MASTER_KEY));
@@ -480,8 +563,13 @@ export class LicenceService {
     return this.post(request.base + (join ? '/v1/licence/seat' : '/v1/licence/household'), body);
   }
 
-  /** The answer text within `LICENCE_TIMEOUT_MS` (Chromium 53 can't abort a fetch: a late answer is cancelled when it comes). */
+  /** A JSON post's answer text, as `call`. */
   private post(url: string, body: string): Promise<Answer> {
+    return this.call(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+  }
+
+  /** The answer text within `LICENCE_TIMEOUT_MS` (Chromium 53 can't abort a fetch: a late answer is cancelled when it comes). */
+  private call(url: string, request: ByteRequest): Promise<Answer> {
     return new Promise<Answer>((resolve) => {
       let settled = false;
       let response: ByteResponse | null = null;
@@ -491,7 +579,7 @@ export class LicenceService {
         if (response !== null) response.cancel();
         resolve({ failure: 'timeout', status: 0 });
       });
-      void this.exchange(url, body, (opened) => {
+      void this.exchange(url, request, (opened) => {
         response = opened;
         if (settled) opened.cancel();
       }).then((answer) => {
@@ -502,10 +590,10 @@ export class LicenceService {
     });
   }
 
-  private async exchange(url: string, body: string, opened: (response: ByteResponse) => void): Promise<Answer> {
+  private async exchange(url: string, request: ByteRequest, opened: (response: ByteResponse) => void): Promise<Answer> {
     let response: ByteResponse;
     try {
-      response = await this.options.transport.get(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+      response = await this.options.transport.get(url, request);
     } catch {
       return { failure: 'network', status: 0 };
     }
@@ -552,7 +640,8 @@ async function kvValue(db: IDBDatabase, key: string): Promise<unknown> {
 
 /**
  * The licence worker's RPC methods (licence.worker.ts): `run`, with the cached state as the
- * `cached` event first; `code` (step 73a); `seats` and `remove` (step 73b1).
+ * `cached` event first; `code` (step 73a); `seats` and `remove` (step 73b1); `link` and
+ * `linkProgress` (step 73b2b1).
  */
 export function licenceHandlers(options: LicenceServiceOptions) {
   const service = new LicenceService(options);
@@ -561,5 +650,7 @@ export function licenceHandlers(options: LicenceServiceOptions) {
     code: (): Promise<string | null> => service.code(),
     seats: (request: LicenceSeatsRequest): Promise<LicenceSeatsResult> => service.seats(request),
     remove: (request: LicenceRemoveRequest): Promise<LicenceSeatsResult> => service.remove(request),
+    link: (request: LicenceLinkRequest): Promise<LicenceLinkResult> => service.link(request),
+    linkProgress: (request: LicenceLinkRequest): Promise<LicenceLinkProgress> => service.linkProgress(request),
   };
 }

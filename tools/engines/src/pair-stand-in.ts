@@ -25,7 +25,10 @@
  *   `/dev/blob/pair/<sid>/<fileId>?m=PUT|GET&n=<size>&e=<exp>&s=<token>`, honoured only exactly as
  *   given and before `e` (403 otherwise). A PUT takes exactly `n` bytes (400 otherwise); a GET
  *   answers the bytes with CORS `*` and their length, or 404 once they are gone;
- * - the TV's CORS: any origin, an `OPTIONS` preflight for `authorization` and `content-type`.
+ * - the TV's CORS: any origin, an `OPTIONS` preflight for `authorization` and `content-type`;
+ * - a link's sender (RELAY step 73b2b1): `GET /v1/link/:code`, `POST /v1/link/:code/payload` and
+ *   `GET /v1/link/:code/status` answer as the phone's three, for a link's session only (another
+ *   purpose's is 404, as an unknown code), each answer with the TV's CORS.
  *
  * The test reads what happened (`sessions`, `blobs`) and can end a code at once (`expire`).
  */
@@ -40,6 +43,8 @@ export const STAND_IN_CODE_MS = 10 * 60_000;
 export const STAND_IN_URL_MS = 10 * 60_000;
 /** Where the blob's URLs start (apps/web's `DEV_BLOB_PATH`). */
 export const BLOB_PATH = '/dev/blob/';
+/** Where a link's sender's routes start (step 73b2b1). */
+export const LINK_PATH = '/v1/link/';
 
 /** Crockford base32 (no I, L, O, U). */
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -129,10 +134,10 @@ function newCode(): string {
   return code;
 }
 
-/** The path a stand-in answers: the pairing API's or the blob's. */
+/** The path a stand-in answers: the pairing API's (a link's sender's too, step 73b2b1) or the blob's. */
 export function standInPath(url: string): boolean {
   const path = url.split('?')[0]!;
-  return path === '/v1/pair' || path.startsWith('/v1/pair/') || path.startsWith(BLOB_PATH);
+  return path === '/v1/pair' || path.startsWith('/v1/pair/') || path.startsWith(LINK_PATH) || path.startsWith(BLOB_PATH);
 }
 
 /** The blob of a session's file (apps/web's `pairBlobKey`). */
@@ -165,6 +170,7 @@ export class PairStandIn {
     if (path.startsWith(BLOB_PATH)) return this.blob(method, url, body);
     if (method === 'OPTIONS') return { status: 204, headers: PREFLIGHT, body: '' };
     const parts = path.split('/').slice(3);
+    if (path.startsWith(LINK_PATH)) return this.link(method, parts, body);
     if (path === '/v1/pair' && method === 'POST') return this.create(body);
     if (parts[0] === 's' && parts.length >= 2) {
       const session = this.sessions.find((s) => s.sid === parts[1]);
@@ -185,6 +191,20 @@ export class PairStandIn {
     if (parts.length === 2 && parts[1] === 'upload-url' && method === 'POST') return this.uploadUrl(session, body);
     if (parts.length === 2 && parts[1] === 'status' && method === 'GET') return this.progress(session);
     return error(404, 'not_found', false);
+  }
+
+  /** A link's sender's route (step 73b2b1): the phone's answers for a link's session only, with CORS. */
+  private link(method: string, parts: readonly string[], body: Uint8Array): StandInAnswer {
+    const code = parts[0] ?? '';
+    const found = pairCode.safeParse(code).success ? this.byCode(code) : undefined;
+    const session = found !== undefined && found.purpose === 'link' ? found : undefined;
+    if (parts.length === 1 && method === 'GET') {
+      if (session === undefined || session.exp <= this.now()) return error(404, 'not_found');
+      return json(200, { tvPk: session.tvPk, exp: session.exp, purpose: session.purpose });
+    }
+    if (parts.length === 2 && parts[1] === 'payload' && method === 'POST') return this.post(session, body, true);
+    if (parts.length === 2 && parts[1] === 'status' && method === 'GET') return this.progress(session, true);
+    return error(404, 'not_found');
   }
 
   private byCode(code: string): StandInSession | undefined {
@@ -214,24 +234,24 @@ export class PairStandIn {
     return json(201, { sid: session.sid, code: session.code, pollToken: session.pollToken, exp: session.exp });
   }
 
-  /** Why the phone's code can't take a payload or a file now: null when it can. */
-  private codeRefusal(session: StandInSession | undefined): StandInAnswer | null {
-    if (session === undefined) return error(404, 'not_found', false);
+  /** Why the phone's code (or a link's sender's) can't take a payload or a file now: null when it can. */
+  private codeRefusal(session: StandInSession | undefined, cors = false): StandInAnswer | null {
+    if (session === undefined) return error(404, 'not_found', cors);
     const sent = session.payload !== null || session.delivered;
-    if (!sent && session.exp <= this.now()) return error(404, 'not_found', false);
-    return sent ? error(409, 'conflict', false) : null;
+    if (!sent && session.exp <= this.now()) return error(404, 'not_found', cors);
+    return sent ? error(409, 'conflict', cors) : null;
   }
 
-  private post(session: StandInSession | undefined, body: Uint8Array): StandInAnswer {
-    if (session === undefined) return error(404, 'not_found', false);
+  private post(session: StandInSession | undefined, body: Uint8Array, cors = false): StandInAnswer {
+    if (session === undefined) return error(404, 'not_found', cors);
     const sealed = sealedPayloadSchema.safeParse(parse(body));
-    if (!sealed.success) return error(400, 'bad_request', false);
-    const refused = this.codeRefusal(session);
+    if (!sealed.success) return error(400, 'bad_request', cors);
+    const refused = this.codeRefusal(session, cors);
     if (refused !== null) return refused;
     const payload: SealedPayloadWire = { phonePk: sealed.data.phonePk, nonce: sealed.data.nonce, ct: sealed.data.ct };
     session.payload = payload;
     session.posted.push(payload);
-    return json(200, { state: 'sent' }, false);
+    return json(200, { state: 'sent' }, cors);
   }
 
   /** The phone's upload: a PUT for exactly `size` bytes; an earlier file of the session is deleted. */
@@ -288,15 +308,15 @@ export class PairStandIn {
     session.fileId = null;
   }
 
-  private progress(session: StandInSession | undefined): StandInAnswer {
-    if (session === undefined) return error(404, 'not_found', false);
+  private progress(session: StandInSession | undefined, cors = false): StandInAnswer {
+    if (session === undefined) return error(404, 'not_found', cors);
     let answer: PairProgressResponse;
     if (session.status !== null) answer = { state: 'done', status: session.status };
     else if (session.delivered) answer = { state: 'received' };
     else if (session.payload !== null) answer = { state: 'sent' };
     else if (session.exp > this.now()) answer = { state: 'open', exp: session.exp };
-    else return error(404, 'not_found', false);
-    return json(200, answer, false);
+    else return error(404, 'not_found', cors);
+    return json(200, answer, cors);
   }
 
   private poll(session: StandInSession): StandInAnswer {

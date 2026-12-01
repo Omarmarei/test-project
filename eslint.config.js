@@ -313,7 +313,8 @@ export default defineConfig(
       // `@lablo/data/check-backup`, that worker's checks for the vectors page (step 32b), its
       // seventh telemetry's (step 33b1), its eighth the extras worker (step 62b), its ninth the
       // licence's (step 72a), which reads the licence's schemas from `@lablo/protocol/licence`
-      // rather than protocol's index (every other schema and its polyfills would come along).
+      // rather than protocol's index (every other schema and its polyfills would come along), and
+      // pairing's from `@lablo/protocol/pairing` for the link's sender (step 73b2b1).
       'boundaries/entry-point': [
         'error',
         {
@@ -323,7 +324,7 @@ export default defineConfig(
             { target: ['data'], allow: ['src/client.ts', 'src/query.worker.ts', 'src/ingest.worker.ts', 'src/epg.worker.ts', 'src/config.worker.ts', 'src/pair.worker.ts', 'src/backup.worker.ts', 'src/telemetry.worker.ts', 'src/extras.worker.ts', 'src/licence.worker.ts', 'src/check-backup.ts'] },
             { target: ['core'], allow: ['src/check-qr.ts'] },
             { target: ['crypto'], allow: ['src/check-vectors.ts', 'src/backup-code.ts'] },
-            { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/rules.ts', 'src/licence.ts'] },
+            { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/rules.ts', 'src/licence.ts', 'src/pairing.ts'] },
           ],
         },
       ],
