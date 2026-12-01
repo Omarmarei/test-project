@@ -185,8 +185,9 @@ describe('POST /v1/pair', () => {
     expect(JSON.stringify(saved)).not.toContain(tv.pollToken);
   });
 
-  it("keeps a check's purpose (RELAY step 38c4); an add's, given or not, is null", async () => {
+  it("keeps a check's purpose (RELAY step 38c4) and a link's (73b2a); an add's, given or not, is null", async () => {
     expect((await row((await newTv(deps(), undefined, 'check')).sid))!.purpose).toBe('check');
+    expect((await row((await newTv(deps(), undefined, 'link')).sid))!.purpose).toBe('link');
     expect((await row((await newTv(deps(), undefined, 'add')).sid))!.purpose).toBeNull();
     const made = await answer(createPair(deps(), request('POST', '/v1/pair', { body: { tvPk: toBase64Url(newBoxKeyPair().publicKey), purpose: 'reset' } })));
     expect(made).toMatchObject({ status: 400, body: { error: 'bad_request' }, cors: '*' });
@@ -258,6 +259,12 @@ describe('GET /v1/pair/:code', () => {
     const tv = await newTv(deps(), undefined, 'check');
     const got = await answer(pairTvKey(deps(), request('GET', `/v1/pair/${tv.code}`), tv.code));
     expect(got.body).toStrictEqual({ tvPk: toBase64Url(tv.keys.publicKey), exp: tv.exp, purpose: 'check' });
+  });
+
+  it("gives a link's purpose (RELAY step 73b2a)", async () => {
+    const tv = await newTv(deps(), undefined, 'link');
+    const got = await answer(pairTvKey(deps(), request('GET', `/v1/pair/${tv.code}`), tv.code));
+    expect(got.body).toStrictEqual({ tvPk: toBase64Url(tv.keys.publicKey), exp: tv.exp, purpose: 'link' });
   });
 
   it('answers 404 for an unknown, malformed or ended code', async () => {
@@ -512,6 +519,29 @@ describe('POST /v1/pair/s/:sid/status', () => {
       expect((await row(check.sid))!.status).toBeNull();
       expect(await report(check, status)).toMatchObject({ status: 200, body: { state: 'done', status } });
       expect(await progress(check)).toMatchObject({ status: 200, body: { state: 'done', status } });
+    }
+  });
+
+  it("takes a link's five statuses only for a link, and no other purpose's for a link (RELAY step 73b2a)", async () => {
+    const add = await newTv();
+    await send(add);
+    await poll(add);
+    const check = await newTv(deps(), undefined, 'check');
+    await send(check);
+    await poll(check);
+    for (const status of ['joined', 'unknown_code', 'full', 'elsewhere', 'join_failed']) {
+      expect([status, (await report(add, status)).status, (await report(check, status)).status]).toStrictEqual([status, 400, 400]);
+    }
+    expect((await row(add.sid))!.status).toBeNull();
+    expect((await row(check.sid))!.status).toBeNull();
+    for (const status of ['joined', 'unknown_code', 'full', 'elsewhere', 'join_failed']) {
+      const link = await newTv(deps(), undefined, 'link');
+      await send(link);
+      await poll(link);
+      for (const other of ['ok', 'match', 'no_match']) expect([other, (await report(link, other)).status]).toStrictEqual([other, 400]);
+      expect((await row(link.sid))!.status).toBeNull();
+      expect(await report(link, status)).toMatchObject({ status: 200, body: { state: 'done', status } });
+      expect(await progress(link)).toMatchObject({ status: 200, body: { state: 'done', status } });
     }
   });
 });

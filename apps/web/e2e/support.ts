@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test as base, expect } from '@playwright/test';
 import type * as Pg from 'pg';
-import { newBoxKeyPair, openPairPayload, sha256, toBase64Url, utf8 } from '@lablo/crypto';
+import { newBoxKeyPair, openHouseholdLink, openPairPayload, sha256, toBase64Url, utf8 } from '@lablo/crypto';
 import type { PairPayload, PairPurpose, PairStatus } from '@lablo/protocol';
 import { pairCreateResponseSchema, pairFileUrlResponseSchema, pairPayloadSchema, pairPollResponseSchema } from '@lablo/protocol';
 import { E2E_DATABASE, serverUrl, WEB, withDatabase } from '../test/web-db';
@@ -34,7 +34,7 @@ export class Tv {
   constructor(
     private readonly request: APIRequestContext,
     private readonly address: string,
-    /** Why the TV shows its code (RELAY step 38c4): a check's QR link and session say so. */
+    /** Why the TV shows its code (RELAY step 38c4): a check's (or step 73b2a's link's) QR link and session say so. */
     readonly purpose: PairPurpose = 'add',
   ) {}
 
@@ -42,9 +42,9 @@ export class Tv {
     return toBase64Url(this.keys.publicKey);
   }
 
-  /** The QR link's path and fragment (a check's ends `&p=check`, as the TV's does). */
+  /** The QR link's path and fragment (a check's ends `&p=check`, a link's `&p=link`, as the TV's do). */
   get qrPath(): string {
-    return `/p#c=${this.code}&k=${this.tvPk}${this.purpose === 'check' ? '&p=check' : ''}`;
+    return `/p#c=${this.code}&k=${this.tvPk}${this.purpose === 'add' ? '' : `&p=${this.purpose}`}`;
   }
 
   private headers(token = false): Record<string, string> {
@@ -52,7 +52,7 @@ export class Tv {
   }
 
   async register(): Promise<this> {
-    const data = this.purpose === 'check' ? { tvPk: this.tvPk, purpose: 'check' } : { tvPk: this.tvPk };
+    const data = this.purpose === 'add' ? { tvPk: this.tvPk } : { tvPk: this.tvPk, purpose: this.purpose };
     const answer = await this.request.post('/v1/pair', { data, headers: this.headers() });
     expect(answer.status()).toBe(201);
     const made = pairCreateResponseSchema.parse(await answer.json());
@@ -80,6 +80,20 @@ export class Tv {
       expect(got.state).toBe('ready');
     }).toPass({ timeout: 10_000, intervals: [250] });
     return payload!;
+  }
+
+  /** A link's (RELAY step 73b2a): polls until the phone's payload is there, then gives the Lablo code it opens to (never JSON). */
+  async receiveLink(): Promise<string> {
+    let code: string | null = null;
+    await expect(async () => {
+      const answer = await this.request.get(`/v1/pair/s/${this.sid}`, { headers: this.headers(true) });
+      expect(answer.status()).toBe(200);
+      const polled = pairPollResponseSchema.parse(await answer.json());
+      expect(polled.state).toBe('ready');
+      if (polled.state === 'ready') code = openHouseholdLink(polled.payload, this.keys.secretKey);
+    }).toPass({ timeout: 10_000, intervals: [250] });
+    expect(code, 'the payload opens to a Lablo code with the TV’s secret key').not.toBeNull();
+    return code!;
   }
 
   async report(status: PairStatus): Promise<void> {

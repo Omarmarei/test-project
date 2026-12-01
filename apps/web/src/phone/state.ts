@@ -8,7 +8,8 @@
  *
  * A code's purpose (RELAY step 38c4) comes with its target: for the PIN's login check the form
  * offers only the login and the link (a file chosen before is kept, not offered) and sends the
- * source alone (`checkFor`), and the progress words the TV's check.
+ * source alone (`checkFor`), and the progress words the TV's check. A link's (step 73b2a) asks
+ * only the Lablo code (`values.lablo`, `checkLink`), kept with the other values.
  */
 import type { PairProgressResponse, PairPurpose, PairStatus, PairTvKeyResponse } from '@lablo/protocol';
 import { PAIR_EPG_MAX } from '@lablo/protocol';
@@ -16,7 +17,7 @@ import type { ApiResult } from './api';
 import type { QrTarget } from './code';
 import { normalizeCode } from './code';
 import type { FieldKey, FormProblems, FormValues, PickedFile, SourceType } from './form';
-import { checkFor, EMPTY_VALUES } from './form';
+import { checkFor, checkLink, EMPTY_VALUES, problemsFor } from './form';
 import type { Lang } from './lang';
 
 /** The code and the TV's key the payload is sealed to, and the code's purpose (from the QR link, or the server for a typed code). */
@@ -114,7 +115,7 @@ function purposeOf(view: View): PairPurpose {
 
 /** A field, the type or the file changed: the problems follow while they show. */
 function withValues(state: PageState, values: FormValues, type = state.type, file = state.file): PageState {
-  return { ...state, type, values, file, problems: state.showProblems ? checkFor(purposeOf(state.view), type, values, file).problems : {} };
+  return { ...state, type, values, file, problems: state.showProblems ? problemsFor(purposeOf(state.view), type, values, file) : {} };
 }
 
 export function reduce(state: PageState, event: PageEvent): PageState {
@@ -195,7 +196,9 @@ export function reduce(state: PageState, event: PageEvent): PageState {
 
     case 'send': {
       if (view.kind !== 'form' || view.busy) return state;
-      const checked = checkFor(view.target.purpose, state.type, state.values, state.file);
+      // A link's form: the Lablo code alone (step 73b2a).
+      const link = view.target.purpose === 'link' ? checkLink(state.values) : null;
+      const checked = link !== null ? { problems: link.problems, payload: link.code } : checkFor(view.target.purpose, state.type, state.values, state.file);
       if (checked.payload === null) return { ...state, problems: checked.problems, showProblems: true, view: { ...view, error: null } };
       return { ...state, problems: {}, showProblems: false, view: { ...view, busy: true, error: null } };
     }

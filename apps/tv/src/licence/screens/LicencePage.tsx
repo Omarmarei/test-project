@@ -20,7 +20,7 @@ const BUTTONS: Readonly<Record<LicenceAction, readonly [MessageKey, string, 'pri
   check: ['licence.check', 'licence-check', 'primary'],
   make: ['licence.make', 'licence-make', undefined],
   add: ['licence.add', 'licence-add', undefined],
-  join: ['licence.join', 'licence-join', undefined],
+  join: ['licence.have', 'licence-join', undefined],
   show: ['licence.show', 'licence-show', undefined],
   tvs: ['licence.tvs', 'licence-tvs', undefined],
   close: ['action.close', 'licence-close', undefined],

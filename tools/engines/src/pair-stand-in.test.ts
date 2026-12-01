@@ -72,6 +72,18 @@ describe('the stand-in’s purpose (step 38c4)', () => {
     expect(s.call('POST', `/v1/pair/s/${check.sid}/status`, '{"status":"no_match"}', check.pollToken).json).toEqual({ state: 'done', status: 'no_match' });
     expect(s.call('POST', '/v1/pair', JSON.stringify({ tvPk: add.session.tvPk, purpose: 'reset' })).status).toBe(400);
   });
+
+  it('keeps a link (step 73b2a), gives it to the phone, and takes only a link’s statuses for it', () => {
+    const s = setup();
+    const link = s.tv('link');
+    expect(link.session.purpose).toBe('link');
+    expect(s.call('GET', `/v1/pair/${link.code}`).json).toEqual({ tvPk: link.session.tvPk, exp: NOW + STAND_IN_CODE_MS, purpose: 'link' });
+    s.call('POST', `/v1/pair/${link.code}/payload`, JSON.stringify(SEALED));
+    s.call('GET', `/v1/pair/s/${link.sid}`, '', link.pollToken);
+    for (const other of ['ok', 'match']) expect(s.call('POST', `/v1/pair/s/${link.sid}/status`, `{"status":"${other}"}`, link.pollToken).status).toBe(400);
+    expect(link.session.status).toBeNull();
+    expect(s.call('POST', `/v1/pair/s/${link.sid}/status`, '{"status":"full"}', link.pollToken).json).toEqual({ state: 'done', status: 'full' });
+  });
 });
 
 describe('the stand-in’s file (step 31d2b2a)', () => {

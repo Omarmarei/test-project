@@ -8,10 +8,13 @@
  *   {tvPk}`; the answer gives the code, the poll token and the session id. Answers the code, the
  *   QR code's link `<base>/p#c=<code>&k=<tvPk>` and its modules, and the address to type. For the
  *   PIN's login check (RELAY step 38c4) the body carries `purpose: 'check'` and the link ends
- *   `&p=check`, so the phone page asks only for a login; an add's are as before.
+ *   `&p=check`, so the phone page asks only for a login; for a link to a Lablo code (step 73b2a),
+ *   `purpose: 'link'` and `&p=link`, so it asks for the Lablo code; an add's are as before.
  * - `poll()`: `GET <base>/v1/pair/s/<sid>` with the poll token. `ready` comes once, with the
  *   payload opened by the secret key and parsed by `pairPayloadSchema`; the key is forgotten then,
- *   and when the payload doesn't open or parse (`unreadable`). The session ends with the code
+ *   and when the payload doesn't open or parse (`unreadable`). A link's session (step 73b2a)
+ *   answers `code` instead, the Lablo code's text opened by `openHouseholdLink` (never JSON); a
+ *   payload that isn't exactly a code is `unreadable`, and an add's or a check's never answers it. The session ends with the code
  *   (410), with its row (404), on a wrong token (401) or a payload read before (409).
  * - `file(port)` (RELAY step 31d2a): after `ready` with an M3U file, `GET <base>/v1/pair/s/<sid>/file`
  *   with the poll token gives the file's presigned URL (its key must be the payload's); a path is
@@ -30,7 +33,7 @@
 import type { QrMatrix } from '@lablo/core';
 import { encodeQr, qrFits } from '@lablo/core';
 import type { BoxKeyPair, SealedPayload } from '@lablo/crypto';
-import { fileCipherLength, fromBase64Url, newBoxKeyPair, openPairPayload, toBase64Url } from '@lablo/crypto';
+import { fileCipherLength, fromBase64Url, newBoxKeyPair, openHouseholdLink, openPairPayload, toBase64Url } from '@lablo/crypto';
 import type { PairFile, PairPayload, PairPurpose, PairStatus } from '@lablo/protocol';
 import { PAIR_BODY_MAX_BYTES, PAIR_STATUSES, pairCreateResponseSchema, pairFileUrlResponseSchema, pairPayloadSchema, pairPollResponseSchema } from '@lablo/protocol';
 import type { ByteResponse, ByteSource, ByteTransport } from './bytes';
@@ -69,6 +72,8 @@ export type PairPollResult =
   | { readonly state: 'waiting' }
   /** The phone's payload, opened and parsed. Its session is kept for `status`. */
   | { readonly state: 'ready'; readonly payload: PairPayload }
+  /** A link's payload (step 73b2a): the Lablo code, opened. Its session is kept for `status`. */
+  | { readonly state: 'code'; readonly code: string }
   /** A payload came but didn't open or parse (not from the phone page): the session is over. */
   | { readonly state: 'unreadable' }
   /** The code ended with nothing sent, the session is gone, or there is none: a new code is needed. */
@@ -103,6 +108,8 @@ interface Session {
   readonly base: string;
   readonly sid: string;
   readonly token: string;
+  /** A link's (step 73b2a): its payload is a Lablo code. */
+  readonly link: boolean;
   secretKey: Uint8Array | null;
   /** The payload was read: `status` may go, once. */
   read: boolean;
@@ -160,18 +167,18 @@ export class PairService {
     this.keyPair = options.keyPair ?? newBoxKeyPair;
   }
 
-  /** A new code, replacing the session before it (whose key is forgotten); `check`: for the PIN's login check (step 38c4). */
+  /** A new code, replacing the session before it (whose key is forgotten); `check`: for the PIN's login check (step 38c4); `link`: for a Lablo code (step 73b2a). */
   async open(base: string, purpose: PairPurpose = 'add'): Promise<PairOpenResult> {
     this.close();
     const origin = ORIGIN.exec(base);
     if (origin === null) throw new Error('The pairing base must be an http(s) origin');
     const keys = this.keyPair();
     const tvPk = toBase64Url(keys.publicKey);
-    const check = purpose === 'check';
-    const suffix = check ? '&p=check' : '';
+    const add = purpose === 'add';
+    const suffix = add ? '' : '&p=' + purpose;
     // Before asking for a code: the code is 8 ASCII characters like these, so the link is as long.
     if (!qrFits(base + '/p#c=00000000&k=' + tvPk + suffix)) throw new Error('The pairing link is too long for a QR code');
-    const body = '{"tvPk":"' + tvPk + (check ? '","purpose":"check"}' : '"}');
+    const body = '{"tvPk":"' + tvPk + (add ? '"}' : '","purpose":"' + purpose + '"}');
     const answer = await this.request('POST', base + '/v1/pair', body, null);
     if (answer.failure !== null) return { ok: false, failure: answer.failure, retryMs: null };
     if (answer.status === 429) return { ok: false, failure: 'rate', retryMs: retryAfterMs(answer.retryAfter) };
@@ -181,7 +188,7 @@ export class PairService {
     const { sid, code, pollToken, exp } = created.data;
     const link = base + '/p#c=' + code + '&k=' + tvPk + suffix;
     const qr = encodeQr(link) as QrMatrix;
-    this.session = { base, sid, token: pollToken, secretKey: keys.secretKey, read: false, file: null, feed: null };
+    this.session = { base, sid, token: pollToken, link: purpose === 'link', secretKey: keys.secretKey, read: false, file: null, feed: null };
     return { ok: true, code: { code, exp, link, typed: base.slice(origin[1]!.length + 3) + '/p', qr } };
   }
 
@@ -203,9 +210,17 @@ export class PairService {
     if (!polled.success) return { state: 'failed', failure: 'malformed' };
     if (polled.data.state === 'waiting') return { state: 'waiting' };
     // The server deleted the payload with this read: whatever happens next, the key is done.
-    const opened = openPairPayload(polled.data.payload as SealedPayload, session.secretKey!);
+    const box = polled.data.payload as SealedPayload;
+    const key = session.secretKey!;
     session.secretKey = null;
     session.read = true;
+    if (session.link) {
+      const code = openHouseholdLink(box, key);
+      if (code !== null) return { state: 'code', code };
+      this.close();
+      return { state: 'unreadable' };
+    }
+    const opened = openPairPayload(box, key);
     const payload = opened === null ? null : readPayload(opened);
     if (payload === null) {
       this.close();

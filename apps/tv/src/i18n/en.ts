@@ -623,6 +623,12 @@ export const EN = {
   'licence.remove': 'Remove',
   'licence.removing': 'Removing…',
   'licence.removeFailed': "Lablo couldn't remove it. Try again later.",
+  // The link screen (RELAY step 73b2a): a phone sends the Lablo code to this TV.
+  'licence.have': 'I have a Lablo code',
+  'licence.linkTitle': 'Add this TV to your Lablo code',
+  'licence.linkPhone': 'Your phone then asks for your Lablo code.',
+  'licence.linkPrivate': 'Your Lablo code is encrypted on your phone. Only this TV can read it.',
+  'licence.linkType': 'Type the Lablo code instead',
   'lock.over': 'Your trial or pass has ended. Buy a licence to keep watching, or add this TV to a licence you have.',
   'lock.open': 'Settings, Check the connection, Help and your backup stay open.',
   'lock.buy': 'Buy',

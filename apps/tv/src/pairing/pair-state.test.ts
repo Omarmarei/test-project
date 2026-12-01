@@ -340,6 +340,18 @@ describe('a code and its poll', () => {
     expect(t.kind()).toBe('ended');
   });
 
+  it("treats a Lablo code (a link's answer, RELAY step 73b2a) as unreadable: a new code with a note, no load, no status", async () => {
+    const t = setup();
+    const s = await t.opened();
+    await t.tick();
+    await s.polled({ state: 'code', code: '0123456789ABCDEFGHJKMNPQRS' });
+    expect(t.pairing.view.value).toEqual({ kind: 'opening', note: 'unreadable' });
+    expect(s.opens).toHaveLength(2);
+    expect(t.loads).toEqual([]);
+    expect(s.statuses).toEqual([]);
+    expect(t.pairing.draft.value).toBeNull();
+  });
+
   it.each<[string, PairPayload]>([
     ['a server the form refuses', { v: 1, source: { type: 'xtream', server: 'ftp://panel.test', username: 'u', password: 'p' } }],
     ['an empty login', { v: 1, source: { type: 'xtream', server: 'panel.test', username: '  ', password: 'p' } }],

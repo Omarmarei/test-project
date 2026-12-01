@@ -110,6 +110,7 @@ export {
   PAIR_PAYLOAD_MAX_BYTES,
   PAIR_STATUSES,
   PAIR_CHECK_STATUSES,
+  PAIR_LINK_STATUSES,
   PAIR_PURPOSES,
   pairFileSchema,
   pairFileUrlResponseSchema,

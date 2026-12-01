@@ -357,6 +357,48 @@ describe('the PIN’s login check (RELAY step 38c4)', () => {
   });
 });
 
+describe('the link to a Lablo code (RELAY step 73b2a)', () => {
+  const LINK: Target = { code: '7K3MQ9XD', tvPk: KEY, purpose: 'link' };
+  const linkForm: View = { kind: 'form', target: LINK, busy: false, error: null, retryAfterS: 0 };
+  const LABLO = '7ABC DEFG HJKM NPQR STVW XYZ0 12';
+
+  it('takes the purpose from the typed code’s key answer, or from the QR link', () => {
+    const asking = run(start, { type: 'start' }, { type: 'codeInput', input: LINK.code }, { type: 'codeSubmit' });
+    expect(reduce(asking, { type: 'codeAnswer', code: LINK.code, result: ok({ tvPk: KEY, exp: 5, purpose: 'link' }) }).view).toEqual(linkForm);
+    const checking = reduce(start, { type: 'qr', target: LINK });
+    expect(reduce(checking, { type: 'progressAnswer', code: LINK.code, result: ok({ state: 'open', exp: 1 }) }).view).toEqual(linkForm);
+    expect(reduce(checking, { type: 'progressAnswer', code: LINK.code, result: ok({ state: 'received' }) }).view).toEqual({ kind: 'progress', code: LINK.code, state: 'received', sentType: null, purpose: 'link' });
+  });
+
+  it('checks the Lablo code alone: a source’s fields typed before are no problem; its problem follows the typing', () => {
+    const typed = run(formState, { type: 'again', keep: true }, { type: 'codeInput', input: LINK.code }, { type: 'codeSubmit' }, { type: 'codeAnswer', code: LINK.code, result: ok({ tvPk: KEY, exp: 5, purpose: 'link' }) });
+    expect(typed.view).toEqual(linkForm);
+    const refused = reduce(typed, { type: 'send' });
+    expect(refused.problems).toEqual({ lablo: 'required' });
+    expect(refused.view).toEqual(linkForm);
+    const short = reduce(refused, { type: 'field', key: 'lablo', value: '7ABC' });
+    expect(short.problems).toEqual({ lablo: 'code' });
+    const good = reduce(short, { type: 'field', key: 'lablo', value: LABLO });
+    expect(good.problems).toEqual({});
+    const sent = reduce(good, { type: 'send' });
+    expect(sent.view).toEqual({ ...linkForm, busy: true });
+    expect(sent.values.lablo).toBe(LABLO);
+  });
+
+  it('follows the link to the TV’s answer; "again" keeps the typed code or empties it', () => {
+    const busy = run(start, { type: 'qr', target: LINK }, { type: 'progressAnswer', code: LINK.code, result: ok({ state: 'open', exp: 1 }) }, { type: 'field', key: 'lablo', value: LABLO }, { type: 'send' });
+    const sent = reduce(busy, { type: 'sendAnswer', code: LINK.code, result: ok({ state: 'sent' }) });
+    expect(sent.view).toEqual({ kind: 'progress', code: LINK.code, state: 'sent', sentType: 'xtream', purpose: 'link' });
+    const received = reduce(sent, { type: 'progressAnswer', code: LINK.code, result: ok({ state: 'received' }) });
+    for (const status of ['joined', 'unknown_code', 'full', 'elsewhere', 'join_failed'] as const) {
+      const done = reduce(received, { type: 'progressAnswer', code: LINK.code, result: ok({ state: 'done', status }) });
+      expect(done.view).toEqual({ kind: 'done', code: LINK.code, status, sentType: 'xtream' });
+      expect(reduce(done, { type: 'again', keep: true }).values.lablo).toBe(LABLO);
+      expect(reduce(done, { type: 'again', keep: false }).values.lablo).toBe('');
+    }
+  });
+});
+
 describe('the language', () => {
   it('changes in any view and keeps everything else', () => {
     for (const state of [start, formState, filled, sending]) {

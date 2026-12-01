@@ -12,6 +12,7 @@ import { EN } from '../apps/tv/src/i18n/en';
 import { SETTINGS_ITEMS } from '../apps/tv/src/settings/settings-items';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { lockingLicence } from '../tools/engines/src/licence-stand-in';
+import { phoneLinks } from '../tools/engines/src/pair-phone';
 import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
@@ -600,6 +601,19 @@ for (const { locale, tag } of [
             };
             await remote.go(next, 'licence/actions/1');
             await remote.go(next, 'licence/actions/2');
+            // The link screen (step 73b2a): the code, its QR code and the phone's steps; a phone's full code then.
+            await remote.go('OK', 'licence-link/actions/0');
+            const linkScreen = page.getByTestId('licence-link');
+            await expect(linkScreen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+            await look('licence-link');
+            config.licence.join = { state: 'trial', trialEnds: Date.now() + 42 * 86_400_000 };
+            await phoneLinks(config.origin, (await linkScreen.getAttribute('data-code')) ?? '', FULL_CODE);
+            await expect(linkScreen).toHaveAttribute('data-notice', 'full', { timeout: 30_000 });
+            await look('licence-link-full');
+            config.licence.join = null;
+            await remote.go(next, 'licence-link/actions/1');
+            await remote.go('OK', 'licence-link/actions/0');
+            await expect(linkScreen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
             await remote.go('OK', 'licence-join/field/0');
             await typeCode('7ABC');
             await remote.press('OK');

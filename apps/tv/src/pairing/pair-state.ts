@@ -367,7 +367,8 @@ export function createPairing(options: PairingOptions): Pairing {
       codes += 1;
       if (codes < PAIR_CODES) openCode(null);
       else show({ kind: 'ended' });
-    } else if (result.state === 'unreadable') {
+    } else if (result.state === 'unreadable' || result.state === 'code') {
+      // (A Lablo code answers only a link's session, licence.js's: never this screen's, step 73b2a.)
       codes = 0;
       openCode('unreadable');
     } else {

@@ -4,13 +4,13 @@
  * shows.
  */
 import type { SealedPayload } from '@lablo/crypto';
-import { FILE_FRAME_BYTES, fileCipherLength, fileFrameCount, fromBase64Url, newFileKey, newFileNonceBase, sealFileFrame, sealPairPayload, toBase64Url, utf8 } from '@lablo/crypto';
+import { FILE_FRAME_BYTES, fileCipherLength, fileFrameCount, fromBase64Url, newFileKey, newFileNonceBase, sealFileFrame, sealHouseholdLink, sealPairPayload, toBase64Url, utf8 } from '@lablo/crypto';
 import type { PairFile } from '@lablo/protocol';
 import type { PhoneApi } from './api';
 import type { QrTarget } from './code';
 import { normalizeCode } from './code';
 import type { PickedFile } from './form';
-import { checkFor, withFile } from './form';
+import { checkFor, checkLink, withFile } from './form';
 import type { PageEvent, PageState } from './state';
 
 export interface FlowDeps {
@@ -18,6 +18,8 @@ export interface FlowDeps {
   readonly dispatch: (event: PageEvent) => void;
   /** The browser's `sealPairPayload` (tests pass their own to see the plain payload). */
   readonly seal?: (plain: Uint8Array, tvPk: Uint8Array) => SealedPayload;
+  /** The browser's `sealHouseholdLink` for a link's Lablo code (step 73b2a; tests pass their own). */
+  readonly sealLink?: (code: string, tvPk: Uint8Array) => SealedPayload;
 }
 
 /** The typed code: the TV's key from the server, then the form. */
@@ -78,14 +80,25 @@ async function uploadFile(file: PickedFile, code: string, deps: FlowDeps): Promi
   return { ok: true, file: { key: target.value.key, fileKey: toBase64Url(sealed.fileKey), base: toBase64Url(sealed.base), size: file.size } };
 }
 
-/** The form: checked for its purpose (a check's: the source alone), a file uploaded encrypted, the payload sealed to the TV's key in this browser, and posted. */
+/**
+ * The form: checked for its purpose (a check's: the source alone), a file uploaded encrypted, the
+ * payload sealed to the TV's key in this browser, and posted. A link's (step 73b2a): the Lablo code
+ * alone, as the TV made it, sealed with `sealHouseholdLink` (never JSON, never the form's source).
+ */
 export async function send(state: PageState, deps: FlowDeps): Promise<void> {
   const view = state.view;
   if (view.kind !== 'form' || view.busy) return;
   deps.dispatch({ type: 'send' });
+  const code = view.target.code;
+  if (view.target.purpose === 'link') {
+    const lablo = checkLink(state.values).code;
+    if (lablo === null) return;
+    const box = (deps.sealLink ?? sealHouseholdLink)(lablo, fromBase64Url(view.target.tvPk)!);
+    deps.dispatch({ type: 'sendAnswer', code, result: await deps.api.send(code, box) });
+    return;
+  }
   const checked = checkFor(view.target.purpose, state.type, state.values, state.file);
   if (checked.payload === null) return;
-  const code = view.target.code;
   let payload = checked.payload;
   if (payload.source.type === 'm3u-file') {
     const uploaded = await uploadFile(state.file!, code, deps);

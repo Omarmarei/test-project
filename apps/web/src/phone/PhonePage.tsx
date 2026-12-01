@@ -8,6 +8,7 @@
  * `progress.ts`'s. Every text comes from `catalog.ts`. For the PIN's login check (RELAY step
  * 38c4) the form asks only the login or the link, and the result words the TV's check.
  */
+import { BACKUP_CODE_LENGTH } from '@lablo/crypto';
 import { PAIR_EPG_MAX } from '@lablo/protocol';
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
@@ -124,7 +125,7 @@ function body(state: PageState, view: View, t: T, deps: Deps, heading: RefObject
       return (
         <section className="phone__card">
           <h1 ref={heading} tabIndex={-1} className="phone__title">
-            {t(view.target.purpose === 'check' ? 'check.title' : 'code.title')}
+            {t(view.target.purpose === 'check' ? 'check.title' : view.target.purpose === 'link' ? 'link.title' : 'code.title')}
           </h1>
           <p role="status" className="phone__muted">
             {t('code.checking')}
@@ -225,6 +226,7 @@ const PROBLEM_TEXT: Readonly<Record<FieldProblem, MessageKey>> = {
   empty: 'field.fileEmpty',
   large: 'field.fileLarge',
   unreadable: 'field.fileUnreadable',
+  code: 'field.labloCode',
 };
 
 const LINK_PARAMS: Params = { http: 'http://', https: 'https://' };
@@ -235,7 +237,7 @@ function FormView({ state, view, t, deps, heading }: ViewProps<'form'>): ReactNo
   const maxSize = fileSize(state.lang, FILE_MAX_BYTES);
   const problemText = (key: FieldKey): string | null => {
     const problem = problems[key];
-    return problem === undefined ? null : t(PROBLEM_TEXT[problem], { ...LINK_PARAMS, max: maxSize });
+    return problem === undefined ? null : t(PROBLEM_TEXT[problem], { ...LINK_PARAMS, max: maxSize, n: BACKUP_CODE_LENGTH });
   };
 
   const field = (key: TextField, label: MessageKey, options: { hint?: string; type?: string; dir?: 'ltr' | 'auto'; maxLength: number; autoComplete?: string }): ReactNode => {
@@ -284,6 +286,54 @@ function FormView({ state, view, t, deps, heading }: ViewProps<'form'>): ReactNo
   );
 
   const anyProblem = showProblems && Object.keys(problems).length > 0;
+  const errors = (
+    <>
+      {anyProblem ? (
+        <p role="alert" className="phone__error" data-error="problems">
+          {t('form.check')}
+        </p>
+      ) : null}
+      {view.error === null ? null : (
+        <p role="alert" className="phone__error" data-error={view.error}>
+          {view.error === 'limited' ? t('error.limited', { n: Math.ceil(view.retryAfterS / 60) }) : t('error.network')}
+        </p>
+      )}
+    </>
+  );
+  const forCode = (
+    <p className="phone__muted" data-testid="form-code">
+      {t('form.for', { code: groupCode(view.target.code) })}{' '}
+      <button type="button" className="phone__link" disabled={busy} onClick={() => deps.dispatch({ type: 'again', keep: true })}>
+        {t('form.otherCode')}
+      </button>
+    </p>
+  );
+  // A link to a Lablo code (step 73b2a): the code alone, sealed for the TV showing the short code.
+  if (view.target.purpose === 'link') {
+    return (
+      <section className="phone__card" data-purpose="link">
+        <h1 ref={heading} tabIndex={-1} className="phone__title">
+          {t('link.title')}
+        </h1>
+        {forCode}
+        <p className="phone__muted">{t('link.body')}</p>
+        <form
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            void send(state, deps);
+          }}
+        >
+          {field('lablo', 'field.lablo', { hint: t('field.labloHint', { n: BACKUP_CODE_LENGTH }), maxLength: 64 })}
+          <p className="phone__private">{t('link.private')}</p>
+          {errors}
+          <button type="submit" className="phone__button" disabled={busy} data-testid="send">
+            {busy ? t('form.sending') : t('form.send')}
+          </button>
+        </form>
+      </section>
+    );
+  }
   // The PIN's login check (step 38c4): the login or the link alone.
   const check = view.target.purpose === 'check';
   return (
@@ -291,12 +341,7 @@ function FormView({ state, view, t, deps, heading }: ViewProps<'form'>): ReactNo
       <h1 ref={heading} tabIndex={-1} className="phone__title">
         {t(check ? 'check.title' : 'form.title')}
       </h1>
-      <p className="phone__muted" data-testid="form-code">
-        {t('form.for', { code: groupCode(view.target.code) })}{' '}
-        <button type="button" className="phone__link" disabled={busy} onClick={() => deps.dispatch({ type: 'again', keep: true })}>
-          {t('form.otherCode')}
-        </button>
-      </p>
+      {forCode}
       <p className="phone__muted">{t(check ? 'check.body' : 'form.body')}</p>
       <form
         noValidate
@@ -379,16 +424,7 @@ function FormView({ state, view, t, deps, heading }: ViewProps<'form'>): ReactNo
         {check ? null : field('name', 'field.name', { hint: t('field.nameHint'), dir: 'auto', maxLength: 80 })}
 
         <p className="phone__private">{t('form.private')}</p>
-        {anyProblem ? (
-          <p role="alert" className="phone__error" data-error="problems">
-            {t('form.check')}
-          </p>
-        ) : null}
-        {view.error === null ? null : (
-          <p role="alert" className="phone__error" data-error={view.error}>
-            {view.error === 'limited' ? t('error.limited', { n: Math.ceil(view.retryAfterS / 60) }) : t('error.network')}
-          </p>
-        )}
+        {errors}
         <button type="submit" className="phone__button" disabled={busy} data-testid="send">
           {busy ? t(state.type === 'file' ? 'form.sendingFile' : 'form.sending') : t('form.send')}
         </button>
@@ -489,8 +525,8 @@ function ProgressView({ view, t, deps, heading }: Omit<ViewProps<'progress' | 'd
     </li>
   );
   if (view.kind === 'done') {
-    // A check's match (step 38c4) is an end too: the TV takes it from there.
-    const ok = view.status === 'ok' || view.status === 'match';
+    // A check's match (step 38c4) and a link's join (step 73b2a) are ends too: the TV takes it from there.
+    const ok = view.status === 'ok' || view.status === 'match' || view.status === 'joined';
     return (
       <section className="phone__card">
         <h1 ref={heading} tabIndex={-1} className="phone__title">
@@ -505,7 +541,7 @@ function ProgressView({ view, t, deps, heading }: Omit<ViewProps<'progress' | 'd
           {t(statusKey(view.status, view.sentType))}
         </p>
         {ok ? null : <p className="phone__muted">{t('done.newCode')}</p>}
-        {view.status === 'match' ? null : (
+        {view.status === 'match' || view.status === 'joined' ? null : (
           <button type="button" className="phone__button" onClick={() => deps.dispatch({ type: 'again', keep: !ok })}>
             {ok ? t('done.another') : t('done.fix')}
           </button>
@@ -524,7 +560,7 @@ function ProgressView({ view, t, deps, heading }: Omit<ViewProps<'progress' | 'd
         {step('progress.result', received ? 'current' : 'pending')}
       </ol>
       <p role="status" aria-live="polite" className="phone__muted" data-testid="progress" data-state={view.state}>
-        {view.state === 'sent' ? t('progress.sentWaiting') : t(view.purpose === 'check' ? 'progress.receivedLogin' : 'progress.receivedChecking')}
+        {view.state === 'sent' ? t('progress.sentWaiting') : t(view.purpose === 'check' ? 'progress.receivedLogin' : view.purpose === 'link' ? 'progress.receivedLink' : 'progress.receivedChecking')}
       </p>
     </section>
   );

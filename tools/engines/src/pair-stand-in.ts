@@ -7,7 +7,7 @@
  *
  * The same answers as the real routes, without their database or rate limits:
  * - `POST /v1/pair` → 201 `{sid, code, pollToken, exp}` (a code lives `STAND_IN_CODE_MS`), the
- *   session's purpose kept (RELAY step 38c4: `check`, else an add);
+ *   session's purpose kept (RELAY step 38c4: `check`; step 73b2a: `link`; else an add);
  * - `GET /v1/pair/:code` → `{tvPk, exp, purpose}` while the code works, else 404;
  * - `POST /v1/pair/:code/upload-url` `{size}` (RELAY step 31d2b2a) → `{url, key, exp}`, a PUT for
  *   exactly that many bytes, while the code works and nothing was sent; asking again deletes the
@@ -200,7 +200,7 @@ export class PairStandIn {
       code: newCode(),
       tvPk: request.data.tvPk,
       pollToken: toBase64Url(randomBytes(32)),
-      purpose: request.data.purpose === 'check' ? 'check' : 'add',
+      purpose: request.data.purpose ?? 'add',
       exp: this.now() + STAND_IN_CODE_MS,
       payload: null,
       posted: [],

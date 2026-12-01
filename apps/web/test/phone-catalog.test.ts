@@ -109,6 +109,19 @@ describe('the catalog', () => {
     expect(t('en', statusKey('match', 'xtream'))).toBe('Your TV recognised the login. Choose the new PIN on your TV.');
     expect(t('ar', statusKey('no_match', 'm3u'))).toBe('هذه ليست بيانات الدخول لأي مصدر على تلفازك.');
   });
+
+  it('titles a link’s result: "TV added" for the join, the failure’s title for the rest (RELAY step 73b2a)', () => {
+    expect(['joined', 'unknown_code', 'full', 'elsewhere', 'join_failed'].map((status) => statusTitle(status as Parameters<typeof statusTitle>[0]))).toEqual([
+      'done.joinedTitle',
+      'done.failedTitle',
+      'done.failedTitle',
+      'done.failedTitle',
+      'done.failedTitle',
+    ]);
+    expect(t('en', 'done.joinedTitle')).toBe('TV added');
+    expect(t('en', statusKey('unknown_code', 'xtream'))).toBe('No TVs use this Lablo code. Check it against the one on your other TV.');
+    expect(t('en', 'field.labloCode', { n: 26 })).toBe(`A Lablo code has ${FSI}26${PDI} letters and numbers. Check it against the one on your TV.`);
+  });
 });
 
 describe('the language', () => {
