@@ -1,0 +1,11 @@
+// `pnpm test:relay` runs on Node against a real `wrangler dev`: Node's types (its WebSocket and
+// child_process), never the worker's sources.
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023"],
+    "types": ["node"]
+  },
+  "include": ["."]
+}

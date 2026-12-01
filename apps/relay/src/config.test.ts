@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import config from '../wrangler.json';
+import worker, { Room } from './worker';
+
+describe("the relay's Wrangler config (ADR-017)", () => {
+  it('names one Durable Object class on SQLite, two rate limits, and nothing else', () => {
+    expect(Object.keys(config).sort()).toEqual(['$schema', 'compatibility_date', 'durable_objects', 'main', 'migrations', 'name', 'observability', 'ratelimits', 'send_metrics']);
+    expect(config.name).toBe('lablo-relay');
+    expect(config.main).toBe('src/worker.ts');
+    expect(config.durable_objects).toEqual({ bindings: [{ name: 'ROOMS', class_name: 'Room' }] });
+    expect(config.migrations).toEqual([{ tag: 'v1', new_sqlite_classes: ['Room'] }]);
+  });
+
+  it('pins the rate limits by value: opens 10 a minute, connections 60 a minute, per address', () => {
+    expect(config.ratelimits).toEqual([
+      { name: 'OPEN_LIMIT', namespace_id: '7701', simple: { limit: 10, period: 60 } },
+      { name: 'JOIN_LIMIT', namespace_id: '7702', simple: { limit: 60, period: 60 } },
+    ]);
+  });
+
+  it('keeps no logs and sends Wrangler no metrics', () => {
+    expect(config.observability).toEqual({ enabled: false });
+    expect(config.send_metrics).toBe(false);
+  });
+
+  it('sets no vars: the times can only be shortened, by `wrangler dev --var` in test:relay', () => {
+    expect('vars' in config).toBe(false);
+  });
+
+  it('runs on a fixed compatibility date', () => {
+    expect(config.compatibility_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('exports the Durable Object class the config names, and a fetch handler', () => {
+    expect(typeof Room).toBe('function');
+    expect(Room.name).toBe(config.durable_objects.bindings[0]!.class_name);
+    expect(typeof worker.fetch).toBe('function');
+  });
+});

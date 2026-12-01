@@ -42,6 +42,7 @@ import {
   pairUploadResponseSchema,
   sealedPayloadSchema,
 } from './pairing';
+import { relayNoticeSchema, relayOpenResponseSchema } from './relay';
 import type { ProtocolSample, SampleSchema } from './samples';
 import { SAMPLES } from './samples';
 import { telemetryBatchSchema, telemetryEventSchema } from './telemetry';
@@ -89,6 +90,8 @@ export const SAMPLE_SCHEMAS: Readonly<Record<SampleSchema, z.ZodMiniType>> = {
   paymentStartResponse: paymentStartResponseSchema,
   licenceTokenResponse: licenceTokenResponseSchema,
   licenceTokenDoc: licenceTokenDocSchema,
+  relayOpenResponse: relayOpenResponseSchema,
+  relayNotice: relayNoticeSchema,
 };
 
 /** The name the results carry: `protocol:` and the sample's own. */

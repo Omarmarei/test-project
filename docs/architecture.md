@@ -26,6 +26,7 @@ lablo/
 ├─ apps/
 │  ├─ tv/               Composition root: screens, router, wiring, one entry file per platform
 │  ├─ web/              Next.js: /p pairing page, /v1/* API, legal pages, landing page
+│  ├─ relay/            Cloudflare Worker: a Durable Object per room, sealed frames between a TV and a phone (ADR-017, phase 2)
 │  └─ mock-provider/    Node (Fastify): Xtream/M3U/XMLTV/HLS/TS emulator, fault injection, LAN log collector
 ├─ packages/
 │  ├─ core/             Pure TS: models, ContentKey, Arabic/Latin normalization, M3U/Xtream/XMLTV parsers,
@@ -67,6 +68,7 @@ lablo/
 | platform-* | platform-api, player (to implement engines) | ui, data |
 | apps/tv | everything; picks the platform via a `__PLATFORM__` build define, so unused platform code is removed | — |
 | apps/web | protocol, crypto | core, data, and outbound `fetch` (only listed SDKs are allowed) |
+| apps/relay | protocol, crypto | everything else; any outbound request; `console` (ADR-017) |
 
 **The Platform interface** is the only seam between platforms:
 - `info()`: model, model year, firmware, Chromium version, tier (`low` for 2018–19, `full` for 2020+; since ADR-012 and ADR-015 every supported TV is `full`, and a year and engine both unknown also give `full`), locale, country
@@ -3283,6 +3285,33 @@ envelope   = {v:1, kdf:"scrypt-15-8-1", nonce:24B, ct: secretbox(gzip(profileJSO
 - **Adding on the TV:** the header has "Add from your phone" (when the app can pair) and then "Add a source". Its page takes the sources page's place: a kind (Xtream login or M3U playlist), onboarding's fields (`FORM_FIELDS`, label beside the box so five fit) typed with the settings' keyboard, onboarding's checks (`checkForm`), and the loader the phone's add uses (`createEngineLoader`). The config's `block-new-sources` refusal shows its words and loads nothing; the refreshes are held while a load runs (`busy`); "Cancel" and Back end the load and return to the form with what was typed; a failure says why and offers "Edit details" and "Try again"; the counts show on success, with "Set a PIN" and "Later" when locked groups came in and no PIN is set (the same pad as the phone's add). The first button of the dialog's page and the rows are read again when it is done.
 - **Tests:** unit +101 (`source-removal.test.ts` 8, `ingest-service-remove.test.ts` 2, `engine-remove-source.test.ts` 4, `sources-remove.test.ts` 13, `source-add.test.ts` 19, and the sources screen's and the login form's tests moved by the menu), `e2e/sources-manage.spec.ts` 6 (the menu, the confirm with the favourites counted in English and Arabic, the removal taking the catalog, the profile and the lists' keys, the add form's checks, a refused login, the counts; every button in the safe area; en-US, ar-SA, en-XA). Mutation `artifacts/mutate40f.py`, 65 written first: 61 caught at the first run, the 4 that lived were test gaps (a cancelled load's late progress, the kind's change clearing the problems and ending an edit), closed: 65/65.
 - **Sizes (Tizen):** main.js 489.6 of 500 KB, settings.js 149.3 of 150, the query worker 149.3 of 150, the ingest worker 142.4 of 150.
+
+### 3.5 The real-time relay (phase 2, ADR-017)
+
+The phone companion (step 78) and the family helper (step 79) need a live two-way channel between a TV and a phone. The pairing API polls over HTTP and keeps one payload in Postgres, so it can't be that channel. The relay is a separate service, `apps/relay`: a Cloudflare Worker with a Durable Object per room, over WebSocket. It forwards sealed binary frames between the room's two seats (`tv` and `phone`) and never reads them. [ADR-017](adr/ADR-017-realtime-relay.md) has the design and the close codes; the runbook is [docs/runbooks/relay.md](runbooks/relay.md).
+
+**Built in step 77a: ADR-017 and `apps/relay`** (RELAY 77a's "Refined in leg 245"; nothing deployed):
+- **Protocol** (`packages/protocol/src/relay.ts`, entry `@lablo/protocol/relay`, also in the index):
+  - `RELAY_SEATS`, `RELAY_ROOM_TTL_MS` (12 h), `RELAY_ROOM_IDLE_MS` (10 min), `RELAY_FRAME_MIN_BYTES` (40), `RELAY_FRAME_MAX_BYTES` (64 KiB), `RELAY_CLOSE`;
+  - `relayOpenResponseSchema` (`{room, exp}`), `relayNoticeSchema` (`{t: 'state', peer, exp}`), `relayId`;
+  - nine shared samples (the vectors page runs them on the old engine).
+- **The worker** (`apps/relay/src`):
+  - `http.ts`, the front: `GET /v1/health`, `POST /v1/rooms` (the open limit, a random id, the room opened, 201), the join's upgrade (the join limit, the URL read, handed to the room). Its refusals are sockets closed with a code.
+  - `room.ts`, `RoomCore`, the room's logic over narrow interfaces (sockets, storage with one alarm, a clock): the record `{exp, idleFrom, seats}` with each seat key's sha256; seating (refused, replaced, notices); forwarding binary frames under per-socket buckets (`limits.ts`); a client's close (answered with `close` in the runtime's event, which local workerd needs to end the connection promptly), the seat emptying, the idle clock; the alarm; the room's end, which deletes everything. Also `roomFetch` (the object's two requests) and `roomTimes` (`--var` may only shorten the times).
+  - `join.ts`, the join's URL; `worker.ts`, workerd's glue (`WebSocketPair`, the 101, the plain `Room` class on the hibernation API, the default export).
+  - `wrangler.json`: one SQLite Durable Object class, two rate limits (opens 10 and connections 60 a minute per address), observability off, no vars.
+- **Lint** (`eslint.config.js`): an `app-relay` element allowed protocol and crypto; `noOutboundRules` with the relay's own message plus `no-console` on `apps/relay/src`; protocol's `src/relay.ts` entry. `test/lint-relay.test.ts` proves them.
+- **CI:** `changes.mjs`'s `relay` output (the app, protocol, crypto, `vitest.relay.config.ts`, and the shared files) and the `relay` job (`pnpm build:relay`, then `pnpm test:relay`). **CI has 10 checks now.**
+- **Tests:**
+  - unit: apps/relay 69 (the room 36, the front 23, the config 6, the buckets 4); protocol +5; the lint 27; `ci-changes` +1;
+  - `pnpm test:relay`: 8 against `wrangler dev`: health, 426/404, the notices and frames both ways, the four refusals of a sender, the three refusals of a join, a replacement, the idle end, the time's end, the open limit;
+  - mutation (`artifacts/mutate77a.py`, the hand list written first): 88/88, a passing control in each group: the room, the front, the buckets, the join, the config and protocol 76 by `vitest`; the lint 4; the `changes` script 3; `worker.ts`'s glue 5 by `pnpm test:relay`. The first run left two alive and one test gap:
+    - a dead check in `over`, removed (`idleFrom` is null whenever a socket is in the room);
+    - a bucket test whose numbers cancelled out, now with a full bucket whose clock steps back;
+    - the `changes` test, now with `vitest.relay.config.ts` alone.
+    Writing the list also added four tests: a replaced socket's late frame, its close after the room wakes from hibernation, an idle alarm past the room's end, and a fake alarm cleared when it fires.
+- **Sizes:** the worker's bundle is 64.75 KiB (17.3 KiB gzipped), with zod/mini's schemas and noble's sha256 and no tweetnacl. No TV bundle changed except protocol's new samples on the vectors page.
+- **Found on the way:** local workerd finishes closing a socket that the room closed outside that socket's own event only when the room next hibernates (about 10 s of quiet). The tests wait for CLOSING there. Step 77c's client must not wait on those close events; 77e checks it on Cloudflare.
 
 ## 4. Build tooling and test strategy
 

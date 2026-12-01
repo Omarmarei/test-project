@@ -27,6 +27,7 @@ jobs:
   # scale, the player through Chromium and the lab), and web when the backend or the packages it
   # shares with the TV do. A run by hand runs them all, the nightly run media alone. A skipped job
   # counts as passed. The nightly run starts nothing unless NIGHTLY_MEDIA is "on" (see the top).
+  # The relay job (step 77a) runs when the relay or the packages it imports change.
   changes:
     if: github.event_name != 'schedule' || vars.NIGHTLY_MEDIA == 'on'
     runs-on: ubuntu-latest
@@ -36,6 +37,7 @@ jobs:
       engines: ${{ steps.diff.outputs.engines }}
       media: ${{ steps.diff.outputs.media }}
       web: ${{ steps.diff.outputs.web }}
+      relay: ${{ steps.diff.outputs.relay }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -47,11 +49,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" = "schedule" ]; then
-            printf 'code=false\nengines=false\nmedia=true\nweb=false\n' >> "$GITHUB_OUTPUT"
+            printf 'code=false\nengines=false\nmedia=true\nweb=false\nrelay=false\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT" != "pull_request" ]; then
-            printf 'code=true\nengines=true\nmedia=true\nweb=true\n' >> "$GITHUB_OUTPUT"
+            printf 'code=true\nengines=true\nmedia=true\nweb=true\nrelay=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git diff --name-only "$BASE" HEAD > changed.txt
@@ -319,6 +321,34 @@ jobs:
             artifacts/playwright-web-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  # The real-time relay (RELAY step 77a, ADR-017, docs/runbooks/relay.md): the worker bundled as a
+  # deploy would bundle it (`wrangler deploy --dry-run`: no account, nothing sent), then
+  # `pnpm test:relay`, the relay under `wrangler dev` (workerd) with WebSockets from Node: the
+  # Durable Object's sockets, alarm, close codes and rate-limit binding. Its unit tests run in
+  # `verify`. About 1 min of tests (they wait out the shortened room times).
+  relay:
+    needs: changes
+    if: needs.changes.outputs.relay == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm build:relay
+
+      - run: pnpm test:relay
 
   # Legal media set and scale fixtures (RELAY step 4, docs/runbooks/mock-provider.md "Media"):
   # ffmpeg generates the test channels and files, ffprobe validates what the mock serves, and the

@@ -1,0 +1,224 @@
+/**
+ * The relay in workerd (ADR-017, RELAY step 77a): `wrangler dev` (global-setup.relay.ts) with real
+ * WebSockets from Node, so the Durable Object's hibernation API, its alarm, the close codes of a
+ * refused upgrade and the rate-limit binding are the runtime's own. The room's logic in detail is
+ * in src/room.test.ts. Opens stay under the open limit (10 a minute) until the last test.
+ *
+ * Local workerd finishes closing a socket that the room closed outside that socket's own event (a
+ * replacement, the room's end) only when the room next hibernates, after about 10 s of quiet:
+ * Node's client gets the close frame at once (CLOSING) but its close event that much later. So
+ * those tests wait for CLOSING (ADR-017's consequences).
+ */
+import { randomBytes } from 'node:crypto';
+import type { RelaySeat } from '@lablo/protocol/relay';
+import { RELAY_CLOSE, relayNoticeSchema, relayOpenResponseSchema } from '@lablo/protocol/relay';
+import { describe, expect, inject, it } from 'vitest';
+import { TEST_IDLE_MS, TEST_TTL_MS } from './global-setup.relay';
+
+const base = inject('relayUrl');
+
+function newId(): string {
+  return randomBytes(16).toString('base64url');
+}
+
+function bytes(length: number): Uint8Array {
+  return new Uint8Array(randomBytes(length));
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function until(what: string, check: () => boolean, timeoutMs = 5000): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  while (!check()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await sleep(20);
+  }
+}
+
+async function openRoom(): Promise<{ room: string; exp: number }> {
+  const response = await fetch(`${base}/v1/rooms`, { method: 'POST' });
+  expect(response.status).toBe(201);
+  return relayOpenResponseSchema.parse(await response.json());
+}
+
+class Client {
+  readonly ws: WebSocket;
+  readonly notices: unknown[] = [];
+  readonly frames: Uint8Array[] = [];
+  closed: { code: number; reason: string } | null = null;
+
+  constructor(path: string) {
+    this.ws = new WebSocket(`${base.replace(/^http/, 'ws')}${path}`);
+    this.ws.binaryType = 'arraybuffer';
+    this.ws.onmessage = (event: MessageEvent) => {
+      if (typeof event.data === 'string') this.notices.push(JSON.parse(event.data) as unknown);
+      else this.frames.push(new Uint8Array(event.data as ArrayBuffer));
+    };
+    this.ws.onclose = (event: { code: number; reason: string }) => {
+      this.closed = { code: event.code, reason: event.reason };
+    };
+  }
+
+  /** Waits for the notice count to reach `count`; returns the latest. */
+  async notice(count: number): Promise<unknown> {
+    await until(`notice ${count}`, () => this.notices.length >= count || this.closed !== null);
+    expect(this.notices.length, JSON.stringify(this.closed)).toBeGreaterThanOrEqual(count);
+    return this.notices[count - 1];
+  }
+
+  async closedWith(timeoutMs = 15000): Promise<number> {
+    await until('the close', () => this.closed !== null, timeoutMs);
+    return this.closed!.code;
+  }
+
+  /** The relay's close frame has come (the close event may come later: see the top). */
+  async closing(): Promise<void> {
+    await until('the close frame', () => this.ws.readyState >= WebSocket.CLOSING, 3000);
+  }
+
+  async leave(): Promise<void> {
+    this.ws.close(1000, 'bye');
+    await this.closedWith();
+  }
+}
+
+function join(room: string, seat: RelaySeat, key: string): Client {
+  return new Client(`/v1/rooms/${room}/${seat}?key=${key}`);
+}
+
+describe('the relay under wrangler dev', () => {
+  it("answers its health check, and opens a room that ends at the test's time", async () => {
+    expect((await fetch(`${base}/v1/health`)).status).toBe(200);
+    const before = Date.now();
+    const { exp } = await openRoom();
+    expect(exp).toBeGreaterThanOrEqual(before + TEST_TTL_MS - 1000);
+    expect(exp).toBeLessThanOrEqual(Date.now() + TEST_TTL_MS + 1000);
+  });
+
+  it('answers 426 to a join without the upgrade, and 404 elsewhere', async () => {
+    expect((await fetch(`${base}/v1/rooms/${newId()}/tv?key=${newId()}`)).status).toBe(426);
+    expect((await fetch(`${base}/v1/rooms/${newId()}`)).status).toBe(404);
+    expect((await fetch(`${base}/open`, { method: 'POST' })).status).toBe(404);
+  });
+
+  it('seats a TV and a phone, tells each, and carries binary frames both ways byte for byte', async () => {
+    const { room, exp } = await openRoom();
+    const tv = join(room, 'tv', newId());
+    expect(await tv.notice(1)).toEqual({ t: 'state', peer: false, exp });
+    const phone = join(room, 'phone', newId());
+    expect(await phone.notice(1)).toEqual({ t: 'state', peer: true, exp });
+    expect(await tv.notice(2)).toEqual({ t: 'state', peer: true, exp });
+    for (const notice of [...tv.notices, ...phone.notices]) expect(relayNoticeSchema.safeParse(notice).success).toBe(true);
+
+    const down = bytes(48);
+    const up = bytes(65536);
+    tv.ws.send(down);
+    phone.ws.send(up);
+    await until('both frames', () => phone.frames.length === 1 && tv.frames.length === 1);
+    expect(phone.frames[0]).toEqual(down);
+    expect(tv.frames[0]).toEqual(up);
+
+    await phone.leave();
+    expect(await tv.notice(3)).toEqual({ t: 'state', peer: false, exp });
+    await tv.leave();
+  });
+
+  it('closes a sender of text (1003), of a short frame (1003), of an oversized one (1009) and of a burst (4008)', async () => {
+    const { room } = await openRoom();
+    const key = newId();
+    const phone = join(room, 'phone', newId());
+    await phone.notice(1);
+
+    const text = join(room, 'tv', key);
+    await text.notice(1);
+    text.ws.send('hello');
+    expect(await text.closedWith()).toBe(RELAY_CLOSE.unsupported);
+    await until('the TV leaving', () => phone.notices.length === 3);
+    expect(phone.notices[2]).toMatchObject({ peer: false });
+
+    const short = join(room, 'tv', key);
+    await short.notice(1);
+    short.ws.send(bytes(39));
+    expect(await short.closedWith()).toBe(RELAY_CLOSE.unsupported);
+
+    const big = join(room, 'tv', key);
+    await big.notice(1);
+    big.ws.send(bytes(65537));
+    expect(await big.closedWith()).toBe(RELAY_CLOSE.tooBig);
+
+    const burst = join(room, 'tv', key);
+    await burst.notice(1);
+    for (let i = 0; i < 130; i++) burst.ws.send(bytes(40));
+    expect(await burst.closedWith()).toBe(RELAY_CLOSE.tooFast);
+    await until('the burst forwarded', () => phone.frames.length >= 100);
+    expect(phone.frames.length).toBeLessThan(130);
+    expect(phone.frames.every((f) => f.length === 40)).toBe(true);
+    await phone.leave();
+  });
+
+  it('refuses a room it never opened (4404), a malformed join (4400), and another key on a held seat (4409)', async () => {
+    expect(await join(newId(), 'tv', newId()).closedWith()).toBe(RELAY_CLOSE.noRoom);
+    const { room } = await openRoom();
+    expect(await new Client(`/v1/rooms/${room}/admin?key=${newId()}`).closedWith()).toBe(RELAY_CLOSE.badRequest);
+    expect(await new Client(`/v1/rooms/${room}/tv`).closedWith()).toBe(RELAY_CLOSE.badRequest);
+
+    const key = newId();
+    const tv = join(room, 'tv', key);
+    await tv.notice(1);
+    expect(await join(room, 'tv', newId()).closedWith()).toBe(RELAY_CLOSE.seatTaken);
+    expect(tv.closed).toBeNull();
+
+    // The same key comes back: the old socket is closed, and frames go to the new one.
+    const phone = join(room, 'phone', newId());
+    await tv.notice(2);
+    const again = join(room, 'tv', key);
+    await again.notice(1);
+    await tv.closing();
+    const frame = bytes(40);
+    phone.ws.send(frame);
+    await until('the frame', () => again.frames.length === 1);
+    expect(again.frames[0]).toEqual(frame);
+    expect(tv.frames).toEqual([]);
+    await phone.leave();
+    await again.leave();
+  });
+
+  it('ends a room nobody joined, and one everybody left, after the idle time', async () => {
+    const unjoined = await openRoom();
+    const left = await openRoom();
+    const tv = join(left.room, 'tv', newId());
+    await tv.notice(1);
+    await tv.leave();
+    await sleep(TEST_IDLE_MS + 1500);
+    expect(await join(unjoined.room, 'tv', newId()).closedWith()).toBe(RELAY_CLOSE.noRoom);
+    expect(await join(left.room, 'tv', newId()).closedWith()).toBe(RELAY_CLOSE.noRoom);
+  });
+
+  it('ends a room at its time with the TV still in it (4000)', async () => {
+    const { room, exp } = await openRoom();
+    const tv = join(room, 'tv', newId());
+    await tv.notice(1);
+    await sleep(Math.max(0, exp - Date.now()));
+    await tv.closing();
+    expect(await join(room, 'tv', newId()).closedWith()).toBe(RELAY_CLOSE.noRoom);
+    // The close event comes once the ended room hibernates (see the top).
+    expect(await tv.closedWith(30000)).toBe(RELAY_CLOSE.ended);
+  }, 60000);
+
+  // Last: it uses up this address's opens for the minute.
+  it('answers 429 over 10 opens a minute from one address', async () => {
+    const statuses: number[] = [];
+    let retryAfter: string | null = null;
+    for (let i = 0; i < 25; i++) {
+      const response = await fetch(`${base}/v1/rooms`, { method: 'POST' });
+      statuses.push(response.status);
+      if (response.status === 429) retryAfter = response.headers.get('retry-after');
+    }
+    expect(statuses.every((s) => s === 201 || s === 429)).toBe(true);
+    expect(statuses.filter((s) => s === 201).length).toBeLessThanOrEqual(20);
+    expect(statuses).toContain(429);
+    expect(retryAfter).toBe('60');
+  });
+});

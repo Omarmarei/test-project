@@ -3,6 +3,8 @@ dist/
 /build/
 out/
 coverage/
+# wrangler dev's local state (apps/relay)
+.wrangler/
 artifacts/
 # Downloaded Chromium snapshots for pnpm verify:engines (tools/engines)
 /.cache/

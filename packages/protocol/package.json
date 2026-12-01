@@ -15,7 +15,8 @@
     "./telemetry-buckets": "./src/telemetry-buckets.ts",
     "./rules": "./src/rules.ts",
     "./licence": "./src/licence.ts",
-    "./pairing": "./src/pairing.ts"
+    "./pairing": "./src/pairing.ts",
+    "./relay": "./src/relay.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

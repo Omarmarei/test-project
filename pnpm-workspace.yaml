@@ -20,6 +20,8 @@ allowBuilds:
   ssh2: false
   # napi-postinstall check of the native binding; the bindings come as optional dependencies.
   unrs-resolver: false
+  # The relay's runtime (apps/relay, wrangler dev): like esbuild's, it checks the platform's binary.
+  workerd: true
 
 overrides:
   # Windows Smart App Control (kept on) blocks unsigned native binaries it has no reputation

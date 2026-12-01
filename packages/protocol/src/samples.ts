@@ -41,7 +41,9 @@ export type SampleSchema =
   | 'paymentStartRequest'
   | 'paymentStartResponse'
   | 'licenceTokenResponse'
-  | 'licenceTokenDoc';
+  | 'licenceTokenDoc'
+  | 'relayOpenResponse'
+  | 'relayNotice';
 
 export interface ProtocolSample {
   readonly name: string;
@@ -529,4 +531,14 @@ export const SAMPLES: readonly ProtocolSample[] = [
     issues: [],
     output: { kind: 'funnel', at: T0, step: 'first_source' },
   },
+  // The relay (step 77a): a room's id and end, and the relay's own notice.
+  { name: 'relay.open', schema: 'relayOpenResponse', input: { room: ID, exp: T0 }, issues: [] },
+  { name: 'relay.open-fields-dropped', schema: 'relayOpenResponse', input: { room: ID, exp: T0, seat: 'tv' }, issues: [], output: { room: ID, exp: T0 } },
+  { name: 'relay.open-room-32-bytes', schema: 'relayOpenResponse', input: { room: KEY, exp: T0 }, issues: ['invalid_format@room'] },
+  { name: 'relay.open-no-exp', schema: 'relayOpenResponse', input: { room: ID }, issues: ['invalid_type@exp'] },
+  { name: 'relay.notice-peer', schema: 'relayNotice', input: { t: 'state', peer: true, exp: T1 }, issues: [] },
+  { name: 'relay.notice-alone', schema: 'relayNotice', input: { t: 'state', peer: false, exp: T1 }, issues: [] },
+  { name: 'relay.notice-kind-unknown', schema: 'relayNotice', input: { t: 'frame', peer: true, exp: T1 }, issues: ['invalid_value@t'] },
+  { name: 'relay.notice-peer-text', schema: 'relayNotice', input: { t: 'state', peer: 'yes', exp: T1 }, issues: ['invalid_type@peer'] },
+  { name: 'relay.notice-exp-fraction', schema: 'relayNotice', input: { t: 'state', peer: false, exp: T1 + 0.5 }, issues: ['invalid_type@exp'] },
 ];
