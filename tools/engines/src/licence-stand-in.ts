@@ -19,16 +19,37 @@
  * **The household's create** (`POST /v1/licence/household`, step 73a): a body that isn't exactly
  * the route's seven fields is 400; else `household` answers it as `next` answers a check (`null`:
  * 503), with one seat unless it names its seats.
+ *
+ * **The seats** (step 73b1), from an in-memory record of households as the server keeps them (the
+ * id, the hash of `auth`, each seat's id, TV and sealed label, and when):
+ * - a create that answers a token makes the household (the first `auth` claims it) and seats the TV;
+ * - **the join** (`POST /v1/licence/seat`, the same seven fields): 404 for a household the stand-in
+ *   doesn't know, 401 for another `auth`, 409 for a TV seated in another household or a sixth
+ *   seat; else `join` answers it (`null`: `household`'s answer), the seats counted, and the TV is
+ *   seated (a TV seated there already gets its new label);
+ * - **the list** (`POST /v1/licence/seats`, exactly `tvId`, `secret`, `householdId`, `auth`) and
+ *   **the removal** (`POST /v1/licence/seat/remove`, plus `seat`): 401 for a TV that never asked
+ *   anything or another `auth`, 404 for an unknown household or seat; the seats in the order they
+ *   came, `self` for the asking TV;
+ * - `seat()` adds a TV the test sealed itself (another TV of the household);
+ * - a check from a seated TV counts its household's seats, unless `next` names them.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
-import { LICENCE_DEV_SEED_LABEL, householdSeatRequestSchema, licenceCheckRequestSchema } from '@lablo/protocol/licence';
+import type { SealedLabel } from '@lablo/protocol/licence';
+import { LICENCE_DEV_SEED_LABEL, LICENCE_SEATS_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
 import type { StandInAnswer } from './pair-stand-in';
 
 /** The check's route. */
 export const LICENCE_CHECK_PATH = '/v1/licence/check';
 /** The household's create (step 73a). */
 export const LICENCE_HOUSEHOLD_PATH = '/v1/licence/household';
+/** The join, the seat list and the removal (step 73b1). */
+export const LICENCE_SEAT_PATH = '/v1/licence/seat';
+export const LICENCE_SEATS_PATH = '/v1/licence/seats';
+export const LICENCE_SEAT_REMOVE_PATH = '/v1/licence/seat/remove';
+const PATHS = [LICENCE_CHECK_PATH, LICENCE_HOUSEHOLD_PATH, LICENCE_SEAT_PATH, LICENCE_SEATS_PATH, LICENCE_SEAT_REMOVE_PATH];
 
 const DAY_MS = 86_400_000;
 /** A token holds a week (the server's, ADR-016 §D). */
@@ -83,10 +104,32 @@ function json(status: number, text: string): StandInAnswer {
   return { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...TV_CORS }, body: text };
 }
 
-/** Whether `url` (a request's path and query) is the check's route, or the household's create. */
+/** Whether `url` (a request's path and query) is one of the licence's routes the stand-in answers. */
 export function licencePath(url: string): boolean {
-  const path = url.split('?')[0];
-  return path === LICENCE_CHECK_PATH || path === LICENCE_HOUSEHOLD_PATH;
+  return PATHS.indexOf(url.split('?')[0]!) !== -1;
+}
+
+/** A seat as the stand-in keeps it (step 73b1). */
+export interface StandInSeat {
+  readonly seat: string;
+  /** The TV's `tvId` (`null`: a TV the test added). */
+  readonly tvId: string | null;
+  label: SealedLabel;
+  readonly addedAt: number;
+  seenAt: number;
+}
+
+/** A household as the stand-in keeps it: its `auth`'s hash and its seats in the order they came. */
+export interface StandInHousehold {
+  readonly authHash: string;
+  readonly seats: StandInSeat[];
+}
+
+const FOUR_FIELDS = 'auth,householdId,secret,tvId';
+const SEVEN_FIELDS = 'appVersion,auth,householdId,label,platform,secret,tvId';
+
+function keysOf(parsed: unknown): string {
+  return typeof parsed === 'object' && parsed !== null ? Object.keys(parsed).sort().join(',') : '';
 }
 
 export class LicenceStandIn {
@@ -94,6 +137,12 @@ export class LicenceStandIn {
   next: LicenceStandInNext | null = null;
   /** What the next creates get (`null`: 503); one seat unless it names its seats (step 73a). */
   household: LicenceStandInNext | null = null;
+  /** What the next joins get (`null`: `household`'s answer); the seats counted unless it names them (step 73b1). */
+  join: LicenceStandInNext | null = null;
+  /** The households by id (step 73b1). */
+  readonly households = new Map<string, StandInHousehold>();
+  /** Every TV that asked anything (the server registers a TV at its first check, create or join). */
+  readonly tvs = new Set<string>();
   /** Every request but the preflights, in order. */
   readonly requests: LicenceStandInRequest[] = [];
 
@@ -111,25 +160,111 @@ export class LicenceStandIn {
       // Kept as text: refused below.
     }
     const path = url.split('?')[0]!;
-    const [status, answer] = path === LICENCE_HOUSEHOLD_PATH ? this.create(parsed) : this.handle(parsed);
+    const [status, answer] =
+      path === LICENCE_HOUSEHOLD_PATH ? this.create(parsed) : path === LICENCE_SEAT_PATH ? this.joinOne(parsed) : path === LICENCE_SEATS_PATH ? this.list(parsed, false) : path === LICENCE_SEAT_REMOVE_PATH ? this.list(parsed, true) : this.handle(parsed);
     this.requests.push({ path, body: parsed, status });
     return Promise.resolve(json(status, answer));
   }
 
+  /** Adds a seat the test sealed itself (another TV of the household), making the household if new. */
+  seat(householdId: string, auth: string, label: SealedLabel, at: number = this.now()): StandInSeat {
+    const household = this.householdOf(householdId, auth);
+    const seat: StandInSeat = { seat: toBase64Url(new Uint8Array(randomBytes(16))), tvId: null, label, addedAt: at, seenAt: at };
+    household.seats.push(seat);
+    return seat;
+  }
+
+  private householdOf(householdId: string, auth: string): StandInHousehold {
+    let household = this.households.get(householdId);
+    if (household === undefined) {
+      household = { authHash: tokenHash(auth)!, seats: [] };
+      this.households.set(householdId, household);
+    }
+    return household;
+  }
+
+  /** The household the TV `tvId` is seated in, if any. */
+  private seatOf(tvId: string): { householdId: string; seat: StandInSeat } | null {
+    for (const [householdId, household] of this.households) {
+      for (const seat of household.seats) if (seat.tvId === tvId) return { householdId, seat };
+    }
+    return null;
+  }
+
+  /** Seats the TV (a TV seated there already gets its new label), or why not. */
+  private seatIn(householdId: string, tvId: string, label: SealedLabel): 'seated' | 'elsewhere' | 'full' {
+    const mine = this.seatOf(tvId);
+    if (mine !== null && mine.householdId !== householdId) return 'elsewhere';
+    if (mine !== null) {
+      mine.seat.label = label;
+      return 'seated';
+    }
+    const household = this.households.get(householdId)!;
+    if (household.seats.length >= LICENCE_SEATS_MAX) return 'full';
+    const at = this.now();
+    household.seats.push({ seat: toBase64Url(new Uint8Array(randomBytes(16))), tvId, label, addedAt: at, seenAt: at });
+    return 'seated';
+  }
+
   private create(parsed: unknown): [number, string] {
     const request = householdSeatRequestSchema.safeParse(parsed);
-    const keys = typeof parsed === 'object' && parsed !== null ? Object.keys(parsed).sort().join(',') : '';
-    if (!request.success || keys !== 'appVersion,auth,householdId,label,platform,secret,tvId') return [400, '{"error":"invalid"}'];
+    if (!request.success || keysOf(parsed) !== SEVEN_FIELDS) return [400, '{"error":"invalid"}'];
+    this.tvs.add(request.data.tvId);
     const next = this.household;
-    if (next !== null && !('status' in next) && next.seats === undefined) return this.token(request.data.tvId, { ...next, seats: 1 });
-    return this.token(request.data.tvId, next);
+    if (next === null || 'status' in next) return this.token(request.data.tvId, next);
+    const { householdId, auth, tvId, label } = request.data;
+    const known = this.households.get(householdId);
+    if (known !== undefined && known.authHash !== tokenHash(auth)) return [401, '{"error":"unauthorized"}'];
+    this.householdOf(householdId, auth);
+    const seated = this.seatIn(householdId, tvId, label);
+    if (seated !== 'seated') return [409, '{"error":"conflict"}'];
+    return this.token(tvId, next.seats === undefined ? { ...next, seats: this.households.get(householdId)!.seats.length } : next);
+  }
+
+  private joinOne(parsed: unknown): [number, string] {
+    const request = householdSeatRequestSchema.safeParse(parsed);
+    if (!request.success || keysOf(parsed) !== SEVEN_FIELDS) return [400, '{"error":"invalid"}'];
+    const { householdId, auth, tvId, label } = request.data;
+    this.tvs.add(tvId);
+    const next = this.join ?? this.household;
+    if (next !== null && 'status' in next) return this.token(tvId, next);
+    const household = this.households.get(householdId);
+    if (household === undefined) return [404, '{"error":"not_found"}'];
+    if (household.authHash !== tokenHash(auth)) return [401, '{"error":"unauthorized"}'];
+    if (next === null) return [503, '{"error":"unavailable"}'];
+    const seated = this.seatIn(householdId, tvId, label);
+    if (seated !== 'seated') return [409, '{"error":"conflict"}'];
+    return this.token(tvId, next.seats === undefined ? { ...next, seats: household.seats.length } : next);
+  }
+
+  /** The seat list, or a removal then the list. */
+  private list(parsed: unknown, remove: boolean): [number, string] {
+    const request = remove ? seatRemoveRequestSchema.safeParse(parsed) : seatListRequestSchema.safeParse(parsed);
+    if (!request.success || keysOf(parsed) !== (remove ? 'auth,householdId,seat,secret,tvId' : FOUR_FIELDS)) return [400, '{"error":"invalid"}'];
+    const { householdId, auth, tvId } = request.data;
+    if (!this.tvs.has(tvId)) return [401, '{"error":"unauthorized"}'];
+    const household = this.households.get(householdId);
+    if (household === undefined) return [404, '{"error":"not_found"}'];
+    if (household.authHash !== tokenHash(auth)) return [401, '{"error":"unauthorized"}'];
+    if (remove) {
+      const seat = (request.data as unknown as { seat: string }).seat;
+      const at = household.seats.findIndex((one) => one.seat === seat);
+      if (at === -1) return [404, '{"error":"not_found"}'];
+      household.seats.splice(at, 1);
+    }
+    const seats = household.seats.map((one) => ({ seat: one.seat, label: one.label, addedAt: one.addedAt, seenAt: one.seenAt, self: one.tvId === tvId }));
+    return [200, JSON.stringify({ seats })];
   }
 
   private handle(parsed: unknown): [number, string] {
     const request = licenceCheckRequestSchema.safeParse(parsed);
-    const keys = typeof parsed === 'object' && parsed !== null ? Object.keys(parsed).sort().join(',') : '';
-    if (!request.success || keys !== 'appVersion,platform,secret,tvId') return [400, '{"error":"invalid"}'];
-    return this.token(request.data.tvId, this.next);
+    if (!request.success || keysOf(parsed) !== 'appVersion,platform,secret,tvId') return [400, '{"error":"invalid"}'];
+    this.tvs.add(request.data.tvId);
+    // A seated TV's token counts its household's seats unless the answer names them (as the server's).
+    const next = this.next;
+    const mine = next !== null && !('status' in next) && next.seats === undefined ? this.seatOf(request.data.tvId) : null;
+    if (mine !== null) return this.token(request.data.tvId, { ...next!, seats: this.households.get(mine.householdId)!.seats.length } as LicenceStandInNext);
+    return this.token(request.data.tvId, next);
   }
 
   /** `next`'s answer for the TV `tvId`: a token signed with the dev licence key, a status, or 503. */

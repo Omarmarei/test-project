@@ -133,8 +133,9 @@ for (const { locale, tag } of [
       expect(await text(page, 'licence-seats')).toBe(says.seats);
       expect(await text(page, 'licence-check-line')).toBe(words['licence.checked']);
       await page.screenshot({ path: path.join(SHOTS, `licence-${tag}-pass.png`) });
-      // "Close" back to its row, then the live screen.
+      // "Close" back to its row, then the live screen ("Type a Lablo code" between, step 73b1: two TVs, no code kept here).
       await remote.go(next, 'licence/actions/1');
+      await remote.go(next, 'licence/actions/2');
       await remote.go('OK', settingsRow('licence'));
       await remote.press('BACK');
       await expect.poll(() => focus(page)).toMatch(/^live\//);

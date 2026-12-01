@@ -781,7 +781,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       info: () => platform.info(),
       hasPin: () => dataEngine().lockState().then((state) => state.pin),
       ask: (done) => parental.ask(done),
+      // Your TVs (step 73b1): the API's base, the household named by the kept code or a typed one.
+      seats: (code) => dataEngine().licenceSeats({ base: configRequest.base, code }),
+      remove: (seat, code) => dataEngine().licenceRemoveSeat({ base: configRequest.base, seat, code }),
     },
+    platform,
   });
   // The settings' screens are in settings.js (step 35e): what they need from here is kept, and they are made when the file is in.
   const settingsOptions: SettingsOptions = {

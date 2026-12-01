@@ -1,10 +1,12 @@
 import type { ReadonlySignal } from '@preact/signals';
-import { signal } from '@preact/signals';
+import { batch, signal } from '@preact/signals';
 import type { LicenceResult } from '@lablo/data/client';
-import type { Navigator, Screen, ZoneSpec } from '@lablo/ui';
+import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { LicenceCreate, LicenceView } from '../licence-schedule';
-import type { HouseholdAction, HouseholdHost, HouseholdMaking } from './household';
-import { LICENCE_CODE_SCREEN, householdAction, seatLabel } from './household';
+import type { HouseholdHost, HouseholdMaking } from './household';
+import { LICENCE_CODE_SCREEN, householdActions, seatLabel } from './household';
+import type { Seats } from './seats';
+import { createSeats } from './seats';
 
 /**
  * Settings › "Licence" (RELAY step 72b), licence.js's page: the licence's state in words (the
@@ -19,6 +21,8 @@ import { LICENCE_CODE_SCREEN, householdAction, seatLabel } from './household';
  *
  * The buttons follow the view while the page is open (step 73a): "Make a Lablo code" with no
  * seat, "Show the Lablo code" with a seat and a code kept, neither with a seat and no code kept.
+ * Step 73b1 adds "Type a Lablo code" (no seat, or a seat and no code kept), "Add this TV" (no seat
+ * and a code kept, in place of "Make") and "Your TVs" (a seat and a code kept): household.ts.
  *
  * licence.js code (a lazy file): main-safe as the settings are.
  */
@@ -26,7 +30,7 @@ import { LICENCE_CODE_SCREEN, householdAction, seatLabel } from './household';
 export const LICENCE_SCREEN = 'licence';
 
 /** The page's buttons, in order (the household's when it has one: `licenceActions`). */
-export const LICENCE_ACTIONS = ['check', 'make', 'show', 'close'] as const;
+export const LICENCE_ACTIONS = ['check', 'make', 'add', 'join', 'show', 'tvs', 'close'] as const;
 export type LicenceAction = (typeof LICENCE_ACTIONS)[number];
 
 /** The TVs a licence holds (`LICENCE_SEATS_MAX` in `@lablo/protocol/licence`, which licence.js doesn't load: a test pins them equal). */
@@ -49,6 +53,8 @@ export interface LicencePageOptions {
   readonly check?: LicenceChecker;
   /** The Lablo code's host (step 73a); without it the page has no household button. */
   readonly household?: HouseholdHost;
+  /** The text editor for a typed Lablo code (step 73b1; needed with `household`). */
+  readonly editor?: Pick<TextEditor, 'open'>;
 }
 
 /** "Check now" (the page's and the lock card's): its state, and a run. */
@@ -84,8 +90,13 @@ export function createLicenceCheck(licence: LicenceSource): LicenceChecker {
 
 /** The page's buttons for `view`: "Check now", the household's (with a host), "Close". */
 export function licenceActions(view: LicenceView | null, household: boolean): LicenceAction[] {
-  const action: HouseholdAction | null = household ? householdAction(view) : null;
-  return action === null ? ['check', 'close'] : ['check', action, 'close'];
+  const actions: LicenceAction[] = ['check'];
+  if (household) {
+    const own = householdActions(view);
+    for (let i = 0; i < own.length; i++) actions.push(own[i]!);
+  }
+  actions.push('close');
+  return actions;
 }
 
 export interface LicencePage {
@@ -96,8 +107,12 @@ export interface LicencePage {
   readonly household: boolean;
   /** "Make a Lablo code"'s state (step 73a). */
   readonly making: ReadonlySignal<HouseholdMaking>;
+  /** The making is "Add this TV"'s (step 73b1): its line words it as an add. */
+  readonly adding: ReadonlySignal<boolean>;
   /** The code on the code screen while it shows (`null`: none). */
   readonly code: ReadonlySignal<string | null>;
+  /** The join and Your TVs (step 73b1; `null` without a host). */
+  readonly seats: Seats | null;
   /** Opens the page on "Check now". */
   open(): void;
 }
@@ -107,8 +122,24 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
   const host = options.household;
   const checker = options.check ?? createLicenceCheck(licence);
   const making = signal<HouseholdMaking>('idle');
+  const adding = signal(false);
   const code = signal<string | null>(null);
   let watching: (() => void) | null = null;
+  const seats =
+    host === undefined
+      ? null
+      : createSeats({
+          nav,
+          licence,
+          host,
+          editor: options.editor ?? { open: () => false },
+          joined: () => {
+            batch(() => {
+              making.value = 'joined';
+              adding.value = false;
+            });
+          },
+        });
 
   const actions = (): LicenceAction[] => licenceActions(licence.view.peek(), host !== undefined);
   const zone = (): ZoneSpec => ({ kind: 'list', id: 'actions', axis: 'horizontal', count: actions().length });
@@ -145,9 +176,18 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
     );
   };
 
-  const make = (): void => {
+  /**
+   * "Make a Lablo code", or "Add this TV" (`add`, step 73b1: the kept code's create, which the
+   * server takes as a join). Then the code screen: at once after a make (the code is new), after
+   * the parental PIN (when one is set) after an add, since the code was kept before (a failed
+   * create's, a restore's, or this TV removed from Your TVs, which needs no PIN).
+   */
+  const make = (add: boolean): void => {
     if (host === undefined || making.peek() === 'making') return;
-    making.value = 'making';
+    batch(() => {
+      making.value = 'making';
+      adding.value = add;
+    });
     host
       .info()
       .then((info) => licence.checkNow({ label: seatLabel(info) }))
@@ -158,9 +198,11 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
             return;
           }
           making.value = 'idle';
-          showCode(() => {
-            making.value = 'failed';
-          });
+          if (add) show();
+          else
+            showCode(() => {
+              making.value = 'failed';
+            });
         },
         () => {
           making.value = 'failed';
@@ -184,11 +226,17 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
     check: checker.check,
     household: host !== undefined,
     making,
+    adding,
     code,
+    seats,
     open() {
       // A check from an earlier opening still running shows as such; a finished one's line is gone.
       checker.opened();
-      if (making.peek() !== 'making') making.value = 'idle';
+      if (making.peek() !== 'making')
+        batch(() => {
+          making.value = 'idle';
+          adding.value = false;
+        });
       if (watching !== null) watching();
       const screen: Screen = nav.push({
         id: LICENCE_SCREEN,
@@ -196,8 +244,10 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
         onSelect: (focus) => {
           const action = actions()[focus.index];
           if (action === 'check') checker.run();
-          else if (action === 'make') make();
+          else if (action === 'make' || action === 'add') make(action === 'add');
           else if (action === 'show') show();
+          else if (action === 'join') seats?.join.open();
+          else if (action === 'tvs') seats?.tvs.open(null);
           else nav.pop();
         },
       });

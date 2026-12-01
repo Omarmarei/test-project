@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { xtreamKey } from '@lablo/core';
+import { backupCodeText, deriveHouseholdKey, householdKeys, sealSeatLabel } from '@lablo/crypto';
 import { parseScenario } from '../apps/mock-provider/src/faults';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
@@ -108,6 +109,10 @@ function prayerCard(city: string): LabloTestAlert {
     actions: [{ id: 'resume', label: { en: EN['prayerAlert.resume'], ar: AR['prayerAlert.resume'] } }],
   };
 }
+
+/** A household's code the walk fills with five TVs (step 73b1), and the longest label a TV makes (40 characters). */
+const FULL_CODE = backupCodeText(Uint8Array.from({ length: 16 }, (_, i) => (i * 71 + 5) & 255));
+const LONG_LABEL = { en: 'Samsung QE85QN900DTXXU Living Room WWMMM', ar: 'تلفاز غرفة المعيشة الكبيرة في الطابق الع' } as const;
 
 for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
@@ -576,7 +581,38 @@ for (const { locale, tag } of [
             await remote.press('OK');
             await expect(shown).toHaveAttribute('data-state', 'trial', { timeout: 15_000 });
             await expect(page.getByTestId('licence-make')).toBeVisible();
+            // "Type a Lablo code" (step 73b1): a code too short (the field's problem), then a full code's notice with
+            // "See the TVs" (the widest: the notice and two buttons). The stand-in's household of five, from a known code.
+            config.licence.households.clear();
+            const full = householdKeys(await deriveHouseholdKey(FULL_CODE));
+            for (let i = 0; i < 5; i += 1) config.licence.seat(full.householdId, full.auth, sealSeatLabel(LONG_LABEL[tag], full.labelKey));
+            const join = page.getByTestId('licence-join-screen');
+            const typeCode = async (typed: string): Promise<void> => {
+              await remote.go('UP', 'licence-join/field/0');
+              await remote.press('OK');
+              await expect(join).toHaveAttribute('data-editing', 'licence-join-code');
+              await page.keyboard.press('Control+A');
+              await page.keyboard.press('Backspace');
+              await page.keyboard.type(typed);
+              await remote.press('OK');
+              await expect(join).toHaveAttribute('data-editing', '');
+              await remote.expectFocus('licence-join/actions/0');
+            };
             await remote.go(next, 'licence/actions/1');
+            await remote.go(next, 'licence/actions/2');
+            await remote.go('OK', 'licence-join/field/0');
+            await typeCode('7ABC');
+            await remote.press('OK');
+            await expect(page.getByTestId('licence-join')).toHaveAttribute('data-problem', 'length');
+            await look('licence-join-problem');
+            config.licence.join = { state: 'trial', trialEnds: Date.now() + 42 * 86_400_000 };
+            await typeCode(FULL_CODE);
+            await remote.press('OK');
+            await expect(page.getByTestId('licence-join')).toHaveAttribute('data-notice', 'full', { timeout: 30_000 });
+            await look('licence-join-full');
+            config.licence.join = null;
+            await remote.go('BACK', 'licence/actions/2');
+            await remote.go(back, 'licence/actions/1');
             await remote.press('OK');
             await expect(page.getByTestId('licence-household-line')).toHaveAttribute('data-tone', 'warn', { timeout: 30_000 });
             await look('settings-licence-make-failed');
@@ -584,8 +620,21 @@ for (const { locale, tag } of [
             await remote.press('OK');
             await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
             await look('licence-code');
+            // Your TVs (step 73b1): this TV and four with the longest labels a TV makes (40 characters), sealed under its code.
+            const made = householdKeys(await deriveHouseholdKey((await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? ''));
+            for (let i = 0; i < 4; i += 1) config.licence.seat(made.householdId, made.auth, sealSeatLabel(LONG_LABEL[tag], made.labelKey));
             await remote.go('OK', 'licence/actions/1');
             await expect(page.getByTestId('licence-show')).toBeVisible();
+            await remote.go(next, 'licence/actions/2');
+            await remote.go('OK', 'licence-tvs/rows/0');
+            await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '5', { timeout: 30_000 });
+            await look('licence-tvs');
+            // "Remove …?" with the longest label in its title.
+            await remote.go('OK', 'licence-remove/buttons/0');
+            await look('licence-remove');
+            await remote.go('OK', 'licence-tvs/rows/0');
+            await remote.go('BACK', 'licence/actions/2');
+            await remote.go(back, 'licence/actions/1');
             config.licence.household = null;
             await remote.go(back, 'licence/actions/0');
             // The lock card (step 72c): the server says locked; Back out of Settings meets the card. Then "Check now"

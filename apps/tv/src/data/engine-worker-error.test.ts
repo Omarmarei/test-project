@@ -197,6 +197,37 @@ describe('the data engine: checkLicence (RELAY step 72a)', () => {
     const t = setup({ startLicenceWorker: undefined });
     await expect(t.engine.checkLicence(LICENCE)).rejects.toThrow('This data engine has no licence worker');
     await expect(t.engine.licenceCode()).rejects.toThrow('This data engine has no licence worker');
+    await expect(t.engine.licenceSeats({ base: 'http://x' })).rejects.toThrow('This data engine has no licence worker');
+    await expect(t.engine.licenceRemoveSeat({ base: 'http://x', seat: 'AAAAAAAAAAAAAAAAAAAAAA' })).rejects.toThrow('This data engine has no licence worker');
+  });
+
+  it('lists and removes the seats in a licence worker of its own each (step 73b1), which ends after', async () => {
+    const asked: [string, unknown][] = [];
+    const seats = { ok: true, seats: [{ seat: 'AAAAAAAAAAAAAAAAAAAAAA', label: 'LG OLED55A1PVA', addedAt: 1, seenAt: 2, self: true }] };
+    const t = setup({
+      startLicenceWorker: () => {
+        const worker = fakeWorker({
+          seats: (request: unknown) => {
+            asked.push(['seats', request]);
+            return seats;
+          },
+          remove: (request: unknown) => {
+            asked.push(['remove', request]);
+            return { ok: false, failure: 'unknown' };
+          },
+        } as unknown as RpcHandlers);
+        t.started.licence.push(worker);
+        return worker;
+      },
+    });
+    expect(await t.engine.licenceSeats({ base: 'http://x', code: null })).toEqual(seats);
+    expect(await t.engine.licenceRemoveSeat({ base: 'http://x', seat: 'AQEBAQEBAQEBAQEBAQEBAQ' })).toEqual({ ok: false, failure: 'unknown' });
+    expect(asked).toEqual([
+      ['seats', { base: 'http://x', code: null }],
+      ['remove', { base: 'http://x', seat: 'AQEBAQEBAQEBAQEBAQEBAQ' }],
+    ]);
+    expect(t.started.licence).toHaveLength(2);
+    expect(t.started.licence.every((worker) => worker.terminated)).toBe(true);
   });
 
   it('reads the kept Lablo code in a licence worker of its own (step 73a), which ends after', async () => {

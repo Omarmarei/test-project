@@ -524,6 +524,26 @@ describe('createLicenceSchedule', () => {
     await checked;
   });
 
+  it('joins a household when asked with a typed code (step 73b1): the run carries the label and the code, the next run is a check', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.resolve(result(status('trial')));
+    await settle();
+    const joined = t.schedule.checkNow({ label: 'LG OLED55A1PVA', code: '7ABCDEFGHJKMNPQRSTVWXYZ012' });
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+    expect(t.engine.last.request).toEqual({ ...BUILD, policy: POLICY, counted: 0, household: { label: 'LG OLED55A1PVA', code: '7ABCDEFGHJKMNPQRSTVWXYZ012' } });
+    t.engine.last.resolve(result(status('trial', { seats: 2 }), 'fresh', null, true));
+    expect(await joined).toEqual(result(status('trial', { seats: 2 }), 'fresh', null, true));
+    const checked = t.schedule.checkNow();
+    await settle();
+    expect(t.engine.last.request.household).toBeUndefined();
+    t.engine.last.resolve(result(status('trial', { seats: 2 }), 'fresh', null, true));
+    await checked;
+  });
+
   it('is idle while no worker runs', async () => {
     const t = setup();
     expect(t.schedule.idle()).toBe(true);

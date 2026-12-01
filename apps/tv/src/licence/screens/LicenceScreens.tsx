@@ -6,10 +6,19 @@ import { LICENCE_SCREEN } from './licence-page';
 import { LicenceScreen } from './LicencePage';
 import type { LicenceFile } from './licence';
 import { LockScreen } from './LockCard';
+import { LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN } from './seats';
+import { JoinScreen, TvsScreen } from './SeatsScreens';
 
-/** licence.js's screens as the live screen paints them (RELAY step 72c): the Licence page, the Lablo code (step 73a), or the lock card with its exit dialog. */
-export function LicenceScreens({ file, i18n, binding, focus }: { file: Pick<LicenceFile, 'page' | 'lock'>; i18n: AppI18n; binding: FocusBinding; focus: Focus }) {
+/**
+ * licence.js's screens as the live screen paints them (RELAY step 72c): the Licence page, the
+ * Lablo code (step 73a), "Type a Lablo code" and Your TVs with its dialog (step 73b1), or the lock
+ * card with its exit dialog.
+ */
+export function LicenceScreens({ file, i18n, binding, focus }: { file: Pick<LicenceFile, 'page' | 'lock' | 'editor'>; i18n: AppI18n; binding: FocusBinding; focus: Focus }) {
+  const seats = file.page.seats;
   if (focus.screen === LICENCE_SCREEN) return <LicenceScreen page={file.page} i18n={i18n} binding={binding} focus={focus} />;
   if (focus.screen === LICENCE_CODE_SCREEN) return <CodeScreen page={file.page} i18n={i18n} binding={binding} focus={focus} />;
+  if (seats !== null && focus.screen === LICENCE_JOIN_SCREEN) return <JoinScreen seats={seats} editor={file.editor} i18n={i18n} binding={binding} focus={focus} />;
+  if (seats !== null && (focus.screen === LICENCE_TVS_SCREEN || focus.screen === LICENCE_REMOVE_SCREEN)) return <TvsScreen seats={seats} i18n={i18n} binding={binding} focus={focus} />;
   return <LockScreen lock={file.lock} i18n={i18n} binding={binding} focus={focus} />;
 }

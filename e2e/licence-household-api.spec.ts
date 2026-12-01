@@ -39,7 +39,7 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  *   no request the API received and not the backup's blob; the label's text in neither the
  *   household's rows nor its requests (telemetry names the model by design).
  * - **A wipe:** the start restores the backup by itself, and the code with it (`kv`
- *   `licence.household`, with no key). "Make a Lablo code" then seats the TV with that same code:
+ *   `licence.household`, with no key). "Add this TV" (step 73b1) then seats the TV with that same code:
  *   the code screen shows it, and the server still has one household and one seat.
  */
 
@@ -219,19 +219,21 @@ for (const { locale, tag } of [
       const master = await deriveBackupMaster(device, BUILD.platform, BUILD.appId);
       const tv = licenceKeys(master);
 
-      /** Settings › Licence › "Make a Lablo code": the code screen's code. */
-      const make = async (): Promise<string> => {
+      /** Settings › Licence › "Make a Lablo code" (or, with a code kept and no seat, "Add this TV": step 73b1): the code screen's code. */
+      const make = async (add = false): Promise<string> => {
         await openSettings(remote, next);
         await toSettingsRow(remote, 'licence');
         await remote.go('OK', 'licence/actions/0');
-        expect(await text(page, 'licence-make')).toBe(words['licence.make']);
+        expect(await text(page, add ? 'licence-add' : 'licence-make')).toBe(words[add ? 'licence.add' : 'licence.make']);
         await remote.go(next, 'licence/actions/1');
         await remote.press('OK');
         await expect(page.getByTestId('licence-code-screen')).toBeVisible({ timeout: 60_000 });
         const code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
         expect(await text(page, 'licence-code-value')).toBe(groups(code));
+        // ("Show the Lablo code" and "Your TVs" between, steps 73a and 73b1.)
         await remote.go('OK', 'licence/actions/1');
         await remote.go(next, 'licence/actions/2');
+        await remote.go(next, 'licence/actions/3');
         await remote.go('OK', settingsRow('licence'));
         await remote.press('BACK');
         await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '')).toMatch(/^live\//);
@@ -302,8 +304,8 @@ for (const { locale, tag } of [
         expect('household' in (await storedDoc(page))!).toBe(false);
       });
 
-      await test.step('"Make a Lablo code" seats the TV with the restored code: the same code, one household, one seat', async () => {
-        expect(await make()).toBe(code);
+      await test.step('"Add this TV" seats the TV with the restored code: the same code, one household, one seat', async () => {
+        expect(await make(true)).toBe(code);
         const keys = householdKeys(key);
         const kept = await household(keys.householdId);
         expect(kept.household).toHaveLength(1);

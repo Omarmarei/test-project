@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { backupCodeText, householdKeys, licenceKeys, openSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
-import { LICENCE_DEV_SEED_LABEL, householdSeatRequestSchema, licenceCheckRequestSchema } from '@lablo/protocol/licence';
+import { backupCodeText, householdKeys, licenceKeys, openSeatLabel, sealSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
+import { LICENCE_DEV_SEED_LABEL, householdSeatRequestSchema, licenceCheckRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BACKUP_MASTER_KEY, secretCheck } from './backup-master';
 import type { ByteRequest, ByteTransport } from './bytes';
@@ -560,9 +560,220 @@ describe('LicenceService: the household (step 73a)', () => {
   });
 });
 
+describe('LicenceService: joining by the Lablo code (step 73b1)', () => {
+  const LABEL = 'Samsung UA32T5300AUXEG';
+  const JOIN: LicenceRunRequest = { ...REQUEST, household: { label: LABEL, code: CODES[1]! } };
+  const seated = (fields: Record<string, unknown> = {}) => ({ body: answer({ seats: 2, ...fields }) });
+
+  it('joins with the typed code: its key derived, exactly the seven fields to `/seat` (never the create), the code kept once the token is taken', async () => {
+    const t = setup({ respond: () => seated() });
+    const result = await t.service.run(JOIN);
+    expect(result).toEqual({ status: { ...trialAt(T0), seats: 2 }, token: 'fresh', failure: null, household: true });
+    // No new code: the typed one's key.
+    expect([t.codes, t.keyed]).toEqual([[], [CODES[1]]]);
+    expect(t.sent.map((s) => [s.url, s.method, s.headers])).toEqual([[BASE + '/v1/licence/seat', 'POST', { 'content-type': 'application/json' }]]);
+    const body = JSON.parse(t.sent[0]!.body!) as Record<string, unknown>;
+    expect(Object.keys(body)).toEqual(['tvId', 'secret', 'platform', 'appVersion', 'householdId', 'auth', 'label']);
+    expect(householdSeatRequestSchema.safeParse(body).success).toBe(true);
+    const key = fakeHouseholdKey(CODES[1]!);
+    const keys = householdKeys(key);
+    expect([body.tvId, body.secret, body.householdId, body.auth]).toEqual([SEED_KEYS.tvId, SEED_KEYS.secret, keys.householdId, keys.auth]);
+    expect(openSeatLabel(body.label as { nonce: string; ct: string }, keys.labelKey)).toBe(LABEL);
+    for (const secret of [CODES[1]!, toBase64Url(key), LABEL, toBase64Url(keys.labelKey)]) expect(t.sent[0]!.body).not.toContain(secret);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual({ code: CODES[1], key: toBase64Url(key) });
+    expect(await kv(t.factory, LICENCE_TOKEN_KEY)).toEqual(JSON.parse(seated().body));
+  });
+
+  it('keeps nothing when the join gives no token: `unknown` for a 404 (no household has the code), `conflict` for a 409, the others as the check', async () => {
+    const cases: [FakeResponse | 'offline', LicenceResult['failure']][] = [
+      [{ status: 404 }, 'unknown'],
+      [{ status: 409 }, 'conflict'],
+      [{ status: 401 }, 'refused'],
+      [{ status: 400 }, 'refused'],
+      [{ status: 429 }, 'rate'],
+      [{ status: 503 }, 'status'],
+      ['offline', 'network'],
+      [{ body: answer({ seats: 2 }, OTHER) }, 'bad-token'],
+    ];
+    for (const [response, failure] of cases) {
+      const t = setup({ respond: () => response });
+      const result = await t.service.run(JOIN);
+      expect([result.failure, result.household, result.token], JSON.stringify(response)).toEqual([failure, false, 'none']);
+      expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY), JSON.stringify(response)).toBeUndefined();
+    }
+  });
+
+  it('a failed join leaves a kept code as it was; one that works replaces it', async () => {
+    let status = 404;
+    const t = setup({ respond: () => (status === 200 ? seated() : { status }) });
+    const mine = { code: CODES[0], key: toBase64Url(fakeHouseholdKey(CODES[0]!)) };
+    await put(t.factory, LICENCE_HOUSEHOLD_KEY, mine);
+    const failed = await t.service.run(JOIN);
+    expect([failed.failure, failed.household]).toEqual(['unknown', true]);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual(mine);
+    status = 200;
+    expect((await t.service.run(JOIN)).failure).toBeNull();
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual({ code: CODES[1], key: toBase64Url(fakeHouseholdKey(CODES[1]!)) });
+  });
+
+  it('a join that can’t keep the code after its token says `storage` (the seat stands, the token is taken)', async () => {
+    const t = setup({ readOnly: true, respond: () => seated() });
+    await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED) });
+    const result = await t.service.run(JOIN);
+    expect([result.failure, result.household, result.token, result.status.seats]).toEqual(['storage', false, 'fresh', 2]);
+    expect(t.sent.map((s) => s.url)).toEqual([BASE + '/v1/licence/seat']);
+  });
+
+  it('without a licence policy: no join sent', async () => {
+    const t = setup({ respond: () => seated() });
+    const result = await t.service.run({ ...JOIN, policy: null });
+    expect([result.failure, result.household]).toEqual(['refused', false]);
+    expect([t.sent, t.keyed]).toEqual([[], []]);
+  });
+
+  it('refuses a code that isn’t exactly a TV’s (licence.js reads the typed text first)', async () => {
+    for (const code of [CODES[1]!.toLowerCase(), CODES[1]!.slice(0, 4) + '-' + CODES[1]!.slice(4), 'ABC', 7, '']) {
+      const t = setup();
+      await expect(t.service.run({ ...REQUEST, household: { label: LABEL, code: code as string } }), String(code)).rejects.toThrow(TypeError);
+      expect(t.sent).toEqual([]);
+    }
+  });
+});
+
+describe('LicenceService: the seat list and the removal (step 73b1)', () => {
+  const SEAT_A = toBase64Url(new Uint8Array(16).fill(1));
+  const SEAT_B = toBase64Url(new Uint8Array(16).fill(2));
+  const SEAT_C = toBase64Url(new Uint8Array(16).fill(3));
+  const KEPT_KEY = fakeHouseholdKey(CODES[0]!);
+  const kept = { code: CODES[0], key: toBase64Url(KEPT_KEY) };
+  const master = { source: 'seed', master: toBase64Url(SEED) };
+
+  /** The server's list: two labels sealed under `key`'s label key, one under another household's. */
+  function list(key: Uint8Array = KEPT_KEY): string {
+    const labelKey = householdKeys(key).labelKey;
+    const foreign = householdKeys(fakeHouseholdKey(CODES[2]!)).labelKey;
+    return JSON.stringify({
+      seats: [
+        { seat: SEAT_A, label: sealSeatLabel('LG OLED55A1PVA', labelKey), addedAt: T0 - 2 * DAY, seenAt: T0 - DAY, self: true },
+        { seat: SEAT_B, label: sealSeatLabel('غرفة الجلوس', labelKey), addedAt: T0 - DAY, seenAt: T0, self: false },
+        { seat: SEAT_C, label: sealSeatLabel('Not ours', foreign), addedAt: T0, seenAt: T0, self: false },
+      ],
+    });
+  }
+  const opened = [
+    { seat: SEAT_A, label: 'LG OLED55A1PVA', addedAt: T0 - 2 * DAY, seenAt: T0 - DAY, self: true },
+    { seat: SEAT_B, label: 'غرفة الجلوس', addedAt: T0 - DAY, seenAt: T0, self: false },
+    { seat: SEAT_C, label: null, addedAt: T0, seenAt: T0, self: false },
+  ];
+
+  async function ready(respond: () => FakeResponse | 'offline' = () => ({ body: list() }), household: unknown = kept) {
+    const t = setup({ respond });
+    await put(t.factory, LICENCE_MASTER_KEY, master);
+    if (household !== null) await put(t.factory, LICENCE_HOUSEHOLD_KEY, household);
+    return t;
+  }
+
+  it('lists the seats: exactly the TV’s and the household’s four fields, each label opened with the label key (null when it doesn’t open)', async () => {
+    const t = await ready();
+    expect(await t.service.seats({ base: BASE })).toEqual({ ok: true, seats: opened });
+    expect(t.sent.map((s) => [s.url, s.method, s.headers])).toEqual([[BASE + '/v1/licence/seats', 'POST', { 'content-type': 'application/json' }]]);
+    const body = JSON.parse(t.sent[0]!.body!) as Record<string, unknown>;
+    expect(Object.keys(body)).toEqual(['tvId', 'secret', 'householdId', 'auth']);
+    expect(seatListRequestSchema.safeParse(body).success).toBe(true);
+    const keys = householdKeys(KEPT_KEY);
+    expect(body).toEqual({ tvId: SEED_KEYS.tvId, secret: SEED_KEYS.secret, householdId: keys.householdId, auth: keys.auth });
+    // The kept key: no scrypt.
+    expect(t.keyed).toEqual([]);
+  });
+
+  it('removes a seat: the four fields and the seat to `/seat/remove`, the answer’s list opened', async () => {
+    const t = await ready();
+    expect(await t.service.remove({ base: BASE, seat: SEAT_B })).toEqual({ ok: true, seats: opened });
+    expect(t.sent.map((s) => s.url)).toEqual([BASE + '/v1/licence/seat/remove']);
+    const body = JSON.parse(t.sent[0]!.body!) as Record<string, unknown>;
+    expect(Object.keys(body)).toEqual(['tvId', 'secret', 'householdId', 'auth', 'seat']);
+    expect(seatRemoveRequestSchema.safeParse(body).success).toBe(true);
+    expect(body.seat).toBe(SEAT_B);
+  });
+
+  it('a typed code names the household (a TV with no seat freeing one on a full code): its key derived, the kept record untouched', async () => {
+    const typedKey = fakeHouseholdKey(CODES[1]!);
+    const t = await ready(() => ({ body: list(typedKey) }), null);
+    const result = await t.service.seats({ base: BASE, code: CODES[1]! });
+    expect(result.ok && result.seats.map((s) => s.label)).toEqual(['LG OLED55A1PVA', 'غرفة الجلوس', null]);
+    expect(t.keyed).toEqual([CODES[1]]);
+    expect((JSON.parse(t.sent[0]!.body!) as { householdId: string }).householdId).toBe(householdKeys(typedKey).householdId);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toBeUndefined();
+    expect((await t.service.remove({ base: BASE, seat: SEAT_C, code: CODES[1]! })).ok).toBe(true);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toBeUndefined();
+  });
+
+  it('a kept code with no key (a restore’s): its key derived once and kept', async () => {
+    const t = await ready(undefined, { code: CODES[0] });
+    expect((await t.service.seats({ base: BASE })).ok).toBe(true);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual(kept);
+    expect((await t.service.seats({ base: BASE })).ok).toBe(true);
+    expect(t.keyed).toEqual([CODES[0]]);
+  });
+
+  it('sends nothing without the TV’s kept key or a household (`refused`)', async () => {
+    const none = setup({ respond: () => ({ body: list() }) });
+    await put(none.factory, LICENCE_HOUSEHOLD_KEY, kept);
+    expect(await none.service.seats({ base: BASE })).toEqual({ ok: false, failure: 'refused' });
+    expect(await none.service.remove({ base: BASE, seat: SEAT_A })).toEqual({ ok: false, failure: 'refused' });
+    const empty = await ready(undefined, null);
+    expect(await empty.service.seats({ base: BASE })).toEqual({ ok: false, failure: 'refused' });
+    expect(await empty.service.remove({ base: BASE, seat: SEAT_A })).toEqual({ ok: false, failure: 'refused' });
+    expect([none.sent, empty.sent, none.keyed, empty.keyed]).toEqual([[], [], [], []]);
+  });
+
+  it('says why a list or a removal failed: `unknown` for 404 (no household, the seat gone), an answer that isn’t a list `status`', async () => {
+    const cases: [FakeResponse | 'offline', string][] = [
+      [{ status: 404 }, 'unknown'],
+      [{ status: 401 }, 'refused'],
+      [{ status: 413 }, 'refused'],
+      [{ status: 429 }, 'rate'],
+      [{ status: 409 }, 'conflict'],
+      [{ status: 500 }, 'status'],
+      ['offline', 'network'],
+      [{ body: '{"seats":"none"}' }, 'status'],
+      [{ body: 'not json' }, 'status'],
+      [{ body: JSON.stringify({ seats: [...(JSON.parse(list()) as { seats: unknown[] }).seats, ...(JSON.parse(list()) as { seats: unknown[] }).seats] }) }, 'status'],
+      [{ body: 'x'.repeat(LICENCE_ANSWER_MAX_BYTES + 1) }, 'too-large'],
+    ];
+    for (const [response, failure] of cases) {
+      const t = await ready(() => response);
+      expect(await t.service.seats({ base: BASE }), JSON.stringify(response).slice(0, 60)).toEqual({ ok: false, failure });
+      expect(await t.service.remove({ base: BASE, seat: SEAT_A }), JSON.stringify(response).slice(0, 60)).toEqual({ ok: false, failure });
+    }
+  });
+
+  it('gives up after the time limit (`timeout`)', async () => {
+    let wake = (): void => undefined;
+    const t = await ready(() => ({ body: list(), beforeChunk: () => new Promise<void>((resolve) => (wake = resolve)) }));
+    const pending = t.service.seats({ base: BASE });
+    for (let i = 0; i < 50 && t.sent.length === 0; i++) await settle();
+    await t.time.advance(LICENCE_TIMEOUT_MS);
+    expect(await pending).toEqual({ ok: false, failure: 'timeout' });
+    wake();
+    await settle();
+    expect(t.cancelled()).toBe(1);
+  });
+
+  it('refuses a request that isn’t one: the base, a code, a seat', async () => {
+    const t = await ready();
+    await expect(t.service.seats({ base: 'ftp://x' })).rejects.toThrow(TypeError);
+    await expect(t.service.seats({ base: BASE, code: CODES[1]!.toLowerCase() })).rejects.toThrow(TypeError);
+    await expect(t.service.remove({ base: BASE, seat: 'short' })).rejects.toThrow(TypeError);
+    await expect(t.service.remove({ base: BASE, seat: SEAT_A + 'A' })).rejects.toThrow(TypeError);
+    expect(t.sent).toEqual([]);
+  });
+});
+
 describe('licenceHandlers', () => {
   it('serves `run` over RPC: the cached state as an event, then the check’s answer', async () => {
     const factory = freshFactory();
+    const transport = fakeTransport(() => ({ body: answer() }));
     const channel = new MessageChannel();
     ports.push(channel.port1, channel.port2);
     serveRpc(
@@ -573,7 +784,7 @@ describe('licenceHandlers', () => {
           opened.push(db);
           return db;
         },
-        transport: fakeTransport(() => ({ body: answer() })),
+        transport,
         random: (length) => SEED.slice(0, length),
         clock: manualClock().clock,
       }),
@@ -586,6 +797,14 @@ describe('licenceHandlers', () => {
     expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null, household: false });
     // `code` (step 73a): none kept here.
     expect(await client.call('code')).toBeNull();
+    // `seats` and `remove` (step 73b1): no household kept here, so nothing sent.
+    expect(await client.call('seats', { base: BASE })).toEqual({ ok: false, failure: 'refused' });
+    expect(await client.call('remove', { base: BASE, seat: toBase64Url(new Uint8Array(16)) })).toEqual({ ok: false, failure: 'refused' });
+    // With a household kept, each to its own route (the answer here isn't a list: `status`).
+    await put(factory, LICENCE_HOUSEHOLD_KEY, { code: CODES[0], key: toBase64Url(fakeHouseholdKey(CODES[0]!)) });
+    expect(await client.call('seats', { base: BASE })).toEqual({ ok: false, failure: 'status' });
+    expect(await client.call('remove', { base: BASE, seat: toBase64Url(new Uint8Array(16)) })).toEqual({ ok: false, failure: 'status' });
+    expect(transport.requests.map((r) => r.url)).toEqual([BASE + '/v1/licence/check', BASE + '/v1/licence/seats', BASE + '/v1/licence/seat/remove']);
     client.close();
   });
 });
