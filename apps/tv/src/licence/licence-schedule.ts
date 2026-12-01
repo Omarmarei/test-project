@@ -27,6 +27,11 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  * - **The lock at start** (step 72c): each answer keeps its lock reason in `localStorage`
  *   (`LICENCE_LOCKED_KEY`; removed when it isn't locked), so the next start knows a locked TV at
  *   its first paint, before the worker answers: `locked` reads the hint until the first answer.
+ * - **The TV's clock set** (step 72d): at the 5-minute tick and when the app shows, the TV's clock
+ *   is compared with the running time (`performance.now`). A move of more than `LICENCE_JUMP_MS`
+ *   either way since the last look (a clock set back or ahead, a sleep) runs the licence again:
+ *   its answer brings a new `ahead`, so the countdown adds no days, and a run that came due while
+ *   hidden still happens when the clock went back meanwhile (its due time is on the TV's clock).
  *
  * Main-bundle code: no `JSON.stringify`, `split` or newer built-ins.
  */
@@ -37,6 +42,8 @@ export const LICENCE_CHECK_MS = 12 * 60 * 60 * 1000;
 export const LICENCE_RETRY_MS = 30 * 60 * 1000;
 /** How often the running-time count is kept while the app runs. */
 export const LICENCE_COUNT_MS = 5 * 60 * 1000;
+/** A move of the TV's clock against the running time larger than this is a jump (step 72d): the licence runs again. */
+export const LICENCE_JUMP_MS = 60 * 1000;
 /** The shortest wait for a change that is due already. */
 const MIN_WAIT_MS = 1000;
 /** `localStorage`'s key for the running-time count (whole ms). */
@@ -157,6 +164,8 @@ export interface LicenceScheduleOptions {
   /** Subscribes to the app's visibility (`Platform.onLifecycle`). */
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
   readonly now?: () => number;
+  /** The running time in ms, which a clock set doesn't move (default `performance.now`): the clock's jumps are seen against it. */
+  readonly perfNow?: () => number;
   readonly timers?: SchedulerTimers;
   /** The running-time count (default: `performance.now`, kept in `localStorage`). */
   readonly running?: RunningClock;
@@ -211,6 +220,7 @@ function defaultRunning(): RunningClock {
 export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceSchedule {
   const { engine } = options;
   const now = options.now ?? (() => Date.now());
+  const perfNow = options.perfNow ?? (() => performance.now());
   const timers = options.timers ?? defaultTimers;
   const running = options.running ?? defaultRunning();
   const hints = options.hint === undefined ? localStore() : options.hint;
@@ -232,6 +242,8 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
   let hidden = false;
   let disposed = false;
   let ranWith = '?';
+  /** The TV's clock less the running time at the last look: a change of more than `LICENCE_JUMP_MS` is a jump. */
+  let skew = now() - perfNow();
   const unsubscribers: (() => void)[] = [];
   /** `checkNow` calls waiting for the next run's answer. */
   let waiters: ((result: LicenceResult | null) => void)[] = [];
@@ -253,9 +265,19 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
     }, ms);
   };
 
+  /** Whether the TV's clock jumped since the last look (and looks again from now). */
+  const jumped = (): boolean => {
+    const next = now() - perfNow();
+    const moved = next - skew;
+    skew = next;
+    return moved > LICENCE_JUMP_MS || moved < -LICENCE_JUMP_MS;
+  };
+
   const keepCount = (): void => {
     running.keep();
     countTimer = timers.set(keepCount, LICENCE_COUNT_MS);
+    // (Before the first run, its own start comes after the paint.)
+    if (jumped() && ran) void run();
   };
 
   async function run(): Promise<void> {
@@ -267,6 +289,8 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
     busy = true;
     again = false;
     ran = true;
+    // This run's answer sets `ahead` against the clock as it is now.
+    jumped();
     const answered = waiters;
     waiters = [];
     const policy = options.policy.peek();
@@ -329,8 +353,10 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
               return;
             }
             hidden = false;
-            // run() waits for one in progress; its end schedules the next.
-            if (now() >= dueAt) void run();
+            // run() waits for one in progress; its end schedules the next. A jump runs too: the due
+            // time is on the TV's clock, so one set back while hidden would otherwise never come.
+            const moved = jumped();
+            if (ran && (moved || now() >= dueAt)) void run();
           }),
         );
       }

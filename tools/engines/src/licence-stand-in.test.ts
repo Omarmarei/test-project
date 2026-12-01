@@ -54,6 +54,15 @@ describe('LicenceStandIn', () => {
     expect(trial).toEqual({ v: 1, tvIdHash: tokenHash(TV_ID), state: 'trial', trialEnds: NOW + DAY, seats: 0, serverNow: NOW, expiresAt: NOW + 2000 });
   });
 
+  it('signs at the server’s time the answer names (step 72d: a token from days ago, or a server whose clock agrees with a TV’s set on), its hold from then', async () => {
+    const standIn = new LicenceStandIn(() => NOW);
+    const doc = async () => JSON.parse(JSON.parse(String((await standIn.answer('POST', LICENCE_CHECK_PATH, body())).body)).doc) as Record<string, unknown>;
+    standIn.next = { state: 'trial', trialEnds: NOW + 30 * DAY, at: NOW - 9 * DAY };
+    expect(await doc()).toMatchObject({ state: 'trial', serverNow: NOW - 9 * DAY, expiresAt: NOW - 2 * DAY });
+    standIn.next = { state: 'locked', at: NOW + 40 * DAY, holdMs: 5000 };
+    expect(await doc()).toMatchObject({ state: 'locked', serverNow: NOW + 40 * DAY, expiresAt: NOW + 40 * DAY + 5000 });
+  });
+
   it('answers a status the test gives, and refuses a body that isn’t a check', async () => {
     const standIn = new LicenceStandIn(() => NOW);
     standIn.next = { status: 429 };
