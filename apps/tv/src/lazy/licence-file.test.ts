@@ -16,7 +16,7 @@ import { LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN } from '
 import { LICENCE_VOUCHER_SCREEN } from '../licence/screens/voucher';
 import { EN } from '../i18n/en';
 import { EN_LICENCE } from '../i18n/en-licence';
-import { ENGLISH } from '../i18n/english';
+import type { ENGLISH } from '../i18n/english';
 import { appI18n } from '../i18n/index';
 import { LOADED } from '../i18n/loaded';
 import { LICENCE_LOADING, createLicenceFileHost } from './licence-file';
