@@ -4,7 +4,7 @@ import type { LocatedChannel } from '@lablo/data/client';
 import { describe, expect, it, vi } from 'vitest';
 import type { LiveRow } from '../live/live-state';
 import type { WatchPlayer } from './reminder-watch';
-import { watchReminder } from './reminder-watch';
+import { watchFound, watchReminder } from './reminder-watch';
 
 const item = (key: string): CatalogItem => ({ key, name: `Channel ${key}` }) as unknown as CatalogItem;
 const located = (key: string): LocatedChannel => ({ src: 's1', kind: 'live', gen: 3, catIdx: 2, chunk: 1, slot: 7, item: item(key) });
@@ -56,5 +56,30 @@ describe("a reminder's Watch (RELAY step 68b1)", () => {
       expect(close).toHaveBeenCalledTimes(1);
       expect(playFound).toHaveBeenCalledTimes(1);
     }
+  });
+});
+
+describe("a phone's channel pick (step 78e2: the player open on a second tap)", () => {
+  const found = { key: 'k1', src: 's1', catIdx: 2, chunk: 1, slot: 7, item: item('k1') };
+
+  it('plays the found channel as it is, with no player open', () => {
+    const { player, close } = fakePlayer();
+    const playFound = vi.fn();
+    watchFound(player, playFound, found);
+    expect(close).not.toHaveBeenCalled();
+    expect(playFound).toHaveBeenCalledWith(found);
+  });
+
+  it("closes a player on another channel first, and changes nothing on the same one's live", () => {
+    const other = fakePlayer({ open: true, key: 'k2' });
+    const order: string[] = [];
+    other.close.mockImplementation(() => order.push('close'));
+    watchFound(other.player, () => order.push('play'), found);
+    expect(order).toEqual(['close', 'play']);
+    const same = fakePlayer({ open: true, key: 'k1' });
+    const playFound = vi.fn();
+    watchFound(same.player, playFound, found);
+    expect(same.close).not.toHaveBeenCalled();
+    expect(playFound).not.toHaveBeenCalled();
   });
 });

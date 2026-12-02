@@ -90,7 +90,7 @@ export interface RemoteLineupSources {
   readonly engine: PhoneLineupEngine & { located(req: LocateRequest): Promise<LocatedChannel | null> };
   /** The licence's lock holds (step 72c). */
   readonly locked: () => boolean;
-  /** Plays a channel from its group, over any screen (the live list's `playFound`). */
+  /** Plays a channel from its group, over any screen and over the player (main's `playPicked`: the player closes first). */
   readonly playFound: (found: FoundChannel) => void;
 }
 

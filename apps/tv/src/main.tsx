@@ -36,7 +36,7 @@ import { createAlertHost } from './alerts/alert-host';
 import { GateApp } from './gate/GateApp';
 import { createGate, noticesShownOf, refusalFor } from './gate/gate-state';
 import { LiveApp } from './live/LiveApp';
-import type { Live } from './live/live-state';
+import type { FoundChannel, Live } from './live/live-state';
 import { createLive, previewBox } from './live/live-state';
 import type { Guide } from './guide/guide-state';
 import { GUIDE_SCREEN, createGuide, guideFromPlayer } from './guide/guide-state';
@@ -73,7 +73,7 @@ import { createPrayerStore } from './prayer/prayer-store';
 import { ramadanCountdown } from './prayer/ramadan';
 import { shownHijri } from './prayer/hijri-date';
 import { createFollowReminders } from './reminders/follow-reminders';
-import { foundOf, watchReminder } from './reminders/reminder-watch';
+import { foundOf, watchFound, watchReminder } from './reminders/reminder-watch';
 import type { DetailsReminders } from './guide/programme-details';
 import { DETAILS_SCREEN } from './guide/programme-details';
 import type { ArchiveProgramme } from './player/catchup';
@@ -668,10 +668,17 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   });
   // The header's "Search" (step 28a): OK on a channel plays it from its group (the live list shows it), on a movie or a show opens its details; Back returns to the search.
   // A phone's pick from its search (step 78d) opens the same way, over the screen on show.
+  const hitFound = (item: CatalogItem, hit: SearchHit): FoundChannel => ({ key: item.key, src: hit.src, catIdx: hit.catIdx, chunk: hit.chunk, slot: hit.slot, item });
   const openFound = (item: CatalogItem, hit: SearchHit): void => {
-    if (item.kind === 'live') void live.playFound({ key: item.key, src: hit.src, catIdx: hit.catIdx, chunk: hit.chunk, slot: hit.slot, item });
+    if (item.kind === 'live') void live.playFound(hitFound(item, hit));
     else if (item.kind === 'movie') details.open(item);
     else selectSeries(item, { episode: (episode) => details.open(episode), show: (found) => show.open(found) });
+  };
+  // A channel a phone picks (steps 78d and 78e1) plays as a reminder's Watch: over the player too
+  // (its `show` does nothing while it is open), which closes first unless it already plays it live.
+  const playPicked = (found: FoundChannel): void => {
+    if (player === null) void live.playFound(found);
+    else watchFound(player, (picked) => void live.playFound(picked), found);
   };
   const search = createSearch({ nav: live.nav, engine: dataEngine(), platform, select: openFound });
   // "Remind me" on a programme to come (step 68b1): in the guide's details, over "My teams" (step 68d2) and over Home (step 68e2).
@@ -815,10 +822,14 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       activity: () => alertKey(),
       lifecycle: (listener) => platform.onLifecycle(listener),
     }),
-    // A phone's search (step 78d): the TV's own, its pick opened as OK on the TV's search, none under the licence's lock.
-    search: remoteSearch({ engine: dataEngine(), locked: () => licenceLock !== null && licenceLock.holds(), open: openFound }),
-    // A phone's lineup (step 78e1): read as the TV's screens list it; a channel's tap played from its group, none under the licence's lock.
-    lineup: remoteLineup({ engine: dataEngine(), locked: () => licenceLock !== null && licenceLock.holds(), playFound: (found) => void live.playFound(found) }),
+    // A phone's search (step 78d): the TV's own, its pick opened as OK on the TV's search (a channel as `playPicked`), none under the licence's lock.
+    search: remoteSearch({
+      engine: dataEngine(),
+      locked: () => licenceLock !== null && licenceLock.holds(),
+      open: (item, hit) => (item.kind === 'live' ? playPicked(hitFound(item, hit)) : openFound(item, hit)),
+    }),
+    // A phone's lineup (step 78e1): read as the TV's screens list it; a channel's tap played from its group (`playPicked`), none under the licence's lock.
+    lineup: remoteLineup({ engine: dataEngine(), locked: () => licenceLock !== null && licenceLock.holds(), playFound: playPicked }),
   });
   openRemote = () => remotePage.open();
   // The settings' screens are in settings.js (step 35e): what they need from here is kept, and they are made when the file is in.
