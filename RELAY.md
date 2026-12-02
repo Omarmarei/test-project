@@ -2944,6 +2944,12 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - **Words** in en and ar in `phone/catalog.ts`; text-fit and a layout check at 412 and 320 px in en and ar for every control and form, with the wide-font check (a letter-spaced label); e2e in both projects (the remote project: the bodies each control sends to data's `RelayService`, the re-read, each note; the tv project: the real TV app: a group hidden and moved shows on the TV's rail, a channel renamed and numbered on the TV's list, one added to a new list, a list renamed and deleted, in en and ar). Rooms `2001:db8:78f:<seed>::1` and `2001:db8:78f:<0x200+seed>::1`.
   - [ ] 78f1. **The edits' TV side**, as refined above.
     - **Done when:** standard done (no UI: unit tests and mutation; the e2e comes with 78f2's page).
+    - **Built in leg 263** (architecture.md "Built in step 78f1"; ADR-017's "A phone's edits"): as refined, with these findings:
+      - **The PIN gap is fixed on both paths:** the TV's "Undo my changes" asks the PIN first on a locked channel (and isn't offered there without the pad); the phone's `reset` of one is `locked`. `channel-edit.test.ts` +1 and two expectations.
+      - **A key's lookup needs no key check of its own:** the worker's `itemsByKey` checks each item's key, so the router takes the one item it gives (a mutant of the check could never be seen).
+      - **Tests:** `phone-edits.test.ts` 15; `companion.test.ts` +2 (the edit test replaced by three); `remote-file.test.ts` (the host passes `edits`); the unit suite 484 files, 13,756 passed.
+      - **Mutation** (`artifacts/mutate78f1.py`, the hand list first): tv 44/44, ce 5/5, each group with a passing control; each kill checked against the test it was written for. One test was added before the run (the last group moved past the end writes nothing). Named, not run: `group: ref` for a hide or show, the `now` default, main.tsx's `edits` glue (78f2's tv-project e2e).
+      - **Sizes:** main.js 492.3 → 492.4 KB on Tizen (480.4 on webOS), so **7.6 KB left**; remote.js 22.1 → 24.9 KB of 200 (the probe: no new core-js module); settings.js 186.7 of 200; the workers unchanged.
   - [ ] 78f2. **The phone's edit controls**, as refined above.
     - **Done when:** standard done.
   - [ ] 78g. **Reordering channels inside a group.** A new data operation, built only if refine shows it fits the 2,000-edit cap and the query worker. Otherwise record that it wasn't done, and why.
