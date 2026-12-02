@@ -830,6 +830,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     }),
     // A phone's lineup (step 78e1): read as the TV's screens list it; a channel's tap played from its group (`playPicked`), none under the licence's lock.
     lineup: remoteLineup({ engine: dataEngine(), locked: () => licenceLock !== null && licenceLock.holds(), playFound: playPicked }),
+    // A phone's edits (step 78f1): written as the TV's screens write them; then the live screen reads the lists and groups, or the channels, again.
+    edits: { engine: dataEngine(), changed: (lists) => void (lists ? live.listsChanged() : live.channelsChanged()) },
   });
   openRemote = () => remotePage.open();
   // The settings' screens are in settings.js (step 35e): what they need from here is kept, and they are made when the file is in.

@@ -7,6 +7,8 @@ import type { RelayAckReason } from '@lablo/protocol/relay-frames';
 import type { Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import type { RelaySession, RelaySessionEnd } from '../data/engine';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
+import type { PhoneEditSources } from './phone-edits';
+import { createPhoneEdits } from './phone-edits';
 import type { PhoneKeysOptions } from './phone-keys';
 import { createPhoneKeys } from './phone-keys';
 import type { PhoneLineupSources } from './phone-lineup';
@@ -43,8 +45,10 @@ import { createPhoneText } from './phone-text';
  *   pick (`play`) opens as OK on the TV's search would (step 78d, `phone-search.ts`). The lineup's
  *   sources, lists, groups and channels go back a page at a time as the TV's screens list them, and
  *   a channel's `play` plays it from its group (step 78e1, `phone-lineup.ts`): a `play` goes to the
- *   search first, then to the lineup (each says `missing` for a key it doesn't hold). Edits are
- *   `refused` until step 78f answers them, so the phone never waits for an answer that won't come.
+ *   search first, then to the lineup (each says `missing` for a key it doesn't hold). An edit of
+ *   the favourites, the groups or a channel goes through the same `ProfileEdit` the TV's screens
+ *   make, one after another (step 78f1, `phone-edits.ts`); once one went through, the lineup forgets
+ *   its held scope, so a later page reads afresh.
  * - **`paired`** once a phone was taken in this room: here, away (its seat empty, its session
  *   kept for its return) or left (it said bye). The TV's own link down shows in both views.
  * - **Ending:** "Done" or Back on a room no phone took closes the room (a QR off the screen
@@ -135,6 +139,8 @@ export interface CompanionOptions {
   readonly search: PhoneSearchSources;
   /** The TV's lineup for a phone's (step 78e1): main's `remoteLineup`. */
   readonly lineup: PhoneLineupSources;
+  /** The TV's profile edits for a phone's (step 78f1): main's data engine, and its live screen's reads after an edit. */
+  readonly edits: PhoneEditSources;
   /** The page's document, where the TV's focused field is found (default `document`). */
   readonly doc?: () => FieldDocument;
   /** The typed code's renewal (default `setTimeout`). */
@@ -177,6 +183,7 @@ export function createCompanion(options: CompanionOptions): Companion {
   });
   const search = createPhoneSearch({ sources: options.search, free: () => keys.free(), closeKeyboard: () => text.closeKeyboard(), activity: options.keys.activity });
   const lineup = createPhoneLineup({ sources: options.lineup, free: () => keys.free(), closeKeyboard: () => text.closeKeyboard(), activity: options.keys.activity });
+  const edits = createPhoneEdits({ sources: options.edits, free: () => keys.free() });
   let screen: Screen | null = null;
   let session: RelaySession | null = null;
   /** The session's listeners, taken off when it closes. */
@@ -330,8 +337,17 @@ export function createCompanion(options: CompanionOptions): Companion {
         if (body.k === 'search') void search.page(n, body.query, body.kinds, body.from).then(send, () => acked('refused'));
         else if (body.k === 'lineup') void lineup.page(n, body.of, body.from).then(send, () => acked('refused'));
         else if (body.k === 'play') void search.play(body.key).then((why) => (why === 'missing' ? lineup.play(body.key) : why)).then(acked, () => acked('refused'));
-        // A key goes where the remote's would (step 78b1), a text into the focused field (78c); edits wait for step 78f. Each gets its one answer.
-        else acked(body.k === 'key' ? (keys.press(body.key) ? null : 'refused') : body.k === 'text' ? text.type(body.f, body.text, body.done) : 'refused');
+        // An edit (step 78f1) answers once written; one that went through leaves the lineup's held rows behind.
+        else if (body.k === 'edit')
+          void edits.edit(body.edit).then(
+            (why) => {
+              if (why === null) lineup.drop();
+              acked(why);
+            },
+            () => acked('refused'),
+          );
+        // A key goes where the remote's would (step 78b1), a text into the focused field (78c). Each gets its one answer.
+        else acked(body.k === 'key' ? (keys.press(body.key) ? null : 'refused') : text.type(body.f, body.text, body.done));
       }),
       opened.on('left', ({ session: id }) => {
         if (!current()) return;
