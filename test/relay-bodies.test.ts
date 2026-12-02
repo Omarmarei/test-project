@@ -4,7 +4,7 @@
 // to their owners, at run time where a list exists and through tsc where only a type does; and it
 // turns every wire edit into data's change and has data apply it, so the field names agree too.
 import type { ContentKind } from '@lablo/core';
-import { CONTENT_KINDS, M3uKeyAllocator, MAX_TEXT, isSourceId, parseContentKey, xtreamKey } from '@lablo/core';
+import { CONTENT_KINDS, M3uKeyAllocator, MAX_TEXT, SEARCH_LIMIT, isSourceId, parseContentKey, xtreamKey } from '@lablo/core';
 import { utf8 } from '@lablo/crypto';
 import type { ChannelChange, FavouriteChange, FavouriteItem, GroupChange } from '@lablo/data';
 import { CHANNEL_NAME_MAX, CHANNEL_NUMBER_MAX, LIST_ID_MAX, LIST_NAME_MAX, applyChannelChange, applyFavouriteChange, applyGroupChange } from '@lablo/data';
@@ -20,6 +20,7 @@ import {
   RELAY_LIST_ID_MAX,
   RELAY_LIST_NAME_MAX,
   RELAY_NAME_MAX_CHARS,
+  RELAY_SEARCH_ROWS_MAX,
   relayContentKey,
   relayPhoneBodySchema,
   relaySourceId,
@@ -123,6 +124,10 @@ describe("the caps are their owners'", () => {
     expect(RELAY_LIST_ID_MAX).toBe(LIST_ID_MAX);
     expect(RELAY_CHANNEL_NAME_MAX).toBe(CHANNEL_NAME_MAX);
     expect(RELAY_CHANNEL_NUMBER_MAX).toBe(CHANNEL_NUMBER_MAX);
+  });
+
+  it("a search lists core's SEARCH_LIMIT hits at most (step 78d)", () => {
+    expect(RELAY_SEARCH_ROWS_MAX).toBe(SEARCH_LIMIT);
   });
 });
 

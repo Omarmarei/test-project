@@ -1,8 +1,12 @@
 import type { ReadonlySignal } from '@preact/signals';
+import type { CatalogItem, SearchHit } from '@lablo/core';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import { isEditable } from '@lablo/ui';
 import type { AlertHost } from '../alerts/alert-host';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
+import { storedSources } from '../onboarding/engine-loader';
+import type { SearchEngine } from '../search/search-state';
+import { SEARCH } from '../search/search-state';
 import type { RemoteFile, RemoteFileOptions } from '../remote/remote';
 import type { LazyFile } from './lazy-file';
 import { createLazyFile } from './lazy-file';
@@ -47,6 +51,35 @@ export function remoteKeys(sources: RemoteKeySources): RemoteFileOptions['keys']
   };
 }
 
+/** What main has for a phone's search (step 78d, remote.js's `phone-search.ts`). */
+export interface RemoteSearchSources {
+  /** The data engine, as the TV's search uses it. */
+  readonly engine: SearchEngine;
+  /** The licence's lock holds (step 72c). */
+  readonly locked: () => boolean;
+  /** OK on a hit of the TV's search (its `select`): a channel plays from its group, a movie's or a series' details open. */
+  readonly open: (item: CatalogItem, hit: SearchHit) => void;
+}
+
+/**
+ * remote.js's view of main for a phone's search: the TV's search over the profile's sources in its
+ * order, at most `SEARCH.limit` hits (as the search screen asks), the hits' items, the licence's
+ * lock and what OK on a hit opens.
+ */
+export function remoteSearch(sources: RemoteSearchSources): RemoteFileOptions['search'] {
+  const { engine } = sources;
+  return {
+    find: (query, kinds) =>
+      engine.profile().then((profile) => {
+        const order = storedSources(profile).map((s) => s.id);
+        return engine.find(kinds === undefined ? { query, sources: order, limit: SEARCH.limit } : { query, kinds: kinds.slice(), sources: order, limit: SEARCH.limit });
+      }),
+    items: (refs) => engine.items(refs),
+    locked: () => sources.locked(),
+    open: (item, hit) => sources.open(item, hit),
+  };
+}
+
 /** The loading screen's id while remote.js loads (licence.js's is `licence-loading`). */
 export const REMOTE_LOADING = 'remote-loading';
 
@@ -67,9 +100,9 @@ export interface RemoteFileHost {
 const loadRemote = (options: RemoteFileOptions): Promise<RemoteFile> => import('../remote/remote').then((file) => file.openRemote(options));
 
 export function createRemoteFileHost(options: RemoteFileHostOptions): RemoteFileHost {
-  const { nav, session, relay, api, lang, keys } = options;
+  const { nav, session, relay, api, lang, keys, search } = options;
   const load = options.load ?? loadRemote;
-  const file = createLazyFile<RemoteFile>({ nav, id: REMOTE_LOADING, timers: options.timers, load: () => load({ nav, session, relay, api, lang, keys }) });
+  const file = createLazyFile<RemoteFile>({ nav, id: REMOTE_LOADING, timers: options.timers, load: () => load({ nav, session, relay, api, lang, keys, search }) });
   return {
     file,
     open: () => file.use((opened) => opened.companion.open()),

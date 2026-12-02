@@ -277,6 +277,97 @@ describe("the remote page's controller", () => {
     expect(sent()).toHaveLength(2);
   });
 
+  it('searches each change, one page in flight and the newest next; a blank text drops what waits (step 78d)', async () => {
+    const s = setup();
+    const tv = taken(s);
+    const before = s.socket().sent.length;
+    const got: unknown[] = [];
+    const sent = (): unknown[] => {
+      while (before + got.length < s.socket().sent.length) got.push(read(tv, s.socket().sent[before + got.length]!));
+      return got;
+    };
+    const answer = async (body: object): Promise<void> => {
+      s.socket().frame(tv.seal(utf8(JSON.stringify(body))));
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    };
+    const count = s.events.length;
+    s.remote.search('   ');
+    expect(sent()).toEqual([]);
+    s.remote.search('n');
+    s.remote.search('ne');
+    s.remote.search('new');
+    expect(sent()).toEqual([{ k: 'search', n: 2, query: 'n', from: 0 }]);
+    // "Show more" waits for nothing: one page is on its way.
+    s.remote.more('n', 50);
+    await answer({ k: 'results', re: 2, total: 1, from: 0, rows: [{ t: 'item', key: 'x:s:live:1', kind: 'live', name: 'N', group: 'News' }] });
+    expect(sent()[1]).toEqual({ k: 'search', n: 3, query: 'new', from: 0 });
+    s.remote.search('new ');
+    s.remote.search('');
+    await answer({ k: 'ack', re: 3, why: 'locked' });
+    expect(sent()).toHaveLength(2);
+    s.remote.more('new', 50);
+    expect(sent()[2]).toEqual({ k: 'search', n: 4, query: 'new', from: 50 });
+    await answer({ k: 'ack', re: 4, why: 'busy' });
+    // An answer with neither rows nor a reason: refused too.
+    s.remote.search('news');
+    expect(sent()[3]).toEqual({ k: 'search', n: 5, query: 'news', from: 0 });
+    await answer({ k: 'ack', re: 5 });
+    expect(s.events.slice(count)).toEqual([
+      { type: 'searchAnswer', query: 'n', from: 0, total: 1, rows: [{ key: 'x:s:live:1', kind: 'live', name: 'N', group: 'News' }] },
+      { type: 'searchNote', query: 'new', note: 'locked' },
+      { type: 'searchNote', query: 'new', note: 'refused' },
+      { type: 'searchNote', query: 'news', note: 'refused' },
+    ]);
+  });
+
+  it("gives a row with no group as null, and a search with no answer as failed", async () => {
+    const s = setup();
+    const tv = taken(s);
+    const before = s.socket().sent.length;
+    const count = s.events.length;
+    s.remote.search('n');
+    const asked = read(tv, s.socket().sent[before]!);
+    expect(asked).toMatchObject({ k: 'search', query: 'n' });
+    s.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'results', re: (asked as { n: number }).n, total: 1, from: 0, rows: [{ t: 'item', key: 'x:s:movie:1', kind: 'movie', name: 'M' }] }))));
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    s.remote.search('ne');
+    s.socket().drop(1006);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(s.events.slice(count).filter((e) => e.type === 'searchAnswer' || e.type === 'searchNote')).toEqual([
+      { type: 'searchAnswer', query: 'n', from: 0, total: 1, rows: [{ key: 'x:s:movie:1', kind: 'movie', name: 'M', group: null }] },
+      { type: 'searchNote', query: 'ne', note: 'failed' },
+    ]);
+  });
+
+  it("sends a hit's tap as play, and says what the TV answered: opened, locked, missing, refused, or no answer", async () => {
+    const s = setup();
+    const tv = taken(s);
+    const before = s.socket().sent.length;
+    const count = s.events.length;
+    const answer = async (body: object): Promise<void> => {
+      s.socket().frame(tv.seal(utf8(JSON.stringify(body))));
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    };
+    for (const why of [undefined, 'locked', 'missing', 'refused', 'bad'] as const) {
+      s.remote.play('x:s:live:7');
+      const asked = read(tv, s.socket().sent[s.socket().sent.length - 1]!) as { k: string; n: number; key: string };
+      expect([asked.k, asked.key]).toEqual(['play', 'x:s:live:7']);
+      await answer(why === undefined ? { k: 'ack', re: asked.n } : { k: 'ack', re: asked.n, why });
+    }
+    s.remote.play('x:s:live:8');
+    s.socket().drop(1006);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(s.socket().sent.length - before).toBeGreaterThanOrEqual(6);
+    expect(s.events.slice(count).filter((e) => e.type === 'played')).toEqual([
+      { type: 'played', note: null },
+      { type: 'played', note: 'locked' },
+      { type: 'played', note: 'missing' },
+      { type: 'played', note: 'refused' },
+      { type: 'played', note: 'refused' },
+      { type: 'played', note: 'failed' },
+    ]);
+  });
+
   it('says nothing of a key with no answer: before the take, or lost with the link', async () => {
     const s = setup();
     s.socket().held(true);

@@ -1,6 +1,6 @@
 import { computed, signal } from '@preact/signals';
 import { render } from 'preact';
-import type { CatalogItem, ContentKey, DeviceTier } from '@lablo/core';
+import type { CatalogItem, ContentKey, DeviceTier, SearchHit } from '@lablo/core';
 import { normalizeLang } from '@lablo/core';
 import type { BackupCallRequest, DiagSendResult, LastChannel, LoadedProfile } from '@lablo/data';
 import type { Language, Navigator } from '@lablo/ui';
@@ -23,7 +23,7 @@ import { createStorageState } from './data/storage-state';
 import type { CityPickerHost } from './lazy/cities-file';
 import { createCityPickerHost, loadCities } from './lazy/cities-file';
 import { createLicenceFileHost } from './lazy/licence-file';
-import { createRemoteFileHost, remoteKeys } from './lazy/remote-file';
+import { createRemoteFileHost, remoteKeys, remoteSearch } from './lazy/remote-file';
 import { createLazyFile } from './lazy/lazy-file';
 import type { LoadedSettings } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
@@ -667,16 +667,13 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     lockEntry: () => lockEntry(),
   });
   // The header's "Search" (step 28a): OK on a channel plays it from its group (the live list shows it), on a movie or a show opens its details; Back returns to the search.
-  const search = createSearch({
-    nav: live.nav,
-    engine: dataEngine(),
-    platform,
-    select: (item, hit) => {
-      if (item.kind === 'live') void live.playFound({ key: item.key, src: hit.src, catIdx: hit.catIdx, chunk: hit.chunk, slot: hit.slot, item });
-      else if (item.kind === 'movie') details.open(item);
-      else selectSeries(item, { episode: (episode) => details.open(episode), show: (found) => show.open(found) });
-    },
-  });
+  // A phone's pick from its search (step 78d) opens the same way, over the screen on show.
+  const openFound = (item: CatalogItem, hit: SearchHit): void => {
+    if (item.kind === 'live') void live.playFound({ key: item.key, src: hit.src, catIdx: hit.catIdx, chunk: hit.chunk, slot: hit.slot, item });
+    else if (item.kind === 'movie') details.open(item);
+    else selectSeries(item, { episode: (episode) => details.open(episode), show: (found) => show.open(found) });
+  };
+  const search = createSearch({ nav: live.nav, engine: dataEngine(), platform, select: openFound });
   // "Remind me" on a programme to come (step 68b1): in the guide's details, over "My teams" (step 68d2) and over Home (step 68e2).
   const detailsReminders: DetailsReminders = {
     has: (target) => reminders.has(target.key, target.start),
@@ -818,6 +815,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       activity: () => alertKey(),
       lifecycle: (listener) => platform.onLifecycle(listener),
     }),
+    // A phone's search (step 78d): the TV's own, its pick opened as OK on the TV's search, none under the licence's lock.
+    search: remoteSearch({ engine: dataEngine(), locked: () => licenceLock !== null && licenceLock.holds(), open: openFound }),
   });
   openRemote = () => remotePage.open();
   // The settings' screens are in settings.js (step 35e): what they need from here is kept, and they are made when the file is in.

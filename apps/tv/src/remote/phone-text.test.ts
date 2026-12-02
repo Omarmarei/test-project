@@ -374,6 +374,25 @@ describe("a phone's text", () => {
     expect([t.keyboard.dismissed, input.blurs]).toEqual([1, 1]);
   });
 
+  it("closeKeyboard closes the keyboard the same way for a phone's pick (step 78d), with no phone taken too", () => {
+    const t = setup();
+    const input = t.doc.focus(new FakeInput('text', '', 40));
+    t.keyboard.isOpen = true;
+    t.doc.activeElement = input;
+    t.text.closeKeyboard();
+    expect([t.keyboard.dismissed, input.blurs]).toEqual([1, 0]);
+    t.text.closeKeyboard();
+    expect([t.keyboard.dismissed, input.blurs]).toEqual([1, 1]);
+    // The DOM focus elsewhere, or no field focused: nothing to close.
+    t.doc.activeElement = {};
+    t.text.closeKeyboard();
+    t.doc.activeElement = input;
+    t.doc.focused = null;
+    t.text.closeKeyboard();
+    expect([t.keyboard.dismissed, input.blurs]).toEqual([1, 1]);
+    expect(t.sent).toEqual([]);
+  });
+
   it('is refused under the gate, an alert or while hidden: nothing changes', () => {
     const t = setup();
     const input = t.doc.focus(new FakeInput('text', '', 40));
