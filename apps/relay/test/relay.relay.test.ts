@@ -3,8 +3,8 @@
  * WebSockets from Node, so the Durable Object's hibernation API, its alarm, the close codes of a
  * refused upgrade and the rate-limit binding are the runtime's own. The room's logic in detail is
  * in src/room.test.ts. Opens stay under the open limit (10 a minute) until the last test: this
- * file's 7 after the TV client's 2 (test/relay-client.relay.test.ts, which vitest.relay.config.ts
- * runs first).
+ * file's 6 after the TV client's 2, the companion worker's 1 and the phone client's 1
+ * (test/*.relay.test.ts, which vitest.relay.config.ts runs first).
  *
  * Local workerd finishes closing a socket that the room closed outside that socket's own event (a
  * replacement, the room's end) only when the room next hibernates, after about 10 s of quiet:
@@ -91,12 +91,8 @@ function join(room: string, seat: RelaySeat, key: string): Client {
 }
 
 describe('the relay under wrangler dev', () => {
-  it("answers its health check, and opens a room that ends at the test's time", async () => {
+  it('answers its health check', async () => {
     expect((await fetch(`${base}/v1/health`)).status).toBe(200);
-    const before = Date.now();
-    const { exp } = await openRoom();
-    expect(exp).toBeGreaterThanOrEqual(before + TEST_TTL_MS - 1000);
-    expect(exp).toBeLessThanOrEqual(Date.now() + TEST_TTL_MS + 1000);
   });
 
   it('answers 426 to a join without the upgrade, and 404 elsewhere', async () => {
@@ -105,8 +101,12 @@ describe('the relay under wrangler dev', () => {
     expect((await fetch(`${base}/open`, { method: 'POST' })).status).toBe(404);
   });
 
-  it('seats a TV and a phone, tells each, and carries binary frames both ways byte for byte', async () => {
+  // It opens the room whose end is at the test's time too (the phone client's file took the first test's open, step 77d1).
+  it("opens a room that ends at the test's time, seats a TV and a phone, tells each, and carries binary frames both ways byte for byte", async () => {
+    const before = Date.now();
     const { room, exp } = await openRoom();
+    expect(exp).toBeGreaterThanOrEqual(before + TEST_TTL_MS - 1000);
+    expect(exp).toBeLessThanOrEqual(Date.now() + TEST_TTL_MS + 1000);
     const tv = join(room, 'tv', newId());
     expect(await tv.notice(1)).toEqual({ t: 'state', peer: false, exp });
     const phone = join(room, 'phone', newId());

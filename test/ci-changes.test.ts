@@ -90,6 +90,10 @@ describe('the changes job', () => {
     // Its worker (step 77c2a) and the bundled worker's test against the relay.
     expect(jobs(['packages/data/src/relay.worker.ts']).relay).toBe(true);
     expect(jobs(['test/relay-worker.relay.test.ts']).relay).toBe(true);
+    // The phone's client (step 77d1) and its test against the relay.
+    expect(jobs(['apps/web/src/remote/phone-relay.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true });
+    expect(jobs(['test/phone-relay.relay.test.ts']).relay).toBe(true);
+    expect(jobs(['apps/web/src/phone/api.ts', 'apps/web/src/remoteness.ts', 'apps/web/test/phone-relay.test.ts']).relay).toBe(false);
     expect(jobs(['packages/data/src/relayed.ts', 'packages/data/src/relays/x.ts']).relay).toBe(false);
     expect(jobs(['packages/data/src/pair-service.ts', 'test/relay-bodies.test.ts']).relay).toBe(false);
     expect(jobs(['apps/web/src/app/page.tsx', 'apps/tv/src/main.tsx']).relay).toBe(false);
