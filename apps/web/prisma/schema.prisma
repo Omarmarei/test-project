@@ -2,6 +2,7 @@
 // Steps 31 (pairing), 32 (backup) and 33 (telemetry) change their own table with their own migration.
 //
 // Step 71a adds the licence's five (ADR-016 §G): Trial, Household, Seat, Licence, Voucher.
+// Step 78a2a adds RemoteCode (ADR-017 "The typed code").
 //
 // Never a column for an IP address, a URL, a host, a device id or a credential: the server holds
 // only ciphertext, hashes and schema-checked telemetry (CLAUDE.md "Legal guardrails").
@@ -45,6 +46,22 @@ model PairSession {
   createdAt     DateTime  @default(now())
   /// When the code stops working (10 minutes); the row is deleted 50 minutes after that.
   expiresAt     DateTime
+
+  @@index([expiresAt])
+}
+
+/// The phone remote's typed code (ADR-017 "The typed code", RELAY step 78a2a): a code the TV shows,
+/// for its room on the relay and a public key of that room's. Deleted after its 10 minutes.
+model RemoteCode {
+  /// sha256 of the 8-character code; the code itself is never stored.
+  codeHash  String   @id
+  /// The relay's room id (16 random bytes, base64url).
+  room      String
+  /// The room's X25519 public key for the typed path (base64url): step 78a2b's T2.
+  tvPk      String
+  createdAt DateTime @default(now())
+  /// When the code stops working (10 minutes); the next code made deletes it.
+  expiresAt DateTime
 
   @@index([expiresAt])
 }

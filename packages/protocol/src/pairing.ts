@@ -6,10 +6,10 @@
  * `pairPayloadSchema` is the plain JSON inside the box: only the TV ever sees it.
  */
 import * as z from 'zod/mini';
-import { base64UrlLength, base64UrlRange, bytes16, bytes32, epochMs, link, MAC_BYTES, nonce24, text } from './wire';
+import { base64UrlLength, base64UrlRange, bytes16, bytes32, epochMs, link, MAC_BYTES, nonce24, pairCode, text } from './wire';
 
-/** The code a person types: 8 Crockford base32 characters (no I, L, O, U), about 40 bits. */
-export const pairCode = z.string().check(z.regex(/^[0-9A-HJKMNP-TV-Z]{8}$/));
+/** The code a person types (`wire.ts`, which the phone remote's typed code shares, step 78a2a). */
+export { pairCode };
 
 /** The boxed payload's plain JSON. A source is a few hundred bytes; links are at most 2 KB. */
 export const PAIR_PAYLOAD_MAX_BYTES = 32768;

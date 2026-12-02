@@ -21,7 +21,8 @@ export function phoneCsp(r2: string | null): string {
 /**
  * The remote page's policy (RELAY step 77d2, ADR-017): `phoneCsp`'s, with the relay's socket origin
  * (`ws://` or `wss://`, from the build's `LABLO_RELAY_ORIGIN`) in `connect-src` and nothing for R2.
- * The page opens only the socket there, never an HTTP request.
+ * The page opens only the socket there; its one HTTP request, the typed code's lookup (step 78a2a),
+ * goes to its own origin.
  */
 export function relayCsp(socketOrigin: string): string {
   return policy(`connect-src 'self' ${socketOrigin}`);

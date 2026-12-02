@@ -45,6 +45,12 @@ export const signature64 = z.string().check(z.regex(BYTES_64));
 /** Poly1305's tag: the shortest `box` or `secretbox` ciphertext. */
 export const MAC_BYTES = 16;
 
+/**
+ * The code a person types: 8 Crockford base32 characters (no I, L, O, U), about 40 bits. Pairing's
+ * (RELAY step 31a) and the phone remote's typed code (step 78a2a) share it.
+ */
+export const pairCode = z.string().check(z.regex(/^[0-9A-HJKMNP-TV-Z]{8}$/));
+
 /** Milliseconds since 1970 (UTC), as `Date.now()` gives them. */
 export const epochMs = z.int().check(z.gte(0));
 

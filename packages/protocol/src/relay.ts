@@ -12,7 +12,7 @@
  * `@lablo/protocol/relay-frames`'.
  */
 import * as z from 'zod/mini';
-import { bytes16, epochMs, MAC_BYTES } from './wire';
+import { bytes16, bytes32, epochMs, MAC_BYTES, pairCode } from './wire';
 
 /** The room's two seats: the TV that opened it, and one phone. */
 export const RELAY_SEATS = ['tv', 'phone'] as const;
@@ -95,3 +95,25 @@ export type RelayNotice = z.infer<typeof relayNoticeSchema>;
 
 /** A room id or a seat key: 16 random bytes, base64url. */
 export const relayId = bytes16;
+
+/**
+ * The phone remote's typed code (ADR-017 "The typed code", RELAY step 78a2a): the TV gives our
+ * server (`apps/web`, not the relay) a room and a public key of that room's, and shows the short
+ * code it gets back; a phone that types the code on `/r` reads the room and the key and joins as
+ * a QR's phone would. The server keeps the code's hash, the room and the key for the code's life.
+ * The TV asks its user before it lets in a phone that came this way (the six digits, step 78a2b).
+ */
+/** How long a typed code works; the TV asks for a new one before then (step 78a2b). */
+export const REMOTE_CODE_TTL_MS = 600000;
+
+/** `POST /v1/remote`: the room and the TV's key for the typed code's path (step 78a2b's T2). */
+export const remoteCodeRequestSchema = z.object({ room: relayId, tvPk: bytes32 });
+export type RemoteCodeRequest = z.infer<typeof remoteCodeRequestSchema>;
+
+/** `POST /v1/remote`'s answer: the code to show, and when it ends (on the server's clock). */
+export const remoteCodeResponseSchema = z.object({ code: pairCode, exp: epochMs });
+export type RemoteCodeResponse = z.infer<typeof remoteCodeResponseSchema>;
+
+/** `GET /v1/remote/:code`'s answer: what the QR's link would carry, and when the code ends. */
+export const remoteTargetResponseSchema = z.object({ room: relayId, tvPk: bytes32, exp: epochMs });
+export type RemoteTargetResponse = z.infer<typeof remoteTargetResponseSchema>;

@@ -146,10 +146,11 @@ The figures are our reading of the pricing page: we take an object as billed whi
 
 **The Free plan won't do.** It allows "100,000 / day" Durable Object requests and "13,000 GB-s / day", and "If you exceed any one of the free tier limits, further operations of that type will fail with an error." One socket at 20 frames a second uses about 86,400 requests a day, so one abuser could stop the relay for everyone until midnight UTC. Step 34 needs the Paid plan ("a minimum charge of $5 USD per month for an account").
 
-**Omar's decision before step 34's deploy** (RELAY 77e):
-1. A strict cap on live rooms per address, kept by a Durable Object per address. It costs about one more request per open, and a carrier NAT sharing one address could meet the cap.
-2. Billing notifications and blocking by hand only.
-3. Shorter rooms (12 h → 3 h), which cut the worst case by 4.
+**Decided by Omar on 2026-12-02** (RELAY decisions 12 and 13):
+1. **A strict cap on live rooms per address**, kept by a Durable Object per address (77e's option 1): RELAY step 78y3, 50 live rooms per address, built before step 34's deploy. One address's worst case falls to about $0.28 an hour (50 rooms awake). A carrier NAT sharing one address could meet the cap. 78y3 writes its own cost here (SQLite row writes and requests per open).
+2. **A Cloudflare spending limit of US$15 a month** above the Paid plan's included usage, set at step 34 beside the billing notifications. As relayed to leg 255, to be quoted from Cloudflare's own pages at step 34: the Workers limit blocks new invocations, doesn't include the US$5 subscription, and can stop every Worker on the account; the Durable Objects limit covers requests, duration and storage operations, not stored data. The relay is the account's only Worker (R2 and Vercel aren't Workers), so reaching the limit should stop only the relay; step 34 checks that.
+
+Not chosen: billing notifications and blocking by hand only; rooms of 3 h.
 
 ### The heartbeat
 
@@ -171,12 +172,13 @@ Cloudflare: "Cloudflare will close a WebSocket connection when no data is transm
 - The limits from one address over a real network, and the load run's numbers against the deployed relay (from this PC: the round trip includes the internet).
 - That a client can't set its own `cf-connecting-ip`.
 - In the billing page, after a day: requests and GB-s for a few test sessions, and whether pings count as requests.
+- The spending limit, on Cloudflare's own pages: what the Workers and Durable Objects limits cover, what reaching them stops, and the email alerts.
 
 ## Step 34 (with Omar)
 
 These need Omar's word:
-- a Cloudflare account on the **Workers Paid plan** (the Free plan's daily limits are one abuser's: "Abuse and load"), with billing notifications;
-- the relay's cost guard, as Omar decides it (RELAY 77e's options);
+- a Cloudflare account on the **Workers Paid plan** (the Free plan's daily limits are one abuser's: "Abuse and load"), with billing notifications and the US$15 spending limit ("What abuse could cost");
+- step 78y3's cost guard, merged before the first deploy;
 - a custom domain or route for the relay, in a zone with "Pseudo IPv4" off; `wrangler.json` gets the route and `"workers_dev": false`;
 - checking the rate-limit namespace ids;
 - `wrangler deploy` from `apps/relay`;

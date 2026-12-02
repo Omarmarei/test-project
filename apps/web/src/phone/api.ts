@@ -1,8 +1,9 @@
 /**
  * The phone page's requests (RELAY steps 31b and 31d1), all to the page's own origin: relative
- * `/v1/pair/` paths, no redirects followed, no referrer, nothing cached; and the encrypted file's
- * upload, to the presigned URL the server gave (a `/dev/blob/` path on this origin in development
- * and tests; R2's https URL in production, whose host step 34 adds to the page's `connect-src`).
+ * `/v1/pair/` paths (and the remote page's `/v1/remote/`, step 78a2a), no redirects followed, no
+ * referrer, nothing cached; and the encrypted file's upload, to the presigned URL the server gave
+ * (a `/dev/blob/` path on this origin in development and tests; R2's https URL in production,
+ * whose host step 34 adds to the page's `connect-src`).
  * This is the one `apps/web` file allowed `fetch` (eslint.config.js, "the phone page's requests");
  * the page's `Content-Security-Policy` (`connect-src 'self'`) holds the browser to the same origin.
  *
@@ -11,6 +12,8 @@
 import type { SealedPayload } from '@lablo/crypto';
 import type { PairProgressResponse, PairTvKeyResponse, PairUploadResponse } from '@lablo/protocol';
 import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema, pairUploadResponseSchema, presignedUrlSchema } from '@lablo/protocol';
+import type { RemoteTargetResponse } from '@lablo/protocol/relay';
+import { remoteTargetResponseSchema } from '@lablo/protocol/relay';
 
 /** What went wrong: the code is unknown or ended (404), already used (409), too many tries (429), or no usable answer. */
 export type ApiFailure =
@@ -57,33 +60,34 @@ function codePath(code: string, rest = ''): string {
 /** What every request of the page sets: nothing cached, no cookies, no redirect followed, no referrer. */
 const PRIVATE: RequestInit = { cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' };
 
-export function createApi(fetcher: Fetcher = (path, init) => fetch(path, init)): PhoneApi {
-  async function call<T>(path: string, schema: Schema<T>, body?: SealedPayload | { readonly size: number }): Promise<ApiResult<T>> {
-    const init: RequestInit = {
-      method: body === undefined ? 'GET' : 'POST',
-      ...PRIVATE,
-      ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-    };
-    let response: Response;
-    try {
-      response = await fetcher(path, init);
-    } catch {
-      return { ok: false, error: 'network' };
-    }
-    if (response.status === 404) return { ok: false, error: 'gone' };
-    if (response.status === 409) return { ok: false, error: 'conflict' };
-    if (response.status === 429) return { ok: false, error: 'limited', retryAfterS: retryAfterSeconds(response.headers.get('retry-after')) };
-    if (!response.ok) return { ok: false, error: 'network' };
-    let json: unknown;
-    try {
-      json = await response.json();
-    } catch {
-      return { ok: false, error: 'network' };
-    }
-    const parsed = schema.safeParse(json);
-    return parsed.success ? { ok: true, value: parsed.data } : { ok: false, error: 'network' };
+/** One request to the page's own origin, its answer read with `schema`: anything unexpected is `network`. */
+async function call<T>(fetcher: Fetcher, path: string, schema: Schema<T>, body?: SealedPayload | { readonly size: number }): Promise<ApiResult<T>> {
+  const init: RequestInit = {
+    method: body === undefined ? 'GET' : 'POST',
+    ...PRIVATE,
+    ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+  };
+  let response: Response;
+  try {
+    response = await fetcher(path, init);
+  } catch {
+    return { ok: false, error: 'network' };
   }
+  if (response.status === 404) return { ok: false, error: 'gone' };
+  if (response.status === 409) return { ok: false, error: 'conflict' };
+  if (response.status === 429) return { ok: false, error: 'limited', retryAfterS: retryAfterSeconds(response.headers.get('retry-after')) };
+  if (!response.ok) return { ok: false, error: 'network' };
+  let json: unknown;
+  try {
+    json = await response.json();
+  } catch {
+    return { ok: false, error: 'network' };
+  }
+  const parsed = schema.safeParse(json);
+  return parsed.success ? { ok: true, value: parsed.data } : { ok: false, error: 'network' };
+}
 
+export function createApi(fetcher: Fetcher = (path, init) => fetch(path, init)): PhoneApi {
   async function put(url: string, body: Blob): Promise<ApiResult<null>> {
     try {
       const response = await fetcher(url, { method: 'PUT', ...PRIVATE, body });
@@ -94,14 +98,30 @@ export function createApi(fetcher: Fetcher = (path, init) => fetch(path, init)):
   }
 
   return {
-    tvKey: (code) => call(codePath(code), pairTvKeyResponseSchema),
-    send: (code, sealed) => call(codePath(code, '/payload'), pairProgressResponseSchema, sealed),
-    progress: (code) => call(codePath(code, '/status'), pairProgressResponseSchema),
-    uploadUrl: (code, size) => call(codePath(code, '/upload-url'), pairUploadResponseSchema, { size }),
+    tvKey: (code) => call(fetcher, codePath(code), pairTvKeyResponseSchema),
+    send: (code, sealed) => call(fetcher, codePath(code, '/payload'), pairProgressResponseSchema, sealed),
+    progress: (code) => call(fetcher, codePath(code, '/status'), pairProgressResponseSchema),
+    uploadUrl: (code, size) => call(fetcher, codePath(code, '/upload-url'), pairUploadResponseSchema, { size }),
     upload: (url, body) => {
       // Only a URL the upload answer's schema takes: never anything else the page could be handed.
       if (!presignedUrlSchema.safeParse(url).success) throw new RangeError('not a presigned upload URL');
       return put(url, body);
+    },
+  };
+}
+
+/** The remote page's request (RELAY step 78a2a, ADR-017 "The typed code"). */
+export interface RemoteApi {
+  /** `GET /v1/remote/:code`: the room and the TV's key for a typed code; `gone` when no TV shows it (or it ended). */
+  target(code: string): Promise<ApiResult<RemoteTargetResponse>>;
+}
+
+export function createRemoteApi(fetcher: Fetcher = (path, init) => fetch(path, init)): RemoteApi {
+  return {
+    target: (code) => {
+      // Only a well-formed code reaches a URL.
+      if (!pairCode.safeParse(code).success) throw new RangeError('a remote code is 8 Crockford characters');
+      return call(fetcher, `/v1/remote/${code}`, remoteTargetResponseSchema);
     },
   };
 }

@@ -111,6 +111,19 @@ function taken(s: ReturnType<typeof setup>): RelayTvSession {
 describe("the remote page's controller", () => {
   it.each([
     ['no fragment', ''],
+    ['a bare #', '#'],
+  ])('shows the typed code’s field for %s (RELAY step 78a2a), and opens nothing', (_, hash) => {
+    const s = setup(hash);
+    expect(s.events).toEqual([{ type: 'code' }]);
+    expect(s.sockets).toEqual([]);
+    s.remote.rejoin();
+    s.remote.close();
+    expect(s.sockets).toEqual([]);
+    expect(s.events).toEqual([{ type: 'code' }]);
+  });
+
+  it.each([
+    ['a link without its key', `#r=${ROOM}`],
     ['a malformed one', `#r=${ROOM}&k=short`],
     ['a key of low order (join refuses it)', `#r=${ROOM}&k=${'A'.repeat(43)}`],
     ['a key that is not canonical base64url (join refuses it)', `#r=${ROOM}&k=${KEY.slice(0, 42)}${KEY.endsWith('F') ? 'G' : 'F'}`],

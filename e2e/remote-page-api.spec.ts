@@ -1,12 +1,14 @@
 import type { Page } from '@playwright/test';
 import { devices, expect, test } from '@playwright/test';
-import type { RelayEvents, RelaySocket, RelayTimers } from '@lablo/data';
+import type { ByteTransport, RelayEvents, RelaySocket, RelayTimers } from '@lablo/data';
 import { RELAY_RETRY_MS, RelayService, fetchTransport } from '@lablo/data';
 import { newBoxKeyPair, randomBytes, toBase64Url } from '@lablo/crypto';
+import { remoteCodeResponseSchema } from '@lablo/protocol/relay';
 import { relayCsp } from '../apps/web/next.config';
 import { AR, EN } from '../apps/web/src/phone/catalog';
 import { SEATS_KEY } from '../apps/web/src/remote/seats';
 import { REMOTE_RELAY_ORIGIN, REMOTE_RELAY_TTL_MS } from './remote-relay';
+import { misfits } from './text-fit';
 
 /**
  * The remote page `/r` (RELAY step 77d2, ADR-017) against `next start` and the relay under
@@ -17,8 +19,18 @@ import { REMOTE_RELAY_ORIGIN, REMOTE_RELAY_TTL_MS } from './remote-relay';
  * end, in English and Arabic. Each test checks that the page asked only its own origin over HTTP,
  * opened sockets only to this room's phone seat on the relay, and sent only binary frames.
  *
- * The relay allows 10 room opens a minute from an address: these tests open 4.
+ * The typed code (step 78a2a): `/r` with no link asks for the code; the test registers one for
+ * the TV's room at `POST /v1/remote`, as the TV will (step 78a2b, with its second key), and the
+ * phone types it. Its errors, a broken link's way to the field, and the field's text at a Pixel
+ * 7's width and a 320 px phone's.
+ *
+ * The relay allows 10 room opens a minute from an address: these tests open 4 from 127.0.0.1, and
+ * the typed code's two go out with a TEST-NET `cf-connecting-ip` of their own (a run's own pair).
  */
+
+/** The typed code's tests' own addresses, for their room opens and their codes: a pair per run, apart from phone-remote-api's 192.0.2.x. */
+const SEED = Math.floor(Date.now() / 1000) % 120;
+const typedAddress = (n: 0 | 1): string => `198.51.100.${SEED * 2 + n}`;
 
 /** The policy the build gives `/r` (a build without `LABLO_RELAY_ORIGIN`: the dev relay's). */
 const BUILT_RELAY_CSP = relayCsp(`ws${REMOTE_RELAY_ORIGIN.slice(4)}`);
@@ -41,7 +53,8 @@ class Tv {
   private holding = false;
   private held: (() => void)[] = [];
 
-  constructor() {
+  /** `address`: the room opens' `cf-connecting-ip` (the relay keys its limits on it), else this machine's. */
+  constructor(address?: string) {
     const timers: RelayTimers = {
       now: () => Date.now(),
       set: (run, ms) => {
@@ -56,8 +69,11 @@ class Tv {
         else clearTimeout(handle as ReturnType<typeof setTimeout>);
       },
     };
+    const fetched = fetchTransport();
+    const transport: ByteTransport =
+      address === undefined ? fetched : { get: (url, request = {}) => fetched.get(url, { ...request, headers: { ...request.headers, 'cf-connecting-ip': address } }) };
     this.service = new RelayService({
-      transport: fetchTransport(),
+      transport,
       socket: (url) => {
         const ws = new WebSocket(url);
         this.sockets.push(ws);
@@ -68,8 +84,8 @@ class Tv {
     });
   }
 
-  static async open(lang: string): Promise<Tv> {
-    const tv = new Tv();
+  static async open(lang: string, address?: string): Promise<Tv> {
+    const tv = new Tv(address);
     const room = await tv.service.open(REMOTE_RELAY_ORIGIN, lang);
     if (!room.ok) throw new Error(`no room: ${room.failure}`);
     Object.assign(tv, { room: room.room, key: room.key, exp: room.exp });
@@ -80,6 +96,17 @@ class Tv {
   /** The QR's link (step 78a makes it on the TV). */
   get qrPath(): string {
     return `/r#r=${this.room}&k=${this.key}`;
+  }
+
+  /** A typed code for this room and its key, from our server, as the TV asks for one (step 78a2b). */
+  async code(baseURL: string, address: string): Promise<string> {
+    const answer = await fetch(`${baseURL}/v1/remote`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': address },
+      body: JSON.stringify({ room: this.room, tvPk: this.key }),
+    });
+    expect(answer.status).toBe(201);
+    return remoteCodeResponseSchema.parse(await answer.json()).code;
   }
 
   /** The TV's socket drops and its reconnect waits until `back()`: the phone sees the TV's seat empty. */
@@ -120,6 +147,7 @@ function watch(page: Page) {
     ws.on('framesent', (frame) => frames.push(frame.payload));
   });
   return {
+    requests,
     /** Only the page's own origin over HTTP; sockets only to `room`'s phone seat with `seat`; binary frames only. */
     async check(room: string, seat: string | null): Promise<void> {
       const origin = new URL(page.url()).origin;
@@ -151,6 +179,33 @@ function seatOf(page: Page, room: string): Promise<string | null> {
 
 async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `artifacts/screenshots/${name}.png`, fullPage: true });
+}
+
+/** The phone widths the typed code's field is checked at: a Pixel 7's, and a small phone's. */
+const WIDTHS = [412, 320] as const;
+
+/** No text out of its box on the page as it shows, at each of `WIDTHS` (then back to the Pixel 7's), with a shot of each. */
+async function fits(page: Page, name: string): Promise<void> {
+  const size = page.viewportSize()!;
+  const found: Record<string, unknown> = {};
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: size.height });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const list = await misfits(page);
+    if (list.length > 0) found[`${name}-${width}`] = list;
+    await shot(page, `${name}-${width}`);
+  }
+  await page.setViewportSize(size);
+  expect(found).toEqual({});
+}
+
+const code = (page: Page) => page.getByTestId('code');
+const codeError = (page: Page) => page.getByTestId('code-error');
+
+/** Types `text` in the code's field and sends it. */
+async function typeCode(page: Page, text: string): Promise<void> {
+  await code(page).fill(text);
+  await page.getByTestId('code-submit').click();
 }
 
 test('the QR link: waiting for the TV, the six digits on both, connected, the TV away and back, and the TV’s bye', async ({ page }) => {
@@ -256,8 +311,8 @@ test('a QR whose room is gone, and links that don’t work', async ({ page }) =>
   await shot(page, 'remote-gone-en');
   expect(net.sockets).toHaveLength(1);
 
-  // No link, a malformed one, a key no session can use: nothing opens.
-  for (const link of ['/r', '/r#r=abc&k=def', `/r#r=${room}&k=${'A'.repeat(43)}`, `/r#c=7K3MQ9XD&k=${key}`]) {
+  // A malformed link, a key no session can use: nothing opens (no link at all is the typed code's field, step 78a2a).
+  for (const link of ['/r#r=abc&k=def', `/r#r=${room}&k=${'A'.repeat(43)}`, `/r#c=7K3MQ9XD&k=${key}`]) {
     await page.goto('about:blank');
     await page.goto(link);
     await expect(remote(page)).toHaveAttribute('data-view', 'bad');
@@ -265,6 +320,67 @@ test('a QR whose room is gone, and links that don’t work', async ({ page }) =>
   }
   await shot(page, 'remote-bad-en');
   expect(net.sockets).toHaveLength(1);
+});
+
+test('the typed code: the field, its errors, a broken link’s way to it, and a code that opens the room', async ({ page, baseURL }) => {
+  const address = typedAddress(0);
+  const tv = await Tv.open('en', address);
+  const typed = await tv.code(baseURL!, address);
+  // A code no TV shows (a code is 40 random bits).
+  const unknown = typed === 'ZZZZZZZZ' ? 'YYYYYYYY' : 'ZZZZZZZZ';
+  const net = watch(page);
+  const answer = await page.goto('/r');
+  expect(answer?.headers()['content-security-policy']).toBe(BUILT_RELAY_CSP);
+  await expect(remote(page)).toHaveAttribute('data-view', 'code');
+  await expect(page.locator('h1')).toHaveText(EN['remote.codeTitle']);
+  await expect(page.getByTestId('code-submit')).toHaveText(EN['remote.codeContinue']);
+  await fits(page, 'remote-code-en');
+
+  // What can't be a code is refused on the phone; no request goes.
+  await typeCode(page, '7K3M');
+  await expect(codeError(page)).toHaveAttribute('data-error', 'format');
+  await expect(codeError(page)).toContainText('7K3M Q9XD');
+  await expect(code(page)).toHaveAttribute('aria-invalid', 'true');
+  expect(net.requests.filter((url) => url.includes('/v1/remote/'))).toEqual([]);
+  await typeCode(page, `${unknown.slice(0, 4).toLowerCase()}-${unknown.slice(4).toLowerCase()}`);
+  await expect(codeError(page)).toHaveAttribute('data-error', 'unknown');
+  await expect(codeError(page)).toHaveText(EN['code.unknown']);
+  await fits(page, 'remote-code-unknown-en');
+  // Too many tries (the server's 429, routed here: the limit itself is the server's tests').
+  await page.route('**/v1/remote/*', (route) => route.fulfill({ status: 429, headers: { 'retry-after': '120' }, json: { error: 'rate_limited' } }), { times: 1 });
+  await typeCode(page, typed);
+  await expect(codeError(page)).toHaveAttribute('data-error', 'limited');
+  await expect(codeError(page)).toHaveText('Too many tries. Try again in 2 minutes.');
+  // Typing again clears the error.
+  await code(page).fill('');
+  await expect(codeError(page)).toHaveCount(0);
+
+  // The TV's code, typed in lower case with a space: the room opens as a QR's link would.
+  await typeCode(page, `${typed.slice(0, 4).toLowerCase()} ${typed.slice(4).toLowerCase()}`);
+  await expect(remote(page)).toHaveAttribute('data-view', 'pairing');
+  expect(new URL(page.url()).hash).toBe(`#r=${tv.room}&k=${tv.key}`);
+  const hello = await tv.hello(1);
+  await expect(page.getByTestId('sas')).toHaveText(grouped(hello.sas));
+  expect(tv.service.take(hello.session)).toBe(true);
+  await expect(remote(page)).toHaveAttribute('data-view', 'connected');
+  const seat = await seatOf(page, tv.room);
+  expect(seat).not.toBeNull();
+  // The code went to our server as a path (the routed 429 too, as the page sent it); the room came back in the answer only.
+  expect(net.requests.filter((url) => url.includes('/v1/remote/')).map((url) => new URL(url).pathname)).toEqual([`/v1/remote/${unknown}`, `/v1/remote/${typed}`, `/v1/remote/${typed}`]);
+  expect(net.sockets).toHaveLength(1);
+  await net.check(tv.room, seat);
+  tv.close();
+  await expect(status(page)).toHaveAttribute('data-why', 'bye');
+
+  // A broken link offers the field, and takes the fragment out of the address bar.
+  await page.goto('about:blank');
+  await page.goto('/r#r=abc&k=def');
+  await expect(remote(page)).toHaveAttribute('data-view', 'bad');
+  await expect(page.getByTestId('action')).toHaveText(EN['remote.badAction']);
+  await page.getByTestId('action').click();
+  await expect(remote(page)).toHaveAttribute('data-view', 'code');
+  expect(new URL(page.url()).hash).toBe('');
+  await expect(page.locator('h1')).toBeFocused();
 });
 
 test('the room’s end: the page says so and forgets the seat key', async ({ page }) => {
@@ -340,5 +456,30 @@ test.describe('in Arabic', () => {
     tv.close();
     await expect(status(page)).toHaveAttribute('data-why', 'bye');
     await net.check(tv.room, seat);
+  });
+
+  test('the typed code in Arabic: the field and its error, then the room', async ({ page, baseURL }) => {
+    const address = typedAddress(1);
+    const tv = await Tv.open('ar', address);
+    const typed = await tv.code(baseURL!, address);
+    await page.goto('/r');
+    await expect(remote(page)).toHaveAttribute('data-view', 'code');
+    await expect(remote(page)).toHaveAttribute('dir', 'rtl');
+    await expect(page.locator('h1')).toHaveText(AR['remote.codeTitle'] as string);
+    await expect(code(page)).toHaveAttribute('dir', 'ltr');
+    await fits(page, 'remote-code-ar');
+    await typeCode(page, '7K3');
+    await expect(codeError(page)).toHaveAttribute('data-error', 'format');
+    await fits(page, 'remote-code-format-ar');
+
+    await typeCode(page, typed);
+    const hello = await tv.hello(1);
+    expect(hello.lang).toBe('ar');
+    await expect(page.getByTestId('sas')).toHaveText(grouped(hello.sas));
+    await expect(page.locator('h1')).toHaveText(AR['remote.pairingTitle'] as string);
+    expect(tv.service.take(hello.session)).toBe(true);
+    await expect(status(page)).toHaveText(AR['remote.up'] as string);
+    tv.close();
+    await expect(status(page)).toHaveAttribute('data-why', 'bye');
   });
 });

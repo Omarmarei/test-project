@@ -3418,6 +3418,14 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
 - **Mutation** (`artifacts/mutate78a1.py`, the hand list written first): 87 of 88, with a passing control per group. The companion's first run left five: four missing tests (the focus kept while a view only changes its words, the focus to the first button on a new view, a closed room's open rejecting late, `dispose` under another screen) and a guard whose reason was untested (the screen opened again in one batch). The e2e's held first load came from `e/loading`. `e/lang` is unobservable: the phone page doesn't read the TV's language yet.
 - **Sizes:** main.js 490.2 → 491.2 KB on Tizen (98%), 479.1 KB on webOS; remote.js 11.5 of its 200 KB.
 
+**Built in step 78a2a: the typed code's registry and `/r`'s field** (RELAY 78a2's "Refined in leg 255"; ADR-017's "The typed code"):
+- **Protocol:** `pairCode` in `wire.ts` (pairing re-exports it); `@lablo/protocol/relay`'s `REMOTE_CODE_TTL_MS`, `remoteCodeRequestSchema`, `remoteCodeResponseSchema` and `remoteTargetResponseSchema`.
+- **Server:** the table `RemoteCode` (migration `20261202120000_remote_codes`, applied only to the local development database); `apps/web/src/server/remote-code.ts` (`createRemoteCode`, `remoteTarget`, `sweepRemoteCodes`, `REMOTE_LIMITS`, `remoteCodeRoute`); the routes `src/app/v1/remote/route.ts` (POST, OPTIONS) and `src/app/v1/remote/[code]/route.ts` (GET).
+- **Page:** `phone/api.ts`'s `createRemoteApi` (its `call` now shared with the pairing calls); `remote/state.ts`'s `code` view and its events `code`, `codeInput`, `codeSubmit` and `codeAnswer`; `remote/code-entry.ts` (`submitRemoteCode`, `remoteFragment`); `remote.ts` starts on the field when the page has no fragment; `RemotePage.tsx`'s `CodeEntry` (test ids `code`, `code-error`, `code-submit`) and the bad view's `action`. Words: `remote.badAction`, `remote.codeTitle`, `remote.codeBody`, `remote.codeContinue`; the field reuses `/p`'s `code.*`.
+- **Tests:** `remote-code.web.test.ts` (16), `remote-code-entry.test.ts` (18), `remote-controller.test.ts` and `remote-state.test.ts` updated, `database.web.test.ts`'s table list; two e2e tests in `e2e/remote-page-api.spec.ts` (the `remote` project), with the misfits check at 412 and 320 px.
+- **Mutation** (`artifacts/mutate78a2a.py`, the hand list written first): server 22/22, page 24/24, protocol 4/4, ui 4/4, each group with a passing control. The ui group's first run didn't count: its control failed too, because Python's quoting for `cmd /c` broke `-g "typed code"` ("No tests found"). It was rerun with `-g typed.code`.
+- **Sizes:** no TV bundle changed.
+
 ## 4. Build tooling and test strategy
 
 **Build pipeline** (`tools/build/build-tv.ts`):
