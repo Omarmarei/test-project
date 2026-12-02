@@ -513,7 +513,7 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
   ws(s)://<relay>`). `/p` and the legal pages keep their own policy.
 - **The seat key:** in `localStorage` (`lablo.remote.seats`), one per room, for a room's life.
 - **The typed code (step 78a2a; ADR-017 "The typed code"):** `/r` with no fragment shows a field for the
-  code the TV shows beside its QR (the TV's side is step 78a2b).
+  code the TV shows beside its QR (the TV's side is step 78a2b, "Try the TV's side by hand" below).
   - `POST /v1/remote` (the TV, any origin) with `{room, tvPk}` answers 201 `{code, exp}`.
     `GET /v1/remote/:code` (the page) answers `{room, tvPk, exp}`, or 404 for a code that is unknown or
     past its 10 minutes. The table `RemoteCode` keeps the code's hash, the room and the key; each create
@@ -521,7 +521,8 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
   - Rate limits per address (the limiter's keyed hash of the address, as pairing's): `remote-new`, 20
     creates per 10 minutes; `remote-code`, 30 reads per 10 minutes.
   - For a code found, the page writes `r=<room>&k=<key>` into its fragment and loads it as a QR's link.
-  - Until step 78a2b no TV registers a code: only the e2e or a hand-made POST does.
+  - The TV registers a code for its room while its QR shows (step 78a2b), with the room's second
+    key T2, and asks a new one every 9 minutes.
   - **See it:** `pnpm build:web`, then `pnpm exec playwright test -c playwright.web.config.ts
     --project=remote -g typed.code --headed --workers=1` (stop `pnpm relay:dev` first; about 40 s), or
     the screenshots `artifacts/screenshots/remote-code-*.png`. By hand, with the TV played from Node as
@@ -543,7 +544,8 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
   `artifacts/relay-e2e-state`. The spec opens 4 rooms of the relay's 10 a minute from 127.0.0.1 (the
   typed-code tests' 2 carry a TEST-NET `cf-connecting-ip` of their own), so run it at most twice a
   minute. Screenshots: `artifacts/screenshots/remote-*.png`.
-- **The TV's side (step 78a1):** the TV's "Phone remote" makes the QR (ADR-017 "The TV's screen").
+- **The TV's side (step 78a1):** the TV's "Phone remote" makes the QR (ADR-017 "The TV's screen"),
+  and since step 78a2b the typed code under it, with "Allow this phone?" for a phone that typed it.
   Its e2e is `e2e/phone-remote-api.spec.ts` in the `tv` project (`pnpm e2e:web --project=tv
   phone-remote`, about 40 s a test): the TV's dev app, the same `wrangler dev`, and the real `/r` on a
   phone-sized page through the test front. Its room opens carry a TEST-NET `cf-connecting-ip` of
@@ -561,6 +563,12 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
   5. RIGHT twice to "Disconnect the phone" and OK: the live list; the page says the TV ended it.
   6. Yellow (F3): a new QR. Leave it 12 h (or 30 s under the e2e's relay): "This code has ended";
      OK on "Show a new code" gives another. "Done" closes it, and that room closes with it.
+  7. The typed code (step 78a2b): open the screen again. Under the QR: "Or open this address…",
+     `127.0.0.1:3100/r`, and an 8-character code in two groups. Open `http://127.0.0.1:3100/r` in a
+     narrow window and type the code (lower case and a space are fine): the page shows six digits, and
+     the TV asks "Allow this phone?" with the same six. OK on "Allow": "Phone connected" on both.
+  8. "Show a new code", type it in another window, and choose "Don't allow" (RIGHT, OK): that page
+     says the TV didn't accept it, and the TV shows a new QR with a new code.
 
 ## The TV's pairing against the API (step 31c3)
 
