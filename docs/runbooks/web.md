@@ -534,6 +534,13 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
        show; take the session on the TV: connected;
     5. open `/r#r=abc&k=def`: "This link doesn't work"; "Type a code instead" brings the field back,
        and the fragment leaves the address bar.
+- **The pad (step 78b1; ADR-017 "A phone's keys"):** once the TV takes the phone, the connected view
+  shows the remote's keys under the status line, left to right in both languages: Back and
+  Play/Pause, the arrows around OK, CH − and CH +, the colours, the digits. Each press is one `key`
+  request; a key the TV can't take (an update or licence screen, its keyboard open, the app hidden)
+  shows "Your TV can't take keys right now" until one is taken. The keys are disabled while the TV
+  is away. Home isn't there: it's the TV's own key. Screenshots: `remote-pad-*.png` (the page alone)
+  and `phone-remote-<en|ar>-pad.png` (the phone beside the TV app).
 - **Try it on the desktop:** `pnpm relay:dev`, then `pnpm build:web` and `pnpm --filter @lablo/web start`.
   Play the TV from Node (data's `RelayService` on Node's WebSocket, as `e2e/remote-page-api.spec.ts`'s
   `Tv`), and open `http://127.0.0.1:3100/r#r=<room>&k=<key>` in a narrow window. The page must be on a
@@ -569,6 +576,10 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
      the TV asks "Allow this phone?" with the same six. OK on "Allow": "Phone connected" on both.
   8. "Show a new code", type it in another window, and choose "Don't allow" (RIGHT, OK): that page
      says the TV didn't accept it, and the TV shows a new QR with a new code.
+  9. The pad (step 78b1), with a phone connected: on the page, Back closes the TV's remote screen
+     (the page stays connected); DOWN and UP move the TV's focus in Settings; OK on "Phone remote"
+     opens it again; yellow opens it from the live list; CH + and CH − zap on the player. With an
+     update or licence screen on the TV, a key shows the page's "can't take keys" line.
 
 ## The TV's pairing against the API (step 31c3)
 

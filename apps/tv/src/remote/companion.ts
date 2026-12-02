@@ -6,6 +6,8 @@ import type { RelayCodeResult, RelayFailure, RelayRequest } from '@lablo/data/cl
 import type { Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import type { RelaySession, RelaySessionEnd } from '../data/engine';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
+import type { PhoneKeysOptions } from './phone-keys';
+import { createPhoneKeys } from './phone-keys';
 
 /**
  * The phone remote's companion (RELAY step 78a1, ADR-017 "The TV's screen"): one per app, made when
@@ -26,9 +28,11 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  *   T2 and could have given a key of its own. "Don't allow" refuses it and opens a new room (the
  *   refused phone holds the old room's phone seat); Back refuses it and closes the room. On a room
  *   already paired (the typed phone's page reloaded) it asks again; with the screen closed the
- *   question waits for the next opening rather than covering what is on show. A request of a taken
- *   session is answered `refused` until step 78b answers it, so the phone never waits for an
- *   answer that won't come.
+ *   question waits for the next opening rather than covering what is on show.
+ * - **Requests of a taken session** (step 78b1): a key goes where the TV's own remote key would
+ *   (`phone-keys.ts`) and is acked, or `refused` when nothing may take it now. Every other request
+ *   is `refused` until steps 78c–78f answer it, so the phone never waits for an answer that won't
+ *   come.
  * - **`paired`** once a phone was taken in this room: here, away (its seat empty, its session
  *   kept for its return) or left (it said bye). The TV's own link down shows in both views.
  * - **Ending:** "Done" or Back on a room no phone took closes the room (a QR off the screen
@@ -113,6 +117,8 @@ export interface CompanionOptions {
   readonly api: string;
   /** The TV's language now, as `<html lang>` has it (the room's hello says its two letters to the phone). */
   readonly lang: () => string;
+  /** Where a phone's keys may go (step 78b1): main's gate, alerts, keyboard, activity and lifecycle. */
+  readonly keys: Omit<PhoneKeysOptions, 'nav'>;
   /** The typed code's renewal (default `setTimeout`). */
   readonly timers?: SchedulerTimers;
 }
@@ -142,6 +148,7 @@ export function createCompanion(options: CompanionOptions): Companion {
   const page = options.api + '/r';
   const address = remoteAddress(options.api);
   const view = signal<RemoteView>({ kind: 'opening' });
+  const keys = createPhoneKeys({ ...options.keys, nav });
   let screen: Screen | null = null;
   let session: RelaySession | null = null;
   /** The session's listeners, taken off when it closes. */
@@ -267,8 +274,10 @@ export function createCompanion(options: CompanionOptions): Companion {
         }, ignore);
       }),
       opened.on('request', ({ body }: { body: RelayRequest }) => {
-        // Until step 78b: no request is acted on, and each gets its one answer.
-        if (current()) opened.answer({ k: 'ack', re: body.n, why: 'refused' }).catch(ignore);
+        if (!current()) return;
+        // A key goes where the remote's would (step 78b1); the other requests wait for steps 78c-78f. Each gets its one answer.
+        const taken = body.k === 'key' && keys.press(body.key);
+        opened.answer(taken ? { k: 'ack', re: body.n } : { k: 'ack', re: body.n, why: 'refused' }).catch(ignore);
       }),
       opened.on('left', ({ session: id }) => {
         if (!current()) return;

@@ -4,6 +4,7 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { expectAnswer, expectShown, notice, pushAlert } from './alerts';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
@@ -24,6 +25,10 @@ import { misfits } from './text-fit';
  * time; "New code" opens another, and "Done" closes it. Each view's text fits its box at both text
  * sizes (`html[data-large-text]`, as main sets it; the screen has no list, whose rows Larger text
  * also scales).
+ *
+ * Step 78b1, the pad: the phone's Back closes the TV's remote screen and keeps the phone, its
+ * arrows move the TV's focus, OK opens the row again, and an alert on the TV takes the phone's keys
+ * as the remote's (the next button, then OK).
  *
  * Step 78a2b, the typed code: the TV shows a code under the QR with the page's address; a phone
  * types it on `/r` (no link), both show the same six digits, and "Allow" connects it. "New code",
@@ -84,6 +89,14 @@ async function routeRooms(page: Page, address: string): Promise<{ held: Held[]; 
   });
   return { held, opened: () => opened };
 }
+
+/** A two-button alert the phone's pad answers (step 78b1). */
+const PAD_ALERT = notice('pad', {
+  actions: [
+    { id: 'first', label: { en: 'First', ar: 'الأول' } },
+    { id: 'second', label: { en: 'Second', ar: 'الثاني' } },
+  ],
+});
 
 const LINK = (origin: string): RegExp => new RegExp(`^${origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/r#r=[A-Za-z0-9_-]{22}&k=[A-Za-z0-9_-]{43}$`);
 
@@ -182,6 +195,33 @@ for (const { locale, tag, n } of [
           await expect(page.getByTestId('remote-disconnect')).toHaveText(words['remote.disconnect']);
           await remote.expectFocus('phone-remote/actions/0');
           await fits('paired');
+        });
+
+        await test.step("the phone's pad works the TV as its remote: Back keeps the phone, the arrows, OK, and an alert", async () => {
+          const pad = phone.getByTestId('pad');
+          const tap = (key: string): Promise<void> => pad.locator(`[data-key="${key}"]`).click();
+          await expect(pad).toHaveAttribute('dir', 'ltr');
+          await expect(pad.locator('button')).toHaveCount(23);
+          await expect(pad.locator('[data-key="OK"]')).toBeEnabled();
+          await tap('BACK');
+          await remote.expectFocus(settingsRow('remote'));
+          await tap('DOWN');
+          await remote.expectFocus(settingsRow('backup'));
+          await tap('UP');
+          await remote.expectFocus(settingsRow('remote'));
+          await tap('OK');
+          await remote.expectFocus('phone-remote/actions/0');
+          await expect(screen).toHaveAttribute('data-phone', 'here');
+          // An alert takes every key, the phone's too: the next button (the screen's own direction), then OK.
+          await pushAlert(page, PAD_ALERT);
+          await expectShown(page, 'pad');
+          await tap(next);
+          await tap('OK');
+          await expectAnswer(page, 'pad', 'second');
+          await expectShown(page, '');
+          await remote.expectFocus('phone-remote/actions/0');
+          await expect(phone.getByTestId('key-note')).toHaveCount(0);
+          await phone.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-pad.png`, fullPage: true });
         });
 
         await test.step('Back keeps the phone; the live list’s yellow key comes back to it', async () => {

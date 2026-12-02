@@ -5,8 +5,9 @@
  * QR opens it with the room and the TV's key in the fragment; `remote.ts` joins the room with this
  * phone's seat key for it (`seats.ts`, in `localStorage`) over the page's one socket (`socket.ts`),
  * and `state.ts` turns what the client says into the view. With no link, the page asks for the
- * code the TV shows (step 78a2a, `code-entry.ts`) and opens its room as the QR's link would. The
- * remote's pad and keyboard come in steps 78b and 78c. Every text comes from `catalog.ts`.
+ * code the TV shows (step 78a2a, `code-entry.ts`) and opens its room as the QR's link would. Once
+ * the TV takes the phone, the pad sends the remote's keys (step 78b1, `pad.ts`); the keyboard comes
+ * in step 78c. Every text comes from `catalog.ts`.
  */
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useMemo, useReducer, useRef } from 'react';
@@ -16,6 +17,8 @@ import { t as translate } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import { submitRemoteCode } from './code-entry';
+import type { PadKey } from './pad';
+import { PAD_ARROWS, PAD_CHANNELS, PAD_COLOURS, PAD_DIGITS, PAD_LABELS, PAD_TOP, padDigit } from './pad';
 import type { PhoneEndReason } from './phone-relay';
 import type { Remote } from './remote';
 import { startRemote } from './remote';
@@ -117,6 +120,7 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
     if (END_ACTIONS[why] === 'reload') window.location.reload();
     else remote.current?.rejoin();
   };
+  const press = (key: PadKey): void => remote.current?.key(key);
 
   const entry: Entry = {
     input: (input) => dispatch({ type: 'codeInput', input }),
@@ -144,7 +148,7 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
           {t('lang.other')}
         </button>
       </header>
-      <main className="phone__main">{body(view, t, heading, act, entry)}</main>
+      <main className="phone__main">{body(view, t, heading, act, entry, press, dirOf(lang))}</main>
     </div>
   );
 }
@@ -166,6 +170,48 @@ function card(t: T, heading: RefObject<HTMLHeadingElement | null>, title: Messag
       </h1>
       {children}
     </section>
+  );
+}
+
+/** An arrow's chevron, pointing up; the CSS turns it for the others. */
+function Chevron(): ReactNode {
+  return (
+    <svg className="phone__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M5 15.5l7-7 7 7" />
+    </svg>
+  );
+}
+
+/** Play and pause, side by side. */
+function PlayPause(): ReactNode {
+  return (
+    <svg className="phone__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path className="phone__icon-fill" d="M3 6v12l8-6z" />
+      <path d="M15.5 6.5v11M20 6.5v11" />
+    </svg>
+  );
+}
+
+/**
+ * The pad (step 78b1): left to right in both languages, as the remote (the arrows are physical; the
+ * TV's navigator swaps LEFT and RIGHT in its right-to-left screens itself). A button's own text
+ * reads in the page's direction. Its keys wait while the link isn't up.
+ */
+function Pad({ t, enabled, press, dir }: { readonly t: T; readonly enabled: boolean; readonly press: (key: PadKey) => void; readonly dir: 'ltr' | 'rtl' }): ReactNode {
+  const button = (key: PadKey, face: ReactNode, label: string | undefined, className: string): ReactNode => (
+    <button key={key} type="button" className={`phone__key ${className}`} dir={dir} aria-label={label} disabled={!enabled} onClick={() => press(key)} data-key={key}>
+      {face}
+    </button>
+  );
+  const named = (key: Exclude<PadKey, (typeof PAD_DIGITS)[number]>, face: ReactNode, className = ''): ReactNode => button(key, face, t(PAD_LABELS[key]), className);
+  return (
+    <div className="phone__pad" dir="ltr" role="group" aria-label={t('remote.pad')} data-testid="pad">
+      <div className="phone__pad-row">{PAD_TOP.map((key) => named(key, key === 'BACK' ? t('remote.key.BACK') : <PlayPause />))}</div>
+      <div className="phone__dpad">{PAD_ARROWS.map((key) => named(key, key === 'OK' ? t('remote.key.OK') : <Chevron />, `phone__key--${key.toLowerCase()}`))}</div>
+      <div className="phone__pad-row">{PAD_CHANNELS.map((key) => named(key, t(key === 'CH_UP' ? 'remote.chUp' : 'remote.chDown')))}</div>
+      <div className="phone__pad-row phone__pad-row--colours">{PAD_COLOURS.map((key) => named(key, null, `phone__key--colour phone__key--${key.toLowerCase()}`))}</div>
+      <div className="phone__digits">{PAD_DIGITS.map((key) => button(key, padDigit(key), undefined, key === 'DIGIT_0' ? 'phone__key--zero' : ''))}</div>
+    </div>
   );
 }
 
@@ -238,7 +284,7 @@ function CodeEntry({ view, t, heading, entry }: { view: Extract<RemoteView, { ki
   );
 }
 
-function body(view: RemoteView, t: T, heading: RefObject<HTMLHeadingElement | null>, act: (why: PhoneEndReason) => void, entry: Entry): ReactNode {
+function body(view: RemoteView, t: T, heading: RefObject<HTMLHeadingElement | null>, act: (why: PhoneEndReason) => void, entry: Entry, press: (key: PadKey) => void, dir: 'ltr' | 'rtl'): ReactNode {
   switch (view.kind) {
     case 'starting':
       return null;
@@ -299,6 +345,12 @@ function body(view: RemoteView, t: T, heading: RefObject<HTMLHeadingElement | nu
           <p role="status" aria-live="polite" className={view.link === 'up' ? 'phone__result' : 'phone__muted'} data-testid="status" data-link={view.link}>
             {t(LINK_TEXT[view.link])}
           </p>
+          {view.refused ? (
+            <p role="alert" className="phone__error" data-testid="key-note">
+              {t('remote.keyRefused')}
+            </p>
+          ) : null}
+          <Pad t={t} enabled={view.link === 'up'} press={press} dir={dir} />
           <p className="phone__private">{t('remote.private')}</p>
         </>,
       );

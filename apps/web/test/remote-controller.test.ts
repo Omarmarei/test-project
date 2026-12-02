@@ -168,6 +168,51 @@ describe("the remote page's controller", () => {
     expect(s.events.at(-1)).toEqual({ type: 'link', connected: false, tv: false });
   });
 
+  it("sends a pad key on the taken session and passes the TV's answer on: taken, or refused (step 78b1)", async () => {
+    const s = setup();
+    const tv = taken(s);
+    const count = s.events.length;
+    s.remote.key('DOWN');
+    const first = read(tv, s.socket().sent[s.socket().sent.length - 1]!);
+    expect(first).toEqual({ k: 'key', n: 2, key: 'DOWN' });
+    s.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'ack', re: 2 }))));
+    await Promise.resolve();
+    s.remote.key('OK');
+    const second = read(tv, s.socket().sent[s.socket().sent.length - 1]!);
+    expect(second).toEqual({ k: 'key', n: 3, key: 'OK' });
+    s.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'ack', re: 3, why: 'refused' }))));
+    await Promise.resolve();
+    expect(s.events.slice(count)).toEqual([
+      { type: 'keyAnswer', taken: true },
+      { type: 'keyAnswer', taken: false },
+    ]);
+  });
+
+  it('says nothing of a key with no answer: before the take, or lost with the link', async () => {
+    const s = setup();
+    s.socket().held(true);
+    const count = s.events.length;
+    const sent = s.socket().sent.length;
+    s.remote.key('UP');
+    await Promise.resolve();
+    expect(s.socket().sent).toHaveLength(sent);
+    taken(s);
+    const before = s.events.length;
+    s.remote.key('UP');
+    s.socket().drop(1006);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(s.events.slice(before)).toEqual([{ type: 'link', connected: false, tv: false }]);
+    expect(s.events.slice(count).filter((e) => e.type === 'keyAnswer')).toEqual([]);
+  });
+
+  it('sends no key from a link that doesn’t work, nor from the typed code’s field', () => {
+    for (const hash of ['', `#r=${ROOM}`]) {
+      const s = setup(hash);
+      s.remote.key('OK');
+      expect(s.sockets).toEqual([]);
+    }
+  });
+
   it('joins in the page’s language at the time', () => {
     const s = setup();
     s.socket().drop(RELAY_CLOSE.replaced);

@@ -10,9 +10,10 @@ import { REMOTE_ACTIONS, REMOTE_CODE_RENEW_MS, REMOTE_CODE_RETRY_MS, REMOTE_SCRE
 /**
  * The phone remote's companion (RELAY step 78a1) over a fake relay session and a real navigator:
  * the room's opening and its failures, the QR's link, the link and the phone's seat in each view,
- * the hello taken at once, requests refused until step 78b, the room's end, and what each button
- * and Back keep or close. Step 78a2b: the typed code beside the QR and its renewal, and the
- * question ("Allow" / "Don't allow") for a phone that came with it.
+ * the hello taken at once, the room's end, and what each button and Back keep or close. Step
+ * 78a2b: the typed code beside the QR and its renewal, and the question ("Allow" / "Don't allow")
+ * for a phone that came with it. Step 78b1: a taken phone's keys go where the remote's would and
+ * are acked, or refused; its other requests are refused.
  */
 
 const RELAY = 'http://relay.test:8790';
@@ -149,9 +150,12 @@ class FakeSession implements RelaySession {
 
 function setup(options: Partial<CompanionOptions> = {}) {
   const sessions: FakeSession[] = [];
-  const nav = createNavigator({ root: { id: 'live', zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: 1 }] }, rootBack: 'platform-back', exit: () => undefined, exitDialog: () => undefined });
+  const nav = createNavigator({ root: { id: 'live', zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: 3 }] }, rootBack: 'platform-back', exit: () => undefined, exitDialog: () => undefined });
   let lang = 'en';
   const timers = new FakeTimers();
+  /** Main's side of a phone's keys: the gate, an alert, the TV's keyboard (step 78b1). */
+  const gate = { on: false };
+  let activity = 0;
   const companion = createCompanion({
     nav,
     session: () => {
@@ -163,6 +167,15 @@ function setup(options: Partial<CompanionOptions> = {}) {
     api: API,
     lang: () => lang,
     timers,
+    keys: {
+      gated: () => gate.on,
+      alert: () => null,
+      typing: () => false,
+      activity: () => {
+        activity += 1;
+      },
+      lifecycle: () => () => undefined,
+    },
     ...options,
   });
   const last = (): FakeSession => sessions[sessions.length - 1]!;
@@ -175,7 +188,7 @@ function setup(options: Partial<CompanionOptions> = {}) {
     nav.handle('OK');
     await flush();
   };
-  return { nav, companion, sessions, last, view, press, timers, setLang: (next: string) => (lang = next) };
+  return { nav, companion, sessions, last, view, press, timers, gate, activity: () => activity, setLang: (next: string) => (lang = next) };
 }
 
 /** A companion showing the QR of an opened room. */
@@ -389,15 +402,60 @@ describe('the QR on show', () => {
 });
 
 describe('a phone taken', () => {
-  it('answers every request "refused" until step 78b, each once', async () => {
+  it("gives a key to the screen on show, as the remote's, and acks it (step 78b1)", async () => {
     const t = await withPhone();
-    const key: RelayRequest = { k: 'key', n: 4, key: 'OK' };
-    t.last().emit('request', { session: 1, body: key });
-    t.last().emit('request', { session: 1, body: { k: 'search', n: 5, query: 'news', from: 0 } });
+    t.nav.top.focus(REMOTE_ACTIONS, 0);
+    const right: RelayRequest = { k: 'key', n: 4, key: 'RIGHT' };
+    t.last().emit('request', { session: 1, body: right });
+    expect(t.last().answers).toEqual([{ k: 'ack', re: 4 }]);
+    expect(t.nav.snapshot()).toMatchObject({ screen: REMOTE_SCREEN, zone: REMOTE_ACTIONS, index: 1 });
+    expect(t.activity()).toBe(1);
+  });
+
+  it("closes the remote's screen with the phone's Back and keeps the phone, then moves the screen under it", async () => {
+    const t = await withPhone();
+    t.last().emit('request', { session: 1, body: { k: 'key', n: 2, key: 'BACK' } });
+    expect(t.nav.top.id).toBe('live');
+    expect(t.last().closed).toBe(0);
+    expect(t.view()).toEqual({ kind: 'paired', up: true, phone: 'here' });
+    t.last().emit('request', { session: 1, body: { k: 'key', n: 3, key: 'DOWN' } });
+    expect(t.nav.snapshot()).toMatchObject({ screen: 'live', zone: 'rows', index: 1 });
     expect(t.last().answers).toEqual([
-      { k: 'ack', re: 4, why: 'refused' },
-      { k: 'ack', re: 5, why: 'refused' },
+      { k: 'ack', re: 2 },
+      { k: 'ack', re: 3 },
     ]);
+  });
+
+  it('refuses a key nothing may take now (here the gate): nothing moves', async () => {
+    const t = await withPhone();
+    t.gate.on = true;
+    t.last().emit('request', { session: 1, body: { k: 'key', n: 7, key: 'BACK' } });
+    expect(t.last().answers).toEqual([{ k: 'ack', re: 7, why: 'refused' }]);
+    expect(t.nav.top.id).toBe(REMOTE_SCREEN);
+    expect(t.activity()).toBe(0);
+  });
+
+  it('refuses every other request until steps 78c-78f, each once', async () => {
+    const t = await withPhone();
+    t.last().emit('request', { session: 1, body: { k: 'search', n: 5, query: 'news', from: 0 } });
+    t.last().emit('request', { session: 1, body: { k: 'text', n: 6, text: 'abc', done: false } });
+    t.last().emit('request', { session: 1, body: { k: 'lineup', n: 8, of: { t: 'lists' }, from: 0 } });
+    expect(t.last().answers).toEqual([
+      { k: 'ack', re: 5, why: 'refused' },
+      { k: 'ack', re: 6, why: 'refused' },
+      { k: 'ack', re: 8, why: 'refused' },
+    ]);
+    expect(t.nav.top.id).toBe(REMOTE_SCREEN);
+    expect(t.activity()).toBe(0);
+  });
+
+  it("hears no request of a room it closed: an old session's key moves nothing", async () => {
+    const t = await withPhone();
+    const old = t.last();
+    await t.press('new-code');
+    old.emit('request', { session: 1, body: { k: 'key', n: 9, key: 'BACK' } });
+    expect(old.answers).toEqual([]);
+    expect(t.nav.top.id).toBe(REMOTE_SCREEN);
   });
 
   it("keeps the focus on its button while the view only changes what it says", async () => {

@@ -12,7 +12,8 @@
  * - `pairing`: the TV's hello came: the six digits, until the TV takes the session (at once on the
  *   QR's path; after its user's OK on the typed code's, step 78a).
  * - `connected`: taken. A taken session goes on across reconnects, so the link only changes what
- *   it says: `up`, `down` (reconnecting) or `away` (the TV's seat is empty).
+ *   it says: `up`, `down` (reconnecting) or `away` (the TV's seat is empty). The pad's keys go from
+ *   here (step 78b1): `refused` while the TV's last answer to a key was a refusal, until it takes one.
  * - `ended`: the client's reason. A join starts again.
  */
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
@@ -33,7 +34,7 @@ export type RemoteView =
   | { readonly kind: 'connecting' }
   | { readonly kind: 'waiting' }
   | { readonly kind: 'pairing'; readonly sas: string }
-  | { readonly kind: 'connected'; readonly sas: string; readonly link: RemoteLink }
+  | { readonly kind: 'connected'; readonly sas: string; readonly link: RemoteLink; readonly refused: boolean }
   | { readonly kind: 'ended'; readonly why: PhoneEndReason };
 
 export interface RemoteState {
@@ -52,6 +53,8 @@ export type RemoteEvent =
   | { readonly type: 'link'; readonly connected: boolean; readonly tv: boolean }
   | { readonly type: 'hello'; readonly sas: string }
   | { readonly type: 'taken'; readonly sas: string }
+  /** The TV's answer to a pad key: taken (acked) or refused (step 78b1). */
+  | { readonly type: 'keyAnswer'; readonly taken: boolean }
   | { readonly type: 'ended'; readonly why: PhoneEndReason };
 
 /** What an end offers: join again with the same seat key, reload the page, or nothing (a new QR). */
@@ -118,6 +121,8 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
     case 'hello':
       return following(view) ? { ...state, view: { kind: 'pairing', sas: event.sas } } : state;
     case 'taken':
-      return following(view) ? { ...state, view: { kind: 'connected', sas: event.sas, link: 'up' } } : state;
+      return following(view) ? { ...state, view: { kind: 'connected', sas: event.sas, link: 'up', refused: false } } : state;
+    case 'keyAnswer':
+      return view.kind === 'connected' && view.refused === event.taken ? { ...state, view: { ...view, refused: !event.taken } } : state;
   }
 }
