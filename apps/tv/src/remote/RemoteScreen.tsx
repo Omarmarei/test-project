@@ -27,6 +27,11 @@ const BUTTONS: Readonly<Record<RemoteAction, MessageKey>> = {
   refuse: 'remote.refuse',
 };
 
+/** The six digits as the phone page shows them: two groups of three. */
+export function groupedSas(sas: string): string {
+  return sas.slice(0, 3) + ' ' + sas.slice(3);
+}
+
 /** The status line under the QR code. */
 function codeStatus(i18n: AppI18n, view: Extract<RemoteView, { kind: 'code' }>): string {
   const { t } = i18n;
@@ -78,10 +83,10 @@ export function remoteBody(i18n: AppI18n, view: RemoteView) {
   }
   if (view.kind === 'allow') {
     return (
-      <div class="pair__steps">
+      <div data-testid="remote-ask">
         <p class="pair__text">{t('remote.allowBody')}</p>
         <p class="pair__code" dir="ltr" translate={false} data-testid="remote-sas">
-          {view.sas}
+          {groupedSas(view.sas)}
         </p>
       </div>
     );

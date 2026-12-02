@@ -90,7 +90,7 @@ describe("the phone remote's screen as drawn", () => {
       const tree = draw(i18n, { kind: 'allow', sas: '042917' });
       expect(rootOf(tree)).toEqual(['remote', 'allow', '', '', '', '', '', '', '042917']);
       expect(textOf(byTestId(tree, 'remote-title'))).toBe(i18n.t('remote.allowTitle'));
-      expect(words(tree)).toEqual([i18n.t('remote.allowBody'), '042917']);
+      expect(words(tree)).toEqual([i18n.t('remote.allowBody'), '042 917']);
       expect(propsOf(byTestId(tree, 'remote-sas')[0])['dir']).toBe('ltr');
       expect(buttonsOf(tree)).toEqual([
         ['remote-allow', i18n.t('remote.allow'), 'primary'],
