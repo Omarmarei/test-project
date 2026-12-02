@@ -86,6 +86,10 @@ describe('the changes job', () => {
     expect(jobs(['packages/data/src/relay-service.ts']).relay).toBe(true);
     expect(jobs(['packages/data/src/relay-service.test.ts']).relay).toBe(true);
     expect(jobs(['test/relay-client.relay.test.ts'])).toMatchObject({ code: true, relay: true });
+    // Its worker (step 77c2a) and the bundled worker's test against the relay.
+    expect(jobs(['packages/data/src/relay.worker.ts']).relay).toBe(true);
+    expect(jobs(['test/relay-worker.relay.test.ts']).relay).toBe(true);
+    expect(jobs(['packages/data/src/relayed.ts', 'packages/data/src/relays/x.ts']).relay).toBe(false);
     expect(jobs(['packages/data/src/pair-service.ts', 'test/relay-bodies.test.ts']).relay).toBe(false);
     expect(jobs(['apps/web/src/app/page.tsx', 'apps/tv/src/main.tsx']).relay).toBe(false);
     expect(jobs(['docs/runbooks/relay.md']).relay).toBe(false);

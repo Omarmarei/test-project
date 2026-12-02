@@ -8,7 +8,7 @@ The relay carries sealed frames between a TV and a phone over WebSocket: a Cloud
 |---|---|
 | `pnpm relay:dev` | `wrangler dev` on `http://127.0.0.1:8790`, with workerd and the rate limits simulated locally. Its state is kept in `apps/relay/.wrangler/` (gitignored). |
 | `pnpm build:relay` | Bundles the worker the way a deploy would (`wrangler deploy --dry-run --outdir apps/relay/dist`). It needs no account and sends nothing. Step 77a's bundle was 64.75 KiB (17.3 KiB gzipped). |
-| `pnpm test:relay` | The relay under a real `wrangler dev` on free ports, with WebSockets from Node (`apps/relay/test/`), and the TV's client against it (`test/relay-client.relay.test.ts`, step 77c1; it runs first, since the relay's own file ends by using up the address's 10 opens a minute). Room times are shortened by `--var` (8 s and 3 s). It takes about 50 s. |
+| `pnpm test:relay` | The relay under a real `wrangler dev` on free ports, with WebSockets from Node (`apps/relay/test/`), the TV's client against it (`test/relay-client.relay.test.ts`, step 77c1), and the bundled companion worker in a Chromium 68 stand-in realm (`test/relay-worker.relay.test.ts`, step 77c2a). Those run first, since the relay's own file ends by using up the address's 10 opens a minute: they use 2 and 1, the relay's own file 7 before its last test. A new file there counts its opens. Room times are shortened by `--var` (8 s and 3 s). It takes about 50 s. |
 | `pnpm test` | The room's logic with fakes (`apps/relay/src/*.test.ts`), with the rest of the unit tests. |
 
 No env file is needed. `WRANGLER_SEND_METRICS=false` is set in CI. The config has `send_metrics: false` too.

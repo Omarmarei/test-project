@@ -24,6 +24,10 @@
  *   on, licence.js makes the Samsung store and the build's config.xml declares the `billing` and
  *   `sso.partner` privileges (tools/build's `fillCheckout`); off, neither. The desktop's is `false`:
  *   it takes Samsung's store with `?store=samsung` (step 76a3's fake `webapis`).
+ * - `__RELAY_BASE__` (step 77c2a): the relay's origin (apps/relay, ADR-017) the phone remote opens its
+ *   rooms on (`POST <base>/v1/rooms`, then a WebSocket). `http://127.0.0.1:8790` (`pnpm relay:dev`)
+ *   until step 34 gives the relay's production host (`PRODUCTION_RELAY_BASE`, Omar's Cloudflare
+ *   account); on a TV, 127.0.0.1 is the TV itself, so the open fails as the config's fetch does.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,6 +42,10 @@ export const PAYMENTWALL_PROJECT_KEY: string | null = null;
 export const DEV_PAYMENTWALL_KEY = 'lablo_dev_paymentwall_key';
 /** The Tizen Partner build, selling through Samsung Checkout (step 76a2): off until Samsung's Q1 answer. */
 export const SAMSUNG_CHECKOUT = false;
+/** The relay in development (`pnpm relay:dev`, apps/relay on port 8790; step 77c2a). */
+export const DEV_RELAY_BASE = 'http://127.0.0.1:8790';
+/** The relay's production origin: none until step 34 (Omar's Cloudflare account and `wrangler deploy`). */
+export const PRODUCTION_RELAY_BASE: string | null = null;
 
 /** `package`: a TV build (tools/build); `dev`: the desktop dev app (`pnpm dev`, the e2e tests). */
 export type TvBuildKind = 'package' | 'dev';
@@ -50,6 +58,8 @@ export interface TvDefines {
   readonly paymentwallKey: string | null;
   /** A Tizen build sells through Samsung Checkout (the Partner build). */
   readonly samsungCheckout: boolean;
+  /** The relay's origin (step 77c2a), without a trailing slash. */
+  readonly relayBase: string;
 }
 
 /** A 32-byte Ed25519 public key in unpadded base64url (its last character holds 2 unused bits). */
@@ -83,6 +93,7 @@ export function tvDefines(kind: TvBuildKind, root: string = import.meta.dirname)
     configKeys: trustedConfigKeys(kind, keys),
     paymentwallKey: kind === 'package' ? PAYMENTWALL_PROJECT_KEY : DEV_PAYMENTWALL_KEY,
     samsungCheckout: kind === 'package' && SAMSUNG_CHECKOUT,
+    relayBase: kind === 'package' && PRODUCTION_RELAY_BASE !== null ? PRODUCTION_RELAY_BASE : DEV_RELAY_BASE,
   };
 }
 
@@ -113,5 +124,6 @@ export function defineValues(defines: TvDefines): Record<string, string> {
     __CONFIG_KEYS__: JSON.stringify(defines.configKeys),
     __PAYMENTWALL_KEY__: JSON.stringify(defines.paymentwallKey),
     __SAMSUNG_CHECKOUT__: JSON.stringify(defines.samsungCheckout),
+    __RELAY_BASE__: JSON.stringify(defines.relayBase),
   };
 }

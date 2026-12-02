@@ -1,8 +1,8 @@
 /**
  * The UI's side of the data workers: typed RPC clients over the query worker, the ingest worker,
  * the EPG worker, the config worker, the pair worker, the backup worker, the telemetry worker, the
- * extras worker and the licence worker (architecture.md §1.2, §3.3 A, B and C, §3.4; RELAY steps
- * 62b and 72a).
+ * extras worker, the licence worker and the companion worker (architecture.md §1.2, §3.3 A, B and
+ * C, §3.4, §3.5; RELAY steps 62b, 72a and 77c2a).
  * `ui` imports only this part of `@lablo/data`.
  */
 
@@ -14,6 +14,7 @@ import type { BackupEvents, backupHandlers } from './backup-service';
 import type { ConfigEvents, configHandlers } from './config-service';
 import type { LicenceEvents, licenceHandlers } from './licence-service';
 import type { pairHandlers } from './pair-service';
+import type { RelayEvents, relayHandlers } from './relay-service';
 import type { EpgEvents, EpgService } from './epg-service';
 import type { ExtrasService } from './extras-service';
 import type { IngestEvents, IngestService } from './ingest-service';
@@ -249,6 +250,27 @@ export function createLicenceClient(port: RpcPort & { onerror?: ((event: ErrorEv
   if ('onerror' in port) {
     port.onerror = (event: ErrorEvent) => {
       client.fail(new Error(`Licence worker failed: ${event.message || 'unknown error'}`));
+    };
+  }
+  return client;
+}
+
+// The companion worker (RELAY step 77c2a, ADR-017 "The TV's client"): the room's answer, the
+// client's events and what the app answers with. Types only: the client's code stays in the worker.
+export type { RelayAnswer, RelayEndReason, RelayEvents, RelayFailure, RelayField, RelayOpenResult, RelayRequest } from './relay-service';
+
+/** The companion worker's RPC methods (relay.worker.ts, RELAY step 77c2a). */
+export type RelayHandlers = ReturnType<typeof relayHandlers>;
+
+/** Calls a companion worker: `open`, `take`, `refuse`, `answer`, `field`, `close`; events `link`, `hello`, `request`, `left`, `ended`. */
+export type RelayClient = RpcClient<RelayHandlers, RelayEvents>;
+
+/** Wraps a started companion worker. If it dies, the pending calls reject (the app opens a new room). */
+export function createRelayClient(port: RpcPort & { onerror?: ((event: ErrorEvent) => void) | null }): RelayClient {
+  const client = new RpcClient<RelayHandlers, RelayEvents>(port);
+  if ('onerror' in port) {
+    port.onerror = (event: ErrorEvent) => {
+      client.fail(new Error(`Relay worker failed: ${event.message || 'unknown error'}`));
     };
   }
   return client;

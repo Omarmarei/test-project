@@ -1,6 +1,6 @@
 # ADR-017: The real-time relay
 
-- **Status:** Accepted (RELAY step 77a, leg 245). The session's section added in step 77b1 (leg 246), the bodies' in step 77b2 (leg 247), the TV's client's in step 77c1 (leg 248).
+- **Status:** Accepted (RELAY step 77a, leg 245). The session's section added in step 77b1 (leg 246), the bodies' in step 77b2 (leg 247), the TV's client's in step 77c1 (leg 248), the app's side of it in step 77c2a (leg 249).
 - **Date:** 2026-12-01
 - **Source:** docs/PLAN-2.md §6.3 and §6.4; RELAY step 77, 77a's "Refined in leg 245", 77b's "Refined in leg 246" and 77b2's "Refined in leg 247"
 
@@ -72,6 +72,12 @@ The rules still hold: our servers never see a provider's links, logins or channe
 - **close:** a sealed `bye` on a taken session, the socket closed with 1000, every key forgotten.
 - **No keep-alive yet:** a browser can't send WebSocket pings, so a dead link shows at the next send or the system's own timeout. Step 78b's latency harness and step 77e decide whether a sealed keep-alive is needed.
 - **Tests:** the service over fakes in `pnpm test`, with a real phone from `@lablo/crypto`; and `test/relay-client.relay.test.ts` in `pnpm test:relay`, against the real relay: the handshake, a page, a burst half again the relay's (paced, no 4008), the TV's reconnect with the session going on, the bye, the room's end.
+- **The app's side (step 77c2a).** The companion worker (`packages/data/src/relay.worker.ts`) serves the service for one opening of the phone remote and pushes its events through the RPC server. Main holds only a thin port: `DataEngine.relay()` starts a worker and gives a `RelaySession` (the calls, `on` for the events, `close`); `createRelayClient` and the types come from `@lablo/data/client`.
+  - **close** posts the worker's `close` (the bye and the socket's 1000 leave from there), stops listening at once (calls after it reject, no event comes), and terminates the worker 1 s later (`RELAY_CLOSE_GRACE_MS`), so the bye and the close frame aren't cut off by the worker's end. Whether 1 s is right on a TV is step 77c2b's to see.
+  - **A worker that dies** (its uncaught error) ends the session: its calls reject with the worker's error, `ended` comes with `failed` (the app's own reason beside the room's four), and the worker is terminated; the error is reported as the `relay` worker's (telemetry's `crash`).
+  - **The relay's origin** is the build constant `__RELAY_BASE__`: `http://127.0.0.1:8790` (`pnpm relay:dev`) until step 34 gives the production host (`PRODUCTION_RELAY_BASE` in `tv-defines.config.ts`).
+  - **Size:** the worker is 112.6 KB of its 150 KB (core-js included); main.js grew 0.9 KB.
+  - **Tests:** the engine's session over the real service behind a fake worker (`apps/tv/src/data/engine-relay.test.ts`); the bundled worker in a Chromium 68 stand-in realm over a fake relay (`test/relay-worker-bundle.test.ts`, in `pnpm test`) and against `wrangler dev` with Node's fetch and WebSocket (`test/relay-worker.relay.test.ts`, in `pnpm test:relay`). The worker on a real Chromium 68 is step 77c2b's.
 
 **Close codes, not HTTP errors.** A browser can't read a refused upgrade's status, so the relay accepts every WebSocket upgrade and then closes it with a code (`RELAY_CLOSE` in `@lablo/protocol/relay`):
 

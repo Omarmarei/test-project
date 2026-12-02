@@ -352,5 +352,5 @@ export { IngestService } from './ingest-service';
 export type { EpgEvents, EpgRunRequest, EpgServiceOptions } from './epg-service';
 export { EpgService } from './epg-service';
 
-export type { BackupClient, BackupHandlers, ConfigClient, ConfigHandlers, DataClient, EpgClient, EpgHandlers, ExtrasClient, ExtrasHandlers, IngestClient, IngestHandlers, LicenceClient, LicenceHandlers, PairClient, PairHandlers, QueryHandlers, TelemetryClient, TelemetryHandlers } from './client';
-export { createBackupClient, createConfigClient, createDataClient, createEpgClient, createExtrasClient, createIngestClient, createLicenceClient, createPairClient, createTelemetryClient } from './client';
+export type { BackupClient, BackupHandlers, ConfigClient, ConfigHandlers, DataClient, EpgClient, EpgHandlers, ExtrasClient, ExtrasHandlers, IngestClient, IngestHandlers, LicenceClient, LicenceHandlers, PairClient, PairHandlers, QueryHandlers, RelayClient, RelayHandlers, TelemetryClient, TelemetryHandlers } from './client';
+export { createBackupClient, createConfigClient, createDataClient, createEpgClient, createExtrasClient, createIngestClient, createLicenceClient, createPairClient, createRelayClient, createTelemetryClient } from './client';

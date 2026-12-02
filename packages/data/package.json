@@ -18,6 +18,7 @@
     "./telemetry.worker": "./src/telemetry.worker.ts",
     "./extras.worker": "./src/extras.worker.ts",
     "./licence.worker": "./src/licence.worker.ts",
+    "./relay.worker": "./src/relay.worker.ts",
     "./check-backup": "./src/check-backup.ts"
   },
   "scripts": {

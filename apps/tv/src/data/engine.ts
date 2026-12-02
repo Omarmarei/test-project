@@ -55,6 +55,12 @@
  * - a **licence worker** starts for each licence run (`checkLicence`, step 72a) and ends when it
  *   answers: it keeps the TV's licence key, its token and its clock in `kv`, posts the check, and
  *   answers the state (the cached one first). It runs beside the refresh slot.
+ * - a **companion worker** starts for each opening of the phone remote (`relay`, step 77c2a) and
+ *   ends when it closes: it holds the relay's socket, the room key and the phone's session
+ *   (packages/data/src/relay-service.ts), and tells the app of the link, a phone's hello, its
+ *   requests and the room's end through `RelaySession.on`. Its `close` says bye to the phone and
+ *   closes the socket; the worker ends `RELAY_CLOSE_GRACE_MS` later, once those have left. A
+ *   worker that dies ends the session (`ended` with `failed`). It runs beside the refresh slot.
  * - the **extras worker** (step 62b) starts once and keeps running, like the query worker:
  *   `startExtras` (main.tsx calls it after the start's first paint) or the first `scanGuides`
  *   starts it. It reads the guide stores read-only (the guide scan; step 68c) beside the refresh
@@ -133,6 +139,11 @@ import type {
   PairOpenResult,
   PairPollResult,
   PairStatusResult,
+  RelayAnswer,
+  RelayEndReason,
+  RelayEvents,
+  RelayField,
+  RelayOpenResult,
   DiagSendRequest,
   DiagSendResult,
   LockState,
@@ -167,6 +178,7 @@ import {
   createIngestClient,
   createLicenceClient,
   createPairClient,
+  createRelayClient,
   createTelemetryClient,
   epgGuides,
   epgRefreshDue,
@@ -202,6 +214,38 @@ export interface PairSession {
   close(): void;
 }
 
+/** How long a closed relay session's worker lives on (step 77c2a): the bye and the socket's close leave first. */
+export const RELAY_CLOSE_GRACE_MS = 1000;
+
+/** Why a relay session ended: the room's reasons, or `failed` (its worker died). */
+export type RelaySessionEnd = RelayEndReason | 'failed';
+
+/** The companion worker's events as a relay session gives them: `ended` also when the worker dies. */
+export type RelaySessionEvents = Omit<RelayEvents, 'ended'> & { readonly ended: { readonly why: RelaySessionEnd } };
+
+/**
+ * One opening of the phone remote (step 77c2a): its own companion worker, whose calls are
+ * `RelayService`'s (packages/data/src/relay-service.ts). `close` sends a taken phone the bye, closes
+ * the socket and ends the worker `RELAY_CLOSE_GRACE_MS` later; calls after it reject, and no event
+ * comes after it. A worker that dies ends the session: `ended` with `failed`.
+ */
+export interface RelaySession {
+  /** A new room (ending the one before it): its id, its end and T's public key (the QR's), or why not. `lang`: the TV's two letters. */
+  open(base: string, lang: string): Promise<RelayOpenResult>;
+  /** Takes the session whose `hello` came: false when it isn't waiting any more. */
+  take(session: number): Promise<boolean>;
+  /** Refuses the session whose `hello` came. */
+  refuse(session: number): Promise<boolean>;
+  /** Answers a `request` of the current session, once. */
+  answer(body: RelayAnswer): Promise<boolean>;
+  /** Tells a taken phone the focused field (step 78c). */
+  field(field: RelayField): Promise<boolean>;
+  /** Hears the session's events until `close`. Returns an unsubscribe. */
+  on<K extends keyof RelaySessionEvents>(name: K, listener: (value: RelaySessionEvents[K]) => void): () => void;
+  /** Safe to repeat: a second close does nothing more. */
+  close(): void;
+}
+
 /** What the engine needs from a worker (a `Worker`, or a test double). */
 export interface WorkerLike extends RpcPort {
   onerror: ((event: ErrorEvent) => void) | null;
@@ -223,6 +267,8 @@ export interface DataEngineOptions {
   startExtrasWorker?: () => WorkerLike;
   /** The licence worker (step 72a); an engine without one checks no licence. */
   startLicenceWorker?: () => WorkerLike;
+  /** The phone remote's companion worker (step 77c2a); an engine without one opens no room. */
+  startRelayWorker?: () => WorkerLike;
   /** The clock `due` EPG refreshes are decided by (default `Date.now`). */
   now?: () => number;
   /** How long after the last remote key the UI counts as idle again (default 1000 ms). */
@@ -252,7 +298,7 @@ export interface DataEngineOptions {
 }
 
 /** The engine's workers, as `onWorkerError` names them. */
-export type WorkerName = 'query' | 'ingest' | 'epg' | 'config' | 'pair' | 'backup' | 'telemetry' | 'extras' | 'licence';
+export type WorkerName = 'query' | 'ingest' | 'epg' | 'config' | 'pair' | 'backup' | 'telemetry' | 'extras' | 'licence' | 'relay';
 
 /** One text's programmes to come on live channels (`guideMatches`, step 68c). */
 export interface GuideTextMatches {
@@ -707,6 +753,57 @@ export class DataEngine {
       close: () => {
         client.close();
         worker.terminate();
+      },
+    };
+  }
+
+  /**
+   * A phone remote's session in a companion worker of its own (step 77c2a), started now. The
+   * worker ends `RELAY_CLOSE_GRACE_MS` after the session's `close`, or at once when it dies.
+   */
+  relay(): RelaySession {
+    const start = this.options.startRelayWorker;
+    if (start === undefined) throw new Error('This data engine has no relay worker');
+    const worker = start();
+    const client = createRelayClient(worker);
+    let over = false;
+    /** `ended` listeners, which also hear the worker's death. */
+    const enders: ((value: RelaySessionEvents['ended']) => void)[] = [];
+    // After the client's own handler (its calls fail with the worker's error from now on), the
+    // session ends: nothing more comes from a terminated worker.
+    const failed = worker.onerror;
+    worker.onerror = (event: ErrorEvent) => {
+      if (failed !== null) failed.call(worker, event);
+      if (over) return;
+      over = true;
+      worker.terminate();
+      for (const listener of enders.slice()) listener({ why: 'failed' });
+    };
+    this.watch('relay', worker);
+    return {
+      open: (base, lang) => client.call('open', { base, lang }),
+      take: (session) => client.call('take', { session }),
+      refuse: (session) => client.call('refuse', { session }),
+      answer: (body) => client.call('answer', { body }),
+      field: (field) => client.call('field', field),
+      on: <K extends keyof RelaySessionEvents>(name: K, listener: (value: RelaySessionEvents[K]) => void) => {
+        const off = client.on(name, listener as unknown as (value: RelayEvents[K]) => void);
+        if (name !== 'ended') return off;
+        const ender = listener as unknown as (value: RelaySessionEvents['ended']) => void;
+        enders.push(ender);
+        return () => {
+          off();
+          const i = enders.indexOf(ender);
+          if (i !== -1) enders.splice(i, 1);
+        };
+      },
+      close: () => {
+        if (over) return;
+        over = true;
+        // The worker's close is posted before the client stops listening: the bye and the socket's close go out.
+        client.call('close').catch(ignore);
+        client.close();
+        setTimeout(() => worker.terminate(), RELAY_CLOSE_GRACE_MS);
       },
     };
   }
