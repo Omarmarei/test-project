@@ -74,6 +74,7 @@ The harness checks both lines on every engine, each against a control without is
 - **`MessageKey`** is main's keys plus `LicenceKey`, by a type-only import (erased: `onlyRemoveTypeImports`). Arabic keeps every key in `ar.ts`: ar.js is a lazy file already, so moving its licence words would shrink ar.js, not main.js.
 - **A source test decides the parts** (`en-licence.test.ts`): it finds each key's quoted literal in the app's sources (no tests, no catalogs). Every licence.js key is read only under `licence/screens/`, and at least once. No key of main's is read by licence.js alone. The parts share no key, and together they hold Arabic's keys.
 - **From here every licence word (steps 74–76) goes in `en-licence.ts`.** Another lazy file's words can follow the same pattern: a part beside the catalog, its `APP_LAZY` line, an `addEnglish` call when it opens, and its rule in the source test.
+- **remote.js followed it (step 78a1):** the phone remote's words (`remote.*`) are in `en-remote.ts` (`EN_REMOTE`, `RemoteKey`), added by `openRemote`; the source test's rule is `apps/tv/src/remote/`. Settings' row (`settings.remote`, `settings.remoteHint`) stays in main's part, since settings.js reads it.
 
 **Consequences.**
 - main.js 494.0 → 488.7 KB on Tizen and 478.4 → 473.1 KB on webOS; licence.js 31.7 → 37.1 KB of its 200 KB. No core-js module came in (per-file probe).

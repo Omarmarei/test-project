@@ -15,7 +15,8 @@ import { LICENCE_EXIT_SCREEN } from '../licence/screens/lock-card';
 import { LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN } from '../licence/screens/seats';
 import { LICENCE_VOUCHER_SCREEN } from '../licence/screens/voucher';
 import { EN } from '../i18n/en';
-import { ENGLISH } from '../i18n/english';
+import { EN_LICENCE } from '../i18n/en-licence';
+import type { ENGLISH } from '../i18n/english';
 import { appI18n } from '../i18n/index';
 import { LOADED } from '../i18n/loaded';
 import { LICENCE_LOADING, createLicenceFileHost } from './licence-file';
@@ -110,6 +111,7 @@ describe('createLicenceFileHost', () => {
     expect(nav.top.id).toBe(LICENCE_LOADING);
     await expect.poll(() => nav.top.id).toBe(LICENCE_SCREEN);
     expect(runtime.t('licence.make')).toBe('Make a Lablo code');
-    expect(LOADED.en).toEqual(ENGLISH);
+    // Main's and licence.js's parts (remote.js's comes with remote.js, step 78a1).
+    expect(LOADED.en).toEqual({ ...EN, ...EN_LICENCE });
   });
 });

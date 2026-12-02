@@ -287,6 +287,7 @@ async function setup(
     openMovies?: () => void;
     openSeries?: () => void;
     openSearch?: () => void;
+    openRemote?: () => void;
     openHome?: () => void;
     lockEntry?: () => void;
     favourite?: (item: CatalogItem) => void;
@@ -310,6 +311,7 @@ async function setup(
     ...(options.openGuide === undefined ? {} : { openGuide: options.openGuide }),
     ...(options.openMovies === undefined ? {} : { openMovies: options.openMovies }),
     ...(options.openSeries === undefined ? {} : { openSeries: options.openSeries }),
+    ...(options.openRemote === undefined ? {} : { openRemote: options.openRemote }),
     ...(options.openSearch === undefined ? {} : { openSearch: options.openSearch }),
     ...(options.openHome === undefined ? {} : { openHome: options.openHome }),
     ...(options.lockEntry === undefined ? {} : { lockEntry: options.lockEntry }),
@@ -1914,12 +1916,23 @@ describe("the header's Guide and Settings buttons (RELAY steps 22b2 and 23c)", (
     await t.press('BLUE');
     expect(openSearch).toHaveBeenCalledTimes(3);
     expect(favourite).toHaveBeenCalledTimes(1);
-    // Yellow does nothing on the live screen.
-    expect(t.live.nav.handle('YELLOW')).toBe('ignored');
     // Without the app's callbacks, the keys do nothing.
     const bare = await setup();
-    await bare.press('RED', 'BLUE', 'GREEN');
+    await bare.press('RED', 'BLUE', 'GREEN', 'YELLOW');
     expect(bare.at()).toBe('live · channels 0');
+  });
+
+  it('opens the phone remote on the yellow key from any zone (RELAY step 78a1), the focus staying where it was', async () => {
+    const openRemote = vi.fn();
+    const t = await setup({ openRemote });
+    await t.press('DOWN');
+    expect(t.live.nav.handle('YELLOW')).toBe('screen');
+    expect(t.at()).toBe('live · channels 1');
+    await t.press('LEFT', 'YELLOW');
+    expect(t.at()).toBe('live · rail 0');
+    await t.press('UP', 'YELLOW');
+    expect(t.at()).toBe('live · header 0');
+    expect(openRemote).toHaveBeenCalledTimes(3);
   });
 
   it("opens the guide on the Guide key from any zone, on the list's focused row, only while the list has channels (RELAY step 39a)", async () => {

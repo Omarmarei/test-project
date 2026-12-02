@@ -3410,6 +3410,14 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
 - **Tests:** `address.test.ts`, `worker.test.ts`, `http.test.ts`'s IPv6 cases, `load-ledger.test.ts`; test:relay's heartbeat test (its own address); the load run's three tests; `ci-changes`'s cases.
 - **Sizes:** no TV bundle changed.
 
+**Built in step 78a1: the TV's "Phone remote" with the QR** (RELAY 78a's "Refined in leg 254"; ADR-017's "The TV's screen"):
+- **remote.js**, a lazy file (`APP_LAZY`: `apps/tv/src/remote/`, `apps/tv/src/i18n/en-remote.ts`, `packages/core/src/qr.ts`): `companion.ts` (`createCompanion`: the room, the views `opening`/`unavailable`/`code`/`paired`/`ended`, the take, the refusals, what closes what; `remoteActions`, `remoteLang`, `remoteLink`), `RemoteScreen.tsx` (the views as drawn with pairing's classes and `QrCode`; test ids `remote`, `remote-state`, `remote-error`, `remote-ended`, `remote-<action>`), `remote.css`, `remote.ts` (`openRemote`: its English words in, then the companion).
+- **In main.js:** `apps/tv/src/lazy/remote-file.ts` (`createRemoteFileHost`, loading screen `remote-loading`); main makes it with the relay's origin (`__RELAY_BASE__`), the phone page (`<API base>/r`) and `<html lang>`; LiveApp paints the loading screen and remote.js's screen; Settings' "Phone remote" row (after "Language", only with the host) and the live list's yellow key (`openRemote`; the player keeps yellow for the channel before) open it.
+- **Words:** `remote.*` in `en-remote.ts` (ADR-011's pattern) and `ar.ts`; `settings.remote`/`settings.remoteHint` in main's part.
+- **Tests:** `companion.test.ts` (28), `remote-screen.test.ts`, `remote-file.test.ts`, `en-licence.test.ts`'s remote.js rules, the settings and live-state pins, `lazy-files.test.ts`; `e2e/phone-remote-api.spec.ts` in e2e:web's `tv` project (the TV's dev app, `wrangler dev`, the real `/r` on a phone-sized page; text-fit of each view at both sizes; en and ar).
+- **Mutation** (`artifacts/mutate78a1.py`, the hand list written first): 87 of 88, with a passing control per group. The companion's first run left five: four missing tests (the focus kept while a view only changes its words, the focus to the first button on a new view, a closed room's open rejecting late, `dispose` under another screen) and a guard whose reason was untested (the screen opened again in one batch). The e2e's held first load came from `e/loading`. `e/lang` is unobservable: the phone page doesn't read the TV's language yet.
+- **Sizes:** main.js 490.2 → 491.2 KB on Tizen (98%), 479.1 KB on webOS; remote.js 11.5 of its 200 KB.
+
 ## 4. Build tooling and test strategy
 
 **Build pipeline** (`tools/build/build-tv.ts`):

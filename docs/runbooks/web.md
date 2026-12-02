@@ -519,6 +519,24 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
   (never one left running: stop `pnpm relay:dev` first), rooms of 30 s, its state in
   `artifacts/relay-e2e-state`. The spec opens 4 rooms of the relay's 10 a minute from an address, so
   run it at most twice a minute. Screenshots: `artifacts/screenshots/remote-*.png`.
+- **The TV's side (step 78a1):** the TV's "Phone remote" makes the QR (ADR-017 "The TV's screen").
+  Its e2e is `e2e/phone-remote-api.spec.ts` in the `tv` project (`pnpm e2e:web --project=tv
+  phone-remote`, about 40 s a test): the TV's dev app, the same `wrangler dev`, and the real `/r` on a
+  phone-sized page through the test front. Its room opens carry a TEST-NET `cf-connecting-ip` of
+  their own (a run's own address pair), so they don't count against 127.0.0.1's 10 a minute.
+  Screenshots: `artifacts/screenshots/phone-remote-<en|ar>-<view>-<normal|large>.png`.
+- **Try the TV's side by hand:** `pnpm relay:dev`; `pnpm build:web` and `pnpm --filter @lablo/web
+  start` (port 3100); `pnpm dev` (the TV's dev app), opened at `/?api=http://127.0.0.1:3100`. Then
+  press these keys (desktop keys in brackets):
+  1. On the live list, UP to the header, then to "Settings" and OK; DOWN to "Phone remote" (after
+     "Language") and OK. Or press yellow (F3) anywhere on the live list.
+  2. The QR shows, "Waiting for your phone…". Open its link (the screen's `data-link`, or scan the
+     QR with a phone that reaches the machine) in a narrow window on `127.0.0.1`.
+  3. The TV says "Phone connected" and the page says connected, with no digits to compare.
+  4. Back (Esc) twice: the live list; the page stays connected. Yellow (F3): "Phone connected" again.
+  5. RIGHT twice to "Disconnect the phone" and OK: the live list; the page says the TV ended it.
+  6. Yellow (F3): a new QR. Leave it 12 h (or 30 s under the e2e's relay): "This code has ended";
+     OK on "Show a new code" gives another. "Done" closes it, and that room closes with it.
 
 ## The TV's pairing against the API (step 31c3)
 

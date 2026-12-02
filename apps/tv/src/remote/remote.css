@@ -1,0 +1,18 @@
+/*
+ * The phone remote's screen (RELAY step 78a1): the whole canvas inside the safe area, the pairing
+ * screen's classes inside it (pair.css, main's). Physical properties for LTR: postcss-rtlcss
+ * mirrors the layout for Arabic, never the QR code. No flex `gap` (Chromium 53): margins.
+ */
+.remote {
+  display: flex;
+  flex-direction: column;
+  width: var(--screen-width);
+  height: var(--screen-height);
+  padding: var(--safe-y) var(--safe-x);
+  overflow: hidden;
+}
+
+/* The phone away, gone, or the TV's own link down: the trouble colour of the pairing screen's state. */
+.remote__notice {
+  color: var(--color-warn);
+}

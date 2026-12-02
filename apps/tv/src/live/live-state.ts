@@ -248,6 +248,8 @@ export interface LiveOptions {
   readonly openSeries?: () => void;
   /** OK on the header's "Search" button (step 28a), or the blue key anywhere on the screen (step 39b): the search screen opens. */
   readonly openSearch?: () => void;
+  /** The yellow key anywhere on the screen (step 78a1): the phone remote's screen opens. */
+  readonly openRemote?: () => void;
   /** OK on the header's "Home" button (step 28b1): Home opens. */
   readonly openHome?: () => void;
   /** OK on the rail's last entry (step 38b): "Locked groups" or "Lock again". */
@@ -1467,10 +1469,11 @@ export function createLive(options: LiveOptions): Live {
         // DOWN or Back in the header: back to the zone the focus came from.
         if ((intent === 'DOWN' || intent === 'BACK') && focus.zone === 'header') return leaveHeader();
         // The colour keys (step 39b): green is the Guide key, blue the header's "Search", red the
-        // favourites of the channel focused in the list.
+        // favourites of the channel focused in the list; yellow the phone remote (step 78a1).
         if (intent === 'GUIDE' || intent === 'GREEN') toGuide();
         else if (intent === 'BLUE') options.openSearch?.();
         else if (intent === 'RED') favouriteAt(focus);
+        else if (intent === 'YELLOW') options.openRemote?.();
         else return false;
         return true;
       },
