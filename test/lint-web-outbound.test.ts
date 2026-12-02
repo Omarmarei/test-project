@@ -249,3 +249,43 @@ describe('Samsung Checkout’s DPI client (RELAY step 71c1, ADR-016 §G)', () =>
     expect(await rejected(file, "export const a = () => fetch('https://checkoutapi.samsungcheckout.com/openapi/invoice/list');\n")).toBe('no-restricted-globals');
   });
 });
+
+describe('the remote page’s socket (RELAY step 77d2, ADR-017)', () => {
+  const SOCKET = 'apps/web/src/remote/socket.ts';
+
+  it('lets the socket file open a WebSocket: its one exception', async () => {
+    expect(await lint(SOCKET, 'export const a = (url: string) => new WebSocket(url);\n')).toEqual([]);
+    expect(await lint(SOCKET, 'export const a = (url: string) => new globalThis.WebSocket(url);\n')).toEqual([]);
+  });
+
+  it.each([
+    ["export const a = () => fetch('https://x.example');\n", 'no-restricted-globals'],
+    ['export const a = new XMLHttpRequest();\n', 'no-restricted-globals'],
+    ["export const a = new EventSource('/v1/x');\n", 'no-restricted-globals'],
+    ["export const a = () => window.fetch('https://x.example');\n", 'no-restricted-properties'],
+    ["import WebSocket from 'ws';\nexport const a = WebSocket;\n", 'no-restricted-imports'],
+    ["export const a = import('node:https');\n", 'no-restricted-syntax'],
+    ["const r = require;\nexport const a = r('node:https');\n", 'no-restricted-globals'],
+  ])('still refuses the rest there: %s', async (code, rule) => {
+    expect(await rejected(SOCKET, code)).toBe(rule);
+  });
+
+  it('still keeps the platform globals out of it', async () => {
+    const messages = await lint(SOCKET, 'export const a = typeof webOS;\n');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatch(/^no-restricted-globals: .*platform adapter/);
+  });
+
+  it.each([
+    'apps/web/src/remote/phone-relay.ts',
+    'apps/web/src/remote/remote.ts',
+    'apps/web/src/remote/RemotePage.tsx',
+    'apps/web/src/remote/socket.tsx',
+    'apps/web/src/remote/socket/index.ts',
+    'apps/web/src/app/r/page.tsx',
+    'apps/web/src/phone/api.ts',
+    'apps/web/src/server/socket.ts',
+  ])('refuses a WebSocket in every other file: %s', async (file) => {
+    expect(await rejected(file, "export const a = new WebSocket('wss://relay.example');\n")).toBe('no-restricted-globals');
+  });
+});

@@ -136,8 +136,11 @@ there):
   `SAMSUNG_DPI_ZONE`, never by a request; `service-request.ts` checks the origin before `fetch`.
   The rest of `stores/` may not call it.
 
+**One file may open a `WebSocket`:** `apps/web/src/remote/socket.ts` (step 77d2, `WEBSOCKET_ALLOWED_RULES`), the
+remote page's socket, in the phone's browser, to the relay's origin the build names (`/r`'s `connect-src`).
+
 `test/lint-web-outbound.test.ts` proves each form is rejected in `apps/web`, that `fetch` passes in
-those four files and fails beside them, and that the TV app, the mock, the tools and the tests are
+those four files and fails beside them, that `WebSocket` passes in the socket file alone, and that the TV app, the mock, the tools and the tests are
 left as they are.
 
 ## The blob store and the rate limiter (step 29b2a)
@@ -288,6 +291,7 @@ they answer 503).
 | `LABLO_RATE_SECRET` | the runtime | At least 32 characters. |
 | `LABLO_LICENCE_KEY` | the runtime (the licence routes) | The seed file's line. Without it, or with the dev key, the licence routes answer 503; the other routes go on. |
 | `SAMSUNG_DPI_KEY`, `SAMSUNG_APP_ID`, `SAMSUNG_DPI_ZONE` | the runtime (a Samsung purchase; Samsung's lists' CheckValues, step 76a1) | All three or none. Unset or malformed: a Samsung purchase and `/v1/licence/samsung` answer 503 and the log names the variables; every other route goes on. The app id and zone also go to the TV (step 76a1), so it buys where the server verifies. `SAMSUNG_DPI_ZONE` is `PRD` or `DEV`; `DEV` is refused where `VERCEL_ENV` is `production`. |
+| `LABLO_RELAY_ORIGIN` | **the build** (step 77d2) | The relay's https origin (no path, no trailing slash), from step 34's Cloudflare route. The build fails on Vercel without it: the remote page `/r` connects to it, and its `connect-src` names it. Changing it needs a new deploy. |
 | `PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY` | the runtime (Paymentwall's pingback; the widget from step 75a) | Both or none. Unset or malformed: the pingback answers 503 (Paymentwall resends it every 30 minutes) and the log names the variables; every other route goes on. |
 
 `VERCEL` is Vercel's own. With it set, `createServices` refuses a missing name (the routes answer
@@ -493,6 +497,28 @@ post and the progress poll.
   a client's; Vercel's edge sets it), so the rate limits never meet across tests. Every request the
   page makes is checked against its origin. Screenshots: `artifacts/screenshots/phone-*.png`.
   `phone-file.spec.ts` (step 31d1) sends a file of three frames and opens what the store holds.
+
+## The remote page (step 77d2)
+
+`/r` is the phone's end of the TV's phone remote (ADR-017's "The phone page"; architecture.md "Built in
+step 77d2"). The server component (`src/app/r/page.tsx`) only picks the language; the rest runs in the
+browser (`src/remote/`): the fragment, the seat key, the phone's relay client and its socket.
+
+- **Reaching it:** the TV's QR (step 78a) opens `https://<domain>/r#r=<room>&k=<T>`. The fragment stays
+  in the address bar (a reload finds the room again); it never reaches our server.
+- **The relay's origin:** the build's `LABLO_RELAY_ORIGIN` (without it `http://127.0.0.1:8790`, `pnpm
+  relay:dev`'s), inlined into the page and named in `/r`'s `Content-Security-Policy` (`connect-src 'self'
+  ws(s)://<relay>`). `/p` and the legal pages keep their own policy.
+- **The seat key:** in `localStorage` (`lablo.remote.seats`), one per room, for a room's life.
+- **Try it on the desktop:** `pnpm relay:dev`, then `pnpm build:web` and `pnpm --filter @lablo/web start`.
+  Play the TV from Node (data's `RelayService` on Node's WebSocket, as `e2e/remote-page-api.spec.ts`'s
+  `Tv`), and open `http://127.0.0.1:3100/r#r=<room>&k=<key>` in a narrow window. The page must be on a
+  loopback origin (`127.0.0.1` or `localhost`): Chromium's Local Network Access refuses a socket to
+  127.0.0.1 from any other page.
+- **E2E (`pnpm e2e:web --project=remote`):** the fourth web server is `wrangler dev` on 127.0.0.1:8790
+  (never one left running: stop `pnpm relay:dev` first), rooms of 30 s, its state in
+  `artifacts/relay-e2e-state`. The spec opens 4 rooms of the relay's 10 a minute from an address, so
+  run it at most twice a minute. Screenshots: `artifacts/screenshots/remote-*.png`.
 
 ## The TV's pairing against the API (step 31c3)
 
@@ -1006,7 +1032,9 @@ the helpers it imports, `tools/engines/src/pair-phone.ts` and the harness's conf
 env name set to made-up values, step 65b; the phone and legal specs then expect R2's origin in the
 pages' policy, from `LABLO_E2E_R2_ACCOUNT_ID`), installs
 Chromium and runs `pnpm e2e:web` (the phone page and the TV's pairing), and uploads both
-projects' screenshots (`phone-screenshots`: `phone-*.png`, `pair-api-*.png`). Lint, typecheck and
+projects' screenshots (`phone-screenshots`: `phone-*.png`, `pair-api-*.png`, `remote-*.png`). Since step 77d2 it also
+runs for `apps/relay/` and the remote page's spec, whose fourth web server is the relay under `wrangler dev`
+(`WRANGLER_SEND_METRICS=false`); the build names the relay's dev origin (`LABLO_RELAY_ORIGIN`). Lint, typecheck and
 the unit tests run in `verify`.
 
 ## Gotchas

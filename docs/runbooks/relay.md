@@ -9,6 +9,7 @@ The relay carries sealed frames between a TV and a phone over WebSocket: a Cloud
 | `pnpm relay:dev` | `wrangler dev` on `http://127.0.0.1:8790`, with workerd and the rate limits simulated locally. Its state is kept in `apps/relay/.wrangler/` (gitignored). |
 | `pnpm build:relay` | Bundles the worker the way a deploy would (`wrangler deploy --dry-run --outdir apps/relay/dist`). It needs no account and sends nothing. Step 77a's bundle was 64.75 KiB (17.3 KiB gzipped). |
 | `pnpm test:relay` | The relay under a real `wrangler dev` on free ports, with WebSockets from Node (`apps/relay/test/`), the TV's client against it (`test/relay-client.relay.test.ts`, step 77c1), the bundled companion worker in a Chromium 68 stand-in realm (`test/relay-worker.relay.test.ts`, step 77c2a), and the phone's client beside the TV's (`test/phone-relay.relay.test.ts`, step 77d1). Those run first, since the relay's own file ends by using up the address's 10 opens a minute: they use 2, 1 and 1, the relay's own file 6 before its last test. A new file there counts its opens. Room times are shortened by `--var` (8 s and 3 s). It takes about 65 s. |
+| `pnpm e2e:web` | Its `remote` project (step 77d2) runs this relay under `wrangler dev` on 127.0.0.1:8790, the remote page's dev origin, with rooms of 30 s: stop `pnpm relay:dev` first (the run refuses a port in use). It opens 4 rooms. |
 | `pnpm test` | The room's logic with fakes (`apps/relay/src/*.test.ts`), with the rest of the unit tests. |
 | `pnpm verify:engines` | Starts its own `wrangler dev` of this relay (free ports, rooms of 25 s) for the crypto vectors page's relay run: the TV build's companion worker on a real Chromium 68 (step 77c2b, docs/runbooks/old-engines.md step 9). It opens 4 rooms (2 for the page, 2 for its seed), so it runs beside `pnpm relay:dev`. |
 
@@ -73,4 +74,4 @@ These need Omar's word:
 - `wrangler deploy` from `apps/relay`;
 - a live check of `GET /v1/health` and of one room end to end.
 
-The relay's host then goes into the phone page's `connect-src` on `/r` (step 77d2).
+The relay's https origin then goes into Vercel's `LABLO_RELAY_ORIGIN` (a build value: the remote page `/r` connects to it, and its `connect-src` names it; step 77d2), and a new web deploy follows.

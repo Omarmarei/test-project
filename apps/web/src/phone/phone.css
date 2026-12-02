@@ -325,3 +325,18 @@
   margin: 0.5rem 0 0;
   overflow-wrap: anywhere;
 }
+
+/* The remote page's six digits (step 77d2): two groups of three, left to right in both languages. */
+.phone__sas-row {
+  margin: 0.5rem 0 1rem;
+  text-align: center;
+}
+
+.phone__sas {
+  display: block;
+  font-size: 2.5rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+  unicode-bidi: isolate;
+}

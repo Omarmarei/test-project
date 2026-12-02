@@ -75,9 +75,10 @@ describe('the changes job', () => {
   });
 
   it('runs the relay (and verify) for the relay, the relay for the packages it imports (step 77a), and the engines for its app', () => {
-    // The vectors page's relay run (step 77c2b) runs the relay's app under wrangler dev in the engines job.
-    expect(jobs(['apps/relay/src/room.ts'])).toEqual({ code: true, engines: true, media: false, web: false, relay: true });
-    expect(jobs(['apps/relay/wrangler.json', 'apps/relay/package.json'])).toEqual({ code: true, engines: true, media: false, web: false, relay: true });
+    // The vectors page's relay run (step 77c2b) runs the relay's app under wrangler dev in the engines job, and
+    // e2e:web's remote page (step 77d2) in the web job.
+    expect(jobs(['apps/relay/src/room.ts'])).toEqual({ code: true, engines: true, media: false, web: true, relay: true });
+    expect(jobs(['apps/relay/wrangler.json', 'apps/relay/package.json'])).toEqual({ code: true, engines: true, media: false, web: true, relay: true });
     expect(jobs(['apps/relay/test/relay.relay.test.ts'])).toMatchObject({ engines: false, relay: true });
     expect(jobs(['vitest.relay.config.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true });
     expect(jobs(['packages/protocol/src/relay.ts'])).toMatchObject({ relay: true, web: true });
@@ -93,6 +94,11 @@ describe('the changes job', () => {
     // The phone's client (step 77d1) and its test against the relay.
     expect(jobs(['apps/web/src/remote/phone-relay.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true });
     expect(jobs(['test/phone-relay.relay.test.ts']).relay).toBe(true);
+    // The remote page (step 77d2): its files are the phone's client's folder; its e2e runs in the web job.
+    expect(jobs(['apps/web/src/remote/RemotePage.tsx'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true });
+    expect(jobs(['e2e/remote-page-api.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false });
+    expect(jobs(['e2e/remote-relay.ts']).web).toBe(true);
+    expect(jobs(['e2e/remote-page.spec.ts', 'e2e/remote-page-api.spec.ts.snap']).web).toBe(false);
     expect(jobs(['apps/web/src/phone/api.ts', 'apps/web/src/remoteness.ts', 'apps/web/test/phone-relay.test.ts']).relay).toBe(false);
     expect(jobs(['packages/data/src/relayed.ts', 'packages/data/src/relays/x.ts']).relay).toBe(false);
     expect(jobs(['packages/data/src/pair-service.ts', 'test/relay-bodies.test.ts']).relay).toBe(false);

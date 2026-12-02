@@ -174,6 +174,22 @@ const FETCH_ALLOWED_RULES = {
 };
 
 /**
+ * The one file that may open a `WebSocket` (RELAY step 77d2, ADR-017): `apps/web/src/remote/socket.ts`,
+ * the remote page's socket in the phone's browser, to the relay's origin the build names (the
+ * page's `connect-src` holds the browser to it: `relayCsp` in next.config.ts). Like
+ * FETCH_ALLOWED_RULES, it replaces only the block's two globals rules: fetch, XMLHttpRequest,
+ * EventSource, require and the imports stay refused there.
+ * @type {import('eslint').Linter.RulesRecord}
+ */
+const WEBSOCKET_ALLOWED_RULES = {
+  ...restrictGlobalGroups([
+    { names: [...TIZEN_GLOBALS, ...WEBOS_GLOBALS], message: PLATFORM_MESSAGE },
+    { names: OUTBOUND_GLOBALS.filter((name) => name !== 'WebSocket'), message: OUTBOUND_MESSAGE },
+    { names: ['require', 'module'], message: `No require() in apps/web: use import. ${OUTBOUND_MESSAGE}` },
+  ]),
+};
+
+/**
  * Props whose strings people read: the components' text props (packages/ui/src/components)
  * and the HTML attributes a screen reader or a tooltip shows.
  */
@@ -385,6 +401,11 @@ export default defineConfig(
     // ... except the phone page's requests, the R2 and Upstash adapters and Samsung's DPI client (FETCH_ALLOWED_RULES).
     files: ['apps/web/src/phone/api.ts', 'apps/web/src/server/r2-blob-store.ts', 'apps/web/src/server/upstash-rate-limiter.ts', 'apps/web/src/server/stores/samsung-dpi.ts'],
     rules: FETCH_ALLOWED_RULES,
+  },
+  {
+    // ... and the remote page's socket, the one WebSocket (WEBSOCKET_ALLOWED_RULES).
+    files: ['apps/web/src/remote/socket.ts'],
+    rules: WEBSOCKET_ALLOWED_RULES,
   },
   {
     // The relay: no outbound requests and no logs (RELAY_RULES). Its tests in src/ too: they use fakes.

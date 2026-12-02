@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { E2E_DATABASE, E2E_PAYMENTWALL_ENV, E2E_SAMSUNG_ENV, E2E_SAMSUNG_PORT, serverUrl, withDatabase } from './apps/web/test/web-db';
+import { REMOTE_RELAY_ORIGIN, REMOTE_RELAY_PORT, REMOTE_RELAY_STATE, REMOTE_RELAY_TTL_MS } from './e2e/remote-relay';
 
 /**
  * `pnpm e2e:web` (docs/runbooks/web.md), against `next start` (needs `pnpm build:web`) and a fresh
@@ -9,7 +10,11 @@ import { E2E_DATABASE, E2E_PAYMENTWALL_ENV, E2E_SAMSUNG_ENV, E2E_SAMSUNG_PORT, s
  *   phone-sized Chromium; the specs (apps/web/e2e) play the TV themselves, over the API;
  * - `tv` (step 31c3): the TV's pairing screen in its dev app (the second web server) against the
  *   real API, through a test front (e2e/api-front.ts), with the mock provider and a scripted phone
- *   (e2e/pairing-api.spec.ts); the backup's wipe and restore (e2e/backup-api.spec.ts, step 32d1).
+ *   (e2e/pairing-api.spec.ts); the backup's wipe and restore (e2e/backup-api.spec.ts, step 32d1);
+ * - `remote` (step 77d2): the remote page `/r` in a phone-sized Chromium against the relay under
+ *   `wrangler dev` (the fourth web server, e2e/remote-relay.ts), the TV played from Node by data's
+ *   `RelayService` (e2e/remote-page-api.spec.ts). The page is on a loopback origin, so Chromium's
+ *   Local Network Access lets its socket reach 127.0.0.1.
  */
 const PORT = Number(process.env.LABLO_WEB_E2E_PORT ?? 3101);
 /** The TV's dev app; `pnpm e2e` uses 5391. */
@@ -38,6 +43,7 @@ export default defineConfig({
       // The TV canvas is 1920x1080, as in `pnpm e2e`.
       use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, baseURL: `http://localhost:${TV_PORT}` },
     },
+    { name: 'remote', testDir: 'e2e', testMatch: /remote-page-api\.spec\.ts$/, use: { ...devices['Pixel 7'], baseURL: `http://127.0.0.1:${PORT}` } },
   ],
   webServer: [
     {
@@ -64,6 +70,15 @@ export default defineConfig({
       url: `http://localhost:${TV_PORT}`,
       reuseExistingServer: false,
       timeout: 60_000,
+    },
+    {
+      // The relay for the remote page (step 77d2): the build's default origin, never one left running (a `pnpm
+      // relay:dev` on the port stops the run), rooms of 30 s.
+      command: `pnpm --filter @lablo/relay exec wrangler dev --ip 127.0.0.1 --port ${REMOTE_RELAY_PORT} --persist-to ${REMOTE_RELAY_STATE} --var LABLO_RELAY_TTL_MS:${REMOTE_RELAY_TTL_MS}`,
+      url: `${REMOTE_RELAY_ORIGIN}/v1/health`,
+      reuseExistingServer: false,
+      timeout: 90_000,
+      env: { WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' },
     },
   ],
 });
