@@ -548,6 +548,16 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
   it. With no field focused on the TV, the box is disabled and says "Select a text box on your TV".
   Screenshots: `remote-type-*.png` (the page alone) and `phone-remote-<en|ar>-typed(-tv).png` (the
   phone beside the TV app).
+- **The search (step 78d; ADR-017 "A phone's search"):** the connected card has two tabs, "Remote"
+  (the box and the pad) and "Search". The search's field asks the TV's own search as it is typed (one
+  page request at a time, the newest next) and lists its hits, 50 at a time with "Show more", each
+  with its kind and group; the line under the field says how many ("The best 200 of 1234" past the
+  TV's limit). A tap opens the hit on the TV as OK on the TV's search would: a channel plays, a movie's
+  or a series' details open. The TV refuses while a key would be refused (the gate, an alert, the app
+  hidden): "Your TV can't do this right now"; under the licence's lock: "Lablo is locked on your TV";
+  a hit gone since: "This isn't on your TV any more". Screenshots: `remote-search-*.png` (the page
+  alone) and `phone-remote-<en|ar>-search(-played-tv).png` (the phone with the TV app's results, and
+  the TV playing the tapped channel).
 - **The heartbeat (step 78b2):** the page's socket sends the relay's text `ping` as it opens and 30 s
   after each pong; a pong missing 10 s later drops the socket and the page reconnects, keeping the
   session. `e2e/remote-page-api.spec.ts` allows those pings, and only those, as the page's text frames.
@@ -602,6 +612,10 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
       "Channels, movies and series". Type `test` there: the TV's field fills and the results come.
       OK on the pad opens the TV's keyboard; typing on the phone again closes it. Enter on the
       phone: the TV's focus moves to the results and the box waits again.
+  11. The search (step 78d), with a phone connected: on the page, tap "Search" and type `test`. The
+      line says how many and the TV's hits come, each with its kind and group, while the TV's own
+      screen stays as it was. Tap a channel: it plays on the TV. Tap "Remote", then Back on the pad
+      returns the TV to where it was. Tap a movie on the "Search" tab: its details open on the TV.
 
 ## The TV's pairing against the API (step 31c3)
 
