@@ -167,7 +167,7 @@ export function createPhoneLineup(options: PhoneLineupOptions): PhoneLineup {
       const cats = infos[r]!;
       for (let c = 0; c < cats.length; c += 1) {
         const info = cats[c]!;
-        if (info.name !== name || info.count <= 0 || (info.locked === true && !locks.unlocked)) continue;
+        if (info.name !== name || (info.locked === true && !locks.unlocked)) continue;
         const part = parts.get(categoryKey(src, info.catIdx))!;
         for (let chunk = 0; chunk < info.chunks.length; chunk += 1) {
           for (let slot = 0; slot < info.chunks[chunk]!; slot += 1) {
@@ -197,7 +197,7 @@ export function createPhoneLineup(options: PhoneLineupOptions): PhoneLineup {
   };
 
   /** A favourites list's channels, read by key a page at a time (`null`: no such list). */
-  const listOf = (id: string, doc: unknown, records: readonly StoredSource[], listId: string, marks: Marks): Held | null => {
+  const listOf = (id: string, doc: unknown, records: readonly StoredSource[], listId: string, edits: Record<string, ChannelEdit>): Held | null => {
     const lists = favouriteListsOf(doc);
     let keys: ContentKey[] | null = null;
     for (let i = 0; i < lists.length; i += 1) if (lists[i]!.id === listId) keys = lists[i]!.keys;
@@ -216,7 +216,7 @@ export function createPhoneLineup(options: PhoneLineupOptions): PhoneLineup {
       for (let i = 0; i < found.length; i += 1) byKey[found[i]!.key] = found[i]!;
       for (let i = 0; i < batch.length; i += 1) {
         const item = byKey[batch[i]!];
-        if (item !== undefined) rows.push(itemRow(item, start + i + 1, { edits: marks.edits, favs: null }));
+        if (item !== undefined) rows.push(itemRow(item, start + i + 1, { edits, favs: null }));
       }
       return true;
     };
@@ -234,7 +234,7 @@ export function createPhoneLineup(options: PhoneLineupOptions): PhoneLineup {
     const edits = Object.create(null) as Record<string, ChannelEdit>;
     const changed = channelEditsOf(doc);
     for (let i = 0; i < changed.length; i += 1) edits[changed[i]!.key] = changed[i]!;
-    if (of.t === 'list') return listOf(id, doc, records, of.id, { edits, favs: null });
+    if (of.t === 'list') return listOf(id, doc, records, of.id, edits);
     let stored = false;
     for (let i = 0; i < records.length; i += 1) if (records[i]!.id === of.src) stored = true;
     if (!stored) return null;

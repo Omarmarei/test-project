@@ -82,8 +82,9 @@ function setup(options: { docs?: number } = {}) {
     /** Keys that read `null` now (gone since). */
     gone: new Set<string>(),
     failRead: false,
-    /** The next `categories` answers wait for the test. */
+    /** The next `categories` (and `items`) answers wait for the test. */
     holdCategories: null as Held<void> | null,
+    holdItems: null as Held<void> | null,
     /** `located`'s answer: found (the default), not found, or a failure. */
     locate: 'found' as 'found' | 'none' | 'fail',
   };
@@ -95,6 +96,7 @@ function setup(options: { docs?: number } = {}) {
     favouriteLists: [
       { id: 'fav', name: null, keys: [NUMBERED, keyOf('s2', 0, 0, 0), 'x:s9:live:gone', LOCKED] },
       { id: 'sport', name: 'Sport', keys: [] as string[] },
+      { id: 'more', name: 'More', keys: [HIDDEN] },
     ],
     hiddenGroups: [{ src: 's1', name: 'Movies Live' }],
     groupOrder: [{ src: 's1', name: 'Movies Live' }],
@@ -104,7 +106,7 @@ function setup(options: { docs?: number } = {}) {
   const itemAt = (src: string, catIdx: number, chunk: number, slot: number): CatalogItem => {
     const key = keyOf(src, catIdx, chunk, slot);
     const name = key === RENAMED ? 'My News' : `Ch ${src} ${catIdx}.${chunk}.${slot}`;
-    const chno = key === NUMBERED ? 101 : null;
+    const chno = key === NUMBERED ? 101 : key === keyOf('s1', 5, 0, 0) ? 0 : key === keyOf('s1', 5, 0, 1) ? 2.5 : null;
     return { key, src, kind: 'live', name, group: cats[src]!.find((c) => c.catIdx === catIdx)!.name, chno } as CatalogItem;
   };
   /** Served while the session is locked: nothing of a locked category or channel. */
@@ -141,9 +143,10 @@ function setup(options: { docs?: number } = {}) {
         });
       },
       sourceStatus: () => Promise.resolve(Object.keys(gens).map((src) => ({ src, gen: gens[src]! }))),
-      items: (refs) => {
+      items: async (refs) => {
         calls.refs.push(refs);
-        if (state.failRead) return Promise.reject(new Error('no chunk'));
+        if (state.holdItems !== null) await state.holdItems.promise;
+        if (state.failRead) throw new Error('no chunk');
         return Promise.resolve(
           refs.map((r) => {
             const key = keyOf(r.src, r.catIdx, r.chunk, r.slot);
@@ -213,11 +216,12 @@ describe('a phone lineup page (step 78e1)', () => {
     expect(await t.page({ t: 'lists' })).toEqual({
       k: 'lineup',
       re: 4,
-      total: 2,
+      total: 3,
       from: 0,
       rows: [
         { t: 'list', id: 'fav', name: null, count: 4 },
         { t: 'list', id: 'sport', name: 'Sport', count: 0 },
+        { t: 'list', id: 'more', name: 'More', count: 1 },
       ],
     });
   });
@@ -260,8 +264,8 @@ describe('a phone lineup page (step 78e1)', () => {
       { t: 'item', key: RENAMED, kind: 'live', name: 'My News', num: 1, edited: true },
       // The user's number, and in a favourites list.
       { t: 'item', key: NUMBERED, kind: 'live', name: 'Ch s1 0.0.1', num: 101, fav: true, edited: true },
-      // Hidden: still listed, its place kept (chunk 1 starts after chunk 0's two).
-      { t: 'item', key: HIDDEN, kind: 'live', name: 'Ch s1 0.1.0', num: 3, hidden: true },
+      // Hidden: still listed, its place kept (chunk 1 starts after chunk 0's two); in the second list.
+      { t: 'item', key: HIDDEN, kind: 'live', name: 'Ch s1 0.1.0', num: 3, hidden: true, fav: true },
       // catIdx 3 starts after catIdx 0, 1 and 2's seven places (the empty catIdx 4 has none); locked by the user, in a list.
       { t: 'item', key: LOCKED, kind: 'live', name: 'Ch s1 3.0.0', num: 8, locked: true, fav: true },
     ]);
@@ -320,6 +324,21 @@ describe('a phone lineup page (step 78e1)', () => {
     expect(keysOf(await t.page({ t: 'list', id: 'fav' }))).toEqual([NUMBERED, keyOf('s2', 0, 0, 0)]);
   });
 
+  it("sends no number the wire can't carry: a provider's 0 or a fraction", async () => {
+    const t = setup();
+    const answer = await t.page({ t: 'group', src: 's1', name: 'Movies Live' });
+    expect(rowsOf(answer)).toEqual([
+      { t: 'item', key: keyOf('s1', 5, 0, 0), kind: 'live', name: 'Ch s1 5.0.0' },
+      { t: 'item', key: keyOf('s1', 5, 0, 1), kind: 'live', name: 'Ch s1 5.0.1' },
+    ]);
+  });
+
+  it("cuts a source's name to the wire's 256 characters", async () => {
+    const t = setup();
+    t.doc.sources[0]!.name = 'n'.repeat(300);
+    expect(rowsOf(await t.page({ t: 'sources' }))[0]).toEqual({ t: 'source', src: 's1', name: 'n'.repeat(256) });
+  });
+
   it('answers an empty list with no rows', async () => {
     const t = setup();
     expect(await t.page({ t: 'list', id: 'sport' })).toEqual({ k: 'lineup', re: 4, total: 0, from: 0, rows: [] });
@@ -351,6 +370,8 @@ describe('a phone lineup page, paged (step 78e1)', () => {
     const second = await t.page(docs, 100, 5);
     expect(second).toMatchObject({ re: 5, total: 250, from: 100 });
     expect(rowsOf(second)[0]!.key).toBe(keyOf('s2', 0, 1, 0));
+    // Docs starts after s1's ten places: its 101st channel is 111.
+    expect(rowsOf(second)[0]!.num).toBe(111);
     const third = await t.page(docs, 200, 6);
     expect(rowsOf(third).map((row) => row.key)).toEqual(Array.from({ length: 50 }, (_, i) => keyOf('s2', 0, 2, i)));
     // Past the end: no rows, nothing read.
@@ -388,10 +409,26 @@ describe('a phone lineup page, paged (step 78e1)', () => {
     expect(rowsOf(await t.page({ t: 'groups', src: 's1' }, 1, 8))).toHaveLength(2);
   });
 
+  it('tells each scope from another at a later `from`: a source, a group and a list by their names', async () => {
+    const t = setup();
+    await t.page({ t: 'groups', src: 's1' });
+    // s2 has one group: nothing from 1.
+    expect(rowsOf(await t.page({ t: 'groups', src: 's2' }, 1, 5))).toEqual([]);
+    await t.page(NEWS);
+    expect(keysOf(await t.page({ t: 'group', src: 's1', name: 'Sports' }, 1, 6))).toEqual([keyOf('s1', 1, 0, 1)]);
+    await t.page({ t: 'list', id: 'fav' });
+    expect(keysOf(await t.page({ t: 'list', id: 'more' }, 0, 7))).toEqual([HIDDEN]);
+    await t.page({ t: 'list', id: 'fav' });
+    expect(await t.page({ t: 'list', id: 'sport' }, 1, 8)).toEqual({ k: 'lineup', re: 8, total: 0, from: 1, rows: [] });
+  });
+
   it("pages the sources, the lists and a source's groups from the rows read", async () => {
     const t = setup();
     expect(await t.page({ t: 'sources' }, 1)).toEqual({ k: 'lineup', re: 4, total: 2, from: 1, rows: [{ t: 'source', src: 's2', name: 'Two TV' }] });
-    expect(rowsOf(await t.page({ t: 'lists' }, 1))).toEqual([{ t: 'list', id: 'sport', name: 'Sport', count: 0 }]);
+    expect(rowsOf(await t.page({ t: 'lists' }, 1))).toEqual([
+      { t: 'list', id: 'sport', name: 'Sport', count: 0 },
+      { t: 'list', id: 'more', name: 'More', count: 1 },
+    ]);
     expect(rowsOf(await t.page({ t: 'groups', src: 's1' }, 2))).toEqual([{ t: 'group', src: 's1', name: 'Sports', count: 2, locked: true }]);
   });
 
@@ -434,6 +471,28 @@ describe('a phone lineup page, refused (step 78e1)', () => {
     t.state.licence = true;
     expect(rowsOf(await t.page({ t: 'sources' }))).toHaveLength(2);
     expect(rowsOf(await t.page(NEWS))).toHaveLength(4);
+  });
+
+  it("drops a page whose items answer after a stop", async () => {
+    const t = setup();
+    const wait = held<void>();
+    t.state.holdItems = wait;
+    const answer = t.page(NEWS);
+    await flush();
+    t.lineup.stop();
+    t.state.holdItems = null;
+    wait.resolve();
+    expect(await answer).toEqual({ k: 'ack', re: 4, why: 'refused' });
+  });
+
+  it('drops the held scope when another fails to read: a channel of the one before is missing', async () => {
+    const t = setup();
+    await t.page(NEWS);
+    t.state.failRead = true;
+    expect(await t.page({ t: 'groups', src: 's1' }, 0, 5)).toEqual({ k: 'ack', re: 5, why: 'refused' });
+    t.state.failRead = false;
+    expect(await t.lineup.play(RENAMED)).toBe('missing');
+    expect(t.calls.located).toEqual([]);
   });
 
   it('drops a read that answers after a stop: refused, and nothing held for the next phone', async () => {

@@ -194,7 +194,7 @@ function setup(options: Partial<CompanionOptions> = {}) {
   let lang = 'en';
   const timers = new FakeTimers();
   /** Main's side of a phone's keys: the gate, an alert, the TV's keyboard (step 78b1). */
-  const gate = { on: false };
+  const gate = { on: false, throws: false };
   /** The TV's keyboard: open or not, and how often it was closed. */
   const keyboard = { isOpen: false, dismissed: 0 };
   /** Main's search for a phone's (step 78d): one channel found per query, its item read; `opened` what OK opened. */
@@ -218,7 +218,10 @@ function setup(options: Partial<CompanionOptions> = {}) {
     lang: () => lang,
     timers,
     keys: {
-      gated: () => gate.on,
+      gated: () => {
+        if (gate.throws) throw new Error('no gate');
+        return gate.on;
+      },
       alert: () => null,
       typing: () => false,
       keyboard: () => ({
@@ -557,6 +560,18 @@ describe('a phone taken', () => {
     t.last().emit('request', { session: 1, body: { k: 'play', n: 10, key: 'x:s1:live:3' } });
     await flush();
     expect(t.last().answers[5]).toEqual({ k: 'ack', re: 10, why: 'missing' });
+  });
+
+  it('refuses a lineup page and a pick that throw before reading, so the phone never waits (step 78e1)', async () => {
+    const t = await withPhone();
+    t.gate.throws = true;
+    t.last().emit('request', { session: 1, body: { k: 'lineup', n: 5, of: { t: 'sources' }, from: 0 } });
+    t.last().emit('request', { session: 1, body: { k: 'play', n: 6, key: 'x:s1:live:2' } });
+    await flush();
+    expect(t.last().answers.sort((a, b) => a.re - b.re)).toEqual([
+      { k: 'ack', re: 5, why: 'refused' },
+      { k: 'ack', re: 6, why: 'refused' },
+    ]);
   });
 
   it("refuses the lineup under the gate, as a key, and when its read throws; reads it under the licence's lock, but a pick there is locked (step 78e1)", async () => {
