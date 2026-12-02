@@ -2,9 +2,11 @@
  * The relay's Cloudflare Worker (ADR-017, RELAY step 77a): workerd's objects wired into `http.ts`
  * (the front) and `room.ts` (each room's logic). The `Room` class is a plain class, not
  * `cloudflare:workers`' DurableObject, so the unit tests can import this file in Node; it uses the
- * WebSocket hibernation API (`ctx.acceptWebSocket` with the seat as the socket's tag).
+ * WebSocket hibernation API (`ctx.acceptWebSocket` with the seat as the socket's tag), and the
+ * runtime answers the heartbeat's ping itself (step 77e).
  */
 import { handle } from './http';
+import { RELAY_PING, RELAY_PONG } from '@lablo/protocol/relay';
 import type { SocketPair } from './room';
 import { RoomCore, roomFetch, roomTimes } from './room';
 
@@ -36,6 +38,9 @@ export class Room implements DurableObject {
 
   constructor(ctx: DurableObjectState, env: Env) {
     this.core = new RoomCore(ctx, () => Date.now(), roomTimes(env));
+    // Each start (a wake from hibernation is one): the runtime answers the ping without waking the
+    // room or reaching `webSocketMessage`, so it never counts against the socket's buckets.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(RELAY_PING, RELAY_PONG));
   }
 
   fetch(request: Request): Promise<Response> {

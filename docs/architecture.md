@@ -3403,6 +3403,13 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
 - **Tests:** `apps/web/test/remote-origin.test.ts`, `remote-state.test.ts`, `remote-seats.test.ts`, `remote-controller.test.ts` (the client over a fake relay, the TV played by hand); `test/lint-web-outbound.test.ts`'s socket cases; `e2e/remote-page-api.spec.ts` in e2e:web's `remote` project, against `wrangler dev` (the fourth web server, rooms of 30 s) with data's `RelayService` as the TV, in en and ar.
 - **Sizes:** no TV bundle changed.
 
+**Built in step 77e: abuse and load** (RELAY 77e's "Refined in leg 253"; ADR-017's "The heartbeat" and "Abuse and load"; runbook relay.md "Abuse and load"):
+- **IPv6 by its /64:** `apps/relay/src/address.ts` (`rateKey`) gives the per-address limits their key: IPv4 as it came, IPv6 by its /64, IPv4-mapped IPv6 as IPv4, no header `unknown`. `http.ts` uses it for opens and joins.
+- **The heartbeat:** `RELAY_PING` and `RELAY_PONG` in `@lablo/protocol/relay`. `worker.ts`'s `Room` sets `ctx.setWebSocketAutoResponse` at each start, so Cloudflare's runtime answers a ping without waking the room. The clients send it from step 78b.
+- **The load run:** `pnpm load:relay` (`vitest.relay-load.config.ts`, `apps/relay/test/relay.load.test.ts`, `load-ledger.ts`, `global-setup.load.ts`). It runs against a `wrangler dev` of its own; `apps/relay/test/relay-server.ts` now starts test:relay's server too. Each client sends an address of its own in `cf-connecting-ip`, which local workerd keys the limits on. CI's `relay` job runs it after `pnpm test:relay`.
+- **Tests:** `address.test.ts`, `worker.test.ts`, `http.test.ts`'s IPv6 cases, `load-ledger.test.ts`; test:relay's heartbeat test (its own address); the load run's three tests; `ci-changes`'s cases.
+- **Sizes:** no TV bundle changed.
+
 ## 4. Build tooling and test strategy
 
 **Build pipeline** (`tools/build/build-tv.ts`):

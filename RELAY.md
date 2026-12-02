@@ -324,6 +324,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
   - **Claude:** the first production migration and deploy, each with Omar's one-word OK; then verifies the live endpoints.
   - **Added by phase 2 (2026-11-28):**
     - **More accounts for Omar:** Cloudflare Workers for the relay (step 77) and an email provider for the opt-in (step 83).
+      - **The relay's account (step 77e):** the Workers Paid plan (US$5 a month; Free's 100,000 Durable Object requests a day are one abusive socket's), billing notifications, "Pseudo IPv4" off on the relay's zone, and the relay's cost guard as Omar decides it (77e's options). Runbook relay.md "Abuse and load".
     - **More keys:** the licence-signing key (step 71), backed up in two places like the config keys; its public key goes into the signed config. Since step 71b1: `pnpm sign-config keygen --out <file outside the repo>` makes it, Omar puts the file's line into Vercel as `LABLO_LICENCE_KEY`, and the printed public key goes into `config/config.json`'s `licence.tokenKeys` (runbook web.md "The licence routes"). Without it on Vercel the licence routes answer 503.
     - **More env vars:** the Samsung DPI key and the Paymentwall keys (steps 75–76), which Omar puts in Vercel himself. **Named since step 71c1:** `SAMSUNG_DPI_KEY` (the DPI portal's security key), `SAMSUNG_APP_ID` (the app's id there), `SAMSUNG_DPI_ZONE` (`PRD`; `DEV` is Samsung's staging host, refused on Vercel's production): all three or none; without them a Samsung purchase answers 503 and the rest goes on. The products are registered in the DPI portal as `LABLO_PASS_1Y` (Consumable) and `LABLO_LIFETIME` (Non-consumable) (runbook web.md "Deploying" item 7, "The licence routes"). **Named since step 71c2:** `PAYMENTWALL_PROJECT_KEY` (the project key, the widget's `key` from step 75a) and `PAYMENTWALL_SECRET_KEY` (signs the pingback): both or none; without them the pingback answers 503 (Paymentwall resends) and the rest goes on. In the project's settings: the pingback URL `https://<domain>/v1/licence/paymentwall`, signature version 3, the product ids `LABLO_PASS_1Y` and `LABLO_LIFETIME`, then one Test Pingback Tool send with a made-up `uid` (answers `OK`, writes nothing) (runbook web.md "Deploying" item 8).
     - **Code:** the R2 and Upstash adapters are built before this step, in step 65.
@@ -2659,6 +2660,36 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - **Done when:** standard done.
   - [ ] 77e. **Abuse and load.** Many rooms, the limits, a room nobody joins, and a runbook. Cloudflare's account is step 34's.
     - **Done when:** standard done.
+    - **Refined in leg 253 (2026-12-02)** (read: `apps/relay/src/*`, `apps/relay/test/*`, `vitest.relay.config.ts`, `tools/engines/src/relay-server.ts`, runbook relay.md, ADR-017; two research agents on Cloudflare's docs, their quotes in the runbook's "Abuse and load"; three probes on local workerd):
+      - **Local workerd keys the limits on the client's own `cf-connecting-ip`.** Probe: 12 opens from one address gave 10 × 201 then 429, and another address 201; 30 at once gave exactly 10; 62 joins gave 60, then 4429. Node 22's WebSocket sends the header (`{headers}`). On Cloudflare the edge sets it. So a local run plays many addresses, and test:relay's 10 opens from 127.0.0.1 (all used) stay free: a new test there opens from an address of its own (TEST-NET-1).
+      - **`pnpm load:relay`** (`vitest.relay-load.config.ts`, `apps/relay/test/relay.load.test.ts`) runs against its own `wrangler dev`: 12 h rooms, idle cut to 5 s. `apps/relay/test/relay-server.ts` now starts both runs' servers. CI's `relay` job runs it after test:relay. Three tests:
+        1. **Load:** 100 rooms of 10 households (TEST-NET-2), each a TV and a phone, for 10 s. The phone sends 10 keys a second and the TV acks each; the TV sends a lineup page (4 × 16 KiB) every 2 s; both send a ping every 2 s. Meanwhile 7 flooders (TEST-NET-3) each break one socket limit. A ledger (`load-ledger.ts`, with unit tests) checks that every frame arrives once, in order, byte for byte, in its own room; every ping gets its pong. The test prints the latencies.
+        2. **The limits under concurrent requests:** 30 opens at once give 10 rooms; of 75 joins at once, 60 reach the room and 15 get 4429; IPv6 addresses count by their /64.
+        3. **The idle end:** every room ends after the idle time, the 100 everybody left and 20 nobody joined.
+      - **IPv6 counts by its /64** (`apps/relay/src/address.ts`, `rateKey`). A device sets the last 64 bits of its address at will, so counting whole IPv6 addresses gave each client as many limits as it liked. IPv4 counts as it came, IPv4-mapped IPv6 as its IPv4 address, and no header as `unknown`. Cloudflare's own tools stop at /64 too: IP Lists, and its legacy rate limiting ("an individual IPv4 address or IPv6 /64").
+      - **The heartbeat:** `RELAY_PING` 'ping' and `RELAY_PONG` 'pong', in `@lablo/protocol/relay`.
+        - The Room sets `ctx.setWebSocketAutoResponse` each time it starts. The runtime answers the ping without waking the room, billing its time or touching its buckets (Cloudflare: "will not incur additional wall-clock time, and so they will not be charged").
+        - Why: Cloudflare "will close a WebSocket connection when no data is transmitted in either direction for a period of time" (no number given) and asks for a client heartbeat, and a browser can't send protocol pings. So the answer to 77c's "No keep-alive" question is a relay-level text ping. It isn't sealed because it carries nothing.
+        - **The clients send it from 78b.**
+      - **Found: a socket that has pinged closes at once.**
+        - Local workerd's ~10 s close, after a replacement or at the room's end, goes away for a socket that has sent a ping: 8 ms against 10,046 ms for a replacement (probe). test:relay pins it for a replacement and for the room's end.
+        - Cloudflare's tracker reports the same in production: workerd#7566, the connection's end ~10 s late; its workaround is a text frame after opening.
+        - **For 78b:** both clients ping once right after joining, then every 30 s. Re-probe Chromium 68's 1006 at the room's end (77c2b) with that ping: it may give back the 4000.
+      - **The numbers here** (this PC, workerd on loopback): 100 rooms seated in 1.4 s; 21,058 frames in 10 s; one way p50 9 ms, p99 206 ms; a key's round trip p50 19 ms, p99 323 ms. The test's bound is a round-trip p99 under 2,500 ms (five runs here: 265 to 756 ms; CI's runners are slower). Cloudflare's own numbers wait for step 34.
+      - **Not built (decided):**
+        - No "block a room": the relay logs no room id, so nobody could name one, and a room's harm is bounded by its buckets and its 12 h.
+        - Blocking an address is Cloudflare's WAF: a custom rule with an IP list (5 rules on Free), whose blocked requests never reach the Worker. It's in the runbook for step 34.
+        - No cap on live rooms per address yet: that is Omar's decision below.
+      - **What the research adds to step 34:**
+        - the Workers **Paid plan**: Free allows 100,000 Durable Object requests a day, and one socket at the 20-a-second rate uses about 86,400;
+        - "Pseudo IPv4" left off on the relay's zone, or IPv6 clients would be keyed by a hash of their whole address;
+        - billing notifications;
+        - deploys with Cloudflare's default deferred code update (an `immediate` update drops every live socket; the clients reconnect anyway).
+      - **The cost of abuse** (Cloudflare's prices; our reading of its pricing page): an awake room costs about $0.0056 an hour (128 MB of duration at $12.50 per million GB-s). One address may open 600 rooms an hour and keep each awake with a frame every few seconds, so its cost climbs to about $40 an hour after 12 h, roughly $700 the first day.
+        - **Omar's decision, before step 34's deploy (not blocking):**
+          1. a strict cap on live rooms per address, kept by a Durable Object per address (about one more request per open; a carrier NAT sharing one address could meet the cap);
+          2. billing notifications and blocking by hand in the WAF only;
+          3. shorter rooms (12 h → 3 h), which cut the worst case by 4.
 - [ ] 78. **Phone companion (#1).** 10 legs.
   - **Refine first against:**
     - 77;
@@ -2677,6 +2708,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - Arrows, OK, Back, Home, channel up and down, numbers, colour keys, play and pause, sent as Intents.
     - A latency harness on the desktop.
     - **Done when:** standard done.
+    - **From 77e:** both clients (the TV's `RelayService` and the phone's `startRemote`) send the heartbeat, `RELAY_PING`: once right after joining, then every 30 s while connected. A pong missing after 10 s means a dead link: drop the socket and reconnect as for a drop. The ping right after joining also makes the relay's closes prompt (77e's finding), so re-probe Chromium 68's 1006 at the room's end (77c2b's `lost` rule) and simplify the rule if the 4000 comes through.
   - [ ] 78c. **The keyboard.** Text from the phone goes into the TV's focused field; the TV's own keyboard closes while the phone types.
     - **Done when:** standard done.
     - **From 77b2:** `text {n, text, done}` carries the whole text; the TV's `field {input, value, max}` tells the phone a field is focused. Pin `RELAY_FIELD_INPUTS` (minus `none`) against ui's `TextFieldKind` in a test that can type-check ui (a root test can't: ui's `TextField.tsx`).

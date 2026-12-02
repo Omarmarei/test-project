@@ -109,6 +109,14 @@ describe('opening a room', () => {
     expect(h.openLimit.keys).toEqual(['unknown']);
   });
 
+  it('counts an IPv6 address by its /64, and an IPv4-mapped one as its IPv4 address (step 77e)', async () => {
+    const h = harness();
+    for (const address of ['2001:db8:77:1::1', '2001:db8:77:1:abcd::2', '2001:db8:77:2::1', '::ffff:203.0.113.9']) {
+      await handle(new Request(`${BASE}/v1/rooms`, { method: 'POST', headers: { 'cf-connecting-ip': address } }), h.deps);
+    }
+    expect(h.openLimit.keys).toEqual(['2001:db8:77:1::/64', '2001:db8:77:1::/64', '2001:db8:77:2::/64', '203.0.113.9']);
+  });
+
   it("answers 500 when the room won't open (an id that exists already)", async () => {
     const h = harness(() => new Response(null, { status: 409 }));
     expect((await handle(new Request(`${BASE}/v1/rooms`, { method: 'POST' }), h.deps)).status).toBe(500);
@@ -130,6 +138,14 @@ describe('joining a room', () => {
     expect(h.sent).toEqual([{ room: ROOM, method: 'GET', url: `${BASE}/v1/rooms/${ROOM}/tv?key=${KEY}` }]);
     expect(h.joinLimit.keys).toEqual(['203.0.113.9']);
     expect(h.refused).toEqual([]);
+  });
+
+  it('counts a join from an IPv6 address by its /64 (step 77e)', async () => {
+    const h = harness(() => new Response(null, { status: 200 }));
+    await handle(upgrade(`/v1/rooms/${ROOM}/phone?key=${KEY}`, { 'cf-connecting-ip': '2001:DB8:77:1:5:6:7:8' }), h.deps);
+    await handle(upgrade(`/v1/rooms/${ROOM}/phone?key=${KEY}`, { 'cf-connecting-ip': 'nonsense' }), h.deps);
+    await handle(new Request(`${BASE}/v1/rooms/${ROOM}/phone?key=${KEY}`, { headers: { Upgrade: 'websocket' } }), h.deps);
+    expect(h.joinLimit.keys).toEqual(['2001:db8:77:1::/64', 'nonsense', 'unknown']);
   });
 
   it('answers 426 to a join that is not a WebSocket upgrade', async () => {

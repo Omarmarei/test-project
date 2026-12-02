@@ -9,11 +9,12 @@
  * Local workerd finishes closing a socket that the room closed outside that socket's own event (a
  * replacement, the room's end) only when the room next hibernates, after about 10 s of quiet:
  * Node's client gets the close frame at once (CLOSING) but its close event that much later. So
- * those tests wait for CLOSING (ADR-017's consequences).
+ * those tests wait for CLOSING (ADR-017's consequences). A socket that has sent the heartbeat's
+ * ping gets its close event at once (step 77e's test, which opens from an address of its own).
  */
 import { randomBytes } from 'node:crypto';
 import type { RelaySeat } from '@lablo/protocol/relay';
-import { RELAY_CLOSE, relayNoticeSchema, relayOpenResponseSchema } from '@lablo/protocol/relay';
+import { RELAY_CLOSE, RELAY_PING, RELAY_PONG, relayNoticeSchema, relayOpenResponseSchema } from '@lablo/protocol/relay';
 import { describe, expect, inject, it } from 'vitest';
 import { TEST_IDLE_MS, TEST_TTL_MS } from './global-setup.relay';
 
@@ -39,8 +40,9 @@ async function until(what: string, check: () => boolean, timeoutMs = 5000): Prom
   }
 }
 
-async function openRoom(): Promise<{ room: string; exp: number }> {
-  const response = await fetch(`${base}/v1/rooms`, { method: 'POST' });
+/** Opens a room; from this machine's own address (its 10 opens a minute) unless `address` is given. */
+async function openRoom(address?: string): Promise<{ room: string; exp: number }> {
+  const response = await fetch(`${base}/v1/rooms`, { method: 'POST', headers: address === undefined ? {} : { 'cf-connecting-ip': address } });
   expect(response.status).toBe(201);
   return relayOpenResponseSchema.parse(await response.json());
 }
@@ -49,13 +51,16 @@ class Client {
   readonly ws: WebSocket;
   readonly notices: unknown[] = [];
   readonly frames: Uint8Array[] = [];
+  pongs = 0;
   closed: { code: number; reason: string } | null = null;
 
-  constructor(path: string) {
-    this.ws = new WebSocket(`${base.replace(/^http/, 'ws')}${path}`);
+  /** `address` plays another client's `cf-connecting-ip` (local workerd keys the limits on it). */
+  constructor(path: string, address?: string) {
+    this.ws = new WebSocket(`${base.replace(/^http/, 'ws')}${path}`, { headers: address === undefined ? {} : { 'cf-connecting-ip': address } });
     this.ws.binaryType = 'arraybuffer';
     this.ws.onmessage = (event: MessageEvent) => {
-      if (typeof event.data === 'string') this.notices.push(JSON.parse(event.data) as unknown);
+      if (event.data === RELAY_PONG) this.pongs++;
+      else if (typeof event.data === 'string') this.notices.push(JSON.parse(event.data) as unknown);
       else this.frames.push(new Uint8Array(event.data as ArrayBuffer));
     };
     this.ws.onclose = (event: { code: number; reason: string }) => {
@@ -86,8 +91,8 @@ class Client {
   }
 }
 
-function join(room: string, seat: RelaySeat, key: string): Client {
-  return new Client(`/v1/rooms/${room}/${seat}?key=${key}`);
+function join(room: string, seat: RelaySeat, key: string, address?: string): Client {
+  return new Client(`/v1/rooms/${room}/${seat}?key=${key}`, address);
 }
 
 describe('the relay under wrangler dev', () => {
@@ -186,6 +191,44 @@ describe('the relay under wrangler dev', () => {
     await phone.leave();
     await again.leave();
   });
+
+  // Step 77e: its room and sockets come from an address of their own (TEST-NET-1), so it takes none
+  // of this machine's 10 opens a minute.
+  it('answers the heartbeat itself: a ping gets a pong, reaches nobody, costs no frame, and makes a later close prompt', async () => {
+    const address = '192.0.2.77';
+    const { room, exp } = await openRoom(address);
+    const key = newId();
+    const tv = join(room, 'tv', key, address);
+    await tv.notice(1);
+    const phone = join(room, 'phone', newId(), address);
+    await phone.notice(1);
+    await tv.notice(2);
+
+    // More pings than a socket's frame burst: none reaches the room's buckets.
+    for (let i = 0; i < 150; i++) tv.ws.send(RELAY_PING);
+    phone.ws.send(RELAY_PING);
+    await until('the pongs', () => tv.pongs === 150 && phone.pongs === 1);
+    const frame = bytes(40);
+    tv.ws.send(frame);
+    await until('the frame', () => phone.frames.length === 1);
+    expect(phone.frames[0]).toEqual(frame);
+    expect([tv.notices.length, phone.notices.length, tv.frames.length, tv.closed, phone.closed]).toEqual([2, 1, 0, null, null]);
+
+    // A replaced socket that has pinged gets its close event at once, not at the next hibernation.
+    const replacedAt = Date.now();
+    const again = join(room, 'tv', key, address);
+    await again.notice(1);
+    expect(await tv.closedWith()).toBe(RELAY_CLOSE.replaced);
+    expect(Date.now() - replacedAt).toBeLessThan(3000);
+
+    // At the room's end too.
+    again.ws.send(RELAY_PING);
+    await until('the pong', () => again.pongs === 1);
+    await sleep(Math.max(0, exp - Date.now()));
+    expect(await again.closedWith(4000)).toBe(RELAY_CLOSE.ended);
+    expect(await phone.closedWith(4000)).toBe(RELAY_CLOSE.ended);
+    expect(Date.now() - exp).toBeLessThan(3000);
+  }, 30000);
 
   it('ends a room nobody joined, and one everybody left, after the idle time', async () => {
     const unjoined = await openRoom();

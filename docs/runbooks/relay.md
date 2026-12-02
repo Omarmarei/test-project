@@ -1,6 +1,6 @@
 # Runbook: the real-time relay (`apps/relay`)
 
-The relay carries sealed frames between a TV and a phone over WebSocket: a Cloudflare Worker with a Durable Object per room. The design and its reasons are in [ADR-017](../adr/ADR-017-realtime-relay.md). The frames themselves are made on the devices by `@lablo/crypto`'s relay session (step 77b1, ADR-017's "The session"): an open of 65 bytes, an accept, then sealed frames of 40 bytes and up, all binary. Inside them are JSON bodies (step 77b2, `@lablo/protocol/relay-frames`, ADR-017's "The bodies"), which the relay never sees. The socket buckets the relay enforces are protocol's `RELAY_SOCKET_FRAMES` and `RELAY_SOCKET_BYTES`, so the clients pace under the same numbers. Step 77e adds abuse and load to this runbook. Nothing is deployed yet: Cloudflare's account and the deploy are step 34's.
+The relay carries sealed frames between a TV and a phone over WebSocket: a Cloudflare Worker with a Durable Object per room. The design and its reasons are in [ADR-017](../adr/ADR-017-realtime-relay.md). The frames themselves are made on the devices by `@lablo/crypto`'s relay session (step 77b1, ADR-017's "The session"): an open of 65 bytes, an accept, then sealed frames of 40 bytes and up, all binary. Inside them are JSON bodies (step 77b2, `@lablo/protocol/relay-frames`, ADR-017's "The bodies"), which the relay never sees. The socket buckets the relay enforces are protocol's `RELAY_SOCKET_FRAMES` and `RELAY_SOCKET_BYTES`, so the clients pace under the same numbers. Step 77e added abuse and load: the load run, the heartbeat, blocking an address and what abuse could cost (below). Nothing is deployed yet: Cloudflare's account and the deploy are step 34's.
 
 ## Commands
 
@@ -8,7 +8,8 @@ The relay carries sealed frames between a TV and a phone over WebSocket: a Cloud
 |---|---|
 | `pnpm relay:dev` | `wrangler dev` on `http://127.0.0.1:8790`, with workerd and the rate limits simulated locally. Its state is kept in `apps/relay/.wrangler/` (gitignored). |
 | `pnpm build:relay` | Bundles the worker the way a deploy would (`wrangler deploy --dry-run --outdir apps/relay/dist`). It needs no account and sends nothing. Step 77a's bundle was 64.75 KiB (17.3 KiB gzipped). |
-| `pnpm test:relay` | The relay under a real `wrangler dev` on free ports, with WebSockets from Node (`apps/relay/test/`), the TV's client against it (`test/relay-client.relay.test.ts`, step 77c1), the bundled companion worker in a Chromium 68 stand-in realm (`test/relay-worker.relay.test.ts`, step 77c2a), and the phone's client beside the TV's (`test/phone-relay.relay.test.ts`, step 77d1). Those run first, since the relay's own file ends by using up the address's 10 opens a minute: they use 2, 1 and 1, the relay's own file 6 before its last test. A new file there counts its opens. Room times are shortened by `--var` (8 s and 3 s). It takes about 65 s. |
+| `pnpm test:relay` | The relay under a real `wrangler dev` on free ports, with WebSockets from Node (`apps/relay/test/`), the TV's client against it (`test/relay-client.relay.test.ts`, step 77c1), the bundled companion worker in a Chromium 68 stand-in realm (`test/relay-worker.relay.test.ts`, step 77c2a), and the phone's client beside the TV's (`test/phone-relay.relay.test.ts`, step 77d1). Those run first, since the relay's own file ends by using up the address's 10 opens a minute: they use 2, 1 and 1, the relay's own file 6 before its last test. A new file there counts its opens, or opens from an address of its own: step 77e's heartbeat test sends `cf-connecting-ip: 192.0.2.77`, which local workerd keys the limits on. Room times are shortened by `--var` (8 s and 3 s). It takes about 75 s. |
+| `pnpm load:relay` | The load and abuse run (step 77e, "Abuse and load" below): its own `wrangler dev` (12 h rooms, 5 s idle), 100 rooms at once, flooders, the per-address limits, the idle end. About 45 s; it prints the latencies. |
 | `pnpm e2e:web` | Its `remote` project (step 77d2) runs this relay under `wrangler dev` on 127.0.0.1:8790, the remote page's dev origin, with rooms of 30 s: stop `pnpm relay:dev` first (the run refuses a port in use). It opens 4 rooms. |
 | `pnpm test` | The room's logic with fakes (`apps/relay/src/*.test.ts`), with the rest of the unit tests. |
 | `pnpm verify:engines` | Starts its own `wrangler dev` of this relay (free ports, rooms of 25 s) for the crypto vectors page's relay run: the TV build's companion worker on a real Chromium 68 (step 77c2b, docs/runbooks/old-engines.md step 9). It opens 4 rooms (2 for the page, 2 for its seed), so it runs beside `pnpm relay:dev`. |
@@ -51,7 +52,8 @@ Every HTTP answer has `Cache-Control: no-store` and `Access-Control-Allow-Origin
 - **Rooms:** 12 h from opening; 10 min with no socket. Constants are in `@lablo/protocol/relay` (`RELAY_ROOM_TTL_MS`, `RELAY_ROOM_IDLE_MS`).
 - **Frames:** 40 bytes to 64 KiB (`RELAY_FRAME_MIN_BYTES`, `RELAY_FRAME_MAX_BYTES`).
 - **Per socket:** 100 frames, then 20 a second; 1 MiB, then 256 KiB a second (`apps/relay/src/limits.ts`).
-- **Per address:** 10 opens and 60 connections a minute. They are in `apps/relay/wrangler.json`'s `ratelimits`, with namespace ids `7701` and `7702`. Those ids must be unique in the Cloudflare account; step 34 checks them.
+- **Per address:** 10 opens and 60 connections a minute. They are in `apps/relay/wrangler.json`'s `ratelimits`, with namespace ids `7701` and `7702`. Those ids must be unique in the Cloudflare account; step 34 checks them. An IPv6 address counts by its /64, and an IPv4-mapped one as its IPv4 address (`apps/relay/src/address.ts`, step 77e).
+- **The heartbeat:** the text frame `ping`, answered `pong` by the runtime (`RELAY_PING`, `RELAY_PONG`; step 77e).
 
 ## What it never does
 
@@ -64,14 +66,120 @@ Every HTTP answer has `Cache-Control: no-store` and `Access-Control-Allow-Origin
 
 A socket the room closes outside that socket's own event (a replacement, the room's end) finishes closing only when the room next hibernates, after about 10 s of quiet. The client has the close frame at once. The tests wait for CLOSING there (ADR-017's consequences).
 
-A browser stops waiting 2 s after the close frames and fires its close event then. Chromium 68 reports it as 1006, without the room's code (step 77c2b), so a TV sees a room's end as a drop, and its retry gets 4404. The TV's client reads that 4404 as the room's time when it held the seat less than the idle minutes before (ADR-017's "On Chromium 68"), and so does the phone's (step 77d1). Current phone browsers keep the codes (Chromium 156 2 s late, WebKit and Firefox at once: ADR-017's "The phone's client").
+A browser stops waiting 2 s after the close frames and fires its close event then. Chromium 68 reports it as 1006, without the room's code (step 77c2b), so a TV sees a room's end as a drop, and its retry gets 4404. Locally, a socket that has sent the heartbeat's ping gets its close at once instead (step 77e, measured with Node's client); step 78b's clients send that ping and re-probe Chromium 68 with it. The TV's client reads that 4404 as the room's time when it held the seat less than the idle minutes before (ADR-017's "On Chromium 68"), and so does the phone's (step 77d1). Current phone browsers keep the codes (Chromium 156 2 s late, WebKit and Firefox at once: ADR-017's "The phone's client").
+
+## Abuse and load (step 77e)
+
+Cloudflare's docs were read on 2026-12-02 (the quotes below). The local probes ran on wrangler 4.163.0 and workerd 1.20261116.1.
+
+### The load run
+
+`pnpm load:relay` (`apps/relay/test/relay.load.test.ts`) runs against a `wrangler dev` of its own: 12 h rooms, the idle time cut to 5 s, and rate-limit counters of its own. CI's `relay` job runs it after `pnpm test:relay`, in about 45 s.
+
+- **Addresses:** `wrangler dev` passes a client's own `cf-connecting-ip` header to the worker, so each simulated household or abuser sends an address of its own: households from TEST-NET-2, everyone else from TEST-NET-3 and `2001:db8::/32`. On Cloudflare the edge sets the header. Cloudflare's header page says "`CF-Connecting-IP` provides the client IP address connecting to Cloudflare to the origin web server", and no page says outright that a value sent by a client is overwritten (unconfirmed; step 34 checks it).
+- **1. Load:** 100 rooms of 10 households, each a TV and a phone, for 10 s:
+  - the phone sends 10 key frames a second, and the TV acks each one;
+  - the TV sends a lineup page (4 frames of 16 KiB) every 2 s;
+  - both send the heartbeat's ping every 2 s;
+  - meanwhile 7 flooders, in rooms of their own, each break one socket limit (a burst of frames, of bytes, a text frame, an oversized frame).
+  - A ledger (`apps/relay/test/load-ledger.ts`) checks that every frame arrives once, in order, byte for byte, in its own room, and that every ping gets its pong. No good socket may close.
+- **2. The limits under concurrent requests:** 30 opens at once give 10 rooms; of 75 joins at once, 60 reach the room (one seated, 59 told the seat is taken) and 15 get 4429; 12 IPv6 addresses in one /64 open 10 rooms between them.
+- **3. The idle end:** every room ends after the idle time, the 100 everybody left and 20 nobody joined.
+
+| Measured | This PC (2026-12-02) |
+|---|---|
+| Seating | 100 rooms, 200 sockets, in 1.4 s |
+| Frames | 21,058 in 10 s (9,705 keys, 828 pings) |
+| One way | p50 9.1 ms, p95 44 ms, p99 206 ms, max 315 ms |
+| A key's round trip (phone → TV → phone) | p50 19 ms, p95 108 ms, p99 323 ms, max 456 ms |
+
+The test fails when the round trip's p99 reaches 2,500 ms. That bound catches a relay that holds frames back for seconds, not tuning: five runs here gave p99s of 265 to 756 ms, and CI's runners are slower. These are workerd's numbers on loopback, with one process holding every room; step 34 measures Cloudflare's. CI's log has the line `load: …`.
+
+### What stops each abuse
+
+| Abuse | What stops it | Pinned by |
+|---|---|---|
+| Opening many rooms | 10 opens a minute per address → 429, `Retry-After: 60` | load run 2, test:relay |
+| Many connections (grabbing seats, replacing one's own) | 60 a minute per address → 4429 | load run 2 |
+| Changing the last half of an IPv6 address | IPv6 counts by its /64 (`apps/relay/src/address.ts`) | `address.test.ts`, load run 2 |
+| Guessing a room | ids are 16 random bytes made by the relay; any other id gets 4404 | test:relay |
+| Taking a seat in someone's room (seeing the QR) | a seat belongs to the first key that took it → 4409 | test:relay, load run 2 |
+| Flooding frames | per socket, 100 frames then 20 a second, 1 MiB then 256 KiB a second → 4008; text → 1003; over 64 KiB → 1009 | load run 1, test:relay |
+| Rooms nobody joins | they end after 10 min (20 at once in the load run) | load run 3, test:relay |
+| Flooding pings | Cloudflare's runtime answers them; the room never sees them, and they "will not incur additional wall-clock time, and so they will not be charged" (DO pricing) | test:relay's heartbeat test |
+
+### How far the per-address limits go
+
+The Workers rate-limit binding ([docs](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)):
+- "Rate limits are approximate and apply separately in each Cloudflare location."
+- "Counts are eventually consistent: each check uses a local count," and "Requests can exceed your configured limit before those updates arrive."
+- "It is not recommended to use IP addresses or locations (regions or countries)," because "many users may share a single IP, especially on mobile networks".
+- "Rate limiting bindings are not currently visible in the Cloudflare dashboard."
+
+So the limits are a first line, not a wall. A TV opens rooms from its home's address. A phone on a carrier's network shares its 60 connections a minute with everyone behind the same address. Lablo's sessions join once and reconnect rarely, so that's far from the limit at launch. Locally the binding is exact: 30 opens at once give exactly 10.
+
+**Keep "Pseudo IPv4" off on the relay's zone** (it is off by default). With it on, "Cloudflare overwrites the existing `Cf-Connecting-IP` and `X-Forwarded-For` headers with a pseudo IPv4 address" hashed from the whole IPv6 address ([headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/)), so the /64 key would be lost.
+
+### Blocking an address (from step 34)
+
+Cloudflare's WAF stops an address before the Worker runs:
+1. In the relay's zone: Security › WAF › Custom rules. Add a rule on an IP list (the address, or an IPv6 /64), with the action Block. "For IP-based blocking, use an IP list in the custom rule expression"; the Free plan has 5 custom rules ([custom rules](https://developers.cloudflare.com/waf/custom-rules/), [IP Access rules](https://developers.cloudflare.com/waf/tools/ip-access-rules/)).
+2. A blocked request never reaches the Worker: "Requests blocked by WAF or other security features will not count" ([metrics](https://developers.cloudflare.com/workers/observability/metrics-and-analytics/)); "Only requests that hit a Worker will count against your limits and your bill" ([pricing](https://developers.cloudflare.com/workers/platform/pricing/)).
+3. **The relay must be on a route or custom domain of the zone**, not on `workers.dev`. Custom rules filter "requests to a zone", and Cloudflare says "It's recommended to run production Workers on a Workers route or custom domain". At step 34, `wrangler.json` gets the route and `"workers_dev": false`, with `src/config.test.ts` updated.
+4. A block stops new connections. Sockets already open stay until they close or their room ends (12 h at most). To drop every live socket at once, deploy with an `immediate` code update: "A forced code update disconnects WebSockets attached to the running instance". Everyone else's clients reconnect by themselves.
+
+**There is no "block a room".** The relay logs no room id, so nobody could name one. A room's harm is bounded by its socket limits and its 12 h.
+
+### What abuse could cost
+
+From Cloudflare's [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/), on the Workers Paid plan:
+- requests "1 million / month, + $0.15/million"; "a 20:1 ratio is applied to incoming WebSocket messages"; "There is no charge for outgoing WebSocket messages"
+- duration "400,000 GB-s / month, + $12.50/million GB-s", billed "as long as the Object is active and not eligible for hibernation", on the 128 MB each object is given.
+
+| Case | Cost |
+|---|---|
+| A room kept awake for an hour | 450 GB-s ≈ $0.0056 |
+| A socket sending 20 frames a second for an hour | 3,600 requests ≈ $0.0005 |
+| One address at the limits, every room kept awake by a frame every few seconds | up to 600 rooms an hour, 7,200 after 12 h: about $40 an hour then, about $700 the first day |
+
+The figures are our reading of the pricing page: we take an object as billed while a frame comes at least every ~10 s.
+
+**The Free plan won't do.** It allows "100,000 / day" Durable Object requests and "13,000 GB-s / day", and "If you exceed any one of the free tier limits, further operations of that type will fail with an error." One socket at 20 frames a second uses about 86,400 requests a day, so one abuser could stop the relay for everyone until midnight UTC. Step 34 needs the Paid plan ("a minimum charge of $5 USD per month for an account").
+
+**Omar's decision before step 34's deploy** (RELAY 77e):
+1. A strict cap on live rooms per address, kept by a Durable Object per address. It costs about one more request per open, and a carrier NAT sharing one address could meet the cap.
+2. Billing notifications and blocking by hand only.
+3. Shorter rooms (12 h → 3 h), which cut the worst case by 4.
+
+### The heartbeat
+
+Cloudflare: "Cloudflare will close a WebSocket connection when no data is transmitted in either direction for a period of time", and it asks clients to "implement a client-side heartbeat (ping/pong) mechanism" ([WebSockets](https://developers.cloudflare.com/network/websockets/)). No number is given. A browser can't send protocol pings, so:
+- A client sends the text frame `ping` (`RELAY_PING`). The room's `ctx.setWebSocketAutoResponse` makes the runtime answer `pong` (`RELAY_PONG`) "without waking WebSockets in hibernation and incurring billable duration charges" ([state](https://developers.cloudflare.com/durable-objects/api/state/)). The room never sees it, so it counts against none of the socket's limits. Any other text still closes the socket with 1003.
+- The clients send it from step 78b: once right after joining, then every 30 s; a pong missing after 10 s means a dead link.
+- **A socket that has pinged closes at once.** Local workerd's late close (below) goes away: a replaced socket's close event came after 8 ms instead of 10,046 ms. test:relay pins it for a replacement and for the room's end. Cloudflare's issue tracker reports the same ~10 s in production, with the same workaround (workerd#7566, unconfirmed by Cloudflare's docs).
+
+### Deploys and live sockets
+
+- "Connections accepted with the WebSocket Hibernation API remain connected" "when a Durable Object adopts new code after hibernating." A deferred code update waits up to 300 s; "A forced code update disconnects WebSockets attached to the running instance" ([WebSockets best practices](https://developers.cloudflare.com/durable-objects/best-practices/websockets/), [code updates](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)).
+- Cloudflare's own releases: "we may restart servers, which terminates WebSockets connections."
+- The TV's client and the phone's both reconnect after a drop (steps 77c1 and 77d1). Keep Cloudflare's default (deferred) updates for the relay.
+
+### Still to check on Cloudflare (step 34)
+
+- How long an idle socket lives (no number in the docs). Run a 10-minute idle session against the deployed relay, with and without the heartbeat.
+- The close timing: the room's 4000 and a replacement's 4001 to a client that pinged, and to one that didn't.
+- The limits from one address over a real network, and the load run's numbers against the deployed relay (from this PC: the round trip includes the internet).
+- That a client can't set its own `cf-connecting-ip`.
+- In the billing page, after a day: requests and GB-s for a few test sessions, and whether pings count as requests.
 
 ## Step 34 (with Omar)
 
 These need Omar's word:
-- a Cloudflare account and a custom domain or route for the relay;
+- a Cloudflare account on the **Workers Paid plan** (the Free plan's daily limits are one abuser's: "Abuse and load"), with billing notifications;
+- the relay's cost guard, as Omar decides it (RELAY 77e's options);
+- a custom domain or route for the relay, in a zone with "Pseudo IPv4" off; `wrangler.json` gets the route and `"workers_dev": false`;
 - checking the rate-limit namespace ids;
 - `wrangler deploy` from `apps/relay`;
-- a live check of `GET /v1/health` and of one room end to end.
+- a live check of `GET /v1/health` and of one room end to end, then "Still to check on Cloudflare" above.
 
 The relay's https origin then goes into Vercel's `LABLO_RELAY_ORIGIN` (a build value: the remote page `/r` connects to it, and its `connect-src` names it; step 77d2), and a new web deploy follows.
