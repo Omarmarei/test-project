@@ -298,6 +298,8 @@ describe("a phone's group edits (step 78f1)", () => {
     expect(await t.run(group({ op: 'move', group: ML, to: 99 }))).toBeNull();
     expect(await t.run(group({ op: 'move', group: KIDS, to: 1 }))).toBe('refused');
     expect(await t.run(group({ op: 'move', group: SPORTS, to: 3 }))).toBe('refused');
+    // The last one past the end is in its own place too.
+    expect(await t.run(group({ op: 'move', group: SPORTS, to: 99 }))).toBe('refused');
     expect(t.calls.edits).toEqual([{ kind: 'group', change: { op: 'order', groups: [KIDS, MUSIC, NEWS, SPORTS, ML, DOCS] } }]);
     expect(t.calls.changed).toEqual(['lists']);
   });

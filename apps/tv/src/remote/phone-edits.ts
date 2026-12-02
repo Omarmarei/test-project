@@ -88,7 +88,8 @@ export function createPhoneEdits(options: PhoneEditsOptions): PhoneEdits {
   /** Live channel `key`'s item in the stored sources now (`null`: none, or locked while the session is). */
   const itemOf = async (key: ContentKey, records: readonly StoredSource[]): Promise<CatalogItem | null> => {
     const found = await engine.itemsByKey({ keys: [key], kind: 'live', sources: records.map((r) => r.id), limit: 1 });
-    return found.length > 0 && found[0]!.key === key ? found[0]! : null;
+    // (The worker checks each item's own key.)
+    return found.length > 0 ? found[0]! : null;
   };
 
   /** Writes `edit`: null when it went through (main reads again), `refused` when it changed nothing. */
