@@ -182,6 +182,9 @@ jobs:
     # Chromium 68 with its seeds: 9m19s on PR #206's run (step 61a), set up and build:tv included
     # (on PR #180's, step 40ci: 53 took 8 min, 56 9.3 and 68 6.3, plus about 2.5 for both).
     timeout-minutes: 25
+    # The vectors page's relay run (step 77c2b): the harness starts apps/relay under wrangler dev.
+    env:
+      WRANGLER_SEND_METRICS: 'false'
     strategy:
       fail-fast: false
       matrix:

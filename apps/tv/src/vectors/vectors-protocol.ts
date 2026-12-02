@@ -2,8 +2,10 @@
  * The crypto vectors page (RELAY step 29b1): `dist/tv-vectors`, built by `pnpm build:tv`
  * through the TV pipeline, runs @lablo/crypto's shared vectors (packages/crypto/test/vectors.json)
  * in the page and in a Blob worker, then the backup worker's checks (`@lablo/data/check-backup`,
- * step 32b) in a Blob worker of their own. `pnpm verify:engines` reads the report on Chromium 53,
- * 56 and 68 (tools/engines/src/vectors.ts); e2e/crypto-vectors.spec.ts in current Chromium.
+ * step 32b) in a Blob worker of their own, and (step 77c2b) when its address carries
+ * `?relay=<base>`, the companion worker against that relay (relay-check.ts). `pnpm verify:engines`
+ * reads the report on Chromium 68 (tools/engines/src/vectors.ts); e2e/crypto-vectors.spec.ts in
+ * current Chromium, without a relay.
  */
 import type { CryptoVectors, VectorResult } from '@lablo/crypto/check-vectors';
 
@@ -18,6 +20,17 @@ export interface VectorsRun {
   readonly where: 'page' | 'worker';
 }
 
+/** The relay the page's address names (`?relay=<base>`, URI-encoded), or null: no relay run. */
+export function relayBase(search: string): string | null {
+  const match = /[?&]relay=([^&#]*)/.exec(search);
+  if (match === null || match[1] === '') return null;
+  try {
+    return decodeURIComponent(match[1]!);
+  } catch {
+    return null;
+  }
+}
+
 /** `worker` in a realm without a document (a worker), `page` otherwise. */
 export function where(): 'page' | 'worker' {
   return typeof document === 'undefined' ? 'worker' : 'page';
@@ -29,6 +42,8 @@ export interface VectorsReport {
   readonly worker: VectorsRun;
   /** The backup worker's checks (step 32b), in a worker of their own. */
   readonly backup: VectorsRun;
+  /** The companion worker against `?relay=` (step 77c2b), driven from the page; null without one. */
+  readonly relay: VectorsRun | null;
   readonly userAgent: string;
 }
 

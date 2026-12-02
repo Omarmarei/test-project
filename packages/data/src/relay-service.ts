@@ -37,7 +37,7 @@
 import type { BoxKeyPair, RelayTvSession } from '@lablo/crypto';
 import { acceptRelaySession, fromBase64Url, newBoxKeyPair, randomBytes, relayFrameType, toBase64Url, utf8 } from '@lablo/crypto';
 import type { RelayRate } from '@lablo/protocol/relay';
-import { RELAY_CLOSE, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES, relayNoticeSchema, relayOpenResponseSchema } from '@lablo/protocol/relay';
+import { RELAY_CLOSE, RELAY_ROOM_IDLE_MS, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES, relayNoticeSchema, relayOpenResponseSchema } from '@lablo/protocol/relay';
 import type { RelayAckReason, RelayPhoneBody, RelayRow, RelayTvBody } from '@lablo/protocol/relay-frames';
 import { RELAY_BODY_VERSION, RELAY_PAGE_ROWS_MAX, readPhoneBody, relayPageRows, relayRequestNumber, relayUtf8Bytes } from '@lablo/protocol/relay-frames';
 import type { ByteResponse, ByteTransport } from './bytes';
@@ -102,7 +102,11 @@ export type RelayOpenResult =
   | { readonly ok: true; readonly room: string; readonly exp: number; readonly key: string }
   | { readonly ok: false; readonly failure: RelayFailure; readonly retryMs: number | null };
 
-/** Why the room ended: its time (4000), it is gone (4404), another socket holds the seat (4001, 4409), or the relay refused us (our bug). */
+/**
+ * Why the room ended: its time (4000, or a reconnect refused with 4404 soon after the seat was held:
+ * `lost`), it is gone (4404), another socket holds the seat (4001, 4409), or the relay refused us
+ * (our bug).
+ */
 export type RelayEndReason = 'time' | 'gone' | 'taken' | 'refused';
 
 /** A phone's request the app answers. */
@@ -236,6 +240,8 @@ export class RelayService {
   private retry: unknown = null;
   /** The tv seat is held (the relay's notice came on this socket). */
   private connected = false;
+  /** When this room's held seat was last lost (on the timers' clock), or null. */
+  private heldAt: number | null = null;
 
   constructor(private readonly options: RelayServiceOptions) {
     this.timers = options.timers ?? REAL_RELAY_TIMERS;
@@ -317,6 +323,7 @@ export class RelayService {
     if (this.retry !== null) this.timers.clear(this.retry);
     this.retry = null;
     this.connected = false;
+    this.heldAt = null;
   }
 
   private connect(): void {
@@ -376,11 +383,18 @@ export class RelayService {
   private lost(link: Link, code: number | null): void {
     if (this.link !== link) return;
     this.drop();
-    if (this.connected) {
+    const held = this.connected;
+    if (held) {
       this.connected = false;
+      this.heldAt = this.timers.now();
       this.options.emit('link', { connected: false, peer: false });
     }
-    const end = code === null ? null : endOf(code);
+    let end = code === null ? null : endOf(code);
+    // Chromium 68 reports the room's end (4000) as 1006 when the relay doesn't close the connection
+    // within 2 s of its close frame, as local workerd doesn't (step 77c2b): the retry finds no room.
+    // The relay drops a room only at its time or after RELAY_ROOM_IDLE_MS with no socket, so a room
+    // whose seat this TV held less than that ago ended by its time.
+    if (end === 'gone' && !held && this.heldAt !== null && this.timers.now() - this.heldAt < RELAY_ROOM_IDLE_MS) end = 'time';
     if (end !== null) {
       const shown = this.session !== null && this.session.phase !== 'hello';
       const id = this.session === null ? 0 : this.session.id;

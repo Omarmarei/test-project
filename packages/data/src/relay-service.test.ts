@@ -1,6 +1,6 @@
 import type { BoxKeyPair, RelayPhoneSession } from '@lablo/crypto';
 import { fromBase64Url, newBoxKeyPair, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
-import { RELAY_CLOSE, RELAY_FRAME_MAX_BYTES, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
+import { RELAY_CLOSE, RELAY_FRAME_MAX_BYTES, RELAY_ROOM_IDLE_MS, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
 import type { RelayRow, RelayTvBody } from '@lablo/protocol/relay-frames';
 import { RELAY_BODY_MAX_BYTES, RELAY_PAGE_ROWS_MAX, readTvBody } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
@@ -858,6 +858,61 @@ describe('reconnecting', () => {
     expect(s.events).toEqual([{ name: 'ended', value: { why: 'gone' } }]);
     s.timers.advance(RELAY_CONNECT_TIMEOUT_MS * 2);
     expect(s.sockets).toHaveLength(1);
+  });
+
+  it("ends a room by its time when the retry finds no room: Chromium 68's 1006 for the room's 4000 (step 77c2b)", async () => {
+    const s = await taken();
+    s.socket().drop(1006);
+    s.timers.advance(1000);
+    // The relay takes the upgrade, then closes it with a code.
+    s.socket().open();
+    s.socket().drop(RELAY_CLOSE.noRoom);
+    expect(s.events.slice(-3)).toEqual([
+      { name: 'link', value: { connected: false, peer: false } },
+      { name: 'left', value: { session: 1 } },
+      { name: 'ended', value: { why: 'time' } },
+    ]);
+    s.timers.advance(RELAY_TOO_MANY_RETRY_MS * 2);
+    expect(s.sockets).toHaveLength(2);
+  });
+
+  it.each([
+    [RELAY_ROOM_IDLE_MS - 1, 'time'],
+    [RELAY_ROOM_IDLE_MS, 'gone'],
+  ] as const)('a retry refused with 4404 %i ms after the seat was lost: %s (the relay drops a room idle that long)', async (after, why) => {
+    const s = await seated();
+    s.socket().drop(1006);
+    s.timers.advance(1000);
+    s.socket().open();
+    s.timers.advance(after - 1000);
+    s.socket().drop(RELAY_CLOSE.noRoom);
+    expect(s.named('ended')).toEqual([{ why }]);
+  });
+
+  it('counts from the last time the seat was held: a later hold and loss start the idle minutes again', async () => {
+    const s = await seated();
+    s.socket().drop(1006);
+    s.timers.advance(1000);
+    s.socket().open();
+    s.timers.advance(RELAY_ROOM_IDLE_MS - 1000);
+    s.socket().notice(false);
+    s.socket().drop(1006);
+    s.timers.advance(1000);
+    s.socket().open();
+    s.socket().drop(RELAY_CLOSE.noRoom);
+    expect(s.named('ended')).toEqual([{ why: 'time' }]);
+  });
+
+  it("is gone when the held socket itself gets 4404, or a new room's first socket does", async () => {
+    const held = await seated();
+    held.socket().drop(RELAY_CLOSE.noRoom);
+    expect(held.named('ended')).toEqual([{ why: 'gone' }]);
+    // A room held and lost, then a new one opened: its refusal is its own.
+    const s = await seated();
+    s.socket().drop(1006);
+    await s.service.open(BASE, 'en');
+    s.socket().drop(RELAY_CLOSE.noRoom);
+    expect(s.named('ended')).toEqual([{ why: 'gone' }]);
   });
 });
 
