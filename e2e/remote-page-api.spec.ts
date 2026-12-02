@@ -19,6 +19,10 @@ import { misfits } from './text-fit';
  * end, in English and Arabic. Each test checks that the page asked only its own origin over HTTP,
  * opened sockets only to this room's phone seat on the relay, and sent only binary frames.
  *
+ * The pad (step 78b1): once the TV takes the phone, its keys reach the TV (which acks them, or
+ * refuses them on demand: the page's line says so until a key is taken); it waits while the TV is
+ * away; its text fits at both widths, in both languages, left to right in Arabic too.
+ *
  * The typed code (step 78a2a): `/r` with no link asks for the code; the test registers one for
  * the TV's room at `POST /v1/remote`, as the TV will (step 78a2b, with its second key), and the
  * phone types it. Its errors, a broken link's way to the field, and the field's text at a Pixel
@@ -47,6 +51,9 @@ class Tv {
   readonly events: TvEvent[] = [];
   readonly sockets: WebSocket[] = [];
   readonly service: RelayService;
+  /** The pad's keys the TV heard (step 78b1), and whether it refuses them now. */
+  readonly keys: string[] = [];
+  refusing = false;
   room = '';
   key = '';
   exp = 0;
@@ -79,7 +86,15 @@ class Tv {
         this.sockets.push(ws);
         return ws as unknown as RelaySocket;
       },
-      emit: (name, value) => this.events.push({ name, value } as TvEvent),
+      emit: (name, value) => {
+        this.events.push({ name, value } as TvEvent);
+        // A key gets its one answer, as the TV's companion gives it (step 78b1): taken, or refused.
+        const body = name === 'request' ? (value as RelayEvents['request']).body : null;
+        if (body?.k === 'key') {
+          this.keys.push(body.key);
+          this.service.answer(this.refusing ? { k: 'ack', re: body.n, why: 'refused' } : { k: 'ack', re: body.n });
+        }
+      },
       timers,
     });
   }
@@ -164,6 +179,9 @@ function watch(page: Page) {
 
 const remote = (page: Page) => page.getByTestId('remote');
 const status = (page: Page) => page.getByTestId('status');
+const pad = (page: Page) => page.getByTestId('pad');
+const padKey = (page: Page, key: string) => pad(page).locator(`[data-key="${key}"]`);
+const keyNote = (page: Page) => page.getByTestId('key-note');
 const grouped = (sas: string): string => `${sas.slice(0, 3)} ${sas.slice(3)}`;
 
 /** This page's seat key for `room` in its `localStorage`, or null. */
@@ -239,13 +257,35 @@ test('the QR link: waiting for the TV, the six digits on both, connected, the TV
   await expect(page.locator('h1')).toBeFocused();
   await shot(page, 'remote-connected-en');
 
-  // The TV away and back: the session goes on, no new handshake.
+  // The pad (step 78b1): its keys reach the TV in order, each named for a screen reader.
+  await expect(pad(page)).toHaveAttribute('dir', 'ltr');
+  await expect(pad(page)).toHaveAttribute('aria-label', EN['remote.pad']);
+  await expect(padKey(page, 'UP')).toHaveAttribute('aria-label', EN['remote.key.UP']);
+  await expect(padKey(page, 'CH_UP')).toHaveText(EN['remote.chUp']);
+  await expect(padKey(page, 'DIGIT_7')).toHaveText('7');
+  for (const key of ['UP', 'OK', 'BACK', 'CH_UP', 'DIGIT_7', 'DIGIT_0', 'RED', 'PLAY_PAUSE']) await padKey(page, key).click();
+  await expect.poll(() => tv.keys).toEqual(['UP', 'OK', 'BACK', 'CH_UP', 'DIGIT_7', 'DIGIT_0', 'RED', 'PLAY_PAUSE']);
+  await expect(keyNote(page)).toHaveCount(0);
+  await fits(page, 'remote-pad-en');
+  // A key the TV refuses: the line says so until the TV takes one.
+  tv.refusing = true;
+  await padKey(page, 'DOWN').click();
+  await expect(keyNote(page)).toHaveText(EN['remote.keyRefused']);
+  await fits(page, 'remote-pad-refused-en');
+  tv.refusing = false;
+  await padKey(page, 'DOWN').click();
+  await expect(keyNote(page)).toHaveCount(0);
+  expect(tv.keys.slice(-2)).toEqual(['DOWN', 'DOWN']);
+
+  // The TV away and back: the session goes on, no new handshake; the pad waits meanwhile.
   tv.away();
   await expect(status(page)).toHaveAttribute('data-link', 'away');
   await expect(status(page)).toHaveText(EN['remote.away']);
+  await expect(padKey(page, 'OK')).toBeDisabled();
   await shot(page, 'remote-away-en');
   tv.back();
   await expect(status(page)).toHaveAttribute('data-link', 'up');
+  await expect(padKey(page, 'OK')).toBeEnabled();
   expect(tv.hellos()).toHaveLength(1);
 
   // The TV closes its phone remote.
@@ -430,6 +470,22 @@ test.describe('in Arabic', () => {
     await expect(remote(page)).toHaveAttribute('data-view', 'connected');
     await expect(status(page)).toHaveText(AR['remote.up'] as string);
     await shot(page, 'remote-connected-ar');
+    // The pad in Arabic (step 78b1): laid out left to right, as the remote; its words in Arabic; its arrows physical.
+    await expect(pad(page)).toHaveAttribute('dir', 'ltr');
+    await expect(padKey(page, 'BACK')).toHaveText(AR['remote.key.BACK'] as string);
+    await expect(padKey(page, 'LEFT')).toHaveAttribute('aria-label', AR['remote.key.LEFT'] as string);
+    await expect(padKey(page, 'CH_DOWN')).toHaveText(AR['remote.chDown'] as string);
+    const left = await padKey(page, 'LEFT').boundingBox();
+    const right = await padKey(page, 'RIGHT').boundingBox();
+    expect(left!.x).toBeLessThan(right!.x);
+    await padKey(page, 'RIGHT').click();
+    await expect.poll(() => tv.keys).toEqual(['RIGHT']);
+    await fits(page, 'remote-pad-ar');
+    tv.refusing = true;
+    await padKey(page, 'OK').click();
+    await expect(keyNote(page)).toHaveText(AR['remote.keyRefused'] as string);
+    await fits(page, 'remote-pad-refused-ar');
+    tv.refusing = false;
     const seat = await seatOf(page, tv.room);
     expect(seat).not.toBeNull();
 
