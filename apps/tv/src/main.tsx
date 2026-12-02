@@ -23,7 +23,7 @@ import { createStorageState } from './data/storage-state';
 import type { CityPickerHost } from './lazy/cities-file';
 import { createCityPickerHost, loadCities } from './lazy/cities-file';
 import { createLicenceFileHost } from './lazy/licence-file';
-import { createRemoteFileHost, remoteKeys, remoteSearch } from './lazy/remote-file';
+import { createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './lazy/remote-file';
 import { createLazyFile } from './lazy/lazy-file';
 import type { LoadedSettings } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
@@ -817,6 +817,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     }),
     // A phone's search (step 78d): the TV's own, its pick opened as OK on the TV's search, none under the licence's lock.
     search: remoteSearch({ engine: dataEngine(), locked: () => licenceLock !== null && licenceLock.holds(), open: openFound }),
+    // A phone's lineup (step 78e1): read as the TV's screens list it; a channel's tap played from its group, none under the licence's lock.
+    lineup: remoteLineup({ engine: dataEngine(), locked: () => licenceLock !== null && licenceLock.holds(), playFound: (found) => void live.playFound(found) }),
   });
   openRemote = () => remotePage.open();
   // The settings' screens are in settings.js (step 35e): what they need from here is kept, and they are made when the file is in.

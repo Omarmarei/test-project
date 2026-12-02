@@ -1,12 +1,16 @@
 import type { ReadonlySignal } from '@preact/signals';
 import type { CatalogItem, SearchHit } from '@lablo/core';
+import type { LocateRequest, LocatedChannel } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import { isEditable } from '@lablo/ui';
 import type { AlertHost } from '../alerts/alert-host';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
+import type { FoundChannel } from '../live/live-state';
 import { storedSources } from '../onboarding/engine-loader';
+import { foundOf } from '../reminders/reminder-watch';
 import type { SearchEngine } from '../search/search-state';
 import { SEARCH } from '../search/search-state';
+import type { PhoneLineupEngine } from '../remote/phone-lineup';
 import type { RemoteFile, RemoteFileOptions } from '../remote/remote';
 import type { LazyFile } from './lazy-file';
 import { createLazyFile } from './lazy-file';
@@ -80,6 +84,30 @@ export function remoteSearch(sources: RemoteSearchSources): RemoteFileOptions['s
   };
 }
 
+/** What main has for a phone's lineup (step 78e1, remote.js's `phone-lineup.ts`). */
+export interface RemoteLineupSources {
+  /** The data engine, as the TV's screens read the lineup, and a channel's place by its key. */
+  readonly engine: PhoneLineupEngine & { located(req: LocateRequest): Promise<LocatedChannel | null> };
+  /** The licence's lock holds (step 72c). */
+  readonly locked: () => boolean;
+  /** Plays a channel from its group, over any screen (the live list's `playFound`). */
+  readonly playFound: (found: FoundChannel) => void;
+}
+
+/**
+ * remote.js's view of main for a phone's lineup: the data engine, the licence's lock, and a
+ * channel's tap played as a reminder's Watch (`located`, then `playFound` from its group).
+ */
+export function remoteLineup(sources: RemoteLineupSources): RemoteFileOptions['lineup'] {
+  const { engine } = sources;
+  return {
+    engine,
+    locked: () => sources.locked(),
+    locate: (key) => engine.located({ key }),
+    open: (channel) => sources.playFound(foundOf(channel)),
+  };
+}
+
 /** The loading screen's id while remote.js loads (licence.js's is `licence-loading`). */
 export const REMOTE_LOADING = 'remote-loading';
 
@@ -100,9 +128,9 @@ export interface RemoteFileHost {
 const loadRemote = (options: RemoteFileOptions): Promise<RemoteFile> => import('../remote/remote').then((file) => file.openRemote(options));
 
 export function createRemoteFileHost(options: RemoteFileHostOptions): RemoteFileHost {
-  const { nav, session, relay, api, lang, keys, search } = options;
+  const { nav, session, relay, api, lang, keys, search, lineup } = options;
   const load = options.load ?? loadRemote;
-  const file = createLazyFile<RemoteFile>({ nav, id: REMOTE_LOADING, timers: options.timers, load: () => load({ nav, session, relay, api, lang, keys, search }) });
+  const file = createLazyFile<RemoteFile>({ nav, id: REMOTE_LOADING, timers: options.timers, load: () => load({ nav, session, relay, api, lang, keys, search, lineup }) });
   return {
     file,
     open: () => file.use((opened) => opened.companion.open()),

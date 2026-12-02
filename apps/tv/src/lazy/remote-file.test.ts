@@ -14,8 +14,10 @@ import { REMOTE_SCREEN } from '../remote/companion';
 import type { RemoteFile, RemoteFileOptions } from '../remote/remote';
 import type { CatalogItem, SearchHit } from '@lablo/core';
 import type { ItemRef, LoadedProfile, SearchRequest } from '@lablo/data';
+import type { LocatedChannel } from '@lablo/data/client';
+import type { FoundChannel } from '../live/live-state';
 import type { RemoteKeySources } from './remote-file';
-import { REMOTE_LOADING, createRemoteFileHost, remoteKeys, remoteSearch } from './remote-file';
+import { REMOTE_LOADING, createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './remote-file';
 
 /** A relay session whose room never comes: the screen stays on "opening". */
 const quiet = (): RelaySession =>
@@ -34,7 +36,9 @@ function setup(load?: (options: RemoteFileOptions) => Promise<RemoteFile>) {
   });
   const keys = { gated: () => false, alert: () => null, typing: () => false, keyboard: () => ({ isOpen: false, dismiss: () => undefined }), activity: () => undefined, lifecycle: () => () => undefined };
   const search = { find: () => new Promise<never>(() => undefined), items: () => Promise.resolve([]), locked: () => false, open: () => undefined };
-  const base = { nav, session: quiet, relay: 'http://relay.test', api: 'http://api.test', lang: () => 'en', keys, search };
+  const never = (): Promise<never> => new Promise<never>(() => undefined);
+  const lineup = { engine: { profile: never, categories: never, sourceStatus: never, items: never, itemsByKey: never }, locked: () => false, locate: never, open: () => undefined };
+  const base = { nav, session: quiet, relay: 'http://relay.test', api: 'http://api.test', lang: () => 'en', keys, search, lineup };
   return { nav, base, host: createRemoteFileHost(load === undefined ? base : { ...base, load }) };
 }
 
@@ -166,6 +170,38 @@ describe('remoteSearch (step 78d)', () => {
     const hit = { src: 's' } as SearchHit;
     t.search.open(item, hit);
     expect(t.opened).toEqual([[item, hit]]);
+  });
+});
+
+describe('remoteLineup (step 78e1)', () => {
+  it("gives the engine on, the licence's lock, and a channel located by its key played from its group", async () => {
+    const asked: unknown[] = [];
+    const played: FoundChannel[] = [];
+    const item = { key: 'x:s:live:9' } as CatalogItem;
+    const channel: LocatedChannel = { src: 's', kind: 'live', gen: 3, catIdx: 2, chunk: 1, slot: 4, item };
+    let locked = false;
+    const engine = {
+      profile: () => Promise.resolve(null),
+      categories: () => Promise.resolve([]),
+      sourceStatus: () => Promise.resolve([]),
+      items: () => Promise.resolve([]),
+      itemsByKey: () => Promise.resolve([]),
+      located: (req: { key: string }) => {
+        asked.push(req);
+        return Promise.resolve(req.key === item.key ? channel : null);
+      },
+    };
+    const lineup = remoteLineup({ engine, locked: () => locked, playFound: (found) => played.push(found) });
+    expect(lineup.engine).toBe(engine);
+    expect(await lineup.locate('x:s:live:9')).toBe(channel);
+    expect(await lineup.locate('x:s:live:8')).toBeNull();
+    expect(asked).toEqual([{ key: 'x:s:live:9' }, { key: 'x:s:live:8' }]);
+    expect(lineup.locked()).toBe(false);
+    locked = true;
+    expect(lineup.locked()).toBe(true);
+    lineup.open(channel);
+    // The reminder's Watch's place: the channel's key, where it is stored, and its item.
+    expect(played).toEqual([{ key: 'x:s:live:9', src: 's', catIdx: 2, chunk: 1, slot: 4, item }]);
   });
 });
 
