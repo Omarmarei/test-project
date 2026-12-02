@@ -189,7 +189,7 @@ describe('the bundled companion worker', () => {
 
     // A burst past the paced capacity: the first frames leave at once, the rest on the realm's timers.
     const burst = RELAY_PACE_FRAMES.capacity + 20;
-    const fields = await Promise.all(Array.from({ length: burst }, (_, i) => client.call('field', { input: 'text', value: String(i), max: 10 })));
+    const fields = await Promise.all(Array.from({ length: burst }, (_, i) => client.call('field', { f: i + 1, input: 'text', label: '', value: String(i), max: 10 })));
     expect(fields.every((ok) => ok)).toBe(true);
     const sent = socket.sent.length;
     const immediate = phone.bodies().map((b) => (b.body?.k === 'field' ? b.body.value : '?'));

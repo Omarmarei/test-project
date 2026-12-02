@@ -88,8 +88,9 @@ export const RELAY_CONTENT_KINDS = ['live', 'movie', 'series'] as const;
 /** Why the TV refused a request: it changed nothing or wasn't allowed, the PIN or the lock is in the way, the key is gone, a page is in flight, it didn't read. */
 export const RELAY_ACK_REASONS = ['refused', 'locked', 'missing', 'busy', 'bad'] as const;
 export type RelayAckReason = (typeof RELAY_ACK_REASONS)[number];
-/** The TV's focused field: none, or ui's `TextFieldKind` (step 78c pins it). */
+/** The TV's focused field: none, or ui's `TextFieldKind` (apps/tv's phone-text.test.ts pins it). */
 export const RELAY_FIELD_INPUTS = ['none', 'text', 'url', 'password', 'tel'] as const;
+export type RelayFieldInput = (typeof RELAY_FIELD_INPUTS)[number];
 /** data's `FavouriteChange` ops. */
 export const RELAY_FAVOURITE_OPS = ['add', 'remove', 'move', 'newList', 'rename', 'removeList', 'moveList'] as const;
 /** data's `GroupChange` ops, with `move` for `order` (the TV makes the order). */
@@ -98,6 +99,8 @@ export const RELAY_GROUP_OPS = ['hide', 'show', 'move'] as const;
 export const RELAY_CHANNEL_OPS = ['hide', 'show', 'rename', 'number', 'reset'] as const;
 
 const requestNumber = z.int().check(z.gte(1), z.lte(RELAY_REQUEST_MAX));
+/** The TV's count of the `field` bodies it sent: 1, 2, … (step 78c). */
+const fieldNumber = requestNumber;
 const version = z.int().check(z.gte(1));
 const count = z.int().check(z.gte(0));
 /** A place in a list or among rows: data clamps it. */
@@ -164,8 +167,11 @@ export const relayPhoneBodySchema = z.discriminatedUnion('k', [
   /** The phone's first sealed frame: the bytes it committed to in its open. */
   z.object({ k: z.literal('hello'), n: requestNumber, v: version, lang, np: bytes32 }),
   z.object({ k: z.literal('key'), n: requestNumber, key: z.enum(RELAY_KEYS) }),
-  /** The focused field's whole text; `done` is the phone's Enter. */
-  z.object({ k: z.literal('text'), n: requestNumber, text: z.string().check(z.maxLength(RELAY_TEXT_MAX_CHARS)), done: z.boolean() }),
+  /**
+   * The focused field's whole text, or null to keep it (Enter on a box not typed in: a password's
+   * starts empty); `done` is the phone's Enter. `f` is the `field` it was typed for (step 78c).
+   */
+  z.object({ k: z.literal('text'), n: requestNumber, f: fieldNumber, text: z.nullable(z.string().check(z.maxLength(RELAY_TEXT_MAX_CHARS))), done: z.boolean() }),
   z.object({
     k: z.literal('search'),
     n: requestNumber,
@@ -207,10 +213,15 @@ export const relayTvBodySchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('ack'), re: requestNumber, why: z.optional(z.enum(RELAY_ACK_REASONS)) }),
   z.object({ k: z.literal('results'), re: requestNumber, total: count, from: position, rows: z.array(itemRow).check(z.maxLength(RELAY_PAGE_ROWS_MAX)) }),
   z.object({ k: z.literal('lineup'), re: requestNumber, total: count, from: position, rows: z.array(row).check(z.maxLength(RELAY_PAGE_ROWS_MAX)) }),
-  /** The focused field, sent unasked when it changes (step 78c). */
+  /**
+   * The focused field, sent unasked when it changes (step 78c): `f` numbers it (a `text` for an
+   * older one is acked `missing`), `label` is its label; a password's `value` is always empty.
+   */
   z.object({
     k: z.literal('field'),
+    f: fieldNumber,
     input: z.enum(RELAY_FIELD_INPUTS),
+    label: name,
     value: z.string().check(z.maxLength(RELAY_TEXT_MAX_CHARS)),
     max: z.int().check(z.gte(0), z.lte(RELAY_TEXT_MAX_CHARS)),
   }),

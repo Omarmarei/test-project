@@ -13,16 +13,29 @@
  *   QR's path; after its user's OK on the typed code's, step 78a).
  * - `connected`: taken. A taken session goes on across reconnects, so the link only changes what
  *   it says: `up`, `down` (reconnecting) or `away` (the TV's seat is empty). The pad's keys go from
- *   here (step 78b1): `refused` while the TV's last answer to a key was a refusal, until it takes one.
+ *   here (step 78b1), and the box's text into the TV's focused field (step 78c: `field`, null while
+ *   the TV has none; `typed`, the box's text, the field's when it comes). `refused` says which the
+ *   TV refused last, a key or a text, until it takes one.
  * - `ended`: the client's reason. A join starts again.
  */
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
 import type { ApiResult } from '../phone/api';
 import { normalizeCode } from '../phone/code';
 import type { Lang } from '../phone/lang';
-import type { PhoneEndReason } from './phone-relay';
+import type { PhoneEndReason, PhoneField } from './phone-relay';
 
 export type RemoteLink = 'up' | 'down' | 'away';
+
+/** The TV's focused field (step 78c): its number, kind, label and most characters. */
+export interface RemoteField {
+  readonly f: number;
+  readonly input: Exclude<PhoneField['input'], 'none'>;
+  readonly label: string;
+  readonly max: number;
+}
+
+/** What the TV refused last: a pad key or the box's text. */
+export type RemoteRefusal = 'key' | 'text';
 
 /** Why a typed code didn't open a room: what was typed can't be a code, no TV shows it (or it ended), too many tries, no answer. */
 export type RemoteCodeError = 'format' | 'unknown' | 'limited' | 'network';
@@ -34,7 +47,7 @@ export type RemoteView =
   | { readonly kind: 'connecting' }
   | { readonly kind: 'waiting' }
   | { readonly kind: 'pairing'; readonly sas: string }
-  | { readonly kind: 'connected'; readonly sas: string; readonly link: RemoteLink; readonly refused: boolean }
+  | { readonly kind: 'connected'; readonly sas: string; readonly link: RemoteLink; readonly refused: RemoteRefusal | null; readonly field: RemoteField | null; readonly typed: string }
   | { readonly kind: 'ended'; readonly why: PhoneEndReason };
 
 export interface RemoteState {
@@ -55,6 +68,12 @@ export type RemoteEvent =
   | { readonly type: 'taken'; readonly sas: string }
   /** The TV's answer to a pad key: taken (acked) or refused (step 78b1). */
   | { readonly type: 'keyAnswer'; readonly taken: boolean }
+  /** The TV's focused field, as it said (step 78c). */
+  | { readonly type: 'field'; readonly field: PhoneField }
+  /** The box's text as typed. */
+  | { readonly type: 'typeInput'; readonly text: string }
+  /** The TV's answer to the box's text: taken, or refused. */
+  | { readonly type: 'textAnswer'; readonly taken: boolean }
   | { readonly type: 'ended'; readonly why: PhoneEndReason };
 
 /** What an end offers: join again with the same seat key, reload the page, or nothing (a new QR). */
@@ -121,8 +140,19 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
     case 'hello':
       return following(view) ? { ...state, view: { kind: 'pairing', sas: event.sas } } : state;
     case 'taken':
-      return following(view) ? { ...state, view: { kind: 'connected', sas: event.sas, link: 'up', refused: false } } : state;
+      return following(view) ? { ...state, view: { kind: 'connected', sas: event.sas, link: 'up', refused: null, field: null, typed: '' } } : state;
     case 'keyAnswer':
-      return view.kind === 'connected' && view.refused === event.taken ? { ...state, view: { ...view, refused: !event.taken } } : state;
+    case 'textAnswer': {
+      if (view.kind !== 'connected') return state;
+      const refused: RemoteRefusal | null = event.taken ? null : event.type === 'keyAnswer' ? 'key' : 'text';
+      return view.refused === refused ? state : { ...state, view: { ...view, refused } };
+    }
+    case 'field': {
+      if (view.kind !== 'connected') return state;
+      const { f, input, label, max, value } = event.field;
+      return { ...state, view: { ...view, field: input === 'none' ? null : { f, input, label, max }, typed: input === 'none' ? '' : value } };
+    }
+    case 'typeInput':
+      return view.kind === 'connected' && view.field !== null ? { ...state, view: { ...view, typed: event.text } } : state;
   }
 }

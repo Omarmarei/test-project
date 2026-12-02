@@ -377,7 +377,7 @@ describe('the handshake', () => {
     tv.accept(s.socket());
     tv.read(s.socket());
     tv.send(s.socket(), { k: 'ack', re: 2 });
-    tv.send(s.socket(), { k: 'field', input: 'text', value: 'x', max: 10 });
+    tv.send(s.socket(), { k: 'field', f: 1, input: 'text', label: '', value: 'x', max: 10 });
     tv.send(s.socket(), { k: 'results', re: 1, total: 0, from: 0, rows: [] });
     expect(s.named('taken')).toEqual([]);
     expect(s.named('field')).toEqual([]);
@@ -437,10 +437,10 @@ describe('requests', () => {
   it('go numbered, and resolve with their one answer', async () => {
     const t = taken();
     const key = t.phone.request({ k: 'key', key: 'OK' });
-    const text = t.phone.request({ k: 'text', text: 'سلام', done: false });
+    const text = t.phone.request({ k: 'text', f: 1, text: 'سلام', done: false });
     expect(t.tv.read(t.socket())).toEqual([
       { k: 'key', n: 2, key: 'OK' },
-      { k: 'text', n: 3, text: 'سلام', done: false },
+      { k: 'text', n: 3, f: 1, text: 'سلام', done: false },
     ]);
     t.tv.send(t.socket(), { k: 'ack', re: 3, why: 'locked' });
     t.tv.send(t.socket(), { k: 'ack', re: 2 });
@@ -555,8 +555,8 @@ describe('requests', () => {
 describe("the TV's unasked bodies", () => {
   it('pass the focused field on', () => {
     const t = taken();
-    t.tv.send(t.socket(), { k: 'field', input: 'password', value: '', max: 64 });
-    expect(t.named('field')).toEqual([{ input: 'password', value: '', max: 64 }]);
+    t.tv.send(t.socket(), { k: 'field', f: 7, input: 'password', label: 'Password', value: '', max: 64 });
+    expect(t.named('field')).toEqual([{ f: 7, input: 'password', label: 'Password', value: '', max: 64 }]);
   });
 
   it("end on the TV's bye: waiting requests ended, the socket closed, the keys forgotten", async () => {
@@ -574,7 +574,7 @@ describe("the TV's unasked bodies", () => {
   it('ignore what is unreadable or sealed for another session', () => {
     const t = taken();
     t.tv.send(t.socket(), 'not json');
-    t.tv.send(t.socket(), { k: 'field', input: 'nope', value: '', max: 1 });
+    t.tv.send(t.socket(), { k: 'field', f: 1, input: 'nope', label: '', value: '', max: 1 });
     const other = new Tv();
     const start = startRelaySession(T.publicKey);
     other.session = acceptRelaySession(T, start.frame, utf8('{}'))!.session;
@@ -582,7 +582,7 @@ describe("the TV's unasked bodies", () => {
     t.socket().onmessage?.({ data: new Uint8Array([3, 1, 2]) });
     t.socket().onmessage?.({ data: 'not a notice' });
     // A body that isn't UTF-8 (a byte that can't start a character, inside a string).
-    const notUtf8 = Uint8Array.from([...utf8('{"k":"field","input":"text","value":"'), 0xff, ...utf8('","max":10}')]);
+    const notUtf8 = Uint8Array.from([...utf8('{"k":"field","f":1,"input":"text","label":"","value":"'), 0xff, ...utf8('","max":10}')]);
     t.socket().frame(t.tv.session!.seal(notUtf8));
     expect(t.named('ended')).toEqual([]);
     expect(t.named('field')).toEqual([]);
@@ -619,7 +619,7 @@ describe('pacing', () => {
     const text = String.fromCharCode(1).repeat(2048);
     const total = (): number => t.socket().sent.reduce((sum, frame) => sum + frame.length, 0);
     for (let i = 0; i < PHONE_PACE_FRAMES.capacity - 2; i++) {
-      void t.phone.request({ k: 'text', text, done: false });
+      void t.phone.request({ k: 'text', f: 1, text, done: false });
       for (const body of t.tv.read(t.socket())) t.tv.send(t.socket(), { k: 'ack', re: (body as { n: number }).n });
     }
     const sent = t.socket().sent.length;
@@ -1132,7 +1132,7 @@ describe('close', () => {
     t.phone.close();
     t.phone.join(JOIN);
     t.socket().open();
-    t.tv.send(t.socket(), { k: 'field', input: 'text', value: 'x', max: 10 });
+    t.tv.send(t.socket(), { k: 'field', f: 1, input: 'text', label: '', value: 'x', max: 10 });
     expect(t.named('field')).toEqual([]);
     t.socket().notice(true);
     expect(t.socket().sent).toHaveLength(1);

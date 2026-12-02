@@ -3,6 +3,7 @@ import type { RelayAnswer, RelayCodeResult, RelayKey, RelayOpenResult, RelayRequ
 import { REMOTE_CODE_TTL_MS } from '@lablo/protocol/relay';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
+import type { RelayField } from '@lablo/data/client';
 import type { RelaySession, RelaySessionEvents } from '../data/engine';
 import type { CompanionOptions, RemoteView } from './companion';
 import { REMOTE_ACTIONS, REMOTE_CODE_RENEW_MS, REMOTE_CODE_RETRY_MS, REMOTE_SCREEN, createCompanion, remoteActions, remoteAddress, remoteLang, remoteLink } from './companion';
@@ -13,7 +14,8 @@ import { REMOTE_ACTIONS, REMOTE_CODE_RENEW_MS, REMOTE_CODE_RETRY_MS, REMOTE_SCRE
  * the hello taken at once, the room's end, and what each button and Back keep or close. Step
  * 78a2b: the typed code beside the QR and its renewal, and the question ("Allow" / "Don't allow")
  * for a phone that came with it. Step 78b1: a taken phone's keys go where the remote's would and
- * are acked, or refused; its other requests are refused.
+ * are acked, or refused. Step 78c: a taken phone hears the TV's focused field and types into it;
+ * its other requests are refused.
  */
 
 const RELAY = 'http://relay.test:8790';
@@ -75,6 +77,7 @@ class FakeSession implements RelaySession {
   readonly takes: Array<{ session: number; answer: Held<boolean> }> = [];
   readonly refuses: number[] = [];
   readonly answers: RelayAnswer[] = [];
+  readonly fields: RelayField[] = [];
   readonly listeners = new Map<string, Listener[]>();
   closed = 0;
 
@@ -101,8 +104,9 @@ class FakeSession implements RelaySession {
     this.answers.push(body);
     return Promise.resolve(true);
   }
-  field(): Promise<boolean> {
-    return Promise.resolve(false);
+  field(field: RelayField): Promise<boolean> {
+    this.fields.push(field);
+    return Promise.resolve(true);
   }
   on<K extends keyof RelaySessionEvents>(name: K, listener: (value: RelaySessionEvents[K]) => void): () => void {
     const list = this.listeners.get(name) ?? [];
@@ -148,6 +152,40 @@ class FakeSession implements RelaySession {
   }
 }
 
+/** The page's document as phone-text.ts reads it: one text field with the focus, or none (step 78c). */
+class FakeDocument {
+  focused: { value: string; type: string; maxLength: number; events: number; dispatchEvent(): boolean; blur(): void } | null = null;
+  readonly activeElement = null;
+  listeners = 0;
+  querySelector(selector: string): unknown {
+    const input = this.focused;
+    if (selector !== '.z-field.is-focused' || input === null) return null;
+    return { textContent: null, querySelector: (inner: string) => (inner === '.z-field__input' ? input : inner === '.z-field__label' ? { textContent: 'Search' } : null) };
+  }
+  addEventListener(): void {
+    this.listeners += 1;
+  }
+  removeEventListener(): void {
+    this.listeners -= 1;
+  }
+  /** Focuses a text field holding `value`. */
+  field(value: string): NonNullable<FakeDocument['focused']> {
+    const input = {
+      value,
+      type: 'text',
+      maxLength: 40,
+      events: 0,
+      dispatchEvent: () => {
+        input.events += 1;
+        return true;
+      },
+      blur: () => undefined,
+    };
+    this.focused = input;
+    return input;
+  }
+}
+
 function setup(options: Partial<CompanionOptions> = {}) {
   const sessions: FakeSession[] = [];
   const nav = createNavigator({ root: { id: 'live', zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: 3 }] }, rootBack: 'platform-back', exit: () => undefined, exitDialog: () => undefined });
@@ -156,6 +194,7 @@ function setup(options: Partial<CompanionOptions> = {}) {
   /** Main's side of a phone's keys: the gate, an alert, the TV's keyboard (step 78b1). */
   const gate = { on: false };
   let activity = 0;
+  const doc = new FakeDocument();
   const companion = createCompanion({
     nav,
     session: () => {
@@ -171,11 +210,13 @@ function setup(options: Partial<CompanionOptions> = {}) {
       gated: () => gate.on,
       alert: () => null,
       typing: () => false,
+      keyboard: () => ({ isOpen: false, dismiss: () => undefined }),
       activity: () => {
         activity += 1;
       },
       lifecycle: () => () => undefined,
     },
+    doc: () => doc as never,
     ...options,
   });
   const last = (): FakeSession => sessions[sessions.length - 1]!;
@@ -188,7 +229,7 @@ function setup(options: Partial<CompanionOptions> = {}) {
     nav.handle('OK');
     await flush();
   };
-  return { nav, companion, sessions, last, view, press, timers, gate, activity: () => activity, setLang: (next: string) => (lang = next) };
+  return { nav, companion, sessions, last, view, press, timers, gate, doc, activity: () => activity, setLang: (next: string) => (lang = next) };
 }
 
 /** A companion showing the QR of an opened room. */
@@ -435,18 +476,97 @@ describe('a phone taken', () => {
     expect(t.activity()).toBe(0);
   });
 
-  it('refuses every other request until steps 78c-78f, each once', async () => {
+  it('refuses every other request until steps 78d–78f, each once', async () => {
     const t = await withPhone();
     t.last().emit('request', { session: 1, body: { k: 'search', n: 5, query: 'news', from: 0 } });
-    t.last().emit('request', { session: 1, body: { k: 'text', n: 6, text: 'abc', done: false } });
     t.last().emit('request', { session: 1, body: { k: 'lineup', n: 8, of: { t: 'lists' }, from: 0 } });
     expect(t.last().answers).toEqual([
       { k: 'ack', re: 5, why: 'refused' },
-      { k: 'ack', re: 6, why: 'refused' },
       { k: 'ack', re: 8, why: 'refused' },
     ]);
     expect(t.nav.top.id).toBe(REMOTE_SCREEN);
     expect(t.activity()).toBe(0);
+  });
+
+  it('tells the taken phone the focused field from its take, and types its text there (step 78c)', async () => {
+    const t = await withCode();
+    const input = t.doc.field('ne');
+    t.last().emit('link', { connected: true, peer: true });
+    expect(t.last().fields).toEqual([]);
+    await t.last().hello(1);
+    expect(t.last().fields).toEqual([{ f: 1, input: 'text', label: 'Search', value: 'ne', max: 40 }]);
+    expect(t.doc.listeners).toBe(1);
+    t.last().emit('request', { session: 1, body: { k: 'text', n: 6, f: 1, text: 'news', done: false } });
+    expect(t.last().answers).toEqual([{ k: 'ack', re: 6 }]);
+    expect([input.value, input.events, t.activity()]).toEqual(['news', 1, 1]);
+    t.last().emit('request', { session: 1, body: { k: 'text', n: 7, f: 9, text: 'x', done: false } });
+    expect(t.last().answers[1]).toEqual({ k: 'ack', re: 7, why: 'missing' });
+    t.gate.on = true;
+    t.last().emit('request', { session: 1, body: { k: 'text', n: 8, f: 1, text: 'x', done: false } });
+    expect(t.last().answers[2]).toEqual({ k: 'ack', re: 8, why: 'refused' });
+  });
+
+  it("moves the TV's focus down with a text's done, as the keyboard's Done does", async () => {
+    const t = await withCode();
+    const input = t.doc.field('ne');
+    t.last().emit('link', { connected: true, peer: true });
+    await t.last().hello(1);
+    t.last().emit('request', { session: 1, body: { k: 'key', n: 2, key: 'BACK' } });
+    expect(t.nav.snapshot()).toMatchObject({ screen: 'live', zone: 'rows', index: 0 });
+    t.last().emit('request', { session: 1, body: { k: 'text', n: 3, f: 1, text: 'news', done: false } });
+    expect(t.nav.snapshot()).toMatchObject({ screen: 'live', zone: 'rows', index: 0 });
+    t.last().emit('request', { session: 1, body: { k: 'text', n: 4, f: 1, text: 'news', done: true } });
+    expect(t.nav.snapshot()).toMatchObject({ screen: 'live', zone: 'rows', index: 1 });
+    expect(input.value).toBe('news');
+    expect(t.last().answers).toEqual([
+      { k: 'ack', re: 2 },
+      { k: 'ack', re: 3 },
+      { k: 'ack', re: 4 },
+    ]);
+  });
+
+  it('tells the field again when the phone is back in its seat, not while the TV only reconnects without it', async () => {
+    const t = await withPhone();
+    t.doc.field('a');
+    expect(t.last().fields.map((f) => f.f)).toEqual([1]);
+    t.last().emit('link', { connected: true, peer: true });
+    expect(t.last().fields).toHaveLength(1);
+    t.last().emit('link', { connected: true, peer: false });
+    t.last().emit('link', { connected: false, peer: false });
+    t.last().emit('link', { connected: true, peer: false });
+    expect(t.last().fields).toHaveLength(1);
+    t.last().emit('link', { connected: true, peer: true });
+    expect(t.last().fields.map((f) => [f.f, f.value])).toEqual([
+      [1, ''],
+      [2, 'a'],
+    ]);
+  });
+
+  it("stops telling the field after the phone's bye, a new code, or a typed code's phone asked about", async () => {
+    const bye = await withPhone();
+    bye.last().emit('left', { session: 1 });
+    expect(bye.doc.listeners).toBe(0);
+    bye.last().emit('link', { connected: true, peer: true });
+    expect(bye.last().fields).toHaveLength(1);
+    expect(bye.view()).toEqual({ kind: 'paired', up: true, phone: 'left' });
+    const renewed = await withPhone();
+    await renewed.press('new-code');
+    expect(renewed.doc.listeners).toBe(0);
+    const asked = await withPhone();
+    await asked.last().ask(2, 'code');
+    expect(asked.doc.listeners).toBe(0);
+    asked.last().emit('request', { session: 2, body: { k: 'text', n: 3, f: 1, text: 'x', done: false } });
+    expect(asked.last().answers).toEqual([{ k: 'ack', re: 3, why: 'refused' }]);
+  });
+
+  it('tells an allowed phone the field from its take', async () => {
+    const t = await withCode();
+    t.last().emit('link', { connected: true, peer: true });
+    await t.last().ask(2, 'code');
+    await t.press('allow');
+    t.last().takes[0]!.answer.resolve(true);
+    await flush();
+    expect(t.last().fields).toEqual([{ f: 1, input: 'none', label: '', value: '', max: 0 }]);
   });
 
   it("hears no request of a room it closed: an old session's key moves nothing", async () => {

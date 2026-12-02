@@ -23,8 +23,8 @@ export interface RemoteKeySources {
   /** The gate's view (`null`: the app runs). */
   readonly gate: ReadonlySignal<unknown>;
   readonly alerts: Pick<AlertHost, 'shown' | 'binding'>;
-  /** The TV's own keyboard (ui's shared one). */
-  readonly keyboard: () => { readonly isOpen: boolean };
+  /** The TV's own keyboard (ui's shared one): a phone's text closes it (step 78c). */
+  readonly keyboard: () => { readonly isOpen: boolean; dismiss(): void };
   /** The element with the DOM focus (`document.activeElement`). */
   readonly focused: () => EventTarget | null;
   /** What a remote key tells the live screen and the player. */
@@ -41,6 +41,7 @@ export function remoteKeys(sources: RemoteKeySources): RemoteFileOptions['keys']
     gated: () => sources.gate.peek() !== null,
     alert: () => (sources.alerts.shown.peek() === null ? null : sources.alerts.binding.nav),
     typing: () => sources.keyboard().isOpen || isEditable(sources.focused()),
+    keyboard: () => sources.keyboard(),
     activity: () => sources.activity(),
     lifecycle: (listener) => sources.lifecycle(listener),
   };

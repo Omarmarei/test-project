@@ -135,6 +135,31 @@
   min-width: 0;
 }
 
+/* The box over the pad (RELAY step 78c): the input and "Done" side by side. */
+.phone__type {
+  margin: 1rem 0 0;
+}
+
+/* After `.phone__button` in weight: "Done" sits beside the input, not under it. */
+.phone__type .phone__type-done {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 2.75rem;
+  margin: 0;
+  margin-inline-start: 0.5rem;
+  padding: 0 1rem;
+}
+
+/* One line kept when the hint is empty: the pad doesn't move as the TV's field comes and goes. */
+.phone__type .phone__hint {
+  min-height: 1.5em;
+  line-height: 1.5;
+}
+
+.phone__input:disabled {
+  opacity: 0.6;
+}
+
 .phone__remove {
   flex: 0 0 auto;
   width: 2.75rem;

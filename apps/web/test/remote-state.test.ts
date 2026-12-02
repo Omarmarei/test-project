@@ -84,36 +84,66 @@ describe('the views', () => {
   });
 
   it('connect when the TV takes the session', () => {
-    expect(connected.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: false });
-    expect(run(waiting, { type: 'taken', sas: '222333' }).view).toEqual({ kind: 'connected', sas: '222333', link: 'up', refused: false });
+    expect(connected.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: null, typed: '' });
+    expect(run(waiting, { type: 'taken', sas: '222333' }).view).toEqual({ kind: 'connected', sas: '222333', link: 'up', refused: null, field: null, typed: '' });
   });
 
   it('keep a taken session across the link: down while reconnecting, away while the TV’s seat is empty', () => {
     const down = run(connected, { type: 'link', connected: false, tv: false });
-    expect(down.view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: false });
+    expect(down.view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: null, field: null, typed: '' });
     const away = run(down, { type: 'link', connected: true, tv: false });
-    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: false });
-    expect(run(away, { type: 'link', connected: true, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: false });
+    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: null, field: null, typed: '' });
+    expect(run(away, { type: 'link', connected: true, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: null, typed: '' });
     // A link that is down says down, whatever it said of the TV.
-    expect(run(connected, { type: 'link', connected: false, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: false });
+    expect(run(connected, { type: 'link', connected: false, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: null, field: null, typed: '' });
   });
 
   it("note a key the TV refused until it takes one, across the link's changes (step 78b1)", () => {
     const refused = run(connected, { type: 'keyAnswer', taken: false });
-    expect(refused.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: true });
+    expect(refused.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: 'key', field: null, typed: '' });
     // A second refusal, or a taken key with no note, changes nothing.
     expect(reduceRemote(refused, { type: 'keyAnswer', taken: false })).toBe(refused);
     expect(reduceRemote(connected, { type: 'keyAnswer', taken: true })).toBe(connected);
     const away = run(refused, { type: 'link', connected: true, tv: false });
-    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: true });
-    expect(run(away, { type: 'keyAnswer', taken: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: false });
+    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: 'key', field: null, typed: '' });
+    expect(run(away, { type: 'keyAnswer', taken: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: null, field: null, typed: '' });
   });
 
-  it('take no key answer outside the connected view', () => {
+  it('take no key answer, field, typing or text answer outside the connected view', () => {
     for (const state of [start, connecting, waiting, pairing, ended('bye')]) {
       expect(reduceRemote(state, { type: 'keyAnswer', taken: false })).toBe(state);
       expect(reduceRemote(state, { type: 'keyAnswer', taken: true })).toBe(state);
+      expect(reduceRemote(state, { type: 'field', field: { f: 1, input: 'text', label: 'Search', value: 'a', max: 40 } })).toBe(state);
+      expect(reduceRemote(state, { type: 'typeInput', text: 'a' })).toBe(state);
+      expect(reduceRemote(state, { type: 'textAnswer', taken: false })).toBe(state);
     }
+  });
+
+  it("show the TV's field in the box, with its text; none empties it (step 78c)", () => {
+    const search = run(connected, { type: 'field', field: { f: 3, input: 'text', label: 'Search', value: 'ne', max: 40 } });
+    expect(search.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: { f: 3, input: 'text', label: 'Search', max: 40 }, typed: 'ne' });
+    const typed = run(search, { type: 'typeInput', text: 'news' });
+    expect(typed.view).toMatchObject({ field: { f: 3 }, typed: 'news' });
+    // A new field's text replaces what was typed.
+    expect(run(typed, { type: 'field', field: { f: 4, input: 'password', label: 'Password', value: '', max: 64 } }).view).toMatchObject({ field: { f: 4, input: 'password', label: 'Password', max: 64 }, typed: '' });
+    const none = run(typed, { type: 'field', field: { f: 5, input: 'none', label: '', value: 'stale', max: 0 } });
+    expect(none.view).toMatchObject({ field: null, typed: '' });
+    // Nothing is typed with no field.
+    expect(reduceRemote(none, { type: 'typeInput', text: 'x' })).toBe(none);
+    expect(reduceRemote(connected, { type: 'typeInput', text: 'x' })).toBe(connected);
+    // The link changes what it says, not the box.
+    expect(run(typed, { type: 'link', connected: false, tv: false }).view).toMatchObject({ link: 'down', field: { f: 3 }, typed: 'news' });
+  });
+
+  it('note a text the TV refused until it takes a text or a key, and a key refused after it', () => {
+    const refused = run(connected, { type: 'textAnswer', taken: false });
+    expect(refused.view).toMatchObject({ refused: 'text' });
+    expect(reduceRemote(refused, { type: 'textAnswer', taken: false })).toBe(refused);
+    expect(run(refused, { type: 'keyAnswer', taken: false }).view).toMatchObject({ refused: 'key' });
+    expect(run(refused, { type: 'keyAnswer', taken: true }).view).toMatchObject({ refused: null });
+    expect(run(refused, { type: 'textAnswer', taken: true }).view).toMatchObject({ refused: null });
+    expect(run(run(connected, { type: 'keyAnswer', taken: false }), { type: 'textAnswer', taken: false }).view).toMatchObject({ refused: 'text' });
+    expect(reduceRemote(connected, { type: 'textAnswer', taken: true })).toBe(connected);
   });
 
   it.each<PhoneEndReason>(['time', 'gone', 'taken', 'replaced', 'refused', 'declined', 'bye', 'version'])('end with the client’s reason: %s', (why) => {

@@ -541,6 +541,13 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
   shows "Your TV can't take keys right now" until one is taken. The keys are disabled while the TV
   is away. Home isn't there: it's the TV's own key. Screenshots: `remote-pad-*.png` (the page alone)
   and `phone-remote-<en|ar>-pad.png` (the phone beside the TV app).
+- **The box (step 78c; ADR-017 "A phone's text"):** above the pad, the TV's focused text field by
+  its label, an input of its kind and "Done". Typing there fills the TV's field (its keyboard closes
+  if it was open) one `text` at a time; Enter or "Done" sends `done`, and the TV's focus moves down.
+  A password's box starts empty: what is typed replaces the password, and Done on an empty box keeps
+  it. With no field focused on the TV, the box is disabled and says "Select a text box on your TV".
+  Screenshots: `remote-type-*.png` (the page alone) and `phone-remote-<en|ar>-typed(-tv).png` (the
+  phone beside the TV app).
 - **The heartbeat (step 78b2):** the page's socket sends the relay's text `ping` as it opens and 30 s
   after each pong; a pong missing 10 s later drops the socket and the page reconnects, keeping the
   session. `e2e/remote-page-api.spec.ts` allows those pings, and only those, as the page's text frames.
@@ -590,6 +597,11 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
      (the page stays connected); DOWN and UP move the TV's focus in Settings; OK on "Phone remote"
      opens it again; yellow opens it from the live list; CH + and CH − zap on the player. With an
      update or licence screen on the TV, a key shows the page's "can't take keys" line.
+  10. The box (step 78c), with a phone connected: on the page, Back twice to the live list; UP to
+      the header, then to "Search" and OK. The box above the pad wakes with the TV's label,
+      "Channels, movies and series". Type `test` there: the TV's field fills and the results come.
+      OK on the pad opens the TV's keyboard; typing on the phone again closes it. Enter on the
+      phone: the TV's focus moves to the results and the box waits again.
 
 ## The TV's pairing against the API (step 31c3)
 

@@ -515,7 +515,7 @@ export class PhoneRelay {
       this.options.emit('taken', { sas: this.sas });
       return;
     }
-    if (body.k === 'field') this.options.emit('field', { input: body.input, value: body.value, max: body.max });
+    if (body.k === 'field') this.options.emit('field', { f: body.f, input: body.input, label: body.label, value: body.value, max: body.max });
     else if (body.k !== 'hello') this.answer(body);
   }
 

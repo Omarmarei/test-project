@@ -41,9 +41,16 @@ import { misfits } from './text-fit';
  * (`performance.timeOrigin + performance.now()`). It prints the median, p95 and max (the runbook
  * keeps a run's numbers) and gates only loosely: each median under `LATENCY_MEDIAN_MS`.
  *
+ * Step 78c, the phone's keyboard: the pad takes the TV from Settings to Search; the phone's box
+ * shows the TV's search field by its label; OK from the pad opens the TV's keyboard (the app's own in
+ * English, `keyboard=own`; the TV's own, a DOM focus, in Arabic), and the phone's typing closes it
+ * and fills the field, whose search answers; Done moves the TV to the results; Back to the field
+ * shows its text on the phone again.
+ *
  * The TV's room opens go out with a TEST-NET `cf-connecting-ip` of their own, so the relay's 10
  * opens a minute for 127.0.0.1 stay with e2e/remote-page-api.spec.ts: the QR tests' from 192.0.2.x,
- * the typed tests' from 203.0.113.x, the latency test's from a /64 of 2001:db8:78b2::/48. Each test
+ * the typed tests' from 203.0.113.x, the latency test's from a /64 of 2001:db8:78b2::/48, the
+ * keyboard's from a /64 of 2001:db8:78c0::/48. Each test
  * opens 1 to 4 rooms; every room on show registers a typed code with the web server through the
  * test front.
  */
@@ -235,6 +242,106 @@ test("a pad key's latency (step 78b2): the tap to the TV's painted focus, and th
   });
   expect(errors).toEqual([]);
 });
+
+for (const { locale, tag, keyboard } of [
+  { locale: 'en-US', tag: 'en', keyboard: 'own' },
+  { locale: 'ar-SA', tag: 'ar', keyboard: 'native' },
+] as const) {
+  test(`the phone's keyboard (step 78c): the TV's search field from the phone, its keyboard closed by the phone's typing, Done to the results (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(150_000);
+    const words = tag === 'ar' ? AR : ENGLISH;
+    const back = tag === 'ar' ? 'RIGHT' : 'LEFT';
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const rooms = await routeRooms(page, `2001:db8:78c0:${SEED.toString(16)}::1`);
+    const screen = page.getByTestId('remote');
+    await withFront(async (front) => {
+      const query = `locale=${locale}&api=${encodeURIComponent(front.origin)}`;
+      await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
+      if (keyboard === 'own') {
+        // Onboarded on the native keyboard (the helper types on the desktop's), then the TV starts again with its own.
+        await page.goto(`/?${query}&keyboard=own`);
+        await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^live\//);
+        await settled(page.getByTestId('live'));
+      }
+      await openSettings(remote, tag === 'ar' ? 'LEFT' : 'RIGHT');
+      await toSettingsRow(remote, 'remote');
+      await remote.press('OK');
+      await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+      const link = (await screen.getAttribute('data-link'))!;
+      expect(rooms.opened()).toBe(1);
+      await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+
+      const context = await browser.newContext({ ...devices['Pixel 7'], locale });
+      try {
+        const phone = await context.newPage();
+        const phoneErrors = trackErrors(phone);
+        await phone.goto(link);
+        await expect(phone.getByTestId('remote')).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
+        const pad = phone.getByTestId('pad');
+        const tap = (key: string): Promise<void> => pad.locator(`[data-key="${key}"]`).click();
+        const box = phone.getByTestId('type-input');
+        const search = page.getByTestId('search-screen');
+        const field = page.getByTestId('search-field').locator('input');
+
+        await test.step('no field on the TV: the box waits', async () => {
+          await tap('BACK');
+          await remote.expectFocus(settingsRow('remote'));
+          await expect(box).toBeDisabled();
+          await expect(box).toHaveAttribute('data-input', 'none');
+        });
+
+        await test.step("the pad to Search: the phone's box shows the TV's field by its label", async () => {
+          await tap('BACK');
+          await remote.expectFocus('live/header/5');
+          await tap(back);
+          await remote.expectFocus('live/header/4');
+          await tap('OK');
+          await remote.expectFocus('search/field/0');
+          await expect(box).toBeEnabled();
+          await expect(box).toHaveAttribute('data-input', 'text');
+          await expect(box).toHaveValue('');
+          await expect(phone.getByTestId('type-label')).toHaveText(words['search.field']);
+        });
+
+        await test.step("the TV's keyboard open, the phone types: the keyboard closes, the field fills, the search answers", async () => {
+          await tap('OK');
+          await expect(search).toHaveAttribute('data-editing', 'search-field');
+          if (keyboard === 'own') await expect(page.locator('.z-kbd')).toHaveCount(1);
+          else await expect.poll(() => page.evaluate(() => document.activeElement?.id ?? '')).toBe('search-field');
+          // A refused key while the TV's keyboard types: the line says keys.
+          await tap('DOWN');
+          await expect(phone.getByTestId('key-note')).toHaveAttribute('data-refused', 'key');
+          await box.fill('lablo test');
+          await expect(search).toHaveAttribute('data-editing', '');
+          await expect(page.locator('.z-kbd')).toHaveCount(0);
+          expect(await page.evaluate(() => document.activeElement?.id ?? '')).not.toBe('search-field');
+          await expect(field).toHaveValue('lablo test');
+          await expect(search).toHaveAttribute('data-answered', 'lablo test');
+          await expect(search).not.toHaveAttribute('data-count', '0');
+          await expect(phone.getByTestId('key-note')).toHaveCount(0);
+          await remote.expectFocus('search/field/0');
+          await page.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-typed-tv.png`, animations: 'disabled' });
+          await phone.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-typed.png`, fullPage: true });
+        });
+
+        await test.step("Done moves the TV to the results; Back to the field shows its text on the phone again", async () => {
+          await box.press('Enter');
+          await remote.expectFocus('search/results/0');
+          await expect(box).toBeDisabled();
+          await tap('BACK');
+          await remote.expectFocus('search/field/0');
+          await expect(box).toBeEnabled();
+          await expect(box).toHaveValue('lablo test');
+        });
+        expect(phoneErrors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+    expect(errors).toEqual([]);
+  });
+}
 
 for (const { locale, tag, n } of [
   { locale: 'en-US', tag: 'en', n: 1 },

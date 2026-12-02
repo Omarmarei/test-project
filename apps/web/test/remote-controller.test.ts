@@ -154,7 +154,7 @@ describe("the remote page's controller", () => {
     expect(s.socket().url).toBe(`ws://127.0.0.1:8790/v1/rooms/${ROOM}/phone?key=${seat}`);
   });
 
-  it('passes the link, the six digits and the take on, in the page’s terms; the TV’s field waits for step 78c', () => {
+  it('passes the link, the six digits, the take and the TV’s field on, in the page’s terms', () => {
     const s = setup();
     s.socket().held(false);
     expect(s.events.slice(1)).toEqual([{ type: 'link', connected: true, tv: false }]);
@@ -168,9 +168,8 @@ describe("the remote page's controller", () => {
     expect(s.events.slice(2)).toEqual([{ type: 'link', connected: true, tv: true }, { type: 'hello', sas }]);
     s.socket().frame(session.seal(utf8(JSON.stringify({ k: 'ack', re: (hello as { n: number }).n }))));
     expect(s.events.at(-1)).toEqual({ type: 'taken', sas });
-    const count = s.events.length;
-    s.socket().frame(session.seal(utf8(JSON.stringify({ k: 'field', input: 'text', value: '', max: 64 }))));
-    expect(s.events).toHaveLength(count);
+    s.socket().frame(session.seal(utf8(JSON.stringify({ k: 'field', f: 1, input: 'text', label: 'Search', value: 'ne', max: 64 }))));
+    expect(s.events.at(-1)).toEqual({ type: 'field', field: { f: 1, input: 'text', label: 'Search', value: 'ne', max: 64 } });
     s.socket().drop(1006);
     expect(s.events.at(-1)).toEqual({ type: 'link', connected: false, tv: false });
   });
@@ -195,6 +194,89 @@ describe("the remote page's controller", () => {
     ]);
   });
 
+  it("sends the box's text for the TV's field, one in flight, the newest when the answer comes (step 78c)", async () => {
+    const s = setup();
+    const tv = taken(s);
+    const got: unknown[] = [];
+    // Each frame opens once (the replay guard), so they are read as they come.
+    const sent = (): unknown[] => {
+      while (before + got.length < s.socket().sent.length) got.push(read(tv, s.socket().sent[before + got.length]!));
+      return got;
+    };
+    const field = (body: object): void => s.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'field', label: 'Search', value: '', max: 40, ...body }))));
+    const answer = async (body: object): Promise<void> => {
+      s.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'ack', ...body }))));
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    };
+    const before = s.socket().sent.length;
+    s.remote.type('x');
+    s.remote.submit();
+    expect(sent()).toEqual([]);
+    field({ f: 4, input: 'text' });
+    s.remote.type('n');
+    s.remote.type('ne');
+    s.remote.type('new');
+    expect(sent()).toEqual([{ k: 'text', n: 2, f: 4, text: 'n', done: false }]);
+    const count = s.events.length;
+    await answer({ re: 2 });
+    expect(sent()[1]).toEqual({ k: 'text', n: 3, f: 4, text: 'new', done: false });
+    s.remote.type('news');
+    s.remote.submit();
+    await answer({ re: 3, why: 'refused' });
+    expect(sent()[2]).toEqual({ k: 'text', n: 4, f: 4, text: 'news', done: true });
+    await answer({ re: 4, why: 'missing' });
+    expect(sent()).toHaveLength(3);
+    expect(s.events.slice(count)).toEqual([
+      { type: 'textAnswer', taken: true },
+      { type: 'textAnswer', taken: false },
+    ]);
+  });
+
+  it('keeps a waiting Done when more is typed: the newest text goes with it', async () => {
+    const s = setup();
+    const tv = taken(s);
+    const before = s.socket().sent.length;
+    const sent = (): unknown[] => s.socket().sent.slice(before).map((frame) => read(tv, frame));
+    s.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'field', f: 1, input: 'text', label: '', value: '', max: 40 }))));
+    s.remote.type('n');
+    s.remote.submit();
+    s.remote.type('ne');
+    s.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'ack', re: 2 }))));
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(sent()).toEqual([
+      { k: 'text', n: 2, f: 1, text: 'n', done: false },
+      { k: 'text', n: 3, f: 1, text: 'ne', done: true },
+    ]);
+  });
+
+  it("sends Enter on a box not typed in as null, drops a waiting text at a new field, and types nothing with none", async () => {
+    const s = setup();
+    const tv = taken(s);
+    const before = s.socket().sent.length;
+    const got: unknown[] = [];
+    const sent = (): unknown[] => {
+      while (before + got.length < s.socket().sent.length) got.push(read(tv, s.socket().sent[before + got.length]!));
+      return got;
+    };
+    const field = (body: object): void => s.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'field', label: '', value: '', max: 64, ...body }))));
+    field({ f: 1, input: 'password' });
+    s.remote.submit();
+    expect(sent()).toEqual([{ k: 'text', n: 2, f: 1, text: null, done: true }]);
+    s.remote.type('secret');
+    field({ f: 2, input: 'text', value: 'me' });
+    s.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'ack', re: 2 }))));
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(sent()).toHaveLength(1);
+    s.remote.submit();
+    expect(sent()[1]).toEqual({ k: 'text', n: 3, f: 2, text: null, done: true });
+    field({ f: 3, input: 'none', max: 0 });
+    s.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'ack', re: 3 }))));
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    s.remote.type('x');
+    s.remote.submit();
+    expect(sent()).toHaveLength(2);
+  });
+
   it('says nothing of a key with no answer: before the take, or lost with the link', async () => {
     const s = setup();
     s.socket().held(true);
@@ -212,10 +294,12 @@ describe("the remote page's controller", () => {
     expect(s.events.slice(count).filter((e) => e.type === 'keyAnswer')).toEqual([]);
   });
 
-  it('sends no key from a link that doesn’t work, nor from the typed code’s field', () => {
+  it('sends no key or text from a link that doesn’t work, nor from the typed code’s field', () => {
     for (const hash of ['', `#r=${ROOM}`]) {
       const s = setup(hash);
       s.remote.key('OK');
+      s.remote.type('a');
+      s.remote.submit();
       expect(s.sockets).toEqual([]);
     }
   });
