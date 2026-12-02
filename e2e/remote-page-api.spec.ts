@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test';
 import { devices, expect, test } from '@playwright/test';
-import type { ByteTransport, RelayEvents, RelaySocket, RelayTimers } from '@lablo/data';
+import type { ByteTransport, RelayAnswer, RelayEvents, RelayRequest, RelaySocket, RelayTimers } from '@lablo/data';
 import { RELAY_RETRY_MS, RelayService, fetchTransport } from '@lablo/data';
 import { newBoxKeyPair, randomBytes, toBase64Url } from '@lablo/crypto';
 import { RELAY_PING, remoteCodeResponseSchema } from '@lablo/protocol/relay';
+import type { RelayAckReason, RelayRow } from '@lablo/protocol/relay-frames';
 import { relayCsp } from '../apps/web/next.config';
 import { AR, EN } from '../apps/web/src/phone/catalog';
 import { SEATS_KEY } from '../apps/web/src/remote/seats';
@@ -29,6 +30,11 @@ import { misfits } from './text-fit';
  * (`null` on a password's box not typed in); a refused text's line; the field gone disables the box;
  * its text fits at both widths, in both languages. Its rooms open from `2001:db8:78c:<seed>::/64`.
  *
+ * The search (step 78d): the second tab's field sends `search` bodies as typed (the TV here answers
+ * pages of a made-up list), the line says what was found, "Show more" asks for the next page, a tap
+ * sends `play` with the hit's key, and the TV's refusals show a line; its text and layout fit at both
+ * widths, in both languages. Its rooms open from `2001:db8:78d:<seed>::/64`.
+ *
  * The typed code (step 78a2a): `/r` with no link asks for the code; the test registers one for
  * the TV's room at `POST /v1/remote`, as the TV will (step 78a2b, with its second key), and the
  * phone types it. Its errors, a broken link's way to the field, and the field's text at a Pixel
@@ -43,6 +49,8 @@ const SEED = Math.floor(Date.now() / 1000) % 120;
 const typedAddress = (n: 0 | 1): string => `198.51.100.${SEED * 2 + n}`;
 /** The box's tests' room opens (step 78c): a /64 of their own per run (the three TEST-NET blocks are taken, 2001:db8:78b2:: is the latency test's). */
 const BOX_ADDRESS = `2001:db8:78c:${SEED}::1`;
+/** The search's tests' room opens (step 78d): a /64 of their own per run. */
+const SEARCH_ADDRESS = `2001:db8:78d:${SEED}::1`;
 
 /** The policy the build gives `/r` (a build without `LABLO_RELAY_ORIGIN`: the dev relay's). */
 const BUILT_RELAY_CSP = relayCsp(`ws${REMOTE_RELAY_ORIGIN.slice(4)}`);
@@ -63,6 +71,11 @@ class Tv {
   readonly keys: string[] = [];
   /** The box's texts the TV heard (step 78c), answered as the keys are. */
   readonly texts: Array<{ f: number; text: string | null; done: boolean }> = [];
+  /** The search's requests the TV heard (step 78d), answered by `searching` and `playing` when set. */
+  readonly searches: Array<Extract<RelayRequest, { k: 'search' }>> = [];
+  readonly plays: string[] = [];
+  searching: ((body: Extract<RelayRequest, { k: 'search' }>) => RelayAnswer) | null = null;
+  playing: ((key: string) => RelayAckReason | null) | null = null;
   refusing = false;
   room = '';
   key = '';
@@ -104,6 +117,13 @@ class Tv {
           if (body.k === 'key') this.keys.push(body.key);
           else this.texts.push({ f: body.f, text: body.text, done: body.done });
           this.service.answer(this.refusing ? { k: 'ack', re: body.n, why: 'refused' } : { k: 'ack', re: body.n });
+        } else if (body?.k === 'search') {
+          this.searches.push(body);
+          if (this.searching !== null) this.service.answer(this.searching(body));
+        } else if (body?.k === 'play') {
+          this.plays.push(body.key);
+          const why = this.playing === null ? undefined : this.playing(body.key);
+          if (why !== undefined) this.service.answer(why === null ? { k: 'ack', re: body.n } : { k: 'ack', re: body.n, why });
         }
       },
       timers,
@@ -334,6 +354,149 @@ test('the box: the TV’s field, the text typed into it, a password, a refusal (
   await boxFlow(page, 'en');
 });
 
+type ItemRow = Extract<RelayRow, { t: 'item' }>;
+
+/** A made-up list the TV's search answers with (step 78d): 120 hits of every kind, the second one's name long, every other one in a group. */
+function hitRows(lang: 'en' | 'ar'): ItemRow[] {
+  const kinds = ['live', 'movie', 'series'] as const;
+  return Array.from({ length: 120 }, (_, i) => {
+    const kind = kinds[i % 3]!;
+    const name = i === 1 ? (lang === 'en' ? 'Lablo Test with a very long name that wraps over lines '.repeat(4) : 'قناة لابلو التجريبية ذات الاسم الطويل جدًا الذي يلتف على عدة أسطر '.repeat(3)).trim() : lang === 'en' ? `Lablo Test ${i}` : `لابلو تجربة ${i}`;
+    const row: ItemRow = { t: 'item', key: `x:src1:${kind}:${i}`, kind, name };
+    if (i % 2 === 0) row.group = lang === 'en' ? `News ${i}` : `أخبار ${i}`;
+    return row;
+  });
+}
+
+const tab = (page: Page, id: 'pad' | 'search') => page.getByTestId(`tab-${id}`);
+const searchInput = (page: Page) => page.getByTestId('search-input');
+const searchLine = (page: Page) => page.getByTestId('search-line');
+const searchNote = (page: Page) => page.getByTestId('search-note');
+const hits = (page: Page) => page.getByTestId('hit');
+
+/** The search tab (step 78d) on a taken phone, in `lang`: the field, two pages and the last, a tap, the TV's refusals, the layout. */
+async function searchFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
+  const words = lang === 'en' ? EN : AR;
+  const tv = await Tv.open(lang, SEARCH_ADDRESS);
+  const rows = hitRows(lang);
+  tv.searching = (body) => ({ k: 'results', re: body.n, total: body.query.trim().length === 1 ? 1234 : rows.length, from: body.from, rows: rows.slice(body.from, body.from + 50) });
+  tv.playing = () => null;
+  const net = watch(page);
+  await page.goto(tv.qrPath);
+  const hello = await tv.hello(1);
+  expect(tv.service.take(hello.session)).toBe(true);
+  await expect(remote(page)).toHaveAttribute('data-view', 'connected');
+
+  // The pad's tab first; the search's tab shows its field, the hint under it.
+  await expect(tab(page, 'pad')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab(page, 'pad')).toHaveText(words['remote.tabPad'] as string);
+  await expect(page.getByTestId('panel-pad')).toBeVisible();
+  await tab(page, 'search').click();
+  await expect(tab(page, 'search')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab(page, 'pad')).toHaveAttribute('aria-selected', 'false');
+  await expect(page.getByTestId('panel-search')).toHaveAttribute('aria-labelledby', 'tab-search');
+  await expect(pad(page)).toHaveCount(0);
+  await expect(searchInput(page)).toBeEnabled();
+  await expect(searchInput(page)).toHaveAttribute('dir', 'auto');
+  await expect(searchLine(page)).toHaveText(words['remote.searchHint'] as string);
+  await fits(page, `remote-search-empty-${lang}`);
+
+  // Typed: a search per change, each from the top; the rows of the last, with the count.
+  const query = lang === 'en' ? 'lablo' : 'لابلو';
+  for (let i = 1; i <= query.length; i++) await searchInput(page).fill(query.slice(0, i));
+  await expect.poll(() => tv.searches.at(-1)?.query).toBe(query);
+  for (const asked of tv.searches) {
+    expect(query.startsWith(asked.query)).toBe(true);
+    expect([asked.from, asked.kinds]).toEqual([0, undefined]);
+  }
+  await expect(searchLine(page)).toHaveAttribute('data-state', 'count');
+  await expect(hits(page)).toHaveCount(50);
+  await expect(searchLine(page)).toContainText('120');
+  const first = hits(page).first();
+  await expect(first).toHaveAttribute('data-key', 'x:src1:live:0');
+  await expect(first.locator('.phone__hit-name')).toHaveText(rows[0]!.name);
+  await expect(first.locator('.phone__hit-meta')).toHaveText(`${words['remote.kind.live'] as string} · ${lang === 'en' ? 'News 0' : 'أخبار 0'}`);
+  await expect(hits(page).nth(1).locator('.phone__hit-meta')).toHaveText(words['remote.kind.movie'] as string);
+
+  // The tabs side by side in the card, the field and the hits inside the panel, at both widths.
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: page.viewportSize()!.height });
+    const [tabs, padTab, searchTab, panel, input, hit] = await Promise.all(
+      [page.getByTestId('tabs'), tab(page, 'pad'), tab(page, 'search'), page.getByTestId('panel-search'), searchInput(page), hits(page).nth(1)].map((l) => l.boundingBox()),
+    );
+    expect(Math.abs(padTab!.y - searchTab!.y)).toBeLessThan(1);
+    for (const part of [padTab!, searchTab!]) {
+      expect(part.x).toBeGreaterThanOrEqual(tabs!.x - 0.5);
+      expect(part.x + part.width).toBeLessThanOrEqual(tabs!.x + tabs!.width + 0.5);
+      expect(part.height).toBeGreaterThanOrEqual(44);
+    }
+    for (const part of [input!, hit!]) {
+      expect(part.x).toBeGreaterThanOrEqual(panel!.x - 0.5);
+      expect(part.x + part.width).toBeLessThanOrEqual(panel!.x + panel!.width + 0.5);
+    }
+    // The long name wraps inside its button.
+    expect(hit!.height).toBeGreaterThan(60);
+  }
+  await page.setViewportSize({ width: WIDTHS[0], height: page.viewportSize()!.height });
+  await fits(page, `remote-search-${lang}`);
+
+  // "Show more": the next page from the rows on show, twice; then no more.
+  await page.getByTestId('search-more').click();
+  await expect(hits(page)).toHaveCount(100);
+  await page.getByTestId('search-more').click();
+  await expect(hits(page)).toHaveCount(120);
+  await expect(page.getByTestId('search-more')).toHaveCount(0);
+  expect(tv.searches.slice(-2).map((asked) => [asked.query, asked.from])).toEqual([
+    [query, 50],
+    [query, 100],
+  ]);
+
+  // A tap opens the hit on the TV: its key; the TV's refusals say why.
+  await hits(page).nth(4).click();
+  await expect.poll(() => tv.plays.at(-1)).toBe('x:src1:movie:4');
+  await expect(searchNote(page)).toHaveCount(0);
+  tv.playing = () => 'locked';
+  await hits(page).nth(5).click();
+  await expect(searchNote(page)).toHaveText(words['remote.searchLocked'] as string);
+  tv.playing = () => 'missing';
+  await hits(page).nth(6).click();
+  await expect(searchNote(page)).toHaveAttribute('data-note', 'missing');
+  await expect(searchNote(page)).toHaveText(words['remote.searchMissing'] as string);
+  await fits(page, `remote-search-note-${lang}`);
+  tv.playing = () => null;
+  await hits(page).nth(7).click();
+  await expect(searchNote(page)).toHaveCount(0);
+
+  // More than the TV lists: the best 200 of them all.
+  await searchInput(page).fill(lang === 'en' ? 'a' : 'ل');
+  await expect(searchLine(page)).toHaveAttribute('data-state', 'best');
+  await expect(searchLine(page)).toContainText('200');
+  await expect(searchLine(page)).toContainText('1234');
+  // A search the TV refuses: the line says so, the rows before stay.
+  tv.searching = (body) => ({ k: 'ack', re: body.n, why: 'refused' });
+  await searchInput(page).fill(lang === 'en' ? 'ab' : 'لا');
+  await expect(searchNote(page)).toHaveText(words['remote.searchRefused'] as string);
+  await expect(hits(page)).toHaveCount(50);
+  // Blank: no rows, the hint again.
+  await searchInput(page).fill(' ');
+  await expect(hits(page)).toHaveCount(0);
+  await expect(searchLine(page)).toHaveText(words['remote.searchHint'] as string);
+
+  // The TV away: the search waits; the pad's tab is as it was.
+  tv.away();
+  await expect(searchInput(page)).toBeDisabled();
+  tv.back();
+  await expect(searchInput(page)).toBeEnabled();
+  await tab(page, 'pad').click();
+  await expect(pad(page)).toBeVisible();
+  await net.check(tv.room, await seatOf(page, tv.room));
+  tv.close();
+}
+
+test('the search: typed, paged, a tap, the TV’s refusals (step 78d)', async ({ page }) => {
+  await searchFlow(page, 'en');
+});
+
 test('the QR link: waiting for the TV, the six digits on both, connected, the TV away and back, and the TV’s bye', async ({ page }) => {
   const tv = await Tv.open('en');
   const net = watch(page);
@@ -549,6 +712,10 @@ test('the room’s end: the page says so and forgets the seat key', async ({ pag
 
 test.describe('in Arabic', () => {
   test.use({ locale: 'ar-SA' });
+
+  test('the search, in Arabic (step 78d)', async ({ page }) => {
+    await searchFlow(page, 'ar');
+  });
 
   test('the box, in Arabic (step 78c)', async ({ page }) => {
     await boxFlow(page, 'ar');

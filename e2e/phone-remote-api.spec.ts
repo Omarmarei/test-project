@@ -4,6 +4,7 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { AR as PHONE_AR, EN as PHONE_EN } from '../apps/web/src/phone/catalog';
 import { expectAnswer, expectShown, notice, pushAlert } from './alerts';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
@@ -47,10 +48,16 @@ import { misfits } from './text-fit';
  * and fills the field, whose search answers; Done moves the TV to the results; Back to the field
  * shows its text on the phone again.
  *
+ * Step 78d, the phone's search: the pad's Back leaves the TV on Settings; the phone's Search tab
+ * searches "lablo test" and lists the TV's own results (its channels, the movie, the show, each
+ * with its kind and group), the TV's screen unchanged; a channel's tap plays it on the TV, and the
+ * pad's Back returns to Settings; the movie's tap opens its details, and Back returns again.
+ *
  * The TV's room opens go out with a TEST-NET `cf-connecting-ip` of their own, so the relay's 10
  * opens a minute for 127.0.0.1 stay with e2e/remote-page-api.spec.ts: the QR tests' from 192.0.2.x,
  * the typed tests' from 203.0.113.x, the latency test's from a /64 of 2001:db8:78b2::/48, the
- * keyboard's from a /64 of 2001:db8:78c0::/48. Each test
+ * keyboard's from a /64 of 2001:db8:78c0::/48, the search's from a /64 of 2001:db8:78d::/48
+ * (above e2e/remote-page-api.spec.ts's). Each test
  * opens 1 to 4 rooms; every room on show registers a typed code with the web server through the
  * test front.
  */
@@ -333,6 +340,101 @@ for (const { locale, tag, keyboard } of [
           await remote.expectFocus('search/field/0');
           await expect(box).toBeEnabled();
           await expect(box).toHaveValue('lablo test');
+        });
+        expect(phoneErrors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+    expect(errors).toEqual([]);
+  });
+}
+
+/** "lablo test" as the TV's search ranks it (e2e/search.spec.ts): its kind, name and group. */
+const LABLO_TEST = [
+  ['live', 'Lablo Test 1 SMPTE', 'Test News'],
+  ['live', 'Lablo Test 2 Clock', 'Test News'],
+  ['live', 'Lablo Test FR - Mire', 'Test News'],
+  ['live', 'Lablo Test 1 SMPTE', 'اختبار - أخبار'],
+  ['live', 'Lablo Kids Test', 'Kids Test | أطفال'],
+  ['live', 'Lablo Sports Test HD', 'Sports Test'],
+  ['live', 'Lablo Sports Test FHD', 'Sports Test'],
+  ['live', 'Lablo Radio Test', 'Radio Test'],
+  ['movie', 'Lablo Test Pattern 4K HEVC', 'Test Patterns'],
+  ['series', 'Lablo Test Series', 'Test Series | مسلسلات تجريبية'],
+] as const;
+
+for (const { locale, tag } of [
+  { locale: 'en-US', tag: 'en' },
+  { locale: 'ar-SA', tag: 'ar' },
+] as const) {
+  test(`the phone's search (step 78d): the TV's results on the phone, a channel's tap played on the TV, the movie's tap its details, Back from the pad (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(150_000);
+    const words = tag === 'ar' ? PHONE_AR : PHONE_EN;
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const rooms = await routeRooms(page, `2001:db8:78d:${(0x200 + SEED).toString(16)}::1`);
+    const screen = page.getByTestId('remote');
+    await withFront(async (front) => {
+      const query = `locale=${locale}&api=${encodeURIComponent(front.origin)}`;
+      await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
+      await openSettings(remote, tag === 'ar' ? 'LEFT' : 'RIGHT');
+      await toSettingsRow(remote, 'remote');
+      await remote.press('OK');
+      await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+      const link = (await screen.getAttribute('data-link'))!;
+      expect(rooms.opened()).toBe(1);
+      await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+
+      const context = await browser.newContext({ ...devices['Pixel 7'], locale });
+      try {
+        const phone = await context.newPage();
+        const phoneErrors = trackErrors(phone);
+        await phone.goto(link);
+        await expect(phone.getByTestId('remote')).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
+        const tap = (key: string): Promise<void> => phone.getByTestId('pad').locator(`[data-key="${key}"]`).click();
+        const tab = (id: 'pad' | 'search'): Promise<void> => phone.getByTestId(`tab-${id}`).click();
+        const hits = phone.getByTestId('hit');
+
+        await test.step("the pad's Back to Settings; the Search tab lists the TV's results, the TV's screen unchanged", async () => {
+          await tap('BACK');
+          await remote.expectFocus(settingsRow('remote'));
+          await tab('search');
+          await phone.getByTestId('search-input').fill('lablo test');
+          await expect(phone.getByTestId('search-line')).toHaveAttribute('data-state', 'count');
+          await expect(phone.getByTestId('search-line')).toHaveText(tag === 'ar' ? '10 نتائج' : '10 results');
+          await expect(hits).toHaveCount(LABLO_TEST.length);
+          const listed = await hits.evaluateAll((buttons) =>
+            buttons.map((button) => [button.getAttribute('data-kind'), button.querySelector('.phone__hit-name')!.textContent, button.querySelector('bdi')?.textContent ?? null]),
+          );
+          expect(listed).toEqual(LABLO_TEST.map(([kind, name, group]) => [kind, name, group]));
+          for (const [i, kind] of [[0, 'live'], [8, 'movie'], [9, 'series']] as const) {
+            await expect(hits.nth(i).locator('.phone__hit-meta')).toHaveText(`${words[`remote.kind.${kind}`] as string} · ${LABLO_TEST[i]![2]}`);
+          }
+          await remote.expectFocus(settingsRow('remote'));
+          await phone.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-search.png`, fullPage: true });
+        });
+
+        await test.step("a channel's tap plays it on the TV; the pad's Back returns to Settings", async () => {
+          await hits.nth(2).click();
+          await expect(page.getByTestId('player-name')).toHaveText('Lablo Test FR - Mire');
+          await expect(phone.getByTestId('search-note')).toHaveCount(0);
+          await page.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-search-played-tv.png`, animations: 'disabled' });
+          await tab('pad');
+          await tap('BACK');
+          await remote.expectFocus(settingsRow('remote'));
+        });
+
+        await test.step("the movie's tap opens its details; the pad's Back returns to Settings", async () => {
+          await tab('search');
+          await expect(hits).toHaveCount(LABLO_TEST.length);
+          await hits.nth(8).click();
+          await expect(page.getByTestId('movie-title')).toHaveText('Lablo Test Pattern 4K HEVC');
+          await remote.expectFocus('movie/actions/0');
+          await expect(phone.getByTestId('search-note')).toHaveCount(0);
+          await tab('pad');
+          await tap('BACK');
+          await remote.expectFocus(settingsRow('remote'));
         });
         expect(phoneErrors).toEqual([]);
       } finally {
