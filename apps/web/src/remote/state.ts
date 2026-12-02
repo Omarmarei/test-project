@@ -19,11 +19,14 @@
  *   search (step 78d; `search`: what is typed, the rows the TV sent for it, a page on its way, the
  *   last note) and the lineup (step 78e2; `lineup`: the view on show, a shelf of rows per scope it
  *   reads, the last note). A new take starts on the pad with the search empty and the lineup unread.
+ *   The lineup's edit controls (step 78f2a; `lineup.edit`): the row whose actions show, its form,
+ *   one edit on its way, the TV's note; after an edit went through, its view's shelves are read
+ *   again in place (`redo`).
  * - `ended`: the client's reason. A join starts again.
  */
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
-import type { RelayPhoneBody, RelayRow } from '@lablo/protocol/relay-frames';
-import { RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
+import type { RelayEdit, RelayPhoneBody, RelayRow } from '@lablo/protocol/relay-frames';
+import { RELAY_CHANNEL_NUMBER_MAX, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import type { ApiResult } from '../phone/api';
 import { normalizeCode } from '../phone/code';
 import type { Lang } from '../phone/lang';
@@ -99,10 +102,16 @@ export type LineupView =
   | { readonly t: 'group'; readonly src: string; readonly name: string; readonly source: string }
   | { readonly t: 'list'; readonly id: string; readonly name: string | null };
 
+/** A shelf read again after an edit (step 78f2a): up to `upto` rows, its next page from `at`. */
+export interface LineupRedo {
+  readonly upto: number;
+  readonly at: number;
+}
+
 /**
  * One scope's rows, as the TV sent them: `total` its count (more than the rows when the TV left
  * some out), `loading` a page on its way, `answered` its first page came, `end` the last page was
- * empty.
+ * empty, `redo` read again after an edit (null: not).
  */
 export interface LineupShelf {
   readonly of: LineupScope;
@@ -111,17 +120,52 @@ export interface LineupShelf {
   readonly loading: boolean;
   readonly answered: boolean;
   readonly end: boolean;
+  readonly redo: LineupRedo | null;
 }
 
-/** The lineup tab (step 78e2): its view, a shelf per scope the view reads (none before its first read), the last note. */
+/** A row the edit controls act on (step 78f2a): a group by its source and name, a channel by its key. */
+export type LineupTarget = { readonly t: 'group'; readonly src: string; readonly name: string } | { readonly t: 'item'; readonly key: string };
+
+/** What a row's action does: a group's hide, show and moves; a channel's rename, number, hide, show and undo. */
+export type LineupAct = 'hide' | 'show' | 'up' | 'down' | 'rename' | 'number' | 'reset';
+
+/** A form in place of a row's actions: a channel's name or number, as typed; `bad`, the number typed isn't one. */
+export interface LineupForm {
+  readonly t: 'rename' | 'number';
+  readonly text: string;
+  readonly bad: boolean;
+}
+
+/**
+ * The lineup's edit controls (step 78f2a): the row whose actions show (null: none), the form in
+ * their place, an edit on its way, the last action sent (a move keeps the actions open, and the
+ * focus goes back to it), and why the TV didn't make the last edit.
+ */
+export interface LineupEdit {
+  readonly row: LineupTarget | null;
+  readonly form: LineupForm | null;
+  readonly saving: boolean;
+  readonly act: LineupAct | null;
+  readonly note: RemoteSearchNote | null;
+}
+
+/** A shelf to read again after an edit: its scope, up to the rows it showed. */
+export interface LineupReread {
+  readonly of: LineupScope;
+  readonly upto: number;
+}
+
+/** The lineup tab (step 78e2): its view, a shelf per scope the view reads (none before its first read), the last note, the edit controls (step 78f2a). */
 export interface RemoteLineup {
   readonly view: LineupView;
   readonly shelves: readonly LineupShelf[];
   readonly note: RemoteSearchNote | null;
+  readonly edit: LineupEdit;
 }
 
 export const HOME: LineupView = { t: 'home' };
-export const EMPTY_LINEUP: RemoteLineup = { view: HOME, shelves: [], note: null };
+export const NO_EDIT: LineupEdit = { row: null, form: null, saving: false, act: null, note: null };
+export const EMPTY_LINEUP: RemoteLineup = { view: HOME, shelves: [], note: null, edit: NO_EDIT };
 
 /** The scopes a view reads, in the order it shows them. */
 export function scopesOf(view: LineupView): LineupScope[] {
@@ -166,6 +210,101 @@ export function shelfHasMore(shelf: LineupShelf): boolean {
 /** Whether "Try again" shows: a shelf whose first page never came, nothing on its way, and not because its scope is gone. */
 export function lineupStuck(lineup: RemoteLineup): boolean {
   return lineup.note !== 'missing' && lineup.shelves.some((shelf) => !shelf.answered && !shelf.loading);
+}
+
+/** The row an Edit acts on: a group or a channel (null: a source or a list, none in step 78f2a). */
+export function targetOf(row: RelayRow): LineupTarget | null {
+  if (row.t === 'group') return { t: 'group', src: row.src, name: row.name };
+  return row.t === 'item' ? { t: 'item', key: row.key } : null;
+}
+
+/** Whether two targets are the same row. */
+export function sameTarget(a: LineupTarget, b: LineupTarget): boolean {
+  if (a.t === 'group') return b.t === 'group' && a.src === b.src && a.name === b.name;
+  return b.t === 'item' && a.key === b.key;
+}
+
+/**
+ * A row's actions in `view` (step 78f2a), at `index` of its shelf's `total`: a group's in its
+ * source's groups (hide or show, up but on the first, down but on the last); a group's channel's
+ * (rename, number, hide or show, and undo when renamed, renumbered or hidden, but not locked: the
+ * PIN stays on the TV). None elsewhere.
+ */
+export function actionsOf(view: LineupView, row: RelayRow, index: number, total: number): LineupAct[] {
+  if (view.t === 'groups' && row.t === 'group') {
+    const acts: LineupAct[] = [row.hidden === true ? 'show' : 'hide'];
+    if (index > 0) acts.push('up');
+    if (index + 1 < total) acts.push('down');
+    return acts;
+  }
+  if (view.t !== 'group' || row.t !== 'item') return [];
+  const acts: LineupAct[] = ['rename', 'number', row.hidden === true ? 'show' : 'hide'];
+  if ((row.edited === true || row.hidden === true) && row.locked !== true) acts.push('reset');
+  return acts;
+}
+
+/** An action's edit, without a form: a group's hide, show, or move to its neighbour's place; a channel's hide, show or undo. Null for the rest. */
+export function actEdit(row: RelayRow, index: number, act: LineupAct): RelayEdit | null {
+  if (row.t === 'group') {
+    const group = { src: row.src, name: row.name };
+    if (act === 'hide' || act === 'show') return { kind: 'group', change: { op: act, group } };
+    if (act === 'up' || act === 'down') return { kind: 'group', change: { op: 'move', group, to: act === 'up' ? index - 1 : index + 1 } };
+    return null;
+  }
+  if (row.t !== 'item' || (act !== 'hide' && act !== 'show' && act !== 'reset')) return null;
+  return { kind: 'channel', change: { op: act, key: row.key } };
+}
+
+/** The digits an Arabic keyboard types: Arabic-Indic (from U+0660) and Eastern Arabic-Indic (from U+06F0). */
+const ARABIC_ZERO = 0x0660;
+const EASTERN_ZERO = 0x06f0;
+
+/** `text` with Arabic digits as ASCII ones. */
+function asciiDigits(text: string): string {
+  let out = '';
+  for (const char of text) {
+    const code = char.charCodeAt(0);
+    if (code >= ARABIC_ZERO && code <= ARABIC_ZERO + 9) out += String(code - ARABIC_ZERO);
+    else if (code >= EASTERN_ZERO && code <= EASTERN_ZERO + 9) out += String(code - EASTERN_ZERO);
+    else out += char;
+  }
+  return out;
+}
+
+/**
+ * A form's edit of a channel (step 78f2a), as the TV's own forms make it: the name trimmed, or the
+ * number (digits only, Arabic ones too, 1 to 9999); empty is the provider's (`null`). Null when it
+ * changes nothing: the name or the number on show, or empty with no change of the user's. `'bad'`:
+ * the number typed isn't one.
+ */
+export function formEdit(row: RelayRow, form: LineupForm): RelayEdit | 'bad' | null {
+  if (row.t !== 'item') return null;
+  const key = row.key;
+  const text = (form.t === 'rename' ? form.text : asciiDigits(form.text)).trim();
+  if (text === '') {
+    if (row.edited !== true) return null;
+    return form.t === 'rename' ? { kind: 'channel', change: { op: 'rename', key, name: null } } : { kind: 'channel', change: { op: 'number', key, number: null } };
+  }
+  if (form.t === 'rename') return text === row.name ? null : { kind: 'channel', change: { op: 'rename', key, name: text } };
+  if (!/^[0-9]+$/.test(text)) return 'bad';
+  const number = Number(text);
+  if (number < 1 || number > RELAY_CHANNEL_NUMBER_MAX) return 'bad';
+  return number === row.num ? null : { kind: 'channel', change: { op: 'number', key, number } };
+}
+
+/** Whether the edit controls wait: an edit on its way, or its view read again. */
+export function editBusy(lineup: RemoteLineup): boolean {
+  return lineup.edit.saving || lineup.shelves.some((shelf) => shelf.redo !== null);
+}
+
+/** What an edit that went through reads again: each answered shelf of the view on show, up to its rows. */
+export function rereadOf(lineup: RemoteLineup): LineupReread[] {
+  return lineup.shelves.filter((shelf) => shelf.answered).map((shelf) => ({ of: shelf.of, upto: shelf.rows.length }));
+}
+
+/** Whether a re-read's page from `from` with `count` rows is its last: an empty page, the rows it showed, or the TV's total. */
+export function rereadLast(from: number, count: number, upto: number, total: number): boolean {
+  return count === 0 || from + count >= upto || from + count >= total;
 }
 
 /** Why a typed code didn't open a room: what was typed can't be a code, no TV shows it (or it ended), too many tries, no answer. */
@@ -235,6 +374,18 @@ export type RemoteEvent =
   | { readonly type: 'lineupAnswer'; readonly of: LineupScope; readonly from: number; readonly total: number; readonly rows: readonly RelayRow[] }
   /** No rows of `of`: the TV said why (`refused`, `missing`), or no answer came (`failed`). */
   | { readonly type: 'lineupNote'; readonly of: LineupScope; readonly note: RemoteSearchNote }
+  /** A row's actions opened by its Edit, or closed (null) (step 78f2a). */
+  | { readonly type: 'editRow'; readonly row: LineupTarget | null }
+  /** A form in place of the row's actions, with its starting text, or back to the actions (null). */
+  | { readonly type: 'editForm'; readonly form: { readonly t: LineupForm['t']; readonly text: string } | null }
+  /** The form's text as typed. */
+  | { readonly type: 'editInput'; readonly text: string }
+  /** The form's number isn't one: nothing went. */
+  | { readonly type: 'editBad' }
+  /** An action's or a form's edit went to the TV. */
+  | { readonly type: 'editSent'; readonly act: LineupAct }
+  /** The TV's answer to the edit: made (null), or why not; once made, the shelves the controller reads again. */
+  | { readonly type: 'edited'; readonly note: RemoteSearchNote | null; readonly reread: readonly LineupReread[] }
   | { readonly type: 'ended'; readonly why: PhoneEndReason };
 
 /** What an end offers: join again with the same seat key, reload the page, or nothing (a new QR). */
@@ -324,6 +475,13 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
     case 'lineupAnswer':
     case 'lineupNote':
       return view.kind === 'connected' ? lined(state, view, event) : state;
+    case 'editRow':
+    case 'editForm':
+    case 'editInput':
+    case 'editBad':
+    case 'editSent':
+    case 'edited':
+      return view.kind === 'connected' ? edits(state, view, event) : state;
     case 'played':
       if (view.kind !== 'connected') return state;
       return event.panel === 'search' ? searched(state, view, event) : lined(state, view, event);
@@ -335,14 +493,52 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
 type Connected = Extract<RemoteView, { kind: 'connected' }>;
 type SearchEvent = Extract<RemoteEvent, { type: 'searchInput' | 'searchMore' | 'searchAnswer' | 'searchNote' | 'played' }>;
 type LineupEvent = Extract<RemoteEvent, { type: 'lineupOpen' | 'lineupMore' | 'lineupAnswer' | 'lineupNote' | 'played' }>;
+type EditEvent = Extract<RemoteEvent, { type: 'editRow' | 'editForm' | 'editInput' | 'editBad' | 'editSent' | 'edited' }>;
+
+/** The lineup's edit controls on the connected view (step 78f2a). */
+function edits(state: RemoteState, view: Connected, event: EditEvent): RemoteState {
+  const lineup = view.lineup;
+  const edit = lineup.edit;
+  const next = (changed: RemoteLineup): RemoteState => ({ ...state, view: { ...view, lineup: changed } });
+  const put = (changed: LineupEdit): RemoteState => next({ ...lineup, edit: changed });
+  if (event.type === 'edited') {
+    // The shelves the controller reads again: those of its plan on show and already answered.
+    let planned = false;
+    const shelves = lineup.shelves.map((shelf): LineupShelf => {
+      const plan = event.reread.find((r) => sameScope(r.of, shelf.of));
+      if (plan === undefined || !shelf.answered) return shelf;
+      planned = true;
+      return { ...shelf, loading: true, redo: { upto: plan.upto, at: 0 } };
+    });
+    if (!edit.saving) return planned ? next({ ...lineup, shelves }) : state;
+    if (event.note !== null) return next({ ...lineup, shelves, edit: { ...edit, saving: false, note: event.note } });
+    // Made: the actions close, but a move's stay on the moved row.
+    const moved = edit.act === 'up' || edit.act === 'down';
+    return next({ ...lineup, shelves, edit: moved ? { ...NO_EDIT, row: edit.row, act: edit.act } : NO_EDIT });
+  }
+  if (editBusy(lineup)) return state;
+  switch (event.type) {
+    case 'editRow':
+      return put(event.row === null ? NO_EDIT : { ...NO_EDIT, row: event.row });
+    case 'editForm':
+      if (edit.row === null) return state;
+      return put({ ...edit, form: event.form === null ? null : { t: event.form.t, text: event.form.text, bad: false }, note: null });
+    case 'editInput':
+      return edit.form === null ? state : put({ ...edit, form: { ...edit.form, text: event.text, bad: false } });
+    case 'editBad':
+      return edit.form === null ? state : put({ ...edit, form: { ...edit.form, bad: true } });
+    case 'editSent':
+      return edit.row === null ? state : put({ ...edit, saving: true, act: event.act, note: null });
+  }
+}
 
 /** The lineup tab's events on the connected view (step 78e2). */
 function lined(state: RemoteState, view: Connected, event: LineupEvent): RemoteState {
   const lineup = view.lineup;
   const next = (changed: RemoteLineup): RemoteState => ({ ...state, view: { ...view, lineup: changed } });
   if (event.type === 'lineupOpen') {
-    const shelves = scopesOf(event.view).map((of): LineupShelf => ({ of, rows: [], total: 0, loading: true, answered: false, end: false }));
-    return next({ view: event.view, shelves, note: null });
+    const shelves = scopesOf(event.view).map((of): LineupShelf => ({ of, rows: [], total: 0, loading: true, answered: false, end: false, redo: null }));
+    return next({ view: event.view, shelves, note: null, edit: NO_EDIT });
   }
   if (event.type === 'played') return lineup.note === event.note ? state : next({ ...lineup, note: event.note });
   // The rest act on a shelf of the view on show: another view's are dropped.
@@ -354,9 +550,19 @@ function lined(state: RemoteState, view: Connected, event: LineupEvent): RemoteS
     case 'lineupMore':
       return shelfHasMore(shelf) ? put({ ...shelf, loading: true }, null) : state;
     case 'lineupNote':
-      return put({ ...shelf, loading: false }, event.note);
+      return put({ ...shelf, loading: false, redo: null }, event.note);
     case 'lineupAnswer': {
       const end = event.rows.length === 0;
+      const redo = shelf.redo;
+      if (redo !== null) {
+        // Read again after an edit (step 78f2a): each page replaces its own rows and keeps the rest,
+        // until the last, which ends the shelf there. A page out of turn is dropped.
+        if (event.from !== redo.at) return state;
+        const after = event.from + event.rows.length;
+        const last = rereadLast(event.from, event.rows.length, redo.upto, event.total);
+        const rows = [...shelf.rows.slice(0, event.from), ...event.rows, ...(last ? [] : shelf.rows.slice(after))];
+        return put({ ...shelf, rows, total: event.total, loading: !last, answered: true, end, redo: last ? null : { upto: redo.upto, at: after } }, lineup.note);
+      }
       if (event.from === 0) return put({ ...shelf, rows: event.rows, total: event.total, loading: false, answered: true, end }, lineup.note);
       // A page that doesn't follow the rows on show is dropped.
       if (!shelf.answered || event.from !== shelf.rows.length) return state;

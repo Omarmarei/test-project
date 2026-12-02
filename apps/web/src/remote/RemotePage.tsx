@@ -10,12 +10,14 @@
  * types into the TV's focused field (step 78c). A second tab searches the TV's channels, movies and
  * series, and a hit's tap opens it on the TV (step 78d). A third lists the TV's favourites lists,
  * sources, groups and channels as its own screens list them, and a channel's tap plays it on the TV
- * (step 78e2). Every text comes from `catalog.ts`.
+ * (step 78e2). A group's or a channel's Edit opens its actions under it: a group hidden, shown or
+ * moved, a channel renamed, renumbered, hidden, shown or put back (step 78f2a). Every text comes
+ * from `catalog.ts`.
  */
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useMemo, useReducer, useRef } from 'react';
 import type { RelayRow } from '@lablo/protocol/relay-frames';
-import { RELAY_QUERY_MAX_CHARS, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
+import { RELAY_CHANNEL_NAME_MAX, RELAY_CHANNEL_NUMBER_MAX, RELAY_QUERY_MAX_CHARS, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import { createRemoteApi } from '../phone/api';
 import type { MessageKey } from '../phone/catalog';
 import { t as translate } from '../phone/catalog';
@@ -30,8 +32,44 @@ import { startRemote } from './remote';
 import type { SeatStorage } from './seats';
 import { Seats } from './seats';
 import { browserSocket } from './socket';
-import type { LineupScope, LineupShelf, LineupView, RemoteField, RemoteHit, RemoteLineup, RemoteLink, RemoteRefusal, RemoteSearch, RemoteSearchNote, RemoteTab, RemoteView } from './state';
-import { END_ACTIONS, HOME, backOf, blankQuery, initialRemoteState, lineupStuck, reduceRemote, scopesOf, searchHasMore, shelfHasMore } from './state';
+import type {
+  LineupAct,
+  LineupEdit,
+  LineupForm,
+  LineupScope,
+  LineupShelf,
+  LineupTarget,
+  LineupView,
+  RemoteField,
+  RemoteHit,
+  RemoteLineup,
+  RemoteLink,
+  RemoteRefusal,
+  RemoteSearch,
+  RemoteSearchNote,
+  RemoteTab,
+  RemoteView,
+} from './state';
+import {
+  EMPTY_LINEUP,
+  END_ACTIONS,
+  HOME,
+  actEdit,
+  actionsOf,
+  backOf,
+  blankQuery,
+  editBusy,
+  formEdit,
+  initialRemoteState,
+  lineupStuck,
+  reduceRemote,
+  rereadOf,
+  sameTarget,
+  scopesOf,
+  searchHasMore,
+  shelfHasMore,
+  targetOf,
+} from './state';
 import '../phone/phone.css';
 
 export interface RemotePageProps {
@@ -72,11 +110,23 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
   const remote = useRef<Remote | null>(null);
   const langNow = useRef<Lang>(initialLang);
   const api = useMemo(() => createRemoteApi(), []);
+  // The lineup as it shows (step 78f2a): an edit that went through reads its view again from it.
+  const lineupNow = useRef<RemoteLineup>(EMPTY_LINEUP);
+  useEffect(() => {
+    lineupNow.current = view.kind === 'connected' ? view.lineup : EMPTY_LINEUP;
+  });
 
   // The link in the fragment, joined once; closed when the page goes, joined again when it comes back
   // from the back-forward cache. A new QR opened in this tab changes only the fragment: load it again.
   useEffect(() => {
-    const started = startRemote(window.location.hash, { base, lang: () => langNow.current, seats: new Seats(pageStorage()), socket: browserSocket, dispatch });
+    const started = startRemote(window.location.hash, {
+      base,
+      lang: () => langNow.current,
+      seats: new Seats(pageStorage()),
+      socket: browserSocket,
+      dispatch,
+      rereads: () => rereadOf(lineupNow.current),
+    });
     remote.current = started;
     const onHide = (): void => started.close();
     const onShow = (event: PageTransitionEvent): void => {
@@ -144,6 +194,32 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
     },
     play: (key) => remote.current?.play(key, 'lineup'),
   };
+  const editing: Editing = {
+    row: (target) => dispatch({ type: 'editRow', row: target }),
+    act: (row, index, act) => {
+      // Rename and Channel number open their forms with what the row shows.
+      if (act === 'rename' || act === 'number') {
+        if (row.t === 'item') dispatch({ type: 'editForm', form: { t: act, text: act === 'rename' ? row.name : row.num === undefined ? '' : String(row.num) } });
+        return;
+      }
+      const edit = actEdit(row, index, act);
+      if (edit === null) return;
+      dispatch({ type: 'editSent', act });
+      remote.current?.edit(edit);
+    },
+    form: (form) => dispatch({ type: 'editForm', form }),
+    input: (text) => dispatch({ type: 'editInput', text }),
+    save: (row, form) => {
+      const edit = formEdit(row, form);
+      if (edit === 'bad') dispatch({ type: 'editBad' });
+      // Nothing changes: the actions close, as the TV's form does.
+      else if (edit === null) dispatch({ type: 'editRow', row: null });
+      else {
+        dispatch({ type: 'editSent', act: form.t });
+        remote.current?.edit(edit);
+      }
+    },
+  };
   const searching: Searching = {
     // The lineup's tab reads home the first time it opens after a take; after that it keeps its view.
     tab: (tab) => {
@@ -187,7 +263,7 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
           {t('lang.other')}
         </button>
       </header>
-      <main className="phone__main">{body(view, t, heading, act, entry, press, typing, searching, lining, dirOf(lang))}</main>
+      <main className="phone__main">{body(view, t, heading, act, entry, press, typing, searching, lining, editing, dirOf(lang))}</main>
     </div>
   );
 }
@@ -345,6 +421,202 @@ interface Lining {
   readonly play: (key: string) => void;
 }
 
+/** A row's edits (step 78f2a): its actions opened or closed, an action, a form opened or closed, typed, saved. */
+interface Editing {
+  readonly row: (target: LineupTarget | null) => void;
+  readonly act: (row: RelayRow, index: number, act: LineupAct) => void;
+  readonly form: (form: { readonly t: LineupForm['t']; readonly text: string } | null) => void;
+  readonly input: (text: string) => void;
+  readonly save: (row: RelayRow, form: LineupForm) => void;
+}
+
+/** An action's words: a group's and a channel's hide and show differ. */
+function actText(row: RelayRow, act: LineupAct): MessageKey {
+  switch (act) {
+    case 'hide':
+      return row.t === 'group' ? 'remote.groupHide' : 'remote.channelHide';
+    case 'show':
+      return row.t === 'group' ? 'remote.groupShow' : 'remote.channelShow';
+    case 'up':
+      return 'remote.moveUp';
+    case 'down':
+      return 'remote.moveDown';
+    case 'rename':
+      return 'remote.channelRename';
+    case 'number':
+      return 'remote.channelNumber';
+    case 'reset':
+      return 'remote.channelReset';
+  }
+}
+
+/** Why the TV didn't make an edit: its own words for refused and locked, the lineup's for missing, the search's for no answer. */
+const EDIT_NOTE_TEXT: Readonly<Record<RemoteSearchNote, MessageKey>> = {
+  refused: 'remote.editRefused',
+  locked: 'remote.editLocked',
+  missing: 'remote.lineupMissing',
+  failed: 'remote.searchFailed',
+};
+
+/** A pencil, as the TV's info bar has for "Edit channel". */
+function Pencil(): ReactNode {
+  return (
+    <svg className="phone__icon phone__edit-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M4 20h4L19 9l-4-4L4 16z" />
+      <path d="M13 7l4 4" />
+    </svg>
+  );
+}
+
+/**
+ * A form in place of a channel's actions (step 78f2a): its name or its number, starting with what
+ * the row shows, the hint, the number's error, Save and Cancel side by side. The field takes the
+ * focus when it opens.
+ */
+function EditForm({
+  t,
+  id,
+  row,
+  form,
+  on,
+  editing,
+}: {
+  readonly t: T;
+  readonly id: string;
+  readonly row: RelayRow;
+  readonly form: LineupForm;
+  readonly on: boolean;
+  readonly editing: Editing;
+}): ReactNode {
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => field.current?.focus(), []);
+  const rename = form.t === 'rename';
+  const described = form.bad ? `${id}-hint ${id}-error` : `${id}-hint`;
+  return (
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (on) editing.save(row, form);
+      }}
+      data-testid="lineup-form"
+      data-form={form.t}
+    >
+      <label className="phone__label" htmlFor={`${id}-input`}>
+        {t(rename ? 'remote.channelName' : 'remote.channelNumberField')}
+      </label>
+      <input
+        ref={field}
+        id={`${id}-input`}
+        className="phone__input"
+        dir={rename ? 'auto' : 'ltr'}
+        value={form.text}
+        onChange={(event) => editing.input(event.target.value)}
+        disabled={!on}
+        inputMode={rename ? undefined : 'numeric'}
+        maxLength={rename ? RELAY_CHANNEL_NAME_MAX : 4}
+        aria-describedby={described}
+        aria-invalid={form.bad ? true : undefined}
+        autoComplete="off"
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        enterKeyHint="done"
+        data-testid="lineup-input"
+      />
+      <p id={`${id}-hint`} className="phone__hint">
+        {t(rename ? 'remote.channelNameHint' : 'remote.channelNumberHint')}
+      </p>
+      {form.bad ? (
+        <p id={`${id}-error`} role="alert" className="phone__problem" data-testid="lineup-form-error">
+          {t('remote.channelNumberError', { min: 1, max: RELAY_CHANNEL_NUMBER_MAX })}
+        </p>
+      ) : null}
+      <div className="phone__pair">
+        <button type="submit" className="phone__button" disabled={!on} data-testid="lineup-save">
+          {t('remote.editSave')}
+        </button>
+        <button type="button" className="phone__act" disabled={!on} onClick={() => editing.form(null)} data-testid="lineup-form-cancel">
+          {t('remote.editCancel')}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * A row's actions under it (step 78f2a), one above another, then Cancel; or a form in their place.
+ * While an edit is on its way they wait, and a line says so; the TV's note on an edit it didn't
+ * make sits under them. Once an edit settles, or a form closes, with the focus lost (its button
+ * went, or waited disabled), the focus goes back to the action used, else the first; a moved row's
+ * actions, built again where it lands, do the same.
+ */
+function RowEdit({
+  t,
+  id,
+  row,
+  index,
+  acts,
+  edit,
+  enabled,
+  busy,
+  editing,
+}: {
+  readonly t: T;
+  readonly id: string;
+  readonly row: RelayRow;
+  readonly index: number;
+  readonly acts: readonly LineupAct[];
+  readonly edit: LineupEdit;
+  readonly enabled: boolean;
+  readonly busy: boolean;
+  readonly editing: Editing;
+}): ReactNode {
+  const box = useRef<HTMLDivElement>(null);
+  const was = useRef<{ busy: boolean; form: boolean } | null>(null);
+  const formOpen = edit.form !== null;
+  useEffect(() => {
+    const before = was.current;
+    was.current = { busy, form: formOpen };
+    const settled = before === null ? edit.act === 'up' || edit.act === 'down' : (before.busy && !busy) || (before.form && !formOpen);
+    const active = document.activeElement;
+    if (!settled || busy || (active !== null && active !== document.body)) return;
+    const buttons = box.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [];
+    let target: HTMLButtonElement | undefined = buttons[0];
+    for (const button of buttons) if (button.dataset.act === edit.act) target = button;
+    target?.focus();
+  }, [busy, formOpen, edit.act]);
+  const on = enabled && !busy;
+  return (
+    <div ref={box} className="phone__acts" id={id} data-testid="lineup-acts">
+      {edit.form !== null ? (
+        <EditForm t={t} id={id} row={row} form={edit.form} on={on} editing={editing} />
+      ) : (
+        <>
+          {acts.map((act) => (
+            <button key={act} type="button" className="phone__act" disabled={!on} onClick={() => editing.act(row, index, act)} data-testid="lineup-act" data-act={act}>
+              {t(actText(row, act))}
+            </button>
+          ))}
+          <button type="button" className="phone__act phone__act--cancel" disabled={!on} onClick={() => editing.row(null)} data-testid="lineup-cancel">
+            {t('remote.editCancel')}
+          </button>
+        </>
+      )}
+      {busy ? (
+        <p role="status" className="phone__hint" data-testid="lineup-saving">
+          {t('remote.editSaving')}
+        </p>
+      ) : null}
+      {edit.note === null ? null : (
+        <p role="alert" className="phone__error" data-testid="lineup-edit-note" data-note={edit.note}>
+          {t(EDIT_NOTE_TEXT[edit.note])}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Home's sections' headings. */
 const SECTION_TEXT: Readonly<Record<'lists' | 'sources', MessageKey>> = { lists: 'remote.lineupLists', sources: 'remote.lineupSources' };
 /** What an empty shelf says. */
@@ -441,7 +713,11 @@ function LineupRow({ t, row, view, enabled, lining }: { readonly t: T; readonly 
   );
 }
 
-/** One scope's rows: home's section heading, a line while its first page comes or when it has none, its rows, "Show more". */
+/**
+ * One scope's rows: home's section heading, a line while its first page comes or when it has none,
+ * its rows, "Show more". A row with actions (step 78f2a) has its Edit at its end, and its actions
+ * under it while open.
+ */
 function Shelf({
   t,
   shelf,
@@ -449,6 +725,9 @@ function Shelf({
   enabled,
   lining,
   heading,
+  edit,
+  busy,
+  editing,
 }: {
   readonly t: T;
   readonly shelf: LineupShelf;
@@ -456,6 +735,9 @@ function Shelf({
   readonly enabled: boolean;
   readonly lining: Lining;
   readonly heading: RefObject<HTMLHeadingElement | null> | undefined;
+  readonly edit: LineupEdit;
+  readonly busy: boolean;
+  readonly editing: Editing;
 }): ReactNode {
   const of = shelf.of.t;
   const line = !shelf.answered ? (shelf.loading ? t('remote.lineupReading') : null) : shelf.rows.length === 0 ? t(EMPTY_TEXT[of]) : null;
@@ -473,15 +755,43 @@ function Shelf({
       )}
       {shelf.rows.length === 0 ? null : (
         <ul className="phone__hits">
-          {shelf.rows.map((row, index) => (
-            <li key={index}>
-              <LineupRow t={t} row={row} view={view} enabled={enabled} lining={lining} />
-            </li>
-          ))}
+          {shelf.rows.map((row, index) => {
+            const acts = actionsOf(view, row, index, shelf.total);
+            const target = targetOf(row);
+            if (acts.length === 0 || target === null) {
+              return (
+                <li key={index}>
+                  <LineupRow t={t} row={row} view={view} enabled={enabled} lining={lining} />
+                </li>
+              );
+            }
+            const open = edit.row !== null && sameTarget(edit.row, target);
+            const id = `lineup-edit-${index}`;
+            return (
+              <li key={index} className="phone__line">
+                <div className="phone__line-row">
+                  <LineupRow t={t} row={row} view={view} enabled={enabled} lining={lining} />
+                  <button
+                    type="button"
+                    className="phone__edit"
+                    aria-label={t('remote.edit', { name: row.name ?? '' })}
+                    aria-expanded={open}
+                    aria-controls={open ? id : undefined}
+                    disabled={!enabled || busy}
+                    onClick={() => editing.row(open ? null : target)}
+                    data-testid="lineup-edit"
+                  >
+                    <Pencil />
+                  </button>
+                </div>
+                {open ? <RowEdit t={t} id={id} row={row} index={index} acts={acts} edit={edit} enabled={enabled} busy={busy} editing={editing} /> : null}
+              </li>
+            );
+          })}
         </ul>
       )}
       {shelfHasMore(shelf) ? (
-        <button type="button" className="phone__button" disabled={!enabled} onClick={() => lining.more(shelf)} data-testid="lineup-more">
+        <button type="button" className="phone__button" disabled={!enabled || busy} onClick={() => lining.more(shelf)} data-testid="lineup-more">
           {t('remote.searchMore')}
         </button>
       ) : null}
@@ -493,10 +803,24 @@ function Shelf({
  * The lineup tab (step 78e2): home (the favourites lists, then the sources), a source's groups, a
  * group's or a list's channels, each with Back and its name but home. A note above the rows says
  * why a read or a tap didn't go; "Try again" reads a view whose first page didn't come. A new view
- * takes the focus to its first heading. Disabled while the link isn't up.
+ * takes the focus to its first heading. Disabled while the link isn't up. A group's and a channel's
+ * rows have their edits (step 78f2a).
  */
-function LineupPanel({ t, lineup, enabled, lining }: { readonly t: T; readonly lineup: RemoteLineup; readonly enabled: boolean; readonly lining: Lining }): ReactNode {
+function LineupPanel({
+  t,
+  lineup,
+  enabled,
+  lining,
+  editing,
+}: {
+  readonly t: T;
+  readonly lineup: RemoteLineup;
+  readonly enabled: boolean;
+  readonly lining: Lining;
+  readonly editing: Editing;
+}): ReactNode {
   const view = lineup.view;
+  const busy = editBusy(lineup);
   const back = backOf(view);
   const title = titleOf(t, view);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -525,7 +849,18 @@ function LineupPanel({ t, lineup, enabled, lining }: { readonly t: T; readonly l
         </p>
       )}
       {lineup.shelves.map((shelf, index) => (
-        <Shelf key={index} t={t} shelf={shelf} view={view} enabled={enabled} lining={lining} heading={title === null && index === 0 ? heading : undefined} />
+        <Shelf
+          key={index}
+          t={t}
+          shelf={shelf}
+          view={view}
+          enabled={enabled}
+          lining={lining}
+          heading={title === null && index === 0 ? heading : undefined}
+          edit={lineup.edit}
+          busy={busy}
+          editing={editing}
+        />
       ))}
       {lineupStuck(lineup) ? (
         <button type="button" className="phone__button" disabled={!enabled} onClick={() => lining.open(view)} data-testid="lineup-retry">
@@ -725,6 +1060,7 @@ function body(
   typing: Typing,
   searching: Searching,
   lining: Lining,
+  editing: Editing,
   dir: 'ltr' | 'rtl',
 ): ReactNode {
   switch (view.kind) {
@@ -792,7 +1128,7 @@ function body(
             {view.tab === 'search' ? (
               <SearchPanel t={t} search={view.search} enabled={view.link === 'up'} searching={searching} />
             ) : view.tab === 'lineup' ? (
-              <LineupPanel t={t} lineup={view.lineup} enabled={view.link === 'up'} lining={lining} />
+              <LineupPanel t={t} lineup={view.lineup} enabled={view.link === 'up'} lining={lining} editing={editing} />
             ) : (
               <>
                 {view.refused === null ? null : (

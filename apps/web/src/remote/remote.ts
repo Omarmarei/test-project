@@ -23,14 +23,20 @@
  * a refusal or a missing answer as `lineupNote`. The search's and the lineup's page requests share
  * one queue, one in flight (the phone's client answers a second `busy`), taken in the order asked;
  * a scope or the search already waiting or in flight isn't asked twice by "Show more".
+ *
+ * The lineup's edits (step 78f2a): outside the page queue, one in flight, the next waiting for its
+ * answer, which comes back as `edited`. One that went through reads its view again: the shelves
+ * the page plans (`rereads`, each up to the rows it showed), from 0, a page at a time in the page
+ * queue, until a page is empty, reaches those rows or the TV's total (`rereadLast`). A new view
+ * drops the re-read's later pages, so the TV's held scope stays the view on show.
  */
-import type { RelayKey } from '@lablo/protocol/relay-frames';
+import type { RelayEdit, RelayKey } from '@lablo/protocol/relay-frames';
 import type { PhoneAnswer, PhoneEndReason, PhoneField, PhoneOutcome, PhoneRelayEmit, PhoneSocket, PhoneTimers } from './phone-relay';
 import { PhoneRelay } from './phone-relay';
 import { readRemoteFragment } from './fragment';
 import type { Seats } from './seats';
-import type { LineupScope, RemoteEvent, RemoteHit, RemotePanel, RemoteSearchNote } from './state';
-import { blankQuery, sameScope } from './state';
+import type { LineupReread, LineupScope, RemoteEvent, RemoteHit, RemotePanel, RemoteSearchNote } from './state';
+import { blankQuery, rereadLast, sameScope } from './state';
 
 /** The ends after which this seat key can't be used again: the room is over, or the seat is another's. */
 const DROPS_SEAT: readonly PhoneEndReason[] = ['time', 'gone', 'taken', 'refused'];
@@ -43,6 +49,8 @@ export interface RemoteDeps {
   readonly seats: Seats;
   readonly socket: (url: string) => PhoneSocket;
   readonly dispatch: (event: RemoteEvent) => void;
+  /** What an edit that went through reads again (step 78f2a): the page's `rereadOf` its lineup now; none without. */
+  readonly rereads?: () => readonly LineupReread[];
   readonly timers?: PhoneTimers;
 }
 
@@ -71,6 +79,8 @@ export interface Remote {
   lineup(scopes: readonly LineupScope[]): void;
   /** "Show more" on a shelf: `of`'s rows from `from` (the rows on show), unless they are already asked. */
   lineupMore(of: LineupScope, from: number): void;
+  /** A lineup edit (step 78f2a): the TV's answer comes as `edited`; one that went through reads its view again. */
+  edit(edit: RelayEdit): void;
 }
 
 const NOTHING: Remote = {
@@ -84,10 +94,16 @@ const NOTHING: Remote = {
   play: () => undefined,
   lineup: () => undefined,
   lineupMore: () => undefined,
+  edit: () => undefined,
 };
 
-/** A page request waiting its turn: the search's, or a lineup scope's. */
-type PageAsk = { readonly k: 'search'; readonly query: string; readonly from: number } | { readonly k: 'lineup'; readonly of: LineupScope; readonly from: number };
+/**
+ * A page request waiting its turn: the search's, or a lineup scope's. A re-read's (step 78f2a)
+ * carries the rows it reads up to and the view it was asked in (`opened`, the count of views).
+ */
+type PageAsk =
+  | { readonly k: 'search'; readonly query: string; readonly from: number }
+  | { readonly k: 'lineup'; readonly of: LineupScope; readonly from: number; readonly redo?: { readonly upto: number; readonly opened: number } };
 
 /** The TV's item rows as the page keeps them. */
 function hitsOf(rows: Extract<PhoneAnswer, { k: 'results' }>['rows']): RemoteHit[] {
@@ -178,7 +194,7 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
     send();
   };
   /** The search's and the lineup's page requests (steps 78d, 78e2): those waiting, in the order asked, and the one on its way. */
-  const paging: { waiting: PageAsk[]; flying: PageAsk | null } = { waiting: [], flying: null };
+  const paging: { waiting: PageAsk[]; flying: PageAsk | null; opened: number } = { waiting: [], flying: null, opened: 0 };
   /** Whether a request like `like` waits or is on its way. */
   const asked = (like: (ask: PageAsk) => boolean): boolean => (paging.flying !== null && like(paging.flying)) || paging.waiting.some(like);
   const turn = (): void => {
@@ -193,8 +209,14 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
       if (ask.k === 'search') {
         if (answer?.k === 'results') deps.dispatch({ type: 'searchAnswer', query: ask.query, from: answer.from, total: answer.total, rows: hitsOf(answer.rows) });
         else deps.dispatch({ type: 'searchNote', query: ask.query, note: noteOf(outcome) ?? 'refused' });
-      } else if (answer?.k === 'lineup') deps.dispatch({ type: 'lineupAnswer', of: ask.of, from: answer.from, total: answer.total, rows: answer.rows });
-      else deps.dispatch({ type: 'lineupNote', of: ask.of, note: noteOf(outcome) ?? 'refused' });
+      } else if (answer?.k === 'lineup') {
+        deps.dispatch({ type: 'lineupAnswer', of: ask.of, from: answer.from, total: answer.total, rows: answer.rows });
+        // A re-read's next page, unless it was the last or a view opened since.
+        const redo = ask.redo;
+        if (redo !== undefined && redo.opened === paging.opened && !rereadLast(answer.from, answer.rows.length, redo.upto, answer.total)) {
+          paging.waiting.push({ k: 'lineup', of: ask.of, from: answer.from + answer.rows.length, redo });
+        }
+      } else deps.dispatch({ type: 'lineupNote', of: ask.of, note: noteOf(outcome) ?? 'refused' });
       turn();
     });
   };
@@ -209,6 +231,7 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
     turn();
   };
   const lineup = (scopes: readonly LineupScope[]): void => {
+    paging.opened += 1;
     paging.waiting = paging.waiting.filter((ask) => ask.k !== 'lineup');
     for (const of of scopes) paging.waiting.push({ k: 'lineup', of, from: 0 });
     turn();
@@ -221,5 +244,26 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
   const play = (key: string, panel: RemotePanel): void => {
     void relay.request({ k: 'play', key }).then((outcome) => deps.dispatch({ type: 'played', panel, note: noteOf(outcome) }));
   };
-  return { rejoin: join, close: () => relay.close(), key, type, submit, search, more, play, lineup, lineupMore };
+  /** The lineup's edits (step 78f2a): those waiting, and whether one is on its way. */
+  const editing: { waiting: RelayEdit[]; flying: boolean } = { waiting: [], flying: false };
+  const sendEdit = (): void => {
+    const next = editing.waiting[0];
+    if (editing.flying || next === undefined) return;
+    editing.waiting.shift();
+    editing.flying = true;
+    void relay.request({ k: 'edit', edit: next }).then((outcome) => {
+      editing.flying = false;
+      const note = noteOf(outcome);
+      const reread = note === null && deps.rereads !== undefined ? deps.rereads() : [];
+      deps.dispatch({ type: 'edited', note, reread });
+      for (const { of, upto } of reread) paging.waiting.push({ k: 'lineup', of, from: 0, redo: { upto, opened: paging.opened } });
+      turn();
+      sendEdit();
+    });
+  };
+  const edit = (change: RelayEdit): void => {
+    editing.waiting.push(change);
+    sendEdit();
+  };
+  return { rejoin: join, close: () => relay.close(), key, type, submit, search, more, play, lineup, lineupMore, edit };
 }

@@ -8,7 +8,7 @@ import type { PhoneEndReason, PhoneSocket } from '../src/remote/phone-relay';
 import { startRemote } from '../src/remote/remote';
 import type { SeatStorage } from '../src/remote/seats';
 import { SEATS_KEY, Seats } from '../src/remote/seats';
-import type { RemoteEvent } from '../src/remote/state';
+import type { LineupReread, RemoteEvent } from '../src/remote/state';
 
 /**
  * The remote page's controller (RELAY step 77d2): the fragment, the seat key, the phone's client
@@ -70,7 +70,7 @@ class Storage implements SeatStorage {
   }
 }
 
-function setup(hash = HASH) {
+function setup(hash = HASH, rereads?: () => readonly LineupReread[]) {
   const sockets: FakeSocket[] = [];
   const events: RemoteEvent[] = [];
   const storage = new Storage();
@@ -85,6 +85,7 @@ function setup(hash = HASH) {
       return socket;
     },
     dispatch: (event) => events.push(event),
+    rereads,
     // Timers that never run: no connect limit, no retry (phone-relay.test.ts covers those).
     timers: { now: () => 1000, set: () => null, clear: () => undefined },
   });
@@ -464,6 +465,129 @@ describe("the remote page's controller", () => {
       { type: 'lineupNote', of: list, note: 'refused' },
       { type: 'lineupNote', of: list, note: 'refused' },
       { type: 'lineupNote', of: { t: 'sources' }, note: 'failed' },
+    ]);
+  });
+
+  const NEWS = { t: 'group', src: 's', name: 'News' } as const;
+  const HIDE = { kind: 'group', change: { op: 'hide', group: { src: 's', name: 'News' } } } as const;
+  const RENAME = { kind: 'channel', change: { op: 'rename', key: 'x:s:live:1', name: 'One' } } as const;
+  /** `count` channel rows from `from`. */
+  const rowsOf = (from: number, count: number): object[] => Array.from({ length: count }, (_, i) => ({ t: 'item', key: `x:s:live:${from + i}`, kind: 'live', name: `C ${from + i}` }));
+  const edits = (events: RemoteEvent[]): RemoteEvent[] => events.filter((e) => e.type === 'edited');
+
+  it('sends edits outside the page queue, one in flight, the next when the answer comes; a saved one reads the view again (step 78f2a)', async () => {
+    let planned = 0;
+    const plan: LineupReread[] = [{ of: NEWS, upto: 150 }];
+    const s = setup(HASH, () => {
+      planned += 1;
+      return plan;
+    });
+    const p = paging(s);
+    s.remote.lineup([NEWS]);
+    s.remote.edit(HIDE);
+    s.remote.edit(RENAME);
+    // The page in flight doesn't hold the edit; the second edit waits for the first's answer.
+    expect(p.sent()).toEqual([
+      { k: 'lineup', n: 2, of: NEWS, from: 0 },
+      { k: 'edit', n: 3, edit: HIDE },
+    ]);
+    await p.answer({ k: 'ack', re: 3 });
+    expect(edits(s.events.slice(p.count))).toEqual([{ type: 'edited', note: null, reread: plan }]);
+    expect(planned).toBe(1);
+    // The re-read waits behind the page in flight; the next edit goes at once.
+    expect(p.sent()[2]).toEqual({ k: 'edit', n: 4, edit: RENAME });
+    expect(p.sent()).toHaveLength(3);
+    await p.answer({ k: 'lineup', re: 2, total: 250, from: 0, rows: rowsOf(0, 100) });
+    expect(p.sent()[3]).toEqual({ k: 'lineup', n: 5, of: NEWS, from: 0 });
+    // A refused edit reads nothing again.
+    await p.answer({ k: 'ack', re: 4, why: 'refused' });
+    expect(edits(s.events.slice(p.count))[1]).toEqual({ type: 'edited', note: 'refused', reread: [] });
+    expect(planned).toBe(1);
+    // The re-read goes on to the rows the view showed, a page at a time, then stops.
+    await p.answer({ k: 'lineup', re: 5, total: 250, from: 0, rows: rowsOf(0, 100) });
+    expect(p.sent()[4]).toEqual({ k: 'lineup', n: 6, of: NEWS, from: 100 });
+    await p.answer({ k: 'lineup', re: 6, total: 250, from: 100, rows: rowsOf(100, 100) });
+    expect(p.sent()).toHaveLength(5);
+    expect(pages(s.events.slice(p.count)).filter((e) => e.type === 'lineupAnswer')).toEqual([
+      { type: 'lineupAnswer', of: NEWS, from: 0, total: 250, rows: rowsOf(0, 100) },
+      { type: 'lineupAnswer', of: NEWS, from: 0, total: 250, rows: rowsOf(0, 100) },
+      { type: 'lineupAnswer', of: NEWS, from: 100, total: 250, rows: rowsOf(100, 100) },
+    ]);
+  });
+
+  it("ends a re-read at an empty page and at the TV's total; a new view drops its later pages; no plan reads nothing", async () => {
+    let plan: LineupReread[] = [{ of: NEWS, upto: 300 }];
+    const s = setup(HASH, () => plan);
+    const p = paging(s);
+    s.remote.edit(HIDE);
+    await p.answer({ k: 'ack', re: 2 });
+    expect(p.sent()[1]).toEqual({ k: 'lineup', n: 3, of: NEWS, from: 0 });
+    await p.answer({ k: 'lineup', re: 3, total: 250, from: 0, rows: rowsOf(0, 100) });
+    expect(p.sent()[2]).toEqual({ k: 'lineup', n: 4, of: NEWS, from: 100 });
+    await p.answer({ k: 'lineup', re: 4, total: 250, from: 100, rows: [] });
+    expect(p.sent()).toHaveLength(3);
+    // At the total.
+    s.remote.edit(HIDE);
+    await p.answer({ k: 'ack', re: 5 });
+    await p.answer({ k: 'lineup', re: 6, total: 100, from: 0, rows: rowsOf(0, 100) });
+    expect(p.sent()).toHaveLength(5);
+    // A new view while the re-read's first page is on its way: its next page isn't asked.
+    s.remote.edit(HIDE);
+    await p.answer({ k: 'ack', re: 7 });
+    expect(p.sent()[6]).toEqual({ k: 'lineup', n: 8, of: NEWS, from: 0 });
+    s.remote.lineup([{ t: 'groups', src: 's' }]);
+    await p.answer({ k: 'lineup', re: 8, total: 250, from: 0, rows: rowsOf(0, 100) });
+    expect(p.sent()[7]).toEqual({ k: 'lineup', n: 9, of: { t: 'groups', src: 's' }, from: 0 });
+    await p.answer({ k: 'lineup', re: 9, total: 0, from: 0, rows: [] });
+    expect(p.sent()).toHaveLength(8);
+    // "Show more" on a scope the re-read is reading isn't asked twice.
+    s.remote.edit(HIDE);
+    await p.answer({ k: 'ack', re: 10 });
+    s.remote.lineupMore(NEWS, 100);
+    await p.answer({ k: 'lineup', re: 11, total: 250, from: 0, rows: rowsOf(0, 100) });
+    expect(p.sent()[10]).toEqual({ k: 'lineup', n: 12, of: NEWS, from: 100 });
+    await p.answer({ k: 'lineup', re: 12, total: 250, from: 100, rows: rowsOf(100, 100) });
+    expect(p.sent()[11]).toEqual({ k: 'lineup', n: 13, of: NEWS, from: 200 });
+    await p.answer({ k: 'lineup', re: 13, total: 250, from: 200, rows: rowsOf(200, 50) });
+    expect(p.sent()).toHaveLength(12);
+    // Nothing planned: nothing read.
+    plan = [];
+    s.remote.edit(HIDE);
+    await p.answer({ k: 'ack', re: 14 });
+    expect(p.sent()).toHaveLength(13);
+    // Without a planner, nothing either.
+    const bare = setup();
+    const q = paging(bare);
+    bare.remote.edit(HIDE);
+    await q.answer({ k: 'ack', re: 2 });
+    expect(q.sent()).toHaveLength(1);
+    expect(edits(bare.events.slice(q.count))).toEqual([{ type: 'edited', note: null, reread: [] }]);
+  });
+
+  it('notes an edit the TV refused, said is missing or locked, and one with no answer; the other reasons are refused', async () => {
+    const s = setup(HASH, () => [{ of: NEWS, upto: 1 }]);
+    const p = paging(s);
+    for (const [re, why] of [
+      [2, 'refused'],
+      [3, 'missing'],
+      [4, 'locked'],
+      [5, 'busy'],
+      [6, 'bad'],
+    ] as const) {
+      s.remote.edit(RENAME);
+      await p.answer({ k: 'ack', re, why });
+    }
+    s.remote.edit(RENAME);
+    s.socket().drop(1006);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(p.sent()).toHaveLength(6);
+    expect(edits(s.events.slice(p.count)).map((e) => (e.type === 'edited' ? [e.note, e.reread] : null))).toEqual([
+      ['refused', []],
+      ['missing', []],
+      ['locked', []],
+      ['refused', []],
+      ['refused', []],
+      ['failed', []],
     ]);
   });
 
