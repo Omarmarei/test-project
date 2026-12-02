@@ -81,6 +81,10 @@ describe('the changes job', () => {
     expect(jobs(['apps/relay/wrangler.json', 'apps/relay/package.json'])).toEqual({ code: true, engines: true, media: false, web: true, relay: true });
     expect(jobs(['apps/relay/test/relay.relay.test.ts'])).toMatchObject({ engines: false, relay: true });
     expect(jobs(['vitest.relay.config.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true });
+    // The load run (step 77e): its config, and its test file in the relay's app.
+    expect(jobs(['vitest.relay-load.config.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true });
+    expect(jobs(['apps/relay/test/relay.load.test.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true });
+    expect(jobs(['vitest.relay-loads.config.ts']).relay).toBe(false);
     expect(jobs(['packages/protocol/src/relay.ts'])).toMatchObject({ relay: true, web: true });
     expect(jobs(['packages/crypto/src/hash.ts']).relay).toBe(true);
     for (const p of ['core', 'data', 'ui', 'player']) expect(jobs([`packages/${p}/src/x.ts`]).relay, p).toBe(false);

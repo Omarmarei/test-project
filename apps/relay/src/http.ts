@@ -8,10 +8,12 @@
  *   join limit and well-formed, handed to the room as it came; otherwise a socket closed with
  *   4429 or 4400 (a browser can't read a refused upgrade's status). Without the upgrade, 426.
  *
- * The address is Cloudflare's `cf-connecting-ip`, used only as the limits' key. Nothing is logged.
+ * The address is Cloudflare's `cf-connecting-ip`, used only as the limits' key: as it came for IPv4,
+ * by its /64 for IPv6 (`address.ts`, step 77e). Nothing is logged.
  */
 import { toBase64Url } from '@lablo/crypto';
 import { RELAY_CLOSE } from '@lablo/protocol/relay';
+import { rateKey } from './address';
 import { JOIN_PATH, OPEN_PATH, readJoin } from './join';
 
 /** The Workers rate-limit binding's call. */
@@ -42,7 +44,7 @@ function answer(status: number, body: unknown = null, headers: Record<string, st
 }
 
 function address(request: Request): string {
-  return request.headers.get('cf-connecting-ip') ?? 'unknown';
+  return rateKey(request.headers.get('cf-connecting-ip'));
 }
 
 async function openRoom(request: Request, deps: RelayDeps): Promise<Response> {

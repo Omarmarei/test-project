@@ -5,7 +5,7 @@
  * binary frame to the other seat without reading it: step 77b seals every frame on the device.
  *
  * The relay's own notices are text frames (`relayNoticeSchema`): the room's state, never a frame's
- * content. A client never sends text.
+ * content. The only text a client sends is the heartbeat's `RELAY_PING` (step 77e).
  *
  * Its own entry point (`@lablo/protocol/relay`), so the TV's companion worker (step 77c) can take
  * the constants without the other schemas. The bodies inside the sealed frames (step 77b2) are
@@ -69,6 +69,17 @@ export const RELAY_CLOSE = {
   /** A frame over `RELAY_FRAME_MAX_BYTES`. */
   tooBig: 1009,
 } as const;
+
+/**
+ * The heartbeat (step 77e): a client may send the text frame `RELAY_PING`, and Cloudflare's runtime
+ * answers `RELAY_PONG` on the room's behalf (the Durable Object's `setWebSocketAutoResponse`): the
+ * room isn't woken, its time isn't billed, and the frame counts against none of its limits. Cloudflare
+ * closes a WebSocket that carries nothing either way for a while, and a browser can't send protocol
+ * pings, so the clients send this while connected (from step 78b). Any other text still closes the
+ * socket (`unsupported`).
+ */
+export const RELAY_PING = 'ping';
+export const RELAY_PONG = 'pong';
 
 /** `POST /v1/rooms`'s answer: the new room's id and when it ends. */
 export const relayOpenResponseSchema = z.object({ room: bytes16, exp: epochMs });

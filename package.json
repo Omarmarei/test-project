@@ -46,7 +46,8 @@
     "verify:web": "pnpm test:web && pnpm build:web && pnpm e2e:web",
     "relay:dev": "pnpm --filter @lablo/relay dev",
     "build:relay": "pnpm --filter @lablo/relay build",
-    "test:relay": "vitest run -c vitest.relay.config.ts"
+    "test:relay": "vitest run -c vitest.relay.config.ts",
+    "load:relay": "vitest run -c vitest.relay-load.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
