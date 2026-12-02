@@ -558,6 +558,16 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
   a hit gone since: "This isn't on your TV any more". Screenshots: `remote-search-*.png` (the page
   alone) and `phone-remote-<en|ar>-search(-played-tv).png` (the phone with the TV app's results, and
   the TV playing the tapped channel).
+- **The lineup (step 78e2; ADR-017 "A phone's lineup"):** a third tab, "Channels", reads the TV's
+  lists as its own screens list them: home ("Favourites lists", then "Sources"), a source's groups, a
+  group's or a list's channels, each view but home with "Back" and its name. Rows show counts, the
+  TV's channel numbers and the marks as words ("Hidden", "Locked", "Favourite", "Edited"); 100 rows at
+  a time with "Show more". A channel's tap plays it on the TV, over the player too (the player closes
+  first). The search's and the lineup's page requests share the one in flight. A read the TV refused
+  or didn't answer shows "Try again"; a source, group or list gone since says "This isn't on your TV
+  any more". The tab keeps its view while the phone is on another tab. Screenshots:
+  `remote-lineup-*-<en|ar>-<412|320>.png` (the page alone) and
+  `phone-remote-<en|ar>-lineup-(groups|group|played-tv).png` (the phone with the TV app's lineup).
 - **The heartbeat (step 78b2):** the page's socket sends the relay's text `ping` as it opens and 30 s
   after each pong; a pong missing 10 s later drops the socket and the page reconnects, keeping the
   session. `e2e/remote-page-api.spec.ts` allows those pings, and only those, as the page's text frames.
@@ -616,6 +626,13 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
       line says how many and the TV's hits come, each with its kind and group, while the TV's own
       screen stays as it was. Tap a channel: it plays on the TV. Tap "Remote", then Back on the pad
       returns the TV to where it was. Tap a movie on the "Search" tab: its details open on the TV.
+  12. The lineup (step 78e2), with a phone connected: on the page, tap "Channels". "Favourites
+      lists" and "Sources" come, as the TV's Settings › "Channel groups" lists them. Tap the source:
+      its live groups in the TV's rail order, each with its count, and "Hidden" or "Locked" where
+      the user set it. Tap a group: its channels with the numbers the TV's list shows. Tap one: it
+      plays on the TV; tap another while it plays: the TV switches to it. "Back" goes up a view;
+      "Search" and "Channels" each keep what they showed. Switch the page to Arabic at a 320 px
+      width: the three tabs each sit on one line, and the numbers sit at the right of the rows.
 
 ## The TV's pairing against the API (step 31c3)
 

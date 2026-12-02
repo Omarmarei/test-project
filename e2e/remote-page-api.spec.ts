@@ -6,7 +6,8 @@ import { newBoxKeyPair, randomBytes, toBase64Url } from '@lablo/crypto';
 import { RELAY_PING, remoteCodeResponseSchema } from '@lablo/protocol/relay';
 import type { RelayAckReason, RelayRow } from '@lablo/protocol/relay-frames';
 import { relayCsp } from '../apps/web/next.config';
-import { AR, EN } from '../apps/web/src/phone/catalog';
+import type { MessageKey } from '../apps/web/src/phone/catalog';
+import { AR, EN, t as translate } from '../apps/web/src/phone/catalog';
 import { SEATS_KEY } from '../apps/web/src/remote/seats';
 import { REMOTE_RELAY_ORIGIN, REMOTE_RELAY_TTL_MS } from './remote-relay';
 import { misfits } from './text-fit';
@@ -35,6 +36,13 @@ import { misfits } from './text-fit';
  * sends `play` with the hit's key, and the TV's refusals show a line; its text and layout fit at both
  * widths, in both languages. Its rooms open from `2001:db8:78d:<seed>::/64`.
  *
+ * The lineup (step 78e2): the third tab reads home (the TV here answers made-up lists and sources),
+ * a source's groups with their counts and marks, a group's channels with their numbers and marks in
+ * pages of 100 ("Show more" until a page is empty), a list's channels and an empty list; a channel's
+ * tap sends `play`, the TV's refusals show a line, a refused read offers "Try again", Back goes up a
+ * view, and the tab keeps its view across tabs; its text and layout fit at both widths, in both
+ * languages. Its rooms open from `2001:db8:78e:<seed>::/64`.
+ *
  * The typed code (step 78a2a): `/r` with no link asks for the code; the test registers one for
  * the TV's room at `POST /v1/remote`, as the TV will (step 78a2b, with its second key), and the
  * phone types it. Its errors, a broken link's way to the field, and the field's text at a Pixel
@@ -51,6 +59,8 @@ const typedAddress = (n: 0 | 1): string => `198.51.100.${SEED * 2 + n}`;
 const BOX_ADDRESS = `2001:db8:78c:${SEED}::1`;
 /** The search's tests' room opens (step 78d): a /64 of their own per run. */
 const SEARCH_ADDRESS = `2001:db8:78d:${SEED}::1`;
+/** The lineup's tests' room opens (step 78e2): a /64 of their own per run. */
+const LINEUP_ADDRESS = `2001:db8:78e:${SEED}::1`;
 
 /** The policy the build gives `/r` (a build without `LABLO_RELAY_ORIGIN`: the dev relay's). */
 const BUILT_RELAY_CSP = relayCsp(`ws${REMOTE_RELAY_ORIGIN.slice(4)}`);
@@ -74,6 +84,9 @@ class Tv {
   /** The search's requests the TV heard (step 78d), answered by `searching` and `playing` when set. */
   readonly searches: Array<Extract<RelayRequest, { k: 'search' }>> = [];
   readonly plays: string[] = [];
+  /** The lineup's reads the TV heard (step 78e2), answered by `lining` when set. */
+  readonly lineups: Array<Extract<RelayRequest, { k: 'lineup' }>> = [];
+  lining: ((body: Extract<RelayRequest, { k: 'lineup' }>) => RelayAnswer) | null = null;
   searching: ((body: Extract<RelayRequest, { k: 'search' }>) => RelayAnswer) | null = null;
   playing: ((key: string) => RelayAckReason | null) | null = null;
   refusing = false;
@@ -120,6 +133,9 @@ class Tv {
         } else if (body?.k === 'search') {
           this.searches.push(body);
           if (this.searching !== null) this.service.answer(this.searching(body));
+        } else if (body?.k === 'lineup') {
+          this.lineups.push(body);
+          if (this.lining !== null) this.service.answer(this.lining(body));
         } else if (body?.k === 'play') {
           this.plays.push(body.key);
           const why = this.playing === null ? undefined : this.playing(body.key);
@@ -368,11 +384,61 @@ function hitRows(lang: 'en' | 'ar'): ItemRow[] {
   });
 }
 
-const tab = (page: Page, id: 'pad' | 'search') => page.getByTestId(`tab-${id}`);
+const tab = (page: Page, id: 'pad' | 'search' | 'lineup') => page.getByTestId(`tab-${id}`);
 const searchInput = (page: Page) => page.getByTestId('search-input');
 const searchLine = (page: Page) => page.getByTestId('search-line');
 const searchNote = (page: Page) => page.getByTestId('search-note');
 const hits = (page: Page) => page.getByTestId('hit');
+
+/**
+ * The three tabs side by side filling the card's row (steps 78d, 78e2), at the page's width now: a
+ * third each, but a label a third can't hold (a phone's own font) takes its own width and the others
+ * share the rest alike; each label on one line, each tab at least 44 px high. Checked again with the
+ * "Channels" tab's letters spaced out, so a 320 px English page takes the wide label's path whatever
+ * the machine's font (CI's Linux font took it on its own).
+ */
+async function tabsFit(page: Page): Promise<void> {
+  await tabsShare(page, false);
+  const wide = await page.addStyleTag({ content: '[data-testid="tab-lineup"] { letter-spacing: 0.125em; }' });
+  await tabsShare(page, page.viewportSize()!.width === 320 && (await page.getByTestId('remote').getAttribute('dir')) !== 'rtl');
+  await wide.evaluate((style) => (style as HTMLStyleElement).remove());
+}
+
+/** `tabsFit`'s checks; `wider`: a tab must be wider than a third. */
+async function tabsShare(page: Page, wider: boolean): Promise<void> {
+  const row = (await page.getByTestId('tabs').boundingBox())!;
+  const tabs = await page
+    .getByTestId('tabs')
+    .locator('[role="tab"]')
+    .evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const box = button.getBoundingClientRect();
+        const style = getComputedStyle(button);
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        // Its words' own width with the tab's sides, and the lines they take.
+        const own = range.getBoundingClientRect().width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+        return { x: box.x, y: box.y, width: box.width, height: box.height, own, lines: range.getClientRects().length };
+      }),
+    );
+  expect(tabs).toHaveLength(3);
+  const placed = [...tabs].sort((a, b) => a.x - b.x);
+  expect(Math.abs(placed[0]!.x - row.x)).toBeLessThan(1);
+  for (let i = 1; i < placed.length; i += 1) expect(Math.abs(placed[i]!.x - (placed[i - 1]!.x + placed[i - 1]!.width))).toBeLessThan(1);
+  expect(Math.abs(placed[2]!.x + placed[2]!.width - (row.x + row.width))).toBeLessThan(1);
+  const third = row.width / 3;
+  for (const t of tabs) {
+    expect(Math.abs(t.y - tabs[0]!.y)).toBeLessThan(1);
+    expect(t.height).toBeGreaterThanOrEqual(44);
+    expect(t.lines).toBe(1);
+    // Wider than a third only by its own words.
+    if (t.width > third + 1) expect(Math.abs(t.width - t.own)).toBeLessThan(1.5);
+  }
+  if (wider) expect(tabs.some((t) => t.width > third + 1)).toBe(true);
+  // The tabs wider than their words share alike (all three, a third each, when every label fits one).
+  const sharing = tabs.filter((t) => t.width > t.own + 1.5);
+  for (const t of sharing) expect(Math.abs(t.width - sharing[0]!.width)).toBeLessThan(1);
+}
 
 /** The search tab (step 78d) on a taken phone, in `lang`: the field, two pages and the last, a tap, the TV's refusals, the layout. */
 async function searchFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
@@ -421,17 +487,8 @@ async function searchFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
   // The tabs side by side in the card, the field and the hits inside the panel, at both widths.
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: page.viewportSize()!.height });
-    const [tabs, padTab, searchTab, panel, input, hit] = await Promise.all(
-      [page.getByTestId('tabs'), tab(page, 'pad'), tab(page, 'search'), page.getByTestId('panel-search'), searchInput(page), hits(page).nth(1)].map((l) => l.boundingBox()),
-    );
-    expect(Math.abs(padTab!.y - searchTab!.y)).toBeLessThan(1);
-    for (const part of [padTab!, searchTab!]) {
-      expect(part.x).toBeGreaterThanOrEqual(tabs!.x - 0.5);
-      expect(part.x + part.width).toBeLessThanOrEqual(tabs!.x + tabs!.width + 0.5);
-      expect(part.height).toBeGreaterThanOrEqual(44);
-      // Each tab half the row, whatever its words.
-      expect(Math.abs(part.width - tabs!.width / 2)).toBeLessThan(2);
-    }
+    await tabsFit(page);
+    const [panel, input, hit] = await Promise.all([page.getByTestId('panel-search'), searchInput(page), hits(page).nth(1)].map((l) => l.boundingBox()));
     for (const part of [input!, hit!]) {
       expect(part.x).toBeGreaterThanOrEqual(panel!.x - 0.5);
       expect(part.x + part.width).toBeLessThanOrEqual(panel!.x + panel!.width + 0.5);
@@ -497,6 +554,309 @@ async function searchFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
 
 test('the search: typed, paged, a tap, the TV’s refusals (step 78d)', async ({ page }) => {
   await searchFlow(page, 'en');
+});
+
+type LineupBody = Extract<RelayRequest, { k: 'lineup' }>;
+
+/** A made-up lineup the TV answers with (step 78e2), in `lang`: three lists (one empty), two sources, four groups, a group of 160 places with 150 channels. */
+function lineupOf(lang: 'en' | 'ar') {
+  const en = lang === 'en';
+  const long = en ? 'A group with a very long name that wraps over lines '.repeat(3).trim() : 'مجموعة ذات اسم طويل جدًا يلتف على عدة أسطر '.repeat(3).trim();
+  const lists: RelayRow[] = [
+    { t: 'list', id: 'l1', name: null, count: 2 },
+    { t: 'list', id: 'l2', name: en ? 'Weekend' : 'نهاية الأسبوع', count: 1 },
+    { t: 'list', id: 'l3', name: en ? 'Empty' : 'فارغة', count: 0 },
+  ];
+  const sources: RelayRow[] = [
+    { t: 'source', src: 'src1', name: en ? 'My provider' : 'مزوّدي' },
+    { t: 'source', src: 'src2', name: en ? 'Second' : 'الثاني' },
+  ];
+  const groups: RelayRow[] = [
+    { t: 'group', src: 'src1', name: en ? 'News' : 'أخبار', count: 150 },
+    { t: 'group', src: 'src1', name: 'Kids | أطفال', count: 12, hidden: true },
+    { t: 'group', src: 'src1', name: en ? 'Late' : 'متأخر', count: 3, locked: true },
+    { t: 'group', src: 'src1', name: long, count: 1, hidden: true, locked: true },
+  ];
+  const channels: RelayRow[] = Array.from({ length: 150 }, (_, i) => {
+    const name = i === 1 ? (en ? 'Lablo Test with a very long name that wraps over lines '.repeat(3).trim() : 'قناة لابلو التجريبية ذات الاسم الطويل جدًا '.repeat(3).trim()) : en ? `Lablo News ${i}` : `لابلو أخبار ${i}`;
+    const row: ItemRow = { t: 'item', key: `x:src1:live:${i}`, kind: 'live', name, num: 1001 + i };
+    if (i % 3 === 1) row.hidden = true;
+    if (i % 5 === 1) row.fav = true;
+    if (i % 7 === 1) row.edited = true;
+    if (i === 1) row.locked = true;
+    return row;
+  });
+  const favourites: RelayRow[] = [channels[0]!, { t: 'item', key: 'x:src2:live:9', kind: 'live', name: en ? 'Other source' : 'مصدر آخر' }];
+  /** The rows of each scope; a group's `total` counts its 160 places (10 locked ones left out). */
+  const answer = (body: LineupBody): RelayAnswer => {
+    const of = body.of;
+    const [rows, total] =
+      of.t === 'lists' ? [lists, 3] : of.t === 'sources' ? [sources, 2] : of.t === 'groups' ? [of.src === 'src1' ? groups : [], of.src === 'src1' ? 4 : 0] : of.t === 'group' ? [channels, 160] : of.id === 'l1' ? [favourites, 2] : [[], 0];
+    return { k: 'lineup', re: body.n, total, from: body.from, rows: rows.slice(body.from, body.from + 100) };
+  };
+  return { lists, sources, groups, channels, answer };
+}
+
+const lineupRows = (page: Page) => page.getByTestId('lineup-row');
+const shelfOf = (page: Page, scope: string) => page.locator(`[data-testid="lineup-shelf"][data-scope="${scope}"]`);
+const lineupNote = (page: Page) => page.getByTestId('lineup-note');
+const lineupTitle = (page: Page) => page.getByTestId('lineup-title');
+const lineupBack = (page: Page) => page.getByTestId('lineup-back');
+/** The reads the TV heard from `since`, as `[scope, from]`. */
+const readsOf = (tv: Tv, since: number): Array<[LineupBody['of'], number]> => tv.lineups.slice(since).map((body) => [body.of, body.from]);
+
+/** Each row's parts inside its button, and the number at the row's start, the way in at its end (step 78e2), at the page's width now. */
+async function rowFits(row: ReturnType<Page['locator']>, lang: 'en' | 'ar'): Promise<void> {
+  const button = (await row.boundingBox())!;
+  const name = (await row.locator('.phone__hit-name').boundingBox())!;
+  const ends = await Promise.all(['.phone__hit-num', '.phone__hit-go'].map(async (part) => ((await row.locator(part).count()) > 0 ? row.locator(part).boundingBox() : null)));
+  for (const part of [name, ...ends]) {
+    if (part === null) continue;
+    expect(part.x).toBeGreaterThanOrEqual(button.x - 0.5);
+    expect(part.x + part.width).toBeLessThanOrEqual(button.x + button.width + 0.5);
+  }
+  const num = ends[0] ?? null;
+  const go = ends[1] ?? null;
+  // In Arabic the start is the right; a gap of at least 6 px between the parts, in either language.
+  const before = (a: { x: number; width: number }, b: { x: number; width: number }): boolean => (lang === 'en' ? a.x + a.width + 6 <= b.x : b.x + b.width + 6 <= a.x);
+  if (num !== null) expect(before(num, name)).toBe(true);
+  if (go !== null) expect(before(name, go)).toBe(true);
+  // A number's digits keep to its column's start edge (the right in Arabic), in line with the rows above and below.
+  const digits = await row.locator('.phone__hit-num').evaluateAll((spans) => {
+    const span = spans[0];
+    if (span === undefined || span.textContent === '') return null;
+    const range = document.createRange();
+    range.selectNodeContents(span);
+    const box = range.getBoundingClientRect();
+    return { x: box.x, width: box.width };
+  });
+  if (num !== null && digits !== null) {
+    if (lang === 'en') expect(Math.abs(digits.x - num.x)).toBeLessThanOrEqual(1);
+    else expect(Math.abs(digits.x + digits.width - (num.x + num.width))).toBeLessThanOrEqual(1);
+  }
+}
+
+/** A taken phone in `lang` whose TV answers the made-up lineup (step 78e2); a room's 30 s fit one of these flows. */
+async function lineupStart(page: Page, lang: 'en' | 'ar') {
+  const tv = await Tv.open(lang, LINEUP_ADDRESS);
+  const lineup = lineupOf(lang);
+  tv.lining = lineup.answer;
+  tv.playing = () => null;
+  const net = watch(page);
+  await page.goto(tv.qrPath);
+  const hello = await tv.hello(1);
+  expect(tv.service.take(hello.session)).toBe(true);
+  await expect(remote(page)).toHaveAttribute('data-view', 'connected');
+  const say = (key: MessageKey, n?: number): string => translate(lang, key, n === undefined ? {} : { n });
+  return { tv, lineup, net, say, words: lang === 'en' ? EN : AR };
+}
+
+/** The lineup tab (step 78e2) on a taken phone, in `lang`: home, a source's groups, a group's pages, a tap and the notes, the layout. */
+async function lineupBrowse(page: Page, lang: 'en' | 'ar'): Promise<void> {
+  const { tv, net, say, words } = await lineupStart(page, lang);
+
+  // Three tabs, each a third of the row; the lineup's reads home the first time.
+  await expect(tab(page, 'lineup')).toHaveText(words['remote.tabLineup'] as string);
+  expect(tv.lineups).toEqual([]);
+  await tab(page, 'lineup').click();
+  await expect(tab(page, 'lineup')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('panel-lineup')).toHaveAttribute('aria-labelledby', 'tab-lineup');
+  await expect(page.getByTestId('lineup')).toHaveAttribute('data-view', 'home');
+  await expect(lineupRows(page)).toHaveCount(5);
+  expect(readsOf(tv, 0)).toEqual([
+    [{ t: 'lists' }, 0],
+    [{ t: 'sources' }, 0],
+  ]);
+  await expect(shelfOf(page, 'lists').locator('h2')).toHaveText(words['remote.lineupLists'] as string);
+  await expect(shelfOf(page, 'sources').locator('h2')).toHaveText(words['remote.lineupSources'] as string);
+  await expect(lineupBack(page)).toHaveCount(0);
+  const lists = shelfOf(page, 'lists').getByTestId('lineup-row');
+  await expect(lists.nth(0).locator('.phone__hit-name')).toHaveText(words['remote.lineupFavourites'] as string);
+  await expect(lists.nth(0).locator('.phone__hit-meta')).toHaveText(say('remote.lineupCount', 2));
+  await expect(lists.nth(2).locator('.phone__hit-meta')).toHaveText(say('remote.lineupCount', 0));
+  await expect(shelfOf(page, 'sources').getByTestId('lineup-row').nth(0).locator('.phone__hit-meta')).toHaveCount(0);
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: page.viewportSize()!.height });
+    await tabsFit(page);
+    await rowFits(lists.nth(1), lang);
+  }
+  await page.setViewportSize({ width: WIDTHS[0], height: page.viewportSize()!.height });
+  await fits(page, `remote-lineup-home-${lang}`);
+
+  // A source's groups: its name, Back, each group's count and marks.
+  let since = tv.lineups.length;
+  await shelfOf(page, 'sources').getByTestId('lineup-row').nth(0).click();
+  await expect(page.getByTestId('lineup')).toHaveAttribute('data-view', 'groups');
+  await expect(lineupTitle(page)).toHaveText(lang === 'en' ? 'My provider' : 'مزوّدي');
+  await expect(lineupTitle(page)).toBeFocused();
+  await expect(lineupRows(page)).toHaveCount(4);
+  expect(readsOf(tv, since)).toEqual([[{ t: 'groups', src: 'src1' }, 0]]);
+  const metas = await lineupRows(page).locator('.phone__hit-meta').allTextContents();
+  expect(metas).toEqual([
+    say('remote.lineupCount', 150),
+    `${say('remote.lineupCount', 12)} · ${say('remote.mark.hidden')}`,
+    `${say('remote.lineupCount', 3)} · ${say('remote.mark.locked')}`,
+    `${say('remote.lineupCount', 1)} · ${say('remote.mark.hidden')} · ${say('remote.mark.locked')}`,
+  ]);
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: page.viewportSize()!.height });
+    await rowFits(lineupRows(page).nth(3), lang);
+    // The long name wraps inside its button.
+    expect((await lineupRows(page).nth(3).boundingBox())!.height).toBeGreaterThan(60);
+  }
+  await page.setViewportSize({ width: WIDTHS[0], height: page.viewportSize()!.height });
+  await fits(page, `remote-lineup-groups-${lang}`);
+
+  // A group's channels: their numbers left to right, names and marks; pages of 100 until one is empty.
+  since = tv.lineups.length;
+  await lineupRows(page).nth(0).click();
+  await expect(page.getByTestId('lineup')).toHaveAttribute('data-view', 'group');
+  await expect(lineupTitle(page)).toHaveText(lang === 'en' ? 'News' : 'أخبار');
+  await expect(lineupRows(page)).toHaveCount(100);
+  const first = lineupRows(page).nth(0);
+  await expect(first).toHaveAttribute('data-key', 'x:src1:live:0');
+  await expect(first.getByTestId('lineup-num')).toHaveText('1001');
+  await expect(first.getByTestId('lineup-num')).toHaveAttribute('dir', 'ltr');
+  await expect(first.locator('.phone__hit-meta')).toHaveCount(0);
+  await expect(lineupRows(page).nth(1).locator('.phone__hit-meta')).toHaveText(
+    [say('remote.mark.hidden'), say('remote.mark.locked'), say('remote.mark.fav'), say('remote.mark.edited')].join(' · '),
+  );
+  // Each mark alone: hidden (row 4), a favourite (row 6), edited (row 8).
+  for (const [i, mark] of [[4, 'hidden'], [6, 'fav'], [8, 'edited']] as const) {
+    await expect(lineupRows(page).nth(i).locator('.phone__hit-meta')).toHaveText(say(`remote.mark.${mark}`));
+  }
+  await expect(lineupRows(page).nth(1).locator('.phone__hit-go')).toHaveCount(0);
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: page.viewportSize()!.height });
+    await rowFits(lineupRows(page).nth(1), lang);
+    const [panel, row] = await Promise.all([page.getByTestId('panel-lineup'), lineupRows(page).nth(1)].map((l) => l.boundingBox()));
+    expect(row!.x).toBeGreaterThanOrEqual(panel!.x - 0.5);
+    expect(row!.x + row!.width).toBeLessThanOrEqual(panel!.x + panel!.width + 0.5);
+  }
+  await page.setViewportSize({ width: WIDTHS[0], height: page.viewportSize()!.height });
+  await fits(page, `remote-lineup-group-${lang}`);
+  await page.getByTestId('lineup-more').click();
+  await expect(lineupRows(page)).toHaveCount(150);
+  // 150 of 160 places: more until the TV's page is empty.
+  await page.getByTestId('lineup-more').click();
+  await expect(page.getByTestId('lineup-more')).toHaveCount(0);
+  await expect(lineupRows(page)).toHaveCount(150);
+  const news = { t: 'group', src: 'src1', name: lang === 'en' ? 'News' : 'أخبار' };
+  expect(readsOf(tv, since)).toEqual([
+    [news, 0],
+    [news, 100],
+    [news, 150],
+  ]);
+
+  // A channel's tap plays it on the TV; the TV's refusals say why.
+  await lineupRows(page).nth(4).click();
+  await expect.poll(() => tv.plays.at(-1)).toBe('x:src1:live:4');
+  await expect(lineupNote(page)).toHaveCount(0);
+  tv.playing = () => 'locked';
+  await lineupRows(page).nth(5).click();
+  await expect(lineupNote(page)).toHaveText(words['remote.searchLocked'] as string);
+  tv.playing = () => 'missing';
+  await lineupRows(page).nth(6).click();
+  await expect(lineupNote(page)).toHaveAttribute('data-note', 'missing');
+  await expect(lineupNote(page)).toHaveText(words['remote.lineupMissing'] as string);
+  await fits(page, `remote-lineup-note-${lang}`);
+  tv.playing = () => null;
+  await lineupRows(page).nth(7).click();
+  await expect(lineupNote(page)).toHaveCount(0);
+  await net.check(tv.room, await seatOf(page, tv.room));
+  tv.close();
+}
+
+/** The lineup tab (step 78e2) on a taken phone, in `lang`: its view kept across tabs, Back, a list and an empty one, Try again, the TV away. */
+async function lineupMoves(page: Page, lang: 'en' | 'ar'): Promise<void> {
+  const { tv, lineup, net, words } = await lineupStart(page, lang);
+  await tab(page, 'lineup').click();
+  const lists = shelfOf(page, 'lists').getByTestId('lineup-row');
+  await expect(lists).toHaveCount(3);
+  await shelfOf(page, 'sources').getByTestId('lineup-row').nth(0).click();
+  await lineupRows(page).nth(0).click();
+  await expect(lineupRows(page)).toHaveCount(100);
+
+  // The tab keeps its view across tabs, with nothing read again.
+  const since = tv.lineups.length;
+  await tab(page, 'search').click();
+  await tab(page, 'lineup').click();
+  await expect(lineupRows(page)).toHaveCount(100);
+  expect(tv.lineups.length).toBe(since);
+
+  // Back: the source's groups, read again; then home.
+  await lineupBack(page).click();
+  await expect(page.getByTestId('lineup')).toHaveAttribute('data-view', 'groups');
+  await expect(lineupTitle(page)).toHaveText(lang === 'en' ? 'My provider' : 'مزوّدي');
+  await expect(lineupRows(page)).toHaveCount(4);
+  expect(readsOf(tv, since)).toEqual([[{ t: 'groups', src: 'src1' }, 0]]);
+  await lineupBack(page).click();
+  await expect(page.getByTestId('lineup')).toHaveAttribute('data-view', 'home');
+  await expect(shelfOf(page, 'lists').locator('h2')).toBeFocused();
+  // Home read again, both shelves, before the TV refuses.
+  await expect(lists).toHaveCount(3);
+  await expect(shelfOf(page, 'sources').getByTestId('lineup-row')).toHaveCount(2);
+
+  // A read the TV refuses: the line says so, and "Try again" reads it again.
+  tv.lining = (body) => ({ k: 'ack', re: body.n, why: 'refused' });
+  await shelfOf(page, 'sources').getByTestId('lineup-row').nth(1).click();
+  await expect(lineupNote(page)).toHaveText(words['remote.searchRefused'] as string);
+  await expect(page.getByTestId('lineup-retry')).toHaveText(words['remote.lineupRetry'] as string);
+  await fits(page, `remote-lineup-refused-${lang}`);
+  tv.lining = lineup.answer;
+  await page.getByTestId('lineup-retry').click();
+  await expect(lineupNote(page)).toHaveCount(0);
+  await expect(page.getByTestId('lineup-retry')).toHaveCount(0);
+  await expect(page.getByTestId('lineup-line')).toHaveText(words['remote.lineupNoGroups'] as string);
+
+  // The TV away: the tab waits.
+  tv.away();
+  await expect(lineupBack(page)).toBeDisabled();
+  tv.back();
+  await expect(lineupBack(page)).toBeEnabled();
+  await net.check(tv.room, await seatOf(page, tv.room));
+  tv.close();
+}
+
+/** The lineup tab's lists (step 78e2) on a taken phone, in `lang`: a read on its way, the default list's channels by their place, an empty list, Back home. */
+async function lineupLists(page: Page, lang: 'en' | 'ar'): Promise<void> {
+  const { tv, lineup, net, words } = await lineupStart(page, lang);
+  await tab(page, 'lineup').click();
+  const lists = shelfOf(page, 'lists').getByTestId('lineup-row');
+  await expect(lists).toHaveCount(3);
+  // The list's read held on the TV: the line says the phone is reading it until the page comes.
+  tv.lining = null;
+  await lists.nth(0).click();
+  await expect(lineupTitle(page)).toHaveText(words['remote.lineupFavourites'] as string);
+  await expect(page.getByTestId('lineup-line')).toHaveText(words['remote.lineupReading'] as string);
+  await expect.poll(() => tv.lineups.at(-1)?.of).toEqual({ t: 'list', id: 'l1' });
+  tv.lining = lineup.answer;
+  tv.service.answer(lineup.answer(tv.lineups.at(-1)!));
+  await expect(lineupRows(page)).toHaveCount(2);
+  await expect(page.getByTestId('lineup-line')).toHaveCount(0);
+  await expect(lineupRows(page).nth(1).getByTestId('lineup-num')).toHaveText('');
+  expect(tv.lineups.at(-1)).toMatchObject({ of: { t: 'list', id: 'l1' }, from: 0 });
+  await lineupBack(page).click();
+  await lists.nth(2).click();
+  await expect(lineupTitle(page)).toHaveText(lang === 'en' ? 'Empty' : 'فارغة');
+  await expect(page.getByTestId('lineup-line')).toHaveText(words['remote.lineupNoChannels'] as string);
+  await fits(page, `remote-lineup-empty-${lang}`);
+  await lineupBack(page).click();
+  await expect(page.getByTestId('lineup')).toHaveAttribute('data-view', 'home');
+  await net.check(tv.room, await seatOf(page, tv.room));
+  tv.close();
+}
+
+test('the lineup: home, a source’s groups, a group’s pages, a tap and its notes (step 78e2)', async ({ page }) => {
+  await lineupBrowse(page, 'en');
+});
+
+test('the lineup: its view kept across tabs, Back, Try again, the TV away (step 78e2)', async ({ page }) => {
+  await lineupMoves(page, 'en');
+});
+
+test('the lineup: a list’s channels and an empty list (step 78e2)', async ({ page }) => {
+  await lineupLists(page, 'en');
 });
 
 test('the QR link: waiting for the TV, the six digits on both, connected, the TV away and back, and the TV’s bye', async ({ page }) => {
@@ -717,6 +1077,18 @@ test.describe('in Arabic', () => {
 
   test('the search, in Arabic (step 78d)', async ({ page }) => {
     await searchFlow(page, 'ar');
+  });
+
+  test('the lineup, in Arabic (step 78e2)', async ({ page }) => {
+    await lineupBrowse(page, 'ar');
+  });
+
+  test('the lineup’s moves, in Arabic (step 78e2)', async ({ page }) => {
+    await lineupMoves(page, 'ar');
+  });
+
+  test('the lineup’s lists, in Arabic (step 78e2)', async ({ page }) => {
+    await lineupLists(page, 'ar');
   });
 
   test('the box, in Arabic (step 78c)', async ({ page }) => {

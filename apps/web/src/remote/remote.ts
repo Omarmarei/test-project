@@ -13,18 +13,24 @@
  * when nothing was typed since the field came (a password's box starts empty). A `missing` answer
  * (the field changed under it) says nothing: the new field is on its way.
  *
- * The search (step 78d): each change of the search's text asks the TV for its first page, one page
- * request in flight (changes meanwhile wait, and the newest goes when the answer comes; a blank one
- * drops what waits); "Show more" asks for the next. The rows come back as `searchAnswer`, a refusal
- * or a missing answer as `searchNote`. A hit's tap sends `play`, and its answer comes as `played`.
+ * The search (step 78d): each change of the search's text asks the TV for its first page (changes
+ * meanwhile wait, and the newest goes in its turn; a blank one drops what waits); "Show more" asks
+ * for the next. The rows come back as `searchAnswer`, a refusal or a missing answer as `searchNote`.
+ * A hit's or a channel's tap sends `play`, and its answer comes as `played` for its panel.
+ *
+ * The lineup (step 78e2): a view opened reads its scopes from 0 in turn (a new view drops the reads
+ * still waiting); "Show more" asks for a scope's next rows. The rows come back as `lineupAnswer`,
+ * a refusal or a missing answer as `lineupNote`. The search's and the lineup's page requests share
+ * one queue, one in flight (the phone's client answers a second `busy`), taken in the order asked;
+ * a scope or the search already waiting or in flight isn't asked twice by "Show more".
  */
 import type { RelayKey } from '@lablo/protocol/relay-frames';
 import type { PhoneAnswer, PhoneEndReason, PhoneField, PhoneOutcome, PhoneRelayEmit, PhoneSocket, PhoneTimers } from './phone-relay';
 import { PhoneRelay } from './phone-relay';
 import { readRemoteFragment } from './fragment';
 import type { Seats } from './seats';
-import type { RemoteEvent, RemoteHit, RemoteSearchNote } from './state';
-import { blankQuery } from './state';
+import type { LineupScope, RemoteEvent, RemoteHit, RemotePanel, RemoteSearchNote } from './state';
+import { blankQuery, sameScope } from './state';
 
 /** The ends after which this seat key can't be used again: the room is over, or the seat is another's. */
 const DROPS_SEAT: readonly PhoneEndReason[] = ['time', 'gone', 'taken', 'refused'];
@@ -59,8 +65,12 @@ export interface Remote {
   search(query: string): void;
   /** "Show more": `query`'s rows from `from` (the rows on show), unless a page is on its way. */
   more(query: string, from: number): void;
-  /** A hit's tap: the TV opens it. */
-  play(key: string): void;
+  /** A hit's or a channel's tap: the TV opens it; its answer goes to `panel`. */
+  play(key: string, panel: RemotePanel): void;
+  /** A lineup view's scopes (step 78e2): each one's first page, in turn, in place of the reads waiting. */
+  lineup(scopes: readonly LineupScope[]): void;
+  /** "Show more" on a shelf: `of`'s rows from `from` (the rows on show), unless they are already asked. */
+  lineupMore(of: LineupScope, from: number): void;
 }
 
 const NOTHING: Remote = {
@@ -72,7 +82,12 @@ const NOTHING: Remote = {
   search: () => undefined,
   more: () => undefined,
   play: () => undefined,
+  lineup: () => undefined,
+  lineupMore: () => undefined,
 };
+
+/** A page request waiting its turn: the search's, or a lineup scope's. */
+type PageAsk = { readonly k: 'search'; readonly query: string; readonly from: number } | { readonly k: 'lineup'; readonly of: LineupScope; readonly from: number };
 
 /** The TV's item rows as the page keeps them. */
 function hitsOf(rows: Extract<PhoneAnswer, { k: 'results' }>['rows']): RemoteHit[] {
@@ -162,33 +177,49 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
     typing.waiting = { done: true };
     send();
   };
-  /** The search (step 78d): the page asked for next, and whether one is on its way. */
-  const finding: { waiting: { query: string; from: number } | null; flying: boolean } = { waiting: null, flying: false };
-  const find = (): void => {
-    const asked = finding.waiting;
-    if (finding.flying || asked === null) return;
-    finding.waiting = null;
-    finding.flying = true;
-    void relay.request({ k: 'search', query: asked.query, from: asked.from }).then((outcome) => {
-      finding.flying = false;
-      if (outcome.ok && outcome.answer.k === 'results') {
-        const page = outcome.answer;
-        deps.dispatch({ type: 'searchAnswer', query: asked.query, from: page.from, total: page.total, rows: hitsOf(page.rows) });
-      } else deps.dispatch({ type: 'searchNote', query: asked.query, note: noteOf(outcome) ?? 'refused' });
-      find();
+  /** The search's and the lineup's page requests (steps 78d, 78e2): those waiting, in the order asked, and the one on its way. */
+  const paging: { waiting: PageAsk[]; flying: PageAsk | null } = { waiting: [], flying: null };
+  /** Whether a request like `like` waits or is on its way. */
+  const asked = (like: (ask: PageAsk) => boolean): boolean => (paging.flying !== null && like(paging.flying)) || paging.waiting.some(like);
+  const turn = (): void => {
+    const ask = paging.waiting[0];
+    if (paging.flying !== null || ask === undefined) return;
+    paging.waiting.shift();
+    paging.flying = ask;
+    const sent = ask.k === 'search' ? relay.request({ k: 'search', query: ask.query, from: ask.from }) : relay.request({ k: 'lineup', of: ask.of, from: ask.from });
+    void sent.then((outcome) => {
+      paging.flying = null;
+      const answer = outcome.ok ? outcome.answer : null;
+      if (ask.k === 'search') {
+        if (answer?.k === 'results') deps.dispatch({ type: 'searchAnswer', query: ask.query, from: answer.from, total: answer.total, rows: hitsOf(answer.rows) });
+        else deps.dispatch({ type: 'searchNote', query: ask.query, note: noteOf(outcome) ?? 'refused' });
+      } else if (answer?.k === 'lineup') deps.dispatch({ type: 'lineupAnswer', of: ask.of, from: answer.from, total: answer.total, rows: answer.rows });
+      else deps.dispatch({ type: 'lineupNote', of: ask.of, note: noteOf(outcome) ?? 'refused' });
+      turn();
     });
   };
   const search = (query: string): void => {
-    finding.waiting = blankQuery(query) ? null : { query, from: 0 };
-    find();
+    paging.waiting = paging.waiting.filter((ask) => ask.k !== 'search');
+    if (!blankQuery(query)) paging.waiting.push({ k: 'search', query, from: 0 });
+    turn();
   };
   const more = (query: string, from: number): void => {
-    if (finding.flying || finding.waiting !== null) return;
-    finding.waiting = { query, from };
-    find();
+    if (asked((ask) => ask.k === 'search')) return;
+    paging.waiting.push({ k: 'search', query, from });
+    turn();
   };
-  const play = (key: string): void => {
-    void relay.request({ k: 'play', key }).then((outcome) => deps.dispatch({ type: 'played', note: noteOf(outcome) }));
+  const lineup = (scopes: readonly LineupScope[]): void => {
+    paging.waiting = paging.waiting.filter((ask) => ask.k !== 'lineup');
+    for (const of of scopes) paging.waiting.push({ k: 'lineup', of, from: 0 });
+    turn();
   };
-  return { rejoin: join, close: () => relay.close(), key, type, submit, search, more, play };
+  const lineupMore = (of: LineupScope, from: number): void => {
+    if (asked((ask) => ask.k === 'lineup' && sameScope(ask.of, of))) return;
+    paging.waiting.push({ k: 'lineup', of, from });
+    turn();
+  };
+  const play = (key: string, panel: RemotePanel): void => {
+    void relay.request({ k: 'play', key }).then((outcome) => deps.dispatch({ type: 'played', panel, note: noteOf(outcome) }));
+  };
+  return { rejoin: join, close: () => relay.close(), key, type, submit, search, more, play, lineup, lineupMore };
 }

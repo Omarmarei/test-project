@@ -157,17 +157,22 @@
 }
 
 /* The connected card's tabs (RELAY step 78d): the pad and the box, or the search; side by side, the chosen one marked. */
+/*
+ * Three to a row (step 78e2): a third each while the words fit. A label a third can't hold (a 320 px
+ * phone's own font: CI's Linux one gave "Channels" and "جهاز التحكم" more than a third) takes its own
+ * width and the others share the rest, so no label spills or wraps. Narrow sides leave the words room.
+ */
 .phone__tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(max-content, 1fr));
   margin: 1rem 0 0;
   border-bottom: 1px solid var(--border);
 }
 
 .phone__tab {
-  flex: 1 1 0;
   min-width: 0;
   min-height: 3rem;
-  padding: 0.5rem;
+  padding: 0.5rem 0.25rem;
   border: 0;
   border-bottom: 3px solid transparent;
   background: none;
@@ -231,6 +236,79 @@
   display: block;
   color: var(--muted);
   font-size: 0.875rem;
+}
+
+/* The lineup (step 78e2): Back and the view's heading, home's two sections, then rows as the search's hits. */
+.phone__lineup {
+  margin: 1rem 0 0;
+}
+
+.phone__back {
+  display: block;
+  min-height: 2.75rem;
+  margin: 0 0 0.25rem;
+}
+
+.phone__shelf {
+  margin: 0 0 1rem;
+}
+
+.phone__shelf-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.125rem;
+  line-height: 1.3;
+}
+
+.phone__shelf-title:focus {
+  outline: none;
+}
+
+/* A row: a channel's number, then its name and its meta; the way into a source, a list or a group at the end. */
+.phone__hit--row {
+  display: flex;
+  align-items: center;
+}
+
+/* From 0: a long name never wraps under the number. */
+.phone__hit-body {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* A channel's number on its name's first line, the line centred in the row (a wrapping container, so `align-content` applies). */
+.phone__hit--channel {
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: baseline;
+}
+
+.phone__hit-num {
+  flex: 0 0 auto;
+  min-width: 2.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The gap on the body, in the page's direction: the number's own is always left to right. */
+/* The number's own direction is left to right; in Arabic its digits keep to the row's start (the right). */
+.phone[dir='rtl'] .phone__hit-num {
+  text-align: right;
+}
+
+.phone__hit-num + .phone__hit-body {
+  margin-inline-start: 0.75rem;
+}
+
+.phone__hit-go {
+  flex: 0 0 auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-inline-start: 0.5rem;
+  color: var(--muted);
+}
+
+.phone[dir='rtl'] .phone__hit-go {
+  transform: scaleX(-1);
 }
 
 .phone__input:disabled {

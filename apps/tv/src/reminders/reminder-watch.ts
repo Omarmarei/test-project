@@ -17,10 +17,19 @@ export function foundOf(channel: LocatedChannel): FoundChannel {
  * unless it already plays that channel live, when nothing changes.
  */
 export function watchReminder(player: WatchPlayer, playFound: (found: FoundChannel) => void, channel: LocatedChannel): void {
+  watchFound(player, playFound, foundOf(channel));
+}
+
+/**
+ * A channel played as a reminder's Watch, over any screen: a phone's pick from its search (step
+ * 78d) or its lineup (step 78e2 found the player open on a second tap). The player closes first,
+ * unless it already plays that channel live, when nothing changes.
+ */
+export function watchFound(player: WatchPlayer, playFound: (found: FoundChannel) => void, found: FoundChannel): void {
   if (player.open.peek()) {
     const row = player.movie.peek() === null && player.archive.peek() === null ? player.row(player.playing.peek()) : null;
-    if (row !== null && row.item.key === channel.item.key) return;
+    if (row !== null && row.item.key === found.key) return;
     player.close();
   }
-  playFound(foundOf(channel));
+  playFound(found);
 }

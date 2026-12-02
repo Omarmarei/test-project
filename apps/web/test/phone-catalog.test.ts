@@ -67,6 +67,26 @@ describe('the catalog', () => {
   });
 
   it.each([
+    ['en', 0, '0 channels'],
+    ['en', 1, '1 channel'],
+    ['en', 24, '24 channels'],
+    ['ar', 0, 'لا قنوات'],
+    ['ar', 1, 'قناة واحدة'],
+    ['ar', 2, 'قناتان'],
+    ['ar', 3, '3 قنوات'],
+    ['ar', 11, '11 قناةً'],
+    ['ar', 100, '100 قناة'],
+  ] as const)("%s, %i: a lineup row's count of channels (RELAY step 78e2)", (lang, n, text) => {
+    expect(t(lang, 'remote.lineupCount', { n })).toBe(text);
+  });
+
+  it('words the lineup as the TV does: its default list, its sections and the marks (RELAY step 78e2)', () => {
+    expect([EN['remote.tabLineup'], EN['remote.lineupFavourites'], EN['remote.lineupSources']]).toEqual(['Channels', 'Favourites', 'Sources']);
+    expect([AR['remote.tabLineup'], AR['remote.lineupFavourites'], AR['remote.lineupSources']]).toEqual(['القنوات', 'المفضلة', 'المصادر']);
+    expect(['hidden', 'locked', 'fav', 'edited'].map((mark) => AR[`remote.mark.${mark}` as MessageKey])).toEqual(['مخفية', 'مقفلة', 'مفضلة', 'معدّلة']);
+  });
+
+  it.each([
     ['en', 0, '0 KB'],
     ['en', 1, '1 KB'],
     ['en', 1024, '1 KB'],

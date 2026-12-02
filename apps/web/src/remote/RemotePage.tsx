@@ -8,10 +8,13 @@
  * code the TV shows (step 78a2a, `code-entry.ts`) and opens its room as the QR's link would. Once
  * the TV takes the phone, the pad sends the remote's keys (step 78b1, `pad.ts`), and the box above it
  * types into the TV's focused field (step 78c). A second tab searches the TV's channels, movies and
- * series, and a hit's tap opens it on the TV (step 78d). Every text comes from `catalog.ts`.
+ * series, and a hit's tap opens it on the TV (step 78d). A third lists the TV's favourites lists,
+ * sources, groups and channels as its own screens list them, and a channel's tap plays it on the TV
+ * (step 78e2). Every text comes from `catalog.ts`.
  */
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useMemo, useReducer, useRef } from 'react';
+import type { RelayRow } from '@lablo/protocol/relay-frames';
 import { RELAY_QUERY_MAX_CHARS, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import { createRemoteApi } from '../phone/api';
 import type { MessageKey } from '../phone/catalog';
@@ -27,8 +30,8 @@ import { startRemote } from './remote';
 import type { SeatStorage } from './seats';
 import { Seats } from './seats';
 import { browserSocket } from './socket';
-import type { RemoteField, RemoteHit, RemoteLink, RemoteRefusal, RemoteSearch, RemoteSearchNote, RemoteTab, RemoteView } from './state';
-import { END_ACTIONS, blankQuery, initialRemoteState, reduceRemote, searchHasMore } from './state';
+import type { LineupScope, LineupShelf, LineupView, RemoteField, RemoteHit, RemoteLineup, RemoteLink, RemoteRefusal, RemoteSearch, RemoteSearchNote, RemoteTab, RemoteView } from './state';
+import { END_ACTIONS, HOME, backOf, blankQuery, initialRemoteState, lineupStuck, reduceRemote, scopesOf, searchHasMore, shelfHasMore } from './state';
 import '../phone/phone.css';
 
 export interface RemotePageProps {
@@ -130,8 +133,23 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
     },
     submit: () => remote.current?.submit(),
   };
+  const lining: Lining = {
+    open: (shown) => {
+      dispatch({ type: 'lineupOpen', view: shown });
+      remote.current?.lineup(scopesOf(shown));
+    },
+    more: (shelf) => {
+      dispatch({ type: 'lineupMore', of: shelf.of });
+      remote.current?.lineupMore(shelf.of, shelf.rows.length);
+    },
+    play: (key) => remote.current?.play(key, 'lineup'),
+  };
   const searching: Searching = {
-    tab: (tab) => dispatch({ type: 'tab', tab }),
+    // The lineup's tab reads home the first time it opens after a take; after that it keeps its view.
+    tab: (tab) => {
+      dispatch({ type: 'tab', tab });
+      if (tab === 'lineup' && view.kind === 'connected' && view.lineup.shelves.length === 0) lining.open(HOME);
+    },
     input: (query) => {
       dispatch({ type: 'searchInput', query });
       remote.current?.search(query);
@@ -140,7 +158,7 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
       dispatch({ type: 'searchMore' });
       remote.current?.more(search.answered, search.rows.length);
     },
-    play: (key) => remote.current?.play(key),
+    play: (key) => remote.current?.play(key, 'search'),
   };
 
   const entry: Entry = {
@@ -169,7 +187,7 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
           {t('lang.other')}
         </button>
       </header>
-      <main className="phone__main">{body(view, t, heading, act, entry, press, typing, searching, dirOf(lang))}</main>
+      <main className="phone__main">{body(view, t, heading, act, entry, press, typing, searching, lining, dirOf(lang))}</main>
     </div>
   );
 }
@@ -199,8 +217,8 @@ interface Searching {
 
 const REFUSED_TEXT: Readonly<Record<RemoteRefusal, MessageKey>> = { key: 'remote.keyRefused', text: 'remote.typeRefused' };
 
-const TABS: readonly RemoteTab[] = ['pad', 'search'];
-const TAB_TEXT: Readonly<Record<RemoteTab, MessageKey>> = { pad: 'remote.tabPad', search: 'remote.tabSearch' };
+const TABS: readonly RemoteTab[] = ['pad', 'search', 'lineup'];
+const TAB_TEXT: Readonly<Record<RemoteTab, MessageKey>> = { pad: 'remote.tabPad', search: 'remote.tabSearch', lineup: 'remote.tabLineup' };
 const KIND_TEXT: Readonly<Record<RemoteHit['kind'], MessageKey>> = { live: 'remote.kind.live', movie: 'remote.kind.movie', series: 'remote.kind.series' };
 const NOTE_TEXT: Readonly<Record<RemoteSearchNote, MessageKey>> = {
   locked: 'remote.searchLocked',
@@ -220,7 +238,7 @@ function searchLine(t: T, search: RemoteSearch): { readonly text: string; readon
   return search.loading ? { text: t('remote.searching'), state: 'searching' } : { text: '', state: '' };
 }
 
-/** The connected card's tabs (step 78d): the pad and the box, or the search. */
+/** The connected card's tabs: the pad and the box, the search (step 78d), the lineup (step 78e2); each a third of the row. */
 function Tabs({ t, tab, choose }: { readonly t: T; readonly tab: RemoteTab; readonly choose: (tab: RemoteTab) => void }): ReactNode {
   return (
     <div className="phone__tabs" role="tablist" data-testid="tabs">
@@ -314,6 +332,204 @@ function SearchPanel({ t, search, enabled, searching }: { readonly t: T; readonl
       {searchHasMore(search) ? (
         <button type="button" className="phone__button" disabled={!enabled} onClick={() => searching.more(search)} data-testid="search-more">
           {t('remote.searchMore')}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** The lineup tab (step 78e2): a view opened, a shelf's "Show more", a channel's tap. */
+interface Lining {
+  readonly open: (view: LineupView) => void;
+  readonly more: (shelf: LineupShelf) => void;
+  readonly play: (key: string) => void;
+}
+
+/** Home's sections' headings. */
+const SECTION_TEXT: Readonly<Record<'lists' | 'sources', MessageKey>> = { lists: 'remote.lineupLists', sources: 'remote.lineupSources' };
+/** What an empty shelf says. */
+const EMPTY_TEXT: Readonly<Record<LineupScope['t'], MessageKey>> = {
+  lists: 'remote.lineupNoLists',
+  sources: 'remote.lineupNoSources',
+  groups: 'remote.lineupNoGroups',
+  group: 'remote.lineupNoChannels',
+  list: 'remote.lineupNoChannels',
+};
+/** The lineup's notes: the search's, but its own when a scope or a channel is gone. */
+const LINEUP_NOTE_TEXT: Readonly<Record<RemoteSearchNote, MessageKey>> = { ...NOTE_TEXT, missing: 'remote.lineupMissing' };
+
+type ItemRow = Extract<RelayRow, { t: 'item' }>;
+type OpenRow = Exclude<RelayRow, ItemRow>;
+
+/** A group's or a channel's marks, in words. */
+function marksOf(t: T, row: ItemRow | Extract<RelayRow, { t: 'group' }>): string[] {
+  const marks: string[] = [];
+  if (row.hidden === true) marks.push(t('remote.mark.hidden'));
+  if (row.locked === true) marks.push(t('remote.mark.locked'));
+  if (row.t === 'item' && row.fav === true) marks.push(t('remote.mark.fav'));
+  if (row.t === 'item' && row.edited === true) marks.push(t('remote.mark.edited'));
+  return marks;
+}
+
+/** The view a source's, a group's or a list's tap opens (a group's from its source's groups). */
+function viewOf(row: OpenRow, view: LineupView): LineupView {
+  switch (row.t) {
+    case 'source':
+      return { t: 'groups', src: row.src, source: row.name };
+    case 'group':
+      return { t: 'group', src: row.src, name: row.name, source: view.t === 'groups' ? view.source : '' };
+    case 'list':
+      return { t: 'list', id: row.id, name: row.name };
+  }
+}
+
+/** A view's heading: the source's, the group's or the list's name; home has its sections'. */
+function titleOf(t: T, view: LineupView): string | null {
+  switch (view.t) {
+    case 'home':
+      return null;
+    case 'groups':
+      return view.source;
+    case 'group':
+      return view.name;
+    case 'list':
+      return view.name ?? t('remote.lineupFavourites');
+  }
+}
+
+/** The way into a source, a group or a list: a chevron at the row's end, turned in right-to-left. */
+function Go(): ReactNode {
+  return (
+    <svg className="phone__icon phone__hit-go" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M9 5l7 7-7 7" />
+    </svg>
+  );
+}
+
+/**
+ * A lineup row: a source, a list (its count), a group (its count and marks) opening the next view,
+ * or a channel (its number left to right, its name, its marks) that plays on the TV.
+ */
+function LineupRow({ t, row, view, enabled, lining }: { readonly t: T; readonly row: RelayRow; readonly view: LineupView; readonly enabled: boolean; readonly lining: Lining }): ReactNode {
+  const meta: string[] = [];
+  if (row.t === 'list' || row.t === 'group') meta.push(t('remote.lineupCount', { n: row.count }));
+  if (row.t === 'group' || row.t === 'item') meta.push(...marksOf(t, row));
+  const name = row.t === 'list' && row.name === null ? t('remote.lineupFavourites') : row.name;
+  return (
+    <button
+      type="button"
+      className={`phone__hit phone__hit--row ${row.t === 'item' ? 'phone__hit--channel' : 'phone__hit--open'}`}
+      disabled={!enabled}
+      onClick={() => (row.t === 'item' ? lining.play(row.key) : lining.open(viewOf(row, view)))}
+      data-testid="lineup-row"
+      data-t={row.t}
+      data-key={row.t === 'item' ? row.key : undefined}
+    >
+      {row.t === 'item' ? (
+        <span className="phone__hit-num" dir="ltr" data-testid="lineup-num">
+          {row.num ?? ''}
+        </span>
+      ) : null}
+      <span className="phone__hit-body">
+        <span className="phone__hit-name" dir="auto">
+          {name}
+        </span>
+        {meta.length === 0 ? null : <span className="phone__hit-meta">{meta.join(' · ')}</span>}
+      </span>
+      {row.t === 'item' ? null : <Go />}
+    </button>
+  );
+}
+
+/** One scope's rows: home's section heading, a line while its first page comes or when it has none, its rows, "Show more". */
+function Shelf({
+  t,
+  shelf,
+  view,
+  enabled,
+  lining,
+  heading,
+}: {
+  readonly t: T;
+  readonly shelf: LineupShelf;
+  readonly view: LineupView;
+  readonly enabled: boolean;
+  readonly lining: Lining;
+  readonly heading: RefObject<HTMLHeadingElement | null> | undefined;
+}): ReactNode {
+  const of = shelf.of.t;
+  const line = !shelf.answered ? (shelf.loading ? t('remote.lineupReading') : null) : shelf.rows.length === 0 ? t(EMPTY_TEXT[of]) : null;
+  return (
+    <section className="phone__shelf" data-testid="lineup-shelf" data-scope={of}>
+      {of === 'lists' || of === 'sources' ? (
+        <h2 ref={heading} tabIndex={-1} className="phone__shelf-title">
+          {t(SECTION_TEXT[of])}
+        </h2>
+      ) : null}
+      {line === null ? null : (
+        <p role="status" className="phone__hint" data-testid="lineup-line">
+          {line}
+        </p>
+      )}
+      {shelf.rows.length === 0 ? null : (
+        <ul className="phone__hits">
+          {shelf.rows.map((row, index) => (
+            <li key={index}>
+              <LineupRow t={t} row={row} view={view} enabled={enabled} lining={lining} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {shelfHasMore(shelf) ? (
+        <button type="button" className="phone__button" disabled={!enabled} onClick={() => lining.more(shelf)} data-testid="lineup-more">
+          {t('remote.searchMore')}
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * The lineup tab (step 78e2): home (the favourites lists, then the sources), a source's groups, a
+ * group's or a list's channels, each with Back and its name but home. A note above the rows says
+ * why a read or a tap didn't go; "Try again" reads a view whose first page didn't come. A new view
+ * takes the focus to its first heading. Disabled while the link isn't up.
+ */
+function LineupPanel({ t, lineup, enabled, lining }: { readonly t: T; readonly lineup: RemoteLineup; readonly enabled: boolean; readonly lining: Lining }): ReactNode {
+  const view = lineup.view;
+  const back = backOf(view);
+  const title = titleOf(t, view);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const key = JSON.stringify(view);
+  const shown = useRef(key);
+  useEffect(() => {
+    if (shown.current === key) return;
+    shown.current = key;
+    heading.current?.focus();
+  }, [key]);
+  return (
+    <div className="phone__lineup" data-testid="lineup" data-view={view.t}>
+      {back === null ? null : (
+        <button type="button" className="phone__link phone__back" disabled={!enabled} onClick={() => lining.open(back)} data-testid="lineup-back">
+          {t('remote.lineupBack')}
+        </button>
+      )}
+      {title === null ? null : (
+        <h2 ref={heading} tabIndex={-1} className="phone__shelf-title" data-testid="lineup-title">
+          <bdi dir="auto">{title}</bdi>
+        </h2>
+      )}
+      {lineup.note === null ? null : (
+        <p role="alert" className="phone__error" data-testid="lineup-note" data-note={lineup.note}>
+          {t(LINEUP_NOTE_TEXT[lineup.note])}
+        </p>
+      )}
+      {lineup.shelves.map((shelf, index) => (
+        <Shelf key={index} t={t} shelf={shelf} view={view} enabled={enabled} lining={lining} heading={title === null && index === 0 ? heading : undefined} />
+      ))}
+      {lineupStuck(lineup) ? (
+        <button type="button" className="phone__button" disabled={!enabled} onClick={() => lining.open(view)} data-testid="lineup-retry">
+          {t('remote.lineupRetry')}
         </button>
       ) : null}
     </div>
@@ -508,6 +724,7 @@ function body(
   press: (key: PadKey) => void,
   typing: Typing,
   searching: Searching,
+  lining: Lining,
   dir: 'ltr' | 'rtl',
 ): ReactNode {
   switch (view.kind) {
@@ -574,6 +791,8 @@ function body(
           <div className="phone__panel" role="tabpanel" id={`panel-${view.tab}`} aria-labelledby={`tab-${view.tab}`} data-testid={`panel-${view.tab}`}>
             {view.tab === 'search' ? (
               <SearchPanel t={t} search={view.search} enabled={view.link === 'up'} searching={searching} />
+            ) : view.tab === 'lineup' ? (
+              <LineupPanel t={t} lineup={view.lineup} enabled={view.link === 'up'} lining={lining} />
             ) : (
               <>
                 {view.refused === null ? null : (
