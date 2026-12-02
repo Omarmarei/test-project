@@ -390,25 +390,54 @@ const searchLine = (page: Page) => page.getByTestId('search-line');
 const searchNote = (page: Page) => page.getByTestId('search-note');
 const hits = (page: Page) => page.getByTestId('hit');
 
-/** The three tabs on one row inside the card, each a third of it whatever its words (steps 78d, 78e2), at the page's width now. */
+/**
+ * The three tabs side by side filling the card's row (steps 78d, 78e2), at the page's width now: a
+ * third each, but a label a third can't hold (a phone's own font) takes its own width and the others
+ * share the rest alike; each label on one line, each tab at least 44 px high. Checked again with the
+ * "Channels" tab's letters spaced out, so a 320 px English page takes the wide label's path whatever
+ * the machine's font (CI's Linux font took it on its own).
+ */
 async function tabsFit(page: Page): Promise<void> {
-  const [tabs, ...parts] = await Promise.all([page.getByTestId('tabs'), tab(page, 'pad'), tab(page, 'search'), tab(page, 'lineup')].map((l) => l.boundingBox()));
-  for (const part of parts) {
-    expect(Math.abs(part!.y - parts[0]!.y)).toBeLessThan(1);
-    expect(part!.x).toBeGreaterThanOrEqual(tabs!.x - 0.5);
-    expect(part!.x + part!.width).toBeLessThanOrEqual(tabs!.x + tabs!.width + 0.5);
-    expect(part!.height).toBeGreaterThanOrEqual(44);
-    expect(Math.abs(part!.width - tabs!.width / 3)).toBeLessThan(2);
+  await tabsShare(page, false);
+  const wide = await page.addStyleTag({ content: '[data-testid="tab-lineup"] { letter-spacing: 0.125em; }' });
+  await tabsShare(page, page.viewportSize()!.width === 320 && (await page.getByTestId('remote').getAttribute('dir')) !== 'rtl');
+  await wide.evaluate((style) => style.remove());
+}
+
+/** `tabsFit`'s checks; `wider`: a tab must be wider than a third. */
+async function tabsShare(page: Page, wider: boolean): Promise<void> {
+  const row = (await page.getByTestId('tabs').boundingBox())!;
+  const tabs = await page
+    .getByTestId('tabs')
+    .locator('[role="tab"]')
+    .evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const box = button.getBoundingClientRect();
+        const style = getComputedStyle(button);
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        // Its words' own width with the tab's sides, and the lines they take.
+        const own = range.getBoundingClientRect().width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+        return { x: box.x, y: box.y, width: box.width, height: box.height, own, lines: range.getClientRects().length };
+      }),
+    );
+  expect(tabs).toHaveLength(3);
+  const placed = [...tabs].sort((a, b) => a.x - b.x);
+  expect(Math.abs(placed[0]!.x - row.x)).toBeLessThan(1);
+  for (let i = 1; i < placed.length; i += 1) expect(Math.abs(placed[i]!.x - (placed[i - 1]!.x + placed[i - 1]!.width))).toBeLessThan(1);
+  expect(Math.abs(placed[2]!.x + placed[2]!.width - (row.x + row.width))).toBeLessThan(1);
+  const third = row.width / 3;
+  for (const t of tabs) {
+    expect(Math.abs(t.y - tabs[0]!.y)).toBeLessThan(1);
+    expect(t.height).toBeGreaterThanOrEqual(44);
+    expect(t.lines).toBe(1);
+    // Wider than a third only by its own words.
+    if (t.width > third + 1) expect(Math.abs(t.width - t.own)).toBeLessThan(1.5);
   }
-  // Each label on one line, the longest ("جهاز التحكم") too: no tab taller than its own text's one line.
-  const lines = await page.getByTestId('tabs').locator('[role="tab"]').evaluateAll((tabs) =>
-    tabs.map((tab) => {
-      const range = document.createRange();
-      range.selectNodeContents(tab);
-      return range.getClientRects().length;
-    }),
-  );
-  expect(lines).toEqual([1, 1, 1]);
+  if (wider) expect(tabs.some((t) => t.width > third + 1)).toBe(true);
+  // The tabs wider than their words share alike (all three, a third each, when every label fits one).
+  const sharing = tabs.filter((t) => t.width > t.own + 1.5);
+  for (const t of sharing) expect(Math.abs(t.width - sharing[0]!.width)).toBeLessThan(1);
 }
 
 /** The search tab (step 78d) on a taken phone, in `lang`: the field, two pages and the last, a tap, the TV's refusals, the layout. */

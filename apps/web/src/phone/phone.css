@@ -157,15 +157,19 @@
 }
 
 /* The connected card's tabs (RELAY step 78d): the pad and the box, or the search; side by side, the chosen one marked. */
+/*
+ * Three to a row (step 78e2): a third each while the words fit. A label a third can't hold (a 320 px
+ * phone's own font: CI's Linux one gave "Channels" and "جهاز التحكم" more than a third) takes its own
+ * width and the others share the rest, so no label spills or wraps. Narrow sides leave the words room.
+ */
 .phone__tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(max-content, 1fr));
   margin: 1rem 0 0;
   border-bottom: 1px solid var(--border);
 }
 
-/* Three to a row (step 78e2): narrow sides keep "جهاز التحكم" on one line in a 320 px phone's third. */
 .phone__tab {
-  flex: 1 1 0;
   min-width: 0;
   min-height: 3rem;
   padding: 0.5rem 0.25rem;
