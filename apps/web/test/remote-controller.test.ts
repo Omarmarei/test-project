@@ -349,22 +349,121 @@ describe("the remote page's controller", () => {
       for (let i = 0; i < 5; i += 1) await Promise.resolve();
     };
     for (const why of [undefined, 'locked', 'missing', 'refused', 'bad'] as const) {
-      s.remote.play('x:s:live:7');
+      s.remote.play('x:s:live:7', 'search');
       const asked = read(tv, s.socket().sent[s.socket().sent.length - 1]!) as { k: string; n: number; key: string };
       expect([asked.k, asked.key]).toEqual(['play', 'x:s:live:7']);
       await answer(why === undefined ? { k: 'ack', re: asked.n } : { k: 'ack', re: asked.n, why });
     }
-    s.remote.play('x:s:live:8');
+    s.remote.play('x:s:live:9', 'lineup');
+    const lined = read(tv, s.socket().sent[s.socket().sent.length - 1]!) as { n: number };
+    await answer({ k: 'ack', re: lined.n, why: 'missing' });
+    s.remote.play('x:s:live:8', 'search');
     s.socket().drop(1006);
     for (let i = 0; i < 5; i += 1) await Promise.resolve();
-    expect(s.socket().sent.length - before).toBeGreaterThanOrEqual(6);
+    expect(s.socket().sent.length - before).toBeGreaterThanOrEqual(7);
     expect(s.events.slice(count).filter((e) => e.type === 'played')).toEqual([
-      { type: 'played', note: null },
-      { type: 'played', note: 'locked' },
-      { type: 'played', note: 'missing' },
-      { type: 'played', note: 'refused' },
-      { type: 'played', note: 'refused' },
-      { type: 'played', note: 'failed' },
+      { type: 'played', panel: 'search', note: null },
+      { type: 'played', panel: 'search', note: 'locked' },
+      { type: 'played', panel: 'search', note: 'missing' },
+      { type: 'played', panel: 'search', note: 'refused' },
+      { type: 'played', panel: 'search', note: 'refused' },
+      // A channel's tap on the lineup's tab (step 78e2): its answer goes back there.
+      { type: 'played', panel: 'lineup', note: 'missing' },
+      { type: 'played', panel: 'search', note: 'failed' },
+    ]);
+  });
+
+  /** A taken session with the TV's reader of what the page sent, and a sealed answer that settles. */
+  function paging(s: ReturnType<typeof setup>) {
+    const tv = taken(s);
+    const before = s.socket().sent.length;
+    const got: unknown[] = [];
+    const sent = (): unknown[] => {
+      while (before + got.length < s.socket().sent.length) got.push(read(tv, s.socket().sent[before + got.length]!));
+      return got;
+    };
+    const answer = async (body: object): Promise<void> => {
+      s.socket().frame(tv.seal(utf8(JSON.stringify(body))));
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    };
+    return { sent, answer, count: s.events.length };
+  }
+
+  const pages = (events: RemoteEvent[]): RemoteEvent[] => events.filter((e) => e.type.startsWith('lineup') || e.type.startsWith('search'));
+
+  it("reads a view's scopes in turn, one page in flight shared with the search; a new view replaces the reads waiting (step 78e2)", async () => {
+    const s = setup();
+    const p = paging(s);
+    const groups = { t: 'groups', src: 's' } as const;
+    s.remote.lineup([{ t: 'lists' }, { t: 'sources' }]);
+    expect(p.sent()).toEqual([{ k: 'lineup', n: 2, of: { t: 'lists' }, from: 0 }]);
+    s.remote.search('n');
+    // Home's sources still wait: a new view drops them, and its read goes after the search.
+    s.remote.lineup([groups]);
+    expect(p.sent()).toHaveLength(1);
+    await p.answer({ k: 'lineup', re: 2, total: 0, from: 0, rows: [] });
+    expect(p.sent()[1]).toEqual({ k: 'search', n: 3, query: 'n', from: 0 });
+    s.remote.search('ne');
+    await p.answer({ k: 'results', re: 3, total: 0, from: 0, rows: [] });
+    expect(p.sent()[2]).toEqual({ k: 'lineup', n: 4, of: groups, from: 0 });
+    const rows = [{ t: 'group', src: 's', name: 'News', count: 3, hidden: true }];
+    await p.answer({ k: 'lineup', re: 4, total: 1, from: 0, rows });
+    expect(p.sent()[3]).toEqual({ k: 'search', n: 5, query: 'ne', from: 0 });
+    await p.answer({ k: 'ack', re: 5, why: 'refused' });
+    expect(p.sent()).toHaveLength(4);
+    expect(pages(s.events.slice(p.count))).toEqual([
+      { type: 'lineupAnswer', of: { t: 'lists' }, from: 0, total: 0, rows: [] },
+      { type: 'searchAnswer', query: 'n', from: 0, total: 0, rows: [] },
+      { type: 'lineupAnswer', of: groups, from: 0, total: 1, rows },
+      { type: 'searchNote', query: 'ne', note: 'refused' },
+    ]);
+  });
+
+  it('pages a scope in its turn, never asking a scope or the search twice at once', async () => {
+    const s = setup();
+    const p = paging(s);
+    const news = { t: 'group', src: 's', name: 'News' } as const;
+    s.remote.search('n');
+    s.remote.lineupMore(news, 100);
+    s.remote.lineupMore(news, 100);
+    // The search's own page is in flight: its "Show more" isn't asked.
+    s.remote.more('n', 50);
+    expect(p.sent()).toEqual([{ k: 'search', n: 2, query: 'n', from: 0 }]);
+    await p.answer({ k: 'results', re: 2, total: 60, from: 0, rows: [] });
+    expect(p.sent()[1]).toEqual({ k: 'lineup', n: 3, of: news, from: 100 });
+    // Now it is: it waits for the lineup's page. Another group's page waits after it.
+    s.remote.more('n', 50);
+    s.remote.lineupMore({ t: 'group', src: 's', name: 'Kids' }, 100);
+    s.remote.lineupMore(news, 200);
+    const item = { t: 'item', key: 'x:s:live:101', kind: 'live', name: 'C 101', num: 101, fav: true };
+    await p.answer({ k: 'lineup', re: 3, total: 150, from: 100, rows: [item] });
+    expect(p.sent()[2]).toEqual({ k: 'search', n: 4, query: 'n', from: 50 });
+    await p.answer({ k: 'results', re: 4, total: 60, from: 50, rows: [] });
+    expect(p.sent()[3]).toEqual({ k: 'lineup', n: 5, of: { t: 'group', src: 's', name: 'Kids' }, from: 100 });
+    await p.answer({ k: 'lineup', re: 5, total: 0, from: 100, rows: [] });
+    expect(p.sent()).toHaveLength(4);
+    expect(pages(s.events.slice(p.count))).toContainEqual({ type: 'lineupAnswer', of: news, from: 100, total: 150, rows: [item] });
+  });
+
+  it('notes a read the TV refused, one it said is missing, and one with no answer; a plain ack is refused', async () => {
+    const s = setup();
+    const p = paging(s);
+    const list = { t: 'list', id: 'l1' } as const;
+    s.remote.lineup([list]);
+    await p.answer({ k: 'ack', re: 2, why: 'missing' });
+    s.remote.lineup([list]);
+    await p.answer({ k: 'ack', re: 3 });
+    s.remote.lineup([list]);
+    await p.answer({ k: 'ack', re: 4, why: 'refused' });
+    s.remote.lineup([{ t: 'sources' }]);
+    s.socket().drop(1006);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(p.sent()).toHaveLength(4);
+    expect(pages(s.events.slice(p.count))).toEqual([
+      { type: 'lineupNote', of: list, note: 'missing' },
+      { type: 'lineupNote', of: list, note: 'refused' },
+      { type: 'lineupNote', of: list, note: 'refused' },
+      { type: 'lineupNote', of: { t: 'sources' }, note: 'failed' },
     ]);
   });
 

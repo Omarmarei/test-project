@@ -15,12 +15,14 @@
  *   it says: `up`, `down` (reconnecting) or `away` (the TV's seat is empty). The pad's keys go from
  *   here (step 78b1), and the box's text into the TV's focused field (step 78c: `field`, null while
  *   the TV has none; `typed`, the box's text, the field's when it comes). `refused` says which the
- *   TV refused last, a key or a text, until it takes one. Two tabs (step 78d): the pad and the box,
- *   or the search (`search`: what is typed, the rows the TV sent for it, a page on its way, the
- *   last note). A new take starts on the pad with the search empty.
+ *   TV refused last, a key or a text, until it takes one. Three tabs: the pad and the box, the
+ *   search (step 78d; `search`: what is typed, the rows the TV sent for it, a page on its way, the
+ *   last note) and the lineup (step 78e2; `lineup`: the view on show, a shelf of rows per scope it
+ *   reads, the last note). A new take starts on the pad with the search empty and the lineup unread.
  * - `ended`: the client's reason. A join starts again.
  */
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
+import type { RelayPhoneBody, RelayRow } from '@lablo/protocol/relay-frames';
 import { RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import type { ApiResult } from '../phone/api';
 import { normalizeCode } from '../phone/code';
@@ -40,8 +42,11 @@ export interface RemoteField {
 /** What the TV refused last: a pad key or the box's text. */
 export type RemoteRefusal = 'key' | 'text';
 
-/** The connected card's tabs (step 78d): the pad and the box, or the search. */
-export type RemoteTab = 'pad' | 'search';
+/** The connected card's tabs: the pad and the box, the search (step 78d), the lineup (step 78e2). */
+export type RemoteTab = 'pad' | 'search' | 'lineup';
+
+/** The panel a pick (`play`) came from: the search's hits or the lineup's channels. */
+export type RemotePanel = 'search' | 'lineup';
 
 /** A search's hit as the TV sent it (an item row): its key, kind, name and group (null: none). */
 export interface RemoteHit {
@@ -80,6 +85,89 @@ export function searchHasMore(search: RemoteSearch): boolean {
   return !search.loading && !search.end && search.answered !== '' && search.answered === search.query && search.rows.length < Math.min(search.total, RELAY_SEARCH_ROWS_MAX);
 }
 
+/** What a lineup read asks the TV for (step 78e2): the wire's scope. */
+export type LineupScope = Extract<RelayPhoneBody, { k: 'lineup' }>['of'];
+
+/**
+ * The lineup's views (step 78e2): home (the favourites lists, then the sources), a source's groups,
+ * a group's channels, a list's channels. `source` is the source's name, for its groups' heading (a
+ * group's Back goes there); a list's `name` is null for the TV's default list ("Favourites").
+ */
+export type LineupView =
+  | { readonly t: 'home' }
+  | { readonly t: 'groups'; readonly src: string; readonly source: string }
+  | { readonly t: 'group'; readonly src: string; readonly name: string; readonly source: string }
+  | { readonly t: 'list'; readonly id: string; readonly name: string | null };
+
+/**
+ * One scope's rows, as the TV sent them: `total` its count (more than the rows when the TV left
+ * some out), `loading` a page on its way, `answered` its first page came, `end` the last page was
+ * empty.
+ */
+export interface LineupShelf {
+  readonly of: LineupScope;
+  readonly rows: readonly RelayRow[];
+  readonly total: number;
+  readonly loading: boolean;
+  readonly answered: boolean;
+  readonly end: boolean;
+}
+
+/** The lineup tab (step 78e2): its view, a shelf per scope the view reads (none before its first read), the last note. */
+export interface RemoteLineup {
+  readonly view: LineupView;
+  readonly shelves: readonly LineupShelf[];
+  readonly note: RemoteSearchNote | null;
+}
+
+export const HOME: LineupView = { t: 'home' };
+export const EMPTY_LINEUP: RemoteLineup = { view: HOME, shelves: [], note: null };
+
+/** The scopes a view reads, in the order it shows them. */
+export function scopesOf(view: LineupView): LineupScope[] {
+  switch (view.t) {
+    case 'home':
+      return [{ t: 'lists' }, { t: 'sources' }];
+    case 'groups':
+      return [{ t: 'groups', src: view.src }];
+    case 'group':
+      return [{ t: 'group', src: view.src, name: view.name }];
+    case 'list':
+      return [{ t: 'list', id: view.id }];
+  }
+}
+
+/** Where Back goes: a group to its source's groups, the groups and a list home; none from home. */
+export function backOf(view: LineupView): LineupView | null {
+  if (view.t === 'home') return null;
+  return view.t === 'group' ? { t: 'groups', src: view.src, source: view.source } : HOME;
+}
+
+/** Whether two scopes ask for the same rows. */
+export function sameScope(a: LineupScope, b: LineupScope): boolean {
+  switch (a.t) {
+    case 'lists':
+    case 'sources':
+      return a.t === b.t;
+    case 'groups':
+      return b.t === 'groups' && a.src === b.src;
+    case 'group':
+      return b.t === 'group' && a.src === b.src && a.name === b.name;
+    case 'list':
+      return b.t === 'list' && a.id === b.id;
+  }
+}
+
+/** Whether "Show more" asks for a shelf's next rows: its first page came, nothing is on its way, and the TV may have more. */
+export function shelfHasMore(shelf: LineupShelf): boolean {
+  return shelf.answered && !shelf.loading && !shelf.end && shelf.rows.length < shelf.total;
+}
+
+/** Whether "Try again" shows: a shelf whose first page never came, nothing on its way, and not because its scope is gone. */
+export function lineupStuck(lineup: RemoteLineup): boolean {
+  return lineup.note !== 'missing' && lineup.shelves.some((shelf) => !shelf.answered && !shelf.loading);
+}
+
 /** Why a typed code didn't open a room: what was typed can't be a code, no TV shows it (or it ended), too many tries, no answer. */
 export type RemoteCodeError = 'format' | 'unknown' | 'limited' | 'network';
 
@@ -99,6 +187,7 @@ export type RemoteView =
       readonly typed: string;
       readonly tab: RemoteTab;
       readonly search: RemoteSearch;
+      readonly lineup: RemoteLineup;
     }
   | { readonly kind: 'ended'; readonly why: PhoneEndReason };
 
@@ -136,8 +225,16 @@ export type RemoteEvent =
   | { readonly type: 'searchAnswer'; readonly query: string; readonly from: number; readonly total: number; readonly rows: readonly RemoteHit[] }
   /** No rows for `query`: the TV said why (`refused`, `locked`), or no answer came (`failed`). */
   | { readonly type: 'searchNote'; readonly query: string; readonly note: RemoteSearchNote }
-  /** The TV's answer to a hit's tap: opened (null), or why not. */
-  | { readonly type: 'played'; readonly note: RemoteSearchNote | null }
+  /** The TV's answer to a hit's or a channel's tap: opened (null), or why not; shown on the panel it came from. */
+  | { readonly type: 'played'; readonly panel: RemotePanel; readonly note: RemoteSearchNote | null }
+  /** A lineup view opened (step 78e2): a row's tap, Back, "Try again", or the tab's first read. */
+  | { readonly type: 'lineupOpen'; readonly view: LineupView }
+  /** "Show more" on a shelf of the view on show. */
+  | { readonly type: 'lineupMore'; readonly of: LineupScope }
+  /** The TV's rows of `of` from `from`; `total`, the scope's count. */
+  | { readonly type: 'lineupAnswer'; readonly of: LineupScope; readonly from: number; readonly total: number; readonly rows: readonly RelayRow[] }
+  /** No rows of `of`: the TV said why (`refused`, `missing`), or no answer came (`failed`). */
+  | { readonly type: 'lineupNote'; readonly of: LineupScope; readonly note: RemoteSearchNote }
   | { readonly type: 'ended'; readonly why: PhoneEndReason };
 
 /** What an end offers: join again with the same seat key, reload the page, or nothing (a new QR). */
@@ -204,7 +301,9 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
     case 'hello':
       return following(view) ? { ...state, view: { kind: 'pairing', sas: event.sas } } : state;
     case 'taken':
-      return following(view) ? { ...state, view: { kind: 'connected', sas: event.sas, link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH } } : state;
+      return following(view)
+        ? { ...state, view: { kind: 'connected', sas: event.sas, link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP } }
+        : state;
     case 'keyAnswer':
     case 'textAnswer': {
       if (view.kind !== 'connected') return state;
@@ -220,6 +319,14 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
       return view.kind === 'connected' && view.field !== null ? { ...state, view: { ...view, typed: event.text } } : state;
     case 'tab':
       return view.kind === 'connected' && view.tab !== event.tab ? { ...state, view: { ...view, tab: event.tab } } : state;
+    case 'lineupOpen':
+    case 'lineupMore':
+    case 'lineupAnswer':
+    case 'lineupNote':
+      return view.kind === 'connected' ? lined(state, view, event) : state;
+    case 'played':
+      if (view.kind !== 'connected') return state;
+      return event.panel === 'search' ? searched(state, view, event) : lined(state, view, event);
     default:
       return view.kind === 'connected' ? searched(state, view, event) : state;
   }
@@ -227,6 +334,36 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
 
 type Connected = Extract<RemoteView, { kind: 'connected' }>;
 type SearchEvent = Extract<RemoteEvent, { type: 'searchInput' | 'searchMore' | 'searchAnswer' | 'searchNote' | 'played' }>;
+type LineupEvent = Extract<RemoteEvent, { type: 'lineupOpen' | 'lineupMore' | 'lineupAnswer' | 'lineupNote' | 'played' }>;
+
+/** The lineup tab's events on the connected view (step 78e2). */
+function lined(state: RemoteState, view: Connected, event: LineupEvent): RemoteState {
+  const lineup = view.lineup;
+  const next = (changed: RemoteLineup): RemoteState => ({ ...state, view: { ...view, lineup: changed } });
+  if (event.type === 'lineupOpen') {
+    const shelves = scopesOf(event.view).map((of): LineupShelf => ({ of, rows: [], total: 0, loading: true, answered: false, end: false }));
+    return next({ view: event.view, shelves, note: null });
+  }
+  if (event.type === 'played') return lineup.note === event.note ? state : next({ ...lineup, note: event.note });
+  // The rest act on a shelf of the view on show: another view's are dropped.
+  const at = lineup.shelves.findIndex((shelf) => sameScope(shelf.of, event.of));
+  const shelf = lineup.shelves[at];
+  if (shelf === undefined) return state;
+  const put = (changed: LineupShelf, note: RemoteSearchNote | null): RemoteState => next({ ...lineup, shelves: lineup.shelves.map((s, i) => (i === at ? changed : s)), note });
+  switch (event.type) {
+    case 'lineupMore':
+      return shelfHasMore(shelf) ? put({ ...shelf, loading: true }, null) : state;
+    case 'lineupNote':
+      return put({ ...shelf, loading: false }, event.note);
+    case 'lineupAnswer': {
+      const end = event.rows.length === 0;
+      if (event.from === 0) return put({ ...shelf, rows: event.rows, total: event.total, loading: false, answered: true, end }, lineup.note);
+      // A page that doesn't follow the rows on show is dropped.
+      if (!shelf.answered || event.from !== shelf.rows.length) return state;
+      return put({ ...shelf, rows: [...shelf.rows, ...event.rows], total: event.total, loading: false, end }, lineup.note);
+    }
+  }
+}
 
 /** The search tab's events on the connected view (step 78d). */
 function searched(state: RemoteState, view: Connected, event: SearchEvent): RemoteState {

@@ -4,7 +4,7 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
-import { AR as PHONE_AR, EN as PHONE_EN } from '../apps/web/src/phone/catalog';
+import { AR as PHONE_AR, EN as PHONE_EN, t as phoneSay } from '../apps/web/src/phone/catalog';
 import { expectAnswer, expectShown, notice, pushAlert } from './alerts';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
@@ -53,11 +53,19 @@ import { misfits } from './text-fit';
  * with its kind and group), the TV's screen unchanged; a channel's tap plays it on the TV, and the
  * pad's Back returns to Settings; the movie's tap opens its details, and Back returns again.
  *
+ * Step 78e2, the phone's lineup: the pad's Back leaves the TV on Settings; the phone's Channels tab
+ * lists no favourites lists and the TV's source, then the source's live groups in the rail's order
+ * with their counts, then "Test News"'s channels with the numbers the TV's list gives them; a
+ * channel's tap plays it on the TV (its name and number on the info bar), and Back goes up a view.
+ * This is the first test of main's `remoteLineup` wiring (the data engine, the licence's lock,
+ * `playPicked`). A second channel's tap, from the lineup or the search, plays over the player (it
+ * found the player's `show` doing nothing while open: main's `playPicked` closes it first).
+ *
  * The TV's room opens go out with a TEST-NET `cf-connecting-ip` of their own, so the relay's 10
  * opens a minute for 127.0.0.1 stay with e2e/remote-page-api.spec.ts: the QR tests' from 192.0.2.x,
  * the typed tests' from 203.0.113.x, the latency test's from a /64 of 2001:db8:78b2::/48, the
  * keyboard's from a /64 of 2001:db8:78c0::/48, the search's from a /64 of 2001:db8:78d::/48
- * (above e2e/remote-page-api.spec.ts's). Each test
+ * and the lineup's from one of 2001:db8:78e::/48 (above e2e/remote-page-api.spec.ts's). Each test
  * opens 1 to 4 rooms; every room on show registers a typed code with the web server through the
  * test front.
  */
@@ -415,11 +423,14 @@ for (const { locale, tag } of [
           await phone.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-search.png`, fullPage: true });
         });
 
-        await test.step("a channel's tap plays it on the TV; the pad's Back returns to Settings", async () => {
+        await test.step("a channel's tap plays it on the TV, another's over the player (step 78e2); the pad's Back returns to Settings", async () => {
           await hits.nth(2).click();
           await expect(page.getByTestId('player-name')).toHaveText('Lablo Test FR - Mire');
           await expect(phone.getByTestId('search-note')).toHaveCount(0);
           await page.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-search-played-tv.png`, animations: 'disabled' });
+          await hits.nth(5).click();
+          await expect(page.getByTestId('player-name')).toHaveText('Lablo Sports Test HD');
+          await expect(phone.getByTestId('search-note')).toHaveCount(0);
           await tab('pad');
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
@@ -432,6 +443,119 @@ for (const { locale, tag } of [
           await expect(page.getByTestId('movie-title')).toHaveText('Lablo Test Pattern 4K HEVC');
           await remote.expectFocus('movie/actions/0');
           await expect(phone.getByTestId('search-note')).toHaveCount(0);
+          await tab('pad');
+          await tap('BACK');
+          await remote.expectFocus(settingsRow('remote'));
+        });
+        expect(phoneErrors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+    expect(errors).toEqual([]);
+  });
+}
+
+/** The mock's live groups as the TV's rail lists them (e2e/groups.spec.ts; the locked "18+ Test (lock check)" out while the session is locked), with their channels. */
+const LINEUP_GROUPS = [
+  ['Test News', 4],
+  ['اختبار - أخبار', 3],
+  ['Kids Test | أطفال', 1],
+  ['Sports Test', 2],
+  ['Radio Test', 1],
+] as const;
+/** "Test News"'s channels with the numbers the TV's list gives them. */
+const LINEUP_NEWS = [
+  ['1', 'Lablo Test 1 SMPTE'],
+  ['2', 'Lablo Test 2 Clock'],
+  ['10', 'Lablo Test FR - Mire'],
+  ['11', 'Lablo Prueba ES - Carta de ajuste'],
+] as const;
+
+for (const { locale, tag } of [
+  { locale: 'en-US', tag: 'en' },
+  { locale: 'ar-SA', tag: 'ar' },
+] as const) {
+  test(`the phone's lineup (step 78e2): the TV's source, its groups in the rail's order, a group's channels with the TV's numbers, a tap played on the TV, Back (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(150_000);
+    const words = tag === 'ar' ? PHONE_AR : PHONE_EN;
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const rooms = await routeRooms(page, `2001:db8:78e:${(0x200 + SEED).toString(16)}::1`);
+    const screen = page.getByTestId('remote');
+    await withFront(async (front) => {
+      const query = `locale=${locale}&api=${encodeURIComponent(front.origin)}`;
+      await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
+      await openSettings(remote, tag === 'ar' ? 'LEFT' : 'RIGHT');
+      await toSettingsRow(remote, 'remote');
+      await remote.press('OK');
+      await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+      const link = (await screen.getAttribute('data-link'))!;
+      expect(rooms.opened()).toBe(1);
+      await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+
+      const context = await browser.newContext({ ...devices['Pixel 7'], locale });
+      try {
+        const phone = await context.newPage();
+        const phoneErrors = trackErrors(phone);
+        await phone.goto(link);
+        await expect(phone.getByTestId('remote')).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
+        const tap = (key: string): Promise<void> => phone.getByTestId('pad').locator(`[data-key="${key}"]`).click();
+        const tab = (id: 'pad' | 'lineup'): Promise<void> => phone.getByTestId(`tab-${id}`).click();
+        const shelf = (scope: string): Locator => phone.locator(`[data-testid="lineup-shelf"][data-scope="${scope}"]`);
+        const rows = phone.getByTestId('lineup-row');
+        const view = phone.getByTestId('lineup');
+        /** Each row as the phone shows it: its number (channels), its name, its meta line. */
+        const listed = (): Promise<string[][]> =>
+          rows.evaluateAll((buttons) =>
+            buttons.map((button) => [
+              button.querySelector('[data-testid="lineup-num"]')?.textContent ?? '',
+              button.querySelector('.phone__hit-name')!.textContent ?? '',
+              button.querySelector('.phone__hit-meta')?.textContent ?? '',
+            ]),
+          );
+
+        await test.step("the pad's Back to Settings; the Channels tab lists no favourites lists and the TV's source", async () => {
+          await tap('BACK');
+          await remote.expectFocus(settingsRow('remote'));
+          await tab('lineup');
+          await expect(shelf('lists').getByTestId('lineup-line')).toHaveText(words['remote.lineupNoLists'] as string);
+          await expect(shelf('sources').getByTestId('lineup-row')).toHaveCount(1);
+          // The source as the TV names it: its server's host.
+          expect(await listed()).toEqual([['', new URL(`http://${host}`).hostname, '']]);
+          await remote.expectFocus(settingsRow('remote'));
+        });
+
+        await test.step("the source's live groups, in the rail's order, with their counts", async () => {
+          await shelf('sources').getByTestId('lineup-row').click();
+          await expect(view).toHaveAttribute('data-view', 'groups');
+          await expect(rows).toHaveCount(LINEUP_GROUPS.length);
+          expect(await listed()).toEqual(LINEUP_GROUPS.map(([name, n]) => ['', name, phoneSay(tag, 'remote.lineupCount', { n })]));
+          await remote.expectFocus(settingsRow('remote'));
+          await phone.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-lineup-groups.png`, fullPage: true });
+        });
+
+        await test.step("Test News's channels with the TV's numbers; a tap plays one on the TV", async () => {
+          await rows.filter({ hasText: 'Test News' }).click();
+          await expect(view).toHaveAttribute('data-view', 'group');
+          await expect(phone.getByTestId('lineup-title')).toHaveText('Test News');
+          await expect(rows).toHaveCount(LINEUP_NEWS.length);
+          expect(await listed()).toEqual(LINEUP_NEWS.map(([num, name]) => [num, name, '']));
+          await remote.expectFocus(settingsRow('remote'));
+          await phone.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-lineup-group.png`, fullPage: true });
+          // Each tap plays the channel on the TV, whose info bar gives the number the phone showed; the second over the player (it closes first).
+          for (const i of [1, 2]) {
+            await rows.nth(i).click();
+            await expect(page.getByTestId('player-name')).toHaveText(LINEUP_NEWS[i]![1]);
+            await expect(page.getByTestId('player-number')).toHaveText(LINEUP_NEWS[i]![0]);
+          }
+          await expect(phone.getByTestId('lineup-note')).toHaveCount(0);
+          await page.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-lineup-played-tv.png`, animations: 'disabled' });
+        });
+
+        await test.step("Back to the groups; the pad's Back returns the TV to Settings", async () => {
+          await phone.getByTestId('lineup-back').click();
+          await expect(view).toHaveAttribute('data-view', 'groups');
           await tab('pad');
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
