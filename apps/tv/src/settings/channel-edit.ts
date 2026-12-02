@@ -25,7 +25,9 @@ import type { ParentalAsk } from './parental-page';
  *   the remote's digits type into it (the first one, one after a wrong number and one after four
  *   digits start a new number), OK on it opens the TV's number keyboard. Empty is the channel's own number again; anything but a whole 1 to 9999 says so and
  *   saves nothing. A number another channel has moves here (the query worker's rule).
- * - **Hide** and **Show**, and "Undo my changes" (every change gone), are one edit each.
+ * - **Hide** and **Show**, and "Undo my changes" (every change gone), are one edit each. A locked
+ *   channel's undo takes its lock too, so it asks the PIN first, as "Unlock channel" does, and
+ *   isn't offered without the pad (step 78f1).
  * - **Lock** and **Unlock** (step 38c1, with the PIN pad): "Lock channel" once a PIN is set (no
  *   PIN asked: it only restricts); "Unlock channel" on a locked one asks the PIN first. A channel
  *   locked while the session is locked leaves every screen: over the player, the player closes.
@@ -151,7 +153,8 @@ export function editActions(target: EditTarget, locks: EditLocks | null = null):
       if (locks !== null) actions.push('unlock');
     } else if (locks !== null && locks.pin) actions.push('lock');
   }
-  if (target.edit !== null) actions.push('reset');
+  // (A locked one's undo unlocks it too: only with the pad, which asks the PIN first.)
+  if (target.edit !== null && (target.edit.locked !== true || locks !== null)) actions.push('reset');
   actions.push('cancel');
   return actions;
 }
@@ -345,7 +348,11 @@ export function createChannelEditor(options: ChannelEditOptions): ChannelEditor 
     if (shown === null || pending.value > 0) return;
     const item = shown.item;
     if (action === 'cancel') close();
-    else if (action === 'reset') run({ op: 'reset', key: shown.key });
+    else if (action === 'reset') {
+      // A locked channel's lock goes with its other changes: the PIN first (step 78f1).
+      if (shown.edit !== null && shown.edit.locked === true) pad?.ask(() => run({ op: 'reset', key: shown.key }));
+      else run({ op: 'reset', key: shown.key });
+    }
     else if (action === 'show') run({ op: 'show', key: shown.key });
     else if (action === 'unlock') pad?.ask(() => run({ op: 'unlock', key: shown.key }));
     else if (item === null) return;
