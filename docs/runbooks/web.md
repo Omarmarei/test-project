@@ -568,6 +568,14 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
   any more". The tab keeps its view while the phone is on another tab. Screenshots:
   `remote-lineup-*-<en|ar>-<412|320>.png` (the page alone) and
   `phone-remote-<en|ar>-lineup-(groups|group|played-tv).png` (the phone with the TV app's lineup).
+- **The edits (step 78f2a; ADR-017 "A phone's edits"):** in a source's groups and a group's channels
+  each row has an Edit button (a pencil) at its end. Its actions open under the row: a group's hide or
+  show, "Move up" and "Move down"; a channel's Rename, "Channel number", hide or show, and "Undo my
+  changes" (not on a channel the PIN guards: that is changed on the TV). One edit goes at a time,
+  "Saving on your TV…" while it does; then the view is read again and shows the TV's answer. A note
+  under the actions says when the TV didn't make it. Screenshots: `remote-edit-*-<en|ar>-<412|320>.png`
+  (the page alone, `-wide` with the labels letter-spaced) and
+  `phone-remote-<en|ar>-edit-(groups|channel|tv).png` (the phone and the TV app).
 - **The heartbeat (step 78b2):** the page's socket sends the relay's text `ping` as it opens and 30 s
   after each pong; a pong missing 10 s later drops the socket and the page reconnects, keeping the
   session. `e2e/remote-page-api.spec.ts` allows those pings, and only those, as the page's text frames.
@@ -633,6 +641,15 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
       plays on the TV; tap another while it plays: the TV switches to it. "Back" goes up a view;
       "Search" and "Channels" each keep what they showed. Switch the page to Arabic at a 320 px
       width: the three tabs each sit on one line, and the numbers sit at the right of the rows.
+  13. The edits (step 78f2a), with a phone connected and the TV on Settings: on "Channels", tap the
+      source, then the pencil beside a group: "Hide group" (or "Show group"), "Move up", "Move down"
+      and Cancel open under it. Tap "Move down": the group goes a place down, its actions stay on it.
+      Hide a group, then Back on the pad to the live list: the rail no longer has it, and the moved
+      group sits in its new place. On the page, tap a group, then a channel's pencil and Rename: the
+      field starts with its name; type a new one and Save. "Channel number": type `0` (it says
+      "Type a number from 1 to 9999."), then `77` and Save. The TV's list shows the new name and
+      number; "Undo my changes" brings back the provider's. Switch the page to Arabic at 320 px: the
+      pencil sits at the left of the rows and Save and Cancel side by side.
 
 ## The TV's pairing against the API (step 31c3)
 

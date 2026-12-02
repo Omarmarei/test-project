@@ -2980,6 +2980,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - e2e, the tv project (the real TV app): a group hidden and moved shows on the TV's rail, a channel renamed and numbered on the TV's list, in en and ar; rooms `2001:db8:78f:<0x200+seed>::1`.
   - [ ] 78f2a. **The edit controls: groups and channels**, as refined above.
     - **Done when:** standard done.
+    - **Built in leg 264 (2026-12-03):** as refined; architecture.md "Built in step 78f2a", ADR-017 "A phone's edits" (the page's controls), runbook web.md's edits bullet and by-hand step 13. Mutation phone 67/67, page 18/18 (two tests added for the first run's survivors). The first phone run was stopped for low memory on a runaway mutant (`r/edit-shift`), which it left in `remote.ts`: put back by hand, the rest run in the foreground.
   - [ ] 78f2b. **The edit controls: favourites lists**, as refined above.
     - **Done when:** standard done.
   - [ ] 78g. **Reordering channels inside a group.** A new data operation, built only if refine shows it fits the 2,000-edit cap and the query worker. Otherwise record that it wasn't done, and why.
