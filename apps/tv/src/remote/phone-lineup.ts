@@ -36,6 +36,9 @@ import { storedSources } from '../onboarding/engine-loader';
  *   a reminder's Watch). Not among the rows, or not found: `missing`.
  * - **`drop`** (step 78f1): an edit went through, so the held rows may be stale; the next page
  *   reads its scope again.
+ * - **The lists and the sources are read whole for each page and never held** (step 78f2b): the
+ *   phone's "Add to a list" reads the lists between a group's pages and its taps, and the group's
+ *   rows stay held for them.
  */
 
 /** The rows of one page (the worker may cut a page that doesn't fit one body). */
@@ -43,6 +46,8 @@ export const PHONE_LINEUP_PAGE = 100;
 
 type ItemRow = Extract<RelayRow, { t: 'item' }>;
 export type LineupScope = Extract<RelayRequest, { k: 'lineup' }>['of'];
+/** The scopes read whole for each page: the sources and the lists. */
+type WholeScope = Extract<LineupScope, { t: 'sources' | 'lists' }>;
 
 /** What the router reads (a `DataEngine` fits). */
 export interface PhoneLineupEngine {
@@ -227,14 +232,19 @@ export function createPhoneLineup(options: PhoneLineupOptions): PhoneLineup {
     return { id, total: all.length, rows, more };
   };
 
+  /** The lists or the sources, read whole. */
+  const whole = async (of: WholeScope): Promise<Held> => {
+    const profile = await engine.profile();
+    if (of.t === 'lists') return fixed(of.t, favouriteListsOf(profile === null ? null : profile.doc).map((list): RelayRow => ({ t: 'list', id: list.id, name: list.name, count: list.keys.length })));
+    return fixed(of.t, storedSources(profile).map((r): RelayRow => ({ t: 'source', src: r.id, name: r.name.slice(0, MAX_TEXT) })));
+  };
+
   /** Reads `of` from its start (`null`: it isn't there). */
-  const open = async (of: LineupScope): Promise<Held | null> => {
+  const open = async (of: Exclude<LineupScope, WholeScope>): Promise<Held | null> => {
     const id = scopeId(of);
     const profile = await engine.profile();
     const doc = profile === null ? null : profile.doc;
-    if (of.t === 'lists') return fixed(id, favouriteListsOf(doc).map((list): RelayRow => ({ t: 'list', id: list.id, name: list.name, count: list.keys.length })));
     const records = storedSources(profile);
-    if (of.t === 'sources') return fixed(id, records.map((r): RelayRow => ({ t: 'source', src: r.id, name: r.name.slice(0, MAX_TEXT) })));
     const edits = Object.create(null) as Record<string, ChannelEdit>;
     const changed = channelEditsOf(doc);
     for (let i = 0; i < changed.length; i += 1) edits[changed[i]!.key] = changed[i]!;
@@ -255,7 +265,9 @@ export function createPhoneLineup(options: PhoneLineupOptions): PhoneLineup {
       const mine = seq;
       let scope = held;
       try {
-        if (scope === null || from === 0 || scope.id !== scopeId(of)) {
+        // The lists and the sources: read whole, the held scope left as it was.
+        if (of.t === 'lists' || of.t === 'sources') scope = await whole(of);
+        else if (scope === null || from === 0 || scope.id !== scopeId(of)) {
           held = null;
           const opened = await open(of);
           if (mine !== seq) return ack(n, 'refused');

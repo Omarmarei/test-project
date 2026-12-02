@@ -417,6 +417,23 @@
   text-align: center;
 }
 
+/* The favourites lists' edits (step 78f2b): the picker's title, its lists (a name, then a count), Delete's button. */
+.phone__pick-title {
+  margin: 0 0 0.5rem;
+}
+
+.phone__pick-title:focus {
+  outline: none;
+}
+
+.phone__pick .phone__hit-meta {
+  font-weight: 400;
+}
+
+.phone__button--danger {
+  background: var(--danger);
+}
+
 .phone__edit:focus-visible,
 .phone__act:focus-visible {
   outline: 2px solid var(--focus);

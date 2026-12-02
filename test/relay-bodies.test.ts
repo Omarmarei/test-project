@@ -7,7 +7,7 @@ import type { ContentKind } from '@lablo/core';
 import { CONTENT_KINDS, M3uKeyAllocator, MAX_TEXT, SEARCH_LIMIT, isSourceId, parseContentKey, xtreamKey } from '@lablo/core';
 import { utf8 } from '@lablo/crypto';
 import type { ChannelChange, FavouriteChange, FavouriteItem, GroupChange } from '@lablo/data';
-import { CHANNEL_NAME_MAX, CHANNEL_NUMBER_MAX, LIST_ID_MAX, LIST_NAME_MAX, applyChannelChange, applyFavouriteChange, applyGroupChange } from '@lablo/data';
+import { CHANNEL_NAME_MAX, CHANNEL_NUMBER_MAX, LIST_ID_MAX, LIST_NAME_MAX, MAX_FAVOURITE_LISTS, applyChannelChange, applyFavouriteChange, applyGroupChange } from '@lablo/data';
 import type { RelayEdit } from '@lablo/protocol/relay-frames';
 import {
   RELAY_CHANNEL_NAME_MAX,
@@ -19,6 +19,7 @@ import {
   RELAY_KEYS,
   RELAY_LIST_ID_MAX,
   RELAY_LIST_NAME_MAX,
+  RELAY_LISTS_MAX,
   RELAY_NAME_MAX_CHARS,
   RELAY_SEARCH_ROWS_MAX,
   relayContentKey,
@@ -124,6 +125,10 @@ describe("the caps are their owners'", () => {
     expect(RELAY_LIST_ID_MAX).toBe(LIST_ID_MAX);
     expect(RELAY_CHANNEL_NAME_MAX).toBe(CHANNEL_NAME_MAX);
     expect(RELAY_CHANNEL_NUMBER_MAX).toBe(CHANNEL_NUMBER_MAX);
+  });
+
+  it("the lists the phone offers a new one under are data's (step 78f2b)", () => {
+    expect(RELAY_LISTS_MAX).toBe(MAX_FAVOURITE_LISTS);
   });
 
   it("a search lists core's SEARCH_LIMIT hits at most (step 78d)", () => {

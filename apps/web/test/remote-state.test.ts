@@ -17,6 +17,10 @@ import {
   formEdit,
   initialRemoteState,
   lineupStuck,
+  listsRoom,
+  newListEdit,
+  newListId,
+  pickEdit,
   reduceRemote,
   rereadLast,
   rereadOf,
@@ -465,6 +469,8 @@ const GROUPS_SCOPE: LineupScope = { t: 'groups', src: SRC };
 const group = (name: string, rest: Partial<GroupRow> = {}): GroupRow => ({ t: 'group', src: SRC, name, count: 3, ...rest });
 const item = (rest: Partial<ItemRow> = {}): ItemRow => ({ t: 'item', key: `x:${SRC}:live:7`, kind: 'live', name: 'Lablo One', num: 7, ...rest });
 const NEWS_TARGET = { t: 'group', src: SRC, name: 'News' } as const;
+/** `row` at `index` of a shelf of rows like it: a group's and a group's channel's actions look at the index and the total alone. */
+const at = (row: RelayRow, index: number): RelayRow[] => Array.from({ length: index + 1 }, () => row);
 /** A source's three groups on show, answered. */
 const groupsShown = run(connected, { type: 'lineupOpen', view: GROUPS }, { type: 'lineupAnswer', of: GROUPS_SCOPE, from: 0, total: 3, rows: [group('News'), group('Kids'), group('Late')] });
 /** News's 150 channels of 250 on show, in two pages. */
@@ -480,7 +486,7 @@ const renamed = (from: number, count: number): RelayRow[] => channels(from, coun
 
 describe("the lineup's edit controls (step 78f2a)", () => {
   it("opens one row's actions at a time; Edit again or Cancel closes them, and a new view starts with none", () => {
-    expect(NO_EDIT).toEqual({ row: null, form: null, saving: false, act: null, note: null });
+    expect(NO_EDIT).toEqual({ row: null, form: null, saving: false, act: null, note: null, lists: null });
     expect(lineupOf(groupsShown).edit).toBe(NO_EDIT);
     const open = run(groupsShown, { type: 'editRow', row: NEWS_TARGET });
     expect(lineupOf(open).edit).toEqual({ ...NO_EDIT, row: NEWS_TARGET });
@@ -503,7 +509,6 @@ describe("the lineup's edit controls (step 78f2a)", () => {
     expect(targetOf(group('News'))).toEqual(NEWS_TARGET);
     expect(targetOf(item())).toEqual({ t: 'item', key: `x:${SRC}:live:7` });
     expect(targetOf(sourceRow(SRC, 'My TV'))).toBeNull();
-    expect(targetOf({ t: 'list', id: 'l1', name: null, count: 0 })).toBeNull();
     expect(sameTarget(NEWS_TARGET, { t: 'group', src: SRC, name: 'News' })).toBe(true);
     expect(sameTarget(NEWS_TARGET, { t: 'group', src: SRC, name: 'Kids' })).toBe(false);
     expect(sameTarget(NEWS_TARGET, { t: 'group', src: 'src2', name: 'News' })).toBe(false);
@@ -514,45 +519,47 @@ describe("the lineup's edit controls (step 78f2a)", () => {
   });
 
   it("offers a group's actions in its source's groups: hide or show, up but on the first, down but on the last of the total", () => {
-    expect(actionsOf(GROUPS, group('News'), 0, 3)).toEqual(['hide', 'down']);
-    expect(actionsOf(GROUPS, group('Kids'), 1, 3)).toEqual(['hide', 'up', 'down']);
-    expect(actionsOf(GROUPS, group('Late'), 2, 3)).toEqual(['hide', 'up']);
-    expect(actionsOf(GROUPS, group('Late', { hidden: true, locked: true }), 2, 4)).toEqual(['show', 'up', 'down']);
-    expect(actionsOf(GROUPS, group('Only'), 0, 1)).toEqual(['hide']);
+    expect(actionsOf(GROUPS, at(group('News'), 0), 0, 3)).toEqual(['hide', 'down']);
+    expect(actionsOf(GROUPS, at(group('Kids'), 1), 1, 3)).toEqual(['hide', 'up', 'down']);
+    expect(actionsOf(GROUPS, at(group('Late'), 2), 2, 3)).toEqual(['hide', 'up']);
+    expect(actionsOf(GROUPS, at(group('Late', { hidden: true, locked: true }), 2), 2, 4)).toEqual(['show', 'up', 'down']);
+    expect(actionsOf(GROUPS, at(group('Only'), 0), 0, 1)).toEqual(['hide']);
   });
 
-  it("offers a group's channel's actions: rename, number, hide or show, and undo when edited or hidden but not locked", () => {
-    expect(actionsOf(NEWS, item(), 0, 1)).toEqual(['rename', 'number', 'hide']);
-    expect(actionsOf(NEWS, item({ hidden: true }), 0, 1)).toEqual(['rename', 'number', 'show', 'reset']);
-    expect(actionsOf(NEWS, item({ edited: true }), 0, 1)).toEqual(['rename', 'number', 'hide', 'reset']);
-    expect(actionsOf(NEWS, item({ edited: true, locked: true }), 0, 1)).toEqual(['rename', 'number', 'hide']);
-    expect(actionsOf(NEWS, item({ hidden: true, locked: true }), 0, 1)).toEqual(['rename', 'number', 'show']);
+  it("offers a group's channel's actions: add to a list (78f2b), rename, number, hide or show, and undo when edited or hidden but not locked", () => {
+    expect(actionsOf(NEWS, at(item(), 0), 0, 1)).toEqual(['pick', 'rename', 'number', 'hide']);
+    expect(actionsOf(NEWS, at(item({ hidden: true }), 0), 0, 1)).toEqual(['pick', 'rename', 'number', 'show', 'reset']);
+    expect(actionsOf(NEWS, at(item({ edited: true }), 0), 0, 1)).toEqual(['pick', 'rename', 'number', 'hide', 'reset']);
+    expect(actionsOf(NEWS, at(item({ edited: true, locked: true }), 0), 0, 1)).toEqual(['pick', 'rename', 'number', 'hide']);
+    expect(actionsOf(NEWS, at(item({ hidden: true, locked: true }), 0), 0, 1)).toEqual(['pick', 'rename', 'number', 'show']);
     // A favourite isn't a change of the channel's.
-    expect(actionsOf(NEWS, item({ fav: true }), 0, 1)).toEqual(['rename', 'number', 'hide']);
+    expect(actionsOf(NEWS, at(item({ fav: true }), 0), 0, 1)).toEqual(['pick', 'rename', 'number', 'hide']);
   });
 
-  it('offers nothing on a source, a list, or a list’s channels (78f2b), nor a row in a view it isn’t in', () => {
-    expect(actionsOf(HOME, sourceRow(SRC, 'My TV'), 0, 1)).toEqual([]);
-    expect(actionsOf(HOME, { t: 'list', id: 'l1', name: null, count: 2 }, 0, 1)).toEqual([]);
-    expect(actionsOf({ t: 'list', id: 'l1', name: null }, item(), 0, 1)).toEqual([]);
-    expect(actionsOf(NEWS, group('News'), 0, 1)).toEqual([]);
-    expect(actionsOf(GROUPS, item(), 0, 1)).toEqual([]);
+  it('offers nothing on a source, nor a row in a view it isn’t in, nor past the rows', () => {
+    expect(actionsOf(HOME, [sourceRow(SRC, 'My TV')], 0, 1)).toEqual([]);
+    expect(actionsOf(NEWS, at(group('News'), 0), 0, 1)).toEqual([]);
+    expect(actionsOf(GROUPS, at(item(), 0), 0, 1)).toEqual([]);
+    expect(actionsOf(GROUPS, [{ t: 'list', id: 'l1', name: null, count: 2 }], 0, 1)).toEqual([]);
+    expect(actionsOf(GROUPS, at(group('News'), 0), 1, 2)).toEqual([]);
+    expect(actEdit(GROUPS, at(group('News'), 0), 1, 'hide')).toBeNull();
+    expect(actEdit(HOME, [sourceRow(SRC, 'My TV')], 0, 'hide')).toBeNull();
   });
 
   it("makes each action's edit: a group's hide, show and moves to the neighbour's place, a channel's hide, show and undo", () => {
     const news = group('News');
-    expect(actEdit(news, 1, 'hide')).toEqual({ kind: 'group', change: { op: 'hide', group: { src: SRC, name: 'News' } } });
-    expect(actEdit(news, 1, 'show')).toEqual({ kind: 'group', change: { op: 'show', group: { src: SRC, name: 'News' } } });
-    expect(actEdit(news, 1, 'up')).toEqual({ kind: 'group', change: { op: 'move', group: { src: SRC, name: 'News' }, to: 0 } });
-    expect(actEdit(news, 1, 'down')).toEqual({ kind: 'group', change: { op: 'move', group: { src: SRC, name: 'News' }, to: 2 } });
+    expect(actEdit(GROUPS, at(news, 1), 1, 'hide')).toEqual({ kind: 'group', change: { op: 'hide', group: { src: SRC, name: 'News' } } });
+    expect(actEdit(GROUPS, at(news, 1), 1, 'show')).toEqual({ kind: 'group', change: { op: 'show', group: { src: SRC, name: 'News' } } });
+    expect(actEdit(GROUPS, at(news, 1), 1, 'up')).toEqual({ kind: 'group', change: { op: 'move', group: { src: SRC, name: 'News' }, to: 0 } });
+    expect(actEdit(GROUPS, at(news, 1), 1, 'down')).toEqual({ kind: 'group', change: { op: 'move', group: { src: SRC, name: 'News' }, to: 2 } });
     const key = `x:${SRC}:live:7`;
-    expect(actEdit(item(), 0, 'hide')).toEqual({ kind: 'channel', change: { op: 'hide', key } });
-    expect(actEdit(item(), 0, 'show')).toEqual({ kind: 'channel', change: { op: 'show', key } });
-    expect(actEdit(item(), 0, 'reset')).toEqual({ kind: 'channel', change: { op: 'reset', key } });
+    expect(actEdit(NEWS, at(item(), 0), 0, 'hide')).toEqual({ kind: 'channel', change: { op: 'hide', key } });
+    expect(actEdit(NEWS, at(item(), 0), 0, 'show')).toEqual({ kind: 'channel', change: { op: 'show', key } });
+    expect(actEdit(NEWS, at(item(), 0), 0, 'reset')).toEqual({ kind: 'channel', change: { op: 'reset', key } });
     // A form's action, or one a row doesn't have, makes none here.
-    expect(actEdit(item(), 0, 'rename')).toBeNull();
-    expect(actEdit(item(), 0, 'up')).toBeNull();
-    expect(actEdit(news, 0, 'reset')).toBeNull();
+    expect(actEdit(NEWS, at(item(), 0), 0, 'rename')).toBeNull();
+    expect(actEdit(NEWS, at(item(), 0), 0, 'up')).toBeNull();
+    expect(actEdit(GROUPS, at(news, 0), 0, 'reset')).toBeNull();
   });
 
   it("makes a rename's edit: the name trimmed, empty as the provider's; nothing for the name on show, or empty with no change of the user's", () => {
@@ -674,7 +681,7 @@ describe("the lineup's edit controls (step 78f2a)", () => {
     const sent = run(newsShown, { type: 'editRow', row: target }, { type: 'editForm', form: { t: 'rename', text: 'X' } }, { type: 'editSent', act: 'rename' });
     for (const note of ['refused', 'missing', 'locked', 'failed'] as const) {
       const noted = run(sent, { type: 'edited', note, reread: [] });
-      expect(lineupOf(noted).edit).toEqual({ row: target, form: { t: 'rename', text: 'X', bad: false }, saving: false, act: 'rename', note });
+      expect(lineupOf(noted).edit).toEqual({ row: target, form: { t: 'rename', text: 'X', bad: false }, saving: false, act: 'rename', note, lists: null });
       expect(lineupOf(noted).shelves).toEqual(lineupOf(newsShown).shelves);
       expect(lineupOf(noted).note).toBeNull();
     }
@@ -731,9 +738,8 @@ describe("the lineup's edit controls (step 78f2a)", () => {
       { type: 'lineupOpen', view: HOME },
       { type: 'lineupAnswer', of: { t: 'lists' }, from: 0, total: 1, rows: [{ t: 'list', id: 'l1', name: null, count: 2 }] },
     );
-    const target = { t: 'item', key: 'x:src1:live:1' } as const;
-    // (No home row has actions in 78f2a: the send is the state's alone here.)
-    const sent = run(home, { type: 'editRow', row: target }, { type: 'editSent', act: 'hide' });
+    const target = { t: 'list', id: 'l1' } as const;
+    const sent = run(home, { type: 'editRow', row: target }, { type: 'editSent', act: 'delete' });
     const done = run(sent, {
       type: 'edited',
       note: null,
@@ -783,8 +789,191 @@ describe("the lineup's edit controls (step 78f2a)", () => {
       { type: 'editBad' },
       { type: 'editSent', act: 'hide' },
       { type: 'edited', note: null, reread: [{ of: GROUPS_SCOPE, upto: 3 }] },
+      { type: 'editLists', rows: [], note: null },
     ];
     for (const state of [start, connecting, waiting, pairing, ended('bye')]) for (const event of events) expect(reduceRemote(state, event)).toBe(state);
+  });
+});
+
+type ListRow = Extract<RelayRow, { t: 'list' }>;
+const list = (id: string, name: string | null, count = 2): ListRow => ({ t: 'list', id, name, count });
+const LISTS: RelayRow[] = [list('l1', null), list('l2', 'Weekend', 1), list('l3', 'Empty', 0)];
+const WEEKEND: LineupView = { t: 'list', id: 'l2', name: 'Weekend' };
+const L2 = { t: 'list', id: 'l2' } as const;
+/** A list's channels as the TV sends them: `num` is the place in the list's keys + 1 (a key no source has now leaves a gap), the last a channel with none. */
+const listed = (): RelayRow[] => [item({ key: 'k1', num: 1 }), item({ key: 'k2', num: 3 }), item({ key: 'k3', num: 4 }), item({ key: 'k4', num: undefined })];
+/** Home with its lists answered (and the sources not yet). */
+const homeShown = run(connected, { type: 'lineupOpen', view: HOME }, { type: 'lineupAnswer', of: { t: 'lists' }, from: 0, total: 3, rows: LISTS });
+const NOW = 1_764_720_000_000;
+
+describe("the favourites lists' edit controls (step 78f2b)", () => {
+  it("names a list by its id and home's New list as itself", () => {
+    expect(targetOf(list('l1', null, 0))).toEqual({ t: 'list', id: 'l1' });
+    expect(targetOf(list('l2', 'Weekend'))).toEqual(L2);
+    expect(sameTarget(L2, { t: 'list', id: 'l2' })).toBe(true);
+    expect(sameTarget(L2, { t: 'list', id: 'l1' })).toBe(false);
+    expect(sameTarget(L2, { t: 'new' })).toBe(false);
+    expect(sameTarget(L2, { t: 'item', key: 'l2' })).toBe(false);
+    expect(sameTarget({ t: 'new' }, { t: 'new' })).toBe(true);
+    expect(sameTarget({ t: 'new' }, L2)).toBe(false);
+    expect(sameTarget({ t: 'item', key: 'l2' }, L2)).toBe(false);
+    expect(sameTarget(NEWS_TARGET, L2)).toBe(false);
+  });
+
+  it("offers a list's actions at home: rename, up but on the first, down but on the last of the total, delete", () => {
+    expect(actionsOf(HOME, LISTS, 0, 3)).toEqual(['rename', 'down', 'delete']);
+    expect(actionsOf(HOME, LISTS, 1, 3)).toEqual(['rename', 'up', 'down', 'delete']);
+    expect(actionsOf(HOME, LISTS, 2, 3)).toEqual(['rename', 'up', 'delete']);
+    expect(actionsOf(HOME, LISTS, 2, 4)).toEqual(['rename', 'up', 'down', 'delete']);
+    expect(actionsOf(HOME, [list('l1', null)], 0, 1)).toEqual(['rename', 'delete']);
+    // A list's channel isn't a list.
+    expect(actionsOf(HOME, listed(), 0, 4)).toEqual([]);
+  });
+
+  it("offers a list's channel's actions: up but on the first, down while the next row is on show, remove", () => {
+    const rows = listed();
+    expect(actionsOf(WEEKEND, rows, 0, 4)).toEqual(['down', 'remove']);
+    expect(actionsOf(WEEKEND, rows, 1, 4)).toEqual(['up', 'down', 'remove']);
+    expect(actionsOf(WEEKEND, rows, 3, 4)).toEqual(['up', 'remove']);
+    // The next page not read yet: its first row's place is unknown.
+    expect(actionsOf(WEEKEND, rows, 3, 9)).toEqual(['up', 'remove']);
+    expect(actionsOf(WEEKEND, [item()], 0, 1)).toEqual(['remove']);
+    // A list in a list's view, a group's channel's actions.
+    expect(actionsOf(WEEKEND, LISTS, 0, 3)).toEqual([]);
+    expect(actionsOf(NEWS, rows, 1, 4)).toEqual(['pick', 'rename', 'number', 'hide']);
+  });
+
+  it("makes a list's edits: a move to its neighbour's place, delete; none for the rest", () => {
+    expect(actEdit(HOME, LISTS, 1, 'up')).toEqual({ kind: 'favourite', change: { op: 'moveList', list: 'l2', to: 0 } });
+    expect(actEdit(HOME, LISTS, 1, 'down')).toEqual({ kind: 'favourite', change: { op: 'moveList', list: 'l2', to: 2 } });
+    expect(actEdit(HOME, LISTS, 0, 'down')).toEqual({ kind: 'favourite', change: { op: 'moveList', list: 'l1', to: 1 } });
+    expect(actEdit(HOME, LISTS, 2, 'delete')).toEqual({ kind: 'favourite', change: { op: 'removeList', list: 'l3' } });
+    for (const act of ['rename', 'remove', 'hide', 'show', 'reset', 'pick', 'add', 'new'] as const) expect(actEdit(HOME, LISTS, 1, act), act).toBeNull();
+  });
+
+  it("makes a list's channel's edits: remove from the view's list, a move to its neighbour's place in the list's keys", () => {
+    const rows = listed();
+    expect(actEdit(WEEKEND, rows, 1, 'remove')).toEqual({ kind: 'favourite', change: { op: 'remove', list: 'l2', key: 'k2' } });
+    expect(actEdit(WEEKEND, rows, 1, 'up')).toEqual({ kind: 'favourite', change: { op: 'move', list: 'l2', key: 'k2', to: 0 } });
+    expect(actEdit(WEEKEND, rows, 1, 'down')).toEqual({ kind: 'favourite', change: { op: 'move', list: 'l2', key: 'k2', to: 3 } });
+    expect(actEdit(WEEKEND, rows, 2, 'up')).toEqual({ kind: 'favourite', change: { op: 'move', list: 'l2', key: 'k3', to: 2 } });
+    // No neighbour, or one without a place: none.
+    expect(actEdit(WEEKEND, rows, 0, 'up')).toBeNull();
+    expect(actEdit(WEEKEND, rows, 3, 'down')).toBeNull();
+    expect(actEdit(WEEKEND, rows, 2, 'down')).toBeNull();
+    expect(actEdit(WEEKEND, [item({ key: 'k1', num: 1 }), sourceRow(SRC, 'My TV')], 0, 'down')).toBeNull();
+    // A list's channel isn't hidden, renamed or reset from its list; a group's channel isn't removed from one.
+    for (const act of ['hide', 'show', 'reset', 'rename', 'number', 'pick', 'delete'] as const) expect(actEdit(WEEKEND, rows, 1, act), act).toBeNull();
+    expect(actEdit(NEWS, rows, 1, 'remove')).toBeNull();
+    expect(actEdit(NEWS, rows, 1, 'up')).toBeNull();
+  });
+
+  it("makes the picker's add for a channel alone; a new list only while there are fewer than 20", () => {
+    expect(pickEdit(item(), 'l2')).toEqual({ kind: 'favourite', change: { op: 'add', list: 'l2', key: `x:${SRC}:live:7` } });
+    expect(pickEdit(group('News'), 'l2')).toBeNull();
+    expect(pickEdit(list('l1', null), 'l2')).toBeNull();
+    expect(listsRoom(0)).toBe(true);
+    expect(listsRoom(19)).toBe(true);
+    expect(listsRoom(20)).toBe(false);
+    expect(listsRoom(21)).toBe(false);
+  });
+
+  it('makes a new list’s id as the TV does: l and the clock in base 36, a count while a list on show has it', () => {
+    const id = `l${NOW.toString(36)}`;
+    expect(newListId([], NOW)).toBe(id);
+    expect(newListId(LISTS, NOW)).toBe(id);
+    expect(newListId([...LISTS, list(id, null)], NOW)).toBe(`${id}-1`);
+    expect(newListId([list(id, null), list(`${id}-1`, 'A'), list(`${id}-2`, 'B')], NOW)).toBe(`${id}-3`);
+    // Another kind of row with the id isn't a list.
+    expect(newListId([{ t: 'source', src: id, name: 'X' }, item({ key: id })], NOW)).toBe(id);
+    expect(id.length).toBeLessThanOrEqual(32);
+  });
+
+  it("makes a new list's edit: the name trimmed, empty as Favourites, with the channel it starts with or none", () => {
+    const id = `l${NOW.toString(36)}`;
+    expect(newListEdit(LISTS, '  Sport ', null, NOW)).toStrictEqual({ kind: 'favourite', change: { op: 'newList', id, name: 'Sport' } });
+    expect(newListEdit(LISTS, '', null, NOW)).toStrictEqual({ kind: 'favourite', change: { op: 'newList', id, name: null } });
+    expect(newListEdit(LISTS, '   ', 'k1', NOW)).toStrictEqual({ kind: 'favourite', change: { op: 'newList', id, name: null, key: 'k1' } });
+    expect(newListEdit([list(id, null)], 'رياضة', 'k1', NOW)).toStrictEqual({ kind: 'favourite', change: { op: 'newList', id: `${id}-1`, name: 'رياضة', key: 'k1' } });
+  });
+
+  it("makes a list's rename: the name trimmed, empty as Favourites; nothing for the name on show", () => {
+    const name = (text: string, row: RelayRow = list('l2', 'Weekend')) => formEdit(row, { t: 'name', text, bad: false });
+    expect(name(' Sport ')).toEqual({ kind: 'favourite', change: { op: 'rename', list: 'l2', name: 'Sport' } });
+    expect(name('')).toEqual({ kind: 'favourite', change: { op: 'rename', list: 'l2', name: null } });
+    expect(name('  ')).toEqual({ kind: 'favourite', change: { op: 'rename', list: 'l2', name: null } });
+    expect(name('Weekend')).toBeNull();
+    expect(name(' Weekend ')).toBeNull();
+    // The default list: empty is its name; a typed one is the user's, even "Favourites".
+    expect(name('', list('l1', null))).toBeNull();
+    expect(name('Favourites', list('l1', null))).toEqual({ kind: 'favourite', change: { op: 'rename', list: 'l1', name: 'Favourites' } });
+    // A channel's forms on a list, a list's on a channel: nothing.
+    expect(formEdit(list('l2', 'Weekend'), { t: 'rename', text: 'Sport', bad: false })).toBeNull();
+    expect(formEdit(list('l2', 'Weekend'), { t: 'new', text: 'Sport', bad: false })).toBeNull();
+    expect(formEdit(item(), { t: 'name', text: 'Sport', bad: false })).toBeNull();
+    expect(formEdit(item(), { t: 'pick', text: '', bad: false })).toBeNull();
+  });
+
+  it("keeps the picker's lists while it is open, read afresh each time it opens; a note when they don't come", () => {
+    const target = { t: 'item', key: `x:${SRC}:live:7` } as const;
+    const picking = run(newsShown, { type: 'editRow', row: target }, { type: 'editForm', form: { t: 'pick', text: '' } });
+    expect(lineupOf(picking).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'pick', text: '', bad: false } });
+    // Only the lists of the rows are kept.
+    const read = run(picking, { type: 'editLists', rows: [...LISTS, sourceRow(SRC, 'My TV')], note: null });
+    expect(lineupOf(read).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'pick', text: '', bad: false }, lists: LISTS });
+    expect(lineupOf(read).shelves).toBe(lineupOf(newsShown).shelves);
+    expect(lineupOf(run(picking, { type: 'editLists', rows: [], note: null })).edit.lists).toEqual([]);
+    for (const note of ['refused', 'failed', 'missing'] as const) {
+      expect(lineupOf(run(picking, { type: 'editLists', rows: null, note })).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'pick', text: '', bad: false }, note });
+    }
+    // The picker's New list keeps the lists, for its id; Cancel goes back to the actions; opened again, it reads them again.
+    const naming = run(read, { type: 'editForm', form: { t: 'new', text: '' } });
+    expect(lineupOf(naming).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'new', text: '', bad: false }, lists: LISTS });
+    expect(lineupOf(run(read, { type: 'editForm', form: null })).edit.form).toBeNull();
+    expect(lineupOf(run(read, { type: 'editForm', form: null }, { type: 'editForm', form: { t: 'pick', text: '' } })).edit.lists).toBeNull();
+    // An answer with no picker open is dropped: closed, another form, another row.
+    for (const state of [run(read, { type: 'editForm', form: null }), naming, run(read, { type: 'editRow', row: null }), newsShown]) {
+      expect(reduceRemote(state, { type: 'editLists', rows: LISTS, note: null })).toBe(state);
+      expect(reduceRemote(state, { type: 'editLists', rows: null, note: 'failed' })).toBe(state);
+    }
+  });
+
+  it("sends the picker's add and closes, or notes the TV's refusal over the lists", () => {
+    const target = { t: 'item', key: `x:${SRC}:live:7` } as const;
+    const read = run(newsShown, { type: 'editRow', row: target }, { type: 'editForm', form: { t: 'pick', text: '' } }, { type: 'editLists', rows: LISTS, note: null });
+    const sent = run(read, { type: 'editSent', act: 'add' });
+    expect(lineupOf(sent).edit).toMatchObject({ saving: true, act: 'add', lists: LISTS });
+    expect(lineupOf(run(sent, { type: 'edited', note: null, reread: [{ of: NEWS_SCOPE, upto: 150 }] })).edit).toBe(NO_EDIT);
+    const refused = run(sent, { type: 'edited', note: 'refused', reread: [] });
+    expect(lineupOf(refused).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'pick', text: '', bad: false }, act: 'add', note: 'refused', lists: LISTS });
+  });
+
+  it("opens home's New list as a form of its own, its Cancel closing it; a made list closes it, a refused one notes it", () => {
+    const fresh = run(homeShown, { type: 'editRow', row: { t: 'new' } }, { type: 'editForm', form: { t: 'new', text: '' } });
+    expect(lineupOf(fresh).edit).toEqual({ ...NO_EDIT, row: { t: 'new' }, form: { t: 'new', text: '', bad: false } });
+    expect(lineupOf(run(fresh, { type: 'editForm', form: null })).edit).toBe(NO_EDIT);
+    expect(lineupOf(run(fresh, { type: 'editRow', row: null })).edit).toBe(NO_EDIT);
+    const typed = run(fresh, { type: 'editInput', text: 'Sport' }, { type: 'editSent', act: 'new' });
+    expect(lineupOf(typed).edit).toMatchObject({ row: { t: 'new' }, saving: true, act: 'new' });
+    expect(lineupOf(run(typed, { type: 'edited', note: null, reread: [{ of: { t: 'lists' }, upto: 3 }] })).edit).toBe(NO_EDIT);
+    expect(lineupOf(run(typed, { type: 'edited', note: 'refused', reread: [] })).edit).toEqual({ ...NO_EDIT, row: { t: 'new' }, form: { t: 'new', text: 'Sport', bad: false }, act: 'new', note: 'refused' });
+  });
+
+  it("asks before Delete: its question in place of the actions, Cancel back to them; a list's move keeps its actions on it", () => {
+    const open = run(homeShown, { type: 'editRow', row: L2 });
+    const asked = run(open, { type: 'editForm', form: { t: 'delete', text: '' } });
+    expect(lineupOf(asked).edit).toEqual({ ...NO_EDIT, row: L2, form: { t: 'delete', text: '', bad: false } });
+    expect(lineupOf(run(asked, { type: 'editForm', form: null })).edit).toEqual({ ...NO_EDIT, row: L2 });
+    const deleted = run(asked, { type: 'editSent', act: 'delete' }, { type: 'edited', note: null, reread: [{ of: { t: 'lists' }, upto: 3 }] });
+    expect(lineupOf(deleted).edit).toBe(NO_EDIT);
+    expect(lineupOf(deleted).shelves[0]).toMatchObject({ redo: { upto: 3, at: 0 }, loading: true });
+    const moved = run(open, { type: 'editSent', act: 'down' }, { type: 'edited', note: null, reread: [{ of: { t: 'lists' }, upto: 3 }] });
+    expect(lineupOf(moved).edit).toEqual({ ...NO_EDIT, row: L2, act: 'down' });
+    // A list's channel moved in its list: the same.
+    const weekend = run(connected, { type: 'lineupOpen', view: WEEKEND }, { type: 'lineupAnswer', of: { t: 'list', id: 'l2' }, from: 0, total: 4, rows: listed() });
+    const k2 = { t: 'item', key: 'k2' } as const;
+    expect(lineupOf(run(weekend, { type: 'editRow', row: k2 }, { type: 'editSent', act: 'up' }, { type: 'edited', note: null, reread: [] })).edit).toEqual({ ...NO_EDIT, row: k2, act: 'up' });
+    expect(lineupOf(run(weekend, { type: 'editRow', row: k2 }, { type: 'editSent', act: 'remove' }, { type: 'edited', note: null, reread: [] })).edit).toBe(NO_EDIT);
   });
 });
 

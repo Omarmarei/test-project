@@ -534,9 +534,26 @@ describe("a phone lineup's play (step 78e1)", () => {
     // Built only as far as the page read: the next page's are not held yet.
     expect(await t.lineup.play(keyOf('s2', 0, 0, 0))).toBe('missing');
     // A scope of no channels holds none.
-    await t.page({ t: 'sources' });
+    await t.page({ t: 'groups', src: 's1' });
     expect(await t.lineup.play(RENAMED)).toBe('missing');
     expect(t.calls.located).toEqual([]);
+  });
+
+  it("keeps a group's rows held across a read of the lists or the sources (step 78f2b): a tap plays, the next page reads on", async () => {
+    const t = setup({ docs: 250 });
+    const docs: LineupScope = { t: 'group', src: 's2', name: 'Docs' };
+    await t.page(docs);
+    expect(rowsOf(await t.page({ t: 'lists' }, 0, 5))).toHaveLength(3);
+    expect(rowsOf(await t.page({ t: 'sources' }, 0, 6))).toHaveLength(2);
+    expect(await t.lineup.play(keyOf('s2', 0, 0, 7))).toBeNull();
+    // The group's next page goes on from the rows held: its first 100 places are not read again.
+    const refs = t.calls.refs.length;
+    expect(rowsOf(await t.page(docs, 100, 7))).toHaveLength(100);
+    expect(t.calls.refs.slice(refs).map((r) => r[0]!.chunk)).toEqual([1]);
+    // Read whole each time: the lists as they are now.
+    t.doc.favouriteLists.pop();
+    expect(rowsOf(await t.page({ t: 'lists' }, 0, 8))).toHaveLength(2);
+    expect(await t.lineup.play(keyOf('s2', 0, 1, 7))).toBeNull();
   });
 
   it('holds only the rows built so far for a play', async () => {
