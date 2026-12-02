@@ -2887,6 +2887,14 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - **78e2, refine when built:** a third tab "Channels"; its first view the lists and the sources, then a source's groups, a group's or a list's channels, with a Back control; the rows' counts, numbers and marks; "Show more"; the notes as search's; one page request in flight shared with the search (`phone-relay.ts` answers a second `busy`); text-fit and a layout check at 412 and 320 px in en and ar; e2e in both projects (the tv project reads the real TV app's groups and channels and plays one); rooms from `2001:db8:78e::/48`.
   - [ ] 78e1. **The lineup's TV side**, as refined above.
     - **Done when:** standard done (no UI: unit tests and mutation; the e2e comes with 78e2's page).
+    - **Built in leg 261** (architecture.md "Built in step 78e1"; ADR-017's "A phone's lineup"): as refined, with these findings:
+      - **Main's helpers fit remote.js:** `railEntries`, `categoryParts`, `storedOffset`, `readLocks`, `KEY_BATCH` and data's profile readers are all main's, so the build's lazy-file check stays green (no module shared by two lazy files).
+      - **A provider's number the wire can't carry** (0, or a fraction) is left off the row; the TV still shows it on its own list.
+      - **A pick's answer can come after a later request's** (it asks the search, then the lineup): the companion test that pinned answer order now sorts them by `re`.
+      - **The licence's lock reads but locks a pick**, as refined; the companion test covers both.
+      - **Tests:** `phone-lineup.test.ts` 35; `companion.test.ts` +3; `remote-file.test.ts` +1.
+      - **Mutation** (`artifacts/mutate78e1.py`, the hand list first): tv 71/71 with a passing control; the list asked for 8 tests before the run (scopes told apart at a later `from`, a stop during a page's items, a failed read dropping the held scope, a 0 and a fraction, a long source name, a second list's key, a page or pick that throws first). A group's `count <= 0` check was dead (no places, no refs) and went.
+      - **Sizes:** main.js 491.9 → 492.2 KB on Tizen (480.2 on webOS), so **7.8 KB left**; remote.js 17.8 → 22.1 KB of 200 (the probe: no new core-js module); the workers unchanged.
   - [ ] 78e2. **The phone's "Channels" tab**, as refined above.
     - **Done when:** standard done.
   - [ ] 78f. **The lineup, edited,** through `ProfileEdit`:
