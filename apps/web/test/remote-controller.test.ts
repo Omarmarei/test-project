@@ -1,6 +1,6 @@
 import type { BoxKeyPair, RelayTvSession } from '@lablo/crypto';
 import { acceptRelaySession, boxKeyPairFromSecretKey, fromBase64Url, toBase64Url, utf8 } from '@lablo/crypto';
-import { RELAY_CLOSE } from '@lablo/protocol/relay';
+import { RELAY_CLOSE, RELAY_PING, RELAY_PONG } from '@lablo/protocol/relay';
 import type { RelayPhoneBody } from '@lablo/protocol/relay-frames';
 import { readPhoneBody } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
@@ -29,9 +29,16 @@ class FakeSocket implements PhoneSocket {
   onclose: ((event: { code: number }) => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
   readonly sent: Uint8Array[] = [];
+  /** The text frames sent (the heartbeat's pings, step 78b2), each answered at once as the relay's runtime does. */
+  readonly texts: string[] = [];
   readonly closes: (number | undefined)[] = [];
   constructor(readonly url: string) {}
-  send(data: Uint8Array): void {
+  send(data: Uint8Array | string): void {
+    if (typeof data === 'string') {
+      this.texts.push(data);
+      if (data === RELAY_PING) this.onmessage?.({ data: RELAY_PONG });
+      return;
+    }
     this.sent.push(new Uint8Array(data));
   }
   close(code?: number): void {

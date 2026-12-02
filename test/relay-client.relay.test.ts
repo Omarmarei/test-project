@@ -3,7 +3,8 @@
  * real `wrangler dev` (apps/relay/test/global-setup.relay.ts), with Node's WebSocket and fetch,
  * and a phone made from `@lablo/crypto`'s session on a socket of its own: the handshake, requests,
  * a page, pacing under the relay's real buckets, the TV's own reconnect, the bye, and the room's
- * end. src/relay-service.test.ts covers the client in detail over fakes.
+ * end. Each socket pings as it opens and gets the runtime's pong (step 78b2), which makes the room's
+ * end reach it at once. src/relay-service.test.ts covers the client in detail over fakes.
  *
  * Two opens (the address has 10 a minute): vitest.relay.config.ts runs this file before the one
  * whose last test uses the rest up.
@@ -17,6 +18,8 @@ import type { RelayRow, RelayTvBody } from '@lablo/protocol/relay-frames';
 import { readTvBody } from '@lablo/protocol/relay-frames';
 import { afterEach, describe, expect, inject, it } from 'vitest';
 import { TEST_TTL_MS } from '../apps/relay/test/global-setup.relay';
+import type { Beats } from './relay-heartbeat';
+import { countBeats } from './relay-heartbeat';
 
 const base = inject('relayUrl');
 
@@ -38,18 +41,20 @@ async function until(what: string, check: () => boolean, timeoutMs = 5000): Prom
 function tv() {
   const events: Event[] = [];
   const sockets: WebSocket[] = [];
+  const beats: Beats[] = [];
   const service = new RelayService({
     transport: fetchTransport(),
     socket: (url) => {
       const ws = new WebSocket(url);
       sockets.push(ws);
+      beats.push(countBeats(ws));
       return ws as unknown as RelaySocket;
     },
     emit: (name, value) => events.push({ name, value } as Event),
   });
   const named = <K extends keyof RelayEvents>(name: K): RelayEvents[K][] => events.filter((e) => e.name === name).map((e) => e.value as RelayEvents[K]);
   const last = <K extends keyof RelayEvents>(name: K): RelayEvents[K] | undefined => named(name).pop();
-  return { service, events, sockets, named, last };
+  return { service, events, sockets, beats, named, last };
 }
 
 /** A phone in the room's phone seat, with its own seat key and a session from the room's key. */
@@ -132,6 +137,9 @@ describe('the TV client against the relay under wrangler dev', () => {
     expect(t.named('hello')).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'ar', via: 'qr' }]);
     expect(t.service.take(1)).toBe(true);
     expect(await phone.next()).toEqual({ k: 'ack', re: hello });
+    // The heartbeat: a ping as the socket opened, answered by the runtime.
+    await until('the pong', () => t.beats[0]!.pongs === 1);
+    expect(t.beats[0]).toEqual({ pings: 1, pongs: 1 });
 
     const key = phone.send({ k: 'key', key: 'OK' });
     await until('the key', () => t.named('request').length === 1);
@@ -165,6 +173,7 @@ describe('the TV client against the relay under wrangler dev', () => {
     t.sockets[0]!.close();
     await until('the tv back', () => t.sockets.length === 2 && t.last('link')?.connected === true, 10000);
     expect(t.named('link').filter((l) => !l.connected)).toHaveLength(1);
+    await until('the new socket\'s pong', () => t.beats[1]!.pongs === 1);
     const again = phone.send({ k: 'key', key: 'BACK' });
     await until('the key after the reconnect', () => t.named('request').length === 3);
     expect(t.last('request')).toEqual({ session: 1, body: { k: 'key', n: again, key: 'BACK' } });
@@ -180,10 +189,13 @@ describe('the TV client against the relay under wrangler dev', () => {
     const t = tv();
     open.push(t.service);
     const opened = await t.service.open(base, 'ar');
-    expect(opened.ok).toBe(true);
+    if (!opened.ok) throw new Error(`open failed: ${opened.failure}`);
     await until('the tv seat', () => t.last('link')?.connected === true);
-    // The close event of a socket the room closed comes at its next hibernation (ADR-017).
+    // A socket that pinged gets the close event of the room's end at once, where local workerd would
+    // otherwise deliver it at the room's next hibernation, about 10 s later (ADR-017, step 78b2).
     await until('the end', () => t.named('ended').length > 0, TEST_TTL_MS + 20000);
+    expect(Date.now() - opened.exp).toBeLessThan(3000);
+    expect(t.beats[0]!.pongs).toBeGreaterThanOrEqual(1);
     expect(t.named('ended')).toEqual([{ why: 'time' }]);
     expect(t.last('link')).toEqual({ connected: false, peer: false });
     await sleep(1500);

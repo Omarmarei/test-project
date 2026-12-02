@@ -18,6 +18,8 @@ import { readTvBody } from '@lablo/protocol/relay-frames';
 import { afterEach, describe, expect, inject, it } from 'vitest';
 import type { RealmSocketFactory, RelayRealm } from './relay-worker-realm';
 import { relayWorkerCode, startRelayRealm } from './relay-worker-realm';
+import type { Beats } from './relay-heartbeat';
+import { countBeats } from './relay-heartbeat';
 
 const base = inject('relayUrl');
 
@@ -33,8 +35,8 @@ async function until(what: string, check: () => boolean, timeoutMs = 5000): Prom
   }
 }
 
-/** The realm's `WebSocket`: Node's, its binary messages handed over as the realm's own buffers. */
-function nodeSockets(sockets: WebSocket[]): (buffer: RelayRealm['buffer']) => RealmSocketFactory {
+/** The realm's `WebSocket`: Node's, its binary messages handed over as the realm's own buffers; text (the heartbeat's) as it is. */
+function nodeSockets(sockets: WebSocket[], beats: Beats[] = []): (buffer: RelayRealm['buffer']) => RealmSocketFactory {
   return (buffer) =>
     class {
       onopen: ((event: unknown) => void) | null = null;
@@ -45,6 +47,7 @@ function nodeSockets(sockets: WebSocket[]): (buffer: RelayRealm['buffer']) => Re
       constructor(url: string) {
         this.ws = new WebSocket(url);
         sockets.push(this.ws);
+        beats.push(countBeats(this.ws));
         this.ws.onopen = (event) => this.onopen?.(event);
         this.ws.onmessage = (event: MessageEvent) => this.onmessage?.({ data: typeof event.data === 'string' ? event.data : buffer(new Uint8Array(event.data as ArrayBuffer)) });
         this.ws.onclose = (event) => this.onclose?.({ code: event.code });
@@ -56,8 +59,8 @@ function nodeSockets(sockets: WebSocket[]): (buffer: RelayRealm['buffer']) => Re
       set binaryType(type: BinaryType) {
         this.ws.binaryType = type;
       }
-      send(data: Uint8Array): void {
-        this.ws.send(new Uint8Array(data));
+      send(data: Uint8Array | string): void {
+        this.ws.send(typeof data === 'string' ? data : new Uint8Array(data));
       }
       close(code?: number, reason?: string): void {
         this.ws.close(code, reason);
@@ -118,7 +121,8 @@ afterEach(() => {
 describe('the bundled companion worker against the relay under wrangler dev', () => {
   it('opens a room, takes a phone, answers it, tells it the focused field, and closes with a bye the phone reads', async () => {
     const sockets: WebSocket[] = [];
-    const { client } = startRelayRealm(await relayWorkerCode(), fetch, nodeSockets(sockets));
+    const beats: Beats[] = [];
+    const { client } = startRelayRealm(await relayWorkerCode(), fetch, nodeSockets(sockets, beats));
     open.push({ close: () => void client.call('close').finally(() => client.close()) });
     const heard: Heard[] = [];
     for (const name of ['link', 'hello', 'request', 'left', 'ended'] as const) client.on(name, (value) => heard.push([name, value] as Heard));
@@ -138,6 +142,9 @@ describe('the bundled companion worker against the relay under wrangler dev', ()
     expect(named('hello')).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'en', via: 'qr' }]);
     expect(await client.call('take', { session: 1 })).toBe(true);
     expect(await phone.next()).toEqual({ k: 'ack', re: hello });
+    // The bundled worker's heartbeat: a ping as its socket opened, the runtime's pong.
+    await until('the pong', () => beats[0]!.pongs === 1);
+    expect(beats).toEqual([{ pings: 1, pongs: 1 }]);
 
     const key = phone.send({ k: 'key', key: 'OK' });
     await until('the key', () => named('request').length === 1);

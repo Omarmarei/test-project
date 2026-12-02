@@ -25,6 +25,10 @@
  *   starts again with a new open. The relay's refusals end the room (`ended`); a retry refused with
  *   4404 soon after the seat was held means the room's time (an old browser reports the room's 4000
  *   as 1006, as Chromium 68 does: step 77c2b). An old socket's handlers come off before it closes.
+ * - **The heartbeat** (step 78b2, the TV's): `RELAY_PING` as each socket opens, then `RELAY_PING_MS`
+ *   after each pong, past the pacing queue. No pong within `RELAY_PONG_TIMEOUT_MS` drops the socket
+ *   and reconnects as for a drop; a pong wait whose timer ran that long late (a page in the
+ *   background, its timers held back) pings again instead.
  * - `close()`: a sealed `bye` once the phone's hello went, the socket closed with 1000, every key
  *   forgotten; says nothing more.
  *
@@ -33,7 +37,18 @@
 import type { RelayPhoneSession, RelayPhoneStart } from '@lablo/crypto';
 import { fromBase64Url, randomBytes, relayFrameType, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
 import type { RelayRate } from '@lablo/protocol/relay';
-import { RELAY_CLOSE, RELAY_ROOM_IDLE_MS, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES, relayId, relayNoticeSchema } from '@lablo/protocol/relay';
+import {
+  RELAY_CLOSE,
+  RELAY_PING,
+  RELAY_PING_MS,
+  RELAY_PONG,
+  RELAY_PONG_TIMEOUT_MS,
+  RELAY_ROOM_IDLE_MS,
+  RELAY_SOCKET_BYTES,
+  RELAY_SOCKET_FRAMES,
+  relayId,
+  relayNoticeSchema,
+} from '@lablo/protocol/relay';
 import type { RelayPhoneBody, RelayTvBody } from '@lablo/protocol/relay-frames';
 import { RELAY_BODY_VERSION, readTvBody, relayPhoneBodySchema } from '@lablo/protocol/relay-frames';
 
@@ -70,7 +85,8 @@ export interface PhoneSocket {
   onmessage: ((event: { data: unknown }) => void) | null;
   onclose: ((event: { code: number }) => void) | null;
   onerror: ((event: unknown) => void) | null;
-  send(data: Uint8Array): void;
+  /** A sealed frame, or the heartbeat's ping. */
+  send(data: Uint8Array | string): void;
   close(code?: number): void;
 }
 
@@ -166,6 +182,10 @@ interface Link {
   readonly bytes: Bucket;
   /** The connect time limit, or the wait for tokens. */
   timer: unknown;
+  /** The heartbeat's timer: the next ping, or the wait for the pong. */
+  beat: unknown;
+  /** When the unanswered ping went (on the timers' clock), or null. */
+  pingAt: number | null;
 }
 
 /** A request waiting for its answer. */
@@ -305,6 +325,8 @@ export class PhoneRelay {
       frames: { level: PHONE_PACE_FRAMES.capacity, at: now },
       bytes: { level: PHONE_PACE_BYTES.capacity, at: now },
       timer: null,
+      beat: null,
+      pingAt: null,
     };
     this.link = link;
     link.timer = this.timers.set(() => {
@@ -316,6 +338,7 @@ export class PhoneRelay {
       this.timers.clear(link.timer);
       link.timer = null;
       link.open = true;
+      this.ping(link);
     };
     ws.onmessage = (event) => {
       if (this.link === link) this.receive(event.data);
@@ -333,6 +356,8 @@ export class PhoneRelay {
     this.link = null;
     if (link.timer !== null) this.timers.clear(link.timer);
     link.timer = null;
+    if (link.beat !== null) this.timers.clear(link.beat);
+    link.beat = null;
     link.queue.length = 0;
     const ws = link.ws;
     ws.onopen = null;
@@ -387,7 +412,38 @@ export class PhoneRelay {
     }
   }
 
+  /** The heartbeat's ping, past the queue; the pong's wait is set first, so a pong at once counts. */
+  private ping(link: Link): void {
+    link.pingAt = this.timers.now();
+    link.beat = this.timers.set(() => {
+      link.beat = null;
+      if (this.link === link) this.unanswered(link);
+    }, RELAY_PONG_TIMEOUT_MS);
+    link.ws.send(RELAY_PING);
+  }
+
+  /** No pong in time: a dead link, unless the timer itself ran that long late (the page slept): then a new ping. */
+  private unanswered(link: Link): void {
+    if (this.timers.now() - link.pingAt! >= 2 * RELAY_PONG_TIMEOUT_MS) this.ping(link);
+    else this.lost(link, null);
+  }
+
+  /** The pong: the next ping in `RELAY_PING_MS`. One with no ping out changes nothing. */
+  private pong(link: Link): void {
+    if (link.pingAt === null) return;
+    link.pingAt = null;
+    this.timers.clear(link.beat);
+    link.beat = this.timers.set(() => {
+      link.beat = null;
+      if (this.link === link) this.ping(link);
+    }, RELAY_PING_MS);
+  }
+
   private receive(data: unknown): void {
+    if (data === RELAY_PONG) {
+      this.pong(this.link!);
+      return;
+    }
     if (typeof data === 'string') {
       const notice = relayNoticeSchema.safeParse(parseJson(data));
       if (!notice.success) return;

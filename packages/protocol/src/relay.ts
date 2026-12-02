@@ -81,6 +81,16 @@ export const RELAY_CLOSE = {
 export const RELAY_PING = 'ping';
 export const RELAY_PONG = 'pong';
 
+/**
+ * The clients' heartbeat (step 78b2): each socket pings as it opens, then `RELAY_PING_MS` after
+ * each pong. A pong missing `RELAY_PONG_TIMEOUT_MS` after its ping means a dead link: the client
+ * drops the socket and reconnects as for a drop. A pong wait whose timer ran that long past its
+ * time (a phone page in the background, a throttled worker) means the client slept, not the link:
+ * it pings again instead.
+ */
+export const RELAY_PING_MS = 30000;
+export const RELAY_PONG_TIMEOUT_MS = 10000;
+
 /** `POST /v1/rooms`'s answer: the new room's id and when it ends. */
 export const relayOpenResponseSchema = z.object({ room: bytes16, exp: epochMs });
 export type RelayOpenResponse = z.infer<typeof relayOpenResponseSchema>;

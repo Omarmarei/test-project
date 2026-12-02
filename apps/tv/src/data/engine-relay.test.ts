@@ -2,6 +2,7 @@ import type { RelayPhoneSession } from '@lablo/crypto';
 import { boxKeyPairFromSecretKey, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
 import type { ByteTransport, RelaySocket, RpcHandlers, RpcPort, RpcServer } from '@lablo/data';
 import { relayHandlers, serveRpc } from '@lablo/data';
+import { RELAY_PING, RELAY_PONG } from '@lablo/protocol/relay';
 import type { RelayTvBody } from '@lablo/protocol/relay-frames';
 import { readTvBody } from '@lablo/protocol/relay-frames';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -81,9 +82,16 @@ class FakeSocket implements RelaySocket {
   onclose: ((event: { code: number }) => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
   readonly sent: Uint8Array[] = [];
+  /** The text frames sent (the heartbeat's pings, step 78b2), each answered at once as the relay's runtime does. */
+  readonly texts: string[] = [];
   readonly closes: (number | undefined)[] = [];
   constructor(readonly url: string) {}
-  send(data: Uint8Array): void {
+  send(data: Uint8Array | string): void {
+    if (typeof data === 'string') {
+      this.texts.push(data);
+      if (data === RELAY_PING) this.onmessage?.({ data: RELAY_PONG });
+      return;
+    }
     this.sent.push(new Uint8Array(data));
   }
   close(code?: number): void {

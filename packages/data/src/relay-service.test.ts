@@ -1,6 +1,6 @@
 import type { BoxKeyPair, RelayPhoneSession } from '@lablo/crypto';
 import { fromBase64Url, newBoxKeyPair, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
-import { RELAY_CLOSE, RELAY_FRAME_MAX_BYTES, RELAY_ROOM_IDLE_MS, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
+import { RELAY_CLOSE, RELAY_FRAME_MAX_BYTES, RELAY_PING, RELAY_PING_MS, RELAY_PONG, RELAY_PONG_TIMEOUT_MS, RELAY_ROOM_IDLE_MS, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
 import type { RelayRow, RelayTvBody } from '@lablo/protocol/relay-frames';
 import { RELAY_BODY_MAX_BYTES, RELAY_PAGE_ROWS_MAX, readTvBody } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
@@ -55,6 +55,10 @@ class FakeTimers implements RelayTimers {
   waits(): number[] {
     return this.due.map((d) => d.at - this.time).sort((a, b) => a - b);
   }
+  /** Moves the clock without running any timer (a worker that slept); the next `advance` runs the overdue ones then. */
+  jump(ms: number): void {
+    this.time += ms;
+  }
   advance(ms: number): void {
     const end = this.time + ms;
     for (;;) {
@@ -76,9 +80,20 @@ class FakeSocket implements RelaySocket {
   onclose: ((event: { code: number }) => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
   readonly sent: Uint8Array[] = [];
+  /** The text frames sent (the heartbeat's pings), apart from `sent`. */
+  readonly texts: string[] = [];
   readonly closes: (number | undefined)[] = [];
-  constructor(readonly url: string) {}
-  send(data: Uint8Array): void {
+  /** `autoPong`: the relay's runtime answers each ping at once (step 78b2); without it the test answers with `pong()`. */
+  constructor(
+    readonly url: string,
+    public autoPong = true,
+  ) {}
+  send(data: Uint8Array | string): void {
+    if (typeof data === 'string') {
+      this.texts.push(data);
+      if (this.autoPong && data === RELAY_PING) this.pong();
+      return;
+    }
     this.sent.push(new Uint8Array(data));
   }
   close(code?: number): void {
@@ -93,6 +108,9 @@ class FakeSocket implements RelaySocket {
   }
   frame(bytes: Uint8Array): void {
     this.onmessage?.({ data: bytes.slice().buffer });
+  }
+  pong(): void {
+    this.onmessage?.({ data: RELAY_PONG });
   }
   drop(code: number): void {
     this.onclose?.({ code });
@@ -116,7 +134,7 @@ type CodeAnswer = FakeResponse | 'throw' | 'hang';
  * sent. `codes.answer` is the API's answer to `POST /v1/remote` (step 78a2b); each room's T2 is the
  * next of `codeKeys` (made as asked).
  */
-function setup(answer: FakeResponse | 'throw' | 'hang' = { status: 201, body: JSON.stringify({ room: ROOM, exp: EXP }) }) {
+function setup(answer: FakeResponse | 'throw' | 'hang' = { status: 201, body: JSON.stringify({ room: ROOM, exp: EXP }) }, autoPong = true) {
   const timers = new FakeTimers();
   const sockets: FakeSocket[] = [];
   const events: Event[] = [];
@@ -142,7 +160,7 @@ function setup(answer: FakeResponse | 'throw' | 'hang' = { status: 201, body: JS
     transport,
     timers,
     socket: (url) => {
-      const socket = new FakeSocket(url);
+      const socket = new FakeSocket(url, autoPong);
       sockets.push(socket);
       return socket;
     },
@@ -160,9 +178,9 @@ function setup(answer: FakeResponse | 'throw' | 'hang' = { status: 201, body: JS
   return { service, timers, sockets, socket, events, named, requests, keys, codeKeys, codes, cancelled: () => fake.cancelled };
 }
 
-/** A room opened, its socket open and seated (the relay's first notice). */
-async function seated(peer = false) {
-  const s = setup();
+/** A room opened, its socket open and seated (the relay's first notice). `autoPong`: the fake relay answers the pings. */
+async function seated(peer = false, autoPong = true) {
+  const s = setup(undefined, autoPong);
   const opened = await s.service.open(BASE, 'en');
   expect(opened.ok).toBe(true);
   s.socket().open();
@@ -241,8 +259,8 @@ class Phone {
 }
 
 /** A seated room with a phone whose hello the TV took. */
-async function taken() {
-  const s = await seated(true);
+async function taken(autoPong = true) {
+  const s = await seated(true, autoPong);
   const phone = new Phone(s.keys.publicKey);
   phone.join(s.socket());
   const hello = phone.hello(s.socket());
@@ -1115,6 +1133,149 @@ describe('reconnecting', () => {
     await s.service.open(BASE, 'en');
     s.socket().drop(RELAY_CLOSE.noRoom);
     expect(s.named('ended')).toEqual([{ why: 'gone' }]);
+  });
+});
+
+describe('the heartbeat (step 78b2)', () => {
+  /** A room opened whose socket the test opens; the fake relay answers no ping unless told. */
+  async function quiet() {
+    const s = setup(undefined, false);
+    expect((await s.service.open(BASE, 'en')).ok).toBe(true);
+    return s;
+  }
+
+  it('pings as its socket opens, not before and not on the notice; the next ping goes 30 s after the pong', async () => {
+    const s = await quiet();
+    const ws = s.socket();
+    expect(ws.texts).toEqual([]);
+    ws.open();
+    expect(ws.texts).toEqual([RELAY_PING]);
+    expect(s.timers.waits()).toEqual([RELAY_PONG_TIMEOUT_MS]);
+    ws.notice(false);
+    expect(ws.texts).toEqual([RELAY_PING]);
+    s.timers.advance(4000);
+    ws.pong();
+    expect(s.timers.waits()).toEqual([RELAY_PING_MS]);
+    s.timers.advance(RELAY_PING_MS - 1);
+    expect(ws.texts).toHaveLength(1);
+    s.timers.advance(1);
+    expect(ws.texts).toEqual([RELAY_PING, RELAY_PING]);
+    expect(s.timers.waits()).toEqual([RELAY_PONG_TIMEOUT_MS]);
+    expect(ws.sent).toEqual([]);
+    expect(ws.closes).toEqual([]);
+  });
+
+  it('keeps pinging while the relay answers: one ping every 30 s, the link never dropped', async () => {
+    const s = await seated(true);
+    s.timers.advance(10 * RELAY_PING_MS);
+    expect(s.socket().texts).toHaveLength(11);
+    expect(s.sockets).toHaveLength(1);
+    expect(s.named('link')).toEqual([{ connected: true, peer: true }]);
+  });
+
+  it('ignores a pong with no ping out: the next ping keeps its time', async () => {
+    const s = await quiet();
+    const ws = s.socket();
+    ws.open();
+    ws.pong();
+    s.timers.advance(10000);
+    ws.pong();
+    s.timers.advance(RELAY_PING_MS - 10000);
+    expect(ws.texts).toHaveLength(2);
+  });
+
+  it('drops the socket when a pong is 10 s late and reconnects as for a drop: the session goes on, nothing ends', async () => {
+    const s = await taken(false);
+    const ws = s.socket();
+    expect(ws.texts).toEqual([RELAY_PING]);
+    s.timers.advance(RELAY_PONG_TIMEOUT_MS - 1);
+    expect(ws.closes).toEqual([]);
+    s.timers.advance(1);
+    expect(ws.closes).toEqual([1000]);
+    expect(ws.detached).toBe(true);
+    expect(s.events.slice(-1)).toEqual([{ name: 'link', value: { connected: false, peer: false } }]);
+    expect(s.timers.waits()).toEqual([RELAY_RETRY_MS[0]]);
+    s.timers.advance(RELAY_RETRY_MS[0]!);
+    expect(s.sockets).toHaveLength(2);
+    const again = s.socket();
+    expect(again.url).toBe(ws.url);
+    again.autoPong = true;
+    again.open();
+    again.notice(true);
+    expect(again.texts).toEqual([RELAY_PING]);
+    const n = s.phone.request(again, { k: 'key', key: 'UP' });
+    expect(s.named('request').slice(-1)).toEqual([{ session: s.session, body: { k: 'key', n, key: 'UP' } }]);
+    expect(s.named('left')).toEqual([]);
+    expect(s.named('ended')).toEqual([]);
+  });
+
+  it('drops a socket whose later ping goes unanswered too', async () => {
+    const s = await seated(true, false);
+    const ws = s.socket();
+    ws.pong();
+    s.timers.advance(RELAY_PING_MS);
+    expect(ws.texts).toHaveLength(2);
+    s.timers.advance(RELAY_PONG_TIMEOUT_MS);
+    expect(ws.closes).toEqual([1000]);
+    expect(s.named('link').slice(-1)).toEqual([{ connected: false, peer: false }]);
+  });
+
+  it('pings again, not drops, when its pong wait ran 10 s or more late (the worker slept)', async () => {
+    const s = await seated(true, false);
+    const ws = s.socket();
+    s.timers.jump(2 * RELAY_PONG_TIMEOUT_MS);
+    s.timers.advance(0);
+    expect(ws.texts).toEqual([RELAY_PING, RELAY_PING]);
+    expect(ws.closes).toEqual([]);
+    expect(s.timers.waits()).toEqual([RELAY_PONG_TIMEOUT_MS]);
+    ws.pong();
+    expect(s.timers.waits()).toEqual([RELAY_PING_MS]);
+    expect(s.named('link')).toEqual([{ connected: true, peer: true }]);
+  });
+
+  it('drops when its pong wait ran less than 10 s late: the link was quiet, not the worker', async () => {
+    const s = await seated(true, false);
+    const ws = s.socket();
+    s.timers.jump(2 * RELAY_PONG_TIMEOUT_MS - 1);
+    s.timers.advance(0);
+    expect(ws.texts).toEqual([RELAY_PING]);
+    expect(ws.closes).toEqual([1000]);
+  });
+
+  it('sends its ping past frames waiting for the buckets: the relay counts no ping', async () => {
+    const s = await taken();
+    const ws = s.socket();
+    const many = RELAY_PACE_FRAMES.capacity + RELAY_PACE_FRAMES.perSecond * (RELAY_PING_MS / 1000) + 100;
+    for (let i = 0; i < many; i++) s.service.field({ input: 'text', value: String(i), max: 10 });
+    s.timers.advance(RELAY_PING_MS);
+    expect(ws.texts).toEqual([RELAY_PING, RELAY_PING]);
+    expect(s.phone.read(ws).length).toBeLessThan(many);
+  });
+
+  it('stops with its socket: no ping after a drop, a close, or on the socket a new room replaced', async () => {
+    const s = await seated(true);
+    const first = s.socket();
+    first.drop(1006);
+    expect(s.timers.waits()).toEqual([RELAY_RETRY_MS[0]]);
+    s.timers.advance(RELAY_RETRY_MS[0]!);
+    const second = s.socket();
+    second.open();
+    expect((await s.service.open(BASE, 'en')).ok).toBe(true);
+    const third = s.socket();
+    third.open();
+    s.service.close();
+    expect(s.timers.waits()).toEqual([]);
+    s.timers.advance(5 * RELAY_PING_MS);
+    expect([first.texts, second.texts, third.texts]).toEqual([[RELAY_PING], [RELAY_PING], [RELAY_PING]]);
+  });
+
+  it("a missed pong is a drop of a held seat: a retry's 4404 soon after reads as the room's time", async () => {
+    const s = await seated(false, false);
+    s.timers.advance(RELAY_PONG_TIMEOUT_MS);
+    s.timers.advance(RELAY_RETRY_MS[0]!);
+    s.socket().open();
+    s.socket().drop(RELAY_CLOSE.noRoom);
+    expect(s.named('ended')).toEqual([{ why: 'time' }]);
   });
 });
 
