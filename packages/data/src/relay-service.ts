@@ -10,12 +10,18 @@
  *   cap), then a new room key pair T and a 16-byte seat key, both in memory only, then the tv seat:
  *   `ws(s)://…/v1/rooms/<room>/tv?key=<seat key>`. Answers the room, its end and T's public key
  *   (step 78a's QR). A second `open` ends the room before it.
+ * - `code(api)` (step 78a2b, the typed code): the room's second key pair T2, made at the room's first
+ *   call and kept beside T, its public key registered with our API (`POST <api>/v1/remote`, the
+ *   room and T2 as a text body) for a short code the phone types on `/r`. Answers the code and its
+ *   end; each call asks for a new code (the server has no renewal). T2's secret never leaves here.
  * - **A phone's session:** each `open` frame is accepted at once with T (`acceptRelaySession`,
- *   the TV's hello inside) and replaces the session before it. Its first sealed frame must be a
- *   hello whose reveal the open committed to, else an `ack` with `refused` and the session is
- *   dropped. A confirmed hello goes to the app (`hello`, with the six digits) and waits for `take`
- *   (its ack) or `refuse`. The TV can't tell whether the phone took T from the QR or from our
- *   server: the app decides when to take (step 78a).
+ *   the TV's hello inside), then with T2 once the room has one (a second accept with its own E), and
+ *   replaces the session before it. A phone opens only the accept under the key it holds. Its first
+ *   sealed frame opens under one of the two, which decides the key (`via`: `qr` for T, `code` for
+ *   T2), and the other is dropped. That frame must be a hello whose reveal the open committed to,
+ *   else an `ack` with `refused` and the session is dropped. A confirmed hello goes to the app
+ *   (`hello`, with the six digits and `via`) and waits for `take` (its ack) or `refuse`: the app
+ *   takes a QR's phone at once and asks about a typed code's (step 78a2b).
  * - **Requests:** on a taken session each readable request goes to the app once (`request`), and
  *   `answer` sends its one answer. The worker answers some itself: `bad` (unreadable, with a
  *   number), `refused` (a second hello; anything before `take`), `busy` (a second page request in
@@ -37,7 +43,7 @@
 import type { BoxKeyPair, RelayTvSession } from '@lablo/crypto';
 import { acceptRelaySession, fromBase64Url, newBoxKeyPair, randomBytes, relayFrameType, toBase64Url, utf8 } from '@lablo/crypto';
 import type { RelayRate } from '@lablo/protocol/relay';
-import { RELAY_CLOSE, RELAY_ROOM_IDLE_MS, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES, relayNoticeSchema, relayOpenResponseSchema } from '@lablo/protocol/relay';
+import { RELAY_CLOSE, RELAY_ROOM_IDLE_MS, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES, relayNoticeSchema, relayOpenResponseSchema, remoteCodeResponseSchema } from '@lablo/protocol/relay';
 import type { RelayAckReason, RelayPhoneBody, RelayRow, RelayTvBody } from '@lablo/protocol/relay-frames';
 import { RELAY_BODY_VERSION, RELAY_PAGE_ROWS_MAX, readPhoneBody, relayPageRows, relayRequestNumber, relayUtf8Bytes } from '@lablo/protocol/relay-frames';
 import type { ByteResponse, ByteTransport } from './bytes';
@@ -60,7 +66,7 @@ export const RELAY_TOO_MANY_RETRY_MS = 60000;
 export const RELAY_CONNECT_TIMEOUT_MS = 10000;
 /** The most requests of one session waiting for the app's answer; past it, `busy`. */
 export const RELAY_PENDING_MAX = 16;
-/** The largest `POST /v1/rooms` answer read (`{room, exp}` is about 60 bytes). */
+/** The largest `POST /v1/rooms` or `POST /v1/remote` answer read (`{room, exp}` is about 60 bytes, `{code, exp}` about 40). */
 export const RELAY_ANSWER_MAX_BYTES = 1024;
 
 const SEAT_KEY_BYTES = 16;
@@ -102,6 +108,15 @@ export type RelayOpenResult =
   | { readonly ok: true; readonly room: string; readonly exp: number; readonly key: string }
   | { readonly ok: false; readonly failure: RelayFailure; readonly retryMs: number | null };
 
+export type RelayCodeResult =
+  /** The code to show (8 Crockford characters, upper case) and its end on our server's clock. */
+  | { readonly ok: true; readonly code: string; readonly exp: number }
+  /** `closed`: no room, or the room closed or changed while it asked. */
+  | { readonly ok: false; readonly failure: RelayFailure; readonly retryMs: number | null };
+
+/** The room key a phone's session opened under: T from the QR, or T2 from a typed code (step 78a2b). */
+export type RelayKey = 'qr' | 'code';
+
 /**
  * Why the room ended: its time (4000, or a reconnect refused with 4404 soon after the seat was held:
  * `lost`), it is gone (4404), another socket holds the seat (4001, 4409), or the relay refused us
@@ -120,8 +135,8 @@ export type RelayField = Omit<Extract<RelayTvBody, { k: 'field' }>, 'k'>;
 export type RelayEvents = {
   /** The tv seat is held (from the relay's notice) or not, and whether a phone holds its seat. */
   link: { readonly connected: boolean; readonly peer: boolean };
-  /** A phone's hello whose reveal checked: `take` or `refuse` it. `sas`: the six digits it shows. */
-  hello: { readonly session: number; readonly sas: string; readonly lang: string };
+  /** A phone's hello whose reveal checked: `take` or `refuse` it. `sas`: the six digits it shows; `via`: the key it holds. */
+  hello: { readonly session: number; readonly sas: string; readonly lang: string; readonly via: RelayKey };
   /** A request of a taken session: `answer` it once. */
   request: { readonly session: number; readonly body: RelayRequest };
   /** A session the app saw ended: a bye, `refuse`, a new open, or the room's end. */
@@ -139,14 +154,19 @@ export interface RelayServiceOptions {
   readonly timers?: RelayTimers;
   /** T for each room (default `newBoxKeyPair`; the tests pass a known one). */
   readonly keyPair?: () => BoxKeyPair;
+  /** T2 for each room that registers a typed code (default `newBoxKeyPair`). */
+  readonly codeKeyPair?: () => BoxKeyPair;
   /** The seat key's bytes (default `randomBytes`). */
   readonly random?: (length: number) => Uint8Array;
 }
 
 interface Room {
+  readonly id: string;
   readonly url: string;
   readonly keys: BoxKeyPair;
   readonly lang: string;
+  /** T2, from the room's first `code` call. */
+  code: BoxKeyPair | null;
 }
 
 interface Bucket {
@@ -167,7 +187,11 @@ interface Link {
 
 interface Session {
   readonly id: number;
-  readonly tv: RelayTvSession;
+  /** The session under T, until a first sealed frame opens under T2's instead. */
+  tv: RelayTvSession;
+  /** The session under T2 until the first sealed frame opened (null without T2, and after it). */
+  alt: RelayTvSession | null;
+  via: RelayKey;
   /** `hello`: waiting for the phone's hello; `asked`: shown to the app; `taken`. */
   phase: 'hello' | 'asked' | 'taken';
   /** The hello's request number (its ack goes with `take` or `refuse`). */
@@ -228,6 +252,7 @@ function fitPage<B extends { readonly rows: readonly RelayRow[] }>(body: B): B {
 export class RelayService {
   private readonly timers: RelayTimers;
   private readonly keyPair: () => BoxKeyPair;
+  private readonly codeKeyPair: () => BoxKeyPair;
   private readonly random: (length: number) => Uint8Array;
   private readonly decoder = new TextDecoder('utf-8', { fatal: true });
   private room: Room | null = null;
@@ -246,6 +271,7 @@ export class RelayService {
   constructor(private readonly options: RelayServiceOptions) {
     this.timers = options.timers ?? REAL_RELAY_TIMERS;
     this.keyPair = options.keyPair ?? newBoxKeyPair;
+    this.codeKeyPair = options.codeKeyPair ?? newBoxKeyPair;
     this.random = options.random ?? randomBytes;
   }
 
@@ -266,10 +292,31 @@ export class RelayService {
     const keys = this.keyPair();
     const seat = toBase64Url(this.random(SEAT_KEY_BYTES));
     // http → ws, https → wss.
-    this.room = { url: 'ws' + base.slice(4) + '/v1/rooms/' + room + '/tv?key=' + seat, keys, lang };
+    this.room = { id: room, url: 'ws' + base.slice(4) + '/v1/rooms/' + room + '/tv?key=' + seat, keys, lang, code: null };
     this.attempt = 0;
     this.connect();
     return { ok: true, room, exp, key: toBase64Url(keys.publicKey) };
+  }
+
+  /**
+   * A typed code for the room (step 78a2b): T2's public key and the room registered with our API at
+   * `api`, an http(s) origin (throws otherwise). T2 is made at the room's first call and kept for the
+   * room. A failure leaves the room as it was: its QR still works.
+   */
+  async code(api: string): Promise<RelayCodeResult> {
+    if (ORIGIN.exec(api) === null) throw new Error('The API base must be an http(s) origin');
+    const room = this.room;
+    if (room === null) return { ok: false, failure: 'closed', retryMs: null };
+    if (room.code === null) room.code = this.codeKeyPair();
+    // Base64url both: nothing to escape.
+    const answer = await this.post(api + '/v1/remote', '{"room":"' + room.id + '","tvPk":"' + toBase64Url(room.code.publicKey) + '"}');
+    if (this.room !== room) return { ok: false, failure: 'closed', retryMs: null };
+    if (answer.failure !== null) return { ok: false, failure: answer.failure, retryMs: null };
+    if (answer.status === 429) return { ok: false, failure: 'rate', retryMs: retryAfterMs(answer.retryAfter) };
+    if (answer.status !== 201) return { ok: false, failure: 'status', retryMs: null };
+    const made = remoteCodeResponseSchema.safeParse(parseJson(answer.text));
+    if (!made.success) return { ok: false, failure: 'malformed', retryMs: null };
+    return { ok: true, code: made.data.code, exp: made.data.exp };
   }
 
   /** Takes the session whose hello the app saw: its ack goes. False when it isn't waiting. */
@@ -428,22 +475,34 @@ export class RelayService {
     else if (type === 'sealed') this.sealed(frame);
   }
 
-  /** A phone's open: a new session, replacing the one before it. */
+  /** A phone's open: a new session, replacing the one before it. Accepted under T, then under T2 when the room has it. */
   private accept(frame: Uint8Array): void {
     const room = this.room!;
     const hello = utf8(JSON.stringify({ k: 'hello', v: RELAY_BODY_VERSION, lang: room.lang }));
     const accepted = acceptRelaySession(room.keys, frame, hello);
     if (accepted === null) return;
+    // The same open, so the same answer for a low-order key: never null here.
+    const second = room.code === null ? null : acceptRelaySession(room.code, frame, hello);
     this.leave();
-    this.session = { id: ++this.sessions, tv: accepted.session, phase: 'hello', hello: 0, pending: [], page: null };
+    this.session = { id: ++this.sessions, tv: accepted.session, alt: second === null ? null : second.session, via: 'qr', phase: 'hello', hello: 0, pending: [], page: null };
     this.send(accepted.frame);
+    if (second !== null) this.send(second.frame);
   }
 
   private sealed(frame: Uint8Array): void {
     const session = this.session;
     if (session === null) return;
-    const bytes = session.tv.open(frame);
+    let bytes = session.tv.open(frame);
+    if (bytes === null && session.alt !== null) {
+      bytes = session.alt.open(frame);
+      if (bytes !== null) {
+        session.tv = session.alt;
+        session.via = 'code';
+      }
+    }
     if (bytes === null) return;
+    // The first frame that opened decided the key: the other session goes.
+    session.alt = null;
     let text = '';
     try {
       text = this.decoder.decode(bytes);
@@ -487,7 +546,7 @@ export class RelayService {
       if (sas !== null) {
         session.phase = 'asked';
         session.hello = body.n;
-        this.options.emit('hello', { session: session.id, sas, lang: body.lang });
+        this.options.emit('hello', { session: session.id, sas, lang: body.lang, via: session.via });
         return;
       }
     }
@@ -541,8 +600,8 @@ export class RelayService {
     }
   }
 
-  /** The answer's status and text within `PAIR_TIMEOUT_MS`, at most `RELAY_ANSWER_MAX_BYTES`. */
-  private post(url: string): Promise<Answer> {
+  /** The answer's status and text within `PAIR_TIMEOUT_MS`, at most `RELAY_ANSWER_MAX_BYTES`. `body`: a text body (a simple request: no preflight). */
+  private post(url: string, body?: string): Promise<Answer> {
     return new Promise<Answer>((resolve) => {
       let settled = false;
       let response: ByteResponse | null = null;
@@ -552,7 +611,7 @@ export class RelayService {
         if (response !== null) response.cancel();
         resolve({ failure: 'timeout' });
       }, PAIR_TIMEOUT_MS);
-      void this.read(url, (r) => {
+      void this.read(url, body, (r) => {
         response = r;
         if (settled) r.cancel();
       }).then((answer) => {
@@ -564,10 +623,10 @@ export class RelayService {
     });
   }
 
-  private async read(url: string, opened: (response: ByteResponse) => void): Promise<Answer> {
+  private async read(url: string, body: string | undefined, opened: (response: ByteResponse) => void): Promise<Answer> {
     let response: ByteResponse;
     try {
-      response = await this.options.transport.get(url, { method: 'POST', headers: {} });
+      response = await this.options.transport.get(url, body === undefined ? { method: 'POST', headers: {} } : { method: 'POST', headers: {}, body });
     } catch {
       return { failure: 'network' };
     }
@@ -602,6 +661,7 @@ export function relayHandlers(options: RelayServiceOptions) {
   const service = new RelayService(options);
   return {
     open: (req: { base: string; lang: string }): Promise<RelayOpenResult> => service.open(req.base, req.lang),
+    code: (req: { api: string }): Promise<RelayCodeResult> => service.code(req.api),
     take: (req: { session: number }): boolean => service.take(req.session),
     refuse: (req: { session: number }): boolean => service.refuse(req.session),
     answer: (req: { body: RelayAnswer }): boolean => service.answer(req.body),

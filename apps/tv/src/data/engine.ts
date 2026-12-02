@@ -140,6 +140,7 @@ import type {
   PairPollResult,
   PairStatusResult,
   RelayAnswer,
+  RelayCodeResult,
   RelayEndReason,
   RelayEvents,
   RelayField,
@@ -232,6 +233,8 @@ export type RelaySessionEvents = Omit<RelayEvents, 'ended'> & { readonly ended: 
 export interface RelaySession {
   /** A new room (ending the one before it): its id, its end and T's public key (the QR's), or why not. `lang`: the TV's two letters. */
   open(base: string, lang: string): Promise<RelayOpenResult>;
+  /** A typed code for the room (step 78a2b): its second key registered with our API at `api` (an http(s) origin); each call a new code. */
+  code(api: string): Promise<RelayCodeResult>;
   /** Takes the session whose `hello` came: false when it isn't waiting any more. */
   take(session: number): Promise<boolean>;
   /** Refuses the session whose `hello` came. */
@@ -782,6 +785,7 @@ export class DataEngine {
     this.watch('relay', worker);
     return {
       open: (base, lang) => client.call('open', { base, lang }),
+      code: (api) => client.call('code', { api }),
       take: (session) => client.call('take', { session }),
       refuse: (session) => client.call('refuse', { session }),
       answer: (body) => client.call('answer', { body }),

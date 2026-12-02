@@ -129,7 +129,7 @@ describe('the TV client against the relay under wrangler dev', () => {
     expect(await phone.join()).toEqual({ k: 'hello', v: 1, lang: 'en' });
     const hello = phone.hello();
     await until('the hello', () => t.named('hello').length === 1);
-    expect(t.named('hello')).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'ar' }]);
+    expect(t.named('hello')).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'ar', via: 'qr' }]);
     expect(t.service.take(1)).toBe(true);
     expect(await phone.next()).toEqual({ k: 'ack', re: hello });
 
