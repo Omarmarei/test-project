@@ -38,10 +38,11 @@ const MEDIA_TESTS = /\.media\.test\.ts$|-media\.spec\.ts$/;
 
 /**
  * The TV's pairing against the real API (e2e/pairing-api.spec.ts, step 31c3) runs the TV's dev
- * app and the mock: their sources and the spec's own files count too.
+ * app and the mock: their sources and the spec's own files count too. The remote page's spec
+ * (e2e/remote-page-api.spec.ts, step 77d2) runs the relay under wrangler dev.
  */
 const WEB =
-  /^apps\/(web|tv|mock-provider)\/|^packages\/(protocol|crypto)\/|^packages\/[^/]+\/src\/|^config\/|^vitest\.web\.config\.ts$|^playwright\.web\.config\.ts$|^e2e\/(pairing-api\.spec|api-front|pairing-steps|config-server|onboard|remote-driver|remote-keys)\.ts$|^tools\/engines\/src\/(pair-phone|pair-server|pair-stand-in|config)\.ts$/;
+  /^apps\/(web|tv|mock-provider|relay)\/|^packages\/(protocol|crypto)\/|^packages\/[^/]+\/src\/|^config\/|^vitest\.web\.config\.ts$|^playwright\.web\.config\.ts$|^e2e\/(pairing-api\.spec|remote-page-api\.spec|remote-relay|api-front|pairing-steps|config-server|onboard|remote-driver|remote-keys)\.ts$|^tools\/engines\/src\/(pair-phone|pair-server|pair-stand-in|config)\.ts$/;
 
 /**
  * The relay (step 77a, ADR-017): its app (the worker, its tests and `wrangler dev`'s), the two

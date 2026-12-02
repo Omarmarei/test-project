@@ -1,0 +1,259 @@
+import type { BoxKeyPair, RelayTvSession } from '@lablo/crypto';
+import { acceptRelaySession, boxKeyPairFromSecretKey, fromBase64Url, toBase64Url, utf8 } from '@lablo/crypto';
+import { RELAY_CLOSE } from '@lablo/protocol/relay';
+import type { RelayPhoneBody } from '@lablo/protocol/relay-frames';
+import { readPhoneBody } from '@lablo/protocol/relay-frames';
+import { describe, expect, it } from 'vitest';
+import type { PhoneEndReason, PhoneSocket } from '../src/remote/phone-relay';
+import { startRemote } from '../src/remote/remote';
+import type { SeatStorage } from '../src/remote/seats';
+import { SEATS_KEY, Seats } from '../src/remote/seats';
+import type { RemoteEvent } from '../src/remote/state';
+
+/**
+ * The remote page's controller (RELAY step 77d2): the fragment, the seat key, the phone's client
+ * joined with the page's socket, its events in the page's terms, and the seat key dropped at the
+ * ends that leave it useless. A fake relay and a TV played by hand, as apps/web/test/phone-relay.test.ts.
+ */
+
+const BASE = 'http://127.0.0.1:8790';
+const ROOM = 'R'.repeat(21) + 'A';
+const T: BoxKeyPair = boxKeyPairFromSecretKey(new Uint8Array(32).fill(5));
+const KEY = toBase64Url(T.publicKey);
+const HASH = `#r=${ROOM}&k=${KEY}`;
+
+class FakeSocket implements PhoneSocket {
+  binaryType: BinaryType = 'blob';
+  onopen: ((event: unknown) => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onclose: ((event: { code: number }) => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  readonly sent: Uint8Array[] = [];
+  readonly closes: (number | undefined)[] = [];
+  constructor(readonly url: string) {}
+  send(data: Uint8Array): void {
+    this.sent.push(new Uint8Array(data));
+  }
+  close(code?: number): void {
+    this.closes.push(code);
+  }
+  /** The socket opens and the relay says who's there. */
+  held(tv: boolean): void {
+    this.onopen?.({});
+    this.onmessage?.({ data: JSON.stringify({ t: 'state', peer: tv, exp: 1_800_000_000_000 }) });
+  }
+  frame(bytes: Uint8Array): void {
+    this.onmessage?.({ data: bytes.slice().buffer });
+  }
+  drop(code: number): void {
+    this.onclose?.({ code });
+  }
+}
+
+class Storage implements SeatStorage {
+  readonly items = new Map<string, string>();
+  getItem(key: string): string | null {
+    return this.items.get(key) ?? null;
+  }
+  setItem(key: string, value: string): void {
+    this.items.set(key, value);
+  }
+  rooms(): string[] {
+    return Object.keys(JSON.parse(this.items.get(SEATS_KEY) ?? '{}') as object);
+  }
+}
+
+function setup(hash = HASH) {
+  const sockets: FakeSocket[] = [];
+  const events: RemoteEvent[] = [];
+  const storage = new Storage();
+  let lang = 'en';
+  const remote = startRemote(hash, {
+    base: BASE,
+    lang: () => lang,
+    seats: new Seats(storage),
+    socket: (url) => {
+      const socket = new FakeSocket(url);
+      sockets.push(socket);
+      return socket;
+    },
+    dispatch: (event) => events.push(event),
+    // Timers that never run: no connect limit, no retry (phone-relay.test.ts covers those).
+    timers: { now: () => 1000, set: () => null, clear: () => undefined },
+  });
+  const socket = (): FakeSocket => sockets[sockets.length - 1]!;
+  return { remote, sockets, socket, events, storage, setLang: (next: string) => (lang = next) };
+}
+
+/** The TV's side of one handshake on `socket`: accepts the phone's open, reads its hello. */
+function accept(socket: FakeSocket, hello: object = { k: 'hello', v: 1, lang: 'en' }): RelayTvSession {
+  const accepted = acceptRelaySession(T, socket.sent[socket.sent.length - 1]!, utf8(JSON.stringify(hello)));
+  if (accepted === null) throw new Error('not an open');
+  socket.frame(accepted.frame);
+  return accepted.session;
+}
+
+function read(session: RelayTvSession, frame: Uint8Array): RelayPhoneBody | null {
+  const body = session.open(frame);
+  return body === null ? null : readPhoneBody(new TextDecoder().decode(body));
+}
+
+/** Up to the TV's take: the session, the TV's key. */
+function taken(s: ReturnType<typeof setup>): RelayTvSession {
+  s.socket().held(true);
+  const session = accept(s.socket());
+  const hello = read(session, s.socket().sent[s.socket().sent.length - 1]!);
+  if (hello === null || hello.k !== 'hello') throw new Error('no hello');
+  s.socket().frame(session.seal(utf8(JSON.stringify({ k: 'ack', re: hello.n }))));
+  return session;
+}
+
+describe("the remote page's controller", () => {
+  it.each([
+    ['no fragment', ''],
+    ['a malformed one', `#r=${ROOM}&k=short`],
+    ['a key of low order (join refuses it)', `#r=${ROOM}&k=${'A'.repeat(43)}`],
+    ['a key that is not canonical base64url (join refuses it)', `#r=${ROOM}&k=${KEY.slice(0, 42)}${KEY.endsWith('F') ? 'G' : 'F'}`],
+  ])('says the link doesn’t work for %s, and opens nothing', (_, hash) => {
+    const s = setup(hash);
+    expect(s.events).toEqual([{ type: 'bad' }]);
+    expect(s.sockets).toEqual([]);
+    expect(s.storage.rooms()).toEqual([]);
+    s.remote.rejoin();
+    s.remote.close();
+    expect(s.sockets).toEqual([]);
+    expect(s.events).toEqual([{ type: 'bad' }]);
+  });
+
+  it("takes the phone seat with the room's stored seat key, and says it joined", () => {
+    const s = setup();
+    expect(s.events).toEqual([{ type: 'join' }]);
+    expect(s.sockets).toHaveLength(1);
+    expect(s.storage.rooms()).toEqual([ROOM]);
+    const seat = (JSON.parse(s.storage.items.get(SEATS_KEY)!) as Record<string, { seat: string }>)[ROOM]!.seat;
+    expect(s.socket().url).toBe(`ws://127.0.0.1:8790/v1/rooms/${ROOM}/phone?key=${seat}`);
+  });
+
+  it('passes the link, the six digits and the take on, in the page’s terms; the TV’s field waits for step 78c', () => {
+    const s = setup();
+    s.socket().held(false);
+    expect(s.events.slice(1)).toEqual([{ type: 'link', connected: true, tv: false }]);
+    s.socket().onmessage?.({ data: JSON.stringify({ t: 'state', peer: true, exp: 1_800_000_000_000 }) });
+    const session = accept(s.socket());
+    const hello = read(session, s.socket().sent[s.socket().sent.length - 1]!);
+    expect(hello).toMatchObject({ k: 'hello', v: 1, lang: 'en' });
+    // The TV's six digits, from the reveal the phone committed to: the page shows the same.
+    const sas = session.confirm(fromBase64Url((hello as { np: string }).np)!);
+    expect(sas).toMatch(/^\d{6}$/);
+    expect(s.events.slice(2)).toEqual([{ type: 'link', connected: true, tv: true }, { type: 'hello', sas }]);
+    s.socket().frame(session.seal(utf8(JSON.stringify({ k: 'ack', re: (hello as { n: number }).n }))));
+    expect(s.events.at(-1)).toEqual({ type: 'taken', sas });
+    const count = s.events.length;
+    s.socket().frame(session.seal(utf8(JSON.stringify({ k: 'field', input: 'text', value: '', max: 64 }))));
+    expect(s.events).toHaveLength(count);
+    s.socket().drop(1006);
+    expect(s.events.at(-1)).toEqual({ type: 'link', connected: false, tv: false });
+  });
+
+  it('joins in the page’s language at the time', () => {
+    const s = setup();
+    s.socket().drop(RELAY_CLOSE.replaced);
+    // The page switched to Arabic, then "Use it here".
+    s.setLang('ar');
+    s.remote.rejoin();
+    s.socket().held(true);
+    const session = accept(s.socket());
+    expect(read(session, s.socket().sent[s.socket().sent.length - 1]!)).toMatchObject({ k: 'hello', lang: 'ar' });
+  });
+
+  const drops: [number, PhoneEndReason][] = [
+    [RELAY_CLOSE.ended, 'time'],
+    [RELAY_CLOSE.noRoom, 'gone'],
+    [RELAY_CLOSE.seatTaken, 'taken'],
+    [RELAY_CLOSE.badRequest, 'refused'],
+  ];
+  it.each(drops)('drops the seat key at a close with %i (%s): it can’t be used again', (code, why) => {
+    const s = setup();
+    s.socket().drop(code);
+    expect(s.events.at(-1)).toEqual({ type: 'ended', why });
+    expect(s.storage.rooms()).toEqual([]);
+  });
+
+  it('keeps the seat key when this seat key connected elsewhere (replaced), and rejoins with it', () => {
+    const s = setup();
+    const url = s.socket().url;
+    s.socket().drop(RELAY_CLOSE.replaced);
+    expect(s.events.at(-1)).toEqual({ type: 'ended', why: 'replaced' });
+    expect(s.storage.rooms()).toEqual([ROOM]);
+    s.remote.rejoin();
+    expect(s.sockets).toHaveLength(2);
+    expect(s.socket().url).toBe(url);
+    expect(s.events.at(-1)).toEqual({ type: 'join' });
+  });
+
+  it('keeps the seat key when the TV declines, says bye, or speaks a newer version', () => {
+    const declined = setup();
+    declined.socket().held(true);
+    const session = accept(declined.socket());
+    const hello = read(session, declined.socket().sent[declined.socket().sent.length - 1]!) as { n: number };
+    declined.socket().frame(session.seal(utf8(JSON.stringify({ k: 'ack', re: hello.n, why: 'refused' }))));
+    expect(declined.events.at(-1)).toEqual({ type: 'ended', why: 'declined' });
+    expect(declined.storage.rooms()).toEqual([ROOM]);
+
+    const bye = setup();
+    const tv = taken(bye);
+    bye.socket().frame(tv.seal(utf8('{"k":"bye"}')));
+    expect(bye.events.at(-1)).toEqual({ type: 'ended', why: 'bye' });
+    expect(bye.storage.rooms()).toEqual([ROOM]);
+
+    const version = setup();
+    version.socket().held(true);
+    accept(version.socket(), { k: 'hello', v: 2, lang: 'en' });
+    expect(version.events.at(-1)).toEqual({ type: 'ended', why: 'version' });
+    expect(version.storage.rooms()).toEqual([ROOM]);
+  });
+
+  it('closes: a bye once the hello went, then nothing more', () => {
+    const s = setup();
+    const tv = taken(s);
+    const socket = s.socket();
+    const count = s.events.length;
+    s.remote.close();
+    expect(read(tv, socket.sent[socket.sent.length - 1]!)).toEqual({ k: 'bye' });
+    expect(socket.closes).toEqual([1000]);
+    expect(s.events).toHaveLength(count);
+    expect(s.storage.rooms()).toEqual([ROOM]);
+  });
+
+  it('closes before the handshake without a frame', () => {
+    const s = setup();
+    s.socket().held(false);
+    s.remote.close();
+    expect(s.socket().sent).toEqual([]);
+    expect(s.socket().closes).toEqual([1000]);
+  });
+
+  it('rejoins after a close (the page back from the back-forward cache) with the same seat key and a new open', () => {
+    const s = setup();
+    taken(s);
+    const url = s.socket().url;
+    s.remote.close();
+    s.remote.rejoin();
+    expect(s.sockets).toHaveLength(2);
+    expect(s.socket().url).toBe(url);
+    s.socket().held(true);
+    // A new open: 65 bytes, type 1.
+    expect(s.socket().sent).toHaveLength(1);
+    expect(s.socket().sent[0]![0]).toBe(1);
+    expect(s.socket().sent[0]).toHaveLength(65);
+  });
+
+  it('takes a new seat key on a rejoin after one was dropped', () => {
+    const s = setup();
+    const url = s.socket().url;
+    s.socket().drop(RELAY_CLOSE.seatTaken);
+    s.remote.rejoin();
+    expect(s.socket().url).not.toBe(url);
+    expect(s.storage.rooms()).toEqual([ROOM]);
+  });
+});

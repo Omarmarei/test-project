@@ -235,8 +235,9 @@ jobs:
   # (pnpm test:web drops, creates and migrates `lablo_test`, then checks it against schema.prisma,
   # the Prisma client and GET /v1/health), then `next build`, then the phone page in Chromium
   # against `next start` (pnpm e2e:web, RELAY step 31b: a fresh `lablo_e2e`), and the TV's pairing
-  # screen in its dev app against the same server (step 31c3). Lint, typecheck and the unit tests
-  # run in `verify`. The service trusts the runner's connections: no password exists anywhere.
+  # screen in its dev app against the same server (step 31c3), and the remote page `/r` against the
+  # relay under `wrangler dev` (step 77d2). Lint, typecheck and the unit tests run in `verify`. The
+  # service trusts the runner's connections: no password exists anywhere.
   web:
     needs: changes
     if: needs.changes.outputs.web == 'true'
@@ -264,6 +265,8 @@ jobs:
       # The made-up account the build below names (step 65b): the phone and legal specs expect its
       # R2 origin in the pages' connect-src.
       LABLO_E2E_R2_ACCOUNT_ID: 0123456789abcdef0123456789abcdef
+      # e2e:web's fourth server is the relay under `wrangler dev` (the remote page, step 77d2).
+      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v7
 
@@ -295,14 +298,17 @@ jobs:
           UPSTASH_REDIS_REST_URL: https://lablo-ci.upstash.io
           UPSTASH_REDIS_REST_TOKEN: lablo-ci-not-a-token
           LABLO_RATE_SECRET: lablo-ci-rate-secret-not-a-real-one-00
+          # The remote page's relay (step 77d2): e2e:web's `wrangler dev`, named in `/r`'s connect-src.
+          LABLO_RELAY_ORIGIN: http://127.0.0.1:8790
 
       # Chromium for the Playwright specs (apps/web/e2e, e2e/pairing-api.spec.ts).
       - run: pnpm exec playwright install --with-deps chromium
 
       - run: pnpm e2e:web
 
-      # The phone page and the TV's pairing screen in en and ar (apps/web/e2e/phone.spec.ts,
-      # e2e/pairing-api.spec.ts), and the report when it fails.
+      # The phone page, the TV's pairing screen and the remote page in en and ar
+      # (apps/web/e2e/phone.spec.ts, e2e/pairing-api.spec.ts, e2e/remote-page-api.spec.ts), and the
+      # report when it fails.
       - name: Upload the phone page's screenshots
         if: always()
         uses: actions/upload-artifact@v7
@@ -311,6 +317,7 @@ jobs:
           path: |
             artifacts/screenshots/phone-*.png
             artifacts/screenshots/pair-api-*.png
+            artifacts/screenshots/remote-*.png
           if-no-files-found: ignore
           retention-days: 30
 

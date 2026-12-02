@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { NextConfig } from 'next';
+import { buildRelayOrigin, relaySocketOrigin } from './src/remote/origin';
 import { r2Origin } from './src/server/r2-origin';
 
 /**
@@ -14,9 +15,22 @@ import { r2Origin } from './src/server/r2-origin';
  * store's URLs are path-style.
  */
 export function phoneCsp(r2: string | null): string {
+  return policy(r2 === null ? "connect-src 'self'" : `connect-src 'self' ${r2}`);
+}
+
+/**
+ * The remote page's policy (RELAY step 77d2, ADR-017): `phoneCsp`'s, with the relay's socket origin
+ * (`ws://` or `wss://`, from the build's `LABLO_RELAY_ORIGIN`) in `connect-src` and nothing for R2.
+ * The page opens only the socket there, never an HTTP request.
+ */
+export function relayCsp(socketOrigin: string): string {
+  return policy(`connect-src 'self' ${socketOrigin}`);
+}
+
+function policy(connect: string): string {
   return [
     "default-src 'self'",
-    r2 === null ? "connect-src 'self'" : `connect-src 'self' ${r2}`,
+    connect,
     "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
@@ -48,29 +62,34 @@ export function buildR2Origin(env: Env): string | null {
 type Headers = Awaited<ReturnType<NonNullable<NextConfig['headers']>>>;
 
 /**
- * The pages' headers in a production build (`/p`, `/terms`, `/privacy`), from the build's env;
- * `next dev` gets none and reads nothing (its reloads use eval and a websocket). Fixed at build:
- * a changed `R2_ACCOUNT_ID` needs a new deploy.
+ * The pages' headers in a production build (`/p`, `/terms`, `/privacy`, and the remote page `/r`,
+ * step 77d2), from the build's env; `next dev` gets none and reads nothing (its reloads use eval
+ * and a websocket). Fixed at build: a changed `R2_ACCOUNT_ID` or `LABLO_RELAY_ORIGIN` needs a new
+ * deploy.
  */
 export function pageHeaders(production: boolean, env: Env): Headers {
   if (!production) return [];
   const csp = phoneCsp(buildR2Origin(env));
-  // The legal pages (step 40d): plain text pages under the same policy; they open from the stores' listings and the TV's
-  // text, so they may be linked from anywhere, and send no referrer of their own.
-  return ['/p', '/terms', '/privacy'].map((source) => ({
+  const remote = relayCsp(relaySocketOrigin(buildRelayOrigin(env)));
+  const page = (source: string, value: string) => ({
     source,
     headers: [
-      { key: 'Content-Security-Policy', value: csp },
+      { key: 'Content-Security-Policy', value },
       { key: 'Referrer-Policy', value: 'no-referrer' },
       { key: 'X-Content-Type-Options', value: 'nosniff' },
     ],
-  }));
+  });
+  // The legal pages (step 40d): plain text pages under the same policy; they open from the stores' listings and the TV's
+  // text, so they may be linked from anywhere, and send no referrer of their own.
+  return [...['/p', '/terms', '/privacy'].map((source) => page(source, csp)), page('/r', remote)];
 }
 
 /** The backend (RELAY step 29a, docs/runbooks/web.md) and its pages (step 31b). */
 const config: NextConfig = {
   poweredByHeader: false,
   headers: async () => pageHeaders(process.env.NODE_ENV === 'production', process.env),
+  // The relay the remote page connects to (step 77d2), inlined at build: the same value as its policy's.
+  env: { LABLO_RELAY_ORIGIN: buildRelayOrigin(process.env) },
   reactStrictMode: true,
   // The workspace packages ship TypeScript source (RELAY step 30a: /v1/config reads the protocol).
   // Turbopack compiled them without this too (they resolve outside node_modules); it says so.

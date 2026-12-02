@@ -3396,6 +3396,13 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
 - **Mutation** (`artifacts/mutate77d1.py`, the hand list written first): 99 of 104 on the first run, with a passing control; two survivors found missing tests (text before `http` in the origin; an answer matched against the first waiting request instead of its own), one showed the canonical-key check repeated crypto's `fromBase64Url` (removed, `j/key-null` added), and two are equivalent (crypto refuses a key of another length, and opens an accept once): 102 of 104 after, CI's filter 1 of 1. Writing the list first added thirteen cases, some inside tests already there.
 - **Sizes:** no TV bundle changed.
 
+**Built in step 77d2: the remote page `/r`** (RELAY 77d2's "Refined in leg 252"; ADR-017's "The phone page"):
+- **The page:** `apps/web/src/app/r/page.tsx` (the language, as `/p`) and `src/remote/RemotePage.tsx` (the views, the language toggle that keeps the fragment, `pagehide`/`pageshow`/`hashchange`), over small modules: `fragment.ts` (`readRemoteFragment`: `#r=<room>&k=<T>`), `seats.ts` (`Seats`: a seat key per room in `localStorage`'s `lablo.remote.seats`, a room's life, at most 16 rooms, in memory where storage refuses), `state.ts` (`reduceRemote`: `starting`, `bad`, `connecting`, `waiting`, `pairing`, `connected` with `up`/`down`/`away`, `ended`; `END_ACTIONS`), `remote.ts` (`startRemote`: the client joined with the page's socket, the seat key dropped at `time`, `gone`, `taken` and `refused`), `socket.ts` (`browserSocket`, the one `WebSocket`), `origin.ts` (`buildRelayOrigin`, `relaySocketOrigin`). Text: `remote.*` in `src/phone/catalog.ts`.
+- **The relay's origin is a build value:** `LABLO_RELAY_ORIGIN` (the dev relay `http://127.0.0.1:8790` without it; required, over https, on Vercel), inlined into the page by next.config's `env` and named in `/r`'s policy (`relayCsp`: `connect-src 'self' ws(s)://…`), so the two can't differ.
+- **Lint:** `WEBSOCKET_ALLOWED_RULES` for `src/remote/socket.ts` only.
+- **Tests:** `apps/web/test/remote-origin.test.ts`, `remote-state.test.ts`, `remote-seats.test.ts`, `remote-controller.test.ts` (the client over a fake relay, the TV played by hand); `test/lint-web-outbound.test.ts`'s socket cases; `e2e/remote-page-api.spec.ts` in e2e:web's `remote` project, against `wrangler dev` (the fourth web server, rooms of 30 s) with data's `RelayService` as the TV, in en and ar.
+- **Sizes:** no TV bundle changed.
+
 ## 4. Build tooling and test strategy
 
 **Build pipeline** (`tools/build/build-tv.ts`):

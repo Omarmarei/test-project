@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import config, { buildR2Origin, pageHeaders, phoneCsp } from '../next.config';
+import config, { buildR2Origin, pageHeaders, phoneCsp, relayCsp } from '../next.config';
 import type { Message, MessageKey } from '../src/phone/catalog';
 import { AR, CATALOGS, EN, fileSize, FSI, PDI, statusKey, statusTitle, t } from '../src/phone/catalog';
 import { FILE_MAX_BYTES } from '../src/phone/form';
@@ -180,15 +180,16 @@ describe('the phone page’s headers', () => {
     "frame-ancestors 'none'",
     "object-src 'none'",
   ];
-  const headersWith = (csp: string) =>
-    ['/p', '/terms', '/privacy'].map((source) => ({
-      source,
-      headers: [
-        { key: 'Content-Security-Policy', value: csp },
-        { key: 'Referrer-Policy', value: 'no-referrer' },
-        { key: 'X-Content-Type-Options', value: 'nosniff' },
-      ],
-    }));
+  const headersOf = (source: string, csp: string) => ({
+    source,
+    headers: [
+      { key: 'Content-Security-Policy', value: csp },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+    ],
+  });
+  // The remote page `/r` (step 77d2) has its own policy, with the build's relay (remote-origin.test.ts).
+  const headersWith = (csp: string) => [...['/p', '/terms', '/privacy'].map((source) => headersOf(source, csp)), headersOf('/r', relayCsp('ws://127.0.0.1:8790'))];
 
   it('hold the page to its own origin, and to R2’s for the file’s PUT once the build knows the account', () => {
     expect(phoneCsp(null).split('; ')).toEqual(policy("connect-src 'self'"));
@@ -223,7 +224,7 @@ describe('the phone page’s headers', () => {
 
   it('come from the build’s own env in the config', async () => {
     const env = process.env as Record<string, string | undefined>;
-    const before = { NODE_ENV: env.NODE_ENV, R2_ACCOUNT_ID: env.R2_ACCOUNT_ID, VERCEL: env.VERCEL };
+    const before = { NODE_ENV: env.NODE_ENV, R2_ACCOUNT_ID: env.R2_ACCOUNT_ID, VERCEL: env.VERCEL, LABLO_RELAY_ORIGIN: env.LABLO_RELAY_ORIGIN };
     const restore = () => {
       for (const [name, value] of Object.entries(before)) {
         if (value === undefined) delete env[name];
@@ -233,6 +234,7 @@ describe('the phone page’s headers', () => {
     try {
       delete env.R2_ACCOUNT_ID;
       delete env.VERCEL;
+      delete env.LABLO_RELAY_ORIGIN;
       // None under Vitest (NODE_ENV=test), the policy under NODE_ENV=production.
       expect(await config.headers!()).toEqual([]);
       env.NODE_ENV = 'production';
