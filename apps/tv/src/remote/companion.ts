@@ -2,9 +2,10 @@ import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
 import type { QrMatrix } from '@lablo/core';
 import { encodeQr } from '@lablo/core';
-import type { RelayFailure, RelayRequest } from '@lablo/data/client';
+import type { RelayCodeResult, RelayFailure, RelayRequest } from '@lablo/data/client';
 import type { Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import type { RelaySession, RelaySessionEnd } from '../data/engine';
+import type { SchedulerTimers } from '../data/refresh-scheduler';
 
 /**
  * The phone remote's companion (RELAY step 78a1, ADR-017 "The TV's screen"): one per app, made when
@@ -15,9 +16,19 @@ import type { RelaySession, RelaySessionEnd } from '../data/engine';
  *
  * - **Opening the screen** pushes `REMOTE_SCREEN`; with no room it opens one (`opening`, then the
  *   QR in `code`, or `unavailable`). With a room it shows where the room is.
- * - **A phone's hello is taken at once:** the QR's key is the only key there is until step 78a2
- *   (whose typed code gets a key of its own, and asks). A request of a taken session is answered
- *   `refused` until step 78b answers it, so the phone never waits for an answer that won't come.
+ * - **The typed code** (step 78a2b): while the QR shows, the worker registers the room's second key
+ *   T2 with our API for a short code, shown under the QR with the page's address. A code lives 10
+ *   minutes on our server, so a new one is asked for 9 minutes after each (`REMOTE_CODE_RENEW_MS`;
+ *   the one before keeps its last minute for someone typing it). A failed code hides the line and
+ *   is asked for again after the wait it came with, or a minute. Leaving `code` stops the asking.
+ * - **A QR's phone is taken at once** (holding T proves it saw this screen). **A typed code's
+ *   phone is asked about** (`allow`: the six digits, "Allow" / "Don't allow"): our server gave it
+ *   T2 and could have given a key of its own. "Don't allow" refuses it and opens a new room (the
+ *   refused phone holds the old room's phone seat); Back refuses it and closes the room. On a room
+ *   already paired (the typed phone's page reloaded) it asks again; with the screen closed the
+ *   question waits for the next opening rather than covering what is on show. A request of a taken
+ *   session is answered `refused` until step 78b answers it, so the phone never waits for an
+ *   answer that won't come.
  * - **`paired`** once a phone was taken in this room: here, away (its seat empty, its session
  *   kept for its return) or left (it said bye). The TV's own link down shows in both views.
  * - **Ending:** "Done" or Back on a room no phone took closes the room (a QR off the screen
@@ -29,6 +40,10 @@ import type { RelaySession, RelaySessionEnd } from '../data/engine';
 export const REMOTE_SCREEN = 'phone-remote';
 /** The screen's one zone: its buttons. */
 export const REMOTE_ACTIONS = 'actions';
+/** A new typed code this long after each (a code lives `REMOTE_CODE_TTL_MS`, 10 minutes, on our server). */
+export const REMOTE_CODE_RENEW_MS = 540000;
+/** A failed code is asked for again after this, unless the failure came with its own wait. */
+export const REMOTE_CODE_RETRY_MS = 60000;
 
 /** Why the room couldn't be opened: the relay client's reasons, or `link` (the phone page's link didn't fit a QR code). */
 export type RemoteFailure = RelayFailure | 'link';
@@ -36,13 +51,21 @@ export type RemoteFailure = RelayFailure | 'link';
 /** Where a taken phone is: in its seat, away from it (its session kept), or gone with a bye. */
 export type RemotePhone = 'here' | 'away' | 'left';
 
+/** The typed code on show (step 78a2b): the code and the phone page's address without its scheme. */
+export interface RemoteTyped {
+  readonly code: string;
+  readonly address: string;
+}
+
 export type RemoteView =
   /** Asking the relay for a room. */
   | { readonly kind: 'opening' }
   /** No room: "Try again". `retryMs`: the relay's wait after too many rooms (`rate`). */
   | { readonly kind: 'unavailable'; readonly failure: RemoteFailure; readonly retryMs: number | null }
-  /** The QR on show. `up`: the TV holds its seat; `phone`: a phone is in the room, not taken yet. */
-  | { readonly kind: 'code'; readonly link: string; readonly qr: QrMatrix; readonly up: boolean; readonly phone: boolean }
+  /** The QR on show. `up`: the TV holds its seat; `phone`: a phone is in the room, not taken yet; `typed`: the typed code, while there is one. */
+  | { readonly kind: 'code'; readonly link: string; readonly qr: QrMatrix; readonly up: boolean; readonly phone: boolean; readonly typed: RemoteTyped | null }
+  /** A phone that came with the typed code waits for "Allow": `sas`, the six digits it shows too. */
+  | { readonly kind: 'allow'; readonly sas: string }
   /** A phone was taken in this room. */
   | { readonly kind: 'paired'; readonly up: boolean; readonly phone: RemotePhone }
   /** The room ended (or its worker died): "New code". */
@@ -51,10 +74,11 @@ export type RemoteView =
 export type RemoteViewKind = RemoteView['kind'];
 
 /** The buttons of each view, in screen order. */
-export type RemoteAction = 'done' | 'retry' | 'new-code' | 'disconnect';
+export type RemoteAction = 'done' | 'retry' | 'new-code' | 'disconnect' | 'allow' | 'refuse';
 
 export function remoteActions(kind: RemoteViewKind): readonly RemoteAction[] {
   if (kind === 'unavailable') return ['retry', 'done'];
+  if (kind === 'allow') return ['allow', 'refuse'];
   if (kind === 'paired') return ['done', 'new-code', 'disconnect'];
   if (kind === 'ended') return ['new-code', 'done'];
   return ['done'];
@@ -74,17 +98,29 @@ export function remoteLink(page: string, room: string, key: string): string {
   return page + '#r=' + room + '&k=' + key;
 }
 
+/** The phone page's address as the TV shows it beside the typed code: the API's host and `/r`, no scheme (as pairing's). */
+export function remoteAddress(api: string): string {
+  return api.slice(api.indexOf('//') + 2) + '/r';
+}
+
 export interface CompanionOptions {
   readonly nav: Navigator;
   /** A new relay session in its own companion worker (`DataEngine.relay`). */
   readonly session: () => RelaySession;
   /** The relay's origin (`__RELAY_BASE__`). */
   readonly relay: string;
-  /** The phone page: `<API base>/r`. */
-  readonly page: string;
+  /** Our API's origin (`configRequest.base`): the phone page is its `/r`, and the typed code is registered there. */
+  readonly api: string;
   /** The TV's language now, as `<html lang>` has it (the room's hello says its two letters to the phone). */
   readonly lang: () => string;
+  /** The typed code's renewal (default `setTimeout`). */
+  readonly timers?: SchedulerTimers;
 }
+
+const REAL_TIMERS: SchedulerTimers = {
+  set: (run, ms) => setTimeout(run, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
 
 export interface Companion {
   readonly view: ReadonlySignal<RemoteView>;
@@ -102,6 +138,9 @@ const ignore = (): void => undefined;
 
 export function createCompanion(options: CompanionOptions): Companion {
   const { nav } = options;
+  const timers = options.timers ?? REAL_TIMERS;
+  const page = options.api + '/r';
+  const address = remoteAddress(options.api);
   const view = signal<RemoteView>({ kind: 'opening' });
   let screen: Screen | null = null;
   let session: RelaySession | null = null;
@@ -109,9 +148,28 @@ export function createCompanion(options: CompanionOptions): Companion {
   let offs: Array<() => void> = [];
   /** Bumps on each room asked for, and on each stop: an older session's answers and events are dropped. */
   let seq = 0;
+  /** The room's QR, to show again after a question. */
+  let qrShown: { readonly link: string; readonly qr: QrMatrix } | null = null;
+  /** The TV's seat and the phone's, as the worker last said. */
+  let up = false;
+  let peer = false;
+  /** The typed code's session waiting for "Allow", and whether this room had a taken phone before it. */
+  let asking: number | null = null;
+  let hadPhone = false;
+  /** Bumps on each typed code asked for and whenever the QR goes: an older answer is dropped. */
+  let codeSeq = 0;
+  let renewal: unknown = null;
+
+  /** No more typed codes for the QR on show: its timer off, an answer on its way dropped. */
+  const stopCodes = (): void => {
+    codeSeq += 1;
+    if (renewal !== null) timers.clear(renewal);
+    renewal = null;
+  };
 
   const show = (next: RemoteView): void => {
     const before = view.peek().kind;
+    if (next.kind !== 'code') stopCodes();
     view.value = next;
     if (screen !== null && screen.open && before !== next.kind) {
       screen.update(actionsZone(next.kind));
@@ -122,6 +180,8 @@ export function createCompanion(options: CompanionOptions): Companion {
   /** Ends the session: its worker says bye to a taken phone and closes the socket. Nothing it says after this is heard. */
   const stop = (): void => {
     seq += 1;
+    stopCodes();
+    asking = null;
     for (const off of offs) off();
     offs = [];
     const ending = session;
@@ -129,14 +189,58 @@ export function createCompanion(options: CompanionOptions): Companion {
     ending?.close();
   };
 
+  /** Asks the worker for a typed code for the QR on show, then again before it ends, or after a failure's wait. */
+  const askCode = (opened: RelaySession): void => {
+    stopCodes();
+    const mine = codeSeq;
+    const again = (ms: number): void => {
+      renewal = timers.set(() => {
+        renewal = null;
+        askCode(opened);
+      }, ms);
+    };
+    opened.code(options.api).then(
+      (made: RelayCodeResult) => {
+        const shown = view.peek();
+        if (mine !== codeSeq || shown.kind !== 'code') return;
+        if (made.ok) {
+          show({ kind: 'code', link: shown.link, qr: shown.qr, up: shown.up, phone: shown.phone, typed: { code: made.code, address } });
+          again(REMOTE_CODE_RENEW_MS);
+          return;
+        }
+        if (made.failure === 'closed') return;
+        show({ kind: 'code', link: shown.link, qr: shown.qr, up: shown.up, phone: shown.phone, typed: null });
+        again(made.retryMs ?? REMOTE_CODE_RETRY_MS);
+      },
+      // A worker that died says so with `ended`.
+      ignore,
+    );
+  };
+
+  /** The QR again, with a new typed code (after a question that went nowhere). */
+  const backToCode = (opened: RelaySession): void => {
+    if (qrShown === null) return;
+    show({ kind: 'code', link: qrShown.link, qr: qrShown.qr, up, phone: up && peer, typed: null });
+    askCode(opened);
+  };
+
+  /** The phone the question was about is refused (its page says the TV didn't accept it). */
+  const refuseAsked = (): void => {
+    const id = asking;
+    asking = null;
+    if (id !== null && session !== null) session.refuse(id).catch(ignore);
+  };
+
   /** The TV's link (`up`) and whether a phone is in the room, into the view on show. */
-  const linked = (up: boolean, peer: boolean): void => {
+  const linked = (connected: boolean, inRoom: boolean): void => {
+    up = connected;
+    if (connected) peer = inRoom;
     const shown = view.peek();
-    if (shown.kind === 'code') show({ kind: 'code', link: shown.link, qr: shown.qr, up, phone: up ? peer : shown.phone });
+    if (shown.kind === 'code') show({ kind: 'code', link: shown.link, qr: shown.qr, up: connected, phone: connected ? inRoom : shown.phone, typed: shown.typed });
     else if (shown.kind === 'paired') {
       // While the TV's own link is down nobody knows where the phone is: it stays as it was.
-      const phone: RemotePhone = !up ? shown.phone : peer ? (shown.phone === 'left' ? 'left' : 'here') : shown.phone === 'left' ? 'left' : 'away';
-      show({ kind: 'paired', up, phone });
+      const phone: RemotePhone = !connected ? shown.phone : inRoom ? (shown.phone === 'left' ? 'left' : 'here') : shown.phone === 'left' ? 'left' : 'away';
+      show({ kind: 'paired', up: connected, phone });
     }
   };
 
@@ -146,8 +250,16 @@ export function createCompanion(options: CompanionOptions): Companion {
       opened.on('link', ({ connected, peer }) => {
         if (current()) linked(connected, peer);
       }),
-      opened.on('hello', ({ session: id }) => {
+      opened.on('hello', ({ session: id, sas, via }) => {
         if (!current()) return;
+        if (via === 'code') {
+          // Our server gave this phone T2: its user says whether it is theirs, by the six digits.
+          const shown = view.peek();
+          hadPhone = shown.kind === 'paired';
+          asking = id;
+          show({ kind: 'allow', sas });
+          return;
+        }
         opened.take(id).then((took) => {
           if (!took || !current()) return;
           const shown = view.peek();
@@ -158,10 +270,16 @@ export function createCompanion(options: CompanionOptions): Companion {
         // Until step 78b: no request is acted on, and each gets its one answer.
         if (current()) opened.answer({ k: 'ack', re: body.n, why: 'refused' }).catch(ignore);
       }),
-      opened.on('left', () => {
+      opened.on('left', ({ session: id }) => {
         if (!current()) return;
         const shown = view.peek();
         if (shown.kind === 'paired') show({ kind: 'paired', up: shown.up, phone: 'left' });
+        else if (shown.kind === 'allow' && id === asking) {
+          // The phone asked about went (its bye, or a new open): back to where the room was.
+          asking = null;
+          if (hadPhone) show({ kind: 'paired', up, phone: 'left' });
+          else backToCode(opened);
+        }
       }),
       opened.on('ended', ({ why }) => {
         if (!current()) return;
@@ -175,6 +293,10 @@ export function createCompanion(options: CompanionOptions): Companion {
   const start = (): void => {
     stop();
     const mine = seq;
+    qrShown = null;
+    up = false;
+    peer = false;
+    hadPhone = false;
     show({ kind: 'opening' });
     let opened: RelaySession;
     try {
@@ -194,14 +316,16 @@ export function createCompanion(options: CompanionOptions): Companion {
           show({ kind: 'unavailable', failure: result.failure, retryMs: result.retryMs });
           return;
         }
-        const link = remoteLink(options.page, result.room, result.key);
+        const link = remoteLink(page, result.room, result.key);
         const qr = encodeQr(link);
         if (qr === null) {
           stop();
           show({ kind: 'unavailable', failure: 'link', retryMs: null });
           return;
         }
-        show({ kind: 'code', link, qr, up: false, phone: false });
+        qrShown = { link, qr };
+        show({ kind: 'code', link, qr, up: false, phone: false, typed: null });
+        askCode(opened);
       },
       (error: unknown) => {
         if (mine !== seq) return;
@@ -216,6 +340,19 @@ export function createCompanion(options: CompanionOptions): Companion {
     if (screen !== null && nav.top === screen) nav.pop();
   };
 
+  /** "Allow": the phone asked about is taken. */
+  const allow = (): void => {
+    const id = asking;
+    const opened = session;
+    if (id === null || opened === null) return;
+    const mine = seq;
+    opened.take(id).then((took) => {
+      if (!took || mine !== seq || asking !== id) return;
+      asking = null;
+      show({ kind: 'paired', up, phone: 'here' });
+    }, ignore);
+  };
+
   const select = (index: number): void => {
     const action = remoteActions(view.peek().kind)[index];
     if (action === 'done') close();
@@ -223,6 +360,11 @@ export function createCompanion(options: CompanionOptions): Companion {
     else if (action === 'disconnect') {
       stop();
       close();
+    } else if (action === 'allow') allow();
+    else if (action === 'refuse') {
+      // The refused phone holds this room's phone seat: a new room, so the right phone can join.
+      refuseAsked();
+      start();
     }
   };
 
@@ -239,8 +381,11 @@ export function createCompanion(options: CompanionOptions): Companion {
         // Opened again in the same batch (a newer screen on the same room): that screen keeps the room.
         if (screen !== pushed) return;
         screen = null;
-        // Off the screen, only a taken phone keeps its room.
-        if (view.peek().kind !== 'paired') stop();
+        // Off the screen, only a taken phone keeps its room; Back on the question refuses the phone first.
+        if (view.peek().kind !== 'paired') {
+          refuseAsked();
+          stop();
+        }
       });
       if (session === null) start();
     },

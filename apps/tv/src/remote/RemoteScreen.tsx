@@ -1,7 +1,7 @@
 import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Button, Spinner, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../i18n';
-import { QrCode } from '../pairing/PairPage';
+import { QrCode, groupedCode } from '../pairing/PairPage';
 import type { Companion, RemoteAction, RemoteView } from './companion';
 import { REMOTE_ACTIONS, REMOTE_SCREEN, remoteActions } from './companion';
 import './remote.css';
@@ -10,6 +10,9 @@ import './remote.css';
  * The phone remote's screen as drawn (RELAY step 78a1): the pairing screen's classes (its CSS is
  * main's, pair.css) with the remote's own words, from remote.js's English part and ar.ts. The QR
  * code is never mirrored; its link is data (`data-link`, which the e2e opens as the phone would).
+ * Step 78a2b: the typed code under the QR's steps, with pairing's words and layout (the address,
+ * then the code in two groups), and the question about a phone that came with it (`allow`: the six
+ * digits left to right in both languages).
  */
 
 /** A technical name inside a sentence: never translated (an argument, so it is isolated in Arabic). */
@@ -20,6 +23,8 @@ const BUTTONS: Readonly<Record<RemoteAction, MessageKey>> = {
   retry: 'loading.retry',
   'new-code': 'pair.newCode',
   disconnect: 'remote.disconnect',
+  allow: 'remote.allow',
+  refuse: 'remote.refuse',
 };
 
 /** The status line under the QR code. */
@@ -42,11 +47,24 @@ function pairedText(i18n: AppI18n, view: Extract<RemoteView, { kind: 'paired' }>
 export function remoteBody(i18n: AppI18n, view: RemoteView) {
   const { t } = i18n;
   if (view.kind === 'code') {
+    const typed = view.typed;
     return (
       <div class="pair__body">
         <div class="pair__steps">
           <p class="pair__text">{t('remote.what')}</p>
           <p class="pair__text">{t('pair.scan', { qr: QR_NAME })}</p>
+          {typed !== null && <p class="pair__text">{t('pair.open')}</p>}
+          {typed !== null && (
+            <p class="pair__address" dir="ltr" translate={false} data-testid="remote-address">
+              {typed.address}
+            </p>
+          )}
+          {typed !== null && <p class="pair__text">{t('pair.enter')}</p>}
+          {typed !== null && (
+            <p class="pair__code" dir="ltr" translate={false} data-testid="remote-code">
+              {groupedCode(typed.code)}
+            </p>
+          )}
           <p class={view.up ? 'pair__state' : 'pair__state pair__state--trouble'} role="status" data-testid="remote-state">
             {codeStatus(i18n, view)}
           </p>
@@ -55,6 +73,16 @@ export function remoteBody(i18n: AppI18n, view: RemoteView) {
           <QrCode code={{ qr: view.qr, typed: t('remote.title') }} />
           <p class="pair__private">{t('remote.private')}</p>
         </div>
+      </div>
+    );
+  }
+  if (view.kind === 'allow') {
+    return (
+      <div class="pair__steps">
+        <p class="pair__text">{t('remote.allowBody')}</p>
+        <p class="pair__code" dir="ltr" translate={false} data-testid="remote-sas">
+          {view.sas}
+        </p>
       </div>
     );
   }
@@ -101,9 +129,11 @@ export function RemoteContent({ i18n, view, button }: { i18n: AppI18n; view: Rem
       data-phone={view.kind === 'paired' ? view.phone : view.kind === 'code' ? String(view.phone) : ''}
       data-failure={view.kind === 'unavailable' ? view.failure : ''}
       data-why={view.kind === 'ended' ? view.why : ''}
+      data-code={view.kind === 'code' && view.typed !== null ? view.typed.code : ''}
+      data-sas={view.kind === 'allow' ? view.sas : ''}
     >
       <h1 class="pair__title" data-testid="remote-title">
-        {view.kind === 'paired' ? t('remote.connected') : t('remote.title')}
+        {view.kind === 'paired' ? t('remote.connected') : view.kind === 'allow' ? t('remote.allowTitle') : t('remote.title')}
       </h1>
       {remoteBody(i18n, view)}
       <div class="pair__actions">

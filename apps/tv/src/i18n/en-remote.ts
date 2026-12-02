@@ -23,6 +23,11 @@ export const EN_REMOTE = {
   'remote.ended': 'This code has ended. Show a new code to connect a phone.',
   'remote.stopped': 'The phone remote stopped. Show a new code to connect a phone.',
   'remote.disconnect': 'Disconnect the phone',
+  // A phone that came with the typed code (RELAY step 78a2b): the TV asks, with the six digits both show.
+  'remote.allowTitle': 'Allow this phone?',
+  'remote.allowBody': "A phone typed this TV's code. Allow it only if it shows this number:",
+  'remote.allow': 'Allow',
+  'remote.refuse': "Don't allow",
 } as const;
 
 /** The keys of remote.js's English words: part of the app's `MessageKey` (./en.ts). */

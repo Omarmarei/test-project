@@ -26,7 +26,7 @@ function setup(load?: (options: RemoteFileOptions) => Promise<RemoteFile>) {
     exit: () => undefined,
     exitDialog: () => undefined,
   });
-  const base = { nav, session: quiet, relay: 'http://relay.test', page: 'http://api.test/r', lang: () => 'en' };
+  const base = { nav, session: quiet, relay: 'http://relay.test', api: 'http://api.test', lang: () => 'en' };
   return { nav, base, host: createRemoteFileHost(load === undefined ? base : { ...base, load }) };
 }
 

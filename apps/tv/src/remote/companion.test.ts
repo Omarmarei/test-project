@@ -1,20 +1,23 @@
 import { encodeQr } from '@lablo/core';
-import type { RelayAnswer, RelayOpenResult, RelayRequest } from '@lablo/data/client';
+import type { RelayAnswer, RelayCodeResult, RelayKey, RelayOpenResult, RelayRequest } from '@lablo/data/client';
+import { REMOTE_CODE_TTL_MS } from '@lablo/protocol/relay';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import type { RelaySession, RelaySessionEvents } from '../data/engine';
 import type { CompanionOptions, RemoteView } from './companion';
-import { REMOTE_ACTIONS, REMOTE_SCREEN, createCompanion, remoteActions, remoteLang, remoteLink } from './companion';
+import { REMOTE_ACTIONS, REMOTE_CODE_RENEW_MS, REMOTE_CODE_RETRY_MS, REMOTE_SCREEN, createCompanion, remoteActions, remoteAddress, remoteLang, remoteLink } from './companion';
 
 /**
  * The phone remote's companion (RELAY step 78a1) over a fake relay session and a real navigator:
  * the room's opening and its failures, the QR's link, the link and the phone's seat in each view,
  * the hello taken at once, requests refused until step 78b, the room's end, and what each button
- * and Back keep or close.
+ * and Back keep or close. Step 78a2b: the typed code beside the QR and its renewal, and the
+ * question ("Allow" / "Don't allow") for a phone that came with it.
  */
 
 const RELAY = 'http://relay.test:8790';
-const PAGE = 'http://api.test:3100/r';
+const API = 'http://api.test:3100';
+const PAGE = `${API}/r`;
 const ROOM = 'R'.repeat(21) + 'A';
 const KEY = 'K'.repeat(42) + 'A';
 
@@ -40,10 +43,36 @@ const flush = async (): Promise<void> => {
 
 type Listener = (value: never) => void;
 
+/** The companion's timers: set ones wait until the test fires them. */
+class FakeTimers {
+  private seq = 0;
+  private due: Array<{ id: number; ms: number; run: () => void }> = [];
+  set = (run: () => void, ms: number): number => {
+    const id = ++this.seq;
+    this.due.push({ id, ms, run });
+    return id;
+  };
+  clear = (handle: unknown): void => {
+    this.due = this.due.filter((d) => d.id !== handle);
+  };
+  /** The waits of the timers set now. */
+  waits(): number[] {
+    return this.due.map((d) => d.ms);
+  }
+  /** Runs every timer set now. */
+  fire(): void {
+    const now = this.due;
+    this.due = [];
+    for (const d of now) d.run();
+  }
+}
+
 /** One companion worker's session: calls held or recorded, events sent by the test. */
 class FakeSession implements RelaySession {
   readonly opens: Array<{ base: string; lang: string; answer: Held<RelayOpenResult> }> = [];
+  readonly codes: Array<{ api: string; answer: Held<RelayCodeResult> }> = [];
   readonly takes: Array<{ session: number; answer: Held<boolean> }> = [];
+  readonly refuses: number[] = [];
   readonly answers: RelayAnswer[] = [];
   readonly listeners = new Map<string, Listener[]>();
   closed = 0;
@@ -53,13 +82,19 @@ class FakeSession implements RelaySession {
     this.opens.push({ base, lang, answer });
     return answer.promise;
   }
+  code(api: string): Promise<RelayCodeResult> {
+    const answer = held<RelayCodeResult>();
+    this.codes.push({ api, answer });
+    return answer.promise;
+  }
   take(session: number): Promise<boolean> {
     const answer = held<boolean>();
     this.takes.push({ session, answer });
     return answer.promise;
   }
-  refuse(): Promise<boolean> {
-    return Promise.resolve(false);
+  refuse(session: number): Promise<boolean> {
+    this.refuses.push(session);
+    return Promise.resolve(true);
   }
   answer(body: RelayAnswer): Promise<boolean> {
     this.answers.push(body);
@@ -94,10 +129,20 @@ class FakeSession implements RelaySession {
     this.opens[this.opens.length - 1]!.answer.resolve(result);
     await flush();
   }
-  /** A phone's hello taken (or not) by the worker. */
+  /** A QR phone's hello taken (or not) by the worker. */
   async hello(id: number, took = true): Promise<void> {
-    this.emit('hello', { session: id, sas: '123456', lang: 'en' });
+    this.emit('hello', { session: id, sas: '123456', lang: 'en', via: 'qr' });
     this.takes[this.takes.length - 1]!.answer.resolve(took);
+    await flush();
+  }
+  /** A phone's hello the companion may ask about (step 78a2b). */
+  async ask(id: number, via: RelayKey, sas = '123456'): Promise<void> {
+    this.emit('hello', { session: id, sas, lang: 'en', via });
+    await flush();
+  }
+  /** Answers the last typed code asked for. */
+  async coded(result: RelayCodeResult): Promise<void> {
+    this.codes[this.codes.length - 1]!.answer.resolve(result);
     await flush();
   }
 }
@@ -106,6 +151,7 @@ function setup(options: Partial<CompanionOptions> = {}) {
   const sessions: FakeSession[] = [];
   const nav = createNavigator({ root: { id: 'live', zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: 1 }] }, rootBack: 'platform-back', exit: () => undefined, exitDialog: () => undefined });
   let lang = 'en';
+  const timers = new FakeTimers();
   const companion = createCompanion({
     nav,
     session: () => {
@@ -114,8 +160,9 @@ function setup(options: Partial<CompanionOptions> = {}) {
       return made;
     },
     relay: RELAY,
-    page: PAGE,
+    api: API,
     lang: () => lang,
+    timers,
     ...options,
   });
   const last = (): FakeSession => sessions[sessions.length - 1]!;
@@ -128,7 +175,7 @@ function setup(options: Partial<CompanionOptions> = {}) {
     nav.handle('OK');
     await flush();
   };
-  return { nav, companion, sessions, last, view, press, setLang: (next: string) => (lang = next) };
+  return { nav, companion, sessions, last, view, press, timers, setLang: (next: string) => (lang = next) };
 }
 
 /** A companion showing the QR of an opened room. */
@@ -154,6 +201,7 @@ describe('remoteActions and remoteLink', () => {
     expect(remoteActions('unavailable')).toEqual(['retry', 'done']);
     expect(remoteActions('paired')).toEqual(['done', 'new-code', 'disconnect']);
     expect(remoteActions('ended')).toEqual(['new-code', 'done']);
+    expect(remoteActions('allow')).toEqual(['allow', 'refuse']);
   });
 
   it("gives the room the TV language's two letters, else English", () => {
@@ -186,7 +234,7 @@ describe('opening a room', () => {
   it("shows the QR of the phone page's link, waiting for the TV's seat and a phone", async () => {
     const t = await withCode();
     const link = `${PAGE}#r=${ROOM}&k=${KEY}`;
-    expect(t.view()).toEqual({ kind: 'code', link, qr: encodeQr(link), up: false, phone: false });
+    expect(t.view()).toEqual({ kind: 'code', link, qr: encodeQr(link), up: false, phone: false, typed: null });
     expect(t.nav.top.id).toBe(REMOTE_SCREEN);
   });
 
@@ -226,7 +274,7 @@ describe('opening a room', () => {
   });
 
   it("is unavailable when the link doesn't fit a QR code, and the room closes", async () => {
-    const t = await withCode({ page: 'http://api.test/' + 'r'.repeat(2000) });
+    const t = await withCode({ api: 'http://' + 'a'.repeat(2000) + '.test' });
     expect(t.view()).toEqual({ kind: 'unavailable', failure: 'link', retryMs: null });
     expect(t.last().closed).toBe(1);
   });
@@ -246,11 +294,11 @@ describe('the QR on show', () => {
     const t = await withCode();
     const { link, qr } = t.view() as Extract<RemoteView, { kind: 'code' }>;
     t.last().emit('link', { connected: true, peer: false });
-    expect(t.view()).toEqual({ kind: 'code', link, qr, up: true, phone: false });
+    expect(t.view()).toEqual({ kind: 'code', link, qr, up: true, phone: false, typed: null });
     t.last().emit('link', { connected: true, peer: true });
-    expect(t.view()).toEqual({ kind: 'code', link, qr, up: true, phone: true });
+    expect(t.view()).toEqual({ kind: 'code', link, qr, up: true, phone: true, typed: null });
     t.last().emit('link', { connected: false, peer: false });
-    expect(t.view()).toEqual({ kind: 'code', link, qr, up: false, phone: true });
+    expect(t.view()).toEqual({ kind: 'code', link, qr, up: false, phone: true, typed: null });
   });
 
   it("takes a phone's hello at once: the paired view, the phone here", async () => {
@@ -432,11 +480,231 @@ describe('a phone taken', () => {
   it('drops a hello taken after the room closed', async () => {
     const t = await withCode();
     const first = t.last();
-    first.emit('hello', { session: 1, sas: '123456', lang: 'en' });
+    first.emit('hello', { session: 1, sas: '123456', lang: 'en', via: 'qr' });
     await t.press('done');
     first.takes[0]!.answer.resolve(true);
     await flush();
     expect(t.view().kind).toBe('code');
+  });
+});
+
+describe('the typed code (step 78a2b)', () => {
+  const CODE = 'ABCD2345';
+  const ADDRESS = 'api.test:3100/r';
+  const shown = (t: Awaited<ReturnType<typeof withCode>>) => t.view() as Extract<RemoteView, { kind: 'code' }>;
+
+  it('renews 9 minutes into a code of 10, and tries again after a minute by default', () => {
+    expect(REMOTE_CODE_RENEW_MS).toBe(REMOTE_CODE_TTL_MS - 60_000);
+    expect(REMOTE_CODE_RETRY_MS).toBe(60_000);
+  });
+
+  it("shows the API's address for the phone page without its scheme", () => {
+    expect(remoteAddress('http://api.test:3100')).toBe(ADDRESS);
+    expect(remoteAddress('https://api.lablo.example')).toBe('api.lablo.example/r');
+  });
+
+  it('asks the worker for a typed code at our API once the QR shows, and shows it with the address', async () => {
+    const t = await withCode();
+    expect(t.last().codes.map((c) => c.api)).toEqual([API]);
+    expect(shown(t).typed).toBeNull();
+    await t.last().coded({ ok: true, code: CODE, exp: 1 });
+    expect(shown(t).typed).toEqual({ code: CODE, address: ADDRESS });
+    expect(t.timers.waits()).toEqual([REMOTE_CODE_RENEW_MS]);
+  });
+
+  it('asks for a new code 9 minutes after each while the QR shows; the new one replaces it', async () => {
+    const t = await withCode();
+    await t.last().coded({ ok: true, code: CODE, exp: 1 });
+    t.timers.fire();
+    expect(t.last().codes).toHaveLength(2);
+    // The code before stays on show until the new one comes.
+    expect(shown(t).typed).toEqual({ code: CODE, address: ADDRESS });
+    await t.last().coded({ ok: true, code: 'WXYZ6789', exp: 2 });
+    expect(shown(t).typed).toEqual({ code: 'WXYZ6789', address: ADDRESS });
+    expect(t.timers.waits()).toEqual([REMOTE_CODE_RENEW_MS]);
+  });
+
+  it("keeps the QR's link, the TV's seat and the phone as they were when a code comes", async () => {
+    const t = await withCode();
+    t.last().emit('link', { connected: true, peer: true });
+    const before = shown(t);
+    await t.last().coded({ ok: true, code: CODE, exp: 1 });
+    expect(t.view()).toEqual({ ...before, typed: { code: CODE, address: ADDRESS } });
+    t.last().emit('link', { connected: true, peer: false });
+    expect(t.view()).toEqual({ ...before, phone: false, typed: { code: CODE, address: ADDRESS } });
+  });
+
+  it('a failed code hides the line and tries again after the wait it was given, or a minute', async () => {
+    const t = await withCode();
+    await t.last().coded({ ok: true, code: CODE, exp: 1 });
+    t.timers.fire();
+    await t.last().coded({ ok: false, failure: 'rate', retryMs: 90_000 });
+    expect(shown(t).typed).toBeNull();
+    expect(t.timers.waits()).toEqual([90_000]);
+    t.timers.fire();
+    expect(t.last().codes).toHaveLength(3);
+    await t.last().coded({ ok: false, failure: 'network', retryMs: null });
+    expect(t.timers.waits()).toEqual([REMOTE_CODE_RETRY_MS]);
+    t.timers.fire();
+    await t.last().coded({ ok: true, code: CODE, exp: 3 });
+    expect(shown(t).typed).toEqual({ code: CODE, address: ADDRESS });
+  });
+
+  it('a `closed` answer or a worker that rejects changes nothing and asks no more', async () => {
+    const t = await withCode();
+    await t.last().coded({ ok: false, failure: 'closed', retryMs: null });
+    expect(shown(t).typed).toBeNull();
+    expect(t.timers.waits()).toEqual([]);
+    const u = await withCode();
+    u.last().codes[0]!.answer.reject(new Error('worker gone'));
+    await flush();
+    expect(u.view().kind).toBe('code');
+    expect(u.timers.waits()).toEqual([]);
+  });
+
+  it("stops asking when the QR goes: a phone taken, the screen closed, the room's end", async () => {
+    const taken = await withCode();
+    await taken.last().coded({ ok: true, code: CODE, exp: 1 });
+    await taken.last().hello(1);
+    expect(taken.view().kind).toBe('paired');
+    expect(taken.timers.waits()).toEqual([]);
+    const done = await withCode();
+    await done.last().coded({ ok: true, code: CODE, exp: 1 });
+    await done.press('done');
+    expect(done.timers.waits()).toEqual([]);
+    const ended = await withCode();
+    await ended.last().coded({ ok: true, code: CODE, exp: 1 });
+    ended.last().emit('ended', { why: 'time' });
+    expect(ended.timers.waits()).toEqual([]);
+  });
+
+  it("drops a code that comes after the QR went, or after a newer ask", async () => {
+    const t = await withCode();
+    const first = t.last();
+    await first.ask(5, 'code');
+    first.emit('left', { session: 5 });
+    // Back on the QR: a new ask; the first answer is old now.
+    expect(first.codes).toHaveLength(2);
+    first.codes[0]!.answer.resolve({ ok: true, code: 'OLDC0DE1', exp: 1 });
+    await flush();
+    expect(shown(t).typed).toBeNull();
+    expect(t.timers.waits()).toEqual([]);
+    await first.coded({ ok: true, code: CODE, exp: 2 });
+    expect(shown(t).typed).toEqual({ code: CODE, address: ADDRESS });
+  });
+
+  it('a typed code\'s hello asks: the six digits, "Allow" first and focused; "Allow" takes it', async () => {
+    expect(remoteActions('allow')).toEqual(['allow', 'refuse']);
+    const t = await withCode();
+    t.last().emit('link', { connected: true, peer: true });
+    await t.last().coded({ ok: true, code: CODE, exp: 1 });
+    await t.last().ask(3, 'code', '654321');
+    expect(t.view()).toEqual({ kind: 'allow', sas: '654321' });
+    expect(t.last().takes).toEqual([]);
+    expect(t.timers.waits()).toEqual([]);
+    expect(t.nav.snapshot()).toMatchObject({ screen: REMOTE_SCREEN, zone: REMOTE_ACTIONS, index: 0 });
+    await t.press('allow');
+    expect(t.last().takes.map((take) => take.session)).toEqual([3]);
+    t.last().takes[0]!.answer.resolve(true);
+    await flush();
+    expect(t.view()).toEqual({ kind: 'paired', up: true, phone: 'here' });
+  });
+
+  it('stays asking when the worker no longer waits on that hello', async () => {
+    const t = await withCode();
+    await t.last().ask(3, 'code');
+    await t.press('allow');
+    t.last().takes[0]!.answer.resolve(false);
+    await flush();
+    expect(t.view().kind).toBe('allow');
+  });
+
+  it('"Don\'t allow" refuses the phone and opens a new room: the refused phone holds the old one\'s seat', async () => {
+    const t = await withCode();
+    const first = t.last();
+    await first.ask(3, 'code');
+    await t.press('refuse');
+    expect(first.refuses).toEqual([3]);
+    expect(first.closed).toBe(1);
+    expect(t.sessions).toHaveLength(2);
+    expect(t.view()).toEqual({ kind: 'opening' });
+    expect(t.nav.top.id).toBe(REMOTE_SCREEN);
+    await t.last().gives();
+    expect(t.last().codes).toHaveLength(1);
+  });
+
+  it('Back on the question refuses the phone and closes the room and the screen', async () => {
+    const t = await withCode();
+    await t.last().ask(3, 'code');
+    t.nav.handle('BACK');
+    await flush();
+    expect(t.last().refuses).toEqual([3]);
+    expect(t.last().closed).toBe(1);
+    expect(t.nav.top.id).toBe('live');
+  });
+
+  it("asks again on a room already paired; with the screen closed the question waits for the next opening", async () => {
+    const t = await withPhone();
+    await t.press('done');
+    // The typed-code phone's page reloaded: a new open replaces its session, then its hello.
+    t.last().emit('left', { session: 1 });
+    await t.last().ask(2, 'code', '111222');
+    expect(t.view()).toEqual({ kind: 'allow', sas: '111222' });
+    expect(t.nav.top.id).toBe('live');
+    expect(t.last().closed).toBe(0);
+    t.companion.open();
+    expect(t.nav.top.id).toBe(REMOTE_SCREEN);
+    expect(t.sessions).toHaveLength(1);
+    expect(t.nav.snapshot()).toMatchObject({ zone: REMOTE_ACTIONS, index: 0 });
+    await t.press('allow');
+    t.last().takes[1]!.answer.resolve(true);
+    await flush();
+    expect(t.view()).toEqual({ kind: 'paired', up: true, phone: 'here' });
+  });
+
+  it('the asked phone leaving: back to the QR with a new code, or "left" on a room that had a phone', async () => {
+    const t = await withCode();
+    t.last().emit('link', { connected: true, peer: true });
+    const { link, qr } = shown(t);
+    await t.last().ask(3, 'code');
+    t.last().emit('left', { session: 3 });
+    expect(t.view()).toEqual({ kind: 'code', link, qr, up: true, phone: true, typed: null });
+    expect(t.last().codes).toHaveLength(2);
+    expect(t.nav.snapshot()).toMatchObject({ zone: REMOTE_ACTIONS, index: 0 });
+    const u = await withPhone();
+    u.last().emit('left', { session: 1 });
+    await u.last().ask(2, 'code');
+    u.last().emit('left', { session: 2 });
+    expect(u.view()).toEqual({ kind: 'paired', up: true, phone: 'left' });
+  });
+
+  it("ignores another session's `left` while asking", async () => {
+    const t = await withCode();
+    await t.last().ask(3, 'code');
+    t.last().emit('left', { session: 9 });
+    expect(t.view().kind).toBe('allow');
+  });
+
+  it("takes a QR's hello at once while a typed code's waits", async () => {
+    const t = await withCode();
+    t.last().emit('link', { connected: true, peer: true });
+    await t.last().ask(3, 'code');
+    // The worker replaced the asked session: its `left`, then the QR phone's hello.
+    t.last().emit('left', { session: 3 });
+    await t.last().hello(4);
+    expect(t.last().takes.map((take) => take.session)).toEqual([4]);
+    expect(t.view()).toEqual({ kind: 'paired', up: true, phone: 'here' });
+  });
+
+  it("drops Allow's late take after the room closed", async () => {
+    const t = await withCode();
+    const first = t.last();
+    await first.ask(3, 'code');
+    await t.press('allow');
+    t.companion.dispose();
+    first.takes[0]!.answer.resolve(true);
+    await flush();
+    expect(t.view().kind).toBe('allow');
   });
 });
 
