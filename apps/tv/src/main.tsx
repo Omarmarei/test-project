@@ -4,7 +4,7 @@ import type { CatalogItem, ContentKey, DeviceTier } from '@lablo/core';
 import { normalizeLang } from '@lablo/core';
 import type { BackupCallRequest, DiagSendResult, LastChannel, LoadedProfile } from '@lablo/data';
 import type { Language, Navigator } from '@lablo/ui';
-import { Spinner, isEditable, setScreenKeyboardLabels, sharedScreenKeyboard } from '@lablo/ui';
+import { Spinner, setScreenKeyboardLabels, sharedScreenKeyboard } from '@lablo/ui';
 import { backupRequest, consentOf } from './backup/backup-request';
 import { createBackupSchedule } from './backup/backup-schedule';
 import { createBackupStart } from './backup/backup-start';
@@ -23,7 +23,7 @@ import { createStorageState } from './data/storage-state';
 import type { CityPickerHost } from './lazy/cities-file';
 import { createCityPickerHost, loadCities } from './lazy/cities-file';
 import { createLicenceFileHost } from './lazy/licence-file';
-import { createRemoteFileHost } from './lazy/remote-file';
+import { createRemoteFileHost, remoteKeys } from './lazy/remote-file';
 import { createLazyFile } from './lazy/lazy-file';
 import type { LoadedSettings } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
@@ -810,13 +810,14 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     api: configRequest.base,
     lang: () => document.documentElement.lang,
     // A phone's keys (step 78b1) go where the remote's would: none under the gate, an alert's own, none while the TV's keyboard or a field types.
-    keys: {
-      gated: () => gate.view.peek() !== null,
-      alert: () => (alerts.shown.peek() === null ? null : alerts.binding.nav),
-      typing: () => sharedScreenKeyboard().isOpen || isEditable(document.activeElement),
+    keys: remoteKeys({
+      gate: gate.view,
+      alerts,
+      keyboard: sharedScreenKeyboard,
+      focused: () => document.activeElement,
       activity: () => alertKey(),
       lifecycle: (listener) => platform.onLifecycle(listener),
-    },
+    }),
   });
   openRemote = () => remotePage.open();
   // The settings' screens are in settings.js (step 35e): what they need from here is kept, and they are made when the file is in.

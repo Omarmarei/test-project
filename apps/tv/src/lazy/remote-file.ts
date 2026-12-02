@@ -1,3 +1,7 @@
+import type { ReadonlySignal } from '@preact/signals';
+import type { LifecycleEvent } from '@lablo/platform-api';
+import { isEditable } from '@lablo/ui';
+import type { AlertHost } from '../alerts/alert-host';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
 import type { RemoteFile, RemoteFileOptions } from '../remote/remote';
 import type { LazyFile } from './lazy-file';
@@ -13,6 +17,34 @@ import { createLazyFile } from './lazy-file';
  * spinner, then "Try again") and makes the companion once; each opening after that opens its
  * screen at once.
  */
+
+/** What main has for a phone's keys (step 78b1, remote.js's `phone-keys.ts`). */
+export interface RemoteKeySources {
+  /** The gate's view (`null`: the app runs). */
+  readonly gate: ReadonlySignal<unknown>;
+  readonly alerts: Pick<AlertHost, 'shown' | 'binding'>;
+  /** The TV's own keyboard (ui's shared one). */
+  readonly keyboard: () => { readonly isOpen: boolean };
+  /** The element with the DOM focus (`document.activeElement`). */
+  readonly focused: () => EventTarget | null;
+  /** What a remote key tells the live screen and the player. */
+  readonly activity: () => void;
+  readonly lifecycle: (listener: (event: LifecycleEvent) => void) => () => void;
+}
+
+/**
+ * remote.js's view of main for a phone's keys: the gate on show, the alert host's navigator while an
+ * alert shows, the TV's keyboard open or a text field focused, the remote's activity, the lifecycle.
+ */
+export function remoteKeys(sources: RemoteKeySources): RemoteFileOptions['keys'] {
+  return {
+    gated: () => sources.gate.peek() !== null,
+    alert: () => (sources.alerts.shown.peek() === null ? null : sources.alerts.binding.nav),
+    typing: () => sources.keyboard().isOpen || isEditable(sources.focused()),
+    activity: () => sources.activity(),
+    lifecycle: (listener) => sources.lifecycle(listener),
+  };
+}
 
 /** The loading screen's id while remote.js loads (licence.js's is `licence-loading`). */
 export const REMOTE_LOADING = 'remote-loading';
