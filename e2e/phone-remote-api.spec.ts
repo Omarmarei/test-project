@@ -5,12 +5,14 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { AR as PHONE_AR, EN as PHONE_EN, t as phoneSay } from '../apps/web/src/phone/catalog';
+import { stripIsolates } from '../packages/core/src/bidi';
 import { expectAnswer, expectShown, notice, pushAlert } from './alerts';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { REMOTE_RELAY_ORIGIN, REMOTE_RELAY_TTL_MS } from './remote-relay';
+import { rows as liveRows } from './live-rows';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import type { Misfit } from './text-fit';
 import { misfits } from './text-fit';
@@ -61,13 +63,20 @@ import { misfits } from './text-fit';
  * `playPicked`). A second channel's tap, from the lineup or the search, plays over the player (it
  * found the player's `show` doing nothing while open: main's `playPicked` closes it first).
  *
+ * Step 78f2a, the phone's edits: with the TV on Settings, the phone hides "Kids Test | أطفال" and
+ * moves "Radio Test" up a place, then renames "Lablo Test 2 Clock" and gives it the number 77 (in
+ * Arabic digits in Arabic); each view the TV reads again shows the change, and the TV's focus stays
+ * on Settings. The pad's Back to the live screen: the rail without the hidden group, "Radio Test"
+ * before "Sports Test", and the list's row with the new name and number. The first test of the
+ * companion's edits (`createPhoneEdits`, step 78f1) against the TV's own data, end to end.
+ *
  * The TV's room opens go out with a TEST-NET `cf-connecting-ip` of their own, so the relay's 10
  * opens a minute for 127.0.0.1 stay with e2e/remote-page-api.spec.ts: the QR tests' from 192.0.2.x,
  * the typed tests' from 203.0.113.x, the latency test's from a /64 of 2001:db8:78b2::/48, the
- * keyboard's from a /64 of 2001:db8:78c0::/48, the search's from a /64 of 2001:db8:78d::/48
- * and the lineup's from one of 2001:db8:78e::/48 (above e2e/remote-page-api.spec.ts's). Each test
- * opens 1 to 4 rooms; every room on show registers a typed code with the web server through the
- * test front.
+ * keyboard's from a /64 of 2001:db8:78c0::/48, the search's from a /64 of 2001:db8:78d::/48,
+ * the lineup's from one of 2001:db8:78e::/48 and the edits' from one of 2001:db8:78f::/48 (above
+ * e2e/remote-page-api.spec.ts's). Each test opens 1 to 4 rooms; every room on show registers a
+ * typed code with the web server through the test front.
  */
 
 /** The relay's room opens, as the TV's companion worker asks them. */
@@ -559,6 +568,117 @@ for (const { locale, tag } of [
           await tab('pad');
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
+        });
+        expect(phoneErrors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const { locale, tag } of [
+  { locale: 'en-US', tag: 'en' },
+  { locale: 'ar-SA', tag: 'ar' },
+] as const) {
+  test(`the phone's edits (step 78f2a): a group hidden and another moved up, a channel renamed and numbered; the TV's rail and list show them (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(150_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const rooms = await routeRooms(page, `2001:db8:78f:${(0x200 + SEED).toString(16)}::1`);
+    const screen = page.getByTestId('remote');
+    const renamed = tag === 'ar' ? 'لابلو الهاتف' : 'Lablo Phone Two';
+    await withFront(async (front) => {
+      const query = `locale=${locale}&api=${encodeURIComponent(front.origin)}`;
+      await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
+      await openSettings(remote, tag === 'ar' ? 'LEFT' : 'RIGHT');
+      await toSettingsRow(remote, 'remote');
+      await remote.press('OK');
+      await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+      const link = (await screen.getAttribute('data-link'))!;
+      expect(rooms.opened()).toBe(1);
+      await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+
+      const context = await browser.newContext({ ...devices['Pixel 7'], locale });
+      try {
+        const phone = await context.newPage();
+        const phoneErrors = trackErrors(phone);
+        await phone.goto(link);
+        await expect(phone.getByTestId('remote')).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
+        const tap = (key: string): Promise<void> => phone.getByTestId('pad').locator(`[data-key="${key}"]`).click();
+        const tab = (id: 'pad' | 'lineup'): Promise<void> => phone.getByTestId(`tab-${id}`).click();
+        const rows = phone.getByTestId('lineup-row');
+        const view = phone.getByTestId('lineup');
+        /** Row `i`'s Edit, then its action `act`. */
+        const act = async (i: number, act: string): Promise<void> => {
+          await phone.getByTestId('lineup-edit').nth(i).click();
+          await phone.getByTestId('lineup-acts').locator(`[data-act="${act}"]`).click();
+        };
+        /** Row `i`'s form for `act`, filled with `text` and saved. */
+        const save = async (i: number, act: 'rename' | 'number', text: string): Promise<void> => {
+          await phone.getByTestId('lineup-edit').nth(i).click();
+          await phone.getByTestId('lineup-acts').locator(`[data-act="${act}"]`).click();
+          await phone.getByTestId('lineup-input').fill(text);
+          await phone.getByTestId('lineup-save').click();
+        };
+        const listed = (): Promise<string[][]> =>
+          rows.evaluateAll((buttons) =>
+            buttons.map((button) => [
+              button.querySelector('[data-testid="lineup-num"]')?.textContent ?? '',
+              button.querySelector('.phone__hit-name')!.textContent ?? '',
+              button.querySelector('.phone__hit-meta')?.textContent ?? '',
+            ]),
+          );
+        const count = (n: number): string => phoneSay(tag, 'remote.lineupCount', { n });
+        const hidden = phoneSay(tag, 'remote.mark.hidden');
+        const edited = phoneSay(tag, 'remote.mark.edited');
+
+        await test.step('from the phone, "Kids Test | أطفال" hidden and "Radio Test" moved up, the TV still on Settings', async () => {
+          await tap('BACK');
+          await remote.expectFocus(settingsRow('remote'));
+          await tab('lineup');
+          await phone.locator('[data-testid="lineup-shelf"][data-scope="sources"]').getByTestId('lineup-row').click();
+          await expect(view).toHaveAttribute('data-view', 'groups');
+          await expect(rows).toHaveCount(LINEUP_GROUPS.length);
+          await act(2, 'hide');
+          await expect(phone.getByTestId('lineup-acts')).toHaveCount(0);
+          await expect.poll(listed).toEqual(LINEUP_GROUPS.map(([name, n], i) => ['', name, i === 2 ? `${count(n)} · ${hidden}` : count(n)]));
+          await act(4, 'up');
+          const moved = [LINEUP_GROUPS[0], LINEUP_GROUPS[1], LINEUP_GROUPS[2], LINEUP_GROUPS[4], LINEUP_GROUPS[3]];
+          await expect.poll(listed).toEqual(moved.map(([name, n], i) => ['', name, i === 2 ? `${count(n)} · ${hidden}` : count(n)]));
+          // The actions stay on the moved row, now the fourth.
+          await expect(phone.getByTestId('lineup-acts')).toHaveAttribute('id', 'lineup-edit-3');
+          await phone.getByTestId('lineup-cancel').click();
+          await remote.expectFocus(settingsRow('remote'));
+          await phone.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-edit-groups.png`, fullPage: true });
+        });
+
+        await test.step('"Lablo Test 2 Clock" renamed and numbered from the phone, as the TV gives it back', async () => {
+          await rows.filter({ hasText: 'Test News' }).click();
+          await expect(view).toHaveAttribute('data-view', 'group');
+          await expect(rows).toHaveCount(LINEUP_NEWS.length);
+          await save(1, 'rename', renamed);
+          await expect.poll(async () => (await listed())[1]).toEqual(['2', renamed, edited]);
+          await save(1, 'number', tag === 'ar' ? '٧٧' : '77');
+          await expect.poll(async () => (await listed())[1]).toEqual(['77', renamed, edited]);
+          expect((await listed()).filter((_, i) => i !== 1)).toEqual(LINEUP_NEWS.filter((_, i) => i !== 1).map(([num, name]) => [num, name, '']));
+          await expect(phone.getByTestId('lineup-edit-note')).toHaveCount(0);
+          await remote.expectFocus(settingsRow('remote'));
+          await phone.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-edit-channel.png`, fullPage: true });
+        });
+
+        await test.step("the pad's Back to the live screen: the rail without the hidden group, in its new order; the list with the channel's new name and number", async () => {
+          await tab('pad');
+          await tap('BACK');
+          // (Back to the header's "Settings", where Settings was opened from.)
+          await remote.expectFocus('live/header/5');
+          await settled(page.getByTestId('live'));
+          const names: readonly string[] = LINEUP_GROUPS.map(([name]) => name);
+          const chips = async (): Promise<string[]> => (await page.locator('[data-testid^=chip-] .z-chip__label').allTextContents()).map((n) => stripIsolates(n)).filter((n) => names.includes(n));
+          await expect.poll(chips).toEqual(['Test News', 'اختبار - أخبار', 'Radio Test', 'Sports Test']);
+          await expect.poll(async () => (await liveRows(page)).filter((row) => stripIsolates(row.name) === renamed).map((row) => row.number)).toEqual(['77']);
+          await page.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-edit-tv.png`, animations: 'disabled' });
         });
         expect(phoneErrors).toEqual([]);
       } finally {

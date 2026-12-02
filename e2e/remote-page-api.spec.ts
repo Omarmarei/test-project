@@ -4,7 +4,7 @@ import type { ByteTransport, RelayAnswer, RelayEvents, RelayRequest, RelaySocket
 import { RELAY_RETRY_MS, RelayService, fetchTransport } from '@lablo/data';
 import { newBoxKeyPair, randomBytes, toBase64Url } from '@lablo/crypto';
 import { RELAY_PING, remoteCodeResponseSchema } from '@lablo/protocol/relay';
-import type { RelayAckReason, RelayRow } from '@lablo/protocol/relay-frames';
+import type { RelayAckReason, RelayEdit, RelayRow } from '@lablo/protocol/relay-frames';
 import { relayCsp } from '../apps/web/next.config';
 import type { MessageKey } from '../apps/web/src/phone/catalog';
 import { AR, EN, t as translate } from '../apps/web/src/phone/catalog';
@@ -61,6 +61,8 @@ const BOX_ADDRESS = `2001:db8:78c:${SEED}::1`;
 const SEARCH_ADDRESS = `2001:db8:78d:${SEED}::1`;
 /** The lineup's tests' room opens (step 78e2): a /64 of their own per run. */
 const LINEUP_ADDRESS = `2001:db8:78e:${SEED}::1`;
+/** The edits' tests' room opens (step 78f2a): a /64 of their own per run. */
+const EDIT_ADDRESS = `2001:db8:78f:${SEED}::1`;
 
 /** The policy the build gives `/r` (a build without `LABLO_RELAY_ORIGIN`: the dev relay's). */
 const BUILT_RELAY_CSP = relayCsp(`ws${REMOTE_RELAY_ORIGIN.slice(4)}`);
@@ -87,6 +89,9 @@ class Tv {
   /** The lineup's reads the TV heard (step 78e2), answered by `lining` when set. */
   readonly lineups: Array<Extract<RelayRequest, { k: 'lineup' }>> = [];
   lining: ((body: Extract<RelayRequest, { k: 'lineup' }>) => RelayAnswer) | null = null;
+  /** The lineup's edits the TV heard (step 78f2a), answered by `editing` when set (null: made). */
+  readonly edits: Array<Extract<RelayRequest, { k: 'edit' }>> = [];
+  editing: ((edit: RelayEdit) => RelayAckReason | null) | null = null;
   searching: ((body: Extract<RelayRequest, { k: 'search' }>) => RelayAnswer) | null = null;
   playing: ((key: string) => RelayAckReason | null) | null = null;
   refusing = false;
@@ -136,6 +141,10 @@ class Tv {
         } else if (body?.k === 'lineup') {
           this.lineups.push(body);
           if (this.lining !== null) this.service.answer(this.lining(body));
+        } else if (body?.k === 'edit') {
+          this.edits.push(body);
+          const why = this.editing === null ? undefined : this.editing(body.edit);
+          if (why !== undefined) this.service.answer(why === null ? { k: 'ack', re: body.n } : { k: 'ack', re: body.n, why });
         } else if (body?.k === 'play') {
           this.plays.push(body.key);
           const why = this.playing === null ? undefined : this.playing(body.key);
@@ -594,7 +603,9 @@ function lineupOf(lang: 'en' | 'ar') {
       of.t === 'lists' ? [lists, 3] : of.t === 'sources' ? [sources, 2] : of.t === 'groups' ? [of.src === 'src1' ? groups : [], of.src === 'src1' ? 4 : 0] : of.t === 'group' ? [channels, 160] : of.id === 'l1' ? [favourites, 2] : [[], 0];
     return { k: 'lineup', re: body.n, total, from: body.from, rows: rows.slice(body.from, body.from + 100) };
   };
-  return { lists, sources, groups, channels, answer };
+  /** The channels as the provider has them, for an edit undone (step 78f2a). */
+  const originals = channels.map((row) => ({ ...row }) as ItemRow);
+  return { lists, sources, groups, channels, originals, answer };
 }
 
 const lineupRows = (page: Page) => page.getByTestId('lineup-row');
@@ -637,8 +648,8 @@ async function rowFits(row: ReturnType<Page['locator']>, lang: 'en' | 'ar'): Pro
 }
 
 /** A taken phone in `lang` whose TV answers the made-up lineup (step 78e2); a room's 30 s fit one of these flows. */
-async function lineupStart(page: Page, lang: 'en' | 'ar') {
-  const tv = await Tv.open(lang, LINEUP_ADDRESS);
+async function lineupStart(page: Page, lang: 'en' | 'ar', address = LINEUP_ADDRESS) {
+  const tv = await Tv.open(lang, address);
   const lineup = lineupOf(lang);
   tv.lining = lineup.answer;
   tv.playing = () => null;
@@ -857,6 +868,311 @@ test('the lineup: its view kept across tabs, Back, Try again, the TV away (step 
 
 test('the lineup: a list’s channels and an empty list (step 78e2)', async ({ page }) => {
   await lineupLists(page, 'en');
+});
+
+type Lineup = ReturnType<typeof lineupOf>;
+type GroupRow = Extract<RelayRow, { t: 'group' }>;
+
+/** The TV makes `edit` on its made-up lineup (step 78f2a), as data would: null once made, `missing` when it names nothing there. */
+function applyEdit(lineup: Lineup, edit: RelayEdit): RelayAckReason | null {
+  if (edit.kind === 'group') {
+    const change = edit.change;
+    const at = lineup.groups.findIndex((row) => row.t === 'group' && row.src === change.group.src && row.name === change.group.name);
+    if (at === -1) return 'missing';
+    const row = lineup.groups[at] as GroupRow;
+    if (change.op === 'hide') row.hidden = true;
+    else if (change.op === 'show') delete row.hidden;
+    else {
+      lineup.groups.splice(at, 1);
+      lineup.groups.splice(change.to, 0, row);
+    }
+    return null;
+  }
+  if (edit.kind !== 'channel') return 'refused';
+  const change = edit.change;
+  const at = lineup.channels.findIndex((row) => row.t === 'item' && row.key === change.key);
+  if (at === -1) return 'missing';
+  const row = lineup.channels[at] as ItemRow;
+  const own = lineup.originals[at]!;
+  if (change.op === 'hide') row.hidden = true;
+  else if (change.op === 'show') delete row.hidden;
+  else if (change.op === 'reset') {
+    Object.assign(row, { name: own.name, num: own.num });
+    delete row.hidden;
+    delete row.edited;
+  } else {
+    if (change.op === 'rename') row.name = change.name ?? own.name;
+    else row.num = change.number ?? own.num;
+    if (row.name !== own.name || row.num !== own.num) row.edited = true;
+    else delete row.edited;
+  }
+  return null;
+}
+
+const editButtons = (page: Page) => page.getByTestId('lineup-edit');
+const actions = (page: Page) => page.getByTestId('lineup-acts');
+const actButton = (page: Page, act: string) => actions(page).locator(`[data-act="${act}"]`);
+const editNote = (page: Page) => page.getByTestId('lineup-edit-note');
+
+/**
+ * Row `i`'s Edit and its actions (step 78f2a), at the page's width now: the Edit a 48 px square at
+ * the row's end (the left in Arabic), both inside the panel; the actions (or the form) under the
+ * row, inside the panel, each action the box's whole width.
+ */
+async function editFits(page: Page, i: number, lang: 'en' | 'ar'): Promise<void> {
+  const [panel, row, edit, box] = await Promise.all([page.getByTestId('panel-lineup'), lineupRows(page).nth(i), editButtons(page).nth(i), actions(page)].map((l) => l.boundingBox()));
+  for (const part of [row!, edit!, box!]) {
+    expect(part.x).toBeGreaterThanOrEqual(panel!.x - 0.5);
+    expect(part.x + part.width).toBeLessThanOrEqual(panel!.x + panel!.width + 0.5);
+  }
+  expect(edit!.width).toBeGreaterThanOrEqual(47.5);
+  expect(edit!.height).toBeGreaterThanOrEqual(47.5);
+  expect(Math.abs(edit!.y - row!.y)).toBeLessThanOrEqual(0.5);
+  if (lang === 'en') expect(row!.x + row!.width + 6).toBeLessThanOrEqual(edit!.x);
+  else expect(edit!.x + edit!.width + 6).toBeLessThanOrEqual(row!.x);
+  expect(box!.y).toBeGreaterThanOrEqual(Math.max(row!.y + row!.height, edit!.y + edit!.height));
+  const acts = await actions(page).locator('.phone__act').evaluateAll((buttons) => buttons.map((b) => b.getBoundingClientRect().width));
+  const form = await actions(page).getByTestId('lineup-form').count();
+  if (form === 0) for (const width of acts) expect(Math.abs(width - acts[0]!)).toBeLessThanOrEqual(0.5);
+  else {
+    // Save and Cancel side by side, inside the form.
+    const [save, cancel] = await Promise.all([page.getByTestId('lineup-save'), page.getByTestId('lineup-form-cancel')].map((l) => l.boundingBox()));
+    expect(Math.abs(save!.y - cancel!.y)).toBeLessThanOrEqual(0.5);
+    for (const part of [save!, cancel!]) {
+      expect(part.x).toBeGreaterThanOrEqual(box!.x - 0.5);
+      expect(part.x + part.width).toBeLessThanOrEqual(box!.x + box!.width + 0.5);
+    }
+  }
+}
+
+/** `editFits` at both widths, then text-fit with shots; then again with the actions' and the form's labels letter-spaced (a wider font's path). */
+async function editsFit(page: Page, i: number, lang: 'en' | 'ar', name: string): Promise<void> {
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: page.viewportSize()!.height });
+    await editFits(page, i, lang);
+  }
+  await page.setViewportSize({ width: WIDTHS[0], height: page.viewportSize()!.height });
+  await fits(page, name);
+  const wide = await page.addStyleTag({ content: '.phone__act, .phone__pair .phone__button, .phone__acts .phone__label, .phone__acts .phone__hint { letter-spacing: 0.125em; }' });
+  await page.setViewportSize({ width: 320, height: page.viewportSize()!.height });
+  await editFits(page, i, lang);
+  await page.setViewportSize({ width: WIDTHS[0], height: page.viewportSize()!.height });
+  await fits(page, `${name}-wide`);
+  await wide.evaluate((style) => (style as HTMLStyleElement).remove());
+}
+
+/** A source's groups edited from the phone (step 78f2a), in `lang`: each Edit, a group shown, moved down and up again, the last row's actions, a refusal, Cancel. */
+async function editGroups(page: Page, lang: 'en' | 'ar'): Promise<void> {
+  const { tv, lineup, net, words } = await lineupStart(page, lang, EDIT_ADDRESS);
+  tv.editing = (edit) => applyEdit(lineup, edit);
+  const news = lang === 'en' ? 'News' : 'أخبار';
+  await tab(page, 'lineup').click();
+  await shelfOf(page, 'sources').getByTestId('lineup-row').nth(0).click();
+  await expect(lineupRows(page)).toHaveCount(4);
+  await expect(editButtons(page)).toHaveCount(4);
+  await expect(editButtons(page).nth(0)).toHaveAttribute('aria-label', translate(lang, 'remote.edit', { name: news }));
+  await expect(editButtons(page).nth(0)).toHaveAttribute('aria-expanded', 'false');
+  await expect(actions(page)).toHaveCount(0);
+
+  // A hidden group's actions: Show, up, down, then Cancel.
+  await editButtons(page).nth(1).click();
+  await expect(editButtons(page).nth(1)).toHaveAttribute('aria-expanded', 'true');
+  await expect(editButtons(page).nth(1)).toHaveAttribute('aria-controls', 'lineup-edit-1');
+  await expect(actions(page)).toHaveAttribute('id', 'lineup-edit-1');
+  await expect(actions(page).getByTestId('lineup-act')).toHaveText([words['remote.groupShow'] as string, words['remote.moveUp'] as string, words['remote.moveDown'] as string]);
+  await expect(page.getByTestId('lineup-cancel')).toHaveText(words['remote.editCancel'] as string);
+  await editsFit(page, 1, lang, `remote-edit-group-${lang}`);
+
+  // Shown: the TV hears it, the view is read again, the mark goes and the actions close.
+  let since = tv.lineups.length;
+  await actButton(page, 'show').click();
+  await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'group', change: { op: 'show', group: { src: 'src1', name: 'Kids | أطفال' } } });
+  await expect(actions(page)).toHaveCount(0);
+  await expect(lineupRows(page).nth(1).locator('.phone__hit-meta')).toHaveText(translate(lang, 'remote.lineupCount', { n: 12 }));
+  expect(readsOf(tv, since)).toEqual([[{ t: 'groups', src: 'src1' }, 0]]);
+
+  // The first row has no "Move up"; moved down, its actions stay on it where it lands, the focus on "Move down".
+  await editButtons(page).nth(0).click();
+  await expect(actions(page).getByTestId('lineup-act')).toHaveText([words['remote.groupHide'] as string, words['remote.moveDown'] as string]);
+  since = tv.lineups.length;
+  await actButton(page, 'down').click();
+  await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'group', change: { op: 'move', group: { src: 'src1', name: news }, to: 1 } });
+  await expect(lineupRows(page).nth(1).locator('.phone__hit-name')).toHaveText(news);
+  await expect(actions(page)).toHaveAttribute('id', 'lineup-edit-1');
+  await expect(editButtons(page).nth(1)).toHaveAttribute('aria-expanded', 'true');
+  await expect(actButton(page, 'down')).toBeFocused();
+  expect(readsOf(tv, since)).toEqual([[{ t: 'groups', src: 'src1' }, 0]]);
+  // Up again to the top: no "Move up" there, so the focus takes the first action.
+  await actButton(page, 'up').click();
+  await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'group', change: { op: 'move', group: { src: 'src1', name: news }, to: 0 } });
+  await expect(actions(page)).toHaveAttribute('id', 'lineup-edit-0');
+  await expect(lineupRows(page).nth(0).locator('.phone__hit-name')).toHaveText(news);
+  await expect(actButton(page, 'hide')).toBeFocused();
+
+  // The last row has no "Move down"; another row's Edit moves the actions there.
+  await editButtons(page).nth(3).click();
+  await expect(editButtons(page).nth(0)).toHaveAttribute('aria-expanded', 'false');
+  await expect(actions(page).getByTestId('lineup-act')).toHaveText([words['remote.groupShow'] as string, words['remote.moveUp'] as string]);
+
+  // Refused: the note under the actions, which stay; Cancel closes them, and so does Edit again.
+  tv.editing = () => 'refused';
+  const edits = tv.edits.length;
+  await actButton(page, 'show').click();
+  await expect(editNote(page)).toHaveText(words['remote.editRefused'] as string);
+  await expect(editNote(page)).toHaveAttribute('data-note', 'refused');
+  expect(tv.edits.length).toBe(edits + 1);
+  await expect(actions(page).getByTestId('lineup-act')).toHaveCount(2);
+  await fits(page, `remote-edit-refused-${lang}`);
+  await page.getByTestId('lineup-cancel').click();
+  await expect(actions(page)).toHaveCount(0);
+  await editButtons(page).nth(2).click();
+  await editButtons(page).nth(2).click();
+  await expect(actions(page)).toHaveCount(0);
+  await net.check(tv.room, await seatOf(page, tv.room));
+  tv.close();
+}
+
+/** A group's channels edited from the phone (step 78f2a), in `lang`: each row's actions, a rename, a number (a wrong one first), the same number, an undo, a hide. */
+async function editChannels(page: Page, lang: 'en' | 'ar'): Promise<void> {
+  const { tv, lineup, net, say, words } = await lineupStart(page, lang, EDIT_ADDRESS);
+  tv.editing = (edit) => applyEdit(lineup, edit);
+  const newsScope = { t: 'group', src: 'src1', name: lang === 'en' ? 'News' : 'أخبار' };
+  await tab(page, 'lineup').click();
+  await shelfOf(page, 'sources').getByTestId('lineup-row').nth(0).click();
+  await lineupRows(page).nth(0).click();
+  await expect(lineupRows(page)).toHaveCount(100);
+  await expect(editButtons(page)).toHaveCount(100);
+  const acts = actions(page).getByTestId('lineup-act');
+  const channel = [words['remote.channelRename'], words['remote.channelNumber']] as string[];
+  // A locked channel (hidden, edited): no undo, its PIN on the TV; a hidden one: Show and undo.
+  await editButtons(page).nth(1).click();
+  await expect(acts).toHaveText([...channel, words['remote.channelShow'] as string]);
+  await editButtons(page).nth(4).click();
+  await expect(acts).toHaveText([...channel, words['remote.channelShow'] as string, words['remote.channelReset'] as string]);
+  await editButtons(page).nth(0).click();
+  await expect(acts).toHaveText([...channel, words['remote.channelHide'] as string]);
+  await editsFit(page, 0, lang, `remote-edit-channel-${lang}`);
+
+  // Rename: the form starts with the name on show and takes the focus; the new name goes; the view read again shows it, marked edited.
+  await actButton(page, 'rename').click();
+  const input = page.getByTestId('lineup-input');
+  await expect(input).toHaveValue(lang === 'en' ? 'Lablo News 0' : 'لابلو أخبار 0');
+  await expect(input).toBeFocused();
+  await expect(actions(page).locator('label')).toHaveText(words['remote.channelName'] as string);
+  await expect(actions(page).locator('.phone__hint')).toHaveText(words['remote.channelNameHint'] as string);
+  await editsFit(page, 0, lang, `remote-edit-rename-${lang}`);
+  const name = lang === 'en' ? 'Lablo Zero' : 'لابلو صفر';
+  await input.fill(` ${name} `);
+  let since = tv.lineups.length;
+  await page.getByTestId('lineup-save').click();
+  await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'channel', change: { op: 'rename', key: 'x:src1:live:0', name } });
+  await expect(actions(page)).toHaveCount(0);
+  await expect(lineupRows(page).nth(0).locator('.phone__hit-name')).toHaveText(name);
+  await expect(lineupRows(page).nth(0).locator('.phone__hit-meta')).toHaveText(say('remote.mark.edited'));
+  expect(readsOf(tv, since)).toEqual([[newsScope, 0]]);
+
+  // Channel number: it starts with the number on show; a wrong one says so and sends nothing; then a number (Arabic digits in Arabic).
+  await editButtons(page).nth(0).click();
+  await actButton(page, 'number').click();
+  await expect(input).toHaveValue('1001');
+  await expect(input).toHaveAttribute('inputmode', 'numeric');
+  await expect(input).toHaveAttribute('dir', 'ltr');
+  const edits = tv.edits.length;
+  await input.fill('0');
+  await page.getByTestId('lineup-save').click();
+  await expect(page.getByTestId('lineup-form-error')).toHaveText(translate(lang, 'remote.channelNumberError', { min: 1, max: 9999 }));
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(tv.edits.length).toBe(edits);
+  await editsFit(page, 0, lang, `remote-edit-number-${lang}`);
+  await input.fill(lang === 'en' ? '7' : '٧');
+  await expect(page.getByTestId('lineup-form-error')).toHaveCount(0);
+  await page.getByTestId('lineup-save').click();
+  await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'channel', change: { op: 'number', key: 'x:src1:live:0', number: 7 } });
+  await expect(lineupRows(page).nth(0).getByTestId('lineup-num')).toHaveText('7');
+  // The number on show: nothing goes, and the actions close.
+  await editButtons(page).nth(0).click();
+  await actButton(page, 'number').click();
+  await page.getByTestId('lineup-save').click();
+  await expect(actions(page)).toHaveCount(0);
+  expect(tv.edits.length).toBe(edits + 1);
+
+  // Undo my changes, now the channel is edited: its own name and number again.
+  await editButtons(page).nth(0).click();
+  await actButton(page, 'reset').click();
+  await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'channel', change: { op: 'reset', key: 'x:src1:live:0' } });
+  await expect(lineupRows(page).nth(0).getByTestId('lineup-num')).toHaveText('1001');
+  await expect(lineupRows(page).nth(0).locator('.phone__hit-meta')).toHaveCount(0);
+  // Hidden.
+  await editButtons(page).nth(0).click();
+  since = tv.lineups.length;
+  await actButton(page, 'hide').click();
+  await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'channel', change: { op: 'hide', key: 'x:src1:live:0' } });
+  await expect(lineupRows(page).nth(0).locator('.phone__hit-meta')).toHaveText(say('remote.mark.hidden'));
+  expect(readsOf(tv, since)).toEqual([[newsScope, 0]]);
+  await net.check(tv.room, await seatOf(page, tv.room));
+  tv.close();
+}
+
+/** The edits' waits and notes (step 78f2a), in `lang`: an edit on its way, the TV's locked and missing answers, a view of two pages read again. */
+async function editNotes(page: Page, lang: 'en' | 'ar'): Promise<void> {
+  const { tv, lineup, net, say, words } = await lineupStart(page, lang, EDIT_ADDRESS);
+  const newsScope = { t: 'group', src: 'src1', name: lang === 'en' ? 'News' : 'أخبار' };
+  await tab(page, 'lineup').click();
+  await shelfOf(page, 'sources').getByTestId('lineup-row').nth(0).click();
+  await lineupRows(page).nth(0).click();
+  await expect(lineupRows(page)).toHaveCount(100);
+
+  // An edit on its way: every edit control waits, and a line says so, until the TV answers.
+  tv.editing = null;
+  await editButtons(page).nth(4).click();
+  await actButton(page, 'reset').click();
+  await expect(page.getByTestId('lineup-saving')).toHaveText(words['remote.editSaving'] as string);
+  await expect(actButton(page, 'show')).toBeDisabled();
+  await expect(page.getByTestId('lineup-cancel')).toBeDisabled();
+  await expect(editButtons(page).nth(0)).toBeDisabled();
+  await expect(page.getByTestId('lineup-more')).toBeDisabled();
+  await fits(page, `remote-edit-saving-${lang}`);
+  // Locked: the TV's PIN guards the channel; the actions stay with the note.
+  tv.service.answer({ k: 'ack', re: tv.edits.at(-1)!.n, why: 'locked' });
+  await expect(editNote(page)).toHaveText(words['remote.editLocked'] as string);
+  await expect(page.getByTestId('lineup-saving')).toHaveCount(0);
+  await expect(actButton(page, 'reset')).toBeEnabled();
+  await fits(page, `remote-edit-locked-${lang}`);
+  // Missing: the lineup's words.
+  tv.editing = () => 'missing';
+  await actButton(page, 'show').click();
+  await expect(editNote(page)).toHaveText(words['remote.lineupMissing'] as string);
+  await page.getByTestId('lineup-cancel').click();
+
+  // Two pages on show: an edit on the 121st row reads both again, and the rows stay where they were.
+  tv.editing = (edit) => applyEdit(lineup, edit);
+  await page.getByTestId('lineup-more').click();
+  await expect(lineupRows(page)).toHaveCount(150);
+  const since = tv.lineups.length;
+  await editButtons(page).nth(120).click();
+  await actButton(page, 'hide').click();
+  await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'channel', change: { op: 'hide', key: 'x:src1:live:120' } });
+  await expect(lineupRows(page).nth(120).locator('.phone__hit-meta')).toHaveText(`${say('remote.mark.hidden')} · ${say('remote.mark.edited')}`);
+  await expect.poll(() => readsOf(tv, since)).toEqual([
+    [newsScope, 0],
+    [newsScope, 100],
+  ]);
+  await expect(lineupRows(page)).toHaveCount(150);
+  await expect(page.getByTestId('lineup-more')).toBeEnabled();
+  await net.check(tv.room, await seatOf(page, tv.room));
+  tv.close();
+}
+
+test('the edits: a source’s groups shown and moved, a refusal (step 78f2a)', async ({ page }) => {
+  await editGroups(page, 'en');
+});
+
+test('the edits: a group’s channels renamed, numbered, undone and hidden (step 78f2a)', async ({ page }) => {
+  await editChannels(page, 'en');
+});
+
+test('the edits: an edit on its way, the TV’s notes, two pages read again (step 78f2a)', async ({ page }) => {
+  await editNotes(page, 'en');
 });
 
 test('the QR link: waiting for the TV, the six digits on both, connected, the TV away and back, and the TV’s bye', async ({ page }) => {
@@ -1089,6 +1405,18 @@ test.describe('in Arabic', () => {
 
   test('the lineup’s lists, in Arabic (step 78e2)', async ({ page }) => {
     await lineupLists(page, 'ar');
+  });
+
+  test('the edits of groups, in Arabic (step 78f2a)', async ({ page }) => {
+    await editGroups(page, 'ar');
+  });
+
+  test('the edits of channels, in Arabic (step 78f2a)', async ({ page }) => {
+    await editChannels(page, 'ar');
+  });
+
+  test('the edits’ waits and notes, in Arabic (step 78f2a)', async ({ page }) => {
+    await editNotes(page, 'ar');
   });
 
   test('the box, in Arabic (step 78c)', async ({ page }) => {
