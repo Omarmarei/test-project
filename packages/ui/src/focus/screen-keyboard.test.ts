@@ -187,6 +187,18 @@ describe('createScreenKeyboard (step 40e)', () => {
     expect(r.ends).toEqual([]);
   });
 
+  it('dismiss ends the session as Back does: unmounted, the page put back, the session told close (step 78c)', () => {
+    const r = lifting(900);
+    r.keyboard.dismiss();
+    expect(r.keyboard.isOpen).toBe(false);
+    expect(r.doc.body.children).toHaveLength(1);
+    expect(r.doc.listeners.get('keydown')).toHaveLength(0);
+    expect(r.part.style.transform).toBe('');
+    expect(r.ends).toEqual(['close']);
+    r.keyboard.dismiss();
+    expect(r.ends).toEqual(['close']);
+  });
+
   it('types the focused key on OK and tells the input each time', () => {
     const r = setup();
     expect(r.focused()).toBe('1');

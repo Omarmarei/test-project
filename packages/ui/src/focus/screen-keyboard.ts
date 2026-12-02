@@ -55,6 +55,8 @@ export interface ScreenKeyboard {
   open(session: KeyboardSession): void;
   /** Closes without telling the session (its owner ended the edit). */
   close(): void;
+  /** Ends as Back does: the session hears `close` (a phone's typing takes over, step 78c). Nothing when closed. */
+  dismiss(): void;
 }
 
 /** The words on the keys, from the catalogs (`setScreenKeyboardLabels`). */
@@ -463,6 +465,9 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
     },
     close(): void {
       if (session !== null) teardown();
+    },
+    dismiss(): void {
+      finish('close');
     },
   };
 }

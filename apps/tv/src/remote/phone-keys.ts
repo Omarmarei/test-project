@@ -9,8 +9,8 @@ import type { Navigator } from '@lablo/ui';
  *   30c2a), and a hidden app's screens shouldn't move unseen.
  * - **An alert shows:** its own navigator gets the key (OK answers it, Back its last button), as the
  *   alert host's capture listener takes every key of the remote while it shows (step 62a).
- * - **The TV's own keyboard is open, or a text field has the DOM focus:** not taken; step 78c sends
- *   the phone's text there instead.
+ * - **The TV's own keyboard is open, or a text field has the DOM focus:** not taken; the phone's
+ *   text goes there instead (step 78c, `phone-text.ts`).
  * - **Otherwise** the live screen's navigator, after the activity a remote key reports (LiveApp's
  *   `connectRemote`: the refresh pause, a preview's rest, "Still watching?"'s count).
  *
@@ -39,6 +39,8 @@ export interface PhoneKeysOptions {
 export interface PhoneKeys {
   /** A phone's key: true when a screen took it (the TV acks it), false when nothing may (`refused`). */
   press(intent: Intent): boolean;
+  /** Nothing is in a phone's way: no gate, no alert, the app not hidden (a phone's text, step 78c). */
+  free(): boolean;
 }
 
 export function createPhoneKeys(options: PhoneKeysOptions): PhoneKeys {
@@ -47,6 +49,9 @@ export function createPhoneKeys(options: PhoneKeysOptions): PhoneKeys {
     hidden = event === 'hidden';
   });
   return {
+    free(): boolean {
+      return !hidden && !options.gated() && options.alert() === null;
+    },
     press(intent: Intent): boolean {
       if (hidden || options.gated()) return false;
       const alert = options.alert();

@@ -374,7 +374,7 @@ export class RelayService {
   field(field: RelayField): boolean {
     const session = this.session;
     if (session === null || session.phase !== 'taken') return false;
-    this.seal(session, { k: 'field', input: field.input, value: field.value, max: field.max });
+    this.seal(session, { k: 'field', f: field.f, input: field.input, label: field.label, value: field.value, max: field.max });
     return true;
   }
 

@@ -255,11 +255,11 @@ describe('the data engine: relay (step 77c2a)', () => {
     expect(heard[2]).toEqual(['request', { session: 1, body: { k: 'key', n: 2, key: 'OK' } }]);
     expect(await session.answer({ k: 'ack', re: 2 })).toBe(true);
     expect(await session.answer({ k: 'ack', re: 2 })).toBe(false);
-    expect(await session.field({ input: 'text', value: 'abc', max: 40 })).toBe(true);
+    expect(await session.field({ f: 1, input: 'text', label: '', value: 'abc', max: 40 })).toBe(true);
     expect(await session.refuse(1)).toBe(false);
     expect(phone.bodies()).toEqual([
       { k: 'ack', re: 2 },
-      { k: 'field', input: 'text', value: 'abc', max: 40 },
+      { k: 'field', f: 1, input: 'text', label: '', value: 'abc', max: 40 },
     ]);
     const worker = t.workers[0]!;
     expect(worker.posted).toEqual(['open', 'take', 'answer', 'answer', 'field', 'refuse']);
@@ -365,7 +365,7 @@ describe('the data engine: relay (step 77c2a)', () => {
     const pending = session.open(BASE, 'en');
     workers[0]!.fire({ message: 'Uncaught Error: boom', lineno: 3, colno: 4 });
     await expect(pending).rejects.toThrow(/^Relay worker failed: Uncaught Error: boom$/);
-    await expect(session.field({ input: 'none', value: '', max: 0 })).rejects.toThrow(/^Relay worker failed/);
+    await expect(session.field({ f: 1, input: 'none', label: '', value: '', max: 0 })).rejects.toThrow(/^Relay worker failed/);
     expect(ends).toEqual([{ why: 'failed' }]);
     expect(missed).toEqual([]);
     expect(links).toEqual([]);

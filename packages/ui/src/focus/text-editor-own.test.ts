@@ -27,6 +27,9 @@ class FakeKeyboard implements ScreenKeyboard {
     this.session = null;
     session?.onEnd(how);
   }
+  dismiss(): void {
+    this.end('close');
+  }
 }
 
 class FakeInput implements EditableLike {

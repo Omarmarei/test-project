@@ -357,11 +357,11 @@ describe("the phone's client beside the TV's", () => {
   it('carries a key, a text and a search to the TV and their answers back', async () => {
     const t = await pair();
     expect(await t.settle(t.phone.request({ k: 'key', key: 'OK' }))).toEqual({ ok: true, answer: { k: 'ack', re: 2 } });
-    expect(await t.settle(t.phone.request({ k: 'text', text: 'قناة', done: true }))).toEqual({ ok: true, answer: { k: 'ack', re: 3 } });
+    expect(await t.settle(t.phone.request({ k: 'text', f: 1, text: 'قناة', done: true }))).toEqual({ ok: true, answer: { k: 'ack', re: 3 } });
     expect(await t.settle(t.phone.request({ k: 'search', query: 'news', from: 0 }))).toEqual({ ok: true, answer: { k: 'results', re: 4, total: 0, from: 0, rows: [] } });
     expect(t.tvNamed('request').map((r) => r.body)).toEqual([
       { k: 'key', n: 2, key: 'OK' },
-      { k: 'text', n: 3, text: 'قناة', done: true },
+      { k: 'text', n: 3, f: 1, text: 'قناة', done: true },
       { k: 'search', n: 4, query: 'news', from: 0 },
     ]);
   });
@@ -396,7 +396,7 @@ describe("the phone's client beside the TV's", () => {
 
   it("reads the TV's 150 field frames in order: the TV's pacing holds under the relay's bucket", async () => {
     const t = await pair();
-    for (let i = 0; i < 150; i++) expect(t.tv.field({ input: 'text', value: String(i), max: 10 })).toBe(true);
+    for (let i = 0; i < 150; i++) expect(t.tv.field({ f: 1, input: 'text', label: '', value: String(i), max: 10 })).toBe(true);
     t.clock.advance(10_000);
     expect(t.relay.ends).toEqual([]);
     expect(t.phoneNamed('field').map((f) => f.value)).toEqual(Array.from({ length: 150 }, (_, i) => String(i)));

@@ -361,7 +361,7 @@ export async function checkRelay(options: RelayCheckOptions): Promise<VectorResu
       const noticesBefore = joined.notices.length;
       const started = now();
       const calls: Promise<boolean>[] = [];
-      for (let i = 0; i < burst; i++) calls.push(tv.field({ input: 'text', value: String(i), max: 10 }));
+      for (let i = 0; i < burst; i++) calls.push(tv.field({ f: i + 1, input: 'text', label: '', value: String(i), max: 10 }));
       const sent = await Promise.all(calls);
       if (sent.some((ok) => !ok)) fail('a field call answered false');
       for (let i = 0; i < burst; i++) {
@@ -369,7 +369,7 @@ export async function checkRelay(options: RelayCheckOptions): Promise<VectorResu
         if (links.length !== linksBefore) fail(`the TV's socket dropped after ${i} of ${burst} frames: ${canonical(links.slice(linksBefore))}`);
         if (joined.notices.length !== noticesBefore) fail(`the relay told the phone the TV left after ${i} of ${burst} frames`);
         const frame = joined.take();
-        if (!same(frame.body, { k: 'field', input: 'text', value: String(i), max: 10 })) fail(`frame ${i} of the burst is ${canonical(frame.body)}`);
+        if (!same(frame.body, { k: 'field', f: i + 1, input: 'text', label: '', value: String(i), max: 10 })) fail(`frame ${i} of the burst is ${canonical(frame.body)}`);
       }
       return now() - started;
     });

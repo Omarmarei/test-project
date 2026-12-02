@@ -30,7 +30,7 @@ function setup(load?: (options: RemoteFileOptions) => Promise<RemoteFile>) {
     exit: () => undefined,
     exitDialog: () => undefined,
   });
-  const keys = { gated: () => false, alert: () => null, typing: () => false, activity: () => undefined, lifecycle: () => () => undefined };
+  const keys = { gated: () => false, alert: () => null, typing: () => false, keyboard: () => ({ isOpen: false, dismiss: () => undefined }), activity: () => undefined, lifecycle: () => () => undefined };
   const base = { nav, session: quiet, relay: 'http://relay.test', api: 'http://api.test', lang: () => 'en', keys };
   return { nav, base, host: createRemoteFileHost(load === undefined ? base : { ...base, load }) };
 }
@@ -42,7 +42,10 @@ describe('remoteKeys (step 78b1)', () => {
     const gate = signal<unknown>(null);
     const shown = signal<unknown>(null);
     const alertNav = { handle: () => 'screen' } as unknown as Navigator;
-    const keyboard = { isOpen: false };
+    const keyboard = { isOpen: false, dismissed: 0, dismiss: () => undefined as void };
+    keyboard.dismiss = () => {
+      keyboard.dismissed += 1;
+    };
     let focused: EventTarget | null = null;
     let activity = 0;
     const heard: Array<(event: LifecycleEvent) => void> = [];
@@ -86,6 +89,13 @@ describe('remoteKeys (step 78b1)', () => {
     expect(t.keys.typing()).toBe(true);
     t.focus({ tagName: 'BUTTON' } as unknown as EventTarget);
     expect(t.keys.typing()).toBe(false);
+  });
+
+  it("gives the TV's keyboard for a phone's text to close (step 78c)", () => {
+    const t = sources();
+    t.keys.keyboard().dismiss();
+    expect(t.keys.keyboard()).toBe(t.keyboard);
+    expect(t.keyboard.dismissed).toBe(1);
   });
 
   it("passes the remote's activity and the lifecycle on", () => {

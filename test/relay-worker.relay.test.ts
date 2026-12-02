@@ -151,8 +151,8 @@ describe('the bundled companion worker against the relay under wrangler dev', ()
     expect(named('request')).toEqual([{ session: 1, body: { k: 'key', n: key, key: 'OK' } }]);
     expect(await client.call('answer', { body: { k: 'ack', re: key } })).toBe(true);
     expect(await phone.next()).toEqual({ k: 'ack', re: key });
-    expect(await client.call('field', { input: 'url', value: 'http://', max: 2048 })).toBe(true);
-    expect(await phone.next()).toEqual({ k: 'field', input: 'url', value: 'http://', max: 2048 });
+    expect(await client.call('field', { f: 1, input: 'url', label: '', value: 'http://', max: 2048 })).toBe(true);
+    expect(await phone.next()).toEqual({ k: 'field', f: 1, input: 'url', label: '', value: 'http://', max: 2048 });
 
     // Close: the bye, then the tv seat's close reaches the relay, which tells the phone.
     await client.call('close');

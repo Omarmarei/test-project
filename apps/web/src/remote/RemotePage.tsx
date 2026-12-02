@@ -6,8 +6,8 @@
  * phone's seat key for it (`seats.ts`, in `localStorage`) over the page's one socket (`socket.ts`),
  * and `state.ts` turns what the client says into the view. With no link, the page asks for the
  * code the TV shows (step 78a2a, `code-entry.ts`) and opens its room as the QR's link would. Once
- * the TV takes the phone, the pad sends the remote's keys (step 78b1, `pad.ts`); the keyboard comes
- * in step 78c. Every text comes from `catalog.ts`.
+ * the TV takes the phone, the pad sends the remote's keys (step 78b1, `pad.ts`), and the box above it
+ * types into the TV's focused field (step 78c). Every text comes from `catalog.ts`.
  */
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useMemo, useReducer, useRef } from 'react';
@@ -25,7 +25,7 @@ import { startRemote } from './remote';
 import type { SeatStorage } from './seats';
 import { Seats } from './seats';
 import { browserSocket } from './socket';
-import type { RemoteLink, RemoteView } from './state';
+import type { RemoteField, RemoteLink, RemoteRefusal, RemoteView } from './state';
 import { END_ACTIONS, initialRemoteState, reduceRemote } from './state';
 import '../phone/phone.css';
 
@@ -121,6 +121,13 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
     else remote.current?.rejoin();
   };
   const press = (key: PadKey): void => remote.current?.key(key);
+  const typing: Typing = {
+    type: (text) => {
+      dispatch({ type: 'typeInput', text });
+      remote.current?.type(text);
+    },
+    submit: () => remote.current?.submit(),
+  };
 
   const entry: Entry = {
     input: (input) => dispatch({ type: 'codeInput', input }),
@@ -148,7 +155,7 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
           {t('lang.other')}
         </button>
       </header>
-      <main className="phone__main">{body(view, t, heading, act, entry, press, dirOf(lang))}</main>
+      <main className="phone__main">{body(view, t, heading, act, entry, press, typing, dirOf(lang))}</main>
     </div>
   );
 }
@@ -160,6 +167,71 @@ interface Entry {
   readonly input: (input: string) => void;
   readonly submit: () => void;
   readonly typeCode: () => void;
+}
+
+/** The box's text as typed, and Enter (step 78c). */
+interface Typing {
+  readonly type: (text: string) => void;
+  readonly submit: () => void;
+}
+
+const REFUSED_TEXT: Readonly<Record<RemoteRefusal, MessageKey>> = { key: 'remote.keyRefused', text: 'remote.typeRefused' };
+
+/** The box's input type: the TV field's kind (a phone shows its own keyboard for each). */
+const INPUT_TYPE: Readonly<Record<RemoteField['input'], string>> = { text: 'text', url: 'url', password: 'password', tel: 'tel' };
+
+/**
+ * The box (step 78c): always above the pad, so the pad never moves. With the TV's field, its label
+ * (in the TV's language), an input of its kind and "Done"; with none, or while the link isn't up,
+ * disabled. A name reads in its own direction; a link, a login, a password and digits left to right.
+ */
+function TypeBox({ t, field, typed, enabled, typing }: { readonly t: T; readonly field: RemoteField | null; readonly typed: string; readonly enabled: boolean; readonly typing: Typing }): ReactNode {
+  const on = enabled && field !== null;
+  const label = field === null || field.label === '' ? null : field.label;
+  // Under the row, not a placeholder (one is cut at a phone's width); its line kept when empty, so
+  // the pad stays under the thumb as the TV's focus moves.
+  const hint = field === null ? t('remote.typeNone') : field.input === 'password' ? t('remote.typePassword') : null;
+  return (
+    <form
+      className="phone__type"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (on) typing.submit();
+      }}
+      data-testid="type"
+    >
+      <label className="phone__label" htmlFor="type" dir={label === null ? undefined : 'auto'} data-testid="type-label">
+        {label ?? t('remote.type')}
+      </label>
+      <div className="phone__row">
+        <input
+          id="type"
+          className="phone__input"
+          type={field === null ? 'text' : INPUT_TYPE[field.input]}
+          dir={field === null || field.input === 'text' ? 'auto' : 'ltr'}
+          value={typed}
+          onChange={(event) => typing.type(event.target.value)}
+          disabled={!on}
+          aria-describedby={hint === null ? undefined : 'type-hint'}
+          maxLength={field === null ? undefined : field.max}
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="done"
+          data-testid="type-input"
+          data-input={field === null ? 'none' : field.input}
+        />
+        <button type="submit" className="phone__button phone__type-done" disabled={!on} data-testid="type-done">
+          {t('remote.typeDone')}
+        </button>
+      </div>
+      <p id="type-hint" className="phone__hint" data-testid="type-hint">
+        {hint}
+      </p>
+    </form>
+  );
 }
 
 function card(t: T, heading: RefObject<HTMLHeadingElement | null>, title: MessageKey, children: ReactNode): ReactNode {
@@ -284,7 +356,7 @@ function CodeEntry({ view, t, heading, entry }: { view: Extract<RemoteView, { ki
   );
 }
 
-function body(view: RemoteView, t: T, heading: RefObject<HTMLHeadingElement | null>, act: (why: PhoneEndReason) => void, entry: Entry, press: (key: PadKey) => void, dir: 'ltr' | 'rtl'): ReactNode {
+function body(view: RemoteView, t: T, heading: RefObject<HTMLHeadingElement | null>, act: (why: PhoneEndReason) => void, entry: Entry, press: (key: PadKey) => void, typing: Typing, dir: 'ltr' | 'rtl'): ReactNode {
   switch (view.kind) {
     case 'starting':
       return null;
@@ -345,11 +417,12 @@ function body(view: RemoteView, t: T, heading: RefObject<HTMLHeadingElement | nu
           <p role="status" aria-live="polite" className={view.link === 'up' ? 'phone__result' : 'phone__muted'} data-testid="status" data-link={view.link}>
             {t(LINK_TEXT[view.link])}
           </p>
-          {view.refused ? (
-            <p role="alert" className="phone__error" data-testid="key-note">
-              {t('remote.keyRefused')}
+          {view.refused === null ? null : (
+            <p role="alert" className="phone__error" data-testid="key-note" data-refused={view.refused}>
+              {t(REFUSED_TEXT[view.refused])}
             </p>
-          ) : null}
+          )}
+          <TypeBox t={t} field={view.field} typed={view.typed} enabled={view.link === 'up'} typing={typing} />
           <Pad t={t} enabled={view.link === 'up'} press={press} dir={dir} />
           <p className="phone__private">{t('remote.private')}</p>
         </>,

@@ -698,10 +698,10 @@ describe('requests', () => {
   it('hands each request to main once; answer sends one answer per request', async () => {
     const s = await taken();
     const key = s.phone.request(s.socket(), { k: 'key', key: 'OK' });
-    const text = s.phone.request(s.socket(), { k: 'text', text: 'نص', done: true });
+    const text = s.phone.request(s.socket(), { k: 'text', f: 1, text: 'نص', done: true });
     expect(s.named('request')).toEqual([
       { session: 1, body: { k: 'key', n: key, key: 'OK' } },
-      { session: 1, body: { k: 'text', n: text, text: 'نص', done: true } },
+      { session: 1, body: { k: 'text', n: text, f: 1, text: 'نص', done: true } },
     ]);
     expect(s.service.answer({ k: 'ack', re: text, why: 'locked' })).toBe(true);
     expect(s.service.answer({ k: 'ack', re: key })).toBe(true);
@@ -789,19 +789,19 @@ describe('requests', () => {
     s.phone.send(s.socket(), { k: 'bye' });
     expect(s.named('left')).toEqual([{ session: 1 }]);
     expect(s.service.answer({ k: 'ack', re: n })).toBe(false);
-    expect(s.service.field({ input: 'text', value: '', max: 10 })).toBe(false);
+    expect(s.service.field({ f: 1, input: 'text', label: '', value: '', max: 10 })).toBe(false);
   });
 
   it('sends the focused field only on a taken session', async () => {
     const s = await seated(true);
-    expect(s.service.field({ input: 'text', value: 'a', max: 10 })).toBe(false);
+    expect(s.service.field({ f: 1, input: 'text', label: '', value: 'a', max: 10 })).toBe(false);
     const phone = new Phone(s.keys.publicKey);
     phone.join(s.socket());
     phone.hello(s.socket());
-    expect(s.service.field({ input: 'text', value: 'a', max: 10 })).toBe(false);
+    expect(s.service.field({ f: 1, input: 'text', label: '', value: 'a', max: 10 })).toBe(false);
     s.service.take(1);
-    expect(s.service.field({ input: 'url', value: 'http://', max: 2048 })).toBe(true);
-    expect(phone.read(s.socket()).pop()).toEqual({ k: 'field', input: 'url', value: 'http://', max: 2048 });
+    expect(s.service.field({ f: 4, input: 'url', label: 'Server address', value: 'http://', max: 2048 })).toBe(true);
+    expect(phone.read(s.socket()).pop()).toEqual({ k: 'field', f: 4, input: 'url', label: 'Server address', value: 'http://', max: 2048 });
   });
 });
 
@@ -875,7 +875,7 @@ describe('pacing', () => {
     const s = await taken();
     // The accept and the hello's ack took two.
     expect(s.socket().sent).toHaveLength(2);
-    for (let i = 0; i < 100; i++) s.service.field({ input: 'text', value: String(i), max: 10 });
+    for (let i = 0; i < 100; i++) s.service.field({ f: 1, input: 'text', label: '', value: String(i), max: 10 });
     expect(s.socket().sent).toHaveLength(80);
     s.timers.advance(Math.ceil(1000 / 18) - 1);
     expect(s.socket().sent).toHaveLength(80);
@@ -893,7 +893,7 @@ describe('pacing', () => {
   it('refills an idle link only up to its burst', async () => {
     const s = await taken();
     s.timers.advance(60000);
-    for (let i = 0; i < 100; i++) s.service.field({ input: 'text', value: String(i), max: 10 });
+    for (let i = 0; i < 100; i++) s.service.field({ f: 1, input: 'text', label: '', value: String(i), max: 10 });
     expect(s.socket().sent).toHaveLength(2 + RELAY_PACE_FRAMES.capacity);
   });
 
@@ -920,7 +920,7 @@ describe('pacing', () => {
 
   it('starts a new socket with full buckets and drops what was waiting', async () => {
     const s = await taken();
-    for (let i = 0; i < 100; i++) s.service.field({ input: 'text', value: String(i), max: 10 });
+    for (let i = 0; i < 100; i++) s.service.field({ f: 1, input: 'text', label: '', value: String(i), max: 10 });
     const old = s.socket();
     old.drop(1006);
     s.timers.advance(RELAY_RETRY_MS[0]!);
@@ -928,7 +928,7 @@ describe('pacing', () => {
     expect(fresh).not.toBe(old);
     fresh.open();
     expect(fresh.sent).toEqual([]);
-    for (let i = 0; i < 80; i++) s.service.field({ input: 'text', value: String(i), max: 10 });
+    for (let i = 0; i < 80; i++) s.service.field({ f: 1, input: 'text', label: '', value: String(i), max: 10 });
     expect(fresh.sent).toHaveLength(80);
     expect(old.sent).toHaveLength(80);
   });
@@ -1021,14 +1021,14 @@ describe('reconnecting', () => {
     const n = s.phone.request(s.socket(), { k: 'key', key: 'OK' });
     s.socket().drop(1006);
     expect(s.service.answer({ k: 'ack', re: n })).toBe(true);
-    expect(s.service.field({ input: 'none', value: '', max: 0 })).toBe(true);
+    expect(s.service.field({ f: 1, input: 'none', label: '', value: '', max: 0 })).toBe(true);
     s.timers.advance(1000);
     // A new socket not open yet takes nothing either: nothing stale goes out with the next send.
-    expect(s.service.field({ input: 'none', value: 'stale', max: 0 })).toBe(true);
+    expect(s.service.field({ f: 1, input: 'none', label: '', value: 'stale', max: 0 })).toBe(true);
     s.socket().open();
     expect(s.socket().sent).toEqual([]);
-    s.service.field({ input: 'text', value: 'fresh', max: 10 });
-    expect(s.phone.read(s.socket())).toEqual([{ k: 'field', input: 'text', value: 'fresh', max: 10 }]);
+    s.service.field({ f: 1, input: 'text', label: '', value: 'fresh', max: 10 });
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'field', f: 1, input: 'text', label: '', value: 'fresh', max: 10 }]);
   });
 
   it.each([
@@ -1246,7 +1246,7 @@ describe('the heartbeat (step 78b2)', () => {
     const s = await taken();
     const ws = s.socket();
     const many = RELAY_PACE_FRAMES.capacity + RELAY_PACE_FRAMES.perSecond * (RELAY_PING_MS / 1000) + 100;
-    for (let i = 0; i < many; i++) s.service.field({ input: 'text', value: String(i), max: 10 });
+    for (let i = 0; i < many; i++) s.service.field({ f: 1, input: 'text', label: '', value: String(i), max: 10 });
     s.timers.advance(RELAY_PING_MS);
     expect(ws.texts).toEqual([RELAY_PING, RELAY_PING]);
     expect(s.phone.read(ws).length).toBeLessThan(many);
@@ -1355,7 +1355,7 @@ describe('relayHandlers over RPC', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(seen).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'ar', via: 'qr' }]);
     expect(await client.call('take', { session: 1 })).toBe(true);
-    expect(await client.call('field', { input: 'text', value: 'x', max: 5 })).toBe(true);
+    expect(await client.call('field', { f: 1, input: 'text', label: '', value: 'x', max: 5 })).toBe(true);
     expect(await client.call('answer', { body: { k: 'ack', re: 77 } })).toBe(false);
     expect(await client.call('refuse', { session: 1 })).toBe(false);
     await client.call('close');

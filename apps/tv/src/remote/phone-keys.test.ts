@@ -136,4 +136,21 @@ describe('createPhoneKeys', () => {
     expect(t.keys.press('OK')).toBe(true);
     expect(t.alertKeys).toEqual(['OK', 'OK']);
   });
+
+  it("is free for a phone's text (step 78c) unless hidden, gated or under an alert; the TV's typing doesn't matter", () => {
+    const t = setup();
+    expect(t.keys.free()).toBe(true);
+    t.setTyping(true);
+    expect(t.keys.free()).toBe(true);
+    t.setAlert(true);
+    expect(t.keys.free()).toBe(false);
+    t.setAlert(false);
+    t.setGated(true);
+    expect(t.keys.free()).toBe(false);
+    t.setGated(false);
+    t.life('hidden');
+    expect(t.keys.free()).toBe(false);
+    t.life('visible');
+    expect(t.keys.free()).toBe(true);
+  });
 });

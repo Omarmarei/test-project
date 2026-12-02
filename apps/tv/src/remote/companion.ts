@@ -8,6 +8,8 @@ import type { RelaySession, RelaySessionEnd } from '../data/engine';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
 import type { PhoneKeysOptions } from './phone-keys';
 import { createPhoneKeys } from './phone-keys';
+import type { FieldDocument, TvKeyboard } from './phone-text';
+import { createPhoneText } from './phone-text';
 
 /**
  * The phone remote's companion (RELAY step 78a1, ADR-017 "The TV's screen"): one per app, made when
@@ -30,9 +32,10 @@ import { createPhoneKeys } from './phone-keys';
  *   already paired (the typed phone's page reloaded) it asks again; with the screen closed the
  *   question waits for the next opening rather than covering what is on show.
  * - **Requests of a taken session** (step 78b1): a key goes where the TV's own remote key would
- *   (`phone-keys.ts`) and is acked, or `refused` when nothing may take it now. Every other request
- *   is `refused` until steps 78c–78f answer it, so the phone never waits for an answer that won't
- *   come.
+ *   (`phone-keys.ts`) and is acked, or `refused` when nothing may take it now. A text goes into the
+ *   field the TV's focus is on (step 78c, `phone-text.ts`), which the taken phone hears about from
+ *   its take on. Every other request is `refused` until steps 78d–78f answer it, so the phone never
+ *   waits for an answer that won't come.
  * - **`paired`** once a phone was taken in this room: here, away (its seat empty, its session
  *   kept for its return) or left (it said bye). The TV's own link down shows in both views.
  * - **Ending:** "Done" or Back on a room no phone took closes the room (a QR off the screen
@@ -117,8 +120,10 @@ export interface CompanionOptions {
   readonly api: string;
   /** The TV's language now, as `<html lang>` has it (the room's hello says its two letters to the phone). */
   readonly lang: () => string;
-  /** Where a phone's keys may go (step 78b1): main's gate, alerts, keyboard, activity and lifecycle. */
-  readonly keys: Omit<PhoneKeysOptions, 'nav'>;
+  /** Where a phone's keys may go (step 78b1): main's gate, alerts, keyboard, activity and lifecycle; the TV's keyboard for its text (step 78c). */
+  readonly keys: Omit<PhoneKeysOptions, 'nav'> & { readonly keyboard: () => TvKeyboard };
+  /** The page's document, where the TV's focused field is found (default `document`). */
+  readonly doc?: () => FieldDocument;
   /** The typed code's renewal (default `setTimeout`). */
   readonly timers?: SchedulerTimers;
 }
@@ -149,6 +154,14 @@ export function createCompanion(options: CompanionOptions): Companion {
   const address = remoteAddress(options.api);
   const view = signal<RemoteView>({ kind: 'opening' });
   const keys = createPhoneKeys({ ...options.keys, nav });
+  const text = createPhoneText({
+    nav,
+    free: () => keys.free(),
+    keyboard: options.keys.keyboard,
+    activity: options.keys.activity,
+    doc: options.doc ?? (() => document),
+    timers,
+  });
   let screen: Screen | null = null;
   let session: RelaySession | null = null;
   /** The session's listeners, taken off when it closes. */
@@ -166,6 +179,8 @@ export function createCompanion(options: CompanionOptions): Companion {
   /** Bumps on each typed code asked for and whenever the QR goes: an older answer is dropped. */
   let codeSeq = 0;
   let renewal: unknown = null;
+  /** A taken phone is in its seat (step 78c: it hears the field again when it comes back). */
+  let phoneHere = false;
 
   /** No more typed codes for the QR on show: its timer off, an answer on its way dropped. */
   const stopCodes = (): void => {
@@ -188,6 +203,8 @@ export function createCompanion(options: CompanionOptions): Companion {
   const stop = (): void => {
     seq += 1;
     stopCodes();
+    text.stop();
+    phoneHere = false;
     asking = null;
     for (const off of offs) off();
     offs = [];
@@ -243,6 +260,10 @@ export function createCompanion(options: CompanionOptions): Companion {
     up = connected;
     if (connected) peer = inRoom;
     const shown = view.peek();
+    // A taken phone back in its seat hears the field again: the relay dropped what went while it was away.
+    const here = connected && inRoom && shown.kind === 'paired' && shown.phone !== 'left';
+    if (here && !phoneHere) text.again();
+    phoneHere = here;
     if (shown.kind === 'code') show({ kind: 'code', link: shown.link, qr: shown.qr, up: connected, phone: connected ? inRoom : shown.phone, typed: shown.typed });
     else if (shown.kind === 'paired') {
       // While the TV's own link is down nobody knows where the phone is: it stays as it was.
@@ -261,6 +282,8 @@ export function createCompanion(options: CompanionOptions): Companion {
         if (!current()) return;
         if (via === 'code') {
           // Our server gave this phone T2: its user says whether it is theirs, by the six digits.
+          // Its open replaced the taken session, if any.
+          text.stop();
           const shown = view.peek();
           hadPhone = shown.kind === 'paired';
           asking = id;
@@ -271,19 +294,23 @@ export function createCompanion(options: CompanionOptions): Companion {
           if (!took || !current()) return;
           const shown = view.peek();
           show({ kind: 'paired', up: shown.kind === 'code' || shown.kind === 'paired' ? shown.up : true, phone: 'here' });
+          taken(opened);
         }, ignore);
       }),
       opened.on('request', ({ body }: { body: RelayRequest }) => {
         if (!current()) return;
-        // A key goes where the remote's would (step 78b1); the other requests wait for steps 78c-78f. Each gets its one answer.
-        const taken = body.k === 'key' && keys.press(body.key);
-        opened.answer(taken ? { k: 'ack', re: body.n } : { k: 'ack', re: body.n, why: 'refused' }).catch(ignore);
+        // A key goes where the remote's would (step 78b1), a text into the focused field (78c); the other requests wait for steps 78d-78f. Each gets its one answer.
+        const why = body.k === 'key' ? (keys.press(body.key) ? null : 'refused') : body.k === 'text' ? text.type(body.f, body.text, body.done) : 'refused';
+        opened.answer(why === null ? { k: 'ack', re: body.n } : { k: 'ack', re: body.n, why }).catch(ignore);
       }),
       opened.on('left', ({ session: id }) => {
         if (!current()) return;
         const shown = view.peek();
-        if (shown.kind === 'paired') show({ kind: 'paired', up: shown.up, phone: 'left' });
-        else if (shown.kind === 'allow' && id === asking) {
+        if (shown.kind === 'paired') {
+          text.stop();
+          phoneHere = false;
+          show({ kind: 'paired', up: shown.up, phone: 'left' });
+        } else if (shown.kind === 'allow' && id === asking) {
           // The phone asked about went (its bye, or a new open): back to where the room was.
           asking = null;
           if (hadPhone) show({ kind: 'paired', up, phone: 'left' });
@@ -349,6 +376,14 @@ export function createCompanion(options: CompanionOptions): Companion {
     if (screen !== null && nav.top === screen) nav.pop();
   };
 
+  /** A phone was taken: it hears the TV's focused field from now on (step 78c). */
+  const taken = (opened: RelaySession): void => {
+    phoneHere = up && peer;
+    text.start((field) => {
+      opened.field(field).catch(ignore);
+    });
+  };
+
   /** "Allow": the phone asked about is taken. */
   const allow = (): void => {
     const id = asking;
@@ -359,6 +394,7 @@ export function createCompanion(options: CompanionOptions): Companion {
       if (!took || mine !== seq || asking !== id) return;
       asking = null;
       show({ kind: 'paired', up, phone: 'here' });
+      taken(opened);
     }, ignore);
   };
 

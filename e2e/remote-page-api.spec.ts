@@ -24,6 +24,11 @@ import { misfits } from './text-fit';
  * refuses them on demand: the page's line says so until a key is taken); it waits while the TV is
  * away; its text fits at both widths, in both languages, left to right in Arabic too.
  *
+ * The box (step 78c): the TV's field (data's `field`) shows over the pad with its label, its text
+ * and its kind; what the phone types reaches the TV as `text` bodies for that field, Enter as `done`
+ * (`null` on a password's box not typed in); a refused text's line; the field gone disables the box;
+ * its text fits at both widths, in both languages. Its rooms open from `2001:db8:78c:<seed>::/64`.
+ *
  * The typed code (step 78a2a): `/r` with no link asks for the code; the test registers one for
  * the TV's room at `POST /v1/remote`, as the TV will (step 78a2b, with its second key), and the
  * phone types it. Its errors, a broken link's way to the field, and the field's text at a Pixel
@@ -36,6 +41,8 @@ import { misfits } from './text-fit';
 /** The typed code's tests' own addresses, for their room opens and their codes: a pair per run, apart from phone-remote-api's 192.0.2.x. */
 const SEED = Math.floor(Date.now() / 1000) % 120;
 const typedAddress = (n: 0 | 1): string => `198.51.100.${SEED * 2 + n}`;
+/** The box's tests' room opens (step 78c): a /64 of their own per run (the three TEST-NET blocks are taken, 2001:db8:78b2:: is the latency test's). */
+const BOX_ADDRESS = `2001:db8:78c:${SEED}::1`;
 
 /** The policy the build gives `/r` (a build without `LABLO_RELAY_ORIGIN`: the dev relay's). */
 const BUILT_RELAY_CSP = relayCsp(`ws${REMOTE_RELAY_ORIGIN.slice(4)}`);
@@ -54,6 +61,8 @@ class Tv {
   readonly service: RelayService;
   /** The pad's keys the TV heard (step 78b1), and whether it refuses them now. */
   readonly keys: string[] = [];
+  /** The box's texts the TV heard (step 78c), answered as the keys are. */
+  readonly texts: Array<{ f: number; text: string | null; done: boolean }> = [];
   refusing = false;
   room = '';
   key = '';
@@ -91,8 +100,9 @@ class Tv {
         this.events.push({ name, value } as TvEvent);
         // A key gets its one answer, as the TV's companion gives it (step 78b1): taken, or refused.
         const body = name === 'request' ? (value as RelayEvents['request']).body : null;
-        if (body?.k === 'key') {
-          this.keys.push(body.key);
+        if (body?.k === 'key' || body?.k === 'text') {
+          if (body.k === 'key') this.keys.push(body.key);
+          else this.texts.push({ f: body.f, text: body.text, done: body.done });
           this.service.answer(this.refusing ? { k: 'ack', re: body.n, why: 'refused' } : { k: 'ack', re: body.n });
         }
       },
@@ -185,6 +195,8 @@ const status = (page: Page) => page.getByTestId('status');
 const pad = (page: Page) => page.getByTestId('pad');
 const padKey = (page: Page, key: string) => pad(page).locator(`[data-key="${key}"]`);
 const keyNote = (page: Page) => page.getByTestId('key-note');
+const typeInput = (page: Page) => page.getByTestId('type-input');
+const typeLabel = (page: Page) => page.getByTestId('type-label');
 const grouped = (sas: string): string => `${sas.slice(0, 3)} ${sas.slice(3)}`;
 
 /** This page's seat key for `room` in its `localStorage`, or null. */
@@ -228,6 +240,99 @@ async function typeCode(page: Page, text: string): Promise<void> {
   await code(page).fill(text);
   await page.getByTestId('code-submit').click();
 }
+
+/** The box (step 78c) on a taken phone, in `lang`: no field, the TV's search, a password, a refusal, the field gone. */
+async function boxFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
+  const words = lang === 'en' ? EN : AR;
+  const tv = await Tv.open(lang, BOX_ADDRESS);
+  const net = watch(page);
+  await page.goto(tv.qrPath);
+  const hello = await tv.hello(1);
+  expect(tv.service.take(hello.session)).toBe(true);
+  await expect(remote(page)).toHaveAttribute('data-view', 'connected');
+  // No field on the TV: the box waits, saying where to go.
+  await expect(typeInput(page)).toBeDisabled();
+  await expect(page.getByTestId('type-hint')).toHaveText(words['remote.typeNone'] as string);
+  await expect(typeInput(page)).toHaveAttribute('aria-describedby', 'type-hint');
+  const padY = (await page.getByTestId('pad').boundingBox())!.y;
+  await expect(typeLabel(page)).toHaveText(words['remote.type'] as string);
+  await expect(page.getByTestId('type-done')).toHaveText(words['remote.typeDone'] as string);
+  await fits(page, `remote-type-none-${lang}`);
+
+  // The TV's search field: its label, its text; what is typed goes to the TV, Enter as done.
+  const label = lang === 'en' ? 'Search' : 'بحث';
+  const typed = lang === 'en' ? 'news' : 'أخبار';
+  expect(tv.service.field({ f: 1, input: 'text', label, value: typed.slice(0, 2), max: 100 })).toBe(true);
+  await expect(typeInput(page)).toBeEnabled();
+  await expect(typeInput(page)).toHaveValue(typed.slice(0, 2));
+  await expect(typeLabel(page)).toHaveText(label);
+  await expect(page.getByTestId('type-hint')).toHaveText('');
+  await expect(typeInput(page)).not.toHaveAttribute('aria-describedby');
+  // The pad stays where it was when the field came.
+  expect((await page.getByTestId('pad').boundingBox())!.y).toBe(padY);
+  await expect(typeInput(page)).toHaveAttribute('dir', 'auto');
+  await expect(typeInput(page)).toHaveAttribute('type', 'text');
+  if (lang === 'en') {
+    // A focus by script leaves the caret at the start (a tap puts it where it lands): to the end first.
+    await typeInput(page).press('End');
+    await typeInput(page).pressSequentially(typed.slice(2), { delay: 30 });
+  } else {
+    // Playwright types Arabic letters with CDP's insertText, which lands at the start once the box is
+    // updated; a phone's keyboard composes. A letter at a time, as the box's whole text.
+    for (let i = 3; i <= typed.length; i++) await typeInput(page).fill(typed.slice(0, i));
+  }
+  await expect.poll(() => tv.texts.at(-1)).toEqual({ f: 1, text: typed, done: false });
+  // One text at a time, each the whole text so far, ending with what is in the box.
+  for (const text of tv.texts) expect(typed.startsWith(text.text ?? '-')).toBe(true);
+  await typeInput(page).press('Enter');
+  await expect.poll(() => tv.texts.at(-1)).toEqual({ f: 1, text: typed, done: true });
+  await expect(keyNote(page)).toHaveCount(0);
+  // The input and "Done" side by side inside the box's form, the input the wider, at both widths.
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: page.viewportSize()!.height });
+    const [form, input, done] = await Promise.all([page.getByTestId('type'), typeInput(page), page.getByTestId('type-done')].map((l) => l.boundingBox()));
+    for (const part of [input!, done!]) {
+      expect(part.x).toBeGreaterThanOrEqual(form!.x - 0.5);
+      expect(part.x + part.width).toBeLessThanOrEqual(form!.x + form!.width + 0.5);
+    }
+    expect(Math.abs(input!.y - done!.y)).toBeLessThan(input!.height);
+    expect(input!.width).toBeGreaterThan(done!.width);
+  }
+  await page.setViewportSize({ width: WIDTHS[0], height: page.viewportSize()!.height });
+  await fits(page, `remote-type-${lang}`);
+
+  // A password: the box starts empty, says typing replaces it; Done with nothing typed keeps it.
+  expect(tv.service.field({ f: 2, input: 'password', label: lang === 'en' ? 'Password' : 'كلمة المرور', value: '', max: 64 })).toBe(true);
+  await expect(typeInput(page)).toHaveAttribute('type', 'password');
+  await expect(typeInput(page)).toHaveAttribute('dir', 'ltr');
+  await expect(typeInput(page)).toHaveValue('');
+  await expect(page.getByTestId('type-hint')).toHaveText(words['remote.typePassword'] as string);
+  await page.getByTestId('type-done').click();
+  await expect.poll(() => tv.texts.at(-1)).toEqual({ f: 2, text: null, done: true });
+  await fits(page, `remote-type-password-${lang}`);
+
+  // A text the TV refuses: the line says so until the TV takes one.
+  tv.refusing = true;
+  await typeInput(page).fill('x');
+  await expect(keyNote(page)).toHaveText(words['remote.typeRefused'] as string);
+  await expect(keyNote(page)).toHaveAttribute('data-refused', 'text');
+  await fits(page, `remote-type-refused-${lang}`);
+  tv.refusing = false;
+  await typeInput(page).fill('xy');
+  await expect(keyNote(page)).toHaveCount(0);
+  expect(tv.texts.at(-1)).toEqual({ f: 2, text: 'xy', done: false });
+
+  // The field gone: the box empties and waits.
+  expect(tv.service.field({ f: 3, input: 'none', label: '', value: '', max: 0 })).toBe(true);
+  await expect(typeInput(page)).toBeDisabled();
+  await expect(typeInput(page)).toHaveValue('');
+  await net.check(tv.room, await seatOf(page, tv.room));
+  tv.close();
+}
+
+test('the box: the TV’s field, the text typed into it, a password, a refusal (step 78c)', async ({ page }) => {
+  await boxFlow(page, 'en');
+});
 
 test('the QR link: waiting for the TV, the six digits on both, connected, the TV away and back, and the TV’s bye', async ({ page }) => {
   const tv = await Tv.open('en');
@@ -444,6 +549,10 @@ test('the room’s end: the page says so and forgets the seat key', async ({ pag
 
 test.describe('in Arabic', () => {
   test.use({ locale: 'ar-SA' });
+
+  test('the box, in Arabic (step 78c)', async ({ page }) => {
+    await boxFlow(page, 'ar');
+  });
 
   test('the TV declines, “Try again”, the TV takes; a reload keeps the seat; another phone is turned away', async ({ page, browser, baseURL }) => {
     const tv = await Tv.open('ar');

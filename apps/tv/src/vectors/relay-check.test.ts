@@ -459,7 +459,7 @@ describe('checkRelay', () => {
   it('fails relay.burst when a frame of it goes missing: the phone reads the next one in its place', async () => {
     // The accept, two acks and the page come first: the tenth frame is the burst's sixth.
     const { failed } = failures(await setUp({ dropTvFrame: 10 }).check());
-    expect(failed).toEqual([['relay.burst', 'frame 5 of the burst is {"input":"text","k":"field","max":10,"value":"6"}']]);
+    expect(failed).toEqual([['relay.burst', 'frame 5 of the burst is {"f":7,"input":"text","k":"field","label":"","max":10,"value":"6"}']]);
   }, 20_000);
 
   it("records room B's end as the time after its exp, and fails one later than endMs", async () => {

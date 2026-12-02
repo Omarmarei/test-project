@@ -6,9 +6,15 @@
  * gone, a seat another phone holds, a refusal). The page closes it on `pagehide` and rejoins on
  * `pageshow` from the back-forward cache. The pad's keys go through it (step 78b1), and the TV's
  * answer to each comes back as `keyAnswer`.
+ *
+ * The box (step 78c): the TV's `field` comes as `field`; each change of the box sends its whole
+ * text for that field, one `text` in flight (changes meanwhile wait, and the newest goes when the
+ * answer comes); a new field drops what hadn't gone. Enter sends `done`, with the text, or `null`
+ * when nothing was typed since the field came (a password's box starts empty). A `missing` answer
+ * (the field changed under it) says nothing: the new field is on its way.
  */
 import type { RelayKey } from '@lablo/protocol/relay-frames';
-import type { PhoneEndReason, PhoneRelayEmit, PhoneSocket, PhoneTimers } from './phone-relay';
+import type { PhoneEndReason, PhoneField, PhoneRelayEmit, PhoneSocket, PhoneTimers } from './phone-relay';
 import { PhoneRelay } from './phone-relay';
 import { readRemoteFragment } from './fragment';
 import type { Seats } from './seats';
@@ -39,9 +45,13 @@ export interface Remote {
    * and a key is never sent again (it could press twice).
    */
   key(key: RelayKey): void;
+  /** The box's whole text, typed for the TV's field (step 78c). */
+  type(text: string): void;
+  /** Enter in the box: the field is done (the TV moves on). */
+  submit(): void;
 }
 
-const NOTHING: Remote = { rejoin: () => undefined, close: () => undefined, key: () => undefined };
+const NOTHING: Remote = { rejoin: () => undefined, close: () => undefined, key: () => undefined, type: () => undefined, submit: () => undefined };
 
 /**
  * Reads the link from `hash` and joins its room. No link at all shows the typed code's field
@@ -64,8 +74,16 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
       if (DROPS_SEAT.includes(why)) deps.seats.drop(target.room);
       deps.dispatch({ type: 'ended', why });
     }
-    // The TV's focused field waits for the keyboard (step 78c).
+    else if (name === 'field') {
+      const field = value as PhoneField;
+      typing.field = field.input === 'none' ? null : field.f;
+      typing.text = null;
+      typing.waiting = null;
+      deps.dispatch({ type: 'field', field });
+    }
   };
+  /** The box (step 78c): the field's number, the text typed since it came (null: none), a send waiting, one in flight. */
+  const typing: { field: number | null; text: string | null; waiting: { done: boolean } | null; flying: boolean } = { field: null, text: null, waiting: null, flying: false };
   const relay = new PhoneRelay({ socket: deps.socket, emit, timers: deps.timers });
   let usable = true;
   const join = (): void => {
@@ -87,5 +105,27 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
       if (outcome.ok && outcome.answer.k === 'ack') deps.dispatch({ type: 'keyAnswer', taken: outcome.answer.why === undefined });
     });
   };
-  return { rejoin: join, close: () => relay.close(), key };
+  const send = (): void => {
+    const f = typing.field;
+    const waiting = typing.waiting;
+    if (typing.flying || waiting === null || f === null) return;
+    typing.waiting = null;
+    typing.flying = true;
+    void relay.request({ k: 'text', f, text: typing.text, done: waiting.done }).then((outcome) => {
+      typing.flying = false;
+      if (outcome.ok && outcome.answer.k === 'ack' && outcome.answer.why !== 'missing') deps.dispatch({ type: 'textAnswer', taken: outcome.answer.why === undefined });
+      send();
+    });
+  };
+  // With no field nothing goes (send's own check); the next field drops what waits.
+  const type = (text: string): void => {
+    typing.text = text;
+    typing.waiting = { done: typing.waiting !== null && typing.waiting.done };
+    send();
+  };
+  const submit = (): void => {
+    typing.waiting = { done: true };
+    send();
+  };
+  return { rejoin: join, close: () => relay.close(), key, type, submit };
 }

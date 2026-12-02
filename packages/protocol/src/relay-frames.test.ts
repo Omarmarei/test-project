@@ -149,9 +149,9 @@ describe('the relay bodies (ADR-017, step 77b2)', () => {
   });
 
   it('bounds the texts: typed text, the query, names', () => {
-    expect(phone({ k: 'text', n: 1, text: '', done: false })).toBe(true);
-    expect(phone({ k: 'text', n: 1, text: 'a'.repeat(RELAY_TEXT_MAX_CHARS), done: true })).toBe(true);
-    expect(phone({ k: 'text', n: 1, text: 'a'.repeat(RELAY_TEXT_MAX_CHARS + 1), done: true })).toBe(false);
+    expect(phone({ k: 'text', n: 1, f: 1, text: '', done: false })).toBe(true);
+    expect(phone({ k: 'text', n: 1, f: 1, text: 'a'.repeat(RELAY_TEXT_MAX_CHARS), done: true })).toBe(true);
+    expect(phone({ k: 'text', n: 1, f: 1, text: 'a'.repeat(RELAY_TEXT_MAX_CHARS + 1), done: true })).toBe(false);
     expect(phone({ k: 'search', n: 1, query: 'q'.repeat(RELAY_QUERY_MAX_CHARS), from: 0 })).toBe(true);
     expect(phone({ k: 'search', n: 1, query: 'q'.repeat(RELAY_QUERY_MAX_CHARS + 1), from: 0 })).toBe(false);
     expect(phone({ k: 'search', n: 1, query: '   ', from: 0 })).toBe(false);
@@ -159,6 +159,19 @@ describe('the relay bodies (ADR-017, step 77b2)', () => {
     expect(tv(name(RELAY_NAME_MAX_CHARS))).toBe(true);
     expect(tv(name(RELAY_NAME_MAX_CHARS + 1))).toBe(false);
     expect(tv(name(0))).toBe(true);
+  });
+
+  it("numbers each field and the text typed for it (step 78c): null keeps the field's text", () => {
+    expect(phone({ k: 'text', n: 1, f: 1, text: null, done: true })).toBe(true);
+    expect(phone({ k: 'text', n: 1, f: RELAY_REQUEST_MAX, text: 'a', done: false })).toBe(true);
+    for (const f of [0, RELAY_REQUEST_MAX + 1, 1.5, '1', undefined]) expect([f, phone({ k: 'text', n: 1, f, text: 'a', done: false })]).toEqual([f, false]);
+    const field = { k: 'field', f: 1, input: 'url', label: 'Server address', value: 'http://', max: RELAY_TEXT_MAX_CHARS };
+    expect(tv(field)).toBe(true);
+    expect(tv({ ...field, label: '' })).toBe(true);
+    expect(tv({ ...field, label: 'l'.repeat(RELAY_NAME_MAX_CHARS) })).toBe(true);
+    expect(tv({ ...field, label: 'l'.repeat(RELAY_NAME_MAX_CHARS + 1) })).toBe(false);
+    for (const f of [0, RELAY_REQUEST_MAX + 1, undefined]) expect([f, tv({ ...field, f })]).toEqual([f, false]);
+    expect(tv({ ...field, label: undefined })).toBe(false);
   });
 
   it('pages at most 200 rows', () => {

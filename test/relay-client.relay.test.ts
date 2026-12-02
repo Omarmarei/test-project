@@ -159,7 +159,7 @@ describe('the TV client against the relay under wrangler dev', () => {
 
     // Half again the relay's burst of frames: unpaced, the relay would close the TV with 4008.
     const burst = Math.round(RELAY_SOCKET_FRAMES.capacity * 1.5);
-    for (let i = 0; i < burst; i++) t.service.field({ input: 'text', value: String(i), max: 10 });
+    for (let i = 0; i < burst; i++) t.service.field({ f: i + 1, input: 'text', label: '', value: String(i), max: 10 });
     const values: string[] = [];
     for (let i = 0; i < burst; i++) {
       const body = await phone.next();
