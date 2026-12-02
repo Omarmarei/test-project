@@ -429,6 +429,8 @@ async function searchFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
       expect(part.x).toBeGreaterThanOrEqual(tabs!.x - 0.5);
       expect(part.x + part.width).toBeLessThanOrEqual(tabs!.x + tabs!.width + 0.5);
       expect(part.height).toBeGreaterThanOrEqual(44);
+      // Each tab half the row, whatever its words.
+      expect(Math.abs(part.width - tabs!.width / 2)).toBeLessThan(2);
     }
     for (const part of [input!, hit!]) {
       expect(part.x).toBeGreaterThanOrEqual(panel!.x - 0.5);

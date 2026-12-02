@@ -308,10 +308,15 @@ describe("the remote page's controller", () => {
     s.remote.more('new', 50);
     expect(sent()[2]).toEqual({ k: 'search', n: 4, query: 'new', from: 50 });
     await answer({ k: 'ack', re: 4, why: 'busy' });
+    // An answer with neither rows nor a reason: refused too.
+    s.remote.search('news');
+    expect(sent()[3]).toEqual({ k: 'search', n: 5, query: 'news', from: 0 });
+    await answer({ k: 'ack', re: 5 });
     expect(s.events.slice(count)).toEqual([
       { type: 'searchAnswer', query: 'n', from: 0, total: 1, rows: [{ key: 'x:s:live:1', kind: 'live', name: 'N', group: 'News' }] },
       { type: 'searchNote', query: 'new', note: 'locked' },
       { type: 'searchNote', query: 'new', note: 'refused' },
+      { type: 'searchNote', query: 'news', note: 'refused' },
     ]);
   });
 

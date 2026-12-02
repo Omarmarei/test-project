@@ -194,6 +194,8 @@ function setup(options: Partial<CompanionOptions> = {}) {
   const timers = new FakeTimers();
   /** Main's side of a phone's keys: the gate, an alert, the TV's keyboard (step 78b1). */
   const gate = { on: false };
+  /** The TV's keyboard: open or not, and how often it was closed. */
+  const keyboard = { isOpen: false, dismissed: 0 };
   /** Main's search for a phone's (step 78d): one channel found per query, its item read; `opened` what OK opened. */
   const found = { finds: 0, opened: [] as string[], locked: false, throws: false };
   const hit = { src: 's1', kind: 'live', gen: 1, index: 0, catIdx: 0, chunk: 0, slot: 0, match: 0, favourite: false } as unknown as SearchHit;
@@ -215,7 +217,13 @@ function setup(options: Partial<CompanionOptions> = {}) {
       gated: () => gate.on,
       alert: () => null,
       typing: () => false,
-      keyboard: () => ({ isOpen: false, dismiss: () => undefined }),
+      keyboard: () => ({
+        isOpen: keyboard.isOpen,
+        dismiss: () => {
+          keyboard.isOpen = false;
+          keyboard.dismissed += 1;
+        },
+      }),
       activity: () => {
         activity += 1;
       },
@@ -248,7 +256,7 @@ function setup(options: Partial<CompanionOptions> = {}) {
     nav.handle('OK');
     await flush();
   };
-  return { nav, companion, sessions, last, view, press, timers, gate, doc, found, activity: () => activity, setLang: (next: string) => (lang = next) };
+  return { nav, companion, sessions, last, view, press, timers, gate, keyboard, doc, found, activity: () => activity, setLang: (next: string) => (lang = next) };
 }
 
 /** A companion showing the QR of an opened room. */
@@ -527,6 +535,30 @@ describe('a phone taken', () => {
       { k: 'ack', re: 8, why: 'locked' },
     ]);
     expect(t.found.opened).toHaveLength(1);
+  });
+
+  it("refuses a search and a pick under the gate, as a key; a pick closes the TV's keyboard first (step 78d)", async () => {
+    const t = await withPhone();
+    t.gate.on = true;
+    t.last().emit('request', { session: 1, body: { k: 'search', n: 5, query: 'one', from: 0 } });
+    await flush();
+    expect(t.last().answers).toEqual([{ k: 'ack', re: 5, why: 'refused' }]);
+    expect(t.found.finds).toBe(0);
+    t.gate.on = false;
+    t.last().emit('request', { session: 1, body: { k: 'search', n: 6, query: 'one', from: 0 } });
+    await flush();
+    t.gate.on = true;
+    t.last().emit('request', { session: 1, body: { k: 'play', n: 7, key: 'x:s1:live:1' } });
+    await flush();
+    expect(t.last().answers[2]).toEqual({ k: 'ack', re: 7, why: 'refused' });
+    expect(t.found.opened).toEqual([]);
+    // Free again, with the TV's keyboard open: it closes, then the channel plays.
+    t.gate.on = false;
+    t.keyboard.isOpen = true;
+    t.last().emit('request', { session: 1, body: { k: 'play', n: 8, key: 'x:s1:live:1' } });
+    await flush();
+    expect(t.last().answers[3]).toEqual({ k: 'ack', re: 8 });
+    expect([t.keyboard.isOpen, t.keyboard.dismissed, t.found.opened]).toEqual([false, 1, ['x:s1:live:1']]);
   });
 
   it('refuses a search or a pick that throws, so the phone never waits', async () => {
