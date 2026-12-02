@@ -1,5 +1,5 @@
 import { toBase64Url } from '@lablo/crypto';
-import type { RelayEvents, RelaySocket, RelayTimers } from '@lablo/data';
+import type { ByteTransport, RelayEvents, RelaySocket, RelayTimers } from '@lablo/data';
 import { RELAY_CONNECT_TIMEOUT_MS, RELAY_PACE_BYTES, RELAY_PACE_FRAMES, RELAY_PENDING_MAX, RELAY_RETRY_MS, RELAY_TOO_MANY_RETRY_MS, RelayService } from '@lablo/data';
 import { RELAY_CLOSE, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
 import type { RelayRow } from '@lablo/protocol/relay-frames';
@@ -194,13 +194,25 @@ class MemRelay {
 type TvEvent = { [K in keyof RelayEvents]: { name: K; value: RelayEvents[K] } }[keyof RelayEvents];
 type PhoneEvent = { [K in keyof PhoneRelayEvents]: { name: K; value: PhoneRelayEvents[K] } }[keyof PhoneRelayEvents];
 
-/** A TV and a phone in one room on the in-memory relay, the TV's app answering each request at once unless told not to. */
-async function pair(options: { take?: boolean } = {}) {
+/**
+ * A TV and a phone in one room on the in-memory relay, the TV's app answering each request at once
+ * unless told not to. `typed` (step 78a2b): the TV registers a typed code first, and the phone joins
+ * with the key our API gives for it, T2, as `/r`'s code field does.
+ */
+async function pair(options: { take?: boolean; typed?: boolean } = {}) {
   const clock = new Clock();
   const relay = new MemRelay(clock);
   const tvEvents: TvEvent[] = [];
   const phoneEvents: PhoneEvent[] = [];
-  const transport = fakeTransport(() => ({ status: 201, body: JSON.stringify(relay.openRoom()) }));
+  const api = fakeTransport((url) => ({ status: 201, body: JSON.stringify(url.endsWith('/v1/remote') ? { code: 'ABCD2345', exp: 1 } : relay.openRoom()) }));
+  /** T2 as the TV registered it (the API's copy). */
+  let registered = '';
+  const transport: ByteTransport = {
+    get: (url, request) => {
+      if (url.endsWith('/v1/remote')) registered = (JSON.parse(request?.body ?? '{}') as { tvPk: string }).tvPk;
+      return api.get(url, request);
+    },
+  };
   let autoAnswer = true;
   const tv: RelayService = new RelayService({
     transport,
@@ -219,9 +231,10 @@ async function pair(options: { take?: boolean } = {}) {
   const phone = new PhoneRelay({ timers: clock, socket: (url) => relay.socket(url), emit: (name, value) => phoneEvents.push({ name, value } as PhoneEvent) });
   const opened = await tv.open(BASE, 'en');
   if (!opened.ok) throw new Error('no room');
+  if (options.typed === true && !(await tv.code('http://api.test')).ok) throw new Error('no code');
   clock.advance(0);
   const seat = newPhoneSeatKey();
-  phone.join({ base: BASE, room: opened.room, key: opened.key, seat, lang: 'ar' });
+  phone.join({ base: BASE, room: opened.room, key: options.typed === true ? registered : opened.key, seat, lang: 'ar' });
   clock.advance(0);
   const tvNamed = <K extends keyof RelayEvents>(name: K): RelayEvents[K][] => tvEvents.filter((e) => e.name === name).map((e) => e.value as RelayEvents[K]);
   const phoneNamed = <K extends keyof PhoneRelayEvents>(name: K): PhoneRelayEvents[K][] => phoneEvents.filter((e) => e.name === name).map((e) => e.value as PhoneRelayEvents[K]);
@@ -271,7 +284,7 @@ describe("the phone's client beside the TV's", () => {
     const t = await pair({ take: false });
     const [tvHello] = t.tvNamed('hello');
     const [phoneHello] = t.phoneNamed('hello');
-    expect(tvHello).toEqual({ session: 1, sas: phoneHello!.sas, lang: 'ar' });
+    expect(tvHello).toEqual({ session: 1, sas: phoneHello!.sas, lang: 'ar', via: 'qr' });
     expect(phoneHello!.lang).toBe('en');
     expect(phoneHello!.sas).toMatch(/^\d{6}$/);
     expect(t.phoneNamed('taken')).toEqual([]);
@@ -280,6 +293,41 @@ describe("the phone's client beside the TV's", () => {
     expect(t.phoneNamed('taken')).toEqual([{ sas: phoneHello!.sas }]);
     expect(t.tvNamed('link').at(-1)).toEqual({ connected: true, peer: true });
     expect(t.phoneNamed('link').at(-1)).toEqual({ connected: true, tv: true });
+  });
+
+  it("a phone with the typed code's key T2 opens T2's accept and ignores T's: the TV hears `code`, the same digits, and takes it (step 78a2b)", async () => {
+    const t = await pair({ take: false, typed: true });
+    const [tvHello] = t.tvNamed('hello');
+    const [phoneHello] = t.phoneNamed('hello');
+    expect(tvHello).toEqual({ session: 1, sas: phoneHello!.sas, lang: 'ar', via: 'code' });
+    expect(t.tv.take(1)).toBe(true);
+    t.clock.advance(0);
+    expect(t.phoneNamed('taken')).toEqual([{ sas: phoneHello!.sas }]);
+    expect(await t.settle(t.phone.request({ k: 'key', key: 'OK' }))).toEqual({ ok: true, answer: { k: 'ack', re: 2 } });
+  });
+
+  it('a QR phone in a room with a typed code is still `qr`; a T2 phone refused ends as declined (step 78a2b)', async () => {
+    const qr = await pair({ take: false });
+    expect(qr.tvNamed('hello').map((h) => h.via)).toEqual(['qr']);
+    const t = await pair({ take: false, typed: true });
+    expect(t.tv.refuse(1)).toBe(true);
+    t.clock.advance(0);
+    expect(t.phoneNamed('ended')).toEqual([{ why: 'declined' }]);
+  });
+
+  it("keeps a typed code's session across the TV's reconnect and the phone's (step 78a2b)", async () => {
+    const t = await pair({ typed: true });
+    t.relay.cut('tv', t.room);
+    t.clock.advance(0);
+    t.clock.advance(RELAY_RETRY_MS[0]!);
+    t.relay.cut('phone', t.room);
+    t.clock.advance(0);
+    t.clock.advance(PHONE_RETRY_MS[0]!);
+    expect(t.tvNamed('link').at(-1)).toEqual({ connected: true, peer: true });
+    expect(await t.settle(t.phone.request({ k: 'key', key: 'UP' }))).toEqual({ ok: true, answer: { k: 'ack', re: 2 } });
+    // One handshake all along, under T2.
+    expect(t.tvNamed('hello').map((h) => h.via)).toEqual(['code']);
+    expect(t.tvNamed('left')).toEqual([]);
   });
 
   it("ends the phone's session as declined when the TV refuses it", async () => {

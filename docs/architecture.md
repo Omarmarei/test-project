@@ -3426,6 +3426,15 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
 - **Mutation** (`artifacts/mutate78a2a.py`, the hand list written first): server 22/22, page 24/24, protocol 4/4, ui 4/4, each group with a passing control. The ui group's first run didn't count: its control failed too, because Python's quoting for `cmd /c` broke `-g "typed code"` ("No tests found"). It was rerun with `-g typed.code`.
 - **Sizes:** no TV bundle changed.
 
+**Built in step 78a2b: the TV's typed code, T2 and "Allow"** (RELAY 78a2b's "Refined in leg 256"; ADR-017's "Two keys", "The typed code" and "The question"):
+- **The worker** (`packages/data/src/relay-service.ts`): `code(api)` and its RPC handler, `RelayCodeResult`, `RelayKey`; the room keeps its id and T2 (`codeKeyPair`, made at the room's first code); `accept` sends T2's accept after T's; `sealed` tries T's session, then T2's, and the first frame that opens decides `via`; `hello` carries `via`. `post` and `read` take a text body.
+- **Main:** `RelaySession.code(api)` in `apps/tv/src/data/engine.ts`; main gives the companion `api` (`configRequest.base`) instead of the page's link (`remote-file.ts` passes it on).
+- **remote.js:** `companion.ts` asks for codes while the QR shows (`REMOTE_CODE_RENEW_MS` 540 000, `REMOTE_CODE_RETRY_MS` 60 000, `remoteAddress`), the views gain `code.typed` and `allow {sas}`, the actions `allow` and `refuse`; `RemoteScreen.tsx` draws the address and the code (pairing's `groupedCode`) and the question (`groupedSas`; test ids `remote-address`, `remote-code`, `remote-ask`, `remote-sas`; the root's `data-code` and `data-sas`).
+- **Words:** `remote.allowTitle`, `remote.allowBody`, `remote.allow`, `remote.refuse` in `en-remote.ts` and `ar.ts`; the code's lines reuse pairing's `pair.open` and `pair.enter`.
+- **Tests:** `relay-service.test.ts` (20 for the typed code, and the RPC's call), `test/phone-relay-tv.test.ts` (3, with the phone page's client), `engine-relay.test.ts`, `companion.test.ts` (21 more), `remote-screen.test.ts` (2 more); the `via: 'qr'` pins in the relay suites and `vectors/relay-check.ts`; `e2e/phone-remote-api.spec.ts`'s typed test in en and ar.
+- **Mutation** (`artifacts/mutate78a2b.py`, the hand list written first): data 26/26, companion 40/41, screen 15/15, e2e 3/3, each group with a passing control. The first runs left eight: a vacuous check of the accepts' order, and three missing companion tests (Allow's late take for a newer question or in a new room; Allow while the TV's link is down, and in a new room before its first `link`; the question forgotten when its phone leaves or the room ends). `c/left-up` is unobservable: a `left` comes over the TV's link, or just before `ended`.
+- **Sizes:** main.js unchanged (491.2 KB on Tizen); remote.js 11.5 → 13.8 KB of 200; the relay worker 112.6 → 113.9 KB of 150.
+
 ## 4. Build tooling and test strategy
 
 **Build pipeline** (`tools/build/build-tv.ts`):

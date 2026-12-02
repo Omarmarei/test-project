@@ -33,6 +33,10 @@ import { fakeTransport } from './test-support';
 const BASE = 'http://127.0.0.1:8790';
 const ROOM = 'R'.repeat(21) + 'A';
 const EXP = 1_800_000_000_000;
+/** Our API's origin (step 78a2b's typed code). */
+const API = 'http://127.0.0.1:3100';
+const CODE = 'ABCD2345';
+const CODE_EXP = 1_800_000_600_000;
 
 class FakeTimers implements RelayTimers {
   private time = 1_000_000;
@@ -104,22 +108,35 @@ function decode(bytes: Uint8Array): string {
   return new TextDecoder().decode(bytes);
 }
 
-/** The relay as a test plays it: the room's answer, the sockets the service made, the events it sent. */
+/** The API's answer to a typed code's registration (step 78a2b), or how it fails. */
+type CodeAnswer = FakeResponse | 'throw' | 'hang';
+
+/**
+ * The relay as a test plays it: the room's answer, the sockets the service made, the events it
+ * sent. `codes.answer` is the API's answer to `POST /v1/remote` (step 78a2b); each room's T2 is the
+ * next of `codeKeys` (made as asked).
+ */
 function setup(answer: FakeResponse | 'throw' | 'hang' = { status: 201, body: JSON.stringify({ room: ROOM, exp: EXP }) }) {
   const timers = new FakeTimers();
   const sockets: FakeSocket[] = [];
   const events: Event[] = [];
   const requests: { url: string; request: ByteRequest }[] = [];
-  const fake = fakeTransport(() => (typeof answer === 'string' ? {} : answer));
+  const codes: { answer: CodeAnswer } = { answer: { status: 201, body: JSON.stringify({ code: CODE, exp: CODE_EXP }) } };
+  const fake = fakeTransport((url) => {
+    const given = url.endsWith('/v1/remote') ? codes.answer : answer;
+    return typeof given === 'string' ? {} : given;
+  });
   const transport: ByteTransport = {
     get(url: string, request: ByteRequest = {}): Promise<ByteResponse> {
       requests.push({ url, request });
-      if (answer === 'throw') return Promise.reject(new NetworkError());
-      if (answer === 'hang') return new Promise<ByteResponse>(() => undefined);
+      const given = url.endsWith('/v1/remote') ? codes.answer : answer;
+      if (given === 'throw') return Promise.reject(new NetworkError());
+      if (given === 'hang') return new Promise<ByteResponse>(() => undefined);
       return fake.get(url, request);
     },
   };
   const keys: BoxKeyPair = newBoxKeyPair();
+  const codeKeys: BoxKeyPair[] = [];
   const seat = new Uint8Array(16).fill(7);
   const service = new RelayService({
     transport,
@@ -131,11 +148,16 @@ function setup(answer: FakeResponse | 'throw' | 'hang' = { status: 201, body: JS
     },
     emit: (name, value) => events.push({ name, value } as Event),
     keyPair: () => keys,
+    codeKeyPair: () => {
+      const made = newBoxKeyPair();
+      codeKeys.push(made);
+      return made;
+    },
     random: (length) => seat.slice(0, length),
   });
   const socket = (): FakeSocket => sockets[sockets.length - 1]!;
   const named = <K extends keyof RelayEvents>(name: K): RelayEvents[K][] => events.filter((e) => e.name === name).map((e) => e.value as RelayEvents[K]);
-  return { service, timers, sockets, socket, events, named, requests, keys, cancelled: () => fake.cancelled };
+  return { service, timers, sockets, socket, events, named, requests, keys, codeKeys, codes, cancelled: () => fake.cancelled };
 }
 
 /** A room opened, its socket open and seated (the relay's first notice). */
@@ -155,21 +177,35 @@ class Phone {
   n = 0;
   private readonly seen = new Map<FakeSocket, number>();
 
-  constructor(tvKey: Uint8Array) {
-    this.start = startRelaySession(tvKey);
+  /** `same`: the key pair and reveal of another phone's open, so both send the same open frame (a test of the TV's two accepts). */
+  constructor(tvKey: Uint8Array, same?: { readonly pair: BoxKeyPair; readonly reveal: Uint8Array }) {
+    this.start = same === undefined ? startRelaySession(tvKey) : startRelaySession(tvKey, same.pair, same.reveal);
   }
 
-  /** Sends its open on `socket` (as the relay forwards it); returns the TV's hello from the accept. */
+  /** Sends its open on `socket` (as the relay forwards it); returns the TV's hello from the accept it can open (step 78a2b: there may be two). */
   join(socket: FakeSocket): RelayTvBody | null {
     const before = socket.sent.length;
     socket.frame(this.start.frame);
-    const accept = socket.sent[before];
-    if (accept === undefined) return null;
-    this.seen.set(socket, before + 1);
-    const accepted = this.start.accept(accept);
-    if (accepted === null) return null;
-    this.session = accepted.session;
-    return readTvBody(decode(accepted.body));
+    this.seen.set(socket, socket.sent.length);
+    for (const accept of socket.sent.slice(before)) {
+      const accepted = this.start.accept(accept);
+      if (accepted === null) continue;
+      this.session = accepted.session;
+      return readTvBody(decode(accepted.body));
+    }
+    return null;
+  }
+
+  /** Sends its open frame only (the other phone of a pair already sent the same one). */
+  acceptFrom(socket: FakeSocket, frames: Uint8Array[]): RelayTvBody | null {
+    this.seen.set(socket, socket.sent.length);
+    for (const accept of frames) {
+      const accepted = this.start.accept(accept);
+      if (accepted === null) continue;
+      this.session = accepted.session;
+      return readTvBody(decode(accepted.body));
+    }
+    return null;
   }
 
   send(socket: FakeSocket, body: unknown): void {
@@ -338,9 +374,16 @@ describe('a phone joining', () => {
     expect(phone.join(s.socket())).toEqual({ k: 'hello', v: 1, lang: 'en' });
     expect(s.named('hello')).toEqual([]);
     phone.hello(s.socket(), 'ar');
-    expect(s.named('hello')).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'ar' }]);
+    expect(s.named('hello')).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'ar', via: 'qr' }]);
     // Nothing goes back until main decides.
     expect(phone.read(s.socket())).toEqual([]);
+  });
+
+  it('sends one accept while the room has no typed code (no T2)', async () => {
+    const s = await seated(true);
+    new Phone(s.keys.publicKey).join(s.socket());
+    expect(s.socket().sent).toHaveLength(1);
+    expect(s.codeKeys).toEqual([]);
   });
 
   it('take acks the hello once; take of another session, or again, does nothing', async () => {
@@ -454,6 +497,165 @@ describe('a phone joining', () => {
     phone.hello(s.socket());
     expect(s.named('left')).toEqual([]);
     expect(s.named('hello').map((h) => h.session)).toEqual([2]);
+  });
+});
+
+describe('the typed code (step 78a2b)', () => {
+  const closed = { ok: false, failure: 'closed', retryMs: null };
+
+  it("registers the room's second key T2 with our API and answers the code; T stays the QR's", async () => {
+    const s = await seated(true);
+    expect(await s.service.code(API)).toEqual({ ok: true, code: CODE, exp: CODE_EXP });
+    expect(s.codeKeys).toHaveLength(1);
+    const t2 = s.codeKeys[0]!.publicKey;
+    expect(toBase64Url(t2)).not.toBe(toBase64Url(s.keys.publicKey));
+    expect(s.requests[1]).toEqual({ url: `${API}/v1/remote`, request: { method: 'POST', headers: {}, body: JSON.stringify({ room: ROOM, tvPk: toBase64Url(t2) }) } });
+    // The room's own socket is untouched.
+    expect(s.sockets).toHaveLength(1);
+    expect(s.socket().closes).toEqual([]);
+  });
+
+  it('keeps T2 for the room: a second code sends the same key; a new room makes a new one', async () => {
+    const s = await seated(true);
+    await s.service.code(API);
+    await s.service.code(API);
+    expect(s.codeKeys).toHaveLength(1);
+    expect(s.requests[2]).toEqual(s.requests[1]);
+    expect((await s.service.open(BASE, 'en')).ok).toBe(true);
+    await s.service.code(API);
+    expect(s.codeKeys).toHaveLength(2);
+    expect(s.requests[4]!.request.body).toBe(JSON.stringify({ room: ROOM, tvPk: toBase64Url(s.codeKeys[1]!.publicKey) }));
+  });
+
+  it('refuses an API base that is not an http(s) origin, and asks nothing', async () => {
+    const s = await seated();
+    for (const api of ['ftp://x', 'http://x/path', 'api.example', 'http://']) await expect(s.service.code(api), api).rejects.toThrow();
+    expect(s.requests).toHaveLength(1);
+    expect(s.codeKeys).toEqual([]);
+  });
+
+  it.each<[string, CodeAnswer, RelayFailure, number | null]>([
+    ['no connection', 'throw', 'network', null],
+    ['429 with Retry-After', { status: 429, headers: { 'retry-after': '90' } }, 'rate', 90000],
+    ['429 without it', { status: 429 }, 'rate', PAIR_RETRY_MS],
+    ['200 (not 201)', { status: 200, body: JSON.stringify({ code: CODE, exp: CODE_EXP }) }, 'status', null],
+    ['503', { status: 503 }, 'status', null],
+    ['not JSON', { status: 201, body: '{code' }, 'malformed', null],
+    ['a code in lower case', { status: 201, body: JSON.stringify({ code: 'abcd2345', exp: CODE_EXP }) }, 'malformed', null],
+    ['a code of 7 characters', { status: 201, body: JSON.stringify({ code: 'ABCD234', exp: CODE_EXP }) }, 'malformed', null],
+    ['no exp', { status: 201, body: JSON.stringify({ code: CODE }) }, 'malformed', null],
+    ['an answer over the cap', { status: 201, body: JSON.stringify({ code: CODE, exp: CODE_EXP, pad: 'x'.repeat(RELAY_ANSWER_MAX_BYTES) }) }, 'too-large', null],
+  ])('answers why a code failed: %s, and keeps the room', async (_name, answer, failure, retryMs) => {
+    const s = await seated(true);
+    s.codes.answer = answer;
+    expect(await s.service.code(API)).toEqual({ ok: false, failure, retryMs });
+    expect(s.socket().closes).toEqual([]);
+    expect(s.named('ended')).toEqual([]);
+    // The QR's phone still gets in.
+    const phone = new Phone(s.keys.publicKey);
+    expect(phone.join(s.socket())).toEqual({ k: 'hello', v: 1, lang: 'en' });
+  });
+
+  it('gives up on a code after the time limit', async () => {
+    const s = await seated();
+    s.codes.answer = 'hang';
+    const asking = s.service.code(API);
+    await Promise.resolve();
+    s.timers.advance(PAIR_TIMEOUT_MS);
+    expect(await asking).toEqual({ ok: false, failure: 'timeout', retryMs: null });
+  });
+
+  it('answers `closed` with no room, or when the room closed or changed while it asked', async () => {
+    const s = setup();
+    expect(await s.service.code(API)).toEqual(closed);
+    expect(s.requests).toEqual([]);
+    await s.service.open(BASE, 'en');
+    const asking = s.service.code(API);
+    s.service.close();
+    expect(await asking).toEqual(closed);
+    await s.service.open(BASE, 'en');
+    const again = s.service.code(API);
+    await s.service.open(BASE, 'en');
+    expect(await again).toEqual(closed);
+  });
+
+  it("answers each phone open with T's accept, then T2's; a phone holding T2 opens the second, and its hello says `code`", async () => {
+    const s = await seated(true);
+    await s.service.code(API);
+    const same = { pair: newBoxKeyPair(), reveal: new Uint8Array(32).fill(7) };
+    const phone = new Phone(s.codeKeys[0]!.publicKey, same);
+    expect(phone.join(s.socket())).toEqual({ k: 'hello', v: 1, lang: 'en' });
+    const accepts = s.socket().sent;
+    expect(accepts).toHaveLength(2);
+    // T's accept goes first (the QR's phone, the usual one, finds its own first): with the same open,
+    // a phone holding T opens it and one holding T2 doesn't.
+    expect(new Phone(s.keys.publicKey, same).acceptFrom(s.socket(), [accepts[0]!])).not.toBeNull();
+    expect(new Phone(s.codeKeys[0]!.publicKey, same).acceptFrom(s.socket(), [accepts[0]!])).toBeNull();
+    const n = phone.hello(s.socket(), 'ar');
+    expect(s.named('hello')).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'ar', via: 'code' }]);
+    expect(s.service.take(1)).toBe(true);
+    expect(phone.read(s.socket())).toEqual([{ k: 'ack', re: n }]);
+    const key = phone.request(s.socket(), { k: 'key', key: 'OK' });
+    expect(s.named('request')).toEqual([{ session: 1, body: { k: 'key', n: key, key: 'OK' } }]);
+  });
+
+  it("a phone holding T opens the first accept: its hello says `qr`, after a code too", async () => {
+    const s = await seated(true);
+    await s.service.code(API);
+    const phone = new Phone(s.keys.publicKey);
+    phone.join(s.socket());
+    phone.hello(s.socket());
+    expect(s.named('hello')).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'ar', via: 'qr' }]);
+  });
+
+  it("refuses a T2 phone's hello with `refused` when the app refuses it", async () => {
+    const s = await seated(true);
+    await s.service.code(API);
+    const phone = new Phone(s.codeKeys[0]!.publicKey);
+    phone.join(s.socket());
+    const n = phone.hello(s.socket());
+    expect(s.service.refuse(1)).toBe(true);
+    expect(phone.read(s.socket())).toEqual([{ k: 'ack', re: n, why: 'refused' }]);
+  });
+
+  it('the first sealed frame decides the key: the other accept’s session is dropped', async () => {
+    for (const firstIs of ['qr', 'code'] as const) {
+      const s = await seated(true);
+      await s.service.code(API);
+      const pair = newBoxKeyPair();
+      const reveal = new Uint8Array(32).fill(9);
+      // Two phones with one open frame: one holds T, the other T2.
+      const byQr = new Phone(s.keys.publicKey, { pair, reveal });
+      const byCode = new Phone(s.codeKeys[0]!.publicKey, { pair, reveal });
+      expect(byQr.join(s.socket())).not.toBeNull();
+      expect(byCode.acceptFrom(s.socket(), s.socket().sent.slice(-2))).not.toBeNull();
+      const [winner, loser] = firstIs === 'qr' ? [byQr, byCode] : [byCode, byQr];
+      winner.hello(s.socket());
+      expect(s.named('hello').map((h) => h.via), firstIs).toEqual([firstIs]);
+      expect(s.service.take(1)).toBe(true);
+      // The other key's frames open nothing now: no second hello, no request, no answer.
+      const sent = s.socket().sent.length;
+      loser.hello(s.socket());
+      loser.request(s.socket(), { k: 'key', key: 'OK' });
+      expect(s.named('hello'), firstIs).toHaveLength(1);
+      expect(s.named('request'), firstIs).toEqual([]);
+      expect(s.socket().sent.length, firstIs).toBe(sent + 0);
+      // The winner's requests still go through.
+      winner.request(s.socket(), { k: 'key', key: 'UP' });
+      expect(s.named('request'), firstIs).toHaveLength(1);
+    }
+  });
+
+  it('forgets T2 with the room: after a close, a phone holding it gets one accept it can’t open', async () => {
+    const s = await seated(true);
+    await s.service.code(API);
+    const old = s.codeKeys[0]!.publicKey;
+    await s.service.open(BASE, 'en');
+    s.socket().open();
+    s.socket().notice(true);
+    const phone = new Phone(old);
+    expect(phone.join(s.socket())).toBeNull();
+    expect(s.socket().sent).toHaveLength(1);
   });
 });
 
@@ -962,7 +1164,7 @@ describe('relayHandlers over RPC', () => {
     const timers = new FakeTimers();
     const sockets: FakeSocket[] = [];
     const keys = newBoxKeyPair();
-    const fake = fakeTransport(() => ({ status: 201, body: JSON.stringify({ room: ROOM, exp: EXP }) }));
+    const fake = fakeTransport((url) => ({ status: 201, body: JSON.stringify(url.endsWith('/v1/remote') ? { code: CODE, exp: CODE_EXP } : { room: ROOM, exp: EXP }) }));
     // eslint-disable-next-line prefer-const
     let server: ReturnType<typeof serveRpc>;
     const handlers = relayHandlers({
@@ -985,11 +1187,12 @@ describe('relayHandlers over RPC', () => {
     const socket = sockets[0]!;
     socket.open();
     socket.notice(true);
+    expect(await client.call('code', { api: API })).toEqual({ ok: true, code: CODE, exp: CODE_EXP });
     const phone = new Phone(fromBase64Url((opened as { key: string }).key)!);
     phone.join(socket);
     phone.hello(socket);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(seen).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'ar' }]);
+    expect(seen).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'ar', via: 'qr' }]);
     expect(await client.call('take', { session: 1 })).toBe(true);
     expect(await client.call('field', { input: 'text', value: 'x', max: 5 })).toBe(true);
     expect(await client.call('answer', { body: { k: 'ack', re: 77 } })).toBe(false);

@@ -7,7 +7,7 @@ import { QrCode } from '../pairing/PairPage';
 import type { RemoteView } from './companion';
 import { RemoteContent } from './RemoteScreen';
 
-// RELAY step 78a1: the phone remote's screen as drawn, each view in English and Arabic.
+// RELAY step 78a1: the phone remote's screen as drawn, each view in English and Arabic; step 78a2b's typed code and question.
 
 const en = appI18n('en-US', { isolate: false });
 const ar = appI18n('ar-SA', { isolate: false });
@@ -48,34 +48,61 @@ const words = (tree: unknown): string[] =>
     .map(textOf);
 const rootOf = (tree: unknown) => {
   const root = propsOf(tree);
-  return [root['data-testid'], root['data-view'], root['data-link'], root['data-up'], root['data-phone'], root['data-failure'], root['data-why']];
+  return [root['data-testid'], root['data-view'], root['data-link'], root['data-up'], root['data-phone'], root['data-failure'], root['data-why'], root['data-code'], root['data-sas']];
 };
 
 describe("the phone remote's screen as drawn", () => {
   it("shows the QR of the phone page's link with the steps; the state follows the TV's link and the phone", () => {
     for (const i18n of [en, ar]) {
-      const waiting = draw(i18n, { kind: 'code', link: LINK, qr: QR, up: true, phone: false });
-      expect(rootOf(waiting)).toEqual(['remote', 'code', LINK, 'true', 'false', '', '']);
+      const waiting = draw(i18n, { kind: 'code', link: LINK, qr: QR, up: true, phone: false, typed: null });
+      expect(rootOf(waiting)).toEqual(['remote', 'code', LINK, 'true', 'false', '', '', '', '']);
       expect(textOf(byTestId(waiting, 'remote-title'))).toBe(i18n.t('remote.title'));
       expect(words(waiting)).toEqual([i18n.t('remote.what'), i18n.t('pair.scan', { qr: 'QR' }), i18n.t('pair.waiting'), i18n.t('remote.private')]);
       const qr = walk(waiting).find((v) => v.type === QrCode)!;
       expect(propsOf(qr)['code']).toEqual({ qr: QR, typed: i18n.t('remote.title') });
       expect(propsOf(byTestId(waiting, 'remote-state')[0])['class']).toBe('pair__state');
       expect(buttonsOf(waiting)).toEqual([['remote-done', i18n.t('pair.done'), undefined]]);
-      const joining = draw(i18n, { kind: 'code', link: LINK, qr: QR, up: true, phone: true });
+      const joining = draw(i18n, { kind: 'code', link: LINK, qr: QR, up: true, phone: true, typed: null });
       expect(rootOf(joining)[4]).toBe('true');
       expect(textOf(byTestId(joining, 'remote-state'))).toBe(i18n.t('remote.joining'));
-      const down = draw(i18n, { kind: 'code', link: LINK, qr: QR, up: false, phone: true });
+      const down = draw(i18n, { kind: 'code', link: LINK, qr: QR, up: false, phone: true, typed: null });
       expect(rootOf(down)[3]).toBe('false');
       expect(textOf(byTestId(down, 'remote-state'))).toBe(i18n.t('remote.reconnecting'));
       expect(propsOf(byTestId(down, 'remote-state')[0])['class']).toBe('pair__state pair__state--trouble');
     }
   });
 
+  it("adds the typed code under the QR's steps: pairing's address line and the code in two groups, left to right (step 78a2b)", () => {
+    for (const i18n of [en, ar]) {
+      const tree = draw(i18n, { kind: 'code', link: LINK, qr: QR, up: true, phone: false, typed: { code: 'ABCD2345', address: 'api.test/r' } });
+      expect(rootOf(tree)).toEqual(['remote', 'code', LINK, 'true', 'false', '', '', 'ABCD2345', '']);
+      expect(words(tree)).toEqual([i18n.t('remote.what'), i18n.t('pair.scan', { qr: 'QR' }), i18n.t('pair.open'), 'api.test/r', i18n.t('pair.enter'), 'ABCD 2345', i18n.t('pair.waiting'), i18n.t('remote.private')]);
+      for (const id of ['remote-address', 'remote-code']) {
+        const p = propsOf(byTestId(tree, id)[0]);
+        expect([p['dir'], p['translate']], id).toEqual(['ltr', false]);
+      }
+      expect(buttonsOf(tree)).toEqual([['remote-done', i18n.t('pair.done'), undefined]]);
+    }
+  });
+
+  it('asks about a phone that came with the typed code: the six digits, left to right; "Allow" leads (step 78a2b)', () => {
+    for (const i18n of [en, ar]) {
+      const tree = draw(i18n, { kind: 'allow', sas: '042917' });
+      expect(rootOf(tree)).toEqual(['remote', 'allow', '', '', '', '', '', '', '042917']);
+      expect(textOf(byTestId(tree, 'remote-title'))).toBe(i18n.t('remote.allowTitle'));
+      expect(words(tree)).toEqual([i18n.t('remote.allowBody'), '042 917']);
+      expect(propsOf(byTestId(tree, 'remote-sas')[0])['dir']).toBe('ltr');
+      expect(buttonsOf(tree)).toEqual([
+        ['remote-allow', i18n.t('remote.allow'), 'primary'],
+        ['remote-refuse', i18n.t('remote.refuse'), undefined],
+      ]);
+    }
+  });
+
   it('shows the spinner while the room opens', () => {
     for (const i18n of [en, ar]) {
       const tree = draw(i18n, { kind: 'opening' });
-      expect(rootOf(tree)).toEqual(['remote', 'opening', '', '', '', '', '']);
+      expect(rootOf(tree)).toEqual(['remote', 'opening', '', '', '', '', '', '', '']);
       expect(words(tree)).toEqual([i18n.t('pair.opening')]);
       expect(buttonsOf(tree)).toEqual([['remote-done', i18n.t('pair.done'), undefined]]);
     }
@@ -84,7 +111,7 @@ describe("the phone remote's screen as drawn", () => {
   it('says why there is no room, the wait after too many first; "Try again" leads', () => {
     for (const i18n of [en, ar]) {
       const network = draw(i18n, { kind: 'unavailable', failure: 'network', retryMs: null });
-      expect(rootOf(network)).toEqual(['remote', 'unavailable', '', '', '', 'network', '']);
+      expect(rootOf(network)).toEqual(['remote', 'unavailable', '', '', '', 'network', '', '', '']);
       expect(textOf(byTestId(network, 'remote-error'))).toBe(i18n.t('remote.unavailable'));
       expect(buttonsOf(network)).toEqual([
         ['remote-retry', i18n.t('loading.retry'), 'primary'],
@@ -100,7 +127,7 @@ describe("the phone remote's screen as drawn", () => {
   it('says where a taken phone is, under "Phone connected"; "Done" leads', () => {
     for (const i18n of [en, ar]) {
       const here = draw(i18n, { kind: 'paired', up: true, phone: 'here' });
-      expect(rootOf(here)).toEqual(['remote', 'paired', '', 'true', 'here', '', '']);
+      expect(rootOf(here)).toEqual(['remote', 'paired', '', 'true', 'here', '', '', '', '']);
       expect(textOf(byTestId(here, 'remote-title'))).toBe(i18n.t('remote.connected'));
       expect(words(here)).toEqual([i18n.t('remote.connectedBody')]);
       expect(propsOf(byTestId(here, 'remote-state')[0])['class']).toBe('pair__text');
@@ -127,7 +154,7 @@ describe("the phone remote's screen as drawn", () => {
     for (const i18n of [en, ar]) {
       for (const why of ['time', 'gone'] as const) {
         const tree = draw(i18n, { kind: 'ended', why });
-        expect(rootOf(tree)).toEqual(['remote', 'ended', '', '', '', '', why]);
+        expect(rootOf(tree)).toEqual(['remote', 'ended', '', '', '', '', why, '', '']);
         expect(textOf(byTestId(tree, 'remote-ended'))).toBe(i18n.t('remote.ended'));
       }
       for (const why of ['taken', 'refused', 'failed'] as const) expect(textOf(byTestId(draw(i18n, { kind: 'ended', why }), 'remote-ended'))).toBe(i18n.t('remote.stopped'));
@@ -139,7 +166,25 @@ describe("the phone remote's screen as drawn", () => {
   });
 
   it('has its own words in each language: Arabic for every remote word', () => {
-    const keys = ['remote.title', 'remote.what', 'remote.joining', 'remote.reconnecting', 'remote.private', 'remote.connected', 'remote.connectedBody', 'remote.away', 'remote.left', 'remote.unavailable', 'remote.ended', 'remote.stopped', 'remote.disconnect'] as const;
+    const keys = [
+      'remote.title',
+      'remote.what',
+      'remote.joining',
+      'remote.reconnecting',
+      'remote.private',
+      'remote.connected',
+      'remote.connectedBody',
+      'remote.away',
+      'remote.left',
+      'remote.unavailable',
+      'remote.ended',
+      'remote.stopped',
+      'remote.disconnect',
+      'remote.allowTitle',
+      'remote.allowBody',
+      'remote.allow',
+      'remote.refuse',
+    ] as const;
     for (const key of keys) {
       expect(en.t(key)).not.toBe(key);
       expect(ARABIC.test(ar.t(key)), key).toBe(true);

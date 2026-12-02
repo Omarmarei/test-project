@@ -807,7 +807,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     nav: live.nav,
     session: () => dataEngine().relay(),
     relay: __RELAY_BASE__,
-    page: configRequest.base + '/r',
+    api: configRequest.base,
     lang: () => document.documentElement.lang,
   });
   openRemote = () => remotePage.open();

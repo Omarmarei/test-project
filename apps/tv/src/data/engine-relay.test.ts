@@ -102,11 +102,18 @@ class FakeSocket implements RelaySocket {
   }
 }
 
-/** `POST /v1/rooms` answered with a room. */
+/** Our API's origin, for the typed code (step 78a2b). */
+const API = 'http://api.test';
+/** The typed code's registrations the API heard: their bodies. */
+const registered: string[] = [];
+
+/** `POST /v1/rooms` answered with a room; `POST <API>/v1/remote` with a code. */
 const transport: ByteTransport = {
   get: (url, request) => {
-    if (url !== `${BASE}/v1/rooms` || request?.method !== 'POST') return Promise.reject(new Error(`unexpected ${url}`));
-    let body: Uint8Array | null = utf8(JSON.stringify({ room: ROOM, exp: EXP }));
+    if (request?.method !== 'POST' || (url !== `${BASE}/v1/rooms` && url !== `${API}/v1/remote`)) return Promise.reject(new Error(`unexpected ${url}`));
+    const room = url === `${BASE}/v1/rooms`;
+    if (!room) registered.push(request.body ?? '');
+    let body: Uint8Array | null = utf8(JSON.stringify(room ? { room: ROOM, exp: EXP } : { code: 'ABCD2345', exp: EXP + 600_000 }));
     return Promise.resolve({
       status: 201,
       header: () => null,
@@ -198,6 +205,21 @@ function listen(session: { on<K extends keyof RelaySessionEvents>(name: K, liste
 }
 
 describe('the data engine: relay (step 77c2a)', () => {
+  it("registers the room's typed code through its worker (step 78a2b): the room and a second key, never T", async () => {
+    registered.length = 0;
+    const t = setup();
+    const session = t.engine.relay();
+    await session.open(BASE, 'en');
+    expect(await session.code(API)).toEqual({ ok: true, code: 'ABCD2345', exp: EXP + 600_000 });
+    expect(t.workers[0]!.posted).toEqual(['open', 'code']);
+    expect(registered).toHaveLength(1);
+    const sent = JSON.parse(registered[0]!) as { room: string; tvPk: string };
+    expect(sent.room).toBe(ROOM);
+    expect(sent.tvPk).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(sent.tvPk).not.toBe(toBase64Url(ROOM_KEYS.publicKey));
+    session.close();
+  });
+
   it("runs a phone remote's session in a companion worker of its own: the calls and the events pass through, and close says bye and ends the worker", async () => {
     const t = setup();
     const session = t.engine.relay();
@@ -215,7 +237,7 @@ describe('the data engine: relay (step 77c2a)', () => {
     expect(phone.join()).toEqual({ k: 'hello', v: 1, lang: 'ar' });
     phone.send({ k: 'hello', n: 1, v: 1, lang: 'en', np: toBase64Url(phone.session!.reveal) });
     await vi.waitFor(() => expect(heard).toHaveLength(2));
-    expect(heard[1]).toEqual(['hello', { session: 1, sas: phone.session!.sas, lang: 'en' }]);
+    expect(heard[1]).toEqual(['hello', { session: 1, sas: phone.session!.sas, lang: 'en', via: 'qr' }]);
     expect(await session.take(1)).toBe(true);
     expect(phone.bodies()).toEqual([{ k: 'ack', re: 1 }]);
 

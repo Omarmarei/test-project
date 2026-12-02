@@ -79,7 +79,7 @@ describe("the phone's client under wrangler dev", () => {
     await until("the phone's hello at the TV", () => tvNamed('hello').length > 0);
     const [phoneHello] = phoneNamed('hello');
     expect(phoneHello).toEqual({ sas: expect.stringMatching(/^\d{6}$/), lang: 'en' });
-    expect(tvNamed('hello')).toEqual([{ session: 1, sas: phoneHello!.sas, lang: 'ar' }]);
+    expect(tvNamed('hello')).toEqual([{ session: 1, sas: phoneHello!.sas, lang: 'ar', via: 'qr' }]);
     expect(tv.take(1)).toBe(true);
     await until('taken', () => phoneNamed('taken').length > 0);
 

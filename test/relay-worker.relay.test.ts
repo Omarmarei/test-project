@@ -135,7 +135,7 @@ describe('the bundled companion worker against the relay under wrangler dev', ()
     expect(await phone.join()).toEqual({ k: 'hello', v: 1, lang: 'ar' });
     const hello = phone.send({ k: 'hello', v: 1, lang: 'en', np: toBase64Url(phone.session!.reveal) });
     await until('the hello', () => named('hello').length === 1);
-    expect(named('hello')).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'en' }]);
+    expect(named('hello')).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'en', via: 'qr' }]);
     expect(await client.call('take', { session: 1 })).toBe(true);
     expect(await phone.next()).toEqual({ k: 'ack', re: hello });
 

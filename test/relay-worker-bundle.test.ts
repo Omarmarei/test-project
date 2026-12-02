@@ -154,7 +154,7 @@ describe('the bundled companion worker', () => {
     expect(phone.join()).toEqual({ k: 'hello', v: 1, lang: 'ar' });
     const hello = phone.send({ k: 'hello', v: 1, lang: 'en', np: toBase64Url(phone.session!.reveal) });
     await vi.waitFor(() => expect(heard).toHaveLength(2));
-    expect(heard[1]).toEqual(['hello', { session: 1, sas: phone.session!.sas, lang: 'en' }]);
+    expect(heard[1]).toEqual(['hello', { session: 1, sas: phone.session!.sas, lang: 'en', via: 'qr' }]);
     expect(await client.call('take', { session: 1 })).toBe(true);
     expect(phone.bodies().map((b) => b.body)).toEqual([{ k: 'ack', re: hello }]);
 

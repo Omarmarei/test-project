@@ -25,8 +25,15 @@ import { misfits } from './text-fit';
  * sizes (`html[data-large-text]`, as main sets it; the screen has no list, whose rows Larger text
  * also scales).
  *
+ * Step 78a2b, the typed code: the TV shows a code under the QR with the page's address; a phone
+ * types it on `/r` (no link), both show the same six digits, and "Allow" connects it. "New code",
+ * another phone and "Don't allow": the phone is declined, and the TV opens a new room with a new
+ * code. The code view with its code and the question fit at both text sizes.
+ *
  * The TV's room opens go out with a TEST-NET `cf-connecting-ip` of their own, so the relay's 10
- * opens a minute for 127.0.0.1 stay with e2e/remote-page-api.spec.ts. Each test opens 4 rooms.
+ * opens a minute for 127.0.0.1 stay with e2e/remote-page-api.spec.ts: the QR tests' from 192.0.2.x,
+ * the typed tests' from 203.0.113.x. Each test opens 3 or 4 rooms; every room on show registers a
+ * typed code with the web server through the test front.
  */
 
 /** The relay's room opens, as the TV's companion worker asks them. */
@@ -231,6 +238,142 @@ for (const { locale, tag, n } of [
         await remote.expectFocus('phone-remote/actions/0');
         await remote.press('OK');
         await toLive();
+        await expect(page.getByTestId('remote-screen')).toHaveCount(0);
+      });
+    });
+
+    expect(found).toEqual({});
+    expect(errors).toEqual([]);
+  });
+
+  test(`the phone remote by its typed code: the code on the TV, typed on /r, the six digits on both; "Allow", then another phone and "Don't allow" (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(180_000);
+    const words = tag === 'ar' ? AR : ENGLISH;
+    const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    // Step 78a2b's own TEST-NET-3 pair for the relay's open limit (192.0.2.x is the QR test's, 198.51.100.x remote-page-api's).
+    const rooms = await routeRooms(page, `203.0.113.${SEED * 2 + n}`);
+    const screen: Locator = page.getByTestId('remote');
+    const found: Record<string, Misfit[]> = {};
+    const fits = async (name: string): Promise<void> => {
+      for (const large of [false, true]) {
+        await page.evaluate((on) => {
+          if (on) document.documentElement.setAttribute('data-large-text', 'on');
+          else document.documentElement.removeAttribute('data-large-text');
+        }, large);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        await page.waitForTimeout(150);
+        const list = await misfits(page);
+        const label = `${name}-${large ? 'large' : 'normal'}`;
+        if (list.length > 0) found[label] = list;
+        await page.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-${label}.png`, animations: 'disabled' });
+      }
+      await page.evaluate(() => document.documentElement.removeAttribute('data-large-text'));
+    };
+    /** The typed code on show once our API gave one: its text, grouped as the TV shows it, and the address. */
+    const shownCode = async (front: ApiFront): Promise<string> => {
+      await expect(screen).toHaveAttribute('data-code', /^[0-9A-HJKMNP-TV-Z]{8}$/, { timeout: 10_000 });
+      const code = (await screen.getAttribute('data-code'))!;
+      await expect(page.getByTestId('remote-code')).toHaveText(`${code.slice(0, 4)} ${code.slice(4)}`);
+      await expect(page.getByTestId('remote-address')).toHaveText(`${front.origin.replace(/^http:\/\//, '')}/r`);
+      return code;
+    };
+    /** A phone on `/r` with no link types `code`: the six digits it shows, as the TV must show them too. */
+    const typeOnPhone = async (phone: Page, front: ApiFront, code: string): Promise<string> => {
+      await phone.goto(`${front.origin}/r`);
+      const view = phone.getByTestId('remote');
+      await expect(view).toHaveAttribute('data-view', 'code');
+      await phone.getByTestId('code').fill(`${code.slice(0, 4).toLowerCase()} ${code.slice(4)}`);
+      await phone.getByTestId('code-submit').click();
+      await expect(view).toHaveAttribute('data-view', 'pairing', { timeout: 15_000 });
+      return (await phone.getByTestId('sas').textContent())!;
+    };
+
+    await withFront(async (front) => {
+      await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(front.origin)}`));
+
+      let firstCode = '';
+      let firstLink = '';
+      await test.step('Settings › "Phone remote": the QR and, under it, the typed code with the page’s address', async () => {
+        await openSettings(remote, next);
+        await toSettingsRow(remote, 'remote');
+        await remote.press('OK');
+        await remote.expectFocus('phone-remote/actions/0', 15_000);
+        await expect(screen).toHaveAttribute('data-view', 'code');
+        firstLink = (await screen.getAttribute('data-link'))!;
+        expect(firstLink).toMatch(LINK(front.origin));
+        firstCode = await shownCode(front);
+        await expect(page.getByText(words['pair.open'])).toBeVisible();
+        await expect(page.getByText(words['pair.enter'])).toBeVisible();
+        await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+        await fits('typed');
+      });
+
+      const context = await browser.newContext({ ...devices['Pixel 7'], locale });
+      try {
+        const phone = await context.newPage();
+        const phoneErrors = trackErrors(phone);
+        const phoneView = phone.getByTestId('remote');
+        await test.step('the phone types the code: the TV asks, with the six digits both show; "Allow" connects', async () => {
+          const sas = await typeOnPhone(phone, front, firstCode);
+          await expect(screen).toHaveAttribute('data-view', 'allow', { timeout: 10_000 });
+          await expect(page.getByTestId('remote-sas')).toHaveText(sas);
+          await expect(page.getByTestId('remote-title')).toHaveText(words['remote.allowTitle']);
+          await expect(page.getByTestId('remote-allow')).toHaveText(words['remote.allow']);
+          await expect(page.getByTestId('remote-refuse')).toHaveText(words['remote.refuse']);
+          await remote.expectFocus('phone-remote/actions/0');
+          await fits('allow');
+          await remote.press('OK');
+          await expect(screen).toHaveAttribute('data-view', 'paired');
+          await expect(screen).toHaveAttribute('data-phone', 'here');
+          await expect(phoneView).toHaveAttribute('data-view', 'connected', { timeout: 10_000 });
+          // The phone came by the typed code: its link holds the room and T2, never the QR's T.
+          const typedLink = new URL(phone.url());
+          const qrLink = new URL(firstLink);
+          expect(new URLSearchParams(typedLink.hash.slice(1)).get('r')).toBe(new URLSearchParams(qrLink.hash.slice(1)).get('r'));
+          expect(new URLSearchParams(typedLink.hash.slice(1)).get('k')).not.toBe(new URLSearchParams(qrLink.hash.slice(1)).get('k'));
+          expect(rooms.opened()).toBe(1);
+        });
+        expect(phoneErrors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+
+      const other = await browser.newContext({ ...devices['Pixel 7'], locale });
+      try {
+        const phone = await other.newPage();
+        const phoneErrors = trackErrors(phone);
+        await test.step('"New code", another phone types it, "Don’t allow": declined on the phone, a new room and code on the TV', async () => {
+          await remote.go(next, 'phone-remote/actions/1');
+          await remote.press('OK');
+          await expect(screen).toHaveAttribute('data-view', 'code');
+          const secondLink = (await screen.getAttribute('data-link'))!;
+          expect(secondLink).not.toBe(firstLink);
+          const secondCode = await shownCode(front);
+          expect(secondCode).not.toBe(firstCode);
+          expect(rooms.opened()).toBe(2);
+          const sas = await typeOnPhone(phone, front, secondCode);
+          await expect(screen).toHaveAttribute('data-view', 'allow', { timeout: 10_000 });
+          await expect(page.getByTestId('remote-sas')).toHaveText(sas);
+          await remote.go(next, 'phone-remote/actions/1');
+          await remote.press('OK');
+          await expect(phone.getByTestId('status')).toHaveAttribute('data-why', 'declined', { timeout: 10_000 });
+          await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 10_000 });
+          expect(await screen.getAttribute('data-link')).not.toBe(secondLink);
+          const thirdCode = await shownCode(front);
+          expect(thirdCode).not.toBe(secondCode);
+          expect(rooms.opened()).toBe(3);
+          await remote.expectFocus('phone-remote/actions/0');
+        });
+        expect(phoneErrors).toEqual([]);
+      } finally {
+        await other.close();
+      }
+
+      await test.step('"Done" closes the room: back on Settings › "Phone remote"', async () => {
+        await remote.press('OK');
+        await remote.expectFocus(settingsRow('remote'));
         await expect(page.getByTestId('remote-screen')).toHaveCount(0);
       });
     });

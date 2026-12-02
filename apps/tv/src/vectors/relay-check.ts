@@ -318,7 +318,7 @@ export async function checkRelay(options: RelayCheckOptions): Promise<VectorResu
       const session = phone().sealer();
       held.hello = phone().send({ k: 'hello', v: 1, lang: 'en', np: toBase64Url(session.reveal) });
       await wait('the hello at the app', () => hellos.length > 0);
-      if (!same(hellos[0], { session: 1, sas: session.sas, lang: 'en' })) fail(`the app heard ${canonical(hellos[0])}`);
+      if (!same(hellos[0], { session: 1, sas: session.sas, lang: 'en', via: 'qr' })) fail(`the app heard ${canonical(hellos[0])}`);
     });
 
     await step('relay.take', async () => {
