@@ -541,6 +541,16 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
   shows "Your TV can't take keys right now" until one is taken. The keys are disabled while the TV
   is away. Home isn't there: it's the TV's own key. Screenshots: `remote-pad-*.png` (the page alone)
   and `phone-remote-<en|ar>-pad.png` (the phone beside the TV app).
+- **The heartbeat (step 78b2):** the page's socket sends the relay's text `ping` as it opens and 30 s
+  after each pong; a pong missing 10 s later drops the socket and the page reconnects, keeping the
+  session. `e2e/remote-page-api.spec.ts` allows those pings, and only those, as the page's text frames.
+- **A key's latency (step 78b2):** `e2e/phone-remote-api.spec.ts`'s latency test (tv project,
+  English) taps DOWN and UP on the pad 20 times and prints a `[latency]` line: the tap to the first
+  painted frame with the TV's new focus, the phone's round trip from its key's frame to the TV's ack,
+  and the tap to the ack, each as median, p95 and max. Both pages run on the desktop's clock, through
+  the local relay (`wrangler dev`). It fails only if a median passes 1 s. On this desktop (leg 258, 20 taps, two runs): the tap to the TV's painted focus median 12.8 / 12.4 ms (p95 13.8 / 13.1, max 14.5 / 13.3); the phone's round trip median 13.1 / 12.6 ms (p95 14.0 / 13.5, max 15.0 / 13.5); the tap to the ack median 13.3 / 12.8 ms. A TV's and a real network's numbers are unknown until a TV and step 34.
+  Run it alone: `pnpm build:web`, then
+  `pnpm exec playwright test -c playwright.web.config.ts --project=tv e2e/phone-remote-api.spec.ts -g latency --workers=1`.
 - **Try it on the desktop:** `pnpm relay:dev`, then `pnpm build:web` and `pnpm --filter @lablo/web start`.
   Play the TV from Node (data's `RelayService` on Node's WebSocket, as `e2e/remote-page-api.spec.ts`'s
   `Tv`), and open `http://127.0.0.1:3100/r#r=<room>&k=<key>` in a narrow window. The page must be on a

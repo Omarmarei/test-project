@@ -35,10 +35,17 @@ import { misfits } from './text-fit';
  * another phone and "Don't allow": the phone is declined, and the TV opens a new room with a new
  * code. The code view with its code and the question fit at both text sizes.
  *
+ * Step 78b2, the latency harness (English only): 20 pad taps, DOWN and UP between two Settings
+ * rows; for each, the tap to the first painted frame with the TV's new focus, and the phone's round
+ * trip from its key's frame to the TV's ack. Both pages run on this desktop's clock
+ * (`performance.timeOrigin + performance.now()`). It prints the median, p95 and max (the runbook
+ * keeps a run's numbers) and gates only loosely: each median under `LATENCY_MEDIAN_MS`.
+ *
  * The TV's room opens go out with a TEST-NET `cf-connecting-ip` of their own, so the relay's 10
  * opens a minute for 127.0.0.1 stay with e2e/remote-page-api.spec.ts: the QR tests' from 192.0.2.x,
- * the typed tests' from 203.0.113.x. Each test opens 3 or 4 rooms; every room on show registers a
- * typed code with the web server through the test front.
+ * the typed tests' from 203.0.113.x, the latency test's from a /64 of 2001:db8:78b2::/48. Each test
+ * opens 1 to 4 rooms; every room on show registers a typed code with the web server through the
+ * test front.
  */
 
 /** The relay's room opens, as the TV's companion worker asks them. */
@@ -98,7 +105,136 @@ const PAD_ALERT = notice('pad', {
   ],
 });
 
+/** The latency harness's taps, and the loose gate on each median (this PC's timings swing 3×). */
+const LATENCY_TAPS = 20;
+const LATENCY_MEDIAN_MS = 1000;
+
+/** The phone page's record (step 78b2): its taps and its socket's binary frames, each on the desktop's clock. */
+interface LatencyLog {
+  readonly taps: number[];
+  readonly sent: number[];
+  readonly got: number[];
+}
+type LatencyWindow = Window & { __labloLatency?: LatencyLog; __labloFocusAt?: Promise<number | null> };
+
+/**
+ * An init script for the phone's page: a tap is a `click` (the pad's buttons act on it), a frame
+ * sent is a non-text `send` (not the heartbeat's ping), and a frame received is a non-text message
+ * on any socket the page sent on.
+ */
+function recordPhone(): void {
+  const w = window as LatencyWindow;
+  const at = (): number => performance.timeOrigin + performance.now();
+  const log: LatencyLog = { taps: [], sent: [], got: [] };
+  w.__labloLatency = log;
+  addEventListener('click', () => log.taps.push(at()), true);
+  const send = WebSocket.prototype.send;
+  const watched: WebSocket[] = [];
+  WebSocket.prototype.send = function (this: WebSocket, data: string | ArrayBufferLike | Blob | ArrayBufferView): void {
+    if (watched.indexOf(this) < 0) {
+      watched.push(this);
+      this.addEventListener('message', (event: MessageEvent) => {
+        if (typeof event.data !== 'string') log.got.push(at());
+      });
+    }
+    if (typeof data !== 'string') log.sent.push(at());
+    send.call(this, data);
+  };
+}
+
+/** On the TV's page: resolves with the time after the first painted frame whose focus is `expected` (as `RemoteDriver.timedPress`), or null after `timeoutMs`. */
+function armFocus({ expected, timeoutMs }: { expected: string; timeoutMs: number }): void {
+  const w = window as LatencyWindow;
+  const start = performance.now();
+  w.__labloFocusAt = new Promise<number | null>((resolve) => {
+    const tick = (): void => {
+      if (w.__LABLO_TEST__?.focusPath() === expected) setTimeout(() => resolve(performance.timeOrigin + performance.now()), 0);
+      else if (performance.now() - start > timeoutMs) resolve(null);
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+/** The value at `p` (0–1) of `values` sorted, nearest rank. */
+function percentile(values: readonly number[], p: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))]!;
+}
+
 const LINK = (origin: string): RegExp => new RegExp(`^${origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/r#r=[A-Za-z0-9_-]{22}&k=[A-Za-z0-9_-]{43}$`);
+
+test("a pad key's latency (step 78b2): the tap to the TV's painted focus, and the phone's round trip to the TV's ack", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const rooms = await routeRooms(page, `2001:db8:78b2:${SEED.toString(16)}::1`);
+  const screen = page.getByTestId('remote');
+  await withFront(async (front) => {
+    await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=en-US&api=${encodeURIComponent(front.origin)}`));
+    await openSettings(remote, 'RIGHT');
+    await toSettingsRow(remote, 'remote');
+    await remote.press('OK');
+    await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+    const link = (await screen.getAttribute('data-link'))!;
+    expect(rooms.opened()).toBe(1);
+    await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+
+    const context = await browser.newContext({ ...devices['Pixel 7'], locale: 'en-US' });
+    try {
+      await context.addInitScript(recordPhone);
+      const phone = await context.newPage();
+      const phoneErrors = trackErrors(phone);
+      await phone.goto(link);
+      await expect(phone.getByTestId('remote')).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
+      const pad = phone.getByTestId('pad');
+      await pad.locator('[data-key="BACK"]').click();
+      await remote.expectFocus(settingsRow('remote'));
+
+      const focus: number[] = [];
+      const roundTrip: number[] = [];
+      const tapToAck: number[] = [];
+      for (let i = 0; i < LATENCY_TAPS; i++) {
+        const [key, path] = i % 2 === 0 ? ['DOWN', settingsRow('backup')] : ['UP', settingsRow('remote')];
+        await phone.evaluate(() => {
+          const log = (window as LatencyWindow).__labloLatency!;
+          for (const list of [log.taps, log.sent, log.got]) list.length = 0;
+        });
+        await page.evaluate(armFocus, { expected: path, timeoutMs: 5_000 });
+        await pad.locator(`[data-key="${key}"]`).click();
+        const shown = await page.evaluate(() => (window as LatencyWindow).__labloFocusAt!);
+        if (shown === null) throw new Error(`tap ${i + 1} (${key}): the TV's focus never reached ${path}`);
+        await expect.poll(() => phone.evaluate(() => (window as LatencyWindow).__labloLatency!.got.length), { timeout: 5_000 }).toBeGreaterThan(0);
+        const log = await phone.evaluate(() => (window as LatencyWindow).__labloLatency!);
+        const [tap, sent, ack] = [log.taps[0]!, log.sent[0]!, log.got[0]!];
+        expect([log.taps.length, log.sent.length], `tap ${i + 1}: one tap, one frame`).toEqual([1, 1]);
+        expect(sent).toBeGreaterThanOrEqual(tap);
+        expect(ack).toBeGreaterThan(sent);
+        focus.push(shown - tap);
+        roundTrip.push(ack - sent);
+        tapToAck.push(ack - tap);
+        await remote.expectFocus(path);
+      }
+
+      const line = (name: string, values: number[]): string =>
+        `${name}: median ${percentile(values, 0.5).toFixed(1)} ms, p95 ${percentile(values, 0.95).toFixed(1)} ms, max ${Math.max(...values).toFixed(1)} ms`;
+      const report = [
+        `${LATENCY_TAPS} taps`,
+        line("the tap to the TV's painted focus", focus),
+        line("the phone's round trip (its key's frame to the TV's ack)", roundTrip),
+        line("the tap to the TV's ack", tapToAck),
+      ].join('; ');
+      console.log(`[latency] ${report}`);
+      test.info().annotations.push({ type: 'latency', description: report });
+      expect(percentile(focus, 0.5)).toBeLessThan(LATENCY_MEDIAN_MS);
+      expect(percentile(roundTrip, 0.5)).toBeLessThan(LATENCY_MEDIAN_MS);
+      expect(phoneErrors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+  expect(errors).toEqual([]);
+});
 
 for (const { locale, tag, n } of [
   { locale: 'en-US', tag: 'en', n: 1 },

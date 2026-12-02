@@ -1,7 +1,7 @@
 import { toBase64Url, utf8 } from '@lablo/crypto';
 import type { ByteTransport, RelaySocket, RpcPort, RpcServer } from '@lablo/data';
 import { relayHandlers, serveRpc } from '@lablo/data';
-import { RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
+import { RELAY_PING, RELAY_PONG, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkerLike } from '../data/engine';
 import { DataEngine, RELAY_CLOSE_GRACE_MS } from '../data/engine';
@@ -83,8 +83,17 @@ class Seat implements RelaySocket, PhoneSocket {
     this.tokens = capacity;
   }
 
-  send(data: Uint8Array): void {
+  send(data: Uint8Array | string): void {
     if (this.closed) return;
+    if (typeof data === 'string') {
+      // The heartbeat (step 78b2): the runtime answers a ping outside the room; any other text is refused.
+      later(() => {
+        if (this.closed) return;
+        if (data === RELAY_PING) this.onmessage?.({ data: RELAY_PONG });
+        else this.end(1003);
+      });
+      return;
+    }
     const copy = new Uint8Array(data);
     later(() => this.room.forward(this, copy));
   }
@@ -327,7 +336,7 @@ function failures(results: readonly { name: string; ok: boolean; detail: string 
 
 describe('checkRelay', () => {
   it('pins its limits', () => {
-    expect([RELAY_CHECK_BURST, RELAY_CHECK_END_MS, RELAY_CHECK_STEP_MS, RELAY_CHECK_SKEW_MS, RELAY_CHECK_PAGE_ROWS, RELAY_CHECK_PAGE_MIN]).toEqual([150, 30000, 10000, 2000, 200, 50]);
+    expect([RELAY_CHECK_BURST, RELAY_CHECK_END_MS, RELAY_CHECK_STEP_MS, RELAY_CHECK_SKEW_MS, RELAY_CHECK_PAGE_ROWS, RELAY_CHECK_PAGE_MIN]).toEqual([150, 2500, 10000, 2000, 200, 50]);
     // Past the relay's bucket: an unpaced burst would be closed with 4008.
     expect(RELAY_CHECK_BURST).toBeGreaterThan(RELAY_SOCKET_FRAMES.capacity);
     expect(RELAY_CHECK_NAMES).toEqual(['relay.open', 'relay.link', 'relay.join', 'relay.accept', 'relay.hello', 'relay.take', 'relay.key', 'relay.page', 'relay.burst', 'relay.bye', 'relay.left', 'relay.end']);

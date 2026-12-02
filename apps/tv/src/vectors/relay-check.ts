@@ -41,8 +41,13 @@ export type RelayCheckName = (typeof RELAY_CHECK_NAMES)[number];
 
 /** The burst's frames: past the relay's 100 a socket, so an unpaced burst would earn a 4008. */
 export const RELAY_CHECK_BURST = 150;
-/** The longest room B's end may come after its `exp` (local workerd closes it at hibernation, about 10 s late). */
-export const RELAY_CHECK_END_MS = 30000;
+/**
+ * The longest room B's end may come after its `exp`. The TV's socket has pinged (step 78b2), so local
+ * workerd closes it at once and Chromium 68 reads the room's 4000 (59 ms after the exp in leg 258).
+ * Without the ping it reads 1006 after 2 s and the retry's 4404 a second later (3.0 s in leg 250), so
+ * this bound holds the heartbeat's effect.
+ */
+export const RELAY_CHECK_END_MS = 2500;
 /** Each wait's limit. */
 export const RELAY_CHECK_STEP_MS = 10000;
 /** How early room B's end may come by the page's clock (the relay's `exp` is on its own clock). */
