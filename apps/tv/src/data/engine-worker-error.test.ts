@@ -53,7 +53,7 @@ function fakeWorker(handlers: RpcHandlers | null = null): FakeWorker {
 
 /** An engine whose workers are fakes, each kept by its name; the query worker answers the EPG refresh's two questions. */
 function setup(options: Partial<DataEngineOptions> = {}) {
-  const started: Record<WorkerName, FakeWorker[]> = { query: [], ingest: [], epg: [], config: [], pair: [], backup: [], telemetry: [], extras: [], licence: [] };
+  const started: Record<WorkerName, FakeWorker[]> = { query: [], ingest: [], epg: [], config: [], pair: [], backup: [], telemetry: [], extras: [], licence: [], relay: [] };
   const reports: WorkerError[] = [];
   const make = (name: WorkerName, handlers: RpcHandlers | null = null) => () => {
     const worker = fakeWorker(handlers);
@@ -74,6 +74,7 @@ function setup(options: Partial<DataEngineOptions> = {}) {
     startTelemetryWorker: make('telemetry'),
     startExtrasWorker: make('extras'),
     startLicenceWorker: make('licence'),
+    startRelayWorker: make('relay'),
     onWorkerError: (error) => reports.push(error),
     ...options,
   });
@@ -98,6 +99,7 @@ describe('the data engine: onWorkerError', () => {
       ['query', () => t.engine.summary(), /^Query worker failed: Uncaught Error: query$/],
       ['extras', () => t.engine.scanGuides({ texts: ['news'] }), /^Extras worker failed: Uncaught Error: extras$/],
       ['licence', () => t.engine.checkLicence(LICENCE), /^Licence worker failed: Uncaught Error: licence$/],
+      ['relay', () => t.engine.relay().open('http://relay.test', 'en'), /^Relay worker failed: Uncaught Error: relay$/],
     ];
     for (let i = 0; i < cases.length; i++) {
       const [name, call, failed] = cases[i]!;

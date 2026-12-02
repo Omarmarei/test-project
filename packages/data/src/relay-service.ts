@@ -112,8 +112,8 @@ export type RelayAnswer = Extract<RelayTvBody, { re: number }>;
 /** The focused field (step 78c). */
 export type RelayField = Omit<Extract<RelayTvBody, { k: 'field' }>, 'k'>;
 
-/** What the client tells the app, unasked. */
-export interface RelayEvents {
+/** What the client tells the app, unasked (a type, not an interface: `RpcClient`'s events are a record). */
+export type RelayEvents = {
   /** The tv seat is held (from the relay's notice) or not, and whether a phone holds its seat. */
   link: { readonly connected: boolean; readonly peer: boolean };
   /** A phone's hello whose reveal checked: `take` or `refuse` it. `sas`: the six digits it shows. */
@@ -124,7 +124,7 @@ export interface RelayEvents {
   left: { readonly session: number };
   /** The room is over: open another for a new QR. */
   ended: { readonly why: RelayEndReason };
-}
+};
 
 export type RelayEmit = <K extends keyof RelayEvents>(name: K, value: RelayEvents[K]) => void;
 

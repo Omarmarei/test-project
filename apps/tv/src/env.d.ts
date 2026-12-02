@@ -12,6 +12,8 @@ declare const __CONFIG_KEYS__: string[];
 declare const __PAYMENTWALL_KEY__: string | null;
 /** Replaced at build time (tv-defines.config.ts, step 76a2): a Tizen Partner build that sells through Samsung Checkout. */
 declare const __SAMSUNG_CHECKOUT__: boolean;
+/** Replaced at build time (tv-defines.config.ts, step 77c2a): the relay's origin the phone remote opens rooms on, without a trailing slash. */
+declare const __RELAY_BASE__: string;
 
 /**
  * Worker imports: `import HelloWorker from './workers/hello.worker?worker'`.

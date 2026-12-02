@@ -14,9 +14,10 @@ class OpensLast extends BaseSequencer {
 }
 
 /**
- * `pnpm test:relay` (RELAY steps 77a and 77c1, docs/runbooks/relay.md): the relay under a real
- * `wrangler dev` (apps/relay/test/global-setup.relay.ts), with WebSockets from Node: the relay's
- * own tests, and the TV's client against it (test/relay-client.relay.test.ts). Kept out of
+ * `pnpm test:relay` (RELAY steps 77a, 77c1 and 77c2a, docs/runbooks/relay.md): the relay under a
+ * real `wrangler dev` (apps/relay/test/global-setup.relay.ts), with WebSockets from Node: the relay's
+ * own tests, the TV's client against it (test/relay-client.relay.test.ts), and the bundled companion
+ * worker in a Chromium 68 stand-in realm (test/relay-worker.relay.test.ts). Kept out of
  * `pnpm test`, whose runs of the room's logic and the client's need no workerd. CI's `relay` job
  * runs it.
  */

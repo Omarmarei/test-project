@@ -341,14 +341,15 @@ export default defineConfig(
       // pairing's from `@lablo/protocol/pairing` for the link's sender (step 73b2b1). The relay
       // (step 77a) and later the TV's companion worker read `@lablo/protocol/relay`; the companion
       // worker and the phone page read the bodies inside the sealed frames from
-      // `@lablo/protocol/relay-frames` (step 77b2), which the index leaves out.
+      // `@lablo/protocol/relay-frames` (step 77b2), which the index leaves out. data's tenth worker is
+      // that companion worker (step 77c2a).
       'boundaries/entry-point': [
         'error',
         {
           default: 'disallow',
           rules: [
             { target: ['*'], allow: 'src/index.ts' },
-            { target: ['data'], allow: ['src/client.ts', 'src/query.worker.ts', 'src/ingest.worker.ts', 'src/epg.worker.ts', 'src/config.worker.ts', 'src/pair.worker.ts', 'src/backup.worker.ts', 'src/telemetry.worker.ts', 'src/extras.worker.ts', 'src/licence.worker.ts', 'src/check-backup.ts'] },
+            { target: ['data'], allow: ['src/client.ts', 'src/query.worker.ts', 'src/ingest.worker.ts', 'src/epg.worker.ts', 'src/config.worker.ts', 'src/pair.worker.ts', 'src/backup.worker.ts', 'src/telemetry.worker.ts', 'src/extras.worker.ts', 'src/licence.worker.ts', 'src/relay.worker.ts', 'src/check-backup.ts'] },
             { target: ['core'], allow: ['src/check-qr.ts'] },
             { target: ['crypto'], allow: ['src/check-vectors.ts', 'src/backup-code.ts'] },
             // platform-tizen's Samsung Checkout (step 76a2), which only licence.js imports (main.js never holds it).

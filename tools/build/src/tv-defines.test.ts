@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEV_API_BASE, DEV_PAYMENTWALL_KEY, PAYMENTWALL_PROJECT_KEY, PRODUCTION_API_BASE, SAMSUNG_CHECKOUT, appIdFor, defineValues, readConfigKeys, trustedConfigKeys, tvDefines } from '../../../tv-defines.config';
+import { DEV_API_BASE, DEV_PAYMENTWALL_KEY, DEV_RELAY_BASE, PAYMENTWALL_PROJECT_KEY, PRODUCTION_API_BASE, PRODUCTION_RELAY_BASE, SAMSUNG_CHECKOUT, appIdFor, defineValues, readConfigKeys, trustedConfigKeys, tvDefines } from '../../../tv-defines.config';
 import { checkAppinfo, checkConfigXml, fillCheckout, fillTemplate } from './platform-files';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
@@ -33,7 +33,7 @@ describe('tvDefines', () => {
     const keys = JSON.parse(readFileSync(path.join(ROOT, 'config/keys.json'), 'utf8')) as { production: string[]; dev: string };
     const { version } = JSON.parse(readFileSync(path.join(ROOT, 'apps/tv/package.json'), 'utf8')) as { version: string };
     expect(keys.dev).toBe(DEV);
-    expect(tvDefines('dev')).toEqual({ apiBase: DEV_API_BASE, version, configKeys: [...keys.production, DEV], paymentwallKey: DEV_PAYMENTWALL_KEY, samsungCheckout: false });
+    expect(tvDefines('dev')).toEqual({ apiBase: DEV_API_BASE, version, configKeys: [...keys.production, DEV], paymentwallKey: DEV_PAYMENTWALL_KEY, samsungCheckout: false, relayBase: DEV_RELAY_BASE });
     expect(tvDefines('package').version).toBe(version);
     // No production domain before step 34: the TV build asks the dev address (on a TV, itself).
     expect(PRODUCTION_API_BASE).toBeNull();
@@ -45,11 +45,15 @@ describe('tvDefines', () => {
     // Nor Samsung Checkout before Samsung's Q1 answer (step 76a2): the Public Seller build.
     expect(SAMSUNG_CHECKOUT).toBe(false);
     expect(tvDefines('package').samsungCheckout).toBe(false);
+    // Nor a relay host before step 34 (step 77c2a): the TV build asks `pnpm relay:dev`'s address.
+    expect(PRODUCTION_RELAY_BASE).toBeNull();
+    expect(DEV_RELAY_BASE).toBe('http://127.0.0.1:8790');
+    expect(tvDefines('package').relayBase).toBe('http://127.0.0.1:8790');
   });
 
   it('gives a TV build the dev key while there are no production keys', () => {
     const dir = repo({ production: [], dev: DEV });
-    expect(tvDefines('package', dir)).toEqual({ apiBase: DEV_API_BASE, version: '1.2.3', configKeys: [DEV], paymentwallKey: null, samsungCheckout: false });
+    expect(tvDefines('package', dir)).toEqual({ apiBase: DEV_API_BASE, version: '1.2.3', configKeys: [DEV], paymentwallKey: null, samsungCheckout: false, relayBase: DEV_RELAY_BASE });
     expect(tvDefines('dev', dir).configKeys).toEqual([DEV]);
   });
 
@@ -60,14 +64,15 @@ describe('tvDefines', () => {
   });
 
   it('turns the constants into define values (JSON literals)', () => {
-    expect(defineValues({ apiBase: 'http://a.test', version: '0.1.0', configKeys: [P1, DEV], paymentwallKey: 't_key', samsungCheckout: true })).toEqual({
+    expect(defineValues({ apiBase: 'http://a.test', version: '0.1.0', configKeys: [P1, DEV], paymentwallKey: 't_key', samsungCheckout: true, relayBase: 'https://r.test' })).toEqual({
       __API_BASE__: '"http://a.test"',
       __APP_VERSION__: '"0.1.0"',
       __CONFIG_KEYS__: `["${P1}","${DEV}"]`,
       __PAYMENTWALL_KEY__: '"t_key"',
       __SAMSUNG_CHECKOUT__: 'true',
+      __RELAY_BASE__: '"https://r.test"',
     });
-    const plain = defineValues({ apiBase: 'http://a.test', version: '0.1.0', configKeys: [P1], paymentwallKey: null, samsungCheckout: false });
+    const plain = defineValues({ apiBase: 'http://a.test', version: '0.1.0', configKeys: [P1], paymentwallKey: null, samsungCheckout: false, relayBase: DEV_RELAY_BASE });
     expect([plain.__PAYMENTWALL_KEY__, plain.__SAMSUNG_CHECKOUT__]).toEqual(['null', 'false']);
   });
 });
