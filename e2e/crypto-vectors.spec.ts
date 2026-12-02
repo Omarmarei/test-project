@@ -19,7 +19,7 @@ const INDEX = path.resolve(import.meta.dirname, '../dist/tv-vectors/index.html')
 const VECTORS = path.resolve(import.meta.dirname, '../packages/crypto/test/vectors.json');
 
 /** The page's report global (apps/tv/src/vectors/vectors-protocol.ts). */
-type VectorsWindow = Window & { __LABLO_VECTORS__?: { page: Run; worker: Run; backup: Run } };
+type VectorsWindow = Window & { __LABLO_VECTORS__?: { page: Run; worker: Run; backup: Run; relay: Run | null } };
 
 interface Run {
   readonly results: ReadonlyArray<{ readonly name: string; readonly ok: boolean; readonly detail: string }> | null;
@@ -62,5 +62,8 @@ test('the crypto vectors and protocol samples pass from file:// in the page and 
   expect(report.backup.results?.map((r) => r.name)).toEqual(BACKUP_CHECK_NAMES);
   await expect(page.locator('#out')).toContainText(`backup worker: ${BACKUP_CHECK_NAMES.length}/${BACKUP_CHECK_NAMES.length} passed`);
   expect(await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).not.toContain('lablo-backup-check');
+  // No `?relay=` in the address: no relay run (step 77c2b; the old engines run it against wrangler dev).
+  expect(report.relay).toBeNull();
+  await expect(page.locator('#out')).not.toContainText('relay');
   expect(errors).toEqual([]);
 });

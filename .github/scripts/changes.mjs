@@ -1,6 +1,7 @@
 // Which CI jobs a pull request needs, from the files it changes (`.github/workflows/ci.yml`'s
 // `changes` job; RELAY steps 40ci and 54). Docs alone run none; the old engines run when the TV
-// bundles or their harness can change; media when the code its tests play, ingest or serve does;
+// bundles, their harness or the relay their vectors page runs against can change; media when the
+// code its tests play, ingest or serve does;
 // web when the backend or the packages it shares with the TV do; relay when the relay or the
 // packages it imports do (step 77a).
 //
@@ -18,7 +19,8 @@ import { fileURLToPath } from 'node:url';
 /** Files every job depends on: the workspace, the lockfile, the workflow and its scripts. */
 const SHARED = /^package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^\.github\//;
 
-const ENGINES = /^apps\/tv\/|^packages\/[^/]+\/src\/|^packages\/crypto\/test\/|^tools\/(engines|build|fonts)\//;
+/** The TV bundles and their harness, and the relay the vectors page's relay run serves (step 77c2b). */
+const ENGINES = /^apps\/(tv|relay)\/|^packages\/[^/]+\/src\/|^packages\/crypto\/test\/|^tools\/(engines|build|fonts)\//;
 
 /**
  * What the media job's tests exercise (`pnpm verify:media`, `pnpm bench`, the mock's image): the

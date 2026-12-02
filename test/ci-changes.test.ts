@@ -74,10 +74,11 @@ describe('the changes job', () => {
     }
   });
 
-  it('runs only the relay (and verify) for the relay, and the relay for the packages it imports (step 77a)', () => {
-    expect(jobs(['apps/relay/src/room.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true });
-    expect(jobs(['apps/relay/wrangler.json', 'apps/relay/package.json'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true });
-    expect(jobs(['apps/relay/test/relay.relay.test.ts']).relay).toBe(true);
+  it('runs the relay (and verify) for the relay, the relay for the packages it imports (step 77a), and the engines for its app', () => {
+    // The vectors page's relay run (step 77c2b) runs the relay's app under wrangler dev in the engines job.
+    expect(jobs(['apps/relay/src/room.ts'])).toEqual({ code: true, engines: true, media: false, web: false, relay: true });
+    expect(jobs(['apps/relay/wrangler.json', 'apps/relay/package.json'])).toEqual({ code: true, engines: true, media: false, web: false, relay: true });
+    expect(jobs(['apps/relay/test/relay.relay.test.ts'])).toMatchObject({ engines: false, relay: true });
     expect(jobs(['vitest.relay.config.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true });
     expect(jobs(['packages/protocol/src/relay.ts'])).toMatchObject({ relay: true, web: true });
     expect(jobs(['packages/crypto/src/hash.ts']).relay).toBe(true);

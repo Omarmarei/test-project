@@ -44,7 +44,10 @@
  * polyfills it filled must be exactly the ones the engine lacks.
  * Last, the crypto vectors page (dist/tv-vectors, step 29b1): @lablo/crypto's shared vectors
  * in the page and in a Blob worker, every check with Node's answer under Node's names; then the
- * backup worker's checks (step 32b) in a second Blob worker, with the engine's IndexedDB.
+ * backup worker's checks (step 32b) in a second Blob worker, with the engine's IndexedDB; then
+ * (step 77c2b) the companion worker driven by `DataEngine.relay()` against apps/relay under
+ * `wrangler dev`, which this harness starts (src/relay-server.ts) and each container reaches as its
+ * own 127.0.0.1:8790, the TV build's dev relay address, the page playing the phone.
  *
  * Options:
  *   --engine chrome68                     repeatable; default all (68 is the only one)
@@ -88,11 +91,25 @@ import type { PairServer } from './src/pair-server';
 import { startPairServer } from './src/pair-server';
 import type { PairingRun } from './src/pairing';
 import { PAIR_ORIGIN, PAIR_PORT, evaluatePairing, pairingSummary, pairingUrl, runPairing } from './src/pairing';
+import type { RelayServer } from './src/relay-server';
+import { RELAY_ORIGIN, RELAY_PORT, startRelayServer } from './src/relay-server';
 import type { PlatformRun, TvPlatform } from './src/scenario';
 import { TV_PLATFORMS, evaluateRun, readProbe, runPlatform } from './src/scenario';
 import type { AppScreen, Variant } from './src/variants';
 import { APP_VARIANT, BACKUP_SEEDS, CSS_SEEDS, DEV_VARIANT, PAIR_SEEDS, SEEDS, WALK_SEEDS, mustPass, screenPlatforms, stageApp, stageCssSeed, stageDev, stageNoPolyfills, stageSeed, variantDist } from './src/variants';
-import { VECTORS_DIR, VECTORS_SEED, evaluateVectors, runVectors, stageVectors, stageVectorsSeed, vectorsSummary, vectorsUrl } from './src/vectors';
+import {
+  VECTORS_DIR,
+  VECTORS_RELAY_SEED,
+  VECTORS_SEED,
+  evaluateVectors,
+  relayTimes,
+  runVectors,
+  seedFailures,
+  stageVectors,
+  stageVectorsSeed,
+  vectorsSummary,
+  vectorsUrl,
+} from './src/vectors';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const OUT = path.join(ROOT, 'artifacts/engines');
@@ -105,8 +122,11 @@ const LOAD_TIMEOUT_MS = 60_000;
 const LIVE_TIMEOUT_MS = 8_000;
 /** The lab's whole run at launch, S2's write test included. */
 const LAB_TIMEOUT_MS = 120_000;
-/** Every crypto vector in the page, then in the worker (two N = 2^15 scrypts and RFC 7914's p = 16). */
-const VECTORS_TIMEOUT_MS = 180_000;
+/**
+ * Every crypto vector in the page, then in the worker (two N = 2^15 scrypts and RFC 7914's p = 16),
+ * then the relay run (step 77c2b: about 30 s, room B's end waited for).
+ */
+const VECTORS_TIMEOUT_MS = 240_000;
 
 const log = (line: string): void => console.log(line);
 
@@ -133,8 +153,14 @@ interface RunReport {
   readonly onboarding: readonly WalkTimes[] | null;
   /** The lab's session in artifacts/engines/lab-logs, and its counts (lab runs only). */
   readonly lab: { readonly session: string | null; readonly summary: string } | null;
-  /** The crypto vectors page: each run's time and the backup's scrypt in it, ms (vectors runs only). */
-  readonly vectors: { readonly pageMs: number | null; readonly workerMs: number | null; readonly pageScryptMs: number | null; readonly workerScryptMs: number | null } | null;
+  /** The crypto vectors page: each run's time and the backup's scrypt in it, ms, and the relay run's time per check (vectors runs only). */
+  readonly vectors: {
+    readonly pageMs: number | null;
+    readonly workerMs: number | null;
+    readonly pageScryptMs: number | null;
+    readonly workerScryptMs: number | null;
+    readonly relayMs: Readonly<Record<string, number>> | null;
+  } | null;
   /** Onboarding by phone: each walk's code and add times, the QR code's version, its screenshots (pairing runs only). */
   readonly pairing?: ReadonlyArray<{
     readonly language: WalkLanguage;
@@ -365,18 +391,23 @@ async function runLabs(client: CdpClient, engine: Engine, server: LabServer, lab
   return reports;
 }
 
-/** A vectors page to run: the real one must pass, the seed must fail. */
+/** A vectors page to run: the real one must pass, the seeds must fail on their own check. */
 interface VectorsTarget {
   readonly variant: string;
   readonly dir: string;
   readonly mustPass: boolean;
+  /** Its relay run against `RELAY_ORIGIN` (step 77c2b). */
+  readonly relay: boolean;
+  /** A seed's own check, which must be among its failures. */
+  readonly failing?: string;
 }
 
 async function runVectorsPages(client: CdpClient, engine: Engine, targets: readonly VectorsTarget[], expected: readonly string[]): Promise<RunReport[]> {
   const reports: RunReport[] = [];
   for (const target of targets) {
-    const run = await runVectors(client, vectorsUrl(target.dir), VECTORS_TIMEOUT_MS);
-    const failures = evaluateVectors(run, engine, expected);
+    const run = await runVectors(client, vectorsUrl(target.dir, target.relay ? RELAY_ORIGIN : null), VECTORS_TIMEOUT_MS);
+    const found = evaluateVectors(run, engine, expected, target.relay);
+    const failures = target.failing === undefined ? found : seedFailures(found, target.failing);
     const report = run.state?.report ?? null;
     const scryptMs = (results: ReadonlyArray<{ readonly name: string; readonly ms: number }> | null | undefined): number | null =>
       results?.find((r) => r.name === 'backup[0].master')?.ms ?? null;
@@ -400,6 +431,7 @@ async function runVectorsPages(client: CdpClient, engine: Engine, targets: reado
         workerMs: report?.worker.ms ?? null,
         pageScryptMs: scryptMs(report?.page.results),
         workerScryptMs: scryptMs(report?.worker.results),
+        relayMs: relayTimes(run),
       },
       failures,
       mustPass: target.mustPass,
@@ -408,7 +440,8 @@ async function runVectorsPages(client: CdpClient, engine: Engine, targets: reado
     const verdict = failures.length === 0 ? 'PASS' : 'FAIL';
     const unexpected = target.mustPass === (failures.length === 0) ? '' : '  <-- UNEXPECTED';
     log(`  ${target.variant.padEnd(30)} ${'both'.padEnd(6)} ${'vectors'.padEnd(10)} ${verdict} ${(run.durationMs / 1000).toFixed(1)} s${unexpected}${vectorsSummary(run)}`);
-    for (const failure of failures) log(`      ${failure}`);
+    if (failures.length === 0 && found.length > 0) log(`      (a seed that failed, but not on its own check ${target.failing ?? ''})`);
+    for (const failure of found) log(`      ${failure}`);
   }
   return reports;
 }
@@ -534,6 +567,7 @@ async function runEngine(
   labs: { readonly server: LabServer; readonly targets: readonly LabTarget[] },
   vectors: { readonly targets: readonly VectorsTarget[]; readonly expected: readonly string[] },
   pair: PairServer,
+  relay: RelayServer,
   backupLookupId: string,
   keep: boolean,
   hour: number,
@@ -553,6 +587,8 @@ async function runEngine(
     const version = await waitForDevtools(running.port, 60_000);
     // The pairing walk's API, as the TV build takes it: on the device itself (step 31c2b).
     forwardToHost(running.container, PAIR_PORT, pair.port);
+    // The vectors page's relay run: the TV build's dev relay address, on the device too (step 77c2b).
+    forwardToHost(running.container, RELAY_PORT, relay.port);
     const client = await connectToPage(running.port);
     try {
       await client.send('Page.enable');
@@ -656,7 +692,7 @@ async function main(): Promise<void> {
   const labTargets: LabTarget[] = [{ variant: 'lab', dir: LAB_DIR, mustPass: true }];
   const vectorsDir = stageVectors(distVectors, VARIANTS_DIR);
   if (vectorsDir === null) throw new Error(`${path.relative(ROOT, distVectors)} has no crypto vectors page: run pnpm build:tv first`);
-  const vectorsTargets: VectorsTarget[] = [{ variant: 'crypto-vectors', dir: VECTORS_DIR, mustPass: true }];
+  const vectorsTargets: VectorsTarget[] = [{ variant: 'crypto-vectors', dir: VECTORS_DIR, mustPass: true, relay: true }];
   // What every engine must answer: Node's own run of the same vectors, all passing.
   const nodeVectors = await checkVectors(JSON.parse(readFileSync(path.join(ROOT, 'packages/crypto/test/vectors.json'), 'utf8')) as CryptoVectors);
   const nodeFailures = nodeVectors.filter((r) => !r.ok);
@@ -690,7 +726,9 @@ async function main(): Promise<void> {
     stageLabSeed(labDir, VARIANTS_DIR);
     labTargets.push({ variant: LAB_SEED.id, dir: LAB_SEED.id, mustPass: false });
     stageVectorsSeed(vectorsDir, VARIANTS_DIR);
-    vectorsTargets.push({ variant: VECTORS_SEED.id, dir: VECTORS_SEED.id, mustPass: false });
+    vectorsTargets.push({ variant: VECTORS_SEED.id, dir: VECTORS_SEED.id, mustPass: false, relay: false, failing: VECTORS_SEED.failing });
+    stageVectorsSeed(vectorsDir, VARIANTS_DIR, VECTORS_RELAY_SEED);
+    vectorsTargets.push({ variant: VECTORS_RELAY_SEED.id, dir: VECTORS_RELAY_SEED.id, mustPass: false, relay: true, failing: VECTORS_RELAY_SEED.failing });
     log('\nbuilding the no-polyfills variant (test only)');
     variants.push(stageNoPolyfills(ROOT, VARIANTS_DIR));
   }
@@ -706,17 +744,27 @@ async function main(): Promise<void> {
   log(`lab: mock provider on port ${server.port}, records in ${path.relative(ROOT, labLogs)}`);
   const pair = await startPairServer();
   log(`pairing: the stand-in on port ${pair.port}, reached in each engine as ${PAIR_ORIGIN}`);
+  let relay: RelayServer;
+  try {
+    relay = await startRelayServer(ROOT);
+  } catch (error) {
+    server.stop();
+    await pair.stop();
+    throw error;
+  }
+  log(`relay: wrangler dev on port ${relay.port}, reached in each engine as ${RELAY_ORIGIN}`);
   const reports: RunReport[] = [];
   try {
     for (const engine of engines) {
       const zip = await ensureEngineZip(engine, cacheDir, log);
       reports.push(
-        ...(await runEngine(engine, zip, image, variants, checks, { server, targets: labTargets }, { targets: vectorsTargets, expected: expectedVectors }, pair, backupLookupId, values.keep, hour)),
+        ...(await runEngine(engine, zip, image, variants, checks, { server, targets: labTargets }, { targets: vectorsTargets, expected: expectedVectors }, pair, relay, backupLookupId, values.keep, hour)),
       );
     }
   } finally {
     server.stop();
     await pair.stop();
+    await relay.stop();
   }
 
   writeFileSync(path.join(OUT, 'report.json'), `${JSON.stringify(reports, null, 2)}\n`);
