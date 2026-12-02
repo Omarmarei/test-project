@@ -65,7 +65,7 @@ describe('the migrations', () => {
 });
 
 describe('the tables', () => {
-  it('are the four of architecture.md §3.2 and the licence’s five (ADR-016 §G), plus Prisma’s own', async () => {
+  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G) and the remote’s codes (ADR-017), plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
@@ -75,6 +75,7 @@ describe('the tables', () => {
       'Household',
       'Licence',
       'PairSession',
+      'RemoteCode',
       'Seat',
       'TelemetryEvent',
       'Trial',

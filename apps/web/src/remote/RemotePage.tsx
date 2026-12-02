@@ -4,15 +4,18 @@
  * The remote page `/r` (RELAY step 77d2, ADR-017): the phone's end of the TV's phone remote. The TV's
  * QR opens it with the room and the TV's key in the fragment; `remote.ts` joins the room with this
  * phone's seat key for it (`seats.ts`, in `localStorage`) over the page's one socket (`socket.ts`),
- * and `state.ts` turns what the client says into the view. The remote's pad and keyboard come in
- * steps 78b and 78c. Every text comes from `catalog.ts`.
+ * and `state.ts` turns what the client says into the view. With no link, the page asks for the
+ * code the TV shows (step 78a2a, `code-entry.ts`) and opens its room as the QR's link would. The
+ * remote's pad and keyboard come in steps 78b and 78c. Every text comes from `catalog.ts`.
  */
 import type { ReactNode, RefObject } from 'react';
-import { useEffect, useReducer, useRef } from 'react';
+import { useEffect, useMemo, useReducer, useRef } from 'react';
+import { createRemoteApi } from '../phone/api';
 import type { MessageKey } from '../phone/catalog';
 import { t as translate } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
+import { submitRemoteCode } from './code-entry';
 import type { PhoneEndReason } from './phone-relay';
 import type { Remote } from './remote';
 import { startRemote } from './remote';
@@ -42,6 +45,9 @@ const END_TEXT: Readonly<Record<PhoneEndReason, { readonly title: MessageKey; re
 
 const LINK_TEXT: Readonly<Record<RemoteLink, MessageKey>> = { up: 'remote.up', down: 'remote.down', away: 'remote.away' };
 
+/** A code as the TV shows it, for the format's hint (`/p`'s too). */
+const EXAMPLE_CODE = '7K3M Q9XD';
+
 /** The page's `localStorage`, or null where the browser refuses it. */
 function pageStorage(): SeatStorage | null {
   try {
@@ -54,9 +60,10 @@ function pageStorage(): SeatStorage | null {
 export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
   const [state, dispatch] = useReducer(reduceRemote, initialLang, initialRemoteState);
   const { lang, view } = state;
-  const t = (key: MessageKey): string => translate(lang, key);
+  const t: T = (key, values) => translate(lang, key, values);
   const remote = useRef<Remote | null>(null);
   const langNow = useRef<Lang>(initialLang);
+  const api = useMemo(() => createRemoteApi(), []);
 
   // The link in the fragment, joined once; closed when the page goes, joined again when it comes back
   // from the back-forward cache. A new QR opened in this tab changes only the fragment: load it again.
@@ -111,6 +118,24 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
     else remote.current?.rejoin();
   };
 
+  const entry: Entry = {
+    input: (input) => dispatch({ type: 'codeInput', input }),
+    // A code found sets the fragment: the page's hashchange loads the room, as a QR's link.
+    submit: () =>
+      void submitRemoteCode(state, {
+        api,
+        dispatch,
+        open: (fragment) => {
+          window.location.hash = fragment;
+        },
+      }),
+    // A broken link out of the address bar (no reload), then the field.
+    typeCode: () => {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      dispatch({ type: 'code' });
+    },
+  };
+
   return (
     <div className="phone" lang={lang} dir={dirOf(lang)} data-testid="remote" data-view={view.kind}>
       <header className="phone__header">
@@ -119,12 +144,19 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
           {t('lang.other')}
         </button>
       </header>
-      <main className="phone__main">{body(view, t, heading, act)}</main>
+      <main className="phone__main">{body(view, t, heading, act, entry)}</main>
     </div>
   );
 }
 
-type T = (key: MessageKey) => string;
+type T = (key: MessageKey, values?: Readonly<Record<string, string | number>>) => string;
+
+/** The typed code's field: what was typed, sent, and the broken link's way to it. */
+interface Entry {
+  readonly input: (input: string) => void;
+  readonly submit: () => void;
+  readonly typeCode: () => void;
+}
 
 function card(t: T, heading: RefObject<HTMLHeadingElement | null>, title: MessageKey, children: ReactNode): ReactNode {
   return (
@@ -149,12 +181,81 @@ function Sas({ sas, t }: { readonly sas: string; readonly t: T }): ReactNode {
   );
 }
 
-function body(view: RemoteView, t: T, heading: RefObject<HTMLHeadingElement | null>, act: (why: PhoneEndReason) => void): ReactNode {
+/** The code's error, in the page's words. */
+function codeError(t: T, view: Extract<RemoteView, { kind: 'code' }>): string {
+  if (view.error === 'format') return t('code.format', { example: EXAMPLE_CODE });
+  if (view.error === 'unknown') return t('code.unknown');
+  if (view.error === 'limited') return t('error.limited', { n: Math.ceil(view.retryAfterS / 60) });
+  return t('error.network');
+}
+
+function CodeEntry({ view, t, heading, entry }: { view: Extract<RemoteView, { kind: 'code' }>; t: T; heading: RefObject<HTMLHeadingElement | null>; entry: Entry }): ReactNode {
+  const error = view.error;
+  return card(
+    t,
+    heading,
+    'remote.codeTitle',
+    <>
+      <p className="phone__muted">{t('remote.codeBody')}</p>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          entry.submit();
+        }}
+      >
+        <label className="phone__label" htmlFor="code">
+          {t('code.label')}
+        </label>
+        <input
+          id="code"
+          className="phone__input phone__input--code"
+          dir="ltr"
+          value={view.input}
+          onChange={(event) => entry.input(event.target.value)}
+          autoComplete="off"
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="go"
+          maxLength={16}
+          aria-invalid={error === 'format' || error === 'unknown' ? true : undefined}
+          aria-describedby={error === null ? undefined : 'code-error'}
+          readOnly={view.busy}
+          data-testid="code"
+        />
+        {error === null ? null : (
+          <p id="code-error" role="alert" className="phone__error" data-error={error} data-testid="code-error">
+            {codeError(t, view)}
+          </p>
+        )}
+        <button type="submit" className="phone__button" disabled={view.busy} data-testid="code-submit">
+          {view.busy ? t('code.checking') : t('remote.codeContinue')}
+        </button>
+      </form>
+      <p className="phone__private">{t('remote.private')}</p>
+    </>,
+  );
+}
+
+function body(view: RemoteView, t: T, heading: RefObject<HTMLHeadingElement | null>, act: (why: PhoneEndReason) => void, entry: Entry): ReactNode {
   switch (view.kind) {
     case 'starting':
       return null;
     case 'bad':
-      return card(t, heading, 'remote.badTitle', <p role="alert">{t('remote.bad')}</p>);
+      return card(
+        t,
+        heading,
+        'remote.badTitle',
+        <>
+          <p role="alert">{t('remote.bad')}</p>
+          <button type="button" className="phone__button" onClick={entry.typeCode} data-testid="action">
+            {t('remote.badAction')}
+          </button>
+        </>,
+      );
+    case 'code':
+      return <CodeEntry view={view} t={t} heading={heading} entry={entry} />;
     case 'connecting':
       return card(
         t,

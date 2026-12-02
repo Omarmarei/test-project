@@ -63,7 +63,8 @@ will live only in Vercel's settings and in a gitignored `.env`, which Omar fills
 - **The tables** (`apps/web/prisma/schema.prisma`, architecture.md §3.2–3.4): `PairSession`,
   `Backup` (the metadata; the envelope goes to R2), `TelemetryEvent`, `DiagReport`. Steps 31–33
   change their own table with their own migration. Step 71a adds the licence's five: `Trial`,
-  `Household`, `Seat`, `Licence`, `Voucher` ("The licence's tables" below).
+  `Household`, `Seat`, `Licence`, `Voucher` ("The licence's tables" below). Step 78a2a adds
+  `RemoteCode`, the typed code's registry ("The remote page" below).
 - **Never a column for an IP address, a URL, a host, a device id or a credential.**
   `database.web.test.ts` splits every column's name into words and rejects those
   (`FORBIDDEN_COLUMN_WORDS` in `apps/web/test/web-db.ts`).
@@ -505,11 +506,33 @@ step 77d2"). The server component (`src/app/r/page.tsx`) only picks the language
 browser (`src/remote/`): the fragment, the seat key, the phone's relay client and its socket.
 
 - **Reaching it:** the TV's QR (step 78a) opens `https://<domain>/r#r=<room>&k=<T>`. The fragment stays
-  in the address bar (a reload finds the room again); it never reaches our server.
+  in the address bar (a reload finds the room again); it never reaches our server. `/r` alone asks for
+  the code the TV shows (step 78a2a, below).
 - **The relay's origin:** the build's `LABLO_RELAY_ORIGIN` (without it `http://127.0.0.1:8790`, `pnpm
   relay:dev`'s), inlined into the page and named in `/r`'s `Content-Security-Policy` (`connect-src 'self'
   ws(s)://<relay>`). `/p` and the legal pages keep their own policy.
 - **The seat key:** in `localStorage` (`lablo.remote.seats`), one per room, for a room's life.
+- **The typed code (step 78a2a; ADR-017 "The typed code"):** `/r` with no fragment shows a field for the
+  code the TV shows beside its QR (the TV's side is step 78a2b).
+  - `POST /v1/remote` (the TV, any origin) with `{room, tvPk}` answers 201 `{code, exp}`.
+    `GET /v1/remote/:code` (the page) answers `{room, tvPk, exp}`, or 404 for a code that is unknown or
+    past its 10 minutes. The table `RemoteCode` keeps the code's hash, the room and the key; each create
+    deletes the rows past their end.
+  - Rate limits per address (the limiter's keyed hash of the address, as pairing's): `remote-new`, 20
+    creates per 10 minutes; `remote-code`, 30 reads per 10 minutes.
+  - For a code found, the page writes `r=<room>&k=<key>` into its fragment and loads it as a QR's link.
+  - Until step 78a2b no TV registers a code: only the e2e or a hand-made POST does.
+  - **See it:** `pnpm build:web`, then `pnpm exec playwright test -c playwright.web.config.ts
+    --project=remote -g typed.code --headed --workers=1` (stop `pnpm relay:dev` first; about 40 s), or
+    the screenshots `artifacts/screenshots/remote-code-*.png`. By hand, with the TV played from Node as
+    below and a code POSTed for its room:
+    1. open `http://127.0.0.1:3100/r` in a narrow window: "Connect to your TV" and the field;
+    2. type `7K3M` and press "Connect": the format error, with the example `7K3M Q9XD`;
+    3. type `ZZZZ ZZZZ`: the "unknown code" error;
+    4. type the real code in lower case with a space: the address gains `#r=…&k=…` and the six digits
+       show; take the session on the TV: connected;
+    5. open `/r#r=abc&k=def`: "This link doesn't work"; "Type a code instead" brings the field back,
+       and the fragment leaves the address bar.
 - **Try it on the desktop:** `pnpm relay:dev`, then `pnpm build:web` and `pnpm --filter @lablo/web start`.
   Play the TV from Node (data's `RelayService` on Node's WebSocket, as `e2e/remote-page-api.spec.ts`'s
   `Tv`), and open `http://127.0.0.1:3100/r#r=<room>&k=<key>` in a narrow window. The page must be on a
@@ -517,8 +540,9 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
   127.0.0.1 from any other page.
 - **E2E (`pnpm e2e:web --project=remote`):** the fourth web server is `wrangler dev` on 127.0.0.1:8790
   (never one left running: stop `pnpm relay:dev` first), rooms of 30 s, its state in
-  `artifacts/relay-e2e-state`. The spec opens 4 rooms of the relay's 10 a minute from an address, so
-  run it at most twice a minute. Screenshots: `artifacts/screenshots/remote-*.png`.
+  `artifacts/relay-e2e-state`. The spec opens 4 rooms of the relay's 10 a minute from 127.0.0.1 (the
+  typed-code tests' 2 carry a TEST-NET `cf-connecting-ip` of their own), so run it at most twice a
+  minute. Screenshots: `artifacts/screenshots/remote-*.png`.
 - **The TV's side (step 78a1):** the TV's "Phone remote" makes the QR (ADR-017 "The TV's screen").
   Its e2e is `e2e/phone-remote-api.spec.ts` in the `tv` project (`pnpm e2e:web --project=tv
   phone-remote`, about 40 s a test): the TV's dev app, the same `wrangler dev`, and the real `/r` on a

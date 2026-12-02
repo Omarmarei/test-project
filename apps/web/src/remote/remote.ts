@@ -1,9 +1,10 @@
 /**
- * The remote page's controller (RELAY step 77d2): the link's fragment, the room's seat key, and the
- * phone's client (`PhoneRelay`, step 77d1) joined over the page's socket. The client's events
- * reach the page as `state.ts`'s; the seat key is dropped at the ends that leave it useless (the
- * room's time, a room gone, a seat another phone holds, a refusal). The page closes it on
- * `pagehide` and rejoins on `pageshow` from the back-forward cache.
+ * The remote page's controller (RELAY step 77d2): the link's fragment (or, with none, the typed
+ * code's field: step 78a2a, `code-entry.ts`), the room's seat key, and the phone's client
+ * (`PhoneRelay`, step 77d1) joined over the page's socket. The client's events reach the page as
+ * `state.ts`'s; the seat key is dropped at the ends that leave it useless (the room's time, a room
+ * gone, a seat another phone holds, a refusal). The page closes it on `pagehide` and rejoins on
+ * `pageshow` from the back-forward cache.
  */
 import type { PhoneEndReason, PhoneRelayEmit, PhoneSocket, PhoneTimers } from './phone-relay';
 import { PhoneRelay } from './phone-relay';
@@ -34,11 +35,14 @@ export interface Remote {
 
 const NOTHING: Remote = { rejoin: () => undefined, close: () => undefined };
 
-/** Reads the link from `hash` and joins its room; a link that doesn't work says so (`bad`) and opens nothing. */
+/**
+ * Reads the link from `hash` and joins its room. No link at all shows the typed code's field
+ * (`code`, step 78a2a); a link that doesn't work says so (`bad`). Neither opens anything.
+ */
 export function startRemote(hash: string, deps: RemoteDeps): Remote {
   const target = readRemoteFragment(hash);
   if (target === null) {
-    deps.dispatch({ type: 'bad' });
+    deps.dispatch(hash === '' || hash === '#' ? { type: 'code' } : { type: 'bad' });
     return NOTHING;
   }
   const emit: PhoneRelayEmit = (name, value) => {

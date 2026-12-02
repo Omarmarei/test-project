@@ -135,6 +135,7 @@ describe('the views', () => {
 const VIEWS: Record<RemoteView['kind'], RemoteState> = {
   starting: start,
   bad: run(start, { type: 'bad' }),
+  code: run(start, { type: 'code' }),
   connecting,
   waiting,
   pairing,
