@@ -879,8 +879,9 @@ describe('"Lock channel" and "Unlock channel" (RELAY step 38c1)', () => {
     expect(editActions(target(edit('a', { locked: true })), PIN)).toEqual(['rename', 'number', 'hide', 'unlock', 'reset', 'cancel']);
     // A locked one without a PIN now (a restore): still "Unlock channel" (the pad says there is none).
     expect(editActions(target(edit('a', { locked: true })), NO_LOCKS)).toEqual(['rename', 'number', 'hide', 'unlock', 'reset', 'cancel']);
-    // Without the pad, never.
-    expect(editActions(target(edit('a', { locked: true })))).toEqual(['rename', 'number', 'hide', 'reset', 'cancel']);
+    // Without the pad, never; nor "Undo my changes" on a locked one, which would unlock it (step 78f1).
+    expect(editActions(target(edit('a', { locked: true })))).toEqual(['rename', 'number', 'hide', 'cancel']);
+    expect(editActions(target(edit('a', { locked: true }), false))).toEqual(['cancel']);
     expect(editActions(target(edit('a', { locked: true }), false), PIN)).toEqual(['reset', 'cancel']);
   });
 
@@ -1019,7 +1020,7 @@ describe('Settings › "Channels" and the locks (RELAY step 38c1)', () => {
     const t = await page(engine);
     t.editor.close();
     await t.press('DOWN', 'OK');
-    expect(t.editor.actions.value).toEqual(['rename', 'number', 'hide', 'reset', 'cancel']);
+    expect(t.editor.actions.value).toEqual(['rename', 'number', 'hide', 'cancel']);
     await t.press('BACK');
     const u = setup(withEdits(edit('b', { locked: true })));
     u.engine.locks = { pin: true, unlocked: true, kinds: ['live'] };
@@ -1029,6 +1030,34 @@ describe('Settings › "Channels" and the locks (RELAY step 38c1)', () => {
     await u.press('BACK');
     u.editor.openOver(ITEMS.b!, u.closed, u.stop);
     await flush();
-    expect(u.editor.actions.value).toEqual(['rename', 'number', 'hide', 'reset', 'cancel']);
+    expect(u.editor.actions.value).toEqual(['rename', 'number', 'hide', 'cancel']);
+  });
+
+  it("asks the PIN before \"Undo my changes\" on a locked channel, whose lock goes with its other changes (step 78f1); an unlocked one's undo asks none", async () => {
+    const engine = withEdits(edit('b', { locked: true, name: 'Bee' }), edit('a', { name: 'Alpha' }));
+    engine.locks = { pin: true, unlocked: true, kinds: ['live'] };
+    const pad = fakePad();
+    const t = setup(engine, pad);
+    t.editor.openOver(ITEMS.b!, t.closed, t.stop);
+    await flush();
+    expect(t.editor.actions.value).toEqual(['rename', 'number', 'hide', 'unlock', 'reset', 'cancel']);
+    await t.choose('reset');
+    expect(pad.asks).toHaveLength(1);
+    expect(t.engine.edits).toEqual([]);
+    // (The pad closed without the PIN: asked again on the next OK.)
+    await t.choose('reset');
+    expect(pad.asks).toHaveLength(2);
+    pad.asks[1]!();
+    await flush();
+    expect(t.engine.edits).toEqual([{ kind: 'channel', change: { op: 'reset', key: 'b' } }]);
+    expect(t.editor.screen.value).toBeNull();
+    t.editor.openOver(ITEMS.a!, t.closed, t.stop);
+    await flush();
+    await t.choose('reset');
+    expect(pad.asks).toHaveLength(2);
+    expect(t.engine.edits).toEqual([
+      { kind: 'channel', change: { op: 'reset', key: 'b' } },
+      { kind: 'channel', change: { op: 'reset', key: 'a' } },
+    ]);
   });
 });

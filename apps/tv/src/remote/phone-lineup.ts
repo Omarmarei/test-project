@@ -34,6 +34,8 @@ import { storedSources } from '../onboarding/engine-loader';
  * - **`play`** looks the key up among the rows built, finds the channel where it is stored now
  *   (`locate`), closes the TV's keyboard, reports the activity and plays it from its group (`open`,
  *   a reminder's Watch). Not among the rows, or not found: `missing`.
+ * - **`drop`** (step 78f1): an edit went through, so the held rows may be stale; the next page
+ *   reads its scope again.
  */
 
 /** The rows of one page (the worker may cut a page that doesn't fit one body). */
@@ -81,6 +83,8 @@ export interface PhoneLineup {
   play(key: string): Promise<RelayAckReason | null>;
   /** No phone any more: the held scope goes. */
   stop(): void;
+  /** An edit went through (step 78f1): the held rows go, so a later page reads afresh. */
+  drop(): void;
 }
 
 /** The scope a phone is paging, and the rows built from it so far. */
@@ -293,6 +297,10 @@ export function createPhoneLineup(options: PhoneLineupOptions): PhoneLineup {
 
     stop() {
       seq += 1;
+      held = null;
+    },
+
+    drop() {
       held = null;
     },
   };

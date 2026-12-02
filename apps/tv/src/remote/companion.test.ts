@@ -17,7 +17,8 @@ import { REMOTE_ACTIONS, REMOTE_CODE_RENEW_MS, REMOTE_CODE_RETRY_MS, REMOTE_SCRE
  * for a phone that came with it. Step 78b1: a taken phone's keys go where the remote's would and
  * are acked, or refused. Step 78c: a taken phone hears the TV's focused field and types into it.
  * Step 78d: its search is answered a page at a time and its pick opens. Step 78e1: its lineup too,
- * and a pick the search doesn't hold plays from the lineup; edits are refused.
+ * and a pick the search doesn't hold plays from the lineup. Step 78f1: its edits are written and
+ * acked, and one that went through makes the lineup read its scope afresh.
  */
 
 const RELAY = 'http://relay.test:8790';
@@ -204,6 +205,8 @@ function setup(options: Partial<CompanionOptions> = {}) {
   /** Main's lineup for a phone's (step 78e1): one source with one group of one channel; `played` what it played. */
   const lined = { played: [] as string[], throws: false };
   const channel = { key: 'x:s1:live:2', src: 's1', kind: 'live', name: 'Two', group: 'News', chno: null } as CatalogItem;
+  /** Main's edits for a phone's (step 78f1): what the worker answers, what was written, the live screen's reads after. */
+  const edited = { write: true as boolean | 'throw', edits: [] as unknown[], changed: [] as boolean[] };
   let activity = 0;
   const doc = new FakeDocument();
   const companion = createCompanion({
@@ -267,6 +270,20 @@ function setup(options: Partial<CompanionOptions> = {}) {
         lined.played.push(located.item.key);
       },
     },
+    edits: {
+      engine: {
+        profile: () => Promise.resolve({ doc: { sources: [{ id: 's1', name: 'One TV' }] } } as never),
+        categories: () => Promise.resolve([{ catIdx: 0, name: 'News', count: 1, chunks: [1] }]),
+        itemsByKey: (req) => Promise.resolve(req.keys.indexOf(channel.key) === -1 ? [] : [channel]),
+        editProfile: (edit) => {
+          edited.edits.push(edit);
+          return edited.write === 'throw' ? Promise.reject(new Error('no worker')) : Promise.resolve(edited.write);
+        },
+      },
+      changed: (lists) => {
+        edited.changed.push(lists);
+      },
+    },
     doc: () => doc as never,
     ...options,
   });
@@ -280,7 +297,7 @@ function setup(options: Partial<CompanionOptions> = {}) {
     nav.handle('OK');
     await flush();
   };
-  return { nav, companion, sessions, last, view, press, timers, gate, keyboard, doc, found, lined, activity: () => activity, setLang: (next: string) => (lang = next) };
+  return { nav, companion, sessions, last, view, press, timers, gate, keyboard, doc, found, lined, edited, activity: () => activity, setLang: (next: string) => (lang = next) };
 }
 
 /** A companion showing the QR of an opened room. */
@@ -527,12 +544,82 @@ describe('a phone taken', () => {
     expect(t.activity()).toBe(0);
   });
 
-  it('refuses an edit until step 78f, once', async () => {
+  it('answers an edit once written (step 78f1): acked when it went through, its reason when not; main reads again only after one that went through', async () => {
     const t = await withPhone();
-    t.last().emit('request', { session: 1, body: { k: 'edit', n: 9, edit: { kind: 'channel', change: { op: 'hide', key: 'x:s1:live:1' } } } });
-    expect(t.last().answers).toEqual([{ k: 'ack', re: 9, why: 'refused' }]);
-    expect(t.nav.top.id).toBe(REMOTE_SCREEN);
-    expect(t.activity()).toBe(0);
+    t.last().emit('request', { session: 1, body: { k: 'edit', n: 9, edit: { kind: 'channel', change: { op: 'hide', key: 'x:s1:live:2' } } } });
+    await flush();
+    expect(t.last().answers).toEqual([{ k: 'ack', re: 9 }]);
+    expect(t.edited.edits).toMatchObject([{ kind: 'channel', change: { op: 'hide', item: { key: 'x:s1:live:2', src: 's1', kind: 'live' } } }]);
+    expect(t.edited.changed).toEqual([false]);
+    // A key the catalog doesn't have; a write that changes nothing; one that throws.
+    t.last().emit('request', { session: 1, body: { k: 'edit', n: 10, edit: { kind: 'channel', change: { op: 'hide', key: 'x:s1:live:3' } } } });
+    await flush();
+    t.edited.write = false;
+    t.last().emit('request', { session: 1, body: { k: 'edit', n: 11, edit: { kind: 'favourite', change: { op: 'newList', id: 'p1', name: 'Mine' } } } });
+    await flush();
+    t.edited.write = 'throw';
+    t.last().emit('request', { session: 1, body: { k: 'edit', n: 12, edit: { kind: 'favourite', change: { op: 'newList', id: 'p1', name: 'Mine' } } } });
+    await flush();
+    expect(t.last().answers.slice(1)).toEqual([
+      { k: 'ack', re: 10, why: 'missing' },
+      { k: 'ack', re: 11, why: 'refused' },
+      { k: 'ack', re: 12, why: 'refused' },
+    ]);
+    expect(t.edited.changed).toEqual([false]);
+    expect([t.nav.top.id, t.activity()]).toEqual([REMOTE_SCREEN, 0]);
+  });
+
+  it('makes the lineup read its scope afresh after an edit that went through, not after a refused one (step 78f1)', async () => {
+    const t = await withPhone();
+    t.last().emit('request', { session: 1, body: { k: 'lineup', n: 5, of: { t: 'sources' }, from: 0 } });
+    await flush();
+    // From here a read of the lineup fails, so only a page past the held rows answers.
+    t.lined.throws = true;
+    t.last().emit('request', { session: 1, body: { k: 'lineup', n: 6, of: { t: 'sources' }, from: 100 } });
+    await flush();
+    expect(t.last().answers[1]).toEqual({ k: 'lineup', re: 6, total: 1, from: 100, rows: [] });
+    t.edited.write = false;
+    t.last().emit('request', { session: 1, body: { k: 'edit', n: 7, edit: { kind: 'favourite', change: { op: 'newList', id: 'p1', name: 'Mine' } } } });
+    await flush();
+    // Still held after a refused edit.
+    t.last().emit('request', { session: 1, body: { k: 'lineup', n: 8, of: { t: 'sources' }, from: 100 } });
+    await flush();
+    expect(t.last().answers.slice(2)).toEqual([
+      { k: 'ack', re: 7, why: 'refused' },
+      { k: 'lineup', re: 8, total: 1, from: 100, rows: [] },
+    ]);
+    t.edited.write = true;
+    t.last().emit('request', { session: 1, body: { k: 'edit', n: 9, edit: { kind: 'favourite', change: { op: 'newList', id: 'p1', name: 'Mine' } } } });
+    await flush();
+    // Dropped: the same page reads the scope again (and here that read fails).
+    t.last().emit('request', { session: 1, body: { k: 'lineup', n: 10, of: { t: 'sources' }, from: 100 } });
+    await flush();
+    expect(t.last().answers.slice(4)).toEqual([
+      { k: 'ack', re: 9 },
+      { k: 'ack', re: 10, why: 'refused' },
+    ]);
+  });
+
+  it("refuses an edit under the gate, as a key, and one whose router throws before it runs; writes one under the licence's lock (step 78f1)", async () => {
+    const t = await withPhone();
+    t.gate.on = true;
+    t.last().emit('request', { session: 1, body: { k: 'edit', n: 5, edit: { kind: 'channel', change: { op: 'hide', key: 'x:s1:live:2' } } } });
+    await flush();
+    t.gate.on = false;
+    t.gate.throws = true;
+    t.last().emit('request', { session: 1, body: { k: 'edit', n: 6, edit: { kind: 'channel', change: { op: 'hide', key: 'x:s1:live:2' } } } });
+    await flush();
+    expect(t.last().answers).toEqual([
+      { k: 'ack', re: 5, why: 'refused' },
+      { k: 'ack', re: 6, why: 'refused' },
+    ]);
+    expect(t.edited.edits).toEqual([]);
+    t.gate.throws = false;
+    t.found.locked = true;
+    t.last().emit('request', { session: 1, body: { k: 'edit', n: 7, edit: { kind: 'channel', change: { op: 'hide', key: 'x:s1:live:2' } } } });
+    await flush();
+    expect(t.last().answers[2]).toEqual({ k: 'ack', re: 7 });
+    expect(t.edited.edits).toHaveLength(1);
   });
 
   it("answers the lineup with its page of rows, and a pick of its channel the search doesn't hold plays it (step 78e1)", async () => {

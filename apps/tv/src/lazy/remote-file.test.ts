@@ -38,7 +38,9 @@ function setup(load?: (options: RemoteFileOptions) => Promise<RemoteFile>) {
   const search = { find: () => new Promise<never>(() => undefined), items: () => Promise.resolve([]), locked: () => false, open: () => undefined };
   const never = (): Promise<never> => new Promise<never>(() => undefined);
   const lineup = { engine: { profile: never, categories: never, sourceStatus: never, items: never, itemsByKey: never }, locked: () => false, locate: never, open: () => undefined };
-  const base = { nav, session: quiet, relay: 'http://relay.test', api: 'http://api.test', lang: () => 'en', keys, search, lineup };
+  // (Step 78f1: the edits' engine and the live screen's reads go to remote.js as main gave them.)
+  const edits = { engine: { profile: never, categories: never, itemsByKey: never, editProfile: never }, changed: () => undefined };
+  const base = { nav, session: quiet, relay: 'http://relay.test', api: 'http://api.test', lang: () => 'en', keys, search, lineup, edits };
   return { nav, base, host: createRemoteFileHost(load === undefined ? base : { ...base, load }) };
 }
 
