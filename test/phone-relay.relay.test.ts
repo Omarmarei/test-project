@@ -5,7 +5,8 @@
  * cut, a burst of keys past the relay's 100-frame bucket (only the phone's pacing keeps it from a
  * 4008), the phone's own reconnect with the session going on, and the room's end reaching both.
  * apps/web/test/phone-relay.test.ts covers the client in detail over fakes, and
- * test/phone-relay-tv.test.ts beside the TV's client over an in-memory relay.
+ * test/phone-relay-tv.test.ts beside the TV's client over an in-memory relay. Both clients' sockets
+ * ping as they open and get the runtime's pong (step 78b2), so the room's end reaches them at once.
  *
  * One open (the address has 10 a minute: 2 + 1 + 1 + 6 before the relay file's last test, which
  * vitest.relay.config.ts runs last). The room lives `TEST_TTL_MS`, so the steps before its end are quick.
@@ -17,6 +18,8 @@ import { afterEach, describe, expect, inject, it } from 'vitest';
 import { TEST_TTL_MS } from '../apps/relay/test/global-setup.relay';
 import type { PhoneOutcome, PhoneRelayEvents, PhoneSocket } from '../apps/web/src/remote/phone-relay';
 import { PhoneRelay, newPhoneSeatKey } from '../apps/web/src/remote/phone-relay';
+import type { Beats } from './relay-heartbeat';
+import { countBeats } from './relay-heartbeat';
 
 const base = inject('relayUrl');
 
@@ -47,9 +50,14 @@ describe("the phone's client under wrangler dev", () => {
   it("joins the TV's room, shares its six digits, carries a key, a page and a paced burst, keeps its session across its reconnect, and ends at the room's time", async () => {
     const tvEvents: TvEvent[] = [];
     let manual = false;
+    const tvBeats: Beats[] = [];
     const tv: RelayService = new RelayService({
       transport: fetchTransport(),
-      socket: (url) => new WebSocket(url) as unknown as RelaySocket,
+      socket: (url) => {
+        const ws = new WebSocket(url);
+        tvBeats.push(countBeats(ws));
+        return ws as unknown as RelaySocket;
+      },
       emit: (name, value) => {
         tvEvents.push({ name, value } as TvEvent);
         if (name === 'request' && !manual) tv.answer({ k: 'ack', re: (value as RelayEvents['request']).body.n });
@@ -60,10 +68,12 @@ describe("the phone's client under wrangler dev", () => {
 
     const phoneEvents: PhoneEvent[] = [];
     const sockets: WebSocket[] = [];
+    const beats: Beats[] = [];
     const phone = new PhoneRelay({
       socket: (url) => {
         const ws = new WebSocket(url);
         sockets.push(ws);
+        beats.push(countBeats(ws));
         return ws as unknown as PhoneSocket;
       },
       emit: (name, value) => phoneEvents.push({ name, value } as PhoneEvent),
@@ -85,6 +95,12 @@ describe("the phone's client under wrangler dev", () => {
 
     // A key, then a page the TV cuts to one body.
     expect(await phone.request({ k: 'key', key: 'OK' })).toEqual({ ok: true, answer: { k: 'ack', re: 2 } });
+    // The heartbeat: each side pinged as its socket opened, and the runtime answered.
+    await until('the pongs', () => beats[0]!.pongs === 1 && tvBeats[0]!.pongs === 1);
+    expect([beats[0], tvBeats[0]]).toEqual([
+      { pings: 1, pongs: 1 },
+      { pings: 1, pongs: 1 },
+    ]);
     manual = true;
     const page = phone.request({ k: 'lineup', of: { t: 'sources' }, from: 0 });
     await until('the page request', () => tvNamed('request').length === 2);
@@ -109,10 +125,13 @@ describe("the phone's client under wrangler dev", () => {
     expect(await phone.request({ k: 'key', key: 'BACK' })).toEqual({ ok: true, answer: { k: 'ack', re: 4 + BURST } });
     expect(tvNamed('hello')).toHaveLength(1);
     expect(phoneNamed('hello')).toHaveLength(1);
+    await until("the new socket's pong", () => beats[1]!.pongs === 1);
 
     // The room's end (its close event comes at the room's next hibernation: ADR-017).
     await until("the room's end at the phone", () => phoneNamed('ended').length > 0, room.exp - Date.now() + 25000);
     expect(phoneNamed('ended')).toEqual([{ why: 'time' }]);
+    // Pinged sockets: the end at once, not at the room's next hibernation.
+    expect(Date.now() - room.exp).toBeLessThan(3000);
     await until("the room's end at the TV", () => tvNamed('ended').length > 0, 15000);
     expect(tvNamed('ended')).toEqual([{ why: 'time' }]);
     expect(sockets).toHaveLength(2);

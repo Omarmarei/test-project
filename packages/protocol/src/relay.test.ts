@@ -4,6 +4,10 @@ import {
   RELAY_CLOSE,
   RELAY_FRAME_MAX_BYTES,
   RELAY_FRAME_MIN_BYTES,
+  RELAY_PING,
+  RELAY_PING_MS,
+  RELAY_PONG,
+  RELAY_PONG_TIMEOUT_MS,
   RELAY_ROOM_IDLE_MS,
   RELAY_ROOM_TTL_MS,
   RELAY_SEATS,
@@ -20,6 +24,12 @@ describe('the relay (step 77a)', () => {
     // A secretbox frame's nonce and tag: nothing shorter can be sealed.
     expect(RELAY_FRAME_MIN_BYTES).toBe(40);
     expect(RELAY_FRAME_MAX_BYTES).toBe(65536);
+  });
+
+  it("pins the heartbeat by value (steps 77e and 78b2): the text frames, a ping every 30 s, a pong's 10 s", () => {
+    expect([RELAY_PING, RELAY_PONG]).toEqual(['ping', 'pong']);
+    expect(RELAY_PING_MS).toBe(30 * 1000);
+    expect(RELAY_PONG_TIMEOUT_MS).toBe(10 * 1000);
   });
 
   it('pins its close codes: ours in 4000-4999, the standard ones for data it refuses', () => {

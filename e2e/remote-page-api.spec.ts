@@ -3,7 +3,7 @@ import { devices, expect, test } from '@playwright/test';
 import type { ByteTransport, RelayEvents, RelaySocket, RelayTimers } from '@lablo/data';
 import { RELAY_RETRY_MS, RelayService, fetchTransport } from '@lablo/data';
 import { newBoxKeyPair, randomBytes, toBase64Url } from '@lablo/crypto';
-import { remoteCodeResponseSchema } from '@lablo/protocol/relay';
+import { RELAY_PING, remoteCodeResponseSchema } from '@lablo/protocol/relay';
 import { relayCsp } from '../apps/web/next.config';
 import { AR, EN } from '../apps/web/src/phone/catalog';
 import { SEATS_KEY } from '../apps/web/src/remote/seats';
@@ -17,7 +17,8 @@ import { misfits } from './text-fit';
  * after it took the session, the six digits on both, the take, the TV's refusal and bye, a reload
  * keeping the seat, another phone turned away, a second tab, an old QR, broken links and the room's
  * end, in English and Arabic. Each test checks that the page asked only its own origin over HTTP,
- * opened sockets only to this room's phone seat on the relay, and sent only binary frames.
+ * opened sockets only to this room's phone seat on the relay, and sent only binary frames and the
+ * heartbeat's pings (step 78b2: at least one on any socket that opened).
  *
  * The pad (step 78b1): once the TV takes the phone, its keys reach the TV (which acks them, or
  * refuses them on demand: the page's line says so until a key is taken); it waits while the TV is
@@ -163,14 +164,16 @@ function watch(page: Page) {
   });
   return {
     requests,
-    /** Only the page's own origin over HTTP; sockets only to `room`'s phone seat with `seat`; binary frames only. */
+    /** Only the page's own origin over HTTP; sockets only to `room`'s phone seat with `seat`; binary frames and the heartbeat's pings only, a ping at least once a socket opened. */
     async check(room: string, seat: string | null): Promise<void> {
       const origin = new URL(page.url()).origin;
       expect(requests.filter((url) => new URL(url).origin !== origin)).toEqual([]);
       expect(requests.filter((url) => url.includes(room))).toEqual([]);
       const seatUrl = `ws${REMOTE_RELAY_ORIGIN.slice(4)}/v1/rooms/${room}/phone?key=${seat}`;
       expect(sockets.filter((url) => url !== seatUrl)).toEqual([]);
-      expect(frames.filter((frame) => typeof frame === 'string')).toEqual([]);
+      const texts = frames.filter((frame): frame is string => typeof frame === 'string');
+      expect(texts.filter((text) => text !== RELAY_PING)).toEqual([]);
+      if (sockets.length > 0) expect(texts.length).toBeGreaterThan(0);
     },
     sockets,
     frames,

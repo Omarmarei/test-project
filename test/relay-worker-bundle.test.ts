@@ -4,12 +4,14 @@
 // realm's `WebSocket` is a fake tv seat. A phone made from `@lablo/crypto`'s session joins through
 // it, and the app's real client (`createRelayClient`) takes it, answers a request and a page whose
 // rows the worker cuts to one body, sees a burst paced under the relay's buckets in the realm's
-// timers, and closes with a bye. test/relay-worker.relay.test.ts runs the same bundle against the
+// timers, and closes with a bye. It pings the relay as its socket opens (step 78b2's heartbeat).
+// test/relay-worker.relay.test.ts runs the same bundle against the
 // relay under `wrangler dev`; src/relay-service.test.ts covers the client's logic in detail.
 import type { RelayPhoneSession } from '@lablo/crypto';
 import { startRelaySession, toBase64Url, fromBase64Url, utf8 } from '@lablo/crypto';
 import type { RelayEvents } from '@lablo/data';
 import { RELAY_PACE_FRAMES } from '@lablo/data';
+import { RELAY_PING, RELAY_PONG } from '@lablo/protocol/relay';
 import type { RelayRow, RelayTvBody } from '@lablo/protocol/relay-frames';
 import { RELAY_BODY_MAX_BYTES, readTvBody } from '@lablo/protocol/relay-frames';
 import { describe, expect, it, vi } from 'vitest';
@@ -29,6 +31,8 @@ interface FakeSocket {
   onclose: ((event: { code: number }) => void) | null;
   onerror: ((event: unknown) => void) | null;
   readonly sent: Uint8Array[];
+  /** The text frames sent: the heartbeat's pings, each answered at once as the relay's runtime does. */
+  readonly texts: string[];
   readonly closes: (number | undefined)[];
 }
 
@@ -42,11 +46,17 @@ function fakeSockets(sockets: FakeSocket[]): (buffer: RelayRealm['buffer']) => R
       onclose: FakeSocket['onclose'] = null;
       onerror: FakeSocket['onerror'] = null;
       readonly sent: Uint8Array[] = [];
+      readonly texts: string[] = [];
       readonly closes: (number | undefined)[] = [];
       constructor(readonly url: string) {
         sockets.push(this);
       }
-      send(data: Uint8Array): void {
+      send(data: Uint8Array | string): void {
+        if (typeof data === 'string') {
+          this.texts.push(data);
+          if (data === RELAY_PING) this.onmessage?.({ data: RELAY_PONG });
+          return;
+        }
         this.sent.push(new Uint8Array(data));
       }
       close(code?: number): void {
@@ -145,7 +155,9 @@ describe('the bundled companion worker', () => {
     // A 16-byte seat key from the realm's random bytes.
     expect(socket.url).toMatch(new RegExp(`^ws://relay\\.test/v1/rooms/${ROOM}/tv\\?key=[A-Za-z0-9_-]{21}[AQgw]$`));
     expect(socket.binaryType).toBe('arraybuffer');
+    expect(socket.texts).toEqual([]);
     socket.onopen!({});
+    expect(socket.texts).toEqual([RELAY_PING]);
     socket.onmessage!({ data: JSON.stringify({ t: 'state', peer: true, exp: EXP }) });
     await vi.waitFor(() => expect(heard).toEqual([['link', { connected: true, peer: true }]]));
 
@@ -190,6 +202,7 @@ describe('the bundled companion worker', () => {
     await client.call('close');
     expect(phone.bodies().map((b) => b.body)).toEqual([{ k: 'bye' }]);
     expect(socket.closes).toEqual([1000]);
+    expect(socket.texts).toEqual([RELAY_PING]);
     expect([socket.onopen, socket.onmessage, socket.onclose, socket.onerror]).toEqual([null, null, null, null]);
     expect(heard.map(([name]) => name)).toEqual(['link', 'hello', 'request', 'request']);
     client.close();

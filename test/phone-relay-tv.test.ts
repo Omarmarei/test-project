@@ -1,7 +1,7 @@
 import { toBase64Url } from '@lablo/crypto';
 import type { ByteTransport, RelayEvents, RelaySocket, RelayTimers } from '@lablo/data';
 import { RELAY_CONNECT_TIMEOUT_MS, RELAY_PACE_BYTES, RELAY_PACE_FRAMES, RELAY_PENDING_MAX, RELAY_RETRY_MS, RELAY_TOO_MANY_RETRY_MS, RelayService } from '@lablo/data';
-import { RELAY_CLOSE, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
+import { RELAY_CLOSE, RELAY_PING, RELAY_PING_MS, RELAY_PONG, RELAY_PONG_TIMEOUT_MS, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
 import type { RelayRow } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
 import type { PhoneOutcome, PhoneRelayEvents, PhoneSocket } from '../apps/web/src/remote/phone-relay';
@@ -21,7 +21,8 @@ import { fakeTransport } from '../packages/data/src/test-support';
  * The phone's client (RELAY step 77d1) and the TV's (step 77c1) together, each the real one, over an
  * in-memory relay on one fake clock: the seats, the notices, the frame bucket and its 4008, a
  * replaced socket, the room's end. Both see the same six digits; the requests, a page, bursts both
- * ways, each side's reconnect and each side's bye work end to end. test/phone-relay.relay.test.ts
+ * ways, each side's reconnect and each side's bye work end to end. The relay answers the heartbeat's
+ * pings as Cloudflare's runtime does (step 78b2). test/phone-relay.relay.test.ts
  * runs the two against `wrangler dev`.
  */
 
@@ -79,8 +80,12 @@ class MemSocket implements RelaySocket, PhoneSocket {
     relay.clock.set(() => relay.join(this), 0);
   }
 
-  send(data: Uint8Array): void {
+  send(data: Uint8Array | string): void {
     if (this.closed) return;
+    if (typeof data === 'string') {
+      this.relay.clock.set(() => this.relay.text(this, data), 0);
+      return;
+    }
     const copy = new Uint8Array(data);
     this.relay.clock.set(() => this.relay.forward(this, copy), 0);
   }
@@ -119,6 +124,9 @@ class MemRelay {
   readonly rooms = new Map<string, MemRoom>();
   /** Every socket's close by the relay, by side. */
   readonly ends: { side: Side; code: number }[] = [];
+  /** The heartbeat's pings each side sent, and whether the relay answers them (the runtime's auto-response). */
+  readonly pings: Record<Side, number> = { tv: 0, phone: 0 };
+  answersPings = true;
   private count = 0;
 
   constructor(readonly clock: Clock) {}
@@ -162,6 +170,14 @@ class MemRelay {
     if (s.tokens < 1) return this.refuse(s, RELAY_CLOSE.tooFast);
     s.tokens -= 1;
     room.seats[s.side === 'tv' ? 'phone' : 'tv']?.deliver(data);
+  }
+
+  /** A text frame: the runtime answers a ping outside the room (no bucket); any other text closes the socket (1003). */
+  text(s: MemSocket, text: string): void {
+    if (s.closed) return;
+    if (text !== RELAY_PING) return this.refuse(s, RELAY_CLOSE.unsupported);
+    this.pings[s.side] += 1;
+    if (this.answersPings) s.onmessage?.({ data: RELAY_PONG });
   }
 
   leave(s: MemSocket): void {
@@ -407,6 +423,32 @@ describe("the phone's client beside the TV's", () => {
     expect(t.tvNamed('hello')).toHaveLength(1);
     expect(t.phoneNamed('hello')).toHaveLength(1);
     expect(t.tvNamed('left')).toEqual([]);
+  });
+
+  it('both ping and the relay answers outside the buckets; when it stops answering, both drop, come back, and the session goes on (step 78b2)', async () => {
+    const t = await pair();
+    t.clock.advance(5 * RELAY_PING_MS);
+    // A ping at each socket's open, then one 30 s after each pong.
+    expect(t.relay.pings).toEqual({ tv: 6, phone: 6 });
+    expect(await t.settle(t.phone.request({ k: 'key', key: 'OK' }))).toEqual({ ok: true, answer: { k: 'ack', re: 2 } });
+
+    t.relay.answersPings = false;
+    t.clock.advance(RELAY_PING_MS + RELAY_PONG_TIMEOUT_MS);
+    expect(t.tvNamed('link').at(-1)).toEqual({ connected: false, peer: false });
+    expect(t.phoneNamed('link').at(-1)).toEqual({ connected: false, tv: false });
+    t.relay.answersPings = true;
+    t.clock.advance(RELAY_RETRY_MS[0]!);
+    expect(t.tvNamed('link').at(-1)).toEqual({ connected: true, peer: true });
+    expect(t.phoneNamed('link').at(-1)).toEqual({ connected: true, tv: true });
+    expect(await t.settle(t.phone.request({ k: 'key', key: 'BACK' }))).toEqual({ ok: true, answer: { k: 'ack', re: 3 } });
+
+    // One handshake all along, the relay closed nobody, and nothing ended.
+    expect(t.tvNamed('hello')).toHaveLength(1);
+    expect(t.phoneNamed('hello')).toHaveLength(1);
+    expect(t.relay.ends).toEqual([]);
+    expect(t.tvNamed('left')).toEqual([]);
+    expect(t.tvNamed('ended')).toEqual([]);
+    expect(t.phoneNamed('ended')).toEqual([]);
   });
 
   it("tells the TV the phone left with its bye", async () => {

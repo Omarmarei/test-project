@@ -1,6 +1,6 @@
 import type { BoxKeyPair, RelayTvSession } from '@lablo/crypto';
 import { acceptRelaySession, boxKeyPairFromSecretKey, newBoxKeyPair, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
-import { RELAY_CLOSE, RELAY_ROOM_IDLE_MS } from '@lablo/protocol/relay';
+import { RELAY_CLOSE, RELAY_PING, RELAY_PING_MS, RELAY_PONG, RELAY_PONG_TIMEOUT_MS, RELAY_ROOM_IDLE_MS } from '@lablo/protocol/relay';
 import type { RelayPhoneBody, RelayTvBody } from '@lablo/protocol/relay-frames';
 import { readPhoneBody } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
@@ -50,6 +50,10 @@ class FakeTimers implements PhoneTimers {
   waits(): number[] {
     return this.due.map((d) => d.at - this.time).sort((a, b) => a - b);
   }
+  /** Moves the clock without running any timer (a page that slept); the next `advance` runs the overdue ones then. */
+  jump(ms: number): void {
+    this.time += ms;
+  }
   advance(ms: number): void {
     const end = this.time + ms;
     for (;;) {
@@ -71,9 +75,20 @@ class FakeSocket implements PhoneSocket {
   onclose: ((event: { code: number }) => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
   readonly sent: Uint8Array[] = [];
+  /** The text frames sent (the heartbeat's pings), apart from `sent`. */
+  readonly texts: string[] = [];
   readonly closes: (number | undefined)[] = [];
-  constructor(readonly url: string) {}
-  send(data: Uint8Array): void {
+  /** `autoPong`: the relay's runtime answers each ping at once (step 78b2); without it the test answers with `pong()`. */
+  constructor(
+    readonly url: string,
+    public autoPong = true,
+  ) {}
+  send(data: Uint8Array | string): void {
+    if (typeof data === 'string') {
+      this.texts.push(data);
+      if (this.autoPong && data === RELAY_PING) this.pong();
+      return;
+    }
     this.sent.push(new Uint8Array(data));
   }
   close(code?: number): void {
@@ -87,6 +102,9 @@ class FakeSocket implements PhoneSocket {
   }
   frame(bytes: Uint8Array): void {
     this.onmessage?.({ data: bytes.slice().buffer });
+  }
+  pong(): void {
+    this.onmessage?.({ data: RELAY_PONG });
   }
   drop(code: number): void {
     this.onclose?.({ code });
@@ -102,14 +120,15 @@ function decode(bytes: Uint8Array): string {
   return new TextDecoder().decode(bytes);
 }
 
-function setup() {
+/** `autoPong`: the fake relay answers the pings. */
+function setup(autoPong = true) {
   const timers = new FakeTimers();
   const sockets: FakeSocket[] = [];
   const events: Event[] = [];
   const phone = new PhoneRelay({
     timers,
     socket: (url) => {
-      const socket = new FakeSocket(url);
+      const socket = new FakeSocket(url, autoPong);
       sockets.push(socket);
       return socket;
     },
@@ -155,8 +174,8 @@ class Tv {
 }
 
 /** Joined, seated with the TV there, the handshake done and taken: the phone, its socket and the TV. */
-function taken() {
-  const s = setup();
+function taken(autoPong = true) {
+  const s = setup(autoPong);
   s.phone.join(JOIN);
   s.socket().open();
   s.socket().notice(true);
@@ -869,6 +888,161 @@ describe('the link', () => {
     expect(first.detached).toBe(true);
     first.notice(true);
     expect(s.named('link')).toEqual([]);
+  });
+});
+
+describe('the heartbeat (step 78b2)', () => {
+  it('pings as its socket opens, not before and not on the notice; the next ping goes 30 s after the pong', () => {
+    const s = setup(false);
+    s.phone.join(JOIN);
+    const ws = s.socket();
+    expect(ws.texts).toEqual([]);
+    ws.open();
+    expect(ws.texts).toEqual([RELAY_PING]);
+    expect(s.timers.waits()).toEqual([RELAY_PONG_TIMEOUT_MS]);
+    ws.notice(false);
+    expect(ws.texts).toEqual([RELAY_PING]);
+    s.timers.advance(4000);
+    ws.pong();
+    expect(s.timers.waits()).toEqual([RELAY_PING_MS]);
+    s.timers.advance(RELAY_PING_MS - 1);
+    expect(ws.texts).toHaveLength(1);
+    s.timers.advance(1);
+    expect(ws.texts).toEqual([RELAY_PING, RELAY_PING]);
+    expect(s.timers.waits()).toEqual([RELAY_PONG_TIMEOUT_MS]);
+    expect(ws.sent).toEqual([]);
+    expect(ws.closes).toEqual([]);
+  });
+
+  it('keeps pinging while the relay answers: one ping every 30 s, the link never dropped', () => {
+    const t = taken();
+    t.timers.advance(10 * RELAY_PING_MS);
+    expect(t.socket().texts).toHaveLength(11);
+    expect(t.sockets).toHaveLength(1);
+    expect(t.named('link')).toEqual([{ connected: true, tv: true }]);
+  });
+
+  it('ignores a pong with no ping out: the next ping keeps its time', () => {
+    const s = setup(false);
+    s.phone.join(JOIN);
+    const ws = s.socket();
+    ws.open();
+    ws.pong();
+    s.timers.advance(10000);
+    ws.pong();
+    s.timers.advance(RELAY_PING_MS - 10000);
+    expect(ws.texts).toHaveLength(2);
+  });
+
+  it('drops the socket when a pong is 10 s late and reconnects as for a drop: the session goes on, nothing ends', async () => {
+    const t = taken(false);
+    const ws = t.socket();
+    const waiting = t.phone.request({ k: 'key', key: 'OK' });
+    t.timers.advance(RELAY_PONG_TIMEOUT_MS - 1);
+    expect(ws.closes).toEqual([]);
+    t.timers.advance(1);
+    expect(ws.closes).toEqual([1000]);
+    expect(ws.detached).toBe(true);
+    expect(await settled(waiting)).toEqual({ ok: false, why: 'lost' });
+    expect(t.events.slice(-1)).toEqual([{ name: 'link', value: { connected: false, tv: false } }]);
+    expect(t.timers.waits()).toEqual([PHONE_RETRY_MS[0]]);
+    t.timers.advance(PHONE_RETRY_MS[0]!);
+    expect(t.sockets).toHaveLength(2);
+    const again = t.socket();
+    expect(again.url).toBe(ws.url);
+    again.autoPong = true;
+    again.open();
+    again.notice(true);
+    expect(again.texts).toEqual([RELAY_PING]);
+    // No new open: the taken session goes on, sealed on with its counters.
+    const next = t.phone.request({ k: 'key', key: 'UP' });
+    const bodies = t.tv.read(again);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ k: 'key', key: 'UP' });
+    t.tv.send(again, { k: 'ack', re: (bodies[0] as { n: number }).n });
+    expect(await settled(next)).toMatchObject({ ok: true });
+    expect(t.named('ended')).toEqual([]);
+  });
+
+  it('drops a socket whose later ping goes unanswered too', () => {
+    const t = taken(false);
+    const ws = t.socket();
+    ws.pong();
+    t.timers.advance(RELAY_PING_MS);
+    expect(ws.texts).toHaveLength(2);
+    t.timers.advance(RELAY_PONG_TIMEOUT_MS);
+    expect(ws.closes).toEqual([1000]);
+    expect(t.named('link').slice(-1)).toEqual([{ connected: false, tv: false }]);
+  });
+
+  it('pings again, not drops, when its pong wait ran 10 s or more late (a page in the background)', () => {
+    const t = taken(false);
+    const ws = t.socket();
+    t.timers.jump(2 * RELAY_PONG_TIMEOUT_MS);
+    t.timers.advance(0);
+    expect(ws.texts).toEqual([RELAY_PING, RELAY_PING]);
+    expect(ws.closes).toEqual([]);
+    expect(t.timers.waits()).toEqual([RELAY_PONG_TIMEOUT_MS]);
+    ws.pong();
+    expect(t.timers.waits()).toEqual([RELAY_PING_MS]);
+    expect(t.named('link')).toEqual([{ connected: true, tv: true }]);
+  });
+
+  it('drops when its pong wait ran less than 10 s late: the link was quiet, not the page', () => {
+    const t = taken(false);
+    const ws = t.socket();
+    t.timers.jump(2 * RELAY_PONG_TIMEOUT_MS - 1);
+    t.timers.advance(0);
+    expect(ws.texts).toEqual([RELAY_PING]);
+    expect(ws.closes).toEqual([1000]);
+  });
+
+  it('sends its ping past frames waiting for the buckets: the relay counts no ping', () => {
+    const t = taken();
+    const ws = t.socket();
+    // Just before the next ping, a burst past the frame bucket (each key answered, as in pacing's test): 5 wait.
+    t.timers.advance(RELAY_PING_MS - 100);
+    const before = ws.sent.length;
+    const queued = 5;
+    for (let i = 0; i < PHONE_PACE_FRAMES.capacity + queued; i++) {
+      void t.phone.request({ k: 'key', key: 'OK' });
+      for (const body of t.tv.read(ws)) t.tv.send(ws, { k: 'ack', re: (body as { n: number }).n });
+    }
+    expect(ws.sent.length - before).toBe(PHONE_PACE_FRAMES.capacity);
+    t.timers.advance(100);
+    expect(ws.texts).toEqual([RELAY_PING, RELAY_PING]);
+    expect(ws.sent.length - before).toBeLessThan(PHONE_PACE_FRAMES.capacity + queued);
+  });
+
+  it('stops with its socket: no ping after a drop, a close, or on the socket a new join replaced', () => {
+    const s = setup();
+    s.phone.join(JOIN);
+    const first = s.socket();
+    first.open();
+    first.drop(1006);
+    expect(s.timers.waits()).toEqual([PHONE_RETRY_MS[0]]);
+    s.timers.advance(PHONE_RETRY_MS[0]!);
+    const second = s.socket();
+    second.open();
+    s.phone.join(JOIN);
+    const third = s.socket();
+    third.open();
+    s.phone.close();
+    expect(s.timers.waits()).toEqual([]);
+    s.timers.advance(5 * RELAY_PING_MS);
+    expect([first.texts, second.texts, third.texts]).toEqual([[RELAY_PING], [RELAY_PING], [RELAY_PING]]);
+  });
+
+  it("a missed pong is a drop of a held seat: a retry's 4404 soon after reads as the room's time", () => {
+    const s = setup(false);
+    s.phone.join(JOIN);
+    s.socket().open();
+    s.socket().notice(false);
+    s.timers.advance(RELAY_PONG_TIMEOUT_MS);
+    s.timers.advance(PHONE_RETRY_MS[0]!);
+    s.socket().open();
+    s.socket().drop(RELAY_CLOSE.noRoom);
+    expect(s.named('ended')).toEqual([{ why: 'time' }]);
   });
 });
 
