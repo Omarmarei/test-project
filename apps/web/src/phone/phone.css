@@ -311,6 +311,118 @@
   transform: scaleX(-1);
 }
 
+/*
+ * A row with its edits (step 78f2a): the row's own button, then a 48 px pencil at its end (its name
+ * in its label); the row's actions under them while open, full width, one above another, so no two
+ * labels share a line at a phone's width.
+ */
+.phone__line {
+  margin: 0 0 0.5rem;
+}
+
+.phone__line-row {
+  display: flex;
+  align-items: stretch;
+}
+
+.phone__line-row .phone__hit {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.phone__edit {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  min-height: 3rem;
+  margin: 0;
+  margin-inline-start: 0.5rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--muted);
+}
+
+.phone__edit[aria-expanded='true'] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.phone__edit:disabled {
+  opacity: 0.6;
+}
+
+.phone__edit-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  stroke-width: 2;
+}
+
+.phone__acts {
+  margin: 0.5rem 0 0;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+
+.phone__act {
+  display: block;
+  width: 100%;
+  min-height: 3rem;
+  margin: 0 0 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.phone__act:disabled {
+  opacity: 0.6;
+}
+
+.phone__act--cancel {
+  margin-bottom: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.phone__acts .phone__hint,
+.phone__acts .phone__error {
+  margin: 0.5rem 0 0;
+}
+
+/* Save and Cancel side by side: each half while its words fit, else its own width. */
+.phone__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(max-content, 1fr));
+  column-gap: 0.5rem;
+  margin: 0.75rem 0 0;
+}
+
+.phone__pair .phone__button,
+.phone__pair .phone__act {
+  min-width: 0;
+  margin: 0;
+  text-align: center;
+}
+
+.phone__edit:focus-visible,
+.phone__act:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .phone__input:disabled {
   opacity: 0.6;
 }

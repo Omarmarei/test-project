@@ -3,7 +3,30 @@ import type { PhoneEndReason } from '../src/remote/phone-relay';
 import { readRemoteFragment } from '../src/remote/fragment';
 import type { RelayRow } from '@lablo/protocol/relay-frames';
 import type { LineupScope, LineupShelf, LineupView, RemoteEvent, RemoteHit, RemoteLineup, RemoteSearch, RemoteState, RemoteView } from '../src/remote/state';
-import { EMPTY_LINEUP, EMPTY_SEARCH, END_ACTIONS, HOME, backOf, blankQuery, initialRemoteState, lineupStuck, reduceRemote, sameScope, scopesOf, searchHasMore, shelfHasMore } from '../src/remote/state';
+import {
+  EMPTY_LINEUP,
+  EMPTY_SEARCH,
+  END_ACTIONS,
+  HOME,
+  NO_EDIT,
+  actEdit,
+  actionsOf,
+  backOf,
+  blankQuery,
+  editBusy,
+  formEdit,
+  initialRemoteState,
+  lineupStuck,
+  reduceRemote,
+  rereadLast,
+  rereadOf,
+  sameScope,
+  sameTarget,
+  scopesOf,
+  searchHasMore,
+  shelfHasMore,
+  targetOf,
+} from '../src/remote/state';
 
 /** The remote page's link and views (RELAY step 77d2): what the QR's fragment gives, and what moves each view. */
 
@@ -285,11 +308,11 @@ const sourceRow = (src: string, name: string): RelayRow => ({ t: 'source', src, 
 const channels = (from: number, count: number): RelayRow[] =>
   Array.from({ length: count }, (_, i) => ({ t: 'item', key: `x:${SRC}:live:${from + i}`, kind: 'live', name: `C ${from + i}`, num: from + i + 1 }));
 /** A shelf as a view's open leaves it, with `rest` over it. */
-const shelf = (of: LineupScope, rest: Partial<LineupShelf> = {}): LineupShelf => ({ of, rows: [], total: 0, loading: true, answered: false, end: false, ...rest });
+const shelf = (of: LineupScope, rest: Partial<LineupShelf> = {}): LineupShelf => ({ of, rows: [], total: 0, loading: true, answered: false, end: false, redo: null, ...rest });
 
 describe('the lineup tab (step 78e2)', () => {
   it('is a third tab that starts unread at home; switching tabs keeps it, and a new take starts it again', () => {
-    expect(EMPTY_LINEUP).toEqual({ view: { t: 'home' }, shelves: [], note: null });
+    expect(EMPTY_LINEUP).toEqual({ view: { t: 'home' }, shelves: [], note: null, edit: NO_EDIT });
     expect(HOME).toEqual({ t: 'home' });
     const onLineup = run(connected, { type: 'tab', tab: 'lineup' });
     expect(onLineup.view).toMatchObject({ tab: 'lineup', lineup: EMPTY_LINEUP });
@@ -331,7 +354,7 @@ describe('the lineup tab (step 78e2)', () => {
 
   it('opens a view reading each of its scopes, puts each answer on its own shelf, and drops a scope not on show', () => {
     const home = run(connected, { type: 'lineupOpen', view: HOME });
-    expect(lineupOf(home)).toEqual({ view: HOME, shelves: [shelf({ t: 'lists' }), shelf({ t: 'sources' })], note: null });
+    expect(lineupOf(home)).toEqual({ view: HOME, shelves: [shelf({ t: 'lists' }), shelf({ t: 'sources' })], note: null, edit: NO_EDIT });
     const listed = run(home, { type: 'lineupAnswer', of: { t: 'sources' }, from: 0, total: 1, rows: [sourceRow(SRC, 'My TV')] });
     expect(lineupOf(listed).shelves).toEqual([shelf({ t: 'lists' }), shelf({ t: 'sources' }, { rows: [sourceRow(SRC, 'My TV')], total: 1, loading: false, answered: true })]);
     const both = run(listed, { type: 'lineupAnswer', of: { t: 'lists' }, from: 0, total: 0, rows: [] });
@@ -340,7 +363,7 @@ describe('the lineup tab (step 78e2)', () => {
     // A new view replaces the shelves and the note; the old view's answers are dropped.
     const noted = run(both, { type: 'played', panel: 'lineup', note: 'missing' });
     const groups = run(noted, { type: 'lineupOpen', view: GROUPS });
-    expect(lineupOf(groups)).toEqual({ view: GROUPS, shelves: [shelf({ t: 'groups', src: SRC })], note: null });
+    expect(lineupOf(groups)).toEqual({ view: GROUPS, shelves: [shelf({ t: 'groups', src: SRC })], note: null, edit: NO_EDIT });
     expect(reduceRemote(groups, { type: 'lineupAnswer', of: { t: 'sources' }, from: 0, total: 1, rows: [sourceRow(SRC, 'My TV')] })).toBe(groups);
     // The same view opened again reads it again.
     expect(lineupOf(run(both, { type: 'lineupOpen', view: HOME }))).toEqual(lineupOf(home));
@@ -389,7 +412,7 @@ describe('the lineup tab (step 78e2)', () => {
     const home = run(connected, { type: 'lineupOpen', view: HOME });
     expect(lineupStuck(lineupOf(home))).toBe(false);
     const failed = run(home, { type: 'lineupNote', of: { t: 'lists' }, note: 'failed' });
-    expect(lineupOf(failed)).toEqual({ view: HOME, shelves: [shelf({ t: 'lists' }, { loading: false }), shelf({ t: 'sources' })], note: 'failed' });
+    expect(lineupOf(failed)).toEqual({ view: HOME, shelves: [shelf({ t: 'lists' }, { loading: false }), shelf({ t: 'sources' })], note: 'failed', edit: NO_EDIT });
     expect(lineupStuck(lineupOf(failed))).toBe(true);
     // The other shelf's answer keeps the note: the lists are still unread.
     const sources = run(failed, { type: 'lineupAnswer', of: { t: 'sources' }, from: 0, total: 1, rows: [sourceRow(SRC, 'My TV')] });
@@ -431,6 +454,335 @@ describe('the lineup tab (step 78e2)', () => {
       { type: 'lineupAnswer', of: { t: 'lists' }, from: 0, total: 0, rows: [] },
       { type: 'lineupNote', of: { t: 'lists' }, note: 'failed' },
       { type: 'played', panel: 'lineup', note: 'refused' },
+    ];
+    for (const state of [start, connecting, waiting, pairing, ended('bye')]) for (const event of events) expect(reduceRemote(state, event)).toBe(state);
+  });
+});
+
+type ItemRow = Extract<RelayRow, { t: 'item' }>;
+type GroupRow = Extract<RelayRow, { t: 'group' }>;
+const GROUPS_SCOPE: LineupScope = { t: 'groups', src: SRC };
+const group = (name: string, rest: Partial<GroupRow> = {}): GroupRow => ({ t: 'group', src: SRC, name, count: 3, ...rest });
+const item = (rest: Partial<ItemRow> = {}): ItemRow => ({ t: 'item', key: `x:${SRC}:live:7`, kind: 'live', name: 'Lablo One', num: 7, ...rest });
+const NEWS_TARGET = { t: 'group', src: SRC, name: 'News' } as const;
+/** A source's three groups on show, answered. */
+const groupsShown = run(connected, { type: 'lineupOpen', view: GROUPS }, { type: 'lineupAnswer', of: GROUPS_SCOPE, from: 0, total: 3, rows: [group('News'), group('Kids'), group('Late')] });
+/** News's 150 channels of 250 on show, in two pages. */
+const newsShown = run(
+  connected,
+  { type: 'lineupOpen', view: NEWS },
+  { type: 'lineupAnswer', of: NEWS_SCOPE, from: 0, total: 250, rows: channels(0, 100) },
+  { type: 'lineupMore', of: NEWS_SCOPE },
+  { type: 'lineupAnswer', of: NEWS_SCOPE, from: 100, total: 250, rows: channels(100, 50) },
+);
+/** The same channels with new names (a re-read after an edit). */
+const renamed = (from: number, count: number): RelayRow[] => channels(from, count).map((row) => ({ ...row, name: `${row.name} new` }));
+
+describe("the lineup's edit controls (step 78f2a)", () => {
+  it("opens one row's actions at a time; Edit again or Cancel closes them, and a new view starts with none", () => {
+    expect(NO_EDIT).toEqual({ row: null, form: null, saving: false, act: null, note: null });
+    expect(lineupOf(groupsShown).edit).toBe(NO_EDIT);
+    const open = run(groupsShown, { type: 'editRow', row: NEWS_TARGET });
+    expect(lineupOf(open).edit).toEqual({ ...NO_EDIT, row: NEWS_TARGET });
+    const kids = { t: 'group', src: SRC, name: 'Kids' } as const;
+    expect(lineupOf(run(open, { type: 'editRow', row: kids })).edit).toEqual({ ...NO_EDIT, row: kids });
+    // Another row's Edit leaves the last row's form, its note and the action used behind.
+    const target = { t: 'item', key: `x:${SRC}:live:7` } as const;
+    const formed = run(newsShown, { type: 'editRow', row: target }, { type: 'editForm', form: { t: 'rename', text: 'X' } }, { type: 'editSent', act: 'rename' }, { type: 'edited', note: 'refused', reread: [] });
+    expect(lineupOf(formed).edit).toMatchObject({ form: { t: 'rename', text: 'X' }, act: 'rename', note: 'refused' });
+    const other = { t: 'item', key: `x:${SRC}:live:8` } as const;
+    expect(lineupOf(run(formed, { type: 'editRow', row: other })).edit).toEqual({ ...NO_EDIT, row: other });
+    expect(lineupOf(run(open, { type: 'editRow', row: null })).edit).toEqual(NO_EDIT);
+    expect(lineupOf(run(open, { type: 'lineupOpen', view: HOME })).edit).toBe(NO_EDIT);
+    // The tab and the link leave them open; a new take starts again.
+    expect(lineupOf(run(open, { type: 'tab', tab: 'pad' }, { type: 'tab', tab: 'lineup' })).edit.row).toEqual(NEWS_TARGET);
+    expect(lineupOf(run(open, { type: 'taken', sas: '654321' })).edit).toBe(NO_EDIT);
+  });
+
+  it('names the row an Edit acts on, and tells rows apart by every field', () => {
+    expect(targetOf(group('News'))).toEqual(NEWS_TARGET);
+    expect(targetOf(item())).toEqual({ t: 'item', key: `x:${SRC}:live:7` });
+    expect(targetOf(sourceRow(SRC, 'My TV'))).toBeNull();
+    expect(targetOf({ t: 'list', id: 'l1', name: null, count: 0 })).toBeNull();
+    expect(sameTarget(NEWS_TARGET, { t: 'group', src: SRC, name: 'News' })).toBe(true);
+    expect(sameTarget(NEWS_TARGET, { t: 'group', src: SRC, name: 'Kids' })).toBe(false);
+    expect(sameTarget(NEWS_TARGET, { t: 'group', src: 'src2', name: 'News' })).toBe(false);
+    expect(sameTarget(NEWS_TARGET, { t: 'item', key: 'x:src1:live:1' })).toBe(false);
+    expect(sameTarget({ t: 'item', key: 'x:src1:live:1' }, { t: 'item', key: 'x:src1:live:1' })).toBe(true);
+    expect(sameTarget({ t: 'item', key: 'x:src1:live:1' }, { t: 'item', key: 'x:src1:live:2' })).toBe(false);
+    expect(sameTarget({ t: 'item', key: 'x:src1:live:1' }, NEWS_TARGET)).toBe(false);
+  });
+
+  it("offers a group's actions in its source's groups: hide or show, up but on the first, down but on the last of the total", () => {
+    expect(actionsOf(GROUPS, group('News'), 0, 3)).toEqual(['hide', 'down']);
+    expect(actionsOf(GROUPS, group('Kids'), 1, 3)).toEqual(['hide', 'up', 'down']);
+    expect(actionsOf(GROUPS, group('Late'), 2, 3)).toEqual(['hide', 'up']);
+    expect(actionsOf(GROUPS, group('Late', { hidden: true, locked: true }), 2, 4)).toEqual(['show', 'up', 'down']);
+    expect(actionsOf(GROUPS, group('Only'), 0, 1)).toEqual(['hide']);
+  });
+
+  it("offers a group's channel's actions: rename, number, hide or show, and undo when edited or hidden but not locked", () => {
+    expect(actionsOf(NEWS, item(), 0, 1)).toEqual(['rename', 'number', 'hide']);
+    expect(actionsOf(NEWS, item({ hidden: true }), 0, 1)).toEqual(['rename', 'number', 'show', 'reset']);
+    expect(actionsOf(NEWS, item({ edited: true }), 0, 1)).toEqual(['rename', 'number', 'hide', 'reset']);
+    expect(actionsOf(NEWS, item({ edited: true, locked: true }), 0, 1)).toEqual(['rename', 'number', 'hide']);
+    expect(actionsOf(NEWS, item({ hidden: true, locked: true }), 0, 1)).toEqual(['rename', 'number', 'show']);
+    // A favourite isn't a change of the channel's.
+    expect(actionsOf(NEWS, item({ fav: true }), 0, 1)).toEqual(['rename', 'number', 'hide']);
+  });
+
+  it('offers nothing on a source, a list, or a list’s channels (78f2b), nor a row in a view it isn’t in', () => {
+    expect(actionsOf(HOME, sourceRow(SRC, 'My TV'), 0, 1)).toEqual([]);
+    expect(actionsOf(HOME, { t: 'list', id: 'l1', name: null, count: 2 }, 0, 1)).toEqual([]);
+    expect(actionsOf({ t: 'list', id: 'l1', name: null }, item(), 0, 1)).toEqual([]);
+    expect(actionsOf(NEWS, group('News'), 0, 1)).toEqual([]);
+    expect(actionsOf(GROUPS, item(), 0, 1)).toEqual([]);
+  });
+
+  it("makes each action's edit: a group's hide, show and moves to the neighbour's place, a channel's hide, show and undo", () => {
+    const news = group('News');
+    expect(actEdit(news, 1, 'hide')).toEqual({ kind: 'group', change: { op: 'hide', group: { src: SRC, name: 'News' } } });
+    expect(actEdit(news, 1, 'show')).toEqual({ kind: 'group', change: { op: 'show', group: { src: SRC, name: 'News' } } });
+    expect(actEdit(news, 1, 'up')).toEqual({ kind: 'group', change: { op: 'move', group: { src: SRC, name: 'News' }, to: 0 } });
+    expect(actEdit(news, 1, 'down')).toEqual({ kind: 'group', change: { op: 'move', group: { src: SRC, name: 'News' }, to: 2 } });
+    const key = `x:${SRC}:live:7`;
+    expect(actEdit(item(), 0, 'hide')).toEqual({ kind: 'channel', change: { op: 'hide', key } });
+    expect(actEdit(item(), 0, 'show')).toEqual({ kind: 'channel', change: { op: 'show', key } });
+    expect(actEdit(item(), 0, 'reset')).toEqual({ kind: 'channel', change: { op: 'reset', key } });
+    // A form's action, or one a row doesn't have, makes none here.
+    expect(actEdit(item(), 0, 'rename')).toBeNull();
+    expect(actEdit(item(), 0, 'up')).toBeNull();
+    expect(actEdit(news, 0, 'reset')).toBeNull();
+  });
+
+  it("makes a rename's edit: the name trimmed, empty as the provider's; nothing for the name on show, or empty with no change of the user's", () => {
+    const key = `x:${SRC}:live:7`;
+    const rename = (text: string, row = item()) => formEdit(row, { t: 'rename', text, bad: false });
+    expect(rename('  Lablo Two ')).toEqual({ kind: 'channel', change: { op: 'rename', key, name: 'Lablo Two' } });
+    expect(rename('لابلو ٢')).toEqual({ kind: 'channel', change: { op: 'rename', key, name: 'لابلو ٢' } });
+    expect(rename('Lablo One')).toBeNull();
+    expect(rename(' Lablo One ')).toBeNull();
+    expect(rename('')).toBeNull();
+    expect(rename('   ')).toBeNull();
+    expect(rename('', item({ edited: true }))).toEqual({ kind: 'channel', change: { op: 'rename', key, name: null } });
+    expect(rename(' ', item({ edited: true, hidden: true }))).toEqual({ kind: 'channel', change: { op: 'rename', key, name: null } });
+    // Hidden alone isn't a name of the user's.
+    expect(rename('', item({ hidden: true }))).toBeNull();
+  });
+
+  it("makes a number's edit: digits (Arabic ones too), 1 to 9999; empty as its own; nothing for the number on show; else not a number", () => {
+    const key = `x:${SRC}:live:7`;
+    const number = (text: string, row = item()) => formEdit(row, { t: 'number', text, bad: false });
+    expect(number('12')).toEqual({ kind: 'channel', change: { op: 'number', key, number: 12 } });
+    expect(number(' 0042 ')).toEqual({ kind: 'channel', change: { op: 'number', key, number: 42 } });
+    expect(number('9999')).toEqual({ kind: 'channel', change: { op: 'number', key, number: 9999 } });
+    expect(number('1')).toEqual({ kind: 'channel', change: { op: 'number', key, number: 1 } });
+    // Arabic-Indic and Eastern Arabic-Indic digits, as an Arabic phone keyboard types them.
+    expect(number('١٢٣')).toEqual({ kind: 'channel', change: { op: 'number', key, number: 123 } });
+    expect(number('۴۵')).toEqual({ kind: 'channel', change: { op: 'number', key, number: 45 } });
+    expect(number('٩٩٩٩')).toEqual({ kind: 'channel', change: { op: 'number', key, number: 9999 } });
+    expect(number('۰۹')).toEqual({ kind: 'channel', change: { op: 'number', key, number: 9 } });
+    for (const bad of ['0', '00', '10000', '1.5', '-3', '+3', '1 2', 'abc', '7a', '٠', '١٠٠٠٠']) expect(number(bad), bad).toBe('bad');
+    expect(number('7')).toBeNull();
+    expect(number('007')).toBeNull();
+    expect(number('')).toBeNull();
+    expect(number('', item({ edited: true }))).toEqual({ kind: 'channel', change: { op: 'number', key, number: null } });
+    expect(number('7', item({ num: undefined }))).toEqual({ kind: 'channel', change: { op: 'number', key, number: 7 } });
+    // A form on a group makes nothing.
+    expect(formEdit(group('News'), { t: 'number', text: '3', bad: false })).toBeNull();
+  });
+
+  it("keeps a form's text and says when its number isn't one; Cancel goes back to the actions", () => {
+    const target = { t: 'item', key: `x:${SRC}:live:7` } as const;
+    const open = run(newsShown, { type: 'editRow', row: target });
+    const form = run(open, { type: 'editForm', form: { t: 'number', text: '7' } });
+    expect(lineupOf(form).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'number', text: '7', bad: false } });
+    const typed = run(form, { type: 'editInput', text: '7x' });
+    expect(lineupOf(typed).edit.form).toEqual({ t: 'number', text: '7x', bad: false });
+    const bad = run(typed, { type: 'editBad' });
+    expect(lineupOf(bad).edit.form).toEqual({ t: 'number', text: '7x', bad: true });
+    expect(lineupOf(run(bad, { type: 'editInput', text: '7' })).edit.form).toEqual({ t: 'number', text: '7', bad: false });
+    expect(lineupOf(run(bad, { type: 'editForm', form: null })).edit).toEqual({ ...NO_EDIT, row: target });
+    // No form without a row's actions, no typing or error without a form.
+    expect(reduceRemote(newsShown, { type: 'editForm', form: { t: 'rename', text: 'C 0' } })).toBe(newsShown);
+    expect(reduceRemote(open, { type: 'editInput', text: 'x' })).toBe(open);
+    expect(reduceRemote(open, { type: 'editBad' })).toBe(open);
+  });
+
+  it('sends one edit at a time: busy from the send until the answer, nothing else moves the actions meanwhile', () => {
+    const open = run(groupsShown, { type: 'editRow', row: NEWS_TARGET });
+    expect(editBusy(lineupOf(open))).toBe(false);
+    expect(reduceRemote(groupsShown, { type: 'editSent', act: 'hide' })).toBe(groupsShown);
+    const sent = run(open, { type: 'editSent', act: 'hide' });
+    expect(lineupOf(sent).edit).toEqual({ ...NO_EDIT, row: NEWS_TARGET, saving: true, act: 'hide' });
+    expect(editBusy(lineupOf(sent))).toBe(true);
+    for (const event of [
+      { type: 'editRow', row: null },
+      { type: 'editRow', row: { t: 'group', src: SRC, name: 'Kids' } },
+      { type: 'editForm', form: { t: 'rename', text: '' } },
+      { type: 'editSent', act: 'down' },
+    ] as RemoteEvent[]) {
+      expect(reduceRemote(sent, event)).toBe(sent);
+    }
+    // An answer with nothing on its way changes nothing.
+    expect(reduceRemote(open, { type: 'edited', note: 'refused', reread: [] })).toBe(open);
+  });
+
+  it('reads the view on show again for an edit answered after the person opened it, its actions left closed and a note dropped', () => {
+    // Sent from News's channels; Back to the source's groups (a new view: nothing on its way there) before the TV answered.
+    const target = { t: 'item', key: `x:${SRC}:live:7` } as const;
+    const away = run(newsShown, { type: 'editRow', row: target }, { type: 'editSent', act: 'hide' }, { type: 'lineupOpen', view: GROUPS });
+    const back = run(away, { type: 'lineupAnswer', of: GROUPS_SCOPE, from: 0, total: 3, rows: [group('News'), group('Kids'), group('Late')] });
+    expect(lineupOf(back).edit).toBe(NO_EDIT);
+    const done = run(back, { type: 'edited', note: null, reread: [{ of: GROUPS_SCOPE, upto: 3 }] });
+    expect(lineupOf(done).edit).toBe(NO_EDIT);
+    expect(lineupOf(done).shelves).toEqual([shelf(GROUPS_SCOPE, { rows: lineupOf(back).shelves[0]!.rows, total: 3, loading: true, answered: true, redo: { upto: 3, at: 0 } })]);
+    expect(editBusy(lineupOf(done))).toBe(true);
+    const rows = [group('Kids'), group('News'), group('Late')];
+    expect(lineupOf(run(done, { type: 'lineupAnswer', of: GROUPS_SCOPE, from: 0, total: 3, rows })).shelves).toEqual([shelf(GROUPS_SCOPE, { rows, total: 3, loading: false, answered: true })]);
+    // Not made: no actions are open to take the note.
+    expect(reduceRemote(back, { type: 'edited', note: 'refused', reread: [] })).toBe(back);
+  });
+
+  it('closes the actions once an edit went through, and reads the view again, busy until the re-read ends', () => {
+    const sent = run(groupsShown, { type: 'editRow', row: NEWS_TARGET }, { type: 'editSent', act: 'hide' });
+    const done = run(sent, { type: 'edited', note: null, reread: [{ of: GROUPS_SCOPE, upto: 3 }] });
+    expect(lineupOf(done).edit).toEqual(NO_EDIT);
+    expect(lineupOf(done).shelves).toEqual([shelf(GROUPS_SCOPE, { rows: lineupOf(groupsShown).shelves[0]!.rows, total: 3, loading: true, answered: true, redo: { upto: 3, at: 0 } })]);
+    expect(editBusy(lineupOf(done))).toBe(true);
+    expect(reduceRemote(done, { type: 'editRow', row: NEWS_TARGET })).toBe(done);
+    expect(reduceRemote(done, { type: 'lineupMore', of: GROUPS_SCOPE })).toBe(done);
+    const rows = [group('News', { hidden: true }), group('Kids'), group('Late')];
+    const read = run(done, { type: 'lineupAnswer', of: GROUPS_SCOPE, from: 0, total: 3, rows });
+    expect(lineupOf(read).shelves).toEqual([shelf(GROUPS_SCOPE, { rows, total: 3, loading: false, answered: true })]);
+    expect(editBusy(lineupOf(read))).toBe(false);
+  });
+
+  it("keeps a move's actions open on the moved row once it went through", () => {
+    const sent = run(groupsShown, { type: 'editRow', row: NEWS_TARGET }, { type: 'editSent', act: 'down' });
+    expect(lineupOf(run(sent, { type: 'edited', note: null, reread: [{ of: GROUPS_SCOPE, upto: 3 }] })).edit).toEqual({ ...NO_EDIT, row: NEWS_TARGET, act: 'down' });
+    const up = run(groupsShown, { type: 'editRow', row: NEWS_TARGET }, { type: 'editSent', act: 'up' });
+    expect(lineupOf(run(up, { type: 'edited', note: null, reread: [] })).edit).toEqual({ ...NO_EDIT, row: NEWS_TARGET, act: 'up' });
+    // A form's edit closes them.
+    const target = { t: 'item', key: `x:${SRC}:live:7` } as const;
+    const renamedOne = run(newsShown, { type: 'editRow', row: target }, { type: 'editForm', form: { t: 'rename', text: 'X' } }, { type: 'editSent', act: 'rename' });
+    expect(lineupOf(run(renamedOne, { type: 'edited', note: null, reread: [] })).edit).toEqual(NO_EDIT);
+  });
+
+  it("notes an edit the TV didn't make, keeping the actions and the form, until the actions close or another form opens", () => {
+    const target = { t: 'item', key: `x:${SRC}:live:7` } as const;
+    const sent = run(newsShown, { type: 'editRow', row: target }, { type: 'editForm', form: { t: 'rename', text: 'X' } }, { type: 'editSent', act: 'rename' });
+    for (const note of ['refused', 'missing', 'locked', 'failed'] as const) {
+      const noted = run(sent, { type: 'edited', note, reread: [] });
+      expect(lineupOf(noted).edit).toEqual({ row: target, form: { t: 'rename', text: 'X', bad: false }, saving: false, act: 'rename', note });
+      expect(lineupOf(noted).shelves).toEqual(lineupOf(newsShown).shelves);
+      expect(lineupOf(noted).note).toBeNull();
+    }
+    const noted = run(sent, { type: 'edited', note: 'refused', reread: [] });
+    expect(lineupOf(run(noted, { type: 'editForm', form: null })).edit.note).toBeNull();
+    expect(lineupOf(run(noted, { type: 'editForm', form: { t: 'number', text: '7' } })).edit.note).toBeNull();
+    expect(lineupOf(run(noted, { type: 'editRow', row: null })).edit).toEqual(NO_EDIT);
+    // Typing keeps it until the next send.
+    expect(lineupOf(run(noted, { type: 'editInput', text: 'Y' })).edit.note).toBe('refused');
+    expect(lineupOf(run(noted, { type: 'editSent', act: 'rename' })).edit).toMatchObject({ saving: true, note: null });
+  });
+
+  it('reads a shelf again in place, a page at a time, up to the rows it showed: each page replaces its own rows and keeps the rest', () => {
+    const target = { t: 'item', key: `x:${SRC}:live:120` } as const;
+    const sent = run(newsShown, { type: 'editRow', row: target }, { type: 'editSent', act: 'hide' });
+    const asked = run(sent, { type: 'edited', note: null, reread: [{ of: NEWS_SCOPE, upto: 150 }] });
+    expect(lineupOf(asked).shelves[0]).toMatchObject({ rows: channels(0, 150), loading: true, redo: { upto: 150, at: 0 } });
+    const first = run(asked, { type: 'lineupAnswer', of: NEWS_SCOPE, from: 0, total: 250, rows: renamed(0, 100) });
+    expect(lineupOf(first).shelves[0]).toEqual(shelf(NEWS_SCOPE, { rows: [...renamed(0, 100), ...channels(100, 50)], total: 250, loading: true, answered: true, redo: { upto: 150, at: 100 } }));
+    expect(editBusy(lineupOf(first))).toBe(true);
+    // A page out of turn is dropped.
+    expect(reduceRemote(first, { type: 'lineupAnswer', of: NEWS_SCOPE, from: 0, total: 250, rows: renamed(0, 100) })).toBe(first);
+    expect(reduceRemote(first, { type: 'lineupAnswer', of: NEWS_SCOPE, from: 150, total: 250, rows: renamed(150, 100) })).toBe(first);
+    // The page past the rows shown is the last: the shelf holds what it gives, and more is offered again.
+    const last = run(first, { type: 'lineupAnswer', of: NEWS_SCOPE, from: 100, total: 250, rows: renamed(100, 100) });
+    expect(lineupOf(last).shelves[0]).toEqual(shelf(NEWS_SCOPE, { rows: renamed(0, 200), total: 250, loading: false, answered: true }));
+    expect(shelfHasMore(lineupOf(last).shelves[0]!)).toBe(true);
+    expect(editBusy(lineupOf(last))).toBe(false);
+  });
+
+  it('ends a re-read at the TV’s total (the shelf shorter now) and at an empty page', () => {
+    const asked = run(newsShown, { type: 'editRow', row: { t: 'item', key: `x:${SRC}:live:1` } }, { type: 'editSent', act: 'hide' }, { type: 'edited', note: null, reread: [{ of: NEWS_SCOPE, upto: 150 }] });
+    const shorter = run(asked, { type: 'lineupAnswer', of: NEWS_SCOPE, from: 0, total: 120, rows: renamed(0, 100) }, { type: 'lineupAnswer', of: NEWS_SCOPE, from: 100, total: 120, rows: renamed(100, 20) });
+    expect(lineupOf(shorter).shelves[0]).toEqual(shelf(NEWS_SCOPE, { rows: renamed(0, 120), total: 120, loading: false, answered: true }));
+    const empty = run(asked, { type: 'lineupAnswer', of: NEWS_SCOPE, from: 0, total: 250, rows: renamed(0, 100) }, { type: 'lineupAnswer', of: NEWS_SCOPE, from: 100, total: 250, rows: [] });
+    expect(lineupOf(empty).shelves[0]).toEqual(shelf(NEWS_SCOPE, { rows: renamed(0, 100), total: 250, loading: false, answered: true, end: true }));
+    // One page at the total: done at once.
+    const one = run(groupsShown, { type: 'editRow', row: NEWS_TARGET }, { type: 'editSent', act: 'hide' }, { type: 'edited', note: null, reread: [{ of: GROUPS_SCOPE, upto: 3 }] });
+    const two = [group('News'), group('Kids')];
+    expect(lineupOf(run(one, { type: 'lineupAnswer', of: GROUPS_SCOPE, from: 0, total: 2, rows: two })).shelves[0]).toEqual(shelf(GROUPS_SCOPE, { rows: two, total: 2, loading: false, answered: true }));
+  });
+
+  it('ends a re-read whose page failed, keeping the rows as they are, with the note above them', () => {
+    const asked = run(newsShown, { type: 'editRow', row: { t: 'item', key: `x:${SRC}:live:1` } }, { type: 'editSent', act: 'hide' }, { type: 'edited', note: null, reread: [{ of: NEWS_SCOPE, upto: 150 }] });
+    const first = run(asked, { type: 'lineupAnswer', of: NEWS_SCOPE, from: 0, total: 250, rows: renamed(0, 100) });
+    const failed = run(first, { type: 'lineupNote', of: NEWS_SCOPE, note: 'failed' });
+    expect(lineupOf(failed)).toMatchObject({ note: 'failed', shelves: [shelf(NEWS_SCOPE, { rows: [...renamed(0, 100), ...channels(100, 50)], total: 250, loading: false, answered: true })] });
+    expect(editBusy(lineupOf(failed))).toBe(false);
+  });
+
+  it('reads again only the shelves of the plan that are on show and answered; a new view drops the re-read', () => {
+    const home = run(
+      connected,
+      { type: 'lineupOpen', view: HOME },
+      { type: 'lineupAnswer', of: { t: 'lists' }, from: 0, total: 1, rows: [{ t: 'list', id: 'l1', name: null, count: 2 }] },
+    );
+    const target = { t: 'item', key: 'x:src1:live:1' } as const;
+    // (No home row has actions in 78f2a: the send is the state's alone here.)
+    const sent = run(home, { type: 'editRow', row: target }, { type: 'editSent', act: 'hide' });
+    const done = run(sent, {
+      type: 'edited',
+      note: null,
+      reread: [
+        { of: { t: 'lists' }, upto: 1 },
+        { of: { t: 'sources' }, upto: 0 },
+        { of: GROUPS_SCOPE, upto: 4 },
+      ],
+    });
+    expect(lineupOf(done).shelves.map((s) => s.redo)).toEqual([{ upto: 1, at: 0 }, null]);
+    expect(lineupOf(run(done, { type: 'lineupOpen', view: GROUPS })).shelves).toEqual([shelf(GROUPS_SCOPE)]);
+    // A shelf not in the plan isn't read again, and an answer for it is an ordinary one.
+    const planned = run(sent, { type: 'edited', note: null, reread: [{ of: { t: 'sources' }, upto: 0 }] });
+    expect(lineupOf(planned).shelves.map((s) => s.redo)).toEqual([null, null]);
+    expect(editBusy(lineupOf(planned))).toBe(false);
+  });
+
+  it('plans a re-read of each answered shelf of the view, up to its rows', () => {
+    const home = run(
+      connected,
+      { type: 'lineupOpen', view: HOME },
+      { type: 'lineupAnswer', of: { t: 'lists' }, from: 0, total: 1, rows: [{ t: 'list', id: 'l1', name: null, count: 2 }] },
+    );
+    expect(rereadOf(lineupOf(home))).toEqual([{ of: { t: 'lists' }, upto: 1 }]);
+    expect(rereadOf(lineupOf(newsShown))).toEqual([{ of: NEWS_SCOPE, upto: 150 }]);
+    const empty = run(connected, { type: 'lineupOpen', view: GROUPS }, { type: 'lineupAnswer', of: GROUPS_SCOPE, from: 0, total: 0, rows: [] });
+    expect(rereadOf(lineupOf(empty))).toEqual([{ of: GROUPS_SCOPE, upto: 0 }]);
+    expect(rereadOf(EMPTY_LINEUP)).toEqual([]);
+  });
+
+  it("ends a re-read's pages at an empty page, at the rows it showed, or at the TV's total", () => {
+    expect(rereadLast(0, 100, 150, 250)).toBe(false);
+    expect(rereadLast(100, 100, 150, 250)).toBe(true);
+    expect(rereadLast(100, 49, 150, 250)).toBe(false);
+    expect(rereadLast(100, 50, 150, 250)).toBe(true);
+    expect(rereadLast(100, 0, 150, 250)).toBe(true);
+    expect(rereadLast(0, 100, 150, 100)).toBe(true);
+    expect(rereadLast(0, 99, 150, 100)).toBe(false);
+    expect(rereadLast(0, 3, 0, 3)).toBe(true);
+  });
+
+  it('takes no edit event outside the connected view', () => {
+    const events: RemoteEvent[] = [
+      { type: 'editRow', row: NEWS_TARGET },
+      { type: 'editForm', form: { t: 'rename', text: '' } },
+      { type: 'editInput', text: 'x' },
+      { type: 'editBad' },
+      { type: 'editSent', act: 'hide' },
+      { type: 'edited', note: null, reread: [{ of: GROUPS_SCOPE, upto: 3 }] },
     ];
     for (const state of [start, connecting, waiting, pairing, ended('bye')]) for (const event of events) expect(reduceRemote(state, event)).toBe(state);
   });

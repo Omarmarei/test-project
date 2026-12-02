@@ -86,6 +86,16 @@ describe('the catalog', () => {
     expect(['hidden', 'locked', 'fav', 'edited'].map((mark) => AR[`remote.mark.${mark}` as MessageKey])).toEqual(['مخفية', 'مقفلة', 'مفضلة', 'معدّلة']);
   });
 
+  it("words a row's edits as the TV's own menus do, and names the row an Edit opens (RELAY step 78f2a)", () => {
+    const keys: MessageKey[] = ['remote.channelReset', 'remote.channelNumber', 'remote.channelHide', 'remote.channelShow', 'remote.moveUp', 'remote.moveDown', 'remote.channelNumberHint'];
+    expect(keys.map((key) => EN[key])).toEqual(['Undo my changes', 'Channel number', 'Hide channel', 'Show channel', 'Move up', 'Move down', 'Leave it empty for its own number']);
+    expect(keys.map((key) => AR[key])).toEqual(['التراجع عن تغييراتي', 'رقم القناة', 'إخفاء القناة', 'إظهار القناة', 'نقل إلى الأعلى', 'نقل إلى الأسفل', 'اتركه فارغًا لاستخدام رقمها الأصلي']);
+    expect(t('en', 'remote.channelNumberError', { min: 1, max: 9999 })).toBe(`Type a number from ${FSI}1${PDI} to ${FSI}9999${PDI}.`);
+    expect(t('ar', 'remote.channelNumberError', { min: 1, max: 9999 })).toBe(`اكتب رقمًا من ${FSI}1${PDI} إلى ${FSI}9999${PDI}.`);
+    expect(t('en', 'remote.edit', { name: 'News' })).toBe(`Edit ${FSI}News${PDI}`);
+    expect(t('ar', 'remote.edit', { name: 'أخبار' })).toBe(`تعديل ${FSI}أخبار${PDI}`);
+  });
+
   it.each([
     ['en', 0, '0 KB'],
     ['en', 1, '1 KB'],
