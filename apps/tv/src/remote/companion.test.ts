@@ -301,6 +301,43 @@ describe('the QR on show', () => {
     expect(t.view()).toEqual({ kind: 'opening' });
     expect(first.listening()).toBe(0);
   });
+
+  it("drops a closed room's open that rejects late: the room after it stays", async () => {
+    const t = setup();
+    t.companion.open();
+    const first = t.last();
+    t.nav.handle('BACK');
+    await flush();
+    t.companion.open();
+    const second = t.last();
+    expect(second).not.toBe(first);
+    first.opens[0]!.answer.reject(new Error('the worker died'));
+    await flush();
+    expect(t.view()).toEqual({ kind: 'opening' });
+    expect(second.closed).toBe(0);
+    await second.gives();
+    expect(t.view().kind).toBe('code');
+  });
+
+  it('keeps the room when the screen closes and opens again in one batch; Back then closes it', async () => {
+    const t = await withCode();
+    const first = t.last();
+    // The navigator's batch (a key's handling runs in one): its listeners hear once, at its end.
+    const batched = t.nav as unknown as { batch(fn: () => void): void };
+    batched.batch(() => {
+      t.nav.pop();
+      t.companion.open();
+    });
+    await flush();
+    expect(t.nav.top.id).toBe(REMOTE_SCREEN);
+    expect(first.closed).toBe(0);
+    expect(t.sessions).toHaveLength(1);
+    expect(t.view().kind).toBe('code');
+    t.nav.handle('BACK');
+    await flush();
+    expect(t.nav.top.id).toBe('live');
+    expect(first.closed).toBe(1);
+  });
 });
 
 describe('a phone taken', () => {
@@ -313,6 +350,16 @@ describe('a phone taken', () => {
       { k: 'ack', re: 4, why: 'refused' },
       { k: 'ack', re: 5, why: 'refused' },
     ]);
+  });
+
+  it("keeps the focus on its button while the view only changes what it says", async () => {
+    const t = await withPhone();
+    t.nav.top.focus(REMOTE_ACTIONS, 2);
+    t.last().emit('link', { connected: true, peer: false });
+    expect(t.view()).toEqual({ kind: 'paired', up: true, phone: 'away' });
+    t.last().emit('link', { connected: false, peer: false });
+    t.last().emit('left', { session: 1 });
+    expect(t.nav.snapshot()).toMatchObject({ zone: REMOTE_ACTIONS, index: 2 });
   });
 
   it('shows the phone away while its seat is empty, here again when it comes back', async () => {
@@ -397,6 +444,8 @@ describe("the room's end", () => {
   it('shows why with "New code"; its worker closes and nothing it says after is heard', async () => {
     const t = await withPhone();
     const first = t.last();
+    // On "Disconnect the phone" when the room ends: the new view's first button.
+    t.nav.top.focus(REMOTE_ACTIONS, 2);
     first.emit('ended', { why: 'time' });
     expect(t.view()).toEqual({ kind: 'ended', why: 'time' });
     expect(first.closed).toBe(1);
@@ -433,5 +482,13 @@ describe('dispose', () => {
     t.companion.dispose();
     expect(t.last().closed).toBe(1);
     expect(t.nav.top.id).toBe('live');
+  });
+
+  it('closes the room but never a screen over its own', async () => {
+    const t = await withPhone();
+    t.nav.push({ id: 'over', zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: 1 }] });
+    t.companion.dispose();
+    expect(t.last().closed).toBe(1);
+    expect(t.nav.top.id).toBe('over');
   });
 });

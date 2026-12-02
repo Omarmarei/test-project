@@ -234,8 +234,10 @@ export function createCompanion(options: CompanionOptions): Companion {
       const pushed = nav.push({ id: REMOTE_SCREEN, zones: [actionsZone(shown.kind)], onSelect: (focus) => select(focus.index) });
       screen = pushed;
       const stopNav = nav.subscribe(() => {
-        if (pushed.open || screen !== pushed) return;
+        if (pushed.open) return;
         stopNav();
+        // Opened again in the same batch (a newer screen on the same room): that screen keeps the room.
+        if (screen !== pushed) return;
         screen = null;
         // Off the screen, only a taken phone keeps its room.
         if (view.peek().kind !== 'paired') stop();
