@@ -46,9 +46,9 @@ const WEB =
 /**
  * The relay (step 77a, ADR-017): its app (the worker, its tests and `wrangler dev`'s), the two
  * packages it imports, and the config of `pnpm test:relay`; the TV's client (step 77c1) and its
- * worker (step 77c2a), whose root tests run against it.
+ * worker (step 77c2a), and the phone's client (step 77d1), whose root tests run against it.
  */
-const RELAY = /^apps\/relay\/|^packages\/(protocol|crypto)\/|^packages\/data\/src\/relay[-.]|^test\/[^/]+\.relay\.test\.ts$|^vitest\.relay\.config\.ts$/;
+const RELAY = /^apps\/relay\/|^packages\/(protocol|crypto)\/|^packages\/data\/src\/relay[-.]|^apps\/web\/src\/remote\/|^test\/[^/]+\.relay\.test\.ts$|^vitest\.relay\.config\.ts$/;
 
 /**
  * The jobs `files` (paths from the repository's root) need.

@@ -7,7 +7,7 @@
  * close (the bye, then the relay tells the phone the TV left). test/relay-worker-bundle.test.ts runs
  * the same bundle over a fake relay; test/relay-client.relay.test.ts runs the client unbundled.
  *
- * One open (the address has 10 a minute: 2 + 1 + 7 before the relay file's last test, which
+ * One open (the address has 10 a minute: 2 + 1 + 1 + 6 before the relay file's last test, which
  * vitest.relay.config.ts runs last).
  */
 import type { RelayPhoneSession } from '@lablo/crypto';
