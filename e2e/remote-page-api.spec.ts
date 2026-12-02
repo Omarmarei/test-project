@@ -401,7 +401,7 @@ async function tabsFit(page: Page): Promise<void> {
   await tabsShare(page, false);
   const wide = await page.addStyleTag({ content: '[data-testid="tab-lineup"] { letter-spacing: 0.125em; }' });
   await tabsShare(page, page.viewportSize()!.width === 320 && (await page.getByTestId('remote').getAttribute('dir')) !== 'rtl');
-  await wide.evaluate((style) => style.remove());
+  await wide.evaluate((style) => (style as HTMLStyleElement).remove());
 }
 
 /** `tabsFit`'s checks; `wider`: a tab must be wider than a third. */
