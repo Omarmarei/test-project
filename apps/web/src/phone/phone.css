@@ -340,3 +340,154 @@
   font-variant-numeric: tabular-nums;
   unicode-bidi: isolate;
 }
+
+/*
+ * The remote's pad (RELAY step 78b1): left to right in both languages, as the TV's remote (the pad
+ * sets dir="ltr", so its logical sides are the physical ones). Buttons of at least 48 px, no
+ * double-tap zoom on them.
+ */
+.phone__pad {
+  margin-top: 1rem;
+}
+
+.phone__pad-row {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.phone__pad-row > .phone__key {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.phone__key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.25rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.phone__key:active:not(:disabled) {
+  background: var(--border);
+}
+
+.phone__key:disabled {
+  opacity: 0.45;
+}
+
+.phone__key:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.phone__dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  grid-template-areas:
+    '. up .'
+    'left ok right'
+    '. down .';
+  gap: 0.5rem;
+  max-width: 16rem;
+  aspect-ratio: 1;
+  margin: 1rem auto 0;
+}
+
+.phone__key--up {
+  grid-area: up;
+}
+
+.phone__key--left {
+  grid-area: left;
+}
+
+.phone__key--ok {
+  grid-area: ok;
+  border-radius: 50%;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.phone__key--ok:active:not(:disabled) {
+  background: var(--focus);
+}
+
+.phone__key--right {
+  grid-area: right;
+}
+
+.phone__key--down {
+  grid-area: down;
+}
+
+.phone__icon {
+  width: 1.75rem;
+  height: 1.75rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.phone__icon-fill {
+  fill: currentColor;
+  stroke: none;
+}
+
+.phone__key--left .phone__icon {
+  transform: rotate(-90deg);
+}
+
+.phone__key--right .phone__icon {
+  transform: rotate(90deg);
+}
+
+.phone__key--down .phone__icon {
+  transform: rotate(180deg);
+}
+
+.phone__pad-row--colours > .phone__key {
+  min-height: 3rem;
+}
+
+.phone__key--red {
+  background: #d23f3f;
+}
+
+.phone__key--green {
+  background: #2f9e57;
+}
+
+.phone__key--yellow {
+  background: #d8b02c;
+}
+
+.phone__key--blue {
+  background: #3470d4;
+}
+
+.phone__digits {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.phone__key--zero {
+  grid-column: 2;
+}

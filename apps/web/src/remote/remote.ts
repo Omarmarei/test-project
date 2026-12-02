@@ -4,8 +4,10 @@
  * (`PhoneRelay`, step 77d1) joined over the page's socket. The client's events reach the page as
  * `state.ts`'s; the seat key is dropped at the ends that leave it useless (the room's time, a room
  * gone, a seat another phone holds, a refusal). The page closes it on `pagehide` and rejoins on
- * `pageshow` from the back-forward cache.
+ * `pageshow` from the back-forward cache. The pad's keys go through it (step 78b1), and the TV's
+ * answer to each comes back as `keyAnswer`.
  */
+import type { RelayKey } from '@lablo/protocol/relay-frames';
 import type { PhoneEndReason, PhoneRelayEmit, PhoneSocket, PhoneTimers } from './phone-relay';
 import { PhoneRelay } from './phone-relay';
 import { readRemoteFragment } from './fragment';
@@ -31,9 +33,15 @@ export interface Remote {
   rejoin(): void;
   /** Ends the session: a bye once the phone's hello went. */
   close(): void;
+  /**
+   * A pad key (step 78b1): the TV takes it (`keyAnswer` taken) or refuses it. A key with no answer
+   * (`busy`, `offline`, `lost`, `timeout`, `ended`) says nothing more: the status line says the link,
+   * and a key is never sent again (it could press twice).
+   */
+  key(key: RelayKey): void;
 }
 
-const NOTHING: Remote = { rejoin: () => undefined, close: () => undefined };
+const NOTHING: Remote = { rejoin: () => undefined, close: () => undefined, key: () => undefined };
 
 /**
  * Reads the link from `hash` and joins its room. No link at all shows the typed code's field
@@ -74,5 +82,10 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
     deps.dispatch({ type: 'join' });
   };
   join();
-  return { rejoin: join, close: () => relay.close() };
+  const key = (name: RelayKey): void => {
+    void relay.request({ k: 'key', key: name }).then((outcome) => {
+      if (outcome.ok && outcome.answer.k === 'ack') deps.dispatch({ type: 'keyAnswer', taken: outcome.answer.why === undefined });
+    });
+  };
+  return { rejoin: join, close: () => relay.close(), key };
 }

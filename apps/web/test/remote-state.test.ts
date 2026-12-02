@@ -84,18 +84,36 @@ describe('the views', () => {
   });
 
   it('connect when the TV takes the session', () => {
-    expect(connected.view).toEqual({ kind: 'connected', sas: '123456', link: 'up' });
-    expect(run(waiting, { type: 'taken', sas: '222333' }).view).toEqual({ kind: 'connected', sas: '222333', link: 'up' });
+    expect(connected.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: false });
+    expect(run(waiting, { type: 'taken', sas: '222333' }).view).toEqual({ kind: 'connected', sas: '222333', link: 'up', refused: false });
   });
 
   it('keep a taken session across the link: down while reconnecting, away while the TV’s seat is empty', () => {
     const down = run(connected, { type: 'link', connected: false, tv: false });
-    expect(down.view).toEqual({ kind: 'connected', sas: '123456', link: 'down' });
+    expect(down.view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: false });
     const away = run(down, { type: 'link', connected: true, tv: false });
-    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away' });
-    expect(run(away, { type: 'link', connected: true, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'up' });
+    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: false });
+    expect(run(away, { type: 'link', connected: true, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: false });
     // A link that is down says down, whatever it said of the TV.
-    expect(run(connected, { type: 'link', connected: false, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'down' });
+    expect(run(connected, { type: 'link', connected: false, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: false });
+  });
+
+  it("note a key the TV refused until it takes one, across the link's changes (step 78b1)", () => {
+    const refused = run(connected, { type: 'keyAnswer', taken: false });
+    expect(refused.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: true });
+    // A second refusal, or a taken key with no note, changes nothing.
+    expect(reduceRemote(refused, { type: 'keyAnswer', taken: false })).toBe(refused);
+    expect(reduceRemote(connected, { type: 'keyAnswer', taken: true })).toBe(connected);
+    const away = run(refused, { type: 'link', connected: true, tv: false });
+    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: true });
+    expect(run(away, { type: 'keyAnswer', taken: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: false });
+  });
+
+  it('take no key answer outside the connected view', () => {
+    for (const state of [start, connecting, waiting, pairing, ended('bye')]) {
+      expect(reduceRemote(state, { type: 'keyAnswer', taken: false })).toBe(state);
+      expect(reduceRemote(state, { type: 'keyAnswer', taken: true })).toBe(state);
+    }
   });
 
   it.each<PhoneEndReason>(['time', 'gone', 'taken', 'replaced', 'refused', 'declined', 'bye', 'version'])('end with the client’s reason: %s', (why) => {
