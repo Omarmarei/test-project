@@ -156,6 +156,83 @@
   line-height: 1.5;
 }
 
+/* The connected card's tabs (RELAY step 78d): the pad and the box, or the search; side by side, the chosen one marked. */
+.phone__tabs {
+  display: flex;
+  margin: 1rem 0 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.phone__tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 3rem;
+  padding: 0.5rem;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+}
+
+.phone__tab[aria-selected='true'] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.phone__tab:focus-visible,
+.phone__hit:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* The search (step 78d): the field, its line (kept when empty), then the hits as full-width buttons. */
+.phone__search {
+  margin: 1rem 0 0;
+}
+
+.phone__search .phone__search-line {
+  min-height: 1.5em;
+  line-height: 1.5;
+}
+
+.phone__hits {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phone__hit {
+  display: block;
+  width: 100%;
+  min-height: 3.25rem;
+  margin: 0 0 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.phone__hit:disabled {
+  opacity: 0.6;
+}
+
+.phone__hit-name {
+  display: block;
+  font-weight: 600;
+}
+
+.phone__hit-meta {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 .phone__input:disabled {
   opacity: 0.6;
 }

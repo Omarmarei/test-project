@@ -7,10 +7,12 @@
  * and `state.ts` turns what the client says into the view. With no link, the page asks for the
  * code the TV shows (step 78a2a, `code-entry.ts`) and opens its room as the QR's link would. Once
  * the TV takes the phone, the pad sends the remote's keys (step 78b1, `pad.ts`), and the box above it
- * types into the TV's focused field (step 78c). Every text comes from `catalog.ts`.
+ * types into the TV's focused field (step 78c). A second tab searches the TV's channels, movies and
+ * series, and a hit's tap opens it on the TV (step 78d). Every text comes from `catalog.ts`.
  */
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useMemo, useReducer, useRef } from 'react';
+import { RELAY_QUERY_MAX_CHARS, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import { createRemoteApi } from '../phone/api';
 import type { MessageKey } from '../phone/catalog';
 import { t as translate } from '../phone/catalog';
@@ -25,8 +27,8 @@ import { startRemote } from './remote';
 import type { SeatStorage } from './seats';
 import { Seats } from './seats';
 import { browserSocket } from './socket';
-import type { RemoteField, RemoteLink, RemoteRefusal, RemoteView } from './state';
-import { END_ACTIONS, initialRemoteState, reduceRemote } from './state';
+import type { RemoteField, RemoteHit, RemoteLink, RemoteRefusal, RemoteSearch, RemoteSearchNote, RemoteTab, RemoteView } from './state';
+import { END_ACTIONS, blankQuery, initialRemoteState, reduceRemote, searchHasMore } from './state';
 import '../phone/phone.css';
 
 export interface RemotePageProps {
@@ -128,6 +130,18 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
     },
     submit: () => remote.current?.submit(),
   };
+  const searching: Searching = {
+    tab: (tab) => dispatch({ type: 'tab', tab }),
+    input: (query) => {
+      dispatch({ type: 'searchInput', query });
+      remote.current?.search(query);
+    },
+    more: (search) => {
+      dispatch({ type: 'searchMore' });
+      remote.current?.more(search.answered, search.rows.length);
+    },
+    play: (key) => remote.current?.play(key),
+  };
 
   const entry: Entry = {
     input: (input) => dispatch({ type: 'codeInput', input }),
@@ -155,7 +169,7 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
           {t('lang.other')}
         </button>
       </header>
-      <main className="phone__main">{body(view, t, heading, act, entry, press, typing, dirOf(lang))}</main>
+      <main className="phone__main">{body(view, t, heading, act, entry, press, typing, searching, dirOf(lang))}</main>
     </div>
   );
 }
@@ -175,7 +189,136 @@ interface Typing {
   readonly submit: () => void;
 }
 
+/** The search tab (step 78d): a tab chosen, the text typed, "Show more", a hit's tap. */
+interface Searching {
+  readonly tab: (tab: RemoteTab) => void;
+  readonly input: (query: string) => void;
+  readonly more: (search: RemoteSearch) => void;
+  readonly play: (key: string) => void;
+}
+
 const REFUSED_TEXT: Readonly<Record<RemoteRefusal, MessageKey>> = { key: 'remote.keyRefused', text: 'remote.typeRefused' };
+
+const TABS: readonly RemoteTab[] = ['pad', 'search'];
+const TAB_TEXT: Readonly<Record<RemoteTab, MessageKey>> = { pad: 'remote.tabPad', search: 'remote.tabSearch' };
+const KIND_TEXT: Readonly<Record<RemoteHit['kind'], MessageKey>> = { live: 'remote.kind.live', movie: 'remote.kind.movie', series: 'remote.kind.series' };
+const NOTE_TEXT: Readonly<Record<RemoteSearchNote, MessageKey>> = {
+  locked: 'remote.searchLocked',
+  missing: 'remote.searchMissing',
+  refused: 'remote.searchRefused',
+  failed: 'remote.searchFailed',
+};
+
+/** The line under the search field: the hint while nothing is typed, then what the TV found, or that it is looking. */
+function searchLine(t: T, search: RemoteSearch): { readonly text: string; readonly state: string } {
+  if (blankQuery(search.query)) return { text: t('remote.searchHint'), state: 'hint' };
+  if (search.answered === search.query) {
+    if (search.rows.length === 0) return { text: t('remote.searchNone'), state: 'none' };
+    const listed = Math.min(search.total, RELAY_SEARCH_ROWS_MAX);
+    return listed < search.total ? { text: t('remote.searchBest', { n: listed, total: search.total }), state: 'best' } : { text: t('remote.searchCount', { n: search.total }), state: 'count' };
+  }
+  return search.loading ? { text: t('remote.searching'), state: 'searching' } : { text: '', state: '' };
+}
+
+/** The connected card's tabs (step 78d): the pad and the box, or the search. */
+function Tabs({ t, tab, choose }: { readonly t: T; readonly tab: RemoteTab; readonly choose: (tab: RemoteTab) => void }): ReactNode {
+  return (
+    <div className="phone__tabs" role="tablist" data-testid="tabs">
+      {TABS.map((id) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          id={`tab-${id}`}
+          className="phone__tab"
+          aria-selected={tab === id}
+          aria-controls={`panel-${id}`}
+          onClick={() => choose(id)}
+          data-testid={`tab-${id}`}
+        >
+          {t(TAB_TEXT[id])}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The search tab (step 78d): a field searched as typed, a line saying what the TV found, then its
+ * hits (the name in its own direction; the kind and group under it), "Show more" while the TV has
+ * more. A tap opens the hit on the TV; a refusal shows above the hits. Disabled while the link isn't up.
+ */
+function SearchPanel({ t, search, enabled, searching }: { readonly t: T; readonly search: RemoteSearch; readonly enabled: boolean; readonly searching: Searching }): ReactNode {
+  const line = searchLine(t, search);
+  return (
+    <div className="phone__search" data-testid="search">
+      <form
+        role="search"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (enabled) searching.input(search.query);
+        }}
+      >
+        <label className="phone__label" htmlFor="search">
+          {t('remote.search')}
+        </label>
+        <input
+          id="search"
+          className="phone__input"
+          type="search"
+          dir="auto"
+          value={search.query}
+          onChange={(event) => searching.input(event.target.value)}
+          disabled={!enabled}
+          maxLength={RELAY_QUERY_MAX_CHARS}
+          aria-describedby="search-line"
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="search"
+          data-testid="search-input"
+        />
+        <p id="search-line" role="status" className="phone__hint phone__search-line" data-testid="search-line" data-state={line.state}>
+          {line.text}
+        </p>
+      </form>
+      {search.note === null ? null : (
+        <p role="alert" className="phone__error" data-testid="search-note" data-note={search.note}>
+          {t(NOTE_TEXT[search.note])}
+        </p>
+      )}
+      {search.rows.length === 0 ? null : (
+        <ul className="phone__hits" data-testid="hits">
+          {search.rows.map((hit, index) => (
+            <li key={`${index}:${hit.key}`}>
+              <button type="button" className="phone__hit" disabled={!enabled} onClick={() => searching.play(hit.key)} data-testid="hit" data-key={hit.key} data-kind={hit.kind}>
+                <span className="phone__hit-name" dir="auto">
+                  {hit.name}
+                </span>
+                <span className="phone__hit-meta">
+                  {t(KIND_TEXT[hit.kind])}
+                  {hit.group === null ? null : (
+                    <>
+                      {' · '}
+                      <bdi dir="auto">{hit.group}</bdi>
+                    </>
+                  )}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {searchHasMore(search) ? (
+        <button type="button" className="phone__button" disabled={!enabled} onClick={() => searching.more(search)} data-testid="search-more">
+          {t('remote.searchMore')}
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
 /** The box's input type: the TV field's kind (a phone shows its own keyboard for each). */
 const INPUT_TYPE: Readonly<Record<RemoteField['input'], string>> = { text: 'text', url: 'url', password: 'password', tel: 'tel' };
@@ -356,7 +499,17 @@ function CodeEntry({ view, t, heading, entry }: { view: Extract<RemoteView, { ki
   );
 }
 
-function body(view: RemoteView, t: T, heading: RefObject<HTMLHeadingElement | null>, act: (why: PhoneEndReason) => void, entry: Entry, press: (key: PadKey) => void, typing: Typing, dir: 'ltr' | 'rtl'): ReactNode {
+function body(
+  view: RemoteView,
+  t: T,
+  heading: RefObject<HTMLHeadingElement | null>,
+  act: (why: PhoneEndReason) => void,
+  entry: Entry,
+  press: (key: PadKey) => void,
+  typing: Typing,
+  searching: Searching,
+  dir: 'ltr' | 'rtl',
+): ReactNode {
   switch (view.kind) {
     case 'starting':
       return null;
@@ -417,13 +570,22 @@ function body(view: RemoteView, t: T, heading: RefObject<HTMLHeadingElement | nu
           <p role="status" aria-live="polite" className={view.link === 'up' ? 'phone__result' : 'phone__muted'} data-testid="status" data-link={view.link}>
             {t(LINK_TEXT[view.link])}
           </p>
-          {view.refused === null ? null : (
-            <p role="alert" className="phone__error" data-testid="key-note" data-refused={view.refused}>
-              {t(REFUSED_TEXT[view.refused])}
-            </p>
-          )}
-          <TypeBox t={t} field={view.field} typed={view.typed} enabled={view.link === 'up'} typing={typing} />
-          <Pad t={t} enabled={view.link === 'up'} press={press} dir={dir} />
+          <Tabs t={t} tab={view.tab} choose={searching.tab} />
+          <div className="phone__panel" role="tabpanel" id={`panel-${view.tab}`} aria-labelledby={`tab-${view.tab}`} data-testid={`panel-${view.tab}`}>
+            {view.tab === 'search' ? (
+              <SearchPanel t={t} search={view.search} enabled={view.link === 'up'} searching={searching} />
+            ) : (
+              <>
+                {view.refused === null ? null : (
+                  <p role="alert" className="phone__error" data-testid="key-note" data-refused={view.refused}>
+                    {t(REFUSED_TEXT[view.refused])}
+                  </p>
+                )}
+                <TypeBox t={t} field={view.field} typed={view.typed} enabled={view.link === 'up'} typing={typing} />
+                <Pad t={t} enabled={view.link === 'up'} press={press} dir={dir} />
+              </>
+            )}
+          </div>
           <p className="phone__private">{t('remote.private')}</p>
         </>,
       );

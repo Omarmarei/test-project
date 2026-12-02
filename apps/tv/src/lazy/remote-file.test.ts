@@ -12,8 +12,10 @@ import { appI18n } from '../i18n/index';
 import { LOADED } from '../i18n/loaded';
 import { REMOTE_SCREEN } from '../remote/companion';
 import type { RemoteFile, RemoteFileOptions } from '../remote/remote';
+import type { CatalogItem, SearchHit } from '@lablo/core';
+import type { ItemRef, LoadedProfile, SearchRequest } from '@lablo/data';
 import type { RemoteKeySources } from './remote-file';
-import { REMOTE_LOADING, createRemoteFileHost, remoteKeys } from './remote-file';
+import { REMOTE_LOADING, createRemoteFileHost, remoteKeys, remoteSearch } from './remote-file';
 
 /** A relay session whose room never comes: the screen stays on "opening". */
 const quiet = (): RelaySession =>
@@ -31,7 +33,8 @@ function setup(load?: (options: RemoteFileOptions) => Promise<RemoteFile>) {
     exitDialog: () => undefined,
   });
   const keys = { gated: () => false, alert: () => null, typing: () => false, keyboard: () => ({ isOpen: false, dismiss: () => undefined }), activity: () => undefined, lifecycle: () => () => undefined };
-  const base = { nav, session: quiet, relay: 'http://relay.test', api: 'http://api.test', lang: () => 'en', keys };
+  const search = { find: () => new Promise<never>(() => undefined), items: () => Promise.resolve([]), locked: () => false, open: () => undefined };
+  const base = { nav, session: quiet, relay: 'http://relay.test', api: 'http://api.test', lang: () => 'en', keys, search };
   return { nav, base, host: createRemoteFileHost(load === undefined ? base : { ...base, load }) };
 }
 
@@ -105,6 +108,64 @@ describe('remoteKeys (step 78b1)', () => {
     const listener = (): void => undefined;
     t.keys.lifecycle(listener);
     expect(t.heard).toEqual([listener]);
+  });
+});
+
+describe('remoteSearch (step 78d)', () => {
+  function sources(profile: LoadedProfile | null) {
+    const finds: SearchRequest[] = [];
+    const reads: ItemRef[][] = [];
+    const opened: Array<[CatalogItem, SearchHit]> = [];
+    let locked = false;
+    const result = { query: 'q', hits: [], total: 0 };
+    const search = remoteSearch({
+      engine: {
+        profile: () => Promise.resolve(profile),
+        find: (req) => {
+          finds.push(req);
+          return Promise.resolve(result);
+        },
+        items: (refs) => {
+          reads.push(refs);
+          return Promise.resolve([null]);
+        },
+      },
+      locked: () => locked,
+      open: (item, hit) => opened.push([item, hit]),
+    });
+    return { search, finds, reads, opened, result, lock: (on: boolean) => (locked = on) };
+  }
+  const profile = (ids: string[]): LoadedProfile => ({ doc: { sources: ids.map((id) => ({ id })) } }) as unknown as LoadedProfile;
+
+  it("searches as the TV's search screen does: the profile's sources in its order, 200 hits at most, the kinds asked", async () => {
+    const t = sources(profile(['b2', 'a1']));
+    expect(await t.search.find('news', undefined)).toBe(t.result);
+    await t.search.find('news', ['movie', 'series']);
+    expect(t.finds).toEqual([
+      { query: 'news', sources: ['b2', 'a1'], limit: 200 },
+      { query: 'news', kinds: ['movie', 'series'], sources: ['b2', 'a1'], limit: 200 },
+    ]);
+    expect('kinds' in t.finds[0]!).toBe(false);
+  });
+
+  it('searches no source without a profile', async () => {
+    const t = sources(null);
+    await t.search.find('news', undefined);
+    expect(t.finds[0]!.sources).toEqual([]);
+  });
+
+  it("reads the items, and passes the licence's lock and the opening on", async () => {
+    const t = sources(null);
+    const ref = { src: 's', kind: 'live', gen: 1, catIdx: 0, chunk: 0, slot: 0 } as const;
+    expect(await t.search.items([ref])).toEqual([null]);
+    expect(t.reads).toEqual([[ref]]);
+    expect(t.search.locked()).toBe(false);
+    t.lock(true);
+    expect(t.search.locked()).toBe(true);
+    const item = { key: 'x:s:live:1' } as CatalogItem;
+    const hit = { src: 's' } as SearchHit;
+    t.search.open(item, hit);
+    expect(t.opened).toEqual([[item, hit]]);
   });
 });
 

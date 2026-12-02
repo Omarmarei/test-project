@@ -1,3 +1,4 @@
+import type { CatalogItem, SearchHit } from '@lablo/core';
 import { encodeQr } from '@lablo/core';
 import type { RelayAnswer, RelayCodeResult, RelayKey, RelayOpenResult, RelayRequest } from '@lablo/data/client';
 import { REMOTE_CODE_TTL_MS } from '@lablo/protocol/relay';
@@ -14,8 +15,8 @@ import { REMOTE_ACTIONS, REMOTE_CODE_RENEW_MS, REMOTE_CODE_RETRY_MS, REMOTE_SCRE
  * the hello taken at once, the room's end, and what each button and Back keep or close. Step
  * 78a2b: the typed code beside the QR and its renewal, and the question ("Allow" / "Don't allow")
  * for a phone that came with it. Step 78b1: a taken phone's keys go where the remote's would and
- * are acked, or refused. Step 78c: a taken phone hears the TV's focused field and types into it;
- * its other requests are refused.
+ * are acked, or refused. Step 78c: a taken phone hears the TV's focused field and types into it.
+ * Step 78d: its search is answered a page at a time and its pick opens; the lineup is refused.
  */
 
 const RELAY = 'http://relay.test:8790';
@@ -193,6 +194,10 @@ function setup(options: Partial<CompanionOptions> = {}) {
   const timers = new FakeTimers();
   /** Main's side of a phone's keys: the gate, an alert, the TV's keyboard (step 78b1). */
   const gate = { on: false };
+  /** Main's search for a phone's (step 78d): one channel found per query, its item read; `opened` what OK opened. */
+  const found = { finds: 0, opened: [] as string[], locked: false, throws: false };
+  const hit = { src: 's1', kind: 'live', gen: 1, index: 0, catIdx: 0, chunk: 0, slot: 0, match: 0, favourite: false } as unknown as SearchHit;
+  const item = { key: 'x:s1:live:1', src: 's1', kind: 'live', name: 'One', group: 'News' } as CatalogItem;
   let activity = 0;
   const doc = new FakeDocument();
   const companion = createCompanion({
@@ -216,6 +221,20 @@ function setup(options: Partial<CompanionOptions> = {}) {
       },
       lifecycle: () => () => undefined,
     },
+    search: {
+      find: (query) => {
+        found.finds += 1;
+        return Promise.resolve({ query, hits: [hit], total: 1 });
+      },
+      items: () => Promise.resolve([item]),
+      locked: () => {
+        if (found.throws) throw new Error('no lock');
+        return found.locked;
+      },
+      open: (opened) => {
+        found.opened.push(opened.key);
+      },
+    },
     doc: () => doc as never,
     ...options,
   });
@@ -229,7 +248,7 @@ function setup(options: Partial<CompanionOptions> = {}) {
     nav.handle('OK');
     await flush();
   };
-  return { nav, companion, sessions, last, view, press, timers, gate, doc, activity: () => activity, setLang: (next: string) => (lang = next) };
+  return { nav, companion, sessions, last, view, press, timers, gate, doc, found, activity: () => activity, setLang: (next: string) => (lang = next) };
 }
 
 /** A companion showing the QR of an opened room. */
@@ -476,16 +495,71 @@ describe('a phone taken', () => {
     expect(t.activity()).toBe(0);
   });
 
-  it('refuses every other request until steps 78d–78f, each once', async () => {
+  it('refuses the lineup and its edits until steps 78e–78f, each once', async () => {
     const t = await withPhone();
-    t.last().emit('request', { session: 1, body: { k: 'search', n: 5, query: 'news', from: 0 } });
     t.last().emit('request', { session: 1, body: { k: 'lineup', n: 8, of: { t: 'lists' }, from: 0 } });
+    t.last().emit('request', { session: 1, body: { k: 'edit', n: 9, edit: { kind: 'channel', change: { op: 'hide', key: 'x:s1:live:1' } } } });
     expect(t.last().answers).toEqual([
-      { k: 'ack', re: 5, why: 'refused' },
       { k: 'ack', re: 8, why: 'refused' },
+      { k: 'ack', re: 9, why: 'refused' },
     ]);
     expect(t.nav.top.id).toBe(REMOTE_SCREEN);
     expect(t.activity()).toBe(0);
+  });
+
+  it("answers a search with its page of rows, and a pick with its ack once it opened (step 78d)", async () => {
+    const t = await withPhone();
+    t.last().emit('request', { session: 1, body: { k: 'search', n: 5, query: 'one', from: 0 } });
+    await flush();
+    expect(t.last().answers).toEqual([{ k: 'results', re: 5, total: 1, from: 0, rows: [{ t: 'item', key: 'x:s1:live:1', kind: 'live', name: 'One', group: 'News' }] }]);
+    t.last().emit('request', { session: 1, body: { k: 'play', n: 6, key: 'x:s1:live:1' } });
+    await flush();
+    expect(t.last().answers[1]).toEqual({ k: 'ack', re: 6 });
+    expect(t.found.opened).toEqual(['x:s1:live:1']);
+    expect(t.activity()).toBe(1);
+    // Under the licence's lock: said, nothing opened.
+    t.found.locked = true;
+    t.last().emit('request', { session: 1, body: { k: 'play', n: 7, key: 'x:s1:live:1' } });
+    t.last().emit('request', { session: 1, body: { k: 'search', n: 8, query: 'one', from: 0 } });
+    await flush();
+    expect(t.last().answers.slice(2)).toEqual([
+      { k: 'ack', re: 7, why: 'locked' },
+      { k: 'ack', re: 8, why: 'locked' },
+    ]);
+    expect(t.found.opened).toHaveLength(1);
+  });
+
+  it('refuses a search or a pick that throws, so the phone never waits', async () => {
+    const t = await withPhone();
+    t.found.throws = true;
+    t.last().emit('request', { session: 1, body: { k: 'search', n: 5, query: 'one', from: 0 } });
+    t.last().emit('request', { session: 1, body: { k: 'play', n: 6, key: 'x:s1:live:1' } });
+    await flush();
+    expect(t.last().answers).toEqual([
+      { k: 'ack', re: 5, why: 'refused' },
+      { k: 'ack', re: 6, why: 'refused' },
+    ]);
+  });
+
+  it("forgets a phone's search when it leaves, or a typed code's phone replaces it: its pick is then missing", async () => {
+    for (const leaving of ['left', 'asked'] as const) {
+      const t = await withPhone();
+      t.last().emit('request', { session: 1, body: { k: 'search', n: 5, query: 'one', from: 0 } });
+      await flush();
+      if (leaving === 'left') t.last().emit('left', { session: 1 });
+      else {
+        await t.last().ask(2, 'code');
+        await t.press('allow');
+        t.last().takes[t.last().takes.length - 1]!.answer.resolve(true);
+        await flush();
+      }
+      // The same phone back (a new open), or the allowed one.
+      if (leaving === 'left') await t.last().hello(3);
+      t.last().emit('request', { session: leaving === 'left' ? 3 : 2, body: { k: 'play', n: 6, key: 'x:s1:live:1' } });
+      await flush();
+      expect(t.last().answers[1], leaving).toEqual({ k: 'ack', re: 6, why: 'missing' });
+      expect(t.found.opened, leaving).toEqual([]);
+    }
   });
 
   it('tells the taken phone the focused field from its take, and types its text there (step 78c)', async () => {

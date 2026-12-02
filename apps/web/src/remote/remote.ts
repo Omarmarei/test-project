@@ -12,13 +12,19 @@
  * answer comes); a new field drops what hadn't gone. Enter sends `done`, with the text, or `null`
  * when nothing was typed since the field came (a password's box starts empty). A `missing` answer
  * (the field changed under it) says nothing: the new field is on its way.
+ *
+ * The search (step 78d): each change of the search's text asks the TV for its first page, one page
+ * request in flight (changes meanwhile wait, and the newest goes when the answer comes; a blank one
+ * drops what waits); "Show more" asks for the next. The rows come back as `searchAnswer`, a refusal
+ * or a missing answer as `searchNote`. A hit's tap sends `play`, and its answer comes as `played`.
  */
 import type { RelayKey } from '@lablo/protocol/relay-frames';
-import type { PhoneEndReason, PhoneField, PhoneRelayEmit, PhoneSocket, PhoneTimers } from './phone-relay';
+import type { PhoneAnswer, PhoneEndReason, PhoneField, PhoneOutcome, PhoneRelayEmit, PhoneSocket, PhoneTimers } from './phone-relay';
 import { PhoneRelay } from './phone-relay';
 import { readRemoteFragment } from './fragment';
 import type { Seats } from './seats';
-import type { RemoteEvent } from './state';
+import type { RemoteEvent, RemoteHit, RemoteSearchNote } from './state';
+import { blankQuery } from './state';
 
 /** The ends after which this seat key can't be used again: the room is over, or the seat is another's. */
 const DROPS_SEAT: readonly PhoneEndReason[] = ['time', 'gone', 'taken', 'refused'];
@@ -49,9 +55,38 @@ export interface Remote {
   type(text: string): void;
   /** Enter in the box: the field is done (the TV moves on). */
   submit(): void;
+  /** The search's text (step 78d): its first page, unless it is blank. */
+  search(query: string): void;
+  /** "Show more": `query`'s rows from `from` (the rows on show), unless a page is on its way. */
+  more(query: string, from: number): void;
+  /** A hit's tap: the TV opens it. */
+  play(key: string): void;
 }
 
-const NOTHING: Remote = { rejoin: () => undefined, close: () => undefined, key: () => undefined, type: () => undefined, submit: () => undefined };
+const NOTHING: Remote = {
+  rejoin: () => undefined,
+  close: () => undefined,
+  key: () => undefined,
+  type: () => undefined,
+  submit: () => undefined,
+  search: () => undefined,
+  more: () => undefined,
+  play: () => undefined,
+};
+
+/** The TV's item rows as the page keeps them. */
+function hitsOf(rows: Extract<PhoneAnswer, { k: 'results' }>['rows']): RemoteHit[] {
+  const out: RemoteHit[] = [];
+  for (const row of rows) if (row.t === 'item') out.push({ key: row.key, kind: row.kind, name: row.name, group: row.group ?? null });
+  return out;
+}
+
+/** What a search's or a pick's answer says when it isn't rows or a plain ack: the TV's reason, or no answer at all. */
+function noteOf(outcome: PhoneOutcome): RemoteSearchNote | null {
+  if (!outcome.ok) return 'failed';
+  const why = outcome.answer.k === 'ack' ? outcome.answer.why : undefined;
+  return why === undefined ? null : why === 'locked' || why === 'missing' ? why : 'refused';
+}
 
 /**
  * Reads the link from `hash` and joins its room. No link at all shows the typed code's field
@@ -127,5 +162,33 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
     typing.waiting = { done: true };
     send();
   };
-  return { rejoin: join, close: () => relay.close(), key, type, submit };
+  /** The search (step 78d): the page asked for next, and whether one is on its way. */
+  const finding: { waiting: { query: string; from: number } | null; flying: boolean } = { waiting: null, flying: false };
+  const find = (): void => {
+    const asked = finding.waiting;
+    if (finding.flying || asked === null) return;
+    finding.waiting = null;
+    finding.flying = true;
+    void relay.request({ k: 'search', query: asked.query, from: asked.from }).then((outcome) => {
+      finding.flying = false;
+      if (outcome.ok && outcome.answer.k === 'results') {
+        const page = outcome.answer;
+        deps.dispatch({ type: 'searchAnswer', query: asked.query, from: page.from, total: page.total, rows: hitsOf(page.rows) });
+      } else deps.dispatch({ type: 'searchNote', query: asked.query, note: noteOf(outcome) ?? 'refused' });
+      find();
+    });
+  };
+  const search = (query: string): void => {
+    finding.waiting = blankQuery(query) ? null : { query, from: 0 };
+    find();
+  };
+  const more = (query: string, from: number): void => {
+    if (finding.flying || finding.waiting !== null) return;
+    finding.waiting = { query, from };
+    find();
+  };
+  const play = (key: string): void => {
+    void relay.request({ k: 'play', key }).then((outcome) => deps.dispatch({ type: 'played', note: noteOf(outcome) }));
+  };
+  return { rejoin: join, close: () => relay.close(), key, type, submit, search, more, play };
 }

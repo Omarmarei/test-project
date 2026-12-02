@@ -46,6 +46,8 @@ export const RELAY_CHANNEL_NAME_MAX = 60;
 export const RELAY_CHANNEL_NUMBER_MAX = 9999;
 /** The most rows one page holds; fewer when the body would go past `RELAY_BODY_MAX_BYTES`. */
 export const RELAY_PAGE_ROWS_MAX = 200;
+/** The most hits a search lists, the best first (core's `SEARCH_LIMIT`): a phone pages through at most these (step 78d). */
+export const RELAY_SEARCH_ROWS_MAX = 200;
 
 /** The remote's keys: platform-api's `INTENTS`, in their order. */
 export const RELAY_KEYS = [
@@ -186,12 +188,17 @@ export const relayPhoneBodySchema = z.discriminatedUnion('k', [
 ]);
 export type RelayPhoneBody = z.infer<typeof relayPhoneBodySchema>;
 
-/** A channel, a movie or a series: search's hits and a group's or a list's rows. Flags are `true` or absent. */
+/**
+ * A channel, a movie or a series: search's hits and a group's or a list's rows. Flags are `true` or
+ * absent. `group` is the item's group, on search's hits only (step 78d: the phone shows it under the
+ * name, as the TV's search does); left out when the provider gives none.
+ */
 const itemRow = z.object({
   t: z.literal('item'),
   key: relayContentKey,
   kind,
   name,
+  group: z.optional(name),
   num: z.optional(z.int().check(z.gte(1))),
   hidden: flag,
   locked: flag,

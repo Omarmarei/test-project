@@ -82,6 +82,8 @@ export interface PhoneText {
   stop(): void;
   /** A phone's `text` for field `f`: null when it went in, else why not. */
   type(f: number, text: string | null, done: boolean): RelayAckReason | null;
+  /** Closes the TV's keyboard on the focused field as Back does, its text kept (a phone's pick, step 78d). */
+  closeKeyboard(): void;
 }
 
 /** The field as found: its input (null: no field), and what the phone is told of it. */
@@ -143,6 +145,13 @@ export function createPhoneText(options: PhoneTextOptions): PhoneText {
     }, 0);
   };
 
+  /** The TV's keyboard gives way to the phone: the app's own ends its edit as Back does, the TV's own loses the DOM focus. */
+  const closeKeyboard = (input: FieldInput | null): void => {
+    const keyboard = options.keyboard();
+    if (keyboard.isOpen) keyboard.dismiss();
+    else if (input !== null && options.doc().activeElement === input) input.blur();
+  };
+
   const stop = (): void => {
     if (send === null) return;
     send = null;
@@ -176,10 +185,7 @@ export function createPhoneText(options: PhoneTextOptions): PhoneText {
       }
       const input = seen.input;
       if (input === null || asked !== f) return 'missing';
-      // The TV's keyboard gives way to the phone's: its edit ends as Back ends it, the text kept.
-      const keyboard = options.keyboard();
-      if (keyboard.isOpen) keyboard.dismiss();
-      else if (options.doc().activeElement === input) input.blur();
+      closeKeyboard(input);
       if (text !== null) {
         const cut = text.length > seen.max ? text.slice(0, seen.max) : text;
         if (input.value !== cut) {
@@ -192,6 +198,9 @@ export function createPhoneText(options: PhoneTextOptions): PhoneText {
       options.activity();
       if (done) options.nav.handle('DOWN');
       return null;
+    },
+    closeKeyboard(): void {
+      closeKeyboard(findField(options.doc()).input);
     },
   };
 }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PhoneEndReason } from '../src/remote/phone-relay';
 import { readRemoteFragment } from '../src/remote/fragment';
-import type { RemoteEvent, RemoteState, RemoteView } from '../src/remote/state';
-import { END_ACTIONS, initialRemoteState, reduceRemote } from '../src/remote/state';
+import type { RemoteEvent, RemoteHit, RemoteSearch, RemoteState, RemoteView } from '../src/remote/state';
+import { EMPTY_SEARCH, END_ACTIONS, blankQuery, initialRemoteState, reduceRemote, searchHasMore } from '../src/remote/state';
 
 /** The remote page's link and views (RELAY step 77d2): what the QR's fragment gives, and what moves each view. */
 
@@ -84,29 +84,29 @@ describe('the views', () => {
   });
 
   it('connect when the TV takes the session', () => {
-    expect(connected.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: null, typed: '' });
-    expect(run(waiting, { type: 'taken', sas: '222333' }).view).toEqual({ kind: 'connected', sas: '222333', link: 'up', refused: null, field: null, typed: '' });
+    expect(connected.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH });
+    expect(run(waiting, { type: 'taken', sas: '222333' }).view).toEqual({ kind: 'connected', sas: '222333', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH });
   });
 
   it('keep a taken session across the link: down while reconnecting, away while the TV’s seat is empty', () => {
     const down = run(connected, { type: 'link', connected: false, tv: false });
-    expect(down.view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: null, field: null, typed: '' });
+    expect(down.view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH });
     const away = run(down, { type: 'link', connected: true, tv: false });
-    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: null, field: null, typed: '' });
-    expect(run(away, { type: 'link', connected: true, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: null, typed: '' });
+    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH });
+    expect(run(away, { type: 'link', connected: true, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH });
     // A link that is down says down, whatever it said of the TV.
-    expect(run(connected, { type: 'link', connected: false, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: null, field: null, typed: '' });
+    expect(run(connected, { type: 'link', connected: false, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH });
   });
 
   it("note a key the TV refused until it takes one, across the link's changes (step 78b1)", () => {
     const refused = run(connected, { type: 'keyAnswer', taken: false });
-    expect(refused.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: 'key', field: null, typed: '' });
+    expect(refused.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: 'key', field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH });
     // A second refusal, or a taken key with no note, changes nothing.
     expect(reduceRemote(refused, { type: 'keyAnswer', taken: false })).toBe(refused);
     expect(reduceRemote(connected, { type: 'keyAnswer', taken: true })).toBe(connected);
     const away = run(refused, { type: 'link', connected: true, tv: false });
-    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: 'key', field: null, typed: '' });
-    expect(run(away, { type: 'keyAnswer', taken: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: null, field: null, typed: '' });
+    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: 'key', field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH });
+    expect(run(away, { type: 'keyAnswer', taken: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH });
   });
 
   it('take no key answer, field, typing or text answer outside the connected view', () => {
@@ -121,7 +121,7 @@ describe('the views', () => {
 
   it("show the TV's field in the box, with its text; none empties it (step 78c)", () => {
     const search = run(connected, { type: 'field', field: { f: 3, input: 'text', label: 'Search', value: 'ne', max: 40 } });
-    expect(search.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: { f: 3, input: 'text', label: 'Search', max: 40 }, typed: 'ne' });
+    expect(search.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: { f: 3, input: 'text', label: 'Search', max: 40 }, typed: 'ne', tab: 'pad', search: EMPTY_SEARCH });
     const typed = run(search, { type: 'typeInput', text: 'news' });
     expect(typed.view).toMatchObject({ field: { f: 3 }, typed: 'news' });
     // A new field's text replaces what was typed.
@@ -180,6 +180,100 @@ describe('the views', () => {
 });
 
 /** Every view is reached above (the type keeps this list honest). */
+/** The search tab's state (step 78d) in the connected view. */
+const searchOf = (state: RemoteState): RemoteSearch => (state.view.kind === 'connected' ? state.view.search : EMPTY_SEARCH);
+const hits = (from: number, count: number): RemoteHit[] => Array.from({ length: count }, (_, i) => ({ key: `x:s:live:${from + i}`, kind: 'live', name: `C ${from + i}`, group: null }));
+
+describe('the search tab (step 78d)', () => {
+  it('starts on the pad with the search empty, and switches tabs; a new take starts it again', () => {
+    expect(connected.view).toMatchObject({ tab: 'pad', search: EMPTY_SEARCH });
+    const onSearch = run(connected, { type: 'tab', tab: 'search' });
+    expect(onSearch.view).toMatchObject({ tab: 'search' });
+    expect(reduceRemote(onSearch, { type: 'tab', tab: 'search' })).toBe(onSearch);
+    expect(run(onSearch, { type: 'tab', tab: 'pad' }).view).toMatchObject({ tab: 'pad' });
+    const typed = run(onSearch, { type: 'searchInput', query: 'ne' });
+    // The link going keeps the tab and what was typed.
+    expect(run(typed, { type: 'link', connected: false, tv: false }).view).toMatchObject({ tab: 'search', search: { query: 'ne' } });
+    expect(run(typed, { type: 'taken', sas: '654321' }).view).toMatchObject({ tab: 'pad', search: EMPTY_SEARCH });
+  });
+
+  it('searches what is typed: loading, its first page in place of the rows before, then the next', () => {
+    const typed = run(connected, { type: 'searchInput', query: 'ne' });
+    expect(searchOf(typed)).toEqual({ ...EMPTY_SEARCH, query: 'ne', loading: true });
+    const first = run(typed, { type: 'searchAnswer', query: 'ne', from: 0, total: 120, rows: hits(0, 50) });
+    expect(searchOf(first)).toEqual({ query: 'ne', answered: 'ne', total: 120, rows: hits(0, 50), loading: false, end: false, note: null });
+    // More typed: the rows stay until its own come.
+    const more = run(first, { type: 'searchInput', query: 'new' });
+    expect(searchOf(more)).toMatchObject({ query: 'new', answered: 'ne', rows: hits(0, 50), loading: true });
+    const answered = run(more, { type: 'searchAnswer', query: 'new', from: 0, total: 2, rows: hits(7, 2) });
+    expect(searchOf(answered)).toMatchObject({ answered: 'new', total: 2, rows: hits(7, 2), loading: false });
+    const paged = run(first, { type: 'searchMore' }, { type: 'searchAnswer', query: 'ne', from: 50, total: 120, rows: hits(50, 50) });
+    expect(searchOf(paged)).toMatchObject({ rows: [...hits(0, 50), ...hits(50, 50)], loading: false, end: false });
+  });
+
+  it('drops rows for an older query, and a page that does not follow the rows on show', () => {
+    const first = run(connected, { type: 'searchInput', query: 'ne' }, { type: 'searchAnswer', query: 'ne', from: 0, total: 120, rows: hits(0, 50) });
+    const typed = run(first, { type: 'searchInput', query: 'new' });
+    expect(reduceRemote(typed, { type: 'searchAnswer', query: 'ne', from: 0, total: 1, rows: hits(9, 1) })).toBe(typed);
+    expect(reduceRemote(first, { type: 'searchAnswer', query: 'ne', from: 40, total: 120, rows: hits(40, 10) })).toBe(first);
+    // A next page for the text typed, whose rows aren't on show yet.
+    expect(reduceRemote(typed, { type: 'searchAnswer', query: 'new', from: 50, total: 120, rows: hits(50, 5) })).toBe(typed);
+  });
+
+  it('ends at an empty page, and empties the rows for a blank text', () => {
+    const first = run(connected, { type: 'searchInput', query: 'ne' }, { type: 'searchAnswer', query: 'ne', from: 0, total: 120, rows: hits(0, 50) });
+    const empty = run(first, { type: 'searchMore' }, { type: 'searchAnswer', query: 'ne', from: 50, total: 120, rows: [] });
+    expect(searchOf(empty)).toMatchObject({ rows: hits(0, 50), end: true, loading: false });
+    expect(searchHasMore(searchOf(empty))).toBe(false);
+    const none = run(connected, { type: 'searchInput', query: 'zz' }, { type: 'searchAnswer', query: 'zz', from: 0, total: 0, rows: [] });
+    expect(searchOf(none)).toMatchObject({ answered: 'zz', rows: [], end: true });
+    expect(searchOf(run(first, { type: 'searchInput', query: '  ' }))).toEqual({ ...EMPTY_SEARCH, query: '  ' });
+    expect(blankQuery(' \t ')).toBe(true);
+    expect(blankQuery(' a ')).toBe(false);
+  });
+
+  it('offers more while the rows are fewer than the matches, at most 200, nothing on its way', () => {
+    const base: RemoteSearch = { query: 'ne', answered: 'ne', total: 120, rows: hits(0, 50), loading: false, end: false, note: null };
+    expect(searchHasMore(base)).toBe(true);
+    expect(searchHasMore({ ...base, rows: hits(0, 120) })).toBe(false);
+    expect(searchHasMore({ ...base, total: 1234, rows: hits(0, 199) })).toBe(true);
+    expect(searchHasMore({ ...base, total: 1234, rows: hits(0, 200) })).toBe(false);
+    expect(searchHasMore({ ...base, loading: true })).toBe(false);
+    expect(searchHasMore({ ...base, end: true })).toBe(false);
+    expect(searchHasMore({ ...base, query: 'new' })).toBe(false);
+    expect(searchHasMore({ ...base, query: '', answered: '' })).toBe(false);
+    // "Show more" with nothing more changes nothing.
+    const done = run(connected, { type: 'searchInput', query: 'ne' }, { type: 'searchAnswer', query: 'ne', from: 0, total: 3, rows: hits(0, 3) });
+    expect(reduceRemote(done, { type: 'searchMore' })).toBe(done);
+  });
+
+  it("notes a refused or unanswered search for the text typed, and a tap's answer until the next", () => {
+    const typed = run(connected, { type: 'searchInput', query: 'ne' });
+    expect(searchOf(run(typed, { type: 'searchNote', query: 'ne', note: 'locked' }))).toMatchObject({ loading: false, note: 'locked' });
+    expect(reduceRemote(typed, { type: 'searchNote', query: 'n', note: 'failed' })).toBe(typed);
+    const first = run(typed, { type: 'searchAnswer', query: 'ne', from: 0, total: 3, rows: hits(0, 3) });
+    const missing = run(first, { type: 'played', note: 'missing' });
+    expect(searchOf(missing)).toMatchObject({ note: 'missing', rows: hits(0, 3) });
+    expect(reduceRemote(missing, { type: 'played', note: 'missing' })).toBe(missing);
+    expect(searchOf(run(missing, { type: 'played', note: null })).note).toBeNull();
+    // Typing again, or a new page, clears it.
+    expect(searchOf(run(missing, { type: 'searchInput', query: 'new' })).note).toBeNull();
+    expect(searchOf(run(missing, { type: 'searchInput', query: 'ne' }, { type: 'searchAnswer', query: 'ne', from: 0, total: 3, rows: hits(0, 3) })).note).toBeNull();
+  });
+
+  it('takes no search event outside the connected view', () => {
+    const events: RemoteEvent[] = [
+      { type: 'tab', tab: 'search' },
+      { type: 'searchInput', query: 'ne' },
+      { type: 'searchMore' },
+      { type: 'searchAnswer', query: '', from: 0, total: 0, rows: [] },
+      { type: 'searchNote', query: '', note: 'failed' },
+      { type: 'played', note: 'refused' },
+    ];
+    for (const state of [start, connecting, waiting, pairing, ended('bye')]) for (const event of events) expect(reduceRemote(state, event)).toBe(state);
+  });
+});
+
 const VIEWS: Record<RemoteView['kind'], RemoteState> = {
   starting: start,
   bad: run(start, { type: 'bad' }),
