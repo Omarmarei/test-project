@@ -1,0 +1,32 @@
+import { EN_REMOTE } from '../i18n/en-remote';
+import { addEnglish } from '../i18n/loaded';
+import type { Companion, CompanionOptions } from './companion';
+import { createCompanion } from './companion';
+import { REMOTE_SCREENS, RemoteScreen } from './RemoteScreen';
+
+/**
+ * remote.js (RELAY step 78a1): the lazy file of the phone remote's TV side. The build names the
+ * file after this module, and `APP_LAZY` (tools/build/src/lazy-files.ts) keeps everything under
+ * apps/tv/src/remote/ in it, with its English words (apps/tv/src/i18n/en-remote.ts). Main asks for
+ * it through apps/tv/src/lazy/remote-file.ts, never statically: Settings › "Phone remote" and the
+ * live list's yellow key open it. The QR encoder (core's `encodeQr`) comes with it; the drawing is
+ * main's (apps/tv/src/pairing/).
+ *
+ * What it gives, as licence.js gives `LicenceFile`: the companion, made once when the file loads
+ * (it keeps a phone connected for the app's life), and its screen with the ids the live screen
+ * paints it for. Steps 78b–78f grow the companion: the keys, the keyboard, search, the lineup.
+ */
+export interface RemoteFile {
+  readonly companion: Companion;
+  /** Paints the companion's screen while one of `screens` is on top. */
+  readonly Screen: typeof RemoteScreen;
+  readonly screens: readonly string[];
+}
+
+export type RemoteFileOptions = CompanionOptions;
+
+export function openRemote(options: RemoteFileOptions): RemoteFile {
+  // remote.js's English words, in before its screen paints: main's host shows its loading screen until this answers.
+  addEnglish(EN_REMOTE);
+  return { companion: createCompanion(options), Screen: RemoteScreen, screens: REMOTE_SCREENS };
+}

@@ -36,8 +36,8 @@ function actionLabel(t: Translate, action: PairAction): string {
   return t('action.cancel');
 }
 
-/** The QR code: dark modules on a light square, whole pixels per module (`crispEdges`), never mirrored. */
-export function QrCode({ code }: { code: PairCode }) {
+/** The QR code: dark modules on a light square, whole pixels per module (`crispEdges`), never mirrored. `typed` labels it (step 78a1's phone remote passes its title). */
+export function QrCode({ code }: { code: Pick<PairCode, 'qr' | 'typed'> }) {
   const size = code.qr.size + 2 * QR_QUIET;
   const px = size * qrModulePx(code.qr.size);
   return (

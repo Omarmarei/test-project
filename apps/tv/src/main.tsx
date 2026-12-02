@@ -23,6 +23,7 @@ import { createStorageState } from './data/storage-state';
 import type { CityPickerHost } from './lazy/cities-file';
 import { createCityPickerHost, loadCities } from './lazy/cities-file';
 import { createLicenceFileHost } from './lazy/licence-file';
+import { createRemoteFileHost } from './lazy/remote-file';
 import { createLazyFile } from './lazy/lazy-file';
 import type { LoadedSettings } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
@@ -582,6 +583,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   };
   readFacts();
   let openSettings: () => void = () => undefined;
+  let openRemote: () => void = () => undefined;
   let lockEntry: () => void = () => undefined;
   let favourite: (item: CatalogItem) => void = () => undefined;
   const live = createLive({
@@ -601,6 +603,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     openMovies: () => movies.open(),
     openSeries: () => series.open(),
     openSearch: () => search.open(),
+    // The yellow key (step 78a1): the phone remote, in remote.js.
+    openRemote: () => openRemote(),
     openHome: () => home.open(),
     // The rail's "Locked groups" / "Lock again" (step 38b).
     lockEntry: () => lockEntry(),
@@ -797,6 +801,16 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     },
     platform,
   });
+  // remote.js (step 78a1): the phone remote, loaded the first time Settings' "Phone remote" or the live list's yellow key opens it;
+  // its companion worker opens a room on the relay, and the QR leads the phone to the API's `/r`.
+  const remotePage = createRemoteFileHost({
+    nav: live.nav,
+    session: () => dataEngine().relay(),
+    relay: __RELAY_BASE__,
+    page: configRequest.base + '/r',
+    lang: () => document.documentElement.lang,
+  });
+  openRemote = () => remotePage.open();
   // The settings' screens are in settings.js (step 35e): what they need from here is kept, and they are made when the file is in.
   const settingsOptions: SettingsOptions = {
     nav: live.nav,
@@ -973,6 +987,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     },
     // Settings › "Licence" (step 72b): the row while the licence is a trial, a licence or locked; its page in licence.js.
     licence: { view: licence.view, open: () => licencePage.open() },
+    // Settings › "Phone remote" (step 78a1): its screen in remote.js.
+    remote: { open: () => remotePage.open() },
   };
   // settings.js loads the first time Settings opens (or the guide's "Guide channel"): a loading screen meanwhile, Back cancels.
   const settings = createLazyFile<LoadedSettings>({
@@ -1147,7 +1163,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   const ramadan = computed(() => ramadanCountdown(prayer.active.value, live.clock.value, prayer.adjust.value));
   const hijriDate = computed(() => shownHijri(prayer.shownHijri.value, live.clock.value));
   showFocus(live.nav);
-  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} licence={licence.view} licencePage={licencePage} />, into);
+  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} licence={licence.view} licencePage={licencePage} remotePage={remotePage} />, into);
   paint();
   // The player's engines (AVPlay's object on Tizen) take most of a second to make on the Samsung TV
   // (step 39s4): made once the live screen has painted, while the query worker answers the check

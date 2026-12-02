@@ -1,4 +1,5 @@
-// RELAY step 74a1: licence.js's English words live in licence.js (./en-licence.ts), not in main.js.
+// RELAY step 74a1: licence.js's English words live in licence.js (./en-licence.ts), not in main.js;
+// step 78a1: remote.js's in remote.js (./en-remote.ts).
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pseudoLocalize } from '@lablo/ui';
@@ -6,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AR } from './ar';
 import { EN } from './en';
 import { EN_LICENCE } from './en-licence';
+import { EN_REMOTE } from './en-remote';
 import { ENGLISH } from './english';
 import { appI18n } from './index';
 import { LOADED, addEnglish } from './loaded';
@@ -26,8 +28,8 @@ function sources(dir = SRC, found: Array<[string, string]> = []): Array<[string,
   return found;
 }
 
-/** The file that holds a source in the TV build: licence.js holds apps/tv/src/licence/screens/. */
-const holder = (file: string): string => (file.indexOf('licence/screens/') === 0 ? 'licence.js' : 'elsewhere');
+/** The file that holds a source in the TV build: licence.js holds apps/tv/src/licence/screens/, remote.js apps/tv/src/remote/. */
+const holder = (file: string): string => (file.indexOf('licence/screens/') === 0 ? 'licence.js' : file.indexOf('remote/') === 0 ? 'remote.js' : 'elsewhere');
 
 /** Each key and the sources that read it (its quoted literal: the screens call `t('licence.make')`). */
 function readers(keys: readonly string[]): Map<string, string[]> {
@@ -69,11 +71,40 @@ describe("licence.js's English words", () => {
 
   it("share no key with main's English, and together they are the app's English (Arabic has every key)", () => {
     expect(Object.keys(EN_LICENCE).filter((key) => key in EN)).toEqual([]);
-    expect(Object.keys(ENGLISH).sort()).toEqual([...Object.keys(EN), ...Object.keys(EN_LICENCE)].sort());
     expect(Object.keys(AR).sort()).toEqual(Object.keys(ENGLISH).sort());
     // Main's licence word: the live header's countdown.
     expect('licence.chip' in EN).toBe(true);
     expect('licence.make' in EN).toBe(false);
+  });
+});
+
+describe("remote.js's English words (step 78a1)", () => {
+  const read = readers(Object.keys(ENGLISH));
+
+  it("finds the remote's screen and Settings' row", () => {
+    expect(read.get('remote.disconnect')).toEqual(['remote/RemoteScreen.tsx']);
+    expect(read.get('settings.remote')).toEqual(['settings/SettingsScreen.tsx']);
+  });
+
+  it('are read by remote.js alone, every one of them', () => {
+    const elsewhere = Object.keys(EN_REMOTE).filter((key) => read.get(key)!.some((file) => holder(file) !== 'remote.js'));
+    expect(elsewhere).toEqual([]);
+    const unread = Object.keys(EN_REMOTE).filter((key) => read.get(key)!.length === 0);
+    expect(unread).toEqual([]);
+  });
+
+  it('take every word remote.js alone reads: main.js keeps none of them', () => {
+    const onlyRemote = Object.keys(EN).filter((key) => {
+      const files = read.get(key)!;
+      return files.length > 0 && files.every((file) => holder(file) === 'remote.js');
+    });
+    expect(onlyRemote).toEqual([]);
+  });
+
+  it("share no key with main's English or licence.js's, and Arabic has every one", () => {
+    expect(Object.keys(EN_REMOTE).filter((key) => key in EN || key in EN_LICENCE)).toEqual([]);
+    expect(Object.keys(ENGLISH).sort()).toEqual([...Object.keys(EN), ...Object.keys(EN_LICENCE), ...Object.keys(EN_REMOTE)].sort());
+    expect(Object.keys(EN_REMOTE).filter((key) => !(key in AR))).toEqual([]);
   });
 });
 
@@ -96,11 +127,16 @@ describe('addEnglish', () => {
     expect(pseudo.t('licence.make')).toBe(pseudoLocalize(EN_LICENCE['licence.make']));
     expect(appI18n('en-US', { isolate: false }).t('lock.buy')).toBe('Buy');
     expect(appI18n('en-US', { isolate: false }).t('action.cancel')).toBe(EN['action.cancel']);
-    expect(LOADED.en).toEqual(ENGLISH);
+    expect(LOADED.en).toEqual({ ...EN, ...EN_LICENCE });
     // Main's catalog stays as written.
     expect('licence.make' in EN).toBe(false);
     // Twice is the same.
     addEnglish(EN_LICENCE);
+    expect(LOADED.en).toEqual({ ...EN, ...EN_LICENCE });
+    // remote.js's part (step 78a1) beside it.
+    expect(appI18n('en-US').t('remote.title')).toBe('remote.title');
+    addEnglish(EN_REMOTE);
+    expect(before.t('remote.title')).toBe('Phone remote');
     expect(LOADED.en).toEqual(ENGLISH);
   });
 
