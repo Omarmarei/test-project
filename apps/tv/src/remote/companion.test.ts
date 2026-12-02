@@ -706,6 +706,71 @@ describe('the typed code (step 78a2b)', () => {
     await flush();
     expect(t.view().kind).toBe('allow');
   });
+
+  it("Allow's late take counts only for its own question: not for a newer phone's, nor in a new room", async () => {
+    const t = await withCode();
+    const first = t.last();
+    await first.ask(3, 'code');
+    await t.press('allow');
+    // A newer open replaced the asked phone, and its hello asks again.
+    first.emit('left', { session: 3 });
+    await first.ask(4, 'code', '444555');
+    first.takes[0]!.answer.resolve(true);
+    await flush();
+    expect(t.view()).toEqual({ kind: 'allow', sas: '444555' });
+    // The room ends while Allow waits; the next room asks about a session with the same number.
+    await t.press('allow');
+    first.emit('ended', { why: 'time' });
+    await t.press('new-code');
+    await t.last().gives();
+    await t.last().ask(4, 'code', '777888');
+    first.takes[1]!.answer.resolve(true);
+    await flush();
+    expect(t.view()).toEqual({ kind: 'allow', sas: '777888' });
+    expect(t.last().takes).toEqual([]);
+  });
+
+  it("Allow shows the TV's own link as the room's worker last said: down after a drop, and down in a new room until it says", async () => {
+    const t = await withCode();
+    t.last().emit('link', { connected: true, peer: true });
+    await t.last().ask(3, 'code');
+    t.last().emit('link', { connected: false, peer: false });
+    expect(t.view().kind).toBe('allow');
+    await t.press('allow');
+    t.last().takes[0]!.answer.resolve(true);
+    await flush();
+    expect(t.view()).toEqual({ kind: 'paired', up: false, phone: 'here' });
+    const u = await withCode();
+    u.last().emit('link', { connected: true, peer: true });
+    await u.last().ask(3, 'code');
+    await u.press('refuse');
+    await u.last().gives();
+    await u.last().ask(1, 'code');
+    await u.press('allow');
+    u.last().takes[0]!.answer.resolve(true);
+    await flush();
+    expect(u.view()).toEqual({ kind: 'paired', up: false, phone: 'here' });
+  });
+
+  it('forgets the question when its phone leaves or the room ends: closing the screen later refuses nobody', async () => {
+    const t = await withCode();
+    await t.last().ask(3, 'code');
+    t.last().emit('left', { session: 3 });
+    t.nav.handle('BACK');
+    await flush();
+    expect(t.last().refuses).toEqual([]);
+    expect(t.last().closed).toBe(1);
+    const u = await withCode();
+    await u.last().ask(3, 'code');
+    u.last().emit('ended', { why: 'time' });
+    await u.press('new-code');
+    await u.last().gives();
+    u.nav.handle('BACK');
+    await flush();
+    expect(u.sessions).toHaveLength(2);
+    expect(u.last().refuses).toEqual([]);
+    expect(u.last().closed).toBe(1);
+  });
 });
 
 describe("the room's end", () => {

@@ -582,12 +582,15 @@ describe('the typed code (step 78a2b)', () => {
   it("answers each phone open with T's accept, then T2's; a phone holding T2 opens the second, and its hello says `code`", async () => {
     const s = await seated(true);
     await s.service.code(API);
-    const phone = new Phone(s.codeKeys[0]!.publicKey);
+    const same = { pair: newBoxKeyPair(), reveal: new Uint8Array(32).fill(7) };
+    const phone = new Phone(s.codeKeys[0]!.publicKey, same);
     expect(phone.join(s.socket())).toEqual({ k: 'hello', v: 1, lang: 'en' });
-    expect(s.socket().sent).toHaveLength(2);
-    // The first accept is T's: the QR's phone opens it.
-    const first = startRelaySession(s.keys.publicKey);
-    expect(first.accept(s.socket().sent[1]!)).toBeNull();
+    const accepts = s.socket().sent;
+    expect(accepts).toHaveLength(2);
+    // T's accept goes first (the QR's phone, the usual one, finds its own first): with the same open,
+    // a phone holding T opens it and one holding T2 doesn't.
+    expect(new Phone(s.keys.publicKey, same).acceptFrom(s.socket(), [accepts[0]!])).not.toBeNull();
+    expect(new Phone(s.codeKeys[0]!.publicKey, same).acceptFrom(s.socket(), [accepts[0]!])).toBeNull();
     const n = phone.hello(s.socket(), 'ar');
     expect(s.named('hello')).toEqual([{ session: 1, sas: phone.session!.sas, lang: 'ar', via: 'code' }]);
     expect(s.service.take(1)).toBe(true);
