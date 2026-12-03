@@ -60,20 +60,69 @@ export interface WebOrderFound {
   readonly createdAt: Date;
   readonly paidAt: Date | null;
   readonly refundedAt: Date | null;
-  /** Its code's voucher, written by the payment; null when no payment came (a refund came first). */
-  readonly voucher: { readonly uses: number; readonly maxUses: number } | null;
+  /**
+   * Its code's voucher, written by the payment (`createdAt` then is `paidAt`; later after a
+   * reissue, step 78w3b); null when no payment came (a refund came first).
+   */
+  readonly voucher: { readonly uses: number; readonly maxUses: number; readonly createdAt: Date } | null;
   /** The licences its code gave, oldest first. */
   readonly licences: LicenceRow[];
 }
 
-/** The website order Paymentwall's `ref` paid or refunded (hashed as the pingback kept it); null when none. */
-export async function findWebOrder(client: PrismaClient, ref: string): Promise<WebOrderFound | null> {
-  const row = await client.webOrder.findUnique({ where: { refHash: storeRefHash(ref) }, select: { id: true, kind: true, codeHash: true, createdAt: true, paidAt: true, refundedAt: true } });
+async function webOrderWhere(client: PrismaClient, where: { readonly id: string } | { readonly refHash: string }): Promise<WebOrderFound | null> {
+  const row = await client.webOrder.findUnique({ where, select: { id: true, kind: true, codeHash: true, createdAt: true, paidAt: true, refundedAt: true } });
   if (row === null) return null;
   const { codeHash, ...order } = row;
-  const voucher = await client.voucher.findUnique({ where: { codeHash }, select: { uses: true, maxUses: true } });
+  const voucher = await client.voucher.findUnique({ where: { codeHash }, select: { uses: true, maxUses: true, createdAt: true } });
   const licences = await client.licence.findMany({ where: { voucherHash: codeHash }, orderBy: { id: 'asc' }, select: LICENCE_FIELDS });
   return { ...order, voucher, licences };
+}
+
+/** The website order Paymentwall's `ref` paid or refunded (hashed as the pingback kept it); null when none. */
+export function findWebOrder(client: PrismaClient, ref: string): Promise<WebOrderFound | null> {
+  return webOrderWhere(client, { refHash: storeRefHash(ref) });
+}
+
+/** The website order with this id (`o` and 32 hex: the buy page's `?order=`); null when none. */
+export function findWebOrderById(client: PrismaClient, id: string): Promise<WebOrderFound | null> {
+  return webOrderWhere(client, { id });
+}
+
+/** What a reissue did: `reissued`, or why it didn't (no such order; not paid; refunded; its code used or closed). */
+export type ReissueOutcome = 'reissued' | 'none' | 'unpaid' | 'refunded' | 'used';
+
+/**
+ * Why a website order's code can't be replaced, as `findWebOrderById` shows it; null when it can
+ * (the reissue's transaction checks again under the rows' locks).
+ */
+export function reissueRefusal(found: WebOrderFound): Exclude<ReissueOutcome, 'reissued' | 'none'> | null {
+  if (found.refundedAt !== null) return 'refunded';
+  if (found.paidAt === null || found.voucher === null) return 'unpaid';
+  if (found.voucher.uses > 0 || found.licences.length > 0) return 'used';
+  return null;
+}
+
+/**
+ * Replaces a lost website code (step 78w3b), in one transaction: the order's row is locked first
+ * (a refund's pingback waiting on it then closes the new code), then it must be paid and not
+ * refunded; its code's voucher is closed only while no TV has used it (a redeem holding the row
+ * commits first, and the close then finds it used); then `code`'s voucher is written with the
+ * order's kind and one use, and the order points at it. Anything else writes nothing.
+ */
+export function reissueOrderCode(client: PrismaClient, orderId: string, code: string, now: number): Promise<ReissueOutcome> {
+  const codeHash = voucherHash(code);
+  return client.$transaction(async (tx): Promise<ReissueOutcome> => {
+    const [order] = await tx.$queryRaw<{ kind: string; codeHash: string; paidAt: Date | null; refundedAt: Date | null }[]>`
+      SELECT "kind", "codeHash", "paidAt", "refundedAt" FROM "WebOrder" WHERE "id" = ${orderId} FOR UPDATE`;
+    if (order === undefined) return 'none';
+    if (order.refundedAt !== null) return 'refunded';
+    if (order.paidAt === null) return 'unpaid';
+    const closed = await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = ${order.codeHash} AND "uses" = 0`;
+    if (closed === 0) return 'used';
+    await tx.voucher.create({ data: { codeHash, kind: order.kind, maxUses: 1, uses: 0, createdAt: new Date(now) } });
+    await tx.webOrder.update({ where: { id: orderId }, data: { codeHash } });
+    return 'reissued';
+  });
 }
 
 /** The licence a store's reference or a number names (none or one). */

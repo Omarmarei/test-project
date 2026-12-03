@@ -12,6 +12,7 @@ import { storeRefHash } from '../src/server/stores/products';
 
 const HOUSEHOLD = 'A'.repeat(43);
 const SEAT = `${'B'.repeat(21)}Q`;
+const ORDER = `o${'0123456789abcdef'.repeat(2)}`;
 
 describe('the arguments', () => {
   it('give the usage for nothing, --help or -h', () => {
@@ -98,6 +99,25 @@ describe('the arguments', () => {
     expect(parseLicenceArgs(['seat-remove', '--code', '--all', '--yes'])).toStrictEqual({ command: 'seat-remove', household: { by: 'code' }, seat: null, yes: true });
   });
 
+  it('reissue a website order’s code by the order’s id, a dry run unless --yes (step 78w3b)', () => {
+    expect(parseLicenceArgs(['reissue', '--order', ORDER])).toStrictEqual({ command: 'reissue', order: ORDER, yes: false });
+    expect(parseLicenceArgs(['reissue', '--order', ORDER, '--yes'])).toStrictEqual({ command: 'reissue', order: ORDER, yes: true });
+    expect(parseLicenceArgs(['reissue', `--order=${ORDER}`])).toStrictEqual({ command: 'reissue', order: ORDER, yes: false });
+  });
+
+  it('refuse a reissue without an order’s id, with a malformed one, or with another target', () => {
+    expect(parseLicenceArgs(['reissue'])).toStrictEqual({ error: 'reissue needs --order <id>' });
+    expect(parseLicenceArgs(['reissue', '--yes'])).toStrictEqual({ error: 'reissue needs --order <id>' });
+    const malformed = { error: '--order is an order’s id: o and 32 lowercase hex characters' };
+    for (const value of [`O${'a1'.repeat(16)}`, `o${'A1'.repeat(16)}`, 'a1'.repeat(16) + 'a', `o${'a1'.repeat(15)}a`, `o${'a1'.repeat(16)}0`, `o${'g1'.repeat(16)}`, ` ${ORDER}`, '']) {
+      expect(parseLicenceArgs(['reissue', `--order=${value}`]), value).toStrictEqual(malformed);
+    }
+    expect(parseLicenceArgs(['reissue', '--order', ORDER, '--voucher', '7K3M9QZT2W4X'])).toStrictEqual({ error: '--voucher doesn’t go with reissue' });
+    expect(parseLicenceArgs(['reissue', '--order', ORDER, '--store', 'paymentwall'])).toStrictEqual({ error: '--store doesn’t go with reissue' });
+    expect(parseLicenceArgs(['lookup', '--order', ORDER])).toStrictEqual({ error: '--order doesn’t go with lookup' });
+    expect(parseLicenceArgs(['refund', '--order', ORDER])).toStrictEqual({ error: '--order doesn’t go with refund' });
+  });
+
   it('refuse an option that doesn’t go with the command, --yes on a lookup included', () => {
     expect(parseLicenceArgs(['voucher', '--kind', 'lifetime', '--seat', SEAT])).toStrictEqual({ error: '--seat doesn’t go with voucher' });
     expect(parseLicenceArgs(['refund', '--licence', '1', '--kind', 'pass'])).toStrictEqual({ error: '--kind doesn’t go with refund' });
@@ -107,8 +127,8 @@ describe('the arguments', () => {
   });
 
   it('refuse an unknown command, options with no command, a value after --code, and unknown options', () => {
-    expect(parseLicenceArgs(['delete'])).toStrictEqual({ error: 'unknown command: voucher, refund, seat-remove or lookup' });
-    expect(parseLicenceArgs(['--yes'])).toStrictEqual({ error: 'unknown command: voucher, refund, seat-remove or lookup' });
+    expect(parseLicenceArgs(['delete'])).toStrictEqual({ error: 'unknown command: voucher, refund, reissue, seat-remove or lookup' });
+    expect(parseLicenceArgs(['--yes'])).toStrictEqual({ error: 'unknown command: voucher, refund, reissue, seat-remove or lookup' });
     // The Lablo code is asked for, never taken from the command line (a shell keeps its history).
     const later = { error: 'one command, then its options (--code takes no value: the CLI asks for the code)' };
     expect(parseLicenceArgs(['lookup', '--code', '0123456789ABCDEFGHJKMNPQRS'])).toStrictEqual(later);
@@ -244,7 +264,7 @@ describe('the run', () => {
 
   it('names each command in the usage', () => {
     const text = LICENCE_USAGE.join('\n');
-    for (const command of ['voucher', 'refund', 'seat-remove', 'lookup']) expect(text).toContain(`pnpm licence ${command}`);
+    for (const command of ['voucher', 'refund', 'reissue', 'seat-remove', 'lookup']) expect(text).toContain(`pnpm licence ${command}`);
   });
 });
 
