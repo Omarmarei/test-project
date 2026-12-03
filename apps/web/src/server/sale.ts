@@ -19,7 +19,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { LicenceProduct } from '@lablo/protocol';
-import { LICENCE_PRODUCTS } from '@lablo/protocol';
+import { bytes32, LICENCE_PRODUCTS } from '@lablo/protocol';
 import type { PrismaClient } from '../generated/prisma/client';
 import { requestCountry } from './config';
 import { db } from './db';
@@ -32,7 +32,7 @@ import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
 import type { PaymentwallSetup } from './stores/paymentwall';
-import { paymentwallSetup, paymentwallWidgetUrl, pingbackOrderId } from './stores/paymentwall';
+import { householdUid, paymentwallSetup, paymentwallWidgetUrl, pingbackOrderId } from './stores/paymentwall';
 import { STORE_PRODUCT_IDS } from './stores/products';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -206,21 +206,30 @@ export function pageOrigin(request: Request): string {
   return new URL(request.url).origin;
 }
 
-/** An order's request: a product and the page's language, nothing else. */
+/** An order's request: a product and the page's language; for a TV's QR (step 78w4a), its household too. */
 export interface OrderRequest {
   readonly product: LicenceProduct;
   readonly lang: SaleLanguage;
+  /** The household a TV's QR named (`/buy?h=`), or null for an order of a code. */
+  readonly household: string | null;
 }
 
 const isProduct = (value: unknown): value is LicenceProduct => (LICENCE_PRODUCTS as readonly unknown[]).includes(value);
 const isLanguage = (value: unknown): value is SaleLanguage => (SALE_LANGUAGES as readonly unknown[]).includes(value);
+/** A household id as the protocol's `bytes32` takes it: 43 base64url characters, the last one canonical (so its hex names it again). */
+const isHousehold = (value: unknown): value is string => bytes32.safeParse(value).success;
 
-/** The order's body, checked by hand (only our own page sends it): exactly `product` and `lang`. */
+/**
+ * The order's body, checked by hand (only our own page sends it): exactly `product` and `lang`,
+ * or exactly those and `household` (step 78w4a).
+ */
 export const orderRequestSchema: BodySchema<OrderRequest> = {
   safeParse(value) {
-    if (!isRecord(value) || Object.keys(value).length !== 2) return { success: false };
-    const { product, lang } = value;
-    return isProduct(product) && isLanguage(lang) ? { success: true, data: { product, lang } } : { success: false };
+    if (!isRecord(value)) return { success: false };
+    const { product, lang, household } = value;
+    const size = Object.keys(value).length;
+    const fine = isProduct(product) && isLanguage(lang) && (size === 2 || (size === 3 && isHousehold(household)));
+    return fine ? { success: true, data: { product, lang, household: size === 3 ? (household as string) : null } } : { success: false };
   },
 };
 
@@ -258,18 +267,39 @@ function isUniqueClash(error: unknown): boolean {
  * product has no price there; 400 or 413 for a body refused; 429 past the limit; 503 (via
  * `saleRoute`) when the prices, Paymentwall's keys or the database fail. Nothing is written
  * before the prices and the keys hold.
+ *
+ * **For a TV's QR** (`household`, step 78w4a): `{amount, currency, widget}` (201), the widget's
+ * `uid` the household (64 hex, the LG's form) and its success URL `/buy?h=<id>&paid=1`; 404 for a
+ * household the server doesn't know. No order, no code and nothing written: the pingback's
+ * household branch (71c2) gives the household the licence, which its TVs' next check reads.
  */
 export async function createOrder(deps: SaleDeps, request: Request): Promise<Response> {
   const refusedHere = await limited(deps, request, 'order');
   if (refusedHere !== null) return refusedHere;
   const body = await readBody(request, ORDER_BODY_MAX_BYTES, orderRequestSchema);
   if (!body.ok) return body.response;
-  const { product, lang } = body.value;
+  const { product, lang, household } = body.value;
   const offer = saleOffers(deps.prices(), requestCountry(request.headers)).find((one) => one.product === product);
   if (offer === undefined) return apiError(404, 'not_found');
   const setup = deps.paymentwall();
   const now = deps.now();
   const client = deps.db();
+  if (household !== null) {
+    // A TV's QR (step 78w4a): Paymentwall's `uid` is the household, as the LG's, so the pingback's
+    // household branch gives it the licence. No order, no code: nothing is written here.
+    if ((await client.household.count({ where: { id: household } })) === 0) return apiError(404, 'not_found');
+    const widget = paymentwallWidgetUrl(setup, {
+      uid: householdUid(household),
+      productId: STORE_PRODUCT_IDS[product],
+      name: SALE_PRODUCT_NAMES[lang][product],
+      amount: offer.amount,
+      currency: offer.currency,
+      lang,
+      at: now,
+      successUrl: `${pageOrigin(request)}${SALE_PAGE_PATH}?h=${household}&paid=1&lang=${lang}`,
+    });
+    return json({ amount: offer.amount, currency: offer.currency, widget }, 201);
+  }
   await client.webOrder.deleteMany({ where: { paidAt: null, refundedAt: null, createdAt: { lt: new Date(now - ORDER_UNPAID_KEPT_MS) } } });
   for (let attempt = 1; ; attempt++) {
     const id = newOrderId(deps.random);

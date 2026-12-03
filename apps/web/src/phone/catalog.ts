@@ -301,6 +301,17 @@ export const EN = {
   'buy.unknownTitle': 'We can’t find this order',
   'buy.unknown': 'Check the link, or buy again.',
   'buy.again': 'See the licences',
+  // The page as a TV's QR opens it, `/buy?h=` (RELAY step 78w4a): the licence goes to that TV's Lablo code, with no code to type.
+  'buy.tvTitle': 'Buy a licence for your TV',
+  'buy.tvBody': 'Pay here and your TV unlocks by itself. There’s no code to type.',
+  'buy.tvPassLine': 'For one year, added after any pass your TVs already have. It doesn’t renew by itself.',
+  'buy.tvPaidTitle': 'Thank you for your payment',
+  'buy.tvPaid': 'Your TV unlocks by itself within a minute. Keep Lablo open on it.',
+  'buy.tvPaidLate': 'If it hasn’t after a few minutes, open Lablo’s Settings › Licence on the TV and choose Check now.',
+  'buy.tvHelp': 'Still locked? Write to us with the reference on Paymentwall’s receipt:',
+  'buy.tvLinkTitle': 'This link from your TV doesn’t work',
+  'buy.tvLink': 'On the TV, open Buy again and scan its new QR code. Or buy a code here and type it on the TV.',
+  'buy.tvCode': 'Buy a code instead',
 } as const satisfies Readonly<Record<string, Message>>;
 
 export type MessageKey = keyof typeof EN;
@@ -592,6 +603,16 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'buy.unknownTitle': 'لا نجد هذا الطلب',
   'buy.unknown': 'تحقّق من الرابط، أو اشترِ من جديد.',
   'buy.again': 'عرض التراخيص',
+  'buy.tvTitle': 'شراء ترخيص لتلفازك',
+  'buy.tvBody': 'ادفع هنا وسيُفتح تلفازك تلقائيًا. لا حاجة إلى كتابة أي رمز.',
+  'buy.tvPassLine': 'لمدة سنة، تُضاف بعد أي ترخيص سنوي لدى أجهزة التلفاز لديك. لا يتجدد تلقائيًا.',
+  'buy.tvPaidTitle': 'شكرًا لك على الدفع',
+  'buy.tvPaid': 'سيُفتح تلفازك تلقائيًا خلال دقيقة. أبقِ لابلو مفتوحًا عليه.',
+  'buy.tvPaidLate': 'إذا لم يُفتح بعد بضع دقائق، فافتح الإعدادات › الترخيص في لابلو على التلفاز واختر تحقّق الآن.',
+  'buy.tvHelp': 'ما زال مقفلًا؟ راسلنا مع المرجع المذكور في إيصال Paymentwall:',
+  'buy.tvLinkTitle': 'هذا الرابط من تلفازك لا يعمل',
+  'buy.tvLink': 'على التلفاز، افتح شراء مرة أخرى وامسح رمز QR الجديد. أو اشترِ رمزًا هنا واكتبه على التلفاز.',
+  'buy.tvCode': 'شراء رمز بدلًا من ذلك',
 };
 
 export const CATALOGS: Readonly<Record<Lang, Readonly<Record<MessageKey, Message>>>> = { en: EN, ar: AR };

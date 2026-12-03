@@ -2,14 +2,15 @@
  * The buy page's flow (RELAY steps 78w3, 78w3c), without React: starting an order (the code kept
  * in the browser for 30 days before the buyer leaves for Paymentwall's widget, or no payment at
  * all), and the bounded poll of its state once Paymentwall sends the buyer back to
- * `/buy?order=<id>`.
+ * `/buy?order=<id>`. For a TV's QR (`/buy?h=<household>`, step 78w4a): the widget for that
+ * household, nothing kept, and no poll (the TV is where the licence shows).
  */
 import type { LicenceProduct } from '@lablo/protocol';
 import type { BuyApi } from '../phone/api';
 import type { Lang } from '../phone/lang';
 import type { KeptOrder, StorageOf } from './keep';
 import { KEPT_FOR_MS, keepOrder } from './keep';
-import { isOrderId } from './order';
+import { isHouseholdId, isOrderId } from './order';
 
 /** How often the page asks for the order's state, and how many times before it says "late". */
 export const POLL_EVERY_MS = 3000;
@@ -41,9 +42,37 @@ export type BuyView =
   | { readonly kind: 'lost' }
   | { readonly kind: 'refunded' }
   /** No such order (swept after 30 days, or a link that isn't one). */
-  | { readonly kind: 'unknown' };
+  | { readonly kind: 'unknown' }
+  /** A TV's QR (step 78w4a): back from the widget, paid; the TV picks the licence up itself. */
+  | { readonly kind: 'tvPaid' }
+  /** A TV's QR whose household the page can't use: a malformed `h`, or one the server doesn't know. */
+  | { readonly kind: 'tvLink' };
 
-export type StartResult = { readonly kind: 'leave'; readonly widget: string } | { readonly kind: 'storage' | 'limited' | 'failed' };
+export type StartResult = { readonly kind: 'leave'; readonly widget: string } | { readonly kind: 'storage' | 'limited' | 'failed' | 'tvLink' };
+
+/**
+ * The page's first view from its query: a TV's QR (`h`, step 78w4a) wins over an order; then the
+ * offers, or, back from the widget, its paid view (`paid`) or the order's poll (`order`).
+ */
+export function firstView(order: string | null, household: string | null, paid: boolean): BuyView {
+  if (household !== null) {
+    if (!isHouseholdId(household)) return { kind: 'tvLink' };
+    return paid ? { kind: 'tvPaid' } : { kind: 'offers' };
+  }
+  if (order === null) return { kind: 'offers' };
+  return isOrderId(order) ? { kind: 'confirming' } : { kind: 'unknown' };
+}
+
+/**
+ * Asks for the widget for a TV's household (step 78w4a): `leave` for it, or why not. Nothing is
+ * kept: there's no code, since the licence goes to the household. The server not knowing the
+ * household (404) is `tvLink`.
+ */
+export async function startTvOrder(api: BuyApi, product: LicenceProduct, lang: Lang, household: string): Promise<StartResult> {
+  const answer = await api.tvOrder(product, lang, household);
+  if (answer.ok) return { kind: 'leave', widget: answer.value.widget };
+  return { kind: answer.error === 'limited' ? 'limited' : answer.error === 'gone' ? 'tvLink' : 'failed' };
+}
 
 /** Makes an order and keeps its code in the browser for 30 days from `now`: `leave` for the widget, or why not. */
 export async function startOrder(api: BuyApi, storage: StorageOf, product: LicenceProduct, lang: Lang, now: number): Promise<StartResult> {

@@ -15,8 +15,8 @@ import type { LicenceProduct, PairProgressResponse, PairTvKeyResponse, PairUploa
 import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema, pairUploadResponseSchema, presignedUrlSchema } from '@lablo/protocol';
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
 import { remoteTargetResponseSchema } from '@lablo/protocol/relay';
-import type { OrderAnswer, OrderStateAnswer } from '../buy/order';
-import { isOrderId, orderAnswerSchema, orderStateSchema } from '../buy/order';
+import type { OrderAnswer, OrderStateAnswer, TvOrderAnswer } from '../buy/order';
+import { isOrderId, orderAnswerSchema, orderStateSchema, tvOrderAnswerSchema } from '../buy/order';
 import type { Lang } from './lang';
 
 /** What went wrong: the code is unknown or ended (404), already used (409), too many tries (429), or no usable answer. */
@@ -65,7 +65,7 @@ function codePath(code: string, rest = ''): string {
 const PRIVATE: RequestInit = { cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' };
 
 /** One request to the page's own origin, its answer read with `schema`: anything unexpected is `network`. */
-async function call<T>(fetcher: Fetcher, path: string, schema: Schema<T>, body?: SealedPayload | { readonly size: number } | { readonly product: LicenceProduct; readonly lang: Lang }): Promise<ApiResult<T>> {
+async function call<T>(fetcher: Fetcher, path: string, schema: Schema<T>, body?: SealedPayload | { readonly size: number } | { readonly product: LicenceProduct; readonly lang: Lang; readonly household?: string }): Promise<ApiResult<T>> {
   const init: RequestInit = {
     method: body === undefined ? 'GET' : 'POST',
     ...PRIVATE,
@@ -134,6 +134,8 @@ export function createRemoteApi(fetcher: Fetcher = (path, init) => fetch(path, i
 export interface BuyApi {
   /** `POST /v1/licence/order`: an order for `product`, its widget in `lang`. */
   order(product: LicenceProduct, lang: Lang): Promise<ApiResult<OrderAnswer>>;
+  /** `POST /v1/licence/order` for a TV's QR (step 78w4a): the widget for `household`; `gone` for a household the server doesn't know. */
+  tvOrder(product: LicenceProduct, lang: Lang, household: string): Promise<ApiResult<TvOrderAnswer>>;
   /** `GET /v1/licence/order/:id`: `pending`, `paid` or `refunded`; `gone` for no such order. */
   state(order: string): Promise<ApiResult<OrderStateAnswer>>;
 }
@@ -141,6 +143,7 @@ export interface BuyApi {
 export function createBuyApi(fetcher: Fetcher = (path, init) => fetch(path, init)): BuyApi {
   return {
     order: (product, lang) => call(fetcher, '/v1/licence/order', orderAnswerSchema, { product, lang }),
+    tvOrder: (product, lang, household) => call(fetcher, '/v1/licence/order', tvOrderAnswerSchema, { product, lang, household }),
     state: (order) => {
       // Only an order's id reaches a URL.
       if (!isOrderId(order)) throw new RangeError('an order id is o and 32 lowercase hex characters');

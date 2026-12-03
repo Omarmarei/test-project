@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiResult, BuyApi, Fetcher } from '../src/phone/api';
 import { createBuyApi, DEFAULT_RETRY_AFTER_S } from '../src/phone/api';
-import { POLL_EVERY_MS, POLL_TRIES, pollOrder, startOrder, viewAfterPoll } from '../src/buy/flow';
+import { firstView, POLL_EVERY_MS, POLL_TRIES, pollOrder, startOrder, startTvOrder, viewAfterPoll } from '../src/buy/flow';
 import { codeMailHref, groupVoucher, priceText } from '../src/buy/format';
 import type { KeptOrder } from '../src/buy/keep';
 import { BUY_KEY_PREFIX, forgetOrder, KEPT_FOR_MS, keepOrder, keptOrder, purgeKept } from '../src/buy/keep';
-import type { OrderAnswer, OrderStateAnswer } from '../src/buy/order';
-import { isOrderId, ORDER_WIDGET_URL, orderAnswerSchema, orderStateSchema } from '../src/buy/order';
+import type { OrderAnswer, OrderStateAnswer, TvOrderAnswer } from '../src/buy/order';
+import { isHouseholdId, isOrderId, ORDER_WIDGET_URL, orderAnswerSchema, orderStateSchema, tvOrderAnswerSchema } from '../src/buy/order';
 import { t } from '../src/phone/catalog';
 import { ORDER_UNPAID_KEPT_MS } from '../src/server/sale';
 import { pingbackOrderId, PAYMENTWALL_WIDGET_URL } from '../src/server/stores/paymentwall';
@@ -25,6 +25,8 @@ const WIDGET = `${PAYMENTWALL_WIDGET_URL}?key=k&uid=${ORDER}&sign=abc`;
 const ANSWER: OrderAnswer = { order: ORDER, code: CODE, amount: '185.00', currency: 'SAR', widget: WIDGET };
 const NOW = Date.UTC(2026, 11, 3, 12);
 const KEPT: KeptOrder = { code: CODE, product: 'lifetime', expires: NOW + KEPT_FOR_MS };
+/** A household id as a TV's QR names it (step 78w4a). */
+const HOME = `${'A'.repeat(42)}w`;
 
 /** A `localStorage` stand-in: a map, or one whose calls throw. */
 function memoryStorage(fail: 'none' | 'set' | 'get' | 'lies' | 'remove' = 'none'): Storage & { readonly map: Map<string, string> } {
@@ -284,13 +286,17 @@ describe('the mail to oneself', () => {
 });
 
 /** An API whose answers are given in order; it records each call. */
-function scriptedApi(orders: ApiResult<OrderAnswer>[], states: ApiResult<OrderStateAnswer>[] = []): BuyApi & { readonly calls: string[] } {
+function scriptedApi(orders: ApiResult<OrderAnswer>[], states: ApiResult<OrderStateAnswer>[] = [], tvOrders: ApiResult<TvOrderAnswer>[] = []): BuyApi & { readonly calls: string[] } {
   const calls: string[] = [];
   return {
     calls,
     order: async (product, lang) => {
       calls.push(`order ${product} ${lang}`);
       return orders.shift()!;
+    },
+    tvOrder: async (product, lang, household) => {
+      calls.push(`tv ${product} ${lang} ${household}`);
+      return tvOrders.shift()!;
     },
     state: async (id) => {
       calls.push(`state ${id}`);
@@ -330,6 +336,62 @@ describe('starting an order', () => {
     const storage = memoryStorage();
     expect(await startOrder(scriptedApi([answer]), () => storage, 'pass', 'en', NOW)).toStrictEqual({ kind });
     expect(storage.map.size).toBe(0);
+  });
+});
+
+describe('a TV’s QR (step 78w4a)', () => {
+  const TV_ANSWER: TvOrderAnswer = { amount: '185.00', currency: 'SAR', widget: `${PAYMENTWALL_WIDGET_URL}?key=k&uid=${'ab'.repeat(32)}&sign=abc` };
+
+  it('names a household as the server takes it: 43 base64url characters, the last one canonical', () => {
+    expect(isHouseholdId(HOME)).toBe(true);
+    expect(isHouseholdId(`${'_-'.repeat(21)}0`)).toBe(true);
+    for (const id of [`${'A'.repeat(42)}B`, HOME.slice(1), `${HOME}A`, `${'A'.repeat(41)}+w`, `${'A'.repeat(41)}/w`, `${'A'.repeat(41)}=w`, 'ab'.repeat(32), '', null, 7]) expect(isHouseholdId(id), String(id)).toBe(false);
+  });
+
+  it('checks its answer whole: a price and Paymentwall’s widget, nothing about an order', () => {
+    expect(tvOrderAnswerSchema.safeParse(TV_ANSWER)).toStrictEqual({ success: true, data: TV_ANSWER });
+    expect(tvOrderAnswerSchema.safeParse({ ...TV_ANSWER, order: ORDER, code: CODE })).toStrictEqual({ success: true, data: TV_ANSWER });
+    for (const value of [
+      { ...TV_ANSWER, widget: 'https://example.com/api/subscription?uid=x' },
+      { ...TV_ANSWER, widget: PAYMENTWALL_WIDGET_URL },
+      { ...TV_ANSWER, amount: '185' },
+      { ...TV_ANSWER, currency: 'sar' },
+      { amount: '185.00', currency: 'SAR' },
+      { ...TV_ANSWER, amount: 185 },
+      null,
+      'widget',
+    ])
+      expect(tvOrderAnswerSchema.safeParse(value).success, JSON.stringify(value)).toBe(false);
+  });
+
+  it('opens on the offers, its paid view back from the widget, or says a malformed link doesn’t work; it wins over an order', () => {
+    expect(firstView(null, HOME, false)).toStrictEqual({ kind: 'offers' });
+    expect(firstView(null, HOME, true)).toStrictEqual({ kind: 'tvPaid' });
+    expect(firstView(ORDER, HOME, false)).toStrictEqual({ kind: 'offers' });
+    for (const bad of [`${'A'.repeat(42)}B`, '', 'x']) {
+      expect(firstView(null, bad, false)).toStrictEqual({ kind: 'tvLink' });
+      expect(firstView(ORDER, bad, true)).toStrictEqual({ kind: 'tvLink' });
+    }
+    // Without one, as before: the offers, the order's poll, or no such order.
+    expect(firstView(null, null, false)).toStrictEqual({ kind: 'offers' });
+    expect(firstView(null, null, true)).toStrictEqual({ kind: 'offers' });
+    expect(firstView(ORDER, null, false)).toStrictEqual({ kind: 'confirming' });
+    expect(firstView('o1', null, false)).toStrictEqual({ kind: 'unknown' });
+  });
+
+  it('asks for the household’s widget and goes to it, keeping nothing', async () => {
+    const api = scriptedApi([], [], [ok(TV_ANSWER)]);
+    expect(await startTvOrder(api, 'lifetime', 'ar', HOME)).toStrictEqual({ kind: 'leave', widget: TV_ANSWER.widget });
+    expect(api.calls).toStrictEqual([`tv lifetime ar ${HOME}`]);
+  });
+
+  it.each([
+    ['a household the server doesn’t know', { ok: false, error: 'gone' } as const, 'tvLink'],
+    ['too many tries', { ok: false, error: 'limited', retryAfterS: 60 } as const, 'limited'],
+    ['a conflict', { ok: false, error: 'conflict' } as const, 'failed'],
+    ['no answer', { ok: false, error: 'network' } as const, 'failed'],
+  ])('says so on %s', async (_, answer, kind) => {
+    expect(await startTvOrder(scriptedApi([], [], [answer]), 'pass', 'en', HOME)).toStrictEqual({ kind });
   });
 });
 
@@ -423,6 +485,14 @@ describe('the page’s requests', () => {
     const { fetcher, calls } = fetcherOf(Response.json(ANSWER, { status: 201 }));
     expect(await createBuyApi(fetcher).order('lifetime', 'ar')).toStrictEqual({ ok: true, value: ANSWER });
     expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: '{"product":"lifetime","lang":"ar"}' }]]);
+  });
+
+  it('post a TV’s order with its household, privately (step 78w4a)', async () => {
+    const answer = { amount: '49.99', currency: 'USD', widget: WIDGET };
+    const { fetcher, calls } = fetcherOf(Response.json(answer, { status: 201 }));
+    expect(await createBuyApi(fetcher).tvOrder('pass', 'en', HOME)).toStrictEqual({ ok: true, value: answer });
+    expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: `{"product":"pass","lang":"en","household":"${HOME}"}` }]]);
+    expect(await createBuyApi(fetcherOf(new Response('{}', { status: 404 })).fetcher).tvOrder('pass', 'en', HOME)).toStrictEqual({ ok: false, error: 'gone' });
   });
 
   it('read an order’s state, privately', async () => {

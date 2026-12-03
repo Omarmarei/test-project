@@ -15,7 +15,7 @@ import {
   salePrices,
   salePricesFrom,
 } from '../src/server/sale';
-import { pingbackOrderId } from '../src/server/stores/paymentwall';
+import { householdUid, pingbackHouseholdId, pingbackOrderId } from '../src/server/stores/paymentwall';
 
 /**
  * The website's sale, the parts that need no database (RELAY step 78w2): the prices and the
@@ -125,8 +125,31 @@ describe('the prices and the switch', () => {
 
 describe('the order’s request', () => {
   it('takes a product and a language, nothing else', () => {
-    expect(orderRequestSchema.safeParse({ product: 'pass', lang: 'en' })).toStrictEqual({ success: true, data: { product: 'pass', lang: 'en' } });
-    expect(orderRequestSchema.safeParse({ product: 'lifetime', lang: 'ar' })).toStrictEqual({ success: true, data: { product: 'lifetime', lang: 'ar' } });
+    expect(orderRequestSchema.safeParse({ product: 'pass', lang: 'en' })).toStrictEqual({ success: true, data: { product: 'pass', lang: 'en', household: null } });
+    expect(orderRequestSchema.safeParse({ product: 'lifetime', lang: 'ar' })).toStrictEqual({ success: true, data: { product: 'lifetime', lang: 'ar', household: null } });
+  });
+
+  // Step 78w4a: a TV's QR names its household.
+  const HOME = `${'A'.repeat(42)}w`;
+  it('takes a household too, for a TV’s QR: 43 base64url characters, the last one canonical', () => {
+    expect(orderRequestSchema.safeParse({ product: 'pass', lang: 'en', household: HOME })).toStrictEqual({ success: true, data: { product: 'pass', lang: 'en', household: HOME } });
+    expect(orderRequestSchema.safeParse({ household: HOME, lang: 'ar', product: 'lifetime' })).toStrictEqual({ success: true, data: { product: 'lifetime', lang: 'ar', household: HOME } });
+    for (const household of [`${'A'.repeat(42)}B`, `${'A'.repeat(42)}`, `${'A'.repeat(43)}w`, `${'A'.repeat(41)}+w`, `${'A'.repeat(41)}=w`, null, 42, [HOME], ''])
+      expect(orderRequestSchema.safeParse({ product: 'pass', lang: 'en', household }), JSON.stringify(household)).toStrictEqual({ success: false });
+    // Still exactly those keys.
+    expect(orderRequestSchema.safeParse({ product: 'pass', lang: 'en', household: HOME, email: 'buyer@example.com' })).toStrictEqual({ success: false });
+    expect(orderRequestSchema.safeParse({ product: 'pass', household: HOME })).toStrictEqual({ success: false });
+    expect(orderRequestSchema.safeParse({ lang: 'en', household: HOME })).toStrictEqual({ success: false });
+  });
+
+  it('gives Paymentwall a household as 64 lowercase hex characters, which the pingback reads back', () => {
+    const id = Buffer.from(Uint8Array.from({ length: 32 }, (_, i) => i * 8 + 3)).toString('base64url');
+    const uid = householdUid(id);
+    expect(uid).toMatch(/^[0-9a-f]{64}$/);
+    expect(uid).toBe(Buffer.from(id, 'base64url').toString('hex'));
+    expect(uid.startsWith('030b131b')).toBe(true);
+    expect(pingbackHouseholdId(uid)).toBe(id);
+    expect(pingbackOrderId(uid)).toBeNull();
   });
 
   it('refuses another product or language, a missing one, an extra field, or no object', () => {

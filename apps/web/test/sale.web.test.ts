@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { LicenceKeys } from '@lablo/crypto';
-import { licenceKeys, signKeyPairFromSeed, toBase64Url, verifyLicenceToken } from '@lablo/crypto';
+import type { HouseholdKeys, LicenceKeys } from '@lablo/crypto';
+import { householdKeys, licenceKeys, sealSeatLabel, signKeyPairFromSeed, toBase64Url, verifyLicenceToken } from '@lablo/crypto';
 import type { LicenceTokenDoc } from '@lablo/protocol';
 import { licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protocol';
 import pg from 'pg';
@@ -11,7 +11,7 @@ import * as stateRouteModule from '../src/app/v1/licence/order/[id]/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, LICENCE_PASS_MS, licenceRoute, paymentwallPingback, redeemLicence, voucherHash, voucherReceiptHash } from '../src/server/licence';
+import { checkLicence, createHousehold, LICENCE_PASS_MS, licenceRoute, paymentwallPingback, redeemLicence, voucherHash, voucherReceiptHash } from '../src/server/licence';
 import { LicenceSetupError } from '../src/server/licence-setup';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
@@ -304,6 +304,109 @@ describe('an order (POST /v1/licence/order)', () => {
     await made();
     expect(await orderRow(old.order)).toBeNull();
     for (const kept of [paid, refunded, newer]) expect(await orderRow(kept.order), kept.order).not.toBeNull();
+  });
+});
+
+describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', () => {
+  /** A household with one TV seated, as the TV's create run makes it before the QR shows. */
+  async function seatedHome(): Promise<{ tv: LicenceKeys; home: HouseholdKeys }> {
+    const tv = newTv();
+    const home = householdKeys(new Uint8Array(randomBytes(32)));
+    const response = await createHousehold(licenceDeps(), tvPost('household', { tvId: tv.tvId, secret: tv.secret, ...APP, householdId: home.householdId, auth: home.auth, label: sealSeatLabel('Living room', home.labelKey) }));
+    expect(response.status).toBe(200);
+    return { tv, home };
+  }
+  const written = async () => [await client.webOrder.count(), await client.voucher.count(), await client.licence.count()];
+
+  it('answers the widget for the household, its uid the LG’s hex form, and writes nothing', async () => {
+    const { home } = await seatedHome();
+    const response = await order({ product: 'lifetime', lang: 'en', household: home.householdId });
+    expect(response.status).toBe(201);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+    const answer = (await response.json()) as { amount: string; currency: string; widget: string };
+    expect(Object.keys(answer).sort()).toStrictEqual(['amount', 'currency', 'widget']);
+    expect(answer).toMatchObject({ amount: '49.99', currency: 'USD' });
+
+    const widget = new URL(answer.widget);
+    expect(`${widget.origin}${widget.pathname}`).toBe('https://api.paymentwall.com/api/subscription');
+    const params = new Map(widget.searchParams);
+    const hex = Buffer.from(home.householdId, 'base64url').toString('hex');
+    expect(hex).toMatch(/^[0-9a-f]{64}$/);
+    expect(Object.fromEntries(params)).toStrictEqual({
+      key: SETUP.projectKey,
+      uid: hex,
+      widget: 'pw',
+      ps: 'all',
+      ag_external_id: 'LABLO_LIFETIME',
+      ag_name: 'Lablo: Lifetime licence',
+      ag_type: 'fixed',
+      amount: '49.99',
+      currencyCode: 'USD',
+      lang: 'en',
+      'history[registration_date]': String(T0 / 1000),
+      ts: String(T0 / 1000),
+      success_url: `https://lablo.example/buy?h=${home.householdId}&paid=1&lang=en`,
+      sign_version: '3',
+      sign: params.get('sign'),
+    });
+    const sign = params.get('sign')!;
+    params.delete('sign');
+    expect(sign).toBe(widgetSignature(params, SECRET));
+    // Nothing written: no order, no code, no licence before the payment.
+    expect(await written()).toStrictEqual([0, 0, 0]);
+    expect(logged).toStrictEqual([]);
+  });
+
+  it('prices by the buyer’s country and names the product in the page’s language, as an order', async () => {
+    const { home } = await seatedHome();
+    const response = await order({ product: 'pass', lang: 'ar', household: home.householdId }, 'SA');
+    expect(response.status).toBe(201);
+    const answer = (await response.json()) as { amount: string; currency: string; widget: string };
+    expect(answer).toMatchObject({ amount: '75.00', currency: 'SAR' });
+    const params = new URL(answer.widget).searchParams;
+    expect([params.get('ag_external_id'), params.get('lang'), params.get('currencyCode'), params.get('amount')]).toStrictEqual(['LABLO_PASS_1Y', 'ar', 'SAR', '75.00']);
+    // «لابلو: ترخيص لمدة سنة», the TV's own words.
+    expect(params.get('ag_name')).toBe(String.fromCharCode(0x644, 0x627, 0x628, 0x644, 0x648, 0x3a, 0x20, 0x62a, 0x631, 0x62e, 0x64a, 0x635, 0x20, 0x644, 0x645, 0x62f, 0x629, 0x20, 0x633, 0x646, 0x629));
+    expect(params.get('success_url')).toBe(`https://lablo.example/buy?h=${home.householdId}&paid=1&lang=ar`);
+  });
+
+  it('answers 404 for a household the server doesn’t know, while the sale is off, or with no price there; 400 for a malformed one', async () => {
+    const { home } = await seatedHome();
+    const stranger = householdKeys(new Uint8Array(randomBytes(32))).householdId;
+    expect((await order({ product: 'lifetime', lang: 'en', household: stranger })).status).toBe(404);
+    expect((await order({ product: 'lifetime', lang: 'en', household: home.householdId }, null, saleDeps({ prices: () => null }))).status).toBe(404);
+    expect((await order({ product: 'pass', lang: 'en', household: home.householdId }, 'AE')).status).toBe(404);
+    for (const household of [`${home.householdId.slice(0, 42)}!`, `${home.householdId}A`, home.householdId.slice(1), Buffer.from(home.householdId, 'base64url').toString('hex')])
+      expect((await order({ product: 'lifetime', lang: 'en', household })).status, household).toBe(400);
+    expect(await written()).toStrictEqual([0, 0, 0]);
+  });
+
+  it('type 0 with that uid gives the household the licence, which its TV’s next check reads; type 2 refunds it', async () => {
+    const { tv, home } = await seatedHome();
+    expect((await tvState(tv)).state).toBe('exempt');
+    const widget = new URL(((await (await order({ product: 'lifetime', lang: 'en', household: home.householdId })).json()) as { widget: string }).widget);
+    const uid = widget.searchParams.get('uid')!;
+    expect(await send(fields(uid, 'lifetime', 'qr-ref-1'))).toStrictEqual(OK);
+    expect(await client.licence.findMany({ select: { householdId: true, tvIdHash: true, kind: true, until: true, store: true, receiptHash: true, refundedAt: true } })).toStrictEqual([
+      { householdId: home.householdId, tvIdHash: null, kind: 'lifetime', until: null, store: 'paymentwall', receiptHash: storeRefHash('qr-ref-1'), refundedAt: null },
+    ]);
+    expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    // A resent ref writes nothing; no order and no code came of it.
+    expect(await send(fields(uid, 'lifetime', 'qr-ref-1'))).toStrictEqual(OK);
+    expect(await written()).toStrictEqual([0, 0, 1]);
+
+    clock += DAY;
+    expect(await send(fields(uid, 'lifetime', 'qr-ref-1', '2'))).toStrictEqual(OK);
+    expect((await client.licence.findFirstOrThrow()).refundedAt).toStrictEqual(new Date(T0 + DAY));
+    expect((await tvState(tv)).state).toBe('exempt');
+  });
+
+  it('type 0 for a pass: a year from the payment, for every TV of the household', async () => {
+    const { tv, home } = await seatedHome();
+    const widget = new URL(((await (await order({ product: 'pass', lang: 'en', household: home.householdId })).json()) as { widget: string }).widget);
+    expect(await send(fields(widget.searchParams.get('uid')!, 'pass', 'qr-ref-2'))).toStrictEqual(OK);
+    expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: T0 + LICENCE_PASS_MS } });
   });
 });
 
