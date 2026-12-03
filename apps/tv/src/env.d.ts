@@ -14,6 +14,8 @@ declare const __PAYMENTWALL_KEY__: string | null;
 declare const __SAMSUNG_CHECKOUT__: boolean;
 /** Replaced at build time (tv-defines.config.ts, step 77c2a): the relay's origin the phone remote opens rooms on, without a trailing slash. */
 declare const __RELAY_BASE__: string;
+/** Replaced at build time (tv-defines.config.ts, step 78x2): a TV that never had a verified config counts its own trial, then locks. */
+declare const __NEVER_ONLINE_LOCK__: boolean;
 
 /**
  * Worker imports: `import HelloWorker from './workers/hello.worker?worker'`.

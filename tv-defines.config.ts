@@ -28,6 +28,11 @@
  *   rooms on (`POST <base>/v1/rooms`, then a WebSocket). `http://127.0.0.1:8790` (`pnpm relay:dev`)
  *   until step 34 gives the relay's production host (`PRODUCTION_RELAY_BASE`, Omar's Cloudflare
  *   account); on a TV, 127.0.0.1 is the TV itself, so the open fails as the config's fetch does.
+ * - `__NEVER_ONLINE_LOCK__` (step 78x2, decision 11): a TV that has never had a verified config
+ *   counts 42 days from its first start, then locks (`unchecked`). On only in a TV build with a
+ *   production API (`PRODUCTION_API_BASE`, step 34): until then a TV build asks 127.0.0.1, which
+ *   never answers on a TV, so every test TV would count and lock. Off in the desktop dev app and
+ *   the e2e tests (no config server unless a test starts one), which take `?never-online=1`.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -60,6 +65,13 @@ export interface TvDefines {
   readonly samsungCheckout: boolean;
   /** The relay's origin (step 77c2a), without a trailing slash. */
   readonly relayBase: string;
+  /** A TV that never had a verified config counts its own trial, then locks (step 78x2). */
+  readonly neverOnlineLock: boolean;
+}
+
+/** The never-online count is on in a TV build that has a production API to reach (step 78x2). */
+export function neverOnlineLockFor(kind: TvBuildKind, productionApiBase: string | null): boolean {
+  return kind === 'package' && productionApiBase !== null;
 }
 
 /** A 32-byte Ed25519 public key in unpadded base64url (its last character holds 2 unused bits). */
@@ -94,6 +106,7 @@ export function tvDefines(kind: TvBuildKind, root: string = import.meta.dirname)
     paymentwallKey: kind === 'package' ? PAYMENTWALL_PROJECT_KEY : DEV_PAYMENTWALL_KEY,
     samsungCheckout: kind === 'package' && SAMSUNG_CHECKOUT,
     relayBase: kind === 'package' && PRODUCTION_RELAY_BASE !== null ? PRODUCTION_RELAY_BASE : DEV_RELAY_BASE,
+    neverOnlineLock: neverOnlineLockFor(kind, PRODUCTION_API_BASE),
   };
 }
 
@@ -125,5 +138,6 @@ export function defineValues(defines: TvDefines): Record<string, string> {
     __PAYMENTWALL_KEY__: JSON.stringify(defines.paymentwallKey),
     __SAMSUNG_CHECKOUT__: JSON.stringify(defines.samsungCheckout),
     __RELAY_BASE__: JSON.stringify(defines.relayBase),
+    __NEVER_ONLINE_LOCK__: JSON.stringify(defines.neverOnlineLock),
   };
 }

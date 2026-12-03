@@ -141,6 +141,14 @@ export function readRestored(search: string): boolean {
 }
 
 /**
+ * The never-online count (RELAY step 78x2): the build's `__NEVER_ONLINE_LOCK__`, or on the desktop
+ * dev app (`devApp`) `?never-online=1`, so an e2e test can run it. A TV build ignores the address.
+ */
+export function readNeverOnline(search: string, built: boolean, devApp: boolean): boolean {
+  return built || (devApp && readParam(headOf(search), 'never-online') === '1');
+}
+
+/**
  * The address the app starts again on after "Restore it": this one with `restored=1` first in its
  * query (before a `source`, which runs to the end of the address), once, without a fragment.
  */

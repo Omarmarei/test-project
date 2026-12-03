@@ -15,6 +15,9 @@
  * - **A TV with no trial** (step 78x1b) reads `no-trial` where the server's `locked` token or its
  *   own count locks it. A trial's or a pass's end (`over`) and a token past its hold (`unchecked`)
  *   read as for any TV.
+ * - **A TV that never had a verified config** (step 78x2): main gives `neverOnlinePolicy()`, so it
+ *   counts 42 days from its first start, then `locked` (`unchecked`), even with no trial: no rule
+ *   reached it.
  * - **`changesAt`** is when the state changes by itself (a trial's or a pass's end, the token's
  *   hold), so the app runs the worker again then.
  *
@@ -103,8 +106,9 @@ function fromToken(token: LicenceTokenDoc, now: number, holds: number, refused: 
 /** The licence's state for the app; see the module's comment. */
 export function licenceStatus(input: LicenceStatusInput): LicenceStatus {
   const { policy, token, now } = input;
-  const noTrial = input.trial === false;
   if (policy === null) return status('exempt', null, null, 0, now, null);
+  // A TV that never had a verified config counts the trial whatever it said (step 78x2).
+  const noTrial = input.trial === false && policy.neverOnline !== true;
   if (token !== null) {
     const holds = token.expiresAt + policy.graceDays * RULE_DAY_MS;
     if (now < holds) return fromToken(token, now, holds, noTrial ? 'no-trial' : 'over');

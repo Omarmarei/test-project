@@ -1,6 +1,7 @@
 import type { LicenceTokenDoc } from '@lablo/protocol/licence';
 import { describe, expect, it } from 'vitest';
 import type { PolicyLicence } from './config-policy';
+import { neverOnlinePolicy } from './config-policy';
 import type { LicenceStatus } from './licence-state';
 import { advanceClock, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
 
@@ -140,6 +141,31 @@ describe('licenceStatus', () => {
 
     it('a TV with a trial keeps `unchecked` for its own count’s lock', () => {
       expect(licenceStatus({ policy: ON, token: null, first: FIRST, now: 52 * DAY, trial: true })).toEqual(view('locked', null, 'unchecked', 0, 52 * DAY, null));
+    });
+  });
+
+  describe('a TV that never had a verified config (`neverOnlinePolicy()`, step 78x2)', () => {
+    const NEVER = neverOnlinePolicy();
+    const ENDS = FIRST + 42 * DAY;
+
+    it('is the fixed policy: no doc, lock on from the start, 42 days, no keys', () => {
+      expect(NEVER).toEqual({ lockFrom: 0, trialDays: 42, graceDays: 7, tokenKeys: [], web: false, neverOnline: true });
+      // A fresh copy each time: a caller can't change the next one.
+      expect(neverOnlinePolicy()).not.toBe(NEVER);
+    });
+
+    it('counts 42 days from its own first start, then locks (it couldn’t check)', () => {
+      expect(at(FIRST, null, NEVER)).toEqual(view('trial', ENDS, null, 0, FIRST, ENDS));
+      expect(at(ENDS - 1, null, NEVER)).toEqual(view('trial', ENDS, null, 0, ENDS - 1, ENDS));
+      expect(at(ENDS, null, NEVER)).toEqual(view('locked', null, 'unchecked', 0, ENDS, null));
+      expect(at(ENDS + 900 * DAY, null, NEVER)).toEqual(view('locked', null, 'unchecked', 0, ENDS + 900 * DAY, null));
+    });
+
+    it('gives the same 42 days to a TV that said "Not now" (no rule reached it), and its lock reads `unchecked`', () => {
+      expect(licenceStatus({ policy: NEVER, token: null, first: FIRST, now: FIRST, trial: false })).toEqual(view('trial', ENDS, null, 0, FIRST, ENDS));
+      expect(licenceStatus({ policy: NEVER, token: null, first: FIRST, now: ENDS, trial: false })).toEqual(view('locked', null, 'unchecked', 0, ENDS, null));
+      // A doc's locking policy keeps "Not now" at 0 days.
+      expect(licenceStatus({ policy: ON, token: null, first: FIRST, now: FIRST, trial: false })).toEqual(view('locked', null, 'no-trial', 0, FIRST, null));
     });
   });
 });

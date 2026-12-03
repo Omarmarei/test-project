@@ -1,6 +1,8 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { computed, signal } from '@preact/signals';
+import type { ConfigResult } from '@lablo/data';
 import type { LicenceLockReason, LicencePurchase, LicenceResult, LicenceRunRequest, LicenceViewState, PolicyLicence } from '@lablo/data/client';
+import { neverOnlinePolicy } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import { afterPaint } from '../data/after-paint';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
@@ -238,9 +240,27 @@ const defaultTimers: SchedulerTimers = {
 function policyKey(policy: PolicyLicence | null | undefined): string {
   if (policy === undefined) return '?';
   if (policy === null) return '-';
-  let key = policy.lockFrom + '|' + policy.trialDays + '|' + policy.graceDays;
+  let key = (policy.neverOnline === true ? '!' : '') + policy.lockFrom + '|' + policy.trialDays + '|' + policy.graceDays;
   for (let i = 0; i < policy.tokenKeys.length; i++) key += '|' + policy.tokenKeys[i];
   return key;
+}
+
+/**
+ * The licence policy main gives the schedule (`policy`), from the config schedule's last answer
+ * (step 72a; step 78x2, decision 11). `undefined` before the config's cached copy is read.
+ *
+ * With `neverOnline` (store builds once there is a production API, `__NEVER_ONLINE_LOCK__`; the
+ * desktop's `?never-online=1`), a TV that has never had a verified config (`none`) waits for this
+ * start's fetch (`undefined`, so no run first goes without a policy), and when that fails too gets
+ * `neverOnlinePolicy()`: 42 days from its first start, then the lock (`unchecked`). Any verified
+ * doc, fresh or cached, gives its own policy: a rule that keeps the lock off, or no `licence`
+ * block, stays `exempt` (Omar's switch-off, decision 3). Without `neverOnline` (dev and test runs,
+ * and store builds until step 34 gives the production API), `none` stays `null`: `exempt`.
+ */
+export function licencePolicyOf(last: ConfigResult | null, neverOnline: boolean): PolicyLicence | null | undefined {
+  if (last === null) return undefined;
+  if (!neverOnline || last.status !== 'none') return last.policy.licence;
+  return last.failure === null ? undefined : neverOnlinePolicy();
 }
 
 /** `localStorage`, or none where reading it throws. */

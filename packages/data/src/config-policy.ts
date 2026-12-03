@@ -78,6 +78,26 @@ export interface PolicyLicence {
    * matching this TV, false when none does or the doc has no list. The licence worker ignores it.
    */
   web: boolean;
+  /**
+   * `true`: no doc's policy but `neverOnlinePolicy()` (step 78x2), for a TV that has never had a
+   * verified config. Absent in a doc's policy.
+   */
+  neverOnline?: boolean;
+}
+
+/** The trial of a TV that has never had a verified config (step 78x2): the 6 weeks of ADR-016 §A. */
+export const NEVER_ONLINE_TRIAL_DAYS = 42;
+/** Its grace days (no token can be verified without a doc's `tokenKeys`, so none is ever held). */
+export const NEVER_ONLINE_GRACE_DAYS = 7;
+
+/**
+ * The licence policy of a TV that has never had a verified config (step 78x2, decision 11): its
+ * own count from its first start (`lockFrom` 0: `trialEndsAt` takes the later of the two), then
+ * the lock (`unchecked`). The same 42 days for a TV that said "Not now": no rule locks it from the
+ * start, as no rule reached it. No `tokenKeys`: a token can't be verified until a doc gives them.
+ */
+export function neverOnlinePolicy(): PolicyLicence {
+  return { lockFrom: 0, trialDays: NEVER_ONLINE_TRIAL_DAYS, graceDays: NEVER_ONLINE_GRACE_DAYS, tokenKeys: [], web: false, neverOnline: true };
 }
 
 type KillRule = ConfigDoc['kill'][number];

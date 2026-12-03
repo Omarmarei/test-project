@@ -11,11 +11,11 @@ import { createBackupStart } from './backup/backup-start';
 import { BackupStartApp } from './backup/BackupStartApp';
 import { lookupRequest } from './backup/lookup-request';
 import { createConfigSchedule } from './data/config-schedule';
-import { createLicenceSchedule } from './licence/licence-schedule';
+import { createLicenceSchedule, licencePolicyOf } from './licence/licence-schedule';
 import type { LicenceLock } from './licence/licence-lock';
 import { createLicenceLock } from './licence/licence-lock';
 import type { DataEngine, SourceFacts } from './data/engine';
-import { readApiBase, readRestored, readScreen, restartUrl } from './data/params';
+import { readApiBase, readNeverOnline, readRestored, readScreen, restartUrl } from './data/params';
 import { createRefreshHold } from './data/refresh-hold';
 import type { RefreshScheduler } from './data/refresh-scheduler';
 import { createRefreshScheduler } from './data/refresh-scheduler';
@@ -236,13 +236,15 @@ const config = createConfigSchedule({
  * the config's cached copy is read, then every 12 h; `licence.view` is main's small state signal.
  * The request is the backup's (the device ID only after "Allow"), and `declined` after "Not now"
  * (step 78x1b: no free trial; not asked yet keeps one); the worker reads them only the first time
- * it chooses the TV's licence key.
+ * it chooses the TV's licence key. A TV that never had a verified config counts its own 42 days
+ * where the build says so (step 78x2, `licencePolicyOf`).
  */
+const neverOnline = readNeverOnline(location.search, __NEVER_ONLINE_LOCK__, __PLATFORM__ === 'browser');
 const licence = createLicenceSchedule({
   engine: { checkLicence: (request, onCached) => dataEngine().checkLicence(request, onCached) },
   request: () =>
     consentCall().then(({ consent, call }) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret, declined: declinedOf(consent) })),
-  policy: computed(() => (config.last.value === null ? undefined : config.policy.value.licence)),
+  policy: computed(() => licencePolicyOf(config.last.value, neverOnline)),
   lifecycle: (listener) => platform.onLifecycle(listener),
 });
 
