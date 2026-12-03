@@ -1,0 +1,190 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { LicenceSetupError } from '../src/server/licence-setup';
+import {
+  newOrderId,
+  ORDER_UNPAID_KEPT_MS,
+  orderRequestSchema,
+  resetSalePrices,
+  SALE_LIMITS,
+  SALE_PAGE_PATH,
+  SALE_PRICES_ENV,
+  SALE_PRODUCT_NAMES,
+  saleOffers,
+  salePrices,
+  salePricesFrom,
+} from '../src/server/sale';
+import { pingbackOrderId } from '../src/server/stores/paymentwall';
+
+/**
+ * The website's sale, the parts that need no database (RELAY step 78w2): the prices and the
+ * switch (`LABLO_WEB_PRICES`), the offers for a country, the order's request and its id.
+ */
+
+const env = (value: string | undefined): Record<string, string | undefined> => ({ [SALE_PRICES_ENV]: value });
+const PRICES = JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lifetime: '49.99' }, SA: { currency: 'SAR', pass: '75.00', lifetime: '185.00' }, AE: { currency: 'AED', lifetime: '180.00' } });
+
+describe('the prices and the switch', () => {
+  it('are one env value', () => {
+    expect(SALE_PRICES_ENV).toBe('LABLO_WEB_PRICES');
+  });
+
+  it('switch the sale off when unset or empty', () => {
+    expect(salePricesFrom({})).toBeNull();
+    expect(salePricesFrom(env(undefined))).toBeNull();
+    expect(salePricesFrom(env(''))).toBeNull();
+  });
+
+  it('give each country’s offers, in the products’ order, and the default elsewhere', () => {
+    const prices = salePricesFrom(env(PRICES));
+    expect(saleOffers(prices, 'SA')).toStrictEqual([
+      { product: 'pass', amount: '75.00', currency: 'SAR' },
+      { product: 'lifetime', amount: '185.00', currency: 'SAR' },
+    ]);
+    expect(saleOffers(prices, 'US')).toStrictEqual([
+      { product: 'pass', amount: '19.99', currency: 'USD' },
+      { product: 'lifetime', amount: '49.99', currency: 'USD' },
+    ]);
+    // No geo header: the default.
+    expect(saleOffers(prices, null)).toStrictEqual(saleOffers(prices, 'US'));
+    // A product left out of a country's entry isn't sold there, even if the default has it.
+    expect(saleOffers(prices, 'AE')).toStrictEqual([{ product: 'lifetime', amount: '180.00', currency: 'AED' }]);
+  });
+
+  it('offer nothing where no entry and no default name the country, and nothing at all while off', () => {
+    const prices = salePricesFrom(env(JSON.stringify({ SA: { currency: 'SAR', pass: '75.00' } })));
+    expect(saleOffers(prices, 'US')).toStrictEqual([]);
+    expect(saleOffers(prices, null)).toStrictEqual([]);
+    expect(saleOffers(prices, 'SA')).toStrictEqual([{ product: 'pass', amount: '75.00', currency: 'SAR' }]);
+    expect(saleOffers(null, 'SA')).toStrictEqual([]);
+  });
+
+  it('take an amount of 1 to 6 digits with two decimals, above zero', () => {
+    for (const amount of ['0.01', '1.00', '19.99', '999999.99', '000.30']) {
+      const prices = salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', pass: amount } })));
+      expect(saleOffers(prices, null), amount).toStrictEqual([{ product: 'pass', amount, currency: 'USD' }]);
+    }
+  });
+
+  it('are refused malformed, naming the variable and never its value', () => {
+    const refused = [
+      'not json',
+      '[]',
+      'null',
+      '"USD"',
+      '{}',
+      JSON.stringify({ '*': null }),
+      JSON.stringify({ '*': [] }),
+      JSON.stringify({ '*': { currency: 'USD' } }),
+      JSON.stringify({ '*': { pass: '19.99' } }),
+      JSON.stringify({ '*': { currency: 'usd', pass: '19.99' } }),
+      JSON.stringify({ '*': { currency: 'USDT', pass: '19.99' } }),
+      JSON.stringify({ '*': { currency: 'USD', pass: 19.99 } }),
+      JSON.stringify({ '*': { currency: 'USD', pass: '19.9' } }),
+      JSON.stringify({ '*': { currency: 'USD', pass: '19' } }),
+      JSON.stringify({ '*': { currency: 'USD', pass: '19.999' } }),
+      JSON.stringify({ '*': { currency: 'USD', pass: '1234567.00' } }),
+      JSON.stringify({ '*': { currency: 'USD', pass: '-1.00' } }),
+      JSON.stringify({ '*': { currency: 'USD', pass: '0.00' } }),
+      JSON.stringify({ '*': { currency: 'USD', pass: ' 19.99' } }),
+      JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lock: '1.00' } }),
+      JSON.stringify({ '*': { currency: 'USD', pass: '19.99', email: 'x' } }),
+      JSON.stringify({ sa: { currency: 'SAR', pass: '75.00' } }),
+      JSON.stringify({ SAU: { currency: 'SAR', pass: '75.00' } }),
+      JSON.stringify({ '**': { currency: 'SAR', pass: '75.00' } }),
+      JSON.stringify({ '': { currency: 'SAR', pass: '75.00' } }),
+    ];
+    for (const value of refused) {
+      expect(() => salePricesFrom(env(value)), value).toThrow(LicenceSetupError);
+      try {
+        salePricesFrom(env(value));
+      } catch (error) {
+        expect((error as Error).message).toContain(SALE_PRICES_ENV);
+        if (value.length > 3) expect((error as Error).message).not.toContain(value);
+      }
+    }
+  });
+
+  afterEach(() => resetSalePrices());
+
+  it('give the process one reading, made on first use', () => {
+    const first = salePrices(env(PRICES));
+    expect(salePrices(env(undefined))).toBe(first);
+    resetSalePrices();
+    expect(salePrices(env(undefined))).toBeNull();
+    // Off is kept too, so an unset env isn't read again on every order.
+    expect(salePrices(env(PRICES))).toBeNull();
+  });
+
+  it('keep a malformed value refused on every use, not only the first', () => {
+    expect(() => salePrices(env('not json'))).toThrow(LicenceSetupError);
+    expect(() => salePrices(env('not json'))).toThrow(LicenceSetupError);
+  });
+});
+
+describe('the order’s request', () => {
+  it('takes a product and a language, nothing else', () => {
+    expect(orderRequestSchema.safeParse({ product: 'pass', lang: 'en' })).toStrictEqual({ success: true, data: { product: 'pass', lang: 'en' } });
+    expect(orderRequestSchema.safeParse({ product: 'lifetime', lang: 'ar' })).toStrictEqual({ success: true, data: { product: 'lifetime', lang: 'ar' } });
+  });
+
+  it('refuses another product or language, a missing one, an extra field, or no object', () => {
+    for (const body of [
+      { product: 'lock', lang: 'en' },
+      { product: 'LIFETIME', lang: 'en' },
+      { product: 'pass', lang: 'fr' },
+      { product: 'pass', lang: 'EN' },
+      { product: 'pass' },
+      { lang: 'en' },
+      { product: 'pass', lang: 'en', email: 'buyer@example.com' },
+      { product: 'pass', lang: 'en', name: 'A buyer' },
+      { product: ['pass'], lang: 'en' },
+      { product: 'pass', lang: null },
+      null,
+      [],
+      'pass',
+      42,
+    ])
+      expect(orderRequestSchema.safeParse(body), JSON.stringify(body)).toStrictEqual({ success: false });
+  });
+});
+
+describe('the order’s id', () => {
+  it('is o and 16 random bytes in lowercase hex: an order’s uid', () => {
+    const id = newOrderId(() => Uint8Array.from({ length: 16 }, (_, i) => i * 17));
+    expect(id).toBe('o00112233445566778899aabbccddeeff');
+    expect(pingbackOrderId(id)).toBe(id);
+    expect(newOrderId(() => new Uint8Array(16).fill(255))).toBe(`o${'f'.repeat(32)}`);
+  });
+
+  it('asks for 16 bytes', () => {
+    const asked: number[] = [];
+    newOrderId((n) => {
+      asked.push(n);
+      return new Uint8Array(n);
+    });
+    expect(asked).toStrictEqual([16]);
+  });
+});
+
+describe('the sale’s constants', () => {
+  it('name each product in both languages, from the TV’s own words', () => {
+    expect(SALE_PRODUCT_NAMES.en).toStrictEqual({ pass: 'Lablo: 1-year pass', lifetime: 'Lablo: Lifetime licence' });
+    // «لابلو: ترخيص لمدة سنة» and «لابلو: ترخيص مدى الحياة», built from their code points.
+    const word = (...codes: number[]): string => String.fromCharCode(...codes);
+    const lablo = word(0x644, 0x627, 0x628, 0x644, 0x648);
+    const licence = word(0x62a, 0x631, 0x62e, 0x64a, 0x635);
+    expect(SALE_PRODUCT_NAMES.ar).toStrictEqual({
+      pass: `${lablo}: ${licence} ${word(0x644, 0x645, 0x62f, 0x629)} ${word(0x633, 0x646, 0x629)}`,
+      lifetime: `${lablo}: ${licence} ${word(0x645, 0x62f, 0x649)} ${word(0x627, 0x644, 0x62d, 0x64a, 0x627, 0x629)}`,
+    });
+  });
+
+  it('send the buyer back to the buy page, keep an unpaid order 30 days, and limit each address', () => {
+    expect(SALE_PAGE_PATH).toBe('/buy');
+    expect(ORDER_UNPAID_KEPT_MS).toBe(30 * 86_400_000);
+    expect(SALE_LIMITS).toStrictEqual({
+      order: { scope: 'sale-order', rule: { limit: 30, windowMs: 3_600_000 } },
+      state: { scope: 'sale-state', rule: { limit: 120, windowMs: 600_000 } },
+    });
+  });
+});

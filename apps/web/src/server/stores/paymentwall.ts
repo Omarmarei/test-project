@@ -21,6 +21,10 @@
  *   carry `REVENUE_PAYMENT` ("End-user payment in USD", a custom pingback parameter set in the
  *   project's settings) at or above its product's floor, `PAYMENTWALL_FLOOR_USD`.
  *
+ * - **The website's orders** (step 78w2): an order's `uid` is `o` and 32 lowercase hex characters
+ *   (`pingbackOrderId`), told apart from a household's by its shape. Its widget URL is built and
+ *   signed here (`paymentwallWidgetUrl`): the browser opens it, and the server never calls out.
+ *
  * Env (step 34): `PAYMENTWALL_PROJECT_KEY` (the SDK's `key`, step 75a2) and
  * `PAYMENTWALL_SECRET_KEY`, both or none. They are read on the first pingback, so an unset or
  * malformed value answers 503 for the pingback only (the message names the variables) and the
@@ -70,11 +74,20 @@ export function pingbackQuery(url: string): PingbackQuery {
   return { ok: true, params };
 }
 
+/** Version 3: SHA-256 in lowercase hex over `names`' `name=value`, sorted, joined with nothing between, the secret appended. */
+function signatureV3(params: ReadonlyMap<string, string>, names: readonly string[], secretKey: string): string {
+  const base = [...names].sort().map((name) => `${name}=${params.get(name)!}`).join('');
+  return createHash('sha256').update(base + secretKey, 'utf8').digest('hex');
+}
+
 /** The version 3 signature of `params` under `secretKey` (every parameter but `sig`). */
 export function pingbackSignature(params: ReadonlyMap<string, string>, secretKey: string): string {
-  const names = [...params.keys()].filter((name) => name !== 'sig').sort();
-  const base = names.map((name) => `${name}=${params.get(name)!}`).join('');
-  return createHash('sha256').update(base + secretKey, 'utf8').digest('hex');
+  return signatureV3(params, [...params.keys()].filter((name) => name !== 'sig'), secretKey);
+}
+
+/** A widget call's version 3 signature under `secretKey`: over every parameter it sends (step 78w2). */
+export function widgetSignature(params: ReadonlyMap<string, string>, secretKey: string): string {
+  return signatureV3(params, [...params.keys()], secretKey);
 }
 
 /** True when the pingback's `sig` is its version 3 signature under `secretKey`, compared in constant time. */
@@ -106,6 +119,72 @@ const HEX_UID = /^[0-9a-f]{64}$/;
 /** The household id a pingback's `uid` names: 64 hex characters as base64url (step 75a1); anything else as it is. */
 export function pingbackHouseholdId(uid: string): string {
   return HEX_UID.test(uid) ? Buffer.from(uid, 'hex').toString('base64url') : uid;
+}
+
+/** A website order's id as its `uid` (step 78w2): `o` and 16 random bytes in lowercase hex. */
+const ORDER_UID = /^o[0-9a-f]{32}$/;
+
+/** The order a pingback's `uid` names (step 78w2), or null when it isn't an order's. */
+export function pingbackOrderId(uid: string): string | null {
+  return ORDER_UID.test(uid) ? uid : null;
+}
+
+/** Paymentwall's widget call (docs/research/04 Part 2 §4): the browser opens it; the server never calls it. */
+export const PAYMENTWALL_WIDGET_URL = 'https://api.paymentwall.com/api/subscription';
+
+/**
+ * The widget the website's order opens: `pw`, Paymentwall's widget for a one-time product of the
+ * call's own price (mobile-ready). Paymentwall confirms it, and that one project serves both the
+ * LG and the website (RELAY 78w1's questions).
+ */
+export const PAYMENTWALL_WEB_WIDGET = 'pw';
+
+/** What a website order's widget call names (step 78w2). */
+export interface WidgetOrder {
+  /** The order's id (`o` and 32 hex characters). */
+  readonly uid: string;
+  /** `LABLO_PASS_1Y` or `LABLO_LIFETIME`: the pingback's `goodsid`. */
+  readonly productId: string;
+  /** The product's name, in the page's language. */
+  readonly name: string;
+  /** The price, with two decimals, in `currency` (ISO 4217). */
+  readonly amount: string;
+  readonly currency: string;
+  /** The widget's language: `en` or `ar`. */
+  readonly lang: string;
+  /** When the order was made (ms): the call holds 60 minutes from it. */
+  readonly at: number;
+  /** Where the widget sends the buyer after paying: our buy page. */
+  readonly successUrl: string;
+}
+
+/**
+ * The widget URL for a website order, signed with `setup`'s secret (version 3). **No email, and
+ * nothing else about the buyer** (decision 7): Paymentwall's docs mark `email` required, and
+ * whether its form then asks the buyer itself is RELAY 78w1's question. `history[registration_date]`
+ * (also marked required) is the order's own time: the order is the only "user" there is. `ts`
+ * makes Paymentwall refuse the URL after 60 minutes.
+ */
+export function paymentwallWidgetUrl(setup: PaymentwallSetup, order: WidgetOrder): string {
+  const seconds = String(Math.floor(order.at / 1000));
+  const params = new Map<string, string>([
+    ['key', setup.projectKey],
+    ['uid', order.uid],
+    ['widget', PAYMENTWALL_WEB_WIDGET],
+    ['ps', 'all'],
+    ['ag_external_id', order.productId],
+    ['ag_name', order.name],
+    ['ag_type', 'fixed'],
+    ['amount', order.amount],
+    ['currencyCode', order.currency],
+    ['lang', order.lang],
+    ['history[registration_date]', seconds],
+    ['ts', seconds],
+    ['success_url', order.successUrl],
+    ['sign_version', '3'],
+  ]);
+  params.set('sign', widgetSignature(params, setup.secretKey));
+  return `${PAYMENTWALL_WIDGET_URL}?${new URLSearchParams([...params]).toString()}`;
 }
 
 /** `216.127.71.0/24`, written as Vercel writes an address (an IPv4-mapped IPv6 form taken too). */
