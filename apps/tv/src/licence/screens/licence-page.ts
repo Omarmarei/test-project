@@ -50,6 +50,8 @@ export type LicenceCheck = 'idle' | 'checking' | 'checked' | 'failed';
 export interface LicenceSource {
   readonly view: ReadonlySignal<LicenceView | null>;
   checkNow(ask?: LicenceAsk): Promise<LicenceResult | null>;
+  /** The Buy screen offers the website's QR (step 78w4b1: main's `LicenceSchedule.web`; the Buy screen reads it from step 78w4b2). None: off. */
+  readonly web?: ReadonlySignal<boolean>;
 }
 
 export interface LicencePageOptions {

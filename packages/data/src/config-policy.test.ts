@@ -199,12 +199,12 @@ describe('configPolicy', () => {
 
     it("gives the first matching rule's lock-on day, the trial's and grace's days and the token keys", () => {
       const policy = configPolicy(licence([{ id: 'gcc', match: { countries: ['SA', 'AE'] }, lock: true, from: 5_000 }]), TV).licence;
-      expect(policy).toStrictEqual({ lockFrom: 5_000, trialDays: 42, graceDays: 7, tokenKeys: [KEY, NEXT] });
+      expect(policy).toStrictEqual({ lockFrom: 5_000, trialDays: 42, graceDays: 7, tokenKeys: [KEY, NEXT], web: false });
     });
 
     it('has no lock-on day when no rule matches, or the first that does keeps the lock off', () => {
       const gcc = { id: 'gcc', match: { countries: ['SA'] }, lock: true as const, from: 5_000 };
-      expect(configPolicy(licence([gcc]), TV).licence).toStrictEqual({ lockFrom: null, trialDays: 42, graceDays: 7, tokenKeys: [KEY, NEXT] });
+      expect(configPolicy(licence([gcc]), TV).licence).toStrictEqual({ lockFrom: null, trialDays: 42, graceDays: 7, tokenKeys: [KEY, NEXT], web: false });
       expect(configPolicy(licence([]), TV).licence!.lockFrom).toBeNull();
       // The first match decides: an open rule before a locking one keeps the lock off.
       const open = { id: 'open', match: { platform: 'webos' as const }, lock: false as const };
@@ -222,6 +222,41 @@ describe('configPolicy', () => {
       const policy = configPolicy(source, TV).licence!;
       policy.tokenKeys.push('x');
       expect(source.licence!.tokenKeys).toEqual([KEY, NEXT]);
+    });
+
+    describe("the website's QR (licence.web, step 78w4b1)", () => {
+      type WebRules = NonNullable<NonNullable<ConfigDoc['licence']>['web']>;
+      const withWeb = (web: WebRules | undefined) => doc({ licence: { rules: [], ...(web === undefined ? {} : { web }), trialDays: 42, graceDays: 7, tokenKeys: [KEY] } });
+      const webFor = (web: WebRules | undefined, input: PolicyInput = TV) => configPolicy(withWeb(web), input).licence!.web;
+
+      it('is off without a list, with an empty one, or when no rule matches', () => {
+        expect(webFor(undefined)).toBe(false);
+        expect(webFor([])).toBe(false);
+        expect(webFor([{ id: 'tizen', match: { platform: 'tizen' }, on: true }])).toBe(false);
+      });
+
+      it("takes the first matching rule's answer", () => {
+        expect(webFor([{ id: 'all', match: {}, on: true }])).toBe(true);
+        const gcc = { id: 'gcc', match: { countries: ['AE', 'SA'] }, on: true };
+        const lg = { id: 'lg', match: { platform: 'webos' as const }, on: false };
+        expect(webFor([gcc, lg])).toBe(true);
+        expect(webFor([lg, gcc])).toBe(false);
+        // Matched on the platform, the version and the country as the lock's rules are.
+        expect(webFor([{ id: 'new', match: { versions: { min: '1.5.0' } }, on: true }])).toBe(false);
+        expect(webFor([{ id: 'new', match: { versions: { min: '1.4.2' } }, on: true }])).toBe(true);
+        expect(webFor([gcc], { ...TV, country: null })).toBe(false);
+        expect(webFor([gcc], { ...TV, country: 'US' })).toBe(false);
+      });
+
+      it("is apart from the lock's rules: a lock rule never answers it", () => {
+        const both = doc({ licence: { rules: [{ id: 'all', match: {}, lock: true, from: 1 }], web: [{ id: 'all', match: {}, on: false }], trialDays: 42, graceDays: 7, tokenKeys: [KEY] } });
+        expect(configPolicy(both, TV).licence).toMatchObject({ lockFrom: 1, web: false });
+        const lockOnly = doc({ licence: { rules: [{ id: 'all', match: {}, lock: true, from: 1 }], trialDays: 42, graceDays: 7, tokenKeys: [KEY] } });
+        expect(configPolicy(lockOnly, TV).licence).toMatchObject({ lockFrom: 1, web: false });
+        // No web rule matches this TV: a lock rule that does never stands in.
+        const noMatch = doc({ licence: { rules: [{ id: 'all', match: {}, lock: true, from: 1 }], web: [{ id: 'tizen', match: { platform: 'tizen' }, on: true }], trialDays: 42, graceDays: 7, tokenKeys: [KEY] } });
+        expect(configPolicy(noMatch, TV).licence).toMatchObject({ lockFrom: 1, web: false });
+      });
     });
   });
 });

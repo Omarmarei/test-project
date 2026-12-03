@@ -11,7 +11,7 @@ import { LICENCE_CHECK_MS, LICENCE_COUNT_MS, LICENCE_COUNTED_KEY, LICENCE_JUMP_M
 const T0 = Date.UTC(2026, 11, 1, 9, 0, 0);
 const HOUR = 3_600_000;
 const BUILD = { base: 'http://127.0.0.1:3100', platform: 'webos' as const, appVersion: '1.1.0', appId: 'com.lablo.iptv', secret: null };
-const POLICY: PolicyLicence = { lockFrom: 0, trialDays: 42, graceDays: 7, tokenKeys: ['k'] };
+const POLICY: PolicyLicence = { lockFrom: 0, trialDays: 42, graceDays: 7, tokenKeys: ['k'], web: false };
 
 function status(state: LicenceStatus['state'], fields: Partial<LicenceStatus> = {}): LicenceStatus {
   return { state, ends: null, reason: null, seats: 0, now: T0, changesAt: null, ...fields };
@@ -303,6 +303,30 @@ describe('createLicenceSchedule', () => {
       await settle();
       expect(t.engine.runs.length, JSON.stringify(changed)).toBe(before + 2);
     }
+  });
+
+  it("answers the website's QR switch from the policy (step 78w4b1): off before the config and without a policy; a change runs nothing", async () => {
+    const t = setup({ policy: undefined });
+    expect(t.schedule.web.value).toBe(false);
+    t.policy.value = { ...POLICY, web: true };
+    expect(t.schedule.web.value).toBe(true);
+    t.schedule.start();
+    t.paint();
+    await settle();
+    expect(t.engine.runs).toHaveLength(1);
+    t.engine.last.resolve(result(status('trial')));
+    await settle();
+    // The licence worker doesn't read it: switching it needs no run.
+    t.policy.value = { ...POLICY, web: false };
+    await settle();
+    expect(t.schedule.web.value).toBe(false);
+    expect(t.engine.runs).toHaveLength(1);
+    t.policy.value = { ...POLICY, web: true };
+    await settle();
+    expect(t.schedule.web.value).toBe(true);
+    expect(t.engine.runs).toHaveLength(1);
+    t.policy.value = null;
+    expect(t.schedule.web.value).toBe(false);
   });
 
   it('waits while hidden: a run due then happens when the app is visible; hiding keeps the count', async () => {

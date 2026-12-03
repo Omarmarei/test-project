@@ -104,13 +104,18 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - `from` is the day the lock came on for those TVs. A TV first seen before it gets the whole trial from that day (the late switch-on).
 - `trialDays` (1–365; 42 at launch), `graceDays` (0–90; the days a TV keeps its last token offline after it expires).
 - `tokenKeys` (1–4): the public keys that may sign a token.
-- **sign-config refuses:**
+- `web[]` (optional; step 78w4b1): `{id, match, on}`, whether the Buy screen offers the website's QR (step 78w4b2) on the TVs a rule matches. **The first rule that matches decides; none, or no list, means off.** Only the TV reads it (the server sells wherever `LABLO_WEB_PRICES` is set). It exists because a store may refuse "a licence bought elsewhere" (the store tickets' Q3): the QR can be switched on per platform, version and country, apart from the lock.
+- **sign-config refuses** (in `rules`, and in `web` the same way):
   - a rule id used twice;
   - a rule after one that matches every TV (it could never apply);
   - a token key listed twice;
   - a token key that also signs the config (keys.json);
   - the dev licence key in a config signed with a production key.
 - **The matching lives in `@lablo/protocol/rules`** (`matchesRule`, `licenceRuleFor`, `trialEndsAt`, and the version comparison moved from data). The server and the TV's licence worker compute the same answer.
+- **Built in step 78w4b1** (`config.ts`'s `licenceWebRule`; sign-config's `ruleListProblems` and `verify`'s line "The website's QR: …"; `config-policy.ts`'s `PolicyLicence.web`; `licence-schedule.ts`'s `web` signal; `licence-page.ts`'s optional `LicenceSource.web`; architecture.md "Built in step 78w4b1"). Calls made there (reversible until step 34):
+  - **The TV's answer is main's alone:** `PolicyLicence.web` rides with the policy to the licence worker, which ignores it, and `policyKey` leaves it out, so switching the QR runs no check.
+  - **Ids are per list:** a `web` rule may reuse a lock rule's id (the lists are matched apart).
+  - **Nothing shows yet:** the Buy screen reads `LicenceSource.web` from step 78w4b2, which also puts a match-all `on: true` rule in the dev config.
 
 ### D. State: a per-TV token, signed online
 - **`{doc, sig}`:** the token's exact text and its Ed25519 signature, the same pattern as the config. The server's online key (`LABLO_LICENCE_KEY`, an env value) signs it. The TV verifies the signature against the config's `tokenKeys` before it parses the text.

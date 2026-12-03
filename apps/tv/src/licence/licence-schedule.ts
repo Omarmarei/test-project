@@ -209,6 +209,8 @@ export interface LicenceSchedule {
   readonly last: ReadonlySignal<LicenceResult | null>;
   /** Why the TV is locked (`null`: it isn't): the view's, or before the first answer the last start's hint (step 72c). */
   readonly locked: ReadonlySignal<LicenceLockReason | null>;
+  /** The Buy screen offers the website's QR (step 78w4b1): the config's `licence.web` for this TV; false before the config is read or without a policy. */
+  readonly web: ReadonlySignal<boolean>;
   /** The first run after the next paint, then the schedule. Only the first call counts. */
   start(): void;
   /**
@@ -229,7 +231,7 @@ const defaultTimers: SchedulerTimers = {
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-/** A policy as a text that differs when any field does (`null`: none; `undefined`: not known). */
+/** A policy as a text that differs when any field the worker reads does (`null`: none; `undefined`: not known); `web` is main's alone. */
 function policyKey(policy: PolicyLicence | null | undefined): string {
   if (policy === undefined) return '?';
   if (policy === null) return '-';
@@ -262,6 +264,10 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
   const last = signal<LicenceResult | null>(null);
   const view = signal<LicenceView | null>(null);
   const locked = computed(() => lockReasonOf(view.value, hint));
+  const web = computed(() => {
+    const policy = options.policy.value;
+    return policy !== null && policy !== undefined && policy.web === true;
+  });
   let timer: unknown = null;
   let countTimer: unknown = null;
   /** When the next run is due on the TV's clock (none before the first run). */
@@ -384,6 +390,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
     view,
     last,
     locked,
+    web,
     start() {
       if (started || disposed) return;
       started = true;

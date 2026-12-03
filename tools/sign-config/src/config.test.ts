@@ -369,6 +369,34 @@ describe('the licence policy (step 70a, ADR-016)', () => {
     expect(checked({ tokenKeys: [TOKEN_A, TOKEN_B, TOKEN_A] })).toStrictEqual(['licence.tokenKeys[2]: listed twice']);
   });
 
+  describe("the website's QR (licence.web, step 78w4b1)", () => {
+    const shown = (id: string, match: object) => ({ id, match, on: true });
+    const hidden = (id: string, match: object) => ({ id, match, on: false });
+
+    it('passes good rules, none, and an id the lock rules use too', () => {
+      expect(checked({ web: [shown('gcc', { countries: ['AE', 'SA'] }), hidden('rest', {})] })).toStrictEqual([]);
+      expect(checked({ web: [] })).toStrictEqual([]);
+      expect(checked({ web: [shown('lg-gcc', { platform: 'webos' })] })).toStrictEqual([]);
+    });
+
+    it('refuses a rule id used twice among them', () => {
+      expect(checked({ web: [shown('lg', { platform: 'webos' }), hidden('lg', { platform: 'tizen' })] })).toStrictEqual(['licence.web[1].id: lg is used twice']);
+    });
+
+    it('refuses a rule after one that matches every TV', () => {
+      expect(checked({ web: [hidden('everyone', { versions: {} }), shown('lg', { platform: 'webos' }), shown('us', { countries: ['US'] })] })).toStrictEqual([
+        'licence.web[1]: never applies: licence.web[0] (everyone) before it matches every TV',
+        'licence.web[2]: never applies: licence.web[0] (everyone) before it matches every TV',
+      ]);
+      expect(checked({ web: [shown('new', { versions: { min: '1.1.0' } }), hidden('rest', {})] })).toStrictEqual([]);
+    });
+
+    it('refuses a field the schema would strip, and a lock rule in their place', () => {
+      expect(checked({ web: [{ ...shown('gcc', {}), from: NOW }] })).toStrictEqual(['licence.web[0].from: not a field of the config (a typo?)']);
+      expect(checked({ web: [off('rest', {})] })).toStrictEqual([expect.stringMatching(/^licence\.web\.0\.on: /)]);
+    });
+  });
+
   it("refuses the schema's issues by path, and a field it would strip", () => {
     expect(checked({ trialDays: 0 })).toStrictEqual([expect.stringMatching(/^licence\.trialDays: /)]);
     expect(checked({ rules: [{ ...off('rest', {}), from: NOW }] })).toStrictEqual(['licence.rules[0].from: not a field of the config (a typo?)']);

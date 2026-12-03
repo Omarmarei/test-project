@@ -8,7 +8,7 @@ import { advanceClock, licenceStatus, readLicenceClock, trustedNow } from './lic
 
 const DAY = 86_400_000;
 const HASH = 'H'.repeat(42) + 'A';
-const ON: PolicyLicence = { lockFrom: 0, trialDays: 42, graceDays: 7, tokenKeys: ['k'] };
+const ON: PolicyLicence = { lockFrom: 0, trialDays: 42, graceDays: 7, tokenKeys: ['k'], web: false };
 const OFF: PolicyLicence = { ...ON, lockFrom: null };
 /** The TV's first start: day 10. */
 const FIRST = 10 * DAY;

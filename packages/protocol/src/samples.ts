@@ -136,6 +136,13 @@ const licenceRules = (count: number): Array<Record<string, unknown>> => {
   for (let i = 0; i < count; i++) rules.push({ id: `v${i}`, match: { versions: { min: `1.${i}.0`, max: `1.${i}.9` } }, lock: false });
   return rules;
 };
+/** `count` rules of the website's QR (step 78w4b1), each for one version. */
+const webRules = (count: number): Array<Record<string, unknown>> => {
+  const rules: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < count; i++) rules.push({ id: `v${i}`, match: { versions: { min: `1.${i}.0`, max: `1.${i}.9` } }, on: true });
+  return rules;
+};
+const withWebRule = (rule: Record<string, unknown>): Record<string, unknown> => withLicence({ web: [rule] });
 
 /** A TV's proof and a household's (step 70a): 32-byte values, base64url. */
 const tv = { tvId: KEY, secret: KEY_2 };
@@ -230,6 +237,29 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'config.licence-five-token-keys', schema: 'configDoc', input: withLicence({ tokenKeys: [KEY, KEY_2, KEY, KEY_2, KEY] }), issues: ['too_big@licence.tokenKeys'] },
   { name: 'config.licence-token-key-short', schema: 'configDoc', input: withLicence({ tokenKeys: [ID] }), issues: ['invalid_format@licence.tokenKeys.0'] },
   { name: 'config.licence-no-rules-field', schema: 'configDoc', input: config({ licence: { trialDays: 42, graceDays: 14, tokenKeys: [KEY] } }), issues: ['invalid_type@licence.rules'] },
+  // The website's QR on the TV (step 78w4b1): optional, the first rule that matches decides.
+  {
+    name: 'config.licence-web',
+    schema: 'configDoc',
+    input: withLicence({ web: [{ id: 'gcc', match: { platform: 'webos', countries: ['AE', 'SA'] }, on: true }, { id: 'rest', match: {}, on: false }] }),
+    issues: [],
+  },
+  { name: 'config.licence-web-empty', schema: 'configDoc', input: withLicence({ web: [] }), issues: [] },
+  { name: 'config.licence-web-100-rules', schema: 'configDoc', input: withLicence({ web: webRules(100) }), issues: [] },
+  { name: 'config.licence-web-101-rules', schema: 'configDoc', input: withLicence({ web: webRules(101) }), issues: ['too_big@licence.web'] },
+  { name: 'config.licence-web-not-a-list', schema: 'configDoc', input: withLicence({ web: { on: true } }), issues: ['invalid_type@licence.web'] },
+  { name: 'config.licence-web-on-not-boolean', schema: 'configDoc', input: withWebRule({ id: 'on', match: {}, on: 'yes' }), issues: ['invalid_type@licence.web.0.on'] },
+  { name: 'config.licence-web-no-on', schema: 'configDoc', input: withWebRule({ id: 'on', match: {} }), issues: ['invalid_type@licence.web.0.on'] },
+  { name: 'config.licence-web-no-match', schema: 'configDoc', input: withWebRule({ id: 'on', on: true }), issues: ['invalid_type@licence.web.0.match'] },
+  { name: 'config.licence-web-id-upper', schema: 'configDoc', input: withWebRule({ id: 'GCC', match: {}, on: true }), issues: ['invalid_format@licence.web.0.id'] },
+  { name: 'config.licence-web-country-lower', schema: 'configDoc', input: withWebRule({ id: 'gcc', match: { countries: ['sa'] }, on: true }), issues: ['invalid_format@licence.web.0.match.countries.0'] },
+  {
+    name: 'config.licence-web-lock-dropped',
+    schema: 'configDoc',
+    input: withWebRule({ id: 'gcc', match: {}, on: true, lock: true, from: T0 }),
+    issues: [],
+    output: withWebRule({ id: 'gcc', match: {}, on: true }),
+  },
   { name: 'configResponse.valid', schema: 'configResponse', input: { doc: '{"v":1}', sig: SIG, country: 'AE' }, issues: [] },
   { name: 'configResponse.no-country', schema: 'configResponse', input: { doc: '{"v":1}', sig: SIG, country: null }, issues: [] },
   { name: 'configResponse.country-missing', schema: 'configResponse', input: { doc: '{"v":1}', sig: SIG }, issues: ['invalid_type@country'] },

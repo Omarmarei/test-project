@@ -30,6 +30,14 @@ Both config files are committed, so git history is the audit trail. `pnpm test` 
 
 `from` is the day the lock comes on (epoch ms; the example is 2027-01-01 UTC): an LG first seen before it gets the whole trial from that day. To switch it off again, set `"lock": false` (ADR-016: an LG whose trial began reads `exempt` while no locking rule matches it, and the same trial counts on if the lock comes back).
 
+**The website's QR on the Buy screen** (RELAY step 78w4b1; ADR-016 §C): `licence.web`, a list of `{id, match, on}` beside `rules`. The first rule that matches a TV decides; none, or no list, means the Buy screen offers no QR. Switch it on for a store only once that store allows a licence bought elsewhere (the store tickets' Q3). For example, LGs in two countries on, the rest off:
+
+```json
+"web": [{ "id": "lg-gcc", "match": { "platform": "webos", "countries": ["AE", "SA"] }, "on": true }, { "id": "rest", "match": {}, "on": false }]
+```
+
+`verify` prints "The website's QR: 2 rules (1 that shows it)." (or "no rules, so no TV shows it"). `sign` refuses a `web` rule id used twice and a `web` rule after one that matches every TV, as for `rules`. The server doesn't read `web`: it sells wherever `LABLO_WEB_PRICES` is set (runbook web.md).
+
 ## Commands
 
 | Command | What it does |
