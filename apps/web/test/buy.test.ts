@@ -393,7 +393,7 @@ describe('the poll after paying', () => {
 });
 
 describe('the view after the poll', () => {
-  it('shows the code where this tab kept it, and says so where it didn’t', () => {
+  it('shows the code where this browser kept it, and says so where it didn’t', () => {
     expect(viewAfterPoll('paid', KEPT)).toStrictEqual({ kind: 'paid', kept: KEPT });
     expect(viewAfterPoll('paid', null)).toStrictEqual({ kind: 'lost' });
   });
