@@ -70,6 +70,8 @@ import {
   purchaseRequestSchema,
   RULE_DAY_MS,
   samsungListRequestSchema,
+  SEAT_REMOVALS_DAYS,
+  SEAT_REMOVALS_MAX,
   seatListRequestSchema,
   seatRemoveRequestSchema,
 } from '@lablo/protocol';
@@ -530,7 +532,7 @@ export async function listSeats(deps: LicenceDeps, request: Request): Promise<Re
  * `seat/remove`, the caller's own seat too; support's `seat-remove` doesn't count, and its
  * `removals-reset` forgets them.
  */
-export const SEAT_REMOVALS: { readonly limit: number; readonly windowMs: number } = { limit: 5, windowMs: 30 * RULE_DAY_MS };
+export const SEAT_REMOVALS: { readonly limit: number; readonly windowMs: number } = { limit: SEAT_REMOVALS_MAX, windowMs: SEAT_REMOVALS_DAYS * RULE_DAY_MS };
 
 /**
  * The removal times that still count at `now` (under `SEAT_REMOVALS.windowMs` old, oldest

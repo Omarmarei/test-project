@@ -361,6 +361,29 @@ describe('Your TVs', () => {
     expect(t.asks).toHaveLength(1);
   });
 
+  it('says when a removal past the household’s cap is allowed again (step 78x4): one button, "Close"; the next TV asks again', async () => {
+    const until = Date.UTC(2026, 11, 31, 9);
+    const t = setup(view({ seats: 3, household: true }));
+    t.page.open();
+    t.press('tvs');
+    t.lists[0]!.resolve({ ok: true, seats: [SELF, DEN] });
+    await settle();
+    t.nav.top.focus('rows', 1);
+    t.nav.handle('OK');
+    t.nav.handle('RIGHT');
+    t.nav.handle('OK');
+    t.removals[0]!.resolve({ ok: false, failure: 'conflict', until });
+    await settle();
+    expect([t.nav.top.id, t.seats.tvs.remove.value, t.seats.tvs.until.value, countOf(t.nav, 'buttons')]).toEqual([LICENCE_REMOVE_SCREEN, 'capped', until, 1]);
+    // The one button closes: nothing more is sent, and the list stays as it was.
+    t.nav.handle('OK');
+    expect([t.nav.top.id, t.seats.tvs.removing.value, t.removals.length, t.lists.length, t.asks.length]).toEqual([LICENCE_TVS_SCREEN, null, 1, 1, 0]);
+    t.nav.handle('OK');
+    expect([t.nav.top.id, t.seats.tvs.remove.value, countOf(t.nav, 'buttons')]).toEqual([LICENCE_REMOVE_SCREEN, 'asking', 2]);
+    t.nav.handle('BACK');
+    expect(t.nav.top.id).toBe(LICENCE_TVS_SCREEN);
+  });
+
   it('says it couldn’t load the TVs, with "Try again"', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const t = setup(view({ seats: 2, household: true }));
@@ -466,5 +489,19 @@ describe('the household’s screens as drawn', () => {
     const failed = TvsScreenView({ i18n: ar, state: 'ready', seats: [SELF, LOST], removing: LOST, remove: 'failed', row: () => idle, button: () => idle, dialogButton: () => idle });
     expect(propsOf(byTestId(failed, 'licence-remove')[0])['message']).toMatch(ARABIC);
     expect(propsOf(byTestId(failed, 'licence-remove')[0])['title']).toMatch(ARABIC);
+  });
+
+  it('draws a removal past the household’s cap (step 78x4): when one is allowed again, and "Close" alone, in en and ar', () => {
+    const until = Date.UTC(2026, 11, 31, 9);
+    const capped = TvsScreenView({ i18n: en, state: 'ready', seats: [SELF, DEN], removing: DEN, remove: 'capped', until, row: () => idle, button: () => idle, dialogButton: () => idle });
+    expect(propsOf(byTestId(capped, 'licence-remove')[0])['message']).toBe(
+      `Lablo allows 5 removals from a Lablo code in 30 days. You can remove a TV again on ${en.date(new Date(until), 'full')}, or send a report to support from Settings.`,
+    );
+    expect(buttonsOf(capped).slice(-1)).toEqual([['licence-remove-close', 'Close']]);
+    expect(byTestId(capped, 'licence-remove-confirm')).toHaveLength(0);
+    const arabic = TvsScreenView({ i18n: ar, state: 'ready', seats: [SELF, DEN], removing: DEN, remove: 'capped', until, row: () => idle, button: () => idle, dialogButton: () => idle });
+    const message = String(propsOf(byTestId(arabic, 'licence-remove')[0])['message']);
+    expect(message).toMatch(ARABIC);
+    expect(message).toContain(ar.date(new Date(until), 'full'));
   });
 });

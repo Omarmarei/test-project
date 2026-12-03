@@ -42,7 +42,9 @@
  * - **The seats** (step 73b1): `seats()` lists the household's TVs (`POST <base>/v1/licence/seats`)
  *   and `remove()` frees one (`POST <base>/v1/licence/seat/remove`), each label opened with the
  *   household's label key. Both name the TV by its kept key and the household by the kept code,
- *   or by a typed one (a TV with no seat freeing one on a full code); no token comes back.
+ *   or by a typed one (a TV with no seat freeing one on a full code); no token comes back. A
+ *   removal past the household's cap (step 78x4) is a 409 whose body says when one more is
+ *   allowed: `conflict` with `until`.
  * - **The link's sender** (step 73b2b1): `link()` sends the kept code (a restore's `{code}` too:
  *   the code's text is what goes) to a new TV's link session, by the code that TV shows: its key
  *   from `GET <base>/v1/link/<pairCode>` (a link's session only), the code sealed to it
@@ -69,7 +71,7 @@
 import { deriveBackupMaster, deriveHouseholdKey, fromBase64Url, householdKeys, licenceKeys, newHouseholdCode, openSeatLabel, randomBytes, sealHouseholdLink, sealSeatLabel, toBase64Url, utf8, verifyLicenceToken } from '@lablo/crypto';
 import type { LicenceKeys } from '@lablo/crypto';
 import type { LicencePlatform, LicenceProduct, LicenceTokenDoc, PurchaseStore, SamsungZone } from '@lablo/protocol/licence';
-import { LICENCE_PLATFORMS, LICENCE_PRODUCTS, PURCHASE_STORES, SAMSUNG_LIST_PAGES_MAX, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, samsungListResponseSchema, seatListResponseSchema, storeRef, voucherCode } from '@lablo/protocol/licence';
+import { LICENCE_PLATFORMS, LICENCE_PRODUCTS, PURCHASE_STORES, SAMSUNG_LIST_PAGES_MAX, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, samsungListResponseSchema, seatListResponseSchema, seatRemoveRefusalSchema, storeRef, voucherCode } from '@lablo/protocol/licence';
 import type { PairStatus } from '@lablo/protocol/pairing';
 import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema } from '@lablo/protocol/pairing';
 import { versionParts } from '@lablo/protocol/rules';
@@ -186,8 +188,12 @@ export interface LicenceSeat {
   self: boolean;
 }
 
-/** The household's TVs, or why not (`refused` too when no TV key or household is kept: nothing sent). */
-export type LicenceSeatsResult = { ok: true; seats: LicenceSeat[] } | { ok: false; failure: LicenceFailure };
+/**
+ * The household's TVs, or why not (`refused` too when no TV key or household is kept: nothing
+ * sent). `conflict` (step 78x4): a removal past the household's cap, with `until`, the server's
+ * time when one more is allowed.
+ */
+export type LicenceSeatsResult = { ok: true; seats: LicenceSeat[] } | { ok: false; failure: 'conflict'; until: number } | { ok: false; failure: Exclude<LicenceFailure, 'conflict'> };
 
 /**
  * What Samsung's list needs (step 76a1): the product list's for the TV's country, or the kept
@@ -279,8 +285,11 @@ export interface LicenceServiceOptions {
   deriveHousehold?: (code: string) => Promise<Uint8Array>;
 }
 
-/** An answer's text, or why none (with the status when one came: a 404 is `unknown` where a household is named). */
-type Answer = { failure: null; text: string } | { failure: LicenceFailure; status: number };
+/**
+ * An answer's text, or why none (with the status when one came: a 404 is `unknown` where a
+ * household is named). A 409 (`conflict`) brings its body's text when it could be read.
+ */
+type Answer = { failure: null; text: string } | { failure: LicenceFailure; status: number; text?: string };
 
 const ORIGIN = /^https?:\/\/[^/?#\s]+$/i;
 
@@ -571,6 +580,11 @@ export class LicenceService {
       let body = '{"tvId":"' + keys.tvId + '","secret":"' + keys.secret + '","householdId":"' + household.householdId + '","auth":"' + household.auth + '"';
       if (seat !== null) body += ',"seat":"' + seat + '"';
       const answer = await this.post(request.base + (seat === null ? '/v1/licence/seats' : '/v1/licence/seat/remove'), body + '}');
+      if (answer.failure === 'conflict') {
+        // Only a removal past the household's cap (step 78x4), with when one more is allowed.
+        const refusal = seat === null || answer.text === undefined ? null : seatRemoveRefusalSchema.safeParse(parseJson(answer.text));
+        return refusal !== null && refusal.success ? { ok: false, failure: 'conflict', until: refusal.data.until } : { ok: false, failure: 'status' };
+      }
       if (answer.failure !== null) return { ok: false, failure: answer.status === 404 ? 'unknown' : answer.failure };
       const list = seatListResponseSchema.safeParse(parseJson(answer.text));
       if (!list.success) return { ok: false, failure: 'status' };
@@ -778,9 +792,10 @@ export class LicenceService {
     }
     opened(response);
     const status = response.status;
-    if (status !== 200) {
+    // A 409's body is read too: a removal's says when one more is allowed (step 78x4).
+    if (status !== 200 && status !== 409) {
       response.cancel();
-      return { failure: status === 429 ? 'rate' : status === 409 ? 'conflict' : status === 400 || status === 401 || status === 413 ? 'refused' : 'status', status };
+      return { failure: status === 429 ? 'rate' : status === 400 || status === 401 || status === 413 ? 'refused' : 'status', status };
     }
     const chunks: Uint8Array[] = [];
     let length = 0;
@@ -791,12 +806,12 @@ export class LicenceService {
         length += chunk.length;
         if (length > LICENCE_ANSWER_MAX_BYTES) {
           response.cancel();
-          return { failure: 'too-large', status };
+          return { failure: status === 409 ? 'conflict' : 'too-large', status };
         }
         chunks.push(chunk);
       }
     } catch {
-      return { failure: 'network', status };
+      return { failure: status === 409 ? 'conflict' : 'network', status };
     }
     const bytes = new Uint8Array(length);
     let at = 0;
@@ -804,7 +819,8 @@ export class LicenceService {
       bytes.set(chunks[i]!, at);
       at += chunks[i]!.length;
     }
-    return { failure: null, text: new TextDecoder('utf-8').decode(bytes) };
+    const text = new TextDecoder('utf-8').decode(bytes);
+    return status === 409 ? { failure: 'conflict', status, text } : { failure: null, text };
   }
 }
 

@@ -581,6 +581,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'licence.remove': 'إزالة',
   'licence.removing': 'جارٍ الإزالة…',
   'licence.removeFailed': 'تعذّر على لابلو إزالته. حاول مرة أخرى لاحقًا.',
+  'licence.removeCapped': 'يسمح لابلو بإزالة 5 أجهزة تلفاز من رمز لابلو خلال 30 يومًا. يمكنك إزالة تلفاز مجددًا في {date}، أو أرسل تقريرًا إلى الدعم من الإعدادات.',
   'licence.have': 'لديّ رمز لابلو',
   'licence.linkTitle': 'إضافة هذا التلفاز إلى رمز لابلو',
   'licence.linkPhone': 'ثم يطلب هاتفك رمز لابلو.',
