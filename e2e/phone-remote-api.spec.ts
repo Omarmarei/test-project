@@ -790,6 +790,18 @@ for (const { locale, tag } of [
           await expect(phone.getByTestId('lineup-edit-note')).toHaveCount(0);
           await remote.expectFocus(settingsRow('remote'));
           await phone.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-edit-picked.png`, fullPage: true });
+          // A tap after the picker's reads still plays: the TV kept the group's rows held (the picker's lists are read whole).
+          await act(3, 'pick');
+          await expect(picks).toHaveCount(2);
+          await phone.getByTestId('lineup-form-cancel').click();
+          await phone.getByTestId('lineup-cancel').click();
+          await rows.nth(3).click();
+          await expect(page.getByTestId('player-name')).toHaveText(LINEUP_NEWS[3][1]);
+          await expect(phone.getByTestId('lineup-note')).toHaveCount(0);
+          await tab('pad');
+          await tap('BACK');
+          await remote.expectFocus(settingsRow('remote'));
+          await tab('lineup');
         });
 
         await test.step("home's lists: the second moved up, renamed; the first deleted after the question", async () => {
