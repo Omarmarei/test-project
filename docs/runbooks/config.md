@@ -38,6 +38,8 @@ Both config files are committed, so git history is the audit trail. `pnpm test` 
 
 `verify` prints "The website's QR: 2 rules (1 that shows it)." (or "no rules, so no TV shows it"). `sign` refuses a `web` rule id used twice and a `web` rule after one that matches every TV, as for `rules`. The server doesn't read `web`: it sells wherever `LABLO_WEB_PRICES` is set (runbook web.md).
 
+**The dev rule lives in the tests, not here** (RELAY step 78w4b2b): the committed `config.json` has no `web` list, so it stays safe to sign with the production key at step 34. The e2e's own configs turn the QR on (`webEveryTv` in `tools/engines/src/licence-stand-in.ts`, signed with the dev key by the e2e config server and the API front). So the desktop app (`pnpm dev`) shows no "Buy on your phone"; to see it, run `pnpm exec playwright test e2e/licence-phone.spec.ts --headed --workers=1` (about 1 min), or the phone's side against the real API: `pnpm build:web`, then `pnpm exec playwright test -c playwright.web.config.ts --project=tv e2e/licence-phone-api.spec.ts --headed --workers=1`.
+
 ## Commands
 
 | Command | What it does |

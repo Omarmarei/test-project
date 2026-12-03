@@ -108,6 +108,16 @@ export function lockingLicence(trialDays: number, from: number, graceDays = 7): 
 }
 
 /**
+ * A config's `licence.web` (RELAY step 78w4b2b): one rule for every TV, the website's QR on the Buy
+ * screen `on` or off. This is where the dev rule lives: in the tests' own signed configs (the e2e
+ * config server's, the API front's), never in the committed config/config.json, which step 34
+ * signs with the production key (runbook config.md).
+ */
+export function webEveryTv(on: boolean): Record<string, unknown>[] {
+  return [{ id: 'e2e-web', match: {}, on }];
+}
+
+/**
  * A token's own fields: its seats, its hold, and the server's time it is signed at (`at`, default
  * the stand-in's clock): a token signed days ago, or a server whose clock agrees with a TV's clock
  * a test has set on (step 72d).
