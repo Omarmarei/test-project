@@ -1,93 +1,103 @@
-# Lablo IPTV: relay leg 278 opening prompt (written by leg 277, 2026-12-03)
+# Lablo IPTV: relay leg 279 opening prompt (written by leg 278, 2026-12-03)
 
-You are leg 278 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
+You are leg 279 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
 
 **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md), Omar 2026-11-28) builds **Lablo 1.1**: a paid app (a 6-week trial per TV, then a lock), 14 new features, Samsung 2020 and up, built for Chromium 68. **v1** is git tag `v1` at `daa8d58`: never move or delete it. Omar's decisions are in RELAY.md's "Phase 2: Omar's decisions" (15 so far).
 
 **Handovers are slim (step 78hd).** Everything that waits on Omar lives in one tracked file, [docs/omar-checklist.md](docs/omar-checklist.md). **Link it; don't copy it.** Add an item when a leg leaves Omar something new, and remove one when he confirms it.
 
 ## Status
-- **Legs 1-276** did every step up to 78w3b and half of 78w4a. Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
-- **Leg 277 (this one):**
-  - **Finished 78w4a** (the website's half of the TV's QR): page mutation 8/8 (31/31 in all), the docs. **PR #311 merged as `d13fdf7`.**
-  - **Split 78w4b** into **78w4b1** (the switch, nothing shown) and **78w4b2** (the QR screen).
-  - **Built 78w4b1. PR #312 merged as `13c66fc`** (CI 10/10, the full run):
-    - the signed config's optional `licence.web` rules `{id, match, on}` (the first match decides, none = off);
-    - sign-config checks both rule lists the same way (`ruleListProblems`); `verify` prints "The website's QR: …";
-    - the TV's `PolicyLicence.web`, the licence schedule's `web` signal (left out of `policyKey`), and the optional `LicenceSource.web`.
-  - **Found:** `config/config.json` is the file step 34 signs with the production key. A match-all dev rule there would ship the QR everywhere, so 78w4b2 must choose a production-safe home for its dev rule (RELAY line 3238).
+- **Legs 1-277** did every step up to 78w4b1. Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
+- **Leg 278 (this one):**
+  - **Split 78w4b2** into **78w4b2a** (the screen, nothing shown) and **78w4b2b** (the switch on in the dev config, end to end).
+  - **Built 78w4b2a. PR #313 merged as `aab4311`** (CI 10/10: 8 green, media and relay skipped):
+    - Buy's action `phone` ("Buy on your phone"), first, before "I have a voucher". It shows with the offers (`ready`) where `licence.web` holds at the opening and the host has the API's base. OK runs the create run, then reads the household's id.
+    - `phone.ts`'s QR screen `licence-phone` over Buy. It shows the QR of `<API base>/buy?h=<id>&lang=<en|ar>` and the typed address `<host>/buy`. It checks at once and every 10 s, 60 checks per showing, then shows "Check again". Close goes back to Buy and the checks go on. When the licence arrives, the screen closes and the page thanks, as for a purchase.
+    - licence.js has its own copy of core's QR encoder: core's `./qr` subpath plus the build's `lazyCopies` plugin (`LAZY_COPIES` in `tools/build/src/bundle.ts`). `APP_LAZY` gives `packages/core/src/qr.licence.ts` to licence.js.
+  - **Nothing shows yet:** no config turns `web` on.
 
 ## Read first (keep it narrow: memory relay-leg-context-budget)
-1. **RELAY.md, by line range only** (it's over 1 MB):
-   - lines 3201-3211: 78w4's design ("Refined in leg 276");
-   - lines 3223-3240: 78w4b's whole-step lines, 78w4b1 (done), and 78w4b2 with leg 277's two notes.
-2. **The code 78w4b2 changes:**
-   - `apps/tv/src/licence/screens/buy.ts` (399 lines): `buyActions` (lines 60-90), the create run, `awaitLicence`, `confirm`, `paidArrived`, `createBuy`'s options (line 101);
-   - `BuyScreens.tsx` (277 lines);
-   - `LinkScreen.tsx` lines 1-70 (how it uses `QrCode`), and `apps/tv/src/pairing/PairPage.tsx` line 40 (`QrCode`);
-   - `packages/core/src/qr.ts` line 471 (`encodeQr`);
-   - `tools/build/src/lazy-files.test.ts`'s `only` lists (`qr.ts` belongs to remote.js today);
-   - `licence-page.ts` line 258 (`createBuy` gets `licence`, which is main's `LicenceSchedule`; `options.licence.web?.value` is the switch).
-3. **Memory:** iptv-tv-bundle-polyfills, iptv-store-build-test-copy, iptv-i18n-on-demand (licence.js's English lives in `en-licence.ts`), iptv-text-fit-check, iptv-ui-test-gotchas, iptv-pairing-test-gotchas, mutation-script-windows, iptv-data-layer-test-gotchas (leg 277's entry).
+1. **RELAY.md, by line range only** (it's over 1 MB): grep `78w4b2b` for its line (about 3247-3248). Also read the lines just above it: 78w4b's design (about 3223-3240, with leg 277's note on the dev rule) and 78w4b2a's done line (about 3242-3246, with the test ids).
+2. **The dev rule's home:**
+   - `config/config.json` and how the dev config is signed (runbook `docs/runbook/config.md`, "The website's QR on the Buy screen");
+   - `e2e/config-server.ts`: how the e2e serves a config;
+   - `readApiBase` in `apps/tv/src/data/params.ts` (`?api=`).
+3. **e2e to copy from:**
+   - `e2e/licence-buy.spec.ts`: the Buy screen's e2e, its voucher test near line 211;
+   - the Paymentwall wait tests in the same spec;
+   - `apps/web/e2e/buy.spec.ts` (78w4a's `?h=` tests: the widget caught by `page.route`, a signed type 0 giving the household's licence).
+4. **Memory:** iptv-ui-test-gotchas, iptv-web-backend-gotchas, iptv-text-fit-check, iptv-store-build-test-copy (leg 278's entry), iptv-i18n-on-demand, mutation-script-windows (leg 278's entry).
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean apart from gitignored files.
-   - `log --oneline -3` shows this handover's commit, then `82c52b9` (the RELAY ticks), then `13c66fc` (= origin/main).
+   - `log --oneline -4` shows this handover's commit, then `3a92d06` (the RELAY tick), then `aab4311` (= origin/main, PR #313's merge).
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
    - Docker's `lablo-web-postgres-1` is up.
-2. **78w4b2, the QR screen** (RELAY lines 3237-3240 and the design at 3201-3211, 3224-3227):
-   1. **First decide the dev rule's home** (RELAY line 3238). Prefer one that keeps `config/config.json` production-safe: a test config the e2e signs, or a dev query. If it goes in `config.json`, add its removal to step 34's list beside the dev token key.
-   2. **Tests first:**
-      - units in `buy.test.ts`: the action only where `web` holds; the create run; checks every 10 s for 10 minutes; arrival through `paidArrived`; Close keeping the wait;
-      - VNode tests of the screen: the QR's link, never mirrored, the words in en and ar;
-      - e2e: off shows today's Buy screen, on shows the QR; the QR's link opened as a phone in `e2e:web`.
-   3. **Then:** the screen in licence.js, text-fit en/ar × Larger text, the lazy budget (licence.js is 50.6 KB of 200), mutation with the hand list written first, then ADR-016 §C and §E and architecture.md.
-   4. **Split it if it won't fit one leg** (the RELAY line says so): for example, the screen and its units first, then the e2e and mutation.
+2. **78w4b2b, the switch on, end to end:**
+   1. **Decide the dev rule's home first** (leg 277's note under 78w4b2). Prefer a home that keeps `config/config.json` production-safe:
+      - a test config that the e2e config server signs;
+      - or a dev-only query on the desktop app.
+      If the rule goes in `config.json` instead, add its removal to step 34's list, beside the dev token key.
+   2. **e2e, tests first:**
+      - the switch off shows today's Buy screen;
+      - the switch on shows `licence-buy-phone`, then the QR screen (`licence-phone`'s `data-link`), in en and ar;
+      - the QR's link opened as a phone in `e2e:web`: the `?h=` page, a signed type 0 for the household, the TV unlocking by itself (`licence-phone` gone, the thanks).
+   3. **Then:**
+      - text-fit en/ar × Larger text for the QR screen and Buy's three buttons;
+      - mutation of anything new (hand list first);
+      - ADR-016 §C and §E, architecture.md, runbook config.md;
+      - if the screen changed on-screen layout, run `verify:engines --self-test` (memory iptv-text-fit-check).
 3. **PR routine** (memory iptv-repo-public-lablo):
-   - Run the secrets scan on `git diff 13c66fc..HEAD`. In a grep bracket, put `-` last.
+   - Run the secrets scan on `git diff aab4311..HEAD`.
    - Flip the repo public with **the exact command alone in its own Bash call**: `gh repo edit Omarmarei/Lablo --visibility public --accept-visibility-change-consequences`.
    - Wait about 25 s, push, then `gh pr create --body-file`.
-   - About 20 s later, confirm all 10 checks. A TV-side PR runs everything (about 25 minutes); a web-only one finishes sooner.
+   - About 20 s later, confirm all 10 checks.
    - Poll in bounded loops of up to 9 minutes; merge on green with `gh pr merge N --merge`.
    - Flip private at once (the exact command alone), wait about 20 s, then `git fetch` and `merge --ff-only origin/main`.
 4. **Afterwards:**
    - 78w5 (e2e of both paths, mutation, ADR-016 amended);
    - 78x1 (its "no ID at all" part is `[needs Omar]`), 78x2, 78x3, 78x4;
    - 78y1-78y3. **78y3 must merge before step 34's relay deploy.**
-   - **The Samsung smoke check is due at leg 280.**
+   - **The Samsung smoke check is due at leg 280** (memory iptv-samsung-tv), only when the TV answers by itself.
 
 ## Git state to expect
-- **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`, pushed: this handover's commit on `82c52b9` on `13c66fc` (= origin/main: PR #312's merge, on `d13fdf7`, PR #311's). **No PR is open**, and the repo is PRIVATE.
+- **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`, pushed: this handover's commit on `3a92d06` on `aab4311` (= origin/main). **No PR is open**, and the repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: the relay never touched it. Its `.wrangler/` is untracked and not ours.
 - **Local dev database** `lablo` is at `20261203120000_web_orders` (test-only). **Nothing is in production.**
 - **Gitignored but present:**
   - `node_modules`, `apps/web/.env`, `apps/web/src/generated/prisma`, `.cache/*`;
-  - `dist/`, built from `aed3547`'s sources (current);
-  - `apps/web/.next`, built clean after the page mutants (current: nothing in apps/web changed since).
-- **In `artifacts/`:** `mutate78w4a.py` and `mutate78w4b1.py` with their `-out/` folders, and the logs `*78w4a*.log`, `lint78w4b1.log`, `unit78w4b1.log`, `tc78w4b1.log`, `buildtv78w4b1.log`.
+  - `dist/`, built from `d6cd05c`'s sources (current: only tests and docs changed since);
+  - `apps/web/.next` (nothing in apps/web changed since it was built).
+- **In `artifacts/`:** `mutate78w4b2a.py` with its `-out/` folder, and the logs `buildtv78w4b2a.log`, `lint78w4b2a.log`, `tc78w4b2a.log`, `unit78w4b2a.log`.
 - **Nothing is running.**
 
 ## Verified vs not
-- **Verified in leg 277:**
-  - 78w4a: page mutation 8/8, each kill read at its intended `buy.spec.ts` check; CI 10/10; merged.
-  - 78w4b1: lint, typecheck (root and every package), `pnpm test` 14,048, `build:tv` (main.js Tizen 492.5 KB of 500, +0.1 KB against a base build, no new polyfill), mutation 18/18 with each kill read, the rights-names test, CI 10/10 (the full run: engines chrome68, media, relay, e2e); merged.
-- **Not verified:** nothing pending from these two steps. 78w4b1 changes nothing visible, so no text-fit and no TV check.
+- **Verified in leg 278:**
+  - lint and typecheck (root and every package);
+  - `pnpm test` 14,087;
+  - `build:tv`: licence.js 60.1 KB of 200 (+9.5 KB); main.js unchanged (Tizen 492.5 of 500, webOS 480.5); the lazy gate passed, so no shared chunk;
+  - mutation 50/50, each kill read at its intended check;
+  - the rights-names test;
+  - CI green; merged.
+- **Not verified:**
+  - the QR screen has never been drawn in a browser: no e2e and no text-fit yet (78w4b2b);
+  - `BuyScreenOn`'s `web` prop and `PhoneScreenOn` (hooks) are covered only by 78w4b2b's e2e.
 - **Migrations and deploys:** none in production. Definition of Done items 3-4 are N/A until step 34.
 
 ## Gotchas and lessons
-**This leg (277), saved in memory (iptv-data-layer-test-gotchas):**
-- **A new required `PolicyLicence` field** breaks five test literals, and only typecheck finds them (root `tsc` first, then `pnpm -r`): `licence-schedule.test.ts`, `test/licence-worker-bundle.test.ts`, `licence-service.test.ts`, `licence-state.test.ts` and config-policy's own.
-- **The licence worker's `isPolicy` check is loose,** so a field only main reads can ride along. Keep it out of `policyKey`.
-- **`config/config.json` is production-signed at step 34:** don't leave a dev-only rule there unnoticed.
-- **main.js (Tizen) has 7.5 KB of headroom** (492.5 of 500). Keep the QR screen and its `encodeQr` copy in licence.js. To measure a change, copy its main-side files aside, `git checkout HEAD -- <them>`, `build:tv`, then copy them back (never a stash).
-- **The shared protocol samples fail as one test** ("all pass in Node"). Read which sample names a mutant broke in its output (`"name": "protocol:…"`).
-- **Writing the mutation hand list first found a gap again:** nothing checked that a lock rule never stands in for `web` when no `web` rule matches. The assertion was added, and `cp/web-falls-to-lock` was then killed.
+**This leg (278), saved in memory:**
+- **Two lazy files can't import one module:** Rollup makes a shared chunk, and `checkChunks` refuses it. The fix is `LAZY_COPIES` (see iptv-store-build-test-copy). The importer must import the module's own file (a package subpath), not the package's index. A folder `from` that holds both importers shares the copy again.
+- **`|` in a `-t` filter inside `cmd /c`:** cmd reads it as a pipe. Every test is skipped, and every mutant "survives" (see mutation-script-windows). Use one plain word, and read the control's test count.
+- **The licence tests run in Node with no `document`:** the app's language reaches licence.js through main's household host (`HouseholdHost.lang`), as the remote's does.
+- **A new screen in licence.js:** add its id to `licence.ts`'s `screens` and to `apps/tv/src/lazy/licence-file.test.ts`'s pinned list.
+- **Mutation hand list first found the gaps again:** a reopen while a check waits for its turn, and a later showing with the code kept. Both are now tests.
 
 **Still true from earlier legs** (full lists: `git show 01a862c:HANDOVER.md` and `git show 8a1bed6:HANDOVER.md`, "Gotchas and lessons"):
 - **Editing:** Edit and Write only, never a heredoc, `sed` or an inline script (Omar 2026-12-03). Commit messages still use `git commit -F - <<'EOF'`.
 - **A `cd` in a Bash call moves the shell's cwd** for later calls: use absolute paths, `git -C` and `pnpm --dir`.
+- **main.js (Tizen) has 7.5 KB of headroom:** keep new screens in lazy files.
 - **Page mutants:** `build:web` plus one e2e test by `file:line`, about 35 s each; rebuild clean afterwards.
 - **Web server:**
   - `next start`'s `request.url` says `localhost`: use `pageOrigin`.
@@ -119,12 +129,15 @@ You are leg 278 of relay run `iptv-20261101-214120`. **Lablo** is a content-free
   - Never ask Omar to act at a TV; mute Lablo after launch.
 
 ## Open decisions and gates
-All in [docs/omar-checklist.md](docs/omar-checklist.md): §2, the answers waiting (Paymentwall's seven questions, the website's prices, 78x1's question, the reversible calls, now with 78w4b1's switch); §1, the parallel track; §3, counsel.
+All in [docs/omar-checklist.md](docs/omar-checklist.md):
+- §2: the answers waiting (Paymentwall's seven questions, the website's prices, 78x1's question, and the reversible calls, now including 78w4b2a's QR screen);
+- §1: the parallel track;
+- §3: counsel.
 
-The store tickets' Q3 ("a licence bought elsewhere") decides where `licence.web` may ever turn on. It stays off everywhere until Omar adds a rule. 78w4b2's choice of where the dev rule lives is the leg's own call (reversible), not his.
+The store tickets' Q3 ("a licence bought elsewhere") decides where `licence.web` may ever turn on. It stays off everywhere until Omar adds a rule. Where 78w4b2b puts the dev rule is the leg's own call (reversible), not Omar's.
 
 ## Checks for Omar
-[docs/omar-checklist.md](docs/omar-checklist.md) §5 (checks 1-21). Nothing new to click: 78w4b1 changes nothing on screen. The QR screen to look at comes with 78w4b2.
+[docs/omar-checklist.md](docs/omar-checklist.md) §5 (checks 1-21). Nothing new to click yet: the QR screen shows nowhere until 78w4b2b turns the switch on in the dev config.
 
 ## Carry-forward reminders for Omar
 - **Everything standing is in [docs/omar-checklist.md](docs/omar-checklist.md).** Most urgent:
