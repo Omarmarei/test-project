@@ -1243,29 +1243,38 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   with made-up keys.
 - **The migration** `20261203120000_web_orders` joins step 34's first `prisma migrate deploy`.
 
-### The buy page, `/buy` (step 78w3)
+### The buy page, `/buy` (steps 78w3, 78w3c)
 
 - **While the sale is off** (`LABLO_WEB_PRICES` unset or empty) `/buy` is a 404, as the order
   route. With malformed prices it shows "try later" and logs `sale: the buy page's prices refused
   (<error>)`, naming the variable only.
 - **What the buyer sees:** the offers for the geo header's country (none: "not sold in your
   country"), in English or Arabic (`?lang=`, else the browser's language). Buying keeps the code in
-  the tab's `sessionStorage` (`lablo.buy.<order>`), then opens Paymentwall's widget in the same
-  tab. A browser that won't keep it gets "This browser won't keep your code while you pay" and no
-  payment starts. Paymentwall sends the buyer back to `/buy?order=<id>&lang=<lang>`, which polls
-  the order every 3 s (20 tries, then "Check again") and shows the code once `paid`.
+  the browser's `localStorage` (`lablo.buy.<order>`: `{code, product, expires}`, 30 days from the
+  order), then opens Paymentwall's widget in the same tab. A browser that won't keep it gets "This
+  browser won't keep your code while you pay" and no payment starts. Paymentwall sends the buyer
+  back to `/buy?order=<id>&lang=<lang>` (in any tab of that browser), which polls the order every
+  3 s (20 tries, then "Check again") and shows the code once `paid`, with "Copy the code" and
+  "Email this code to myself" (a `mailto:` with no address: the buyer's own mail app opens with the
+  code and the TV's path; nothing reaches our server).
+- **"I've saved it"** removes the code from the browser and shows "Your code was removed from this
+  browser", with "Show the code again" while the page stays open (a mis-tap's undo: the same entry,
+  the same expiry). After a reload the page says "This browser doesn't have the code". Each load
+  purges this page's entries past their 30 days (only `lablo.buy.` keys).
 - **The success URL's origin** is the browser's `Origin` when its host is the request's `Host`,
   else the request URL's (`sale.ts`'s `pageOrigin`): `next start` writes `request.url` as
   `localhost`, and a buyer sent back to another origin finds no code. Check it once on the first
   deploy (step 34): an order's widget URL holds `success_url`.
-- **"This browser doesn't have the code"** (another tab or browser, storage cleared): the buyer
+- **"This browser doesn't have the code"** (another browser or device, storage cleared, 30 days
+  past, or "I've saved it" tapped): the buyer
   writes to the contact address with the reference on Paymentwall's receipt. The server keeps only
   the code's hash; a replacement code is step 78w3b's `pnpm licence reissue --order <id>` (until
   then, `lookup` shows whether a TV used the code).
 - **By hand** (`pnpm build:web`, then `next start` with made-up `PAYMENTWALL_*` values and
   `LABLO_WEB_PRICES`): open `/buy`, pick an offer; the tab goes to Paymentwall's URL (don't pay with
   made-up keys). Sign a type 0 pingback for the order (above), then open
-  `/buy?order=<order>&lang=en` in the same tab: the code shows.
+  `/buy?order=<order>&lang=en` in any tab of that browser: the code shows. To see the purge, set an
+  entry's `expires` in the past in the browser's storage and reload.
 - **Tests:** `apps/web/test/buy.test.ts` and `sale.test.ts` (in `pnpm test`); e2e
   `apps/web/e2e/buy.spec.ts` (phone project, `pnpm e2e:web apps/web/e2e/buy.spec.ts
   --project=phone`), which stands in for Paymentwall's host with `page.route`; screenshots in

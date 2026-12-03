@@ -146,6 +146,11 @@
   margin: 1rem 0;
 }
 
+/* A button with text after it ("I've saved it", "Show the code again"): `.buy__p` has no top margin. */
+.buy__button--spaced {
+  margin-bottom: 1.25rem;
+}
+
 .buy__code-box {
   margin: 1rem 0;
   padding: 1rem;

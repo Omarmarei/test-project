@@ -4,19 +4,22 @@ import { licenceKeys } from '@lablo/crypto';
 import { LEGAL_CONTACT, legalDoc } from '@lablo/protocol/legal';
 import { misfits } from '../../../e2e/text-fit';
 import { phoneCsp } from '../next.config';
-import { groupVoucher } from '../src/buy/format';
+import { codeMailHref, groupVoucher } from '../src/buy/format';
+import { KEPT_FOR_MS } from '../src/buy/keep';
 import { t } from '../src/phone/catalog';
 import { E2E_SAMSUNG_PORT } from '../test/web-db';
 import { expect, orderPingback, shot, test } from './support';
 
 /**
- * The buy page `/buy` against `next start` (RELAY step 78w3): the offers at the e2e server's
- * made-up prices (`E2E_SALE_ENV`: the default in USD, Saudi Arabia's in SAR by the geo header),
- * an order whose code the tab keeps before it goes to Paymentwall's widget (stood in for here:
- * nothing reaches the real host), the way back to `/buy?order=<id>&lang=<lang>` with a signed
- * pingback paying the order, the code a scripted TV then redeems, and the views for a lost code,
- * a refund, a late payment, a browser that won't keep the code, and an order that isn't one. Each
- * view in English and Arabic fits a 412 px and a 320 px phone, with 48 px taps.
+ * The buy page `/buy` against `next start` (RELAY steps 78w3, 78w3c): the offers at the e2e
+ * server's made-up prices (`E2E_SALE_ENV`: the default in USD, Saudi Arabia's in SAR by the geo
+ * header), an order whose code the browser keeps (30 days at most) before the tab goes to
+ * Paymentwall's widget (stood in for here: nothing reaches the real host), the way back to
+ * `/buy?order=<id>&lang=<lang>` with a signed pingback paying the order, the code in a second tab,
+ * its mail link, "I've saved it" and its undo, the code a scripted TV then redeems, the purge on
+ * load, and the views for a lost code, a refund, a late payment, a browser that won't keep the
+ * code, and an order that isn't one. Each view in English and Arabic fits a 412 px and a 320 px
+ * phone, with 48 px taps.
  */
 
 const PAYMENTWALL = 'https://api.paymentwall.com';
@@ -172,7 +175,7 @@ test('/buy: the browser’s language picks the page’s, ?lang= overrides it, an
   expect(await open('en-US', '?order=nothing')).toStrictEqual(['en', '/buy?lang=ar']);
 });
 
-test('buying a lifetime licence: the code kept in the tab, Paymentwall’s widget, back to the code once paid, and a TV redeems it', async ({ page, request, address, requests }) => {
+test('buying a lifetime licence: the code kept in this browser, Paymentwall’s widget, back to the code once paid, a second tab, the mail link, “I’ve saved it” and its undo, and a TV redeems it', async ({ page, request, address, requests }) => {
   const seen = await standIn(page);
   const calls: string[] = [];
   page.on('request', (sent) => {
@@ -180,7 +183,9 @@ test('buying a lifetime licence: the code kept in the tab, Paymentwall’s widge
     if (url.pathname.startsWith('/v1/')) calls.push(`${sent.method()} ${url.pathname} ${sent.postData() ?? ''}`.trim());
   });
   await page.goto('/buy?lang=en');
+  const before = Date.now();
   const bought = await buy(page, 'lifetime');
+  const after = Date.now();
 
   // The widget: this order, its product and price, in English, back to this page.
   expect(`${bought.widget.origin}${bought.widget.pathname}`).toBe(WIDGET);
@@ -189,11 +194,17 @@ test('buying a lifetime licence: the code kept in the tab, Paymentwall’s widge
   expect(bought.back).toBe(`/buy?order=${bought.order}&lang=en`);
   expect(seen[0]?.toString()).toBe(bought.widget.toString());
 
-  // Back before the payment reached Lablo: the code is in this tab, not on the page yet.
+  // Back before the payment reached Lablo: the code is in this browser for 30 days from the order, not on the page yet.
   await page.goto(bought.back);
   await expect(buyRoot(page)).toHaveAttribute('data-view', 'confirming');
   await expect(page.getByTestId('buy-status')).toHaveText(t('en', 'buy.confirming'));
-  expect(await page.evaluate((key) => sessionStorage.getItem(key), `lablo.buy.${bought.order}`)).toBe(JSON.stringify({ code: bought.code, product: 'lifetime' }));
+  const key = `lablo.buy.${bought.order}`;
+  const stored = await page.evaluate((name) => localStorage.getItem(name), key);
+  const kept = JSON.parse(stored!) as { code: string; product: string; expires: number };
+  expect([kept.code, kept.product]).toStrictEqual([bought.code, 'lifetime']);
+  expect(kept.expires).toBeGreaterThanOrEqual(before + KEPT_FOR_MS);
+  expect(kept.expires).toBeLessThanOrEqual(after + KEPT_FOR_MS);
+  expect(stored).toBe(JSON.stringify({ code: bought.code, product: 'lifetime', expires: kept.expires }));
   await expect(page.getByTestId('buy-code')).toHaveCount(0);
   // Unpaid, the code is no voucher.
   expect(await redeem(page, address, bought.code)).toBe(404);
@@ -207,14 +218,45 @@ test('buying a lifetime licence: the code kept in the tab, Paymentwall’s widge
   await expect(page.getByTestId('buy-product')).toHaveText(t('en', 'buy.lifetime'));
   await expect(buyRoot(page)).toContainText(t('en', 'buy.use'));
   await expect(buyRoot(page)).not.toContainText(t('en', 'buy.passStarts'));
+  await expect(page.getByTestId('buy-mail')).toHaveAttribute('href', codeMailHref('en', bought.code, 'lifetime'));
+  await expect(page.getByTestId('buy-mail')).toHaveText(t('en', 'buy.mail'));
+  await expect(page.getByTestId('buy-keep')).toHaveText(t('en', 'buy.keep'));
   await fits(page, 'buy-paid-en');
 
-  // A reload shows it again (this tab's storage).
+  // A reload shows it again, and so does a second tab (a bank's app bringing the buyer back in a new one).
   await page.reload();
   await expect(page.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code), { timeout: 10_000 });
+  const second = await page.context().newPage();
+  await second.goto(bought.back);
+  await expect(buyRoot(second)).toHaveAttribute('data-view', 'paid', { timeout: 10_000 });
+  await expect(second.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code));
+  await second.close();
 
   // The code works on a TV, once.
   expect(await redeem(page, address, bought.code)).toBe(200);
+
+  // "I've saved it": the code leaves this browser and the page; "Show the code again" undoes it while the page is open.
+  await page.getByTestId('buy-saved').click();
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'saved');
+  await expect(page.getByTestId('buy-title')).toHaveText(t('en', 'buy.savedTitle'));
+  await expect(page.getByTestId('buy-title')).toBeFocused();
+  await expect(page.getByTestId('buy-code')).toHaveCount(0);
+  await expect(buyRoot(page)).not.toContainText(bought.code.slice(0, 4));
+  await expect(buyRoot(page)).toContainText(t('en', 'buy.savedBody'));
+  await expect(buyRoot(page)).toContainText(t('en', 'buy.use'));
+  await expect(page.getByTestId('buy-support').locator('a')).toHaveAttribute('href', `mailto:${LEGAL_CONTACT}`);
+  expect(await page.evaluate((name) => localStorage.getItem(name), key)).toBeNull();
+  await fits(page, 'buy-saved-en');
+  await page.getByTestId('buy-show').click();
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'paid');
+  await expect(page.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code));
+  // Kept again as it was: the same 30 days.
+  expect(await page.evaluate((name) => localStorage.getItem(name), key)).toBe(stored);
+  await page.getByTestId('buy-saved').click();
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'saved');
+  // Once the page is left, this browser has no code for the order.
+  await page.reload();
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'lost', { timeout: 10_000 });
 
   // The page's requests to our API: the order's POST with the product and the language only, then the state's reads; the code in none.
   // (The scripted TV's redeems go through the API context, not the page.)
@@ -256,6 +298,8 @@ test('buying a pass in Arabic from Saudi Arabia: SAR prices in Latin digits, the
   await expect(page.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code));
   await expect(page.getByTestId('buy-product')).toHaveText(t('ar', 'buy.pass'));
   await expect(root).toContainText(t('ar', 'buy.passStarts'));
+  await expect(page.getByTestId('buy-mail')).toHaveAttribute('href', codeMailHref('ar', bought.code, 'pass'));
+  await expect(page.getByTestId('buy-mail')).toHaveText(t('ar', 'buy.mail'));
   await fits(page, 'buy-paid-ar');
 
   // Another browser (or a cleared one) at the same link: paid, but no code here; the support line.
@@ -317,6 +361,26 @@ test('a payment late to reach Lablo: 20 reads 3 s apart, then "Check again" read
   expect(reads).toBe(21);
   await expect(page.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code));
   forgetStandIn(requests);
+});
+
+test('on load the page purges its own entries past their 30 days or unreadable, and leaves the rest of the origin’s storage', async ({ page }) => {
+  await page.goto('/buy?lang=en');
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'offers');
+  const live = `o${'1'.repeat(32)}`;
+  const old = `o${'2'.repeat(32)}`;
+  await page.evaluate(
+    ([liveKey, oldKey]) => {
+      const now = Date.now();
+      localStorage.setItem(liveKey!, JSON.stringify({ code: '7K3M9QZT2W4X', product: 'pass', expires: now + 600_000 }));
+      localStorage.setItem(oldKey!, JSON.stringify({ code: '7K3M9QZT2W4X', product: 'pass', expires: now - 1 }));
+      localStorage.setItem('lablo.buy.broken', '{');
+      localStorage.setItem('lablo.theme', 'dark');
+    },
+    [`lablo.buy.${live}`, `lablo.buy.${old}`],
+  );
+  await page.reload();
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'offers');
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).sort())).toStrictEqual([`lablo.buy.${live}`, 'lablo.theme']);
 });
 
 test('a browser that won’t keep the code: no payment starts, and "Try again" goes back to the offers', async ({ page, requests }) => {

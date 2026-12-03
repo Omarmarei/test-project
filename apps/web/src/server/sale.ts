@@ -186,11 +186,11 @@ export function saleModel(prices: () => SalePrices | null, country: string | nul
 }
 
 /**
- * The buy page's origin, for the success URL (step 78w3): the tab keeps the order's code in that
- * origin's `sessionStorage`, so the buyer must come back to exactly the origin the page was read
- * on. A browser sends `Origin` with every POST; it is taken when its host is the request's `Host`
- * (on Vercel only our own domains route here). Else (no browser, or a mismatch) the request
- * URL's origin, which `next start` writes as `localhost`.
+ * The buy page's origin, for the success URL (steps 78w3, 78w3c): the browser keeps the order's
+ * code in that origin's `localStorage`, so the buyer must come back to exactly the origin the page
+ * was read on. A browser sends `Origin` with every POST; it is taken when its host is the
+ * request's `Host` (on Vercel only our own domains route here). Else (no browser, or a mismatch)
+ * the request URL's origin, which `next start` writes as `localhost`.
  */
 export function pageOrigin(request: Request): string {
   const origin = request.headers.get('origin');

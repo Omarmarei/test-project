@@ -1,11 +1,12 @@
 'use client';
 
 /**
- * The buy page `/buy` (RELAY step 78w3, ADR-016 §F): the offers for the buyer's country; an order
- * whose code this tab keeps before it goes to Paymentwall's widget; and, back at
- * `/buy?order=<id>`, the bounded poll until the order is paid, then the code and how to use it on
- * a TV. Nothing about the buyer is asked or kept. The flow is `flow.ts`'s; the words are
- * `phone/catalog.ts`'s `buy.*`.
+ * The buy page `/buy` (RELAY steps 78w3, 78w3c, ADR-016 §F): the offers for the buyer's country;
+ * an order whose code this browser keeps (30 days at most) before the tab goes to Paymentwall's
+ * widget; and, back at `/buy?order=<id>` in any tab, the bounded poll until the order is paid,
+ * then the code, a mail of it to oneself, how to use it on a TV, and "I've saved it", which
+ * removes it from the browser. Nothing about the buyer is asked or kept. The flow is `flow.ts`'s;
+ * the words are `phone/catalog.ts`'s `buy.*`.
  */
 import type { LicenceProduct } from '@lablo/protocol';
 import type { ReactNode } from 'react';
@@ -18,9 +19,9 @@ import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import type { BuyView } from './flow';
 import { pollOrder, startOrder, viewAfterPoll } from './flow';
-import { groupVoucher, priceText } from './format';
-import type { StorageOf } from './keep';
-import { keptOrder } from './keep';
+import { codeMailHref, groupVoucher, priceText } from './format';
+import type { KeptOrder, StorageOf } from './keep';
+import { forgetOrder, keepOrder, keptOrder, purgeKept } from './keep';
 import type { BuyOffer } from './order';
 import { isOrderId } from './order';
 import './buy.css';
@@ -43,7 +44,7 @@ export interface BuyPageProps {
 const NAME: Readonly<Record<LicenceProduct, MessageKey>> = { pass: 'buy.pass', lifetime: 'buy.lifetime' };
 const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { pass: 'buy.passLine', lifetime: 'buy.lifetimeLine' };
 
-const sessionStore: StorageOf = () => window.sessionStorage;
+const localStore: StorageOf = () => window.localStorage;
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 function firstView(order: string | null): BuyView {
@@ -64,6 +65,8 @@ export function BuyPage({ lang, model, order, contact, terms, privacy, api: give
 
   useEffect(() => {
     setCanCopy(typeof navigator !== 'undefined' && navigator.clipboard !== undefined);
+    // Codes past their 30 days (and anything unreadable) leave this browser on each load.
+    purgeKept(localStore, Date.now());
   }, []);
 
   // Each new view's title takes the focus (a screen reader reads where the page went), but not on the first view.
@@ -76,7 +79,7 @@ export function BuyPage({ lang, model, order, contact, terms, privacy, api: give
     if (!polling || order === null) return;
     const stop = { stopped: false };
     void pollOrder(api, order, wait, stop).then((result) => {
-      if (!stop.stopped && result !== 'stopped') setView(viewAfterPoll(result, keptOrder(sessionStore, order)));
+      if (!stop.stopped && result !== 'stopped') setView(viewAfterPoll(result, keptOrder(localStore, order, Date.now())));
     });
     return () => {
       stop.stopped = true;
@@ -85,7 +88,7 @@ export function BuyPage({ lang, model, order, contact, terms, privacy, api: give
 
   async function buy(product: LicenceProduct): Promise<void> {
     setView({ kind: 'ordering', product });
-    const started = await startOrder(api, sessionStore, product, lang);
+    const started = await startOrder(api, localStore, product, lang, Date.now());
     if (started.kind !== 'leave') {
       setView({ kind: started.kind });
       return;
@@ -96,6 +99,20 @@ export function BuyPage({ lang, model, order, contact, terms, privacy, api: give
 
   function checkAgain(): void {
     setView({ kind: 'confirming' });
+  }
+
+  // "I've saved it": the code leaves this browser; the page keeps it in memory for "Show the code again".
+  function saved(kept: KeptOrder): void {
+    if (order === null) return;
+    forgetOrder(localStore, order);
+    setView({ kind: 'saved', kept });
+  }
+
+  // A mis-tap's undo: the same entry again, with its first expiry.
+  function showAgain(kept: KeptOrder): void {
+    if (order === null) return;
+    keepOrder(localStore, order, kept);
+    setView({ kind: 'paid', kept });
   }
 
   async function copy(code: string): Promise<void> {
@@ -237,25 +254,45 @@ export function BuyPage({ lang, model, order, contact, terms, privacy, api: give
           <>
             {heading('buy.paidTitle')}
             <p className="buy__p buy__muted" data-testid="buy-product">
-              {t(NAME[view.product])}
+              {t(NAME[view.kept.product])}
             </p>
             <div className="buy__code-box">
               <p className="buy__label" id="buy-code-label">
                 {t('buy.codeLabel')}
               </p>
               <p className="buy__code" dir="ltr" aria-labelledby="buy-code-label" data-testid="buy-code">
-                {groupVoucher(view.code)}
+                {groupVoucher(view.kept.code)}
               </p>
               {canCopy ? (
-                <button type="button" className="buy__button buy__button--quiet" onClick={() => void copy(view.code)} data-testid="buy-copy">
+                <button type="button" className="buy__button buy__button--quiet" onClick={() => void copy(view.kept.code)} data-testid="buy-copy">
                   {t(copied ? 'buy.copied' : 'buy.copy')}
                 </button>
               ) : null}
+              <a className="buy__button buy__button--quiet" href={codeMailHref(lang, view.kept.code, view.kept.product)} data-testid="buy-mail">
+                {t('buy.mail')}
+              </a>
             </div>
-            <p className="buy__p buy__strong">{t('buy.keep')}</p>
+            <p className="buy__p buy__strong" data-testid="buy-keep">
+              {t('buy.keep')}
+            </p>
+            <button type="button" className="buy__button buy__button--spaced" onClick={() => saved(view.kept)} data-testid="buy-saved">
+              {t('buy.saved')}
+            </button>
             <p className="buy__p">{t('buy.use')}</p>
             <p className="buy__p">{t('buy.useLocked')}</p>
-            {view.product === 'pass' ? <p className="buy__p">{t('buy.passStarts')}</p> : null}
+            {view.kept.product === 'pass' ? <p className="buy__p">{t('buy.passStarts')}</p> : null}
+          </>
+        );
+      case 'saved':
+        return (
+          <>
+            {heading('buy.savedTitle')}
+            <p className="buy__p">{t('buy.savedBody')}</p>
+            <p className="buy__p">{t('buy.use')}</p>
+            <button type="button" className="buy__button buy__button--quiet buy__button--spaced" onClick={() => showAgain(view.kept)} data-testid="buy-show">
+              {t('buy.showAgain')}
+            </button>
+            {support}
           </>
         );
       case 'lost':
