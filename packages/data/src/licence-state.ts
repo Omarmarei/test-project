@@ -10,7 +10,8 @@
  *   server's. Past that hold, the TV's own rule decides: `locked` (`unchecked`) where it locks,
  *   else `exempt`.
  * - **No token yet:** the TV's own rule. Where it locks, the trial counts from the TV's own first
- *   start (or a later lock-on day), then `locked` (`unchecked`).
+ *   start (or a later lock-on day), then `locked` (`unchecked`). A TV with no trial (step 78x1a,
+ *   `trial: false`) has 0 days: `locked` from that start, as the server answers it.
  * - **`changesAt`** is when the state changes by itself (a trial's or a pass's end, the token's
  *   hold), so the app runs the worker again then.
  *
@@ -52,6 +53,12 @@ export interface LicenceStatusInput {
   first: number;
   /** The trusted time. */
   now: number;
+  /**
+   * `false`: no free trial (step 78x1a, a TV that said "Not now" to its ID). With no token, where
+   * its rule locks, its trial lasts 0 days: locked from its first start, or from a later lock-on
+   * day. Absent: a trial.
+   */
+  trial?: boolean;
 }
 
 /** What `kv` keeps of the clock: the floor, and main's running-time count when it was set. */
@@ -97,7 +104,7 @@ export function licenceStatus(input: LicenceStatusInput): LicenceStatus {
     return status('locked', null, 'unchecked', token.seats, now, null);
   }
   if (policy.lockFrom === null) return status('exempt', null, null, 0, now, null);
-  const ends = trialEndsAt(input.first, policy.lockFrom, policy.trialDays);
+  const ends = trialEndsAt(input.first, policy.lockFrom, input.trial === false ? 0 : policy.trialDays);
   if (now >= ends) return status('locked', null, 'unchecked', 0, now, null);
   return status('trial', ends, null, 0, now, ends);
 }

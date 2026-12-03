@@ -377,6 +377,8 @@ export const SAMPLES: readonly ProtocolSample[] = [
     issues: [],
     output: { ...tv, platform: 'tizen', appVersion: '1.1.0' },
   },
+  { name: 'licence.check-no-trial', schema: 'licenceCheckRequest', input: { ...tv, platform: 'webos', appVersion: '1.1.0', trial: false }, issues: [] },
+  { name: 'licence.check-trial-text', schema: 'licenceCheckRequest', input: { ...tv, platform: 'webos', appVersion: '1.1.0', trial: 'no' }, issues: ['invalid_type@trial'] },
   { name: 'licence.check-secret-short', schema: 'licenceCheckRequest', input: { ...tv, secret: ID, platform: 'webos', appVersion: '1.1.0' }, issues: ['invalid_format@secret'] },
   { name: 'licence.check-tv-id-panel', schema: 'licenceCheckRequest', input: { ...tv, tvId: PANEL, platform: 'webos', appVersion: '1.1.0' }, issues: ['invalid_format@tvId'] },
   { name: 'licence.check-no-version', schema: 'licenceCheckRequest', input: { ...tv, platform: 'webos' }, issues: ['invalid_type@appVersion'] },

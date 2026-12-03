@@ -82,9 +82,11 @@ const tvFields = { tvId: bytes32, secret: bytes32 };
 const householdFields = { householdId: bytes32, auth: bytes32 };
 /**
  * The app that asks, on every request that answers a token (step 71b2): the token's state follows
- * today's licence rule, which matches on the platform and the version.
+ * today's licence rule, which matches on the platform and the version. `trial: false` (step 78x1a)
+ * is a TV with no free trial (it said "Not now" to its ID): the request that makes its row makes
+ * it with its trial over. Absent, or `true`: a trial, as before.
  */
-const appFields = { platform: z.enum(LICENCE_PLATFORMS), appVersion };
+const appFields = { platform: z.enum(LICENCE_PLATFORMS), appVersion, trial: z.optional(z.boolean()) };
 
 /**
  * `POST /v1/licence/check`, at the first paint and every 12 h: registers the TV the first time,

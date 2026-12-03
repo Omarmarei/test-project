@@ -111,7 +111,8 @@ describe('the tables', () => {
   it('give the licence’s five exactly the columns ADR-016 §G lists (RELAY step 71a)', async () => {
     const { rows } = await raw.query<{ table_name: string; column_name: string }>("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'");
     const columns = (table: string): string[] => rows.filter((row) => row.table_name === table).map((row) => row.column_name).sort();
-    expect(columns('Trial')).toStrictEqual(['tvIdHash', 'secretHash', 'platform', 'firstSeen', 'lockFrom'].sort());
+    // `noTrial` from step 78x1a: a TV that said "Not now" to its ID.
+    expect(columns('Trial')).toStrictEqual(['tvIdHash', 'secretHash', 'platform', 'firstSeen', 'lockFrom', 'noTrial'].sort());
     expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt'].sort());
     expect(columns('Seat')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'labelNonce', 'labelCt', 'addedAt', 'seenAt'].sort());
     expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'refundedAt', 'createdAt'].sort());
@@ -195,7 +196,7 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
 
   it('keep a TV once, from its first check, with no lock-on date yet', async () => {
     const row = await client.trial.findUniqueOrThrow({ where: { tvIdHash: hash('t') } });
-    expect(row).toMatchObject({ tvIdHash: hash('t'), secretHash: hash('s'), platform: 'tizen', lockFrom: null });
+    expect(row).toMatchObject({ tvIdHash: hash('t'), secretHash: hash('s'), platform: 'tizen', lockFrom: null, noTrial: false });
     expect(row.firstSeen).toBeInstanceOf(Date);
     await expect(client.trial.create({ data: { tvIdHash: hash('t'), secretHash: hash('x'), platform: 'webos' } })).rejects.toMatchObject({ code: 'P2002' });
     const locked = await client.trial.update({ where: { tvIdHash: hash('t') }, data: { lockFrom: day } });

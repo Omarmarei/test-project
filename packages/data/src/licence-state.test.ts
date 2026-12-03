@@ -96,6 +96,36 @@ describe('licenceStatus', () => {
       expect(at(27 * DAY - 1, lifetime, noGrace)).toEqual(view('licensed', null, null, 2, 27 * DAY - 1, 27 * DAY));
     });
   });
+
+  describe('a TV with no trial (`trial: false`, step 78x1a)', () => {
+    const noTrial = (now: number, token: LicenceTokenDoc | null, policy: PolicyLicence | null = ON, first = FIRST): LicenceStatus => licenceStatus({ policy, token, first, now, trial: false });
+
+    it('with no token, where its rule locks: locked from its first start, never a trial', () => {
+      expect(noTrial(FIRST, null)).toEqual(view('locked', null, 'unchecked', 0, FIRST, null));
+      expect(noTrial(FIRST + 41 * DAY, null)).toEqual(view('locked', null, 'unchecked', 0, FIRST + 41 * DAY, null));
+      // `true`, or no `trial`, is the trial as before.
+      expect(licenceStatus({ policy: ON, token: null, first: FIRST, now: FIRST, trial: true })).toEqual(view('trial', FIRST + 42 * DAY, null, 0, FIRST, FIRST + 42 * DAY));
+      expect(at(FIRST, null)).toEqual(view('trial', FIRST + 42 * DAY, null, 0, FIRST, FIRST + 42 * DAY));
+    });
+
+    it('with no token, before a later lock-on day: free until that day, then locked (as the server answers it)', () => {
+      const later = { ...ON, lockFrom: FIRST + 10 * DAY };
+      expect(noTrial(FIRST + 5 * DAY, null, later)).toEqual(view('trial', FIRST + 10 * DAY, null, 0, FIRST + 5 * DAY, FIRST + 10 * DAY));
+      expect(noTrial(FIRST + 10 * DAY, null, later)).toEqual(view('locked', null, 'unchecked', 0, FIRST + 10 * DAY, null));
+    });
+
+    it('is exempt where its rule keeps the lock off, or with no policy', () => {
+      expect(noTrial(FIRST, null, OFF)).toEqual(view('exempt', null, null, 0, FIRST, null));
+      expect(noTrial(FIRST, null, null)).toEqual(view('exempt', null, null, 0, FIRST, null));
+    });
+
+    it('follows a token as any TV: the server answered it', () => {
+      for (const token of [trial(50 * DAY), lifetime, pass(400 * DAY), locked, exempt]) {
+        expect(noTrial(21 * DAY, token), token.state).toEqual(at(21 * DAY, token));
+        expect(noTrial(HOLDS, token), token.state).toEqual(at(HOLDS, token));
+      }
+    });
+  });
 });
 
 describe('the clock', () => {

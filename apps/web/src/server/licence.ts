@@ -21,7 +21,9 @@
  * The desktop dev app's `browser` platform is refused in production (`LicenceDeps.production`).
  *
  * **The lock-on date** (`Trial.lockFrom`) is written once, in one statement: the later of the
- * TV's first check and the rule's `from`. The trial ends `trialDays` after it.
+ * TV's first check and the rule's `from`. The trial ends `trialDays` after it. A TV with no trial
+ * (step 78x1a: its first request said `trial: false`, kept as `Trial.noTrial`) has 0 days there:
+ * locked from its lock-on date wherever a rule locks.
  *
  * **A voucher** is used in one statement: its count goes up and the licence is written together,
  * or neither. The licence belongs to the TV's household if it has a seat, else to the TV, and
@@ -217,29 +219,33 @@ interface KnownTv {
   readonly tvIdHash: string;
   readonly firstSeen: Date;
   readonly lockFrom: Date | null;
+  /** No free trial (step 78x1a): its trial lasts 0 days from its lock-on date. */
+  readonly noTrial: boolean;
 }
 
 /**
  * The TV's row, made at its first request: the first TV to send a `tvId` claims it for its
  * secret. A 401 for another secret; a 429 when this address has registered too many new TVs today.
+ * A first request with `trial: false` (a TV that said "Not now" to its ID, step 78x1a) makes the
+ * row with `noTrial`; later requests never change it.
  */
-async function claimTv(deps: LicenceDeps, request: Request, body: { readonly tvId: string; readonly secret: string; readonly platform: string }, now: number): Promise<KnownTv | Response> {
+async function claimTv(deps: LicenceDeps, request: Request, body: { readonly tvId: string; readonly secret: string; readonly platform: string; readonly trial?: boolean | undefined }, now: number): Promise<KnownTv | Response> {
   // The schema took both as 32 bytes of base64url, so each has a hash.
   const tvIdHash = tokenHash(body.tvId)!;
   const secretHash = tokenHash(body.secret)!;
   const client = deps.db();
-  const find = () => client.trial.findUnique({ where: { tvIdHash }, select: { secretHash: true, firstSeen: true, lockFrom: true } });
+  const find = () => client.trial.findUnique({ where: { tvIdHash }, select: { secretHash: true, firstSeen: true, lockFrom: true, noTrial: true } });
   let row = await find();
   if (row === null) {
     const refused = await limited(deps, request, 'register');
     if (refused !== null) return refused;
     // ON CONFLICT DO NOTHING: of two first requests at once, one row is made and both read it.
-    await client.trial.createMany({ data: [{ tvIdHash, secretHash, platform: body.platform, firstSeen: new Date(now) }], skipDuplicates: true });
+    await client.trial.createMany({ data: [{ tvIdHash, secretHash, platform: body.platform, firstSeen: new Date(now), noTrial: body.trial === false }], skipDuplicates: true });
     row = await find();
     if (row === null) throw new Error('the TV’s row is gone');
   }
   if (!sameHash(row.secretHash, secretHash)) return apiError(401, 'unauthorized', TV_CORS);
-  return { tvIdHash, firstSeen: row.firstSeen, lockFrom: row.lockFrom };
+  return { tvIdHash, firstSeen: row.firstSeen, lockFrom: row.lockFrom, noTrial: row.noTrial };
 }
 
 /**
@@ -286,7 +292,8 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
   } else if (deps.policy === null || rule === null || !rule.lock) {
     doc = { ...base, state: 'exempt' };
   } else {
-    const trialEnds = (await lockFromOf(client, tv, rule.from)) + deps.policy.trialDays * RULE_DAY_MS;
+    // A TV with no trial (step 78x1a) is locked from its lock-on date: before a rule's `from`, free until it.
+    const trialEnds = (await lockFromOf(client, tv, rule.from)) + (tv.noTrial ? 0 : deps.policy.trialDays) * RULE_DAY_MS;
     doc = now < trialEnds ? { ...base, state: 'trial', trialEnds } : { ...base, state: 'locked' };
   }
   return signLicenceToken(JSON.stringify(doc), deps.signer.secretKey);
