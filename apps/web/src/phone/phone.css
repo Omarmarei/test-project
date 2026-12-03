@@ -417,7 +417,7 @@
   text-align: center;
 }
 
-/* The favourites lists' edits (step 78f2b): the picker's title, its lists (a name, then a count), Delete's button. */
+/* The favourites lists' edits (step 78f2b): the picker's title, its lists (a name, then a count). */
 .phone__pick-title {
   margin: 0 0 0.5rem;
 }
@@ -428,10 +428,6 @@
 
 .phone__pick .phone__hit-meta {
   font-weight: 400;
-}
-
-.phone__button--danger {
-  background: var(--danger);
 }
 
 .phone__edit:focus-visible,
@@ -506,6 +502,11 @@
 
 .phone__button:disabled {
   opacity: 0.6;
+}
+
+/* Delete's answer (step 78f2b): after the base rule, which it overrides. */
+.phone__button--danger {
+  background: var(--danger);
 }
 
 .phone__link {
