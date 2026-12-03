@@ -1,12 +1,10 @@
 import { mkdirSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Browser, Page } from '@playwright/test';
 import { devices, expect, test } from '@playwright/test';
 import { fileCipherLength, fileFrameCount, sha256, toBase64Url, utf8 } from '@lablo/crypto';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
-import { E2E_DATABASE, WEB, serverUrl, withDatabase } from '../apps/web/test/web-db';
 import { phonePadded } from '../tools/engines/src/pair-phone';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
@@ -15,6 +13,7 @@ import { addXtreamAndWatch, toSourceTypes, trackErrors } from './onboard';
 import { playlistOnly } from './playlist-only';
 import { SHOTS, openSources, shownCode, storedProfile, usePhone } from './pairing-steps';
 import { RemoteDriver } from './remote-driver';
+import { everyRow, withClient } from './web-rows';
 
 /**
  * The "no plaintext" test, end to end (RELAY step 31e, step 31's own "Done when"): the real phone
@@ -33,37 +32,6 @@ import { RemoteDriver } from './remote-driver';
 
 /** The real API (`next start`), as playwright.web.config.ts starts it. */
 const API = `http://127.0.0.1:${Number(process.env.LABLO_WEB_E2E_PORT ?? 3101)}`;
-
-interface PgClient {
-  connect(): Promise<void>;
-  query<R>(text: string, values: unknown[]): Promise<{ rows: R[] }>;
-  end(): Promise<void>;
-}
-const pg = createRequire(path.join(WEB, 'package.json'))('pg') as { Client: new (config: { connectionString: string }) => PgClient };
-
-async function withClient<T>(run: (client: PgClient) => Promise<T>): Promise<T> {
-  const client = new pg.Client({ connectionString: withDatabase(serverUrl(), E2E_DATABASE) });
-  await client.connect();
-  try {
-    return await run(client);
-  } finally {
-    await client.end();
-  }
-}
-
-/** Every row of every table in `lablo_e2e`'s public schema, one `<table> <row as JSON>` line each. */
-async function everyRow(): Promise<string> {
-  return withClient(async (client) => {
-    const tables = await client.query<{ name: string }>("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1", []);
-    expect(tables.rows.map((t) => t.name)).toContain('PairSession');
-    const lines: string[] = [];
-    for (const { name } of tables.rows) {
-      const rows = await client.query<{ row: string }>(`SELECT row_to_json(t)::text AS "row" FROM "${name}" t`, []);
-      for (const { row } of rows.rows) lines.push(`${name} ${row}`);
-    }
-    return lines.join('\n');
-  });
-}
 
 /** Whether the session's row (found by its code's hash) holds a posted payload. */
 async function payloadKept(code: string): Promise<boolean> {

@@ -1,7 +1,7 @@
 import { fromBase64Url, sha256, toBase64Url } from '@lablo/crypto';
 import type { RelaySeat } from '@lablo/protocol/relay';
 import { RELAY_CLOSE, relayNoticeSchema } from '@lablo/protocol/relay';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CLOSED, FakeSocket, FakeState, fakePair, OPEN } from './fakes';
 import type { RoomTimes } from './room';
 import { RoomCore, roomFetch, roomTimes } from './room';
@@ -404,6 +404,28 @@ describe("leaving, and the room's end", () => {
     room.now = T0 + 6000;
     await room.leave(tv);
     expect(room.state.storage.alarm).toBe(T0 + 8000);
+  });
+});
+
+describe('the logs (step 78i)', () => {
+  it("writes nothing to the console through a room's whole life: seats, frames, a refusal, a text, a leave and the end", async () => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug', 'trace'] as const).map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
+    try {
+      const room = await opened();
+      const tv = await room.connect('tv', K_TV);
+      const phone = await room.connect('phone', K_PHONE);
+      await room.core.message(tv, frame(64, 3));
+      await room.core.message(phone, frame(40, 7));
+      await room.connect('phone', K_OTHER);
+      await room.core.message(phone, 'hello');
+      await room.leave(phone);
+      room.now = EXP;
+      await room.fireAlarm();
+      expect(tv.closedWith).toBe(RELAY_CLOSE.ended);
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 });
 

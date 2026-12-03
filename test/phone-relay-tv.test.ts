@@ -1,10 +1,11 @@
 import { toBase64Url } from '@lablo/crypto';
-import type { ByteTransport, RelayEvents, RelaySocket, RelayTimers } from '@lablo/data';
+import type { ByteTransport, RelayAnswer, RelayEvents, RelaySocket, RelayTimers } from '@lablo/data';
 import { RELAY_CONNECT_TIMEOUT_MS, RELAY_PACE_BYTES, RELAY_PACE_FRAMES, RELAY_PENDING_MAX, RELAY_RETRY_MS, RELAY_TOO_MANY_RETRY_MS, RelayService } from '@lablo/data';
 import { RELAY_CLOSE, RELAY_PING, RELAY_PING_MS, RELAY_PONG, RELAY_PONG_TIMEOUT_MS, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
-import type { RelayRow } from '@lablo/protocol/relay-frames';
+import type { RelayPhoneBody, RelayRow } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
-import type { PhoneOutcome, PhoneRelayEvents, PhoneSocket } from '../apps/web/src/remote/phone-relay';
+import { leaks } from '../e2e/no-plaintext';
+import type { PhoneOutcome, PhoneRelayEvents, PhoneRequest, PhoneSocket } from '../apps/web/src/remote/phone-relay';
 import {
   PHONE_CONNECT_TIMEOUT_MS,
   PHONE_PACE_BYTES,
@@ -82,6 +83,7 @@ class MemSocket implements RelaySocket, PhoneSocket {
 
   send(data: Uint8Array | string): void {
     if (this.closed) return;
+    this.relay.wire.push({ side: this.side, data: typeof data === 'string' ? data : new Uint8Array(data) });
     if (typeof data === 'string') {
       this.relay.clock.set(() => this.relay.text(this, data), 0);
       return;
@@ -127,6 +129,9 @@ class MemRelay {
   /** The heartbeat's pings each side sent, and whether the relay answers them (the runtime's auto-response). */
   readonly pings: Record<Side, number> = { tv: 0, phone: 0 };
   answersPings = true;
+  /** What the relay sees (step 78i): every frame each socket sent it, as it came, and each socket's address. */
+  readonly wire: { side: Side; data: Uint8Array | string }[] = [];
+  readonly urls: string[] = [];
   private count = 0;
 
   constructor(readonly clock: Clock) {}
@@ -142,6 +147,7 @@ class MemRelay {
   socket(url: string): MemSocket {
     const match = /^ws:\/\/relay\.test\/v1\/rooms\/([^/]+)\/(tv|phone)\?key=(.+)$/.exec(url);
     if (match === null) throw new Error(`an unexpected socket ${url}`);
+    this.urls.push(url);
     return new MemSocket(this, match[1]!, match[2] as Side, match[3]!);
   }
 
@@ -215,7 +221,7 @@ type PhoneEvent = { [K in keyof PhoneRelayEvents]: { name: K; value: PhoneRelayE
  * unless told not to. `typed` (step 78a2b): the TV registers a typed code first, and the phone joins
  * with the key our API gives for it, T2, as `/r`'s code field does.
  */
-async function pair(options: { take?: boolean; typed?: boolean } = {}) {
+async function pair(options: { take?: boolean; typed?: boolean; answer?: (body: RelayPhoneBody) => RelayAnswer | undefined } = {}) {
   const clock = new Clock();
   const relay = new MemRelay(clock);
   const tvEvents: TvEvent[] = [];
@@ -238,7 +244,9 @@ async function pair(options: { take?: boolean; typed?: boolean } = {}) {
       tvEvents.push({ name, value } as TvEvent);
       if (name === 'request' && autoAnswer) {
         const { body } = value as RelayEvents['request'];
-        if (body.k === 'lineup') tv.answer({ k: 'lineup', re: body.n, total: 0, from: body.from, rows: [] });
+        const answer = options.answer?.(body);
+        if (answer !== undefined) tv.answer(answer);
+        else if (body.k === 'lineup') tv.answer({ k: 'lineup', re: body.n, total: 0, from: body.from, rows: [] });
         else if (body.k === 'search') tv.answer({ k: 'results', re: body.n, total: 0, from: body.from, rows: [] });
         else tv.answer({ k: 'ack', re: body.n });
       }
@@ -495,4 +503,74 @@ describe("the phone's client beside the TV's", () => {
     expect(t.phoneNamed('ended')).toEqual([{ why: 'replaced' }]);
     expect(second.filter((e) => e.name === 'ended')).toEqual([]);
   });
+});
+
+/** A session's secrets (RELAY step 78i): a source's link and login, the TV's words and the phone's. */
+const SECRET = {
+  source: 'Living room secret',
+  link: 'http://198.51.100.7:8080/get.php?username=secret-login&password=secret-pass',
+  label: 'رابط الخادم السري',
+  typed: 'Hidden phone words',
+  query: 'كلمات البحث',
+  group: 'أخبار سرية',
+  channel: 'Secret Channel One',
+  list: 'قائمة المساء',
+  renamed: 'قناة الهاتف السرية',
+  newList: 'Phone secret list',
+} as const;
+const SECRET_NEEDLES: readonly string[] = [...Object.values(SECRET), '198.51.100.7:8080', 'secret-login', 'secret-pass'];
+const SECRET_KEY = 'x:s1:live:101';
+
+/** The TV app's answers, each carrying the TV's secrets. */
+function secretAnswer(body: RelayPhoneBody): RelayAnswer | undefined {
+  if (body.k === 'search') return { k: 'results', re: body.n, total: 1, from: 0, rows: [{ t: 'item', key: SECRET_KEY, kind: 'live', name: SECRET.channel, group: SECRET.group }] };
+  if (body.k !== 'lineup') return undefined;
+  const page = (rows: RelayRow[]): RelayAnswer => ({ k: 'lineup', re: body.n, total: rows.length, from: 0, rows });
+  if (body.of.t === 'sources') return page([{ t: 'source', src: 's1', name: SECRET.source }]);
+  if (body.of.t === 'lists') return page([{ t: 'list', id: 'l1', name: SECRET.list, count: 1 }]);
+  if (body.of.t === 'groups') return page([{ t: 'group', src: 's1', name: SECRET.group, count: 1 }]);
+  return page([{ t: 'item', key: SECRET_KEY, kind: 'live', name: SECRET.renamed, num: 7, edited: true }]);
+}
+
+/** A whole session's requests from the phone, each carrying the phone's secrets or asking for the TV's. */
+const SECRET_ASKS: readonly PhoneRequest[] = [
+  { k: 'key', key: 'DOWN' },
+  { k: 'text', f: 1, text: SECRET.typed, done: true },
+  { k: 'search', query: SECRET.query, from: 0 },
+  { k: 'lineup', of: { t: 'sources' }, from: 0 },
+  { k: 'lineup', of: { t: 'lists' }, from: 0 },
+  { k: 'lineup', of: { t: 'groups', src: 's1' }, from: 0 },
+  { k: 'lineup', of: { t: 'group', src: 's1', name: SECRET.group }, from: 0 },
+  { k: 'edit', edit: { kind: 'channel', change: { op: 'rename', key: SECRET_KEY, name: SECRET.renamed } } },
+  { k: 'edit', edit: { kind: 'favourite', change: { op: 'newList', id: 'l2', name: SECRET.newList, key: SECRET_KEY } } },
+  { k: 'edit', edit: { kind: 'favourite', change: { op: 'rename', list: 'l1', name: SECRET.list } } },
+  { k: 'play', key: SECRET_KEY },
+];
+
+describe('no plaintext through the relay (step 78i)', () => {
+  for (const typed of [false, true]) {
+    it(`a whole session's secrets cross both ways, and no frame the relay saw, nor a socket's address, holds one in the clear (${typed ? "the typed code's T2" : "the QR's T"})`, async () => {
+      const t = await pair({ typed, answer: secretAnswer });
+      // The TV's focused field: a source's link, under its label.
+      expect(t.tv.field({ f: 1, input: 'url', label: SECRET.label, value: SECRET.link, max: 2048 })).toBe(true);
+      t.clock.advance(0);
+      const outcomes: PhoneOutcome[] = [];
+      for (const ask of SECRET_ASKS) outcomes.push(await t.settle(t.phone.request(ask)));
+      expect(outcomes.every((o) => o.ok)).toBe(true);
+      t.phone.close();
+      t.clock.advance(0);
+      expect(t.tvNamed('left')).toEqual([{ session: 1 }]);
+
+      // The control: each side read the other's secrets, so every one was in a body.
+      const read = JSON.stringify([t.tvNamed('request').map((r) => r.body), outcomes, t.phoneNamed('field')]);
+      expect(leaks(read, SECRET_NEEDLES)).toEqual(SECRET_NEEDLES);
+      // The relay carried them: the open, the hello, each request and the bye one way; the accept(s), the hello's ack, the field and each answer the other.
+      const frames = (side: 'tv' | 'phone'): number => t.relay.wire.filter((w) => w.side === side && typeof w.data !== 'string').length;
+      expect(frames('phone')).toBe(SECRET_ASKS.length + 3);
+      expect(frames('tv')).toBe(SECRET_ASKS.length + (typed ? 4 : 3));
+
+      for (const { side, data } of t.relay.wire) expect(leaks(data, SECRET_NEEDLES), `a frame from the ${side}`).toEqual([]);
+      for (const url of t.relay.urls) expect(leaks(url, SECRET_NEEDLES), url).toEqual([]);
+    });
+  }
 });
