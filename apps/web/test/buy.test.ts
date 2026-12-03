@@ -2,25 +2,32 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ApiResult, BuyApi, Fetcher } from '../src/phone/api';
 import { createBuyApi, DEFAULT_RETRY_AFTER_S } from '../src/phone/api';
 import { POLL_EVERY_MS, POLL_TRIES, pollOrder, startOrder, viewAfterPoll } from '../src/buy/flow';
-import { groupVoucher, priceText } from '../src/buy/format';
-import { BUY_KEY_PREFIX, keepOrder, keptOrder } from '../src/buy/keep';
+import { codeMailHref, groupVoucher, priceText } from '../src/buy/format';
+import type { KeptOrder } from '../src/buy/keep';
+import { BUY_KEY_PREFIX, forgetOrder, KEPT_FOR_MS, keepOrder, keptOrder, purgeKept } from '../src/buy/keep';
 import type { OrderAnswer, OrderStateAnswer } from '../src/buy/order';
 import { isOrderId, ORDER_WIDGET_URL, orderAnswerSchema, orderStateSchema } from '../src/buy/order';
+import { t } from '../src/phone/catalog';
+import { ORDER_UNPAID_KEPT_MS } from '../src/server/sale';
 import { pingbackOrderId, PAYMENTWALL_WIDGET_URL } from '../src/server/stores/paymentwall';
 
 /**
- * The buy page's browser side (RELAY step 78w3): the order's answer checked, the code kept in the
- * tab's storage before the payment, the price and the code as shown, the order's start, and the
- * bounded poll after Paymentwall sends the buyer back.
+ * The buy page's browser side (RELAY steps 78w3, 78w3c): the order's answer checked, the code
+ * kept in the browser's storage before the payment (30 days at most, purged after, removed once
+ * the buyer has saved it), the price, the code and the mail to oneself as shown, the order's
+ * start, and the bounded poll after Paymentwall sends the buyer back.
  */
 
 const ORDER = `o${'0123456789abcdef'.repeat(2)}`;
+const OTHER = `o${'f'.repeat(32)}`;
 const CODE = '7K3M9QZT2W4X';
 const WIDGET = `${PAYMENTWALL_WIDGET_URL}?key=k&uid=${ORDER}&sign=abc`;
 const ANSWER: OrderAnswer = { order: ORDER, code: CODE, amount: '185.00', currency: 'SAR', widget: WIDGET };
+const NOW = Date.UTC(2026, 11, 3, 12);
+const KEPT: KeptOrder = { code: CODE, product: 'lifetime', expires: NOW + KEPT_FOR_MS };
 
-/** A `sessionStorage` stand-in: a map, or one whose calls throw. */
-function memoryStorage(fail: 'none' | 'set' | 'get' | 'lies' = 'none'): Storage & { readonly map: Map<string, string> } {
+/** A `localStorage` stand-in: a map, or one whose calls throw. */
+function memoryStorage(fail: 'none' | 'set' | 'get' | 'lies' | 'remove' = 'none'): Storage & { readonly map: Map<string, string> } {
   const map = new Map<string, string>();
   return {
     map,
@@ -38,9 +45,16 @@ function memoryStorage(fail: 'none' | 'set' | 'get' | 'lies' = 'none'): Storage 
       // A storage that takes the write and keeps nothing.
       if (fail !== 'lies') map.set(key, value);
     },
-    removeItem: (key) => void map.delete(key),
+    removeItem: (key) => {
+      if (fail === 'remove') throw new DOMException('denied', 'SecurityError');
+      map.delete(key);
+    },
   };
 }
+
+const blocked = () => {
+  throw new DOMException('denied', 'SecurityError');
+};
 
 describe('the order’s answer', () => {
   it('is checked whole: an order id, a voucher code, a price, and Paymentwall’s widget URL', () => {
@@ -88,14 +102,27 @@ describe('the order’s answer', () => {
   });
 });
 
-describe('the code kept in the tab', () => {
-  it('is stored under its order, read back, and given back for that order only', () => {
+describe('the code kept in this browser', () => {
+  it('is stored under its order with its expiry, read back, and given back for that order only', () => {
     const storage = memoryStorage();
-    expect(keepOrder(() => storage, ORDER, { code: CODE, product: 'lifetime' })).toBe(true);
-    expect([...storage.map.keys()]).toStrictEqual([`${BUY_KEY_PREFIX}${ORDER}`]);
+    expect(keepOrder(() => storage, ORDER, KEPT)).toBe(true);
+    expect([...storage.map.entries()]).toStrictEqual([[`${BUY_KEY_PREFIX}${ORDER}`, JSON.stringify({ code: CODE, product: 'lifetime', expires: NOW + KEPT_FOR_MS })]]);
     expect(BUY_KEY_PREFIX).toBe('lablo.buy.');
-    expect(keptOrder(() => storage, ORDER)).toStrictEqual({ code: CODE, product: 'lifetime' });
-    expect(keptOrder(() => storage, `o${'f'.repeat(32)}`)).toBeNull();
+    expect(keptOrder(() => storage, ORDER, NOW)).toStrictEqual(KEPT);
+    expect(keptOrder(() => storage, OTHER, NOW)).toBeNull();
+  });
+
+  it('is kept for 30 days, as long as the server keeps an unpaid order', () => {
+    expect(KEPT_FOR_MS).toBe(30 * 24 * 60 * 60 * 1000);
+    expect(KEPT_FOR_MS).toBe(ORDER_UNPAID_KEPT_MS);
+  });
+
+  it('is given back until its expiry, and not from then on', () => {
+    const storage = memoryStorage();
+    keepOrder(() => storage, ORDER, KEPT);
+    expect(keptOrder(() => storage, ORDER, KEPT.expires - 1)).toStrictEqual(KEPT);
+    expect(keptOrder(() => storage, ORDER, KEPT.expires)).toBeNull();
+    expect(keptOrder(() => storage, ORDER, KEPT.expires + 1)).toBeNull();
   });
 
   it.each([
@@ -103,36 +130,94 @@ describe('the code kept in the tab', () => {
     ['a write is refused', 'set' as const],
     ['a write keeps nothing', 'lies' as const],
   ])('is not kept when %s', (_, fail) => {
-    expect(keepOrder(() => memoryStorage(fail), ORDER, { code: CODE, product: 'pass' })).toBe(false);
+    expect(keepOrder(() => memoryStorage(fail), ORDER, KEPT)).toBe(false);
   });
 
   it('is not kept when the storage itself can’t be had (a blocked site)', () => {
-    const blocked = () => {
-      throw new DOMException('denied', 'SecurityError');
-    };
-    expect(keepOrder(blocked, ORDER, { code: CODE, product: 'pass' })).toBe(false);
-    expect(keptOrder(blocked, ORDER)).toBeNull();
+    expect(keepOrder(blocked, ORDER, KEPT)).toBe(false);
+    expect(keptOrder(blocked, ORDER, NOW)).toBeNull();
   });
 
   it('keeps nothing under an id that isn’t an order’s', () => {
     const storage = memoryStorage();
-    expect(keepOrder(() => storage, 'lablo', { code: CODE, product: 'pass' })).toBe(false);
+    expect(keepOrder(() => storage, 'lablo', KEPT)).toBe(false);
     expect(storage.map.size).toBe(0);
-    expect(keptOrder(() => storage, 'lablo')).toBeNull();
+    expect(keptOrder(() => storage, 'lablo', NOW)).toBeNull();
   });
 
   it.each([
     ['nothing', null],
     ['no JSON', '{'],
-    ['another code', JSON.stringify({ code: 'not a code', product: 'pass' })],
-    ['another product', JSON.stringify({ code: CODE, product: 'month' })],
-    ['a missing product', JSON.stringify({ code: CODE })],
-    ['no object', JSON.stringify([CODE, 'pass'])],
+    ['another code', JSON.stringify({ code: 'not a code', product: 'pass', expires: NOW + 1 })],
+    ['another product', JSON.stringify({ code: CODE, product: 'month', expires: NOW + 1 })],
+    ['a missing product', JSON.stringify({ code: CODE, expires: NOW + 1 })],
+    ['a missing expiry', JSON.stringify({ code: CODE, product: 'pass' })],
+    ['an expiry that isn’t a number', JSON.stringify({ code: CODE, product: 'pass', expires: String(NOW + 1) })],
+    ['no object', JSON.stringify([CODE, 'pass', NOW + 1])],
     ['null', 'null'],
   ])('gives nothing back for %s', (_, stored) => {
     const storage = memoryStorage();
     if (stored !== null) storage.map.set(`${BUY_KEY_PREFIX}${ORDER}`, stored);
-    expect(keptOrder(() => storage, ORDER)).toBeNull();
+    expect(keptOrder(() => storage, ORDER, NOW)).toBeNull();
+  });
+
+  it('is removed for its order only, once the buyer has saved it', () => {
+    const storage = memoryStorage();
+    keepOrder(() => storage, ORDER, KEPT);
+    keepOrder(() => storage, OTHER, KEPT);
+    forgetOrder(() => storage, ORDER);
+    expect(keptOrder(() => storage, ORDER, NOW)).toBeNull();
+    expect([...storage.map.keys()]).toStrictEqual([`${BUY_KEY_PREFIX}${OTHER}`]);
+  });
+
+  it('is removed without a throw where the storage throws', () => {
+    expect(() => forgetOrder(blocked, ORDER)).not.toThrow();
+    const refusing = memoryStorage('remove');
+    keepOrder(() => refusing, ORDER, KEPT);
+    expect(() => forgetOrder(() => refusing, ORDER)).not.toThrow();
+  });
+});
+
+describe('the purge when the page loads', () => {
+  const LIVE = `o${'1'.repeat(32)}`;
+  const OLD = `o${'2'.repeat(32)}`;
+  const BROKEN = `o${'3'.repeat(32)}`;
+
+  it('removes this page’s entries that are past their expiry, unreadable, or not an order’s, and nothing else', () => {
+    const storage = memoryStorage();
+    keepOrder(() => storage, LIVE, { ...KEPT, expires: NOW + 1 });
+    keepOrder(() => storage, OLD, { ...KEPT, expires: NOW });
+    storage.map.set(`${BUY_KEY_PREFIX}${BROKEN}`, '{');
+    storage.map.set(`${BUY_KEY_PREFIX}draft`, JSON.stringify(KEPT));
+    // Not the page's: another key of the origin, and one without the prefix's dot.
+    storage.map.set('lablo.theme', 'dark');
+    storage.map.set('lablo.buy', 'kept');
+    purgeKept(() => storage, NOW);
+    expect([...storage.map.keys()].sort()).toStrictEqual(['lablo.buy', `${BUY_KEY_PREFIX}${LIVE}`, 'lablo.theme']);
+    expect(keptOrder(() => storage, LIVE, NOW)).toStrictEqual({ ...KEPT, expires: NOW + 1 });
+  });
+
+  it('removes every expired entry, however many are next to each other', () => {
+    const storage = memoryStorage();
+    for (const order of [LIVE, OLD, BROKEN]) keepOrder(() => storage, order, { ...KEPT, expires: NOW - 1 });
+    purgeKept(() => storage, NOW);
+    expect(storage.map.size).toBe(0);
+  });
+
+  it.each([
+    ['the storage can’t be had', null],
+    ['a read throws', 'get' as const],
+    ['a removal throws', 'remove' as const],
+  ])('removes nothing, and doesn’t throw, when %s', (_, fail) => {
+    if (fail === null) {
+      expect(() => purgeKept(blocked, NOW)).not.toThrow();
+      return;
+    }
+    const storage = memoryStorage(fail);
+    storage.map.set(`${BUY_KEY_PREFIX}${OLD}`, JSON.stringify({ ...KEPT, expires: NOW }));
+    storage.map.set(`${BUY_KEY_PREFIX}${LIVE}`, JSON.stringify({ ...KEPT, expires: NOW + 1 }));
+    expect(() => purgeKept(() => storage, NOW)).not.toThrow();
+    expect(storage.map.size).toBe(2);
   });
 });
 
@@ -151,6 +236,50 @@ describe('the price and the code as shown', () => {
 
   it('give the code in three groups of four, as a person copies it down', () => {
     expect(groupVoucher(CODE)).toBe('7K3M 9QZT 2W4X');
+  });
+});
+
+/** A `mailto:` link's address and its fields, decoded. */
+function mailParts(href: string): { address: string; names: string[]; subject: string; body: string } {
+  const match = /^mailto:([^?]*)\?(.*)$/.exec(href);
+  expect(match).not.toBeNull();
+  const fields = (match![2] ?? '').split('&').map((field) => field.split('='));
+  const value = (name: string) => decodeURIComponent(fields.find(([key]) => key === name)?.[1] ?? '');
+  return { address: match![1] ?? '', names: fields.map(([key]) => key ?? ''), subject: value('subject'), body: value('body') };
+}
+
+describe('the mail to oneself', () => {
+  it.each([
+    ['en', 'lifetime'],
+    ['en', 'pass'],
+    ['ar', 'lifetime'],
+    ['ar', 'pass'],
+  ] as const)('in %s for a %s: no address, a subject without the code, and the code with the TV’s path in the body', (lang, product) => {
+    const href = codeMailHref(lang, CODE, product);
+    const { address, names, subject, body } = mailParts(href);
+    expect(address).toBe('');
+    expect(names).toStrictEqual(['subject', 'body']);
+    expect(subject).toBe(t(lang, 'buy.mailSubject'));
+    expect(subject).not.toContain(CODE.slice(0, 4));
+    expect(body.split('\r\n')).toStrictEqual([
+      t(lang, 'buy.mailIntro'),
+      groupVoucher(CODE),
+      '',
+      t(lang, product === 'pass' ? 'buy.pass' : 'buy.lifetime'),
+      '',
+      t(lang, 'buy.use'),
+      t(lang, 'buy.useLocked'),
+      ...(product === 'pass' ? [t(lang, 'buy.passStarts')] : []),
+    ]);
+    // Encoded whole: no space, plus, line break or bare colon left in the link after `mailto:`.
+    expect(href.slice('mailto:'.length)).not.toMatch(/[ +\r\n:]/);
+    // Short enough for any mail app (Arabic takes six characters a letter once encoded).
+    expect(href.length).toBeLessThan(2000);
+  });
+
+  it('is the subject and the body each through encodeURIComponent, lines joined by CRLF', () => {
+    const lines = [t('en', 'buy.mailIntro'), '7K3M 9QZT 2W4X', '', t('en', 'buy.lifetime'), '', t('en', 'buy.use'), t('en', 'buy.useLocked')];
+    expect(codeMailHref('en', CODE, 'lifetime')).toBe(`mailto:?subject=${encodeURIComponent(t('en', 'buy.mailSubject'))}&body=${encodeURIComponent(lines.join('\r\n'))}`);
   });
 });
 
@@ -174,22 +303,22 @@ const ok = <T>(value: T): ApiResult<T> => ({ ok: true, value });
 const pending = ok<OrderStateAnswer>({ state: 'pending' });
 
 describe('starting an order', () => {
-  it('keeps the code, then goes to the widget', async () => {
+  it('keeps the code for 30 days from the order, then goes to the widget', async () => {
     const storage = memoryStorage();
     const api = scriptedApi([ok(ANSWER)]);
-    expect(await startOrder(api, () => storage, 'lifetime', 'ar')).toStrictEqual({ kind: 'leave', widget: WIDGET });
+    expect(await startOrder(api, () => storage, 'lifetime', 'ar', NOW)).toStrictEqual({ kind: 'leave', widget: WIDGET });
     expect(api.calls).toStrictEqual(['order lifetime ar']);
-    expect(keptOrder(() => storage, ORDER)).toStrictEqual({ code: CODE, product: 'lifetime' });
+    expect(keptOrder(() => storage, ORDER, NOW)).toStrictEqual({ code: CODE, product: 'lifetime', expires: NOW + KEPT_FOR_MS });
   });
 
   it('keeps the product it asked for', async () => {
     const storage = memoryStorage();
-    await startOrder(scriptedApi([ok(ANSWER)]), () => storage, 'pass', 'en');
-    expect(keptOrder(() => storage, ORDER)?.product).toBe('pass');
+    await startOrder(scriptedApi([ok(ANSWER)]), () => storage, 'pass', 'en', NOW);
+    expect(keptOrder(() => storage, ORDER, NOW)?.product).toBe('pass');
   });
 
-  it('doesn’t start a payment whose code this tab can’t keep', async () => {
-    expect(await startOrder(scriptedApi([ok(ANSWER)]), () => memoryStorage('set'), 'pass', 'en')).toStrictEqual({ kind: 'storage' });
+  it('doesn’t start a payment whose code this browser can’t keep', async () => {
+    expect(await startOrder(scriptedApi([ok(ANSWER)]), () => memoryStorage('set'), 'pass', 'en', NOW)).toStrictEqual({ kind: 'storage' });
   });
 
   it.each([
@@ -199,7 +328,7 @@ describe('starting an order', () => {
     ['no answer', { ok: false, error: 'network' } as const, 'failed'],
   ])('says so on %s, keeping nothing', async (_, answer, kind) => {
     const storage = memoryStorage();
-    expect(await startOrder(scriptedApi([answer]), () => storage, 'pass', 'en')).toStrictEqual({ kind });
+    expect(await startOrder(scriptedApi([answer]), () => storage, 'pass', 'en', NOW)).toStrictEqual({ kind });
     expect(storage.map.size).toBe(0);
   });
 });
@@ -265,12 +394,12 @@ describe('the poll after paying', () => {
 
 describe('the view after the poll', () => {
   it('shows the code where this tab kept it, and says so where it didn’t', () => {
-    expect(viewAfterPoll('paid', { code: CODE, product: 'pass' })).toStrictEqual({ kind: 'paid', code: CODE, product: 'pass' });
+    expect(viewAfterPoll('paid', KEPT)).toStrictEqual({ kind: 'paid', kept: KEPT });
     expect(viewAfterPoll('paid', null)).toStrictEqual({ kind: 'lost' });
   });
 
   it.each(['refunded', 'unknown', 'late'] as const)('%s: the same view, with or without the code', (result) => {
-    expect(viewAfterPoll(result, { code: CODE, product: 'pass' })).toStrictEqual({ kind: result });
+    expect(viewAfterPoll(result, KEPT)).toStrictEqual({ kind: result });
     expect(viewAfterPoll(result, null)).toStrictEqual({ kind: result });
   });
 });

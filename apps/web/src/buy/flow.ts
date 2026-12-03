@@ -1,13 +1,14 @@
 /**
- * The buy page's flow (RELAY step 78w3), without React: starting an order (the code kept in the
- * tab before the buyer leaves for Paymentwall's widget, or no payment at all), and the bounded
- * poll of its state once Paymentwall sends the buyer back to `/buy?order=<id>`.
+ * The buy page's flow (RELAY steps 78w3, 78w3c), without React: starting an order (the code kept
+ * in the browser for 30 days before the buyer leaves for Paymentwall's widget, or no payment at
+ * all), and the bounded poll of its state once Paymentwall sends the buyer back to
+ * `/buy?order=<id>`.
  */
 import type { LicenceProduct } from '@lablo/protocol';
 import type { BuyApi } from '../phone/api';
 import type { Lang } from '../phone/lang';
 import type { KeptOrder, StorageOf } from './keep';
-import { keepOrder } from './keep';
+import { KEPT_FOR_MS, keepOrder } from './keep';
 import { isOrderId } from './order';
 
 /** How often the page asks for the order's state, and how many times before it says "late". */
@@ -22,7 +23,7 @@ export type BuyView =
   | { readonly kind: 'ordering'; readonly product: LicenceProduct }
   /** The code is kept; the tab is on its way to the widget. */
   | { readonly kind: 'leaving' }
-  /** This tab can't keep the code, so no payment started. */
+  /** This browser can't keep the code, so no payment started. */
   | { readonly kind: 'storage' }
   /** Too many orders from this address. */
   | { readonly kind: 'limited' }
@@ -32,9 +33,11 @@ export type BuyView =
   | { readonly kind: 'confirming' }
   /** Every try said pending (or failed). */
   | { readonly kind: 'late' }
-  /** Paid, and this tab has the code. */
-  | { readonly kind: 'paid'; readonly code: string; readonly product: LicenceProduct }
-  /** Paid, but this tab doesn't have the code. */
+  /** Paid, and this browser has the code. */
+  | { readonly kind: 'paid'; readonly kept: KeptOrder }
+  /** "I've saved it": the code left this browser; the page holds it until it's left, for "Show the code again". */
+  | { readonly kind: 'saved'; readonly kept: KeptOrder }
+  /** Paid, but this browser doesn't have the code. */
   | { readonly kind: 'lost' }
   | { readonly kind: 'refunded' }
   /** No such order (swept after 30 days, or a link that isn't one). */
@@ -42,12 +45,12 @@ export type BuyView =
 
 export type StartResult = { readonly kind: 'leave'; readonly widget: string } | { readonly kind: 'storage' | 'limited' | 'failed' };
 
-/** Makes an order and keeps its code in the tab: `leave` for the widget, or why not. */
-export async function startOrder(api: BuyApi, storage: StorageOf, product: LicenceProduct, lang: Lang): Promise<StartResult> {
+/** Makes an order and keeps its code in the browser for 30 days from `now`: `leave` for the widget, or why not. */
+export async function startOrder(api: BuyApi, storage: StorageOf, product: LicenceProduct, lang: Lang, now: number): Promise<StartResult> {
   const answer = await api.order(product, lang);
   if (!answer.ok) return { kind: answer.error === 'limited' ? 'limited' : 'failed' };
   const { order, code, widget } = answer.value;
-  return keepOrder(storage, order, { code, product }) ? { kind: 'leave', widget } : { kind: 'storage' };
+  return keepOrder(storage, order, { code, product, expires: now + KEPT_FOR_MS }) ? { kind: 'leave', widget } : { kind: 'storage' };
 }
 
 export type PollResult = 'paid' | 'refunded' | 'unknown' | 'late' | 'stopped';
@@ -72,8 +75,8 @@ export async function pollOrder(api: BuyApi, order: string, wait: (ms: number) =
   return 'late';
 }
 
-/** The view for a finished poll: a paid order shows its code only where this tab kept it. */
+/** The view for a finished poll: a paid order shows its code only where this browser kept it. */
 export function viewAfterPoll(result: Exclude<PollResult, 'stopped'>, kept: KeptOrder | null): BuyView {
   if (result !== 'paid') return { kind: result };
-  return kept === null ? { kind: 'lost' } : { kind: 'paid', code: kept.code, product: kept.product };
+  return kept === null ? { kind: 'lost' } : { kind: 'paid', kept };
 }
