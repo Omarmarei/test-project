@@ -1,93 +1,93 @@
-# Lablo IPTV: relay leg 284 opening prompt (written by leg 283, 2026-12-03)
+# Lablo IPTV: relay leg 285 opening prompt (written by leg 284, 2026-12-04)
 
-You are leg 284 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
+You are leg 285 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
 
 **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md), Omar 2026-11-28) builds **Lablo 1.1**: a paid app (a 6-week trial per TV, then a lock), 14 new features, Samsung 2020 and up, built for Chromium 68. **v1** is git tag `v1` at `daa8d58`: never move or delete it. Omar's decisions are in RELAY.md's "Phase 2: Omar's decisions" (15 so far).
 
 **Handovers are slim (step 78hd).** Everything that waits on Omar lives in one tracked file, [docs/omar-checklist.md](docs/omar-checklist.md). **Link it; don't copy it.** Add an item when a leg leaves Omar something new, and remove one when he confirms it.
 
 ## Status
-- **Legs 1-282** did every step up to 78x1a, plus 78x1b's build. Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
-- **Leg 283 (this one): two steps merged, so 78x (the trial's loopholes) is done.**
-  - **78x1b** ("Not now" means no free trial on the TV): PR #317, merged as `ebe0e5e`.
-    - Leg 282 had left the `e2e:web` spec unrun. It passed 2/2 here after a fresh `build:web`.
-    - The consent-note mutant was killed at `onboarding.spec.ts:194`.
-    - CI went 10/10 after one rerun (the extras setBusy race).
-  - **78x2** (a TV that never reaches our server locks after 42 days): PR #318, merged as `c601ef2`. CI went 10/10 after one rerun (the phone-remote latency race).
-    - **The policy:** `neverOnlinePolicy()` in `packages/data/src/config-policy.ts`. Its `neverOnline` flag makes `licenceStatus` count the 42 days even after "Not now".
-    - **How main picks it:** `licencePolicyOf` in `apps/tv/src/licence/licence-schedule.ts`.
-      - A config answer of `none` gives `undefined` (wait) until this start's fetch answers, then the policy if that fetch failed too.
-      - A verified doc decides as before.
-    - **The switch:** `__NEVER_ONLINE_LOCK__`, from `neverOnlineLockFor` in `tv-defines.config.ts`.
-      - It is on only in a TV build with a production API, so it stays off until step 34.
-      - The desktop takes `?never-online=1` (`readNeverOnline`, `apps/tv/src/data/params.ts`).
-    - **Checks:** e2e `licence-never-online.spec.ts` 4/4; mutation 13/13 (`artifacts/mutate78x2.py`); `pnpm test` 14,129; `build:tv` main.js 492.9 KB.
-- RELAY is ticked for 78x, 78x1, 78x1b and 78x2, with progress-log rows. The tick commit `1db7d4d` is pushed.
+- **Legs 1-283** did every step up to 78x2. Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
+- **Leg 284 (this one): 78x3 merged** (a sticky lock against country hopping, decision 15). PR #319, merged as `bfcf626`; the RELAY tick `fa155a7` is pushed.
+  - **The server:** once a TV's trial began under a locking rule, the rules are matched with the country it began in, never the request's.
+    - The country is `Trial.lockCountry`, written in the same statement as the first `lockFrom`.
+    - In `apps/web/src/server/licence.ts`: `ruleInputOf` picks the input, `lockFromOf` writes the country, and `endTrial` (the lock voucher) writes it only with a first date.
+  - **Omar's switch-off still works:** the TV's platform, its version or the trial's own country switched off, no rule, and no policy each give `exempt`. A licence wins anywhere.
+  - **The TV** (`packages/data/src/licence-state.ts`): past a token's hold, a config with the lock off no longer frees a `trial` or `locked` token. The TV reads `locked` (`unchecked`).
+  - **The migration** is `20261204090000_trial_lock_country`: `lockCountry TEXT` with CHECK `Trial_lockCountry`. It is applied to the local dev database only.
+  - **Checks:**
+    - Postgres tests written first; `test:web` 380; `pnpm test` 14,130;
+    - mutation 21/21 (`artifacts/mutate78x3.py`);
+    - e2e `licence-time` and `licence-lock` 17/17; text-fit 4/4 locally;
+    - lint, typecheck, rights-names, `build:tv`.
+  - **CI** went 10/10 after two reruns of `verify (e2e 2/2)`, both in text-fit and neither from this change (see the gotchas).
+  - **Docs:** ADR-016 §D (the "Built in step 78x3" bullet), §E and §G; architecture.md "Built in step 78x3"; runbook licence.md support item 7; omar-checklist §2 (78x3's three calls).
 
 ## Read first (keep it narrow: memory relay-leg-context-budget)
-1. **RELAY.md lines 3292-3296:** the 78y block's header, and **78x3** with its "Refine carefully" and "Tests first" lines. Lines 3297-3300 (78x4) only if 78x3 turns out small.
-2. **ADR-016 §D** (`docs/adr/ADR-016-licence-trial-token-household.md`, from line 128): what the token says, today's rule ("a TV whose trial began, and that now matches no locking rule, is `exempt`"), and 71b1.
-3. **The server's licence code:**
-   - `apps/web/src/server/licence.ts`: its header (line 18, "the rule is today's"), the request's rule input (line 195, `requestCountry`), then `claimTv` and `tokenFor` (grep them).
-   - `apps/web/prisma/schema.prisma`'s `model Trial` (line 119).
-   - `packages/protocol/src/rules.ts`: `matchesRule` (75) and `licenceRuleFor` (91).
-4. **Memory:** iptv-web-backend-gotchas (Postgres race tests, raw SQL timestamps, "a new `Trial` column breaks two exact-row tests, never overload `lockFrom`" from leg 281, local migrations), iptv-repo-public-lablo, gh-pr-checks-watch-race, mutation-script-windows.
+1. **RELAY.md lines 3303-3306:** step **78x4**, its "Refine against" and its "Tests first" lines. Read lines 3307-3310 (78y1) only if 78x4 turns out small.
+2. **ADR-016 §B** (`docs/adr/ADR-016-licence-trial-token-household.md`, from line 76): the household, its seats, who may remove a seat.
+3. **The server:**
+   - `apps/web/src/server/licence.ts`: `LICENCE_LIMITS` (line 130), `lockHousehold`, `seatIn` (about line 456) and `removeSeat` (about line 530). Grep the names; the lines moved in 78x3.
+   - `apps/web/prisma/schema.prisma`'s `model Household` and `model Seat` (from about line 140).
+   - The support CLI: `apps/web/admin/licence-cli.ts`, and its tests in `apps/web/test/licence-admin.web.test.ts`.
+4. **The TV:** `apps/tv/src/licence/screens/seats.ts` and `SeatsScreens.tsx` (the removal and its failures), and their words in en-licence.ts and ar.
+5. **Memory:** iptv-web-backend-gotchas (legs 275, 281 and 284: race tests, a new column's exact-row tests, local migrations, CHECKs), iptv-text-fit-check, iptv-ui-test-gotchas, iptv-repo-public-lablo, gh-pr-checks-watch-race, mutation-script-windows.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean apart from gitignored files.
-   - `log --oneline -3` shows this handover's commit, then `1db7d4d`, then `c601ef2`. origin/main is `c601ef2`.
+   - `log --oneline -3` shows this handover's commit, then `fa155a7`, then `bfcf626`. origin/main is `bfcf626`.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
    - Docker's `lablo-web-postgres-1` is up.
-2. **78x3, a sticky lock against country hopping (decision 15).** Refine first, as its step says:
-   - **Omar's switch-off must still work:** a store, platform or version switched off gives `exempt`. So must a country he switches off, for TVs whose trial began there.
-   - **The candidate:** evaluate today's rule with the trial's own country, kept on the `Trial` row when it began, instead of the request's country.
-   - **Keep only a country code**, nothing more personal.
-   - **A real mover:** a bought licence stays; only an unlicensed trial is sticky.
-   - **The TV's own matching:** does `licence-state` and 78x2's never-online path have to agree? The never-online policy has no rule, so likely not; say so in the ADR.
-   - **The schema** gets a local dev migration only. **Never overload `lockFrom`.**
-   - **The docs:** amend ADR-016 §D.
-   - Write the refinement under the step, then: tests first (Postgres), mutation, `test:web`, the PR routine.
-3. **Then, in order:** 78x4 (cap seat changes per household), 78y1 (Your TVs asks the parental PIN), 78y2 (Jerusalem in the city list), 78y3 (the relay's room cap). **78y3 must merge before step 34's relay deploy.**
-4. **The Samsung smoke** is due in leg 285 (every 5th leg), only if the TV answers by itself. Legs 275 and 280 skipped it: the PC was on home Wi-Fi.
+2. **The Samsung smoke is due this leg** (every 5th leg), only if the TV answers by itself (memory iptv-samsung-tv and iptv-tv-autonomous-muted). Rescan `:8001` first. Legs 275 and 280 skipped it because the PC was on home Wi-Fi. If it doesn't answer, skip it and say so.
+3. **78x4: cap seat changes per household** (decision 15). Refine first, as its step says, and write the refinement under it:
+   - **The number and the window:** about 5 removals in 30 days. Decide whether a join after a removal counts. The first 5 joins stay free.
+   - **Counted under the household row's lock** (`lockHousehold`'s `SELECT … FOR UPDATE`), as seats are.
+   - **The schema:** a local dev migration only. A new column on `Household` changes `database.web.test.ts`'s column list.
+   - **The TV:** a clear refusal in en and ar, saying when the TV can change again, or to contact support. This needs a text-fit look.
+   - **Support:** a CLI command resets the count (runbook licence.md).
+   - **Then:** tests first (Postgres: the cap at N and N+1, the window's end, two households side by side, the reset; the TV's refused screen in en and ar in e2e), mutation, `test:web`, text-fit, then the PR routine.
+4. **Then, in order:** 78y1 (Your TVs asks the parental PIN), 78y2 (Jerusalem in the city list), 78y3 (the relay's room cap). **78y3 must merge before step 34's relay deploy.**
 
 ## Git state to expect
 - **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`:
-  - This handover's commit, on `1db7d4d` (the RELAY tick), on `c601ef2` (the merge of PR #318) = origin/main.
-  - Pushed; no PR open; the repo is PRIVATE.
+  - this handover's commit, on `fa155a7` (the RELAY tick), on `bfcf626` (the merge of PR #319) = origin/main;
+  - pushed; no PR open; the repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: the relay never touched it. Its `.wrangler/` is untracked and not ours.
-- **Local dev database** `lablo` is at `20261203190043_trial_no_trial` (test-only). **Nothing is in production.**
+- **Local dev database** `lablo` is at `20261204090000_trial_lock_country` (test-only). **Nothing is in production.**
 - **Gitignored but present:**
-  - `node_modules`, `apps/web/.env`, `.cache/*`, `apps/web/src/generated/prisma`;
-  - `apps/web/.next`, built in this leg from `ebe0e5e`'s server, which `c601ef2` didn't change;
-  - `dist/`, built in this leg from 78x2;
-  - `artifacts/`:
-    - the scripts `mutate78x1b.py` and `mutate78x2.py`, with their `-out/` folders and `-<group>.log` files;
-    - the logs `e2eweb78x1b.log`, `e2e78x2.log`, `unit78x2.log`, `lint78x2.log`, `build78x2.log` and `buildweb78x1b.log`;
-    - screenshots `artifacts/screenshots/licence-never-online-{en,ar}-day43.png`.
+  - `node_modules`, `apps/web/.env`, `.cache/*`, `apps/web/src/generated/prisma` (regenerated for `lockCountry`);
+  - `apps/web/.next`, from leg 283: it predates 78x3's server change, so run `pnpm build:web` before any `e2e:web`;
+  - `dist/`, built this leg from 78x3;
+  - `artifacts/`: `mutate78x3.py` with `mutate78x3-out/` and its `-data`/`-web1`/`-web2` logs, plus the logs `web78x3-red.log`, `web78x3-green.log`, `testweb78x3.log`, `typecheck78x3.log`, `lint78x3.log`, `unit78x3.log`, `build78x3.log`, `e2e78x3.log` and `textfit78x3.log`.
 - **Nothing is running.**
 
 ## Verified vs not
-- **Verified in leg 283:**
-  - lint (whole repo), typecheck, `pnpm test` 14,129, the rights-names test, `build:tv`;
-  - e2e `licence-never-online.spec.ts` 4/4;
-  - `e2e:web` `licence-no-trial-api.spec.ts` 2/2;
-  - mutation: 78x1b's e2e 2/2, 78x2's 13/13. Every kill was read at its intended test, and every control survived;
-  - CI 10/10 on PRs #317 and #318.
-- **Not run:** `verify:engines` (no CSS change), `test:web` (no server change), text-fit (no new text).
-- **Migrations and deploys:** none in production. Definition of Done items 3-4 are N/A until step 34, which must apply `20261203190043_trial_no_trial` with the rest.
+- **Verified in leg 284:**
+  - the new Postgres tests failed on the old code (11 red), then passed;
+  - `test:web` 380, `pnpm test` 14,130, lint, typecheck, rights-names, `build:tv`;
+  - mutation 21/21: every kill read at its intended test, and every control survived;
+  - e2e `licence-time` and `licence-lock` 17/17, and `text-fit` 4/4 on the branch;
+  - CI 10/10 on PR #319.
+- **Not run:** `e2e:web` (no route or answer shape changed); `verify:engines` (no CSS); a text-fit look (no new text).
+- **Migrations and deploys:** none in production. Definition of Done items 3-4 are N/A until step 34, which must apply `20261203190043_trial_no_trial` and `20261204090000_trial_lock_country` with the rest.
 
 ## Gotchas and lessons
-**This leg (283), saved in memory:**
-- **A TV that never reaches a server, in e2e:** add `&never-online=1`, and abort both `**/v1/config` and `**/v1/licence/check` with `page.route` (iptv-ui-test-gotchas, "Leg 283").
-- **`e2e:web` after a server commit needs `pnpm build:web` first.** Compare `apps/web/.next/BUILD_ID`'s time with `git log -1 -- apps/web/src`.
-- **From step 34, store builds count 42 days with no config** (iptv-samsung-tv). Setting `PRODUCTION_API_BASE` turns `__NEVER_ONLINE_LOCK__` on, so a test TV build that can't reach a config shows a countdown and locks 42 days after its first start.
-- **Background CI polls can be reaped under memory pressure** (one was, mid-wait). Don't restart it in the background. Bounded foreground loops of up to 9 minutes, with the script in the scratchpad, finished the wait.
+**This leg (284), saved in memory:**
+- **Write a sibling column only with a first value, in the same UPDATE:** `CASE WHEN "lockFrom" IS NULL THEN $c::text ELSE "lockCountry" END`, since a SET's right-hand sides read the old row. A race test whose competitor writes the date with a **null** country kills both the "always overwrite" and the `COALESCE` mutants (iptv-web-backend-gotchas, "Leg 284").
+- **`lockFrom` = max(`firstSeen`, the rule's `from`):** `firstSeen` is the TV's first request ever, not its first check under a lock. One of my tests assumed otherwise.
+- **A CHECK on a country code:** list the letters rather than trust `[A-Z]` under a collation. A raw `pg` UPDATE with a `Date` param stores local time.
+- **text-fit flakes on `verify (e2e 2/2)`** (iptv-ci-media-ffmpeg-apt, "Leg 284"):
+  - a new one: the prayer time's "Alert" lost a key press (`notice`, not `pause`, at `text-fit.spec.ts:561`);
+  - the XX:59 guide trap. text-fit runs about 16 minutes into the job, so a rerun started at XX:40-45 lands on XX:59. Check the clock before a rerun, and run text-fit locally meanwhile (2 minutes).
 
 **Not in memory (this step only):**
-- **A config's `load` answer is `none` with `failure: null`; a failed fetch is `none` with a failure.** `licencePolicyOf` uses that to tell "not fetched yet this start" from "fetched and failed".
-- **78x3's refinement names "the never-online path of 78x2".** That path has no rule (`lockFrom` 0, no country), so a country can't switch it off. Only a fetched doc can, which then replaces it.
+- **78x3's consequences, which Omar may overturn** (omar-checklist §2):
+  - a real mover is held after a pass ends;
+  - it works both ways: a TV in a lock-off country that once reaches us through a locking country is held to that country's rule;
+  - support can't move a trial's country.
+- **The TV's lock-off path** now keys on the token's state. `licensed` and `exempt` tokens past their hold still read by the TV's own rule.
 
 **Still true from earlier legs** (full lists: `git show 8e9970c:HANDOVER.md` and `git show 01a862c:HANDOVER.md`, "Gotchas and lessons"):
 - **Editing:** Edit and Write only, never a heredoc, `sed` or an inline script. Commit messages still use `git commit -F - <<'EOF'`.
@@ -95,15 +95,16 @@ You are leg 284 of relay run `iptv-20261101-214120`. **Lablo** is a content-free
 - **Never edit a TV source while `pnpm e2e` runs** (Vite reload).
 - **Playwright flags:** write `--project=chromium`, and filter by `file:line` (a quoted `-g` under `cmd /c` finds no tests).
 - **A new `-api` spec goes in both playwright lists;** the next one takes front block `10.240.x.y`.
-- **Bundle sizes:** main.js (Tizen) is 492.9 of 500 KB, settings.js 186.7 of 200. Keep new screens in lazy files.
+- **`e2e:web` after a server commit needs `pnpm build:web` first.**
+- **Bundle sizes:** main.js (Tizen) is 492.9 of 500 KB, settings.js 186.7 of 200, the licence worker 120.1 of 150. Keep new screens in lazy files: licence.js carries the household screens.
 - **CI:**
-  - Known flakes: `auto-next` ar-SA, telemetry 30 s, `epg-declared-300mb`, `search-throttled`, the extras setBusy race (this leg), artifact-upload ECONNRESET, the media installs, and the phone-remote latency race (this leg).
-  - e2e 2/2's 25-min cap after a slow install: `gh run rerun <run> --failed`.
+  - Known flakes: `auto-next` ar-SA, telemetry 30 s, `epg-declared-300mb`, `search-throttled`, the extras setBusy race, artifact-upload ECONNRESET, the media installs, the phone-remote latency race, and the two text-fit ones above.
+  - e2e 2/2's 25-minute cap after a slow install: `gh run rerun <run> --failed`.
 - **Shell:**
   - Foreground `sleep` is refused: use `timeout N tail -f /dev/null`.
   - Docker paths need `MSYS_NO_PATHCONV=1`.
   - Python needs `newline=""` and `-X utf8`.
-  - No `jq` binary (`gh --jq` works); never a bare `git stash`.
+  - No `jq` binary (`gh --jq` works); never a bare `git stash`; no `prettier` in the repo (lint covers it).
 
 ## Working rules
 - **Git:**
@@ -118,18 +119,18 @@ You are leg 284 of relay run `iptv-20261101-214120`. **Lablo** is a content-free
   1. Run the secrets scan on the new commits.
   2. Flip public with **the exact command alone in its own Bash call**: `gh repo edit Omarmarei/Lablo --visibility public --accept-visibility-change-consequences`.
   3. Wait about 25 s, push, then `gh pr create --body-file`. About 20 s later, confirm all 10 checks.
-  4. Poll in bounded loops; merge on green with `gh pr merge N --merge`.
+  4. Poll in bounded foreground loops of up to 9 minutes (the script was in the leg's scratchpad: rewrite it). Merge on green with `gh pr merge N --merge`.
   5. Flip private at once (the exact command alone), wait about 20 s, then `git fetch` and `merge --ff-only origin/main`.
 - **Merges:** IPTV PRs merge on green CI without Omar (merge commit, branch kept), never on red. A persistent red caused by the CI environment is a needs-you.
 - **Production:** nothing before step 34. A deploy, a production migration, a store submission, a Cloudflare action and a production data write each need Omar's one-word OK.
 - **TVs:**
-  - Only the Samsung smoke every 5th leg (next: 285), when the TV answers by itself.
+  - Only the Samsung smoke every 5th leg (this one, 285), when the TV answers by itself.
   - Never ask Omar to act at a TV; mute Lablo after launch.
 
 ## Open decisions and gates
 All in [docs/omar-checklist.md](docs/omar-checklist.md):
-- §2, **new this leg:** 78x2's call to confirm. A never-online TV that said "Not now" gets the 42 days, not a lock from the start. The count is on only once step 34 gives the production server.
-- §2: 78x1's no-ID question (a platform that gives no ID keeps its trial until he answers), and the other answers waiting.
+- §2, **new this leg:** 78x3's calls to confirm (a mover is held after a pass ends; it works both ways; support can't move a country).
+- §2: 78x2's "Not now" call, 78x1's no-ID question, and the other answers waiting.
 - §1: the parallel track. §3: counsel.
 
 ## Checks for Omar
