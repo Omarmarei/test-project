@@ -116,6 +116,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **The TV's answer is main's alone:** `PolicyLicence.web` rides with the policy to the licence worker, which ignores it, and `policyKey` leaves it out, so switching the QR runs no check.
   - **Ids are per list:** a `web` rule may reuse a lock rule's id (the lists are matched apart).
   - **Nothing shows yet:** the Buy screen reads `LicenceSource.web` from step 78w4b2, which also puts a match-all `on: true` rule in the dev config.
+- **Built in step 78w4b2a** (`phone.ts`, `buy.ts`'s `phone` action; architecture.md "Built in step 78w4b2a"): the Buy screen reads `web` at each opening; "Buy on your phone" runs the create run, then the QR screen of `<API base>/buy?h=<household id>&lang=` with a check every 10 s for 10 minutes from each showing, the wait going on after Close; the licence's arrival is a purchase's. licence.js holds its own copy of core's QR encoder. Nothing shows until a config turns `web` on (78w4b2b).
 
 ### D. State: a per-TV token, signed online
 - **`{doc, sig}`:** the token's exact text and its Ed25519 signature, the same pattern as the config. The server's online key (`LABLO_LICENCE_KEY`, an env value) signs it. The TV verifies the signature against the config's `tokenKeys` before it parses the text.

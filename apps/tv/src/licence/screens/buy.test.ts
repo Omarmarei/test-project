@@ -1179,6 +1179,15 @@ describe('the Buy screen: "Buy on your phone" (step 78w4b2a)', () => {
     await settle();
     await vi.advanceTimersByTimeAsync(PHONE_EVERY_MS);
     expect(t.asks).toHaveLength(7);
+    // Again while the next check waits for its turn: that turn is the earlier showing's, and never comes.
+    t.asks[6]!.resolve(answer(null));
+    await settle();
+    await phoneOk(t);
+    t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
+    await settle();
+    expect(t.asks).toHaveLength(9);
+    await vi.advanceTimersByTimeAsync(PHONE_EVERY_MS * 2);
+    expect(t.asks).toHaveLength(9);
   });
 
   it('the licence comes from another check (lifetime), a code kept before: the QR screen and the Buy screen close, the page thanks, no more checks', async () => {
@@ -1201,6 +1210,30 @@ describe('the Buy screen: "Buy on your phone" (step 78w4b2a)', () => {
     expect(t.nav.top.id).toBe(LICENCE_CODE_SCREEN);
     expect(t.page.code.value).toBe(CODE);
     expect(t.page.bought.value).toBe(true);
+  });
+
+  it('a later showing, the code kept since: its licence closes the Buy screen, no code screen again', async () => {
+    const t = await showing();
+    t.shown.value = view({ state: 'licensed', ends: T0 + 365 * DAY, seats: 1, household: true });
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_CODE_SCREEN);
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    const actions = licenceActions(t.shown.peek(), true, true);
+    t.nav.top.focus('actions', actions.indexOf('buy'));
+    t.nav.handle('OK');
+    t.shelves.at(-1)!.resolve(SHELF);
+    await settle();
+    // (The restore's id: a code is kept.)
+    t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
+    await settle();
+    await phoneOk(t);
+    t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_PHONE_SCREEN);
+    t.shown.value = view({ state: 'licensed', ends: T0 + 730 * DAY, seats: 1, household: true });
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
   });
 
   it('a pass over a pass: the same end isn\'t it, a later one is; nor is a trial', async () => {
