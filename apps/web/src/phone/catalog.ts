@@ -211,6 +211,7 @@ export const EN = {
   'remote.channelNumberError': 'Type a number from {min} to {max}.',
   'remote.editSave': 'Save',
   'remote.editSaving': 'Saving on your TV…',
+  'remote.editSaved': 'Saved on your TV.',
   'remote.editRefused': 'Your TV didn’t change it.',
   'remote.editLocked': 'Change this on your TV: its PIN guards this channel.',
   // The favourites lists' edits (RELAY step 78f2b): the TV's own words where it has them.
@@ -452,6 +453,7 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'remote.channelNumberError': 'اكتب رقمًا من {min} إلى {max}.',
   'remote.editSave': 'حفظ',
   'remote.editSaving': 'جارٍ الحفظ على تلفازك…',
+  'remote.editSaved': 'تم الحفظ على تلفازك.',
   'remote.editRefused': 'لم يغيّر تلفازك ذلك.',
   'remote.editLocked': 'غيّر هذا على تلفازك: رمزه السري يحمي هذه القناة.',
   'remote.addToList': 'أضف إلى قائمة',

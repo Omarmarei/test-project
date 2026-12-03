@@ -41,3 +41,91 @@ export const PAD_LABELS: Readonly<Record<Named, MessageKey>> = {
 export function padDigit(key: (typeof PAD_DIGITS)[number]): string {
   return key.slice(6);
 }
+
+/** The keys a hold repeats (step 78h2), as on the remotes: the arrows and the channel keys. */
+export const PAD_REPEATS = ['UP', 'DOWN', 'LEFT', 'RIGHT', 'CH_UP', 'CH_DOWN'] as const satisfies readonly PadKey[];
+/** A press still held after this long sends its key, then repeats it. */
+export const REPEAT_DELAY_MS = 400;
+/** A held key's next goes this long after the last, once the last one's answer came. */
+export const REPEAT_EVERY_MS = 150;
+
+/** The timers a hold runs on (the page's own; fakes in tests). */
+export interface RepeatTimers {
+  set(run: () => void, ms: number): unknown;
+  clear(handle: unknown): void;
+}
+
+/** A pad's presses (step 78h2): a tap's key on its click, a held arrow's or channel key's repeated. */
+export interface KeyRepeat {
+  /** A pointer down on `key`'s button: a hold of a key that repeats starts. */
+  down(key: PadKey): void;
+  /** The hold ends: the pointer's up, cancel or leave; the link down; the page hidden or the pad gone. */
+  stop(): void;
+  /**
+   * The button's click (`pointer`: a pointer's, not the keyboard's): the key, unless it ends a hold
+   * that repeated (its keys went already).
+   */
+  click(key: PadKey, pointer: boolean): void;
+}
+
+/**
+ * Presses for `send`, which settles on the TV's answer or the key's loss. A hold sends its key at
+ * REPEAT_DELAY_MS, then again every REPEAT_EVERY_MS while held, each once the last one's answer came:
+ * a slow TV gets no backlog, and its focus doesn't run on after the release.
+ */
+export function createKeyRepeat(send: (key: PadKey) => Promise<void>, timers: RepeatTimers): KeyRepeat {
+  const repeats: ReadonlySet<PadKey> = new Set(PAD_REPEATS);
+  interface Hold {
+    readonly key: PadKey;
+    timer: unknown;
+    repeated: boolean;
+    due: boolean;
+    answered: boolean;
+  }
+  let hold: Hold | null = null;
+  // The click that ends a hold that repeated sends nothing.
+  let quiet = false;
+  const fire = (h: Hold): void => {
+    if (hold !== h) return;
+    h.repeated = true;
+    h.due = false;
+    h.answered = false;
+    h.timer = timers.set(() => {
+      h.timer = null;
+      h.due = true;
+      if (h.answered) fire(h);
+    }, REPEAT_EVERY_MS);
+    const answered = (): void => {
+      h.answered = true;
+      if (h.due) fire(h);
+    };
+    send(h.key).then(answered, answered);
+  };
+  const stop = (): void => {
+    const h = hold;
+    if (h === null) return;
+    hold = null;
+    if (h.timer !== null) timers.clear(h.timer);
+    quiet = h.repeated;
+  };
+  return {
+    down(key) {
+      stop();
+      quiet = false;
+      if (!repeats.has(key)) return;
+      const h: Hold = { key, timer: null, repeated: false, due: false, answered: false };
+      hold = h;
+      h.timer = timers.set(() => {
+        h.timer = null;
+        fire(h);
+      }, REPEAT_DELAY_MS);
+    },
+    stop,
+    click(key, pointer) {
+      stop();
+      const skip = pointer && quiet;
+      quiet = false;
+      if (!skip) send(key).catch(() => undefined);
+    },
+  };
+}

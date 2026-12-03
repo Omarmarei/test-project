@@ -67,9 +67,10 @@ export interface Remote {
   /**
    * A pad key (step 78b1): the TV takes it (`keyAnswer` taken) or refuses it. A key with no answer
    * (`busy`, `offline`, `lost`, `timeout`, `ended`) says nothing more: the status line says the link,
-   * and a key is never sent again (it could press twice).
+   * and a key is never sent again (it could press twice). Settles on its answer, or its loss (step
+   * 78h2: a held key's next waits for it).
    */
-  key(key: RelayKey): void;
+  key(key: RelayKey): Promise<void>;
   /** The box's whole text, typed for the TV's field (step 78c). */
   type(text: string): void;
   /** Enter in the box: the field is done (the TV moves on). */
@@ -93,7 +94,7 @@ export interface Remote {
 const NOTHING: Remote = {
   rejoin: () => undefined,
   close: () => undefined,
-  key: () => undefined,
+  key: () => Promise.resolve(),
   type: () => undefined,
   submit: () => undefined,
   search: () => undefined,
@@ -143,8 +144,11 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
     if (name === 'link') {
       const link = value as { connected: boolean; tv: boolean };
       deps.dispatch({ type: 'link', connected: link.connected, tv: link.tv });
-    } else if (name === 'hello') deps.dispatch({ type: 'hello', sas: (value as { sas: string }).sas });
-    else if (name === 'taken') deps.dispatch({ type: 'taken', sas: (value as { sas: string }).sas });
+    } else if (name === 'hello') {
+      // The TV's language too (step 78h1): the page marks the TV's own words with it.
+      const hello = value as { sas: string; lang: string };
+      deps.dispatch({ type: 'hello', sas: hello.sas, lang: hello.lang });
+    } else if (name === 'taken') deps.dispatch({ type: 'taken', sas: (value as { sas: string }).sas });
     else if (name === 'ended') {
       const why = (value as { why: PhoneEndReason }).why;
       if (DROPS_SEAT.includes(why)) deps.seats.drop(target.room);
@@ -176,11 +180,10 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
     deps.dispatch({ type: 'join' });
   };
   join();
-  const key = (name: RelayKey): void => {
-    void relay.request({ k: 'key', key: name }).then((outcome) => {
+  const key = (name: RelayKey): Promise<void> =>
+    relay.request({ k: 'key', key: name }).then((outcome) => {
       if (outcome.ok && outcome.answer.k === 'ack') deps.dispatch({ type: 'keyAnswer', taken: outcome.answer.why === undefined });
     });
-  };
   const send = (): void => {
     const f = typing.field;
     const waiting = typing.waiting;

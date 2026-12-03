@@ -166,7 +166,7 @@ describe("the remote page's controller", () => {
     // The TV's six digits, from the reveal the phone committed to: the page shows the same.
     const sas = session.confirm(fromBase64Url((hello as { np: string }).np)!);
     expect(sas).toMatch(/^\d{6}$/);
-    expect(s.events.slice(2)).toEqual([{ type: 'link', connected: true, tv: true }, { type: 'hello', sas }]);
+    expect(s.events.slice(2)).toEqual([{ type: 'link', connected: true, tv: true }, { type: 'hello', sas, lang: 'en' }]);
     s.socket().frame(session.seal(utf8(JSON.stringify({ k: 'ack', re: (hello as { n: number }).n }))));
     expect(s.events.at(-1)).toEqual({ type: 'taken', sas });
     s.socket().frame(session.seal(utf8(JSON.stringify({ k: 'field', f: 1, input: 'text', label: 'Search', value: 'ne', max: 64 }))));
@@ -652,6 +652,30 @@ describe("the remote page's controller", () => {
     ]);
   });
 
+  it("settles a key's promise on the TV's answer, or on its loss, so a held key's next waits for it (step 78h2)", async () => {
+    const s = setup();
+    const tv = taken(s);
+    let answered = false;
+    void s.remote.key('DOWN').then(() => {
+      answered = true;
+    });
+    const sent = read(tv, s.socket().sent[s.socket().sent.length - 1]!) as { n: number };
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(answered).toBe(false);
+    s.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'ack', re: sent.n }))));
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(answered).toBe(true);
+    let lost = false;
+    void s.remote.key('UP').then(() => {
+      lost = true;
+    });
+    s.socket().drop(1006);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(lost).toBe(true);
+    // No link at all: settled at once.
+    await expect(setup('').remote.key('OK')).resolves.toBeUndefined();
+  });
+
   it('says nothing of a key with no answer: before the take, or lost with the link', async () => {
     const s = setup();
     s.socket().held(true);
@@ -677,6 +701,13 @@ describe("the remote page's controller", () => {
       s.remote.submit();
       expect(s.sockets).toEqual([]);
     }
+  });
+
+  it("passes the TV's language from its hello on, for the TV's own words (step 78h1)", () => {
+    const s = setup();
+    s.socket().held(true);
+    accept(s.socket(), { k: 'hello', v: 1, lang: 'ar' });
+    expect(s.events.filter((e) => e.type === 'hello')).toEqual([{ type: 'hello', sas: expect.stringMatching(/^\d{6}$/) as unknown as string, lang: 'ar' }]);
   });
 
   it('joins in the page’s language at the time', () => {

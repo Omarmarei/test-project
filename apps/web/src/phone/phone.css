@@ -2,7 +2,8 @@
  * The phone page (RELAY steps 31b and 31d1): one column on the TV's colours (packages/ui tokens.css).
  * Modern phone browsers only (Next 16's floor: Chrome 111, Safari 16.4), so directions are
  * logical properties and flexbox follows `dir`: no right-to-left copy to generate. System fonts:
- * the page loads nothing from another host.
+ * the page loads nothing from another host. Every tap target is at least 48 px tall, and 48 px wide
+ * unless it spans its row (step 78h1).
  */
 .phone {
   --bg: #0b0f14;
@@ -96,7 +97,7 @@
 .phone__input {
   display: block;
   width: 100%;
-  min-height: 2.75rem;
+  min-height: 3rem;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border);
   border-radius: 0.5rem;
@@ -144,7 +145,8 @@
 .phone__type .phone__type-done {
   flex: 0 0 auto;
   width: auto;
-  min-height: 2.75rem;
+  min-width: 3rem;
+  min-height: 3rem;
   margin: 0;
   margin-inline-start: 0.5rem;
   padding: 0 1rem;
@@ -245,7 +247,6 @@
 
 .phone__back {
   display: block;
-  min-height: 2.75rem;
   margin: 0 0 0.25rem;
 }
 
@@ -442,8 +443,8 @@
 
 .phone__remove {
   flex: 0 0 auto;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: 3rem;
+  height: 3rem;
   margin-inline-start: 0.5rem;
   border: 1px solid var(--border);
   border-radius: 0.5rem;
@@ -461,7 +462,7 @@
 .phone__choice {
   display: flex;
   align-items: center;
-  min-height: 2.75rem;
+  min-height: 3rem;
   margin: 0 0 0.5rem;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border);
@@ -483,6 +484,7 @@
 .phone__check {
   display: flex;
   align-items: center;
+  min-height: 3rem;
   margin: 0.5rem 0 0;
   color: var(--muted);
 }
@@ -510,6 +512,8 @@
 }
 
 .phone__link {
+  min-width: 3rem;
+  min-height: 3rem;
   padding: 0.25rem 0;
   border: 0;
   background: none;
@@ -608,7 +612,7 @@
 .phone__file-button {
   display: inline-flex;
   align-items: center;
-  min-height: 2.75rem;
+  min-height: 3rem;
   padding: 0.5rem 1rem;
   border: 1px solid var(--accent);
   border-radius: 0.5rem;
@@ -686,6 +690,7 @@
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -800,4 +805,20 @@
 
 .phone__key--zero {
   grid-column: 2;
+}
+
+/*
+ * Read by a screen reader, not shown (step 78h1: the lineup's "Saved on your TV."): clipped whole,
+ * out of the flow. Not `overflow: hidden`: its line stays inside the card, so the text-fit check
+ * doesn't read it as words cut short.
+ */
+.phone__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+  clip-path: inset(50%);
 }

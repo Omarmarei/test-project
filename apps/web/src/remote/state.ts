@@ -179,17 +179,22 @@ export interface LineupReread {
   readonly upto: number;
 }
 
-/** The lineup tab (step 78e2): its view, a shelf per scope the view reads (none before its first read), the last note, the edit controls (step 78f2a). */
+/**
+ * The lineup tab (step 78e2): its view, a shelf per scope the view reads (none before its first
+ * read), the last note, the edit controls (step 78f2a), and whether the last edit went through
+ * (step 78h1: the screen reader's "Saved on your TV.", until the next edit is sent or a view opens).
+ */
 export interface RemoteLineup {
   readonly view: LineupView;
   readonly shelves: readonly LineupShelf[];
   readonly note: RemoteSearchNote | null;
   readonly edit: LineupEdit;
+  readonly saved: boolean;
 }
 
 export const HOME: LineupView = { t: 'home' };
 export const NO_EDIT: LineupEdit = { row: null, form: null, saving: false, act: null, note: null, lists: null };
-export const EMPTY_LINEUP: RemoteLineup = { view: HOME, shelves: [], note: null, edit: NO_EDIT };
+export const EMPTY_LINEUP: RemoteLineup = { view: HOME, shelves: [], note: null, edit: NO_EDIT, saved: false };
 
 /** The scopes a view reads, in the order it shows them. */
 export function scopesOf(view: LineupView): LineupScope[] {
@@ -438,6 +443,11 @@ export type RemoteView =
 
 export interface RemoteState {
   readonly lang: Lang;
+  /**
+   * The TV's UI language from its hello (step 78h1): two lower-case letters, or null. The page keeps
+   * its own language; this marks the TV's own words (the box's label) for a screen reader's voice.
+   */
+  readonly tvLang: string | null;
   readonly view: RemoteView;
 }
 
@@ -450,7 +460,8 @@ export type RemoteEvent =
   | { readonly type: 'join' }
   | { readonly type: 'lang'; readonly lang: Lang }
   | { readonly type: 'link'; readonly connected: boolean; readonly tv: boolean }
-  | { readonly type: 'hello'; readonly sas: string }
+  /** The TV's accept: the six digits, and the TV's UI language as its hello says it (step 78h1). */
+  | { readonly type: 'hello'; readonly sas: string; readonly lang?: string }
   | { readonly type: 'taken'; readonly sas: string }
   /** The TV's answer to a pad key: taken (acked) or refused (step 78b1). */
   | { readonly type: 'keyAnswer'; readonly taken: boolean }
@@ -512,7 +523,12 @@ export const END_ACTIONS: Readonly<Record<PhoneEndReason, 'rejoin' | 'reload' | 
 };
 
 export function initialRemoteState(lang: Lang): RemoteState {
-  return { lang, view: { kind: 'starting' } };
+  return { lang, tvLang: null, view: { kind: 'starting' } };
+}
+
+/** A language from the TV's hello as the page marks the TV's words with it: two lower-case letters, else null. */
+function tvLangOf(lang: string | undefined): string | null {
+  return lang !== undefined && /^[a-z]{2}$/.test(lang) ? lang : null;
 }
 
 /** The typed code's field, empty. */
@@ -558,7 +574,7 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
       return { ...state, view: event.connected && !event.tv ? { kind: 'waiting' } : { kind: 'connecting' } };
     }
     case 'hello':
-      return following(view) ? { ...state, view: { kind: 'pairing', sas: event.sas } } : state;
+      return following(view) ? { ...state, tvLang: tvLangOf(event.lang), view: { kind: 'pairing', sas: event.sas } } : state;
     case 'taken':
       return following(view)
         ? { ...state, view: { kind: 'connected', sas: event.sas, link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP } }
@@ -604,6 +620,12 @@ type SearchEvent = Extract<RemoteEvent, { type: 'searchInput' | 'searchMore' | '
 type LineupEvent = Extract<RemoteEvent, { type: 'lineupOpen' | 'lineupMore' | 'lineupAnswer' | 'lineupNote' | 'played' }>;
 type EditEvent = Extract<RemoteEvent, { type: 'editRow' | 'editForm' | 'editInput' | 'editBad' | 'editSent' | 'edited' | 'editLists' }>;
 
+/**
+ * The action a form opens from (step 78h1): a list's name is Rename's; a new list's keeps the one
+ * before (the picker's, or none at home).
+ */
+const FORM_ACT: Readonly<Record<LineupForm['t'], LineupAct | null>> = { rename: 'rename', name: 'rename', number: 'number', pick: 'pick', delete: 'delete', new: null };
+
 /** The lineup's edit controls on the connected view (step 78f2a). */
 function edits(state: RemoteState, view: Connected, event: EditEvent): RemoteState {
   const lineup = view.lineup;
@@ -621,9 +643,9 @@ function edits(state: RemoteState, view: Connected, event: EditEvent): RemoteSta
     });
     if (!edit.saving) return planned ? next({ ...lineup, shelves }) : state;
     if (event.note !== null) return next({ ...lineup, shelves, edit: { ...edit, saving: false, note: event.note } });
-    // Made: the actions close, but a move's stay on the moved row.
+    // Made: the actions close, but a move's stay on the moved row; the screen reader hears it went.
     const moved = edit.act === 'up' || edit.act === 'down';
-    return next({ ...lineup, shelves, edit: moved ? { ...NO_EDIT, row: edit.row, act: edit.act } : NO_EDIT });
+    return next({ ...lineup, shelves, edit: moved ? { ...NO_EDIT, row: edit.row, act: edit.act } : NO_EDIT, saved: true });
   }
   if (event.type === 'editLists') {
     // The picker's lists (step 78f2b): kept only while it is open.
@@ -641,14 +663,21 @@ function edits(state: RemoteState, view: Connected, event: EditEvent): RemoteSta
       if (edit.row === null) return state;
       // Home's "New list" has no actions to go back to: its Cancel closes it (step 78f2b).
       if (event.form === null && edit.row.t === 'new') return put(NO_EDIT);
-      // The picker reads the lists afresh each time it opens.
-      return put({ ...edit, form: event.form === null ? null : { t: event.form.t, text: event.form.text, bad: false }, note: null, lists: event.form !== null && event.form.t === 'pick' ? null : edit.lists });
+      // The picker reads the lists afresh each time it opens. A form records the action it opened
+      // from, kept when Cancel goes back to the actions, where the focus returns to it (step 78h1).
+      return put({
+        ...edit,
+        form: event.form === null ? null : { t: event.form.t, text: event.form.text, bad: false },
+        act: event.form === null ? edit.act : FORM_ACT[event.form.t] ?? edit.act,
+        note: null,
+        lists: event.form !== null && event.form.t === 'pick' ? null : edit.lists,
+      });
     case 'editInput':
       return edit.form === null ? state : put({ ...edit, form: { ...edit.form, text: event.text, bad: false } });
     case 'editBad':
       return edit.form === null ? state : put({ ...edit, form: { ...edit.form, bad: true } });
     case 'editSent':
-      return edit.row === null ? state : put({ ...edit, saving: true, act: event.act, note: null });
+      return edit.row === null ? state : next({ ...lineup, edit: { ...edit, saving: true, act: event.act, note: null }, saved: false });
   }
 }
 
@@ -658,7 +687,7 @@ function lined(state: RemoteState, view: Connected, event: LineupEvent): RemoteS
   const next = (changed: RemoteLineup): RemoteState => ({ ...state, view: { ...view, lineup: changed } });
   if (event.type === 'lineupOpen') {
     const shelves = scopesOf(event.view).map((of): LineupShelf => ({ of, rows: [], total: 0, loading: true, answered: false, end: false, redo: null }));
-    return next({ view: event.view, shelves, note: null, edit: NO_EDIT });
+    return next({ view: event.view, shelves, note: null, edit: NO_EDIT, saved: false });
   }
   if (event.type === 'played') return lineup.note === event.note ? state : next({ ...lineup, note: event.note });
   // The rest act on a shelf of the view on show: another view's are dropped.
