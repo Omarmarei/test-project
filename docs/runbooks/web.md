@@ -740,6 +740,36 @@ source in the clear (architecture.md "Built in step 31e").
 - **Only this spec:** `pnpm build:web`, `pnpm web:db`, then
   `pnpm e2e:web --project=tv no-plaintext` (about 15 s).
 
+## The phone remote's "no plaintext" run (step 78i)
+
+`e2e/relay-no-plaintext.spec.ts`, in the `tv` project: the proof that the relay and the web app
+never see a phone session in the clear (ADR-017's "What the relay never sees"; architecture.md
+"Built in step 78i").
+
+- **What runs:** the TV's dev app with a named Xtream source, the relay (`wrangler dev`, rooms of
+  30 s), the real `/r` through the test front, the mock provider. One whole session per language:
+  English by the QR, Arabic by the typed code and "Allow". The pad takes the TV to its search field,
+  the box types a text, the phone's search lists the TV's channels and a hit's tap plays one, the
+  Channels tab reads the source, makes a list and renames a channel, then the phone leaves. The
+  session takes about 1.2 s of the room's 30 s.
+- **What is searched** (`leaks`, as in step 31e): every frame through the relay both ways, as the
+  phone page's socket and the TV's companion worker's sent and got them (Playwright reports a
+  dedicated worker's socket on its page), and each socket's address; the relay's record in
+  `wrangler dev`'s local observability (`/cdn-cgi/local/explorer/api/local/observability/query`:
+  its `logs` and `spans`) and wrangler's log file (`artifacts/relay-e2e-wrangler.log`, from
+  `WRANGLER_LOG_PATH`); every row of `lablo_e2e` and every request the web app got; the phone page's
+  own requests. The secrets: the source's server, login, links and name, the typed text, the query,
+  the channels' and groups' names, the list's name and the new channel name.
+- **Its own checks:** each frame one side got is one the other sent (the relay forwards frames as
+  they came), so the two recordings are the relay's view; the TV's profile keeps the secrets in the
+  clear; the relay's log holds the phone's join (a socket's line is written when it ends).
+- **When it fails,** the message names the frame (`a frame the tv sent`), the relay's record, the
+  rows or a request. A frame means a body left a device unsealed: look at the sends in
+  `phone-relay.ts` and `relay-service.ts`, and at `relay-session.ts`'s `seal`.
+- **Only this spec:** `pnpm build:web`, `pnpm web:db`, then
+  `pnpm exec playwright test -c playwright.web.config.ts --project=tv e2e/relay-no-plaintext.spec.ts --workers=1`
+  (about 30 s; stop `pnpm relay:dev` first).
+
 ## The backup (step 32a)
 
 Where a TV keeps its encrypted profile (architecture.md §3.3 B and "Built in step 32a"). The work
