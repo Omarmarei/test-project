@@ -81,7 +81,7 @@ describe('the order’s answer', () => {
       expect(isOrderId(id)).toBe(true);
       expect(pingbackOrderId(id)).toBe(id);
     }
-    for (const id of [ORDER.toUpperCase(), ORDER.slice(0, -1), `${ORDER}0`, `x${ORDER.slice(1)}`, `${ORDER}\n`, '', undefined, null, 7]) {
+    for (const id of [ORDER.toUpperCase(), `o${'A'.repeat(32)}`, ORDER.slice(0, -1), `${ORDER}0`, `x${ORDER.slice(1)}`, `${ORDER}\n`, '', undefined, null, 7]) {
       expect(isOrderId(id), String(id)).toBe(false);
       if (typeof id === 'string') expect(pingbackOrderId(id)).toBeNull();
     }

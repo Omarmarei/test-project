@@ -1194,8 +1194,8 @@ wrapper.
 
 ## The website sale (step 78w2)
 
-ADR-016 §F's and §G's "Built in step 78w2"; `apps/web/src/server/sale.ts`. The buy page that calls
-these routes is step 78w3's.
+ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
+`apps/web/src/server/sale.ts`; the buy page `apps/web/src/app/buy/page.tsx` and `apps/web/src/buy/`.
 
 | Route | Who calls it | Answer |
 |---|---|---|
@@ -1242,6 +1242,34 @@ these routes is step 78w3's.
   `curl http://localhost:3100/v1/licence/order/<order>` says `paid`. Don't open the widget URL
   with made-up keys.
 - **The migration** `20261203120000_web_orders` joins step 34's first `prisma migrate deploy`.
+
+### The buy page, `/buy` (step 78w3)
+
+- **While the sale is off** (`LABLO_WEB_PRICES` unset or empty) `/buy` is a 404, as the order
+  route. With malformed prices it shows "try later" and logs `sale: the buy page's prices refused
+  (<error>)`, naming the variable only.
+- **What the buyer sees:** the offers for the geo header's country (none: "not sold in your
+  country"), in English or Arabic (`?lang=`, else the browser's language). Buying keeps the code in
+  the tab's `sessionStorage` (`lablo.buy.<order>`), then opens Paymentwall's widget in the same
+  tab. A browser that won't keep it gets "This browser won't keep your code while you pay" and no
+  payment starts. Paymentwall sends the buyer back to `/buy?order=<id>&lang=<lang>`, which polls
+  the order every 3 s (20 tries, then "Check again") and shows the code once `paid`.
+- **The success URL's origin** is the browser's `Origin` when its host is the request's `Host`,
+  else the request URL's (`sale.ts`'s `pageOrigin`): `next start` writes `request.url` as
+  `localhost`, and a buyer sent back to another origin finds no code. Check it once on the first
+  deploy (step 34): an order's widget URL holds `success_url`.
+- **"This browser doesn't have the code"** (another tab or browser, storage cleared): the buyer
+  writes to the contact address with the reference on Paymentwall's receipt. The server keeps only
+  the code's hash; a replacement code is step 78w3b's `pnpm licence reissue --order <id>` (until
+  then, `lookup` shows whether a TV used the code).
+- **By hand** (`pnpm build:web`, then `next start` with made-up `PAYMENTWALL_*` values and
+  `LABLO_WEB_PRICES`): open `/buy`, pick an offer; the tab goes to Paymentwall's URL (don't pay with
+  made-up keys). Sign a type 0 pingback for the order (above), then open
+  `/buy?order=<order>&lang=en` in the same tab: the code shows.
+- **Tests:** `apps/web/test/buy.test.ts` and `sale.test.ts` (in `pnpm test`); e2e
+  `apps/web/e2e/buy.spec.ts` (phone project, `pnpm e2e:web apps/web/e2e/buy.spec.ts
+  --project=phone`), which stands in for Paymentwall's host with `page.route`; screenshots in
+  `artifacts/screenshots/buy-*.png`.
 
 ## The wipe restored from the real API (step 32d1)
 
