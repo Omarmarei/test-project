@@ -654,10 +654,20 @@ for (const { locale, tag } of [
             await remote.go('OK', 'licence-tvs/rows/0');
             await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '5', { timeout: 30_000 });
             await look('licence-tvs');
-            // "Remove …?" with the longest label in its title.
+            // "Remove …?" with the longest label in its title (row 0 is this TV, "Remove this TV?").
+            await remote.go('DOWN', 'licence-tvs/rows/1');
             await remote.go('OK', 'licence-remove/buttons/0');
             await look('licence-remove');
-            await remote.go('OK', 'licence-tvs/rows/0');
+            // Past the household's cap (step 78x4): five removals in 30 days, so Remove says when one is allowed again.
+            const removals = config.licence.households.get(made.householdId)!.removals;
+            removals.push(...[20, 15, 10, 5, 1].map((days) => Date.now() - days * 86_400_000));
+            await remote.go(next, 'licence-remove/buttons/1');
+            await remote.press('OK');
+            await expect(page.getByTestId('licence-remove-close')).toBeVisible({ timeout: 30_000 });
+            await look('licence-remove-capped');
+            removals.splice(0);
+            await remote.go('OK', 'licence-tvs/rows/1');
+            await remote.go('UP', 'licence-tvs/rows/0');
             // Your TVs › "Add a TV" (step 73b2b2), its views: a field problem, waiting with the new TV's
             // read, the longest notice (`join_failed`'s in both languages), then "TV added".
             for (let i = 1; i < 5; i += 1) await remote.go('DOWN', `licence-tvs/rows/${i}`);
