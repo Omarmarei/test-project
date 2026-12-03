@@ -27,6 +27,7 @@ import {
   samsungListResponseSchema,
   seatListRequestSchema,
   seatListResponseSchema,
+  seatRemoveRefusalSchema,
   seatRemoveRequestSchema,
 } from './licence';
 import {
@@ -84,6 +85,7 @@ export const SAMPLE_SCHEMAS: Readonly<Record<SampleSchema, z.ZodMiniType>> = {
   seatListRequest: seatListRequestSchema,
   seatRemoveRequest: seatRemoveRequestSchema,
   seatListResponse: seatListResponseSchema,
+  seatRemoveRefusal: seatRemoveRefusalSchema,
   purchaseRequest: purchaseRequestSchema,
   samsungListRequest: samsungListRequestSchema,
   samsungListResponse: samsungListResponseSchema,

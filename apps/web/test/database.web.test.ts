@@ -113,7 +113,8 @@ describe('the tables', () => {
     const columns = (table: string): string[] => rows.filter((row) => row.table_name === table).map((row) => row.column_name).sort();
     // `noTrial` from step 78x1a: a TV that said "Not now" to its ID. `lockCountry` from step 78x3: the country its trial began in.
     expect(columns('Trial')).toStrictEqual(['tvIdHash', 'secretHash', 'platform', 'firstSeen', 'lockFrom', 'lockCountry', 'noTrial'].sort());
-    expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt'].sort());
+    // `seatRemovals` from step 78x4: the times of its last 30 days' removals.
+    expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt', 'seatRemovals'].sort());
     expect(columns('Seat')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'labelNonce', 'labelCt', 'addedAt', 'seenAt'].sort());
     expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'refundedAt', 'createdAt'].sort());
     expect(columns('Voucher')).toStrictEqual(['codeHash', 'kind', 'maxUses', 'uses', 'createdAt'].sort());
@@ -221,6 +222,17 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     expect(row).toMatchObject({ id: hash('h'), authHash: hash('a') });
     expect(row.createdAt).toBeInstanceOf(Date);
     await expect(client.household.create({ data: { id: hash('h'), authHash: hash('b') } })).rejects.toMatchObject({ code: 'P2002' });
+  });
+
+  it('keep a household’s removal times as a list, never null, of times, never null (step 78x4)', async () => {
+    await raw.query('INSERT INTO "Household" ("id", "authHash") VALUES ($1, $2)', [hash('r'), hash('a')]);
+    expect((await client.household.findUniqueOrThrow({ where: { id: hash('r') } })).seatRemovals).toStrictEqual([]);
+    const REMOVALS = 'UPDATE "Household" SET "seatRemovals" = $1 WHERE "id" = $2';
+    expect(await refusal(REMOVALS, [null, hash('r')])).toStrictEqual({ code: '23514', constraint: 'Household_seatRemovals' });
+    expect(await refusal(REMOVALS, [['2026-12-01 09:00:00', null], hash('r')])).toStrictEqual({ code: '23514', constraint: 'Household_seatRemovals' });
+    expect(await refusal(REMOVALS, [['2026-12-01 09:00:00', '2026-12-02 09:00:00'], hash('r')])).toStrictEqual({});
+    expect((await client.household.findUniqueOrThrow({ where: { id: hash('r') } })).seatRemovals).toStrictEqual([new Date('2026-12-01T09:00:00Z'), new Date('2026-12-02T09:00:00Z')]);
+    await raw.query('DELETE FROM "Household" WHERE "id" = $1', [hash('r')]);
   });
 
   it('seat a TV in one household, under its sealed label', async () => {

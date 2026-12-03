@@ -75,6 +75,7 @@ export {
   sealedLabelSchema,
   seatListRequestSchema,
   seatListResponseSchema,
+  seatRemoveRefusalSchema,
   seatRemoveRequestSchema,
   seatSchema,
   storeRef,
@@ -101,6 +102,7 @@ export type {
   Seat,
   SeatListRequest,
   SeatListResponse,
+  SeatRemoveRefusal,
   SeatRemoveRequest,
 } from './licence';
 

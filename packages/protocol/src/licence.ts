@@ -115,6 +115,13 @@ export type SeatListRequest = z.infer<typeof seatListRequestSchema>;
 export const seatRemoveRequestSchema = z.object({ ...tvFields, ...householdFields, seat: bytes16 });
 export type SeatRemoveRequest = z.infer<typeof seatRemoveRequestSchema>;
 
+/**
+ * A removal's 409 (step 78x4): the household removed as many TVs as the server allows in its
+ * window, and `until` is when one more is allowed again (the server's time).
+ */
+export const seatRemoveRefusalSchema = z.object({ error: z.literal('conflict'), until: epochMs });
+export type SeatRemoveRefusal = z.infer<typeof seatRemoveRefusalSchema>;
+
 /** One TV in the household: a random id the server gives the seat, its sealed label, and when. */
 export const seatSchema = z.object({
   seat: bytes16,

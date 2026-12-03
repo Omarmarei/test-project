@@ -6,6 +6,7 @@
  *   refund (--store samsung|paymentwall|fake --ref <ref> | --voucher <code> | --licence <number>) [--yes]
  *   reissue --order <id> [--yes]
  *   seat-remove (--code | --household <id>) (--seat <id> | --all) [--yes]
+ *   removals-reset (--code | --household <id>) [--yes]
  *   lookup (--store … --ref … | --voucher <code> | --licence <number> | --code | --household <id>)
  *
  * - **The first line names the database** (host, port and name; never the user or the password),
@@ -23,10 +24,26 @@ import { deriveHouseholdKey, householdKeys, openSeatLabel, readBackupCode } from
 import { bytes16, bytes32, LICENCE_SEATS_MAX, voucherCode } from '@lablo/protocol';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import type { VoucherKind } from '../src/server/licence';
-import { countingLicence, newVoucherCode, VOUCHER_KINDS } from '../src/server/licence';
+import { countingLicence, newVoucherCode, SEAT_REMOVALS, seatRemovalsAt, VOUCHER_KINDS } from '../src/server/licence';
 import { pingbackOrderId } from '../src/server/stores/paymentwall';
 import type { HouseholdFound, LicenceRef, LicenceRow, ReceiptStore, ReissueOutcome, VoucherFound, WebOrderFound } from './licence-admin';
-import { findHousehold, findLicences, findVoucher, findWebOrder, findWebOrderById, householdLicences, makeVouchers, RECEIPT_STORES, refundLicences, reissueOrderCode, reissueRefusal, removeSeats, revokeVoucher, seatCount } from './licence-admin';
+import {
+  findHousehold,
+  findLicences,
+  findVoucher,
+  findWebOrder,
+  findWebOrderById,
+  householdLicences,
+  makeVouchers,
+  RECEIPT_STORES,
+  refundLicences,
+  reissueOrderCode,
+  reissueRefusal,
+  removeSeats,
+  resetSeatRemovals,
+  revokeVoucher,
+  seatCount,
+} from './licence-admin';
 
 export const LICENCE_USAGE: string[] = [
   'pnpm licence voucher --kind lifetime|pass|lock [--uses N] [--count M] [--yes]',
@@ -36,7 +53,9 @@ export const LICENCE_USAGE: string[] = [
   'pnpm licence reissue --order <id> [--yes]',
   '    replaces a lost code of a paid website order no TV used: the old code closes, the new one is printed once',
   'pnpm licence seat-remove (--code | --household <id>) (--seat <id> | --all) [--yes]',
-  '    frees one seat of the household, or all of them',
+  '    frees one seat of the household, or all of them (support’s removals don’t count against the TVs’)',
+  'pnpm licence removals-reset (--code | --household <id>) [--yes]',
+  '    forgets the household’s removals: its TVs may remove 5 TVs again in the next 30 days',
   'pnpm licence lookup (--store … --ref … | --voucher <code> | --licence <number> | --code | --household <id>)',
   '    --store paymentwall --ref also finds a website order: its dates, its code’s uses and licences',
   '',
@@ -54,11 +73,12 @@ export type LicenceCommand =
   | { readonly command: 'reissue'; readonly order: string; readonly yes: boolean }
   /** `seat` null: every seat. */
   | { readonly command: 'seat-remove'; readonly household: HouseholdRef; readonly seat: string | null; readonly yes: boolean }
+  | { readonly command: 'removals-reset'; readonly household: HouseholdRef; readonly yes: boolean }
   | { readonly command: 'lookup'; readonly target: LicenceTarget | HouseholdRef };
 
 type Refused = { readonly error: string };
 
-const COMMANDS = ['voucher', 'refund', 'reissue', 'seat-remove', 'lookup'] as const;
+const COMMANDS = ['voucher', 'refund', 'reissue', 'seat-remove', 'removals-reset', 'lookup'] as const;
 type CommandName = (typeof COMMANDS)[number];
 
 const OPTIONS = {
@@ -103,6 +123,7 @@ const ALLOWED: Readonly<Record<CommandName, readonly string[]>> = {
   refund: ['store', 'ref', 'voucher', 'licence', 'yes'],
   reissue: ['order', 'yes'],
   'seat-remove': ['code', 'household', 'seat', 'all', 'yes'],
+  'removals-reset': ['code', 'household', 'yes'],
   lookup: ['store', 'ref', 'voucher', 'licence', 'code', 'household'],
 };
 
@@ -192,7 +213,7 @@ export function parseLicenceArgs(argv: readonly string[]): LicenceCommand | Refu
   }
   if (argv.length === 0 || values.help === true) return { command: 'help' };
   const [command, ...extra] = positionals;
-  if (!isCommand(command)) return { error: 'unknown command: voucher, refund, reissue, seat-remove or lookup' };
+  if (!isCommand(command)) return { error: 'unknown command: voucher, refund, reissue, seat-remove, removals-reset or lookup' };
   if (extra.length > 0) return { error: 'one command, then its options (--code takes no value: the CLI asks for the code)' };
   for (const name of Object.keys(values)) if (!ALLOWED[command].includes(name)) return { error: `--${name} doesn’t go with ${command}` };
   const yes = values.yes === true;
@@ -218,6 +239,11 @@ export function parseLicenceArgs(argv: readonly string[]): LicenceCommand | Refu
     if ('error' in household) return household;
     if (values.seat !== undefined && !bytes16.safeParse(values.seat).success) return { error: '--seat is a seat’s id (22 characters)' };
     return { command, household, seat: values.seat ?? null, yes };
+  }
+  if (command === 'removals-reset') {
+    if ((values.code === true) === (values.household !== undefined)) return { error: 'removals-reset needs --code or --household' };
+    const household = values.code === true ? ({ by: 'code' } as const) : householdIdOf(values.household!);
+    return 'error' in household ? household : { command, household, yes };
   }
   const target = targetOf(values);
   if (target === 'needs') {
@@ -285,8 +311,14 @@ function webOrderLines(found: WebOrderFound): string[] {
   return [`website order ${found.id}: ${found.kind}, ${dates.join(', ')}`, `its code’s voucher: ${voucher}`, ...licenceLines(found.licences)];
 }
 
-/** The household and its seats; each label opened with `labelKey` when the code was given. */
-function householdLines(found: HouseholdFound, labelKey: Uint8Array | null): string[] {
+/** How many of the household's removals count at `now`, and when one more is allowed once they are all used (step 78x4). */
+function removalsLine(found: HouseholdFound, now: number): string {
+  const { counted, until } = seatRemovalsAt(found.seatRemovals, now);
+  return `removals in the last 30 days: ${counted.length} of ${SEAT_REMOVALS.limit}${until === null ? '' : `, one more from ${iso(new Date(until))}`}`;
+}
+
+/** The household, its seats and its removals; each label opened with `labelKey` when the code was given. */
+function householdLines(found: HouseholdFound, labelKey: Uint8Array | null, now: number): string[] {
   return [
     `household ${found.id}, made ${iso(found.createdAt)}`,
     `seats: ${found.seats.length} of ${LICENCE_SEATS_MAX}`,
@@ -295,6 +327,7 @@ function householdLines(found: HouseholdFound, labelKey: Uint8Array | null): str
       const label = labelKey === null ? '(sealed)' : opened === null ? '(doesn’t open with this code)' : JSON.stringify(opened);
       return `  seat ${seat.id}: ${label}, added ${iso(seat.addedAt)}, last seen ${iso(seat.seenAt)}`;
     }),
+    removalsLine(found, now),
   ];
 }
 
@@ -439,7 +472,7 @@ async function householdOf(ref: HouseholdRef, client: PrismaClient, io: CliIo): 
 async function seatRemoveCommand(command: Extract<LicenceCommand, { command: 'seat-remove' }>, client: PrismaClient, io: CliIo): Promise<number> {
   const home = await householdOf(command.household, client, io);
   if (typeof home === 'number') return home;
-  for (const line of householdLines(home.found, home.labelKey)) io.out(line);
+  for (const line of householdLines(home.found, home.labelKey, io.now())) io.out(line);
   const { seat } = command;
   if (seat !== null && !home.found.seats.some((row) => row.id === seat)) {
     io.err('No such seat in this household.');
@@ -459,13 +492,30 @@ async function seatRemoveCommand(command: Extract<LicenceCommand, { command: 'se
   return 0;
 }
 
+/** `removals-reset` (step 78x4): the household's lines, then its removals forgotten with --yes. */
+async function removalsResetCommand(command: Extract<LicenceCommand, { command: 'removals-reset' }>, client: PrismaClient, io: CliIo): Promise<number> {
+  const home = await householdOf(command.household, client, io);
+  if (typeof home === 'number') return home;
+  const now = io.now();
+  for (const line of householdLines(home.found, home.labelKey, now)) io.out(line);
+  const forgotten = plural(seatRemovalsAt(home.found.seatRemovals, now).counted.length, 'removal');
+  if (!command.yes) {
+    io.out(`Dry run: would forget ${forgotten}.`);
+    io.out(DRY_RUN);
+    return 0;
+  }
+  await resetSeatRemovals(client, home.found.id);
+  io.out(`Forgot ${forgotten}. Its TVs may remove ${SEAT_REMOVALS.limit} in the next 30 days.`);
+  return 0;
+}
+
 async function lookupCommand(command: Extract<LicenceCommand, { command: 'lookup' }>, client: PrismaClient, io: CliIo): Promise<number> {
   const { target } = command;
   if (target.by === 'code' || target.by === 'household') {
     const home = await householdOf(target, client, io);
     if (typeof home === 'number') return home;
     const licences = await householdLicences(client, home.found.id);
-    for (const line of [...householdLines(home.found, home.labelKey), ...licenceLines(licences)]) io.out(line);
+    for (const line of [...householdLines(home.found, home.labelKey, io.now()), ...licenceLines(licences)]) io.out(line);
     io.out(`counts now: ${countsNow(licences, io.now())}`);
     return 0;
   }
@@ -523,6 +573,7 @@ export async function runLicenceCli(argv: readonly string[], io: CliIo, connect:
     if (command.command === 'refund') return await refundCommand(command, connection.client, io);
     if (command.command === 'reissue') return await reissueCommand(command, connection.client, io);
     if (command.command === 'seat-remove') return await seatRemoveCommand(command, connection.client, io);
+    if (command.command === 'removals-reset') return await removalsResetCommand(command, connection.client, io);
     return await lookupCommand(command, connection.client, io);
   } catch (error) {
     io.err((error as Error).message);

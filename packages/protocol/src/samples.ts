@@ -35,6 +35,7 @@ export type SampleSchema =
   | 'seatListRequest'
   | 'seatRemoveRequest'
   | 'seatListResponse'
+  | 'seatRemoveRefusal'
   | 'purchaseRequest'
   | 'samsungListRequest'
   | 'samsungListResponse'
@@ -419,6 +420,10 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'licence.seat-list-five', schema: 'seatListResponse', input: { seats: [seat, seat, seat, seat, seat] }, issues: [] },
   { name: 'licence.seat-list-six', schema: 'seatListResponse', input: { seats: [seat, seat, seat, seat, seat, seat] }, issues: ['too_big@seats'] },
   { name: 'licence.seat-list-no-self', schema: 'seatListResponse', input: { seats: [{ seat: ID, label, addedAt: T0, seenAt: T1 }] }, issues: ['invalid_type@seats.0.self'] },
+  { name: 'licence.seat-remove-capped', schema: 'seatRemoveRefusal', input: { error: 'conflict', until: T1 }, issues: [] },
+  { name: 'licence.seat-remove-capped-no-until', schema: 'seatRemoveRefusal', input: { error: 'conflict' }, issues: ['invalid_type@until'] },
+  { name: 'licence.seat-remove-capped-other', schema: 'seatRemoveRefusal', input: { error: 'not_found', until: T1 }, issues: ['invalid_value@error'] },
+  { name: 'licence.seat-remove-capped-fraction', schema: 'seatRemoveRefusal', input: { error: 'conflict', until: T1 + 0.5 }, issues: ['invalid_type@until'] },
   { name: 'licence.purchase-samsung', schema: 'purchaseRequest', input: { ...tv, ...client, ...household, country: 'AE', store: 'samsung', product: 'pass', receipt: 'DPI2027011012345' }, issues: [] },
   { name: 'licence.purchase-fake', schema: 'purchaseRequest', input: { ...tv, ...client, ...household, country: 'AE', store: 'fake', product: 'lifetime', receipt: 'fake-1_A' }, issues: [] },
   { name: 'licence.purchase-paymentwall', schema: 'purchaseRequest', input: { ...tv, ...client, ...household, country: 'AE', store: 'paymentwall', product: 'pass', receipt: 'b1493096790' }, issues: ['invalid_value@store'] },

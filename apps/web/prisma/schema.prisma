@@ -149,6 +149,9 @@ model Household {
   /// b64url(SHA-256(auth)), from the create: the first writer claims the id.
   authHash  String
   createdAt DateTime  @default(now())
+  /// The times of its TVs' removals in the last 30 days, oldest first: at most 5 (step 78x4,
+  /// `SEAT_REMOVALS`). Support's reset empties it.
+  seatRemovals DateTime[] @default([])
   seats     Seat[]
   licences  Licence[]
 }
