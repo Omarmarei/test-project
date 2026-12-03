@@ -1200,6 +1200,7 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
 | Route | Who calls it | Answer |
 |---|---|---|
 | `POST /v1/licence/order` with `{"product": "pass" \| "lifetime", "lang": "en" \| "ar"}` | our buy page (same origin: no CORS header) | 201 `{order, code, amount, currency, widget}` |
+| the same with `"household": "<43 base64url characters>"` (step 78w4a) | our buy page opened from a TV's QR (`/buy?h=`) | 201 `{amount, currency, widget}`: no order, no code |
 | `GET /v1/licence/order/<id>` | our buy page, polling | `{state}`: `pending`, `paid` or `refunded` |
 | `GET /v1/licence/paymentwall` (the pingback above) with the order id as `uid` | Paymentwall's server | `OK` |
 
@@ -1219,7 +1220,8 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   pingback's floor** (`REVENUE_PAYMENT` in US dollars: pass $5, lifetime $15), or its payments
   are refused with 400 (`price`).
 - **Its refusals:** 404 while the sale is off or the product has no price in the buyer's
-  country; 400 a body other than exactly `product` and `lang`; 413 over 256 bytes; 429 past 30
+  country, or (with `household`) a household the server doesn't know; 400 a body other than
+  exactly `product` and `lang`, or those and a well-formed `household`; 413 over 256 bytes; 429 past 30
   orders an hour, or 120 state reads in 10 minutes, per address; 503 when the prices, the
   Paymentwall keys or the database fail (the log: `sale: order failed (<reason>)`).
 - **The log lines** (none holds a code, a `ref` or a key): `licence: paymentwall order paid twice
@@ -1243,7 +1245,7 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   with made-up keys.
 - **The migration** `20261203120000_web_orders` joins step 34's first `prisma migrate deploy`.
 
-### The buy page, `/buy` (steps 78w3, 78w3c)
+### The buy page, `/buy` (steps 78w3, 78w3c, 78w4a)
 
 - **While the sale is off** (`LABLO_WEB_PRICES` unset or empty) `/buy` is a 404, as the order
   route. With malformed prices it shows "try later" and logs `sale: the buy page's prices refused
@@ -1276,6 +1278,18 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   made-up keys). Sign a type 0 pingback for the order (above), then open
   `/buy?order=<order>&lang=en` in any tab of that browser: the code shows. To see the purge, set an
   entry's `expires` in the past in the browser's storage and reload.
+- **A TV's QR, `/buy?h=<household id>&lang=`** (step 78w4a; the TV's screen is step 78w4b): the
+  offers read "Buy a licence for your TV" and "Pay here and your TV unlocks by itself. There's no
+  code to type." A buy posts the order with `household` and opens the widget; nothing is kept in
+  the browser. Paymentwall's `uid` is the household as 64 hex characters (the LG's form), so the
+  pingback's household branch gives the licence: `pnpm licence lookup --store paymentwall --ref
+  <ref>` shows the household. Paymentwall sends the buyer back to `/buy?h=<id>&paid=1&lang=`,
+  which says "Your TV unlocks by itself within a minute" and, if it hasn't after a few minutes,
+  to choose Check now in the TV's Settings › Licence. **This page doesn't confirm the payment**:
+  the TV does, at its next check. A malformed `h`, or a household the server doesn't know (404),
+  shows "This link from your TV doesn't work" with "Buy a code instead" (the code's sale). A refund (type 2) refunds the household's licence; its TVs lock
+  at their next check. By hand: with a local TV on a Lablo code, open `/buy?h=<its household
+  id>&lang=en`.
 - **Tests:** `apps/web/test/buy.test.ts` and `sale.test.ts` (in `pnpm test`); e2e
   `apps/web/e2e/buy.spec.ts` (phone project, `pnpm e2e:web apps/web/e2e/buy.spec.ts
   --project=phone`), which stands in for Paymentwall's host with `page.route`; screenshots in
