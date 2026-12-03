@@ -15,6 +15,8 @@ import { LICENCE_CODE_SCREEN } from './household';
 import { LICENCE_SCREEN, createLicencePage, licenceActions } from './licence-page';
 import { LicencePageView } from './LicencePage';
 import { LICENCE_VOUCHER_SCREEN } from './voucher';
+import { LICENCE_PHONE_SCREEN, PHONE_CHECKS, PHONE_EVERY_MS } from './phone';
+import { encodeQr } from '@lablo/core/qr';
 
 // RELAY step 74a3: the Buy screen, licence.js's screen over the Licence page or the lock card.
 
@@ -88,7 +90,14 @@ interface Pending<T> {
   reject(error: unknown): void;
 }
 
-function setup(options: { initial?: LicenceView | null; store?: Store | null; id?: boolean; shelf?: StoreShelf | null; restoring?: boolean } = {}) {
+/** The API's base in the tests of "Buy on your phone" (step 78w4b2a). */
+const BASE = 'https://api.lablo.test';
+
+/**
+ * `web` (step 78w4b2a): the licence's `web` switch with that value, and a host with the API's base
+ * and the app's language (`base: false`: none).
+ */
+function setup(options: { initial?: LicenceView | null; store?: Store | null; id?: boolean; shelf?: StoreShelf | null; restoring?: boolean; web?: boolean; base?: boolean } = {}) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
     rootBack: 'exit-dialog',
@@ -118,10 +127,14 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     seats: () => Promise.resolve({ ok: true, seats: [] }),
     remove: () => Promise.resolve({ ok: true, seats: [] }),
     ...(options.id === false ? {} : { id: () => pending(ids, []) }),
+    ...(options.web === undefined || options.base === false ? {} : { base: BASE, lang: () => lang.value }),
   };
+  const web = signal(options.web === true);
+  const lang = signal('en-US');
   const licence = {
     view: shown,
     checkNow: (ask?: LicenceAsk) => new Promise<LicenceResult | null>((resolve, reject) => asks.push({ args: [ask], ask, resolve, reject })),
+    ...(options.web === undefined ? {} : { web }),
   };
   const page = createLicencePage({
     nav,
@@ -155,7 +168,7 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     asks.at(-1)!.resolve(create);
     await settle();
   };
-  return { nav, shown, asks, shelves, buys, ids, restores, page, store, openBuy, buyOffer };
+  return { nav, shown, asks, shelves, buys, ids, restores, page, store, web, lang, openBuy, buyOffer };
 }
 
 describe('the Buy screen: ids, buttons, who offers it', () => {
@@ -957,5 +970,293 @@ describe('the Buy screen as drawn: the wait (step 75a2)', () => {
       expect(textOf(byTestId(tree, 'licence-buy-line')), phase).toMatch(ARABIC);
       for (const [, label] of buttonsOf(tree)) expect(label).toMatch(ARABIC);
     }
+  });
+});
+
+describe('the Buy screen: "Buy on your phone" (step 78w4b2a)', () => {
+  const LINK = BASE + '/buy?h=' + HOUSEHOLD_ID + '&lang=en';
+  /** The Buy screen with the switch on, then OK on "Buy on your phone" and the create's answer. */
+  async function phoneOk(t: ReturnType<typeof setup>, create: LicenceResult | null = answer(null)): Promise<void> {
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    await settle();
+    t.asks.at(-1)!.resolve(create);
+    await settle();
+  }
+  /** As `phoneOk`, then the household's id: the QR screen shows. */
+  async function showing(initial?: LicenceView) {
+    const t = setup({ web: true, ...(initial === undefined ? {} : { initial }) });
+    await t.openBuy();
+    await phoneOk(t);
+    t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
+    await settle();
+    return t;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('keeps its buttons: "Buy on your phone" first with the offers, never while loading or busy', () => {
+    expect(buyActions('ready', true)).toEqual(['phone', 'voucher', 'close']);
+    expect(buyActions('ready', false)).toEqual(['voucher', 'close']);
+    expect(buyActions('ready')).toEqual(['voucher', 'close']);
+    expect(buyActions('loading', true)).toEqual(['voucher', 'close']);
+    expect(buyActions('buying', true)).toEqual(['close']);
+    expect(buyActions('unconfirmed', true)).toEqual(['retry', 'close']);
+    expect(buyActions('late', true)).toEqual(['again', 'close']);
+    expect(buyActions('paying', true)).toEqual([]);
+  });
+
+  it('is offered where the switch holds at the opening and the host has the API\'s base; not otherwise', async () => {
+    const on = setup({ web: true });
+    await on.openBuy('pending');
+    // Loading: not yet.
+    expect(on.page.buy!.web.value).toBe(true);
+    expect(countOf(on.nav, 'actions')).toBe(2);
+    on.shelves[0]!.resolve(SHELF);
+    await settle();
+    expect(countOf(on.nav, 'actions')).toBe(3);
+    // A switch that turns while the screen is open: the opening's answer stays until the next opening.
+    on.web.value = false;
+    expect(on.page.buy!.web.value).toBe(true);
+    on.nav.handle('BACK');
+    await on.openBuy();
+    expect(on.page.buy!.web.value).toBe(false);
+    expect(countOf(on.nav, 'actions')).toBe(2);
+    for (const options of [{ web: false }, { web: true, base: false }, {}]) {
+      const t = setup(options);
+      await t.openBuy();
+      expect(t.page.buy!.web.value, JSON.stringify(options)).toBe(false);
+      expect(countOf(t.nav, 'actions'), JSON.stringify(options)).toBe(2);
+    }
+  });
+
+  it('runs a create with the TV\'s label, reads the household\'s id, then shows the QR of the website\'s page for it over the Buy screen, and checks at once', async () => {
+    const t = setup({ web: true });
+    await t.openBuy();
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    await settle();
+    expect(t.page.buy!.phase.value).toBe('buying');
+    expect([countOf(t.nav, 'offers'), countOf(t.nav, 'actions')]).toEqual([0, 1]);
+    expect(t.asks.map((a) => a.ask)).toEqual([{ label: 'Samsung UA32T5300AUXEG' }]);
+    t.asks[0]!.resolve(answer(null));
+    await settle();
+    expect(t.ids).toHaveLength(1);
+    expect(t.nav.top.id).toBe(LICENCE_BUY_SCREEN);
+    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_PHONE_SCREEN);
+    expect(focusOf(t.nav)).toBe('licence-phone/actions/0');
+    expect(countOf(t.nav, 'actions')).toBe(1);
+    const code = t.page.buy!.phone.code.value!;
+    expect(code.link).toBe(LINK);
+    expect(code.typed).toBe('api.lablo.test/buy');
+    expect(code.qr).toEqual(encodeQr(LINK));
+    expect(t.page.buy!.phone.phase.value).toBe('waiting');
+    // The Buy screen under it is as before; nothing bought in a store.
+    expect(t.page.buy!.phase.value).toBe('ready');
+    expect(t.page.buy!.notice.value).toBeNull();
+    expect(t.buys).toHaveLength(0);
+    expect(t.asks.map((a) => a.ask)).toEqual([{ label: 'Samsung UA32T5300AUXEG' }, undefined]);
+  });
+
+  it('names the page\'s language from the app\'s: Arabic, else English', async () => {
+    for (const [tag, lang] of [['ar-SA', 'ar'], ['ar', 'ar'], ['en-GB', 'en'], ['fr-FR', 'en']] as const) {
+      const t = setup({ web: true });
+      t.lang.value = tag;
+      await t.openBuy();
+      await phoneOk(t);
+      t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
+      await settle();
+      expect(t.page.buy!.phone.code.value!.link, tag).toBe(BASE + '/buy?h=' + HOUSEHOLD_ID + '&lang=' + lang);
+    }
+  });
+
+  it('a create refused: the conflict line; failing, no answer, no id or a throw: the failure line; no QR, "Buy on your phone" focused', async () => {
+    const cases: Array<[string, (t: ReturnType<typeof setup>) => Promise<void>, string]> = [
+      ['refused', (t) => phoneOk(t, answer('conflict')), 'conflict'],
+      ['failed', (t) => phoneOk(t, answer('network')), 'failed'],
+      ['no answer', (t) => phoneOk(t, null), 'failed'],
+      [
+        'no id',
+        async (t) => {
+          await phoneOk(t);
+          t.ids.at(-1)!.resolve(null);
+          await settle();
+        },
+        'failed',
+      ],
+      [
+        'a throw',
+        async (t) => {
+          await phoneOk(t);
+          t.ids.at(-1)!.reject(new Error('worker gone'));
+          await settle();
+        },
+        'failed',
+      ],
+    ];
+    for (const [name, run, found] of cases) {
+      const t = setup({ web: true });
+      await t.openBuy();
+      await run(t);
+      expect(t.nav.top.id, name).toBe(LICENCE_BUY_SCREEN);
+      expect(t.page.buy!.notice.value, name).toBe(found);
+      expect(t.page.buy!.phase.value, name).toBe('ready');
+      expect(focusOf(t.nav), name).toBe('licence-buy/actions/0');
+      expect(t.page.buy!.phone.code.value, name).toBeNull();
+      // No check for a payment.
+      await vi.advanceTimersByTimeAsync(PHONE_EVERY_MS * 2);
+      expect(t.asks, name).toHaveLength(1);
+    }
+  });
+
+  it('checks at once and every 10 s, 60 in all; then late: "Check again" first, which runs one more', async () => {
+    const t = await showing();
+    expect(t.asks).toHaveLength(2);
+    for (let n = 3; n <= PHONE_CHECKS + 1; n++) {
+      t.asks.at(-1)!.resolve(answer(null));
+      await settle();
+      await vi.advanceTimersByTimeAsync(PHONE_EVERY_MS - 1);
+      expect(t.asks, String(n)).toHaveLength(n - 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(t.asks, String(n)).toHaveLength(n);
+      expect(t.asks.at(-1)!.ask).toBeUndefined();
+      expect(t.page.buy!.phone.phase.value).toBe('waiting');
+    }
+    // The 60th check's answer: late.
+    t.asks.at(-1)!.reject(new Error('worker gone'));
+    await settle();
+    expect(t.page.buy!.phone.phase.value).toBe('late');
+    expect(countOf(t.nav, 'actions')).toBe(2);
+    expect(focusOf(t.nav)).toBe('licence-phone/actions/0');
+    await vi.advanceTimersByTimeAsync(PHONE_EVERY_MS * 2);
+    expect(t.asks).toHaveLength(PHONE_CHECKS + 1);
+    // "Check again": one check, then late again.
+    t.nav.handle('OK');
+    expect(t.page.buy!.phone.phase.value).toBe('waiting');
+    expect(countOf(t.nav, 'actions')).toBe(1);
+    expect(t.asks).toHaveLength(PHONE_CHECKS + 2);
+    t.asks.at(-1)!.resolve(null);
+    await settle();
+    expect(t.page.buy!.phone.phase.value).toBe('late');
+    await vi.advanceTimersByTimeAsync(PHONE_EVERY_MS * 2);
+    expect(t.asks).toHaveLength(PHONE_CHECKS + 2);
+  });
+
+  it('Close and Back go back to the Buy screen and the checks go on; OK again runs the create and starts the checks afresh', async () => {
+    const t = await showing(view({ seats: 2, household: true }));
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(LICENCE_BUY_SCREEN);
+    t.asks.at(-1)!.resolve(answer(null));
+    await settle();
+    await vi.advanceTimersByTimeAsync(PHONE_EVERY_MS);
+    expect(t.asks).toHaveLength(3);
+    // Again: the create, the id, the QR screen; the earlier showing's check ends nothing.
+    await phoneOk(t);
+    t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_PHONE_SCREEN);
+    expect(t.asks.map((a) => a.ask)).toEqual([{ label: 'Samsung UA32T5300AUXEG' }, undefined, undefined, { label: 'Samsung UA32T5300AUXEG' }, undefined]);
+    t.asks[2]!.resolve(answer(null));
+    await settle();
+    await vi.advanceTimersByTimeAsync(PHONE_EVERY_MS - 1);
+    expect(t.asks).toHaveLength(5);
+    t.asks[4]!.resolve(answer(null));
+    await settle();
+    await vi.advanceTimersByTimeAsync(PHONE_EVERY_MS);
+    expect(t.asks).toHaveLength(6);
+    t.nav.handle('BACK');
+    expect(t.nav.top.id).toBe(LICENCE_BUY_SCREEN);
+    t.asks[5]!.resolve(answer(null));
+    await settle();
+    await vi.advanceTimersByTimeAsync(PHONE_EVERY_MS);
+    expect(t.asks).toHaveLength(7);
+    // Again while the next check waits for its turn: that turn is the earlier showing's, and never comes.
+    t.asks[6]!.resolve(answer(null));
+    await settle();
+    await phoneOk(t);
+    t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
+    await settle();
+    expect(t.asks).toHaveLength(9);
+    await vi.advanceTimersByTimeAsync(PHONE_EVERY_MS * 2);
+    expect(t.asks).toHaveLength(9);
+  });
+
+  it('the licence comes from another check (lifetime), a code kept before: the QR screen and the Buy screen close, the page thanks, no more checks', async () => {
+    const t = await showing(view({ seats: 2, household: true }));
+    t.asks.at(-1)!.resolve(answer(null));
+    await settle();
+    t.shown.value = LIFETIME;
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(true);
+    await vi.advanceTimersByTimeAsync(PHONE_EVERY_MS * PHONE_CHECKS);
+    expect(t.asks).toHaveLength(2);
+  });
+
+  it('the licence that came with the code this showing made: the code in the Buy screen\'s place, the thanks', async () => {
+    const t = await showing();
+    t.shown.value = LIFETIME;
+    t.asks.at(-1)!.resolve(answer(null, 'licensed'));
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_CODE_SCREEN);
+    expect(t.page.code.value).toBe(CODE);
+    expect(t.page.bought.value).toBe(true);
+  });
+
+  it('a later showing, the code kept since: its licence closes the Buy screen, no code screen again', async () => {
+    const t = await showing();
+    t.shown.value = view({ state: 'licensed', ends: T0 + 365 * DAY, seats: 1, household: true });
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_CODE_SCREEN);
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    const actions = licenceActions(t.shown.peek(), true, true);
+    t.nav.top.focus('actions', actions.indexOf('buy'));
+    t.nav.handle('OK');
+    t.shelves.at(-1)!.resolve(SHELF);
+    await settle();
+    // (The restore's id: a code is kept.)
+    t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
+    await settle();
+    await phoneOk(t);
+    t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_PHONE_SCREEN);
+    t.shown.value = view({ state: 'licensed', ends: T0 + 730 * DAY, seats: 1, household: true });
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+  });
+
+  it('a pass over a pass: the same end isn\'t it, a later one is; nor is a trial', async () => {
+    const pass = view({ state: 'licensed', ends: T0 + 100 * DAY, seats: 2, household: true });
+    const t = await showing(pass);
+    t.shown.value = view({ state: 'trial', ends: T0 + 200 * DAY, seats: 2, household: true });
+    await settle();
+    t.shown.value = view({ ...pass, seats: 3 });
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_PHONE_SCREEN);
+    t.shown.value = view({ ...pass, ends: T0 + 465 * DAY });
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(true);
+  });
+
+  it('comes after Close, while the Buy screen is on top: the Buy screen closes, the page thanks', async () => {
+    const t = await showing(view({ seats: 2, household: true }));
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(LICENCE_BUY_SCREEN);
+    t.shown.value = LIFETIME;
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(true);
   });
 });

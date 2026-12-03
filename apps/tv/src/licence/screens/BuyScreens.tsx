@@ -3,8 +3,11 @@ import type { StoreProduct, StoreShelf } from '@lablo/platform-api';
 import type { EditorBinding, FieldEditing, Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Badge, Button, ListRow, Spinner, TextField, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../../i18n';
+import { QrCode } from '../../pairing/PairPage';
 import type { BuyAction, BuyNotice, BuyPhase, BuyScreen } from './buy';
 import { buyActions } from './buy';
+import type { PhoneAction, PhoneCode, PhonePhase, PhoneScreen } from './phone';
+import { phoneActions } from './phone';
 import type { VoucherNotice, VoucherPhase, VoucherProblem, VoucherScreen } from './voucher';
 import { VOUCHER_FIELD, VOUCHER_LENGTH } from './voucher';
 import './licence.css';
@@ -24,6 +27,7 @@ const PRODUCTS: Readonly<Record<StoreProduct, readonly [MessageKey, MessageKey]>
 };
 
 const BUY_BUTTONS: Readonly<Record<BuyAction, readonly [MessageKey, string, 'primary' | undefined]>> = {
+  phone: ['licence.phone', 'licence-buy-phone', undefined],
   voucher: ['licence.voucher', 'licence-buy-voucher', undefined],
   retry: ['loading.retry', 'licence-buy-retry', 'primary'],
   again: ['licence.checkAgain', 'licence-buy-again', 'primary'],
@@ -59,6 +63,7 @@ export function BuyScreenView({
   shelf,
   notice,
   english = false,
+  web = false,
   row,
   button,
 }: {
@@ -68,6 +73,8 @@ export function BuyScreenView({
   notice: BuyNotice | null;
   /** The store's own screens are in English only (Paymentwall's, step 75a2): said in Arabic. */
   english?: boolean;
+  /** "Buy on your phone" is offered (step 78w4b2a). */
+  web?: boolean;
   row: (index: number) => ItemBinding;
   button: (index: number) => ItemBinding;
 }) {
@@ -128,7 +135,7 @@ export function BuyScreenView({
         )}
       </div>
       <div class="licence__buttons">
-        {buyActions(phase).map((action, i) => {
+        {buyActions(phase, web).map((action, i) => {
           const [words, testId, variant] = BUY_BUTTONS[action];
           return <Button key={action} label={t(words)} variant={variant} {...button(i)} testId={testId} />;
         })}
@@ -249,8 +256,65 @@ export function BuyScreenOn({ buy, i18n, binding, focus }: { buy: BuyScreen; i18
     i18n,
     focus,
     'licence-buy-screen',
-    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} english={buy.english} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
+    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} english={buy.english} web={buy.web.value} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
   );
+}
+
+/** A technical name inside a sentence: never translated (an argument, so it is isolated in Arabic). */
+const QR_NAME = 'QR';
+
+const PHONE_BUTTONS: Readonly<Record<PhoneAction, readonly [MessageKey, 'primary' | undefined]>> = {
+  again: ['licence.checkAgain', 'primary'],
+  close: ['action.close', undefined],
+};
+
+/**
+ * "Buy on your phone" as drawn, hook-free (step 78w4b2a): the link screen's layout (pair.css). The
+ * address and the QR code are data, left to right in both languages (`dir="ltr"`,
+ * `translate=false`); the QR code is never mirrored.
+ */
+export function PhoneScreenView({ i18n, phase, code, button }: { i18n: AppI18n; phase: PhonePhase; code: PhoneCode; button: (index: number) => ItemBinding }) {
+  const { t } = i18n;
+  const late = phase === 'late';
+  return (
+    <div class="pair" data-testid="licence-phone" data-phase={phase} data-link={code.link}>
+      <h1 class="pair__title" data-testid="licence-phone-title">
+        {t('licence.phone')}
+      </h1>
+      <div class="pair__body">
+        <div class="pair__steps">
+          <p class="pair__text">{t('pair.scan', { qr: QR_NAME })}</p>
+          <p class="pair__text" data-testid="licence-phone-body">
+            {t('licence.phoneBody')}
+          </p>
+          <p class="pair__text">{t('licence.phoneTyped')}</p>
+          <p class="pair__address" dir="ltr" translate={false} data-testid="licence-phone-address">
+            {code.typed}
+          </p>
+          <p class={late ? 'pair__state pair__state--trouble' : 'pair__state'} role="status" data-testid="licence-phone-state">
+            {late ? t('licence.late') : t('licence.phoneWaiting')}
+          </p>
+        </div>
+        <div class="pair__side">
+          <QrCode code={code} />
+        </div>
+      </div>
+      <div class="pair__actions">
+        {phoneActions(phase).map((action, i) => {
+          const [words, variant] = PHONE_BUTTONS[action];
+          return <Button key={action} label={t(words)} variant={variant} {...button(i)} testId={'licence-phone-' + action} />;
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** "Buy on your phone" on the live navigator (nothing before its first showing). */
+export function PhoneScreenOn({ phone, i18n, binding, focus }: { phone: PhoneScreen; i18n: AppI18n; binding: FocusBinding; focus: Focus }) {
+  const buttons = useZone(binding, binding.nav.top, 'actions');
+  const code = phone.code.value;
+  if (code === null) return null;
+  return shell(i18n, focus, 'licence-phone-screen', <PhoneScreenView i18n={i18n} phase={phone.phase.value} code={code} button={(i) => buttons.item(i)} />);
 }
 
 /** "I have a voucher" on the live navigator. */

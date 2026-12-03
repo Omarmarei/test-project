@@ -7,6 +7,8 @@ import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { LicenceView } from '../licence-schedule';
 import { seatLabel } from './household';
 import type { LicenceSource } from './licence-page';
+import type { PhoneScreen } from './phone';
+import { createPhone, pageLang, phoneAddress, phoneLink } from './phone';
 import type { VoucherScreen } from './voucher';
 import { createVoucher } from './voucher';
 
@@ -42,6 +44,10 @@ import { createVoucher } from './voucher';
  *   `CONFIRM_EVERY_MS`, `CONFIRM_CHECKS` in all) until the licence the purchase gives shows
  *   (`paidArrived`), from these checks or any other; then `done` as above. After the checks, `late`:
  *   "Check again" runs one more. Close leaves; the wait goes on, and the screen opens on it.
+ * - **"Buy on your phone"** (step 78w4b2a, where the config's `licence.web` holds at the opening and
+ *   the host has the API's base): the create run as an offer's, the household's id, then the QR
+ *   screen (phone.ts) over this one, which waits for the licence a payment on the website gives;
+ *   its arrival is `done` as a purchase's. The create refused or failing, or no id: a line here.
  *
  * One ask at a time: nothing more is sent while a purchase runs. licence.js code (a lazy file).
  */
@@ -57,19 +63,22 @@ export type BuyPhase = 'loading' | 'ready' | 'buying' | 'paying' | 'confirming' 
 /** Why a purchase didn't happen: it failed, or the create was refused. */
 export type BuyNotice = 'failed' | 'conflict';
 /** The screen's buttons. */
-export type BuyAction = 'voucher' | 'retry' | 'again' | 'close';
+export type BuyAction = 'phone' | 'voucher' | 'retry' | 'again' | 'close';
 
 /** The checks after a purchase the store tells the server itself (step 75a2): at once, then every `CONFIRM_EVERY_MS`. */
 export const CONFIRM_CHECKS = 12;
 export const CONFIRM_EVERY_MS = 5_000;
 
-/** The buttons for `phase` (none while the store's own screens are open). */
-export function buyActions(phase: BuyPhase): BuyAction[] {
+/**
+ * The buttons for `phase` (none while the store's own screens are open); with the offers,
+ * "Buy on your phone" first where `phone` holds (step 78w4b2a: the config's `licence.web`).
+ */
+export function buyActions(phase: BuyPhase, phone = false): BuyAction[] {
   if (phase === 'paying') return [];
   if (phase === 'buying' || phase === 'confirming') return ['close'];
   if (phase === 'unconfirmed') return ['retry', 'close'];
   if (phase === 'late') return ['again', 'close'];
-  return ['voucher', 'close'];
+  return phone && phase === 'ready' ? ['phone', 'voucher', 'close'] : ['voucher', 'close'];
 }
 
 /**
@@ -96,6 +105,10 @@ export interface BuyHost {
   info(): Promise<Pick<DeviceInfo, 'platform' | 'model'>>;
   /** The kept household's id (`null`: none): the store's `customId`. */
   id(): Promise<string | null>;
+  /** The API's base, which the website's page is on (step 78w4b2a; none: no "Buy on your phone"). */
+  readonly base?: string;
+  /** The app's language tag, for the website's page (default English). */
+  lang?(): string;
 }
 
 export interface BuyOptions {
@@ -121,7 +134,11 @@ export interface BuyScreen {
   readonly notice: ReadonlySignal<BuyNotice | null>;
   /** The store's own screens are in English only (Paymentwall's, step 75a2). */
   readonly english: boolean;
+  /** "Buy on your phone" is offered at this opening (step 78w4b2a). */
+  readonly web: ReadonlySignal<boolean>;
   readonly voucher: VoucherScreen;
+  /** "Buy on your phone"'s QR screen. */
+  readonly phone: PhoneScreen;
   /** The screen once opened. */
   readonly screen: Screen | null;
   /** Pushes the screen. */
@@ -133,6 +150,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
   const phase = signal<BuyPhase>('loading');
   const shelf = signal<StoreShelf | null>(null);
   const notice = signal<BuyNotice | null>(null);
+  const web = signal(false);
   let screen: Screen | null = null;
   /** Bumps with each opening: an earlier opening's shelf is dropped. */
   let loads = 0;
@@ -147,7 +165,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
   const offers = (): readonly StoreOffer[] => (phase.peek() === 'ready' ? (shelf.peek()?.offers ?? []) : []);
   const zones = (): ZoneSpec[] => [
     { kind: 'list', id: 'offers', axis: 'vertical', count: offers().length, neighbours: { down: 'actions' } },
-    { kind: 'list', id: 'actions', axis: 'horizontal', count: buyActions(phase.peek()).length, neighbours: { up: 'offers' } },
+    { kind: 'list', id: 'actions', axis: 'horizontal', count: buyActions(phase.peek(), web.peek()).length, neighbours: { up: 'offers' } },
   ];
   const onTop = (): boolean => screen !== null && nav.top === screen;
   /** The zones follow the phase; the focus goes to `zone` (on top only). */
@@ -360,12 +378,77 @@ export function createBuy(options: BuyOptions): BuyScreen {
     redeemed: (licensed) => options.done(false, screen, licensed),
   });
 
+  /** A showing of "Buy on your phone" made the Lablo code (none was kept before): shown once the licence comes. */
+  let phoneMade = false;
+  const phone = createPhone({
+    nav,
+    licence,
+    arrived: () => {
+      const shown = phoneMade;
+      phoneMade = false;
+      options.done(shown, screen, true);
+    },
+  });
+
+  /** Back on the buttons, "Buy on your phone" focused, with `found`'s line. */
+  const phoneBack = (found: BuyNotice, index: number): void => {
+    batch(() => {
+      notice.value = found;
+      phase.value = 'ready';
+    });
+    show('actions', index);
+  };
+
+  /**
+   * "Buy on your phone" (step 78w4b2a): the create run, as an offer's, then the household's id, then
+   * the QR screen with the website's page for it, awaiting the licence a payment there gives
+   * (lifetime, or a pass ending later than the one held now: `paidArrived` as a pass's).
+   */
+  const buyOnPhone = async (index: number): Promise<void> => {
+    const base = host.base;
+    if (base === undefined || phase.peek() !== 'ready') return;
+    batch(() => {
+      phase.value = 'buying';
+      notice.value = null;
+    });
+    show('actions', 0);
+    const held = licence.view.peek();
+    const making = !(held?.household ?? false);
+    const before = held !== null && held.state === 'licensed' ? held.ends : null;
+    try {
+      const info = await host.info();
+      const created = await licence.checkNow({ label: seatLabel(info) });
+      if (created === null || created.failure !== null) {
+        phoneBack(created !== null && created.failure === 'conflict' ? 'conflict' : 'failed', index);
+        return;
+      }
+      const id = await host.id();
+      if (id === null) {
+        phoneBack('failed', index);
+        return;
+      }
+      phase.value = 'ready';
+      show('actions', index);
+      const link = phoneLink(base, id, pageLang(host.lang === undefined ? 'en' : host.lang()));
+      if (!phone.open(link, phoneAddress(base), (view) => paidArrived('pass', before, view))) {
+        phoneBack('failed', index);
+        return;
+      }
+      phoneMade = phoneMade || making;
+    } catch (error) {
+      console.warn('Buy on your phone failed', error);
+      phoneBack('failed', index);
+    }
+  };
+
   return {
     phase,
     shelf,
     notice,
     english: store?.id === PAYMENTWALL_STORE,
+    web,
     voucher,
+    phone,
     get screen() {
       return screen;
     },
@@ -373,6 +456,8 @@ export function createBuy(options: BuyOptions): BuyScreen {
       notice.value = null;
       // A purchase running, a receipt not taken yet, or a licence awaited, shows as such; otherwise the shelf afresh.
       const busy = phase.peek() === 'buying' || pending !== null || awaited !== null;
+      // "Buy on your phone" where the config's `licence.web` holds now (step 78w4b2a), on a host with the API's base.
+      web.value = licence.web?.peek() === true && host.base !== undefined;
       // (Before the push: a platform with no store has its answer at once, and the zones follow it.)
       if (!busy) load();
       screen = nav.push({
@@ -387,8 +472,9 @@ export function createBuy(options: BuyOptions): BuyScreen {
             if (offer !== undefined) void buy(offer, focus.index);
             return;
           }
-          const action = buyActions(phase.peek())[focus.index];
-          if (action === 'voucher') voucher.open();
+          const action = buyActions(phase.peek(), web.peek())[focus.index];
+          if (action === 'phone') void buyOnPhone(focus.index);
+          else if (action === 'voucher') voucher.open();
           else if (action === 'retry') void post();
           else if (action === 'again') confirm(1);
           else nav.pop();

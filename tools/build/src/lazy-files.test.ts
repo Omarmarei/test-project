@@ -7,7 +7,7 @@ const ROOT = path.resolve('/repo');
 const at = (file: string): string => path.join(ROOT, ...file.split('/'));
 const lazy = (fileName: string, modules: string[] = []) => ({ fileName, code: '', inlinedBytes: 0, modules: modules.map(at) });
 /** A build that keeps every rule: each file with one module of its own. */
-const files = () => [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts']), lazy('cities.js', ['apps/tv/src/cities/cities.ts', 'apps/tv/src/cities/cities-data.ts']), lazy('licence.js', ['apps/tv/src/licence/screens/licence.ts']), lazy('remote.js', ['apps/tv/src/remote/remote.ts', 'packages/core/src/qr.ts'])];
+const files = () => [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts']), lazy('cities.js', ['apps/tv/src/cities/cities.ts', 'apps/tv/src/cities/cities-data.ts']), lazy('licence.js', ['apps/tv/src/licence/screens/licence.ts', 'packages/core/src/qr.licence.ts']), lazy('remote.js', ['apps/tv/src/remote/remote.ts', 'packages/core/src/qr.ts'])];
 const MAIN = [at('apps/tv/src/main.tsx'), at('apps/tv/src/i18n/index.ts'), at('apps/tv/src/i18n/en.ts')];
 
 describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 74a1 and 78a1)', () => {
@@ -17,7 +17,7 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
         { file: 'settings.js', only: ['apps/tv/src/settings/', 'packages/protocol/src/legal.ts'] },
         { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts'] },
         { file: 'cities.js', only: ['apps/tv/src/cities/'] },
-        { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts'] },
+        { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts', 'packages/core/src/qr.licence.ts'] },
         { file: 'remote.js', only: ['apps/tv/src/remote/', 'apps/tv/src/i18n/en-remote.ts', 'packages/core/src/qr.ts'] },
       ],
     });
@@ -54,6 +54,14 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
       'apps/tv/src/remote/companion.ts is in main.js: something main.js holds imports it statically (only the import() that loads remote.js may)',
       'apps/tv/src/i18n/en-remote.ts is in main.js: something main.js holds imports it statically (only the import() that loads remote.js may)',
       'packages/core/src/qr.ts is in main.js: something main.js holds imports it statically (only the import() that loads remote.js may)',
+    ]);
+    // licence.js's copy of the QR encoder (step 78w4b2a), in main.js or in remote.js.
+    expect(lazyProblems({ modules: [...MAIN, at('packages/core/src/qr.licence.ts')], lazy: files() }, APP_LAZY, ROOT)).toEqual([
+      'packages/core/src/qr.licence.ts is in main.js: something main.js holds imports it statically (only the import() that loads licence.js may)',
+    ]);
+    const remoteWithCopy = files().map((file) => (file.fileName === 'remote.js' ? lazy('remote.js', ['apps/tv/src/remote/remote.ts', 'packages/core/src/qr.ts', 'packages/core/src/qr.licence.ts']) : file));
+    expect(lazyProblems({ modules: MAIN, lazy: remoteWithCopy }, APP_LAZY, ROOT)).toEqual([
+      'packages/core/src/qr.licence.ts is in remote.js: something remote.js holds imports it statically (only the import() that loads licence.js may)',
     ]);
   });
 

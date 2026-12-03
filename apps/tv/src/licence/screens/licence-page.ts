@@ -254,8 +254,19 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
     if (made) showCode(close, over);
     else close();
   };
-  // (`host.id` is read here, not kept: a host's method may use `this`.)
-  const buy = host === undefined || host.id === undefined ? null : createBuy({ nav, licence, host: { info: () => host.info(), id: () => host.id!() }, store: options.store, editor: options.editor ?? { open: () => false }, done: thank });
+  // (`host.id` is read here, not kept: a host's method may use `this`.) "Buy on your phone" (step
+  // 78w4b2a): the website is on the API's base, in the app's language.
+  const buy =
+    host === undefined || host.id === undefined
+      ? null
+      : createBuy({
+          nav,
+          licence,
+          host: { info: () => host.info(), id: () => host.id!(), ...(host.base === undefined ? {} : { base: host.base }), ...(host.lang === undefined ? {} : { lang: () => host.lang!() }) },
+          store: options.store,
+          editor: options.editor ?? { open: () => false },
+          done: thank,
+        });
 
   const actions = (): LicenceAction[] => licenceActions(licence.view.peek(), host !== undefined, buy !== null);
   const zone = (): ZoneSpec => ({ kind: 'list', id: 'actions', axis: 'horizontal', count: actions().length });
