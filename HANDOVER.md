@@ -1,126 +1,93 @@
-# Lablo IPTV: relay leg 267 opening prompt (written by leg 266, 2026-12-03)
+# Lablo IPTV: relay leg 268 opening prompt (written by leg 267, 2026-12-03)
 
-You are leg 267 of relay run `iptv-20261101-214120`. The product, **Lablo**, is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It ships Arabic (RTL) and English, and launches in the GCC and North America.
+You are leg 268 of relay run `iptv-20261101-214120`. The product, **Lablo**, is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It ships Arabic (RTL) and English, and launches in the GCC and North America.
 
 **Phase 2 is under way.** [docs/PLAN-2.md](docs/PLAN-2.md) (Omar, 2026-11-28) builds **Lablo 1.1**: a paid app (a 6-week trial from each TV's install, then a lock, purchase in the launch build), 14 new features, Samsung 2020 and up, the build at Chromium 68. **v1** is git tag `v1` at `daa8d58`: never move or delete it (a built copy is in `D:/Claude Code PlayGround/Lablo-v1/`). RELAY.md's "Phase 2: Omar's decisions" holds his decisions (**13**); phases 11–19 hold steps 60–86 (plus 78w, 78x and 78y).
 
 ## Status
-- **Legs 1–265** did steps 1–33, 35–40, 39s1–39s7, 43–45, 48–65, 66a–66f, 67a–67d, 68a–68f, 69a–69h, 70–74, 75a1, 75a2a, 75a2b, 76a1–76a3, 77 (the relay, all of it), and 78a–78f of the phone companion:
+- **Legs 1–266** did steps 1–33, 35–40, 39s1–39s7, 43–45, 48–65, 66a–66f, 67a–67d, 68a–68f, 69a–69h, 70–74, 75a1, 75a2a, 75a2b, 76a1–76a3, 77 (the relay, all of it), and 78a–78h of the phone companion:
   - 78a: the TV's "Phone remote" (the QR, the typed code, "Allow"; PRs #290–#292);
   - 78b1: a phone's keys and the pad (PR #293); 78b2: the heartbeat and the latency harness (PR #294);
   - 78c: the phone's keyboard (PR #295); 78d: search on the phone (PR #296);
   - 78e1: the lineup's TV side (PR #297); 78e2: the phone's "Channels" tab (PR #298);
-  - 78f1: the edits' TV side (PR #299); 78f2a: the edit controls for groups and channels (PR #300); 78f2b: for favourites lists (PR #301).
+  - 78f1: the edits' TV side (PR #299); 78f2a: the edit controls for groups and channels (PR #300); 78f2b: for favourites lists (PR #301);
+  - 78g: decided "not built" (a channel order inside a group; favourites lists meet the need); 78h1 and 78h2: the page's finish and a held key (PR #302).
 
-  Older detail is in `docs/relay-archive.md`: grep it, never read it whole. RELAY.md is about 900 KB: read the top, the "Standard done" block (phase 11), your step, and the last progress rows; grep the rest.
-- **Leg 266 (this one):** **78g decided "not built" (`c6af3c9`); 78h refined, split into 78h1 and 78h2, built, mutated and merged as `14d47e2` (PR #302). 78g, 78h, 78h1 and 78h2 are ticked** (`bc0f046`, row 266). **78i is next.**
-  - **78g, a channel order inside a group: not built** (RELAY 78g, ADR-017 "A phone's edits" › Channels). The TV has no channel move inside a group. `ChannelIndex` finds a group's rows by arithmetic over its stored chunks in the provider's order, and the live screen keeps 8 chunks. An order would need a permutation per group through the live list, zapping, number entry and the 2,000-edit cap: a 500-channel group fully reordered is 500 entries. Favourites lists (20 × 300) meet the need. If Omar wants it later: a bounded ordered prefix per group.
-  - **78h1, the finish** (RELAY 78h's "Refined in leg 266"; ADR-017's "The page's finish"; architecture.md "Built in step 78h"; runbook web.md's finish bullet and by-hand step 15):
-    - **48 px targets** on `/r` and `/p` (their shared `phone.css`): the fields, the box's Done (`min-width` too: the Arabic «تم» was 47 px), every `.phone__link` (the language switch, the lineup's Back, `/p`'s "Add a guide"), `/p`'s remove, choices, checkbox rows and file button. Measured by `smallTaps`, in the remote spec's `fits()` (412 and 320 px) and in `apps/web/e2e/support.ts`'s `shot()` for `/p`.
-    - **The focus never falls to the body:**
-      - back on a row's pencil when its actions close (Cancel, or an edit that went through). If the row went: the pencil at its place, else the last pencil, else the view's heading. It waits while the pencils are disabled;
-      - after a form's Cancel, on the action that opened it (`editForm` records `act` via `FORM_ACT`);
-      - on "New list" after its form;
-      - on the first row the last "Show more" brought (search and lineup);
-      - on the heading after "Try again".
-    - **"Saved on your TV."** («تم الحفظ على تلفازك.») in a polite live region (`lineup-saved`, `.phone__sr`, hidden by `clip-path: inset(50%)`), set by an edit the TV took and cleared by the next one sent or a new view.
-    - **The box's label carries the TV's `lang`** from its hello (`RemoteState.tvLang`: two lower-case letters, else null; the page dropped it before).
-    - **Kept as it was:** RTL needed nothing; the page keeps the phone's language; a typed-code phone isn't handed T (decision 12).
-  - **78h2, a held key:** `pad.ts`'s `createKeyRepeat`:
-    - the arrows and CH −/+ only; 400 ms, then every 150 ms, each once the last one's answer came (`remote.key` now returns a promise);
-    - the click after a hold that repeated is quiet, and a keyboard's click (`detail` 0) is always one key;
-    - it stops on up, cancel, leave, the link down, the page hidden or unmount; `contextmenu` is prevented.
-  - **Tests:** remote-pad +9, remote-state +3, remote-controller +2, phone-catalog +1; remote e2e 29/29, tv e2e 15/15 (latency median 12.8 ms, unchanged), `/p` e2e 30/30; unit suite 484 files: 13,844 passed and the one failure fixed (its file rerun, 18/18; CI's unit job green).
-  - **Mutation** (`artifacts/mutate78h.py`, the hand list first): unit 31/31, page 26/26, with passing controls; every kill checked.
-  - **CI (PR #302):** 10/10 (engines and media skipping as usual) on the first run, in under 20 minutes. **The repo is PRIVATE again.**
-  - **A slip, fixed in the same PR:** 78h1's commit broke `remote-code-entry.test.ts`, which builds a state by hand, because only the touched test files had run. The full suite caught it before the push.
+  Older detail is in `docs/relay-archive.md`: grep it, never read it whole. RELAY.md is about 1 MB (1,010 KB): read the top, the "Standard done" block (phase 11), your step, and the last progress rows; grep the rest.
+- **Leg 267 (this one): 78i refined, built, mutated and merged as `1033212` (PR #303); ticked** (`c61cfed`, row 267). **78j is next (skip it: `[needs TV]`, option C), then 78w1.** The leg stopped at the relay's context check (302k) after 78i.
+  - **78i, no plaintext through the relay** (RELAY 78i's "Refined in leg 267"; ADR-017's "What the relay never sees" › "Proven (step 78i)"; runbook web.md "The phone remote's 'no plaintext' run"; runbook relay.md "What it never does"; architecture.md "Built in step 78i"). **No product change: the proof, kept as tests.**
+    - **e2e `e2e/relay-no-plaintext.spec.ts`** (e2e:web's tv project; en by the QR, ar by the typed code and "Allow"): a TV with a named Xtream source; the pad to the TV's search field, the box typing a text, the phone's search and a hit's tap, the Channels tab (the source by name, a new list, a channel renamed), then the phone leaves. About 1.2 s of the room's 30 s. The secrets are searched with step 31e's `leaks` in:
+      - every frame both ways, recorded by Playwright's `websocket` events on the phone page and on the TV page (they report the companion worker's socket), plus each socket's URL. The test checks each frame one side got is one the other sent, so together the recordings are the relay's view;
+      - the relay's record in `wrangler dev`'s local observability (`POST /cdn-cgi/local/explorer/api/local/observability/query`, tables `logs` and `spans`, scoped by time) and wrangler's log file (`WRANGLER_LOG_PATH` = `e2e/remote-relay.ts`'s `REMOTE_RELAY_LOG`, `artifacts/relay-e2e-wrangler.log`, set in playwright.web.config.ts);
+      - every row of `lablo_e2e` (`e2e/web-rows.ts`, now shared with step 31e's `no-plaintext.spec.ts`) and every request the web app got through the front;
+      - the phone page's own requests (only to the front).
+      - Controls: the phone shows the TV's names, the TV's field shows the typed text, the TV's profile keeps the secrets in the clear, and the relay's log holds the phone's join (a socket's line is written only when it ends).
+    - **Unit:** `test/phone-relay-tv.test.ts`'s in-memory relay records every frame (`wire`) and socket URL (`urls`); `pair()` takes an `answer` hook; a new describe runs a session of every body kind carrying secrets both ways (by T and by T2): +2. `apps/relay/src/room.test.ts`: a room's whole life writes nothing to the console (+1). `test/ci-changes.test.ts`: the new spec, `no-plaintext.ts`, `no-plaintext.spec.ts` and `web-rows.ts` start the web job (changes.mjs).
+    - **Mutation** (`artifacts/mutate78i.py`, hand list first): unit 9/9, e2e 3/3 (a null cipher both sides agree on, a body also sent unsealed from the phone or the TV), controls passing.
+    - **CI (PR #303):** 10/10 after one `rerun --failed` (the known `telemetry.spec.ts` 30 s flake in e2e 2/2). Media and engines ran this time (playwright.config.ts and apps/relay changed): both green. **The repo is PRIVATE again.**
 
 ## Read first
 1. **RELAY.md:**
-   - "Phase 2: Omar's decisions" (13);
+   - "Phase 2: Omar's decisions" (13), especially **10** (selling on our own website: both paths, the store rules, "the payment company: research first");
    - the "Standard done" block (phase 11) with its "No TV checks for now" line;
-   - **step 78i's line**: "No plaintext. The relay's logs and frames hold no channel name, URL or login." Done when: "standard done, with mutation of the sealing";
-   - 78j's line (`[needs TV]`: skip under option C), and 78w1's (`[needs Omar]`);
-   - the last progress rows (265, 266).
-2. **ADR-017** ([docs/adr/ADR-017-realtime-relay.md](docs/adr/ADR-017-realtime-relay.md)):
-   - "Frames are ciphertext only";
-   - "The session" (step 77b1: the keys, the nonces, `seal`/`open`);
-   - "What the relay never sees, and what it keeps" (line ~222: "Never: keys, plaintext, a frame's meaning, a source's links or logins, channel names, a Lablo code");
-   - "Code and tests".
-3. **For 78i's refine** (write it into RELAY 78i first):
-   - **The model to copy:** step 31e's "no plaintext" run for pairing:
-     - `e2e/no-plaintext.spec.ts` and `e2e/no-plaintext.ts`'s `leaks` (each secret as text, JSON-escaped, percent-encoded and inside base64);
-     - runbook web.md "The 'no plaintext' run (step 31e)";
-     - architecture.md "Built in step 31e".
-   - **What 78i must search:**
-     - every frame through the relay, in both directions (the phone's and the TV's sockets under `wrangler dev`, or the relay's own view);
-     - the relay's logs (`apps/relay`: grep `console.`; `wrangler dev`'s output);
-     - the web server's typed-code rows (`RemoteCode`: a code's hash, a room id, T2);
-     - the phone page's requests;
-     - for the secrets a session carries: a source's link and login and password, channel and group names, a search query, a typed text, a list's name.
-   - **Mutation of the sealing:** `packages/crypto/src/relay-session.ts` (seal/open, the nonce, the counter), `phone-relay.ts`'s and data's `relay-service.ts`'s use of it. A mutant that sends a body unsealed must fail the new spec.
-   - Memory: iptv-relay-workerd-gotchas, iptv-web-backend-gotchas, iptv-crypto-gotchas, iptv-pairing-test-gotchas.
-4. **Memory:**
-   - **iptv-ui-test-gotchas** (leg 266: run the full unit suite before each commit that changes a state's shape; `smallTaps`; held-pointer e2e recipes);
-   - **mutation-script-windows** (leg 266: one e2e target per page mutant, 10 a call; two guards of one state hide each other's mutants), **iptv-text-fit-check** (leg 266: sr-only regions), **bg-watcher-memory-reap**;
-   - iptv-relay-workerd-gotchas, iptv-crypto-gotchas, iptv-web-backend-gotchas, iptv-pairing-test-gotchas;
-   - iptv-mock-provider-gotchas, iptv-zod-protocol-gotchas, iptv-tv-bundle-polyfills (main.js 7.6 KB left), iptv-i18n-on-demand;
-   - gh-pr-checks-watch-race, iptv-repo-public-lablo, iptv-ci-media-ffmpeg-apt, iptv-rights-names-rule;
-   - use-write-tool-for-doc-batches, relay-peer-session-decisions.
+   - **78j's line** (`[needs TV]`: skip under option C) and **78w's block**: its "Already built" and "Store rules" lines, **78w1** (`[needs Omar]`), and 78w2–78w5 for what the pick must serve;
+   - the last progress rows (266, 267).
+2. **For 78w1's research:**
+   - decision 7 (Lablo holds no email) and leg 240's 75a note on Paymentwall's widget asking for an `email` (RELAY 75a; `docs/research/04-store-server-apis.md`'s Paymentwall section, written in leg 220);
+   - ADR-016 §F (vouchers: `lifetime`, `pass`, `lock`; kept as a hash) and §A–§E for the licence;
+   - `docs/store/payments-questions.md` (both tickets' Q3, "a licence bought elsewhere");
+   - `docs/research/03-platform-build-launch.md` (LG's "In-App Purchase is required" line);
+   - PLAN-2 §2 and §8 (the company's registration country is open: Omar's "publishing company and counsel by 5 Dec").
+3. **Memory:** **iptv-research-doc-method** (parallel topic agents with URL + quote, spot-check on official pages, link-check; leg 239: live calls signed with a vendor's test keys are refused; leg 242: truncated pages), relay-peer-session-decisions, decision-questions-plain, iptv-repo-public-lablo, gh-pr-checks-watch-race, use-write-tool-for-doc-batches, parallel-review-agents-stall, iptv-rights-names-rule.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean;
-   - `git -C "<wt>" log --oneline -6` shows this handover's commit, then `bc0f046` (the RELAY tick and row 266), `14d47e2` (PR #302's merge = origin/main), `b3f8356`, `38508ed`, `c6af3c9`;
-   - `origin/relay/iptv-20261101-214120` is this handover's commit (pushed at the end of leg 266, with the repo private);
+   - `git -C "<wt>" log --oneline -5` shows this handover's commit, then `c61cfed` (the RELAY tick and row 267), `1033212` (PR #303's merge = origin/main), `74e3fff`, `0911366`;
+   - `origin/relay/iptv-20261101-214120` is this handover's commit (pushed at the end of leg 267 with the repo private);
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
 2. **No TVs** (option C): don't run `ares-device` or `sdb`.
-3. **Step 78i, no plaintext:** refine against "Read first" 3 and write the plan into RELAY 78i. Then:
-   - tests first: an e2e spec in the tv project that runs a whole phone session (pairing, keys, typing, a search, the lineup, an edit) and searches every frame, the relay's logs and the rows with `leaks`;
-   - unit tests where the frames are built;
-   - mutation of the sealing in the foreground, with a passing control per group;
-   - docs: runbook web.md and relay.md, ADR-017's "What the relay never sees", architecture.md;
-   - CI, merge, tick.
-
-   If it outgrows a leg, split it as 78f was.
-4. **Then 78j** `[needs TV]`: skip it under option C and say so in the row. **Then 78w1** `[needs Omar]` (the payment company research, then his pick): do the research part (official pages, quotes and links; memory iptv-research-doc-method), then end the leg needs-you with the pick as a numbered question.
-5. **CI and merge** (memory iptv-repo-public-lablo, gh-pr-checks-watch-race):
-   - **Before pushing:**
-     - `pnpm -s lint`, **`pnpm -s typecheck` after the last e2e edit**, and **the full unit suite** (`pnpm exec vitest run --maxWorkers=3`);
-     - scan `14d47e2..HEAD`'s added lines for secrets (keys, tokens, emails, and addresses other than TEST-NET, 127.0.0.1 and 2001:db8::);
-     - `vitest run test/rights-names.test.ts` after `git add`.
+3. **78j `[needs TV]`:** skip it under option C. Leave it unticked (it waits for the TVs), and say so in the leg's progress row. Step 78's parent stays open for 78j.
+4. **78w1, the payment company** `[needs Omar]` (RELAY 78w1; memory iptv-research-doc-method):
+   - Read the providers' own pages: Paymentwall's web checkout (we already use its pingback for the LG), Stripe, Paddle and Lemon Squeezy (merchants of record), Checkout.com, PayTabs or Tap (Gulf), and any other the reading turns up. For each: fees; US, Canada and Gulf (AE, SA) coverage, and which registration countries it accepts for the seller; **checkout without an email** (decision 7: a provider that asks for one on its own page is the open point); refunds and chargebacks (the licence's 14-day refund); local methods (mada, Apple Pay, cards); merchant of record or not (who handles VAT/sales tax); a server notice we can verify (signature).
+   - Parallel topic agents with a URL and a verbatim quote per claim, then spot-check the key quotes on the official pages and link-check every URL. Don't call any vendor API with keys.
+   - Write `docs/research/05-web-payments.md` (quotes and links; a comparison table; a recommendation with its reasons), commit it, push the branch only (no PR needed for docs alone, or fold it into 78w2's PR later).
+   - **End the leg needs-you** with the pick as a numbered question (2–4 options, the recommended first, each with what happens, pros and cons in plain words; memory decision-questions-plain). Write the question into RELAY 78w1 too.
+5. **If Omar answers in the tab:** write his pick into 78w1 (tick it), then 78w2 (the server's paid-code sale). While waiting, 78x1, 78x2 and 78y1–78y3 don't depend on the pick: a later leg may take them first if Omar is slow to answer (78y3 must be merged before step 34's relay deploy).
+6. **CI and merge** when code changes (memory iptv-repo-public-lablo, gh-pr-checks-watch-race):
+   - **Before pushing:** `pnpm -s lint`, **`pnpm -s typecheck` after the last e2e edit**, **the full unit suite** (`pnpm exec vitest run --maxWorkers=3`); scan the added lines for secrets (keys, tokens, emails, and addresses other than TEST-NET, 127.0.0.1 and 2001:db8::); `vitest run test/rights-names.test.ts` after `git add`.
    - Make the repo public, wait ~30 s (`timeout 35 tail -f /dev/null`), push, then `gh pr create --body-file`.
-   - Wait ~25 s and **confirm 10 checks** (`gh pr checks N`; `engines` and `media` read `skipping`, which counts).
-   - Poll in bounded foreground loops of under 10 minutes:
-     `for i in $(seq 1 9); do s=$(gh pr checks N -R Omarmarei/Lablo --json bucket --jq '[.[] | .bucket] | join(" ")'); case "$s" in *pending*) timeout 60 tail -f /dev/null;; *) break;; esac; done; echo "$s"`.
-     A run takes about 18–20 minutes. A bare foreground `sleep` is refused by the harness.
-   - **No check suite after 2–3 minutes:** read githubstatus, close and reopen the PR once, then bounded polls.
-   - **Green:** `gh pr merge N --merge`, then make the repo private at once.
-   - **Red:** read the annotations and the job log. A known flake: `gh run rerun <run> --failed` while still public. A real failure: fix and push.
+   - Wait ~25 s and **confirm 10 checks** (`gh pr checks N`; `engines` and `media` may read `skipping`, which counts).
+   - Poll in bounded foreground loops of under 10 minutes: `for i in $(seq 1 9); do s=$(gh pr checks N -R Omarmarei/Lablo --json bucket --jq '[.[] | .bucket] | join(" ")'); case "$s" in *pending*) timeout 60 tail -f /dev/null;; *) break;; esac; done; echo "$s"`. A run takes about 18–28 minutes.
+   - **No check suite after 2–3 minutes:** read githubstatus, close and reopen the PR once, then bounded polls. A bare foreground `sleep` is refused by the harness.
+   - **Green:** `gh pr merge N --merge`, then make the repo private at once. **Red:** read the job log (`gh run view <run> --log-failed | grep -E "✘|Error:"`); a known flake: `gh run rerun <run> --failed` while still public; a real failure: fix and push.
    - Then wait ~20 s, `git fetch`, `git merge --ff-only origin/main`, tick, add a progress row, commit.
 
 ## Git state to expect
 - **The worktree:** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
-  - Commits, newest first: this handover's (HANDOVER.md), `bc0f046`, `14d47e2` (= origin/main), `b3f8356`, `38508ed`, `c6af3c9`, `60570af`, `a1c7f74`, `76793f6`.
-- **The main checkout** (`D:/Claude Code PlayGround/IPTV`) is far behind and untouched. Its `.wrangler/` is untracked and not ours to touch. A leg's shell resets to it after any `cd` outside the worktree: use absolute worktree paths (a `cd` into the worktree moves the session's primary directory, which is harmless but confusing).
-- **Nothing in production.** The local dev database (Docker `lablo-web-postgres-1`, `lablo`) is at `20261202120000_remote_codes` (test-only; no migration this leg). No Cloudflare account exists; the relay runs only under `wrangler dev`.
-- **The relay run:** session 266 of cap 400.
+  - Commits, newest first: this handover's (HANDOVER.md), `c61cfed` (tick 78i, row 267), `1033212` (PR #303's merge = origin/main), `74e3fff` (78i's docs), `0911366` (78i's tests), `a5c4b16` (leg 266's handover), `bc0f046`, `14d47e2`.
+- **The main checkout** (`D:/Claude Code PlayGround/IPTV`) is far behind and untouched. Its `.wrangler/` is untracked and not ours to touch. A leg's shell resets to it after a `cd` outside the worktree: use absolute worktree paths.
+- **Nothing in production.** The local dev database (Docker `lablo-web-postgres-1`, `lablo`) is at `20261202120000_remote_codes` (no migration this leg). No Cloudflare account exists; the relay runs only under `wrangler dev`.
+- **The relay run:** session 267 of cap 400.
 - **Gitignored but present:**
   - `node_modules` (wrangler 4.163.0, workerd 1.20261116.1; Playwright 1.64.1), `apps/web/.env`, `apps/web/src/generated/prisma`, `.cache/*` (the Chromium 68 snapshot in `.cache/engines`);
-  - `apps/web/.next`, rebuilt after the page mutation group (clean); run `pnpm build:web` again before any e2e:web anyway;
-  - `dist/` from leg 265's `build:tv` (no TV change this leg);
-  - `artifacts/`: `mutate78h.py` (with `mutate78h-out/`), `mutate78f2b.py`, `mutate78f2a.py`, `mutate78f1.py`, `mutate78e2.py`, `mutate78e1.py`, `mutate78d.py`; `babel-polys69d.ts`; screenshots (78h's in every `remote-*-<412|320>.png` and `/p`'s `phone-*.png`).
-- **Scratch (job dir, may be gone):** `page78h1.py`, `page78h2.py`, `css78h.py`, `e2e78h1.py`, `e2e78h2*.py`, `tve2e78h1.py`, `padtest78h2.py`, `docs78h.py`, `tick78h.py`, `pr78h.md`.
-- **Docker:** `lablo-web-postgres-1` is up. No `wrangler dev`, `next start`, Vite or engine server is left running (ports 3101, 3102, 5393, 8790 free at the end of leg 266). Free memory was 6 GB.
+  - `apps/web/.next`: built clean after the mutation run (the last mutant ran without a build, after a clean `build:web`); run `pnpm build:web` again before any e2e:web anyway;
+  - `dist/` from leg 265's `build:tv` (no TV change since);
+  - `artifacts/`: `mutate78i.py` (with `mutate78i-out/`), `mutate78h.py`, `mutate78f2b.py`, `mutate78f2a.py`, `mutate78f1.py`, `mutate78e2.py`, `mutate78e1.py`, `mutate78d.py`; `babel-polys69d.ts`; `relay-e2e-wrangler.log` (wrangler appends each e2e:web run); `relay-e2e-state/` (the relay's Durable Objects and its local observability store); screenshots.
+- **Scratch (job dir, may be gone):** `relay78i.py`, `docs78i.py`, `tick78i.py`, `pr78i.md`, `probe-obs.mjs`, `handover267.py`.
+- **Docker:** `lablo-web-postgres-1` is up. No `wrangler dev`, `next start`, Vite or engine server is left running (ports 3101, 3102, 5393, 8790 and the probe's 8797 free at the end of leg 267). Free memory was about 6 GB.
 
 ## Verified vs not
 - **Verified:**
+  - **78i:** CI 10/10 (PR #303, after one known flake's rerun); mutation unit 9/9 and e2e 3/3 with passing controls, every kill read for its failing check; local: the new spec 2/2 (en QR, ar typed code), lint, typecheck, the unit suite (484 files, 13,848 passed), the rights-names test.
+  - **The relay never sees a session in the clear, under `wrangler dev`:** no secret in any frame either way, in the relay's local logs and spans, in wrangler's log file, in the web app's rows and requests, or in the phone page's requests.
   - 78h: CI 10/10 (PR #302); mutation unit 31/31, page 26/26 with passing controls; local: the unit suite (484 files, 13,844 passed, the one failure fixed and rerun), typecheck, lint, the remote project (29/29), the tv project's whole phone-remote spec (15/15), `/p`'s phone project (30/30), the tv project's `pairing-api` (6/6).
   - **The focus, the saved line and the label's `lang` with the real TV app** (tv project, en and ar).
   - **The hold:** a 1.2 s DOWN gives 3 to (1 + (hold − 400) / 150) keys and none after; OK and a short CH + give one; each stop (link, page hidden, leave, cancel) ends it with the pointer still down; Enter after a hold is one key.
   - 78g's numbers (read from the code: `CHUNK_SIZE` 500, `CHUNK_CACHE` 8, `MAX_CHANNEL_EDITS` 2000).
   - 78f2b–73b2a: CI each (PRs #301–#267) and mutation.
 - **Not verified:**
+  - **The relay's logs on Cloudflare itself** (step 34): production keeps none (`observability.enabled: false`), and 78i's check reads only local workerd's record. Step 34 should confirm Workers Logs and traces are off in the dashboard after the first deploy.
   - **78h on a real phone:** the hold's feel (400/150 ms), a long press on Android and iOS (menu, text selection, a pointercancel the browser may send), TalkBack and VoiceOver reading "Saved on your TV." and the TV's label in its language, the 48 px targets under a thumb;
   - the lists' and edit controls on a real phone: the picker's read on a slow network, Arabic names typed on a phone's own keyboard, scrolling a long group while the view is read again;
   - **a phone's changes on the real TVs' rails** (option C);
@@ -141,7 +108,14 @@ You are leg 267 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 - **Migrations and deploys:** none in production. Definition of Done items 3–4 are N/A until step 34: `20261202120000_remote_codes` joins the first production `prisma migrate deploy` there, with Omar's word.
 
 ## Gotchas and lessons (still true)
-**This leg (78g, 78h; memory iptv-ui-test-gotchas, mutation-script-windows and iptv-text-fit-check have leg 266 lines):**
+**This leg (78i; memory iptv-relay-workerd-gotchas and mutation-script-windows have leg 267 lines):**
+- **Playwright's `page.on('websocket')` reports a dedicated worker's sockets** (the TV's companion worker) with `framesent`/`framereceived`: no wrapper is needed to see the TV's frames.
+- **wrangler 4.163's log file (`WRANGLER_LOG_PATH`) has no request lines.** Its **local observability** has them: `POST <relay>/cdn-cgi/local/explorer/api/local/observability/query` with `{sql}` over `logs` (each request's URL line, `hibernatableWebSocket` and `alarm` events, the worker's console) and `spans`. It is on by default (not only for agents), persists in `--persist-to` across runs (scope by `ts_ms`/`start_ms`), and **writes a socket's request line only when that socket ends**.
+- **A mutation group that mixes build and no-build commands:** a no-build mutant runs against `.next` built from the previous mutant. Rebuild clean first, and read each kill's failing check (78i's `t/also-plain` first died on the phone's leftover mutant).
+- **A whole phone session takes about 1.2 s** in e2e: one 30 s room holds pairing, keys, typing, a search, the lineup and edits.
+- **`e2e:web` specs now share `e2e/web-rows.ts`** (`withClient`, `everyRow`). The front block for a new `-api` spec is 10.243 (10.244 is 78i's), and IPv6 `2001:db8:78a9::/48` is 78i's.
+
+**Leg 266 (78g, 78h), still true (memory iptv-ui-test-gotchas, mutation-script-windows and iptv-text-fit-check have leg 266 lines):**
 - **Run the full unit suite before each commit that changes a shared state's shape.** `RemoteState.tvLang` broke `remote-code-entry.test.ts`, which builds a state by hand with `toStrictEqual`. Only the touched files had run, so 78h1's commit carried a red test until the pre-push suite. Write such expectations as `{ ...state, lang: 'ar' }`.
 - **A screen-reader-only region with `overflow: hidden` and `nowrap` reads as `cut` in text-fit.** Use `.phone__sr` (`clip-path: inset(50%)` on a 1 px absolute box).
 - **Tap targets are measured:** `smallTaps` in `fits()` (remote spec) and in `shot()` (`apps/web/e2e/support.ts`, `/p`). A short Arabic word on a button needs `min-width: 3rem`. New buttons on `/r` or `/p` fail e2e if under 47.5 px either way, unless hidden.
@@ -257,6 +231,7 @@ You are leg 267 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 - **Peer sessions** may relay Omar's decisions (memory relay-peer-session-decisions): verify their claims in the code, make them RELAY steps, and reply to the `from=` address only when asked or on a conflict.
 
 ## Open decisions and gates
+- **Leg 267's calls** (RELAY 78i's "Refined in leg 267"): 78i is a proof, with no product change; the relay's "logs" are its local workerd record and wrangler's log file (Cloudflare's own logs wait for step 34, where observability stays off); the e2e covers the QR in English and the typed code in Arabic.
 - **Leg 266's calls** (RELAY 78g and 78h's "Refined in leg 266"; ADR-017; reversible until 78 ships):
   - **78g not built:** no channel order inside a group (favourites lists meet the need); if Omar wants it, a bounded ordered prefix per group;
   - **the page keeps the phone's language**, not the TV's; the TV's marks only the TV's own words (the box's label);
@@ -283,38 +258,39 @@ You are leg 267 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
 
 ## Checks for Omar
 1. **The two store tickets were due 3 Dec** (paste from `docs/store/payments-questions.md`). Samsung's ends with Q7; both Q3s decide whether the website QR (78w4) may show on that store. Consider adding: "May we choose the DPI item ids (LABLO_PASS_1Y, LABLO_LIFETIME)?". **The Samsung Partner application was due 1 Dec.**
-2. **78h, the phone page's finish and a held key (desktop):**
+2. **78i, no plaintext through the relay (desktop, about 1 min):** `pnpm build:web`, then `pnpm exec playwright test -c playwright.web.config.ts --project=tv e2e/relay-no-plaintext.spec.ts --headed --workers=1` (stop `pnpm relay:dev` first). It prints `[78i en] the session took … ms`. To see what the relay itself recorded, while e2e:web's relay runs (or under `pnpm relay:dev`): `curl -X POST http://127.0.0.1:8790/cdn-cgi/local/explorer/api/local/observability/query -H 'Content-Type: application/json' -d '{"sql":"SELECT level, message FROM logs ORDER BY ts_ms DESC LIMIT 20"}'`. Read ADR-017's "What the relay never sees" › "Proven (step 78i)".
+3. **78h, the phone page's finish and a held key (desktop):**
    1. Quickest: `pnpm build:web`, then `pnpm exec playwright test -c playwright.web.config.ts --project=remote --headed --workers=1 -g "QR link: waiting"` (stop `pnpm relay:dev` first; about 30 s: the hold's checks at the end of the pad part). Or the screenshots `artifacts/screenshots/remote-*-<412|320>.png` (every button 48 px or more).
    2. By hand: runbook web.md, "Try the TV's side by hand", steps 15 (focus and the screen reader) and 16 (a held key), after steps 1–3. **On a real phone if you can:** hold DOWN (does 400 ms then 150 ms feel right?), a long press (no menu?), and TalkBack/VoiceOver after a Save.
    3. A native read of `remote.editSaved`: «تم الحفظ على تلفازك.».
    4. Is it right that the page keeps the phone's language (not the TV's), and that a typed-code phone is asked again after a reload?
-3. **78f2b, the phone's favourites lists (desktop):**
+4. **78f2b, the phone's favourites lists (desktop):**
    1. Quickest: `pnpm build:web`, then `pnpm exec playwright test -c playwright.web.config.ts --project=tv e2e/phone-remote-api.spec.ts -g "step 78f2b" --headed --workers=1` (stop `pnpm relay:dev` first; about 40 s for both languages). Or look at the screenshots: `artifacts/screenshots/phone-remote-<en|ar>-edit-(picked|lists|lists-tv).png` (the phone and the TV's rail) and `remote-edit-(list|list-name|list-delete|list-new|picker|picker-new|…)-<en|ar>-<412|320>.png`.
    2. By hand: runbook web.md, "Try the TV's side by hand", step 14, after steps 1–3.
    3. A native read of the Arabic in `apps/web/src/phone/catalog.ts`: `remote.addToList` … `remote.listRemove` (10 words).
    4. Is it right that "Add to a list" can't tell "already in that list" from "the list is full" (one line says both), and that Delete asks first?
-4. **78f2a, the phone's edit controls for groups and channels:** `-g "step 78f2a"` in the tv project as above, or `phone-remote-<en|ar>-edit-(groups|channel|tv).png` and `remote-edit-*.png`; runbook web.md step 13; a native read of `remote.edit`, `remote.groupHide`…`remote.editLocked` (20 words). Is it right that a phone can't undo a channel the PIN guards, and that every edit control waits while one edit is saved and the view is read again?
-5. **78f1, the phone's edits on the TV:** `pnpm exec vitest run apps/tv/src/remote/phone-edits.test.ts apps/tv/src/remote/companion.test.ts apps/tv/src/settings/channel-edit.test.ts` (about 20 s). **The TV's behaviour change, by keys** (`pnpm dev`, a parental PIN set and a channel locked): Settings › "Channels" → the locked channel → "Undo my changes" now asks the PIN first. Is it right that **a phone can never lock or unlock**, and that a phone's edits still go through while the licence's lock holds?
-6. **78e2, the phone's Channels tab:** `-g "step 78e2"` in the tv project, or `phone-remote-<en|ar>-lineup*.png` and `remote-lineup-*.png`; runbook web.md step 12. Is it right that the phone lists hidden groups and channels (marked "Hidden"), and that a tap plays at once over whatever the TV shows?
-7. **78e1, the lineup's TV side (no UI):** `pnpm exec vitest run apps/tv/src/remote/phone-lineup.test.ts apps/tv/src/remote/companion.test.ts apps/tv/src/lazy/remote-file.test.ts`. Read ADR-017's "A phone's lineup".
-8. **78d, search on the phone:** `-g "step 78d"` in the tv project, or `phone-remote-<en|ar>-search*.png` and `remote-search-*.png`; runbook web.md step 11. Does 50 rows then "Show more" suit a phone?
-9. **78c, the phone's keyboard:** `-g keyboard` in the tv project, or `phone-remote-<en|ar>-typed(-tv).png` and `remote-type-*.png`; runbook web.md step 10. Is it right that the phone never sees a stored password?
-10. **78b2, the heartbeat and a key's latency:** `-g latency` in the tv project prints a `[latency]` line. Is pinging every 30 s (and dropping after 10 s without a pong) right for a phone on mobile data?
-11. **78b1, the pad:** `-g by.its.QR --headed` in the tv project, or `phone-remote-<en|ar>-pad.png` and `remote-pad-*.png`; runbook web.md step 9. Is a pad without Home right?
-12. **78a2b and 78a2a, the typed code:** `-g typed.code` in the tv and remote projects, or `phone-remote-<en|ar>-typed-*.png`, `-allow-*.png` and `remote-code-*.png`; runbook web.md steps 7 and 8. Is a new code every 9 minutes right? If 50 live rooms per address (78y3) isn't the number you want, say which.
-13. **78a1, the TV's "Phone remote":** `pnpm exec playwright test -c playwright.web.config.ts --project=tv e2e/phone-remote-api.spec.ts --headed --workers=1` (about 4 min), or `artifacts/screenshots/phone-remote-*.png`; runbook web.md steps 1–6.
-14. **77e, abuse and load:** runbook `docs/runbooks/relay.md`, "Abuse and load"; `pnpm load:relay` (about 30 s); `pnpm test:relay` (about 75 s).
-15. **77d2, the remote page `/r`:** `pnpm exec playwright test -c playwright.web.config.ts --project=remote --headed --workers=1` after `pnpm build:web` (about 3 min). Is 12 h the right life for a phone's seat key?
-16. **77d1–72c:** the commands in earlier handovers (`git show 9dd3dde:HANDOVER.md`, "Checks for Omar" 4–13).
-17. **Earlier legs' lists:** 72b's keys; 72a–71c1's docs; 69h's keys; native reads of earlier Arabic strings; the LG notes (`docs/spikes/results.md`, leg 219).
-18. **On the real TVs after the build-out (option C):**
+5. **78f2a, the phone's edit controls for groups and channels:** `-g "step 78f2a"` in the tv project as above, or `phone-remote-<en|ar>-edit-(groups|channel|tv).png` and `remote-edit-*.png`; runbook web.md step 13; a native read of `remote.edit`, `remote.groupHide`…`remote.editLocked` (20 words). Is it right that a phone can't undo a channel the PIN guards, and that every edit control waits while one edit is saved and the view is read again?
+6. **78f1, the phone's edits on the TV:** `pnpm exec vitest run apps/tv/src/remote/phone-edits.test.ts apps/tv/src/remote/companion.test.ts apps/tv/src/settings/channel-edit.test.ts` (about 20 s). **The TV's behaviour change, by keys** (`pnpm dev`, a parental PIN set and a channel locked): Settings › "Channels" → the locked channel → "Undo my changes" now asks the PIN first. Is it right that **a phone can never lock or unlock**, and that a phone's edits still go through while the licence's lock holds?
+7. **78e2, the phone's Channels tab:** `-g "step 78e2"` in the tv project, or `phone-remote-<en|ar>-lineup*.png` and `remote-lineup-*.png`; runbook web.md step 12. Is it right that the phone lists hidden groups and channels (marked "Hidden"), and that a tap plays at once over whatever the TV shows?
+8. **78e1, the lineup's TV side (no UI):** `pnpm exec vitest run apps/tv/src/remote/phone-lineup.test.ts apps/tv/src/remote/companion.test.ts apps/tv/src/lazy/remote-file.test.ts`. Read ADR-017's "A phone's lineup".
+9. **78d, search on the phone:** `-g "step 78d"` in the tv project, or `phone-remote-<en|ar>-search*.png` and `remote-search-*.png`; runbook web.md step 11. Does 50 rows then "Show more" suit a phone?
+10. **78c, the phone's keyboard:** `-g keyboard` in the tv project, or `phone-remote-<en|ar>-typed(-tv).png` and `remote-type-*.png`; runbook web.md step 10. Is it right that the phone never sees a stored password?
+11. **78b2, the heartbeat and a key's latency:** `-g latency` in the tv project prints a `[latency]` line. Is pinging every 30 s (and dropping after 10 s without a pong) right for a phone on mobile data?
+12. **78b1, the pad:** `-g by.its.QR --headed` in the tv project, or `phone-remote-<en|ar>-pad.png` and `remote-pad-*.png`; runbook web.md step 9. Is a pad without Home right?
+13. **78a2b and 78a2a, the typed code:** `-g typed.code` in the tv and remote projects, or `phone-remote-<en|ar>-typed-*.png`, `-allow-*.png` and `remote-code-*.png`; runbook web.md steps 7 and 8. Is a new code every 9 minutes right? If 50 live rooms per address (78y3) isn't the number you want, say which.
+14. **78a1, the TV's "Phone remote":** `pnpm exec playwright test -c playwright.web.config.ts --project=tv e2e/phone-remote-api.spec.ts --headed --workers=1` (about 4 min), or `artifacts/screenshots/phone-remote-*.png`; runbook web.md steps 1–6.
+15. **77e, abuse and load:** runbook `docs/runbooks/relay.md`, "Abuse and load"; `pnpm load:relay` (about 30 s); `pnpm test:relay` (about 75 s).
+16. **77d2, the remote page `/r`:** `pnpm exec playwright test -c playwright.web.config.ts --project=remote --headed --workers=1` after `pnpm build:web` (about 3 min). Is 12 h the right life for a phone's seat key?
+17. **77d1–72c:** the commands in earlier handovers (`git show 9dd3dde:HANDOVER.md`, "Checks for Omar" 4–13).
+18. **Earlier legs' lists:** 72b's keys; 72a–71c1's docs; 69h's keys; native reads of earlier Arabic strings; the LG notes (`docs/spikes/results.md`, leg 219).
+19. **On the real TVs after the build-out (option C):**
     - the Samsung halves of 66g, 67e, 68g and 69g; 68d2–69h and the city picker on the Samsung;
     - the LG's 2 h soak; 69h on the LG; Audio Guidance (step 86);
     - on both TVs: the licence worker, the chip, licence.js's pages in English and Arabic, the lock card, the Buy screen, the link screen, "Add a TV", a reinstall keeping the licence;
     - **the phone remote:** the yellow key on each remote; the QR scanned by a real phone across the room; the typed code and "Allow"; the pad's keys moving the TV; the phone's typing closing each TV's own keyboard; **a phone's search and Channels taps playing on each TV, over the open player too; a phone's edits (groups, channels, favourites lists) showing on each TV's rail and lists**; the companion worker; a key's latency on each TV;
     - Paymentwall's sandbox on the LG (75b) and Checkout's staging zone on the Samsung (76b);
     - a typed Lablo code's scrypt time on each TV; the relay handshake's time on each TV.
-19. **The store pack and beta kit:** `docs/store/README.md`, `docs/store/beta.md`. **Release:** `pnpm release:check --no-build` (10 known findings).
+20. **The store pack and beta kit:** `docs/store/README.md`, `docs/store/beta.md`. **Release:** `pnpm release:check --no-build` (10 known findings).
 
 ## Carry-forward reminders for Omar (repeat in each handover until he confirms)
 - **The phase 2 checklist** (RELAY "Omar's parallel track"; PLAN-2 §8):
@@ -351,7 +327,7 @@ You are leg 267 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
   - Also to cover: ADR-016's licence data, kept with no end date; the speed test's 25 MB; the adhan-js notice if its data ships; the GeoNames credit (78y2 moves one row to another country).
 - **GitHub billing:** keep the payment method valid.
 - **Settings:** prune `D:\Claude Code PlayGround\IPTV\.claude\settings.local.json` when the relay ends, if he wants it tighter.
-- **One hundred and twenty CLAUDE.md gaps wait for his word:**
+- **One hundred and twenty-one CLAUDE.md gaps wait for his word:**
   - 1–28: `git show d05d5fd:HANDOVER.md`; 29–47: `5fffb27`; 48–54: `081c1ee`; 55: `e85772d`; 56: `6235456`; 57: `b54b260`;
   - 58–74: leg 219's handover (`git show a55c0c7:HANDOVER.md`);
   - 75 (leg 220), 76 (221), 77 (222), 78 (223): as in `git show a0867b9:HANDOVER.md`;
@@ -372,4 +348,5 @@ You are leg 267 of relay run `iptv-20261101-214120`. The product, **Lablo**, is 
   - **Candidate 117 (leg 263):** `git show 2607420:HANDOVER.md` (grep "Candidate 117": phone edits only through `ProfileEdit`; a phone never locks or unlocks).
   - **Candidate 118 (leg 264):** `git show 161fa00:HANDOVER.md` (grep "Candidate 118": no loop-making mutants; mutation groups in the foreground; the `patterns` check after a reaped run).
   - **Candidate 119 (leg 265):** CLAUDE.md's UI lines: look at every new screenshot before the PR (Delete's wrong colour passed every test and showed only in a screenshot), and pin a colour that carries meaning (danger, focus) with a computed-style check; a CSS modifier class goes after its base rule.
+  - **Candidate 121 (leg 267):** CLAUDE.md's mutation lines: a mutant's kill counts only after reading which check failed; in a group where some commands rebuild and some don't, rebuild clean before a no-build mutant (a leftover built mutant gave a false kill).
   - **Candidate 120 (leg 266):** run the project's whole unit suite before each commit, not only the touched tests (a new state field broke a hand-built state test in another file, and the commit carried it red until the pre-push run).
