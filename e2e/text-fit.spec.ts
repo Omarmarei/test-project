@@ -11,7 +11,7 @@ import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { SETTINGS_ITEMS } from '../apps/tv/src/settings/settings-items';
 import { devSignedAnswer } from '../tools/engines/src/config';
-import { lockingLicence } from '../tools/engines/src/licence-stand-in';
+import { lockingLicence, webEveryTv } from '../tools/engines/src/licence-stand-in';
 import { phoneLinks } from '../tools/engines/src/pair-phone';
 import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
 import type { ConfigServer } from './config-server';
@@ -76,9 +76,17 @@ test.beforeAll(async () => {
   app = await mock({ now: () => Date.now(), scenario });
   host = (await listen(app)).replace(/^http:\/\//, '');
   config = await startConfigServer('');
-  // The licence's lock on for every TV (step 72b): with the check failing, the TV counts its own 42 days.
+  // The licence's lock on for every TV (step 72b): with the check failing, the TV counts its own 42 days. The website's
+  // QR on for every TV (step 78w4b2b): the Buy screen's three buttons and "Buy on your phone".
   config.serve(
-    devSignedAnswer(doc({ kill: [], testStream: { url: `${config.origin}/test/pattern.m3u8` }, speedTest: { url: `http://${host}/speedtest/25000000`, bytes: 25_000_000 }, licence: lockingLicence(42, Date.now() - 86_400_000) })),
+    devSignedAnswer(
+      doc({
+        kill: [],
+        testStream: { url: `${config.origin}/test/pattern.m3u8` },
+        speedTest: { url: `http://${host}/speedtest/25000000`, bytes: 25_000_000 },
+        licence: { ...lockingLicence(42, Date.now() - 86_400_000), web: webEveryTv(true) },
+      }),
+    ),
   );
 });
 test.afterAll(async () => {
@@ -700,13 +708,15 @@ for (const { locale, tag } of [
             await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('licence-lock/actions/0');
             await look('licence-lock');
             // The Buy screen from the card's Buy (step 74a3): its offers; "I have a voucher" with a problem, then a
-            // voucher no one has; a refused create's line under the offers (73a's conflict, the longest); a purchase
-            // not confirmed. The stand-in answers `locked` throughout, so the card stays under it.
+            // voucher no one has; a refused create's line under the offers (73a's conflict, the longest); "Buy on your
+            // phone"'s QR screen (step 78w4b2b); a purchase not confirmed. The stand-in answers `locked` throughout, so
+            // the card stays under it.
             await remote.go('OK', 'licence-buy/offers/0');
             await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-count', '2');
             await look('licence-buy');
             await remote.go('DOWN', 'licence-buy/offers/1');
             await remote.go('DOWN', 'licence-buy/actions/0');
+            await remote.go(next, 'licence-buy/actions/1');
             await remote.go('OK', 'licence-voucher/field/0');
             const voucherScreen = page.getByTestId('licence-voucher-screen');
             const typeVoucher = async (typed: string): Promise<void> => {
@@ -730,13 +740,34 @@ for (const { locale, tag } of [
             await expect(page.getByTestId('licence-voucher')).toHaveAttribute('data-notice', 'unknown', { timeout: 30_000 });
             await look('licence-voucher-unknown');
             config.licence.redeem = null;
-            await remote.go('BACK', 'licence-buy/actions/0');
+            await remote.go('BACK', 'licence-buy/actions/1');
             await remote.go('UP', 'licence-buy/offers/1');
             config.licence.household = { status: 409 };
             await remote.press('OK');
             await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-notice', 'conflict', { timeout: 30_000 });
             await remote.expectFocus('licence-buy/offers/1');
             await look('licence-buy-conflict');
+            // "Buy on your phone" (step 78w4b2b): the QR screen over Buy, waiting; then its late line and "Check again"
+            // written in (its 60 checks take 10 minutes). Close goes back to Buy; its checks go on, answered `locked`.
+            config.licence.household = { state: 'locked' };
+            await remote.go('DOWN', 'licence-buy/actions/0');
+            await remote.press('OK');
+            await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-phone/actions/0');
+            await look('licence-phone');
+            await page.evaluate(
+              ([line, again]) => {
+                document.querySelector('[data-testid=licence-phone-state]')!.textContent = line!;
+                const close = document.querySelector('[data-testid=licence-phone-close]')!;
+                close.insertAdjacentHTML('beforebegin', close.outerHTML.replace('licence-phone-close', 'licence-phone-again'));
+                document.querySelector('[data-testid=licence-phone-again] .z-button__label')!.textContent = again!;
+              },
+              [(tag === 'ar' ? AR : ENGLISH)['licence.late'], (tag === 'ar' ? AR : ENGLISH)['licence.checkAgain']],
+            );
+            await look('licence-phone-late');
+            await remote.go('OK', 'licence-buy/actions/0');
+            // (The create run redrew the zones: UP meets the first offer.)
+            await remote.go('UP', 'licence-buy/offers/0');
+            await remote.go('DOWN', 'licence-buy/offers/1');
             config.licence.household = { state: 'locked' };
             config.licence.purchase = { status: 503 };
             await remote.press('OK');
