@@ -44,6 +44,8 @@ export const RELAY_LIST_NAME_MAX = 40;
 export const RELAY_LIST_ID_MAX = 32;
 export const RELAY_CHANNEL_NAME_MAX = 60;
 export const RELAY_CHANNEL_NUMBER_MAX = 9999;
+/** data's `MAX_FAVOURITE_LISTS`: the most favourites lists a profile keeps (the phone offers no "New list" past it, step 78f2b). */
+export const RELAY_LISTS_MAX = 20;
 /** The most rows one page holds; fewer when the body would go past `RELAY_BODY_MAX_BYTES`. */
 export const RELAY_PAGE_ROWS_MAX = 200;
 /** The most hits a search lists, the best first (core's `SEARCH_LIMIT`): a phone pages through at most these (step 78d). */

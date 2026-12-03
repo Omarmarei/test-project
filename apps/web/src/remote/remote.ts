@@ -29,6 +29,11 @@
  * the page plans (`rereads`, each up to the rows it showed), from 0, a page at a time in the page
  * queue, until a page is empty, reaches those rows or the TV's total (`rereadLast`). A new view
  * drops the re-read's later pages, so the TV's held scope stays the view on show.
+ *
+ * "Add to a list" (step 78f2b): its picker reads the lists in the page queue (once while one is
+ * waiting or on its way; a new view leaves it), outside the view's shelves; the TV reads the lists
+ * whole and keeps the view's rows held. The rows come back as `editLists`, a refusal or a missing
+ * answer as `editLists` with none.
  */
 import type { RelayEdit, RelayKey } from '@lablo/protocol/relay-frames';
 import type { PhoneAnswer, PhoneEndReason, PhoneField, PhoneOutcome, PhoneRelayEmit, PhoneSocket, PhoneTimers } from './phone-relay';
@@ -81,6 +86,8 @@ export interface Remote {
   lineupMore(of: LineupScope, from: number): void;
   /** A lineup edit (step 78f2a): the TV's answer comes as `edited`; one that went through reads its view again. */
   edit(edit: RelayEdit): void;
+  /** The favourites lists for "Add to a list" (step 78f2b): they come as `editLists`. */
+  lists(): void;
 }
 
 const NOTHING: Remote = {
@@ -95,15 +102,18 @@ const NOTHING: Remote = {
   lineup: () => undefined,
   lineupMore: () => undefined,
   edit: () => undefined,
+  lists: () => undefined,
 };
 
 /**
  * A page request waiting its turn: the search's, or a lineup scope's. A re-read's (step 78f2a)
- * carries the rows it reads up to and the view it was asked in (`opened`, the count of views).
+ * carries the rows it reads up to and the view it was asked in (`opened`, the count of views). The
+ * picker's lists (step 78f2b).
  */
 type PageAsk =
   | { readonly k: 'search'; readonly query: string; readonly from: number }
-  | { readonly k: 'lineup'; readonly of: LineupScope; readonly from: number; readonly redo?: { readonly upto: number; readonly opened: number } };
+  | { readonly k: 'lineup'; readonly of: LineupScope; readonly from: number; readonly redo?: { readonly upto: number; readonly opened: number } }
+  | { readonly k: 'lists' };
 
 /** The TV's item rows as the page keeps them. */
 function hitsOf(rows: Extract<PhoneAnswer, { k: 'results' }>['rows']): RemoteHit[] {
@@ -202,11 +212,17 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
     if (paging.flying !== null || ask === undefined) return;
     paging.waiting.shift();
     paging.flying = ask;
-    const sent = ask.k === 'search' ? relay.request({ k: 'search', query: ask.query, from: ask.from }) : relay.request({ k: 'lineup', of: ask.of, from: ask.from });
+    const sent =
+      ask.k === 'search'
+        ? relay.request({ k: 'search', query: ask.query, from: ask.from })
+        : relay.request({ k: 'lineup', of: ask.k === 'lists' ? { t: 'lists' } : ask.of, from: ask.k === 'lists' ? 0 : ask.from });
     void sent.then((outcome) => {
       paging.flying = null;
       const answer = outcome.ok ? outcome.answer : null;
-      if (ask.k === 'search') {
+      if (ask.k === 'lists') {
+        if (answer?.k === 'lineup') deps.dispatch({ type: 'editLists', rows: answer.rows, note: null });
+        else deps.dispatch({ type: 'editLists', rows: null, note: noteOf(outcome) ?? 'refused' });
+      } else if (ask.k === 'search') {
         if (answer?.k === 'results') deps.dispatch({ type: 'searchAnswer', query: ask.query, from: answer.from, total: answer.total, rows: hitsOf(answer.rows) });
         else deps.dispatch({ type: 'searchNote', query: ask.query, note: noteOf(outcome) ?? 'refused' });
       } else if (answer?.k === 'lineup') {
@@ -265,5 +281,10 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
     editing.waiting.push(change);
     sendEdit();
   };
-  return { rejoin: join, close: () => relay.close(), key, type, submit, search, more, play, lineup, lineupMore, edit };
+  const lists = (): void => {
+    if (asked((ask) => ask.k === 'lists')) return;
+    paging.waiting.push({ k: 'lists' });
+    turn();
+  };
+  return { rejoin: join, close: () => relay.close(), key, type, submit, search, more, play, lineup, lineupMore, edit, lists };
 }

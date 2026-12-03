@@ -571,18 +571,18 @@ describe('a phone taken', () => {
 
   it('makes the lineup read its scope afresh after an edit that went through, not after a refused one (step 78f1)', async () => {
     const t = await withPhone();
-    t.last().emit('request', { session: 1, body: { k: 'lineup', n: 5, of: { t: 'sources' }, from: 0 } });
+    t.last().emit('request', { session: 1, body: { k: 'lineup', n: 5, of: { t: 'group', src: 's1', name: 'News' }, from: 0 } });
     await flush();
     // From here a read of the lineup fails, so only a page past the held rows answers.
     t.lined.throws = true;
-    t.last().emit('request', { session: 1, body: { k: 'lineup', n: 6, of: { t: 'sources' }, from: 100 } });
+    t.last().emit('request', { session: 1, body: { k: 'lineup', n: 6, of: { t: 'group', src: 's1', name: 'News' }, from: 100 } });
     await flush();
     expect(t.last().answers[1]).toEqual({ k: 'lineup', re: 6, total: 1, from: 100, rows: [] });
     t.edited.write = false;
     t.last().emit('request', { session: 1, body: { k: 'edit', n: 7, edit: { kind: 'favourite', change: { op: 'newList', id: 'p1', name: 'Mine' } } } });
     await flush();
     // Still held after a refused edit.
-    t.last().emit('request', { session: 1, body: { k: 'lineup', n: 8, of: { t: 'sources' }, from: 100 } });
+    t.last().emit('request', { session: 1, body: { k: 'lineup', n: 8, of: { t: 'group', src: 's1', name: 'News' }, from: 100 } });
     await flush();
     expect(t.last().answers.slice(2)).toEqual([
       { k: 'ack', re: 7, why: 'refused' },
@@ -592,7 +592,7 @@ describe('a phone taken', () => {
     t.last().emit('request', { session: 1, body: { k: 'edit', n: 9, edit: { kind: 'favourite', change: { op: 'newList', id: 'p1', name: 'Mine' } } } });
     await flush();
     // Dropped: the same page reads the scope again (and here that read fails).
-    t.last().emit('request', { session: 1, body: { k: 'lineup', n: 10, of: { t: 'sources' }, from: 100 } });
+    t.last().emit('request', { session: 1, body: { k: 'lineup', n: 10, of: { t: 'group', src: 's1', name: 'News' }, from: 100 } });
     await flush();
     expect(t.last().answers.slice(4)).toEqual([
       { k: 'ack', re: 9 },

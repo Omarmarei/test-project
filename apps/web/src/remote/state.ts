@@ -21,12 +21,14 @@
  *   reads, the last note). A new take starts on the pad with the search empty and the lineup unread.
  *   The lineup's edit controls (step 78f2a; `lineup.edit`): the row whose actions show, its form,
  *   one edit on its way, the TV's note; after an edit went through, its view's shelves are read
- *   again in place (`redo`).
+ *   again in place (`redo`). Step 78f2b adds the favourites lists: a list's rename, moves and
+ *   delete (its question), home's "New list", a list's channels' moves and remove, and a group's
+ *   channel's "Add to a list" (the picker, with the lists read when it opens: `edit.lists`).
  * - `ended`: the client's reason. A join starts again.
  */
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
 import type { RelayEdit, RelayPhoneBody, RelayRow } from '@lablo/protocol/relay-frames';
-import { RELAY_CHANNEL_NUMBER_MAX, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
+import { RELAY_CHANNEL_NUMBER_MAX, RELAY_LISTS_MAX, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import type { ApiResult } from '../phone/api';
 import { normalizeCode } from '../phone/code';
 import type { Lang } from '../phone/lang';
@@ -123,23 +125,44 @@ export interface LineupShelf {
   readonly redo: LineupRedo | null;
 }
 
-/** A row the edit controls act on (step 78f2a): a group by its source and name, a channel by its key. */
-export type LineupTarget = { readonly t: 'group'; readonly src: string; readonly name: string } | { readonly t: 'item'; readonly key: string };
+/**
+ * A row the edit controls act on: a group by its source and name, a channel by its key (step
+ * 78f2a); a favourites list by its id, and home's "New list" (step 78f2b).
+ */
+export type LineupTarget =
+  | { readonly t: 'group'; readonly src: string; readonly name: string }
+  | { readonly t: 'item'; readonly key: string }
+  | { readonly t: 'list'; readonly id: string }
+  | { readonly t: 'new' };
 
-/** What a row's action does: a group's hide, show and moves; a channel's rename, number, hide, show and undo. */
-export type LineupAct = 'hide' | 'show' | 'up' | 'down' | 'rename' | 'number' | 'reset';
+/**
+ * What a row's action does: a group's hide, show and moves; a channel's rename, number, hide, show
+ * and undo (step 78f2a); a list's rename, moves and delete, a list's channel's moves and remove, a
+ * group's channel's "Add to a list" (`pick`, step 78f2b). Sent only: `add`, a list picked, and
+ * `new`, a new list's form.
+ */
+export type LineupAct = 'hide' | 'show' | 'up' | 'down' | 'rename' | 'number' | 'reset' | 'pick' | 'remove' | 'delete' | 'add' | 'new';
 
-/** A form in place of a row's actions: a channel's name or number, as typed; `bad`, the number typed isn't one. */
+/**
+ * A form in place of a row's actions: a channel's name or number (step 78f2a), a list's name, a new
+ * list's name, as typed (`bad`: the number typed isn't one); the picker of lists and Delete's
+ * question (step 78f2b), with no text.
+ */
 export interface LineupForm {
-  readonly t: 'rename' | 'number';
+  readonly t: 'rename' | 'number' | 'name' | 'new' | 'pick' | 'delete';
   readonly text: string;
   readonly bad: boolean;
 }
 
+/** A favourites list's row. */
+export type ListRow = Extract<RelayRow, { t: 'list' }>;
+
 /**
  * The lineup's edit controls (step 78f2a): the row whose actions show (null: none), the form in
  * their place, an edit on its way, the last action sent (a move keeps the actions open, and the
- * focus goes back to it), and why the TV didn't make the last edit.
+ * focus goes back to it), and why the TV didn't make the last edit (or read the picker's lists);
+ * the lists "Add to a list" picks from, as the TV sent them when the picker opened (null: not yet;
+ * step 78f2b).
  */
 export interface LineupEdit {
   readonly row: LineupTarget | null;
@@ -147,6 +170,7 @@ export interface LineupEdit {
   readonly saving: boolean;
   readonly act: LineupAct | null;
   readonly note: RemoteSearchNote | null;
+  readonly lists: readonly ListRow[] | null;
 }
 
 /** A shelf to read again after an edit: its scope, up to the rows it showed. */
@@ -164,7 +188,7 @@ export interface RemoteLineup {
 }
 
 export const HOME: LineupView = { t: 'home' };
-export const NO_EDIT: LineupEdit = { row: null, form: null, saving: false, act: null, note: null };
+export const NO_EDIT: LineupEdit = { row: null, form: null, saving: false, act: null, note: null, lists: null };
 export const EMPTY_LINEUP: RemoteLineup = { view: HOME, shelves: [], note: null, edit: NO_EDIT };
 
 /** The scopes a view reads, in the order it shows them. */
@@ -212,47 +236,122 @@ export function lineupStuck(lineup: RemoteLineup): boolean {
   return lineup.note !== 'missing' && lineup.shelves.some((shelf) => !shelf.answered && !shelf.loading);
 }
 
-/** The row an Edit acts on: a group or a channel (null: a source or a list, none in step 78f2a). */
+/** The row an Edit acts on: a group, a channel or a list (null: a source). */
 export function targetOf(row: RelayRow): LineupTarget | null {
   if (row.t === 'group') return { t: 'group', src: row.src, name: row.name };
+  if (row.t === 'list') return { t: 'list', id: row.id };
   return row.t === 'item' ? { t: 'item', key: row.key } : null;
 }
 
 /** Whether two targets are the same row. */
 export function sameTarget(a: LineupTarget, b: LineupTarget): boolean {
-  if (a.t === 'group') return b.t === 'group' && a.src === b.src && a.name === b.name;
-  return b.t === 'item' && a.key === b.key;
+  switch (a.t) {
+    case 'group':
+      return b.t === 'group' && a.src === b.src && a.name === b.name;
+    case 'item':
+      return b.t === 'item' && a.key === b.key;
+    case 'list':
+      return b.t === 'list' && a.id === b.id;
+    case 'new':
+      return b.t === 'new';
+  }
 }
 
 /**
- * A row's actions in `view` (step 78f2a), at `index` of its shelf's `total`: a group's in its
- * source's groups (hide or show, up but on the first, down but on the last); a group's channel's
- * (rename, number, hide or show, and undo when renamed, renumbered or hidden, but not locked: the
- * PIN stays on the TV). None elsewhere.
+ * Row `index`'s actions in `view`, of its shelf's `rows` and `total`:
+ * - a group's in its source's groups (step 78f2a): hide or show, up but on the first, down but on
+ *   the last;
+ * - a group's channel's: "Add to a list" (step 78f2b), rename, number, hide or show, and undo when
+ *   renamed, renumbered or hidden, but not locked (the PIN stays on the TV);
+ * - a list's at home (step 78f2b): rename, up but on the first, down but on the last, delete;
+ * - a list's channel's: up but on the first, down while the next row is on show (its place is
+ *   where it goes), remove.
+ * None elsewhere.
  */
-export function actionsOf(view: LineupView, row: RelayRow, index: number, total: number): LineupAct[] {
+export function actionsOf(view: LineupView, rows: readonly RelayRow[], index: number, total: number): LineupAct[] {
+  const row = rows[index];
+  if (row === undefined) return [];
   if (view.t === 'groups' && row.t === 'group') {
     const acts: LineupAct[] = [row.hidden === true ? 'show' : 'hide'];
     if (index > 0) acts.push('up');
     if (index + 1 < total) acts.push('down');
     return acts;
   }
+  if (view.t === 'home' && row.t === 'list') {
+    const acts: LineupAct[] = ['rename'];
+    if (index > 0) acts.push('up');
+    if (index + 1 < total) acts.push('down');
+    acts.push('delete');
+    return acts;
+  }
+  if (view.t === 'list' && row.t === 'item') {
+    const acts: LineupAct[] = [];
+    if (index > 0) acts.push('up');
+    if (rows[index + 1] !== undefined) acts.push('down');
+    acts.push('remove');
+    return acts;
+  }
   if (view.t !== 'group' || row.t !== 'item') return [];
-  const acts: LineupAct[] = ['rename', 'number', row.hidden === true ? 'show' : 'hide'];
+  const acts: LineupAct[] = ['pick', 'rename', 'number', row.hidden === true ? 'show' : 'hide'];
   if ((row.edited === true || row.hidden === true) && row.locked !== true) acts.push('reset');
   return acts;
 }
 
-/** An action's edit, without a form: a group's hide, show, or move to its neighbour's place; a channel's hide, show or undo. Null for the rest. */
-export function actEdit(row: RelayRow, index: number, act: LineupAct): RelayEdit | null {
+/**
+ * Row `index`'s edit for an action without a form, in `view` of its shelf's `rows`: a group's hide,
+ * show, or move to its neighbour's place; a channel's hide, show or undo (step 78f2a); a list's move
+ * to its neighbour's place or delete; a list's channel's remove, or move to its neighbour's place in
+ * the list's keys (its `num` - 1: the rows keep the places of keys no source has now; step 78f2b).
+ * Null for the rest.
+ */
+export function actEdit(view: LineupView, rows: readonly RelayRow[], index: number, act: LineupAct): RelayEdit | null {
+  const row = rows[index];
+  if (row === undefined) return null;
   if (row.t === 'group') {
     const group = { src: row.src, name: row.name };
     if (act === 'hide' || act === 'show') return { kind: 'group', change: { op: act, group } };
     if (act === 'up' || act === 'down') return { kind: 'group', change: { op: 'move', group, to: act === 'up' ? index - 1 : index + 1 } };
     return null;
   }
-  if (row.t !== 'item' || (act !== 'hide' && act !== 'show' && act !== 'reset')) return null;
+  if (row.t === 'list') {
+    if (act === 'up' || act === 'down') return { kind: 'favourite', change: { op: 'moveList', list: row.id, to: act === 'up' ? index - 1 : index + 1 } };
+    return act === 'delete' ? { kind: 'favourite', change: { op: 'removeList', list: row.id } } : null;
+  }
+  if (row.t !== 'item') return null;
+  if (view.t === 'list') {
+    if (act === 'remove') return { kind: 'favourite', change: { op: 'remove', list: view.id, key: row.key } };
+    const near = act === 'up' ? rows[index - 1] : act === 'down' ? rows[index + 1] : undefined;
+    if (near === undefined || near.t !== 'item' || near.num === undefined) return null;
+    return { kind: 'favourite', change: { op: 'move', list: view.id, key: row.key, to: near.num - 1 } };
+  }
+  if (act !== 'hide' && act !== 'show' && act !== 'reset') return null;
   return { kind: 'channel', change: { op: act, key: row.key } };
+}
+
+/** A group's channel added to list `list` from the picker (step 78f2b); null for any other row. */
+export function pickEdit(row: RelayRow, list: string): RelayEdit | null {
+  return row.t === 'item' ? { kind: 'favourite', change: { op: 'add', list, key: row.key } } : null;
+}
+
+/** Whether there is room for a new list: fewer than the TV's 20. */
+export function listsRoom(count: number): boolean {
+  return count < RELAY_LISTS_MAX;
+}
+
+/** A list id none of `lists` has, as the TV's `newListId` makes one: `l` and the clock in base 36, then a count if taken. */
+export function newListId(lists: readonly RelayRow[], now: number): string {
+  const base = `l${now.toString(36)}`;
+  let id = base;
+  for (let n = 1; lists.some((row) => row.t === 'list' && row.id === id); n += 1) id = `${base}-${n}`;
+  return id;
+}
+
+/** A new list's edit (step 78f2b): its name trimmed (empty: `null`, "Favourites"), a new id, and the channel `key` it starts with (null: none). */
+export function newListEdit(lists: readonly RelayRow[], text: string, key: string | null, now: number): RelayEdit {
+  const typed = text.trim();
+  const name = typed === '' ? null : typed;
+  const id = newListId(lists, now);
+  return { kind: 'favourite', change: key === null ? { op: 'newList', id, name } : { op: 'newList', id, name, key } };
 }
 
 /** The digits an Arabic keyboard types: Arabic-Indic (from U+0660) and Eastern Arabic-Indic (from U+06F0). */
@@ -275,10 +374,17 @@ function asciiDigits(text: string): string {
  * A form's edit of a channel (step 78f2a), as the TV's own forms make it: the name trimmed, or the
  * number (digits only, Arabic ones too, 1 to 9999); empty is the provider's (`null`). Null when it
  * changes nothing: the name or the number on show, or empty with no change of the user's. `'bad'`:
- * the number typed isn't one.
+ * the number typed isn't one. A list's name (step 78f2b): trimmed, empty is "Favourites" (`null`);
+ * null when it is the name on show.
  */
 export function formEdit(row: RelayRow, form: LineupForm): RelayEdit | 'bad' | null {
-  if (row.t !== 'item') return null;
+  if (row.t === 'list') {
+    if (form.t !== 'name') return null;
+    const typed = form.text.trim();
+    const name = typed === '' ? null : typed;
+    return name === row.name ? null : { kind: 'favourite', change: { op: 'rename', list: row.id, name } };
+  }
+  if (row.t !== 'item' || (form.t !== 'rename' && form.t !== 'number')) return null;
   const key = row.key;
   const text = (form.t === 'rename' ? form.text : asciiDigits(form.text)).trim();
   if (text === '') {
@@ -386,6 +492,8 @@ export type RemoteEvent =
   | { readonly type: 'editSent'; readonly act: LineupAct }
   /** The TV's answer to the edit: made (null), or why not; once made, the shelves the controller reads again. */
   | { readonly type: 'edited'; readonly note: RemoteSearchNote | null; readonly reread: readonly LineupReread[] }
+  /** The picker's lists as the TV sent them (step 78f2b), or none, and why (`refused`, `failed`). */
+  | { readonly type: 'editLists'; readonly rows: readonly RelayRow[] | null; readonly note: RemoteSearchNote | null }
   | { readonly type: 'ended'; readonly why: PhoneEndReason };
 
 /** What an end offers: join again with the same seat key, reload the page, or nothing (a new QR). */
@@ -481,6 +589,7 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
     case 'editBad':
     case 'editSent':
     case 'edited':
+    case 'editLists':
       return view.kind === 'connected' ? edits(state, view, event) : state;
     case 'played':
       if (view.kind !== 'connected') return state;
@@ -493,7 +602,7 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
 type Connected = Extract<RemoteView, { kind: 'connected' }>;
 type SearchEvent = Extract<RemoteEvent, { type: 'searchInput' | 'searchMore' | 'searchAnswer' | 'searchNote' | 'played' }>;
 type LineupEvent = Extract<RemoteEvent, { type: 'lineupOpen' | 'lineupMore' | 'lineupAnswer' | 'lineupNote' | 'played' }>;
-type EditEvent = Extract<RemoteEvent, { type: 'editRow' | 'editForm' | 'editInput' | 'editBad' | 'editSent' | 'edited' }>;
+type EditEvent = Extract<RemoteEvent, { type: 'editRow' | 'editForm' | 'editInput' | 'editBad' | 'editSent' | 'edited' | 'editLists' }>;
 
 /** The lineup's edit controls on the connected view (step 78f2a). */
 function edits(state: RemoteState, view: Connected, event: EditEvent): RemoteState {
@@ -516,13 +625,24 @@ function edits(state: RemoteState, view: Connected, event: EditEvent): RemoteSta
     const moved = edit.act === 'up' || edit.act === 'down';
     return next({ ...lineup, shelves, edit: moved ? { ...NO_EDIT, row: edit.row, act: edit.act } : NO_EDIT });
   }
+  if (event.type === 'editLists') {
+    // The picker's lists (step 78f2b): kept only while it is open.
+    if (edit.form === null || edit.form.t !== 'pick') return state;
+    if (event.rows === null) return put({ ...edit, note: event.note });
+    const lists: ListRow[] = [];
+    for (const row of event.rows) if (row.t === 'list') lists.push(row);
+    return put({ ...edit, lists, note: null });
+  }
   if (editBusy(lineup)) return state;
   switch (event.type) {
     case 'editRow':
       return put(event.row === null ? NO_EDIT : { ...NO_EDIT, row: event.row });
     case 'editForm':
       if (edit.row === null) return state;
-      return put({ ...edit, form: event.form === null ? null : { t: event.form.t, text: event.form.text, bad: false }, note: null });
+      // Home's "New list" has no actions to go back to: its Cancel closes it (step 78f2b).
+      if (event.form === null && edit.row.t === 'new') return put(NO_EDIT);
+      // The picker reads the lists afresh each time it opens.
+      return put({ ...edit, form: event.form === null ? null : { t: event.form.t, text: event.form.text, bad: false }, note: null, lists: event.form !== null && event.form.t === 'pick' ? null : edit.lists });
     case 'editInput':
       return edit.form === null ? state : put({ ...edit, form: { ...edit.form, text: event.text, bad: false } });
     case 'editBad':

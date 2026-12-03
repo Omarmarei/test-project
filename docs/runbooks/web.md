@@ -576,6 +576,12 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
   under the actions says when the TV didn't make it. Screenshots: `remote-edit-*-<en|ar>-<412|320>.png`
   (the page alone, `-wide` with the labels letter-spaced) and
   `phone-remote-<en|ar>-edit-(groups|channel|tv).png` (the phone and the TV app).
+- **The lists' edits (step 78f2b; ADR-017 "A phone's edits"):** home's lists have a pencil too:
+  Rename, "Move up", "Move down" and Delete (which asks "Delete this list?" first); "New list" sits
+  under them while there are fewer than 20. A list's channels: "Move up", "Move down" and "Remove
+  from this list". A group's channel's first action is "Add to a list": the TV's lists, "New list"
+  and Cancel. Screenshots: `remote-edit-(list|list-name|list-delete|list-new|list-refused|list-channel|picker|picker-refused|picker-new)-<en|ar>-<412|320>.png`
+  and `phone-remote-<en|ar>-edit-(picked|lists|lists-tv).png`.
 - **The heartbeat (step 78b2):** the page's socket sends the relay's text `ping` as it opens and 30 s
   after each pong; a pong missing 10 s later drops the socket and the page reconnects, keeping the
   session. `e2e/remote-page-api.spec.ts` allows those pings, and only those, as the page's text frames.
@@ -650,6 +656,14 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
       "Type a number from 1 to 9999."), then `77` and Save. The TV's list shows the new name and
       number; "Undo my changes" brings back the provider's. Switch the page to Arabic at 320 px: the
       pencil sits at the left of the rows and Save and Cancel side by side.
+  14. The lists' edits (step 78f2b), with a phone connected and the TV on Settings: on "Channels",
+      tap "New list", type a name and "Create list": it appears under "Favourites lists". Tap the
+      source, a group, then a channel's pencil and "Add to a list": the lists come with their counts;
+      tap the new one: the channel is marked "Favourite". Tap another channel's "Add to a list" and
+      "New list" in it, name it and create it. Back home: tap a list's pencil, "Move up", then
+      Rename it; tap the other's pencil and Delete: "Delete this list?" asks, the focus on Cancel;
+      Delete. Open the list left: its channel is there, numbered 1; tap it: it plays on the TV.
+      Back on the pad to the live screen: the rail shows the renamed list and not the deleted one.
 
 ## The TV's pairing against the API (step 31c3)
 

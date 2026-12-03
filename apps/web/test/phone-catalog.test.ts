@@ -96,6 +96,16 @@ describe('the catalog', () => {
     expect(t('ar', 'remote.edit', { name: 'أخبار' })).toBe(`تعديل ${FSI}أخبار${PDI}`);
   });
 
+  it("words the favourites lists' edits as the TV's own panel and Groups screen do (RELAY step 78f2b)", () => {
+    const keys: MessageKey[] = ['remote.addToList', 'remote.listNew', 'remote.listCreate', 'remote.listRefused', 'remote.listDelete', 'remote.listDeleteTitle'];
+    expect(keys.map((key) => EN[key])).toEqual(['Add to a list', 'New list', 'Create list', 'Couldn’t make the list.', 'Delete', 'Delete this list?']);
+    expect(keys.map((key) => AR[key])).toEqual(['أضف إلى قائمة', 'قائمة جديدة', 'أنشئ القائمة', 'تعذّر إنشاء القائمة.', 'حذف', 'حذف هذه القائمة؟']);
+    expect(t('en', 'remote.listNameHint', { name: EN['remote.lineupFavourites'] as string })).toBe(`Leave it empty to call it ${FSI}Favourites${PDI}`);
+    expect(t('ar', 'remote.listNameHint', { name: AR['remote.lineupFavourites'] as string })).toBe(`اتركه فارغًا لتُسمّى «${FSI}المفضلة${PDI}»`);
+    expect(t('en', 'remote.listDeleteBody', { name: 'Weekend' })).toBe(`${FSI}Weekend${PDI} is deleted. Its channels stay in their groups and in your other lists.`);
+    expect(t('ar', 'remote.listDeleteBody', { name: 'نهاية الأسبوع' })).toBe(`تُحذف قائمة ${FSI}نهاية الأسبوع${PDI}. تبقى قنواتها في مجموعاتها وفي قوائمك الأخرى.`);
+  });
+
   it.each([
     ['en', 0, '0 KB'],
     ['en', 1, '1 KB'],

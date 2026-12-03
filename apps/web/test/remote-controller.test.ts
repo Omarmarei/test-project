@@ -468,6 +468,67 @@ describe("the remote page's controller", () => {
     ]);
   });
 
+  const picked = (events: RemoteEvent[]): RemoteEvent[] => events.filter((e) => e.type === 'editLists');
+
+  it("reads the picker's lists in the page queue, once while asked; a new view leaves the read, and the answer is no shelf's (step 78f2b)", async () => {
+    const s = setup();
+    const p = paging(s);
+    const news = { t: 'group', src: 's', name: 'News' } as const;
+    s.remote.lineup([news]);
+    s.remote.lists();
+    s.remote.lists();
+    // The view's page is in flight: the lists wait their turn, asked once.
+    expect(p.sent()).toEqual([{ k: 'lineup', n: 2, of: news, from: 0 }]);
+    // A new view drops its own reads waiting, not the picker's.
+    s.remote.lineup([news]);
+    await p.answer({ k: 'lineup', re: 2, total: 0, from: 0, rows: [] });
+    expect(p.sent()[1]).toEqual({ k: 'lineup', n: 3, of: { t: 'lists' }, from: 0 });
+    // On its way: not asked again.
+    s.remote.lists();
+    const rows = [
+      { t: 'list', id: 'l1', name: null, count: 2 },
+      { t: 'list', id: 'l2', name: 'Weekend', count: 0 },
+    ];
+    await p.answer({ k: 'lineup', re: 3, total: 2, from: 0, rows });
+    expect(p.sent()[2]).toEqual({ k: 'lineup', n: 4, of: news, from: 0 });
+    await p.answer({ k: 'lineup', re: 4, total: 0, from: 0, rows: [] });
+    expect(p.sent()).toHaveLength(3);
+    expect(picked(s.events.slice(p.count))).toEqual([{ type: 'editLists', rows, note: null }]);
+    expect(pages(s.events.slice(p.count))).toEqual([
+      { type: 'lineupAnswer', of: news, from: 0, total: 0, rows: [] },
+      { type: 'lineupAnswer', of: news, from: 0, total: 0, rows: [] },
+    ]);
+    // Answered: asked again, it goes.
+    s.remote.lists();
+    expect(p.sent()[3]).toEqual({ k: 'lineup', n: 5, of: { t: 'lists' }, from: 0 });
+    // Home's own lists shelf isn't the picker's read: "Show more" there still asks.
+    s.remote.lineupMore({ t: 'lists' }, 0);
+    await p.answer({ k: 'lineup', re: 5, total: 2, from: 0, rows });
+    expect(p.sent()[4]).toEqual({ k: 'lineup', n: 6, of: { t: 'lists' }, from: 0 });
+  });
+
+  it("notes the picker's lists the TV refused, said are missing, or didn't answer; a plain ack is refused", async () => {
+    const s = setup();
+    const p = paging(s);
+    s.remote.lists();
+    await p.answer({ k: 'ack', re: 2, why: 'missing' });
+    s.remote.lists();
+    await p.answer({ k: 'ack', re: 3 });
+    s.remote.lists();
+    await p.answer({ k: 'ack', re: 4, why: 'busy' });
+    s.remote.lists();
+    s.socket().drop(1006);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(p.sent()).toHaveLength(4);
+    expect(picked(s.events.slice(p.count))).toEqual([
+      { type: 'editLists', rows: null, note: 'missing' },
+      { type: 'editLists', rows: null, note: 'refused' },
+      { type: 'editLists', rows: null, note: 'refused' },
+      { type: 'editLists', rows: null, note: 'failed' },
+    ]);
+    expect(pages(s.events.slice(p.count))).toEqual([]);
+  });
+
   const NEWS = { t: 'group', src: 's', name: 'News' } as const;
   const HIDE = { kind: 'group', change: { op: 'hide', group: { src: 's', name: 'News' } } } as const;
   const RENAME = { kind: 'channel', change: { op: 'rename', key: 'x:s:live:1', name: 'One' } } as const;

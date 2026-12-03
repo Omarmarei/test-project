@@ -70,12 +70,19 @@ import { misfits } from './text-fit';
  * before "Sports Test", and the list's row with the new name and number. The first test of the
  * companion's edits (`createPhoneEdits`, step 78f1) against the TV's own data, end to end.
  *
+ * Step 78f2b, the phone's favourites lists: with the TV on Settings, the phone makes a list from
+ * home's "New list", adds "Lablo Test 2 Clock" to it from the picker, and makes a second list with
+ * "Lablo Test FR - Mire" in it from the picker's "New list" (each row marked a favourite as the TV
+ * reads it again); home's lists then move, one is renamed and the other deleted after the question;
+ * the list left shows its channel at its place. The pad's Back to the live screen: the rail has the
+ * renamed list and not the deleted one. The TV's focus stays on Settings throughout.
+ *
  * The TV's room opens go out with a TEST-NET `cf-connecting-ip` of their own, so the relay's 10
  * opens a minute for 127.0.0.1 stay with e2e/remote-page-api.spec.ts: the QR tests' from 192.0.2.x,
  * the typed tests' from 203.0.113.x, the latency test's from a /64 of 2001:db8:78b2::/48, the
  * keyboard's from a /64 of 2001:db8:78c0::/48, the search's from a /64 of 2001:db8:78d::/48,
  * the lineup's from one of 2001:db8:78e::/48 and the edits' from one of 2001:db8:78f::/48 (above
- * e2e/remote-page-api.spec.ts's). Each test opens 1 to 4 rooms; every room on show registers a
+ * e2e/remote-page-api.spec.ts's: 78f2a's at 0x200 + seed, 78f2b's at 0x300 + seed). Each test opens 1 to 4 rooms; every room on show registers a
  * typed code with the web server through the test front.
  */
 
@@ -679,6 +686,179 @@ for (const { locale, tag } of [
           await expect.poll(chips).toEqual(['Test News', 'اختبار - أخبار', 'Radio Test', 'Sports Test']);
           await expect.poll(async () => (await liveRows(page)).filter((row) => stripIsolates(row.name) === renamed).map((row) => row.number)).toEqual(['77']);
           await page.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-edit-tv.png`, animations: 'disabled' });
+        });
+        expect(phoneErrors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const { locale, tag } of [
+  { locale: 'en-US', tag: 'en' },
+  { locale: 'ar-SA', tag: 'ar' },
+] as const) {
+  test(`the phone's favourites lists (step 78f2b): made, filled from the picker, moved, renamed and deleted; the TV's rail shows them (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(150_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const rooms = await routeRooms(page, `2001:db8:78f:${(0x300 + SEED).toString(16)}::1`);
+    const screen = page.getByTestId('remote');
+    const [first, second, evening] = tag === 'ar' ? ['قائمة الهاتف', 'قائمة ثانية', 'المساء'] : ['Phone list', 'Second list', 'Evening'];
+    await withFront(async (front) => {
+      const query = `locale=${locale}&api=${encodeURIComponent(front.origin)}`;
+      await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
+      await openSettings(remote, tag === 'ar' ? 'LEFT' : 'RIGHT');
+      await toSettingsRow(remote, 'remote');
+      await remote.press('OK');
+      await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+      const link = (await screen.getAttribute('data-link'))!;
+      expect(rooms.opened()).toBe(1);
+      await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+
+      const context = await browser.newContext({ ...devices['Pixel 7'], locale });
+      try {
+        const phone = await context.newPage();
+        const phoneErrors = trackErrors(phone);
+        await phone.goto(link);
+        await expect(phone.getByTestId('remote')).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
+        const tap = (key: string): Promise<void> => phone.getByTestId('pad').locator(`[data-key="${key}"]`).click();
+        const tab = (id: 'pad' | 'lineup'): Promise<void> => phone.getByTestId(`tab-${id}`).click();
+        const shelf = (scope: string): Locator => phone.locator(`[data-testid="lineup-shelf"][data-scope="${scope}"]`);
+        const rows = phone.getByTestId('lineup-row');
+        const view = phone.getByTestId('lineup');
+        const acts = phone.getByTestId('lineup-acts');
+        /** Row `i`'s Edit, then its action `act`. */
+        const act = async (i: number, act: string): Promise<void> => {
+          await phone.getByTestId('lineup-edit').nth(i).click();
+          await acts.locator(`[data-act="${act}"]`).click();
+        };
+        /** The open form filled with `text` and saved. */
+        const save = async (text: string): Promise<void> => {
+          await phone.getByTestId('lineup-input').fill(text);
+          await phone.getByTestId('lineup-save').click();
+        };
+        const listed = (): Promise<string[][]> =>
+          rows.evaluateAll((buttons) =>
+            buttons.map((button) => [
+              button.querySelector('[data-testid="lineup-num"]')?.textContent ?? '',
+              button.querySelector('.phone__hit-name')!.textContent ?? '',
+              button.querySelector('.phone__hit-meta')?.textContent ?? '',
+            ]),
+          );
+        const lists = (): Promise<string[][]> => listed().then((all) => all.slice(0, -1));
+        const count = (n: number): string => phoneSay(tag, 'remote.lineupCount', { n });
+        const fav = phoneSay(tag, 'remote.mark.fav');
+
+        await test.step("home's New list makes a list on the TV", async () => {
+          await tap('BACK');
+          await remote.expectFocus(settingsRow('remote'));
+          await tab('lineup');
+          await expect(shelf('lists').getByTestId('lineup-line')).toHaveText(phoneSay(tag, 'remote.lineupNoLists'));
+          await phone.getByTestId('lineup-new').click();
+          await save(`  ${first} `);
+          await expect(acts).toHaveCount(0);
+          await expect.poll(lists).toEqual([['', first, count(0)]]);
+          await expect(phone.getByTestId('lineup-edit-note')).toHaveCount(0);
+          await remote.expectFocus(settingsRow('remote'));
+        });
+
+        await test.step("Test News's channels added from the picker: to the list, then to a new one; each marked a favourite", async () => {
+          await shelf('sources').getByTestId('lineup-row').click();
+          await expect(view).toHaveAttribute('data-view', 'groups');
+          await rows.filter({ hasText: 'Test News' }).click();
+          await expect(view).toHaveAttribute('data-view', 'group');
+          await expect(rows).toHaveCount(LINEUP_NEWS.length);
+          await act(1, 'pick');
+          const picks = phone.getByTestId('lineup-pick');
+          await expect(picks).toHaveCount(1);
+          await expect(picks.locator('.phone__hit-name')).toHaveText(first);
+          await expect(picks.locator('.phone__hit-meta')).toHaveText(count(0));
+          // The view's rows are left as they were: the TV kept its held scope across the lists' read.
+          await expect(rows).toHaveCount(LINEUP_NEWS.length);
+          await picks.nth(0).click();
+          await expect(acts).toHaveCount(0);
+          await expect.poll(async () => (await listed())[1]).toEqual([LINEUP_NEWS[1][0], LINEUP_NEWS[1][1], fav]);
+          await act(2, 'pick');
+          await expect(picks).toHaveCount(1);
+          await phone.getByTestId('lineup-pick-new').click();
+          await save(second);
+          await expect(acts).toHaveCount(0);
+          await expect.poll(async () => (await listed())[2]).toEqual([LINEUP_NEWS[2][0], LINEUP_NEWS[2][1], fav]);
+          await expect(phone.getByTestId('lineup-edit-note')).toHaveCount(0);
+          await remote.expectFocus(settingsRow('remote'));
+          await phone.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-edit-picked.png`, fullPage: true });
+          // A tap after the picker's reads still plays: the TV kept the group's rows held (the picker's lists are read whole).
+          await act(3, 'pick');
+          await expect(picks).toHaveCount(2);
+          await phone.getByTestId('lineup-form-cancel').click();
+          await phone.getByTestId('lineup-cancel').click();
+          await rows.nth(3).click();
+          await expect(page.getByTestId('player-name')).toHaveText(LINEUP_NEWS[3][1]);
+          await expect(phone.getByTestId('lineup-note')).toHaveCount(0);
+          await tab('pad');
+          await tap('BACK');
+          await remote.expectFocus(settingsRow('remote'));
+          await tab('lineup');
+        });
+
+        await test.step("home's lists: the second moved up, renamed; the first deleted after the question", async () => {
+          await phone.getByTestId('lineup-back').click();
+          await phone.getByTestId('lineup-back').click();
+          await expect(view).toHaveAttribute('data-view', 'home');
+          await expect.poll(lists).toEqual([
+            ['', first, count(1)],
+            ['', second, count(1)],
+          ]);
+          await act(1, 'up');
+          await expect.poll(lists).toEqual([
+            ['', second, count(1)],
+            ['', first, count(1)],
+          ]);
+          // The actions stay on the moved list, now the first.
+          await expect(acts).toHaveAttribute('id', 'lineup-edit-0');
+          await acts.locator('[data-act="rename"]').click();
+          await expect(phone.getByTestId('lineup-input')).toHaveValue(second);
+          await save(evening);
+          await expect.poll(lists).toEqual([
+            ['', evening, count(1)],
+            ['', first, count(1)],
+          ]);
+          await act(1, 'delete');
+          await expect(phone.getByTestId('lineup-question')).toBeVisible();
+          await phone.getByTestId('lineup-delete').click();
+          await expect.poll(lists).toEqual([['', evening, count(1)]]);
+          await expect(phone.getByTestId('lineup-edit-note')).toHaveCount(0);
+          await remote.expectFocus(settingsRow('remote'));
+          await phone.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-edit-lists.png`, fullPage: true });
+        });
+
+        await test.step('the list left shows its channel at its place; a tap plays it on the TV', async () => {
+          await shelf('lists').getByTestId('lineup-row').click();
+          await expect(view).toHaveAttribute('data-view', 'list');
+          await expect(phone.getByTestId('lineup-title')).toHaveText(evening);
+          // (A list's own rows carry no favourite mark: every one of them is.)
+          await expect.poll(listed).toEqual([['1', LINEUP_NEWS[2][1], '']]);
+          await rows.nth(0).click();
+          await expect(page.getByTestId('player-name')).toHaveText(LINEUP_NEWS[2][1]);
+          await expect(phone.getByTestId('lineup-note')).toHaveCount(0);
+        });
+
+        await test.step("the pad's Back to the live screen: the rail has the renamed list, not the deleted one", async () => {
+          await tab('pad');
+          // The player closes back to Settings, then Back to the header's "Settings", where Settings was opened from.
+          await tap('BACK');
+          await remote.expectFocus(settingsRow('remote'));
+          await tap('BACK');
+          await remote.expectFocus('live/header/5');
+          await settled(page.getByTestId('live'));
+          const chips = async (): Promise<string[]> => (await page.locator('[data-testid^=chip-] .z-chip__label').allTextContents()).map((n) => stripIsolates(n));
+          await expect.poll(chips).toContain(evening);
+          expect(await chips()).not.toContain(first);
+          expect(await chips()).not.toContain(second);
+          await page.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-edit-lists-tv.png`, animations: 'disabled' });
         });
         expect(phoneErrors).toEqual([]);
       } finally {
