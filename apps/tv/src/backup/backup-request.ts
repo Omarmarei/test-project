@@ -44,6 +44,14 @@ export function readDeviceSecret(platform: Pick<Platform, 'deviceSecret'>): Prom
   );
 }
 
+/**
+ * Whether the licence's run says `declined` (step 78x1b: no free trial): only after "Not now"
+ * (`false`). Not asked yet (`null`) keeps a trial, as "Allow" does.
+ */
+export function declinedOf(consent: boolean | null): boolean {
+  return consent === false;
+}
+
 /** The profile's device-ID consent (step 32c2's upload reads it at each run): `null` when not asked, or no profile. */
 export function consentOf(profile: LoadedProfile | null): boolean | null {
   const answers = profile === null ? undefined : (profile.doc as { onboarding?: { consent?: unknown } }).onboarding;

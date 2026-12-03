@@ -190,6 +190,12 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       await remote.press('OK');
       await remote.expectFocus('consent/actions/0');
       await expect(root).toContainText(ar ? 'النسخ الاحتياطي مفعّل افتراضيًا' : 'The backup is on by default');
+      // "Not now" means no free trial too (step 78x1b), in the backup code's note.
+      await expect(page.getByTestId('consent-no')).toHaveText(
+        ar
+          ? 'إن لم تسمح بذلك، تعرض الإعدادات رمزًا احتياطيًا لتدوّنه بدلًا منه. وبدونه لا يحصل هذا التلفاز أيضًا على فترة تجريبية مجانية حيث يحتاج لابلو إلى ترخيص.'
+          : "If you don't allow it, Settings shows a backup code for you to note down instead. Without it, this TV also has no free trial where Lablo needs a licence.",
+      );
       // The usage reports (step 33b3): a note under the buttons, which answer the TV ID only.
       await expect(page.getByTestId('consent-telemetry')).toHaveText(
         ar

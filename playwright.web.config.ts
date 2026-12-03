@@ -39,8 +39,9 @@ export default defineConfig({
       // step 32's wipe restored from the real backup routes (step 32d1), a backup without logins (step 32d4b), and a voucher
       // unlocking a locked TV (step 72d); the licence specs after it (steps 73a-75a2b: the LG's Paymentwall purchase last), and
       // Samsung's lists' keys from the second server (step 76a3), and the TV's phone remote with the real relay and phone page (step 78a1), and its "no plaintext" run (step 78i),
-      // and "Buy on your phone" with the QR's link opened on a phone (step 78w4b2b), and a code bought on the website typed on a TV (step 78w5).
-      testMatch: /(pairing-api|no-plaintext|backup-api|backup-logins|licence-voucher-api|licence-household-api|licence-seats-api|licence-link-api|licence-add-tv-api|licence-two-tvs-api|licence-buy-api|licence-reinstall-api|licence-paymentwall-api|licence-samsung-api|licence-phone-api|licence-website-api|phone-remote-api|relay-no-plaintext)\.spec\.ts$/,
+      // and "Buy on your phone" with the QR's link opened on a phone (step 78w4b2b), and a code bought on the website typed on a TV (step 78w5),
+      // and "Not now"'s row with no trial (step 78x1b).
+      testMatch: /(pairing-api|no-plaintext|backup-api|backup-logins|licence-voucher-api|licence-household-api|licence-seats-api|licence-link-api|licence-add-tv-api|licence-two-tvs-api|licence-buy-api|licence-reinstall-api|licence-paymentwall-api|licence-samsung-api|licence-phone-api|licence-website-api|licence-no-trial-api|phone-remote-api|relay-no-plaintext)\.spec\.ts$/,
       // The TV canvas is 1920x1080, as in `pnpm e2e`.
       use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, baseURL: `http://localhost:${TV_PORT}` },
     },

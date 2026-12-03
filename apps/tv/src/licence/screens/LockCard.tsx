@@ -14,8 +14,12 @@ import './licence.css';
  * Settings. "Exit Lablo?" draws over it while its screen is on top.
  */
 
-/** Why it is locked, in words (`null`, known only from the last start's hint: the trial or pass ended). */
+/**
+ * Why it is locked, in words (`null`, known only from the last start's hint: the trial or pass
+ * ended); a TV with no free trial says so (step 78x1b).
+ */
 export function lockLine(i18n: AppI18n, reason: LicenceLockReason | null): string {
+  if (reason === 'no-trial') return i18n.t('lock.noTrial');
   return reason === 'unchecked' ? i18n.t('licence.unchecked') : i18n.t('lock.over');
 }
 

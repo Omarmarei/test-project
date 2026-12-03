@@ -191,6 +191,21 @@ function keysOf(parsed: unknown): string {
   return typeof parsed === 'object' && parsed !== null ? Object.keys(parsed).sort().join(',') : '';
 }
 
+/**
+ * The keys of a request that answers a token (a check, a create or a join, a purchase, a voucher),
+ * without its optional `trial` (step 78x1b: a TV with no free trial sends `"trial":false`; the
+ * schema checks it is a boolean). The stand-in answers what the test gives either way: the test
+ * reads the flag in `requests`.
+ */
+function appKeysOf(parsed: unknown): string {
+  return typeof parsed === 'object' && parsed !== null
+    ? Object.keys(parsed)
+        .filter((key) => key !== 'trial')
+        .sort()
+        .join(',')
+    : '';
+}
+
 export class LicenceStandIn {
   /** What the next checks get (`null`: 503). */
   next: LicenceStandInNext | null = null;
@@ -305,7 +320,7 @@ export class LicenceStandIn {
 
   private create(parsed: unknown): [number, string] {
     const request = householdSeatRequestSchema.safeParse(parsed);
-    if (!request.success || keysOf(parsed) !== SEVEN_FIELDS) return [400, '{"error":"invalid"}'];
+    if (!request.success || appKeysOf(parsed) !== SEVEN_FIELDS) return [400, '{"error":"invalid"}'];
     this.tvs.add(request.data.tvId);
     const next = this.household;
     if (next === null || 'status' in next) return this.token(request.data.tvId, next);
@@ -320,7 +335,7 @@ export class LicenceStandIn {
 
   private joinOne(parsed: unknown): [number, string] {
     const request = householdSeatRequestSchema.safeParse(parsed);
-    if (!request.success || keysOf(parsed) !== SEVEN_FIELDS) return [400, '{"error":"invalid"}'];
+    if (!request.success || appKeysOf(parsed) !== SEVEN_FIELDS) return [400, '{"error":"invalid"}'];
     const { householdId, auth, tvId, label } = request.data;
     this.tvs.add(tvId);
     const next = this.join ?? this.household;
@@ -356,7 +371,7 @@ export class LicenceStandIn {
   /** A store's purchase for the household (step 74a3). */
   private buy(parsed: unknown): [number, string] {
     const request = purchaseRequestSchema.safeParse(parsed);
-    if (!request.success || keysOf(parsed) !== PURCHASE_FIELDS) return [400, '{"error":"invalid"}'];
+    if (!request.success || appKeysOf(parsed) !== PURCHASE_FIELDS) return [400, '{"error":"invalid"}'];
     const { tvId, householdId, auth, product, receipt } = request.data;
     this.tvs.add(tvId);
     const next = this.purchase;
@@ -376,7 +391,7 @@ export class LicenceStandIn {
   /** A voucher redeemed: the TV's own licence (step 74a3). */
   private use(parsed: unknown): [number, string] {
     const request = licenceRedeemRequestSchema.safeParse(parsed);
-    if (!request.success || keysOf(parsed) !== REDEEM_FIELDS) return [400, '{"error":"invalid"}'];
+    if (!request.success || appKeysOf(parsed) !== REDEEM_FIELDS) return [400, '{"error":"invalid"}'];
     const { tvId, code } = request.data;
     this.tvs.add(tvId);
     const next = this.redeem;
@@ -408,7 +423,7 @@ export class LicenceStandIn {
 
   private handle(parsed: unknown): [number, string] {
     const request = licenceCheckRequestSchema.safeParse(parsed);
-    if (!request.success || keysOf(parsed) !== 'appVersion,platform,secret,tvId') return [400, '{"error":"invalid"}'];
+    if (!request.success || appKeysOf(parsed) !== 'appVersion,platform,secret,tvId') return [400, '{"error":"invalid"}'];
     this.tvs.add(request.data.tvId);
     return this.token(request.data.tvId, this.forTv(request.data.tvId, this.next));
   }

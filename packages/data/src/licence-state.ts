@@ -12,6 +12,9 @@
  * - **No token yet:** the TV's own rule. Where it locks, the trial counts from the TV's own first
  *   start (or a later lock-on day), then `locked` (`unchecked`). A TV with no trial (step 78x1a,
  *   `trial: false`) has 0 days: `locked` from that start, as the server answers it.
+ * - **A TV with no trial** (step 78x1b) reads `no-trial` where the server's `locked` token or its
+ *   own count locks it. A trial's or a pass's end (`over`) and a token past its hold (`unchecked`)
+ *   read as for any TV.
  * - **`changesAt`** is when the state changes by itself (a trial's or a pass's end, the token's
  *   hold), so the app runs the worker again then.
  *
@@ -28,8 +31,12 @@ import type { PolicyLicence } from './config-policy';
 /** What the app shows: the trial, a licence, the lock, or no lock for this TV. */
 export type LicenceViewState = 'trial' | 'licensed' | 'locked' | 'exempt';
 
-/** Why a TV is locked: the trial or the pass is over (or the server says so), or no check answered for too long. */
-export type LicenceLockReason = 'over' | 'unchecked';
+/**
+ * Why a TV is locked: the trial or the pass is over (or the server says so), no check answered for
+ * too long, or a TV with no free trial (step 78x1b: "Not now" to its ID) is locked by the server or
+ * its own count.
+ */
+export type LicenceLockReason = 'over' | 'unchecked' | 'no-trial';
 
 export interface LicenceStatus {
   state: LicenceViewState;
@@ -76,8 +83,8 @@ function earlier(a: number, b: number | null): number {
   return b !== null && b < a ? b : a;
 }
 
-/** The state from a token that still holds (`now` before `holds`). */
-function fromToken(token: LicenceTokenDoc, now: number, holds: number): LicenceStatus {
+/** The state from a token that still holds (`now` before `holds`); `refused`: a `locked` token's reason. */
+function fromToken(token: LicenceTokenDoc, now: number, holds: number, refused: LicenceLockReason): LicenceStatus {
   const seats = token.seats;
   if (token.state === 'trial') {
     if (now >= token.trialEnds) return status('locked', null, 'over', seats, now, holds);
@@ -89,23 +96,24 @@ function fromToken(token: LicenceTokenDoc, now: number, holds: number): LicenceS
     if (now >= licence.until) return status('locked', null, 'over', seats, now, holds);
     return status('licensed', licence.until, null, seats, now, earlier(holds, licence.until));
   }
-  if (token.state === 'locked') return status('locked', null, 'over', seats, now, holds);
+  if (token.state === 'locked') return status('locked', null, refused, seats, now, holds);
   return status('exempt', null, null, seats, now, holds);
 }
 
 /** The licence's state for the app; see the module's comment. */
 export function licenceStatus(input: LicenceStatusInput): LicenceStatus {
   const { policy, token, now } = input;
+  const noTrial = input.trial === false;
   if (policy === null) return status('exempt', null, null, 0, now, null);
   if (token !== null) {
     const holds = token.expiresAt + policy.graceDays * RULE_DAY_MS;
-    if (now < holds) return fromToken(token, now, holds);
+    if (now < holds) return fromToken(token, now, holds, noTrial ? 'no-trial' : 'over');
     if (policy.lockFrom === null) return status('exempt', null, null, token.seats, now, null);
     return status('locked', null, 'unchecked', token.seats, now, null);
   }
   if (policy.lockFrom === null) return status('exempt', null, null, 0, now, null);
-  const ends = trialEndsAt(input.first, policy.lockFrom, input.trial === false ? 0 : policy.trialDays);
-  if (now >= ends) return status('locked', null, 'unchecked', 0, now, null);
+  const ends = trialEndsAt(input.first, policy.lockFrom, noTrial ? 0 : policy.trialDays);
+  if (now >= ends) return status('locked', null, noTrial ? 'no-trial' : 'unchecked', 0, now, null);
   return status('trial', ends, null, 0, now, ends);
 }
 
