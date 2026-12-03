@@ -3108,6 +3108,11 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       2. **A US company through Stripe Atlas ($500), then Stripe Managed Payments:** US dollars; Stripe files most of the tax; a second company to run.
       3. **PayPal Egypt:** card payment without a PayPal account (when PayPal shows it); Egyptian pounds; high fees; Lablo files the Gulf VAT.
       4. **An Egyptian gateway (Kashier or PayTabs Egypt):** low fees, Egyptian pounds only, Lablo files the Gulf VAT.
+    - **Omar's note (2026-12-03, leg 268's tab): 2Monetize "is very likely to reject an IPTV player app"** (2Checkout bans "Live streaming / broadcasting"; a merchant of record reviews by hand). Agreed (doc §10.1). Four merchants of record ban IPTV by name, Stripe's (which names none) takes no Egyptian company, and no competitor uses one. Five competing players use PayPal and Smart IPTV uses Paymentwall. Lablo's LG purchase already needs a Paymentwall account, and its pingback is built (71c2). The question became:
+      1. **Paymentwall for the website too (recommended):** one company review covers the LG and the website, and the server already checks its notice. Against it: whether it signs an Egyptian seller is unconfirmed, the buyer's email is required, its fees are unpublished, it holds back 5%, and Lablo files the Gulf VAT.
+      2. **PayPal Egypt:** the most proof of accepting IPTV players (five competitors) and Egyptian sellers confirmed. Against it: payouts in Egyptian pounds (125 EGP a withdrawal), about 3.4% plus 3-4% conversion, and Lablo files the Gulf VAT.
+      3. **2Checkout's 2Monetize:** files the tax for us. Against it: likely refusal, and about 6% + $0.60 (third-party figure).
+      4. **A US company through Stripe Atlas, then Stripe:** US dollars, and Stripe files most of the tax. Against it: $500 and a second company, the review may refuse, and no competitor is known to use Stripe.
   - [ ] 78w2. **The server's paid-code sale:** a code made per paid order (a paid voucher, pass or lifetime, kept as its hash like the vouchers) and the chosen provider's notice; the server-side switch.
     - **Done when:** standard done.
   - [ ] 78w3. **The website's buy page** in `apps/web`, en and ar, with no email kept by us; the code shown after payment.
