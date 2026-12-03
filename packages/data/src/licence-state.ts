@@ -8,7 +8,9 @@
  * - **A token** (verified, this TV's) decides until its `expiresAt` plus `graceDays`: a trial past
  *   its end and a pass past its `until` are `locked` (`over`); `locked` and `exempt` are the
  *   server's. Past that hold, the TV's own rule decides: `locked` (`unchecked`) where it locks,
- *   else `exempt`.
+ *   else `exempt`, except after a `trial` or `locked` token, which stays `locked` (`unchecked`)
+ *   (step 78x3): the server matched the country the trial began in, the config the one it came
+ *   through, so a config fetched through another country (a VPN) can't end the lock offline.
  * - **No token yet:** the TV's own rule. Where it locks, the trial counts from the TV's own first
  *   start (or a later lock-on day), then `locked` (`unchecked`). A TV with no trial (step 78x1a,
  *   `trial: false`) has 0 days: `locked` from that start, as the server answers it.
@@ -112,7 +114,8 @@ export function licenceStatus(input: LicenceStatusInput): LicenceStatus {
   if (token !== null) {
     const holds = token.expiresAt + policy.graceDays * RULE_DAY_MS;
     if (now < holds) return fromToken(token, now, holds, noTrial ? 'no-trial' : 'over');
-    if (policy.lockFrom === null) return status('exempt', null, null, token.seats, now, null);
+    // The server's lock (a `trial` or `locked` token) outlives a config whose country has it off (step 78x3).
+    if (policy.lockFrom === null && token.state !== 'trial' && token.state !== 'locked') return status('exempt', null, null, token.seats, now, null);
     return status('locked', null, 'unchecked', token.seats, now, null);
   }
   if (policy.lockFrom === null) return status('exempt', null, null, 0, now, null);
