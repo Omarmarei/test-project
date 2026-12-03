@@ -1,6 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import type { Page } from '@playwright/test';
-import { licenceKeys } from '@lablo/crypto';
+import type { APIRequestContext, Page } from '@playwright/test';
+import type { LicenceKeys } from '@lablo/crypto';
+import { householdKeys, licenceKeys, sealSeatLabel } from '@lablo/crypto';
+import type { LicenceTokenDoc } from '@lablo/protocol';
+import { licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protocol';
 import { LEGAL_CONTACT, legalDoc } from '@lablo/protocol/legal';
 import { misfits } from '../../../e2e/text-fit';
 import { phoneCsp } from '../next.config';
@@ -19,7 +22,9 @@ import { expect, orderPingback, shot, test } from './support';
  * its mail link, "I've saved it" and its undo, the code a scripted TV then redeems, the purge on
  * load, and the views for a lost code, a refund, a late payment, a browser that won't keep the
  * code, and an order that isn't one. Each view in English and Arabic fits a 412 px and a 320 px
- * phone, with 48 px taps.
+ * phone, with 48 px taps. Step 78w4a: the page as a TV's QR opens it (`/buy?h=<household>`), the
+ * household's widget, a signed pingback licensing the scripted TV, the paid view, and a link that
+ * doesn't work.
  */
 
 const PAYMENTWALL = 'https://api.paymentwall.com';
@@ -421,6 +426,160 @@ test('an order that isn’t one: no such order (read once), a link that can’t 
   await page.getByTestId('buy-again').click();
   await expect(page).toHaveURL(/\/buy\?lang=en$/);
   await expect(buyRoot(page)).toHaveAttribute('data-view', 'offers');
+});
+
+/** A scripted TV on a new Lablo code: what the TV's "Buy on your phone" makes before its QR shows (step 78w4a). */
+async function tvOnCode(request: APIRequestContext, address: string): Promise<{ tv: LicenceKeys; householdId: string }> {
+  const tv = licenceKeys(new Uint8Array(randomBytes(32)));
+  const home = householdKeys(new Uint8Array(randomBytes(32)));
+  const made = await request.post('/v1/licence/household', {
+    headers: { 'x-forwarded-for': address, origin: 'null' },
+    data: { tvId: tv.tvId, secret: tv.secret, platform: 'tizen', appVersion: '1.1.0', householdId: home.householdId, auth: home.auth, label: sealSeatLabel('Living room', home.labelKey) },
+  });
+  expect(made.status()).toBe(200);
+  return { tv, householdId: home.householdId };
+}
+
+/** The TV's state from its next check. */
+async function tvCheck(request: APIRequestContext, address: string, tv: LicenceKeys): Promise<LicenceTokenDoc> {
+  const answer = await request.post('/v1/licence/check', { headers: { 'x-forwarded-for': address, origin: 'null' }, data: { tvId: tv.tvId, secret: tv.secret, platform: 'tizen', appVersion: '1.1.0' } });
+  expect(answer.status()).toBe(200);
+  return licenceTokenDocSchema.parse(JSON.parse(licenceTokenResponseSchema.parse(await answer.json()).doc));
+}
+
+/** Presses an offer's button on a TV's page and waits for the tab to reach the widget (as `buy`, with no order and no code). */
+async function buyForTv(page: Page, product: 'pass' | 'lifetime'): Promise<{ widget: URL; back: string; body: string }> {
+  let answer: { widget: string } | null = null;
+  let body = '';
+  await page.route(
+    (url) => url.pathname === '/v1/licence/order',
+    async (route) => {
+      body = route.request().postData() ?? '';
+      const response = await route.fetch();
+      expect(response.status()).toBe(201);
+      answer = (await response.json()) as { widget: string };
+      expect(Object.keys(answer).sort()).toStrictEqual(['amount', 'currency', 'widget']);
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  const from = new URL(page.url()).origin;
+  await page.getByTestId(`buy-${product}`).click();
+  await page.waitForURL((url) => url.origin === PAYMENTWALL);
+  const widget = new URL(answer!.widget);
+  const success = new URL(widget.searchParams.get('success_url')!);
+  expect(success.origin).toBe(from);
+  return { widget, back: `${success.pathname}${success.search}`, body };
+}
+
+test('a TV’s QR in English: its household’s widget, nothing kept, the TV licensed by the payment, then the paid view; the page fits', async ({ page, request, address, requests }) => {
+  const seen = await standIn(page);
+  const { tv, householdId } = await tvOnCode(request, address);
+  await page.goto(`/buy?h=${householdId}&lang=en`);
+  const root = buyRoot(page);
+  await expect(root).toHaveAttribute('data-view', 'offers');
+  await expect(page.getByTestId('buy-title')).toHaveText(t('en', 'buy.tvTitle'));
+  await expect(page.getByTestId('buy-tv')).toHaveText(t('en', 'buy.tvBody'));
+  await expect(page.getByTestId('buy-offer-pass')).toContainText(t('en', 'buy.tvPassLine'));
+  await expect(page.getByTestId('buy-lifetime')).toHaveText(t('en', 'buy.buy', { price: '$49.99' }));
+  // The code's how-to isn't for this page: there's no code.
+  await expect(root).not.toContainText(t('en', 'buy.how2'));
+  await expect(page.getByTestId('buy-switch')).toHaveAttribute('href', `/buy?lang=ar&h=${householdId}`);
+  await fits(page, 'buy-tv-offers-en');
+
+  const bought = await buyForTv(page, 'lifetime');
+  expect(bought.body).toBe(`{"product":"lifetime","lang":"en","household":"${householdId}"}`);
+  const hex = Buffer.from(householdId, 'base64url').toString('hex');
+  const params = bought.widget.searchParams;
+  expect(`${bought.widget.origin}${bought.widget.pathname}`).toBe(WIDGET);
+  expect([params.get('uid'), params.get('ag_external_id'), params.get('amount'), params.get('currencyCode'), params.get('lang')]).toStrictEqual([hex, 'LABLO_LIFETIME', '49.99', 'USD', 'en']);
+  expect(bought.back).toBe(`/buy?h=${householdId}&paid=1&lang=en`);
+  expect(seen.map(String)).toStrictEqual([bought.widget.toString()]);
+  // Nothing kept in the browser: no code.
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('lablo.buy.')))).toStrictEqual([]);
+
+  // Paymentwall's pingback for the household: the TV's next check is licensed.
+  expect((await tvCheck(request, address, tv)).state).not.toBe('licensed');
+  const paid = await orderPingback(request, address, hex, 'LABLO_LIFETIME', '0', `qr${householdId.slice(0, 10)}`);
+  expect([paid.status(), await paid.text()]).toStrictEqual([200, 'OK']);
+  expect(await tvCheck(request, address, tv)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+
+  // Back from the widget: thanks, and the TV unlocks by itself; no read of anything.
+  const reads: string[] = [];
+  page.on('request', (sent) => {
+    if (new URL(sent.url()).pathname.startsWith('/v1/')) reads.push(sent.url());
+  });
+  await page.goto(bought.back);
+  await expect(root).toHaveAttribute('data-view', 'tvPaid');
+  await expect(page.getByTestId('buy-title')).toHaveText(t('en', 'buy.tvPaidTitle'));
+  await expect(page.getByTestId('buy-tv-paid')).toHaveText(t('en', 'buy.tvPaid'));
+  await expect(root).toContainText(t('en', 'buy.tvPaidLate'));
+  await expect(page.getByTestId('buy-support').locator('a')).toHaveAttribute('href', `mailto:${LEGAL_CONTACT}`);
+  await expect(page.getByTestId('buy-switch')).toHaveAttribute('href', `/buy?lang=ar&h=${householdId}&paid=1`);
+  await fits(page, 'buy-tv-paid-en');
+  expect(reads).toStrictEqual([]);
+  expect(requests.filter((url) => new URL(url).origin === PAYMENTWALL)).toEqual([bought.widget.toString()]);
+  forgetStandIn(requests);
+});
+
+test('a TV’s QR in Arabic from Saudi Arabia: SAR prices, the pass’s widget, and the paid view; the page fits', async ({ page, request, address, requests }) => {
+  await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address, 'x-vercel-ip-country': 'SA' });
+  await standIn(page);
+  const { tv, householdId } = await tvOnCode(request, address);
+  await page.goto(`/buy?h=${householdId}&lang=ar`);
+  const root = buyRoot(page);
+  await expect(root).toHaveAttribute('dir', 'rtl');
+  await expect(page.getByTestId('buy-title')).toHaveText(t('ar', 'buy.tvTitle'));
+  await expect(page.getByTestId('buy-offer-pass')).toContainText(t('ar', 'buy.tvPassLine'));
+  const label = (await page.getByTestId('buy-pass').textContent()) ?? '';
+  expect(label).toContain('75.00');
+  expect(label).not.toMatch(ARABIC_DIGITS);
+  await fits(page, 'buy-tv-offers-ar');
+
+  const bought = await buyForTv(page, 'pass');
+  const params = bought.widget.searchParams;
+  expect([params.get('ag_external_id'), params.get('amount'), params.get('currencyCode'), params.get('lang')]).toStrictEqual(['LABLO_PASS_1Y', '75.00', 'SAR', 'ar']);
+  expect(bought.back).toBe(`/buy?h=${householdId}&paid=1&lang=ar`);
+  const paid = await orderPingback(request, address, params.get('uid')!, 'LABLO_PASS_1Y', '0', `qr${householdId.slice(0, 10)}`);
+  expect(paid.status()).toBe(200);
+  expect(await tvCheck(request, address, tv)).toMatchObject({ state: 'licensed', licence: { kind: 'pass' } });
+
+  await page.goto(bought.back);
+  await expect(root).toHaveAttribute('data-view', 'tvPaid');
+  await expect(page.getByTestId('buy-title')).toHaveText(t('ar', 'buy.tvPaidTitle'));
+  await fits(page, 'buy-tv-paid-ar');
+  forgetStandIn(requests);
+});
+
+test('a TV’s link that doesn’t work: a malformed household (no request), or one the server doesn’t know (its 404), and the way to the code’s sale', async ({ page, requests }) => {
+  const seen = await standIn(page);
+  const posts: string[] = [];
+  page.on('request', (sent) => {
+    if (new URL(sent.url()).pathname.startsWith('/v1/')) posts.push(`${sent.method()} ${new URL(sent.url()).pathname}`);
+  });
+  await page.goto(`/buy?h=${'A'.repeat(42)}B&lang=ar`);
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'tvLink');
+  await expect(page.getByTestId('buy-title')).toHaveText(t('ar', 'buy.tvLinkTitle'));
+  await expect(page.getByTestId('buy-switch')).toHaveAttribute('href', '/buy?lang=en');
+  await fits(page, 'buy-tv-link-ar');
+
+  // A well-formed id no TV made: the page offers, the server refuses it, and no payment starts.
+  const stranger = householdKeys(new Uint8Array(randomBytes(32))).householdId;
+  await page.goto(`/buy?h=${stranger}&lang=en`);
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'offers');
+  await page.getByTestId('buy-lifetime').click();
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'tvLink');
+  await expect(page.getByTestId('buy-title')).toHaveText(t('en', 'buy.tvLinkTitle'));
+  await expect(page.getByTestId('buy-title')).toBeFocused();
+  await expect(buyRoot(page)).toContainText(t('en', 'buy.tvLink'));
+  await fits(page, 'buy-tv-link-en');
+  expect(posts).toStrictEqual(['POST /v1/licence/order']);
+  expect(seen).toEqual([]);
+  await page.getByTestId('buy-again').click();
+  await expect(page).toHaveURL(/\/buy\?lang=en$/);
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'offers');
+  await expect(page.getByTestId('buy-title')).toHaveText(t('en', 'buy.title'));
+  expect(requests.filter((url) => new URL(url).origin === PAYMENTWALL)).toEqual([]);
 });
 
 test('while the sale is off the page doesn’t exist: 404 on a server without LABLO_WEB_PRICES', async ({ request }) => {

@@ -121,6 +121,15 @@ export function pingbackHouseholdId(uid: string): string {
   return HEX_UID.test(uid) ? Buffer.from(uid, 'hex').toString('base64url') : uid;
 }
 
+/**
+ * A household id (43 base64url characters) as Paymentwall's `uid` for the website's widget, the
+ * TV's QR path (step 78w4a): its 32 bytes as 64 lowercase hex characters, the LG's form, since a
+ * `uid` is alphanumeric and base64url's `-` and `_` aren't. `pingbackHouseholdId` reads it back.
+ */
+export function householdUid(householdId: string): string {
+  return Buffer.from(householdId, 'base64url').toString('hex');
+}
+
 /** A website order's id as its `uid` (step 78w2): `o` and 16 random bytes in lowercase hex. */
 const ORDER_UID = /^o[0-9a-f]{32}$/;
 

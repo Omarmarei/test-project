@@ -6,7 +6,7 @@
  * to the server's (`pingbackOrderId`, `PAYMENTWALL_WIDGET_URL`).
  */
 import type { LicenceProduct } from '@lablo/protocol';
-import { LICENCE_PRODUCTS, voucherCode } from '@lablo/protocol';
+import { bytes32, LICENCE_PRODUCTS, voucherCode } from '@lablo/protocol';
 
 /** An order's id: `o` and 16 bytes in lowercase hex, as the server makes them (Paymentwall's `uid`). */
 const ORDER_ID = /^o[0-9a-f]{32}$/;
@@ -27,6 +27,11 @@ export function isProduct(value: unknown): value is LicenceProduct {
 
 export function isVoucherCode(value: unknown): value is string {
   return voucherCode.safeParse(value).success;
+}
+
+/** A household id as a TV's QR names it (`/buy?h=`, step 78w4a): the protocol's `bytes32`, as the server takes it. */
+export function isHouseholdId(value: unknown): value is string {
+  return bytes32.safeParse(value).success;
 }
 
 interface Schema<T> {
@@ -51,20 +56,31 @@ export interface OrderAnswer {
   readonly widget: string;
 }
 
+/** The price and the widget, as both answers give them. */
+const pricedWidget = (amount: unknown, currency: unknown, widget: unknown): boolean =>
+  typeof amount === 'string' && AMOUNT.test(amount) && typeof currency === 'string' && CURRENCY.test(currency) && typeof widget === 'string' && widget.startsWith(`${ORDER_WIDGET_URL}?`);
+
 export const orderAnswerSchema: Schema<OrderAnswer> = {
   safeParse(value) {
     if (!isRecord(value)) return { success: false };
     const { order, code, amount, currency, widget } = value;
-    const fine =
-      isOrderId(order) &&
-      isVoucherCode(code) &&
-      typeof amount === 'string' &&
-      AMOUNT.test(amount) &&
-      typeof currency === 'string' &&
-      CURRENCY.test(currency) &&
-      typeof widget === 'string' &&
-      widget.startsWith(`${ORDER_WIDGET_URL}?`);
-    return fine ? { success: true, data: { order, code, amount, currency, widget } } : { success: false };
+    const fine = isOrderId(order) && isVoucherCode(code) && pricedWidget(amount, currency, widget);
+    return fine ? { success: true, data: { order, code, amount, currency, widget } as OrderAnswer } : { success: false };
+  },
+};
+
+/** The answer for a TV's QR (step 78w4a): the price and the signed widget URL; no order and no code. */
+export interface TvOrderAnswer {
+  readonly amount: string;
+  readonly currency: string;
+  readonly widget: string;
+}
+
+export const tvOrderAnswerSchema: Schema<TvOrderAnswer> = {
+  safeParse(value) {
+    if (!isRecord(value)) return { success: false };
+    const { amount, currency, widget } = value;
+    return pricedWidget(amount, currency, widget) ? { success: true, data: { amount, currency, widget } as TvOrderAnswer } : { success: false };
   },
 };
 

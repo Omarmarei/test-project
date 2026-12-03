@@ -7,6 +7,11 @@
  * then the code, a mail of it to oneself, how to use it on a TV, and "I've saved it", which
  * removes it from the browser. Nothing about the buyer is asked or kept. The flow is `flow.ts`'s;
  * the words are `phone/catalog.ts`'s `buy.*`.
+ *
+ * Opened from a TV's QR (`/buy?h=<household>`, step 78w4a): the same offers "for your TV", the
+ * payment for that household (no code, nothing kept, no poll), and back at `?paid=1` a line that
+ * the TV unlocks by itself. A malformed `h`, or one the server doesn't know, says the link doesn't
+ * work and offers the code's sale instead.
  */
 import type { LicenceProduct } from '@lablo/protocol';
 import type { ReactNode } from 'react';
@@ -18,12 +23,12 @@ import { t as translate } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import type { BuyView } from './flow';
-import { pollOrder, startOrder, viewAfterPoll } from './flow';
+import { firstView, pollOrder, startOrder, startTvOrder, viewAfterPoll } from './flow';
 import { codeMailHref, groupVoucher, priceText } from './format';
 import type { KeptOrder, StorageOf } from './keep';
 import { forgetOrder, keepOrder, keptOrder, purgeKept } from './keep';
 import type { BuyOffer } from './order';
-import { isOrderId } from './order';
+import { isHouseholdId, isOrderId } from './order';
 import './buy.css';
 
 export interface BuyPageProps {
@@ -32,6 +37,10 @@ export interface BuyPageProps {
   readonly model: { readonly kind: 'unavailable' } | { readonly kind: 'open'; readonly offers: readonly BuyOffer[] };
   /** `?order=` as given (Paymentwall's success URL), or null. */
   readonly order: string | null;
+  /** `?h=` as given (a TV's QR, step 78w4a: its household), or null. */
+  readonly household?: string | null;
+  /** `?paid=1` (Paymentwall's success URL for a TV's QR). */
+  readonly paid?: boolean;
   /** Support's address, for a lost code. */
   readonly contact: string;
   /** The legal pages' titles in `lang`. */
@@ -47,14 +56,12 @@ const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { pass: 'buy.passLine
 const localStore: StorageOf = () => window.localStorage;
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-function firstView(order: string | null): BuyView {
-  if (order === null) return { kind: 'offers' };
-  return isOrderId(order) ? { kind: 'confirming' } : { kind: 'unknown' };
-}
-
-export function BuyPage({ lang, model, order, contact, terms, privacy, api: givenApi }: BuyPageProps): ReactNode {
+export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, contact, terms, privacy, api: givenApi }: BuyPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createBuyApi(), [givenApi]);
-  const [view, setView] = useState<BuyView>(() => firstView(order));
+  // A TV's QR (step 78w4a) wins over an order: no code, no poll.
+  const tv = household !== null && isHouseholdId(household) ? household : null;
+  const order = household === null ? givenOrder : null;
+  const [view, setView] = useState<BuyView>(() => firstView(order, household, paid));
   const [canCopy, setCanCopy] = useState(false);
   const [copied, setCopied] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
@@ -88,7 +95,7 @@ export function BuyPage({ lang, model, order, contact, terms, privacy, api: give
 
   async function buy(product: LicenceProduct): Promise<void> {
     setView({ kind: 'ordering', product });
-    const started = await startOrder(api, localStore, product, lang, Date.now());
+    const started = tv === null ? await startOrder(api, localStore, product, lang, Date.now()) : await startTvOrder(api, product, lang, tv);
     if (started.kind !== 'leave') {
       setView({ kind: started.kind });
       return;
@@ -125,7 +132,7 @@ export function BuyPage({ lang, model, order, contact, terms, privacy, api: give
   }
 
   const otherLang: Lang = lang === 'en' ? 'ar' : 'en';
-  const keptQuery = order !== null && isOrderId(order) ? `&order=${order}` : '';
+  const keptQuery = tv !== null ? `&h=${tv}${paid ? '&paid=1' : ''}` : order !== null && isOrderId(order) ? `&order=${order}` : '';
 
   const heading = (key: MessageKey) => (
     <h1 className="buy__title" ref={title} tabIndex={-1} data-testid="buy-title">
@@ -163,21 +170,28 @@ export function BuyPage({ lang, model, order, contact, terms, privacy, api: give
       );
     }
     const busy = view.kind === 'ordering';
+    // A TV's QR (step 78w4a): the licence goes to the TV's code, so a pass counts from the payment and there's no code to type.
+    const line = (product: LicenceProduct): MessageKey => (tv !== null && product === 'pass' ? 'buy.tvPassLine' : LINE[product]);
     return (
       <>
-        {heading('buy.title')}
+        {heading(tv === null ? 'buy.title' : 'buy.tvTitle')}
         {model.offers.length === 0 ? (
           <p className="buy__p" data-testid="buy-none">
             {t('buy.none')}
           </p>
         ) : (
           <>
+            {tv === null ? null : (
+              <p className="buy__p buy__strong" data-testid="buy-tv">
+                {t('buy.tvBody')}
+              </p>
+            )}
             <p className="buy__p">{t('buy.body')}</p>
             <ul className="buy__offers">
               {model.offers.map((offer) => (
                 <li key={offer.product} className="buy__offer" data-testid={`buy-offer-${offer.product}`}>
                   <h2 className="buy__name">{t(NAME[offer.product])}</h2>
-                  <p className="buy__p buy__muted">{t(LINE[offer.product])}</p>
+                  <p className="buy__p buy__muted">{t(line(offer.product))}</p>
                   <button type="button" className="buy__button" disabled={busy} onClick={() => void buy(offer.product)} data-testid={`buy-${offer.product}`}>
                     {t('buy.buy', { price: priceText(lang, offer.amount, offer.currency) })}
                   </button>
@@ -186,12 +200,16 @@ export function BuyPage({ lang, model, order, contact, terms, privacy, api: give
             </ul>
             {busy ? status('buy.ordering') : null}
             <p className="buy__p buy__muted">{t('buy.refund')}</p>
-            <h2 className="buy__subtitle">{t('buy.howTitle')}</h2>
-            <ol className="buy__steps">
-              <li>{t('buy.how1')}</li>
-              <li>{t('buy.how2')}</li>
-              <li>{t('buy.how3')}</li>
-            </ol>
+            {tv === null ? (
+              <>
+                <h2 className="buy__subtitle">{t('buy.howTitle')}</h2>
+                <ol className="buy__steps">
+                  <li>{t('buy.how1')}</li>
+                  <li>{t('buy.how2')}</li>
+                  <li>{t('buy.how3')}</li>
+                </ol>
+              </>
+            ) : null}
           </>
         )}
         <p className="buy__p buy__muted" data-testid="buy-privacy">
@@ -317,6 +335,32 @@ export function BuyPage({ lang, model, order, contact, terms, privacy, api: give
             <p className="buy__p">{t('buy.unknown')}</p>
             <a className="buy__button buy__button--link" href={`/buy?lang=${lang}`} data-testid="buy-again">
               {t('buy.again')}
+            </a>
+          </>
+        );
+      case 'tvPaid':
+        return (
+          <>
+            {heading('buy.tvPaidTitle')}
+            <p className="buy__p buy__strong" data-testid="buy-tv-paid">
+              {t('buy.tvPaid')}
+            </p>
+            <p className="buy__p">{t('buy.tvPaidLate')}</p>
+            <p className="buy__p" data-testid="buy-support">
+              {t('buy.tvHelp')}{' '}
+              <a href={`mailto:${contact}`} dir="ltr" className="buy__mail">
+                {contact}
+              </a>
+            </p>
+          </>
+        );
+      case 'tvLink':
+        return (
+          <>
+            {heading('buy.tvLinkTitle')}
+            <p className="buy__p">{t('buy.tvLink')}</p>
+            <a className="buy__button buy__button--link" href={`/buy?lang=${lang}`} data-testid="buy-again">
+              {t('buy.tvCode')}
             </a>
           </>
         );

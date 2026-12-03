@@ -3,7 +3,8 @@
  * else the browser's `Accept-Language`, else English, as `/p`; the offers for the geo header's
  * country (`sale.ts`'s `saleModel`). While the sale is off (`LABLO_WEB_PRICES` unset) the page
  * doesn't exist (404), as the order route. `?order=<id>` is where Paymentwall's widget sends the
- * buyer back; the rest happens in the browser (`BuyPage`).
+ * buyer back; `?h=<household>` is a TV's QR (step 78w4a), and `&paid=1` its way back from the
+ * widget; the rest happens in the browser (`BuyPage`).
  */
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
@@ -34,7 +35,22 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
   const lang = await langOf(props);
   const model = saleModel(() => salePrices(), requestCountry(await headers()));
   if (model.kind === 'off') notFound();
-  const asked = (await props.searchParams).order;
-  const order = Array.isArray(asked) ? (asked[0] ?? null) : (asked ?? null);
-  return <BuyPage lang={lang} model={model} order={order} contact={LEGAL_CONTACT} terms={legalDoc(lang, 'terms').title} privacy={legalDoc(lang, 'privacy').title} />;
+  const query = await props.searchParams;
+  return (
+    <BuyPage
+      lang={lang}
+      model={model}
+      order={first(query.order)}
+      household={first(query.h)}
+      paid={first(query.paid) === '1'}
+      contact={LEGAL_CONTACT}
+      terms={legalDoc(lang, 'terms').title}
+      privacy={legalDoc(lang, 'privacy').title}
+    />
+  );
+}
+
+/** A query value as given: the first of several, or null. */
+function first(value: string | string[] | undefined): string | null {
+  return Array.isArray(value) ? (value[0] ?? null) : (value ?? null);
 }
