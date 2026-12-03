@@ -2,6 +2,8 @@
 
 Over relay legs up to 269, each handover proposed lines for the project's CLAUDE.md. 123 were waiting for Omar's word, and every handover repeated them. Step 78hd (decision 14, 2026-12-03) collected them here from the handovers that first wrote them, compared each one with today's CLAUDE.md and the code, grouped them, and gave each a recommendation. Omar decides them in one sitting. Then the keep lines go into CLAUDE.md, and the handovers stop carrying the list.
 
+**Decided (Omar, 2026-12-03, leg 274's tab): "Add all 18 lines", and K15 "Leave it to CI".** K1-K18 went into CLAUDE.md as proposed below, with K15 in its first form (the self-test runs locally after build, polyfill or row-CSS changes; CI's `engines` job covers worker and boot changes). The other 85 are dropped for good. Handovers no longer carry this list.
+
 **How to answer** (one character): apply every recommendation as written (K1-K18 added, the rest dropped); or the same with K15's other way; or name the numbers to flip; or drop them all. K15 is the one real choice: CLAUDE.md says to run `verify:engines --self-test` locally after worker or boot changes, but legs leave that to CI's `engines` job. The recommendation is to write down what legs do: CI's job gates every merge, and a local run takes about 10 minutes under Docker.
 
 "Drop: detail" means a runbook, ADR, architecture.md or the project memory already holds it. "Drop: obsolete" means it names something gone (Chromium 53, the old name Zoma). CLAUDE.md is loaded into every session, so a line has to earn its place.
