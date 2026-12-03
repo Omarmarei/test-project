@@ -29,9 +29,12 @@ export async function addXtreamAndWatch(remote: RemoteDriver, login: XtreamLogin
   return startWatching(remote, await fillXtream(remote, login, query), loadTimeout);
 }
 
-/** Onboarding by keys up to the Xtream form, filled, its "Add source" focused (RELAY step 30c2b). */
-export async function fillXtream(remote: RemoteDriver, login: XtreamLogin, query: string): Promise<Locator> {
-  const onboarding = await toSourceTypes(remote, query);
+/**
+ * Onboarding by keys up to the Xtream form, filled, its "Add source" focused (RELAY step 30c2b);
+ * `consent` answers the TV's ID ("Allow" unless it says `not-now`, step 78x1b).
+ */
+export async function fillXtream(remote: RemoteDriver, login: XtreamLogin, query: string, consent: Consent = 'allow'): Promise<Locator> {
+  const onboarding = await toSourceTypes(remote, query, consent);
   // An Xtream login.
   await remote.go('OK', 'form/fields/0');
   await typeInto(remote, onboarding, 'server', login.host);
@@ -57,15 +60,24 @@ export async function addM3uAndWatch(remote: RemoteDriver, link: string, query: 
   return startWatching(remote, onboarding, loadTimeout);
 }
 
-/** The start URL with `query`, then the TV's language, the disclaimer and "Allow": the source types. */
-export async function toSourceTypes(remote: RemoteDriver, query: string): Promise<Locator> {
+/** The answer to the TV's ID at onboarding's consent screen. */
+export type Consent = 'allow' | 'not-now';
+
+/**
+ * The start URL with `query`, then the TV's language, the disclaimer and "Allow" (or "Not now",
+ * step 78x1b): the source types. `atConsent` runs on the consent screen (text-fit's look).
+ */
+export async function toSourceTypes(remote: RemoteDriver, query: string, consent: Consent = 'allow', atConsent?: () => Promise<void>): Promise<Locator> {
   const { page } = remote;
   await page.goto(`/?${query}`);
   const onboarding = page.getByTestId('onboarding');
   await expect(onboarding).toHaveAttribute('data-ready', 'true');
-  await remote.expectFocus(/locale=ar/.test(query) ? 'language/languages/1' : 'language/languages/0');
+  const ar = /locale=ar/.test(query);
+  await remote.expectFocus(ar ? 'language/languages/1' : 'language/languages/0');
   await remote.go('OK', 'disclaimer/actions/0');
   await remote.go('OK', 'consent/actions/0');
+  if (atConsent !== undefined) await atConsent();
+  if (consent === 'not-now') await remote.go(ar ? 'LEFT' : 'RIGHT', 'consent/actions/1');
   await remote.go('OK', 'source/types/0');
   return onboarding;
 }

@@ -5,7 +5,7 @@ import { normalizeLang } from '@lablo/core';
 import type { BackupCallRequest, DiagSendResult, LastChannel, LoadedProfile } from '@lablo/data';
 import type { Language, Navigator } from '@lablo/ui';
 import { Spinner, setScreenKeyboardLabels, sharedScreenKeyboard } from '@lablo/ui';
-import { backupRequest, consentOf } from './backup/backup-request';
+import { backupRequest, consentOf, declinedOf } from './backup/backup-request';
 import { createBackupSchedule } from './backup/backup-schedule';
 import { createBackupStart } from './backup/backup-start';
 import { BackupStartApp } from './backup/BackupStartApp';
@@ -193,10 +193,17 @@ const BACKUP_BUILD = { platform: __PLATFORM__, appId: __APP_ID__ };
  * afresh, the device ID only after "Allow" (`backupRequest`), else the backup code.
  */
 function backupCall(): Promise<BackupCallRequest> {
+  return consentCall().then((asked) => asked.call);
+}
+
+/** The profile's consent read afresh, and the backup's request for it. */
+function consentCall(): Promise<{ consent: boolean | null; call: BackupCallRequest }> {
   return dataEngine()
     .profile()
-    .then((profile) => backupRequest(platform, consentOf(profile), BACKUP_BUILD))
-    .then((prepared) => ({ platform: prepared.platform, appId: prepared.appId, secret: prepared.secret, base: configRequest.base }));
+    .then((profile) => {
+      const consent = consentOf(profile);
+      return backupRequest(platform, consent, BACKUP_BUILD).then((prepared) => ({ consent, call: { platform: prepared.platform, appId: prepared.appId, secret: prepared.secret, base: configRequest.base } }));
+    });
 }
 
 /**
@@ -227,12 +234,14 @@ const config = createConfigSchedule({
 /**
  * The licence (RELAY step 72a, ADR-016 §E): a licence worker once the live screen has painted and
  * the config's cached copy is read, then every 12 h; `licence.view` is main's small state signal.
- * The request is the backup's (the device ID only after "Allow"); the worker reads it only the
- * first time it chooses the TV's licence key.
+ * The request is the backup's (the device ID only after "Allow"), and `declined` after "Not now"
+ * (step 78x1b: no free trial; not asked yet keeps one); the worker reads them only the first time
+ * it chooses the TV's licence key.
  */
 const licence = createLicenceSchedule({
   engine: { checkLicence: (request, onCached) => dataEngine().checkLicence(request, onCached) },
-  request: () => backupCall().then((call) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret })),
+  request: () =>
+    consentCall().then(({ consent, call }) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret, declined: declinedOf(consent) })),
   policy: computed(() => (config.last.value === null ? undefined : config.policy.value.licence)),
   lifecycle: (listener) => platform.onLifecycle(listener),
 });

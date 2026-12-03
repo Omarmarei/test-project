@@ -431,7 +431,8 @@ describe('LicenceService: no free trial after "Not now" (step 78x1a)', () => {
   it('keeps the seed it chooses with `trial: false`, and its check sends the four fields, then `"trial":false`', async () => {
     const t = setup({ respond: lockedAnswer });
     const result = await t.service.run(DECLINED);
-    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'over', seats: 0, now: T0, changesAt: T0 + 14 * DAY }, token: 'fresh', failure: null, household: false });
+    // The server's `locked` says why on this TV: it has no free trial (step 78x1b).
+    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: T0 + 14 * DAY }, token: 'fresh', failure: null, household: false });
     expect(t.randoms).toEqual([32]);
     expect(await kv(t.factory, LICENCE_MASTER_KEY)).toEqual({ source: 'seed', master: toBase64Url(SEED), trial: false });
     expect(t.sent.map((s) => s.body)).toEqual([APP + '}']);
@@ -500,14 +501,14 @@ describe('LicenceService: no free trial after "Not now" (step 78x1a)', () => {
   it('offline before its first token, where its rule locks: locked from its first start, never a trial', async () => {
     const t = setup({ respond: () => 'offline' });
     const result = await t.service.run(DECLINED);
-    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'unchecked', seats: 0, now: T0, changesAt: null }, token: 'none', failure: 'network', household: false });
+    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: null }, token: 'none', failure: 'network', household: false });
     // The lock off for its rule: exempt, as any TV.
     expect((await t.service.run({ ...DECLINED, policy: { ...POLICY, lockFrom: null } })).status.state).toBe('exempt');
   });
 
   it('goes by what it would have chosen when it can’t keep the choice', async () => {
     const t = setup({ readOnly: true });
-    expect((await t.service.run(DECLINED)).status).toEqual({ state: 'locked', ends: null, reason: 'unchecked', seats: 0, now: T0, changesAt: null });
+    expect((await t.service.run(DECLINED)).status).toEqual({ state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: null });
     expect((await t.service.run(REQUEST)).status.state).toBe('trial');
     expect((await t.service.run({ ...DECLINED, secret: DEVICE_ID })).status.state).toBe('trial');
     expect(t.sent).toEqual([]);

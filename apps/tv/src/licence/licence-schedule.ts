@@ -90,7 +90,7 @@ export type HintStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 export function readLockHint(storage: HintStorage | null): LicenceLockReason | null {
   try {
     const text = storage === null ? null : storage.getItem(LICENCE_LOCKED_KEY);
-    return text === 'over' || text === 'unchecked' ? text : null;
+    return text === 'over' || text === 'unchecked' || text === 'no-trial' ? text : null;
   } catch {
     return null;
   }
@@ -159,7 +159,10 @@ export function runningClock(storage: CountStorage | null, perfNow: () => number
   };
 }
 
-/** The run's request but the policy, the count and what was asked: the build's, and the device ID after "Allow". */
+/**
+ * The run's request but the policy, the count and what was asked: the build's, the device ID after
+ * "Allow", and `declined` after "Not now" (step 78x1b).
+ */
 export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'household' | 'purchase' | 'voucher'>;
 
 /** A create (step 73a): this TV's label in the household; with a typed `code`, a join (step 73b1). */
@@ -352,6 +355,8 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
         policy: policy === undefined ? null : policy,
         counted: running.counted(),
       };
+      // "Not now" to the TV's ID (step 78x1b): no free trial, if the worker chooses its key now.
+      if (build.declined === true) request.declined = true;
       if (ask !== null) {
         if ('purchase' in ask) request.purchase = ask.purchase;
         else if ('voucher' in ask) request.voucher = ask.voucher;

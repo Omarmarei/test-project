@@ -624,6 +624,19 @@ describe('createLicenceSchedule', () => {
     expect(t.schedule.idle()).toBe(true);
   });
 
+  it('passes "Not now" on as `declined` (step 78x1b), and leaves it out when the build says `false` or nothing', async () => {
+    const asked = async (build: typeof BUILD & { declined?: boolean }): Promise<LicenceRunRequest> => {
+      const t = setup({ request: () => Promise.resolve(build) });
+      t.schedule.start();
+      t.paint();
+      await settle();
+      return t.engine.last.request;
+    };
+    expect(await asked({ ...BUILD, declined: true })).toEqual({ ...BUILD, declined: true, policy: POLICY, counted: 0 });
+    expect(await asked({ ...BUILD, declined: false })).toEqual({ ...BUILD, policy: POLICY, counted: 0 });
+    expect(await asked(BUILD)).toEqual({ ...BUILD, policy: POLICY, counted: 0 });
+  });
+
   it('treats a request that can’t be made as a failed run', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const t = setup({ request: () => Promise.reject(new Error('no profile')) });
@@ -672,7 +685,9 @@ describe('the lock at start (step 72c): the last answer’s reason, kept for the
   it('reads a kept reason, and nothing else', () => {
     expect(readLockHint(hintStorage('over'))).toBe('over');
     expect(readLockHint(hintStorage('unchecked'))).toBe('unchecked');
-    for (const bad of [null, '', 'locked', 'OVER', 'trial']) expect(readLockHint(hintStorage(bad)), String(bad)).toBeNull();
+    // A TV with no free trial (step 78x1b).
+    expect(readLockHint(hintStorage('no-trial'))).toBe('no-trial');
+    for (const bad of [null, '', 'locked', 'OVER', 'trial', 'no_trial', 'noTrial']) expect(readLockHint(hintStorage(bad)), String(bad)).toBeNull();
     expect(readLockHint(null)).toBeNull();
     const broken = {
       getItem: () => {

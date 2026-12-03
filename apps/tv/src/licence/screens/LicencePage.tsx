@@ -40,6 +40,12 @@ function leftLine(i18n: AppI18n, view: LicenceView, clock: number, ends: number)
   return days === 0 ? i18n.t('licence.over') : i18n.t('licence.left', { n: days, date: i18n.date(new Date(ends), 'full') });
 }
 
+/** Why it is locked: not checked for too long, no free trial on this TV (step 78x1b), else the trial or the pass ended. */
+function lockedLine(i18n: AppI18n, reason: LicenceView['reason']): string {
+  if (reason === 'no-trial') return i18n.t('licence.noTrial');
+  return reason === 'unchecked' ? i18n.t('licence.unchecked') : i18n.t('licence.over');
+}
+
 /** The state in words at `clock` (the TV's: the days count on the trusted clock, as the chip's). */
 export function licenceText(i18n: AppI18n, view: LicenceView | null, clock: number): LicenceText {
   const { t } = i18n;
@@ -51,7 +57,7 @@ export function licenceText(i18n: AppI18n, view: LicenceView | null, clock: numb
     const days = licenceDaysLeft(view, clock);
     return { heading: t('licence.pass'), line: days > PASS_NOTICE_DAYS ? t('licence.until', { date: i18n.date(new Date(view.ends), 'full') }) : leftLine(i18n, view, clock, view.ends), seats };
   }
-  if (view.state === 'locked') return { heading: t('licence.locked'), line: view.reason === 'unchecked' ? t('licence.unchecked') : t('licence.over'), seats };
+  if (view.state === 'locked') return { heading: t('licence.locked'), line: lockedLine(i18n, view.reason), seats };
   return { heading: t('licence.exempt'), line: t('licence.exemptLine'), seats };
 }
 

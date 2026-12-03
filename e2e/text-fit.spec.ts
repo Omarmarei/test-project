@@ -31,7 +31,7 @@ import { misfits } from './text-fit';
  * their second line. With larger text a vertical list now shows fewer, taller rows (`shownRows`).
  *
  * One walk per language and size: onboarding (checked at the normal size: larger text is a
- * setting, so a first start is never large), then Larger text on as a viewer turns it on, then
+ * setting, so a first start is never large; its consent screen since step 78x1b), then Larger text on as a viewer turns it on, then
  * each screen from a fresh start: live, an alert over it (step 62a), its header, the guide and its
  * cell on air's menu (step 66c), a programme to come's details with "Remind me" and "Reminder
  * set" and the cap's line (step 68b1: the reminder taken out again, so no later clock jump alerts), the live list's preview with its failure line (step 67b: stream
@@ -52,7 +52,8 @@ import { misfits } from './text-fit';
  * TV, so a start on the config server shows the trial's chip in the header, Settings' last row
  * "Licence", and its page (the trial, "Check now" failing, a pass with two TVs; step 73a: "Make a
  * Lablo code" failing, then the code screen); then the lock card
- * (step 72c: "Check now" failing, "Exit Lablo?" over it, the longer line of a TV not checked). At
+ * (step 72c: "Check now" failing, "Exit Lablo?" over it, the longer line of a TV not checked, and
+ * step 78x1b's longest, a TV with no free trial). At
  * each look at the player no button of the info bar may reach into its padding (`misfits` measures
  * a box's border, not its padding). Screenshots: artifacts/screenshots/text-fit/.
  * "Check the connection" opens with a config naming the test stream and the speed test file (step
@@ -190,7 +191,8 @@ for (const { locale, tag } of [
       };
 
       await test.step('onboarding', async () => {
-        const onboarding = await toSourceTypes(remote, `locale=${locale}`);
+        // The consent screen first (step 78x1b: its note says "Not now" means no free trial too).
+        const onboarding = await toSourceTypes(remote, `locale=${locale}`, 'allow', size === 'normal' ? () => look('onboarding-consent') : undefined);
         if (size === 'normal') await look('onboarding-types');
         await remote.go('OK', 'form/fields/0');
         if (size === 'normal') await look('onboarding-form');
@@ -786,6 +788,11 @@ for (const { locale, tag } of [
               document.querySelector('[data-testid=licence-lock-line]')!.textContent = line;
             }, (tag === 'ar' ? AR : ENGLISH)['licence.unchecked']);
             await look('licence-lock-unchecked');
+            // The longest line: a TV with no free trial (step 78x1b).
+            await page.evaluate((line) => {
+              document.querySelector('[data-testid=licence-lock-line]')!.textContent = line;
+            }, (tag === 'ar' ? AR : ENGLISH)['lock.noTrial']);
+            await look('licence-lock-no-trial');
             await remote.go('BACK', 'licence-exit/buttons/0');
             await look('licence-lock-exit');
             await remote.go('OK', 'licence-lock/actions/2');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backupRequest } from './backup-request';
+import { backupRequest, declinedOf } from './backup-request';
 
 const BUILD = { platform: 'webos', appId: 'com.lablo.iptv' };
 
@@ -55,5 +55,11 @@ describe('backupRequest', () => {
   it('keeps the ID as the platform gives it', async () => {
     const p = platform(() => Promise.resolve(' Q3CNHKHUDLN5W '));
     expect((await backupRequest(p, true, BUILD)).secret).toBe(' Q3CNHKHUDLN5W ');
+  });
+});
+
+describe('declinedOf (step 78x1b: no free trial)', () => {
+  it('is true only after "Not now"; not asked yet keeps a trial, as "Allow" does', () => {
+    expect([declinedOf(false), declinedOf(null), declinedOf(true)]).toEqual([true, false, false]);
   });
 });

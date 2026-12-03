@@ -75,6 +75,25 @@ describe('LicenceStandIn', () => {
     expect((await standIn.answer('GET', LICENCE_CHECK_PATH, new Uint8Array())).status).toBe(405);
   });
 
+  it('takes a TV with no free trial’s `"trial":false` (step 78x1b) as the server does, keeping it in the request; a `trial` that isn’t true or false is refused', async () => {
+    const standIn = new LicenceStandIn(() => NOW);
+    standIn.next = { state: 'locked' };
+    expect((await standIn.answer('POST', LICENCE_CHECK_PATH, body({ trial: false }))).status).toBe(200);
+    expect(standIn.requests[0]!.body).toMatchObject({ trial: false });
+    expect((await standIn.answer('POST', LICENCE_CHECK_PATH, body({ trial: true }))).status).toBe(200);
+    for (const bad of ['no', 0, null]) expect((await standIn.answer('POST', LICENCE_CHECK_PATH, body({ trial: bad }))).status, String(bad)).toBe(400);
+    // Still exactly the check's fields besides it.
+    expect((await standIn.answer('POST', LICENCE_CHECK_PATH, body({ trial: false, extra: 1 }))).status).toBe(400);
+    // The other requests that answer a token: a create, a voucher.
+    const id = toBase64Url(new Uint8Array(32).fill(3));
+    standIn.household = { state: 'locked' };
+    const label = { nonce: toBase64Url(new Uint8Array(24)), ct: toBase64Url(new Uint8Array(20)) };
+    expect((await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, body({ householdId: id, auth: id, label, trial: false }))).status).toBe(200);
+    standIn.redeem = { state: 'locked' };
+    standIn.voucher('K7Q2M9XW4HTB', { kind: 'lifetime' });
+    expect((await standIn.answer('POST', LICENCE_REDEEM_PATH, body({ code: 'K7Q2M9XW4HTB', trial: false }))).status).toBe(200);
+  });
+
   it('answers the household’s create (step 73a): its seven fields, a token with one seat unless it names its seats; 503 until the test gives one', async () => {
     expect(LICENCE_HOUSEHOLD_PATH).toBe('/v1/licence/household');
     expect([licencePath(LICENCE_CHECK_PATH), licencePath(LICENCE_HOUSEHOLD_PATH + '?x=1'), licencePath('/v1/licence/paymentwall')]).toEqual([true, true, false]);

@@ -1,145 +1,125 @@
-# Lablo IPTV: relay leg 281 opening prompt (written by leg 280, 2026-12-03)
+# Lablo IPTV: relay leg 283 opening prompt (written by leg 282, 2026-12-03)
 
-You are leg 281 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
+You are leg 283 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
 
 **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md), Omar 2026-11-28) builds **Lablo 1.1**: a paid app (a 6-week trial per TV, then a lock), 14 new features, Samsung 2020 and up, built for Chromium 68. **v1** is git tag `v1` at `daa8d58`: never move or delete it. Omar's decisions are in RELAY.md's "Phase 2: Omar's decisions" (15 so far).
 
 **Handovers are slim (step 78hd).** Everything that waits on Omar lives in one tracked file, [docs/omar-checklist.md](docs/omar-checklist.md). **Link it; don't copy it.** Add an item when a leg leaves Omar something new, and remove one when he confirms it.
 
 ## Status
-- **Legs 1-279** did every step up to 78w4b2b. Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
-- **Leg 280 (this one): 78w5 done, so all of 78w (the website sale) is ticked. PR #315 merged as `1529d5a`** (CI 10/10: 8 green, engines and relay skipped). No product code changed.
-  - **The audit:** the QR path was covered whole by 78w4b2b. The code path had the page with a scripted TV redeeming over the API, never a real TV taking a code a phone bought.
-  - **Added `e2e/licence-website-api.spec.ts`** (`e2e:web`'s `tv` project, front block `10.242`; en lifetime at the default prices, ar pass from Saudi Arabia in SAR):
-    - a Pixel 7 buys on `/buy`, and the test sends the signed type 0 for the order;
-    - the page's code is typed on the TV as shown, the TV is licensed by the real redeem (its own licence, `voucherHash` = the order's `codeHash`);
-    - then the order's type 2: the licence is refunded, the page says `refunded`, and the TV's next check gives `exempt`.
-  - **Mutation** `artifacts/mutate78w5.py`: 3/3, each killed at its intended check; both controls survived.
-  - **Docs:** ADR-016 §F "The website sale, both paths, as built and tested" and the Consequences refunds line; architecture.md "Built in step 78w5"; RELAY ticks 78w5 and its finished parents (78w, 78w4, 78w4b, 78w4b2).
-  - **The Samsung smoke (due every 5th leg) was skipped:** the PC is on home Wi-Fi (192.168.1.x), and the TV doesn't answer at 10.50.231.x. The next one is due in leg 285.
+- **Legs 1-281** did every step up to 78x1a (PR #316 merged as `58393fd`). Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
+- **Leg 282 (this one): 78x1b built and green locally, a mid-step stop at the context check.** Commits `d7fa341` (the work), `fdb53f5` (RELAY's note) and this handover's, pushed on the relay branch (CI runs only on pull requests). **No PR open.**
+  - **Built:**
+    - main passes `declined: declinedOf(consent)` (`apps/tv/src/backup/backup-request.ts`: `true` only for `false`; not asked yet keeps a trial); the schedule passes it on only when `true`;
+    - the reason `no-trial` (`packages/data/src/licence-state.ts`): the server's `locked` token or the TV's own 0-day count; a trial's or pass's end stays `over`, a token past its hold `unchecked`;
+    - the hint reads it; `env.d.ts` and `e2e/lablo-test.d.ts` have it;
+    - the card's line `lock.noTrial` (on Buy) and the page's `licence.noTrial` (en-licence.ts, ar.ts);
+    - the consent note `onboarding.consentTrial` after `consentNo` in one `<p data-testid="consent-no">` (en.ts, ar.ts). All three are counsel's drafts (comments in the catalogs; omar-checklist §3 updated).
+  - **Found and fixed:** the e2e licence stand-in (`tools/engines/src/licence-stand-in.ts`) checked exact key lists, so it answered 400 to `"trial":false`. Its four token routes now use `appKeysOf`, with a unit test.
+  - **Docs done:** ADR-016 §A and §E "Built in step 78x1b", architecture.md "Built in step 78x1b" (its mutation line says the consent-note mutant is still to run: update it).
 
 ## Read first (keep it narrow: memory relay-leg-context-budget)
-1. **RELAY.md, by line range only** (it's over 1 MB):
-   - **Your step, 78x1:** about lines 3256-3260. 78x2 is at 3261-3263.
-   - **Decision 11:** lines 51-53.
-   - **The 78y block** (3264 on) only if you reach it.
-2. **The code 78x1 touches:**
-   - `packages/data/src/licence-service.ts`: `LicenceSource` at line 103, the record read at 347, the seed made at 644.
-   - `apps/tv/src/licence/licence-schedule.ts`.
-   - The backup-consent screen ("Use this TV's ID for your backup?"): its words are `onboarding.consentTitle` (about line 149 of `apps/tv/src/i18n/en.ts`) and `onboarding.notNow` (about 171). Grep those keys for the screen.
-   - The server's check and trial (`apps/web/src/server/licence.ts`: grep `Trial`, `firstSeen`, `lockFrom`).
-3. **ADR-016:** §A (who a TV is) and §E (on the TV). Grep `### A.` and `### E.` in `docs/adr/ADR-016-licence-trial-token-household.md`.
-4. **Memory:** iptv-data-layer-test-gotchas, iptv-web-backend-gotchas, iptv-ui-test-gotchas (its "Leg 280" entry at the end), mutation-script-windows.
+1. **RELAY.md lines 3274-3279** (78x1b, its partial note, and "Left, in order"). The refinement is 3261-3269 if needed.
+2. **`e2e/licence-no-trial-api.spec.ts`** (165 lines; tests at 106 and 141): written and typechecked, **never run**.
+3. **`artifacts/mutate78x1b.py`** (gitignored): the docstring's hand list. Read only the `e2e` group's lines.
+4. **Memory:** iptv-ui-test-gotchas ("Leg 282"), iptv-web-backend-gotchas (e2e:web's servers), iptv-repo-public-lablo, gh-pr-checks-watch-race, mutation-script-windows (leg 282).
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean apart from gitignored files.
-   - `log --oneline -4` shows this handover's commit, then `4e29fb2` (the RELAY row), then `1529d5a` (= origin/main, PR #315's merge).
+   - `log --oneline -4` shows this handover's commit, then `fdb53f5`, `d7fa341`, `96b7dcc`. origin/main is still `58393fd`.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
    - Docker's `lablo-web-postgres-1` is up.
-2. **78x1, "No free trial on Not now". Refine first, in RELAY under the step, then build:**
-   - **The refinement must decide:**
-     - how the server learns that a TV's identity is the seed: the check request carries it, or the TV decides locally. A modified client can lie either way: say which you chose and why;
-     - what happens when such a TV later allows the ID in Settings;
-     - how a reinstall stops giving a new trial (that is the loophole).
-   - **`[needs Omar]` part:** a TV whose platform gives no ID at all (not the user's choice). Its question is already in omar-checklist §2 ("Step 78x1's question"). Build only the "Not now" part, and keep a no-ID platform as it is today until Omar answers. Don't end the leg as needs-you for it.
-   - **The consent screen** says that refusing means no free trial, in en and ar. Counsel words it, and it's on the counsel list: mark the words as a draft.
-   - **Tests first:** Postgres tests if the server changes; data-layer units; the TV's e2e en/ar; text-fit if a screen's words change. Then mutation (hand list first), and ADR-016 §A and §E amended.
-   - It may need two legs. Split it in RELAY if the refinement shows that, and make a mid-step stop by the rules.
-3. **PR routine** (memory iptv-repo-public-lablo):
-   - Run the secrets scan on `git diff 1529d5a..HEAD`.
-   - Flip the repo public with **the exact command alone in its own Bash call**: `gh repo edit Omarmarei/Lablo --visibility public --accept-visibility-change-consequences`.
-   - Wait about 25 s, push, then `gh pr create --body-file`.
-   - About 20 s later, confirm all 10 checks.
-   - Poll in bounded loops of up to 9 minutes; merge on green with `gh pr merge N --merge`.
+2. **Run the e2e:web spec:** `pnpm --dir "<wt>" exec playwright test -c playwright.web.config.ts --project=tv e2e/licence-no-trial-api.spec.ts`. It starts the web servers itself (see playwright.web.config.ts).
+   - "Not now": with the check aborted, the card from the first start (`no-trial`); then unrouted, "Check now" (RIGHT twice from Buy, OK); the real server's `exempt` lifts the card. The `Trial` row is `{noTrial: true, lockFrom: null}`, found by `tokenHash(tvId)` from the check's body in `front.received`.
+   - "Allow" (a `device=` ID): the trial's 42 days, then exempt; row `{noTrial: false, lockFrom: null}`.
+   - If it fails, fix the spec (or the code if it's a real bug), and keep the rest of the step's gates green.
+3. **The last mutant:** `python -I -X utf8 artifacts/mutate78x1b.py e2e e/consent-note` (now `e2e/onboarding.spec.ts:169`). Check the output has a real failure at the `consent-no` text, not "No tests found". Then update architecture.md's mutation line (search "the consent note's mutant still to run").
+4. **Gates before the PR:** `pnpm lint`, `pnpm typecheck`, `pnpm test` (14,119 passed in leg 282), the rights-names test after `git add`. No server code changed, so `test:web` isn't needed. CSS didn't change, so no `verify:engines`. `build:tv` passed: main.js Tizen 492.8 KB.
+5. **The PR routine** (memory iptv-repo-public-lablo):
+   - Run the secrets scan on `git diff 58393fd..HEAD`.
+   - Flip public with **the exact command alone in its own Bash call**: `gh repo edit Omarmarei/Lablo --visibility public --accept-visibility-change-consequences`.
+   - Wait about 25 s, push, then `gh pr create --body-file`; about 20 s later, confirm all 10 checks.
+   - Poll in bounded loops of up to 9 minutes. Merge on green with `gh pr merge N --merge`.
    - Flip private at once (the exact command alone), wait about 20 s, then `git fetch` and `merge --ff-only origin/main`.
-4. **Afterwards:**
-   - 78x2;
-   - then the 78y block: 78x3, 78x4, 78y1, 78y2, 78y3. **78y3 must merge before step 34's relay deploy.**
+6. **Tick 78x1b and its parent 78x1** with "Done in leg 283: PR #N merged as `<sha>`", plus a progress-log row.
+7. **Afterwards:** 78x2 (RELAY line 3280), then the 78y block (78x3, 78x4, 78y1, 78y2, 78y3). **78y3 must merge before step 34's relay deploy.**
+8. **The Samsung smoke** is due in leg 285 (every 5th leg), only if the TV answers by itself.
 
 ## Git state to expect
-- **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`, pushed: this handover's commit on `4e29fb2` on `1529d5a` (= origin/main). **No PR is open**, and the repo is PRIVATE.
+- **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`:
+  - This handover's commit on `fdb53f5` on `d7fa341` on `96b7dcc` on `9a32c7e` on `58393fd` (= origin/main).
+  - Pushed (the branch on origin matches). **No PR is open**, and the repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: the relay never touched it. Its `.wrangler/` is untracked and not ours.
-- **Local dev database** `lablo` is at `20261203120000_web_orders` (test-only). `lablo_e2e` is remade by each `e2e:web` run. **Nothing is in production.**
+- **Local dev database** `lablo` is at `20261203190043_trial_no_trial` (test-only). **Nothing is in production.**
 - **Gitignored but present:**
-  - `node_modules`, `apps/web/.env`, `apps/web/src/generated/prisma`, `.cache/*`;
-  - `dist/`, built from `d6cd05c`'s sources (still current: only tests and docs changed since);
-  - `apps/web/.next`, rebuilt clean this leg after the mutants.
-- **In `artifacts/`:**
-  - `mutate78w5.py` (standalone: server mutants run `pnpm build:web && playwright` per mutant) with its `-out/` folder and the logs `mutate78w5-tv.log` and `mutate78w5-server.log`;
-  - `e2eweb78w5.log`, `lint78w5.log`, `unit78w5.log`.
+  - `node_modules`, `apps/web/.env`, `.cache/*`, `apps/web/src/generated/prisma`;
+  - `dist/`, built in leg 282 from the 78x1b sources;
+  - `artifacts/`: `mutate78x1b.py` and its `-out/`, `mutate78x1b-{data,tv,stand,e2e}.log`, `build78x1b.log`, `e2e78x1b-a.log`, `textfit78x1b.log`, `unit78x1b.log`, `lint78x1b.log`; screenshots `artifacts/screenshots/licence-no-trial-{en,ar}.png` and `text-fit/*onboarding-consent*`, `*licence-lock-no-trial*`.
 - **Nothing is running.**
 
 ## Verified vs not
-- **Verified in leg 280:**
-  - lint and the root typecheck;
-  - `pnpm test` 14,088;
-  - the rights-names test;
-  - locally, `e2e/licence-website-api.spec.ts` 2/2;
-  - mutation 3/3, each kill read at its intended check (spec lines 237, 240, 258);
-  - CI green; merged.
-- **Not run:** `build:tv` (no product code changed; dist is current), `verify:engines --self-test` (no CSS or layout), and the packages' own typecheck (no package changed).
-- **Migrations and deploys:** none in production. Definition of Done items 3-4 are N/A until step 34.
+- **Verified in leg 282:**
+  - lint (whole repo); the root and package typechecks; `pnpm test` 14,119; the rights-names test; `build:tv`;
+  - e2e: `licence-no-trial.spec.ts` 3/3, `onboarding.spec.ts`, `licence-lock.spec.ts`, `text-fit.spec.ts` 4/4;
+  - mutation: data 6/6, tv 7/7, stand 4/4, e2e 1/1 real (main never passing `declined`). Every kill was read at its intended test, and every control survived.
+- **Not run:**
+  - `e2e/licence-no-trial-api.spec.ts`;
+  - the `e/consent-note` mutant (its first run found no tests);
+  - CI.
+- **Migrations and deploys:** none in production. Definition of Done items 3-4 are N/A until step 34, which must apply `20261203190043_trial_no_trial` with the rest.
 
 ## Gotchas and lessons
-**This leg (280), saved in memory (iptv-ui-test-gotchas, "Leg 280"):**
-- **The next `-api` spec's front block is `10.241.x.y`** (10.242-10.254 are taken).
-- **A phone buying the plain `/buy` in the `tv` project:**
-  - Use a Pixel 7 context on `${front.origin}/buy?lang=..`.
-  - For Saudi prices, give the context `extraHTTPHeaders: { 'x-vercel-ip-country': 'SA' }` (the front passes headers through).
-  - The order id is the stood-in widget's `uid`.
-  - Go back with `new URL(back, front.origin)`: the code is in that origin's localStorage.
-- **An order's pingback `REVENUE_PAYMENT` is checked against the USD floor** whatever the widget's currency: send `19.99`/`49.99`.
-- **On `e2e:web`, a TV with no licence checks as `exempt`:** the real server's bundled config locks no TV.
-- **Server mutants for an `e2e:web` spec cost about 37 s each:** `pnpm build:web && playwright …` in one `cmd /c`, thanks to Turbopack's cache. Rebuild clean afterwards.
+**This leg (282), saved in memory:**
+- **Never edit a TV source while `pnpm e2e` runs:** Vite reloads the page, and the walk fails with "Execution context was destroyed" at an unrelated line.
+- **`--project chromium <spec>` reads the spec as a project:** write `--project=chromium`.
+- **A quoted Playwright `-g` inside `cmd /c` finds no tests:** exit 1 counts as a fake kill. Use `file:line`, and grep kills for "No tests found".
+- **The licence stand-in checks exact key lists:** a new optional `appFields` field needs `appKeysOf` there (iptv-tools-test-gotchas).
+- **The lock from the first start:** `addXtreamAndWatch` waits for `live/channels/0`, which the card can take first. Use `fillXtream(..., 'not-now')`, then `toStartButton`, then poll the focus. `toSourceTypes` and `fillXtream` take a `Consent`, and `toSourceTypes` an `atConsent` hook.
+- **Front block `10.241.x.y` is now used** (`licence-no-trial-api`): the next `-api` spec takes `10.240.x.y`.
+- **main.js (Tizen) is 492.8 of 500 KB**, and settings.js 186.7 of 200: keep new screens in lazy files.
+
+**Not in memory (this step only):**
+- **The real server's bundled config has no locking rule,** so e2e:web can't show its `locked` for a no-trial row. That stays the Postgres tests' (78x1a), and the api spec checks the row's `noTrial` instead.
+- **`declinedOf` exists** so the "not asked yet keeps a trial" rule can be unit-tested. Its mutant can't be reached in e2e, because onboarding always answers the consent.
 
 **Still true from earlier legs** (full lists: `git show 01a862c:HANDOVER.md` and `git show 8a1bed6:HANDOVER.md`, "Gotchas and lessons"):
-- **Editing:** Edit and Write only, never a heredoc, `sed` or an inline script (Omar 2026-12-03). Commit messages still use `git commit -F - <<'EOF'`.
-- **A `cd` in a Bash call moves the shell's cwd** for later calls: use absolute paths, `git -C` and `pnpm --dir`.
-- **main.js (Tizen) has 7.5 KB of headroom:** keep new screens in lazy files.
-- **Two lazy files can't import one module** (a shared chunk): `LAZY_COPIES` (memory iptv-store-build-test-copy).
-- **`|` in a vitest `-t` filter inside `cmd /c`** skips every test: use one plain word.
-- **A new `-api` spec goes in two lists:** `playwright.web.config.ts`'s `tv` testMatch and `playwright.config.ts`'s `chromium` testIgnore.
-- **A switch the committed config must not carry** goes in the tests' own signed configs (`front.serve(devSignedAnswer(doc(...)))`).
-- **Web server:**
-  - `next start`'s `request.url` says `localhost`: use `pageOrigin`.
-  - A whole local `e2e:web` at 8 workers fails the relay specs; rerun them with `--workers=2` after a 60 s pause.
-- **An `expect.poll` on a lazy file's real import needs `{ timeout }`.** Rerun a failing file alone before calling a full-suite failure real.
-- **The text-fit walk fails at XX:59** (its guide step's reminder alert): rerun after the hour.
+- **Editing:** Edit and Write only, never a heredoc, `sed` or an inline script. Commit messages still use `git commit -F - <<'EOF'`.
+- **A `cd` in a Bash call moves the shell's cwd:** use absolute paths, `git -C` and `pnpm --dir`.
+- **Two lazy files can't import one module** (a shared chunk): use `LAZY_COPIES`.
+- **`|` in a vitest `-t` filter inside `cmd /c`** skips every test.
+- **A new `-api` spec goes in both playwright lists** (done for this one).
+- **The text-fit walk fails at XX:59:** rerun after the hour.
 - **CI:**
-  - Known flakes: `auto-next` ar-SA, telemetry 30 s, `epg-declared-300mb`, `search-throttled`, the `tv-data-engine-extras` setBusy race, artifact-upload ECONNRESET, the media job's installs.
-  - No suite after 2-3 minutes: check githubstatus, then reopen once.
-  - A `gh` poll can die on a TLS timeout: don't read an empty count as done.
+  - Known flakes: `auto-next` ar-SA, telemetry 30 s, `epg-declared-300mb`, `search-throttled`, the extras setBusy race, artifact-upload ECONNRESET, the media installs, and the phone-remote latency race.
+  - e2e 2/2's 25-min cap after a slow install: `gh run rerun <run> --failed`.
 - **Shell:**
   - Foreground `sleep` is refused: use `timeout N tail -f /dev/null`.
   - Docker paths need `MSYS_NO_PATHCONV=1`.
   - Python needs `newline=""` and `-X utf8`.
-  - No `jq` binary (`gh --jq` works), no `rev`, no `grep -P`.
-  - Never a bare `git stash`.
+  - No `jq` binary (`gh --jq` works); never a bare `git stash`.
 
 ## Working rules
 - **Git:**
   - Never call EnterWorktree. Use `git -C "<wt>"` and absolute paths.
-  - Stage with a scoped `git add`, check `git diff --cached --name-only`, commit with the session's attribution lines.
+  - Stage with a scoped `git add`, check `git diff --cached --name-only`, and run the rights-names test after `git add`.
+  - Commit with the session's attribution lines.
 - **Publish-safe repo:**
   - No secrets, addresses (only TEST-NET and 2001:db8::) or personal data.
   - No team, league or broadcaster names; no vendor SDKs or their test keys.
-  - **Never call Paymentwall's API with keys**, its test keys included.
+  - **Never call Paymentwall's API with keys.**
 - **Merges:** IPTV PRs merge on green CI without Omar (merge commit, branch kept), never on red. A persistent red caused by the CI environment is a needs-you.
 - **Production:** nothing before step 34. A deploy, a production migration, a store submission, a Cloudflare action and a production data write each need Omar's one-word OK.
-- **Schema changes** (78x1 may need one): a local dev migration only; production waits for step 34.
 - **TVs:**
-  - Only the Samsung smoke check every 5th leg (next: 285), when the TV answers by itself.
+  - Only the Samsung smoke every 5th leg (next: 285), when the TV answers by itself.
   - Never ask Omar to act at a TV; mute Lablo after launch.
 
 ## Open decisions and gates
 All in [docs/omar-checklist.md](docs/omar-checklist.md):
-- §2: the answers waiting (Paymentwall's seven questions, the website's prices, **78x1's no-ID question**, and the reversible calls);
-- §1: the parallel track;
-- §3: counsel (78x1's consent words join it).
-
-The store tickets' Q3 ("a licence bought elsewhere") decides where `licence.web` may ever turn on in the committed config. It stays off there until Omar adds a rule.
+- §2: the answers waiting, including **78x1's no-ID question** (a platform that gives no ID: treat it like "Not now"?). The build keeps such a TV's trial until he answers.
+- §1: the parallel track.
+- §3: counsel. The consent line's item now names the drafts in the app.
 
 ## Checks for Omar
 [docs/omar-checklist.md](docs/omar-checklist.md) §5. Nothing new this leg.

@@ -129,7 +129,10 @@ function ConsentScreen({ ob, i18n }: ScreenProps) {
     <Panel title={t('onboarding.consentTitle')}>
       <p class="onboarding__text">{t('onboarding.consentBody')}</p>
       <p class="onboarding__text">{t('onboarding.backupNote')}</p>
-      <p class="onboarding__note">{t('onboarding.consentNo')}</p>
+      {/* "Not now" means no free trial too (step 78x1b): one note with the backup code's line. */}
+      <p class="onboarding__note" data-testid="consent-no">
+        {t('onboarding.consentNo')} {t('onboarding.consentTrial')}
+      </p>
       <div class="onboarding__actions">
         <Button label={t('onboarding.allow')} variant="primary" {...zone.item(0)} testId="action-0" />
         <Button label={t('onboarding.notNow')} {...zone.item(1)} testId="action-1" />

@@ -152,6 +152,8 @@ export const EN = {
   'onboarding.backupNote':
     "The backup is on by default and is encrypted on your TV before it is sent, so we can't read it. You can turn it off, or leave out your login details, in Settings.",
   'onboarding.consentNo': "If you don't allow it, Settings shows a backup code for you to note down instead.",
+  // After consentNo (RELAY step 78x1b, decision 11). Counsel's draft (docs/omar-checklist.md §3).
+  'onboarding.consentTrial': 'Without it, this TV also has no free trial where Lablo needs a licence.',
   // Under the consent's buttons (step 33b3): they answer the TV ID only.
   'onboarding.telemetryNote':
     'Lablo also sends anonymous usage and crash reports to improve the app, never your links, logins or channel names. You can turn them off in Settings.',

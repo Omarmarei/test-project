@@ -187,6 +187,9 @@ describe('the Licence page’s words', () => {
       line: "Lablo couldn't check your licence for too long. Connect the TV to the internet, then choose Check now.",
       seats: null,
     });
+    // A TV with no free trial (step 78x1b).
+    expect(licenceText(en, view('locked', { reason: 'no-trial' }), T0)).toEqual({ heading: 'Lablo is locked', line: "This TV has no free trial, as its ID wasn't allowed when Lablo was set up.", seats: null });
+    expect(licenceText(ar, view('locked', { reason: 'no-trial' }), T0).line).toBe('لا توجد فترة تجريبية مجانية لهذا التلفاز، لأن معرّفه لم يُسمح به عند إعداد لابلو.');
   });
 
   it('says the lock is off here, or that it hasn’t checked yet', () => {

@@ -96,6 +96,13 @@ describe('the lock card’s state', () => {
     expect(nav.snapshot()).toMatchObject({ screen: 'licence-lock', index: 2 });
   });
 
+  it('opens on Buy for a TV with no free trial (step 78x1b)', () => {
+    const { nav, card } = setup('no-trial');
+    card.open();
+    expect(nav.snapshot()).toMatchObject({ screen: 'licence-lock', zone: 'actions', index: 0 });
+    expect(card.reason.value).toBe('no-trial');
+  });
+
   it('Buy and "I already have a licence" open the Licence page (72c; then 74a’s and 73b’s screens); Back returns to the card', () => {
     const { nav, card, calls } = setup();
     card.open();
@@ -225,6 +232,10 @@ describe('the lock card’s words', () => {
     expect(lockLine(en, 'unchecked')).toBe(ENGLISH['licence.unchecked']);
     expect(lockLine(ar, 'over')).toBe(AR['lock.over']);
     expect(lockLine(ar, 'unchecked')).toBe(AR['licence.unchecked']);
+    // A TV with no free trial (step 78x1b): why, then Buy.
+    expect(lockLine(en, 'no-trial')).toBe(ENGLISH['lock.noTrial']);
+    expect(lockLine(ar, 'no-trial')).toBe(AR['lock.noTrial']);
+    expect(ENGLISH['lock.noTrial']).toBe("This TV has no free trial, as its ID wasn't allowed when Lablo was set up. Buy a licence to watch, or add this TV to a licence you have.");
     // Known only from the last start's hint, before the worker answers: the reason it kept.
     expect(lockLine(en, null)).toBe(ENGLISH['lock.over']);
   });
@@ -232,7 +243,7 @@ describe('the lock card’s words', () => {
   it('words its buttons and what stays open (Arabic with no Latin letters)', () => {
     expect([ENGLISH['lock.buy'], ENGLISH['lock.have'], ENGLISH['lock.open']]).toEqual(['Buy', 'I already have a licence', 'Settings, Check the connection, Help and your backup stay open.']);
     expect(ENGLISH['lock.over']).toBe('Your trial or pass has ended. Buy a licence to keep watching, or add this TV to a licence you have.');
-    for (const key of ['lock.buy', 'lock.have', 'lock.open', 'lock.over'] as const) expect(AR[key], key).not.toMatch(/[A-Za-z]/);
+    for (const key of ['lock.buy', 'lock.have', 'lock.open', 'lock.over', 'lock.noTrial', 'licence.noTrial'] as const) expect(AR[key], key).not.toMatch(/[A-Za-z]/);
   });
 });
 
@@ -247,6 +258,12 @@ describe('the lock card as drawn', () => {
     expect(['lock-buy', 'lock-have', 'lock-check', 'lock-settings'].map((id) => propsOf(byTestId(v, id)[0])['label'])).toEqual(['Buy', 'I already have a licence', 'Check now', 'Settings']);
     expect(propsOf(byTestId(v, 'lock-buy')[0])['variant']).toBe('primary');
     expect(byTestId(v, 'exit-dialog')).toHaveLength(0);
+  });
+
+  it('draws a TV with no free trial’s line (step 78x1b), its reason on the card', () => {
+    const v = LockCardView({ i18n: ar, reason: 'no-trial', check: 'idle', exit: false, button: () => idle, exitButton: () => idle });
+    expect(propsOf(byTestId(v, 'licence-lock')[0])['data-reason']).toBe('no-trial');
+    expect(textOf(byTestId(v, 'licence-lock-line'))).toBe(AR['lock.noTrial']);
   });
 
   it('draws the check’s line, warned when it failed, and "Exit Lablo?" over the card', () => {

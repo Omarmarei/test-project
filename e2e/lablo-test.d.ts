@@ -15,7 +15,7 @@ interface LabloConfigView {
 interface LabloLicenceView {
   readonly state: 'trial' | 'licensed' | 'locked' | 'exempt';
   readonly ends: number | null;
-  readonly reason: 'over' | 'unchecked' | null;
+  readonly reason: 'over' | 'unchecked' | 'no-trial' | null;
   readonly seats: number;
   /** A Lablo code is kept (step 73a). */
   readonly household: boolean;
