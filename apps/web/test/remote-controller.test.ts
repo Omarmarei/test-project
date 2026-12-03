@@ -166,7 +166,7 @@ describe("the remote page's controller", () => {
     // The TV's six digits, from the reveal the phone committed to: the page shows the same.
     const sas = session.confirm(fromBase64Url((hello as { np: string }).np)!);
     expect(sas).toMatch(/^\d{6}$/);
-    expect(s.events.slice(2)).toEqual([{ type: 'link', connected: true, tv: true }, { type: 'hello', sas }]);
+    expect(s.events.slice(2)).toEqual([{ type: 'link', connected: true, tv: true }, { type: 'hello', sas, lang: 'en' }]);
     s.socket().frame(session.seal(utf8(JSON.stringify({ k: 'ack', re: (hello as { n: number }).n }))));
     expect(s.events.at(-1)).toEqual({ type: 'taken', sas });
     s.socket().frame(session.seal(utf8(JSON.stringify({ k: 'field', f: 1, input: 'text', label: 'Search', value: 'ne', max: 64 }))));
@@ -677,6 +677,13 @@ describe("the remote page's controller", () => {
       s.remote.submit();
       expect(s.sockets).toEqual([]);
     }
+  });
+
+  it("passes the TV's language from its hello on, for the TV's own words (step 78h1)", () => {
+    const s = setup();
+    s.socket().held(true);
+    accept(s.socket(), { k: 'hello', v: 1, lang: 'ar' });
+    expect(s.events.filter((e) => e.type === 'hello')).toEqual([{ type: 'hello', sas: expect.stringMatching(/^\d{6}$/) as unknown as string, lang: 'ar' }]);
   });
 
   it('joins in the page’s language at the time', () => {

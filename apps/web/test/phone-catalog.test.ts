@@ -106,6 +106,11 @@ describe('the catalog', () => {
     expect(t('ar', 'remote.listDeleteBody', { name: 'نهاية الأسبوع' })).toBe(`تُحذف قائمة ${FSI}نهاية الأسبوع${PDI}. تبقى قنواتها في مجموعاتها وفي قوائمك الأخرى.`);
   });
 
+  it("says an edit went through as the saving line says it's on its way (RELAY step 78h1)", () => {
+    expect([EN['remote.editSaving'], EN['remote.editSaved']]).toEqual(['Saving on your TV…', 'Saved on your TV.']);
+    expect([AR['remote.editSaving'], AR['remote.editSaved']]).toEqual(['جارٍ الحفظ على تلفازك…', 'تم الحفظ على تلفازك.']);
+  });
+
   it.each([
     ['en', 0, '0 KB'],
     ['en', 1, '1 KB'],

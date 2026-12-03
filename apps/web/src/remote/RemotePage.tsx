@@ -295,7 +295,7 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
           {t('lang.other')}
         </button>
       </header>
-      <main className="phone__main">{body(view, t, heading, act, entry, press, typing, searching, lining, editing, dirOf(lang))}</main>
+      <main className="phone__main">{body(view, t, heading, act, entry, press, typing, searching, lining, editing, dirOf(lang), state.tvLang)}</main>
     </div>
   );
 }
@@ -376,6 +376,13 @@ function Tabs({ t, tab, choose }: { readonly t: T; readonly tab: RemoteTab; read
  */
 function SearchPanel({ t, search, enabled, searching }: { readonly t: T; readonly search: RemoteSearch; readonly enabled: boolean; readonly searching: Searching }): ReactNode {
   const line = searchLine(t, search);
+  const hits = useRef<HTMLUListElement>(null);
+  const moreFrom = useRef(-1);
+  useEffect(() => {
+    if (moreFrom.current === -1 || search.loading) return;
+    focusBrought(hits.current, moreFrom.current, 'hit');
+    moreFrom.current = -1;
+  });
   return (
     <div className="phone__search" data-testid="search">
       <form
@@ -416,7 +423,7 @@ function SearchPanel({ t, search, enabled, searching }: { readonly t: T; readonl
         </p>
       )}
       {search.rows.length === 0 ? null : (
-        <ul className="phone__hits" data-testid="hits">
+        <ul ref={hits} className="phone__hits" data-testid="hits">
           {search.rows.map((hit, index) => (
             <li key={`${index}:${hit.key}`}>
               <button type="button" className="phone__hit" disabled={!enabled} onClick={() => searching.play(hit.key)} data-testid="hit" data-key={hit.key} data-kind={hit.kind}>
@@ -438,12 +445,52 @@ function SearchPanel({ t, search, enabled, searching }: { readonly t: T; readonl
         </ul>
       )}
       {searchHasMore(search) ? (
-        <button type="button" className="phone__button" disabled={!enabled} onClick={() => searching.more(search)} data-testid="search-more">
+        <button
+          type="button"
+          className="phone__button"
+          disabled={!enabled}
+          onClick={() => {
+            moreFrom.current = search.rows.length;
+            searching.more(search);
+          }}
+          data-testid="search-more"
+        >
           {t('remote.searchMore')}
         </button>
       ) : null}
     </div>
   );
+}
+
+/** Whether the focus is lost: on the page's body, or nowhere (its button went, or waits disabled). */
+function focusLost(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body;
+}
+
+/**
+ * After "Show more" (step 78h1): when its button went with the focus (the end of the rows), the first
+ * row it brought takes the focus (`testid`: the row's own button), or the last row when it brought none.
+ */
+function focusBrought(list: HTMLUListElement | null, from: number, testid: string): void {
+  if (list === null || !focusLost()) return;
+  list.children[Math.min(from, list.children.length - 1)]?.querySelector<HTMLButtonElement>(`[data-testid="${testid}"]`)?.focus();
+}
+
+/**
+ * Where the focus goes back to once a row's actions closed with it lost (step 78h1): that row's Edit,
+ * or the Edit at its place when the row went, else the last row's; home's "New list" after its form
+ * (the lists' last Edit when it went). Null when the shelf has no rows.
+ */
+function backTarget(box: HTMLElement, back: number | 'new'): HTMLButtonElement | null {
+  if (back === 'new') {
+    const fresh = box.querySelector<HTMLButtonElement>('[data-testid="lineup-new"]');
+    if (fresh !== null) return fresh;
+  }
+  const rows = box.querySelectorAll<HTMLLIElement>(':scope > ul > li');
+  if (rows.length === 0) return null;
+  const row = rows[back === 'new' ? rows.length - 1 : Math.min(back, rows.length - 1)]!;
+  return row.querySelector<HTMLButtonElement>('[data-testid="lineup-edit"]') ?? row.querySelector<HTMLButtonElement>('button');
 }
 
 /** The lineup tab (step 78e2): a view opened, a shelf's "Show more", a channel's tap. */
@@ -944,6 +991,7 @@ function Shelf({
   edit,
   busy,
   editing,
+  focusHeading,
 }: {
   readonly t: T;
   readonly shelf: LineupShelf;
@@ -954,13 +1002,50 @@ function Shelf({
   readonly edit: LineupEdit;
   readonly busy: boolean;
   readonly editing: Editing;
+  /** The view's first heading takes the focus (the last row went). */
+  readonly focusHeading: () => void;
 }): ReactNode {
   const of = shelf.of.t;
   const line = !shelf.answered ? (shelf.loading ? t('remote.lineupReading') : null) : shelf.rows.length === 0 ? t(EMPTY_TEXT[of]) : null;
   // The lists a new list's id must not take: home's, or the picker's.
   const lists = of === 'lists' ? shelf.rows : (edit.lists ?? []);
+  // The focus after a row's actions or home's "New list" close, and after "Show more" (step 78h1).
+  const box = useRef<HTMLElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const editRow = edit.row;
+  const openAt = editRow === null ? -1 : shelf.rows.findIndex((row) => {
+    const target = targetOf(row);
+    return target !== null && sameTarget(editRow, target);
+  });
+  const freshOpen = of === 'lists' && editRow !== null && editRow.t === 'new';
+  const was = useRef({ at: -1, fresh: false });
+  const back = useRef<number | 'new' | null>(null);
+  const moreFrom = useRef(-1);
+  useEffect(() => {
+    const before = was.current;
+    was.current = { at: openAt, fresh: freshOpen };
+    if (before.at !== -1 && openAt === -1) back.current = before.at;
+    if (before.fresh && !freshOpen) back.current = 'new';
+    if (back.current !== null && box.current !== null) {
+      if (!focusLost()) back.current = null;
+      else {
+        // Its Edit waits disabled while the view is read again: the focus goes there once it can.
+        const target = backTarget(box.current, back.current);
+        target?.focus();
+        if (target !== null && document.activeElement === target) back.current = null;
+        else if (target === null && !shelf.loading) {
+          back.current = null;
+          focusHeading();
+        }
+      }
+    }
+    if (moreFrom.current !== -1 && !shelf.loading) {
+      focusBrought(list.current, moreFrom.current, 'lineup-row');
+      moreFrom.current = -1;
+    }
+  });
   return (
-    <section className="phone__shelf" data-testid="lineup-shelf" data-scope={of}>
+    <section ref={box} className="phone__shelf" data-testid="lineup-shelf" data-scope={of}>
       {of === 'lists' || of === 'sources' ? (
         <h2 ref={heading} tabIndex={-1} className="phone__shelf-title">
           {t(SECTION_TEXT[of])}
@@ -972,7 +1057,7 @@ function Shelf({
         </p>
       )}
       {shelf.rows.length === 0 ? null : (
-        <ul className="phone__hits">
+        <ul ref={list} className="phone__hits">
           {shelf.rows.map((row, index) => {
             const acts = actionsOf(view, shelf.rows, index, shelf.total);
             const target = targetOf(row);
@@ -1023,7 +1108,16 @@ function Shelf({
         </ul>
       )}
       {shelfHasMore(shelf) ? (
-        <button type="button" className="phone__button" disabled={!enabled || busy} onClick={() => lining.more(shelf)} data-testid="lineup-more">
+        <button
+          type="button"
+          className="phone__button"
+          disabled={!enabled || busy}
+          onClick={() => {
+            moreFrom.current = shelf.rows.length;
+            lining.more(shelf);
+          }}
+          data-testid="lineup-more"
+        >
           {t('remote.searchMore')}
         </button>
       ) : null}
@@ -1064,8 +1158,13 @@ function LineupPanel({
     shown.current = key;
     heading.current?.focus();
   }, [key]);
+  const focusHeading = (): void => heading.current?.focus();
   return (
     <div className="phone__lineup" data-testid="lineup" data-view={view.t}>
+      {/* An edit that went through, for a screen reader (step 78h1): always here, so each save is read once. */}
+      <p role="status" className="phone__sr" data-testid="lineup-saved">
+        {lineup.saved ? t('remote.editSaved') : ''}
+      </p>
       {back === null ? null : (
         <button type="button" className="phone__link phone__back" disabled={!enabled} onClick={() => lining.open(back)} data-testid="lineup-back">
           {t('remote.lineupBack')}
@@ -1083,7 +1182,8 @@ function LineupPanel({
       )}
       {lineup.shelves.map((shelf, index) => (
         <Shelf
-          key={index}
+          // A new view's shelves start afresh: no focus owed from the last view's.
+          key={`${key}:${index}`}
           t={t}
           shelf={shelf}
           view={view}
@@ -1093,10 +1193,21 @@ function LineupPanel({
           edit={lineup.edit}
           busy={busy}
           editing={editing}
+          focusHeading={focusHeading}
         />
       ))}
       {lineupStuck(lineup) ? (
-        <button type="button" className="phone__button" disabled={!enabled} onClick={() => lining.open(view)} data-testid="lineup-retry">
+        <button
+          type="button"
+          className="phone__button"
+          disabled={!enabled}
+          onClick={() => {
+            lining.open(view);
+            // Its button goes as the view is read again: the view's heading takes the focus.
+            focusHeading();
+          }}
+          data-testid="lineup-retry"
+        >
           {t('remote.lineupRetry')}
         </button>
       ) : null}
@@ -1109,10 +1220,25 @@ const INPUT_TYPE: Readonly<Record<RemoteField['input'], string>> = { text: 'text
 
 /**
  * The box (step 78c): always above the pad, so the pad never moves. With the TV's field, its label
- * (in the TV's language), an input of its kind and "Done"; with none, or while the link isn't up,
- * disabled. A name reads in its own direction; a link, a login, a password and digits left to right.
+ * (in the TV's language, marked with it for a screen reader's voice: step 78h1), an input of its kind
+ * and "Done"; with none, or while the link isn't up, disabled. A name reads in its own direction; a
+ * link, a login, a password and digits left to right.
  */
-function TypeBox({ t, field, typed, enabled, typing }: { readonly t: T; readonly field: RemoteField | null; readonly typed: string; readonly enabled: boolean; readonly typing: Typing }): ReactNode {
+function TypeBox({
+  t,
+  field,
+  typed,
+  enabled,
+  typing,
+  tvLang,
+}: {
+  readonly t: T;
+  readonly field: RemoteField | null;
+  readonly typed: string;
+  readonly enabled: boolean;
+  readonly typing: Typing;
+  readonly tvLang: string | null;
+}): ReactNode {
   const on = enabled && field !== null;
   const label = field === null || field.label === '' ? null : field.label;
   // Under the row, not a placeholder (one is cut at a phone's width); its line kept when empty, so
@@ -1128,7 +1254,7 @@ function TypeBox({ t, field, typed, enabled, typing }: { readonly t: T; readonly
       }}
       data-testid="type"
     >
-      <label className="phone__label" htmlFor="type" dir={label === null ? undefined : 'auto'} data-testid="type-label">
+      <label className="phone__label" htmlFor="type" dir={label === null ? undefined : 'auto'} lang={label === null || tvLang === null ? undefined : tvLang} data-testid="type-label">
         {label ?? t('remote.type')}
       </label>
       <div className="phone__row">
@@ -1295,6 +1421,7 @@ function body(
   lining: Lining,
   editing: Editing,
   dir: 'ltr' | 'rtl',
+  tvLang: string | null,
 ): ReactNode {
   switch (view.kind) {
     case 'starting':
@@ -1369,7 +1496,7 @@ function body(
                     {t(REFUSED_TEXT[view.refused])}
                   </p>
                 )}
-                <TypeBox t={t} field={view.field} typed={view.typed} enabled={view.link === 'up'} typing={typing} />
+                <TypeBox t={t} field={view.field} typed={view.typed} enabled={view.link === 'up'} typing={typing} tvLang={tvLang} />
                 <Pad t={t} enabled={view.link === 'up'} press={press} dir={dir} />
               </>
             )}

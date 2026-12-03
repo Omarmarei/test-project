@@ -77,6 +77,10 @@ import { misfits } from './text-fit';
  * the list left shows its channel at its place. The pad's Back to the live screen: the rail has the
  * renamed list and not the deleted one. The TV's focus stays on Settings throughout.
  *
+ * Step 78h1, the phone page's finish against the real TV: the box's label carries the TV's
+ * language (its hello's `lang`), and in 78f2a's edits the focus goes back to the row's Edit when its
+ * actions close (an edit the TV took, or Cancel), with "Saved on your TV." for a screen reader.
+ *
  * The TV's room opens go out with a TEST-NET `cf-connecting-ip` of their own, so the relay's 10
  * opens a minute for 127.0.0.1 stay with e2e/remote-page-api.spec.ts: the QR tests' from 192.0.2.x,
  * the typed tests' from 203.0.113.x, the latency test's from a /64 of 2001:db8:78b2::/48, the
@@ -333,6 +337,8 @@ for (const { locale, tag, keyboard } of [
           await expect(box).toHaveAttribute('data-input', 'text');
           await expect(box).toHaveValue('');
           await expect(phone.getByTestId('type-label')).toHaveText(words['search.field']);
+          // Marked with the TV's language for a screen reader's voice (step 78h1).
+          await expect(phone.getByTestId('type-label')).toHaveAttribute('lang', tag);
         });
 
         await test.step("the TV's keyboard open, the phone types: the keyboard closes, the field fills, the search answers", async () => {
@@ -640,6 +646,10 @@ for (const { locale, tag } of [
         const count = (n: number): string => phoneSay(tag, 'remote.lineupCount', { n });
         const hidden = phoneSay(tag, 'remote.mark.hidden');
         const edited = phoneSay(tag, 'remote.mark.edited');
+        // Step 78h1: the row's Edit takes the focus back, and a screen reader hears the edit went through.
+        const pencil = (i: number) => phone.getByTestId('lineup-edit').nth(i);
+        const saved = phone.getByTestId('lineup-saved');
+        const savedLine = phoneSay(tag, 'remote.editSaved');
 
         await test.step('from the phone, "Kids Test | أطفال" hidden and "Radio Test" moved up, the TV still on Settings', async () => {
           await tap('BACK');
@@ -651,12 +661,15 @@ for (const { locale, tag } of [
           await act(2, 'hide');
           await expect(phone.getByTestId('lineup-acts')).toHaveCount(0);
           await expect.poll(listed).toEqual(LINEUP_GROUPS.map(([name, n], i) => ['', name, i === 2 ? `${count(n)} · ${hidden}` : count(n)]));
+          await expect(pencil(2)).toBeFocused();
+          await expect(saved).toHaveText(savedLine);
           await act(4, 'up');
           const moved = [LINEUP_GROUPS[0], LINEUP_GROUPS[1], LINEUP_GROUPS[2], LINEUP_GROUPS[4], LINEUP_GROUPS[3]];
           await expect.poll(listed).toEqual(moved.map(([name, n], i) => ['', name, i === 2 ? `${count(n)} · ${hidden}` : count(n)]));
           // The actions stay on the moved row, now the fourth.
           await expect(phone.getByTestId('lineup-acts')).toHaveAttribute('id', 'lineup-edit-3');
           await phone.getByTestId('lineup-cancel').click();
+          await expect(pencil(3)).toBeFocused();
           await remote.expectFocus(settingsRow('remote'));
           await phone.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-edit-groups.png`, fullPage: true });
         });
@@ -667,8 +680,11 @@ for (const { locale, tag } of [
           await expect(rows).toHaveCount(LINEUP_NEWS.length);
           await save(1, 'rename', renamed);
           await expect.poll(async () => (await listed())[1]).toEqual(['2', renamed, edited]);
+          await expect(pencil(1)).toBeFocused();
+          await expect(saved).toHaveText(savedLine);
           await save(1, 'number', tag === 'ar' ? '٧٧' : '77');
           await expect.poll(async () => (await listed())[1]).toEqual(['77', renamed, edited]);
+          await expect(pencil(1)).toBeFocused();
           expect((await listed()).filter((_, i) => i !== 1)).toEqual(LINEUP_NEWS.filter((_, i) => i !== 1).map(([num, name]) => [num, name, '']));
           await expect(phone.getByTestId('lineup-edit-note')).toHaveCount(0);
           await remote.expectFocus(settingsRow('remote'));

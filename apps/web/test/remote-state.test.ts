@@ -74,8 +74,8 @@ const ended = (why: PhoneEndReason): RemoteState => run(connected, { type: 'ende
 
 describe('the views', () => {
   it('start with nothing shown, in the page’s language', () => {
-    expect(start).toEqual({ lang: 'en', view: { kind: 'starting' } });
-    expect(initialRemoteState('ar')).toEqual({ lang: 'ar', view: { kind: 'starting' } });
+    expect(start).toEqual({ lang: 'en', tvLang: null, view: { kind: 'starting' } });
+    expect(initialRemoteState('ar')).toEqual({ lang: 'ar', tvLang: null, view: { kind: 'starting' } });
   });
 
   it('say a link that doesn’t work, whatever showed', () => {
@@ -198,8 +198,23 @@ describe('the views', () => {
 
   it('switch the language and keep the view', () => {
     for (const state of [start, waiting, pairing, connected, ended('declined')]) {
-      expect(reduceRemote(state, { type: 'lang', lang: 'ar' })).toEqual({ lang: 'ar', view: state.view });
+      expect(reduceRemote(state, { type: 'lang', lang: 'ar' })).toEqual({ ...state, lang: 'ar' });
     }
+  });
+
+  it("keep the TV's language from its hello, two lower-case letters only, across the views and the page's switch (step 78h1)", () => {
+    const hello = (lang: string | undefined): RemoteState => run(connecting, { type: 'hello', sas: '123456', lang });
+    expect(hello('ar').tvLang).toBe('ar');
+    expect(hello('en').tvLang).toBe('en');
+    for (const bad of [undefined, '', 'a', 'ara', 'AR', 'a1', 'ar-SA']) expect(hello(bad).tvLang).toBeNull();
+    const arabic = run(hello('ar'), { type: 'taken', sas: '123456' });
+    expect(arabic.tvLang).toBe('ar');
+    expect(run(arabic, { type: 'link', connected: false, tv: false }, { type: 'lang', lang: 'ar' }, { type: 'ended', why: 'bye' }).tvLang).toBe('ar');
+    // A later hello's speaks for the TV now; one with none drops it.
+    expect(run(arabic, { type: 'hello', sas: '000111', lang: 'en' }).tvLang).toBe('en');
+    expect(run(arabic, { type: 'hello', sas: '000111' }).tvLang).toBeNull();
+    // Outside a join, no hello moves anything.
+    expect(reduceRemote(start, { type: 'hello', sas: '123456', lang: 'ar' })).toBe(start);
   });
 
   it('offer an action on the ends a person can act on', () => {
@@ -316,7 +331,7 @@ const shelf = (of: LineupScope, rest: Partial<LineupShelf> = {}): LineupShelf =>
 
 describe('the lineup tab (step 78e2)', () => {
   it('is a third tab that starts unread at home; switching tabs keeps it, and a new take starts it again', () => {
-    expect(EMPTY_LINEUP).toEqual({ view: { t: 'home' }, shelves: [], note: null, edit: NO_EDIT });
+    expect(EMPTY_LINEUP).toEqual({ view: { t: 'home' }, shelves: [], note: null, edit: NO_EDIT, saved: false });
     expect(HOME).toEqual({ t: 'home' });
     const onLineup = run(connected, { type: 'tab', tab: 'lineup' });
     expect(onLineup.view).toMatchObject({ tab: 'lineup', lineup: EMPTY_LINEUP });
@@ -358,7 +373,7 @@ describe('the lineup tab (step 78e2)', () => {
 
   it('opens a view reading each of its scopes, puts each answer on its own shelf, and drops a scope not on show', () => {
     const home = run(connected, { type: 'lineupOpen', view: HOME });
-    expect(lineupOf(home)).toEqual({ view: HOME, shelves: [shelf({ t: 'lists' }), shelf({ t: 'sources' })], note: null, edit: NO_EDIT });
+    expect(lineupOf(home)).toEqual({ view: HOME, shelves: [shelf({ t: 'lists' }), shelf({ t: 'sources' })], note: null, edit: NO_EDIT, saved: false });
     const listed = run(home, { type: 'lineupAnswer', of: { t: 'sources' }, from: 0, total: 1, rows: [sourceRow(SRC, 'My TV')] });
     expect(lineupOf(listed).shelves).toEqual([shelf({ t: 'lists' }), shelf({ t: 'sources' }, { rows: [sourceRow(SRC, 'My TV')], total: 1, loading: false, answered: true })]);
     const both = run(listed, { type: 'lineupAnswer', of: { t: 'lists' }, from: 0, total: 0, rows: [] });
@@ -367,7 +382,7 @@ describe('the lineup tab (step 78e2)', () => {
     // A new view replaces the shelves and the note; the old view's answers are dropped.
     const noted = run(both, { type: 'played', panel: 'lineup', note: 'missing' });
     const groups = run(noted, { type: 'lineupOpen', view: GROUPS });
-    expect(lineupOf(groups)).toEqual({ view: GROUPS, shelves: [shelf({ t: 'groups', src: SRC })], note: null, edit: NO_EDIT });
+    expect(lineupOf(groups)).toEqual({ view: GROUPS, shelves: [shelf({ t: 'groups', src: SRC })], note: null, edit: NO_EDIT, saved: false });
     expect(reduceRemote(groups, { type: 'lineupAnswer', of: { t: 'sources' }, from: 0, total: 1, rows: [sourceRow(SRC, 'My TV')] })).toBe(groups);
     // The same view opened again reads it again.
     expect(lineupOf(run(both, { type: 'lineupOpen', view: HOME }))).toEqual(lineupOf(home));
@@ -416,7 +431,7 @@ describe('the lineup tab (step 78e2)', () => {
     const home = run(connected, { type: 'lineupOpen', view: HOME });
     expect(lineupStuck(lineupOf(home))).toBe(false);
     const failed = run(home, { type: 'lineupNote', of: { t: 'lists' }, note: 'failed' });
-    expect(lineupOf(failed)).toEqual({ view: HOME, shelves: [shelf({ t: 'lists' }, { loading: false }), shelf({ t: 'sources' })], note: 'failed', edit: NO_EDIT });
+    expect(lineupOf(failed)).toEqual({ view: HOME, shelves: [shelf({ t: 'lists' }, { loading: false }), shelf({ t: 'sources' })], note: 'failed', edit: NO_EDIT, saved: false });
     expect(lineupStuck(lineupOf(failed))).toBe(true);
     // The other shelf's answer keeps the note: the lists are still unread.
     const sources = run(failed, { type: 'lineupAnswer', of: { t: 'sources' }, from: 0, total: 1, rows: [sourceRow(SRC, 'My TV')] });
@@ -603,17 +618,58 @@ describe("the lineup's edit controls (step 78f2a)", () => {
     const target = { t: 'item', key: `x:${SRC}:live:7` } as const;
     const open = run(newsShown, { type: 'editRow', row: target });
     const form = run(open, { type: 'editForm', form: { t: 'number', text: '7' } });
-    expect(lineupOf(form).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'number', text: '7', bad: false } });
+    expect(lineupOf(form).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'number', text: '7', bad: false }, act: 'number' });
     const typed = run(form, { type: 'editInput', text: '7x' });
     expect(lineupOf(typed).edit.form).toEqual({ t: 'number', text: '7x', bad: false });
     const bad = run(typed, { type: 'editBad' });
     expect(lineupOf(bad).edit.form).toEqual({ t: 'number', text: '7x', bad: true });
     expect(lineupOf(run(bad, { type: 'editInput', text: '7' })).edit.form).toEqual({ t: 'number', text: '7', bad: false });
-    expect(lineupOf(run(bad, { type: 'editForm', form: null })).edit).toEqual({ ...NO_EDIT, row: target });
+    expect(lineupOf(run(bad, { type: 'editForm', form: null })).edit).toEqual({ ...NO_EDIT, row: target, act: 'number' });
     // No form without a row's actions, no typing or error without a form.
     expect(reduceRemote(newsShown, { type: 'editForm', form: { t: 'rename', text: 'C 0' } })).toBe(newsShown);
     expect(reduceRemote(open, { type: 'editInput', text: 'x' })).toBe(open);
     expect(reduceRemote(open, { type: 'editBad' })).toBe(open);
+  });
+
+  it("records the action a form opened from, and keeps it when Cancel goes back to the actions, for the focus (step 78h1)", () => {
+    const target = { t: 'item', key: `x:${SRC}:live:7` } as const;
+    const open = run(newsShown, { type: 'editRow', row: target });
+    const acts = { rename: 'rename', number: 'number', pick: 'pick', name: 'rename', delete: 'delete' } as const;
+    for (const [form, act] of Object.entries(acts) as [keyof typeof acts, (typeof acts)[keyof typeof acts]][]) {
+      const formed = run(open, { type: 'editForm', form: { t: form, text: '' } });
+      expect(lineupOf(formed).edit.act).toBe(act);
+      expect(lineupOf(run(formed, { type: 'editForm', form: null })).edit).toEqual({ ...NO_EDIT, row: target, act });
+    }
+    // The picker's "New list" keeps the picker's action: its Cancel goes back to "Add to a list".
+    const naming = run(open, { type: 'editForm', form: { t: 'pick', text: '' } }, { type: 'editForm', form: { t: 'new', text: '' } });
+    expect(lineupOf(naming).edit.act).toBe('pick');
+    expect(lineupOf(run(naming, { type: 'editForm', form: null })).edit).toEqual({ ...NO_EDIT, row: target, act: 'pick' });
+    // A new list's form opened first keeps none.
+    expect(lineupOf(run(open, { type: 'editForm', form: { t: 'new', text: '' } })).edit.act).toBeNull();
+    // A row's actions opened again start with none.
+    expect(lineupOf(run(open, { type: 'editForm', form: { t: 'number', text: '' } }, { type: 'editRow', row: target })).edit).toEqual({ ...NO_EDIT, row: target });
+  });
+
+  it('says an edit went through until the next is sent or another view opens (step 78h1)', () => {
+    expect(lineupOf(groupsShown).saved).toBe(false);
+    const sent = run(groupsShown, { type: 'editRow', row: NEWS_TARGET }, { type: 'editSent', act: 'hide' });
+    expect(lineupOf(sent).saved).toBe(false);
+    const done = run(sent, { type: 'edited', note: null, reread: [{ of: GROUPS_SCOPE, upto: 3 }] });
+    expect(lineupOf(done).saved).toBe(true);
+    // The re-read and the actions opened again keep it; the next edit sent clears it, and its own answer says it again.
+    const read = run(done, { type: 'lineupAnswer', of: GROUPS_SCOPE, from: 0, total: 3, rows: [group('News', { hidden: true }), group('Kids'), group('Late')] });
+    expect(lineupOf(read).saved).toBe(true);
+    const again = run(read, { type: 'editRow', row: NEWS_TARGET });
+    expect(lineupOf(again).saved).toBe(true);
+    const next = run(again, { type: 'editSent', act: 'show' });
+    expect(lineupOf(next).saved).toBe(false);
+    expect(lineupOf(run(next, { type: 'edited', note: null, reread: [] })).saved).toBe(true);
+    // A move says it too; a refusal doesn't, nor an answer with nothing on its way.
+    expect(lineupOf(run(read, { type: 'editRow', row: NEWS_TARGET }, { type: 'editSent', act: 'down' }, { type: 'edited', note: null, reread: [] })).saved).toBe(true);
+    for (const note of ['refused', 'missing', 'locked', 'failed'] as const) expect(lineupOf(run(next, { type: 'edited', note, reread: [] })).saved).toBe(false);
+    expect(lineupOf(run(groupsShown, { type: 'edited', note: null, reread: [{ of: GROUPS_SCOPE, upto: 3 }] })).saved).toBe(false);
+    // Another view starts without it.
+    expect(lineupOf(run(done, { type: 'lineupOpen', view: HOME })).saved).toBe(false);
   });
 
   it('sends one edit at a time: busy from the send until the answer, nothing else moves the actions meanwhile', () => {
@@ -917,18 +973,18 @@ describe("the favourites lists' edit controls (step 78f2b)", () => {
   it("keeps the picker's lists while it is open, read afresh each time it opens; a note when they don't come", () => {
     const target = { t: 'item', key: `x:${SRC}:live:7` } as const;
     const picking = run(newsShown, { type: 'editRow', row: target }, { type: 'editForm', form: { t: 'pick', text: '' } });
-    expect(lineupOf(picking).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'pick', text: '', bad: false } });
+    expect(lineupOf(picking).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'pick', text: '', bad: false }, act: 'pick' });
     // Only the lists of the rows are kept.
     const read = run(picking, { type: 'editLists', rows: [...LISTS, sourceRow(SRC, 'My TV')], note: null });
-    expect(lineupOf(read).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'pick', text: '', bad: false }, lists: LISTS });
+    expect(lineupOf(read).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'pick', text: '', bad: false }, act: 'pick', lists: LISTS });
     expect(lineupOf(read).shelves).toBe(lineupOf(newsShown).shelves);
     expect(lineupOf(run(picking, { type: 'editLists', rows: [], note: null })).edit.lists).toEqual([]);
     for (const note of ['refused', 'failed', 'missing'] as const) {
-      expect(lineupOf(run(picking, { type: 'editLists', rows: null, note })).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'pick', text: '', bad: false }, note });
+      expect(lineupOf(run(picking, { type: 'editLists', rows: null, note })).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'pick', text: '', bad: false }, act: 'pick', note });
     }
     // The picker's New list keeps the lists, for its id; Cancel goes back to the actions; opened again, it reads them again.
     const naming = run(read, { type: 'editForm', form: { t: 'new', text: '' } });
-    expect(lineupOf(naming).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'new', text: '', bad: false }, lists: LISTS });
+    expect(lineupOf(naming).edit).toEqual({ ...NO_EDIT, row: target, form: { t: 'new', text: '', bad: false }, act: 'pick', lists: LISTS });
     expect(lineupOf(run(read, { type: 'editForm', form: null })).edit.form).toBeNull();
     expect(lineupOf(run(read, { type: 'editForm', form: null }, { type: 'editForm', form: { t: 'pick', text: '' } })).edit.lists).toBeNull();
     // An answer with no picker open is dropped: closed, another form, another row.
@@ -962,8 +1018,8 @@ describe("the favourites lists' edit controls (step 78f2b)", () => {
   it("asks before Delete: its question in place of the actions, Cancel back to them; a list's move keeps its actions on it", () => {
     const open = run(homeShown, { type: 'editRow', row: L2 });
     const asked = run(open, { type: 'editForm', form: { t: 'delete', text: '' } });
-    expect(lineupOf(asked).edit).toEqual({ ...NO_EDIT, row: L2, form: { t: 'delete', text: '', bad: false } });
-    expect(lineupOf(run(asked, { type: 'editForm', form: null })).edit).toEqual({ ...NO_EDIT, row: L2 });
+    expect(lineupOf(asked).edit).toEqual({ ...NO_EDIT, row: L2, form: { t: 'delete', text: '', bad: false }, act: 'delete' });
+    expect(lineupOf(run(asked, { type: 'editForm', form: null })).edit).toEqual({ ...NO_EDIT, row: L2, act: 'delete' });
     const deleted = run(asked, { type: 'editSent', act: 'delete' }, { type: 'edited', note: null, reread: [{ of: { t: 'lists' }, upto: 3 }] });
     expect(lineupOf(deleted).edit).toBe(NO_EDIT);
     expect(lineupOf(deleted).shelves[0]).toMatchObject({ redo: { upto: 3, at: 0 }, loading: true });

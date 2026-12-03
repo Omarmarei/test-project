@@ -54,6 +54,13 @@ import { misfits } from './text-fit';
  * phone types it. Its errors, a broken link's way to the field, and the field's text at a Pixel
  * 7's width and a 320 px phone's.
  *
+ * The finish (step 78h1): every button and field on show at least 48 px tall and wide, wherever the
+ * text-fit runs; the focus back on a row's Edit once its actions close (Cancel, an edit made, a row
+ * gone), on the action a form or question opened from after its Cancel, on "New list" after its form,
+ * on the first row "Show more" brought, on the view's heading after "Try again"; "Saved on your TV."
+ * read after each edit made; the box's label marked with the TV's language (the TV here speaks the
+ * other one).
+ *
  * The relay allows 10 room opens a minute from an address: these tests open 4 from 127.0.0.1, and
  * the typed code's two go out with a TEST-NET `cf-connecting-ip` of their own (a run's own pair).
  */
@@ -270,7 +277,21 @@ async function shot(page: Page, name: string): Promise<void> {
 /** The phone widths the typed code's field is checked at: a Pixel 7's, and a small phone's. */
 const WIDTHS = [412, 320] as const;
 
-/** No text out of its box on the page as it shows, at each of `WIDTHS` (then back to the Pixel 7's), with a shot of each. */
+/** The buttons and fields on show smaller than a phone's 48 px tap target either way (step 78h1), each as `testid-or-class w×h`. */
+function smallTaps(page: Page): Promise<string[]> {
+  return remote(page)
+    .locator('button, input')
+    .evaluateAll((elements) =>
+      elements.flatMap((element) => {
+        const box = element.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) return [];
+        if (box.width >= 47.5 && box.height >= 47.5) return [];
+        return [`${element.getAttribute('data-testid') ?? element.className} ${Math.round(box.width)}x${Math.round(box.height)}`];
+      }),
+    );
+}
+
+/** No text out of its box on the page as it shows, and no tap target under 48 px (step 78h1), at each of `WIDTHS` (then back to the Pixel 7's), with a shot of each. */
 async function fits(page: Page, name: string): Promise<void> {
   const size = page.viewportSize()!;
   const found: Record<string, unknown> = {};
@@ -279,6 +300,8 @@ async function fits(page: Page, name: string): Promise<void> {
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     const list = await misfits(page);
     if (list.length > 0) found[`${name}-${width}`] = list;
+    const small = await smallTaps(page);
+    if (small.length > 0) found[`${name}-${width}-taps`] = small;
     await shot(page, `${name}-${width}`);
   }
   await page.setViewportSize(size);
@@ -297,7 +320,9 @@ async function typeCode(page: Page, text: string): Promise<void> {
 /** The box (step 78c) on a taken phone, in `lang`: no field, the TV's search, a password, a refusal, the field gone. */
 async function boxFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
   const words = lang === 'en' ? EN : AR;
-  const tv = await Tv.open(lang, BOX_ADDRESS);
+  // The TV speaks the other language (step 78h1): its field's label is in its words, marked with its language.
+  const tvLang = lang === 'en' ? 'ar' : 'en';
+  const tv = await Tv.open(tvLang, BOX_ADDRESS);
   const net = watch(page);
   await page.goto(tv.qrPath);
   const hello = await tv.hello(1);
@@ -309,16 +334,19 @@ async function boxFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect(typeInput(page)).toHaveAttribute('aria-describedby', 'type-hint');
   const padY = (await page.getByTestId('pad').boundingBox())!.y;
   await expect(typeLabel(page)).toHaveText(words['remote.type'] as string);
+  // The page's own word: the page's language.
+  await expect(typeLabel(page)).not.toHaveAttribute('lang');
   await expect(page.getByTestId('type-done')).toHaveText(words['remote.typeDone'] as string);
   await fits(page, `remote-type-none-${lang}`);
 
   // The TV's search field: its label, its text; what is typed goes to the TV, Enter as done.
-  const label = lang === 'en' ? 'Search' : 'بحث';
+  const label = tvLang === 'en' ? 'Search' : 'بحث';
   const typed = lang === 'en' ? 'news' : 'أخبار';
   expect(tv.service.field({ f: 1, input: 'text', label, value: typed.slice(0, 2), max: 100 })).toBe(true);
   await expect(typeInput(page)).toBeEnabled();
   await expect(typeInput(page)).toHaveValue(typed.slice(0, 2));
   await expect(typeLabel(page)).toHaveText(label);
+  await expect(typeLabel(page)).toHaveAttribute('lang', tvLang);
   await expect(page.getByTestId('type-hint')).toHaveText('');
   await expect(typeInput(page)).not.toHaveAttribute('aria-describedby');
   // The pad stays where it was when the field came.
@@ -355,7 +383,7 @@ async function boxFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await fits(page, `remote-type-${lang}`);
 
   // A password: the box starts empty, says typing replaces it; Done with nothing typed keeps it.
-  expect(tv.service.field({ f: 2, input: 'password', label: lang === 'en' ? 'Password' : 'كلمة المرور', value: '', max: 64 })).toBe(true);
+  expect(tv.service.field({ f: 2, input: 'password', label: tvLang === 'en' ? 'Password' : 'كلمة المرور', value: '', max: 64 })).toBe(true);
   await expect(typeInput(page)).toHaveAttribute('type', 'password');
   await expect(typeInput(page)).toHaveAttribute('dir', 'ltr');
   await expect(typeInput(page)).toHaveValue('');
@@ -522,6 +550,8 @@ async function searchFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await page.getByTestId('search-more').click();
   await expect(hits(page)).toHaveCount(120);
   await expect(page.getByTestId('search-more')).toHaveCount(0);
+  // Its button went: the first hit it brought has the focus (step 78h1).
+  await expect(hits(page).nth(100)).toBeFocused();
   expect(tv.searches.slice(-2).map((asked) => [asked.query, asked.from])).toEqual([
     [query, 50],
     [query, 100],
@@ -792,6 +822,8 @@ async function lineupBrowse(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await page.getByTestId('lineup-more').click();
   await expect(page.getByTestId('lineup-more')).toHaveCount(0);
   await expect(lineupRows(page)).toHaveCount(150);
+  // Its button went with nothing new: the last row has the focus (step 78h1).
+  await expect(lineupRows(page).nth(149)).toBeFocused();
   const news = { t: 'group', src: 'src1', name: lang === 'en' ? 'News' : 'أخبار' };
   expect(readsOf(tv, since)).toEqual([
     [news, 0],
@@ -858,6 +890,7 @@ async function lineupMoves(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await page.getByTestId('lineup-retry').click();
   await expect(lineupNote(page)).toHaveCount(0);
   await expect(page.getByTestId('lineup-retry')).toHaveCount(0);
+  await expect(lineupTitle(page)).toBeFocused();
   await expect(page.getByTestId('lineup-line')).toHaveText(words['remote.lineupNoGroups'] as string);
 
   // The TV away: the tab waits.
@@ -1109,6 +1142,10 @@ async function editGroups(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'group', change: { op: 'show', group: { src: 'src1', name: 'Kids | أطفال' } } });
   await expect(actions(page)).toHaveCount(0);
   await expect(lineupRows(page).nth(1).locator('.phone__hit-meta')).toHaveText(translate(lang, 'remote.lineupCount', { n: 12 }));
+  // The focus back on the row's Edit once the view is read again; the screen reader hears it went (step 78h1).
+  await expect(editButtons(page).nth(1)).toBeFocused();
+  await expect(page.getByTestId('lineup-saved')).toHaveText(words['remote.editSaved'] as string);
+  await expect(page.getByTestId('lineup-saved')).toHaveAttribute('role', 'status');
   expect(readsOf(tv, since)).toEqual([[{ t: 'groups', src: 'src1' }, 0]]);
 
   // The first row has no "Move up"; moved down, its actions stay on it where it lands, the focus on "Move down".
@@ -1142,9 +1179,11 @@ async function editGroups(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect(editNote(page)).toHaveAttribute('data-note', 'refused');
   expect(tv.edits.length).toBe(edits + 1);
   await expect(actions(page).getByTestId('lineup-act')).toHaveCount(2);
+  await expect(page.getByTestId('lineup-saved')).toHaveText('');
   await fits(page, `remote-edit-refused-${lang}`);
   await page.getByTestId('lineup-cancel').click();
   await expect(actions(page)).toHaveCount(0);
+  await expect(editButtons(page).nth(3)).toBeFocused();
   await editButtons(page).nth(2).click();
   await editButtons(page).nth(2).click();
   await expect(actions(page)).toHaveCount(0);
@@ -1189,6 +1228,8 @@ async function editChannels(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect(actions(page)).toHaveCount(0);
   await expect(lineupRows(page).nth(0).locator('.phone__hit-name')).toHaveText(name);
   await expect(lineupRows(page).nth(0).locator('.phone__hit-meta')).toHaveText(say('remote.mark.edited'));
+  await expect(editButtons(page).nth(0)).toBeFocused();
+  await expect(page.getByTestId('lineup-saved')).toHaveText(words['remote.editSaved'] as string);
   expect(readsOf(tv, since)).toEqual([[newsScope, 0]]);
 
   // Channel number: it starts with the number on show; a wrong one says so and sends nothing; then a number (Arabic digits in Arabic).
@@ -1209,11 +1250,16 @@ async function editChannels(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await page.getByTestId('lineup-save').click();
   await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'channel', change: { op: 'number', key: 'x:src1:live:0', number: 7 } });
   await expect(lineupRows(page).nth(0).getByTestId('lineup-num')).toHaveText('7');
-  // The number on show: nothing goes, and the actions close.
+  // The form's Cancel: back to "Channel number", not the first action (step 78h1).
   await editButtons(page).nth(0).click();
+  await actButton(page, 'number').click();
+  await page.getByTestId('lineup-form-cancel').click();
+  await expect(actButton(page, 'number')).toBeFocused();
+  // The number on show: nothing goes, the actions close, the focus on the row's Edit.
   await actButton(page, 'number').click();
   await page.getByTestId('lineup-save').click();
   await expect(actions(page)).toHaveCount(0);
+  await expect(editButtons(page).nth(0)).toBeFocused();
   expect(tv.edits.length).toBe(edits + 1);
 
   // Undo my changes, now the channel is edited: its own name and number again.
@@ -1370,6 +1416,7 @@ async function editHomeLists(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await editsFit(page, 2, lang, `remote-edit-list-delete-${lang}`);
   await page.getByTestId('lineup-form-cancel').click();
   await expect(acts).toHaveCount(3);
+  await expect(actButton(page, 'delete')).toBeFocused();
   expect(tv.edits.length).toBe(edits);
   await actButton(page, 'delete').click();
   since = tv.lineups.length;
@@ -1377,6 +1424,8 @@ async function editHomeLists(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'favourite', change: { op: 'removeList', list: 'l3' } });
   await expect(lists).toHaveCount(2);
   await expect(actions(page)).toHaveCount(0);
+  // The last list went: the focus on the Edit of the list now last.
+  await expect(editButtons(page).nth(1)).toBeFocused();
   await expect.poll(() => readsOf(tv, since)).toEqual(home);
   // The default list's question names it.
   await editButtons(page).nth(0).click();
@@ -1384,6 +1433,7 @@ async function editHomeLists(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect(question.locator('.phone__hint')).toHaveText(translate(lang, 'remote.listDeleteBody', { name: favourites }));
   await page.getByTestId('lineup-form-cancel').click();
   await page.getByTestId('lineup-cancel').click();
+  await expect(editButtons(page).nth(0)).toBeFocused();
 
   // New list: its form opens under it, the focus in the field; Cancel closes it.
   await newList(page).click();
@@ -1398,6 +1448,7 @@ async function editHomeLists(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await page.getByTestId('lineup-form-cancel').click();
   await expect(actions(page)).toHaveCount(0);
   await expect(newList(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(newList(page)).toBeFocused();
   // Again: New list closes it too.
   await newList(page).click();
   await newList(page).click();
@@ -1422,6 +1473,8 @@ async function editHomeLists(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect(names).toHaveText([favourites, sport, late]);
   await expect(lists.nth(2).locator('.phone__hit-meta')).toHaveText(say('remote.lineupCount', 0));
   await expect(actions(page)).toHaveCount(0);
+  await expect(newList(page)).toBeFocused();
+  await expect(page.getByTestId('lineup-saved')).toHaveText(words['remote.editSaved'] as string);
   await expect.poll(() => readsOf(tv, since)).toEqual(home);
   // An empty name: the default list's.
   await newList(page).click();
@@ -1486,6 +1539,7 @@ async function editListChannels(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect(names).toHaveText([nameOf(5), nameOf(8)]);
   await expect(nums).toHaveText(['2', '3']);
   await expect(actions(page)).toHaveCount(0);
+  await expect(editButtons(page).nth(0)).toBeFocused();
   // The list's total counts its keys (3), the key no source has among them: the re-read asks past the two rows, and that page is empty.
   await expect.poll(() => readsOf(tv, since)).toEqual([
     [weekend, 0],
@@ -1552,6 +1606,7 @@ async function editPicker(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'favourite', change: { op: 'add', list: 'l3', key: 'x:src1:live:0' } });
   await expect(actions(page)).toHaveCount(0);
   await expect(lineupRows(page).nth(0).locator('.phone__hit-meta')).toHaveText(say('remote.mark.fav'));
+  await expect(editButtons(page).nth(0)).toBeFocused();
   expect(readsOf(tv, reads)).toEqual([[newsScope, 0]]);
 
   // Cancel goes back to the actions, the focus on "Add to a list".
@@ -1563,6 +1618,12 @@ async function editPicker(page: Page, lang: 'en' | 'ar'): Promise<void> {
   // A new list with the channel in it: the name form, "Create list".
   await actButton(page, 'pick').click();
   await expect(picks(page).nth(2).locator('.phone__hit-meta')).toHaveText(say('remote.lineupCount', 1));
+  // The picker's New list: its Cancel goes back to the actions, the focus on "Add to a list" (step 78h1).
+  await page.getByTestId('lineup-pick-new').click();
+  await page.getByTestId('lineup-form-cancel').click();
+  await expect(actButton(page, 'pick')).toBeFocused();
+  await actButton(page, 'pick').click();
+  await expect(picks(page)).toHaveCount(3);
   await page.getByTestId('lineup-pick-new').click();
   const input = page.getByTestId('lineup-input');
   await expect(input).toBeFocused();
@@ -1577,6 +1638,7 @@ async function editPicker(page: Page, lang: 'en' | 'ar'): Promise<void> {
   expect(made.kind === 'favourite' && made.change.op === 'newList' ? made.change.id : null).toMatch(LIST_ID);
   await expect(actions(page)).toHaveCount(0);
   await expect(lineupRows(page).nth(2).locator('.phone__hit-meta')).toHaveText(say('remote.mark.fav'));
+  await expect(editButtons(page).nth(2)).toBeFocused();
   expect(readsOf(tv, reads)).toEqual([[newsScope, 0]]);
   expect(lineup.favs.map((l) => l.name)).toEqual([null, lang === 'en' ? 'Weekend' : 'نهاية الأسبوع', lang === 'en' ? 'Empty' : 'فارغة', kids]);
 

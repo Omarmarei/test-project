@@ -143,8 +143,11 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
     if (name === 'link') {
       const link = value as { connected: boolean; tv: boolean };
       deps.dispatch({ type: 'link', connected: link.connected, tv: link.tv });
-    } else if (name === 'hello') deps.dispatch({ type: 'hello', sas: (value as { sas: string }).sas });
-    else if (name === 'taken') deps.dispatch({ type: 'taken', sas: (value as { sas: string }).sas });
+    } else if (name === 'hello') {
+      // The TV's language too (step 78h1): the page marks the TV's own words with it.
+      const hello = value as { sas: string; lang: string };
+      deps.dispatch({ type: 'hello', sas: hello.sas, lang: hello.lang });
+    } else if (name === 'taken') deps.dispatch({ type: 'taken', sas: (value as { sas: string }).sas });
     else if (name === 'ended') {
       const why = (value as { why: PhoneEndReason }).why;
       if (DROPS_SEAT.includes(why)) deps.seats.drop(target.room);

@@ -3025,6 +3025,49 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - RTL, focus and touch sizes, the screen reader, en and ar.
     - e2e with the phone and the TV (the two projects in the web Playwright config).
     - **Done when:** standard done.
+    - **Refined in leg 266 (2026-12-03)** (read: `apps/web/src/remote/RemotePage.tsx`, `state.ts`, `remote.ts`, `phone-relay.ts`, `pad.ts`; `apps/web/src/phone/phone.css` and `catalog.ts`; protocol's `relay.ts` (`RELAY_SOCKET_FRAMES`); the notes earlier steps left for 78h in 78a2b, 78b1, 78f2a and 78f2b):
+      - **Split in two:** **78h1** the finish (touch sizes, focus, the screen reader, the TV's language on its own words) and **78h2** a held arrow or channel key repeating, as on the remote (78b1's "no repeat on a held button yet (78h)"). 78h2 may ride 78h1's PR.
+      - **RTL: nothing to change, checked.** The CSS uses logical properties only. The pad stays left to right in both languages (78b1's design: the arrows are physical). The chevrons are mirrored, a channel's number keeps to the row's start, and the Save/Cancel pair follows `dir`. 78h1's e2e runs every new check in en and ar.
+      - **Touch sizes: every tap target on `/r` at least 48 px tall, and at least 48 px wide unless it spans the row.** Below that today:
+        - the inputs at 44 px (the search, the box, the edit forms, the code; `.phone__input`) and the box's Done (44 px): both to 48 px, and Done at least 48 px wide (the Arabic «تم» measured 47);
+        - the lineup's Back, 44 px tall and only as wide as its word: to 48 by at least 48 px;
+        - the header's language switch, about 32 px tall: to 48 by at least 48 px.
+        - Built as: every `.phone__link` (the language switch, the lineup's Back, `/p`'s "Add a guide") at least 48 × 48 px, so `.phone__back` drops its own height; `.phone__check` (`/p`'s checkboxes' rows) to 48 px too.
+        - The same file serves `/p` (step 31), so its 44 px controls follow: the inputs, the remove button (44 × 44), the choices and the file button, all to 48 px. `/p`'s e2e (the web config's `phone` project, and the tv project's `pairing-api.spec.ts`) runs again.
+        - Already 48 px or more: the tabs (48), the rows (52), the pencil (48 × 48), the actions (48), the buttons (48) and the pad's keys (52; the colours 48). At 320 px each colour key is about 54 px wide ((254 − 3 × 12) / 4).
+        - **An e2e layout check** measures every visible button and input on each of the page's views (code entry, the pad and the box, the search with hits, the lineup with a row's actions open and with a form open) at 412 and 320 px, in en and ar.
+      - **Focus: after every control, the focus lands on something sensible, never on the page's body.** Today it is lost to `<body>` in these cases:
+        - a row's actions closing: Cancel, or any edit that went through (except a move, which keeps its actions). **The focus goes back to that row's pencil.** If the row went (a list deleted, a channel removed from a list), it goes to the pencil now at that place, else the shelf's last pencil, else the view's heading. It waits for the view's re-read, since the pencils are disabled until then;
+        - **the picker's and Delete's Cancel** (78f2b's note), and the name and number forms' Cancel: **back to the action that opened them** ("Add to a list", Delete, Rename, "Channel number"). Today it goes to the first action, because opening a form records no action (`edit.act` stays null). The reducer's `editForm` now records the form's action;
+        - **home's "New list":** its form's Cancel, and a list made from it, put the focus back on "New list" (else the lists' last pencil);
+        - **"Show more"** (lineup and search) going away at a shelf's end: to the first row it brought;
+        - **the lineup's "Try again":** to the view's heading as the view is read again.
+      - **The screen reader:**
+        - **An edit that went through says so:** "Saved on your TV." (ar «تم الحفظ على تلفازك.»), in a polite live region that is always present in the lineup tab and visually hidden. It clears when the next edit is sent, so each save is read once. Hidden by `clip-path: inset(50%)` on a 1 px box (`.phone__sr`), not `overflow: hidden`, which the text-fit check reads as words cut short. A refused edit keeps its `role="alert"` note under the actions.
+        - **The TV's words carry the TV's language:** the box's label is the TV field's own (in the TV's UI language). It gets `lang` from the TV's hello (`lang`, two letters, which the page dropped until now), so a phone in English reads an Arabic TV's label with an Arabic voice, and the other way round.
+        - Names checked and kept: the pencil's "Edit {name}" with `aria-expanded` and `aria-controls`; the pad's group and key names; the tabs' `tablist`/`tab`/`tabpanel`; the status line (`role="status"`, polite); the notes (`role="alert"`); the forms' labels, hints and errors.
+      - **The TV's `lang` in the hellos (78b1 left it to 78h): the page keeps the phone's own language** (the browser's, or the switch), and doesn't follow the TV's. The phone's owner reads their phone, and the switch is one tap away. The TV's language only marks the TV's own words (above).
+      - **Not built: handing T to a typed-code phone after "Allow"** (78a2b's idea for 78h, so its reloads wouldn't be asked again). Omar's decision 12 keeps "the typed code always asks". A phone that holds T would rejoin for the room's 12 h without the TV's question.
+      - **78h2, a held key repeats:**
+        - Only the arrows and CH− / CH+ repeat, as on the remotes. OK, Back, Play/Pause, the colours and the digits never do.
+        - **A tap is unchanged:** one key on the click, so a scroll that starts on the pad sends nothing, because the browser cancels the pointer.
+        - **A hold** (the pointer still down after 400 ms) sends the key, then again every 150 ms while held. **Each repeat waits for the previous key's answer**, so a slow TV gets no backlog and the focus never runs on after the release. The click that ends a hold that repeated sends nothing.
+        - It stops on the pointer's up, cancel or leave, when the link goes down (the keys are disabled), and when the page is hidden or unmounted. A long press doesn't open the phone's menu (`contextmenu` prevented, `-webkit-touch-callout: none`).
+        - The rate stays well inside the relay's limits: at most about 7 keys a second against `RELAY_SOCKET_FRAMES`' 20 a second, and one key waiting against `PHONE_PENDING_MAX`' 16.
+        - `remote.key` returns a promise that settles on the answer, or on any failure.
+      - **Words:** `remote.editSaved` (en and ar). No other new text.
+      - **Tests (78h1):**
+        - remote-state: `editForm` records the form's action, and Cancel keeps it; the save flag, set by a made edit and cleared by the next one sent, a note, a new view or a row's edits opened; `tvLang` from the hello on pairing and connected, two letters only;
+        - phone-catalog: the new word;
+        - **e2e remote project, en and ar:**
+          - focus after the actions' Cancel, after a saved rename, after a deleted list (the next row's pencil; the heading when the last went), after the picker's Cancel ("Add to a list"), after Delete's Cancel (Delete), after the number form's Cancel ("Channel number"), after home's New list Cancel and its creation;
+          - "Saved on your TV." read in the live region after each saved edit;
+          - the box's label `lang` = the TV's (the fake TV's hello in the other language);
+          - the touch-size check on every view at 412 and 320 px;
+        - e2e tv project: one flow, en and ar (an edit saved with the real TV, focus on the pencil, "Saved on your TV.").
+      - **Tests (78h2):**
+        - a unit test of the repeat (fake timers): the 400 ms hold, the 150 ms steps, the answer's pacing, each stop, the keys that never repeat, and the click after a hold;
+        - e2e remote project: a 1.2 s hold on DOWN gives several DOWN keys at the TV and none after the release; a tap gives exactly one; a held OK gives one.
   - [ ] 78i. **No plaintext.** The relay's logs and frames hold no channel name, URL or login.
     - **Done when:** standard done, with mutation of the sealing.
   - [ ] 78j. **[needs TV]** Key to focus move in under 300 ms on both TVs, and typing into a TV field.
