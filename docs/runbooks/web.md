@@ -582,6 +582,13 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
   from this list". A group's channel's first action is "Add to a list": the TV's lists, "New list"
   and Cancel. Screenshots: `remote-edit-(list|list-name|list-delete|list-new|list-refused|list-channel|picker|picker-refused|picker-new)-<en|ar>-<412|320>.png`
   and `phone-remote-<en|ar>-edit-(picked|lists|lists-tv).png`.
+- **The finish (step 78h1; ADR-017 "The page's finish"):** every tap target on `/r` and `/p` is 48 px
+  or more (the e2e fails on one under, as `<testid> <w>x<h>`); after a row's actions close the focus
+  is back on its pencil, after a form's Cancel on the action that opened it; a screen reader hears
+  "Saved on your TV." after each edit the TV took; the box's label carries the TV's language.
+- **A held key (step 78h2; ADR-017 "A phone's keys"):** hold an arrow or CH − / CH +: after 400 ms it
+  repeats every 150 ms, each key once the TV answered the last; it stops as the finger lifts or
+  slides off. A tap is one key; OK, Back and the rest never repeat.
 - **The heartbeat (step 78b2):** the page's socket sends the relay's text `ping` as it opens and 30 s
   after each pong; a pong missing 10 s later drops the socket and the page reconnects, keeping the
   session. `e2e/remote-page-api.spec.ts` allows those pings, and only those, as the page's text frames.
@@ -664,6 +671,13 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
       Rename it; tap the other's pencil and Delete: "Delete this list?" asks, the focus on Cancel;
       Delete. Open the list left: its channel is there, numbered 1; tap it: it plays on the TV.
       Back on the pad to the live screen: the rail shows the renamed list and not the deleted one.
+  15. The finish (step 78h1), with a phone connected and a screen reader on (TalkBack, or VoiceOver):
+      on "Channels", a group's pencil, then Cancel: the pencil has the focus again. Rename a channel
+      and Save: "Saved on your TV." is read. Open "Channel number" and Cancel: "Channel number" has
+      the focus. With the TV in Arabic and the page in English, the box's label is read in Arabic.
+  16. A held key (step 78h2): on "Remote", hold DOWN on the TV's live list: the focus walks down
+      after a short wait, and stops when you lift. Hold OK: one press. Hold DOWN and slide off the
+      key: it stops there.
 
 ## The TV's pairing against the API (step 31c3)
 

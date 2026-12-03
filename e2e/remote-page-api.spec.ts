@@ -24,7 +24,11 @@ import { misfits } from './text-fit';
  *
  * The pad (step 78b1): once the TV takes the phone, its keys reach the TV (which acks them, or
  * refuses them on demand: the page's line says so until a key is taken); it waits while the TV is
- * away; its text fits at both widths, in both languages, left to right in Arabic too.
+ * away; its text fits at both widths, in both languages, left to right in Arabic too. A held arrow
+ * repeats (step 78h2): DOWN held 1.2 s reaches the TV several times, never faster than 400 ms then
+ * one per 150 ms, and not after the release; a held OK once; a long press opens no menu; the link
+ * down, the page hidden, the pointer off the key or the browser's cancel ends a hold, though the
+ * pointer stays down; a keyboard's Enter after a hold with no click is one key.
  *
  * The box (step 78c): the TV's field (data's `field`) shows over the pad with its label, its text
  * and its kind; what the phone types reaches the TV as `text` bodies for that field, Enter as `done`
@@ -1553,9 +1557,17 @@ async function editListChannels(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect(editNote(page)).toHaveText(words['remote.editRefused'] as string);
   await expect(acts).toHaveCount(2);
   await page.getByTestId('lineup-cancel').click();
-  // Home counts the list's keys.
+  // The last rows removed (step 78h1): the list's heading takes the focus, no pencil left.
+  tv.editing = (edit) => applyEdit(lineup, edit);
+  for (const left of [1, 0]) {
+    await editButtons(page).nth(0).click();
+    await actButton(page, 'remove').click();
+    await expect(names).toHaveCount(left);
+  }
+  await expect(lineupTitle(page)).toBeFocused();
+  // Home counts the list's keys: the one no source has.
   await lineupBack(page).click();
-  await expect(shelfOf(page, 'lists').getByTestId('lineup-row').nth(1).locator('.phone__hit-meta')).toHaveText(say('remote.lineupCount', 3));
+  await expect(shelfOf(page, 'lists').getByTestId('lineup-row').nth(1).locator('.phone__hit-meta')).toHaveText(say('remote.lineupCount', 1));
   await net.check(tv.room, await seatOf(page, tv.room));
   tv.close();
 }
@@ -1735,6 +1747,81 @@ test('the QR link: waiting for the TV, the six digits on both, connected, the TV
   await padKey(page, 'DOWN').click();
   await expect(keyNote(page)).toHaveCount(0);
   expect(tv.keys.slice(-2)).toEqual(['DOWN', 'DOWN']);
+
+  // A held key (step 78h2): the keys it sent, and the hold's length as the page timed it.
+  const held = async (key: string, ms: number): Promise<{ keys: string[]; most: number }> => {
+    const before = tv.keys.length;
+    await page.evaluate(() => {
+      const w = window as unknown as { holdAt: number[] };
+      w.holdAt = [];
+      for (const type of ['pointerdown', 'pointerup']) document.addEventListener(type, () => w.holdAt.push(performance.now()), { capture: true, once: true });
+    });
+    const box = (await padKey(page, key).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(ms);
+    await page.mouse.up();
+    // Time for any key on its way to arrive, then none after it.
+    await page.waitForTimeout(500);
+    const keys = tv.keys.slice(before);
+    await page.waitForTimeout(1_000);
+    expect(tv.keys.slice(before)).toEqual(keys);
+    const [down, up] = await page.evaluate(() => (window as unknown as { holdAt: number[] }).holdAt);
+    // The first at 400 ms, then one per 150 ms at most.
+    return { keys, most: 1 + Math.floor((up! - down! - 400) / 150) };
+  };
+  const downs = await held('DOWN', 1_200);
+  expect(downs.keys.length).toBeGreaterThanOrEqual(3);
+  expect(downs.keys.length).toBeLessThanOrEqual(downs.most);
+  expect(new Set(downs.keys)).toEqual(new Set(['DOWN']));
+  expect((await held('OK', 1_200)).keys).toEqual(['OK']);
+  expect((await held('CH_UP', 200)).keys).toEqual(['CH_UP']);
+  // A long press opens no menu.
+  expect(await padKey(page, 'DOWN').evaluate((el) => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))).toBe(false);
+  /** Holds `key` until it reached the TV twice, then `end`s the hold some other way than the pointer's up. */
+  const endedBy = async (key: string, end: () => Promise<void>): Promise<void> => {
+    const before = tv.keys.length;
+    const box = (await padKey(page, key).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await expect.poll(() => tv.keys.length - before).toBeGreaterThanOrEqual(2);
+    await end();
+    // At most the one key on its way when the hold ended.
+    const sent = tv.keys.length;
+    await page.waitForTimeout(1_000);
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    expect(tv.keys.length - sent).toBeLessThanOrEqual(1);
+    expect(new Set(tv.keys.slice(before))).toEqual(new Set([key]));
+  };
+  // The link down: no key once it's back, the pointer still down.
+  await endedBy('UP', async () => {
+    tv.away();
+    await expect(padKey(page, 'UP')).toBeDisabled();
+    tv.back();
+    await expect(padKey(page, 'UP')).toBeEnabled();
+  });
+  // The page hidden.
+  await endedBy('LEFT', async () => {
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  });
+  await page.evaluate(() => {
+    delete (document as unknown as { visibilityState?: string }).visibilityState;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect(await page.evaluate(() => document.visibilityState)).toBe('visible');
+  // The pointer off the key (its up elsewhere: no click comes).
+  await endedBy('RIGHT', () => page.mouse.move(5, 5));
+  // A keyboard's Enter after it is one key.
+  const typed = tv.keys.length;
+  await padKey(page, 'RIGHT').focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => tv.keys.slice(typed)).toEqual(['RIGHT']);
+  // The browser's own cancel (a scroll that took the pointer).
+  await endedBy('CH_DOWN', () => padKey(page, 'CH_DOWN').dispatchEvent('pointercancel'));
 
   // The TV away and back: the session goes on, no new handshake; the pad waits meanwhile.
   tv.away();

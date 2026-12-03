@@ -192,8 +192,27 @@ export function phone(page: Page) {
   return page.getByTestId('phone');
 }
 
-/** Saves a screenshot to artifacts/screenshots for a person to look at. */
+/**
+ * The tap targets on show under 48 px either way (RELAY step 78h1, the CSS `/r` shares), each as
+ * `testid-or-class w×h`: the buttons and fields, and for a radio, a checkbox or the file's input
+ * (drawn small, or hidden), the label that holds or names it.
+ */
+export function smallTaps(page: Page): Promise<string[]> {
+  return phone(page)
+    .locator('button, input:not([type=radio]):not([type=checkbox]):not([type=file]), label.phone__choice, label.phone__check, label.phone__file-button')
+    .evaluateAll((elements) =>
+      elements.flatMap((element) => {
+        const box = element.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) return [];
+        if (box.width >= 47.5 && box.height >= 47.5) return [];
+        return [`${element.getAttribute('data-testid') ?? element.className} ${Math.round(box.width)}x${Math.round(box.height)}`];
+      }),
+    );
+}
+
+/** Saves a screenshot to artifacts/screenshots for a person to look at, once every tap target on show is 48 px or more. */
 export async function shot(page: Page, name: string): Promise<void> {
+  expect(await smallTaps(page), name).toEqual([]);
   await page.screenshot({ path: path.join('artifacts', 'screenshots', `${name}.png`), fullPage: true });
 }
 

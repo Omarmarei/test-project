@@ -652,6 +652,30 @@ describe("the remote page's controller", () => {
     ]);
   });
 
+  it("settles a key's promise on the TV's answer, or on its loss, so a held key's next waits for it (step 78h2)", async () => {
+    const s = setup();
+    const tv = taken(s);
+    let answered = false;
+    void s.remote.key('DOWN').then(() => {
+      answered = true;
+    });
+    const sent = read(tv, s.socket().sent[s.socket().sent.length - 1]!) as { n: number };
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(answered).toBe(false);
+    s.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'ack', re: sent.n }))));
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(answered).toBe(true);
+    let lost = false;
+    void s.remote.key('UP').then(() => {
+      lost = true;
+    });
+    s.socket().drop(1006);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(lost).toBe(true);
+    // No link at all: settled at once.
+    await expect(setup('').remote.key('OK')).resolves.toBeUndefined();
+  });
+
   it('says nothing of a key with no answer: before the take, or lost with the link', async () => {
     const s = setup();
     s.socket().held(true);

@@ -67,9 +67,10 @@ export interface Remote {
   /**
    * A pad key (step 78b1): the TV takes it (`keyAnswer` taken) or refuses it. A key with no answer
    * (`busy`, `offline`, `lost`, `timeout`, `ended`) says nothing more: the status line says the link,
-   * and a key is never sent again (it could press twice).
+   * and a key is never sent again (it could press twice). Settles on its answer, or its loss (step
+   * 78h2: a held key's next waits for it).
    */
-  key(key: RelayKey): void;
+  key(key: RelayKey): Promise<void>;
   /** The box's whole text, typed for the TV's field (step 78c). */
   type(text: string): void;
   /** Enter in the box: the field is done (the TV moves on). */
@@ -93,7 +94,7 @@ export interface Remote {
 const NOTHING: Remote = {
   rejoin: () => undefined,
   close: () => undefined,
-  key: () => undefined,
+  key: () => Promise.resolve(),
   type: () => undefined,
   submit: () => undefined,
   search: () => undefined,
@@ -179,11 +180,10 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
     deps.dispatch({ type: 'join' });
   };
   join();
-  const key = (name: RelayKey): void => {
-    void relay.request({ k: 'key', key: name }).then((outcome) => {
+  const key = (name: RelayKey): Promise<void> =>
+    relay.request({ k: 'key', key: name }).then((outcome) => {
       if (outcome.ok && outcome.answer.k === 'ack') deps.dispatch({ type: 'keyAnswer', taken: outcome.answer.why === undefined });
     });
-  };
   const send = (): void => {
     const f = typing.field;
     const waiting = typing.waiting;

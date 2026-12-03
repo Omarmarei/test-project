@@ -116,7 +116,7 @@ describe('the field', () => {
     ] as const) {
       expect([event.type, reduceRemote(field, event)]).toStrictEqual([event.type, field]);
     }
-    expect(reduceRemote(field, { type: 'lang', lang: 'ar' })).toStrictEqual({ lang: 'ar', view: field.view });
+    expect(reduceRemote(field, { type: 'lang', lang: 'ar' })).toStrictEqual({ ...field, lang: 'ar' });
   });
 });
 

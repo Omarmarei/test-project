@@ -26,9 +26,10 @@ import { t as translate } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import { submitRemoteCode } from './code-entry';
-import type { PadKey } from './pad';
-import { PAD_ARROWS, PAD_CHANNELS, PAD_COLOURS, PAD_DIGITS, PAD_LABELS, PAD_TOP, padDigit } from './pad';
+import type { KeyRepeat, PadKey } from './pad';
+import { createKeyRepeat, PAD_ARROWS, PAD_CHANNELS, PAD_COLOURS, PAD_DIGITS, PAD_LABELS, PAD_TOP, padDigit } from './pad';
 import type { PhoneEndReason } from './phone-relay';
+import { REAL_PHONE_TIMERS } from './phone-relay';
 import type { Remote } from './remote';
 import { startRemote } from './remote';
 import type { SeatStorage } from './seats';
@@ -181,7 +182,8 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
     if (END_ACTIONS[why] === 'reload') window.location.reload();
     else remote.current?.rejoin();
   };
-  const press = (key: PadKey): void => remote.current?.key(key);
+  // The pad's presses (step 78h2): a tap's key, a held arrow's or channel key's repeated.
+  const pad = useMemo(() => createKeyRepeat((key) => remote.current?.key(key) ?? Promise.resolve(), REAL_PHONE_TIMERS), []);
   const typing: Typing = {
     type: (text) => {
       dispatch({ type: 'typeInput', text });
@@ -295,7 +297,7 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
           {t('lang.other')}
         </button>
       </header>
-      <main className="phone__main">{body(view, t, heading, act, entry, press, typing, searching, lining, editing, dirOf(lang), state.tvLang)}</main>
+      <main className="phone__main">{body(view, t, heading, act, entry, pad, typing, searching, lining, editing, dirOf(lang), state.tvLang)}</main>
     </div>
   );
 }
@@ -1320,11 +1322,44 @@ function PlayPause(): ReactNode {
 /**
  * The pad (step 78b1): left to right in both languages, as the remote (the arrows are physical; the
  * TV's navigator swaps LEFT and RIGHT in its right-to-left screens itself). A button's own text
- * reads in the page's direction. Its keys wait while the link isn't up.
+ * reads in the page's direction. Its keys wait while the link isn't up. A held arrow or channel key
+ * repeats (step 78h2); a long press opens no menu.
  */
-function Pad({ t, enabled, press, dir }: { readonly t: T; readonly enabled: boolean; readonly press: (key: PadKey) => void; readonly dir: 'ltr' | 'rtl' }): ReactNode {
+function Pad({ t, enabled, pad, dir }: { readonly t: T; readonly enabled: boolean; readonly pad: KeyRepeat; readonly dir: 'ltr' | 'rtl' }): ReactNode {
+  // A hold ends with the link (its keys go disabled, and a disabled key's up may never come).
+  useEffect(() => {
+    if (!enabled) pad.stop();
+  }, [enabled, pad]);
+  // And with the page hidden, or the pad gone (another tab, another view).
+  useEffect(() => {
+    const hidden = (): void => {
+      if (document.visibilityState === 'hidden') pad.stop();
+    };
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      document.removeEventListener('visibilitychange', hidden);
+      pad.stop();
+    };
+  }, [pad]);
   const button = (key: PadKey, face: ReactNode, label: string | undefined, className: string): ReactNode => (
-    <button key={key} type="button" className={`phone__key ${className}`} dir={dir} aria-label={label} disabled={!enabled} onClick={() => press(key)} data-key={key}>
+    <button
+      key={key}
+      type="button"
+      className={`phone__key ${className}`}
+      dir={dir}
+      aria-label={label}
+      disabled={!enabled}
+      onPointerDown={(event) => {
+        if (event.button === 0) pad.down(key);
+      }}
+      onPointerUp={() => pad.stop()}
+      onPointerCancel={() => pad.stop()}
+      onPointerLeave={() => pad.stop()}
+      onContextMenu={(event) => event.preventDefault()}
+      // A keyboard's click (no pointer: `detail` 0) is always one key.
+      onClick={(event) => pad.click(key, event.detail > 0)}
+      data-key={key}
+    >
       {face}
     </button>
   );
@@ -1415,7 +1450,7 @@ function body(
   heading: RefObject<HTMLHeadingElement | null>,
   act: (why: PhoneEndReason) => void,
   entry: Entry,
-  press: (key: PadKey) => void,
+  pad: KeyRepeat,
   typing: Typing,
   searching: Searching,
   lining: Lining,
@@ -1497,7 +1532,7 @@ function body(
                   </p>
                 )}
                 <TypeBox t={t} field={view.field} typed={view.typed} enabled={view.link === 'up'} typing={typing} tvLang={tvLang} />
-                <Pad t={t} enabled={view.link === 'up'} press={press} dir={dir} />
+                <Pad t={t} enabled={view.link === 'up'} pad={pad} dir={dir} />
               </>
             )}
           </div>
