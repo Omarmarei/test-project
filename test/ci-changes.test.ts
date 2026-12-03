@@ -106,6 +106,10 @@ describe('the changes job', () => {
     // The TV's phone remote (step 78a1): its spec runs in the web job.
     expect(jobs(['e2e/phone-remote-api.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false });
     expect(jobs(['e2e/phone-remote.spec.ts']).web).toBe(false);
+    // Its "no plaintext" run (step 78i), the shared search and the rows' reader: the web job (step 31e's spec too).
+    expect(jobs(['e2e/relay-no-plaintext.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false });
+    for (const file of ['e2e/no-plaintext.ts', 'e2e/no-plaintext.spec.ts', 'e2e/web-rows.ts']) expect(jobs([file]).web, file).toBe(true);
+    expect(jobs(['e2e/relay-no-plaintext.ts', 'e2e/web-rows.spec.ts']).web).toBe(false);
     expect(jobs(['apps/web/src/phone/api.ts', 'apps/web/src/remoteness.ts', 'apps/web/test/phone-relay.test.ts']).relay).toBe(false);
     expect(jobs(['packages/data/src/relayed.ts', 'packages/data/src/relays/x.ts']).relay).toBe(false);
     expect(jobs(['packages/data/src/pair-service.ts', 'test/relay-bodies.test.ts']).relay).toBe(false);
