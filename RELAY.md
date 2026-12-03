@@ -3103,6 +3103,11 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       3. **PayPal:** what most competing players use; Lablo files the tax; higher fees.
       4. **Paymentwall's web checkout:** the same company as the LG's TV screens; it requires the buyer's email; fees unpublished; 5% held back.
       5. **Tap:** needs a Gulf company; every Gulf card (mada, KNET, Benefit); requires the buyer's name and email; Lablo files the tax.
+    - **Omar's follow-up (2026-12-03, in leg 268's tab): "for egyptian company what is the best way ?"** The company will be Egyptian, so Stripe, Checkout.com and Tap ("do not accept any new merchants from Egypt") are out. Doc §10. The question became:
+      1. **2Checkout's 2Monetize (recommended first try):** a merchant of record that takes Egyptian sellers and names no IPTV ban; it files the tax; it asks the buyer's email (our server keeps none); about 6% + $0.60 (third-party figure).
+      2. **A US company through Stripe Atlas ($500), then Stripe Managed Payments:** US dollars; Stripe files most of the tax; a second company to run.
+      3. **PayPal Egypt:** card payment without a PayPal account (when PayPal shows it); Egyptian pounds; high fees; Lablo files the Gulf VAT.
+      4. **An Egyptian gateway (Kashier or PayTabs Egypt):** low fees, Egyptian pounds only, Lablo files the Gulf VAT.
   - [ ] 78w2. **The server's paid-code sale:** a code made per paid order (a paid voucher, pass or lifetime, kept as its hash like the vouchers) and the chosen provider's notice; the server-side switch.
     - **Done when:** standard done.
   - [ ] 78w3. **The website's buy page** in `apps/web`, en and ar, with no email kept by us; the code shown after payment.
