@@ -253,6 +253,10 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **The success URL is `/buy?h=<id>&paid=1&lang=`,** and that view says the TV unlocks by itself. **The page doesn't confirm the payment** (it polls nothing: a household's licence state stays off the web); the TV does, at its next check (78w4b's QR screen checks every 10 s).
   - **A malformed `h`** is the "this link from your TV doesn't work" view with no request; an unknown household's 404 gives the same view. Both point to the code's sale (the plain `/buy`).
   - **The server sells on this path wherever the website sells** (`LABLO_WEB_PRICES`); it can't tell the phone's store, so the TV's `licence.web` rules (78w4b) decide where the QR shows.
+- **The website sale, both paths, as built and tested (step 78w5; no product code changed):**
+  - **The code path:** a phone buys on `/buy`, Paymentwall's type 0 for the order makes the code a voucher, the page shows it in groups of 4, and a real TV's "I have a voucher" takes it as shown (the field drops the spaces). The licence is the TV's own (`store` voucher, its `voucherHash` the order's `codeHash`), or its household's once it has a seat. The order's type 2 refunds that licence, and the page says the code no longer works. Checked by `e2e/licence-website-api.spec.ts` (`pnpm e2e:web`, en lifetime at the default prices, ar pass from Saudi Arabia in SAR); `apps/web/e2e/buy.spec.ts` checks the page's views.
+  - **The QR path:** a TV whose `licence.web` rule holds shows its household's `/buy?h=` link; Paymentwall's type 0 names the household, and the TV's next check unlocks it with no code typed (§E, step 78w4b2b; `e2e/licence-phone-api.spec.ts`).
+  - **Both are off until step 34 and the stores' answers:** the sale needs `LABLO_WEB_PRICES`, the QR also needs a `licence.web` rule, and neither is in the committed config.
 - **No request field takes free text.** Every string is base64url bytes, an enum, a version, a voucher code or a store reference (1–128 characters, no `/`, `.`, `:` or space). A sample test puts a URL, a name and an email in each field and checks each is refused.
 
 ### G. The store hosts (step 71c builds the calls)
@@ -327,6 +331,6 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 - **A clock set back or a blocked server can't extend a trial** once the TV has had one answer (§E, "Found in step 72d": a TV never answered counts on its own clock). A blocked server can keep a licensed TV licensed for at most the token's life plus `graceDays`.
 - **Refunds:**
   - Samsung's go through a Samsung ticket (no refund API), and the admin CLI marks the licence refunded;
-  - Paymentwall's arrive as type 2 pingbacks;
+  - Paymentwall's arrive as type 2 pingbacks, a website order's included (it closes the order's code and refunds the licence the code gave, step 78w2);
   - either way the TV locks at its next check.
 - **The store tickets can change steps 72–76** (docs/store/payments-questions.md). Until both stores answer, the config's rules keep the lock off.

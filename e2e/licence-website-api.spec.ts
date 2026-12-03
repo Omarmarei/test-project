@@ -1,0 +1,275 @@
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import type { Locator, Page } from '@playwright/test';
+import { devices, expect, test } from '@playwright/test';
+import { deriveBackupMaster, licenceKeys, tokenHash } from '@lablo/crypto';
+import type { MockServer } from '../apps/mock-provider/src/server';
+import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { t as phoneSay } from '../apps/web/src/phone/catalog';
+import { E2E_DATABASE, E2E_PAYMENTWALL_ENV, WEB, serverUrl, withDatabase } from '../apps/web/test/web-db';
+import { stripIsolates } from '../packages/core/src/bidi';
+import { devSignedAnswer } from '../tools/engines/src/config';
+import { lockingLicence } from '../tools/engines/src/licence-stand-in';
+import { appIdFor } from '../tv-defines.config';
+import type { ApiFront } from './api-front';
+import { startApiFront } from './api-front';
+import { doc } from './config-server';
+import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { RemoteDriver } from './remote-driver';
+import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+
+/**
+ * RELAY step 78w5: the website's code path whole, against the real API (`next start` and
+ * `lablo_e2e`, through the test front). `apps/web/e2e/buy.spec.ts` checks the page and has a
+ * scripted TV redeem the code over the API; `e2e/licence-buy-api.spec.ts` types a voucher support
+ * made on a real TV. Here the code a phone bought on `/buy` is the one the TV's "I have a voucher"
+ * takes, as the page shows it, and the order's refund takes the licence back.
+ *
+ * - **The phone** (a Pixel 7) opens `/buy` on the API's origin: an offer's order goes to
+ *   Paymentwall's widget (stood in for: nothing reaches it) with the order id as `uid`.
+ * - **The payment:** the test plays Paymentwall's pingback (type 0, signed version 3 with the e2e
+ *   server's made-up secret) for the order; back from the widget, the page shows the code.
+ * - **The TV** (locked by the config the front serves; the checks can't reach the server, so it
+ *   counts its own trial): Settings › Licence › "Buy a licence" › "I have a voucher", the page's
+ *   code typed as shown (groups of 4 with spaces); the real redeem route answers the order's
+ *   product, the page says so and thanks. The server's licence is the TV's own (`store` voucher),
+ *   from the order's code.
+ * - **The refund** (type 2 for the order): the order and the TV's licence refunded, the phone's
+ *   page says the code no longer works, and the TV's next check against the real server is no
+ *   longer licensed (`exempt`: the real server's bundled config locks no TV).
+ *
+ * In English a lifetime licence at the default prices; in Arabic a pass from Saudi Arabia (SAR).
+ */
+
+/** The real API (`next start`), as playwright.web.config.ts starts it. */
+const API = `http://127.0.0.1:${Number(process.env.LABLO_WEB_E2E_PORT ?? 3101)}`;
+const BUILD = { platform: 'browser', appId: appIdFor('webos') } as const;
+const DAY = 86_400_000;
+/** The TV's licence check, on the front's origin. */
+const CHECK = '**/v1/licence/check';
+/** The code as the page shows it: 12 Crockford characters in groups of 4. */
+const SHOWN = /^[0-9A-HJKMNP-TV-Z]{4} [0-9A-HJKMNP-TV-Z]{4} [0-9A-HJKMNP-TV-Z]{4}$/;
+/** Paymentwall's host, stood in for on the phone: nothing reaches it. */
+const PAYMENTWALL = 'https://api.paymentwall.com';
+/** An address in Paymentwall's pingback range (the server checks it in production only). */
+const PAYMENTWALL_ADDRESS = '216.127.71.12';
+
+/** Paymentwall's pingback as its server sends one: a GET to the real API, signed (version 3) with the e2e server's secret. */
+async function pingback(values: Readonly<Record<string, string>>): Promise<{ status: number; body: string }> {
+  const base = Object.keys(values)
+    .sort()
+    .map((name) => `${name}=${values[name]}`)
+    .join('');
+  const sig = createHash('sha256').update(base + E2E_PAYMENTWALL_ENV.PAYMENTWALL_SECRET_KEY, 'utf8').digest('hex');
+  const answer = await fetch(`${API}/v1/licence/paymentwall?${new URLSearchParams({ ...values, sig }).toString()}`, { headers: { 'x-forwarded-for': PAYMENTWALL_ADDRESS } });
+  return { status: answer.status, body: await answer.text() };
+}
+
+interface PgClient {
+  connect(): Promise<void>;
+  query<R>(text: string, values: unknown[]): Promise<{ rows: R[] }>;
+  end(): Promise<void>;
+}
+const pg = createRequire(path.join(WEB, 'package.json'))('pg') as { Client: new (config: { connectionString: string }) => PgClient };
+
+async function withClient<T>(run: (client: PgClient) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: withDatabase(serverUrl(), E2E_DATABASE) });
+  await client.connect();
+  try {
+    return await run(client);
+  } finally {
+    await client.end();
+  }
+}
+
+interface OrderRow {
+  kind: string;
+  codeHash: string;
+  paidAt: Date | null;
+  refundedAt: Date | null;
+}
+
+interface LicenceRow {
+  householdId: string | null;
+  kind: string;
+  until: Date | null;
+  store: string;
+  voucherHash: string | null;
+  refundedAt: Date | null;
+}
+
+function order(id: string): Promise<OrderRow | undefined> {
+  return withClient(async (client) => (await client.query<OrderRow>('SELECT "kind", "codeHash", "paidAt", "refundedAt" FROM "WebOrder" WHERE "id" = $1', [id])).rows[0]);
+}
+
+/** The TV `tvIdHash`'s own licences, oldest first. */
+function licences(tvIdHash: string): Promise<LicenceRow[]> {
+  return withClient(async (client) => (await client.query<LicenceRow>('SELECT "householdId", "kind", "until", "store", "voucherHash", "refundedAt" FROM "Licence" WHERE "tvIdHash" = $1 ORDER BY "id"', [tvIdHash])).rows);
+}
+
+let app: MockServer;
+let host: string;
+
+test.beforeAll(async () => {
+  app = await mock({ now: () => Date.now() });
+  host = (await listen(app)).replace(/^http:\/\//, '');
+});
+test.afterAll(async () => {
+  await app.close();
+});
+
+let fronts = 0;
+
+async function withFront(run: (front: ApiFront) => Promise<void>): Promise<void> {
+  fronts += 1;
+  const front = await startApiFront({ upstream: API, address: `10.242.${test.info().workerIndex % 250}.${fronts % 250}` });
+  try {
+    await run(front);
+  } finally {
+    await front.close();
+  }
+}
+
+function licence(page: Page): Promise<LabloLicenceView | null> {
+  return page.evaluate(() => window.__LABLO_TEST__?.licence() ?? null);
+}
+function checkNow(page: Page): Promise<LabloLicenceView | null> {
+  return page.evaluate(() => window.__LABLO_TEST__?.checkLicence() ?? Promise.resolve(null));
+}
+const focus = (page: Page): Promise<string> => page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '');
+const text = async (page: Page, id: string): Promise<string> => stripIsolates((await page.getByTestId(id).textContent()) ?? '');
+const testIds = (page: Page, selector: string): Promise<string[]> => page.locator(selector).evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid') ?? ''));
+
+/** Types `typed` in the voucher's field, as a remote's keyboard would; the focus ends on "Redeem". */
+async function typeVoucher(remote: RemoteDriver, screen: Locator, typed: string): Promise<void> {
+  await remote.go('UP', 'licence-voucher/field/0');
+  await remote.press('OK');
+  await expect(screen).toHaveAttribute('data-editing', 'licence-voucher-code');
+  await remote.page.keyboard.press('Control+A');
+  await remote.page.keyboard.press('Backspace');
+  await remote.page.keyboard.type(typed);
+  await remote.press('OK');
+  await expect(screen).toHaveAttribute('data-editing', '');
+  await remote.expectFocus('licence-voucher/actions/0');
+}
+
+for (const { locale, tag, product, goodsid, country, amount, currency, revenue } of [
+  { locale: 'en-US', tag: 'en', product: 'lifetime', goodsid: 'LABLO_LIFETIME', country: null, amount: '49.99', currency: 'USD', revenue: '49.99' },
+  { locale: 'ar-SA', tag: 'ar', product: 'pass', goodsid: 'LABLO_PASS_1Y', country: 'SA', amount: '75.00', currency: 'SAR', revenue: '19.99' },
+] as const) {
+  const words = tag === 'ar' ? AR : ENGLISH;
+  const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+
+  test(`a code bought on the website, typed on a TV as the page shows it, then refunded (${locale}, ${product})`, async ({ page, browser }) => {
+    test.setTimeout(300_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const device = `e2e-api-78w5-${tag}-${Date.now()}`;
+    // (The phone's country, as the host's geo header gives it: the page's prices.)
+    const phone = await browser.newContext({ ...devices['Pixel 7'], ...(country === null ? {} : { extraHTTPHeaders: { 'x-vercel-ip-country': country } }) });
+    try {
+      await withFront(async (front) => {
+        // Every TV locked; the checks can't reach the server, so the TV counts its own trial.
+        front.serve(devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) })));
+        await page.route(CHECK, (route) => route.abort());
+        const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `device=${device}&api=${encodeURIComponent(front.origin)}&locale=${locale}`);
+        await settled(live);
+        await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
+        const tvIdHash = tokenHash(licenceKeys(await deriveBackupMaster(device, BUILD.platform, BUILD.appId)).tvId)!;
+        const posts = (to: string) => front.forwarded.filter((f) => f.path === to && f.method === 'POST');
+
+        const tab = await phone.newPage();
+        const widgets: URL[] = [];
+        await tab.route(
+          (url) => url.origin === PAYMENTWALL,
+          async (route) => {
+            widgets.push(new URL(route.request().url()));
+            await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Paymentwall</title><p>Paymentwall stand-in</p>' });
+          },
+        );
+        let id = '';
+        let back = '';
+        await test.step("the phone buys on /buy: the order's widget, the order id as its uid", async () => {
+          await tab.goto(`${front.origin}/buy?lang=${tag}`);
+          await expect(tab.getByTestId('buy')).toHaveAttribute('data-view', 'offers');
+          await expect(tab.getByTestId('buy-title')).toHaveText(phoneSay(tag, 'buy.title'));
+          await tab.getByTestId(`buy-${product}`).click();
+          await tab.waitForURL((url) => url.origin === PAYMENTWALL);
+          expect(widgets).toHaveLength(1);
+          const params = widgets[0]!.searchParams;
+          id = params.get('uid') ?? '';
+          expect(id).toMatch(/^o[0-9a-f]{32}$/);
+          expect([params.get('ag_external_id'), params.get('amount'), params.get('currencyCode'), params.get('lang')]).toEqual([goodsid, amount, currency, tag]);
+          const success = new URL(params.get('success_url')!);
+          back = `${success.pathname}${success.search}`;
+          expect(back).toBe(`/buy?order=${id}&lang=${tag}`);
+          expect(await order(id)).toMatchObject({ kind: product, paidAt: null, refundedAt: null });
+        });
+
+        const ref = `w${tag}${String(Date.now()).slice(-9)}`;
+        let shown = '';
+        await test.step("Paymentwall's pingback for the order; back from the widget, the page shows the code", async () => {
+          expect(await pingback({ uid: id, goodsid, slength: '', speriod: '', type: '0', ref, sign_version: '3', REVENUE_PAYMENT: revenue })).toEqual({ status: 200, body: 'OK' });
+          expect((await order(id))?.paidAt).not.toBeNull();
+          await tab.goto(new URL(back, front.origin).toString());
+          await expect(tab.getByTestId('buy')).toHaveAttribute('data-view', 'paid', { timeout: 10_000 });
+          await expect(tab.getByTestId('buy-product')).toHaveText(phoneSay(tag, product === 'pass' ? 'buy.pass' : 'buy.lifetime'));
+          shown = (await tab.getByTestId('buy-code').textContent()) ?? '';
+          expect(shown).toMatch(SHOWN);
+        });
+
+        await test.step('the TV: Buy › "I have a voucher", the code typed as the page shows it; the real redeem route gives the order\'s product', async () => {
+          await openSettings(remote, next);
+          await toSettingsRow(remote, 'licence');
+          await remote.go('OK', 'licence/actions/0');
+          for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
+          await remote.go('OK', 'licence-buy/offers/0');
+          // (No website rule in this config: "Buy on your phone" isn't there.)
+          expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-voucher', 'licence-buy-close']);
+          await remote.go('DOWN', 'licence-buy/offers/1');
+          await remote.go('DOWN', 'licence-buy/actions/0');
+          await remote.go('OK', 'licence-voucher/field/0');
+          await typeVoucher(remote, page.getByTestId('licence-voucher-screen'), shown);
+          await remote.press('OK');
+          await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+          expect(posts('/v1/licence/redeem').map((f) => f.status)).toEqual([200]);
+          await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
+          expect(await text(page, 'licence-heading')).toBe(words[product === 'pass' ? 'licence.pass' : 'licence.lifetime']);
+          expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
+          const view = await licence(page);
+          expect(view).toMatchObject({ state: 'licensed', seats: 0, household: false });
+          if (product === 'lifetime') expect(view?.ends).toBeNull();
+          else expect(view?.ends ?? 0).toBeGreaterThan(Date.now() + 360 * DAY);
+          // The TV's own licence (no household), from the order's code.
+          const kept = await licences(tvIdHash);
+          expect(kept.map((l) => [l.householdId, l.kind, l.until === null, l.store, l.voucherHash, l.refundedAt])).toEqual([[null, product, product === 'lifetime', 'voucher', (await order(id))?.codeHash, null]]);
+          // (A pass's page still offers "Buy a licence", in Close's place for a lifetime: Back.)
+          await remote.go('BACK', settingsRow('licence'));
+          await remote.press('BACK');
+          await expect.poll(() => focus(page)).toMatch(/^live\//);
+        });
+
+        await test.step("the order refunded: the TV's licence with it, the page says the code no longer works, and the TV's next check isn't licensed", async () => {
+          expect(await pingback({ uid: id, goodsid, slength: '', speriod: '', type: '2', ref, sign_version: '3', reason: '1' })).toEqual({ status: 200, body: 'OK' });
+          expect((await order(id))?.refundedAt).not.toBeNull();
+          expect((await licences(tvIdHash)).map((l) => l.refundedAt !== null)).toEqual([true]);
+          await tab.reload();
+          await expect(tab.getByTestId('buy')).toHaveAttribute('data-view', 'refunded', { timeout: 10_000 });
+          await expect(tab.getByTestId('buy-title')).toHaveText(phoneSay(tag, 'buy.refundedTitle'));
+          await page.unroute(CHECK);
+          expect(await checkNow(page)).toMatchObject({ state: 'exempt', seats: 0, household: false });
+          expect(posts('/v1/licence/check').map((f) => f.status)).toEqual([200]);
+        });
+
+        // The website's payment told the server, not the TV.
+        expect(posts('/v1/licence/purchase')).toEqual([]);
+      });
+    } finally {
+      await phone.close();
+    }
+    expect(errors).toEqual([]);
+  });
+}
