@@ -1,10 +1,12 @@
 import { signal } from '@preact/signals';
+import type { ConfigResult } from '@lablo/data';
 import type { LicenceResult, LicenceRunRequest, LicenceStatus, PolicyLicence } from '@lablo/data/client';
+import { neverOnlinePolicy, noPolicy } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
 import type { HintStorage, LicenceEngine, RunningClock } from './licence-schedule';
-import { LICENCE_CHECK_MS, LICENCE_COUNT_MS, LICENCE_COUNTED_KEY, LICENCE_JUMP_MS, LICENCE_LOCKED_KEY, LICENCE_RETRY_MS, createLicenceSchedule, licenceViewOf, lockReasonOf, readLockHint, runningClock } from './licence-schedule';
+import { LICENCE_CHECK_MS, LICENCE_COUNT_MS, LICENCE_COUNTED_KEY, LICENCE_JUMP_MS, LICENCE_LOCKED_KEY, LICENCE_RETRY_MS, createLicenceSchedule, licencePolicyOf, licenceViewOf, lockReasonOf, readLockHint, runningClock } from './licence-schedule';
 
 // RELAY step 72a (ADR-016 §E): when main asks the licence worker, and what it keeps of the answer.
 
@@ -291,7 +293,8 @@ describe('createLicenceSchedule', () => {
     await settle();
     expect(t.engine.runs).toHaveLength(3);
     expect(t.engine.last.request.policy).toBeNull();
-    for (const changed of [{ ...POLICY, trialDays: 30 }, { ...POLICY, graceDays: 1 }, { ...POLICY, tokenKeys: ['k', 'n'] }]) {
+    // Step 78x2: the never-online policy against a doc's with the same numbers.
+    for (const changed of [{ ...POLICY, trialDays: 30 }, { ...POLICY, graceDays: 1 }, { ...POLICY, tokenKeys: ['k', 'n'] }, { ...POLICY, neverOnline: true }]) {
       t.engine.last.resolve(result(status('trial')));
       await settle();
       const before = t.engine.runs.length;
@@ -753,6 +756,47 @@ describe('the lock at start (step 72c): the last answer’s reason, kept for the
     t.engine.last.resolve(result(status('exempt')));
     await expect(asked).resolves.toEqual(result(status('exempt')));
     expect(t.schedule.locked.value).toBeNull();
+  });
+});
+
+describe('licencePolicyOf: the config’s answer as the licence policy (step 78x2)', () => {
+  const answer = (status: ConfigResult['status'], licence: PolicyLicence | null, failure: ConfigResult['failure']): ConfigResult => ({
+    status,
+    policy: { ...noPolicy(), licence },
+    issuedAt: status === 'none' ? null : 1,
+    expiresAt: status === 'none' ? null : 2,
+    failure,
+    stored: status !== 'none',
+  });
+  const OFF: PolicyLicence = { ...POLICY, lockFrom: null };
+
+  it('is unknown before the config’s cached copy is read, either way', () => {
+    expect(licencePolicyOf(null, false)).toBeUndefined();
+    expect(licencePolicyOf(null, true)).toBeUndefined();
+  });
+
+  it('gives a verified doc’s policy, fresh or cached, either way: a rule that keeps the lock off, or no licence block, stays as it is', () => {
+    for (const neverOnline of [false, true]) {
+      for (const licence of [POLICY, OFF, null]) {
+        expect(licencePolicyOf(answer('fresh', licence, null), neverOnline)).toBe(licence);
+        expect(licencePolicyOf(answer('cached', licence, null), neverOnline)).toBe(licence);
+        expect(licencePolicyOf(answer('cached', licence, 'network'), neverOnline)).toBe(licence);
+      }
+    }
+  });
+
+  it('without the count (dev, tests, a TV build before step 34): no doc ever is no policy (exempt), as before', () => {
+    expect(licencePolicyOf(answer('none', null, null), false)).toBeNull();
+    expect(licencePolicyOf(answer('none', null, 'network'), false)).toBeNull();
+    expect(licencePolicyOf(answer('none', null, 'timeout'), false)).toBeNull();
+  });
+
+  it('with it: no doc ever waits for this start’s fetch, then gives the never-online policy when that fails too', () => {
+    expect(licencePolicyOf(answer('none', null, null), true)).toBeUndefined();
+    // A doc that fails its checks is no doc: "never had a verified config".
+    for (const failure of ['network', 'timeout', 'status', 'too-large', 'bad-signature', 'expired'] as const) {
+      expect(licencePolicyOf(answer('none', null, failure), true), failure).toEqual(neverOnlinePolicy());
+    }
   });
 });
 

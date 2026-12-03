@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readApiBase, readChecks, readDebugParams, readParams, readRestored, readScreen, restartUrl } from './params';
+import { readApiBase, readChecks, readDebugParams, readNeverOnline, readParams, readRestored, readScreen, restartUrl } from './params';
 
 const MOCK = 'http://127.0.0.1:8080/get.php?username=u&password=p&type=m3u_plus';
 
@@ -182,5 +182,20 @@ describe('the restart after "Restore it" (RELAY step 32d2b)', () => {
     expect(readRestored('?source=http://p/a.m3u?restored=1')).toBe(false);
     expect(readRestored('?source=http://p/get.php?a=1&restored=1')).toBe(false);
     expect(readRestored(new URL(restartUrl('http://h/?api=x')).search)).toBe(true);
+  });
+});
+
+describe('the never-online count (RELAY step 78x2)', () => {
+  it("is the build's, or on the desktop dev app `?never-online=1` before the source", () => {
+    expect(readNeverOnline('', true, false)).toBe(true);
+    expect(readNeverOnline('', true, true)).toBe(true);
+    expect(readNeverOnline('', false, true)).toBe(false);
+    expect(readNeverOnline('?never-online=1', false, true)).toBe(true);
+    expect(readNeverOnline('?locale=ar-SA&never-online=1&api=http://127.0.0.1:9', false, true)).toBe(true);
+    for (const search of ['?never-online=0', '?never-online', '?never-online=true', `?source=${MOCK}&never-online=1`]) expect(readNeverOnline(search, false, true), search).toBe(false);
+  });
+
+  it('never takes the address on a TV build', () => {
+    expect(readNeverOnline('?never-online=1', false, false)).toBe(false);
   });
 });

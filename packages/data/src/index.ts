@@ -246,7 +246,7 @@ export type { EpgIngestOptions, EpgOutcome, EpgProgress, EpgRefreshJob, EpgRefre
 export { EPG_INGEST_VERSION, EPG_WRITE_BATCH, readEpgWanted, runEpgIngest, runEpgRefresh } from './epg-ingest';
 
 export type { ConfigPlatform, ConfigPolicy, PolicyInput, PolicyLicence, PolicyRule } from './config-policy';
-export { KILL_STRENGTH, compareVersions, configPolicy, noPolicy, policyStops, ruleMatches, versionParts } from './config-policy';
+export { KILL_STRENGTH, NEVER_ONLINE_GRACE_DAYS, NEVER_ONLINE_TRIAL_DAYS, compareVersions, configPolicy, neverOnlinePolicy, noPolicy, policyStops, ruleMatches, versionParts } from './config-policy';
 
 export { Blocklist, asciiHost, cachedBlocklist, punycode, urlHost } from './blocklist';
 
