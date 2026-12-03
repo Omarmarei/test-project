@@ -207,7 +207,7 @@ describe('LicenceService', () => {
     expect(await kv(t.factory, LICENCE_CLOCK_KEY)).toEqual({ floor: 0, counted: 5 });
   });
 
-  it('after "Not now": a random seed of its own, kept, and a check with exactly the four fields', async () => {
+  it('with no device ID and no "Not now" (the platform gave none): a random seed of its own, kept, and a check with exactly the four fields', async () => {
     const t = setup();
     const result = await t.service.run(REQUEST);
     expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null, household: false });
@@ -416,6 +416,107 @@ describe('LicenceService', () => {
     ];
     for (const fields of bad) {
       await expect(t.service.run({ ...REQUEST, ...fields } as LicenceRunRequest), JSON.stringify(fields)).rejects.toThrow(TypeError);
+    }
+    expect(t.sent).toEqual([]);
+  });
+});
+
+describe('LicenceService: no free trial after "Not now" (step 78x1a)', () => {
+  const DECLINED: LicenceRunRequest = { ...REQUEST, declined: true };
+  const LOCKED = { state: 'locked', trialEnds: undefined };
+  const lockedAnswer = (): FakeResponse => ({ body: answer(LOCKED) });
+  /** The four fields and the flag, as every request that answers a token starts. */
+  const APP = `{"tvId":"${SEED_KEYS.tvId}","secret":"${SEED_KEYS.secret}","platform":"webos","appVersion":"1.1.0","trial":false`;
+
+  it('keeps the seed it chooses with `trial: false`, and its check sends the four fields, then `"trial":false`', async () => {
+    const t = setup({ respond: lockedAnswer });
+    const result = await t.service.run(DECLINED);
+    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'over', seats: 0, now: T0, changesAt: T0 + 14 * DAY }, token: 'fresh', failure: null, household: false });
+    expect(t.randoms).toEqual([32]);
+    expect(await kv(t.factory, LICENCE_MASTER_KEY)).toEqual({ source: 'seed', master: toBase64Url(SEED), trial: false });
+    expect(t.sent.map((s) => s.body)).toEqual([APP + '}']);
+    expect(licenceCheckRequestSchema.parse(JSON.parse(t.sent[0]!.body!))).toMatchObject({ trial: false });
+  });
+
+  it('keeps that choice: later runs say it, with or without `declined`, with a device ID too', async () => {
+    const t = setup({ respond: lockedAnswer });
+    await t.service.run(DECLINED);
+    await t.service.run(REQUEST);
+    await t.service.run({ ...REQUEST, secret: DEVICE_ID, declined: false });
+    expect(t.randoms).toEqual([32]);
+    expect(t.derived).toEqual([]);
+    expect(t.sent.map((s) => s.body)).toEqual([APP + '}', APP + '}', APP + '}']);
+  });
+
+  it('chooses as before without "Not now": a seed with a trial (the platform gave no ID), or the device ID’s master', async () => {
+    for (const request of [REQUEST, { ...REQUEST, declined: false }]) {
+      const t = setup();
+      expect((await t.service.run(request)).status.state).toBe('trial');
+      expect(await kv(t.factory, LICENCE_MASTER_KEY)).toStrictEqual({ source: 'seed', master: toBase64Url(SEED) });
+      expect(t.sent[0]!.body).not.toContain('trial');
+    }
+    // "Not now" with a device ID can't happen (the ID is read only after "Allow"): the ID decides.
+    const t = setup({ respond: () => ({ body: answer({}, DEV, DEVICE_KEYS.tvIdHash) }) });
+    await t.service.run({ ...REQUEST, secret: DEVICE_ID, declined: true });
+    expect(await kv(t.factory, LICENCE_MASTER_KEY)).toStrictEqual({ source: 'device', master: toBase64Url(DEVICE_MASTER) });
+    expect(t.sent[0]!.body).not.toContain('trial');
+  });
+
+  it('reads a kept record’s `trial`: `false` is no trial, `true` or none a trial; anything else isn’t a record', async () => {
+    const cases: [Record<string, unknown>, boolean][] = [
+      [{ source: 'seed', master: toBase64Url(SEED), trial: false }, false],
+      [{ source: 'seed', master: toBase64Url(SEED), trial: true }, true],
+      [{ source: 'seed', master: toBase64Url(SEED) }, true],
+      [{ source: 'device', master: toBase64Url(SEED), trial: false }, false],
+    ];
+    for (const [record, trial] of cases) {
+      const t = setup();
+      await put(t.factory, LICENCE_MASTER_KEY, record);
+      await t.service.run(DECLINED);
+      expect(t.randoms, JSON.stringify(record)).toEqual([]);
+      expect(t.sent[0]!.body!.includes('"trial":false'), JSON.stringify(record)).toBe(!trial);
+    }
+    const t = setup();
+    await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(DEVICE_MASTER), trial: 'no' });
+    await t.service.run(REQUEST);
+    expect(t.randoms).toEqual([32]);
+    expect(await kv(t.factory, LICENCE_MASTER_KEY)).toStrictEqual({ source: 'seed', master: toBase64Url(SEED) });
+  });
+
+  it('says it on every request that answers a token: the create, a join, a purchase and a voucher', async () => {
+    const t = setup({ respond: lockedAnswer });
+    await t.service.run({ ...DECLINED, household: { label: 'LG OLED55A1PVA' } });
+    await t.service.run({ ...DECLINED, household: { label: 'LG OLED55A1PVA', code: CODES[1]! } });
+    await t.service.run({ ...DECLINED, purchase: { country: 'SA', store: 'fake', product: 'lifetime', receipt: 'fake-AbC_12-xyz' } });
+    await t.service.run({ ...DECLINED, voucher: '0123456789AB' });
+    expect(t.sent.map((s) => s.url.slice(BASE.length))).toEqual(['/v1/licence/household', '/v1/licence/seat', '/v1/licence/purchase', '/v1/licence/redeem']);
+    const schemas = [householdSeatRequestSchema, householdSeatRequestSchema, purchaseRequestSchema, licenceRedeemRequestSchema];
+    t.sent.forEach((s, i) => {
+      expect(s.body!.startsWith(APP + ','), s.url).toBe(true);
+      expect(schemas[i]!.parse(JSON.parse(s.body!)), s.url).toMatchObject({ trial: false });
+    });
+  });
+
+  it('offline before its first token, where its rule locks: locked from its first start, never a trial', async () => {
+    const t = setup({ respond: () => 'offline' });
+    const result = await t.service.run(DECLINED);
+    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'unchecked', seats: 0, now: T0, changesAt: null }, token: 'none', failure: 'network', household: false });
+    // The lock off for its rule: exempt, as any TV.
+    expect((await t.service.run({ ...DECLINED, policy: { ...POLICY, lockFrom: null } })).status.state).toBe('exempt');
+  });
+
+  it('goes by what it would have chosen when it can’t keep the choice', async () => {
+    const t = setup({ readOnly: true });
+    expect((await t.service.run(DECLINED)).status).toEqual({ state: 'locked', ends: null, reason: 'unchecked', seats: 0, now: T0, changesAt: null });
+    expect((await t.service.run(REQUEST)).status.state).toBe('trial');
+    expect((await t.service.run({ ...DECLINED, secret: DEVICE_ID })).status.state).toBe('trial');
+    expect(t.sent).toEqual([]);
+  });
+
+  it('refuses a `declined` that isn’t true or false', async () => {
+    const t = setup();
+    for (const declined of ['yes', 1, null]) {
+      await expect(t.service.run({ ...REQUEST, declined } as unknown as LicenceRunRequest), String(declined)).rejects.toThrow(TypeError);
     }
     expect(t.sent).toEqual([]);
   });

@@ -9,7 +9,7 @@ import { leaks } from '../../../e2e/no-plaintext';
 import * as checkRouteModule from '../src/app/v1/licence/check/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, countingLicence, LICENCE_BODY_MAX_BYTES, LICENCE_LIMITS, LICENCE_TOKEN_LIFE_MS, licenceRoute } from '../src/server/licence';
+import { checkLicence, countingLicence, LICENCE_BODY_MAX_BYTES, LICENCE_LIMITS, LICENCE_TOKEN_LIFE_MS, licenceRoute, redeemLicence } from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
 import { createDb } from '../src/server/db';
 import { MemoryRateLimiter, rateKey } from '../src/server/rate-limit';
@@ -76,12 +76,15 @@ interface Options {
   readonly secret?: string;
   /** Sent as the whole body. */
   readonly body?: unknown;
+  /** The body's `trial` (step 78x1a); left out when undefined. */
+  readonly trial?: boolean;
 }
 
 function request(tv: LicenceKeys, options: Options = {}, method = 'POST'): Request {
   const headers: Record<string, string> = { 'x-forwarded-for': options.ip ?? '203.0.113.1', 'content-type': 'application/json' };
   if (options.country !== undefined) headers['x-vercel-ip-country'] = options.country;
-  const body = options.body ?? { tvId: tv.tvId, secret: options.secret ?? tv.secret, platform: options.platform ?? 'webos', appVersion: options.appVersion ?? '1.1.0' };
+  const fields = { tvId: tv.tvId, secret: options.secret ?? tv.secret, platform: options.platform ?? 'webos', appVersion: options.appVersion ?? '1.1.0' };
+  const body = options.body ?? (options.trial === undefined ? fields : { ...fields, trial: options.trial });
   return new Request('http://localhost:3100/v1/licence/check', { method, headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
 }
 
@@ -192,7 +195,7 @@ describe('a TV’s first check', () => {
     expect(tokenDoc(got)).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'exempt', seats: 0, serverNow: T0, expiresAt: T0 + WEEK });
     // Another key doesn't verify it.
     expect(verifyLicenceToken(licenceTokenResponseSchema.parse(got.body), [DEV_PUBLIC_KEY])).toBe(false);
-    expect(await trial(tv)).toStrictEqual({ tvIdHash: tokenHash(tv.tvId), secretHash: tokenHash(tv.secret), platform: 'tizen', firstSeen: new Date(T0), lockFrom: null });
+    expect(await trial(tv)).toStrictEqual({ tvIdHash: tokenHash(tv.tvId), secretHash: tokenHash(tv.secret), platform: 'tizen', firstSeen: new Date(T0), lockFrom: null, noTrial: false });
     expect(tv.tvIdHash).toBe(tokenHash(tv.tvId));
   });
 
@@ -352,6 +355,86 @@ describe('the trial', () => {
     clock = T0 + DAY;
     expect(await state(tv, {}, { ...locked(T0 + 2 * DAY), db: () => racing })).toMatchObject({ state: 'trial', trialEnds: other + 42 * DAY });
     expect(await trial(tv)).toMatchObject({ lockFrom: new Date(other) });
+  });
+});
+
+describe('a TV with no trial (it said "Not now" to its ID: `trial: false`, step 78x1a)', () => {
+  it('makes its row with its trial over: locked from its first check wherever a rule locks, whatever trialDays', async () => {
+    const tv = newTv();
+    expect(await state(tv, { trial: false }, locked(T0 - 30 * DAY))).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'locked', seats: 0, serverNow: T0, expiresAt: T0 + WEEK });
+    expect(await trial(tv)).toMatchObject({ firstSeen: new Date(T0), lockFrom: new Date(T0), noTrial: true });
+    clock = T0 + 400 * DAY;
+    expect(await state(tv, { trial: false }, locked(T0 - 30 * DAY, 365))).toMatchObject({ state: 'locked' });
+  });
+
+  it('is exempt where no rule locks; a rule switched on later locks it from its `from`, free until then (no trial after it)', async () => {
+    const tv = newTv();
+    expect(await state(tv, { trial: false })).toMatchObject({ state: 'exempt' });
+    expect(await state(tv, { trial: false }, deps({ policy: policy([{ id: 'off', match: {}, lock: false }]) }))).toMatchObject({ state: 'exempt' });
+    expect(await trial(tv)).toMatchObject({ lockFrom: null, noTrial: true });
+    // A lock that comes on in 10 days: as for any TV, free until then; then locked at once.
+    const from = T0 + 10 * DAY;
+    clock = T0 + 5 * DAY;
+    expect(await state(tv, {}, locked(from))).toMatchObject({ state: 'trial', trialEnds: from });
+    clock = from - 1;
+    expect(await state(tv, {}, locked(from))).toMatchObject({ state: 'trial', trialEnds: from });
+    clock = from;
+    expect(await state(tv, {}, locked(from))).toMatchObject({ state: 'locked' });
+    expect(await trial(tv)).toMatchObject({ firstSeen: new Date(T0), lockFrom: new Date(from), noTrial: true });
+  });
+
+  it('is licensed by a licence, as any TV', async () => {
+    const tv = newTv();
+    expect(await state(tv, { trial: false }, locked())).toMatchObject({ state: 'locked' });
+    await licence({ tv }, 'lifetime');
+    expect(await state(tv, { trial: false }, locked())).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+  });
+
+  it('counts only when the row is made: a TV seen before keeps its trial, whatever it sends later', async () => {
+    const tv = newTv();
+    expect(await state(tv, {}, locked())).toMatchObject({ state: 'trial', trialEnds: T0 + 42 * DAY });
+    clock = T0 + DAY;
+    expect(await state(tv, { trial: false }, locked())).toMatchObject({ state: 'trial', trialEnds: T0 + 42 * DAY });
+    expect(await trial(tv)).toMatchObject({ lockFrom: new Date(T0), noTrial: false });
+    // And the other way: a no-trial row stays so when the flag is left out.
+    const none = newTv();
+    await check(none, { trial: false });
+    expect(await state(none, {}, locked())).toMatchObject({ state: 'locked' });
+    expect(await state(none, { trial: true }, locked())).toMatchObject({ state: 'locked' });
+  });
+
+  it('gets a trial, as before, with `trial: true` or none', async () => {
+    const [yes, unsaid] = [newTv(), newTv()];
+    expect(await state(yes, { trial: true }, locked())).toMatchObject({ state: 'trial', trialEnds: T0 + 42 * DAY });
+    expect(await state(unsaid, {}, locked())).toMatchObject({ state: 'trial', trialEnds: T0 + 42 * DAY });
+    expect(await trial(yes)).toMatchObject({ lockFrom: new Date(T0), noTrial: false });
+    expect(await trial(unsaid)).toMatchObject({ noTrial: false });
+  });
+
+  it('is free before a lock’s `from`, licensed by a pass while it holds, and locked after it', async () => {
+    const tv = newTv();
+    clock = T0 + 5 * DAY;
+    expect(await state(tv, { trial: false }, locked(T0 + 10 * DAY))).toMatchObject({ state: 'trial', trialEnds: T0 + 10 * DAY });
+    await licence({ tv }, 'pass', T0 + 30 * DAY);
+    expect(await state(tv, {}, locked(T0 + 10 * DAY))).toMatchObject({ state: 'licensed' });
+    clock = T0 + 31 * DAY;
+    expect(await state(tv, {}, locked(T0 + 10 * DAY))).toMatchObject({ state: 'locked' });
+  });
+
+  it('is made the same way by any first request that makes a row: a redeem, even of a voucher nobody has', async () => {
+    const tv = newTv();
+    const body = { tvId: tv.tvId, secret: tv.secret, platform: 'tizen', appVersion: '1.1.0', trial: false, code: '7K3M9QZT2W4X' };
+    const sent = new Request('http://localhost:3100/v1/licence/redeem', { method: 'POST', headers: { 'x-forwarded-for': '203.0.113.1', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    expect((await redeemLicence(locked(), sent)).status).toBe(404);
+    expect(await trial(tv)).toMatchObject({ firstSeen: new Date(T0), lockFrom: null, noTrial: true });
+    expect(await state(tv, {}, locked())).toMatchObject({ state: 'locked' });
+  });
+
+  it('refuses a `trial` that isn’t true or false (400), writing nothing', async () => {
+    const tv = newTv();
+    const got = await check(tv, { body: { tvId: tv.tvId, secret: tv.secret, platform: 'webos', appVersion: '1.1.0', trial: 'no' } }, locked());
+    expect(got.status).toBe(400);
+    expect(await trial(tv)).toBeUndefined();
   });
 });
 

@@ -129,6 +129,9 @@ model Trial {
   /// first check under a rule that locks. The trial counts from it. Null while no rule has locked
   /// this TV's store and country.
   lockFrom   DateTime?
+  /// No free trial (RELAY step 78x1a): its first request said `trial: false` (it said "Not now" to
+  /// its device ID). Its trial lasts 0 days from `lockFrom`. Written once, with the row.
+  noTrial    Boolean   @default(false)
   seat       Seat?
   licences   Licence[]
 }

@@ -9,6 +9,11 @@
  *   ID's, else derived here (scrypt). Otherwise a random 32-byte seed of the TV's own, which the
  *   backup never carries. If it can't be kept, no check is sent (`storage`): a seed that isn't
  *   kept would make a new TV at each run.
+ * - **No free trial after "Not now"** (step 78x1a, decision 11): a seed chosen for a run that says
+ *   `declined` is kept with `trial: false`. Every request that answers a token then carries
+ *   `"trial":false` after the four fields, so the server makes the TV's row with no trial, and the
+ *   state counts none before the first token either (`licenceStatus`'s `trial`). A seed chosen with
+ *   no ID otherwise (the platform gave none) keeps its trial until Omar decides that case.
  * - **The clock and the first start** (`licence-state.ts`): the floor grows by main's running-time
  *   count (`counted`) and takes a fresh token's `serverNow`; `licence.first` is the trusted time
  *   of the first run.
@@ -106,6 +111,11 @@ export interface LicenceMasterRecord {
   source: LicenceSource;
   /** 32 bytes, base64url. */
   master: string;
+  /**
+   * `false`: no free trial (step 78x1a): the seed of a TV that said "Not now" to its ID. Every
+   * request then says `"trial":false`, and the server makes its row with no trial. Absent: a trial.
+   */
+  trial?: boolean;
 }
 
 /** One run of the licence worker. */
@@ -119,6 +129,11 @@ export interface LicenceRunRequest {
   appId: string;
   /** The device ID after "Allow" (the backup's request), else `null`. Only the first run that chooses reads it. */
   secret: string | null;
+  /**
+   * The user said "Not now" to the device ID (step 78x1a): with no `secret`, the seed chosen has no
+   * free trial. Only the first run that chooses reads it; absent is `false` (the platform gave no ID).
+   */
+  declined?: boolean;
   /** The config's licence policy for this TV (`ConfigPolicy.licence`), `null` without one. */
   policy: PolicyLicence | null;
   /** The app's running time this install has counted, in ms (main's count). */
@@ -288,6 +303,7 @@ function checkRequest(request: LicenceRunRequest): void {
   if (typeof appVersion !== 'string' || versionParts(appVersion) === null) throw new TypeError("A licence run's version is major.minor.patch");
   if (typeof appId !== 'string' || appId === '') throw new TypeError('A licence run needs the app id');
   if (secret !== null && (typeof secret !== 'string' || secret === '')) throw new TypeError("A licence run's secret is a device ID or null");
+  if (request.declined !== undefined && typeof request.declined !== 'boolean') throw new TypeError("A licence run's `declined` is true or false");
   if (policy !== null && !isPolicy(policy)) throw new TypeError("A licence run's policy is the config's, or null");
   if (typeof counted !== 'number' || !isFinite(counted) || counted < 0) throw new TypeError("A licence run's count is a time in ms");
   if (household !== undefined && household !== null && (typeof household !== 'object' || !isLabel(household.label))) throw new TypeError("A create's label is text of 1 to 160 bytes");
@@ -342,11 +358,24 @@ function linkFailure(answer: { failure: LicenceFailure; status: number }): Licen
 
 /** The kept master record's bytes, or `null` when it isn't one. */
 function readLicenceMaster(record: unknown): Uint8Array | null {
+  const kept = readKeptMaster(record);
+  return kept === null ? null : kept.master;
+}
+
+/** The TV's licence keys, and whether it has a free trial (step 78x1a). */
+interface TvKeys {
+  readonly keys: LicenceKeys;
+  readonly trial: boolean;
+}
+
+/** The kept master record's bytes and whether the TV has a trial (step 78x1a), or `null` when it isn't one. */
+function readKeptMaster(record: unknown): { master: Uint8Array; trial: boolean } | null {
   if (typeof record !== 'object' || record === null) return null;
-  const { source, master } = record as Partial<LicenceMasterRecord>;
+  const { source, master, trial } = record as Partial<LicenceMasterRecord>;
   if ((source !== 'device' && source !== 'seed') || typeof master !== 'string') return null;
+  if (trial !== undefined && typeof trial !== 'boolean') return null;
   const bytes = fromBase64Url(master);
-  return bytes !== null && bytes.length === 32 ? bytes : null;
+  return bytes !== null && bytes.length === 32 ? { master: bytes, trial: trial !== false } : null;
 }
 
 /** The text's JSON value, `undefined` when it isn't JSON. */
@@ -435,13 +464,17 @@ export class LicenceService {
       let failure: LicenceFailure | null = null;
       let fresh: unknown = null;
       let household = readHousehold(await kvValue(db, LICENCE_HOUSEHOLD_KEY)) !== null;
+      // A TV with no trial (step 78x1a) has none before its first token either; a choice that
+      // couldn't be kept goes by what it would have chosen.
+      let trial = true;
       if (policy !== null) {
         const keys = await this.keys(db, request);
+        trial = keys !== null ? keys.trial : request.secret !== null || request.declined !== true;
         if (keys !== null) {
-          token = readToken(await kvValue(db, LICENCE_TOKEN_KEY), policy.tokenKeys, keys);
+          token = readToken(await kvValue(db, LICENCE_TOKEN_KEY), policy.tokenKeys, keys.keys);
           if (token !== null) source = 'cached';
         }
-        if (onCached) onCached(this.result(policy, token, first, clock, source, null, household));
+        if (onCached) onCached(this.result(policy, token, first, clock, source, null, household, trial));
         // A create keeps its household first: a code that can't be kept is never sent.
         const made = keys !== null && create ? (joining !== null ? { code: joining, key: await this.deriveHousehold(joining) } : await this.household(db)) : null;
         if (made !== null && joining === null) household = true;
@@ -459,7 +492,7 @@ export class LicenceService {
             failure = named && answer.status === 404 ? 'unknown' : voucher !== null && answer.status === 409 ? 'used' : answer.failure;
           } else {
             const value = parseJson(answer.text);
-            const doc = readToken(value, policy.tokenKeys, keys);
+            const doc = readToken(value, policy.tokenKeys, keys.keys);
             if (doc === null || (token !== null && doc.serverNow < token.serverNow)) {
               failure = 'bad-token';
             } else {
@@ -475,19 +508,19 @@ export class LicenceService {
           }
         }
       } else {
-        if (onCached) onCached(this.result(null, null, first, clock, source, null, household));
+        if (onCached) onCached(this.result(null, null, first, clock, source, null, household, trial));
         // No key could verify the token of a create, a purchase or a voucher.
         if (create || buying !== null || voucher !== null) failure = 'refused';
       }
       await this.keep(db, clock, keptFirst === null ? first : null, fresh);
-      return this.result(policy, token, first, clock, source, failure, household);
+      return this.result(policy, token, first, clock, source, failure, household, trial);
     } finally {
       db.close();
     }
   }
 
-  private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, first: number, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null, household: boolean): LicenceResult {
-    return { status: licenceStatus({ policy, token, first, now: trustedNow(clock, this.clock.now()) }), token: source, failure, household };
+  private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, first: number, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null, household: boolean, trial: boolean): LicenceResult {
+    return { status: licenceStatus({ policy, token, first, now: trustedNow(clock, this.clock.now()), trial }), token: source, failure, household };
   }
 
   /**
@@ -630,16 +663,21 @@ export class LicenceService {
     return progress.data.state === 'done' ? { state: 'done', status: progress.data.status } : { state: progress.data.state };
   }
 
-  /** The TV's licence keys from the kept master, or one chosen and kept now; `null` when it can't be kept. */
-  private async keys(db: IDBDatabase, request: LicenceRunRequest): Promise<LicenceKeys | null> {
-    const kept = readLicenceMaster(await kvValue(db, LICENCE_MASTER_KEY));
-    if (kept !== null) return licenceKeys(kept);
+  /**
+   * The TV's licence keys from the kept master, or one chosen and kept now, with whether it has a
+   * trial (step 78x1a: not a seed chosen after "Not now"); `null` when it can't be kept.
+   */
+  private async keys(db: IDBDatabase, request: LicenceRunRequest): Promise<TvKeys | null> {
+    const kept = readKeptMaster(await kvValue(db, LICENCE_MASTER_KEY));
+    if (kept !== null) return { keys: licenceKeys(kept.master), trial: kept.trial };
     let record: LicenceMasterRecord;
     if (request.secret !== null) {
       const check = secretCheck(request.platform, request.appId, request.secret);
       const backup = readMasterRecord(await kvValue(db, BACKUP_MASTER_KEY), check);
       const master = backup !== null ? backup : await this.derive(request.secret, request.platform, request.appId);
       record = { source: 'device', master: toBase64Url(master) };
+    } else if (request.declined === true) {
+      record = { source: 'seed', master: toBase64Url(this.random(32)), trial: false };
     } else {
       record = { source: 'seed', master: toBase64Url(this.random(32)) };
     }
@@ -650,7 +688,7 @@ export class LicenceService {
     } catch {
       return null;
     }
-    return licenceKeys(fromBase64Url(record.master)!);
+    return { keys: licenceKeys(fromBase64Url(record.master)!), trial: record.trial !== false };
   }
 
   /** Keeps the clock, the first start (when new) and a fresh token: best effort, the next run tries again. */
@@ -667,12 +705,17 @@ export class LicenceService {
     }
   }
 
-  /** The check's four fields, as JSON without its closing brace (base64url, an enum and a version need no escaping). */
-  private fields(request: LicenceRunRequest, keys: LicenceKeys): string {
-    return '{"tvId":"' + keys.tvId + '","secret":"' + keys.secret + '","platform":"' + request.platform + '","appVersion":"' + request.appVersion + '"';
+  /**
+   * The check's four fields, as JSON without its closing brace (base64url, an enum and a version
+   * need no escaping), and `"trial":false` for a TV with no trial (step 78x1a).
+   */
+  private fields(request: LicenceRunRequest, tv: TvKeys): string {
+    const keys = tv.keys;
+    const app = '{"tvId":"' + keys.tvId + '","secret":"' + keys.secret + '","platform":"' + request.platform + '","appVersion":"' + request.appVersion + '"';
+    return tv.trial ? app : app + ',"trial":false';
   }
 
-  private check(request: LicenceRunRequest, keys: LicenceKeys): Promise<Answer> {
+  private check(request: LicenceRunRequest, keys: TvKeys): Promise<Answer> {
     return this.post(request.base + '/v1/licence/check', this.fields(request, keys) + '}');
   }
 
@@ -680,7 +723,7 @@ export class LicenceService {
    * The create (step 73a), or a join (step 73b1: `/seat`): the check's fields, the household's id
    * and auth, and the label sealed under its label key.
    */
-  private create(request: LicenceRunRequest, keys: LicenceKeys, made: { code: string; key: Uint8Array }, label: string, join: boolean): Promise<Answer> {
+  private create(request: LicenceRunRequest, keys: TvKeys, made: { code: string; key: Uint8Array }, label: string, join: boolean): Promise<Answer> {
     const household = householdKeys(made.key);
     const sealed = sealSeatLabel(label, household.labelKey);
     const body = this.fields(request, keys) + ',"householdId":"' + household.householdId + '","auth":"' + household.auth + '","label":{"nonce":"' + sealed.nonce + '","ct":"' + sealed.ct + '"}}';
@@ -688,14 +731,14 @@ export class LicenceService {
   }
 
   /** A purchase (step 74a2): the check's fields, the household's id and auth, and the purchase's four (each checked, so none needs escaping). */
-  private purchase(request: LicenceRunRequest, keys: LicenceKeys, key: Uint8Array, buying: LicencePurchase): Promise<Answer> {
+  private purchase(request: LicenceRunRequest, keys: TvKeys, key: Uint8Array, buying: LicencePurchase): Promise<Answer> {
     const household = householdKeys(key);
     const body = this.fields(request, keys) + ',"householdId":"' + household.householdId + '","auth":"' + household.auth + '","country":"' + buying.country + '","store":"' + buying.store + '","product":"' + buying.product + '","receipt":"' + buying.receipt + '"}';
     return this.post(request.base + '/v1/licence/purchase', body);
   }
 
   /** A voucher (step 74a2): the check's fields and the code. */
-  private redeem(request: LicenceRunRequest, keys: LicenceKeys, code: string): Promise<Answer> {
+  private redeem(request: LicenceRunRequest, keys: TvKeys, code: string): Promise<Answer> {
     return this.post(request.base + '/v1/licence/redeem', this.fields(request, keys) + ',"code":"' + code + '"}');
   }
 
