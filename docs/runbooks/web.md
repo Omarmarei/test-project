@@ -1268,8 +1268,9 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
 - **"This browser doesn't have the code"** (another browser or device, storage cleared, 30 days
   past, or "I've saved it" tapped): the buyer
   writes to the contact address with the reference on Paymentwall's receipt. The server keeps only
-  the code's hash; a replacement code is step 78w3b's `pnpm licence reissue --order <id>` (until
-  then, `lookup` shows whether a TV used the code).
+  the code's hash; support replaces the code with `pnpm licence reissue --order <id>` (step 78w3b,
+  [licence.md](licence.md) "Reissues"), which closes the lost one. It refuses when a TV used the
+  code.
 - **By hand** (`pnpm build:web`, then `next start` with made-up `PAYMENTWALL_*` values and
   `LABLO_WEB_PRICES`): open `/buy`, pick an offer; the tab goes to Paymentwall's URL (don't pay with
   made-up keys). Sign a type 0 pingback for the order (above), then open

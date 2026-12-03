@@ -4,6 +4,7 @@
  *
  *   voucher --kind lifetime|pass|lock [--uses N] [--count M] [--yes]
  *   refund (--store samsung|paymentwall|fake --ref <ref> | --voucher <code> | --licence <number>) [--yes]
+ *   reissue --order <id> [--yes]
  *   seat-remove (--code | --household <id>) (--seat <id> | --all) [--yes]
  *   lookup (--store … --ref … | --voucher <code> | --licence <number> | --code | --household <id>)
  *
@@ -11,7 +12,7 @@
  *   with "(not local)" for any host but this machine's.
  * - **Writes are dry runs until `--yes`:** they print what they would change, and write nothing.
  *   A production write is Omar's word each time (global CLAUDE.md).
- * - **A voucher's code is printed once,** when it is made; the row keeps its hash.
+ * - **A voucher's code is printed once,** when it is made (a reissue's too); the row keeps its hash.
  * - **The Lablo code is asked for** (`--code` takes no value: a shell keeps its history), read as
  *   a TV reads a typed one, and turned into the household's id and label key here. Only the id
  *   reaches the database; with the key the seats' labels open, so support can tell the TVs apart.
@@ -23,14 +24,17 @@ import { bytes16, bytes32, LICENCE_SEATS_MAX, voucherCode } from '@lablo/protoco
 import type { PrismaClient } from '../src/generated/prisma/client';
 import type { VoucherKind } from '../src/server/licence';
 import { countingLicence, newVoucherCode, VOUCHER_KINDS } from '../src/server/licence';
-import type { HouseholdFound, LicenceRef, LicenceRow, ReceiptStore, VoucherFound, WebOrderFound } from './licence-admin';
-import { findHousehold, findLicences, findVoucher, findWebOrder, householdLicences, makeVouchers, RECEIPT_STORES, refundLicences, removeSeats, revokeVoucher, seatCount } from './licence-admin';
+import { pingbackOrderId } from '../src/server/stores/paymentwall';
+import type { HouseholdFound, LicenceRef, LicenceRow, ReceiptStore, ReissueOutcome, VoucherFound, WebOrderFound } from './licence-admin';
+import { findHousehold, findLicences, findVoucher, findWebOrder, findWebOrderById, householdLicences, makeVouchers, RECEIPT_STORES, refundLicences, reissueOrderCode, reissueRefusal, removeSeats, revokeVoucher, seatCount } from './licence-admin';
 
 export const LICENCE_USAGE: string[] = [
   'pnpm licence voucher --kind lifetime|pass|lock [--uses N] [--count M] [--yes]',
   '    makes M codes (1 to 500, default 1) of N uses each (1 to 1000, default 1); each code is printed once',
   'pnpm licence refund (--store samsung|paymentwall|fake --ref <ref> | --voucher <code> | --licence <number>) [--yes]',
   '    refunds a licence (its TVs lock at their next check); --voucher refunds all it gave and closes it',
+  'pnpm licence reissue --order <id> [--yes]',
+  '    replaces a lost code of a paid website order no TV used: the old code closes, the new one is printed once',
   'pnpm licence seat-remove (--code | --household <id>) (--seat <id> | --all) [--yes]',
   '    frees one seat of the household, or all of them',
   'pnpm licence lookup (--store … --ref … | --voucher <code> | --licence <number> | --code | --household <id>)',
@@ -47,13 +51,14 @@ export type LicenceCommand =
   | { readonly command: 'help' }
   | { readonly command: 'voucher'; readonly kind: VoucherKind; readonly uses: number; readonly count: number; readonly yes: boolean }
   | { readonly command: 'refund'; readonly target: LicenceTarget; readonly yes: boolean }
+  | { readonly command: 'reissue'; readonly order: string; readonly yes: boolean }
   /** `seat` null: every seat. */
   | { readonly command: 'seat-remove'; readonly household: HouseholdRef; readonly seat: string | null; readonly yes: boolean }
   | { readonly command: 'lookup'; readonly target: LicenceTarget | HouseholdRef };
 
 type Refused = { readonly error: string };
 
-const COMMANDS = ['voucher', 'refund', 'seat-remove', 'lookup'] as const;
+const COMMANDS = ['voucher', 'refund', 'reissue', 'seat-remove', 'lookup'] as const;
 type CommandName = (typeof COMMANDS)[number];
 
 const OPTIONS = {
@@ -65,6 +70,7 @@ const OPTIONS = {
   ref: { type: 'string' },
   voucher: { type: 'string' },
   licence: { type: 'string' },
+  order: { type: 'string' },
   code: { type: 'boolean' },
   household: { type: 'string' },
   seat: { type: 'string' },
@@ -95,6 +101,7 @@ type Values = { -readonly [K in keyof typeof OPTIONS]?: (typeof OPTIONS)[K]['typ
 const ALLOWED: Readonly<Record<CommandName, readonly string[]>> = {
   voucher: ['kind', 'uses', 'count', 'yes'],
   refund: ['store', 'ref', 'voucher', 'licence', 'yes'],
+  reissue: ['order', 'yes'],
   'seat-remove': ['code', 'household', 'seat', 'all', 'yes'],
   lookup: ['store', 'ref', 'voucher', 'licence', 'code', 'household'],
 };
@@ -185,7 +192,7 @@ export function parseLicenceArgs(argv: readonly string[]): LicenceCommand | Refu
   }
   if (argv.length === 0 || values.help === true) return { command: 'help' };
   const [command, ...extra] = positionals;
-  if (!isCommand(command)) return { error: 'unknown command: voucher, refund, seat-remove or lookup' };
+  if (!isCommand(command)) return { error: 'unknown command: voucher, refund, reissue, seat-remove or lookup' };
   if (extra.length > 0) return { error: 'one command, then its options (--code takes no value: the CLI asks for the code)' };
   for (const name of Object.keys(values)) if (!ALLOWED[command].includes(name)) return { error: `--${name} doesn’t go with ${command}` };
   const yes = values.yes === true;
@@ -198,6 +205,11 @@ export function parseLicenceArgs(argv: readonly string[]): LicenceCommand | Refu
     const count = wholeNumber(values.count, COUNT_MAX);
     if (count === null) return { error: '--count is a whole number from 1 to 500' };
     return { command, kind, uses, count, yes };
+  }
+  if (command === 'reissue') {
+    if (values.order === undefined) return { error: 'reissue needs --order <id>' };
+    const order = pingbackOrderId(values.order);
+    return order === null ? { error: '--order is an order’s id: o and 32 lowercase hex characters' } : { command, order, yes };
   }
   if (command === 'seat-remove') {
     if ((values.code === true) === (values.household !== undefined)) return { error: 'seat-remove needs --code or --household' };
@@ -257,11 +269,19 @@ function voucherLines(found: VoucherFound): string[] {
   return [`voucher: ${found.kind}, uses ${found.uses} of ${found.maxUses}, made ${iso(found.createdAt)}`, ...licenceLines(found.licences)];
 }
 
-/** A website order (step 78w2): its kind and dates, its code's voucher (never the code) and the licences it gave. */
+/**
+ * A website order (step 78w2): its kind and dates, its code's voucher (never the code) and the
+ * licences it gave. A voucher made after the payment is a reissue's (step 78w3b).
+ */
 function webOrderLines(found: WebOrderFound): string[] {
   const dates = [`made ${iso(found.createdAt)}`, found.paidAt === null ? 'not paid' : `paid ${iso(found.paidAt)}`];
   if (found.refundedAt !== null) dates.push(`refunded ${iso(found.refundedAt)}`);
-  const voucher = found.voucher === null ? 'none (no payment came)' : `uses ${found.voucher.uses} of ${found.voucher.maxUses}${found.refundedAt === null ? '' : ', closed by the refund'}`;
+  let voucher = 'none (no payment came)';
+  if (found.voucher !== null) {
+    voucher = `uses ${found.voucher.uses} of ${found.voucher.maxUses}`;
+    if (found.paidAt !== null && found.voucher.createdAt > found.paidAt) voucher += `, reissued ${iso(found.voucher.createdAt)}`;
+    if (found.refundedAt !== null) voucher += ', closed by the refund';
+  }
   return [`website order ${found.id}: ${found.kind}, ${dates.join(', ')}`, `its code’s voucher: ${voucher}`, ...licenceLines(found.licences)];
 }
 
@@ -348,6 +368,47 @@ async function refundCommand(command: Extract<LicenceCommand, { command: 'refund
     io.now(),
   );
   io.out(`Refunded ${refunds(refunded, already)}.${lockNote(refunded)}`);
+  return 0;
+}
+
+/** Why a reissue was refused, as support reads it. */
+const REISSUE_REFUSED: Readonly<Record<Exclude<ReissueOutcome, 'reissued'>, string>> = {
+  none: 'No such order.',
+  unpaid: 'Refused: no payment for this order has reached Lablo, so it has no code to replace.',
+  refunded: 'Refused: the order was refunded, so its code stays closed.',
+  used: 'Refused: its code was used (its uses and licences are above), so a new one would be a second licence.',
+};
+
+/**
+ * Replaces a website buyer's lost code (step 78w3b): the order's lines, then a dry run, or the
+ * transaction and the new code printed once. Refused (1) for an order unknown, unpaid, refunded
+ * or whose code was used, by what it shows and again by what the transaction finds under its locks.
+ */
+async function reissueCommand(command: Extract<LicenceCommand, { command: 'reissue' }>, client: PrismaClient, io: CliIo): Promise<number> {
+  const found = await findWebOrderById(client, command.order);
+  if (found === null) {
+    io.err(REISSUE_REFUSED.none);
+    return 1;
+  }
+  for (const line of webOrderLines(found)) io.out(line);
+  const refusal = reissueRefusal(found);
+  if (refusal !== null) {
+    io.err(REISSUE_REFUSED[refusal]);
+    return 1;
+  }
+  if (!command.yes) {
+    io.out('Dry run: would replace its code with a new one; the old code would stop working.');
+    io.out(DRY_RUN);
+    return 0;
+  }
+  const code = newVoucherCode(io.random);
+  const outcome = await reissueOrderCode(client, found.id, code, io.now());
+  if (outcome !== 'reissued') {
+    io.err(REISSUE_REFUSED[outcome]);
+    return 1;
+  }
+  io.out('Replaced its code: the old one no longer works. The new code, shown this once:');
+  io.out(`  ${code}`);
   return 0;
 }
 
@@ -460,6 +521,7 @@ export async function runLicenceCli(argv: readonly string[], io: CliIo, connect:
     io.out(databaseLine(connection.url));
     if (command.command === 'voucher') return await makeCommand(command, connection.client, io);
     if (command.command === 'refund') return await refundCommand(command, connection.client, io);
+    if (command.command === 'reissue') return await reissueCommand(command, connection.client, io);
     if (command.command === 'seat-remove') return await seatRemoveCommand(command, connection.client, io);
     return await lookupCommand(command, connection.client, io);
   } catch (error) {

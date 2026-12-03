@@ -1,7 +1,8 @@
 # Runbook: the licence's admin CLI (`pnpm licence`)
 
 The support path of [ADR-016](../adr/ADR-016-licence-trial-token-household.md): vouchers, refunds,
-seat resets and lookups, run by hand against the licence tables (RELAY step 71d). The code is in
+a website buyer's lost code, seat resets and lookups, run by hand against the licence tables (RELAY
+steps 71d and 78w3b). The code is in
 `apps/web/admin/` (`licence.ts` the entry, `licence-cli.ts` the commands, `licence-admin.ts` the
 database work); the routes the TVs call are in [web.md](web.md) "The licence routes".
 
@@ -11,7 +12,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - **Every run's first line names it:** `database: <host>:<port>/<name>`, never the user or the
   password, with `(not local)` for any host but `localhost`, `127.0.0.1` or `[::1]`. Read it
   before anything else.
-- **Writes are dry runs until `--yes`.** `voucher`, `refund` and `seat-remove` print what they
+- **Writes are dry runs until `--yes`.** `voucher`, `refund`, `reissue` and `seat-remove` print what they
   would change, with counts, and write nothing. `lookup` only reads.
 - **A production write is Omar's word, each time** (global CLAUDE.md). Run the dry run, show him
   its output, and rerun with `--yes` only after his yes. Nothing is in production before step 34.
@@ -30,6 +31,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 | `pnpm licence refund --store samsung\|paymentwall\|fake --ref <ref> [--yes]` | refunds the licence of that purchase | with `--yes` |
 | `pnpm licence refund --licence <number> [--yes]` | refunds that licence | with `--yes` |
 | `pnpm licence refund --voucher <code> [--yes]` | refunds every licence the voucher gave and closes it | with `--yes` |
+| `pnpm licence reissue --order <id> [--yes]` | replaces a website buyer's lost code (a paid order's, no TV used it): the old code closes, the new one is printed once | with `--yes` |
 | `pnpm licence seat-remove (--code \| --household <id>) (--seat <id> \| --all) [--yes]` | frees a seat of the household, or all of them | with `--yes` |
 | `pnpm licence lookup --voucher <code>` | the voucher: kind, uses, made, its licences | no |
 | `pnpm licence lookup --store … --ref …` or `--licence <number>` | the licence, and its household's seat count | no |
@@ -48,8 +50,9 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 
 - **A code** is 12 characters of Crockford's alphabet (0–9 and A–Z without I, L, O and U), about
   60 random bits. The CLI prints each once; the server keeps its SHA-256 only, so a lost code is
-  gone: make another and close the old one (`refund --voucher`). The CLI reads a typed code as
-  the TV does: spaces and dashes dropped, lower case as upper, I and L as 1, O as 0.
+  gone: make another and close the old one (`refund --voucher`). A website order's lost code has
+  its own command, `reissue` (below). The CLI reads a typed code as the TV does: spaces and dashes
+  dropped, lower case as upper, I and L as 1, O as 0.
 - **Uses:** one TV uses a `lifetime` or `pass` code once (the same TV again gets its token and
   uses nothing more). A `lock` code uses a use at every redeem, the same TV's too, because it
   writes no licence to find again.
@@ -85,6 +88,39 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   `--voucher <code>` for all of them, which also closes the voucher (`uses` set to `maxUses`): no
   TV can redeem it after. A refunded TV can't redeem the same voucher again.
 
+### Reissues (a website buyer's lost code, step 78w3b)
+- **Who it's for:** a buyer on the website (`/buy`) who paid but no longer has the code (another
+  browser or device, storage cleared, 30 days past, "I've saved it" tapped), and no TV has used
+  it. The server keeps only the code's hash, so it can't show the code again: it replaces it.
+- **Find the order:** the buyer writes with the reference on Paymentwall's receipt (`ref`), or the
+  order id in the page's address (`/buy?order=o…`). `pnpm licence lookup --store paymentwall --ref
+  <ref>` prints `website order <id>: …`.
+- **`pnpm licence reissue --order <id>`** prints the order (as `lookup` does), then a dry run.
+  With `--yes`, one transaction:
+  1. locks the order's row and checks again that it is paid and not refunded;
+  2. closes its code's voucher (`uses` set to `maxUses`), only while no TV has used it;
+  3. writes a new code's voucher of the order's kind (`pass` or `lifetime`), one use;
+  4. points the order at the new code.
+
+  The new code is printed once (`The new code, shown this once:`). Send it to the buyer; it
+  redeems on a TV like any voucher.
+- **Refused (exit 1, nothing written), with why:**
+  - `No such order.`: the id is wrong (an unpaid order is swept after 30 days, too).
+  - `no payment for this order has reached Lablo`: unpaid. Check Paymentwall's dashboard: a late
+    or lost pingback is resent from there.
+  - `the order was refunded, so its code stays closed`: refunded or charged back.
+  - `its code was used`: a TV redeemed it, so it isn't lost. The licence above is that TV's, with
+    its household if it has one (`lookup --household <id>`). The buyer's other TVs join that
+    household with its Lablo code. A code support closed by hand (`refund --voucher`) is refused
+    the same way.
+- **Races:** a redeem of the old code that is committing first wins (the reissue then refuses);
+  a refund's pingback that arrives during a reissue waits for it, then closes the new code.
+- **After a reissue:**
+  - the old code answers "used up" on every TV;
+  - a later refund or chargeback closes the new code and refunds what it gave;
+  - `lookup` shows `its code’s voucher: …, reissued <date>`.
+  A second loss is reissued the same way: only the newest code works.
+
 ### Seat resets
 - **The household is named by its Lablo code** (`--code`): the user reads it off any of their TVs
   (Settings, step 73a). The CLI asks for it (`Lablo code: `); never put it on the command line,
@@ -106,9 +142,9 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   refunded, owner), then `household <id>: <n> of 5 seats`.
 - **`lookup --store paymentwall --ref <ref>`** also finds a **website order** (step 78w2) when no
   licence has that `ref`: `website order <id>: <kind>, made <date>, paid <date>` (or `not paid`),
-  `, refunded <date>` once refunded; then `its code’s voucher: uses <n> of <max>` (`, closed by
-  the refund`; `none (no payment came)` when a refund came first), then the licences its code
-  gave. The code itself is never shown (the server has only its hash). Neither found: `No licence
+  `, refunded <date>` once refunded; then `its code’s voucher: uses <n> of <max>` (`, reissued
+  <date>` after a reissue; `, closed by the refund`; `none (no payment came)` when a refund came
+  first), then the licences its code gave. The code itself is never shown (the server has only its hash). Neither found: `No licence
   or website order found.`
 - **`lookup --code` / `--household <id>`:** the household, its seats, its licences and
   `counts now:` (`lifetime`, `a pass until <date>` with the passes stacked, or `nothing`), as the
@@ -138,9 +174,9 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
    paymentwall --ref <ref>`). A refund or a chargeback goes through Paymentwall's dashboard: its
    type 2 pingback closes the code and refunds its licence by itself. The log's `order paid twice`
    means one order was paid twice: refund the second payment in Paymentwall's dashboard (the
-   code stays good). **"I lost my code"** before redeeming it: the server can't show it again (it
-   keeps only the hash); step 78w3 sets what support does then. After the redeem, the licence is
-   on the TV (and its household): nothing to re-send.
+   code stays good). **"I lost my code"** before redeeming it: `pnpm licence reissue --order <id>`
+   (the dry run first, then `--yes`; "Reissues" above), and send the buyer the new code. After the
+   redeem, the licence is on the TV (and its household): nothing to re-send, and `reissue` refuses.
 6. **A voucher code leaked:** `pnpm licence refund --voucher <code>`, then `--yes`.
 7. **A request to delete a household's data** (if counsel's text offers one): the CLI deletes
    seats only. By hand, in one transaction and with Omar's word: the household's licences, then
@@ -164,4 +200,9 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - `pnpm test:web`: `apps/web/test/licence-admin.web.test.ts` against Postgres (each command
   through `runLicenceCli` with the test's client: vouchers made and redeemed, dry runs that write
   nothing, refunds the token sees, the `lock` kind under a locking rule and an open one, seats
-  removed, the lookups, and the no-plaintext search over the output and every table).
+  removed, the lookups, and the no-plaintext search over the output and every table);
+  `apps/web/test/licence-reissue.web.test.ts` (step 78w3b: a reissue through the CLI and its
+  transaction, the old code used up and the new one licensing a TV, a pass order's kind kept, a
+  refund after a reissue, each refusal writing nothing even with `--yes`, a failed write rolled
+  back, and three races held from a second connection: a redeem, a refund, and a refund during a
+  reissue).
