@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LicenceSetupError } from '../src/server/licence-setup';
 import {
   newOrderId,
+  pageOrigin,
   ORDER_UNPAID_KEPT_MS,
   orderRequestSchema,
   resetSalePrices,
@@ -9,6 +10,7 @@ import {
   SALE_PAGE_PATH,
   SALE_PRICES_ENV,
   SALE_PRODUCT_NAMES,
+  saleModel,
   saleOffers,
   salePrices,
   salePricesFrom,
@@ -163,6 +165,69 @@ describe('the order’s id', () => {
       return new Uint8Array(n);
     });
     expect(asked).toStrictEqual([16]);
+  });
+});
+
+describe('the buy page’s origin, for the success URL (step 78w3)', () => {
+  const at = (headers: Record<string, string>, url = 'http://localhost:3101/v1/licence/order') => pageOrigin(new Request(url, { method: 'POST', headers }));
+
+  it('is the browser’s Origin when its host is the request’s Host', () => {
+    expect(at({ origin: 'http://127.0.0.1:3101', host: '127.0.0.1:3101' })).toBe('http://127.0.0.1:3101');
+    expect(at({ origin: 'https://lablo.example', host: 'lablo.example' }, 'https://lablo-abc.vercel.app/v1/licence/order')).toBe('https://lablo.example');
+  });
+
+  it.each([
+    ['no Origin', { host: '127.0.0.1:3101' }],
+    ['no Host', { origin: 'http://127.0.0.1:3101' }],
+    ['another host', { origin: 'https://evil.example', host: 'lablo.example' }],
+    ['another port', { origin: 'http://127.0.0.1:3102', host: '127.0.0.1:3101' }],
+    ['an opaque origin', { origin: 'null', host: '127.0.0.1:3101' }],
+    ['an Origin with a path', { origin: 'http://127.0.0.1:3101/buy', host: '127.0.0.1:3101' }],
+    ['an Origin with a trailing slash', { origin: 'http://127.0.0.1:3101/', host: '127.0.0.1:3101' }],
+    ['an Origin with a user', { origin: 'http://me@127.0.0.1:3101', host: '127.0.0.1:3101' }],
+    ['another scheme', { origin: 'ftp://127.0.0.1:3101', host: '127.0.0.1:3101' }],
+    ['no URL at all', { origin: 'lablo', host: 'lablo' }],
+  ])('is the request URL’s with %s', (_, headers) => {
+    expect(at(headers)).toBe('http://localhost:3101');
+  });
+});
+
+describe('the buy page’s model (step 78w3)', () => {
+  const prices = () => salePricesFrom(env(PRICES));
+
+  it('is off while the sale is off: the page answers 404, as the order route', () => {
+    expect(saleModel(() => null, 'SA')).toStrictEqual({ kind: 'off' });
+  });
+
+  it('gives the country’s offers, else the default’s, else none', () => {
+    expect(saleModel(prices, 'SA')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), 'SA') });
+    expect(saleModel(prices, null)).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), null) });
+    expect(saleModel(prices, 'US')).toStrictEqual({ kind: 'open', offers: [{ product: 'pass', amount: '19.99', currency: 'USD' }, { product: 'lifetime', amount: '49.99', currency: 'USD' }] });
+    const noDefault = () => salePricesFrom(env(JSON.stringify({ SA: { currency: 'SAR', pass: '75.00' } })));
+    expect(saleModel(noDefault, 'US')).toStrictEqual({ kind: 'open', offers: [] });
+  });
+
+  it('is unavailable while the prices are refused, and logs the variable, never the value', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const secretish = '{"*": {"currency": "usd", "pass": "1.00"}}';
+      expect(saleModel(() => salePricesFrom(env(secretish)), 'SA')).toStrictEqual({ kind: 'unavailable' });
+      expect(log).toHaveBeenCalledTimes(1);
+      const line = String(log.mock.calls[0]![0]);
+      expect(line).toMatch(/^sale: the buy page's prices refused \(LicenceSetupError: LABLO_WEB_PRICES /);
+      expect(line).not.toContain('usd');
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('lets any other failure through', () => {
+    const boom = new TypeError('boom');
+    expect(() =>
+      saleModel(() => {
+        throw boom;
+      }, 'SA'),
+    ).toThrow(boom);
   });
 });
 

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
@@ -6,7 +7,7 @@ import type * as Pg from 'pg';
 import { newBoxKeyPair, openHouseholdLink, openPairPayload, sha256, toBase64Url, utf8 } from '@lablo/crypto';
 import type { PairPayload, PairPurpose, PairStatus } from '@lablo/protocol';
 import { pairCreateResponseSchema, pairFileUrlResponseSchema, pairPayloadSchema, pairPollResponseSchema } from '@lablo/protocol';
-import { E2E_DATABASE, serverUrl, WEB, withDatabase } from '../test/web-db';
+import { E2E_DATABASE, E2E_PAYMENTWALL_ENV, serverUrl, WEB, withDatabase } from '../test/web-db';
 import { buildR2Origin, phoneCsp } from '../next.config';
 
 /**
@@ -219,4 +220,19 @@ export async function shot(page: Page, name: string): Promise<void> {
 /** Text without the isolates `catalog.ts` puts around a placeholder's value. */
 export function plain(text: string): string {
   return text.replace(/[\u2066-\u2069]/g, '');
+}
+
+/**
+ * A pingback for a website order (step 78w2), signed as Paymentwall signs version 3 with the e2e
+ * server's made-up secret: type 0 pays it (`REVENUE_PAYMENT` above the product's floor), type 2
+ * refunds it. `ref` is Paymentwall's reference for the payment.
+ */
+export function orderPingback(request: APIRequestContext, address: string, order: string, goodsid: 'LABLO_PASS_1Y' | 'LABLO_LIFETIME', type: '0' | '2', ref: string) {
+  const values: Record<string, string> = { uid: order, goodsid, slength: '', speriod: '', type, ref, sign_version: '3', ...(type === '0' ? { REVENUE_PAYMENT: '49.99' } : { reason: '1' }) };
+  const base = Object.keys(values)
+    .sort()
+    .map((name) => `${name}=${values[name]}`)
+    .join('');
+  const sig = createHash('sha256').update(base + E2E_PAYMENTWALL_ENV.PAYMENTWALL_SECRET_KEY, 'utf8').digest('hex');
+  return request.get(`/v1/licence/paymentwall?${new URLSearchParams({ ...values, sig }).toString()}`, { headers: { 'x-forwarded-for': address } });
 }

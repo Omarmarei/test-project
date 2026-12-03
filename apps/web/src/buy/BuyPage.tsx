@@ -1,0 +1,314 @@
+'use client';
+
+/**
+ * The buy page `/buy` (RELAY step 78w3, ADR-016 §F): the offers for the buyer's country; an order
+ * whose code this tab keeps before it goes to Paymentwall's widget; and, back at
+ * `/buy?order=<id>`, the bounded poll until the order is paid, then the code and how to use it on
+ * a TV. Nothing about the buyer is asked or kept. The flow is `flow.ts`'s; the words are
+ * `phone/catalog.ts`'s `buy.*`.
+ */
+import type { LicenceProduct } from '@lablo/protocol';
+import type { ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { BuyApi } from '../phone/api';
+import { createBuyApi } from '../phone/api';
+import type { MessageKey, Params } from '../phone/catalog';
+import { t as translate } from '../phone/catalog';
+import type { Lang } from '../phone/lang';
+import { dirOf } from '../phone/lang';
+import type { BuyView } from './flow';
+import { pollOrder, startOrder, viewAfterPoll } from './flow';
+import { groupVoucher, priceText } from './format';
+import type { StorageOf } from './keep';
+import { keptOrder } from './keep';
+import type { BuyOffer } from './order';
+import { isOrderId } from './order';
+import './buy.css';
+
+export interface BuyPageProps {
+  readonly lang: Lang;
+  /** The server's model: the offers for the buyer's country, or "unavailable" while the prices are refused. */
+  readonly model: { readonly kind: 'unavailable' } | { readonly kind: 'open'; readonly offers: readonly BuyOffer[] };
+  /** `?order=` as given (Paymentwall's success URL), or null. */
+  readonly order: string | null;
+  /** Support's address, for a lost code. */
+  readonly contact: string;
+  /** The legal pages' titles in `lang`. */
+  readonly terms: string;
+  readonly privacy: string;
+  /** Tests may pass their own API; the page's own calls its origin. */
+  readonly api?: BuyApi;
+}
+
+const NAME: Readonly<Record<LicenceProduct, MessageKey>> = { pass: 'buy.pass', lifetime: 'buy.lifetime' };
+const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { pass: 'buy.passLine', lifetime: 'buy.lifetimeLine' };
+
+const sessionStore: StorageOf = () => window.sessionStorage;
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+function firstView(order: string | null): BuyView {
+  if (order === null) return { kind: 'offers' };
+  return isOrderId(order) ? { kind: 'confirming' } : { kind: 'unknown' };
+}
+
+export function BuyPage({ lang, model, order, contact, terms, privacy, api: givenApi }: BuyPageProps): ReactNode {
+  const api = useMemo(() => givenApi ?? createBuyApi(), [givenApi]);
+  const [view, setView] = useState<BuyView>(() => firstView(order));
+  const [canCopy, setCanCopy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  const shown = useRef<string | null>(null);
+  const t = (key: MessageKey, params?: Params) => translate(lang, key, params);
+  // Each time the view turns to `confirming` (the first view, or "Check again") is one bounded poll.
+  const polling = order !== null && isOrderId(order) && view.kind === 'confirming';
+
+  useEffect(() => {
+    setCanCopy(typeof navigator !== 'undefined' && navigator.clipboard !== undefined);
+  }, []);
+
+  // Each new view's title takes the focus (a screen reader reads where the page went), but not on the first view.
+  useEffect(() => {
+    if (shown.current !== null && shown.current !== view.kind) title.current?.focus();
+    shown.current = view.kind;
+  }, [view.kind]);
+
+  useEffect(() => {
+    if (!polling || order === null) return;
+    const stop = { stopped: false };
+    void pollOrder(api, order, wait, stop).then((result) => {
+      if (!stop.stopped && result !== 'stopped') setView(viewAfterPoll(result, keptOrder(sessionStore, order)));
+    });
+    return () => {
+      stop.stopped = true;
+    };
+  }, [api, order, polling]);
+
+  async function buy(product: LicenceProduct): Promise<void> {
+    setView({ kind: 'ordering', product });
+    const started = await startOrder(api, sessionStore, product, lang);
+    if (started.kind !== 'leave') {
+      setView({ kind: started.kind });
+      return;
+    }
+    setView({ kind: 'leaving' });
+    window.location.assign(started.widget);
+  }
+
+  function checkAgain(): void {
+    setView({ kind: 'confirming' });
+  }
+
+  async function copy(code: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  const otherLang: Lang = lang === 'en' ? 'ar' : 'en';
+  const keptQuery = order !== null && isOrderId(order) ? `&order=${order}` : '';
+
+  const heading = (key: MessageKey) => (
+    <h1 className="buy__title" ref={title} tabIndex={-1} data-testid="buy-title">
+      {t(key)}
+    </h1>
+  );
+  const again = (label: MessageKey, onClick: () => void, testId: string) => (
+    <button type="button" className="buy__button" onClick={onClick} data-testid={testId}>
+      {t(label)}
+    </button>
+  );
+  const status = (key: MessageKey) => (
+    <p className="buy__status" role="status" data-testid="buy-status">
+      {t(key)}
+    </p>
+  );
+  const support = (
+    <p className="buy__p" data-testid="buy-support">
+      {t('buy.lostHelp')}{' '}
+      <a href={`mailto:${contact}`} dir="ltr" className="buy__mail">
+        {contact}
+      </a>
+    </p>
+  );
+
+  function offers(): ReactNode {
+    if (model.kind === 'unavailable') {
+      return (
+        <>
+          {heading('buy.title')}
+          <p className="buy__p" data-testid="buy-unavailable">
+            {t('buy.unavailable')}
+          </p>
+        </>
+      );
+    }
+    const busy = view.kind === 'ordering';
+    return (
+      <>
+        {heading('buy.title')}
+        {model.offers.length === 0 ? (
+          <p className="buy__p" data-testid="buy-none">
+            {t('buy.none')}
+          </p>
+        ) : (
+          <>
+            <p className="buy__p">{t('buy.body')}</p>
+            <ul className="buy__offers">
+              {model.offers.map((offer) => (
+                <li key={offer.product} className="buy__offer" data-testid={`buy-offer-${offer.product}`}>
+                  <h2 className="buy__name">{t(NAME[offer.product])}</h2>
+                  <p className="buy__p buy__muted">{t(LINE[offer.product])}</p>
+                  <button type="button" className="buy__button" disabled={busy} onClick={() => void buy(offer.product)} data-testid={`buy-${offer.product}`}>
+                    {t('buy.buy', { price: priceText(lang, offer.amount, offer.currency) })}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {busy ? status('buy.ordering') : null}
+            <p className="buy__p buy__muted">{t('buy.refund')}</p>
+            <h2 className="buy__subtitle">{t('buy.howTitle')}</h2>
+            <ol className="buy__steps">
+              <li>{t('buy.how1')}</li>
+              <li>{t('buy.how2')}</li>
+              <li>{t('buy.how3')}</li>
+            </ol>
+          </>
+        )}
+        <p className="buy__p buy__muted" data-testid="buy-privacy">
+          {t('buy.privacy')}
+        </p>
+      </>
+    );
+  }
+
+  function body(): ReactNode {
+    switch (view.kind) {
+      case 'offers':
+      case 'ordering':
+        return offers();
+      case 'leaving':
+        return (
+          <>
+            {heading('buy.title')}
+            {status('buy.leaving')}
+          </>
+        );
+      case 'storage':
+        return (
+          <>
+            {heading('buy.storageTitle')}
+            <p className="buy__p">{t('buy.storage')}</p>
+            {again('buy.tryAgain', () => setView({ kind: 'offers' }), 'buy-retry')}
+          </>
+        );
+      case 'limited':
+      case 'failed':
+        return (
+          <>
+            {heading('buy.title')}
+            <p className="buy__p" role="alert">
+              {t(view.kind === 'limited' ? 'buy.limited' : 'buy.failed')}
+            </p>
+            {again('buy.tryAgain', () => setView({ kind: 'offers' }), 'buy-retry')}
+          </>
+        );
+      case 'confirming':
+        return (
+          <>
+            {heading('buy.title')}
+            {status('buy.confirming')}
+          </>
+        );
+      case 'late':
+        return (
+          <>
+            {heading('buy.title')}
+            <p className="buy__p" data-testid="buy-late">
+              {t('buy.late')}
+            </p>
+            {again('buy.checkAgain', checkAgain, 'buy-check')}
+          </>
+        );
+      case 'paid':
+        return (
+          <>
+            {heading('buy.paidTitle')}
+            <p className="buy__p buy__muted" data-testid="buy-product">
+              {t(NAME[view.product])}
+            </p>
+            <div className="buy__code-box">
+              <p className="buy__label" id="buy-code-label">
+                {t('buy.codeLabel')}
+              </p>
+              <p className="buy__code" dir="ltr" aria-labelledby="buy-code-label" data-testid="buy-code">
+                {groupVoucher(view.code)}
+              </p>
+              {canCopy ? (
+                <button type="button" className="buy__button buy__button--quiet" onClick={() => void copy(view.code)} data-testid="buy-copy">
+                  {t(copied ? 'buy.copied' : 'buy.copy')}
+                </button>
+              ) : null}
+            </div>
+            <p className="buy__p buy__strong">{t('buy.keep')}</p>
+            <p className="buy__p">{t('buy.use')}</p>
+            <p className="buy__p">{t('buy.useLocked')}</p>
+            {view.product === 'pass' ? <p className="buy__p">{t('buy.passStarts')}</p> : null}
+          </>
+        );
+      case 'lost':
+        return (
+          <>
+            {heading('buy.lostTitle')}
+            <p className="buy__p">{t('buy.lost')}</p>
+            {support}
+          </>
+        );
+      case 'refunded':
+        return (
+          <>
+            {heading('buy.refundedTitle')}
+            <p className="buy__p">{t('buy.refunded')}</p>
+          </>
+        );
+      case 'unknown':
+        return (
+          <>
+            {heading('buy.unknownTitle')}
+            <p className="buy__p">{t('buy.unknown')}</p>
+            <a className="buy__button buy__button--link" href={`/buy?lang=${lang}`} data-testid="buy-again">
+              {t('buy.again')}
+            </a>
+          </>
+        );
+    }
+  }
+
+  return (
+    <main className="buy" lang={lang} dir={dirOf(lang)} data-testid="buy" data-view={view.kind} data-lang={lang}>
+      <div className="buy__column">
+        <div className="buy__top">
+          <span className="buy__brand">{t('app.name')}</span>
+          <a className="buy__switch" href={`/buy?lang=${otherLang}${keptQuery}`} hrefLang={otherLang} lang={otherLang} data-testid="buy-switch">
+            {t('lang.other')}
+          </a>
+        </div>
+        {body()}
+        <ul className="buy__footer">
+          <li>
+            <a href={`/terms?lang=${lang}`} data-testid="buy-terms">
+              {terms}
+            </a>
+          </li>
+          <li>
+            <a href={`/privacy?lang=${lang}`} data-testid="buy-privacy-link">
+              {privacy}
+            </a>
+          </li>
+        </ul>
+      </div>
+    </main>
+  );
+}
