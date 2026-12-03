@@ -1,0 +1,365 @@
+import { randomBytes } from 'node:crypto';
+import type { Page } from '@playwright/test';
+import { licenceKeys } from '@lablo/crypto';
+import { LEGAL_CONTACT, legalDoc } from '@lablo/protocol/legal';
+import { misfits } from '../../../e2e/text-fit';
+import { phoneCsp } from '../next.config';
+import { groupVoucher } from '../src/buy/format';
+import { t } from '../src/phone/catalog';
+import { E2E_SAMSUNG_PORT } from '../test/web-db';
+import { expect, orderPingback, shot, test } from './support';
+
+/**
+ * The buy page `/buy` against `next start` (RELAY step 78w3): the offers at the e2e server's
+ * made-up prices (`E2E_SALE_ENV`: the default in USD, Saudi Arabia's in SAR by the geo header),
+ * an order whose code the tab keeps before it goes to Paymentwall's widget (stood in for here:
+ * nothing reaches the real host), the way back to `/buy?order=<id>&lang=<lang>` with a signed
+ * pingback paying the order, the code a scripted TV then redeems, and the views for a lost code,
+ * a refund, a late payment, a browser that won't keep the code, and an order that isn't one. Each
+ * view in English and Arabic fits a 412 px and a 320 px phone, with 48 px taps.
+ */
+
+const PAYMENTWALL = 'https://api.paymentwall.com';
+const WIDGET = `${PAYMENTWALL}/api/subscription`;
+const ARABIC_DIGITS = /[٠-٩]/;
+
+function buyRoot(page: Page) {
+  return page.getByTestId('buy');
+}
+
+/** The page's buttons and stand-alone links under a 48 px tap either way, each as `testid-or-class w×h`. */
+function smallTaps(page: Page): Promise<string[]> {
+  return buyRoot(page)
+    .locator('button, .buy__button, .buy__switch, .buy__footer a')
+    .evaluateAll((elements) =>
+      elements.flatMap((element) => {
+        const box = element.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) return [];
+        if (box.width >= 47.5 && box.height >= 47.5) return [];
+        return [`${element.getAttribute('data-testid') ?? element.className} ${Math.round(box.width)}x${Math.round(box.height)}`];
+      }),
+    );
+}
+
+/** No text out of its box and no small tap at a Pixel 7's width and a 320 px phone's (then back), with a shot of each. */
+async function fits(page: Page, name: string): Promise<void> {
+  const size = page.viewportSize()!;
+  const found: Record<string, unknown> = {};
+  for (const width of [412, 320]) {
+    await page.setViewportSize({ width, height: size.height });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const list = await misfits(page, '[data-testid=buy]');
+    if (list.length > 0) found[`${name}-${width}`] = list;
+    const small = await smallTaps(page);
+    if (small.length > 0) found[`${name}-${width}-taps`] = small;
+    await shot(page, `${name}-${width}`);
+  }
+  await page.setViewportSize(size);
+  expect(found).toEqual({});
+}
+
+/** Paymentwall's host, stood in for: each request to it gets a blank page and is kept; none reaches the real host. */
+async function standIn(page: Page): Promise<URL[]> {
+  const seen: URL[] = [];
+  await page.route(
+    (url) => url.origin === PAYMENTWALL,
+    async (route) => {
+      seen.push(new URL(route.request().url()));
+      await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Paymentwall</title><p>Paymentwall stand-in</p>' });
+    },
+  );
+  return seen;
+}
+
+/** Takes the stand-in's requests off the fixture's list, once this test has checked them: the page asked no other host. */
+function forgetStandIn(requests: string[]): void {
+  const kept = requests.filter((url) => new URL(url).origin !== PAYMENTWALL);
+  requests.splice(0, requests.length, ...kept);
+}
+
+interface Bought {
+  readonly order: string;
+  readonly code: string;
+  readonly widget: URL;
+  /** The success URL's path and query: where Paymentwall sends the buyer back. */
+  readonly back: string;
+}
+
+/**
+ * Presses an offer's button and waits for the tab to reach the widget. The order's answer is read
+ * on its way to the page (the tab leaves at once, and a page's response body goes with it): the
+ * test sends the page's own request and hands the page that same answer.
+ */
+async function buy(page: Page, product: 'pass' | 'lifetime'): Promise<Bought> {
+  let answer: { order: string; code: string; widget: string } | null = null;
+  await page.route(
+    (url) => url.pathname === '/v1/licence/order',
+    async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(201);
+      answer = (await response.json()) as { order: string; code: string; widget: string };
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  const from = new URL(page.url()).origin;
+  await page.getByTestId(`buy-${product}`).click();
+  await page.waitForURL((url) => url.origin === PAYMENTWALL);
+  expect(answer).not.toBeNull();
+  const { order, code, widget } = answer!;
+  const url = new URL(widget);
+  const success = new URL(url.searchParams.get('success_url')!);
+  // Back to exactly the page's origin, whose storage holds the code.
+  expect(success.origin).toBe(from);
+  return { order, code, widget: url, back: `${success.pathname}${success.search}` };
+}
+
+/** A TV redeeming the code as its voucher field sends it. */
+async function redeem(page: Page, address: string, code: string): Promise<number> {
+  const tv = licenceKeys(new Uint8Array(randomBytes(32)));
+  const answer = await page.request.post('/v1/licence/redeem', {
+    headers: { 'x-forwarded-for': address, origin: 'null' },
+    data: { tvId: tv.tvId, secret: tv.secret, platform: 'tizen', appVersion: '1.1.0', code },
+  });
+  return answer.status();
+}
+
+const refOf = (order: string): string => `b${order.slice(1, 13)}`;
+
+test('/buy in English: the default prices, the policy headers, the legal links, and the page fits', async ({ page }) => {
+  const answer = await page.goto('/buy?lang=en');
+  expect(answer?.status()).toBe(200);
+  // Its own origin only, whatever the build's R2.
+  expect(answer?.headers()['content-security-policy']).toBe(phoneCsp(null));
+  expect(answer?.headers()['referrer-policy']).toBe('no-referrer');
+  expect(answer?.headers()['x-content-type-options']).toBe('nosniff');
+
+  const root = buyRoot(page);
+  await expect(root).toHaveAttribute('lang', 'en');
+  await expect(root).toHaveAttribute('dir', 'ltr');
+  await expect(root).toHaveAttribute('data-view', 'offers');
+  await expect(page).toHaveTitle(t('en', 'buy.meta.title'));
+  await expect(page.getByTestId('buy-title')).toHaveText(t('en', 'buy.title'));
+  await expect(page.getByTestId('buy-pass')).toHaveText(t('en', 'buy.buy', { price: '$19.99' }));
+  await expect(page.getByTestId('buy-lifetime')).toHaveText(t('en', 'buy.buy', { price: '$49.99' }));
+  await expect(page.getByTestId('buy-offer-pass')).toContainText(t('en', 'buy.passLine'));
+  await expect(page.getByTestId('buy-privacy')).toHaveText(t('en', 'buy.privacy'));
+  await expect(page.getByTestId('buy-terms')).toHaveAttribute('href', '/terms?lang=en');
+  await expect(page.getByTestId('buy-terms')).toHaveText(legalDoc('en', 'terms').title);
+  await expect(page.getByTestId('buy-privacy-link')).toHaveAttribute('href', '/privacy?lang=en');
+  await expect(page.getByTestId('buy-switch')).toHaveAttribute('href', '/buy?lang=ar');
+  // Not for search engines yet (the layout's).
+  expect(await page.locator('meta[name="robots"]').getAttribute('content')).toContain('noindex');
+  await fits(page, 'buy-offers-en');
+});
+
+test('/buy: the browser’s language picks the page’s, ?lang= overrides it, and the switch keeps the order', async ({ browser, baseURL }) => {
+  const open = async (locale: string, query: string) => {
+    const context = await browser.newContext({ baseURL: baseURL!, locale });
+    const page = await context.newPage();
+    await page.goto(`/buy${query}`);
+    const lang = await buyRoot(page).getAttribute('data-lang');
+    const href = await page.getByTestId('buy-switch').getAttribute('href');
+    await context.close();
+    return [lang, href];
+  };
+  const order = `o${'0'.repeat(32)}`;
+  expect(await open('ar-SA', '')).toStrictEqual(['ar', '/buy?lang=en']);
+  expect(await open('ar-SA', '?lang=en')).toStrictEqual(['en', '/buy?lang=ar']);
+  expect(await open('fr-FR', '')).toStrictEqual(['en', '/buy?lang=ar']);
+  expect(await open('en-US', `?order=${order}&lang=ar`)).toStrictEqual(['ar', `/buy?lang=en&order=${order}`]);
+  // A link that isn't an order's isn't carried on.
+  expect(await open('en-US', '?order=nothing')).toStrictEqual(['en', '/buy?lang=ar']);
+});
+
+test('buying a lifetime licence: the code kept in the tab, Paymentwall’s widget, back to the code once paid, and a TV redeems it', async ({ page, request, address, requests }) => {
+  const seen = await standIn(page);
+  const calls: string[] = [];
+  page.on('request', (sent) => {
+    const url = new URL(sent.url());
+    if (url.pathname.startsWith('/v1/')) calls.push(`${sent.method()} ${url.pathname} ${sent.postData() ?? ''}`.trim());
+  });
+  await page.goto('/buy?lang=en');
+  const bought = await buy(page, 'lifetime');
+
+  // The widget: this order, its product and price, in English, back to this page.
+  expect(`${bought.widget.origin}${bought.widget.pathname}`).toBe(WIDGET);
+  const params = bought.widget.searchParams;
+  expect([params.get('uid'), params.get('ag_external_id'), params.get('amount'), params.get('currencyCode'), params.get('lang')]).toStrictEqual([bought.order, 'LABLO_LIFETIME', '49.99', 'USD', 'en']);
+  expect(bought.back).toBe(`/buy?order=${bought.order}&lang=en`);
+  expect(seen[0]?.toString()).toBe(bought.widget.toString());
+
+  // Back before the payment reached Lablo: the code is in this tab, not on the page yet.
+  await page.goto(bought.back);
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'confirming');
+  await expect(page.getByTestId('buy-status')).toHaveText(t('en', 'buy.confirming'));
+  expect(await page.evaluate((key) => sessionStorage.getItem(key), `lablo.buy.${bought.order}`)).toBe(JSON.stringify({ code: bought.code, product: 'lifetime' }));
+  await expect(page.getByTestId('buy-code')).toHaveCount(0);
+  // Unpaid, the code is no voucher.
+  expect(await redeem(page, address, bought.code)).toBe(404);
+
+  const paid = await orderPingback(request, address, bought.order, 'LABLO_LIFETIME', '0', refOf(bought.order));
+  expect([paid.status(), await paid.text()]).toStrictEqual([200, 'OK']);
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'paid', { timeout: 10_000 });
+  await expect(page.getByTestId('buy-title')).toHaveText(t('en', 'buy.paidTitle'));
+  await expect(page.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code));
+  await expect(page.getByTestId('buy-code')).toHaveAttribute('dir', 'ltr');
+  await expect(page.getByTestId('buy-product')).toHaveText(t('en', 'buy.lifetime'));
+  await expect(buyRoot(page)).toContainText(t('en', 'buy.use'));
+  await expect(buyRoot(page)).not.toContainText(t('en', 'buy.passStarts'));
+  await fits(page, 'buy-paid-en');
+
+  // A reload shows it again (this tab's storage).
+  await page.reload();
+  await expect(page.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code), { timeout: 10_000 });
+
+  // The code works on a TV, once.
+  expect(await redeem(page, address, bought.code)).toBe(200);
+
+  // The page's requests to our API: the order's POST with the product and the language only, then the state's reads; the code in none.
+  // (The scripted TV's redeems go through the API context, not the page.)
+  expect(calls[0]).toBe('POST /v1/licence/order {"product":"lifetime","lang":"en"}');
+  expect(new Set(calls.slice(1))).toEqual(new Set([`GET /v1/licence/order/${bought.order}`]));
+  expect(requests.filter((url) => url.includes(bought.code))).toEqual([]);
+  // The only other host asked: the widget's (stood in for).
+  expect(requests.filter((url) => new URL(url).origin === PAYMENTWALL)).toEqual([bought.widget.toString()]);
+  forgetStandIn(requests);
+});
+
+test('buying a pass in Arabic from Saudi Arabia: SAR prices in Latin digits, the code once paid, lost in another browser, then refunded', async ({ page, browser, baseURL, request, address, requests }) => {
+  await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address, 'x-vercel-ip-country': 'SA' });
+  await standIn(page);
+  await page.goto('/buy?lang=ar');
+  const root = buyRoot(page);
+  await expect(root).toHaveAttribute('dir', 'rtl');
+  await expect(page.getByTestId('buy-title')).toHaveText(t('ar', 'buy.title'));
+  for (const [product, amount] of [
+    ['pass', '75.00'],
+    ['lifetime', '185.00'],
+  ] as const) {
+    const label = (await page.getByTestId(`buy-${product}`).textContent()) ?? '';
+    expect(label).toContain(amount);
+    expect(label).not.toMatch(ARABIC_DIGITS);
+  }
+  await fits(page, 'buy-offers-ar');
+
+  const bought = await buy(page, 'pass');
+  const params = bought.widget.searchParams;
+  expect([params.get('ag_external_id'), params.get('amount'), params.get('currencyCode'), params.get('lang')]).toStrictEqual(['LABLO_PASS_1Y', '75.00', 'SAR', 'ar']);
+  expect(bought.back).toBe(`/buy?order=${bought.order}&lang=ar`);
+
+  // Paid before the buyer is back: the first read shows the code.
+  const ref = refOf(bought.order);
+  expect((await orderPingback(request, address, bought.order, 'LABLO_PASS_1Y', '0', ref)).status()).toBe(200);
+  await page.goto(bought.back);
+  await expect(root).toHaveAttribute('data-view', 'paid', { timeout: 10_000 });
+  await expect(page.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code));
+  await expect(page.getByTestId('buy-product')).toHaveText(t('ar', 'buy.pass'));
+  await expect(root).toContainText(t('ar', 'buy.passStarts'));
+  await fits(page, 'buy-paid-ar');
+
+  // Another browser (or a cleared one) at the same link: paid, but no code here; the support line.
+  const other = await browser.newContext({ baseURL: baseURL!, extraHTTPHeaders: { 'x-forwarded-for': address } });
+  const elsewhere = await other.newPage();
+  await elsewhere.goto(bought.back);
+  await expect(buyRoot(elsewhere)).toHaveAttribute('data-view', 'lost', { timeout: 10_000 });
+  await expect(elsewhere.getByTestId('buy-title')).toHaveText(t('ar', 'buy.lostTitle'));
+  await expect(elsewhere.getByTestId('buy-support')).toContainText(t('ar', 'buy.lostHelp'));
+  await expect(elsewhere.getByTestId('buy-support').locator('a')).toHaveAttribute('href', `mailto:${LEGAL_CONTACT}`);
+  await expect(buyRoot(elsewhere)).not.toContainText(bought.code.slice(0, 4));
+  await fits(elsewhere, 'buy-lost-ar');
+  await other.close();
+
+  // Refunded: the page says the code no longer works.
+  expect((await orderPingback(request, address, bought.order, 'LABLO_PASS_1Y', '2', ref)).status()).toBe(200);
+  await page.reload();
+  await expect(root).toHaveAttribute('data-view', 'refunded', { timeout: 10_000 });
+  await expect(page.getByTestId('buy-title')).toHaveText(t('ar', 'buy.refundedTitle'));
+  await fits(page, 'buy-refunded-ar');
+  expect(await redeem(page, address, bought.code)).toBe(409);
+  forgetStandIn(requests);
+});
+
+test('a payment late to reach Lablo: 20 reads 3 s apart, then "Check again" reads again and shows the code', async ({ page, request, address, requests }) => {
+  await standIn(page);
+  await page.goto('/buy?lang=en');
+  const bought = await buy(page, 'pass');
+  let reads = 0;
+  page.on('request', (sent) => {
+    if (new URL(sent.url()).pathname === `/v1/licence/order/${bought.order}`) reads += 1;
+  });
+  await page.clock.install();
+  await page.goto(bought.back);
+  const root = buyRoot(page);
+  // Each jump lets the next read go once the page waits for it; a jump while a read is out changes nothing.
+  const readTo = async (n: number) => {
+    await expect
+      .poll(
+        async () => {
+          if (reads < n) await page.clock.fastForward(3000);
+          return reads;
+        },
+        { intervals: [50], timeout: 20_000 },
+      )
+      .toBe(n);
+  };
+  await readTo(20);
+  await expect(root).toHaveAttribute('data-view', 'late');
+  await expect(page.getByTestId('buy-late')).toHaveText(t('en', 'buy.late'));
+  // No 21st read.
+  await page.clock.fastForward(10_000);
+  expect(reads).toBe(20);
+  await fits(page, 'buy-late-en');
+
+  expect((await orderPingback(request, address, bought.order, 'LABLO_PASS_1Y', '0', refOf(bought.order))).status()).toBe(200);
+  await page.getByTestId('buy-check').click();
+  await expect(root).toHaveAttribute('data-view', 'paid', { timeout: 10_000 });
+  expect(reads).toBe(21);
+  await expect(page.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code));
+  forgetStandIn(requests);
+});
+
+test('a browser that won’t keep the code: no payment starts, and "Try again" goes back to the offers', async ({ page, requests }) => {
+  const seen = await standIn(page);
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    };
+  });
+  await page.goto('/buy?lang=en');
+  await page.getByTestId('buy-pass').click();
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'storage');
+  await expect(page.getByTestId('buy-title')).toHaveText(t('en', 'buy.storageTitle'));
+  await expect(page.getByTestId('buy-title')).toBeFocused();
+  expect(seen).toEqual([]);
+  expect(new URL(page.url()).origin).not.toBe(PAYMENTWALL);
+  await fits(page, 'buy-storage-en');
+  await page.getByTestId('buy-retry').click();
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'offers');
+  expect(requests.filter((url) => new URL(url).origin === PAYMENTWALL)).toEqual([]);
+});
+
+test('an order that isn’t one: no such order (read once), a link that can’t be one (not read), and the way back to the offers', async ({ page }) => {
+  const reads: string[] = [];
+  page.on('request', (sent) => {
+    if (new URL(sent.url()).pathname.startsWith('/v1/licence/order/')) reads.push(new URL(sent.url()).pathname);
+  });
+  const missing = `o${'0'.repeat(32)}`;
+  await page.goto(`/buy?order=${missing}&lang=ar`);
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'unknown');
+  await expect(page.getByTestId('buy-title')).toHaveText(t('ar', 'buy.unknownTitle'));
+  expect(reads).toEqual([`/v1/licence/order/${missing}`]);
+  await fits(page, 'buy-unknown-ar');
+
+  await page.goto('/buy?order=../health&lang=en');
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'unknown');
+  expect(reads).toHaveLength(1);
+  await page.getByTestId('buy-again').click();
+  await expect(page).toHaveURL(/\/buy\?lang=en$/);
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'offers');
+});
+
+test('while the sale is off the page doesn’t exist: 404 on a server without LABLO_WEB_PRICES', async ({ request }) => {
+  const answer = await request.get(`http://127.0.0.1:${E2E_SAMSUNG_PORT}/buy?lang=en`);
+  expect(answer.status()).toBe(404);
+});

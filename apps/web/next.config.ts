@@ -63,8 +63,8 @@ export function buildR2Origin(env: Env): string | null {
 type Headers = Awaited<ReturnType<NonNullable<NextConfig['headers']>>>;
 
 /**
- * The pages' headers in a production build (`/p`, `/terms`, `/privacy`, and the remote page `/r`,
- * step 77d2), from the build's env; `next dev` gets none and reads nothing (its reloads use eval
+ * The pages' headers in a production build (`/p`, `/terms`, `/privacy`, the buy page `/buy`, step
+ * 78w3, and the remote page `/r`, step 77d2), from the build's env; `next dev` gets none and reads nothing (its reloads use eval
  * and a websocket). Fixed at build: a changed `R2_ACCOUNT_ID` or `LABLO_RELAY_ORIGIN` needs a new
  * deploy.
  */
@@ -82,7 +82,9 @@ export function pageHeaders(production: boolean, env: Env): Headers {
   });
   // The legal pages (step 40d): plain text pages under the same policy; they open from the stores' listings and the TV's
   // text, so they may be linked from anywhere, and send no referrer of their own.
-  return [...['/p', '/terms', '/privacy'].map((source) => page(source, csp)), page('/r', remote)];
+  // The buy page (step 78w3) talks to its own origin only: R2 is the phone page's. Paymentwall's widget is a navigation,
+  // which `connect-src` doesn't govern (and no form posts there: `form-action 'self'` stays).
+  return [...['/p', '/terms', '/privacy'].map((source) => page(source, csp)), page('/buy', phoneCsp(null)), page('/r', remote)];
 }
 
 /** The backend (RELAY step 29a, docs/runbooks/web.md) and its pages (step 31b). */

@@ -234,7 +234,12 @@ describe('the phone page’s headers', () => {
     ],
   });
   // The remote page `/r` (step 77d2) has its own policy, with the build's relay (remote-origin.test.ts).
-  const headersWith = (csp: string) => [...['/p', '/terms', '/privacy'].map((source) => headersOf(source, csp)), headersOf('/r', relayCsp('ws://127.0.0.1:8790'))];
+  // The buy page `/buy` (step 78w3) talks to its own origin only, whatever the build's R2.
+  const headersWith = (csp: string) => [
+    ...['/p', '/terms', '/privacy'].map((source) => headersOf(source, csp)),
+    headersOf('/buy', phoneCsp(null)),
+    headersOf('/r', relayCsp('ws://127.0.0.1:8790')),
+  ];
 
   it('hold the page to its own origin, and to R2’s for the file’s PUT once the build knows the account', () => {
     expect(phoneCsp(null).split('; ')).toEqual(policy("connect-src 'self'"));
@@ -260,9 +265,11 @@ describe('the phone page’s headers', () => {
     }
   });
 
-  it('go on the phone page and the legal pages in a production build only', () => {
+  it('go on the phone page, the legal pages and the buy page in a production build only', () => {
     expect(pageHeaders(true, {})).toEqual(headersWith(phoneCsp(null)));
     expect(pageHeaders(true, { R2_ACCOUNT_ID: ACCOUNT })).toEqual(headersWith(phoneCsp(R2_ORIGIN)));
+    // The buy page's policy names no R2 origin.
+    expect(JSON.stringify(pageHeaders(true, { R2_ACCOUNT_ID: ACCOUNT }).find((h) => h.source === '/buy'))).not.toContain(ACCOUNT);
     // `next dev` gets none, and reads nothing.
     expect(pageHeaders(false, { R2_ACCOUNT_ID: 'not an id', VERCEL: '1' })).toEqual([]);
   });

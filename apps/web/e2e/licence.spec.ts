@@ -224,7 +224,7 @@ test('a website order: its code is unknown until Paymentwall’s pingback pays i
   expect(`${widget.origin}${widget.pathname}`).toBe('https://api.paymentwall.com/api/subscription');
   expect([widget.searchParams.get('key'), widget.searchParams.get('uid'), widget.searchParams.get('ag_external_id'), widget.searchParams.get('lang')]).toStrictEqual([E2E_PAYMENTWALL_ENV.PAYMENTWALL_PROJECT_KEY, order.order, 'LABLO_LIFETIME', 'ar']);
   const back = new URL(widget.searchParams.get('success_url')!);
-  expect(`${back.pathname}${back.search}`).toBe(`/buy?order=${order.order}`);
+  expect(`${back.pathname}${back.search}`).toBe(`/buy?order=${order.order}&lang=ar`);
   const state = async (): Promise<unknown> => {
     const answer = await request.get(`/v1/licence/order/${order.order}`, { headers: { 'x-forwarded-for': address } });
     expect([answer.status(), answer.headers()['access-control-allow-origin']]).toStrictEqual([200, undefined]);

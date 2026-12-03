@@ -40,7 +40,7 @@ type Env = Readonly<Record<string, string | undefined>>;
 /** The env value that switches the sale on and prices it. */
 export const SALE_PRICES_ENV = 'LABLO_WEB_PRICES';
 
-/** Where Paymentwall's widget sends the buyer after paying: our buy page (step 78w3), with `?order=<id>`. */
+/** Where Paymentwall's widget sends the buyer after paying: our buy page (step 78w3), with `?order=<id>&lang=<lang>`. */
 export const SALE_PAGE_PATH = '/buy';
 
 /** How long an order never paid (nor refunded) is kept: the next order deletes older ones. */
@@ -165,6 +165,47 @@ export function saleOffers(prices: SalePrices | null, country: string | null): S
   return offers;
 }
 
+/** What the buy page shows (step 78w3): nothing while the sale is off (404), a notice while the prices are refused, else the offers. */
+export type SaleModel = { readonly kind: 'off' } | { readonly kind: 'unavailable' } | { readonly kind: 'open'; readonly offers: SaleOffer[] };
+
+/**
+ * The buy page's model: `country`'s offers (possibly none). A refused `LABLO_WEB_PRICES` makes the
+ * page say "try later" and logs the error's message, which names the variable and never its value;
+ * any other failure goes on to Next's error page.
+ */
+export function saleModel(prices: () => SalePrices | null, country: string | null): SaleModel {
+  let read: SalePrices | null;
+  try {
+    read = prices();
+  } catch (error) {
+    if (!(error instanceof LicenceSetupError)) throw error;
+    console.error(`sale: the buy page's prices refused (${error.name}: ${error.message})`);
+    return { kind: 'unavailable' };
+  }
+  return read === null ? { kind: 'off' } : { kind: 'open', offers: saleOffers(read, country) };
+}
+
+/**
+ * The buy page's origin, for the success URL (step 78w3): the tab keeps the order's code in that
+ * origin's `sessionStorage`, so the buyer must come back to exactly the origin the page was read
+ * on. A browser sends `Origin` with every POST; it is taken when its host is the request's `Host`
+ * (on Vercel only our own domains route here). Else (no browser, or a mismatch) the request
+ * URL's origin, which `next start` writes as `localhost`.
+ */
+export function pageOrigin(request: Request): string {
+  const origin = request.headers.get('origin');
+  const host = request.headers.get('host');
+  if (origin !== null && host !== null) {
+    try {
+      const url = new URL(origin);
+      if ((url.protocol === 'https:' || url.protocol === 'http:') && url.origin === origin && url.host === host) return origin;
+    } catch {
+      // Not an origin: the request URL's.
+    }
+  }
+  return new URL(request.url).origin;
+}
+
 /** An order's request: a product and the page's language, nothing else. */
 export interface OrderRequest {
   readonly product: LicenceProduct;
@@ -248,7 +289,8 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
       currency: offer.currency,
       lang,
       at: now,
-      successUrl: `${new URL(request.url).origin}${SALE_PAGE_PATH}?order=${id}`,
+      // Back in the language the buyer read the page in (step 78w3), whatever the browser's own.
+      successUrl: `${pageOrigin(request)}${SALE_PAGE_PATH}?order=${id}&lang=${lang}`,
     });
     return json({ order: id, code, amount: offer.amount, currency: offer.currency, widget }, 201);
   }

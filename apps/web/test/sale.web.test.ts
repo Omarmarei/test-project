@@ -205,7 +205,7 @@ describe('an order (POST /v1/licence/order)', () => {
       lang: 'en',
       ts: String(T0 / 1000),
       'history[registration_date]': String(T0 / 1000),
-      success_url: `https://lablo.example/buy?order=${answer.order}`,
+      success_url: `https://lablo.example/buy?order=${answer.order}&lang=en`,
       sign_version: '3',
     });
     expect([...params.keys()].some((name) => /mail|name$|phone|address/i.test(name) && name !== 'ag_name')).toBe(false);

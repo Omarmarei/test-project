@@ -1,6 +1,7 @@
 /**
  * The phone page's requests (RELAY steps 31b and 31d1), all to the page's own origin: relative
- * `/v1/pair/` paths (and the remote page's `/v1/remote/`, step 78a2a), no redirects followed, no
+ * `/v1/pair/` paths (and the remote page's `/v1/remote/`, step 78a2a; the buy page's
+ * `/v1/licence/order`, step 78w3), no redirects followed, no
  * referrer, nothing cached; and the encrypted file's upload, to the presigned URL the server gave
  * (a `/dev/blob/` path on this origin in development and tests; R2's https URL in production,
  * whose host step 34 adds to the page's `connect-src`).
@@ -10,10 +11,13 @@
  * Every answer is read with the protocol's schema; anything unexpected counts as no answer.
  */
 import type { SealedPayload } from '@lablo/crypto';
-import type { PairProgressResponse, PairTvKeyResponse, PairUploadResponse } from '@lablo/protocol';
+import type { LicenceProduct, PairProgressResponse, PairTvKeyResponse, PairUploadResponse } from '@lablo/protocol';
 import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema, pairUploadResponseSchema, presignedUrlSchema } from '@lablo/protocol';
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
 import { remoteTargetResponseSchema } from '@lablo/protocol/relay';
+import type { OrderAnswer, OrderStateAnswer } from '../buy/order';
+import { isOrderId, orderAnswerSchema, orderStateSchema } from '../buy/order';
+import type { Lang } from './lang';
 
 /** What went wrong: the code is unknown or ended (404), already used (409), too many tries (429), or no usable answer. */
 export type ApiFailure =
@@ -61,7 +65,7 @@ function codePath(code: string, rest = ''): string {
 const PRIVATE: RequestInit = { cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' };
 
 /** One request to the page's own origin, its answer read with `schema`: anything unexpected is `network`. */
-async function call<T>(fetcher: Fetcher, path: string, schema: Schema<T>, body?: SealedPayload | { readonly size: number }): Promise<ApiResult<T>> {
+async function call<T>(fetcher: Fetcher, path: string, schema: Schema<T>, body?: SealedPayload | { readonly size: number } | { readonly product: LicenceProduct; readonly lang: Lang }): Promise<ApiResult<T>> {
   const init: RequestInit = {
     method: body === undefined ? 'GET' : 'POST',
     ...PRIVATE,
@@ -122,6 +126,25 @@ export function createRemoteApi(fetcher: Fetcher = (path, init) => fetch(path, i
       // Only a well-formed code reaches a URL.
       if (!pairCode.safeParse(code).success) throw new RangeError('a remote code is 8 Crockford characters');
       return call(fetcher, `/v1/remote/${code}`, remoteTargetResponseSchema);
+    },
+  };
+}
+
+/** The buy page's requests (RELAY step 78w3; the routes are step 78w2's). */
+export interface BuyApi {
+  /** `POST /v1/licence/order`: an order for `product`, its widget in `lang`. */
+  order(product: LicenceProduct, lang: Lang): Promise<ApiResult<OrderAnswer>>;
+  /** `GET /v1/licence/order/:id`: `pending`, `paid` or `refunded`; `gone` for no such order. */
+  state(order: string): Promise<ApiResult<OrderStateAnswer>>;
+}
+
+export function createBuyApi(fetcher: Fetcher = (path, init) => fetch(path, init)): BuyApi {
+  return {
+    order: (product, lang) => call(fetcher, '/v1/licence/order', orderAnswerSchema, { product, lang }),
+    state: (order) => {
+      // Only an order's id reaches a URL.
+      if (!isOrderId(order)) throw new RangeError('an order id is o and 32 lowercase hex characters');
+      return call(fetcher, `/v1/licence/order/${order}`, orderStateSchema);
     },
   };
 }
