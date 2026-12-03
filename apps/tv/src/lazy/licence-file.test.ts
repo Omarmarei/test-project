@@ -40,6 +40,12 @@ function setup(load?: (options: LicenceFileOptions) => Promise<LicenceFile>) {
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
+/**
+ * The real licence.js import: the first one transforms its whole module graph, which took over
+ * expect.poll's default second in a loaded full `pnpm test` (leg 275).
+ */
+const LOAD = { timeout: 15_000 };
+
 describe('createLicenceFileHost', () => {
   const english = LOADED.en;
   // The build's constants licence.js reads (step 76a2's Samsung store): as a Tizen build without Samsung Checkout.
@@ -91,14 +97,14 @@ describe('createLicenceFileHost', () => {
     nav.pop();
     host.lock();
     expect(nav.top.id).toBe(LICENCE_LOADING);
-    await expect.poll(() => nav.top.id).toBe(LICENCE_LOCK_SCREEN);
+    await expect.poll(() => nav.top.id, LOAD).toBe(LICENCE_LOCK_SCREEN);
     expect(nav.snapshot().depth).toBe(2);
   });
 
   it('loads the app’s licence.js by default: the page on the navigator', async () => {
     const { nav, host } = setup();
     host.open();
-    await expect.poll(() => nav.top.id).toBe(LICENCE_SCREEN);
+    await expect.poll(() => nav.top.id, LOAD).toBe(LICENCE_SCREEN);
     expect(host.file.loaded.value?.screens).toEqual([LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_ADD_TV_SCREEN, LICENCE_BUY_SCREEN, LICENCE_VOUCHER_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN]);
   });
 
@@ -109,7 +115,7 @@ describe('createLicenceFileHost', () => {
     const { nav, host } = setup();
     host.open();
     expect(nav.top.id).toBe(LICENCE_LOADING);
-    await expect.poll(() => nav.top.id).toBe(LICENCE_SCREEN);
+    await expect.poll(() => nav.top.id, LOAD).toBe(LICENCE_SCREEN);
     expect(runtime.t('licence.make')).toBe('Make a Lablo code');
     // Main's and licence.js's parts (remote.js's comes with remote.js, step 78a1).
     expect(LOADED.en).toEqual({ ...EN, ...EN_LICENCE });
