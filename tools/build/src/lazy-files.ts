@@ -37,7 +37,9 @@ export interface LazyRule {
  *   72c's lock card and 74's Buy screen) and their English words (apps/tv/src/i18n/en-licence.ts,
  *   step 74a1): main.js keeps the licence's schedule and chip (apps/tv/src/licence/), the chip's
  *   word, and apps/tv/src/lazy/licence-file.ts's host, which settings.js asks. Samsung Checkout's
- *   store (platform-tizen's `samsung-checkout.ts`, step 76a2) is licence.js's too.
+ *   store (platform-tizen's `samsung-checkout.ts`, step 76a2) is licence.js's too, and so is its
+ *   own copy of core's QR encoder (step 78w4b2a, the website's QR: bundle.ts's `LAZY_COPIES`
+ *   names it `qr.licence.ts`).
  * - remote.js holds everything under apps/tv/src/remote/ (step 78a1: the phone remote's companion
  *   and screen), its English words (apps/tv/src/i18n/en-remote.ts) and core's QR encoder (the
  *   QR of the phone page's link): main.js keeps apps/tv/src/lazy/remote-file.ts's host, which
@@ -48,7 +50,7 @@ export const APP_LAZY: LazyRule = {
     { file: 'settings.js', only: ['apps/tv/src/settings/', LEGAL_MODULE] },
     { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts'] },
     { file: 'cities.js', only: ['apps/tv/src/cities/'] },
-    { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts'] },
+    { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts', 'packages/core/src/qr.licence.ts'] },
     { file: 'remote.js', only: ['apps/tv/src/remote/', 'apps/tv/src/i18n/en-remote.ts', 'packages/core/src/qr.ts'] },
   ],
 };

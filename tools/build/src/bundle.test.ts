@@ -2,8 +2,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import type { BundleResult, StoreSwap } from './bundle';
-import { STORE_SWAPS, SyntaxGateError, UNUSED_POLYFILLS, bundleIife, checkChunks, stringLiteral } from './bundle';
+import type { BundleResult, LazyCopy, StoreSwap } from './bundle';
+import { LAZY_COPIES, STORE_SWAPS, SyntaxGateError, UNUSED_POLYFILLS, bundleIife, checkChunks, stringLiteral } from './bundle';
 import { DEFINE_NAME } from './amd-loader';
 import { scriptPage } from '../test/script-page';
 import { tvDefines } from '../../../tv-defines.config';
@@ -346,6 +346,46 @@ describe('the split build (RELAY step 35e)', () => {
       ].join('\n'),
     );
   }, 60_000);
+
+  describe('a lazy file with a copy of its own (step 78w4b2a)', () => {
+    const SHARED = 'tools/build/test/fixtures/split/lazy-shared.ts';
+    const build = (copies: readonly LazyCopy[]) => bundleIife({ input: fixture('split/two-lazy.ts'), platform: 'webos', split: true, label: 'main.js (webos)', copies });
+    const named = (file: BundleResult['lazy'][number]) => file.modules.map((id) => path.basename(id)).filter((name) => name.startsWith('lazy-shared'));
+
+    it('builds two lazy files that import one module when one of them gets a copy: each file holds one, and each runs', async () => {
+      const result = await build([{ module: SHARED, from: 'tools/build/test/fixtures/split/lazy-two.ts', as: 'lazy-shared.two.ts' }]);
+      expect(result.lazy.map((file) => file.fileName).sort()).toEqual(['lazy-one.js', 'lazy-two.js']);
+      const one = result.lazy.find((file) => file.fileName === 'lazy-one.js')!;
+      const two = result.lazy.find((file) => file.fileName === 'lazy-two.js')!;
+      expect(named(one)).toEqual(['lazy-shared.ts']);
+      expect(named(two)).toEqual(['lazy-shared.two.ts']);
+      expect(result.modules.some((id) => path.basename(id).startsWith('lazy-shared'))).toBe(false);
+      expect(one.code).toContain('shared by');
+      expect(two.code).toContain('shared by');
+      const page = scriptPage(new Map(result.lazy.map((file) => [file.fileName, file.code])), WITHOUT_CHROMIUM_68);
+      page.run(result.code);
+      const fixtureApi = page.fixture<{ one(): Promise<string>; two(): Promise<string> }>();
+      await expect(fixtureApi.one()).resolves.toBe('shared by one');
+      await expect(fixtureApi.two()).resolves.toBe('shared by two');
+    }, 60_000);
+
+    it('copies nothing for other importers or other modules, and gives a folder of importers one copy: the shared file is refused again', async () => {
+      await expect(build([{ module: SHARED, from: 'tools/build/test/fixtures/swap/', as: 'lazy-shared.two.ts' }])).rejects.toThrow('lazy-shared.js is shared by lazy files');
+      await expect(build([{ module: 'tools/build/test/fixtures/split/shared.ts', from: 'tools/build/test/fixtures/split/lazy-two.ts', as: 'shared.two.ts' }])).rejects.toThrow('lazy-shared.js is shared by lazy files');
+      // Both importers are in the folder: the copy is theirs, and shared like the module.
+      await expect(build([{ module: SHARED, from: 'tools/build/test/fixtures/split/', as: 'lazy-shared.two.ts' }])).rejects.toThrow('lazy-shared.two.js is shared by lazy files');
+    }, 60_000);
+
+    it("copies core's QR encoder into licence.js's screens, under a name that is no file on disk", () => {
+      const ROOT = path.resolve(import.meta.dirname, '../../..');
+      expect(LAZY_COPIES).toEqual([{ module: 'packages/core/src/qr.ts', from: 'apps/tv/src/licence/screens/', as: 'qr.licence.ts' }]);
+      for (const copy of LAZY_COPIES) {
+        expect(existsSync(path.join(ROOT, copy.module))).toBe(true);
+        expect(existsSync(path.join(ROOT, copy.from))).toBe(true);
+        expect(existsSync(path.join(ROOT, path.dirname(copy.module), copy.as))).toBe(false);
+      }
+    });
+  });
 
   it('checks the chunk graph: one entry, lazy files that need only it', () => {
     const chunk = (fileName: string, more: Partial<{ isEntry: boolean; isDynamicEntry: boolean; imports: string[]; dynamicImports: string[] }> = {}) => ({

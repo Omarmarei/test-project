@@ -798,6 +798,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       // The link screen (step 73b2a): a pair worker of its own, its codes on the API's base.
       pairing: () => dataEngine().pairing(),
       base: configRequest.base,
+      // "Buy on your phone" (step 78w4b2a): the website's page in the app's language.
+      lang: () => document.documentElement.lang,
       // The Buy screen (step 74a3): the household's id, which the store's purchase names.
       id: () => dataEngine().licenceHouseholdId(),
       // Samsung Checkout's lists (step 76a2): the server's key for each, on the API's base.

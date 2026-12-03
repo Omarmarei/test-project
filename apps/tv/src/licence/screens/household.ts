@@ -62,8 +62,10 @@ export interface HouseholdHost {
    * have a Lablo code" opens the typed code's screen.
    */
   pairing?(): PairSession;
-  /** The API's base, which the link's codes are on (with `pairing`). */
+  /** The API's base, which the link's codes are on (with `pairing`), and the website's page of "Buy on your phone" (step 78w4b2a). */
   readonly base?: string;
+  /** The app's language tag (`document.documentElement.lang`), for the website's page (step 78w4b2a; none: English). */
+  lang?(): string;
   /**
    * Sends the kept Lablo code to a new TV's link code (step 73b2b2: Your TVs › "Add a TV", the
    * licence worker's `link`). Without it and `linkProgress`, Your TVs has no "Add a TV".

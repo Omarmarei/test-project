@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { babel } from '@rollup/plugin-babel';
@@ -52,6 +53,8 @@ export interface BundleOptions {
   readonly devScreens?: boolean;
   /** The modules a store build swaps (default `STORE_SWAPS`; tests give their own). */
   readonly swaps?: readonly StoreSwap[];
+  /** The modules a split build copies into a lazy file (default `LAZY_COPIES`; tests give their own). */
+  readonly copies?: readonly LazyCopy[];
   /**
    * Workers built already in this run, by entry, platform and polyfills (`build-tv` passes one
    * map to every build): a worker the app, its test copy and the lab all inline is built once.
@@ -272,6 +275,57 @@ export function storeSwaps(swaps: readonly StoreSwap[], root: string = ROOT): Pl
 }
 
 /**
+ * A module a lazy file holds a copy of (RELAY step 78w4b2a). Rollup puts a module that two lazy
+ * files import in a third file both load, which the loader refuses (`checkChunks`): the importers
+ * named here get a module of their own instead, read from the same source, so each lazy file
+ * holds its copy.
+ */
+export interface LazyCopy {
+  /** The module copied, relative to the repo's root. */
+  readonly module: string;
+  /** The importers that get the copy, relative to the root: a file, or a folder ending in `/`. */
+  readonly from: string;
+  /** The copy's file name beside `module`: its module id, never a file on disk. */
+  readonly as: string;
+}
+
+/**
+ * Core's QR encoder: remote.js's (the phone page's QR, step 78a1), and licence.js's own copy for
+ * the website's QR (step 78w4b2a), which its screens import as `@lablo/core/qr`.
+ */
+export const LAZY_COPIES: readonly LazyCopy[] = [{ module: 'packages/core/src/qr.ts', from: 'apps/tv/src/licence/screens/', as: 'qr.licence.ts' }];
+
+/**
+ * Resolves each import of a copied module from its importers to the copy's id, and loads that id
+ * from the module's source. Only imports from the named importers are resolved a second time.
+ */
+export function lazyCopies(copies: readonly LazyCopy[], root: string = ROOT): Plugin {
+  const wanted = copies.map((copy) => {
+    const module = path.resolve(root, copy.module);
+    const from = samePath(path.resolve(root, copy.from)) + (copy.from.endsWith('/') ? '/' : '');
+    return { module: samePath(module), from, id: path.join(path.dirname(module), copy.as), source: module };
+  });
+  const sources = new Map(wanted.map((copy) => [samePath(copy.id), copy.source]));
+  return {
+    name: 'lablo-lazy-copies',
+    async resolveId(source, importer, options) {
+      if (importer === undefined) return null;
+      const by = samePath(importer);
+      const mine = wanted.filter((copy) => (copy.from.endsWith('/') ? by.startsWith(copy.from) : by === copy.from));
+      if (mine.length === 0) return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      if (resolved === null) return null;
+      const copy = mine.find((one) => one.module === samePath(resolved.id));
+      return copy === undefined ? resolved : { id: copy.id, moduleSideEffects: resolved.moduleSideEffects };
+    },
+    async load(id) {
+      const source = sources.get(samePath(id));
+      return source === undefined ? null : readFile(source, 'utf8');
+    },
+  };
+}
+
+/**
  * `import MyWorker from './my.worker?worker'` (the same syntax Vite uses in development):
  * the worker is bundled as its own Chromium 68 IIFE, gated, and inlined as a string that is
  * started from a Blob URL. Blob workers avoid the `file://` worker question on packaged TV
@@ -401,6 +455,8 @@ function plugins(options: BundleOptions, collected: Collected): Plugin[] {
       },
     }),
     ...(options.devScreens === true ? [] : [storeSwaps(options.swaps ?? STORE_SWAPS)]),
+    // (A build in one file has every module once already.)
+    ...(options.split === true ? [lazyCopies(options.copies ?? LAZY_COPIES)] : []),
     inlineWorkers(options, collected.workers, collected.literals),
     collectCss(collected.css),
     resolveCoreJs(),

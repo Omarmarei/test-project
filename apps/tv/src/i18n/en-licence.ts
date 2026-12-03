@@ -133,6 +133,11 @@ export const EN_LICENCE = {
   'licence.voucherUnknown': 'No voucher has this code. Check it and try again.',
   'licence.voucherUsed': 'This voucher has been used already.',
   'licence.voucherFailed': "Lablo couldn't redeem it. Try again later.",
+  // "Buy on your phone" (RELAY step 78w4b2a): the Buy screen's action and the QR screen's title.
+  'licence.phone': 'Buy on your phone',
+  'licence.phoneBody': 'Pay on your phone: this TV unlocks by itself.',
+  'licence.phoneTyped': "Can't scan it? Buy a code at this address, then choose I have a voucher on this TV:",
+  'licence.phoneWaiting': 'Waiting for your payment…',
 } as const;
 
 /** The keys of licence.js's English words: part of the app's `MessageKey` (./en.ts). */
