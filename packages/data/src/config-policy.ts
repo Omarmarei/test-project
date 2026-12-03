@@ -73,6 +73,11 @@ export interface PolicyLicence {
   graceDays: number;
   /** The public keys that may sign a licence token, base64url. */
   tokenKeys: string[];
+  /**
+   * The Buy screen offers the website's QR (step 78w4b1): the `on` of the first `web` rule
+   * matching this TV, false when none does or the doc has no list. The licence worker ignores it.
+   */
+  web: boolean;
 }
 
 type KillRule = ConfigDoc['kill'][number];
@@ -112,11 +117,13 @@ function policyRule(rule: KillRule): PolicyRule {
 function policyLicence(licence: ConfigDoc['licence'], input: PolicyInput): PolicyLicence | null {
   if (licence === undefined) return null;
   const rule = licenceRuleFor(licence.rules, input);
+  const web = licence.web === undefined ? null : licenceRuleFor(licence.web, input);
   return {
     lockFrom: rule !== null && rule.lock ? rule.from : null,
     trialDays: licence.trialDays,
     graceDays: licence.graceDays,
     tokenKeys: licence.tokenKeys.slice(),
+    web: web !== null && web.on,
   };
 }
 

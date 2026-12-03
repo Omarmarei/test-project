@@ -105,13 +105,21 @@ export const licenceRule = z.discriminatedUnion('lock', [
 ]);
 
 /**
+ * Whether the TVs a rule matches offer the website's QR on the Buy screen (RELAY step 78w4b1,
+ * ADR-016 §C): the first rule that matches a TV decides (`licenceRuleFor`, as `rules`); none, or
+ * no list, means off. The server doesn't read it: it sells wherever `LABLO_WEB_PRICES` is set.
+ */
+export const licenceWebRule = z.object({ id: ruleId, match: ruleMatch, on: z.boolean() });
+
+/**
  * The licence's policy (ADR-016): which TVs the lock is on for, the trial's and the offline
  * grace's days, and the public keys that may sign a licence token (the server's online key, and
  * the next one while it rotates). Optional: without it the lock is off on every TV, and a v1 app
- * drops the field.
+ * drops the field. `web` (step 78w4b1, optional) says where the Buy screen offers the website's QR.
  */
 export const licencePolicy = z.object({
   rules: z.array(licenceRule).check(z.maxLength(LICENCE_RULES_MAX)),
+  web: z.optional(z.array(licenceWebRule).check(z.maxLength(LICENCE_RULES_MAX))),
   trialDays: z.int().check(z.gte(1), z.lte(365)),
   graceDays: z.int().check(z.gte(0), z.lte(90)),
   tokenKeys: z.array(bytes32).check(z.minLength(1), z.maxLength(LICENCE_TOKEN_KEYS_MAX)),

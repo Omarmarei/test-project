@@ -179,6 +179,8 @@ function verify(env: CliEnv): void {
   env.log(`Issued ${new Date(verified.doc.issuedAt).toISOString()}, expires ${new Date(verified.doc.expiresAt).toISOString()} (${days} days left).`);
   env.log(`${verified.doc.kill.length} kill rules, ${verified.doc.blocklist.hashes.length} blocked hosts.`);
   env.log(licenceLine(verified.doc));
+  const web = webLine(verified.doc);
+  if (web !== null) env.log(web);
 }
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
@@ -189,6 +191,16 @@ function licenceLine(doc: ConfigDoc): string {
   if (licence === undefined) return 'No licence policy: the lock is off on every TV.';
   const on = licence.rules.filter((rule) => rule.lock).length;
   return `Licence: ${plural(licence.rules.length, 'rule', 'rules')} (${on} with the lock on), a ${licence.trialDays}-day trial, ${licence.graceDays} days' grace offline, ${plural(licence.tokenKeys.length, 'token key', 'token keys')}.`;
+}
+
+/** The website's QR rules in one line (step 78w4b1), `null` without a licence policy. */
+function webLine(doc: ConfigDoc): string | null {
+  const licence = doc.licence;
+  if (licence === undefined) return null;
+  const web = licence.web ?? [];
+  if (web.length === 0) return "The website's QR: no rules, so no TV shows it.";
+  const on = web.filter((rule) => rule.on).length;
+  return `The website's QR: ${plural(web.length, 'rule', 'rules')} (${on} that ${on === 1 ? 'shows' : 'show'} it).`;
 }
 
 function changeBlocklist(env: CliEnv, args: Args, block: boolean): void {

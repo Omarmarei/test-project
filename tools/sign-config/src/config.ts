@@ -154,20 +154,30 @@ function matchesEveryTv(match: LicencePolicy['rules'][number]['match']): boolean
 }
 
 /**
- * The licence policy's problems the schema can't see (step 70a, ADR-016): a rule id used twice,
- * a rule after one that matches every TV (the first match decides, so it never applies), a token
- * key listed twice.
+ * A list of rules' problems where the first match decides: an id used twice, a rule after one
+ * that matches every TV (it never applies). `path` names the list (`licence.rules`, `licence.web`).
  */
-function licenceProblems(licence: LicencePolicy): string[] {
+function ruleListProblems(path: string, rules: ReadonlyArray<{ readonly id: string; readonly match: LicencePolicy['rules'][number]['match'] }>): string[] {
   const problems: string[] = [];
   const ids = new Set<string>();
   let everyone = -1;
-  licence.rules.forEach((rule, i) => {
-    if (ids.has(rule.id)) problems.push(`licence.rules[${i}].id: ${rule.id} is used twice`);
+  rules.forEach((rule, i) => {
+    if (ids.has(rule.id)) problems.push(`${path}[${i}].id: ${rule.id} is used twice`);
     ids.add(rule.id);
-    if (everyone !== -1) problems.push(`licence.rules[${i}]: never applies: licence.rules[${everyone}] (${licence.rules[everyone]!.id}) before it matches every TV`);
+    if (everyone !== -1) problems.push(`${path}[${i}]: never applies: ${path}[${everyone}] (${rules[everyone]!.id}) before it matches every TV`);
     else if (matchesEveryTv(rule.match)) everyone = i;
   });
+  return problems;
+}
+
+/**
+ * The licence policy's problems the schema can't see (step 70a, ADR-016): in `rules`, and in the
+ * website's QR rules `web` (step 78w4b1), a rule id used twice and a rule after one that matches
+ * every TV; a token key listed twice.
+ */
+function licenceProblems(licence: LicencePolicy): string[] {
+  const problems = ruleListProblems('licence.rules', licence.rules);
+  if (licence.web !== undefined) problems.push(...ruleListProblems('licence.web', licence.web));
   licence.tokenKeys.forEach((key, i) => {
     if (licence.tokenKeys.indexOf(key) !== i) problems.push(`licence.tokenKeys[${i}]: listed twice`);
   });

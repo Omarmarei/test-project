@@ -36,6 +36,7 @@ export {
   LICENCE_TOKEN_KEYS_MAX,
   licencePolicy,
   licenceRule,
+  licenceWebRule,
   ruleId,
   ruleMatch,
   signedConfigSchema,

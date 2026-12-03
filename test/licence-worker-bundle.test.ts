@@ -86,7 +86,7 @@ const REQUEST: LicenceRunRequest = {
   appVersion: '1.1.0',
   appId: BACKUP.appId,
   secret: null,
-  policy: { lockFrom: 0, trialDays: 42, graceDays: 7, tokenKeys: [toBase64Url(DEV.publicKey)] },
+  policy: { lockFrom: 0, trialDays: 42, graceDays: 7, tokenKeys: [toBase64Url(DEV.publicKey)], web: false },
   counted: 0,
 };
 

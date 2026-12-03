@@ -124,6 +124,23 @@ describe('sign and verify', () => {
     lines = [];
     expect(run(['verify'])).toBe(0);
     expect(lines[3]).toBe("Licence: 2 rules (1 with the lock on), a 42-day trial, 14 days' grace offline, 1 token key.");
+    expect(lines[4]).toBe("The website's QR: no rules, so no TV shows it.");
+    expect(lines).toHaveLength(5);
+  });
+
+  it("reports the website's QR rules (step 78w4b1)", () => {
+    const web = [{ id: 'gcc', match: { countries: ['AE', 'SA'] }, on: true }, { id: 'lg', match: { platform: 'webos' }, on: true }, { id: 'rest', match: {}, on: false }];
+    writeJson(CONFIG_FILES.source, { ...source, licence: { rules: [], web, trialDays: 42, graceDays: 14, tokenKeys: [licenceDevPublicKey()] } });
+    expect(run(['sign', '--dev'])).toBe(0);
+    lines = [];
+    expect(run(['verify'])).toBe(0);
+    expect(lines[3]).toBe("Licence: 0 rules (0 with the lock on), a 42-day trial, 14 days' grace offline, 1 token key.");
+    expect(lines[4]).toBe("The website's QR: 3 rules (2 that show it).");
+    writeJson(CONFIG_FILES.source, { ...source, licence: { rules: [], web: [{ id: 'rest', match: {}, on: true }], trialDays: 42, graceDays: 14, tokenKeys: [licenceDevPublicKey()] } });
+    expect(run(['sign', '--dev'])).toBe(0);
+    lines = [];
+    expect(run(['verify'])).toBe(0);
+    expect(lines[4]).toBe("The website's QR: 1 rule (1 that shows it).");
   });
 
   it('refuses to sign token keys that are config keys, and writes nothing (step 70a)', () => {
