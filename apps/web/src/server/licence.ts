@@ -15,13 +15,18 @@
  * 2. no licence rule matches the request, or the first that does has the lock off → `exempt`;
  * 3. before the trial's end → `trial`; after it → `locked`.
  *
- * **The rule is today's:** the request's platform and version and the geo header's country,
- * matched as the TV matches them (`@lablo/protocol/rules`). A TV whose trial began is `exempt`
- * where the lock is off now; its lock-on date stays, so the same trial counts on if a lock is back.
+ * **The rule is today's,** matched as the TV matches them (`@lablo/protocol/rules`): the request's
+ * platform and version, and the geo header's country until the TV's trial began. **From then, the
+ * trial's own country** (`Trial.lockCountry`, step 78x3): a check from a country with the lock off
+ * (a VPN, a trip) leaves the trial counting, then locked. Today's rules still decide, so a
+ * platform, a version or the trial's country switched off gives `exempt`; its lock-on date stays,
+ * so the same trial counts on if a lock is back.
  * The desktop dev app's `browser` platform is refused in production (`LicenceDeps.production`).
  *
- * **The lock-on date** (`Trial.lockFrom`) is written once, in one statement: the later of the
- * TV's first check and the rule's `from`. The trial ends `trialDays` after it. A TV with no trial
+ * **The lock-on date** (`Trial.lockFrom`) is written once, in one statement, with the request's
+ * country, at its first check under a rule that locks: the later of the TV's first check and the
+ * rule's `from`. A lock voucher's redeem writes its own date, and the country only with a first date.
+ * The trial ends `trialDays` after it. A TV with no trial
  * (step 78x1a: its first request said `trial: false`, kept as `Trial.noTrial`) has 0 days there:
  * locked from its lock-on date wherever a rule locks.
  *
@@ -219,6 +224,8 @@ interface KnownTv {
   readonly tvIdHash: string;
   readonly firstSeen: Date;
   readonly lockFrom: Date | null;
+  /** The country its trial began in (step 78x3), written with `lockFrom`; null when that request had none. */
+  readonly lockCountry: string | null;
   /** No free trial (step 78x1a): its trial lasts 0 days from its lock-on date. */
   readonly noTrial: boolean;
 }
@@ -234,7 +241,7 @@ async function claimTv(deps: LicenceDeps, request: Request, body: { readonly tvI
   const tvIdHash = tokenHash(body.tvId)!;
   const secretHash = tokenHash(body.secret)!;
   const client = deps.db();
-  const find = () => client.trial.findUnique({ where: { tvIdHash }, select: { secretHash: true, firstSeen: true, lockFrom: true, noTrial: true } });
+  const find = () => client.trial.findUnique({ where: { tvIdHash }, select: { secretHash: true, firstSeen: true, lockFrom: true, lockCountry: true, noTrial: true } });
   let row = await find();
   if (row === null) {
     const refused = await limited(deps, request, 'register');
@@ -245,7 +252,7 @@ async function claimTv(deps: LicenceDeps, request: Request, body: { readonly tvI
     if (row === null) throw new Error('the TV’s row is gone');
   }
   if (!sameHash(row.secretHash, secretHash)) return apiError(401, 'unauthorized', TV_CORS);
-  return { tvIdHash, firstSeen: row.firstSeen, lockFrom: row.lockFrom, noTrial: row.noTrial };
+  return { tvIdHash, firstSeen: row.firstSeen, lockFrom: row.lockFrom, lockCountry: row.lockCountry, noTrial: row.noTrial };
 }
 
 /**
@@ -259,22 +266,35 @@ async function knownTv(deps: LicenceDeps, body: { readonly tvId: string; readonl
   return tvIdHash;
 }
 
-/** The lock-on date as the row keeps it, written now if it never was: the later of first seen and `from`. */
-async function lockFromOf(client: PrismaClient, tv: KnownTv, from: number): Promise<number> {
+/**
+ * The lock-on date as the row keeps it, written now if it never was: the later of first seen and
+ * `from`, with `country` (the request's) as the trial's country (step 78x3).
+ */
+async function lockFromOf(client: PrismaClient, tv: KnownTv, from: number, country: string | null): Promise<number> {
   if (tv.lockFrom !== null) return tv.lockFrom.getTime();
   const mine = new Date(Math.max(tv.firstSeen.getTime(), from));
-  // One statement: a date another check wrote meanwhile stays, and is the one answered.
+  // One statement: a date another check wrote meanwhile stays, with its country, and is the one
+  // answered. The SET's right-hand sides read the row as it was, so the CASE sees the old date.
   const rows = await client.$queryRaw<{ lockFrom: Date }[]>`
-    UPDATE "Trial" SET "lockFrom" = COALESCE("lockFrom", ${mine})
+    UPDATE "Trial" SET "lockFrom" = COALESCE("lockFrom", ${mine}),
+      "lockCountry" = CASE WHEN "lockFrom" IS NULL THEN ${country}::text ELSE "lockCountry" END
     WHERE "tvIdHash" = ${tv.tvIdHash}
     RETURNING "lockFrom"`;
   return rows[0]!.lockFrom.getTime();
 }
 
 /**
+ * What the rules are matched with (step 78x3): the request's platform and version, and its
+ * country until the TV's trial began; from then, the country it began in.
+ */
+function ruleInputOf(tv: KnownTv, input: RuleInput): RuleInput {
+  return tv.lockFrom === null ? input : { platform: input.platform, version: input.version, country: tv.lockCountry };
+}
+
+/**
  * The TV's token (check, redeem and the household's create and join answer it): its state at
- * `now` under the rule `input` matches, signed with the server's key. A seated TV's "last seen"
- * moves to `now`.
+ * `now` under the rule the request's `input` matches (with the trial's country once its trial
+ * began: `ruleInputOf`), signed with the server's key. A seated TV's "last seen" moves to `now`.
  */
 export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput, now: number): Promise<LicenceTokenResponse> {
   const client = deps.db();
@@ -286,14 +306,14 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
 
   const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS };
   let doc: LicenceTokenDoc;
-  const rule = deps.policy === null ? null : licenceRuleFor(deps.policy.rules, input);
+  const rule = deps.policy === null ? null : licenceRuleFor(deps.policy.rules, ruleInputOf(tv, input));
   if (licence !== null) {
     doc = { ...base, state: 'licensed', licence };
   } else if (deps.policy === null || rule === null || !rule.lock) {
     doc = { ...base, state: 'exempt' };
   } else {
     // A TV with no trial (step 78x1a) is locked from its lock-on date: before a rule's `from`, free until it.
-    const trialEnds = (await lockFromOf(client, tv, rule.from)) + (tv.noTrial ? 0 : deps.policy.trialDays) * RULE_DAY_MS;
+    const trialEnds = (await lockFromOf(client, tv, rule.from, input.country)) + (tv.noTrial ? 0 : deps.policy.trialDays) * RULE_DAY_MS;
     doc = now < trialEnds ? { ...base, state: 'trial', trialEnds } : { ...base, state: 'locked' };
   }
   return signLicenceToken(JSON.stringify(doc), deps.signer.secretKey);
@@ -326,12 +346,12 @@ export function uniqueViolation(error: unknown): boolean {
  * under its limit and this TV has no licence from it yet, and the licence is written from it
  * (owned by the TV's household if it has a seat, else by the TV). Nothing written: this TV's use
  * exists already (`given`), or the voucher is unknown or used up. A `lock` voucher instead ends
- * the TV's trial (`ended`, with the lock-on date it wrote).
+ * the TV's trial (`ended`, with the lock-on date it wrote and the trial's country the row keeps).
  */
-async function useVoucher(client: PrismaClient, tvIdHash: string, codeHash: string, now: number): Promise<'given' | { readonly ended: Date } | 'unknown' | 'used'> {
+async function useVoucher(client: PrismaClient, tvIdHash: string, codeHash: string, now: number, country: string | null): Promise<'given' | { readonly ended: Date; readonly country: string | null } | 'unknown' | 'used'> {
   const found = await client.voucher.findUnique({ where: { codeHash }, select: { kind: true } });
   if (found === null) return 'unknown';
-  if (found.kind === 'lock') return endTrial(client, tvIdHash, codeHash, now);
+  if (found.kind === 'lock') return endTrial(client, tvIdHash, codeHash, now, country);
   const receiptHash = voucherReceiptHash(codeHash, tvIdHash);
   const at = new Date(now);
   const passEnd = new Date(now + LICENCE_PASS_MS);
@@ -366,21 +386,24 @@ async function useVoucher(client: PrismaClient, tvIdHash: string, codeHash: stri
  * A `lock` voucher (a reviewer's, step 71d), in one statement: its count goes up while it is
  * under its limit, and the TV's lock-on date moves back by the config's largest `trialDays`, so
  * its trial is over wherever a rule locks (where none does, it stays `exempt`; a licence still
- * wins). No licence is written, so each redeem uses a use, the same TV's too.
+ * wins). No licence is written, so each redeem uses a use, the same TV's too. A first lock-on
+ * date comes with `country` (the request's) as the trial's country (step 78x3); a trial that began
+ * keeps its own.
  */
-async function endTrial(client: PrismaClient, tvIdHash: string, codeHash: string, now: number): Promise<{ readonly ended: Date } | 'used'> {
+async function endTrial(client: PrismaClient, tvIdHash: string, codeHash: string, now: number, country: string | null): Promise<{ readonly ended: Date; readonly country: string | null } | 'used'> {
   const ended = new Date(now - LOCK_VOUCHER_BACK_MS);
   // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
-  const rows = await client.$queryRaw<{ tvIdHash: string }[]>`
+  const rows = await client.$queryRaw<{ lockCountry: string | null }[]>`
     WITH used AS (
       UPDATE "Voucher" SET "uses" = "uses" + 1
       WHERE "codeHash" = ${codeHash} AND "uses" < "maxUses"
       RETURNING "codeHash"
     )
-    UPDATE "Trial" SET "lockFrom" = ${ended}::timestamp(3)
+    UPDATE "Trial" SET "lockFrom" = ${ended}::timestamp(3),
+      "lockCountry" = CASE WHEN "lockFrom" IS NULL THEN ${country}::text ELSE "lockCountry" END
     WHERE "tvIdHash" = ${tvIdHash} AND EXISTS (SELECT 1 FROM used)
-    RETURNING "tvIdHash"`;
-  return rows.length === 0 ? 'used' : { ended };
+    RETURNING "lockCountry"`;
+  return rows.length === 0 ? 'used' : { ended, country: rows[0]!.lockCountry };
 }
 
 /**
@@ -395,12 +418,13 @@ export async function redeemLicence(deps: LicenceDeps, request: Request): Promis
   const now = deps.now();
   const tv = await claimTv(deps, request, body.value, now);
   if (tv instanceof Response) return tv;
-  const used = await useVoucher(deps.db(), tv.tvIdHash, voucherHash(body.value.code), now);
+  const input = ruleInput(request, body.value);
+  const used = await useVoucher(deps.db(), tv.tvIdHash, voucherHash(body.value.code), now, input.country);
   if (used === 'unknown') return apiError(404, 'not_found', TV_CORS);
   if (used === 'used') return apiError(409, 'conflict', TV_CORS);
-  // A lock voucher moved the lock-on date the TV's row was read with.
-  const known = used === 'given' ? tv : { ...tv, lockFrom: used.ended };
-  return json(await tokenFor(deps, known, ruleInput(request, body.value), now), 200, TV_CORS);
+  // A lock voucher moved the lock-on date the TV's row was read with, and may have written its country.
+  const known = used === 'given' ? tv : { ...tv, lockFrom: used.ended, lockCountry: used.country };
+  return json(await tokenFor(deps, known, input, now), 200, TV_CORS);
 }
 
 /** A seat's id: 16 random bytes, all another TV learns of this one. */

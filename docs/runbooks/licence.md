@@ -178,7 +178,12 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
    (the dry run first, then `--yes`; "Reissues" above), and send the buyer the new code. After the
    redeem, the licence is on the TV (and its household): nothing to re-send, and `reissue` refuses.
 6. **A voucher code leaked:** `pnpm licence refund --voucher <code>`, then `--yes`.
-7. **A request to delete a household's data** (if counsel's text offers one): the CLI deletes
+7. **"I moved country and my TV still counts down (or is locked)"** (step 78x3): by design. Once a
+   TV's trial began under a rule that locks, the rules are matched with the country it began in
+   (`Trial.lockCountry`), so a VPN can't end the lock; a real move can't either. A licence works
+   anywhere: the user buys one (in the store or on the website). Support changes no row: there is
+   no command to move a trial's country, and a hand edit would open the loophole for that TV.
+8. **A request to delete a household's data** (if counsel's text offers one): the CLI deletes
    seats only. By hand, in one transaction and with Omar's word: the household's licences, then
    its seats, then the household (every foreign key refuses a delete out of order). A TV's
    `Trial` row stays: deleting it would start that TV's trial again (counsel's text says so).

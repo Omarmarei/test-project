@@ -83,12 +83,24 @@ describe('licenceStatus', () => {
       expect(at(21 * DAY, trial(50 * DAY), OFF).state).toBe('trial');
     });
 
-    it("past the hold, the TV's own rule: locked (it couldn't check) where it locks, else exempt", () => {
+    it("past the hold, the TV's own rule: locked (it couldn't check) where it locks; where it doesn't, exempt after a licence's or an exempt token", () => {
       for (const token of [trial(50 * DAY), lifetime, pass(400 * DAY), locked, exempt]) {
         expect(at(HOLDS, token), token.state).toEqual(view('locked', null, 'unchecked', 2, HOLDS, null));
         expect(at(HOLDS - 1, token).reason, token.state).not.toBe('unchecked');
-        expect(at(HOLDS, token, OFF), token.state).toEqual(view('exempt', null, null, 2, HOLDS, null));
       }
+      for (const token of [lifetime, pass(400 * DAY), pass(30 * DAY), exempt]) {
+        expect(at(HOLDS, token, OFF), JSON.stringify(token)).toEqual(view('exempt', null, null, 2, HOLDS, null));
+      }
+    });
+
+    it("past the hold, a `trial` or `locked` token keeps the lock where the TV's own rule has it off: the server matched the trial's country, the config the one it came through (step 78x3)", () => {
+      for (const token of [trial(50 * DAY), trial(31 * DAY), locked]) {
+        expect(at(HOLDS, token, OFF), JSON.stringify(token)).toEqual(view('locked', null, 'unchecked', 2, HOLDS, null));
+        expect(at(HOLDS + 900 * DAY, token, OFF), JSON.stringify(token)).toEqual(view('locked', null, 'unchecked', 2, HOLDS + 900 * DAY, null));
+        expect(at(HOLDS - 1, token, OFF).reason, JSON.stringify(token)).not.toBe('unchecked');
+      }
+      // No licence policy at all is still Omar's switch-off.
+      expect(at(HOLDS, locked, null)).toEqual(view('exempt', null, null, 0, HOLDS, null));
     });
 
     it('with no grace, the hold ends at the expiry', () => {

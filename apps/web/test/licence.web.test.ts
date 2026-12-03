@@ -9,7 +9,7 @@ import { leaks } from '../../../e2e/no-plaintext';
 import * as checkRouteModule from '../src/app/v1/licence/check/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, countingLicence, LICENCE_BODY_MAX_BYTES, LICENCE_LIMITS, LICENCE_TOKEN_LIFE_MS, licenceRoute, redeemLicence } from '../src/server/licence';
+import { checkLicence, countingLicence, LICENCE_BODY_MAX_BYTES, LICENCE_LIMITS, LICENCE_TOKEN_LIFE_MS, licenceRoute, LOCK_VOUCHER_BACK_MS, redeemLicence, voucherHash } from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
 import { createDb } from '../src/server/db';
 import { MemoryRateLimiter, rateKey } from '../src/server/rate-limit';
@@ -195,7 +195,7 @@ describe('a TV’s first check', () => {
     expect(tokenDoc(got)).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'exempt', seats: 0, serverNow: T0, expiresAt: T0 + WEEK });
     // Another key doesn't verify it.
     expect(verifyLicenceToken(licenceTokenResponseSchema.parse(got.body), [DEV_PUBLIC_KEY])).toBe(false);
-    expect(await trial(tv)).toStrictEqual({ tvIdHash: tokenHash(tv.tvId), secretHash: tokenHash(tv.secret), platform: 'tizen', firstSeen: new Date(T0), lockFrom: null, noTrial: false });
+    expect(await trial(tv)).toStrictEqual({ tvIdHash: tokenHash(tv.tvId), secretHash: tokenHash(tv.secret), platform: 'tizen', firstSeen: new Date(T0), lockFrom: null, lockCountry: null, noTrial: false });
     expect(tv.tvIdHash).toBe(tokenHash(tv.tvId));
   });
 
@@ -471,18 +471,123 @@ describe('the rule for a check', () => {
     expect(await trial(tv)).toMatchObject({ lockFrom: null });
   });
 
-  it('is today’s: a TV whose trial began is exempt where the lock is off, and the same trial counts on when a lock is back', async () => {
+  it('is matched with the trial’s own country once its trial began (step 78x3): a check from a country with the lock off stays in the trial, then locks', async () => {
     const tv = newTv();
     expect(await state(tv, { platform: 'tizen', country: 'AE' }, d())).toMatchObject({ state: 'trial', trialEnds: T0 + 42 * DAY });
+    expect(await trial(tv)).toMatchObject({ lockFrom: new Date(T0), lockCountry: 'AE' });
     clock = T0 + 10 * DAY;
-    for (const country of ['QA', 'US']) {
-      expect(await state(tv, { platform: 'tizen', country }, d())).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'exempt', seats: 0, serverNow: clock, expiresAt: clock + WEEK });
+    // QA matches no rule, US's rule keeps the lock off, and a request with no country matches neither.
+    for (const options of [{ country: 'QA' }, { country: 'US' }, {}]) {
+      const got = await state(tv, { platform: 'tizen', ...options }, d());
+      expect(got, JSON.stringify(options)).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'trial', seats: 0, serverNow: clock, expiresAt: clock + WEEK, trialEnds: T0 + 42 * DAY });
     }
-    expect(await state(tv, { platform: 'tizen', country: 'AE' }, deps())).toMatchObject({ state: 'exempt' });
-    expect(await trial(tv)).toMatchObject({ lockFrom: new Date(T0) });
-    clock = T0 + 43 * DAY;
-    expect(await state(tv, { platform: 'tizen', country: 'QA' }, d())).toMatchObject({ state: 'exempt' });
-    expect(await state(tv, { platform: 'tizen', country: 'SA' }, d())).toMatchObject({ state: 'locked' });
+    clock = T0 + 42 * DAY;
+    for (const country of ['QA', 'US', 'SA', 'AE']) {
+      expect(await state(tv, { platform: 'tizen', country }, d()), country).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'locked', seats: 0, serverNow: clock, expiresAt: clock + WEEK });
+    }
+    expect(await trial(tv)).toMatchObject({ lockFrom: new Date(T0), lockCountry: 'AE' });
+  });
+
+  it('still follows Omar’s switch-off (decision 3): its platform, its version, the trial’s own country, or no policy gives exempt, and the same trial counts on when a lock is back', async () => {
+    const tv = newTv();
+    await state(tv, { platform: 'tizen', country: 'AE' }, d());
+    clock = T0 + 10 * DAY;
+    const above = (rule: Rule): LicenceDeps => deps({ policy: policy([rule, ...rules]) });
+    const cases: [string, LicenceDeps, Options][] = [
+      ['its platform', above({ id: 'tizen-off', match: { platform: 'tizen' }, lock: false }), { platform: 'tizen', country: 'QA' }],
+      ['its version', above({ id: 'old-off', match: { versions: { max: '1.1.0' } }, lock: false }), { platform: 'tizen', country: 'QA' }],
+      ['the trial’s country', above({ id: 'ae-off', match: { countries: ['AE'] }, lock: false }), { platform: 'tizen', country: 'QA' }],
+      // SA still locks, but this trial began in AE, which no rule locks now.
+      ['the trial’s country, dropped from its rule', deps({ policy: policy([{ ...rules[0]!, match: { platform: 'tizen', countries: ['SA'] } }, ...rules.slice(1)]) }), { platform: 'tizen', country: 'SA' }],
+      ['no rule', deps({ policy: policy([]) }), { platform: 'tizen', country: 'AE' }],
+      ['no policy', deps(), { platform: 'tizen', country: 'AE' }],
+    ];
+    for (const [why, switched, options] of cases) {
+      expect(await state(tv, options, switched), why).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'exempt', seats: 0, serverNow: clock, expiresAt: clock + WEEK });
+    }
+    // Another country's switch-off isn't this trial's, nor is another version's.
+    expect(await state(tv, { platform: 'tizen', country: 'QA' }, above({ id: 'qa-off', match: { countries: ['QA'] }, lock: false }))).toMatchObject({ state: 'trial', trialEnds: T0 + 42 * DAY });
+    expect(await state(tv, { platform: 'tizen', country: 'QA' }, above({ id: 'old-off', match: { versions: { max: '1.0.9' } }, lock: false }))).toMatchObject({ state: 'trial', trialEnds: T0 + 42 * DAY });
+    expect(await state(tv, { platform: 'tizen', country: 'QA' }, d())).toMatchObject({ state: 'trial', trialEnds: T0 + 42 * DAY });
+    expect(await trial(tv)).toMatchObject({ lockFrom: new Date(T0), lockCountry: 'AE' });
+  });
+
+  it('leaves a licence alone: licensed from any country; after a pass ends, the trial’s country decides', async () => {
+    const tv = newTv();
+    await state(tv, { platform: 'tizen', country: 'AE' }, d());
+    const until = T0 + 100 * DAY;
+    await licence({ tv }, 'pass', until);
+    clock = T0 + 50 * DAY;
+    for (const country of ['AE', 'QA', 'US']) {
+      expect(await state(tv, { platform: 'tizen', country }, d()), country).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until } });
+    }
+    clock = until;
+    expect(await state(tv, { platform: 'tizen', country: 'US' }, d())).toMatchObject({ state: 'locked' });
+    // A TV whose trial never began (US keeps the lock off) is exempt there, as before.
+    expect(await state(newTv(), { platform: 'tizen', country: 'US' }, d())).toMatchObject({ state: 'exempt' });
+  });
+
+  it('writes the trial’s country once, with the lock-on date, at the first check under a rule that locks: the other way too, a TV first seen where the lock is off', async () => {
+    const tv = newTv();
+    expect((await state(tv, { platform: 'tizen', country: 'QA' }, d())).state).toBe('exempt');
+    expect(await trial(tv)).toMatchObject({ lockFrom: null, lockCountry: null });
+    clock = T0 + DAY;
+    // The date counts from its first check (the lock was on by then); the country is this check's.
+    expect(await state(tv, { platform: 'tizen', country: 'SA' }, d())).toMatchObject({ state: 'trial', trialEnds: T0 + 42 * DAY });
+    expect(await trial(tv)).toMatchObject({ lockFrom: new Date(T0), lockCountry: 'SA' });
+    clock = T0 + 2 * DAY;
+    expect(await state(tv, { platform: 'tizen', country: 'AE' }, d())).toMatchObject({ state: 'trial', trialEnds: T0 + 42 * DAY });
+    expect(await state(tv, { platform: 'tizen', country: 'QA' }, d())).toMatchObject({ state: 'trial', trialEnds: T0 + 42 * DAY });
+    expect(await trial(tv)).toMatchObject({ lockFrom: new Date(T0), lockCountry: 'SA' });
+  });
+
+  it('matches a trial that began with no known country with none, as at its start: only rules naming no country reach it', async () => {
+    const usOff: Rule[] = [{ id: 'us-off', match: { countries: ['US'] }, lock: false }, lockAll(from)];
+    const tv = newTv();
+    expect(await state(tv, {}, deps({ policy: policy(usOff) }))).toMatchObject({ state: 'trial', trialEnds: T0 + 42 * DAY });
+    expect(await trial(tv)).toMatchObject({ lockFrom: new Date(T0), lockCountry: null });
+    clock = T0 + DAY;
+    expect(await state(tv, { country: 'US' }, deps({ policy: policy(usOff) }))).toMatchObject({ state: 'trial', trialEnds: T0 + 42 * DAY });
+    expect(await state(tv, { country: 'US' }, deps({ policy: policy([{ id: 'webos-off', match: { platform: 'webos' }, lock: false }, ...usOff]) }))).toMatchObject({ state: 'exempt' });
+    expect(await trial(tv)).toMatchObject({ lockFrom: new Date(T0), lockCountry: null });
+  });
+
+  it('keeps the country another check wrote with the date first, even none', async () => {
+    const tv = newTv();
+    await check(tv, { platform: 'tizen', country: 'QA' }, d());
+    const other = T0 + 5 * DAY;
+    // Between this check's read of the row and its write, a check with no country writes the date.
+    const racing = {
+      trial: client.trial,
+      seat: client.seat,
+      licence: client.licence,
+      $queryRaw: async (...args: Parameters<PrismaClient['$queryRaw']>) => {
+        await client.trial.update({ where: { tvIdHash: tv.tvIdHash }, data: { lockFrom: new Date(other) } });
+        return client.$queryRaw(...args);
+      },
+    } as unknown as PrismaClient;
+    clock = T0 + DAY;
+    expect(await state(tv, { platform: 'tizen', country: 'AE' }, { ...d(), db: () => racing })).toMatchObject({ state: 'trial', trialEnds: other + 42 * DAY });
+    expect(await trial(tv)).toMatchObject({ lockFrom: new Date(other), lockCountry: null });
+  });
+
+  it('is written by a lock voucher’s redeem with the first date, and never moved by one', async () => {
+    const code = '7K3M9QZT2W4X';
+    await client.voucher.create({ data: { codeHash: voucherHash(code), kind: 'lock', maxUses: 2 } });
+    const redeem = async (tv: LicenceKeys, country: string): Promise<LicenceTokenDoc> => {
+      const body = { tvId: tv.tvId, secret: tv.secret, platform: 'tizen', appVersion: '1.1.0', code };
+      const headers = { 'x-forwarded-for': '203.0.113.1', 'content-type': 'application/json', 'x-vercel-ip-country': country };
+      return tokenDoc(await answer(redeemLicence(d(), new Request('http://localhost:3100/v1/licence/redeem', { method: 'POST', headers, body: JSON.stringify(body) }))));
+    };
+    const ended = new Date(T0 - LOCK_VOUCHER_BACK_MS);
+    const fresh = newTv();
+    expect(await redeem(fresh, 'SA')).toMatchObject({ state: 'locked' });
+    expect(await trial(fresh)).toMatchObject({ lockFrom: ended, lockCountry: 'SA' });
+    expect(await state(fresh, { platform: 'tizen', country: 'QA' }, d())).toMatchObject({ state: 'locked' });
+    const began = newTv();
+    await state(began, { platform: 'tizen', country: 'AE' }, d());
+    expect(await redeem(began, 'QA')).toMatchObject({ state: 'locked' });
+    expect(await trial(began)).toMatchObject({ lockFrom: ended, lockCountry: 'AE' });
   });
 
   it('uses the request’s platform, not the row’s: a TV first seen as webos is matched as what it says now', async () => {
