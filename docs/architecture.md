@@ -3612,6 +3612,16 @@ These are available: fetch with streams, TextDecoder, IntersectionObserver, IDB 
 | e2e | Playwright + mock provider | Full flows driven by remote keys; en/ar screenshots; 4x CPU-throttle smoke run; forced low-tier mode |
 | perf | Nightly Node benchmarks + on-device self-test | Parse throughput and memory against thresholds |
 
+**Built in step 78ci: CI runs the TV e2e only for a change it can load** (Omar's decision 14; `.github/scripts/changes.mjs`, `.github/workflows/ci.yml`, `test/ci-changes.test.ts`):
+- **Before:** the `changes` job (steps 40ci and 54) skipped `engines`, `media`, `web` and `relay` by path, but every code change ran all of `verify`. A web-only pull request still waited on the TV e2e: the two chromium shards with their `build:tv` (9-10 min) and the throttled part.
+- **Now:** `changes` has a sixth output, `tv`. It is false only when every changed code file is something the TV e2e never loads (`NOT_TV`): `apps/web/`, `apps/relay/`, the specs `pnpm e2e:web` runs (`*-api.spec.ts`, the two "no plaintext" specs, `backup-logins.spec.ts`), the three helpers only they import (`api-front`, `remote-relay`, `web-rows`), the media specs, unit tests anywhere (`*.test.ts(x)`, `test/`), and the other runs' configs (`vitest*.config.ts`, `playwright.web.config.ts`). Anything else counts, including a new folder, the shared files and the e2e helpers both sides import (`onboard.ts`, `no-plaintext.ts`). The list says what to skip rather than what to run, so a file it forgets runs the e2e.
+- **The parts still report:** a matrix part can't be skipped at job level, because the job's `if:` can't read the matrix, and a check that never reports would hold a required check. So `verify`'s three e2e parts (`tv: true` in the matrix) always start. With `PART_RUNS` false they print a notice ("… skipped") and pass in seconds; every other step carries `env.PART_RUNS == 'true'`. Lint, typecheck and the unit tests always run. A missing `tv` output runs the e2e (`!= 'false'`). The run keeps its 10 checks.
+- **Recorded:** of the seven pull requests before this step (#300-#306), four were web-only (#300, #302, #304, #306) and would have skipped the TV e2e. #301 touched the TV app's phone line-up and still runs it, and #303 touched the workflow.
+- **Tests:** the recorded lists, one case per pattern, and two checks that keep the list honest:
+  - **The import walk:** from the specs the chromium and throttled projects run (read from `playwright.config.ts` itself), plus that config and `tools/build/build-tv.ts`, the test follows every relative import (211 files). It fails if any of them falls under `NOT_TV` or imports `@lablo/web` or `@lablo/relay`.
+  - **The workflow check:** it reads `ci.yml`: the outputs and the fixed nightly and by-hand lines name every key, only the e2e parts carry `tv: true`, and each `verify` step the e2e parts run is gated.
+  - **Mutation:** 31/31 killed (`artifacts/mutate78ci.py`: 23 of the rule, 8 of the workflow).
+
 **Remote navigation in a desktop browser:**
 - **Keyboard mapping (platform-browser):**
   - Arrow keys move focus; Enter is OK; Backspace or Escape is Back.

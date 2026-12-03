@@ -1,10 +1,11 @@
 // RELAY step 54: CI's `changes` job (.github/scripts/changes.mjs) on recorded pull requests' files,
 // and on one path per package, so a new package (or a moved media test) needs a decision here.
+// Step 78ci: its `tv` output, checked against what the TV e2e actually imports, and the workflow's use of it.
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // A plain ES module for the CI runner; its JSDoc gives the types (the root tsconfig checks JS).
 import { jobsFor as jobs } from '../.github/scripts/changes.mjs';
@@ -15,9 +16,48 @@ const root = join(import.meta.dirname, '..');
 const MEDIA_PACKAGES = ['core', 'crypto', 'data', 'player', 'platform-api', 'platform-browser', 'protocol'];
 const NIGHTLY_PACKAGES = ['platform-tizen', 'platform-webos', 'ui'];
 
+/** A relative import or re-export, `import()` or side-effect import; a query (`?raw`, `?worker`) dropped. */
+const RELATIVE_IMPORT = /(?:^(?:import|export)\b[^;]*?\bfrom\s*|^import\s*|\bimport\(\s*)['"](\.{1,2}\/[^'"?]+)(?:\?[^'"]*)?['"]/gm;
+
+/** The repository file an import names, as TypeScript and Vite find it. */
+function resolveImport(from: string, specifier: string): string | undefined {
+  const base = posix.join(posix.dirname(from), specifier);
+  return [base, `${base}.ts`, `${base}.tsx`, `${base}.mjs`, base.replace(/\.js$/, '.ts'), `${base}/index.ts`].find((candidate) => {
+    const path = join(root, candidate);
+    return existsSync(path) && statSync(path).isFile();
+  });
+}
+
+/**
+ * The files `entries` load through relative imports, type imports included, to the end: the
+ * packages' own imports (`@lablo/…`) are all the TV side's anyway, apart from the two apps, which
+ * none may import.
+ */
+function importClosure(entries: readonly string[]): Set<string> {
+  const seen = new Set<string>();
+  const pending = [...entries];
+  for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (!/\.(tsx?|mjs)$/.test(file)) continue;
+    // Comment lines dropped: JSDoc quotes imports as examples.
+    const code = readFileSync(join(root, file), 'utf8')
+      .split('\n')
+      .filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line))
+      .join('\n');
+    expect(code, file).not.toMatch(/['"]@lablo\/(web|relay)['"/]/);
+    for (const m of code.matchAll(RELATIVE_IMPORT)) {
+      const found = resolveImport(file, m[1] ?? '');
+      if (found === undefined) throw new Error(`${file}: can't find ${m[1]}`);
+      pending.push(found);
+    }
+  }
+  return seen;
+}
+
 describe('the changes job', () => {
   it('runs nothing but docs for docs (PR #197)', () => {
-    expect(jobs(['RELAY.md', 'docs/store/README.md', 'docs/store/beta.md'])).toEqual({ code: false, engines: false, media: false, web: false, relay: false });
+    expect(jobs(['RELAY.md', 'docs/store/README.md', 'docs/store/beta.md'])).toEqual({ code: false, engines: false, media: false, web: false, relay: false, tv: false });
   });
 
   it('leaves media out of a change to the screens (PR #195, the keyboard)', () => {
@@ -36,8 +76,8 @@ describe('the changes job', () => {
       'packages/ui/src/focus/text-editor-own.test.ts',
       'packages/ui/src/focus/text-editor.ts',
     ];
-    expect(jobs(pr195)).toEqual({ code: true, engines: true, media: false, web: true, relay: false });
-    expect(jobs(['apps/tv/src/main.tsx', 'docs/architecture.md'])).toEqual({ code: true, engines: true, media: false, web: true, relay: false }); // PR #198
+    expect(jobs(pr195)).toEqual({ code: true, engines: true, media: false, web: true, relay: false, tv: true });
+    expect(jobs(['apps/tv/src/main.tsx', 'docs/architecture.md'])).toEqual({ code: true, engines: true, media: false, web: true, relay: false, tv: true }); // PR #198
   });
 
   it('runs media for the player (PR #196) and for the lab and the mock (PR #194)', () => {
@@ -56,34 +96,34 @@ describe('the changes job', () => {
       .sort();
     // A new package must be put in one list or the other.
     expect(packages).toEqual([...MEDIA_PACKAGES, ...NIGHTLY_PACKAGES].sort());
-    for (const p of MEDIA_PACKAGES) expect(jobs([`packages/${p}/src/x.ts`]), p).toMatchObject({ media: true, engines: true, web: true });
-    for (const p of NIGHTLY_PACKAGES) expect(jobs([`packages/${p}/src/x.ts`]), p).toMatchObject({ media: false, engines: true, web: true });
-    // A package's own unit tests run in verify; web runs for them too (its filter takes tests).
-    expect(jobs(['packages/data/src/epg-store.test.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false });
+    for (const p of MEDIA_PACKAGES) expect(jobs([`packages/${p}/src/x.ts`]), p).toMatchObject({ media: true, engines: true, web: true, tv: true });
+    for (const p of NIGHTLY_PACKAGES) expect(jobs([`packages/${p}/src/x.ts`]), p).toMatchObject({ media: false, engines: true, web: true, tv: true });
+    // A package's own unit tests run in verify; web runs for them too (its filter takes tests), the TV e2e not (step 78ci).
+    expect(jobs(['packages/data/src/epg-store.test.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, tv: false });
   });
 
   it('runs media for a media test or spec alone, and nothing else', () => {
-    expect(jobs(['test/epg-declared-300mb.media.test.ts'])).toEqual({ code: true, engines: false, media: true, web: false, relay: false });
-    expect(jobs(['e2e/player-media.spec.ts'])).toEqual({ code: true, engines: false, media: true, web: false, relay: false });
+    expect(jobs(['test/epg-declared-300mb.media.test.ts'])).toEqual({ code: true, engines: false, media: true, web: false, relay: false, tv: false });
+    expect(jobs(['e2e/player-media.spec.ts'])).toEqual({ code: true, engines: false, media: true, web: false, relay: false, tv: false });
     expect(jobs(['vitest.media.config.ts']).media).toBe(true);
   });
 
   it('runs everything for the workspace, the lockfile and the workflow with its script', () => {
     for (const f of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/ci.yml', '.github/scripts/changes.mjs']) {
-      expect(jobs([f]), f).toEqual({ code: true, engines: true, media: true, web: true, relay: true });
+      expect(jobs([f]), f).toEqual({ code: true, engines: true, media: true, web: true, relay: true, tv: true });
     }
   });
 
   it('runs the relay (and verify) for the relay, the relay for the packages it imports (step 77a), and the engines for its app', () => {
     // The vectors page's relay run (step 77c2b) runs the relay's app under wrangler dev in the engines job, and
     // e2e:web's remote page (step 77d2) in the web job.
-    expect(jobs(['apps/relay/src/room.ts'])).toEqual({ code: true, engines: true, media: false, web: true, relay: true });
-    expect(jobs(['apps/relay/wrangler.json', 'apps/relay/package.json'])).toEqual({ code: true, engines: true, media: false, web: true, relay: true });
+    expect(jobs(['apps/relay/src/room.ts'])).toEqual({ code: true, engines: true, media: false, web: true, relay: true, tv: false });
+    expect(jobs(['apps/relay/wrangler.json', 'apps/relay/package.json'])).toEqual({ code: true, engines: true, media: false, web: true, relay: true, tv: false });
     expect(jobs(['apps/relay/test/relay.relay.test.ts'])).toMatchObject({ engines: false, relay: true });
-    expect(jobs(['vitest.relay.config.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true });
+    expect(jobs(['vitest.relay.config.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true, tv: false });
     // The load run (step 77e): its config, and its test file in the relay's app.
-    expect(jobs(['vitest.relay-load.config.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true });
-    expect(jobs(['apps/relay/test/relay.load.test.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true });
+    expect(jobs(['vitest.relay-load.config.ts'])).toEqual({ code: true, engines: false, media: false, web: false, relay: true, tv: false });
+    expect(jobs(['apps/relay/test/relay.load.test.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true, tv: false });
     expect(jobs(['vitest.relay-loads.config.ts']).relay).toBe(false);
     expect(jobs(['packages/protocol/src/relay.ts'])).toMatchObject({ relay: true, web: true });
     expect(jobs(['packages/crypto/src/hash.ts']).relay).toBe(true);
@@ -96,18 +136,18 @@ describe('the changes job', () => {
     expect(jobs(['packages/data/src/relay.worker.ts']).relay).toBe(true);
     expect(jobs(['test/relay-worker.relay.test.ts']).relay).toBe(true);
     // The phone's client (step 77d1) and its test against the relay.
-    expect(jobs(['apps/web/src/remote/phone-relay.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true });
+    expect(jobs(['apps/web/src/remote/phone-relay.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true, tv: false });
     expect(jobs(['test/phone-relay.relay.test.ts']).relay).toBe(true);
     // The remote page (step 77d2): its files are the phone's client's folder; its e2e runs in the web job.
-    expect(jobs(['apps/web/src/remote/RemotePage.tsx'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true });
-    expect(jobs(['e2e/remote-page-api.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false });
+    expect(jobs(['apps/web/src/remote/RemotePage.tsx'])).toEqual({ code: true, engines: false, media: false, web: true, relay: true, tv: false });
+    expect(jobs(['e2e/remote-page-api.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, tv: false });
     expect(jobs(['e2e/remote-relay.ts']).web).toBe(true);
     expect(jobs(['e2e/remote-page.spec.ts', 'e2e/remote-page-api.spec.ts.snap']).web).toBe(false);
     // The TV's phone remote (step 78a1): its spec runs in the web job.
-    expect(jobs(['e2e/phone-remote-api.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false });
+    expect(jobs(['e2e/phone-remote-api.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, tv: false });
     expect(jobs(['e2e/phone-remote.spec.ts']).web).toBe(false);
     // Its "no plaintext" run (step 78i), the shared search and the rows' reader: the web job (step 31e's spec too).
-    expect(jobs(['e2e/relay-no-plaintext.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false });
+    expect(jobs(['e2e/relay-no-plaintext.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, tv: false });
     for (const file of ['e2e/no-plaintext.ts', 'e2e/no-plaintext.spec.ts', 'e2e/web-rows.ts']) expect(jobs([file]).web, file).toBe(true);
     expect(jobs(['e2e/relay-no-plaintext.ts', 'e2e/web-rows.spec.ts']).web).toBe(false);
     expect(jobs(['apps/web/src/phone/api.ts', 'apps/web/src/remoteness.ts', 'apps/web/test/phone-relay.test.ts']).relay).toBe(false);
@@ -118,7 +158,158 @@ describe('the changes job', () => {
   });
 
   it('runs only web for the backend', () => {
-    expect(jobs(['apps/web/src/app/page.tsx'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false });
+    expect(jobs(['apps/web/src/app/page.tsx'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, tv: false });
+  });
+
+  it('runs the TV e2e only for a change it can load (step 78ci)', () => {
+    // Web-only pull requests: the backend with its tests and phone specs, e2e:web's specs and config.
+    const pr306 = [
+      'HANDOVER.md',
+      'RELAY.md',
+      'apps/web/e2e/buy.spec.ts',
+      'apps/web/src/buy/BuyPage.tsx',
+      'apps/web/src/buy/buy.css',
+      'apps/web/src/buy/flow.ts',
+      'apps/web/src/buy/format.ts',
+      'apps/web/src/buy/keep.ts',
+      'apps/web/src/phone/catalog.ts',
+      'apps/web/src/server/sale.ts',
+      'apps/web/test/buy.test.ts',
+      'docs/adr/ADR-016-licence-trial-token-household.md',
+      'docs/architecture.md',
+      'docs/runbooks/web.md',
+    ];
+    expect(jobs(pr306)).toEqual({ code: true, engines: false, media: false, web: true, relay: false, tv: false });
+    const pr304 = [
+      'apps/web/.env.example',
+      'apps/web/admin/licence-cli.ts',
+      'apps/web/prisma/migrations/20261203120000_web_orders/migration.sql',
+      'apps/web/prisma/schema.prisma',
+      'apps/web/src/app/v1/licence/order/[id]/route.ts',
+      'apps/web/test/sale.web.test.ts',
+      'apps/web/test/web-db.ts',
+      'playwright.web.config.ts',
+    ];
+    expect(jobs(pr304)).toEqual({ code: true, engines: false, media: false, web: true, relay: false, tv: false });
+    const pr302 = [
+      'apps/web/e2e/support.ts',
+      'apps/web/src/remote/RemotePage.tsx',
+      'apps/web/src/remote/pad.ts',
+      'apps/web/test/remote-pad.test.ts',
+      'e2e/phone-remote-api.spec.ts',
+      'e2e/remote-page-api.spec.ts',
+    ];
+    expect(jobs(pr302)).toEqual({ code: true, engines: false, media: false, web: true, relay: true, tv: false });
+    // One file the TV app builds from among them runs it (PR #301: the phone's line-up, and the frames both sides share).
+    expect(jobs([...pr302, 'apps/tv/src/remote/phone-lineup.ts']).tv).toBe(true);
+    expect(jobs([...pr302, 'packages/protocol/src/relay-frames.ts', 'test/relay-bodies.test.ts']).tv).toBe(true);
+    // e2e:web's specs and the helpers only they import; the TV's specs and the helpers both share.
+    for (const file of [
+      'e2e/pairing-api.spec.ts',
+      'e2e/licence-buy-api.spec.ts',
+      'e2e/no-plaintext.spec.ts',
+      'e2e/relay-no-plaintext.spec.ts',
+      'e2e/backup-logins.spec.ts',
+      'e2e/api-front.ts',
+      'e2e/remote-relay.ts',
+      'e2e/web-rows.ts',
+    ]) {
+      expect(jobs([file]).tv, file).toBe(false);
+    }
+    for (const file of [
+      'e2e/keyboard.spec.ts',
+      'e2e/live-throttled.spec.ts',
+      'e2e/backup-logins-xa.spec.ts',
+      'e2e/licence-buy.spec.ts',
+      'e2e/api.spec.ts',
+      'e2e/no-plaintext.ts',
+      'e2e/onboard.ts',
+      'e2e/lablo-test.d.ts',
+    ]) {
+      expect(jobs([file]).tv, file).toBe(true);
+    }
+    // The media specs (`pnpm verify:media`) and unit tests anywhere; the files beside them that the TV e2e opens.
+    for (const file of ['e2e/lab-media.spec.ts', 'apps/tv/src/guide/guide-grid.test.tsx', 'test/tv-bundle.test.ts', 'test/realm-support.ts']) {
+      expect(jobs([file]).tv, file).toBe(false);
+    }
+    for (const file of ['apps/mock-provider/test/helpers.ts', 'packages/crypto/test/vectors.json', 'apps/mock-provider/src/server.ts', 'tools/build/src/bundle.ts', 'tools/engines/src/config.ts']) {
+      expect(jobs([file]).tv, file).toBe(true);
+    }
+    // The other runs' configs; the TV's own, the shared files, and anything new.
+    for (const file of ['vitest.config.ts', 'vitest.web.config.ts', 'vitest.media.config.ts', 'vitest.relay-load.config.ts', 'playwright.web.config.ts']) {
+      expect(jobs([file]).tv, file).toBe(false);
+    }
+    for (const file of [
+      'playwright.config.ts',
+      'tv-defines.config.ts',
+      'tv-css.config.ts',
+      'tsconfig.base.json',
+      'config/config.signed.json',
+      'platforms/tizen/config.xml',
+      'pnpm-lock.yaml',
+      '.github/workflows/ci.yml',
+      'new-folder/x.ts',
+    ]) {
+      expect(jobs([file]).tv, file).toBe(true);
+    }
+  });
+
+  it('counts as the TV side every file the TV e2e and its build load (step 78ci)', async () => {
+    // The specs `pnpm e2e` runs in CI: the chromium project's, then the throttled ones.
+    const { default: config } = await import('../playwright.config');
+    const project = (name: string) => {
+      const found = config.projects?.find((p) => p.name === name);
+      if (found === undefined) throw new Error(`no ${name} project`);
+      return found;
+    };
+    const ignored = project('chromium').testIgnore;
+    const throttled = project('throttled').testMatch;
+    if (!(ignored instanceof RegExp) || !(throttled instanceof RegExp)) throw new Error('expected one pattern each');
+    const specs = readdirSync(join(root, 'e2e'))
+      .filter((name) => name.endsWith('.spec.ts'))
+      .map((name) => `e2e/${name}`)
+      .filter((file) => !ignored.test(file) || throttled.test(file));
+    expect(specs.length).toBeGreaterThan(100);
+    expect(specs).toContain('e2e/live-throttled.spec.ts');
+    expect(specs).not.toContain('e2e/pairing-api.spec.ts');
+    const loaded = importClosure([...specs, 'playwright.config.ts', 'tools/build/build-tv.ts']);
+    // The walk leaves e2e/ (the mock, the TV's catalogs, the harness's config, the build's modules).
+    for (const file of ['apps/mock-provider/test/helpers.ts', 'apps/tv/src/i18n/ar.ts', 'tools/engines/src/config.ts', 'tools/build/src/bundle.ts']) {
+      expect(loaded, file).toContain(file);
+    }
+    expect([...loaded].filter((file) => !jobs([file]).tv)).toEqual([]);
+  });
+
+  it("names each of the job's outputs in the workflow, and gates only the TV e2e parts on tv (step 78ci)", () => {
+    const workflow = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+    const keys = Object.keys(jobs([]));
+    const outputs = [...workflow.matchAll(/^ {6}(\w+): \$\{\{ steps\.diff\.outputs\.(\w+) \}\}$/gm)];
+    expect(outputs.map((m) => m[1])).toEqual(keys);
+    for (const m of outputs) expect(m[2]).toBe(m[1]);
+    // The fixed lines of the nightly run (media alone) and of a run by hand (everything).
+    const fixed = [...workflow.matchAll(/printf '([^']*)'/g)].map((m) => m[1]);
+    const line = (on: (key: string) => boolean) => keys.map((key) => `${key}=${on(key)}`).join('\\n') + '\\n';
+    expect(fixed).toEqual([line((key) => key === 'media'), line(() => true)]);
+    // verify's matrix: the three e2e parts carry `tv: true`, lint and unit don't.
+    const parts = [...workflow.matchAll(/^ {10}- part: (.+)\n((?: {12}\w+: .+\n)*)/gm)].map((m) => [m[1], /^ {12}tv: true$/m.test(m[2] ?? '')]);
+    expect(parts).toEqual([
+      ['lint', false],
+      ['unit', false],
+      ['e2e 1/2', true],
+      ['e2e 2/2', true],
+      ['e2e throttled', true],
+    ]);
+    expect(workflow).toContain("PART_RUNS: ${{ matrix.tv != true || needs.changes.outputs.tv != 'false' }}");
+    // Each of verify's steps: the notice when a part has nothing to run, then each step the
+    // e2e parts can run only when it has (lint's and unit's own steps, and a failure's report, aside).
+    const verify = /^ {2}verify:\n([\s\S]*?)\n {2}\w+:\n/m.exec(workflow)?.[1] ?? '';
+    const steps = verify.split(/^ {4}steps:\n/m)[1]?.split(/^ {6}- /m).slice(1) ?? [];
+    const conditions = steps.map((step) => /^(?: {8})?if: (.+)$/m.exec(step)?.[1] ?? 'none');
+    expect(conditions[0]).toBe("env.PART_RUNS != 'true'");
+    expect(conditions.length).toBeGreaterThan(10);
+    for (const condition of conditions.slice(1)) {
+      expect(condition).toMatch(/env\.PART_RUNS == 'true'|^matrix\.part == '(lint|unit)'$|^failure\(\) && /);
+    }
   });
 
   it('prints one line per job for $GITHUB_OUTPUT', () => {
@@ -127,7 +318,7 @@ describe('the changes job', () => {
       const list = join(dir, 'changed.txt');
       writeFileSync(list, 'packages/ui/src/focus/text-editor.ts\r\nRELAY.md\n\n');
       const out = execFileSync(process.execPath, [join(root, '.github', 'scripts', 'changes.mjs'), list], { encoding: 'utf8' });
-      expect(out).toBe('code=true\nengines=true\nmedia=false\nweb=true\nrelay=false\n');
+      expect(out).toBe('code=true\nengines=true\nmedia=false\nweb=true\nrelay=false\ntv=true\n');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

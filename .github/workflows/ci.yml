@@ -27,7 +27,8 @@ jobs:
   # scale, the player through Chromium and the lab), and web when the backend or the packages it
   # shares with the TV do. A run by hand runs them all, the nightly run media alone. A skipped job
   # counts as passed. The nightly run starts nothing unless NIGHTLY_MEDIA is "on" (see the top).
-  # The relay job (step 77a) runs when the relay or the packages it imports change.
+  # The relay job (step 77a) runs when the relay or the packages it imports change. verify's TV
+  # e2e parts (step 78ci) when anything the TV e2e loads does (`tv`; see `verify`).
   changes:
     if: github.event_name != 'schedule' || vars.NIGHTLY_MEDIA == 'on'
     runs-on: ubuntu-latest
@@ -38,6 +39,7 @@ jobs:
       media: ${{ steps.diff.outputs.media }}
       web: ${{ steps.diff.outputs.web }}
       relay: ${{ steps.diff.outputs.relay }}
+      tv: ${{ steps.diff.outputs.tv }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,11 +51,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" = "schedule" ]; then
-            printf 'code=false\nengines=false\nmedia=true\nweb=false\nrelay=false\n' >> "$GITHUB_OUTPUT"
+            printf 'code=false\nengines=false\nmedia=true\nweb=false\nrelay=false\ntv=false\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT" != "pull_request" ]; then
-            printf 'code=true\nengines=true\nmedia=true\nweb=true\nrelay=true\n' >> "$GITHUB_OUTPUT"
+            printf 'code=true\nengines=true\nmedia=true\nweb=true\nrelay=true\ntv=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git diff --name-only "$BASE" HEAD > changed.txt
@@ -66,6 +68,12 @@ jobs:
   # crypto-vectors open dist/, and a build beside each shard is quicker than a build job before
   # them. So the build's gates (syntax, budgets, .ipk) run in both shards. `pnpm verify` stays the
   # one local command.
+  # The e2e parts (`tv: true`) have nothing to do when a pull request changes nothing the TV e2e
+  # loads (`tv` false: the backend or the relay alone, e2e:web's specs, unit tests; step 78ci).
+  # They still start and pass in seconds, with a notice, so their checks report on every run: a
+  # matrix part can't be skipped at job level (its `if:` can't read the matrix), and a check that
+  # never reports would hold a required check. Lint, typecheck and the unit tests always run. A
+  # missing `tv` output runs them (`!= 'false'`).
   verify:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -73,6 +81,8 @@ jobs:
     runs-on: ubuntu-latest
     # Lint and typecheck about 1 min, the unit tests 2, an e2e shard 9-10 with its build (step 40ci).
     timeout-minutes: ${{ matrix.timeout }}
+    env:
+      PART_RUNS: ${{ matrix.tv != true || needs.changes.outputs.tv != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -86,27 +96,38 @@ jobs:
           # in every shard.
           - part: e2e 1/2
             shard: 1
+            tv: true
             timeout: 25
           - part: e2e 2/2
             shard: 2
+            tv: true
             timeout: 25
           # The CPU-throttled timings (about 2.5 min, one worker) on a runner of their own: no
           # other browser competes for its CPU, as when they ran after the rest of pnpm e2e.
           - part: e2e throttled
             throttled: true
+            tv: true
             timeout: 15
     steps:
-      - uses: actions/checkout@v7
+      - name: Nothing for the TV e2e
+        if: env.PART_RUNS != 'true'
+        run: echo "::notice title=${{ matrix.part }} skipped::This pull request changes nothing the TV e2e loads (step 78ci)."
+
+      - if: env.PART_RUNS == 'true'
+        uses: actions/checkout@v7
 
       # Reads the pnpm version from "packageManager" in package.json.
-      - uses: pnpm/action-setup@v6
+      - if: env.PART_RUNS == 'true'
+        uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v7
+      - if: env.PART_RUNS == 'true'
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
 
-      - run: pnpm install --frozen-lockfile
+      - if: env.PART_RUNS == 'true'
+        run: pnpm install --frozen-lockfile
 
       - if: matrix.part == 'lint'
         run: pnpm lint
@@ -118,22 +139,22 @@ jobs:
         run: pnpm test
 
       # Chromium for the Playwright tests.
-      - if: matrix.shard || matrix.throttled
+      - if: env.PART_RUNS == 'true' && (matrix.shard || matrix.throttled)
         run: pnpm exec playwright install --with-deps chromium
 
       # The TV builds (syntax gate, budgets, .ipk), which the dist/ specs open.
-      - if: matrix.shard
+      - if: env.PART_RUNS == 'true' && matrix.shard
         run: pnpm build:tv
 
-      - if: matrix.shard
+      - if: env.PART_RUNS == 'true' && matrix.shard
         run: pnpm e2e --project=chromium --shard=${{ matrix.shard }}/2
 
       # They build their catalogs in the spec: no dist/.
-      - if: matrix.throttled
+      - if: env.PART_RUNS == 'true' && matrix.throttled
         run: pnpm e2e --project=throttled --no-deps
 
       - name: Upload the TV builds
-        if: always() && matrix.shard == 1
+        if: always() && env.PART_RUNS == 'true' && matrix.shard == 1
         uses: actions/upload-artifact@v7
         with:
           name: tv-builds
@@ -146,7 +167,7 @@ jobs:
       # The component gallery in en, ar and en-XA (e2e/gallery.spec.ts, RELAY step 11b), and the
       # other specs' screenshots, from each shard.
       - name: Upload the screenshots
-        if: always() && matrix.shard
+        if: always() && env.PART_RUNS == 'true' && matrix.shard
         uses: actions/upload-artifact@v7
         with:
           name: gallery-screenshots-${{ matrix.shard }}
