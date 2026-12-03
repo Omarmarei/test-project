@@ -64,6 +64,10 @@ UI steps also end with a short "press these keys" checklist that Omar can run in
     - **A slim handover:** the standing lists move into one tracked file the handover links; the 123 CLAUDE.md gap candidates are decided in one sitting: step 78hd.
     - **A Samsung smoke check every 5th leg** (275, 280, ...), loosening option C: Standard done's TV line.
     - **Declined (keep as is, don't propose again):** dropping the repo's public flip around CI (no paid Actions minutes or self-hosted runner); narrowing mutation testing (page mutants stay).
+15. **Licence answers** (Omar, 2026-12-03, "1a, 2 yes, 3 yes", typed in leg 271's tab after asking why no email and how licences and trials are held; relayed to leg 272; memory omar-rule-review-2026-12-03):
+    - **No email, still:** decision 7 stands. An optional website-only email for pass reminders was offered and declined; a lost code's recovery is 78w3c's "Email this code to myself" (`mailto:`, nothing stored). No step.
+    - **Cap seat changes per household:** step 78x4.
+    - **A sticky lock against country hopping (a VPN):** step 78x3.
 
 Not planned: faster zapping, multiview, USB recording, new platforms, B2B, DRM, white-label.
 
@@ -3184,6 +3188,14 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - **Refine:** tell "the bundled config only, ever" from "a fetched config whose rule keeps the lock off" (still `exempt`); keep dev and test runs exempt where they rely on the bundled config.
     - **Done when:** standard done.
 - [ ] 78y. **Omar's answers of 2026-12-02** (decision 12). Three small steps, after 78x and before 79; a leg may do two. **78y3 must be merged before step 34's relay deploy.**
+  - [ ] 78x3. **A sticky lock against country hopping** (decision 15). Today ADR-016 §D (71b1): "a TV whose trial began, and that now matches no locking rule, is `exempt`", so a TV whose trial began under a locking rule plays free while it reaches the server through a country whose rule keeps the lock off (a VPN). **Change:** once a TV's trial began under a locking rule (`Trial.lockFrom` written), a later check where only the **country** turns the lock off doesn't make it exempt: it stays in its trial, then locks (buying on the website still works).
+    - **Refine carefully:** decision 3 switches the lock per store **and country**, so Omar's own switch-off must still work: a store, platform or version switched off makes those TVs exempt, and so must a country he switches off for TVs whose trial began there. A candidate: evaluate today's rule with the **trial's own country** (kept on the `Trial` row when it began) rather than the request's; or keep a flag. Keep nothing personal beyond what's needed (a country code, not an address). What a real mover sees (a buyer who moved country keeps a bought licence; only an unlicensed trial is sticky). Whether the TV's own rule matching (`licence-state`, the never-online path of 78x2) must agree. The schema: a local dev migration only; production waits for step 34. ADR-016 §D amended.
+    - **Tests first** (Postgres: a trial begun under a locking rule, checked from an off country, stays `trial` then `locked`; a store or country Omar switches off still gives `exempt`; a licensed TV is untouched), mutation.
+    - **Done when:** standard done.
+  - [ ] 78x4. **Cap seat changes per household** (decision 15). Today only per-address limits exist (`LICENCE_LIMITS.household`: 30 creates, joins and removals per 10 minutes per address), so a Lablo code shared online lets strangers rotate through the 5 seats for ever (any seated TV may remove any other). **Change:** cap removals per household, about 5 in 30 days (refine the number, and whether a join after a removal counts; the first 5 joins stay free); past it, refused with a clear reason on the TV in en and ar (when it can change again, or contact support); a support CLI command resets it (runbook licence.md). Counted under the household row's lock, as seats are.
+    - **Refine against** `licence.ts`'s `seatIn` and the seat removal route, ADR-016 §B, the schema (a local dev migration only; production waits for step 34), the TV's household screens (`seats.ts`) and their words.
+    - **Tests first** (Postgres: the cap at N and N+1, the window's end, two households side by side, the reset; the TV's refused screen en and ar, e2e), mutation; the TV's text-fit for the new message.
+    - **Done when:** standard done.
   - [ ] 78y1. **Your TVs asks the parental PIN when one is set**, as "Add a TV" (`seats.ts`'s `addTv`) and "Show the Lablo code" (`licence-page.ts`'s show) already do with `host.hasPin()`, then `host.ask(...)`.
     - **Checked in leg 255:** Licence › "Your TVs" (`licence-page.ts`'s `'tvs'` action, `seats?.tvs.open(null)`) opens with no PIN today. Two more paths open the list: `licence-page.ts`'s `see: (code) => seats.tvs.open(code)` and `seats.ts`'s notice action `'see'`.
     - **Refine:** which of those paths ask (each way into the list, or the list itself); a wrong PIN and Back on the PIN screen; where focus returns.
