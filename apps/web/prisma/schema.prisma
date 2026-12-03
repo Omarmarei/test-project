@@ -207,3 +207,24 @@ model Voucher {
   createdAt DateTime  @default(now())
   licences  Licence[]
 }
+
+/// An order on our website (RELAY step 78w2): a paid code, sold through Paymentwall's web widget.
+/// No buyer field: Paymentwall keeps the buyer's details, the server keeps what it sold and the
+/// hashes. Its `Voucher` row (the same `codeHash`, `maxUses` 1) is written when the payment comes.
+model WebOrder {
+  /// `o` and 32 lowercase hex characters: Paymentwall's `uid` for this order.
+  id         String    @id
+  /// pass or lifetime (CHECK `WebOrder_kind`).
+  kind       String
+  /// b64url(SHA-256) of the order's 12-character code, shown once to the buyer's page.
+  codeHash   String    @unique
+  /// b64url(SHA-256) of Paymentwall's `ref` for the payment (or the refund that came first); set
+  /// for a paid or refunded order (CHECK `WebOrder_ref_when_settled`).
+  refHash    String?   @unique
+  createdAt  DateTime  @default(now())
+  paidAt     DateTime?
+  /// When it was refunded or charged back (Paymentwall's type 2): its code is closed.
+  refundedAt DateTime?
+
+  @@index([createdAt])
+}

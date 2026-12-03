@@ -9,9 +9,10 @@ import { expect, sql, test } from './support';
  * The licence over HTTP (RELAY steps 71b1, 71b2, 71c1 and 71c2) against `next start`: scripted TVs,
  * calling from a `file://` page's origin (`Origin: null`), check, redeem a voucher, make a
  * household, join it, list its seats and remove one, and buy two passes in the fake store; a
- * scripted Paymentwall licenses a household and refunds it. The routes' own answers are
+ * scripted Paymentwall licenses a household and refunds it, and pays and refunds a website order
+ * whose code a TV redeems (step 78w2). The routes' own answers are
  * unit-tested against Postgres (apps/web/test/licence.web.test.ts, licence-household.web.test.ts,
- * licence-purchase.web.test.ts and licence-paymentwall.web.test.ts); this proves the built server
+ * licence-purchase.web.test.ts, licence-paymentwall.web.test.ts and sale.web.test.ts); this proves the built server
  * bundles the config, signs with the dev key and serves every route.
  */
 
@@ -211,4 +212,65 @@ test('Paymentwall’s pingback licenses the household, then refunds it (step 71c
   expect(await stateOf()).toMatchObject({ state: 'exempt' });
   expect(await sql(`SELECT 1 FROM "Licence" WHERE "householdId" = $1 AND "refundedAt" IS NOT NULL AND "receiptHash" = $2`, [home.householdId, toBase64Url(sha256(utf8(ref)))])).toBe(1);
   expect(await sql(`SELECT 1 FROM "Licence" WHERE row_to_json("Licence")::text LIKE $1`, [`%${ref}%`])).toBe(0);
+});
+
+test('a website order: its code is unknown until Paymentwall’s pingback pays it, a TV redeems it for life, and the refund closes it (step 78w2)', async ({ request, address }) => {
+  // The buy page's calls: same origin, so no CORS header; priced by the geo header's country.
+  const ordered = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address, 'x-vercel-ip-country': 'SA' }, data: { product: 'lifetime', lang: 'ar' } });
+  expect([ordered.status(), ordered.headers()['cache-control'], ordered.headers()['access-control-allow-origin']]).toStrictEqual([201, 'no-store', undefined]);
+  const order = (await ordered.json()) as { order: string; code: string; amount: string; currency: string; widget: string };
+  expect(order).toMatchObject({ amount: '185.00', currency: 'SAR' });
+  const widget = new URL(order.widget);
+  expect(`${widget.origin}${widget.pathname}`).toBe('https://api.paymentwall.com/api/subscription');
+  expect([widget.searchParams.get('key'), widget.searchParams.get('uid'), widget.searchParams.get('ag_external_id'), widget.searchParams.get('lang')]).toStrictEqual([E2E_PAYMENTWALL_ENV.PAYMENTWALL_PROJECT_KEY, order.order, 'LABLO_LIFETIME', 'ar']);
+  const back = new URL(widget.searchParams.get('success_url')!);
+  expect(`${back.pathname}${back.search}`).toBe(`/buy?order=${order.order}`);
+  const state = async (): Promise<unknown> => {
+    const answer = await request.get(`/v1/licence/order/${order.order}`, { headers: { 'x-forwarded-for': address } });
+    expect([answer.status(), answer.headers()['access-control-allow-origin']]).toStrictEqual([200, undefined]);
+    return ((await answer.json()) as { state: unknown }).state;
+  };
+  expect(await state()).toBe('pending');
+
+  const from = { 'x-forwarded-for': address, origin: 'null' };
+  const tv = licenceKeys(new Uint8Array(randomBytes(32)));
+  const check = { tvId: tv.tvId, secret: tv.secret, platform: 'webos', appVersion: '1.1.0' };
+  const stateOf = async (): Promise<LicenceTokenDoc> => {
+    const answer = await request.post('/v1/licence/check', { headers: from, data: check });
+    expect(answer.status()).toBe(200);
+    const token = licenceTokenResponseSchema.parse(await answer.json());
+    expect(verifyLicenceToken(token, [DEV_PUBLIC_KEY])).toBe(true);
+    return licenceTokenDocSchema.parse(JSON.parse(token.doc));
+  };
+  const redeem = async (keys = tv): Promise<number> => (await request.post('/v1/licence/redeem', { headers: from, data: { tvId: keys.tvId, secret: keys.secret, platform: 'webos', appVersion: '1.1.0', code: order.code } })).status();
+  // Unpaid: the code is no voucher yet.
+  expect(await redeem()).toBe(404);
+
+  // Signed as Paymentwall signs version 3, with the e2e server's made-up secret; the uid is the order's.
+  const ref = `b${order.order.slice(1, 11)}`;
+  const pingback = (type: string, extra: Record<string, string> = {}) => {
+    const paid: Record<string, string> = type === '0' ? { REVENUE_PAYMENT: '49.99' } : {};
+    const values: Record<string, string> = { uid: order.order, goodsid: 'LABLO_LIFETIME', slength: '', speriod: '', type, ref, sign_version: '3', ...paid, ...extra };
+    const base = Object.keys(values)
+      .sort()
+      .map((name) => `${name}=${values[name]}`)
+      .join('');
+    const sig = createHash('sha256').update(base + E2E_PAYMENTWALL_ENV.PAYMENTWALL_SECRET_KEY, 'utf8').digest('hex');
+    return request.get(`/v1/licence/paymentwall?${new URLSearchParams({ ...values, sig }).toString()}`, { headers: { 'x-forwarded-for': address } });
+  };
+  const paid = await pingback('0');
+  expect([paid.status(), await paid.text()]).toStrictEqual([200, 'OK']);
+  expect(await state()).toBe('paid');
+  expect(await redeem()).toBe(200);
+  expect(await stateOf()).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+
+  const refunded = await pingback('2', { reason: '1' });
+  expect([refunded.status(), await refunded.text()]).toStrictEqual([200, 'OK']);
+  expect(await state()).toBe('refunded');
+  expect((await stateOf()).state).not.toBe('licensed');
+  // Closed: another TV finds it used.
+  expect(await redeem(licenceKeys(new Uint8Array(randomBytes(32))))).toBe(409);
+  // The rows hold hashes only.
+  for (const table of ['WebOrder', 'Voucher', 'Licence']) expect(await sql(`SELECT 1 FROM "${table}" WHERE row_to_json("${table}")::text LIKE $1 OR row_to_json("${table}")::text LIKE $2`, [`%${order.code}%`, `%${ref}%`]), table).toBe(0);
+  expect(await sql(`SELECT 1 FROM "WebOrder" WHERE "id" = $1 AND "refHash" = $2 AND "paidAt" IS NOT NULL AND "refundedAt" IS NOT NULL`, [order.order, toBase64Url(sha256(utf8(ref)))])).toBe(1);
 });

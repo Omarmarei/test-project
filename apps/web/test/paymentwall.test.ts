@@ -8,12 +8,18 @@ import {
   paymentwallSetup,
   paymentwallSetupFrom,
   PINGBACK_QUERY_MAX_CHARS,
+  PAYMENTWALL_WEB_WIDGET,
+  PAYMENTWALL_WIDGET_URL,
+  paymentwallWidgetUrl,
   pingbackHouseholdId,
+  pingbackOrderId,
   pingbackQuery,
   pingbackSignature,
   signedByPaymentwall,
   resetPaymentwallSetup,
+  widgetSignature,
 } from '../src/server/stores/paymentwall';
+import type { WidgetOrder } from '../src/server/stores/paymentwall';
 
 /**
  * Paymentwall's pingback, the parts that need no database (RELAY step 71c2,
@@ -280,5 +286,99 @@ describe('the price (step 75a1)', () => {
   it('refuses one under the floor, none, or one that is not a plain amount', () => {
     for (const paid of ['4.99', '4.999999', '0', '0.30', '14.99']) expect(paidAtLeast(paid, paid === '14.99' ? 15 : 5), paid).toBe(false);
     for (const paid of [undefined, '', 'abc', '-50', '+50', '1e3', '49,99', ' 49.99', '49.99 ', '.5', '5.', '0x20', '49.9999999', '10000000', 'Infinity', 'NaN']) expect(paidAtLeast(paid, 5), String(paid)).toBe(false);
+  });
+});
+
+describe('the order’s uid (step 78w2)', () => {
+  it('is an order’s: o and 32 lowercase hex characters', () => {
+    expect(pingbackOrderId('o0123456789abcdef0123456789abcdef')).toBe('o0123456789abcdef0123456789abcdef');
+    expect(pingbackOrderId(`o${'f'.repeat(32)}`)).toBe(`o${'f'.repeat(32)}`);
+  });
+
+  it('is no order’s for a household’s uid, capitals, another letter first, 31 or 33 hex characters, or other letters', () => {
+    for (const uid of [
+      'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8',
+      '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f',
+      'o0123456789ABCDEF0123456789abcdef',
+      'O0123456789abcdef0123456789abcdef',
+      'p0123456789abcdef0123456789abcdef',
+      'o0123456789abcdef0123456789abcde',
+      'o0123456789abcdef0123456789abcdef0',
+      'o0123456789abcdef0123456789abcdeg',
+      ' o0123456789abcdef0123456789abcdef',
+      'o',
+      '',
+    ])
+      expect(pingbackOrderId(uid), uid).toBeNull();
+  });
+});
+
+describe('the web widget’s URL (step 78w2)', () => {
+  const SETUP = { projectKey: 'test-project-key-71c2', secretKey: SECRET };
+  const UID = 'o0123456789abcdef0123456789abcdef';
+  const AT = Date.UTC(2026, 11, 3, 9, 0, 0);
+  const ORDER: WidgetOrder = { uid: UID, productId: 'LABLO_LIFETIME', name: 'Lablo: Lifetime licence', amount: '49.99', currency: 'USD', lang: 'en', at: AT, successUrl: `https://lablo.example/buy?order=${UID}` };
+  // «لابلو: ترخيص لمدة سنة», built from its code points.
+  const AR_NAME = String.fromCharCode(0x644, 0x627, 0x628, 0x644, 0x648, 0x3a, 0x20, 0x62a, 0x631, 0x62e, 0x64a, 0x635, 0x20, 0x644, 0x645, 0x62f, 0x629, 0x20, 0x633, 0x646, 0x629);
+  const AR: WidgetOrder = { ...ORDER, productId: 'LABLO_PASS_1Y', name: AR_NAME, amount: '75.00', currency: 'SAR', lang: 'ar' };
+
+  /** The URL's parameters, decoded as Paymentwall's PHP decodes them. */
+  const paramsOf = (url: string): Map<string, string> => new Map(new URL(url).searchParams);
+
+  it('is Paymentwall’s widget call, with the order’s every field and no email or other buyer field', () => {
+    const url = new URL(paymentwallWidgetUrl(SETUP, ORDER));
+    expect(`${url.origin}${url.pathname}`).toBe(PAYMENTWALL_WIDGET_URL);
+    expect(PAYMENTWALL_WIDGET_URL).toBe('https://api.paymentwall.com/api/subscription');
+    expect(PAYMENTWALL_WEB_WIDGET).toBe('pw');
+    expect(Object.fromEntries(paramsOf(url.href))).toStrictEqual({
+      key: 'test-project-key-71c2',
+      uid: UID,
+      widget: 'pw',
+      ps: 'all',
+      ag_external_id: 'LABLO_LIFETIME',
+      ag_name: 'Lablo: Lifetime licence',
+      ag_type: 'fixed',
+      amount: '49.99',
+      currencyCode: 'USD',
+      lang: 'en',
+      'history[registration_date]': '1796288400',
+      ts: '1796288400',
+      success_url: `https://lablo.example/buy?order=${UID}`,
+      sign_version: '3',
+      sign: '33c466bf50fe15cdf7066ec5df56be2897c754520e4fffb8fde0d7a1fffc6dcc',
+    });
+    // The secret never travels.
+    expect(url.href).not.toContain(SECRET);
+  });
+
+  it('is signed as Python’s hashlib signs it: every parameter sorted, joined, the secret appended, SHA-256', () => {
+    const params = paramsOf(paymentwallWidgetUrl(SETUP, ORDER));
+    params.delete('sign');
+    expect(widgetSignature(params, SECRET)).toBe('33c466bf50fe15cdf7066ec5df56be2897c754520e4fffb8fde0d7a1fffc6dcc');
+    expect(widgetSignature(params, OTHER)).toBe('83295295af0f861b669aa8364a291c7508b69ed871f4675fd127c97a539505ec');
+    expect(paramsOf(paymentwallWidgetUrl({ ...SETUP, secretKey: OTHER }, ORDER)).get('sign')).toBe('83295295af0f861b669aa8364a291c7508b69ed871f4675fd127c97a539505ec');
+  });
+
+  it('signs an Arabic name’s UTF-8, a pass and another currency', () => {
+    const params = paramsOf(paymentwallWidgetUrl(SETUP, AR));
+    expect(params.get('ag_name')).toBe(AR_NAME);
+    expect(params.get('lang')).toBe('ar');
+    expect(params.get('sign')).toBe('33eab309a3a6cd9d048ece9518870b6787cbede8fd3d8a4fc105dc5b35286892');
+    expect(paramsOf(paymentwallWidgetUrl({ ...SETUP, secretKey: OTHER }, AR)).get('sign')).toBe('2780ee3ff404e4f83292499db9ae6920efa0e91240216a9640096c374b6fc9c1');
+  });
+
+  it('counts its time in whole seconds', () => {
+    const params = paramsOf(paymentwallWidgetUrl(SETUP, { ...ORDER, at: AT + 999 }));
+    expect(params.get('ts')).toBe('1796288400');
+    expect(params.get('history[registration_date]')).toBe('1796288400');
+    expect(paramsOf(paymentwallWidgetUrl(SETUP, { ...ORDER, at: AT + 1000 })).get('ts')).toBe('1796288401');
+  });
+
+  it('signs sign_version too, so the pingback rule and the widget rule differ only in sig', () => {
+    const params = new Map([['b', '2'], ['a', '1'], ['sig', 'x']]);
+    // The widget signs every parameter it sends; the pingback leaves out sig.
+    expect(widgetSignature(params, SECRET)).not.toBe(pingbackSignature(params, SECRET));
+    params.delete('sig');
+    expect(widgetSignature(params, SECRET)).toBe(pingbackSignature(params, SECRET));
   });
 });

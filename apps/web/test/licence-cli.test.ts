@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CliIo, LicenceConnection } from '../admin/licence-cli';
 import { databaseLine, LICENCE_USAGE, newVoucherCode, parseLicenceArgs, readVoucherCode, runLicenceCli } from '../admin/licence-cli';
 import { LOCK_VOUCHER_BACK_MS, VOUCHER_KINDS } from '../src/server/licence';
+import { storeRefHash } from '../src/server/stores/products';
 
 /**
  * `pnpm licence`'s arguments, codes and database line (RELAY step 71d), with no database: the
@@ -210,6 +211,35 @@ describe('the run', () => {
     expect(got.lines).toStrictEqual(['database: localhost:5432/lablo']);
     expect(got.errors).toStrictEqual(['the database went away']);
     expect(closed).toBe(1);
+  });
+
+  it('looks a Paymentwall ref up as a website order when no licence has it, and only a Paymentwall ref (step 78w2)', async () => {
+    const asked: unknown[] = [];
+    const client = {
+      licence: { findMany: () => Promise.resolve([]) },
+      webOrder: {
+        findUnique: (query: unknown) => {
+          asked.push(query);
+          return Promise.resolve(null);
+        },
+      },
+    } as unknown as LicenceConnection['client'];
+    const connect = (): LicenceConnection => ({ url: 'postgresql://u:p@localhost:5432/lablo', client, close: () => Promise.resolve() });
+    const got = io();
+    expect(await runLicenceCli(['lookup', '--store', 'paymentwall', '--ref', 'b78w2'], got, connect)).toBe(1);
+    expect(got.errors).toStrictEqual(['No licence or website order found.']);
+    // By the ref's hash, as the pingback kept it.
+    expect(asked).toMatchObject([{ where: { refHash: storeRefHash('b78w2') } }]);
+    for (const store of ['samsung', 'fake']) {
+      const other = io();
+      expect(await runLicenceCli(['lookup', '--store', store, '--ref', 'b78w2'], other, connect)).toBe(1);
+      expect(other.errors).toStrictEqual(['No licence found.']);
+    }
+    // A refund by a ref doesn't look for orders: the buyer's refund goes through Paymentwall.
+    const refund = io();
+    expect(await runLicenceCli(['refund', '--store', 'paymentwall', '--ref', 'b78w2', '--yes'], refund, connect)).toBe(1);
+    expect(refund.errors).toStrictEqual(['No licence found.']);
+    expect(asked).toHaveLength(1);
   });
 
   it('names each command in the usage', () => {

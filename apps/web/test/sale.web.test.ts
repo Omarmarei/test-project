@@ -1,0 +1,558 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { LicenceKeys } from '@lablo/crypto';
+import { licenceKeys, signKeyPairFromSeed, toBase64Url, verifyLicenceToken } from '@lablo/crypto';
+import type { LicenceTokenDoc } from '@lablo/protocol';
+import { licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protocol';
+import pg from 'pg';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
+import { leaks } from '../../../e2e/no-plaintext';
+import * as orderRouteModule from '../src/app/v1/licence/order/route';
+import * as stateRouteModule from '../src/app/v1/licence/order/[id]/route';
+import type { PrismaClient } from '../src/generated/prisma/client';
+import { createDb } from '../src/server/db';
+import type { LicenceDeps } from '../src/server/licence';
+import { checkLicence, LICENCE_PASS_MS, licenceRoute, paymentwallPingback, redeemLicence, voucherHash, voucherReceiptHash } from '../src/server/licence';
+import { LicenceSetupError } from '../src/server/licence-setup';
+import { MemoryRateLimiter } from '../src/server/rate-limit';
+import { resetServices } from '../src/server/services';
+import type { SaleDeps, SalePrices } from '../src/server/sale';
+import { createOrder, ORDER_UNPAID_KEPT_MS, orderState, resetSalePrices, saleRoute, salePricesFrom } from '../src/server/sale';
+import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
+import { resetPaymentwallSetup, widgetSignature } from '../src/server/stores/paymentwall';
+import { storeRefHash } from '../src/server/stores/products';
+
+/**
+ * The website's sale against a real Postgres (RELAY step 78w2, ADR-016 §F): `POST /v1/licence/order`
+ * makes an order and its code (kept as its hash), `GET /v1/licence/order/<id>` answers its state,
+ * and Paymentwall's pingback for an order's `uid` writes the code's voucher (type 0) or closes it
+ * and every licence it gave (type 2). The code then redeems on a TV as any voucher.
+ */
+
+const url = inject('databaseUrl');
+let client: PrismaClient;
+let raw: pg.Client;
+
+const T0 = Date.UTC(2026, 11, 3, 9, 0, 0);
+const DAY = 86_400_000;
+let clock: number;
+let limiter: MemoryRateLimiter;
+let logged: string[];
+
+const PAIR = signKeyPairFromSeed(new Uint8Array(32).fill(9));
+const SIGNER = { publicKey: toBase64Url(PAIR.publicKey), secretKey: PAIR.secretKey };
+const SECRET = 'test-pingback-secret-78w2';
+const SETUP: PaymentwallSetup = { projectKey: 'test-project-key-78w2', secretKey: SECRET };
+const PAYMENTWALL = '216.127.71.40';
+const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lifetime: '49.99' }, SA: { currency: 'SAR', pass: '75.00', lifetime: '185.00' }, AE: { currency: 'AED', lifetime: '180.00' } }) });
+
+const noSamsung = (): never => {
+  throw new Error('no Samsung purchase here');
+};
+
+function licenceDeps(changes: Partial<LicenceDeps> = {}): LicenceDeps {
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, signer: SIGNER, policy: null, production: false, samsung: noSamsung, paymentwall: () => SETUP, ...changes };
+}
+
+function saleDeps(changes: Partial<SaleDeps> = {}): SaleDeps {
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, paymentwall: () => SETUP, ...changes };
+}
+
+let addresses = 0;
+function orderRequest(body: unknown, country: string | null = null, address?: string): Request {
+  addresses += 1;
+  const headers: Record<string, string> = { 'x-forwarded-for': address ?? `198.51.100.${addresses % 250}`, 'content-type': 'application/json' };
+  if (country !== null) headers['x-vercel-ip-country'] = country;
+  return new Request('https://lablo.example/v1/licence/order', { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
+}
+
+function stateRequest(id: string, address?: string): Request {
+  addresses += 1;
+  return new Request(`https://lablo.example/v1/licence/order/${id}`, { method: 'GET', headers: { 'x-forwarded-for': address ?? `198.51.100.${addresses % 250}` } });
+}
+
+interface Made {
+  readonly order: string;
+  readonly code: string;
+  readonly amount: string;
+  readonly currency: string;
+  readonly widget: string;
+}
+
+/** An order through `saleRoute`, as the route file runs it. */
+async function order(body: unknown = { product: 'lifetime', lang: 'en' }, country: string | null = null, d: SaleDeps = saleDeps()): Promise<Response> {
+  return saleRoute('order', (got) => createOrder(got, orderRequest(body, country)), () => d);
+}
+
+async function made(body: unknown = { product: 'lifetime', lang: 'en' }, country: string | null = null): Promise<Made> {
+  const response = await order(body, country);
+  expect(response.status).toBe(201);
+  return (await response.json()) as Made;
+}
+
+async function stateOf(id: string, d: SaleDeps = saleDeps()): Promise<{ status: number; body: unknown }> {
+  const response = await saleRoute('state', (got) => orderState(got, stateRequest(id), id), () => d);
+  return { status: response.status, body: await response.json() };
+}
+
+/** The pingback's fields for an order, as Paymentwall sends a one-time product's. */
+const PRODUCT_IDS = { pass: 'LABLO_PASS_1Y', lifetime: 'LABLO_LIFETIME' } as const;
+const PAID = { pass: '19.99', lifetime: '49.99' } as const;
+const fields = (uid: string, product: 'pass' | 'lifetime', ref: string, type = '0', extra: Record<string, string> = {}): Record<string, string> => ({
+  uid,
+  goodsid: PRODUCT_IDS[product],
+  slength: '',
+  speriod: '',
+  type,
+  ref,
+  sign_version: '3',
+  ...(type === '0' ? { REVENUE_PAYMENT: PAID[product] } : {}),
+  ...extra,
+});
+
+function signed(values: Record<string, string>, secret = SECRET): string {
+  const base = Object.keys(values)
+    .sort()
+    .map((name) => `${name}=${values[name]}`)
+    .join('');
+  return new URLSearchParams({ ...values, sig: createHash('sha256').update(base + secret, 'utf8').digest('hex') }).toString();
+}
+
+async function send(values: Record<string, string>, d: LicenceDeps = licenceDeps()): Promise<{ status: number; body: string }> {
+  const request = new Request(`https://lablo.example/v1/licence/paymentwall?${signed(values)}`, { method: 'GET', headers: { 'x-forwarded-for': PAYMENTWALL } });
+  const response = await licenceRoute('paymentwall', (got) => paymentwallPingback(got, request), () => d, {});
+  return { status: response.status, body: await response.text() };
+}
+const OK = { status: 200, body: 'OK' };
+const notFound = { status: 404, body: JSON.stringify({ error: 'not_found' }) };
+
+const newTv = (): LicenceKeys => licenceKeys(new Uint8Array(randomBytes(32)));
+const APP = { platform: 'webos', appVersion: '1.1.0' };
+let tvAddresses = 0;
+function tvPost(path: string, body: unknown): Request {
+  tvAddresses += 1;
+  return new Request(`https://lablo.example/v1/licence/${path}`, { method: 'POST', headers: { 'x-forwarded-for': `203.0.113.${tvAddresses % 250}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+}
+
+async function redeem(tv: LicenceKeys, code: string): Promise<number> {
+  return (await redeemLicence(licenceDeps(), tvPost('redeem', { tvId: tv.tvId, secret: tv.secret, ...APP, code }))).status;
+}
+
+async function tvState(tv: LicenceKeys): Promise<LicenceTokenDoc> {
+  const response = await checkLicence(licenceDeps(), tvPost('check', { tvId: tv.tvId, secret: tv.secret, ...APP }));
+  expect(response.status).toBe(200);
+  const token = licenceTokenResponseSchema.parse(await response.json());
+  expect(verifyLicenceToken(token, [SIGNER.publicKey])).toBe(true);
+  return licenceTokenDocSchema.parse(JSON.parse(token.doc));
+}
+
+const orderRow = (id: string) => client.webOrder.findUnique({ where: { id } });
+
+async function wipe(): Promise<void> {
+  for (const table of ['WebOrder', 'Licence', 'Seat', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
+}
+
+beforeAll(async () => {
+  client = createDb(url);
+  raw = new pg.Client({ connectionString: url });
+  await raw.connect();
+});
+
+afterAll(async () => {
+  await wipe();
+  await client.$disconnect();
+  await raw.end();
+});
+
+beforeEach(async () => {
+  await wipe();
+  clock = T0;
+  limiter = new MemoryRateLimiter({ now: () => clock });
+  logged = [];
+  for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+      logged.push(`${method}: ${args.map(String).join(' ')}`);
+    });
+  }
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('an order (POST /v1/licence/order)', () => {
+  it('makes an order and its code, kept as its hash, and answers the signed widget URL', async () => {
+    const response = await order({ product: 'lifetime', lang: 'en' });
+    expect(response.status).toBe(201);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    // Same origin only: our own page calls it.
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+    const answer = (await response.json()) as Made;
+    expect(Object.keys(answer).sort()).toStrictEqual(['amount', 'code', 'currency', 'order', 'widget']);
+    expect(answer.order).toMatch(/^o[0-9a-f]{32}$/);
+    expect(answer.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{12}$/);
+    expect(answer).toMatchObject({ amount: '49.99', currency: 'USD' });
+
+    const widget = new URL(answer.widget);
+    expect(`${widget.origin}${widget.pathname}`).toBe('https://api.paymentwall.com/api/subscription');
+    const params = new Map(widget.searchParams);
+    expect(Object.fromEntries(params)).toMatchObject({
+      key: SETUP.projectKey,
+      uid: answer.order,
+      widget: 'pw',
+      ag_external_id: 'LABLO_LIFETIME',
+      ag_name: 'Lablo: Lifetime licence',
+      ag_type: 'fixed',
+      amount: '49.99',
+      currencyCode: 'USD',
+      lang: 'en',
+      ts: String(T0 / 1000),
+      'history[registration_date]': String(T0 / 1000),
+      success_url: `https://lablo.example/buy?order=${answer.order}`,
+      sign_version: '3',
+    });
+    expect([...params.keys()].some((name) => /mail|name$|phone|address/i.test(name) && name !== 'ag_name')).toBe(false);
+    const sign = params.get('sign')!;
+    params.delete('sign');
+    expect(sign).toBe(widgetSignature(params, SECRET));
+
+    expect(await orderRow(answer.order)).toStrictEqual({ id: answer.order, kind: 'lifetime', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null });
+    // No voucher until the payment: the code is unknown to a TV.
+    expect(await client.voucher.count()).toBe(0);
+    expect(await redeem(newTv(), answer.code)).toBe(404);
+    expect(logged).toStrictEqual([]);
+  });
+
+  it('prices by the buyer’s country, else the default, and names the product in the page’s language', async () => {
+    const sa = await made({ product: 'pass', lang: 'ar' }, 'SA');
+    expect(sa).toMatchObject({ amount: '75.00', currency: 'SAR' });
+    const params = new URL(sa.widget).searchParams;
+    expect(params.get('ag_external_id')).toBe('LABLO_PASS_1Y');
+    expect(params.get('lang')).toBe('ar');
+    expect(params.get('ag_name')).toBe(String.fromCharCode(0x644, 0x627, 0x628, 0x644, 0x648, 0x3a, 0x20, 0x62a, 0x631, 0x62e, 0x64a, 0x635, 0x20, 0x644, 0x645, 0x62f, 0x629, 0x20, 0x633, 0x646, 0x629));
+    expect((await orderRow(sa.order))?.kind).toBe('pass');
+    expect(await made({ product: 'pass', lang: 'en' }, 'US')).toMatchObject({ amount: '19.99', currency: 'USD' });
+    expect(await made({ product: 'lifetime', lang: 'en' }, 'AE')).toMatchObject({ amount: '180.00', currency: 'AED' });
+  });
+
+  it('answers 404 while the sale is off, and for a product with no price in the buyer’s country, writing nothing', async () => {
+    expect((await order({ product: 'lifetime', lang: 'en' }, null, saleDeps({ prices: () => null }))).status).toBe(404);
+    // The UAE's entry sells lifetime only.
+    expect((await order({ product: 'pass', lang: 'en' }, 'AE')).status).toBe(404);
+    const onlySaudi = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ SA: { currency: 'SAR', pass: '75.00' } }) });
+    expect((await order({ product: 'pass', lang: 'en' }, 'US', saleDeps({ prices: () => onlySaudi }))).status).toBe(404);
+    expect((await order({ product: 'pass', lang: 'en' }, null, saleDeps({ prices: () => onlySaudi }))).status).toBe(404);
+    expect(await client.webOrder.count()).toBe(0);
+  });
+
+  it('refuses a body that isn’t a product and a language (400), or too large (413)', async () => {
+    for (const body of [{ product: 'lock', lang: 'en' }, { product: 'pass', lang: 'en', email: 'buyer@example.com' }, 'not json', '']) expect((await order(body)).status, JSON.stringify(body)).toBe(400);
+    expect((await order(JSON.stringify({ product: 'pass', lang: 'en', pad: 'x'.repeat(400) }))).status).toBe(413);
+    expect(await client.webOrder.count()).toBe(0);
+  });
+
+  it('answers 503 when the prices are malformed or Paymentwall’s keys are unset, naming only the variables', async () => {
+    const malformed = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: '{"*": {"currency": "USD"}}' });
+    expect((await order(undefined, null, saleDeps({ prices: malformed }))).status).toBe(503);
+    const unset = (): never => {
+      throw new LicenceSetupError('Paymentwall needs PAYMENTWALL_PROJECT_KEY and PAYMENTWALL_SECRET_KEY (RELAY step 34)');
+    };
+    const refused = await order(undefined, null, saleDeps({ paymentwall: unset }));
+    expect([refused.status, refused.headers.get('access-control-allow-origin'), refused.headers.get('cache-control')]).toStrictEqual([503, null, 'no-store']);
+    expect(logged).toHaveLength(2);
+    expect(logged[0]).toMatch(/^error: sale: order failed \(LicenceSetupError: .*LABLO_WEB_PRICES/);
+    expect(logged[1]).toBe('error: sale: order failed (LicenceSetupError: Paymentwall needs PAYMENTWALL_PROJECT_KEY and PAYMENTWALL_SECRET_KEY (RELAY step 34))');
+    expect(await client.webOrder.count()).toBe(0);
+  });
+
+  it('limits each address to 30 orders an hour', async () => {
+    const address = '198.51.100.250';
+    const once = () => saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'pass', lang: 'en' }, null, address)), () => saleDeps());
+    for (let i = 0; i < 30; i++) expect((await once()).status).toBe(201);
+    const refused = await once();
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(await client.webOrder.count()).toBe(30);
+    clock += 3_600_000;
+    expect((await once()).status).toBe(201);
+  });
+
+  it('makes another id and code when the random bytes repeat an order’s', async () => {
+    const bytes = (n: number, fill: number): Uint8Array => new Uint8Array(n).fill(fill);
+    let calls = 0;
+    // The first order takes 1s; the second's first try repeats them, its second takes 2s.
+    const random = (n: number): Uint8Array => bytes(n, calls++ < 4 ? 1 : 2);
+    const firstResponse = await saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'pass', lang: 'en' })), () => saleDeps({ random }));
+    expect(firstResponse.status).toBe(201);
+    const first = (await firstResponse.json()) as Made;
+    expect(first.order).toBe(`o${'01'.repeat(16)}`);
+    const second = await saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'pass', lang: 'en' })), () => saleDeps({ random }));
+    expect(second.status).toBe(201);
+    expect(((await second.json()) as Made).order).toBe(`o${'02'.repeat(16)}`);
+  });
+
+  it('sweeps orders never paid after 30 days, and keeps paid, refunded and newer ones', async () => {
+    const old = await made();
+    const paid = await made();
+    const refunded = await made();
+    expect((await send(fields(paid.order, 'lifetime', 'b-paid'))).status).toBe(200);
+    expect((await send(fields(refunded.order, 'lifetime', 'b-refunded', '2'))).status).toBe(200);
+    clock = T0 + DAY;
+    const newer = await made();
+    clock = T0 + ORDER_UNPAID_KEPT_MS;
+    // Exactly 30 days old: still kept.
+    await made();
+    expect(await orderRow(old.order)).not.toBeNull();
+    clock = T0 + ORDER_UNPAID_KEPT_MS + 1;
+    await made();
+    expect(await orderRow(old.order)).toBeNull();
+    for (const kept of [paid, refunded, newer]) expect(await orderRow(kept.order), kept.order).not.toBeNull();
+  });
+});
+
+describe('an order’s state (GET /v1/licence/order/<id>)', () => {
+  it('is pending, then paid, then refunded', async () => {
+    const { order: id } = await made();
+    expect(await stateOf(id)).toStrictEqual({ status: 200, body: { state: 'pending' } });
+    expect(await send(fields(id, 'lifetime', 'b78w2-1'))).toStrictEqual(OK);
+    expect(await stateOf(id)).toStrictEqual({ status: 200, body: { state: 'paid' } });
+    expect(await send(fields(id, 'lifetime', 'b78w2-1', '2', { reason: '9' }))).toStrictEqual(OK);
+    expect(await stateOf(id)).toStrictEqual({ status: 200, body: { state: 'refunded' } });
+  });
+
+  it('answers 404 for an unknown order, and for a malformed id without reading the database', async () => {
+    expect(await stateOf(`o${'0'.repeat(32)}`)).toStrictEqual({ status: 404, body: { error: 'not_found' } });
+    const noDb = (): never => {
+      throw new Error('read the database');
+    };
+    for (const id of ['', 'o', `O${'0'.repeat(32)}`, `o${'0'.repeat(31)}`, `o${'0'.repeat(33)}`, 'H'.repeat(43), '../x']) expect(await stateOf(id, saleDeps({ db: noDb })), id).toStrictEqual({ status: 404, body: { error: 'not_found' } });
+  });
+
+  it('limits each address to 120 reads in 10 minutes, and sends no CORS header', async () => {
+    const { order: id } = await made();
+    const address = '198.51.100.251';
+    const once = () => saleRoute('state', (got) => orderState(got, stateRequest(id, address), id), () => saleDeps());
+    for (let i = 0; i < 120; i++) expect((await once()).status).toBe(200);
+    const refused = await once();
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('access-control-allow-origin')).toBeNull();
+    clock += 600_000;
+    const again = await once();
+    expect(again.status).toBe(200);
+    expect(again.headers.get('access-control-allow-origin')).toBeNull();
+    expect(again.headers.get('cache-control')).toBe('no-store');
+  });
+});
+
+describe('Paymentwall’s pingback for an order', () => {
+  it('type 0: the code becomes a voucher for one TV, which redeems it for life; another TV is refused', async () => {
+    const { order: id, code } = await made();
+    expect(await send(fields(id, 'lifetime', 'b78w2-life'))).toStrictEqual(OK);
+    expect(await orderRow(id)).toMatchObject({ refHash: storeRefHash('b78w2-life'), paidAt: new Date(T0), refundedAt: null });
+    expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code) }, select: { kind: true, maxUses: true, uses: true, createdAt: true } })).toStrictEqual({ kind: 'lifetime', maxUses: 1, uses: 0, createdAt: new Date(T0) });
+    // No licence until a TV redeems it.
+    expect(await client.licence.count()).toBe(0);
+    const tv = newTv();
+    expect(await redeem(tv, code)).toBe(200);
+    expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    // The same TV again is its token; another TV finds it used.
+    expect(await redeem(tv, code)).toBe(200);
+    expect(await redeem(newTv(), code)).toBe(409);
+    expect(logged).toStrictEqual([]);
+  });
+
+  it('type 0 for a pass: a year from the redeem', async () => {
+    const { order: id, code } = await made({ product: 'pass', lang: 'en' });
+    expect(await send(fields(id, 'pass', 'b78w2-pass'))).toStrictEqual(OK);
+    clock = T0 + DAY;
+    const tv = newTv();
+    expect(await redeem(tv, code)).toBe(200);
+    expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: T0 + DAY + LICENCE_PASS_MS } });
+  });
+
+  it('writes nothing more for the same ref again, nor for a second payment of a paid order (logged for support)', async () => {
+    const { order: id, code } = await made();
+    expect(await send(fields(id, 'lifetime', 'b78w2-a'))).toStrictEqual(OK);
+    clock = T0 + 60_000;
+    expect(await send(fields(id, 'lifetime', 'b78w2-a'))).toStrictEqual(OK);
+    expect(logged).toStrictEqual([]);
+    expect(await send(fields(id, 'lifetime', 'b78w2-b'))).toStrictEqual(OK);
+    expect(logged).toStrictEqual(['warn: licence: paymentwall order paid twice (refund the second payment in Paymentwall)']);
+    expect(await orderRow(id)).toMatchObject({ refHash: storeRefHash('b78w2-a'), paidAt: new Date(T0) });
+    expect(await client.voucher.count()).toBe(1);
+    // The second payment's refund leaves the code alone.
+    expect(await send(fields(id, 'lifetime', 'b78w2-b', '2', { reason: '9' }))).toStrictEqual(OK);
+    expect(logged.at(-1)).toBe('info: licence: paymentwall order refund of another payment changed nothing');
+    expect(await orderRow(id)).toMatchObject({ refundedAt: null });
+    expect(await redeem(newTv(), code)).toBe(200);
+  });
+
+  it('type 2: closes the code and refunds the licence it gave; the TV is no longer licensed', async () => {
+    const { order: id, code } = await made();
+    await send(fields(id, 'lifetime', 'b78w2-r'));
+    const tv = newTv();
+    expect(await redeem(tv, code)).toBe(200);
+    clock = T0 + DAY;
+    expect(await send(fields(id, 'lifetime', 'b78w2-r', '2', { reason: '1' }))).toStrictEqual(OK);
+    expect(await orderRow(id)).toMatchObject({ paidAt: new Date(T0), refundedAt: new Date(T0 + DAY) });
+    expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code) }, select: { uses: true, maxUses: true } })).toStrictEqual({ uses: 1, maxUses: 1 });
+    expect(await client.licence.findMany({ select: { refundedAt: true, voucherHash: true } })).toStrictEqual([{ refundedAt: new Date(T0 + DAY), voucherHash: voucherHash(code) }]);
+    expect((await tvState(tv)).state).toBe('exempt');
+    // A second refund keeps the first date.
+    clock = T0 + 2 * DAY;
+    expect(await send(fields(id, 'lifetime', 'b78w2-r', '2', { reason: '9' }))).toStrictEqual(OK);
+    expect(await orderRow(id)).toMatchObject({ refundedAt: new Date(T0 + DAY) });
+    expect((await client.licence.findFirstOrThrow()).refundedAt).toStrictEqual(new Date(T0 + DAY));
+  });
+
+  it('type 2 before any redeem: the code is closed, so no TV can use it', async () => {
+    const { order: id, code } = await made();
+    await send(fields(id, 'lifetime', 'b78w2-s'));
+    expect(await send(fields(id, 'lifetime', 'b78w2-s', '2', { reason: '9' }))).toStrictEqual(OK);
+    expect(await redeem(newTv(), code)).toBe(409);
+    expect(await client.licence.count()).toBe(0);
+  });
+
+  it('type 2 before its type 0: the order is refunded with that ref, and the late payment writes no voucher', async () => {
+    const { order: id, code } = await made();
+    expect(await send(fields(id, 'lifetime', 'b78w2-t', '2', { reason: '9' }))).toStrictEqual(OK);
+    expect(await orderRow(id)).toMatchObject({ refHash: storeRefHash('b78w2-t'), paidAt: null, refundedAt: new Date(T0) });
+    expect(await stateOf(id)).toStrictEqual({ status: 200, body: { state: 'refunded' } });
+    expect(await send(fields(id, 'lifetime', 'b78w2-t'))).toStrictEqual(OK);
+    expect(await client.voucher.count()).toBe(0);
+    expect(await redeem(newTv(), code)).toBe(404);
+    expect(logged).toStrictEqual([]);
+  });
+
+  it('refunds a licence redeemed at the same moment, or refuses the redeem: never a licence that outlives the refund', async () => {
+    for (let round = 0; round < 8; round++) {
+      await wipe();
+      const { order: id, code } = await made();
+      await send(fields(id, 'lifetime', `b78w2-race-${round}`));
+      const tv = newTv();
+      const [redeemed] = await Promise.all([redeem(tv, code), send(fields(id, 'lifetime', `b78w2-race-${round}`, '2', { reason: '1' }))]);
+      expect([200, 409]).toContain(redeemed);
+      expect(await client.licence.count({ where: { refundedAt: null } }), `round ${round}`).toBe(0);
+    }
+  });
+
+  it('refunds the licence of a redeem that holds the voucher’s row while the refund runs: the close waits, then the refund sees it', async () => {
+    const { order: id, code } = await made();
+    await send(fields(id, 'lifetime', 'b78w2-held'));
+    const tv = newTv();
+    await tvState(tv);
+    const tvIdHash = ((await raw.query('SELECT "tvIdHash" FROM "Trial"')).rows as { tvIdHash: string }[])[0]!.tvIdHash;
+    const codeHash = voucherHash(code);
+    // A redeem in flight, as useVoucher's statement leaves it before its commit: the voucher's row held, its licence written.
+    const redeeming = new pg.Client({ connectionString: url });
+    const watcher = new pg.Client({ connectionString: url });
+    await redeeming.connect();
+    await watcher.connect();
+    try {
+      await redeeming.query('BEGIN');
+      await redeeming.query('UPDATE "Voucher" SET "uses" = "uses" + 1 WHERE "codeHash" = $1', [codeHash]);
+      await redeeming.query(`INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "voucherHash", "createdAt") VALUES ($1, 'lifetime', 'voucher', $2, $3, now())`, [tvIdHash, voucherReceiptHash(codeHash, tvIdHash), codeHash]);
+      const refund = send(fields(id, 'lifetime', 'b78w2-held', '2', { reason: '1' }));
+      // Until the refund waits on the voucher's row (5 s at most).
+      for (let waited = 0; waited < 250; waited++) {
+        const { rows } = await watcher.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+        if ((rows as { n: number }[])[0]!.n > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await redeeming.query('COMMIT');
+      expect(await refund).toStrictEqual(OK);
+    } finally {
+      await redeeming.end();
+      await watcher.end();
+    }
+    expect(await client.licence.findMany({ select: { refundedAt: true } })).toStrictEqual([{ refundedAt: new Date(T0) }]);
+    expect((await tvState(tv)).state).not.toBe('licensed');
+  });
+
+  it('answers 404 for an unknown order or another product, and OK with nothing written for a test pingback', async () => {
+    const unknown = `o${'e'.repeat(32)}`;
+    expect(await send(fields(unknown, 'lifetime', 'b78w2-u'))).toStrictEqual(notFound);
+    expect(await send(fields(unknown, 'lifetime', 'b78w2-u', '2'))).toStrictEqual(notFound);
+    const { order: id } = await made();
+    // The order is for lifetime; a pingback naming the pass doesn't pay it.
+    expect(await send(fields(id, 'pass', 'b78w2-p'))).toStrictEqual(notFound);
+    expect(await send(fields(unknown, 'lifetime', 'b78w2-u', '0', { is_test: '1' }))).toStrictEqual(OK);
+    expect(await send(fields(id, 'pass', 'b78w2-p', '0', { is_test: '1' }))).toStrictEqual(OK);
+    expect(logged).toStrictEqual([
+      'warn: licence: paymentwall refused (order)',
+      'warn: licence: paymentwall refused (order)',
+      'warn: licence: paymentwall refused (product)',
+      'info: licence: paymentwall test pingback changed nothing (order)',
+      'info: licence: paymentwall test pingback changed nothing (product)',
+    ]);
+    expect(await orderRow(id)).toMatchObject({ refHash: null, paidAt: null });
+    expect(await client.voucher.count()).toBe(0);
+  });
+
+  it('needs what was paid on a purchase, as the LG’s does', async () => {
+    const { order: id } = await made();
+    const values = fields(id, 'lifetime', 'b78w2-price');
+    delete values.REVENUE_PAYMENT;
+    expect(await send(values)).toStrictEqual({ status: 400, body: JSON.stringify({ error: 'bad_request' }) });
+    expect(await send({ ...values, REVENUE_PAYMENT: '9.99' })).toStrictEqual({ status: 400, body: JSON.stringify({ error: 'bad_request' }) });
+    expect(await orderRow(id)).toMatchObject({ refHash: null });
+    expect(await send({ ...values, REVENUE_PAYMENT: '49.99' })).toStrictEqual(OK);
+  });
+
+  it('a test pingback for a real order pays it, as a household’s does', async () => {
+    const { order: id, code } = await made();
+    expect(await send(fields(id, 'lifetime', 't1796288400', '0', { is_test: '1' }))).toStrictEqual(OK);
+    expect(await redeem(newTv(), code)).toBe(200);
+  });
+});
+
+describe('no plaintext (step 78w2)', () => {
+  it('keeps no code, ref or key in any row or log line; only the order’s answer carries the code', async () => {
+    const codes: string[] = [];
+    const refs: string[] = [];
+    vi.restoreAllMocks();
+    const lines: string[] = [];
+    for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        lines.push(args.map(String).join(' '));
+      });
+    }
+    // Through the route files, with the process's own setup.
+    vi.stubEnv('LABLO_WEB_PRICES', JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lifetime: '49.99' } }));
+    vi.stubEnv('PAYMENTWALL_PROJECT_KEY', SETUP.projectKey);
+    vi.stubEnv('PAYMENTWALL_SECRET_KEY', SECRET);
+    vi.stubEnv('DATABASE_URL', url);
+    const resets = (): void => {
+      resetSalePrices();
+      resetPaymentwallSetup();
+      resetServices();
+    };
+    resets();
+    try {
+      for (const product of ['pass', 'lifetime'] as const) {
+        const response = await orderRouteModule.POST(orderRequest({ product, lang: 'en' }) as never);
+        expect(response.status).toBe(201);
+        const answer = (await response.json()) as Made;
+        codes.push(answer.code);
+        const ref = `b78w2-plain-${product}`;
+        refs.push(ref);
+        await send(fields(answer.order, product, ref));
+        const state = await stateRouteModule.GET(stateRequest(answer.order) as never, { params: Promise.resolve({ id: answer.order }) });
+        expect(await state.json()).toStrictEqual({ state: 'paid' });
+        expect(await redeem(newTv(), answer.code)).toBe(200);
+      }
+      await send(fields((await client.webOrder.findFirstOrThrow({ where: { kind: 'pass' } })).id, 'pass', refs[0]!, '2', { reason: '9' }));
+    } finally {
+      vi.unstubAllEnvs();
+      resets();
+    }
+    const tables = ['WebOrder', 'Voucher', 'Licence', 'Trial', 'Seat', 'Household'];
+    const rows: string[] = [];
+    for (const table of tables) rows.push(JSON.stringify((await raw.query(`SELECT * FROM "${table}"`)).rows));
+    const haystack = [...rows, ...lines].join('\n');
+    expect(leaks(haystack, [...codes, ...refs, SECRET])).toStrictEqual([]);
+    // Controls: the search finds what it looks for.
+    expect(leaks(`${rows.join('')} ${codes[0]}`, [codes[0]!])).toStrictEqual([codes[0]]);
+    expect(leaks(Buffer.from(refs[1]!).toString('base64'), [refs[1]!])).toStrictEqual([refs[1]]);
+    // The rows hold the hashes.
+    expect(rows[0]).toContain(voucherHash(codes[0]!));
+    expect(rows[0]).toContain(storeRefHash(refs[1]!));
+  });
+});

@@ -22,9 +22,9 @@ import { deriveHouseholdKey, householdKeys, openSeatLabel, readBackupCode } from
 import { bytes16, bytes32, LICENCE_SEATS_MAX, voucherCode } from '@lablo/protocol';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import type { VoucherKind } from '../src/server/licence';
-import { countingLicence, VOUCHER_KINDS } from '../src/server/licence';
-import type { HouseholdFound, LicenceRef, LicenceRow, ReceiptStore, VoucherFound } from './licence-admin';
-import { findHousehold, findLicences, findVoucher, householdLicences, makeVouchers, RECEIPT_STORES, refundLicences, removeSeats, revokeVoucher, seatCount } from './licence-admin';
+import { countingLicence, newVoucherCode, VOUCHER_KINDS } from '../src/server/licence';
+import type { HouseholdFound, LicenceRef, LicenceRow, ReceiptStore, VoucherFound, WebOrderFound } from './licence-admin';
+import { findHousehold, findLicences, findVoucher, findWebOrder, householdLicences, makeVouchers, RECEIPT_STORES, refundLicences, removeSeats, revokeVoucher, seatCount } from './licence-admin';
 
 export const LICENCE_USAGE: string[] = [
   'pnpm licence voucher --kind lifetime|pass|lock [--uses N] [--count M] [--yes]',
@@ -34,6 +34,7 @@ export const LICENCE_USAGE: string[] = [
   'pnpm licence seat-remove (--code | --household <id>) (--seat <id> | --all) [--yes]',
   '    frees one seat of the household, or all of them',
   'pnpm licence lookup (--store … --ref … | --voucher <code> | --licence <number> | --code | --household <id>)',
+  '    --store paymentwall --ref also finds a website order: its dates, its code’s uses and licences',
   '',
   'Writes are dry runs until --yes. --code asks for the Lablo code: never type it on the command line.',
   'The database is DATABASE_URL, or apps/web/.env’s. docs/runbooks/licence.md has the rest.',
@@ -104,17 +105,8 @@ const REF_MAX_CHARS = 256;
 /** Postgres's largest bigint: a licence's number. */
 const LICENCE_ID_MAX = 9223372036854775807n;
 
-/** Crockford's base32, the voucher's alphabet (no I, L, O or U). */
-const VOUCHER_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-const VOUCHER_CODE_LENGTH = 12;
-
-/** A new voucher code: 12 random bytes, each byte's low 5 bits a character (60 even bits). */
-export function newVoucherCode(random: (n: number) => Uint8Array): string {
-  const bytes = random(VOUCHER_CODE_LENGTH);
-  let code = '';
-  for (let i = 0; i < VOUCHER_CODE_LENGTH; i++) code += VOUCHER_ALPHABET.charAt(bytes[i]! & 31);
-  return code;
-}
+/** A new voucher code: `licence.ts`'s (a website order makes them too, step 78w2). */
+export { newVoucherCode };
 
 /** A voucher code as typed: spaces and dashes dropped, lower case read as upper, I and L as 1, O as 0. */
 export function readVoucherCode(typed: string): string | null {
@@ -263,6 +255,14 @@ function licenceLines(rows: readonly LicenceRow[]): string[] {
 
 function voucherLines(found: VoucherFound): string[] {
   return [`voucher: ${found.kind}, uses ${found.uses} of ${found.maxUses}, made ${iso(found.createdAt)}`, ...licenceLines(found.licences)];
+}
+
+/** A website order (step 78w2): its kind and dates, its code's voucher (never the code) and the licences it gave. */
+function webOrderLines(found: WebOrderFound): string[] {
+  const dates = [`made ${iso(found.createdAt)}`, found.paidAt === null ? 'not paid' : `paid ${iso(found.paidAt)}`];
+  if (found.refundedAt !== null) dates.push(`refunded ${iso(found.refundedAt)}`);
+  const voucher = found.voucher === null ? 'none (no payment came)' : `uses ${found.voucher.uses} of ${found.voucher.maxUses}${found.refundedAt === null ? '' : ', closed by the refund'}`;
+  return [`website order ${found.id}: ${found.kind}, ${dates.join(', ')}`, `its code’s voucher: ${voucher}`, ...licenceLines(found.licences)];
 }
 
 /** The household and its seats; each label opened with `labelKey` when the code was given. */
@@ -418,8 +418,14 @@ async function lookupCommand(command: Extract<LicenceCommand, { command: 'lookup
     return 0;
   }
   const rows = await findLicences(client, target);
+  // A Paymentwall `ref` pays a household's licence (the LG) or a website order (step 78w2).
+  const order = rows.length === 0 && target.by === 'receipt' && target.store === 'paymentwall' ? await findWebOrder(client, target.ref) : null;
+  if (order !== null) {
+    for (const line of webOrderLines(order)) io.out(line);
+    return 0;
+  }
   if (rows.length === 0) {
-    io.err('No licence found.');
+    io.err(target.by === 'receipt' && target.store === 'paymentwall' ? 'No licence or website order found.' : 'No licence found.');
     return 1;
   }
   for (const line of licenceLines(rows)) io.out(line);

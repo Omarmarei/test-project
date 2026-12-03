@@ -65,7 +65,7 @@ describe('the migrations', () => {
 });
 
 describe('the tables', () => {
-  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G) and the remote’s codes (ADR-017), plus Prisma’s own', async () => {
+  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017) and the website’s orders (step 78w2), plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
@@ -80,6 +80,7 @@ describe('the tables', () => {
       'TelemetryEvent',
       'Trial',
       'Voucher',
+      'WebOrder',
       '_prisma_migrations',
     ]);
   });
@@ -88,8 +89,9 @@ describe('the tables', () => {
     const { rows } = await raw.query<{ table_name: string; column_name: string }>(
       "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> '_prisma_migrations'",
     );
-    // The query reads every table's columns (28 in step 29a, 30 since step 31a, 29 since step 33d1, 30 since step 38c4, 60 since step 71a).
-    expect(rows.length).toBeGreaterThanOrEqual(60);
+    // The query reads every table's columns (28 in step 29a, 30 since step 31a, 29 since step 33d1, 30 since step 38c4, 60 since step 71a, 72 since step 78w2).
+    expect(rows.length).toBeGreaterThanOrEqual(72);
+    expect(rows).toContainEqual({ table_name: 'WebOrder', column_name: 'codeHash' });
     expect(rows).toContainEqual({ table_name: 'TelemetryEvent', column_name: 'installId' });
     // A diagnostics report carries no install ID (step 33d1).
     expect(rows.filter((row) => row.table_name === 'DiagReport').map((row) => row.column_name).sort()).toStrictEqual(['appVersion', 'code', 'createdAt', 'id', 'platform', 'report']);
@@ -114,6 +116,55 @@ describe('the tables', () => {
     expect(columns('Seat')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'labelNonce', 'labelCt', 'addedAt', 'seenAt'].sort());
     expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'refundedAt', 'createdAt'].sort());
     expect(columns('Voucher')).toStrictEqual(['codeHash', 'kind', 'maxUses', 'uses', 'createdAt'].sort());
+  });
+
+  it('give the website’s orders no buyer field: an id, a kind, two hashes and three dates (RELAY step 78w2)', async () => {
+    const { rows } = await raw.query<{ table_name: string; column_name: string }>("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'");
+    const columns = rows.filter((row) => row.table_name === 'WebOrder').map((row) => row.column_name).sort();
+    expect(columns).toStrictEqual(['id', 'kind', 'codeHash', 'refHash', 'createdAt', 'paidAt', 'refundedAt'].sort());
+  });
+});
+
+describe('the website’s orders (RELAY step 78w2)', () => {
+  const day = new Date('2026-12-03T10:00:00.000Z');
+  const hash = (letter: string): string => letter.repeat(43);
+  const ORDER = 'INSERT INTO "WebOrder" ("id", "kind", "codeHash", "refHash", "paidAt", "refundedAt") VALUES ($1, $2, $3, $4, $5, $6)';
+
+  async function refusal(sql: string, values: unknown[] = []): Promise<{ code?: string; constraint?: string }> {
+    try {
+      await raw.query(sql, values);
+    } catch (error) {
+      const { code, constraint } = error as { code?: string; constraint?: string };
+      return { code, constraint };
+    }
+    return {};
+  }
+
+  it('keep an order once, unpaid at first, with its code’s hash once', async () => {
+    const id = `o${'a'.repeat(32)}`;
+    const row = await client.webOrder.create({ data: { id, kind: 'pass', codeHash: hash('c') } });
+    expect(row).toMatchObject({ id, kind: 'pass', codeHash: hash('c'), refHash: null, paidAt: null, refundedAt: null });
+    expect(row.createdAt).toBeInstanceOf(Date);
+    await expect(client.webOrder.create({ data: { id, kind: 'lifetime', codeHash: hash('d') } })).rejects.toMatchObject({ code: 'P2002' });
+    await expect(client.webOrder.create({ data: { id: `o${'b'.repeat(32)}`, kind: 'lifetime', codeHash: hash('c') } })).rejects.toMatchObject({ code: 'P2002' });
+    const paid = await client.webOrder.update({ where: { id }, data: { refHash: hash('r'), paidAt: day } });
+    expect(paid).toMatchObject({ refHash: hash('r'), paidAt: day, refundedAt: null });
+  });
+
+  it('take a payment’s reference once across orders', async () => {
+    expect(await refusal(ORDER, [`o${'e'.repeat(32)}`, 'lifetime', hash('e'), hash('r'), day, null])).toMatchObject({ code: '23505' });
+  });
+
+  it('refuse a kind that is neither a pass nor lifetime', async () => {
+    expect(await refusal(ORDER, [`o${'f'.repeat(32)}`, 'lock', hash('f'), null, null, null])).toStrictEqual({ code: '23514', constraint: 'WebOrder_kind' });
+    expect(await refusal(ORDER, [`o${'f'.repeat(32)}`, 'lifetime', hash('f'), null, null, null])).toStrictEqual({});
+  });
+
+  it('refuse a paid or refunded order with no payment’s reference', async () => {
+    expect(await refusal(ORDER, [`o${'1'.repeat(32)}`, 'pass', hash('1'), null, day, null])).toStrictEqual({ code: '23514', constraint: 'WebOrder_ref_when_settled' });
+    expect(await refusal(ORDER, [`o${'2'.repeat(32)}`, 'pass', hash('2'), null, null, day])).toStrictEqual({ code: '23514', constraint: 'WebOrder_ref_when_settled' });
+    // A refund before its payment: the reference, refunded, never paid.
+    expect(await refusal(ORDER, [`o${'3'.repeat(32)}`, 'pass', hash('3'), hash('3'), null, day])).toStrictEqual({});
   });
 });
 
