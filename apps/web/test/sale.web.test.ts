@@ -11,13 +11,14 @@ import * as stateRouteModule from '../src/app/v1/licence/order/[id]/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, LICENCE_PASS_MS, licenceRoute, paymentwallPingback, redeemLicence, voucherHash } from '../src/server/licence';
+import { checkLicence, LICENCE_PASS_MS, licenceRoute, paymentwallPingback, redeemLicence, voucherHash, voucherReceiptHash } from '../src/server/licence';
 import { LicenceSetupError } from '../src/server/licence-setup';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
+import { resetServices } from '../src/server/services';
 import type { SaleDeps, SalePrices } from '../src/server/sale';
-import { createOrder, ORDER_UNPAID_KEPT_MS, orderState, saleRoute, salePricesFrom } from '../src/server/sale';
+import { createOrder, ORDER_UNPAID_KEPT_MS, orderState, resetSalePrices, saleRoute, salePricesFrom } from '../src/server/sale';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
-import { widgetSignature } from '../src/server/stores/paymentwall';
+import { resetPaymentwallSetup, widgetSignature } from '../src/server/stores/paymentwall';
 import { storeRefHash } from '../src/server/stores/products';
 
 /**
@@ -253,7 +254,8 @@ describe('an order (POST /v1/licence/order)', () => {
     const unset = (): never => {
       throw new LicenceSetupError('Paymentwall needs PAYMENTWALL_PROJECT_KEY and PAYMENTWALL_SECRET_KEY (RELAY step 34)');
     };
-    expect((await order(undefined, null, saleDeps({ paymentwall: unset }))).status).toBe(503);
+    const refused = await order(undefined, null, saleDeps({ paymentwall: unset }));
+    expect([refused.status, refused.headers.get('access-control-allow-origin'), refused.headers.get('cache-control')]).toStrictEqual([503, null, 'no-store']);
     expect(logged).toHaveLength(2);
     expect(logged[0]).toMatch(/^error: sale: order failed \(LicenceSetupError: .*LABLO_WEB_PRICES/);
     expect(logged[1]).toBe('error: sale: order failed (LicenceSetupError: Paymentwall needs PAYMENTWALL_PROJECT_KEY and PAYMENTWALL_SECRET_KEY (RELAY step 34))');
@@ -431,6 +433,39 @@ describe('Paymentwall’s pingback for an order', () => {
     }
   });
 
+  it('refunds the licence of a redeem that holds the voucher’s row while the refund runs: the close waits, then the refund sees it', async () => {
+    const { order: id, code } = await made();
+    await send(fields(id, 'lifetime', 'b78w2-held'));
+    const tv = newTv();
+    await tvState(tv);
+    const tvIdHash = ((await raw.query('SELECT "tvIdHash" FROM "Trial"')).rows as { tvIdHash: string }[])[0]!.tvIdHash;
+    const codeHash = voucherHash(code);
+    // A redeem in flight, as useVoucher's statement leaves it before its commit: the voucher's row held, its licence written.
+    const redeeming = new pg.Client({ connectionString: url });
+    const watcher = new pg.Client({ connectionString: url });
+    await redeeming.connect();
+    await watcher.connect();
+    try {
+      await redeeming.query('BEGIN');
+      await redeeming.query('UPDATE "Voucher" SET "uses" = "uses" + 1 WHERE "codeHash" = $1', [codeHash]);
+      await redeeming.query(`INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "voucherHash", "createdAt") VALUES ($1, 'lifetime', 'voucher', $2, $3, now())`, [tvIdHash, voucherReceiptHash(codeHash, tvIdHash), codeHash]);
+      const refund = send(fields(id, 'lifetime', 'b78w2-held', '2', { reason: '1' }));
+      // Until the refund waits on the voucher's row (5 s at most).
+      for (let waited = 0; waited < 250; waited++) {
+        const { rows } = await watcher.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+        if ((rows as { n: number }[])[0]!.n > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await redeeming.query('COMMIT');
+      expect(await refund).toStrictEqual(OK);
+    } finally {
+      await redeeming.end();
+      await watcher.end();
+    }
+    expect(await client.licence.findMany({ select: { refundedAt: true } })).toStrictEqual([{ refundedAt: new Date(T0) }]);
+    expect((await tvState(tv)).state).not.toBe('licensed');
+  });
+
   it('answers 404 for an unknown order or another product, and OK with nothing written for a test pingback', async () => {
     const unknown = `o${'e'.repeat(32)}`;
     expect(await send(fields(unknown, 'lifetime', 'b78w2-u'))).toStrictEqual(notFound);
@@ -484,6 +519,12 @@ describe('no plaintext (step 78w2)', () => {
     vi.stubEnv('PAYMENTWALL_PROJECT_KEY', SETUP.projectKey);
     vi.stubEnv('PAYMENTWALL_SECRET_KEY', SECRET);
     vi.stubEnv('DATABASE_URL', url);
+    const resets = (): void => {
+      resetSalePrices();
+      resetPaymentwallSetup();
+      resetServices();
+    };
+    resets();
     try {
       for (const product of ['pass', 'lifetime'] as const) {
         const response = await orderRouteModule.POST(orderRequest({ product, lang: 'en' }) as never);
@@ -500,6 +541,7 @@ describe('no plaintext (step 78w2)', () => {
       await send(fields((await client.webOrder.findFirstOrThrow({ where: { kind: 'pass' } })).id, 'pass', refs[0]!, '2', { reason: '9' }));
     } finally {
       vi.unstubAllEnvs();
+      resets();
     }
     const tables = ['WebOrder', 'Voucher', 'Licence', 'Trial', 'Seat', 'Household'];
     const rows: string[] = [];

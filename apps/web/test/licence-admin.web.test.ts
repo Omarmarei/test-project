@@ -140,7 +140,7 @@ async function bought(householdId: string, store: string, ref: string, kind: 'pa
 }
 
 async function wipe(): Promise<void> {
-  for (const table of ['Licence', 'Seat', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
+  for (const table of ['WebOrder', 'Licence', 'Seat', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
 }
 
 const counts = async () => [await client.voucher.count(), await client.licence.count(), await client.seat.count(), await client.household.count(), await client.trial.count()];
@@ -491,6 +491,41 @@ describe('lookup', () => {
     expect(await run(['lookup', '--store', 'samsung', '--ref', 'INV-9'])).toStrictEqual({ status: 0, lines, errors: [], asked: [] });
     expect(await run(['lookup', '--licence', String(id)])).toStrictEqual({ status: 0, lines, errors: [], asked: [] });
     expect(await run(['lookup', '--store', 'samsung', '--ref', 'INV-8'])).toStrictEqual({ status: 1, lines: [DB_LINE], errors: ['No licence found.'], asked: [] });
+  });
+
+  it('shows a website order by its Paymentwall ref: its dates, its code’s uses and the licences it gave, never the code (step 78w2)', async () => {
+    const code = 'M4X7Q2K9T3ZW';
+    const id = `o${'a1'.repeat(16)}`;
+    await client.webOrder.create({ data: { id, kind: 'lifetime', codeHash: voucherHash(code), refHash: storeRefHash('pw-order-1'), createdAt: new Date(T0 - DAY), paidAt: new Date(T0) } });
+    await client.voucher.create({ data: { codeHash: voucherHash(code), kind: 'lifetime', maxUses: 1, uses: 0, createdAt: new Date(T0) } });
+    const paid = await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-order-1']);
+    expect(paid).toStrictEqual({ status: 0, lines: [DB_LINE, `website order ${id}: lifetime, made ${iso(T0 - DAY)}, paid ${iso(T0)}`, 'its code’s voucher: uses 0 of 1', 'licences: 0'], errors: [], asked: [] });
+
+    tokenDoc(await redeem(newTv(), code));
+    const row = (await client.licence.findFirst())!;
+    // What the refund's pingback writes (sale.web.test.ts drives it).
+    await client.webOrder.update({ where: { id }, data: { refundedAt: new Date(T0 + DAY) } });
+    await client.voucher.update({ where: { codeHash: voucherHash(code) }, data: { uses: 1 } });
+    await client.licence.update({ where: { id: row.id }, data: { refundedAt: new Date(T0 + DAY) } });
+    const refunded = await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-order-1']);
+    expect(refunded.lines).toStrictEqual([
+      DB_LINE,
+      `website order ${id}: lifetime, made ${iso(T0 - DAY)}, paid ${iso(T0)}, refunded ${iso(T0 + DAY)}`,
+      'its code’s voucher: uses 1 of 1, closed by the refund',
+      'licences: 1',
+      `  licence ${row.id}: lifetime (voucher), given ${iso(T0)}, refunded ${iso(T0 + DAY)}, a TV with no household`,
+    ]);
+
+    // Refunded before its payment came: no voucher.
+    const early = `o${'b2'.repeat(16)}`;
+    await client.webOrder.create({ data: { id: early, kind: 'pass', codeHash: voucherHash('ZZZZZZZZZZZZ'), refHash: storeRefHash('pw-order-2'), createdAt: new Date(T0), refundedAt: new Date(T0) } });
+    expect((await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-order-2'])).lines).toStrictEqual([DB_LINE, `website order ${early}: pass, made ${iso(T0)}, not paid, refunded ${iso(T0)}`, 'its code’s voucher: none (no payment came)', 'licences: 0']);
+    expect(await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-order-3'])).toStrictEqual({ status: 1, lines: [DB_LINE], errors: ['No licence or website order found.'], asked: [] });
+    // A household's licence by a Paymentwall ref is shown as before.
+    const { home } = await household(['Living room']);
+    const bought1 = await bought(home.householdId, 'paymentwall', 'pw-household-1', 'pass');
+    expect((await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-household-1'])).lines[2]).toBe(`  licence ${bought1}: pass (paymentwall), given ${iso(clock)}, until ${iso(clock + LICENCE_PASS_MS)}, household ${home.householdId}`);
+    expect(leaks([...paid.lines, ...refunded.lines].join(' '), [code, 'pw-order-1'])).toStrictEqual([]);
   });
 
   it('shows a TV’s own licence with no household line', async () => {

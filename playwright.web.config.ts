@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { E2E_DATABASE, E2E_PAYMENTWALL_ENV, E2E_SAMSUNG_ENV, E2E_SAMSUNG_PORT, serverUrl, withDatabase } from './apps/web/test/web-db';
+import { E2E_DATABASE, E2E_PAYMENTWALL_ENV, E2E_SALE_ENV, E2E_SAMSUNG_ENV, E2E_SAMSUNG_PORT, serverUrl, withDatabase } from './apps/web/test/web-db';
 import { REMOTE_RELAY_LOG, REMOTE_RELAY_ORIGIN, REMOTE_RELAY_PORT, REMOTE_RELAY_STATE, REMOTE_RELAY_TTL_MS } from './e2e/remote-relay';
 
 /**
@@ -54,7 +54,8 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 60_000,
       // Paymentwall's made-up keys (step 71c2): the e2e signs a pingback with them. Samsung's stay unset (its purchase answers 503).
-      env: { DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE), NEXT_TELEMETRY_DISABLED: '1', ...E2E_PAYMENTWALL_ENV },
+      // The website sale's made-up prices (step 78w2) switch its order route on.
+      env: { DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE), NEXT_TELEMETRY_DISABLED: '1', ...E2E_PAYMENTWALL_ENV, ...E2E_SALE_ENV },
     },
     {
       // The same build with Samsung Checkout's made-up env (step 76a3), for e2e/licence-samsung-api.spec.ts only: the real

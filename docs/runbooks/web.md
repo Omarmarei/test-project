@@ -276,6 +276,9 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
    `tv-defines.config.ts`'s `PAYMENTWALL_PROJECT_KEY` (committed: the LG app sends it to
    Paymentwall's SDK) before the LG's store build; while it is `null` the LG has no store (the
    Buy screen says so and takes vouchers). The secret key never leaves Vercel.
+   **The website sale** (step 78w2) uses the same project and keys until Paymentwall answers
+   RELAY 78w1's questions; it starts only once `LABLO_WEB_PRICES` is set (below, and "The
+   website sale").
 9. The config keys (config.md, "The keys") and the later steps' keys (RELAY step 34's list).
 
 ### Vercel's environment
@@ -293,7 +296,8 @@ they answer 503).
 | `LABLO_LICENCE_KEY` | the runtime (the licence routes) | The seed file's line. Without it, or with the dev key, the licence routes answer 503; the other routes go on. |
 | `SAMSUNG_DPI_KEY`, `SAMSUNG_APP_ID`, `SAMSUNG_DPI_ZONE` | the runtime (a Samsung purchase; Samsung's lists' CheckValues, step 76a1) | All three or none. Unset or malformed: a Samsung purchase and `/v1/licence/samsung` answer 503 and the log names the variables; every other route goes on. The app id and zone also go to the TV (step 76a1), so it buys where the server verifies. `SAMSUNG_DPI_ZONE` is `PRD` or `DEV`; `DEV` is refused where `VERCEL_ENV` is `production`. |
 | `LABLO_RELAY_ORIGIN` | **the build** (step 77d2) | The relay's https origin (no path, no trailing slash), from step 34's Cloudflare route. The build fails on Vercel without it: the remote page `/r` connects to it, and its `connect-src` names it. Changing it needs a new deploy. |
-| `PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY` | the runtime (Paymentwall's pingback; the widget from step 75a) | Both or none. Unset or malformed: the pingback answers 503 (Paymentwall resends it every 30 minutes) and the log names the variables; every other route goes on. |
+| `PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY` | the runtime (Paymentwall's pingback; the website's widget URL, step 78w2) | Both or none. Unset or malformed: the pingback and the website's orders answer 503 (Paymentwall resends a pingback every 30 minutes) and the log names the variables; every other route goes on. |
+| `LABLO_WEB_PRICES` | the runtime (the website sale, step 78w2) | **Unset or empty: the website sale is off** (`POST /v1/licence/order` answers 404). Set: JSON prices by country, for example `{"*": {"currency": "USD", "pass": "19.99", "lifetime": "49.99"}, "SA": {"currency": "SAR", "pass": "75.00", "lifetime": "185.00"}}` ("The website sale"). The prices are Omar's; none is chosen yet. Malformed: the order route answers 503 and the log names the variable, never the value. Read once per process: a change needs a new deploy. |
 
 `VERCEL` is Vercel's own. With it set, `createServices` refuses a missing name (the routes answer
 503 and health says which part is down), and the build refuses a missing `R2_ACCOUNT_ID`. The
@@ -1187,6 +1191,57 @@ wrapper.
     then `curl "http://localhost:3100/v1/licence/paymentwall?<that query>"` answers `OK`, and the
     seated TV's check says `"state":"licensed"`.
 - **No migration:** the tables are step 71a's. Nothing here is in production before step 34.
+
+## The website sale (step 78w2)
+
+ADR-016 §F's and §G's "Built in step 78w2"; `apps/web/src/server/sale.ts`. The buy page that calls
+these routes is step 78w3's.
+
+| Route | Who calls it | Answer |
+|---|---|---|
+| `POST /v1/licence/order` with `{"product": "pass" \| "lifetime", "lang": "en" \| "ar"}` | our buy page (same origin: no CORS header) | 201 `{order, code, amount, currency, widget}` |
+| `GET /v1/licence/order/<id>` | our buy page, polling | `{state}`: `pending`, `paid` or `refunded` |
+| `GET /v1/licence/paymentwall` (the pingback above) with the order id as `uid` | Paymentwall's server | `OK` |
+
+- **The order** makes the order id (`o` and 32 hex characters: Paymentwall's `uid`), a voucher
+  code (12 characters, answered once; the `WebOrder` row keeps its hash) and the widget URL,
+  signed with `PAYMENTWALL_SECRET_KEY` for the price of the geo header's country (`*` when it has
+  no entry). The server never calls Paymentwall: the buyer's browser opens the URL. It sends no
+  email and nothing else about the buyer.
+- **The code is no voucher until the payment:** the type 0 pingback for the order writes its
+  `Voucher` row (one use), and a TV then redeems it on the Licence page as any voucher. A type 2
+  (refund, chargeback) closes the code and refunds the licence it gave; the TV locks at its next
+  check.
+- **`LABLO_WEB_PRICES`:** a JSON object whose keys are `*` (the default) or a country's two
+  capital letters; each value has exactly `currency` (three capital letters) and `pass` and/or
+  `lifetime` (text, 1 to 6 digits and two decimals, above zero). A product left out of a
+  country's entry isn't sold there, even if the default has it. **Keep each price above the
+  pingback's floor** (`REVENUE_PAYMENT` in US dollars: pass $5, lifetime $15), or its payments
+  are refused with 400 (`price`).
+- **Its refusals:** 404 while the sale is off or the product has no price in the buyer's
+  country; 400 a body other than exactly `product` and `lang`; 413 over 256 bytes; 429 past 30
+  orders an hour, or 120 state reads in 10 minutes, per address; 503 when the prices, the
+  Paymentwall keys or the database fail (the log: `sale: order failed (<reason>)`).
+- **The log lines** (none holds a code, a `ref` or a key): `licence: paymentwall order paid twice
+  (refund the second payment in Paymentwall)` (a second payment of one order: refund it in
+  Paymentwall's dashboard; the code stays good), `licence: paymentwall order refund of another
+  payment changed nothing`, and `licence: paymentwall refused (order)` or `(product)` (an
+  unknown order, or the pingback names another product: 404, Paymentwall's dashboard shows it).
+- **Unpaid orders** are deleted 30 days after they were made, by the next order. A payment that
+  arrives later is refused (404); refund it in Paymentwall's dashboard.
+- **Support:** `pnpm licence lookup --store paymentwall --ref <ref>` shows the order a payment's
+  `ref` paid (runbook licence.md).
+- **Tests:** `apps/web/test/sale.test.ts` (in `pnpm test`), `sale.web.test.ts` (Postgres, with
+  the no-plaintext search through the route files), the e2e's last test in
+  `apps/web/e2e/licence.spec.ts` (`E2E_SALE_ENV` in `apps/web/test/web-db.ts` sets made-up prices
+  on the e2e server).
+- **By hand** (after `pnpm web:dev` with made-up `PAYMENTWALL_*` values and `LABLO_WEB_PRICES` in
+  `apps/web/.env`): `curl -X POST http://localhost:3100/v1/licence/order -H "content-type:
+  application/json" -d "{\"product\":\"lifetime\",\"lang\":\"en\"}"` answers 201; sign a type 0
+  pingback with that `order` as `uid` (the Node line above, `goodsid` `LABLO_LIFETIME`); then
+  `curl http://localhost:3100/v1/licence/order/<order>` says `paid`. Don't open the widget URL
+  with made-up keys.
+- **The migration** `20261203120000_web_orders` joins step 34's first `prisma migrate deploy`.
 
 ## The wipe restored from the real API (step 32d1)
 

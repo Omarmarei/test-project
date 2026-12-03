@@ -23,6 +23,14 @@ export const E2E_DATABASE = 'lablo_e2e';
 export const E2E_PAYMENTWALL_ENV = { PAYMENTWALL_PROJECT_KEY: 'e2e-paymentwall-project-key', PAYMENTWALL_SECRET_KEY: 'e2e-paymentwall-secret-key' } as const;
 
 /**
+ * The website sale's prices on the `pnpm e2e:web` server (RELAY step 78w2): the default in US
+ * dollars and Saudi Arabia's in riyals. Made up for the tests; the real prices are Omar's (step 34).
+ */
+export const E2E_SALE_ENV = {
+  LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lifetime: '49.99' }, SA: { currency: 'SAR', pass: '75.00', lifetime: '185.00' } }),
+} as const;
+
+/**
  * Samsung Checkout's env on the `pnpm e2e:web` run's second server (RELAY step 76a3), so the e2e
  * recomputes the CheckValues the real `POST /v1/licence/samsung` makes. Made up for the tests;
  * never a real DPI key or app. Only that server has it: on it a Samsung purchase would call

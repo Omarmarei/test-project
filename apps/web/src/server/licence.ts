@@ -42,7 +42,8 @@
  *
  * **Paymentwall's pingback** (step 71c2, `GET /v1/licence/paymentwall`): once its query, its
  * source (on Vercel) and its signature hold, type 0 gives the household `uid` names a licence
- * kept with `ref`'s hash, and type 2 marks it refunded.
+ * kept with `ref`'s hash, and type 2 marks it refunded. For a website order's `uid` (step 78w2,
+ * `sale.ts`), type 0 writes the order's code's voucher and type 2 closes it and refunds what it gave.
  *
  * Every TV call is rate-limited per caller address through `rateKey` (never the address), and new
  * TVs have a second, slower limit: a `Trial` row is kept for good. The pingback has no limit: it
@@ -50,7 +51,7 @@
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { sha256, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
-import type { Licence, LicencePolicy, LicenceTokenDoc, LicenceTokenResponse, RuleInput, Seat } from '@lablo/protocol';
+import type { Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, RuleInput, Seat } from '@lablo/protocol';
 import {
   bytes32,
   householdSeatRequestSchema,
@@ -76,7 +77,7 @@ import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
 import type { PaymentwallSetup } from './stores/paymentwall';
-import { fromPaymentwall, paidAtLeast, PAYMENTWALL_FLOOR_USD, paymentwallSetup, pingbackHouseholdId, pingbackQuery, signedByPaymentwall } from './stores/paymentwall';
+import { fromPaymentwall, paidAtLeast, PAYMENTWALL_FLOOR_USD, paymentwallSetup, pingbackHouseholdId, pingbackOrderId, pingbackQuery, signedByPaymentwall } from './stores/paymentwall';
 import { productOfStoreId, storeRefHash } from './stores/products';
 import type { SamsungCheckout } from './stores/samsung-dpi';
 import { samsungCheckout } from './stores/samsung-dpi';
@@ -151,6 +152,21 @@ function sameHash(a: string, b: string): boolean {
 /** b64url(SHA-256) of a text: a voucher's code (the admin CLI keeps this, step 71d). */
 export function voucherHash(code: string): string {
   return toBase64Url(sha256(utf8(code)));
+}
+
+/** Crockford's base32, the voucher's alphabet (no I, L, O or U). */
+const VOUCHER_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const VOUCHER_CODE_LENGTH = 12;
+
+/**
+ * A new voucher code (the admin CLI's, step 71d, and a website order's, step 78w2): 12 random
+ * bytes, each byte's low 5 bits a character (60 even bits).
+ */
+export function newVoucherCode(random: (n: number) => Uint8Array): string {
+  const bytes = random(VOUCHER_CODE_LENGTH);
+  let code = '';
+  for (let i = 0; i < VOUCHER_CODE_LENGTH; i++) code += VOUCHER_ALPHABET.charAt(bytes[i]! & 31);
+  return code;
 }
 
 /** A voucher's licence's receipt: one TV's use of one voucher, so the same TV redeeming again finds it. */
@@ -608,6 +624,8 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
     return pingbackOk();
   }
   const product = productOfStoreId(field('goodsid'));
+  const orderId = pingbackOrderId(field('uid'));
+  if (orderId !== null) return orderPingback(deps, query.params, type, product, orderId);
   const householdId = pingbackHouseholdId(field('uid'));
   // A uid that can't be a household id is unknown without a database read.
   const unknown = product === null ? 'product' : !bytes32.safeParse(householdId).success || (await deps.db().household.count({ where: { id: householdId } })) === 0 ? 'household' : null;
@@ -633,6 +651,68 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
       VALUES (${householdId}, ${product}, ${until}::timestamp(3), 'paymentwall', ${receiptHash}, ${at}::timestamp(3), ${at}::timestamp(3))
       ON CONFLICT ("store", "receiptHash") DO UPDATE SET "refundedAt" = COALESCE("Licence"."refundedAt", EXCLUDED."refundedAt")`;
   }
+  return pingbackOk();
+}
+
+/**
+ * The pingback for a website order's `uid` (step 78w2; `sale.ts` makes the orders), after the
+ * checks `paymentwallPingback` makes first. An unknown order, or a product other than the
+ * order's, is refused as a household's (404 live, `OK` with nothing written for a test pingback).
+ *
+ * - **Type 0**, in one statement: the order takes this `ref`'s hash and its payment time where it
+ *   has no `ref` yet, and its code's voucher is written from it (the order's kind, one use). A
+ *   resent `ref` writes nothing. Another `ref` for a paid order (a second payment of one order)
+ *   writes nothing and is logged: support refunds it in Paymentwall's dashboard.
+ * - **Type 2**, in one transaction of three statements: the order takes its refund time (and the
+ *   `ref`'s hash if its payment never came) where its `ref` is none or this one; its voucher is
+ *   closed; then every licence the voucher gave is refunded. The voucher is closed first, so a
+ *   redeem waiting on its row finds it used up; the refund is a later statement, so under READ
+ *   COMMITTED it sees a redeem that committed while the close waited. A refund of another `ref`
+ *   changes nothing; a refund before the payment leaves no voucher, and the late payment adds none.
+ */
+async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, string>, type: '0' | '2', product: LicenceProduct | null, orderId: string): Promise<Response> {
+  const client = deps.db();
+  const order = product === null ? null : await client.webOrder.findUnique({ where: { id: orderId }, select: { kind: true } });
+  const unknown = product === null ? 'product' : order === null ? 'order' : order.kind !== product ? 'product' : null;
+  if (unknown !== null) {
+    if (params.get('is_test') !== '1') return pingbackRefused(404, 'not_found', unknown);
+    console.info(`licence: paymentwall test pingback changed nothing (${unknown})`);
+    return pingbackOk();
+  }
+  if (type === '0' && !paidAtLeast(params.get('REVENUE_PAYMENT'), PAYMENTWALL_FLOOR_USD[product!])) return pingbackRefused(400, 'bad_request', 'price');
+
+  const at = new Date(deps.now());
+  const refHash = storeRefHash(params.get('ref')!);
+  if (type === '0') {
+    // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
+    const paid = await client.$queryRaw<{ codeHash: string }[]>`
+      WITH paid AS (
+        UPDATE "WebOrder" SET "refHash" = ${refHash}, "paidAt" = ${at}::timestamp(3)
+        WHERE "id" = ${orderId} AND "refHash" IS NULL
+        RETURNING "codeHash", "kind"
+      )
+      INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt")
+      SELECT "codeHash", "kind", 1, 0, ${at}::timestamp(3) FROM paid
+      RETURNING "codeHash"`;
+    if (paid.length === 0) {
+      const kept = await client.webOrder.findUnique({ where: { id: orderId }, select: { refHash: true } });
+      if (kept !== null && kept.refHash !== refHash) console.warn('licence: paymentwall order paid twice (refund the second payment in Paymentwall)');
+    }
+    return pingbackOk();
+  }
+  await client.$transaction(async (tx) => {
+    const closed = await tx.$queryRaw<{ codeHash: string }[]>`
+      UPDATE "WebOrder" SET "refHash" = COALESCE("refHash", ${refHash}), "refundedAt" = COALESCE("refundedAt", ${at}::timestamp(3))
+      WHERE "id" = ${orderId} AND ("refHash" IS NULL OR "refHash" = ${refHash})
+      RETURNING "codeHash"`;
+    if (closed.length === 0) {
+      console.info('licence: paymentwall order refund of another payment changed nothing');
+      return;
+    }
+    const codeHash = closed[0]!.codeHash;
+    await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = ${codeHash}`;
+    await tx.$executeRaw`UPDATE "Licence" SET "refundedAt" = ${at}::timestamp(3) WHERE "voucherHash" = ${codeHash} AND "refundedAt" IS NULL`;
+  });
   return pingbackOk();
 }
 

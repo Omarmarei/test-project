@@ -104,6 +104,12 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   licences. A closed voucher reads `uses <max> of <max>`.
 - **`lookup --store … --ref …` / `--licence <number>`:** the licence (kind, store, given, until,
   refunded, owner), then `household <id>: <n> of 5 seats`.
+- **`lookup --store paymentwall --ref <ref>`** also finds a **website order** (step 78w2) when no
+  licence has that `ref`: `website order <id>: <kind>, made <date>, paid <date>` (or `not paid`),
+  `, refunded <date>` once refunded; then `its code’s voucher: uses <n> of <max>` (`, closed by
+  the refund`; `none (no payment came)` when a refund came first), then the licences its code
+  gave. The code itself is never shown (the server has only its hash). Neither found: `No licence
+  or website order found.`
 - **`lookup --code` / `--household <id>`:** the household, its seats, its licences and
   `counts now:` (`lifetime`, `a pass until <date>` with the passes stacked, or `nothing`), as the
   token would say.
@@ -128,8 +134,15 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 4. **"My voucher doesn't work":** `pnpm licence lookup --voucher <code>`. `No such voucher.`: a
    typo (the CLI reads it as the TV does), or a code never made. `uses <max> of <max>`: used up or
    closed; make another if it should work.
-5. **A voucher code leaked:** `pnpm licence refund --voucher <code>`, then `--yes`.
-6. **A request to delete a household's data** (if counsel's text offers one): the CLI deletes
+5. **A website buyer (step 78w2):** find the order by the payment's `ref` (`lookup --store
+   paymentwall --ref <ref>`). A refund or a chargeback goes through Paymentwall's dashboard: its
+   type 2 pingback closes the code and refunds its licence by itself. The log's `order paid twice`
+   means one order was paid twice: refund the second payment in Paymentwall's dashboard (the
+   code stays good). **"I lost my code"** before redeeming it: the server can't show it again (it
+   keeps only the hash); step 78w3 sets what support does then. After the redeem, the licence is
+   on the TV (and its household): nothing to re-send.
+6. **A voucher code leaked:** `pnpm licence refund --voucher <code>`, then `--yes`.
+7. **A request to delete a household's data** (if counsel's text offers one): the CLI deletes
    seats only. By hand, in one transaction and with Omar's word: the household's licences, then
    its seats, then the household (every foreign key refuses a delete out of order). A TV's
    `Trial` row stays: deleting it would start that TV's trial again (counsel's text says so).

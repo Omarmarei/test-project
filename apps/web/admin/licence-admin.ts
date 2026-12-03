@@ -53,6 +53,29 @@ export async function findVoucher(client: PrismaClient, code: string): Promise<V
   return { ...row, licences };
 }
 
+/** A website order as the CLI shows it (step 78w2): never its code, only its voucher's uses and the licences it gave. */
+export interface WebOrderFound {
+  readonly id: string;
+  readonly kind: string;
+  readonly createdAt: Date;
+  readonly paidAt: Date | null;
+  readonly refundedAt: Date | null;
+  /** Its code's voucher, written by the payment; null when no payment came (a refund came first). */
+  readonly voucher: { readonly uses: number; readonly maxUses: number } | null;
+  /** The licences its code gave, oldest first. */
+  readonly licences: LicenceRow[];
+}
+
+/** The website order Paymentwall's `ref` paid or refunded (hashed as the pingback kept it); null when none. */
+export async function findWebOrder(client: PrismaClient, ref: string): Promise<WebOrderFound | null> {
+  const row = await client.webOrder.findUnique({ where: { refHash: storeRefHash(ref) }, select: { id: true, kind: true, codeHash: true, createdAt: true, paidAt: true, refundedAt: true } });
+  if (row === null) return null;
+  const { codeHash, ...order } = row;
+  const voucher = await client.voucher.findUnique({ where: { codeHash }, select: { uses: true, maxUses: true } });
+  const licences = await client.licence.findMany({ where: { voucherHash: codeHash }, orderBy: { id: 'asc' }, select: LICENCE_FIELDS });
+  return { ...order, voucher, licences };
+}
+
 /** The licence a store's reference or a number names (none or one). */
 export function findLicences(client: PrismaClient, ref: LicenceRef): Promise<LicenceRow[]> {
   const where = ref.by === 'receipt' ? { store: ref.store, receiptHash: storeRefHash(ref.ref) } : { id: ref.id };

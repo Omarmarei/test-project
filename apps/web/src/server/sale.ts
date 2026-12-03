@@ -1,0 +1,291 @@
+/**
+ * The website's sale of a licence code (RELAY step 78w2, ADR-016 §F and §G). Our buy page (step
+ * 78w3) asks `POST /v1/licence/order` for an order; the buyer pays in Paymentwall's widget; its
+ * pingback (`licence.ts`'s `paymentwallPingback`, an order's `uid`) writes the code's voucher; the
+ * code then redeems on a TV as any voucher. `GET /v1/licence/order/<id>` tells the page the state.
+ *
+ * - **An order names no buyer.** Its id (`o` and 32 hex characters) is Paymentwall's `uid`; it is
+ *   not a secret (Paymentwall's dashboard shows it) and only reads the order's state.
+ * - **The code** is a voucher code (12 Crockford characters), answered once in the order's reply
+ *   and kept only as its hash. No `Voucher` row exists until the payment, so an unpaid code is an
+ *   unknown voucher to a TV.
+ * - **The switch and the prices are one env value, `LABLO_WEB_PRICES`:** unset or empty, the sale
+ *   is off (404); else JSON by country (`*` the default), each entry a currency and the price of
+ *   one or both products. Malformed: a `LicenceSetupError` naming the variable (503).
+ * - **Same origin only:** our own page calls these routes, so they send no CORS header.
+ * - **Rate limits** per caller address (through `rateKey`, never the address): orders (each makes a
+ *   row) and state reads (the page polls).
+ * - Unpaid orders are swept after `ORDER_UNPAID_KEPT_MS` by the next order.
+ */
+import { randomBytes } from 'node:crypto';
+import type { LicenceProduct } from '@lablo/protocol';
+import { LICENCE_PRODUCTS } from '@lablo/protocol';
+import type { PrismaClient } from '../generated/prisma/client';
+import { requestCountry } from './config';
+import { db } from './db';
+import { errorKind } from './health';
+import type { BodySchema } from './http';
+import { apiError, clientIp, json, readBody } from './http';
+import { newVoucherCode, voucherHash } from './licence';
+import { LicenceSetupError } from './licence-setup';
+import type { RateLimiter, RateRule } from './rate-limit';
+import { rateKey, retryAfterSeconds } from './rate-limit';
+import { services } from './services';
+import type { PaymentwallSetup } from './stores/paymentwall';
+import { paymentwallSetup, paymentwallWidgetUrl, pingbackOrderId } from './stores/paymentwall';
+import { STORE_PRODUCT_IDS } from './stores/products';
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+/** The env value that switches the sale on and prices it. */
+export const SALE_PRICES_ENV = 'LABLO_WEB_PRICES';
+
+/** Where Paymentwall's widget sends the buyer after paying: our buy page (step 78w3), with `?order=<id>`. */
+export const SALE_PAGE_PATH = '/buy';
+
+/** How long an order never paid (nor refunded) is kept: the next order deletes older ones. */
+export const ORDER_UNPAID_KEPT_MS = 30 * 86_400_000;
+
+/** An order's body is `{product, lang}`: well under this. */
+export const ORDER_BODY_MAX_BYTES = 256;
+
+/** Tries at a new order id and code when the random bytes repeat a kept order's. */
+const ORDER_CREATE_ATTEMPTS = 3;
+
+/** Each route's rate limit per caller: its scope and rule. */
+export const SALE_LIMITS: Readonly<Record<'order' | 'state', { readonly scope: string; readonly rule: RateRule }>> = {
+  /** New orders: each makes a row, kept up to 30 days. */
+  order: { scope: 'sale-order', rule: { limit: 30, windowMs: 3_600_000 } },
+  /** An order's state: the buy page polls it while the buyer pays. */
+  state: { scope: 'sale-state', rule: { limit: 120, windowMs: 600_000 } },
+};
+
+/** The languages the buy page and Paymentwall's widget are shown in. */
+export const SALE_LANGUAGES = ['en', 'ar'] as const;
+export type SaleLanguage = (typeof SALE_LANGUAGES)[number];
+
+/** Each product's name in Paymentwall's widget, in the page's language: the TV's own words. */
+export const SALE_PRODUCT_NAMES: Readonly<Record<SaleLanguage, Readonly<Record<LicenceProduct, string>>>> = {
+  en: { pass: 'Lablo: 1-year pass', lifetime: 'Lablo: Lifetime licence' },
+  ar: { pass: 'لابلو: ترخيص لمدة سنة', lifetime: 'لابلو: ترخيص مدى الحياة' },
+};
+
+/** One country's entry: its currency, and the price of each product sold there. */
+export interface SaleEntry {
+  readonly currency: string;
+  readonly pass?: string;
+  readonly lifetime?: string;
+}
+
+/** The prices by country (two capital letters) and `*`, the default. */
+export type SalePrices = ReadonlyMap<string, SaleEntry>;
+
+/** What a country is offered: a product, its price and its currency. */
+export interface SaleOffer {
+  readonly product: LicenceProduct;
+  readonly amount: string;
+  readonly currency: string;
+}
+
+const COUNTRY_KEY = /^(?:\*|[A-Z]{2})$/;
+const CURRENCY = /^[A-Z]{3}$/;
+/** An amount: 1 to 6 digits and two decimals (above zero, checked apart). */
+const AMOUNT = /^\d{1,6}\.\d{2}$/;
+const ENTRY_KEYS: ReadonlySet<string> = new Set(['currency', ...LICENCE_PRODUCTS]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A refused value: the message names the variable, and never the value. */
+const refused = (why: string): LicenceSetupError => new LicenceSetupError(`${SALE_PRICES_ENV} ${why}`);
+
+function entryOf(key: string, value: unknown): SaleEntry {
+  const where = key === '*' ? 'the default entry ("*")' : `the entry for ${key}`;
+  if (!isRecord(value)) throw refused(`has ${where} that is not an object`);
+  for (const name of Object.keys(value)) if (!ENTRY_KEYS.has(name)) throw refused(`has ${where} with a key other than currency, pass and lifetime`);
+  const { currency } = value;
+  if (typeof currency !== 'string' || !CURRENCY.test(currency)) throw refused(`has ${where} without a currency of three capital letters`);
+  const entry: { currency: string; pass?: string; lifetime?: string } = { currency };
+  for (const product of LICENCE_PRODUCTS) {
+    const amount = value[product];
+    if (amount === undefined) continue;
+    if (typeof amount !== 'string' || !AMOUNT.test(amount) || Number(amount) <= 0) throw refused(`has ${where} with a price that is not 1 to 6 digits and two decimals, above zero, as text`);
+    entry[product] = amount;
+  }
+  if (entry.pass === undefined && entry.lifetime === undefined) throw refused(`has ${where} with no price for pass or lifetime`);
+  return entry;
+}
+
+/**
+ * The prices from the env: null while `LABLO_WEB_PRICES` is unset or empty (the sale is off),
+ * else its entries; a `LicenceSetupError` when it is malformed.
+ */
+export function salePricesFrom(env: Env): SalePrices | null {
+  const text = env[SALE_PRICES_ENV];
+  if (text === undefined || text === '') return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw refused('is not JSON');
+  }
+  if (!isRecord(parsed)) throw refused('is not a JSON object of countries');
+  const keys = Object.keys(parsed);
+  if (keys.length === 0) throw refused('has no entry');
+  const prices = new Map<string, SaleEntry>();
+  for (const key of keys) {
+    if (!COUNTRY_KEY.test(key)) throw refused('has a key that is neither "*" nor two capital letters');
+    prices.set(key, entryOf(key, parsed[key]));
+  }
+  return prices;
+}
+
+const kept = globalThis as typeof globalThis & { labloSalePrices?: { readonly value: SalePrices | null } };
+
+/** The process's prices, read from the env on first use, off (null) included; a malformed value throws on every use. */
+export function salePrices(env: Env = process.env): SalePrices | null {
+  kept.labloSalePrices ??= { value: salePricesFrom(env) };
+  return kept.labloSalePrices.value;
+}
+
+/** Forgets the process's prices (tests). */
+export function resetSalePrices(): void {
+  delete kept.labloSalePrices;
+}
+
+/** What `country` is offered (its entry, else the default), pass first; nothing while the sale is off. */
+export function saleOffers(prices: SalePrices | null, country: string | null): SaleOffer[] {
+  if (prices === null) return [];
+  const entry = (country === null ? undefined : prices.get(country)) ?? prices.get('*');
+  if (entry === undefined) return [];
+  const offers: SaleOffer[] = [];
+  for (const product of LICENCE_PRODUCTS) {
+    const amount = entry[product];
+    if (amount !== undefined) offers.push({ product, amount, currency: entry.currency });
+  }
+  return offers;
+}
+
+/** An order's request: a product and the page's language, nothing else. */
+export interface OrderRequest {
+  readonly product: LicenceProduct;
+  readonly lang: SaleLanguage;
+}
+
+const isProduct = (value: unknown): value is LicenceProduct => (LICENCE_PRODUCTS as readonly unknown[]).includes(value);
+const isLanguage = (value: unknown): value is SaleLanguage => (SALE_LANGUAGES as readonly unknown[]).includes(value);
+
+/** The order's body, checked by hand (only our own page sends it): exactly `product` and `lang`. */
+export const orderRequestSchema: BodySchema<OrderRequest> = {
+  safeParse(value) {
+    if (!isRecord(value) || Object.keys(value).length !== 2) return { success: false };
+    const { product, lang } = value;
+    return isProduct(product) && isLanguage(lang) ? { success: true, data: { product, lang } } : { success: false };
+  },
+};
+
+/** A new order id: `o` and 16 random bytes in lowercase hex (Paymentwall's `uid`). */
+export function newOrderId(random: (n: number) => Uint8Array): string {
+  return `o${Buffer.from(random(16)).toString('hex')}`;
+}
+
+export interface SaleDeps {
+  readonly db: () => PrismaClient;
+  readonly limiter: RateLimiter;
+  readonly rateSecret: string;
+  readonly now: () => number;
+  readonly random: (n: number) => Uint8Array;
+  /** The prices; null while the sale is off; throws a `LicenceSetupError` while malformed. */
+  readonly prices: () => SalePrices | null;
+  /** Paymentwall's keys; throws a `LicenceSetupError` while its env is unset or malformed. */
+  readonly paymentwall: () => PaymentwallSetup;
+}
+
+/** Counts the request against the caller's limit: null to go ahead, else the 429 answer. */
+async function limited(deps: SaleDeps, request: Request, which: keyof typeof SALE_LIMITS): Promise<Response | null> {
+  const { scope, rule } = SALE_LIMITS[which];
+  const decision = await deps.limiter.limit(rateKey(scope, clientIp(request.headers), deps.rateSecret), rule);
+  return decision.ok ? null : apiError(429, 'rate_limited', { 'retry-after': retryAfterSeconds(decision) });
+}
+
+function isUniqueClash(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'P2002';
+}
+
+/**
+ * `POST /v1/licence/order`: `{product, lang}` in; `{order, code, amount, currency, widget}` out
+ * (201), the widget URL signed for the buyer's country's price. 404 while the sale is off or the
+ * product has no price there; 400 or 413 for a body refused; 429 past the limit; 503 (via
+ * `saleRoute`) when the prices, Paymentwall's keys or the database fail. Nothing is written
+ * before the prices and the keys hold.
+ */
+export async function createOrder(deps: SaleDeps, request: Request): Promise<Response> {
+  const refusedHere = await limited(deps, request, 'order');
+  if (refusedHere !== null) return refusedHere;
+  const body = await readBody(request, ORDER_BODY_MAX_BYTES, orderRequestSchema);
+  if (!body.ok) return body.response;
+  const { product, lang } = body.value;
+  const offer = saleOffers(deps.prices(), requestCountry(request.headers)).find((one) => one.product === product);
+  if (offer === undefined) return apiError(404, 'not_found');
+  const setup = deps.paymentwall();
+  const now = deps.now();
+  const client = deps.db();
+  await client.webOrder.deleteMany({ where: { paidAt: null, refundedAt: null, createdAt: { lt: new Date(now - ORDER_UNPAID_KEPT_MS) } } });
+  for (let attempt = 1; ; attempt++) {
+    const id = newOrderId(deps.random);
+    const code = newVoucherCode(deps.random);
+    try {
+      await client.webOrder.create({ data: { id, kind: product, codeHash: voucherHash(code), createdAt: new Date(now) } });
+    } catch (error) {
+      // Another order has this id or code: make others.
+      if (attempt < ORDER_CREATE_ATTEMPTS && isUniqueClash(error)) continue;
+      throw error;
+    }
+    const widget = paymentwallWidgetUrl(setup, {
+      uid: id,
+      productId: STORE_PRODUCT_IDS[product],
+      name: SALE_PRODUCT_NAMES[lang][product],
+      amount: offer.amount,
+      currency: offer.currency,
+      lang,
+      at: now,
+      successUrl: `${new URL(request.url).origin}${SALE_PAGE_PATH}?order=${id}`,
+    });
+    return json({ order: id, code, amount: offer.amount, currency: offer.currency, widget }, 201);
+  }
+}
+
+/** An order's state: `refunded` once refunded, else `paid` once paid, else `pending`. */
+export type OrderState = 'pending' | 'paid' | 'refunded';
+
+/** `GET /v1/licence/order/<id>`: `{state}`; 404 for an unknown order or an id that can't be one (before any database read). */
+export async function orderState(deps: SaleDeps, request: Request, id: string): Promise<Response> {
+  const refusedHere = await limited(deps, request, 'state');
+  if (refusedHere !== null) return refusedHere;
+  const orderId = pingbackOrderId(id);
+  if (orderId === null) return apiError(404, 'not_found');
+  const row = await deps.db().webOrder.findUnique({ where: { id: orderId }, select: { paidAt: true, refundedAt: true } });
+  if (row === null) return apiError(404, 'not_found');
+  const state: OrderState = row.refundedAt !== null ? 'refunded' : row.paidAt !== null ? 'paid' : 'pending';
+  return json({ state });
+}
+
+/** The process's dependencies: the database when asked, the services, the clock, node's random bytes, the prices and Paymentwall's keys. */
+export function saleDeps(): SaleDeps {
+  const { limiter, rateSecret } = services();
+  return { db, limiter, rateSecret, now: Date.now, random: (n) => new Uint8Array(randomBytes(n)), prices: () => salePrices(), paymentwall: () => paymentwallSetup() };
+}
+
+/**
+ * Runs a route's operation: 503 (no CORS header) when the database, a service or the setup is
+ * missing or fails. Only the error's kind reaches the log, except a refused setup's own message,
+ * which names a variable and never a value.
+ */
+export async function saleRoute(name: string, operation: (deps: SaleDeps) => Promise<Response>, deps: () => SaleDeps = saleDeps): Promise<Response> {
+  try {
+    return await operation(deps());
+  } catch (error) {
+    const why = error instanceof LicenceSetupError ? `${error.name}: ${error.message}` : errorKind(error);
+    console.error(`sale: ${name} failed (${why})`);
+    return apiError(503, 'unavailable');
+  }
+}
