@@ -192,7 +192,7 @@ describe('"Channels without a guide" as drawn (step 24c)', () => {
     const channels = { pending: signal(512) };
     // And "Check the connection"'s (step 40a).
     const connection = { pending: signal(1024) };
-    const settings = { guides: { pending: signal(2), editor: { editing: signal<string | null>(null) } }, unmatched: t.list, mapping, sources, backup, telemetry, report, connection, groups, channel, channels, parental: null, reminders: null, follows: null } as unknown as Settings;
+    const settings = { guides: { pending: signal(2), editor: { editing: signal<string | null>(null) } }, unmatched: t.list, mapping, sources, backup, telemetry, report, connection, groups, channel, channels, parental: null, reminders: null, follows: null, helpers: null } as unknown as Settings;
     const draw2 = () => SettingsScreen({ settings, i18n: t.i18n, binding: t.binding, focus: t.nav.snapshot() });
     let root = draw2();
     expect((root.props as Props)['data-pending']).toBe(2047);
@@ -204,6 +204,9 @@ describe('"Channels without a guide" as drawn (step 24c)', () => {
     const follows = { pending: signal(2048), editor: { editing: signal<string | null>(null) } };
     const withFollows = { ...settings, follows } as unknown as Settings;
     expect((SettingsScreen({ settings: withFollows, i18n: t.i18n, binding: t.binding, focus: t.nav.snapshot() }).props as Props)['data-pending']).toBe(4095);
+    // And "Trusted phones"' reads and removals (step 79a2).
+    const withHelpers = { ...settings, helpers: { pending: signal(4096) } } as unknown as Settings;
+    expect((SettingsScreen({ settings: withHelpers, i18n: t.i18n, binding: t.binding, focus: t.nav.snapshot() }).props as Props)['data-pending']).toBe(6143);
     follows.editor.editing.value = 'follow-text-input';
     expect((SettingsScreen({ settings: withFollows, i18n: t.i18n, binding: t.binding, focus: t.nav.snapshot() }).props as Props)['data-editing']).toBe('follow-text-input');
     expect((root.props as Props)['data-screen']).toBe('unmatched');
