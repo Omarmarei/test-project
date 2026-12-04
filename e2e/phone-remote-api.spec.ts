@@ -10,7 +10,7 @@ import type { PhoneOutcome, PhoneRelayEvents, PhoneSocket } from '../apps/web/sr
 import { PhoneRelay, newPhoneSeatKey } from '../apps/web/src/remote/phone-relay';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { fromBase64Url, newBoxKeyPair, toBase64Url } from '@lablo/crypto';
-import { HelperPhone, until } from './helper-phone';
+import { HelperPhone, socketAt, until } from './helper-phone';
 import { expectAnswer, expectShown, notice, pushAlert, shownAlert } from './alerts';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
@@ -111,12 +111,20 @@ import { misfits } from './text-fit';
  * helper's question's from one of 2001:db8:79a2::/48, and the phone page's helper's from one of
  * 2001:db8:79a3::/48 (above e2e/remote-page-api.spec.ts's, at 0x100 · n + seed). Each test opens 1 to 4 rooms; every room on show registers a
  * typed code with the web server through the test front.
+ *
+ * The relay's 60 joins a minute for 127.0.0.1 are the browsers' (the TV's sockets and the phone
+ * pages'): the phones played in Node join from a /64 of their own (`NODE_PHONES`, 2001:db8:70e0::/48;
+ * the helper listener's phone from 79b3a's). Since step 79b3a a TV sits at its door after each
+ * "Allow", and the helper tests' Node phones from 127.0.0.1 took the run's busiest minute past 60
+ * (leg 301: 72 counted, e2e/remote-page-api.spec.ts's next rooms refused).
  */
 
 /** The relay's room opens, as the TV's companion worker asks them. */
 const ROOMS = `${REMOTE_RELAY_ORIGIN}/v1/rooms`;
 /** A run's own TEST-NET addresses for the relay's open limit, a pair a run. */
 const SEED = Math.floor(Date.now() / 1000) % 120;
+/** The Node phones' `cf-connecting-ip`: a run's own /64, off the browsers' joins (see above). */
+const NODE_PHONES = `2001:db8:70e0:${SEED.toString(16)}::2`;
 
 let app: MockServer;
 let host: string;
@@ -1235,7 +1243,7 @@ for (const { locale, tag, n } of [
 async function nodePhone(link: string, lang: string): Promise<{ relay: PhoneRelay; sas: string }> {
   const events: Array<{ name: keyof PhoneRelayEvents; value: unknown }> = [];
   const relay = new PhoneRelay({
-    socket: (url) => new WebSocket(url) as unknown as PhoneSocket,
+    socket: (url) => socketAt(url, NODE_PHONES) as unknown as PhoneSocket,
     emit: (name, value) => events.push({ name, value }),
   });
   const hash = new URLSearchParams(new URL(link).hash.slice(1));

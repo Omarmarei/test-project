@@ -10,6 +10,7 @@ import { relayCsp } from '../apps/web/next.config';
 import type { MessageKey } from '../apps/web/src/phone/catalog';
 import { AR, EN, t as translate } from '../apps/web/src/phone/catalog';
 import { SEATS_KEY } from '../apps/web/src/remote/seats';
+import { socketAt } from './helper-phone';
 import { keptTvs } from './phone-helpers';
 import { REMOTE_RELAY_ORIGIN, REMOTE_RELAY_TTL_MS } from './remote-relay';
 import { misfits } from './text-fit';
@@ -134,7 +135,11 @@ class Tv {
   private holding = false;
   private held: (() => void)[] = [];
 
-  /** `address`: the room opens' `cf-connecting-ip` (the relay keys its limits on it), else this machine's. */
+  /**
+   * `address`: the room opens' and the socket's `cf-connecting-ip` (the relay keys its limits on
+   * it), else this machine's. With one, the TV's joins stay off the 60 a minute that 127.0.0.1's
+   * browsers share (leg 301: e2e/phone-remote-api.spec.ts's header).
+   */
   constructor(address?: string) {
     const timers: RelayTimers = {
       now: () => Date.now(),
@@ -157,7 +162,7 @@ class Tv {
     this.service = new RelayService({
       transport,
       socket: (url) => {
-        const ws = new WebSocket(url);
+        const ws = address === undefined ? new WebSocket(url) : socketAt(url, address);
         this.sockets.push(ws);
         return ws as unknown as RelaySocket;
       },
