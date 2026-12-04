@@ -410,7 +410,12 @@ describe("a helper's edits read the TV as locked (step 79d1)", () => {
     expect(await t.run(channel({ op: 'show', key: SPORTS_1 }))).toBe('missing');
     expect([t.calls.edits, t.calls.changed]).toEqual([[], []]);
     expect(await t.run(channel({ op: 'rename', key: NEWS_1, name: 'Mine' }))).toBeNull();
-    expect(t.calls.edits).toEqual([{ kind: 'channel', change: { op: 'rename', item: fav(NEWS_1), name: 'Mine' } }]);
+    // A channel with an edit that is no lock (a name of its own) isn't a locked one.
+    expect(await t.run(channel({ op: 'rename', key: NEWS_2, name: 'Ours' }))).toBeNull();
+    expect(t.calls.edits).toEqual([
+      { kind: 'channel', change: { op: 'rename', item: fav(NEWS_1), name: 'Mine' } },
+      { kind: 'channel', change: { op: 'rename', item: fav(NEWS_2), name: 'Ours' } },
+    ]);
   });
 });
 
