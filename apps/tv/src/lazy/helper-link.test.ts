@@ -154,17 +154,57 @@ describe('the helper link (step 79b3a)', () => {
     t.made[0]!.changes[1]!.resolve(false);
     await flush();
     expect(t.made[0]!.closed).toBe(1);
-    // Nothing listens now: a change does nothing.
+    // Nothing listens now: a change does nothing, and the next listener doesn't hear it.
     t.link.changed();
     expect(t.made[0]!.calls.filter((call) => (call as string[])[0] === 'helpersChanged')).toHaveLength(2);
+    t.link.start();
+    t.made[1]!.listens[0]!.resolve('none');
+    await flush();
+    expect(t.made[1]!.calls).toEqual([['listen', RELAY, 'en']]);
+    expect(t.made[1]!.closed).toBe(1);
 
     t.link.start();
-    t.made[1]!.listens[0]!.resolve('listening');
+    t.made[2]!.listens[0]!.resolve('listening');
     await flush();
     t.link.changed();
-    t.made[1]!.changes[0]!.reject(new Error('Relay worker failed'));
+    t.made[2]!.changes[0]!.reject(new Error('Relay worker failed'));
     await flush();
+    expect(t.made[2]!.closed).toBe(1);
+  });
+
+  it("starts each listener afresh: nothing of an ended one's state (sitting, a held change, a late answer) reaches the next", async () => {
+    // One that sat at the door, then the door ended: the next one's removal waits for its listen.
+    const t = setup();
+    t.link.start();
+    t.made[0]!.listens[0]!.resolve('listening');
+    await flush();
+    t.made[0]!.emit('stopped', { why: 'taken' });
+    t.link.start();
+    t.link.changed();
+    expect(t.made[1]!.calls).toEqual([['listen', RELAY, 'en']]);
+    // That one's door ends while its listen answers: the late `listening` changes nothing.
+    t.made[1]!.emit('stopped', { why: 'failed' });
     expect(t.made[1]!.closed).toBe(1);
+    t.made[1]!.listens[0]!.resolve('listening');
+    await flush();
+    expect(t.made[1]!.calls).toEqual([['listen', RELAY, 'en']]);
+    expect(t.made[1]!.closed).toBe(1);
+    t.link.start();
+    t.link.changed();
+    expect(t.made[2]!.calls).toEqual([['listen', RELAY, 'en']]);
+
+    // A change held when the door ended isn't the next listener's: its `none` ends it.
+    const u = setup();
+    u.link.start();
+    u.link.changed();
+    u.made[0]!.emit('stopped', { why: 'failed' });
+    u.made[0]!.listens[0]!.resolve('none');
+    await flush();
+    u.link.start();
+    u.made[1]!.listens[0]!.resolve('none');
+    await flush();
+    expect(u.made[1]!.calls).toEqual([['listen', RELAY, 'en']]);
+    expect(u.made[1]!.closed).toBe(1);
   });
 
   it('holds a start or a removal that comes while `listen` answers: then reads again (sitting) or listens again (not)', async () => {

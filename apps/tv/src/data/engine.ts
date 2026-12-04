@@ -61,6 +61,12 @@
  *   requests and the room's end through `RelaySession.on`. Its `close` says bye to the phone and
  *   closes the socket; the worker ends `RELAY_CLOSE_GRACE_MS` later, once those have left. A
  *   worker that dies ends the session (`ended` with `failed`). It runs beside the refresh slot.
+ * - the **helper listener** (step 79b3a) is another instance of the same bundle, which main starts
+ *   after the start's first paint and after each "Allow" (`helperListener`, apps/tv/src/lazy/
+ *   helper-link.ts): it reads the helpers record itself and ends at once on a TV with none;
+ *   otherwise it sits at the TV's door on the relay and takes its helpers' sessions, until no phone
+ *   is left or the door ends. Its `close` (`stopListening`) says bye to every helper; the worker
+ *   ends `RELAY_CLOSE_GRACE_MS` later. It runs beside the refresh slot.
  * - the **extras worker** (step 62b) starts once and keeps running, like the query worker:
  *   `startExtras` (main.tsx calls it after the start's first paint) or the first `scanGuides`
  *   starts it. It reads the guide stores read-only (the guide scan; step 68c) beside the refresh
