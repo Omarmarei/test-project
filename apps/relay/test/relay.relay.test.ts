@@ -13,8 +13,9 @@
  * ping gets its close event at once (step 77e's test, which opens from an address of its own).
  */
 import { randomBytes } from 'node:crypto';
+import { relayDoorName, toBase64Url } from '@lablo/crypto';
 import type { RelaySeat } from '@lablo/protocol/relay';
-import { RELAY_CLOSE, RELAY_PING, RELAY_PONG, relayNoticeSchema, relayOpenResponseSchema } from '@lablo/protocol/relay';
+import { RELAY_CLOSE, RELAY_PING, RELAY_PONG, relayDoorNoticeSchema, relayNoticeSchema, relayOpenResponseSchema } from '@lablo/protocol/relay';
 import { describe, expect, inject, it } from 'vitest';
 import { TEST_IDLE_MS, TEST_ROOM_CAP, TEST_TTL_MS } from './global-setup.relay';
 
@@ -273,6 +274,84 @@ describe('the relay under wrangler dev', () => {
     expect(await join(rooms[0]!, 'tv', newId(), capped).closedWith()).toBe(RELAY_CLOSE.noRoom);
     await openRoom(capped);
     expect(Date.now() - firstClaim).toBeLessThan(TEST_TTL_MS);
+  });
+
+  describe("a TV's door (step 79b1)", () => {
+    // Addresses of their own: the TV's (its door and its join) and the helper phone's (its open, join and knocks).
+    const TV_AT = '192.0.2.97';
+    const PHONE_AT = '192.0.2.98';
+
+    function door(): { name: string; key: string } {
+      const key = bytes(16);
+      return { name: toBase64Url(relayDoorName(key)), key: toBase64Url(key) };
+    }
+
+    function sit(d: { name: string; key: string }, key = d.key): Client {
+      return new Client(`/v1/doors/${d.name}?key=${key}`, TV_AT);
+    }
+
+    function knock(name: string, body: string): Promise<Response> {
+      return fetch(`${base}/v1/doors/${name}/knock`, { method: 'POST', body, headers: { 'Content-Type': 'text/plain;charset=UTF-8', 'cf-connecting-ip': PHONE_AT } });
+    }
+
+    it("seats the door's owner, passes a helper's knock, and the TV joins the helper's room: a frame crosses both ways", async () => {
+      const d = door();
+      const tv = sit(d);
+      expect(await tv.notice(1)).toEqual({ t: 'door' });
+      // The helper's phone: its own room, its phone seat, then the knock.
+      const { room, exp } = await openRoom(PHONE_AT);
+      const phone = join(room, 'phone', newId(), PHONE_AT);
+      expect(await phone.notice(1)).toEqual({ t: 'state', peer: false, exp });
+      const knocked = await knock(d.name, JSON.stringify({ room }));
+      expect([knocked.status, knocked.headers.get('access-control-allow-origin')]).toEqual([202, '*']);
+      const notice = await tv.notice(2);
+      expect(notice).toEqual({ t: 'knock', room });
+      expect(relayDoorNoticeSchema.safeParse(notice).success).toBe(true);
+      const tvSeat = join(room, 'tv', newId(), TV_AT);
+      expect(await tvSeat.notice(1)).toEqual({ t: 'state', peer: true, exp });
+      const there = bytes(48);
+      phone.ws.send(there);
+      await until('the frame at the TV', () => tvSeat.frames.length === 1);
+      expect(tvSeat.frames[0]).toEqual(there);
+      const back = bytes(40);
+      tvSeat.ws.send(back);
+      await until('the frame at the phone', () => phone.frames.length === 1);
+      expect(phone.frames[0]).toEqual(back);
+      // The door answers the heartbeat as a room does, and stays.
+      tv.ws.send(RELAY_PING);
+      await until('the pong', () => tv.pongs === 1);
+      expect(tv.closed).toBeNull();
+      for (const client of [tvSeat, phone, tv]) await client.leave();
+    });
+
+    it('answers 404 with no TV at the door, closes a sit with a key not its own with 4400, and answers 400 to a knock that does not read', async () => {
+      const d = door();
+      const room = newId();
+      expect((await knock(d.name, JSON.stringify({ room }))).status).toBe(404);
+      expect(await sit(d, newId()).closedWith()).toBe(RELAY_CLOSE.badRequest);
+      expect((await knock(d.name, JSON.stringify({ room }))).status).toBe(404);
+      expect((await knock(d.name, 'room')).status).toBe(400);
+      expect((await knock(`${d.name}x`, JSON.stringify({ room }))).status).toBe(400);
+      expect((await fetch(`${base}/v1/doors/${d.name}?key=${d.key}`)).status).toBe(426);
+    });
+
+    it("replaces the TV's socket when it sits again, passes knocks to the new one, answers 429 past the door's bucket, and closes a socket that sends text with 1003", async () => {
+      const d = door();
+      const first = sit(d);
+      await first.notice(1);
+      const second = sit(d);
+      expect(await second.notice(1)).toEqual({ t: 'door' });
+      await first.closing();
+      const statuses: number[] = [];
+      for (let i = 0; i < 11; i++) statuses.push((await knock(d.name, JSON.stringify({ room: newId() }))).status);
+      expect(statuses).toEqual([...Array<number>(10).fill(202), 429]);
+      await until('ten knocks', () => second.notices.length === 11);
+      expect(first.notices).toEqual([{ t: 'door' }]);
+      expect(first.closed?.code ?? RELAY_CLOSE.replaced).toBe(RELAY_CLOSE.replaced);
+      second.ws.send('hello');
+      expect(await second.closedWith()).toBe(RELAY_CLOSE.unsupported);
+      expect((await knock(d.name, JSON.stringify({ room: newId() }))).status).toBe(404);
+    });
   });
 
   // Last: it uses up this address's opens for the minute.

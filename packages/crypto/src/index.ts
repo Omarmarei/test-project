@@ -50,6 +50,7 @@ export {
 export type { LicenceKeys, SignedToken } from './licence';
 export { licenceKeys, signLicenceToken, verifyLicenceToken } from './licence';
 export { pinHash } from './pin';
+export { RELAY_DOOR_KEY_BYTES, RELAY_DOOR_LABEL, RELAY_DOOR_NAME_BYTES, relayDoorName } from './relay-door';
 export type { RelayFrameType, RelayPhoneSession, RelayPhoneStart, RelaySession, RelayTvSession } from './relay-session';
 export {
   RELAY_ACCEPT_BODY_MAX_BYTES,

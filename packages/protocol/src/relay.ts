@@ -107,6 +107,29 @@ export type RelayNotice = z.infer<typeof relayNoticeSchema>;
 export const relayId = bytes16;
 
 /**
+ * A door (ADR-017 "The family helper", step 79b1): the socket a TV with helpers holds while Lablo
+ * is open, at `GET /v1/doors/<door>?key=<door key>` (crypto's `relayDoorName` makes the name from
+ * the key, and the relay checks it). A helper's phone opens a room, takes its phone seat, and
+ * knocks: `POST /v1/doors/<door>/knock` with `relayKnockSchema`'s body as text (a simple request:
+ * no preflight). The relay passes the room to the TV's socket, which joins its `tv` seat.
+ *
+ * Answers: 202 the TV's socket got it, 404 no TV at the door, 429 too many knocks (the knocker's
+ * address, or the door's own), 400 malformed.
+ */
+export const relayKnockSchema = z.object({ room: relayId });
+export type RelayKnock = z.infer<typeof relayKnockSchema>;
+
+/** The longest knock body the relay reads, in bytes; `{"room":"<22 characters>"}` is 33. */
+export const RELAY_KNOCK_MAX_BYTES = 256;
+
+/**
+ * The door's notices to the TV (text frames): `door` once it sits down (the socket is the
+ * door's now), then `knock` with each helper's room.
+ */
+export const relayDoorNoticeSchema = z.union([z.object({ t: z.literal('door') }), z.object({ t: z.literal('knock'), room: relayId })]);
+export type RelayDoorNotice = z.infer<typeof relayDoorNoticeSchema>;
+
+/**
  * The phone remote's typed code (ADR-017 "The typed code", RELAY step 78a2a): the TV gives our
  * server (`apps/web`, not the relay) a room and a public key of that room's, and shows the short
  * code it gets back; a phone that types the code on `/r` reads the room and the key and joins as

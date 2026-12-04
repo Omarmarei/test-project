@@ -43,6 +43,8 @@ A text frame closes the socket with 1003. A binary frame of 40 bytes to 64 KiB r
 | `GET /v1/health` | 200 `{ok: true}` |
 | `POST /v1/rooms` | 201 `{room, exp}`; 429 (`Retry-After: 60`) over 10 a minute from an address, or at its 50 live rooms (step 78y3); 500 without the address key |
 | `GET /v1/rooms/<room>/<tv\|phone>?key=<seat key>` with `Upgrade: websocket` | 101. A refusal is a close code (ADR-017's table). Without the upgrade the answer is 426. |
+| `GET /v1/doors/<door>?key=<door key>` with `Upgrade: websocket` (step 79b1) | 101: a TV with family helpers sits at its door. 4400 when the name isn't the key's (crypto's `relayDoorName`), 4429 over the join limit, 4001 to the socket a new one replaces, 1003 to a socket that sends anything but the ping. Without the upgrade 426. |
+| `POST /v1/doors/<door>/knock` with the text body `{"room": <id>}` (step 79b1) | 202 when the TV's socket got the room; 404 with no TV at the door; 429 (`Retry-After: 60`) over the knocker's join limit or the door's own bucket; 400 for a body over 256 bytes, not UTF-8 or not a room. |
 | anything else | 404 |
 
 Every HTTP answer has `Cache-Control: no-store` and `Access-Control-Allow-Origin: *` (no cookies, no credentials).
@@ -54,6 +56,7 @@ Every HTTP answer has `Cache-Control: no-store` and `Access-Control-Allow-Origin
 - **Per socket:** 100 frames, then 20 a second; 1 MiB, then 256 KiB a second (`apps/relay/src/limits.ts`).
 - **Per address:** 10 opens and 60 connections a minute. They are in `apps/relay/wrangler.json`'s `ratelimits`, with namespace ids `7701` and `7702`. Those ids must be unique in the Cloudflare account; step 34 checks them. An IPv6 address counts by its /64, and an IPv4-mapped one as its IPv4 address (`apps/relay/src/address.ts`, step 77e).
 - **Live rooms per address:** 50 at once (`ROOMS_PER_ADDRESS` in `apps/relay/src/limits.ts`, step 78y3), counted by the address's own Durable Object (`Address`, `src/cap.ts`). An open at the cap gets the open limit's answer: 429, `Retry-After: 60`. A room counts until it ends (its 12 h, or 10 min after its last socket left), then gives its place back.
+- **Doors (step 79b1):** one TV socket per door; a knock counts against the knocker's 60 connections a minute, and each door passes at most 10 knocks at once, then one every 5 s (`DOOR_KNOCKS` in `apps/relay/src/limits.ts`, in the door's memory). A door stores nothing and sets no alarm, so it isn't in the cap of live rooms: the helper's own room counts at the helper's address.
 - **The heartbeat:** the text frame `ping`, answered `pong` by the runtime (`RELAY_PING`, `RELAY_PONG`; step 77e). Each client pings as a socket opens, then 30 s after each pong (`RELAY_PING_MS`); a pong missing 10 s after its ping (`RELAY_PONG_TIMEOUT_MS`) drops the socket, and the client reconnects as for a drop (step 78b2).
 
 ## What it never does
@@ -61,7 +64,7 @@ Every HTTP answer has `Cache-Control: no-store` and `Access-Control-Allow-Origin
 - **It never reads, stores or logs a frame.** It doesn't log at all: `no-console`, and `observability.enabled: false`. A room's whole life writes nothing to the console (`src/room.test.ts`, step 78i).
 - **It never sees a session in the clear** (step 78i): `e2e/relay-no-plaintext.spec.ts` (runbook web.md, "The phone remote's 'no plaintext' run") searches every frame of a whole phone session, the relay's record in `wrangler dev`'s local observability (its `logs` and `spans`) and wrangler's log file for the session's secrets.
 - **It never makes an outbound request.** The no-outbound lint applies to `apps/relay/src`, proven by `test/lint-relay.test.ts`.
-- **It never keeps a seat key.** It keeps the key's sha256, and only while the room lives.
+- **It never keeps a seat key.** It keeps the key's sha256, and only while the room lives. A door's key it checks against the door's name at each connection and keeps nowhere.
 - **The test-only times and cap can only be lowered.** `LABLO_RELAY_TTL_MS`, `LABLO_RELAY_IDLE_MS` and `LABLO_RELAY_ROOM_CAP` are read only when they are below the defaults (test:relay's cap is 6, load:relay's 8). `wrangler.json` has no `vars`, which `src/config.test.ts` pins.
 - **It never names anything by an address.** Each address's object is named by the HMAC-SHA256 of the limits' key under the Worker secret `LABLO_RELAY_ADDRESS_KEY` (step 78y3). Without a key of 32 characters or more the relay opens no room (500), so a missing secret can't fall back to a hash an IPv4 address could be guessed back from. Every local `wrangler dev` passes the non-secret `lablo-local-relay-address-key-not-secret` by `--var` (`pnpm relay:dev`, test:relay, load:relay, e2e:web's relay, verify:engines' relay). The object keeps a random ticket per live room (not the room's id) and when its place runs out; the room keeps the object's name and its ticket until it ends.
 

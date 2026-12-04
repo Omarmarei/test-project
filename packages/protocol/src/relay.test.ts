@@ -4,6 +4,7 @@ import {
   RELAY_CLOSE,
   RELAY_FRAME_MAX_BYTES,
   RELAY_FRAME_MIN_BYTES,
+  RELAY_KNOCK_MAX_BYTES,
   RELAY_PING,
   RELAY_PING_MS,
   RELAY_PONG,
@@ -11,7 +12,9 @@ import {
   RELAY_ROOM_IDLE_MS,
   RELAY_ROOM_TTL_MS,
   RELAY_SEATS,
+  relayDoorNoticeSchema,
   relayId,
+  relayKnockSchema,
   relayNoticeSchema,
   relayOpenResponseSchema,
 } from './relay';
@@ -50,6 +53,21 @@ describe('the relay (step 77a)', () => {
     expect(relayNoticeSchema.safeParse({ t: 'state', peer: true }).success).toBe(false);
     expect(relayNoticeSchema.safeParse({ t: 'state', exp: 5 }).success).toBe(false);
     expect(relayNoticeSchema.safeParse('state').success).toBe(false);
+  });
+
+  it("reads a knock's body and a door's two notices (step 79b1), and nothing else", () => {
+    const room = 'kkkkkkkkkkkkkkkkkkkkkg';
+    expect(relayKnockSchema.parse({ room, extra: 1 })).toEqual({ room });
+    expect(relayKnockSchema.safeParse({ room: 'kkkkkkkkkkkkkkkkkkkkkk' }).success).toBe(false);
+    expect(relayKnockSchema.safeParse({}).success).toBe(false);
+    expect(RELAY_KNOCK_MAX_BYTES).toBe(256);
+    expect(JSON.stringify({ room }).length).toBeLessThan(RELAY_KNOCK_MAX_BYTES);
+    expect(relayDoorNoticeSchema.parse({ t: 'door' })).toEqual({ t: 'door' });
+    expect(relayDoorNoticeSchema.parse({ t: 'knock', room })).toEqual({ t: 'knock', room });
+    expect(relayDoorNoticeSchema.safeParse({ t: 'knock' }).success).toBe(false);
+    expect(relayDoorNoticeSchema.safeParse({ t: 'knock', room: 'x' }).success).toBe(false);
+    expect(relayDoorNoticeSchema.safeParse({ t: 'state', peer: true, exp: 5 }).success).toBe(false);
+    expect(relayDoorNoticeSchema.safeParse('door').success).toBe(false);
   });
 
   it("is in protocol's index too", () => {

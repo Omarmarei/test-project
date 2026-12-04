@@ -1,4 +1,4 @@
-import { toBase64Url } from '@lablo/crypto';
+import { relayDoorName, toBase64Url } from '@lablo/crypto';
 import { RELAY_CLOSE, relayOpenResponseSchema } from '@lablo/protocol/relay';
 import { describe, expect, it } from 'vitest';
 import type { FakeSocket } from './fakes';
@@ -14,6 +14,9 @@ const ROOM = 'rrrrrrrrrrrrrrrrrrrrrQ';
 const KEY = 'tttttttttttttttttttttg';
 const BASE = 'https://relay.example';
 const ADDRESS_KEY = 'a'.repeat(32);
+/** A door key (step 79b1) and the door's name made from it. */
+const DOOR_KEY = toBase64Url(Uint8Array.from({ length: 16 }, (_, i) => 200 - i));
+const DOOR = toBase64Url(relayDoorName(Uint8Array.from({ length: 16 }, (_, i) => 200 - i)));
 
 /** A limiter that says yes `allow` times, and records each key it was asked about. */
 function limiter(allow = Infinity): Limiter & { keys: string[] } {
@@ -40,6 +43,8 @@ interface Harness {
   refused: Array<{ code: number; reason: string }>;
   openLimit: ReturnType<typeof limiter>;
   joinLimit: ReturnType<typeof limiter>;
+  /** Every request a door was sent (step 79b1), with the door's name and the body of a POST. */
+  knocked: Array<{ door: string; method: string; url: string; body: string | null }>;
 }
 
 interface HarnessOptions {
@@ -51,6 +56,8 @@ interface HarnessOptions {
   claimStatus?: number;
   /** The address key; null for none. */
   key?: string | null;
+  /** How a door answers (step 79b1); 202 by default. */
+  door?: (request: Request) => Response;
 }
 
 /** The nth random draw: n counting from 1, so the room's id is the first draw and the ticket the second. */
@@ -95,10 +102,19 @@ function harness(answer: (request: Request) => Response | Promise<Response> = ()
     },
   });
   const key = options.key === undefined ? ADDRESS_KEY : options.key;
+  const knocked: Harness['knocked'] = [];
+  const doors = (door: string): RoomStub => ({
+    fetch: async (request: Request) => {
+      knocked.push({ door, method: request.method, url: request.url, body: request.method === 'POST' ? await request.clone().text() : null });
+      log.push('door');
+      return (options.door ?? (() => new Response(null, { status: 202 })))(request);
+    },
+  });
   let draws = 0;
   const deps: RelayDeps = {
     rooms,
     addresses,
+    doors,
     addressName: (limitKey) => (key === null ? null : addressName(key, limitKey)),
     openLimit,
     joinLimit,
@@ -111,7 +127,7 @@ function harness(answer: (request: Request) => Response | Promise<Response> = ()
       return new Response(null, { status: 200, headers: { 'x-refused': String(code) } });
     },
   };
-  return { deps, sent, opens, claims, log, refused, openLimit, joinLimit };
+  return { deps, sent, opens, claims, log, refused, openLimit, joinLimit, knocked };
 }
 
 function upgrade(path: string, headers: Record<string, string> = {}): Request {
@@ -290,8 +306,119 @@ describe('joining a room', () => {
   });
 });
 
+describe("sitting at a door (step 79b1)", () => {
+  const sitPath = `/v1/doors/${DOOR}?key=${DOOR_KEY}`;
+
+  it("hands an owner's upgrade to the door's object as it came, under the address's join limit", async () => {
+    const h = harness(undefined, { door: () => new Response(null, { status: 200, headers: { 'x-door': 'answered' } }) });
+    const response = await handle(upgrade(sitPath), h.deps);
+    expect(response.headers.get('x-door')).toBe('answered');
+    expect(h.knocked).toEqual([{ door: DOOR, method: 'GET', url: `${BASE}${sitPath}`, body: null }]);
+    expect(h.joinLimit.keys).toEqual(['203.0.113.9']);
+    expect([h.sent, h.refused]).toEqual([[], []]);
+  });
+
+  it.each([
+    ['a key that is not the name\'s', `/v1/doors/${DOOR}?key=${KEY}`],
+    ['no key', `/v1/doors/${DOOR}`],
+    ['a malformed name', `/v1/doors/${DOOR}x?key=${DOOR_KEY}`],
+  ])('closes with 4400 for %s, and never reaches a door', async (_, path) => {
+    const h = harness();
+    await handle(upgrade(path), h.deps);
+    expect(h.refused.map((r) => r.code)).toEqual([RELAY_CLOSE.badRequest]);
+    expect(h.knocked).toEqual([]);
+  });
+
+  it("closes with 4429 over the address's limit, before reading the sit", async () => {
+    const h = harness(undefined, { join: 0 });
+    await handle(upgrade(sitPath), h.deps);
+    expect(h.refused.map((r) => r.code)).toEqual([RELAY_CLOSE.tooMany]);
+    expect(h.knocked).toEqual([]);
+  });
+
+  it('answers 426 without the upgrade and 405 to another method', async () => {
+    const h = harness();
+    const plain = await handle(new Request(`${BASE}${sitPath}`), h.deps);
+    const posted = await handle(new Request(`${BASE}${sitPath}`, { method: 'POST', headers: { Upgrade: 'websocket' } }), h.deps);
+    expect([plain.status, posted.status]).toEqual([426, 405]);
+    expect(h.knocked).toEqual([]);
+  });
+});
+
+describe('knocking on a door (step 79b1)', () => {
+  const knockPath = `/v1/doors/${DOOR}/knock`;
+  /** Stands for a knock's JSON with a byte that isn't UTF-8 in it. */
+  const NOT_UTF8 = 'not utf-8';
+
+  function knock(body: string, headers: Record<string, string> = {}, path = knockPath): Request {
+    return new Request(`${BASE}${path}`, { method: 'POST', body, headers: { 'Content-Type': 'text/plain;charset=UTF-8', 'cf-connecting-ip': '198.51.100.4', ...headers } });
+  }
+
+  it("passes the room to the door's object and answers its 202, under the knocker's join limit", async () => {
+    const h = harness();
+    const response = await handle(knock(JSON.stringify({ room: ROOM })), h.deps);
+    expect(response.status).toBe(202);
+    expectOpenHeaders(response);
+    expect(h.knocked).toEqual([{ door: DOOR, method: 'POST', url: 'https://door/knock', body: JSON.stringify({ room: ROOM }) }]);
+    expect(h.joinLimit.keys).toEqual(['198.51.100.4']);
+    expect(h.sent).toEqual([]);
+  });
+
+  it("answers the door's 404 (no TV there) and 429 (its bucket), the 429 with the open limit's Retry-After", async () => {
+    const missing = await handle(knock(JSON.stringify({ room: ROOM })), harness(undefined, { door: () => new Response(null, { status: 404 }) }).deps);
+    const busy = await handle(knock(JSON.stringify({ room: ROOM })), harness(undefined, { door: () => new Response(null, { status: 429 }) }).deps);
+    expect([missing.status, busy.status, busy.headers.get('retry-after')]).toEqual([404, 429, '60']);
+    expectOpenHeaders(missing);
+  });
+
+  it('answers 500 for any other answer of the door', async () => {
+    const response = await handle(knock(JSON.stringify({ room: ROOM })), harness(undefined, { door: () => new Response(null, { status: 503 }) }).deps);
+    expect(response.status).toBe(500);
+  });
+
+  it("answers 429 over the knocker's limit, before reading the knock", async () => {
+    const h = harness(undefined, { join: 0 });
+    const response = await handle(knock('nonsense'), h.deps);
+    expect([response.status, response.headers.get('retry-after')]).toEqual([429, '60']);
+    expect(h.knocked).toEqual([]);
+  });
+
+  it.each([
+    ['an empty body', ''],
+    ['a body that is not JSON', 'room'],
+    ['a malformed room', JSON.stringify({ room: `${ROOM}A` })],
+    ['no room', JSON.stringify({ door: DOOR })],
+    ['a body past 256 bytes', JSON.stringify({ room: ROOM, pad: 'x'.repeat(230) })],
+    ['a body that is not UTF-8', NOT_UTF8],
+  ])('answers 400 to %s, and never reaches a door', async (_, body) => {
+    const h = harness();
+    // Valid JSON once a stray byte is read as U+FFFD: only a strict decoder refuses it.
+    const stray = new Uint8Array([...new TextEncoder().encode(`{"room":"${ROOM}","x":"`), 0xff, ...new TextEncoder().encode('"}')]);
+    const request = body === NOT_UTF8 ? new Request(`${BASE}${knockPath}`, { method: 'POST', body: stray }) : knock(body);
+    const response = await handle(request, h.deps);
+    expect(response.status).toBe(400);
+    expect(h.knocked).toEqual([]);
+  });
+
+  it('answers 400 to a malformed door name, and 405 to another method', async () => {
+    const h = harness();
+    const badName = await handle(knock(JSON.stringify({ room: ROOM }), {}, `/v1/doors/${DOOR}x/knock`), h.deps);
+    const got = await handle(new Request(`${BASE}${knockPath}`), h.deps);
+    expect([badName.status, got.status, got.headers.get('allow')]).toEqual([400, 405, 'POST']);
+    expect(h.knocked).toEqual([]);
+  });
+
+  it('reads a body of exactly 256 bytes', async () => {
+    const body = JSON.stringify({ room: ROOM, pad: 'x'.repeat(256 - JSON.stringify({ room: ROOM, pad: '' }).length) });
+    expect(body.length).toBe(256);
+    const h = harness();
+    expect((await handle(knock(body), h.deps)).status).toBe(202);
+    expect(h.knocked[0]!.body).toBe(JSON.stringify({ room: ROOM }));
+  });
+});
+
 describe('anything else', () => {
-  it.each(['/', '/v1', '/v1/rooms/', `/v1/rooms/${ROOM}`, `/v1/rooms/${ROOM}/tv/more`, '/open', '/v1/pair'])('answers 404 for %s', async (path) => {
+  it.each(['/', '/v1', '/v1/rooms/', `/v1/rooms/${ROOM}`, `/v1/rooms/${ROOM}/tv/more`, '/open', '/v1/pair', '/v1/doors', '/v1/doors/', `/v1/doors/${ROOM}/knock/more`, '/knock'])('answers 404 for %s', async (path) => {
     const h = harness();
     const response = await handle(upgrade(path), h.deps);
     expect(response.status).toBe(404);
