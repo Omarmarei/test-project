@@ -54,7 +54,7 @@
  */
 import type { BoxKeyPair } from '@lablo/crypto';
 import { newBoxKeyPair, randomBytes, toBase64Url } from '@lablo/crypto';
-import type { RelayEdit, RelayKey } from '@lablo/protocol/relay-frames';
+import type { RelayEdit, RelayKey, RelayPrefsSet } from '@lablo/protocol/relay-frames';
 import type { HelperStore, HelperTv } from './helper-store';
 import type { PhoneAnswer, PhoneEndReason, PhoneField, PhoneOutcome, PhoneRelayEmit, PhoneSocket, PhoneTimers } from './phone-relay';
 import { PhoneRelay, REAL_PHONE_TIMERS, newPhoneSeatKey } from './phone-relay';
@@ -122,6 +122,11 @@ export interface Remote {
   lists(): void;
   /** "Keep this phone as a helper" with `name` (step 79a3): the TV's answer comes as `helperAnswer`. */
   trust(name: string): void;
+  /**
+   * A helper's settings (step 79d2): reads them, changing `set`'s first. It says `prefsAsked` as each
+   * goes, and the TV's six (`prefsAnswer`) or why not (`prefsNote`) as each answer comes.
+   */
+  prefs(set?: RelayPrefsSet): void;
 }
 
 const NOTHING: Remote = {
@@ -138,6 +143,7 @@ const NOTHING: Remote = {
   edit: () => undefined,
   lists: () => undefined,
   trust: () => undefined,
+  prefs: () => undefined,
 };
 
 /** The TV's answers to a `trust` that pass to the page as they are; any other is `refused` (step 79a3). */
@@ -368,7 +374,27 @@ function startSession(deps: SessionDeps, hooks: SessionHooks): { readonly relay:
       deps.dispatch({ type: 'helperAnswer', note });
     });
   };
-  return { relay, requests: { key, type, submit, search, more, play, lineup, lineupMore, edit, lists, trust } };
+  /** A helper's settings (step 79d2): whether a `prefs` is on its way, and the changes made meanwhile (null: none). */
+  const prefsing: { waiting: RelayPrefsSet | null; flying: boolean } = { waiting: null, flying: false };
+  const sendPrefs = (set: RelayPrefsSet | null): void => {
+    prefsing.flying = true;
+    deps.dispatch({ type: 'prefsAsked' });
+    void relay.request(set === null ? { k: 'prefs' } : { k: 'prefs', set }).then((outcome) => {
+      prefsing.flying = false;
+      const answer = outcome.ok ? outcome.answer : null;
+      if (answer?.k === 'prefs') deps.dispatch({ type: 'prefsAnswer', values: { lang: answer.lang, large: answer.large, subs: answer.subs, size: answer.size, bg: answer.bg, color: answer.color } });
+      else deps.dispatch({ type: 'prefsNote', note: answer === null ? 'failed' : 'refused' });
+      const next = prefsing.waiting;
+      prefsing.waiting = null;
+      if (next !== null) sendPrefs(next);
+    });
+  };
+  const prefs = (set?: RelayPrefsSet): void => {
+    if (!prefsing.flying) sendPrefs(set ?? null);
+    // One on its way: its answer carries the six, so only a change waits, merged with the others.
+    else if (set !== undefined) prefsing.waiting = { ...prefsing.waiting, ...set };
+  };
+  return { relay, requests: { key, type, submit, search, more, play, lineup, lineupMore, edit, lists, trust, prefs } };
 }
 
 /**

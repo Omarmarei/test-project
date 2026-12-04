@@ -466,7 +466,8 @@ export class RelayService {
     if (session === null || session.phase !== 'taken' || (body as { k: string }).k === 'trusted') return false;
     if (session.pending.indexOf(body.re) < 0) return false;
     this.unpend(session, body.re);
-    this.seal(session, body.k === 'ack' ? body : fitPage(body));
+    // A page is cut to fit one body; an ack and a helper's settings (step 79d2) always fit.
+    this.seal(session, body.k === 'ack' || body.k === 'prefs' ? body : fitPage(body));
     return true;
   }
 

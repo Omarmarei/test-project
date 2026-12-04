@@ -412,8 +412,9 @@ interface Searching {
 
 const REFUSED_TEXT: Readonly<Record<RemoteRefusal, MessageKey>> = { key: 'remote.keyRefused', text: 'remote.typeRefused' };
 
-const TABS: readonly RemoteTab[] = ['pad', 'search', 'lineup'];
-const TAB_TEXT: Readonly<Record<RemoteTab, MessageKey>> = { pad: 'remote.tabPad', search: 'remote.tabSearch', lineup: 'remote.tabLineup' };
+/** `/r`'s tabs (a helper's settings tab is the helper's page's, step 79d2). */
+const TABS = ['pad', 'search', 'lineup'] as const;
+const TAB_TEXT: Readonly<Record<(typeof TABS)[number], MessageKey>> = { pad: 'remote.tabPad', search: 'remote.tabSearch', lineup: 'remote.tabLineup' };
 const KIND_TEXT: Readonly<Record<RemoteHit['kind'], MessageKey>> = { live: 'remote.kind.live', movie: 'remote.kind.movie', series: 'remote.kind.series' };
 const NOTE_TEXT: Readonly<Record<RemoteSearchNote, MessageKey>> = {
   locked: 'remote.searchLocked',

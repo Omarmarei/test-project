@@ -241,11 +241,11 @@ function isPage(k: PhoneRequest['k']): boolean {
   return k === 'search' || k === 'lineup';
 }
 
-/** Whether `answer` is the kind of answer request `k` gets: `results` for a search, `lineup` for a lineup, `trusted` for a trust (step 79a1), `ack` for any. */
+/** Whether `answer` is the kind of answer request `k` gets: `results` for a search, `trusted` for a trust (step 79a1), `lineup` and `prefs` (step 79d2) for their own, `ack` for any. */
 function answers(answer: PhoneAnswer, k: PhoneRequest['k']): boolean {
   if (answer.k === 'ack') return true;
   if (answer.k === 'trusted') return k === 'trust';
-  return answer.k === 'results' ? k === 'search' : k === 'lineup';
+  return answer.k === 'results' ? k === 'search' : answer.k === k;
 }
 
 function refill(bucket: Bucket, rate: RelayRate, now: number): void {

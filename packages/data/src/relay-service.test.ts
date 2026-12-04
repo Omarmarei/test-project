@@ -647,6 +647,23 @@ describe('requests', () => {
     ]);
   });
 
+  it("hands a `prefs` to main and sends its `prefs` answer as it is (step 79d2): no page slot, no rows to cut", async () => {
+    const s = await taken();
+    const prefs = s.phone.request(s.socket(), { k: 'prefs', set: { large: true } });
+    // A page in flight doesn't hold it up.
+    const search = s.phone.request(s.socket(), { k: 'search', query: 'news', from: 0 });
+    const read = s.phone.request(s.socket(), { k: 'prefs' });
+    expect(s.named('request')).toEqual([
+      { session: 1, body: { k: 'prefs', n: prefs, set: { large: true } } },
+      { session: 1, body: { k: 'search', n: search, query: 'news', from: 0 } },
+      { session: 1, body: { k: 'prefs', n: read } },
+    ]);
+    const after = { lang: 'ar', large: true, subs: null, size: 'm', bg: 'dark', color: 'white' } as const;
+    expect(s.service.answer({ k: 'prefs', re: prefs, ...after })).toBe(true);
+    expect(s.service.answer({ k: 'prefs', re: prefs, ...after })).toBe(false);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'prefs', re: prefs, ...after }]);
+  });
+
   it('acks `bad` itself for an unreadable request with a number, and ignores one without', async () => {
     const s = await taken();
     s.phone.sendText(s.socket(), '{"k":"key","n":41,"key":"NOPE"}');
