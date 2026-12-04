@@ -1,7 +1,7 @@
 import { createHash, hkdfSync } from 'node:crypto';
 import type { BoxKeyPair, RelayPhoneSession } from '@lablo/crypto';
 import { fromBase64Url, newBoxKeyPair, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
-import { RELAY_CLOSE, RELAY_FRAME_MAX_BYTES, RELAY_PING, RELAY_PING_MS, RELAY_PONG, RELAY_PONG_TIMEOUT_MS, RELAY_ROOM_IDLE_MS, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
+import { RELAY_CLOSE, RELAY_FRAME_MAX_BYTES, RELAY_PING, RELAY_PING_MS, RELAY_PONG_TIMEOUT_MS, RELAY_ROOM_IDLE_MS, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
 import type { RelayRow, RelayTvBody } from '@lablo/protocol/relay-frames';
 import { RELAY_BODY_MAX_BYTES, RELAY_PAGE_ROWS_MAX, readTvBody } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
@@ -11,7 +11,7 @@ import { PAIR_RETRY_MS, PAIR_TIMEOUT_MS } from './pair-constants';
 import type { HelperRecord } from './helper-record';
 import { HELPERS_KEY, HELPERS_MAX } from './helper-record';
 import { getValue, openDatabase, transact } from './idb';
-import type { RelayEvents, RelayFailure, RelayServiceOptions, RelaySocket, RelayTimers } from './relay-service';
+import type { RelayEvents, RelayFailure, RelayHelperCheck, RelayHelperPhone, RelayServiceOptions } from './relay-service';
 import {
   RELAY_ANSWER_MAX_BYTES,
   RELAY_CONNECT_TIMEOUT_MS,
@@ -23,6 +23,7 @@ import {
   RelayService,
   relayHandlers,
 } from './relay-service';
+import { FAKE_ROOM_EXP, FakeSocket, FakeTimers } from './relay-test-support';
 import { RpcClient, serveRpc } from './rpc';
 import { STORE } from './schema';
 import type { FakeResponse } from './test-support';
@@ -37,93 +38,11 @@ import { fakeTransport, freshFactory } from './test-support';
 
 const BASE = 'http://127.0.0.1:8790';
 const ROOM = 'R'.repeat(21) + 'A';
-const EXP = 1_800_000_000_000;
+const EXP = FAKE_ROOM_EXP;
 /** Our API's origin (step 78a2b's typed code). */
 const API = 'http://127.0.0.1:3100';
 const CODE = 'ABCD2345';
 const CODE_EXP = 1_800_000_600_000;
-
-class FakeTimers implements RelayTimers {
-  private time = 1_000_000;
-  private seq = 0;
-  private due: { id: number; at: number; run: () => void }[] = [];
-  now = (): number => this.time;
-  set = (run: () => void, ms: number): number => {
-    const id = ++this.seq;
-    this.due.push({ id, at: this.time + ms, run });
-    return id;
-  };
-  clear = (handle: unknown): void => {
-    this.due = this.due.filter((d) => d.id !== handle);
-  };
-  /** How long until each timer set now runs. */
-  waits(): number[] {
-    return this.due.map((d) => d.at - this.time).sort((a, b) => a - b);
-  }
-  /** Moves the clock without running any timer (a worker that slept); the next `advance` runs the overdue ones then. */
-  jump(ms: number): void {
-    this.time += ms;
-  }
-  advance(ms: number): void {
-    const end = this.time + ms;
-    for (;;) {
-      this.due.sort((a, b) => a.at - b.at || a.id - b.id);
-      const next = this.due[0];
-      if (next === undefined || next.at > end) break;
-      this.due.shift();
-      this.time = Math.max(this.time, next.at);
-      next.run();
-    }
-    this.time = end;
-  }
-}
-
-class FakeSocket implements RelaySocket {
-  binaryType: BinaryType = 'blob';
-  onopen: ((event: unknown) => void) | null = null;
-  onmessage: ((event: { data: unknown }) => void) | null = null;
-  onclose: ((event: { code: number }) => void) | null = null;
-  onerror: ((event: unknown) => void) | null = null;
-  readonly sent: Uint8Array[] = [];
-  /** The text frames sent (the heartbeat's pings), apart from `sent`. */
-  readonly texts: string[] = [];
-  readonly closes: (number | undefined)[] = [];
-  /** `autoPong`: the relay's runtime answers each ping at once (step 78b2); without it the test answers with `pong()`. */
-  constructor(
-    readonly url: string,
-    public autoPong = true,
-  ) {}
-  send(data: Uint8Array | string): void {
-    if (typeof data === 'string') {
-      this.texts.push(data);
-      if (this.autoPong && data === RELAY_PING) this.pong();
-      return;
-    }
-    this.sent.push(new Uint8Array(data));
-  }
-  close(code?: number): void {
-    this.closes.push(code);
-  }
-  /** The relay's side. */
-  open(): void {
-    this.onopen?.({});
-  }
-  notice(peer: boolean, exp = EXP): void {
-    this.onmessage?.({ data: JSON.stringify({ t: 'state', peer, exp }) });
-  }
-  frame(bytes: Uint8Array): void {
-    this.onmessage?.({ data: bytes.slice().buffer });
-  }
-  pong(): void {
-    this.onmessage?.({ data: RELAY_PONG });
-  }
-  drop(code: number): void {
-    this.onclose?.({ code });
-  }
-  get detached(): boolean {
-    return this.onopen === null && this.onmessage === null && this.onclose === null && this.onerror === null;
-  }
-}
 
 type Event = { [K in keyof RelayEvents]: { name: K; value: RelayEvents[K] } }[keyof RelayEvents];
 
@@ -1555,6 +1474,258 @@ describe('closing', () => {
     s.socket().open();
     const phone = new Phone(s.keys.publicKey);
     expect(phone.join(s.socket())).toEqual({ k: 'hello', v: 1, lang: 'ar' });
+  });
+});
+
+/** A helper phone's hello (step 79b2a's body): its helper key for this TV and its proof over this session. */
+function helperHello(phone: Phone, socket: FakeSocket, helper: BoxKeyPair, opts: { readonly np?: string; readonly proofKey?: Uint8Array } = {}): number {
+  const n = ++phone.n;
+  const proof = phone.session!.helperProof(opts.proofKey ?? helper.secretKey);
+  phone.send(socket, { k: 'hello', n, v: 1, lang: 'ar', np: opts.np ?? toBase64Url(phone.session!.reveal), helper: { key: toBase64Url(helper.publicKey), proof: toBase64Url(proof) } });
+  return n;
+}
+
+describe("a helper's room (step 79b2b)", () => {
+  const PHONE_ID = 'phone-mum-0';
+  const MUM: RelayHelperPhone = { id: PHONE_ID, name: 'Mum' };
+  /** Lets a check's promise and the callbacks after it run. */
+  const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+  /** A helper's room joined and seated, its phone there: T is the TV's helper key pair; `check` answers for the record. */
+  function joined(check: RelayHelperCheck = () => Promise.resolve(MUM)) {
+    const s = setup();
+    const tv = newBoxKeyPair();
+    const asked: string[] = [];
+    s.service.join(BASE, ROOM, tv, 'en', (key) => {
+      asked.push(key);
+      return check(key);
+    });
+    s.socket().open();
+    s.socket().notice(true);
+    return { ...s, tv, asked, helper: newBoxKeyPair(), phone: new Phone(tv.publicKey) };
+  }
+
+  /** A helper's session taken. */
+  async function helping() {
+    const s = joined();
+    s.phone.join(s.socket());
+    helperHello(s.phone, s.socket(), s.helper);
+    await tick();
+    expect(s.phone.read(s.socket())).toHaveLength(1);
+    return s;
+  }
+
+  it("joins the room's tv seat with a new seat key and no POST; throws for a bad base, language or room first", () => {
+    const s = joined();
+    expect(s.requests).toEqual([]);
+    expect(s.sockets.map((w) => w.url)).toEqual([`ws://127.0.0.1:8790/v1/rooms/${ROOM}/tv?key=${toBase64Url(new Uint8Array(16).fill(7))}`]);
+    const keys = newBoxKeyPair();
+    const check = (): Promise<null> => Promise.resolve(null);
+    expect(() => s.service.join('ftp://127.0.0.1', ROOM, keys, 'en', check)).toThrow('origin');
+    expect(() => s.service.join(BASE, ROOM, keys, 'eng', check)).toThrow('two letters');
+    expect(() => s.service.join(BASE, ROOM.slice(1), keys, 'en', check)).toThrow('room');
+    expect(s.sockets).toHaveLength(1);
+    expect(s.socket().closes).toEqual([]);
+  });
+
+  it('takes a hello whose proof checks and whose key the record keeps, at once: `helper` with the phone', async () => {
+    const s = joined();
+    expect(s.phone.join(s.socket())).toEqual({ k: 'hello', v: 1, lang: 'en' });
+    const n = helperHello(s.phone, s.socket(), s.helper);
+    await tick();
+    expect(s.asked).toEqual([toBase64Url(s.helper.publicKey)]);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: n }]);
+    expect(s.events.filter((e) => e.name !== 'link')).toEqual([{ name: 'helper', value: { session: 1, id: PHONE_ID, name: 'Mum', lang: 'ar' } }]);
+  });
+
+  it.each<[string, (s: ReturnType<typeof joined>) => number | null]>([
+    ['a hello without a helper key', (s) => s.phone.hello(s.socket())],
+    ['a proof made with another key', (s) => helperHello(s.phone, s.socket(), s.helper, { proofKey: newBoxKeyPair().secretKey })],
+    ["a reveal that isn't the one committed to", (s) => helperHello(s.phone, s.socket(), s.helper, { np: toBase64Url(new Uint8Array(32).fill(1)) })],
+    ['a request before the hello', (s) => s.phone.request(s.socket(), { k: 'key', key: 'OK' })],
+    [
+      'a bye before the hello (no answer)',
+      (s) => {
+        s.phone.send(s.socket(), { k: 'bye' });
+        return null;
+      },
+    ],
+  ])('refuses %s without asking the record, and leaves the room (`over`)', async (_, send) => {
+    const s = joined();
+    s.phone.join(s.socket());
+    const n = send(s);
+    await tick();
+    expect(s.asked).toEqual([]);
+    expect(s.phone.read(s.socket())).toEqual(n === null ? [] : [{ k: 'ack', re: n, why: 'refused' }]);
+    expect(s.events.filter((e) => e.name !== 'link')).toEqual([{ name: 'ended', value: { why: 'over' } }]);
+    expect(s.socket().closes).toEqual([1000]);
+    expect(s.socket().detached).toBe(true);
+    s.timers.advance(RELAY_TOO_MANY_RETRY_MS);
+    expect(s.sockets).toHaveLength(1);
+  });
+
+  it.each<[string, RelayHelperCheck]>([
+    ["a key the record doesn't keep", () => Promise.resolve(null)],
+    ["a record that can't be read", () => Promise.reject(new Error('no database'))],
+  ])('refuses %s after the proof checked, and leaves the room', async (_, check) => {
+    const s = joined(check);
+    s.phone.join(s.socket());
+    const n = helperHello(s.phone, s.socket(), s.helper);
+    await tick();
+    expect(s.asked).toEqual([toBase64Url(s.helper.publicKey)]);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: n, why: 'refused' }]);
+    expect(s.events.filter((e) => e.name !== 'link')).toEqual([{ name: 'ended', value: { why: 'over' } }]);
+    expect(s.socket().closes).toEqual([1000]);
+  });
+
+  it('refuses requests while its hello is checked; a session replaced meanwhile gets nothing, and the new one is checked again', async () => {
+    const answers: ((phone: RelayHelperPhone | null) => void)[] = [];
+    const s = joined(() => new Promise((resolve) => answers.push(resolve)));
+    s.phone.join(s.socket());
+    helperHello(s.phone, s.socket(), s.helper);
+    const k = s.phone.request(s.socket(), { k: 'key', key: 'OK' });
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: k, why: 'refused' }]);
+    const again = new Phone(s.tv.publicKey);
+    again.join(s.socket());
+    const sent = s.socket().sent.length;
+    answers[0]!(MUM);
+    await tick();
+    expect(s.socket().sent).toHaveLength(sent);
+    expect(s.events.filter((e) => e.name !== 'link')).toEqual([]);
+    const n = helperHello(again, s.socket(), s.helper);
+    answers[1]!(MUM);
+    await tick();
+    expect(again.read(s.socket())).toEqual([{ k: 'ack', re: n }]);
+    expect(s.named('helper')).toEqual([{ session: 2, id: PHONE_ID, name: 'Mum', lang: 'ar' }]);
+  });
+
+  it('a room closed or ended while its hello is checked: nothing sent, no `left`', async () => {
+    const answers: ((phone: RelayHelperPhone | null) => void)[] = [];
+    const s = joined(() => new Promise((resolve) => answers.push(resolve)));
+    s.phone.join(s.socket());
+    helperHello(s.phone, s.socket(), s.helper);
+    s.socket().drop(RELAY_CLOSE.ended);
+    const sent = s.socket().sent.length;
+    answers[0]!(MUM);
+    await tick();
+    expect(s.socket().sent).toHaveLength(sent);
+    expect(s.events.filter((e) => e.name !== 'link')).toEqual([{ name: 'ended', value: { why: 'time' } }]);
+  });
+
+  it("passes a taken helper's requests to the app and refuses its trust", async () => {
+    const s = await helping();
+    const k = s.phone.request(s.socket(), { k: 'key', key: 'OK' });
+    expect(s.named('request')).toEqual([{ session: 1, body: { k: 'key', n: k, key: 'OK' } }]);
+    const t = s.phone.request(s.socket(), { k: 'trust', key: toBase64Url(s.helper.publicKey), name: 'Mum' });
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: t, why: 'refused' }]);
+    expect(s.named('request')).toHaveLength(1);
+    expect(s.service.answer({ k: 'ack', re: k })).toBe(true);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: k }]);
+  });
+
+  it("leaves the room after the phone's bye: `left`, then `ended` (over), and no bye back", async () => {
+    const s = await helping();
+    s.phone.send(s.socket(), { k: 'bye' });
+    expect(s.events.slice(-2)).toEqual([
+      { name: 'left', value: { session: 1 } },
+      { name: 'ended', value: { why: 'over' } },
+    ]);
+    expect(s.socket().closes).toEqual([1000]);
+    expect(s.phone.read(s.socket())).toEqual([]);
+    s.timers.advance(RELAY_TOO_MANY_RETRY_MS);
+    expect(s.sockets).toHaveLength(1);
+  });
+
+  it("a new open replaces a taken helper's session (`left`) and keeps the room", async () => {
+    const s = await helping();
+    new Phone(s.tv.publicKey).join(s.socket());
+    expect(s.named('left')).toEqual([{ session: 1 }]);
+    expect(s.named('ended')).toEqual([]);
+    expect(s.socket().closes).toEqual([]);
+  });
+
+  it("the room's end: a taken helper's `left`, then `ended`", async () => {
+    const s = await helping();
+    s.socket().drop(RELAY_CLOSE.ended);
+    expect(s.events.slice(-2)).toEqual([
+      { name: 'left', value: { session: 1 } },
+      { name: 'ended', value: { why: 'time' } },
+    ]);
+  });
+});
+
+describe('the door (step 79b2b)', () => {
+  const DOOR_KEY = new Uint8Array(16).fill(9);
+  /** The door's name, made with Node's SHA-256: the first 16 bytes of sha256("lablo.relay.door" ‖ key). */
+  const NAME = createHash('sha256').update('lablo.relay.door').update(DOOR_KEY).digest().subarray(0, 16).toString('base64url');
+
+  function sitting() {
+    const s = setup();
+    s.service.sit(BASE, DOOR_KEY);
+    return s;
+  }
+
+  it("sits at the door's name with its key and no POST; throws for a base that isn't an origin, first", () => {
+    const s = sitting();
+    expect(s.requests).toEqual([]);
+    expect(s.socket().url).toBe(`ws://127.0.0.1:8790/v1/doors/${NAME}?key=${toBase64Url(DOOR_KEY)}`);
+    expect(() => s.service.sit('ftp://127.0.0.1', DOOR_KEY)).toThrow('origin');
+    expect(s.sockets).toHaveLength(1);
+    expect(s.socket().closes).toEqual([]);
+  });
+
+  it("seated: the link; each knock goes to the app; a room's notice, a malformed one and frames are ignored", () => {
+    const s = sitting();
+    s.socket().open();
+    expect(s.socket().texts).toEqual([RELAY_PING]);
+    s.socket().notice(true);
+    s.socket().onmessage!({ data: 'not json' });
+    s.socket().knock(ROOM.slice(1));
+    s.socket().frame(new Phone(newBoxKeyPair().publicKey).start.frame);
+    expect(s.events).toEqual([]);
+    expect(s.socket().sent).toEqual([]);
+    s.socket().seated();
+    s.socket().knock(ROOM);
+    expect(s.events).toEqual([
+      { name: 'link', value: { connected: true, peer: false } },
+      { name: 'knock', value: { room: ROOM } },
+    ]);
+  });
+
+  it("reconnects with the room's waits, from the first again once seated", () => {
+    const s = sitting();
+    s.socket().open();
+    s.socket().drop(1006);
+    s.timers.advance(RELAY_RETRY_MS[0]!);
+    s.socket().open();
+    s.socket().drop(1006);
+    s.timers.advance(RELAY_RETRY_MS[1]!);
+    expect(s.sockets).toHaveLength(3);
+    expect(s.socket().url).toBe(s.sockets[0]!.url);
+    s.socket().open();
+    s.socket().seated();
+    s.socket().drop(1006);
+    s.timers.advance(RELAY_RETRY_MS[0]! - 1);
+    expect(s.sockets).toHaveLength(3);
+    s.timers.advance(1);
+    expect(s.sockets).toHaveLength(4);
+    expect(s.named('link')).toEqual([
+      { connected: true, peer: false },
+      { connected: false, peer: false },
+    ]);
+  });
+
+  it.each([
+    [RELAY_CLOSE.replaced, 'taken'],
+    [RELAY_CLOSE.badRequest, 'refused'],
+  ])('ends on %i (%s), with no retry', (code, why) => {
+    const s = sitting();
+    s.socket().open();
+    s.socket().seated();
+    s.socket().drop(code);
+    expect(s.named('ended')).toEqual([{ why }]);
+    s.timers.advance(RELAY_TOO_MANY_RETRY_MS);
+    expect(s.sockets).toHaveLength(1);
   });
 });
 

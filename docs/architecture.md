@@ -3661,6 +3661,14 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
 - **Mutation** (`artifacts/mutate79a3.py`, the list first): store 22/22, controller 26/26, phone-relay 4/4, state 19/19, page 16/16 (`build:web` and the English e2e per mutant), a passing control per group, each kill read at its assertion. Writing the list removed four guards that can't fire (`onblocked` on a version-1 open, a `typeof` before `Number.isFinite`, keep's null and same-id checks) and added five cases (a number id, the store's keyPath, the client's own `busy`, no store, the TV's `locked` in e2e).
 - **Sizes:** no TV file changed but a comment in `companion.ts`; the phone page isn't budgeted.
 
+**Built in step 79b2b: the TV's helper listener** (RELAY 79b2's "Refined in leg 298"; ADR-017's "How a helper reaches the TV" and "Built in step 79b2b"):
+- **`packages/data/src/helper-listener.ts`**: `HelperListener` and `helperListenerHandlers` (`listen`, `helpersChanged`, `answerHelper`, `stopListening`; events `helper`, `helperLeft`, `helperRequest`, `stopped`), in data's index beside `RelayService`. It holds one `RelayService` sitting at the door and one per joined helper's room (`RELAY_HELPER_SESSIONS_MAX` 3), and reads the helpers record itself (`openDb`).
+- **`RelayService`'s two new modes:** `join(base, room, keys, lang, check)` (a helper's room: no `POST`, `Room.helper` holds the record check; a session's phase `proving` while it runs; `ended` with the new reason `over` when the TV leaves the room) and `sit(base, doorKey)` (`Room.keys` null: text frames read as the door's notices, binary frames ignored; `knock` events). `checkRelayBase`/`checkRelayLang` are exported for the listener.
+- **`relay.worker.ts`** serves both handler sets from one options object; main (79b3) starts a second instance of the same bundle for listening.
+- **Tests:** `helper-listener.test.ts` 22 (fake sockets and timers from the new `relay-test-support.ts`, the record in fake-indexeddb, helper phones with real proofs); `relay-service.test.ts` +20 (the helper's room 15, the door 5); `test/helper-listener.relay.test.ts` 4 in `pnpm test:relay` (192.0.2.120-127); `test/relay-worker-bundle.test.ts` calls `listen` on the bundled worker.
+- **Mutation** (`artifacts/mutate79b2b.py`): service 21/21, listener 24/24, worker 1/1, a passing control per group, each kill read at its test.
+- **Sizes:** relay.worker.js 124.8 KB of 150 (+4.4); main.js unchanged.
+
 ## 4. Build tooling and test strategy
 
 **Build pipeline** (`tools/build/build-tv.ts`):

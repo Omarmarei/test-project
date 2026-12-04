@@ -40,6 +40,16 @@
  *   drops the socket and reconnects as for a drop; a pong wait whose timer ran that long late (the
  *   worker slept) pings again instead.
  * - `close()`: a sealed `bye` on a taken session, the socket closed with 1000, every key forgotten.
+ * - **A helper's room** (step 79b2b, `join`, for `helper-listener.ts`): a room a helper's phone
+ *   opened and knocked with. No `POST`: its `tv` seat with T = the TV's helper key pair and a new
+ *   seat key. A hello must carry a helper key and a proof that checks (crypto's `checkHelper`),
+ *   then the listener's `check` must find the key on a fresh read of the record: the session is
+ *   taken at once (`helper`). Requests go to the app as above; a `trust` is refused. A refused
+ *   hello or the phone's bye ends the room (`ended`, `over`): the TV leaves it.
+ * - **The door** (step 79b2b, `sit`): the TV's socket at `/v1/doors/<name>?key=<door key>`, with
+ *   the same retries, connect limit and heartbeat. `{t: 'door'}` starts the retries over; each
+ *   knock goes to the app (`knock`). A 4001 (this door's owner sat again elsewhere) ends it as
+ *   `taken`, a 4400 as `refused`.
  *
  * Results, events and errors never hold a key or a frame. Plain ES2017 with arrays (no `Set`), so
  * the worker stays small on Chromium 68.
@@ -56,6 +66,8 @@ import {
   RELAY_ROOM_IDLE_MS,
   RELAY_SOCKET_BYTES,
   RELAY_SOCKET_FRAMES,
+  relayDoorNoticeSchema,
+  relayId,
   relayNoticeSchema,
   relayOpenResponseSchema,
   remoteCodeResponseSchema,
@@ -142,10 +154,15 @@ export type RelayKey = 'qr' | 'code';
 
 /**
  * Why the room ended: its time (4000, or a reconnect refused with 4404 soon after the seat was held:
- * `lost`), it is gone (4404), another socket holds the seat (4001, 4409), or the relay refused us
- * (our bug).
+ * `lost`), it is gone (4404), another socket holds the seat (4001, 4409), the relay refused us
+ * (our bug), or a helper's room the TV left (`over`: its phone said bye, or its hello was refused).
  */
-export type RelayEndReason = 'time' | 'gone' | 'taken' | 'refused';
+export type RelayEndReason = 'time' | 'gone' | 'taken' | 'refused' | 'over';
+
+/** A helper phone the record keeps (step 79b2b): its id and name on this TV. */
+export type RelayHelperPhone = { readonly id: string; readonly name: string };
+/** The phone with this helper key (base64url) on a fresh read of the record, or null. */
+export type RelayHelperCheck = (key: string) => Promise<RelayHelperPhone | null>;
 
 /** A phone's `trust` as the app hears it (step 79a1): its name. The key stays here. */
 export type RelayTrustRequest = { readonly k: 'trust'; readonly n: number; readonly name: string };
@@ -170,6 +187,10 @@ export type RelayEvents = {
   left: { readonly session: number };
   /** The room is over: open another for a new QR. */
   ended: { readonly why: RelayEndReason };
+  /** A helper's hello taken (step 79b2b): its proof checked and the record keeps its key. `id` and `name`: the phone's on this TV. */
+  helper: { readonly session: number; readonly id: string; readonly name: string; readonly lang: string };
+  /** A knock at the door (step 79b2b): a helper's phone waits in `room`. */
+  knock: { readonly room: string };
 };
 
 export type RelayEmit = <K extends keyof RelayEvents>(name: K, value: RelayEvents[K]) => void;
@@ -203,10 +224,13 @@ interface Trust {
 interface Room {
   readonly id: string;
   readonly url: string;
-  readonly keys: BoxKeyPair;
+  /** T; null at a door, which carries no session. */
+  readonly keys: BoxKeyPair | null;
   readonly lang: string;
   /** T2, from the room's first `code` call. */
   code: BoxKeyPair | null;
+  /** A helper's room (step 79b2b): how its hello's key is checked against the record. Null otherwise. */
+  readonly helper: RelayHelperCheck | null;
 }
 
 interface Bucket {
@@ -236,8 +260,8 @@ interface Session {
   /** The session under T2 until the first sealed frame opened (null without T2, and after it). */
   alt: RelayTvSession | null;
   via: RelayKey;
-  /** `hello`: waiting for the phone's hello; `asked`: shown to the app; `taken`. */
-  phase: 'hello' | 'asked' | 'taken';
+  /** `hello`: waiting for the phone's hello; `asked`: shown to the app; `proving`: a helper's key being checked against the record; `taken`. */
+  phase: 'hello' | 'asked' | 'proving' | 'taken';
   /** The hello's request number (its ack goes with `take` or `refuse`). */
   hello: number;
   /** Request numbers the app hasn't answered yet. */
@@ -249,6 +273,21 @@ interface Session {
 }
 
 type Answer = { readonly failure: null; readonly status: number; readonly retryAfter: string | null; readonly text: string } | { readonly failure: 'network' | 'timeout' | 'too-large' };
+
+/** Throws for a base that isn't an http(s) origin. */
+export function checkRelayBase(base: string): void {
+  if (ORIGIN.exec(base) === null) throw new Error('The relay base must be an http(s) origin');
+}
+
+/** Throws for a language that isn't two letters. */
+export function checkRelayLang(lang: string): void {
+  if (LANG.exec(lang) === null) throw new Error('The language must be two letters');
+}
+
+/** Whether the app heard of the session: its hello was shown, or taken. */
+function shown(session: Session): boolean {
+  return session.phase === 'asked' || session.phase === 'taken';
+}
 
 function retryAfterMs(value: string | null): number {
   if (value === null || SECONDS.exec(value) === null) return PAIR_RETRY_MS;
@@ -334,8 +373,8 @@ export class RelayService {
 
   /** A new room, ending the one before it. Throws for a base that isn't an http(s) origin or a language that isn't two letters. */
   async open(base: string, lang: string): Promise<RelayOpenResult> {
-    if (ORIGIN.exec(base) === null) throw new Error('The relay base must be an http(s) origin');
-    if (LANG.exec(lang) === null) throw new Error('The language must be two letters');
+    checkRelayBase(base);
+    checkRelayLang(lang);
     this.close();
     const epoch = this.epoch;
     const answer = await this.post(base + '/v1/rooms');
@@ -349,10 +388,36 @@ export class RelayService {
     const keys = this.keyPair();
     const seat = toBase64Url(this.random(SEAT_KEY_BYTES));
     // http → ws, https → wss.
-    this.room = { id: room, url: 'ws' + base.slice(4) + '/v1/rooms/' + room + '/tv?key=' + seat, keys, lang, code: null };
+    this.room = { id: room, url: 'ws' + base.slice(4) + '/v1/rooms/' + room + '/tv?key=' + seat, keys, lang, code: null, helper: null };
     this.attempt = 0;
     this.connect();
     return { ok: true, room, exp, key: toBase64Url(keys.publicKey) };
+  }
+
+  /**
+   * A helper's room (step 79b2b): its `tv` seat with `keys` (the TV's helper key pair) as T and a
+   * new seat key, with no `POST`: the phone opened the room. `check` looks the hello's helper key up
+   * on the record. Ends the room before it. Throws as `open` does, and for a room that isn't a relay id.
+   */
+  join(base: string, room: string, keys: BoxKeyPair, lang: string, check: RelayHelperCheck): void {
+    checkRelayBase(base);
+    checkRelayLang(lang);
+    if (!relayId.safeParse(room).success) throw new Error('The room must be a relay id');
+    this.close();
+    const seat = toBase64Url(this.random(SEAT_KEY_BYTES));
+    this.room = { id: room, url: 'ws' + base.slice(4) + '/v1/rooms/' + room + '/tv?key=' + seat, keys, lang, code: null, helper: check };
+    this.attempt = 0;
+    this.connect();
+  }
+
+  /** The TV's door (step 79b2b): sits at `relayDoorName(doorKey)` with the key. Ends the room before it. Throws for a base that isn't an http(s) origin. */
+  sit(base: string, doorKey: Uint8Array): void {
+    checkRelayBase(base);
+    this.close();
+    const url = 'ws' + base.slice(4) + '/v1/doors/' + toBase64Url(relayDoorName(doorKey)) + '?key=' + toBase64Url(doorKey);
+    this.room = { id: '', url, keys: null, lang: '', code: null, helper: null };
+    this.attempt = 0;
+    this.connect();
   }
 
   /**
@@ -561,11 +626,11 @@ export class RelayService {
     // whose seat this TV held less than that ago ended by its time.
     if (end === 'gone' && !held && this.heldAt !== null && this.timers.now() - this.heldAt < RELAY_ROOM_IDLE_MS) end = 'time';
     if (end !== null) {
-      const shown = this.session !== null && this.session.phase !== 'hello';
+      const seen = this.session !== null && shown(this.session);
       const id = this.session === null ? 0 : this.session.id;
       this.session = null;
       this.room = null;
-      if (shown) this.options.emit('left', { session: id });
+      if (seen) this.options.emit('left', { session: id });
       this.options.emit('ended', { why: end });
       return;
     }
@@ -609,26 +674,45 @@ export class RelayService {
       this.pong(this.link!);
       return;
     }
+    const keys = this.room!.keys;
     if (typeof data === 'string') {
+      if (keys === null) {
+        this.doorNotice(data);
+        return;
+      }
       const notice = relayNoticeSchema.safeParse(parseJson(data));
       if (!notice.success) return;
-      this.attempt = 0;
-      this.connected = true;
-      this.options.emit('link', { connected: true, peer: notice.data.peer });
+      this.seated(notice.data.peer);
       return;
     }
-    if (!(data instanceof ArrayBuffer)) return;
+    // A door carries no session: its frames mean nothing.
+    if (!(data instanceof ArrayBuffer) || keys === null) return;
     const frame = new Uint8Array(data);
     const type = relayFrameType(frame);
-    if (type === 'open') this.accept(frame);
+    if (type === 'open') this.accept(frame, keys);
     else if (type === 'sealed') this.sealed(frame);
   }
 
+  /** The relay's notice that the seat (or the door) is ours: the retries start over. */
+  private seated(peer: boolean): void {
+    this.attempt = 0;
+    this.connected = true;
+    this.options.emit('link', { connected: true, peer });
+  }
+
+  /** A door's notice (step 79b2b): seated, or a knock for the app. */
+  private doorNotice(data: string): void {
+    const notice = relayDoorNoticeSchema.safeParse(parseJson(data));
+    if (!notice.success) return;
+    if (notice.data.t === 'knock') this.options.emit('knock', { room: notice.data.room });
+    else this.seated(false);
+  }
+
   /** A phone's open: a new session, replacing the one before it. Accepted under T, then under T2 when the room has it. */
-  private accept(frame: Uint8Array): void {
+  private accept(frame: Uint8Array, keys: BoxKeyPair): void {
     const room = this.room!;
     const hello = utf8(JSON.stringify({ k: 'hello', v: RELAY_BODY_VERSION, lang: room.lang }));
-    const accepted = acceptRelaySession(room.keys, frame, hello);
+    const accepted = acceptRelaySession(keys, frame, hello);
     if (accepted === null) return;
     // The same open, so the same answer for a low-order key: never null here.
     const second = room.code === null ? null : acceptRelaySession(room.code, frame, hello);
@@ -668,11 +752,15 @@ export class RelayService {
       if (n !== null) this.ack(session, n, 'bad');
       return;
     }
+    const helper = this.room!.helper !== null;
     if (body.k === 'bye') {
       this.leave();
+      // A helper's phone is done with its room.
+      if (helper) this.over();
       return;
     }
-    if (session.phase === 'asked' || body.k === 'hello') {
+    // Nothing before the hello's ack; a second hello; a helper's `trust` (it is trusted already).
+    if (session.phase !== 'taken' || body.k === 'hello' || (helper && body.k === 'trust')) {
       this.ack(session, body.n, 'refused');
       return;
     }
@@ -755,21 +843,61 @@ export class RelayService {
     }
   }
 
-  /** The session's first sealed frame: the hello revealing what its open committed to, or the session ends. */
+  /**
+   * The session's first sealed frame: the hello revealing what its open committed to, or the session
+   * ends. In a helper's room the hello must also carry a helper key whose proof checks (then the
+   * record is asked, `admit`), and a refusal ends the room.
+   */
   private first(session: Session, body: RelayPhoneBody | null, text: string): void {
+    const check = this.room!.helper;
     if (body !== null && body.k === 'hello') {
       const reveal = fromBase64Url(body.np);
       const sas = reveal === null ? null : session.tv.confirm(reveal);
-      if (sas !== null) {
+      if (sas !== null && check === null) {
         session.phase = 'asked';
         session.hello = body.n;
         this.options.emit('hello', { session: session.id, sas, lang: body.lang, via: session.via });
+        return;
+      }
+      // The schema read both as 32 bytes.
+      if (sas !== null && check !== null && body.helper !== undefined && session.tv.checkHelper(fromBase64Url(body.helper.key)!, fromBase64Url(body.helper.proof)!)) {
+        session.phase = 'proving';
+        session.hello = body.n;
+        void this.admit(session, check, body.helper.key, body.lang);
         return;
       }
     }
     const n = body === null ? relayRequestNumber(text) : body.k === 'bye' ? null : body.n;
     if (n !== null) this.ack(session, n, 'refused');
     this.session = null;
+    if (check !== null) this.over();
+  }
+
+  /** A helper's hello whose proof checked (step 79b2b): taken at once when the record keeps its key, else refused and the room left. */
+  private async admit(session: Session, check: RelayHelperCheck, key: string, lang: string): Promise<void> {
+    let phone: RelayHelperPhone | null = null;
+    try {
+      phone = await check(key);
+    } catch {
+      // An unread record keeps no one.
+    }
+    // Replaced or closed meanwhile.
+    if (this.session !== session) return;
+    if (phone === null) {
+      this.ack(session, session.hello, 'refused');
+      this.session = null;
+      this.over();
+      return;
+    }
+    session.phase = 'taken';
+    this.ack(session, session.hello);
+    this.options.emit('helper', { session: session.id, id: phone.id, name: phone.name, lang });
+  }
+
+  /** A helper's room the TV leaves (step 79b2b): closed, and `ended` with `over`. */
+  private over(): void {
+    this.close();
+    this.options.emit('ended', { why: 'over' });
   }
 
   /** Ends the current session; the app hears of it when it saw its hello. */
@@ -777,7 +905,7 @@ export class RelayService {
     const session = this.session;
     if (session === null) return;
     this.session = null;
-    if (session.phase !== 'hello') this.options.emit('left', { session: session.id });
+    if (shown(session)) this.options.emit('left', { session: session.id });
   }
 
   private ack(session: Session, re: number, why?: RelayAckReason): void {
