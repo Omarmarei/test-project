@@ -3,7 +3,7 @@ import { devices, expect, test } from '@playwright/test';
 import type { ByteTransport, RelayAnswer, RelayEvents, RelayRequest, RelaySocket, RelayTimers, RelayTrustRequest } from '@lablo/data';
 import { RELAY_RETRY_MS, RelayService, fetchTransport, openDatabase } from '@lablo/data';
 import { freshFactory } from '../packages/data/src/test-support';
-import { newBoxKeyPair, randomBytes, toBase64Url } from '@lablo/crypto';
+import { newBoxKeyPair, randomBytes, relayDoorKey, relayDoorName, toBase64Url } from '@lablo/crypto';
 import { RELAY_PING, remoteCodeResponseSchema } from '@lablo/protocol/relay';
 import type { RelayAckReason, RelayEdit, RelayRow } from '@lablo/protocol/relay-frames';
 import { relayCsp } from '../apps/web/next.config';
@@ -2107,6 +2107,8 @@ async function helperFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
         pk: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
         tvKey: toBase64Url(second.tv.helperPair.publicKey),
         tv: 'webos',
+        // The door's name from the TV's helper secret (step 79b2a).
+        door: toBase64Url(relayDoorName(relayDoorKey(second.tv.helperPair.secretKey))),
         added: expect.any(Number),
       },
     ]);

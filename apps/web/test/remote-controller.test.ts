@@ -820,6 +820,8 @@ describe("the remote page's controller", () => {
 describe('"Keep this phone as a helper" (step 79a3)', () => {
   /** The TV's helper key in a `trusted` answer. */
   const TV_KEY = toBase64Url(new Uint8Array(32).fill(9));
+  /** The TV's door's name in a `trusted` answer (step 79b2a). */
+  const DOOR = toBase64Url(new Uint8Array(16).fill(5));
   const PAIR: BoxKeyPair = boxKeyPairFromSecretKey(new Uint8Array(32).fill(3));
   const settle = async (): Promise<void> => {
     for (let i = 0; i < 10; i += 1) await Promise.resolve();
@@ -881,8 +883,8 @@ describe('"Keep this phone as a helper" (step 79a3)', () => {
     expect(store.counts.opened).toBe(1);
     expect(h.sent()).toEqual([{ k: 'trust', n: 2, key: toBase64Url(PAIR.publicKey), name: 'Noor' }]);
     expect(h.answers()).toEqual([]);
-    await h.answer({ k: 'trusted', re: 2, key: TV_KEY, tv: 'webos' });
-    expect(store.kept).toEqual([{ id: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/), sk: toBase64Url(PAIR.secretKey), pk: toBase64Url(PAIR.publicKey), tvKey: TV_KEY, tv: 'webos', added: 7000 }]);
+    await h.answer({ k: 'trusted', re: 2, key: TV_KEY, tv: 'webos', door: DOOR });
+    expect(store.kept).toEqual([{ id: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/), sk: toBase64Url(PAIR.secretKey), pk: toBase64Url(PAIR.publicKey), tvKey: TV_KEY, tv: 'webos', door: DOOR, added: 7000 }]);
     expect(h.answers()).toEqual([{ type: 'helperAnswer', note: null }]);
     expect(store.counts.closed).toBe(1);
   });
@@ -895,10 +897,10 @@ describe('"Keep this phone as a helper" (step 79a3)', () => {
     await h.answer({ k: 'ack', re: 2, why: 'refused' });
     h.s.remote.trust('Noor 2');
     await settle();
-    await h.answer({ k: 'trusted', re: 3, key: TV_KEY, tv: 'tizen' });
+    await h.answer({ k: 'trusted', re: 3, key: TV_KEY, tv: 'tizen', door: DOOR });
     h.s.remote.trust('Noor 3');
     await settle();
-    await h.answer({ k: 'trusted', re: 4, key: TV_KEY, tv: 'tizen' });
+    await h.answer({ k: 'trusted', re: 4, key: TV_KEY, tv: 'tizen', door: DOOR });
     expect(h.pairs()).toBe(1);
     expect(h.sent().map((body) => (body as { key: string }).key)).toEqual(Array(3).fill(toBase64Url(PAIR.publicKey)));
     expect(store.kept).toHaveLength(2);
@@ -954,7 +956,7 @@ describe('"Keep this phone as a helper" (step 79a3)', () => {
     const h = helping(refusing.open);
     h.s.remote.trust('Noor');
     await settle();
-    await h.answer({ k: 'trusted', re: 2, key: TV_KEY, tv: 'tizen' });
+    await h.answer({ k: 'trusted', re: 2, key: TV_KEY, tv: 'tizen', door: DOOR });
     expect(h.answers()).toEqual([{ type: 'helperAnswer', note: 'storage' }]);
     expect(refusing.counts.closed).toBe(1);
   });

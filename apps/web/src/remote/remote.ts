@@ -339,6 +339,7 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
         pk: toBase64Url(pair.publicKey),
         tvKey: outcome.answer.key,
         tv: outcome.answer.tv,
+        door: outcome.answer.door,
         added: (deps.now ?? Date.now)(),
       };
       return (await store.keep(tv)) ? null : 'storage';

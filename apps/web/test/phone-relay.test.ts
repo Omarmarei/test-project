@@ -476,7 +476,7 @@ describe('requests', () => {
   it('take `trusted` only for a trust (step 79a1), and nothing but `trusted` or an ack for one', async () => {
     const t = taken();
     const tvKey = 'A'.repeat(42) + 'E';
-    const trusted: RelayTvBody = { k: 'trusted', re: 2, key: tvKey, tv: 'webos' };
+    const trusted: RelayTvBody = { k: 'trusted', re: 2, key: tvKey, tv: 'webos', door: 'D'.repeat(21) + 'w' };
     const lineup = t.phone.request({ k: 'lineup', of: { t: 'sources' }, from: 0 });
     t.tv.send(t.socket(), trusted);
     expect(await settled(lineup)).toBe('waiting');
@@ -581,8 +581,8 @@ describe('requests', () => {
     // A trust answered in time.
     const again = t.phone.request({ k: 'trust', key: tvKey, name: 'iPhone' });
     t.timers.advance(PHONE_TRUST_TIMEOUT_MS - 1);
-    t.tv.send(t.socket(), { k: 'trusted', re: 4, key: tvKey, tv: 'tizen' });
-    expect(await again).toEqual({ ok: true, answer: { k: 'trusted', re: 4, key: tvKey, tv: 'tizen' } });
+    t.tv.send(t.socket(), { k: 'trusted', re: 4, key: tvKey, tv: 'tizen', door: 'E'.repeat(21) + 'A' });
+    expect(await again).toEqual({ ok: true, answer: { k: 'trusted', re: 4, key: tvKey, tv: 'tizen', door: 'E'.repeat(21) + 'A' } });
   });
 
   it("refuse a body that isn't a phone request", () => {

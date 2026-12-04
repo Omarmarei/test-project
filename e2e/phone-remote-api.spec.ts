@@ -1308,7 +1308,7 @@ for (const { locale, tag, n } of [
     const acked = (why: string) => ({ ok: true, answer: { k: 'ack', re: expect.any(Number), why } });
     /** A `trusted` answer: the TV's helper key, and `tizen` (main maps anything but webOS to it). */
     const trustedKey = (outcome: PhoneOutcome): string => {
-      expect(outcome).toEqual({ ok: true, answer: { k: 'trusted', re: expect.any(Number), key: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), tv: 'tizen' } });
+      expect(outcome).toEqual({ ok: true, answer: { k: 'trusted', re: expect.any(Number), key: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), tv: 'tizen', door: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/) } });
       return (outcome as { answer: { key: string } }).answer.key;
     };
     /** OK on the first row, then the dialog's Remove (focused): one row fewer, the page settled. */
@@ -1497,6 +1497,7 @@ for (const { locale, tag, n } of [
               tvKey: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
               // The dev browser is no webOS: main says tizen.
               tv: 'tizen',
+              door: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
               added: expect.any(Number),
             },
           ]);

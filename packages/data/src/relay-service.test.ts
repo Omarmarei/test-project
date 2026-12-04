@@ -1,3 +1,4 @@
+import { createHash, hkdfSync } from 'node:crypto';
 import type { BoxKeyPair, RelayPhoneSession } from '@lablo/crypto';
 import { fromBase64Url, newBoxKeyPair, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
 import { RELAY_CLOSE, RELAY_FRAME_MAX_BYTES, RELAY_PING, RELAY_PING_MS, RELAY_PONG, RELAY_PONG_TIMEOUT_MS, RELAY_ROOM_IDLE_MS, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
@@ -181,6 +182,15 @@ function setup(answer: FakeResponse | 'throw' | 'hang' = { status: 201, body: JS
   const socket = (): FakeSocket => sockets[sockets.length - 1]!;
   const named = <K extends keyof RelayEvents>(name: K): RelayEvents[K][] => events.filter((e) => e.name === name).map((e) => e.value as RelayEvents[K]);
   return { service, timers, sockets, socket, events, named, requests, keys, codeKeys, codes, cancelled: () => fake.cancelled };
+}
+
+/**
+ * The door's name for a TV's helper key pair (step 79b2a), made with Node's HKDF and SHA-256, never
+ * through the module: the first 16 bytes of sha256("lablo.relay.door" ‖ HKDF(sk, "lablo.helper.door", 16)).
+ */
+function doorOf(tv: { readonly sk: string }): string {
+  const key = hkdfSync('sha256', Buffer.from(tv.sk, 'base64url'), new Uint8Array(0), Buffer.from('lablo.helper.door'), 16);
+  return createHash('sha256').update('lablo.relay.door').update(Buffer.from(key)).digest().subarray(0, 16).toString('base64url');
 }
 
 /** A room opened, its socket open and seated (the relay's first notice). `autoPong`: the fake relay answers the pings. */
@@ -880,7 +890,7 @@ describe('family helpers (step 79a1)', () => {
     expect(s.phone.read(s.socket())).toEqual([]);
     expect(await s.stored()).toBeUndefined();
     expect(await s.service.trust(n, 'webos')).toBe('trusted');
-    expect(s.phone.read(s.socket())).toEqual([{ k: 'trusted', re: n, key: s.tvKey.pk, tv: 'webos' }]);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'trusted', re: n, key: s.tvKey.pk, tv: 'webos', door: doorOf(s.tvKey) }]);
     expect(await s.stored()).toEqual({ tv: s.tvKey, phones: [{ id: ID, key: PHONE, name: 'iPhone', added: 5000 }] });
     expect(s.made()).toBe(1);
     // Answered once: the request is gone.
@@ -894,7 +904,8 @@ describe('family helpers (step 79a1)', () => {
     const n = await s.ask(PHONE, 'Sara');
     expect(await s.service.trust(n, 'tizen')).toBe('trusted');
     expect(s.made()).toBe(0);
-    expect(s.phone.read(s.socket())).toEqual([{ k: 'trusted', re: n, key: s.tvKey.pk, tv: 'tizen' }]);
+    // The door comes from the kept key pair (a restored TV keeps its door).
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'trusted', re: n, key: s.tvKey.pk, tv: 'tizen', door: doorOf(s.tvKey) }]);
     expect(await s.service.helpers()).toEqual([
       { id: ID, name: 'Sara', added: 5000 },
       { id: 'id000000001', name: 'Phone 1', added: 1001 },
@@ -961,7 +972,7 @@ describe('family helpers (step 79a1)', () => {
     const n = await s.ask();
     const results = await Promise.all([s.service.trust(n, 'tizen'), s.service.trust(n, 'tizen')]);
     expect(results).toEqual(['trusted', 'gone']);
-    expect(s.phone.read(s.socket())).toEqual([{ k: 'trusted', re: n, key: s.tvKey.pk, tv: 'tizen' }]);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'trusted', re: n, key: s.tvKey.pk, tv: 'tizen', door: doorOf(s.tvKey) }]);
     expect(((await s.stored()) as HelperRecord).phones).toHaveLength(1);
   });
 

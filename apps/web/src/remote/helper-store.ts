@@ -2,8 +2,8 @@
  * The phone's helper store (RELAY step 79a3, ADR-017 "The family helper"): the TVs this phone
  * helps, in IndexedDB `lablo-helper`, store `tvs`, one record per TV under a random id: this
  * phone's key pair for that TV (`sk`, `pk`), the TV's helper key from its `trusted` answer
- * (`tvKey`, 79b's room key), its platform and when it was kept. Keys are base64url. Step 79c's page
- * lists them.
+ * (`tvKey`, 79b's room key), its platform, its door's name (`door`, step 79b2a: where the phone
+ * knocks) and when it was kept. Keys are base64url. Step 79c's page lists them.
  *
  * A browser that won't open it (no IndexedDB, storage refused, a private window that blocks it)
  * gets no store: the page then sends nothing. A TV kept again (its `tvKey`) replaces its record in
@@ -27,6 +27,8 @@ export interface HelperTv {
   /** The TV's helper public key, from its `trusted`. */
   readonly tvKey: string;
   readonly tv: RelayTvPlatform;
+  /** The TV's door's name, from its `trusted` (step 79b2a): where this phone knocks, 16 bytes. */
+  readonly door: string;
   /** When the TV kept this phone, on the phone's clock (ms). */
   readonly added: number;
 }
@@ -40,6 +42,7 @@ export interface HelperStore {
 }
 
 const isKey = (value: unknown): value is string => typeof value === 'string' && fromBase64Url(value)?.length === 32;
+const isDoor = (value: unknown): value is string => typeof value === 'string' && fromBase64Url(value)?.length === 16;
 
 function isHelperTv(value: unknown): value is HelperTv {
   if (typeof value !== 'object' || value === null) return false;
@@ -50,6 +53,7 @@ function isHelperTv(value: unknown): value is HelperTv {
     isKey(tv.pk) &&
     isKey(tv.tvKey) &&
     (RELAY_TV_PLATFORMS as readonly unknown[]).includes(tv.tv) &&
+    isDoor(tv.door) &&
     Number.isFinite(tv.added)
   );
 }

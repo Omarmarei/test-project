@@ -1,5 +1,5 @@
 import type { RelayPhoneSession } from '@lablo/crypto';
-import { boxKeyPairFromSecretKey, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
+import { boxKeyPairFromSecretKey, relayDoorKey, relayDoorName, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
 import type { ByteTransport, RelaySocket, RpcHandlers, RpcPort, RpcServer } from '@lablo/data';
 import { openDatabase, relayHandlers, serveRpc } from '@lablo/data';
 import { IDBFactory as FakeIDBFactory } from 'fake-indexeddb';
@@ -438,7 +438,7 @@ describe('the data engine: relay (step 77c2a)', () => {
     phone.send({ k: 'trust', n: 2, key: phoneKey, name: 'Sara' });
     await vi.waitFor(() => expect(heard.filter(([name]) => name === 'request')).toEqual([['request', { session: 1, body: { k: 'trust', n: 2, name: 'Sara' } }]]));
     expect(await session.trust(2, 'tizen')).toBe('trusted');
-    expect(phone.bodies()).toEqual([{ k: 'trusted', re: 2, key: toBase64Url(HELPER_KEYS.publicKey), tv: 'tizen' }]);
+    expect(phone.bodies()).toEqual([{ k: 'trusted', re: 2, key: toBase64Url(HELPER_KEYS.publicKey), tv: 'tizen', door: toBase64Url(relayDoorName(relayDoorKey(HELPER_KEYS.secretKey))) }]);
     expect(t.workers[0]!.posted).toContain('trust');
 
     const id = toBase64Url(new Uint8Array(8).fill(9));

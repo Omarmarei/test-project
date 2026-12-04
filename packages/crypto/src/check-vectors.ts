@@ -13,6 +13,11 @@ import {
   backupKeys,
   boxKeyPairFromSecretKey,
   blocklistHash,
+  concatBytes,
+  relayDoorKey,
+  relayDoorName,
+  RELAY_HELPER_PROOF_LABEL,
+  RELAY_SESSION_LABEL,
   deriveBackupMaster,
   deriveHouseholdKey,
   fileCipherLength,
@@ -146,6 +151,21 @@ export interface CryptoVectors {
   }>;
   /** Keys of low order (hex): X25519 with each gives zero, so every side refuses them. */
   readonly relayLowOrder: readonly string[];
+  /**
+   * A helper's session (step 79b2a): the session's keys and reveal as in `relaySession` (the TV's
+   * room key is its helper key), the phone's helper secret, its proof over the session, and the
+   * TV's door key and name from the TV's helper secret (hex).
+   */
+  readonly relayHelper: ReadonlyArray<{
+    readonly tvSecretKey: string;
+    readonly phoneSecretKey: string;
+    readonly tvEphemeralSecretKey: string;
+    readonly reveal: string;
+    readonly helperSecretKey: string;
+    readonly proof: string;
+    readonly doorKey: string;
+    readonly doorName: string;
+  }>;
 }
 
 export interface VectorResult {
@@ -405,6 +425,9 @@ export async function checkVectors(vectors: CryptoVectors): Promise<VectorResult
       const bad = new Uint8Array(good.frame);
       bad.set(key, 1);
       if (start.accept(bad) !== null) out += 'the phone accepted it as the TV session key; ';
+      // As a helper's key, the TV refuses it, even with the proof anyone can make for it (X25519 gives zero).
+      const th = sha256(concatBytes(concatBytes(concatBytes(utf8(RELAY_SESSION_LABEL), tv.publicKey), start.frame.subarray(1)), good.frame.subarray(1, 33)));
+      if (good.session.checkHelper(key, hmacSha256(new Uint8Array(32), concatBytes(utf8(RELAY_HELPER_PROOF_LABEL), th)))) out += 'the TV took it as a helper key; ';
       // As the TV's room key, the phone won't start.
       let started = true;
       try {
@@ -413,6 +436,37 @@ export async function checkVectors(vectors: CryptoVectors): Promise<VectorResult
         started = false;
       }
       return out + (started ? 'the phone started with it as the TV key' : '');
+    });
+  }
+  for (let i = 0; i < vectors.relayHelper.length; i++) {
+    const v = vectors.relayHelper[i]!;
+    const tv = boxKeyPairFromSecretKey(fromHex(v.tvSecretKey));
+    const phone = boxKeyPairFromSecretKey(fromHex(v.phoneSecretKey));
+    const ephemeral = boxKeyPairFromSecretKey(fromHex(v.tvEphemeralSecretKey));
+    const helper = boxKeyPairFromSecretKey(fromHex(v.helperSecretKey));
+    const start = () => startRelaySession(tv.publicKey, phone, fromHex(v.reveal));
+    add(`relayHelper[${i}].door`, () => {
+      const key = relayDoorKey(fromHex(v.tvSecretKey));
+      return same('doorKey', toHex(key), v.doorKey) + same('doorName', toHex(relayDoorName(key)), v.doorName);
+    });
+    // The phone: its proof over the session it opened.
+    add(`relayHelper[${i}].phone`, () => {
+      const started = start();
+      const accepted = acceptRelaySession(tv, started.frame, new Uint8Array(0), ephemeral);
+      if (accepted === null) return 'the TV refused the open';
+      const opened = started.accept(accepted.frame);
+      return opened === null ? 'refused the accept' : same('proof', toHex(opened.session.helperProof(helper.secretKey)), v.proof);
+    });
+    // The TV: the proof checks for the helper's key, and neither a changed proof nor another key does.
+    add(`relayHelper[${i}].tv`, () => {
+      const accepted = acceptRelaySession(tv, start().frame, new Uint8Array(0), ephemeral);
+      if (accepted === null) return 'refused the open';
+      let out = accepted.session.checkHelper(helper.publicKey, fromHex(v.proof)) ? '' : 'refused the proof; ';
+      const wrong = fromHex(v.proof);
+      wrong[0] = wrong[0]! ^ 1;
+      if (accepted.session.checkHelper(helper.publicKey, wrong)) out += 'took a changed proof; ';
+      if (accepted.session.checkHelper(phone.publicKey, fromHex(v.proof))) out += 'took the proof for another key';
+      return out;
     });
   }
   // The engine's CSPRNG reaches tweetnacl (in a worker too); nothing to compare across engines.

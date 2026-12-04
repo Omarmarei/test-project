@@ -11,7 +11,9 @@ import { freshFactory } from '../packages/data/src/test-support';
  */
 
 const key = (fill: number): string => 'A'.repeat(42) + 'AEIMQUYcgkosw048'[fill % 16];
-const tvOf = (id: string, tvKey: string, added: number, tv: HelperTv['tv'] = 'tizen'): HelperTv => ({ id, sk: key(1), pk: key(2), tvKey, tv, added });
+/** A door's name (step 79b2a): 16 bytes, 22 characters, the last carrying 2 bits. */
+const door = (fill: number): string => 'B'.repeat(21) + 'AQgw'[fill % 4];
+const tvOf = (id: string, tvKey: string, added: number, tv: HelperTv['tv'] = 'tizen'): HelperTv => ({ id, sk: key(1), pk: key(2), tvKey, tv, door: door(1), added });
 
 /** The raw records in the store, as 79c would find them, and the store's keyPath. */
 function raw(factory: IDBFactory): Promise<unknown[]> {
@@ -55,7 +57,7 @@ describe("the phone's helper store (step 79a3)", () => {
     const factory = freshFactory();
     const store = await openHelperStore(factory);
     expect(store).not.toBeNull();
-    const tv = tvOf('one', key(3), 1000, 'webos');
+    const tv = { ...tvOf('one', key(3), 1000, 'webos'), door: door(2) };
     expect(await store!.keep(tv)).toBe(true);
     expect(await store!.list()).toEqual([tv]);
     store!.close();
@@ -91,6 +93,11 @@ describe("the phone's helper store (step 79a3)", () => {
       { ...good, id: 'k5', added: '1000' },
       { ...good, id: 'k6', added: Number.NaN },
       { id: 'k7' },
+      // The door's name (step 79b2a): 16 bytes, and needed.
+      { ...good, id: 'k9', door: undefined },
+      { ...good, id: 'k10', door: 'B'.repeat(21) + 'B' },
+      { ...good, id: 'k11', door: key(3) },
+      { ...good, id: 'k12', door: 16 },
       // Another version's number id (a valid key, not this version's).
       { ...good, id: 8 },
     ]) {

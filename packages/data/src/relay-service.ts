@@ -45,7 +45,7 @@
  * the worker stays small on Chromium 68.
  */
 import type { BoxKeyPair, RelayTvSession } from '@lablo/crypto';
-import { acceptRelaySession, fromBase64Url, newBoxKeyPair, randomBytes, relayFrameType, toBase64Url, utf8 } from '@lablo/crypto';
+import { acceptRelaySession, fromBase64Url, newBoxKeyPair, randomBytes, relayDoorKey, relayDoorName, relayFrameType, toBase64Url, utf8 } from '@lablo/crypto';
 import type { RelayRate } from '@lablo/protocol/relay';
 import {
   RELAY_CLOSE,
@@ -407,7 +407,8 @@ export class RelayService {
 
   /**
    * "Allow" for the `trust` the app was asked about (step 79a1): the phone kept (`keepHelper`), then
-   * `trusted` with the TV's helper public key and `tv`. `full` when the cap was reached meanwhile; a
+   * `trusted` with the TV's helper public key, `tv` and the door's name (step 79b2a, from the helper
+   * secret key's door key). `full` when the cap was reached meanwhile; a
    * write that fails answers `refused` (`failed`). `gone`: no such question (answered, or its
    * session ended), and nothing is written; a session that ends during the write gets no answer.
    */
@@ -432,7 +433,9 @@ export class RelayService {
       this.ack(session, n, 'full');
       return 'full';
     }
-    this.seal(session, { k: 'trusted', re: n, key: kept.tv.pk, tv });
+    // The door's name (step 79b2a), from the kept secret: a restored TV keeps its door.
+    const door = toBase64Url(relayDoorName(relayDoorKey(fromBase64Url(kept.tv.sk)!)));
+    this.seal(session, { k: 'trusted', re: n, key: kept.tv.pk, tv, door });
     return 'trusted';
   }
 

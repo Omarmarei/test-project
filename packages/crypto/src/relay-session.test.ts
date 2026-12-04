@@ -1,6 +1,8 @@
+import { createHmac } from 'node:crypto';
 import nacl from 'tweetnacl';
 import { describe, expect, it } from 'vitest';
 import { utf8 } from './bytes';
+import * as index from './index';
 import { hkdfSha256, sha256 } from './hash';
 import type { BoxKeyPair } from './pairing';
 import { boxKeyPairFromSecretKey, newBoxKeyPair } from './pairing';
@@ -10,6 +12,7 @@ import {
   RELAY_FRAME_LIMIT_BYTES,
   RELAY_OPEN_BYTES,
   RELAY_SAS_DIGITS,
+  RELAY_HELPER_PROOF_LABEL,
   RELAY_SEALED_MIN_BYTES,
   RELAY_SESSION_LABEL,
   acceptRelaySession,
@@ -550,5 +553,97 @@ describe('the relay session (step 77b1)', () => {
         expect(relayFrameType(frame)).toBeNull();
       }
     });
+  });
+});
+
+describe("a helper's proof (step 79b2a)", () => {
+  /** The phone's helper key pair for this TV (79a3's record), not its key for the session. */
+  const helper = boxKeyPairFromSecretKey(patternBytes(32, 45));
+  const other = boxKeyPairFromSecretKey(patternBytes(32, 46));
+
+  /** HMAC-SHA256 under X25519(helper secret, T) over the label and th, with Node's HMAC: never through the module. */
+  function handProof(helperSecret: Uint8Array, th: Uint8Array): Uint8Array {
+    const shared = nacl.scalarMult(helperSecret, tv.publicKey);
+    return new Uint8Array(createHmac('sha256', shared).update(join(utf8('lablo.helper.proof'), th)).digest());
+  }
+
+  it('pins its label by value', () => {
+    expect(RELAY_HELPER_PROOF_LABEL).toBe('lablo.helper.proof');
+  });
+
+  it("is HMAC-SHA256 under X25519(the helper's secret, T) over the label and the session's th, on both sides", () => {
+    const { phone, tv: tvSide } = handshake();
+    const proof = phone.helperProof(helper.secretKey);
+    expect(toHex(proof)).toBe(toHex(handProof(helper.secretKey, handKeys().th)));
+    expect(proof.length).toBe(32);
+    expect(tvSide.checkHelper(helper.publicKey, proof)).toBe(true);
+  });
+
+  it('holds for fresh keys too', () => {
+    const fresh = newBoxKeyPair();
+    const { phone, tv: tvSide } = handshake(false);
+    expect(tvSide.checkHelper(fresh.publicKey, phone.helperProof(fresh.secretKey))).toBe(true);
+  });
+
+  it("can't be carried into another session: each session's th makes its own", () => {
+    const first = handshake(false);
+    const second = handshake(false);
+    const proof = first.phone.helperProof(helper.secretKey);
+    expect(toHex(second.phone.helperProof(helper.secretKey))).not.toBe(toHex(proof));
+    expect(second.tv.checkHelper(helper.publicKey, proof)).toBe(false);
+    expect(first.tv.checkHelper(helper.publicKey, proof)).toBe(true);
+  });
+
+  it("refuses another helper's proof for this key, and this proof for another key", () => {
+    const { phone, tv: tvSide } = handshake();
+    expect(tvSide.checkHelper(helper.publicKey, phone.helperProof(other.secretKey))).toBe(false);
+    expect(tvSide.checkHelper(other.publicKey, phone.helperProof(helper.secretKey))).toBe(false);
+    expect(tvSide.checkHelper(other.publicKey, phone.helperProof(other.secretKey))).toBe(true);
+  });
+
+  it('refuses a proof with any bit changed, and one of the wrong length, without throwing', () => {
+    const { phone, tv: tvSide } = handshake();
+    const proof = phone.helperProof(helper.secretKey);
+    for (const [index, mask] of [
+      [0, 1],
+      [15, 0x80],
+      [31, 1],
+      [31, 0x80],
+    ] as const) {
+      const changed = proof.slice();
+      flip(changed, index, mask);
+      expect(tvSide.checkHelper(helper.publicKey, changed)).toBe(false);
+    }
+    expect(tvSide.checkHelper(helper.publicKey, proof.subarray(0, 31))).toBe(false);
+    expect(tvSide.checkHelper(helper.publicKey, join(proof, Uint8Array.of(0)))).toBe(false);
+    expect(tvSide.checkHelper(helper.publicKey, new Uint8Array(0))).toBe(false);
+    expect(tvSide.checkHelper(helper.publicKey, proof)).toBe(true);
+  });
+
+  it("refuses a helper key of the wrong length, and one of low order even with the proof anyone could make for it", () => {
+    const { tv: tvSide } = handshake();
+    const th = handKeys().th;
+    // X25519 with a low-order key is all zeros, so this proof needs no secret.
+    const zeroProof = new Uint8Array(createHmac('sha256', new Uint8Array(32)).update(join(utf8('lablo.helper.proof'), th)).digest());
+    for (const key of LOW_ORDER) expect(tvSide.checkHelper(key, zeroProof)).toBe(false);
+    expect(tvSide.checkHelper(helper.publicKey.subarray(0, 31), handProof(helper.secretKey, th))).toBe(false);
+    expect(tvSide.checkHelper(join(helper.publicKey, Uint8Array.of(0)), handProof(helper.secretKey, th))).toBe(false);
+  });
+
+  it("isn't the session's own keys or number", () => {
+    const { phone } = handshake();
+    const proof = toHex(phone.helperProof(helper.secretKey));
+    const keys = handKeys();
+    expect([toHex(keys.phoneToTv), toHex(keys.tvToPhone), toHex(keys.th)]).not.toContain(proof);
+  });
+
+  it("takes a helper secret of 32 bytes only", () => {
+    const { phone } = handshake();
+    expect(() => phone.helperProof(new Uint8Array(31))).toThrow(RangeError);
+    expect(() => phone.helperProof(new Uint8Array(33))).toThrow(RangeError);
+  });
+
+  it("is in crypto's index", () => {
+    expect(index.RELAY_HELPER_PROOF_LABEL).toBe(RELAY_HELPER_PROOF_LABEL);
   });
 });
