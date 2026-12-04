@@ -17,6 +17,7 @@ import { RemoteDriver } from './remote-driver';
  * - "springfield": five US cities, each with its state where the name repeats in that language
  *   (GeoNames' Arabic spells Illinois' Springfield its own way, so its row has no state);
  * - «مكة» and "mecca": Makkah, in the page's language;
+ * - «القدس» and "jerusalem": Jerusalem, under Palestine (step 78y2: a hand-list addition);
  * - "zzzz": no row, and the field's line says so;
  * - "riyadh": OK on the row closes the picker and answers Riyadh's id; the live screen is back
  *   where it was. Back on the field answers null.
@@ -33,6 +34,7 @@ const ROWS = {
     ar: ['سبرينغفيلد، MO، الولايات المتحدة', 'سبرينغفيلد، MA، الولايات المتحدة', 'سبرينج فيلد، الولايات المتحدة', 'سبرينغفيلد، OR، الولايات المتحدة', 'سبرينغفيلد، OH، الولايات المتحدة'],
   },
   makkah: { en: 'Makkah, Saudi Arabia', ar: 'مكة المكرمة، السعودية' },
+  jerusalem: { en: 'Jerusalem, Palestine', ar: 'القدس، فلسطين' },
   riyadh: { en: 'Riyadh, Saudi Arabia', ar: 'الرياض، السعودية' },
 } as const;
 
@@ -176,6 +178,19 @@ for (const { locale, tag } of [
       await remote.go('BACK', 'city-picker/field/0');
       await typeCity(remote, root, 'mecca', 1);
       expect((await readPicker(page)).rows).toEqual([ROWS.makkah[tag]]);
+      await remote.go('BACK', 'city-picker/field/0');
+    });
+
+    await test.step('«القدس» and "jerusalem": Jerusalem, under Palestine (step 78y2)', async () => {
+      await typeCity(remote, root, 'القدس', 1);
+      const drawn = await readPicker(page);
+      expect(drawn.rows).toEqual([ROWS.jerusalem[tag]]);
+      expect(drawn.nameFirst).toEqual([true]);
+      expect(drawn.cut).toEqual([]);
+      await shot(page, `city-picker-${tag}-jerusalem`);
+      await remote.go('BACK', 'city-picker/field/0');
+      await typeCity(remote, root, 'jerusalem', 1);
+      expect((await readPicker(page)).rows).toEqual([ROWS.jerusalem[tag]]);
       await remote.go('BACK', 'city-picker/field/0');
     });
 
