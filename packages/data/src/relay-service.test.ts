@@ -875,6 +875,10 @@ describe('family helpers (step 79a1)', () => {
     expect(JSON.stringify(s.events)).not.toContain(PHONE);
     // Nothing goes to the phone before the TV's answer.
     expect(s.phone.read(s.socket())).toEqual([]);
+    // Another number is no question: nothing kept, nothing sent.
+    expect(await s.service.trust(n + 1, 'webos')).toBe('gone');
+    expect(s.phone.read(s.socket())).toEqual([]);
+    expect(await s.stored()).toBeUndefined();
     expect(await s.service.trust(n, 'webos')).toBe('trusted');
     expect(s.phone.read(s.socket())).toEqual([{ k: 'trusted', re: n, key: s.tvKey.pk, tv: 'webos' }]);
     expect(await s.stored()).toEqual({ tv: s.tvKey, phones: [{ id: ID, key: PHONE, name: 'iPhone', added: 5000 }] });
@@ -940,6 +944,45 @@ describe('family helpers (step 79a1)', () => {
     expect(s.named('request').map((r) => r.body.n)).toEqual([first, third]);
   });
 
+  it('another request answered meanwhile leaves the question waiting', async () => {
+    const s = await helping();
+    const n = await s.ask();
+    const key = s.phone.request(s.socket(), { k: 'key', key: 'OK' });
+    expect(s.service.answer({ k: 'ack', re: key })).toBe(true);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: key }]);
+    // Still one question: a second trust is `busy`, and Allow answers the first.
+    const second = await s.ask(keyOf(51), 'Other');
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: second, why: 'busy' }]);
+    expect(await s.service.trust(n, 'tizen')).toBe('trusted');
+  });
+
+  it('Allow twice at once: one write, one `trusted`, the other `gone`', async () => {
+    const s = await helping();
+    const n = await s.ask();
+    const results = await Promise.all([s.service.trust(n, 'tizen'), s.service.trust(n, 'tizen')]);
+    expect(results).toEqual(['trusted', 'gone']);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'trusted', re: n, key: s.tvKey.pk, tv: 'tizen' }]);
+    expect(((await s.stored()) as HelperRecord).phones).toHaveLength(1);
+  });
+
+  it('no question for a phone gone while the TV read its helpers', async () => {
+    const s = await helping();
+    s.phone.request(s.socket(), { k: 'trust', key: PHONE, name: 'iPhone' });
+    s.phone.send(s.socket(), { k: 'bye' });
+    await settle();
+    expect(s.named('request')).toEqual([]);
+  });
+
+  it('no question for a trust main answered by its number while the TV read its helpers', async () => {
+    const s = await helping();
+    const n = s.phone.request(s.socket(), { k: 'trust', key: PHONE, name: 'iPhone' });
+    expect(s.service.answer({ k: 'ack', re: n, why: 'refused' })).toBe(true);
+    await settle();
+    expect(s.named('request')).toEqual([]);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: n, why: 'refused' }]);
+    expect(await s.service.trust(n, 'tizen')).toBe('gone');
+  });
+
   it("won't let main answer `trusted` itself: only `trust` sends the TV's key", async () => {
     const s = await helping();
     const n = await s.ask();
@@ -981,7 +1024,8 @@ describe('family helpers (step 79a1)', () => {
 
   it('a record that does not read lists as none, and is replaced at the next Allow', async () => {
     const s = await helping();
-    await s.keep({ tv: { pk: 'short', sk: 'short' }, phones: [] });
+    // Its phones read, its TV's key doesn't: none of them are listed.
+    await s.keep({ tv: { pk: 'short', sk: 'short' }, phones: phones(2, s.tvKey).phones });
     expect(await s.service.helpers()).toEqual([]);
     const n = await s.ask();
     expect(await s.service.trust(n, 'tizen')).toBe('trusted');

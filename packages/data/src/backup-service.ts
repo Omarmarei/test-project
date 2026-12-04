@@ -765,9 +765,7 @@ export function splitHousehold(stored: AnyProfile): { doc: AnyProfile; code: str
 
 /** A restored document without its `helpers` field (step 79a1), and the record it held (`null`: none, or one that doesn't read). */
 export function splitHelpers(stored: AnyProfile): { doc: AnyProfile; helpers: HelperRecord | null } {
-  const fields = stored as unknown as Record<string, unknown>;
-  if (!Object.prototype.hasOwnProperty.call(fields, HELPERS_FIELD)) return { doc: stored, helpers: null };
-  return { doc: withHelpers(stored, null) as AnyProfile, helpers: readHelpers(fields[HELPERS_FIELD]) };
+  return { doc: withHelpers(stored, null) as AnyProfile, helpers: readHelpers((stored as unknown as Record<string, unknown>)[HELPERS_FIELD]) };
 }
 
 /** Keeps a restored Lablo code as `{code}` in the restore's transaction, unless the TV keeps one of its own. */
