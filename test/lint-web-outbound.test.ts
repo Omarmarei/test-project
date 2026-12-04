@@ -283,6 +283,8 @@ describe('the remote page’s socket (RELAY step 77d2, ADR-017)', () => {
     'apps/web/src/remote/socket.tsx',
     'apps/web/src/remote/socket/index.ts',
     'apps/web/src/app/r/page.tsx',
+    'apps/web/src/app/h/page.tsx',
+    'apps/web/src/remote/HelperTvs.tsx',
     'apps/web/src/phone/api.ts',
     'apps/web/src/server/socket.ts',
   ])('refuses a WebSocket in every other file: %s', async (file) => {
@@ -316,6 +318,8 @@ describe('the helper page’s requests to the relay (RELAY step 79c1, ADR-017 "T
     'apps/web/src/remote/relay-http.tsx',
     'apps/web/src/remote/relay-http/index.ts',
     'apps/web/src/app/h/page.tsx',
+    'apps/web/src/remote/HelperTvs.tsx',
+    'apps/web/src/remote/RemotePage.tsx',
   ])('refuses fetch in the other remote files: %s', async (file) => {
     expect(await rejected(file, "export const a = () => fetch('https://relay.example/v1/rooms');\n")).toBe('no-restricted-globals');
   });

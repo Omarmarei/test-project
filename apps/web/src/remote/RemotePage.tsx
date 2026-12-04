@@ -15,7 +15,10 @@
  * renamed, moved or deleted (after a question), a list's channel moved or taken out, a group's
  * channel added to a list (a picker of the lists, read when it opens), and home's "New list" (step
  * 78f2b). Under the tabs, "Keep this phone as a helper" (step 79a3) asks the TV to keep this phone
- * (`helper-store.ts` keeps the TV's key on this phone). Every text comes from `catalog.ts`.
+ * (`helper-store.ts` keeps the TV's key on this phone), and its done note links to the helper's
+ * page. That page, `/h` (step 79c2), is this one in its helper entry: no fragment, the list of this
+ * phone's TVs and a connect to one (`remote.ts`'s `startHelpers`), drawn by `HelperTvs.tsx`. Every
+ * text comes from `catalog.ts`.
  */
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useMemo, useReducer, useRef } from 'react';
@@ -28,12 +31,14 @@ import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import { submitRemoteCode } from './code-entry';
 import { openHelperStore } from './helper-store';
+import type { HelperActs, HelperPage } from './HelperTvs';
+import { helperView } from './HelperTvs';
 import type { KeyRepeat, PadKey } from './pad';
 import { createKeyRepeat, PAD_ARROWS, PAD_CHANNELS, PAD_COLOURS, PAD_DIGITS, PAD_LABELS, PAD_TOP, padDigit } from './pad';
 import type { PhoneEndReason } from './phone-relay';
 import { REAL_PHONE_TIMERS } from './phone-relay';
-import type { Remote } from './remote';
-import { startRemote } from './remote';
+import type { Helpers, Remote } from './remote';
+import { startHelpers, startRemote } from './remote';
 import type { SeatStorage } from './seats';
 import { Seats } from './seats';
 import { browserSocket } from './socket';
@@ -89,6 +94,8 @@ export interface RemotePageProps {
   readonly initialLang: Lang;
   /** The relay's http(s) origin: the build's `LABLO_RELAY_ORIGIN`. */
   readonly base: string;
+  /** `/r`'s remote (the default: the QR's link or the typed code), or `/h`'s helper's page (step 79c2). */
+  readonly entry?: 'remote' | 'helper';
 }
 
 const END_TEXT: Readonly<Record<PhoneEndReason, { readonly title: MessageKey; readonly body: MessageKey; readonly action?: MessageKey }>> = {
@@ -125,11 +132,13 @@ function pageIndexedDb(): IDBFactory | null {
   }
 }
 
-export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
+export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePageProps): ReactNode {
   const [state, dispatch] = useReducer(reduceRemote, initialLang, initialRemoteState);
   const { lang, view } = state;
   const t: T = (key, values) => translate(lang, key, values);
   const remote = useRef<Remote | null>(null);
+  // The helper's page's controller (step 79c2): the same session's requests, and its list and forms.
+  const helpers = useRef<Helpers | null>(null);
   const langNow = useRef<Lang>(initialLang);
   const api = useMemo(() => createRemoteApi(), []);
   // The lineup as it shows (step 78f2a): an edit that went through reads its view again from it.
@@ -140,16 +149,25 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
 
   // The link in the fragment, joined once; closed when the page goes, joined again when it comes back
   // from the back-forward cache. A new QR opened in this tab changes only the fragment: load it again.
+  // The helper's page (step 79c2) reads no fragment: it starts on its list, a hide ends its connect
+  // (a bye), and back from the cache it shows the list (a TV that got the bye has left the room).
   useEffect(() => {
-    const started = startRemote(window.location.hash, {
+    const deps = {
       base,
       lang: () => langNow.current,
-      seats: new Seats(pageStorage()),
       socket: browserSocket,
       dispatch,
       rereads: () => rereadOf(lineupNow.current),
       helpers: () => openHelperStore(pageIndexedDb()),
-    });
+    };
+    let started: Remote;
+    if (entry === 'helper') {
+      const page = startHelpers(deps);
+      helpers.current = page;
+      started = page;
+    } else {
+      started = startRemote(window.location.hash, { ...deps, seats: new Seats(pageStorage()) });
+    }
     remote.current = started;
     const onHide = (): void => started.close();
     const onShow = (event: PageTransitionEvent): void => {
@@ -158,23 +176,24 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
     const onHash = (): void => window.location.reload();
     window.addEventListener('pagehide', onHide);
     window.addEventListener('pageshow', onShow);
-    window.addEventListener('hashchange', onHash);
+    if (entry !== 'helper') window.addEventListener('hashchange', onHash);
     return () => {
       window.removeEventListener('pagehide', onHide);
       window.removeEventListener('pageshow', onShow);
       window.removeEventListener('hashchange', onHash);
       started.close();
       remote.current = null;
+      helpers.current = null;
     };
-  }, [base]);
+  }, [base, entry]);
 
   // The document's language follows the page's; a join after a switch speaks the new one.
   useEffect(() => {
     langNow.current = lang;
     document.documentElement.lang = lang;
     document.documentElement.dir = dirOf(lang);
-    document.title = translate(lang, 'remote.meta.title');
-  }, [lang]);
+    document.title = translate(lang, entry === 'helper' ? 'helper.meta.title' : 'remote.meta.title');
+  }, [lang, entry]);
 
   // A new view takes the focus to its heading (a screen reader starts there).
   const heading = useRef<HTMLHeadingElement>(null);
@@ -303,7 +322,20 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
     },
     close: () => dispatch({ type: 'helperClose' }),
     button: helperButton,
+    tvs: `/h?lang=${lang}`,
   };
+  // The helper's page (step 79c2): its list's forms here, the rest the controller's.
+  const tvsActs: HelperActs = {
+    list: () => helpers.current?.list(),
+    connect: (id) => helpers.current?.connect(id),
+    disconnect: () => helpers.current?.disconnect(),
+    rename: (id, text) => helpers.current?.rename(id, text),
+    forget: (id) => helpers.current?.forget(id),
+    form: (form) => dispatch({ type: 'tvsForm', form }),
+    input: (text) => dispatch({ type: 'tvsInput', text }),
+    reload: () => window.location.reload(),
+  };
+  const helperPage: HelperPage | null = entry === 'helper' ? { lang, row: state.helping, acts: tvsActs } : null;
   // Back from the helper's section, the focus goes to its button.
   const helped = useRef(false);
   const helperOn = view.kind === 'connected' && view.helper !== null;
@@ -312,7 +344,7 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
     helped.current = helperOn;
   }, [helperOn]);
 
-  const entry: Entry = {
+  const coding: Entry = {
     input: (input) => dispatch({ type: 'codeInput', input }),
     // A code found sets the fragment: the page's hashchange loads the room, as a QR's link.
     submit: () =>
@@ -338,7 +370,7 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
           {t('lang.other')}
         </button>
       </header>
-      <main className="phone__main">{body(view, t, heading, act, entry, pad, typing, searching, lining, editing, helping, dirOf(lang), state.tvLang)}</main>
+      <main className="phone__main">{(helperPage === null ? undefined : helperView(view, t, heading, helperPage)) ?? body(view, t, heading, act, coding, pad, typing, searching, lining, editing, helping, dirOf(lang), state.tvLang)}</main>
     </div>
   );
 }
@@ -1337,6 +1369,8 @@ interface Helping {
   readonly ask: (helper: RemoteHelper) => void;
   readonly close: () => void;
   readonly button: RefObject<HTMLButtonElement | null>;
+  /** The helper's page in the page's language (step 79c2), for the done note's link. */
+  readonly tvs: string;
 }
 
 const HELPER_NOTE_TEXT: Readonly<Record<HelperNote, MessageKey>> = {
@@ -1416,6 +1450,10 @@ function HelperPanel({ t, helper, sas, enabled, helping }: { readonly t: T; read
         <button type="button" className="phone__button" onClick={helping.close} data-testid="helper-finish">
           {t('remote.helperFinish')}
         </button>
+        {/* The helper's page (step 79c2), to bookmark: this phone's TVs, and a connect from anywhere. */}
+        <a className="phone__act" href={helping.tvs} data-testid="helper-tvs">
+          {t('remote.helperTvs')}
+        </a>
       </>
     );
   } else {
@@ -1619,7 +1657,7 @@ function body(
   tvLang: string | null,
 ): ReactNode {
   switch (view.kind) {
-    // The helper's list and its ends (step 79c1's state): step 79c2 draws them, on `/h`; `/r` never reaches them.
+    // The helper's list and its ends: `HelperTvs.tsx` draws them on `/h` (step 79c2); `/r` never reaches them.
     case 'starting':
     case 'tvs':
     case 'helperEnded':

@@ -509,8 +509,8 @@ export type RemoteView =
   | { readonly kind: 'ended'; readonly why: PhoneEndReason }
   /** The helper's page (step 79c1): the TVs this phone helps, a form, a note. */
   | { readonly kind: 'tvs'; readonly rows: readonly HelperTvRow[]; readonly form: HelperTvsForm | null; readonly note: HelperTvsNote | null }
-  /** A helper's connect ended (step 79c1). */
-  | { readonly kind: 'helperEnded'; readonly why: HelperEnd };
+  /** A helper's connect ended (step 79c1); a `removed` TV's "Forget this TV" (step 79c2) waits while the store writes (`busy`), or wasn't written (`failed`). */
+  | { readonly kind: 'helperEnded'; readonly why: HelperEnd; readonly forget?: 'busy' | 'failed' };
 
 export interface RemoteState {
   readonly lang: Lang;
@@ -695,14 +695,19 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
       return view.kind === 'bad' || view.kind === 'code' || view.kind === 'tvs' || view.kind === 'helperEnded' ? state : { ...state, view: { kind: 'ended', why: event.why } };
     case 'tvs':
       return { ...state, helping: null, view: { kind: 'tvs', rows: event.rows ?? [], form: null, note: event.rows === null ? 'storage' : null } };
+    case 'tvsSaving':
+      // "Forget this TV" on a removed TV's end (step 79c2): the same write as the list's Forget.
+      if (view.kind === 'helperEnded') return view.why === 'removed' && view.forget !== 'busy' ? { ...state, view: { ...view, forget: 'busy' } } : state;
+      return view.kind === 'tvs' ? listed(state, view, event) : state;
+    case 'tvsFailed':
+      if (view.kind === 'helperEnded') return view.forget === 'busy' ? { ...state, view: { ...view, forget: 'failed' } } : state;
+      return view.kind === 'tvs' ? listed(state, view, event) : state;
     case 'tvsForm':
     case 'tvsInput':
     case 'tvsBad':
-    case 'tvsSaving':
-    case 'tvsFailed':
       return view.kind === 'tvs' ? listed(state, view, event) : state;
     case 'helperConnect': {
-      const from = (view.kind === 'tvs' && view.form?.busy !== true) || view.kind === 'helperEnded';
+      const from = (view.kind === 'tvs' && view.form?.busy !== true) || (view.kind === 'helperEnded' && view.forget !== 'busy');
       return from ? { ...state, helping: event.tv, view: { kind: 'connecting' } } : state;
     }
     case 'helperEnded':

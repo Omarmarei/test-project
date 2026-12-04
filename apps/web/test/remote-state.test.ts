@@ -1241,6 +1241,27 @@ describe("the helper's page (step 79c1)", () => {
     expect(run(silent, { type: 'helperEnded', why: 'over' })).toBe(silent);
   });
 
+  it('forgets the TV from its "removed" end (step 79c2): waiting while the store writes, then a note if it did not', () => {
+    const removed = run(helperConnected, { type: 'helperEnded', why: 'removed' });
+    const forgetting = run(removed, { type: 'tvsSaving' });
+    expect(forgetting.view).toEqual({ kind: 'helperEnded', why: 'removed', forget: 'busy' });
+    // One write at a time; no connect while it goes.
+    expect(run(forgetting, { type: 'tvsSaving' })).toBe(forgetting);
+    expect(run(forgetting, { type: 'helperConnect', tv: DEN })).toBe(forgetting);
+    const failed = run(forgetting, { type: 'tvsFailed' });
+    expect(failed.view).toEqual({ kind: 'helperEnded', why: 'removed', forget: 'failed' });
+    expect(run(failed, { type: 'tvsFailed' })).toBe(failed);
+    // Forget again from the note, and the list once it is written.
+    expect(run(failed, { type: 'tvsSaving' }).view).toEqual({ kind: 'helperEnded', why: 'removed', forget: 'busy' });
+    expect(run(forgetting, { type: 'tvs', rows: [LG] }).view).toEqual({ kind: 'tvs', rows: [LG], form: null, note: null });
+    // Only a removed TV is forgotten from its end; a failed write with none on its way says nothing.
+    for (const why of ['closed', 'limited', 'unreachable', 'silent', 'over', 'version'] as const) {
+      const ended = run(helperConnected, { type: 'helperEnded', why });
+      expect(run(ended, { type: 'tvsSaving' }), why).toBe(ended);
+    }
+    expect(run(removed, { type: 'tvsFailed' })).toBe(removed);
+  });
+
   it("goes back to the list (Disconnect, Back), forgetting the TV it helped", () => {
     for (const state of [helping, helperConnected, run(helperConnected, { type: 'helperEnded', why: 'over' })]) {
       expect(run(state, { type: 'tvs', rows: [LG] })).toEqual({ lang: 'en', tvLang: state.tvLang, helping: null, view: { kind: 'tvs', rows: [LG], form: null, note: null } });

@@ -3697,6 +3697,21 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
 - **Tests:** `relay-http.test.ts` (6), `test/phone-helper-store.test.ts` (+6), `phone-relay.test.ts` (+4), `remote-state.test.ts` (+10), `remote-controller.test.ts` (+26), `remote-origin.test.ts` (+2), `phone-catalog.test.ts`, `test/lint-web-outbound.test.ts`.
 - **Mutation** (`artifacts/mutate79c1.py`, the list first): 133/133, a passing control per group, each kill read at its test. Not counted: the knock's `!link.connected` guard (the client says `connected: false` only after a `connected: true` that knocked already: equivalent).
 
+**Built in step 79c2: the helper's page** (RELAY 79c2; ADR-017's "Built in step 79c2"):
+- **`apps/web/src/app/h/page.tsx`:** `/h` renders `RemotePage` with `entry="helper"`. Its language is `/r`'s rule (`pickLang`), its head `helper.meta.*`.
+- **`RemotePage.tsx`:**
+  - The `entry` prop (`'remote'`, the default, or `'helper'`). The helper's entry starts `startHelpers` with the same deps less `seats`, adds no `hashchange` listener, and sets the title `helper.meta.title`.
+  - `helperView(...) ?? body(...)` draws the helper's views first; `HelperActs` maps them to the controller (`helpers` ref) and to the `tvsForm`/`tvsInput` events.
+  - 79a3's done note gains the link `helper-tvs` (`<a class="phone__act" href="/h?lang=…">`).
+  - The code entry's local `entry` is now `coding`, because the prop is `entry`.
+- **`HelperTvs.tsx`:** `helperView(view, t, heading, page)` (`HelperPage`: the language, `state.helping`, the acts) draws `tvs`, a connect's `connecting`/`waiting`/`pairing`, its `connected` card and `helperEnded`, and leaves the rest (`starting`) to `/r`'s `body`. A connect's views need the TV it is with (`row`), which the controller names first. `tvName` gives a TV's name on this phone, else its platform's; `dayOf` formats the day kept (`ar-u-nu-latn` in Arabic).
+- **`state.ts`:** `helperEnded.forget?: 'busy' | 'failed'`. `tvsSaving` on a `removed` end gives `busy`, `tvsFailed` while busy gives `failed`, and `helperConnect` waits while busy.
+- **Words:** `remote.helperTvs` and 36 `helper.*` keys, English and Arabic (`phone-catalog.test.ts` checks both catalogs have the same keys).
+- **phone.css:** `.phone__tvs`, `.phone__tv`, `.phone .phone__tv-name` (`.phone p` beats a single class on a `<p>`), `.phone__tv > .phone__button`, and the way under a button scoped `.phone__card >`/`.phone__helper >`, so it stays out of a `.phone__pair`; `a.phone__act`.
+- **`test/lint-web-outbound.test.ts`:** the two new files refuse `fetch` and `WebSocket`.
+- **Tests:** `apps/web/test/helper-tvs.test.ts` (17, `renderToStaticMarkup`), `remote-state.test.ts` (+1), the e2e `phone-remote-api.spec.ts` "the helper's page (step 79c2)" (en and ar; `routeHelperPage` sends the page's open and knock from an address of its own, and holds a 429 or no answer).
+- **Mutation** (`artifacts/mutate79c2.py`, the list first): 108/110 (state 10/10, the views 61/62, the page 37/38 by `build:web` + the e2e), a passing control per group, each kill read at its line. Two equivalent survivors: `'ar'` for `'ar-u-nu-latn'` (ICU 78's `ar` has Latin digits already) and `<=` for the title's focus. Not driven: "Forget this TV"'s click and Reload (see ADR-017).
+
 ## 4. Build tooling and test strategy
 
 **Build pipeline** (`tools/build/build-tv.ts`):
