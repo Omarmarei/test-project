@@ -1911,9 +1911,11 @@ async function routeHelperPage(phone: Page, address: string): Promise<{ held: Ar
 /**
  * Step 79c2, the helper's page `/h`: a Node phone kept first ("Gran", so the TV's door stays open
  * once this phone is removed), then a Pixel 7 page kept through a new code's QR, which follows the
- * done note's link to `/h`. There, the TV by its platform's name; Connect (the room's open and the
- * knock from the page's own address) → connected, with the TV's mark naming the phone; Disconnect
- * → the list, the mark gone; Rename (a blank name refused, then saved); Forget's question and
+ * done note's link to `/h`. There, the TV by its platform's name; the head's title and description
+ * (`?lang=` over the browser's language), and the other language from the header; Connect (the
+ * room's open and the knock from the page's own address) → connected, with the TV's mark naming the
+ * phone; a new fragment that loads nothing again; Disconnect → the list, the mark gone; Rename (a
+ * blank name refused, then saved; Save and Cancel on one line); Forget's question and
  * Cancel; the open's 429 (`limited`) and no answer (`unreachable`); the TV removing this phone →
  * `removed`; Lablo closed on the TV → `closed`; Forget → the empty list. Three connects reach the
  * relay (with the QR's join, four phone joins from 127.0.0.1). Text-fit at 412 and 320 px.
@@ -1996,6 +1998,18 @@ for (const { locale, tag, n } of [
           expect(stripIsolates((await phone.getByTestId('tv-added').textContent()) ?? '')).toContain(String(new Date().getFullYear()));
           await expect(screen).toHaveAttribute('data-phone', 'left');
           expect(await phone.title()).toBe(say('helper.meta.title'));
+          // The page's own head, as a link's preview reads it: `?lang=` before the browser's language.
+          const head = await phone.request.get(new URL(`/h?lang=${tag}`, phone.url()).href, { headers: { 'Accept-Language': tag === 'ar' ? 'en' : 'ar' } });
+          expect(await head.text()).toContain(`<title>${say('helper.meta.title')}</title>`);
+          expect(await head.text()).toContain(`content="${say('helper.meta.description')}"`);
+          // The other language from the header: the words and the tab's title follow it (the head's title is the first language's), then back.
+          const other = tag === 'ar' ? 'en' : 'ar';
+          await phone.getByTestId('lang').click();
+          await expect(title).toHaveText(phoneSay(other, 'helper.tvs.title'));
+          await expect(phone).toHaveTitle(phoneSay(other, 'helper.meta.title'));
+          await phone.getByTestId('lang').click();
+          await expect(phone).toHaveTitle(say('helper.meta.title'));
+          await expect(phone).toHaveURL(new RegExp(`/h\\?lang=${tag}$`));
           await phoneFits(phone, `helper-page-${tag}-list`, found);
         });
 
@@ -2010,7 +2024,12 @@ for (const { locale, tag, n } of [
           await expect(mark).toHaveAttribute('data-count', '1', { timeout: 10_000 });
           expect((await page.getByTestId('helper-mark-line').allTextContents()).map(stripIsolates)).toEqual([words['remote.helperConnected'].replace('{name}', name)]);
           await phoneFits(phone, `helper-page-${tag}-connected`, found);
-          await phone.getByTestId('tv-disconnect').click();
+          // A new fragment on /h loads nothing again (on /r it is a new QR's room): the connect stays, and this mark to the end.
+          await phone.evaluate(() => {
+            (window as { kept?: boolean }).kept = true;
+            window.location.hash = 'x';
+          });
+          await phone.getByTestId('tv-disconnect').click({ timeout: 10_000 });
           await expect(view).toHaveAttribute('data-view', 'tvs');
           await expect(mark).toHaveCount(0, { timeout: 10_000 });
         });
@@ -2020,6 +2039,9 @@ for (const { locale, tag, n } of [
           const field = phone.getByTestId('tv-name-input');
           await expect(field).toHaveValue(platform);
           await expect(field).toBeFocused();
+          // Save and Cancel share a line: an end's rule for the way under its button stays out of a pair.
+          const [save, cancel] = await Promise.all([phone.getByTestId('tv-save').boundingBox(), phone.getByTestId('tv-cancel').boundingBox()]);
+          expect(cancel!.y).toBeCloseTo(save!.y, 0);
           await phoneFits(phone, `helper-page-${tag}-rename`, found);
           await field.fill('   ');
           await phone.getByTestId('tv-save').click();
@@ -2106,6 +2128,7 @@ for (const { locale, tag, n } of [
           await expect(phone.getByTestId('tv')).toHaveCount(0);
           await expect(title).toBeFocused();
           expect(await keptTvs(phone)).toEqual([]);
+          expect(await phone.evaluate(() => (window as { kept?: boolean }).kept)).toBe(true);
           await phoneFits(phone, `helper-page-${tag}-empty`, found);
         });
         // The browser's own lines for the answers this test makes fail (the 429, the abort, the closed door's 404) aside.
