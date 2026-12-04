@@ -32,6 +32,9 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  *   the code on screen, and nothing of the code, the key or the label is in the clear.
  * - "Done": the page has "Show the Lablo code", and one TV on the licence. With no PIN, it shows
  *   at once; with a parental PIN set, after the PIN (a wrong one shows nothing).
+ * - Step 78y1, with the PIN set: "Your TVs" asks it too. Back on the pad opens nothing (the focus
+ *   back on "Your TVs"), a wrong PIN shows nothing, the right one the list; its "Add a TV" opens
+ *   with no second PIN.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const DAY = 86_400_000;
@@ -171,6 +174,39 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('licence-code-value')).toHaveAttribute('data-code', code, { timeout: 15_000 });
       await page.screenshot({ path: path.join(SHOTS, `licence-household-${tag}-pin.png`) });
       await remote.go('OK', 'licence/actions/1');
+      await remote.go('BACK', settingsRow('licence'));
+    });
+
+    await test.step('Your TVs with the PIN set (step 78y1): Back on the pad opens nothing; a wrong PIN shows nothing; the right one the list, whose "Add a TV" asks no more', async () => {
+      // The list's root (the page's "Your TVs" button shares its test id, and a button has `data-state`).
+      const list = page.locator('[data-testid="licence-tvs"][data-count]');
+      await remote.go('OK', 'licence/actions/0');
+      await remote.go(next, 'licence/actions/1');
+      await remote.go(next, 'licence/actions/2');
+      expect(await text(page, 'licence-tvs')).toBe(words['licence.tvs']);
+      await remote.press('OK');
+      await expect.poll(() => pad(page).then((p) => p.purpose)).toBe('check');
+      // Back: the pad closes and nothing opens, the focus back on "Your TVs".
+      await remote.go('BACK', 'licence/actions/2');
+      await expect(page.getByTestId('pin')).toHaveCount(0);
+      await expect(list).toHaveCount(0);
+      await remote.press('OK');
+      await expect.poll(() => pad(page).then((p) => p.purpose)).toBe('check');
+      await typePin(remote, '0000');
+      await expect.poll(() => pad(page).then((p) => p.problem)).toBe('wrong');
+      await expect(list).toHaveCount(0);
+      await typePin(remote, PIN);
+      await remote.expectFocus('licence-tvs/rows/0', 15_000);
+      await expect(list).toHaveAttribute('data-count', '1', { timeout: 30_000 });
+      await expect(page.getByTestId('pin')).toHaveCount(0);
+      await page.screenshot({ path: path.join(SHOTS, `licence-household-${tag}-tvs-pin.png`) });
+      // "Add a TV" opens at once: the list came after the PIN.
+      await remote.go('DOWN', 'licence-tvs/actions/0');
+      expect(await text(page, 'licence-tvs-add')).toBe(words['licence.addTv']);
+      await remote.go('OK', 'licence-add-tv/field/0');
+      await expect(page.getByTestId('pin')).toHaveCount(0);
+      await remote.go('BACK', 'licence-tvs/actions/0');
+      await remote.go('BACK', 'licence/actions/2');
       await remote.go('BACK', settingsRow('licence'));
     });
 
