@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { E2E_DATABASE, E2E_PAYMENTWALL_ENV, E2E_SALE_ENV, E2E_SAMSUNG_ENV, E2E_SAMSUNG_PORT, serverUrl, withDatabase } from './apps/web/test/web-db';
-import { REMOTE_RELAY_LOG, REMOTE_RELAY_ORIGIN, REMOTE_RELAY_PORT, REMOTE_RELAY_STATE, REMOTE_RELAY_TTL_MS } from './e2e/remote-relay';
+import { REMOTE_RELAY_COMMAND, REMOTE_RELAY_LOG, REMOTE_RELAY_ORIGIN } from './e2e/remote-relay';
 
 /**
  * `pnpm e2e:web` (docs/runbooks/web.md), against `next start` (needs `pnpm build:web`) and a fresh
@@ -87,7 +87,7 @@ export default defineConfig({
       // relay:dev` on the port stops the run), rooms of 30 s, and a local address key (step 78y3: without one the
       // relay opens no room; not a secret). Its config is the relay's with 240 joins a minute (step 79e1,
       // apps/relay/wrangler.e2e.json): every browser of the run joins from 127.0.0.1.
-      command: `pnpm --filter @lablo/relay exec wrangler dev --config wrangler.e2e.json --ip 127.0.0.1 --port ${REMOTE_RELAY_PORT} --persist-to ${REMOTE_RELAY_STATE} --var LABLO_RELAY_TTL_MS:${REMOTE_RELAY_TTL_MS} --var LABLO_RELAY_ADDRESS_KEY:lablo-local-relay-address-key-not-secret`,
+      command: REMOTE_RELAY_COMMAND,
       url: `${REMOTE_RELAY_ORIGIN}/v1/health`,
       reuseExistingServer: false,
       timeout: 90_000,
