@@ -15,7 +15,9 @@ provided as is.
   warranty.
 - **Changed by Lablo:** only some cities are kept (below); coordinates are rounded to hundredths of
   a degree; Arabic names are chosen, stripped of tashkeel, corrected, or written where GeoNames has
-  none (`tools/cities/src/hand.ts`); some English names are changed and spellings added for search.
+  none (`tools/cities/src/hand.ts`); some English names are changed and spellings added for search;
+  a city is filed under another country (Jerusalem, which GeoNames files under Israel, under
+  Palestine: `hand.ts`'s `add`, step 78y2).
 
 About's info page and the terms carry the same credit, with the licence's address (step 69c2:
 `GEONAMES_CREDIT` in `packages/protocol/src/legal.ts`; CC BY 4.0 §3(a): the creator, the licence, its
@@ -32,6 +34,9 @@ link, the disclaimer, and that the data was changed).
 - Europe's of 250,000 or more (the EU's large members, the UK, Norway, Switzerland, the Balkans,
   Türkiye);
 - every capital there;
+- Jerusalem, under Palestine as «القدس» / Jerusalem (GeoNames' row 281184, its point and
+  population; GeoNames files it under Israel, and East Jerusalem under Palestine only as a city
+  section);
 
 and leaves out city sections, settlements, destroyed places and groups of places (GeoNames' `PPLX`,
 `STLMT`, `PPLW`, `PPLQ`, `PPLH`, `PPLS`), and the towns `hand.ts` excludes.
