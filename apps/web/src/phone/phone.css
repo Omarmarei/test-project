@@ -457,6 +457,7 @@
 .phone__card > .phone__button + .phone__act,
 .phone__helper > .phone__button + .phone__act {
   margin-top: 0.5rem;
+  text-align: center;
 }
 
 /* The done note's link to the helper's page, drawn as its buttons. */

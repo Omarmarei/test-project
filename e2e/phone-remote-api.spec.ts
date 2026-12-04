@@ -5,6 +5,7 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
+import type { MessageKey as PhoneKey } from '../apps/web/src/phone/catalog';
 import { AR as PHONE_AR, EN as PHONE_EN, t as phoneSay } from '../apps/web/src/phone/catalog';
 import type { PhoneOutcome, PhoneRelayEvents, PhoneSocket } from '../apps/web/src/remote/phone-relay';
 import { PhoneRelay, newPhoneSeatKey } from '../apps/web/src/remote/phone-relay';
@@ -112,8 +113,10 @@ import { misfits } from './text-fit';
  * 2001:db8:79a3::/48 (above e2e/remote-page-api.spec.ts's, at 0x100 · n + seed). The helper
  * listener's (step 79b3a) and what the TV shows of its helpers (step 79b3b) share
  * 2001:db8:79b3::/48: 79b3a's at 0x100 + seed, 79b3b's at 0x100 · (n + 1) + seed, its second
- * helper 0x80 above. Each test opens 1 to 4 rooms; every room on show registers a
- * typed code with the web server through the test front.
+ * helper 0x80 above. The helper's page's (step 79c2) are a /64 of 2001:db8:79c2::/48 at 0x100 · n
+ * + seed: the TV's rooms from ::1, the phone page's opens and knocks from ::3 (`page.route`, so
+ * they aren't 127.0.0.1's), the test's own knocks from ::4. Each test opens 1 to 4 rooms; every
+ * room on show registers a typed code with the web server through the test front.
  *
  * The relay's 60 joins a minute for 127.0.0.1 are the browsers' (the TV's sockets and the phone
  * pages'): the phones played in Node join from a /64 of their own (`NODE_PHONES`, 2001:db8:70e0::/48;
@@ -1844,6 +1847,273 @@ for (const { locale, tag, n } of [
       });
     } finally {
       for (const one of open) one.close();
+    }
+    expect(found).toEqual({});
+    expect(errors).toEqual([]);
+  });
+}
+
+/** The phone page's widths for the helper's page (step 79c2): a Pixel 7's, and a small phone's. */
+const PHONE_WIDTHS = [412, 320] as const;
+
+/**
+ * The phone page as it shows: no text out of its box and no button, field or link under 48 px, at
+ * each of `PHONE_WIDTHS` (then back), with a shot of each. What doesn't fit goes in `found`.
+ */
+async function phoneFits(phone: Page, name: string, found: Record<string, unknown>): Promise<void> {
+  const size = phone.viewportSize()!;
+  for (const width of PHONE_WIDTHS) {
+    await phone.setViewportSize({ width, height: size.height });
+    await phone.evaluate(() => document.fonts.ready.then(() => undefined));
+    const list = await misfits(phone);
+    if (list.length > 0) found[`${name}-${width}`] = list;
+    const small = await phone
+      .getByTestId('remote')
+      .locator('button, input, a')
+      .evaluateAll((elements) =>
+        elements.flatMap((element) => {
+          const box = element.getBoundingClientRect();
+          if ((box.width === 0 && box.height === 0) || (box.width >= 47.5 && box.height >= 47.5)) return [];
+          return [`${element.getAttribute('data-testid') ?? element.className} ${Math.round(box.width)}x${Math.round(box.height)}`];
+        }),
+      );
+    if (small.length > 0) found[`${name}-${width}-taps`] = small;
+    await phone.screenshot({ path: `artifacts/screenshots/${name}-${width}.png`, fullPage: true });
+  }
+  await phone.setViewportSize(size);
+}
+
+/**
+ * The helper's page's requests to the relay (step 79c2): the room's open and the knock go out with
+ * `address` as Cloudflare's caller, off the browsers' 127.0.0.1, unless the test holds an answer
+ * for an open (a status, or `abort` for no answer at all). Counts what reached the relay.
+ */
+async function routeHelperPage(phone: Page, address: string): Promise<{ held: Array<number | 'abort'>; opened: () => number; knocked: () => number }> {
+  const held: Array<number | 'abort'> = [];
+  let opened = 0;
+  let knocked = 0;
+  await phone.route(`${REMOTE_RELAY_ORIGIN}/v1/**`, async (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.continue();
+    if (/^\/v1\/doors\/[A-Za-z0-9_-]+\/knock$/.test(new URL(request.url()).pathname)) {
+      knocked += 1;
+    } else {
+      const answer = held.shift();
+      if (answer === 'abort') return route.abort();
+      if (answer !== undefined) return route.fulfill({ status: answer, headers: { 'Access-Control-Allow-Origin': '*' }, body: '{}' });
+      opened += 1;
+    }
+    return route.continue({ headers: { ...request.headers(), 'cf-connecting-ip': address } });
+  });
+  return { held, opened: () => opened, knocked: () => knocked };
+}
+
+/**
+ * Step 79c2, the helper's page `/h`: a Node phone kept first ("Gran", so the TV's door stays open
+ * once this phone is removed), then a Pixel 7 page kept through a new code's QR, which follows the
+ * done note's link to `/h`. There, the TV by its platform's name; Connect (the room's open and the
+ * knock from the page's own address) → connected, with the TV's mark naming the phone; Disconnect
+ * → the list, the mark gone; Rename (a blank name refused, then saved); Forget's question and
+ * Cancel; the open's 429 (`limited`) and no answer (`unreachable`); the TV removing this phone →
+ * `removed`; Lablo closed on the TV → `closed`; Forget → the empty list. Three connects reach the
+ * relay (with the QR's join, four phone joins from 127.0.0.1). Text-fit at 412 and 320 px.
+ */
+for (const { locale, tag, n } of [
+  { locale: 'en-US', tag: 'en', n: 1 },
+  { locale: 'ar-SA', tag: 'ar', n: 2 },
+] as const) {
+  test(`the helper's page (step 79c2): this phone's TVs on /h, Connect and Disconnect, Rename, each end, Forget (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(300_000);
+    const words = tag === 'ar' ? AR : ENGLISH;
+    const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const block = (0x100 * n + SEED).toString(16);
+    const rooms = await routeRooms(page, `2001:db8:79c2:${block}::1`);
+    const screen: Locator = page.getByTestId('remote');
+    const helpers = page.getByTestId('helpers');
+    const mark = page.getByTestId('helper-mark');
+    const name = tag === 'ar' ? 'هاتف ليلى' : "Layla's phone";
+    const renamed = tag === 'ar' ? 'تلفاز الصالة' : 'Living room TV';
+    const say = (key: PhoneKey, values?: Readonly<Record<string, string | number>>): string => phoneSay(tag, key, values);
+    const platform = say('helper.tvs.tizen');
+    const found: Record<string, unknown> = {};
+    const open: { close(): void }[] = [];
+    const context = await browser.newContext({ ...devices['Pixel 7'], locale });
+
+    try {
+      await withFront(async (front) => {
+        await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(front.origin)}`));
+        await openSettings(remote, next);
+        await toSettingsRow(remote, 'remote');
+        await remote.press('OK');
+        await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+        await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+        const phone = await context.newPage();
+        const phoneErrors = trackErrors(phone);
+        const relay = await routeHelperPage(phone, `2001:db8:79c2:${block}::3`);
+        const view = phone.getByTestId('remote');
+        const title = phone.locator('h1');
+
+        await test.step('Gran kept from a phone in Node; a new code; this phone kept through its page, and the done note\'s link', async () => {
+          const qr = await nodePhone((await screen.getAttribute('data-link'))!, tag);
+          open.push(qr.relay);
+          const asked = qr.relay.request({ k: 'trust', key: toBase64Url(newBoxKeyPair().publicKey), name: 'Gran' });
+          await expectShown(page, 'phone-trust');
+          await remote.press('OK');
+          expect(await asked).toMatchObject({ ok: true, answer: { k: 'trusted' } });
+          await expectShown(page, '');
+          qr.relay.close();
+          await expect(screen).toHaveAttribute('data-phone', 'left');
+          const first = await screen.getAttribute('data-link');
+          await remote.go(next, 'phone-remote/actions/1');
+          await remote.press('OK');
+          await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+          await expect(screen).not.toHaveAttribute('data-link', first!);
+          await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+          expect(rooms.opened()).toBe(2);
+
+          await phone.goto((await screen.getAttribute('data-link'))!);
+          await expect(view).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
+          await phone.getByTestId('helper-open').click();
+          await phone.getByTestId('helper-name').fill(name);
+          await phone.getByTestId('helper-ask').click();
+          await expectShown(page, 'phone-trust');
+          await remote.press('OK');
+          await expect(phone.getByTestId('helper')).toHaveAttribute('data-step', 'done');
+          await expectShown(page, '');
+          await expect(phone.getByTestId('helper-tvs')).toHaveText(say('remote.helperTvs'));
+          await phoneFits(phone, `helper-page-${tag}-done`, found);
+        });
+
+        await test.step('/h from the link: the TV by its platform\'s name, kept today; the remote\'s session ended', async () => {
+          await phone.getByTestId('helper-tvs').click();
+          await expect(phone).toHaveURL(new RegExp(`/h\\?lang=${tag}$`));
+          await expect(view).toHaveAttribute('data-view', 'tvs', { timeout: 10_000 });
+          await expect(title).toHaveText(say('helper.tvs.title'));
+          await expect(phone.getByTestId('tv')).toHaveCount(1);
+          await expect(phone.getByTestId('tv-name')).toHaveText(platform);
+          expect(stripIsolates((await phone.getByTestId('tv-added').textContent()) ?? '')).toContain(String(new Date().getFullYear()));
+          await expect(screen).toHaveAttribute('data-phone', 'left');
+          expect(await phone.title()).toBe(say('helper.meta.title'));
+          await phoneFits(phone, `helper-page-${tag}-list`, found);
+        });
+
+        await test.step("Connect: the room's open and one knock from the page's address; connected, and the TV's mark names this phone; Disconnect: the list, the mark gone", async () => {
+          await phone.getByTestId('tv-connect').click();
+          await expect(view).toHaveAttribute('data-view', 'connected', { timeout: 20_000 });
+          await expect(title).toHaveText(say('helper.tvs.connectedTitle', { name: platform }));
+          await expect(phone.getByTestId('status')).toHaveAttribute('data-link', 'up');
+          await expect(phone.getByTestId('sas')).toHaveCount(0);
+          await expect(phone.getByTestId('tabs')).toHaveCount(0);
+          expect({ opened: relay.opened(), knocked: relay.knocked() }).toEqual({ opened: 1, knocked: 1 });
+          await expect(mark).toHaveAttribute('data-count', '1', { timeout: 10_000 });
+          expect((await page.getByTestId('helper-mark-line').allTextContents()).map(stripIsolates)).toEqual([words['remote.helperConnected'].replace('{name}', name)]);
+          await phoneFits(phone, `helper-page-${tag}-connected`, found);
+          await phone.getByTestId('tv-disconnect').click();
+          await expect(view).toHaveAttribute('data-view', 'tvs');
+          await expect(mark).toHaveCount(0, { timeout: 10_000 });
+        });
+
+        await test.step('Rename: a blank name refused, a new one saved and listed; Forget asks, and Cancel keeps the TV', async () => {
+          await phone.getByTestId('tv-rename').click();
+          const field = phone.getByTestId('tv-name-input');
+          await expect(field).toHaveValue(platform);
+          await expect(field).toBeFocused();
+          await phoneFits(phone, `helper-page-${tag}-rename`, found);
+          await field.fill('   ');
+          await phone.getByTestId('tv-save').click();
+          await expect(phone.getByTestId('tv-name-hint')).toHaveText(say('helper.tvs.nameError'));
+          await expect(field).toHaveAttribute('aria-invalid', 'true');
+          await field.fill(renamed);
+          await phone.getByTestId('tv-save').click();
+          await expect(phone.getByTestId('tv-form')).toHaveCount(0);
+          await expect(phone.getByTestId('tv-name')).toHaveText(renamed);
+          await expect(phone.getByTestId('tv-rename')).toBeFocused();
+          expect(await keptTvs(phone)).toEqual([expect.objectContaining({ name: renamed })]);
+
+          await phone.getByTestId('tv-forget').click();
+          await expect(phone.getByTestId('tv-form')).toHaveAttribute('data-form', 'forget');
+          await expect(phone.getByTestId('tv-form')).toContainText(say('helper.tvs.forgetTitle', { name: renamed }));
+          await expect(phone.getByTestId('tv-cancel')).toBeFocused();
+          await phoneFits(phone, `helper-page-${tag}-forget`, found);
+          await phone.getByTestId('tv-cancel').click();
+          await expect(phone.getByTestId('tv-form')).toHaveCount(0);
+          await expect(phone.getByTestId('tv-forget')).toBeFocused();
+        });
+
+        await test.step('the room\'s open answered 429 (limited), then not at all (unreachable): Try again, Back to your TVs', async () => {
+          relay.held.push(429, 'abort');
+          await phone.getByTestId('tv-connect').click();
+          await expect(view).toHaveAttribute('data-view', 'helperEnded');
+          await expect(phone.getByTestId('status')).toHaveAttribute('data-why', 'limited');
+          await expect(phone.getByTestId('status')).toHaveText(say('helper.tvs.limited'));
+          await expect(title).toHaveText(say('helper.tvs.failedTitle', { name: renamed }));
+          await phoneFits(phone, `helper-page-${tag}-limited`, found);
+          await phone.getByTestId('tv-again').click();
+          await expect(phone.getByTestId('status')).toHaveAttribute('data-why', 'unreachable');
+          await expect(phone.getByTestId('status')).toHaveText(say('helper.tvs.unreachable'));
+          await phone.getByTestId('tv-back').click();
+          await expect(view).toHaveAttribute('data-view', 'tvs');
+          expect({ opened: relay.opened(), knocked: relay.knocked() }).toEqual({ opened: 1, knocked: 1 });
+        });
+
+        await test.step('the TV removes this phone (Gran keeps its door open): Connect → removed, with Forget this TV', async () => {
+          await remote.go('BACK', settingsRow('remote'));
+          await fromSettingsRow(remote, 'remote', 'helpers');
+          await remote.go('OK', 'helpers/rows/0');
+          await expect(helpers).toHaveAttribute('data-count', '2');
+          // The newest first: this phone, then Gran.
+          await expect(page.getByTestId('helpers-row-0-name')).toHaveText(name);
+          await remote.go('OK', 'helper-remove/actions/0');
+          await remote.press('OK');
+          await expect(helpers).toHaveAttribute('data-count', '1');
+          await phone.getByTestId('tv-connect').click();
+          await expect(view).toHaveAttribute('data-view', 'helperEnded', { timeout: 20_000 });
+          await expect(phone.getByTestId('status')).toHaveAttribute('data-why', 'removed');
+          await expect(phone.getByTestId('status')).toHaveText(say('helper.tvs.removed'));
+          await expect(phone.getByTestId('tv-forget-this')).toHaveText(say('helper.tvs.forgetThis'));
+          await phoneFits(phone, `helper-page-${tag}-removed`, found);
+          await phone.getByTestId('tv-back').click();
+          await expect(view).toHaveAttribute('data-view', 'tvs');
+        });
+
+        await test.step('Lablo closed on the TV: Connect → closed', async () => {
+          const door = ((await keptTvs(phone))[0] as { door: string }).door;
+          await page.close();
+          // The relay hears the TV's socket close: its door answers 404 before the page knocks.
+          const knock = (): Promise<number> =>
+            fetch(`${REMOTE_RELAY_ORIGIN}/v1/doors/${door}/knock`, {
+              method: 'POST',
+              body: JSON.stringify({ room: 'A'.repeat(22) }),
+              headers: { 'Content-Type': 'text/plain;charset=UTF-8', 'cf-connecting-ip': `2001:db8:79c2:${block}::4` },
+            }).then((answer) => answer.status);
+          await expect.poll(knock, { message: 'the door closed', intervals: [250, 500, 1000], timeout: 15_000 }).toBe(404);
+          await phone.getByTestId('tv-connect').click();
+          await expect(view).toHaveAttribute('data-view', 'helperEnded', { timeout: 20_000 });
+          await expect(phone.getByTestId('status')).toHaveAttribute('data-why', 'closed');
+          await expect(phone.getByTestId('status')).toHaveText(say('helper.tvs.closed'));
+          await phoneFits(phone, `helper-page-${tag}-closed`, found);
+          await phone.getByTestId('tv-back').click();
+          await expect(view).toHaveAttribute('data-view', 'tvs');
+          expect({ opened: relay.opened(), knocked: relay.knocked() }).toEqual({ opened: 3, knocked: 3 });
+        });
+
+        await test.step('Forget: the question, then the empty list, and nothing kept', async () => {
+          await phone.getByTestId('tv-forget').click();
+          await phone.getByTestId('tv-forget-confirm').click();
+          await expect(phone.getByTestId('tvs-empty')).toHaveText(say('helper.tvs.empty'));
+          await expect(phone.getByTestId('tv')).toHaveCount(0);
+          await expect(title).toBeFocused();
+          expect(await keptTvs(phone)).toEqual([]);
+          await phoneFits(phone, `helper-page-${tag}-empty`, found);
+        });
+        // The browser's own lines for the answers this test makes fail (the 429, the abort, the closed door's 404) aside.
+        expect(phoneErrors.filter((error) => !error.startsWith('console: Failed to load resource'))).toEqual([]);
+      });
+    } finally {
+      for (const one of open) one.close();
+      await context.close();
     }
     expect(found).toEqual({});
     expect(errors).toEqual([]);
