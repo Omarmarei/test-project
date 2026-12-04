@@ -205,6 +205,11 @@ describe('the bundled companion worker', () => {
     expect(socket.texts).toEqual([RELAY_PING]);
     expect([socket.onopen, socket.onmessage, socket.onclose, socket.onerror]).toEqual([null, null, null, null]);
     expect(heard.map(([name]) => name)).toEqual(['link', 'hello', 'request', 'request']);
+
+    // The same bundle serves the helper listener's calls (step 79b2b); this realm has no database: `failed`.
+    const served = client as unknown as { call(method: string, req?: unknown): Promise<unknown> };
+    expect(await served.call('listen', { base: BASE, lang: 'ar' })).toBe('failed');
+    expect(await served.call('helpersChanged')).toBe(false);
     client.close();
   }, 120_000);
 });
