@@ -66,7 +66,15 @@
  * and keeps it as `{code}` only where the TV keeps no code of its own: a TV's own household is
  * never replaced.
  *
- * `kv` holds two things that can't be rebuilt from the providers: the backup code, and the Lablo code.
+ * **The family helpers** (step 79a1, ADR-017 "The family helper"): the companion worker's `kv`
+ * record (`relay.helpers`: the TV's helper key pair and its trusted phones) is sealed whole as the
+ * document's `helpers` field, after `household`, whatever the logins switch says (a helper key is
+ * no provider's login). It counts in what tells one send from another. Each restore takes it out
+ * before the profile is written, and keeps it only where the TV keeps no helpers of its own, so a
+ * restored or replaced TV keeps its helpers and their phones reach it with the keys they hold.
+ *
+ * `kv` holds three things that can't be rebuilt from the providers: the backup code, the Lablo
+ * code and the helpers.
  */
 import {
   BACKUP_CODE_BYTES,
@@ -87,6 +95,8 @@ import { BACKUP_MASTER_KEY, readMasterRecord, secretCheck } from './backup-maste
 import { backupPlain, profileHash, readBackupPlain } from './backup-plain';
 import { backupDoc } from './logins';
 import type { ByteTransport } from './bytes';
+import type { HelperRecord } from './helper-record';
+import { HELPERS_FIELD, HELPERS_KEY, readHelpers } from './helper-record';
 import { HOUSEHOLD_FIELD, LICENCE_HOUSEHOLD_KEY, isHouseholdCode, readHousehold } from './household-record';
 import { getValue, onSuccess, transact } from './idb';
 import type { AnyProfile } from './profile';
@@ -411,6 +421,7 @@ export class BackupService {
           kv.put(record, BACKUP_MASTER_KEY);
           kv.put(sent, BACKUP_SENT_KEY);
           keepRestoredCode(kv, found.code);
+          keepRestoredHelpers(kv, found.helpers);
           done(true);
         });
       });
@@ -443,6 +454,7 @@ export class BackupService {
           if (!put) return;
           tx.objectStore(STORE.kv).put(sent, BACKUP_SENT_KEY);
           keepRestoredCode(tx.objectStore(STORE.kv), found.code);
+          keepRestoredHelpers(tx.objectStore(STORE.kv), found.helpers);
           // The replaced profile's catalogs and guides go with it (step 32d2b): source ids start
           // again at `s1` after a wipe, so its `s1` may be another server than the backup's.
           for (let i = 0; i < RESTORE_CLEARS.length; i++) tx.objectStore(RESTORE_CLEARS[i]!).clear();
@@ -487,6 +499,7 @@ export class BackupService {
           kv.put(record, BACKUP_MASTER_KEY);
           kv.put(sent, BACKUP_SENT_KEY);
           keepRestoredCode(kv, found.code);
+          keepRestoredHelpers(kv, found.helpers);
           // A catalog onboarding's loader committed under an id the profile never got goes too.
           for (let i = 0; i < RESTORE_CLEARS.length; i++) tx.objectStore(RESTORE_CLEARS[i]!).clear();
           done(true);
@@ -512,7 +525,7 @@ export class BackupService {
       }
       const doc = worthSending(await storedProfileDoc(db));
       if (doc === null) return { state: 'none' };
-      const json = JSON.stringify(withHousehold(backupDoc(doc), await this.householdCode(db)));
+      const json = JSON.stringify(withHelpers(withHousehold(backupDoc(doc), await this.householdCode(db)), readHelpers(await this.kvValue(db, HELPERS_KEY))));
       const hash = profileHash(json);
       const keys = backupKeys((await this.master(db, request)).master);
       const ours = sent !== null && sent.lookupId === keys.lookupId;
@@ -559,7 +572,11 @@ export class BackupService {
    * The backup under `keys`' lookup ID, opened and upgraded to this version (with the hash of the
    * document as stored, and the Lablo code it carries, taken out of the profile), or why not.
    */
-  private async fetch(api: BackupApi, base: string, keys: ReturnType<typeof backupKeys>): Promise<{ readonly doc: AnyProfile; readonly hash: string; readonly code: string | null } | BackupRestoreResult> {
+  private async fetch(
+    api: BackupApi,
+    base: string,
+    keys: ReturnType<typeof backupKeys>,
+  ): Promise<{ readonly doc: AnyProfile; readonly hash: string; readonly code: string | null; readonly helpers: HelperRecord | null } | BackupRestoreResult> {
     const answer = await api.get(base, keys.lookupId, true);
     if (answer.failure === 'too-large') return { state: 'unreadable' };
     if (answer.failure === null && answer.status === 404) return { state: 'none' };
@@ -569,10 +586,11 @@ export class BackupService {
     const stored = plain === null ? null : readBackupPlain(plain);
     if (stored === null) return { state: 'unreadable' };
     const split = splitHousehold(stored);
+    const helpers = splitHelpers(split.doc);
     // (Its version was read: the migrations, pure, can't fail on it.)
-    const migrated = migrateProfile(split.doc);
+    const migrated = migrateProfile(helpers.doc);
     if (migrated.newer) return { state: 'newer' };
-    return { doc: migrated.doc, hash: profileHash(JSON.stringify(stored)), code: split.code };
+    return { doc: migrated.doc, hash: profileHash(JSON.stringify(stored)), code: split.code, helpers: helpers.helpers };
   }
 
   /** The kept Lablo code (step 73a), or `null`. */
@@ -713,12 +731,26 @@ export function backupHandlers(options: BackupServiceOptions) {
  * same fields in the same order: the same text as the profile's.
  */
 export function withHousehold(doc: object, code: string | null): object {
+  return withField(doc, HOUSEHOLD_FIELD, code === null ? null : { code });
+}
+
+/**
+ * The document with the TV's family helpers (step 79a1) as `helpers`, last: the whole record, its
+ * secret too (the backup is sealed end to end), whatever the logins switch says. A `helpers` field
+ * the profile itself carries is dropped; with none, the same fields in the same order.
+ */
+export function withHelpers(doc: object, helpers: HelperRecord | null): object {
+  return withField(doc, HELPERS_FIELD, helpers);
+}
+
+/** `doc`'s own fields but `field`, then `field` as `value` unless it is null. */
+function withField(doc: object, field: string, value: object | null): object {
   const out: Record<string, unknown> = {};
   const fields = doc as Record<string, unknown>;
   for (const key in fields) {
-    if (key !== HOUSEHOLD_FIELD && Object.prototype.hasOwnProperty.call(fields, key)) out[key] = fields[key];
+    if (key !== field && Object.prototype.hasOwnProperty.call(fields, key)) out[key] = fields[key];
   }
-  if (code !== null) out[HOUSEHOLD_FIELD] = { code };
+  if (value !== null) out[field] = value;
   return out;
 }
 
@@ -731,11 +763,27 @@ export function splitHousehold(stored: AnyProfile): { doc: AnyProfile; code: str
   return { doc: withHousehold(stored, null) as AnyProfile, code: isHouseholdCode(code) ? code : null };
 }
 
+/** A restored document without its `helpers` field (step 79a1), and the record it held (`null`: none, or one that doesn't read). */
+export function splitHelpers(stored: AnyProfile): { doc: AnyProfile; helpers: HelperRecord | null } {
+  const fields = stored as unknown as Record<string, unknown>;
+  if (!Object.prototype.hasOwnProperty.call(fields, HELPERS_FIELD)) return { doc: stored, helpers: null };
+  return { doc: withHelpers(stored, null) as AnyProfile, helpers: readHelpers(fields[HELPERS_FIELD]) };
+}
+
 /** Keeps a restored Lablo code as `{code}` in the restore's transaction, unless the TV keeps one of its own. */
 function keepRestoredCode(kv: IDBObjectStore, code: string | null): void {
   if (code === null) return;
   const request = kv.get(LICENCE_HOUSEHOLD_KEY);
   request.onsuccess = () => {
     if (readHousehold(request.result) === null) kv.put({ code }, LICENCE_HOUSEHOLD_KEY);
+  };
+}
+
+/** Keeps restored helpers (step 79a1) in the restore's transaction, unless the TV keeps helpers of its own. */
+function keepRestoredHelpers(kv: IDBObjectStore, helpers: HelperRecord | null): void {
+  if (helpers === null) return;
+  const request = kv.get(HELPERS_KEY);
+  request.onsuccess = () => {
+    if (readHelpers(request.result) === null) kv.put(helpers, HELPERS_KEY);
   };
 }

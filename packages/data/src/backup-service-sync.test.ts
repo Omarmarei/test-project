@@ -13,6 +13,8 @@ import type { BackupStandIn } from './backup-stand-in';
 import { backupStandIn } from './backup-stand-in';
 import type { ByteRequest, ByteResponse, ByteTransport } from './bytes';
 import { NetworkError } from './bytes';
+import type { HelperRecord } from './helper-record';
+import { HELPERS_FIELD, HELPERS_KEY } from './helper-record';
 import { HOUSEHOLD_FIELD, LICENCE_HOUSEHOLD_KEY } from './household-record';
 import { getValue, openDatabase, transact } from './idb';
 import { withoutLogins } from './logins';
@@ -1667,6 +1669,134 @@ describe('the Lablo code in the backup (step 73a)', () => {
       expect(await s.service.restore(DEVICE), JSON.stringify(household)).toEqual({ state: 'restored', language: 'ar', sources: 2 });
       expect(await stored(s.factory), JSON.stringify(household)).toEqual(DOC);
       expect(await kv(s.factory, LICENCE_HOUSEHOLD_KEY), JSON.stringify(household)).toBeUndefined();
+    }
+  });
+});
+
+describe('the family helpers in the backup (step 79a1)', () => {
+  const key = (fill: number): string => toBase64Url(new Uint8Array(32).fill(fill));
+  /** This TV's helpers: its key pair (the secret too) and two phones. */
+  const MINE: HelperRecord = {
+    tv: { pk: key(1), sk: key(2) },
+    phones: [
+      { id: 'phone000001', key: key(10), name: 'Sara', added: 1000 },
+      { id: 'phone000002', key: key(11), name: 'iPhone', added: 2000 },
+    ],
+  };
+  /** Another TV's. */
+  const THEIRS: HelperRecord = { tv: { pk: key(3), sk: key(4) }, phones: [{ id: 'phone000009', key: key(19), name: 'Other', added: 9000 }] };
+  const CODE_OF = backupCodeText(Uint8Array.from({ length: 16 }, (_, i) => (i * 13 + 5) & 255));
+  /** What the backup seals for `doc`: the profile's fields, then the household, then the helpers. */
+  const sealed = (doc: ProfileDoc, helpers: HelperRecord, code?: string) => ({ ...doc, ...(code === undefined ? {} : { [HOUSEHOLD_FIELD]: { code } }), [HELPERS_FIELD]: helpers });
+
+  it('seals the whole record with the profile (the TV’s secret too), after the household, and leaves the stored profile as it was', async () => {
+    const s = setup();
+    await save(s.factory, DOC);
+    await putKv(s.factory, LICENCE_HOUSEHOLD_KEY, { code: CODE_OF });
+    await putKv(s.factory, HELPERS_KEY, MINE);
+    expect(await s.service.upload(DEVICE)).toEqual({ state: 'sent' });
+    const opened = held(s.api, DEVICE) as Record<string, unknown>;
+    expect(opened).toEqual(sealed(DOC, MINE, CODE_OF));
+    expect(Object.keys(opened)).toEqual([...Object.keys(DOC), 'household', 'helpers']);
+    expect(await stored(s.factory)).toEqual(DOC);
+    expect(await kv(s.factory, BACKUP_SENT_KEY)).toEqual(sent(DEVICE, sealed(DOC, MINE, CODE_OF)));
+    // In the clear nowhere on the server.
+    expect(s.api.blobs.get(keysOf(DEVICE).lookupId)!).not.toContain(MINE.tv.sk);
+  });
+
+  it('goes with the logins and links left out too: a helper key is no provider’s login', async () => {
+    const s = setup();
+    const off = docWith([SOURCE, FILE], { backupLogins: false });
+    await save(s.factory, off);
+    await putKv(s.factory, HELPERS_KEY, MINE);
+    expect(await s.service.upload(DEVICE)).toEqual({ state: 'sent' });
+    expect(held(s.api, DEVICE)).toEqual({ ...withoutLogins(off), [HELPERS_FIELD]: MINE });
+  });
+
+  it('sends again once a phone is added or removed, and nothing more while it stays', async () => {
+    const s = setup();
+    await save(s.factory, DOC);
+    expect(await s.service.upload(DEVICE)).toEqual({ state: 'sent' });
+    expect(held(s.api, DEVICE)).toEqual(DOC);
+    await putKv(s.factory, HELPERS_KEY, MINE);
+    expect(await s.service.upload(DEVICE)).toEqual({ state: 'sent' });
+    expect(held(s.api, DEVICE)).toEqual(sealed(DOC, MINE));
+    expect(await s.service.upload(DEVICE)).toEqual({ state: 'same' });
+    const fewer: HelperRecord = { tv: MINE.tv, phones: [MINE.phones[1]!] };
+    await putKv(s.factory, HELPERS_KEY, fewer);
+    expect(await s.service.upload(DEVICE)).toEqual({ state: 'sent' });
+    expect(held(s.api, DEVICE)).toEqual(sealed(DOC, fewer));
+  });
+
+  it('adds no record that doesn’t read, and drops a `helpers` field the profile itself carries', async () => {
+    for (const record of [{ tv: { pk: 'short', sk: key(2) }, phones: [] }, { tv: MINE.tv }, 'text', null, 7]) {
+      const s = setup();
+      await putRaw(s.factory, { ...DOC, helpers: THEIRS });
+      await putKv(s.factory, HELPERS_KEY, record);
+      expect(await s.service.upload(DEVICE), JSON.stringify(record)).toEqual({ state: 'sent' });
+      expect(held(s.api, DEVICE), JSON.stringify(record)).toEqual(DOC);
+    }
+  });
+
+  /** TV `before` sent `DOC` with `MINE` under `request`; then the same API from a wiped TV. */
+  async function wipedWithHelpers(request: BackupCallRequest = DEVICE) {
+    const api = backupStandIn();
+    const before = setup({ api });
+    await save(before.factory, DOC);
+    await putKv(before.factory, HELPERS_KEY, MINE);
+    expect(await before.service.upload(request)).toEqual({ state: 'sent' });
+    return setup({ api });
+  }
+
+  it('a restore keeps the record where the TV has none (its phones reach it with the keys they hold), the profile without it; the next upload sends nothing', async () => {
+    const s = await wipedWithHelpers();
+    expect(await s.service.restore(DEVICE)).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+    expect(await stored(s.factory)).toEqual(DOC);
+    expect(await kv(s.factory, HELPERS_KEY)).toEqual(MINE);
+    expect(await s.service.upload(DEVICE)).toEqual({ state: 'same' });
+  });
+
+  it('a restore never replaces the helpers the TV keeps: its own are sent at the next upload', async () => {
+    const api = backupStandIn();
+    const s = await heldTv(api);
+    const keys = keysOf(DEVICE);
+    const response = await api.transport.get(`${BASE}/v1/backup/${keys.lookupId}`, { method: 'PUT', headers: { 'x-write-token': keys.writeToken }, body: envelopeBody(sealBackup(backupPlain(JSON.stringify(sealed(DOC, THEIRS))), keys.encKey)) });
+    expect(response.status).toBe(200);
+    await putKv(s.factory, HELPERS_KEY, MINE);
+    expect(await s.service.restoreHeld(DEVICE)).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+    expect(await stored(s.factory)).toEqual(DOC);
+    expect(await kv(s.factory, HELPERS_KEY)).toEqual(MINE);
+    expect(await s.service.upload(DEVICE)).toEqual({ state: 'sent' });
+    expect(held(api, DEVICE)).toEqual(sealed(DOC, MINE));
+  });
+
+  it('a held restore and a typed backup code bring the helpers too, where the TV keeps none', async () => {
+    const api = backupStandIn();
+    const before = setup({ api });
+    await save(before.factory, DOC);
+    await putKv(before.factory, HELPERS_KEY, MINE);
+    expect(await before.service.upload(DEVICE)).toEqual({ state: 'sent' });
+    const after = setup({ api });
+    await save(after.factory, NEW_DOC);
+    expect(await after.service.upload(DEVICE)).toEqual({ state: 'held' });
+    expect(await after.service.restoreHeld(DEVICE)).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+    expect(await kv(after.factory, HELPERS_KEY)).toEqual(MINE);
+    expect(await stored(after.factory)).toEqual(DOC);
+
+    const typed = await wipedWithHelpers(CODE);
+    expect(await typed.service.restoreCode({ platform: CODE.platform, appId: CODE.appId, base: BASE, code: CODE_SECRET })).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+    expect(await kv(typed.factory, HELPERS_KEY)).toEqual(MINE);
+    expect(await stored(typed.factory)).toEqual(DOC);
+  });
+
+  it('a backup whose `helpers` doesn’t read: the profile restored without it, nothing kept', async () => {
+    for (const helpers of [{ tv: { pk: 'short', sk: key(2) }, phones: [] }, { ...MINE, phones: 'none' }, 'text', null]) {
+      const api = backupStandIn();
+      await putBackup(api, DEVICE, backupPlain(JSON.stringify({ ...DOC, helpers })));
+      const s = setup({ api });
+      expect(await s.service.restore(DEVICE), JSON.stringify(helpers)).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+      expect(await stored(s.factory), JSON.stringify(helpers)).toEqual(DOC);
+      expect(await kv(s.factory, HELPERS_KEY), JSON.stringify(helpers)).toBeUndefined();
     }
   });
 });
