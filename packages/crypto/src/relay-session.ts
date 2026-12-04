@@ -26,17 +26,26 @@
  * server in the middle of the typed-code path, which picks its own key toward the phone, can't
  * grind the six digits: one chance in a million per try. With the QR's key, nobody is in the middle.
  *
+ * A family helper (step 79b2a): T is the TV's helper key, and the phone's hello carries its helper
+ * public key H and a proof that it holds H's secret, bound to this session so it can't be replayed:
+ *
+ *   proof = HMAC-SHA256(X25519(H's secret, T), "lablo.helper.proof" ‖ th)
+ *
+ * The phone's `helperProof` makes it; the TV's `checkHelper(H, proof)` checks it with T's secret.
+ *
  * Plain ES2017 loops: it runs on Chromium 68 (the vectors page checks it) and in Workers.
  */
 import nacl from 'tweetnacl';
 import { utf8 } from './bytes';
-import { hkdfSha256, sha256 } from './hash';
+import { hkdfSha256, hmacSha256, sha256 } from './hash';
 import type { BoxKeyPair } from './pairing';
 import { newBoxKeyPair } from './pairing';
 import { randomBytes } from './random';
 
 /** The scheme's name, at the start of the transcript hash. */
 export const RELAY_SESSION_LABEL = 'lablo.relay.v1';
+/** A helper's proof's label, before th in what it MACs (step 79b2a). */
+export const RELAY_HELPER_PROOF_LABEL = 'lablo.helper.proof';
 
 const KEY_BYTES = 32;
 const NONCE_BYTES = 24;
@@ -92,11 +101,24 @@ export interface RelayPhoneSession extends RelaySession {
   readonly reveal: Uint8Array;
   /** The six digits to compare with the TV's. */
   readonly sas: string;
+  /**
+   * A helper's proof for this session (step 79b2a): HMAC-SHA256 under X25519(`helperSecretKey`, T)
+   * over the label and th, 32 bytes. `helperSecretKey` is the phone's helper key for this TV (its
+   * record's), T the TV's helper key; the proof holds for this session only. A RangeError for a
+   * secret key that isn't 32 bytes.
+   */
+  helperProof(helperSecretKey: Uint8Array): Uint8Array;
 }
 
 export interface RelayTvSession extends RelaySession {
   /** The six digits when `reveal` is the one the phone committed to in its open; null otherwise. */
   confirm(reveal: Uint8Array): string | null;
+  /**
+   * Whether `proof` is the helper's proof for this session from the holder of `helperPublicKey`'s
+   * secret (step 79b2a), checked with the room key's secret in constant time. False for a key or a
+   * proof that isn't 32 bytes, and for a key of low order.
+   */
+  checkHelper(helperPublicKey: Uint8Array, proof: Uint8Array): boolean;
 }
 
 export interface RelayPhoneStart {
@@ -155,6 +177,11 @@ function sameHash(a: Uint8Array, b: Uint8Array): boolean {
 
 function commitment(reveal: Uint8Array): Uint8Array {
   return sha256(joinBytes([utf8(`${RELAY_SESSION_LABEL} commit`), reveal]));
+}
+
+/** A helper's proof from the X25519 of its key and the TV's, over a transcript. */
+function proofOf(shared: Uint8Array, th: Uint8Array): Uint8Array {
+  return hmacSha256(shared, joinBytes([utf8(RELAY_HELPER_PROOF_LABEL), th]));
 }
 
 /** The six digits of a reveal under a transcript. */
@@ -220,12 +247,22 @@ class Cipher implements RelaySession {
 }
 
 class PhoneSession extends Cipher implements RelayPhoneSession {
+  private readonly th: Uint8Array;
+
   constructor(
     keys: SessionKeys,
     readonly reveal: Uint8Array,
     readonly sas: string,
+    private readonly tvPk: Uint8Array,
   ) {
     super(keys.phoneToTv, keys.tvToPhone);
+    this.th = keys.th;
+  }
+
+  helperProof(helperSecretKey: Uint8Array): Uint8Array {
+    checkKey(helperSecretKey, "the helper's secret key");
+    // T isn't of low order (the session started), so the X25519 is never zero.
+    return proofOf(nacl.scalarMult(helperSecretKey, this.tvPk), this.th);
   }
 }
 
@@ -235,6 +272,7 @@ class TvSession extends Cipher implements RelayTvSession {
   constructor(
     keys: SessionKeys,
     private readonly commit: Uint8Array,
+    private readonly tvSecretKey: Uint8Array,
   ) {
     super(keys.tvToPhone, keys.phoneToTv);
     this.th = keys.th;
@@ -243,6 +281,12 @@ class TvSession extends Cipher implements RelayTvSession {
   confirm(reveal: Uint8Array): string | null {
     if (reveal.length !== REVEAL_BYTES || !sameHash(commitment(reveal), this.commit)) return null;
     return sasOf(reveal, this.th);
+  }
+
+  checkHelper(helperPublicKey: Uint8Array, proof: Uint8Array): boolean {
+    if (helperPublicKey.length !== KEY_BYTES || proof.length !== KEY_BYTES) return false;
+    const shared = dh(this.tvSecretKey, helperPublicKey);
+    return shared !== null && sameHash(proofOf(shared, this.th), proof);
   }
 }
 
@@ -269,7 +313,7 @@ export function startRelaySession(tvPk: Uint8Array, phone: BoxKeyPair = newBoxKe
       const ee = dh(phone.secretKey, ephemeralPk);
       if (ee === null) return null;
       const keys = sessionKeys(es, ee, tvPk, phone.publicKey, commit, ephemeralPk);
-      const session = new PhoneSession(keys, reveal, sasOf(reveal, keys.th));
+      const session = new PhoneSession(keys, reveal, sasOf(reveal, keys.th), tvPk);
       const body = session.open(acceptFrame.subarray(1 + KEY_BYTES));
       if (body === null) return null;
       accepted = true;
@@ -302,7 +346,7 @@ export function acceptRelaySession(
   const ee = dh(ephemeral.secretKey, phonePk);
   if (es === null || ee === null) return null;
   const keys = sessionKeys(es, ee, tv.publicKey, phonePk, commit, ephemeral.publicKey);
-  const session = new TvSession(keys, commit);
+  const session = new TvSession(keys, commit, tv.secretKey);
   const frame = joinBytes([typeByte(ACCEPT), ephemeral.publicKey, session.seal(body, salt)]);
   return { session, frame };
 }

@@ -7,7 +7,8 @@
  * - tweetnacl called directly (the package only wraps it): `box` and `secretbox`;
  * - BigInt arithmetic for the frame nonces (the package adds byte by byte);
  * - the relay session (step 77b1) by hand: Node's X25519 (`diffieHellman`), HKDF and SHA-256, and
- *   tweetnacl's `secretbox` called directly.
+ *   tweetnacl's `secretbox` called directly; a helper's proof and the TV's door (step 79b2a) with
+ *   Node's X25519, HMAC, HKDF and SHA-256.
  *
  * `pnpm exec tsx packages/crypto/test/make-vectors.ts --write` rewrites the file;
  * `vectors.test.ts` fails when the file and this generator disagree.
@@ -108,6 +109,34 @@ function relayVector(plan: RelayPlan): CryptoVectors['relaySession'][number] {
     phoneFrames: frames(parts.phoneToTv, 1, plan.phoneBodies, 150),
     tvFrames: frames(parts.tvToPhone, 2, plan.tvBodies, 170),
     sas: parts.sas,
+  };
+}
+
+/**
+ * A helper's proof and the TV's door (step 79b2a), by hand: the session's th with Node's SHA-256 and
+ * X25519, the proof with Node's HMAC, the door key with Node's HKDF (no salt), its name with SHA-256.
+ * The TV's room key is its helper key here, as in a helper's session.
+ */
+function relayHelperVector(seeds: readonly [number, number, number], revealSeed: number, helperSeed: number): CryptoVectors['relayHelper'][number] {
+  const [tvSeed, phoneSeed, ephemeralSeed] = seeds;
+  const tvSecret = patternBytes(32, tvSeed);
+  const phoneSecret = patternBytes(32, phoneSeed);
+  const ephemeralSecret = patternBytes(32, ephemeralSeed);
+  const reveal = patternBytes(32, revealSeed);
+  const helperSecret = patternBytes(32, helperSeed);
+  const tvPk = publicKeyOf(X25519_PKCS8, tvSecret);
+  const commit = sha256(Buffer.concat([Buffer.from('lablo.relay.v1 commit'), reveal]));
+  const th = sha256(Buffer.concat([Buffer.from('lablo.relay.v1'), tvPk, publicKeyOf(X25519_PKCS8, phoneSecret), commit, publicKeyOf(X25519_PKCS8, ephemeralSecret)]));
+  const doorKey = hkdf(tvSecret, new Uint8Array(0), text('lablo.helper.door'), 16);
+  return {
+    tvSecretKey: hex(tvSecret),
+    phoneSecretKey: hex(phoneSecret),
+    tvEphemeralSecretKey: hex(ephemeralSecret),
+    reveal: hex(reveal),
+    helperSecretKey: hex(helperSecret),
+    proof: hex(hmac(x25519(helperSecret, tvPk), Buffer.concat([Buffer.from('lablo.helper.proof'), th]))),
+    doorKey: hex(doorKey),
+    doorName: hex(sha256(Buffer.concat([Buffer.from('lablo.relay.door'), doorKey])).slice(0, 16)),
   };
 }
 
@@ -390,6 +419,7 @@ export function makeVectors(): CryptoVectors {
     ],
     relaySession,
     relayLowOrder,
+    relayHelper: [relayHelperVector([131, 132, 133], 134, 135), relayHelperVector([141, 142, 143], 144, 145)],
   };
 }
 

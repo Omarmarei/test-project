@@ -632,5 +632,27 @@
     "0100000000000000000000000000000000000000000000000000000000000000",
     "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
     "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157"
+  ],
+  "relayHelper": [
+    {
+      "tvSecretKey": "83a2c1e0ff1e3d5c7b9ab9d8f71635547392b1d0ef0e2d4c6b8aa9c8e7062544",
+      "phoneSecretKey": "84a3c2e1001f3e5d7c9bbad9f81736557493b2d1f00f2e4d6c8baac9e8072645",
+      "tvEphemeralSecretKey": "85a4c3e201203f5e7d9cbbdaf91837567594b3d2f1102f4e6d8cabcae9082746",
+      "reveal": "86a5c4e30221405f7e9dbcdbfa1938577695b4d3f211304f6e8daccbea092847",
+      "helperSecretKey": "87a6c5e4032241607f9ebddcfb1a39587796b5d4f31231506f8eadcceb0a2948",
+      "proof": "d58eb9687c2ce1014e5301d3b6ca2059ebb4c4faee91388f0ab146e0d12fada6",
+      "doorKey": "f4ec354b2522de63376e52888a704297",
+      "doorName": "4a90a7fef8870382ae4f92138b998ecc"
+    },
+    {
+      "tvSecretKey": "8daccbea0928476685a4c3e201203f5e7d9cbbdaf91837567594b3d2f1102f4e",
+      "phoneSecretKey": "8eadcceb0a29486786a5c4e30221405f7e9dbcdbfa1938577695b4d3f211304f",
+      "tvEphemeralSecretKey": "8faecdec0b2a496887a6c5e4032241607f9ebddcfb1a39587796b5d4f3123150",
+      "reveal": "90afceed0c2b4a6988a7c6e504234261809fbeddfc1b3a597897b6d5f4133251",
+      "helperSecretKey": "91b0cfee0d2c4b6a89a8c7e60524436281a0bfdefd1c3b5a7998b7d6f5143352",
+      "proof": "5acb6b507f2e43640ac6b7ae366b605a95abe164d085efd57f7e048feef9a707",
+      "doorKey": "6a67e4fecc37638b644ff06355bf538b",
+      "doorName": "81b1601fa16c50eb0dd380f5419d8b36"
+    }
   ]
 }

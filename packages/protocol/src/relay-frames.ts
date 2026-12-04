@@ -24,7 +24,7 @@
  * into them. The readers run in the TV's companion worker and the phone page, never main.js.
  */
 import * as z from 'zod/mini';
-import { bytes32, text } from './wire';
+import { bytes16, bytes32, text } from './wire';
 
 /** The bodies' version: both hellos carry it; the phone page speaks the TV's. */
 export const RELAY_BODY_VERSION = 1;
@@ -184,8 +184,11 @@ export type RelayEdit = z.infer<typeof edit>;
 
 /** A phone's body. */
 export const relayPhoneBodySchema = z.discriminatedUnion('k', [
-  /** The phone's first sealed frame: the bytes it committed to in its open. */
-  z.object({ k: z.literal('hello'), n: requestNumber, v: version, lang, np: bytes32 }),
+  /**
+   * The phone's first sealed frame: the bytes it committed to in its open. A helper's (step 79b2a)
+   * adds its helper public key for this TV and its proof over this session (crypto's `helperProof`).
+   */
+  z.object({ k: z.literal('hello'), n: requestNumber, v: version, lang, np: bytes32, helper: z.optional(z.object({ key: bytes32, proof: bytes32 })) }),
   z.object({ k: z.literal('key'), n: requestNumber, key: z.enum(RELAY_KEYS) }),
   /**
    * The focused field's whole text, or null to keep it (Enter on a box not typed in: a password's
@@ -252,8 +255,11 @@ export const relayTvBodySchema = z.discriminatedUnion('k', [
     value: z.string().check(z.maxLength(RELAY_TEXT_MAX_CHARS)),
     max: z.int().check(z.gte(0), z.lte(RELAY_TEXT_MAX_CHARS)),
   }),
-  /** A `trust` allowed on the TV (step 79a1): the TV's helper public key (79b's room key) and its platform. */
-  z.object({ k: z.literal('trusted'), re: requestNumber, key: bytes32, tv: z.enum(RELAY_TV_PLATFORMS) }),
+  /**
+   * A `trust` allowed on the TV (step 79a1): the TV's helper public key (79b's room key), its
+   * platform, and its door's name (step 79b2a: where the phone knocks; crypto's `relayDoorName`).
+   */
+  z.object({ k: z.literal('trusted'), re: requestNumber, key: bytes32, tv: z.enum(RELAY_TV_PLATFORMS), door: bytes16 }),
   z.object({ k: z.literal('bye') }),
 ]);
 export type RelayTvBody = z.infer<typeof relayTvBodySchema>;

@@ -42,7 +42,7 @@ describe('the shared vectors', () => {
 
   it('cover every function of the package', () => {
     expect(vectors.version).toBe(1);
-    for (const section of ['base64url', 'base64urlInvalid', 'sha256', 'hmacSha256', 'hkdfSha256', 'scrypt', 'backup', 'pairing', 'frameNonces', 'file', 'ed25519', 'verify', 'blocklist', 'licence', 'licenceToken', 'licenceVerify', 'household', 'householdLink', 'relaySession', 'relayLowOrder'] as const) {
+    for (const section of ['base64url', 'base64urlInvalid', 'sha256', 'hmacSha256', 'hkdfSha256', 'scrypt', 'backup', 'pairing', 'frameNonces', 'file', 'ed25519', 'verify', 'blocklist', 'licence', 'licenceToken', 'licenceVerify', 'household', 'householdLink', 'relaySession', 'relayLowOrder', 'relayHelper'] as const) {
       expect(vectors[section].length, section).toBeGreaterThan(0);
     }
     // The backup as the TV derives it, a file of three frames whose nonces carry, both answers of verify.
@@ -58,6 +58,9 @@ describe('the shared vectors', () => {
     expect(vectors.relaySession.some((v) => v.sas.startsWith('0'))).toBe(true);
     expect(vectors.relaySession.some((v) => v.tvBody === '' || v.phoneFrames.some((f) => f.body === ''))).toBe(true);
     expect(vectors.relayLowOrder.length).toBe(4);
+    // A helper's proof and the TV's door (step 79b2a): two sessions, each with its own helper key.
+    expect(vectors.relayHelper.length).toBe(2);
+    expect(vectors.relayHelper[0]!.helperSecretKey).not.toBe(vectors.relayHelper[1]!.helperSecretKey);
   });
 
   it('all pass in Node', async () => {
@@ -84,6 +87,7 @@ describe('the shared vectors', () => {
         2 * vectors.householdLink.length +
         4 * vectors.relaySession.length +
         vectors.relayLowOrder.length +
+        3 * vectors.relayHelper.length +
         2,
     );
     expect(new Set(results.map((r) => r.name)).size).toBe(results.length);
@@ -146,6 +150,14 @@ describe('the shared vectors', () => {
     ['relay TV body', (v) => void (v.relaySession[0]!.tvBody = '00'), ['relaySession[0].accept', 'relaySession[0].phone']],
     ['relay sas', (v) => void (v.relaySession[1]!.sas = v.relaySession[1]!.sas === '000000' ? '000001' : '000000'), ['relaySession[1].phone', 'relaySession[1].tv']],
     ['relay low order', (v) => void (v.relayLowOrder[1] = '09'.repeat(32)), ['relayLowOrder[1]']],
+    ['helper proof', (v) => void (v.relayHelper[0]!.proof = otherHex(v.relayHelper[0]!.proof)), ['relayHelper[0].phone', 'relayHelper[0].tv']],
+    ['helper key', (v) => void (v.relayHelper[1]!.helperSecretKey = otherHex(v.relayHelper[1]!.helperSecretKey)), ['relayHelper[1].phone', 'relayHelper[1].tv']],
+    // The proof is over th: the TV's session key changes it; the door comes from the TV's helper secret alone.
+    ['helper TV session key', (v) => void (v.relayHelper[0]!.tvEphemeralSecretKey = otherHex(v.relayHelper[0]!.tvEphemeralSecretKey)), ['relayHelper[0].phone', 'relayHelper[0].tv']],
+    ['helper reveal', (v) => void (v.relayHelper[1]!.reveal = otherHex(v.relayHelper[1]!.reveal)), ['relayHelper[1].phone', 'relayHelper[1].tv']],
+    ['helper TV key', (v) => void (v.relayHelper[0]!.tvSecretKey = otherHex(v.relayHelper[0]!.tvSecretKey)), ['relayHelper[0].door', 'relayHelper[0].phone', 'relayHelper[0].tv']],
+    ['door key', (v) => void (v.relayHelper[1]!.doorKey = otherHex(v.relayHelper[1]!.doorKey)), ['relayHelper[1].door']],
+    ['door name', (v) => void (v.relayHelper[0]!.doorName = otherHex(v.relayHelper[0]!.doorName)), ['relayHelper[0].door']],
   ])('catch a changed vector: %s', async (_label, edit, failing) => {
     const results = await checkVectors(changed(edit));
     expect(results.filter((r) => !r.ok).map((r) => r.name)).toEqual(failing);

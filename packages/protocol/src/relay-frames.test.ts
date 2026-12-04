@@ -191,13 +191,33 @@ describe('the relay bodies (ADR-017, step 77b2)', () => {
     expect(phone({ ...trust, n: 0 })).toBe(false);
     // Only the phone sends it.
     expect(tv(trust)).toBe(false);
-    const trusted = { k: 'trusted', re: 3, key: KEY32, tv: 'tizen' };
+    const trusted = { k: 'trusted', re: 3, key: KEY32, tv: 'tizen', door: 'A'.repeat(21) + 'Q' };
     for (const platform of RELAY_TV_PLATFORMS) expect([platform, tv({ ...trusted, tv: platform })]).toEqual([platform, true]);
     for (const platform of ['tv', 'android', '', undefined]) expect([platform, tv({ ...trusted, tv: platform })]).toEqual([platform, false]);
     for (const key of ['A'.repeat(42) + 'B', undefined]) expect([key, tv({ ...trusted, key })]).toEqual([key, false]);
     expect(tv({ ...trusted, re: 0 })).toBe(false);
     expect(phone(trusted)).toBe(false);
     expect(tv({ k: 'ack', re: 3, why: 'full' })).toBe(true);
+  });
+
+  it("carries a helper's key and proof in its hello, and the door's name in `trusted` (step 79b2a)", () => {
+    const KEY32 = 'A'.repeat(42) + 'E';
+    const PROOF = 'B'.repeat(42) + 'A';
+    const DOOR = 'C'.repeat(21) + 'g';
+    const hello = { k: 'hello', n: 1, v: 1, lang: 'en', np: KEY32 };
+    // A hello without it is the QR's and the typed code's, as before.
+    expect(readPhoneBody(JSON.stringify(hello))).toEqual(hello);
+    const helped = { ...hello, helper: { key: KEY32, proof: PROOF } };
+    expect(readPhoneBody(JSON.stringify(helped))).toEqual(helped);
+    // Both parts, each 32 bytes; nothing else rides along.
+    for (const helper of [{ key: KEY32 }, { proof: PROOF }, {}, null, 'x', { key: KEY32, proof: 'A'.repeat(42) + 'B' }, { key: 'A'.repeat(43) + 'E', proof: PROOF }, { key: KEY32, proof: 'A'.repeat(21) + 'Q' }]) {
+      expect([helper, phone({ ...hello, helper })]).toEqual([helper, false]);
+    }
+    expect(readPhoneBody(JSON.stringify({ ...hello, helper: { key: KEY32, proof: PROOF, name: 'x' } }))).toEqual(helped);
+    // The door's name is 16 bytes, and `trusted` needs it.
+    const trusted = { k: 'trusted', re: 3, key: KEY32, tv: 'webos', door: DOOR };
+    expect(readTvBody(JSON.stringify(trusted))).toEqual(trusted);
+    for (const door of ['C'.repeat(21) + 'B', 'C'.repeat(22) + 'g', 'C'.repeat(20) + 'g', KEY32, 7, undefined]) expect([door, tv({ ...trusted, door })]).toEqual([door, false]);
   });
 
   it('pages at most 200 rows', () => {
