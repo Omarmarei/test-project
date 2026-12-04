@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals';
 import type { HelperListenResult, RelayAnswer } from '@lablo/data/client';
 import { describe, expect, it } from 'vitest';
 import type { HelperListenerSession, HelperListenerSessionEvents } from '../data/engine';
@@ -282,7 +283,7 @@ describe('the helper link (step 79b3a)', () => {
         return id === 'bad' ? Promise.reject(new Error('no')) : Promise.resolve(id === 'p1');
       },
     };
-    const helpers = linkedHelpers(engine, { changed: () => changes++ });
+    const helpers = linkedHelpers(engine, { changed: () => changes++, connected: signal([]) });
     expect(await helpers.helpers()).toEqual([{ id: 'p1', name: 'Sara', added: 1 }]);
     expect(await helpers.forgetHelper('p1')).toBe(true);
     expect(changes).toBe(1);
@@ -290,6 +291,24 @@ describe('the helper link (step 79b3a)', () => {
     await expect(helpers.forgetHelper('bad')).rejects.toThrow('no');
     expect(changes).toBe(1);
     expect(forgotten).toEqual(['p1', 'p9', 'bad']);
+  });
+
+  it("gives Settings the connected phones' ids (step 79b3b), as the link's helpers come and go", async () => {
+    const t = setup();
+    const engine = { helpers: () => Promise.resolve([]), forgetHelper: () => Promise.resolve(false) };
+    const helpers = linkedHelpers(engine, t.link);
+    expect(helpers.connected.value).toEqual([]);
+    t.link.start();
+    const fake = t.made[0]!;
+    fake.listens[0]!.resolve('listening');
+    await flush();
+    fake.emit('helper', { id: 1, phone: 'p1', name: 'Sara', lang: 'en' });
+    fake.emit('helper', { id: 2, phone: 'p2', name: 'Omar', lang: 'ar' });
+    expect(helpers.connected.value).toEqual(['p1', 'p2']);
+    fake.emit('helperLeft', { id: 1 });
+    expect(helpers.connected.value).toEqual(['p2']);
+    fake.emit('stopped', { why: 'failed' });
+    expect(helpers.connected.value).toEqual([]);
   });
 
   it('starts nothing without a relay', () => {

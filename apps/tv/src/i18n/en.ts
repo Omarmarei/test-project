@@ -579,6 +579,8 @@ export const EN = {
   'helpers.intro': 'These phones can help with Lablo from anywhere while it is open. Press OK on one to remove it.',
   'helpers.none': 'No phones yet. A phone using Phone remote can ask to help from its page.',
   'helpers.added': 'Added {date}',
+  // A phone connected as a helper now (RELAY step 79b3b): before the day on its row's line.
+  'helpers.connected': 'Connected now',
   'helpers.failedRead': "Couldn't read the trusted phones.",
   'helpers.removeTitle': 'Remove {name}?',
   'helpers.removeBody': "It won't be able to help on this TV any more.",

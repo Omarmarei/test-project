@@ -23,8 +23,10 @@ import { createStorageState } from './data/storage-state';
 import type { CityPickerHost } from './lazy/cities-file';
 import { createCityPickerHost, loadCities } from './lazy/cities-file';
 import { createLicenceFileHost } from './lazy/licence-file';
+import type { RemoteFileHost } from './lazy/remote-file';
 import { createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './lazy/remote-file';
 import { createHelperLink, linkedHelpers } from './lazy/helper-link';
+import { HelperMarkRoot, loadMarkOnConnect } from './lazy/helper-mark-root';
 import { createLazyFile } from './lazy/lazy-file';
 import type { LoadedSettings } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
@@ -417,6 +419,17 @@ const alerts = createAlertHost({
 
 /** The TV's helper phones (RELAY step 79b3a): a relay worker of its own listens at the TV's door while Lablo is open. */
 const helperLink = createHelperLink({ listener: () => dataEngine().helperListener(), relay: __RELAY_BASE__, lang: () => document.documentElement.lang });
+/**
+ * The TV listens for its helper phones once the live screen's language is in, after that paint
+ * (step 79b3b: the listener says the page's language in each hello; at the start's first paint
+ * `<html lang>` is still index.html's `en`). A TV with none ends that worker at once; a switch of
+ * language reads the record again (the hello keeps the language it started with).
+ */
+const listenForHelpers = (): void => afterPaint(() => helperLink.start());
+/** remote.js's host, made by the live screen (`showLive`): the helper's mark comes from it (step 79b3b). */
+const remoteHost = signal<RemoteFileHost | null>(null);
+// The first helper to connect loads remote.js quietly, for its mark.
+loadMarkOnConnect(helperLink, remoteHost);
 
 /**
  * The focus of the screen on show, as `window.__LABLO_TEST__.focusPath()` (RELAY step 14b), and
@@ -857,6 +870,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     trusted: () => helperLink.start(),
   });
   openRemote = () => remotePage.open();
+  remoteHost.value = remotePage;
   // The settings' screens are in settings.js (step 35e): what they need from here is kept, and they are made when the file is in.
   const settingsOptions: SettingsOptions = {
     nav: live.nav,
@@ -1211,7 +1225,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   const ramadan = computed(() => ramadanCountdown(prayer.active.value, live.clock.value, prayer.adjust.value));
   const hijriDate = computed(() => shownHijri(prayer.shownHijri.value, live.clock.value));
   showFocus(live.nav);
-  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} licence={licence.view} licencePage={licencePage} remotePage={remotePage} />, into);
+  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} licence={licence.view} licencePage={licencePage} remotePage={remotePage} onLanguage={listenForHelpers} />, into);
   paint();
   // The player's engines (AVPlay's object on Tizen) take most of a second to make on the Samsung TV
   // (step 39s4): made once the live screen has painted, while the query worker answers the check
@@ -1355,6 +1369,10 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   if (start.screen === 'home') showLive(into, start.language, restored ? null : start.resume, restored, toSources, toGuides);
   else showOnboarding(into, start.language, consentOf(profile) !== null);
   recordStart();
+  // The helper's mark (step 79b3b): "‹name› is connected" over every screen and the player, in its own root before the alerts' (under them and the gate).
+  const markRoot = document.createElement('div');
+  document.body.appendChild(markRoot);
+  render(<HelperMarkRoot platform={platform} host={remoteHost} link={helperLink} />, markRoot);
   // The alerts over every screen (step 62a), in their own root before the gate's: the host starts once it can draw.
   const alertRoot = document.createElement('div');
   document.body.appendChild(alertRoot);
@@ -1371,8 +1389,6 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
     dataEngine().startExtras();
     // "Remind me of all" catches up (step 68e1): a run that failed, or room freed under the cap.
     void followReminders.run();
-    // The TV listens for its helper phones (step 79b3a): a TV with none ends that worker at once.
-    helperLink.start();
   });
 }
 

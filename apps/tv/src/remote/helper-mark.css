@@ -1,0 +1,31 @@
+/*
+ * The helper's mark (RELAY step 79b3b): the top-end corner inside the safe area, just under the
+ * screens' header row (56 px and its 24 px margin, live.css's and settings.css's), whose end holds
+ * the live screen's buttons; clear of the player's bar at the bottom. On the live screen it sits
+ * on the preview's top corner, in the player under the corner clock. At z-index 15 it is over
+ * #app (1: every screen, the player's parts and the app's own dialogs) and the stage (0), under
+ * the gate (20) and the alerts (25). A line per connected helper, each a pill of its own on an
+ * opaque surface (nothing under it shows through), never cut: the longest name a phone may give
+ * (30 characters) fits on one line at both text sizes. Physical properties for LTR:
+ * postcss-rtlcss mirrors them for Arabic. No flex `gap` (Chromium 53): margins.
+ */
+.helper-mark {
+  position: fixed;
+  top: calc(var(--safe-y) + 80px);
+  right: var(--safe-x);
+  z-index: 15;
+  text-align: right;
+}
+
+.helper-mark__line {
+  display: table;
+  margin: 0 0 var(--space-2) auto;
+  padding: var(--space-2) var(--space-5);
+  background: var(--color-surface-raised);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-l);
+  white-space: nowrap;
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+  font-weight: var(--font-weight-bold);
+}

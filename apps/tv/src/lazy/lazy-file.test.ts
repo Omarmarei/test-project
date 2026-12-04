@@ -332,6 +332,97 @@ describe('a file loaded on first use (RELAY step 35e)', () => {
   });
 });
 
+describe('a quiet load (RELAY step 79b3b)', () => {
+  it('loads with nothing on the navigator and runs nothing', async () => {
+    const { nav, clock, loads, file, opened } = setup();
+    file.fetch();
+    expect(loads.count).toBe(1);
+    expect(path(nav)).toBe('live/header/5');
+    expect(nav.snapshot().depth).toBe(1);
+    // No loading screen's timers either.
+    expect(clock.pending()).toBe(0);
+    loads.resolve('remote');
+    await flush();
+    expect(file.loaded.value).toBe('remote');
+    expect(opened).toEqual([]);
+    expect(path(nav)).toBe('live/header/5');
+    expect(nav.snapshot().depth).toBe(1);
+    expect(file.phase.value).toBe('quiet');
+  });
+
+  it('shares its load with a use: one load, and the use opens when it is in', async () => {
+    const { nav, loads, file, opened, open } = setup();
+    file.fetch();
+    file.use(open);
+    expect(path(nav)).toBe(`${LOADING_SCREEN}/${LOADING_RETRY}/-1`);
+    file.fetch();
+    expect(loads.count).toBe(1);
+    loads.resolve('remote');
+    await flush();
+    expect(opened).toEqual(['remote']);
+    expect(path(nav)).toBe('opened-remote/items/0');
+  });
+
+  it('shares a use on its way: no second load', async () => {
+    const { loads, file, opened, open } = setup();
+    file.use(open);
+    file.fetch();
+    expect(loads.count).toBe(1);
+    loads.resolve('remote');
+    await flush();
+    expect(opened).toEqual(['remote']);
+  });
+
+  it('leaves the file unloaded when the load fails, so the next asks again; a use then runs at once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { nav, loads, file, opened, open } = setup();
+    file.fetch();
+    loads.reject(new Error('offline'));
+    await flush();
+    expect(file.loaded.value).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(path(nav)).toBe('live/header/5');
+    file.fetch();
+    expect(loads.count).toBe(2);
+    loads.resolve('remote');
+    await flush();
+    expect(file.loaded.value).toBe('remote');
+    // Loaded: no third load, and a use opens at once with no loading screen.
+    file.fetch();
+    expect(loads.count).toBe(2);
+    file.use(open);
+    expect(opened).toEqual(['remote']);
+    expect(path(nav)).toBe('opened-remote/items/0');
+  });
+
+  it('says a load that throws at once, and asks again next time', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const nav = createNavigator({
+      root: { id: 'live', zones: [{ kind: 'list', id: 'header', axis: 'horizontal', count: 6 }] },
+      rootBack: 'exit-dialog',
+      exit: () => undefined,
+      exitDialog: () => undefined,
+    });
+    let tries = 0;
+    const file = createLazyFile<string>({
+      nav,
+      timers: manualTimers().timers,
+      load: () => {
+        tries += 1;
+        if (tries === 1) throw new Error('no import()');
+        return Promise.resolve('remote');
+      },
+    });
+    file.fetch();
+    await flush();
+    expect(file.loaded.value).toBeNull();
+    file.fetch();
+    await flush();
+    expect(file.loaded.value).toBe('remote');
+    expect(tries).toBe(2);
+  });
+});
+
 describe('a loading screen of its own (RELAY step 69c2)', () => {
   it('puts the loading screen under the id it is given, and says which', async () => {
     const nav = createNavigator({

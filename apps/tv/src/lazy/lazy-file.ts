@@ -23,6 +23,10 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  * Back closes the loading screen (the navigator pops it): nothing opens, and a load still on its
  * way keeps what it gives for the next time. A `use` while the loading screen is up takes over
  * from the one before it (the last asked runs).
+ *
+ * `fetch()` (step 79b3b) loads the file quietly, for what paints by itself once it is in (the
+ * helper's mark): nothing goes on the navigator and nothing runs. It shares a load on its way with
+ * `use`, and a failure leaves the file unloaded, so the next `fetch` or `use` asks again.
  */
 export const LOADING_SCREEN = 'lazy-loading';
 /** The failure's "Try again" (no item before the load fails). */
@@ -54,6 +58,8 @@ export interface LazyFile<T> {
   readonly under: ReadonlySignal<Focus | null>;
   /** Runs `then` with what the file gives: at once when it has loaded, else after the load. */
   use(then: (value: T) => void): void;
+  /** Loads the file with no loading screen, running nothing: `loaded` says when it is in. */
+  fetch(): void;
 }
 
 const defaultTimers: SchedulerTimers = {
@@ -188,6 +194,9 @@ export function createLazyFile<T>(options: LazyFileOptions<T>): LazyFile<T> {
         });
       }
       start();
+    },
+    fetch() {
+      request().catch((error: unknown) => console.warn('A file of the app did not load', error));
     },
   };
 }

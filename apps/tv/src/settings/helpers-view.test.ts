@@ -51,20 +51,29 @@ describe('Settings › "Trusted phones" as drawn (RELAY step 79a2)', () => {
   });
 
   it("writes a row's line: the day the TV added the phone", () => {
-    expect(helperLine(en, ROW)).toBe(`Added ${en.date(new Date(ADDED), 'day')}`);
-    expect(helperLine(ar, ROW)).toBe(`أُضيف في ${ar.date(new Date(ADDED), 'day')}`);
+    expect(helperLine(en, ROW, false)).toBe(`Added ${en.date(new Date(ADDED), 'day')}`);
+    expect(helperLine(ar, ROW, false)).toBe(`أُضيف في ${ar.date(new Date(ADDED), 'day')}`);
+  });
+
+  it('says "Connected now" first on a connected phone\'s line (step 79b3b)', () => {
+    expect(helperLine(en, ROW, true)).toBe(`Connected now · Added ${en.date(new Date(ADDED), 'day')}`);
+    expect(helperLine(ar, ROW, true)).toBe(`متصل الآن · أُضيف في ${ar.date(new Date(ADDED), 'day')}`);
+    const row = HelperItem({ i18n: en, row: ROW, index: 1, item: idle, connected: true })!;
+    expect(propsOf(row)).toMatchObject({ 'data-connected': 'true' });
+    expect(textOf(byTestId(row, 'helpers-row-1-line')[0])).toBe(helperLine(en, ROW, true));
+    expect(propsOf(HelperItem({ i18n: en, row: ROW, index: 1, item: idle, connected: false })!)).toMatchObject({ 'data-connected': 'false' });
   });
 
   it("draws a row as the reminders' rows: the name on top as data, the line under it", () => {
-    const row = HelperItem({ i18n: en, row: ROW, index: 2, item: focused })!;
+    const row = HelperItem({ i18n: en, row: ROW, index: 2, item: focused, connected: false })!;
     expect(propsOf(row)).toMatchObject({ role: 'option', 'aria-selected': 'true', 'data-testid': 'helpers-row-2', 'data-id': 'AAAAAAAAAAA', 'data-state': 'focused', class: 'groups__row is-focused' });
     const name = byTestId(row, 'helpers-row-2-name')[0];
     expect(propsOf(name)).toMatchObject({ class: 'groups__name', dir: 'auto', translate: false });
     expect(textOf(name)).toBe('هاتف هدى');
     const line = byTestId(row, 'helpers-row-2-line')[0];
     expect(propsOf(line)).toMatchObject({ class: 'groups__line' });
-    expect(textOf(line)).toBe(helperLine(en, ROW));
-    expect(propsOf(HelperItem({ i18n: en, row: ROW, index: 0, item: idle })!)).toMatchObject({ 'aria-selected': 'false', class: 'groups__row' });
+    expect(textOf(line)).toBe(helperLine(en, ROW, false));
+    expect(propsOf(HelperItem({ i18n: en, row: ROW, index: 0, item: idle, connected: false })!)).toMatchObject({ 'aria-selected': 'false', class: 'groups__row' });
   });
 
   it('says so with no phones, while reading, when the read failed and after a failed removal; the list only with rows', () => {
