@@ -3494,6 +3494,30 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
             - **e2e:**
               - `remote-page-api.spec.ts`, against the scripted `Tv` with an `openDb` (fake-indexeddb): the form, a blank name, asking with the digits, then refused, busy, full and trusted. After trusted, the page's IndexedDB record holds the TV's key. All en/ar, `fits()` at 412/320 px. Rooms from `2001:db8:79a3:<seed>::/64`.
               - `phone-remote-api.spec.ts`, the real TV with a Pixel 7 phone: Allow → done with the record; BACK → refused. Rooms from `2001:db8:79a3:<0x100 + seed>::/64`.
+          - **Partial in leg 295** (2026-12-04; mid-step stop at the context check, 302k):
+            - **Done, committed, green:**
+              - `eb365e1`, code and units:
+                - `helper-store.ts`, `remote.ts` `trust()`, state's `helper`, `RemotePage.tsx` `HelperPanel` and the button under the tabs;
+                - `PHONE_TRUST_TIMEOUT_MS`, protocol `RELAY_TRUST_ASK_MS` (companion.test pins `REMOTE_TRUST_MS` to it);
+                - en/ar words, phone.css.
+                - Tests written first, red on the old code: remote-state (8), remote-controller (7), phone-relay (1), `test/phone-helper-store.test.ts` (5). It sits in root `test/` because apps/web's tests may not import packages/data, by eslint boundaries.
+                - Full `pnpm test` 492 files green, `pnpm typecheck` green, eslint clean, rights-names 6/6.
+              - `fe8070f`, e2e: 4/4 locally after `build:web`.
+                - `remote-page-api.spec.ts` "keep this phone as a helper" (en, and ar in "in Arabic") against the scripted `Tv`, which now has `openDb` (fake-indexeddb), `helperPair` and `trusts`.
+                - `phone-remote-api.spec.ts` "the phone page keeps a helper (step 79a3)" en/ar, against the real TV.
+                - Both read the page's IndexedDB through the shared `e2e/phone-helpers.ts` `keptTvs`.
+                - The section's bottom margin was found in a screenshot.
+            - **Left, in order:**
+              1. **Check the real-TV e2e's 4.4 s run:** it seemed short for onboarding plus a QR. Look at a screenshot or a trace, and confirm the TV's question really showed.
+              2. **Mutation** (`artifacts/mutate79a3.py`, the list written first; controls per group). Targets:
+                 - helper-store: the `isHelperTv` guards, `keep`'s same-`tvKey` delete and its `id !== tv.id`, the sort, the null paths;
+                 - remote.ts: `helperNoteOf` (the busy map, `HELPER_ACKS`), store-first, `??=` pair reuse, `flying`, `close` in `finally`, the record's fields;
+                 - phone-relay: the trust timeout choice;
+                 - state's `helped` guards;
+                 - RemotePage: the focus-back effect, `phoneKind` use, the storage note's lack of "Try again" (e2e).
+              3. **Budgets:** no TV bundle change except a comment in companion.ts (`build:tv` only if a check wants it). The web page's size is not budgeted.
+              4. **Docs:** ADR-017 "Built in step 79a3", architecture.md §3.5, the phone side's store and the wait.
+              5. **Gates and the PR:** full `pnpm test`, `pnpm lint`, typecheck; the PR routine (secrets scan on `8d4502e..HEAD`, flip, PR, 10 checks, merge, flip back, ff). Then tick 79a3.
   - [ ] 79b. **The TV listens.** While Lablo is open, the TV joins its helpers' room, and "Helper connected" shows on the TV.
     - **Done when:** standard done.
   - [ ] 79c. **The helper's page.** The TVs this phone helps (keys in the phone's IndexedDB), with connect from anywhere.
@@ -3892,3 +3916,4 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
 | 292 | 2026-12-04 | 79a1 done | **79a1 finished and merged** (RELAY 79a1 "Done in leg 292"). Mutation 103/103 in six groups (helper, relay, backup, tv, phone, frames), the list written first: 4 relay-service tests added before the run and one strengthened, `splitHelpers`' dead early return removed (`03e54fe`). `build:tv`: the relay worker 114.4 → 119.7 KB of 150, no new core-js module. ADR-017 "The family helper" and architecture.md §3.5 (`a84fab9`). Full `pnpm test`, lint, typecheck green; CI 10/10; **PR #324 merged as `d30be04`**; the repo private again. Nothing in production. | `03e54fe`, `a84fab9`, `d30be04` |
 | 293 | 2026-12-04 | 79a2 partial | **Mid-step stop at the context check** (RELAY 79a2 "Refined in leg 293" and "Partial in leg 293"). The TV's question is an alert-host card (over any screen and the player), "Allow" behind the parental PIN, the phone's requests refused while it waits; Settings › "Trusted phones" with removal; en/ar words; main's wiring. Unit tests first (companion 9, helpers-page 7, helpers-view 5); typecheck, eslint, rights-names green. Left: e2e with a scripted phone, text-fit, mutation, budgets, docs, the PR routine. Nothing pushed as a PR; nothing in production. | `31cc1a7` |
 | 294 | 2026-12-04 | 79a2 done | **79a2 finished and merged** (RELAY 79a2 "Done in leg 294"). e2e en/ar with a phone played in Node over the real relay (allowed, refused, busy, full at 8, Trusted phones down to none; the first run of `relay.worker.ts`'s `openDb`); text-fit shortened the page's one-line intro. Five tests leg 293's narrow run left red fixed, two new settings tests. Mutation 62/64 in five groups (two equivalent), four first-pass survivors given tests. Sizes: main.js 494.0 of 500 KB (Tizen), settings.js 190.6 of 200. ADR-017 and architecture.md §3.5. Full `pnpm test`, lint, typecheck; CI's `web` caught two pad steps crossing the new row (fixed), then 10/10; **PR #325 merged as `8d4502e`**; the repo private again. Nothing in production. | `80b0c76`, `07732a5`, `354f6f0`, `a0e5aae`, `8e41876`, `8d4502e` |
+| 295 | 2026-12-04 | 79a3 partial | **79a3 refined, then built up to its e2e** (RELAY 79a3 "Refined in leg 295" and "Partial in leg 295"). The phone page's "Keep this phone as a helper": the form, the store (IndexedDB `lablo-helper`), the ask with one key pair per page, the six digits while the TV asks, the outcomes, and a trust's own wait (`RELAY_TRUST_ASK_MS` + 60 s). Units written first (21 new); full `pnpm test` 492 files, typecheck, eslint. e2e 4/4: the scripted TV (en/ar at 412/320 px) and the real TV (en/ar). Mid-step stop at the context check: mutation, docs and the PR are left. Samsung smoke skipped (see the handover). Nothing in production. | `eb365e1`, `fe8070f` |
