@@ -275,6 +275,10 @@ export {
   RelayService,
   relayHandlers,
 } from './relay-service';
+export type { RelayHelperCheck, RelayHelperPhone } from './relay-service';
+// The TV's helper listener (RELAY step 79b2b): the door and the helpers' rooms, in the relay worker.
+export type { HelperListenerEmit, HelperListenerEvents, HelperListenerOptions, HelperListenResult } from './helper-listener';
+export { HelperListener, RELAY_HELPER_SESSIONS_MAX, helperListenerHandlers } from './helper-listener';
 // The phone's M3U file (RELAY step 31d2a): opened in the pair worker, read by the ingest worker.
 export type { FileFrameHandlers, FileSecret } from './file-frames';
 export { FileError, openFileFrames, serveFileFrames } from './file-frames';
