@@ -86,9 +86,10 @@ describe('Settings › "Trusted phones" (step 79a2)', () => {
     const t = setup();
     t.page.open();
     expect(t.nav.top.id).toBe(HELPERS_SCREEN);
-    expect([t.page.status.value, t.page.rows.value, t.page.pending.value, t.nav.top.zone('rows').count]).toEqual(['loading', [], 1, 0]);
+    const count = (): number => (t.nav.top.zone('rows') as { count: number }).count;
+    expect([t.page.status.value, t.page.rows.value, t.page.pending.value, count()]).toEqual(['loading', [], 1, 0]);
     await t.engine.give([phone(2), phone(1)]);
-    expect([t.page.status.value, t.page.rows.value, t.page.pending.value, t.nav.top.zone('rows').count]).toEqual(['ready', [phone(2), phone(1)], 0, 2]);
+    expect([t.page.status.value, t.page.rows.value, t.page.pending.value, count()]).toEqual(['ready', [phone(2), phone(1)], 0, 2]);
     expect(t.page.screen.value).toBe(t.nav.top);
   });
 
