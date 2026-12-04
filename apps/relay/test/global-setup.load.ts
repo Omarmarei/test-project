@@ -14,9 +14,11 @@ declare module 'vitest' {
 
 /** The idle time the load run shortens the room's 10 minutes to (ms). */
 export const LOAD_IDLE_MS = 5000;
+/** The cap of live rooms per address (step 78y3), below the open limit's 10 so a flood meets the cap itself. */
+export const LOAD_ROOM_CAP = 8;
 
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
-  const relay = await startRelay({ LABLO_RELAY_IDLE_MS: String(LOAD_IDLE_MS) });
+  const relay = await startRelay({ LABLO_RELAY_IDLE_MS: String(LOAD_IDLE_MS), LABLO_RELAY_ROOM_CAP: String(LOAD_ROOM_CAP) });
   project.provide('relayUrl', relay.url);
   return relay.stop;
 }

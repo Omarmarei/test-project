@@ -14,6 +14,22 @@ export const SOCKET_FRAMES: Rate = RELAY_SOCKET_FRAMES;
 /** Bytes: a burst of 1 MiB (16 frames at the 64 KiB limit), then 256 KiB a second. */
 export const SOCKET_BYTES: Rate = RELAY_SOCKET_BYTES;
 
+/**
+ * The cost guard (step 78y3, Omar 2026-12-02): an address's live rooms at once, IPv6 by its /64.
+ * Generous, for a carrier NAT's many homes behind one address; a TV holds one room at a time.
+ */
+export const ROOMS_PER_ADDRESS = 50;
+
+/**
+ * A `wrangler dev --var` that may only lower a number (test:relay's times and cap): a whole number
+ * below `fallback`, or `fallback`. The production config sets no vars.
+ */
+export function lowered(text: string | undefined, fallback: number): number {
+  if (text === undefined || !/^[1-9]\d*$/.test(text)) return fallback;
+  const value = Number(text);
+  return value < fallback ? value : fallback;
+}
+
 export interface Bucket {
   level: number;
   /** The latest time the bucket saw: a clock going back never refills it. */

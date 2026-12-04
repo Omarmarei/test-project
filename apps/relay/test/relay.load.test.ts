@@ -7,13 +7,15 @@
  * 10 opens and 60 connections a minute: households from TEST-NET-2, everyone else from TEST-NET-3
  * and 2001:db8::/32 (RFC 5737, RFC 3849).
  *
- * 1. Load: 100 rooms of 10 households, each a TV and a phone; the phone sends 10 key frames a second,
+ * 1. Load: 100 rooms of 20 households, each a TV and a phone; the phone sends 10 key frames a second,
  *    the TV acks each and sends a lineup page (4 frames of 16 KiB) every 2 s, for 10 s, and both
  *    send the heartbeat's ping every 2 s. Meanwhile flooders in rooms of their own break each socket
  *    limit. Every good frame must arrive exactly once, in order, byte for byte, in its own room;
  *    every ping gets its pong; no good socket may close.
- * 2. The per-address limits under concurrent requests, and IPv6 addresses counted by their /64.
- * 3. Every room ends after the idle time: the ones everybody left and the ones nobody joined.
+ * 2. The per-address limits and the cap of live rooms (step 78y3, lowered to 8 here) under a
+ *    flood of concurrent opens, and IPv6 addresses counted by their /64.
+ * 3. Every room ends after the idle time: the ones everybody left and the ones nobody joined; an
+ *    address at its cap opens again once its rooms ended.
  *
  * Local numbers measure the relay on this machine's workerd, not Cloudflare's network: step 34
  * checks a deployed relay.
@@ -23,7 +25,7 @@ import { performance } from 'node:perf_hooks';
 import type { RelaySeat } from '@lablo/protocol/relay';
 import { RELAY_CLOSE, RELAY_PING, RELAY_PONG, RELAY_SOCKET_BYTES, RELAY_SOCKET_FRAMES, relayOpenResponseSchema } from '@lablo/protocol/relay';
 import { afterEach, describe, expect, inject, it } from 'vitest';
-import { LOAD_IDLE_MS } from './global-setup.load';
+import { LOAD_IDLE_MS, LOAD_ROOM_CAP } from './global-setup.load';
 import type { Direction, Stamp } from './load-ledger';
 import { Ledger, percentile, stampFrame } from './load-ledger';
 
@@ -31,7 +33,8 @@ const base = inject('relayUrl');
 const wsBase = base.replace(/^http/, 'ws');
 
 const ROOMS = 100;
-const HOUSEHOLDS = 10;
+/** 5 rooms each: under load:relay's cap of live rooms per address (global-setup.load.ts). */
+const HOUSEHOLDS = 20;
 const LOAD_MS = 10_000;
 /** A phone's key presses: 10 a second. */
 const KEY_EVERY_MS = 100;
@@ -300,11 +303,12 @@ describe('the relay under load and abuse (wrangler dev)', () => {
     await Promise.all([...tvs, ...phones, ...floods.map(({ tv }) => tv)].map((peer) => peer.leave()));
   });
 
-  it('holds the per-address limits under concurrent requests, counting IPv6 addresses by their /64', async () => {
-    // 30 opens at once from one address: 10 rooms, 20 answers of 429.
+  it('holds the per-address limits and the cap of live rooms under concurrent requests, counting IPv6 addresses by their /64', async () => {
+    // A flood of 30 opens at once from one address: 10 pass the open limit, and of those the
+    // address's object (step 78y3) gives places to exactly its cap; the other 22 are 429.
     const answers = await Promise.all(Array.from({ length: 30 }, () => fetch(`${base}/v1/rooms`, { method: 'POST', headers: { 'cf-connecting-ip': other(1) } })));
     for (const answer of answers) if (answer.status === 201) opened.push(relayOpenResponseSchema.parse(await answer.json()).room);
-    expect(tally(answers.map((answer) => answer.status))).toEqual({ 201: 10, 429: 20 });
+    expect(tally(answers.map((answer) => answer.status))).toEqual({ 201: LOAD_ROOM_CAP, 429: 30 - LOAD_ROOM_CAP });
     for (const answer of answers) if (answer.status === 429) expect(answer.headers.get('retry-after')).toBe('60');
 
     // 75 phones at once from one address, each with its own key: 60 reach the room (one seated, 59
@@ -317,7 +321,8 @@ describe('the relay under load and abuse (wrangler dev)', () => {
     expect(tally(outcomes)).toEqual({ seated: 1, [RELAY_CLOSE.seatTaken]: 59, [RELAY_CLOSE.tooMany]: 15 });
     await Promise.all([tv, ...phones].map((peer) => peer.leave()));
 
-    // An IPv6 client changing the last 64 bits of its address is still one address.
+    // An IPv6 client changing the last 64 bits of its address is still one address, in the cap
+    // (the first refusals) and in the open limit (the last two).
     const v6 = Array.from({ length: 12 }, (_, i) => `2001:db8:77:1:${(i + 1).toString(16)}::${i + 1}`);
     const v6Statuses: number[] = [];
     for (const address of v6) {
@@ -325,17 +330,23 @@ describe('the relay under load and abuse (wrangler dev)', () => {
       v6Statuses.push(answer.status);
       if (answer.status === 201) opened.push(relayOpenResponseSchema.parse(await answer.json()).room);
     }
-    expect(v6Statuses).toEqual([...Array<number>(10).fill(201), 429, 429]);
+    expect(v6Statuses).toEqual([...Array<number>(LOAD_ROOM_CAP).fill(201), ...Array<number>(12 - LOAD_ROOM_CAP).fill(429)]);
     await openRoom('2001:db8:77:2::1');
   });
 
-  it('ends every room after the idle time: the ones everybody left and the ones nobody joined', async () => {
-    for (let i = 0; i < 20; i++) await openRoom(other(4 + (i % 2)));
+  it('ends every room after the idle time: the ones everybody left and the ones nobody joined; and an address at its cap opens again', async () => {
+    for (let i = 0; i < 20; i++) await openRoom(other(4 + (i % 4)));
+    // An address at its cap (step 78y3): its places come back as its rooms end, not at their 12 h.
+    const capped = other(8);
+    for (let i = 0; i < LOAD_ROOM_CAP; i++) await openRoom(capped);
+    expect((await fetch(`${base}/v1/rooms`, { method: 'POST', headers: { 'cf-connecting-ip': capped } })).status).toBe(429);
     await sleep(LOAD_IDLE_MS + 2500);
     // One check per room, at most 50 from an address (its limit is 60 a minute).
     const checks = opened.map((room, i) => new Peer(room, 'tv', other(10 + Math.floor(i / 50))));
     const codes = await Promise.all(checks.map((check) => check.settled()));
     expect(opened.length).toBeGreaterThan(ROOMS + 30);
     expect(tally(codes)).toEqual({ [RELAY_CLOSE.noRoom]: opened.length });
+    // Its 10th open of the minute: the open limit's last.
+    expect((await fetch(`${base}/v1/rooms`, { method: 'POST', headers: { 'cf-connecting-ip': capped } })).status).toBe(201);
   });
 });

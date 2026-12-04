@@ -76,8 +76,9 @@ export default defineConfig({
     },
     {
       // The relay for the remote page (step 77d2): the build's default origin, never one left running (a `pnpm
-      // relay:dev` on the port stops the run), rooms of 30 s.
-      command: `pnpm --filter @lablo/relay exec wrangler dev --ip 127.0.0.1 --port ${REMOTE_RELAY_PORT} --persist-to ${REMOTE_RELAY_STATE} --var LABLO_RELAY_TTL_MS:${REMOTE_RELAY_TTL_MS}`,
+      // relay:dev` on the port stops the run), rooms of 30 s, and a local address key (step 78y3: without one the
+      // relay opens no room; not a secret).
+      command: `pnpm --filter @lablo/relay exec wrangler dev --ip 127.0.0.1 --port ${REMOTE_RELAY_PORT} --persist-to ${REMOTE_RELAY_STATE} --var LABLO_RELAY_TTL_MS:${REMOTE_RELAY_TTL_MS} --var LABLO_RELAY_ADDRESS_KEY:lablo-local-relay-address-key-not-secret`,
       url: `${REMOTE_RELAY_ORIGIN}/v1/health`,
       reuseExistingServer: false,
       timeout: 90_000,

@@ -42,14 +42,20 @@ async function waitForHealth(url: string, output: () => string): Promise<void> {
   throw new Error(`wrangler dev didn't answer within 90 s:\n${output()}`);
 }
 
-/** Starts the relay; `vars` are `wrangler dev --var` pairs (the room's shortened times). */
+/**
+ * The address key of every local relay (step 78y3): not a secret. Without a key the relay opens no
+ * room; production's is a Worker secret set at step 34 (runbook relay.md).
+ */
+export const LOCAL_ADDRESS_KEY = 'lablo-local-relay-address-key-not-secret';
+
+/** Starts the relay; `vars` are `wrangler dev --var` pairs (the room's shortened times, a lower cap). */
 export async function startRelay(vars: Readonly<Record<string, string>>): Promise<RelayServer> {
   const port = await freePort();
   const inspector = await freePort();
   const state = mkdtempSync(join(tmpdir(), 'lablo-relay-'));
   const wrangler = join(APP, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
   const args = [wrangler, 'dev', '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(inspector), '--persist-to', state];
-  for (const [name, value] of Object.entries(vars)) args.push('--var', `${name}:${value}`);
+  for (const [name, value] of Object.entries({ LABLO_RELAY_ADDRESS_KEY: LOCAL_ADDRESS_KEY, ...vars })) args.push('--var', `${name}:${value}`);
   const child = spawn(process.execPath, args, {
     cwd: APP,
     env: { ...process.env, WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' },

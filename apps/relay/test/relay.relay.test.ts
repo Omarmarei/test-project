@@ -16,7 +16,7 @@ import { randomBytes } from 'node:crypto';
 import type { RelaySeat } from '@lablo/protocol/relay';
 import { RELAY_CLOSE, RELAY_PING, RELAY_PONG, relayNoticeSchema, relayOpenResponseSchema } from '@lablo/protocol/relay';
 import { describe, expect, inject, it } from 'vitest';
-import { TEST_IDLE_MS, TEST_TTL_MS } from './global-setup.relay';
+import { TEST_IDLE_MS, TEST_ROOM_CAP, TEST_TTL_MS } from './global-setup.relay';
 
 const base = inject('relayUrl');
 
@@ -251,6 +251,29 @@ describe('the relay under wrangler dev', () => {
     // The close event comes once the ended room hibernates (see the top).
     expect(await tv.closedWith(30000)).toBe(RELAY_CLOSE.ended);
   }, 60000);
+
+  it('holds an address to its cap of live rooms, leaves another address alone, and frees a place when a room ends (step 78y3)', async () => {
+    // Addresses of its own: none of 127.0.0.1's opens (8 of this address's 10).
+    const capped = '192.0.2.78';
+    const firstClaim = Date.now();
+    const rooms: string[] = [];
+    for (let i = 0; i < TEST_ROOM_CAP; i++) rooms.push((await openRoom(capped)).room);
+    const refused = await fetch(`${base}/v1/rooms`, { method: 'POST', headers: { 'cf-connecting-ip': capped } });
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('60');
+    expect(refused.headers.get('access-control-allow-origin')).toBe('*');
+    await openRoom('192.0.2.79');
+
+    // One room joined and left, the rest never joined: each ends after the idle time and tells its
+    // address. The address opens again well before any place's own end (the sweep's earliest).
+    const tv = join(rooms[0]!, 'tv', newId(), capped);
+    await tv.notice(1);
+    await tv.leave();
+    await sleep(TEST_IDLE_MS + 1500);
+    expect(await join(rooms[0]!, 'tv', newId(), capped).closedWith()).toBe(RELAY_CLOSE.noRoom);
+    await openRoom(capped);
+    expect(Date.now() - firstClaim).toBeLessThan(TEST_TTL_MS);
+  });
 
   // Last: it uses up this address's opens for the minute.
   it('answers 429 over 10 opens a minute from one address', async () => {

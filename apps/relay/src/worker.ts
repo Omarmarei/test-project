@@ -3,20 +3,30 @@
  * (the front) and `room.ts` (each room's logic). The `Room` class is a plain class, not
  * `cloudflare:workers`' DurableObject, so the unit tests can import this file in Node; it uses the
  * WebSocket hibernation API (`ctx.acceptWebSocket` with the seat as the socket's tag), and the
- * runtime answers the heartbeat's ping itself (step 77e).
+ * runtime answers the heartbeat's ping itself (step 77e). The `Address` class counts an address's
+ * live rooms (step 78y3's cost guard, `cap.ts`).
  */
 import { handle } from './http';
 import { RELAY_PING, RELAY_PONG } from '@lablo/protocol/relay';
+import { AddressCore, addressFetch, addressName, releaseRequest, roomCap } from './cap';
 import type { SocketPair } from './room';
 import { RoomCore, roomFetch, roomTimes } from './room';
 
 export interface Env {
   readonly ROOMS: DurableObjectNamespace;
+  readonly ADDRESSES: DurableObjectNamespace;
   readonly OPEN_LIMIT: RateLimit;
   readonly JOIN_LIMIT: RateLimit;
-  /** Only `wrangler dev --var` in `pnpm test:relay` sets these; they can only shorten the times. */
+  /** The secret that names each address's object (step 78y3): `wrangler secret put` at step 34, `--var` locally. */
+  readonly LABLO_RELAY_ADDRESS_KEY?: string;
+  /** Only `wrangler dev --var` in `pnpm test:relay` and `load:relay` sets these; they can only lower the times and the cap. */
   readonly LABLO_RELAY_TTL_MS?: string;
   readonly LABLO_RELAY_IDLE_MS?: string;
+  readonly LABLO_RELAY_ROOM_CAP?: string;
+}
+
+function addressObject(env: Env, name: string): DurableObjectStub {
+  return env.ADDRESSES.get(env.ADDRESSES.idFromName(name));
 }
 
 function socketPair(): SocketPair<WebSocket> {
@@ -37,7 +47,9 @@ export class Room implements DurableObject {
   private readonly core: RoomCore<WebSocket>;
 
   constructor(ctx: DurableObjectState, env: Env) {
-    this.core = new RoomCore(ctx, () => Date.now(), roomTimes(env));
+    this.core = new RoomCore(ctx, () => Date.now(), roomTimes(env), async (claim) => {
+      await addressObject(env, claim.address).fetch(releaseRequest(claim.ticket));
+    });
     // Each start (a wake from hibernation is one): the runtime answers the ping without waking the
     // room or reaching `webSocketMessage`, so it never counts against the socket's buckets.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(RELAY_PING, RELAY_PONG));
@@ -64,10 +76,29 @@ export class Room implements DurableObject {
   }
 }
 
+/** One address's live rooms (step 78y3): named by a keyed hash of the address, never the address. */
+export class Address implements DurableObject {
+  private readonly core: AddressCore;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    this.core = new AddressCore(ctx.storage, () => Date.now(), roomTimes(env).ttlMs, roomCap(env));
+  }
+
+  fetch(request: Request): Promise<Response> {
+    return addressFetch(this.core, request);
+  }
+
+  alarm(): Promise<void> {
+    return this.core.alarm();
+  }
+}
+
 export default {
   fetch(request, env) {
     return handle(request, {
       rooms: (room) => env.ROOMS.get(env.ROOMS.idFromName(room)),
+      addresses: (name) => addressObject(env, name),
+      addressName: (limitKey) => addressName(env.LABLO_RELAY_ADDRESS_KEY, limitKey),
       openLimit: env.OPEN_LIMIT,
       joinLimit: env.JOIN_LIMIT,
       random: (length) => crypto.getRandomValues(new Uint8Array(length)),
