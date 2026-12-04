@@ -50,7 +50,7 @@ You are leg 311 of relay run `iptv-20261101-214120`. **Lablo** is a content-free
 ## Git state to expect
 - **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`:
   - commits: this handover's, `f9d38b0`, `938506c`, `dcaddbc` (79d1's PR head), `05c4e1e`, …;
-  - `origin/relay/...` is `f9d38b0` (this handover's commit is local until the next push).
+  - `origin/relay/...` holds everything, this handover's commit included (pushed).
   - **The branch does not contain main's merge commit `2cda718`.** That is harmless: the next PR's merge-base is `dcaddbc`, so it shows only the new commits. **Don't rebase** the pushed commits (that would need a force push).
 - **origin/main** is `2cda718` (PR #334). No PR is open; the repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: the relay never touched it. Its `.wrangler/` is untracked and not ours.
