@@ -251,7 +251,7 @@ test("a pad key's latency (step 78b2): the tap to the TV's painted focus, and th
       const roundTrip: number[] = [];
       const tapToAck: number[] = [];
       for (let i = 0; i < LATENCY_TAPS; i++) {
-        const [key, path] = i % 2 === 0 ? ['DOWN', settingsRow('backup')] : ['UP', settingsRow('remote')];
+        const [key, path] = i % 2 === 0 ? ['DOWN', settingsRow('helpers')] : ['UP', settingsRow('remote')];
         await phone.evaluate(() => {
           const log = (window as LatencyWindow).__labloLatency!;
           for (const list of [log.taps, log.sent, log.got]) list.length = 0;
@@ -1005,7 +1005,7 @@ for (const { locale, tag, n } of [
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
           await tap('DOWN');
-          await remote.expectFocus(settingsRow('backup'));
+          await remote.expectFocus(settingsRow('helpers'));
           await tap('UP');
           await remote.expectFocus(settingsRow('remote'));
           await tap('OK');
