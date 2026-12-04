@@ -15,6 +15,8 @@
  *   European city keeps none (the app shows its English name).
  * - **English names:** GeoNames' own (`Montréal`, `Łódź`), but its ASCII name in the Arab countries
  *   (`Al Hudaydah`, not the transliteration `Al Ḩudaydah`).
+ * - **Added rows (step 78y2):** the hand list's `add` lists a row GeoNames files outside the list
+ *   under another country, with the entry's names (Jerusalem under Palestine).
  * - **Order:** population, most first (the app ranks search results by it), then the id.
  */
 
@@ -78,10 +80,24 @@ export interface HandEntry {
   readonly also?: string;
 }
 
+/**
+ * A hand-list addition (hand.ts's `add`, step 78y2): a GeoNames row the list doesn't take where
+ * GeoNames files it, listed under `country` with these names. Its point, population and feature
+ * code stay the row's, and it must be a candidate under `country` (`isCandidate`).
+ */
+export interface HandAddition {
+  readonly country: string;
+  readonly ar: string;
+  readonly en: string;
+  readonly also?: string;
+}
+
 export interface HandList {
   readonly names: Readonly<Record<number, HandEntry>>;
   /** Candidates left out, with why (a GeoNames row whose population or place is wrong). */
   readonly exclude: Readonly<Record<number, string>>;
+  /** Rows from outside the list, under another country (Jerusalem, which GeoNames files under Israel, under Palestine). */
+  readonly add: Readonly<Record<number, HandAddition>>;
 }
 
 /** A listed city. Coordinates in hundredths of a degree. */
@@ -102,7 +118,11 @@ export interface Selection {
   readonly cities: readonly Selected[];
   /** Arab-country towns of `ARABIC_REQUIRED` or more with no Arabic name: the hand list must give them one. */
   readonly missing: readonly GeoRow[];
-  /** Hand-list ids (names or exclusions) that are no candidate: stale entries. */
+  /**
+   * Hand-list ids whose entry no longer applies (stale entries): a name or an exclusion for no
+   * candidate; an addition whose row is gone, is a candidate where GeoNames files it (its names
+   * then belong in `names`), or is none under its new country.
+   */
   readonly unused: readonly number[];
 }
 
@@ -270,12 +290,40 @@ export function regionCode(row: GeoRow): string | null {
 const byPopulation = (a: { readonly population: number; readonly id: number }, b: { readonly population: number; readonly id: number }): number =>
   b.population - a.population || a.id - b.id;
 
+/** A listed city from its row (the country and region the row's) and its names. */
+function selectedOf(row: GeoRow, en: string, ar: string | null, also: string): Selected {
+  return {
+    id: row.id,
+    en,
+    ar,
+    also,
+    country: row.country,
+    region: regionCode(row),
+    latitude: Math.round(row.latitude * 100),
+    longitude: Math.round(row.longitude * 100),
+    population: row.population,
+  };
+}
+
 /** The list from cities15000's rows, the Arabic alternates by geonameid, and the hand list (the module comment's rules). */
 export function selectCities(rows: readonly GeoRow[], arabic: ReadonlyMap<number, readonly AltName[]>, hand: HandList): Selection {
+  for (const [id, added] of Object.entries(hand.add)) {
+    if (Object.hasOwn(hand.names, id) || Object.hasOwn(hand.exclude, id)) throw new Error(`hand.ts: geoname ${id} is in \`add\` and in \`names\` or \`exclude\`: one entry per row`);
+    if (!usableArabic(added.ar)) throw new Error(`hand.ts: geoname ${id}'s Arabic name '${added.ar}' is not usable`);
+  }
   const used = new Set<number>();
   const cities: Selected[] = [];
   const missing: GeoRow[] = [];
   for (const row of rows) {
+    const added = Object.hasOwn(hand.add, row.id) ? hand.add[row.id] : undefined;
+    if (added !== undefined && !isCandidate(row)) {
+      // GeoNames files it outside the list: listed under the entry's country, if a candidate there.
+      const moved: GeoRow = { ...row, country: added.country };
+      if (!isCandidate(moved)) continue;
+      used.add(row.id);
+      cities.push(selectedOf(moved, added.en, added.ar, added.also ?? ''));
+      continue;
+    }
     if (!isCandidate(row)) continue;
     if (Object.hasOwn(hand.exclude, row.id)) {
       used.add(row.id);
@@ -291,21 +339,11 @@ export function selectCities(rows: readonly GeoRow[], arabic: ReadonlyMap<number
       if (row.population >= ARABIC_REQUIRED) missing.push(row);
       continue;
     }
-    cities.push({
-      id: row.id,
-      en: own?.en ?? englishName(row),
-      ar,
-      also: own?.also ?? '',
-      country: row.country,
-      region: regionCode(row),
-      latitude: Math.round(row.latitude * 100),
-      longitude: Math.round(row.longitude * 100),
-      population: row.population,
-    });
+    cities.push(selectedOf(row, own?.en ?? englishName(row), ar, own?.also ?? ''));
   }
   cities.sort(byPopulation);
   missing.sort(byPopulation);
-  const listed = new Set([...Object.keys(hand.names), ...Object.keys(hand.exclude)].map(Number));
+  const listed = new Set([...Object.keys(hand.names), ...Object.keys(hand.exclude), ...Object.keys(hand.add)].map(Number));
   const unused = [...listed].filter((id) => !used.has(id)).sort((a, b) => a - b);
   return { cities, missing, unused };
 }

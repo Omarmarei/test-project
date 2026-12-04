@@ -14,6 +14,8 @@ import type { HandList } from './select';
  * - **English:** where GeoNames' name is a transliteration few would type, or a fort's or district's.
  * - **Extra search words (`also`):** other spellings people type (Mecca, Hodeidah, «أبو ظبي»).
  * - **Left out:** candidates that are no town of their own or that no source could name.
+ * - **Added (step 78y2):** rows GeoNames files under a country outside the list, listed under
+ *   another with these names (Omar's decision 12, 2026-12-02: Jerusalem under Palestine).
  */
 export const HAND: HandList = {
   names: {
@@ -253,5 +255,9 @@ export const HAND: HandList = {
     2216885: 'Zawiya: the same town as Az Zawiyah (2218970)',
     // Step 69c2 (the picker shows the names): a US consolidated city's "balance" row beside its town's.
     7160204: 'City of Milford (balance): the same town as Milford, CT (4838652)',
+  },
+  add: {
+    // GeoNames files Jerusalem under IL (PPLA), and East Jerusalem under PS only as a city section (PPLX).
+    281184: { country: 'PS', ar: 'القدس', en: 'Jerusalem', also: 'Al Quds' },
   },
 };

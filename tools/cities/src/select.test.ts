@@ -250,7 +250,7 @@ describe('selectCities', () => {
     [2643743, [alt('لندن', { geonameId: 2643743 })]],
     [112931, [alt('طهران', { geonameId: 112931 })]],
   ]);
-  const NO_HAND: HandList = { names: {}, exclude: {} };
+  const NO_HAND: HandList = { names: {}, exclude: {}, add: {} };
 
   const selected = (over: Partial<Selected>): Selected => ({ id: 1, en: '', ar: null, also: '', country: 'SA', region: null, latitude: 0, longitude: 0, population: 0, ...over });
 
@@ -275,6 +275,7 @@ describe('selectCities', () => {
         4990510: { en: 'Dearborn City', ar: 'ديربورن' },
       },
       exclude: { 15: 'GeoNames gives a village 56,746 people' },
+      add: {},
     };
     const { cities, missing, unused } = selectCities(ROWS, ARABIC, hand);
     expect(cities.map((c) => [c.id, c.en, c.ar, c.also])).toEqual([
@@ -289,7 +290,7 @@ describe('selectCities', () => {
   });
 
   it('keeps a hand-written name as written (a shadda stays)', () => {
-    const { cities } = selectCities([RIYADH], new Map(), { names: { 108410: { ar: 'الرّياض' } }, exclude: {} });
+    const { cities } = selectCities([RIYADH], new Map(), { names: { 108410: { ar: 'الرّياض' } }, exclude: {}, add: {} });
     expect(cities[0]?.ar).toBe('الرّياض');
   });
 
@@ -300,14 +301,66 @@ describe('selectCities', () => {
   });
 
   it('reports hand entries that match no candidate', () => {
-    const hand: HandList = { names: { 999: { ar: 'لا' }, 112931: { ar: 'طهران' }, 14: { ar: 'قسم' } }, exclude: { 998: 'gone', 108410: 'here' } };
+    const hand: HandList = { names: { 999: { ar: 'لا' }, 112931: { ar: 'طهران' }, 14: { ar: 'قسم' } }, exclude: { 998: 'gone', 108410: 'here' }, add: {} };
     const { cities, unused } = selectCities(ROWS, ARABIC, hand);
     expect(unused).toEqual([14, 998, 999, 112931]);
     expect(cities.map((c) => c.id)).not.toContain(108410);
   });
 
   it('refuses a hand-written Arabic name that is not usable', () => {
-    expect(() => selectCities([RIYADH], new Map(), { names: { 108410: { ar: 'Riyadh' } }, exclude: {} })).toThrow(/108410/);
+    expect(() => selectCities([RIYADH], new Map(), { names: { 108410: { ar: 'Riyadh' } }, exclude: {}, add: {} })).toThrow(/108410/);
+  });
+
+  describe('the hand list\'s additions (step 78y2): a row from outside the list, under another country', () => {
+    // GeoNames files the city under a country outside the list (as Jerusalem, 281184, under IL).
+    const ELSEWHERE = row({ id: 281184, name: 'Yerushalayim', ascii: 'Yerushalayim', latitude: 31.76904, longitude: 35.21633, featureCode: 'PPLA', country: 'IL', admin1: '06', population: 971_800 });
+    const ADD: HandList['add'] = { 281184: { country: 'PS', ar: 'القدس', en: 'Jerusalem', also: 'Al Quds' } };
+    const hand = (over: Partial<HandList> = {}): HandList => ({ names: {}, exclude: {}, add: ADD, ...over });
+
+    it('lists the row under the new country with its names, and the row\'s point and population, in population order', () => {
+      expect(isCandidate(ELSEWHERE)).toBe(false);
+      const { cities, unused } = selectCities([...ROWS, ELSEWHERE], ARABIC, hand({ exclude: { 15: 'wrong' }, names: { 12: { ar: 'بيج' } } }));
+      expect(cities.find((c) => c.id === 281184)).toEqual(selected({ id: 281184, en: 'Jerusalem', ar: 'القدس', also: 'Al Quds', country: 'PS', region: null, latitude: 3177, longitude: 3522, population: 971_800 }));
+      expect(cities.map((c) => c.id)).toEqual([2643743, 108410, 281184, 4990510, 12]);
+      expect(unused).toEqual([]);
+    });
+
+    it("leaves `also` empty when the entry has none, and ignores GeoNames' Arabic for the row", () => {
+      const arabic = new Map<number, AltName[]>([[281184, [alt('أورشليم', { geonameId: 281184, preferred: true })]]]);
+      const { cities } = selectCities([ELSEWHERE], arabic, hand({ add: { 281184: { country: 'PS', ar: 'القدس', en: 'Jerusalem' } } }));
+      expect(cities).toEqual([selected({ id: 281184, en: 'Jerusalem', ar: 'القدس', also: '', country: 'PS', latitude: 3177, longitude: 3522, population: 971_800 })]);
+    });
+
+    it('reports an addition whose row is gone, already listed where GeoNames files it, or no candidate under the new country', () => {
+      const gone = selectCities(ROWS, ARABIC, hand());
+      expect(gone.unused).toEqual([281184]);
+      expect(gone.cities.map((c) => c.id)).not.toContain(281184);
+      // GeoNames now files it under a listed country: the usual rules list it once, with GeoNames' names.
+      const filed = row({ ...ELSEWHERE, country: 'JO', name: 'Filed', ascii: 'Filed' });
+      const listed = selectCities([filed], new Map([[281184, [alt('مدينة', { geonameId: 281184 })]]]), hand());
+      expect(listed.unused).toEqual([281184]);
+      expect(listed.cities).toEqual([selected({ id: 281184, en: 'Filed', ar: 'مدينة', country: 'JO', latitude: 3177, longitude: 3522, population: 971_800 })]);
+      // Under its new country the row is too small, or a section of a city.
+      for (const over of [{ population: THRESHOLDS.arab - 1 }, { featureCode: 'PPLX' }]) {
+        const result = selectCities([row({ ...ELSEWHERE, ...over })], new Map(), hand());
+        expect(result.unused, JSON.stringify(over)).toEqual([281184]);
+        expect(result.cities, JSON.stringify(over)).toEqual([]);
+      }
+      // A capital under the new country's rules is listed whatever its size.
+      expect(selectCities([row({ ...ELSEWHERE, featureCode: 'PPLC', population: 100 })], new Map(), hand()).cities.map((c) => c.id)).toEqual([281184]);
+    });
+
+    it('takes the new country\'s region: a US addition gets its state from the row', () => {
+      const add: HandList['add'] = { 7: { country: 'US', ar: 'مدينة', en: 'Town' } };
+      const { cities } = selectCities([row({ id: 7, country: 'MX', admin1: 'TX', population: 60_000 })], new Map(), hand({ add }));
+      expect(cities.map((c) => [c.id, c.country, c.region])).toEqual([[7, 'US', 'TX']]);
+    });
+
+    it('refuses an addition that names, or excludes, the same row too, and an unusable Arabic name', () => {
+      expect(() => selectCities([ELSEWHERE], new Map(), hand({ names: { 281184: { ar: 'القدس' } } }))).toThrow(/281184/);
+      expect(() => selectCities([ELSEWHERE], new Map(), hand({ exclude: { 281184: 'twice' } }))).toThrow(/281184/);
+      expect(() => selectCities([ELSEWHERE], new Map(), hand({ add: { 281184: { country: 'PS', ar: 'Jerusalem', en: 'Jerusalem' } } }))).toThrow(/281184/);
+    });
   });
 });
 

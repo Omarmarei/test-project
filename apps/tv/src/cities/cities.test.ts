@@ -52,6 +52,16 @@ describe('the city data', () => {
     for (const pin of pins) expect(byId(pin.id), pin.en).toEqual(pin);
   });
 
+  it("lists Jerusalem under Palestine, at GeoNames' point for it (step 78y2: GeoNames files it under Israel)", () => {
+    expect(byId(281184)).toEqual({ id: 281184, en: 'Jerusalem', ar: 'القدس', also: 'Al Quds', country: 'PS', region: null, latitude: 31.77, longitude: 35.22 });
+    expect(book.country('PS')).toEqual({ en: 'Palestine', ar: 'فلسطين', method: 'egypt' });
+    // Ranked by its population (971,800): after Amman (JO, about 1.3 million), before Dearborn.
+    expect(CITIES.indexOf(byId(250441))).toBeLessThan(CITIES.indexOf(byId(281184)));
+    expect(CITIES.indexOf(byId(281184))).toBeLessThan(CITIES.indexOf(byId(4990510)));
+    // East Jerusalem (a city section, PPLX) stays out: one Jerusalem.
+    expect(CITIES.filter((c) => /jerusalem/i.test(c.en) || (c.ar ?? '').includes('القدس'))).toEqual([byId(281184)]);
+  });
+
   it("corrects GeoNames' Arabic where it names the wrong place or drops «ال»", () => {
     expect(byId(292672).ar).toBe('الشارقة'); // Sharjah: not the emirate, «إمارة الشارقة»
     expect(byId(2538475).ar).toBe('الرباط');
@@ -203,6 +213,12 @@ describe('openCities (cities.js)', () => {
     expect(first('toronto')).toBe(6167865);
     expect(first('london')).toBe(2643743);
     expect(first('ras al khaimah')).toBe(291074);
+  });
+
+  it('finds Jerusalem by its names and "Al Quds" (step 78y2)', () => {
+    for (const text of ['القدس', 'قدس', 'jerusalem', 'Jerusalem', 'al quds', 'Al-Quds', 'quds']) {
+      expect(book.search(text).map((c) => c.id), text).toEqual([281184]);
+    }
   });
 
   it('tells same-named US cities apart by their state', () => {

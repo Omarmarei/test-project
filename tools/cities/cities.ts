@@ -6,8 +6,9 @@
  * .cache/geonames once (`--fresh` downloads them again), selects the cities and their names
  * (src/select.ts) with the hand list's Arabic names and corrections (src/hand.ts), and writes the
  * data with the dumps' date. It refuses while an Arab-country town of 50,000 or more has no Arabic
- * name, or the hand list names a city that is no candidate: add or remove the entry, then run it
- * again. Run by hand, never in CI; commit the data file it writes.
+ * name, or a hand-list entry no longer applies (a name or exclusion for no candidate, an addition
+ * whose row is gone, already listed, or no candidate under its new country): add, change or remove
+ * the entry, then run it again. Run by hand, never in CI; commit the data file it writes.
  *
  * `--review N`: also prints the N largest Arab-country cities with the name chosen and GeoNames'
  * Arabic names, for checking them one by one.
@@ -79,7 +80,7 @@ async function main(): Promise<void> {
   const selection = selectCities(rows, arabic, HAND);
   if (values.review !== undefined) review(selection.cities, arabic, Number(values.review));
   const problems: string[] = [];
-  if (selection.unused.length > 0) problems.push(`hand.ts names ids that are no candidate (remove them): ${selection.unused.join(', ')}`);
+  if (selection.unused.length > 0) problems.push(`hand.ts has entries that no longer apply (change or remove them): ${selection.unused.join(', ')}`);
   if (selection.missing.length > 0) {
     problems.push(
       `${selection.missing.length} Arab-country towns of 50,000 or more have no Arabic name (add them to hand.ts):`,
