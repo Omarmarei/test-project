@@ -41,20 +41,35 @@
  * and kept for the next, so a TV that kept the key while its answer was lost keeps one row for it)
  * and the name. A `trusted` answer is kept as the TV's record; the rest come back as
  * `helperAnswer`'s note.
+ *
+ * The helper's page (step 79c1, `/h`: `startHelpers`): it starts on the list of the TVs this phone
+ * helps (`tvs`, no keys). "Connect" reads the TV's record afresh, opens a room of the phone's own
+ * (`relay-http.ts`), and joins it as that TV's helper with a new seat key (the hello carries the
+ * helper's key and its proof). On the first link that holds the seat with no TV it knocks once on
+ * the TV's door, and waits `PHONE_KNOCK_WAIT_MS` from the knock's answer for the TV's take. The
+ * session then carries the same requests as a QR's (`startSession`, which both entries share). Its
+ * ends are the helper's own (`helperEnded`): never `ended`, and no seat key to drop. A connect's
+ * answers that come after a disconnect, the list or another connect are dropped. Rename and Forget
+ * write the store, one at a time, then show the list again.
  */
 import type { BoxKeyPair } from '@lablo/crypto';
 import { newBoxKeyPair, randomBytes, toBase64Url } from '@lablo/crypto';
 import type { RelayEdit, RelayKey } from '@lablo/protocol/relay-frames';
 import type { HelperStore, HelperTv } from './helper-store';
 import type { PhoneAnswer, PhoneEndReason, PhoneField, PhoneOutcome, PhoneRelayEmit, PhoneSocket, PhoneTimers } from './phone-relay';
-import { PhoneRelay } from './phone-relay';
+import { PhoneRelay, REAL_PHONE_TIMERS, newPhoneSeatKey } from './phone-relay';
 import { readRemoteFragment } from './fragment';
+import type { RelayKnock, RelayRoomOpen } from './relay-http';
+import { knockOnDoor, openRelayRoom } from './relay-http';
 import type { Seats } from './seats';
-import type { HelperNote, LineupReread, LineupScope, RemoteEvent, RemoteHit, RemotePanel, RemoteSearchNote } from './state';
-import { blankQuery, rereadLast, sameScope } from './state';
+import type { HelperEnd, HelperNote, HelperTvRow, LineupReread, LineupScope, RemoteEvent, RemoteHit, RemotePanel, RemoteSearchNote } from './state';
+import { blankQuery, helperName, rereadLast, sameScope } from './state';
 
 /** The ends after which this seat key can't be used again: the room is over, or the seat is another's. */
 const DROPS_SEAT: readonly PhoneEndReason[] = ['time', 'gone', 'taken', 'refused'];
+
+/** How long a helper's connect waits, from the knock's answer, for its TV to take the room (step 79c1): past it, `silent`. */
+export const PHONE_KNOCK_WAIT_MS = 20000;
 
 export interface RemoteDeps {
   /** The relay's http(s) origin (the build's `LABLO_RELAY_ORIGIN`). */
@@ -67,7 +82,7 @@ export interface RemoteDeps {
   /** What an edit that went through reads again (step 78f2a): the page's `rereadOf` its lineup now; none without. */
   readonly rereads?: () => readonly LineupReread[];
   readonly timers?: PhoneTimers;
-  /** The phone's helper store (step 79a3), opened for each ask; without, a helper can't be kept (`storage`). */
+  /** The phone's helper store (step 79a3), opened for each ask (and each list or write of the helper's page); without, there is none (`storage`). */
   readonly helpers?: () => Promise<HelperStore | null>;
   /** This page's key pair for the TV (default `newBoxKeyPair`), made at the first ask. */
   readonly keyPair?: () => BoxKeyPair;
@@ -159,30 +174,48 @@ function noteOf(outcome: PhoneOutcome): RemoteSearchNote | null {
   return why === undefined ? null : why === 'locked' || why === 'missing' ? why : 'refused';
 }
 
-/**
- * Reads the link from `hash` and joins its room. No link at all shows the typed code's field
- * (`code`, step 78a2a); a link that doesn't work says so (`bad`). Neither opens anything.
- */
-export function startRemote(hash: string, deps: RemoteDeps): Remote {
-  const target = readRemoteFragment(hash);
-  if (target === null) {
-    deps.dispatch(hash === '' || hash === '#' ? { type: 'code' } : { type: 'bad' });
-    return NOTHING;
+/** What a session needs, on either entry: the deps but the seats, which only a QR's room keeps. */
+type SessionDeps = Omit<RemoteDeps, 'seats'>;
+
+/** Each entry's own part in the client's events (step 79c1): its end, and for a helper's connect the link (the knock) and the take (the wait). */
+interface SessionHooks {
+  readonly ended: (why: PhoneEndReason) => void;
+  readonly link?: (link: { readonly connected: boolean; readonly tv: boolean }) => void;
+  readonly taken?: () => void;
+}
+
+/** A session's requests: all of `Remote` but the join and the close, which are each entry's own. */
+type SessionRequests = Omit<Remote, 'rejoin' | 'close'>;
+
+/** The phone's helper store, or null when the browser won't keep one (or the page has none). */
+async function openHelpers(deps: SessionDeps): Promise<HelperStore | null> {
+  try {
+    return (await deps.helpers?.()) ?? null;
+  } catch {
+    return null;
   }
+}
+
+/**
+ * The phone's client and the requests its taken session carries (steps 78b1 to 79a3), as both
+ * entries share them (step 79c1): the client's events in the page's terms, the box, the page
+ * queue, the edits and the helper's ask. Each entry joins the client its own way, and ends its own
+ * way (`hooks`).
+ */
+function startSession(deps: SessionDeps, hooks: SessionHooks): { readonly relay: PhoneRelay; readonly requests: SessionRequests } {
   const emit: PhoneRelayEmit = (name, value) => {
     if (name === 'link') {
       const link = value as { connected: boolean; tv: boolean };
       deps.dispatch({ type: 'link', connected: link.connected, tv: link.tv });
+      hooks.link?.(link);
     } else if (name === 'hello') {
       // The TV's language too (step 78h1): the page marks the TV's own words with it.
       const hello = value as { sas: string; lang: string };
       deps.dispatch({ type: 'hello', sas: hello.sas, lang: hello.lang });
-    } else if (name === 'taken') deps.dispatch({ type: 'taken', sas: (value as { sas: string }).sas });
-    else if (name === 'ended') {
-      const why = (value as { why: PhoneEndReason }).why;
-      if (DROPS_SEAT.includes(why)) deps.seats.drop(target.room);
-      deps.dispatch({ type: 'ended', why });
-    }
+    } else if (name === 'taken') {
+      hooks.taken?.();
+      deps.dispatch({ type: 'taken', sas: (value as { sas: string }).sas });
+    } else if (name === 'ended') hooks.ended((value as { why: PhoneEndReason }).why);
     else if (name === 'field') {
       const field = value as PhoneField;
       typing.field = field.input === 'none' ? null : field.f;
@@ -194,21 +227,6 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
   /** The box (step 78c): the field's number, the text typed since it came (null: none), a send waiting, one in flight. */
   const typing: { field: number | null; text: string | null; waiting: { done: boolean } | null; flying: boolean } = { field: null, text: null, waiting: null, flying: false };
   const relay = new PhoneRelay({ socket: deps.socket, emit, timers: deps.timers });
-  let usable = true;
-  const join = (): void => {
-    if (!usable) return;
-    try {
-      relay.join({ base: deps.base, room: target.room, key: target.key, seat: deps.seats.seatFor(target.room), lang: deps.lang() });
-    } catch {
-      // A key of low order, or a relay origin the build got wrong: the link can't work here, nor its seat key.
-      usable = false;
-      deps.seats.drop(target.room);
-      deps.dispatch({ type: 'bad' });
-      return;
-    }
-    deps.dispatch({ type: 'join' });
-  };
-  join();
   const key = (name: RelayKey): Promise<void> =>
     relay.request({ k: 'key', key: name }).then((outcome) => {
       if (outcome.ok && outcome.answer.k === 'ack') deps.dispatch({ type: 'keyAnswer', taken: outcome.answer.why === undefined });
@@ -321,12 +339,7 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
   /** The helper's ask (step 79a3): one at a time, and this page's one key pair for the TV, kept for the next ask. */
   const helping: { pair: BoxKeyPair | null; flying: boolean } = { pair: null, flying: false };
   const ask = async (name: string): Promise<HelperNote | null> => {
-    let store: HelperStore | null = null;
-    try {
-      store = (await deps.helpers?.()) ?? null;
-    } catch {
-      store = null;
-    }
+    const store = await openHelpers(deps);
     // Refused storage: nothing goes, or the TV would keep a key this phone can't.
     if (store === null) return 'storage';
     try {
@@ -355,5 +368,223 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
       deps.dispatch({ type: 'helperAnswer', note });
     });
   };
-  return { rejoin: join, close: () => relay.close(), key, type, submit, search, more, play, lineup, lineupMore, edit, lists, trust };
+  return { relay, requests: { key, type, submit, search, more, play, lineup, lineupMore, edit, lists, trust } };
+}
+
+/**
+ * Reads the link from `hash` and joins its room. No link at all shows the typed code's field
+ * (`code`, step 78a2a); a link that doesn't work says so (`bad`). Neither opens anything.
+ */
+export function startRemote(hash: string, deps: RemoteDeps): Remote {
+  const target = readRemoteFragment(hash);
+  if (target === null) {
+    deps.dispatch(hash === '' || hash === '#' ? { type: 'code' } : { type: 'bad' });
+    return NOTHING;
+  }
+  const { relay, requests } = startSession(deps, {
+    ended: (why) => {
+      if (DROPS_SEAT.includes(why)) deps.seats.drop(target.room);
+      deps.dispatch({ type: 'ended', why });
+    },
+  });
+  let usable = true;
+  const join = (): void => {
+    if (!usable) return;
+    try {
+      relay.join({ base: deps.base, room: target.room, key: target.key, seat: deps.seats.seatFor(target.room), lang: deps.lang() });
+    } catch {
+      // A key of low order, or a relay origin the build got wrong: the link can't work here, nor its seat key.
+      usable = false;
+      deps.seats.drop(target.room);
+      deps.dispatch({ type: 'bad' });
+      return;
+    }
+    deps.dispatch({ type: 'join' });
+  };
+  join();
+  return { ...requests, rejoin: join, close: () => relay.close() };
+}
+
+export interface HelperDeps extends SessionDeps {
+  /** The room's open (default relay-http's `openRelayRoom`). */
+  readonly open?: (base: string) => Promise<RelayRoomOpen>;
+  /** The knock on a TV's door (default relay-http's `knockOnDoor`). */
+  readonly knock?: (base: string, door: string, room: string) => Promise<RelayKnock>;
+}
+
+/** The helper's page's controller (step 79c1): the session's requests, and the list, its connect and its two forms. */
+export interface Helpers extends Remote {
+  /** The TVs this phone helps (`tvs`), ending any connect: "Back to your TVs", and the page back from the cache (`rejoin`). */
+  list(): void;
+  /** "Connect", or "Try again" after an end, with the TV `id`. */
+  connect(id: string): void;
+  /** "Disconnect": a bye once the hello went, then the list. */
+  disconnect(): void;
+  /** A rename's "Save": `text`, trimmed, as the TV's name (`tvsBad` when blank or too long), then the list (`tvsFailed` when unwritten). */
+  rename(id: string, text: string): void;
+  /** A forget's "Forget": the record gone, then the list (`tvsFailed` when unwritten). */
+  forget(id: string): void;
+}
+
+/** The client's ends on a helper's session in the helper's terms: the connect's own new room can't be gone or another's, nor refuse a sound join. */
+const HELPER_ENDS: Readonly<Record<PhoneEndReason, HelperEnd>> = {
+  time: 'over',
+  gone: 'unreachable',
+  taken: 'unreachable',
+  replaced: 'unreachable',
+  refused: 'unreachable',
+  // The TV no longer has this phone (it refused the helper's hello).
+  declined: 'removed',
+  bye: 'over',
+  version: 'version',
+};
+
+/** A record as the list shows it: no keys. */
+function rowOf(tv: HelperTv): HelperTvRow {
+  return { id: tv.id, name: tv.name ?? null, tv: tv.tv, added: tv.added };
+}
+
+/** A helper's connect on its way: the TV's door, its room, whether it knocked, whether the TV took it, and the wait. */
+interface Connect {
+  readonly door: string;
+  readonly room: string;
+  knocked: boolean;
+  taken: boolean;
+  wait: unknown;
+}
+
+/** Starts the helper's page (`/h`) on the list of this phone's TVs. */
+export function startHelpers(deps: HelperDeps): Helpers {
+  const timers = deps.timers ?? REAL_PHONE_TIMERS;
+  const open = deps.open ?? ((base: string) => openRelayRoom(base));
+  const knock = deps.knock ?? ((base: string, door: string, room: string) => knockOnDoor(base, door, room));
+  /** Counts the connects, lists and closes: the answers for an earlier one are dropped. */
+  let epoch = 0;
+  let current: Connect | null = null;
+  /** Whether a rename's or a forget's write is on its way. */
+  let writing = false;
+  const { relay, requests } = startSession(deps, {
+    ended: (why) => {
+      abandon();
+      deps.dispatch({ type: 'helperEnded', why: HELPER_ENDS[why] });
+    },
+    link: (link) => {
+      const now = current;
+      if (now === null || now.knocked || !link.connected || link.tv) return;
+      // Once: a socket that reconnects before the TV sits finds the TV knocked already.
+      now.knocked = true;
+      void knock(deps.base, now.door, now.room).then((answer) => {
+        if (current !== now) return;
+        if (answer !== 'knocked') end(answer);
+        else if (!now.taken) now.wait = timers.set(() => end('silent'), PHONE_KNOCK_WAIT_MS);
+      });
+    },
+    taken: () => {
+      if (current === null) return;
+      current.taken = true;
+      timers.clear(current.wait);
+      current.wait = null;
+    },
+  });
+  /** Drops the connect on its way: its wait, and any answer still to come for it. The count it leaves. */
+  const abandon = (): number => {
+    epoch += 1;
+    if (current !== null) timers.clear(current.wait);
+    current = null;
+    return epoch;
+  };
+  /** Ends the connect on its way and says why. */
+  const end = (why: HelperEnd): void => {
+    abandon();
+    relay.close();
+    deps.dispatch({ type: 'helperEnded', why });
+  };
+  /** The store's records (its `list` never rejects), the store closed after; null when it won't open. */
+  const records = async (): Promise<HelperTv[] | null> => {
+    const store = await openHelpers(deps);
+    if (store === null) return null;
+    try {
+      return await store.list();
+    } finally {
+      store.close();
+    }
+  };
+  const list = (): void => {
+    const mine = abandon();
+    relay.close();
+    void records().then((tvs) => {
+      if (mine === epoch) deps.dispatch({ type: 'tvs', rows: tvs === null ? null : tvs.map(rowOf) });
+    });
+  };
+  const join = async (id: string, mine: number): Promise<void> => {
+    const tv = (await records())?.find((record) => record.id === id);
+    if (mine !== epoch) return;
+    // Forgotten in another tab, or a store that won't open: the list says which.
+    if (tv === undefined) {
+      list();
+      return;
+    }
+    deps.dispatch({ type: 'helperConnect', tv: rowOf(tv) });
+    const opened = await open(deps.base);
+    if (mine !== epoch) return;
+    if (!opened.ok) {
+      end(opened.why);
+      return;
+    }
+    current = { door: tv.door, room: opened.room, knocked: false, taken: false, wait: null };
+    try {
+      relay.join({ base: deps.base, room: opened.room, key: tv.tvKey, seat: newPhoneSeatKey(), lang: deps.lang(), helper: { secretKey: tv.sk, publicKey: tv.pk } });
+    } catch {
+      // Keys the store shouldn't hold, or a relay origin the build got wrong.
+      end('unreachable');
+    }
+  };
+  const connect = (id: string): void => {
+    if (writing) return;
+    const mine = abandon();
+    relay.close();
+    void join(id, mine);
+  };
+  /** A rename's or a forget's write (the store's answer false when unwritten; it never rejects): one at a time, then the list, or `tvsFailed`. */
+  const write = (change: (store: HelperStore) => Promise<boolean>): void => {
+    if (writing) return;
+    writing = true;
+    deps.dispatch({ type: 'tvsSaving' });
+    void (async () => {
+      const store = await openHelpers(deps);
+      let written = false;
+      if (store !== null) {
+        try {
+          written = await change(store);
+        } finally {
+          store.close();
+        }
+      }
+      writing = false;
+      if (written) list();
+      else deps.dispatch({ type: 'tvsFailed' });
+    })();
+  };
+  const rename = (id: string, text: string): void => {
+    const name = helperName(text);
+    if (name === null) deps.dispatch({ type: 'tvsBad' });
+    else write((store) => store.rename(id, name));
+  };
+  const forget = (id: string): void => write((store) => store.forget(id));
+  list();
+  return {
+    ...requests,
+    // The page back from the cache: a TV that got the hide's bye has left the room, so nothing rejoins.
+    rejoin: list,
+    // The page's hide: a bye once the hello went, and nothing more said.
+    close: () => {
+      abandon();
+      relay.close();
+    },
+    list,
+    connect,
+    disconnect: list,
+    rename,
+    forget,
+  };
 }

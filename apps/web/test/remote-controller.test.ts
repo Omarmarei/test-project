@@ -2,16 +2,17 @@ import type { BoxKeyPair, RelayTvSession } from '@lablo/crypto';
 import { acceptRelaySession, boxKeyPairFromSecretKey, fromBase64Url, toBase64Url, utf8 } from '@lablo/crypto';
 import { RELAY_CLOSE, RELAY_PING, RELAY_PONG } from '@lablo/protocol/relay';
 import type { RelayPhoneBody } from '@lablo/protocol/relay-frames';
-import { readPhoneBody } from '@lablo/protocol/relay-frames';
+import { RELAY_HELPER_NAME_MAX, readPhoneBody } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
-import type { PhoneEndReason, PhoneSocket } from '../src/remote/phone-relay';
+import type { PhoneEndReason, PhoneSocket, PhoneTimers } from '../src/remote/phone-relay';
 import { PHONE_PENDING_MAX } from '../src/remote/phone-relay';
 import type { HelperStore, HelperTv } from '../src/remote/helper-store';
+import type { RelayKnock, RelayRoomOpen } from '../src/remote/relay-http';
 import type { RemoteDeps } from '../src/remote/remote';
-import { startRemote } from '../src/remote/remote';
+import { PHONE_KNOCK_WAIT_MS, startHelpers, startRemote } from '../src/remote/remote';
 import type { SeatStorage } from '../src/remote/seats';
 import { SEATS_KEY, Seats } from '../src/remote/seats';
-import type { LineupReread, RemoteEvent } from '../src/remote/state';
+import type { HelperEnd, LineupReread, RemoteEvent } from '../src/remote/state';
 
 /**
  * The remote page's controller (RELAY step 77d2): the fragment, the seat key, the phone's client
@@ -50,6 +51,10 @@ class FakeSocket implements PhoneSocket {
   /** The socket opens and the relay says who's there. */
   held(tv: boolean): void {
     this.onopen?.({});
+    this.onmessage?.({ data: JSON.stringify({ t: 'state', peer: tv, exp: 1_800_000_000_000 }) });
+  }
+  /** The relay's notice alone (the socket open already): whether the TV holds its seat. */
+  notice(tv: boolean): void {
     this.onmessage?.({ data: JSON.stringify({ t: 'state', peer: tv, exp: 1_800_000_000_000 }) });
   }
   frame(bytes: Uint8Array): void {
@@ -838,6 +843,9 @@ describe('"Keep this phone as a helper" (step 79a3)', () => {
         return Promise.resolve(true);
       },
       list: () => Promise.resolve(kept.slice()),
+      // Step 79c1's: the ask never renames or forgets.
+      rename: () => Promise.reject(new Error('not on the ask')),
+      forget: () => Promise.reject(new Error('not on the ask')),
       close: () => {
         counts.closed += 1;
       },
@@ -1004,5 +1012,480 @@ describe('"Keep this phone as a helper" (step 79a3)', () => {
     await settle();
     expect(store.counts.opened).toBe(0);
     expect(s.events.filter((e) => e.type === 'helperAnswer')).toEqual([]);
+  });
+});
+
+describe("the helper's page's controller (step 79c1)", () => {
+  /** This phone's helper keys for the TV (79a3's record). */
+  const H: BoxKeyPair = boxKeyPairFromSecretKey(new Uint8Array(32).fill(3));
+  const DOOR = toBase64Url(new Uint8Array(16).fill(5));
+  /** The room the phone opens for its connect. */
+  const OWN = 'H'.repeat(21) + 'A';
+  const LOUNGE: HelperTv = { id: 'lounge', sk: toBase64Url(H.secretKey), pk: toBase64Url(H.publicKey), tvKey: KEY, tv: 'tizen', door: DOOR, added: 5000, name: 'Lounge' };
+  const DEN: HelperTv = { id: 'den', sk: toBase64Url(H.secretKey), pk: toBase64Url(H.publicKey), tvKey: KEY, tv: 'webos', door: DOOR, added: 4000 };
+  const ROW_LOUNGE = { id: 'lounge', name: 'Lounge', tv: 'tizen', added: 5000 };
+  const ROW_DEN = { id: 'den', name: null, tv: 'webos', added: 4000 };
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 12; i += 1) await Promise.resolve();
+  };
+
+  /** Timers the test runs by hand: each one set, and whether it still waits. */
+  class Clock implements PhoneTimers {
+    readonly all: Array<{ readonly run: () => void; readonly ms: number; live: boolean }> = [];
+    now(): number {
+      return 1000;
+    }
+    set(run: () => void, ms: number): unknown {
+      const timer = { run, ms, live: true };
+      this.all.push(timer);
+      return timer;
+    }
+    clear(handle: unknown): void {
+      if (handle !== null && handle !== undefined) (handle as { live: boolean }).live = false;
+    }
+    /** How many timers of `ms` still wait. */
+    waiting(ms: number): number {
+      return this.all.filter((timer) => timer.live && timer.ms === ms).length;
+    }
+    /** Runs the timers of `ms` that still wait. */
+    fire(ms: number): void {
+      for (const timer of this.all.filter((t) => t.live && t.ms === ms)) {
+        timer.live = false;
+        timer.run();
+      }
+    }
+    /** Runs the last timer set that still waits. */
+    fireLast(): void {
+      const timer = this.all.filter((t) => t.live).at(-1)!;
+      timer.live = false;
+      timer.run();
+    }
+  }
+
+  interface Options {
+    readonly records?: HelperTv[];
+    /** The store won't open (null), or its open throws. */
+    readonly store?: 'none' | 'throws';
+    /** The store refuses every write. */
+    readonly refuses?: boolean;
+    /** Each forget waits here for its answer. */
+    readonly hold?: Array<(written: boolean) => void>;
+    readonly opened?: () => Promise<RelayRoomOpen>;
+    readonly knocked?: () => Promise<RelayKnock>;
+  }
+
+  /** The helper's entry over a fake store, fake relay requests and the fake socket, after the list it starts on. */
+  async function helpers(o: Options = {}) {
+    const sockets: FakeSocket[] = [];
+    const events: RemoteEvent[] = [];
+    const clock = new Clock();
+    const tvs = (o.records ?? [LOUNGE, DEN]).slice();
+    const counts = { opened: 0, closed: 0 };
+    const writes: string[] = [];
+    const store: HelperStore = {
+      keep: () => Promise.reject(new Error('not on the helper page')),
+      list: () => Promise.resolve(tvs.slice()),
+      rename: (id, name) => {
+        writes.push(`rename ${id} ${name}`);
+        const i = tvs.findIndex((tv) => tv.id === id);
+        if (o.refuses === true || i < 0) return Promise.resolve(false);
+        tvs[i] = { ...tvs[i]!, name };
+        return Promise.resolve(true);
+      },
+      forget: (id) => {
+        writes.push(`forget ${id}`);
+        const hold = o.hold;
+        if (hold !== undefined) return new Promise<boolean>((resolve) => hold.push(resolve));
+        if (o.refuses === true) return Promise.resolve(false);
+        tvs.splice(0, tvs.length, ...tvs.filter((tv) => tv.id !== id));
+        return Promise.resolve(true);
+      },
+      close: () => {
+        counts.closed += 1;
+      },
+    };
+    const opens: string[] = [];
+    const knocks: string[][] = [];
+    const h = startHelpers({
+      base: BASE,
+      lang: () => 'ar',
+      socket: (url) => {
+        const socket = new FakeSocket(url);
+        sockets.push(socket);
+        return socket;
+      },
+      dispatch: (event) => events.push(event),
+      timers: clock,
+      helpers: () => {
+        counts.opened += 1;
+        if (o.store === 'throws') return Promise.reject(new Error('no'));
+        return Promise.resolve(o.store === 'none' ? null : store);
+      },
+      open: (base) => {
+        opens.push(base);
+        return o.opened?.() ?? Promise.resolve<RelayRoomOpen>({ ok: true, room: OWN });
+      },
+      knock: (base, door, room) => {
+        knocks.push([base, door, room]);
+        return o.knocked?.() ?? Promise.resolve<RelayKnock>('knocked');
+      },
+    });
+    await settle();
+    const socket = (): FakeSocket => sockets[sockets.length - 1]!;
+    return { h, sockets, socket, events, clock, tvs, counts, writes, opens, knocks };
+  }
+  type Helping = Awaited<ReturnType<typeof helpers>>;
+
+  /** "Connect" with the Lounge's TV, up to the seat held with no TV there and the knock answered. */
+  async function knocked(s: Helping, id = LOUNGE.id): Promise<void> {
+    s.h.connect(id);
+    await settle();
+    s.socket().held(false);
+    await settle();
+  }
+
+  /** The phone's last frame as the TV reads it. */
+  const last = (s: Helping, tv: RelayTvSession): RelayPhoneBody | null => read(tv, s.socket().sent[s.socket().sent.length - 1]!);
+
+  /** On to the TV's take: its session, and the phone's hello as the TV read it. */
+  async function take(s: Helping) {
+    await knocked(s);
+    s.socket().notice(true);
+    const tv = accept(s.socket());
+    const hello = last(s, tv) as Extract<RelayPhoneBody, { k: 'hello' }>;
+    s.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'ack', re: hello.n }))));
+    return { tv, hello };
+  }
+
+  const seatKey = (socket: FakeSocket): string | null => new URL(socket.url).searchParams.get('key');
+
+  it('starts on the list: the TVs as the store gave them, with a name or none and never a key; the store closed', async () => {
+    const s = await helpers();
+    expect(s.events).toEqual([{ type: 'tvs', rows: [ROW_LOUNGE, ROW_DEN] }]);
+    expect(s.counts).toEqual({ opened: 1, closed: 1 });
+    expect(s.sockets).toEqual([]);
+  });
+
+  it('says a store that won’t open, or whose open throws', async () => {
+    for (const store of ['none', 'throws'] as const) {
+      const s = await helpers({ store });
+      expect(s.events, store).toEqual([{ type: 'tvs', rows: null }]);
+    }
+  });
+
+  it('connects: the TV’s row, a room of the phone’s own, joined with a new seat key; no knock before the seat is held', async () => {
+    const s = await helpers();
+    s.h.connect(LOUNGE.id);
+    await settle();
+    expect(s.events.slice(1)).toEqual([{ type: 'helperConnect', tv: ROW_LOUNGE }]);
+    expect(s.opens).toEqual([BASE]);
+    expect(s.sockets).toHaveLength(1);
+    const url = new URL(s.socket().url);
+    expect(url.origin + url.pathname).toBe(`ws://127.0.0.1:8790/v1/rooms/${OWN}/phone`);
+    expect(seatKey(s.socket())).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(s.knocks).toEqual([]);
+    expect(s.counts).toEqual({ opened: 2, closed: 2 });
+  });
+
+  it('knocks once, on the first link that holds the seat with no TV; another notice or a reconnect before the TV sits doesn’t knock again', async () => {
+    const s = await helpers();
+    await knocked(s);
+    expect(s.knocks).toEqual([[BASE, DOOR, OWN]]);
+    expect(PHONE_KNOCK_WAIT_MS).toBe(20_000);
+    expect(s.clock.waiting(PHONE_KNOCK_WAIT_MS)).toBe(1);
+    s.socket().notice(false);
+    s.socket().drop(1006);
+    // The client's retry.
+    s.clock.fireLast();
+    expect(s.sockets).toHaveLength(2);
+    s.socket().held(false);
+    await settle();
+    expect(s.knocks).toHaveLength(1);
+    expect(s.events.some((e) => e.type === 'helperEnded')).toBe(false);
+  });
+
+  it('knocks on no door when the TV holds its seat already', async () => {
+    const s = await helpers();
+    s.h.connect(LOUNGE.id);
+    await settle();
+    s.socket().held(true);
+    await settle();
+    expect(s.knocks).toEqual([]);
+    expect(s.clock.waiting(PHONE_KNOCK_WAIT_MS)).toBe(0);
+  });
+
+  it('takes the TV’s seat: the hello says the helper’s key with a proof over this session, in the page’s language; the take clears the wait', async () => {
+    const s = await helpers();
+    const { tv, hello } = await take(s);
+    expect(hello.lang).toBe('ar');
+    expect(hello.helper?.key).toBe(LOUNGE.pk);
+    expect(tv.checkHelper(H.publicKey, fromBase64Url(hello.helper!.proof)!)).toBe(true);
+    expect(s.events.slice(1).map((e) => e.type)).toEqual(['helperConnect', 'link', 'link', 'hello', 'taken']);
+    expect(s.clock.waiting(PHONE_KNOCK_WAIT_MS)).toBe(0);
+    // The session's requests go as a QR's do.
+    void s.h.key('DOWN');
+    expect(last(s, tv)).toEqual({ k: 'key', n: 2, key: 'DOWN' });
+  });
+
+  it('ends the connect when the room’s open fails: limited, unreachable; no socket', async () => {
+    for (const why of ['limited', 'unreachable'] as const) {
+      const s = await helpers({ opened: () => Promise.resolve<RelayRoomOpen>({ ok: false, why }) });
+      s.h.connect(LOUNGE.id);
+      await settle();
+      expect(s.events.slice(1)).toEqual([
+        { type: 'helperConnect', tv: ROW_LOUNGE },
+        { type: 'helperEnded', why },
+      ]);
+      expect(s.sockets).toEqual([]);
+    }
+  });
+
+  it('ends the connect as unreachable, before any socket, for keys that won’t do', async () => {
+    for (const bad of [{ ...LOUNGE, sk: toBase64Url(new Uint8Array(31)) }, { ...LOUNGE, tvKey: toBase64Url(new Uint8Array(31)) }]) {
+      const s = await helpers({ records: [bad] });
+      s.h.connect(LOUNGE.id);
+      await settle();
+      expect(s.events.slice(1)).toEqual([
+        { type: 'helperConnect', tv: ROW_LOUNGE },
+        { type: 'helperEnded', why: 'unreachable' },
+      ]);
+      expect(s.sockets).toEqual([]);
+    }
+  });
+
+  it('ends the connect on the knock’s answers: closed, limited, unreachable; the socket closed and no wait', async () => {
+    for (const why of ['closed', 'limited', 'unreachable'] as const) {
+      const s = await helpers({ knocked: () => Promise.resolve<RelayKnock>(why) });
+      await knocked(s);
+      expect(s.events.at(-1)).toEqual({ type: 'helperEnded', why });
+      expect(s.socket().closes).toHaveLength(1);
+      expect(s.clock.waiting(PHONE_KNOCK_WAIT_MS)).toBe(0);
+    }
+  });
+
+  it('ends the connect as silent when the TV hasn’t taken it 20 s after the knock; the socket closed', async () => {
+    const s = await helpers();
+    await knocked(s);
+    s.clock.fire(PHONE_KNOCK_WAIT_MS);
+    expect(s.events.at(-1)).toEqual({ type: 'helperEnded', why: 'silent' });
+    expect(s.socket().closes).toHaveLength(1);
+  });
+
+  it('starts the wait at the knock’s answer, and none when the TV took the session first', async () => {
+    const answers: Array<(knock: RelayKnock) => void> = [];
+    const s = await helpers({ knocked: () => new Promise<RelayKnock>((resolve) => answers.push(resolve)) });
+    await knocked(s);
+    expect(s.clock.waiting(PHONE_KNOCK_WAIT_MS)).toBe(0);
+    answers[0]!('knocked');
+    await settle();
+    expect(s.clock.waiting(PHONE_KNOCK_WAIT_MS)).toBe(1);
+    s.h.disconnect();
+    expect(s.clock.waiting(PHONE_KNOCK_WAIT_MS)).toBe(0);
+    await settle();
+    await take(s);
+    answers[1]!('knocked');
+    await settle();
+    expect(s.clock.waiting(PHONE_KNOCK_WAIT_MS)).toBe(0);
+    expect(s.events.at(-1)).toEqual({ type: 'taken', sas: expect.stringMatching(/^\d{6}$/) });
+  });
+
+  const closes: Array<[number, HelperEnd]> = [
+    [RELAY_CLOSE.ended, 'over'],
+    [RELAY_CLOSE.noRoom, 'unreachable'],
+    [RELAY_CLOSE.seatTaken, 'unreachable'],
+    [RELAY_CLOSE.replaced, 'unreachable'],
+    [RELAY_CLOSE.badRequest, 'unreachable'],
+  ];
+  it.each(closes)('ends on the relay’s close %i as %s, never as a QR’s end', async (code, why) => {
+    const s = await helpers();
+    await take(s);
+    s.socket().drop(code);
+    expect(s.events.at(-1)).toEqual({ type: 'helperEnded', why });
+    expect(s.events.some((e) => e.type === 'ended')).toBe(false);
+  });
+
+  it('ends on the TV’s refusal as removed, its bye as over and a newer TV as version, with no wait left', async () => {
+    const refused = await helpers();
+    await knocked(refused);
+    refused.socket().notice(true);
+    const session = accept(refused.socket());
+    const hello = last(refused, session) as Extract<RelayPhoneBody, { k: 'hello' }>;
+    refused.socket().frame(session.seal(utf8(JSON.stringify({ k: 'ack', re: hello.n, why: 'refused' }))));
+    expect(refused.events.at(-1)).toEqual({ type: 'helperEnded', why: 'removed' });
+    const bye = await helpers();
+    const { tv } = await take(bye);
+    bye.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'bye' }))));
+    expect(bye.events.at(-1)).toEqual({ type: 'helperEnded', why: 'over' });
+    const version = await helpers();
+    await knocked(version);
+    version.socket().notice(true);
+    accept(version.socket(), { k: 'hello', v: 2, lang: 'en' });
+    expect(version.events.at(-1)).toEqual({ type: 'helperEnded', why: 'version' });
+    for (const s of [refused, bye, version]) {
+      expect(s.events.some((e) => e.type === 'ended')).toBe(false);
+      expect(s.clock.waiting(PHONE_KNOCK_WAIT_MS)).toBe(0);
+    }
+  });
+
+  it('connects again after an end with a new room and a new seat key, and knocks again', async () => {
+    const answers: RelayKnock[] = ['closed', 'knocked'];
+    const s = await helpers({ knocked: () => Promise.resolve(answers.shift()!) });
+    await knocked(s);
+    expect(s.events.at(-1)).toEqual({ type: 'helperEnded', why: 'closed' });
+    await knocked(s);
+    expect(s.opens).toHaveLength(2);
+    expect(s.knocks).toHaveLength(2);
+    expect(seatKey(s.sockets[1]!)).not.toBe(seatKey(s.sockets[0]!));
+    expect(s.clock.waiting(PHONE_KNOCK_WAIT_MS)).toBe(1);
+  });
+
+  it('drops a connect’s late answers after a disconnect or another connect: the room’s open, the knock', async () => {
+    const opens: Array<(open: RelayRoomOpen) => void> = [];
+    const s = await helpers({ opened: () => new Promise<RelayRoomOpen>((resolve) => opens.push(resolve)) });
+    s.h.connect(LOUNGE.id);
+    await settle();
+    s.h.disconnect();
+    await settle();
+    opens[0]!({ ok: true, room: OWN });
+    s.h.connect(DEN.id);
+    await settle();
+    opens[1]!({ ok: false, why: 'limited' });
+    s.h.connect(LOUNGE.id);
+    await settle();
+    expect(s.sockets).toEqual([]);
+    expect(s.events.slice(1).map((e) => e.type)).toEqual(['helperConnect', 'tvs', 'helperConnect', 'helperConnect']);
+
+    const answers: Array<(knock: RelayKnock) => void> = [];
+    const k = await helpers({ knocked: () => new Promise<RelayKnock>((resolve) => answers.push(resolve)) });
+    await knocked(k);
+    await knocked(k, DEN.id);
+    await knocked(k);
+    answers[0]!('closed');
+    answers[1]!('knocked');
+    await settle();
+    expect(k.events.some((e) => e.type === 'helperEnded')).toBe(false);
+    expect(k.clock.waiting(PHONE_KNOCK_WAIT_MS)).toBe(0);
+    expect(k.sockets[2]!.closes).toEqual([]);
+    answers[2]!('knocked');
+    await settle();
+    expect(k.clock.waiting(PHONE_KNOCK_WAIT_MS)).toBe(1);
+  });
+
+  it('drops what an earlier list, connect or the page’s hide still had on its way; a connect closes the session before it at once', async () => {
+    // The list's rows after a connect; the first of two connects.
+    const s = await helpers();
+    s.h.list();
+    s.h.connect(LOUNGE.id);
+    s.h.connect(DEN.id);
+    await settle();
+    expect(s.events.slice(1)).toEqual([{ type: 'helperConnect', tv: ROW_DEN }]);
+    expect(s.opens).toHaveLength(1);
+    // A connect on a taken session.
+    const c = await helpers();
+    await take(c);
+    const old = c.socket();
+    c.h.connect(DEN.id);
+    expect(old.closes).toHaveLength(1);
+    // The knock's answer after the page's hide.
+    const answers: Array<(knock: RelayKnock) => void> = [];
+    const hid = await helpers({ knocked: () => new Promise<RelayKnock>((resolve) => answers.push(resolve)) });
+    await knocked(hid);
+    hid.h.close();
+    answers[0]!('closed');
+    await settle();
+    expect(hid.events.some((e) => e.type === 'helperEnded')).toBe(false);
+  });
+
+  it('disconnects with a bye once the hello went, then shows the list', async () => {
+    const s = await helpers();
+    const { tv } = await take(s);
+    s.h.disconnect();
+    expect(last(s, tv)).toEqual({ k: 'bye' });
+    expect(s.socket().closes).toHaveLength(1);
+    await settle();
+    expect(s.events.at(-1)).toEqual({ type: 'tvs', rows: [ROW_LOUNGE, ROW_DEN] });
+    expect(s.events.some((e) => e.type === 'helperEnded')).toBe(false);
+  });
+
+  it('closes on the page’s hide (a bye, nothing said) and shows the list on its show from the cache', async () => {
+    const s = await helpers();
+    const { tv } = await take(s);
+    const count = s.events.length;
+    s.h.close();
+    expect(last(s, tv)).toEqual({ k: 'bye' });
+    await settle();
+    expect(s.events).toHaveLength(count);
+    s.h.rejoin();
+    await settle();
+    expect(s.events.slice(count)).toEqual([{ type: 'tvs', rows: [ROW_LOUNGE, ROW_DEN] }]);
+    expect(s.sockets).toHaveLength(1);
+  });
+
+  it('shows the list again for a TV the store no longer has, and opens nothing', async () => {
+    const s = await helpers();
+    s.tvs.splice(0, 1);
+    s.h.connect(LOUNGE.id);
+    await settle();
+    expect(s.events.slice(1)).toEqual([{ type: 'tvs', rows: [ROW_DEN] }]);
+    expect(s.opens).toEqual([]);
+  });
+
+  it('renames: a blank or long name says so and writes nothing; else the name trimmed, then the list', async () => {
+    const s = await helpers();
+    s.h.rename(DEN.id, '   ');
+    s.h.rename(DEN.id, 'x'.repeat(RELAY_HELPER_NAME_MAX + 1));
+    await settle();
+    expect(s.events.slice(1)).toEqual([{ type: 'tvsBad' }, { type: 'tvsBad' }]);
+    expect(s.writes).toEqual([]);
+    s.h.rename(DEN.id, '  Den  ');
+    await settle();
+    expect(s.writes).toEqual(['rename den Den']);
+    expect(s.events.slice(3)).toEqual([{ type: 'tvsSaving' }, { type: 'tvs', rows: [ROW_LOUNGE, { ...ROW_DEN, name: 'Den' }] }]);
+    expect(s.counts.closed).toBe(s.counts.opened);
+  });
+
+  it('forgets, then shows the list; a second write or a connect while one is on its way does nothing', async () => {
+    const s = await helpers();
+    s.h.forget(LOUNGE.id);
+    s.h.forget(DEN.id);
+    s.h.rename(DEN.id, 'Den');
+    s.h.connect(DEN.id);
+    await settle();
+    expect(s.writes).toEqual(['forget lounge']);
+    expect(s.events.slice(1)).toEqual([{ type: 'tvsSaving' }, { type: 'tvs', rows: [ROW_DEN] }]);
+    expect(s.opens).toEqual([]);
+    s.h.forget(DEN.id);
+    await settle();
+    expect(s.events.at(-1)).toEqual({ type: 'tvs', rows: [] });
+    expect(s.counts.closed).toBe(s.counts.opened);
+  });
+
+  it('connects to nothing while a write is on its way, however long it takes', async () => {
+    const hold: Array<(written: boolean) => void> = [];
+    const s = await helpers({ hold });
+    s.h.forget(LOUNGE.id);
+    s.h.connect(DEN.id);
+    await settle();
+    expect(s.opens).toEqual([]);
+    expect(s.events.slice(1)).toEqual([{ type: 'tvsSaving' }]);
+    hold[0]!(false);
+    await settle();
+    expect(s.events.slice(1)).toEqual([{ type: 'tvsSaving' }, { type: 'tvsFailed' }]);
+    expect(s.opens).toEqual([]);
+  });
+
+  it('says a write the store refused, or a store that won’t open, and shows no list', async () => {
+    const refused = await helpers({ refuses: true });
+    refused.h.rename(DEN.id, 'Den');
+    await settle();
+    refused.h.forget(DEN.id);
+    await settle();
+    expect(refused.events.slice(1)).toEqual([{ type: 'tvsSaving' }, { type: 'tvsFailed' }, { type: 'tvsSaving' }, { type: 'tvsFailed' }]);
+    for (const store of ['none', 'throws'] as const) {
+      const s = await helpers({ store });
+      s.h.forget(DEN.id);
+      await settle();
+      expect(s.events.slice(1), store).toEqual([{ type: 'tvsSaving' }, { type: 'tvsFailed' }]);
+    }
   });
 });

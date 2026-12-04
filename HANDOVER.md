@@ -1,104 +1,98 @@
-# Lablo IPTV: relay leg 303 opening prompt (written by leg 302, 2026-12-04)
+# Lablo IPTV: relay leg 305 opening prompt (written by leg 304, 2026-12-04)
 
-You are leg 303 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
+You are leg 305 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
 
 **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md), Omar 2026-11-28) builds **Lablo 1.1**: a paid app (a 6-week trial per TV, then a lock), 14 new features, Samsung 2020 and up, built for Chromium 68. **v1** is git tag `v1` at `daa8d58`: never move or delete it. Omar's decisions are in RELAY.md's "Phase 2: Omar's decisions" (15 so far).
 
 **Handovers are slim (step 78hd).** Everything that waits on Omar lives in one tracked file, [docs/omar-checklist.md](docs/omar-checklist.md). **Link it; don't copy it.** Add an item when a leg leaves Omar something new, and remove one when he confirms it.
 
 ## Status
-- **Legs 1-301** did every step up to 79b3a (merged as `1e2f560`). Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
-- **Leg 302 (this one): 79b3b part 1, a mid-step stop at the context check.**
-  - **Built and committed green** (`91811b3`): `LazyFile.fetch()`; remote.js's mark (`apps/tv/src/remote/HelperMark.tsx`, `helper-mark.css`, `RemoteFile.Mark`); main's `apps/tv/src/lazy/helper-mark-root.tsx` (`loadMarkOnConnect`, `HelperMarkRoot`) and its root before the alerts'; Settings › Trusted phones' "Connected now" (`HelpersEngine.connected` via `linkedHelpers`); words in en-remote.ts, en.ts and ar.ts.
-  - **Two changes from the plan, both written under RELAY 79b3b "Built in leg 302":**
-    - The mark sits **under the header row** (`top: safe-y + 80px`, the top-end corner) on an opaque pill: at the header's height it covered the live screen's Home button and icons.
-    - **A 79b3a bug the Arabic e2e found:** the listener started at the first paint, while `<html lang>` was still index.html's `en`, so an Arabic TV's helper hello said `en`. It now starts on LiveApp's new `onLanguage` prop (main's `listenForHelpers`).
-  - **Verified:** e2e `phone-remote-api.spec.ts:1646` en/ar 2/2 and 79b3a's `:1550`; full `pnpm test` 498 files (14,477 passed); typecheck; lint; rights-names 6/6; the full `pnpm e2e:web --workers=2` 136/136 (6.8 min). main.js 496.2 of 500 KB on Tizen (+0.8; webOS 484.2), settings.js 190.7 of 200, remote.js 26.7.
-- **Next: finish 79b3b**: mutation, docs, the PR (RELAY.md "Built in leg 302", its last bullet "Left, in order").
+- **Legs 1-303** did every step up to 79b (merged as `4256ce4`). Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
+- **Leg 304 (this one): 79c refined and split; 79c1 partial** (a stop before the context check).
+  - **79c refined** (RELAY.md lines 3587-3614): the helper's page is its own route `/h`, serving `RemotePage` in a helper entry, so 79d reuses the remote's lineup panel and request queue. A connect opens the phone's own room, joins it with the helper's keys, knocks once, and waits 20 s for the take. The TV's name and "Forget" live only on the phone. Split into **79c1, the connection** (no page; tests only) and **79c2, the page** (step 79 is now 14 legs).
+  - **omar-checklist §2** gained 79c's calls (built on their defaults; nothing waits on them).
+  - **79c1 built so far** (tests first, each red on the old code), all green:
+    - `33c3747`: `relay-http.ts` (`openRelayRoom`, `knockOnDoor`), eslint's fetch list and its lint test, next.config's `helperCsp` and `/h`, helper-store's `name`/`rename`/`forget`/keep carrying the name, PhoneRelay's `PhoneJoin.helper` and the hello's `helper {key, proof}`.
+    - `fd6c095`: state.ts's `tvs` view, `RemoteState.helping`, the `tvs*`, `helperConnect` and `helperEnded` events (`HelperEnd`); RemotePage returns null for the two new views until 79c2.
+  - **Gates:** full `pnpm test` 499 files (14,520), `pnpm typecheck`, `pnpm lint`, rights-names 6/6.
+  - RELAY: 79c1's "Partial in leg 304" (lines 3616-3632) and log row 304 (`b8b07e0`).
+- **Next: 79c1's controller**, then its mutation, docs and PR.
 
 ## Read first (keep it narrow: memory relay-leg-context-budget)
-1. **RELAY.md:** grep `Built in leg 302` and read that block (about 10 lines under 79b3b, near line 3576).
-2. **Mutation:**
-   - `artifacts/mutate79b3a.py` (the template) and `artifacts/mutate79b3a-read.py`.
-   - Memory `mutation-script-windows`.
-3. **Code under mutation** (read only what each mutant touches):
-   - `apps/tv/src/lazy/lazy-file.ts` (`fetch`, the end of `createLazyFile`);
-   - `apps/tv/src/remote/HelperMark.tsx` and `helper-mark.css`;
-   - `apps/tv/src/lazy/helper-mark-root.tsx`;
-   - `apps/tv/src/lazy/helper-link.ts` (`linkedHelpers`);
-   - `apps/tv/src/settings/HelpersPage.tsx` (`helperLine`, `HelperItem`, the `connected` read);
-   - `apps/tv/src/settings/helpers-page.ts`;
-   - main.tsx (grep `remoteHost`, `listenForHelpers`, `markRoot`);
-   - `apps/tv/src/live/LiveApp.tsx` (grep `onLanguage`).
-4. **Docs:** ADR-017 "Built in step 79b3a" (`docs/adr/ADR-017-realtime-relay.md` ~line 298) and architecture.md "Built in step 79b3a" (~line 3672). Add "Built in step 79b3b" after each.
+1. **RELAY.md lines 3587-3633:** 79c's refinement, then 79c1's "Partial in leg 304" with its "Left, in order" (the controller's design is spelled out there: read it closely).
+2. **`apps/web/src/remote/remote.ts`:**
+   - lines 1-58 (the header and imports);
+   - 59-136 (`RemoteDeps`, `Remote`, `NOTHING`, `helperNoteOf`);
+   - 162-358 (`startRemote`: its session code is what both entries must share).
+3. **`apps/web/test/remote-controller.test.ts`:** lines 1-122 (the fakes and setup) and 820-860 (79a3's describe: `fakeStore`, `settle`). It is 1,011 lines: never read it whole.
+4. **The new pieces' surfaces only:**
+   - `apps/web/src/remote/relay-http.ts` (65 lines);
+   - `grep -n "HelperTvRow\|HelperEnd\|case 'tvs\|helperConnect\|helperEnded" apps/web/src/remote/state.ts`;
+   - `grep -n "helper" apps/web/src/remote/phone-relay.ts`;
+   - `grep -n "rename\|forget\|isName" apps/web/src/remote/helper-store.ts`.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean apart from gitignored files.
-   - `log --oneline -4` shows this handover's commit, `3931101`, `91811b3`, `bbf4fa2`.
-   - origin/main is `1e2f560`; `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
+   - `log --oneline -6` shows this handover's commit, `b8b07e0`, `fd6c095`, `33c3747`, `9df6f7f`, `7d1a8d3`.
+   - `origin/main` is `4256ce4`; `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-2. **Mutation** `artifacts/mutate79b3b.py` (from `mutate79b3a.py`). Write the list first, with a comment-only control per group, and read each kill at its test. Candidates:
-   - **fetch:** the body emptied; `request()` swapped for a bare `options.load()` (no sharing); the `.catch` dropped.
-   - **HelperMarkView:** the empty-list `null`; the `slice`; `HELPER_MARK_MAX`; `key`; `data-phone`; the message key.
-   - **loadMarkOnConnect:** each of its three guards.
-   - **HelperMarkRoot:** `role` / `aria-live`; the `helpers` prop.
-   - **linkedHelpers:** `connected`'s `phone` → `id`.
-   - **Settings:** `helperLine`'s order; `data-connected`; the page's `connected` (`indexOf`, killed only by the e2e).
-   - **main:** `remoteHost.value = remotePage`; the mark root's render; `onLanguage={listenForHelpers}`; LiveApp's `onLanguage?.()`. These are killed by the e2e at `file:line`: `:1646` (en/ar) and `:1550`.
-   - **CSS:** the `top` offset (the e2e's `headerBottom` check) and `z-index` (`elementFromPoint`). The opaque background only adds safety: say so in the script, don't count it.
-3. **Docs:** ADR-017 and architecture.md "Built in step 79b3b". Say:
-   - the mark's place and why it moved under the header row;
-   - `fetch()`;
-   - the root and its live region;
-   - the `onLanguage` start and the bug behind it;
-   - the sizes and the tests.
-4. **Gates, then the PR routine** (memory iptv-repo-public-lablo):
-   - full `pnpm test`, typecheck, lint, rights-names after `git add`;
-   - secrets scan of `1e2f560..HEAD`;
-   - flip public (the exact command alone in its Bash call), push, PR, CI 10/10;
-   - merge (merge commit, keep the branch), flip private;
-   - tick 79b3b with the merge commit and add a progress-log row.
-5. **Then 79c** (RELAY "79c. The helper's page"), only if the leg is still light.
+2. **The controller's helper entry** (`remote.ts`), units first in `remote-controller.test.ts`, as RELAY 79c1's "Left" item 1 says:
+   - extract `startRemote`'s session code so both entries share it;
+   - `startHelpers(deps)`: `list`, `connect(id)`, `disconnect`, `rename`, `forget`;
+   - the knock on the first held seat with no TV, the 20 s wait (`PHONE_KNOCK_WAIT_MS`), the end mapping (never `ended` or `seats.drop` on a helper's session), dropping a superseded connect's late answers.
+   - Then full `pnpm test`, typecheck, lint, rights-names, and commit.
+3. **Mutation** (`artifacts/mutate79c1.py`, the list written first, a passing control per group, each kill read at its test). Its groups are in "Left" item 2.
+4. **Docs:** ADR-017 and architecture.md "Built in step 79c1".
+5. **Gates and the PR routine:**
+   - the secrets scan on `4256ce4..HEAD`;
+   - flip public (the exact command alone), wait 25 s, push, `gh pr create`, wait 30 s, confirm 10 checks;
+   - merge (merge commit, branch kept), flip private.
+   - Then tick 79c1 and add a log row.
+6. If room is left, stop there anyway: 79c2 is a fresh leg's (the page and its e2e).
 
 ## Git state to expect
 - **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`:
-  - this handover's commit, then `3931101` (RELAY "Built in leg 302" and the log row), `91811b3` (79b3b part 1), `bbf4fa2` (leg 301's handover), `de1b7da`, `1e2f560` (origin/main).
-  - `origin/relay/iptv-20261101-214120` is still at `9d1955c` (not pushed this leg); no PR is open; the repo is PRIVATE.
+  - this handover's commit, then `b8b07e0` (79c1's partial note and row 304), `fd6c095` (state), `33c3747` (the pieces), `9df6f7f` (79c's refinement), `7d1a8d3`, `184af05`, `3c71543`.
+  - origin/main is `4256ce4`; `origin/relay/iptv-20261101-214120` is at `3c71543` (nothing pushed this leg). No PR is open; the repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: the relay never touched it. Its `.wrangler/` is untracked and not ours.
 - **Local dev database** `lablo` at `20261204120000_household_seat_removals` (unchanged). **Nothing is in production.**
 - **Gitignored but present:**
   - `node_modules`, `apps/web/.env`, `.cache/*` (incl. `rollup-wasm/`), `apps/web/src/generated/prisma`, `apps/web/.next`;
-  - `dist/`: built this leg from `91811b3`'s code;
-  - `artifacts/`: `typecheck-302*.log`, `lint-302.log`, `test-302.log`, `build-tv-302.log`, `e2e-302-mark{,2,3}.log`, `e2e-302-79b3a.log`, `e2e-web-302-full.log`, `screenshots/helper-mark-{en,ar}-*.png`, plus 79b3a's mutation files.
+  - `dist/`: built in leg 302;
+  - `artifacts/`: `typecheck-304.log`, `lint-304.log`, `test-304.log`, plus earlier legs' files.
 - **Nothing is running.**
 
 ## Verified vs not
-- **Verified (leg 302):** the e2e `:1646` en/ar and `:1550`; the full e2e:web 136/136; full `pnpm test` 498 files (14,477 passed, 14 skipped); typecheck; lint; rights-names 6/6; `pnpm build:tv` within every budget.
-- **Not verified:**
-  - 79b3b's mutation, docs, CI;
-  - the old-engine walk (`verify:engines`), which CI runs. The new CSS is `calc()`, `display: table` and margins: no flex gap.
+- **Verified (leg 304):** the units of every piece built (relay-http 6, the store +6, phone-relay +4, state +10, the policy +2, the lint block 14); full `pnpm test`, typecheck, lint, rights-names.
+- **Not verified:** the controller isn't written. No mutation, docs or CI for 79c1 yet. Nothing is reachable from a page (`/h` has no route until 79c2).
 - **Migrations and deploys:** none. Definition of Done items 3-4 are N/A until step 34.
 
 ## Gotchas and lessons
-**This leg (302):**
-- **At the start's first paint `<html lang>` is still index.html's `en`.** LiveApp sets it after `loadLanguage` answers. Anything that reads the page language at launch must wait for LiveApp's `onLanguage`, and needs an Arabic e2e: the English one can't see it. Saved in memory iptv-relay-workerd-gotchas.
-- **The live screen's header row is full to its end.** An overlay "in the top corner" covers its buttons. Look at the e2e screenshots of a new overlay on the live screen, not only at `misfits`: it checks the overlay's own box, not what it covers.
-- **A translucent scrim (`--color-scrim`) lets the text under it show through.** An overlay over UI needs an opaque surface.
-- **The 79b3b test runs about 8 s per locale.** Its TV joins: the remote's room, the door, and 3 knocks taken, so 5 per locale. The full e2e:web passed with them.
-- **main.js has 3.8 KB left on Tizen.** Saved in memory iptv-tv-bundle-polyfills.
+**This leg (304)** (saved in memory iptv-web-backend-gotchas, "Leg 304"):
+- **A phone page that `fetch`es the relay needs three things:**
+  - its route's CSP naming the relay's http(s) origin (`/r`'s names only the socket origin);
+  - the file in eslint's FETCH_ALLOWED_RULES plus a block in `test/lint-web-outbound.test.ts`;
+  - both header-list tests (`remote-origin.test.ts`, `phone-catalog.test.ts`'s `headersWith`).
+- **`Retry-After` is unreadable across origins:** a 429 from the relay says only "a minute".
+- **A comment between two `case` labels trips `no-fallthrough`:** put it above the first label.
+- **A new `RemoteView` kind** breaks `remote-state.test.ts`'s `VIEWS` and RemotePage's switch (TS7030). The reducer's `default:` sends unknown events to `searched`, so list new cases before it.
+- **A `HelperStore` change** needs `remote-controller.test.ts`'s `fakeStore` methods too.
+- **e2e for 79c2 (later):** browser phone sockets come from 127.0.0.1 like the TV page's. Give the phone's fetches their own address with `page.route` → `route.continue` plus `cf-connecting-ip` (RELAY 79c's e2e block).
 
-**Still true from earlier legs** (full lists: `git show bbf4fa2:HANDOVER.md`, `git show 9a72f6f:HANDOVER.md`, and the hashes they name):
+**Still true from earlier legs** (full lists: `git show 7d1a8d3:HANDOVER.md`, `git show c236739:HANDOVER.md`, and the hashes they name):
+- **The page language at launch:** at the start's first paint `<html lang>` is still index.html's `en`. Anything that reads it at launch waits for LiveApp's `onLanguage`, and needs an Arabic e2e.
+- **main.js has 3.8 KB left on Tizen** (496.2 of 500). New TV code that isn't needed at the first screen goes in a lazy file. 79c touches no TV code.
 - **Editing:** Edit and Write only, never a heredoc, `sed` or an inline script. Commit messages use `git commit -F - <<'EOF'`. A `\u` escape typed in Write or Edit becomes the raw character.
 - **Paths:** use absolute paths, `git -C` and `pnpm --dir`, never `cd`.
 - **e2e:web:**
-  - Run local relay specs with `--workers=2`, by `file:line`. Inserted lines move every later test's line: grep the test's line again before each run.
-  - Never edit TV sources while e2e runs (Vite reloads).
-  - 127.0.0.1's 60 joins a minute: Node sockets use `socketAt` with their own address. Count with leg 301's method if `web` sees rooms refused.
-  - The TV is Vite dev on port 5393 (live sources).
+  - Run local relay specs with `--workers=2`, by `file:line`; grep the test's line again before each run.
+  - Never edit TV sources while e2e runs.
+  - 127.0.0.1's 60 joins a minute: Node sockets use `socketAt` (memory iptv-relay-workerd-gotchas).
   - `pnpm build:web` first after a web change.
 - **Mutation:**
   - Never start an e2e, a build or a full `pnpm test` while a mutation run edits sources.
+  - A for-loop's en/ar tests share one `file:line`: grep the output's `1) [tv] ›` line for the locale.
   - Run the full `pnpm test` before each commit.
 - **CI:**
   - Caps: web 15 minutes, e2e throttled 15, e2e 1/2 and 2/2 25 each.
@@ -113,17 +107,15 @@ You are leg 303 of relay run `iptv-20261101-214120`. **Lablo** is a content-free
 - **Publish-safe repo:** no secrets, no addresses except TEST-NET and 2001:db8::, no personal data, no team, league or broadcaster names, and no vendor SDKs or their test keys. Never call Paymentwall's API with keys, never call Cloudflare's API, and never deploy anything.
 - **Merges:** IPTV PRs merge on green CI without Omar (merge commit, branch kept), never on red. A persistent red caused by the CI environment is a needs-you.
 - **Production:** nothing before step 34. A deploy, a production migration, a store submission, a Cloudflare action and a production data write each need Omar's one-word OK.
-- **TVs:** the Samsung smoke runs every 5th leg (next: 305), only when the TV answers by itself; mute Lablo after launch. 79f is `[needs TV]`.
+- **TVs:** the Samsung smoke runs every 5th leg. **This leg (305) is one:** run it only if the TV answers by itself (memory iptv-samsung-tv), mute Lablo after launch, and skip it quietly otherwise. 79f is `[needs TV]`.
 
 ## Open decisions and gates
-All in [docs/omar-checklist.md](docs/omar-checklist.md). **Nothing new this leg.**
-- The mark's place (under the header row, not in the corner above it) stays inside §2's 79b default ("‹name› is connected" shows).
-- Still waiting:
-  - §2: the 79b calls, the 79a calls, and the calls from 78y3, 78y1, 78x4, 78x3 and 78x2;
-  - §3: the privacy line for 79b, and counsel;
-  - §5: 50 live rooms per address;
-  - §1: 78x1's no-ID question and the parallel track;
-  - §6: step 34's migrations.
+All in [docs/omar-checklist.md](docs/omar-checklist.md). **New this leg:** §2's "79c" calls (the `/h` address, names and "Forget" only on the phone, a room per connect under the cap of 50, the fourth helper's "didn't answer"). Built on their defaults; nothing waits on them. Still waiting:
+- §2: the 79c, 79b and 79a calls, and the calls from 78y3, 78y1, 78x4, 78x3 and 78x2;
+- §3: the privacy line for 79b, and counsel;
+- §5: 50 live rooms per address;
+- §1: 78x1's no-ID question and the parallel track;
+- §6: step 34's migrations.
 
 ## Checks for Omar
 [docs/omar-checklist.md](docs/omar-checklist.md) §5. Nothing new this leg.

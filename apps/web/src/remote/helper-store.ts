@@ -9,10 +9,15 @@
  * gets no store: the page then sends nothing. A TV kept again (its `tvKey`) replaces its record in
  * the same transaction, so a phone keeps one record per TV. A record that doesn't read as one is
  * left out of the list.
+ *
+ * The TV's name (step 79c1) lives only here: an optional `name`, set by the helper's page's
+ * "Rename" (the page shows the platform's name without one). A record whose name doesn't read
+ * reads without it, and the database stays v1. A TV kept again keeps its old record's name.
+ * "Forget" deletes the record: the TV keeps this phone until it is removed there.
  */
 import { fromBase64Url } from '@lablo/crypto';
 import type { RelayTvPlatform } from '@lablo/protocol/relay-frames';
-import { RELAY_TV_PLATFORMS } from '@lablo/protocol/relay-frames';
+import { RELAY_HELPER_NAME_MAX, RELAY_TV_PLATFORMS } from '@lablo/protocol/relay-frames';
 
 export const HELPER_DB = 'lablo-helper';
 export const HELPER_DB_VERSION = 1;
@@ -31,18 +36,51 @@ export interface HelperTv {
   readonly door: string;
   /** When the TV kept this phone, on the phone's clock (ms). */
   readonly added: number;
+  /** The helper's name for this TV (step 79c1): 1 to `RELAY_HELPER_NAME_MAX` characters, trimmed. */
+  readonly name?: string;
 }
 
 export interface HelperStore {
-  /** Keeps `tv` in place of any record of the same TV: false when it couldn't be written. */
+  /** Keeps `tv` in place of any record of the same TV (and that record's name, when `tv` has none): false when it couldn't be written. */
   keep(tv: HelperTv): Promise<boolean>;
   /** The TVs, the last kept first; empty when they can't be read. */
   list(): Promise<HelperTv[]>;
+  /** Names the TV `id` (step 79c1): false for a name that wouldn't read, a TV it doesn't hold, or a failed write. */
+  rename(id: string, name: string): Promise<boolean>;
+  /** Forgets the TV `id` (step 79c1): false when it couldn't be written. */
+  forget(id: string): Promise<boolean>;
   close(): void;
 }
 
 const isKey = (value: unknown): value is string => typeof value === 'string' && fromBase64Url(value)?.length === 32;
 const isDoor = (value: unknown): value is string => typeof value === 'string' && fromBase64Url(value)?.length === 16;
+/** A TV's name as the page writes it: trimmed, 1 to `RELAY_HELPER_NAME_MAX` characters. */
+const isName = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= RELAY_HELPER_NAME_MAX && value.trim() === value;
+
+/** The record as the list gives it: without a name that doesn't read. */
+function readTv(tv: HelperTv): HelperTv {
+  if (!('name' in tv) || isName(tv.name)) return tv;
+  const { name: _name, ...rest } = tv;
+  return rest;
+}
+
+/** Runs `work` in one transaction on the store: true once it completes, false when it fails or `work` says so. */
+function write(db: IDBDatabase, work: (tvs: IDBObjectStore, refuse: () => void) => void): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    try {
+      const tx = db.transaction(HELPER_TVS, 'readwrite');
+      let refused = false;
+      work(tx.objectStore(HELPER_TVS), () => {
+        refused = true;
+      });
+      tx.oncomplete = () => resolve(!refused);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
 
 function isHelperTv(value: unknown): value is HelperTv {
   if (typeof value !== 'object' || value === null) return false;
@@ -61,35 +99,42 @@ function isHelperTv(value: unknown): value is HelperTv {
 function storeOf(db: IDBDatabase): HelperStore {
   return {
     keep: (tv) =>
-      new Promise<boolean>((resolve) => {
-        try {
-          const tx = db.transaction(HELPER_TVS, 'readwrite');
-          const tvs = tx.objectStore(HELPER_TVS);
-          const all = tvs.getAll();
-          all.onsuccess = () => {
-            // Every record has its key at `id` (the store's keyPath); the put after a delete of the same id wins.
-            for (const old of all.result as ReadonlyArray<{ readonly id: IDBValidKey; readonly tvKey?: unknown }>) {
-              if (old.tvKey === tv.tvKey) tvs.delete(old.id);
-            }
-            tvs.put(tv);
-          };
-          tx.oncomplete = () => resolve(true);
-          tx.onerror = () => resolve(false);
-          tx.onabort = () => resolve(false);
-        } catch {
-          resolve(false);
-        }
+      write(db, (tvs) => {
+        const all = tvs.getAll();
+        all.onsuccess = () => {
+          let kept = tv;
+          // Every record has its key at `id` (the store's keyPath); the put after a delete of the same id wins.
+          for (const old of all.result as ReadonlyArray<{ readonly id: IDBValidKey; readonly tvKey?: unknown; readonly name?: unknown }>) {
+            if (old.tvKey !== tv.tvKey) continue;
+            tvs.delete(old.id);
+            // Asking the TV again keeps the helper's name for it.
+            if (kept.name === undefined && isName(old.name)) kept = { ...tv, name: old.name };
+          }
+          tvs.put(kept);
+        };
       }),
     list: () =>
       new Promise<HelperTv[]>((resolve) => {
         try {
           const all = db.transaction(HELPER_TVS, 'readonly').objectStore(HELPER_TVS).getAll();
-          all.onsuccess = () => resolve((all.result as unknown[]).filter(isHelperTv).sort((a, b) => b.added - a.added));
+          all.onsuccess = () => resolve((all.result as unknown[]).filter(isHelperTv).map(readTv).sort((a, b) => b.added - a.added));
           all.onerror = () => resolve([]);
         } catch {
           resolve([]);
         }
       }),
+    rename: (id, name) =>
+      isName(name)
+        ? write(db, (tvs, refuse) => {
+            const got = tvs.get(id);
+            got.onsuccess = () => {
+              const old: unknown = got.result;
+              if (isHelperTv(old)) tvs.put({ ...old, name });
+              else refuse();
+            };
+          })
+        : Promise.resolve(false),
+    forget: (id) => write(db, (tvs) => void tvs.delete(id)),
     close: () => db.close(),
   };
 }
