@@ -53,6 +53,12 @@ export const RELAY_PAGE_ROWS_MAX = 200;
 export const RELAY_SEARCH_ROWS_MAX = 200;
 /** A helper phone's name, as its user typed it (step 79a1; data's `HELPER_NAME_MAX`). */
 export const RELAY_HELPER_NAME_MAX = 30;
+/**
+ * How long the TV's question about a helper waits for its answer (step 79a2's `REMOTE_TRUST_MS`,
+ * pinned to this by companion.test.ts: a value import here would bring zod into remote.js). The
+ * phone waits longer for a `trust`'s answer (step 79a3).
+ */
+export const RELAY_TRUST_ASK_MS = 120000;
 /** The TV's platform in its `trusted` answer: the phone names the TV by it (step 79a1). */
 export const RELAY_TV_PLATFORMS = ['tizen', 'webos'] as const;
 export type RelayTvPlatform = (typeof RELAY_TV_PLATFORMS)[number];

@@ -34,13 +34,23 @@
  * waiting or on its way; a new view leaves it), outside the view's shelves; the TV reads the lists
  * whole and keeps the view's rows held. The rows come back as `editLists`, a refusal or a missing
  * answer as `editLists` with none.
+ *
+ * "Keep this phone as a helper" (step 79a3, ADR-017 "The family helper"): one ask at a time. It
+ * opens the phone's helper store first (`helper-store.ts`); a browser that won't keep it sends
+ * nothing (`storage`). Then a `trust` with this page's key pair for the TV (made at the first ask
+ * and kept for the next, so a TV that kept the key while its answer was lost keeps one row for it)
+ * and the name. A `trusted` answer is kept as the TV's record; the rest come back as
+ * `helperAnswer`'s note.
  */
+import type { BoxKeyPair } from '@lablo/crypto';
+import { newBoxKeyPair, randomBytes, toBase64Url } from '@lablo/crypto';
 import type { RelayEdit, RelayKey } from '@lablo/protocol/relay-frames';
+import type { HelperStore, HelperTv } from './helper-store';
 import type { PhoneAnswer, PhoneEndReason, PhoneField, PhoneOutcome, PhoneRelayEmit, PhoneSocket, PhoneTimers } from './phone-relay';
 import { PhoneRelay } from './phone-relay';
 import { readRemoteFragment } from './fragment';
 import type { Seats } from './seats';
-import type { LineupReread, LineupScope, RemoteEvent, RemoteHit, RemotePanel, RemoteSearchNote } from './state';
+import type { HelperNote, LineupReread, LineupScope, RemoteEvent, RemoteHit, RemotePanel, RemoteSearchNote } from './state';
 import { blankQuery, rereadLast, sameScope } from './state';
 
 /** The ends after which this seat key can't be used again: the room is over, or the seat is another's. */
@@ -57,6 +67,12 @@ export interface RemoteDeps {
   /** What an edit that went through reads again (step 78f2a): the page's `rereadOf` its lineup now; none without. */
   readonly rereads?: () => readonly LineupReread[];
   readonly timers?: PhoneTimers;
+  /** The phone's helper store (step 79a3), opened for each ask; without, a helper can't be kept (`storage`). */
+  readonly helpers?: () => Promise<HelperStore | null>;
+  /** This page's key pair for the TV (default `newBoxKeyPair`), made at the first ask. */
+  readonly keyPair?: () => BoxKeyPair;
+  /** The phone's clock for a record's `added` (default `Date.now`). */
+  readonly now?: () => number;
 }
 
 export interface Remote {
@@ -89,6 +105,8 @@ export interface Remote {
   edit(edit: RelayEdit): void;
   /** The favourites lists for "Add to a list" (step 78f2b): they come as `editLists`. */
   lists(): void;
+  /** "Keep this phone as a helper" with `name` (step 79a3): the TV's answer comes as `helperAnswer`. */
+  trust(name: string): void;
 }
 
 const NOTHING: Remote = {
@@ -104,7 +122,18 @@ const NOTHING: Remote = {
   lineupMore: () => undefined,
   edit: () => undefined,
   lists: () => undefined,
+  trust: () => undefined,
 };
+
+/** The TV's answers to a `trust` that pass to the page as they are; any other is `refused` (step 79a3). */
+const HELPER_ACKS: readonly HelperNote[] = ['refused', 'full', 'busy', 'locked'];
+
+/** What a `trust`'s answer other than `trusted` says: the TV's reason, the client's own `busy`, or no answer. */
+function helperNoteOf(outcome: PhoneOutcome): HelperNote {
+  if (!outcome.ok) return outcome.why === 'busy' ? 'busy' : 'failed';
+  const why: unknown = outcome.answer.k === 'ack' ? outcome.answer.why : undefined;
+  return (HELPER_ACKS as readonly unknown[]).includes(why) ? (why as HelperNote) : 'refused';
+}
 
 /**
  * A page request waiting its turn: the search's, or a lineup scope's. A re-read's (step 78f2a)
@@ -289,5 +318,41 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
     paging.waiting.push({ k: 'lists' });
     turn();
   };
-  return { rejoin: join, close: () => relay.close(), key, type, submit, search, more, play, lineup, lineupMore, edit, lists };
+  /** The helper's ask (step 79a3): one at a time, and this page's one key pair for the TV, kept for the next ask. */
+  const helping: { pair: BoxKeyPair | null; flying: boolean } = { pair: null, flying: false };
+  const ask = async (name: string): Promise<HelperNote | null> => {
+    let store: HelperStore | null = null;
+    try {
+      store = (await deps.helpers?.()) ?? null;
+    } catch {
+      store = null;
+    }
+    // Refused storage: nothing goes, or the TV would keep a key this phone can't.
+    if (store === null) return 'storage';
+    try {
+      const pair = (helping.pair ??= (deps.keyPair ?? newBoxKeyPair)());
+      const outcome = await relay.request({ k: 'trust', key: toBase64Url(pair.publicKey), name });
+      if (!outcome.ok || outcome.answer.k !== 'trusted') return helperNoteOf(outcome);
+      const tv: HelperTv = {
+        id: toBase64Url(randomBytes(16)),
+        sk: toBase64Url(pair.secretKey),
+        pk: toBase64Url(pair.publicKey),
+        tvKey: outcome.answer.key,
+        tv: outcome.answer.tv,
+        added: (deps.now ?? Date.now)(),
+      };
+      return (await store.keep(tv)) ? null : 'storage';
+    } finally {
+      store.close();
+    }
+  };
+  const trust = (name: string): void => {
+    if (helping.flying) return;
+    helping.flying = true;
+    void ask(name).then((note) => {
+      helping.flying = false;
+      deps.dispatch({ type: 'helperAnswer', note });
+    });
+  };
+  return { rejoin: join, close: () => relay.close(), key, type, submit, search, more, play, lineup, lineupMore, edit, lists, trust };
 }

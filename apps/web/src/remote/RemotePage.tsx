@@ -14,18 +14,20 @@
  * moved, a channel renamed, renumbered, hidden, shown or put back (step 78f2a); a favourites list
  * renamed, moved or deleted (after a question), a list's channel moved or taken out, a group's
  * channel added to a list (a picker of the lists, read when it opens), and home's "New list" (step
- * 78f2b). Every text comes from `catalog.ts`.
+ * 78f2b). Under the tabs, "Keep this phone as a helper" (step 79a3) asks the TV to keep this phone
+ * (`helper-store.ts` keeps the TV's key on this phone). Every text comes from `catalog.ts`.
  */
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useMemo, useReducer, useRef } from 'react';
 import type { RelayEdit, RelayRow } from '@lablo/protocol/relay-frames';
-import { RELAY_CHANNEL_NAME_MAX, RELAY_CHANNEL_NUMBER_MAX, RELAY_LIST_NAME_MAX, RELAY_QUERY_MAX_CHARS, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
+import { RELAY_CHANNEL_NAME_MAX, RELAY_CHANNEL_NUMBER_MAX, RELAY_HELPER_NAME_MAX, RELAY_LIST_NAME_MAX, RELAY_QUERY_MAX_CHARS, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import { createRemoteApi } from '../phone/api';
 import type { MessageKey } from '../phone/catalog';
 import { t as translate } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import { submitRemoteCode } from './code-entry';
+import { openHelperStore } from './helper-store';
 import type { KeyRepeat, PadKey } from './pad';
 import { createKeyRepeat, PAD_ARROWS, PAD_CHANNELS, PAD_COLOURS, PAD_DIGITS, PAD_LABELS, PAD_TOP, padDigit } from './pad';
 import type { PhoneEndReason } from './phone-relay';
@@ -36,6 +38,7 @@ import type { SeatStorage } from './seats';
 import { Seats } from './seats';
 import { browserSocket } from './socket';
 import type {
+  HelperNote,
   LineupAct,
   LineupEdit,
   LineupForm,
@@ -45,6 +48,7 @@ import type {
   LineupView,
   ListRow,
   RemoteField,
+  RemoteHelper,
   RemoteHit,
   RemoteLineup,
   RemoteLink,
@@ -64,10 +68,12 @@ import {
   blankQuery,
   editBusy,
   formEdit,
+  helperName,
   initialRemoteState,
   lineupStuck,
   listsRoom,
   newListEdit,
+  phoneKind,
   pickEdit,
   reduceRemote,
   rereadOf,
@@ -110,6 +116,15 @@ function pageStorage(): SeatStorage | null {
   }
 }
 
+/** The page's IndexedDB, or null where the browser has none or refuses it (step 79a3). */
+function pageIndexedDb(): IDBFactory | null {
+  try {
+    return window.indexedDB ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
   const [state, dispatch] = useReducer(reduceRemote, initialLang, initialRemoteState);
   const { lang, view } = state;
@@ -133,6 +148,7 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
       socket: browserSocket,
       dispatch,
       rereads: () => rereadOf(lineupNow.current),
+      helpers: () => openHelperStore(pageIndexedDb()),
     });
     remote.current = started;
     const onHide = (): void => started.close();
@@ -271,6 +287,31 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
     play: (key) => remote.current?.play(key, 'search'),
   };
 
+  // "Keep this phone as a helper" (step 79a3): its name starts as the kind of phone, in the page's words.
+  const helperButton = useRef<HTMLButtonElement>(null);
+  const helping: Helping = {
+    open: () => dispatch({ type: 'helperOpen', name: t(`remote.helperName.${phoneKind(navigator.userAgent)}`) }),
+    input: (name) => dispatch({ type: 'helperInput', name }),
+    ask: (helper) => {
+      const name = helperName(helper.name);
+      if (name === null) {
+        dispatch({ type: 'helperBad' });
+        return;
+      }
+      dispatch({ type: 'helperAsked', name });
+      remote.current?.trust(name);
+    },
+    close: () => dispatch({ type: 'helperClose' }),
+    button: helperButton,
+  };
+  // Back from the helper's section, the focus goes to its button.
+  const helped = useRef(false);
+  const helperOn = view.kind === 'connected' && view.helper !== null;
+  useEffect(() => {
+    if (helped.current && !helperOn) helperButton.current?.focus();
+    helped.current = helperOn;
+  }, [helperOn]);
+
   const entry: Entry = {
     input: (input) => dispatch({ type: 'codeInput', input }),
     // A code found sets the fragment: the page's hashchange loads the room, as a QR's link.
@@ -297,7 +338,7 @@ export function RemotePage({ initialLang, base }: RemotePageProps): ReactNode {
           {t('lang.other')}
         </button>
       </header>
-      <main className="phone__main">{body(view, t, heading, act, entry, pad, typing, searching, lining, editing, dirOf(lang), state.tvLang)}</main>
+      <main className="phone__main">{body(view, t, heading, act, entry, pad, typing, searching, lining, editing, helping, dirOf(lang), state.tvLang)}</main>
     </div>
   );
 }
@@ -1289,6 +1330,124 @@ function TypeBox({
   );
 }
 
+/** "Keep this phone as a helper" (step 79a3): opened, its name typed, asked (or asked again), closed; its button, for the focus on the way back. */
+interface Helping {
+  readonly open: () => void;
+  readonly input: (name: string) => void;
+  readonly ask: (helper: RemoteHelper) => void;
+  readonly close: () => void;
+  readonly button: RefObject<HTMLButtonElement | null>;
+}
+
+const HELPER_NOTE_TEXT: Readonly<Record<HelperNote, MessageKey>> = {
+  refused: 'remote.helperRefused',
+  full: 'remote.helperFull',
+  busy: 'remote.helperBusy',
+  locked: 'remote.searchLocked',
+  failed: 'remote.searchFailed',
+  storage: 'remote.helperStorage',
+};
+
+/**
+ * The helper's section in place of the tabs (step 79a3): the form, the ask on its way with the six
+ * digits to compare with the TV's, then the TV's answer. Each step takes the focus to its heading.
+ */
+function HelperPanel({ t, helper, sas, enabled, helping }: { readonly t: T; readonly helper: RemoteHelper; readonly sas: string; readonly enabled: boolean; readonly helping: Helping }): ReactNode {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus(), [helper.step]);
+  let body: ReactNode;
+  if (helper.step === 'form') {
+    body = (
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (enabled) helping.ask(helper);
+        }}
+        data-testid="helper-form"
+      >
+        <p className="phone__hint">{t('remote.helperBody')}</p>
+        <label className="phone__label" htmlFor="helper-name">
+          {t('remote.helperName')}
+        </label>
+        <input
+          id="helper-name"
+          className="phone__input"
+          type="text"
+          dir="auto"
+          value={helper.name}
+          onChange={(event) => helping.input(event.target.value)}
+          maxLength={RELAY_HELPER_NAME_MAX}
+          aria-describedby="helper-name-hint"
+          aria-invalid={helper.bad}
+          autoComplete="off"
+          enterKeyHint="send"
+          data-testid="helper-name"
+        />
+        <p id="helper-name-hint" className={helper.bad ? 'phone__error' : 'phone__hint'} role={helper.bad ? 'alert' : undefined} data-testid="helper-hint">
+          {t(helper.bad ? 'remote.helperNameError' : 'remote.helperNameHint')}
+        </p>
+        <div className="phone__pair">
+          <button type="submit" className="phone__button" disabled={!enabled} data-testid="helper-ask">
+            {t('remote.helperAsk')}
+          </button>
+          <button type="button" className="phone__act" onClick={helping.close} data-testid="helper-cancel">
+            {t('remote.editCancel')}
+          </button>
+        </div>
+      </form>
+    );
+  } else if (helper.step === 'asking') {
+    body = (
+      <>
+        <p className="phone__label">{t('remote.helperCheck')}</p>
+        <Sas sas={sas} t={t} />
+        <p role="status" className="phone__muted" data-testid="helper-status">
+          {t('remote.helperWaiting')}
+        </p>
+      </>
+    );
+  } else if (helper.step === 'done') {
+    body = (
+      <>
+        <p role="status" className="phone__result" data-testid="helper-status">
+          {t('remote.helperDone')}
+        </p>
+        <button type="button" className="phone__button" onClick={helping.close} data-testid="helper-finish">
+          {t('remote.helperFinish')}
+        </button>
+      </>
+    );
+  } else {
+    const note = helper.note ?? 'failed';
+    body = (
+      <>
+        <p role="alert" className="phone__error" data-testid="helper-status">
+          {t(HELPER_NOTE_TEXT[note])}
+        </p>
+        <div className={note === 'storage' ? undefined : 'phone__pair'}>
+          {note === 'storage' ? null : (
+            <button type="button" className="phone__button" disabled={!enabled} onClick={() => helping.ask(helper)} data-testid="helper-again">
+              {t('remote.helperAgain')}
+            </button>
+          )}
+          <button type="button" className="phone__act" onClick={helping.close} data-testid="helper-back">
+            {t('remote.helperBack')}
+          </button>
+        </div>
+      </>
+    );
+  }
+  return (
+    <section className="phone__helper" aria-labelledby="helper-title" data-testid="helper" data-step={helper.step} data-note={helper.note ?? undefined}>
+      <h2 ref={title} id="helper-title" tabIndex={-1} className="phone__shelf-title" data-testid="helper-title">
+        {t('remote.helper')}
+      </h2>
+      {body}
+    </section>
+  );
+}
+
 function card(t: T, heading: RefObject<HTMLHeadingElement | null>, title: MessageKey, children: ReactNode): ReactNode {
   return (
     <section className="phone__card">
@@ -1455,6 +1614,7 @@ function body(
   searching: Searching,
   lining: Lining,
   editing: Editing,
+  helping: Helping,
   dir: 'ltr' | 'rtl',
   tvLang: string | null,
 ): ReactNode {
@@ -1518,24 +1678,33 @@ function body(
           <p role="status" aria-live="polite" className={view.link === 'up' ? 'phone__result' : 'phone__muted'} data-testid="status" data-link={view.link}>
             {t(LINK_TEXT[view.link])}
           </p>
-          <Tabs t={t} tab={view.tab} choose={searching.tab} />
-          <div className="phone__panel" role="tabpanel" id={`panel-${view.tab}`} aria-labelledby={`tab-${view.tab}`} data-testid={`panel-${view.tab}`}>
-            {view.tab === 'search' ? (
-              <SearchPanel t={t} search={view.search} enabled={view.link === 'up'} searching={searching} />
-            ) : view.tab === 'lineup' ? (
-              <LineupPanel t={t} lineup={view.lineup} enabled={view.link === 'up'} lining={lining} editing={editing} />
-            ) : (
-              <>
-                {view.refused === null ? null : (
-                  <p role="alert" className="phone__error" data-testid="key-note" data-refused={view.refused}>
-                    {t(REFUSED_TEXT[view.refused])}
-                  </p>
+          {view.helper !== null ? (
+            <HelperPanel t={t} helper={view.helper} sas={view.sas} enabled={view.link === 'up'} helping={helping} />
+          ) : (
+            <>
+              <Tabs t={t} tab={view.tab} choose={searching.tab} />
+              <div className="phone__panel" role="tabpanel" id={`panel-${view.tab}`} aria-labelledby={`tab-${view.tab}`} data-testid={`panel-${view.tab}`}>
+                {view.tab === 'search' ? (
+                  <SearchPanel t={t} search={view.search} enabled={view.link === 'up'} searching={searching} />
+                ) : view.tab === 'lineup' ? (
+                  <LineupPanel t={t} lineup={view.lineup} enabled={view.link === 'up'} lining={lining} editing={editing} />
+                ) : (
+                  <>
+                    {view.refused === null ? null : (
+                      <p role="alert" className="phone__error" data-testid="key-note" data-refused={view.refused}>
+                        {t(REFUSED_TEXT[view.refused])}
+                      </p>
+                    )}
+                    <TypeBox t={t} field={view.field} typed={view.typed} enabled={view.link === 'up'} typing={typing} tvLang={tvLang} />
+                    <Pad t={t} enabled={view.link === 'up'} pad={pad} dir={dir} />
+                  </>
                 )}
-                <TypeBox t={t} field={view.field} typed={view.typed} enabled={view.link === 'up'} typing={typing} tvLang={tvLang} />
-                <Pad t={t} enabled={view.link === 'up'} pad={pad} dir={dir} />
-              </>
-            )}
-          </div>
+              </div>
+              <button ref={helping.button} type="button" className="phone__act phone__helper-open" onClick={helping.open} data-testid="helper-open">
+                {t('remote.helper')}
+              </button>
+            </>
+          )}
           <p className="phone__private">{t('remote.private')}</p>
         </>,
       );

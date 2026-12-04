@@ -418,6 +418,15 @@
   text-align: center;
 }
 
+/* "Keep this phone as a helper" (step 79a3): its button under the tabs' panel, its section in their place. */
+.phone__helper-open {
+  margin: 1.25rem 0 0;
+}
+
+.phone__helper {
+  margin: 1rem 0 1.25rem;
+}
+
 /* The favourites lists' edits (step 78f2b): the picker's title, its lists (a name, then a count). */
 .phone__pick-title {
   margin: 0 0 0.5rem;

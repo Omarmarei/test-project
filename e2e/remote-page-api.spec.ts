@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test';
 import { devices, expect, test } from '@playwright/test';
-import type { ByteTransport, RelayAnswer, RelayEvents, RelayRequest, RelaySocket, RelayTimers } from '@lablo/data';
-import { RELAY_RETRY_MS, RelayService, fetchTransport } from '@lablo/data';
+import type { ByteTransport, RelayAnswer, RelayEvents, RelayRequest, RelaySocket, RelayTimers, RelayTrustRequest } from '@lablo/data';
+import { RELAY_RETRY_MS, RelayService, fetchTransport, openDatabase } from '@lablo/data';
+import { freshFactory } from '../packages/data/src/test-support';
 import { newBoxKeyPair, randomBytes, toBase64Url } from '@lablo/crypto';
 import { RELAY_PING, remoteCodeResponseSchema } from '@lablo/protocol/relay';
 import type { RelayAckReason, RelayEdit, RelayRow } from '@lablo/protocol/relay-frames';
@@ -9,6 +10,7 @@ import { relayCsp } from '../apps/web/next.config';
 import type { MessageKey } from '../apps/web/src/phone/catalog';
 import { AR, EN, t as translate } from '../apps/web/src/phone/catalog';
 import { SEATS_KEY } from '../apps/web/src/remote/seats';
+import { keptTvs } from './phone-helpers';
 import { REMOTE_RELAY_ORIGIN, REMOTE_RELAY_TTL_MS } from './remote-relay';
 import { misfits } from './text-fit';
 
@@ -52,6 +54,14 @@ import { misfits } from './text-fit';
  * home's lists renamed, moved, deleted after a question and made new; a list's channels moved and
  * taken out; a group's channel added to a list from the picker, or to a new one. The TV here makes
  * each edit on its made-up lineup as data would.
+ *
+ * "Keep this phone as a helper" (step 79a3, from `2001:db8:79a3:<seed>::/64` in English and
+ * `2001:db8:79a3:<0x80 + seed>::/64` in Arabic): the button under the tabs opens the form with the
+ * phone's kind as its name; a blank name says so and sends nothing; Cancel goes back. Asked, the page
+ * shows the six digits while the TV (here with a database of its own, fake-indexeddb) asks; the TV's
+ * `refused`, `busy`, `locked` and `full` each show a line with "Try again"; Allow keeps the TV's helper key in
+ * the page's IndexedDB `lablo-helper`, and the TV lists the phone by its name. A browser that won't
+ * open IndexedDB sends nothing and says so. Each step fits at both widths, in both languages.
  *
  * The typed code (step 78a2a): `/r` with no link asks for the code; the test registers one for
  * the TV's room at `POST /v1/remote`, as the TV will (step 78a2b, with its second key), and the
@@ -113,6 +123,10 @@ class Tv {
   editing: ((edit: RelayEdit) => RelayAckReason | null) | null = null;
   searching: ((body: Extract<RelayRequest, { k: 'search' }>) => RelayAnswer) | null = null;
   playing: ((key: string) => RelayAckReason | null) | null = null;
+  /** The helper asks the TV heard (step 79a3; the service keeps their keys), each left for the test to answer. */
+  readonly trusts: RelayTrustRequest[] = [];
+  /** The TV's helper key pair (79b's room key), made known so the phone's record can be checked. */
+  readonly helperPair = newBoxKeyPair();
   refusing = false;
   room = '';
   key = '';
@@ -137,6 +151,7 @@ class Tv {
       },
     };
     const fetched = fetchTransport();
+    const factory = freshFactory();
     const transport: ByteTransport =
       address === undefined ? fetched : { get: (url, request = {}) => fetched.get(url, { ...request, headers: { ...request.headers, 'cf-connecting-ip': address } }) };
     this.service = new RelayService({
@@ -168,9 +183,12 @@ class Tv {
           this.plays.push(body.key);
           const why = this.playing === null ? undefined : this.playing(body.key);
           if (why !== undefined) this.service.answer(why === null ? { k: 'ack', re: body.n } : { k: 'ack', re: body.n, why });
-        }
+        } else if (body?.k === 'trust') this.trusts.push(body);
       },
       timers,
+      // The helpers record (step 79a3): a database of this TV's own.
+      openDb: () => openDatabase(factory),
+      helperKeyPair: () => this.helperPair,
     });
   }
 
@@ -1985,8 +2003,154 @@ test('the room’s end: the page says so and forgets the seat key', async ({ pag
   tv.close();
 });
 
+/** The helper's rooms (step 79a3): a /64 per language, so the two runs' opens don't share a limit. */
+const helperAddress = (lang: 'en' | 'ar'): string => `2001:db8:79a3:${(lang === 'en' ? SEED : 0x80 + SEED).toString(16)}::1`;
+const helper = (page: Page) => page.getByTestId('helper');
+const helperStatus = (page: Page) => page.getByTestId('helper-status');
+const helperName = (page: Page) => page.getByTestId('helper-name');
+/** Names of the most characters a `trust` carries (`RELAY_HELPER_NAME_MAX`, 30). */
+const HELPER_NAMES = { en: "Noor's phone in the kitchen 22", ar: 'هاتف نور في مطبخ البيت الكبير1' } as const;
+const HELPER_NOTES: ReadonlyArray<readonly [RelayAckReason, MessageKey]> = [
+  ['refused', 'remote.helperRefused'],
+  ['busy', 'remote.helperBusy'],
+  ['locked', 'remote.searchLocked'],
+  ['full', 'remote.helperFull'],
+];
+
+/** A phone taken by a new TV room of the helper's /64, in `lang`. */
+async function helperStart(page: Page, lang: 'en' | 'ar'): Promise<{ tv: Tv; sas: string }> {
+  const tv = await Tv.open(lang, helperAddress(lang));
+  await page.goto(tv.qrPath);
+  const hello = await tv.hello(1);
+  expect(tv.service.take(hello.session)).toBe(true);
+  await expect(remote(page)).toHaveAttribute('data-view', 'connected');
+  return { tv, sas: hello.sas };
+}
+
+/**
+ * "Keep this phone as a helper" (step 79a3) against the scripted TV, in `lang`. Each room lives 30 s
+ * on the e2e relay: the form and the TV's notes in one, Allow in a second, refused storage in a third.
+ */
+async function helperFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
+  const say = (key: MessageKey): string => translate(lang, key);
+  const name = HELPER_NAMES[lang];
+  expect(name).toHaveLength(30);
+  const open = page.getByTestId('helper-open');
+
+  const first = await helperStart(page, lang);
+  try {
+    await expect(open).toHaveText(say('remote.helper'));
+    await fits(page, `remote-helper-button-${lang}`);
+    await open.click();
+    await expect(helper(page)).toHaveAttribute('data-step', 'form');
+    await expect(page.getByTestId('helper-title')).toBeFocused();
+    await expect(page.getByTestId('panel-pad')).toHaveCount(0);
+    // A Pixel 7's browser says Android.
+    await expect(helperName(page)).toHaveValue(say('remote.helperName.android'));
+    await expect(page.getByTestId('helper-hint')).toHaveText(say('remote.helperNameHint'));
+    await fits(page, `remote-helper-form-${lang}`);
+    // A blank name: its error, and nothing goes.
+    await helperName(page).fill('   ');
+    await page.getByTestId('helper-ask').click();
+    await expect(page.getByTestId('helper-hint')).toHaveText(say('remote.helperNameError'));
+    await expect(helperName(page)).toHaveAttribute('aria-invalid', 'true');
+    await fits(page, `remote-helper-blank-${lang}`);
+    // Cancel: the tabs again, the focus on the button.
+    await page.getByTestId('helper-cancel').click();
+    await expect(page.getByTestId('panel-pad')).toBeVisible();
+    await expect(open).toBeFocused();
+    expect(first.tv.trusts).toEqual([]);
+
+    // Asked with the longest name: the six digits while the TV asks, then each of its notes, and "Try again".
+    await open.click();
+    await helperName(page).fill(name);
+    await page.getByTestId('helper-ask').click();
+    for (const [i, [why, key]] of HELPER_NOTES.entries()) {
+      await expect(helper(page)).toHaveAttribute('data-step', 'asking');
+      await expect.poll(() => first.tv.trusts.length).toBe(i + 1);
+      expect(first.tv.trusts[i]).toEqual({ k: 'trust', n: expect.any(Number), name });
+      if (i === 0) {
+        await expect(helper(page).getByTestId('sas')).toHaveText(grouped(first.sas));
+        await expect(helperStatus(page)).toHaveText(say('remote.helperWaiting'));
+        await fits(page, `remote-helper-asking-${lang}`);
+      }
+      first.tv.service.answer({ k: 'ack', re: first.tv.trusts[i]!.n, why });
+      await expect(helper(page)).toHaveAttribute('data-note', why);
+      await expect(helperStatus(page)).toHaveText(say(key));
+      if (why === 'full') await fits(page, `remote-helper-full-${lang}`);
+      if (why !== 'full') await page.getByTestId('helper-again').click();
+    }
+    // Back: the tabs, the focus on the button; nothing kept.
+    await page.getByTestId('helper-back').click();
+    await expect(open).toBeFocused();
+    expect(await keptTvs(page)).toEqual([]);
+  } finally {
+    first.tv.close();
+  }
+
+  // A second room: Allow keeps the TV's helper key on the phone, and the TV lists the phone.
+  const second = await helperStart(page, lang);
+  try {
+    await open.click();
+    await helperName(page).fill(name);
+    await page.getByTestId('helper-ask').click();
+    await expect.poll(() => second.tv.trusts.length).toBe(1);
+    expect(await second.tv.service.trust(second.tv.trusts[0]!.n, 'webos')).toBe('trusted');
+    await expect(helper(page)).toHaveAttribute('data-step', 'done');
+    await expect(helperStatus(page)).toHaveText(say('remote.helperDone'));
+    await fits(page, `remote-helper-done-${lang}`);
+    const kept = await keptTvs(page);
+    expect(kept).toEqual([
+      {
+        id: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
+        sk: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+        pk: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+        tvKey: toBase64Url(second.tv.helperPair.publicKey),
+        tv: 'webos',
+        added: expect.any(Number),
+      },
+    ]);
+    expect((await second.tv.service.helpers()).map((phone) => phone.name)).toEqual([name]);
+    await page.getByTestId('helper-finish').click();
+    await expect(open).toBeFocused();
+  } finally {
+    second.tv.close();
+  }
+
+  // A third, in a browser that won't open IndexedDB: nothing goes, and the page says so.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'indexedDB', {
+      get() {
+        throw new DOMException('Refused', 'SecurityError');
+      },
+    });
+  });
+  const third = await helperStart(page, lang);
+  try {
+    await open.click();
+    await page.getByTestId('helper-ask').click();
+    await expect(helper(page)).toHaveAttribute('data-note', 'storage');
+    await expect(helperStatus(page)).toHaveText(say('remote.helperStorage'));
+    await expect(page.getByTestId('helper-again')).toHaveCount(0);
+    await fits(page, `remote-helper-storage-${lang}`);
+    expect(third.tv.trusts).toEqual([]);
+  } finally {
+    third.tv.close();
+  }
+}
+
+test('keep this phone as a helper: the form, the digits while the TV asks, its notes, Allow kept on the phone, refused storage (step 79a3)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await helperFlow(page, 'en');
+});
+
 test.describe('in Arabic', () => {
   test.use({ locale: 'ar-SA' });
+
+  test('keep this phone as a helper, in Arabic (step 79a3)', async ({ page }) => {
+    test.setTimeout(120_000);
+    await helperFlow(page, 'ar');
+  });
 
   test('the search, in Arabic (step 78d)', async ({ page }) => {
     await searchFlow(page, 'ar');

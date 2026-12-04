@@ -24,11 +24,13 @@
  *   again in place (`redo`). Step 78f2b adds the favourites lists: a list's rename, moves and
  *   delete (its question), home's "New list", a list's channels' moves and remove, and a group's
  *   channel's "Add to a list" (the picker, with the lists read when it opens: `edit.lists`).
+ *   "Keep this phone as a helper" (step 79a3; `helper`) shows in place of the tabs, which keep
+ *   their state: its form, the ask on its way (the six digits to compare), then the TV's answer.
  * - `ended`: the client's reason. A join starts again.
  */
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
 import type { RelayEdit, RelayPhoneBody, RelayRow } from '@lablo/protocol/relay-frames';
-import { RELAY_CHANNEL_NUMBER_MAX, RELAY_LISTS_MAX, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
+import { RELAY_CHANNEL_NUMBER_MAX, RELAY_HELPER_NAME_MAX, RELAY_LISTS_MAX, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import type { ApiResult } from '../phone/api';
 import { normalizeCode } from '../phone/code';
 import type { Lang } from '../phone/lang';
@@ -418,6 +420,36 @@ export function rereadLast(from: number, count: number, upto: number, total: num
   return count === 0 || from + count >= upto || from + count >= total;
 }
 
+/**
+ * Why the TV didn't keep this phone as a helper (step 79a3): its user didn't allow it, it has as
+ * many helpers as it may, it can't ask now, its lock; no answer came (`failed`); or this browser
+ * can't keep the key (`storage`), and nothing went.
+ */
+export type HelperNote = 'refused' | 'full' | 'busy' | 'locked' | 'failed' | 'storage';
+
+/**
+ * "Keep this phone as a helper" on the connected view (step 79a3): the form (`name` as typed, `bad`
+ * after a blank one), the ask on its way (`name` as sent), the TV's yes (`done`), or a note.
+ */
+export interface RemoteHelper {
+  readonly step: 'form' | 'asking' | 'done' | 'note';
+  readonly name: string;
+  readonly bad: boolean;
+  readonly note: HelperNote | null;
+}
+
+/** A helper's name as the TV gets it: trimmed, 1 to `RELAY_HELPER_NAME_MAX` characters, else null. */
+export function helperName(text: string): string | null {
+  const name = text.trim();
+  return name.length === 0 || name.length > RELAY_HELPER_NAME_MAX ? null : name;
+}
+
+/** The kind of phone the browser says it is, for the name the form starts with. */
+export function phoneKind(userAgent: string): 'iphone' | 'android' | 'phone' {
+  if (/iPhone/.test(userAgent)) return 'iphone';
+  return /Android/.test(userAgent) ? 'android' : 'phone';
+}
+
 /** Why a typed code didn't open a room: what was typed can't be a code, no TV shows it (or it ended), too many tries, no answer. */
 export type RemoteCodeError = 'format' | 'unknown' | 'limited' | 'network';
 
@@ -438,6 +470,8 @@ export type RemoteView =
       readonly tab: RemoteTab;
       readonly search: RemoteSearch;
       readonly lineup: RemoteLineup;
+      /** "Keep this phone as a helper" in place of the tabs (step 79a3), or null. */
+      readonly helper: RemoteHelper | null;
     }
   | { readonly kind: 'ended'; readonly why: PhoneEndReason };
 
@@ -505,6 +539,18 @@ export type RemoteEvent =
   | { readonly type: 'edited'; readonly note: RemoteSearchNote | null; readonly reread: readonly LineupReread[] }
   /** The picker's lists as the TV sent them (step 78f2b), or none, and why (`refused`, `failed`). */
   | { readonly type: 'editLists'; readonly rows: readonly RelayRow[] | null; readonly note: RemoteSearchNote | null }
+  /** "Keep this phone as a helper" (step 79a3): its form, with the name it starts with. */
+  | { readonly type: 'helperOpen'; readonly name: string }
+  /** The form's name as typed. */
+  | { readonly type: 'helperInput'; readonly name: string }
+  /** The form's name is blank: nothing went. */
+  | { readonly type: 'helperBad' }
+  /** The ask went to the TV with `name` (the form's "Ask the TV", or a note's "Try again"). */
+  | { readonly type: 'helperAsked'; readonly name: string }
+  /** The TV kept this phone (null), or why not. */
+  | { readonly type: 'helperAnswer'; readonly note: HelperNote | null }
+  /** Cancel, Back or Done: the tabs again. */
+  | { readonly type: 'helperClose' }
   | { readonly type: 'ended'; readonly why: PhoneEndReason };
 
 /** What an end offers: join again with the same seat key, reload the page, or nothing (a new QR). */
@@ -577,8 +623,15 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
       return following(view) ? { ...state, tvLang: tvLangOf(event.lang), view: { kind: 'pairing', sas: event.sas } } : state;
     case 'taken':
       return following(view)
-        ? { ...state, view: { kind: 'connected', sas: event.sas, link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP } }
+        ? { ...state, view: { kind: 'connected', sas: event.sas, link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null } }
         : state;
+    case 'helperOpen':
+    case 'helperInput':
+    case 'helperBad':
+    case 'helperAsked':
+    case 'helperAnswer':
+    case 'helperClose':
+      return view.kind === 'connected' ? helped(state, view, event) : state;
     case 'keyAnswer':
     case 'textAnswer': {
       if (view.kind !== 'connected') return state;
@@ -619,6 +672,27 @@ type Connected = Extract<RemoteView, { kind: 'connected' }>;
 type SearchEvent = Extract<RemoteEvent, { type: 'searchInput' | 'searchMore' | 'searchAnswer' | 'searchNote' | 'played' }>;
 type LineupEvent = Extract<RemoteEvent, { type: 'lineupOpen' | 'lineupMore' | 'lineupAnswer' | 'lineupNote' | 'played' }>;
 type EditEvent = Extract<RemoteEvent, { type: 'editRow' | 'editForm' | 'editInput' | 'editBad' | 'editSent' | 'edited' | 'editLists' }>;
+type HelperEvent = Extract<RemoteEvent, { type: 'helperOpen' | 'helperInput' | 'helperBad' | 'helperAsked' | 'helperAnswer' | 'helperClose' }>;
+
+/** "Keep this phone as a helper" on the connected view (step 79a3): nothing moves it while the ask waits but the TV's answer. */
+function helped(state: RemoteState, view: Connected, event: HelperEvent): RemoteState {
+  const helper = view.helper;
+  const put = (changed: RemoteHelper | null): RemoteState => ({ ...state, view: { ...view, helper: changed } });
+  switch (event.type) {
+    case 'helperOpen':
+      return helper === null ? put({ step: 'form', name: event.name, bad: false, note: null }) : state;
+    case 'helperInput':
+      return helper?.step === 'form' ? put({ ...helper, name: event.name, bad: false }) : state;
+    case 'helperBad':
+      return helper?.step === 'form' ? put({ ...helper, bad: true }) : state;
+    case 'helperAsked':
+      return helper?.step === 'form' || helper?.step === 'note' ? put({ step: 'asking', name: event.name, bad: false, note: null }) : state;
+    case 'helperAnswer':
+      return helper?.step === 'asking' ? put({ ...helper, step: event.note === null ? 'done' : 'note', note: event.note }) : state;
+    case 'helperClose':
+      return helper === null || helper.step === 'asking' ? state : put(null);
+  }
+}
 
 /**
  * The action a form opens from (step 78h1): a list's name is Rename's; a new list's keeps the one
