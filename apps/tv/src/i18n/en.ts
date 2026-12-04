@@ -573,6 +573,17 @@ export const EN = {
   // Settings › "Phone remote" (RELAY step 78a1): remote.js's screen.
   'settings.remote': 'Phone remote',
   'settings.remoteHint': 'Use your phone as a remote for this TV',
+  // Settings › "Trusted phones" (RELAY step 79a2): the phones kept as family helpers; settings.js reads these.
+  'settings.helpers': 'Trusted phones',
+  'settings.helpersHint': 'Phones that can help with Lablo on this TV from anywhere',
+  'helpers.intro': 'These phones can help with Lablo from anywhere while it is open. Press OK on one to remove it.',
+  'helpers.none': 'No phones yet. A phone using Phone remote can ask to help from its page.',
+  'helpers.added': 'Added {date}',
+  'helpers.failedRead': "Couldn't read the trusted phones.",
+  'helpers.removeTitle': 'Remove {name}?',
+  'helpers.removeBody': "It won't be able to help on this TV any more.",
+  'helpers.remove': 'Remove',
+  'helpers.removeFailed': "Couldn't remove the phone. Try again.",
   // The licence (RELAY step 72b): the live header's countdown. Its other words are licence.js's (en-licence.ts, step 74a1).
   'licence.chip': '{n, plural, one {# day left} other {# days left}}',
   'connection.checking': 'Checking…',

@@ -1172,7 +1172,7 @@ describe('the settings screen', () => {
       telemetry: { engine: switchEngine, setOn },
     });
     expect(both.items).toEqual(['sources', 'guides', 'groups', 'channels', 'backup', 'telemetry', 'help', 'about']);
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'remote', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence']);
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'remote', 'helpers', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence']);
     both.dispose();
   });
 
@@ -1190,6 +1190,32 @@ describe('the settings screen', () => {
     // Without it, no row.
     const without = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined } });
     expect(without.items).not.toContain('remote');
+    without.dispose();
+  });
+
+  it('lists "Trusted phones" (step 79a2) after "Phone remote" with main’s helpers engine: OK opens the page and reads the phones; disposed, a late read is dropped', async () => {
+    const t = setup();
+    let answer: (list: never[]) => void = () => undefined;
+    const helpers = { helpers: vi.fn(() => new Promise<never[]>((resolve) => (answer = resolve))), forgetHelper: vi.fn(async () => true) };
+    const settings = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined }, remote: { open: vi.fn() }, helpers });
+    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'remote', 'helpers', 'help', 'about']);
+    expect(settings.helpers).not.toBeNull();
+    settings.open();
+    for (let i = 0; i < 5; i += 1) await t.press('DOWN');
+    expect(t.at()).toBe('settings · items 5');
+    await t.press('OK');
+    expect(t.nav.top.id).toBe('helpers');
+    expect(helpers.helpers).toHaveBeenCalledTimes(1);
+    expect(settings.helpers!.pending.value).toBe(1);
+    settings.dispose();
+    answer([]);
+    await Promise.resolve();
+    // The page was disposed with the screen: the read lands on nothing.
+    expect(settings.helpers!.status.value).toBe('loading');
+    // Without it, no row and no page.
+    const without = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined } });
+    expect(without.items).not.toContain('helpers');
+    expect(without.helpers).toBeNull();
     without.dispose();
   });
 
@@ -1550,8 +1576,8 @@ describe('the settings screen', () => {
       offsetChanged: t.offsetChanged,
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
     });
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'remote', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence']);
-    expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'prayer-times', 'prayer-time', 'prayer-remove', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc']);
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'remote', 'helpers', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence']);
+    expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'prayer-times', 'prayer-time', 'prayer-remove', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc', 'helpers', 'helper-remove']);
     // Without a backup page (step 32d2b) there is no "Backup" row, nor without a switch "Usage and crash reports" (step 33b3).
     expect(settings.backup).toBeNull();
     expect(settings.telemetry).toBeNull();

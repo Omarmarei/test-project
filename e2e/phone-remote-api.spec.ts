@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
 import { devices, expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
@@ -5,15 +6,17 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { AR as PHONE_AR, EN as PHONE_EN, t as phoneSay } from '../apps/web/src/phone/catalog';
+import type { PhoneOutcome, PhoneRelayEvents, PhoneSocket } from '../apps/web/src/remote/phone-relay';
+import { PhoneRelay, newPhoneSeatKey } from '../apps/web/src/remote/phone-relay';
 import { stripIsolates } from '../packages/core/src/bidi';
-import { expectAnswer, expectShown, notice, pushAlert } from './alerts';
+import { expectAnswer, expectShown, notice, pushAlert, shownAlert } from './alerts';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { REMOTE_RELAY_ORIGIN, REMOTE_RELAY_TTL_MS } from './remote-relay';
 import { rows as liveRows } from './live-rows';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { fromSettingsRow, openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import type { Misfit } from './text-fit';
 import { misfits } from './text-fit';
 
@@ -81,12 +84,23 @@ import { misfits } from './text-fit';
  * language (its hello's `lang`), and in 78f2a's edits the focus goes back to the row's Edit when its
  * actions close (an edit the TV took, or Cancel), with "Saved on your TV." for a screen reader.
  *
+ * Step 79a2, the helper's question: a phone played in Node (79a3 builds its page), joined from the
+ * QR's link, asks to stay as a helper (`trust`). The TV asks on the alert host ("Keep ‹name› as a
+ * helper?" with the session's six digits); the phone's key is refused and a second `trust` is
+ * `busy` while it waits. OK on "Allow" (no parental PIN) has the relay worker keep the phone (the
+ * first run of relay.worker.ts's `openDb`) and answer `trusted` with the TV's helper key and
+ * `tizen` (the dev browser); BACK refuses. A new room's phone fills the list to 8, and a ninth gets
+ * `full` with no question. Settings › "Trusted phones" lists them newest first; its dialog's Cancel
+ * keeps one and Remove forgets it, down to none. The question's card fits at both sizes by
+ * `html[data-large-text]`; the page's rows and dialog by the real "Larger text" (rows scale).
+ *
  * The TV's room opens go out with a TEST-NET `cf-connecting-ip` of their own, so the relay's 10
  * opens a minute for 127.0.0.1 stay with e2e/remote-page-api.spec.ts: the QR tests' from 192.0.2.x,
  * the typed tests' from 203.0.113.x, the latency test's from a /64 of 2001:db8:78b2::/48, the
  * keyboard's from a /64 of 2001:db8:78c0::/48, the search's from a /64 of 2001:db8:78d::/48,
- * the lineup's from one of 2001:db8:78e::/48 and the edits' from one of 2001:db8:78f::/48 (above
- * e2e/remote-page-api.spec.ts's: 78f2a's at 0x200 + seed, 78f2b's at 0x300 + seed). Each test opens 1 to 4 rooms; every room on show registers a
+ * the lineup's from one of 2001:db8:78e::/48, the edits' from one of 2001:db8:78f::/48 (above
+ * e2e/remote-page-api.spec.ts's: 78f2a's at 0x200 + seed, 78f2b's at 0x300 + seed) and the
+ * helper's from one of 2001:db8:79a2::/48. Each test opens 1 to 4 rooms; every room on show registers a
  * typed code with the web server through the test front.
  */
 
@@ -237,7 +251,7 @@ test("a pad key's latency (step 78b2): the tap to the TV's painted focus, and th
       const roundTrip: number[] = [];
       const tapToAck: number[] = [];
       for (let i = 0; i < LATENCY_TAPS; i++) {
-        const [key, path] = i % 2 === 0 ? ['DOWN', settingsRow('backup')] : ['UP', settingsRow('remote')];
+        const [key, path] = i % 2 === 0 ? ['DOWN', settingsRow('helpers')] : ['UP', settingsRow('remote')];
         await phone.evaluate(() => {
           const log = (window as LatencyWindow).__labloLatency!;
           for (const list of [log.taps, log.sent, log.got]) list.length = 0;
@@ -991,7 +1005,7 @@ for (const { locale, tag, n } of [
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
           await tap('DOWN');
-          await remote.expectFocus(settingsRow('backup'));
+          await remote.expectFocus(settingsRow('helpers'));
           await tap('UP');
           await remote.expectFocus(settingsRow('remote'));
           await tap('OK');
@@ -1202,6 +1216,220 @@ for (const { locale, tag, n } of [
         await expect(page.getByTestId('remote-screen')).toHaveCount(0);
       });
     });
+
+    expect(found).toEqual({});
+    expect(errors).toEqual([]);
+  });
+}
+
+/** Step 79a2: a phone played in Node, as 79a3's page will speak, joined from the TV's QR link and taken. */
+async function nodePhone(link: string, lang: string): Promise<{ relay: PhoneRelay; sas: string }> {
+  const events: Array<{ name: keyof PhoneRelayEvents; value: unknown }> = [];
+  const relay = new PhoneRelay({
+    socket: (url) => new WebSocket(url) as unknown as PhoneSocket,
+    emit: (name, value) => events.push({ name, value }),
+  });
+  const hash = new URLSearchParams(new URL(link).hash.slice(1));
+  relay.join({ base: REMOTE_RELAY_ORIGIN, room: hash.get('r')!, key: hash.get('k')!, seat: newPhoneSeatKey(), lang });
+  await expect.poll(() => events.some((event) => event.name === 'taken'), { message: 'the TV takes the phone', timeout: 15_000 }).toBe(true);
+  const hello = events.find((event) => event.name === 'hello')!.value as PhoneRelayEvents['hello'];
+  return { relay, sas: hello.sas };
+}
+
+/** A phone's helper public key: 32 random bytes, base64url. */
+const helperKey = (): string => randomBytes(32).toString('base64url');
+
+/** Names of the most characters a `trust` carries (`RELAY_HELPER_NAME_MAX`, 30). */
+const LONG_NAMES = {
+  en: ["Noor's tablet in the kitchen 2", "Grandma Layla's phone upstairs"],
+  ar: ['جهاز نور اللوحي في مطبخ الفيلا', 'هاتف جدتي ليلى في غرفة النوم ١'],
+} as const;
+
+for (const { locale, tag, n } of [
+  { locale: 'en-US', tag: 'en', n: 1 },
+  { locale: 'ar-SA', tag: 'ar', n: 2 },
+] as const) {
+  test(`the helper's question (step 79a2): a phone's "trust" allowed on the TV, refused, the ninth full; Settings › "Trusted phones" lists and removes them (${locale})`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const words = tag === 'ar' ? AR : ENGLISH;
+    const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const rooms = await routeRooms(page, `2001:db8:79a2:${(0x100 * n + SEED).toString(16)}::1`);
+    const screen: Locator = page.getByTestId('remote');
+    const helpers = page.getByTestId('helpers');
+    const settingsScreen = page.getByTestId('settings-screen');
+    const [long, long2] = LONG_NAMES[tag];
+    const helperName = (i: number): string => (tag === 'ar' ? `هاتف مساعد ${i}` : `Helper phone ${i}`);
+    const phones: PhoneRelay[] = [];
+    const found: Record<string, Misfit[]> = {};
+    /** The page's text as it is (`label`), with a screenshot. */
+    const look = async (label: string): Promise<void> => {
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.waitForTimeout(150);
+      const list = await misfits(page);
+      if (list.length > 0) found[label] = list;
+      await page.screenshot({ path: `artifacts/screenshots/phone-trust-${tag}-${label}.png`, animations: 'disabled' });
+    };
+    /** Boxes without a list (the question's card, the empty page): both sizes by `html[data-large-text]`, then as it was. */
+    const lookBoth = async (name: string): Promise<void> => {
+      const was = await page.evaluate(() => document.documentElement.getAttribute('data-large-text'));
+      for (const large of [false, true]) {
+        await page.evaluate((on) => {
+          if (on) document.documentElement.setAttribute('data-large-text', 'on');
+          else document.documentElement.removeAttribute('data-large-text');
+        }, large);
+        await look(`${name}-${large ? 'large' : 'normal'}`);
+      }
+      await page.evaluate((value) => {
+        if (value === null) document.documentElement.removeAttribute('data-large-text');
+        else document.documentElement.setAttribute('data-large-text', value);
+      }, was);
+    };
+    /** The question on show: its title with `name`, the six digits as the phone has them, Allow focused. */
+    const expectQuestion = async (name: string, sas: string): Promise<void> => {
+      await expectShown(page, 'phone-trust');
+      expect(await shownAlert(page)).toEqual({
+        id: 'phone-trust',
+        title: words['remote.trustTitle'].replace('{name}', name),
+        message: words['remote.trustBody'].replace('{sas}', `${sas.slice(0, 3)} ${sas.slice(3)}`),
+        labels: [words['remote.allow'], words['remote.refuse']],
+        focused: 0,
+      });
+    };
+    const ask = (phone: PhoneRelay, name: string): Promise<PhoneOutcome> => phone.request({ k: 'trust', key: helperKey(), name });
+    const acked = (why: string) => ({ ok: true, answer: { k: 'ack', re: expect.any(Number), why } });
+    /** A `trusted` answer: the TV's helper key, and `tizen` (main maps anything but webOS to it). */
+    const trustedKey = (outcome: PhoneOutcome): string => {
+      expect(outcome).toEqual({ ok: true, answer: { k: 'trusted', re: expect.any(Number), key: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), tv: 'tizen' } });
+      return (outcome as { answer: { key: string } }).answer.key;
+    };
+    /** OK on the first row, then the dialog's Remove (focused): one row fewer, the page settled. */
+    const removeFirst = async (left: number): Promise<void> => {
+      await remote.go('OK', 'helper-remove/actions/0');
+      await remote.press('OK');
+      await expect(helpers).toHaveAttribute('data-count', String(left));
+      await expect(settingsScreen).toHaveAttribute('data-pending', '0');
+    };
+    expect([long.length, long2.length]).toEqual([30, 30]);
+
+    try {
+      await withFront(async (front) => {
+        await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(front.origin)}`));
+        await openSettings(remote, next);
+        await toSettingsRow(remote, 'remote');
+        await remote.press('OK');
+        await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+        await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+        expect(rooms.opened()).toBe(1);
+
+        let tvKey = '';
+        await test.step('a phone asks to stay as a helper: the question with its name and six digits, its key refused meanwhile; "Allow" keeps it', async () => {
+          const phone = await nodePhone((await screen.getAttribute('data-link'))!, tag);
+          phones.push(phone.relay);
+          await expect(screen).toHaveAttribute('data-view', 'paired');
+          const asked = ask(phone.relay, long);
+          await expectQuestion(long, phone.sas);
+          // Only the TV's remote answers: a phone's key would reach the question.
+          expect(await phone.relay.request({ k: 'key', key: 'DOWN' })).toEqual(acked('refused'));
+          await lookBoth('question');
+          await remote.press('OK');
+          tvKey = trustedKey(await asked);
+          await expectShown(page, '');
+          // Nothing was pushed for the question: the remote screen is as it was.
+          await expect(screen).toHaveAttribute('data-view', 'paired');
+          await remote.expectFocus('phone-remote/actions/0');
+
+          // Another `trust`: a third while it waits is busy (the worker's), and BACK refuses it.
+          const refused = ask(phone.relay, helperName(1));
+          await expectQuestion(helperName(1), phone.sas);
+          expect(await ask(phone.relay, helperName(9))).toEqual(acked('busy'));
+          await remote.press('BACK');
+          expect(await refused).toEqual(acked('refused'));
+          await expectShown(page, '');
+          await remote.expectFocus('phone-remote/actions/0');
+        });
+
+        await test.step('"New code": a new room\'s phone fills the list to 8; a ninth is full, with no question', async () => {
+          const first = await screen.getAttribute('data-link');
+          await remote.go(next, 'phone-remote/actions/1');
+          await remote.press('OK');
+          await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+          await expect(screen).not.toHaveAttribute('data-link', first!);
+          await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+          expect(rooms.opened()).toBe(2);
+          const phone = await nodePhone((await screen.getAttribute('data-link'))!, tag);
+          phones.push(phone.relay);
+          for (let i = 2; i <= 8; i += 1) {
+            const name = i === 8 ? long2 : helperName(i);
+            const asked = ask(phone.relay, name);
+            await expectQuestion(name, phone.sas);
+            await remote.press('OK');
+            // One TV, one helper key.
+            expect(trustedKey(await asked)).toBe(tvKey);
+            await expectShown(page, '');
+          }
+          expect(await ask(phone.relay, helperName(9))).toEqual(acked('full'));
+          expect((await shownAlert(page)).id).toBe('');
+          // The phone goes; Back closes the remote screen.
+          phone.relay.close();
+          await expect(screen).toHaveAttribute('data-phone', 'left');
+          await remote.go('BACK', settingsRow('remote'));
+        });
+
+        await test.step('Settings › "Trusted phones": the 8 newest first; Cancel keeps one, Remove forgets it', async () => {
+          await fromSettingsRow(remote, 'remote', 'helpers');
+          await expect(page.getByTestId('settings-helpers')).toContainText(words['settings.helpers']);
+          await remote.go('OK', 'helpers/rows/0');
+          await expect(helpers).toHaveAttribute('data-status', 'ready');
+          await expect(helpers).toHaveAttribute('data-count', '8');
+          await expect(page.getByTestId('helpers-title')).toHaveText(words['settings.helpers']);
+          await expect(page.getByTestId('helpers-intro')).toHaveText(words['helpers.intro']);
+          await expect(page.getByTestId('helpers-row-0-name')).toHaveText(long2);
+          await expect(page.getByTestId('helpers-row-1-name')).toHaveText(helperName(7));
+          await expect(page.getByTestId('helpers-row-0-line')).not.toBeEmpty();
+          await look('rows-normal');
+          await remote.go('OK', 'helper-remove/actions/0');
+          expect(stripIsolates((await page.getByTestId('helper-remove').textContent()) ?? '')).toContain(words['helpers.removeTitle'].replace('{name}', long2));
+          await look('dialog-normal');
+          await remote.go(next, 'helper-remove/actions/1');
+          await remote.go('OK', 'helpers/rows/0');
+          await expect(helpers).toHaveAttribute('data-count', '8');
+          await removeFirst(7);
+          await expect(page.getByTestId('helpers-row-0-name')).toHaveText(helperName(7));
+          await remote.expectFocus('helpers/rows/0');
+        });
+
+        await test.step('"Larger text" on: the rows and the dialog again; removed down to none, the empty page', async () => {
+          await remote.go('BACK', settingsRow('helpers'));
+          await fromSettingsRow(remote, 'helpers', 'player');
+          await remote.go('OK', 'player-settings/rows/0');
+          for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
+          await remote.go('OK', 'player-access/rows/0');
+          await remote.go('DOWN', 'player-access/rows/1');
+          await remote.go('DOWN', 'player-access/rows/2');
+          await remote.press('OK');
+          await expect(page.locator('html')).toHaveAttribute('data-large-text', 'on');
+          await remote.go('BACK', 'player-settings/rows/9');
+          await remote.go('BACK', settingsRow('player'));
+          await fromSettingsRow(remote, 'player', 'helpers');
+          await remote.go('OK', 'helpers/rows/0');
+          await expect(helpers).toHaveAttribute('data-count', '7');
+          await look('rows-large');
+          await remote.go('OK', 'helper-remove/actions/0');
+          await look('dialog-large');
+          await remote.go('BACK', 'helpers/rows/0');
+          await expect(helpers).toHaveAttribute('data-count', '7');
+          for (let left = 6; left >= 0; left -= 1) await removeFirst(left);
+          await expect(page.getByTestId('helpers-intro')).toHaveText(words['helpers.none']);
+          await expect(page.getByTestId('helpers-list')).toHaveCount(0);
+          await lookBoth('empty');
+          await remote.go('BACK', settingsRow('helpers'));
+        });
+      });
+    } finally {
+      for (const phone of phones) phone.close();
+    }
 
     expect(found).toEqual({});
     expect(errors).toEqual([]);

@@ -517,6 +517,17 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'settings.licenceHint': 'فترتك التجريبية أو ترخيصك، وأجهزة التلفاز عليه',
   'settings.remote': 'التحكم بالهاتف',
   'settings.remoteHint': 'استخدم هاتفك جهاز تحكم لهذا التلفاز',
+  // Settings › "Trusted phones" (RELAY step 79a2).
+  'settings.helpers': 'الهواتف الموثوقة',
+  'settings.helpersHint': 'هواتف تستطيع المساعدة في لابلو على هذا التلفاز من أي مكان',
+  'helpers.intro': 'تستطيع هذه الهواتف المساعدة في لابلو من أي مكان ما دام مفتوحًا. اضغط «موافق» على أحدها لإزالته.',
+  'helpers.none': 'لا هواتف بعد. يستطيع هاتف يستخدم التحكم بالهاتف أن يطلب المساعدة من صفحته.',
+  'helpers.added': 'أُضيف في {date}',
+  'helpers.failedRead': 'تعذّرت قراءة الهواتف الموثوقة.',
+  'helpers.removeTitle': 'هل تزيل {name}؟',
+  'helpers.removeBody': 'لن يستطيع المساعدة على هذا التلفاز بعد الآن.',
+  'helpers.remove': 'إزالة',
+  'helpers.removeFailed': 'تعذّرت إزالة الهاتف. حاول مرة أخرى.',
   'licence.chip': '{n, plural, zero {تبقّى أقل من يوم} one {تبقّى يوم واحد} two {تبقّى يومان} few {تبقّى # أيام} many {تبقّى # يومًا} other {تبقّى # يوم}}',
   'licence.trial': 'الفترة التجريبية المجانية',
   'licence.pass': 'ترخيص لمدة سنة',
@@ -1079,5 +1090,8 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'remote.allowBody': 'كتب هاتفٌ رمز هذا التلفاز. اسمح له فقط إن كان يعرض هذا الرقم:',
   'remote.allow': 'سماح',
   'remote.refuse': 'عدم السماح',
+  // A taken phone asks to be kept as a helper (RELAY step 79a2).
+  'remote.trustTitle': 'هل تُبقي {name} مساعدًا؟',
+  'remote.trustBody': 'يستطيع المساعد تغيير قوائمك المفضّلة ومجموعاتك وقنواتك وبعض الإعدادات من أي مكان ما دام لابلو مفتوحًا، لكن ليس الرقابة الأبوية. اسمح بذلك فقط إن كان الهاتف يعرض {sas}.',
   'pinCheck.noneMessage': 'لا يحتفظ أي من مصادرك ببيانات دخول يستطيع لابلو التحقق منها. الملف المرسل من هاتفك ليست له بيانات دخول، والمصدر المستعاد دونها يحتاج إليها مجددًا من الإعدادات، ضمن المصادر.',
 };

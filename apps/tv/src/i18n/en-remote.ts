@@ -28,6 +28,9 @@ export const EN_REMOTE = {
   'remote.allowBody': "A phone typed this TV's code. Allow it only if it shows this number:",
   'remote.allow': 'Allow',
   'remote.refuse': "Don't allow",
+  // A taken phone asks to be kept as a helper (RELAY step 79a2): the alert's title and message; its buttons are "Allow" and "Don't allow".
+  'remote.trustTitle': 'Keep {name} as a helper?',
+  'remote.trustBody': 'A helper can change your favourites, groups, channels and some settings from anywhere while Lablo is open, never parental control. Allow it only if the phone shows {sas}.',
 } as const;
 
 /** The keys of remote.js's English words: part of the app's `MessageKey` (./en.ts). */

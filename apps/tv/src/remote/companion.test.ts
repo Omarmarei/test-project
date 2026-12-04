@@ -4,11 +4,25 @@ import type { RelayAnswer, RelayCodeResult, RelayKey, RelayOpenResult, RelayRequ
 import { REMOTE_CODE_TTL_MS } from '@lablo/protocol/relay';
 import type { RelayTvPlatform } from '@lablo/protocol/relay-frames';
 import { createNavigator } from '@lablo/ui';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RelayField } from '@lablo/data/client';
+import type { AlertSpec } from '../alerts/alert-host';
 import type { RelaySession, RelaySessionEvents } from '../data/engine';
 import type { CompanionOptions, RemoteView } from './companion';
-import { REMOTE_ACTIONS, REMOTE_CODE_RENEW_MS, REMOTE_CODE_RETRY_MS, REMOTE_SCREEN, createCompanion, remoteActions, remoteAddress, remoteLang, remoteLink } from './companion';
+import {
+  REMOTE_ACTIONS,
+  REMOTE_CODE_RENEW_MS,
+  REMOTE_CODE_RETRY_MS,
+  REMOTE_SCREEN,
+  REMOTE_TRUST_ALERT,
+  REMOTE_TRUST_MS,
+  createCompanion,
+  groupedSas,
+  remoteActions,
+  remoteAddress,
+  remoteLang,
+  remoteLink,
+} from './companion';
 
 /**
  * The phone remote's companion (RELAY step 78a1) over a fake relay session and a real navigator:
@@ -19,7 +33,9 @@ import { REMOTE_ACTIONS, REMOTE_CODE_RENEW_MS, REMOTE_CODE_RETRY_MS, REMOTE_SCRE
  * are acked, or refused. Step 78c: a taken phone hears the TV's focused field and types into it.
  * Step 78d: its search is answered a page at a time and its pick opens. Step 78e1: its lineup too,
  * and a pick the search doesn't hold plays from the lineup. Step 78f1: its edits are written and
- * acked, and one that went through makes the lineup read its scope afresh.
+ * acked, and one that went through makes the lineup read its scope afresh. Step 79a2: a phone's
+ * `trust` is the TV's question on the alert host: "Allow" (behind the PIN) has the worker keep it,
+ * the other ends refuse it, its requests are refused while it waits, and its leaving drops it.
  */
 
 const RELAY = 'http://relay.test:8790';
@@ -216,6 +232,11 @@ function setup(options: Partial<CompanionOptions> = {}) {
   const edited = { write: true as boolean | 'throw', edits: [] as unknown[], changed: [] as boolean[] };
   let activity = 0;
   const doc = new FakeDocument();
+  /** Main's alert host (step 79a2): the alerts shown, each answered by the test, and how often each was closed. */
+  const alerted: Array<{ spec: AlertSpec; answer: (id: string) => void; closed: number }> = [];
+  /** The parental PIN (step 79a2): set or not, a read that fails, a pad already open (none comes), the pads asked for (`right` closes one, then runs its `done`). */
+  const pin = { set: false, fails: false, open: false, pads: [] as Array<{ right(): void }> };
+  const clock = { now: 5_000 };
   const companion = createCompanion({
     nav,
     session: () => {
@@ -292,6 +313,39 @@ function setup(options: Partial<CompanionOptions> = {}) {
       },
     },
     doc: () => doc as never,
+    alerts: {
+      show: (spec) => {
+        let resolve: (answer: string) => void = () => undefined;
+        const answer = new Promise<string>((res) => {
+          resolve = res;
+        });
+        const entry = { spec, answer: (id: string) => resolve(id), closed: 0 };
+        alerted.push(entry);
+        return {
+          answer,
+          close: () => {
+            entry.closed += 1;
+            resolve('closed');
+          },
+        };
+      },
+    },
+    pin: {
+      has: () => (pin.fails ? Promise.reject(new Error('no worker')) : Promise.resolve(pin.set)),
+      ask: (done) => {
+        if (pin.open) return;
+        const pad = nav.push({ id: 'pin', zones: [{ kind: 'grid', id: 'pad', columns: 3, count: 12 }] });
+        // As parental.ts's `goOn`: the pad closes, then `done` runs.
+        pin.pads.push({
+          right: () => {
+            if (nav.top === pad) nav.pop();
+            done();
+          },
+        });
+      },
+    },
+    tv: 'webos',
+    now: () => clock.now,
     ...options,
   });
   const last = (): FakeSession => sessions[sessions.length - 1]!;
@@ -304,7 +358,12 @@ function setup(options: Partial<CompanionOptions> = {}) {
     nav.handle('OK');
     await flush();
   };
-  return { nav, companion, sessions, last, view, press, timers, gate, keyboard, doc, found, lined, edited, activity: () => activity, setLang: (next: string) => (lang = next) };
+  /** Answers the last alert shown (step 79a2) with a button's id or the host's own answer. */
+  const answerAlert = async (id: string): Promise<void> => {
+    alerted[alerted.length - 1]!.answer(id);
+    await flush();
+  };
+  return { nav, companion, sessions, last, view, press, timers, gate, keyboard, doc, found, lined, edited, alerted, answerAlert, pin, clock, activity: () => activity, setLang: (next: string) => (lang = next) };
 }
 
 /** A companion showing the QR of an opened room. */
@@ -540,14 +599,6 @@ describe('a phone taken', () => {
       { k: 'ack', re: 2 },
       { k: 'ack', re: 3 },
     ]);
-  });
-
-  it("refuses a phone's trust until the TV's question exists (step 79a1; 79a2 builds it): nothing kept, nothing moves", async () => {
-    const t = await withPhone();
-    t.last().emit('request', { session: 1, body: { k: 'trust', n: 6, name: 'iPhone' } });
-    expect(t.last().answers).toEqual([{ k: 'ack', re: 6, why: 'refused' }]);
-    expect(t.last().trusts).toEqual([]);
-    expect(t.nav.top.id).toBe(REMOTE_SCREEN);
   });
 
   it('refuses a key nothing may take now (here the gate): nothing moves', async () => {
@@ -1299,5 +1350,214 @@ describe('dispose', () => {
     t.companion.dispose();
     expect(t.last().closed).toBe(1);
     expect(t.nav.top.id).toBe('over');
+  });
+});
+
+/** The words an alert gives, with a stand-in `t` that shows each key and its arguments. */
+function words(spec: AlertSpec): { title: string; message: string; labels: readonly string[] } {
+  const t = (key: string, args?: Record<string, unknown>): string => (args === undefined ? key : `${key} ${JSON.stringify(args)}`);
+  return spec.text({ t } as never);
+}
+
+describe("the helper's question (step 79a2)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** A taken phone's `trust` request. */
+  const trust = async (t: Awaited<ReturnType<typeof withPhone>>, n: number, session = 1): Promise<void> => {
+    t.last().emit('request', { session, body: { k: 'trust', n, name: 'Huda’s phone' } });
+    await flush();
+  };
+
+  it("asks on the alert host with the phone's name and the session's six digits; Allow on a TV with no PIN has the worker keep it, naming the TV's platform", async () => {
+    const t = await withPhone();
+    await trust(t, 6);
+    expect(t.alerted).toHaveLength(1);
+    const { spec } = t.alerted[0]!;
+    expect([spec.id, spec.actions, spec.until, spec.priority]).toEqual([REMOTE_TRUST_ALERT, ['allow', 'refuse'], 5_000 + REMOTE_TRUST_MS, undefined]);
+    // Two minutes to answer (79a3's phone waits for it, plus a margin).
+    expect(REMOTE_TRUST_MS).toBe(120_000);
+    expect(words(spec)).toEqual({
+      title: 'remote.trustTitle {"name":"Huda’s phone"}',
+      message: 'remote.trustBody {"sas":"123 456"}',
+      labels: ['remote.allow', 'remote.refuse'],
+    });
+    // Nothing answered or kept until the TV's remote answers; the remote screen stays as it was.
+    expect([t.last().answers, t.last().trusts, t.nav.top.id]).toEqual([[], [], REMOTE_SCREEN]);
+    await t.answerAlert('allow');
+    // The worker answers the phone itself (`trusted`, `full` or `refused`): main sends nothing.
+    expect(t.last().trusts).toEqual([{ n: 6, tv: 'webos' }]);
+    expect(t.last().answers).toEqual([]);
+    expect(t.alerted[0]!.closed).toBe(0);
+    // The question is over: the phone's keys go again.
+    t.last().emit('request', { session: 1, body: { k: 'key', n: 7, key: 'DOWN' } });
+    expect(t.last().answers).toEqual([{ k: 'ack', re: 7 }]);
+  });
+
+  it('shows the digits of the hello of the session that asks', async () => {
+    const t = await withCode();
+    t.last().emit('hello', { session: 4, sas: '908172', lang: 'en', via: 'qr' });
+    t.last().takes[0]!.answer.resolve(true);
+    await flush();
+    await trust(t, 2, 4);
+    expect(words(t.alerted[0]!.spec).message).toBe('remote.trustBody {"sas":"908 172"}');
+    expect(groupedSas('908172')).toBe('908 172');
+  });
+
+  it("refuses the phone on \"Don't allow\" (Back answers it too), on the question's end, and on any answer but a close", async () => {
+    const t = await withPhone();
+    await trust(t, 6);
+    await t.answerAlert('refuse');
+    await trust(t, 7);
+    await t.answerAlert('timeout');
+    await trust(t, 8);
+    await t.answerAlert('replaced');
+    expect(t.last().answers).toEqual([
+      { k: 'ack', re: 6, why: 'refused' },
+      { k: 'ack', re: 7, why: 'refused' },
+      { k: 'ack', re: 8, why: 'refused' },
+    ]);
+    expect(t.last().trusts).toEqual([]);
+    expect(t.alerted).toHaveLength(3);
+  });
+
+  it("asks the parental PIN first on a TV with one: the right PIN keeps the phone, the pad's Back refuses it", async () => {
+    const t = await withPhone();
+    t.pin.set = true;
+    await trust(t, 6);
+    await t.answerAlert('allow');
+    expect(t.nav.top.id).toBe('pin');
+    expect([t.last().trusts, t.last().answers]).toEqual([[], []]);
+    // A key on the pad moves its focus (the navigator tells its listeners): the pad is still open, so nothing is refused.
+    t.nav.handle('RIGHT');
+    await flush();
+    expect([t.nav.top.id, t.nav.snapshot().index]).toEqual(['pin', 1]);
+    expect([t.last().trusts, t.last().answers]).toEqual([[], []]);
+    t.pin.pads[0]!.right();
+    await flush();
+    expect(t.last().trusts).toEqual([{ n: 6, tv: 'webos' }]);
+    expect([t.last().answers, t.nav.top.id]).toEqual([[], REMOTE_SCREEN]);
+
+    await trust(t, 7);
+    await t.answerAlert('allow');
+    expect(t.nav.top.id).toBe('pin');
+    t.nav.handle('BACK');
+    await flush();
+    expect(t.nav.top.id).toBe(REMOTE_SCREEN);
+    expect(t.last().answers).toEqual([{ k: 'ack', re: 7, why: 'refused' }]);
+    // The pad's `done` never came: nothing kept, and a later one does nothing.
+    t.pin.pads[1]!.right();
+    await flush();
+    expect(t.last().trusts).toEqual([{ n: 6, tv: 'webos' }]);
+    expect(t.last().answers).toHaveLength(1);
+  });
+
+  it("refuses the phone when the PIN can't be read (with a warning), and when no pad came (one was already open)", async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const t = await withPhone();
+    t.pin.fails = true;
+    await trust(t, 6);
+    await t.answerAlert('allow');
+    expect(t.last().answers).toEqual([{ k: 'ack', re: 6, why: 'refused' }]);
+    expect(warn).toHaveBeenCalledWith('The parental PIN could not be read', expect.any(Error));
+
+    t.pin.fails = false;
+    t.pin.set = true;
+    t.pin.open = true;
+    await trust(t, 7);
+    await t.answerAlert('allow');
+    expect(t.last().answers).toEqual([
+      { k: 'ack', re: 6, why: 'refused' },
+      { k: 'ack', re: 7, why: 'refused' },
+    ]);
+    expect([t.last().trusts, t.nav.top.id]).toEqual([[], REMOTE_SCREEN]);
+  });
+
+  it("refuses the phone's own requests while the question waits, the PIN's pad too: only the TV's remote answers it", async () => {
+    const t = await withPhone();
+    t.pin.set = true;
+    await trust(t, 6);
+    // OK on the remote screen would press its "Done": refused, so nothing moves.
+    t.last().emit('request', { session: 1, body: { k: 'key', n: 7, key: 'OK' } });
+    t.last().emit('request', { session: 1, body: { k: 'search', n: 8, query: 'one', from: 0 } });
+    t.last().emit('request', { session: 1, body: { k: 'edit', n: 9, edit: { kind: 'channel', change: { op: 'hide', key: 'x:s1:live:2' } } } });
+    await flush();
+    expect(t.nav.top.id).toBe(REMOTE_SCREEN);
+    await t.answerAlert('allow');
+    // Behind the pad: a phone's key there could type the PIN.
+    t.last().emit('request', { session: 1, body: { k: 'key', n: 10, key: 'OK' } });
+    t.last().emit('request', { session: 1, body: { k: 'text', n: 11, f: 1, text: '1234', done: false } });
+    await flush();
+    expect(t.nav.top.id).toBe('pin');
+    expect(t.last().answers).toEqual([
+      { k: 'ack', re: 7, why: 'refused' },
+      { k: 'ack', re: 8, why: 'refused' },
+      { k: 'ack', re: 9, why: 'refused' },
+      { k: 'ack', re: 10, why: 'refused' },
+      { k: 'ack', re: 11, why: 'refused' },
+    ]);
+    expect([t.found.finds, t.edited.edits]).toEqual([0, []]);
+    t.pin.pads[0]!.right();
+    await flush();
+    t.last().emit('request', { session: 1, body: { k: 'key', n: 12, key: 'DOWN' } });
+    expect(t.last().answers.at(-1)).toEqual({ k: 'ack', re: 12 });
+  });
+
+  it("says busy to a second question while one waits, to one while something is in the phone's way, and to one whose hello the TV didn't hear", async () => {
+    const t = await withPhone();
+    await trust(t, 6);
+    await trust(t, 7);
+    expect(t.last().answers).toEqual([{ k: 'ack', re: 7, why: 'busy' }]);
+    expect(t.alerted).toHaveLength(1);
+    await t.answerAlert('refuse');
+    t.gate.on = true;
+    await trust(t, 8);
+    t.gate.on = false;
+    await trust(t, 9, 2);
+    expect(t.last().answers).toEqual([
+      { k: 'ack', re: 7, why: 'busy' },
+      { k: 'ack', re: 6, why: 'refused' },
+      { k: 'ack', re: 8, why: 'busy' },
+      { k: 'ack', re: 9, why: 'busy' },
+    ]);
+    expect(t.alerted).toHaveLength(1);
+  });
+
+  it("takes the question away unanswered when its phone goes: its bye, a new phone's hello, the room's end, the disconnect", async () => {
+    const t = await withPhone();
+    await trust(t, 6);
+    t.last().emit('left', { session: 1 });
+    await flush();
+    expect(t.alerted[0]!.closed).toBe(1);
+
+    // A phone back by the QR asks; a typed code's phone then replaces it.
+    await t.last().hello(2);
+    await trust(t, 3, 2);
+    await t.last().ask(3, 'code');
+    expect(t.alerted[1]!.closed).toBe(1);
+
+    const u = await withPhone();
+    await trust(u, 6);
+    u.last().emit('ended', { why: 'time' });
+    await flush();
+    expect(u.alerted[0]!.closed).toBe(1);
+
+    const v = await withPhone();
+    await trust(v, 6);
+    await v.press('disconnect');
+    expect(v.alerted[0]!.closed).toBe(1);
+    for (const s of [t.last(), u.last(), v.last()]) expect([s.answers, s.trusts]).toEqual([[], []]);
+  });
+
+  it('keeps nothing when the PIN comes after the phone went', async () => {
+    const t = await withPhone();
+    t.pin.set = true;
+    await trust(t, 6);
+    await t.answerAlert('allow');
+    t.last().emit('left', { session: 1 });
+    t.pin.pads[0]!.right();
+    await flush();
+    expect([t.last().trusts, t.last().answers]).toEqual([[], []]);
   });
 });

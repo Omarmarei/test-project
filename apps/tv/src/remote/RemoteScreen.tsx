@@ -3,7 +3,7 @@ import { Button, Spinner, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../i18n';
 import { QrCode, groupedCode } from '../pairing/PairPage';
 import type { Companion, RemoteAction, RemoteView } from './companion';
-import { REMOTE_ACTIONS, REMOTE_SCREEN, remoteActions } from './companion';
+import { REMOTE_ACTIONS, REMOTE_SCREEN, groupedSas, remoteActions } from './companion';
 import './remote.css';
 
 /**
@@ -26,11 +26,6 @@ const BUTTONS: Readonly<Record<RemoteAction, MessageKey>> = {
   allow: 'remote.allow',
   refuse: 'remote.refuse',
 };
-
-/** The six digits as the phone page shows them: two groups of three. */
-export function groupedSas(sas: string): string {
-  return sas.slice(0, 3) + ' ' + sas.slice(3);
-}
 
 /** The status line under the QR code. */
 function codeStatus(i18n: AppI18n, view: Extract<RemoteView, { kind: 'code' }>): string {

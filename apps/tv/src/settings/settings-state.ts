@@ -25,6 +25,8 @@ import { PARENTAL_SCREENS, createParentalPage } from './parental-page';
 import type { PlayerSettings, PlayerSettingsOptions } from './player-settings';
 import type { RemindersHost, RemindersPage } from './reminders-page';
 import { REMINDER_SCREENS, createRemindersPage } from './reminders-page';
+import type { HelpersEngine, HelpersPage } from './helpers-page';
+import { HELPER_SCREENS, createHelpersPage } from './helpers-page';
 import type { FollowsEngine, FollowsHost, FollowsPage } from './follows-page';
 import { FOLLOW_SCREENS, createFollowsPage } from './follows-page';
 import type { PrayerHost, PrayerPage } from './prayer-page';
@@ -98,7 +100,7 @@ export const SETTINGS_SCREENS: readonly string[] = [
   ADD_SCREEN,
   BACKUP_SCREEN,
   BACKUP_CONFIRM,
-].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, FOLLOW_SCREENS, [PRAYER_SCREEN, PRAYER_TIME_SCREEN, PRAYER_REMOVE_SCREEN], PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN]);
+].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, FOLLOW_SCREENS, [PRAYER_SCREEN, PRAYER_TIME_SCREEN, PRAYER_REMOVE_SCREEN], PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN], HELPER_SCREENS);
 
 /** "Licence" (step 72b): main's licence state, and its page (licence.js, main's host). */
 export interface LicenceRow {
@@ -160,6 +162,8 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   readonly licence?: LicenceRow;
   /** "Phone remote" (step 78a1): opens its screen (remote.js, main's host); without it there is no row. */
   readonly remote?: { open(): void };
+  /** "Trusted phones" (step 79a2): the phones kept as helpers, read and removed through the data engine; without it there is no row. */
+  readonly helpers?: HelpersEngine;
 }
 
 export interface Settings {
@@ -202,7 +206,9 @@ export interface Settings {
   readonly follows: FollowsPage | null;
   /** "Prayer times" (step 69e1), when the app gives its store and picker. */
   readonly prayer: PrayerPage | null;
-  /** The settings screen's rows, as at the last opening (step 72b: "Licence" while `licenceListed`): `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders, "Phone remote" only with its host (step 78a1). */
+  /** "Trusted phones" (step 79a2), when the app gives its engine for it. */
+  readonly helpers: HelpersPage | null;
+  /** The settings screen's rows, as at the last opening (step 72b: "Licence" while `licenceListed`): `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders, "Phone remote" only with its host (step 78a1), "Trusted phones" only with its engine (step 79a2). */
   readonly items: readonly SettingsItem[];
   /**
    * The settings list's screen as last opened (step 72b): the live screen paints the list under
@@ -280,6 +286,7 @@ export function createSettings(options: SettingsOptions): Settings {
   const prayer = options.prayer === undefined ? null : createPrayerPage(nav, options.prayer);
   const licence = options.licence;
   const remote = options.remote;
+  const helpers = options.helpers === undefined ? null : createHelpersPage(nav, options.helpers);
   // The rows: worked out at each opening ("Licence" follows the licence's state, step 72b).
   const listed = (): SettingsItem[] =>
     SETTINGS_ITEMS.filter(
@@ -295,7 +302,8 @@ export function createSettings(options: SettingsOptions): Settings {
         (item !== 'reminders' || reminders !== null) &&
         (item !== 'follows' || follows !== null) &&
         (item !== 'prayer' || prayer !== null) &&
-        (item !== 'remote' || remote !== undefined),
+        (item !== 'remote' || remote !== undefined) &&
+        (item !== 'helpers' || helpers !== null),
     );
   let items = listed();
   let list: Screen | null = null;
@@ -324,6 +332,7 @@ export function createSettings(options: SettingsOptions): Settings {
         else if (item === 'prayer') prayer?.open();
         else if (item === 'licence') licence?.open();
         else if (item === 'remote') remote?.open();
+        else if (item === 'helpers') helpers?.open();
       },
     });
     // The usage reports' row shows the stored switch, read again at each opening.
@@ -352,6 +361,7 @@ export function createSettings(options: SettingsOptions): Settings {
     reminders,
     follows,
     prayer,
+    helpers,
     get items() {
       return items;
     },
@@ -388,6 +398,7 @@ export function createSettings(options: SettingsOptions): Settings {
       reminders?.dispose();
       follows?.dispose();
       prayer?.dispose();
+      helpers?.dispose();
     },
   };
 }

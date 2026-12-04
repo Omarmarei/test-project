@@ -3,7 +3,7 @@
  * first comes first (the sources, their guides, the groups and channels, then the reminders, step
  * 68b2, "My teams", step 68d1: the viewer's own lists, and "Prayer times", step 69e1), then who may watch
  * what, then how the player plays (step 38d3), then the app's language (step 38d2), then "Phone
- * remote" (step 78a1), then the app's own matters (the backup, the reports, "Check the connection" before the report to support,
+ * remote" (step 78a1) and "Trusted phones" (step 79a2), then the app's own matters (the backup, the reports, "Check the connection" before the report to support,
  * step 40a, "Help", step 40c, and "About Lablo", step 40d), then "Licence" (step 72b), last: it shows
  * only while a rule locks the TV or it has a licence, so it moves no other row.
  *
@@ -11,6 +11,6 @@
  * and addresses a row by its id: a new row, or a new order, moves no test.
  */
 
-export type SettingsItem = 'sources' | 'guides' | 'groups' | 'channels' | 'reminders' | 'follows' | 'prayer' | 'parental' | 'player' | 'language' | 'remote' | 'backup' | 'telemetry' | 'connection' | 'report' | 'help' | 'about' | 'licence';
+export type SettingsItem = 'sources' | 'guides' | 'groups' | 'channels' | 'reminders' | 'follows' | 'prayer' | 'parental' | 'player' | 'language' | 'remote' | 'helpers' | 'backup' | 'telemetry' | 'connection' | 'report' | 'help' | 'about' | 'licence';
 
-export const SETTINGS_ITEMS: readonly SettingsItem[] = ['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'remote', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence'];
+export const SETTINGS_ITEMS: readonly SettingsItem[] = ['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'remote', 'helpers', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence'];

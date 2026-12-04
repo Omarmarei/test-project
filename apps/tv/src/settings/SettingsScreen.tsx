@@ -12,6 +12,8 @@ import { EditedPage } from './ChannelEditPage';
 import { CHANNELS_SCREEN } from './edited-channels';
 import { REMINDER_SCREENS } from './reminders-page';
 import { RemindersPageScreen } from './RemindersPage';
+import { HELPER_SCREENS } from './helpers-page';
+import { HelpersPageScreen } from './HelpersPage';
 import { FOLLOW_SCREENS } from './follows-page';
 import { FollowsPageScreen } from './FollowsPage';
 import { CHANNEL_MENU, GROUP_CHANNELS, GROUP_SCREENS } from './groups-state';
@@ -453,6 +455,7 @@ export function itemText(t: Translate, id: SettingsItem): { name: string; hint: 
   if (id === 'prayer') return { name: t('settings.prayer'), hint: t('settings.prayerHint') };
   if (id === 'licence') return { name: t('settings.licence'), hint: t('settings.licenceHint') };
   if (id === 'remote') return { name: t('settings.remote'), hint: t('settings.remoteHint') };
+  if (id === 'helpers') return { name: t('settings.helpers'), hint: t('settings.helpersHint') };
   if (id === 'telemetry') return { name: t('settings.telemetry'), hint: t('settings.telemetryOnHint') };
   if (id === 'backup') return { name: t('settings.backup'), hint: t('settings.backupHint') };
   return id === 'sources' ? { name: t('settings.sources'), hint: t('settings.sourcesHint') } : { name: t('settings.guides'), hint: t('settings.guidesHint') };
@@ -923,7 +926,7 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
       data-testid="settings-screen"
       data-ready="true"
       data-language={i18n.locale.pseudo ? 'pseudo' : i18n.locale.language}
-      data-pending={guides.pending.value + settings.unmatched.pending.value + mapping.pending.value + settings.sources.pending.value + (backup === null ? 0 : backup.pending.value) + (settings.telemetry === null ? 0 : settings.telemetry.pending.value) + (settings.report === null ? 0 : settings.report.pending.value) + (settings.connection === null ? 0 : settings.connection.pending.value) + groups.pending.value + settings.channel.pending.value + settings.channels.pending.value + (parental === null ? 0 : parental.pending.value + parental.check.pending.value) + (settings.reminders === null ? 0 : settings.reminders.pending.value) + (settings.follows === null ? 0 : settings.follows.pending.value)}
+      data-pending={guides.pending.value + settings.unmatched.pending.value + mapping.pending.value + settings.sources.pending.value + (backup === null ? 0 : backup.pending.value) + (settings.telemetry === null ? 0 : settings.telemetry.pending.value) + (settings.report === null ? 0 : settings.report.pending.value) + (settings.connection === null ? 0 : settings.connection.pending.value) + groups.pending.value + settings.channel.pending.value + settings.channels.pending.value + (parental === null ? 0 : parental.pending.value + parental.check.pending.value) + (settings.reminders === null ? 0 : settings.reminders.pending.value) + (settings.follows === null ? 0 : settings.follows.pending.value) + (settings.helpers === null ? 0 : settings.helpers.pending.value)}
       data-editing={guides.editor.editing.value ?? mapping.editor.editing.value ?? settings.sources.form?.editor.editing.value ?? settings.sources.add?.editor.editing.value ?? groups.editor.editing.value ?? settings.channel.editor.editing.value ?? parental?.check.form.editor.editing.value ?? settings.follows?.editor.editing.value ?? ''}
       data-screen={focus.screen}
       data-zone={focus.zone}
@@ -944,6 +947,7 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
       {onEdited && <EditedPage i18n={i18n} binding={binding} focus={focus} settings={settings} />}
       {settings.reminders !== null && REMINDER_SCREENS.indexOf(focus.screen) !== -1 && <RemindersPageScreen i18n={i18n} binding={binding} focus={focus} page={settings.reminders} />}
       {settings.follows !== null && FOLLOW_SCREENS.indexOf(focus.screen) !== -1 && <FollowsPageScreen i18n={i18n} binding={binding} focus={focus} page={settings.follows} />}
+      {settings.helpers !== null && HELPER_SCREENS.indexOf(focus.screen) !== -1 && <HelpersPageScreen i18n={i18n} binding={binding} focus={focus} page={settings.helpers} />}
       {parental !== null && PARENTAL_SCREENS.indexOf(focus.screen) !== -1 && <ParentalPageScreen i18n={i18n} binding={binding} focus={focus} page={parental} />}
       {parental !== null && focus.screen === CHECK_SCREEN && checking !== null && <LoginDialog i18n={i18n} binding={binding} form={parental.check.form} source={checking} />}
       {settings.prayer !== null && (focus.screen === PRAYER_SCREEN || focus.screen === PRAYER_REMOVE_SCREEN) && (
