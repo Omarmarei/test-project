@@ -125,7 +125,7 @@ import { misfits } from './text-fit';
  * they aren't 127.0.0.1's), the test's own knocks from ::4. Each test opens 1 to 4 rooms; every
  * room on show registers a typed code with the web server through the test front.
  *
- * The relay's 60 joins a minute for 127.0.0.1 are the browsers' (the TV's sockets and the phone
+ * The relay's joins a minute for 127.0.0.1 are the browsers' (the TV's sockets and the phone
  * pages'): the phones played in Node join from a /64 of their own (`NODE_PHONES`, 2001:db8:70e0::/48;
  * the helper listener's phone from 79b3a's). Since step 79b3a a TV sits at its door after each
  * "Allow", and the helper tests' Node phones from 127.0.0.1 took the run's busiest minute past 60
@@ -133,7 +133,9 @@ import { misfits } from './text-fit';
  * TVs, pages and doors still join from 127.0.0.1, and their two locales side by side took a minute
  * to 62 (leg 312), so playwright.web.config.ts runs every test whose title has "(step 79" one at a
  * time in its own project (`tv-helpers`), first, beside the licence specs. A new helper test's
- * title needs it too.
+ * title needs it too. Back to back they still took a fixed minute to 57 of 60 (leg 314), so since
+ * step 79e1 the run's relay allows 240 joins a minute (apps/relay/wrangler.e2e.json; production's
+ * 60 is one household's address, and no e2e tests the limit itself).
  */
 
 /** The relay's room opens, as the TV's companion worker asks them. */

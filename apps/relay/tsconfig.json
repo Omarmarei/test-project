@@ -7,5 +7,5 @@
     "lib": ["ES2022"],
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["src", "wrangler.json"]
+  "include": ["src", "wrangler.json", "wrangler.e2e.json"]
 }

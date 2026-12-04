@@ -37,7 +37,8 @@ export default defineConfig({
   projects: [
     // The helper tests (step 79: e2e/phone-remote-api.spec.ts's titles with "(step 79"), one at a time in one worker, and
     // first, so they run beside the licence specs, which join no relay. Their TVs, phone pages and doors join from
-    // 127.0.0.1, which the relay allows 60 joins a minute: the two locales side by side took a minute to 62 (leg 312).
+    // 127.0.0.1: the two locales side by side took a minute to 62 (leg 312), back to back to 57 (leg 314). The relay
+    // here allows 240 joins a minute (step 79e1); production's 60 is one household's.
     { ...TV, name: 'tv-helpers', testMatch: /phone-remote-api\.spec\.ts$/, grep: HELPER_TESTS, fullyParallel: false },
     { name: 'phone', testDir: 'apps/web/e2e', use: { ...devices['Pixel 7'], baseURL: `http://127.0.0.1:${PORT}` } },
     {
@@ -84,8 +85,9 @@ export default defineConfig({
     {
       // The relay for the remote page (step 77d2): the build's default origin, never one left running (a `pnpm
       // relay:dev` on the port stops the run), rooms of 30 s, and a local address key (step 78y3: without one the
-      // relay opens no room; not a secret).
-      command: `pnpm --filter @lablo/relay exec wrangler dev --ip 127.0.0.1 --port ${REMOTE_RELAY_PORT} --persist-to ${REMOTE_RELAY_STATE} --var LABLO_RELAY_TTL_MS:${REMOTE_RELAY_TTL_MS} --var LABLO_RELAY_ADDRESS_KEY:lablo-local-relay-address-key-not-secret`,
+      // relay opens no room; not a secret). Its config is the relay's with 240 joins a minute (step 79e1,
+      // apps/relay/wrangler.e2e.json): every browser of the run joins from 127.0.0.1.
+      command: `pnpm --filter @lablo/relay exec wrangler dev --config wrangler.e2e.json --ip 127.0.0.1 --port ${REMOTE_RELAY_PORT} --persist-to ${REMOTE_RELAY_STATE} --var LABLO_RELAY_TTL_MS:${REMOTE_RELAY_TTL_MS} --var LABLO_RELAY_ADDRESS_KEY:lablo-local-relay-address-key-not-secret`,
       url: `${REMOTE_RELAY_ORIGIN}/v1/health`,
       reuseExistingServer: false,
       timeout: 90_000,

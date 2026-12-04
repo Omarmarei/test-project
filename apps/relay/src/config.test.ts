@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import e2eConfig from '../wrangler.e2e.json';
 import config from '../wrangler.json';
 import worker, { Address, Door, Room } from './worker';
 
@@ -45,5 +46,21 @@ describe("the relay's Wrangler config (ADR-017)", () => {
   it('exports the Durable Object classes the config names, and a fetch handler', () => {
     expect([Room, Address, Door].map((made) => made.name)).toEqual(config.durable_objects.bindings.map((binding) => binding.class_name));
     expect(typeof worker.fetch).toBe('function');
+  });
+});
+
+describe("e2e:web's relay config (RELAY step 79e1)", () => {
+  it("is the relay's config with only its name and the connections' limit changed", () => {
+    const { name, ratelimits, ...rest } = e2eConfig;
+    const { name: _name, ratelimits: _ratelimits, ...same } = config;
+    expect(rest).toEqual(same);
+    // Another name: a deploy from this file by mistake makes a worker of its own, never the relay with a looser limit.
+    expect(name).toBe('lablo-relay-e2e');
+    // Every browser in the run joins from 127.0.0.1 (none can send `cf-connecting-ip`), which in production is one
+    // household's address: 4 times the limit, measured at 57 in the run's busiest minute (leg 314).
+    expect(ratelimits).toEqual([
+      { name: 'OPEN_LIMIT', namespace_id: '7701', simple: { limit: 10, period: 60 } },
+      { name: 'JOIN_LIMIT', namespace_id: '7702', simple: { limit: 240, period: 60 } },
+    ]);
   });
 });
