@@ -97,7 +97,7 @@ const fav = (key: string): Record<string, unknown> => {
   return { key, src: item.src, kind: 'live', normName: item.normName, group: item.group, epgId: item.epgId, added: NOW };
 };
 
-function setup() {
+function setup(options: { asLocked?: boolean } = {}) {
   const state = {
     free: true,
     unlocked: true,
@@ -183,7 +183,7 @@ function setup() {
       calls.changed.push(lists ? 'lists' : 'channels');
     },
   };
-  const edits = createPhoneEdits({ sources, free: () => state.free, now: () => NOW });
+  const edits = createPhoneEdits({ sources, free: () => state.free, now: () => NOW, asLocked: options.asLocked });
   const run = (edit: RelayEdit) => edits.edit(edit);
   return { run, state, calls, doc };
 }
@@ -379,6 +379,38 @@ describe("a phone's channel edits (step 78f1)", () => {
     expect(await t.run(channel({ op: 'reset', key: UNKNOWN }))).toBe('missing');
     expect(await t.run(channel({ op: 'number', key: ELSEWHERE, number: 3 }))).toBe('missing');
     expect([t.calls.edits, t.calls.changed]).toEqual([[], []]);
+  });
+});
+
+describe("a helper's edits read the TV as locked (step 79d1)", () => {
+  // The TV's own session is unlocked (someone at the TV typed the PIN): the worker serves the locked group and channel.
+  it('answers missing for a locked channel or one of a locked group in a favourites edit, writing nothing', async () => {
+    const t = setup({ asLocked: true });
+    expect(t.state.unlocked).toBe(true);
+    expect(await t.run(favourite({ op: 'add', list: 'sport', key: LOCKED }))).toBe('missing');
+    expect(await t.run(favourite({ op: 'newList', id: 'p2', name: 'X', key: SPORTS_1 }))).toBe('missing');
+    expect([t.calls.edits, t.calls.changed]).toEqual([[], []]);
+    expect(await t.run(favourite({ op: 'add', list: 'sport', key: NEWS_1 }))).toBeNull();
+    expect(t.calls.edits).toEqual([{ kind: 'favourite', change: { op: 'add', list: 'sport', item: fav(NEWS_1) } }]);
+  });
+
+  it('leaves locked groups out: a move stores the order without them, and a locked group is missing', async () => {
+    const t = setup({ asLocked: true });
+    expect(await t.run(group({ op: 'hide', group: SPORTS }))).toBe('missing');
+    expect(await t.run(group({ op: 'move', group: SPORTS, to: 0 }))).toBe('missing');
+    expect(await t.run(group({ op: 'move', group: NEWS, to: 0 }))).toBeNull();
+    expect(t.calls.edits).toEqual([{ kind: 'group', change: { op: 'order', groups: [NEWS, MUSIC, ML, KIDS, DOCS] } }]);
+  });
+
+  it('answers missing for any change of a locked channel or one of a locked group (not even its reset says it is there)', async () => {
+    const t = setup({ asLocked: true });
+    expect(await t.run(channel({ op: 'reset', key: LOCKED }))).toBe('missing');
+    expect(await t.run(channel({ op: 'hide', key: LOCKED }))).toBe('missing');
+    expect(await t.run(channel({ op: 'rename', key: SPORTS_1, name: 'X' }))).toBe('missing');
+    expect(await t.run(channel({ op: 'show', key: SPORTS_1 }))).toBe('missing');
+    expect([t.calls.edits, t.calls.changed]).toEqual([[], []]);
+    expect(await t.run(channel({ op: 'rename', key: NEWS_1, name: 'Mine' }))).toBeNull();
+    expect(t.calls.edits).toEqual([{ kind: 'channel', change: { op: 'rename', item: fav(NEWS_1), name: 'Mine' } }]);
   });
 });
 

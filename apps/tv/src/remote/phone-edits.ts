@@ -6,6 +6,7 @@ import type { RelayAckReason, RelayEdit } from '@lablo/protocol/relay-frames';
 import { railEntries, readLocks } from '../live/live-state';
 import { storedSources } from '../onboarding/engine-loader';
 import { favouriteItem } from '../player/favourite-menu';
+import { shutGroups, shutItem } from './as-locked';
 
 /**
  * A phone's lineup edits on the TV (RELAY step 78f1, ADR-017 "A phone's edits"): each wire edit
@@ -26,6 +27,9 @@ import { favouriteItem } from '../player/favourite-menu';
  * - **Channels:** `hide`, `rename` and `number` with the item; `show` and `reset` by key. **The
  *   PIN stays on the TV:** the wire has no `lock` or `unlock`, and a `reset` of a locked channel
  *   (its lock would go with its other changes) is `locked`.
+ * - **A family helper's** (step 79d1, `asLocked`, as-locked.ts): the TV reads as locked whatever
+ *   its session is: a locked group, a locked channel and a channel of a locked group are
+ *   `missing` (a reset too: not even its `locked` says it is there).
  * - **The answer:** `null` when it went through (then main's live screen reads again, `changed`);
  *   `refused` where a key would be (`free`), when the worker changed nothing (an edit past a cap
  *   too: `editProfile` gives false) and when a read or the write fails. The licence's lock doesn't
@@ -55,6 +59,8 @@ export interface PhoneEditsOptions {
   readonly free: () => boolean;
   /** The wall clock (epoch ms): a new favourite's or entry's `added`. */
   readonly now?: () => number;
+  /** A family helper's (step 79d1, as-locked.ts): the TV reads as locked whatever its session is. */
+  readonly asLocked?: boolean;
 }
 
 export interface PhoneEdits {
@@ -85,11 +91,25 @@ export function createPhoneEdits(options: PhoneEditsOptions): PhoneEdits {
     return { doc: profile === null ? null : profile.doc, records: storedSources(profile) };
   };
 
-  /** Live channel `key`'s item in the stored sources now (`null`: none, or locked while the session is). */
-  const itemOf = async (key: ContentKey, records: readonly StoredSource[]): Promise<CatalogItem | null> => {
-    const found = await engine.itemsByKey({ keys: [key], kind: 'live', sources: records.map((r) => r.id), limit: 1 });
+  const asLocked = options.asLocked === true;
+
+  /**
+   * Live channel `key`'s item in the stored sources now (`null`: none, or locked while the session
+   * is; a helper's: locked, or of a locked group, whatever the session).
+   */
+  const itemOf = async (key: ContentKey, doc: unknown, records: readonly StoredSource[]): Promise<CatalogItem | null> => {
+    const ids = records.map((r) => r.id);
+    const [found, shut] = await Promise.all([engine.itemsByKey({ keys: [key], kind: 'live', sources: ids, limit: 1 }), asLocked ? shutGroups(engine, ids) : null]);
     // (The worker checks each item's own key.)
-    return found.length > 0 ? found[0]! : null;
+    if (found.length === 0) return null;
+    const item = found[0]!;
+    if (shut === null) return item;
+    const edits = channelEditsOf(doc);
+    const locked = (k: string): boolean => {
+      for (let i = 0; i < edits.length; i += 1) if (edits[i]!.key === k && edits[i]!.locked === true) return true;
+      return false;
+    };
+    return shutItem(item, locked, shut) ? null : item;
   };
 
   /** Writes `edit`: null when it went through (main reads again), `refused` when it changed nothing. */
@@ -103,7 +123,7 @@ export function createPhoneEdits(options: PhoneEditsOptions): PhoneEdits {
     const { doc, records } = await stored();
     if (change.op === 'newList') {
       if (change.key === undefined) return save({ kind: 'favourite', change: { op: 'newList', id: change.id, name: change.name } }, true);
-      const item = await itemOf(change.key, records);
+      const item = await itemOf(change.key, doc, records);
       return item === null ? 'missing' : save({ kind: 'favourite', change: { op: 'newList', id: change.id, name: change.name, item: favouriteItem(item, now()) } }, true);
     }
     let list: FavouriteList | null = null;
@@ -111,7 +131,7 @@ export function createPhoneEdits(options: PhoneEditsOptions): PhoneEdits {
     for (let i = 0; i < lists.length; i += 1) if (lists[i]!.id === change.list) list = lists[i]!;
     if (list === null) return 'missing';
     if (change.op === 'add') {
-      const item = await itemOf(change.key, records);
+      const item = await itemOf(change.key, doc, records);
       return item === null ? 'missing' : save({ kind: 'favourite', change: { op: 'add', list: change.list, item: favouriteItem(item, now()) } }, true);
     }
     if ((change.op === 'remove' || change.op === 'move') && list.keys.indexOf(change.key) === -1) return 'missing';
@@ -124,7 +144,8 @@ export function createPhoneEdits(options: PhoneEditsOptions): PhoneEdits {
     const entries = railEntries(
       records.map((r, i) => ({ src: r.id, categories: infos[i]! })),
       { lists: [], hidden: [], order: groupOrderOf(doc) },
-      { unlocked: locks.unlocked, entry: false },
+      // (A helper's: never unlocked.)
+      { unlocked: locks.unlocked && !asLocked, entry: false },
     );
     const groups: GroupRef[] = [];
     const seen = Object.create(null) as Record<string, true>;
@@ -167,7 +188,7 @@ export function createPhoneEdits(options: PhoneEditsOptions): PhoneEdits {
 
   const channel = async (change: ChannelWire): Promise<RelayAckReason | null> => {
     const { doc, records } = await stored();
-    const item = await itemOf(change.key, records);
+    const item = await itemOf(change.key, doc, records);
     if (item === null) return 'missing';
     if (change.op === 'show') return save({ kind: 'channel', change: { op: 'show', key: item.key } }, false);
     if (change.op === 'reset') {

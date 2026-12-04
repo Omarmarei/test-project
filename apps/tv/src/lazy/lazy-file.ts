@@ -58,8 +58,11 @@ export interface LazyFile<T> {
   readonly under: ReadonlySignal<Focus | null>;
   /** Runs `then` with what the file gives: at once when it has loaded, else after the load. */
   use(then: (value: T) => void): void;
-  /** Loads the file with no loading screen, running nothing: `loaded` says when it is in. */
-  fetch(): void;
+  /**
+   * Loads the file with no loading screen, running nothing: `loaded` says when it is in. Answers
+   * with the file, or null when the load fails (step 79d1: a helper's request waits for it).
+   */
+  fetch(): Promise<T | null>;
 }
 
 const defaultTimers: SchedulerTimers = {
@@ -196,7 +199,10 @@ export function createLazyFile<T>(options: LazyFileOptions<T>): LazyFile<T> {
       start();
     },
     fetch() {
-      request().catch((error: unknown) => console.warn('A file of the app did not load', error));
+      return request().catch((error: unknown) => {
+        console.warn('A file of the app did not load', error);
+        return null;
+      });
     },
   };
 }

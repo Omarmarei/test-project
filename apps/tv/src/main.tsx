@@ -27,6 +27,7 @@ import type { RemoteFileHost } from './lazy/remote-file';
 import { createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './lazy/remote-file';
 import { createHelperLink, linkedHelpers } from './lazy/helper-link';
 import { HelperMarkRoot, loadMarkOnConnect } from './lazy/helper-mark-root';
+import { serveHelpers } from './lazy/helper-serve';
 import { createLazyFile } from './lazy/lazy-file';
 import type { LoadedSettings } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
@@ -417,8 +418,10 @@ const alerts = createAlertHost({
   activity: () => alertKey(),
 });
 
-/** The TV's helper phones (RELAY step 79b3a): a relay worker of its own listens at the TV's door while Lablo is open. */
-const helperLink = createHelperLink({ listener: () => dataEngine().helperListener(), relay: __RELAY_BASE__, lang: () => document.documentElement.lang });
+/** remote.js's host, made by the live screen (`showLive`): the helper's mark comes from it (step 79b3b), and a helper's answers (79d1). */
+const remoteHost = signal<RemoteFileHost | null>(null);
+/** The TV's helper phones (RELAY step 79b3a): a relay worker of its own listens at the TV's door while Lablo is open; remote.js answers them. */
+const helperLink = createHelperLink({ listener: () => dataEngine().helperListener(), relay: __RELAY_BASE__, lang: () => document.documentElement.lang, serve: serveHelpers(remoteHost) });
 /**
  * The TV listens for its helper phones once the live screen's language is in, after that paint
  * (step 79b3b: the listener says the page's language in each hello; at the start's first paint
@@ -426,8 +429,6 @@ const helperLink = createHelperLink({ listener: () => dataEngine().helperListene
  * language reads the record again (the hello keeps the language it started with).
  */
 const listenForHelpers = (): void => afterPaint(() => helperLink.start());
-/** remote.js's host, made by the live screen (`showLive`): the helper's mark comes from it (step 79b3b). */
-const remoteHost = signal<RemoteFileHost | null>(null);
 // The first helper to connect loads remote.js quietly, for its mark.
 loadMarkOnConnect(helperLink, remoteHost);
 
