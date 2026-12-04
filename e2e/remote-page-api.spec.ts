@@ -59,7 +59,7 @@ import { misfits } from './text-fit';
  * `2001:db8:79a3:<0x80 + seed>::/64` in Arabic): the button under the tabs opens the form with the
  * phone's kind as its name; a blank name says so and sends nothing; Cancel goes back. Asked, the page
  * shows the six digits while the TV (here with a database of its own, fake-indexeddb) asks; the TV's
- * `refused`, `busy` and `full` each show a line with "Try again"; Allow keeps the TV's helper key in
+ * `refused`, `busy`, `locked` and `full` each show a line with "Try again"; Allow keeps the TV's helper key in
  * the page's IndexedDB `lablo-helper`, and the TV lists the phone by its name. A browser that won't
  * open IndexedDB sends nothing and says so. Each step fits at both widths, in both languages.
  *
@@ -2013,6 +2013,7 @@ const HELPER_NAMES = { en: "Noor's phone in the kitchen 22", ar: 'هاتف نو�
 const HELPER_NOTES: ReadonlyArray<readonly [RelayAckReason, MessageKey]> = [
   ['refused', 'remote.helperRefused'],
   ['busy', 'remote.helperBusy'],
+  ['locked', 'remote.searchLocked'],
   ['full', 'remote.helperFull'],
 ];
 

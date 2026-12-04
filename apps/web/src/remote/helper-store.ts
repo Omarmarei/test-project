@@ -50,7 +50,6 @@ function isHelperTv(value: unknown): value is HelperTv {
     isKey(tv.pk) &&
     isKey(tv.tvKey) &&
     (RELAY_TV_PLATFORMS as readonly unknown[]).includes(tv.tv) &&
-    typeof tv.added === 'number' &&
     Number.isFinite(tv.added)
   );
 }
@@ -64,9 +63,9 @@ function storeOf(db: IDBDatabase): HelperStore {
           const tvs = tx.objectStore(HELPER_TVS);
           const all = tvs.getAll();
           all.onsuccess = () => {
-            for (const old of all.result as unknown[]) {
-              const id = (old as { id?: unknown } | null)?.id;
-              if ((old as { tvKey?: unknown } | null)?.tvKey === tv.tvKey && typeof id === 'string' && id !== tv.id) tvs.delete(id);
+            // Every record has its key at `id` (the store's keyPath); the put after a delete of the same id wins.
+            for (const old of all.result as ReadonlyArray<{ readonly id: IDBValidKey; readonly tvKey?: unknown }>) {
+              if (old.tvKey === tv.tvKey) tvs.delete(old.id);
             }
             tvs.put(tv);
           };
@@ -104,8 +103,8 @@ export function openHelperStore(factory: IDBFactory | null): Promise<HelperStore
         open.result.createObjectStore(HELPER_TVS, { keyPath: 'id' });
       };
       open.onsuccess = () => resolve(storeOf(open.result));
+      // Version 1 upgrades only a database that isn't there yet, so no open connection can block it.
       open.onerror = () => resolve(null);
-      open.onblocked = () => resolve(null);
     } catch {
       resolve(null);
     }

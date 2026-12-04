@@ -13,14 +13,16 @@ import { freshFactory } from '../packages/data/src/test-support';
 const key = (fill: number): string => 'A'.repeat(42) + 'AEIMQUYcgkosw048'[fill % 16];
 const tvOf = (id: string, tvKey: string, added: number, tv: HelperTv['tv'] = 'tizen'): HelperTv => ({ id, sk: key(1), pk: key(2), tvKey, tv, added });
 
-/** The raw records in the store, as 79c would find them. */
+/** The raw records in the store, as 79c would find them, and the store's keyPath. */
 function raw(factory: IDBFactory): Promise<unknown[]> {
   return new Promise((resolve, reject) => {
     const open = factory.open(HELPER_DB);
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const db = open.result;
-      const all = db.transaction(HELPER_TVS, 'readonly').objectStore(HELPER_TVS).getAll();
+      const store = db.transaction(HELPER_TVS, 'readonly').objectStore(HELPER_TVS);
+      expect(store.keyPath).toBe('id');
+      const all = store.getAll();
       all.onsuccess = () => {
         db.close();
         resolve(all.result as unknown[]);
@@ -89,6 +91,8 @@ describe("the phone's helper store (step 79a3)", () => {
       { ...good, id: 'k5', added: '1000' },
       { ...good, id: 'k6', added: Number.NaN },
       { id: 'k7' },
+      // Another version's number id (a valid key, not this version's).
+      { ...good, id: 8 },
     ]) {
       await putRaw(factory, bad);
     }

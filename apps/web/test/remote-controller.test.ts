@@ -5,6 +5,7 @@ import type { RelayPhoneBody } from '@lablo/protocol/relay-frames';
 import { readPhoneBody } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
 import type { PhoneEndReason, PhoneSocket } from '../src/remote/phone-relay';
+import { PHONE_PENDING_MAX } from '../src/remote/phone-relay';
 import type { HelperStore, HelperTv } from '../src/remote/helper-store';
 import type { RemoteDeps } from '../src/remote/remote';
 import { startRemote } from '../src/remote/remote';
@@ -971,6 +972,27 @@ describe('"Keep this phone as a helper" (step 79a3)', () => {
     h.s.remote.trust('Next');
     await settle();
     expect(h.sent().map((body) => (body as { name: string }).name)).toEqual(['Noor', 'Next']);
+  });
+
+  it('says busy when the page has as many requests waiting as it may, and sends no trust', async () => {
+    const store = fakeStore();
+    const h = helping(store.open);
+    for (let i = 0; i < PHONE_PENDING_MAX; i += 1) void h.s.remote.key('OK');
+    h.s.remote.trust('Noor');
+    await settle();
+    expect(h.answers()).toEqual([{ type: 'helperAnswer', note: 'busy' }]);
+    expect(h.sent().map((body) => body?.k)).toEqual(Array(PHONE_PENDING_MAX).fill('key'));
+    expect(store.counts).toEqual({ opened: 1, closed: 1 });
+  });
+
+  it('keeps nothing without a store: nothing goes, and the page hears storage', async () => {
+    const s = setup();
+    const tv = taken(s);
+    const before = s.socket().sent.length;
+    s.remote.trust('Noor');
+    await settle();
+    expect(s.socket().sent.slice(before).map((frame) => read(tv, frame))).toEqual([]);
+    expect(s.events.filter((e) => e.type === 'helperAnswer')).toEqual([{ type: 'helperAnswer', note: 'storage' }]);
   });
 
   it('asks nothing from a link that doesn’t work', async () => {

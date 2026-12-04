@@ -131,8 +131,8 @@ const HELPER_ACKS: readonly HelperNote[] = ['refused', 'full', 'busy', 'locked']
 /** What a `trust`'s answer other than `trusted` says: the TV's reason, the client's own `busy`, or no answer. */
 function helperNoteOf(outcome: PhoneOutcome): HelperNote {
   if (!outcome.ok) return outcome.why === 'busy' ? 'busy' : 'failed';
-  const why = outcome.answer.k === 'ack' ? outcome.answer.why : undefined;
-  return why !== undefined && (HELPER_ACKS as readonly string[]).includes(why) ? (why as HelperNote) : 'refused';
+  const why: unknown = outcome.answer.k === 'ack' ? outcome.answer.why : undefined;
+  return (HELPER_ACKS as readonly unknown[]).includes(why) ? (why as HelperNote) : 'refused';
 }
 
 /**
@@ -323,7 +323,7 @@ export function startRemote(hash: string, deps: RemoteDeps): Remote {
   const ask = async (name: string): Promise<HelperNote | null> => {
     let store: HelperStore | null = null;
     try {
-      store = deps.helpers === undefined ? null : await deps.helpers();
+      store = (await deps.helpers?.()) ?? null;
     } catch {
       store = null;
     }
