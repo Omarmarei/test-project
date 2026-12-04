@@ -692,6 +692,10 @@ describe("the remote page's controller", () => {
     // Nothing on its way: a read goes at once.
     s.remote.prefs();
     expect(p.sent()[3]).toEqual({ k: 'prefs', n: 5 });
+    // A read while it goes, with no change waiting, sends nothing after it.
+    s.remote.prefs();
+    await p.answer({ k: 'prefs', re: 5, ...PREFS });
+    expect(p.sent()).toHaveLength(4);
   });
 
   it("notes a helper's settings the TV refused, for any reason, and one with no answer", async () => {

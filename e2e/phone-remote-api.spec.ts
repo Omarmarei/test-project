@@ -124,7 +124,11 @@ import { misfits } from './text-fit';
  * pages'): the phones played in Node join from a /64 of their own (`NODE_PHONES`, 2001:db8:70e0::/48;
  * the helper listener's phone from 79b3a's). Since step 79b3a a TV sits at its door after each
  * "Allow", and the helper tests' Node phones from 127.0.0.1 took the run's busiest minute past 60
- * (leg 301: 72 counted, e2e/remote-page-api.spec.ts's next rooms refused).
+ * (leg 301: 72 counted, e2e/remote-page-api.spec.ts's next rooms refused). The helper tests'
+ * TVs, pages and doors still join from 127.0.0.1, and their two locales side by side took a minute
+ * to 62 (leg 312), so playwright.web.config.ts runs every test whose title has "(step 79" one at a
+ * time in its own project (`tv-helpers`), first, beside the licence specs. A new helper test's
+ * title needs it too.
  */
 
 /** The relay's room opens, as the TV's companion worker asks them. */

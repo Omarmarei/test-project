@@ -19,6 +19,10 @@ import { REMOTE_RELAY_LOG, REMOTE_RELAY_ORIGIN, REMOTE_RELAY_PORT, REMOTE_RELAY_
 const PORT = Number(process.env.LABLO_WEB_E2E_PORT ?? 3101);
 /** The TV's dev app; `pnpm e2e` uses 5391. */
 const TV_PORT = Number(process.env.LABLO_WEB_E2E_TV_PORT ?? 5393);
+/** The `tv` projects' specs' folder and browser: the TV canvas is 1920x1080, as in `pnpm e2e`. */
+const TV = { testDir: 'e2e', use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, baseURL: `http://localhost:${TV_PORT}` } };
+/** The helper tests (RELAY step 79), by their titles: the `tv-helpers` project's, left out of `tv`'s. */
+const HELPER_TESTS = /\(step 79/;
 
 export default defineConfig({
   fullyParallel: true,
@@ -31,10 +35,15 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
+    // The helper tests (step 79: e2e/phone-remote-api.spec.ts's titles with "(step 79"), one at a time in one worker, and
+    // first, so they run beside the licence specs, which join no relay. Their TVs, phone pages and doors join from
+    // 127.0.0.1, which the relay allows 60 joins a minute: the two locales side by side took a minute to 62 (leg 312).
+    { ...TV, name: 'tv-helpers', testMatch: /phone-remote-api\.spec\.ts$/, grep: HELPER_TESTS, fullyParallel: false },
     { name: 'phone', testDir: 'apps/web/e2e', use: { ...devices['Pixel 7'], baseURL: `http://127.0.0.1:${PORT}` } },
     {
+      ...TV,
+      grepInvert: HELPER_TESTS,
       name: 'tv',
-      testDir: 'e2e',
       // The TV's pairing against the real API (step 31c3), the "no plaintext" run with the real phone page (step 31e),
       // step 32's wipe restored from the real backup routes (step 32d1), a backup without logins (step 32d4b), and a voucher
       // unlocking a locked TV (step 72d); the licence specs after it (steps 73a-75a2b: the LG's Paymentwall purchase last), and
@@ -42,8 +51,6 @@ export default defineConfig({
       // and "Buy on your phone" with the QR's link opened on a phone (step 78w4b2b), and a code bought on the website typed on a TV (step 78w5),
       // and "Not now"'s row with no trial (step 78x1b).
       testMatch: /(pairing-api|no-plaintext|backup-api|backup-logins|licence-voucher-api|licence-household-api|licence-seats-api|licence-link-api|licence-add-tv-api|licence-two-tvs-api|licence-buy-api|licence-reinstall-api|licence-paymentwall-api|licence-samsung-api|licence-phone-api|licence-website-api|licence-no-trial-api|phone-remote-api|relay-no-plaintext)\.spec\.ts$/,
-      // The TV canvas is 1920x1080, as in `pnpm e2e`.
-      use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, baseURL: `http://localhost:${TV_PORT}` },
     },
     { name: 'remote', testDir: 'e2e', testMatch: /remote-page-api\.spec\.ts$/, use: { ...devices['Pixel 7'], baseURL: `http://127.0.0.1:${PORT}` } },
   ],

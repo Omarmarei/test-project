@@ -22,7 +22,8 @@ interface FakeLineup extends PhoneLineup {
   dropped: number;
 }
 
-function setup() {
+/** `noSettings`: main passes no `settings` getter at all (remote.js's options leave it out). */
+function setup(options: { readonly noSettings?: boolean } = {}) {
   const state = { gated: false, failLineup: false, editWhy: null as RelayAckReason | null | 'throw', settings: 'in' as 'in' | 'none' | 'throw', large: false };
   const lineups: FakeLineup[] = [];
   const edits: { options: PhoneEditsOptions | null; asked: RelayEdit[] } = { options: null, asked: [] };
@@ -61,7 +62,7 @@ function setup() {
   const requests = createHelperRequests({
     lineup: {} as PhoneLineupOptions['sources'],
     edits: {} as PhoneEditsOptions['sources'],
-    settings: () => (state.settings === 'none' ? null : settings),
+    ...(options.noSettings === true ? {} : { settings: () => (state.settings === 'none' ? null : settings) }),
     gated: () => state.gated,
     lifecycle: (listener) => {
       heard = listener;
@@ -217,6 +218,14 @@ describe("a helper's requests on the TV (step 79d1)", () => {
     t.state.settings = 'throw';
     t.ask(1, { k: 'prefs', n: 4, set: { large: true } });
     expect(t.answers).toEqual([1, 2, 3, 4].map((n) => [1, { k: 'ack', re: n, why: 'refused' }]));
+    expect(t.told).toEqual([]);
+  });
+
+  it("refuses a helper's settings when main passes no settings getter at all", () => {
+    const t = setup({ noSettings: true });
+    t.ask(1, { k: 'prefs', n: 1 });
+    t.ask(1, { k: 'prefs', n: 2, set: { large: true } });
+    expect(t.answers).toEqual([1, 2].map((n) => [1, { k: 'ack', re: n, why: 'refused' }]));
     expect(t.told).toEqual([]);
   });
 
