@@ -15,8 +15,8 @@ You are the next leg of relay run `iptv-20261101-214120`, or leg 312's own tab c
   - **Docs:** ADR-017 and architecture.md "Built in step 79d2". Sizes (Tizen): main.js 496.9 of 500 KB, remote.js 29.4, the relay worker 126.2 of 150. No new polyfill.
   - **Gates:** full `pnpm test` 503 files (14,685 passed), typecheck, lint, rights-names.
   - **PR #335** (head `c02fa19`): **all 10 checks green.** The repo was made public for CI and is **PRIVATE** again.
-  - **Not merged.** Omar asked the leg to pause and wait for his answer. The auto-mode classifier then refused `gh pr merge`. The leg ended as needs-you.
-- **Next:** merge PR #335, tick 79d2, then 79d3.
+  - Omar asked the leg to pause before the merge, and the classifier refused `gh pr merge` meanwhile. On his "continue relay" (2026-12-05), **PR #335 merged as `af831eb`** and 79d2 was ticked.
+- **Next:** 79d3.
 
 ## Read first (keep it narrow: memory relay-leg-context-budget)
 1. **RELAY.md 79d2's "Leg 312" note** (grep `Leg 312** (2026-12-04)`, about 6 lines) and log row 312 (the file's last line).
@@ -25,20 +25,17 @@ You are the next leg of relay run `iptv-20261101-214120`, or leg 312's own tab c
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean apart from gitignored files.
-   - `log --oneline -3` shows this handover's commit, then `c02fa19` and `a275372`.
-   - The handover commit is **local only**. `origin/relay/...` is at `c02fa19`.
-   - `gh pr view 335 -R Omarmarei/Lablo --json state` says OPEN.
+   - `log --oneline -3` shows the tick commit, then `6daed6d` (this handover) and `c02fa19`, all pushed.
+   - `origin/main` is `af831eb` (PR #335).
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-2. **Merge PR #335**, once Omar's answer allows it (his standing rule: IPTV PRs merge on green CI). Use `gh pr merge 335 -R Omarmarei/Lablo --merge` (merge commit, branch kept). Its checks ran on `c02fa19`, so no rerun is needed **as long as nothing is pushed first**. If the merge needs CI again, flip the repo public first (PR routine below).
-3. **Then tick 79d2:** add "merged as PR #335 (`<merge sha>`)" under it, put the merge in log row 312, commit, and push the branch. A push after the merge starts no CI, since the PR is closed.
-4. **79d3** (about two legs): units first, then the e2e, mutation, docs and the PR. **Its e2e test titles need "(step 79"**, or the tests land in `tv` beside the others and break the join budget.
+2. **79d3** (about two legs): units first, then the e2e, mutation, docs and the PR. **Its e2e test titles need "(step 79"**, or the tests land in `tv` beside the others and break the join budget.
 
 ## Git state to expect
 - **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`:
-  - commits: this handover's (local, unpushed), `c02fa19` (PR #335's head, pushed), `a275372`, `1ec8859`, `f962f18`, `6773369`, `f9d38b0`, `938506c`, `dcaddbc`, …
-  - The branch lacks main's `2cda718`. That is harmless; **don't rebase.**
-- **origin/main** is `2cda718`. PR #335 is OPEN and green. The repo is PRIVATE.
+  - commits: the tick, `6daed6d` (this handover), `c02fa19` (PR #335's head), `a275372`, `1ec8859`, …; all pushed.
+  - The branch lacks main's merge commits `2cda718` and `af831eb`. That is harmless (the next PR's merge-base is `c02fa19`); **don't rebase.**
+- **origin/main** is `af831eb`. No PR is open. The repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: the relay never touched it. Its `.wrangler/` is untracked and not ours.
 - **Local dev database** `lablo` at `20261204120000_household_seat_removals` (unchanged). **Nothing is in production.**
 - **Gitignored but present:**
@@ -53,8 +50,8 @@ You are the next leg of relay run `iptv-20261101-214120`, or leg 312's own tab c
   - the join count (43 of 60);
   - mutation 80/80;
   - the full `pnpm test`, typecheck, lint, rights-names, `pnpm build:tv` sizes;
-  - all 10 CI checks on `c02fa19`.
-- **Not yet:** the merge.
+  - all 10 CI checks on `c02fa19`, and the merge (`af831eb`).
+- **Not yet:** nothing from 79d2.
 - **Migrations and deploys:** none. Definition of Done items 3-4 are N/A until step 34.
 
 ## Gotchas and lessons
@@ -63,7 +60,7 @@ You are the next leg of relay run `iptv-20261101-214120`, or leg 312's own tab c
 - **A new helper e2e needs "(step 79" in its title** to land in `tv-helpers`.
 - **A reaped e2e mutation run leaves its mutant in place.** The script's `finally` never runs. `git restore` the file, check free memory, then finish the rest in the foreground by name (memory `bg-watcher-memory-reap`).
 - **After Omar says "pause", the classifier may refuse a merge** even on green CI. Don't work around it: flip private, leave the PR open, and ask.
-- **Never push the handover commit before PR #335 merges.** A push to the PR's head reruns CI, and a private repo's jobs are refused for billing.
+- **Never push to an open PR's branch after its CI has run on a private repo.** A push to the PR's head reruns CI, and a private repo's jobs are refused for billing.
 
 **Still true from earlier legs** (full lists: `git show a275372:HANDOVER.md`, `git show f962f18:HANDOVER.md`):
 - **A new remote.js option must also be forwarded by `createRemoteFileHost`** (`apps/tv/src/lazy/remote-file.ts`).
@@ -96,7 +93,7 @@ You are the next leg of relay run `iptv-20261101-214120`, or leg 312's own tab c
 - **TVs:** the Samsung smoke runs every 5th leg (next: 315), only when the TV answers by itself. 79f is `[needs TV]`.
 
 ## Open decisions and gates
-All in [docs/omar-checklist.md](docs/omar-checklist.md). **New this leg:** Omar's answer to the pause ("continue?"), which also unlocks PR #335's merge. Still waiting: §2's "79d" calls and the earlier ones, §3's privacy line and counsel, §5's 50 live rooms per address, §1's no-ID question, and §6's step-34 migrations.
+All in [docs/omar-checklist.md](docs/omar-checklist.md). Nothing new: Omar answered the pause with "continue relay" (2026-12-05). Still waiting: §2's "79d" calls and the earlier ones, §3's privacy line and counsel, §5's 50 live rooms per address, §1's no-ID question, and §6's step-34 migrations.
 
 ## Carry-forward reminders for Omar
 - **Everything standing is in [docs/omar-checklist.md](docs/omar-checklist.md).** Most urgent:
