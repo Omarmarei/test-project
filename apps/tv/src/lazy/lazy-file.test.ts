@@ -421,6 +421,21 @@ describe('a quiet load (RELAY step 79b3b)', () => {
     expect(file.loaded.value).toBe('remote');
     expect(tries).toBe(2);
   });
+
+  it("answers with the file once it is in, or null when the load fails (step 79d1: a helper's request waits for it)", async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { loads, file } = setup();
+    const failed = file.fetch();
+    loads.reject(new Error('offline'));
+    expect(await failed).toBeNull();
+    const first = file.fetch();
+    const second = file.fetch();
+    loads.resolve('remote');
+    expect([await first, await second]).toEqual(['remote', 'remote']);
+    // In already: at once, no load.
+    expect(await file.fetch()).toBe('remote');
+    expect(loads.count).toBe(2);
+  });
 });
 
 describe('a loading screen of its own (RELAY step 69c2)', () => {

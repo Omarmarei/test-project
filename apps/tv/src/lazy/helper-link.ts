@@ -1,5 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { computed, signal } from '@preact/signals';
+import type { RelayAnswer, RelayRequest } from '@lablo/data/client';
 import type { HelperListenerSession } from '../data/engine';
 import type { HelpersEngine } from '../settings/helpers-page';
 
@@ -27,7 +28,9 @@ import type { HelpersEngine } from '../settings/helpers-page';
  *   the link isn't a person's action, so nothing is said.
  * - `connected`: the helpers connected now (each `helper` until its `helperLeft`), cleared when the
  *   listener ends.
- * - Until step 79d a helper's requests are acked `refused`.
+ * - A helper's requests go to `serve` (step 79d1: remote.js's, through main's `serveHelpers`),
+ *   each answered once on its own session; each session's end goes there too (its `helperLeft`,
+ *   or every connected one when the listener ends). With no `serve` each is acked `refused`.
  *
  * An empty relay origin (`__RELAY_BASE__` in a build without a relay) starts nothing.
  */
@@ -46,6 +49,16 @@ export interface HelperLinkOptions {
   readonly relay: string;
   /** The TV's language tag, read at each `listen` (`remoteLang` makes it two letters). */
   readonly lang: () => string;
+  /** What answers a helper's requests (step 79d1: remote.js's, `serveHelpers`); none: each is `refused`. */
+  readonly serve?: HelperServe;
+}
+
+/** Answers helper sessions' requests (step 79d1). */
+export interface HelperServe {
+  /** Helper session `id`'s request: `answer` sends its one answer. */
+  request(id: number, body: RelayRequest, answer: (body: RelayAnswer) => void): void;
+  /** Helper session `id` ended: its `helperLeft`, or the listener's end. */
+  left(id: number): void;
 }
 
 export interface HelperLink {
@@ -72,6 +85,7 @@ export function remoteLang(tag: string): string {
 }
 
 export function createHelperLink(options: HelperLinkOptions): HelperLink {
+  const { serve } = options;
   const connected = signal<readonly ConnectedHelper[]>([]);
   let session: HelperListenerSession | null = null;
   /** Whether `session`'s `listen` answered `listening` (it sits at the door). */
@@ -84,7 +98,10 @@ export function createHelperLink(options: HelperLinkOptions): HelperLink {
     session = null;
     sitting = false;
     again = false;
-    if (connected.value.length > 0) connected.value = [];
+    const was = connected.value;
+    if (was.length > 0) connected.value = [];
+    // Every helper's session ends with the listener (a new one numbers its sessions afresh).
+    for (let i = 0; i < was.length; i += 1) serve?.left(was[i]!.id);
     ended.close();
   };
 
@@ -132,10 +149,13 @@ export function createHelperLink(options: HelperLinkOptions): HelperLink {
     });
     opened.on('helperLeft', (left) => {
       connected.value = connected.value.filter((helper) => helper.id !== left.id);
+      serve?.left(left.id);
     });
-    // Until step 79d nothing a helper asks is done.
+    // Step 79d1: remote.js answers (`serve`); without it nothing a helper asks is done.
     opened.on('helperRequest', (request) => {
-      opened.answer(request.id, { k: 'ack', re: request.body.n, why: 'refused' }).catch(ignore);
+      const answer = (body: RelayAnswer): void => void opened.answer(request.id, body).catch(ignore);
+      if (serve === undefined) answer({ k: 'ack', re: request.body.n, why: 'refused' });
+      else serve.request(request.id, request.body, answer);
     });
     opened.on('stopped', () => end(opened));
     listen(opened);

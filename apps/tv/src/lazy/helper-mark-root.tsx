@@ -23,7 +23,7 @@ export function loadMarkOnConnect(link: Pick<HelperLink, 'connected'>, host: Mar
   return effect(() => {
     const made = host.value;
     if (made === null || link.connected.value.length === 0) return;
-    if (made.file.loaded.value === null) made.file.fetch();
+    if (made.file.loaded.value === null) void made.file.fetch();
   });
 }
 

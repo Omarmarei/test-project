@@ -19,7 +19,9 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { keptTvs } from './phone-helpers';
 import { RemoteDriver } from './remote-driver';
 import { REMOTE_RELAY_ORIGIN, REMOTE_RELAY_TTL_MS } from './remote-relay';
-import { rows as liveRows } from './live-rows';
+import { catalog, rows as liveRows } from './live-rows';
+import { chips, toLastEntry, typePin } from './parental-steps';
+import { pinFields, restartWith } from './profile-edit';
 import { fromSettingsRow, openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import type { Misfit } from './text-fit';
 import { misfits } from './text-fit';
@@ -2133,6 +2135,212 @@ for (const { locale, tag, n } of [
         });
         // The browser's own lines for the answers this test makes fail (the 429, the abort, the closed door's 404) aside.
         expect(phoneErrors.filter((error) => !error.startsWith('console: Failed to load resource'))).toEqual([]);
+      });
+    } finally {
+      for (const one of open) one.close();
+      await context.close();
+    }
+    expect(found).toEqual({});
+    expect(errors).toEqual([]);
+  });
+}
+
+const PIN = '2468';
+const ADULT_GROUP = catalog.liveCategories.find((c) => c.id === catalog.live.find((ch) => ch.adult)!.categoryId)!.name;
+
+/**
+ * Step 79d1, the helper's lineup: Gran kept from a phone in Node, then a Pixel 7 page kept through a
+ * new code's QR; then a PIN set on the TV (written to its profile, the app started again: with a
+ * PIN, "Allow" asks it first). On `/h`, Connect opens the TV's lineup on the card: home, the
+ * source's groups without the locked 18+ one, a group's channels as rows that play nothing, each
+ * with its Edit. The TV unlocked with its PIN on its rail: the helper's groups still lack it. From
+ * the phone, "Radio Test" hidden and a new list made from the picker with a channel in it: the
+ * TV's rail shows both. Gran from Node: its key, play and search refused, its lineup without the
+ * locked group, which it can't open (`missing`). Four phone joins a locale (the two QR joins, the
+ * page's connect, Gran's). Text-fit at 412 and 320 px.
+ */
+for (const { locale, tag, n } of [
+  { locale: 'en-US', tag: 'en', n: 1 },
+  { locale: 'ar-SA', tag: 'ar', n: 2 },
+] as const) {
+  test(`the helper's lineup (step 79d1): the TV's lineup on /h, read as locked while the TV is unlocked; edits on the TV's rail; a helper's play refused (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(300_000);
+    const ar = tag === 'ar';
+    const next = ar ? 'LEFT' : 'RIGHT';
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const block = (0x100 * n + SEED).toString(16);
+    const rooms = await routeRooms(page, `2001:db8:79d1:${block}::1`);
+    const screen: Locator = page.getByTestId('remote');
+    const name = ar ? 'هاتف ليلى' : "Layla's phone";
+    const listName = ar ? 'سهرة' : 'Evening';
+    const say = (key: PhoneKey, values?: Readonly<Record<string, string | number>>): string => phoneSay(tag, key, values);
+    const gran = { keys: newBoxKeyPair(), id: '', name: 'Gran' };
+    const found: Record<string, unknown> = {};
+    const open: { close(): void }[] = [];
+    const context = await browser.newContext({ ...devices['Pixel 7'], locale });
+
+    try {
+      await withFront(async (front) => {
+        const query = `locale=${locale}&api=${encodeURIComponent(front.origin)}`;
+        await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
+        await openSettings(remote, next);
+        await toSettingsRow(remote, 'remote');
+        await remote.press('OK');
+        await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+        await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+        const phone = await context.newPage();
+        const phoneErrors = trackErrors(phone);
+        await routeHelperPage(phone, `2001:db8:79d1:${block}::3`);
+        const view = phone.getByTestId('remote');
+        const lineup = phone.getByTestId('lineup');
+        const rows = phone.getByTestId('lineup-row');
+        const shelf = (scope: string): Locator => phone.locator(`[data-testid="lineup-shelf"][data-scope="${scope}"]`);
+        const acts = phone.getByTestId('lineup-acts');
+        /** Row `i`'s Edit, then its action `act`. */
+        const act = async (i: number, which: string): Promise<void> => {
+          await phone.getByTestId('lineup-edit').nth(i).click();
+          await acts.locator(`[data-act="${which}"]`).click();
+        };
+        /** Each row as the phone shows it: its element, its number (channels), its name, its meta line. */
+        const listed = (): Promise<string[][]> =>
+          rows.evaluateAll((all) =>
+            all.map((row) => [
+              row.tagName.toLowerCase(),
+              row.querySelector('[data-testid="lineup-num"]')?.textContent ?? '',
+              row.querySelector('.phone__hit-name')!.textContent ?? '',
+              row.querySelector('.phone__hit-meta')?.textContent ?? '',
+            ]),
+          );
+        const count = (k: number): string => say('remote.lineupCount', { n: k });
+        const groups = LINEUP_GROUPS.map(([group, k]) => ['button', '', group, count(k)]);
+        let tvKey = '';
+        let door = '';
+
+        await test.step('Gran kept from a phone in Node; a new code; this phone kept through its page; a PIN set, the app started again; /h, Connect: the lineup\'s home', async () => {
+          const qr = await nodePhone((await screen.getAttribute('data-link'))!, tag);
+          open.push(qr.relay);
+          const asked = qr.relay.request({ k: 'trust', key: toBase64Url(gran.keys.publicKey), name: gran.name });
+          await expectShown(page, 'phone-trust');
+          await remote.press('OK');
+          const outcome = await asked;
+          expect(outcome).toMatchObject({ ok: true, answer: { k: 'trusted' } });
+          ({ key: tvKey, door } = (outcome as { answer: { key: string; door: string } }).answer);
+          await expectShown(page, '');
+          qr.relay.close();
+          await expect(screen).toHaveAttribute('data-phone', 'left');
+          const first = await screen.getAttribute('data-link');
+          await remote.go(next, 'phone-remote/actions/1');
+          await remote.press('OK');
+          await expect(screen).not.toHaveAttribute('data-link', first!, { timeout: 15_000 });
+          await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+          expect(rooms.opened()).toBe(2);
+
+          await phone.goto((await screen.getAttribute('data-link'))!);
+          await expect(view).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
+          await phone.getByTestId('helper-open').click();
+          await phone.getByTestId('helper-name').fill(name);
+          await phone.getByTestId('helper-ask').click();
+          await expectShown(page, 'phone-trust');
+          await remote.press('OK');
+          await expect(phone.getByTestId('helper')).toHaveAttribute('data-step', 'done');
+          await expectShown(page, '');
+          await phone.getByTestId('helper-tvs').click();
+          await expect(view).toHaveAttribute('data-view', 'tvs', { timeout: 10_000 });
+          // The PIN after the "Allow"s (with one, "Allow" asks it first); the start listens for the helpers again.
+          await restartWith(page, { parental: pinFields(PIN) }, `/?${query}`);
+          await settled(page.getByTestId('live'));
+          await remote.expectFocus('live/channels/0');
+
+          await phone.getByTestId('tv-connect').click();
+          await expect(view).toHaveAttribute('data-view', 'connected', { timeout: 20_000 });
+          await expect(lineup).toHaveAttribute('data-view', 'home');
+          await expect(shelf('lists').getByTestId('lineup-line')).toHaveText(say('remote.lineupNoLists'));
+          expect(await listed()).toEqual([['button', '', new URL(`http://${host}`).hostname, '']]);
+          // The lineup sits between the link's line and Disconnect; no tabs until step 79d2.
+          await expect(phone.getByTestId('tabs')).toHaveCount(0);
+          const [line, panel, disconnect] = await Promise.all([phone.getByTestId('status').boundingBox(), lineup.boundingBox(), phone.getByTestId('tv-disconnect').boundingBox()]);
+          expect(line!.y).toBeLessThan(panel!.y);
+          expect(panel!.y + panel!.height).toBeLessThanOrEqual(disconnect!.y);
+          await phoneFits(phone, `helper-lineup-${tag}-home`, found);
+        });
+
+        await test.step("the source's groups without the locked one; a group's channels play nothing and keep their Edit", async () => {
+          await shelf('sources').getByTestId('lineup-row').click();
+          await expect(lineup).toHaveAttribute('data-view', 'groups');
+          await expect(rows).toHaveCount(LINEUP_GROUPS.length);
+          expect(await listed()).toEqual(groups);
+          await rows.filter({ hasText: 'Test News' }).click();
+          await expect(lineup).toHaveAttribute('data-view', 'group');
+          await expect(rows).toHaveCount(LINEUP_NEWS.length);
+          expect(await listed()).toEqual(LINEUP_NEWS.map(([num, channel]) => ['div', num, channel, '']));
+          await expect(phone.getByTestId('lineup-edit')).toHaveCount(LINEUP_NEWS.length);
+          // A tap on a channel's row plays nothing on the TV.
+          await rows.nth(0).click();
+          await phoneFits(phone, `helper-lineup-${tag}-group`, found);
+          await expect(page.getByTestId('player-name')).toHaveCount(0);
+          await remote.expectFocus('live/channels/0');
+        });
+
+        await test.step('the TV unlocked with its PIN on its rail: the helper\'s groups still lack the locked one', async () => {
+          await toLastEntry(remote, ar, LINEUP_GROUPS.length + 2);
+          await remote.go('OK', 'pin/pad/0');
+          await typePin(remote, PIN);
+          await expect.poll(() => chips(page)).toContain(`open ${ADULT_GROUP}`);
+          await phone.getByTestId('lineup-back').click();
+          await expect(lineup).toHaveAttribute('data-view', 'groups');
+          await expect(rows).toHaveCount(LINEUP_GROUPS.length);
+          expect(await listed()).toEqual(groups);
+          expect(await phone.getByTestId('lineup').textContent()).not.toContain(ADULT_GROUP);
+        });
+
+        await test.step('"Radio Test" hidden and a list made with a channel from the phone: the TV\'s rail shows both', async () => {
+          await act(4, 'hide');
+          await expect(acts).toHaveCount(0);
+          await expect.poll(async () => (await listed())[4]).toEqual(['button', '', 'Radio Test', `${count(1)} · ${say('remote.mark.hidden')}`]);
+          await rows.filter({ hasText: 'Test News' }).click();
+          await expect(lineup).toHaveAttribute('data-view', 'group');
+          await act(1, 'pick');
+          await phone.getByTestId('lineup-pick-new').click();
+          await phone.getByTestId('lineup-input').fill(listName);
+          await phone.getByTestId('lineup-save').click();
+          await expect(acts).toHaveCount(0);
+          await expect.poll(async () => (await listed())[1]).toEqual(['div', LINEUP_NEWS[1][0], LINEUP_NEWS[1][1], say('remote.mark.fav')]);
+          await expect(phone.getByTestId('lineup-edit-note')).toHaveCount(0);
+          await phoneFits(phone, `helper-lineup-${tag}-picked`, found);
+          await expect.poll(() => chips(page), { timeout: 15_000 }).toContain(listName);
+          expect(await chips(page)).not.toContain('Radio Test');
+          await page.screenshot({ path: `artifacts/screenshots/helper-lineup-${tag}-tv.png`, animations: 'disabled' });
+        });
+
+        await test.step('Gran from Node: its key, play and search refused; its lineup without the locked group, which it cannot open', async () => {
+          const helper = new HelperPhone(REMOTE_RELAY_ORIGIN, fromBase64Url(tvKey)!, gran, `2001:db8:79d1:${block}::2`);
+          open.push(helper);
+          await expect.poll(() => helper.knock(door), { message: 'the door answers 202', intervals: [500, 1000, 2000], timeout: 20_000 }).toBe(202);
+          const hello = await helper.hello(tag, 10_000);
+          expect(await helper.next(10_000)).toEqual({ k: 'ack', re: hello });
+          const ask = async (body: Record<string, unknown>): Promise<unknown> => {
+            const asked = helper.send(body);
+            const answer = await helper.next(10_000);
+            expect(answer).toMatchObject({ re: asked });
+            return answer;
+          };
+          const refused = (body: Record<string, unknown>): Promise<unknown> => ask(body).then((answer) => expect(answer).toMatchObject({ k: 'ack', why: 'refused' }));
+          await refused({ k: 'key', key: 'DOWN' });
+          await refused({ k: 'search', query: 'Test', from: 0 });
+          const sources = (await ask({ k: 'lineup', of: { t: 'sources' }, from: 0 })) as { rows: Array<{ src: string }> };
+          const src = sources.rows[0]!.src;
+          const read = (await ask({ k: 'lineup', of: { t: 'groups', src }, from: 0 })) as { k: string; rows: Array<{ name: string; hidden?: boolean }> };
+          expect(read.k).toBe('lineup');
+          expect(read.rows.map((row) => [row.name, row.hidden === true])).toEqual(LINEUP_GROUPS.map(([group]) => [group, group === 'Radio Test']));
+          expect(await ask({ k: 'lineup', of: { t: 'group', src, name: ADULT_GROUP }, from: 0 })).toMatchObject({ k: 'ack', why: 'missing' });
+          const news = (await ask({ k: 'lineup', of: { t: 'group', src, name: 'Test News' }, from: 0 })) as { rows: Array<{ key: string; name: string }> };
+          expect(news.rows.map((row) => row.name)).toEqual(LINEUP_NEWS.map(([, channel]) => channel));
+          await refused({ k: 'play', key: news.rows[0]!.key });
+          await expect(page.getByTestId('player-name')).toHaveCount(0);
+          helper.bye();
+        });
+        expect(phoneErrors).toEqual([]);
       });
     } finally {
       for (const one of open) one.close();

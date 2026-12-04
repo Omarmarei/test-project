@@ -5,8 +5,11 @@ import type { ChannelEdit, KeyItemsRequest, LocatedChannel, LockState, RelayAnsw
 import { channelEditsOf, favouriteListsOf, groupId, groupOrderOf, hiddenGroupsOf } from '@lablo/data/client';
 import type { RelayAckReason, RelayRow } from '@lablo/protocol/relay-frames';
 import { storedOffset } from '../live/channel-index';
+import type { RailLocks } from '../live/live-state';
 import { KEY_BATCH, categoryKey, categoryParts, railEntries, readLocks } from '../live/live-state';
 import { storedSources } from '../onboarding/engine-loader';
+import type { ShutGroups } from './as-locked';
+import { asLockedLocks, shutGroups, shutItem } from './as-locked';
 
 /**
  * A phone's lineup on the TV (RELAY step 78e1, ADR-017 "A phone's lineup"): the TV's sources,
@@ -28,6 +31,8 @@ import { storedSources } from '../onboarding/engine-loader';
  * - **Marks:** `hidden` and `locked` (the user's), `fav` (in a favourites list; not in a list's own
  *   rows), `edited` (renamed or renumbered). While the session is locked the worker reads a locked
  *   channel `null` and it is left out; the rows built count `from`.
+ * - **A family helper's** (step 79d1, `asLocked`, as-locked.ts): the TV reads as locked whatever
+ *   its session is: no locked group, no locked channel or channel of a locked group in a list.
  * - **Not there** (a source, a group, or a list): `missing`. **`refused`** where a key would be
  *   (`free`) and on a failed read. The licence's lock doesn't stop a read (Settings' groups stay
  *   open under it); a play is `locked` under it.
@@ -79,6 +84,8 @@ export interface PhoneLineupOptions {
   readonly closeKeyboard: () => void;
   /** What a remote key tells the live screen and the player. */
   readonly activity: () => void;
+  /** A family helper's (step 79d1, as-locked.ts): the TV reads as locked whatever its session is. */
+  readonly asLocked?: boolean;
 }
 
 export interface PhoneLineup {
@@ -127,6 +134,12 @@ function itemRow(item: CatalogItem, num: number | null, marks: Marks): ItemRow {
   return row;
 }
 
+/** Whether the user locked channel `key` (its edit's `locked`). */
+function lockedKey(edits: Record<string, ChannelEdit>, key: string): boolean {
+  const edit = edits[key];
+  return edit !== undefined && edit.locked === true;
+}
+
 /** A fixed set of rows: read once, paged from what was read. */
 const fixed = (id: string, rows: RelayRow[]): Held => ({ id, total: rows.length, rows, more: null });
 
@@ -138,10 +151,13 @@ export function createPhoneLineup(options: PhoneLineupOptions): PhoneLineup {
   let seq = 0;
 
   const ack = (n: number, why: RelayAckReason): RelayAnswer => ({ k: 'ack', re: n, why });
+  const asLocked = options.asLocked === true;
+  /** The live locks: a helper's never unlocked. */
+  const locksOf = (): Promise<RailLocks> => readLocks(engine, 'live').then((locks) => (asLocked ? asLockedLocks(locks) : locks));
 
   /** A source's live groups in the rail's order, one row per name. */
   const groupsOf = async (id: string, doc: unknown, src: string): Promise<Held> => {
-    const [infos, locks] = await Promise.all([engine.categories(src, 'live'), readLocks(engine, 'live')]);
+    const [infos, locks] = await Promise.all([engine.categories(src, 'live'), locksOf()]);
     const entries = railEntries([{ src, categories: infos }], { lists: [], hidden: [], order: groupOrderOf(doc) }, { unlocked: locks.unlocked, entry: false });
     const hidden = hiddenGroupsOf(doc).map(groupId);
     const rows: Extract<RelayRow, { t: 'group' }>[] = [];
@@ -165,7 +181,7 @@ export function createPhoneLineup(options: PhoneLineupOptions): PhoneLineup {
 
   /** A group's channels, read a page of places at a time (`null`: no such group). */
   const groupOf = async (id: string, records: readonly StoredSource[], src: string, name: string, marks: Marks): Promise<Held | null> => {
-    const [infos, locks, status] = await Promise.all([Promise.all(records.map((r) => engine.categories(r.id, 'live'))), readLocks(engine, 'live'), engine.sourceStatus()]);
+    const [infos, locks, status] = await Promise.all([Promise.all(records.map((r) => engine.categories(r.id, 'live'))), locksOf(), engine.sourceStatus()]);
     let gen = 0;
     for (let i = 0; i < status.length; i += 1) if (status[i]!.src === src) gen = status[i]!.gen;
     const parts = categoryParts(records.map((r, i) => ({ src: r.id, categories: infos[i]! })));
@@ -197,7 +213,8 @@ export function createPhoneLineup(options: PhoneLineupOptions): PhoneLineup {
       next = start + slice.length;
       for (let i = 0; i < slice.length; i += 1) {
         const item = items[i];
-        if (item === null || item === undefined) continue;
+        // (A helper's: a locked channel of an unlocked group, served while the TV is unlocked, is left out too.)
+        if (item === null || item === undefined || (asLocked && lockedKey(marks.edits, item.key))) continue;
         rows.push(itemRow(item, item.chno !== null ? item.chno : places[start + i]! + 1, marks));
       }
       return true;
@@ -215,17 +232,21 @@ export function createPhoneLineup(options: PhoneLineupOptions): PhoneLineup {
     const ids = records.map((s) => s.id);
     const rows: RelayRow[] = [];
     let next = 0;
+    /** A helper's: the stored sources' locked groups, read with the first keys. */
+    let shut: ShutGroups | null = null;
     const more = async (): Promise<boolean> => {
       if (next >= all.length) return false;
       const start = next;
       const batch = all.slice(start, start + KEY_BATCH);
-      const found = await engine.itemsByKey({ keys: batch, kind: 'live', sources: ids, limit: batch.length });
+      const [found, groups] = await Promise.all([engine.itemsByKey({ keys: batch, kind: 'live', sources: ids, limit: batch.length }), asLocked && shut === null ? shutGroups(engine, ids) : Promise.resolve(shut)]);
+      shut = groups;
       next = start + batch.length;
       const byKey = Object.create(null) as Record<string, CatalogItem>;
       for (let i = 0; i < found.length; i += 1) byKey[found[i]!.key] = found[i]!;
       for (let i = 0; i < batch.length; i += 1) {
         const item = byKey[batch[i]!];
-        if (item !== undefined) rows.push(itemRow(item, start + i + 1, { edits, favs: null }));
+        if (item === undefined || (groups !== null && shutItem(item, (key) => lockedKey(edits, key), groups))) continue;
+        rows.push(itemRow(item, start + i + 1, { edits, favs: null }));
       }
       return true;
     };

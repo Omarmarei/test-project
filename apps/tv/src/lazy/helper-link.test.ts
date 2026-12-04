@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import type { HelperListenResult, RelayAnswer } from '@lablo/data/client';
 import { describe, expect, it } from 'vitest';
 import type { HelperListenerSession, HelperListenerSessionEvents } from '../data/engine';
+import type { HelperServe } from './helper-link';
 import { createHelperLink, linkedHelpers, remoteLang } from './helper-link';
 
 /**
@@ -66,7 +67,7 @@ function fakeListener(): FakeListener {
 const RELAY = 'https://relay.test';
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-function setup(relay = RELAY) {
+function setup(relay = RELAY, serve?: HelperServe) {
   const made: FakeListener[] = [];
   let lang = 'en';
   const link = createHelperLink({
@@ -77,6 +78,7 @@ function setup(relay = RELAY) {
     },
     relay,
     lang: () => lang,
+    serve,
   });
   return {
     link,
@@ -261,7 +263,54 @@ describe('the helper link (step 79b3a)', () => {
     expect(t.made).toHaveLength(2);
   });
 
-  it("acks a helper's every request `refused` (until step 79d)", async () => {
+  it("hands a helper's requests to `serve` (step 79d1), each answered once on its own session; ends go there too", async () => {
+    const asked: unknown[] = [];
+    const pending: Array<(body: RelayAnswer) => void> = [];
+    const serve: HelperServe = {
+      request: (id, body, answer) => {
+        asked.push(['request', id, body]);
+        pending.push(answer);
+      },
+      left: (id) => asked.push(['left', id]),
+    };
+    const t = setup(RELAY, serve);
+    t.link.start();
+    const fake = t.made[0]!;
+    fake.listens[0]!.resolve('listening');
+    await flush();
+    fake.emit('helper', { id: 1, phone: 'p1', name: 'Sara', lang: 'en' });
+    fake.emit('helper', { id: 2, phone: 'p2', name: 'Omar', lang: 'ar' });
+    const lineup = { k: 'lineup', n: 4, of: { t: 'sources' }, from: 0 } as const;
+    fake.emit('helperRequest', { id: 2, body: lineup });
+    expect(asked).toEqual([['request', 2, lineup]]);
+    expect(fake.answers).toEqual([]);
+    pending[0]!({ k: 'ack', re: 4, why: 'missing' });
+    expect(fake.answers).toEqual([[2, { k: 'ack', re: 4, why: 'missing' }]]);
+    fake.emit('helperLeft', { id: 2 });
+    expect(asked).toEqual([['request', 2, lineup], ['left', 2]]);
+    // The door's end ends every helper's session: each connected one is told, once.
+    fake.emit('stopped', { why: 'taken' });
+    expect(asked).toEqual([['request', 2, lineup], ['left', 2], ['left', 1]]);
+    fake.emit('stopped', { why: 'failed' });
+    expect(asked).toHaveLength(3);
+  });
+
+  it("tells `serve` of every connected helper when a removal ends the listener", async () => {
+    const left: number[] = [];
+    const t = setup(RELAY, { request: () => undefined, left: (id) => left.push(id) });
+    t.link.start();
+    const fake = t.made[0]!;
+    fake.listens[0]!.resolve('listening');
+    await flush();
+    fake.emit('helper', { id: 3, phone: 'p1', name: 'Sara', lang: 'en' });
+    t.link.changed();
+    fake.changes[0]!.resolve(false);
+    await flush();
+    expect(left).toEqual([3]);
+    expect(t.link.connected.value).toEqual([]);
+  });
+
+  it("acks a helper's every request `refused` with no `serve` (as before step 79d)", async () => {
     const t = setup();
     t.link.start();
     const fake = t.made[0]!;

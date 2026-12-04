@@ -72,7 +72,7 @@ const HIDDEN = keyOf('s1', 0, 1, 0);
 const LOCKED = keyOf('s1', 3, 0, 0);
 const KIDS = [keyOf('s1', 2, 0, 0), keyOf('s1', 2, 0, 1)];
 
-function setup(options: { docs?: number } = {}) {
+function setup(options: { docs?: number; asLocked?: boolean } = {}) {
   const cats = catalog(options.docs ?? 2);
   const gens: Record<string, number> = { s1: 4, s2: 2 };
   const state = {
@@ -187,6 +187,7 @@ function setup(options: { docs?: number } = {}) {
     free: () => state.free,
     closeKeyboard: () => order.push('keyboard'),
     activity: () => order.push('activity'),
+    asLocked: options.asLocked,
   });
   const page = (of: LineupScope, from = 0, n = 4) => lineup.page(n, of, from);
   return { lineup, page, state, calls, order, doc };
@@ -355,6 +356,47 @@ describe('a phone lineup page (step 78e1)', () => {
     ] as LineupScope[]) {
       expect(await t.page(of), JSON.stringify(of)).toEqual({ k: 'ack', re: 4, why: 'missing' });
     }
+  });
+});
+
+describe("a helper's lineup reads the TV as locked (step 79d1)", () => {
+  // The TV's own session is unlocked (someone at the TV typed the PIN): the worker serves the locked group and channel.
+  it("leaves the locked group out of a source's groups, with no locked mark (the locked channel's place may stay in a count)", async () => {
+    const t = setup({ asLocked: true });
+    expect(t.state.unlocked).toBe(true);
+    expect(rowsOf(await t.page({ t: 'groups', src: 's1' }))).toEqual([
+      { t: 'group', src: 's1', name: 'Movies Live', count: 2, hidden: true },
+      { t: 'group', src: 's1', name: 'News', count: 3 },
+    ]);
+  });
+
+  it('says missing for a locked group, and leaves a locked channel out of its group', async () => {
+    const t = setup({ asLocked: true });
+    expect(await t.page({ t: 'group', src: 's1', name: 'Sports' }, 0, 5)).toEqual({ k: 'ack', re: 5, why: 'missing' });
+    const answer = await t.page(NEWS);
+    expect(keysOf(answer)).toEqual([RENAMED, NUMBERED, HIDDEN]);
+    expect(answer).toMatchObject({ total: 4 });
+  });
+
+  it("leaves a locked channel, and a channel of a locked group, out of a list (their places kept)", async () => {
+    const t = setup({ asLocked: true });
+    t.doc.favouriteLists[0]!.keys.push(keyOf('s1', 1, 0, 1));
+    const answer = await t.page({ t: 'list', id: 'fav' });
+    expect(answer).toMatchObject({ total: 5 });
+    expect(rowsOf(answer)).toEqual([
+      { t: 'item', key: NUMBERED, kind: 'live', name: 'Ch s1 0.0.1', num: 1, edited: true },
+      { t: 'item', key: keyOf('s2', 0, 0, 0), kind: 'live', name: 'Ch s2 0.0.0', num: 2 },
+    ]);
+  });
+
+  it('reads as the locked session does when the TV is locked too', async () => {
+    const t = setup({ asLocked: true });
+    t.state.unlocked = false;
+    expect(rowsOf(await t.page({ t: 'groups', src: 's1' }))).toEqual([
+      { t: 'group', src: 's1', name: 'Movies Live', count: 2, hidden: true },
+      { t: 'group', src: 's1', name: 'News', count: 2 },
+    ]);
+    expect(keysOf(await t.page({ t: 'list', id: 'fav' }))).toEqual([NUMBERED, keyOf('s2', 0, 0, 0)]);
   });
 });
 

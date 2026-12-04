@@ -3,6 +3,8 @@ import { addEnglish } from '../i18n/loaded';
 import type { Companion, CompanionOptions } from './companion';
 import { createCompanion } from './companion';
 import { HelperMark } from './HelperMark';
+import type { HelperRequests } from './helper-requests';
+import { createHelperRequests } from './helper-requests';
 import { REMOTE_SCREENS, RemoteScreen } from './RemoteScreen';
 
 /**
@@ -17,7 +19,8 @@ import { REMOTE_SCREENS, RemoteScreen } from './RemoteScreen';
  * (it keeps a phone connected for the app's life), and its screen with the ids the live screen
  * paints it for. Steps 78b–78f grow the companion: the keys, the keyboard, search, the lineup.
  * Step 79b3b adds the helper's mark (`Mark`): the first helper to connect loads the file quietly
- * (main's `fetch()`, no loading screen), and main's root paints the mark.
+ * (main's `fetch()`, no loading screen), and main's root paints the mark. Step 79d1 adds a
+ * helper's requests (`helpers`): main's helper link hands each one here once the file is in.
  */
 export interface RemoteFile {
   readonly companion: Companion;
@@ -26,6 +29,8 @@ export interface RemoteFile {
   readonly screens: readonly string[];
   /** The helper's mark (step 79b3b): main's root paints it while a helper is connected. */
   readonly Mark: typeof HelperMark;
+  /** A helper's requests (step 79d1): main's helper link hands each one here. */
+  readonly helpers: HelperRequests;
 }
 
 export type RemoteFileOptions = CompanionOptions;
@@ -33,5 +38,11 @@ export type RemoteFileOptions = CompanionOptions;
 export function openRemote(options: RemoteFileOptions): RemoteFile {
   // remote.js's English words, in before its screen or the mark paints: main paints neither until this answers.
   addEnglish(EN_REMOTE);
-  return { companion: createCompanion(options), Screen: RemoteScreen, screens: REMOTE_SCREENS, Mark: HelperMark };
+  return {
+    companion: createCompanion(options),
+    Screen: RemoteScreen,
+    screens: REMOTE_SCREENS,
+    Mark: HelperMark,
+    helpers: createHelperRequests({ lineup: options.lineup, edits: options.edits, gated: options.keys.gated, lifecycle: options.keys.lifecycle }),
+  };
 }

@@ -260,6 +260,10 @@ describe('createRemoteFileHost', () => {
     expect(host.file.loaded.value?.screens).toEqual([REMOTE_SCREEN]);
     // The helper's mark (step 79b3b) is remote.js's too.
     expect(host.file.loaded.value?.Mark).toBe(HelperMark);
+    // So are a helper's requests (step 79d1): a key is refused there.
+    const answers: unknown[] = [];
+    host.file.loaded.value?.helpers.request(1, { k: 'key', n: 3, key: 'OK' }, (answer) => answers.push(answer));
+    expect(answers).toEqual([{ k: 'ack', re: 3, why: 'refused' }]);
     expect(host.file.loaded.value?.companion.view.value).toEqual({ kind: 'opening' });
     expect(runtime.t('remote.disconnect')).toBe('Disconnect the phone');
     expect(LOADED.en).toEqual(ENGLISH);

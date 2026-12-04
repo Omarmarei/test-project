@@ -3712,6 +3712,23 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
 - **Tests:** `apps/web/test/helper-tvs.test.ts` (17, `renderToStaticMarkup`), `remote-state.test.ts` (+1), the e2e `phone-remote-api.spec.ts` "the helper's page (step 79c2)" (en and ar; `routeHelperPage` sends the page's open and knock from an address of its own, and holds a 429 or no answer).
 - **Mutation** (`artifacts/mutate79c2.py`, the list first): 108/110 (state 10/10, the views 61/62, the page 37/38 by `build:web` + the e2e), a passing control per group, each kill read at its line. Two equivalent survivors: `'ar'` for `'ar-u-nu-latn'` (ICU 78's `ar` has Latin digits already) and `<=` for the title's focus. Not driven: "Forget this TV"'s click and Reload (see ADR-017).
 
+**Built in step 79d1: the helper's lineup** (RELAY 79d's "Refined in leg 308" and 79d1; ADR-017's "Built in step 79d1"):
+- **remote.js:**
+  - `remote/as-locked.ts`: `asLockedLocks` (the rail's locks with `unlocked: false`), `shutGroups` (each source's locked live categories, keyed `src` + newline + name), `shutItem` (a channel locked by its edit, or in a locked group).
+  - `phone-lineup.ts` and `phone-edits.ts` take `asLocked`: the locks read as locked, and a locked channel, or one in a locked group, left out of a group's and a list's rows and `missing` to an edit (a reset of a locked one stays `locked`).
+  - `remote/helper-requests.ts`: `createHelperRequests` routes a helper's `lineup` to that session's own `PhoneLineup` and `edit` to one shared `PhoneEdits` (both `asLocked`); everything else is `refused`. `free` is not hidden and not gated; `left` stops and forgets a session's lineup. `RemoteFile.helpers` holds it.
+- **main.js:**
+  - `lazy/helper-link.ts`: `HelperLinkOptions.serve` (`HelperServe`: `request(id, body, answer)`, `left(id)`); no `serve` keeps `refused`.
+  - `lazy/helper-serve.ts`: `serveHelpers(host)` answers through remote.js once it is in, after a quiet load otherwise; no host or a failed load is `refused`.
+  - `lazy/lazy-file.ts`: `fetch()` answers the file, or null when it fails.
+  - `main.tsx`: `remoteHost` before `helperLink`, which gets `serve: serveHelpers(remoteHost)`.
+  - Sizes (Tizen): main.js 496.8 KB of 500 (+0.6), remote.js 28.3 KB (+1.6).
+- **The phone:**
+  - `HelperTvs.tsx`: `HelperPage.lineup(lineup, enabled)` draws the lineup on the connected card, between the link's line and Disconnect.
+  - `RemotePage.tsx`: `LineupPanel`, `Lining` and `Editing` exported. `Lining.play` may be null: a channel's row is then a `<div>`, not a play button. The helper's page passes `/r`'s lining with `play: null` and its editing, and opens the lineup's home once a connect's link is up.
+- **Tests:** TV units (phone-lineup +4, phone-edits +3, helper-link +2, lazy-file +1, helper-requests 6, helper-serve 5, remote-file's load); `apps/web/test/helper-tvs.test.ts` +3; the e2e `phone-remote-api.spec.ts` "the helper's lineup (step 79d1)" (en and ar; the PIN written to the profile after the two "Allow"s).
+- **Mutation** (`artifacts/mutate79d1.py`, the list first): 56/56 (the lock filter 15, the helper requests 17, main's link, `serveHelpers` and `fetch()` 12, the phone's panel 7, the wiring 5 by `build:web` + the e2e), a passing control per group, each kill read at its line. The first run's one survivor (an edit of a channel with a name edit read as locked) was closed in `phone-edits.test.ts`. Not listed: see ADR-017.
+
 ## 4. Build tooling and test strategy
 
 **Build pipeline** (`tools/build/build-tv.ts`):
