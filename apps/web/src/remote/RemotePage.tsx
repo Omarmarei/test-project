@@ -336,6 +336,14 @@ export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePagePr
     reload: () => window.location.reload(),
     tab: (tab) => dispatch({ type: 'tab', tab }),
     prefs: (set) => remote.current?.prefs(set),
+    // A helper's add (step 79d3): the form here, its send the controller's, with the form as it is.
+    add: {
+      type: (type) => dispatch({ type: 'addType', addType: type }),
+      input: (key, value) => dispatch({ type: 'addInput', key, value }),
+      send: () => {
+        if (state.view.kind === 'connected') remote.current?.add(state.view.add.type, state.view.add.values);
+      },
+    },
   };
   // The helper's lineup (step 79d1): `/r`'s, its channels playing nothing.
   const helperLining: Lining = { ...lining, play: null };

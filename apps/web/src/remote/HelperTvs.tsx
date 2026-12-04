@@ -2,8 +2,8 @@
  * The helper's page's own views (RELAY step 79c2, ADR-017, `/h`): the TVs this phone helps, from
  * its helper store (`helper-store.ts`), each with Connect, Rename and Forget, one form at a time
  * under its TV; then a connect's way (no digits: the phone's key proves it, and the TV asks
- * nothing), the connected card ("Connected to ‹name›", the link's line, then two tabs: the TV's
- * lineup from step 79d1 and its settings from step 79d2; Disconnect), and its ends, each with a way
+ * nothing), the connected card ("Connected to ‹name›", the link's line, then three tabs: the TV's
+ * lineup from step 79d1, its settings from step 79d2 and "Add a source" from 79d3; Disconnect), and its ends, each with a way
  * on and "Back to your TVs". `RemotePage` draws these in
  * its helper entry (`remote.ts`'s `startHelpers`); the TV's name lives only on this phone, and a
  * TV without one is its platform's ("Samsung TV", "LG TV"). Every text comes from `catalog.ts`.
@@ -14,6 +14,8 @@ import type { RelayPrefsSet } from '@lablo/protocol/relay-frames';
 import { RELAY_HELPER_NAME_MAX } from '@lablo/protocol/relay-frames';
 import type { MessageKey } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
+import type { HelperAddActs } from './HelperAdd';
+import { HelperAdd } from './HelperAdd';
 import { HelperPrefs } from './HelperPrefs';
 import type { HelperEnd, HelperTvRow, HelperTvsForm, RemoteLineup, RemoteLink, RemoteTab, RemoteView } from './state';
 
@@ -34,6 +36,8 @@ export interface HelperActs {
   readonly tab: (tab: RemoteTab) => void;
   /** The TV's settings read, or one changed (step 79d2: the controller's `prefs`). */
   readonly prefs: (set?: RelayPrefsSet) => void;
+  /** The add form's kind, its fields, and its send (step 79d3: the controller's `add`). */
+  readonly add: HelperAddActs;
 }
 
 /**
@@ -307,13 +311,13 @@ function OnTheWay({ t, heading, name, acts }: { readonly t: T; readonly heading:
   );
 }
 
-/** The connected card's tabs (step 79d2): the TV's lineup, then its settings. */
-const TABS = ['lineup', 'settings'] as const;
-const TAB_TEXT: Readonly<Record<(typeof TABS)[number], MessageKey>> = { lineup: 'remote.tabLineup', settings: 'helper.tabSettings' };
+/** The connected card's tabs: the TV's lineup, its settings (step 79d2), then "Add a source" (79d3). */
+const TABS = ['lineup', 'settings', 'add'] as const;
+const TAB_TEXT: Readonly<Record<(typeof TABS)[number], MessageKey>> = { lineup: 'remote.tabLineup', settings: 'helper.tabSettings', add: 'helper.tabAdd' };
 
 /**
- * Connected (step 79c2): the TV's name, the link's line, two tabs, the TV's lineup (step 79d1) and
- * its settings (step 79d2), Disconnect. A connect starts on the lineup (the view's tab is `/r`'s
+ * Connected (step 79c2): the TV's name, the link's line, three tabs, the TV's lineup (step 79d1),
+ * its settings (step 79d2) and its add (79d3), Disconnect. A connect starts on the lineup (the view's tab is `/r`'s
  * `pad` until one is chosen).
  */
 function Connected({
@@ -332,7 +336,7 @@ function Connected({
   readonly lineup: ReactNode;
 }): ReactNode {
   const link = view.link;
-  const tab = view.tab === 'settings' ? 'settings' : 'lineup';
+  const tab = view.tab === 'settings' || view.tab === 'add' ? view.tab : 'lineup';
   return (
     <section className="phone__card">
       <h1 ref={heading} tabIndex={-1} className="phone__title">
@@ -342,7 +346,7 @@ function Connected({
         {t(LINK_TEXT[link])}
       </p>
       {link === 'up' ? <p className="phone__muted">{t('helper.tvs.shown')}</p> : null}
-      <div className="phone__tabs phone__tabs--2" role="tablist" data-testid="tabs">
+      <div className="phone__tabs" role="tablist" data-testid="tabs">
         {TABS.map((id) => (
           <button
             key={id}
@@ -363,8 +367,10 @@ function Connected({
         <div className="phone__panel" role="tabpanel" id="panel-lineup" aria-labelledby="tab-lineup" data-testid="panel-lineup">
           {lineup}
         </div>
-      ) : (
+      ) : tab === 'settings' ? (
         <HelperPrefs t={t} prefs={view.prefs} live={link === 'up'} send={acts.prefs} />
+      ) : (
+        <HelperAdd t={t} add={view.add} live={link === 'up'} acts={acts.add} />
       )}
       <button type="button" className="phone__button" onClick={acts.disconnect} data-testid="tv-disconnect">
         {t('helper.tvs.disconnect')}
