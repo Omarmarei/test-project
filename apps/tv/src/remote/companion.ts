@@ -473,8 +473,8 @@ export function createCompanion(options: CompanionOptions): Companion {
           );
         // "Keep this phone as a helper" (step 79a2): the TV's question.
         else if (body.k === 'trust') ask(opened, id, n, body.name);
-        // A helper's settings (step 79d2) are a helper's only.
-        else if (body.k === 'prefs') acked('refused');
+        // A helper's settings (step 79d2) and its add (79d3) are a helper's only.
+        else if (body.k === 'prefs' || body.k === 'add') acked('refused');
         // A key goes where the remote's would (step 78b1), a text into the focused field (78c), neither while a question waits (79a2). Each gets its one answer.
         else acked(body.k === 'key' ? (asked === null && keys.press(body.key) ? null : 'refused') : text.type(body.f, body.text, body.done));
       }),

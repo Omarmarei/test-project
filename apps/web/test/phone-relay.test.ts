@@ -6,6 +6,7 @@ import { RELAY_TRUST_ASK_MS, readPhoneBody } from '@lablo/protocol/relay-frames'
 import { describe, expect, it } from 'vitest';
 import type { PhoneJoin, PhoneOutcome, PhoneRelayEvents, PhoneSocket, PhoneTimers } from '../src/remote/phone-relay';
 import {
+  PHONE_ADD_TIMEOUT_MS,
   PHONE_ANSWER_TIMEOUT_MS,
   PHONE_CONNECT_TIMEOUT_MS,
   PHONE_PACE_BYTES,
@@ -606,6 +607,34 @@ describe('requests', () => {
     t.timers.advance(PHONE_TRUST_TIMEOUT_MS - 1);
     t.tv.send(t.socket(), { k: 'trusted', re: 4, key: tvKey, tv: 'tizen', door: 'E'.repeat(21) + 'A' });
     expect(await again).toEqual({ ok: true, answer: { k: 'trusted', re: 4, key: tvKey, tv: 'tizen', door: 'E'.repeat(21) + 'A' } });
+  });
+
+  it(`give an add ${PHONE_ADD_TIMEOUT_MS} ms (step 79d3): its one answer comes once the TV has loaded the source; \`added\` answers only an add`, async () => {
+    expect(PHONE_ADD_TIMEOUT_MS).toBe(300_000);
+    const t = taken();
+    const payload = { v: 1, source: { type: 'm3u', url: 'https://lists.example/tv.m3u' } } as const;
+    const add = t.phone.request({ k: 'add', payload });
+    const key = t.phone.request({ k: 'key', key: 'OK' });
+    // Not a page: a lineup goes beside it.
+    const page = t.phone.request({ k: 'lineup', of: { t: 'sources' }, from: 0 });
+    expect(t.tv.read(t.socket()).map((b) => b?.k)).toEqual(['add', 'key', 'lineup']);
+    // An `added` for another kind of request is dropped.
+    t.tv.send(t.socket(), { k: 'added', re: 3, status: 'ok' });
+    t.timers.advance(PHONE_ANSWER_TIMEOUT_MS);
+    expect([await key, await page]).toEqual([
+      { ok: false, why: 'timeout' },
+      { ok: false, why: 'timeout' },
+    ]);
+    t.timers.advance(PHONE_ADD_TIMEOUT_MS - PHONE_ANSWER_TIMEOUT_MS - 1);
+    expect(await settled(add)).toBe('waiting');
+    t.timers.advance(1);
+    expect(await add).toEqual({ ok: false, why: 'timeout' });
+    // One answered in time; a lineup's answer is no answer to it.
+    const again = t.phone.request({ k: 'add', payload });
+    t.timers.advance(PHONE_ADD_TIMEOUT_MS - 1);
+    t.tv.send(t.socket(), { k: 'lineup', re: 5, total: 0, from: 0, rows: [] });
+    t.tv.send(t.socket(), { k: 'added', re: 5, status: 'auth_failed' });
+    expect(await again).toEqual({ ok: true, answer: { k: 'added', re: 5, status: 'auth_failed' } });
   });
 
   it("refuse a body that isn't a phone request", () => {

@@ -54,7 +54,9 @@
  */
 import type { BoxKeyPair } from '@lablo/crypto';
 import { newBoxKeyPair, randomBytes, toBase64Url } from '@lablo/crypto';
-import type { RelayEdit, RelayKey, RelayPrefsSet } from '@lablo/protocol/relay-frames';
+import type { RelayAddPayload, RelayEdit, RelayKey, RelayPrefsSet } from '@lablo/protocol/relay-frames';
+import type { FormValues } from '../phone/form';
+import { checkForm } from '../phone/form';
 import type { HelperStore, HelperTv } from './helper-store';
 import type { PhoneAnswer, PhoneEndReason, PhoneField, PhoneOutcome, PhoneRelayEmit, PhoneSocket, PhoneTimers } from './phone-relay';
 import { PhoneRelay, REAL_PHONE_TIMERS, newPhoneSeatKey } from './phone-relay';
@@ -62,7 +64,7 @@ import { readRemoteFragment } from './fragment';
 import type { RelayKnock, RelayRoomOpen } from './relay-http';
 import { knockOnDoor, openRelayRoom } from './relay-http';
 import type { Seats } from './seats';
-import type { HelperEnd, HelperNote, HelperTvRow, LineupReread, LineupScope, RemoteEvent, RemoteHit, RemotePanel, RemoteSearchNote } from './state';
+import type { HelperEnd, HelperNote, HelperTvRow, LineupReread, LineupScope, RemoteAddEnd, RemoteAddType, RemoteEvent, RemoteHit, RemotePanel, RemoteSearchNote } from './state';
 import { blankQuery, helperName, rereadLast, sameScope } from './state';
 
 /** The ends after which this seat key can't be used again: the room is over, or the seat is another's. */
@@ -127,6 +129,11 @@ export interface Remote {
    * goes, and the TV's six (`prefsAnswer`) or why not (`prefsNote`) as each answer comes.
    */
   prefs(set?: RelayPrefsSet): void;
+  /**
+   * A helper's source (step 79d3): the form through the pairing page's checks (`addProblems` when
+   * they refuse it), then one `add` at a time (`addSent`, then `addEnd`); another meanwhile asks nothing.
+   */
+  add(type: RemoteAddType, values: FormValues): void;
 }
 
 const NOTHING: Remote = {
@@ -144,7 +151,16 @@ const NOTHING: Remote = {
   lists: () => undefined,
   trust: () => undefined,
   prefs: () => undefined,
+  add: () => undefined,
 };
+
+/** How an add ended (step 79d3): the TV's status, its refusal's reason, or `long` past the long wait and `failed` for no answer. */
+function addEnd(outcome: PhoneOutcome): RemoteAddEnd {
+  if (!outcome.ok) return outcome.why === 'timeout' ? 'long' : 'failed';
+  const answer = outcome.answer;
+  if (answer.k === 'added') return answer.status === 'ok' && answer.pin === true ? 'pin' : answer.status;
+  return answer.k === 'ack' && (answer.why === 'busy' || answer.why === 'bad') ? answer.why : 'refused';
+}
 
 /** The TV's answers to a `trust` that pass to the page as they are; any other is `refused` (step 79a3). */
 const HELPER_ACKS: readonly HelperNote[] = ['refused', 'full', 'busy', 'locked'];
@@ -394,7 +410,21 @@ function startSession(deps: SessionDeps, hooks: SessionHooks): { readonly relay:
     // One on its way: its answer carries the six, so only a change waits, merged with the others.
     else if (set !== undefined) prefsing.waiting = { ...prefsing.waiting, ...set };
   };
-  return { relay, requests: { key, type, submit, search, more, play, lineup, lineupMore, edit, lists, trust, prefs } };
+  /** A helper's add on its way (step 79d3). */
+  let adding = false;
+  const add = (kind: RemoteAddType, values: FormValues): void => {
+    if (adding) return;
+    const checked = checkForm(kind, values);
+    // The form has no file: its payload is always a link's or a login's.
+    if (checked.payload === null) return deps.dispatch({ type: 'addProblems', problems: checked.problems });
+    adding = true;
+    deps.dispatch({ type: 'addSent' });
+    void relay.request({ k: 'add', payload: checked.payload as RelayAddPayload }).then((outcome) => {
+      adding = false;
+      deps.dispatch({ type: 'addEnd', end: addEnd(outcome) });
+    });
+  };
+  return { relay, requests: { key, type, submit, search, more, play, lineup, lineupMore, edit, lists, trust, prefs, add } };
 }
 
 /**

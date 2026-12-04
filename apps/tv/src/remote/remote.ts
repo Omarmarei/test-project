@@ -3,6 +3,7 @@ import { addEnglish } from '../i18n/loaded';
 import type { Companion, CompanionOptions } from './companion';
 import { createCompanion } from './companion';
 import { HelperMark } from './HelperMark';
+import type { HelperAddSettings } from './helper-add';
 import type { HelperSettings } from './helper-prefs';
 import type { HelperRequests } from './helper-requests';
 import { createHelperRequests } from './helper-requests';
@@ -35,8 +36,8 @@ export interface RemoteFile {
 }
 
 export interface RemoteFileOptions extends CompanionOptions {
-  /** Settings' `language` and `player` (step 79d2): a helper's settings go through them. */
-  readonly settings?: () => HelperSettings | null;
+  /** Settings' options: a helper's settings go through `language` and `player` (step 79d2), its source through `addSource` and `sourceAdded` (79d3). */
+  readonly settings?: () => (HelperSettings & HelperAddSettings) | null;
 }
 
 export function openRemote(options: RemoteFileOptions): RemoteFile {

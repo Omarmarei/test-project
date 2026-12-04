@@ -5,7 +5,9 @@ import type { RelayPhoneBody } from '@lablo/protocol/relay-frames';
 import { RELAY_HELPER_NAME_MAX, readPhoneBody } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
 import type { PhoneEndReason, PhoneSocket, PhoneTimers } from '../src/remote/phone-relay';
-import { PHONE_PENDING_MAX } from '../src/remote/phone-relay';
+import type { FormValues } from '../src/phone/form';
+import { EMPTY_VALUES } from '../src/phone/form';
+import { PHONE_ADD_TIMEOUT_MS, PHONE_PENDING_MAX } from '../src/remote/phone-relay';
 import type { HelperStore, HelperTv } from '../src/remote/helper-store';
 import type { RelayKnock, RelayRoomOpen } from '../src/remote/relay-http';
 import type { RemoteDeps } from '../src/remote/remote';
@@ -95,8 +97,8 @@ function setup(hash = HASH, rereads?: () => readonly LineupReread[], extra: Part
     },
     dispatch: (event) => events.push(event),
     rereads,
-    // Timers that never run: no connect limit, no retry (phone-relay.test.ts covers those).
-    timers: { now: () => 1000, set: () => null, clear: () => undefined },
+    // Timers that never run: no connect limit, no retry (phone-relay.test.ts covers those). A test may hold them to run one.
+    timers: extra.timers ?? { now: () => 1000, set: () => null, clear: () => undefined },
   });
   const socket = (): FakeSocket => sockets[sockets.length - 1]!;
   return { remote, sockets, socket, events, storage, setLang: (next: string) => (lang = next) };
@@ -714,6 +716,55 @@ describe("the remote page's controller", () => {
       { type: 'prefsNote', note: 'refused' },
       { type: 'prefsNote', note: 'failed' },
     ]);
+  });
+
+  const addEvents = (events: RemoteEvent[]): RemoteEvent[] => events.filter((e) => e.type.startsWith('add'));
+  const LINK: FormValues = { ...EMPTY_VALUES, playlist: ' Lists.example/tv.m3u ', name: ' Home ', epg: ['guide.example/a.xml'] };
+
+  it("adds a helper's source (step 79d3): the pairing page's checks, then one `add` at a time, and how it ended", async () => {
+    const s = setup();
+    const p = paging(s);
+    // The checks refuse: the problems, nothing sent.
+    s.remote.add('xtream', { ...EMPTY_VALUES, server: 'panel.example' });
+    expect(p.sent()).toEqual([]);
+    s.remote.add('m3u', LINK);
+    // One on its way: another asks nothing.
+    s.remote.add('m3u', LINK);
+    expect(p.sent()).toEqual([{ k: 'add', n: 2, payload: { v: 1, source: { type: 'm3u', url: 'http://lists.example/tv.m3u' }, name: 'Home', epg: ['http://guide.example/a.xml'] } }]);
+    await p.answer({ k: 'added', re: 2, status: 'ok', pin: true });
+    s.remote.add('xtream', { ...EMPTY_VALUES, server: 'http://panel.example', username: 'ali', password: 'nope' });
+    expect(p.sent()[1]).toEqual({ k: 'add', n: 3, payload: { v: 1, source: { type: 'xtream', server: 'http://panel.example', username: 'ali', password: 'nope' } } });
+    await p.answer({ k: 'added', re: 3, status: 'auth_failed' });
+    s.remote.add('m3u', LINK);
+    await p.answer({ k: 'added', re: 4, status: 'ok' });
+    expect(addEvents(s.events.slice(p.count))).toEqual([
+      { type: 'addProblems', problems: { username: 'required', password: 'required' } },
+      { type: 'addSent' },
+      { type: 'addEnd', end: 'pin' },
+      { type: 'addSent' },
+      { type: 'addEnd', end: 'auth_failed' },
+      { type: 'addSent' },
+      { type: 'addEnd', end: 'ok' },
+    ]);
+  });
+
+  it("ends a helper's add the TV refused by its reason, one with no answer `failed`, and one past the long wait `long`", async () => {
+    const timers: Array<{ fn: () => void; ms: number }> = [];
+    const s = setup(HASH, undefined, { timers: { now: () => 1000, set: (fn: () => void, ms: number) => timers.push({ fn, ms }), clear: () => undefined } });
+    const p = paging(s);
+    const ends: string[] = [];
+    for (const why of ['busy', 'bad', 'refused', 'locked', undefined]) {
+      s.remote.add('m3u', LINK);
+      await p.answer(why === undefined ? { k: 'ack', re: p.sent().length + 1 } : { k: 'ack', re: p.sent().length + 1, why });
+    }
+    s.remote.add('m3u', LINK);
+    timers.filter((t) => t.ms === PHONE_ADD_TIMEOUT_MS).pop()!.fn();
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    s.remote.add('m3u', LINK);
+    s.socket().drop(1006);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    for (const event of addEvents(s.events.slice(p.count))) if (event.type === 'addEnd') ends.push(event.end);
+    expect(ends).toEqual(['busy', 'bad', 'refused', 'refused', 'refused', 'long', 'failed']);
   });
 
   it("settles a key's promise on the TV's answer, or on its loss, so a held key's next waits for it (step 78h2)", async () => {

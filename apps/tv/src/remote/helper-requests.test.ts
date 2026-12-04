@@ -2,6 +2,10 @@ import type { RelayAnswer, RelayRequest } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import type { RelayAckReason, RelayEdit } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
+import type { SourceDraft } from '../onboarding/form';
+import type { LoadResult } from '../onboarding/loader';
+import { LoadError } from '../onboarding/loader';
+import type { HelperAddSettings } from './helper-add';
 import type { HelperSettings } from './helper-prefs';
 import { createHelperRequests } from './helper-requests';
 import type { PhoneEdits, PhoneEditsOptions } from './phone-edits';
@@ -30,7 +34,19 @@ function setup(options: { readonly noSettings?: boolean } = {}) {
   let heard: ((event: LifecycleEvent) => void) | null = null;
   /** Settings' setters a helper's `prefs` called (step 79d2). */
   const told: string[] = [];
-  const settings: HelperSettings = {
+  /** The loads a helper's `add` started (step 79d3): each settles when told. */
+  const loads: Array<{ draft: SourceDraft; ok: (result: LoadResult) => void; fail: (error: unknown) => void }> = [];
+  const settings: HelperSettings & HelperAddSettings = {
+    addSource: {
+      loader: {
+        start: (draft) => {
+          const done = new Promise<LoadResult>((ok, fail) => loads.push({ draft, ok, fail }));
+          return { done, cancel: () => undefined };
+        },
+      },
+      busy: (on) => told.push(`busy ${String(on)}`),
+    },
+    sourceAdded: () => told.push('added'),
     language: { current: () => 'ar', set: (lang) => told.push(`lang ${lang}`) },
     player: {
       values: () => {
@@ -102,7 +118,7 @@ function setup(options: { readonly noSettings?: boolean } = {}) {
   });
   const answers: Array<[number, RelayAnswer]> = [];
   const ask = (id: number, body: RelayRequest): void => requests.request(id, body, (answer) => answers.push([id, answer]));
-  return { requests, ask, answers, lineups, edits, state, told, lifecycle: (event: LifecycleEvent) => heard?.(event) };
+  return { requests, ask, answers, lineups, edits, state, told, loads, lifecycle: (event: LifecycleEvent) => heard?.(event) };
 }
 
 const SOURCES: LineupScope = { t: 'sources' };
@@ -227,6 +243,47 @@ describe("a helper's requests on the TV (step 79d1)", () => {
     t.ask(1, { k: 'prefs', n: 2, set: { large: true } });
     expect(t.answers).toEqual([1, 2].map((n) => [1, { k: 'ack', re: n, why: 'refused' }]));
     expect(t.told).toEqual([]);
+  });
+
+  it("adds a helper's source in the background (step 79d3): `added` with its status once the load ends", async () => {
+    const t = setup();
+    t.ask(2, { k: 'add', n: 5, payload: { v: 1, source: { type: 'm3u', url: 'https://lists.example/tv.m3u' }, name: 'Home' } });
+    // Another helper's meanwhile is `busy`; a payload the form refuses `bad`.
+    t.ask(1, { k: 'add', n: 6, payload: { v: 1, source: { type: 'm3u', url: 'https://lists.example/b.m3u' } } });
+    t.ask(1, { k: 'add', n: 7, payload: { v: 1, source: { type: 'm3u', url: 'https://lists.example/c.m3u' }, epg: ['http://'] } });
+    await flush();
+    expect(t.loads.map((load) => load.draft)).toEqual([{ type: 'm3u', name: 'Home', url: 'https://lists.example/tv.m3u', epgUrls: [] }]);
+    t.loads[0]!.ok({ live: 2, movies: 0, series: 0, askPin: true });
+    await flush();
+    t.ask(1, { k: 'add', n: 8, payload: { v: 1, source: { type: 'xtream', server: 'http://panel.example', username: 'ali', password: 'nope' } } });
+    await flush();
+    t.loads[1]!.fail(new LoadError('auth'));
+    await flush();
+    expect(t.answers).toEqual([
+      [1, { k: 'ack', re: 6, why: 'busy' }],
+      [1, { k: 'ack', re: 7, why: 'bad' }],
+      [2, { k: 'added', re: 5, status: 'ok', pin: true }],
+      [1, { k: 'added', re: 8, status: 'auth_failed' }],
+    ]);
+    expect(t.told).toEqual(['busy true', 'busy false', 'added', 'busy true', 'busy false']);
+  });
+
+  it("refuses a helper's add while it isn't free, or before main has Settings: nothing loads", async () => {
+    const payload = { v: 1, source: { type: 'm3u', url: 'https://lists.example/tv.m3u' } } as const;
+    const t = setup();
+    t.lifecycle('hidden');
+    t.ask(1, { k: 'add', n: 1, payload });
+    t.lifecycle('visible');
+    t.state.gated = true;
+    t.ask(1, { k: 'add', n: 2, payload });
+    t.state.gated = false;
+    t.state.settings = 'none';
+    t.ask(1, { k: 'add', n: 3, payload });
+    const u = setup({ noSettings: true });
+    u.ask(1, { k: 'add', n: 4, payload });
+    await flush();
+    expect([...t.answers, ...u.answers]).toEqual([1, 2, 3, 4].map((n) => [1, { k: 'ack', re: n, why: 'refused' }]));
+    expect([t.loads, u.loads]).toEqual([[], []]);
   });
 
   it('refuses a lineup page or an edit that fails', async () => {
