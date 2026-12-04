@@ -14,6 +14,7 @@ import type { BackupEvents, backupHandlers } from './backup-service';
 import type { ConfigEvents, configHandlers } from './config-service';
 import type { LicenceEvents, licenceHandlers } from './licence-service';
 import type { pairHandlers } from './pair-service';
+import type { HelperListenerEvents, helperListenerHandlers } from './helper-listener';
 import type { RelayEvents, relayHandlers } from './relay-service';
 import type { EpgEvents, EpgService } from './epg-service';
 import type { ExtrasService } from './extras-service';
@@ -276,6 +277,21 @@ export function createRelayClient(port: RpcPort & { onerror?: ((event: ErrorEven
     };
   }
   return client;
+}
+
+// The helper listener (step 79b2b; main's side in step 79b3a): the same worker bundle, an instance
+// of its own that serves `helperListenerHandlers`. What `listen` found and the listener's events.
+export type { HelperListenResult, HelperListenerEvents } from './helper-listener';
+
+/** The helper listener's RPC methods (relay.worker.ts). */
+export type HelperListenerHandlers = ReturnType<typeof helperListenerHandlers>;
+
+/** Calls a relay worker started for listening: `listen`, `helpersChanged`, `answerHelper`, `stopListening`; events `helper`, `helperLeft`, `helperRequest`, `stopped`. */
+export type HelperListenerClient = RpcClient<HelperListenerHandlers, HelperListenerEvents>;
+
+/** Wraps a relay worker started for listening, as `createRelayClient` does (the same port and failure). */
+export function createHelperListenerClient(port: RpcPort & { onerror?: ((event: ErrorEvent) => void) | null }): HelperListenerClient {
+  return createRelayClient(port) as unknown as HelperListenerClient;
 }
 
 // The extras worker (RELAY steps 62b and 68c): the scan's request and its answer.

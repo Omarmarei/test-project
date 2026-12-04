@@ -61,6 +61,12 @@
  *   requests and the room's end through `RelaySession.on`. Its `close` says bye to the phone and
  *   closes the socket; the worker ends `RELAY_CLOSE_GRACE_MS` later, once those have left. A
  *   worker that dies ends the session (`ended` with `failed`). It runs beside the refresh slot.
+ * - the **helper listener** (step 79b3a) is another instance of the same bundle, which main starts
+ *   after the start's first paint and after each "Allow" (`helperListener`, apps/tv/src/lazy/
+ *   helper-link.ts): it reads the helpers record itself and ends at once on a TV with none;
+ *   otherwise it sits at the TV's door on the relay and takes its helpers' sessions, until no phone
+ *   is left or the door ends. Its `close` (`stopListening`) says bye to every helper; the worker
+ *   ends `RELAY_CLOSE_GRACE_MS` later. It runs beside the refresh slot.
  * - the **extras worker** (step 62b) starts once and keeps running, like the query worker:
  *   `startExtras` (main.tsx calls it after the start's first paint) or the first `scanGuides`
  *   starts it. It reads the guide stores read-only (the guide scan; step 68c) beside the refresh
@@ -147,6 +153,10 @@ import type {
   RelayOpenResult,
   RelayTrustResult,
   HelperListItem,
+  HelperListenResult,
+  HelperListenerClient,
+  HelperListenerEvents,
+  RelayClient,
   DiagSendRequest,
   DiagSendResult,
   LockState,
@@ -178,6 +188,7 @@ import {
   createDataClient,
   createEpgClient,
   createExtrasClient,
+  createHelperListenerClient,
   createIngestClient,
   createLicenceClient,
   createPairClient,
@@ -250,6 +261,28 @@ export interface RelaySession {
   trust(n: number, tv: RelayTvPlatform): Promise<RelayTrustResult>;
   /** Hears the session's events until `close`. Returns an unsubscribe. */
   on<K extends keyof RelaySessionEvents>(name: K, listener: (value: RelaySessionEvents[K]) => void): () => void;
+  /** Safe to repeat: a second close does nothing more. */
+  close(): void;
+}
+
+/** The helper listener's events as main gets them (step 79b3a): `stopped` also when its worker dies. */
+export type HelperListenerSessionEvents = Omit<HelperListenerEvents, 'stopped'> & { readonly stopped: { readonly why: RelaySessionEnd } };
+
+/**
+ * The helper listener (step 79b3a): a relay worker of its own while Lablo listens for its helper
+ * phones, whose calls are `HelperListener`'s (packages/data/src/helper-listener.ts). `close` says
+ * bye to every helper and ends the worker `RELAY_CLOSE_GRACE_MS` later; calls after it reject,
+ * and no event comes after it. A worker that dies stops it: `stopped` with `failed`.
+ */
+export interface HelperListenerSession {
+  /** Sits at the door when the record keeps a phone (`none`: no phone, no socket). `lang`: the TV's two letters. */
+  listen(base: string, lang: string): Promise<HelperListenResult>;
+  /** The helpers record changed: read again; false when no phone is left (the door closed). */
+  helpersChanged(): Promise<boolean>;
+  /** Answers request `body.re` of helper session `id`, once. */
+  answer(id: number, body: RelayAnswer): Promise<boolean>;
+  /** Hears the listener's events until `close`. Returns an unsubscribe. */
+  on<K extends keyof HelperListenerSessionEvents>(name: K, listener: (value: HelperListenerSessionEvents[K]) => void): () => void;
   /** Safe to repeat: a second close does nothing more. */
   close(): void;
 }
@@ -770,13 +803,50 @@ export class DataEngine {
    * worker ends `RELAY_CLOSE_GRACE_MS` after the session's `close`, or at once when it dies.
    */
   relay(): RelaySession {
+    const { client, on, close } = this.relayWorker(createRelayClient, 'ended', 'close');
+    return {
+      open: (base, lang) => client.call('open', { base, lang }),
+      code: (api) => client.call('code', { api }),
+      take: (session) => client.call('take', { session }),
+      refuse: (session) => client.call('refuse', { session }),
+      answer: (body) => client.call('answer', { body }),
+      field: (field) => client.call('field', field),
+      trust: (n, tv) => client.call('trust', { n, tv }),
+      on: on as RelaySession['on'],
+      close,
+    };
+  }
+
+  /**
+   * The helper listener (step 79b3a) in a relay worker of its own, started now: main keeps it while
+   * Lablo listens for its helpers. The worker ends `RELAY_CLOSE_GRACE_MS` after `close` (its
+   * `stopListening` says bye to every helper first), or at once when it dies.
+   */
+  helperListener(): HelperListenerSession {
+    const { client, on, close } = this.relayWorker(createHelperListenerClient, 'stopped', 'stopListening');
+    return {
+      listen: (base, lang) => client.call('listen', { base, lang }),
+      helpersChanged: () => client.call('helpersChanged'),
+      answer: (id, body) => client.call('answerHelper', { id, body }),
+      on: on as HelperListenerSession['on'],
+      close,
+    };
+  }
+
+  /**
+   * A relay worker for `relay` or `helperListener`, started now. `end` is the event that also hears
+   * the worker's death (`failed`, once: the worker ends, nothing more comes); `stop` is the call
+   * `close` posts before it stops listening, so the byes and the sockets' close go out in the grace.
+   */
+  private relayWorker<C extends RelayClient | HelperListenerClient>(make: (worker: WorkerLike) => C, end: string, stop: string) {
     const start = this.options.startRelayWorker;
     if (start === undefined) throw new Error('This data engine has no relay worker');
     const worker = start();
-    const client = createRelayClient(worker);
+    const client = make(worker);
+    const loose = client as unknown as { on(name: string, listener: (value: unknown) => void): () => void; call(method: string): Promise<unknown>; close(): void };
     let over = false;
-    /** `ended` listeners, which also hear the worker's death. */
-    const enders: ((value: RelaySessionEvents['ended']) => void)[] = [];
+    /** `end` listeners, which also hear the worker's death. */
+    const enders: ((value: { why: RelaySessionEnd }) => void)[] = [];
     // After the client's own handler (its calls fail with the worker's error from now on), the
     // session ends: nothing more comes from a terminated worker.
     const failed = worker.onerror;
@@ -789,30 +859,23 @@ export class DataEngine {
     };
     this.watch('relay', worker);
     return {
-      open: (base, lang) => client.call('open', { base, lang }),
-      code: (api) => client.call('code', { api }),
-      take: (session) => client.call('take', { session }),
-      refuse: (session) => client.call('refuse', { session }),
-      answer: (body) => client.call('answer', { body }),
-      field: (field) => client.call('field', field),
-      trust: (n, tv) => client.call('trust', { n, tv }),
-      on: <K extends keyof RelaySessionEvents>(name: K, listener: (value: RelaySessionEvents[K]) => void) => {
-        const off = client.on(name, listener as unknown as (value: RelayEvents[K]) => void);
-        if (name !== 'ended') return off;
-        const ender = listener as unknown as (value: RelaySessionEvents['ended']) => void;
-        enders.push(ender);
+      client,
+      on: (name: string, listener: (value: never) => void): (() => void) => {
+        const heard = listener as (value: unknown) => void;
+        const off = loose.on(name, heard);
+        if (name !== end) return off;
+        enders.push(heard);
         return () => {
           off();
-          const i = enders.indexOf(ender);
+          const i = enders.indexOf(heard);
           if (i !== -1) enders.splice(i, 1);
         };
       },
-      close: () => {
+      close: (): void => {
         if (over) return;
         over = true;
-        // The worker's close is posted before the client stops listening: the bye and the socket's close go out.
-        client.call('close').catch(ignore);
-        client.close();
+        loose.call(stop).catch(ignore);
+        loose.close();
         setTimeout(() => worker.terminate(), RELAY_CLOSE_GRACE_MS);
       },
     };

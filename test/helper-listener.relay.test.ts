@@ -10,45 +10,19 @@
  * TEST-NET addresses of its own (192.0.2.120-127), apart from the door tests' (.97, .98) and
  * 127.0.0.1, whose opens relay.relay.test.ts's last test uses up.
  */
-import type { BoxKeyPair, RelayPhoneSession } from '@lablo/crypto';
-import { newBoxKeyPair, relayDoorKey, relayDoorName, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
+import { newBoxKeyPair, relayDoorKey, relayDoorName, toBase64Url } from '@lablo/crypto';
 import type { HelperListenerEvents, RelaySocket } from '@lablo/data';
 import { HelperListener, STORE, fetchTransport, openDatabase, transact } from '@lablo/data';
-import { RELAY_PONG, relayOpenResponseSchema } from '@lablo/protocol/relay';
-import type { RelayTvBody } from '@lablo/protocol/relay-frames';
-import { readTvBody } from '@lablo/protocol/relay-frames';
+import { RELAY_PONG } from '@lablo/protocol/relay';
 import { afterEach, describe, expect, inject, it } from 'vitest';
+import type { Trusted } from '../e2e/helper-phone';
+import { HelperPhone as Phone, sleep, socketAt, until } from '../e2e/helper-phone';
 import { HELPERS_KEY } from '../packages/data/src/helper-record';
 import { freshFactory } from '../packages/data/src/test-support';
 
 const base = inject('relayUrl');
-const wsBase = base.replace(/^http/, 'ws');
 
 type Event = { [K in keyof HelperListenerEvents]: { name: K; value: HelperListenerEvents[K] } }[keyof HelperListenerEvents];
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function until(what: string, check: () => boolean, timeoutMs = 5000): Promise<void> {
-  const end = Date.now() + timeoutMs;
-  while (!check()) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
-    await sleep(20);
-  }
-}
-
-/** A Node socket that plays `address` (local workerd keys its limits on `cf-connecting-ip`). */
-function socketAt(url: string, address: string): WebSocket {
-  return new WebSocket(url, { headers: { 'cf-connecting-ip': address } } as unknown as string[]);
-}
-
-/** A trusted phone: its helper key pair for this TV and its place on the record. */
-interface Trusted {
-  readonly keys: BoxKeyPair;
-  readonly id: string;
-  readonly name: string;
-}
 
 /** A TV: its helper key pair, a record trusting `phones`, and the listener with Node's fetch and WebSocket at `address`. */
 async function tv(address: string, phones: readonly Trusted[]) {
@@ -98,86 +72,22 @@ async function tv(address: string, phones: readonly Trusted[]) {
   return { listener, keys, keep, events, named, door, listen };
 }
 
-/** A helper phone at `address`: its room, its phone seat, its knock, its session with the TV's helper key. */
-class HelperPhone {
-  ws: WebSocket | null = null;
-  room = '';
-  readonly frames: Uint8Array[] = [];
-  readonly notices: { peer: boolean }[] = [];
-  readonly start: ReturnType<typeof startRelaySession>;
-  session: RelayPhoneSession | null = null;
-  n = 0;
-  private read = 0;
+const open: { close(): void }[] = [];
 
-  constructor(
-    tvKey: Uint8Array,
-    readonly phone: Trusted,
-    readonly address: string,
-  ) {
-    this.start = startRelaySession(tvKey);
+/** A helper phone (e2e/helper-phone.ts) on this relay, closed after the test. */
+class HelperPhone extends Phone {
+  constructor(tvKey: Uint8Array, phone: Trusted, address: string) {
+    super(base, tvKey, phone, address);
+    open.push(this);
   }
 
-  /** Opens a room, takes its phone seat, and knocks on `door`: the knock's status. */
-  async knock(door: string): Promise<number> {
-    const opened = await fetch(`${base}/v1/rooms`, { method: 'POST', headers: { 'cf-connecting-ip': this.address } });
-    expect(opened.status).toBe(201);
-    this.room = relayOpenResponseSchema.parse(await opened.json()).room;
-    const seat = toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
-    const ws = socketAt(`${wsBase}/v1/rooms/${this.room}/phone?key=${seat}`, this.address);
-    this.ws = ws;
-    open.push(ws);
-    ws.binaryType = 'arraybuffer';
-    ws.onmessage = (event: MessageEvent) => {
-      if (typeof event.data !== 'string') this.frames.push(new Uint8Array(event.data as ArrayBuffer));
-      else if (event.data !== RELAY_PONG) this.notices.push(JSON.parse(event.data) as { peer: boolean });
-    };
-    await until('the phone seated', () => this.notices.length > 0);
-    const knocked = await fetch(`${base}/v1/doors/${door}/knock`, {
-      method: 'POST',
-      body: JSON.stringify({ room: this.room }),
-      headers: { 'Content-Type': 'text/plain;charset=UTF-8', 'cf-connecting-ip': this.address },
-    });
-    return knocked.status;
-  }
-
-  /** Whether the TV holds its seat now (the last notice). */
-  get tvThere(): boolean {
-    const last = this.notices[this.notices.length - 1];
-    return last !== undefined && last.peer;
-  }
-
-  /** Once the TV sits: the open, the TV's hello from its accept, then the phone's hello with its proof. */
-  async hello(): Promise<number> {
-    await until('the TV in the room', () => this.tvThere);
-    this.ws!.send(this.start.frame);
-    await until('the accept', () => this.frames.length > this.read);
-    const accepted = this.start.accept(this.frames[this.read++]!);
-    expect(accepted).not.toBeNull();
-    this.session = accepted!.session;
-    expect(readTvBody(new TextDecoder().decode(accepted!.body))).toEqual({ k: 'hello', v: 1, lang: 'en' });
-    const proof = this.session.helperProof(this.phone.keys.secretKey);
-    return this.send({ k: 'hello', v: 1, lang: 'ar', np: toBase64Url(this.session.reveal), helper: { key: toBase64Url(this.phone.keys.publicKey), proof: toBase64Url(proof) } });
-  }
-
-  send(body: Record<string, unknown>): number {
-    const n = ++this.n;
-    this.ws!.send(this.session!.seal(utf8(JSON.stringify({ ...body, n }))));
+  /** As the phone's, and the TV's hello from its accept is the TV's English one. */
+  override async hello(): Promise<number> {
+    const n = await super.hello();
+    expect(this.tvHello).toEqual({ k: 'hello', v: 1, lang: 'en' });
     return n;
   }
-
-  bye(): void {
-    this.ws!.send(this.session!.seal(utf8(JSON.stringify({ k: 'bye' }))));
-  }
-
-  /** The TV's next body. */
-  async next(timeoutMs = 5000): Promise<RelayTvBody | null> {
-    await until('a TV frame', () => this.frames.length > this.read, timeoutMs);
-    const body = this.session!.open(this.frames[this.read++]!);
-    return body === null ? null : readTvBody(new TextDecoder().decode(body));
-  }
 }
-
-const open: { close(): void }[] = [];
 
 afterEach(() => {
   for (const one of open.splice(0)) one.close();

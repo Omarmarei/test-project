@@ -8,6 +8,7 @@ import type { Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import type { AlertHandle, AlertSpec } from '../alerts/alert-host';
 import type { RelaySession, RelaySessionEnd } from '../data/engine';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
+import { remoteLang } from '../lazy/helper-link';
 import type { PhoneEditSources } from './phone-edits';
 import { createPhoneEdits } from './phone-edits';
 import type { PhoneKeysOptions } from './phone-keys';
@@ -128,15 +129,6 @@ export function remoteActions(kind: RemoteViewKind): readonly RemoteAction[] {
   return ['done'];
 }
 
-/** Two lower-case letters (`[a-z]{2}`, `exec`: `test` brings a core-js module). */
-const LETTERS = /^[a-z]{2}$/;
-
-/** The room's language from the TV's (`ar-SA`, `en-XA`): its first two letters, else English. */
-export function remoteLang(tag: string): string {
-  const lang = tag.slice(0, 2).toLowerCase();
-  return LETTERS.exec(lang) === null ? 'en' : lang;
-}
-
 /** The phone page's link to a room: `page` is `<API base>/r`, `room` and `key` base64url. */
 export function remoteLink(page: string, room: string, key: string): string {
   return page + '#r=' + room + '&k=' + key;
@@ -171,6 +163,8 @@ export interface CompanionOptions {
   readonly pin: { has(): Promise<boolean>; ask(done: () => void): void };
   /** The TV's platform, as `trusted` tells the phone. */
   readonly tv: RelayTvPlatform;
+  /** A phone kept as a helper after "Allow" (step 79b3a): main's helper link listens for it. */
+  readonly trusted?: () => void;
   /** The wall clock (ms): the question's end. Default `Date.now`. */
   readonly now?: () => number;
   /** The page's document, where the TV's focused field is found (default `document`). */
@@ -345,7 +339,11 @@ export function createCompanion(options: CompanionOptions): Companion {
       if (answer === TRUST_ALLOW)
         withPin(() => {
           // The worker answers the phone itself: `trusted`, `full`, or `refused` when its write failed.
-          if (answered()) opened.trust(n, options.tv).catch(ignore);
+          // A phone kept: main's helper link listens for it (step 79b3a).
+          if (answered())
+            opened.trust(n, options.tv).then((result) => {
+              if (result === 'trusted') options.trusted?.();
+            }, ignore);
         }, refuse);
       else if (answer !== 'closed') refuse();
     }, ignore);

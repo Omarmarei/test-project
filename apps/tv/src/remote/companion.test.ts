@@ -21,9 +21,9 @@ import {
   groupedSas,
   remoteActions,
   remoteAddress,
-  remoteLang,
   remoteLink,
 } from './companion';
+import { remoteLang } from '../lazy/helper-link';
 
 /**
  * The phone remote's companion (RELAY step 78a1) over a fake relay session and a real navigator:
@@ -131,9 +131,11 @@ class FakeSession implements RelaySession {
   }
   /** "Allow"s sent (step 79a1). */
   readonly trusts: { n: number; tv: string }[] = [];
+  /** What the worker's `trust` answers. */
+  trustResult: RelayTrustResult = 'trusted';
   trust(n: number, tv: RelayTvPlatform): Promise<RelayTrustResult> {
     this.trusts.push({ n, tv });
-    return Promise.resolve('trusted');
+    return Promise.resolve(this.trustResult);
   }
   on<K extends keyof RelaySessionEvents>(name: K, listener: (value: RelaySessionEvents[K]) => void): () => void {
     const list = this.listeners.get(name) ?? [];
@@ -376,8 +378,8 @@ async function withCode(options: Partial<CompanionOptions> = {}) {
 }
 
 /** A companion whose room has a taken phone in its seat. */
-async function withPhone() {
-  const t = await withCode();
+async function withPhone(options: Partial<CompanionOptions> = {}) {
+  const t = await withCode(options);
   t.last().emit('link', { connected: true, peer: true });
   await t.last().hello(1);
   return t;
@@ -1395,6 +1397,29 @@ describe("the helper's question (step 79a2)", () => {
     // The question is over: the phone's keys go again.
     t.last().emit('request', { session: 1, body: { k: 'key', n: 7, key: 'DOWN' } });
     expect(t.last().answers).toEqual([{ k: 'ack', re: 7 }]);
+  });
+
+  it('tells main a phone was kept (step 79b3a): only when the worker answers `trusted`', async () => {
+    let kept = 0;
+    const t = await withPhone({ trusted: () => kept++ });
+    await trust(t, 6);
+    await t.answerAlert('allow');
+    await flush();
+    expect(kept).toBe(1);
+    for (const result of ['full', 'failed', 'gone'] as const) {
+      t.last().trustResult = result;
+      await trust(t, 7);
+      await t.answerAlert('allow');
+      await flush();
+    }
+    expect(t.last().trusts).toHaveLength(4);
+    expect(kept).toBe(1);
+    // "Don't allow" keeps nothing.
+    t.last().trustResult = 'trusted';
+    await trust(t, 8);
+    await t.answerAlert('refuse');
+    await flush();
+    expect(kept).toBe(1);
   });
 
   it('shows the digits of the hello of the session that asks', async () => {

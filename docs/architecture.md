@@ -3669,6 +3669,14 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
 - **Mutation** (`artifacts/mutate79b2b.py`): service 21/21, listener 24/24, worker 1/1, a passing control per group, each kill read at its test.
 - **Sizes:** relay.worker.js 124.8 KB of 150 (+4.4); main.js unchanged.
 
+**Built in step 79b3a: the listener in the app** (RELAY 79b3's "Refined in leg 300"; ADR-017's "Built in step 79b3a"):
+- **`apps/tv/src/lazy/helper-link.ts`** (main's, beside remote.js's host: everything under `apps/tv/src/remote/` is remote.js's): `createHelperLink({listener, relay, lang})` with `start()` (after the start's paint and after each "Allow"), `changed()` (a Settings removal) and the `connected` signal (79b3b's mark reads it); `linkedHelpers(engine, link)`, Settings › Trusted phones' engine, which tells the link of each removal that removed a phone; `remoteLang(tag)`, moved here from companion.ts, which both the remote's room and the listener pass to the worker.
+- **The data engine:** `helperListener()` (a `HelperListenerSession`: `listen`, `helpersChanged`, `answer`, `on`, `close`) beside `relay()`, both on a private `relayWorker(make, end, stop)` (the worker's death as `end` with `failed`; `close` posts `stop`, then the worker ends `RELAY_CLOSE_GRACE_MS` later). Data's `client.ts` exports `createHelperListenerClient` and the listener's types.
+- **main.tsx:** the link at module level; `helperLink.start()` in `startWith`'s `afterPaint`; companion's `trusted: () => helperLink.start()` (passed through remote-file.ts); Settings' `helpers: linkedHelpers(dataEngine(), helperLink)`. Every TV launch now starts a relay worker after the paint, which ends within about a second on a TV with no helper (it opens the database, no socket).
+- **Tests:** `helper-link.test.ts` 10; `engine-relay.test.ts` +3 and the no-worker case; `companion.test.ts` +1; `remote-file.test.ts` pins `trusted`; e2e `phone-remote-api.spec.ts` "the helper listener (step 79b3a)" (English) with `e2e/helper-phone.ts`, the Node helper phone that `test/helper-listener.relay.test.ts` uses too.
+- **Mutation** (`artifacts/mutate79b3a.py`, the list first): link 36/36, engine 16/16, tv 3/3, e2e 4/4 (main's wiring: the paint's start, `trusted`, the relay origin, `linkedHelpers`), a passing control per group, each kill read at its test. Writing the list added a test: an ended listener's state (sitting, a held change, a late answer) must not reach the next one.
+- **Sizes:** main.js (Tizen) 495.4 KB of 500 (+1.4; webOS 483.3); relay.worker.js unchanged (124.8).
+
 ## 4. Build tooling and test strategy
 
 **Build pipeline** (`tools/build/build-tv.ts`):
