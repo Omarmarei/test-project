@@ -27,9 +27,14 @@
  *   "Keep this phone as a helper" (step 79a3; `helper`) shows in place of the tabs, which keep
  *   their state: its form, the ask on its way (the six digits to compare), then the TV's answer.
  * - `ended`: the client's reason. A join starts again.
+ * - `tvs` (step 79c1, the helper's page `/h`): the TVs this phone helps (`HelperTvRow`, no keys),
+ *   with one form at a time (a rename's field, a forget's question; `busy` while the store writes)
+ *   and a note (`storage`, `failed`). "Connect" keeps the TV in `helping` and goes through the
+ *   client's views as a QR's session; its end is `helperEnded` with the helper's own reason
+ *   (`HelperEnd`); the list again clears `helping`. Neither view follows the client's events.
  */
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
-import type { RelayEdit, RelayPhoneBody, RelayRow } from '@lablo/protocol/relay-frames';
+import type { RelayEdit, RelayPhoneBody, RelayRow, RelayTvPlatform } from '@lablo/protocol/relay-frames';
 import { RELAY_CHANNEL_NUMBER_MAX, RELAY_HELPER_NAME_MAX, RELAY_LISTS_MAX, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import type { ApiResult } from '../phone/api';
 import { normalizeCode } from '../phone/code';
@@ -453,6 +458,34 @@ export function phoneKind(userAgent: string): 'iphone' | 'android' | 'phone' {
 /** Why a typed code didn't open a room: what was typed can't be a code, no TV shows it (or it ended), too many tries, no answer. */
 export type RemoteCodeError = 'format' | 'unknown' | 'limited' | 'network';
 
+/** A TV this phone helps, as the helper's page shows it (step 79c1): its record's id, the helper's name for it (null: the platform's), its platform, when it was kept. No keys. */
+export interface HelperTvRow {
+  readonly id: string;
+  readonly name: string | null;
+  readonly tv: RelayTvPlatform;
+  readonly added: number;
+}
+
+/** The list's open form (step 79c1): a rename's field (`text`, `bad` after a blank one), or a forget's question; `busy` while its write goes. */
+export interface HelperTvsForm {
+  readonly t: 'rename' | 'forget';
+  readonly id: string;
+  readonly text: string;
+  readonly bad: boolean;
+  readonly busy: boolean;
+}
+
+/** The list's note (step 79c1): this browser won't keep the store, or a rename or a forget wasn't written. */
+export type HelperTvsNote = 'storage' | 'failed';
+
+/**
+ * Why a helper's connect ended (step 79c1): no TV at the door (Lablo isn't open there), too many
+ * rooms or knocks from this network, no relay that answers (or an end this connect's own room
+ * can't have), the TV never sat in the room (it may have 3 helpers already), the TV refused the
+ * hello (it no longer has this phone), the TV said bye or the room's time ran out, a newer TV.
+ */
+export type HelperEnd = 'closed' | 'limited' | 'unreachable' | 'silent' | 'removed' | 'over' | 'version';
+
 export type RemoteView =
   | { readonly kind: 'starting' }
   | { readonly kind: 'bad' }
@@ -473,7 +506,11 @@ export type RemoteView =
       /** "Keep this phone as a helper" in place of the tabs (step 79a3), or null. */
       readonly helper: RemoteHelper | null;
     }
-  | { readonly kind: 'ended'; readonly why: PhoneEndReason };
+  | { readonly kind: 'ended'; readonly why: PhoneEndReason }
+  /** The helper's page (step 79c1): the TVs this phone helps, a form, a note. */
+  | { readonly kind: 'tvs'; readonly rows: readonly HelperTvRow[]; readonly form: HelperTvsForm | null; readonly note: HelperTvsNote | null }
+  /** A helper's connect ended (step 79c1). */
+  | { readonly kind: 'helperEnded'; readonly why: HelperEnd };
 
 export interface RemoteState {
   readonly lang: Lang;
@@ -482,6 +519,8 @@ export interface RemoteState {
    * its own language; this marks the TV's own words (the box's label) for a screen reader's voice.
    */
   readonly tvLang: string | null;
+  /** The TV a helper's connect is with (step 79c1), from "Connect" until the list again; null on a QR's or a typed code's session. */
+  readonly helping: HelperTvRow | null;
   readonly view: RemoteView;
 }
 
@@ -551,7 +590,23 @@ export type RemoteEvent =
   | { readonly type: 'helperAnswer'; readonly note: HelperNote | null }
   /** Cancel, Back or Done: the tabs again. */
   | { readonly type: 'helperClose' }
-  | { readonly type: 'ended'; readonly why: PhoneEndReason };
+  | { readonly type: 'ended'; readonly why: PhoneEndReason }
+  /** The helper's page (step 79c1): the TVs as the store gave them, the last kept first (null: the store won't open). */
+  | { readonly type: 'tvs'; readonly rows: readonly HelperTvRow[] | null }
+  /** A row's Rename (with the name it starts with) or Forget, or Cancel (null). */
+  | { readonly type: 'tvsForm'; readonly form: { readonly t: HelperTvsForm['t']; readonly id: string; readonly text: string } | null }
+  /** The rename's text as typed. */
+  | { readonly type: 'tvsInput'; readonly text: string }
+  /** The rename's name is blank: nothing was written. */
+  | { readonly type: 'tvsBad' }
+  /** The form's write went to the store. */
+  | { readonly type: 'tvsSaving' }
+  /** The store didn't write it. */
+  | { readonly type: 'tvsFailed' }
+  /** "Connect" (or "Try again" after an end) with this TV. */
+  | { readonly type: 'helperConnect'; readonly tv: HelperTvRow }
+  /** The helper's connect ended. */
+  | { readonly type: 'helperEnded'; readonly why: HelperEnd };
 
 /** What an end offers: join again with the same seat key, reload the page, or nothing (a new QR). */
 export const END_ACTIONS: Readonly<Record<PhoneEndReason, 'rejoin' | 'reload' | null>> = {
@@ -569,7 +624,7 @@ export const END_ACTIONS: Readonly<Record<PhoneEndReason, 'rejoin' | 'reload' | 
 };
 
 export function initialRemoteState(lang: Lang): RemoteState {
-  return { lang, tvLang: null, view: { kind: 'starting' } };
+  return { lang, tvLang: null, helping: null, view: { kind: 'starting' } };
 }
 
 /** A language from the TV's hello as the page marks the TV's words with it: two lower-case letters, else null. */
@@ -580,9 +635,34 @@ function tvLangOf(lang: string | undefined): string | null {
 /** The typed code's field, empty. */
 export const CODE_VIEW: RemoteView = { kind: 'code', input: '', busy: false, error: null, retryAfterS: 0 };
 
-/** Whether the client's events move this view: not before the join, after an end, on a bad link or on the code's field. */
+/** Whether the client's events move this view: not before the join, after an end, on a bad link, on the code's field or on the helper's list. */
 function following(view: RemoteView): boolean {
-  return view.kind !== 'starting' && view.kind !== 'ended' && view.kind !== 'bad' && view.kind !== 'code';
+  return view.kind === 'connecting' || view.kind === 'waiting' || view.kind === 'pairing' || view.kind === 'connected';
+}
+
+type TvsView = Extract<RemoteView, { kind: 'tvs' }>;
+type TvsEvent = Extract<RemoteEvent, { type: 'tvsForm' | 'tvsInput' | 'tvsBad' | 'tvsSaving' | 'tvsFailed' }>;
+
+/** The helper's list's forms (step 79c1): one at a time, for a TV it shows; nothing moves one whose write is on its way but its answer. */
+function listed(state: RemoteState, view: TvsView, event: TvsEvent): RemoteState {
+  const form = view.form;
+  const put = (changed: Partial<TvsView>): RemoteState => ({ ...state, view: { ...view, ...changed } });
+  switch (event.type) {
+    case 'tvsForm': {
+      const next = event.form;
+      if (next === null) return form === null || form.busy ? state : put({ form: null });
+      if (form !== null || !view.rows.some((row) => row.id === next.id)) return state;
+      return put({ form: { t: next.t, id: next.id, text: next.text, bad: false, busy: false }, note: null });
+    }
+    case 'tvsInput':
+      return form?.t === 'rename' && !form.busy ? put({ form: { ...form, text: event.text, bad: false } }) : state;
+    case 'tvsBad':
+      return form?.t === 'rename' && !form.busy ? put({ form: { ...form, bad: true } }) : state;
+    case 'tvsSaving':
+      return form !== null && !form.busy ? put({ form: { ...form, busy: true } }) : state;
+    case 'tvsFailed':
+      return form?.busy === true ? put({ form: { ...form, busy: false }, note: 'failed' }) : state;
+  }
 }
 
 export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteState {
@@ -610,9 +690,23 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
       return { ...state, view: { ...view, busy: false, error: 'network' } };
     }
     case 'join':
-      return view.kind === 'bad' || view.kind === 'code' ? state : { ...state, view: { kind: 'connecting' } };
+      return view.kind === 'bad' || view.kind === 'code' || view.kind === 'tvs' || view.kind === 'helperEnded' ? state : { ...state, view: { kind: 'connecting' } };
     case 'ended':
-      return view.kind === 'bad' || view.kind === 'code' ? state : { ...state, view: { kind: 'ended', why: event.why } };
+      return view.kind === 'bad' || view.kind === 'code' || view.kind === 'tvs' || view.kind === 'helperEnded' ? state : { ...state, view: { kind: 'ended', why: event.why } };
+    case 'tvs':
+      return { ...state, helping: null, view: { kind: 'tvs', rows: event.rows ?? [], form: null, note: event.rows === null ? 'storage' : null } };
+    case 'tvsForm':
+    case 'tvsInput':
+    case 'tvsBad':
+    case 'tvsSaving':
+    case 'tvsFailed':
+      return view.kind === 'tvs' ? listed(state, view, event) : state;
+    case 'helperConnect': {
+      const from = (view.kind === 'tvs' && view.form?.busy !== true) || view.kind === 'helperEnded';
+      return from ? { ...state, helping: event.tv, view: { kind: 'connecting' } } : state;
+    }
+    case 'helperEnded':
+      return state.helping !== null && following(view) ? { ...state, view: { kind: 'helperEnded', why: event.why } } : state;
     case 'link': {
       if (!following(view)) return state;
       if (view.kind === 'connected') return { ...state, view: { ...view, link: !event.connected ? 'down' : event.tv ? 'up' : 'away' } };

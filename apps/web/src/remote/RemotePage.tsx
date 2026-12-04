@@ -1619,7 +1619,10 @@ function body(
   tvLang: string | null,
 ): ReactNode {
   switch (view.kind) {
+    // The helper's list and its ends (step 79c1's state): step 79c2 draws them, on `/h`; `/r` never reaches them.
     case 'starting':
+    case 'tvs':
+    case 'helperEnded':
       return null;
     case 'bad':
       return card(

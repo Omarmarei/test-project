@@ -3,7 +3,7 @@ import type { PhoneEndReason } from '../src/remote/phone-relay';
 import { readRemoteFragment } from '../src/remote/fragment';
 import type { RelayRow } from '@lablo/protocol/relay-frames';
 import { RELAY_HELPER_NAME_MAX } from '@lablo/protocol/relay-frames';
-import type { LineupScope, LineupShelf, LineupView, RemoteEvent, RemoteHelper, RemoteHit, RemoteLineup, RemoteSearch, RemoteState, RemoteView } from '../src/remote/state';
+import type { HelperTvRow, LineupScope, LineupShelf, LineupView, RemoteEvent, RemoteHelper, RemoteHit, RemoteLineup, RemoteSearch, RemoteState, RemoteView } from '../src/remote/state';
 import {
   helperName,
   phoneKind,
@@ -77,8 +77,8 @@ const ended = (why: PhoneEndReason): RemoteState => run(connected, { type: 'ende
 
 describe('the views', () => {
   it('start with nothing shown, in the page’s language', () => {
-    expect(start).toEqual({ lang: 'en', tvLang: null, view: { kind: 'starting' } });
-    expect(initialRemoteState('ar')).toEqual({ lang: 'ar', tvLang: null, view: { kind: 'starting' } });
+    expect(start).toEqual({ lang: 'en', tvLang: null, helping: null, view: { kind: 'starting' } });
+    expect(initialRemoteState('ar')).toEqual({ lang: 'ar', tvLang: null, helping: null, view: { kind: 'starting' } });
   });
 
   it('say a link that doesn’t work, whatever showed', () => {
@@ -1045,6 +1045,8 @@ const VIEWS: Record<RemoteView['kind'], RemoteState> = {
   pairing,
   connected,
   ended: ended('time'),
+  tvs: run(start, { type: 'tvs', rows: [] }),
+  helperEnded: run(start, { type: 'tvs', rows: [{ id: 'den', name: null, tv: 'tizen', added: 1 }] }, { type: 'helperConnect', tv: { id: 'den', name: null, tv: 'tizen', added: 1 } }, { type: 'helperEnded', why: 'closed' }),
 };
 describe('every view', () => {
   it.each(Object.entries(VIEWS))('%s', (kind, state) => {
@@ -1135,5 +1137,129 @@ describe('"Keep this phone as a helper" (step 79a3)', () => {
     const android = 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
     const desktop = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
     expect([iphone, android, desktop, ''].map(phoneKind)).toEqual(['iphone', 'android', 'phone', 'phone']);
+  });
+});
+
+describe("the helper's page (step 79c1)", () => {
+  const DEN: HelperTvRow = { id: 'den', name: 'Den', tv: 'tizen', added: 2000 };
+  const LG: HelperTvRow = { id: 'lg', name: null, tv: 'webos', added: 1000 };
+  const listed = run(start, { type: 'tvs', rows: [DEN, LG] });
+  const tvsOf = (state: RemoteState) => {
+    if (state.view.kind !== 'tvs') throw new Error(`not the list: ${state.view.kind}`);
+    return state.view;
+  };
+  const renaming = run(listed, { type: 'tvsForm', form: { t: 'rename', id: 'den', text: 'Den' } });
+  const forgetting = run(listed, { type: 'tvsForm', form: { t: 'forget', id: 'lg', text: '' } });
+  const helping = run(listed, { type: 'helperConnect', tv: DEN });
+  const helperWaiting = run(helping, { type: 'join' }, { type: 'link', connected: true, tv: false });
+  const helperPairing = run(helperWaiting, { type: 'link', connected: true, tv: true }, { type: 'hello', sas: '654321', lang: 'ar' });
+  const helperConnected = run(helperPairing, { type: 'taken', sas: '654321' });
+
+  it('lists the TVs as the controller read them, or says the browser won’t keep them', () => {
+    expect(listed).toEqual({ lang: 'en', tvLang: null, helping: null, view: { kind: 'tvs', rows: [DEN, LG], form: null, note: null } });
+    expect(run(start, { type: 'tvs', rows: [] }).view).toEqual({ kind: 'tvs', rows: [], form: null, note: null });
+    expect(run(start, { type: 'tvs', rows: null }).view).toEqual({ kind: 'tvs', rows: [], form: null, note: 'storage' });
+  });
+
+  it('renames: the form with its text, the text as typed, a blank one marked, the write on its way, then the list read again', () => {
+    expect(tvsOf(renaming).form).toEqual({ t: 'rename', id: 'den', text: 'Den', bad: false, busy: false });
+    const typed = run(renaming, { type: 'tvsInput', text: 'Living room' });
+    expect(tvsOf(typed).form).toEqual({ t: 'rename', id: 'den', text: 'Living room', bad: false, busy: false });
+    const bad = run(typed, { type: 'tvsInput', text: '  ' }, { type: 'tvsBad' });
+    expect(tvsOf(bad).form).toMatchObject({ text: '  ', bad: true });
+    expect(tvsOf(run(bad, { type: 'tvsInput', text: 'L' })).form).toMatchObject({ text: 'L', bad: false });
+    const saving = run(typed, { type: 'tvsSaving' });
+    expect(tvsOf(saving).form).toMatchObject({ text: 'Living room', busy: true });
+    // Nothing moves a form whose write is on its way but its answer.
+    for (const event of [
+      { type: 'tvsInput', text: 'Other' },
+      { type: 'tvsBad' },
+      { type: 'tvsSaving' },
+      { type: 'tvsForm', form: null },
+      { type: 'tvsForm', form: { t: 'forget', id: 'lg', text: '' } },
+      { type: 'helperConnect', tv: LG },
+    ] as RemoteEvent[]) {
+      expect(run(saving, event), JSON.stringify(event)).toBe(saving);
+    }
+    const renamed = { ...DEN, name: 'Living room' };
+    expect(run(saving, { type: 'tvs', rows: [renamed, LG] }).view).toEqual({ kind: 'tvs', rows: [renamed, LG], form: null, note: null });
+  });
+
+  it("says a write that failed under the list, keeping the form's text to try again; a new form clears it", () => {
+    const failed = run(renaming, { type: 'tvsInput', text: 'Lounge' }, { type: 'tvsSaving' }, { type: 'tvsFailed' });
+    expect(tvsOf(failed)).toMatchObject({ form: { t: 'rename', text: 'Lounge', busy: false }, note: 'failed' });
+    expect(tvsOf(run(failed, { type: 'tvsForm', form: null }))).toMatchObject({ form: null, note: 'failed' });
+    expect(tvsOf(run(failed, { type: 'tvsForm', form: null }, { type: 'tvsForm', form: { t: 'forget', id: 'den', text: '' } }))).toMatchObject({ form: { t: 'forget', id: 'den' }, note: null });
+    // Only a write on its way fails.
+    expect(run(renaming, { type: 'tvsFailed' })).toBe(renaming);
+    expect(run(listed, { type: 'tvsFailed' })).toBe(listed);
+    // A fresh list clears it.
+    expect(tvsOf(run(failed, { type: 'tvs', rows: [DEN] }))).toMatchObject({ form: null, note: null });
+  });
+
+  it("asks before forgetting, and the list read again shows the TV gone; Cancel closes either form", () => {
+    expect(tvsOf(forgetting).form).toEqual({ t: 'forget', id: 'lg', text: '', bad: false, busy: false });
+    // A forget's question has no field.
+    expect(run(forgetting, { type: 'tvsInput', text: 'x' })).toBe(forgetting);
+    expect(run(forgetting, { type: 'tvsBad' })).toBe(forgetting);
+    expect(tvsOf(run(forgetting, { type: 'tvsSaving' }, { type: 'tvs', rows: [DEN] }))).toEqual({ kind: 'tvs', rows: [DEN], form: null, note: null });
+    expect(tvsOf(run(forgetting, { type: 'tvsForm', form: null })).form).toBeNull();
+    expect(tvsOf(run(renaming, { type: 'tvsForm', form: null })).form).toBeNull();
+  });
+
+  it('opens a form only on the list, for a TV it shows, one at a time', () => {
+    expect(run(listed, { type: 'tvsForm', form: { t: 'rename', id: 'gone', text: '' } })).toBe(listed);
+    expect(run(renaming, { type: 'tvsForm', form: { t: 'forget', id: 'lg', text: '' } })).toBe(renaming);
+    for (const state of [start, connecting, connected, helperConnected]) {
+      expect(run(state, { type: 'tvsForm', form: { t: 'rename', id: 'den', text: '' } })).toBe(state);
+      expect(run(state, { type: 'tvsSaving' })).toBe(state);
+    }
+  });
+
+  it("connects from the list: the TV it helps kept, then the client's views as a QR's session", () => {
+    expect(helping).toEqual({ lang: 'en', tvLang: null, helping: DEN, view: { kind: 'connecting' } });
+    expect(helperWaiting.view).toEqual({ kind: 'waiting' });
+    expect(helperPairing).toMatchObject({ tvLang: 'ar', helping: DEN, view: { kind: 'pairing', sas: '654321' } });
+    expect(helperConnected).toMatchObject({ helping: DEN, view: { kind: 'connected', link: 'up', helper: null } });
+    expect(run(helperConnected, { type: 'link', connected: true, tv: false }).view).toMatchObject({ kind: 'connected', link: 'away' });
+    // With a form open (not on its way), Connect still goes; never from another view.
+    expect(run(renaming, { type: 'helperConnect', tv: LG })).toMatchObject({ helping: LG, view: { kind: 'connecting' } });
+    expect(run(connected, { type: 'helperConnect', tv: DEN })).toBe(connected);
+  });
+
+  it("ends a helper's connect with its own reason, from any of its views, keeping the TV for Try again", () => {
+    for (const state of [helping, helperWaiting, helperPairing, helperConnected]) {
+      for (const why of ['closed', 'limited', 'unreachable', 'silent', 'removed', 'over', 'version'] as const) {
+        expect(run(state, { type: 'helperEnded', why }), why).toEqual({ ...state, view: { kind: 'helperEnded', why } });
+      }
+    }
+    const silent = run(helperWaiting, { type: 'helperEnded', why: 'silent' });
+    expect(run(silent, { type: 'helperConnect', tv: DEN })).toMatchObject({ helping: DEN, view: { kind: 'connecting' } });
+    // Not a QR's session, nor the list.
+    expect(run(connected, { type: 'helperEnded', why: 'closed' })).toBe(connected);
+    expect(run(listed, { type: 'helperEnded', why: 'closed' })).toBe(listed);
+  });
+
+  it("goes back to the list (Disconnect, Back), forgetting the TV it helped", () => {
+    for (const state of [helping, helperConnected, run(helperConnected, { type: 'helperEnded', why: 'over' })]) {
+      expect(run(state, { type: 'tvs', rows: [LG] })).toEqual({ lang: 'en', tvLang: state.tvLang, helping: null, view: { kind: 'tvs', rows: [LG], form: null, note: null } });
+    }
+  });
+
+  it("lets no late word of the client move the list or a helper's end", () => {
+    const silent = run(helperWaiting, { type: 'helperEnded', why: 'silent' });
+    for (const state of [listed, renaming, silent]) {
+      for (const event of [
+        { type: 'join' },
+        { type: 'link', connected: true, tv: true },
+        { type: 'hello', sas: '111111', lang: 'en' },
+        { type: 'taken', sas: '111111' },
+        { type: 'ended', why: 'bye' },
+        { type: 'keyAnswer', taken: true },
+        { type: 'searchInput', query: 'news' },
+      ] as RemoteEvent[]) {
+        expect(run(state, event), `${state.view.kind} ${JSON.stringify(event)}`).toBe(state);
+      }
+    }
   });
 });
