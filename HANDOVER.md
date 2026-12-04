@@ -1,108 +1,115 @@
-# Lablo IPTV: relay leg 298 opening prompt (written by leg 297, 2026-12-04)
+# Lablo IPTV: relay leg 299 opening prompt (written by leg 298, 2026-12-04)
 
-You are leg 298 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
+You are leg 299 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
 
 **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md), Omar 2026-11-28) builds **Lablo 1.1**: a paid app (a 6-week trial per TV, then a lock), 14 new features, Samsung 2020 and up, built for Chromium 68. **v1** is git tag `v1` at `daa8d58`: never move or delete it. Omar's decisions are in RELAY.md's "Phase 2: Omar's decisions" (15 so far).
 
 **Handovers are slim (step 78hd).** Everything that waits on Omar lives in one tracked file, [docs/omar-checklist.md](docs/omar-checklist.md). **Link it; don't copy it.** Add an item when a leg leaves Omar something new, and remove one when he confirms it.
 
 ## Status
-- **Legs 1-296** did every step up to 79a (enrolment of a family helper). Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
-- **Leg 297 (this one): 79b refined and split; 79b1 built and merged** (PR #327 as `7aa843a`).
-  - **The design** (RELAY 79b "Refined in leg 297"): no standing room per TV (a room's phone seat is first-come for the room's life, so one helper or a removed phone could shut the others out). Instead the TV holds one socket on a **door** of the relay while Lablo is open and it has a helper. A helper's phone opens an ordinary room, takes its phone seat and **knocks** with the room's id; the relay passes it to the TV, which joins the room's `tv` seat. The phone's hello proves its helper key (HMAC over the transcript under X25519(phone helper secret, TV helper key)).
-  - **79b1 built:** `apps/relay/src/door.ts` (the `Door` object: a self-certifying name = first 16 bytes of sha256("lablo.relay.door" ‖ 16-byte door key), no storage, a knock bucket of 10 then one per 5 s), `http.ts`'s `GET /v1/doors/<door>?key=` and `POST /v1/doors/<door>/knock`, `wrangler.json`'s `DOORS` and migration `v3`, crypto's `relayDoorName`, protocol's `relayKnockSchema`, `relayDoorNoticeSchema` (`{t:'door'}`, `{t:'knock', room}`), `RELAY_KNOCK_MAX_BYTES`.
-  - Mutation `artifacts/mutate79b1.py`: 40/40 (unit 38, relay 2).
-  - Docs: ADR-017 "How a helper reaches the TV" and "Built in step 79b1"; runbook relay.md; omar-checklist §2 (79b's calls) and §3 (the privacy line).
-  - RELAY tick `486447c`.
-- **Next: step 79b2, "The TV's listener"** (RELAY.md line 3545). Refine it first; it likely needs two legs (see next steps).
+- **Legs 1-297** did every step up to 79b1 (the relay's door). Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
+- **Leg 298 (this one): 79b2 refined and split; 79b2a built and merged** (PR #328 as `3f3cfd4`).
+  - **The refinement** (RELAY 79b2 "Refined in leg 298", no call for Omar):
+    - the listener runs in the relay worker's bundle, as its own long-lived instance (main starts it in 79b3). The remote's per-opening worker and its 1 s close grace stay as they are;
+    - th never leaves crypto's session object.
+  - **79b2a built:**
+    - crypto: `RelayPhoneSession.helperProof(helperSecretKey)` (HMAC-SHA256 under X25519(helper secret, T) over "lablo.helper.proof" ‖ th) and `RelayTvSession.checkHelper(helperPublicKey, proof)`, constant time, false for a wrong length or a low-order key;
+    - crypto: `relayDoorKey(helperSecretKey)` (HKDF-SHA256, no salt, info "lablo.helper.door", 16 bytes), whose name is `relayDoorName`'s;
+    - shared vectors: a new `relayHelper` section, made by hand in `make-vectors.ts` with Node;
+    - protocol: the hello gains the optional `helper {key, proof}`, and `trusted` gains the required `door` (16 bytes);
+    - data: the worker's `trust()` answers the door's name from the kept record's secret;
+    - the phone: its record gains `door`.
+  - Mutation `artifacts/mutate79b2a.py`: 27/27 (crypto 16, protocol 5, data 3, phone 3).
+  - Docs: ADR-017 "Built in step 79b2a", architecture.md. RELAY tick `7536297`.
+- **Next: step 79b2b, "The listener"** (RELAY.md line 3554). It is one big leg, possibly two: plan a mid-step stop.
 
 ## Read first (keep it narrow: memory relay-leg-context-budget)
-1. **RELAY.md lines 3528-3547:** 79b, its "Refined in leg 297", and 79b1-79b3.
+1. **RELAY.md lines 3545-3555:** 79b2, its "Refined in leg 298", 79b2a's tick, 79b2b and 79b3.
 2. **ADR-017** (`docs/adr/ADR-017-realtime-relay.md`):
-   - lines 273-284 (how a helper reaches the TV; built in 79b1);
-   - "The session" lines 34-51 (the handshake, th, the number) and "The TV's client" lines 65-75 (RelayService: open, sessions, reconnect, heartbeat), only as needed.
-3. **The code 79b2 builds on, by grep, not whole:**
-   - `packages/data/src/relay-service.ts` (888 lines: grep `export`, `open(`, `trust(`, the reconnect and ping code); `relay.worker.ts` (35 lines); `helper-record.ts` (148 lines: the TV's helper key pair `tv: {pk, sk}` and `phones`);
-   - `packages/crypto/src/relay-session.ts` (308 lines: `startRelaySession`, `acceptRelaySession`, where th is made);
-   - `packages/protocol/src/relay-frames.ts` lines 188 (the phone's `hello`) and 256 (`trusted`);
-   - the phone's store `apps/web/src/remote/helper-store.ts` (its record gains `door`).
+   - lines 273-295: how a helper reaches the TV, and what 79b1 and 79b2a built;
+   - "The TV's client" (line 65 on), only the parts you reuse: reconnecting, the heartbeat, pacing.
+3. **The code 79b2b builds on, by grep, not whole:**
+   - `packages/data/src/relay-service.ts` (891 lines): `RelayService` line 298; `connect` 489, `lost` 548, `ping` 581, `receive` 607, `accept` 628, `first` 759, `relayHandlers` 877. Its retry table, connect limit, heartbeat and pacing are what the door socket and each helper session need;
+   - `relay.worker.ts` (35 lines), which serves `relayHandlers` and will also serve the listener's calls;
+   - `helper-record.ts` (148 lines): `readHelpers`, the record `{tv: {pk, sk}, phones: [{id, key, name, added}]}`;
+   - `apps/relay/src/door.ts` (152 lines): the door's notices `{t:'door'}` and `{t:'knock', room}`, its 4001 and 4400;
+   - protocol's `relayDoorNoticeSchema` (`packages/protocol/src/relay.ts` line 129).
+4. **The tests to model on:**
+   - `packages/data/src/relay-service.test.ts` (1607 lines; grep its fakes: `setup`, `seated`, the `Phone` class at about line 205 and its `start` with `startRelaySession(tvKey, pair, reveal)`);
+   - `test/relay-client.relay.test.ts` (test:relay against `wrangler dev`);
+   - `apps/relay/test/relay.relay.test.ts` (the door's three tests, on 192.0.2.97 and .98).
 
 ## Next steps, in order
 1. **Check the state:**
-   - `git -C "<wt>" status` is clean apart from gitignored files.
-   - `log --oneline -4` shows this handover's commit, `486447c`, `7aa843a`, `0d69d6e`.
-   - origin/main is `7aa843a`; this handover and `486447c` aren't pushed.
-   - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
-   - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-2. **Refine 79b2** in RELAY.md ("Refined in leg 298"). It is probably two legs. A split that fits:
-   - **79b2a, the keys and bodies:**
-     - crypto's helper proof, with shared vectors (`packages/crypto/test/vectors.json`, made by `make-vectors.ts` with Node, checked on Chromium 68);
-     - the TV's door key = HKDF-SHA256(helper secret key, info "lablo.helper.door", 16 bytes);
-     - the phone's `hello` gains the helper key and proof (optional fields);
-     - `trusted` gains `door` (bytes16), and the worker's `trust(n)` answers it;
-     - the phone store's record gains `door`.
-   - **79b2b, the listener in data:**
-     - the door socket with RelayService's reconnect, pacing and heartbeat;
-     - a knock joins that room's `tv` seat with T = the helper key pair and a new seat key;
-     - at most 3 helper sessions at once; knocks past that are ignored;
-     - the proof is checked against a fresh read of the record, and the session is taken at once;
-     - a removal's re-read ends that phone's session with a bye; no phone left closes the door;
-     - a 4001 on the door stops listening (two TVs with one record).
-   - Settle in the refinement:
-     - whether the listener lives in the companion worker (`relay.worker.ts`) or a second long-lived worker (memory: the relay worker is 119.7 of its 150 KB);
-     - how a session's th reaches the proof check (crypto's API).
-3. **If refining finds a real trade-off** for Omar, add it to omar-checklist §2 and end the leg as needs-you with a numbered question. Otherwise build 79b2a: tests first (red on the old code), then the code. Run the full `pnpm test` before the first commit.
-4. **Samsung smoke:** leg 300 is the next try (every 5th leg), when the TV answers by itself.
+   - `git -C "<wt>" status` is clean apart from gitignored files;
+   - `log --oneline -4` shows this handover's commit, `7536297`, `3f3cfd4`, `759c0f0`;
+   - origin/main is `3f3cfd4`; this handover and `7536297` aren't pushed;
+   - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE;
+   - set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
+2. **Build 79b2b** (data's `helper-listener.ts`), tests first, red on the old code. Decide early, by size, whether `RelayService` gains a `join(base, room, keys, lang)` (no POST) plus a helper mode, or the listener runs its own small session code. Reuse wins if the change to `RelayService` stays readable.
+   - The hello's check: a `helper` key on a **fresh** read of the record (`readHelpers`) and `session.tv.checkHelper(fromBase64Url(key), fromBase64Url(proof))` true. Then take the session at once and tell main the phone's id and name; otherwise ack `refused` and leave the room.
+   - Name the events apart from the remote's (e.g. `helper`, `helperLeft`, `helperRequest`, `stopped`), even though the instances are separate.
+   - Limits: `RELAY_HELPER_SESSIONS_MAX` = 3. A knock past it, or for a room already joined, is ignored.
+   - A 4001 at the door means `stopped` (two TVs with one record), and so does a 4400. `stop()` byes every session.
+3. **test:relay:** a Node helper phone opens a room, knocks, and the listener joins and takes it. Also cover: a removed phone refused; `helpersChanged` ending a session; the cap of 3. Use TEST-NET addresses of its own (not 192.0.2.97/.98, which the door tests use; not 127.0.0.1, whose opens `relay.relay.test.ts`'s last test uses up).
+4. **Gates:** full `pnpm test` before the first commit, typecheck, lint, the relay worker's size (`pnpm build:tv`: 120.4 of 150 KB now), mutation (`artifacts/mutate79b2b.py`, modelled on `mutate79b2a.py`), ADR-017 "Built in step 79b2b". Then the PR routine.
+5. **Samsung smoke:** leg 300 is the next try (every 5th leg), when the TV answers by itself.
 
 ## Git state to expect
 - **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`:
-  - this handover's commit, then `486447c` (79b1 tick), `7aa843a` (PR #327's merge, origin/main), `0d69d6e` (refinement and docs), `a5507f2` (the door);
+  - this handover's commit, then `7536297` (79b2a tick), `3f3cfd4` (PR #328's merge, origin/main), `759c0f0` (79b2a);
   - no PR open; the repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: the relay never touched it. Its `.wrangler/` is untracked and not ours.
 - **Local dev database** `lablo` is at `20261204120000_household_seat_removals` (unchanged). **Nothing is in production.**
 - **Gitignored but present:**
-  - `node_modules`, `apps/web/.env`, `.cache/*` (incl. `rollup-wasm/`), `apps/web/src/generated/prisma`, `apps/web/.next` (unchanged this leg), `dist/` (built at `a0e5aae`; no TV change since);
-  - `artifacts/`: `mutate79b1.py`, `mutate79b1-out/`, `mutate79b1-unit.log`, `mutate79b1-relay.log`, `pr-79b1.md`, `test-297.log`, `test-relay-297.log`, `typecheck-297.log`, `lint-297.log`.
+  - `node_modules`, `apps/web/.env`, `.cache/*` (incl. `rollup-wasm/`), `apps/web/src/generated/prisma`;
+  - `apps/web/.next` (built this leg at `759c0f0`) and `dist/` (built this leg at `759c0f0`);
+  - `artifacts/`: `mutate79b2a.py`, `mutate79b2a-out/`, `mutate79b2a-{crypto,proto,data,phone}.log`, `pr-79b2a.md`, `test-298.log`, `typecheck-298.log`, `lint-298.log`, `build-tv-298.log`, `build-web-298.log`, `e2e-vectors-298.log`, `e2e-web-298.log`, `engines-298.log`.
 - **Nothing is running.**
 
 ## Verified vs not
-- **Verified in leg 297:**
-  - full `pnpm test` (494 files, 14,373 passed), `pnpm typecheck`, `pnpm lint`, rights-names 6/6;
-  - `pnpm test:relay` 17/17, with the door's three tests under `wrangler dev`;
-  - the relay's dry-run bundle lists `env.DOORS (Door)`;
-  - CI 10/10 on PR #327, merged.
-- **Not verified:** nothing uses the door yet (79b2 is the TV, 79c the phone page); doors on Cloudflare itself wait for step 34.
+- **Verified in leg 298:**
+  - full `pnpm test` (494 files, 14,396 passed), `pnpm typecheck`, `pnpm lint`, rights-names 6/6;
+  - `e2e/crypto-vectors.spec.ts`, and the four helper e2e in en and ar (6 passed);
+  - `pnpm verify:engines` on Chromium 68: 13/13, the vectors page 516/516 in the page and its worker;
+  - CI 10/10 on PR #328, merged.
+- **Not verified:** nothing listens at the door yet (79b2b), the TV app doesn't start a listener (79b3), and the phone page doesn't knock (79c). Doors on Cloudflare itself wait for step 34.
 - **Migrations and deploys:** none. The relay's migration `v3` goes with its first deploy at step 34. Definition of Done items 3-4 are N/A until step 34.
 
 ## Gotchas and lessons
-**This leg (297):**
-- **The XX:59 trap has a second victim** (in memory iptv-text-fit-check): `e2e/reminders-page.spec.ts:90` failed at 08:59:57 UTC beside text-fit's "the focus should be guide/grid/0". On a PR that doesn't touch the TV, that's the trap: `gh run rerun <run> --failed`.
-- **A guard that can't fire is an equivalent mutant:** remove it before the run. In door.ts that was a name shape check (only a well-formed name can equal the key's), a `gone` set (a socket the door closes is CLOSING at once) and a method check on a path only the worker reaches.
-- **A strict decoder needs a test it alone fails:** a non-UTF-8 knock that is valid JSON once the stray byte reads as U+FFFD (`{"room":…,"x":"<0xff>"}`).
-- **test:relay's opens:** `relay.relay.test.ts`'s last test uses up 127.0.0.1's opens. New relay tests open and join from TEST-NET addresses of their own (the door's use 192.0.2.97 and .98).
+**This leg (298):**
+- **`sameHash` in relay-session.ts compares over its first argument's length.** A MAC check must test the received value's length itself. tweetnacl's `scalarMult` throws a plain `Error` on a wrong-sized key, so check lengths first. Both are in memory iptv-crypto-gotchas.
+- **The pad-key latency race is a standing flake of `web`** (`e2e/phone-remote-api.spec.ts:230`, `toBeGreaterThan`): `gh run rerun <run> --failed` once the run's other jobs finish (memory iptv-ci-media-ffmpeg-apt).
+- **The Chromium 68 check of the vectors is `pnpm verify:engines`** (about 20 minutes, Docker; the vectors page runs last). Run `pnpm build:tv` first.
+- **The vectors' cross-implementation rule:** `make-vectors.ts` computes every answer with Node (X25519 via `diffieHellman`, HMAC, HKDF, SHA-256), never through `@lablo/crypto`. Then `pnpm exec tsx packages/crypto/test/make-vectors.ts --write`. `vectors.test.ts` counts checks per section and lists, for each changed vector, the exact checks that must fail.
+
+**From leg 297 (not in memory):**
+- **A guard that can't fire is an equivalent mutant:** remove it before the run.
+- **A strict decoder needs a test it alone fails** (a non-UTF-8 knock that is valid JSON once the stray byte reads as U+FFFD).
+- **test:relay's opens:** `relay.relay.test.ts`'s last test uses up 127.0.0.1's opens; new relay tests open and join from TEST-NET addresses of their own.
 - **The phone page will need the relay's https origin in `/r`'s `connect-src`** for the knock's `fetch` (79c; `relayCsp` names only the socket origin today).
 
 **From leg 295 (not in memory):**
 - **The controller test's frame reader:** a TV session opens each frame once (it refuses a replay), so cache what you read, as `helping()`'s `got` does.
-- **`page.goto` to a new `/r#…` hash** is a same-document navigation; the page's `hashchange` reloads it.
-- **Don't open `lablo-helper` from a test before the page made it** (an open without a version makes it with no store); `keptTvs` checks `indexedDB.databases()` first.
+- **Don't open `lablo-helper` from a test before the page made it**; `keptTvs` checks `indexedDB.databases()` first.
 - **The e2e relay's rooms live 30 s.**
 
-**Still true from earlier legs** (full lists: `git show 7fc9386:HANDOVER.md` and `git show 8e9970c:HANDOVER.md`, "Gotchas and lessons"; legs 286-296: `git show 56a2855:HANDOVER.md`, `3b6c9d1`, `3c00f29`, `36fab6c`, `a6c3f6e`, `0487e7c`, `377a4e9`, `4b3a992`, `d312f02`, `ac3806c`, `7c31a5c`):
+**Still true from earlier legs** (full lists: `git show 7fc9386:HANDOVER.md` and `git show 8e9970c:HANDOVER.md`, "Gotchas and lessons"; legs 286-297: `git show 56a2855:HANDOVER.md`, `3b6c9d1`, `3c00f29`, `36fab6c`, `a6c3f6e`, `0487e7c`, `377a4e9`, `4b3a992`, `d312f02`, `ac3806c`, `7c31a5c`, `da374d4`):
 - **Editing:** Edit and Write only, never a heredoc, `sed` or an inline script. Commit messages still use `git commit -F - <<'EOF'`. A `\u` escape typed in Write or Edit becomes the raw character.
 - **A Bash `cd` moves the leg's cwd.** Use absolute paths, `git -C` and `pnpm --dir`.
 - **Shared values:**
-  - A value the TV and the phone share lives in `@lablo/protocol/relay-frames` (or `@lablo/protocol/relay`). A TV file imports only types from relay-frames (it imports zod) and pins its own copy by a unit test.
+  - A value the TV and the phone share lives in `@lablo/protocol/relay-frames` (or `@lablo/protocol/relay`). A TV file imports only types from relay-frames (it imports zod) and pins its own copy by a unit test. The relay worker may import relay-frames' values.
   - apps/web's tests may not import packages/data: an IndexedDB test of a web module goes in root `test/`.
 - **e2e:web:**
   - Run `pnpm build:web` before any `e2e:web` after a web source change.
   - Local relay specs run with `--workers=2`, by `file:line`.
   - Every local `wrangler dev` needs `--var LABLO_RELAY_ADDRESS_KEY:lablo-local-relay-address-key-not-secret`.
-- **Never start an e2e or a full `pnpm test` while a mutation run edits sources.** Never edit TV sources while e2e runs.
+- **Never start an e2e, a build or a full `pnpm test` while a mutation run edits sources.** Never edit TV sources while e2e runs.
 - **Run the full `pnpm test` before a step's first commit**, not only the step's files.
 - **CI:**
   - The jobs' caps: web 15, e2e throttled 15, e2e 1/2 and 2/2 25 minutes each.
   - A slow `playwright install` (over about 7 minutes) caps a shard: `gh run rerun <run> --failed`.
+  - The XX:59 trap hits text-fit and reminders-page: rerun on a PR that doesn't touch the TV.
   - Known flakes: memory iptv-ci-media-ffmpeg-apt.
   - A failed job's log: `gh api repos/Omarmarei/Lablo/actions/jobs/<job>/logs`.
   - A `gh pr checks` poll can return nothing once (network): loop on an empty answer too.
@@ -118,7 +125,7 @@ You are leg 298 of relay run `iptv-20261101-214120`. **Lablo** is a content-free
   - No team, league or broadcaster names; no vendor SDKs or their test keys.
   - **Never call Paymentwall's API with keys.** Never call Cloudflare's API or deploy anything.
 - **The PR routine** (memory iptv-repo-public-lablo):
-  1. Run the secrets scan on `7aa843a..HEAD`.
+  1. Run the secrets scan on `3f3cfd4..HEAD` (vectors.json's quoted hex is deterministic test data).
   2. Flip public with **the exact command alone in its own Bash call**: `gh repo edit Omarmarei/Lablo --visibility public --accept-visibility-change-consequences`.
   3. Wait about 25 s, push, then `gh pr create --body-file <a draft in artifacts/>`. About 20 s later, confirm all 10 checks.
   4. Poll in bounded foreground loops of up to 9 minutes. Merge on green with `gh pr merge N --merge`.
@@ -128,8 +135,9 @@ You are leg 298 of relay run `iptv-20261101-214120`. **Lablo** is a content-free
 - **TVs:** the Samsung smoke every 5th leg (next: 300), when the TV answers by itself. Mute Lablo after launch. 79f is `[needs TV]` (memory iptv-tv-autonomous-muted).
 
 ## Open decisions and gates
-All in [docs/omar-checklist.md](docs/omar-checklist.md). **New this leg:** §2's "79b" calls (the TV with a helper stays connected to the relay while Lablo is open, so the relay could tell when it is on and from which addresses its helpers connect; up to 3 helpers at once; no question on the TV when a helper connects, but "‹name› is connected" shows) and §3's privacy line. Still waiting:
-- §2: the 79a calls and the 78y3/78y1/78x4/78x3/78x2 calls;
+All in [docs/omar-checklist.md](docs/omar-checklist.md). **Nothing new this leg.** Still waiting:
+- §2: the 79b calls (a TV with a helper stays connected to the relay while Lablo is open; up to 3 helpers at once; no question on the TV when a helper connects, but "‹name› is connected" shows), the 79a calls and the 78y3/78y1/78x4/78x3/78x2 calls;
+- §3's privacy line for 79b;
 - 50 live rooms per address (§5);
 - 78x1's no-ID question, the parallel track (§1), counsel (§3), step 34's migrations (§6).
 
