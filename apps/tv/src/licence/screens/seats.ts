@@ -238,15 +238,13 @@ export function createSeats(options: SeatsOptions): Seats {
               return;
             }
             if (result.failure === 'conflict') {
-              // Past the household's cap (step 78x4): "Close" alone, focused.
+              // Past the household's cap (step 78x4): "Close" alone. The zone's update moves the
+              // focus onto it (a position past a zone's end is clamped) and does nothing once closed.
               batch(() => {
                 until.value = result.until;
                 remove.value = 'capped';
               });
-              if (dialog.open) {
-                dialog.update(removeZone('capped'));
-                dialog.focus('buttons', 0);
-              }
+              dialog.update(removeZone('capped'));
               return;
             }
             remove.value = 'failed';

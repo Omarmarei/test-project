@@ -12,7 +12,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - **Every run's first line names it:** `database: <host>:<port>/<name>`, never the user or the
   password, with `(not local)` for any host but `localhost`, `127.0.0.1` or `[::1]`. Read it
   before anything else.
-- **Writes are dry runs until `--yes`.** `voucher`, `refund`, `reissue` and `seat-remove` print what they
+- **Writes are dry runs until `--yes`.** `voucher`, `refund`, `reissue`, `seat-remove` and `removals-reset` print what they
   would change, with counts, and write nothing. `lookup` only reads.
 - **A production write is Omar's word, each time** (global CLAUDE.md). Run the dry run, show him
   its output, and rerun with `--yes` only after his yes. Nothing is in production before step 34.
@@ -32,7 +32,8 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 | `pnpm licence refund --licence <number> [--yes]` | refunds that licence | with `--yes` |
 | `pnpm licence refund --voucher <code> [--yes]` | refunds every licence the voucher gave and closes it | with `--yes` |
 | `pnpm licence reissue --order <id> [--yes]` | replaces a website buyer's lost code (a paid order's, no TV used it): the old code closes, the new one is printed once | with `--yes` |
-| `pnpm licence seat-remove (--code \| --household <id>) (--seat <id> \| --all) [--yes]` | frees a seat of the household, or all of them | with `--yes` |
+| `pnpm licence seat-remove (--code \| --household <id>) (--seat <id> \| --all) [--yes]` | frees a seat of the household, or all of them (support's removals don't count against the TVs') | with `--yes` |
+| `pnpm licence removals-reset (--code \| --household <id>) [--yes]` | forgets the household's removals: its TVs may remove 5 TVs again in the next 30 days (step 78x4) | with `--yes` |
 | `pnpm licence lookup --voucher <code>` | the voucher: kind, uses, made, its licences | no |
 | `pnpm licence lookup --store … --ref …` or `--licence <number>` | the licence, and its household's seat count | no |
 | `pnpm licence lookup --code` or `--household <id>` | the household: its seats, its licences, and what counts now | no |
@@ -134,6 +135,19 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - **What stays:** the removed TV keeps its trial; the household keeps its licences; an empty
   household stays for the code to join again. A removed TV that checks again reads its own state
   (its trial, or its own licences).
+- **Support's removals don't count** against the household's cap (step 78x4): `seat-remove`
+  frees a seat even when the TVs can't.
+
+### The household's removals (step 78x4)
+- **The cap:** a household's TVs may remove 5 TVs in any 30 days (each removal frees a slot 30
+  days after it was made). Every removal from a TV counts, its own seat's too; joins don't. Past
+  it, the TV says "Lablo allows 5 removals from a Lablo code in 30 days. You can remove a TV again
+  on <date>, or send a report to support from Settings."
+- **Every household block** (`lookup`, `seat-remove`, `removals-reset`) ends with
+  `removals in the last 30 days: <n> of 5`, and `, one more from <date>` once all 5 are used.
+- **`removals-reset`** forgets them all: the dry run prints `Dry run: would forget <n> removals.`;
+  with `--yes`, `Forgot <n> removals. Its TVs may remove 5 in the next 30 days.` Name the household
+  by its code (`--code`, asked for) or its id, as for seat resets.
 
 ### Lookups
 - **`lookup --voucher <code>`:** `voucher: <kind>, uses <n> of <max>, made <date>`, then its
@@ -167,6 +181,11 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
    73), or from a new TV that has the code when all five seats are taken. If that fails:
    `pnpm licence seat-remove --code --seat <id>` with the user's code, choosing the seat by its
    label or its last check.
+   **"It says I can't remove a TV until <date>"** (step 78x4): the household used its 5 removals in
+   30 days. Look it up (`lookup --code`): many removals with seats that keep changing look like a
+   code shared online; tell the user to keep the code to their own TVs, and leave the cap. A real
+   household (a move, new TVs): free the seat with `seat-remove` (it doesn't count), or, with
+   Omar's word in production, `removals-reset --code` (the dry run first, then `--yes`).
 4. **"My voucher doesn't work":** `pnpm licence lookup --voucher <code>`. `No such voucher.`: a
    typo (the CLI reads it as the TV does), or a code never made. `uses <max> of <max>`: used up or
    closed; make another if it should work.
@@ -201,11 +220,12 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 
 ## Tests
 - `pnpm test`: `apps/web/test/licence-cli.test.ts` (the arguments, the codes, the database line,
-  the run's exit codes, the voucher kinds).
+  the run's exit codes, the voucher kinds, `removals-reset`'s arguments).
 - `pnpm test:web`: `apps/web/test/licence-admin.web.test.ts` against Postgres (each command
   through `runLicenceCli` with the test's client: vouchers made and redeemed, dry runs that write
   nothing, refunds the token sees, the `lock` kind under a locking rule and an open one, seats
-  removed, the lookups, and the no-plaintext search over the output and every table);
+  removed, the household's removals forgotten and counted (step 78x4), the lookups, and the
+  no-plaintext search over the output and every table);
   `apps/web/test/licence-reissue.web.test.ts` (step 78w3b: a reissue through the CLI and its
   transaction, the old code used up and the new one licensing a TV, a pass order's kind kept, a
   refund after a reissue, each refusal writing nothing even with `--yes`, a failed write rolled

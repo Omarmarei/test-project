@@ -667,6 +667,8 @@ describe('a household’s removals (step 78x4)', () => {
     const at = (day: number): Date => new Date(T0 + day * DAY);
     expect(seatRemovalsAt([at(4), at(0), at(3), at(1), at(2)], T0 + 5 * DAY)).toStrictEqual({ counted: [0, 1, 2, 3, 4].map(at), until: T0 + 30 * DAY });
     expect(seatRemovalsAt([at(4), at(-31), at(3), at(-30)], T0)).toStrictEqual({ counted: [at(3), at(4)], until: null });
+    // More than the limit kept (a lower limit later): one more when all but four have aged out.
+    expect(seatRemovalsAt([at(5), at(0), at(3), at(1), at(4), at(2)], T0 + 6 * DAY)).toStrictEqual({ counted: [0, 1, 2, 3, 4, 5].map(at), until: T0 + 31 * DAY });
   });
 
   it('are counted up to five in 30 days; the sixth is refused (409) with when one frees, writing nothing; joins never count', async () => {
