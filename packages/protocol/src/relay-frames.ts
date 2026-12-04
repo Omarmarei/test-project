@@ -3,11 +3,12 @@
  * frames `@lablo/crypto`'s relay session seals. A body is a JSON object, as UTF-8; the relay sees
  * only the sealed bytes.
  *
- *   phone → TV   hello key text search play lineup edit bye     (each but bye with `n`)
- *   TV → phone   hello ack results lineup field bye             (answers carry `re: n`)
+ *   phone → TV   hello key text search play lineup edit trust bye     (each but bye with `n`)
+ *   TV → phone   hello ack results lineup field trusted bye           (answers carry `re: n`)
  *
  * Every phone body but `bye` gets exactly one answer: `results` for `search`, `lineup` for
- * `lineup`, `ack` for the rest (`why` when the TV refused it). The TV's hello rides in the accept;
+ * `lineup`, `trusted` for a `trust` the TV allowed (step 79a1), `ack` for the rest (`why` when the
+ * TV refused it). The TV's hello rides in the accept;
  * the phone's reveals the bytes it committed to (`np`), and the TV acks it once it takes the session.
  * A phone keeps one page request (`search`, `lineup`) in flight; a page holds at most
  * `RELAY_PAGE_ROWS_MAX` rows and fits one body (`relayPageRows`). The senders pace themselves under
@@ -50,6 +51,11 @@ export const RELAY_LISTS_MAX = 20;
 export const RELAY_PAGE_ROWS_MAX = 200;
 /** The most hits a search lists, the best first (core's `SEARCH_LIMIT`): a phone pages through at most these (step 78d). */
 export const RELAY_SEARCH_ROWS_MAX = 200;
+/** A helper phone's name, as its user typed it (step 79a1; data's `HELPER_NAME_MAX`). */
+export const RELAY_HELPER_NAME_MAX = 30;
+/** The TV's platform in its `trusted` answer: the phone names the TV by it (step 79a1). */
+export const RELAY_TV_PLATFORMS = ['tizen', 'webos'] as const;
+export type RelayTvPlatform = (typeof RELAY_TV_PLATFORMS)[number];
 
 /** The remote's keys: platform-api's `INTENTS`, in their order. */
 export const RELAY_KEYS = [
@@ -89,8 +95,12 @@ export type RelayKey = (typeof RELAY_KEYS)[number];
 
 /** core's `CONTENT_KINDS`. */
 export const RELAY_CONTENT_KINDS = ['live', 'movie', 'series'] as const;
-/** Why the TV refused a request: it changed nothing or wasn't allowed, the PIN or the lock is in the way, the key is gone, a page is in flight, it didn't read. */
-export const RELAY_ACK_REASONS = ['refused', 'locked', 'missing', 'busy', 'bad'] as const;
+/**
+ * Why the TV refused a request: it changed nothing or wasn't allowed, the PIN or the lock is in the
+ * way, the key is gone, a page (or a question, step 79a1) is in flight, it didn't read, the TV
+ * already trusts as many helper phones as it may (step 79a1).
+ */
+export const RELAY_ACK_REASONS = ['refused', 'locked', 'missing', 'busy', 'bad', 'full'] as const;
 export type RelayAckReason = (typeof RELAY_ACK_REASONS)[number];
 /** The TV's focused field: none, or ui's `TextFieldKind` (apps/tv's phone-text.test.ts pins it). */
 export const RELAY_FIELD_INPUTS = ['none', 'text', 'url', 'password', 'tel'] as const;
@@ -186,6 +196,8 @@ export const relayPhoneBodySchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('play'), n: requestNumber, key: relayContentKey }),
   z.object({ k: z.literal('lineup'), n: requestNumber, of: scope, from: position }),
   z.object({ k: z.literal('edit'), n: requestNumber, edit }),
+  /** "Keep this phone as a helper" (step 79a1): the long-term key the phone made for this TV, and its name. */
+  z.object({ k: z.literal('trust'), n: requestNumber, key: bytes32, name: text(RELAY_HELPER_NAME_MAX) }),
   z.object({ k: z.literal('bye') }),
 ]);
 export type RelayPhoneBody = z.infer<typeof relayPhoneBodySchema>;
@@ -234,6 +246,8 @@ export const relayTvBodySchema = z.discriminatedUnion('k', [
     value: z.string().check(z.maxLength(RELAY_TEXT_MAX_CHARS)),
     max: z.int().check(z.gte(0), z.lte(RELAY_TEXT_MAX_CHARS)),
   }),
+  /** A `trust` allowed on the TV (step 79a1): the TV's helper public key (79b's room key) and its platform. */
+  z.object({ k: z.literal('trusted'), re: requestNumber, key: bytes32, tv: z.enum(RELAY_TV_PLATFORMS) }),
   z.object({ k: z.literal('bye') }),
 ]);
 export type RelayTvBody = z.infer<typeof relayTvBodySchema>;

@@ -7,7 +7,10 @@ import { describe, expect, it } from 'vitest';
 import type { ByteRequest, ByteResponse, ByteTransport } from './bytes';
 import { NetworkError } from './bytes';
 import { PAIR_RETRY_MS, PAIR_TIMEOUT_MS } from './pair-constants';
-import type { RelayEvents, RelayFailure, RelaySocket, RelayTimers } from './relay-service';
+import type { HelperRecord } from './helper-record';
+import { HELPERS_KEY, HELPERS_MAX } from './helper-record';
+import { getValue, openDatabase, transact } from './idb';
+import type { RelayEvents, RelayFailure, RelayServiceOptions, RelaySocket, RelayTimers } from './relay-service';
 import {
   RELAY_ANSWER_MAX_BYTES,
   RELAY_CONNECT_TIMEOUT_MS,
@@ -20,8 +23,9 @@ import {
   relayHandlers,
 } from './relay-service';
 import { RpcClient, serveRpc } from './rpc';
+import { STORE } from './schema';
 import type { FakeResponse } from './test-support';
-import { fakeTransport } from './test-support';
+import { fakeTransport, freshFactory } from './test-support';
 
 /**
  * The TV's relay client (ADR-017, RELAY step 77c1) over a fake relay: a fake transport for
@@ -134,7 +138,7 @@ type CodeAnswer = FakeResponse | 'throw' | 'hang';
  * sent. `codes.answer` is the API's answer to `POST /v1/remote` (step 78a2b); each room's T2 is the
  * next of `codeKeys` (made as asked).
  */
-function setup(answer: FakeResponse | 'throw' | 'hang' = { status: 201, body: JSON.stringify({ room: ROOM, exp: EXP }) }, autoPong = true) {
+function setup(answer: FakeResponse | 'throw' | 'hang' = { status: 201, body: JSON.stringify({ room: ROOM, exp: EXP }) }, autoPong = true, extra: Partial<RelayServiceOptions> = {}) {
   const timers = new FakeTimers();
   const sockets: FakeSocket[] = [];
   const events: Event[] = [];
@@ -172,6 +176,7 @@ function setup(answer: FakeResponse | 'throw' | 'hang' = { status: 201, body: JS
       return made;
     },
     random: (length) => seat.slice(0, length),
+    ...extra,
   });
   const socket = (): FakeSocket => sockets[sockets.length - 1]!;
   const named = <K extends keyof RelayEvents>(name: K): RelayEvents[K][] => events.filter((e) => e.name === name).map((e) => e.value as RelayEvents[K]);
@@ -179,8 +184,8 @@ function setup(answer: FakeResponse | 'throw' | 'hang' = { status: 201, body: JS
 }
 
 /** A room opened, its socket open and seated (the relay's first notice). `autoPong`: the fake relay answers the pings. */
-async function seated(peer = false, autoPong = true) {
-  const s = setup(undefined, autoPong);
+async function seated(peer = false, autoPong = true, extra: Partial<RelayServiceOptions> = {}) {
+  const s = setup(undefined, autoPong, extra);
   const opened = await s.service.open(BASE, 'en');
   expect(opened.ok).toBe(true);
   s.socket().open();
@@ -259,8 +264,8 @@ class Phone {
 }
 
 /** A seated room with a phone whose hello the TV took. */
-async function taken(autoPong = true) {
-  const s = await seated(true, autoPong);
+async function taken(autoPong = true, extra: Partial<RelayServiceOptions> = {}) {
+  const s = await seated(true, autoPong, extra);
   const phone = new Phone(s.keys.publicKey);
   phone.join(s.socket());
   const hello = phone.hello(s.socket());
@@ -802,6 +807,229 @@ describe('requests', () => {
     s.service.take(1);
     expect(s.service.field({ f: 4, input: 'url', label: 'Server address', value: 'http://', max: 2048 })).toBe(true);
     expect(phone.read(s.socket()).pop()).toEqual({ k: 'field', f: 4, input: 'url', label: 'Server address', value: 'http://', max: 2048 });
+  });
+});
+
+describe('family helpers (step 79a1)', () => {
+  /** Lets fake-indexeddb's answers and the callbacks after them run (a first open migrates over several tasks). */
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  };
+  const keyOf = (fill: number): string => toBase64Url(new Uint8Array(32).fill(fill));
+  /** The key the phone made for this TV. */
+  const PHONE = keyOf(50);
+  /** The seat key's bytes (`setup`'s `random`), 8 of them: each new phone's id. */
+  const ID = toBase64Url(new Uint8Array(8).fill(7));
+
+  async function helping(withDb = true) {
+    const factory = freshFactory();
+    const helper = newBoxKeyPair();
+    let made = 0;
+    const s = await taken(true, {
+      ...(withDb ? { openDb: () => openDatabase(factory) } : {}),
+      helperKeyPair: () => {
+        made++;
+        return helper;
+      },
+      now: () => 5000,
+    });
+    const stored = async (): Promise<unknown> => {
+      const db = await openDatabase(factory);
+      try {
+        return await getValue(db, STORE.kv, HELPERS_KEY);
+      } finally {
+        db.close();
+      }
+    };
+    const keep = async (record: HelperRecord): Promise<void> => {
+      const db = await openDatabase(factory);
+      try {
+        await transact(db, STORE.kv, 'readwrite', (tx) => {
+          tx.objectStore(STORE.kv).put(record, HELPERS_KEY);
+        });
+      } finally {
+        db.close();
+      }
+    };
+    /** The phone's `trust`, and main's view of it once the worker read the record. */
+    const ask = async (key = PHONE, name = 'iPhone'): Promise<number> => {
+      const n = s.phone.request(s.socket(), { k: 'trust', key, name });
+      await settle();
+      return n;
+    };
+    const tvKey = { pk: toBase64Url(helper.publicKey), sk: toBase64Url(helper.secretKey) };
+    return { ...s, stored, keep, ask, tvKey, made: () => made };
+  }
+
+  /** A record of `count` phones, keys 10 up. */
+  const phones = (count: number, tv: HelperRecord['tv']): HelperRecord => ({
+    tv,
+    phones: Array.from({ length: count }, (_, i) => ({ id: 'id' + String(i).padStart(9, '0'), key: keyOf(10 + i), name: 'Phone ' + i, added: 1000 + i })),
+  });
+
+  it("hands main a trust without its key; Allow keeps the phone (the TV's key pair made with it) and answers `trusted` with the TV's key", async () => {
+    const s = await helping();
+    const n = await s.ask();
+    const requests = s.named('request');
+    expect(requests).toEqual([{ session: s.session, body: { k: 'trust', n, name: 'iPhone' } }]);
+    expect(JSON.stringify(s.events)).not.toContain(PHONE);
+    // Nothing goes to the phone before the TV's answer.
+    expect(s.phone.read(s.socket())).toEqual([]);
+    // Another number is no question: nothing kept, nothing sent.
+    expect(await s.service.trust(n + 1, 'webos')).toBe('gone');
+    expect(s.phone.read(s.socket())).toEqual([]);
+    expect(await s.stored()).toBeUndefined();
+    expect(await s.service.trust(n, 'webos')).toBe('trusted');
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'trusted', re: n, key: s.tvKey.pk, tv: 'webos' }]);
+    expect(await s.stored()).toEqual({ tv: s.tvKey, phones: [{ id: ID, key: PHONE, name: 'iPhone', added: 5000 }] });
+    expect(s.made()).toBe(1);
+    // Answered once: the request is gone.
+    expect(await s.service.trust(n, 'webos')).toBe('gone');
+    expect(s.phone.read(s.socket())).toEqual([]);
+  });
+
+  it("a second phone keeps the TV's key pair; the list is ids, names and dates, the last first; a phone is forgotten by its id", async () => {
+    const s = await helping();
+    await s.keep(phones(2, s.tvKey));
+    const n = await s.ask(PHONE, 'Sara');
+    expect(await s.service.trust(n, 'tizen')).toBe('trusted');
+    expect(s.made()).toBe(0);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'trusted', re: n, key: s.tvKey.pk, tv: 'tizen' }]);
+    expect(await s.service.helpers()).toEqual([
+      { id: ID, name: 'Sara', added: 5000 },
+      { id: 'id000000001', name: 'Phone 1', added: 1001 },
+      { id: 'id000000000', name: 'Phone 0', added: 1000 },
+    ]);
+    expect(await s.service.forgetHelper('id000000001')).toBe(true);
+    expect(await s.service.forgetHelper('id000000001')).toBe(false);
+    expect(await s.stored()).toEqual({ tv: s.tvKey, phones: [phones(1, s.tvKey).phones[0], { id: ID, key: PHONE, name: 'Sara', added: 5000 }] });
+  });
+
+  it('at the cap, a new key is acked `full` without reaching main; a key it keeps already is asked about (a new name)', async () => {
+    const s = await helping();
+    await s.keep(phones(HELPERS_MAX, s.tvKey));
+    const n = await s.ask();
+    expect(s.named('request')).toEqual([]);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: n, why: 'full' }]);
+    expect(await s.service.trust(n, 'tizen')).toBe('gone');
+    const again = await s.ask(keyOf(10), 'Sara');
+    expect(s.named('request')).toEqual([{ session: s.session, body: { k: 'trust', n: again, name: 'Sara' } }]);
+    expect(await s.service.trust(again, 'tizen')).toBe('trusted');
+    expect(((await s.stored()) as HelperRecord).phones[0]).toEqual({ id: 'id000000000', key: keyOf(10), name: 'Sara', added: 1000 });
+  });
+
+  it('answers `full` when the cap was reached between the question and Allow, and keeps nothing', async () => {
+    const s = await helping();
+    const n = await s.ask();
+    expect(s.named('request')).toHaveLength(1);
+    await s.keep(phones(HELPERS_MAX, s.tvKey));
+    expect(await s.service.trust(n, 'tizen')).toBe('full');
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: n, why: 'full' }]);
+    expect(await s.stored()).toEqual(phones(HELPERS_MAX, s.tvKey));
+  });
+
+  it('asks one question at a time: a second trust while one waits is `busy`; another after its answer is asked', async () => {
+    const s = await helping();
+    const first = await s.ask();
+    const second = await s.ask(keyOf(51), 'Other');
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: second, why: 'busy' }]);
+    expect(s.named('request')).toHaveLength(1);
+    // Don't allow: main's ack.
+    expect(s.service.answer({ k: 'ack', re: first, why: 'refused' })).toBe(true);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: first, why: 'refused' }]);
+    // Refused, it can't be allowed after, and nothing was kept.
+    expect(await s.service.trust(first, 'tizen')).toBe('gone');
+    expect(await s.stored()).toBeUndefined();
+    const third = await s.ask(keyOf(51), 'Other');
+    expect(s.named('request').map((r) => r.body.n)).toEqual([first, third]);
+  });
+
+  it('another request answered meanwhile leaves the question waiting', async () => {
+    const s = await helping();
+    const n = await s.ask();
+    const key = s.phone.request(s.socket(), { k: 'key', key: 'OK' });
+    expect(s.service.answer({ k: 'ack', re: key })).toBe(true);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: key }]);
+    // Still one question: a second trust is `busy`, and Allow answers the first.
+    const second = await s.ask(keyOf(51), 'Other');
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: second, why: 'busy' }]);
+    expect(await s.service.trust(n, 'tizen')).toBe('trusted');
+  });
+
+  it('Allow twice at once: one write, one `trusted`, the other `gone`', async () => {
+    const s = await helping();
+    const n = await s.ask();
+    const results = await Promise.all([s.service.trust(n, 'tizen'), s.service.trust(n, 'tizen')]);
+    expect(results).toEqual(['trusted', 'gone']);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'trusted', re: n, key: s.tvKey.pk, tv: 'tizen' }]);
+    expect(((await s.stored()) as HelperRecord).phones).toHaveLength(1);
+  });
+
+  it('no question for a phone gone while the TV read its helpers', async () => {
+    const s = await helping();
+    s.phone.request(s.socket(), { k: 'trust', key: PHONE, name: 'iPhone' });
+    s.phone.send(s.socket(), { k: 'bye' });
+    await settle();
+    expect(s.named('request')).toEqual([]);
+  });
+
+  it('no question for a trust main answered by its number while the TV read its helpers', async () => {
+    const s = await helping();
+    const n = s.phone.request(s.socket(), { k: 'trust', key: PHONE, name: 'iPhone' });
+    expect(s.service.answer({ k: 'ack', re: n, why: 'refused' })).toBe(true);
+    await settle();
+    expect(s.named('request')).toEqual([]);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: n, why: 'refused' }]);
+    expect(await s.service.trust(n, 'tizen')).toBe('gone');
+  });
+
+  it("won't let main answer `trusted` itself: only `trust` sends the TV's key", async () => {
+    const s = await helping();
+    const n = await s.ask();
+    expect(s.service.answer({ k: 'trusted', re: n, key: keyOf(9), tv: 'tizen' } as never)).toBe(false);
+    expect(s.phone.read(s.socket())).toEqual([]);
+    expect(await s.service.trust(n, 'tizen')).toBe('trusted');
+  });
+
+  it('a write that fails (no database) answers `refused` and says `failed`; the list rejects', async () => {
+    const s = await helping(false);
+    const n = await s.ask();
+    expect(s.named('request')).toHaveLength(1);
+    expect(await s.service.trust(n, 'tizen')).toBe('failed');
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'ack', re: n, why: 'refused' }]);
+    await expect(s.service.helpers()).rejects.toThrow();
+    await expect(s.service.forgetHelper(ID)).rejects.toThrow();
+  });
+
+  it('a phone gone before Allow: `gone`, nothing kept and nothing sent', async () => {
+    const s = await helping();
+    const n = await s.ask();
+    s.phone.send(s.socket(), { k: 'bye' });
+    const before = s.socket().sent.length;
+    expect(await s.service.trust(n, 'tizen')).toBe('gone');
+    expect(await s.stored()).toBeUndefined();
+    expect(s.socket().sent.length).toBe(before);
+  });
+
+  it('a phone gone while its Allow was being written: kept on the TV, but no answer reaches the session after it', async () => {
+    const s = await helping();
+    const n = await s.ask();
+    const allowing = s.service.trust(n, 'tizen');
+    s.phone.send(s.socket(), { k: 'bye' });
+    const before = s.socket().sent.length;
+    expect(await allowing).toBe('gone');
+    expect(s.socket().sent.length).toBe(before);
+    expect(((await s.stored()) as HelperRecord).phones).toHaveLength(1);
+  });
+
+  it('a record that does not read lists as none, and is replaced at the next Allow', async () => {
+    const s = await helping();
+    // Its phones read, its TV's key doesn't: none of them are listed.
+    await s.keep({ tv: { pk: 'short', sk: 'short' }, phones: phones(2, s.tvKey).phones });
+    expect(await s.service.helpers()).toEqual([]);
+    const n = await s.ask();
+    expect(await s.service.trust(n, 'tizen')).toBe('trusted');
+    expect(await s.stored()).toEqual({ tv: s.tvKey, phones: [{ id: ID, key: PHONE, name: 'iPhone', added: 5000 }] });
   });
 });
 

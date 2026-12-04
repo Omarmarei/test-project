@@ -262,7 +262,7 @@ export { CONFIG_KEY, CONFIG_MAX_BYTES, CONFIG_REFRESH_MS, CONFIG_RETRY_MS, CONFI
 export type { PairCode, PairFailure, PairFileFailure, PairFileResult, PairOpenResult, PairPollResult, PairServiceOptions, PairStatusResult } from './pair-service';
 export { PAIR_ANSWER_MAX_BYTES, PAIR_POLL_MS, PAIR_RETRY_MS, PAIR_TIMEOUT_MS, PairService, pairHandlers, readPayload, retryAfterMs } from './pair-service';
 // The TV's relay client (RELAY step 77c1, ADR-017): the companion worker's service.
-export type { RelayAnswer, RelayEmit, RelayEndReason, RelayEvents, RelayFailure, RelayField, RelayOpenResult, RelayRequest, RelayServiceOptions, RelaySocket, RelayTimers } from './relay-service';
+export type { RelayAnswer, RelayEmit, RelayEndReason, RelayEvents, RelayFailure, RelayField, RelayOpenResult, RelayRequest, RelayServiceOptions, RelaySocket, RelayTimers, RelayTrustRequest, RelayTrustResult } from './relay-service';
 export {
   REAL_RELAY_TIMERS,
   RELAY_ANSWER_MAX_BYTES,

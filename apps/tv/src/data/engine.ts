@@ -145,6 +145,8 @@ import type {
   RelayEvents,
   RelayField,
   RelayOpenResult,
+  RelayTrustResult,
+  HelperListItem,
   DiagSendRequest,
   DiagSendResult,
   LockState,
@@ -186,6 +188,7 @@ import {
   lacksLogin,
 } from '@lablo/data/client';
 import type { PairPurpose, PairStatus } from '@lablo/protocol';
+import type { RelayTvPlatform } from '@lablo/protocol/relay-frames';
 import type { StorageItem, StorageWatch } from './storage-state';
 import { isStorageError } from './storage-state';
 
@@ -243,6 +246,8 @@ export interface RelaySession {
   answer(body: RelayAnswer): Promise<boolean>;
   /** Tells a taken phone the focused field (step 78c). */
   field(field: RelayField): Promise<boolean>;
+  /** "Allow" for the phone's `trust` request `n` (step 79a1): kept as a helper, and `trusted` sent with the TV's key and `tv`. */
+  trust(n: number, tv: RelayTvPlatform): Promise<RelayTrustResult>;
   /** Hears the session's events until `close`. Returns an unsubscribe. */
   on<K extends keyof RelaySessionEvents>(name: K, listener: (value: RelaySessionEvents[K]) => void): () => void;
   /** Safe to repeat: a second close does nothing more. */
@@ -790,6 +795,7 @@ export class DataEngine {
       refuse: (session) => client.call('refuse', { session }),
       answer: (body) => client.call('answer', { body }),
       field: (field) => client.call('field', field),
+      trust: (n, tv) => client.call('trust', { n, tv }),
       on: <K extends keyof RelaySessionEvents>(name: K, listener: (value: RelaySessionEvents[K]) => void) => {
         const off = client.on(name, listener as unknown as (value: RelayEvents[K]) => void);
         if (name !== 'ended') return off;
@@ -810,6 +816,26 @@ export class DataEngine {
         setTimeout(() => worker.terminate(), RELAY_CLOSE_GRACE_MS);
       },
     };
+  }
+
+  /**
+   * The phones this TV trusts as helpers (step 79a1, Settings › Trusted phones): ids, names and
+   * dates, the last added first, from a companion worker of its own, started now and ended when it
+   * answers. Rejects when the worker can't read them.
+   */
+  helpers(): Promise<HelperListItem[]> {
+    return this.withRelayWorker((client) => client.call('helpers'));
+  }
+
+  /** Forgets the trusted phone `id` (step 79a1), as `helpers`: false when there is none. */
+  forgetHelper(id: string): Promise<boolean> {
+    return this.withRelayWorker((client) => client.call('forgetHelper', { id }));
+  }
+
+  private withRelayWorker<T>(use: (client: ReturnType<typeof createRelayClient>) => Promise<T>): Promise<T> {
+    const start = this.options.startRelayWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no relay worker'));
+    return this.withWorker('relay', start, createRelayClient, use);
   }
 
   /**

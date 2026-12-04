@@ -257,7 +257,9 @@ export function createLicenceClient(port: RpcPort & { onerror?: ((event: ErrorEv
 
 // The companion worker (RELAY step 77c2a, ADR-017 "The TV's client"): the room's answer, the
 // client's events and what the app answers with. Types only: the client's code stays in the worker.
-export type { RelayAnswer, RelayCodeResult, RelayEndReason, RelayEvents, RelayFailure, RelayField, RelayKey, RelayOpenResult, RelayRequest } from './relay-service';
+export type { RelayAnswer, RelayCodeResult, RelayEndReason, RelayEvents, RelayFailure, RelayField, RelayKey, RelayOpenResult, RelayRequest, RelayTrustRequest, RelayTrustResult } from './relay-service';
+// The family helpers (step 79a1): Settings › Trusted phones' rows.
+export type { HelperListItem } from './helper-record';
 
 /** The companion worker's RPC methods (relay.worker.ts, RELAY step 77c2a). */
 export type RelayHandlers = ReturnType<typeof relayHandlers>;
