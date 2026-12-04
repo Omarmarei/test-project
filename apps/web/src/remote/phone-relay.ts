@@ -17,7 +17,8 @@
  *   a local failure: `busy` (a second page request, or `PHONE_PENDING_MAX` unanswered: the TV's
  *   limits, so nothing is sent), `offline` (no taken session, or the link or the TV is away),
  *   `lost` (the link or the TV went away before the answer: never resent, a key could press
- *   twice), `timeout`, `ended`. An answer of the wrong kind, or to a number not waiting, is dropped.
+ *   twice), `timeout` (`PHONE_ANSWER_TIMEOUT_MS`; a `trust` waits `PHONE_TRUST_TIMEOUT_MS`, step
+ *   79a3), `ended`. An answer of the wrong kind, or to a number not waiting, is dropped.
  * - **Pacing:** the TV's margins under the relay's buckets; frames wait in order. A new socket
  *   starts full; frames still waiting when the link goes are dropped.
  * - **Reconnecting:** the TV's waits, the same room and seat key. A taken session goes on across
@@ -50,7 +51,7 @@ import {
   relayNoticeSchema,
 } from '@lablo/protocol/relay';
 import type { RelayPhoneBody, RelayTvBody } from '@lablo/protocol/relay-frames';
-import { RELAY_BODY_VERSION, readTvBody, relayPhoneBodySchema } from '@lablo/protocol/relay-frames';
+import { RELAY_BODY_VERSION, RELAY_TRUST_ASK_MS, readTvBody, relayPhoneBodySchema } from '@lablo/protocol/relay-frames';
 
 /** A margin under one of the relay's buckets: 80% of its burst, 90% of its rate (as the TV's client). */
 function paced(rate: RelayRate): RelayRate {
@@ -70,6 +71,8 @@ export const PHONE_CONNECT_TIMEOUT_MS = 10000;
 export const PHONE_PENDING_MAX = 16;
 /** A request with no answer by then fails (`timeout`). */
 export const PHONE_ANSWER_TIMEOUT_MS = 15000;
+/** A `trust`'s wait (step 79a3): the TV's question's two minutes, then a minute for its PIN pad and its write. */
+export const PHONE_TRUST_TIMEOUT_MS = RELAY_TRUST_ASK_MS + 60000;
 
 const SEAT_KEY_BYTES = 16;
 const TV_KEY_BYTES = 32;
@@ -299,7 +302,7 @@ export class PhoneRelay {
     if (this.waiting.length >= PHONE_PENDING_MAX || (isPage(body.k) && this.waiting.some((w) => isPage(w.k)))) return Promise.resolve({ ok: false, why: 'busy' });
     this.n = n;
     return new Promise<PhoneOutcome>((resolve) => {
-      const timer = this.timers.set(() => this.settle(n, { ok: false, why: 'timeout' }), PHONE_ANSWER_TIMEOUT_MS);
+      const timer = this.timers.set(() => this.settle(n, { ok: false, why: 'timeout' }), body.k === 'trust' ? PHONE_TRUST_TIMEOUT_MS : PHONE_ANSWER_TIMEOUT_MS);
       this.waiting.push({ n, k: body.k, resolve, timer });
       this.send(session.seal(utf8(JSON.stringify(full))));
     });

@@ -5,6 +5,8 @@ import type { RelayPhoneBody } from '@lablo/protocol/relay-frames';
 import { readPhoneBody } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
 import type { PhoneEndReason, PhoneSocket } from '../src/remote/phone-relay';
+import type { HelperStore, HelperTv } from '../src/remote/helper-store';
+import type { RemoteDeps } from '../src/remote/remote';
 import { startRemote } from '../src/remote/remote';
 import type { SeatStorage } from '../src/remote/seats';
 import { SEATS_KEY, Seats } from '../src/remote/seats';
@@ -70,12 +72,13 @@ class Storage implements SeatStorage {
   }
 }
 
-function setup(hash = HASH, rereads?: () => readonly LineupReread[]) {
+function setup(hash = HASH, rereads?: () => readonly LineupReread[], extra: Partial<RemoteDeps> = {}) {
   const sockets: FakeSocket[] = [];
   const events: RemoteEvent[] = [];
   const storage = new Storage();
   let lang = 'en';
   const remote = startRemote(hash, {
+    ...extra,
     base: BASE,
     lang: () => lang,
     seats: new Seats(storage),
@@ -810,5 +813,172 @@ describe("the remote page's controller", () => {
     s.remote.rejoin();
     expect(s.socket().url).not.toBe(url);
     expect(s.storage.rooms()).toEqual([ROOM]);
+  });
+});
+
+describe('"Keep this phone as a helper" (step 79a3)', () => {
+  /** The TV's helper key in a `trusted` answer. */
+  const TV_KEY = toBase64Url(new Uint8Array(32).fill(9));
+  const PAIR: BoxKeyPair = boxKeyPairFromSecretKey(new Uint8Array(32).fill(3));
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  };
+
+  /** A store that keeps what it is given (`keeps` false: refuses), opened and closed by count. */
+  function fakeStore(keeps = true) {
+    const kept: HelperTv[] = [];
+    const counts = { opened: 0, closed: 0 };
+    const store: HelperStore = {
+      keep: (tv) => {
+        if (!keeps) return Promise.resolve(false);
+        kept.push(tv);
+        return Promise.resolve(true);
+      },
+      list: () => Promise.resolve(kept.slice()),
+      close: () => {
+        counts.closed += 1;
+      },
+    };
+    const open = (): Promise<HelperStore | null> => {
+      counts.opened += 1;
+      return Promise.resolve(store);
+    };
+    return { kept, counts, open };
+  }
+
+  function helping(open: () => Promise<HelperStore | null>) {
+    let pairs = 0;
+    const s = setup(HASH, undefined, {
+      helpers: open,
+      keyPair: () => {
+        pairs += 1;
+        return PAIR;
+      },
+      now: () => 7000,
+    });
+    const tv = taken(s);
+    const before = s.socket().sent.length;
+    /** What the page sent since the take (each frame opened once: the session refuses a replay). */
+    const got: Array<RelayPhoneBody | null> = [];
+    const sent = (): Array<RelayPhoneBody | null> => {
+      while (before + got.length < s.socket().sent.length) got.push(read(tv, s.socket().sent[before + got.length]!));
+      return got;
+    };
+    const answer = async (body: object): Promise<void> => {
+      s.socket().frame(tv.seal(utf8(JSON.stringify(body))));
+      await settle();
+    };
+    const answers = (): RemoteEvent[] => s.events.filter((e) => e.type === 'helperAnswer');
+    return { s, sent, answer, answers, pairs: () => pairs };
+  }
+
+  it('opens the store first, then asks with a key of its own and the name; the TV’s `trusted` is kept as its record', async () => {
+    const store = fakeStore();
+    const h = helping(store.open);
+    h.s.remote.trust('Noor');
+    await settle();
+    expect(store.counts.opened).toBe(1);
+    expect(h.sent()).toEqual([{ k: 'trust', n: 2, key: toBase64Url(PAIR.publicKey), name: 'Noor' }]);
+    expect(h.answers()).toEqual([]);
+    await h.answer({ k: 'trusted', re: 2, key: TV_KEY, tv: 'webos' });
+    expect(store.kept).toEqual([{ id: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/), sk: toBase64Url(PAIR.secretKey), pk: toBase64Url(PAIR.publicKey), tvKey: TV_KEY, tv: 'webos', added: 7000 }]);
+    expect(h.answers()).toEqual([{ type: 'helperAnswer', note: null }]);
+    expect(store.counts.closed).toBe(1);
+  });
+
+  it('keeps one key pair for every ask on this page, and a new id for each record', async () => {
+    const store = fakeStore();
+    const h = helping(store.open);
+    h.s.remote.trust('Noor');
+    await settle();
+    await h.answer({ k: 'ack', re: 2, why: 'refused' });
+    h.s.remote.trust('Noor 2');
+    await settle();
+    await h.answer({ k: 'trusted', re: 3, key: TV_KEY, tv: 'tizen' });
+    h.s.remote.trust('Noor 3');
+    await settle();
+    await h.answer({ k: 'trusted', re: 4, key: TV_KEY, tv: 'tizen' });
+    expect(h.pairs()).toBe(1);
+    expect(h.sent().map((body) => (body as { key: string }).key)).toEqual(Array(3).fill(toBase64Url(PAIR.publicKey)));
+    expect(store.kept).toHaveLength(2);
+    expect(store.kept[0]!.id).not.toBe(store.kept[1]!.id);
+    expect(store.counts).toEqual({ opened: 3, closed: 3 });
+  });
+
+  it('says what the TV answered: refused, full, busy and locked as they are; another reason or a plain ack is refused', async () => {
+    const store = fakeStore();
+    const h = helping(store.open);
+    const whys = ['refused', 'full', 'busy', 'locked', 'missing', 'bad', undefined] as const;
+    for (const [i, why] of whys.entries()) {
+      h.s.remote.trust('Noor');
+      await settle();
+      await h.answer(why === undefined ? { k: 'ack', re: i + 2 } : { k: 'ack', re: i + 2, why });
+    }
+    expect(h.answers().map((e) => (e.type === 'helperAnswer' ? e.note : null))).toEqual(['refused', 'full', 'busy', 'locked', 'refused', 'refused', 'refused']);
+    expect(store.kept).toEqual([]);
+    expect(store.counts).toEqual({ opened: 7, closed: 7 });
+  });
+
+  it('says failed when no answer came: the link lost, or nothing taken', async () => {
+    const store = fakeStore();
+    const h = helping(store.open);
+    h.s.remote.trust('Noor');
+    await settle();
+    h.s.socket().drop(1006);
+    await settle();
+    expect(h.answers()).toEqual([{ type: 'helperAnswer', note: 'failed' }]);
+    // Before a take (the link down): nothing goes, and the page hears failed.
+    h.s.remote.trust('Noor');
+    await settle();
+    expect(h.answers()).toEqual([
+      { type: 'helperAnswer', note: 'failed' },
+      { type: 'helperAnswer', note: 'failed' },
+    ]);
+    expect(h.sent()).toHaveLength(1);
+    expect(store.counts.closed).toBe(2);
+  });
+
+  it('sends nothing where the browser keeps no store, and says storage; a record it can’t keep says storage too', async () => {
+    const none = helping(() => Promise.resolve(null));
+    none.s.remote.trust('Noor');
+    await settle();
+    const thrown = helping(() => Promise.reject(new Error('no')));
+    thrown.s.remote.trust('Noor');
+    await settle();
+    for (const h of [none, thrown]) {
+      expect(h.sent()).toEqual([]);
+      expect(h.answers()).toEqual([{ type: 'helperAnswer', note: 'storage' }]);
+    }
+    const refusing = fakeStore(false);
+    const h = helping(refusing.open);
+    h.s.remote.trust('Noor');
+    await settle();
+    await h.answer({ k: 'trusted', re: 2, key: TV_KEY, tv: 'tizen' });
+    expect(h.answers()).toEqual([{ type: 'helperAnswer', note: 'storage' }]);
+    expect(refusing.counts.closed).toBe(1);
+  });
+
+  it('asks once at a time: another ask while one waits does nothing', async () => {
+    const store = fakeStore();
+    const h = helping(store.open);
+    h.s.remote.trust('Noor');
+    h.s.remote.trust('Other');
+    await settle();
+    h.s.remote.trust('Other');
+    await settle();
+    expect(h.sent()).toHaveLength(1);
+    await h.answer({ k: 'ack', re: 2, why: 'refused' });
+    h.s.remote.trust('Next');
+    await settle();
+    expect(h.sent().map((body) => (body as { name: string }).name)).toEqual(['Noor', 'Next']);
+  });
+
+  it('asks nothing from a link that doesn’t work', async () => {
+    const store = fakeStore();
+    const s = setup('#nope', undefined, { helpers: store.open });
+    s.remote.trust('Noor');
+    await settle();
+    expect(store.counts.opened).toBe(0);
+    expect(s.events.filter((e) => e.type === 'helperAnswer')).toEqual([]);
   });
 });

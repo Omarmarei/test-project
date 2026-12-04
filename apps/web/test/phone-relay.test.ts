@@ -2,7 +2,7 @@ import type { BoxKeyPair, RelayTvSession } from '@lablo/crypto';
 import { acceptRelaySession, boxKeyPairFromSecretKey, newBoxKeyPair, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
 import { RELAY_CLOSE, RELAY_PING, RELAY_PING_MS, RELAY_PONG, RELAY_PONG_TIMEOUT_MS, RELAY_ROOM_IDLE_MS } from '@lablo/protocol/relay';
 import type { RelayPhoneBody, RelayTvBody } from '@lablo/protocol/relay-frames';
-import { readPhoneBody } from '@lablo/protocol/relay-frames';
+import { RELAY_TRUST_ASK_MS, readPhoneBody } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
 import type { PhoneJoin, PhoneOutcome, PhoneRelayEvents, PhoneSocket, PhoneTimers } from '../src/remote/phone-relay';
 import {
@@ -13,6 +13,7 @@ import {
   PHONE_PENDING_MAX,
   PHONE_RETRY_MS,
   PHONE_TOO_MANY_RETRY_MS,
+  PHONE_TRUST_TIMEOUT_MS,
   PhoneRelay,
   newPhoneSeatKey,
 } from '../src/remote/phone-relay';
@@ -562,6 +563,26 @@ describe('requests', () => {
     const page = t.phone.request({ k: 'lineup', of: { t: 'sources' }, from: 0 });
     expect(t.tv.read(t.socket()).map((b) => b?.k)).toEqual(['key', 'lineup']);
     expect(await settled(page)).toBe('waiting');
+  });
+
+  it(`give a trust ${PHONE_TRUST_TIMEOUT_MS} ms (step 79a3): the TV's question waits ${RELAY_TRUST_ASK_MS} ms, then its PIN pad and its write`, async () => {
+    expect([RELAY_TRUST_ASK_MS, PHONE_TRUST_TIMEOUT_MS]).toEqual([120_000, 180_000]);
+    const t = taken();
+    const tvKey = 'A'.repeat(42) + 'E';
+    const trust = t.phone.request({ k: 'trust', key: tvKey, name: 'iPhone' });
+    const key = t.phone.request({ k: 'key', key: 'OK' });
+    t.timers.advance(PHONE_ANSWER_TIMEOUT_MS);
+    // The other requests keep their own wait.
+    expect(await key).toEqual({ ok: false, why: 'timeout' });
+    t.timers.advance(PHONE_TRUST_TIMEOUT_MS - PHONE_ANSWER_TIMEOUT_MS - 1);
+    expect(await settled(trust)).toBe('waiting');
+    t.timers.advance(1);
+    expect(await trust).toEqual({ ok: false, why: 'timeout' });
+    // A trust answered in time.
+    const again = t.phone.request({ k: 'trust', key: tvKey, name: 'iPhone' });
+    t.timers.advance(PHONE_TRUST_TIMEOUT_MS - 1);
+    t.tv.send(t.socket(), { k: 'trusted', re: 4, key: tvKey, tv: 'tizen' });
+    expect(await again).toEqual({ ok: true, answer: { k: 'trusted', re: 4, key: tvKey, tv: 'tizen' } });
   });
 
   it("refuse a body that isn't a phone request", () => {

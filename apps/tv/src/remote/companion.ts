@@ -75,7 +75,10 @@ export const REMOTE_ACTIONS = 'actions';
 export const REMOTE_CODE_RENEW_MS = 540000;
 /** A failed code is asked for again after this, unless the failure came with its own wait. */
 export const REMOTE_CODE_RETRY_MS = 60000;
-/** The TV's question about a helper (step 79a2): its alert's id, its buttons' answers, and how long it waits for one. */
+/**
+ * The TV's question about a helper (step 79a2): its alert's id, its buttons' answers, and how long
+ * it waits for one (protocol's `RELAY_TRUST_ASK_MS`, pinned by the test: the phone waits on it).
+ */
 export const REMOTE_TRUST_ALERT = 'phone-trust';
 export const TRUST_ALLOW = 'allow';
 export const TRUST_REFUSE = 'refuse';

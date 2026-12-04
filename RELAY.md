@@ -3476,6 +3476,24 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
           - The form, the key and its IndexedDB store, the six digits while waiting, the outcomes; en/ar in `phone/catalog.ts`.
           - e2e over two contexts (TV and phone), en/ar, at 412 and 320 px; mutation.
           - **Done when:** standard done.
+          - **Refined in leg 295** (2026-12-04; `remote.ts`, `state.ts`, `RemotePage.tsx`, `phone-relay.ts`, `phone/catalog.ts` and the two relay e2e specs read):
+            - **The way in:** the connected card gets "Keep this phone as a helper" under its tab panel. It swaps the tabs and the panel for the helper's section; the link's status line stays, and the tabs keep their state for the way back. State: the connected view's `helper` (null, or `{step: 'form' | 'asking' | 'done' | 'note', name, bad, note}`).
+            - **The form:** a heading, what a helper can do (the TV's own sentence), "This phone's name" (1-30 characters, prefilled by the user agent in the page's language: iPhone, Android phone, Phone), the hint "Your TV shows this name", "Ask the TV" and "Cancel". A blank name gets an error under the field and sends nothing.
+            - **Asking:** "Check that your TV shows the same number", the six digits (the session's `sas`), "Waiting for your TV…". There is no Cancel: the TV's question ends by itself after 2 minutes.
+            - **Outcomes:**
+              - `done`: "This phone now helps your TV." and "Done".
+              - Notes, each with "Back" and (except `storage`) "Try again", which asks again with the same name: `refused` "Your TV didn't allow it."; `full` "Your TV already has 8 helpers. Remove one on the TV in Settings › Trusted phones."; `busy` "Your TV can't ask now. Try again."; `locked` and `failed` as the search's notes; `storage` "This browser can't keep a helper's key, so nothing was sent…".
+            - **The controller** (`remote.ts` `trust(name)`):
+              - Opens the store first; refused storage → `storage`, and nothing is sent.
+              - One key pair per page, kept for retries. If the TV kept the key but the phone missed the answer, the next ask finds the same key: the TV keeps its place and takes the new name, so its list gets no second row.
+              - Sends `{k:'trust', key, name}`. A `trusted` answer → `keep(...)` → `trusted`, or `storage` if the write fails.
+              - Ack reasons `refused`/`full`/`busy`/`locked` pass as they are; any other reason or a plain ack → `refused`. The client's own `busy` → `busy`; no answer (`timeout`, `lost`, `offline`, `ended`) → `failed`.
+            - **The wait:** a `trust` waits `PHONE_TRUST_TIMEOUT_MS` = `RELAY_TRUST_ASK_MS` + 60 s (the PIN pad and the write). `RELAY_TRUST_ASK_MS` (120 s) is new in protocol's relay-frames. The companion's `REMOTE_TRUST_MS` stays its own constant, pinned to it by companion.test.ts: a value import from relay-frames would bring zod into remote.js. Other requests keep `PHONE_ANSWER_TIMEOUT_MS`.
+            - **The store** (`apps/web/src/remote/helper-store.ts`): IndexedDB `lablo-helper` v1, store `tvs` (keyPath `id`), records `{id, sk, pk, tvKey, tv, added}` (keys base64url; id 16 random bytes; `added` Date.now()). `openHelperStore(factory)` → store or null. `keep(record)` drops the other records with the same `tvKey` in the same transaction (one record per TV). `list()` is for 79c and the tests.
+            - **Tests first:** state (the helper events), the controller (the trust flow over the fake relay), phone-relay (the trust's wait), helper-store (fake-indexeddb through `packages/data/src/test-support.ts`), the catalog's parity.
+            - **e2e:**
+              - `remote-page-api.spec.ts`, against the scripted `Tv` with an `openDb` (fake-indexeddb): the form, a blank name, asking with the digits, then refused, busy, full and trusted. After trusted, the page's IndexedDB record holds the TV's key. All en/ar, `fits()` at 412/320 px. Rooms from `2001:db8:79a3:<seed>::/64`.
+              - `phone-remote-api.spec.ts`, the real TV with a Pixel 7 phone: Allow → done with the record; BACK → refused. Rooms from `2001:db8:79a3:<0x100 + seed>::/64`.
   - [ ] 79b. **The TV listens.** While Lablo is open, the TV joins its helpers' room, and "Helper connected" shows on the TV.
     - **Done when:** standard done.
   - [ ] 79c. **The helper's page.** The TVs this phone helps (keys in the phone's IndexedDB), with connect from anywhere.

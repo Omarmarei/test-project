@@ -3,6 +3,7 @@ import { encodeQr } from '@lablo/core';
 import type { RelayAnswer, RelayCodeResult, RelayKey, RelayOpenResult, RelayRequest, RelayTrustResult } from '@lablo/data/client';
 import { REMOTE_CODE_TTL_MS } from '@lablo/protocol/relay';
 import type { RelayTvPlatform } from '@lablo/protocol/relay-frames';
+import { RELAY_TRUST_ASK_MS } from '@lablo/protocol/relay-frames';
 import { createNavigator } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RelayField } from '@lablo/data/client';
@@ -1376,8 +1377,9 @@ describe("the helper's question (step 79a2)", () => {
     expect(t.alerted).toHaveLength(1);
     const { spec } = t.alerted[0]!;
     expect([spec.id, spec.actions, spec.until, spec.priority]).toEqual([REMOTE_TRUST_ALERT, ['allow', 'refuse'], 5_000 + REMOTE_TRUST_MS, undefined]);
-    // Two minutes to answer (79a3's phone waits for it, plus a margin).
+    // Two minutes to answer: protocol's, which the phone waits for, plus a margin (step 79a3).
     expect(REMOTE_TRUST_MS).toBe(120_000);
+    expect(REMOTE_TRUST_MS).toBe(RELAY_TRUST_ASK_MS);
     expect(words(spec)).toEqual({
       title: 'remote.trustTitle {"name":"Huda’s phone"}',
       message: 'remote.trustBody {"sas":"123 456"}',
