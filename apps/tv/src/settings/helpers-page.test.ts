@@ -195,8 +195,22 @@ describe('Settings › "Trusted phones" (step 79a2)', () => {
     fourth.reject(new Error('late'));
     await flush();
     expect(t.page.status.value).toBe('loading');
+    // A failed removal for an earlier opening says nothing.
     t.nav.handle('BACK');
+    t.page.open();
+    await t.engine.give([phone(5)]);
+    t.pick(0);
+    await t.button(HELPER_REMOVE_BUTTON);
+    t.nav.handle('BACK');
+    t.page.open();
+    t.engine.forgets[1]!.answer.reject(new Error('late'));
+    await flush();
+    expect(t.page.removeFailed.value).toBe(false);
+    // Disposed with a read out (the settings screen went): the read lands on nothing.
     t.page.dispose();
+    await t.engine.give([phone(6)]);
+    expect([t.page.status.value, t.page.rows.value]).toEqual(['loading', []]);
+    t.nav.handle('BACK');
     t.page.open();
     expect(t.nav.top.id).toBe('settings');
   });

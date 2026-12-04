@@ -1376,6 +1376,8 @@ describe("the helper's question (step 79a2)", () => {
     expect(t.alerted).toHaveLength(1);
     const { spec } = t.alerted[0]!;
     expect([spec.id, spec.actions, spec.until, spec.priority]).toEqual([REMOTE_TRUST_ALERT, ['allow', 'refuse'], 5_000 + REMOTE_TRUST_MS, undefined]);
+    // Two minutes to answer (79a3's phone waits for it, plus a margin).
+    expect(REMOTE_TRUST_MS).toBe(120_000);
     expect(words(spec)).toEqual({
       title: 'remote.trustTitle {"name":"Huda’s phone"}',
       message: 'remote.trustBody {"sas":"123 456"}',
@@ -1426,6 +1428,11 @@ describe("the helper's question (step 79a2)", () => {
     await trust(t, 6);
     await t.answerAlert('allow');
     expect(t.nav.top.id).toBe('pin');
+    expect([t.last().trusts, t.last().answers]).toEqual([[], []]);
+    // A key on the pad moves its focus (the navigator tells its listeners): the pad is still open, so nothing is refused.
+    t.nav.handle('RIGHT');
+    await flush();
+    expect([t.nav.top.id, t.nav.snapshot().index]).toEqual(['pin', 1]);
     expect([t.last().trusts, t.last().answers]).toEqual([[], []]);
     t.pin.pads[0]!.right();
     await flush();
