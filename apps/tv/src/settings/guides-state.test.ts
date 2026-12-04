@@ -1196,7 +1196,7 @@ describe('the settings screen', () => {
   it('lists "Trusted phones" (step 79a2) after "Phone remote" with main’s helpers engine: OK opens the page and reads the phones; disposed, a late read is dropped', async () => {
     const t = setup();
     let answer: (list: never[]) => void = () => undefined;
-    const helpers = { helpers: vi.fn(() => new Promise<never[]>((resolve) => (answer = resolve))), forgetHelper: vi.fn(async () => true) };
+    const helpers = { helpers: vi.fn(() => new Promise<never[]>((resolve) => (answer = resolve))), forgetHelper: vi.fn(async () => true), connected: signal<readonly string[]>([]) };
     const settings = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined }, remote: { open: vi.fn() }, helpers });
     expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'remote', 'helpers', 'help', 'about']);
     expect(settings.helpers).not.toBeNull();

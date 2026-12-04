@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals';
 import type { HelperListItem } from '@lablo/data/client';
 import { createNavigator } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +34,7 @@ const phone = (n: number): HelperListItem => ({ id: `id${n}`, name: `Phone ${n}`
 
 /** The data engine's helpers calls, each held until the test answers it. */
 class FakeEngine {
+  readonly connected = signal<readonly string[]>([]);
   readonly reads: Held<HelperListItem[]>[] = [];
   readonly forgets: Array<{ id: string; answer: Held<boolean> }> = [];
   helpers(): Promise<HelperListItem[]> {
@@ -91,6 +93,15 @@ describe('Settings › "Trusted phones" (step 79a2)', () => {
     await t.engine.give([phone(2), phone(1)]);
     expect([t.page.status.value, t.page.rows.value, t.page.pending.value, count()]).toEqual(['ready', [phone(2), phone(1)], 0, 2]);
     expect(t.page.screen.value).toBe(t.nav.top);
+  });
+
+  it("knows which phones are connected now (step 79b3b): the engine's, as they come and go", async () => {
+    const t = await withPhones();
+    expect(t.page.connected.value).toEqual([]);
+    t.engine.connected.value = ['id2'];
+    expect(t.page.connected.value).toEqual(['id2']);
+    t.engine.connected.value = [];
+    expect(t.page.connected.value).toEqual([]);
   });
 
   it('reads none as ready with no rows, and says a failed read (with a warning)', async () => {

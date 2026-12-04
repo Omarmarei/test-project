@@ -31,6 +31,8 @@ export const EN_REMOTE = {
   // A taken phone asks to be kept as a helper (RELAY step 79a2): the alert's title and message; its buttons are "Allow" and "Don't allow".
   'remote.trustTitle': 'Keep {name} as a helper?',
   'remote.trustBody': 'A helper can change your favourites, groups, channels and some settings from anywhere while Lablo is open, never parental control. Allow it only if the phone shows {sas}.',
+  // The mark over every screen while a helper is connected (RELAY step 79b3b): a line per helper, so no plural forms.
+  'remote.helperConnected': '{name} is connected',
 } as const;
 
 /** The keys of remote.js's English words: part of the app's `MessageKey` (./en.ts). */

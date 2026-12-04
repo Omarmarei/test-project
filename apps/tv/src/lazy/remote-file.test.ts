@@ -11,6 +11,7 @@ import { ENGLISH } from '../i18n/english';
 import { appI18n } from '../i18n/index';
 import { LOADED } from '../i18n/loaded';
 import { REMOTE_SCREEN } from '../remote/companion';
+import { HelperMark } from '../remote/HelperMark';
 import type { RemoteFile, RemoteFileOptions } from '../remote/remote';
 import type { CatalogItem, SearchHit } from '@lablo/core';
 import type { ItemRef, LoadedProfile, SearchRequest } from '@lablo/data';
@@ -257,6 +258,8 @@ describe('createRemoteFileHost', () => {
     expect(nav.top.id).toBe(REMOTE_LOADING);
     await expect.poll(() => nav.top.id).toBe(REMOTE_SCREEN);
     expect(host.file.loaded.value?.screens).toEqual([REMOTE_SCREEN]);
+    // The helper's mark (step 79b3b) is remote.js's too.
+    expect(host.file.loaded.value?.Mark).toBe(HelperMark);
     expect(host.file.loaded.value?.companion.view.value).toEqual({ kind: 'opening' });
     expect(runtime.t('remote.disconnect')).toBe('Disconnect the phone');
     expect(LOADED.en).toEqual(ENGLISH);

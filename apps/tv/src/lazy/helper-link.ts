@@ -1,5 +1,5 @@
 import type { ReadonlySignal } from '@preact/signals';
-import { signal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 import type { HelperListenerSession } from '../data/engine';
 import type { HelpersEngine } from '../settings/helpers-page';
 
@@ -9,8 +9,10 @@ import type { HelpersEngine } from '../settings/helpers-page';
  * (`DataEngine.helperListener`). It lives in main, beside remote.js's host: everything under
  * apps/tv/src/remote/ is remote.js's.
  *
- * - `start()`: main calls it after the start's first paint and after each "Allow" of a phone that
- *   asked to stay. With no listener, a new one `listen`s: the listener reads the helpers record
+ * - `start()`: main calls it once the live screen's language is in, after that paint (step 79b3b:
+ *   `lang` is read at `listen`, and the hello says it; also after a switch of language, which
+ *   only reads the record again), and after each "Allow" of a phone that asked to stay. With no
+ *   listener, a new one `listen`s: the listener reads the helpers record
  *   itself, so a TV with no helper (`none`), or one whose record can't be read (`failed`), ends that
  *   worker at once and opens no socket. With a listener sitting at the door, the record is read
  *   again (`helpersChanged`), so a phone just allowed is known before it knocks.
@@ -47,7 +49,7 @@ export interface HelperLinkOptions {
 }
 
 export interface HelperLink {
-  /** Listens for the TV's helpers: after the start's paint, and after each "Allow". */
+  /** Listens for the TV's helpers: once the live screen's language is in, and after each "Allow". */
   start(): void;
   /** The helpers record changed (a removal): read again; with no phone left the listener ends. */
   changed(): void;
@@ -142,9 +144,13 @@ export function createHelperLink(options: HelperLinkOptions): HelperLink {
   return { start, changed, connected };
 }
 
-/** Settings › Trusted phones' engine (step 79b3a): the data engine's calls, each removal told to the link. */
-export function linkedHelpers(engine: HelpersEngine, link: Pick<HelperLink, 'changed'>): HelpersEngine {
+/**
+ * Settings › Trusted phones' engine (step 79b3a): the data engine's calls, each removal told to
+ * the link, and the ids of the phones the link has connected now (step 79b3b: "Connected now").
+ */
+export function linkedHelpers(engine: Pick<HelpersEngine, 'helpers' | 'forgetHelper'>, link: Pick<HelperLink, 'changed' | 'connected'>): HelpersEngine {
   return {
+    connected: computed(() => link.connected.value.map((helper) => helper.phone)),
     helpers: () => engine.helpers(),
     forgetHelper: (id) =>
       engine.forgetHelper(id).then((gone) => {

@@ -2,6 +2,7 @@ import { EN_REMOTE } from '../i18n/en-remote';
 import { addEnglish } from '../i18n/loaded';
 import type { Companion, CompanionOptions } from './companion';
 import { createCompanion } from './companion';
+import { HelperMark } from './HelperMark';
 import { REMOTE_SCREENS, RemoteScreen } from './RemoteScreen';
 
 /**
@@ -15,18 +16,22 @@ import { REMOTE_SCREENS, RemoteScreen } from './RemoteScreen';
  * What it gives, as licence.js gives `LicenceFile`: the companion, made once when the file loads
  * (it keeps a phone connected for the app's life), and its screen with the ids the live screen
  * paints it for. Steps 78b–78f grow the companion: the keys, the keyboard, search, the lineup.
+ * Step 79b3b adds the helper's mark (`Mark`): the first helper to connect loads the file quietly
+ * (main's `fetch()`, no loading screen), and main's root paints the mark.
  */
 export interface RemoteFile {
   readonly companion: Companion;
   /** Paints the companion's screen while one of `screens` is on top. */
   readonly Screen: typeof RemoteScreen;
   readonly screens: readonly string[];
+  /** The helper's mark (step 79b3b): main's root paints it while a helper is connected. */
+  readonly Mark: typeof HelperMark;
 }
 
 export type RemoteFileOptions = CompanionOptions;
 
 export function openRemote(options: RemoteFileOptions): RemoteFile {
-  // remote.js's English words, in before its screen paints: main's host shows its loading screen until this answers.
+  // remote.js's English words, in before its screen or the mark paints: main paints neither until this answers.
   addEnglish(EN_REMOTE);
-  return { companion: createCompanion(options), Screen: RemoteScreen, screens: REMOTE_SCREENS };
+  return { companion: createCompanion(options), Screen: RemoteScreen, screens: REMOTE_SCREENS, Mark: HelperMark };
 }

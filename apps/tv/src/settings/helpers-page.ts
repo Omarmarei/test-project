@@ -9,7 +9,8 @@ import { GROUPS_VISIBLE } from './groups-state';
  * keeps as helpers (step 79a1's record, which a relay worker of its own reads for each call),
  * pushed on the live navigator from the settings screen.
  *
- *   rows    (a phone each: its name, then the day it was added; the newest first; OK opens the dialog)
+ *   rows    (a phone each: its name, then the day it was added, after "Connected now" while it is
+ *           (step 79b3b); the newest first; OK opens the dialog)
  *   remove  (`HELPER_REMOVE`: "Remove ‹name›?", "Remove", focused, and "Cancel")
  *
  * - **The rows** are read at each opening (`helpers()`); a read that fails says so. With none, the
@@ -33,10 +34,12 @@ export const HELPER_CANCEL_BUTTON = 1;
 
 export type HelpersStatus = 'loading' | 'ready' | 'failed';
 
-/** What the page needs from the data engine (a `DataEngine` fits; tests pass a fake). */
+/** What the page needs from main: the data engine's calls (tests pass a fake), and the helper link's connected phones. */
 export interface HelpersEngine {
   helpers(): Promise<HelperListItem[]>;
   forgetHelper(id: string): Promise<boolean>;
+  /** The ids of the phones connected now (step 79b3b): their rows say "Connected now". */
+  readonly connected: ReadonlySignal<readonly string[]>;
 }
 
 export interface HelpersPage {
@@ -48,6 +51,8 @@ export interface HelpersPage {
   readonly menu: ReadonlySignal<HelperListItem | null>;
   /** The last removal failed. */
   readonly removeFailed: ReadonlySignal<boolean>;
+  /** The ids of the phones connected now (the engine's). */
+  readonly connected: ReadonlySignal<readonly string[]>;
   /** Calls in flight: 0 means settled (e2e). */
   readonly pending: ReadonlySignal<number>;
   /** Opens the page and reads the phones. */
@@ -149,6 +154,7 @@ export function createHelpersPage(nav: Navigator, engine: HelpersEngine): Helper
     rows,
     menu,
     removeFailed,
+    connected: engine.connected,
     pending,
     open(): void {
       if (disposed) return;

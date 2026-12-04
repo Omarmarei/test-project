@@ -109,7 +109,10 @@ import { misfits } from './text-fit';
  * the lineup's from one of 2001:db8:78e::/48, the edits' from one of 2001:db8:78f::/48 (above
  * e2e/remote-page-api.spec.ts's: 78f2a's at 0x200 + seed, 78f2b's at 0x300 + seed), the
  * helper's question's from one of 2001:db8:79a2::/48, and the phone page's helper's from one of
- * 2001:db8:79a3::/48 (above e2e/remote-page-api.spec.ts's, at 0x100 · n + seed). Each test opens 1 to 4 rooms; every room on show registers a
+ * 2001:db8:79a3::/48 (above e2e/remote-page-api.spec.ts's, at 0x100 · n + seed). The helper
+ * listener's (step 79b3a) and what the TV shows of its helpers (step 79b3b) share
+ * 2001:db8:79b3::/48: 79b3a's at 0x100 + seed, 79b3b's at 0x100 · (n + 1) + seed, its second
+ * helper 0x80 above. Each test opens 1 to 4 rooms; every room on show registers a
  * typed code with the web server through the test front.
  *
  * The relay's 60 joins a minute for 127.0.0.1 are the browsers' (the TV's sockets and the phone
@@ -1628,3 +1631,221 @@ test('the helper listener (step 79b3a): "Allow" opens the TV\'s door; a helper\'
   }
   expect(errors).toEqual([]);
 });
+
+/**
+ * Step 79b3b, what the TV shows of its helpers: two phones kept through the QR's "Allow" (the second
+ * with a name of the most characters a phone may give), a reload, then each knocks from its own
+ * /64. The first knock loads remote.js quietly for the mark; the mark keeps a line per helper over
+ * every screen, and Settings › "Trusted phones" says "Connected now" on their rows. A removal ends
+ * its line while the other stays, and the removed phone's next knock is refused.
+ */
+for (const { locale, tag, n } of [
+  { locale: 'en-US', tag: 'en', n: 1 },
+  { locale: 'ar-SA', tag: 'ar', n: 2 },
+] as const) {
+  test(`what the TV shows of its helpers (step 79b3b): "‹name› is connected" on a knock, a line per helper, a removal ends its line; "Connected now" in Settings (${locale})`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const words = tag === 'ar' ? AR : ENGLISH;
+    const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const block = (0x100 * (n + 1) + SEED).toString(16);
+    const block2 = (0x100 * (n + 1) + 0x80 + SEED).toString(16);
+    const rooms = await routeRooms(page, `2001:db8:79b3:${block}::1`);
+    const screen: Locator = page.getByTestId('remote');
+    const helpers = page.getByTestId('helpers');
+    const settingsScreen = page.getByTestId('settings-screen');
+    const mark = page.getByTestId('helper-mark');
+    const mum = { keys: newBoxKeyPair(), id: '', name: tag === 'ar' ? 'هاتف أمي' : 'Mum' };
+    const gran = { keys: newBoxKeyPair(), id: '', name: LONG_NAMES[tag][1] };
+    const open: { close(): void }[] = [];
+    const found: Record<string, Misfit[]> = {};
+    /** A helper phone of `who`'s from its own /64, closed after the test. */
+    const helperPhone = (tvKey: string, who: typeof mum, at: string): HelperPhone => {
+      const phone = new HelperPhone(REMOTE_RELAY_ORIGIN, fromBase64Url(tvKey)!, who, `2001:db8:79b3:${at}::2`);
+      open.push(phone);
+      return phone;
+    };
+    /** Knocks until the door answers 202 (the listener sits a moment after the start), then the hellos: the TV's in its language. */
+    const taken = async (phone: HelperPhone, door: string): Promise<number> => {
+      await expect.poll(() => phone.knock(door), { message: 'the door answers 202', intervals: [500, 1000, 2000, 3000], timeout: 20_000 }).toBe(202);
+      const hello = await phone.hello(tag, 10_000);
+      expect(phone.tvHello).toEqual({ k: 'hello', v: 1, lang: tag });
+      return hello;
+    };
+    /** The mark's lines, as read (the names isolated). */
+    const lines = async (): Promise<string[]> => (await page.getByTestId('helper-mark-line').allTextContents()).map(stripIsolates);
+    const line = (name: string): string => words['remote.helperConnected'].replace('{name}', name);
+    /** The page's text as it is (`label`), with a screenshot. */
+    const look = async (label: string, root?: string): Promise<void> => {
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.waitForTimeout(150);
+      const list = await misfits(page, root);
+      if (list.length > 0) found[label] = list;
+      await page.screenshot({ path: `artifacts/screenshots/helper-mark-${tag}-${label}.png`, animations: 'disabled' });
+    };
+    /** The mark alone at both sizes by `html[data-large-text]` (CSS only, no list), then as it was. */
+    const lookMark = async (name: string): Promise<void> => {
+      const was = await page.evaluate(() => document.documentElement.getAttribute('data-large-text'));
+      for (const large of [false, true]) {
+        await page.evaluate((on) => {
+          if (on) document.documentElement.setAttribute('data-large-text', 'on');
+          else document.documentElement.removeAttribute('data-large-text');
+        }, large);
+        await look(`${name}-${large ? 'large' : 'normal'}`, '[data-testid=helper-mark]');
+      }
+      await page.evaluate((value) => {
+        if (value === null) document.documentElement.removeAttribute('data-large-text');
+        else document.documentElement.setAttribute('data-large-text', value);
+      }, was);
+    };
+    /**
+     * The mark's place: the top-end corner (the right in English, the left in Arabic) under the
+     * header row (the live screen's buttons stay in sight), and nothing of the app over it.
+     */
+    const expectCorner = async (): Promise<void> => {
+      const placed = await mark.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const first = element.firstElementChild!.getBoundingClientRect();
+        const hit = document.elementFromPoint(first.left + first.width / 2, first.top + first.height / 2);
+        const header = document.querySelector('.live__header, .settings__header');
+        return { left: box.left, right: box.right, top: box.top, width: window.innerWidth, inMark: hit !== null && element.contains(hit), headerBottom: header === null ? 0 : header.getBoundingClientRect().bottom };
+      });
+      expect(placed.inMark).toBe(true);
+      expect(placed.headerBottom).toBeGreaterThan(0);
+      expect(placed.top).toBeGreaterThanOrEqual(placed.headerBottom);
+      expect(placed.top).toBeLessThan(200);
+      if (tag === 'ar') expect(placed.left).toBeLessThan(placed.width / 2);
+      else expect(placed.right).toBeGreaterThan(placed.width / 2);
+    };
+    /** Row `i` of "Trusted phones": its name, whether it says "Connected now". */
+    const expectRow = async (i: number, name: string, connected: boolean): Promise<void> => {
+      await expect(page.getByTestId(`helpers-row-${i}-name`)).toHaveText(name);
+      await expect(page.getByTestId(`helpers-row-${i}`)).toHaveAttribute('data-connected', String(connected));
+      const said = stripIsolates((await page.getByTestId(`helpers-row-${i}-line`).textContent()) ?? '');
+      if (connected) expect(said.startsWith(`${words['helpers.connected']} · `)).toBe(true);
+      else expect(said).not.toContain(words['helpers.connected']);
+    };
+    expect(gran.name.length).toBe(30);
+
+    try {
+      await withFront(async (front) => {
+        await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(front.origin)}`));
+        let tvKey = '';
+        let door = '';
+
+        await test.step('two phones kept through the QR\'s "Allow"; no mark while none is connected', async () => {
+          await openSettings(remote, next);
+          await toSettingsRow(remote, 'remote');
+          await remote.press('OK');
+          await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+          await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+          expect(rooms.opened()).toBe(1);
+          const qr = await nodePhone((await screen.getAttribute('data-link'))!, tag);
+          open.push(qr.relay);
+          for (const who of [mum, gran]) {
+            const asked = qr.relay.request({ k: 'trust', key: toBase64Url(who.keys.publicKey), name: who.name });
+            await expectShown(page, 'phone-trust');
+            await remote.press('OK');
+            const outcome = await asked;
+            expect(outcome).toMatchObject({ ok: true, answer: { k: 'trusted' } });
+            ({ key: tvKey, door } = (outcome as { answer: { key: string; door: string } }).answer);
+            await expectShown(page, '');
+          }
+          qr.relay.close();
+          await expect(screen).toHaveAttribute('data-phone', 'left');
+          await expect(mark).toHaveCount(0);
+        });
+
+        let mumPhone: HelperPhone | null = null;
+        await test.step('a reload, then a knock: remote.js loads quietly and the mark names the helper in the top-end corner', async () => {
+          await page.reload();
+          const live = page.getByTestId('live');
+          await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 15_000 });
+          await settled(live, 15_000);
+          const before = await remote.focusPath();
+          mumPhone = helperPhone(tvKey, mum, block);
+          const hello = await taken(mumPhone, door);
+          expect(await mumPhone.next(10_000)).toEqual({ k: 'ack', re: hello });
+          await expect(mark).toHaveAttribute('data-count', '1', { timeout: 10_000 });
+          expect(await lines()).toEqual([line(mum.name)]);
+          // No loading screen came for it: the focus is where it was.
+          expect(await remote.focusPath()).toBe(before);
+          await expect(page.getByTestId('helper-mark-root')).toHaveAttribute('role', 'status');
+          await expectCorner();
+        });
+
+        let granPhone: HelperPhone | null = null;
+        await test.step('a second helper: a second line, in the order they came; the longest name fits at both sizes', async () => {
+          granPhone = helperPhone(tvKey, gran, block2);
+          const hello = await taken(granPhone, door);
+          expect(await granPhone.next(10_000)).toEqual({ k: 'ack', re: hello });
+          await expect(mark).toHaveAttribute('data-count', '2', { timeout: 10_000 });
+          expect(await lines()).toEqual([line(mum.name), line(gran.name)]);
+          await expectCorner();
+          await lookMark('two');
+        });
+
+        await test.step('Settings › "Trusted phones": "Connected now" on both rows, the mark over the settings', async () => {
+          await openSettings(remote, next);
+          await toSettingsRow(remote, 'helpers');
+          await remote.go('OK', 'helpers/rows/0');
+          await expect(helpers).toHaveAttribute('data-count', '2');
+          // The newest first.
+          await expectRow(0, gran.name, true);
+          await expectRow(1, mum.name, true);
+          await expectCorner();
+          await look('rows-normal');
+        });
+
+        await test.step('removing Mum ends her line and her session; Gran\'s stays; Mum\'s next knock is refused', async () => {
+          await remote.go('DOWN', 'helpers/rows/1');
+          await remote.go('OK', 'helper-remove/actions/0');
+          await remote.press('OK');
+          await expect(helpers).toHaveAttribute('data-count', '1');
+          await expect(settingsScreen).toHaveAttribute('data-pending', '0');
+          expect(await mumPhone!.next(10_000)).toEqual({ k: 'bye' });
+          await until('the TV out of the room', () => !mumPhone!.tvThere, 10_000);
+          await expect(mark).toHaveAttribute('data-count', '1');
+          expect(await lines()).toEqual([line(gran.name)]);
+          await expectRow(0, gran.name, true);
+          // Gran keeps the door open: the knock is taken, the hello refused, and the TV leaves.
+          const again = helperPhone(tvKey, mum, block);
+          const hello = await taken(again, door);
+          expect(await again.next(10_000)).toEqual({ k: 'ack', re: hello, why: 'refused' });
+          await until('the TV out of the refused room', () => !again.tvThere, 10_000);
+          expect(await lines()).toEqual([line(gran.name)]);
+        });
+
+        await test.step('"Larger text" on: the row that says "Connected now" again', async () => {
+          await remote.go('BACK', settingsRow('helpers'));
+          await fromSettingsRow(remote, 'helpers', 'player');
+          await remote.go('OK', 'player-settings/rows/0');
+          for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
+          await remote.go('OK', 'player-access/rows/0');
+          await remote.go('DOWN', 'player-access/rows/1');
+          await remote.go('DOWN', 'player-access/rows/2');
+          await remote.press('OK');
+          await expect(page.locator('html')).toHaveAttribute('data-large-text', 'on');
+          await remote.go('BACK', 'player-settings/rows/9');
+          await remote.go('BACK', settingsRow('player'));
+          await fromSettingsRow(remote, 'player', 'helpers');
+          await remote.go('OK', 'helpers/rows/0');
+          await expectRow(0, gran.name, true);
+          await look('rows-large');
+        });
+
+        await test.step('Gran says bye: her line goes, the mark with it, and her row says "Connected now" no more', async () => {
+          granPhone!.bye();
+          await expect(mark).toHaveCount(0, { timeout: 10_000 });
+          await expectRow(0, gran.name, false);
+          await expect(page.getByTestId('helper-mark-root')).toBeEmpty();
+        });
+      });
+    } finally {
+      for (const one of open) one.close();
+    }
+    expect(found).toEqual({});
+    expect(errors).toEqual([]);
+  });
+}

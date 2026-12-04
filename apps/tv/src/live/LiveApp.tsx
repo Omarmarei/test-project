@@ -486,6 +486,8 @@ interface Props {
   readonly licencePage?: LicenceFileHost | null;
   /** remote.js (step 78a1): the phone remote's screen. */
   readonly remotePage?: RemoteFileHost | null;
+  /** The page's language is in (`<html lang>` set): at the start, and after each switch (step 79b3b: the helper listener's language). */
+  readonly onLanguage?: () => void;
 }
 
 /**
@@ -496,7 +498,7 @@ interface Props {
  * first (step 61d: ar.js): the spinner, or on a switch the old language, stays meanwhile; a file
  * that fails gives English in the region.
  */
-export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull, ramadan = null, hijri = null, licence = null, licencePage = null, remotePage = null }: Props) {
+export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull, ramadan = null, hijri = null, licence = null, licencePage = null, remotePage = null, onLanguage }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
   useEffect(() => {
     let closed = false;
@@ -511,6 +513,7 @@ export function LiveApp({ platform, live, language, player = null, settings = nu
         document.documentElement.lang = shown.locale.tag;
         document.documentElement.dir = shown.locale.dir;
         i18n.value = shown;
+        onLanguage?.();
       });
     };
     platform.info().then(

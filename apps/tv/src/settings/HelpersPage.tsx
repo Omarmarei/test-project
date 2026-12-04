@@ -11,19 +11,21 @@ import { HELPER_CANCEL_BUTTON, HELPER_REMOVE, HELPER_REMOVE_BUTTON } from './hel
  * Settings › "Trusted phones" (RELAY step 79a2): a header, a line under it, then a row per phone
  * drawn as the reminders' rows are (settings.css's `groups__*`: no CSS of its own): the phone's
  * name on top as data (`dir=auto`, `translate=false`: the phone's user typed it), the day it was
- * added under it. OK's dialog over the page asks "Remove ‹name›?" with "Remove" and "Cancel".
+ * added under it, after "Connected now" while the phone is (step 79b3b: the helper link's). OK's
+ * dialog over the page asks "Remove ‹name›?" with "Remove" and "Cancel".
  */
 
 function rowClass(base: string, item: ItemBinding): string {
   return item.state === 'focused' ? `${base} is-focused` : item.state === 'memory' ? `${base} is-memory` : base;
 }
 
-/** The line under a phone's name: the day the TV added it. */
-export function helperLine(i18n: AppI18n, row: HelperListItem): string {
-  return i18n.t('helpers.added', { date: i18n.date(new Date(row.added), 'day') });
+/** The line under a phone's name: the day the TV added it, after "Connected now" while it is (step 79b3b). */
+export function helperLine(i18n: AppI18n, row: HelperListItem, connected: boolean): string {
+  const added = i18n.t('helpers.added', { date: i18n.date(new Date(row.added), 'day') });
+  return connected ? `${i18n.t('helpers.connected')} · ${added}` : added;
 }
 
-export function HelperItem({ i18n, row, index, item }: { i18n: AppI18n; row: HelperListItem; index: number; item: ItemBinding }) {
+export function HelperItem({ i18n, row, index, item, connected }: { i18n: AppI18n; row: HelperListItem; index: number; item: ItemBinding; connected: boolean }) {
   return (
     <div
       class={rowClass('groups__row', item)}
@@ -31,6 +33,7 @@ export function HelperItem({ i18n, row, index, item }: { i18n: AppI18n; row: Hel
       aria-selected={item.state === 'focused' ? 'true' : 'false'}
       data-testid={`helpers-row-${index}`}
       data-id={row.id}
+      data-connected={String(connected)}
       data-state={item.state}
       onMouseMove={item.onHover}
       onClick={item.onPress}
@@ -41,7 +44,7 @@ export function HelperItem({ i18n, row, index, item }: { i18n: AppI18n; row: Hel
         </span>
       </div>
       <span class="groups__line" data-testid={`helpers-row-${index}-line`}>
-        {helperLine(i18n, row)}
+        {helperLine(i18n, row, connected)}
       </span>
     </div>
   );
@@ -102,6 +105,7 @@ export function HelpersPageScreen({ i18n, binding, focus, page }: { i18n: AppI18
   const status = page.status.value;
   const rows = page.rows.value;
   const menu = page.menu.value;
+  const connected = page.connected.value;
   const count = status === 'ready' ? rows.length : 0;
   return (
     <HelpersView
@@ -121,7 +125,7 @@ export function HelpersPageScreen({ i18n, binding, focus, page }: { i18n: AppI18
             testId="helpers-list"
             renderItem={(i, item) => {
               const row = rows[i];
-              return row === undefined ? null : <HelperItem i18n={i18n} row={row} index={i} item={item} />;
+              return row === undefined ? null : <HelperItem i18n={i18n} row={row} index={i} item={item} connected={connected.indexOf(row.id) !== -1} />;
             }}
           />
         )
