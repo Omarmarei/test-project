@@ -3386,6 +3386,55 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - A long-term phone key kept on the TV and in the backup.
     - Settings › Trusted phones, with remove.
     - **Done when:** standard done.
+    - **Refined in leg 291** (2026-12-04; companion.ts, relay-service.ts, relay-frames.ts, household-record.ts, backup-service.ts and the phone page's state.ts read):
+      - **The flow:**
+        1. **The phone asks.** On `/r`'s connected card (either path), "Keep this phone as a helper" opens a small form: the phone's name (1-30 characters, prefilled "iPhone", "Android phone" or "Phone" from the user agent) and "Ask the TV".
+        2. **A key per TV.** The phone makes a new X25519 key pair for this TV (`newBoxKeyPair`). One per TV, so two TVs can't tell they share a helper, and forgetting a TV on the phone forgets its key. It sends a new body `{k:'trust', n, key, name}` (`key` bytes32, `name` `text(RELAY_HELPER_NAME_MAX = 30)`). Its card shows "Check that the TV shows 123 456" (the session's `sas`, which the phone already holds) and "Waiting for the TV…".
+        3. **The worker holds the key.** The companion worker keeps the request's `key` and gives main `{k:'trust', n, name}` only.
+        4. **The TV asks** (`trust` view): main pushes the remote screen if it isn't on top. When `keys.free()` says nothing may take the phone's keys now (an alert, the lock), it answers `busy` instead. The view says "Keep ‹name› as a helper?", what a helper can do (favourites, groups, channels and some settings, from anywhere while Lablo is open; never parental controls), and "Check that the phone shows 123 456". Buttons: "Allow" and "Don't allow"; Back = "Don't allow".
+           - **Only the TV's own remote answers:** while the question shows, the phone's keys and texts are acked `refused`. Otherwise the phone could press OK on its own question.
+           - **The parental PIN:** on a TV with one, "Allow" asks for it first (`pin-check.ts`, as 78y1's "Your TVs").
+           - **One question at a time:** a second `trust` while one shows is `busy`. The phone leaving (`left`, or a typed code's new hello replacing the session) drops the question: the remote screen goes back to `paired`.
+        5. **"Allow"** calls the worker's `trust(n)`. In one `kv` transaction the worker makes the TV's helper key pair (if it has none) and adds the phone; a key already on the list keeps its place and date and takes the new name. Then it answers `{k:'trusted', re: n, key: <the TV's helper public key>, tv: 'tizen' | 'webos'}` (79b's room key; the phone names the TV "Samsung TV" or "LG TV" until 79c's rename). A failed write answers `ack refused`. "Don't allow" answers `ack refused`. At the limit the TV doesn't ask: `ack full`.
+        6. **The phone keeps it** and says "This phone now helps this TV". The other answers:
+           - `refused`: "The TV didn't allow it";
+           - `full`: "This TV already has 8 helpers. Remove one on the TV in Settings › Trusted phones";
+           - `busy`: "The TV can't ask now. Try again";
+           - `locked`/no answer: as the lineup's notes.
+      - **The six digits on both paths:** the typed code's path needs them (PLAN-2 §6.4: our server gave the key). The QR's doesn't, but one rule is simpler to explain and costs nothing.
+      - **No proof of the phone's secret at enrolment:** a public key sent without its secret is worthless to whoever sends it. 79b's handshake proves the secret at every connection.
+      - **The TV's record:** `kv` `helpers` (a new `helper-record.ts` beside `household-record.ts`, read with a guard like `readHousehold`):
+        - `{tv: {pk, sk}, phones: [{id, key, name, added}]}`; `id` is 8 random bytes in base64url (main and settings see only ids, names and dates, never a key); `added` is the TV's clock in ms.
+        - **The companion worker owns it:** it opens the database (`openDatabase`, a few KB on its 114.4 of 150) and serves two more RPCs to a worker started per call, as the backup's: `helpers()` (ids, names, dates, newest first) and `forgetHelper(id)`.
+        - **Not the profile:** a bump to v10 belongs to 80d, and step 80 syncs the profile across TVs while helpers belong to one TV (its own key).
+        - The TV's key pair stays when the last phone is removed.
+      - **The backup:** a `helpers` field in the backup document beside `household`.
+        - It holds the whole record, the TV's secret too: the backup is sealed end to end, as the logins are.
+        - It goes whatever "Include logins and links" says (a helper key is no provider's login), and counts in what tells one send from another.
+        - Each restore (`restore`, `restoreHeld`, `restoreCode`) takes it out before the profile is written and keeps it only where the TV keeps no helpers record of its own (the household's rule). So a restored or replaced TV keeps its helpers, whose phones reach it with the keys they hold.
+      - **Settings › Trusted phones** (item `helpers` after `remote`, in settings.js):
+        - each phone's name (isolated, as provider text) and the date it was added, newest first;
+        - OK on one asks "Remove ‹name›? It won't be able to help on this TV any more." → "Remove" / "Cancel";
+        - empty: "No phones yet. A phone using Phone remote can ask to help from its page."
+        - **What removal does:** the record forgets the key. 79b's room refuses that key and ends its session if it is connected.
+      - **The limit:** 8 phones per TV (`HELPERS_MAX`). At it the TV doesn't ask (`full`).
+      - **The phone's store** (79c reads it): IndexedDB `lablo-helper`, store `tvs`, one record per TV `{id, sk, pk, tvKey, tv, added}` under a random id. Storage that is refused (a private window) says so and sends nothing.
+      - **The bodies:** the phone's `trust`, the TV's `trusted`, and `RELAY_ACK_REASONS` gains `full` (test/relay-bodies.test.ts pins them). The bodies' version stays 1: no companion has shipped.
+      - **Split into three legs** (79a grows step 79 from 6 to 8 legs):
+        - [ ] **79a1. The record, the worker and the bodies.**
+          - `helper-record.ts`; the bodies; the relay worker's database, `trust(n)` and the request without its key, `helpers()`, `forgetHelper(id)`; the engine's `RelaySession.trust` and a per-call helpers client.
+          - The backup field and the three restores' rule (`backup-service.ts`, its header).
+          - Units first, red on the old code; mutation (`artifacts/mutate79a1.py`); the worker's budget; ADR-017 "Built in step 79a1", architecture.md.
+          - **Done when:** standard done.
+        - [ ] **79a2. The TV's question and Settings › Trusted phones.**
+          - The companion's `trust` view: the push, the PIN, the phone's keys refused, one at a time, `left`.
+          - The settings page; en/ar words (en-remote.ts, settings' catalog); text-fit for both.
+          - e2e en/ar with a scripted phone (a `trust` body over the relay): allowed, refused, full, removed; mutation; budgets (settings.js 186.7 of 200, remote.js).
+          - **Done when:** standard done.
+        - [ ] **79a3. The phone page.**
+          - The form, the key and its IndexedDB store, the six digits while waiting, the outcomes; en/ar in `phone/catalog.ts`.
+          - e2e over two contexts (TV and phone), en/ar, at 412 and 320 px; mutation.
+          - **Done when:** standard done.
   - [ ] 79b. **The TV listens.** While Lablo is open, the TV joins its helpers' room, and "Helper connected" shows on the TV.
     - **Done when:** standard done.
   - [ ] 79c. **The helper's page.** The TVs this phone helps (keys in the phone's IndexedDB), with connect from anywhere.
