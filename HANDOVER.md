@@ -1,112 +1,103 @@
-# Lablo IPTV: relay leg 294 opening prompt (written by leg 293, 2026-12-04)
+# Lablo IPTV: relay leg 295 opening prompt (written by leg 294, 2026-12-04)
 
-You are leg 294 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
+You are leg 295 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
 
 **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md), Omar 2026-11-28) builds **Lablo 1.1**: a paid app (a 6-week trial per TV, then a lock), 14 new features, Samsung 2020 and up, built for Chromium 68. **v1** is git tag `v1` at `daa8d58`: never move or delete it. Omar's decisions are in RELAY.md's "Phase 2: Omar's decisions" (15 so far).
 
 **Handovers are slim (step 78hd).** Everything that waits on Omar lives in one tracked file, [docs/omar-checklist.md](docs/omar-checklist.md). **Link it; don't copy it.** Add an item when a leg leaves Omar something new, and remove one when he confirms it.
 
 ## Status
-- **Legs 1-292** did every step up to 79a1 (merged as `d30be04`). Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
-- **Leg 293 (this one): 79a2 partial, a mid-step stop at the context check.**
-  - **Committed and green (`31cc1a7`):**
-    - The TV's question as an **alert-host card** (not the remote screen): "Keep ‹name› as a helper?", what a helper can do, the session's six digits.
-    - "Allow" asks the parental PIN first on a TV with one; the pad's Back or Cancel refuses.
-    - "Don't allow", Back and the question's 2-minute end refuse.
-    - The phone's own requests are refused while the question waits; `busy` for a second question, something in the way, or an unheard session; the phone leaving drops it.
-    - **Settings › "Trusted phones"** (`helpers-page.ts`, `HelpersPage.tsx`): the list, removal, failed read or removal said.
-    - en/ar words; main's wiring.
-    - Unit tests first: companion "the helper's question" (9), helpers-page (7), helpers-view (5). Typecheck, eslint on the touched files, rights-names 6/6.
-  - **RELAY:** 79a2 "Refined in leg 293" (the design) and "Partial in leg 293" (what's left, in order), `595a34f`.
-  - **Not run yet:** e2e, text-fit, mutation, `build:tv` sizes, the full `pnpm test`.
-- **Next: finish 79a2** (the list below), then the PR routine and the tick. 79a3 (the phone page) follows in a fresh leg.
+- **Legs 1-293** did every step up to 79a1 and half of 79a2. Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
+- **Leg 294 (this one): 79a2 done and merged** (PR #325 as `8d4502e`; RELAY 79a2 "Done in leg 294").
+  - **e2e** (`80b0c76`): `e2e/phone-remote-api.spec.ts` "the helper's question (step 79a2)", en/ar. A phone played in Node (`nodePhone`, a `PhoneRelay` on Node's WebSocket) joins from the TV's QR link. Covered: allowed, refused, busy, full at 8, and Settings › Trusted phones down to none. Text-fit shortened the page's one-line intro (`helpers.intro`, en and ar).
+  - **Five tests leg 293's narrow run left red, fixed** (`07732a5`), plus two new settings tests.
+  - **Mutation 62/64** (`artifacts/mutate79a2.py`, `354f6f0`). Two equivalents are named; the four first-pass survivors got tests.
+  - **Sizes:** main.js 494.0 of 500 KB on Tizen (482.0 webOS); settings.js 190.6 of 200; remote.js 26.3. No new core-js module.
+  - **Docs** (`a0e5aae`): ADR-017 "Built in step 79a2" and architecture.md §3.5.
+  - **CI:** the first run's `web` failed on two pad steps that crossed the new row (fixed in `8e41876`), then 10/10.
+- **Next: 79a3, the phone page** (the form, the key in IndexedDB, the six digits while waiting, the outcomes; e2e over two contexts at 412 and 320 px; mutation).
 
 ## Read first (keep it narrow: memory relay-leg-context-budget)
-1. **RELAY.md lines 3444-3467:** 79a2, its "Refined in leg 293" and "Partial in leg 293". "Left, in order" there is your step list.
-2. **The companion** (`apps/tv/src/remote/companion.ts`):
-   - `free` (line 211), `drop` (268), `withPin` (275), `ask` (315);
-   - the `trust` routing at line 474.
-   - **Read only these; the rest is unchanged from 78a-78f.**
-3. **The settings page:** `apps/tv/src/settings/helpers-page.ts` (whole, about 180 lines) and the test ids in `HelpersPage.tsx`:
-   - `helpers`, `helpers-intro`, `helpers-row-N`, `-name`, `-line`;
-   - `helper-remove`, `helper-remove-remove`, `helper-remove-cancel`.
-4. **For the e2e:**
-   - `e2e/phone-remote-api.spec.ts`: lines 81-140 (the addresses, `withFront`, `routeRooms`) and the QR test's opening, 892-960 (its `fits()` helper is at 902-915).
-   - `test/phone-relay.relay.test.ts` lines 72-86: a `PhoneRelay` on Node's WebSocket.
-   - `e2e/alerts.ts`: `expectShown`, `shownAlert`.
-   - `e2e/settings-rows.ts`: `toSettingsRow(remote, 'helpers')`.
+1. **RELAY.md lines 3475-3478** (79a3), and line 3456, which sets the wait: the phone must wait at least `REMOTE_TRUST_MS` (120 s) plus a margin for a `trust` answer, not `PHONE_ANSWER_TIMEOUT_MS` (15 s).
+2. **ADR-017's "The family helper"** (`docs/adr/ADR-017-realtime-relay.md`, grep "family helper"), for the phone side's rules: the key per TV, what the phone keeps, the six digits.
+3. **The phone page** (`apps/web/src/remote/`):
+   - `phone-relay.ts`: `request()` at line 291, the timeout at 302, `answers()`;
+   - `RemotePage.tsx`, `state.ts` and `remote.ts`: grep for the tab or view you'll add a form to;
+   - `apps/web/src/phone/catalog.ts` for en/ar words.
+   - **Don't read the whole of these.** Grep first.
+4. **The e2e model:** the new test at `e2e/phone-remote-api.spec.ts:1252` onward (`nodePhone`, `expectQuestion`, `ask`). 79a3's e2e uses a browser phone (`browser.newContext({...devices['Pixel 7'], locale})`) as the QR test does (line ~906). For the 320 px width, see memory iptv-ui-test-gotchas ("phone page layout checks").
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean apart from gitignored files.
-   - `log --oneline -4` shows this handover's commit, `595a34f`, `31cc1a7`, `377a4e9`.
-   - origin/main is `d30be04`, and the branch is not pushed past `377a4e9`.
+   - `log --oneline -3` shows this handover's commit, `9d92da5`, `8d4502e`.
+   - origin/main is `8d4502e`; the branch is not pushed past `8e41876`.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-2. **The e2e**, as RELAY's "Left" item 1 says. Add it to `phone-remote-api.spec.ts`: it is already in both playwright lists and `changes.mjs`, so a new test there needs no list edits.
-   - A scripted phone in Node, joined from the TV's `data-link`.
-   - Cases: allowed (the alert, a phone key `refused` meanwhile, OK → `trusted` with `tv: 'tizen'`), refused (BACK), full (a second room: 8 kept, then `ack full` with no alert), and removed (Settings › Trusted phones).
-   - Run it with `pnpm e2e:web` filtered by `file:line` (memory mutation-script-windows: a quoted `-g` under `cmd /c` finds no tests).
-3. **Text-fit**, in the same test: the alert with a 30-character name, the page with rows, its dialog and the empty page; en/ar × Larger text.
-4. **Mutation** (`artifacts/mutate79a2.py`): write the list first (RELAY "Left" item 4 names the targets), with controls per group.
-5. **Budgets:** `pnpm build:tv`, then main.js on Tizen (it was 493.3 of 500 KB; this step added en.ts words and main's wiring), settings.js (186.7 of 200) and remote.js. Then a per-file core-js probe.
-6. **Docs:** ADR-017 "Built in step 79a2" and architecture.md §3.5.
-7. **Gates and the PR routine** (below). Then tick 79a2.
-   - If the context check comes first: a mid-step stop again. Commit what is green, and update "Partial" under 79a2.
+2. **Samsung smoke (leg 295 is a 5th leg):** only if the TV answers by itself. Mute Lablo after launch. Never ask Omar to act at a TV (memory iptv-samsung-tv, iptv-tv-autonomous-muted).
+3. **79a3:**
+   - Refine it first: write a "Refined in leg 295" under the step with the design, as leg 293 did for 79a2.
+   - Then unit tests first, the page, en/ar words, e2e, mutation.
+   - **Run `pnpm build:web` before any `e2e:web`** after a web source change (memory iptv-ui-test-gotchas, leg 283).
+4. **Gates and the PR routine** (below), then tick 79a3.
+   - If the context check comes first, make a mid-step stop: commit what is green and write "Partial" under 79a3.
 
 ## Git state to expect
 - **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`:
-  - this handover's commit, then `595a34f` (RELAY partial), then `31cc1a7` (the code), on `377a4e9` (leg 292's handover), `f35696b`, and `d30be04` (origin/main);
-  - not pushed past `377a4e9`; no PR open; the repo is PRIVATE.
+  - this handover's commit, then `9d92da5` (RELAY tick), then `8d4502e` (PR #325's merge, origin/main);
+  - not pushed past `8e41876`; no PR open; the repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: the relay never touched it. Its `.wrangler/` is untracked and not ours.
 - **Local dev database** `lablo` is at `20261204120000_household_seat_removals` (unchanged). **Nothing is in production.**
 - **Gitignored but present:**
-  - `node_modules`, `apps/web/.env`, `.cache/*` (incl. `rollup-wasm/`), `apps/web/src/generated/prisma`, `apps/web/.next`;
-  - `dist/`: leg 292's `build:tv`, which is **stale** (built at `03e54fe`);
-  - `artifacts/`: `typecheck-293.log`, plus earlier legs' files.
+  - `node_modules`, `apps/web/.env`, `.cache/*` (incl. `rollup-wasm/`), `apps/web/src/generated/prisma`;
+  - `apps/web/.next`: **stale**, built 01:50 before `adae10f`, so rebuild before a web e2e;
+  - `dist/`: this leg's `build:tv`, current at `a0e5aae`;
+  - `artifacts/`: `mutate79a2.py` with its `-out/` and logs, `pr-79a2.md`, `e2e-79a2-*.log`, `test-294*.log`.
 - **Nothing is running.**
 
 ## Verified vs not
-- **Verified in leg 293:**
-  - unit tests of the touched areas (15 files, 4,333 tests, catalogs and en-licence's source rule included);
-  - `pnpm typecheck` green; eslint clean on the 16 touched files; rights-names 6/6.
+- **Verified in leg 294:**
+  - the TV's question, the parental-free Allow, the relay worker's `openDb` and Trusted phones, end to end in e2e (en/ar);
+  - full `pnpm test` (491 files, 14,284 passed), `pnpm lint`, `pnpm typecheck`, rights-names 6/6;
+  - CI 10/10 on PR #325.
 - **Not verified:**
-  - the real alert host, parental pad and relay worker together. The e2e is the first check, and it is also the first run of `relay.worker.ts`'s `openDb`;
-  - main.js's size;
-  - the full `pnpm test`.
+  - the PIN path against the real parental pad (units only; optional in 79a2);
+  - anything on a real TV (79f is `[needs TV]`).
 - **Migrations and deploys:** none. Definition of Done items 3-4 are N/A until step 34.
 
 ## Gotchas and lessons
-**This leg (293), saved in memory as iptv-tv-question-alert-host:**
-- A question from a background feature goes on the alert host, not a pushed screen. The alert host draws over the player and can be closed; the navigator only pops its top.
-- `parental.ask(done)`: the pad pops, then `done` runs. A Back is a pad close with no `done` a microtask later.
-- Never pop inside a `nav.subscribe` listener.
-- A phone's key would reach the alert's own navigator, so the companion refuses the phone's requests while a question waits.
-- `PhoneRelay` runs in Node; the phone's answer wait is 15 s, and the e2e relay's rooms live 30 s.
+**This leg (294), saved in memory:**
+- **A new Settings row or page breaks tests outside the step** (iptv-ui-test-gotchas, leg 294):
+  - the pins in `guides-state.test.ts`;
+  - the window in `parental-view.test.ts`;
+  - the `SettingsScreen` fakes in `channel-edit-screen.test.ts` and `unmatched-screen.test.ts` (add `<page>: null`);
+  - and e2e steps between neighbouring rows by name.
+  - Run the full `pnpm test` before the first commit of a step, not only the step's files.
+- **`pnpm typecheck` covers `apps/tv`'s tests; vitest doesn't.** A list zone's `count` needs `as { count: number }`.
+- **A page intro (`.guides__intro`) is one `nowrap` line.** About 95 English characters fit at Larger text.
+- **Sizes** (iptv-tv-bundle-polyfills): main.js has 6.0 KB left on Tizen. settings.js is at 95%: a settings page costs about 4 KB.
 
-**For 79a2's rest (not in memory):**
-- **What a `trust` gets on the phone side:** `trusted` (the worker's), `ack full` (the worker's, with no question), and `ack refused` or `ack busy` (main's).
-  - In the dev browser the TV says `tv: 'tizen'`: main maps `platform.id` `webos` to webos and anything else to tizen.
-- **The alert's id is `phone-trust`, its buttons `allow` then `refuse`:**
-  - OK on the focused first button allows;
-  - BACK answers the last button (refuse).
-  - With no PIN set, Allow goes straight to the worker.
-- **The companion never pushes a screen for the question:** the remote screen stays as it was (`paired`). Close it with BACK to reach Settings' list again.
-- **Settings › Trusted phones re-reads after each removal.** Each call starts and ends a relay worker of its own: expect `data-pending` to settle at 0.
-- **For 79a3** (already in RELAY): the phone must wait at least `REMOTE_TRUST_MS` (120 s) plus a margin for a `trust` answer, not the 15 s default.
-- **This leg twice edited a file through a heredoc or an inline python script** (appending the companion tests, wiring SettingsScreen). Both worked, but the rule stands: Edit and Write only.
+**For 79a3 (not in memory):**
+- **The e2e relay's rooms live 30 s from their open** (not from the last use). Batch a test's steps into rooms: "New code" (`phone-remote/actions/1` on the paired view) opens another.
+- **A room's open limit is 10 a minute per address.** 79a2's test uses `2001:db8:79a2:(0x100·n + SEED)::1`. Give 79a3 its own block (e.g. `2001:db8:79a3::/48`) and add it to the spec header's list.
+- **What a `trust` gets on the phone side:**
+  - `{k:'trusted', re, key (43 chars), tv: 'tizen'}`: in the dev browser, `tv` is always `tizen`;
+  - `ack` with `refused`, `busy` or `full`.
+  - The worker answers `busy` itself while a question waits.
+- **The TV's alert id is `phone-trust`, buttons `allow` then `refuse`.** OK allows; BACK refuses. e2e reads it with `shownAlert`/`expectShown` (`e2e/alerts.ts`).
+- **The phone's request timeout is per request.** `PhoneRelay.request` arms `PHONE_ANSWER_TIMEOUT_MS` for every request. 79a3 needs a longer wait for `trust` only (RELAY line 3456).
+- **Equivalent mutants named in 79a2:** `withPin`'s `went`, and the companion's `answer !== 'closed'` check.
 
-**Still true from earlier legs** (full lists: `git show 7fc9386:HANDOVER.md` and `git show 8e9970c:HANDOVER.md`, "Gotchas and lessons"; legs 286-292: `git show 56a2855:HANDOVER.md`, `3b6c9d1`, `3c00f29`, `36fab6c`, `a6c3f6e`, `0487e7c`, `377a4e9`):
+**Still true from earlier legs** (full lists: `git show 7fc9386:HANDOVER.md` and `git show 8e9970c:HANDOVER.md`, "Gotchas and lessons"; legs 286-293: `git show 56a2855:HANDOVER.md`, `3b6c9d1`, `3c00f29`, `36fab6c`, `a6c3f6e`, `0487e7c`, `377a4e9`, `4b3a992`):
 - **Editing:** Edit and Write only, never a heredoc, `sed` or an inline script. Commit messages still use `git commit -F - <<'EOF'`.
-- **A Bash `cd` moves the leg's cwd.** Use absolute paths and `git -C`.
-- **Every local `wrangler dev` needs `--var LABLO_RELAY_ADDRESS_KEY:lablo-local-relay-address-key-not-secret`.** The relay's cap in tests: test:relay 6, load:relay 8. Local e2e:web relay specs run with `--workers=2`.
-- **vitest doesn't typecheck:** run the typecheck after a type change.
-- **Never start an e2e or a full `pnpm test` while a mutation run edits sources.** Never edit TV sources while e2e runs (Vite reloads).
+- **A Bash `cd` moves the leg's cwd.** Use absolute paths, `git -C` and `pnpm --dir`.
+- **Every local `wrangler dev` needs `--var LABLO_RELAY_ADDRESS_KEY:lablo-local-relay-address-key-not-secret`.** Local e2e:web relay specs run with `--workers=2`, by `file:line`.
+- **Never start an e2e or a full `pnpm test` while a mutation run edits sources.** Never edit TV sources while e2e runs.
 - **CI:**
   - The jobs' caps: web 15, e2e throttled 15, e2e 1/2 and 2/2 25 minutes each.
-  - A slow `playwright install` (over about 7 minutes) caps a shard: read the job's steps, then `gh run rerun <run> --failed`. A third cap in one PR is a needs-you.
+  - A slow `playwright install` (over about 7 minutes) caps a shard: `gh run rerun <run> --failed`.
   - Known flakes: memory iptv-ci-media-ffmpeg-apt. text-fit lands on XX:59 if e2e 2/2 starts at XX:40-45.
-  - No check suite after `gh pr create`: read githubstatus, close and reopen once.
+  - **A failed job's log while the run still goes:** `gh api repos/Omarmarei/Lablo/actions/jobs/<job>/logs` (`gh run view --log-failed` waits for the whole run).
 - **Shell:** foreground `sleep` is refused (use `timeout N tail -f /dev/null`); Python needs `newline=""` and `-X utf8`; no `jq` binary (`gh --jq` works); never a bare `git stash`.
 
 ## Working rules
@@ -119,14 +110,14 @@ You are leg 294 of relay run `iptv-20261101-214120`. **Lablo** is a content-free
   - No team, league or broadcaster names; no vendor SDKs or their test keys.
   - **Never call Paymentwall's API with keys.** Never call Cloudflare's API or deploy anything.
 - **The PR routine** (memory iptv-repo-public-lablo):
-  1. Run the secrets scan on the new commits (`d30be04..HEAD`).
+  1. Run the secrets scan on the new commits (`8d4502e..HEAD`).
   2. Flip public with **the exact command alone in its own Bash call**: `gh repo edit Omarmarei/Lablo --visibility public --accept-visibility-change-consequences`.
   3. Wait about 25 s, push, then `gh pr create --body-file <a draft in artifacts/>`. About 20 s later, confirm all 10 checks.
   4. Poll in bounded foreground loops of up to 9 minutes. Merge on green with `gh pr merge N --merge`.
   5. Flip private at once (the exact command alone), wait about 20 s, then `git fetch` and `merge --ff-only origin/main`.
 - **Merges:** IPTV PRs merge on green CI without Omar (merge commit, branch kept), never on red. A persistent red caused by the CI environment is a needs-you.
 - **Production:** nothing before step 34. A deploy, a production migration, a store submission, a Cloudflare action and a production data write each need Omar's one-word OK.
-- **TVs:** only the Samsung smoke every 5th leg (next at 295), when the TV answers by itself. Mute Lablo after launch. 79f is `[needs TV]` (memory iptv-tv-autonomous-muted).
+- **TVs:** the Samsung smoke every 5th leg (this one, 295), when the TV answers by itself. Mute Lablo after launch. 79f is `[needs TV]` (memory iptv-tv-autonomous-muted).
 
 ## Open decisions and gates
 All in [docs/omar-checklist.md](docs/omar-checklist.md). Nothing new this leg. Still waiting:
