@@ -24,6 +24,7 @@ import type { CityPickerHost } from './lazy/cities-file';
 import { createCityPickerHost, loadCities } from './lazy/cities-file';
 import { createLicenceFileHost } from './lazy/licence-file';
 import { createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './lazy/remote-file';
+import { createHelperLink, linkedHelpers } from './lazy/helper-link';
 import { createLazyFile } from './lazy/lazy-file';
 import type { LoadedSettings } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
@@ -413,6 +414,9 @@ const alerts = createAlertHost({
   blocked: computed(() => gate.view.value !== null || licence.locked.value !== null),
   activity: () => alertKey(),
 });
+
+/** The TV's helper phones (RELAY step 79b3a): a relay worker of its own listens at the TV's door while Lablo is open. */
+const helperLink = createHelperLink({ listener: () => dataEngine().helperListener(), relay: __RELAY_BASE__, lang: () => document.documentElement.lang });
 
 /**
  * The focus of the screen on show, as `window.__LABLO_TEST__.focusPath()` (RELAY step 14b), and
@@ -849,6 +853,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     alerts,
     pin: { has: () => dataEngine().lockState().then((state) => state.pin), ask: (done) => parental.ask(done) },
     tv: platform.id === 'webos' ? 'webos' : 'tizen',
+    // A phone kept as a helper (step 79b3a): the TV listens for it.
+    trusted: () => helperLink.start(),
   });
   openRemote = () => remotePage.open();
   // The settings' screens are in settings.js (step 35e): what they need from here is kept, and they are made when the file is in.
@@ -1029,8 +1035,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     licence: { view: licence.view, open: () => licencePage.open() },
     // Settings › "Phone remote" (step 78a1): its screen in remote.js.
     remote: { open: () => remotePage.open() },
-    // "Trusted phones" (step 79a2): the phones kept as helpers, each call through a relay worker of its own.
-    helpers: dataEngine(),
+    // "Trusted phones" (step 79a2): the phones kept as helpers, each call through a relay worker of its own; a removal reaches the listener (79b3a).
+    helpers: linkedHelpers(dataEngine(), helperLink),
   };
   // settings.js loads the first time Settings opens (or the guide's "Guide channel"): a loading screen meanwhile, Back cancels.
   const settings = createLazyFile<LoadedSettings>({
@@ -1365,6 +1371,8 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
     dataEngine().startExtras();
     // "Remind me of all" catches up (step 68e1): a run that failed, or room freed under the cap.
     void followReminders.run();
+    // The TV listens for its helper phones (step 79b3a): a TV with none ends that worker at once.
+    helperLink.start();
   });
 }
 

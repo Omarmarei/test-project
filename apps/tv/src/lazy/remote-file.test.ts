@@ -43,7 +43,9 @@ function setup(load?: (options: RemoteFileOptions) => Promise<RemoteFile>) {
   // (Step 79a2: the alert host, the parental PIN and the TV's platform go to remote.js as main gave them.)
   const alerts = { show: () => ({ answer: never(), close: () => undefined }) };
   const pin = { has: () => Promise.resolve(false), ask: () => undefined };
-  const base = { nav, session: quiet, relay: 'http://relay.test', api: 'http://api.test', lang: () => 'en', keys, search, lineup, edits, alerts, pin, tv: 'tizen' as const };
+  // (Step 79b3a: main's word that a phone was kept goes to remote.js too.)
+  const trusted = () => undefined;
+  const base = { nav, session: quiet, relay: 'http://relay.test', api: 'http://api.test', lang: () => 'en', keys, search, lineup, edits, alerts, pin, tv: 'tizen' as const, trusted };
   return { nav, base, host: createRemoteFileHost(load === undefined ? base : { ...base, load }) };
 }
 

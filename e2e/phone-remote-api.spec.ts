@@ -9,6 +9,8 @@ import { AR as PHONE_AR, EN as PHONE_EN, t as phoneSay } from '../apps/web/src/p
 import type { PhoneOutcome, PhoneRelayEvents, PhoneSocket } from '../apps/web/src/remote/phone-relay';
 import { PhoneRelay, newPhoneSeatKey } from '../apps/web/src/remote/phone-relay';
 import { stripIsolates } from '../packages/core/src/bidi';
+import { fromBase64Url, newBoxKeyPair, toBase64Url } from '@lablo/crypto';
+import { HelperPhone, until } from './helper-phone';
 import { expectAnswer, expectShown, notice, pushAlert, shownAlert } from './alerts';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
@@ -1527,3 +1529,94 @@ for (const { locale, tag, n } of [
     expect(errors).toEqual([]);
   });
 }
+
+/**
+ * Step 79b3a, the TV listens for its helpers: a phone kept through the QR's "Allow" with a real
+ * helper key pair, then played in Node (e2e/helper-phone.ts) from its own room at its own address
+ * (a /64 of 2001:db8:79b3::/48), knocking on the door its `trusted` named. Until 79d a helper's
+ * requests are refused; 79b3b adds what the TV shows, in en and ar.
+ */
+test('the helper listener (step 79b3a): "Allow" opens the TV\'s door; a helper\'s knock is taken and its key refused; a reload listens again; removing the phone byes it and closes the door', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const block = (0x100 + SEED).toString(16);
+  const rooms = await routeRooms(page, `2001:db8:79b3:${block}::1`);
+  const screen: Locator = page.getByTestId('remote');
+  const helpers = page.getByTestId('helpers');
+  const settingsScreen = page.getByTestId('settings-screen');
+  const mum = { keys: newBoxKeyPair(), id: '', name: 'Mum' };
+  const open: { close(): void }[] = [];
+  /** A helper phone of `mum`'s at the test's phone address, closed after the test. */
+  const helperPhone = (tvKey: string): HelperPhone => {
+    const phone = new HelperPhone(REMOTE_RELAY_ORIGIN, fromBase64Url(tvKey)!, mum, `2001:db8:79b3:${block}::2`);
+    open.push(phone);
+    return phone;
+  };
+  /** Knocks until the door answers `status` (the listener sits a moment after the paint or the "Allow"): a few knocks, under the door's 10. */
+  const knocks = (phone: HelperPhone, door: string, status: number): Promise<void> =>
+    expect.poll(() => phone.knock(door), { message: `the door answers ${status}`, intervals: [500, 1000, 2000, 3000], timeout: 20_000 }).toBe(status);
+  /** A knock taken: the TV sits in the phone's room, its English hello, the phone's hello acked; then a key acked `refused`. */
+  const taken = async (phone: HelperPhone, door: string): Promise<void> => {
+    await knocks(phone, door, 202);
+    const hello = await phone.hello('en', 10_000);
+    expect(phone.tvHello).toEqual({ k: 'hello', v: 1, lang: 'en' });
+    expect(await phone.next(10_000)).toEqual({ k: 'ack', re: hello });
+    const n = phone.send({ k: 'key', key: 'DOWN' });
+    expect(await phone.next()).toEqual({ k: 'ack', re: n, why: 'refused' });
+  };
+
+  try {
+    await withFront(async (front) => {
+      await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=en-US&api=${encodeURIComponent(front.origin)}`));
+      let tvKey = '';
+      let door = '';
+
+      await test.step('a phone kept through the QR\'s "Allow": its knock is taken, its key refused', async () => {
+        await openSettings(remote, 'RIGHT');
+        await toSettingsRow(remote, 'remote');
+        await remote.press('OK');
+        await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+        await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+        expect(rooms.opened()).toBe(1);
+        const qr = await nodePhone((await screen.getAttribute('data-link'))!, 'en');
+        open.push(qr.relay);
+        const asked = qr.relay.request({ k: 'trust', key: toBase64Url(mum.keys.publicKey), name: mum.name });
+        await expectShown(page, 'phone-trust');
+        await remote.press('OK');
+        const outcome = await asked;
+        expect(outcome).toEqual({ ok: true, answer: { k: 'trusted', re: expect.any(Number), key: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), tv: 'tizen', door: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/) } });
+        ({ key: tvKey, door } = (outcome as { answer: { key: string; door: string } }).answer);
+        await expectShown(page, '');
+        // The QR's phone goes; the helper comes from a room of its own.
+        qr.relay.close();
+        await expect(screen).toHaveAttribute('data-phone', 'left');
+        await taken(helperPhone(tvKey), door);
+      });
+
+      await test.step('a reload: the start listens again by itself', async () => {
+        await page.reload();
+        await taken(helperPhone(tvKey), door);
+      });
+
+      await test.step('Settings › "Trusted phones": removing the phone says bye to its session, and closes the door', async () => {
+        const phone = helperPhone(tvKey);
+        await taken(phone, door);
+        await openSettings(remote, 'RIGHT');
+        await toSettingsRow(remote, 'helpers');
+        await remote.go('OK', 'helpers/rows/0');
+        await expect(helpers).toHaveAttribute('data-count', '1');
+        await remote.go('OK', 'helper-remove/actions/0');
+        await remote.press('OK');
+        await expect(helpers).toHaveAttribute('data-count', '0');
+        await expect(settingsScreen).toHaveAttribute('data-pending', '0');
+        expect(await phone.next(10_000)).toEqual({ k: 'bye' });
+        await until('the TV out of the room', () => !phone.tvThere, 10_000);
+        await knocks(helperPhone(tvKey), door, 404);
+      });
+    });
+  } finally {
+    for (const one of open) one.close();
+  }
+  expect(errors).toEqual([]);
+});

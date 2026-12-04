@@ -1,0 +1,261 @@
+import type { HelperListenResult, RelayAnswer } from '@lablo/data/client';
+import { describe, expect, it } from 'vitest';
+import type { HelperListenerSession, HelperListenerSessionEvents } from '../data/engine';
+import { createHelperLink, linkedHelpers, remoteLang } from './helper-link';
+
+/**
+ * Main's helper link (RELAY step 79b3a) over stand-in listeners: each `listen` and
+ * `helpersChanged` waits until the test answers it, and the events come by hand.
+ */
+
+interface Deferred<T> {
+  resolve(value: T): void;
+  reject(error: Error): void;
+}
+
+interface FakeListener extends HelperListenerSession {
+  readonly calls: unknown[];
+  readonly listens: Deferred<HelperListenResult>[];
+  readonly changes: Deferred<boolean>[];
+  readonly answers: [number, RelayAnswer][];
+  closed: number;
+  emit<K extends keyof HelperListenerSessionEvents>(name: K, value: HelperListenerSessionEvents[K]): void;
+}
+
+function fakeListener(): FakeListener {
+  const listeners = new Map<string, ((value: unknown) => void)[]>();
+  const waiting = <T>(into: Deferred<T>[]): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      into.push({ resolve, reject });
+    });
+  const fake: FakeListener = {
+    calls: [],
+    listens: [],
+    changes: [],
+    answers: [],
+    closed: 0,
+    listen: (base, lang) => {
+      fake.calls.push(['listen', base, lang]);
+      return waiting(fake.listens);
+    },
+    helpersChanged: () => {
+      fake.calls.push(['helpersChanged']);
+      return waiting(fake.changes);
+    },
+    answer: (id, body) => {
+      fake.answers.push([id, body]);
+      return Promise.resolve(true);
+    },
+    on: (name, listener) => {
+      const list = listeners.get(name) ?? [];
+      list.push(listener as (value: unknown) => void);
+      listeners.set(name, list);
+      return () => undefined;
+    },
+    close: () => {
+      fake.closed++;
+    },
+    emit: (name, value) => {
+      for (const listener of listeners.get(name) ?? []) listener(value);
+    },
+  };
+  return fake;
+}
+
+const RELAY = 'https://relay.test';
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+function setup(relay = RELAY) {
+  const made: FakeListener[] = [];
+  let lang = 'en';
+  const link = createHelperLink({
+    listener: () => {
+      const fake = fakeListener();
+      made.push(fake);
+      return fake;
+    },
+    relay,
+    lang: () => lang,
+  });
+  return {
+    link,
+    made,
+    setLang: (next: string) => {
+      lang = next;
+    },
+  };
+}
+
+describe('the helper link (step 79b3a)', () => {
+  it('says the TV\'s language as two letters, as the remote\'s room does (`remoteLang`)', () => {
+    expect(remoteLang('ar-SA')).toBe('ar');
+    expect(remoteLang('AR')).toBe('ar');
+    expect(remoteLang('en-XA')).toBe('en');
+    expect(remoteLang('fr')).toBe('fr');
+    expect(remoteLang('')).toBe('en');
+    expect(remoteLang('x')).toBe('en');
+    expect(remoteLang('1a-b')).toBe('en');
+  });
+
+  it('listens at start with the relay and the TV\'s language (an `en-US` page says `en`); `none` and `failed` end that listener', async () => {
+    const t = setup();
+    t.setLang('en-US');
+    t.link.start();
+    expect(t.made[0]!.calls).toEqual([['listen', RELAY, 'en']]);
+    t.made[0]!.listens[0]!.resolve('none');
+    await flush();
+    t.made.length = 0;
+    t.setLang('ar-SA');
+    t.link.start();
+    expect(t.made).toHaveLength(1);
+    expect(t.made[0]!.calls).toEqual([['listen', RELAY, 'ar']]);
+    t.made[0]!.listens[0]!.resolve('none');
+    await flush();
+    expect(t.made[0]!.closed).toBe(1);
+
+    // The next start makes a new listener.
+    t.link.start();
+    expect(t.made).toHaveLength(2);
+    t.made[1]!.listens[0]!.resolve('failed');
+    await flush();
+    expect(t.made[1]!.closed).toBe(1);
+
+    // A rejected listen (the worker died) ends it too.
+    t.link.start();
+    t.made[2]!.listens[0]!.reject(new Error('Relay worker failed'));
+    await flush();
+    expect(t.made[2]!.closed).toBe(1);
+  });
+
+  it('keeps a listener that sits at the door; a start then reads the record again instead of a second listener', async () => {
+    const t = setup();
+    t.link.start();
+    t.made[0]!.listens[0]!.resolve('listening');
+    await flush();
+    expect(t.made[0]!.closed).toBe(0);
+    t.link.start();
+    expect(t.made).toHaveLength(1);
+    expect(t.made[0]!.calls).toEqual([['listen', RELAY, 'en'], ['helpersChanged']]);
+    t.made[0]!.changes[0]!.resolve(true);
+    await flush();
+    expect(t.made[0]!.closed).toBe(0);
+  });
+
+  it('ends the listener when a removal leaves no phone (or the call fails); a removal with phones left keeps it', async () => {
+    const t = setup();
+    t.link.start();
+    t.made[0]!.listens[0]!.resolve('listening');
+    await flush();
+    t.link.changed();
+    t.made[0]!.changes[0]!.resolve(true);
+    await flush();
+    expect(t.made[0]!.closed).toBe(0);
+    t.link.changed();
+    t.made[0]!.changes[1]!.resolve(false);
+    await flush();
+    expect(t.made[0]!.closed).toBe(1);
+    // Nothing listens now: a change does nothing.
+    t.link.changed();
+    expect(t.made[0]!.calls.filter((call) => (call as string[])[0] === 'helpersChanged')).toHaveLength(2);
+
+    t.link.start();
+    t.made[1]!.listens[0]!.resolve('listening');
+    await flush();
+    t.link.changed();
+    t.made[1]!.changes[0]!.reject(new Error('Relay worker failed'));
+    await flush();
+    expect(t.made[1]!.closed).toBe(1);
+  });
+
+  it('holds a start or a removal that comes while `listen` answers: then reads again (sitting) or listens again (not)', async () => {
+    const t = setup();
+    // An "Allow" while the start's listen still reads: the record had no phone then.
+    t.link.start();
+    t.link.start();
+    expect(t.made).toHaveLength(1);
+    expect(t.made[0]!.calls).toEqual([['listen', RELAY, 'en']]);
+    t.made[0]!.listens[0]!.resolve('none');
+    await flush();
+    expect(t.made[0]!.closed).toBe(0);
+    expect(t.made[0]!.calls).toEqual([['listen', RELAY, 'en'], ['listen', RELAY, 'en']]);
+    t.made[0]!.listens[1]!.resolve('listening');
+    await flush();
+    expect(t.made[0]!.calls).toHaveLength(2);
+    expect(t.made[0]!.closed).toBe(0);
+
+    // A removal while a new listener's listen reads: the record is read again once it sits.
+    const u = setup();
+    u.link.start();
+    u.link.changed();
+    u.made[0]!.listens[0]!.resolve('listening');
+    await flush();
+    expect(u.made[0]!.calls).toEqual([['listen', RELAY, 'en'], ['helpersChanged']]);
+    u.made[0]!.changes[0]!.resolve(false);
+    await flush();
+    expect(u.made[0]!.closed).toBe(1);
+  });
+
+  it('lists the connected helpers from the events, and clears them when the door ends', async () => {
+    const t = setup();
+    t.link.start();
+    const fake = t.made[0]!;
+    fake.listens[0]!.resolve('listening');
+    await flush();
+    expect(t.link.connected.value).toEqual([]);
+    fake.emit('helper', { id: 1, phone: 'p1', name: 'Sara', lang: 'en' });
+    fake.emit('helper', { id: 2, phone: 'p2', name: 'Omar', lang: 'ar' });
+    expect(t.link.connected.value).toEqual([
+      { id: 1, phone: 'p1', name: 'Sara' },
+      { id: 2, phone: 'p2', name: 'Omar' },
+    ]);
+    fake.emit('helperLeft', { id: 1 });
+    expect(t.link.connected.value).toEqual([{ id: 2, phone: 'p2', name: 'Omar' }]);
+    fake.emit('stopped', { why: 'taken' });
+    expect(t.link.connected.value).toEqual([]);
+    expect(fake.closed).toBe(1);
+    // A second end (the worker's own) closes nothing twice; the next start listens anew.
+    fake.emit('stopped', { why: 'failed' });
+    expect(fake.closed).toBe(1);
+    t.link.start();
+    expect(t.made).toHaveLength(2);
+  });
+
+  it("acks a helper's every request `refused` (until step 79d)", async () => {
+    const t = setup();
+    t.link.start();
+    const fake = t.made[0]!;
+    fake.emit('helperRequest', { id: 3, body: { k: 'key', n: 7, key: 'OK' } });
+    fake.emit('helperRequest', { id: 1, body: { k: 'search', n: 2, q: 'news' } } as never);
+    expect(fake.answers).toEqual([
+      [3, { k: 'ack', re: 7, why: 'refused' }],
+      [1, { k: 'ack', re: 2, why: 'refused' }],
+    ]);
+  });
+
+  it("tells the link of Settings' removals that removed a phone (`linkedHelpers`), and passes the list through", async () => {
+    let changes = 0;
+    const forgotten: string[] = [];
+    const engine = {
+      helpers: () => Promise.resolve([{ id: 'p1', name: 'Sara', added: 1 }]),
+      forgetHelper: (id: string) => {
+        forgotten.push(id);
+        return id === 'bad' ? Promise.reject(new Error('no')) : Promise.resolve(id === 'p1');
+      },
+    };
+    const helpers = linkedHelpers(engine, { changed: () => changes++ });
+    expect(await helpers.helpers()).toEqual([{ id: 'p1', name: 'Sara', added: 1 }]);
+    expect(await helpers.forgetHelper('p1')).toBe(true);
+    expect(changes).toBe(1);
+    expect(await helpers.forgetHelper('p9')).toBe(false);
+    await expect(helpers.forgetHelper('bad')).rejects.toThrow('no');
+    expect(changes).toBe(1);
+    expect(forgotten).toEqual(['p1', 'p9', 'bad']);
+  });
+
+  it('starts nothing without a relay', () => {
+    const t = setup('');
+    t.link.start();
+    t.link.changed();
+    expect(t.made).toEqual([]);
+  });
+});

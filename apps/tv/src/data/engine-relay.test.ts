@@ -1,7 +1,7 @@
 import type { RelayPhoneSession } from '@lablo/crypto';
 import { boxKeyPairFromSecretKey, relayDoorKey, relayDoorName, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
 import type { ByteTransport, RelaySocket, RpcHandlers, RpcPort, RpcServer } from '@lablo/data';
-import { openDatabase, relayHandlers, serveRpc } from '@lablo/data';
+import { helperListenerHandlers, openDatabase, relayHandlers, serveRpc } from '@lablo/data';
 import { IDBFactory as FakeIDBFactory } from 'fake-indexeddb';
 import { RELAY_PING, RELAY_PONG } from '@lablo/protocol/relay';
 import type { RelayTvBody } from '@lablo/protocol/relay-frames';
@@ -416,6 +416,7 @@ describe('the data engine: relay (step 77c2a)', () => {
   it('refuses without a relay worker', async () => {
     const t = setup({ startRelayWorker: undefined });
     expect(() => t.engine.relay()).toThrow('This data engine has no relay worker');
+    expect(() => t.engine.helperListener()).toThrow('This data engine has no relay worker');
     await expect(t.engine.helpers()).rejects.toThrow('This data engine has no relay worker');
     await expect(t.engine.forgetHelper('x')).rejects.toThrow('This data engine has no relay worker');
   });
@@ -454,5 +455,132 @@ describe('the data engine: relay (step 77c2a)', () => {
     expect(t.workers[0]!.terminated).toBe(false);
     session.close();
     expect(t.reports).toEqual([]);
+  });
+});
+
+describe('the data engine: the helper listener (step 79b3a)', () => {
+  /** A relay worker serving stand-ins of the listener's calls: what each got, and its events by hand. */
+  function standIn() {
+    const got: unknown[] = [];
+    const workers: FakeWorker[] = [];
+    const t = setup({
+      startRelayWorker: () => {
+        const worker = fakeWorker({
+          listen: (req: unknown) => {
+            got.push(['listen', req]);
+            return 'listening';
+          },
+          helpersChanged: () => {
+            got.push(['helpersChanged']);
+            return false;
+          },
+          answerHelper: (req: unknown) => {
+            got.push(['answerHelper', req]);
+            return true;
+          },
+          stopListening: () => {
+            got.push(['stopListening']);
+          },
+        });
+        workers.push(worker);
+        return worker;
+      },
+    });
+    return { ...t, got, workers };
+  }
+
+  it('runs in a relay worker of its own: the calls and the events pass through, and close posts `stopListening` and ends the worker after the grace', async () => {
+    const t = standIn();
+    const listener = t.engine.helperListener();
+    expect(t.workers).toHaveLength(1);
+    const heard: [string, unknown][] = [];
+    for (const name of ['helper', 'helperLeft', 'helperRequest', 'stopped'] as const) listener.on(name, (value) => heard.push([name, value]));
+    expect(await listener.listen(BASE, 'ar')).toBe('listening');
+    expect(await listener.helpersChanged()).toBe(false);
+    expect(await listener.answer(2, { k: 'ack', re: 4, why: 'refused' })).toBe(true);
+    expect(t.got).toEqual([['listen', { base: BASE, lang: 'ar' }], ['helpersChanged'], ['answerHelper', { id: 2, body: { k: 'ack', re: 4, why: 'refused' } }]]);
+
+    const server = t.workers[0]!.server!;
+    server.emit('helper', { id: 1, phone: 'p1', name: 'Sara', lang: 'en' });
+    server.emit('helperRequest', { id: 1, body: { k: 'key', n: 3, key: 'OK' } });
+    server.emit('helperLeft', { id: 1 });
+    server.emit('stopped', { why: 'taken' });
+    await vi.waitFor(() => expect(heard).toHaveLength(4));
+    expect(heard).toEqual([
+      ['helper', { id: 1, phone: 'p1', name: 'Sara', lang: 'en' }],
+      ['helperRequest', { id: 1, body: { k: 'key', n: 3, key: 'OK' } }],
+      ['helperLeft', { id: 1 }],
+      ['stopped', { why: 'taken' }],
+    ]);
+
+    vi.useFakeTimers();
+    listener.close();
+    expect(t.workers[0]!.posted).toEqual(['listen', 'helpersChanged', 'answerHelper', 'stopListening']);
+    vi.advanceTimersByTime(RELAY_CLOSE_GRACE_MS - 1);
+    expect(t.workers[0]!.terminated).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(t.workers[0]!.terminated).toBe(true);
+    listener.close();
+    expect(t.workers[0]!.posted).toHaveLength(4);
+    await expect(listener.helpersChanged()).rejects.toThrow();
+    expect(t.reports).toEqual([]);
+  });
+
+  it('stops when its worker dies: `stopped` says `failed` once (an unsubscribed listener hears nothing), the calls reject, the worker ends', async () => {
+    const workers: FakeWorker[] = [];
+    const t = setup({
+      startRelayWorker: () => {
+        const worker = fakeWorker(null);
+        workers.push(worker);
+        return worker;
+      },
+    });
+    const listener = t.engine.helperListener();
+    const stops: unknown[] = [];
+    const missed: unknown[] = [];
+    const helpers: unknown[] = [];
+    listener.on('stopped', (value) => stops.push(value));
+    listener.on('helper', (value) => helpers.push(value));
+    listener.on('stopped', (value) => missed.push(value))();
+    const pending = listener.listen(BASE, 'en');
+    workers[0]!.fire({ message: 'Uncaught Error: boom', lineno: 1, colno: 2 });
+    await expect(pending).rejects.toThrow(/^Relay worker failed: Uncaught Error: boom$/);
+    await expect(listener.answer(1, { k: 'ack', re: 1, why: 'refused' })).rejects.toThrow(/^Relay worker failed/);
+    expect(stops).toEqual([{ why: 'failed' }]);
+    expect(missed).toEqual([]);
+    expect(helpers).toEqual([]);
+    expect(workers[0]!.terminated).toBe(true);
+    expect(t.reports).toEqual([{ worker: 'relay', message: 'Uncaught Error: boom', line: 1, col: 2 }]);
+    workers[0]!.fire({ message: 'again' });
+    expect(stops).toHaveLength(1);
+    listener.close();
+    expect(workers[0]!.posted).toEqual(['listen']);
+  });
+
+  it("serves the real listener: with no helper kept, `listen` answers `none` and opens no socket", async () => {
+    const sockets: string[] = [];
+    const factory = new FakeIDBFactory();
+    const t = setup({
+      startRelayWorker: () => {
+        let server: RpcServer | null = null;
+        const options = {
+          transport,
+          socket: (url: string) => {
+            sockets.push(url);
+            return new FakeSocket(url);
+          },
+          emit: (name: string, value: unknown) => server?.emit(name, value),
+          openDb: () => openDatabase(factory),
+        };
+        const worker = fakeWorker({ ...relayHandlers(options), ...helperListenerHandlers(options) });
+        server = worker.server;
+        return worker;
+      },
+    });
+    const listener = t.engine.helperListener();
+    expect(await listener.listen(BASE, 'en')).toBe('none');
+    expect(await listener.helpersChanged()).toBe(false);
+    expect(sockets).toEqual([]);
+    listener.close();
   });
 });
