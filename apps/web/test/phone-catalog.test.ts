@@ -106,6 +106,35 @@ describe('the catalog', () => {
     expect(t('ar', 'remote.listDeleteBody', { name: 'نهاية الأسبوع' })).toBe(`تُحذف قائمة ${FSI}نهاية الأسبوع${PDI}. تبقى قنواتها في مجموعاتها وفي قوائمك الأخرى.`);
   });
 
+  it("words a helper's settings as the TV's Settings and Player pages do (RELAY step 79d2)", () => {
+    const keys: MessageKey[] = [
+      'helper.tabSettings',
+      'helper.prefs.lang',
+      'helper.prefs.en',
+      'helper.prefs.ar',
+      'helper.prefs.large',
+      'helper.prefs.largeOff',
+      'helper.prefs.largeOn',
+      'helper.prefs.subs',
+      'helper.prefs.subsOff',
+      'helper.prefs.size',
+      'helper.prefs.size.s',
+      'helper.prefs.size.m',
+      'helper.prefs.size.l',
+      'helper.prefs.bg',
+      'helper.prefs.bg.dark',
+      'helper.prefs.bg.none',
+      'helper.prefs.bg.solid',
+      'helper.prefs.color',
+      'helper.prefs.color.white',
+      'helper.prefs.color.yellow',
+      'helper.prefs.color.cyan',
+      'helper.prefs.color.green',
+    ];
+    expect(keys.map((key) => EN[key])).toEqual(['Settings', 'Language', 'English', 'Arabic', 'Larger text', 'Off', 'On', 'Subtitles', 'Off', 'Subtitle size', 'Small', 'Medium', 'Large', 'Caption background', 'Dark', 'None', 'Solid', 'Caption colour', 'White', 'Yellow', 'Cyan', 'Green']);
+    expect(keys.map((key) => AR[key])).toEqual(['الإعدادات', 'اللغة', 'الإنجليزية', 'العربية', 'نص أكبر', 'متوقفة', 'مفعّلة', 'الترجمة', 'إيقاف', 'حجم الترجمة', 'صغير', 'متوسط', 'كبير', 'خلفية الترجمة', 'داكنة', 'بلا', 'سوداء', 'لون الترجمة', 'أبيض', 'أصفر', 'سماوي', 'أخضر']);
+  });
+
   it("says an edit went through as the saving line says it's on its way (RELAY step 78h1)", () => {
     expect([EN['remote.editSaving'], EN['remote.editSaved']]).toEqual(['Saving on your TV…', 'Saved on your TV.']);
     expect([AR['remote.editSaving'], AR['remote.editSaved']]).toEqual(['جارٍ الحفظ على تلفازك…', 'تم الحفظ على تلفازك.']);

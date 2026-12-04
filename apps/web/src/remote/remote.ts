@@ -378,7 +378,7 @@ function startSession(deps: SessionDeps, hooks: SessionHooks): { readonly relay:
   const prefsing: { waiting: RelayPrefsSet | null; flying: boolean } = { waiting: null, flying: false };
   const sendPrefs = (set: RelayPrefsSet | null): void => {
     prefsing.flying = true;
-    deps.dispatch({ type: 'prefsAsked' });
+    deps.dispatch(set === null ? { type: 'prefsAsked' } : { type: 'prefsAsked', set });
     void relay.request(set === null ? { k: 'prefs' } : { k: 'prefs', set }).then((outcome) => {
       prefsing.flying = false;
       const answer = outcome.ok ? outcome.answer : null;

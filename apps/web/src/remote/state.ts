@@ -34,7 +34,7 @@
  *   (`HelperEnd`); the list again clears `helping`. Neither view follows the client's events.
  */
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
-import type { RelayEdit, RelayPhoneBody, RelayPrefs, RelayRow, RelayTvPlatform } from '@lablo/protocol/relay-frames';
+import type { RelayEdit, RelayPhoneBody, RelayPrefs, RelayPrefsSet, RelayRow, RelayTvPlatform } from '@lablo/protocol/relay-frames';
 import { RELAY_CHANNEL_NUMBER_MAX, RELAY_HELPER_NAME_MAX, RELAY_LISTS_MAX, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import type { ApiResult } from '../phone/api';
 import { normalizeCode } from '../phone/code';
@@ -59,16 +59,17 @@ export type RemoteTab = 'pad' | 'search' | 'lineup' | 'settings';
 
 /**
  * A helper's settings tab (step 79d2): the TV's six as its last `prefs` answer gave them (null
- * before the first), a read or a change on its way (`busy`), and why the last one didn't go: the TV
- * refused it, or no answer came.
+ * before the first), a read or a change on its way (`busy`) and what that change asks (`asked`,
+ * shown until its answer), and why the last one didn't go: the TV refused it, or no answer came.
  */
 export interface RemotePrefs {
   readonly values: RelayPrefs | null;
   readonly busy: boolean;
   readonly note: RemotePrefsNote | null;
+  readonly asked: RelayPrefsSet | null;
 }
 export type RemotePrefsNote = 'refused' | 'failed';
-export const EMPTY_PREFS: RemotePrefs = { values: null, busy: false, note: null };
+export const EMPTY_PREFS: RemotePrefs = { values: null, busy: false, note: null, asked: null };
 
 /** The panel a pick (`play`) came from: the search's hits or the lineup's channels. */
 export type RemotePanel = 'search' | 'lineup';
@@ -605,8 +606,8 @@ export type RemoteEvent =
   | { readonly type: 'helperAnswer'; readonly note: HelperNote | null }
   /** Cancel, Back or Done: the tabs again. */
   | { readonly type: 'helperClose' }
-  /** A helper's settings read or changed (step 79d2): the `prefs` went to the TV. */
-  | { readonly type: 'prefsAsked' }
+  /** A helper's settings read or changed (step 79d2): the `prefs` went to the TV, with what it changes. */
+  | { readonly type: 'prefsAsked'; readonly set?: RelayPrefsSet }
   /** The TV's six after it. */
   | { readonly type: 'prefsAnswer'; readonly values: RelayPrefs }
   /** It didn't go: the TV refused it, or no answer came. */
@@ -794,11 +795,14 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
 
 type Connected = Extract<RemoteView, { kind: 'connected' }>;
 
-/** A helper's settings after `event` (step 79d2): an ask clears the note and keeps the values on show until its answer. */
+/**
+ * A helper's settings after `event` (step 79d2): an ask clears the note and keeps the values on show,
+ * with what it changes, until its answer; a note drops what was asked.
+ */
 function prefsAfter(prefs: RemotePrefs, event: Extract<RemoteEvent, { type: 'prefsAsked' | 'prefsAnswer' | 'prefsNote' }>): RemotePrefs {
-  if (event.type === 'prefsAsked') return { values: prefs.values, busy: true, note: null };
-  if (event.type === 'prefsAnswer') return { values: event.values, busy: false, note: null };
-  return { values: prefs.values, busy: false, note: event.note };
+  if (event.type === 'prefsAsked') return { values: prefs.values, busy: true, note: null, asked: event.set ?? null };
+  if (event.type === 'prefsAnswer') return { values: event.values, busy: false, note: null, asked: null };
+  return { values: prefs.values, busy: false, note: event.note, asked: null };
 }
 type SearchEvent = Extract<RemoteEvent, { type: 'searchInput' | 'searchMore' | 'searchAnswer' | 'searchNote' | 'played' }>;
 type LineupEvent = Extract<RemoteEvent, { type: 'lineupOpen' | 'lineupMore' | 'lineupAnswer' | 'lineupNote' | 'played' }>;

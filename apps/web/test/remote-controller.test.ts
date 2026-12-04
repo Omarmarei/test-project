@@ -682,10 +682,11 @@ describe("the remote page's controller", () => {
     expect(p.sent()[2]).toEqual({ k: 'prefs', n: 4, set: { large: false, color: 'cyan', size: 'l' } });
     await p.answer({ k: 'prefs', re: 4, ...PREFS, color: 'cyan', size: 'l' });
     expect(p.sent()).toHaveLength(3);
+    // Each ask says what it changes, so the page shows it until the answer.
     expect(prefsEvents(s.events.slice(p.count))).toEqual([
       { type: 'prefsAsked' },
       { type: 'prefsAnswer', values: PREFS },
-      { type: 'prefsAsked' },
+      { type: 'prefsAsked', set: { large: false, color: 'cyan', size: 'l' } },
       { type: 'prefsAnswer', values: { ...PREFS, color: 'cyan', size: 'l' } },
     ]);
     // Nothing on its way: a read goes at once.

@@ -2021,7 +2021,10 @@ for (const { locale, tag, n } of [
           await expect(title).toHaveText(say('helper.tvs.connectedTitle', { name: platform }));
           await expect(phone.getByTestId('status')).toHaveAttribute('data-link', 'up');
           await expect(phone.getByTestId('sas')).toHaveCount(0);
-          await expect(phone.getByTestId('tabs')).toHaveCount(0);
+          // A helper's two tabs (step 79d2), never /r's pad or search.
+          await expect(phone.getByTestId('tabs').getByRole('tab')).toHaveCount(2);
+          await expect(phone.getByTestId('tab-pad')).toHaveCount(0);
+          await expect(phone.getByTestId('tab-search')).toHaveCount(0);
           expect({ opened: relay.opened(), knocked: relay.knocked() }).toEqual({ opened: 1, knocked: 1 });
           await expect(mark).toHaveAttribute('data-count', '1', { timeout: 10_000 });
           expect((await page.getByTestId('helper-mark-line').allTextContents()).map(stripIsolates)).toEqual([words['remote.helperConnected'].replace('{name}', name)]);
@@ -2257,8 +2260,8 @@ for (const { locale, tag, n } of [
           await expect(lineup).toHaveAttribute('data-view', 'home');
           await expect(shelf('lists').getByTestId('lineup-line')).toHaveText(say('remote.lineupNoLists'));
           expect(await listed()).toEqual([['button', '', new URL(`http://${host}`).hostname, '']]);
-          // The lineup sits between the link's line and Disconnect; no tabs until step 79d2.
-          await expect(phone.getByTestId('tabs')).toHaveCount(0);
+          // The lineup sits between the link's line and Disconnect, under its tab (step 79d2), chosen at a connect.
+          await expect(phone.getByTestId('tab-lineup')).toHaveAttribute('aria-selected', 'true');
           const [line, panel, disconnect] = await Promise.all([phone.getByTestId('status').boundingBox(), lineup.boundingBox(), phone.getByTestId('tv-disconnect').boundingBox()]);
           expect(line!.y).toBeLessThan(panel!.y);
           expect(panel!.y + panel!.height).toBeLessThanOrEqual(disconnect!.y);
@@ -2344,6 +2347,154 @@ for (const { locale, tag, n } of [
       });
     } finally {
       for (const one of open) one.close();
+      await context.close();
+    }
+    expect(found).toEqual({});
+    expect(errors).toEqual([]);
+  });
+}
+
+/** The player's options as the TV's profile keeps them (Settings › Player's own; null: all at their defaults). */
+function playerOptions(page: Page): Promise<unknown> {
+  return page.evaluate(
+    () =>
+      new Promise<unknown>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const req = db.transaction('profile').objectStore('profile').get('current');
+          req.onsuccess = () => {
+            db.close();
+            resolve((req.result as { doc?: { player?: { options?: unknown } } } | undefined)?.doc?.player?.options ?? null);
+          };
+          req.onerror = () => reject(req.error);
+        };
+      }),
+  );
+}
+
+/**
+ * Step 79d2, the helper's settings: a Pixel 7 page kept through the TV's QR, then the app started
+ * again. On `/h`, Connect opens on the Channels tab; Settings reads the TV's six. "Larger text" on
+ * and the captions in yellow from the phone: the TV's `<html data-large-text>`, and its profile
+ * keeps both (the caption overlay draws only with a subtitle cue, which these streams lack). A
+ * channel played on the TV, then the TV's language switched from the phone and back while it plays:
+ * `<html lang>`, the player and the helper's mark follow it, and the player stays open on the same
+ * stream (its session and its `<video>` kept). Two phone joins a locale (the QR's, the connect's).
+ * Text-fit at 412 and 320 px.
+ */
+for (const { locale, tag, n } of [
+  { locale: 'en-US', tag: 'en', n: 1 },
+  { locale: 'ar-SA', tag: 'ar', n: 2 },
+] as const) {
+  test(`the helper's settings (step 79d2): the TV's six on /h's Settings tab; larger text and a caption colour on the TV; its language switched both ways while a channel plays (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(300_000);
+    const ar = tag === 'ar';
+    const other = ar ? 'en' : 'ar';
+    const next = ar ? 'LEFT' : 'RIGHT';
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const block = (0x100 * n + SEED).toString(16);
+    await routeRooms(page, `2001:db8:79d2:${block}::1`);
+    const screen: Locator = page.getByTestId('remote');
+    const name = ar ? 'هاتف ليلى' : "Layla's phone";
+    const found: Record<string, unknown> = {};
+    const context = await browser.newContext({ ...devices['Pixel 7'], locale });
+
+    try {
+      await withFront(async (front) => {
+        const query = `locale=${locale}&api=${encodeURIComponent(front.origin)}`;
+        await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
+        await openSettings(remote, next);
+        await toSettingsRow(remote, 'remote');
+        await remote.press('OK');
+        await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+        await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+        const phone = await context.newPage();
+        const phoneErrors = trackErrors(phone);
+        await routeHelperPage(phone, `2001:db8:79d2:${block}::3`);
+        const view = phone.getByTestId('remote');
+        const panel = phone.getByTestId('panel-settings');
+        /** The pressed choice of each setting, in the panel's order. */
+        const pressed = (): Promise<Array<string | null>> => panel.locator('[aria-pressed="true"]').evaluateAll((all) => all.map((button) => button.getAttribute('data-testid')));
+        const html = page.locator('html');
+        const player = page.getByTestId('player');
+
+        await test.step('this phone kept through the QR; the app started again; /h, Connect: the Channels tab, then Settings reads the TV', async () => {
+          await phone.goto((await screen.getAttribute('data-link'))!);
+          await expect(view).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
+          await phone.getByTestId('helper-open').click();
+          await phone.getByTestId('helper-name').fill(name);
+          await phone.getByTestId('helper-ask').click();
+          await expectShown(page, 'phone-trust');
+          await remote.press('OK');
+          await expect(phone.getByTestId('helper')).toHaveAttribute('data-step', 'done');
+          await expectShown(page, '');
+          await phone.getByTestId('helper-tvs').click();
+          await expect(view).toHaveAttribute('data-view', 'tvs', { timeout: 10_000 });
+          await restartWith(page, {}, `/?${query}`);
+          await settled(page.getByTestId('live'));
+          await remote.expectFocus('live/channels/0');
+
+          await phone.getByTestId('tv-connect').click();
+          await expect(view).toHaveAttribute('data-view', 'connected', { timeout: 20_000 });
+          await expect(phone.getByTestId('tab-lineup')).toHaveAttribute('aria-selected', 'true');
+          await expect(phone.getByTestId('lineup')).toHaveAttribute('data-view', 'home');
+          await expect(phone.getByTestId('tab-settings')).toHaveText(phoneSay(tag, 'helper.tabSettings'));
+          await phone.getByTestId('tab-settings').click();
+          await expect(phone.getByTestId('tab-settings')).toHaveAttribute('aria-selected', 'true');
+          await expect(phone.getByTestId('lineup')).toHaveCount(0);
+          await expect(phone.getByTestId('pref-lang-en')).toBeVisible();
+          expect(await pressed()).toEqual([`pref-lang-${tag}`, 'pref-large-off', 'pref-subs-off', 'pref-size-m', 'pref-bg-dark', 'pref-color-white']);
+          await expect(panel).toHaveAttribute('aria-busy', 'false');
+          await expect(phone.getByTestId('prefs-note')).toHaveCount(0);
+          await phoneFits(phone, `helper-prefs-${tag}`, found);
+        });
+
+        await test.step('"Larger text" on and the captions in yellow from the phone: the TV shows the larger text and keeps both', async () => {
+          await expect(html).not.toHaveAttribute('data-large-text', 'on');
+          await phone.getByTestId('pref-large-on').click();
+          await expect(html).toHaveAttribute('data-large-text', 'on');
+          await expect(phone.getByTestId('pref-large-on')).toHaveAttribute('aria-pressed', 'true');
+          await expect(panel).toHaveAttribute('aria-busy', 'false');
+          await phone.getByTestId('pref-color-yellow').click();
+          await expect(phone.getByTestId('pref-color-yellow')).toHaveAttribute('aria-pressed', 'true');
+          await expect(panel).toHaveAttribute('aria-busy', 'false');
+          expect(await pressed()).toEqual([`pref-lang-${tag}`, 'pref-large-on', 'pref-subs-off', 'pref-size-m', 'pref-bg-dark', 'pref-color-yellow']);
+          await expect.poll(() => playerOptions(page)).toMatchObject({ largeText: 'on', captionColor: 'yellow' });
+          await remote.expectFocus('live/channels/0');
+          await page.screenshot({ path: `artifacts/screenshots/helper-prefs-${tag}-large-tv.png`, animations: 'disabled' });
+        });
+
+        await test.step("a channel playing on the TV, its language switched from the phone and back: <html lang> and the player follow, the stream plays on", async () => {
+          await remote.press('OK');
+          await expect(page.getByTestId('player-name')).not.toHaveText('', { timeout: 15_000 });
+          const channel = await page.getByTestId('player-name').textContent();
+          const session = await player.getAttribute('data-session');
+          await page.locator('video').first().evaluate((video) => video.setAttribute('data-kept', 'yes'));
+          for (const lang of [other, tag]) {
+            await phone.getByTestId(`pref-lang-${lang}`).click();
+            // The TV's region stays (`ar-US` from en-US).
+            await expect(html).toHaveAttribute('lang', new RegExp(`^${lang}-`));
+            await expect(html).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+            await expect(phone.getByTestId(`pref-lang-${lang}`)).toHaveAttribute('aria-pressed', 'true');
+            await expect(panel).toHaveAttribute('aria-busy', 'false');
+            await expect(player).toHaveAttribute('data-language', lang);
+            await expect(page.getByTestId('player-name')).toHaveText(channel!);
+            expect(await player.getAttribute('data-session'), lang).toBe(session);
+            await expect(page.locator('video[data-kept="yes"]')).toHaveCount(1);
+            // The helper's mark says it in the new language too.
+            await expect.poll(async () => (await page.getByTestId('helper-mark-line').allTextContents()).map(stripIsolates)).toEqual([(lang === 'ar' ? AR : ENGLISH)['remote.helperConnected'].replace('{name}', name)]);
+            // The phone keeps its own language.
+            await expect(view).toHaveAttribute('lang', tag);
+            if (lang === other) await page.screenshot({ path: `artifacts/screenshots/helper-prefs-${tag}-switched-tv.png`, animations: 'disabled' });
+          }
+          await phoneFits(phone, `helper-prefs-${tag}-changed`, found);
+        });
+        expect(phoneErrors).toEqual([]);
+      });
+    } finally {
       await context.close();
     }
     expect(found).toEqual({});

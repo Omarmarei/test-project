@@ -1292,23 +1292,25 @@ const prefsOf = (state: RemoteState): RemotePrefs | null => (state.view.kind ===
 describe("the helper's settings (step 79d2)", () => {
   const PREFS = { lang: 'en', large: false, subs: null, size: 'm', bg: 'dark', color: 'white' } as const;
 
-  it('is a tab unread until its first answer: a change keeps the values on show until its answer, and a new take starts it again', () => {
-    expect(EMPTY_PREFS).toEqual({ values: null, busy: false, note: null });
+  it('is a tab unread until its first answer: a change keeps the values, and what it asks, on show until its answer, and a new take starts it again', () => {
+    expect(EMPTY_PREFS).toEqual({ values: null, busy: false, note: null, asked: null });
     expect(connected.view).toMatchObject({ prefs: EMPTY_PREFS });
     const onSettings = run(connected, { type: 'tab', tab: 'settings' });
     expect(onSettings.view).toMatchObject({ tab: 'settings', prefs: EMPTY_PREFS });
     const asked = run(onSettings, { type: 'prefsAsked' });
-    expect(prefsOf(asked)).toEqual({ values: null, busy: true, note: null });
+    expect(prefsOf(asked)).toEqual({ values: null, busy: true, note: null, asked: null });
     const answered = run(asked, { type: 'prefsAnswer', values: PREFS });
-    expect(prefsOf(answered)).toEqual({ values: PREFS, busy: false, note: null });
-    const changing = run(answered, { type: 'prefsAsked' });
-    expect(prefsOf(changing)).toEqual({ values: PREFS, busy: true, note: null });
+    expect(prefsOf(answered)).toEqual({ values: PREFS, busy: false, note: null, asked: null });
+    const changing = run(answered, { type: 'prefsAsked', set: { color: 'yellow', large: true } });
+    expect(prefsOf(changing)).toEqual({ values: PREFS, busy: true, note: null, asked: { color: 'yellow', large: true } });
+    // A refusal keeps the TV's values: what was asked goes from the page.
     const refused = run(changing, { type: 'prefsNote', note: 'refused' });
-    expect(prefsOf(refused)).toEqual({ values: PREFS, busy: false, note: 'refused' });
-    // The next ask clears the note; an answer replaces every value.
-    expect(prefsOf(run(refused, { type: 'prefsAsked' }))).toEqual({ values: PREFS, busy: true, note: null });
-    expect(prefsOf(run(refused, { type: 'prefsAnswer', values: { ...PREFS, large: true, lang: 'ar' } }))).toEqual({ values: { ...PREFS, large: true, lang: 'ar' }, busy: false, note: null });
-    expect(prefsOf(run(asked, { type: 'prefsNote', note: 'failed' }))).toEqual({ values: null, busy: false, note: 'failed' });
+    expect(prefsOf(refused)).toEqual({ values: PREFS, busy: false, note: 'refused', asked: null });
+    // The next ask clears the note; an answer replaces every value and what was asked.
+    expect(prefsOf(run(refused, { type: 'prefsAsked' }))).toEqual({ values: PREFS, busy: true, note: null, asked: null });
+    expect(prefsOf(run(changing, { type: 'prefsAnswer', values: { ...PREFS, large: true, lang: 'ar' } }))).toEqual({ values: { ...PREFS, large: true, lang: 'ar' }, busy: false, note: null, asked: null });
+    expect(prefsOf(run(asked, { type: 'prefsNote', note: 'failed' }))).toEqual({ values: null, busy: false, note: 'failed', asked: null });
+    expect(prefsOf(run(changing, { type: 'prefsNote', note: 'failed' }))).toEqual({ values: PREFS, busy: false, note: 'failed', asked: null });
     // Tabs and the link keep it; a new take starts it again.
     expect(prefsOf(run(answered, { type: 'tab', tab: 'lineup' }, { type: 'link', connected: false, tv: false }))).toEqual(prefsOf(answered));
     expect(run(answered, { type: 'taken', sas: '654321' }).view).toMatchObject({ tab: 'pad', prefs: EMPTY_PREFS });

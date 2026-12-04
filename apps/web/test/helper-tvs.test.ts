@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { createElement } from 'react';
+import { createElement, isValidElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { RelayRow } from '@lablo/protocol/relay-frames';
+import type { RelayPrefs, RelayPrefsSet, RelayRow } from '@lablo/protocol/relay-frames';
 import type { MessageKey } from '../src/phone/catalog';
 import { t as translate } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
@@ -10,8 +10,8 @@ import type { HelperActs } from '../src/remote/HelperTvs';
 import { helperView, tvName } from '../src/remote/HelperTvs';
 import type { Editing, Lining } from '../src/remote/RemotePage';
 import { LineupPanel } from '../src/remote/RemotePage';
-import type { HelperEnd, HelperTvRow, HelperTvsForm, LineupView, RemoteLineup, RemoteLink, RemoteView } from '../src/remote/state';
-import { EMPTY_LINEUP, NO_EDIT, scopesOf } from '../src/remote/state';
+import type { HelperEnd, HelperTvRow, HelperTvsForm, LineupView, RemoteLineup, RemoteLink, RemotePrefs, RemoteTab, RemoteView } from '../src/remote/state';
+import { EMPTY_LINEUP, EMPTY_PREFS, NO_EDIT, scopesOf } from '../src/remote/state';
 
 /**
  * The helper's page's views (RELAY step 79c2, `HelperTvs.tsx`), drawn to markup without a browser:
@@ -19,20 +19,42 @@ import { EMPTY_LINEUP, NO_EDIT, scopesOf } from '../src/remote/state';
  * helper's page (step 79c2)") drives what a real TV reaches, with the focus moves; these cover the
  * rest: a removed TV's Forget on its way or failed, the TV's bye, a newer TV, a TV the relay never
  * sat, a connect's way, a store that won't open, a form while its write goes. Step 79d1 adds the
- * TV's lineup on the connected card, its channels no play buttons.
+ * TV's lineup on the connected card, its channels no play buttons; step 79d2 its tabs and the
+ * TV's settings.
  */
 
 const DEN: HelperTvRow = { id: 'den', name: 'Den', tv: 'tizen', added: Date.UTC(2026, 11, 4, 12) };
 const LG: HelperTvRow = { id: 'lg', name: null, tv: 'webos', added: Date.UTC(2026, 0, 15, 12) };
 const nothing = (): void => undefined;
-const ACTS: HelperActs = { list: nothing, connect: nothing, disconnect: nothing, rename: nothing, forget: nothing, form: nothing, input: nothing, reload: nothing };
+const ACTS: HelperActs = { list: nothing, connect: nothing, disconnect: nothing, rename: nothing, forget: nothing, form: nothing, input: nothing, reload: nothing, tab: nothing, prefs: nothing };
 /** The lineup's place on the card: the connected view's lineup and whether it is enabled, as the page's panel gets them. */
 const SLOT = (lineup: RemoteLineup, enabled: boolean): ReactNode => createElement('i', { 'data-testid': 'lineup-slot', 'data-view': lineup.view.t, 'data-enabled': String(enabled) });
 
+/** The view as the helper's page builds it (undefined: one it leaves to `/r`'s). */
+function build(view: RemoteView, row: HelperTvRow | null = DEN, lang: Lang = 'en', acts: HelperActs = ACTS): ReactNode | undefined {
+  return helperView(view, (key, values) => translate(lang, key, values), { current: null }, { lang, row, acts, lineup: SLOT });
+}
+
 /** The view as the helper's page draws it, or null for one it leaves to `/r`'s (`helperView`'s undefined). */
 function draw(view: RemoteView, row: HelperTvRow | null = DEN, lang: Lang = 'en'): string | null {
-  const node: ReactNode | undefined = helperView(view, (key, values) => translate(lang, key, values), { current: null }, { lang, row, acts: ACTS, lineup: SLOT });
+  const node = build(view, row, lang);
   return node === undefined ? null : renderToStaticMarkup(node);
+}
+
+/**
+ * The props of each element with `data-testid="id"` in `node`, its components called on the way
+ * (the connected card's use no hooks): how a test presses what the card draws, with no browser.
+ */
+function pressable(node: ReactNode, id: string, into: Array<Record<string, unknown>> = []): Array<Record<string, unknown>> {
+  if (Array.isArray(node)) {
+    for (const child of node as ReactNode[]) pressable(child, id, into);
+    return into;
+  }
+  if (!isValidElement(node)) return into;
+  const props = node.props as Record<string, unknown> & { readonly children?: ReactNode };
+  if (typeof node.type === 'function') return pressable((node.type as (p: unknown) => ReactNode)(props), id, into);
+  if (props['data-testid'] === id) into.push(props);
+  return pressable(props.children, id, into);
 }
 
 /** A text as React writes it in markup. */
@@ -68,9 +90,9 @@ function one(markup: string | null, id: string): { readonly tag: string; readonl
 }
 
 const GROUPS: LineupView = { t: 'groups', src: 's', source: 'Home' };
-const connected = (link: RemoteLink): RemoteView =>
-  // The link's state and the lineup reach the helper's card (no tabs until step 79d2); the rest is /r's.
-  ({ kind: 'connected', sas: '', link, refused: null, field: null, typed: '', tab: 'pad', search: null, lineup: { ...EMPTY_LINEUP, view: GROUPS }, helper: null }) as unknown as RemoteView;
+const connected = (link: RemoteLink, tab: RemoteTab = 'pad', prefs: RemotePrefs = EMPTY_PREFS): RemoteView =>
+  // The link's state, the tab, the lineup and the settings reach the helper's card; the rest is /r's.
+  ({ kind: 'connected', sas: '', link, refused: null, field: null, typed: '', tab, search: null, lineup: { ...EMPTY_LINEUP, view: GROUPS }, helper: null, prefs }) as unknown as RemoteView;
 const ended = (why: HelperEnd, forget?: 'busy' | 'failed'): RemoteView => (forget === undefined ? { kind: 'helperEnded', why } : { kind: 'helperEnded', why, forget });
 const tvs = (rows: readonly HelperTvRow[], form: HelperTvsForm | null = null, note: 'storage' | 'failed' | null = null): RemoteView => ({ kind: 'tvs', rows, form, note });
 
@@ -103,7 +125,7 @@ describe("the helper's page's views (step 79c2)", () => {
     }
   });
 
-  it("says the link's state on the connected card, that the TV shows it while up, and Disconnect; no tabs", () => {
+  it("says the link's state on the connected card, that the TV shows it while up, and Disconnect", () => {
     const up = draw(connected('up'));
     expect(title(up)).toBe(say('helper.tvs.connectedTitle', { name: 'Den' }));
     expect(one(up, 'status')).toEqual({ tag: expect.stringContaining('class="phone__result"') as string, text: say('remote.up') });
@@ -111,7 +133,6 @@ describe("the helper's page's views (step 79c2)", () => {
     expect(up).toContain(say('helper.tvs.shown'));
     expect(one(up, 'tv-disconnect').text).toBe(say('helper.tvs.disconnect'));
     expect(up).toContain(say('remote.private'));
-    expect(all(up, 'tabs')).toEqual([]);
     for (const link of ['down', 'away'] as const) {
       const page = draw(connected(link));
       expect(one(page, 'status').text, link).toBe(say(link === 'down' ? 'remote.down' : 'remote.away'));
@@ -281,5 +302,176 @@ describe("the helper's lineup (step 79d1)", () => {
     const rows = all(panel(lineupOf({ t: 'groups', src: 's', source: 'Home' }, GROUP_ROWS), null), 'lineup-row');
     expect(rows.map((row) => tagName(row.tag))).toEqual(['button']);
     expect(rows[0]!.tag).toContain('data-t="group"');
+  });
+});
+
+describe("the helper's tabs and the TV's settings (step 79d2)", () => {
+  const PREFS: RelayPrefs = { lang: 'en', large: false, subs: null, size: 'm', bg: 'dark', color: 'white' };
+  const read = (values: RelayPrefs | null, extra: Partial<RemotePrefs> = {}): RemotePrefs => ({ ...EMPTY_PREFS, values, ...extra });
+  /** Each setting's choices, in the panel's order: its buttons' ids by group. */
+  const CHOICES = {
+    lang: ['en', 'ar'],
+    large: ['off', 'on'],
+    subs: ['off', 'ar', 'en'],
+    size: ['s', 'm', 'l'],
+    bg: ['dark', 'none', 'solid'],
+    color: ['white', 'yellow', 'cyan', 'green'],
+  } as const;
+  const CONTROLS = Object.entries(CHOICES).flatMap(([group, values]) => values.map((value) => `pref-${group}-${value}`));
+  const checked = (page: string | null): string[] => CONTROLS.filter((id) => all(page, id)[0]?.tag.includes('aria-pressed="true"') === true);
+  const disabled = (page: string | null): boolean[] => CONTROLS.map((id) => one(page, id).tag.includes('disabled=""'));
+  const DEFAULTS = ['pref-lang-en', 'pref-large-off', 'pref-subs-off', 'pref-size-m', 'pref-bg-dark', 'pref-color-white'];
+
+  it('draws two tabs, Channels and Settings: Channels until Settings is chosen, each panel under its tab', () => {
+    for (const tab of ['pad', 'search', 'lineup', 'settings'] as const) {
+      const page = draw(connected('up', tab, read(PREFS)))!;
+      const on = tab === 'settings' ? 'settings' : 'lineup';
+      expect(one(page, 'tabs').tag, tab).toContain('role="tablist"');
+      expect(one(page, 'tab-lineup'), tab).toEqual({ tag: expect.stringContaining(`aria-selected="${String(on === 'lineup')}"`) as string, text: say('remote.tabLineup') });
+      expect(one(page, 'tab-settings'), tab).toEqual({ tag: expect.stringContaining(`aria-selected="${String(on === 'settings')}"`) as string, text: say('helper.tabSettings') });
+      expect(one(page, 'tab-lineup').tag).toContain('aria-controls="panel-lineup"');
+      expect(one(page, 'tab-settings').tag).toContain('aria-controls="panel-settings"');
+      const panel = one(page, `panel-${on}`).tag;
+      expect(panel).toContain('role="tabpanel"');
+      expect(panel).toContain(`aria-labelledby="tab-${on}"`);
+      expect(all(page, `panel-${on === 'lineup' ? 'settings' : 'lineup'}`), tab).toEqual([]);
+      expect(all(page, 'lineup-slot').length, tab).toBe(on === 'lineup' ? 1 : 0);
+      expect(all(page, 'pref-large-on').length, tab).toBe(on === 'settings' ? 1 : 0);
+      const at = (id: string): number => page.indexOf(`data-testid="${id}"`);
+      expect(at('status')).toBeLessThan(at('tabs'));
+      expect(at('tabs')).toBeLessThan(at(`panel-${on}`));
+      expect(at(`panel-${on}`)).toBeLessThan(at('tv-disconnect'));
+    }
+  });
+
+  it('says it is reading the TV until the first answer, with no control', () => {
+    for (const prefs of [EMPTY_PREFS, read(null, { busy: true })]) {
+      const page = draw(connected('up', 'settings', prefs));
+      expect(one(page, 'prefs-reading')).toEqual({ tag: expect.stringContaining('role="status"') as string, text: say('helper.prefs.reading') });
+      for (const id of CONTROLS) expect(all(page, id), id).toEqual([]);
+      expect(all(page, 'prefs-note')).toEqual([]);
+    }
+    expect(draw(connected('up', 'settings'))).toContain(say('helper.prefs.body'));
+  });
+
+  it("shows the TV's six as its answer gave them, each choice in the TV's words, all enabled while the link is up", () => {
+    const page = draw(connected('up', 'settings', read(PREFS)))!;
+    expect(all(page, 'prefs-reading')).toEqual([]);
+    expect(checked(page)).toEqual(DEFAULTS);
+    expect(disabled(page)).toEqual(CONTROLS.map(() => false));
+    for (const [group, values] of Object.entries(CHOICES)) {
+      expect(one(page, `prefs-${group}`).tag, group).toMatch(/^<fieldset/);
+      for (const value of values) {
+        const tag = one(page, `pref-${group}-${value}`).tag;
+        expect(tag).toMatch(/^<button type="button"/);
+        expect(tag).toMatch(/aria-pressed="(true|false)"/);
+      }
+    }
+    const legends = [...page.matchAll(/<legend[^>]*>([^<]*)<\/legend>/g)].map((found) => found[1]);
+    expect(legends).toEqual(['helper.prefs.lang', 'helper.prefs.large', 'helper.prefs.subs', 'helper.prefs.size', 'helper.prefs.bg', 'helper.prefs.color'].map((key) => say(key as MessageKey)));
+    const labels = CONTROLS.map((id) => one(page, id).text);
+    expect(labels).toEqual(
+      (
+        [
+          'helper.prefs.en',
+          'helper.prefs.ar',
+          'helper.prefs.largeOff',
+          'helper.prefs.largeOn',
+          'helper.prefs.subsOff',
+          'helper.prefs.ar',
+          'helper.prefs.en',
+          'helper.prefs.size.s',
+          'helper.prefs.size.m',
+          'helper.prefs.size.l',
+          'helper.prefs.bg.dark',
+          'helper.prefs.bg.none',
+          'helper.prefs.bg.solid',
+          'helper.prefs.color.white',
+          'helper.prefs.color.yellow',
+          'helper.prefs.color.cyan',
+          'helper.prefs.color.green',
+        ] as const
+      ).map((key) => say(key)),
+    );
+    expect(one(page, 'pref-large-hint').text).toBe(say('helper.prefs.largeHint'));
+    expect(one(page, 'prefs-large').tag).toContain('aria-describedby="pref-large-hint"');
+    expect(one(page, 'prefs-lang').tag).not.toContain('aria-describedby');
+    const other = draw(connected('up', 'settings', read({ lang: 'ar', large: true, subs: 'en', size: 'l', bg: 'solid', color: 'green' })));
+    expect(checked(other)).toEqual(['pref-lang-ar', 'pref-large-on', 'pref-subs-en', 'pref-size-l', 'pref-bg-solid', 'pref-color-green']);
+    expect(checked(draw(connected('up', 'settings', read({ ...PREFS, subs: 'ar' }))))).toContain('pref-subs-ar');
+  });
+
+  it('shows what a change asks while it goes, every control waiting, and none while the link is down', () => {
+    const busy = draw(connected('up', 'settings', read(PREFS, { busy: true, asked: { color: 'yellow', large: true } })));
+    expect(checked(busy)).toEqual(['pref-lang-en', 'pref-large-on', 'pref-subs-off', 'pref-size-m', 'pref-bg-dark', 'pref-color-yellow']);
+    expect(disabled(busy)).toEqual(CONTROLS.map(() => true));
+    expect(one(busy, 'panel-settings').tag).toContain('aria-busy="true"');
+    expect(one(draw(connected('up', 'settings', read(PREFS))), 'panel-settings').tag).toContain('aria-busy="false"');
+    for (const link of ['down', 'away'] as const) {
+      const page = draw(connected(link, 'settings', read(PREFS)));
+      expect(disabled(page), link).toEqual(CONTROLS.map(() => true));
+      expect(checked(page), link).toEqual(DEFAULTS);
+    }
+  });
+
+  it.each([
+    ['refused', 'helper.prefs.refused'],
+    ['failed', 'helper.prefs.failed'],
+  ] as const)('says a change or a read the TV %s, with Try again, before the first answer too', (note, key) => {
+    for (const values of [null, PREFS]) {
+      const page = draw(connected('up', 'settings', read(values, { note })));
+      expect(one(page, 'prefs-note')).toEqual({ tag: expect.stringContaining(`data-note="${note}"`) as string, text: say(key) });
+      expect(one(page, 'prefs-note').tag).toContain('role="alert"');
+      expect(one(page, 'prefs-retry')).toEqual({ tag: expect.not.stringContaining('disabled') as string, text: say('helper.tvs.again') });
+      expect(all(page, 'prefs-reading')).toEqual([]);
+      expect(all(page, 'pref-large-on').length).toBe(values === null ? 0 : 1);
+      expect(one(draw(connected('down', 'settings', read(values, { note }))), 'prefs-retry').tag).toContain('disabled=""');
+    }
+  });
+
+  it('sends each change at once, one value each; Try again reads; a tab says which', () => {
+    const sent: Array<RelayPrefsSet | undefined> = [];
+    const tabs: RemoteTab[] = [];
+    const acts: HelperActs = { ...ACTS, prefs: (set) => sent.push(set), tab: (tab) => tabs.push(tab) };
+    const press = (view: RemoteView, id: string, how: 'onChange' | 'onClick'): void => {
+      const found = pressable(build(view, DEN, 'en', acts), id);
+      expect(found, id).toHaveLength(1);
+      (found[0]![how] as () => void)();
+    };
+    const settled = connected('up', 'settings', read(PREFS));
+    for (const id of CONTROLS) press(settled, id, 'onClick');
+    expect(sent).toEqual([
+      { lang: 'en' },
+      { lang: 'ar' },
+      { large: false },
+      { large: true },
+      { subs: null },
+      { subs: 'ar' },
+      { subs: 'en' },
+      { size: 's' },
+      { size: 'm' },
+      { size: 'l' },
+      { bg: 'dark' },
+      { bg: 'none' },
+      { bg: 'solid' },
+      { color: 'white' },
+      { color: 'yellow' },
+      { color: 'cyan' },
+      { color: 'green' },
+    ]);
+    sent.length = 0;
+    press(connected('up', 'settings', read(PREFS, { note: 'failed' })), 'prefs-retry', 'onClick');
+    expect(sent).toEqual([undefined]);
+    press(settled, 'tab-lineup', 'onClick');
+    press(connected('up'), 'tab-settings', 'onClick');
+    expect(tabs).toEqual(['lineup', 'settings']);
+  });
+
+  it('draws the tabs and the settings in Arabic', () => {
+    const page = draw(connected('up', 'settings', read(PREFS)), DEN, 'ar');
+    expect(one(page, 'tab-settings').text).toBe(say('helper.tabSettings', undefined, 'ar'));
+    expect(one(page, 'tab-lineup').text).toBe(say('remote.tabLineup', undefined, 'ar'));
+    expect(page).toContain(say('helper.prefs.color.cyan', undefined, 'ar'));
+    expect(page).toContain(say('helper.prefs.largeHint', undefined, 'ar'));
   });
 });
