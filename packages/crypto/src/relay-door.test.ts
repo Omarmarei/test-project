@@ -1,0 +1,39 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { RELAY_DOOR_KEY_BYTES, RELAY_DOOR_LABEL, RELAY_DOOR_NAME_BYTES, relayDoorName } from './relay-door';
+import * as index from './index';
+
+/** The name made with Node's own SHA-256, never through the module. */
+function nodeName(key: Uint8Array): Uint8Array {
+  return new Uint8Array(createHash('sha256').update('lablo.relay.door', 'utf8').update(key).digest()).slice(0, 16);
+}
+
+describe("a door's name (RELAY step 79b1)", () => {
+  it('pins the label and the sizes by value', () => {
+    expect([RELAY_DOOR_LABEL, RELAY_DOOR_KEY_BYTES, RELAY_DOOR_NAME_BYTES]).toEqual(['lablo.relay.door', 16, 16]);
+  });
+
+  it('is the first 16 bytes of sha256(label ‖ key), checked against Node', () => {
+    const keys = [new Uint8Array(16), Uint8Array.from({ length: 16 }, (_, i) => i * 13 + 1), new Uint8Array(16).fill(255)];
+    for (const key of keys) expect(relayDoorName(key)).toEqual(nodeName(key));
+    // A pinned value, so a change to the scheme can't pass by changing both sides.
+    expect(Buffer.from(relayDoorName(new Uint8Array(16))).toString('base64url')).toBe('hLKcbjuY716aiGQXmTZjuw');
+  });
+
+  it('differs with the key', () => {
+    const a = relayDoorName(new Uint8Array(16));
+    const b = relayDoorName(Uint8Array.from({ length: 16 }, (_, i) => (i === 15 ? 1 : 0)));
+    expect(a).not.toEqual(b);
+  });
+
+  it('takes a key of 16 bytes only', () => {
+    expect(() => relayDoorName(new Uint8Array(15))).toThrow(RangeError);
+    expect(() => relayDoorName(new Uint8Array(17))).toThrow(RangeError);
+    expect(() => relayDoorName(new Uint8Array(32))).toThrow(RangeError);
+  });
+
+  it("is in crypto's index", () => {
+    expect(index.relayDoorName).toBe(relayDoorName);
+    expect(index.RELAY_DOOR_KEY_BYTES).toBe(RELAY_DOOR_KEY_BYTES);
+  });
+});

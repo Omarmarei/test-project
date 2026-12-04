@@ -4,17 +4,20 @@
  * `cloudflare:workers`' DurableObject, so the unit tests can import this file in Node; it uses the
  * WebSocket hibernation API (`ctx.acceptWebSocket` with the seat as the socket's tag), and the
  * runtime answers the heartbeat's ping itself (step 77e). The `Address` class counts an address's
- * live rooms (step 78y3's cost guard, `cap.ts`).
+ * live rooms (step 78y3's cost guard, `cap.ts`). The `Door` class is a TV's door (step 79b1,
+ * `door.ts`), where a family helper's phone knocks.
  */
 import { handle } from './http';
 import { RELAY_PING, RELAY_PONG } from '@lablo/protocol/relay';
 import { AddressCore, addressFetch, addressName, releaseRequest, roomCap } from './cap';
+import { DoorCore, doorFetch } from './door';
 import type { SocketPair } from './room';
 import { RoomCore, roomFetch, roomTimes } from './room';
 
 export interface Env {
   readonly ROOMS: DurableObjectNamespace;
   readonly ADDRESSES: DurableObjectNamespace;
+  readonly DOORS: DurableObjectNamespace;
   readonly OPEN_LIMIT: RateLimit;
   readonly JOIN_LIMIT: RateLimit;
   /** The secret that names each address's object (step 78y3): `wrangler secret put` at step 34, `--var` locally. */
@@ -76,6 +79,35 @@ export class Room implements DurableObject {
   }
 }
 
+/**
+ * A TV's door (step 79b1, `door.ts`): named by crypto's `relayDoorName` of the TV's door key. It
+ * stores nothing; the runtime answers the heartbeat's ping, as in a room.
+ */
+export class Door implements DurableObject {
+  private readonly core: DoorCore<WebSocket>;
+
+  constructor(ctx: DurableObjectState) {
+    this.core = new DoorCore(ctx, () => Date.now());
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(RELAY_PING, RELAY_PONG));
+  }
+
+  fetch(request: Request): Promise<Response> {
+    return doorFetch(this.core, request, socketPair);
+  }
+
+  webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
+    this.core.message(ws, message);
+  }
+
+  webSocketClose(ws: WebSocket): void {
+    this.core.closed(ws);
+  }
+
+  webSocketError(ws: WebSocket): void {
+    this.core.closed(ws);
+  }
+}
+
 /** One address's live rooms (step 78y3): named by a keyed hash of the address, never the address. */
 export class Address implements DurableObject {
   private readonly core: AddressCore;
@@ -98,6 +130,7 @@ export default {
     return handle(request, {
       rooms: (room) => env.ROOMS.get(env.ROOMS.idFromName(room)),
       addresses: (name) => addressObject(env, name),
+      doors: (door) => env.DOORS.get(env.DOORS.idFromName(door)),
       addressName: (limitKey) => addressName(env.LABLO_RELAY_ADDRESS_KEY, limitKey),
       openLimit: env.OPEN_LIMIT,
       joinLimit: env.JOIN_LIMIT,

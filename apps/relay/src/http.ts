@@ -8,16 +8,21 @@
  * - `GET /v1/rooms/<room>/<seat>?key=<seat key>` with `Upgrade: websocket`: under the address's
  *   join limit and well-formed, handed to the room as it came; otherwise a socket closed with
  *   4429 or 4400 (a browser can't read a refused upgrade's status). Without the upgrade, 426.
+ * - `GET /v1/doors/<door>?key=<door key>` with `Upgrade: websocket` (step 79b1, door.ts): a TV
+ *   sitting at its door, as a join: the name must be the key's, else 4400.
+ * - `POST /v1/doors/<door>/knock` with `{room}` as text (step 79b1): under the knocker's join
+ *   limit (429), 256 bytes of UTF-8 JSON at most (400), passed to the door: its 202 or 404.
  *
  * The address is Cloudflare's `cf-connecting-ip`, used only as the limits' key: as it came for IPv4,
  * by its /64 for IPv6 (`address.ts`, step 77e); the cap's object is named by a keyed hash of that
  * key, never the address. Nothing is logged.
  */
-import { toBase64Url } from '@lablo/crypto';
-import { RELAY_CLOSE } from '@lablo/protocol/relay';
+import { concatBytes, toBase64Url } from '@lablo/crypto';
+import { RELAY_CLOSE, RELAY_KNOCK_MAX_BYTES, relayKnockSchema } from '@lablo/protocol/relay';
 import { rateKey } from './address';
 import type { AddressClaim } from './cap';
 import { claimRequest, releaseRequest, TICKET_BYTES } from './cap';
+import { DOOR_PATH, KNOCK_PATH, knockRequest, readDoorSit, readKnockDoor } from './door';
 import { JOIN_PATH, OPEN_PATH, readJoin } from './join';
 
 /** The Workers rate-limit binding's call. */
@@ -34,6 +39,8 @@ export interface RelayDeps {
   rooms(room: string): RoomStub;
   /** An address's object (step 78y3), by its name. */
   addresses(name: string): RoomStub;
+  /** A door's object (step 79b1), by the door's name. */
+  doors(door: string): RoomStub;
   /** The address object's name for a limits key: a keyed hash, or null without the key. */
   addressName(limitKey: string): string | null;
   readonly openLimit: Limiter;
@@ -79,6 +86,61 @@ async function openRoom(request: Request, deps: RelayDeps): Promise<Response> {
   return answer(201, { room, exp });
 }
 
+/** A sit at a door (step 79b1): a join's rules, and the door's object checks the key again. */
+async function sitAtDoor(request: Request, url: URL, deps: RelayDeps): Promise<Response> {
+  if (request.method !== 'GET') return answer(405, null, { Allow: 'GET' });
+  if ((request.headers.get('Upgrade') ?? '').toLowerCase() !== 'websocket') return answer(426, null, { Upgrade: 'websocket' });
+  if (!(await deps.joinLimit.limit({ key: address(request) })).success) return deps.refuse(RELAY_CLOSE.tooMany, 'too many');
+  const sit = readDoorSit(url);
+  if (sit === null) return deps.refuse(RELAY_CLOSE.badRequest, 'malformed');
+  return deps.doors(sit.door).fetch(request);
+}
+
+/** The body as UTF-8 text when it is `max` bytes at most and decodes; otherwise null. */
+async function cappedText(request: Request, max: number): Promise<string | null> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  if (request.body !== null) {
+    const reader = request.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(chunks.reduce(concatBytes, new Uint8Array(0)));
+  } catch {
+    return null;
+  }
+}
+
+function readJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/** A knock (step 79b1): under the knocker's join limit, the room passed to the door's object. */
+async function knockOnDoor(request: Request, url: URL, deps: RelayDeps): Promise<Response> {
+  if (request.method !== 'POST') return answer(405, null, { Allow: 'POST' });
+  if (!(await deps.joinLimit.limit({ key: address(request) })).success) return tooMany();
+  const door = readKnockDoor(url);
+  const text = await cappedText(request, RELAY_KNOCK_MAX_BYTES);
+  const knock = text === null ? null : relayKnockSchema.safeParse(readJson(text));
+  if (door === null || knock === null || !knock.success) return answer(400);
+  const status = (await deps.doors(door).fetch(knockRequest(knock.data.room))).status;
+  if (status === 429) return tooMany();
+  return status === 202 || status === 404 ? answer(status) : answer(500);
+}
+
 async function joinRoom(request: Request, url: URL, deps: RelayDeps): Promise<Response> {
   if (request.method !== 'GET') return answer(405, null, { Allow: 'GET' });
   if ((request.headers.get('Upgrade') ?? '').toLowerCase() !== 'websocket') return answer(426, null, { Upgrade: 'websocket' });
@@ -93,5 +155,7 @@ export async function handle(request: Request, deps: RelayDeps): Promise<Respons
   if (url.pathname === '/v1/health') return answer(200, { ok: true });
   if (url.pathname === '/v1/rooms') return request.method === 'POST' ? openRoom(request, deps) : answer(405, null, { Allow: 'POST' });
   if (JOIN_PATH.test(url.pathname)) return joinRoom(request, url, deps);
+  if (DOOR_PATH.test(url.pathname)) return sitAtDoor(request, url, deps);
+  if (KNOCK_PATH.test(url.pathname)) return knockOnDoor(request, url, deps);
   return answer(404);
 }

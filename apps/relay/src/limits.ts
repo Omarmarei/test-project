@@ -21,6 +21,13 @@ export const SOCKET_BYTES: Rate = RELAY_SOCKET_BYTES;
 export const ROOMS_PER_ADDRESS = 50;
 
 /**
+ * A door's knocks (step 79b1): 10 at once, then one every 5 s, whoever knocks. Each address's
+ * knocks count against its join limit too. In the door's memory, as a socket's buckets are: a
+ * door that hibernated starts full again, which costs nothing, as a knock wakes it.
+ */
+export const DOOR_KNOCKS: Rate = { capacity: 10, perSecond: 0.2 };
+
+/**
  * A `wrangler dev --var` that may only lower a number (test:relay's times and cap): a whole number
  * below `fallback`, or `fallback`. The production config sets no vars.
  */
