@@ -163,6 +163,10 @@ const RELAY_RULES = {
  * - **Samsung Checkout's DPI client** (step 71c1, ADR-016 §G): `apps/web/src/server/stores/samsung-dpi.ts`,
  *   at Samsung's two hosts only (`checkoutapi` and `sbox-checkoutapi.samsungcheckout.com`), held as
  *   constants in that file and chosen by `SAMSUNG_DPI_ZONE`; service-request.ts checks the origin.
+ * - **The helper page's requests to the relay** (step 79c1, ADR-017 "The family helper"):
+ *   `apps/web/src/remote/relay-http.ts` runs in the phone's browser and opens a room and knocks on
+ *   a TV's door at the build's relay origin only (checked before `fetch`, with only a door's and a
+ *   room's 16 bytes in a path); `/h`'s `connect-src` keeps the browser on it.
  * @type {import('eslint').Linter.RulesRecord}
  */
 const FETCH_ALLOWED_RULES = {
@@ -400,8 +404,14 @@ export default defineConfig(
     rules: NO_OUTBOUND_RULES,
   },
   {
-    // ... except the phone page's requests, the R2 and Upstash adapters and Samsung's DPI client (FETCH_ALLOWED_RULES).
-    files: ['apps/web/src/phone/api.ts', 'apps/web/src/server/r2-blob-store.ts', 'apps/web/src/server/upstash-rate-limiter.ts', 'apps/web/src/server/stores/samsung-dpi.ts'],
+    // ... except the phone page's requests, the R2 and Upstash adapters, Samsung's DPI client and the helper page's relay requests (FETCH_ALLOWED_RULES).
+    files: [
+      'apps/web/src/phone/api.ts',
+      'apps/web/src/server/r2-blob-store.ts',
+      'apps/web/src/server/upstash-rate-limiter.ts',
+      'apps/web/src/server/stores/samsung-dpi.ts',
+      'apps/web/src/remote/relay-http.ts',
+    ],
     rules: FETCH_ALLOWED_RULES,
   },
   {

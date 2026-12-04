@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import config, { pageHeaders, phoneCsp, relayCsp } from '../next.config';
+import config, { helperCsp, pageHeaders, phoneCsp, relayCsp } from '../next.config';
 import { RELAY_DEV_ORIGIN, buildRelayOrigin, relaySocketOrigin } from '../src/remote/origin';
 
 /**
@@ -91,11 +91,11 @@ describe("the remote page's policy", () => {
   it('goes on /r alone, in a production build, with the build’s relay', () => {
     expect(remoteOf(pageHeaders(true, {}))).toEqual([remoteHeaders('ws://127.0.0.1:8790')]);
     expect(remoteOf(pageHeaders(true, { LABLO_RELAY_ORIGIN: 'https://relay.example.com' }))).toEqual([remoteHeaders('wss://relay.example.com')]);
-    // /p and the legal pages don't open the relay's sockets.
-    for (const page of pageHeaders(true, { LABLO_RELAY_ORIGIN: 'https://relay.example.com' }).filter((h) => h.source !== '/r')) {
+    // /p and the legal pages don't open the relay's sockets (the helper's page /h, step 79c1, does).
+    for (const page of pageHeaders(true, { LABLO_RELAY_ORIGIN: 'https://relay.example.com' }).filter((h) => h.source !== '/r' && h.source !== '/h')) {
       expect(JSON.stringify(page)).not.toContain('relay.example.com');
     }
-    expect(pageHeaders(true, {}).map((h) => h.source)).toEqual(['/p', '/terms', '/privacy', '/buy', '/r']);
+    expect(pageHeaders(true, {}).map((h) => h.source)).toEqual(['/p', '/terms', '/privacy', '/buy', '/r', '/h']);
     // `next dev` gets none, and reads nothing.
     expect(pageHeaders(false, { LABLO_RELAY_ORIGIN: 'not an origin', VERCEL: '1' })).toEqual([]);
   });
@@ -107,5 +107,28 @@ describe("the remote page's policy", () => {
 
   it("puts the build's relay into the page's code (next.config's env), so the page and its policy agree", () => {
     expect(config.env).toEqual({ LABLO_RELAY_ORIGIN: buildRelayOrigin(process.env) });
+  });
+});
+
+describe("the helper's page's policy (step 79c1)", () => {
+  it("holds the page to its own origin and the relay's: its requests (the room's open, the knock) and its sockets", () => {
+    expect(helperCsp('https://relay.example.com').split('; ')).toEqual(["default-src 'self'", "connect-src 'self' https://relay.example.com wss://relay.example.com", ...POLICY_REST]);
+    expect(helperCsp('http://127.0.0.1:8790').split('; ')).toEqual(["default-src 'self'", "connect-src 'self' http://127.0.0.1:8790 ws://127.0.0.1:8790", ...POLICY_REST]);
+  });
+
+  it('goes on /h, in a production build, with the build’s relay; /r keeps the sockets alone', () => {
+    const helperOf = (env: Record<string, string>) => pageHeaders(true, env).filter((h) => h.source === '/h');
+    const helperHeaders = (origin: string) => ({
+      source: '/h',
+      headers: [
+        { key: 'Content-Security-Policy', value: helperCsp(origin) },
+        { key: 'Referrer-Policy', value: 'no-referrer' },
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+      ],
+    });
+    expect(helperOf({})).toEqual([helperHeaders('http://127.0.0.1:8790')]);
+    expect(helperOf({ LABLO_RELAY_ORIGIN: 'https://relay.example.com' })).toEqual([helperHeaders('https://relay.example.com')]);
+    const remote = pageHeaders(true, { LABLO_RELAY_ORIGIN: 'https://relay.example.com' }).filter((h) => h.source === '/r');
+    expect(JSON.stringify(remote)).not.toContain('https://relay.example.com');
   });
 });

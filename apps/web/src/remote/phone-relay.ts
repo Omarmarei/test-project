@@ -36,7 +36,7 @@
  * Events and results never hold a key or a frame.
  */
 import type { RelayPhoneSession, RelayPhoneStart } from '@lablo/crypto';
-import { fromBase64Url, randomBytes, relayFrameType, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
+import { boxKeyPairFromSecretKey, fromBase64Url, randomBytes, relayFrameType, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
 import type { RelayRate } from '@lablo/protocol/relay';
 import {
   RELAY_CLOSE,
@@ -118,6 +118,12 @@ export interface PhoneJoin {
   readonly seat: string;
   /** The page's language: two letters. */
   readonly lang: string;
+  /**
+   * A helper's join (step 79c1): this phone's helper key pair for the TV, base64url, from its store
+   * (79a3's record). The hello then says the public key with its proof over the session (79b2a), and
+   * the TV takes the session at once. A QR's or a typed code's join has none.
+   */
+  readonly helper?: { readonly secretKey: string; readonly publicKey: string };
 }
 
 type WithoutN<T> = T extends unknown ? Omit<T, 'n'> : never;
@@ -169,6 +175,20 @@ interface Target {
   readonly url: string;
   readonly tvKey: Uint8Array;
   readonly lang: string;
+  /** A helper's secret key and its public key's text (step 79c1), or null. */
+  readonly helper: { readonly secretKey: Uint8Array; readonly key: string } | null;
+}
+
+/** A helper's keys as the hello needs them: each 32 bytes and one pair, else a RangeError. */
+function helperOf(helper: PhoneJoin['helper']): Target['helper'] {
+  if (helper === undefined) return null;
+  const secretKey = fromBase64Url(helper.secretKey);
+  if (secretKey === null || secretKey.length !== TV_KEY_BYTES || fromBase64Url(helper.publicKey)?.length !== TV_KEY_BYTES) {
+    throw new RangeError("A helper's keys are 32 bytes each, base64url");
+  }
+  // A record whose halves don't match would only be refused by the TV: say so here.
+  if (toBase64Url(boxKeyPairFromSecretKey(secretKey).publicKey) !== helper.publicKey) throw new RangeError("The helper's keys aren't one pair");
+  return { secretKey, key: helper.publicKey };
 }
 
 interface Bucket {
@@ -281,11 +301,12 @@ export class PhoneRelay {
     const tvKey = fromBase64Url(join.key);
     if (tvKey === null || tvKey.length !== TV_KEY_BYTES) throw new RangeError("The TV's key is 32 bytes, base64url");
     if (LANG.exec(join.lang) === null) throw new RangeError('The language must be two letters');
+    const helper = helperOf(join.helper);
     const first = startRelaySession(tvKey);
     this.close();
     this.first = first;
     // http → ws, https → wss.
-    this.target = { url: 'ws' + join.base.slice(4) + '/v1/rooms/' + join.room + '/phone?key=' + join.seat, tvKey, lang: join.lang };
+    this.target = { url: 'ws' + join.base.slice(4) + '/v1/rooms/' + join.room + '/phone?key=' + join.seat, tvKey, lang: join.lang, helper };
     this.attempt = 0;
     this.connect();
   }
@@ -494,7 +515,10 @@ export class PhoneRelay {
     this.phase = 'hello';
     this.sas = session.sas;
     this.hello = ++this.n;
-    this.send(session.seal(utf8(JSON.stringify({ k: 'hello', n: this.hello, v: hello.v, lang: this.target!.lang, np: toBase64Url(session.reveal) }))));
+    const target = this.target!;
+    // A helper's proof (step 79c1) is over this session's handshake, so it can't be replayed into another.
+    const helper = target.helper === null ? {} : { helper: { key: target.helper.key, proof: toBase64Url(session.helperProof(target.helper.secretKey)) } };
+    this.send(session.seal(utf8(JSON.stringify({ k: 'hello', n: this.hello, v: hello.v, lang: target.lang, np: toBase64Url(session.reveal), ...helper }))));
     this.options.emit('hello', { sas: session.sas, lang: hello.lang });
   }
 

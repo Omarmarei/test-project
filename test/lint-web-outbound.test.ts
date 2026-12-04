@@ -289,3 +289,34 @@ describe('the remote page’s socket (RELAY step 77d2, ADR-017)', () => {
     expect(await rejected(file, "export const a = new WebSocket('wss://relay.example');\n")).toBe('no-restricted-globals');
   });
 });
+
+describe('the helper page’s requests to the relay (RELAY step 79c1, ADR-017 "The family helper")', () => {
+  const HTTP = 'apps/web/src/remote/relay-http.ts';
+
+  it("lets the relay's requests call fetch: the room's open and the knock, at the build's relay origin", async () => {
+    expect(await lint(HTTP, "export const a = (base: string) => fetch(`${base}/v1/rooms`, { method: 'POST' });\n")).toEqual([]);
+  });
+
+  it.each([
+    ["export const a = new WebSocket('wss://x.example');\n", 'no-restricted-globals'],
+    ['export const a = new XMLHttpRequest();\n', 'no-restricted-globals'],
+    ["export const a = new EventSource('/v1/x');\n", 'no-restricted-globals'],
+    ["import https from 'node:https';\nexport const a = https;\n", 'no-restricted-imports'],
+    ["export const a = import('node:http');\n", 'no-restricted-syntax'],
+    ["const r = require;\nexport const a = r('node:https');\n", 'no-restricted-globals'],
+  ])('still refuses the rest there: %s', async (code, rule) => {
+    expect(await rejected(HTTP, code)).toBe(rule);
+  });
+
+  it.each([
+    'apps/web/src/remote/remote.ts',
+    'apps/web/src/remote/phone-relay.ts',
+    'apps/web/src/remote/socket.ts',
+    'apps/web/src/remote/helper-store.ts',
+    'apps/web/src/remote/relay-http.tsx',
+    'apps/web/src/remote/relay-http/index.ts',
+    'apps/web/src/app/h/page.tsx',
+  ])('refuses fetch in the other remote files: %s', async (file) => {
+    expect(await rejected(file, "export const a = () => fetch('https://relay.example/v1/rooms');\n")).toBe('no-restricted-globals');
+  });
+});

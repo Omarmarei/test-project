@@ -28,6 +28,15 @@ export function relayCsp(socketOrigin: string): string {
   return policy(`connect-src 'self' ${socketOrigin}`);
 }
 
+/**
+ * The helper's page's policy (RELAY step 79c1, ADR-017 "The family helper"): the remote page's,
+ * with the relay's http(s) origin too, for the two requests a helper's phone makes there (its
+ * room's open and the knock on its TV's door, `relay-http.ts`), and its socket origin.
+ */
+export function helperCsp(origin: string): string {
+  return policy(`connect-src 'self' ${origin} ${relaySocketOrigin(origin)}`);
+}
+
 function policy(connect: string): string {
   return [
     "default-src 'self'",
@@ -64,14 +73,15 @@ type Headers = Awaited<ReturnType<NonNullable<NextConfig['headers']>>>;
 
 /**
  * The pages' headers in a production build (`/p`, `/terms`, `/privacy`, the buy page `/buy`, step
- * 78w3, and the remote page `/r`, step 77d2), from the build's env; `next dev` gets none and reads nothing (its reloads use eval
+ * 78w3, the remote page `/r`, step 77d2, and the helper's page `/h`, step 79c1), from the build's env; `next dev` gets none and reads nothing (its reloads use eval
  * and a websocket). Fixed at build: a changed `R2_ACCOUNT_ID` or `LABLO_RELAY_ORIGIN` needs a new
  * deploy.
  */
 export function pageHeaders(production: boolean, env: Env): Headers {
   if (!production) return [];
   const csp = phoneCsp(buildR2Origin(env));
-  const remote = relayCsp(relaySocketOrigin(buildRelayOrigin(env)));
+  const relay = buildRelayOrigin(env);
+  const remote = relayCsp(relaySocketOrigin(relay));
   const page = (source: string, value: string) => ({
     source,
     headers: [
@@ -84,7 +94,7 @@ export function pageHeaders(production: boolean, env: Env): Headers {
   // text, so they may be linked from anywhere, and send no referrer of their own.
   // The buy page (step 78w3) talks to its own origin only: R2 is the phone page's. Paymentwall's widget is a navigation,
   // which `connect-src` doesn't govern (and no form posts there: `form-action 'self'` stays).
-  return [...['/p', '/terms', '/privacy'].map((source) => page(source, csp)), page('/buy', phoneCsp(null)), page('/r', remote)];
+  return [...['/p', '/terms', '/privacy'].map((source) => page(source, csp)), page('/buy', phoneCsp(null)), page('/r', remote), page('/h', helperCsp(relay))];
 }
 
 /** The backend (RELAY step 29a, docs/runbooks/web.md) and its pages (step 31b). */

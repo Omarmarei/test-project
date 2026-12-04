@@ -838,6 +838,9 @@ describe('"Keep this phone as a helper" (step 79a3)', () => {
         return Promise.resolve(true);
       },
       list: () => Promise.resolve(kept.slice()),
+      // Step 79c1's: the ask never renames or forgets.
+      rename: () => Promise.reject(new Error('not on the ask')),
+      forget: () => Promise.reject(new Error('not on the ask')),
       close: () => {
         counts.closed += 1;
       },

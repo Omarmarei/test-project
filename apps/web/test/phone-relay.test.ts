@@ -1191,3 +1191,66 @@ describe('close', () => {
     expect(s.timers.waits()).toEqual([]);
   });
 });
+
+describe("a helper's join (step 79c1)", () => {
+  /** The phone's helper key pair for this TV, as its store keeps it (79a3's record). */
+  const H: BoxKeyPair = boxKeyPairFromSecretKey(new Uint8Array(32).fill(9));
+  const HELPER = { secretKey: toBase64Url(H.secretKey), publicKey: toBase64Url(H.publicKey) };
+
+  /** Joined as a helper, seated with the TV there: the phone's hello as the TV reads it. */
+  function helloOf(join: PhoneJoin) {
+    const s = setup();
+    s.phone.join(join);
+    s.socket().open();
+    s.socket().notice(true);
+    const tv = new Tv();
+    expect(tv.accept(s.socket())).toBe(true);
+    const [hello] = tv.read(s.socket());
+    return { ...s, tv, hello: hello as Extract<RelayPhoneBody, { k: 'hello' }> };
+  }
+
+  it("says its helper key in the hello, with a proof the TV checks against T over this session's handshake", () => {
+    const { tv, hello } = helloOf({ ...JOIN, helper: HELPER });
+    expect(hello).toMatchObject({ k: 'hello', n: 1, v: 1, lang: 'ar' });
+    expect(hello.helper?.key).toBe(HELPER.publicKey);
+    const proof = Uint8Array.from(Buffer.from(hello.helper!.proof, 'base64url'));
+    expect(tv.session!.checkHelper(H.publicKey, proof)).toBe(true);
+    // Not another phone's key, and not another session's proof.
+    expect(tv.session!.checkHelper(newBoxKeyPair().publicKey, proof)).toBe(false);
+    const again = helloOf({ ...JOIN, helper: HELPER });
+    expect(again.hello.helper!.proof).not.toBe(hello.helper!.proof);
+    expect(again.tv.session!.checkHelper(H.publicKey, proof)).toBe(false);
+  });
+
+  it('proves it again on each new handshake (the TV went and came back before the take)', () => {
+    const s = helloOf({ ...JOIN, helper: HELPER });
+    s.socket().notice(false);
+    s.socket().notice(true);
+    const tv = new Tv();
+    expect(tv.accept(s.socket())).toBe(true);
+    const [hello] = tv.read(s.socket()) as Extract<RelayPhoneBody, { k: 'hello' }>[];
+    expect(hello!.helper?.key).toBe(HELPER.publicKey);
+    expect(tv.session!.checkHelper(H.publicKey, Uint8Array.from(Buffer.from(hello!.helper!.proof, 'base64url')))).toBe(true);
+  });
+
+  it("says no helper on a QR's join", () => {
+    const { hello } = helloOf(JOIN);
+    expect('helper' in hello).toBe(false);
+  });
+
+  it("refuses a helper whose keys aren't 32 bytes each or aren't one pair, before any socket", () => {
+    const s = setup();
+    const other = newBoxKeyPair();
+    for (const helper of [
+      { ...HELPER, secretKey: HELPER.secretKey.slice(1) },
+      { ...HELPER, publicKey: HELPER.publicKey.slice(1) },
+      { ...HELPER, secretKey: toBase64Url(new Uint8Array(16)) },
+      { ...HELPER, publicKey: `${HELPER.publicKey.slice(0, -1)}!` },
+      { ...HELPER, publicKey: toBase64Url(other.publicKey) },
+      { secretKey: toBase64Url(other.secretKey), publicKey: HELPER.publicKey },
+    ]) {
+      expect(() => s.phone.join({ ...JOIN, helper }), JSON.stringify(helper)).toThrow(RangeError);
+    }
+    expect(s.sockets).toHaveLength(0);
+  });
+});
