@@ -613,7 +613,9 @@ describe('Your TVs › "Add a TV"', () => {
   it('offers "Add a TV" before "Close" on the kept code’s list; not on a typed code’s, nor without a host that links', async () => {
     const t = page();
     const tvs = t.made.seats!.tvs;
+    // (The kept code's list opens once `hasPin` answers, step 78y1.)
     tvs.open(null);
+    await flush();
     expect([tvs.adds.value, countOf(t.nav, 'actions')]).toEqual([true, 2]);
     t.lists[0]!.resolve({ ok: true, seats: [SELF] });
     await flush();
@@ -628,44 +630,38 @@ describe('Your TVs › "Add a TV"', () => {
     const none = page({ links: false });
     expect(none.made.seats!.add).toBeNull();
     none.made.seats!.tvs.open(null);
+    await flush();
     expect([none.made.seats!.tvs.adds.value, countOf(none.nav, 'actions')]).toEqual([false, 1]);
   });
 
-  it('opens the screen at once with no PIN set; after the PIN when one is set', async () => {
+  it('opens the screen at once, with no PIN set and with one (step 78y1: the list it sits on came after the PIN)', async () => {
     const t = page();
     t.made.seats!.tvs.open(null);
+    await flush();
     t.lists[0]!.resolve({ ok: true, seats: [SELF] });
     await flush();
     t.nav.top.focus('actions', 0);
     t.nav.handle('OK');
-    await flush();
     expect([t.nav.top.id, t.asked.length]).toEqual([LICENCE_ADD_TV_SCREEN, 0]);
 
     const p = page({ pin: true });
     p.made.seats!.tvs.open(null);
+    await flush();
+    expect([p.nav.top.id, p.asked.length]).toEqual([LICENCE_SCREEN, 1]);
+    p.asked[0]!();
+    expect(p.nav.top.id).toBe(LICENCE_TVS_SCREEN);
     p.lists[0]!.resolve({ ok: true, seats: [SELF] });
     await flush();
     p.nav.top.focus('actions', 0);
     p.nav.handle('OK');
-    await flush();
-    expect([p.nav.top.id, p.asked.length]).toEqual([LICENCE_TVS_SCREEN, 1]);
-    p.asked[0]!();
-    expect(p.nav.top.id).toBe(LICENCE_ADD_TV_SCREEN);
-    // The PIN given after the list closed opens nothing.
-    p.nav.handle('BACK');
-    p.nav.top.focus('actions', 0);
-    p.nav.handle('OK');
-    await flush();
-    p.nav.handle('BACK');
-    expect(p.nav.top.id).toBe(LICENCE_SCREEN);
-    p.asked[1]!();
-    expect(p.nav.top.id).toBe(LICENCE_SCREEN);
+    expect([p.nav.top.id, p.asked.length]).toEqual([LICENCE_ADD_TV_SCREEN, 1]);
   });
 
   it('a TV added: the list loads again and the licence runs (the page’s count)', async () => {
     vi.useFakeTimers();
     const t = page();
     t.made.seats!.tvs.open(null);
+    await flush();
     t.lists[0]!.resolve({ ok: true, seats: [SELF] });
     await flush();
     t.nav.top.focus('actions', 0);

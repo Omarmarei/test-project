@@ -26,15 +26,18 @@ import type { LicenceSource } from './licence-page';
  *   TVs" (`full`: the code has 5 TVs, and this TV has no seat: their list for the typed code, to
  *   free a dead TV's seat) or on the button (`elsewhere`: this TV is on another code; `failed`).
  * - **"Your TVs"** (`LICENCE_TVS_SCREEN`): the kept code's TVs, or a typed code's, from the licence
- *   worker (labels opened there), loading first and "Try again" after a failure. OK on a TV asks
+ *   worker (labels opened there), loading first and "Try again" after a failure. The kept code's
+ *   list opens after the parental PIN when one is set (step 78y1: as "Show the Lablo code", the PIN
+ *   guards what the kept code can do); a typed code's at once (it brings its own right: anyone
+ *   holding it can do the same from any TV). OK on a TV asks
  *   "Remove …?" (`LICENCE_REMOVE_SCREEN`: Cancel, Remove); a removal answers the new list, and runs
  *   the licence (`checkNow()`) so the page's count and this TV's own licence follow. A seat gone
  *   meanwhile (`unknown`) loads the list again. A removal past the household's cap (step 78x4:
  *   `conflict`) says when one is allowed again, with "Close" alone.
  * - **"Add a TV"** (step 73b2b2: add-tv.ts) before "Close", only on the kept code's list (not a
- *   typed code's) with a host that links: after the parental PIN when one is set (sending the code
- *   to a TV gives that TV the code), as "Show the Lablo code". A TV added loads the list again and
- *   runs the licence.
+ *   typed code's) with a host that links. Sending the code to a TV gives that TV the code, so it
+ *   sits behind the parental PIN: the list's own (step 78y1), not a second one. A TV added loads
+ *   the list again and runs the licence.
  *
  * The typed code stays in licence.js only while its screen needs it; the kept code never comes
  * here (the licence worker names the household). licence.js code (a lazy file): main-safe.
@@ -99,7 +102,10 @@ export interface TvsScreen {
   readonly screen: Screen | null;
   /** The list offers "Add a TV" (step 73b2b2): the kept code's, with a host that links. */
   readonly adds: ReadonlySignal<boolean>;
-  /** Pushes the list: the kept code's TVs, or `code`'s (a typed one). */
+  /**
+   * Pushes the list: `code`'s TVs (a typed one, or one sent from a phone) at once; the kept code's
+   * (`null`) after the parental PIN when one is set (step 78y1), over the screen it was asked from.
+   */
   open(code: string | null): void;
 }
 
@@ -275,20 +281,28 @@ export function createSeats(options: SeatsOptions): Seats {
           },
         });
 
-  /** "Add a TV": after the parental PIN when one is set, while the list is on top. */
-  const addTv = (): void => {
-    if (add === null) return;
-    const opened = list;
-    const go = (): void => {
-      if (opened !== null && nav.top === opened) add.open();
-    };
-    host.hasPin().then(
-      (pin) => {
-        if (pin) host.ask(go);
-        else go();
+  /** Pushes the list: the kept code's TVs (`null`), or a typed code's. */
+  const push = (code: string | null): void => {
+    named = code;
+    removing.value = null;
+    adds.value = code === null && add !== null;
+    list = nav.push({
+      id: LICENCE_TVS_SCREEN,
+      zones: tvsZones('loading', 0, adds.peek()),
+      onSelect: (focus) => {
+        if (focus.zone === 'rows') {
+          const seat = seats.peek()[focus.index];
+          if (seat !== undefined) askRemove(seat);
+          return;
+        }
+        const action = tvsActions(state.peek(), adds.peek())[focus.index];
+        if (action === 'retry') load();
+        // "Add a TV" asks no PIN of its own: it is only on the kept code's list, which came after it.
+        else if (action === 'add') add?.open();
+        else nav.pop();
       },
-      (error: unknown) => console.warn('The PIN could not be read', error),
-    );
+    });
+    load();
   };
 
   const tvs: TvsScreen = {
@@ -302,25 +316,23 @@ export function createSeats(options: SeatsOptions): Seats {
       return list;
     },
     open(code) {
-      named = code;
-      removing.value = null;
-      adds.value = code === null && add !== null;
-      list = nav.push({
-        id: LICENCE_TVS_SCREEN,
-        zones: tvsZones('loading', 0, adds.peek()),
-        onSelect: (focus) => {
-          if (focus.zone === 'rows') {
-            const seat = seats.peek()[focus.index];
-            if (seat !== undefined) askRemove(seat);
-            return;
-          }
-          const action = tvsActions(state.peek(), adds.peek())[focus.index];
-          if (action === 'retry') load();
-          else if (action === 'add') addTv();
-          else nav.pop();
+      if (code !== null) {
+        push(code);
+        return;
+      }
+      // The kept code's TVs (step 78y1): after the parental PIN when one is set, and only over the
+      // screen they were asked from (a PIN given after it closed opens nothing).
+      const from = nav.top;
+      const go = (): void => {
+        if (nav.top === from) push(null);
+      };
+      host.hasPin().then(
+        (pin) => {
+          if (pin) host.ask(go);
+          else go();
         },
-      });
-      load();
+        (error: unknown) => console.warn('The PIN could not be read', error),
+      );
     },
   };
 
