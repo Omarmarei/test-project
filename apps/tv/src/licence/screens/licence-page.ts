@@ -211,7 +211,8 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
    * "Make a Lablo code", or "Add this TV" (`add`, step 73b1: the kept code's create, which the
    * server takes as a join). Then the code screen: at once after a make (the code is new), after
    * the parental PIN (when one is set) after an add, since the code was kept before (a failed
-   * create's, a restore's, or this TV removed from Your TVs, which needs no PIN).
+   * create's, a restore's, or this TV removed from Your TVs, perhaps on another TV, whose PIN isn't
+   * this one's).
    */
   const make = (add: boolean): void => {
     if (host === undefined || making.peek() === 'making') return;

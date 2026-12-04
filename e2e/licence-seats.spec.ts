@@ -14,6 +14,7 @@ import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { pinFields, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow } from './settings-rows';
 
@@ -32,8 +33,8 @@ import { openSettings, toSettingsRow } from './settings-rows';
  *   page's count follow); past the household's cap of removals (step 78x4), one more is refused
  *   with the day it's allowed again and "Close" alone; this TV removed: the page offers "Add this
  *   TV" (the code is kept), which joins again and shows the code (no PIN set here).
- * - A full code (English): "See the TVs" lists the typed code's five, one is removed, and the TV
- *   joins.
+ * - A full code (English): "See the TVs" lists the typed code's five, at once with a parental PIN
+ *   set (step 78y1: only the kept code's list asks it), one is removed, and the TV joins.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const DAY = 86_400_000;
@@ -172,7 +173,7 @@ for (const { locale, tag } of [
     });
 
     await test.step('Your TVs: the three, this one marked, the labels opened on the TV', async () => {
-      // Back on the page where "Type a Lablo code" was: "Your TVs" now.
+      // Back on the page where "Type a Lablo code" was: "Your TVs" now (no PIN set: the list at once).
       await remote.expectFocus('licence/actions/2');
       await remote.go('OK', 'licence-tvs/rows/0');
       await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-state', 'ready');
@@ -269,13 +270,17 @@ for (const { locale, tag } of [
   });
 }
 
-test('a full code: "See the TVs" lists the typed code’s five; one removed, this TV joins (en-US)', async ({ page }) => {
+test('a full code: "See the TVs" lists the typed code’s five, at once with a parental PIN set; one removed, this TV joins (en-US)', async ({ page }) => {
   test.setTimeout(300_000);
   const errors = trackErrors(page);
   const remote = new RemoteDriver(page);
   await household(KNOWN, ['TV 1', 'TV 2', 'TV 3', 'TV 4', 'TV 5']);
-  const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=en-US&api=${encodeURIComponent(config.origin)}`);
+  const query = `locale=en-US&api=${encodeURIComponent(config.origin)}`;
+  const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, query);
   await settled(live);
+  // A parental PIN (step 78y1): the typed code's list doesn't ask it, the code bringing its own right.
+  await restartWith(page, { parental: pinFields('4826') }, `/?${query}`);
+  await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
   await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.seats])), { timeout: 20_000 }).toEqual(['trial', 0]);
   config.licence.next = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
   config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
@@ -296,6 +301,7 @@ test('a full code: "See the TVs" lists the typed code’s five; one removed, thi
   await page.screenshot({ path: path.join(SHOTS, 'licence-seats-en-full.png') });
   await remote.go('OK', 'licence-tvs/rows/0');
   await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '5', { timeout: 60_000 });
+  await expect(page.getByTestId('pin')).toHaveCount(0);
   expect(await rows(page)).toEqual(['TV 1', 'TV 2', 'TV 3', 'TV 4', 'TV 5'].map((label) => [label, false]));
   await remote.go('OK', 'licence-remove/buttons/0');
   await remote.go('RIGHT', 'licence-remove/buttons/1');

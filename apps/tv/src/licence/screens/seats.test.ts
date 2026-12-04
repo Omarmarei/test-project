@@ -71,7 +71,13 @@ interface Pending<T> {
   reject(error: unknown): void;
 }
 
-function setup(initial: LicenceView | null = view()) {
+/** The parental PIN: none, one set, or a `hasPin` that fails. */
+type PinSetting = 'none' | 'set' | 'fails';
+
+/** The PIN pad's screen in these tests (parental's own pad: parental.test.ts). */
+const PIN_PAD_SCREEN = 'pin';
+
+function setup(initial: LicenceView | null = view(), pin: PinSetting = 'none') {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
     rootBack: 'exit-dialog',
@@ -84,12 +90,18 @@ function setup(initial: LicenceView | null = view()) {
   const lists: Pending<LicenceSeatsResult>[] = [];
   const removals: Pending<LicenceSeatsResult>[] = [];
   const edits: string[] = [];
+  /** Each PIN asked for: what goes on after the right one. */
+  const asked: Array<() => void> = [];
   const pending = <T,>(list: Pending<T>[], args: unknown[]): Promise<T> => new Promise<T>((resolve, reject) => list.push({ args, resolve, reject }));
   const host: HouseholdHost = {
     code: () => Promise.resolve(CODE),
     info: () => Promise.resolve({ platform: 'tizen', model: 'UA32T5300AUXEG' }),
-    hasPin: () => Promise.resolve(false),
-    ask: () => undefined,
+    hasPin: () => (pin === 'fails' ? Promise.reject(new Error('worker')) : Promise.resolve(pin === 'set')),
+    // As parental's pad: a screen of its own (Back closes it, and nothing goes on).
+    ask: (done) => {
+      asked.push(done);
+      nav.push({ id: PIN_PAD_SCREEN, zones: [{ kind: 'grid', id: 'pad', columns: 3, count: 12 }] });
+    },
     seats: (code) => pending(lists, [code]),
     remove: (seat, code) => pending(removals, [seat, code]),
   };
@@ -121,7 +133,12 @@ function setup(initial: LicenceView | null = view()) {
     if (v.seats === 0) return [v.household ? 'add' : 'make', 'join'];
     return v.household ? ['show', 'tvs'] : ['join'];
   };
-  return { nav, shown, asks, lists, removals, edits, page, seats, press };
+  /** The right PIN on the pad asked `n`th: the pad closes, then what was asked for goes on. */
+  const rightPin = (n: number): void => {
+    if (nav.top.id === PIN_PAD_SCREEN) nav.pop();
+    asked[n]!();
+  };
+  return { nav, shown, asks, lists, removals, edits, page, seats, press, asked, rightPin };
 }
 
 describe('the household’s screens: ids and buttons', () => {
@@ -292,7 +309,9 @@ describe('Your TVs', () => {
     const t = setup(view({ seats: 3, household: true }));
     t.page.open();
     t.press('tvs');
-    expect([t.nav.top.id, t.seats.tvs.state.value]).toEqual([LICENCE_TVS_SCREEN, 'loading']);
+    // (Once `hasPin` answers: no PIN set, none asked.)
+    await settle();
+    expect([t.nav.top.id, t.seats.tvs.state.value, t.asked.length]).toEqual([LICENCE_TVS_SCREEN, 'loading', 0]);
     expect(t.lists.map((l) => l.args)).toEqual([[null]]);
     expect([countOf(t.nav, 'rows'), countOf(t.nav, 'actions')]).toEqual([0, 1]);
     t.lists[0]!.resolve({ ok: true, seats: [SELF, DEN, LOST] });
@@ -319,6 +338,7 @@ describe('Your TVs', () => {
     const t = setup(view({ seats: 3, household: true }));
     t.page.open();
     t.press('tvs');
+    await settle();
     t.lists[0]!.resolve({ ok: true, seats: [SELF, DEN, LOST] });
     await settle();
     t.nav.top.focus('rows', 2);
@@ -341,6 +361,7 @@ describe('Your TVs', () => {
     const t = setup(view({ seats: 3, household: true }));
     t.page.open();
     t.press('tvs');
+    await settle();
     t.lists[0]!.resolve({ ok: true, seats: [SELF, DEN] });
     await settle();
     t.nav.top.focus('rows', 1);
@@ -366,6 +387,7 @@ describe('Your TVs', () => {
     const t = setup(view({ seats: 3, household: true }));
     t.page.open();
     t.press('tvs');
+    await settle();
     t.lists[0]!.resolve({ ok: true, seats: [SELF, DEN] });
     await settle();
     t.nav.top.focus('rows', 1);
@@ -389,6 +411,7 @@ describe('Your TVs', () => {
     const t = setup(view({ seats: 2, household: true }));
     t.page.open();
     t.press('tvs');
+    await settle();
     t.lists[0]!.resolve({ ok: false, failure: 'network' });
     await settle();
     expect([t.seats.tvs.state.value, countOf(t.nav, 'actions')]).toEqual(['failed', 2]);
@@ -399,26 +422,102 @@ describe('Your TVs', () => {
     t.lists[1]!.reject(new Error('worker'));
     await settle();
     expect(t.seats.tvs.state.value).toBe('failed');
-    // An earlier opening’s answer is dropped.
+    // Two OKs on "Your TVs" before `hasPin` answers open one list (step 78y1: only over the page).
     t.nav.top.focus('actions', 1);
     t.nav.handle('OK');
     t.press('tvs');
     t.press('tvs');
-    expect(t.lists).toHaveLength(3);
+    await settle();
+    expect([t.lists.length, t.nav.top.id]).toEqual([3, LICENCE_TVS_SCREEN]);
+    t.nav.handle('BACK');
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
   });
 
   it('drops an earlier load’s answer', async () => {
     const t = setup(view({ seats: 2, household: true }));
     t.page.open();
     t.press('tvs');
+    await settle();
     t.nav.handle('BACK');
     t.press('tvs');
+    await settle();
     t.lists[0]!.resolve({ ok: true, seats: [SELF] });
     await settle();
     expect(t.seats.tvs.state.value).toBe('loading');
     t.lists[1]!.resolve({ ok: true, seats: [SELF, DEN] });
     await settle();
     expect(t.seats.tvs.seats.value).toEqual([SELF, DEN]);
+  });
+});
+
+describe('Your TVs behind the parental PIN (step 78y1)', () => {
+  /** "Your TVs"' place among the page's buttons (check, show, tvs, close). */
+  const TVS = 2;
+
+  it('asks the PIN first when one is set: Back opens nothing, the focus back on "Your TVs"; the right PIN opens the kept code’s list', async () => {
+    const t = setup(view({ seats: 3, household: true }), 'set');
+    t.page.open();
+    t.press('tvs');
+    await settle();
+    expect([t.nav.top.id, t.asked.length, t.lists.length]).toEqual([PIN_PAD_SCREEN, 1, 0]);
+    // Back (or Cancel, or a wrong PIN, which keeps the pad): nothing goes on.
+    t.nav.handle('BACK');
+    expect([t.nav.top.id, t.nav.top.active, t.nav.top.position('actions').index, t.lists.length]).toEqual([LICENCE_SCREEN, 'actions', TVS, 0]);
+    t.press('tvs');
+    await settle();
+    expect([t.nav.top.id, t.asked.length]).toEqual([PIN_PAD_SCREEN, 2]);
+    t.rightPin(1);
+    expect([t.nav.top.id, t.seats.tvs.state.value, t.seats.tvs.adds.value]).toEqual([LICENCE_TVS_SCREEN, 'loading', false]);
+    expect(t.lists.map((l) => l.args)).toEqual([[null]]);
+    t.lists[0]!.resolve({ ok: true, seats: [SELF, DEN] });
+    await settle();
+    expect(countOf(t.nav, 'rows')).toBe(2);
+    // The list's own OKs ask no more: a removal's dialog at once.
+    t.nav.top.focus('rows', 1);
+    t.nav.handle('OK');
+    expect([t.nav.top.id, t.asked.length]).toEqual([LICENCE_REMOVE_SCREEN, 2]);
+    t.nav.handle('BACK');
+    t.nav.handle('BACK');
+    expect([t.nav.top.id, t.nav.top.position('actions').index]).toEqual([LICENCE_SCREEN, TVS]);
+  });
+
+  it('a PIN given once the page is gone opens nothing', async () => {
+    const t = setup(view({ seats: 3, household: true }), 'set');
+    t.page.open();
+    t.press('tvs');
+    await settle();
+    // The pad closed, then the page.
+    t.nav.pop();
+    t.nav.handle('BACK');
+    expect(t.nav.top.id).toBe('settings');
+    t.rightPin(0);
+    expect([t.nav.top.id, t.lists.length]).toEqual(['settings', 0]);
+  });
+
+  it('a PIN that can’t be read opens nothing, with a warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const t = setup(view({ seats: 3, household: true }), 'fails');
+    t.page.open();
+    t.press('tvs');
+    await settle();
+    expect([t.nav.top.id, t.asked.length, t.lists.length]).toEqual([LICENCE_SCREEN, 0, 0]);
+    expect(warn).toHaveBeenCalledWith('The PIN could not be read', expect.any(Error));
+  });
+
+  it('a typed code’s list ("See the TVs" on a full code) opens at once with a PIN set: the code brings its own right', async () => {
+    const t = setup(view(), 'set');
+    t.page.open();
+    t.press('join');
+    t.seats.join.setText(TYPED);
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    await settle();
+    t.asks[0]!.resolve(answer('conflict'));
+    await settle();
+    expect(t.seats.join.notice.value).toBe('full');
+    t.nav.handle('OK');
+    expect([t.nav.top.id, t.asked.length]).toEqual([LICENCE_TVS_SCREEN, 0]);
+    expect(t.lists.map((l) => l.args)).toEqual([[CODE]]);
   });
 });
 

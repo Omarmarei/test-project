@@ -604,11 +604,15 @@ describe('the link screen from the Licence page', () => {
     const sessions: FakeSession[] = [];
     const runs: Array<Held<LicenceResult | null>> = [];
     const lists: Array<string | null> = [];
+    const asked: Array<() => void> = [];
     const host: HouseholdHost = {
       code: () => Promise.resolve(null),
       info: () => Promise.resolve({ platform: 'webos', model: 'OLED55A1PVA' }),
-      hasPin: () => Promise.resolve(false),
-      ask: () => undefined,
+      // A parental PIN set: a code sent from a phone opens its list without it (step 78y1).
+      hasPin: () => Promise.resolve(true),
+      ask: (done) => {
+        asked.push(done);
+      },
       seats: (named) => {
         lists.push(named);
         return new Promise<LicenceSeatsResult>(() => undefined);
@@ -638,7 +642,7 @@ describe('the link screen from the Licence page', () => {
     // The page's buttons with no seat and no code: check, make, join, close.
     nav.top.focus('actions', 2);
     nav.handle('OK');
-    return { nav, page, sessions, runs, lists };
+    return { nav, page, sessions, runs, lists, asked };
   }
 
   it('"I have a Lablo code" opens it on the API’s base; "Type the Lablo code instead" closes it for 73b1’s screen', async () => {
@@ -669,7 +673,8 @@ describe('the link screen from the Licence page', () => {
       expect(t.page.link!.view.value).toEqual({ kind: 'failed', notice: 'full' });
       t.nav.top.focus('actions', 0);
       t.nav.handle('OK');
-      expect(t.nav.top.id).toBe(LICENCE_TVS_SCREEN);
+      // At once, with the PIN set: the code that came brings its own right (step 78y1).
+      expect([t.nav.top.id, t.asked.length]).toEqual([LICENCE_TVS_SCREEN, 0]);
       expect(t.lists).toEqual([LABLO]);
       t.nav.handle('BACK');
       expect(t.nav.top.id).toBe(LICENCE_LINK_SCREEN);

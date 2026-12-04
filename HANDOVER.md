@@ -1,110 +1,102 @@
-# Lablo IPTV: relay leg 286 opening prompt (written by leg 285, 2026-12-04)
+# Lablo IPTV: relay leg 287 opening prompt (written by leg 286, 2026-12-04)
 
-You are leg 286 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
+You are leg 287 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
 
 **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md), Omar 2026-11-28) builds **Lablo 1.1**: a paid app (a 6-week trial per TV, then a lock), 14 new features, Samsung 2020 and up, built for Chromium 68. **v1** is git tag `v1` at `daa8d58`: never move or delete it. Omar's decisions are in RELAY.md's "Phase 2: Omar's decisions" (15 so far).
 
 **Handovers are slim (step 78hd).** Everything that waits on Omar lives in one tracked file, [docs/omar-checklist.md](docs/omar-checklist.md). **Link it; don't copy it.** Add an item when a leg leaves Omar something new, and remove one when he confirms it.
 
 ## Status
-- **Legs 1-284** did every step up to 78x3 (merged as `bfcf626`). Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
-- **Leg 285 (this one): 78x4 refined and about two thirds built, then a mid-step stop at the context check.** Nothing merged; no PR yet.
-  - **The refinement** is written under 78x4 ("Refined in leg 285"): 5 removals per household in any 30 days (rolling); every removal counts, the caller's own too; joins don't count; support's `seat-remove` doesn't count. Past it: **409 `{error: 'conflict', until}`**, `until` = the oldest counted removal + 30 days.
-  - **`2c05d7b` (server, green):**
-    - `apps/web/src/server/licence.ts`: `SEAT_REMOVALS`, `seatRemovalsAt` and the cap in `removeSeat`, read under `lockHousehold`.
-    - `Household.seatRemovals` (`DateTime[]`) with CHECK `Household_seatRemovals`; migration `20261204120000_household_seat_removals`, applied to the **local dev database only**.
-    - CLI `pnpm licence removals-reset (--code | --household <id>) [--yes]`; every household block prints "removals in the last 30 days: N of 5[, one more from …]".
-    - Protocol `seatRemoveRefusalSchema` with 4 samples.
-  - **`56df268` (TV, green):**
-    - `packages/data/src/licence-service.ts` reads a 409's body; a removal gives `{ok: false, failure: 'conflict', until}`, and a 409 without a readable `until` gives `status`.
-    - `apps/tv/src/licence/screens/seats.ts`: `RemoveState` `capped`, an `until` signal, the dialog's zone down to 1 button, focus 0.
-    - `SeatsScreens.tsx`: `removeMessage`, and "Close" alone (`licence-remove-close`).
-    - `licence.removeCapped` in en-licence.ts and ar.ts.
-    - Protocol `SEAT_REMOVALS_MAX` 5 and `SEAT_REMOVALS_DAYS` 30. The server's constant and the engines' stand-in (`tools/engines/src/licence-stand-in.ts`, `StandInHousehold.removals`) both use them.
-  - **`fd8dcf0`:** RELAY's partial notes under 78x4 and progress-log row 285.
+- **Legs 1-285** did every step up to 78x3 and most of 78x4. Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
+- **Leg 286 (this one): 78x4 finished and merged.** PR #320 merged as `4727732`. A household's TVs may now remove 5 TVs in any 30 days; the sixth gets 409 `{error: 'conflict', until}` and the TV says when.
+  - `de864eb`: the e2e in `licence-seats.spec.ts` (en/ar) and the capped dialog in text-fit's Your TVs walk. The walk's removal dialogs moved to row 1, because row 0 is this TV.
+  - `3f2fe41`: the docs (ADR-016 §B/§F, architecture.md "Built in step 78x4", runbook licence.md, omar-checklist §2 and §6).
+    - `seats.ts`: removed dead code (`dialog.focus` after `update`, and its `if (dialog.open)`). It was the mutation run's one survivor.
+    - `licence-household.web.test.ts`: a case with six removal times kept.
+  - **Mutation** (`artifacts/mutate78x4.py`, 44 mutants written first): 43/43 killed; the one survivor was the dead code above.
+  - **Checks:** `pnpm test` 14,139, `test:web` 391, typecheck, lint; `build:tv` within budget.
+  - **CI:** 10/10 after one rerun of `web`. Its browser install took 7 minutes, so `e2e:web` ran into the job's 15-minute cap.
+  - `e88158b`: 78x4 ticked in RELAY, progress-log row 286.
 
 ## Read first (keep it narrow: memory relay-leg-context-budget)
-1. **RELAY.md, step 78x4:** grep `78x4. \*\*Cap seat changes` and read to the `78y1.` line (about 30 lines): the refinement, then "Partial in leg 285" with its **"Left, in order"** list. That list is your plan.
-2. **The e2e:**
-   - `e2e/licence-seats.spec.ts`: the setup (lines 1-113: `config.licence`, the `household()` helper, `rows()`), and the full-code test (from line 238). It is the model for the new test.
-   - `e2e/text-fit.spec.ts`: grep `licence-remove` for the Your TVs walk.
-3. **For the docs:** grep the files; don't read them whole.
-   - ADR-016 §B (from line 76) and §F's removal route.
-   - `docs/architecture.md`'s "Built in step 78x3", the model for a new "Built in step 78x4".
-   - `docs/runbooks/licence.md`: `seat-remove` and "What support does".
-   - `docs/omar-checklist.md` §2 and the step 34 migration list.
-4. **Memory:**
-   - iptv-web-backend-gotchas: leg 285's line under "`prisma migrate dev`", and the race tests.
-   - iptv-text-fit-check, iptv-ui-test-gotchas, mutation-script-windows, iptv-repo-public-lablo, gh-pr-checks-watch-race.
+1. **RELAY.md, step 78y1** (lines 3326-3329; grep `78y1. \*\*Your TVs asks`): the step, leg 255's check of the three ways into the list, and what to refine.
+2. **The code** (licence.js, `apps/tv/src/licence/screens/`):
+   - `seats.ts` lines 279-295: `addTv`, the model (`host.hasPin().then(pin => pin ? host.ask(go) : go())`).
+   - `seats.ts` line 417: the join notice's `'see'` action, `tvs.open(readBackupCode(...))`.
+   - `licence-page.ts` lines 165-172: `see: (code) => seats.tvs.open(code)`.
+   - `licence-page.ts` lines 270-282: "Show the Lablo code" asking the PIN.
+   - `licence-page.ts` line 318: the `'tvs'` action, `seats?.tvs.open(null)`.
+3. **The tests:**
+   - `apps/tv/src/licence/screens/seats.test.ts`: the `setup()` host has `hasPin: () => Promise.resolve(false)` at line 91; grep `addTv` or `asks` for the PIN tests of "Add a TV".
+   - `e2e/licence-household.spec.ts`: the PIN e2e model (`PIN = '4826'`, `pinFields` and `restartWith` from `./profile-edit`, and the step from line 141 with a wrong PIN showing nothing).
+4. **Memory:** iptv-ui-test-gotchas, iptv-text-fit-check, mutation-script-windows (leg 286's line), iptv-repo-public-lablo, gh-pr-checks-watch-race.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean apart from gitignored files.
-   - `log --oneline -4` shows this handover's commit, then `fd8dcf0`, `56df268` and `2c05d7b`, on `7fc9386`. origin/main is `bfcf626`.
+   - `log --oneline -3` shows this handover's commit, then `e88158b` and `4727732` (the merge). origin/main is `4727732`.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-   - Docker's `lablo-web-postgres-1` is up.
-2. **Finish 78x4,** following the "Left, in order" list under it:
-   1. **e2e** in `licence-seats.spec.ts`, en and ar. Fill the stand-in household's `removals` with 5 recent times, or make 5 real removals. A removal from Your TVs then shows the capped words with the date and `licence-remove-close`; Close goes back to the list. Run the whole spec and `licence-seats-api`.
-   2. **text-fit:** add the capped dialog to the Your TVs walk and run it (en/ar × Larger text). The Arabic message is long: look at it.
-   3. **Mutation:** write the list first (it's in RELAY), then run it.
-   4. **Docs:** ADR-016 §B and §F, architecture.md, runbook licence.md, omar-checklist §2 (78x4's calls), and step 34's migration list.
-   5. **Full checks:** `pnpm test`, `test:web`, lint, `build:tv` (sizes), then the PR routine. Tick 78x4.
-3. **Then, in order:** 78y1 (Your TVs asks the parental PIN), 78y2 (Jerusalem in the city list), 78y3 (the relay's room cap). **78y3 must merge before step 34's relay deploy.**
+2. **Step 78y1:**
+   1. Refine it, and write the refinement under the step:
+      - which ways into Your TVs ask the PIN: Licence › "Your TVs" for sure. A full code's "See the TVs" belongs to a TV with no seat, which has typed someone's code; decide whether it asks.
+      - a wrong PIN, and Back on the PIN screen;
+      - where the focus returns.
+   2. Write the tests first (seats.test, the page's test), then the code.
+   3. e2e in en and ar, with and without a PIN. Text-fit only if a screen changes.
+   4. Mutation, docs, the full checks, then the PR routine.
+3. **Then 78y2** (Jerusalem in the city list) **and 78y3** (the relay's room cap). **78y3 must merge before step 34's relay deploy.**
 4. **The Samsung smoke** is next due at leg 290.
 
 ## Git state to expect
 - **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`:
-  - this handover's commit, on `fd8dcf0` (RELAY notes), `56df268` (TV), `2c05d7b` (server), `7fc9386` (leg 284's handover);
-  - pushed to origin; **no PR open**; origin/main is `bfcf626`; the repo is PRIVATE.
+  - this handover's commit, on `e88158b` (the RELAY tick) and `4727732` (PR #320's merge);
+  - pushed to origin; **no PR open**; the repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: the relay never touched it. Its `.wrangler/` is untracked and not ours.
-- **Local dev database** `lablo` is at `20261204120000_household_seat_removals` (test-only). Leg 285 deleted two rows from its `_prisma_migrations` and dropped the column once, cleaning up a stray folder (see the gotchas); `migrate diff` then said "No difference detected". **Nothing is in production.**
+- **Local dev database** `lablo` is at `20261204120000_household_seat_removals`, test-only. **Nothing is in production.**
 - **Gitignored but present:**
-  - `node_modules`, `apps/web/.env`, `.cache/*`;
-  - `apps/web/src/generated/prisma`, regenerated for `seatRemovals`;
-  - `apps/web/.next`, from leg 283: it predates 78x3 and 78x4, so run `pnpm build:web` before any `e2e:web`;
-  - `dist/`, from leg 284, before 78x4: run `pnpm build:tv` before a store-build e2e;
-  - `artifacts/`: leg 284's `mutate78x3*` files, plus `web78x4-red.log`, `web78x4-green.log`, `web78x4-cli.log` and `typecheck78x4.log`.
+  - `node_modules`, `apps/web/.env`, `.cache/*`, `apps/web/src/generated/prisma`;
+  - `apps/web/.next`: built this leg, at 78x4's code;
+  - `dist/`: built this leg, at 78x4's code;
+  - `artifacts/`: `mutate78x4.py`, `mutate78x4-read.py` (it prints each kill's failing test), the group logs and `mutate78x4-out/`, plus the e2e, test and build logs.
 - **Nothing is running.**
 
 ## Verified vs not
-- **Verified in leg 285:**
-  - the new Postgres tests failed on the old code (7 red, for the right reasons), then passed;
-  - `test:web` on licence-household (54 after the protocol move), licence-admin (28) and database: green;
-  - `licence-cli` 27, protocol 110, licence-service 81, the seats screens and i18n 4,090, the stand-in 16;
-  - typecheck, eslint on every touched file, and rights-names, all green.
-- **Not run yet:**
-  - the full `pnpm test` and full `test:web`;
-  - e2e and text-fit;
-  - mutation (the data and TV unit tests were not seen red first: mutation covers that);
-  - `build:tv` and sizes;
-  - CI.
-- **Migrations and deploys:** none in production. Definition of Done items 3-4 are N/A until step 34, which must apply `20261203190043_trial_no_trial`, `20261204090000_trial_lock_country` and `20261204120000_household_seat_removals` with the rest.
+- **Verified in leg 286:**
+  - e2e `licence-seats` 3/3 (run again after the `seats.ts` change), `licence-seats-api` + `licence-household-api` 4/4, and text-fit 4/4;
+  - the capped screenshots in en and ar, normal and Larger text: the 40-character label wraps to two lines in Arabic and fits;
+  - mutation 43/43, every kill read at its intended test;
+  - the full `pnpm test`, the full `test:web`, typecheck, lint and `build:tv`;
+  - CI 10/10.
+- **Not run:** nothing on a real TV this leg (the smoke is due at 290).
+- **Migrations and deploys:** none in production. Definition of Done items 3-4 are N/A until step 34. Its list of migrations still to apply is now in omar-checklist §6: `20261203190043_trial_no_trial`, `20261204090000_trial_lock_country` and `20261204120000_household_seat_removals`.
 
 ## Gotchas and lessons
-**This leg (285), saved in memory:**
-- **`prisma migrate dev --create-only` names the folder by the UTC time now and prints nothing about it** (iptv-web-backend-gotchas). The last migrations carry later hand-picked stamps, so the new folder sorted before them, `ls | tail` missed it, and a hand-written migration deployed after it failed ("column already exists"). Write the folder by hand from `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`, stamped after the last one.
+**This leg (286), saved in memory** (mutation-script-windows, leg 286's line):
+- **A zod/mini mutant written `epochMs.optional()` "killed" with no test run** (`TypeError: epochMs.optional is not a function`, `Tests no tests`). zod/mini has no methods: write `z.optional(epochMs)`. A kill without "N failed" is a load error until shown otherwise.
+- **`screen.update(zone)` already clamps the focus** into the new count and does nothing on a closed screen (`packages/ui/src/focus/navigator.ts`). So `focus()` after `update()`, or an `if (dialog.open)` around it, is dead code.
 
 **Not in memory (this step only):**
-- **78x4's design calls, for omar-checklist §2:** 5 in a rolling 30 days; every removal counts, the caller's own too (leaving frees a seat for a stranger); joins don't count; support's `seat-remove` doesn't count; `removals-reset` forgets all of them.
-- **The cap is read before the seat is looked up.** A capped household gets 409 even for a seat that's gone; a removal answered 404 counts nothing.
-- **The licence service now reads the body of every 409** (join, purchase and voucher too). They still map to `conflict`, or `used` for vouchers, as before. Only the removal parses `until`.
-- **`seats.ts` closes on index 0** in both states: Cancel when asking, Close when capped. The capped zone has 1 button, and focus moves to 0.
+- **text-fit's Your TVs walk** now opens the removal dialog on row 1 and goes back up to row 0 after Close. Row 0 is this TV, which reads "Remove this TV?".
+- **The stand-in's `removals`** is a mutable array on `config.licence.households.get(id)`. The e2e fill it (`unshift` older times, or `push`), then empty it with `splice(0)` so later steps can remove again.
+- **CI's `web` job has a 15-minute cap.** A slow `playwright install --with-deps` (7 minutes here) ran `e2e:web` into it, and GitHub reported the job as "cancel". Read the step times with `gh api repos/Omarmarei/Lablo/actions/jobs/<job>`, then `gh run rerun <run> --failed` once the run completes.
+- **While a rerun registers,** `gh pr checks` briefly says "no checks reported", and `gh run view --json jobs` can return HTTP 502. Poll `gh pr checks --json name,bucket` again after about 30 s.
 
 **Still true from earlier legs** (full lists: `git show 7fc9386:HANDOVER.md` and `git show 8e9970c:HANDOVER.md`, "Gotchas and lessons"):
 - **Editing:** Edit and Write only, never a heredoc, `sed` or an inline script. Commit messages still use `git commit -F - <<'EOF'`.
 - **A `cd` in a Bash call moves the shell's cwd:** use absolute paths, `git -C` and `pnpm --dir`.
-- **Never edit a TV source while `pnpm e2e` runs** (Vite reload).
+- **Never edit a TV source while `pnpm e2e` runs** (Vite reload). **Never start an e2e or a full `pnpm test` while a mutation run edits sources.**
 - **Playwright flags:** write `--project=chromium`, and filter by `file:line` (a quoted `-g` under `cmd /c` finds no tests).
 - **A new `-api` spec goes in both playwright lists;** the next one takes front block `10.240.x.y`.
 - **`e2e:web` after a server commit needs `pnpm build:web` first.**
-- **Bundle sizes:** main.js (Tizen) is 492.9 of 500 KB, settings.js 186.7 of 200, the licence worker 120.1 of 150. licence.js carries the household screens; 78x4 added one string and a little screen code there.
+- **Bundle sizes:** main.js (Tizen) is 492.9 of 500 KB, settings.js 186.7 of 200, licence.js 61.1 of 200, the licence worker 120.4 of 150. 78y1's code goes in licence.js.
 - **CI:**
-  - Known flakes: `auto-next` ar-SA, telemetry 30 s, `epg-declared-300mb`, `search-throttled`, the extras setBusy race, artifact-upload ECONNRESET, the media installs, the phone-remote latency race, text-fit's prayer "Alert" key press, and the XX:59 guide trap. text-fit runs about 16 minutes into e2e 2/2, so a rerun started at XX:40-45 lands on XX:59: check the clock first.
+  - Known flakes: `auto-next` ar-SA, telemetry 30 s, `epg-declared-300mb`, `search-throttled`, the extras setBusy race, artifact-upload ECONNRESET, the media installs (now also `web`'s cap), the phone-remote latency race, text-fit's prayer "Alert" key press, and the XX:59 guide trap.
+  - text-fit runs about 16 minutes into e2e 2/2, so a rerun started at XX:40-45 lands on XX:59: check the clock first.
   - e2e 2/2's 25-minute cap after a slow install: `gh run rerun <run> --failed`.
 - **Shell:**
   - Foreground `sleep` is refused: use `timeout N tail -f /dev/null`.
-  - Docker paths need `MSYS_NO_PATHCONV=1`; the container's psql user is `$POSTGRES_USER` (no `postgres` role).
+  - Docker paths need `MSYS_NO_PATHCONV=1`; the container's psql user is `$POSTGRES_USER`.
   - Python needs `newline=""` and `-X utf8`.
   - No `jq` binary (`gh --jq` works); never a bare `git stash`; no `prettier` in the repo (lint covers it).
 
@@ -118,7 +110,7 @@ You are leg 286 of relay run `iptv-20261101-214120`. **Lablo** is a content-free
   - No team, league or broadcaster names; no vendor SDKs or their test keys.
   - **Never call Paymentwall's API with keys.**
 - **The PR routine** (memory iptv-repo-public-lablo):
-  1. Run the secrets scan on the new commits (`bfcf626..HEAD`).
+  1. Run the secrets scan on the new commits (`4727732..HEAD`).
   2. Flip public with **the exact command alone in its own Bash call**: `gh repo edit Omarmarei/Lablo --visibility public --accept-visibility-change-consequences`.
   3. Wait about 25 s, push, then `gh pr create --body-file`. About 20 s later, confirm all 10 checks.
   4. Poll in bounded foreground loops of up to 9 minutes. Merge on green with `gh pr merge N --merge`.
@@ -131,9 +123,8 @@ You are leg 286 of relay run `iptv-20261101-214120`. **Lablo** is a content-free
 
 ## Open decisions and gates
 All in [docs/omar-checklist.md](docs/omar-checklist.md):
-- §2, **to add when 78x4 merges:** 78x4's calls (listed in the gotchas above).
-- §2: 78x3's three calls, 78x2's "Not now" call, 78x1's no-ID question, and the other answers waiting.
-- §1: the parallel track. §3: counsel.
+- §2: **78x4's calls** (added this leg), 78x3's, 78x2's "Not now" call, 78x1's no-ID question, and the other answers waiting.
+- §1: the parallel track. §3: counsel. §6: step 34's migrations to apply.
 
 ## Checks for Omar
 [docs/omar-checklist.md](docs/omar-checklist.md) §5. Nothing new this leg.
