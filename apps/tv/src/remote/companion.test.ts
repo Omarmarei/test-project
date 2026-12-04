@@ -604,6 +604,17 @@ describe('a phone taken', () => {
     ]);
   });
 
+  it("refuses the QR's phone a helper's settings (step 79d2): a read and a change alike, nothing moves", async () => {
+    const t = await withPhone();
+    t.last().emit('request', { session: 1, body: { k: 'prefs', n: 5 } });
+    t.last().emit('request', { session: 1, body: { k: 'prefs', n: 6, set: { large: true } } });
+    expect(t.last().answers).toEqual([
+      { k: 'ack', re: 5, why: 'refused' },
+      { k: 'ack', re: 6, why: 'refused' },
+    ]);
+    expect([t.nav.top.id, t.activity()]).toEqual([REMOTE_SCREEN, 0]);
+  });
+
   it('refuses a key nothing may take now (here the gate): nothing moves', async () => {
     const t = await withPhone();
     t.gate.on = true;

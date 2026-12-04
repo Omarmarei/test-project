@@ -2,18 +2,20 @@
  * The helper's page's own views (RELAY step 79c2, ADR-017, `/h`): the TVs this phone helps, from
  * its helper store (`helper-store.ts`), each with Connect, Rename and Forget, one form at a time
  * under its TV; then a connect's way (no digits: the phone's key proves it, and the TV asks
- * nothing), the connected card ("Connected to ‹name›", the link's line, the TV's lineup from step
- * 79d1, Disconnect; no tabs until step 79d2), and its ends, each with a way on and "Back to your
- * TVs". `RemotePage` draws these in
+ * nothing), the connected card ("Connected to ‹name›", the link's line, then two tabs: the TV's
+ * lineup from step 79d1 and its settings from step 79d2; Disconnect), and its ends, each with a way
+ * on and "Back to your TVs". `RemotePage` draws these in
  * its helper entry (`remote.ts`'s `startHelpers`); the TV's name lives only on this phone, and a
  * TV without one is its platform's ("Samsung TV", "LG TV"). Every text comes from `catalog.ts`.
  */
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useRef } from 'react';
+import type { RelayPrefsSet } from '@lablo/protocol/relay-frames';
 import { RELAY_HELPER_NAME_MAX } from '@lablo/protocol/relay-frames';
 import type { MessageKey } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
-import type { HelperEnd, HelperTvRow, HelperTvsForm, RemoteLineup, RemoteLink, RemoteView } from './state';
+import { HelperPrefs } from './HelperPrefs';
+import type { HelperEnd, HelperTvRow, HelperTvsForm, RemoteLineup, RemoteLink, RemoteTab, RemoteView } from './state';
 
 type T = (key: MessageKey, values?: Readonly<Record<string, string | number>>) => string;
 
@@ -28,6 +30,10 @@ export interface HelperActs {
   readonly form: (form: { readonly t: HelperTvsForm['t']; readonly id: string; readonly text: string } | null) => void;
   readonly input: (text: string) => void;
   readonly reload: () => void;
+  /** The connected card's tab chosen (step 79d2). */
+  readonly tab: (tab: RemoteTab) => void;
+  /** The TV's settings read, or one changed (step 79d2: the controller's `prefs`). */
+  readonly prefs: (set?: RelayPrefsSet) => void;
 }
 
 /**
@@ -78,7 +84,7 @@ export function helperView(view: RemoteView, t: T, heading: RefObject<HTMLHeadin
     case 'pairing':
       return row === null ? undefined : <OnTheWay t={t} heading={heading} name={tvName(t, row)} acts={page.acts} />;
     case 'connected':
-      return row === null ? undefined : <Connected t={t} heading={heading} name={tvName(t, row)} link={view.link} acts={page.acts} lineup={page.lineup(view.lineup, view.link === 'up')} />;
+      return row === null ? undefined : <Connected t={t} heading={heading} name={tvName(t, row)} view={view} acts={page.acts} lineup={page.lineup(view.lineup, view.link === 'up')} />;
     case 'helperEnded':
       return row === null ? undefined : <Ended t={t} heading={heading} row={row} view={view} acts={page.acts} />;
     default:
@@ -301,25 +307,32 @@ function OnTheWay({ t, heading, name, acts }: { readonly t: T; readonly heading:
   );
 }
 
+/** The connected card's tabs (step 79d2): the TV's lineup, then its settings. */
+const TABS = ['lineup', 'settings'] as const;
+const TAB_TEXT: Readonly<Record<(typeof TABS)[number], MessageKey>> = { lineup: 'remote.tabLineup', settings: 'helper.tabSettings' };
+
 /**
- * Connected (step 79c2): the TV's name, the link's line, the TV's lineup (step 79d1), Disconnect.
- * Step 79d2 adds the helper's tabs here.
+ * Connected (step 79c2): the TV's name, the link's line, two tabs, the TV's lineup (step 79d1) and
+ * its settings (step 79d2), Disconnect. A connect starts on the lineup (the view's tab is `/r`'s
+ * `pad` until one is chosen).
  */
 function Connected({
   t,
   heading,
   name,
-  link,
+  view,
   acts,
   lineup,
 }: {
   readonly t: T;
   readonly heading: RefObject<HTMLHeadingElement | null>;
   readonly name: string;
-  readonly link: RemoteLink;
+  readonly view: Extract<RemoteView, { kind: 'connected' }>;
   readonly acts: HelperActs;
   readonly lineup: ReactNode;
 }): ReactNode {
+  const link = view.link;
+  const tab = view.tab === 'settings' ? 'settings' : 'lineup';
   return (
     <section className="phone__card">
       <h1 ref={heading} tabIndex={-1} className="phone__title">
@@ -329,7 +342,30 @@ function Connected({
         {t(LINK_TEXT[link])}
       </p>
       {link === 'up' ? <p className="phone__muted">{t('helper.tvs.shown')}</p> : null}
-      {lineup}
+      <div className="phone__tabs phone__tabs--2" role="tablist" data-testid="tabs">
+        {TABS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`tab-${id}`}
+            className="phone__tab"
+            aria-selected={tab === id}
+            aria-controls={`panel-${id}`}
+            onClick={() => acts.tab(id)}
+            data-testid={`tab-${id}`}
+          >
+            {t(TAB_TEXT[id])}
+          </button>
+        ))}
+      </div>
+      {tab === 'lineup' ? (
+        <div className="phone__panel" role="tabpanel" id="panel-lineup" aria-labelledby="tab-lineup" data-testid="panel-lineup">
+          {lineup}
+        </div>
+      ) : (
+        <HelperPrefs t={t} prefs={view.prefs} live={link === 'up'} send={acts.prefs} />
+      )}
       <button type="button" className="phone__button" onClick={acts.disconnect} data-testid="tv-disconnect">
         {t('helper.tvs.disconnect')}
       </button>

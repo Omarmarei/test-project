@@ -3,11 +3,12 @@ import type { PhoneEndReason } from '../src/remote/phone-relay';
 import { readRemoteFragment } from '../src/remote/fragment';
 import type { RelayRow } from '@lablo/protocol/relay-frames';
 import { RELAY_HELPER_NAME_MAX } from '@lablo/protocol/relay-frames';
-import type { HelperTvRow, LineupScope, LineupShelf, LineupView, RemoteEvent, RemoteHelper, RemoteHit, RemoteLineup, RemoteSearch, RemoteState, RemoteView } from '../src/remote/state';
+import type { HelperTvRow, LineupScope, LineupShelf, LineupView, RemoteEvent, RemoteHelper, RemoteHit, RemoteLineup, RemotePrefs, RemoteSearch, RemoteState, RemoteView } from '../src/remote/state';
 import {
   helperName,
   phoneKind,
   EMPTY_LINEUP,
+  EMPTY_PREFS,
   EMPTY_SEARCH,
   END_ACTIONS,
   HOME,
@@ -115,29 +116,29 @@ describe('the views', () => {
   });
 
   it('connect when the TV takes the session', () => {
-    expect(connected.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null });
-    expect(run(waiting, { type: 'taken', sas: '222333' }).view).toEqual({ kind: 'connected', sas: '222333', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null });
+    expect(connected.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
+    expect(run(waiting, { type: 'taken', sas: '222333' }).view).toEqual({ kind: 'connected', sas: '222333', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
   });
 
   it('keep a taken session across the link: down while reconnecting, away while the TV’s seat is empty', () => {
     const down = run(connected, { type: 'link', connected: false, tv: false });
-    expect(down.view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null });
+    expect(down.view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
     const away = run(down, { type: 'link', connected: true, tv: false });
-    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null });
-    expect(run(away, { type: 'link', connected: true, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null });
+    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
+    expect(run(away, { type: 'link', connected: true, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
     // A link that is down says down, whatever it said of the TV.
-    expect(run(connected, { type: 'link', connected: false, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null });
+    expect(run(connected, { type: 'link', connected: false, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
   });
 
   it("note a key the TV refused until it takes one, across the link's changes (step 78b1)", () => {
     const refused = run(connected, { type: 'keyAnswer', taken: false });
-    expect(refused.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: 'key', field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null });
+    expect(refused.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: 'key', field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
     // A second refusal, or a taken key with no note, changes nothing.
     expect(reduceRemote(refused, { type: 'keyAnswer', taken: false })).toBe(refused);
     expect(reduceRemote(connected, { type: 'keyAnswer', taken: true })).toBe(connected);
     const away = run(refused, { type: 'link', connected: true, tv: false });
-    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: 'key', field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null });
-    expect(run(away, { type: 'keyAnswer', taken: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null });
+    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: 'key', field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
+    expect(run(away, { type: 'keyAnswer', taken: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
   });
 
   it('take no key answer, field, typing or text answer outside the connected view', () => {
@@ -152,7 +153,7 @@ describe('the views', () => {
 
   it("show the TV's field in the box, with its text; none empties it (step 78c)", () => {
     const search = run(connected, { type: 'field', field: { f: 3, input: 'text', label: 'Search', value: 'ne', max: 40 } });
-    expect(search.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: { f: 3, input: 'text', label: 'Search', max: 40 }, typed: 'ne', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null });
+    expect(search.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: { f: 3, input: 'text', label: 'Search', max: 40 }, typed: 'ne', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
     const typed = run(search, { type: 'typeInput', text: 'news' });
     expect(typed.view).toMatchObject({ field: { f: 3 }, typed: 'news' });
     // A new field's text replaces what was typed.
@@ -232,7 +233,7 @@ const hits = (from: number, count: number): RemoteHit[] => Array.from({ length: 
 
 describe('the search tab (step 78d)', () => {
   it('starts on the pad with the search empty, and switches tabs; a new take starts it again', () => {
-    expect(connected.view).toMatchObject({ tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null });
+    expect(connected.view).toMatchObject({ tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
     const onSearch = run(connected, { type: 'tab', tab: 'search' });
     expect(onSearch.view).toMatchObject({ tab: 'search' });
     expect(reduceRemote(onSearch, { type: 'tab', tab: 'search' })).toBe(onSearch);
@@ -240,7 +241,7 @@ describe('the search tab (step 78d)', () => {
     const typed = run(onSearch, { type: 'searchInput', query: 'ne' });
     // The link going keeps the tab and what was typed.
     expect(run(typed, { type: 'link', connected: false, tv: false }).view).toMatchObject({ tab: 'search', search: { query: 'ne' } });
-    expect(run(typed, { type: 'taken', sas: '654321' }).view).toMatchObject({ tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null });
+    expect(run(typed, { type: 'taken', sas: '654321' }).view).toMatchObject({ tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
   });
 
   it('searches what is typed: loading, its first page in place of the rows before, then the next', () => {
@@ -1281,6 +1282,44 @@ describe("the helper's page (step 79c1)", () => {
         { type: 'searchInput', query: 'news' },
       ] as RemoteEvent[]) {
         expect(run(state, event), `${state.view.kind} ${JSON.stringify(event)}`).toBe(state);
+      }
+    }
+  });
+});
+
+const prefsOf = (state: RemoteState): RemotePrefs | null => (state.view.kind === 'connected' ? state.view.prefs : null);
+
+describe("the helper's settings (step 79d2)", () => {
+  const PREFS = { lang: 'en', large: false, subs: null, size: 'm', bg: 'dark', color: 'white' } as const;
+
+  it('is a tab unread until its first answer: a change keeps the values, and what it asks, on show until its answer, and a new take starts it again', () => {
+    expect(EMPTY_PREFS).toEqual({ values: null, busy: false, note: null, asked: null });
+    expect(connected.view).toMatchObject({ prefs: EMPTY_PREFS });
+    const onSettings = run(connected, { type: 'tab', tab: 'settings' });
+    expect(onSettings.view).toMatchObject({ tab: 'settings', prefs: EMPTY_PREFS });
+    const asked = run(onSettings, { type: 'prefsAsked' });
+    expect(prefsOf(asked)).toEqual({ values: null, busy: true, note: null, asked: null });
+    const answered = run(asked, { type: 'prefsAnswer', values: PREFS });
+    expect(prefsOf(answered)).toEqual({ values: PREFS, busy: false, note: null, asked: null });
+    const changing = run(answered, { type: 'prefsAsked', set: { color: 'yellow', large: true } });
+    expect(prefsOf(changing)).toEqual({ values: PREFS, busy: true, note: null, asked: { color: 'yellow', large: true } });
+    // A refusal keeps the TV's values: what was asked goes from the page.
+    const refused = run(changing, { type: 'prefsNote', note: 'refused' });
+    expect(prefsOf(refused)).toEqual({ values: PREFS, busy: false, note: 'refused', asked: null });
+    // The next ask clears the note; an answer replaces every value and what was asked.
+    expect(prefsOf(run(refused, { type: 'prefsAsked' }))).toEqual({ values: PREFS, busy: true, note: null, asked: null });
+    expect(prefsOf(run(changing, { type: 'prefsAnswer', values: { ...PREFS, large: true, lang: 'ar' } }))).toEqual({ values: { ...PREFS, large: true, lang: 'ar' }, busy: false, note: null, asked: null });
+    expect(prefsOf(run(asked, { type: 'prefsNote', note: 'failed' }))).toEqual({ values: null, busy: false, note: 'failed', asked: null });
+    expect(prefsOf(run(changing, { type: 'prefsNote', note: 'failed' }))).toEqual({ values: PREFS, busy: false, note: 'failed', asked: null });
+    // Tabs and the link keep it; a new take starts it again.
+    expect(prefsOf(run(answered, { type: 'tab', tab: 'lineup' }, { type: 'link', connected: false, tv: false }))).toEqual(prefsOf(answered));
+    expect(run(answered, { type: 'taken', sas: '654321' }).view).toMatchObject({ tab: 'pad', prefs: EMPTY_PREFS });
+  });
+
+  it('moves no view but the connected one', () => {
+    for (const state of [start, connecting, waiting, pairing, run(connected, { type: 'ended', why: 'bye' })]) {
+      for (const event of [{ type: 'prefsAsked' }, { type: 'prefsAnswer', values: PREFS }, { type: 'prefsNote', note: 'failed' }] as RemoteEvent[]) {
+        expect(run(state, event), `${state.view.kind} ${event.type}`).toBe(state);
       }
     }
   });

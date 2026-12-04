@@ -495,6 +495,29 @@ describe('requests', () => {
     expect(await full).toEqual({ ok: true, answer: { k: 'ack', re: 4, why: 'full' } });
   });
 
+  it("take `prefs` only for a helper's prefs (step 79d2), and nothing but `prefs` or an ack for one; prefs isn't a page", async () => {
+    const t = taken();
+    const prefs: RelayTvBody = { k: 'prefs', re: 3, lang: 'ar', large: true, subs: null, size: 'm', bg: 'dark', color: 'white' };
+    const lineup = t.phone.request({ k: 'lineup', of: { t: 'sources' }, from: 0 });
+    // Not a page: it goes while the lineup's page waits.
+    const asked = t.phone.request({ k: 'prefs', set: { large: true } });
+    expect(t.tv.read(t.socket()).map((body) => body?.k)).toEqual(['lineup', 'prefs']);
+    t.tv.send(t.socket(), { ...prefs, re: 2 });
+    expect(await settled(lineup)).toBe('waiting');
+    t.tv.send(t.socket(), { k: 'lineup', re: 3, total: 0, from: 0, rows: [] });
+    t.tv.send(t.socket(), { k: 'results', re: 3, total: 0, from: 0, rows: [] });
+    t.tv.send(t.socket(), { k: 'trusted', re: 3, key: 'A'.repeat(42) + 'E', tv: 'webos', door: 'D'.repeat(21) + 'w' });
+    expect(await settled(asked)).toBe('waiting');
+    t.tv.send(t.socket(), prefs);
+    expect(await asked).toEqual({ ok: true, answer: prefs });
+    t.tv.send(t.socket(), { k: 'lineup', re: 2, total: 0, from: 0, rows: [] });
+    expect(await lineup).toEqual({ ok: true, answer: { k: 'lineup', re: 2, total: 0, from: 0, rows: [] } });
+
+    const refused = t.phone.request({ k: 'prefs' });
+    t.tv.send(t.socket(), { k: 'ack', re: 4, why: 'refused' });
+    expect(await refused).toEqual({ ok: true, answer: { k: 'ack', re: 4, why: 'refused' } });
+  });
+
   it('match each answer to its own request among several waiting', async () => {
     const t = taken();
     const key = t.phone.request({ k: 'key', key: 'OK' });

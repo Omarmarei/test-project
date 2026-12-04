@@ -1,6 +1,8 @@
 import type { RelayAnswer, RelayRequest } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
-import type { RelayAckReason } from '@lablo/protocol/relay-frames';
+import type { RelayAckReason, RelayPrefs } from '@lablo/protocol/relay-frames';
+import type { HelperSettings } from './helper-prefs';
+import { helperPrefs } from './helper-prefs';
 import type { PhoneEditSources, PhoneEdits, PhoneEditsOptions } from './phone-edits';
 import { createPhoneEdits } from './phone-edits';
 import type { PhoneLineup, PhoneLineupOptions, PhoneLineupSources } from './phone-lineup';
@@ -16,6 +18,8 @@ import { createPhoneLineup } from './phone-lineup';
  *   its own (up to 3 at once: the listener's), stopped and forgotten when the session ends
  *   (`left`). Edits run one after another for all of them; one that went through drops every
  *   helper lineup's held rows, so their next pages read afresh.
+ * - **The settings** (step 79d2, helper-prefs.ts): the app's language, "Larger text" and the
+ *   captions, read and changed through Settings' own options; `refused` until main has them.
  * - **Nothing that drives what the TV shows:** a key, text, a search and a play are `refused`, as
  *   is a `trust` (the listener refuses that already). A helper far away never changes the picture.
  * - **Free** while the app shows and the config's gate is down: an alert or the keyboard on the TV
@@ -25,6 +29,8 @@ import { createPhoneLineup } from './phone-lineup';
 export interface HelperRequestsOptions {
   readonly lineup: PhoneLineupSources;
   readonly edits: PhoneEditSources;
+  /** Settings' `language` and `player` (step 79d2; main makes them after the remote host, so read at each `prefs`): none = `refused`. */
+  readonly settings?: () => HelperSettings | null;
   /** The config's gate stops the app (`PhoneKeysOptions.gated`). */
   readonly gated: () => boolean;
   /** The app's lifecycle (`Platform.onLifecycle`), heard for the app's life. */
@@ -76,7 +82,19 @@ export function createHelperRequests(options: HelperRequestsOptions): HelperRequ
           },
           () => acked('refused'),
         );
-      else acked('refused');
+      else if (body.k === 'prefs') {
+        const settings = free() && options.settings !== undefined ? options.settings() : null;
+        let prefs: RelayPrefs | null = null;
+        if (settings !== null)
+          try {
+            prefs = helperPrefs(settings, body.set);
+          } catch {
+            // Settings' values throw before the player is made: nothing changed.
+          }
+        // No settings, or main left their language or player out: refused, as is a read that threw.
+        if (prefs === null) acked('refused');
+        else answer({ k: 'prefs', re: n, lang: prefs.lang, large: prefs.large, subs: prefs.subs, size: prefs.size, bg: prefs.bg, color: prefs.color });
+      } else acked('refused');
     },
     left(id) {
       const lineup = lineups[id];

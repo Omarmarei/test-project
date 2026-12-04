@@ -334,6 +334,8 @@ export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePagePr
     form: (form) => dispatch({ type: 'tvsForm', form }),
     input: (text) => dispatch({ type: 'tvsInput', text }),
     reload: () => window.location.reload(),
+    tab: (tab) => dispatch({ type: 'tab', tab }),
+    prefs: (set) => remote.current?.prefs(set),
   };
   // The helper's lineup (step 79d1): `/r`'s, its channels playing nothing.
   const helperLining: Lining = { ...lining, play: null };
@@ -348,6 +350,13 @@ export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePagePr
     dispatch({ type: 'lineupOpen', view: HOME });
     remote.current?.lineup(scopesOf(HOME));
   }, [helperHome]);
+  // Its Settings tab reads the TV's settings once it is open with the link up and nothing read yet;
+  // a refusal or no answer waits for Try again (step 79d2).
+  const helperRead =
+    entry === 'helper' && view.kind === 'connected' && view.tab === 'settings' && view.link === 'up' && view.prefs.values === null && !view.prefs.busy && view.prefs.note === null;
+  useEffect(() => {
+    if (helperRead) remote.current?.prefs();
+  }, [helperRead]);
   // Back from the helper's section, the focus goes to its button.
   const helped = useRef(false);
   const helperOn = view.kind === 'connected' && view.helper !== null;
@@ -412,8 +421,9 @@ interface Searching {
 
 const REFUSED_TEXT: Readonly<Record<RemoteRefusal, MessageKey>> = { key: 'remote.keyRefused', text: 'remote.typeRefused' };
 
-const TABS: readonly RemoteTab[] = ['pad', 'search', 'lineup'];
-const TAB_TEXT: Readonly<Record<RemoteTab, MessageKey>> = { pad: 'remote.tabPad', search: 'remote.tabSearch', lineup: 'remote.tabLineup' };
+/** `/r`'s tabs (a helper's settings tab is the helper's page's, step 79d2). */
+const TABS = ['pad', 'search', 'lineup'] as const;
+const TAB_TEXT: Readonly<Record<(typeof TABS)[number], MessageKey>> = { pad: 'remote.tabPad', search: 'remote.tabSearch', lineup: 'remote.tabLineup' };
 const KIND_TEXT: Readonly<Record<RemoteHit['kind'], MessageKey>> = { live: 'remote.kind.live', movie: 'remote.kind.movie', series: 'remote.kind.series' };
 const NOTE_TEXT: Readonly<Record<RemoteSearchNote, MessageKey>> = {
   locked: 'remote.searchLocked',

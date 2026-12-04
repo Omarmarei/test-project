@@ -661,6 +661,61 @@ describe("the remote page's controller", () => {
     ]);
   });
 
+  const prefsEvents = (events: RemoteEvent[]): RemoteEvent[] => events.filter((e) => e.type.startsWith('prefs'));
+  const PREFS = { lang: 'en', large: false, subs: null, size: 'm', bg: 'dark', color: 'white' } as const;
+
+  it("reads and changes a helper's settings outside the page queue, one in flight; the changes made meanwhile go together, the newest of each (step 79d2)", async () => {
+    const s = setup();
+    const p = paging(s);
+    s.remote.lineup([NEWS]);
+    s.remote.prefs();
+    s.remote.prefs({ large: true });
+    // A read while one is on its way asks nothing more: its answer carries the six.
+    s.remote.prefs();
+    s.remote.prefs({ color: 'cyan', large: false });
+    s.remote.prefs({ size: 'l' });
+    expect(p.sent()).toEqual([
+      { k: 'lineup', n: 2, of: NEWS, from: 0 },
+      { k: 'prefs', n: 3 },
+    ]);
+    await p.answer({ k: 'prefs', re: 3, ...PREFS });
+    expect(p.sent()[2]).toEqual({ k: 'prefs', n: 4, set: { large: false, color: 'cyan', size: 'l' } });
+    await p.answer({ k: 'prefs', re: 4, ...PREFS, color: 'cyan', size: 'l' });
+    expect(p.sent()).toHaveLength(3);
+    // Each ask says what it changes, so the page shows it until the answer.
+    expect(prefsEvents(s.events.slice(p.count))).toEqual([
+      { type: 'prefsAsked' },
+      { type: 'prefsAnswer', values: PREFS },
+      { type: 'prefsAsked', set: { large: false, color: 'cyan', size: 'l' } },
+      { type: 'prefsAnswer', values: { ...PREFS, color: 'cyan', size: 'l' } },
+    ]);
+    // Nothing on its way: a read goes at once.
+    s.remote.prefs();
+    expect(p.sent()[3]).toEqual({ k: 'prefs', n: 5 });
+    // A read while it goes, with no change waiting, sends nothing after it.
+    s.remote.prefs();
+    await p.answer({ k: 'prefs', re: 5, ...PREFS });
+    expect(p.sent()).toHaveLength(4);
+  });
+
+  it("notes a helper's settings the TV refused, for any reason, and one with no answer", async () => {
+    const s = setup();
+    const p = paging(s);
+    s.remote.prefs({ large: true });
+    await p.answer({ k: 'ack', re: 2, why: 'refused' });
+    s.remote.prefs();
+    await p.answer({ k: 'ack', re: 3, why: 'busy' });
+    s.remote.prefs({ lang: 'ar' });
+    s.socket().drop(1006);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(p.sent()).toHaveLength(3);
+    expect(prefsEvents(s.events.slice(p.count)).filter((e) => e.type === 'prefsNote')).toEqual([
+      { type: 'prefsNote', note: 'refused' },
+      { type: 'prefsNote', note: 'refused' },
+      { type: 'prefsNote', note: 'failed' },
+    ]);
+  });
+
   it("settles a key's promise on the TV's answer, or on its loss, so a held key's next waits for it (step 78h2)", async () => {
     const s = setup();
     const tv = taken(s);

@@ -3729,6 +3729,24 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
 - **Tests:** TV units (phone-lineup +4, phone-edits +3, helper-link +2, lazy-file +1, helper-requests 6, helper-serve 5, remote-file's load); `apps/web/test/helper-tvs.test.ts` +3; the e2e `phone-remote-api.spec.ts` "the helper's lineup (step 79d1)" (en and ar; the PIN written to the profile after the two "Allow"s).
 - **Mutation** (`artifacts/mutate79d1.py`, the list first): 56/56 (the lock filter 15, the helper requests 17, main's link, `serveHelpers` and `fetch()` 12, the phone's panel 7, the wiring 5 by `build:web` + the e2e), a passing control per group, each kill read at its line. The first run's one survivor (an edit of a channel with a name edit read as locked) was closed in `phone-edits.test.ts`. Not listed: see ADR-017.
 
+**Built in step 79d2: the helper's settings** (RELAY 79d2; ADR-017's "Built in step 79d2"):
+- **protocol** (`relay-frames.ts`): phone `prefs {n, set?}`, TV `prefs {re, lang, large, subs, size, bg, color}`; the six lists `RELAY_APP_LANGS`, `RELAY_SUBTITLE_LANGS`, `RELAY_SUBTITLE_SIZES`, `RELAY_CAPTION_BACKGROUNDS`, `RELAY_CAPTION_COLORS` (the TV's own, pinned by `helper-prefs.test.ts`); types `RelayPrefsSet`, `RelayPrefs`.
+- **data:** `RelayService.answer` seals a `prefs` as it is (no `fitPage`).
+- **remote.js:**
+  - `remote/helper-prefs.ts`: `helperPrefs(settings, set)` changes each value that differs through Settings' own setter, the language last, and answers the six; null without both of `SettingsOptions`' `language` and `player`.
+  - `remote/helper-requests.ts` routes `prefs`: refused while not free, with no settings, or when reading them throws. The companion refuses a QR phone's `prefs`.
+  - `remote/HelperMark.tsx`: `watchLang(root, changed)` (a `MutationObserver` on `<html lang>`) paints the mark again after a language switch.
+- **main.js:** the remote host's options gain `settings: () => settingsOptions`; `lazy/remote-file.ts`'s `createRemoteFileHost` forwards `settings` to remote.js (it had dropped it: every `prefs` was refused).
+  - Sizes (Tizen): main.js 496.9 KB of 500 (+0.1), remote.js 29.4 KB (+1.1), the relay worker 126.2 KB of 150 (+1.4, the `prefs` schemas). No changed file brings a new core-js module (per-file probe).
+- **The phone:**
+  - `phone-relay.ts`'s `answers()` matches an answer to a request of its own kind.
+  - `state.ts`: `RemoteTab` gains `settings`; the connected view's `prefs` (`RemotePrefs {values, busy, note, asked}`, `EMPTY_PREFS`; events `prefsAsked` (with `set`), `prefsAnswer`, `prefsNote`; a take resets it).
+  - `remote.ts`: the controller's `prefs(set?)`: one on its way, changes made meanwhile merged (the newest of each) and sent after its answer, a read meanwhile asks nothing.
+  - `HelperPrefs.tsx` (new): the Settings tab's six as rows of `aria-pressed` buttons (48 px taps), what a change asks shown until the answer, all waiting while busy or with the link down, "Reading your TV's settings…" before the first answer, a refusal or no answer with Try again. `HelperTvs.tsx`'s connected card: tabs "Channels" and "Settings". `RemotePage.tsx`: the helper's acts, and the first read when the tab opens. Words `helper.tabSettings`, `helper.prefs.*` (en, ar). CSS `.phone__options`, `.phone__option`.
+- **Tests:** protocol +1, relay-service +1, companion +1, helper-requests +3, `helper-prefs.test.ts` 6, helper-mark +1 (`watchLang`), remote-file's `base`, phone-relay +1, remote-state +2, remote-controller +2, helper-tvs +8 (a new describe), phone-catalog's words; the e2e `phone-remote-api.spec.ts` "the helper's settings (step 79d2)" (en and ar: Larger text and yellow captions set from `/h`, the language switched both ways with a channel playing on, the mark following, fits at 412 and 320 px).
+- **The e2e's join budget:** `playwright.web.config.ts`'s `tv-helpers` project runs every test whose title has "(step 79" one at a time, first; `tv` leaves them out (`grepInvert`). The busiest minute of 127.0.0.1's joins fell from 62 (two refused) to 43 of 60.
+- **Mutation** (`artifacts/mutate79d2.py`, the list first): 80/80 (helper-prefs 19, the TV's routes, the companion, remote-file and `watchLang` 14, data and `answers()` 3, state and the controller 21, the phone's view 19, the wiring 4 by `build:web` + the e2e), a passing control per group, each kill read at its planned line. The first run's two survivors were closed by new tests: helper-requests with no `settings` getter at all (refused), and the controller's read while one is on its way with no change waiting (nothing sent after). Not listed: see ADR-017.
+
 ## 4. Build tooling and test strategy
 
 **Build pipeline** (`tools/build/build-tv.ts`):

@@ -5,8 +5,11 @@ import type { RelayRow } from './relay-frames';
 import {
   RELAY_ACCEPT_BODY_MAX_BYTES,
   RELAY_ACK_REASONS,
+  RELAY_APP_LANGS,
   RELAY_BODY_MAX_BYTES,
   RELAY_BODY_VERSION,
+  RELAY_CAPTION_BACKGROUNDS,
+  RELAY_CAPTION_COLORS,
   RELAY_CHANNEL_NAME_MAX,
   RELAY_CHANNEL_NUMBER_MAX,
   RELAY_CHANNEL_OPS,
@@ -22,6 +25,8 @@ import {
   RELAY_PAGE_ROWS_MAX,
   RELAY_QUERY_MAX_CHARS,
   RELAY_REQUEST_MAX,
+  RELAY_SUBTITLE_LANGS,
+  RELAY_SUBTITLE_SIZES,
   RELAY_TEXT_MAX_CHARS,
   RELAY_TV_PLATFORMS,
   readPhoneBody,
@@ -218,6 +223,39 @@ describe('the relay bodies (ADR-017, step 77b2)', () => {
     const trusted = { k: 'trusted', re: 3, key: KEY32, tv: 'webos', door: DOOR };
     expect(readTvBody(JSON.stringify(trusted))).toEqual(trusted);
     for (const door of ['C'.repeat(21) + 'B', 'C'.repeat(22) + 'g', 'C'.repeat(20) + 'g', KEY32, 7, undefined]) expect([door, tv({ ...trusted, door })]).toEqual([door, false]);
+  });
+
+  it("reads and changes a helper's settings (step 79d2): `prefs` asks with what to change, and the answer carries all six after it", () => {
+    expect(RELAY_APP_LANGS).toEqual(['en', 'ar']);
+    expect(RELAY_SUBTITLE_LANGS).toEqual(['ar', 'en']);
+    expect(RELAY_SUBTITLE_SIZES).toEqual(['s', 'm', 'l']);
+    expect(RELAY_CAPTION_BACKGROUNDS).toEqual(['dark', 'none', 'solid']);
+    expect(RELAY_CAPTION_COLORS).toEqual(['white', 'yellow', 'cyan', 'green']);
+    const ask = { k: 'prefs', n: 4 };
+    expect(readPhoneBody(JSON.stringify(ask))).toEqual(ask);
+    const set = { k: 'prefs', n: 5, set: { lang: 'ar', large: true, subs: null, size: 'l', bg: 'solid', color: 'yellow' } };
+    expect(readPhoneBody(JSON.stringify(set))).toEqual(set);
+    // Any of the six alone; an empty set changes nothing and reads. `subs: null` turns them off.
+    for (const one of [{ lang: 'en' }, { large: false }, { subs: 'ar' }, { subs: null }, { size: 's' }, { bg: 'none' }, { color: 'green' }, {}]) expect([one, phone({ ...ask, set: one })]).toEqual([one, true]);
+    // Only the lists' values.
+    for (const bad of [{ lang: 'fr' }, { lang: null }, { large: 'on' }, { large: null }, { subs: 'fr' }, { size: 'xl' }, { size: null }, { bg: 'clear' }, { color: 'red' }, { color: null }]) {
+      expect([bad, phone({ ...ask, set: bad })]).toEqual([bad, false]);
+    }
+    for (const bad of [null, 'ar', 7]) expect([bad, phone({ ...ask, set: bad })]).toEqual([bad, false]);
+    expect(phone({ ...ask, n: 0 })).toBe(false);
+    const prefs = { k: 'prefs', re: 5, lang: 'ar', large: true, subs: null, size: 'l', bg: 'solid', color: 'yellow' };
+    expect(readTvBody(JSON.stringify(prefs))).toEqual(prefs);
+    expect(readTvBody(JSON.stringify({ ...prefs, subs: 'en' }))).toEqual({ ...prefs, subs: 'en' });
+    // Every one of the six, each from its list.
+    for (const key of ['lang', 'large', 'subs', 'size', 'bg', 'color']) {
+      const without: Record<string, unknown> = { ...prefs };
+      delete without[key];
+      expect([key, tv(without)]).toEqual([key, false]);
+    }
+    for (const bad of [{ lang: 'fr' }, { large: 1 }, { subs: 'fr' }, { size: 'xl' }, { bg: 'clear' }, { color: 'red' }, { re: 0 }]) expect([bad, tv({ ...prefs, ...bad })]).toEqual([bad, false]);
+    // Each direction its own.
+    expect(tv(set)).toBe(false);
+    expect(phone(prefs)).toBe(false);
   });
 
   it('pages at most 200 rows', () => {

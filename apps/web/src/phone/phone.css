@@ -171,6 +171,11 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* A helper's two tabs (RELAY step 79d2): the lineup and the TV's settings, half each. */
+.phone__tabs--2 {
+  grid-template-columns: repeat(2, minmax(max-content, 1fr));
+}
+
 .phone__tab {
   min-width: 0;
   min-height: 3rem;
@@ -504,6 +509,45 @@ a.phone__act {
   margin: 1rem 0 0;
   padding: 0;
   border: 0;
+}
+
+/*
+ * A helper's settings (RELAY step 79d2): a setting's choices as buttons side by side, the chosen one
+ * pressed; each grows to share the row, and one that doesn't fit goes to the next row (no label
+ * spills or wraps on a 320 px phone). Each is a 48 px tap at least.
+ */
+.phone__options {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 -0.25rem;
+}
+
+.phone__option {
+  flex: 1 1 auto;
+  min-width: 3rem;
+  min-height: 3rem;
+  margin: 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+}
+
+.phone__option[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  font-weight: 700;
+}
+
+.phone__option:disabled {
+  opacity: 0.6;
+}
+
+.phone__option:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .phone__choice {

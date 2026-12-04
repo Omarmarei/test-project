@@ -34,7 +34,7 @@
  *   (`HelperEnd`); the list again clears `helping`. Neither view follows the client's events.
  */
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
-import type { RelayEdit, RelayPhoneBody, RelayRow, RelayTvPlatform } from '@lablo/protocol/relay-frames';
+import type { RelayEdit, RelayPhoneBody, RelayPrefs, RelayPrefsSet, RelayRow, RelayTvPlatform } from '@lablo/protocol/relay-frames';
 import { RELAY_CHANNEL_NUMBER_MAX, RELAY_HELPER_NAME_MAX, RELAY_LISTS_MAX, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import type { ApiResult } from '../phone/api';
 import { normalizeCode } from '../phone/code';
@@ -54,8 +54,22 @@ export interface RemoteField {
 /** What the TV refused last: a pad key or the box's text. */
 export type RemoteRefusal = 'key' | 'text';
 
-/** The connected card's tabs: the pad and the box, the search (step 78d), the lineup (step 78e2). */
-export type RemoteTab = 'pad' | 'search' | 'lineup';
+/** The connected card's tabs: the pad and the box, the search (step 78d), the lineup (step 78e2); a helper's settings (step 79d2, the helper's page only). */
+export type RemoteTab = 'pad' | 'search' | 'lineup' | 'settings';
+
+/**
+ * A helper's settings tab (step 79d2): the TV's six as its last `prefs` answer gave them (null
+ * before the first), a read or a change on its way (`busy`) and what that change asks (`asked`,
+ * shown until its answer), and why the last one didn't go: the TV refused it, or no answer came.
+ */
+export interface RemotePrefs {
+  readonly values: RelayPrefs | null;
+  readonly busy: boolean;
+  readonly note: RemotePrefsNote | null;
+  readonly asked: RelayPrefsSet | null;
+}
+export type RemotePrefsNote = 'refused' | 'failed';
+export const EMPTY_PREFS: RemotePrefs = { values: null, busy: false, note: null, asked: null };
 
 /** The panel a pick (`play`) came from: the search's hits or the lineup's channels. */
 export type RemotePanel = 'search' | 'lineup';
@@ -505,6 +519,8 @@ export type RemoteView =
       readonly lineup: RemoteLineup;
       /** "Keep this phone as a helper" in place of the tabs (step 79a3), or null. */
       readonly helper: RemoteHelper | null;
+      /** A helper's settings (step 79d2). */
+      readonly prefs: RemotePrefs;
     }
   | { readonly kind: 'ended'; readonly why: PhoneEndReason }
   /** The helper's page (step 79c1): the TVs this phone helps, a form, a note. */
@@ -590,6 +606,12 @@ export type RemoteEvent =
   | { readonly type: 'helperAnswer'; readonly note: HelperNote | null }
   /** Cancel, Back or Done: the tabs again. */
   | { readonly type: 'helperClose' }
+  /** A helper's settings read or changed (step 79d2): the `prefs` went to the TV, with what it changes. */
+  | { readonly type: 'prefsAsked'; readonly set?: RelayPrefsSet }
+  /** The TV's six after it. */
+  | { readonly type: 'prefsAnswer'; readonly values: RelayPrefs }
+  /** It didn't go: the TV refused it, or no answer came. */
+  | { readonly type: 'prefsNote'; readonly note: RemotePrefsNote }
   | { readonly type: 'ended'; readonly why: PhoneEndReason }
   /** The helper's page (step 79c1): the TVs as the store gave them, the last kept first (null: the store won't open). */
   | { readonly type: 'tvs'; readonly rows: readonly HelperTvRow[] | null }
@@ -722,7 +744,7 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
       return following(view) ? { ...state, tvLang: tvLangOf(event.lang), view: { kind: 'pairing', sas: event.sas } } : state;
     case 'taken':
       return following(view)
-        ? { ...state, view: { kind: 'connected', sas: event.sas, link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null } }
+        ? { ...state, view: { kind: 'connected', sas: event.sas, link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS } }
         : state;
     case 'helperOpen':
     case 'helperInput':
@@ -762,12 +784,26 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
     case 'played':
       if (view.kind !== 'connected') return state;
       return event.panel === 'search' ? searched(state, view, event) : lined(state, view, event);
+    case 'prefsAsked':
+    case 'prefsAnswer':
+    case 'prefsNote':
+      return view.kind === 'connected' ? { ...state, view: { ...view, prefs: prefsAfter(view.prefs, event) } } : state;
     default:
       return view.kind === 'connected' ? searched(state, view, event) : state;
   }
 }
 
 type Connected = Extract<RemoteView, { kind: 'connected' }>;
+
+/**
+ * A helper's settings after `event` (step 79d2): an ask clears the note and keeps the values on show,
+ * with what it changes, until its answer; a note drops what was asked.
+ */
+function prefsAfter(prefs: RemotePrefs, event: Extract<RemoteEvent, { type: 'prefsAsked' | 'prefsAnswer' | 'prefsNote' }>): RemotePrefs {
+  if (event.type === 'prefsAsked') return { values: prefs.values, busy: true, note: null, asked: event.set ?? null };
+  if (event.type === 'prefsAnswer') return { values: event.values, busy: false, note: null, asked: null };
+  return { values: prefs.values, busy: false, note: event.note, asked: null };
+}
 type SearchEvent = Extract<RemoteEvent, { type: 'searchInput' | 'searchMore' | 'searchAnswer' | 'searchNote' | 'played' }>;
 type LineupEvent = Extract<RemoteEvent, { type: 'lineupOpen' | 'lineupMore' | 'lineupAnswer' | 'lineupNote' | 'played' }>;
 type EditEvent = Extract<RemoteEvent, { type: 'editRow' | 'editForm' | 'editInput' | 'editBad' | 'editSent' | 'edited' | 'editLists' }>;

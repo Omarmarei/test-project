@@ -3,12 +3,12 @@
  * frames `@lablo/crypto`'s relay session seals. A body is a JSON object, as UTF-8; the relay sees
  * only the sealed bytes.
  *
- *   phone → TV   hello key text search play lineup edit trust bye     (each but bye with `n`)
- *   TV → phone   hello ack results lineup field trusted bye           (answers carry `re: n`)
+ *   phone → TV   hello key text search play lineup edit trust prefs bye     (each but bye with `n`)
+ *   TV → phone   hello ack results lineup field trusted prefs bye           (answers carry `re: n`)
  *
  * Every phone body but `bye` gets exactly one answer: `results` for `search`, `lineup` for
- * `lineup`, `trusted` for a `trust` the TV allowed (step 79a1), `ack` for the rest (`why` when the
- * TV refused it). The TV's hello rides in the accept;
+ * `lineup`, `trusted` for a `trust` the TV allowed (step 79a1), `prefs` for a helper's `prefs`
+ * (step 79d2), `ack` for the rest (`why` when the TV refused it). The TV's hello rides in the accept;
  * the phone's reveals the bytes it committed to (`np`), and the TV acks it once it takes the session.
  * A phone keeps one page request (`search`, `lineup`) in flight; a page holds at most
  * `RELAY_PAGE_ROWS_MAX` rows and fits one body (`relayPageRows`). The senders pace themselves under
@@ -117,6 +117,17 @@ export const RELAY_FAVOURITE_OPS = ['add', 'remove', 'move', 'newList', 'rename'
 export const RELAY_GROUP_OPS = ['hide', 'show', 'move'] as const;
 /** data's `ChannelChange` ops but `lock` and `unlock`: the PIN stays on the TV. */
 export const RELAY_CHANNEL_OPS = ['hide', 'show', 'rename', 'number', 'reset'] as const;
+/**
+ * A helper's settings (step 79d2), each the TV's own list, pinned by apps/tv's helper-prefs.test.ts:
+ * the app's languages (onboarding's `LANGUAGES`), the subtitles' languages (`TRACK_LANGS`; none is
+ * null), their sizes (`SUBTITLE_SIZES`), the captions' box (`CAPTION_BACKGROUNDS`) and colour
+ * (`CAPTION_COLORS`).
+ */
+export const RELAY_APP_LANGS = ['en', 'ar'] as const;
+export const RELAY_SUBTITLE_LANGS = ['ar', 'en'] as const;
+export const RELAY_SUBTITLE_SIZES = ['s', 'm', 'l'] as const;
+export const RELAY_CAPTION_BACKGROUNDS = ['dark', 'none', 'solid'] as const;
+export const RELAY_CAPTION_COLORS = ['white', 'yellow', 'cyan', 'green'] as const;
 
 const requestNumber = z.int().check(z.gte(1), z.lte(RELAY_REQUEST_MAX));
 /** The TV's count of the `field` bodies it sent: 1, 2, … (step 78c). */
@@ -182,6 +193,19 @@ const edit = z.discriminatedUnion('kind', [
 ]);
 export type RelayEdit = z.infer<typeof edit>;
 
+/** A helper's settings (step 79d2): the app's language, "Larger text", and the subtitles' language (null: none), size, box and colour. */
+const prefs = {
+  lang: z.enum(RELAY_APP_LANGS),
+  large: z.boolean(),
+  subs: z.nullable(z.enum(RELAY_SUBTITLE_LANGS)),
+  size: z.enum(RELAY_SUBTITLE_SIZES),
+  bg: z.enum(RELAY_CAPTION_BACKGROUNDS),
+  color: z.enum(RELAY_CAPTION_COLORS),
+};
+/** What a `prefs` changes: any of the six. */
+const prefsSet = z.partial(z.object(prefs));
+export type RelayPrefsSet = z.infer<typeof prefsSet>;
+
 /** A phone's body. */
 export const relayPhoneBodySchema = z.discriminatedUnion('k', [
   /**
@@ -207,6 +231,8 @@ export const relayPhoneBodySchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('edit'), n: requestNumber, edit }),
   /** "Keep this phone as a helper" (step 79a1): the long-term key the phone made for this TV, and its name. */
   z.object({ k: z.literal('trust'), n: requestNumber, key: bytes32, name: text(RELAY_HELPER_NAME_MAX) }),
+  /** A helper's settings (step 79d2): read them, changing `set`'s first. */
+  z.object({ k: z.literal('prefs'), n: requestNumber, set: z.optional(prefsSet) }),
   z.object({ k: z.literal('bye') }),
 ]);
 export type RelayPhoneBody = z.infer<typeof relayPhoneBodySchema>;
@@ -260,9 +286,13 @@ export const relayTvBodySchema = z.discriminatedUnion('k', [
    * platform, and its door's name (step 79b2a: where the phone knocks; crypto's `relayDoorName`).
    */
   z.object({ k: z.literal('trusted'), re: requestNumber, key: bytes32, tv: z.enum(RELAY_TV_PLATFORMS), door: bytes16 }),
+  /** A `prefs`'s answer (step 79d2): the six as they are after its change. */
+  z.object({ k: z.literal('prefs'), re: requestNumber, ...prefs }),
   z.object({ k: z.literal('bye') }),
 ]);
 export type RelayTvBody = z.infer<typeof relayTvBodySchema>;
+/** The six settings, as a `prefs` answer carries them. */
+export type RelayPrefs = Omit<Extract<RelayTvBody, { k: 'prefs' }>, 'k' | 're'>;
 
 const requestHead = z.object({ n: requestNumber });
 

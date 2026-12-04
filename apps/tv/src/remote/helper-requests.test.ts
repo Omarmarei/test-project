@@ -2,6 +2,7 @@ import type { RelayAnswer, RelayRequest } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import type { RelayAckReason, RelayEdit } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
+import type { HelperSettings } from './helper-prefs';
 import { createHelperRequests } from './helper-requests';
 import type { PhoneEdits, PhoneEditsOptions } from './phone-edits';
 import type { LineupScope, PhoneLineup, PhoneLineupOptions } from './phone-lineup';
@@ -21,14 +22,47 @@ interface FakeLineup extends PhoneLineup {
   dropped: number;
 }
 
-function setup() {
-  const state = { gated: false, failLineup: false, editWhy: null as RelayAckReason | null | 'throw' };
+/** `noSettings`: main passes no `settings` getter at all (remote.js's options leave it out). */
+function setup(options: { readonly noSettings?: boolean } = {}) {
+  const state = { gated: false, failLineup: false, editWhy: null as RelayAckReason | null | 'throw', settings: 'in' as 'in' | 'none' | 'throw', large: false };
   const lineups: FakeLineup[] = [];
   const edits: { options: PhoneEditsOptions | null; asked: RelayEdit[] } = { options: null, asked: [] };
   let heard: ((event: LifecycleEvent) => void) | null = null;
+  /** Settings' setters a helper's `prefs` called (step 79d2). */
+  const told: string[] = [];
+  const settings: HelperSettings = {
+    language: { current: () => 'ar', set: (lang) => told.push(`lang ${lang}`) },
+    player: {
+      values: () => {
+        if (state.settings === 'throw') throw new Error('no player yet');
+        return {
+          audio: null,
+          subtitles: 'ar',
+          size: 's',
+          picture: 'fit',
+          clock: false,
+          still: null,
+          buffer: 'fast',
+          preview: false,
+          captionBg: 'none',
+          captionColor: 'cyan',
+          largeText: state.large,
+        };
+      },
+      setLargeText: (on) => {
+        told.push(`large ${String(on)}`);
+        state.large = on;
+      },
+      setSubtitles: (lang) => told.push(`subs ${String(lang)}`),
+      setSize: (size) => told.push(`size ${size}`),
+      setCaptionBg: (bg) => told.push(`bg ${bg}`),
+      setCaptionColor: (color) => told.push(`color ${color}`),
+    },
+  };
   const requests = createHelperRequests({
     lineup: {} as PhoneLineupOptions['sources'],
     edits: {} as PhoneEditsOptions['sources'],
+    ...(options.noSettings === true ? {} : { settings: () => (state.settings === 'none' ? null : settings) }),
     gated: () => state.gated,
     lifecycle: (listener) => {
       heard = listener;
@@ -68,7 +102,7 @@ function setup() {
   });
   const answers: Array<[number, RelayAnswer]> = [];
   const ask = (id: number, body: RelayRequest): void => requests.request(id, body, (answer) => answers.push([id, answer]));
-  return { requests, ask, answers, lineups, edits, state, lifecycle: (event: LifecycleEvent) => heard?.(event) };
+  return { requests, ask, answers, lineups, edits, state, told, lifecycle: (event: LifecycleEvent) => heard?.(event) };
 }
 
 const SOURCES: LineupScope = { t: 'sources' };
@@ -157,6 +191,42 @@ describe("a helper's requests on the TV (step 79d1)", () => {
     await flush();
     expect(t.lineups).toHaveLength(3);
     expect(t.lineups[2]!.asked).toEqual([[2, SOURCES, 0]]);
+  });
+
+  it("reads and changes the TV's settings for a helper (step 79d2): each answer carries the six after it", () => {
+    const t = setup();
+    t.ask(2, { k: 'prefs', n: 3 });
+    t.ask(2, { k: 'prefs', n: 4, set: { large: true } });
+    expect(t.answers).toEqual([
+      [2, { k: 'prefs', re: 3, lang: 'ar', large: false, subs: 'ar', size: 's', bg: 'none', color: 'cyan' }],
+      [2, { k: 'prefs', re: 4, lang: 'ar', large: true, subs: 'ar', size: 's', bg: 'none', color: 'cyan' }],
+    ]);
+    expect(t.told).toEqual(['large true']);
+    expect([t.lineups, t.edits.asked]).toEqual([[], []]);
+  });
+
+  it("refuses a helper's settings while it isn't free, before main has them, and when reading them throws: nothing changes", () => {
+    const t = setup();
+    t.lifecycle('hidden');
+    t.ask(1, { k: 'prefs', n: 1, set: { large: true } });
+    t.lifecycle('visible');
+    t.state.gated = true;
+    t.ask(1, { k: 'prefs', n: 2, set: { large: true } });
+    t.state.gated = false;
+    t.state.settings = 'none';
+    t.ask(1, { k: 'prefs', n: 3, set: { large: true } });
+    t.state.settings = 'throw';
+    t.ask(1, { k: 'prefs', n: 4, set: { large: true } });
+    expect(t.answers).toEqual([1, 2, 3, 4].map((n) => [1, { k: 'ack', re: n, why: 'refused' }]));
+    expect(t.told).toEqual([]);
+  });
+
+  it("refuses a helper's settings when main passes no settings getter at all", () => {
+    const t = setup({ noSettings: true });
+    t.ask(1, { k: 'prefs', n: 1 });
+    t.ask(1, { k: 'prefs', n: 2, set: { large: true } });
+    expect(t.answers).toEqual([1, 2].map((n) => [1, { k: 'ack', re: n, why: 'refused' }]));
+    expect(t.told).toEqual([]);
   });
 
   it('refuses a lineup page or an edit that fails', async () => {

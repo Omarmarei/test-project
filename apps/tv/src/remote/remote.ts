@@ -3,6 +3,7 @@ import { addEnglish } from '../i18n/loaded';
 import type { Companion, CompanionOptions } from './companion';
 import { createCompanion } from './companion';
 import { HelperMark } from './HelperMark';
+import type { HelperSettings } from './helper-prefs';
 import type { HelperRequests } from './helper-requests';
 import { createHelperRequests } from './helper-requests';
 import { REMOTE_SCREENS, RemoteScreen } from './RemoteScreen';
@@ -33,7 +34,10 @@ export interface RemoteFile {
   readonly helpers: HelperRequests;
 }
 
-export type RemoteFileOptions = CompanionOptions;
+export interface RemoteFileOptions extends CompanionOptions {
+  /** Settings' `language` and `player` (step 79d2): a helper's settings go through them. */
+  readonly settings?: () => HelperSettings | null;
+}
 
 export function openRemote(options: RemoteFileOptions): RemoteFile {
   // remote.js's English words, in before its screen or the mark paints: main paints neither until this answers.
@@ -43,6 +47,6 @@ export function openRemote(options: RemoteFileOptions): RemoteFile {
     Screen: RemoteScreen,
     screens: REMOTE_SCREENS,
     Mark: HelperMark,
-    helpers: createHelperRequests({ lineup: options.lineup, edits: options.edits, gated: options.keys.gated, lifecycle: options.keys.lifecycle }),
+    helpers: createHelperRequests({ lineup: options.lineup, edits: options.edits, settings: options.settings, gated: options.keys.gated, lifecycle: options.keys.lifecycle }),
   };
 }

@@ -2,7 +2,7 @@ import type { VNode } from 'preact';
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
 import type { ConnectedHelper } from '../lazy/helper-link';
-import { HELPER_MARK_MAX, HelperMarkView } from './HelperMark';
+import { HELPER_MARK_MAX, HelperMarkView, watchLang } from './HelperMark';
 
 /**
  * The helper's mark as drawn (RELAY step 79b3b): nothing with no helper, else a line per connected
@@ -70,5 +70,43 @@ describe("the helper's mark as drawn (RELAY step 79b3b)", () => {
     const mark = HelperMarkView({ i18n: en, helpers: [helper(1, 'A'), helper(2, 'B'), helper(3, 'C'), helper(4, 'D')] })!;
     expect(byTestId(mark, 'helper-mark-line').map(textOf)).toEqual(['A is connected', 'B is connected', 'C is connected']);
     expect(propsOf(mark)).toMatchObject({ 'data-count': 3 });
+  });
+});
+
+describe("the helper's mark follows the page's language (RELAY step 79d2)", () => {
+  /** A MutationObserver stand-in: what it watches, and a way to fire it. */
+  function observers() {
+    const made: Array<{ fire: () => void; watched: Array<[unknown, MutationObserverInit | undefined]>; stopped: number }> = [];
+    class Fake {
+      readonly entry: (typeof made)[number];
+      constructor(callback: () => void) {
+        this.entry = { fire: callback, watched: [], stopped: 0 };
+        made.push(this.entry);
+      }
+      observe(target: unknown, init?: MutationObserverInit): void {
+        this.entry.watched.push([target, init]);
+      }
+      disconnect(): void {
+        this.entry.stopped += 1;
+      }
+    }
+    return { made, Observer: Fake as unknown as typeof MutationObserver };
+  }
+
+  it("hears each change of the root's `lang` (a switch in Settings, or a helper's) until stopped", () => {
+    const { made, Observer } = observers();
+    const root = { lang: 'en-US' } as HTMLElement;
+    const heard: string[] = [];
+    const stop = watchLang(root, (lang) => heard.push(lang), Observer);
+    expect(made).toHaveLength(1);
+    expect(made[0]!.watched).toEqual([[root, { attributes: true, attributeFilter: ['lang'] }]]);
+    (root as { lang: string }).lang = 'ar-US';
+    made[0]!.fire();
+    (root as { lang: string }).lang = 'en-US';
+    made[0]!.fire();
+    expect(heard).toEqual(['ar-US', 'en-US']);
+    expect(made[0]!.stopped).toBe(0);
+    stop();
+    expect(made[0]!.stopped).toBe(1);
   });
 });

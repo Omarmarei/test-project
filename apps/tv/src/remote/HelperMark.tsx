@@ -1,3 +1,5 @@
+import { useSignal } from '@preact/signals';
+import { useEffect } from 'preact/hooks';
 import type { Platform } from '@lablo/platform-api';
 import type { AppI18n } from '../i18n';
 import { pageI18n, useTvLocale } from '../i18n/tv-locale';
@@ -38,8 +40,27 @@ export interface HelperMarkProps {
   readonly helpers: readonly ConnectedHelper[];
 }
 
-/** The mark in the page's language, else the TV's once its catalog is in (as the alerts' root). */
+/**
+ * Calls `changed` with `root`'s `lang` at each change of it, until the answer is called (step
+ * 79d2): the mark's root paints only when the helpers change, and a language switch (Settings', or
+ * a helper's while connected) sets `<html lang>` once its catalog is in.
+ */
+export function watchLang(root: HTMLElement, changed: (lang: string) => void, Observer: typeof MutationObserver = MutationObserver): () => void {
+  const seen = new Observer(() => changed(root.lang));
+  seen.observe(root, { attributes: true, attributeFilter: ['lang'] });
+  return () => seen.disconnect();
+}
+
+/** The mark in the page's language, else the TV's once its catalog is in (as the alerts' root), drawn again at a switch. */
 export function HelperMark({ platform, helpers }: HelperMarkProps) {
   const tv = useTvLocale(platform);
-  return tv === null ? null : <HelperMarkView i18n={pageI18n(tv)} helpers={helpers} />;
+  const lang = useSignal(document.documentElement.lang);
+  useEffect(
+    () =>
+      watchLang(document.documentElement, (next) => {
+        lang.value = next;
+      }),
+    [],
+  );
+  return tv === null ? null : <HelperMarkView key={lang.value} i18n={pageI18n(tv)} helpers={helpers} />;
 }

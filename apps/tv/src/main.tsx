@@ -869,6 +869,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     tv: platform.id === 'webos' ? 'webos' : 'tizen',
     // A phone kept as a helper (step 79b3a): the TV listens for it.
     trusted: () => helperLink.start(),
+    // A helper's settings (step 79d2): Settings' own language and player options, made below.
+    settings: () => settingsOptions,
   });
   openRemote = () => remotePage.open();
   remoteHost.value = remotePage;
