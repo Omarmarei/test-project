@@ -29,7 +29,8 @@ import type { LicenceSource } from './licence-page';
  *   worker (labels opened there), loading first and "Try again" after a failure. OK on a TV asks
  *   "Remove …?" (`LICENCE_REMOVE_SCREEN`: Cancel, Remove); a removal answers the new list, and runs
  *   the licence (`checkNow()`) so the page's count and this TV's own licence follow. A seat gone
- *   meanwhile (`unknown`) loads the list again.
+ *   meanwhile (`unknown`) loads the list again. A removal past the household's cap (step 78x4:
+ *   `conflict`) says when one is allowed again, with "Close" alone.
  * - **"Add a TV"** (step 73b2b2: add-tv.ts) before "Close", only on the kept code's list (not a
  *   typed code's) with a host that links: after the parental PIN when one is set (sending the code
  *   to a TV gives that TV the code), as "Show the Lablo code". A TV added loads the list again and
@@ -55,8 +56,11 @@ export type JoinAction = 'join' | 'see';
 export type TvsState = 'loading' | 'ready' | 'failed';
 /** Your TVs' buttons. */
 export type TvsAction = 'retry' | 'add' | 'close';
-/** The removal's dialog: asking, removing, or it failed (it stays to try again). */
-export type RemoveState = 'asking' | 'removing' | 'failed';
+/**
+ * The removal's dialog: asking, removing, it failed (it stays to try again), or `capped`: the
+ * household removed as many TVs as the server allows (step 78x4), with "Close" alone.
+ */
+export type RemoveState = 'asking' | 'removing' | 'failed' | 'capped';
 
 export interface SeatsOptions {
   /** The live screen's navigator. */
@@ -89,6 +93,8 @@ export interface TvsScreen {
   /** The TV the dialog asks about (`null`: no dialog). */
   readonly removing: ReadonlySignal<LicenceSeat | null>;
   readonly remove: ReadonlySignal<RemoveState>;
+  /** While `capped`: when one more removal is allowed (the server's time). */
+  readonly until: ReadonlySignal<number | null>;
   /** The list's screen once opened: its rows draw from it under the dialog too. */
   readonly screen: Screen | null;
   /** The list offers "Add a TV" (step 73b2b2): the kept code's, with a host that links. */
@@ -141,7 +147,10 @@ function tvsZones(state: TvsState, count: number, adds: boolean): ZoneSpec[] {
   ];
 }
 
-const REMOVE_BUTTONS: readonly ZoneSpec[] = [{ kind: 'list', id: 'buttons', axis: 'horizontal', count: 2 }];
+/** The removal dialog's buttons: Cancel and Remove, or "Close" alone once `capped`. */
+function removeZone(state: RemoveState): ZoneSpec {
+  return { kind: 'list', id: 'buttons', axis: 'horizontal', count: state === 'capped' ? 1 : 2 };
+}
 
 export function createSeats(options: SeatsOptions): Seats {
   const { nav, licence, host, editor } = options;
@@ -151,6 +160,7 @@ export function createSeats(options: SeatsOptions): Seats {
   const seats = signal<readonly LicenceSeat[]>([]);
   const removing = signal<LicenceSeat | null>(null);
   const remove = signal<RemoveState>('asking');
+  const until = signal<number | null>(null);
   const adds = signal(false);
   let list: Screen | null = null;
   /** The household the list names (`null`: the kept code's). */
@@ -194,12 +204,13 @@ export function createSeats(options: SeatsOptions): Seats {
     });
     const dialog = nav.push({
       id: LICENCE_REMOVE_SCREEN,
-      zones: REMOVE_BUTTONS,
+      zones: [removeZone('asking')],
       onIntent: (intent) => {
         if (intent === 'BACK') removing.value = null;
         return false;
       },
       onSelect: (focus) => {
+        // Cancel, or "Close" once capped.
         if (focus.index === 0) {
           removing.value = null;
           nav.pop();
@@ -224,6 +235,16 @@ export function createSeats(options: SeatsOptions): Seats {
                 else load();
               }
               void licence.checkNow();
+              return;
+            }
+            if (result.failure === 'conflict') {
+              // Past the household's cap (step 78x4): "Close" alone. The zone's update moves the
+              // focus onto it (a position past a zone's end is clamped) and does nothing once closed.
+              batch(() => {
+                until.value = result.until;
+                remove.value = 'capped';
+              });
+              dialog.update(removeZone('capped'));
               return;
             }
             remove.value = 'failed';
@@ -275,6 +296,7 @@ export function createSeats(options: SeatsOptions): Seats {
     seats,
     removing,
     remove,
+    until,
     adds,
     get screen() {
       return list;

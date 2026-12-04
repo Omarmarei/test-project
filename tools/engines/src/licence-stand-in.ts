@@ -63,7 +63,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
 import { sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
 import type { SealedLabel } from '@lablo/protocol/licence';
-import { LICENCE_DEV_SEED_LABEL, LICENCE_SEATS_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
+import { LICENCE_DEV_SEED_LABEL, LICENCE_SEATS_MAX, SEAT_REMOVALS_DAYS, SEAT_REMOVALS_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
 import type { StandInAnswer } from './pair-stand-in';
 
 /** The check's route. */
@@ -178,6 +178,8 @@ export interface StandInHousehold {
   readonly seats: StandInSeat[];
   /** What its seated TVs are licensed by (step 73c; `null`: nothing). */
   licence: StandInLicence | null;
+  /** Its removals' times, the last `SEAT_REMOVALS_DAYS` days' (step 78x4, as the server's `Household.seatRemovals`). */
+  readonly removals: number[];
 }
 
 const FOUR_FIELDS = 'auth,householdId,secret,tvId';
@@ -289,7 +291,7 @@ export class LicenceStandIn {
   private householdOf(householdId: string, auth: string): StandInHousehold {
     let household = this.households.get(householdId);
     if (household === undefined) {
-      household = { authHash: tokenHash(auth)!, seats: [], licence: null };
+      household = { authHash: tokenHash(auth)!, seats: [], licence: null, removals: [] };
       this.households.set(householdId, household);
     }
     return household;
@@ -359,10 +361,15 @@ export class LicenceStandIn {
     if (household === undefined) return [404, '{"error":"not_found"}'];
     if (household.authHash !== tokenHash(auth)) return [401, '{"error":"unauthorized"}'];
     if (remove) {
+      // The household's cap first, as the server's `SEAT_REMOVALS` (step 78x4).
+      const window = SEAT_REMOVALS_DAYS * 86_400_000;
+      const counted = household.removals.filter((when) => when > this.now() - window);
+      if (counted.length >= SEAT_REMOVALS_MAX) return [409, JSON.stringify({ error: 'conflict', until: counted[counted.length - SEAT_REMOVALS_MAX]! + window })];
       const seat = (request.data as unknown as { seat: string }).seat;
       const at = household.seats.findIndex((one) => one.seat === seat);
       if (at === -1) return [404, '{"error":"not_found"}'];
       household.seats.splice(at, 1);
+      household.removals.splice(0, household.removals.length, ...counted, this.now());
     }
     const seats = household.seats.map((one) => ({ seat: one.seat, label: one.label, addedAt: one.addedAt, seenAt: one.seenAt, self: one.tvId === tvId }));
     return [200, JSON.stringify({ seats })];

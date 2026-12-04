@@ -11,7 +11,7 @@ import { databaseLine, runLicenceCli } from '../admin/licence-cli';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, createHousehold, joinHousehold, LICENCE_PASS_MS, listSeats, LOCK_VOUCHER_BACK_MS, redeemLicence, voucherHash } from '../src/server/licence';
+import { checkLicence, createHousehold, joinHousehold, LICENCE_PASS_MS, listSeats, LOCK_VOUCHER_BACK_MS, redeemLicence, removeSeat, voucherHash } from '../src/server/licence';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { storeRefHash } from '../src/server/stores/products';
 
@@ -113,6 +113,9 @@ const redeem = (tv: LicenceKeys, code: string, d?: LicenceDeps) => call(redeemLi
 const homeBody = (home: HouseholdKeys) => ({ householdId: home.householdId, auth: home.auth });
 const create = (tv: LicenceKeys, home: HouseholdKeys, label: string) => call(createHousehold, 'household', { ...tvBody(tv), ...homeBody(home), label: sealSeatLabel(label, home.labelKey) });
 const join = (tv: LicenceKeys, home: HouseholdKeys, label: string, key: Uint8Array = home.labelKey) => call(joinHousehold, 'seat', { ...tvBody(tv), ...homeBody(home), label: sealSeatLabel(label, key) });
+const remove = (tv: LicenceKeys, home: HouseholdKeys, seat: string) => call(removeSeat, 'seat/remove', { tvId: tv.tvId, secret: tv.secret, ...homeBody(home), seat });
+const seatRemovals = async (home: HouseholdKeys): Promise<Date[]> => (await client.household.findUniqueOrThrow({ where: { id: home.householdId } })).seatRemovals;
+const NO_REMOVALS = 'removals in the last 30 days: 0 of 5';
 
 /** A household made from a real Lablo code (scrypt and all), with its first TV seated. */
 async function household(labels: readonly string[]): Promise<{ code: string; home: HouseholdKeys; key: Uint8Array; tvs: LicenceKeys[]; seats: string[] }> {
@@ -364,7 +367,7 @@ describe('seat-remove', () => {
     const { code, home, seats } = await household(['Living room', 'غرفة النوم', 'Kitchen']);
     const rows = await client.seat.findMany({ orderBy: [{ addedAt: 'asc' }] });
     const seatLines = ['"Living room"', '"غرفة النوم"', '"Kitchen"'].map((label, i) => `  seat ${seats[i]}: ${label}, added ${iso(rows[i]!.addedAt.getTime())}, last seen ${iso(rows[i]!.seenAt.getTime())}`);
-    const head = [DB_LINE, `household ${home.householdId}, made ${iso(T0 + 1000)}`, 'seats: 3 of 5', ...seatLines];
+    const head = [DB_LINE, `household ${home.householdId}, made ${iso(T0 + 1000)}`, 'seats: 3 of 5', ...seatLines, NO_REMOVALS];
     const dry = await run(['seat-remove', '--code', '--seat', seats[1]!], code.toLowerCase().replace(/(.{5})/g, '$1-'));
     expect(dry).toStrictEqual({ status: 0, lines: [...head, `Dry run: would remove seat ${seats[1]}.`, DRY], errors: [], asked: ['Lablo code: '] });
     expect(await client.seat.count()).toBe(3);
@@ -379,6 +382,8 @@ describe('seat-remove', () => {
     expect((await client.seat.findMany({ orderBy: [{ addedAt: 'asc' }], select: { id: true } })).map((seat) => seat.id)).toStrictEqual([seats[0], seats[2]]);
     expect(await client.trial.count()).toBe(3);
     expect(await client.licence.findMany({ select: { id: true, householdId: true } })).toStrictEqual([{ id, householdId: home.householdId }]);
+    // Support's removal isn't one of the TVs' (step 78x4).
+    expect(await seatRemovals(home)).toStrictEqual([]);
     // The removed TV is outside the household now.
     expect(tokenDoc(await check(tvs[1]!))).toMatchObject({ state: 'exempt', seats: 0 });
     expect(tokenDoc(await check(tvs[0]!))).toMatchObject({ state: 'licensed', seats: 2 });
@@ -394,7 +399,7 @@ describe('seat-remove', () => {
     expect(done.lines.at(-1)).toBe('Removed all 2 seats. Trials and licences stay.');
     expect([await client.seat.count({ where: { householdId: home.householdId } }), await client.household.count()]).toStrictEqual([0, 2]);
     expect(await client.seat.findMany({ select: { id: true } })).toStrictEqual([{ id: other.seats[0] }]);
-    expect((await run(['seat-remove', '--household', home.householdId, '--all', '--yes'])).lines.slice(-2)).toStrictEqual(['seats: 0 of 5', 'Removed all 0 seats. Trials and licences stay.']);
+    expect((await run(['seat-remove', '--household', home.householdId, '--all', '--yes'])).lines.slice(-3)).toStrictEqual(['seats: 0 of 5', NO_REMOVALS, 'Removed all 0 seats. Trials and licences stay.']);
   });
 
   it('refuses an unknown seat, an unknown household and a text that isn’t a Lablo code (1), removing nothing', async () => {
@@ -403,13 +408,60 @@ describe('seat-remove', () => {
       const missing = await run(['seat-remove', '--code', '--seat', `${'C'.repeat(21)}A`, ...yes], code);
       expect(missing.status).toBe(1);
       expect(missing.errors).toStrictEqual(['No such seat in this household.']);
-      expect(missing.lines.at(-1)).toMatch(/^ {2}seat /);
+      expect(missing.lines.slice(-2)).toStrictEqual([expect.stringMatching(/^ {2}seat /), NO_REMOVALS]);
     }
     expect(await run(['seat-remove', '--household', `${'D'.repeat(42)}A`, '--all', '--yes'])).toStrictEqual({ status: 1, lines: [DB_LINE], errors: ['No such household.'], asked: [] });
     expect(await run(['seat-remove', '--code', '--all', '--yes'], newHouseholdCode())).toStrictEqual({ status: 1, lines: [DB_LINE], errors: ['No such household.'], asked: ['Lablo code: '] });
     expect(await run(['seat-remove', '--code', '--all', '--yes'], 'U'.repeat(26))).toStrictEqual({ status: 1, lines: [DB_LINE], errors: ['That isn’t a Lablo code.'], asked: ['Lablo code: '] });
     expect(await client.seat.count()).toBe(1);
     expect(home.householdId).toHaveLength(43);
+  });
+});
+
+describe('removals-reset (step 78x4)', () => {
+  /** Five removals by the TVs a day apart from T0 (`tvs[1]` joins again after each), then a sixth refused. */
+  async function capped(home: HouseholdKeys, tvs: readonly LicenceKeys[]): Promise<string> {
+    const seatOf = async (): Promise<string> => (await client.seat.findUniqueOrThrow({ where: { tvIdHash: tvs[1]!.tvIdHash } })).id;
+    for (let day = 0; day < 5; day++) {
+      clock = T0 + day * DAY;
+      expect((await remove(tvs[0]!, home, await seatOf())).status).toBe(200);
+      tokenDoc(await join(tvs[1]!, home, 'Bedroom'));
+    }
+    clock = T0 + 5 * DAY;
+    expect(await remove(tvs[0]!, home, await seatOf())).toStrictEqual({ status: 409, body: { error: 'conflict', until: T0 + 30 * DAY } });
+    return seatOf();
+  }
+
+  it('shows the household’s removals, a dry run forgets nothing, and --yes forgets them: its TVs may remove again', async () => {
+    const other = await household(['Elsewhere', 'Den']);
+    const { code, home, tvs } = await household(['Living room', 'Bedroom']);
+    const seat = await capped(home, tvs);
+    await capped(other.home, other.tvs);
+    const dry = await run(['removals-reset', '--code'], code);
+    expect(dry).toMatchObject({ status: 0, errors: [], asked: ['Lablo code: '] });
+    expect(dry.lines.slice(1, 3)).toStrictEqual([`household ${home.householdId}, made ${iso(T0 + 3000)}`, 'seats: 2 of 5']);
+    expect(dry.lines.slice(-3)).toStrictEqual([`removals in the last 30 days: 5 of 5, one more from ${iso(T0 + 30 * DAY)}`, 'Dry run: would forget 5 removals.', DRY]);
+    expect(await seatRemovals(home)).toHaveLength(5);
+    const done = await run(['removals-reset', '--household', home.householdId, '--yes']);
+    expect(done).toMatchObject({ status: 0, errors: [], asked: [] });
+    expect(done.lines.at(-1)).toBe('Forgot 5 removals. Its TVs may remove 5 in the next 30 days.');
+    expect(await seatRemovals(home)).toStrictEqual([]);
+    // Only that household's.
+    expect(await seatRemovals(other.home)).toHaveLength(5);
+    expect((await remove(tvs[0]!, home, seat)).status).toBe(200);
+    expect((await run(['lookup', '--household', home.householdId])).lines).toContain('removals in the last 30 days: 1 of 5');
+  });
+
+  it('counts only the last 30 days’ removals, and refuses an unknown household or a text that isn’t a Lablo code (1)', async () => {
+    const { home, tvs } = await household(['Living room', 'Bedroom']);
+    await capped(home, tvs);
+    clock = T0 + 32 * DAY;
+    const later = await run(['removals-reset', '--household', home.householdId]);
+    // Days 3 and 4 count; day 2's is 30 days old.
+    expect(later.lines.slice(-3)).toStrictEqual(['removals in the last 30 days: 2 of 5', 'Dry run: would forget 2 removals.', DRY]);
+    expect(await run(['removals-reset', '--household', `${'D'.repeat(42)}A`, '--yes'])).toStrictEqual({ status: 1, lines: [DB_LINE], errors: ['No such household.'], asked: [] });
+    expect(await run(['removals-reset', '--code', '--yes'], 'U'.repeat(26))).toStrictEqual({ status: 1, lines: [DB_LINE], errors: ['That isn’t a Lablo code.'], asked: ['Lablo code: '] });
+    expect(await seatRemovals(home)).toHaveLength(5);
   });
 });
 
@@ -435,6 +487,7 @@ describe('lookup', () => {
         'seats: 2 of 5',
         `  seat ${seats[0]}: "Living room", added ${iso(rows[0]!.addedAt.getTime())}, last seen ${iso(rows[0]!.seenAt.getTime())}`,
         `  seat ${rows[1]!.id}: (doesn’t open with this code), added ${iso(rows[1]!.addedAt.getTime())}, last seen ${iso(rows[1]!.seenAt.getTime())}`,
+        NO_REMOVALS,
         'licences: 2',
         `  licence ${pass}: pass (fake), given ${iso(T0)}, until ${iso(T0 + LICENCE_PASS_MS)}, household ${home.householdId}`,
         `  licence ${second}: pass (fake), given ${iso(T0 + DAY)}, until ${iso(T0 + DAY + LICENCE_PASS_MS)}, household ${home.householdId}`,

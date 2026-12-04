@@ -76,6 +76,16 @@ describe('the arguments', () => {
     expect(parseLicenceArgs(['seat-remove', '--code', '--seat', 'B'.repeat(23)])).toStrictEqual({ error: '--seat is a seat’s id (22 characters)' });
   });
 
+  it('reset the removals of the household a code or an id names (step 78x4), and refuse anything else', () => {
+    expect(parseLicenceArgs(['removals-reset', '--code'])).toStrictEqual({ command: 'removals-reset', household: { by: 'code' }, yes: false });
+    expect(parseLicenceArgs(['removals-reset', '--household', HOUSEHOLD, '--yes'])).toStrictEqual({ command: 'removals-reset', household: { by: 'household', id: HOUSEHOLD }, yes: true });
+    expect(parseLicenceArgs(['removals-reset', '--yes'])).toStrictEqual({ error: 'removals-reset needs --code or --household' });
+    expect(parseLicenceArgs(['removals-reset', '--code', '--household', HOUSEHOLD])).toStrictEqual({ error: 'removals-reset needs --code or --household' });
+    expect(parseLicenceArgs(['removals-reset', '--household', 'A'.repeat(42)])).toStrictEqual({ error: '--household is a household’s id (43 characters)' });
+    expect(parseLicenceArgs(['removals-reset', '--code', '--all'])).toStrictEqual({ error: '--all doesn’t go with removals-reset' });
+    expect(parseLicenceArgs(['removals-reset', '--code', '--seat', SEAT])).toStrictEqual({ error: '--seat doesn’t go with removals-reset' });
+  });
+
   it('look up by any of the five', () => {
     expect(parseLicenceArgs(['lookup', '--voucher', '7K3M9QZT2W4X'])).toStrictEqual({ command: 'lookup', target: { by: 'voucher', code: '7K3M9QZT2W4X' } });
     expect(parseLicenceArgs(['lookup', '--store', 'samsung', '--ref', 'INV-1'])).toStrictEqual({ command: 'lookup', target: { by: 'receipt', store: 'samsung', ref: 'INV-1' } });
@@ -127,8 +137,8 @@ describe('the arguments', () => {
   });
 
   it('refuse an unknown command, options with no command, a value after --code, and unknown options', () => {
-    expect(parseLicenceArgs(['delete'])).toStrictEqual({ error: 'unknown command: voucher, refund, reissue, seat-remove or lookup' });
-    expect(parseLicenceArgs(['--yes'])).toStrictEqual({ error: 'unknown command: voucher, refund, reissue, seat-remove or lookup' });
+    expect(parseLicenceArgs(['delete'])).toStrictEqual({ error: 'unknown command: voucher, refund, reissue, seat-remove, removals-reset or lookup' });
+    expect(parseLicenceArgs(['--yes'])).toStrictEqual({ error: 'unknown command: voucher, refund, reissue, seat-remove, removals-reset or lookup' });
     // The Lablo code is asked for, never taken from the command line (a shell keeps its history).
     const later = { error: 'one command, then its options (--code takes no value: the CLI asks for the code)' };
     expect(parseLicenceArgs(['lookup', '--code', '0123456789ABCDEFGHJKMNPQRS'])).toStrictEqual(later);
@@ -264,7 +274,7 @@ describe('the run', () => {
 
   it('names each command in the usage', () => {
     const text = LICENCE_USAGE.join('\n');
-    for (const command of ['voucher', 'refund', 'reissue', 'seat-remove', 'lookup']) expect(text).toContain(`pnpm licence ${command}`);
+    for (const command of ['voucher', 'refund', 'reissue', 'seat-remove', 'removals-reset', 'lookup']) expect(text).toContain(`pnpm licence ${command}`);
   });
 });
 

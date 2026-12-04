@@ -191,6 +191,29 @@ describe('LicenceStandIn', () => {
     expect((await standIn.answer('POST', LICENCE_SEAT_PATH, listBody(second))).status).toBe(400);
   });
 
+  it('caps a household’s removals as the server does (step 78x4): five in 30 days, then 409 with when one more is allowed', async () => {
+    let now = NOW;
+    const standIn = new LicenceStandIn(() => now);
+    const home = toBase64Url(new Uint8Array(32).fill(3));
+    const auth = toBase64Url(new Uint8Array(32).fill(4));
+    const label = { nonce: toBase64Url(new Uint8Array(24).fill(1)), ct: toBase64Url(new Uint8Array(20).fill(1)) };
+    standIn.household = { state: 'trial', trialEnds: NOW + DAY };
+    const made = await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, new TextEncoder().encode(JSON.stringify({ tvId: TV_ID, secret: SECRET, platform: 'browser', appVersion: '1.1.0', householdId: home, auth, label })));
+    expect(made.status).toBe(200);
+    const remove = (seat: string) => standIn.answer('POST', LICENCE_SEAT_REMOVE_PATH, new TextEncoder().encode(JSON.stringify({ tvId: TV_ID, secret: SECRET, householdId: home, auth, seat })));
+    for (let day = 0; day < 5; day++) {
+      now = NOW + day * DAY;
+      expect((await remove(standIn.seat(home, auth, label).seat)).status).toBe(200);
+    }
+    now = NOW + 29 * DAY;
+    const other = standIn.seat(home, auth, label).seat;
+    expect(await remove(other)).toMatchObject({ status: 409, body: JSON.stringify({ error: 'conflict', until: NOW + 30 * DAY }) });
+    expect(standIn.households.get(home)!.seats).toHaveLength(2);
+    now = NOW + 30 * DAY;
+    expect((await remove(other)).status).toBe(200);
+    expect(standIn.households.get(home)!.removals).toEqual([1, 2, 3, 4, 30].map((day) => NOW + day * DAY));
+  });
+
   it('answers a household’s licence to its seated TVs (step 73c, as the server’s tokenFor); a TV with no seat gets `next`', async () => {
     const standIn = new LicenceStandIn(() => NOW);
     const home = toBase64Url(new Uint8Array(32).fill(3));

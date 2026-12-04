@@ -29,8 +29,9 @@ import { openSettings, toSettingsRow } from './settings-rows';
  *   spaces, joins: back to the page, which says so, with three TVs, "Show the Lablo code" and
  *   "Your TVs". The join sent exactly the seven fields, the label sealed; nothing in the clear.
  * - Your TVs: the three, this one marked, the labels opened; another TV removed (the list and the
- *   page's count follow); this TV removed: the page offers "Add this TV" (the code is kept), which
- *   joins again and shows the code (no PIN set here).
+ *   page's count follow); past the household's cap of removals (step 78x4), one more is refused
+ *   with the day it's allowed again and "Close" alone; this TV removed: the page offers "Add this
+ *   TV" (the code is kept), which joins again and shows the code (no PIN set here).
  * - A full code (English): "See the TVs" lists the typed code's five, one is removed, and the TV
  *   joins.
  */
@@ -199,6 +200,39 @@ for (const { locale, tag } of [
         ['Desktop browser', true],
       ]);
       await expect.poll(() => licence(page).then((v) => v?.seats), { timeout: 30_000 }).toBe(2);
+    });
+
+    await test.step('past the household’s cap (step 78x4): a sixth removal in 30 days says when one is allowed again, "Close" alone; nothing removed', async () => {
+      // The stand-in keeps this test's removal; four older ones before it make five, the oldest 20 days ago.
+      const removals = config.licence.households.get(keys.householdId)!.removals;
+      expect(removals).toHaveLength(1);
+      removals.unshift(...[20, 15, 10, 5].map((days) => Date.now() - days * DAY));
+      const until = removals[0]! + 30 * DAY;
+      await remote.expectFocus('licence-tvs/rows/0');
+      await remote.go('OK', 'licence-remove/buttons/0');
+      await remote.go(next, 'licence-remove/buttons/1');
+      await remote.press('OK');
+      const close = page.getByTestId('licence-remove-close');
+      await expect(close).toBeVisible({ timeout: 30_000 });
+      await remote.expectFocus('licence-remove/buttons/0');
+      expect(await testIds(page, '[data-testid="licence-remove"] [data-testid]')).toEqual(['licence-remove-close']);
+      expect(await close.textContent()).toBe(words['action.close']);
+      const [before, after] = words['licence.removeCapped'].split('{date}') as [string, string];
+      const message = stripIsolates((await page.locator('[data-testid="licence-remove"] .z-dialog__message').textContent()) ?? '');
+      expect(message.startsWith(before) && message.endsWith(after), message).toBe(true);
+      expect(message.slice(before.length, message.length - after.length)).toContain(String(new Date(until).getFullYear()));
+      const removes = config.licence.requests.slice(from).filter((r) => r.path === LICENCE_SEAT_REMOVE_PATH);
+      expect(removes.map((r) => r.status)).toEqual([200, 409]);
+      await page.screenshot({ path: path.join(SHOTS, `licence-seats-${tag}-capped.png`) });
+      // "Close": back to the list, both TVs still there.
+      await remote.go('OK', 'licence-tvs/rows/0');
+      await expect(page.getByTestId('licence-remove')).toHaveCount(0);
+      expect(await rows(page)).toEqual([
+        [ROOMS[1], false],
+        ['Desktop browser', true],
+      ]);
+      // Room again for the next step, as support's `removals-reset` makes it.
+      removals.splice(0);
     });
 
     await test.step('this TV removed: "Remove this TV?"; the page offers "Add this TV", which joins again and shows the code (no PIN set)', async () => {

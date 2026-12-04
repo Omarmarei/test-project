@@ -73,6 +73,8 @@ export const EN_LICENCE = {
   'licence.remove': 'Remove',
   'licence.removing': 'Removing…',
   'licence.removeFailed': "Lablo couldn't remove it. Try again later.",
+  // Step 78x4: the household removed as many TVs as the server allows; {date} is when one more is.
+  'licence.removeCapped': 'Lablo allows 5 removals from a Lablo code in 30 days. You can remove a TV again on {date}, or send a report to support from Settings.',
   // The link screen (RELAY step 73b2a): a phone sends the Lablo code to this TV.
   'licence.have': 'I have a Lablo code',
   'licence.linkTitle': 'Add this TV to your Lablo code',

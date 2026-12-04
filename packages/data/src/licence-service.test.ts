@@ -837,7 +837,8 @@ describe('LicenceService: the seat list and the removal (step 73b1)', () => {
       [{ status: 401 }, 'refused'],
       [{ status: 413 }, 'refused'],
       [{ status: 429 }, 'rate'],
-      [{ status: 409 }, 'conflict'],
+      // A 409 means only a removal past the household's cap (step 78x4): without `until` it isn't one.
+      [{ status: 409 }, 'status'],
       [{ status: 500 }, 'status'],
       ['offline', 'network'],
       [{ body: '{"seats":"none"}' }, 'status'],
@@ -849,6 +850,17 @@ describe('LicenceService: the seat list and the removal (step 73b1)', () => {
       const t = await ready(() => response);
       expect(await t.service.seats({ base: BASE }), JSON.stringify(response).slice(0, 60)).toEqual({ ok: false, failure });
       expect(await t.service.remove({ base: BASE, seat: SEAT_A }), JSON.stringify(response).slice(0, 60)).toEqual({ ok: false, failure });
+    }
+  });
+
+  it('reads a removal’s 409 (step 78x4): `conflict` with when one more removal is allowed; a 409 without it, or to the list, is `status`', async () => {
+    const until = Date.UTC(2026, 11, 31, 9);
+    const capped = await ready(() => ({ status: 409, body: JSON.stringify({ error: 'conflict', until }) }));
+    expect(await capped.service.remove({ base: BASE, seat: SEAT_A })).toEqual({ ok: false, failure: 'conflict', until });
+    expect(await capped.service.seats({ base: BASE })).toEqual({ ok: false, failure: 'status' });
+    for (const body of ['{"error":"conflict"}', '{"error":"conflict","until":-1}', '{"error":"not_found","until":1}', 'not json', `{"error":"conflict","until":${until},"x":"${'x'.repeat(LICENCE_ANSWER_MAX_BYTES)}"}`]) {
+      const t = await ready(() => ({ status: 409, body }));
+      expect(await t.service.remove({ base: BASE, seat: SEAT_A }), body.slice(0, 40)).toEqual({ ok: false, failure: 'status' });
     }
   });
 

@@ -72,9 +72,12 @@ export {
   samsungListResponseSchema,
   SEAT_LABEL_CT_MAX_CHARS,
   SEAT_LABEL_MAX_BYTES,
+  SEAT_REMOVALS_DAYS,
+  SEAT_REMOVALS_MAX,
   sealedLabelSchema,
   seatListRequestSchema,
   seatListResponseSchema,
+  seatRemoveRefusalSchema,
   seatRemoveRequestSchema,
   seatSchema,
   storeRef,
@@ -101,6 +104,7 @@ export type {
   Seat,
   SeatListRequest,
   SeatListResponse,
+  SeatRemoveRefusal,
   SeatRemoveRequest,
 } from './licence';
 

@@ -20,6 +20,13 @@ import { appVersion, base64UrlLength, base64UrlRange, bytes16, bytes32, country,
 
 /** The TVs one licence covers (Omar's decision 2). */
 export const LICENCE_SEATS_MAX = 5;
+/**
+ * A household's removals (step 78x4, decision 15): at most this many in any `SEAT_REMOVALS_DAYS`
+ * days, so a Lablo code shared online can't rotate strangers through its seats. The TV's words
+ * say both numbers.
+ */
+export const SEAT_REMOVALS_MAX = 5;
+export const SEAT_REMOVALS_DAYS = 30;
 /** The longest a token holds after the server's time in it; the TV checks every 12 h. */
 export const LICENCE_TOKEN_MAX_DAYS = 31;
 /** The token's text (a few hundred characters today). */
@@ -114,6 +121,13 @@ export type SeatListRequest = z.infer<typeof seatListRequestSchema>;
 /** `POST /v1/licence/seat/remove`: any TV in the household removes any seat (its own too). */
 export const seatRemoveRequestSchema = z.object({ ...tvFields, ...householdFields, seat: bytes16 });
 export type SeatRemoveRequest = z.infer<typeof seatRemoveRequestSchema>;
+
+/**
+ * A removal's 409 (step 78x4): the household removed as many TVs as the server allows in its
+ * window, and `until` is when one more is allowed again (the server's time).
+ */
+export const seatRemoveRefusalSchema = z.object({ error: z.literal('conflict'), until: epochMs });
+export type SeatRemoveRefusal = z.infer<typeof seatRemoveRefusalSchema>;
 
 /** One TV in the household: a random id the server gives the seat, its sealed label, and when. */
 export const seatSchema = z.object({

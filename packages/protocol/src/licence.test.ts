@@ -17,6 +17,8 @@ import {
   PLATFORMS,
   SEAT_LABEL_CT_MAX_CHARS,
   SEAT_LABEL_MAX_BYTES,
+  SEAT_REMOVALS_DAYS,
+  SEAT_REMOVALS_MAX,
   voucherCode,
 } from './index';
 
@@ -54,6 +56,8 @@ function withLeaf(value: unknown, path: readonly (string | number)[], text: stri
 describe('the limits and lists', () => {
   it('are the ones ADR-016 gives', () => {
     expect(LICENCE_SEATS_MAX).toBe(5);
+    // Step 78x4: a household's removals; the TV's words say both numbers.
+    expect([SEAT_REMOVALS_MAX, SEAT_REMOVALS_DAYS]).toEqual([5, 30]);
     expect(LICENCE_PRODUCTS).toEqual(['pass', 'lifetime']);
     expect(LICENCE_STORES).toEqual(['samsung', 'paymentwall', 'fake']);
     expect(LICENCE_STATES).toEqual(['trial', 'licensed', 'locked', 'exempt']);

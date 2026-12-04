@@ -126,6 +126,15 @@ const TVS_BUTTONS: Readonly<Record<TvsAction, readonly [MessageKey, string]>> = 
   close: ['action.close', 'licence-tvs-close'],
 };
 
+/** The removal dialog's words for its state (`capped`, step 78x4: when one more is allowed). */
+function removeMessage(i18n: AppI18n, removing: LicenceSeat, remove: RemoveState, until: number | null): string {
+  const { t } = i18n;
+  if (remove === 'removing') return t('licence.removing');
+  if (remove === 'failed') return t('licence.removeFailed');
+  if (remove === 'capped' && until !== null) return t('licence.removeCapped', { date: i18n.date(new Date(until), 'full') });
+  return t(removing.self ? 'licence.removeSelfBody' : 'licence.removeBody');
+}
+
 /** Your TVs as drawn, hook-free, with the removal's dialog when `removing` is set; `adds`: "Add a TV" (step 73b2b2). */
 export function TvsScreenView({
   i18n,
@@ -133,6 +142,7 @@ export function TvsScreenView({
   seats,
   removing,
   remove,
+  until = null,
   row,
   button,
   dialogButton,
@@ -143,6 +153,8 @@ export function TvsScreenView({
   seats: readonly LicenceSeat[];
   removing: LicenceSeat | null;
   remove: RemoveState;
+  /** While `capped` (step 78x4): when one more removal is allowed. */
+  until?: number | null;
   row: (index: number) => ItemBinding;
   button: (index: number) => ItemBinding;
   dialogButton: (index: number) => ItemBinding;
@@ -188,13 +200,15 @@ export function TvsScreenView({
         })}
       </div>
       {removing !== null && (
-        <Dialog
-          title={removing.self ? t('licence.removeSelf') : t('licence.removeTitle', { name: seatName(t, removing) })}
-          message={remove === 'removing' ? t('licence.removing') : remove === 'failed' ? t('licence.removeFailed') : t(removing.self ? 'licence.removeSelfBody' : 'licence.removeBody')}
-          testId="licence-remove"
-        >
-          <Button label={t('action.cancel')} {...dialogButton(0)} testId="licence-remove-cancel" />
-          <Button label={t('licence.remove')} {...dialogButton(1)} testId="licence-remove-confirm" />
+        <Dialog title={removing.self ? t('licence.removeSelf') : t('licence.removeTitle', { name: seatName(t, removing) })} message={removeMessage(i18n, removing, remove, until)} testId="licence-remove">
+          {remove === 'capped' ? (
+            <Button label={t('action.close')} {...dialogButton(0)} testId="licence-remove-close" />
+          ) : (
+            <>
+              <Button label={t('action.cancel')} {...dialogButton(0)} testId="licence-remove-cancel" />
+              <Button label={t('licence.remove')} {...dialogButton(1)} testId="licence-remove-confirm" />
+            </>
+          )}
         </Dialog>
       )}
     </div>
@@ -263,6 +277,7 @@ export function TvsScreen({ seats, i18n, binding, focus }: { seats: Seats; i18n:
       seats={tvs.seats.value}
       removing={asking ? tvs.removing.value : null}
       remove={tvs.remove.value}
+      until={tvs.until.value}
       row={(i) => rows.item(i)}
       button={(i) => buttons.item(i)}
       dialogButton={(i) => dialog!.item(i)}

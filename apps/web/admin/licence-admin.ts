@@ -165,17 +165,27 @@ export interface HouseholdFound {
   readonly createdAt: Date;
   /** In the order they came, then by id byte by byte (as the seat list). */
   readonly seats: SeatRow[];
+  /** Its TVs' removal times as kept (step 78x4): `seatRemovalsAt` says which still count. */
+  readonly seatRemovals: Date[];
 }
 
 /** The household and its seats; null when no row has the id. */
 export async function findHousehold(client: PrismaClient, householdId: string): Promise<HouseholdFound | null> {
-  const row = await client.household.findUnique({ where: { id: householdId }, select: { createdAt: true } });
+  const row = await client.household.findUnique({ where: { id: householdId }, select: { createdAt: true, seatRemovals: true } });
   if (row === null) return null;
   const seats = await client.$queryRaw<SeatRow[]>`
     SELECT "id", "labelNonce", "labelCt", "addedAt", "seenAt" FROM "Seat"
     WHERE "householdId" = ${householdId}
     ORDER BY "addedAt", "id" COLLATE "C"`;
-  return { id: householdId, createdAt: row.createdAt, seats };
+  return { id: householdId, createdAt: row.createdAt, seats, seatRemovals: row.seatRemovals };
+}
+
+/**
+ * Forgets the household's removals (step 78x4), so its TVs may remove `SEAT_REMOVALS.limit` TVs
+ * again. One UPDATE: it takes the row's lock as the route's removal does.
+ */
+export async function resetSeatRemovals(client: PrismaClient, householdId: string): Promise<void> {
+  await client.household.update({ where: { id: householdId }, data: { seatRemovals: { set: [] } } });
 }
 
 /** The household's licences, oldest first. */

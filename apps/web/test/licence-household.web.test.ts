@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { HouseholdKeys, LicenceKeys } from '@lablo/crypto';
 import { deriveHouseholdKey, householdKeys, licenceKeys, newHouseholdCode, openSeatLabel, sealSeatLabel, sha256, signKeyPairFromSeed, toBase64Url, tokenHash, utf8, verifyLicenceToken } from '@lablo/crypto';
 import type { LicencePolicy, LicenceTokenDoc, SealedLabel } from '@lablo/protocol';
-import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, licenceTokenResponseSchema, seatListResponseSchema } from '@lablo/protocol';
+import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, licenceTokenResponseSchema, seatListResponseSchema, seatRemoveRefusalSchema } from '@lablo/protocol';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { leaks } from '../../../e2e/no-plaintext';
@@ -15,7 +15,7 @@ import * as seatsRouteModule from '../src/app/v1/licence/seats/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, createHousehold, joinHousehold, LICENCE_LIMITS, LICENCE_PASS_MS, listSeats, redeemLicence, removeSeat, uniqueViolation, voucherHash, voucherReceiptHash } from '../src/server/licence';
+import { checkLicence, createHousehold, joinHousehold, LICENCE_LIMITS, LICENCE_PASS_MS, listSeats, redeemLicence, removeSeat, SEAT_REMOVALS, seatRemovalsAt, uniqueViolation, voucherHash, voucherReceiptHash } from '../src/server/licence';
 import { resetLicenceSetup } from '../src/server/licence-setup';
 import { MemoryRateLimiter, rateKey } from '../src/server/rate-limit';
 import { resetServices, services } from '../src/server/services';
@@ -35,6 +35,7 @@ let raw: pg.Client;
 const T0 = Date.UTC(2026, 11, 1, 9, 0, 0);
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
+const HOUR = 3_600_000;
 let clock: number;
 let limiter: MemoryRateLimiter;
 
@@ -131,6 +132,35 @@ const seatRows = () => client.seat.findMany({ orderBy: [{ addedAt: 'asc' }, { id
 
 async function wipe(): Promise<void> {
   for (const table of ['Licence', 'Seat', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
+}
+
+/** Until a connection waits on a lock (licence-reissue.web.test.ts's). */
+async function untilWaiting(watcher: pg.Client): Promise<void> {
+  for (let waited = 0; waited < 250; waited++) {
+    const { rows } = await watcher.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+    if ((rows as { n: number }[])[0]!.n > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error('nothing waited on a lock');
+}
+
+/** Runs `hold` in a transaction on a second connection, then `meanwhile` until it waits on that transaction's locks, then commits. */
+async function whileHeld<T>(hold: (held: pg.Client) => Promise<void>, meanwhile: () => Promise<T>): Promise<T> {
+  const holder = new pg.Client({ connectionString: url });
+  const watcher = new pg.Client({ connectionString: url });
+  await holder.connect();
+  await watcher.connect();
+  try {
+    await holder.query('BEGIN');
+    await hold(holder);
+    const waiting = meanwhile();
+    await untilWaiting(watcher);
+    await holder.query('COMMIT');
+    return await waiting;
+  } finally {
+    await holder.end();
+    await watcher.end();
+  }
 }
 
 beforeAll(async () => {
@@ -356,7 +386,7 @@ describe('a household', () => {
     const sealed = label(home, 'Living room');
     const doc = tokenDoc(await call(createHousehold, 'household', { ...tvBody(tv), ...homeBody(home), label: sealed }));
     expect(doc).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'exempt', seats: 1, serverNow: T0, expiresAt: T0 + WEEK });
-    expect(await client.household.findMany()).toStrictEqual([{ id: home.householdId, authHash: tokenHash(home.auth), createdAt: new Date(T0) }]);
+    expect(await client.household.findMany()).toStrictEqual([{ id: home.householdId, authHash: tokenHash(home.auth), createdAt: new Date(T0), seatRemovals: [] }]);
     const rows = await seatRows();
     expect(rows).toStrictEqual([{ id: rows[0]!.id, householdId: home.householdId, tvIdHash: tv.tvIdHash, labelNonce: sealed.nonce, labelCt: sealed.ct, addedAt: new Date(T0), seenAt: new Date(T0) }]);
     expect(rows[0]!.id).toMatch(/^[A-Za-z0-9_-]{21}[AQgw]$/);
@@ -611,6 +641,135 @@ describe('a seat’s removal', () => {
     expect(await remove(tv, { ...newHome(), householdId: home.householdId }, mine)).toStrictEqual(refusal(401, 'unauthorized'));
     expect(await remove(tv, newHome(), mine)).toStrictEqual(refusal(404, 'not_found'));
     expect(await client.seat.count()).toBe(1);
+  });
+});
+
+describe('a household’s removals (step 78x4)', () => {
+  const seatOf = async (tv: LicenceKeys): Promise<string> => (await client.seat.findUniqueOrThrow({ where: { tvIdHash: tv.tvIdHash } })).id;
+  const removals = async (home: HouseholdKeys): Promise<number[]> => (await client.household.findUniqueOrThrow({ where: { id: home.householdId } })).seatRemovals.map((at) => at.getTime());
+  const capped = (until: number): Answer => ({ status: 409, body: { error: 'conflict', until }, ...TV_ANSWER });
+
+  /** `owner` makes the household; `other` joins and `owner` removes it, at each of `times`. */
+  async function churn(owner: LicenceKeys, other: LicenceKeys, home: HouseholdKeys, times: readonly number[]): Promise<void> {
+    if ((await client.seat.findUnique({ where: { tvIdHash: owner.tvIdHash } })) === null) tokenDoc(await create(owner, home));
+    for (const at of times) {
+      clock = at;
+      tokenDoc(await join(other, home));
+      expect(seatList(await remove(owner, home, await seatOf(other)))).toHaveLength(1);
+    }
+  }
+
+  it('are the ones step 78x4 sets: 5 in any 30 days', () => {
+    expect(SEAT_REMOVALS).toStrictEqual({ limit: 5, windowMs: 30 * DAY });
+  });
+
+  it('are read in time order, however they were written', () => {
+    const at = (day: number): Date => new Date(T0 + day * DAY);
+    expect(seatRemovalsAt([at(4), at(0), at(3), at(1), at(2)], T0 + 5 * DAY)).toStrictEqual({ counted: [0, 1, 2, 3, 4].map(at), until: T0 + 30 * DAY });
+    expect(seatRemovalsAt([at(4), at(-31), at(3), at(-30)], T0)).toStrictEqual({ counted: [at(3), at(4)], until: null });
+    // More than the limit kept (a lower limit later): one more when all but four have aged out.
+    expect(seatRemovalsAt([at(5), at(0), at(3), at(1), at(4), at(2)], T0 + 6 * DAY)).toStrictEqual({ counted: [0, 1, 2, 3, 4, 5].map(at), until: T0 + 31 * DAY });
+  });
+
+  it('are counted up to five in 30 days; the sixth is refused (409) with when one frees, writing nothing; joins never count', async () => {
+    const [owner, other, newcomer] = [newTv(), newTv(), newTv()];
+    const home = newHome();
+    const times = [0, 1, 2, 3, 4].map((day) => T0 + day * DAY);
+    await churn(owner, other, home, times);
+    expect(await removals(home)).toStrictEqual(times);
+    clock = T0 + 10 * DAY;
+    tokenDoc(await join(other, home));
+    const answered = await remove(owner, home, await seatOf(other));
+    expect(answered).toStrictEqual(capped(T0 + 30 * DAY));
+    expect(seatRemoveRefusalSchema.parse(answered.body)).toStrictEqual({ error: 'conflict', until: T0 + 30 * DAY });
+    // The caller's own seat is no different.
+    expect(await remove(owner, home, await seatOf(owner))).toStrictEqual(capped(T0 + 30 * DAY));
+    expect((await seatRows()).map((row) => row.tvIdHash).sort()).toStrictEqual([owner.tvIdHash, other.tvIdHash].sort());
+    expect(await removals(home)).toStrictEqual(times);
+    // A join still takes a free seat.
+    expect(tokenDoc(await join(newcomer, home))).toMatchObject({ seats: 3 });
+  });
+
+  it('free one as each counted removal turns 30 days old: refused a moment before, passed at that moment', async () => {
+    const [owner, other] = [newTv(), newTv()];
+    const home = newHome();
+    await churn(owner, other, home, [0, 1, 2, 3, 4].map((day) => T0 + day * DAY));
+    tokenDoc(await join(other, home));
+    clock = T0 + 30 * DAY - 1;
+    expect(await remove(owner, home, await seatOf(other))).toStrictEqual(capped(T0 + 30 * DAY));
+    clock = T0 + 30 * DAY;
+    expect(seatList(await remove(owner, home, await seatOf(other)))).toHaveLength(1);
+    // Only the last 30 days are kept.
+    expect(await removals(home)).toStrictEqual([1, 2, 3, 4, 30].map((day) => T0 + day * DAY));
+    tokenDoc(await join(other, home));
+    expect(await remove(owner, home, await seatOf(other))).toStrictEqual(capped(T0 + 31 * DAY));
+    // Long after, all five are gone at once.
+    clock = T0 + 90 * DAY;
+    expect(seatList(await remove(owner, home, await seatOf(other)))).toHaveLength(1);
+    expect(await removals(home)).toStrictEqual([T0 + 90 * DAY]);
+  });
+
+  it('count each household alone', async () => {
+    const [a, b, c, d] = [newTv(), newTv(), newTv(), newTv()];
+    const [first, second] = [newHome(), newHome()];
+    const times = [0, 1, 2, 3, 4].map((day) => T0 + day * HOUR);
+    await churn(a, b, first, times);
+    await churn(c, d, second, times.slice(0, 4));
+    tokenDoc(await join(b, first));
+    tokenDoc(await join(d, second));
+    clock = T0 + DAY;
+    expect(await remove(a, first, await seatOf(b))).toStrictEqual(capped(times[0]! + 30 * DAY));
+    expect(seatList(await remove(c, second, await seatOf(d)))).toHaveLength(1);
+    expect(await removals(first)).toStrictEqual(times);
+    expect(await removals(second)).toStrictEqual([...times.slice(0, 4), T0 + DAY]);
+  });
+
+  it('count the caller’s own seat, and nothing refused or missing', async () => {
+    const [owner, other] = [newTv(), newTv()];
+    const home = newHome();
+    tokenDoc(await create(owner, home));
+    tokenDoc(await join(other, home));
+    expect(await remove(owner, home, toBase64Url(new Uint8Array(randomBytes(16))))).toStrictEqual(refusal(404, 'not_found'));
+    expect(await remove(newTv(), home, await seatOf(other))).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await remove(owner, { ...newHome(), householdId: home.householdId }, await seatOf(other))).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await removals(home)).toStrictEqual([]);
+    clock = T0 + HOUR;
+    expect(seatList(await remove(owner, home, await seatOf(owner)))).toHaveLength(1);
+    expect(await removals(home)).toStrictEqual([T0 + HOUR]);
+  });
+
+  it('are read under the household row’s lock: a fifth committed meanwhile refuses this one', async () => {
+    const [owner, other, third] = [newTv(), newTv(), newTv()];
+    const home = newHome();
+    const times = [0, 1, 2, 3].map((day) => T0 + day * DAY);
+    await churn(owner, other, home, times);
+    tokenDoc(await join(other, home));
+    tokenDoc(await join(third, home));
+    clock = T0 + 5 * DAY;
+    const seat = await seatOf(other);
+    const answered = await whileHeld(
+      async (held) => {
+        await held.query('SELECT 1 FROM "Household" WHERE "id" = $1 FOR UPDATE', [home.householdId]);
+        await held.query('DELETE FROM "Seat" WHERE "tvIdHash" = $1', [third.tvIdHash]);
+        await held.query(`UPDATE "Household" SET "seatRemovals" = array_append("seatRemovals", $1::timestamp(3)) WHERE "id" = $2`, [new Date(T0 + 4 * DAY).toISOString().replace('Z', ''), home.householdId]);
+      },
+      () => remove(owner, home, seat),
+    );
+    expect(answered).toStrictEqual(capped(T0 + 30 * DAY));
+    expect(await removals(home)).toStrictEqual([...times, T0 + 4 * DAY]);
+    expect(await client.seat.count({ where: { householdId: home.householdId } })).toBe(2);
+  });
+
+  it('two at once, with four counted: one passes, the other is refused', async () => {
+    const [owner, other, third, fourth] = [newTv(), newTv(), newTv(), newTv()];
+    const home = newHome();
+    await churn(owner, other, home, [0, 1, 2, 3].map((day) => T0 + day * DAY));
+    for (const tv of [other, third, fourth]) tokenDoc(await join(tv, home));
+    clock = T0 + 5 * DAY;
+    const both = await Promise.all([remove(owner, home, await seatOf(third)), remove(owner, home, await seatOf(fourth))]);
+    expect(both.map((got) => got.status).sort()).toStrictEqual([200, 409]);
+    expect(await client.seat.count({ where: { householdId: home.householdId } })).toBe(3);
+    expect(await removals(home)).toHaveLength(5);
   });
 });
 

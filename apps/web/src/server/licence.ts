@@ -36,7 +36,8 @@
  * writes no licence: in one statement it counts a use and ends the TV's trial.
  *
  * **A household's seats change under its row's lock** (`SELECT … FOR UPDATE` in a transaction):
- * at most five, whatever the timing of the joins.
+ * at most five, whatever the timing of the joins, and at most five removals in any 30 days
+ * (`SEAT_REMOVALS`, step 78x4), whatever the timing of the removals.
  *
  * **A purchase** (step 71c1) gives the household the request proves a licence, kept with the hash
  * of the store's reference: the fake store's receipt (never in production), or Samsung's invoice,
@@ -58,7 +59,7 @@
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { sha256, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
-import type { Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, RuleInput, Seat } from '@lablo/protocol';
+import type { Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, RuleInput, Seat, SeatRemoveRefusal } from '@lablo/protocol';
 import {
   bytes32,
   householdSeatRequestSchema,
@@ -69,6 +70,8 @@ import {
   purchaseRequestSchema,
   RULE_DAY_MS,
   samsungListRequestSchema,
+  SEAT_REMOVALS_DAYS,
+  SEAT_REMOVALS_MAX,
   seatListRequestSchema,
   seatRemoveRequestSchema,
 } from '@lablo/protocol';
@@ -523,9 +526,30 @@ export async function listSeats(deps: LicenceDeps, request: Request): Promise<Re
 }
 
 /**
+ * A household's removals (step 78x4): at most `limit` in any `windowMs`, so a Lablo code shared
+ * online can't rotate strangers through its five seats (joins need no cap: a household never has
+ * more than five seats, so its joins are at most five plus its removals). Counted on
+ * `seat/remove`, the caller's own seat too; support's `seat-remove` doesn't count, and its
+ * `removals-reset` forgets them.
+ */
+export const SEAT_REMOVALS: { readonly limit: number; readonly windowMs: number } = { limit: SEAT_REMOVALS_MAX, windowMs: SEAT_REMOVALS_DAYS * RULE_DAY_MS };
+
+/**
+ * The removal times that still count at `now` (under `SEAT_REMOVALS.windowMs` old, oldest
+ * first), and when one more removal is allowed: `null` while fewer than the limit count. A
+ * removal exactly a window old no longer counts.
+ */
+export function seatRemovalsAt(times: readonly Date[], now: number): { readonly counted: Date[]; readonly until: number | null } {
+  const counted = times.filter((at) => at.getTime() > now - SEAT_REMOVALS.windowMs).sort((a, b) => a.getTime() - b.getTime());
+  const over = counted.length - SEAT_REMOVALS.limit;
+  return { counted, until: over < 0 ? null : counted[over]!.getTime() + SEAT_REMOVALS.windowMs };
+}
+
+/**
  * `POST /v1/licence/seat/remove`: frees a seat of the household (any, the caller's own too) and
  * answers the list. The removed TV keeps its row, the household its licences; an empty household
- * stays, for the code to join again.
+ * stays, for the code to join again. Past `SEAT_REMOVALS`, refused (409, with `until`), writing
+ * nothing; a seat that isn't there (404) counts nothing.
  */
 export async function removeSeat(deps: LicenceDeps, request: Request): Promise<Response> {
   const refused = await limited(deps, request, 'household');
@@ -535,13 +559,21 @@ export async function removeSeat(deps: LicenceDeps, request: Request): Promise<R
   const tvIdHash = await knownTv(deps, body.value);
   if (tvIdHash instanceof Response) return tvIdHash;
   const { householdId, seat } = body.value;
+  const now = deps.now();
   const client = deps.db();
   const outcome = await client.$transaction(async (tx) => {
     const locked = await lockHousehold(tx, householdId, tokenHash(body.value.auth)!);
     if (typeof locked === 'string') return locked;
+    // Under the row's lock, so two removals at once can't both count four.
+    const { seatRemovals } = await tx.household.findUniqueOrThrow({ where: { id: householdId }, select: { seatRemovals: true } });
+    const { counted, until } = seatRemovalsAt(seatRemovals, now);
+    if (until !== null) return { until };
     const gone = await tx.seat.deleteMany({ where: { id: seat, householdId } });
-    return gone.count === 0 ? ('missing' as const) : ('removed' as const);
+    if (gone.count === 0) return 'missing' as const;
+    await tx.household.update({ where: { id: householdId }, data: { seatRemovals: { set: [...counted, new Date(now)] } } });
+    return 'removed' as const;
   });
+  if (typeof outcome === 'object') return json({ error: 'conflict', until: outcome.until } satisfies SeatRemoveRefusal, 409, TV_CORS);
   if (outcome !== 'removed') return refusedBy(outcome);
   return json({ seats: await seatsOf(client, householdId, tvIdHash) }, 200, TV_CORS);
 }
