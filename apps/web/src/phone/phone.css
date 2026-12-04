@@ -427,6 +427,43 @@
   margin: 1rem 0 1.25rem;
 }
 
+/* The helper's page `/h` (step 79c2): each TV framed, its name over the day it was kept, then its buttons. */
+.phone__tvs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phone__tv {
+  margin: 0 0 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+
+.phone .phone__tv-name {
+  margin: 0 0 0.25rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.phone__tv > .phone__button {
+  margin-top: 0.75rem;
+}
+
+/* A way on under a button (an end's way back, the done note's link): its own line, close under it (not in a pair, whose two share a line). */
+.phone__card > .phone__button + .phone__act,
+.phone__helper > .phone__button + .phone__act {
+  margin-top: 0.5rem;
+}
+
+/* The done note's link to the helper's page, drawn as its buttons. */
+a.phone__act {
+  text-decoration: none;
+}
+
 /* The favourites lists' edits (step 78f2b): the picker's title, its lists (a name, then a count). */
 .phone__pick-title {
   margin: 0 0 0.5rem;
