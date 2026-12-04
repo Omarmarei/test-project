@@ -3,10 +3,11 @@ import type { PhoneEndReason } from '../src/remote/phone-relay';
 import { readRemoteFragment } from '../src/remote/fragment';
 import type { RelayRow } from '@lablo/protocol/relay-frames';
 import { RELAY_HELPER_NAME_MAX } from '@lablo/protocol/relay-frames';
-import type { HelperTvRow, LineupScope, LineupShelf, LineupView, RemoteEvent, RemoteHelper, RemoteHit, RemoteLineup, RemotePrefs, RemoteSearch, RemoteState, RemoteView } from '../src/remote/state';
+import type { HelperTvRow, LineupScope, LineupShelf, LineupView, RemoteAdd, RemoteEvent, RemoteHelper, RemoteHit, RemoteLineup, RemotePrefs, RemoteSearch, RemoteState, RemoteView } from '../src/remote/state';
 import {
   helperName,
   phoneKind,
+  EMPTY_ADD,
   EMPTY_LINEUP,
   EMPTY_PREFS,
   EMPTY_SEARCH,
@@ -116,29 +117,29 @@ describe('the views', () => {
   });
 
   it('connect when the TV takes the session', () => {
-    expect(connected.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
-    expect(run(waiting, { type: 'taken', sas: '222333' }).view).toEqual({ kind: 'connected', sas: '222333', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
+    expect(connected.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS, add: EMPTY_ADD });
+    expect(run(waiting, { type: 'taken', sas: '222333' }).view).toEqual({ kind: 'connected', sas: '222333', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS, add: EMPTY_ADD });
   });
 
   it('keep a taken session across the link: down while reconnecting, away while the TV’s seat is empty', () => {
     const down = run(connected, { type: 'link', connected: false, tv: false });
-    expect(down.view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
+    expect(down.view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS, add: EMPTY_ADD });
     const away = run(down, { type: 'link', connected: true, tv: false });
-    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
-    expect(run(away, { type: 'link', connected: true, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
+    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS, add: EMPTY_ADD });
+    expect(run(away, { type: 'link', connected: true, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS, add: EMPTY_ADD });
     // A link that is down says down, whatever it said of the TV.
-    expect(run(connected, { type: 'link', connected: false, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
+    expect(run(connected, { type: 'link', connected: false, tv: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'down', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS, add: EMPTY_ADD });
   });
 
   it("note a key the TV refused until it takes one, across the link's changes (step 78b1)", () => {
     const refused = run(connected, { type: 'keyAnswer', taken: false });
-    expect(refused.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: 'key', field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
+    expect(refused.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: 'key', field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS, add: EMPTY_ADD });
     // A second refusal, or a taken key with no note, changes nothing.
     expect(reduceRemote(refused, { type: 'keyAnswer', taken: false })).toBe(refused);
     expect(reduceRemote(connected, { type: 'keyAnswer', taken: true })).toBe(connected);
     const away = run(refused, { type: 'link', connected: true, tv: false });
-    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: 'key', field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
-    expect(run(away, { type: 'keyAnswer', taken: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
+    expect(away.view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: 'key', field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS, add: EMPTY_ADD });
+    expect(run(away, { type: 'keyAnswer', taken: true }).view).toEqual({ kind: 'connected', sas: '123456', link: 'away', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS, add: EMPTY_ADD });
   });
 
   it('take no key answer, field, typing or text answer outside the connected view', () => {
@@ -153,7 +154,7 @@ describe('the views', () => {
 
   it("show the TV's field in the box, with its text; none empties it (step 78c)", () => {
     const search = run(connected, { type: 'field', field: { f: 3, input: 'text', label: 'Search', value: 'ne', max: 40 } });
-    expect(search.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: { f: 3, input: 'text', label: 'Search', max: 40 }, typed: 'ne', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
+    expect(search.view).toEqual({ kind: 'connected', sas: '123456', link: 'up', refused: null, field: { f: 3, input: 'text', label: 'Search', max: 40 }, typed: 'ne', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS, add: EMPTY_ADD });
     const typed = run(search, { type: 'typeInput', text: 'news' });
     expect(typed.view).toMatchObject({ field: { f: 3 }, typed: 'news' });
     // A new field's text replaces what was typed.
@@ -233,7 +234,7 @@ const hits = (from: number, count: number): RemoteHit[] => Array.from({ length: 
 
 describe('the search tab (step 78d)', () => {
   it('starts on the pad with the search empty, and switches tabs; a new take starts it again', () => {
-    expect(connected.view).toMatchObject({ tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
+    expect(connected.view).toMatchObject({ tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS, add: EMPTY_ADD });
     const onSearch = run(connected, { type: 'tab', tab: 'search' });
     expect(onSearch.view).toMatchObject({ tab: 'search' });
     expect(reduceRemote(onSearch, { type: 'tab', tab: 'search' })).toBe(onSearch);
@@ -241,7 +242,7 @@ describe('the search tab (step 78d)', () => {
     const typed = run(onSearch, { type: 'searchInput', query: 'ne' });
     // The link going keeps the tab and what was typed.
     expect(run(typed, { type: 'link', connected: false, tv: false }).view).toMatchObject({ tab: 'search', search: { query: 'ne' } });
-    expect(run(typed, { type: 'taken', sas: '654321' }).view).toMatchObject({ tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS });
+    expect(run(typed, { type: 'taken', sas: '654321' }).view).toMatchObject({ tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS, add: EMPTY_ADD });
   });
 
   it('searches what is typed: loading, its first page in place of the rows before, then the next', () => {
@@ -1294,9 +1295,9 @@ describe("the helper's settings (step 79d2)", () => {
 
   it('is a tab unread until its first answer: a change keeps the values, and what it asks, on show until its answer, and a new take starts it again', () => {
     expect(EMPTY_PREFS).toEqual({ values: null, busy: false, note: null, asked: null });
-    expect(connected.view).toMatchObject({ prefs: EMPTY_PREFS });
+    expect(connected.view).toMatchObject({ prefs: EMPTY_PREFS, add: EMPTY_ADD });
     const onSettings = run(connected, { type: 'tab', tab: 'settings' });
-    expect(onSettings.view).toMatchObject({ tab: 'settings', prefs: EMPTY_PREFS });
+    expect(onSettings.view).toMatchObject({ tab: 'settings', prefs: EMPTY_PREFS, add: EMPTY_ADD });
     const asked = run(onSettings, { type: 'prefsAsked' });
     expect(prefsOf(asked)).toEqual({ values: null, busy: true, note: null, asked: null });
     const answered = run(asked, { type: 'prefsAnswer', values: PREFS });
@@ -1313,12 +1314,69 @@ describe("the helper's settings (step 79d2)", () => {
     expect(prefsOf(run(changing, { type: 'prefsNote', note: 'failed' }))).toEqual({ values: PREFS, busy: false, note: 'failed', asked: null });
     // Tabs and the link keep it; a new take starts it again.
     expect(prefsOf(run(answered, { type: 'tab', tab: 'lineup' }, { type: 'link', connected: false, tv: false }))).toEqual(prefsOf(answered));
-    expect(run(answered, { type: 'taken', sas: '654321' }).view).toMatchObject({ tab: 'pad', prefs: EMPTY_PREFS });
+    expect(run(answered, { type: 'taken', sas: '654321' }).view).toMatchObject({ tab: 'pad', prefs: EMPTY_PREFS, add: EMPTY_ADD });
   });
 
   it('moves no view but the connected one', () => {
     for (const state of [start, connecting, waiting, pairing, run(connected, { type: 'ended', why: 'bye' })]) {
       for (const event of [{ type: 'prefsAsked' }, { type: 'prefsAnswer', values: PREFS }, { type: 'prefsNote', note: 'failed' }] as RemoteEvent[]) {
+        expect(run(state, event), `${state.view.kind} ${event.type}`).toBe(state);
+      }
+    }
+  });
+});
+
+describe("the helper's add (step 79d3)", () => {
+  const addOf = (state: RemoteState): RemoteAdd | null => (state.view.kind === 'connected' ? state.view.add : null);
+  const typed = run(connected, { type: 'tab', tab: 'add' }, { type: 'addInput', key: 'server', value: 'http://panel.example' }, { type: 'addInput', key: 'username', value: 'ali' });
+
+  it('is a tab with an empty Xtream form; typing fills a field and drops its problem and the last end', () => {
+    expect(EMPTY_ADD).toEqual({ type: 'xtream', values: { server: '', username: '', password: '', playlist: '', epg: [''], name: '', lablo: '' }, problems: {}, busy: false, end: null });
+    expect(connected.view).toMatchObject({ add: EMPTY_ADD });
+    expect(typed.view).toMatchObject({ tab: 'add' });
+    expect(addOf(typed)!.values).toMatchObject({ server: 'http://panel.example', username: 'ali' });
+    // One guide link: its field is the list's first.
+    expect(addOf(run(typed, { type: 'addInput', key: 'epg', value: 'http://guide.example' }))!.values.epg).toEqual(['http://guide.example']);
+    const checked = run(typed, { type: 'addProblems', problems: { password: 'required', name: 'long' } });
+    expect(addOf(checked)!.problems).toEqual({ password: 'required', name: 'long' });
+    expect(addOf(run(checked, { type: 'addInput', key: 'password', value: 'p' }))!.problems).toEqual({ name: 'long' });
+    const ended = run(typed, { type: 'addSent' }, { type: 'addEnd', end: 'auth_failed' });
+    expect(addOf(run(ended, { type: 'addInput', key: 'password', value: 'p2' }))).toMatchObject({ end: null, busy: false });
+  });
+
+  it('switches the kind keeping what was typed, dropping the problems and the last end', () => {
+    const checked = run(typed, { type: 'addSent' }, { type: 'addEnd', end: 'auth_failed' }, { type: 'addProblems', problems: { password: 'required' } });
+    expect(addOf(checked)).toMatchObject({ problems: { password: 'required' }, end: 'auth_failed' });
+    const m3u = run(checked, { type: 'addType', addType: 'm3u' });
+    expect(addOf(m3u)).toEqual({ ...addOf(checked)!, type: 'm3u', problems: {}, end: null });
+    expect(addOf(m3u)!.values).toEqual(addOf(checked)!.values);
+    expect(addOf(run(m3u, { type: 'addType', addType: 'xtream' }))!.type).toBe('xtream');
+  });
+
+  it("waits while an add is on its way, the form unchanged; the TV's status ends it, an `ok` emptying the form", () => {
+    const sent = run(typed, { type: 'addProblems', problems: { password: 'required' } }, { type: 'addSent' });
+    expect(addOf(sent)).toMatchObject({ busy: true, problems: {}, end: null });
+    for (const event of [{ type: 'addInput', key: 'name', value: 'x' }, { type: 'addType', addType: 'm3u' }, { type: 'addProblems', problems: { server: 'url' } }, { type: 'addSent' }] as RemoteEvent[]) {
+      expect(run(sent, event), event.type).toBe(sent);
+    }
+    for (const end of ['ok', 'pin'] as const) expect(addOf(run(sent, { type: 'addEnd', end }))).toEqual({ ...EMPTY_ADD, end });
+    for (const end of ['auth_failed', 'expired', 'unreachable', 'blocked', 'refused', 'busy', 'bad', 'failed', 'long'] as const) {
+      expect(addOf(run(sent, { type: 'addEnd', end }))).toEqual({ ...addOf(typed)!, end });
+    }
+    // An end with nothing on its way moves nothing; a new send drops the last end.
+    expect(run(typed, { type: 'addEnd', end: 'ok' })).toBe(typed);
+    const again = run(sent, { type: 'addEnd', end: 'auth_failed' }, { type: 'addSent' });
+    expect(addOf(again)).toEqual({ ...addOf(typed)!, busy: true, end: null });
+  });
+
+  it('keeps the form across the tabs and the link; a new take starts it again', () => {
+    expect(addOf(run(typed, { type: 'tab', tab: 'lineup' }, { type: 'link', connected: false, tv: false }))).toEqual(addOf(typed));
+    expect(run(typed, { type: 'taken', sas: '654321' }).view).toMatchObject({ tab: 'pad', add: EMPTY_ADD });
+  });
+
+  it('moves no view but the connected one', () => {
+    for (const state of [start, connecting, waiting, pairing, run(connected, { type: 'ended', why: 'bye' })]) {
+      for (const event of [{ type: 'addType', addType: 'm3u' }, { type: 'addInput', key: 'name', value: 'x' }, { type: 'addProblems', problems: {} }, { type: 'addSent' }, { type: 'addEnd', end: 'ok' }] as RemoteEvent[]) {
         expect(run(state, event), `${state.view.kind} ${event.type}`).toBe(state);
       }
     }

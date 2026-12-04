@@ -5,6 +5,8 @@ import type { RelayRow } from './relay-frames';
 import {
   RELAY_ACCEPT_BODY_MAX_BYTES,
   RELAY_ACK_REASONS,
+  RELAY_ADD_GUIDES_MAX,
+  RELAY_ADD_STATUSES,
   RELAY_APP_LANGS,
   RELAY_BODY_MAX_BYTES,
   RELAY_BODY_VERSION,
@@ -39,6 +41,7 @@ import {
   relayTvBodySchema,
   relayUtf8Bytes,
 } from './relay-frames';
+import { PAIR_EPG_MAX, PAIR_STATUSES, pairPayloadSchema, pairStatusFits } from './pairing';
 
 const KEY = 'x:src1:live:12345';
 const M3U_KEY = 'm:src1:k3j9a2:0';
@@ -256,6 +259,58 @@ describe('the relay bodies (ADR-017, step 77b2)', () => {
     // Each direction its own.
     expect(tv(set)).toBe(false);
     expect(phone(prefs)).toBe(false);
+  });
+
+  it("adds a helper's source (step 79d3): the pairing's own payload, no file; the answer is an add's status and, when asked, the PIN", () => {
+    // An add's statuses are the pairing's (`pairStatusFits`), in its order; its guide links its cap.
+    expect(RELAY_ADD_STATUSES).toEqual(PAIR_STATUSES.filter((status) => pairStatusFits('add', status)));
+    expect(RELAY_ADD_GUIDES_MAX).toBe(PAIR_EPG_MAX);
+    const xtream = { v: 1, source: { type: 'xtream', server: 'http://panel.example:8080', username: 'ali', password: 'secret' }, name: 'Home', epg: ['http://guide.example/a.xml'] };
+    const m3u = { v: 1, source: { type: 'm3u', url: 'https://lists.example/tv.m3u' } };
+    for (const payload of [xtream, m3u]) {
+      const add = { k: 'add', n: 6, payload };
+      expect(readPhoneBody(JSON.stringify(add))).toEqual(add);
+      // Every add carries a payload the pairing would take.
+      expect(pairPayloadSchema.safeParse(payload).success).toBe(true);
+    }
+    const file = { v: 1, source: { type: 'm3u-file', file: { key: 'AAAAAAAAAAAAAAAAAAAAAA', fileKey: 'A'.repeat(43), base: 'A'.repeat(32), size: 10 } } };
+    expect(pairPayloadSchema.safeParse(file).success).toBe(true);
+    // A file goes up through the pairing (its code on the TV's screen), never in an add.
+    const bads: unknown[] = [
+      file,
+      { ...m3u, v: 2 },
+      { ...m3u, source: { type: 'm3u', url: 'ftp://lists.example/tv.m3u' } },
+      { ...m3u, source: { type: 'm3u', url: 'https://' + 'a'.repeat(2041) } },
+      { ...xtream, source: { ...xtream.source, server: 'panel.example:8080' } },
+      { ...xtream, source: { ...xtream.source, username: ' ' } },
+      { ...xtream, source: { ...xtream.source, password: 'p'.repeat(257) } },
+      { ...xtream, name: 'n'.repeat(81) },
+      { ...xtream, epg: ['http://guide.example/1', 'http://guide.example/2', 'http://guide.example/3', 'http://guide.example/4', 'http://guide.example/5'] },
+      { ...xtream, epg: ['guide.example/a.xml'] },
+      null,
+    ];
+    for (const bad of bads) expect([bad, phone({ k: 'add', n: 6, payload: bad })]).toEqual([bad, false]);
+    expect(phone({ k: 'add', n: 0, payload: m3u })).toBe(false);
+    for (const status of RELAY_ADD_STATUSES) expect(readTvBody(JSON.stringify({ k: 'added', re: 6, status }))).toEqual({ k: 'added', re: 6, status });
+    expect(readTvBody(JSON.stringify({ k: 'added', re: 6, status: 'ok', pin: true }))).toEqual({ k: 'added', re: 6, status: 'ok', pin: true });
+    for (const bad of [{ status: 'match' }, { status: 'joined' }, { status: undefined }, { pin: false }, { re: 0 }]) expect([bad, tv({ k: 'added', re: 6, status: 'ok', ...bad })]).toEqual([bad, false]);
+    // Each direction its own.
+    expect(tv({ k: 'add', n: 6, payload: m3u })).toBe(false);
+    expect(phone({ k: 'added', re: 6, status: 'ok' })).toBe(false);
+  });
+
+  it('fits the largest add in one body: every text at its cap, in characters JSON writes longest', () => {
+    // A control character is `\u00XX` in JSON, 6 bytes: the most any character of a link or a login costs.
+    const worst = (chars: number, head = ''): string => head + String.fromCharCode(1).repeat(chars - head.length);
+    const payload = {
+      v: 1,
+      source: { type: 'xtream', server: worst(2048, 'http://'), username: worst(256), password: worst(256) },
+      name: worst(80),
+      epg: [0, 1, 2, 3].map(() => worst(2048, 'http://')),
+    };
+    const add = { k: 'add', n: RELAY_REQUEST_MAX, payload };
+    expect(phone(add)).toBe(true);
+    expect(relayUtf8Bytes(JSON.stringify(add))).toBeLessThanOrEqual(RELAY_BODY_MAX_BYTES);
   });
 
   it('pages at most 200 rows', () => {

@@ -664,6 +664,21 @@ describe('requests', () => {
     expect(s.phone.read(s.socket())).toEqual([{ k: 'prefs', re: prefs, ...after }]);
   });
 
+  it("hands an `add` to main and sends its `added` as it is (step 79d3): no page slot, the long wait one pending request", async () => {
+    const s = await taken();
+    const payload = { v: 1, source: { type: 'm3u', url: 'https://lists.example/tv.m3u' }, name: 'Home' } as const;
+    const add = s.phone.request(s.socket(), { k: 'add', payload });
+    // A page in flight doesn't hold it up, nor it a page.
+    const search = s.phone.request(s.socket(), { k: 'search', query: 'news', from: 0 });
+    expect(s.named('request')).toEqual([
+      { session: 1, body: { k: 'add', n: add, payload } },
+      { session: 1, body: { k: 'search', n: search, query: 'news', from: 0 } },
+    ]);
+    expect(s.service.answer({ k: 'added', re: add, status: 'ok', pin: true })).toBe(true);
+    expect(s.service.answer({ k: 'added', re: add, status: 'ok' })).toBe(false);
+    expect(s.phone.read(s.socket())).toEqual([{ k: 'added', re: add, status: 'ok', pin: true }]);
+  });
+
   it('acks `bad` itself for an unreadable request with a number, and ignores one without', async () => {
     const s = await taken();
     s.phone.sendText(s.socket(), '{"k":"key","n":41,"key":"NOPE"}');

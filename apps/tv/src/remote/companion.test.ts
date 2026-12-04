@@ -604,13 +604,15 @@ describe('a phone taken', () => {
     ]);
   });
 
-  it("refuses the QR's phone a helper's settings (step 79d2): a read and a change alike, nothing moves", async () => {
+  it("refuses the QR's phone a helper's settings (step 79d2) and a helper's add (step 79d3): nothing moves", async () => {
     const t = await withPhone();
     t.last().emit('request', { session: 1, body: { k: 'prefs', n: 5 } });
     t.last().emit('request', { session: 1, body: { k: 'prefs', n: 6, set: { large: true } } });
+    t.last().emit('request', { session: 1, body: { k: 'add', n: 7, payload: { v: 1, source: { type: 'm3u', url: 'https://lists.example/tv.m3u' } } } });
     expect(t.last().answers).toEqual([
       { k: 'ack', re: 5, why: 'refused' },
       { k: 'ack', re: 6, why: 'refused' },
+      { k: 'ack', re: 7, why: 'refused' },
     ]);
     expect([t.nav.top.id, t.activity()]).toEqual([REMOTE_SCREEN, 0]);
   });

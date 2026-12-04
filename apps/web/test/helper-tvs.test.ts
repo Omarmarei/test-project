@@ -10,8 +10,8 @@ import type { HelperActs } from '../src/remote/HelperTvs';
 import { helperView, tvName } from '../src/remote/HelperTvs';
 import type { Editing, Lining } from '../src/remote/RemotePage';
 import { LineupPanel } from '../src/remote/RemotePage';
-import type { HelperEnd, HelperTvRow, HelperTvsForm, LineupView, RemoteLineup, RemoteLink, RemotePrefs, RemoteTab, RemoteView } from '../src/remote/state';
-import { EMPTY_LINEUP, EMPTY_PREFS, NO_EDIT, scopesOf } from '../src/remote/state';
+import type { HelperEnd, HelperTvRow, HelperTvsForm, LineupView, RemoteAdd, RemoteAddField, RemoteAddType, RemoteLineup, RemoteLink, RemotePrefs, RemoteTab, RemoteView } from '../src/remote/state';
+import { EMPTY_ADD, EMPTY_LINEUP, EMPTY_PREFS, NO_EDIT, scopesOf } from '../src/remote/state';
 
 /**
  * The helper's page's views (RELAY step 79c2, `HelperTvs.tsx`), drawn to markup without a browser:
@@ -26,7 +26,7 @@ import { EMPTY_LINEUP, EMPTY_PREFS, NO_EDIT, scopesOf } from '../src/remote/stat
 const DEN: HelperTvRow = { id: 'den', name: 'Den', tv: 'tizen', added: Date.UTC(2026, 11, 4, 12) };
 const LG: HelperTvRow = { id: 'lg', name: null, tv: 'webos', added: Date.UTC(2026, 0, 15, 12) };
 const nothing = (): void => undefined;
-const ACTS: HelperActs = { list: nothing, connect: nothing, disconnect: nothing, rename: nothing, forget: nothing, form: nothing, input: nothing, reload: nothing, tab: nothing, prefs: nothing };
+const ACTS: HelperActs = { list: nothing, connect: nothing, disconnect: nothing, rename: nothing, forget: nothing, form: nothing, input: nothing, reload: nothing, tab: nothing, prefs: nothing, add: { type: nothing, input: nothing, send: nothing } };
 /** The lineup's place on the card: the connected view's lineup and whether it is enabled, as the page's panel gets them. */
 const SLOT = (lineup: RemoteLineup, enabled: boolean): ReactNode => createElement('i', { 'data-testid': 'lineup-slot', 'data-view': lineup.view.t, 'data-enabled': String(enabled) });
 
@@ -90,9 +90,9 @@ function one(markup: string | null, id: string): { readonly tag: string; readonl
 }
 
 const GROUPS: LineupView = { t: 'groups', src: 's', source: 'Home' };
-const connected = (link: RemoteLink, tab: RemoteTab = 'pad', prefs: RemotePrefs = EMPTY_PREFS): RemoteView =>
-  // The link's state, the tab, the lineup and the settings reach the helper's card; the rest is /r's.
-  ({ kind: 'connected', sas: '', link, refused: null, field: null, typed: '', tab, search: null, lineup: { ...EMPTY_LINEUP, view: GROUPS }, helper: null, prefs }) as unknown as RemoteView;
+const connected = (link: RemoteLink, tab: RemoteTab = 'pad', prefs: RemotePrefs = EMPTY_PREFS, add: RemoteAdd = EMPTY_ADD): RemoteView =>
+  // The link's state, the tab, the lineup, the settings and the add reach the helper's card; the rest is /r's.
+  ({ kind: 'connected', sas: '', link, refused: null, field: null, typed: '', tab, search: null, lineup: { ...EMPTY_LINEUP, view: GROUPS }, helper: null, prefs, add }) as unknown as RemoteView;
 const ended = (why: HelperEnd, forget?: 'busy' | 'failed'): RemoteView => (forget === undefined ? { kind: 'helperEnded', why } : { kind: 'helperEnded', why, forget });
 const tvs = (rows: readonly HelperTvRow[], form: HelperTvsForm | null = null, note: 'storage' | 'failed' | null = null): RemoteView => ({ kind: 'tvs', rows, form, note });
 
@@ -322,10 +322,15 @@ describe("the helper's tabs and the TV's settings (step 79d2)", () => {
   const disabled = (page: string | null): boolean[] => CONTROLS.map((id) => one(page, id).tag.includes('disabled=""'));
   const DEFAULTS = ['pref-lang-en', 'pref-large-off', 'pref-subs-off', 'pref-size-m', 'pref-bg-dark', 'pref-color-white'];
 
-  it('draws two tabs, Channels and Settings: Channels until Settings is chosen, each panel under its tab', () => {
-    for (const tab of ['pad', 'search', 'lineup', 'settings'] as const) {
+  it('draws three tabs, Channels, Settings and Add a source (step 79d3): Channels until another is chosen, each panel under its tab', () => {
+    for (const tab of ['pad', 'search', 'lineup', 'settings', 'add'] as const) {
       const page = draw(connected('up', tab, read(PREFS)))!;
-      const on = tab === 'settings' ? 'settings' : 'lineup';
+      const on = tab === 'settings' || tab === 'add' ? tab : 'lineup';
+      expect(one(page, 'tab-add'), tab).toEqual({ tag: expect.stringContaining(`aria-selected="${String(on === 'add')}"`) as string, text: say('helper.tabAdd') });
+      expect(one(page, 'tab-add').tag).toContain('aria-controls="panel-add"');
+      expect(one(page, 'tabs').tag).toContain('class="phone__tabs"');
+      for (const other of ['lineup', 'settings', 'add'].filter((id) => id !== on)) expect(all(page, `panel-${other}`), `${tab} ${other}`).toEqual([]);
+      expect(all(page, 'add-send').length, tab).toBe(on === 'add' ? 1 : 0);
       expect(one(page, 'tabs').tag, tab).toContain('role="tablist"');
       expect(one(page, 'tab-lineup'), tab).toEqual({ tag: expect.stringContaining(`aria-selected="${String(on === 'lineup')}"`) as string, text: say('remote.tabLineup') });
       expect(one(page, 'tab-settings'), tab).toEqual({ tag: expect.stringContaining(`aria-selected="${String(on === 'settings')}"`) as string, text: say('helper.tabSettings') });
@@ -334,7 +339,6 @@ describe("the helper's tabs and the TV's settings (step 79d2)", () => {
       const panel = one(page, `panel-${on}`).tag;
       expect(panel).toContain('role="tabpanel"');
       expect(panel).toContain(`aria-labelledby="tab-${on}"`);
-      expect(all(page, `panel-${on === 'lineup' ? 'settings' : 'lineup'}`), tab).toEqual([]);
       expect(all(page, 'lineup-slot').length, tab).toBe(on === 'lineup' ? 1 : 0);
       expect(all(page, 'pref-large-on').length, tab).toBe(on === 'settings' ? 1 : 0);
       const at = (id: string): number => page.indexOf(`data-testid="${id}"`);
@@ -473,5 +477,89 @@ describe("the helper's tabs and the TV's settings (step 79d2)", () => {
     expect(one(page, 'tab-lineup').text).toBe(say('remote.tabLineup', undefined, 'ar'));
     expect(page).toContain(say('helper.prefs.color.cyan', undefined, 'ar'));
     expect(page).toContain(say('helper.prefs.largeHint', undefined, 'ar'));
+  });
+});
+
+describe("the helper's add (step 79d3)", () => {
+  const FIELDS: Record<RemoteAddType, readonly string[]> = { xtream: ['add-server', 'add-username', 'add-password', 'add-epg', 'add-name'], m3u: ['add-playlist', 'add-epg', 'add-name'] };
+  const INPUTS = ['add-server', 'add-username', 'add-password', 'add-playlist', 'add-epg', 'add-name'];
+  const adding = (add: Partial<RemoteAdd>, link: RemoteLink = 'up'): RemoteView => connected(link, 'add', EMPTY_PREFS, { ...EMPTY_ADD, ...add });
+
+  it("draws the pairing page's form for each kind, in its words: the kind pressed, its fields, one guide link and a name", () => {
+    for (const type of ['xtream', 'm3u'] as const) {
+      const page = draw(adding({ type }))!;
+      expect(one(page, 'add-type-xtream'), type).toEqual({ tag: expect.stringContaining(`aria-pressed="${String(type === 'xtream')}"`) as string, text: say('type.xtream', { name: 'Xtream' }) });
+      expect(one(page, 'add-type-m3u'), type).toEqual({ tag: expect.stringContaining(`aria-pressed="${String(type === 'm3u')}"`) as string, text: say('type.m3u', { format: 'M3U' }) });
+      expect(INPUTS.filter((id) => all(page, id).length === 1), type).toEqual(INPUTS.filter((id) => FIELDS[type].includes(id)));
+      expect(page).toContain(say(type === 'xtream' ? 'field.server' : 'field.playlist'));
+      expect(page).toContain(say('field.epg'));
+      expect(page).toContain(say('helper.add.body'));
+      expect(page).toContain(say('form.private'));
+      expect(one(page, 'add-send')).toEqual({ tag: expect.not.stringContaining('disabled') as string, text: say('helper.add.send') });
+      expect(one(page, 'add-status').text).toBe('');
+    }
+    expect(one(draw(adding({ type: 'xtream' })), 'add-password').tag).toContain('type="password"');
+    expect(one(draw(adding({ values: { ...EMPTY_ADD.values, server: 'http://panel.example', epg: ['http://guide.example'] } })), 'add-epg').tag).toContain('value="http://guide.example"');
+  });
+
+  it('says each field\'s problem under it, in the pairing page\'s words, and asks to check them', () => {
+    const page = draw(adding({ problems: { server: 'url', username: 'required', password: 'long', epg0: 'spaces' } }))!;
+    expect(one(page, 'add-server').tag).toContain('aria-invalid="true"');
+    expect(one(page, 'add-server').tag).toContain('aria-describedby="add-server-hint add-server-problem"');
+    expect(one(page, 'add-name').tag).not.toContain('aria-invalid');
+    for (const key of ['field.url', 'field.required', 'field.long', 'field.spaces'] as const) expect(page, key).toContain(say(key, { http: 'http://', https: 'https://' }));
+    expect(page).toContain(say('form.check'));
+    expect(draw(adding({}))).not.toContain(say('form.check'));
+  });
+
+  it("waits while an add is on its way, saying so; nothing sends while it goes or while the link isn't up", () => {
+    const busy = draw(adding({ busy: true }))!;
+    expect(one(busy, 'add-status')).toEqual({ tag: expect.stringContaining('data-end="adding"') as string, text: say('helper.add.adding') });
+    expect(one(busy, 'add-send').tag).toContain('disabled=""');
+    for (const id of FIELDS.xtream) expect(one(busy, id).tag, id).toContain('readOnly=""');
+    for (const id of ['add-type-xtream', 'add-type-m3u']) expect(one(busy, id).tag, id).toContain('disabled=""');
+    for (const link of ['down', 'away'] as const) {
+      const page = draw(adding({}, link))!;
+      expect(one(page, 'add-send').tag, link).toContain('disabled=""');
+      expect(one(page, 'add-server').tag, link).not.toContain('readOnly');
+    }
+  });
+
+  it('says how the last add ended: the source in (and where a PIN is set), the pairing\'s words for a failure, or why no answer came', () => {
+    const said = (add: Partial<RemoteAdd>): string => one(draw(adding(add)), 'add-status').text;
+    expect(said({ end: 'ok' })).toBe(say('helper.add.ok'));
+    expect(one(draw(adding({ end: 'ok' })), 'add-status').tag).toContain('class="phone__result"');
+    expect(said({ end: 'pin' })).toBe(say('helper.add.ok') + ' ' + say('helper.add.pin'));
+    for (const end of ['auth_failed', 'expired', 'unreachable', 'blocked'] as const) expect(said({ end, type: 'm3u' }), end).toBe(say(`done.${end}`));
+    for (const end of ['busy', 'bad', 'refused', 'failed', 'long'] as const) {
+      expect(said({ end }), end).toBe(say(`helper.add.${end}`));
+      expect(one(draw(adding({ end })), 'add-status').tag, end).toContain('class="phone__muted"');
+    }
+  });
+
+  it('asks for the kind, each field typed, and a send while the link is up and nothing goes', () => {
+    const asked: string[] = [];
+    const acts: HelperActs = { ...ACTS, add: { type: (type) => asked.push(`type ${type}`), input: (key: RemoteAddField, value) => asked.push(`${key} ${value}`), send: () => asked.push('send') } };
+    const find = (view: RemoteView, id: string): Record<string, unknown> => {
+      const found = pressable(build(view, DEN, 'en', acts), id);
+      expect(found, id).toHaveLength(1);
+      return found[0]!;
+    };
+    (find(adding({}), 'add-type-m3u').onClick as () => void)();
+    for (const id of FIELDS.xtream) (find(adding({}), id).onChange as (e: unknown) => void)({ target: { value: id.slice(4) + '!' } });
+    (find(adding({ type: 'm3u' }), 'add-playlist').onChange as (e: unknown) => void)({ target: { value: 'x' } });
+    const submit = (view: RemoteView): void => (find(view, 'add-form').onSubmit as (e: unknown) => void)({ preventDefault: () => asked.push('prevented') });
+    submit(adding({}));
+    submit(adding({ busy: true }));
+    submit(adding({}, 'down'));
+    expect(asked).toEqual(['type m3u', 'server server!', 'username username!', 'password password!', 'epg epg!', 'name name!', 'playlist x', 'prevented', 'send', 'prevented', 'prevented']);
+  });
+
+  it('draws the tab and the form in Arabic', () => {
+    const page = draw(adding({ end: 'pin' }), DEN, 'ar');
+    expect(one(page, 'tab-add').text).toBe(say('helper.tabAdd', undefined, 'ar'));
+    expect(page).toContain(say('field.server', undefined, 'ar'));
+    expect(one(page, 'add-status').text).toBe(say('helper.add.ok', undefined, 'ar') + ' ' + say('helper.add.pin', undefined, 'ar'));
+    expect(one(page, 'add-send').text).toBe(say('helper.add.send', undefined, 'ar'));
   });
 });

@@ -1,12 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
 import { devices, expect, test } from '@playwright/test';
+import type { Catalog } from '../apps/mock-provider/src/config';
+import { loadCatalog } from '../apps/mock-provider/src/config';
+import { parseScenario } from '../apps/mock-provider/src/faults';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import type { MessageKey as PhoneKey } from '../apps/web/src/phone/catalog';
-import { AR as PHONE_AR, EN as PHONE_EN, t as phoneSay } from '../apps/web/src/phone/catalog';
+import { AR as PHONE_AR, EN as PHONE_EN, t as phoneSay, statusKey } from '../apps/web/src/phone/catalog';
 import type { PhoneOutcome, PhoneRelayEvents, PhoneSocket } from '../apps/web/src/remote/phone-relay';
 import { PhoneRelay, newPhoneSeatKey } from '../apps/web/src/remote/phone-relay';
 import { stripIsolates } from '../packages/core/src/bidi';
@@ -20,7 +23,9 @@ import { keptTvs } from './phone-helpers';
 import { RemoteDriver } from './remote-driver';
 import { REMOTE_RELAY_ORIGIN, REMOTE_RELAY_TTL_MS } from './remote-relay';
 import { catalog, rows as liveRows } from './live-rows';
+import { openSources, storedProfile } from './pairing-steps';
 import { chips, toLastEntry, typePin } from './parental-steps';
+import { PLAYLIST_ONLY_RULE } from './playlist-only';
 import { pinFields, restartWith } from './profile-edit';
 import { fromSettingsRow, openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import type { Misfit } from './text-fit';
@@ -2025,8 +2030,8 @@ for (const { locale, tag, n } of [
           await expect(title).toHaveText(say('helper.tvs.connectedTitle', { name: platform }));
           await expect(phone.getByTestId('status')).toHaveAttribute('data-link', 'up');
           await expect(phone.getByTestId('sas')).toHaveCount(0);
-          // A helper's two tabs (step 79d2), never /r's pad or search.
-          await expect(phone.getByTestId('tabs').getByRole('tab')).toHaveCount(2);
+          // A helper's three tabs (steps 79d2, 79d3), never /r's pad or search.
+          await expect(phone.getByTestId('tabs').getByRole('tab')).toHaveCount(3);
           await expect(phone.getByTestId('tab-pad')).toHaveCount(0);
           await expect(phone.getByTestId('tab-search')).toHaveCount(0);
           expect({ opened: relay.opened(), knocked: relay.knocked() }).toEqual({ opened: 1, knocked: 1 });
@@ -2500,6 +2505,178 @@ for (const { locale, tag, n } of [
       });
     } finally {
       await context.close();
+    }
+    expect(found).toEqual({});
+    expect(errors).toEqual([]);
+  });
+}
+
+/** The helper's M3U link's catalog (step 79d3): one group of its own, "Music Test", one channel, nothing else. */
+function addedCatalog(): Catalog {
+  const base = loadCatalog();
+  const news = base.liveCategories.find((c) => c.id === 1)!;
+  const clock = base.live.find((c) => c.id === 102)!;
+  return { ...base, liveCategories: [{ ...news, id: 7, name: 'Music Test' }], live: [{ ...clock, id: 113, num: 13, name: 'Lablo Music Test', categoryId: 7 }], vodCategories: [], movies: [], seriesCategories: [], series: [] };
+}
+
+/** How long the second mock holds its playlist's headers, so the TV is seen while it adds. */
+const ADD_HOLD_MS = 4000;
+
+/**
+ * Step 79d3, a helper adds a source: a Pixel 7 page kept through the TV's QR, then the app started
+ * again, and Connect on `/h`. The third tab, "Add a source": an M3U link sent with nothing in it is
+ * the pairing page's "required" problem, and nothing leaves the phone. A second mock's `get.php`
+ * link (its API lists nothing, so the link stays a playlist: `PLAYLIST_ONLY_RULE`; its headers held
+ * `ADD_HOLD_MS`) sent with a name: the tab says it is adding, "Add to TV" waits, and the TV stays on
+ * its channel list with nothing on show but the helper's mark; then "Your TV has the new source" and,
+ * the panel's 18+ group being locked with no PIN set, where the PIN is set (`pin`); the form
+ * emptied, and the TV's rail has the link's own group. A wrong Xtream password says the
+ * pairing's `auth_failed` words, the form kept. The TV's Sources then lists both, the profile keeping
+ * the link as an M3U under its name. Two phone joins a locale (the QR's, the connect's); the TV's
+ * rooms from a /64 of 2001:db8:79d3::/48 at 0x100 · n + seed (::1), the page's from ::3. Text-fit at
+ * 412 and 320 px: the three tabs, the empty form, its problem, and each end.
+ */
+for (const { locale, tag, n } of [
+  { locale: 'en-US', tag: 'en', n: 1 },
+  { locale: 'ar-SA', tag: 'ar', n: 2 },
+] as const) {
+  test(`the helper's add (step 79d3): an M3U link from /h's "Add a source" lands in the TV's Sources and rail; a wrong Xtream login says so (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(300_000);
+    const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const block = (0x100 * n + SEED).toString(16);
+    await routeRooms(page, `2001:db8:79d3:${block}::1`);
+    const screen: Locator = page.getByTestId('remote');
+    const name = tag === 'ar' ? 'هاتف ليلى' : "Layla's phone";
+    const listName = tag === 'ar' ? 'قائمة الهاتف' : 'Phone list';
+    const found: Record<string, unknown> = {};
+    const context = await browser.newContext({ ...devices['Pixel 7'], locale });
+    const second = await mock({
+      now: () => Date.now(),
+      catalog: addedCatalog(),
+      scenario: parseScenario({ description: 'A playlist link, slow to answer', rules: [PLAYLIST_ONLY_RULE, { match: { path: '/get.php' }, faults: [{ type: 'slow-headers', delay_ms: ADD_HOLD_MS }] }] }, 'slow-playlist'),
+    });
+    const link = `${await listen(second)}/get.php?username=${U}&password=${P}&type=m3u_plus`;
+
+    try {
+      await withFront(async (front) => {
+        const query = `locale=${locale}&api=${encodeURIComponent(front.origin)}`;
+        await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
+        await openSettings(remote, next);
+        await toSettingsRow(remote, 'remote');
+        await remote.press('OK');
+        await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+        await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+        const phone = await context.newPage();
+        const phoneErrors = trackErrors(phone);
+        await routeHelperPage(phone, `2001:db8:79d3:${block}::3`);
+        const view = phone.getByTestId('remote');
+        const status = phone.getByTestId('add-status');
+        const send = phone.getByTestId('add-send');
+        const mark = (): Promise<string[]> => page.getByTestId('helper-mark-line').allTextContents().then((all) => all.map(stripIsolates));
+        const marked = [(tag === 'ar' ? AR : ENGLISH)['remote.helperConnected'].replace('{name}', name)];
+
+        await test.step('this phone kept through the QR; the app started again; /h, Connect: three tabs, and "Add a source" opens on an empty Xtream form', async () => {
+          await phone.goto((await screen.getAttribute('data-link'))!);
+          await expect(view).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
+          await phone.getByTestId('helper-open').click();
+          await phone.getByTestId('helper-name').fill(name);
+          await phone.getByTestId('helper-ask').click();
+          await expectShown(page, 'phone-trust');
+          await remote.press('OK');
+          await expect(phone.getByTestId('helper')).toHaveAttribute('data-step', 'done');
+          await expectShown(page, '');
+          await phone.getByTestId('helper-tvs').click();
+          await expect(view).toHaveAttribute('data-view', 'tvs', { timeout: 10_000 });
+          await restartWith(page, {}, `/?${query}`);
+          await settled(page.getByTestId('live'));
+          await remote.expectFocus('live/channels/0');
+          const rail = await chips(page);
+          expect(rail).not.toContain('Music Test');
+
+          await phone.getByTestId('tv-connect').click();
+          await expect(view).toHaveAttribute('data-view', 'connected', { timeout: 20_000 });
+          await expect(phone.getByTestId('tabs').getByRole('tab')).toHaveCount(3);
+          await expect(phone.getByTestId('tab-add')).toHaveText(phoneSay(tag, 'helper.tabAdd'));
+          await phone.getByTestId('tab-add').click();
+          await expect(phone.getByTestId('tab-add')).toHaveAttribute('aria-selected', 'true');
+          await expect(phone.getByTestId('lineup')).toHaveCount(0);
+          await expect(phone.getByTestId('add-type-xtream')).toHaveAttribute('aria-pressed', 'true');
+          await expect(phone.getByTestId('add-server')).toHaveValue('');
+          await expect(phone.getByTestId('add-playlist')).toHaveCount(0);
+          await expect(status).toHaveAttribute('data-end', '');
+          await expect(send).toBeEnabled();
+          await expect.poll(mark).toEqual(marked);
+          await phoneFits(phone, `helper-add-${tag}`, found);
+        });
+
+        await test.step('M3U with nothing typed: the pairing page\'s "required", and nothing leaves the phone', async () => {
+          await phone.getByTestId('add-type-m3u').click();
+          await expect(phone.getByTestId('add-type-m3u')).toHaveAttribute('aria-pressed', 'true');
+          await expect(phone.getByTestId('add-server')).toHaveCount(0);
+          await send.click();
+          await expect(phone.getByTestId('add-playlist')).toHaveAttribute('aria-invalid', 'true');
+          await expect(phone.locator('#add-playlist-problem')).toHaveText(phoneSay(tag, 'field.required'));
+          await expect(phone.getByTestId('add-form').locator('[data-error="problems"]')).toHaveText(phoneSay(tag, 'form.check'));
+          await expect(status).toHaveAttribute('data-end', '');
+          await phoneFits(phone, `helper-add-${tag}-problem`, found);
+        });
+
+        await test.step('the link and a name sent: "adding" on the phone while the TV shows nothing but the mark; then the new source and the PIN\'s place, the form emptied, its group on the rail', async () => {
+          await phone.getByTestId('add-playlist').fill(link);
+          await phone.getByTestId('add-name').fill(listName);
+          await send.click();
+          await expect(status).toHaveAttribute('data-end', 'adding');
+          await expect(status).toHaveText(phoneSay(tag, 'helper.add.adding'));
+          await expect(send).toBeDisabled();
+          await expect(phone.getByTestId('add-playlist')).toHaveAttribute('readonly', '');
+          await expect(phone.getByTestId('add-type-xtream')).toBeDisabled();
+          // The TV adds in the background: its list keeps the focus, no alert or screen on top.
+          await expectShown(page, '');
+          await remote.expectFocus('live/channels/0');
+          expect(await mark()).toEqual(marked);
+          await page.screenshot({ path: `artifacts/screenshots/helper-add-${tag}-adding-tv.png`, animations: 'disabled' });
+          await phoneFits(phone, `helper-add-${tag}-adding`, found);
+
+          // In, with where the PIN is set: the panel's 18+ group is locked and the TV has no PIN.
+          await expect(status).toHaveAttribute('data-end', 'pin', { timeout: 60_000 });
+          await expect(status).toHaveText(`${phoneSay(tag, 'helper.add.ok')} ${phoneSay(tag, 'helper.add.pin')}`);
+          await expect(send).toBeEnabled();
+          await expect(phone.getByTestId('add-type-xtream')).toHaveAttribute('aria-pressed', 'true');
+          await expect(phone.getByTestId('add-server')).toHaveValue('');
+          await expect.poll(() => chips(page), { timeout: 15_000 }).toContain('Music Test');
+          await remote.expectFocus('live/channels/0');
+          await expectShown(page, '');
+          const kept = await storedProfile(page);
+          expect(kept?.sources.map((s) => s.id)).toEqual(['s1', 's2']);
+          expect(kept?.sources[1]).toMatchObject({ type: 'm3u', name: listName });
+          await page.screenshot({ path: `artifacts/screenshots/helper-add-${tag}-added-tv.png`, animations: 'disabled' });
+          await phoneFits(phone, `helper-add-${tag}-pin`, found);
+        });
+
+        await test.step("a wrong Xtream password: the pairing's auth_failed words, the form kept; the TV's Sources lists the two", async () => {
+          await phone.getByTestId('add-server').fill(`http://${host}`);
+          await phone.getByTestId('add-username').fill(U);
+          await phone.getByTestId('add-password').fill('wrong-password');
+          await send.click();
+          await expect(status).toHaveAttribute('data-end', 'auth_failed', { timeout: 30_000 });
+          await expect(status).toHaveText(phoneSay(tag, statusKey('auth_failed', 'xtream')));
+          await expect(phone.getByTestId('add-username')).toHaveValue(U);
+          await expect(send).toBeEnabled();
+          await phoneFits(phone, `helper-add-${tag}-failed`, found);
+          expect((await storedProfile(page))?.sources).toHaveLength(2);
+
+          await openSources(remote, tag);
+          await expect(page.getByTestId('sources')).toHaveAttribute('data-count', '2');
+          await expect(page.getByTestId('settings-screen')).toContainText(listName);
+          await page.screenshot({ path: `artifacts/screenshots/helper-add-${tag}-sources-tv.png`, animations: 'disabled' });
+        });
+        expect(phoneErrors).toEqual([]);
+      });
+    } finally {
+      await context.close();
+      await second.close();
     }
     expect(found).toEqual({});
     expect(errors).toEqual([]);

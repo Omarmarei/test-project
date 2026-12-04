@@ -3,12 +3,13 @@
  * frames `@lablo/crypto`'s relay session seals. A body is a JSON object, as UTF-8; the relay sees
  * only the sealed bytes.
  *
- *   phone → TV   hello key text search play lineup edit trust prefs bye     (each but bye with `n`)
- *   TV → phone   hello ack results lineup field trusted prefs bye           (answers carry `re: n`)
+ *   phone → TV   hello key text search play lineup edit trust prefs add bye       (each but bye with `n`)
+ *   TV → phone   hello ack results lineup field trusted prefs added bye           (answers carry `re: n`)
  *
  * Every phone body but `bye` gets exactly one answer: `results` for `search`, `lineup` for
  * `lineup`, `trusted` for a `trust` the TV allowed (step 79a1), `prefs` for a helper's `prefs`
- * (step 79d2), `ack` for the rest (`why` when the TV refused it). The TV's hello rides in the accept;
+ * (step 79d2), `added` for a helper's `add` the TV loaded (step 79d3), `ack` for the rest (`why`
+ * when the TV refused it). The TV's hello rides in the accept;
  * the phone's reveals the bytes it committed to (`np`), and the TV acks it once it takes the session.
  * A phone keeps one page request (`search`, `lineup`) in flight; a page holds at most
  * `RELAY_PAGE_ROWS_MAX` rows and fits one body (`relayPageRows`). The senders pace themselves under
@@ -24,7 +25,7 @@
  * into them. The readers run in the TV's companion worker and the phone page, never main.js.
  */
 import * as z from 'zod/mini';
-import { bytes16, bytes32, text } from './wire';
+import { bytes16, bytes32, link, text } from './wire';
 
 /** The bodies' version: both hellos carry it; the phone page speaks the TV's. */
 export const RELAY_BODY_VERSION = 1;
@@ -128,6 +129,11 @@ export const RELAY_SUBTITLE_LANGS = ['ar', 'en'] as const;
 export const RELAY_SUBTITLE_SIZES = ['s', 'm', 'l'] as const;
 export const RELAY_CAPTION_BACKGROUNDS = ['dark', 'none', 'solid'] as const;
 export const RELAY_CAPTION_COLORS = ['white', 'yellow', 'cyan', 'green'] as const;
+/** What became of a helper's added source (step 79d3): the pairing's add statuses (`PAIR_STATUSES`, `pairStatusFits`). */
+export const RELAY_ADD_STATUSES = ['ok', 'auth_failed', 'expired', 'unreachable', 'blocked'] as const;
+export type RelayAddStatus = (typeof RELAY_ADD_STATUSES)[number];
+/** The guide links an added source may bring: the pairing's `PAIR_EPG_MAX`. */
+export const RELAY_ADD_GUIDES_MAX = 4;
 
 const requestNumber = z.int().check(z.gte(1), z.lte(RELAY_REQUEST_MAX));
 /** The TV's count of the `field` bodies it sent: 1, 2, … (step 78c). */
@@ -206,6 +212,22 @@ const prefs = {
 const prefsSet = z.partial(z.object(prefs));
 export type RelayPrefsSet = z.infer<typeof prefsSet>;
 
+/**
+ * A helper's source (step 79d3): the pairing's payload (`pairPayloadSchema` v1) without its M3U
+ * file, which goes up only through the pairing (its code on the TV's screen). The session's sealed
+ * frame carries it, as the pairing's box does.
+ */
+const addPayload = z.object({
+  v: z.literal(1),
+  source: z.discriminatedUnion('type', [
+    z.object({ type: z.literal('xtream'), server: link, username: text(256), password: text(256) }),
+    z.object({ type: z.literal('m3u'), url: link }),
+  ]),
+  name: z.optional(text(80)),
+  epg: z.optional(z.array(link).check(z.maxLength(RELAY_ADD_GUIDES_MAX))),
+});
+export type RelayAddPayload = z.infer<typeof addPayload>;
+
 /** A phone's body. */
 export const relayPhoneBodySchema = z.discriminatedUnion('k', [
   /**
@@ -233,6 +255,8 @@ export const relayPhoneBodySchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('trust'), n: requestNumber, key: bytes32, name: text(RELAY_HELPER_NAME_MAX) }),
   /** A helper's settings (step 79d2): read them, changing `set`'s first. */
   z.object({ k: z.literal('prefs'), n: requestNumber, set: z.optional(prefsSet) }),
+  /** A helper's source to add (step 79d3). */
+  z.object({ k: z.literal('add'), n: requestNumber, payload: addPayload }),
   z.object({ k: z.literal('bye') }),
 ]);
 export type RelayPhoneBody = z.infer<typeof relayPhoneBodySchema>;
@@ -288,6 +312,8 @@ export const relayTvBodySchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('trusted'), re: requestNumber, key: bytes32, tv: z.enum(RELAY_TV_PLATFORMS), door: bytes16 }),
   /** A `prefs`'s answer (step 79d2): the six as they are after its change. */
   z.object({ k: z.literal('prefs'), re: requestNumber, ...prefs }),
+  /** An `add`'s answer, once the load ends (step 79d3): its status, and `pin` when locked groups came in and no PIN is set. */
+  z.object({ k: z.literal('added'), re: requestNumber, status: z.enum(RELAY_ADD_STATUSES), pin: flag }),
   z.object({ k: z.literal('bye') }),
 ]);
 export type RelayTvBody = z.infer<typeof relayTvBodySchema>;

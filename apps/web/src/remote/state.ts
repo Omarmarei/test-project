@@ -34,10 +34,12 @@
  *   (`HelperEnd`); the list again clears `helping`. Neither view follows the client's events.
  */
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
-import type { RelayEdit, RelayPhoneBody, RelayPrefs, RelayPrefsSet, RelayRow, RelayTvPlatform } from '@lablo/protocol/relay-frames';
+import type { RelayAddStatus, RelayEdit, RelayPhoneBody, RelayPrefs, RelayPrefsSet, RelayRow, RelayTvPlatform } from '@lablo/protocol/relay-frames';
 import { RELAY_CHANNEL_NUMBER_MAX, RELAY_HELPER_NAME_MAX, RELAY_LISTS_MAX, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import type { ApiResult } from '../phone/api';
 import { normalizeCode } from '../phone/code';
+import type { FieldKey, FormProblems, FormValues } from '../phone/form';
+import { EMPTY_VALUES } from '../phone/form';
 import type { Lang } from '../phone/lang';
 import type { PhoneEndReason, PhoneField } from './phone-relay';
 
@@ -54,8 +56,8 @@ export interface RemoteField {
 /** What the TV refused last: a pad key or the box's text. */
 export type RemoteRefusal = 'key' | 'text';
 
-/** The connected card's tabs: the pad and the box, the search (step 78d), the lineup (step 78e2); a helper's settings (step 79d2, the helper's page only). */
-export type RemoteTab = 'pad' | 'search' | 'lineup' | 'settings';
+/** The connected card's tabs: the pad and the box, the search (step 78d), the lineup (step 78e2); a helper's settings (step 79d2) and its add (79d3), the helper's page only. */
+export type RemoteTab = 'pad' | 'search' | 'lineup' | 'settings' | 'add';
 
 /**
  * A helper's settings tab (step 79d2): the TV's six as its last `prefs` answer gave them (null
@@ -70,6 +72,29 @@ export interface RemotePrefs {
 }
 export type RemotePrefsNote = 'refused' | 'failed';
 export const EMPTY_PREFS: RemotePrefs = { values: null, busy: false, note: null, asked: null };
+
+/** The add form's two kinds: the pairing page's, without its file (step 79d3). */
+export type RemoteAddType = 'xtream' | 'm3u';
+/** The add form's fields a helper types in: the pairing page's, with one guide link (`epg`, the list's first). */
+export type RemoteAddField = 'server' | 'username' | 'password' | 'playlist' | 'name' | 'epg';
+/**
+ * How a helper's add ended: the TV's status (`pin`: in, with locked groups and no PIN set on the
+ * TV); the TV's refusal (`busy`: another add runs; `bad`: its checks refused the source; `refused`:
+ * anything else); no answer (`failed`), or none within `PHONE_ADD_TIMEOUT_MS` (`long`: still adding).
+ */
+export type RemoteAddEnd = RelayAddStatus | 'pin' | 'refused' | 'busy' | 'bad' | 'failed' | 'long';
+/**
+ * A helper's "Add a source" tab (step 79d3): the form (the pairing page's fields and checks), the
+ * problems its last check found, an add on its way (`busy`: the form waits), and how the last ended.
+ */
+export interface RemoteAdd {
+  readonly type: RemoteAddType;
+  readonly values: FormValues;
+  readonly problems: FormProblems;
+  readonly busy: boolean;
+  readonly end: RemoteAddEnd | null;
+}
+export const EMPTY_ADD: RemoteAdd = { type: 'xtream', values: EMPTY_VALUES, problems: {}, busy: false, end: null };
 
 /** The panel a pick (`play`) came from: the search's hits or the lineup's channels. */
 export type RemotePanel = 'search' | 'lineup';
@@ -521,6 +546,8 @@ export type RemoteView =
       readonly helper: RemoteHelper | null;
       /** A helper's settings (step 79d2). */
       readonly prefs: RemotePrefs;
+      /** A helper's add (step 79d3). */
+      readonly add: RemoteAdd;
     }
   | { readonly kind: 'ended'; readonly why: PhoneEndReason }
   /** The helper's page (step 79c1): the TVs this phone helps, a form, a note. */
@@ -612,6 +639,13 @@ export type RemoteEvent =
   | { readonly type: 'prefsAnswer'; readonly values: RelayPrefs }
   /** It didn't go: the TV refused it, or no answer came. */
   | { readonly type: 'prefsNote'; readonly note: RemotePrefsNote }
+  /** A helper's add form (step 79d3): its kind, a field typed in, the problems a check found. */
+  | { readonly type: 'addType'; readonly addType: RemoteAddType }
+  | { readonly type: 'addInput'; readonly key: RemoteAddField; readonly value: string }
+  | { readonly type: 'addProblems'; readonly problems: FormProblems }
+  /** The `add` went to the TV; how it ended. */
+  | { readonly type: 'addSent' }
+  | { readonly type: 'addEnd'; readonly end: RemoteAddEnd }
   | { readonly type: 'ended'; readonly why: PhoneEndReason }
   /** The helper's page (step 79c1): the TVs as the store gave them, the last kept first (null: the store won't open). */
   | { readonly type: 'tvs'; readonly rows: readonly HelperTvRow[] | null }
@@ -744,7 +778,7 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
       return following(view) ? { ...state, tvLang: tvLangOf(event.lang), view: { kind: 'pairing', sas: event.sas } } : state;
     case 'taken':
       return following(view)
-        ? { ...state, view: { kind: 'connected', sas: event.sas, link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS } }
+        ? { ...state, view: { kind: 'connected', sas: event.sas, link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS, add: EMPTY_ADD } }
         : state;
     case 'helperOpen':
     case 'helperInput':
@@ -788,6 +822,15 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
     case 'prefsAnswer':
     case 'prefsNote':
       return view.kind === 'connected' ? { ...state, view: { ...view, prefs: prefsAfter(view.prefs, event) } } : state;
+    case 'addType':
+    case 'addInput':
+    case 'addProblems':
+    case 'addSent':
+    case 'addEnd': {
+      if (view.kind !== 'connected') return state;
+      const add = addAfter(view.add, event);
+      return add === view.add ? state : { ...state, view: { ...view, add } };
+    }
     default:
       return view.kind === 'connected' ? searched(state, view, event) : state;
   }
@@ -803,6 +846,22 @@ function prefsAfter(prefs: RemotePrefs, event: Extract<RemoteEvent, { type: 'pre
   if (event.type === 'prefsAsked') return { values: prefs.values, busy: true, note: null, asked: event.set ?? null };
   if (event.type === 'prefsAnswer') return { values: event.values, busy: false, note: null, asked: null };
   return { values: prefs.values, busy: false, note: event.note, asked: null };
+}
+
+/**
+ * A helper's add after `event` (step 79d3): nothing moves while one is on its way but its end; an
+ * `ok` empties the form for the next source, any other end keeps it to change and send again.
+ */
+function addAfter(add: RemoteAdd, event: Extract<RemoteEvent, { type: 'addType' | 'addInput' | 'addProblems' | 'addSent' | 'addEnd' }>): RemoteAdd {
+  if (event.type === 'addEnd') return add.busy ? { ...(event.end === 'ok' || event.end === 'pin' ? EMPTY_ADD : add), busy: false, end: event.end } : add;
+  if (add.busy) return add;
+  if (event.type === 'addSent') return { ...add, problems: {}, busy: true, end: null };
+  if (event.type === 'addProblems') return { ...add, problems: event.problems };
+  if (event.type === 'addType') return { ...add, type: event.addType, problems: {}, end: null };
+  const values: FormValues = event.key === 'epg' ? { ...add.values, epg: [event.value] } : { ...add.values, [event.key]: event.value };
+  const problems: FormProblems = { ...add.problems };
+  delete problems[(event.key === 'epg' ? 'epg0' : event.key) as FieldKey];
+  return { ...add, values, problems, end: null };
 }
 type SearchEvent = Extract<RemoteEvent, { type: 'searchInput' | 'searchMore' | 'searchAnswer' | 'searchNote' | 'played' }>;
 type LineupEvent = Extract<RemoteEvent, { type: 'lineupOpen' | 'lineupMore' | 'lineupAnswer' | 'lineupNote' | 'played' }>;
