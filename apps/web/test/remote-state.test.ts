@@ -1345,9 +1345,10 @@ describe("the helper's add (step 79d3)", () => {
   });
 
   it('switches the kind keeping what was typed, dropping the problems and the last end', () => {
-    const checked = run(typed, { type: 'addProblems', problems: { password: 'required' } });
+    const checked = run(typed, { type: 'addSent' }, { type: 'addEnd', end: 'auth_failed' }, { type: 'addProblems', problems: { password: 'required' } });
+    expect(addOf(checked)).toMatchObject({ problems: { password: 'required' }, end: 'auth_failed' });
     const m3u = run(checked, { type: 'addType', addType: 'm3u' });
-    expect(addOf(m3u)).toMatchObject({ type: 'm3u', problems: {}, end: null });
+    expect(addOf(m3u)).toEqual({ ...addOf(checked)!, type: 'm3u', problems: {}, end: null });
     expect(addOf(m3u)!.values).toEqual(addOf(checked)!.values);
     expect(addOf(run(m3u, { type: 'addType', addType: 'xtream' }))!.type).toBe('xtream');
   });
@@ -1362,6 +1363,10 @@ describe("the helper's add (step 79d3)", () => {
     for (const end of ['auth_failed', 'expired', 'unreachable', 'blocked', 'refused', 'busy', 'bad', 'failed', 'long'] as const) {
       expect(addOf(run(sent, { type: 'addEnd', end }))).toEqual({ ...addOf(typed)!, end });
     }
+    // An end with nothing on its way moves nothing; a new send drops the last end.
+    expect(run(typed, { type: 'addEnd', end: 'ok' })).toBe(typed);
+    const again = run(sent, { type: 'addEnd', end: 'auth_failed' }, { type: 'addSent' });
+    expect(addOf(again)).toEqual({ ...addOf(typed)!, busy: true, end: null });
   });
 
   it('keeps the form across the tabs and the link; a new take starts it again', () => {

@@ -3747,6 +3747,23 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
 - **The e2e's join budget:** `playwright.web.config.ts`'s `tv-helpers` project runs every test whose title has "(step 79" one at a time, first; `tv` leaves them out (`grepInvert`). The busiest minute of 127.0.0.1's joins fell from 62 (two refused) to 43 of 60.
 - **Mutation** (`artifacts/mutate79d2.py`, the list first): 80/80 (helper-prefs 19, the TV's routes, the companion, remote-file and `watchLang` 14, data and `answers()` 3, state and the controller 21, the phone's view 19, the wiring 4 by `build:web` + the e2e), a passing control per group, each kill read at its planned line. The first run's two survivors were closed by new tests: helper-requests with no `settings` getter at all (refused), and the controller's read while one is on its way with no change waiting (nothing sent after). Not listed: see ADR-017.
 
+**Built in step 79d3: a helper adds a source** (RELAY 79d3; ADR-017's "Built in step 79d3"):
+- **protocol** (`relay-frames.ts`): phone `add {n, payload}` (the pairing's payload v1 without `m3u-file`), TV `added {re, status, pin?}`; `RELAY_ADD_STATUSES` (the pairing's add statuses, pinned by `pairStatusFits`), `RELAY_ADD_GUIDES_MAX` (= `PAIR_EPG_MAX`); types `RelayAddPayload`, `RelayAddStatus`.
+- **data:** `RelayService.answer` cuts only a `results` or `lineup` page (`fitPage`); every other body, an `added` too, is sealed as it is.
+- **remote.js:**
+  - `remote/helper-add.ts` (new): `createHelperAdd()`. It checks with `pairDraft` (`bad`), takes one add at a time (`busy`), and reads the config's refusal at each add (`blocked`). Then it runs Settings' `addSource.loader` with `busy(true/false)` around it. The answer is `ok`, then `sourceAdded`; `pin` comes from the result's `askPin`; a failure gets `statusFor`.
+  - `remote/helper-requests.ts` routes `add`: refused while not free or with no settings. The companion refuses a QR phone's `add`. Only the types widened (`remote.ts`, `helper-requests.ts`): main's `settings: () => settingsOptions` already carries `addSource` and `sourceAdded`.
+- **main.js:** unchanged.
+  - Sizes (Tizen): main.js 496.9 KB of 500 (unchanged), remote.js 30.3 KB (+0.9), the relay worker 126.5 KB of 150 (+0.3, the `add` schemas).
+- **The phone:**
+  - `phone-relay.ts`: `PHONE_ADD_TIMEOUT_MS` (300 000) for an `add`, and `answers()` takes `added` only for an `add`.
+  - `state.ts`: `RemoteTab` gains `add`; the connected view's `add` (`RemoteAdd {type, values, problems, busy, end}`, `EMPTY_ADD`; events `addType`, `addInput`, `addProblems`, `addSent`, `addEnd`; nothing moves while busy but the end; `ok` and `pin` empty the form; a take resets it).
+  - `remote.ts`: the controller's `add(type, values)`: the pairing page's `checkForm`, one at a time, then `addEnd` (the TV's status or `pin`; `busy` and `bad` from the ack, other acks `refused`; `long` past the wait, `failed` with no answer).
+  - `HelperAdd.tsx` (new): the "Add a source" tab, with the kind as `aria-pressed` buttons, the pairing page's fields and words, one guide link and a name. It has the status line (`add-status`, `data-end`), and "Add to TV" waits while busy or with the link down. `HelperTvs.tsx`: three tabs (`.phone__tabs`, three columns). `RemotePage.tsx`: `tvsActs.add`. Words `helper.tabAdd`, `helper.add.*` (en, ar).
+- **Tests:** protocol +2, relay-service +1, `helper-add.test.ts` 9, helper-requests +2, companion (the `add` refusal), phone-relay +1, remote-state +5, remote-controller +2, helper-tvs +6 and the three tabs. The e2e `phone-remote-api.spec.ts` "the helper's add (step 79d3)" (en and ar): an empty link's problem; a slowed playlist link added while the TV shows only the mark, its group then on the rail, `pin`'s words; a wrong Xtream password's words; the TV's Sources with the two; fits at 412 and 320 px.
+- **Mutation** (`artifacts/mutate79d3.py`, the list first): 94/95, a passing control per group, each kill read at its planned line. By group: the wire, data and the phone's wait 17; helper-add 19; the TV's route and the companion 7; state and the controller 26; the view 22 of 23; the wiring 3 (`build:web` + the e2e). The first run's six survivors were closed by tests: an Xtream server that isn't a link, `bad` before `busy`, an end with nothing on its way, a send dropping the last end, a kind switch dropping the problems and the end. The one left is equivalent (`statusKey`'s type matters only for a file). See ADR-017.
+- **The e2e's join budget:** the full run's busiest fixed minute for 127.0.0.1 was 57 of 60, 65 in a sliding 60 s, from the step-79 tests back to back; the fix is RELAY 79e's first part.
+
 ## 4. Build tooling and test strategy
 
 **Build pipeline** (`tools/build/build-tv.ts`):

@@ -123,6 +123,12 @@ describe("a helper's source on the TV (step 79d3)", () => {
     t.add({ v: 1, source: { type: 'm3u', url: 'https://lists.example/tv.m3u' }, epg: ['http://'] });
     await flush();
     expect([t.drafts, t.outcomes]).toEqual([[], ['bad', 'bad']]);
+    // Before `busy` too: while one loads, a bad payload is still `bad`.
+    const u = setup();
+    u.add(M3U);
+    u.add({ v: 1, source: { type: 'm3u', url: 'https://lists.example/tv.m3u' }, epg: ['http://'] });
+    await flush();
+    expect([u.drafts.length, u.outcomes]).toEqual([1, ['bad']]);
   });
 
   it('takes one add at a time, whoever asks: another meanwhile is `busy`; after the first ends, the next loads', async () => {

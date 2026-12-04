@@ -3746,6 +3746,10 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
               3. **Docs:** ADR-017 and architecture.md "Built in step 79d3"; `pnpm build:tv` sizes.
               4. **Gates** (full `pnpm test`, typecheck, lint, rights-names) and the PR routine. Then tick 79d3.
   - [ ] 79e. **Tests.** e2e over two contexts, no plaintext, and mutation of the approval.
+    - **First, the helper tests' join budget** (found in leg 314; memory iptv-relay-workerd-gotchas, leg 314):
+      - The problem: the step-79 tests, one at a time in `tv-helpers`, still join 127.0.0.1 about once a second. The full run measured 57 of 60 in the busiest fixed minute and 65 in a sliding 60 s, in a stretch of 79c2, 79d1 and 79d2. One CI rerun already came from it (79d1's PR, `remote-page-api.spec.ts:1723`).
+      - The fix has two parts, and both are needed: pace the helper tests (e.g. a `beforeEach` that lets at most 3 of them start in one fixed epoch minute), and hold the `tv` project's relay specs until `tv-helpers` ends (Playwright project `dependencies`, or their own project). Pacing alone would overlap those specs, whose busiest minute is 37.
+      - Count again with the temporary `LABLO-KEYED` log in `apps/relay/src/http.ts`'s `address()` and `artifacts/joins-fixed.py`. Watch the `web` job's 15-minute cap.
     - **Done when:** standard done.
   - [ ] 79f. **[needs TV]** A helper on mobile data editing the LG.
     - **Done when:** results.md has the rows.

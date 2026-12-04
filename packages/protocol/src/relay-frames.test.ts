@@ -281,6 +281,7 @@ describe('the relay bodies (ADR-017, step 77b2)', () => {
       { ...m3u, v: 2 },
       { ...m3u, source: { type: 'm3u', url: 'ftp://lists.example/tv.m3u' } },
       { ...m3u, source: { type: 'm3u', url: 'https://' + 'a'.repeat(2041) } },
+      { ...xtream, source: { ...xtream.source, server: 'panel.example:8080' } },
       { ...xtream, source: { ...xtream.source, username: ' ' } },
       { ...xtream, source: { ...xtream.source, password: 'p'.repeat(257) } },
       { ...xtream, name: 'n'.repeat(81) },
