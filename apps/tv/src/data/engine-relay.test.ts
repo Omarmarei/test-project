@@ -1,7 +1,8 @@
 import type { RelayPhoneSession } from '@lablo/crypto';
 import { boxKeyPairFromSecretKey, startRelaySession, toBase64Url, utf8 } from '@lablo/crypto';
 import type { ByteTransport, RelaySocket, RpcHandlers, RpcPort, RpcServer } from '@lablo/data';
-import { relayHandlers, serveRpc } from '@lablo/data';
+import { openDatabase, relayHandlers, serveRpc } from '@lablo/data';
+import { IDBFactory as FakeIDBFactory } from 'fake-indexeddb';
 import { RELAY_PING, RELAY_PONG } from '@lablo/protocol/relay';
 import type { RelayTvBody } from '@lablo/protocol/relay-frames';
 import { readTvBody } from '@lablo/protocol/relay-frames';
@@ -26,6 +27,8 @@ const ROOM = 'R'.repeat(21) + 'A';
 const EXP = 1_900_000_000_000;
 /** T in these tests, so the phone can seal to it. */
 const ROOM_KEYS = boxKeyPairFromSecretKey(new Uint8Array(32).fill(7));
+/** The TV's helper key pair (step 79a1). */
+const HELPER_KEYS = boxKeyPairFromSecretKey(new Uint8Array(32).fill(8));
 
 interface FakeWorker extends WorkerLike {
   fire(event: Partial<ErrorEvent>): void;
@@ -173,6 +176,7 @@ function setup(options: Partial<DataEngineOptions> = {}) {
   const workers: FakeWorker[] = [];
   const sockets: FakeSocket[] = [];
   const reports: WorkerError[] = [];
+  const factory = new FakeIDBFactory();
   const idle = () => fakeWorker(null);
   const engine = new DataEngine({
     startQueryWorker: idle,
@@ -193,6 +197,10 @@ function setup(options: Partial<DataEngineOptions> = {}) {
           emit: (name, value) => server?.emit(name, value),
           keyPair: () => ROOM_KEYS,
           random: (length) => new Uint8Array(length).fill(9),
+          // The helpers record (step 79a1): one database for every worker of this engine, as the TV's.
+          openDb: () => openDatabase(factory),
+          helperKeyPair: () => HELPER_KEYS,
+          now: () => 5000,
         }),
       );
       server = worker.server;
@@ -405,8 +413,46 @@ describe('the data engine: relay (step 77c2a)', () => {
     expect(t.reports).toHaveLength(1);
   });
 
-  it('refuses without a relay worker', () => {
+  it('refuses without a relay worker', async () => {
     const t = setup({ startRelayWorker: undefined });
     expect(() => t.engine.relay()).toThrow('This data engine has no relay worker');
+    await expect(t.engine.helpers()).rejects.toThrow('This data engine has no relay worker');
+    await expect(t.engine.forgetHelper('x')).rejects.toThrow('This data engine has no relay worker');
+  });
+
+  it("keeps a helper phone through the session's `trust` (step 79a1); Settings' list and remove each run in a worker of their own, ended after", async () => {
+    const t = setup();
+    const session = t.engine.relay();
+    const heard = listen(session);
+    await session.open(BASE, 'en');
+    const socket = t.sockets[0]!;
+    socket.seat(true);
+    const phone = new Phone(socket);
+    phone.join();
+    phone.send({ k: 'hello', n: 1, v: 1, lang: 'en', np: toBase64Url(phone.session!.reveal) });
+    await vi.waitFor(() => expect(heard.filter(([name]) => name === 'hello')).toHaveLength(1));
+    expect(await session.take(1)).toBe(true);
+    phone.bodies();
+
+    const phoneKey = toBase64Url(new Uint8Array(32).fill(5));
+    phone.send({ k: 'trust', n: 2, key: phoneKey, name: 'Sara' });
+    await vi.waitFor(() => expect(heard.filter(([name]) => name === 'request')).toEqual([['request', { session: 1, body: { k: 'trust', n: 2, name: 'Sara' } }]]));
+    expect(await session.trust(2, 'tizen')).toBe('trusted');
+    expect(phone.bodies()).toEqual([{ k: 'trusted', re: 2, key: toBase64Url(HELPER_KEYS.publicKey), tv: 'tizen' }]);
+    expect(t.workers[0]!.posted).toContain('trust');
+
+    const id = toBase64Url(new Uint8Array(8).fill(9));
+    expect(await t.engine.helpers()).toEqual([{ id, name: 'Sara', added: 5000 }]);
+    expect(t.workers).toHaveLength(2);
+    expect(t.workers[1]!.posted).toEqual(['helpers']);
+    expect(t.workers[1]!.terminated).toBe(true);
+    expect(await t.engine.forgetHelper(id)).toBe(true);
+    expect(t.workers[2]!.posted).toEqual(['forgetHelper']);
+    expect(t.workers[2]!.terminated).toBe(true);
+    expect(await t.engine.helpers()).toEqual([]);
+    // The session's own worker runs on.
+    expect(t.workers[0]!.terminated).toBe(false);
+    session.close();
+    expect(t.reports).toEqual([]);
   });
 });

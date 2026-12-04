@@ -346,6 +346,8 @@ export function createCompanion(options: CompanionOptions): Companion {
             },
             () => acked('refused'),
           );
+        // "Keep this phone as a helper" (step 79a1): the TV's question comes in step 79a2; until then the TV says no.
+        else if (body.k === 'trust') acked('refused');
         // A key goes where the remote's would (step 78b1), a text into the focused field (78c). Each gets its one answer.
         else acked(body.k === 'key' ? (keys.press(body.key) ? null : 'refused') : text.type(body.f, body.text, body.done));
       }),

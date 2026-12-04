@@ -1,8 +1,8 @@
 import { toBase64Url } from '@lablo/crypto';
-import type { ByteTransport, RelayAnswer, RelayEvents, RelaySocket, RelayTimers } from '@lablo/data';
+import type { ByteTransport, RelayAnswer, RelayEvents, RelayRequest, RelaySocket, RelayTimers } from '@lablo/data';
 import { RELAY_CONNECT_TIMEOUT_MS, RELAY_PACE_BYTES, RELAY_PACE_FRAMES, RELAY_PENDING_MAX, RELAY_RETRY_MS, RELAY_TOO_MANY_RETRY_MS, RelayService } from '@lablo/data';
 import { RELAY_CLOSE, RELAY_PING, RELAY_PING_MS, RELAY_PONG, RELAY_PONG_TIMEOUT_MS, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
-import type { RelayPhoneBody, RelayRow } from '@lablo/protocol/relay-frames';
+import type { RelayRow } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
 import { leaks } from '../e2e/no-plaintext';
 import type { PhoneOutcome, PhoneRelayEvents, PhoneRequest, PhoneSocket } from '../apps/web/src/remote/phone-relay';
@@ -221,7 +221,7 @@ type PhoneEvent = { [K in keyof PhoneRelayEvents]: { name: K; value: PhoneRelayE
  * unless told not to. `typed` (step 78a2b): the TV registers a typed code first, and the phone joins
  * with the key our API gives for it, T2, as `/r`'s code field does.
  */
-async function pair(options: { take?: boolean; typed?: boolean; answer?: (body: RelayPhoneBody) => RelayAnswer | undefined } = {}) {
+async function pair(options: { take?: boolean; typed?: boolean; answer?: (body: RelayRequest) => RelayAnswer | undefined } = {}) {
   const clock = new Clock();
   const relay = new MemRelay(clock);
   const tvEvents: TvEvent[] = [];
@@ -522,7 +522,7 @@ const SECRET_NEEDLES: readonly string[] = [...Object.values(SECRET), '198.51.100
 const SECRET_KEY = 'x:s1:live:101';
 
 /** The TV app's answers, each carrying the TV's secrets. */
-function secretAnswer(body: RelayPhoneBody): RelayAnswer | undefined {
+function secretAnswer(body: RelayRequest): RelayAnswer | undefined {
   if (body.k === 'search') return { k: 'results', re: body.n, total: 1, from: 0, rows: [{ t: 'item', key: SECRET_KEY, kind: 'live', name: SECRET.channel, group: SECRET.group }] };
   if (body.k !== 'lineup') return undefined;
   const page = (rows: RelayRow[]): RelayAnswer => ({ k: 'lineup', re: body.n, total: rows.length, from: 0, rows });

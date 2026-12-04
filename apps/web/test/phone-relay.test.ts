@@ -472,6 +472,28 @@ describe('requests', () => {
     expect(await key).toEqual({ ok: true, answer: { k: 'ack', re: 4 } });
   });
 
+  it('take `trusted` only for a trust (step 79a1), and nothing but `trusted` or an ack for one', async () => {
+    const t = taken();
+    const tvKey = 'A'.repeat(42) + 'E';
+    const trusted: RelayTvBody = { k: 'trusted', re: 2, key: tvKey, tv: 'webos' };
+    const lineup = t.phone.request({ k: 'lineup', of: { t: 'sources' }, from: 0 });
+    t.tv.send(t.socket(), trusted);
+    expect(await settled(lineup)).toBe('waiting');
+    t.tv.send(t.socket(), { k: 'lineup', re: 2, total: 0, from: 0, rows: [] });
+    await lineup;
+
+    const trust = t.phone.request({ k: 'trust', key: tvKey, name: 'iPhone' });
+    t.tv.send(t.socket(), { k: 'lineup', re: 3, total: 0, from: 0, rows: [] });
+    t.tv.send(t.socket(), { k: 'results', re: 3, total: 0, from: 0, rows: [] });
+    expect(await settled(trust)).toBe('waiting');
+    t.tv.send(t.socket(), { ...trusted, re: 3 });
+    expect(await trust).toEqual({ ok: true, answer: { ...trusted, re: 3 } });
+
+    const full = t.phone.request({ k: 'trust', key: tvKey, name: 'iPhone' });
+    t.tv.send(t.socket(), { k: 'ack', re: 4, why: 'full' });
+    expect(await full).toEqual({ ok: true, answer: { k: 'ack', re: 4, why: 'full' } });
+  });
+
   it('match each answer to its own request among several waiting', async () => {
     const t = taken();
     const key = t.phone.request({ k: 'key', key: 'OK' });

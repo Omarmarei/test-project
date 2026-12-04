@@ -1,7 +1,8 @@
 import type { CatalogItem, SearchHit } from '@lablo/core';
 import { encodeQr } from '@lablo/core';
-import type { RelayAnswer, RelayCodeResult, RelayKey, RelayOpenResult, RelayRequest } from '@lablo/data/client';
+import type { RelayAnswer, RelayCodeResult, RelayKey, RelayOpenResult, RelayRequest, RelayTrustResult } from '@lablo/data/client';
 import { REMOTE_CODE_TTL_MS } from '@lablo/protocol/relay';
+import type { RelayTvPlatform } from '@lablo/protocol/relay-frames';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import type { RelayField } from '@lablo/data/client';
@@ -110,6 +111,12 @@ class FakeSession implements RelaySession {
   field(field: RelayField): Promise<boolean> {
     this.fields.push(field);
     return Promise.resolve(true);
+  }
+  /** "Allow"s sent (step 79a1). */
+  readonly trusts: { n: number; tv: string }[] = [];
+  trust(n: number, tv: RelayTvPlatform): Promise<RelayTrustResult> {
+    this.trusts.push({ n, tv });
+    return Promise.resolve('trusted');
   }
   on<K extends keyof RelaySessionEvents>(name: K, listener: (value: RelaySessionEvents[K]) => void): () => void {
     const list = this.listeners.get(name) ?? [];
@@ -533,6 +540,14 @@ describe('a phone taken', () => {
       { k: 'ack', re: 2 },
       { k: 'ack', re: 3 },
     ]);
+  });
+
+  it("refuses a phone's trust until the TV's question exists (step 79a1; 79a2 builds it): nothing kept, nothing moves", async () => {
+    const t = await withPhone();
+    t.last().emit('request', { session: 1, body: { k: 'trust', n: 6, name: 'iPhone' } });
+    expect(t.last().answers).toEqual([{ k: 'ack', re: 6, why: 'refused' }]);
+    expect(t.last().trusts).toEqual([]);
+    expect(t.nav.top.id).toBe(REMOTE_SCREEN);
   });
 
   it('refuses a key nothing may take now (here the gate): nothing moves', async () => {

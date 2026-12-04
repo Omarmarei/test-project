@@ -60,11 +60,15 @@ import {
   relayOpenResponseSchema,
   remoteCodeResponseSchema,
 } from '@lablo/protocol/relay';
-import type { RelayAckReason, RelayPhoneBody, RelayRow, RelayTvBody } from '@lablo/protocol/relay-frames';
+import type { RelayAckReason, RelayPhoneBody, RelayRow, RelayTvBody, RelayTvPlatform } from '@lablo/protocol/relay-frames';
 import { RELAY_BODY_VERSION, RELAY_PAGE_ROWS_MAX, readPhoneBody, relayPageRows, relayRequestNumber, relayUtf8Bytes } from '@lablo/protocol/relay-frames';
 import type { ByteResponse, ByteTransport } from './bytes';
 import { decodeUtf8, tapBytes } from './bytes';
+import type { HelperListItem, HelperMakers, HelperRecord } from './helper-record';
+import { HELPERS_KEY, addHelper, helperList, helpersFull, readHelpers, removeHelper } from './helper-record';
+import { getValue, transact } from './idb';
 import { PAIR_RETRY_MS, PAIR_TIMEOUT_MS } from './pair-constants';
+import { STORE } from './schema';
 
 /** A margin under one of the relay's buckets: 80% of its burst, 90% of its rate (arrivals bunch up on the way). */
 function paced(rate: RelayRate): RelayRate {
@@ -82,6 +86,8 @@ export const RELAY_TOO_MANY_RETRY_MS = 60000;
 export const RELAY_CONNECT_TIMEOUT_MS = 10000;
 /** The most requests of one session waiting for the app's answer; past it, `busy`. */
 export const RELAY_PENDING_MAX = 16;
+/** A helper phone's id on this TV: 8 random bytes (step 79a1). */
+const HELPER_ID_BYTES = 8;
 /** The largest `POST /v1/rooms` or `POST /v1/remote` answer read (`{room, exp}` is about 60 bytes, `{code, exp}` about 40). */
 export const RELAY_ANSWER_MAX_BYTES = 1024;
 
@@ -141,10 +147,14 @@ export type RelayKey = 'qr' | 'code';
  */
 export type RelayEndReason = 'time' | 'gone' | 'taken' | 'refused';
 
+/** A phone's `trust` as the app hears it (step 79a1): its name. The key stays here. */
+export type RelayTrustRequest = { readonly k: 'trust'; readonly n: number; readonly name: string };
 /** A phone's request the app answers. */
-export type RelayRequest = Exclude<RelayPhoneBody, { k: 'hello' } | { k: 'bye' }>;
-/** The app's answer to one request. */
-export type RelayAnswer = Extract<RelayTvBody, { re: number }>;
+export type RelayRequest = Exclude<RelayPhoneBody, { k: 'hello' } | { k: 'bye' } | { k: 'trust' }> | RelayTrustRequest;
+/** The app's answer to one request: never `trusted`, which only `trust` sends. */
+export type RelayAnswer = Exclude<Extract<RelayTvBody, { re: number }>, { k: 'trusted' }>;
+/** What became of "Allow" (step 79a1): kept and answered, the cap reached meanwhile, the write failed (`refused` sent), or no such question any more. */
+export type RelayTrustResult = 'trusted' | 'full' | 'failed' | 'gone';
 /** The focused field (step 78c). */
 export type RelayField = Omit<Extract<RelayTvBody, { k: 'field' }>, 'k'>;
 
@@ -173,8 +183,21 @@ export interface RelayServiceOptions {
   readonly keyPair?: () => BoxKeyPair;
   /** T2 for each room that registers a typed code (default `newBoxKeyPair`). */
   readonly codeKeyPair?: () => BoxKeyPair;
-  /** The seat key's bytes (default `randomBytes`). */
+  /** The seat key's bytes and a new helper phone's id (default `randomBytes`). */
   readonly random?: (length: number) => Uint8Array;
+  /** The app's database, for the helpers record in `kv` (step 79a1). Without it a `trust` is refused and the list rejects. */
+  readonly openDb?: () => Promise<IDBDatabase>;
+  /** The TV's helper key pair, made with the first phone allowed (default `newBoxKeyPair`). */
+  readonly helperKeyPair?: () => BoxKeyPair;
+  /** The TV's clock for a phone's date (default `Date.now`). */
+  readonly now?: () => number;
+}
+
+/** A phone's `trust` waiting for the app's answer: its request number, key and name. */
+interface Trust {
+  readonly n: number;
+  readonly key: string;
+  readonly name: string;
 }
 
 interface Room {
@@ -221,6 +244,8 @@ interface Session {
   readonly pending: number[];
   /** The page request in flight (`search`, `lineup`), or null. */
   page: number | null;
+  /** The `trust` the app is asked about, or null: one at a time (step 79a1). */
+  trust: Trust | null;
 }
 
 type Answer = { readonly failure: null; readonly status: number; readonly retryAfter: string | null; readonly text: string } | { readonly failure: 'network' | 'timeout' | 'too-large' };
@@ -275,6 +300,8 @@ export class RelayService {
   private readonly keyPair: () => BoxKeyPair;
   private readonly codeKeyPair: () => BoxKeyPair;
   private readonly random: (length: number) => Uint8Array;
+  /** What a new helper phone's record takes (step 79a1). */
+  private readonly makers: HelperMakers;
   private readonly decoder = new TextDecoder('utf-8', { fatal: true });
   private room: Room | null = null;
   private link: Link | null = null;
@@ -294,6 +321,15 @@ export class RelayService {
     this.keyPair = options.keyPair ?? newBoxKeyPair;
     this.codeKeyPair = options.codeKeyPair ?? newBoxKeyPair;
     this.random = options.random ?? randomBytes;
+    const helperKeyPair = options.helperKeyPair ?? newBoxKeyPair;
+    this.makers = {
+      now: options.now ?? Date.now,
+      id: () => toBase64Url(this.random(HELPER_ID_BYTES)),
+      tv: () => {
+        const pair = helperKeyPair();
+        return { pk: toBase64Url(pair.publicKey), sk: toBase64Url(pair.secretKey) };
+      },
+    };
   }
 
   /** A new room, ending the one before it. Throws for a base that isn't an http(s) origin or a language that isn't two letters. */
@@ -361,13 +397,66 @@ export class RelayService {
   /** Sends the answer to an unanswered request of the current session, once. */
   answer(body: RelayAnswer): boolean {
     const session = this.session;
-    if (session === null || session.phase !== 'taken') return false;
-    const i = session.pending.indexOf(body.re);
-    if (i < 0) return false;
-    session.pending.splice(i, 1);
-    if (session.page === body.re) session.page = null;
+    // `trusted` carries the TV's helper key: only `trust` sends it (step 79a1).
+    if (session === null || session.phase !== 'taken' || (body as { k: string }).k === 'trusted') return false;
+    if (session.pending.indexOf(body.re) < 0) return false;
+    this.unpend(session, body.re);
     this.seal(session, body.k === 'ack' ? body : fitPage(body));
     return true;
+  }
+
+  /**
+   * "Allow" for the `trust` the app was asked about (step 79a1): the phone kept (`keepHelper`), then
+   * `trusted` with the TV's helper public key and `tv`. `full` when the cap was reached meanwhile; a
+   * write that fails answers `refused` (`failed`). `gone`: no such question (answered, or its
+   * session ended), and nothing is written; a session that ends during the write gets no answer.
+   */
+  async trust(n: number, tv: RelayTvPlatform): Promise<RelayTrustResult> {
+    const session = this.session;
+    const trust = session === null ? null : session.trust;
+    if (session === null || trust === null || trust.n !== n) return 'gone';
+    // Answered once: a second call while this one writes finds nothing.
+    this.unpend(session, n);
+    let kept: HelperRecord | 'full' | null;
+    try {
+      kept = await this.keepHelper(trust);
+    } catch {
+      kept = null;
+    }
+    if (this.session !== session) return 'gone';
+    if (kept === null) {
+      this.ack(session, n, 'refused');
+      return 'failed';
+    }
+    if (kept === 'full') {
+      this.ack(session, n, 'full');
+      return 'full';
+    }
+    this.seal(session, { k: 'trusted', re: n, key: kept.tv.pk, tv });
+    return 'trusted';
+  }
+
+  /** The trusted phones (step 79a1): ids, names and dates, the last added first. Rejects when `kv` can't be read. */
+  async helpers(): Promise<HelperListItem[]> {
+    return helperList(readHelpers(await this.storedHelpers()));
+  }
+
+  /** Forgets the trusted phone `id` (Settings › Trusted phones): false when there is none. Rejects when `kv` can't be written. */
+  async forgetHelper(id: string): Promise<boolean> {
+    const db = await this.openDb();
+    try {
+      return await transact<boolean>(db, STORE.kv, 'readwrite', (tx, done) => {
+        const kv = tx.objectStore(STORE.kv);
+        const request = kv.get(HELPERS_KEY);
+        request.onsuccess = () => {
+          const next = removeHelper(readHelpers(request.result), id);
+          if (next !== null) kv.put(next, HELPERS_KEY);
+          done(next !== null);
+        };
+      });
+    } finally {
+      db.close();
+    }
   }
 
   /** Tells a taken session's phone the focused field. */
@@ -541,7 +630,7 @@ export class RelayService {
     // The same open, so the same answer for a low-order key: never null here.
     const second = room.code === null ? null : acceptRelaySession(room.code, frame, hello);
     this.leave();
-    this.session = { id: ++this.sessions, tv: accepted.session, alt: second === null ? null : second.session, via: 'qr', phase: 'hello', hello: 0, pending: [], page: null };
+    this.session = { id: ++this.sessions, tv: accepted.session, alt: second === null ? null : second.session, via: 'qr', phase: 'hello', hello: 0, pending: [], page: null, trust: null };
     this.send(accepted.frame);
     if (second !== null) this.send(second.frame);
   }
@@ -586,13 +675,81 @@ export class RelayService {
     }
     if (session.pending.indexOf(body.n) >= 0) return;
     const paged = body.k === 'search' || body.k === 'lineup';
-    if ((paged && session.page !== null) || session.pending.length >= RELAY_PENDING_MAX) {
+    if ((paged && session.page !== null) || (body.k === 'trust' && session.trust !== null) || session.pending.length >= RELAY_PENDING_MAX) {
       this.ack(session, body.n, 'busy');
       return;
     }
     session.pending.push(body.n);
     if (paged) session.page = body.n;
+    if (body.k === 'trust') {
+      const trust: Trust = { n: body.n, key: body.key, name: body.name };
+      session.trust = trust;
+      void this.askTrust(session, trust);
+      return;
+    }
     this.options.emit('request', { session: session.id, body });
+  }
+
+  /** The app hears a `trust` (its name, not its key), unless the TV already keeps as many other phones as it may: `full`, with no question. */
+  private async askTrust(session: Session, trust: Trust): Promise<void> {
+    let stored: unknown;
+    try {
+      stored = await this.storedHelpers();
+    } catch {
+      // Unread, it isn't full: "Allow" writes it or answers `refused`.
+    }
+    if (this.session !== session || session.trust !== trust) return;
+    if (helpersFull(readHelpers(stored), trust.key)) {
+      this.unpend(session, trust.n);
+      this.ack(session, trust.n, 'full');
+      return;
+    }
+    this.options.emit('request', { session: session.id, body: { k: 'trust', n: trust.n, name: trust.name } });
+  }
+
+  /** A request answered: no longer pending, nor the page or the question in flight. */
+  private unpend(session: Session, re: number): void {
+    const i = session.pending.indexOf(re);
+    if (i >= 0) session.pending.splice(i, 1);
+    if (session.page === re) session.page = null;
+    if (session.trust !== null && session.trust.n === re) session.trust = null;
+  }
+
+  /** The helpers record as `kv` holds it (`undefined`: none). Rejects without a database. */
+  private async storedHelpers(): Promise<unknown> {
+    const db = await this.openDb();
+    try {
+      return await getValue<unknown>(db, STORE.kv, HELPERS_KEY);
+    } finally {
+      db.close();
+    }
+  }
+
+  private openDb(): Promise<IDBDatabase> {
+    const open = this.options.openDb;
+    return open === undefined ? Promise.reject(new Error('This relay worker has no database')) : open();
+  }
+
+  /** The phone kept in one `kv` transaction (the TV's key pair made with the first): the record written, or `full`. */
+  private async keepHelper(trust: Trust): Promise<HelperRecord | 'full'> {
+    const db = await this.openDb();
+    try {
+      return await transact<HelperRecord | 'full'>(db, STORE.kv, 'readwrite', (tx, done) => {
+        const kv = tx.objectStore(STORE.kv);
+        const request = kv.get(HELPERS_KEY);
+        request.onsuccess = () => {
+          const next = addHelper(readHelpers(request.result), trust, this.makers);
+          if (next === null) {
+            done('full');
+            return;
+          }
+          kv.put(next, HELPERS_KEY);
+          done(next);
+        };
+      });
+    } finally {
+      db.close();
+    }
   }
 
   /** The session's first sealed frame: the hello revealing what its open committed to, or the session ends. */
@@ -723,6 +880,9 @@ export function relayHandlers(options: RelayServiceOptions) {
     refuse: (req: { session: number }): boolean => service.refuse(req.session),
     answer: (req: { body: RelayAnswer }): boolean => service.answer(req.body),
     field: (req: RelayField): boolean => service.field(req),
+    trust: (req: { n: number; tv: RelayTvPlatform }): Promise<RelayTrustResult> => service.trust(req.n, req.tv),
+    helpers: (): Promise<HelperListItem[]> => service.helpers(),
+    forgetHelper: (req: { id: string }): Promise<boolean> => service.forgetHelper(req.id),
     close: (): void => service.close(),
   };
 }

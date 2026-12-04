@@ -14,6 +14,7 @@ import {
   RELAY_FAVOURITE_OPS,
   RELAY_FIELD_INPUTS,
   RELAY_GROUP_OPS,
+  RELAY_HELPER_NAME_MAX,
   RELAY_KEYS,
   RELAY_LIST_ID_MAX,
   RELAY_LIST_NAME_MAX,
@@ -22,6 +23,7 @@ import {
   RELAY_QUERY_MAX_CHARS,
   RELAY_REQUEST_MAX,
   RELAY_TEXT_MAX_CHARS,
+  RELAY_TV_PLATFORMS,
   readPhoneBody,
   readTvBody,
   relayContentKey,
@@ -82,7 +84,9 @@ describe('the relay bodies (ADR-017, step 77b2)', () => {
     expect(RELAY_CHANNEL_NAME_MAX).toBe(60);
     expect(RELAY_CHANNEL_NUMBER_MAX).toBe(9999);
     expect(RELAY_PAGE_ROWS_MAX).toBe(200);
-    expect(RELAY_ACK_REASONS).toEqual(['refused', 'locked', 'missing', 'busy', 'bad']);
+    expect(RELAY_ACK_REASONS).toEqual(['refused', 'locked', 'missing', 'busy', 'bad', 'full']);
+    expect(RELAY_HELPER_NAME_MAX).toBe(30);
+    expect(RELAY_TV_PLATFORMS).toEqual(['tizen', 'webos']);
     expect(RELAY_FIELD_INPUTS).toEqual(['none', 'text', 'url', 'password', 'tel']);
     expect(RELAY_CONTENT_KINDS).toEqual(['live', 'movie', 'series']);
     expect(RELAY_FAVOURITE_OPS).toEqual(['add', 'remove', 'move', 'newList', 'rename', 'removeList', 'moveList']);
@@ -172,6 +176,28 @@ describe('the relay bodies (ADR-017, step 77b2)', () => {
     expect(tv({ ...field, label: 'l'.repeat(RELAY_NAME_MAX_CHARS + 1) })).toBe(false);
     for (const f of [0, RELAY_REQUEST_MAX + 1, undefined]) expect([f, tv({ ...field, f })]).toEqual([f, false]);
     expect(tv({ ...field, label: undefined })).toBe(false);
+  });
+
+  it("carries a helper's request and the TV's answer (step 79a1): a 32-byte key each way, the phone's name, the TV's platform", () => {
+    /** 32 bytes in base64url: 43 characters, the last one's low bits zero. */
+    const KEY32 = 'A'.repeat(42) + 'E';
+    const trust = { k: 'trust', n: 3, key: KEY32, name: 'iPhone' };
+    expect(phone(trust)).toBe(true);
+    expect(phone({ ...trust, name: ARABIC })).toBe(true);
+    expect(phone({ ...trust, name: 'n'.repeat(RELAY_HELPER_NAME_MAX) })).toBe(true);
+    expect(phone({ ...trust, name: 'n'.repeat(RELAY_HELPER_NAME_MAX + 1) })).toBe(false);
+    for (const name of ['', '   ', undefined, 7]) expect([name, phone({ ...trust, name })]).toEqual([name, false]);
+    for (const key of ['A'.repeat(42) + 'B', 'A'.repeat(43) + 'E', 'A'.repeat(41) + 'E', undefined]) expect([key, phone({ ...trust, key })]).toEqual([key, false]);
+    expect(phone({ ...trust, n: 0 })).toBe(false);
+    // Only the phone sends it.
+    expect(tv(trust)).toBe(false);
+    const trusted = { k: 'trusted', re: 3, key: KEY32, tv: 'tizen' };
+    for (const platform of RELAY_TV_PLATFORMS) expect([platform, tv({ ...trusted, tv: platform })]).toEqual([platform, true]);
+    for (const platform of ['tv', 'android', '', undefined]) expect([platform, tv({ ...trusted, tv: platform })]).toEqual([platform, false]);
+    for (const key of ['A'.repeat(42) + 'B', undefined]) expect([key, tv({ ...trusted, key })]).toEqual([key, false]);
+    expect(tv({ ...trusted, re: 0 })).toBe(false);
+    expect(phone(trusted)).toBe(false);
+    expect(tv({ k: 'ack', re: 3, why: 'full' })).toBe(true);
   });
 
   it('pages at most 200 rows', () => {

@@ -12,6 +12,7 @@
  */
 
 import { fetchTransport } from './bytes';
+import { openDatabase } from './idb';
 import type { RelaySocket } from './relay-service';
 import { relayHandlers } from './relay-service';
 import type { RpcPort, RpcServer } from './rpc';
@@ -25,6 +26,8 @@ server = serveRpc(
   relayHandlers({
     transport: fetchTransport(),
     socket: (url) => new WebSocket(url) as unknown as RelaySocket,
+    // The helpers record in `kv` (step 79a1).
+    openDb: () => openDatabase(indexedDB),
     emit: (name, value) => {
       if (server !== null) server.emit(name, value);
     },
