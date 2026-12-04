@@ -3764,6 +3764,12 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
 - **Mutation** (`artifacts/mutate79d3.py`, the list first): 94/95, a passing control per group, each kill read at its planned line. By group: the wire, data and the phone's wait 17; helper-add 19; the TV's route and the companion 7; state and the controller 26; the view 22 of 23; the wiring 3 (`build:web` + the e2e). The first run's six survivors were closed by tests: an Xtream server that isn't a link, `bad` before `busy`, an end with nothing on its way, a send dropping the last end, a kind switch dropping the problems and the end. The one left is equivalent (`statusKey`'s type matters only for a file). See ADR-017.
 - **The e2e's join budget:** the full run's busiest fixed minute for 127.0.0.1 was 57 of 60, 65 in a sliding 60 s, from the step-79 tests back to back; the fix is RELAY 79e's first part.
 
+**Built in step 79e1: the e2e relay's join budget** (RELAY 79e1; ADR-017's "Built in step 79e1"):
+- **`apps/relay/wrangler.e2e.json`** (new): the relay's config with JOIN_LIMIT at 240 a minute and the name `lablo-relay-e2e`. e2e:web's `wrangler dev` runs it (`--config`), because every browser in the run joins from 127.0.0.1. Production's `wrangler.json` and the other local runs are unchanged. Never deploy it.
+- **Tests:** `apps/relay/src/config.test.ts` +1 (the two files equal but for the name and that limit); `test/playwright-web-config.test.ts` (new: the run's relay command names the file).
+- **The count:** 144 passed in 6.8 min. 127.0.0.1's busiest fixed minute held 59 joins, now under 240; its busiest sliding 60 s held 63. The `tv-helpers` project stays: it keeps the helper tests one at a time beside the licence specs.
+- **Mutation** (`artifacts/mutate79e1.py`): 10/10, plus two command mutants by hand.
+
 ## 4. Build tooling and test strategy
 
 **Build pipeline** (`tools/build/build-tv.ts`):
