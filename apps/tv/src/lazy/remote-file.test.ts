@@ -40,7 +40,10 @@ function setup(load?: (options: RemoteFileOptions) => Promise<RemoteFile>) {
   const lineup = { engine: { profile: never, categories: never, sourceStatus: never, items: never, itemsByKey: never }, locked: () => false, locate: never, open: () => undefined };
   // (Step 78f1: the edits' engine and the live screen's reads go to remote.js as main gave them.)
   const edits = { engine: { profile: never, categories: never, itemsByKey: never, editProfile: never }, changed: () => undefined };
-  const base = { nav, session: quiet, relay: 'http://relay.test', api: 'http://api.test', lang: () => 'en', keys, search, lineup, edits };
+  // (Step 79a2: the alert host, the parental PIN and the TV's platform go to remote.js as main gave them.)
+  const alerts = { show: () => ({ answer: never(), close: () => undefined }) };
+  const pin = { has: () => Promise.resolve(false), ask: () => undefined };
+  const base = { nav, session: quiet, relay: 'http://relay.test', api: 'http://api.test', lang: () => 'en', keys, search, lineup, edits, alerts, pin, tv: 'tizen' as const };
   return { nav, base, host: createRemoteFileHost(load === undefined ? base : { ...base, load }) };
 }
 

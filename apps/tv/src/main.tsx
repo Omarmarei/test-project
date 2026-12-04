@@ -845,6 +845,10 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     lineup: remoteLineup({ engine: dataEngine(), locked: () => licenceLock !== null && licenceLock.holds(), playFound: playPicked }),
     // A phone's edits (step 78f1): written as the TV's screens write them; then the live screen reads the lists and groups, or the channels, again.
     edits: { engine: dataEngine(), changed: (lists) => void (lists ? live.listsChanged() : live.channelsChanged()) },
+    // A phone's "Keep as a helper" (step 79a2): the TV asks on the alert host, behind the parental PIN where one is set.
+    alerts,
+    pin: { has: () => dataEngine().lockState().then((state) => state.pin), ask: (done) => parental.ask(done) },
+    tv: platform.id === 'webos' ? 'webos' : 'tizen',
   });
   openRemote = () => remotePage.open();
   // The settings' screens are in settings.js (step 35e): what they need from here is kept, and they are made when the file is in.
@@ -1025,6 +1029,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     licence: { view: licence.view, open: () => licencePage.open() },
     // Settings › "Phone remote" (step 78a1): its screen in remote.js.
     remote: { open: () => remotePage.open() },
+    // "Trusted phones" (step 79a2): the phones kept as helpers, each call through a relay worker of its own.
+    helpers: dataEngine(),
   };
   // settings.js loads the first time Settings opens (or the guide's "Guide channel"): a loading screen meanwhile, Back cancels.
   const settings = createLazyFile<LoadedSettings>({

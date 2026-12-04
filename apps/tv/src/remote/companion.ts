@@ -3,8 +3,9 @@ import { signal } from '@preact/signals';
 import type { QrMatrix } from '@lablo/core';
 import { encodeQr } from '@lablo/core';
 import type { RelayAnswer, RelayCodeResult, RelayFailure, RelayRequest } from '@lablo/data/client';
-import type { RelayAckReason } from '@lablo/protocol/relay-frames';
+import type { RelayAckReason, RelayTvPlatform } from '@lablo/protocol/relay-frames';
 import type { Navigator, Screen, ZoneSpec } from '@lablo/ui';
+import type { AlertHandle, AlertSpec } from '../alerts/alert-host';
 import type { RelaySession, RelaySessionEnd } from '../data/engine';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
 import type { PhoneEditSources } from './phone-edits';
@@ -49,6 +50,16 @@ import { createPhoneText } from './phone-text';
  *   the favourites, the groups or a channel goes through the same `ProfileEdit` the TV's screens
  *   make, one after another (step 78f1, `phone-edits.ts`); once one went through, the lineup forgets
  *   its held scope, so a later page reads afresh.
+ * - **"Keep this phone as a helper"** (step 79a2, ADR-017 "The family helper"): a taken phone's
+ *   `trust` (its name; the worker keeps its key) is a question on main's alert host, over any
+ *   screen and the player: "Keep ‹name› as a helper?", what a helper can do, and the session's six
+ *   digits to compare with the phone's. "Allow" asks the parental PIN first on a TV with one (the
+ *   pad's Back or Cancel is "Don't allow"), then the worker keeps the phone and answers it
+ *   (`RelaySession.trust`); "Don't allow", Back and the question's end after `REMOTE_TRUST_MS`
+ *   answer `refused`. While it waits (the pad too), the phone's own requests are `refused`: only the
+ *   TV's remote answers it. A second question, one while something is in the phone's way
+ *   (`keys.free()`), or one for a session whose digits the TV didn't hear is `busy`. The phone
+ *   leaving (its bye, a new hello, the room's end) takes the question away unanswered.
  * - **`paired`** once a phone was taken in this room: here, away (its seat empty, its session
  *   kept for its return) or left (it said bye). The TV's own link down shows in both views.
  * - **Ending:** "Done" or Back on a room no phone took closes the room (a QR off the screen
@@ -64,6 +75,16 @@ export const REMOTE_ACTIONS = 'actions';
 export const REMOTE_CODE_RENEW_MS = 540000;
 /** A failed code is asked for again after this, unless the failure came with its own wait. */
 export const REMOTE_CODE_RETRY_MS = 60000;
+/** The TV's question about a helper (step 79a2): its alert's id, its buttons' answers, and how long it waits for one. */
+export const REMOTE_TRUST_ALERT = 'phone-trust';
+export const TRUST_ALLOW = 'allow';
+export const TRUST_REFUSE = 'refuse';
+export const REMOTE_TRUST_MS = 120000;
+
+/** The six digits as the phone page shows them: two groups of three. */
+export function groupedSas(sas: string): string {
+  return sas.slice(0, 3) + ' ' + sas.slice(3);
+}
 
 /** Why the room couldn't be opened: the relay client's reasons, or `link` (the phone page's link didn't fit a QR code). */
 export type RemoteFailure = RelayFailure | 'link';
@@ -141,6 +162,14 @@ export interface CompanionOptions {
   readonly lineup: PhoneLineupSources;
   /** The TV's profile edits for a phone's (step 78f1): main's data engine, and its live screen's reads after an edit. */
   readonly edits: PhoneEditSources;
+  /** Where the TV asks about a helper (step 79a2): main's alert host. */
+  readonly alerts: { show(spec: AlertSpec): AlertHandle };
+  /** The parental PIN (step 79a2): whether the TV has one, and its pad (`done` only after the right PIN). */
+  readonly pin: { has(): Promise<boolean>; ask(done: () => void): void };
+  /** The TV's platform, as `trusted` tells the phone. */
+  readonly tv: RelayTvPlatform;
+  /** The wall clock (ms): the question's end. Default `Date.now`. */
+  readonly now?: () => number;
   /** The page's document, where the TV's focused field is found (default `document`). */
   readonly doc?: () => FieldDocument;
   /** The typed code's renewal (default `setTimeout`). */
@@ -171,19 +200,26 @@ export function createCompanion(options: CompanionOptions): Companion {
   const timers = options.timers ?? REAL_TIMERS;
   const page = options.api + '/r';
   const address = remoteAddress(options.api);
+  const now = options.now ?? Date.now;
   const view = signal<RemoteView>({ kind: 'opening' });
   const keys = createPhoneKeys({ ...options.keys, nav });
+  /** The `trust` the TV asks about (step 79a2): its session and number, and its alert's close. */
+  let asked: { readonly session: number; readonly n: number; close(): void } | null = null;
+  /** The last hello's session and six digits (step 79a2: the question shows them). */
+  let heard: { readonly id: number; readonly sas: string } | null = null;
+  /** The phone's requests may go: no question waits (step 79a2), and nothing is in the way. */
+  const free = (): boolean => asked === null && keys.free();
   const text = createPhoneText({
     nav,
-    free: () => keys.free(),
+    free,
     keyboard: options.keys.keyboard,
     activity: options.keys.activity,
     doc: options.doc ?? (() => document),
     timers,
   });
-  const search = createPhoneSearch({ sources: options.search, free: () => keys.free(), closeKeyboard: () => text.closeKeyboard(), activity: options.keys.activity });
-  const lineup = createPhoneLineup({ sources: options.lineup, free: () => keys.free(), closeKeyboard: () => text.closeKeyboard(), activity: options.keys.activity });
-  const edits = createPhoneEdits({ sources: options.edits, free: () => keys.free() });
+  const search = createPhoneSearch({ sources: options.search, free, closeKeyboard: () => text.closeKeyboard(), activity: options.keys.activity });
+  const lineup = createPhoneLineup({ sources: options.lineup, free, closeKeyboard: () => text.closeKeyboard(), activity: options.keys.activity });
+  const edits = createPhoneEdits({ sources: options.edits, free });
   let screen: Screen | null = null;
   let session: RelaySession | null = null;
   /** The session's listeners, taken off when it closes. */
@@ -228,11 +264,96 @@ export function createCompanion(options: CompanionOptions): Companion {
     lineup.stop();
   };
 
+  /** The question goes unanswered (step 79a2): its phone left or was replaced, or the session ended (the worker's trust goes with it). */
+  const drop = (): void => {
+    const question = asked;
+    asked = null;
+    question?.close();
+  };
+
+  /** Runs `go` on a TV with no parental PIN, else once its pad took the right one; `no` when the pad closed without it, couldn't open, or the PIN couldn't be read. */
+  const withPin = (go: () => void, no: () => void): void => {
+    options.pin.has().then(
+      (has) => {
+        if (!has) {
+          go();
+          return;
+        }
+        let went = false;
+        const before = nav.top;
+        options.pin.ask(() => {
+          went = true;
+          go();
+        });
+        const pad = nav.top;
+        // No pad came (one was already open): the phone is refused, and may ask again.
+        if (pad === before) {
+          no();
+          return;
+        }
+        const off = nav.subscribe(() => {
+          if (pad.open) return;
+          off();
+          // The pad closes just before its `done` runs: a Back or Cancel is a close with no `done` after it.
+          void Promise.resolve().then(() => {
+            if (!went) no();
+          });
+        });
+      },
+      (error: unknown) => {
+        console.warn('The parental PIN could not be read', error);
+        no();
+      },
+    );
+  };
+
+  /**
+   * A taken phone's `trust` (step 79a2): the TV's question on the alert host, with the session's
+   * six digits. "Allow" (after the PIN) has the worker keep the phone and answer it; any other end
+   * but a close refuses it.
+   */
+  const ask = (opened: RelaySession, id: number, n: number, name: string): void => {
+    const sas = heard !== null && heard.id === id ? heard.sas : null;
+    if (asked !== null || sas === null || !keys.free()) {
+      opened.answer({ k: 'ack', re: n, why: 'busy' }).catch(ignore);
+      return;
+    }
+    const alert = options.alerts.show({
+      id: REMOTE_TRUST_ALERT,
+      actions: [TRUST_ALLOW, TRUST_REFUSE],
+      until: now() + REMOTE_TRUST_MS,
+      text: (i18n) => ({
+        title: i18n.t('remote.trustTitle', { name }),
+        message: i18n.t('remote.trustBody', { sas: groupedSas(sas) }),
+        labels: [i18n.t('remote.allow'), i18n.t('remote.refuse')],
+      }),
+    });
+    const question = { session: id, n, close: () => alert.close() };
+    asked = question;
+    const answered = (): boolean => {
+      if (asked !== question) return false;
+      asked = null;
+      return true;
+    };
+    const refuse = (): void => {
+      if (answered()) opened.answer({ k: 'ack', re: n, why: 'refused' }).catch(ignore);
+    };
+    alert.answer.then((answer) => {
+      if (answer === TRUST_ALLOW)
+        withPin(() => {
+          // The worker answers the phone itself: `trusted`, `full`, or `refused` when its write failed.
+          if (answered()) opened.trust(n, options.tv).catch(ignore);
+        }, refuse);
+      else if (answer !== 'closed') refuse();
+    }, ignore);
+  };
+
   /** Ends the session: its worker says bye to a taken phone and closes the socket. Nothing it says after this is heard. */
   const stop = (): void => {
     seq += 1;
     stopCodes();
     forget();
+    drop();
     phoneHere = false;
     asking = null;
     for (const off of offs) off();
@@ -309,6 +430,9 @@ export function createCompanion(options: CompanionOptions): Companion {
       }),
       opened.on('hello', ({ session: id, sas, via }) => {
         if (!current()) return;
+        // A new phone's hello: a question about the one before goes (step 79a2).
+        heard = { id, sas };
+        drop();
         if (via === 'code') {
           // Our server gave this phone T2: its user says whether it is theirs, by the six digits.
           // Its open replaced the taken session, if any.
@@ -326,7 +450,7 @@ export function createCompanion(options: CompanionOptions): Companion {
           taken(opened);
         }, ignore);
       }),
-      opened.on('request', ({ body }: { body: RelayRequest }) => {
+      opened.on('request', ({ session: id, body }: { session: number; body: RelayRequest }) => {
         if (!current()) return;
         const n = body.n;
         const send = (answer: RelayAnswer): void => {
@@ -346,13 +470,15 @@ export function createCompanion(options: CompanionOptions): Companion {
             },
             () => acked('refused'),
           );
-        // "Keep this phone as a helper" (step 79a1): the TV's question comes in step 79a2; until then the TV says no.
-        else if (body.k === 'trust') acked('refused');
-        // A key goes where the remote's would (step 78b1), a text into the focused field (78c). Each gets its one answer.
-        else acked(body.k === 'key' ? (keys.press(body.key) ? null : 'refused') : text.type(body.f, body.text, body.done));
+        // "Keep this phone as a helper" (step 79a2): the TV's question.
+        else if (body.k === 'trust') ask(opened, id, n, body.name);
+        // A key goes where the remote's would (step 78b1), a text into the focused field (78c), neither while a question waits (79a2). Each gets its one answer.
+        else acked(body.k === 'key' ? (asked === null && keys.press(body.key) ? null : 'refused') : text.type(body.f, body.text, body.done));
       }),
       opened.on('left', ({ session: id }) => {
         if (!current()) return;
+        // The phone asking went (step 79a2).
+        drop();
         const shown = view.peek();
         if (shown.kind === 'paired') {
           forget();
