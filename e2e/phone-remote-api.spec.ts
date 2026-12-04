@@ -13,6 +13,7 @@ import { expectAnswer, expectShown, notice, pushAlert, shownAlert } from './aler
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { keptTvs } from './phone-helpers';
 import { RemoteDriver } from './remote-driver';
 import { REMOTE_RELAY_ORIGIN, REMOTE_RELAY_TTL_MS } from './remote-relay';
 import { rows as liveRows } from './live-rows';
@@ -94,13 +95,19 @@ import { misfits } from './text-fit';
  * keeps one and Remove forgets it, down to none. The question's card fits at both sizes by
  * `html[data-large-text]`; the page's rows and dialog by the real "Larger text" (rows scale).
  *
+ * Step 79a3, the phone page's helper: a Pixel 7 phone joined from the QR asks from its page; the
+ * TV asks with the name typed and the six digits the phone shows; OK on "Allow" puts the phone page
+ * on "This phone now helps your TV" with the TV's helper key in its IndexedDB `lablo-helper`. Asked
+ * again with the name the page starts with, BACK refuses it, and the phone keeps its one record.
+ *
  * The TV's room opens go out with a TEST-NET `cf-connecting-ip` of their own, so the relay's 10
  * opens a minute for 127.0.0.1 stay with e2e/remote-page-api.spec.ts: the QR tests' from 192.0.2.x,
  * the typed tests' from 203.0.113.x, the latency test's from a /64 of 2001:db8:78b2::/48, the
  * keyboard's from a /64 of 2001:db8:78c0::/48, the search's from a /64 of 2001:db8:78d::/48,
  * the lineup's from one of 2001:db8:78e::/48, the edits' from one of 2001:db8:78f::/48 (above
- * e2e/remote-page-api.spec.ts's: 78f2a's at 0x200 + seed, 78f2b's at 0x300 + seed) and the
- * helper's from one of 2001:db8:79a2::/48. Each test opens 1 to 4 rooms; every room on show registers a
+ * e2e/remote-page-api.spec.ts's: 78f2a's at 0x200 + seed, 78f2b's at 0x300 + seed), the
+ * helper's question's from one of 2001:db8:79a2::/48, and the phone page's helper's from one of
+ * 2001:db8:79a3::/48 (above e2e/remote-page-api.spec.ts's, at 0x100 · n + seed). Each test opens 1 to 4 rooms; every room on show registers a
  * typed code with the web server through the test front.
  */
 
@@ -1432,6 +1439,90 @@ for (const { locale, tag, n } of [
     }
 
     expect(found).toEqual({});
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const { locale, tag, n } of [
+  { locale: 'en-US', tag: 'en', n: 1 },
+  { locale: 'ar-SA', tag: 'ar', n: 2 },
+] as const) {
+  test(`the phone page keeps a helper (step 79a3): asked on the phone, the same six digits on both, "Allow" kept on the phone, BACK refused (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(180_000);
+    const words = tag === 'ar' ? AR : ENGLISH;
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const rooms = await routeRooms(page, `2001:db8:79a3:${(0x100 * n + SEED).toString(16)}::1`);
+    const screen: Locator = page.getByTestId('remote');
+    const name = tag === 'ar' ? 'هاتف ليلى' : "Layla's phone";
+
+    await withFront(async (front) => {
+      await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(front.origin)}`));
+      await openSettings(remote, tag === 'ar' ? 'LEFT' : 'RIGHT');
+      await toSettingsRow(remote, 'remote');
+      await remote.press('OK');
+      await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+      await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+      expect(rooms.opened()).toBe(1);
+
+      const context = await browser.newContext({ ...devices['Pixel 7'], locale });
+      try {
+        const phone = await context.newPage();
+        const phoneErrors = trackErrors(phone);
+        await phone.goto((await screen.getAttribute('data-link'))!);
+        await expect(phone.getByTestId('remote')).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
+        await expect(screen).toHaveAttribute('data-view', 'paired');
+        const helper = phone.getByTestId('helper');
+        const status = phone.getByTestId('helper-status');
+
+        await test.step('asked on the phone: the TV asks with its name and the digits the phone shows; "Allow" keeps the TV\'s key on the phone', async () => {
+          await phone.getByTestId('helper-open').click();
+          await phone.getByTestId('helper-name').fill(name);
+          await phone.getByTestId('helper-ask').click();
+          await expect(helper).toHaveAttribute('data-step', 'asking');
+          await expect(status).toHaveText(phoneSay(tag, 'remote.helperWaiting'));
+          await expectShown(page, 'phone-trust');
+          const sas = (await helper.getByTestId('sas').textContent()) ?? '';
+          expect(sas).toMatch(/^\d{3} \d{3}$/);
+          expect(await shownAlert(page)).toMatchObject({ title: words['remote.trustTitle'].replace('{name}', name), message: words['remote.trustBody'].replace('{sas}', sas) });
+          await remote.press('OK');
+          await expect(helper).toHaveAttribute('data-step', 'done');
+          await expect(status).toHaveText(phoneSay(tag, 'remote.helperDone'));
+          await expectShown(page, '');
+          expect(await keptTvs(phone)).toEqual([
+            {
+              id: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
+              sk: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+              pk: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+              tvKey: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+              // The dev browser is no webOS: main says tizen.
+              tv: 'tizen',
+              added: expect.any(Number),
+            },
+          ]);
+          await phone.getByTestId('helper-finish').click();
+          await expect(phone.getByTestId('panel-pad')).toBeVisible();
+        });
+
+        await test.step('asked again with the phone\'s own name: BACK on the TV refuses it, and the phone keeps its one record', async () => {
+          const before = await keptTvs(phone);
+          await phone.getByTestId('helper-open').click();
+          await expect(phone.getByTestId('helper-name')).toHaveValue(phoneSay(tag, 'remote.helperName.android'));
+          await phone.getByTestId('helper-ask').click();
+          await expectShown(page, 'phone-trust');
+          expect((await shownAlert(page)).title).toBe(words['remote.trustTitle'].replace('{name}', phoneSay(tag, 'remote.helperName.android')));
+          await remote.press('BACK');
+          await expect(helper).toHaveAttribute('data-note', 'refused');
+          await expect(status).toHaveText(phoneSay(tag, 'remote.helperRefused'));
+          await expectShown(page, '');
+          await remote.expectFocus('phone-remote/actions/0');
+          expect(await keptTvs(phone)).toEqual(before);
+        });
+        expect(phoneErrors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
     expect(errors).toEqual([]);
   });
 }
