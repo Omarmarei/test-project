@@ -3,8 +3,9 @@
  * of its runtime (sockets, storage with one alarm, a clock), so the unit tests run it with fakes
  * and `worker.ts` only wires workerd's objects in.
  *
- * - **Opening:** `open()` stores `{exp, idleFrom, seats}` once; the room ends at `exp`, or after
- *   `idleMs` with no socket in it.
+ * - **Opening:** `open(claim)` stores `{exp, idleFrom, seats, claim}` once; the room ends at `exp`,
+ *   or after `idleMs` with no socket in it, then gives its place back to its address (`claim`,
+ *   step 78y3's cost guard: cap.ts).
  * - **Seats:** `tv` and `phone`, each held by the first seat key that takes it (its sha256 is
  *   kept) for the room's life. The same key connecting again replaces the old socket.
  * - **Frames:** binary, 40 bytes to 64 KiB, under each socket's buckets, forwarded to the other
@@ -20,7 +21,9 @@ import { RELAY_CLOSE, RELAY_FRAME_MAX_BYTES, RELAY_FRAME_MIN_BYTES, RELAY_ROOM_I
 import type { Join } from './join';
 import { OPEN_PATH, readJoin } from './join';
 import type { Bucket } from './limits';
-import { fullBucket, SOCKET_BYTES, SOCKET_FRAMES, take } from './limits';
+import { fullBucket, lowered, SOCKET_BYTES, SOCKET_FRAMES, take } from './limits';
+import type { AddressClaim } from './cap';
+import { readClaim } from './cap';
 
 /** What the room uses of a server-side WebSocket. */
 export interface RoomSocket {
@@ -65,7 +68,12 @@ interface RoomRecord {
   readonly idleFrom: number | null;
   /** Each seat's key, as base64url sha256. */
   readonly seats: { readonly tv?: string; readonly phone?: string };
+  /** Its place at its address (step 78y3), given back when it ends. */
+  readonly claim: AddressClaim;
 }
+
+/** Gives a room's place back to its address object (worker.ts; a fake in the tests). */
+export type ReleaseClaim = (claim: AddressClaim) => Promise<void>;
 
 const RECORD = 'room';
 /** WebSocket's OPEN ready state. */
@@ -99,12 +107,7 @@ function notify(ws: RoomSocket, peer: boolean, exp: number): void {
  * milliseconds shorter than the default, or the default. The production config sets no vars.
  */
 export function roomTimes(env: { readonly LABLO_RELAY_TTL_MS?: string; readonly LABLO_RELAY_IDLE_MS?: string }): RoomTimes {
-  const shorter = (text: string | undefined, fallback: number): number => {
-    if (text === undefined || !/^[1-9]\d*$/.test(text)) return fallback;
-    const value = Number(text);
-    return value < fallback ? value : fallback;
-  };
-  return { ttlMs: shorter(env.LABLO_RELAY_TTL_MS, RELAY_ROOM_TTL_MS), idleMs: shorter(env.LABLO_RELAY_IDLE_MS, RELAY_ROOM_IDLE_MS) };
+  return { ttlMs: lowered(env.LABLO_RELAY_TTL_MS, RELAY_ROOM_TTL_MS), idleMs: lowered(env.LABLO_RELAY_IDLE_MS, RELAY_ROOM_IDLE_MS) };
 }
 
 export class RoomCore<S extends RoomSocket> {
@@ -116,13 +119,14 @@ export class RoomCore<S extends RoomSocket> {
     private readonly state: RoomState<S>,
     private readonly now: () => number,
     private readonly times: RoomTimes = { ttlMs: RELAY_ROOM_TTL_MS, idleMs: RELAY_ROOM_IDLE_MS },
+    private readonly giveBack: ReleaseClaim = async () => undefined,
   ) {}
 
-  /** Opens the room: its end, or null when it was opened before. */
-  async open(): Promise<number | null> {
+  /** Opens the room with its place at its address: its end, or null when it was opened before. */
+  async open(claim: AddressClaim): Promise<number | null> {
     if ((await this.record()) !== undefined) return null;
     const now = this.now();
-    const record: RoomRecord = { exp: now + this.times.ttlMs, idleFrom: now, seats: {} };
+    const record: RoomRecord = { exp: now + this.times.ttlMs, idleFrom: now, seats: {}, claim };
     await this.state.storage.put(RECORD, record);
     await this.state.storage.setAlarm(this.deadline(record));
     return record.exp;
@@ -134,7 +138,7 @@ export class RoomCore<S extends RoomSocket> {
     const record = await this.record();
     if (record === undefined) return refuse(server, RELAY_CLOSE.noRoom, 'no room');
     if (this.over(record, this.now())) {
-      await this.end();
+      await this.end(record);
       return refuse(server, RELAY_CLOSE.noRoom, 'no room');
     }
     const hash = keyHash(join.key);
@@ -143,7 +147,7 @@ export class RoomCore<S extends RoomSocket> {
 
     for (const old of this.live(join.seat)) this.letGo(old, RELAY_CLOSE.replaced, 'replaced');
     this.state.acceptWebSocket(server, [join.seat]);
-    const next: RoomRecord = { exp: record.exp, idleFrom: null, seats: { ...record.seats, [join.seat]: hash } };
+    const next: RoomRecord = { ...record, idleFrom: null, seats: { ...record.seats, [join.seat]: hash } };
     await this.state.storage.put(RECORD, next);
     await this.state.storage.setAlarm(this.deadline(next));
 
@@ -197,7 +201,7 @@ export class RoomCore<S extends RoomSocket> {
     // A fired alarm is cleared by the runtime: with no room, there is nothing left to do.
     const record = await this.record();
     if (record === undefined) return;
-    if (this.over(record, this.now())) return this.end();
+    if (this.over(record, this.now())) return this.end(record);
     await this.state.storage.setAlarm(this.deadline(record));
   }
 
@@ -261,22 +265,33 @@ export class RoomCore<S extends RoomSocket> {
     await this.state.storage.setAlarm(this.deadline(next));
   }
 
-  /** Ends the room: every socket closed with `ended`, its record and alarm deleted, so its id is dead. */
-  private async end(): Promise<void> {
+  /**
+   * Ends the room: every socket closed with `ended`, its record and alarm deleted, so its id is
+   * dead; then its place goes back to its address. A release that fails is swallowed: the address
+   * object's alarm frees that place at the room's latest end.
+   */
+  private async end(record: RoomRecord): Promise<void> {
     for (const ws of this.live()) this.letGo(ws, RELAY_CLOSE.ended, 'room ended');
     await this.state.storage.deleteAlarm();
     await this.state.storage.deleteAll();
+    try {
+      await this.giveBack(record.claim);
+    } catch {
+      // Swept by the address object's alarm.
+    }
   }
 }
 
 /**
- * The room's requests, from the worker: `POST /open` (200 with its end, or 409), and a join's
- * upgrade, seated or refused on a new socket pair.
+ * The room's requests, from the worker: `POST /open` with its claim (200 with its end, 409 when
+ * opened before, 400 without a claim), and a join's upgrade, seated or refused on a new socket pair.
  */
 export async function roomFetch<S extends RoomSocket>(core: RoomCore<S>, request: Request, pair: () => SocketPair<S>): Promise<Response> {
   const url = new URL(request.url);
   if (request.method === 'POST' && url.pathname === OPEN_PATH) {
-    const exp = await core.open();
+    const claim = readClaim(await request.json().catch(() => null));
+    if (claim === null) return new Response(null, { status: 400 });
+    const exp = await core.open(claim);
     return exp === null ? new Response(null, { status: 409 }) : Response.json({ exp });
   }
   const made = pair();

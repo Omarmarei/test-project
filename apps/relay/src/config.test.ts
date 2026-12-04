@@ -1,14 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import config from '../wrangler.json';
-import worker, { Room } from './worker';
+import worker, { Address, Room } from './worker';
 
 describe("the relay's Wrangler config (ADR-017)", () => {
-  it('names one Durable Object class on SQLite, two rate limits, and nothing else', () => {
+  it("names two Durable Object classes on SQLite (the rooms, and step 78y3's addresses), two rate limits, and nothing else", () => {
     expect(Object.keys(config).sort()).toEqual(['$schema', 'compatibility_date', 'durable_objects', 'main', 'migrations', 'name', 'observability', 'ratelimits', 'send_metrics']);
     expect(config.name).toBe('lablo-relay');
     expect(config.main).toBe('src/worker.ts');
-    expect(config.durable_objects).toEqual({ bindings: [{ name: 'ROOMS', class_name: 'Room' }] });
-    expect(config.migrations).toEqual([{ tag: 'v1', new_sqlite_classes: ['Room'] }]);
+    expect(config.durable_objects).toEqual({
+      bindings: [
+        { name: 'ROOMS', class_name: 'Room' },
+        { name: 'ADDRESSES', class_name: 'Address' },
+      ],
+    });
+    // v1 is deployed history once step 34 deploys: a new class takes a new tag after it.
+    expect(config.migrations).toEqual([
+      { tag: 'v1', new_sqlite_classes: ['Room'] },
+      { tag: 'v2', new_sqlite_classes: ['Address'] },
+    ]);
   });
 
   it('pins the rate limits by value: opens 10 a minute, connections 60 a minute, per address', () => {
@@ -23,7 +32,7 @@ describe("the relay's Wrangler config (ADR-017)", () => {
     expect(config.send_metrics).toBe(false);
   });
 
-  it('sets no vars: the times can only be shortened, by `wrangler dev --var` in test:relay', () => {
+  it('sets no vars: the times and the cap can only be lowered, and the address key is a secret (`wrangler dev --var` locally)', () => {
     expect('vars' in config).toBe(false);
   });
 
@@ -31,9 +40,8 @@ describe("the relay's Wrangler config (ADR-017)", () => {
     expect(config.compatibility_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it('exports the Durable Object class the config names, and a fetch handler', () => {
-    expect(typeof Room).toBe('function');
-    expect(Room.name).toBe(config.durable_objects.bindings[0]!.class_name);
+  it('exports the Durable Object classes the config names, and a fetch handler', () => {
+    expect([Room, Address].map((made) => made.name)).toEqual(config.durable_objects.bindings.map((binding) => binding.class_name));
     expect(typeof worker.fetch).toBe('function');
   });
 });

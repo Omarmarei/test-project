@@ -48,6 +48,9 @@ export function wranglerArgs(options: { wrangler: string; host: string; port: nu
     options.state,
     '--var',
     `LABLO_RELAY_TTL_MS:${RELAY_TTL_MS}`,
+    // Without an address key the relay opens no room (step 78y3); this one is local, not a secret.
+    '--var',
+    'LABLO_RELAY_ADDRESS_KEY:lablo-local-relay-address-key-not-secret',
   ];
 }
 

@@ -3,6 +3,7 @@ import type { RelaySeat } from '@lablo/protocol/relay';
 import { RELAY_CLOSE, relayNoticeSchema } from '@lablo/protocol/relay';
 import { describe, expect, it, vi } from 'vitest';
 import { CLOSED, FakeSocket, FakeState, fakePair, OPEN } from './fakes';
+import type { AddressClaim } from './cap';
 import type { RoomTimes } from './room';
 import { RoomCore, roomFetch, roomTimes } from './room';
 
@@ -17,13 +18,22 @@ const K_PHONE = 'pppppppppppppppppppppw';
 const K_OTHER = 'oooooooooooooooooooooA';
 const ROOM = 'rrrrrrrrrrrrrrrrrrrrrQ';
 
+/** The room's place at its address (step 78y3): the address object's name and the room's ticket. */
+const CLAIM: AddressClaim = { address: 'n'.repeat(43), ticket: `${'T'.repeat(21)}A` };
+
 class TestRoom {
   now = T0;
   readonly state = new FakeState();
   readonly core: RoomCore<FakeSocket>;
+  /** Each place the room gave back, and whether its record was gone by then. */
+  readonly released: Array<{ claim: AddressClaim; recordGone: boolean }> = [];
+  releaseFails = false;
 
   constructor(times?: RoomTimes) {
-    this.core = new RoomCore(this.state, () => this.now, times);
+    this.core = new RoomCore(this.state, () => this.now, times, async (claim) => {
+      this.released.push({ claim, recordGone: this.state.storage.data.size === 0 });
+      if (this.releaseFails) throw new Error('the address object is unreachable');
+    });
   }
 
   async connect(seat: RelaySeat, key: string): Promise<FakeSocket> {
@@ -52,7 +62,7 @@ class TestRoom {
 
 async function opened(times?: RoomTimes): Promise<TestRoom> {
   const room = new TestRoom(times);
-  await room.core.open();
+  await room.core.open(CLAIM);
   return room;
 }
 
@@ -69,14 +79,14 @@ const together = { t: 'state', peer: true, exp: EXP };
 describe('opening a room', () => {
   it('opens a room that ends 12 hours on, with an alarm at its first 10 idle minutes', async () => {
     const room = new TestRoom();
-    expect(await room.core.open()).toBe(EXP);
+    expect(await room.core.open(CLAIM)).toBe(EXP);
     expect(room.state.storage.alarm).toBe(T0 + IDLE);
   });
 
   it('opens a room once', async () => {
     const room = await opened();
     room.now += MINUTE;
-    expect(await room.core.open()).toBeNull();
+    expect(await room.core.open(CLAIM)).toBeNull();
     const ws = await room.connect('tv', K_TV);
     expect(ws.notices()).toEqual([alone]);
   });
@@ -407,6 +417,64 @@ describe("leaving, and the room's end", () => {
   });
 });
 
+describe("giving the room's place back to its address (step 78y3)", () => {
+  it('keeps its claim while it lives, and gives nothing back while it lives', async () => {
+    const room = await opened();
+    expect(room.state.storage.data.get('room')).toMatchObject({ claim: CLAIM });
+    const tv = await room.connect('tv', K_TV);
+    await room.leave(tv);
+    room.now = T0 + IDLE - 1;
+    await room.fireAlarm();
+    expect(room.released).toEqual([]);
+  });
+
+  it('gives it back once when it ends at its time, after its record is gone', async () => {
+    const room = await opened();
+    const tv = await room.connect('tv', K_TV);
+    room.now = EXP;
+    await room.fireAlarm();
+    expect(tv.closedWith).toBe(RELAY_CLOSE.ended);
+    expect(room.released).toEqual([{ claim: CLAIM, recordGone: true }]);
+    await room.fireAlarm();
+    expect(room.released).toHaveLength(1);
+  });
+
+  it('gives it back when it ends empty: nobody joined, or everybody left', async () => {
+    const unjoined = await opened();
+    unjoined.now = T0 + IDLE;
+    await unjoined.fireAlarm();
+    expect(unjoined.released).toEqual([{ claim: CLAIM, recordGone: true }]);
+
+    const left = await opened();
+    const tv = await left.connect('tv', K_TV);
+    left.now = T0 + MINUTE;
+    await left.leave(tv);
+    left.now = T0 + MINUTE + IDLE;
+    await left.fireAlarm();
+    expect(left.released).toEqual([{ claim: CLAIM, recordGone: true }]);
+  });
+
+  it('gives it back when a join finds it over, and only once', async () => {
+    const room = await opened();
+    room.now = T0 + IDLE;
+    expect((await room.connect('tv', K_TV)).closedWith).toBe(RELAY_CLOSE.noRoom);
+    expect((await room.connect('tv', K_TV)).closedWith).toBe(RELAY_CLOSE.noRoom);
+    expect(room.released).toEqual([{ claim: CLAIM, recordGone: true }]);
+  });
+
+  it('still ends when its address object fails (that place is swept at its end)', async () => {
+    const room = await opened();
+    const tv = await room.connect('tv', K_TV);
+    room.releaseFails = true;
+    room.now = EXP;
+    await room.fireAlarm();
+    expect(tv.closedWith).toBe(RELAY_CLOSE.ended);
+    expect(room.state.storage.data.size).toBe(0);
+    expect(room.state.storage.alarm).toBeNull();
+    expect(room.released).toHaveLength(1);
+  });
+});
+
 describe('the logs (step 78i)', () => {
   it("writes nothing to the console through a room's whole life: seats, frames, a refusal, a text, a leave and the end", async () => {
     const spies = (['log', 'info', 'warn', 'error', 'debug', 'trace'] as const).map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
@@ -444,20 +512,33 @@ describe('the times', () => {
 
   it("set the room's end and its idle alarm", async () => {
     const room = new TestRoom({ ttlMs: 8000, idleMs: 3000 });
-    expect(await room.core.open()).toBe(T0 + 8000);
+    expect(await room.core.open(CLAIM)).toBe(T0 + 8000);
     expect(room.state.storage.alarm).toBe(T0 + 3000);
   });
 });
 
 describe("the room's requests", () => {
-  it('opens on a POST to /open, once', async () => {
+  it('opens on a POST to /open with its claim, once', async () => {
     const room = new TestRoom();
     const made: FakeSocket[] = [];
-    const first = await roomFetch(room.core, new Request('https://room/open', { method: 'POST' }), fakePair(made));
+    const post = (): Request => new Request('https://room/open', { method: 'POST', body: JSON.stringify(CLAIM) });
+    const first = await roomFetch(room.core, post(), fakePair(made));
     expect([first.status, await first.json()]).toEqual([200, { exp: EXP }]);
-    const again = await roomFetch(room.core, new Request('https://room/open', { method: 'POST' }), fakePair(made));
+    const again = await roomFetch(room.core, post(), fakePair(made));
     expect(again.status).toBe(409);
     expect(made).toEqual([]);
+  });
+
+  it('answers 400 to an open without a well-formed claim, and keeps nothing (step 78y3)', async () => {
+    for (const body of [undefined, 'not json', JSON.stringify({}), JSON.stringify({ ...CLAIM, ticket: 'short' })]) {
+      const room = new TestRoom();
+      const made: FakeSocket[] = [];
+      const answer = await roomFetch(room.core, new Request('https://room/open', { method: 'POST', body }), fakePair(made));
+      expect(answer.status, String(body)).toBe(400);
+      expect(room.state.storage.data.size).toBe(0);
+      expect(room.state.storage.alarm).toBeNull();
+      expect(made).toEqual([]);
+    }
   });
 
   it("seats a socket from the join's URL and answers with its client end", async () => {

@@ -20,7 +20,7 @@ describe('the relay for the engines (step 77c2b)', () => {
     expect(wranglerPath('/repo')).toBe(path.join('/repo', 'apps', 'relay', 'node_modules', 'wrangler', 'bin', 'wrangler.js'));
   });
 
-  it('starts wrangler dev on the given ports and folder, with the shortened time-to-live and nothing else changed', () => {
+  it('starts wrangler dev on the given ports and folder, with the shortened time-to-live, a local address key (step 78y3) and nothing else changed', () => {
     expect(wranglerArgs({ wrangler: '/w.js', host: '0.0.0.0', port: 41000, inspector: 41001, state: '/tmp/s' })).toEqual([
       '/w.js',
       'dev',
@@ -34,6 +34,8 @@ describe('the relay for the engines (step 77c2b)', () => {
       '/tmp/s',
       '--var',
       'LABLO_RELAY_TTL_MS:25000',
+      '--var',
+      'LABLO_RELAY_ADDRESS_KEY:lablo-local-relay-address-key-not-secret',
     ]);
   });
 });

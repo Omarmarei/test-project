@@ -5,7 +5,7 @@
   "type": "module",
   "description": "The real-time relay (ADR-017): a Cloudflare Worker with a Durable Object per room, forwarding sealed binary frames between a TV and a phone over WebSocket. It never reads a frame and makes no outbound request.",
   "scripts": {
-    "dev": "wrangler dev --port 8790 --ip 127.0.0.1",
+    "dev": "wrangler dev --port 8790 --ip 127.0.0.1 --var LABLO_RELAY_ADDRESS_KEY:lablo-local-relay-address-key-not-secret",
     "build": "wrangler deploy --dry-run --outdir dist",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/tsconfig.json"
   },
