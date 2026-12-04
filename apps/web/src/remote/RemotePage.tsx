@@ -335,7 +335,19 @@ export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePagePr
     input: (text) => dispatch({ type: 'tvsInput', text }),
     reload: () => window.location.reload(),
   };
-  const helperPage: HelperPage | null = entry === 'helper' ? { lang, row: state.helping, acts: tvsActs } : null;
+  // The helper's lineup (step 79d1): `/r`'s, its channels playing nothing.
+  const helperLining: Lining = { ...lining, play: null };
+  const helperPage: HelperPage | null =
+    entry === 'helper'
+      ? { lang, row: state.helping, acts: tvsActs, lineup: (shown, enabled) => <LineupPanel t={t} lineup={shown} enabled={enabled} lining={helperLining} editing={editing} /> }
+      : null;
+  // A helper's connect opens the lineup's home once the link is up (as `/r`'s tab does on its first open).
+  const helperHome = entry === 'helper' && view.kind === 'connected' && view.link === 'up' && view.lineup.shelves.length === 0;
+  useEffect(() => {
+    if (!helperHome) return;
+    dispatch({ type: 'lineupOpen', view: HOME });
+    remote.current?.lineup(scopesOf(HOME));
+  }, [helperHome]);
   // Back from the helper's section, the focus goes to its button.
   const helped = useRef(false);
   const helperOn = view.kind === 'connected' && view.helper !== null;
@@ -568,11 +580,15 @@ function backTarget(box: HTMLElement, back: number | 'new'): HTMLButtonElement |
   return row.querySelector<HTMLButtonElement>('[data-testid="lineup-edit"]') ?? row.querySelector<HTMLButtonElement>('button');
 }
 
-/** The lineup tab (step 78e2): a view opened, a shelf's "Show more", a channel's tap. */
-interface Lining {
+/**
+ * The lineup tab (step 78e2): a view opened, a shelf's "Show more", a channel's tap. On the
+ * helper's page (step 79d1) `play` is null: a channel's row plays nothing (a helper never changes
+ * what the TV shows), and its edits stay.
+ */
+export interface Lining {
   readonly open: (view: LineupView) => void;
   readonly more: (shelf: LineupShelf) => void;
-  readonly play: (key: string) => void;
+  readonly play: ((key: string) => void) | null;
 }
 
 /**
@@ -580,7 +596,7 @@ interface Lining {
  * form opened or closed, typed, saved (a new list's with the lists on show, for its id); the
  * picker's list, Delete's answer and home's "New list" (step 78f2b).
  */
-interface Editing {
+export interface Editing {
   readonly row: (target: LineupTarget | null) => void;
   readonly act: (view: LineupView, rows: readonly RelayRow[], index: number, act: LineupAct) => void;
   readonly form: (form: { readonly t: LineupForm['t']; readonly text: string } | null) => void;
@@ -965,23 +981,17 @@ function Go(): ReactNode {
 
 /**
  * A lineup row: a source, a list (its count), a group (its count and marks) opening the next view,
- * or a channel (its number left to right, its name, its marks) that plays on the TV.
+ * or a channel (its number left to right, its name, its marks) that plays on the TV; on the
+ * helper's page (`lining.play` null, step 79d1) a channel's row is no button.
  */
 function LineupRow({ t, row, view, enabled, lining }: { readonly t: T; readonly row: RelayRow; readonly view: LineupView; readonly enabled: boolean; readonly lining: Lining }): ReactNode {
   const meta: string[] = [];
   if (row.t === 'list' || row.t === 'group') meta.push(t('remote.lineupCount', { n: row.count }));
   if (row.t === 'group' || row.t === 'item') meta.push(...marksOf(t, row));
   const name = rowName(t, row);
-  return (
-    <button
-      type="button"
-      className={`phone__hit phone__hit--row ${row.t === 'item' ? 'phone__hit--channel' : 'phone__hit--open'}`}
-      disabled={!enabled}
-      onClick={() => (row.t === 'item' ? lining.play(row.key) : lining.open(viewOf(row, view)))}
-      data-testid="lineup-row"
-      data-t={row.t}
-      data-key={row.t === 'item' ? row.key : undefined}
-    >
+  const className = `phone__hit phone__hit--row ${row.t === 'item' ? 'phone__hit--channel' : 'phone__hit--open'}`;
+  const inside = (
+    <>
       {row.t === 'item' ? (
         <span className="phone__hit-num" dir="ltr" data-testid="lineup-num">
           {row.num ?? ''}
@@ -994,6 +1004,27 @@ function LineupRow({ t, row, view, enabled, lining }: { readonly t: T; readonly 
         {meta.length === 0 ? null : <span className="phone__hit-meta">{meta.join(' · ')}</span>}
       </span>
       {row.t === 'item' ? null : <Go />}
+    </>
+  );
+  const play = lining.play;
+  if (row.t === 'item' && play === null) {
+    return (
+      <div className={className} data-testid="lineup-row" data-t={row.t} data-key={row.key}>
+        {inside}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={className}
+      disabled={!enabled}
+      onClick={() => (row.t !== 'item' ? lining.open(viewOf(row, view)) : play?.(row.key))}
+      data-testid="lineup-row"
+      data-t={row.t}
+      data-key={row.t === 'item' ? row.key : undefined}
+    >
+      {inside}
     </button>
   );
 }
@@ -1206,9 +1237,9 @@ function Shelf({
  * group's or a list's channels, each with Back and its name but home. A note above the rows says
  * why a read or a tap didn't go; "Try again" reads a view whose first page didn't come. A new view
  * takes the focus to its first heading. Disabled while the link isn't up. A group's and a channel's
- * rows have their edits (step 78f2a).
+ * rows have their edits (step 78f2a). The helper's page draws it on its connected card (step 79d1).
  */
-function LineupPanel({
+export function LineupPanel({
   t,
   lineup,
   enabled,

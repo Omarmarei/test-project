@@ -1,29 +1,37 @@
 import type { ReactNode } from 'react';
+import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import type { RelayRow } from '@lablo/protocol/relay-frames';
 import type { MessageKey } from '../src/phone/catalog';
 import { t as translate } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
 import type { HelperActs } from '../src/remote/HelperTvs';
 import { helperView, tvName } from '../src/remote/HelperTvs';
-import type { HelperEnd, HelperTvRow, HelperTvsForm, RemoteLink, RemoteView } from '../src/remote/state';
+import type { Editing, Lining } from '../src/remote/RemotePage';
+import { LineupPanel } from '../src/remote/RemotePage';
+import type { HelperEnd, HelperTvRow, HelperTvsForm, LineupView, RemoteLineup, RemoteLink, RemoteView } from '../src/remote/state';
+import { EMPTY_LINEUP, NO_EDIT, scopesOf } from '../src/remote/state';
 
 /**
  * The helper's page's views (RELAY step 79c2, `HelperTvs.tsx`), drawn to markup without a browser:
  * what each says and which ways on it offers. The page's e2e (`e2e/phone-remote-api.spec.ts`, "the
  * helper's page (step 79c2)") drives what a real TV reaches, with the focus moves; these cover the
  * rest: a removed TV's Forget on its way or failed, the TV's bye, a newer TV, a TV the relay never
- * sat, a connect's way, a store that won't open, a form while its write goes.
+ * sat, a connect's way, a store that won't open, a form while its write goes. Step 79d1 adds the
+ * TV's lineup on the connected card, its channels no play buttons.
  */
 
 const DEN: HelperTvRow = { id: 'den', name: 'Den', tv: 'tizen', added: Date.UTC(2026, 11, 4, 12) };
 const LG: HelperTvRow = { id: 'lg', name: null, tv: 'webos', added: Date.UTC(2026, 0, 15, 12) };
 const nothing = (): void => undefined;
 const ACTS: HelperActs = { list: nothing, connect: nothing, disconnect: nothing, rename: nothing, forget: nothing, form: nothing, input: nothing, reload: nothing };
+/** The lineup's place on the card: the connected view's lineup and whether it is enabled, as the page's panel gets them. */
+const SLOT = (lineup: RemoteLineup, enabled: boolean): ReactNode => createElement('i', { 'data-testid': 'lineup-slot', 'data-view': lineup.view.t, 'data-enabled': String(enabled) });
 
 /** The view as the helper's page draws it, or null for one it leaves to `/r`'s (`helperView`'s undefined). */
 function draw(view: RemoteView, row: HelperTvRow | null = DEN, lang: Lang = 'en'): string | null {
-  const node: ReactNode | undefined = helperView(view, (key, values) => translate(lang, key, values), { current: null }, { lang, row, acts: ACTS });
+  const node: ReactNode | undefined = helperView(view, (key, values) => translate(lang, key, values), { current: null }, { lang, row, acts: ACTS, lineup: SLOT });
   return node === undefined ? null : renderToStaticMarkup(node);
 }
 
@@ -59,9 +67,10 @@ function one(markup: string | null, id: string): { readonly tag: string; readonl
   return found[0]!;
 }
 
+const GROUPS: LineupView = { t: 'groups', src: 's', source: 'Home' };
 const connected = (link: RemoteLink): RemoteView =>
-  // Only the link's state reaches the helper's card (no tabs until step 79d); the rest is /r's.
-  ({ kind: 'connected', sas: '', link, refused: null, field: null, typed: '', tab: 'pad', search: null, lineup: null, helper: null }) as unknown as RemoteView;
+  // The link's state and the lineup reach the helper's card (no tabs until step 79d2); the rest is /r's.
+  ({ kind: 'connected', sas: '', link, refused: null, field: null, typed: '', tab: 'pad', search: null, lineup: { ...EMPTY_LINEUP, view: GROUPS }, helper: null }) as unknown as RemoteView;
 const ended = (why: HelperEnd, forget?: 'busy' | 'failed'): RemoteView => (forget === undefined ? { kind: 'helperEnded', why } : { kind: 'helperEnded', why, forget });
 const tvs = (rows: readonly HelperTvRow[], form: HelperTvsForm | null = null, note: 'storage' | 'failed' | null = null): RemoteView => ({ kind: 'tvs', rows, form, note });
 
@@ -110,6 +119,17 @@ describe("the helper's page's views (step 79c2)", () => {
       expect(page).not.toContain(say('helper.tvs.shown'));
       expect(all(page, 'tv-disconnect')).toHaveLength(1);
     }
+  });
+
+  it("draws the TV's lineup under the link's line, enabled while the link is up, and Disconnect after it (step 79d1)", () => {
+    const up = draw(connected('up'))!;
+    const slot = one(up, 'lineup-slot').tag;
+    expect(slot).toContain('data-view="groups"');
+    expect(slot).toContain('data-enabled="true"');
+    const at = (id: string): number => up.indexOf(`data-testid="${id}"`);
+    expect(at('status')).toBeLessThan(at('lineup-slot'));
+    expect(at('lineup-slot')).toBeLessThan(at('tv-disconnect'));
+    for (const link of ['down', 'away'] as const) expect(one(draw(connected(link)), 'lineup-slot').tag, link).toContain('data-enabled="false"');
   });
 
   it.each([
@@ -216,5 +236,50 @@ describe("the helper's page's views (step 79c2)", () => {
     const forgetting = draw(tvs([DEN], { t: 'forget', id: 'den', text: '', bad: false, busy: true }));
     expect(one(forgetting, 'tv-forget-confirm')).toEqual({ tag: expect.stringContaining('disabled=""') as string, text: say('helper.tvs.saving') });
     expect(one(forgetting, 'tv-cancel').tag).toContain('disabled=""');
+  });
+});
+
+describe("the helper's lineup (step 79d1)", () => {
+  const EDITING: Editing = { row: nothing, act: nothing, form: nothing, input: nothing, save: nothing, pick: nothing, confirm: nothing, fresh: nothing };
+  const CHANNELS: RelayRow[] = [
+    { t: 'item', key: 'x:s:live:1', kind: 'live', name: 'One', num: 1 },
+    { t: 'item', key: 'x:s:live:2', kind: 'live', name: 'Two', num: 2, hidden: true },
+  ];
+  const GROUP_ROWS: RelayRow[] = [{ t: 'group', src: 's', name: 'News', count: 2 }];
+
+  /** `view`'s one shelf answered with `rows`. */
+  const lineupOf = (view: LineupView, rows: readonly RelayRow[]): RemoteLineup => ({
+    view,
+    shelves: [{ of: scopesOf(view)[0]!, rows, total: rows.length, loading: false, answered: true, end: true, redo: null }],
+    note: null,
+    edit: NO_EDIT,
+    saved: false,
+  });
+  /** The lineup panel as a page draws it: `/r`'s plays a channel, the helper's (`play` null) doesn't. */
+  const panel = (lineup: RemoteLineup, play: Lining['play']): string =>
+    renderToStaticMarkup(createElement(LineupPanel, { t: (key, values) => translate('en', key, values), lineup, enabled: true, lining: { open: nothing, more: nothing, play }, editing: EDITING }));
+  const tagName = (tag: string): string | undefined => /^<(\w+)/.exec(tag)?.[1];
+
+  it.each([
+    ['group', { t: 'group', src: 's', name: 'News', source: 'Home' }],
+    ['list', { t: 'list', id: 'kids', name: 'Kids' }],
+  ] as const)("draws a %s's channels as rows that play nothing, each with its Edit", (_, view) => {
+    const page = panel(lineupOf(view, CHANNELS), null);
+    const rows = all(page, 'lineup-row');
+    expect(rows.map((row) => tagName(row.tag))).toEqual(['div', 'div']);
+    expect(rows.map((row) => /data-key="([^"]+)"/.exec(row.tag)?.[1])).toEqual(['x:s:live:1', 'x:s:live:2']);
+    expect(rows.every((row) => row.tag.includes('data-t="item"'))).toBe(true);
+    expect(page).toContain('>One<');
+    expect(page).toContain('>Two<');
+    expect(all(page, 'lineup-num').map((num) => num.text)).toEqual(['1', '2']);
+    expect(all(page, 'lineup-edit').map((edit) => tagName(edit.tag))).toEqual(['button', 'button']);
+    // `/r`'s rows are the channels' play buttons.
+    expect(all(panel(lineupOf(view, CHANNELS), nothing), 'lineup-row').map((row) => tagName(row.tag))).toEqual(['button', 'button']);
+  });
+
+  it('keeps the way into a group a button', () => {
+    const rows = all(panel(lineupOf({ t: 'groups', src: 's', source: 'Home' }, GROUP_ROWS), null), 'lineup-row');
+    expect(rows.map((row) => tagName(row.tag))).toEqual(['button']);
+    expect(rows[0]!.tag).toContain('data-t="group"');
   });
 });

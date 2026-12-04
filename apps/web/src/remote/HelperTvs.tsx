@@ -2,8 +2,9 @@
  * The helper's page's own views (RELAY step 79c2, ADR-017, `/h`): the TVs this phone helps, from
  * its helper store (`helper-store.ts`), each with Connect, Rename and Forget, one form at a time
  * under its TV; then a connect's way (no digits: the phone's key proves it, and the TV asks
- * nothing), the connected card ("Connected to ‹name›", the link's line, Disconnect; no tabs until
- * step 79d), and its ends, each with a way on and "Back to your TVs". `RemotePage` draws these in
+ * nothing), the connected card ("Connected to ‹name›", the link's line, the TV's lineup from step
+ * 79d1, Disconnect; no tabs until step 79d2), and its ends, each with a way on and "Back to your
+ * TVs". `RemotePage` draws these in
  * its helper entry (`remote.ts`'s `startHelpers`); the TV's name lives only on this phone, and a
  * TV without one is its platform's ("Samsung TV", "LG TV"). Every text comes from `catalog.ts`.
  */
@@ -12,7 +13,7 @@ import { useEffect, useRef } from 'react';
 import { RELAY_HELPER_NAME_MAX } from '@lablo/protocol/relay-frames';
 import type { MessageKey } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
-import type { HelperEnd, HelperTvRow, HelperTvsForm, RemoteLink, RemoteView } from './state';
+import type { HelperEnd, HelperTvRow, HelperTvsForm, RemoteLineup, RemoteLink, RemoteView } from './state';
 
 type T = (key: MessageKey, values?: Readonly<Record<string, string | number>>) => string;
 
@@ -29,11 +30,16 @@ export interface HelperActs {
   readonly reload: () => void;
 }
 
-/** The helper's page in `RemotePage`: the page's language, the TV a connect is with, the acts. */
+/**
+ * The helper's page in `RemotePage`: the page's language, the TV a connect is with, the acts, and
+ * the TV's lineup on the connected card (step 79d1: `RemotePage`'s `LineupPanel`, its channels
+ * playing nothing), enabled while the link is up.
+ */
 export interface HelperPage {
   readonly lang: Lang;
   readonly row: HelperTvRow | null;
   readonly acts: HelperActs;
+  readonly lineup: (lineup: RemoteLineup, enabled: boolean) => ReactNode;
 }
 
 /** A TV as this phone names it: the helper's own name, else its platform's. */
@@ -72,7 +78,7 @@ export function helperView(view: RemoteView, t: T, heading: RefObject<HTMLHeadin
     case 'pairing':
       return row === null ? undefined : <OnTheWay t={t} heading={heading} name={tvName(t, row)} acts={page.acts} />;
     case 'connected':
-      return row === null ? undefined : <Connected t={t} heading={heading} name={tvName(t, row)} link={view.link} acts={page.acts} />;
+      return row === null ? undefined : <Connected t={t} heading={heading} name={tvName(t, row)} link={view.link} acts={page.acts} lineup={page.lineup(view.lineup, view.link === 'up')} />;
     case 'helperEnded':
       return row === null ? undefined : <Ended t={t} heading={heading} row={row} view={view} acts={page.acts} />;
     default:
@@ -295,8 +301,25 @@ function OnTheWay({ t, heading, name, acts }: { readonly t: T; readonly heading:
   );
 }
 
-/** Connected (step 79c2): the TV's name, the link's line, Disconnect. Step 79d adds the helper's tabs here. */
-function Connected({ t, heading, name, link, acts }: { readonly t: T; readonly heading: RefObject<HTMLHeadingElement | null>; readonly name: string; readonly link: RemoteLink; readonly acts: HelperActs }): ReactNode {
+/**
+ * Connected (step 79c2): the TV's name, the link's line, the TV's lineup (step 79d1), Disconnect.
+ * Step 79d2 adds the helper's tabs here.
+ */
+function Connected({
+  t,
+  heading,
+  name,
+  link,
+  acts,
+  lineup,
+}: {
+  readonly t: T;
+  readonly heading: RefObject<HTMLHeadingElement | null>;
+  readonly name: string;
+  readonly link: RemoteLink;
+  readonly acts: HelperActs;
+  readonly lineup: ReactNode;
+}): ReactNode {
   return (
     <section className="phone__card">
       <h1 ref={heading} tabIndex={-1} className="phone__title">
@@ -306,6 +329,7 @@ function Connected({ t, heading, name, link, acts }: { readonly t: T; readonly h
         {t(LINK_TEXT[link])}
       </p>
       {link === 'up' ? <p className="phone__muted">{t('helper.tvs.shown')}</p> : null}
+      {lineup}
       <button type="button" className="phone__button" onClick={acts.disconnect} data-testid="tv-disconnect">
         {t('helper.tvs.disconnect')}
       </button>
