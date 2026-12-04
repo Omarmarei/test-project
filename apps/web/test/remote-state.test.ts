@@ -1235,9 +1235,10 @@ describe("the helper's page (step 79c1)", () => {
     }
     const silent = run(helperWaiting, { type: 'helperEnded', why: 'silent' });
     expect(run(silent, { type: 'helperConnect', tv: DEN })).toMatchObject({ helping: DEN, view: { kind: 'connecting' } });
-    // Not a QR's session, nor the list.
+    // Not a QR's session, nor the list; and the first end's reason stands.
     expect(run(connected, { type: 'helperEnded', why: 'closed' })).toBe(connected);
     expect(run(listed, { type: 'helperEnded', why: 'closed' })).toBe(listed);
+    expect(run(silent, { type: 'helperEnded', why: 'over' })).toBe(silent);
   });
 
   it("goes back to the list (Disconnect, Back), forgetting the TV it helped", () => {

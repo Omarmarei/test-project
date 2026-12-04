@@ -183,10 +183,9 @@ interface Target {
 function helperOf(helper: PhoneJoin['helper']): Target['helper'] {
   if (helper === undefined) return null;
   const secretKey = fromBase64Url(helper.secretKey);
-  if (secretKey === null || secretKey.length !== TV_KEY_BYTES || fromBase64Url(helper.publicKey)?.length !== TV_KEY_BYTES) {
-    throw new RangeError("A helper's keys are 32 bytes each, base64url");
-  }
-  // A record whose halves don't match would only be refused by the TV: say so here.
+  if (secretKey === null || secretKey.length !== TV_KEY_BYTES) throw new RangeError("A helper's secret key is 32 bytes, base64url");
+  // A record whose halves don't match would only be refused by the TV: say so here. The public
+  // key's text must be the pair's own, so one of any other length or spelling is refused too.
   if (toBase64Url(boxKeyPairFromSecretKey(secretKey).publicKey) !== helper.publicKey) throw new RangeError("The helper's keys aren't one pair");
   return { secretKey, key: helper.publicKey };
 }

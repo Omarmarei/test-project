@@ -1068,6 +1068,8 @@ describe("the helper's page's controller (step 79c1)", () => {
     readonly store?: 'none' | 'throws';
     /** The store refuses every write. */
     readonly refuses?: boolean;
+    /** Each forget waits here for its answer. */
+    readonly hold?: Array<(written: boolean) => void>;
     readonly opened?: () => Promise<RelayRoomOpen>;
     readonly knocked?: () => Promise<RelayKnock>;
   }
@@ -1092,6 +1094,8 @@ describe("the helper's page's controller (step 79c1)", () => {
       },
       forget: (id) => {
         writes.push(`forget ${id}`);
+        const hold = o.hold;
+        if (hold !== undefined) return new Promise<boolean>((resolve) => hold.push(resolve));
         if (o.refuses === true) return Promise.resolve(false);
         tvs.splice(0, tvs.length, ...tvs.filter((tv) => tv.id !== id));
         return Promise.resolve(true);
@@ -1198,6 +1202,16 @@ describe("the helper's page's controller (step 79c1)", () => {
     await settle();
     expect(s.knocks).toHaveLength(1);
     expect(s.events.some((e) => e.type === 'helperEnded')).toBe(false);
+  });
+
+  it('knocks on no door when the TV holds its seat already', async () => {
+    const s = await helpers();
+    s.h.connect(LOUNGE.id);
+    await settle();
+    s.socket().held(true);
+    await settle();
+    expect(s.knocks).toEqual([]);
+    expect(s.clock.waiting(PHONE_KNOCK_WAIT_MS)).toBe(0);
   });
 
   it('takes the TV’s seat: the hello says the helper’s key with a proof over this session, in the page’s language; the take clears the wait', async () => {
@@ -1444,6 +1458,20 @@ describe("the helper's page's controller (step 79c1)", () => {
     await settle();
     expect(s.events.at(-1)).toEqual({ type: 'tvs', rows: [] });
     expect(s.counts.closed).toBe(s.counts.opened);
+  });
+
+  it('connects to nothing while a write is on its way, however long it takes', async () => {
+    const hold: Array<(written: boolean) => void> = [];
+    const s = await helpers({ hold });
+    s.h.forget(LOUNGE.id);
+    s.h.connect(DEN.id);
+    await settle();
+    expect(s.opens).toEqual([]);
+    expect(s.events.slice(1)).toEqual([{ type: 'tvsSaving' }]);
+    hold[0]!(false);
+    await settle();
+    expect(s.events.slice(1)).toEqual([{ type: 'tvsSaving' }, { type: 'tvsFailed' }]);
+    expect(s.opens).toEqual([]);
   });
 
   it('says a write the store refused, or a store that won’t open, and shows no list', async () => {
