@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 314 opening prompt (written by leg 313, 2026-12-05)
+# Lablo IPTV: relay leg 315 opening prompt (written by leg 314, 2026-12-05)
 
 You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
 
@@ -7,104 +7,98 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
 **Handovers are slim (step 78hd).** Everything that waits on Omar lives in one tracked file, [docs/omar-checklist.md](docs/omar-checklist.md). **Link it; don't copy it.**
 
 ## Status
-- **Legs 1-312** did every step up to 79d2 (PR #335, merged as `af831eb`). Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
-- **Leg 313 (this one):** 79d3's units and phone view, committed and green. The e2e, mutation, docs and PR are left.
-  - `9bcd7a3`, **the units** (tests first, each red on the old code):
-    - **protocol:** `add {n, payload}` (the pairing payload v1 without `m3u-file`) and `added {re, status, pin?}`;
-    - **data:** `RelayService.answer` cuts only `results`/`lineup`;
-    - **TV:** remote.js's new `apps/tv/src/remote/helper-add.ts`, routed by `helper-requests.ts`; the companion refuses a QR phone's `add`;
-    - **phone:** `PHONE_ADD_TIMEOUT_MS` = 5 min; state's `add` tab (`RemoteAdd`, `EMPTY_ADD`, `addAfter`); the controller's `add(type, values)`.
-  - `edfc94b`, **the view:** `apps/web/src/remote/HelperAdd.tsx`, the third tab "Add a source" in `HelperTvs.tsx`, RemotePage's `tvsActs.add`, words `helper.tabAdd` and `helper.add.*` in en and ar.
-  - `7f47bdb`: RELAY.md's "Partial in leg 313" note and log row 313.
-  - **main.js is unchanged** at 496.9 of 500 KB (Tizen). remote.js reaches Settings' `addSource` and `sourceAdded` through main's existing `settings: () => settingsOptions` getter. remote.js is 30.3 KB; the relay worker is 126.5 of 150.
-- **Next:** finish 79d3: the e2e, mutation, docs, gates and the PR.
+- **Legs 1-313** did every step up to 79d2, plus 79d3's units and view. Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
+- **Leg 314 (this one): 79d3 done and merged.** PR #336 merged as `63015a9`; all 10 checks were green on the first run. The repo was public for CI and is private again.
+  - `3240c71`:
+    - the e2e "the helper's add (step 79d3)", en and ar;
+    - mutation's new test cases, 94/95, the one left equivalent;
+    - ADR-017 and architecture.md "Built in step 79d3";
+    - omar-checklist §2's two 79d3 defaults;
+    - RELAY 79e's new first part: the join budget.
+  - `2de0b55`: 79d3 ticked, log row 314.
+- **Next: step 79e**, which starts with the join budget below. It is not refined yet, so refine it first.
 
 ## Read first (keep it narrow: memory relay-leg-context-budget)
-1. **RELAY.md lines 3733-3747:** the 79d3 line and its "Partial in leg 313" note. Its "Left, in order" list is your plan.
-2. **RELAY.md line 3677:** 79d's e2e line. Read only its "79d3 an M3U link…" clause.
-3. **The e2e to copy:** `e2e/phone-remote-api.spec.ts:2395-2506`, the 79d2 test "the helper's settings (step 79d2)". It shows the helper's connect, the tabs, `fits()` and the joins per locale.
-4. **What you'll drive:**
-   - `apps/web/src/remote/HelperAdd.tsx`. Test ids:
-     - `add-type-xtream` and `add-type-m3u`;
-     - the fields `add-server`, `add-username`, `add-password`, `add-playlist`, `add-epg`, `add-name`;
-     - `add-form`, `add-send`;
-     - `add-status`, whose `data-end` is `adding`, an end, or empty.
-   - The tab is `tab-add`.
-5. **Mock provider:** how earlier e2e add an M3U link or an Xtream login (grep `e2e/` for `playlist` and `m3u` in the pairing specs), and memory `iptv-mock-provider-gotchas` (Host-header URLs, per-test catalogs, one-connection accounts).
+1. **RELAY.md lines 3753-3760:** step 79e and its new "First, the helper tests' join budget" part.
+2. **RELAY.md line 3377** (step 79's header, "PLAN-2 §6.4") **and line 3477** (79a3's "e2e over two contexts (TV and phone), en/ar, at 412 and 320 px; mutation"). Grep PLAN-2 §6.4 for what 79e's "two contexts, no plaintext, mutation of the approval" means. Some of it may already be done by 79a-79d's e2e, and `e2e/relay-no-plaintext.spec.ts` exists (step 78i). Check before building.
+3. **`playwright.web.config.ts:24-50`:** `HELPER_TESTS`, the `tv-helpers` project (first, `fullyParallel: false`) and `tv`'s `grepInvert`.
+4. **Memory `iptv-relay-workerd-gotchas`**, its last line (leg 314): the measured numbers, and why browser joins can't carry `cf-connecting-ip`.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean apart from gitignored files.
-   - `log --oneline -4` shows `7f47bdb`, `edfc94b`, `9bcd7a3`, `5574bdb`, all pushed.
-   - `origin/main` is `af831eb`.
+   - `log --oneline -3` shows `2de0b55`, `3240c71`, `4889bbb`, all pushed.
+   - `origin/main` is `63015a9`.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-2. **The e2e:**
-   - Run `pnpm build:web` first, because `.next` is from `c02fa19`'s sources.
-   - Put the new test after 79d2's, ending near `:2506`. **Its title needs "(step 79"** for the `tv-helpers` project. Run it in en and ar, with at most four joins a locale.
-   - From `/h`'s "Add a source", an M3U link from the mock provider lands in the TV's Sources and the rail, while the TV shows nothing but the mark.
-   - A wrong Xtream login shows `done.auth_failed`'s words.
-   - Check `fits()` at 412 and 320 px on the tab. The tab row now has three tabs, so check that "Add a source" / "إضافة مصدر" fit at 320 px.
-   - The 79c2, 79d1 and 79d2 e2e check the helper's tabs: update their "two tabs" lines to three.
-   - Then count the busiest fixed minute of joins (memory `iptv-relay-workerd-gotchas`, leg 312). Move `artifacts/relay-e2e-wrangler.log` aside first.
-3. **Mutation** (`artifacts/mutate79d3.py`): write the list first, as in the note's item 2, with a passing control per group.
-4. **Docs:** ADR-017 and architecture.md "Built in step 79d3". Get the sizes from `pnpm build:tv`.
-5. **Gates:** the full `pnpm test`, typecheck, lint, rights-names. Then the PR routine below. Then tick 79d3 and add the merge to log row 313/314.
+2. **The Samsung smoke is due this leg (315)**, only if the TV answers by itself (memory `iptv-samsung-tv`, `iptv-tv-autonomous-muted`). Never ask Omar to act at the TV.
+3. **Refine 79e** against PLAN-2 §6.4 and the existing helper e2e. Write the refinement into RELAY under 79e, split it if it is more than one leg, then build its first part.
+4. **The join budget:**
+   - **(a) Pace the step-79 tests:** for example, at most 3 starts per fixed epoch minute, in a `beforeEach` in `phone-remote-api.spec.ts` for titles with "(step 79". `tv-helpers` runs them one at a time in one worker.
+   - **(b) Hold the other relay specs until `tv-helpers` ends:** Playwright project `dependencies`, or a project of their own. Without (b), pacing alone makes `tv-helpers` overlap the `tv` project's relay specs, whose busiest minute was 37.
+   - **Then count again:**
+     - put the temporary `console.log('LABLO-KEYED ' + Date.now() + ' ' + key + ' ' + new URL(request.url).pathname)` in `apps/relay/src/http.ts`'s `address()`;
+     - move `artifacts/relay-e2e-wrangler.log` aside;
+     - run the full `pnpm e2e:web --workers=2` in the background (about 7 min);
+     - run `python -I -X utf8 artifacts/joins-fixed.py artifacts/relay-e2e-wrangler.log` (fixed minutes) and `joins.py` (sliding);
+     - remove the log line.
+   - **Watch the run's length:** CI's `web` job has a 15-minute cap, including its install.
+5. Then the routine: units or e2e first, mutation with the list written first, docs (ADR-017, architecture.md), the gates, and the PR routine.
 
 ## Git state to expect
-- **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`:
-  - commits: `7f47bdb`, `edfc94b`, `9bcd7a3`, `5574bdb`, `6daed6d`, `c02fa19`, …; all pushed.
-  - The branch lacks main's merge commits (`2cda718`, `af831eb`). That is harmless; **don't rebase.**
-- **origin/main** is `af831eb`. No PR is open. The repo is PRIVATE.
+- **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`: `2de0b55` on top of `3240c71`, all pushed. The branch lacks main's merge commits; that is harmless. **Don't rebase.**
+- **origin/main** is `63015a9` (PR #336). No PR is open. The repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: the relay never touched it. Its `.wrangler/` is untracked and not ours.
-- **Local dev database** `lablo` at `20261204120000_household_seat_removals` (unchanged). **Nothing is in production.**
+- **Local:**
+  - Docker Desktop is running, with the `lablo-web-postgres-1` container up. This leg started both; `pnpm web:db` starts the container.
+  - The dev database `lablo` is unchanged. **Nothing is in production.**
 - **Gitignored but present:**
-  - `node_modules`, `apps/web/.env`, `.cache/*`, `apps/web/src/generated/prisma`;
-  - `apps/web/.next` (built from `c02fa19`'s sources: **stale**, rebuild before the e2e);
-  - `dist/` (`pnpm build:tv` at `9bcd7a3`'s sources);
-  - `artifacts/`: `build-313a.log`, plus leg 312's logs and scripts.
+  - `apps/web/.next`: built at `3240c71`'s sources, clean;
+  - `dist/`: built at `9bcd7a3`'s sources (TV sources unchanged since);
+  - `artifacts/`:
+    - `mutate79d3.py` and `mutate79d3-out/`;
+    - `joins-fixed.py`, `joins.py`, `joins-window.py`;
+    - the logs `relay-e2e-wrangler-314a.log` (the counted run), `e2e-web-314-full.log`, `test-314.log`, `lint-314.log`, `typecheck-314.log`.
 - **Nothing is running.**
 
 ## Verified vs not
-- **Verified on `edfc94b`:**
-  - the touched suites: protocol, data's relay-service, apps/tv's remote/ and lazy/, all of apps/web/test, relay-bodies;
-  - the full typecheck, lint on the changed files, rights-names;
-  - `pnpm build:tv` sizes on `9bcd7a3`.
-- **Not yet:** the full `pnpm test`, `pnpm build:web`, any e2e of the add, mutation, docs, CI.
+- **Verified at `3240c71`:**
+  - the full `pnpm test` (504 files, 14,724 tests), typecheck, lint, rights-names;
+  - the full `e2e:web --workers=2` (144 passed);
+  - CI 10/10 on PR #336.
 - **Migrations and deploys:** none. Definition of Done items 3-4 are N/A until step 34.
 
 ## Gotchas and lessons
-**This leg (313):**
-- **remote.js can read any `SettingsOptions` field with zero main.js bytes** through main's `settings: () => settingsOptions` getter. Only widen the types in `remote.ts` and `helper-requests.ts` (memory `iptv-tv-bundle-polyfills`, leg 313).
-- **The loader has no overall time limit.** Only a panel's login is bounded (`PANEL_LOGIN_MS`, 10 s), so the phone's add waits a chosen 5 minutes. Past that it says "Still adding on your TV" (`long`). The TV answers once, at the load's end, with `pin` from `askPin`.
-- **Sources › Add has no licence-lock check**, so the helper's add has none either. The lineup and search do check it.
-- **The controller test's `setup` takes `extra.timers`.** A test can hold the timers and fire the one with `ms === PHONE_ADD_TIMEOUT_MS`.
-- **`.phone__tabs` is three columns by default.** The `--2` class is no longer used on `/h`; the CSS rule is still there.
+**This leg (314):**
+- **A helper's add ends `pin`, not `ok`, on a TV with the mock panel's locked 18+ group and no PIN.** `askPin` means no PIN and something locked anywhere, not only in the new source.
+- **To see the TV mid-add,** a second mock with `scenario: parseScenario({rules: [PLAYLIST_ONLY_RULE, {match: {path: '/get.php'}, faults: [{type: 'slow-headers', delay_ms: 4000}]}]})`. The rule keeps a `get.php` link an M3U; without it, step 37a reads the link through the panel's API as Xtream.
+- **`toMatchObject({ problems: {} })` matches any object.** Use `toEqual` for an empty object; three state mutants survived that way.
+- **A mutant like `if (false) x.view.add...` fails `next build`'s type check**, because the narrowing is lost. That is a fake kill: read the log. `&& false` fails the same way (it narrows to `never`). Keep the narrowing and drop only the call.
+- **The web e2e needs Docker's Postgres:** global-setup says "no database answers at DATABASE_URL". Start Docker Desktop, then `pnpm web:db`.
+- **The join budget:** see memory `iptv-relay-workerd-gotchas`, leg 314.
 
-**Still true from earlier legs** (full lists: `git show 6daed6d:HANDOVER.md`, `git show a275372:HANDOVER.md`):
-- **Relay join limits:**
-  - The relay's join limiter counts fixed epoch minutes, so count those, not only `joins.py`'s sliding 60 s.
-  - A new helper e2e needs "(step 79" in its title.
-- **A reaped e2e mutation run leaves its mutant in place:** `git restore` the file, then go on in the foreground.
-- **Never push to an open PR's branch after its CI has run on a private repo.** The push reruns CI, and a private repo's jobs are refused for billing.
-- **A new remote.js option must also be forwarded** by `createRemoteFileHost` (`apps/tv/src/lazy/remote-file.ts`).
-- **Phone layout:**
-  - `phoneFits` wants 48 px buttons, so use `aria-pressed` buttons, not radios.
-  - The TV's `<html lang>` keeps the region (`ar-US`): match `^ar-`.
-- **On a TV with a parental PIN, "Allow" asks the PIN first.**
+**Still true from earlier legs** (full lists: `git show 4889bbb:HANDOVER.md`, `git show 6daed6d:HANDOVER.md`):
+- **Relay joins:**
+  - the join limiter counts fixed epoch minutes;
+  - a new helper e2e needs "(step 79" in its title;
+  - run a test by `file:line`; the line moves when a doc comment above it grows, and "No tests found" means a stale line.
+- **remote.js and main.js:** remote.js reads any `SettingsOptions` field through main's `settings` getter with zero main.js bytes. A new remote.js option must also be forwarded by `createRemoteFileHost`.
+- **Mutation:**
+  - write the list first;
+  - check each kill's assertion;
+  - run `pnpm build:web` after web mutants, because the last mutant's `.next` stays behind;
+  - a reaped run leaves its mutant in place: `git restore` it.
+- **Never push to an open PR's branch after its CI has run on a private repo.**
 - **Editing:**
-  - use Edit and Write only, or a Python patch script with `newline=""`;
+  - use Edit and Write only;
   - commit messages go through `git commit -F - <<'EOF'`;
   - use absolute paths;
-  - in Write/Edit, a backslash-u escape may turn into the raw character, so use `String.fromCharCode`.
-- **e2e:web:**
-  - never edit sources while e2e runs;
-  - run relay specs with `--workers=2`, by `file:line` (grep the line first), after `pnpm build:web`.
-- **Mutation:** write the list first; check each kill's assertion; run `pnpm build:web` after web mutants.
+  - never edit sources while an e2e runs (Vite reloads);
+  - Python needs `-X utf8`;
+  - foreground `sleep` is refused: use `timeout N tail -f /dev/null`.
 - **CI:**
   - caps: web 15 min, e2e throttled 15, e2e 1/2 and 2/2 25 each;
   - `rerun --failed` works only after the whole run ends.
-- **Shell:** foreground `sleep` is refused (`timeout N tail -f /dev/null`); Python needs `-X utf8`; there is no `jq`; never run a bare `git stash`.
 
 ## Working rules
 - **Git:** never call EnterWorktree. Use `git -C "<wt>"` and absolute paths. Use scoped `git add`, check `git diff --cached --name-only`, and run the rights-names test after `git add`.
@@ -118,14 +112,10 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
 - **Publish-safe repo:** no secrets; no addresses except TEST-NET and 2001:db8::; no personal data; no rights-holder names; no vendor SDKs or their test keys. Never call Paymentwall's or Cloudflare's API, and never deploy.
 - **Merges:** IPTV PRs merge on green CI without Omar, never on red.
 - **Production:** nothing before step 34. Each production action needs Omar's one-word OK.
-- **TVs:** the Samsung smoke runs every 5th leg (**next: 315**), only when the TV answers by itself. 79f is `[needs TV]`.
+- **TVs:** 79f is `[needs TV]`.
 
 ## Open decisions and gates
-All in [docs/omar-checklist.md](docs/omar-checklist.md). Nothing new from this leg. 79d3 used two defaults he may want otherwise; add them to its §2 "79d" calls when you write the docs:
-- the phone's add waits **5 minutes**;
-- the helper's form has **one guide link**, as the TV's own form does; the pairing page has four.
-
-Still waiting: §2's "79d" calls and the earlier ones, §3's privacy line and counsel, §5's 50 live rooms per address, §1's no-ID question, and §6's step-34 migrations.
+All in [docs/omar-checklist.md](docs/omar-checklist.md). This leg added two 79d3 defaults to §2's "79d" calls: the phone waits **5 minutes** for an add, and the helper's form has **one guide link**. Still waiting: §2's calls, §3's privacy line and counsel, §5's 50 live rooms per address, §1's no-ID question, and §6's step-34 migrations.
 
 ## Carry-forward reminders for Omar
 - **Everything standing is in [docs/omar-checklist.md](docs/omar-checklist.md).** Most urgent:
