@@ -1,111 +1,110 @@
-# Lablo IPTV: relay leg 311 opening prompt (written by leg 310, 2026-12-04)
+# Lablo IPTV: relay leg 312 opening prompt (written by leg 311, 2026-12-04)
 
-You are leg 311 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
+You are leg 312 of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
 
 **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md), Omar 2026-11-28) builds **Lablo 1.1**: a paid app (a 6-week trial per TV, then a lock), 14 new features, Samsung 2020 and up, built for Chromium 68. **v1** is git tag `v1` at `daa8d58`: never move or delete it. Omar's decisions are in RELAY.md's "Phase 2: Omar's decisions" (15 so far).
 
 **Handovers are slim (step 78hd).** Everything that waits on Omar lives in one tracked file, [docs/omar-checklist.md](docs/omar-checklist.md). **Link it; don't copy it.** Add an item when a leg leaves Omar something new, and remove one when he confirms it.
 
 ## Status
-- **Legs 1-309** did every step up to 79c and built 79d1. Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
-- **Leg 310 (this one):**
-  - **79d1 merged:** PR #334 as `2cda718` (merge commit, branch kept). The secrets scan was clean. The repo was public for CI and is **PRIVATE** again. `web` failed once at `remote-page-api.spec.ts:1723` (the phone page stuck on `connecting`: the 60-joins-a-minute budget) and passed on `rerun --failed`.
-  - **The Samsung smoke was skipped.** The PC is on home Wi-Fi (192.168.1.x) and the TV doesn't answer at its hotspot address. The next smoke is due at leg 315.
-  - **79d2's units** (`938506c`, built while CI ran): the `prefs` bodies, data's answer, remote.js's `helper-prefs.ts` and its route, main's getter, and the phone's matcher, state and controller. Tests came first (+16).
-  - `f9d38b0`: 79d1 ticked; "Partial in leg 310" under 79d2; log row 310.
-  - This handover's commit: HANDOVER.md.
-- **Next: 79d2's phone view**, then its e2e, mutation, docs and PR.
+- **Legs 1-310** did every step up to 79d1 (merged as PR #334, `2cda718`) and 79d2's units (`938506c`). Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
+- **Leg 311 (this one), `1ec8859`:** 79d2's phone view and e2e, plus two fixes the e2e found:
+  - `/h`'s connected card has tabs "Channels" and "Settings". `apps/web/src/remote/HelperPrefs.tsx` (new) draws the TV's six as `aria-pressed` buttons, each press sent at once and shown until the answer (state's new `RemotePrefs.asked`). RemotePage reads the TV's settings when the tab opens.
+  - **Fix 1:** `apps/tv/src/lazy/remote-file.ts`'s `createRemoteFileHost` never forwarded leg 310's `settings` to remote.js, so every helper `prefs` was `refused`.
+  - **Fix 2:** the helper's mark kept its old language after a switch. `HelperMark.tsx`'s new `watchLang` (a MutationObserver on `<html lang>`) paints it again. Only remote.js changed; main.js didn't.
+  - **The e2e passes in en and ar** (`e2e/phone-remote-api.spec.ts:2391`, 33 s, two joins a locale). The language switch keeps the channel playing, so **no hold is needed**.
+  - **79b3b's, 79c2's and 79d1's e2e pass.** 79c2's and 79d1's "no tabs" lines now check the helper's two tabs.
+  - **Gates:** full `pnpm test` 503 files (14,684 passed, 14 skipped), typecheck, lint, rights-names.
+- **Next:** 79d2's join count, mutation, docs and PR. Then 79d3.
 
 ## Read first (keep it narrow: memory relay-leg-context-budget)
-1. **RELAY.md 79d2's "Partial in leg 310":** run `grep -n "Partial in leg 310" RELAY.md`, then read about 25 lines. It lists what is done and the five items left, in order.
-2. **79d's plan for the settings and the e2e:** `grep -n "The settings (79d2)" RELAY.md` (about 8 lines), and the "**e2e**" bullet a few lines below it.
-3. **The phone code you will change:**
-   - `apps/web/src/remote/HelperTvs.tsx`: `HelperPage` (about `:38`), `helperView` (`:71`), `Connected` (`:305-340`);
-   - `apps/web/src/remote/RemotePage.tsx`: the helper page's wiring (about `:330-350`: `helperLining`, `helperPage`, the `helperHome` effect), `searching.tab` (about `:293`), and the tab row (about `:440`);
-   - `apps/web/test/helper-tvs.test.ts`: how views are rendered and checked (`renderToStaticMarkup`).
-4. **The phone's words:** `apps/web/src/phone/catalog.ts`. Grep `helper.tvs.` for the existing keys' shape, in en and ar.
-5. **Only for the e2e:** 79d1's test at `e2e/phone-remote-api.spec.ts:2166`. Memory: `iptv-ui-test-gotchas` (leg 309's PIN order), `iptv-relay-workerd-gotchas` (joins), and `iptv-ci-media-ffmpeg-apt` (leg 310: count joins before the PR).
+1. **RELAY.md 79d2's "Partial in leg 311"** (`RELAY.md:3715`, about 20 lines). It lists what is done and the four items left, in order. Leg 310's partial just above it (`:3702-3714`) has the units' detail; read it only if the mutation list needs it.
+2. **For the mutation:** `artifacts/mutate79d1.py` (the script's shape, the control per group). The files to mutate:
+   - `apps/tv/src/remote/helper-prefs.ts`;
+   - `helper-requests.ts:84-97` (the `prefs` branch);
+   - `apps/tv/src/lazy/remote-file.ts:131-133`;
+   - `apps/tv/src/remote/HelperMark.tsx` (`watchLang`);
+   - `apps/web/src/remote/state.ts`'s `prefsAfter`;
+   - `apps/web/src/remote/remote.ts:377-396` (the controller's `prefs`);
+   - `apps/web/src/remote/HelperPrefs.tsx`;
+   - the companion's `prefs` refusal (grep `prefs` in `apps/tv/src/remote/companion.ts`), data's `fitPage` skip (grep `prefs` in `packages/data`), and `phone-relay.ts`'s `answers()`.
+3. **For the docs:** ADR-017's "Built in step 79d1" (grep it in `docs/adr/`) and architecture.md's (grep "Built in step 79d1"), as the pattern for 79d2's sections.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean apart from gitignored files.
-   - `log --oneline -4` shows this handover's commit, then `f9d38b0`, `938506c`, `dcaddbc`.
+   - `log --oneline -3` shows this handover's commit, then `1ec8859` and `f962f18`.
    - `origin/main` is `2cda718`.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-2. **79d2 item 1, the phone's view** (units first in `helper-tvs.test.ts`):
-   - **Tabs:** "Lineup" and "Settings" on `Connected`. The selected tab is `view.tab === 'settings' ? 'settings' : 'lineup'` (a connect starts at `pad`).
-   - **The Settings panel,** passed in by props like `HelperPage.lineup`, because HelperTvs can't import RemotePage. It has six controls. Each change sends `remote.prefs({ one })`.
-   - **When controls are disabled:** while `busy`, while the link isn't up, and before the first answer.
-   - **Lines:** "Reading the TV's settings…" before the first answer. Notes for `refused` and `failed`, with Try again (a read).
-   - **The first read:** when the tab opens with `values === null` and `!busy`.
-   - **Words:** `helper.*` keys in en and ar.
-3. **Item 2, the e2e** (en and ar, at most four connects a locale):
-   - Larger text and a caption colour set from `/h` show on the TV.
-   - The language switches both ways while a channel plays on.
-   - `fits()` at 412 and 320 px.
-   - Then count the busiest minute of relay joins.
-4. **Items 3-5:** mutation (`artifacts/mutate79d2.py`), ADR-017 and architecture.md "Built in step 79d2", `pnpm build:tv` sizes, then the PR routine. Stop at the context check as usual: the next leg finishes.
+2. **Count the joins** (memory iptv-relay-workerd-gotchas, leg 301). This run is also the e2e:web gate.
+   1. Add a temporary `console.log('LABLO-KEYED', Date.now(), key, new URL(request.url).pathname)` in `apps/relay/src/http.ts`'s `address()` (`:61`; give the key a variable first).
+   2. Run `pnpm build:web`, then the full `pnpm e2e:web --workers=2` in the background (~7 min; `--reporter=line` to a log in `artifacts/`).
+   3. Run `python -X utf8 artifacts/joins.py artifacts/relay-e2e-wrangler.log`. It prints the busiest 60 s per key, opens left out, and lists the window's paths at 45 or more.
+   4. **Remove the log line** and check `git status`.
+   5. If the busiest minute nears 60, merge connects (one connect for several checks).
+3. **Mutation** (`artifacts/mutate79d2.py`):
+   - Write the list first, with a comment-only control per group. It covers the files under "Read first" 2, plus RemotePage's first-read effect, which the e2e covers.
+   - Web mutants need `pnpm build:web` afterwards. Never start an e2e, a build or a full test while the run edits sources.
+4. **Docs:**
+   - ADR-017 and architecture.md: "Built in step 79d2". Include both fixes, `asked`, buttons rather than radios (the 48 px rule), and that the language switch needs no hold.
+   - Run `pnpm build:tv` and record the sizes: main.js gains `938506c`'s one line (it was 496.8 of 500 KB), and remote.js gains `watchLang`. Probe the new file per memory iptv-tv-bundle-polyfills.
+5. **Gates and the PR routine** (below), then tick 79d2 and log row 312. Stop at the context check as usual: the next leg finishes.
 
 ## Git state to expect
 - **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`:
-  - commits: this handover's, `f9d38b0`, `938506c`, `dcaddbc` (79d1's PR head), `05c4e1e`, …;
-  - `origin/relay/...` holds everything, this handover's commit included (pushed).
-  - **The branch does not contain main's merge commit `2cda718`.** That is harmless: the next PR's merge-base is `dcaddbc`, so it shows only the new commits. **Don't rebase** the pushed commits (that would need a force push).
-- **origin/main** is `2cda718` (PR #334). No PR is open; the repo is PRIVATE.
+  - commits: this handover's, `1ec8859`, `f962f18`, `6773369`, `f9d38b0`, `938506c`, `dcaddbc` (79d1's PR head), …;
+  - pushed to `origin/relay/...`, this handover's commit included.
+  - **The branch lacks main's merge commit `2cda718`.** That is harmless: the PR's merge-base is `dcaddbc`. **Don't rebase.**
+- **origin/main** is `2cda718`. No PR is open; the repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: the relay never touched it. Its `.wrangler/` is untracked and not ours.
 - **Local dev database** `lablo` at `20261204120000_household_seat_removals` (unchanged). **Nothing is in production.**
 - **Gitignored but present:**
   - `node_modules`, `apps/web/.env`, `.cache/*` (incl. `rollup-wasm/`), `apps/web/src/generated/prisma`;
-  - `apps/web/.next`: built from `ee1165b`'s sources (79d1). **Rebuild it (`pnpm build:web`) before any e2e:web run**, since the web sources changed in `938506c`;
-  - `dist/`: from `71bad8e` (79d1's TV half). TV sources changed in `938506c`: run `pnpm build:tv` before engine checks or sizes;
-  - `artifacts/`: `test-310a.log` (the full test on `938506c`'s sources), plus earlier legs' files.
+  - `apps/web/.next`: built from `1ec8859`'s web sources (current);
+  - `dist/`: from `71bad8e` (79d1). TV sources changed in `938506c` and `1ec8859`: run `pnpm build:tv` before sizes or engine checks;
+  - `artifacts/`: `test-311a.log`, `e2e-311a..f.log`, `joins.py`, screenshots `helper-prefs-*`.
 - **Nothing is running.**
 
 ## Verified vs not
 - **Verified:**
-  - 79d1 on CI: all 10 checks green on PR #334 after one `web` rerun.
-  - 79d2's units: full `pnpm test` 503 files (14,647 passed, 14 skipped), typecheck, lint on the changed files, rights-names 6/6.
-- **Not run yet for 79d2:** `pnpm build:tv` (main.js gains one line; it was 496.8 KB of 500), e2e, mutation, CI.
+  - 79d2's e2e (en and ar) and the 79b3b, 79c2 and 79d1 e2e, on `1ec8859`'s sources.
+  - The full `pnpm test`, typecheck, lint and rights-names.
+  - I looked at the screenshots: the phone's Settings tab at 320 px in Arabic, and the TV in Arabic with the player open.
+- **Not yet:**
+  - the full `e2e:web` and the join count;
+  - mutation;
+  - `pnpm build:tv` sizes;
+  - CI.
 - **Migrations and deploys:** none. Definition of Done items 3-4 are N/A until step 34.
 
 ## Gotchas and lessons
-**This leg (310):**
-- **The e2e:web join budget is near its edge.** `web` failed once at `remote-page-api.spec.ts:1723`, right after a minute of 79c2's and 79d1's `/h` tests (browser joins from 127.0.0.1 can't take another address).
-  - Before 79d2's PR, count the busiest minute (leg 301's `address()` log method).
-  - Merge connects where it nears 60: one connect for several checks.
-  - Memory `iptv-ci-media-ffmpeg-apt`, leg 310.
-- **`SettingsOptions.language` and `.player` are optional:** `helperPrefs` answers null (refused) without both.
-- **The TV's `<html lang>` follows a language switch only on LiveApp's effect:** `language.current()` right after `set()` still reads the old language. The answer reports the language it switched to.
-- **The TV's Settings › Player page reads its values at each opening.** A helper's change while that page is open shows only when the page opens again. A press there moves from the shown value and stays consistent. Say this in the ADR.
-- **The phone's `answers()` now matches an answer to a request of its own kind** (`answer.k === k`). Any future answer kind must be its request's kind, or get a branch of its own.
-- **Committing the next step locally while CI runs is fine** as long as nothing is pushed until the merge (memory `iptv-relay-overlap-ci`, leg 310).
+**This leg (311):**
+- **A new remote.js option must also be forwarded by `createRemoteFileHost`** (`apps/tv/src/lazy/remote-file.ts:131-133`: the destructure and the `load({...})` call). remote-file.test.ts's `base` pins the list. Leg 310's units passed without it; only the e2e found it. Memory `iptv-ui-test-gotchas`, leg 311.
+- **`phoneFits` wants every button and input inside `remote` to be 48 px**, so radios and checkboxes fail it. Use buttons with `aria-pressed` (`.phone__option`).
+- **The TV's `<html lang>` keeps the region** after a switch (`ar-US`, `en-SA`). Match with `^ar-`, and check `dir`.
+- **The caption overlay draws only with a cue**, which the e2e streams don't have. Check the caption options in the profile instead (`playerOptions(page)` in the spec, next to the 79d2 test).
+- **Line numbers in the spec move** as tests are edited. Find a test with `grep -n "step 79d2" e2e/phone-remote-api.spec.ts` before running it by `file:line` (a stale line gives "No tests found").
+- **Mutation must keep `asked`:** a refusal or a failure drops `asked`, so the TV's values show again.
 
-**Still true from earlier legs** (full lists: `git show dcaddbc:HANDOVER.md`, `git show 58f02e8:HANDOVER.md`):
-- **main.js (Tizen) is 496.8 of 500 KB** before 79d2's one line. Keep main wiring to a line; handlers go in remote.js (memory `iptv-tv-bundle-polyfills`).
-- **On a TV with a parental PIN, "Allow" asks the PIN first.** An e2e keeps its helpers first, then writes the PIN (`e2e/parental-steps.ts`).
-- **The phone's helper page reuses `/r`'s pieces by props, not imports** (a cycle otherwise).
-- **Editing:** use Edit and Write only, never a heredoc, `sed` or an inline script. Commit messages use `git commit -F - <<'EOF'`. A `\u` escape typed in Write or Edit becomes the raw character. A `cd` in a Bash call can move the session's folder, so use absolute paths.
+**Still true from earlier legs** (full lists: `git show f962f18:HANDOVER.md`, `git show dcaddbc:HANDOVER.md`):
+- **The e2e:web join budget is near its edge** (leg 310: `web` failed once at `remote-page-api.spec.ts:1723`). Count before the PR (step 2 above).
+- **`SettingsOptions.language` and `.player` are optional.** `helperPrefs` answers null (refused) without both.
+- **The phone's `answers()` matches an answer to a request of its own kind.**
+- **main.js (Tizen) is 496.8 of 500 KB** before `938506c`'s line. Keep main wiring to a line (memory `iptv-tv-bundle-polyfills`).
+- **On a TV with a parental PIN, "Allow" asks the PIN first.** Keep the helpers first, then write the PIN.
+- **Editing:** use Edit and Write only, never a heredoc, `sed` or an inline script. Commit messages use `git commit -F - <<'EOF'`. A `cd` in a Bash call can move the session's folder, so use absolute paths.
 - **e2e:web:**
   - never edit sources while e2e runs;
   - run relay specs with `--workers=2`, by `file:line`, after `pnpm build:web`;
   - Chromium logs each 4xx and each abort as a console error.
-- **Mutation:**
-  - write the list first, with a comment-only control per group;
-  - never start an e2e, a build or a full `pnpm test` while a run edits sources;
-  - check each kill's assertion;
-  - after web mutants, run `pnpm build:web`;
-  - run the full `pnpm test` before each commit.
+- **Mutation:** write the list first; check each kill's assertion; after web mutants, run `pnpm build:web`; run the full `pnpm test` before each commit.
 - **CI:**
   - caps: web 15 min, e2e throttled 15, e2e 1/2 and 2/2 25 each;
-  - completed jobs' logs come from `gh api repos/Omarmarei/Lablo/actions/jobs/<job>/logs` while the run still goes;
+  - completed jobs' logs come from `gh api repos/Omarmarei/Lablo/actions/jobs/<job>/logs`;
   - `rerun --failed` works only after the whole run ends;
   - the XX:59 trap.
-- **Shell:**
-  - foreground `sleep` is refused: use `timeout N tail -f /dev/null`;
-  - Python needs `newline=""` and `-X utf8`;
-  - there is no `jq` (`gh --jq` works);
-  - never run a bare `git stash`.
+- **Shell:** foreground `sleep` is refused (`timeout N tail -f /dev/null`); Python needs `newline=""` and `-X utf8`; there is no `jq` (`gh --jq` works); never run a bare `git stash`.
 
 ## Working rules
 - **Git:** never call EnterWorktree. Use `git -C "<wt>"` and absolute paths. Use scoped `git add`, check `git diff --cached --name-only`, and run the rights-names test after `git add`. Commit with the session's attribution lines.
