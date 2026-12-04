@@ -91,7 +91,8 @@ describe('Settings › "Trusted phones" as drawn (RELAY step 79a2)', () => {
     expect(textOf(byTestId(removal, 'helpers-intro')[0])).toBe("Couldn't remove the phone. Try again.");
     // A failed removal says so even when no rows are left to show.
     expect(helpersIntro(en, 'ready', 0, true)).toBe("Couldn't remove the phone. Try again.");
-    expect(en.t('helpers.intro')).toBe('These phones can change your favourites, groups, channels and some settings from anywhere while Lablo is open. Press OK on one to remove it.');
+    // One line at Larger text (`.guides__intro` doesn't wrap; e2e's text-fit cut the longer one): the question lists what a helper can change.
+    expect(en.t('helpers.intro')).toBe('These phones can help with Lablo from anywhere while it is open. Press OK on one to remove it.');
   });
 
   it("draws OK's dialog: \"Remove ‹name›?\", what removing does, \"Remove\" then \"Cancel\"", () => {

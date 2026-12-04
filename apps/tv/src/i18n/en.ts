@@ -576,7 +576,7 @@ export const EN = {
   // Settings › "Trusted phones" (RELAY step 79a2): the phones kept as family helpers; settings.js reads these.
   'settings.helpers': 'Trusted phones',
   'settings.helpersHint': 'Phones that can help with Lablo on this TV from anywhere',
-  'helpers.intro': 'These phones can change your favourites, groups, channels and some settings from anywhere while Lablo is open. Press OK on one to remove it.',
+  'helpers.intro': 'These phones can help with Lablo from anywhere while it is open. Press OK on one to remove it.',
   'helpers.none': 'No phones yet. A phone using Phone remote can ask to help from its page.',
   'helpers.added': 'Added {date}',
   'helpers.failedRead': "Couldn't read the trusted phones.",
