@@ -53,8 +53,10 @@ import { channelEditsOf, cleanNamesOn } from './channel-edits';
 import type { ParentalChange, ParentalDoc, ParentalState } from './parental';
 import { applyParentalChange, parentalOf } from './parental';
 import { getValue, onSuccess, transact } from './idb';
+import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS } from './profile-caps';
 import { STORE } from './schema';
 import { isQuotaError } from './storage-room';
+import { stampProfileWrite } from './sync-write';
 
 /**
  * A favourite item. When its key disappears from a refresh, `normName` (narrowed by `epgId` and
@@ -390,14 +392,8 @@ export type ProfileDoc = ProfileV9;
 /** Track choices kept; a new content past this drops the one changed longest ago. */
 export const MAX_TRACK_CHOICES = 300;
 
-/** Movies and episodes whose position is kept (architecture.md §1.3); a new one past this drops the one saved longest ago. */
-export const MAX_PROGRESS = 500;
-
-/** Shows whose last episode is kept (step 27c1); a new one past this drops the one saved longest ago. */
-export const MAX_SHOWS = 200;
-
-/** Channels played last that are kept (step 28b2); a new one past this drops the one played longest ago. */
-export const MAX_CHANNELS = 20;
+// MAX_PROGRESS, MAX_SHOWS and MAX_CHANNELS live in profile-caps.ts (outside the sync import cycle).
+export { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS };
 
 /** A stored document of any version (older ones are migrated on load). */
 export interface AnyProfile {
@@ -1027,7 +1023,7 @@ function loadedOf(record: ProfileRecord, migrations: readonly ProfileMigration[]
  */
 export function loadProfile(db: IDBDatabase, options: ProfileOptions = {}): Promise<LoadedProfile | null> {
   const now = options.now ?? Date.now();
-  return transact<LoadedProfile | null>(db, STORE.profile, 'readwrite', (tx, done) => {
+  return transact<LoadedProfile | null>(db, [STORE.profile, STORE.kv], 'readwrite', (tx, done) => {
     const store = tx.objectStore(STORE.profile);
     onSuccess(store.get(CURRENT), (value) => {
       const record = value as ProfileRecord | undefined;
@@ -1042,6 +1038,7 @@ export function loadProfile(db: IDBDatabase, options: ProfileOptions = {}): Prom
         const snapshot: ProfileSnapshot = { id: snapshotSlot(snaps as ProfileSnapshot[]), savedAt: now, doc: record.doc, reason: 'migration' };
         store.put(snapshot);
         store.put({ id: CURRENT, savedAt: now, doc: result.loaded.doc } satisfies ProfileRecord);
+        stampProfileWrite(tx, record.doc, result.loaded.doc, now);
       });
     });
   }).catch((error: unknown) => {
@@ -1059,7 +1056,7 @@ export function saveProfile(db: IDBDatabase, doc: ProfileDoc, options: { now?: n
   const every = options.snapshotEveryMs ?? SNAPSHOT_EVERY_MS;
   checkVersion(doc);
   if (doc.v !== PROFILE_VERSION) throw new ProfileError(`Can't save a version ${doc.v} profile (this app writes ${PROFILE_VERSION})`);
-  return transact<void>(db, STORE.profile, 'readwrite', (tx) => {
+  return transact<void>(db, [STORE.profile, STORE.kv], 'readwrite', (tx) => {
     const store = tx.objectStore(STORE.profile);
     onSuccess(store.get(CURRENT), (value) => {
       const previous = value as ProfileRecord | undefined;
@@ -1072,10 +1069,12 @@ export function saveProfile(db: IDBDatabase, doc: ProfileDoc, options: { now?: n
 }
 
 /**
- * Puts `doc` as the current profile inside a running transaction. The replaced document is
+ * Puts `doc` as the current profile inside a running transaction (over `profile` and `kv`: the
+ * write is stamped into the sync state, `stampProfileWrite`). The replaced document is
  * snapshotted first when the newest snapshot is older than `every` (always for a migration).
  */
 function writeCurrent(store: IDBObjectStore, previous: ProfileRecord | undefined, doc: AnyProfile, now: number, every: number, reason: 'daily' | 'migration'): void {
+  stampProfileWrite(store.transaction, previous === undefined ? undefined : previous.doc, doc, now);
   onSuccess(store.getAll(SNAPSHOTS()), (value) => {
     const snaps = value as ProfileSnapshot[];
     const newest = snaps.reduce((m, s) => Math.max(m, s.savedAt), -Infinity);
@@ -1102,7 +1101,7 @@ export function updateProfile(
 ): Promise<boolean> {
   const now = options.now ?? Date.now();
   const every = options.snapshotEveryMs ?? SNAPSHOT_EVERY_MS;
-  return transact<boolean>(db, STORE.profile, 'readwrite', (tx, done) => {
+  return transact<boolean>(db, [STORE.profile, STORE.kv], 'readwrite', (tx, done) => {
     const store = tx.objectStore(STORE.profile);
     done(false);
     onSuccess(store.get(CURRENT), (value) => {

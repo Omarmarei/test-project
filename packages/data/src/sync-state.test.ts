@@ -13,7 +13,7 @@ import { removeSourceFromProfile } from './source-removal';
 import type { SectionName, SectionValues, SyncIds } from './sync-sections';
 import { householdKey, representable, sectionValues } from './sync-sections';
 import type { SectionState, SectionStates } from './sync-state';
-import { NO_CHANGES, SYNC_IDS_KEY, firstSyncDoc, idsIn, localDoc, sectionStateOf, stampSections, syncDocOf, syncIdsRecordOf, syncSectionKey } from './sync-state';
+import { NO_CHANGES, SYNC_IDS_KEY, firstSyncDoc, idsIn, localDoc, sectionStateOf, stampSections, syncDocOf, syncIdsRecordOf, syncSectionKey, touchedSections } from './sync-state';
 import { GA, IDS, LA, SA, SB, SC, SECTIONS, channel, docOf, edit, fav, profile, profileArb } from './sync-test-support';
 
 const NOW = 1000;
@@ -330,6 +330,52 @@ describe('idsIn', () => {
     const lists = idsIn(IDS, { ...all, favouriteLists: [{ id: 'l1', name: null, keys: [] }] });
     expect(lists).toEqual({ ...IDS, lists: { l1: LA } });
     expect(lists.sources).toBe(IDS.sources);
+  });
+});
+
+describe('touchedSections (step 80d3b1)', () => {
+  const p = profile({ sources: [S1, S2], favourites: [fav(K1)], progress: { [K2]: { positionMs: 1, lengthMs: null, updated: 1 } } });
+
+  it('names the sections with a field that is another object, in stamping order', () => {
+    expect(touchedSections(p, p)).toEqual([]);
+    expect(touchedSections(p, { ...p })).toEqual([]);
+    expect(touchedSections(p, { ...p, progress: { ...p.progress } })).toEqual(['watch']);
+    expect(touchedSections(p, { ...p, channels: [], favourites: [] })).toEqual(['fav', 'recent']);
+    expect(touchedSections(p, { ...p, prayerOff: true, parental: { adult: false }, cleanNames: true })).toEqual(['lineup', 'settings', 'parental']);
+    expect(touchedSections(p, { ...p, channelEdits: [] })).toEqual(['lineup']);
+    // A field no section reads touches none.
+    expect(touchedSections(p, { ...p, player: { ...p.player, subtitleSize: 'large' } })).toEqual([]);
+  });
+
+  it("counts a change to a sources field as every section (the ids, and a removal's cascade)", () => {
+    for (const field of ['sources', 'guides', 'epgOffsets', 'backupLogins'] as const) {
+      expect(touchedSections(p, { ...p, [field]: field === 'backupLogins' ? false : [] } as ProfileDoc)).toEqual(SECTIONS);
+    }
+  });
+
+  it("leaves out only sections whose values the write didn't change", () => {
+    fc.assert(
+      fc.property(profileArb, profileArb, fc.array(fc.boolean(), { minLength: 40, maxLength: 40 }), (a, b, pick) => {
+        // `a` with some of its fields taken from `b`; the rest keep their objects. Sources' fields
+        // stay (a change to one touches every section, tested above), so each run checks some.
+        const was = a as unknown as Record<string, unknown>;
+        const other = b as unknown as Record<string, unknown>;
+        const next: Record<string, unknown> = { ...was };
+        const fields = Object.keys({ ...was, ...other }).sort();
+        fields.forEach((field, i) => {
+          if (!pick[i % pick.length] || ['sources', 'guides', 'epgOffsets', 'backupLogins'].includes(field)) return;
+          if (field in other) next[field] = other[field];
+          else delete next[field];
+        });
+        const after = next as unknown as ProfileDoc;
+        const touched = touchedSections(a, after);
+        for (const section of SECTIONS) {
+          if (touched.includes(section)) continue;
+          expect(canonicalJson(sectionValues(after, section, IDS, null))).toBe(canonicalJson(sectionValues(a, section, IDS, null)));
+        }
+      }),
+      { numRuns: 300 },
+    );
   });
 });
 

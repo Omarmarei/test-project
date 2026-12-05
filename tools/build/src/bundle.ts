@@ -426,11 +426,23 @@ function collectCss(css: string[]): Plugin {
   };
 }
 
+/**
+ * Whether a cycle Rollup reports (`ids`, as it gives them) is the profile's with the sync modules
+ * (RELAY step 80d3b1): the profile's writers stamp through `sync-write`, whose sync modules import
+ * the profile back. Only functions are read across it at run time (the caps the sync sections read
+ * at load are in `profile-caps.ts`), so it is known and quiet; a cycle with any other module in it
+ * still warns.
+ */
+export function isProfileSyncCycle(ids: readonly string[]): boolean {
+  return ids.length > 0 && ids.every((id) => /(^|\/)packages\/data\/src\/(profile|sync-[a-z]+)\.ts$/.test(id.replace(/\\/g, '/')));
+}
+
 function onwarn(warning: RollupLog, warn: LoggingFunction): void {
   // An unresolved import would silently become a global lookup that fails on the TV.
   if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(warning.message);
   // core-js internals are circular by design.
   if (warning.code === 'CIRCULAR_DEPENDENCY' && warning.ids?.some((id) => id.includes('core-js'))) return;
+  if (warning.code === 'CIRCULAR_DEPENDENCY' && warning.ids !== undefined && isProfileSyncCycle(warning.ids)) return;
   warn(warning);
 }
 

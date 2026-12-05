@@ -3,7 +3,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import type { BundleResult, LazyCopy, StoreSwap } from './bundle';
-import { LAZY_COPIES, STORE_SWAPS, SyntaxGateError, UNUSED_POLYFILLS, bundleIife, checkChunks, stringLiteral } from './bundle';
+import { LAZY_COPIES, STORE_SWAPS, SyntaxGateError, UNUSED_POLYFILLS, bundleIife, checkChunks, isProfileSyncCycle, stringLiteral } from './bundle';
 import { DEFINE_NAME } from './amd-loader';
 import { scriptPage } from '../test/script-page';
 import { tvDefines } from '../../../tv-defines.config';
@@ -41,6 +41,19 @@ function parsesAs(code: string, ecmaVersion: 2016 | 2018): boolean {
 /** The core-js modules in a bundle, by name (`es.object.from-entries`). */
 const coreJs = (modules: readonly string[]): string[] =>
   modules.map((id) => /core-js[\\/]modules[\\/]((?:es|esnext|web)\.[a-z0-9.-]+?)\.js/.exec(id)?.[1]).filter((name): name is string => name !== undefined);
+
+describe('isProfileSyncCycle (step 80d3b1)', () => {
+  it("quiets only the profile's cycle with the sync modules", () => {
+    const root = 'D:\\repo\\packages\\data\\src\\';
+    expect(isProfileSyncCycle([root + 'profile.ts', root + 'sync-write.ts', root + 'sync-state.ts', root + 'sync-sections.ts'])).toBe(true);
+    expect(isProfileSyncCycle(['/repo/packages/data/src/profile.ts', '/repo/packages/data/src/sync-sources.ts'])).toBe(true);
+    expect(isProfileSyncCycle(['packages/data/src/profile.ts', 'packages/data/src/sync-write.ts'])).toBe(true);
+    expect(isProfileSyncCycle([root + 'profile.ts', root + 'sync-write.ts', root + 'idb.ts'])).toBe(false);
+    expect(isProfileSyncCycle(['/repo/packages/core/src/profile.ts', '/repo/packages/data/src/sync-write.ts'])).toBe(false);
+    expect(isProfileSyncCycle([root + 'profile-caps.ts', root + 'sync-write.ts'])).toBe(false);
+    expect(isProfileSyncCycle([])).toBe(false);
+  });
+});
 
 describe('bundleIife (Rollup IIFE + Babel chrome 68 + core-js)', () => {
   it('turns modern source into gated Chromium 68 code with working polyfills and an inlined worker', async () => {
