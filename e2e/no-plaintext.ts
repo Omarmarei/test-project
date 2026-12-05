@@ -6,8 +6,12 @@
  * is; JSON-escaped (`\/` for a slash, `\uXXXX` in lower or upper case for each non-ASCII
  * character); percent-encoded (as a whole component, as a URI, and as a form with `+` for spaces).
  * Every base64 or base64url run of 16 characters or more in the haystack is decoded and searched
- * too, so a payload sent encoded but not sealed is caught.
+ * too, so a payload sent encoded but not sealed is caught. The haystack and each decoded run that
+ * starts as a gzip member does are searched gunzipped as well (step 80h2): sync gzips a section
+ * before it seals it, so a section sent unsealed is base64url of gzip.
  */
+
+import { gunzipSync } from 'node:zlib';
 
 const BACKSLASH = String.fromCharCode(92);
 
@@ -48,12 +52,30 @@ export function needleForms(needle: string): string[] {
 
 const BASE64_RUNS = [/[A-Za-z0-9_-]{16,}/g, /[A-Za-z0-9+/]{16,}={0,2}/g];
 
-/** The haystack's text (one character per byte), then each base64 run in it decoded, the same way. */
+/** `bytes` gunzipped (one character per byte) when they start as a gzip member does (`1f 8b 08`) and inflate; else null. */
+function gunzipped(bytes: Buffer): string | null {
+  if (bytes.length < 18 || bytes[0] !== 0x1f || bytes[1] !== 0x8b || bytes[2] !== 0x08) return null;
+  try {
+    return gunzipSync(bytes).toString('latin1');
+  } catch {
+    return null;
+  }
+}
+
+/** The haystack's text (one character per byte), then each base64 run in it decoded, the same way; each of them gunzipped too where it is gzip. */
 function searchable(haystack: Uint8Array | string): string[] {
-  const text = typeof haystack === 'string' ? bytesText(haystack) : Buffer.from(haystack.buffer, haystack.byteOffset, haystack.byteLength).toString('latin1');
+  const bytes = typeof haystack === 'string' ? Buffer.from(haystack, 'utf8') : Buffer.from(haystack.buffer, haystack.byteOffset, haystack.byteLength);
+  const text = bytes.toString('latin1');
   const out = [text];
+  const inflated = gunzipped(bytes);
+  if (inflated !== null) out.push(inflated);
   for (const pattern of BASE64_RUNS) {
-    for (const run of text.match(pattern) ?? []) out.push(Buffer.from(run, 'base64').toString('latin1'));
+    for (const run of text.match(pattern) ?? []) {
+      const decoded = Buffer.from(run, 'base64');
+      out.push(decoded.toString('latin1'));
+      const plain = gunzipped(decoded);
+      if (plain !== null) out.push(plain);
+    }
   }
   return out;
 }

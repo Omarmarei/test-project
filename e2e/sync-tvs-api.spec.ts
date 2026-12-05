@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
-import { deriveBackupMaster, licenceKeys } from '@lablo/crypto';
+import { deriveBackupMaster, deriveHouseholdKey, householdKeys, licenceKeys, toBase64Url } from '@lablo/crypto';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { E2E_DATABASE, serverUrl, withDatabase } from '../apps/web/test/web-db';
@@ -14,10 +14,12 @@ import { appIdFor } from '../tv-defines.config';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { doc } from './config-server';
+import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled } from './onboard';
 import { openSettings, toSettingsRow } from './settings-rows';
 import type { Tv } from './two-tvs';
 import { checkNow, focus, licence, makeCode, moveTo, openTvs, secondContext, sendTo, shownLinkCode, text, tvOn } from './two-tvs';
+import { everyRow } from './web-rows';
 
 /**
  * RELAY step 80h (ADR-018): sync across real TVs. Each TV is the dev app in a browser context of
@@ -41,6 +43,14 @@ import { checkNow, focus, licence, makeCode, moveTo, openTvs, secondContext, sen
  *   shows the star. A unstars it and pushes; B, which never pulled that, stars another channel:
  *   B's own run takes A's removal with it (the channel stays unstarred on B) and sends B's star,
  *   which A's On run brings, the removed one still gone.
+ * - **80h2:** both TVs offline for sync (each page aborts its `/v1/sync/` requests; the streams,
+ *   the licence and the backup stay online). B renames a channel; A stars a channel and renames
+ *   two (one of them B's, later); B, after its failed run (which times no push for the edits after
+ *   it), makes a named list and renames A's other channel, later. Your TVs says each run failed.
+ *   Online again, A runs, B runs, A runs: both end with the same profile, both stars, B's list, and
+ *   each channel renamed on both under its later name: one whose later edit ran first, one whose
+ *   later edit ran last. No list name, channel name, rename, Xtream login, password or server,
+ *   Lablo code or key is in any row or any request either front received.
  */
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -49,6 +59,8 @@ const BUILD = { platform: 'browser', appId: appIdFor('webos') } as const;
 const APP_VERSION = (JSON.parse(readFileSync(path.join(ROOT, 'apps/tv/package.json'), 'utf8')) as { version: string }).version;
 const DAY = 86_400_000;
 const CHECK = '**/v1/licence/check';
+/** Every sync request (`pull`, `push`): a TV offline for sync has its page abort them. */
+const SYNC = '**/v1/sync/**';
 
 /** One lifetime voucher, made as support makes one: `pnpm licence voucher --kind lifetime --yes` on `lablo_e2e`. */
 function makeVoucher(): string {
@@ -126,11 +138,11 @@ async function idle(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.backupIdle() ?? false), { timeout: 30_000 }).toBe(true);
 }
 
-/** The stored profile's favourites (the pool): their content keys, sorted. */
-function favourites(page: Page): Promise<string[]> {
+/** The stored profile's document (`{}` before the first write). */
+function profileDoc(page: Page): Promise<Record<string, unknown>> {
   return page.evaluate(
     () =>
-      new Promise<string[]>((resolve, reject) => {
+      new Promise<Record<string, unknown>>((resolve, reject) => {
         const open = indexedDB.open('lablo');
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
@@ -138,8 +150,8 @@ function favourites(page: Page): Promise<string[]> {
           const request = db.transaction('profile', 'readonly').objectStore('profile').get('current');
           request.onsuccess = () => {
             db.close();
-            const record = request.result as { doc: { favourites: { key: string }[] } } | undefined;
-            resolve((record?.doc.favourites ?? []).map((f) => f.key).sort());
+            const record = request.result as { doc: Record<string, unknown> } | undefined;
+            resolve(record?.doc ?? {});
           };
           request.onerror = () => {
             db.close();
@@ -148,6 +160,28 @@ function favourites(page: Page): Promise<string[]> {
         };
       }),
   );
+}
+
+/** The stored profile's favourites (the pool): their content keys, sorted. */
+async function favourites(page: Page): Promise<string[]> {
+  const doc = (await profileDoc(page)) as { favourites?: { key: string }[] };
+  return (doc.favourites ?? []).map((f) => f.key).sort();
+}
+
+/** What 80h2 compares across TVs (each TV has its own list ids): the pool, each list's name (`null`: "Favourites") and keys in order, each renamed channel's name. */
+interface Edits {
+  readonly favourites: string[];
+  readonly lists: [string | null, string[]][];
+  readonly names: [string, string][];
+}
+
+async function edits(page: Page): Promise<Edits> {
+  const doc = (await profileDoc(page)) as { favouriteLists?: { name: string | null; keys: string[] }[]; channelEdits?: { key: string; name?: string }[] };
+  return {
+    favourites: await favourites(page),
+    lists: (doc.favouriteLists ?? []).map((list): [string | null, string[]] => [list.name, list.keys]),
+    names: (doc.channelEdits ?? []).flatMap((edit): [string, string][] => (edit.name === undefined ? [] : [[edit.key, edit.name]])).sort((x, y) => (x[0] < y[0] ? -1 : 1)),
+  };
 }
 
 /** Back out to the live list's first channel (from Settings or a screen pushed over it). */
@@ -216,6 +250,86 @@ async function pushedAfter(tv: Tv, front: ApiFront, pushes: number): Promise<voi
   await idle(tv.page);
 }
 
+/** From the info bar's first button: the pencil (its sixth), Rename, `name` typed over the channel's own; back on the pencil. */
+async function rename(tv: Tv, name: string): Promise<void> {
+  for (let i = 1; i <= 5; i += 1) await tv.remote.go(tv.next, `player/actions/${i}`);
+  await expect(tv.page.getByTestId('player-edit')).toHaveAttribute('aria-label', tv.words['player.editChannel']!);
+  await tv.remote.go('OK', 'channel-edit/actions/0');
+  await expect(tv.page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
+  expect(await text(tv.page, 'channel-edit-rename')).toBe(tv.words['groups.rename']);
+  await tv.remote.go('OK', 'channel-rename/field/0');
+  await tv.remote.press('OK');
+  const over = tv.page.getByTestId('channel-edit-over');
+  await expect(over).toHaveAttribute('data-editing', 'channel-name');
+  await tv.page.keyboard.press('Control+A');
+  await tv.page.keyboard.type(name);
+  await tv.remote.press('OK');
+  await expect(over).toHaveAttribute('data-editing', '');
+  await tv.remote.expectFocus('channel-rename/actions/0');
+  await tv.remote.go('OK', 'player/actions/5');
+  await expect.poll(() => text(tv.page, 'player-name')).toBe(name);
+}
+
+/** From the info bar's first button: the star, then the panel's "New list" named `name`, the channel in it; back on the star. */
+async function newList(tv: Tv, name: string): Promise<void> {
+  const player = tv.page.getByTestId('player');
+  for (let i = 1; i <= 4; i += 1) await tv.remote.go(tv.next, `player/actions/${i}`);
+  await expect(player).toHaveAttribute('data-favourite', 'false');
+  await tv.remote.go('OK', 'favourites/lists/0');
+  expect(await text(tv.page, 'favourites-new')).toBe(tv.words['favourites.new']);
+  await tv.remote.go('DOWN', 'favourites/lists/1');
+  await tv.remote.go('OK', 'favourite-new/field/0');
+  await tv.remote.press('OK');
+  await expect(player).toHaveAttribute('data-editing', 'favourite-name');
+  await tv.page.keyboard.type(name);
+  await tv.remote.press('OK');
+  await expect(player).toHaveAttribute('data-editing', '');
+  await tv.remote.expectFocus('favourite-new/actions/0');
+  await tv.remote.go('OK', 'favourites/lists/0');
+  await expect(tv.page.getByTestId('favourites')).toHaveAttribute('data-pending', '0');
+  expect(await text(tv.page, 'favourites-list-0')).toBe(name);
+  await expect(tv.page.getByTestId('favourites-list-0')).toHaveAttribute('data-checked', 'true');
+  await tv.remote.go('BACK', 'player/actions/4');
+  await expect(player).toHaveAttribute('data-favourite', 'true');
+}
+
+/**
+ * The household: A makes it (its first sync at once) and is licensed by a voucher; B shows a link
+ * code and A sends it from "Add a TV" (B's join is its own first sync). Each front serves a locking
+ * config. A ends on Your TVs, B on its Licence page, both idle with no favourite. A's code.
+ */
+async function household(a: Tv, b: Tv, fa: ApiFront, fb: ApiFront, devices: readonly [string, string]): Promise<string> {
+  const config = devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) }));
+  fa.serve(config);
+  fb.serve(config);
+  await start(a, fa, devices[0]);
+  const code = await makeCode(a);
+  await expect.poll(() => syncs(fa, 'pull').length, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
+  await license(a, fa, devices[0]);
+  await start(b, fb, devices[1]);
+  await openSettings(b.remote, b.next);
+  await toSettingsRow(b.remote, 'licence');
+  await b.remote.go('OK', 'licence/actions/0');
+  await b.remote.go(b.next, 'licence/actions/1');
+  await b.remote.go(b.next, 'licence/actions/2');
+  expect(await text(b.page, 'licence-join')).toBe(b.words['licence.have']);
+  await b.remote.go('OK', 'licence-link/actions/0');
+  const linkCode = await shownLinkCode(b);
+  await openTvs(a, 1);
+  await sendTo(a, linkCode);
+  await expect.poll(() => focus(b.page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+  expect(await text(b.page, 'licence-household-line')).toBe(b.words['licence.joined']);
+  await expect(a.page.getByTestId('licence-add-tv')).toHaveAttribute('data-phase', 'added', { timeout: 30_000 });
+  await a.remote.press('OK');
+  await expect(a.page.locator('[data-testid="licence-tvs"][data-count]')).toHaveAttribute('data-count', '2', { timeout: 15_000 });
+  // B's join asked for a pull at once (step 80g).
+  await expect.poll(() => syncs(fb, 'pull').length, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
+  await idle(a.page);
+  await idle(b.page);
+  expect([await favourites(a.page), await favourites(b.page)]).toEqual([[], []]);
+  return code;
+}
+
 test('80h1: an edit on one TV shows on the other, and a removal stays removed (A ar-SA, B en-US)', async ({ page, browser }) => {
   test.setTimeout(600_000);
   const a = tvOn('A', page, 'ar-SA');
@@ -224,39 +338,12 @@ test('80h1: an edit on one TV shows on the other, and a removal stays removed (A
     const b = tvOn('B', await context.newPage(), 'en-US');
     const stamp = Date.now();
     await withFronts(2, async ([fa, fb]) => {
-      const config = devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) }));
-      fa!.serve(config);
-      fb!.serve(config);
       // The channels' content keys: the live list's rows 1 and 2, the same on both TVs (one source, `s1` on each).
       let first = '';
       let second = '';
 
       await test.step('A makes the household (its first sync at once), licensed by a voucher; B joins by A’s "Add a TV" (its own first sync)', async () => {
-        await start(a, fa!, `e2e-api-80h-a-${stamp}`);
-        await makeCode(a);
-        await expect.poll(() => syncs(fa!, 'pull').length, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
-        await license(a, fa!, `e2e-api-80h-a-${stamp}`);
-        await start(b, fb!, `e2e-api-80h-b-${stamp}`);
-        await openSettings(b.remote, b.next);
-        await toSettingsRow(b.remote, 'licence');
-        await b.remote.go('OK', 'licence/actions/0');
-        await b.remote.go(b.next, 'licence/actions/1');
-        await b.remote.go(b.next, 'licence/actions/2');
-        expect(await text(b.page, 'licence-join')).toBe(b.words['licence.have']);
-        await b.remote.go('OK', 'licence-link/actions/0');
-        const linkCode = await shownLinkCode(b);
-        await openTvs(a, 1);
-        await sendTo(a, linkCode);
-        await expect.poll(() => focus(b.page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
-        expect(await text(b.page, 'licence-household-line')).toBe(b.words['licence.joined']);
-        await expect(a.page.getByTestId('licence-add-tv')).toHaveAttribute('data-phase', 'added', { timeout: 30_000 });
-        await a.remote.press('OK');
-        await expect(a.page.locator('[data-testid="licence-tvs"][data-count]')).toHaveAttribute('data-count', '2', { timeout: 15_000 });
-        // B's join asked for a pull at once (step 80g).
-        await expect.poll(() => syncs(fb!, 'pull').length, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
-        await idle(a.page);
-        await idle(b.page);
-        expect([await favourites(a.page), await favourites(b.page)]).toEqual([[], []]);
+        await household(a, b, fa!, fb!, [`e2e-api-80h-a-${stamp}`, `e2e-api-80h-b-${stamp}`]);
       });
 
       await test.step('A stars a channel; A pushes by itself; B’s On run brings it: B’s profile has it, and its player shows the star', async () => {
@@ -318,6 +405,189 @@ test('80h1: an edit on one TV shows on the other, and a removal stays removed (A
         await a.remote.go('BACK', 'live/channels/2');
         await play(a, 1);
         await expect(a.page.getByTestId('player')).toHaveAttribute('data-favourite', 'false');
+      });
+
+      expect(refused(fa!), 'A’s sync requests').toEqual([]);
+      expect(refused(fb!), 'B’s sync requests').toEqual([]);
+    });
+    expect(a.errors).toEqual([]);
+    expect(b.errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test('80h2: edits made offline on both TVs merge, the later of two wins on both, and no plaintext crosses the server (A ar-SA, B en-US)', async ({ page, browser }) => {
+  test.setTimeout(600_000);
+  const a = tvOn('A', page, 'ar-SA');
+  const context = await secondContext(browser);
+  try {
+    const b = tvOn('B', await context.newPage(), 'en-US');
+    const stamp = Date.now();
+    await withFronts(2, async ([fa, fb]) => {
+      // Two channels renamed on both TVs, each by the later edit on both: row 0 A first, then B
+      // (B's run comes after A's: the remote's earlier edit loses); row 3 B first, then A (A's run
+      // comes first: its own later edit stays, and the TV that ran first takes it).
+      const rename0 = { a: 'قناة الواحة', b: 'Falcon Evenings' };
+      const rename3 = { b: 'Lumen Mornings', a: 'سهرة الأرز' };
+      const listName = 'Cedar Nights';
+      let code = '';
+      /** The channels' own names: the live list's rows 0 to 3. */
+      const names: string[] = [];
+      /** Content keys, the same on both TVs: rows 0 and 3 (renamed on both), row 1 (A's star), row 2 (B's list). */
+      let row0 = '';
+      let row3 = '';
+      let starred = '';
+      let listed = '';
+      const byKey = (pairs: [string, string][]): [string, string][] => [...pairs].sort((x, y) => (x[0] < y[0] ? -1 : 1));
+      /** Each TV's sync requests its page aborted (the TV offline for sync). */
+      const cut = { A: 0, B: 0 };
+      const offline = async (tv: Tv): Promise<void> => {
+        await tv.page.route(SYNC, (route) => {
+          cut[tv.name as 'A' | 'B'] += 1;
+          return route.abort();
+        });
+      };
+
+      await test.step('the household: A makes it, licensed by a voucher; B joins by A’s "Add a TV"', async () => {
+        code = await household(a, b, fa!, fb!, [`e2e-api-80h2-a-${stamp}`, `e2e-api-80h2-b-${stamp}`]);
+      });
+
+      await test.step('both offline: B renames row 3 first, and its run fails', async () => {
+        await offline(a);
+        await offline(b);
+        await toLive(b);
+        await play(b, 3);
+        names[3] = await text(b.page, 'player-name');
+        await rename(b, rename3.b);
+        await b.remote.go('BACK', 'live/channels/3');
+        // The edit's push comes, and is cut: the run fails.
+        await expect.poll(() => cut.B, { timeout: 120_000, intervals: [1_000] }).toBeGreaterThanOrEqual(1);
+        await idle(b.page);
+        row3 = (await edits(b.page)).names[0]?.[0] ?? '';
+        expect(await edits(b.page)).toEqual({ favourites: [], lists: [], names: [[row3, rename3.b]] });
+      });
+
+      await test.step('A, offline: stars row 1, renames row 0, then row 3 (after B did); its run fails, and Your TVs says so', async () => {
+        await toLive(a);
+        await play(a, 1);
+        names[1] = await text(a.page, 'player-name');
+        await star(a, true);
+        await a.remote.go('BACK', 'live/channels/1');
+        await play(a, 0);
+        names[0] = await text(a.page, 'player-name');
+        await rename(a, rename0.a);
+        await a.remote.go('BACK', 'live/channels/0');
+        await play(a, 3);
+        expect(await text(a.page, 'player-name')).toBe(names[3]);
+        await rename(a, rename3.a);
+        await a.remote.go('BACK', 'live/channels/3');
+        for (let i = 3; i > 0; i -= 1) await a.remote.go('UP', `live/channels/${i - 1}`);
+        await expect.poll(() => cut.A, { timeout: 120_000, intervals: [1_000] }).toBeGreaterThanOrEqual(1);
+        await idle(a.page);
+        const own = await edits(a.page);
+        starred = own.favourites[0] ?? '';
+        row0 = own.names.find(([key]) => key !== row3)?.[0] ?? '';
+        expect(own).toEqual({
+          favourites: [starred],
+          lists: [[null, [starred]]],
+          names: byKey([
+            [row0, rename0.a],
+            [row3, rename3.a],
+          ]),
+        });
+        await liveToTvs(a, 2);
+        await expect(a.page.getByTestId('licence-sync')).toHaveAttribute('data-line', 'failed');
+      });
+
+      await test.step('B, still offline after its failed run: a new list with row 2, then renames row 0 (after A did)', async () => {
+        await play(b, 2);
+        names[2] = await text(b.page, 'player-name');
+        await newList(b, listName);
+        await b.remote.go('BACK', 'live/channels/2');
+        await play(b, 0);
+        expect(await text(b.page, 'player-name')).toBe(names[0]);
+        await rename(b, rename0.b);
+        await b.remote.go('BACK', 'live/channels/0');
+        await idle(b.page);
+        const own = await edits(b.page);
+        listed = own.favourites[0] ?? '';
+        expect(own).toEqual({
+          favourites: [listed],
+          lists: [[listName, [listed]]],
+          names: byKey([
+            [row0, rename0.b],
+            [row3, rename3.b],
+          ]),
+        });
+        expect([row0, starred, listed, row3].filter((key, i, all) => key !== '' && all.indexOf(key) === i)).toHaveLength(4);
+      });
+
+      await test.step('online again: A runs, B runs, A runs; both end the same: both stars, B’s list, the later rename of each channel', async () => {
+        await a.page.unroute(SYNC);
+        await syncNow(a, fa!);
+        // Nothing from B yet: A's own edits, now the household's.
+        expect((await edits(a.page)).names).toEqual(
+          byKey([
+            [row0, rename0.a],
+            [row3, rename3.a],
+          ]),
+        );
+        await liveToTvs(b, 2);
+        await expect(b.page.getByTestId('licence-sync')).toHaveAttribute('data-line', 'failed');
+        await b.page.unroute(SYNC);
+        await syncNow(b, fb!);
+        await syncNow(a, fa!);
+        const onA = await edits(a.page);
+        expect(onA.favourites).toEqual([starred, listed].sort());
+        expect([...onA.lists].sort((x, y) => (x[0] === null ? -1 : y[0] === null ? 1 : 0))).toEqual([
+          [null, [starred]],
+          [listName, [listed]],
+        ]);
+        expect(onA.names).toEqual(
+          byKey([
+            [row0, rename0.b],
+            [row3, rename3.a],
+          ]),
+        );
+        expect(await edits(b.page)).toEqual(onA);
+      });
+
+      await test.step('the screens: on A, B’s name for row 0 and B’s list’s channel starred; on B, A’s star and A’s name for row 3', async () => {
+        await toLive(a);
+        await play(a, 0);
+        await expect.poll(() => text(a.page, 'player-name')).toBe(rename0.b);
+        await a.remote.go('BACK', 'live/channels/0');
+        await play(a, 2);
+        await expect(a.page.getByTestId('player')).toHaveAttribute('data-favourite', 'true');
+        await toLive(b);
+        await play(b, 1);
+        await expect(b.page.getByTestId('player')).toHaveAttribute('data-favourite', 'true');
+        await b.remote.go('BACK', 'live/channels/1');
+        await play(b, 3);
+        await expect.poll(() => text(b.page, 'player-name')).toBe(rename3.a);
+      });
+
+      await test.step('no plaintext: no name, rename, list, login, server, code or key in any row or any request either front received', async () => {
+        const key = await deriveHouseholdKey(code);
+        const groups = code.replace(/(.{4})(?=.)/g, '$1 ');
+        const renames = [rename0.a, rename0.b, rename3.b, rename3.a];
+        const needles = [listName, ...renames, ...names, host, U, P, code, code.toLowerCase(), groups, toBase64Url(key), toBase64Url(householdKeys(key).labelKey)];
+        expect(names.filter((name) => name !== '')).toHaveLength(4);
+        // The control: a TV keeps them in the clear, and the search finds them there.
+        expect(leaks(JSON.stringify(await profileDoc(a.page)), [listName, rename0.b, rename3.a])).toEqual([listName, rename0.b, rename3.a]);
+        for (const [front, tv] of [
+          [fa!, a],
+          [fb!, b],
+        ] as const) {
+          // The search sees each TV's sealed sections: its pushes are there.
+          expect(front.received.filter((r) => r.method === 'POST' && r.path === '/v1/sync/push').length, `${tv.name}’s pushes`).toBeGreaterThanOrEqual(1);
+          for (const request of front.received) {
+            expect(leaks(`${request.method} ${request.path}\n${JSON.stringify(request.headers)}`, needles), `${tv.name}: ${request.method} ${request.path}`).toEqual([]);
+            expect(leaks(request.body, needles), `${tv.name}: ${request.method} ${request.path}: its body`).toEqual([]);
+          }
+        }
+        expect(leaks(await everyRow(), needles), 'the rows').toEqual([]);
       });
 
       expect(refused(fa!), 'A’s sync requests').toEqual([]);

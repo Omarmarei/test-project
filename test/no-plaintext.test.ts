@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { newBoxKeyPair, newFileKey, newFileNonceBase, sealFile, sealPairPayload, toBase64Url, utf8 } from '@lablo/crypto';
 import { leaks, needleForms } from '../e2e/no-plaintext';
@@ -65,6 +66,18 @@ describe('leaks', () => {
     expect(standard.charAt(0)).toBe('+');
     expect(leaks(`{"ct":"${url}"}`, needles)).toEqual(['127.0.0.1:61234', 'lablo-test', LINK, ARABIC]);
     expect(leaks(`ct=${standard}`, needles)).toEqual(['127.0.0.1:61234', 'lablo-test', LINK, ARABIC]);
+  });
+
+  it('finds it gzipped (step 80h2): as it is, and inside base64 and base64url runs; nothing in bytes that only start like gzip', () => {
+    const gzipped = gzipSync(Buffer.from(JSON.stringify({ items: { s1: { server: LINK } }, name: ARABIC })));
+    expect(leaks(new Uint8Array(gzipped), needles)).toEqual(['127.0.0.1:61234', 'lablo-test', LINK, ARABIC]);
+    // A section sent unsealed: the envelope's `ct` is base64url of the gzip.
+    expect(leaks(`{"v":1,"ct":"${toBase64Url(new Uint8Array(gzipped))}"}`, needles)).toEqual(['127.0.0.1:61234', 'lablo-test', LINK, ARABIC]);
+    expect(leaks(`ct=${gzipped.toString('base64')}`, needles)).toEqual(['127.0.0.1:61234', 'lablo-test', LINK, ARABIC]);
+    // A gzip header over bytes that don't inflate: no throw, nothing found.
+    const broken = Buffer.concat([gzipped.subarray(0, 10), Buffer.alloc(16, 0xff)]);
+    expect(leaks(new Uint8Array(broken), needles)).toEqual([]);
+    expect(leaks(`{"ct":"${toBase64Url(new Uint8Array(broken))}"}`, needles)).toEqual([]);
   });
 
   it('never matches an empty needle', () => {
