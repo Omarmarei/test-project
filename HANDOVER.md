@@ -100,7 +100,7 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
   - Memory `iptv-data-layer-test-gotchas`, leg 323.
 - **Keep the other TV's data realistic:** a recent channel's list must be one of its own lists (the test's `sent(q)`). Otherwise the property flags a case that can't happen.
 - **`toEqual` ignores keys whose value is `undefined`.** A mutant that kept an extra change-less edit survived a `Record<key, number>` tally. Assert an ordered array of `[key, field…]` tuples instead.
-- **A first `gh pr checks` poll can fail with "error connecting to api.github.com".** Run the poll again; CI wasn't affected.
+- **A `gh pr checks` poll can answer "error connecting to api.github.com".** Leg 323's poll script stopped on it (it waited only while the output had `pending`). Make the loop continue unless the output starts with a bucket (`case "$out" in *pending*|""|error*|*connecting*) wait ;; esac`); CI itself wasn't affected.
 
 **Still true from earlier legs** (full lists: `git show 55079c1:HANDOVER.md`, `git show fee3be7:HANDOVER.md`, `git show 4bbac5c:HANDOVER.md`):
 - **Worker-friendly code in sync-sections:**
@@ -138,7 +138,7 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
 - **CI:**
   - caps: web 15 min, e2e throttled 15, e2e 1/2 and 2/2 25 each;
   - a data-only PR still runs all 10 checks (about 20-30 minutes);
-  - poll in bounded loops. The poll script lived in the job tmp, so write it again: `gh pr checks <pr> --repo Omarmarei/Lablo --json bucket --jq '[.[].bucket] | group_by(.) | map("\(.[0])=\(length)") | join(" ")'` every 20 s while the output has `pending`;
+  - poll in bounded loops. The poll script lived in the job tmp, so write it again: `gh pr checks <pr> --repo Omarmarei/Lablo --json bucket --jq '[.[].bucket] | group_by(.) | map("\(.[0])=\(length)") | join(" ")'` every 20 s until the output has no `pending` AND reads as buckets (`pass=…`). An error line ("error connecting to api.github.com") or an empty answer is no result: keep polling (leg 323's poll stopped on one);
   - `rerun --failed` works only after the whole run ends.
 - **The secrets scan's only hit** is 192.168.1.x, in an old handover's note. It is already on main (`git log origin/main -S"<value>"`): no new exposure.
 
