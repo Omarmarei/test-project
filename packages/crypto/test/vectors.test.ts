@@ -42,7 +42,7 @@ describe('the shared vectors', () => {
 
   it('cover every function of the package', () => {
     expect(vectors.version).toBe(1);
-    for (const section of ['base64url', 'base64urlInvalid', 'sha256', 'hmacSha256', 'hkdfSha256', 'scrypt', 'backup', 'pairing', 'frameNonces', 'file', 'ed25519', 'verify', 'blocklist', 'licence', 'licenceToken', 'licenceVerify', 'household', 'householdLink', 'relaySession', 'relayLowOrder', 'relayHelper'] as const) {
+    for (const section of ['base64url', 'base64urlInvalid', 'sha256', 'hmacSha256', 'hkdfSha256', 'scrypt', 'backup', 'pairing', 'frameNonces', 'file', 'ed25519', 'verify', 'blocklist', 'licence', 'licenceToken', 'licenceVerify', 'household', 'householdLink', 'relaySession', 'relayLowOrder', 'relayHelper', 'sync'] as const) {
       expect(vectors[section].length, section).toBeGreaterThan(0);
     }
     // The backup as the TV derives it, a file of three frames whose nonces carry, both answers of verify.
@@ -61,6 +61,11 @@ describe('the shared vectors', () => {
     // A helper's proof and the TV's door (step 79b2a): two sessions, each with its own helper key.
     expect(vectors.relayHelper.length).toBe(2);
     expect(vectors.relayHelper[0]!.helperSecretKey).not.toBe(vectors.relayHelper[1]!.helperSecretKey);
+    // Sync (step 80b1): both households' keys, ADR-018's seven sections, a source of each kind, an empty section.
+    expect(vectors.sync.map((v) => v.key)).toEqual([vectors.household[0]!.key, vectors.household[1]!.key]);
+    for (const v of vectors.sync) expect(v.sections).toEqual(['fav', 'lineup', 'watch', 'recent', 'settings', 'parental', 'sources']);
+    expect(vectors.sync[0]!.sources.map((s) => s.identity.split('\n')[0])).toEqual(['http://tv.example.test:8080', 'http://list.example.test/get.php?type=m3u_plus', 'file']);
+    expect(vectors.sync.some((v) => v.sealed.some((s) => s.plain === ''))).toBe(true);
   });
 
   it('all pass in Node', async () => {
@@ -88,7 +93,8 @@ describe('the shared vectors', () => {
         4 * vectors.relaySession.length +
         vectors.relayLowOrder.length +
         3 * vectors.relayHelper.length +
-        2,
+        4 * vectors.sync.length +
+        3,
     );
     expect(new Set(results.map((r) => r.name)).size).toBe(results.length);
   });
@@ -158,6 +164,21 @@ describe('the shared vectors', () => {
     ['helper TV key', (v) => void (v.relayHelper[0]!.tvSecretKey = otherHex(v.relayHelper[0]!.tvSecretKey)), ['relayHelper[0].door', 'relayHelper[0].phone', 'relayHelper[0].tv']],
     ['door key', (v) => void (v.relayHelper[1]!.doorKey = otherHex(v.relayHelper[1]!.doorKey)), ['relayHelper[1].door']],
     ['door name', (v) => void (v.relayHelper[0]!.doorName = otherHex(v.relayHelper[0]!.doorName)), ['relayHelper[0].door']],
+    // Sync (step 80b1): each value is read by its own checks only.
+    ['sync household key', (v) => void (v.sync[0]!.key = otherHex(v.sync[0]!.key)), ['sync[0].keys']],
+    ['sync slot', (v) => void (v.sync[1]!.slots.parental = otherB64(v.sync[1]!.slots.parental!)), ['sync[1].keys']],
+    ['sync section dropped', (v) => void v.sync[1]!.sections.pop(), ['sync[1].keys']],
+    ['sync id key', (v) => void (v.sync[0]!.idKey = otherHex(v.sync[0]!.idKey)), ['sync[0].keys', 'sync[0].sids']],
+    ['sync section key', (v) => void (v.sync[0]!.keys.fav = otherHex(v.sync[0]!.keys.fav!)), ['sync[0].keys', 'sync[0].seal', 'sync[0].open']],
+    // The next section's key made the sealed one's: the envelope opens under it.
+    ['sync section keys equal', (v) => void (v.sync[1]!.keys.fav = v.sync[1]!.keys.sources!), ['sync[1].keys', 'sync[1].open']],
+    ['sync source sid', (v) => void (v.sync[0]!.sources[2]!.sid = otherB64(v.sync[0]!.sources[2]!.sid)), ['sync[0].sids']],
+    ['sync guide link', (v) => void (v.sync[1]!.guides[1]!.link = v.sync[1]!.guides[0]!.link), ['sync[1].sids']],
+    ['sync source as a guide', (v) => void (v.sync[0]!.guides[0]!.sid = v.sync[0]!.sources[0]!.sid), ['sync[0].sids']],
+    ['sync sealed plain', (v) => void (v.sync[1]!.sealed[0]!.plain = otherHex(v.sync[1]!.sealed[0]!.plain)), ['sync[1].seal', 'sync[1].open']],
+    ['sync sealed nonce', (v) => void (v.sync[0]!.sealed[1]!.nonce = otherHex(v.sync[0]!.sealed[1]!.nonce)), ['sync[0].seal']],
+    ['sync envelope', (v) => void (v.sync[0]!.sealed[0]!.envelope.ct = otherB64(v.sync[0]!.sealed[0]!.envelope.ct)), ['sync[0].seal', 'sync[0].open']],
+    ['sync envelope format', (v) => void (v.sync[0]!.sealed[1]!.envelope.v = 2 as 1), ['sync[0].seal', 'sync[0].open']],
   ])('catch a changed vector: %s', async (_label, edit, failing) => {
     const results = await checkVectors(changed(edit));
     expect(results.filter((r) => !r.ok).map((r) => r.name)).toEqual(failing);

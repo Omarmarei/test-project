@@ -111,6 +111,9 @@ describe('package boundaries (boundaries/element-types)', () => {
       expect(await lint(file, "import { countBucket } from '@lablo/protocol/telemetry-buckets';\nexport { countBucket };\n")).toEqual([]);
       // The relay's bodies (step 77b2): the TV's companion worker and the phone page.
       expect(await lint(file, "import { readTvBody } from '@lablo/protocol/relay-frames';\nexport { readTvBody };\n")).toEqual([]);
+      // Sync (step 80b1): the pull's and push's schemas, and the limits without zod for the TV's sync worker.
+      expect(await lint(file, "import { syncPushRequestSchema } from '@lablo/protocol/sync';\nexport { syncPushRequestSchema };\n")).toEqual([]);
+      expect(await lint(file, "import { SYNC_PULL_MS } from '@lablo/protocol/sync-limits';\nexport { SYNC_PULL_MS };\n")).toEqual([]);
     }
     const deep = await lint('apps/tv/src/f.ts', "import { SAMPLES } from '../../../packages/protocol/src/samples';\nexport { SAMPLES };\n");
     expect(deep.some((m) => m.startsWith('boundaries/entry-point'))).toBe(true);

@@ -654,5 +654,139 @@
       "doorKey": "6a67e4fecc37638b644ff06355bf538b",
       "doorName": "81b1601fa16c50eb0dd380f5419d8b36"
     }
+  ],
+  "sync": [
+    {
+      "key": "a4cfbe9f6f0a4f6b584e6d4577df385d07c91beb4756ee656495634fa25c781f",
+      "sections": [
+        "fav",
+        "lineup",
+        "watch",
+        "recent",
+        "settings",
+        "parental",
+        "sources"
+      ],
+      "slots": {
+        "fav": "UhXnYb4bnrdeSHy_SFbYa1L7Nzv-rKKv5tZGcf2Pf88",
+        "lineup": "8aHlAZlR0gurVYBL_wONloPgaMA5JhVRAzsSKDS4d68",
+        "watch": "AkwDVHfkmgCyRHjEbFbTOg42NAZG0vN8Fi1dEeFciGI",
+        "recent": "uLLiJCEJ5uT29uo-qpcmz7ZhdQDO_CG2BsZF4BjD3ps",
+        "settings": "XI-1uupiQwJ-_arCOFH77iRsNAbW2bzxYI_Qj0yDzhE",
+        "parental": "N42mch78SWR2xfsBzWl9AMPyie0ARucT1xf2IPwwO_g",
+        "sources": "rutpPzFT_tLhUqgsRqemuUpG-BROZtNGQ9NkaDTZIf4"
+      },
+      "keys": {
+        "fav": "4ad4538a9d9489bce8664c1d427afe544f3a3234447ef001767171a0543da36a",
+        "lineup": "b213a06531c5186819ad541729e0f7c39b20907745e35b298a6ddb64a7e59cb6",
+        "watch": "00e37c1b0480dcef06dfddef8685499816be014cad07ea27fd6244d3bdc0b56f",
+        "recent": "1fc5322e6abea2fd493184610a52c2dc2607c9f508ce8943dc211637309ca3b1",
+        "settings": "a249cbc67b1fa096d5315126ad6d71551aded5d338043d2d8296ed8a0bea0243",
+        "parental": "7368bf6079910db5a9c205ef3a8ee4411a4dd1a0cd769fab9b243ed9a0d89e88",
+        "sources": "650815100b34ad69bfe983a8c95bdca7a81bea7af8bad265c0318861e2bcbec0"
+      },
+      "idKey": "628f083a6a0e6539c79bcc1b7b1613960dbafe6ef1cfae84a60c80cfabd65b5f",
+      "sources": [
+        {
+          "identity": "http://tv.example.test:8080\nviewer1",
+          "sid": "XQQsA-VjRjUBA2lX0QeMbx"
+        },
+        {
+          "identity": "http://list.example.test/get.php?type=m3u_plus",
+          "sid": "HoKMtxSeZQj1thXgvajWoB"
+        },
+        {
+          "identity": "file\n\u0642\u0646\u0648\u0627\u062a.m3u",
+          "sid": "2gf5Br8gc6NPxU0Q6jOVPY"
+        }
+      ],
+      "guides": [
+        {
+          "link": "https://guide.example.test/epg.xml.gz",
+          "sid": "_iUhykwSG7q275UDCwknCN"
+        }
+      ],
+      "sealed": [
+        {
+          "section": "fav",
+          "plain": "7b2276223a312c2273656374696f6e223a22666176222c22726576223a332c227072756e6564223a302c226974656d73223a7b7d2c22726567697374657273223a7b7d7d",
+          "nonce": "97b6d5f4133251708faecdec0b2a496887a6c5e403224160",
+          "envelope": {
+            "v": 1,
+            "nonce": "l7bV9BMyUXCPrs3sCypJaIemxeQDIkFg",
+            "ct": "rDirIZr2ecB96o-B7VCjm3jWgtaZ7QogEzsQ97Iyifu03KL4GTdiVOUwLxb6TqdQRZPnM67RlLlaVT3DOiSFVuG_pELbbSO4Z3-7jeWwhEc7eN4A"
+          }
+        },
+        {
+          "section": "parental",
+          "plain": "",
+          "nonce": "98b7d6f51433527190afceed0c2b4a6988a7c6e504234261",
+          "envelope": {
+            "v": 1,
+            "nonce": "mLfW9RQzUnGQr87tDCtKaYinxuUEI0Jh",
+            "ct": "jY61wEHQBQgP7tZm3wDZ1w"
+          }
+        }
+      ]
+    },
+    {
+      "key": "5de6af824a0213d16103c30d97ff0a008b758871000af342b0724ff0bf34cf5a",
+      "sections": [
+        "fav",
+        "lineup",
+        "watch",
+        "recent",
+        "settings",
+        "parental",
+        "sources"
+      ],
+      "slots": {
+        "fav": "0lrjZdpn6FoCdMSrbeaiRMD_ow8Pih2Hp6xFgzD8HNk",
+        "lineup": "_-hLEPPXDP9VtW1bPuWxQTyTNZUIRfdyfhqgUTX7aFU",
+        "watch": "WKrsT9kZXRfNbgjol2Zqk3Wb7qvj65eVv62e6YRu01g",
+        "recent": "8BB1WJN0TAbCwqJSHPLVy58y3ElTk6rMWzI-2UnD9EA",
+        "settings": "6Haj_3H6LgSLcdhjVIoORwy1kWkMTFFZMrAOjFn8ufY",
+        "parental": "-r5U56E96k7GKF8tWFRuEwQj9-mm48-3iDjBY312-jk",
+        "sources": "jZa1ZYUAUTfOkmz6qWeQXcyPJ0mao6vTEPAmsThjEDc"
+      },
+      "keys": {
+        "fav": "8aaf01f2da9e6555bcab179ecf16ab5353a69cbeb406c7d7c226092fc2eb4654",
+        "lineup": "f590cd6cfb8df6b356322578d3f421df779429a6153f14e9c8a5417df9ed68c3",
+        "watch": "ec7a44f1a24c89140cd7e681e94fc0a41d63ad70e3c2d921d150fb86389e8ed5",
+        "recent": "e0bc81de4572ca86ccb4701121bf3e6aa8756d344cef096e08c1572636a1d7f1",
+        "settings": "56cdd1d94f4b383638778f93bb85120f5b720960692421ed173ac7a3fbd63785",
+        "parental": "6fe05fa7d8160384698e08d88b11d7da32f2d8c13fdfafe06cbd3fd4d4861249",
+        "sources": "3435499340595d1bbe8d6129b9e5a72aae3594885ac752659e3d86d770310232"
+      },
+      "idKey": "b1c72b26c5a11cdd72f64b58ef85d994f35f1414fc4787a25b66c940e32a7c9b",
+      "sources": [
+        {
+          "identity": "http://tv.example.test:8080\nviewer2",
+          "sid": "h1cLnBu565QEkDqk2LNH2g"
+        }
+      ],
+      "guides": [
+        {
+          "link": "http://guide.example.test/a.xml",
+          "sid": "mWHgxGj4CFAnS-EaJ39dlV"
+        },
+        {
+          "link": "http://guide.example.test/b.xml",
+          "sid": "8Wsby65KVX-hDxJBO-gQhe"
+        }
+      ],
+      "sealed": [
+        {
+          "section": "sources",
+          "plain": "99b8d7f61534537291b0cfee0d2c4b6a89a8c7e60524436281a0bfdefd1c3b5a7998b7d6f51433527190afceed0c2b4a6988a7c6e504234261809fbeddfc1b3a597897b6d5f4133251708faecdec0b2a496887a6c5e4032241607f9ebddcfb1a39587796b5d4f31231506f8eadcceb0a29486786a5c4e30221405f7e9dbcdbfa1938577695b4d3f211304f6e8daccbea0928476685a4c3e201203f5e7d9cbbdaf91837567594b3d2f1102f4e6d8cabcae90827466584a3c2e1001f3e5d7c9bbad9f81736557493b2d1f00f2e4d6c8baac9e80726456483a2c1e0ff1e3d5c7b9ab9d8f71635547392b1d0ef0e2d4c6b8aa9c8e70625446382a1c0dffe1d3c5b7a99b8d7f61534537291b0cfee0d2c4b6a89a8c7e60524436281a0bfdefd1c3b5a7998b7d6f51433527190afce",
+          "nonce": "9ab9d8f71635547392b1d0ef0e2d4c6b8aa9c8e706254463",
+          "envelope": {
+            "v": 1,
+            "nonce": "mrnY9xY1VHOSsdDvDi1Ma4qpyOcGJURj",
+            "ct": "TlKUqVewsA53PPkcv4Y0W6v-SXlKk2e_EZn1Qx-ywk_puKJ3qezktcvbWIdWNiQWfd-Q27m9hphRQ8YSRdGd1Kd7WTealOBq5TR7SNlnvk8ER3Fe4BEFD6nrHrkip6HQ0OxhuW8vHgyQiIC8phd7X3YKS4adVCGwLzefFdPHnCdZj9voULNqla8MDd-kolCev83UK-4yijTn97A-H6FnZj3wK4njBotp8Z8g-UxIOC556iGkMCSYgsOclmdCSlWi0hBuhben1CthYNf7SvxyofJb6yuLk4JqBlOuUPAFvDlX5LZ2UgDQfZ2BiarolXjaFX9U9jn5XJInvkK1P-p5qs4xdF0f9184BNty0z5N36nuOzzw2BHyjt_AeyCaf0yWcSiLht4xgTsFw6OGZfsAT0ZIdk6MYIKlPzmZSg"
+          }
+        }
+      ]
+    }
   ]
 }

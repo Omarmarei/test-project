@@ -42,6 +42,14 @@ export const bytes32 = z.string().check(z.regex(BYTES_32));
 /** An Ed25519 signature. */
 export const signature64 = z.string().check(z.regex(BYTES_64));
 
+/**
+ * The TV's proof on the licence's and sync's requests: `tvId` and the secret that proves it owns
+ * it (step 70b).
+ */
+export const tvFields = { tvId: bytes32, secret: bytes32 };
+/** The household's proof: its id and the token that proves the caller holds its key (step 70c). */
+export const householdFields = { householdId: bytes32, auth: bytes32 };
+
 /** Poly1305's tag: the shortest `box` or `secretbox` ciphertext. */
 export const MAC_BYTES = 16;
 

@@ -50,6 +50,8 @@ export {
 export type { LicenceKeys, SignedToken } from './licence';
 export { licenceKeys, signLicenceToken, verifyLicenceToken } from './licence';
 export { pinHash } from './pin';
+export type { SyncEnvelope, SyncKeys } from './sync';
+export { SYNC_ID_CHARS, SYNC_LIST_ID_BYTES, guideSid, newListId, openSection, sealSection, sourceSid, syncKeys } from './sync';
 export { RELAY_DOOR_KEY_BYTES, RELAY_DOOR_KEY_INFO, RELAY_DOOR_LABEL, RELAY_DOOR_NAME_BYTES, relayDoorKey, relayDoorName } from './relay-door';
 export type { RelayFrameType, RelayPhoneSession, RelayPhoneStart, RelaySession, RelayTvSession } from './relay-session';
 export {

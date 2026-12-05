@@ -8,7 +8,7 @@
  * Its own entry point (`@lablo/crypto/check-vectors`): the app never imports it. Plain ES2017
  * loops; it runs on Chromium 53.
  */
-import type { BackupEnvelope, SealedPayload } from './index';
+import type { BackupEnvelope, SealedPayload, SyncEnvelope } from './index';
 import {
   backupKeys,
   boxKeyPairFromSecretKey,
@@ -50,6 +50,13 @@ import {
   utf8,
   verifyLicenceToken,
   verifySignature,
+  guideSid,
+  newListId,
+  openSection,
+  sealSection,
+  sourceSid,
+  syncKeys,
+  SYNC_LIST_ID_BYTES,
   FILE_FRAME_BYTES,
   FILE_FRAME_OVERHEAD,
 } from './index';
@@ -165,6 +172,20 @@ export interface CryptoVectors {
     readonly proof: string;
     readonly doorKey: string;
     readonly doorName: string;
+  }>;
+  /**
+   * Sync across TVs (ADR-018 §B, step 80b1): a household key (hex), its sections' slots (base64url)
+   * and keys (hex) and its id key; sources' and guides' household ids; sections sealed.
+   */
+  readonly sync: ReadonlyArray<{
+    readonly key: string;
+    readonly sections: readonly string[];
+    readonly slots: Readonly<Record<string, string>>;
+    readonly keys: Readonly<Record<string, string>>;
+    readonly idKey: string;
+    readonly sources: ReadonlyArray<{ readonly identity: string; readonly sid: string }>;
+    readonly guides: ReadonlyArray<{ readonly link: string; readonly sid: string }>;
+    readonly sealed: ReadonlyArray<{ readonly section: string; readonly plain: string; readonly nonce: string; readonly envelope: SyncEnvelope }>;
   }>;
 }
 
@@ -469,6 +490,56 @@ export async function checkVectors(vectors: CryptoVectors): Promise<VectorResult
       return out;
     });
   }
+  for (let i = 0; i < vectors.sync.length; i++) {
+    const v = vectors.sync[i]!;
+    add(`sync[${i}].keys`, () => {
+      const keys = syncKeys(fromHex(v.key), v.sections);
+      let out = same('sections', String(Object.keys(keys.slots).length), String(Object.keys(v.slots).length));
+      for (let j = 0; j < v.sections.length; j++) {
+        const section = v.sections[j]!;
+        out += same(`slot ${section}`, keys.slots[section]!, v.slots[section]!) + same(`key ${section}`, toHex(keys.keys[section]!), v.keys[section]!);
+      }
+      return out + same('idKey', toHex(keys.idKey), v.idKey);
+    });
+    add(`sync[${i}].sids`, () => {
+      const idKey = fromHex(v.idKey);
+      let out = '';
+      for (let j = 0; j < v.sources.length; j++) out += same(`source ${j}`, sourceSid(idKey, v.sources[j]!.identity), v.sources[j]!.sid);
+      for (let j = 0; j < v.guides.length; j++) out += same(`guide ${j}`, guideSid(idKey, v.guides[j]!.link), v.guides[j]!.sid);
+      return out;
+    });
+    add(`sync[${i}].seal`, () => {
+      let out = '';
+      for (let j = 0; j < v.sealed.length; j++) {
+        const s = v.sealed[j]!;
+        const envelope = sealSection(fromHex(s.plain), fromHex(v.keys[s.section]!), fromHex(s.nonce));
+        out += same(`v ${j}`, String(envelope.v), String(s.envelope.v)) + same(`nonce ${j}`, envelope.nonce, s.envelope.nonce) + same(`ct ${j}`, envelope.ct, s.envelope.ct);
+      }
+      return out;
+    });
+    // Each opens under its section's key, and neither under the next section's key nor the id key.
+    add(`sync[${i}].open`, () => {
+      let out = '';
+      for (let j = 0; j < v.sealed.length; j++) {
+        const s = v.sealed[j]!;
+        const plain = openSection(s.envelope, fromHex(v.keys[s.section]!));
+        out += plain === null ? `refused ${j}; ` : same(`plain ${j}`, toHex(plain), s.plain);
+        let at = 0;
+        while (at < v.sections.length && v.sections[at] !== s.section) at++;
+        const next = v.sections[(at + 1) % v.sections.length]!;
+        if (openSection(s.envelope, fromHex(v.keys[next]!)) !== null) out += `${j} opened under the key of ${next}; `;
+        if (openSection(s.envelope, fromHex(v.idKey)) !== null) out += `${j} opened under the id key; `;
+      }
+      return out;
+    });
+  }
+  // A list's household id: 16 fresh random bytes, 22 characters (nothing to compare across engines).
+  add('syncListId', () => {
+    const a = newListId();
+    const b = newListId();
+    const bytes = fromBase64Url(a);
+    return same('length', String(a.length), '22') + same('bytes', String(bytes === null ? -1 : bytes.length), String(SYNC_LIST_ID_BYTES)) + (a === b ? 'the same id twice' : '');
+  });
   // The engine's CSPRNG reaches tweetnacl (in a worker too); nothing to compare across engines.
   add('random', () => {
     const a = randomBytes(32);

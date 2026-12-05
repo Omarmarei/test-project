@@ -47,6 +47,7 @@ import { relayNoticeSchema, relayOpenResponseSchema } from './relay';
 import { relayPhoneBodySchema, relayTvBodySchema } from './relay-frames';
 import type { ProtocolSample, SampleSchema } from './samples';
 import { SAMPLES } from './samples';
+import { syncEnvelopeSchema, syncPullRequestSchema, syncPullResponseSchema, syncPushRequestSchema, syncPushResponseSchema } from './sync';
 import { telemetryBatchSchema, telemetryEventSchema } from './telemetry';
 
 export type { ProtocolSample, SampleSchema } from './samples';
@@ -97,6 +98,11 @@ export const SAMPLE_SCHEMAS: Readonly<Record<SampleSchema, z.ZodMiniType>> = {
   relayNotice: relayNoticeSchema,
   relayPhoneBody: relayPhoneBodySchema,
   relayTvBody: relayTvBodySchema,
+  syncEnvelope: syncEnvelopeSchema,
+  syncPullRequest: syncPullRequestSchema,
+  syncPullResponse: syncPullResponseSchema,
+  syncPushRequest: syncPushRequestSchema,
+  syncPushResponse: syncPushResponseSchema,
 };
 
 /** The name the results carry: `protocol:` and the sample's own. */
