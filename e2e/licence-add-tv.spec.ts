@@ -142,6 +142,8 @@ for (const { locale, tag } of [
       expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-tvs-add', 'licence-tvs-close']);
       expect(await text(page, 'licence-tvs-add')).toBe(words['licence.addTv']);
       await remote.go('DOWN', 'licence-tvs/rows/1');
+      // Past "Keep this TV in sync" (step 80f3).
+      await remote.go('DOWN', 'licence-tvs/sync/0');
       await remote.go('DOWN', 'licence-tvs/actions/0');
       await remote.go('OK', 'licence-add-tv/field/0');
       await expect(addScreen).toHaveAttribute('data-language', tag);

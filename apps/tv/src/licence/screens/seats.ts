@@ -1,10 +1,11 @@
 import type { ReadonlySignal } from '@preact/signals';
-import { batch, signal } from '@preact/signals';
+import { batch, computed, signal } from '@preact/signals';
 import { readBackupCode } from '@lablo/crypto/backup-code';
-import type { LicenceResult, LicenceSeat, LicenceSeatsResult } from '@lablo/data/client';
+import type { LicenceResult, LicenceSeat, LicenceSeatsResult, SyncRunResult } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { CodeProblem } from '../../onboarding/restore-code';
+import type { PairTimers } from '../../pairing/pair-state';
 import { codeProblem, codeTyped } from '../../onboarding/restore-code';
 import type { AddTvScreen } from './add-tv';
 import { createAddTv } from './add-tv';
@@ -38,6 +39,13 @@ import type { LicenceSource } from './licence-page';
  *   typed code's) with a host that links. Sending the code to a TV gives that TV the code, so it
  *   sits behind the parental PIN: the list's own (step 78y1), not a second one. A TV added loads
  *   the list again and runs the licence.
+ * - **"Keep this TV in sync"** (step 80f3, ADR-018 §G) under the TVs, only on the kept code's list
+ *   with a host that syncs (main's schedule): On or Off, and a line from the schedule's last answer
+ *   ("Synced just now", "Synced N minutes ago", drawn again every `SYNC_TICK_MS` while the list is
+ *   open; "Update Lablo to keep this TV in sync" for a newer format). Before the first answer the
+ *   switch reads On, the default ("Not synced yet"). OK turns it over at once (the schedule's
+ *   `keep`): the switch shows the new value until that run's answer, the one after the run in
+ *   progress when there is one (the schedule runs `keep` right after it).
  *
  * The typed code stays in licence.js only while its screen needs it; the kept code never comes
  * here (the licence worker names the household). licence.js code (a lazy file): main-safe.
@@ -60,6 +68,25 @@ export type TvsState = 'loading' | 'ready' | 'failed';
 /** Your TVs' buttons. */
 export type TvsAction = 'retry' | 'add' | 'close';
 /**
+ * The sync row's line (step 80f3): `off` (the switch off), `syncing` (just turned on: its run's
+ * answer isn't in yet), `waiting` (no answer since the app started, or nothing to sync yet:
+ * `none`), `gone` (the server no longer knows this TV in the household), `newer` (sections of a
+ * newer format: "Update Lablo…"), or the last run's own state.
+ */
+export type SyncLine = 'off' | 'syncing' | 'waiting' | 'gone' | 'newer' | 'synced' | 'too-large' | 'failed';
+/** The sync row as drawn: its line and, for `synced`, the whole minutes since that answer came. */
+export interface SyncRow {
+  readonly line: SyncLine;
+  readonly minutes: number;
+}
+/** The sync row's minutes are drawn again this often while the list is open. */
+export const SYNC_TICK_MS = 30_000;
+
+const REAL_TIMERS: PairTimers = {
+  set: (run, ms) => setTimeout(run, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+/**
  * The removal's dialog: asking, removing, it failed (it stays to try again), or `capped`: the
  * household removed as many TVs as the server allows (step 78x4), with "Close" alone.
  */
@@ -76,6 +103,10 @@ export interface SeatsOptions {
   readonly joined: () => void;
   /** The app's hidden and shown ("Add a TV"'s poll stops while hidden). */
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
+  /** The sync row's clock (step 80f3; default `Date.now`): the schedule's `at` is on the same one. */
+  readonly now?: () => number;
+  /** The sync row's redraws (default `setTimeout`). */
+  readonly timers?: PairTimers;
 }
 
 export interface JoinScreen {
@@ -102,6 +133,8 @@ export interface TvsScreen {
   readonly screen: Screen | null;
   /** The list offers "Add a TV" (step 73b2b2): the kept code's, with a host that links. */
   readonly adds: ReadonlySignal<boolean>;
+  /** "Keep this TV in sync" (step 80f3): on the kept code's list with a host that syncs; `null` otherwise. */
+  readonly sync: ReadonlySignal<SyncRow | null>;
   /**
    * Pushes the list: `code`'s TVs (a typed one, or one sent from a phone) at once; the kept code's
    * (`null`) after the parental PIN when one is set (step 78y1), over the screen it was asked from.
@@ -129,6 +162,23 @@ export function tvsActions(state: TvsState, adds = false): TvsAction[] {
   return actions;
 }
 
+/**
+ * The sync row's line for the schedule's last answer (`null`: none since the app started) and the
+ * switch just turned over (`wanted`, `null`: no run of the switch's waiting for its answer).
+ */
+export function syncLine(last: SyncRunResult | null, wanted: boolean | null): SyncLine {
+  if (wanted === false) return 'off';
+  if (wanted === true) return 'syncing';
+  if (last === null || last.state === 'none') return 'waiting';
+  if (last.state === 'off' || last.state === 'gone') return last.state;
+  return last.newer.length > 0 ? 'newer' : last.state;
+}
+
+/** Whole minutes from `at` to `now`; none for a clock that went back. */
+export function syncMinutes(at: number, now: number): number {
+  return Math.max(0, Math.floor((now - at) / 60_000));
+}
+
 /** What a join's answer says (`null`: it worked). `seated`: the view says this TV has a seat (on another code, for a 409). */
 export function joinNotice(result: LicenceResult | null, seated: boolean): JoinNotice | null {
   if (result === null) return 'failed';
@@ -146,10 +196,12 @@ function joinZones(phase: JoinPhase, notice: JoinNotice | null): ZoneSpec[] {
   ];
 }
 
-function tvsZones(state: TvsState, count: number, adds: boolean): ZoneSpec[] {
+/** Your TVs' zones: the TVs, the sync row (`syncs`, step 80f3), the buttons; an empty one is passed over. */
+function tvsZones(state: TvsState, count: number, adds: boolean, syncs: boolean): ZoneSpec[] {
   return [
-    { kind: 'list', id: 'rows', axis: 'vertical', count, neighbours: { down: 'actions' } },
-    { kind: 'list', id: 'actions', axis: 'horizontal', count: tvsActions(state, adds).length, neighbours: { up: 'rows' } },
+    { kind: 'list', id: 'rows', axis: 'vertical', count, neighbours: { down: 'sync' } },
+    { kind: 'list', id: 'sync', axis: 'vertical', count: syncs ? 1 : 0, neighbours: { up: 'rows', down: 'actions' } },
+    { kind: 'list', id: 'actions', axis: 'horizontal', count: tvsActions(state, adds).length, neighbours: { up: 'sync' } },
   ];
 }
 
@@ -174,13 +226,45 @@ export function createSeats(options: SeatsOptions): Seats {
   /** Bumps with each opening and load: an earlier one's answer is dropped. */
   let loads = 0;
 
+  // "Keep this TV in sync" (step 80f3): main's schedule.
+  const sync = host.sync ?? null;
+  const now = options.now ?? Date.now;
+  const timers = options.timers ?? REAL_TIMERS;
+  const syncs = signal(false);
+  /** The switch as last turned over, until its run's answer (`null`: the answer's own). */
+  const wanted = signal<boolean | null>(null);
+  /** Answers still to come before the switch's run's: the run in progress when it was turned. */
+  let skip = 0;
+  /** The time the row's minutes are drawn at: each opening, then every `SYNC_TICK_MS`. */
+  const clock = signal(0);
+  sync?.last.subscribe(() => {
+    if (skip > 0) skip -= 1;
+    else wanted.value = null;
+  });
+  const syncRow = computed<SyncRow | null>(() =>
+    sync === null || !syncs.value ? null : { line: syncLine(sync.last.value, wanted.value), minutes: syncMinutes(sync.at.value, clock.value) },
+  );
+  const turnSync = (): void => {
+    const on = syncLine(sync!.last.peek(), wanted.peek()) === 'off';
+    // `keep` runs at once when no run is in progress, else right after it: that one answers first.
+    skip = sync!.idle() ? 0 : 1;
+    wanted.value = on;
+    sync!.keep(on);
+  };
+  /** Draws the row's minutes again while `shown` is open (one list at a time: a closed one's tick ends). */
+  const tick = (shown: Screen): void => {
+    if (!shown.open) return;
+    clock.value = now();
+    timers.set(() => tick(shown), SYNC_TICK_MS);
+  };
+
   const showList = (result: LicenceSeatsResult): void => {
     batch(() => {
       if (result.ok) seats.value = result.seats;
       state.value = result.ok ? 'ready' : 'failed';
     });
     if (list === null || !list.open) return;
-    for (const zone of tvsZones(state.peek(), seats.peek().length, adds.peek())) list.update(zone);
+    for (const zone of tvsZones(state.peek(), seats.peek().length, adds.peek(), syncs.peek())) list.update(zone);
     // No TV to focus (a failure, or none left): the buttons ("Try again" first).
     if (seats.peek().length === 0 || !result.ok) list.focus('actions', 0);
   };
@@ -191,7 +275,7 @@ export function createSeats(options: SeatsOptions): Seats {
       state.value = 'loading';
       seats.value = [];
     });
-    if (list !== null && list.open) for (const zone of tvsZones('loading', 0, adds.peek())) list.update(zone);
+    if (list !== null && list.open) for (const zone of tvsZones('loading', 0, adds.peek(), syncs.peek())) list.update(zone);
     host.seats(named).then(
       (result) => {
         if (mine === loads) showList(result);
@@ -284,15 +368,23 @@ export function createSeats(options: SeatsOptions): Seats {
   /** Pushes the list: the kept code's TVs (`null`), or a typed code's. */
   const push = (code: string | null): void => {
     named = code;
-    removing.value = null;
-    adds.value = code === null && add !== null;
+    batch(() => {
+      removing.value = null;
+      adds.value = code === null && add !== null;
+      // The sync row is this TV's: only on the kept code's list.
+      syncs.value = code === null && sync !== null;
+    });
     list = nav.push({
       id: LICENCE_TVS_SCREEN,
-      zones: tvsZones('loading', 0, adds.peek()),
+      zones: tvsZones('loading', 0, adds.peek(), syncs.peek()),
       onSelect: (focus) => {
         if (focus.zone === 'rows') {
           const seat = seats.peek()[focus.index];
           if (seat !== undefined) askRemove(seat);
+          return;
+        }
+        if (focus.zone === 'sync') {
+          turnSync();
           return;
         }
         const action = tvsActions(state.peek(), adds.peek())[focus.index];
@@ -302,6 +394,7 @@ export function createSeats(options: SeatsOptions): Seats {
         else nav.pop();
       },
     });
+    if (syncs.peek()) tick(list);
     load();
   };
 
@@ -312,6 +405,7 @@ export function createSeats(options: SeatsOptions): Seats {
     remove,
     until,
     adds,
+    sync: syncRow,
     get screen() {
       return list;
     },

@@ -200,7 +200,8 @@ for (const { locale, tag } of [
       await expect(list).toHaveAttribute('data-count', '1', { timeout: 30_000 });
       await expect(page.getByTestId('pin')).toHaveCount(0);
       await page.screenshot({ path: path.join(SHOTS, `licence-household-${tag}-tvs-pin.png`) });
-      // "Add a TV" opens at once: the list came after the PIN.
+      // "Add a TV" opens at once: the list came after the PIN. (Past "Keep this TV in sync", step 80f3.)
+      await remote.go('DOWN', 'licence-tvs/sync/0');
       await remote.go('DOWN', 'licence-tvs/actions/0');
       expect(await text(page, 'licence-tvs-add')).toBe(words['licence.addTv']);
       await remote.go('OK', 'licence-add-tv/field/0');

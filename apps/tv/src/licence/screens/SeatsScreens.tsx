@@ -6,7 +6,7 @@ import { Badge, Button, Dialog, ListRow, Spinner, TextField, useZone } from '@la
 import type { AppI18n, MessageKey } from '../../i18n';
 import type { CodeProblem } from '../../onboarding/restore-code';
 import { LICENCE_SEAT_LIMIT } from './licence-page';
-import type { JoinAction, JoinNotice, JoinPhase, RemoveState, Seats, TvsAction, TvsState } from './seats';
+import type { JoinAction, JoinNotice, JoinPhase, RemoveState, Seats, SyncLine, SyncRow, TvsAction, TvsState } from './seats';
 import { JOIN_FIELD, LICENCE_REMOVE_SCREEN, joinActions, tvsActions } from './seats';
 import './licence.css';
 
@@ -126,6 +126,26 @@ const TVS_BUTTONS: Readonly<Record<TvsAction, readonly [MessageKey, string]>> = 
   close: ['action.close', 'licence-tvs-close'],
 };
 
+const SYNC_WORDS: Readonly<Record<Exclude<SyncLine, 'synced'>, MessageKey>> = {
+  off: 'licence.syncOff',
+  syncing: 'licence.syncing',
+  waiting: 'licence.syncWaiting',
+  gone: 'licence.syncGone',
+  newer: 'licence.syncNewer',
+  'too-large': 'licence.syncTooLarge',
+  failed: 'licence.syncFailed',
+};
+
+/** The sync row's line (step 80f3). */
+export function syncText(t: Translate, row: SyncRow): string {
+  return row.line === 'synced' ? t('licence.synced', { n: row.minutes }) : t(SYNC_WORDS[row.line]);
+}
+
+/** The lines that say the TV isn't in step, in the warning's colour. */
+export function syncWarns(line: SyncLine): boolean {
+  return line === 'gone' || line === 'newer' || line === 'too-large' || line === 'failed';
+}
+
 /** The removal dialog's words for its state (`capped`, step 78x4: when one more is allowed). */
 function removeMessage(i18n: AppI18n, removing: LicenceSeat, remove: RemoveState, until: number | null): string {
   const { t } = i18n;
@@ -135,7 +155,11 @@ function removeMessage(i18n: AppI18n, removing: LicenceSeat, remove: RemoveState
   return t(removing.self ? 'licence.removeSelfBody' : 'licence.removeBody');
 }
 
-/** Your TVs as drawn, hook-free, with the removal's dialog when `removing` is set; `adds`: "Add a TV" (step 73b2b2). */
+/**
+ * Your TVs as drawn, hook-free, with the removal's dialog when `removing` is set; `adds`: "Add a
+ * TV" (step 73b2b2); `sync`: "Keep this TV in sync" under the TVs (step 80f3), a switch row as
+ * the TVs' rows (its line wraps).
+ */
 export function TvsScreenView({
   i18n,
   state,
@@ -147,6 +171,8 @@ export function TvsScreenView({
   button,
   dialogButton,
   adds = false,
+  sync = null,
+  syncItem,
 }: {
   i18n: AppI18n;
   state: TvsState;
@@ -159,6 +185,9 @@ export function TvsScreenView({
   button: (index: number) => ItemBinding;
   dialogButton: (index: number) => ItemBinding;
   adds?: boolean;
+  sync?: SyncRow | null;
+  /** The sync row's binding (with `sync`). */
+  syncItem?: ItemBinding;
 }) {
   const { t } = i18n;
   const line = state === 'loading' ? t('licence.tvsLoading') : state === 'failed' ? t('licence.tvsFailed') : t('licence.seats', { n: seats.length, max: LICENCE_SEAT_LIMIT });
@@ -190,6 +219,32 @@ export function TvsScreenView({
                 testId={'licence-tv-' + i}
               />
             ))}
+          </div>
+        )}
+        {sync !== null && syncItem !== undefined && (
+          <div class="licence__rows licence__sync">
+            <div
+              class={syncItem.state === 'focused' ? 'z-row is-focused' : syncItem.state === 'memory' ? 'z-row is-memory' : 'z-row'}
+              role="switch"
+              aria-checked={sync.line === 'off' ? 'false' : 'true'}
+              data-testid="licence-sync"
+              data-state={syncItem.state}
+              data-line={sync.line}
+              onMouseMove={syncItem.onHover}
+              onClick={syncItem.onPress}
+            >
+              <div class="z-row__main">
+                <div class="z-row__head">
+                  <span class="z-row__name">{t('licence.sync')}</span>
+                </div>
+                <div class={syncWarns(sync.line) ? 'z-row__now licence__sync-warn' : 'z-row__now'} data-testid="licence-sync-line">
+                  {syncText(t, sync)}
+                </div>
+              </div>
+              <span class="licence__sync-value" data-testid="licence-sync-value">
+                {sync.line === 'off' ? t('backup.off') : t('backup.on')}
+              </span>
+            </div>
           </div>
         )}
       </div>
@@ -265,6 +320,7 @@ export function TvsScreen({ seats, i18n, binding, focus }: { seats: Seats; i18n:
   // The list's zones are its own screen's: under the dialog they draw as they were, unfocused.
   const list = tvs.screen ?? binding.nav.top;
   const rows = useZone(binding, list, 'rows');
+  const syncZone = useZone(binding, list, 'sync');
   const buttons = useZone(binding, list, 'actions');
   const dialog = asking ? useZone(binding, binding.nav.top, 'buttons') : null;
   return shell(
@@ -282,6 +338,8 @@ export function TvsScreen({ seats, i18n, binding, focus }: { seats: Seats; i18n:
       button={(i) => buttons.item(i)}
       dialogButton={(i) => dialog!.item(i)}
       adds={tvs.adds.value}
+      sync={tvs.sync.value}
+      syncItem={syncZone.item(0)}
     />,
   );
 }

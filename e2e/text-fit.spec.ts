@@ -654,6 +654,24 @@ for (const { locale, tag } of [
             await remote.go('OK', 'licence-tvs/rows/0');
             await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '5', { timeout: 30_000 });
             await look('licence-tvs');
+            // "Keep this TV in sync" (step 80f3) under the five, with its longest line: off, then on again, whose
+            // run's pull the server refuses ("Lablo couldn't sync just now…"); then off's line.
+            await page.route('**/v1/sync/pull', (route) => route.fulfill({ status: 503, body: '' }));
+            for (let i = 1; i < 5; i += 1) await remote.go('DOWN', `licence-tvs/rows/${i}`);
+            await remote.go('DOWN', 'licence-tvs/sync/0');
+            const syncRow = page.getByTestId('licence-sync');
+            await remote.press('OK');
+            await expect(syncRow).toHaveAttribute('data-line', 'off', { timeout: 15_000 });
+            await remote.press('OK');
+            await expect(syncRow).toHaveAttribute('data-line', 'failed', { timeout: 30_000 });
+            await look('licence-tvs-sync-failed');
+            await remote.press('OK');
+            await expect(syncRow).toHaveAttribute('data-line', 'off', { timeout: 15_000 });
+            await look('licence-tvs-sync-off');
+            await remote.press('OK');
+            await expect(syncRow).toHaveAttribute('data-line', 'failed', { timeout: 30_000 });
+            await page.unroute('**/v1/sync/pull');
+            for (let i = 4; i >= 0; i -= 1) await remote.go('UP', `licence-tvs/rows/${i}`);
             // "Remove …?" with the longest label in its title (row 0 is this TV, "Remove this TV?").
             await remote.go('DOWN', 'licence-tvs/rows/1');
             await remote.go('OK', 'licence-remove/buttons/0');
@@ -671,6 +689,7 @@ for (const { locale, tag } of [
             // Your TVs › "Add a TV" (step 73b2b2), its views: a field problem, waiting with the new TV's
             // read, the longest notice (`join_failed`'s in both languages), then "TV added".
             for (let i = 1; i < 5; i += 1) await remote.go('DOWN', `licence-tvs/rows/${i}`);
+            await remote.go('DOWN', 'licence-tvs/sync/0');
             await remote.go('DOWN', 'licence-tvs/actions/0');
             await remote.go('OK', 'licence-add-tv/field/0');
             const addTv = page.getByTestId('licence-add-tv');

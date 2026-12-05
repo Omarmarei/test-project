@@ -3,6 +3,7 @@ import { batch, signal } from '@preact/signals';
 import type { LicenceResult } from '@lablo/data/client';
 import type { LifecycleEvent, Store } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
+import type { PairTimers } from '../../pairing/pair-state';
 import type { LicenceAsk, LicenceView } from '../licence-schedule';
 import type { BuyScreen } from './buy';
 import { buyable, createBuy } from './buy';
@@ -68,6 +69,9 @@ export interface LicencePageOptions {
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
   /** The platform's store, for the Buy screen (step 74a3; none: it says so, and takes vouchers). */
   readonly store?: Store;
+  /** Your TVs' sync row: its clock and redraws (step 80f3; default `Date.now` and `setTimeout`). */
+  readonly now?: () => number;
+  readonly timers?: PairTimers;
 }
 
 /** "Check now" (the page's and the lock card's): its state, and a run. */
@@ -155,7 +159,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
       adding.value = false;
     });
   };
-  const seats = host === undefined ? null : createSeats({ nav, licence, host, editor: options.editor ?? { open: () => false }, joined, lifecycle: options.lifecycle });
+  const seats = host === undefined ? null : createSeats({ nav, licence, host, editor: options.editor ?? { open: () => false }, joined, lifecycle: options.lifecycle, now: options.now, timers: options.timers });
   // (`seats` is null exactly when `host` is undefined.)
   const link =
     seats === null || host!.pairing === undefined
