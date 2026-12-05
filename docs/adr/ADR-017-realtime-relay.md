@@ -418,6 +418,24 @@ The rules still hold: our servers never see a provider's links, logins or channe
     - the phone's `add` also sent unsealed: the Xtream add's server, login, password and name;
     - the TV's answers also sent unsealed: a frame the TV sent, with the source's name;
     - `/h`'s add echoed to the front as `/r?u=`: the web app's request, with the add's payload (the frames, the relay's record and the rows were clean).
+- **Built in step 79e3** (the approval's guards, mutated at the e2e level: `artifacts/mutate79e3.py`):
+  - **How:** each mutant ran against the whole `tv-helpers` project in English (79e2's spec and every step-79 e2e in `e2e/phone-remote-api.spec.ts`), with a passing control. All of them are the TV's, served live by Vite, so none needed a build.
+  - **First run: 11 of 18 killed**, each read at its assertion:
+    - the TV keeping a `trust` with no question, from the companion or from the worker itself: every test, at "the alert on show should be `phone-trust`";
+    - "Don't allow" (and BACK) keeping it: 79a2's answer was `trusted`, not `refused`, and 79a3's page said `done`;
+    - the record's check taking any helper key: 79b3b and 79c2, where the TV named Gran's knock as Mum's;
+    - a removed phone's live session kept while another phone stays: 79b3b, no `bye`;
+    - the hello's check reading a stale record: 79b3b, Mum's next knock taken, and 79c2;
+    - main never telling the listener the record changed: the removal's `bye` or `helperEnded` in 79b3a, 79b3b and 79e2;
+    - a helper's `key`, `search` or `play` acked as done: 79b3a and 79d1, `refused` expected;
+    - a helper's lineup read with the TV's own locks: 79d1, the locked group listed.
+  - **Seven survivors, each now killed by a new check:**
+    - **The PIN before "Allow"** (the pad skipped, its BACK keeping the phone) and **the question's end keeping it**: a new en-only e2e, "the approval's PIN (step 79e3)". On a TV with a parental PIN, "Allow" opens the pad, whose BACK refuses the phone; asked again, "Allow" and the PIN keep it; a third question, with main's clock moved past its two minutes (`page.clock`; the relay worker keeps real time), is refused.
+    - **A helper's hello without its proof** checked against the record: 79b3a now sends Mum's public key with a proof from another key pair, refused, and the TV leaves the room.
+    - **A helper's `text` acked**: 79d1's Gran now sends one, refused.
+    - **A helper's edits read with the TV's own locks**, whole or only for the group order: 79d1's Gran now hides the locked group while the TV is unlocked, `missing`.
+  - **After the tests: 18 of 18.**
+- **Step 79e as a whole:** the e2e relay's join budget (79e1), a helper's "no plaintext" run (79e2), and the approval's guards mutated end to end (79e3). With 79a-79d's units and two-context e2e, every guard of a helper's approval and reach now fails some e2e when broken.
 
 ## Consequences
 - **A second vendor and service: Cloudflare.** The account, the route or custom domain, a deploy, and the rate-limit namespace ids are step 34's, with Omar. Until then the relay runs only under `wrangler dev`, locally and in CI.

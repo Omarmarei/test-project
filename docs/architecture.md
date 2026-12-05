@@ -3776,6 +3776,12 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
 - **Wiring:** `playwright.web.config.ts`'s `tv-helpers` project matches the new spec too; `.github/scripts/changes.mjs` puts it and `relay-wire.ts` in the web job alone (`test/ci-changes.test.ts` +2 cases).
 - **Mutation** (`artifacts/mutate79e2.py`): 5/5 (a null cipher, the phone's `trust` or `add` also unsealed, the TV's answers also unsealed, `/h`'s add echoed to the front), each kill read at its assertion.
 
+**Built in step 79e3: the approval's guards, mutated at the e2e level** (RELAY 79e3; ADR-017's "Built in step 79e3"):
+- **`artifacts/mutate79e3.py`**: 18 mutants of the companion's question and PIN, the worker's `trust` and hello check, the listener's record checks, main's helper link, helper-requests and phone-edits, each run against the whole `tv-helpers` project in English. 11 killed at first; the 7 survivors got checks, then 18/18.
+- **`e2e/phone-remote-api.spec.ts`**: a new test, "the approval's PIN (step 79e3)" (en only: "Allow" on a TV with a PIN opens the pad, its BACK refuses, the PIN keeps; the question's end refuses, by `page.clock`); 79b3a's test gains a forged proof, refused; 79d1's Gran gains a `text`, refused, and a hide of the locked group, `missing`.
+
+**Step 79e as a whole:** the e2e relay's join budget, a helper's "no plaintext" run, and the approval's guards mutated end to end.
+
 ## 4. Build tooling and test strategy
 
 **Build pipeline** (`tools/build/build-tv.ts`):
