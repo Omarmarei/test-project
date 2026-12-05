@@ -7,19 +7,29 @@ import type { SyncDoc, SyncItem } from '@lablo/core/sync-merge';
 import { mergeSection } from '@lablo/core/sync-merge';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import type { ChannelEdit } from './channel-edits';
+import { MAX_CHANNEL_EDITS } from './channel-edits';
 import { MAX_LIST_ITEMS } from './favourite-lists';
+import { MAX_FOLLOWS } from './follows';
+import { MAX_GROUP_LOCKS } from './parental';
+import type { PrayerDoc } from './prayer';
 import type { FavouriteRef, LastChannel, ProfileDoc } from './profile';
 import { MAX_CHANNELS, MAX_PROGRESS, emptyProfile } from './profile';
 import type { SectionName, SectionValues, SyncIds } from './sync-sections';
-import { SECTION_LAYOUTS, applySection, householdKey, localKey, representable, sectionValues } from './sync-sections';
+import { SECTION_LAYOUTS, applySection, householdGuide, householdKey, localGuide, localKey, representable, sectionValues } from './sync-sections';
 
 const SA = 'SourceA_______________';
 const SB = 'SourceB_______________';
+const SC = 'SourceC_______________';
 const LA = 'ListA_________________';
 const LB = 'ListB_________________';
+const LC = 'ListC_________________';
+const GA = 'GuideA________________';
+const GB = 'GuideB________________';
+const GC = 'GuideC________________';
 
-/** s1 and s2 have household ids; s3 (a source without its login, say) has none yet. */
-const IDS: SyncIds = { sources: { s1: SA, s2: SB }, lists: { l1: LA, l2: LB }, guides: {} };
+/** s1 and s2 have household ids; s3 (a source without its login, say) has none yet; so for g1, g2 and g9. */
+const IDS: SyncIds = { sources: { s1: SA, s2: SB }, lists: { l1: LA, l2: LB }, guides: { g1: GA, g2: GB } };
 
 function fav(key: string, more: Partial<FavouriteRef> = {}): FavouriteRef {
   const src = key.slice(2, key.indexOf(':', 2));
@@ -47,6 +57,12 @@ function item(key: string): CatalogItem {
 function channel(key: string, started: number, more: Partial<LastChannel> = {}): LastChannel {
   return { item: item(key), number: 7, category: { src: key.slice(2, key.indexOf(':', 2)), name: 'News' }, index: 3, started, ...more };
 }
+
+function edit(key: string, more: Partial<ChannelEdit> = {}): ChannelEdit {
+  return { ...fav(key), ...more };
+}
+
+const MAKKAH: PrayerDoc = { city: { id: 104515, label: { en: 'Makkah, Saudi Arabia', ar: 'مكة، السعودية' }, country: 'SA', latitude: 21.43, longitude: 39.83 }, method: 'ummAlQura' };
 
 describe('household and local keys', () => {
   it("maps a content key's source both ways, and nothing else", () => {
@@ -185,7 +201,7 @@ describe('fav: apply', () => {
       registers: { ...doc.registers, [`ln:${LC}`]: { t: 3, value: 'Films' }, [`lo:${LC}`]: { t: 3, value: [`x:${SB}:live:5`, `x:${SB}:live:4`] }, lists: { t: 3, value: [LC, LA] } },
     };
     const out = applySection(base, 'fav', next, IDS);
-    expect(out.ids).toEqual({ sources: IDS.sources, lists: { l1: LA, l2: LB, [LC]: LC }, guides: {} });
+    expect(out.ids).toEqual({ sources: IDS.sources, lists: { l1: LA, l2: LB, [LC]: LC }, guides: IDS.guides });
     expect(IDS.lists).toEqual({ l1: LA, l2: LB });
     expect(out.profile.favouriteLists).toEqual([
       { id: LC, name: 'Films', keys: ['x:s2:live:5', 'x:s2:live:4'] },
@@ -446,10 +462,403 @@ describe('recent', () => {
   });
 });
 
+describe('guide refs', () => {
+  it("maps a user guide, a source's guide and no guide both ways", () => {
+    expect(householdGuide('u~g1', IDS)).toBe(`u~${GA}`);
+    expect(householdGuide('s1:xmltv', IDS)).toBe(`${SA}:xmltv`);
+    expect(householdGuide('s2:tvg3', IDS)).toBe(`${SB}:tvg3`);
+    expect(householdGuide('', IDS)).toBe('');
+    expect(localGuide(`u~${GA}`, IDS)).toBe('u~g1');
+    expect(localGuide(`${SB}:tvg3`, IDS)).toBe('s2:tvg3');
+    expect(localGuide('', IDS)).toBe('');
+  });
+
+  it('looks a user guide up among the guides only (a guide moved from a source keeps its id)', () => {
+    const ids: SyncIds = { ...IDS, guides: { s1: GC } };
+    expect(householdGuide('u~s1', ids)).toBe(`u~${GC}`);
+    expect(householdGuide('u~g1', ids)).toBeNull();
+    expect(localGuide(`u~${GC}`, ids)).toBe('u~s1');
+  });
+
+  it("gives null for a guide or source without a household id, or a ref that isn't one", () => {
+    expect(householdGuide('u~g9', IDS)).toBeNull();
+    expect(householdGuide('s3:xmltv', IDS)).toBeNull();
+    expect(householdGuide('s1x', IDS)).toBeNull();
+    expect(localGuide(`u~${GC}`, IDS)).toBeNull();
+    expect(localGuide(`${SC}:xmltv`, IDS)).toBeNull();
+    expect(localGuide(`${SA}x`, IDS)).toBeNull();
+  });
+});
+
+describe('representable: lineup, settings, parental, and an item\'s refs', () => {
+  it('holds the edits, groups and pins whose source and guide map here', () => {
+    expect(representable('lineup', `e:x:${SA}:live:1`, IDS)).toBe(true);
+    expect(representable('lineup', `e:x:${SC}:live:1`, IDS)).toBe(false);
+    expect(representable('lineup', `h:${SA}:News`, IDS)).toBe(true);
+    expect(representable('lineup', `h:${SC}:News`, IDS)).toBe(false);
+    expect(representable('lineup', `h:${SA}x`, IDS)).toBe(false);
+    expect(representable('lineup', `o:x:${SA}:live:1`, IDS)).toBe(true);
+    expect(representable('lineup', `o:x:${SA}:live:1`, IDS, { epgSrc: `u~${GA}`, channel: 'a' })).toBe(true);
+    expect(representable('lineup', `o:x:${SA}:live:1`, IDS, { epgSrc: `u~${GC}`, channel: 'a' })).toBe(false);
+    expect(representable('lineup', `o:x:${SA}:live:1`, IDS, { epgSrc: 3, channel: 'a' })).toBe(false);
+    expect(representable('lineup', `o:x:${SC}:live:1`, IDS, { epgSrc: '', channel: null })).toBe(false);
+    expect(representable('lineup', `f:x:${SA}:live:1`, IDS)).toBe(false);
+  });
+
+  it("holds a show only with its episode, when the item's fields are given", () => {
+    expect(representable('watch', `s:x:${SA}:series:1`, IDS)).toBe(true);
+    expect(representable('watch', `s:x:${SA}:series:1`, IDS, { episode: `x:${SA}:episode:4` })).toBe(true);
+    expect(representable('watch', `s:x:${SA}:series:1`, IDS, { episode: `x:${SC}:episode:4` })).toBe(false);
+    expect(representable('watch', `p:x:${SA}:movie:1`, IDS, { episode: `x:${SC}:episode:4` })).toBe(true);
+  });
+
+  it('holds every follow, and the group choices whose source maps here', () => {
+    expect(representable('settings', 'w:cedar fc', IDS)).toBe(true);
+    expect(representable('settings', 'x:cedar fc', IDS)).toBe(false);
+    expect(representable('parental', `g:${SA}:live:Adults`, IDS)).toBe(true);
+    expect(representable('parental', `g:${SC}:live:Adults`, IDS)).toBe(false);
+    expect(representable('parental', `w:${SA}:live:Adults`, IDS)).toBe(false);
+  });
+});
+
+describe("order registers keep the household's entries this TV can't map", () => {
+  const p = profile({ favourites: [fav('x:s1:live:1'), fav('x:s2:live:2')], favouriteLists: [{ id: 'l1', name: 'Kids', keys: ['x:s1:live:1', 'x:s2:live:2'] }], groupOrder: [{ src: 's1', name: 'News' }] });
+  const base = docOf('fav', {
+    items: {},
+    registers: {
+      lists: [LC, LA, LB],
+      [`lo:${LA}`]: [`x:${SC}:live:9`, `x:${SA}:live:1`, `x:${SC}:live:8`, `x:${SB}:live:2`, `x:${SB}:live:3`],
+    },
+  });
+
+  it("puts each after the entry it followed in the base's order, and drops what this TV removed", () => {
+    const values = sectionValues(p, 'fav', IDS, base);
+    expect(values.registers[`lo:${LA}`]).toEqual([`x:${SC}:live:9`, `x:${SA}:live:1`, `x:${SC}:live:8`, `x:${SB}:live:2`]);
+    expect(values.registers.lists).toEqual([LC, LA]);
+    const lineup = sectionValues(p, 'lineup', IDS, docOf('lineup', { items: {}, registers: { groupOrder: [`${SC}:Kids`, `${SA}:News`, `${SC}:Films`, `${SA}:Gone`] } }));
+    expect(lineup.registers.groupOrder).toEqual([`${SC}:Kids`, `${SA}:News`, `${SC}:Films`]);
+  });
+
+  it("is this TV's own order without a base, or with a register that isn't an order", () => {
+    expect(sectionValues(p, 'fav', IDS).registers[`lo:${LA}`]).toEqual([`x:${SA}:live:1`, `x:${SB}:live:2`]);
+    expect(sectionValues(p, 'fav', IDS, null).registers.lists).toEqual([LA]);
+    const odd = docOf('fav', { items: {}, registers: { lists: 'LC', [`lo:${LA}`]: [7, `x:${SC}:live:9`] } });
+    expect(sectionValues(p, 'fav', IDS, odd).registers.lists).toEqual([LA]);
+    expect(sectionValues(p, 'fav', IDS, odd).registers[`lo:${LA}`]).toEqual([`x:${SC}:live:9`, `x:${SA}:live:1`, `x:${SB}:live:2`]);
+  });
+});
+
+describe('lineup', () => {
+  const start = profile({
+    channelEdits: [edit('x:s1:live:1', { hidden: true, missingSince: 7 }), edit('x:s3:live:2', { number: 5 }), edit('x:s2:live:3', { name: 'Cedar One', number: 9, locked: true, group: 'News', epgId: null })],
+    hiddenGroups: [
+      { src: 's1', name: 'News' },
+      { src: 's3', name: 'Kids' },
+      { src: 's2', name: 'A:b' },
+    ],
+    groupOrder: [
+      { src: 's3', name: 'Kids' },
+      { src: 's2', name: 'Films' },
+      { src: 's1', name: 'News' },
+    ],
+    cleanNames: true,
+    epgOverrides: {
+      'x:s1:live:1': { epgSrc: 'u~g1', channel: 'one.tv' },
+      'x:s2:live:3': { epgSrc: 's1:tvg0', channel: 'three.tv' },
+      'x:s1:live:4': { epgSrc: '', channel: null },
+      'x:s1:live:5': { epgSrc: 'u~g9', channel: 'five.tv' },
+      'x:s3:live:6': { epgSrc: 's2:xmltv', channel: 'six.tv' },
+    },
+  });
+
+  it("sends the changed channels, hidden groups and pins in household ids, never a TV's own src or missingSince", () => {
+    expect(sectionValues(start, 'lineup', IDS)).toEqual({
+      items: {
+        [`e:x:${SA}:live:1`]: { normName: 'name x:s1:live:1', added: 100, hidden: true },
+        [`e:x:${SB}:live:3`]: { normName: 'name x:s2:live:3', added: 100, group: 'News', epgId: null, name: 'Cedar One', number: 9, locked: true },
+        [`h:${SA}:News`]: {},
+        [`h:${SB}:A:b`]: {},
+        [`o:x:${SA}:live:1`]: { epgSrc: `u~${GA}`, channel: 'one.tv' },
+        [`o:x:${SB}:live:3`]: { epgSrc: `${SA}:tvg0`, channel: 'three.tv' },
+        [`o:x:${SA}:live:4`]: { epgSrc: '', channel: null },
+      },
+      registers: { groupOrder: [`${SB}:Films`, `${SA}:News`], cleanNames: true },
+    });
+    expect(sectionValues(profile(), 'lineup', IDS)).toEqual({ items: {}, registers: { groupOrder: [], cleanNames: false } });
+  });
+
+  it('gives back the same profile from its own values', () => {
+    expect(applySection(start, 'lineup', docOf('lineup', sectionValues(start, 'lineup', IDS)), IDS).profile).toEqual(start);
+  });
+
+  it("takes the household's edits with this TV's missingSince, skipping tombstones, pending ones and those with no valid change", () => {
+    const doc = docOf('lineup', {
+      items: {
+        [`e:x:${SA}:live:1`]: { normName: 'one', added: 5, number: 3 },
+        [`e:x:${SB}:live:7`]: { normName: 'seven', added: 6, name: 'Falcon' },
+        [`e:x:${SB}:live:8`]: { normName: 'eight', added: 6 },
+        [`e:x:${SB}:live:9`]: { normName: 'nine', added: 6, number: 0 },
+        [`e:x:${SB}:live:10`]: { normName: 'ten', added: 'x', hidden: true },
+        [`e:x:${SC}:live:1`]: { normName: 'pending', added: 6, hidden: true },
+      },
+      registers: {},
+    });
+    const items = { ...doc.items, [`e:x:${SA}:live:11`]: { t: 2, gone: true as const, normName: 'gone', added: 1, hidden: true as const } };
+    const out = applySection(start, 'lineup', { ...doc, items }, IDS).profile;
+    expect(out.channelEdits).toEqual([
+      { key: 'x:s1:live:1', src: 's1', kind: 'live', normName: 'one', added: 5, missingSince: 7, number: 3 },
+      start.channelEdits?.[1],
+      { key: 'x:s2:live:7', src: 's2', kind: 'live', normName: 'seven', added: 6, missingSince: null, name: 'Falcon' },
+    ]);
+  });
+
+  it('gives a number two edits hold to the one changed last (the lesser household id at an equal t), the same on every TV', () => {
+    const p = profile({ channelEdits: [edit('x:s3:live:2', { number: 5 }), edit('x:s3:live:20', { number: 6, hidden: true })] });
+    const n = (more: Record<string, unknown>): Record<string, unknown> => ({ normName: 'n', added: 1, ...more });
+    const doc: SyncDoc = {
+      v: 1,
+      section: 'lineup',
+      rev: 1,
+      pruned: 0,
+      items: {
+        [`e:x:${SA}:live:1`]: { t: 5, ...n({ number: 4 }) },
+        [`e:x:${SB}:live:3`]: { t: 9, ...n({ number: 4 }) },
+        [`e:x:${SA}:live:11`]: { t: 7, ...n({ number: 6, hidden: true }) },
+        [`e:x:${SB}:live:12`]: { t: 7, ...n({ number: 6 }) },
+        [`e:x:${SA}:live:13`]: { t: 1, ...n({ number: 5 }) },
+      },
+      registers: {},
+    };
+    const out = applySection(p, 'lineup', doc, IDS).profile.channelEdits ?? [];
+    // Edits left with no change go: x:s1:live:1, x:s2:live:12 and x:s3:live:2.
+    expect(out.map((e) => [e.key, e.number, e.hidden])).toEqual([
+      ['x:s3:live:20', undefined, true],
+      ['x:s1:live:13', 5, undefined],
+      ['x:s1:live:11', 6, true],
+      ['x:s2:live:3', 4, undefined],
+    ]);
+    // A TV whose own ids sort the other way keeps the same numbers on the same household channels.
+    const swapped: SyncIds = { sources: { s1: SB, s2: SA }, lists: {}, guides: {} };
+    const there = applySection(profile(), 'lineup', doc, swapped).profile;
+    expect(sectionValues(there, 'lineup', swapped).items).toEqual(sectionValues(applySection(profile(), 'lineup', doc, IDS).profile, 'lineup', IDS).items);
+  });
+
+  it("takes the household's hidden groups in this TV's order, then new ones oldest first, keeping its own it can't send", () => {
+    const doc = docOf('lineup', { items: { [`h:${SB}:A:b`]: {}, [`h:${SC}:News`]: {} }, registers: {} });
+    const items = { ...doc.items, [`h:${SA}:Zeta`]: { t: 3 }, [`h:${SA}:Alpha`]: { t: 3 }, [`h:${SB}:Kids`]: { t: 2 }, [`h:${SA}:Gone`]: { t: 4, gone: true as const }, [`h:${SA}x`]: { t: 1 } };
+    const out = applySection(start, 'lineup', { ...doc, items }, IDS).profile;
+    expect(out.hiddenGroups).toEqual([
+      { src: 's2', name: 'A:b' },
+      { src: 's2', name: 'Kids' },
+      { src: 's1', name: 'Alpha' },
+      { src: 's1', name: 'Zeta' },
+      { src: 's3', name: 'Kids' },
+    ]);
+  });
+
+  it("takes the household's group order, each group once, keeping this TV's own it can't send in their places", () => {
+    const doc = docOf('lineup', { items: {}, registers: { groupOrder: [`${SA}:News`, `${SC}:Pending`, `${SB}:Films`, `${SA}:News`, 7, `${SB}:New`, 'nosource'] } });
+    expect(applySection(start, 'lineup', doc, IDS).profile.groupOrder).toEqual([
+      { src: 's3', name: 'Kids' },
+      { src: 's1', name: 'News' },
+      { src: 's2', name: 'Films' },
+      { src: 's2', name: 'New' },
+    ]);
+    const none = applySection(profile({ groupOrder: [{ src: 's1', name: 'News' }] }), 'lineup', docOf('lineup', { items: {}, registers: {} }), IDS).profile;
+    expect(none.groupOrder).toBeUndefined();
+    expect(none.hiddenGroups).toBeUndefined();
+    expect(none.channelEdits).toBeUndefined();
+  });
+
+  it("takes the household's pins it can apply over its own it can't send, and drops its own the household lacks", () => {
+    const doc = docOf('lineup', {
+      items: {
+        [`o:x:${SA}:live:5`]: { epgSrc: `${SB}:xmltv`, channel: 'five.b' },
+        [`o:x:${SA}:live:1`]: { epgSrc: `u~${GC}`, channel: 'one.c' },
+        [`o:x:${SB}:live:7`]: { epgSrc: `u~${GB}`, channel: 'seven.tv' },
+        [`o:x:${SB}:live:8`]: { epgSrc: '', channel: 'no guide' },
+        [`o:x:${SA}:live:9`]: { epgSrc: 5, channel: 'nine.tv' },
+        [`o:x:${SC}:live:9`]: { epgSrc: '', channel: null },
+      },
+      registers: {},
+    });
+    expect(applySection(start, 'lineup', doc, IDS).profile.epgOverrides).toEqual({
+      'x:s1:live:5': { epgSrc: 's2:xmltv', channel: 'five.b' },
+      'x:s3:live:6': { epgSrc: 's2:xmltv', channel: 'six.tv' },
+      'x:s2:live:7': { epgSrc: 'u~g2', channel: 'seven.tv' },
+    });
+    const empty = docOf('lineup', { items: {}, registers: {} });
+    expect(applySection(profile({ epgOverrides: {} }), 'lineup', empty, IDS).profile.epgOverrides).toEqual({});
+    expect('epgOverrides' in applySection(profile(), 'lineup', empty, IDS).profile).toBe(false);
+  });
+
+  it('turns cleanNames on only for true', () => {
+    const on = (value?: unknown): boolean | undefined => applySection(start, 'lineup', docOf('lineup', { items: {}, registers: value === undefined ? {} : { cleanNames: value } }), IDS).profile.cleanNames;
+    expect(on(true)).toBe(true);
+    expect(on(false)).toBeUndefined();
+    expect(on('yes')).toBeUndefined();
+    expect(on()).toBeUndefined();
+  });
+
+  it('keeps at most MAX_CHANNEL_EDITS', () => {
+    const items: Record<string, Record<string, unknown>> = {};
+    for (let i = 0; i <= MAX_CHANNEL_EDITS; i += 1) items[`e:x:${SA}:live:${i}`] = { normName: 'n', added: i, hidden: true };
+    expect(applySection(profile(), 'lineup', docOf('lineup', { items, registers: {} }), IDS).profile.channelEdits?.length).toBe(MAX_CHANNEL_EDITS);
+  });
+});
+
+describe('settings', () => {
+  const start = profile({ follows: [{ text: 'Cedar FC', remind: true }, { text: 'falcon stars' }, { text: 'Lumen' }], prayer: MAKKAH, hijri: { show: true }, prayerOff: true });
+
+  it("sends each followed text under its lower case, without this TV's reminders, and the prayer settings as registers", () => {
+    expect(sectionValues(start, 'settings', IDS)).toEqual({
+      items: { 'w:cedar fc': { text: 'Cedar FC' }, 'w:falcon stars': { text: 'falcon stars' }, 'w:lumen': { text: 'Lumen' } },
+      registers: { prayer: MAKKAH, hijri: { show: true }, prayerOff: true },
+    });
+    expect(sectionValues(profile(), 'settings', IDS)).toEqual({ items: {}, registers: { prayer: null, hijri: {}, prayerOff: false } });
+  });
+
+  it('gives back the same profile from its own values', () => {
+    expect(applySection(start, 'settings', docOf('settings', sectionValues(start, 'settings', IDS)), IDS).profile).toEqual(start);
+  });
+
+  it("takes the household's texts in this TV's order, then new ones oldest first, with this TV's reminders, and its prayer settings", () => {
+    const doc = docOf('settings', {
+      items: { 'w:lumen': { text: 'LUMEN' }, 'w:cedar fc': { text: 'Cedar FC' }, 'w:other': { text: 'Another' }, 'w:x  y': { text: 'x  y' }, 'w:none': { text: '' } },
+      registers: { prayer: { ...MAKKAH, method: 'mwl' }, hijri: { adjust: 1 }, prayerOff: false },
+    });
+    const items = { ...doc.items, 'w:oasis': { t: 5, text: 'Oasis' }, 'w:aaa': { t: 5, text: 'Aaa' }, 'w:falcon stars': { t: 2, gone: true as const, text: 'falcon stars' } };
+    const out = applySection(start, 'settings', { ...doc, items }, IDS).profile;
+    expect(out.follows).toEqual([{ text: 'Cedar FC', remind: true }, { text: 'LUMEN' }, { text: 'Aaa' }, { text: 'Oasis' }]);
+    expect(out.prayer).toEqual({ ...MAKKAH, method: 'mwl' });
+    expect(out.hijri).toEqual({ adjust: 1 });
+    expect('prayerOff' in out).toBe(false);
+  });
+
+  it('leaves no field for the defaults, or for registers the household lacks', () => {
+    const defaults = applySection(start, 'settings', docOf('settings', { items: {}, registers: { prayer: null, hijri: {}, prayerOff: false } }), IDS).profile;
+    const absent = applySection(start, 'settings', docOf('settings', { items: {}, registers: {} }), IDS).profile;
+    for (const out of [defaults, absent]) for (const field of ['follows', 'prayer', 'hijri', 'prayerOff']) expect(field in out).toBe(false);
+  });
+
+  it('keeps at most MAX_FOLLOWS', () => {
+    const items: Record<string, Record<string, unknown>> = {};
+    for (let i = 0; i < MAX_FOLLOWS + 2; i += 1) items[`w:team ${i}`] = { text: `Team ${i}` };
+    expect(applySection(profile(), 'settings', docOf('settings', { items, registers: {} }), IDS).profile.follows?.length).toBe(MAX_FOLLOWS);
+  });
+});
+
+describe('parental', () => {
+  const start = profile({
+    parental: {
+      salt: 'salt1',
+      hash: 'hash1',
+      adult: false,
+      groups: [
+        { src: 's1', kind: 'live', name: 'Adults', locked: false },
+        { src: 's3', kind: 'movie', name: 'X', locked: true },
+        { src: 's2', kind: 'series', name: 'A:b', locked: true },
+      ],
+    },
+  });
+
+  it("sends each group choice in household ids, and the PIN and \"Lock adult groups\" as registers", () => {
+    expect(sectionValues(start, 'parental', IDS)).toEqual({
+      items: { [`g:${SA}:live:Adults`]: { locked: false }, [`g:${SB}:series:A:b`]: { locked: true } },
+      registers: { pin: { salt: 'salt1', hash: 'hash1' }, adult: false },
+    });
+    expect(sectionValues(profile(), 'parental', IDS)).toEqual({ items: {}, registers: { pin: null, adult: true } });
+  });
+
+  it('gives back the same profile from its own values', () => {
+    expect(applySection(start, 'parental', docOf('parental', sectionValues(start, 'parental', IDS)), IDS).profile).toEqual(start);
+  });
+
+  it("takes the household's PIN, switch and choices, keeping this TV's own it can't send in their places", () => {
+    const doc = docOf('parental', {
+      items: {
+        [`g:${SA}:live:Adults`]: { locked: true },
+        [`g:${SA}:live:Bad`]: { locked: 'yes' },
+        [`g:${SA}:radio:R`]: { locked: true },
+        [`g:${SA}:nokind`]: { locked: true },
+        [`g:${SC}:live:P`]: { locked: true },
+      },
+      registers: { pin: { salt: 'salt2', hash: 'hash2' }, adult: true },
+    });
+    const items = { ...doc.items, [`g:${SB}:movie:New`]: { t: 3, locked: true }, [`g:${SB}:series:A:b`]: { t: 2, gone: true as const, locked: true } };
+    expect(applySection(start, 'parental', { ...doc, items }, IDS).profile.parental).toEqual({
+      salt: 'salt2',
+      hash: 'hash2',
+      groups: [
+        { src: 's1', kind: 'live', name: 'Adults', locked: true },
+        { src: 's3', kind: 'movie', name: 'X', locked: true },
+        { src: 's2', kind: 'movie', name: 'New', locked: true },
+      ],
+    });
+  });
+
+  it('takes no PIN without its hash, reads a missing switch as on, and leaves no field for the defaults', () => {
+    const half = applySection(start, 'parental', docOf('parental', { items: {}, registers: { pin: { salt: 'salt2' }, adult: false } }), IDS).profile;
+    expect(half.parental).toEqual({ adult: false, groups: [{ src: 's3', kind: 'movie', name: 'X', locked: true }] });
+    expect('parental' in applySection(profile(), 'parental', docOf('parental', { items: {}, registers: {} }), IDS).profile).toBe(false);
+    expect('parental' in applySection(profile(), 'parental', docOf('parental', { items: {}, registers: { pin: null, adult: true } }), IDS).profile).toBe(false);
+  });
+
+  it('keeps at most MAX_GROUP_LOCKS', () => {
+    const items: Record<string, Record<string, unknown>> = {};
+    for (let i = 0; i <= MAX_GROUP_LOCKS; i += 1) items[`g:${SA}:live:G${i}`] = { locked: true };
+    expect(applySection(profile(), 'parental', docOf('parental', { items, registers: {} }), IDS).profile.parental?.groups?.length).toBe(MAX_GROUP_LOCKS);
+  });
+
+  it("keeps one TV's PIN and another's lock through the merge", () => {
+    const base = docOf('parental', sectionValues(profile(), 'parental', IDS));
+    const mine: SyncDoc = { ...base, registers: { ...base.registers, pin: { t: 5, value: { salt: 'salt1', hash: 'hash1' } } } };
+    const theirs: SyncDoc = { ...base, rev: 2, items: { [`g:${SB}:live:Adults`]: { t: 6, locked: true } } };
+    const merged = mergeSection(base, mine, theirs, SECTION_LAYOUTS.parental).doc;
+    expect(applySection(profile(), 'parental', merged, IDS).profile.parental).toEqual({ salt: 'salt1', hash: 'hash1', groups: [{ src: 's2', kind: 'live', name: 'Adults', locked: true }] });
+  });
+});
+
 describe('properties', () => {
   const SRCS = ['s1', 's2', 's3'];
   const keyArb = fc.tuple(fc.constantFrom(...SRCS), fc.constantFrom('x', 'm'), fc.nat(5)).map(([src, type, n]) => (type === 'x' ? `x:${src}:live:${n}` : `m:${src}:h${n}:0`));
   const favArb = fc.record({ group: fc.option(fc.constantFrom('News', 'Kids'), { nil: undefined }), epgId: fc.option(fc.option(fc.constantFrom('a.b'), { nil: null }), { nil: undefined }), added: fc.nat(9), missingSince: fc.option(fc.nat(9), { nil: null }) });
+  const groupArb = fc.record({ src: fc.constantFrom(...SRCS), name: fc.constantFrom('News', 'Kids', 'A:b', '') });
+  const groupKey = (g: { src: string; name: string }): string => g.src + '|' + g.name;
+  const lineupArb = fc.record({
+    edits: fc.uniqueArray(
+      fc.record({
+        key: keyArb,
+        hidden: fc.boolean(),
+        name: fc.option(fc.constantFrom('Cedar', 'Lumen'), { nil: undefined }),
+        number: fc.option(fc.integer({ min: 1, max: 4 }), { nil: undefined }),
+        locked: fc.boolean(),
+        added: fc.nat(9),
+        missingSince: fc.option(fc.nat(9), { nil: null }),
+      }),
+      { selector: (e) => e.key, maxLength: 5 },
+    ),
+    hidden: fc.uniqueArray(groupArb, { selector: groupKey, maxLength: 4 }),
+    order: fc.uniqueArray(groupArb, { selector: groupKey, maxLength: 4 }),
+    clean: fc.boolean(),
+    pins: fc.uniqueArray(fc.record({ key: keyArb, guide: fc.constantFrom('', 'u~g1', 'u~g2', 'u~g9', 's1:xmltv', 's2:tvg0', 's3:xmltv') }), { selector: (p) => p.key, maxLength: 4 }),
+    pinsField: fc.boolean(),
+  });
+  const settingsArb = fc.record({
+    follows: fc.uniqueArray(fc.record({ text: fc.constantFrom('Cedar FC', 'cedar fc', 'Falcon', 'Oasis Stars', 'Lumen'), remind: fc.boolean() }), { selector: (f) => f.text.toLowerCase(), maxLength: 4 }),
+    method: fc.option(fc.constantFrom('ummAlQura' as const, 'mwl' as const), { nil: null }),
+    show: fc.boolean(),
+    adjust: fc.constantFrom(0, -1 as const, 1 as const),
+    off: fc.boolean(),
+  });
+  const parentalArb = fc.record({
+    pin: fc.option(fc.constantFrom('salt1', 'salt2'), { nil: null }),
+    adult: fc.boolean(),
+    groups: fc.uniqueArray(fc.record({ src: fc.constantFrom(...SRCS), kind: fc.constantFrom('live' as const, 'movie' as const, 'series' as const), name: fc.constantFrom('Adults', 'A:b', ''), locked: fc.boolean() }), {
+      selector: (g) => [g.src, g.kind, g.name].join('|'),
+      maxLength: 4,
+    }),
+  });
 
   /** A profile as the app keeps one: lists hold pool items, the pool is what they hold, channels newest first. */
   const profileArb = fc
@@ -460,6 +869,9 @@ describe('properties', () => {
       progress: fc.uniqueArray(fc.record({ key: keyArb, positionMs: fc.nat(99), lengthMs: fc.option(fc.integer({ min: 1, max: 99 }), { nil: null }), updated: fc.nat(99) }), { selector: (p) => p.key, maxLength: 5 }),
       shows: fc.uniqueArray(fc.record({ src: fc.constantFrom(...SRCS), n: fc.nat(3), epSrc: fc.constantFrom(...SRCS), watched: fc.boolean(), more: fc.option(fc.boolean(), { nil: undefined }), updated: fc.nat(99) }), { selector: (s) => s.src + s.n, maxLength: 4 }),
       channels: fc.uniqueArray(fc.record({ key: keyArb, started: fc.nat(50), list: fc.constantFrom(undefined, 'l1', 'l2'), cat: fc.boolean() }), { selector: (c) => c.key, maxLength: 6 }),
+      lineup: lineupArb,
+      settings: settingsArb,
+      parental: parentalArb,
     })
     .map((g) => {
       const lists = g.lists.map((l) => {
@@ -495,9 +907,52 @@ describe('properties', () => {
         .sort((a, b) => b.started - a.started || (a.item.key < b.item.key ? -1 : 1));
       const out = profile({ favourites, progress, shows, channels });
       if (lists.length > 0) out.favouriteLists = lists;
+      // lineup: each edit changes something, and no two hold one number.
+      const taken: number[] = [];
+      const channelEdits: ChannelEdit[] = [];
+      for (const e of g.lineup.edits) {
+        const ce = edit(e.key, { added: e.added, missingSince: e.missingSince });
+        if (e.hidden) ce.hidden = true;
+        if (e.name !== undefined) ce.name = e.name;
+        if (e.number !== undefined && taken.indexOf(e.number) === -1) {
+          ce.number = e.number;
+          taken.push(e.number);
+        }
+        if (e.locked) ce.locked = true;
+        if (ce.hidden || ce.name !== undefined || ce.number !== undefined || ce.locked) channelEdits.push(ce);
+      }
+      if (channelEdits.length > 0) out.channelEdits = channelEdits;
+      if (g.lineup.hidden.length > 0) out.hiddenGroups = g.lineup.hidden;
+      if (g.lineup.order.length > 0) out.groupOrder = g.lineup.order;
+      if (g.lineup.clean) out.cleanNames = true;
+      const pins: Record<string, { epgSrc: string; channel: string | null }> = {};
+      for (const pin of g.lineup.pins) pins[pin.key] = { epgSrc: pin.guide, channel: pin.guide === '' ? null : 'ch.' + pin.key };
+      if (g.lineup.pins.length > 0 || g.lineup.pinsField) out.epgOverrides = pins;
+      // settings
+      if (g.settings.follows.length > 0) out.follows = g.settings.follows.map((f) => (f.remind ? { text: f.text, remind: true as const } : { text: f.text }));
+      if (g.settings.method !== null) out.prayer = { ...MAKKAH, method: g.settings.method };
+      if (g.settings.show) out.hijri = { show: true };
+      if (g.settings.adjust !== 0) out.hijri = { ...out.hijri, adjust: g.settings.adjust };
+      if (g.settings.off) out.prayerOff = true;
+      // parental
+      const parental: NonNullable<ProfileDoc['parental']> = {};
+      if (g.parental.pin !== null) {
+        parental.salt = g.parental.pin;
+        parental.hash = 'hash of ' + g.parental.pin;
+      }
+      if (!g.parental.adult) parental.adult = false;
+      if (g.parental.groups.length > 0) parental.groups = g.parental.groups;
+      if (Object.keys(parental).length > 0) out.parental = parental;
       return out;
     });
-  const SECTIONS: SectionName[] = ['fav', 'watch', 'recent'];
+  const SECTIONS: SectionName[] = ['fav', 'lineup', 'watch', 'recent', 'settings', 'parental'];
+  /** Another TV's ids: its s1 is this TV's s2, its s2 a source this TV lacks, its s3 this TV's s1; so for lists and guides. */
+  const OTHER: SyncIds = { sources: { s1: SB, s2: SC, s3: SA }, lists: { l1: LB, l2: LC, l9: LA }, guides: { g1: GB, g2: GC, g9: GA } };
+  /** A profile as another TV sends it: a channel played from a list keeps it only while the list is there. */
+  const sent = (q: ProfileDoc): ProfileDoc => {
+    const lists = (q.favouriteLists ?? []).map((l) => l.id);
+    return { ...q, channels: q.channels.map((c) => (c.list === undefined || lists.indexOf(c.list) !== -1 ? c : { ...c, list: undefined })).map((c) => JSON.parse(JSON.stringify(c)) as LastChannel) };
+  };
 
   it("gives back the same profile from its own values", () => {
     fc.assert(
@@ -508,11 +963,39 @@ describe('properties', () => {
     );
   });
 
+  it("reads after an apply as the household's document wherever this TV can hold it (an apply is no edit)", () => {
+    fc.assert(
+      fc.property(profileArb, profileArb, (p, q) => {
+        let now = p;
+        let ids = IDS;
+        const docs: Record<string, SyncDoc> = {};
+        for (const section of SECTIONS) {
+          const doc = docOf(section, sectionValues(sent(q), section, OTHER), 2);
+          docs[section] = doc;
+          const applied = applySection(now, section, doc, ids, { itemOf: item });
+          now = applied.profile;
+          ids = applied.ids;
+        }
+        for (const section of SECTIONS) {
+          const doc = docs[section] as SyncDoc;
+          const expected: SectionValues = { items: {}, registers: {} };
+          for (const id of Object.keys(doc.items)) {
+            const { t: _t, ...fields } = doc.items[id] as SyncItem;
+            if (representable(section, id, ids, fields)) (expected.items as Record<string, unknown>)[id] = fields;
+          }
+          for (const name of Object.keys(doc.registers)) (expected.registers as Record<string, unknown>)[name] = doc.registers[name]?.value;
+          expect(sectionValues(now, section, ids, doc)).toEqual(expected);
+        }
+      }),
+      { numRuns: 300 },
+    );
+  });
+
   it("is idempotent, and sends back no more than the household's live entries", () => {
     fc.assert(
       fc.property(profileArb, profileArb, fc.array(fc.boolean(), { minLength: 40, maxLength: 40 }), (p, q, gone) => {
         for (const section of SECTIONS) {
-          const theirs = docOf(section, sectionValues(q, section, IDS), 2);
+          const theirs = docOf(section, sectionValues(q, section, OTHER), 2);
           const items: Record<string, SyncItem> = {};
           Object.keys(theirs.items).forEach((id, i) => {
             items[id] = gone[i % 40] === true ? { t: 3, gone: true } : (theirs.items[id] as SyncItem);
@@ -544,5 +1027,13 @@ describe('SECTION_LAYOUTS', () => {
     });
     expect(SECTION_LAYOUTS.watch).toEqual({ caps: [{ kind: 'p', max: 500 }, { kind: 's', max: 200 }] });
     expect(SECTION_LAYOUTS.recent).toEqual({ caps: [{ kind: 'c', max: 20 }] });
+    expect(SECTION_LAYOUTS.lineup).toEqual({
+      caps: [
+        { kind: 'e', max: 2000 },
+        { kind: 'h', max: 1000 },
+      ],
+    });
+    expect(SECTION_LAYOUTS.settings).toEqual({ caps: [{ kind: 'w', max: 10 }] });
+    expect(SECTION_LAYOUTS.parental).toEqual({ caps: [{ kind: 'g', max: 2000 }] });
   });
 });
