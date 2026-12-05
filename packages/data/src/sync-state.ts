@@ -422,6 +422,16 @@ export function touchedSections(before: ProfileDoc, after: ProfileDoc): SectionN
   return SYNC_STATE_SECTIONS.filter(differs);
 }
 
+/**
+ * The sections whose profile fields (`SECTION_FIELDS`) hold other values in `after` than in
+ * `before`, in stamping order: what a sync's apply changed (step 80e1b), whatever objects it made.
+ */
+export function changedSections(before: ProfileDoc, after: ProfileDoc): SectionName[] {
+  const was = before as unknown as Readonly<Record<string, unknown>>;
+  const now = after as unknown as Readonly<Record<string, unknown>>;
+  return SYNC_STATE_SECTIONS.filter((section) => SECTION_FIELDS[section].some((field) => was[field] !== now[field] && canonicalJson(was[field]) !== canonicalJson(now[field])));
+}
+
 /** The ids of the sources, lists and guides `profile` has; `ids` itself when that is all of them. */
 export function idsIn(ids: SyncIds, profile: ProfileDoc): SyncIds {
   const keep = (map: Readonly<Record<string, string>>, present: readonly string[]): Record<string, string> | null => {

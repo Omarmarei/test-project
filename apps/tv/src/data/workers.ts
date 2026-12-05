@@ -12,6 +12,7 @@ import LicenceWorker from '@lablo/data/licence.worker?worker';
 import PairWorker from '@lablo/data/pair.worker?worker';
 import QueryWorker from '@lablo/data/query.worker?worker';
 import RelayWorker from '@lablo/data/relay.worker?worker';
+import SyncWorker from '@lablo/data/sync.worker?worker';
 import TelemetryWorker from '@lablo/data/telemetry.worker?worker';
 import type { DataEngineOptions } from './engine';
 import { DataEngine } from './engine';
@@ -21,7 +22,7 @@ import { DataEngine } from './engine';
  * left it out would lose its workers' crash reports without a sign.
  */
 export function createAppDataEngine(
-  options: Omit<DataEngineOptions, 'startQueryWorker' | 'startIngestWorker' | 'startEpgWorker' | 'startConfigWorker' | 'startPairWorker' | 'startBackupWorker' | 'startTelemetryWorker' | 'startExtrasWorker' | 'startLicenceWorker' | 'startRelayWorker'> & Pick<Required<DataEngineOptions>, 'onWorkerError'>,
+  options: Omit<DataEngineOptions, 'startQueryWorker' | 'startIngestWorker' | 'startEpgWorker' | 'startConfigWorker' | 'startPairWorker' | 'startBackupWorker' | 'startTelemetryWorker' | 'startExtrasWorker' | 'startLicenceWorker' | 'startRelayWorker' | 'startSyncWorker'> & Pick<Required<DataEngineOptions>, 'onWorkerError'>,
 ): DataEngine {
   return new DataEngine({
     ...options,
@@ -35,5 +36,6 @@ export function createAppDataEngine(
     startExtrasWorker: () => new ExtrasWorker(),
     startLicenceWorker: () => new LicenceWorker(),
     startRelayWorker: () => new RelayWorker(),
+    startSyncWorker: () => new SyncWorker(),
   });
 }

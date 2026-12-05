@@ -82,6 +82,8 @@ import type { PolicyLicence } from './config-policy';
 import type { HouseholdRecord } from './household-record';
 import { LICENCE_HOUSEHOLD_KEY, isHouseholdCode, readHousehold } from './household-record';
 import { getValue, transact } from './idb';
+import type { LicenceMasterRecord } from './licence-master';
+import { LICENCE_MASTER_KEY, readKeptMaster } from './licence-master';
 import type { LicenceClock, LicenceStatus } from './licence-state';
 import { advanceClock, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
 import type { RpcContext } from './rpc';
@@ -89,8 +91,9 @@ import { STORE } from './schema';
 import type { Clock } from './throttle';
 import { REAL_CLOCK } from './throttle';
 
-/** `kv`'s key for the licence's master (`LicenceMasterRecord`), chosen once per install. */
-export const LICENCE_MASTER_KEY = 'licence.master';
+// The master's `kv` record is licence-master.ts's: the sync worker reads it too (step 80e1b).
+export type { LicenceMasterRecord, LicenceSource } from './licence-master';
+export { LICENCE_MASTER_KEY } from './licence-master';
 /** `kv`'s key for the last token taken: `{doc, sig}` as the server sent it. */
 export const LICENCE_TOKEN_KEY = 'licence.token';
 /** `kv`'s key for the clock (`LicenceClock`). */
@@ -105,20 +108,6 @@ export { LICENCE_HOUSEHOLD_KEY } from './household-record';
 export const LICENCE_TIMEOUT_MS = 10_000;
 /** The largest answer read: a token's doc is at most 2048 characters, plus its signature. */
 export const LICENCE_ANSWER_MAX_BYTES = 4096;
-
-/** Where the licence's master came from: the device ID's backup master, or a seed of the TV's own. */
-export type LicenceSource = 'device' | 'seed';
-
-export interface LicenceMasterRecord {
-  source: LicenceSource;
-  /** 32 bytes, base64url. */
-  master: string;
-  /**
-   * `false`: no free trial (step 78x1a): the seed of a TV that said "Not now" to its ID. Every
-   * request then says `"trial":false`, and the server makes its row with no trial. Absent: a trial.
-   */
-  trial?: boolean;
-}
 
 /** One run of the licence worker. */
 export interface LicenceRunRequest {
@@ -375,16 +364,6 @@ function readLicenceMaster(record: unknown): Uint8Array | null {
 interface TvKeys {
   readonly keys: LicenceKeys;
   readonly trial: boolean;
-}
-
-/** The kept master record's bytes and whether the TV has a trial (step 78x1a), or `null` when it isn't one. */
-function readKeptMaster(record: unknown): { master: Uint8Array; trial: boolean } | null {
-  if (typeof record !== 'object' || record === null) return null;
-  const { source, master, trial } = record as Partial<LicenceMasterRecord>;
-  if ((source !== 'device' && source !== 'seed') || typeof master !== 'string') return null;
-  if (trial !== undefined && typeof trial !== 'boolean') return null;
-  const bytes = fromBase64Url(master);
-  return bytes !== null && bytes.length === 32 ? { master: bytes, trial: trial !== false } : null;
 }
 
 /** The text's JSON value, `undefined` when it isn't JSON. */
