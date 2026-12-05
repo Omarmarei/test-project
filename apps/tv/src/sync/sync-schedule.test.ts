@@ -436,6 +436,57 @@ describe('the sync schedule (step 80e2)', () => {
     expect(t.schedule.idle()).toBe(true);
   });
 
+  it('pulls at once when this TV joins or makes a household (step 80g), or right after the run in progress; then every SYNC_PULL_MS', async () => {
+    const t = setup();
+    // Before `start`: nothing (the first pull comes SYNC_START_MS after it).
+    t.schedule.pull();
+    t.clock.advance(SYNC_PULL_MS);
+    expect([t.engine.runs.length, t.clock.due()]).toEqual([0, []]);
+    t.schedule.start();
+    t.clock.advance(1_000);
+    t.schedule.pull();
+    expect(t.clock.due()).toEqual([0]);
+    t.clock.advance(0);
+    expect(t.engine.runs).toHaveLength(1);
+    expect(t.engine.last.request).toEqual(REQUEST);
+    // During a run: the next right after its answer, with the switch as it is.
+    t.clock.advance(4_000);
+    t.schedule.pull();
+    expect(t.engine.runs).toHaveLength(1);
+    await t.answer(SYNCED);
+    expect(t.clock.due()).toEqual([0]);
+    t.clock.advance(0);
+    expect(t.engine.runs).toHaveLength(2);
+    expect(t.engine.last.request).toEqual(REQUEST);
+    await t.answer(SYNCED);
+    expect(t.clock.due()).toEqual([SYNC_PULL_MS]);
+    // While hidden nothing is timed; visible again, it runs at once.
+    t.lifecycle('hidden');
+    t.schedule.pull();
+    expect([t.engine.runs.length, t.clock.due()]).toEqual([2, []]);
+    t.lifecycle('visible');
+    expect(t.clock.due()).toEqual([0]);
+    t.clock.advance(0);
+    expect(t.engine.runs).toHaveLength(3);
+    // Switched off: nothing.
+    await t.answer(OFF);
+    t.schedule.pull();
+    t.clock.advance(SYNC_PULL_MS);
+    expect([t.engine.runs.length, t.clock.due()]).toEqual([3, []]);
+    // Stopped: nothing; started again, the pull asked meanwhile is gone (the next is the last run's SYNC_PULL_MS on).
+    t.schedule.keep(true);
+    await t.answer(SYNCED);
+    t.schedule.stop();
+    t.schedule.pull();
+    t.clock.advance(1_000);
+    expect([t.engine.runs.length, t.clock.due()]).toEqual([4, []]);
+    t.schedule.start();
+    expect(t.clock.due()).toEqual([SYNC_PULL_MS - 1_000]);
+    t.schedule.stop();
+    t.clock.advance(SYNC_PULL_MS);
+    expect([t.engine.runs.length, t.clock.due()]).toEqual([4, []]);
+  });
+
   it('keeps when each answer came, a worker that died included, set before `last` (step 80f3: Your TVs’ minutes)', async () => {
     const t = setup();
     expect([t.schedule.at.value, t.schedule.last.value]).toEqual([0, null]);

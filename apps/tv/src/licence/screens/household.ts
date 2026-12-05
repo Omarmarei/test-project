@@ -87,13 +87,14 @@ export interface HouseholdHost {
   /**
    * The sync with the household (step 80f3: main's schedule, `sync/sync-schedule.ts`): its last
    * answer and when it came, whether a run is in progress, and "Keep this TV in sync". Without it,
-   * Your TVs has no sync row.
+   * Your TVs has no sync row. Step 80g: the page asks it for a pull once this TV is on a code
+   * (made, added or joined), which makes its first sync.
    */
   readonly sync?: HouseholdSync;
 }
 
-/** What Your TVs reads of main's sync schedule (step 80f3). */
-export type HouseholdSync = Pick<SyncSchedule, 'last' | 'at' | 'idle' | 'keep'>;
+/** What Your TVs reads of main's sync schedule (step 80f3), and the page's pull on joining (step 80g). */
+export type HouseholdSync = Pick<SyncSchedule, 'last' | 'at' | 'idle' | 'keep' | 'pull'>;
 
 /**
  * The household's buttons for `view`: with no seat, `make` (no code kept) or `add` (a code kept:

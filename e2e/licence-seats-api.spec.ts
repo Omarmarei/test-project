@@ -181,11 +181,10 @@ for (const { locale, tag } of [
         const row = page.getByTestId('licence-sync');
         const synced = (): number[] => front.forwarded.filter((f) => f.path.startsWith('/v1/sync/') && f.method === 'POST').map((f) => f.status);
         const pulls = (): number[] => front.forwarded.filter((f) => f.path === '/v1/sync/pull' && f.method === 'POST').map((f) => f.status);
-        // On, the default. The app's first pull (10 s after the start) found nothing to sync with when it came
-        // before the code was made ("Not synced yet"), else it synced.
-        await expect(row).toHaveAttribute('data-line', /^(waiting|synced)$/);
+        // On, the default. Making the code asked for a pull at once (step 80g): its first sync.
+        await expect(row).toHaveAttribute('data-line', 'synced', { timeout: 30_000 });
         expect([await row.getAttribute('aria-checked'), await text(page, 'licence-sync-value')]).toEqual(['true', words['backup.on']]);
-        if ((await row.getAttribute('data-line')) === 'waiting') expect(await text(page, 'licence-sync-line')).toBe(words['licence.syncWaiting']);
+        await expect.poll(() => synced().length).toBeGreaterThanOrEqual(1);
         const before = pulls().length;
         await remote.go('DOWN', 'licence-tvs/sync/0');
         await remote.press('OK');
