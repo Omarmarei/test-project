@@ -19,11 +19,15 @@
  *   an apply that couldn't place them never reads as an edit.
  * - **Recent never tombstones** (80d3): channels leave only by the cap.
  * - **The pool after an apply is what the lists hold** (the profile's rule), so a favourite whose
- *   last list went on another TV goes here too. Apply `fav` first: it adds the household's new
- *   lists to the ids, which `recent` reads.
+ *   last list went on another TV goes here too.
+ * - **Apply `sources` first, then `fav`:** `sources` removes the sources and guides the household
+ *   removed, and its ids name only what the profile has; `fav` adds the household's new lists to
+ *   the ids, which `recent` reads.
  *
  * The documents' ids (`<kind>:<rest>`, `@lablo/core/sync-merge`; a source's `sid` and a guide's
  * never hold `:` or `~`):
+ * - `sources` (`sync-sources.ts`): `s:<sid>` a source; `u:<guide sid>` a guide; `z:<guide ref>` a
+ *   guide's time offset.
  * - `fav`: `f:<key>` a favourite of the pool; `l:<lid>` a list, named by the register `ln:<lid>`
  *   (`null`: the catalog's "Favourites") and ordered by `lo:<lid>` (its keys); `m:<lid>:<key>` a
  *   list's member; the register `lists` orders the lists (their lids).
@@ -57,28 +61,17 @@ import { MAX_GROUP_LOCKS, lockId, parentalOf } from './parental';
 import { prayerOf, prayerOffOf } from './prayer';
 import type { FavouriteRef, LastChannel, ProfileDoc, ShowProgress, WatchProgress } from './profile';
 import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS, isShowProgress, isWatchProgress } from './profile';
+import type { SectionValues, SyncIds } from './sync-refs';
+import { after, householdGuide, householdKey, invert, liveItems, localGuide, own, put, swapSource, table } from './sync-refs';
+import { applySources, sourcesRepresentable, sourcesValues } from './sync-sources';
 
-/** The sections this module builds so far (steps 80d1 and 80d2a; 80d2b adds `sources`). */
-export type SectionName = 'fav' | 'lineup' | 'watch' | 'recent' | 'settings' | 'parental';
+export type { SectionValues, SyncIds } from './sync-refs';
+export { householdGuide, householdKey, localGuide, localKey } from './sync-refs';
+export type { SyncIdMakers, SyncIdsOptions } from './sync-sources';
+export { sourceIdentity, syncIds } from './sync-sources';
 
-/**
- * This TV's ids to the household's (ADR-018 §F). A household id maps back to the first local id
- * that claims it (80d2's map never gives one twice).
- */
-export interface SyncIds {
-  /** Source ids to their `sid`. */
-  readonly sources: Readonly<Record<string, string>>;
-  /** Favourites lists' ids to their `lid`. */
-  readonly lists: Readonly<Record<string, string>>;
-  /** User guides' ids to their guide `sid` (step 80d2). */
-  readonly guides: Readonly<Record<string, string>>;
-}
-
-/** A section's items' fields and registers' values, in household ids, without `t`. */
-export interface SectionValues {
-  readonly items: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
-  readonly registers: Readonly<Record<string, unknown>>;
-}
+/** The seven sections (ADR-018 §A). */
+export type SectionName = 'sources' | 'fav' | 'lineup' | 'watch' | 'recent' | 'settings' | 'parental';
 
 export interface ApplyOptions {
   /**
@@ -96,6 +89,7 @@ export interface Applied {
 
 /** The merge's layout per section: the caps (data's `MAX_*`) and fav's lists. */
 export const SECTION_LAYOUTS: Readonly<Record<SectionName, SyncLayout>> = {
+  sources: { caps: [] },
   fav: {
     caps: [
       { kind: 'f', max: MAX_FAVOURITES },
@@ -121,90 +115,12 @@ export const SECTION_LAYOUTS: Readonly<Record<SectionName, SyncLayout>> = {
   parental: { caps: [{ kind: 'g', max: MAX_GROUP_LOCKS }] },
 };
 
-const hasOwn = Object.prototype.hasOwnProperty;
-
-function own<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
-  return hasOwn.call(record, key) ? record[key] : undefined;
-}
-
-/** `record[key] = value` as an own property, whatever the key. */
-function put<T>(record: Record<string, T>, key: string, value: T): void {
-  Object.defineProperty(record, key, { value, enumerable: true, writable: true, configurable: true });
-}
-
-function table<T>(): Record<string, T> {
-  return Object.create(null) as Record<string, T>;
-}
-
-/** `map` the other way round: each value to the first key that has it. */
-function invert(map: Readonly<Record<string, string>>): Record<string, string> {
-  const out = table<string>();
-  for (const key of Object.keys(map)) {
-    const value = map[key] as string;
-    if (out[value] === undefined) out[value] = key;
-  }
-  return out;
-}
-
-/**
- * A content key (`x:<src>:…`, `m:<src>:…`) with its source mapped by `map`, or `null` when it isn't
- * one or its source isn't in `map`.
- */
-function swapSource(key: string, map: Readonly<Record<string, string>>): string | null {
-  if (key.indexOf('x:') !== 0 && key.indexOf('m:') !== 0) return null;
-  const end = key.indexOf(':', 2);
-  if (end < 3) return null;
-  const to = own(map, key.slice(2, end));
-  return to === undefined ? null : key.slice(0, 2) + to + key.slice(end);
-}
-
-/** A local content key in household ids (`null`: its source has no `sid` here). */
-export function householdKey(key: string, ids: SyncIds): string | null {
-  return swapSource(key, ids.sources);
-}
-
-/** A household content key in this TV's ids (`null`: no source here has its `sid`). */
-export function localKey(key: string, ids: SyncIds): string | null {
-  return swapSource(key, invert(ids.sources));
-}
-
-/** An id's text after its kind (`f:<key>` gives the key), or `null` for another kind. */
-function after(id: string, kind: string): string | null {
-  return id.indexOf(kind + ':') === 0 ? id.slice(kind.length + 1) : null;
-}
-
 /** A member id's gid and the rest (`m:<lid>:<key>`), or `null`. */
 function member(id: string, kind: string): { gid: string; rest: string } | null {
   const rest = after(id, kind);
   if (rest === null) return null;
   const at = rest.indexOf(':');
   return at < 1 ? null : { gid: rest.slice(0, at), rest: rest.slice(at + 1) };
-}
-
-/**
- * A guide ref (`u~<guide>`, `<src>:xmltv`, `<src>:tvg<n>`, or `''` for none) with its guide or
- * source mapped, or `null` when it isn't one or isn't mapped.
- */
-function swapGuide(ref: string, guides: Readonly<Record<string, string>>, sources: Readonly<Record<string, string>>): string | null {
-  if (ref === '') return '';
-  if (ref.indexOf('u~') === 0) {
-    const to = own(guides, ref.slice(2));
-    return to === undefined ? null : 'u~' + to;
-  }
-  const at = ref.indexOf(':');
-  if (at === -1) return null;
-  const to = own(sources, ref.slice(0, at));
-  return to === undefined ? null : to + ref.slice(at);
-}
-
-/** A local guide ref in household ids (`null`: its guide or source has no `sid` here). */
-export function householdGuide(ref: string, ids: SyncIds): string | null {
-  return swapGuide(ref, ids.guides, ids.sources);
-}
-
-/** A household guide ref in this TV's ids (`null`: no guide or source here has its `sid`). */
-export function localGuide(ref: string, ids: SyncIds): string | null {
-  return swapGuide(ref, invert(ids.guides), invert(ids.sources));
 }
 
 /** `<src>:<rest>` (a group's household id after its kind) with its source mapped by `map`, or `null`. */
@@ -225,6 +141,7 @@ export function representable(section: SectionName, id: string, ids: SyncIds, it
   const key = (k: unknown): boolean => typeof k === 'string' && swapSource(k, sources) !== null;
   const group = (rest: string | null): boolean => rest !== null && swapGroup(rest, sources) !== null;
   const kind = id.slice(0, id.indexOf(':'));
+  if (section === 'sources') return sourcesRepresentable(id, ids);
   if (section === 'fav') {
     if (kind === 'f') return key(after(id, 'f'));
     if (kind === 'l') return own(invert(ids.lists), after(id, 'l') as string) !== undefined;
@@ -254,6 +171,7 @@ export function representable(section: SectionName, id: string, ids: SyncIds, it
  * state last pulled or pushed), an order register keeps the household's entries this TV can't map.
  */
 export function sectionValues(profile: ProfileDoc, section: SectionName, ids: SyncIds, base?: SyncDoc | null): SectionValues {
+  if (section === 'sources') return sourcesValues(profile, ids, base);
   if (section === 'fav') return favValues(profile, ids, base);
   if (section === 'lineup') return lineupValues(profile, ids, base);
   if (section === 'watch') return watchValues(profile, ids);
@@ -268,6 +186,7 @@ export function sectionValues(profile: ProfileDoc, section: SectionName, ids: Sy
  * Fields that aren't what this version keeps are left out, as a malformed profile is read.
  */
 export function applySection(profile: ProfileDoc, section: SectionName, doc: SyncDoc, ids: SyncIds, options: ApplyOptions = {}): Applied {
+  if (section === 'sources') return applySources(profile, doc, ids);
   if (section === 'fav') return applyFav(profile, doc, ids);
   if (section === 'lineup') return { profile: applyLineup(profile, doc, ids), ids };
   if (section === 'watch') return { profile: applyWatch(profile, doc, ids), ids };
@@ -287,17 +206,6 @@ function withPending(mine: string[], base: SyncDoc | null | undefined, name: str
   const theirs: string[] = [];
   for (const id of register.value as unknown[]) if (typeof id === 'string') theirs.push(id);
   return withKept(mine, theirs, (id) => !mapped(id), same);
-}
-
-/** The live items of `doc` of one kind: each one's text after the kind, its fields and its `t`. */
-function liveItems(doc: SyncDoc, kind: string): { rest: string; item: SyncItem }[] {
-  const out: { rest: string; item: SyncItem }[] = [];
-  for (const id of Object.keys(doc.items)) {
-    const item = doc.items[id] as SyncItem;
-    const rest = after(id, kind);
-    if (rest !== null && item.gone !== true) out.push({ rest, item });
-  }
-  return out;
 }
 
 // ---- fav ----
