@@ -498,10 +498,14 @@ function channelOf(item: SyncItem, ids: SyncIds, sources: Record<string, string>
 function applyRecent(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds, options: ApplyOptions): ProfileDoc {
   const sources = invert(ids.sources);
   const here = table<CatalogItem>();
+  const mine = table<LastChannel>();
   const channels: LastChannel[] = [];
   const seen = table<true>();
   for (const channel of profile.channels) {
-    if (here[channel.item.key] === undefined) here[channel.item.key] = channel.item;
+    if (here[channel.item.key] === undefined) {
+      here[channel.item.key] = channel.item;
+      mine[channel.item.key] = channel;
+    }
     // This TV's channels it can't send stay.
     if (householdKey(channel.item.key, ids) === null && seen[channel.item.key] !== true) {
       seen[channel.item.key] = true;
@@ -520,6 +524,10 @@ function applyRecent(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds, options: A
     seen[key] = true;
     const channel: LastChannel = { item, number: fields.number, category: fields.category, index: fields.index, started: fields.started };
     if (fields.list !== undefined) channel.list = fields.list;
+    // A list without a household id was never sent, so the household's entry can't name it: the
+    // same play (same start) keeps this TV's list. A channel played from a list made during a run.
+    const was = mine[key];
+    if (fields.list === undefined && was !== undefined && was.list !== undefined && was.started === fields.started && own(ids.lists, was.list) === undefined) channel.list = was.list;
     channels.push(channel);
   }
   channels.sort((a, b) => b.started - a.started || (a.item.key < b.item.key ? -1 : a.item.key > b.item.key ? 1 : 0));
