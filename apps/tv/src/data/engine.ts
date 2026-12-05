@@ -181,6 +181,8 @@ import type {
   LicenceSeatsRequest,
   LicenceSeatsResult,
   ProgrammeMatch,
+  SyncRunRequest,
+  SyncRunResult,
 } from '@lablo/data/client';
 import {
   createBackupClient,
@@ -193,6 +195,7 @@ import {
   createLicenceClient,
   createPairClient,
   createRelayClient,
+  createSyncClient,
   createTelemetryClient,
   epgGuides,
   epgRefreshDue,
@@ -310,7 +313,7 @@ export interface DataEngineOptions {
   startLicenceWorker?: () => WorkerLike;
   /** The phone remote's companion worker (step 77c2a); an engine without one opens no room. */
   startRelayWorker?: () => WorkerLike;
-  /** The sync worker (step 80e1b), one per run; step 80e2's schedule starts it. */
+  /** The sync worker (step 80e1b), one per run (`syncNow`); an engine without one never syncs. */
   startSyncWorker?: () => WorkerLike;
   /** The clock `due` EPG refreshes are decided by (default `Date.now`). */
   now?: () => number;
@@ -341,7 +344,7 @@ export interface DataEngineOptions {
 }
 
 /** The engine's workers, as `onWorkerError` names them. */
-export type WorkerName = 'query' | 'ingest' | 'epg' | 'config' | 'pair' | 'backup' | 'telemetry' | 'extras' | 'licence' | 'relay';
+export type WorkerName = 'query' | 'ingest' | 'epg' | 'config' | 'pair' | 'backup' | 'telemetry' | 'extras' | 'licence' | 'relay' | 'sync';
 
 /** One text's programmes to come on live channels (`guideMatches`, step 68c). */
 export interface GuideTextMatches {
@@ -984,6 +987,17 @@ export class DataEngine {
   /** A held backup (step 32d2a): sends the profile over it, as an upload does without its `GET`. */
   replaceHeldBackup(request: BackupCallRequest): Promise<BackupUploadResult> {
     return this.withBackupWorker((client) => client.call('replaceHeld', request));
+  }
+
+  /**
+   * One sync with the household (step 80e2, ADR-018 §G) in a sync worker of its own, started now
+   * and ended when it answers: it pulls, merges, pushes and commits (`SyncRunResult`). Not in the
+   * refresh slot; main's schedule runs one at a time.
+   */
+  syncNow(request: SyncRunRequest): Promise<SyncRunResult> {
+    const start = this.options.startSyncWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no sync worker'));
+    return this.withWorker('sync', start, createSyncClient, (client) => client.call('run', request));
   }
 
   /**

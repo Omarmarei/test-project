@@ -1,8 +1,8 @@
 /**
  * The UI's side of the data workers: typed RPC clients over the query worker, the ingest worker,
  * the EPG worker, the config worker, the pair worker, the backup worker, the telemetry worker, the
- * extras worker, the licence worker and the companion worker (architecture.md §1.2, §3.3 A, B and
- * C, §3.4, §3.5; RELAY steps 62b, 72a and 77c2a).
+ * extras worker, the licence worker, the companion worker and the sync worker (architecture.md
+ * §1.2, §3.3 A, B and C, §3.4, §3.5; RELAY steps 62b, 72a, 77c2a and 80e2).
  * `ui` imports only this part of `@lablo/data`.
  */
 
@@ -20,6 +20,7 @@ import type { EpgEvents, EpgService } from './epg-service';
 import type { ExtrasService } from './extras-service';
 import type { IngestEvents, IngestService } from './ingest-service';
 import type { QueryService } from './query-service';
+import type { syncHandlers } from './sync-service';
 import type { telemetryHandlers } from './telemetry-service';
 import type { RpcPort } from './rpc';
 import { RpcClient } from './rpc';
@@ -202,6 +203,26 @@ export function createTelemetryClient(port: RpcPort & { onerror?: ((event: Error
   if ('onerror' in port) {
     port.onerror = (event: ErrorEvent) => {
       client.fail(new Error(`Telemetry worker failed: ${event.message || 'unknown error'}`));
+    };
+  }
+  return client;
+}
+
+// The sync (RELAY steps 80e1b and 80e2): one run's request and its answer; no key leaves the worker.
+export type { SyncChanged, SyncIdChanges, SyncRunDone, SyncRunFailure, SyncRunRequest, SyncRunResult } from './sync-service';
+
+/** The sync worker's RPC methods (sync.worker.ts, RELAY step 80e1b). */
+export type SyncHandlers = ReturnType<typeof syncHandlers>;
+
+/** Calls a sync worker: `run`. */
+export type SyncClient = RpcClient<SyncHandlers>;
+
+/** Wraps a started sync worker. If it dies, the run rejects; what its commits kept stays kept. */
+export function createSyncClient(port: RpcPort & { onerror?: ((event: ErrorEvent) => void) | null }): SyncClient {
+  const client = new RpcClient<SyncHandlers>(port);
+  if ('onerror' in port) {
+    port.onerror = (event: ErrorEvent) => {
+      client.fail(new Error(`Sync worker failed: ${event.message || 'unknown error'}`));
     };
   }
   return client;
