@@ -364,7 +364,9 @@ export default defineConfig(
       // (step 77a) and later the TV's companion worker read `@lablo/protocol/relay`; the companion
       // worker and the phone page read the bodies inside the sealed frames from
       // `@lablo/protocol/relay-frames` (step 77b2), which the index leaves out. data's tenth worker is
-      // that companion worker (step 77c2a).
+      // that companion worker (step 77c2a). Sync across TVs (step 80b1) has `@lablo/protocol/sync`,
+      // the pull's and push's schemas, which the index leaves out too, and `@lablo/protocol/sync-limits`,
+      // its sections, caps and timings without zod, for the TV's sync worker.
       'boundaries/entry-point': [
         'error',
         {
@@ -376,7 +378,7 @@ export default defineConfig(
             { target: ['crypto'], allow: ['src/check-vectors.ts', 'src/backup-code.ts'] },
             // platform-tizen's Samsung Checkout (step 76a2), which only licence.js imports (main.js never holds it).
             { target: ['platform-tizen'], allow: ['src/samsung-checkout.ts'] },
-            { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/rules.ts', 'src/licence.ts', 'src/pairing.ts', 'src/relay.ts', 'src/relay-frames.ts'] },
+            { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/rules.ts', 'src/licence.ts', 'src/pairing.ts', 'src/relay.ts', 'src/relay-frames.ts', 'src/sync.ts', 'src/sync-limits.ts'] },
           ],
         },
       ],

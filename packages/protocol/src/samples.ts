@@ -10,6 +10,8 @@
 import { BACKUP_CT_MAX_CHARS } from './backup';
 import { SEAT_LABEL_CT_MAX_CHARS } from './licence';
 import { PAIR_CT_MAX_CHARS } from './pairing';
+import { SYNC_CT_MAX_BYTES } from './sync-limits';
+import { base64UrlLength } from './wire';
 
 export type SampleSchema =
   | 'configDoc'
@@ -46,7 +48,12 @@ export type SampleSchema =
   | 'relayOpenResponse'
   | 'relayNotice'
   | 'relayPhoneBody'
-  | 'relayTvBody';
+  | 'relayTvBody'
+  | 'syncEnvelope'
+  | 'syncPullRequest'
+  | 'syncPullResponse'
+  | 'syncPushRequest'
+  | 'syncPushResponse';
 
 export interface ProtocolSample {
   readonly name: string;
@@ -157,6 +164,18 @@ const PANEL = 'https://panel.example/get.php?username=u&password=p';
 const token = { v: 1, tvIdHash: KEY, seats: 0, serverNow: T0, expiresAt: T0 + 7 * DAY };
 const trialToken = { ...token, state: 'trial', trialEnds: T0 + 42 * DAY };
 const withKill = (changes: Record<string, unknown>): Record<string, unknown> => config({ kill: [{ ...killRule, ...changes }] });
+
+/** Sync (step 80b1): slots (32 bytes each), an envelope, a map of `count` slots. */
+const slotOf = (i: number): string => `${String.fromCharCode(65 + i)}${'x'.repeat(41)}w`;
+const S0 = slotOf(0);
+const S1 = slotOf(1);
+const envelope = { v: 1, nonce: NONCE, ct: CT_17 };
+const SYNC_CT_MAX_CHARS = base64UrlLength(SYNC_CT_MAX_BYTES);
+const slots = (count: number, value: unknown): Record<string, unknown> => {
+  const map: Record<string, unknown> = {};
+  for (let i = 0; i < count; i++) map[slotOf(i)] = value;
+  return map;
+};
 
 /** The relay's bodies (step 77b2): content keys as core makes them, a group, a phone's edit. */
 const XKEY = 'x:src1:live:12345';
@@ -677,4 +696,42 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'relay.tv-bye', schema: 'relayTvBody', input: { k: 'bye' }, issues: [] },
   { name: 'relay.tv-kind-of-the-phone', schema: 'relayTvBody', input: { k: 'key', n: 1, key: 'OK' }, issues: ['invalid_union@k'] },
   { name: 'relay.tv-not-an-object', schema: 'relayTvBody', input: 'bye', issues: ['invalid_type@'] },
+  // Sync across TVs (step 80b1, ADR-018 §D): the envelope, the pull and the push, each with the seat list's proof.
+  { name: 'sync.envelope', schema: 'syncEnvelope', input: envelope, issues: [] },
+  { name: 'sync.envelope-empty-section', schema: 'syncEnvelope', input: { ...envelope, ct: CT_16 }, issues: [] },
+  { name: 'sync.envelope-longest', schema: 'syncEnvelope', input: { ...envelope, ct: 'c'.repeat(SYNC_CT_MAX_CHARS - (SYNC_CT_MAX_CHARS % 4)) }, issues: [] },
+  { name: 'sync.envelope-too-long', schema: 'syncEnvelope', input: { ...envelope, ct: 'c'.repeat(SYNC_CT_MAX_CHARS + 4 - (SYNC_CT_MAX_CHARS % 4)) }, issues: ['too_big@ct'] },
+  { name: 'sync.envelope-shorter-than-a-tag', schema: 'syncEnvelope', input: { ...envelope, ct: 'c'.repeat(20) }, issues: ['too_small@ct'] },
+  { name: 'sync.envelope-version-2', schema: 'syncEnvelope', input: { ...envelope, v: 2 }, issues: ['invalid_value@v'] },
+  { name: 'sync.envelope-backup-kdf-dropped', schema: 'syncEnvelope', input: { ...envelope, kdf: 'scrypt-15-8-1' }, issues: [], output: envelope },
+  { name: 'sync.envelope-nonce-short', schema: 'syncEnvelope', input: { ...envelope, nonce: 'n'.repeat(31) }, issues: ['invalid_format@nonce'] },
+  { name: 'sync.pull', schema: 'syncPullRequest', input: { ...tv, ...household, have: { [S0]: 3, [S1]: 1 } }, issues: [] },
+  { name: 'sync.pull-first', schema: 'syncPullRequest', input: { ...tv, ...household, have: {} }, issues: [] },
+  { name: 'sync.pull-sixteen', schema: 'syncPullRequest', input: { ...tv, ...household, have: slots(16, 1) }, issues: [] },
+  { name: 'sync.pull-seventeen', schema: 'syncPullRequest', input: { ...tv, ...household, have: slots(17, 1) }, issues: ['custom@have'] },
+  { name: 'sync.pull-no-household', schema: 'syncPullRequest', input: { ...tv, have: {} }, issues: ['invalid_type@householdId', 'invalid_type@auth'] },
+  { name: 'sync.pull-no-tv', schema: 'syncPullRequest', input: { ...household, have: {} }, issues: ['invalid_type@tvId', 'invalid_type@secret'] },
+  { name: 'sync.pull-have-0', schema: 'syncPullRequest', input: { ...tv, ...household, have: { [S0]: 0 } }, issues: [`too_small@have.${S0}`] },
+  { name: 'sync.pull-have-fraction', schema: 'syncPullRequest', input: { ...tv, ...household, have: { [S0]: 1.5 } }, issues: [`invalid_type@have.${S0}`] },
+  { name: 'sync.pull-slot-a-name', schema: 'syncPullRequest', input: { ...tv, ...household, have: { fav: 1 } }, issues: ['invalid_key@have.fav'] },
+  { name: 'sync.pulled', schema: 'syncPullResponse', input: { now: T1, slots: { [S0]: { rev: 3, at: T0, envelope }, [S1]: { rev: 1, at: T0 } } }, issues: [] },
+  { name: 'sync.pulled-nothing', schema: 'syncPullResponse', input: { now: T1, slots: {} }, issues: [] },
+  { name: 'sync.pulled-rev-0', schema: 'syncPullResponse', input: { now: T1, slots: { [S0]: { rev: 0, at: T0 } } }, issues: [`too_small@slots.${S0}.rev`] },
+  { name: 'sync.pulled-rev-over', schema: 'syncPullResponse', input: { now: T1, slots: { [S0]: { rev: 2147483648, at: T0 } } }, issues: [`too_big@slots.${S0}.rev`] },
+  { name: 'sync.pulled-no-now', schema: 'syncPullResponse', input: { slots: {} }, issues: ['invalid_type@now'] },
+  { name: 'sync.pulled-no-at', schema: 'syncPullResponse', input: { now: T1, slots: { [S0]: { rev: 2 } } }, issues: [`invalid_type@slots.${S0}.at`] },
+  { name: 'sync.push', schema: 'syncPushRequest', input: { ...tv, ...household, slots: { [S0]: { base: 0, envelope }, [S1]: { base: 4, envelope } } }, issues: [] },
+  { name: 'sync.push-sixteen', schema: 'syncPushRequest', input: { ...tv, ...household, slots: slots(16, { base: 1, envelope }) }, issues: [] },
+  { name: 'sync.push-seventeen', schema: 'syncPushRequest', input: { ...tv, ...household, slots: slots(17, { base: 1, envelope }) }, issues: ['custom@slots'] },
+  { name: 'sync.push-nothing', schema: 'syncPushRequest', input: { ...tv, ...household, slots: {} }, issues: ['custom@slots'] },
+  { name: 'sync.push-no-auth', schema: 'syncPushRequest', input: { ...tv, householdId: KEY_2, slots: { [S0]: { base: 0, envelope } } }, issues: ['invalid_type@auth'] },
+  { name: 'sync.push-no-envelope', schema: 'syncPushRequest', input: { ...tv, ...household, slots: { [S0]: { base: 0 } } }, issues: [`invalid_type@slots.${S0}.envelope`] },
+  { name: 'sync.push-base-negative', schema: 'syncPushRequest', input: { ...tv, ...household, slots: { [S0]: { base: -1, envelope } } }, issues: [`too_small@slots.${S0}.base`] },
+  { name: 'sync.push-base-last', schema: 'syncPushRequest', input: { ...tv, ...household, slots: { [S0]: { base: 2147483647, envelope } } }, issues: [`too_big@slots.${S0}.base`] },
+  { name: 'sync.push-envelope-v2', schema: 'syncPushRequest', input: { ...tv, ...household, slots: { [S0]: { base: 0, envelope: { ...envelope, v: 2 } } } }, issues: [`invalid_value@slots.${S0}.envelope.v`] },
+  { name: 'sync.pushed', schema: 'syncPushResponse', input: { now: T1, slots: { [S0]: { state: 'stored', rev: 1 }, [S1]: { state: 'conflict', rev: 7 } } }, issues: [] },
+  { name: 'sync.pushed-conflict-gone', schema: 'syncPushResponse', input: { now: T1, slots: { [S0]: { state: 'conflict', rev: 0 } } }, issues: [] },
+  { name: 'sync.pushed-stored-0', schema: 'syncPushResponse', input: { now: T1, slots: { [S0]: { state: 'stored', rev: 0 } } }, issues: [`too_small@slots.${S0}.rev`] },
+  { name: 'sync.pushed-state-unknown', schema: 'syncPushResponse', input: { now: T1, slots: { [S0]: { state: 'saved', rev: 1 } } }, issues: [`invalid_union@slots.${S0}.state`] },
+  { name: 'sync.pushed-nothing', schema: 'syncPushResponse', input: { now: T1, slots: {} }, issues: ['custom@slots'] },
 ];

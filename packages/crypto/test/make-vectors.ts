@@ -257,6 +257,52 @@ export function makeVectors(): CryptoVectors {
       sealedLabel: { nonce: b64url(h.nonce), ct: b64url(nacl.secretbox(text(h.label), h.nonce, labelKey)) },
     };
   });
+  // Sync across TVs (ADR-018 §B, step 80b1): each household key's slots, section keys and id key;
+  // a source of each kind and a guide; a section sealed, and an empty one.
+  const syncSections = ['fav', 'lineup', 'watch', 'recent', 'settings', 'parental', 'sources'];
+  const arabicFile = String.fromCharCode(0x642, 0x646, 0x648, 0x627, 0x62a) + '.m3u';
+  const sync = [
+    {
+      hk: bytesOf(household[0]!.key),
+      sources: [`http://tv.example.test:8080\nviewer1`, 'http://list.example.test/get.php?type=m3u_plus', `file\n${arabicFile}`],
+      guides: ['https://guide.example.test/epg.xml.gz'],
+      sealed: [
+        { section: 'fav', plain: text('{"v":1,"section":"fav","rev":3,"pruned":0,"items":{},"registers":{}}'), nonce: patternBytes(24, 151) },
+        { section: 'parental', plain: new Uint8Array(0), nonce: patternBytes(24, 152) },
+      ],
+    },
+    {
+      hk: bytesOf(household[1]!.key),
+      sources: [`http://tv.example.test:8080\nviewer2`],
+      guides: ['http://guide.example.test/a.xml', 'http://guide.example.test/b.xml'],
+      sealed: [{ section: 'sources', plain: patternBytes(300, 153), nonce: patternBytes(24, 154) }],
+    },
+  ].map((s) => {
+    const idKey = hkdf(s.hk, new Uint8Array(0), text('sync.id'), 32);
+    const slots: Record<string, string> = {};
+    const keys: Record<string, string> = {};
+    for (const section of syncSections) {
+      slots[section] = b64url(hmac(s.hk, text(`sync.slot.${section}`)));
+      keys[section] = hex(hkdf(s.hk, new Uint8Array(0), text(`sync.${section}`), 32));
+    }
+    const sid = (kind: string, value: string): string => b64url(hmac(idKey, text(`${kind}\n${value}`))).slice(0, 22);
+    return {
+      key: hex(s.hk),
+      sections: syncSections,
+      slots,
+      keys,
+      idKey: hex(idKey),
+      sources: s.sources.map((identity) => ({ identity, sid: sid('source', identity) })),
+      guides: s.guides.map((link) => ({ link, sid: sid('guide', link) })),
+      sealed: s.sealed.map((v) => ({
+        section: v.section,
+        plain: hex(v.plain),
+        nonce: hex(v.nonce),
+        envelope: { v: 1 as const, nonce: b64url(v.nonce), ct: b64url(nacl.secretbox(v.plain, v.nonce, bytesOf(keys[v.section]!))) },
+      })),
+    };
+  });
+
   const linkTvSecretKey = patternBytes(32, 93);
   const linkSenderSecretKey = patternBytes(32, 94);
   const linkNonce = patternBytes(24, 95);
@@ -420,6 +466,7 @@ export function makeVectors(): CryptoVectors {
     relaySession,
     relayLowOrder,
     relayHelper: [relayHelperVector([131, 132, 133], 134, 135), relayHelperVector([141, 142, 143], 144, 145)],
+    sync,
   };
 }
 

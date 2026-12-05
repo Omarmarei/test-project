@@ -14,6 +14,7 @@ import type { CryptoVectors } from '@lablo/crypto/check-vectors';
 import { SAMPLES } from '@lablo/protocol/check-samples';
 import type { RelayRow } from '@lablo/protocol/relay-frames';
 import * as frames from '@lablo/protocol/relay-frames';
+import { SYNC_CT_MAX_BYTES, SYNC_ENVELOPE_MAX_BYTES, SYNC_SECTIONS, syncEnvelopeSchema, syncPullRequestSchema, syncPushRequestSchema, syncSlotId } from '@lablo/protocol/sync';
 import {
   BACKUP_KDF,
   RELAY_ACCEPT_BODY_MAX_BYTES,
@@ -33,11 +34,16 @@ import {
   signDetached,
   sha256,
   signKeyPairFromSeed,
+  newListId,
+  sealSection,
+  sourceSid,
+  syncKeys,
   toBase64Url,
   tokenHash,
   utf8,
   verifyLicenceToken,
 } from '@lablo/crypto';
+import { isSourceId, parseContentKey } from '@lablo/core';
 import type { Container, PlaybackErrorKind, PlayerEngine, PlayMode } from '@lablo/player';
 import type { TelemetryEvent } from '@lablo/protocol';
 import {
@@ -226,7 +232,53 @@ describe("the household's vectors speak the protocol (ADR-016 §B, step 70c)", (
   });
 });
 
+describe("sync's vectors speak the protocol (ADR-018, step 80b1)", () => {
+  it("crypto's syncKeys takes every protocol section, and the vectors' sections are the protocol's", () => {
+    const keys = syncKeys(randomBytes(32), SYNC_SECTIONS);
+    expect(Object.keys(keys.slots)).toEqual([...SYNC_SECTIONS]);
+    for (const v of VECTORS.sync) expect(v.sections).toEqual([...SYNC_SECTIONS]);
+  });
+
+  it('each slot is a slot id, each sealed section an envelope, and they make a pull and a push the server takes', () => {
+    const tv = VECTORS.licence[0]!;
+    for (let i = 0; i < VECTORS.sync.length; i++) {
+      const v = VECTORS.sync[i]!;
+      const household = VECTORS.household[i]!;
+      for (const slot of Object.values(v.slots)) expect(syncSlotId.safeParse(slot).success).toBe(true);
+      const proof = { tvId: tv.tvId, secret: tv.secret, householdId: household.householdId, auth: household.auth };
+      const have: Record<string, number> = {};
+      const pushed: Record<string, { base: number; envelope: unknown }> = {};
+      for (const sealed of v.sealed) {
+        expect(syncEnvelopeSchema.parse(sealed.envelope)).toEqual(sealed.envelope);
+        have[v.slots[sealed.section]!] = 1;
+        pushed[v.slots[sealed.section]!] = { base: 1, envelope: sealed.envelope };
+      }
+      expect(syncPullRequestSchema.parse({ ...proof, have })).toEqual({ ...proof, have });
+      expect(syncPushRequestSchema.parse({ ...proof, slots: pushed })).toEqual({ ...proof, slots: pushed });
+    }
+  });
+
+  it("a source's and a list's household ids are source ids, and content keys carry them", () => {
+    const ids = [...VECTORS.sync.flatMap((v) => [...v.sources, ...v.guides].map((s) => s.sid)), newListId(), sourceSid(randomBytes(32), 'http://list.example.test/a.m3u')];
+    for (const id of ids) {
+      expect(isSourceId(id)).toBe(true);
+      expect(frames.relaySourceId.safeParse(id).success).toBe(true);
+      expect(parseContentKey(`x:${id}:live:123`)).not.toBeNull();
+    }
+  });
+});
+
 describe('the size limits hold for real ciphertexts', () => {
+  it('the largest section seals into an accepted envelope that fits 512 KB; one byte more does not', () => {
+    const key = randomBytes(32);
+    const plainMax = SYNC_CT_MAX_BYTES - 16;
+    const largest = sealSection(new Uint8Array(plainMax), key);
+    expect(syncEnvelopeSchema.safeParse(largest).success).toBe(true);
+    expect(JSON.stringify(largest).length).toBeLessThanOrEqual(SYNC_ENVELOPE_MAX_BYTES);
+    const over = syncEnvelopeSchema.safeParse(sealSection(new Uint8Array(plainMax + 1), key));
+    expect(over.error?.issues.map((i) => `${i.code}@${i.path.join('.')}`)).toEqual(['too_big@ct']);
+  });
+
   it('the largest pairing payload seals into an accepted body; one byte more does not', () => {
     const tv = newBoxKeyPair();
     const largest = sealPairPayload(new Uint8Array(PAIR_PAYLOAD_MAX_BYTES), tv.publicKey);

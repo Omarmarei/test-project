@@ -17,7 +17,9 @@
     "./licence": "./src/licence.ts",
     "./pairing": "./src/pairing.ts",
     "./relay": "./src/relay.ts",
-    "./relay-frames": "./src/relay-frames.ts"
+    "./relay-frames": "./src/relay-frames.ts",
+    "./sync": "./src/sync.ts",
+    "./sync-limits": "./src/sync-limits.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

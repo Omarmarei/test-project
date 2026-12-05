@@ -16,7 +16,7 @@
  * can reach the server through these requests (`licence.test.ts`).
  */
 import * as z from 'zod/mini';
-import { appVersion, base64UrlLength, base64UrlRange, bytes16, bytes32, country, epochMs, MAC_BYTES, nonce24, signature64 } from './wire';
+import { appVersion, base64UrlLength, base64UrlRange, bytes16, bytes32, country, epochMs, householdFields, MAC_BYTES, nonce24, signature64, tvFields } from './wire';
 
 /** The TVs one licence covers (Omar's decision 2). */
 export const LICENCE_SEATS_MAX = 5;
@@ -83,10 +83,7 @@ export const sealedLabelSchema = z.object({
 });
 export type SealedLabel = z.infer<typeof sealedLabelSchema>;
 
-/** The TV's proof: `tvId` and the secret that proves it owns it (step 70b). */
-const tvFields = { tvId: bytes32, secret: bytes32 };
-/** The household's proof: its id and the token that proves the caller holds its key (step 70c). */
-const householdFields = { householdId: bytes32, auth: bytes32 };
+// The TV's and the household's proofs (`tvFields`, `householdFields`) are wire.ts's: sync's requests carry them too.
 /**
  * The app that asks, on every request that answers a token (step 71b2): the token's state follows
  * today's licence rule, which matches on the platform and the version. `trial: false` (step 78x1a)

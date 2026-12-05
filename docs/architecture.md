@@ -3219,7 +3219,7 @@ number = HKDF-SHA256(Np, salt th, "sas", 4) as a big-endian u32 mod 10^6 (the ph
 ```
 `packages/crypto/src/relay-session.ts`. The reasons (randomness from both sides, the commitment that keeps the number from being ground, the replay guard) are in ADR-017's "The session"; what was built is in §3.5.
 
-**E. Sync across TVs (phase 2, ADR-018, step 80; planned in step 80a, nothing built yet)**
+**E. Sync across TVs (phase 2, ADR-018, step 80; planned in step 80a; the keys and the wire built in 80b1)**
 ```
 hk          the household key (B above is the backup's; ADR-016 §B is the household's)
 slot(s)     = b64url(HMAC-SHA256(hk, "sync.slot." + s))       s: fav lineup watch recent settings parental sources
@@ -3231,6 +3231,10 @@ envelope    = {v: 1, nonce, ct: secretbox(gzip(JSON({v, section, rev, pruned, it
 - **The server** keeps one row per household and slot (`rev`, `size`, `updatedAt`) and the ciphertext in the blob store; `POST /v1/sync/pull` and `/push` answer only a TV seated in that household (the seat list's proof), and a push on an old revision gets `conflict`.
 - **The TV** keeps, beside the profile in `kv`, the last document per section and its changes since (stamped in the profile write's transaction), maps its own ids (`s1`, a list's id, `g1`) to the household's, and merges by household time (its clock moved by the server's `now`) with tombstones. No profile version is added.
 - What stays on each TV, the merge rules, the first sync and the order with the backup: ADR-018.
+- **Built in step 80b1:**
+  - **crypto** (`packages/crypto/src/sync.ts`, in the index): `syncKeys(hk, sections)` (slots, section keys, `idKey`; a section name is a lower-case word of up to 16 characters, never `id`), `sourceSid`, `guideSid` (the identity's text is the caller's, built in 80d), `newListId`, `sealSection`/`openSection` (`{v: 1, nonce, ct}`; gzip is the caller's). No core-js module on Chromium 68.
+  - **Shared vectors:** `vectors.json`'s `sync` (both households' keys: seven slots and keys, the id key, an Xtream, an M3U and an Arabic file source, guides, a section sealed and an empty one), checked in Node and on Chromium 68's vectors page (page and worker), plus `syncListId`.
+  - **protocol:** `@lablo/protocol/sync-limits` (schema-free: `SYNC_SECTIONS`, the caps 512 KB / 1 MB / 2 MB / 16 slots, a 4 KB pull body, `SYNC_REV_MAX`, the timings 5 min / 30 s / 1 min / 3 tries, 60 calls in 10 minutes, 180 days) and `@lablo/protocol/sync` (the envelope, the pull and push requests and answers, slots as maps of 32-byte slot ids, `conflict` with `rev` 0 for a slot that's gone). Both outside protocol's index; the samples run on Chromium 68 too. The TV's and the household's proof fields moved to `wire.ts` (`tvFields`, `householdFields`), shared with the licence.
 
 ### 3.4 Telemetry
 
