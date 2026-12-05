@@ -53,7 +53,7 @@ function fakeWorker(handlers: RpcHandlers | null = null): FakeWorker {
 
 /** An engine whose workers are fakes, each kept by its name; the query worker answers the EPG refresh's two questions. */
 function setup(options: Partial<DataEngineOptions> = {}) {
-  const started: Record<WorkerName, FakeWorker[]> = { query: [], ingest: [], epg: [], config: [], pair: [], backup: [], telemetry: [], extras: [], licence: [], relay: [] };
+  const started: Record<WorkerName, FakeWorker[]> = { query: [], ingest: [], epg: [], config: [], pair: [], backup: [], telemetry: [], extras: [], licence: [], relay: [], sync: [] };
   const reports: WorkerError[] = [];
   const make = (name: WorkerName, handlers: RpcHandlers | null = null) => () => {
     const worker = fakeWorker(handlers);
@@ -75,6 +75,7 @@ function setup(options: Partial<DataEngineOptions> = {}) {
     startExtrasWorker: make('extras'),
     startLicenceWorker: make('licence'),
     startRelayWorker: make('relay'),
+    startSyncWorker: make('sync'),
     onWorkerError: (error) => reports.push(error),
     ...options,
   });
@@ -100,6 +101,7 @@ describe('the data engine: onWorkerError', () => {
       ['extras', () => t.engine.scanGuides({ texts: ['news'] }), /^Extras worker failed: Uncaught Error: extras$/],
       ['licence', () => t.engine.checkLicence(LICENCE), /^Licence worker failed: Uncaught Error: licence$/],
       ['relay', () => t.engine.relay().open('http://relay.test', 'en'), /^Relay worker failed: Uncaught Error: relay$/],
+      ['sync', () => t.engine.syncNow({ base: 'http://api.test' }), /^Sync worker failed: Uncaught Error: sync$/],
     ];
     for (let i = 0; i < cases.length; i++) {
       const [name, call, failed] = cases[i]!;
@@ -326,5 +328,30 @@ describe('the data engine: checkLicence (RELAY step 72a)', () => {
     ]);
     expect(t.started.licence).toHaveLength(2);
     expect(t.started.licence.every((worker) => worker.terminated)).toBe(true);
+  });
+
+  it('syncs in a sync worker of its own each run (step 80e2), which ends after, and refuses without one', async () => {
+    const asked: unknown[] = [];
+    const answer = { state: 'synced', failure: null, changed: { sections: ['fav'], sources: { added: [], removed: [] }, guides: { added: [], removed: [] } }, newer: [] };
+    const t = setup({
+      startSyncWorker: () => {
+        const worker = fakeWorker({
+          run: (request: unknown) => {
+            asked.push(request);
+            return answer;
+          },
+        } as unknown as RpcHandlers);
+        t.started.sync.push(worker);
+        return worker;
+      },
+    });
+    expect(await t.engine.syncNow({ base: 'http://x' })).toEqual(answer);
+    expect(await t.engine.syncNow({ base: 'http://y' })).toEqual(answer);
+    expect(asked).toEqual([{ base: 'http://x' }, { base: 'http://y' }]);
+    expect(t.started.sync).toHaveLength(2);
+    expect(t.started.sync.every((worker) => worker.terminated)).toBe(true);
+    // No other worker starts for it.
+    expect(t.started.query.length + t.started.backup.length + t.started.licence.length).toBe(0);
+    await expect(setup({ startSyncWorker: undefined }).engine.syncNow({ base: 'http://x' })).rejects.toThrow('This data engine has no sync worker');
   });
 });

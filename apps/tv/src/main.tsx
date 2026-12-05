@@ -7,6 +7,7 @@ import type { Language, Navigator } from '@lablo/ui';
 import { Spinner, setScreenKeyboardLabels, sharedScreenKeyboard } from '@lablo/ui';
 import { backupRequest, consentOf, declinedOf } from './backup/backup-request';
 import { createBackupSchedule } from './backup/backup-schedule';
+import { createSyncSchedule } from './sync/sync-schedule';
 import { createBackupStart } from './backup/backup-start';
 import { BackupStartApp } from './backup/BackupStartApp';
 import { lookupRequest } from './backup/lookup-request';
@@ -166,8 +167,11 @@ function dataEngine(): DataEngine {
       onBusy: (value) => {
         busy.value = value;
       },
-      // The backup's upload follows every change (step 32c2).
-      onProfileChanged: () => backup.changed(),
+      // The backup's upload follows every change (step 32c2), and the sync's push (step 80e2).
+      onProfileChanged: () => {
+        backup.changed();
+        sync.changed();
+      },
       // Telemetry's `ingest_done` and `epg_match` (step 33b2).
       onRefreshed: (done) => void recordRefresh(done, dataEngine(), (event) => telemetry.record(event), Date.now, funnel),
       // Telemetry's `crash` for a worker's uncaught error (step 33c).
@@ -220,6 +224,16 @@ const backup = createBackupSchedule({
     replaceHeldBackup: (request) => dataEngine().replaceHeldBackup(request),
   },
   request: backupCall,
+  lifecycle: (listener) => platform.onLifecycle(listener),
+});
+/**
+ * The sync with the household (RELAY step 80e2, ADR-018 §G): a pull 10 s after the live screen's
+ * start (after a start's restore) and every 5 minutes while visible, a push 30 s after the last
+ * edit (at most once a minute), at once when hidden; the backup's API base.
+ */
+const sync = createSyncSchedule({
+  engine: { syncNow: (request) => dataEngine().syncNow(request) },
+  request: { base: configRequest.base },
   lifecycle: (listener) => platform.onLifecycle(listener),
 });
 /** The look-up at a start with no profile is running (step 32c2): its backup worker may be in the database. */
@@ -445,7 +459,7 @@ const showFocus = installTestHook(
   config,
   {
     // Telemetry's worker writes the database in the background too (step 33b1), and the licence's (step 72a).
-    idle: () => !lookingUp && backup.idle() && telemetry.idle() && licence.idle(),
+    idle: () => !lookingUp && backup.idle() && telemetry.idle() && licence.idle() && sync.idle(),
     uploadNow: () => backup.uploadNow(),
   },
   telemetry,
@@ -1248,6 +1262,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   telemetry.start();
   // The licence's first run once this screen has painted (step 72a); not stopped by the gate.
   licence.start();
+  // The sync (step 80e2): its first pull 10 s on; stopped by the gate, not by the lock.
+  sync.start();
   // The lock (step 72c): over the live list and the covered screens, the lock card; Settings and the rest stay open.
   // Locked already (the last start's hint): the card at once.
   const covered = [GUIDE_SCREEN, DETAILS_SCREEN, NOW_SCREEN, MOVIES_SCREEN, SERIES_SCREEN, MOVIE_SCREEN, SHOW_SCREEN, SEARCH_SCREEN, HOME_SCREEN, HOME_DETAILS, 'player', 'tracks', FAVOURITES_SCREEN, NEW_LIST_SCREEN];
@@ -1277,6 +1293,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       refreshes = null;
       backup.stop();
       telemetry.stop();
+      sync.stop();
     },
     resume: () => {
       // The live list's preview again (step 67c), with no move.
@@ -1285,6 +1302,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       if (refreshHold.holders() === 0) startRefreshes(live, guide, [movies, series], search, home, readFacts);
       backup.start();
       telemetry.start();
+      sync.start();
     },
   };
 }
