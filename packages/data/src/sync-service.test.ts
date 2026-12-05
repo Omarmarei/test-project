@@ -94,6 +94,8 @@ class House {
   /** The status every call of that kind gets instead of its answer. */
   refuse: { kind: Kind; status: number } | null = null;
   offline = false;
+  /** A slot the next push's answer leaves out (it is stored all the same). */
+  omit: string | null = null;
 
   readonly transport: ByteTransport = { get: (url, request) => this.answer(url, request ?? {}) };
 
@@ -156,7 +158,8 @@ class House {
         continue;
       }
       this.rows[slot] = { rev: base + 1, at: time.t, envelope };
-      slots[slot] = { state: 'stored', rev: base + 1 };
+      if (slot === this.omit) this.omit = null;
+      else slots[slot] = { state: 'stored', rev: base + 1 };
     }
     return respond(200, JSON.stringify({ now: time.t, slots }));
   }
@@ -361,6 +364,25 @@ describe('the sync service: two TVs', () => {
     expect(sectionsPushed(from)).toEqual([]);
   });
 
+  it("joins a list to the household's with nothing to push, and takes the household's other lists", async () => {
+    const house = new House();
+    const a = await makeTv(house, { ...profile({ sources: [S1] }), favourites: [fav(K1), fav(K2)], favouriteLists: [{ id: 'l1', name: 'Kids', keys: [K1] }, { id: 'l2', name: 'News', keys: [K2] }] });
+    const b = await makeTv(house, withFav(K1)(profile({ sources: [S1] })));
+    synced(await run(a));
+    synced(await run(b));
+    expect(house.pushes(b.tvId)).toHaveLength(0);
+    const lists = (await profileOf(b)).favouriteLists ?? [];
+    expect(lists.map((l) => [l.name, l.keys]).sort()).toEqual([
+      ['Kids', [K1]],
+      ['News', [K2]],
+    ]);
+    // B's own list is joined, not replaced by a copy under the household's id.
+    expect(lists.find((l) => l.name === 'Kids')?.id).toBe('l1');
+    synced(await run(b));
+    synced(await run(a));
+    expect(house.calls.filter((call) => call.kind === 'push')).toHaveLength(1);
+  });
+
   it("takes an edit from one TV to the other's profile: an added favourite, then a removed one", async () => {
     const { a, b } = await union();
     await edit(a, withFav(K3));
@@ -475,6 +497,19 @@ describe('the sync service: during a run', () => {
     expect(favKeys(await profileOf(b))).toEqual([K1, K2]);
   });
 
+  it('counts a slot the push answer leaves out as a conflict: it pulls again', async () => {
+    const house = new House();
+    const a = await makeTv(house, profile({ sources: [S1] }));
+    synced(await run(a));
+    await edit(a, withFav(K1));
+    await edit(a, (p) => ({ ...p, prayerOff: true }));
+    house.omit = slotOf('fav');
+    synced(await run(a));
+    expect(house.calls.slice(-3).map((call) => call.kind)).toEqual(['pull', 'push', 'pull']);
+    expect(((await stateOf(a, 'fav')) as SectionState).base?.rev).toBe(2);
+    expect(((await stateOf(a, 'settings')) as SectionState).base?.rev).toBe(2);
+  });
+
   it('ends the run after three conflicts, keeping what it settled', async () => {
     const house = new House();
     const a = await makeTv(house, profile({ sources: [S1] }));
@@ -562,10 +597,10 @@ describe('the sync service: refusals', () => {
       if (how === 'unseat') house.unseat(a.master);
       else if (how === 'pull 404') house.refuse = { kind: 'pull', status: 404 };
       else {
-        // Another TV's favourite waits at the household: a TV whose push is refused doesn't take it.
+        // Another TV's favourite waits at the household: a TV whose push (of settings) is refused doesn't take it.
         const b = await makeTv(house, withFav(K3)(profile({ sources: [S1] })));
         synced(await run(b));
-        await edit(a, withFav(K2));
+        await edit(a, (p) => ({ ...p, prayerOff: true }));
         house.refuse = { kind: 'push', status: 401 };
       }
       const before = await profileOf(a);
