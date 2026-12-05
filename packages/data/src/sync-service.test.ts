@@ -396,6 +396,39 @@ describe('the sync service: two TVs', () => {
     expect(house.calls.filter((call) => call.kind === 'push')).toHaveLength(1);
   });
 
+  it("joins two TVs' default lists made apart (step 80h4): each first star came before a run brought the other's", async () => {
+    // The app's first star makes the unnamed "Favourites" (`name: null`).
+    const star = (key: string) => (p: ProfileDoc): ProfileDoc => ({ ...p, favourites: [...p.favourites, fav(key)], favouriteLists: [{ id: 'fav', name: null, keys: [key] }] });
+    const house = new House();
+    const a = await makeTv(house, profile({ sources: [S1] }));
+    const b = await makeTv(house, profile({ sources: [S1] }));
+    synced(await run(a));
+    synced(await run(b));
+    await edit(a, star(K1));
+    await edit(b, star(K2));
+    synced(await run(a));
+    expect(synced(await run(b)).changed.sections).toEqual(['fav']);
+    synced(await run(a));
+    const fav0 = house.doc('fav') as SyncDoc;
+    expect(Object.keys(fav0.items).filter((id) => id.startsWith('l:'))).toHaveLength(1);
+    for (const tv of [a, b]) {
+      const p = await profileOf(tv);
+      expect(favKeys(p)).toEqual([K1, K2]);
+      expect(p.favouriteLists).toEqual([{ id: 'fav', name: null, keys: [K1, K2] }]);
+    }
+    // They come to rest: as at a first sync, a joined list takes a round more, then runs push nothing.
+    const pushes = (): Call[] => house.calls.filter((call) => call.kind === 'push');
+    let before = pushes().length;
+    synced(await run(b));
+    synced(await run(a));
+    expect(pushes().slice(before).map((call) => Object.keys(call.body.slots as object))).toEqual([[slotOf('fav')]]);
+    before = pushes().length;
+    synced(await run(b));
+    synced(await run(a));
+    expect(pushes()).toHaveLength(before);
+    expect((await profileOf(b)).favouriteLists).toEqual([{ id: 'fav', name: null, keys: [K1, K2] }]);
+  });
+
   it("takes an edit from one TV to the other's profile: an added favourite, then a removed one", async () => {
     const { a, b } = await union();
     await edit(a, withFav(K3));

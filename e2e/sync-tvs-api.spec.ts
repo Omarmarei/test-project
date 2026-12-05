@@ -760,7 +760,7 @@ test('80h3: a third TV joins with a union and takes the household’s PIN; remov
         await household(a, b, fa!, fb!, [`e2e-api-80h3-a-${stamp}`, `e2e-api-80h3-b-${stamp}`]);
       });
 
-      await test.step('A sets a PIN from the rail and stars row 1, then pushes; B’s On run brings both; B stars row 2 into that list and pushes', async () => {
+      await test.step('A sets a PIN from the rail and stars row 1, then pushes; B, before any run brought A’s, stars row 2 into a "Favourites" of its own; B’s run joins the two into one list and brings A’s PIN (step 80h4)', async () => {
         const pushesA = syncs(fa!, 'push').length;
         await toLive(a);
         await setPinFromRail(a, pinA);
@@ -773,21 +773,19 @@ test('80h3: a third TV joins with a union and takes the household’s PIN; remov
         starA = (await favourites(a.page))[0]!;
         await pushedAfter(a, fa!, pushesA);
         expect(await storedPin(b.page)).toBeNull();
-        // (B pulls before it stars: a "Favourites" B made before seeing A's would stay a second list, step 80h4.)
-        await toLive(b);
-        await liveToTvs(b, 2);
-        await syncNow(b, fb!);
-        expect(await storedPin(b.page)).toEqual(await storedPin(a.page));
-        expect(await listsOf(b)).toEqual([[null, [starA]]]);
+        expect(await listsOf(b)).toEqual([]);
+        // B's first star makes a "Favourites" of its own: no run has brought A's yet. Its run after
+        // the star joins the two (they once stayed two lists on every TV, step 80h4).
         const pushesB = syncs(fb!, 'push').length;
         await toLive(b);
         await play(b, 2);
         await star(b, true);
         await b.remote.go('BACK', 'live/channels/2');
+        await pushedAfter(b, fb!, pushesB);
         await expect.poll(() => favourites(b.page)).toHaveLength(2);
         starB = (await favourites(b.page)).find((key) => key !== starA) ?? '';
-        await pushedAfter(b, fb!, pushesB);
-        expect(await listsOf(b)).toEqual([[null, [starA, starB].sort()]]);
+        await expect.poll(() => listsOf(b)).toEqual([[null, [starA, starB].sort()]]);
+        expect(await storedPin(b.page)).toEqual(await storedPin(a.page));
       });
 
       await test.step('C, on its own: onboarding sets a PIN of its own, and C stars row 3', async () => {
