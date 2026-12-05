@@ -22,6 +22,9 @@
  *   another reason (a member of a list it skipped, a pin to a guide it lacks) stay pending.
  * - **The ids follow the profile** (`idsIn`): a source, list or guide the profile no longer has
  *   leaves the map, since its local id can come back for a new one (`nextSourceId`).
+ * - **A write stamps the sections it touched** (`touchedSections`, step 80d3b1): those with a field
+ *   that is another object after it; a `sources` field counts as all of them. The writers'
+ *   transactions are in `sync-write.ts`.
  *
  * Worker code: no `split`, `Map` or `Set`; ids that are Object.prototype's names are own
  * properties.
@@ -352,6 +355,33 @@ export function stampSections(states: SectionStates, profile: ProfileDoc, ids: S
     out[section] = draft.state(states[section] as SectionState);
   }
   return out;
+}
+
+/** The profile fields each section's values are read from (`sectionValues` and the readers it calls). */
+const SECTION_FIELDS: { readonly [S in SectionName]: readonly string[] } = {
+  sources: ['sources', 'guides', 'epgOffsets', 'backupLogins'],
+  fav: ['favourites', 'favouriteLists'],
+  lineup: ['channelEdits', 'cleanNames', 'epgOverrides', 'groupOrder', 'hiddenGroups'],
+  watch: ['progress', 'shows'],
+  recent: ['channels'],
+  settings: ['follows', 'prayer', 'hijri', 'prayerOff'],
+  parental: ['parental'],
+};
+
+/**
+ * The sections whose values a write from `before` to `after` may have changed, in stamping order:
+ * those with a field (`SECTION_FIELDS`) that isn't the same object in both (step 80d3b1). An edit
+ * spreads the document, so the fields it leaves keep their objects: most writes (a position saved,
+ * a channel played) touch one section, and a profile at the caps takes about 25 ms to stamp whole
+ * on a PC. A change to a `sources` field counts as every section: the ids every key goes through,
+ * and a removal's cascade.
+ */
+export function touchedSections(before: ProfileDoc, after: ProfileDoc): SectionName[] {
+  const was = before as unknown as Readonly<Record<string, unknown>>;
+  const now = after as unknown as Readonly<Record<string, unknown>>;
+  const differs = (section: SectionName): boolean => SECTION_FIELDS[section].some((field) => was[field] !== now[field]);
+  if (differs('sources')) return SYNC_STATE_SECTIONS.slice();
+  return SYNC_STATE_SECTIONS.filter(differs);
 }
 
 /** The ids of the sources, lists and guides `profile` has; `ids` itself when that is all of them. */
