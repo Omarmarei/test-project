@@ -32,7 +32,8 @@ import type { EpgRefreshOptions, RefreshOptions } from './engine';
  *   stores its account's formats and zone, which the player reads).
  * - **Now** (step 22b): `refreshNow` reads the guides at once when the user changed the list, or
  *   right after the pass running. A new guide is due at once, a removed one is deleted and a
- *   moved one gets its new rank, with no download. The catalogs wait for the next check.
+ *   moved one gets its new rank, with no download. The catalogs wait for the next check, unless
+ *   a sync added a source (step 80f2, `refreshNow(true)`): then the pass checks them first.
  */
 
 /** The first check after the start, and after the app is visible again. */
@@ -87,10 +88,12 @@ export interface RefreshScheduler {
   /**
    * Reads the guides now (the user changed the list): at once, or right after the pass running
    * (several calls meanwhile share one pass). Only the guides: a catalog that is due waits for
-   * the next check, `CHECK_MS` after this pass. Resolves when that pass has ended, whatever it
-   * did; at once when disposed.
+   * the next check, `CHECK_MS` after this pass. `catalogs` (step 80f2: a sync added a source)
+   * makes it a whole check: the catalogs that are due first, a source with none among them (one
+   * call with it is enough for the pass several calls share). Resolves when that pass has ended,
+   * whatever it did; at once when disposed.
    */
-  refreshNow(): Promise<void>;
+  refreshNow(catalogs?: boolean): Promise<void>;
   /** Stops the checks and cancels a refresh it runs. */
   dispose(): void;
 }
@@ -124,8 +127,8 @@ export function createRefreshScheduler(options: SchedulerOptions): RefreshSchedu
   let unsubscribe: (() => void) | null = null;
   /** A catalog committed since the guides were last read: every guide is read next. */
   let readAll = false;
-  /** `refreshNow` came while a pass ran: a guides pass follows it. */
-  let again = false;
+  /** `refreshNow` came while a pass ran: a pass follows it, with the catalogs when `true` (`null`: none asked). */
+  let again: boolean | null = null;
   /** `refreshNow` calls the next pass settles. */
   let waiting: (() => void)[] = [];
 
@@ -218,9 +221,10 @@ export function createRefreshScheduler(options: SchedulerOptions): RefreshSchedu
     running = false;
     for (const settle of settles) settle();
     if (disposed) return;
-    if (again) {
-      again = false;
-      check(false);
+    if (again !== null) {
+      const catalogs = again;
+      again = null;
+      check(catalogs);
       return;
     }
     if (hidden) return;
@@ -244,12 +248,12 @@ export function createRefreshScheduler(options: SchedulerOptions): RefreshSchedu
         }) ?? (() => undefined);
       schedule(firstMs);
     },
-    refreshNow(): Promise<void> {
+    refreshNow(catalogs = false): Promise<void> {
       if (disposed) return Promise.resolve();
       return new Promise<void>((resolve) => {
         waiting.push(resolve);
-        if (running) again = true;
-        else check(false);
+        if (running) again = again === true || catalogs;
+        else check(catalogs);
       });
     },
     dispose(): void {

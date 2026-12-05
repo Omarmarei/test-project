@@ -991,13 +991,17 @@ export class DataEngine {
 
   /**
    * One sync with the household (step 80e2, ADR-018 §G) in a sync worker of its own, started now
-   * and ended when it answers: it pulls, merges, pushes and commits (`SyncRunResult`). Not in the
-   * refresh slot; main's schedule runs one at a time.
+   * and ended when it answers: it pulls, merges, pushes and commits (`SyncRunResult`). When its
+   * commits changed a section (step 80f2), the query worker reloads before this resolves, so the
+   * next read sees them (a reload that fails still answers). Not in the refresh slot; main's
+   * schedule runs one at a time.
    */
   syncNow(request: SyncRunRequest): Promise<SyncRunResult> {
     const start = this.options.startSyncWorker;
     if (start === undefined) return Promise.reject(new Error('This data engine has no sync worker'));
-    return this.withWorker('sync', start, createSyncClient, (client) => client.call('run', request));
+    return this.withWorker('sync', start, createSyncClient, (client) => client.call('run', request)).then((answer) =>
+      'changed' in answer && answer.changed.sections.length > 0 ? this.query.call('reload').then(() => answer, () => answer) : answer,
+    );
   }
 
   /**
