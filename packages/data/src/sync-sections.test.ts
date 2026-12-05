@@ -369,10 +369,30 @@ describe('recent', () => {
     expect(sectionValues(twice, 'recent', IDS).items[`c:x:${SA}:live:1`]?.started).toBe(30);
   });
 
-  it("gives back the same profile from its own values, minus a list that isn't mapped", () => {
+  it("gives back the same profile from its own values, a list that isn't mapped included (step 80e1a)", () => {
     const out = applySection(start, 'recent', docOf('recent', sectionValues(start, 'recent', IDS)), IDS).profile;
-    const { list: _dropped, ...third } = start.channels[2] as LastChannel;
-    expect(out.channels).toEqual([start.channels[0], start.channels[1], third]);
+    expect(out.channels).toStrictEqual(start.channels);
+  });
+
+  it("keeps this TV's unmapped list only for the same play, and never a mapped list the household's entry lacks", () => {
+    const values = sectionValues(start, 'recent', IDS).items;
+    const third = values[`c:x:${SB}:live:3`] as Record<string, unknown>;
+    const first = values[`c:x:${SA}:live:1`] as Record<string, unknown>;
+    const { list: _mapped, ...firstBare } = first;
+    const doc = docOf('recent', { items: { [`c:x:${SB}:live:3`]: { ...third, started: 11 }, [`c:x:${SA}:live:1`]: firstBare }, registers: {} });
+    const out = applySection(start, 'recent', doc, IDS).profile;
+    const { list: _l1, ...one } = start.channels[0] as LastChannel;
+    const { list: _l9, ...three } = start.channels[2] as LastChannel;
+    expect(out.channels).toEqual([one, start.channels[1], { ...three, started: 11 }]);
+    // The household's entry naming a list wins over this TV's unmapped one.
+    const named = docOf('recent', { items: { [`c:x:${SB}:live:3`]: { ...third, list: LA } }, registers: {} });
+    expect(applySection(start, 'recent', named, IDS).profile.channels.find((c) => c.item.key === 'x:s2:live:3')?.list).toBe('l1');
+    // A channel played from no list gets no `list` key.
+    const plain = profile({ channels: [channel('x:s1:live:5', 40)] });
+    expect(applySection(plain, 'recent', docOf('recent', sectionValues(plain, 'recent', IDS)), IDS).profile.channels).toStrictEqual(plain.channels);
+    // A repeated channel: the play sent is the first (the newest).
+    const twice = profile({ channels: [channel('x:s2:live:3', 10, { list: 'l9' }), channel('x:s2:live:3', 5, { list: 'l9' })] });
+    expect(applySection(twice, 'recent', docOf('recent', sectionValues(twice, 'recent', IDS)), IDS).profile.channels).toEqual([twice.channels[0]]);
   });
 
   it("finds a new channel's item through itemOf, keeps this TV's own item, and leaves out one it can't find", () => {
