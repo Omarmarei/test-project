@@ -14,6 +14,7 @@ import type { PhoneOutcome, PhoneRelayEvents, PhoneSocket } from '../apps/web/sr
 import { PhoneRelay, newPhoneSeatKey } from '../apps/web/src/remote/phone-relay';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { fromBase64Url, newBoxKeyPair, toBase64Url } from '@lablo/crypto';
+import { RELAY_TRUST_ASK_MS } from '@lablo/protocol/relay-frames';
 import { HelperPhone, socketAt, until } from './helper-phone';
 import { expectAnswer, expectShown, notice, pushAlert, shownAlert } from './alerts';
 import type { ApiFront } from './api-front';
@@ -1561,7 +1562,8 @@ for (const { locale, tag, n } of [
  * Step 79b3a, the TV listens for its helpers: a phone kept through the QR's "Allow" with a real
  * helper key pair, then played in Node (e2e/helper-phone.ts) from its own room at its own address
  * (a /64 of 2001:db8:79b3::/48), knocking on the door its `trusted` named. Until 79d a helper's
- * requests are refused; 79b3b adds what the TV shows, in en and ar.
+ * requests are refused; 79b3b adds what the TV shows, in en and ar. Step 79e3 adds a hello with
+ * Mum's key and a proof of another key pair, refused.
  */
 test('the helper listener (step 79b3a): "Allow" opens the TV\'s door; a helper\'s knock is taken and its key refused; a reload listens again; removing the phone byes it and closes the door', async ({ page }) => {
   test.setTimeout(180_000);
@@ -1619,6 +1621,17 @@ test('the helper listener (step 79b3a): "Allow" opens the TV\'s door; a helper\'
         qr.relay.close();
         await expect(screen).toHaveAttribute('data-phone', 'left');
         await taken(helperPhone(tvKey), door);
+      });
+
+      await test.step("a hello with Mum's key but another pair's proof: refused, and the TV leaves its room (step 79e3)", async () => {
+        // Someone who learnt Mum's public key but not her secret one proves with a pair of their own.
+        const forged = { ...mum, keys: { publicKey: mum.keys.publicKey, secretKey: newBoxKeyPair().secretKey } };
+        const forger = new HelperPhone(REMOTE_RELAY_ORIGIN, fromBase64Url(tvKey)!, forged, `2001:db8:79b3:${block}::3`);
+        open.push(forger);
+        await knocks(forger, door, 202);
+        const hello = await forger.hello('en', 10_000);
+        expect(await forger.next(10_000)).toEqual({ k: 'ack', re: hello, why: 'refused' });
+        await until('the TV out of the refused room', () => !forger.tvThere, 10_000);
       });
 
       await test.step('a reload: the start listens again by itself', async () => {
@@ -2169,9 +2182,10 @@ const ADULT_GROUP = catalog.liveCategories.find((c) => c.id === catalog.live.fin
  * source's groups without the locked 18+ one, a group's channels as rows that play nothing, each
  * with its Edit. The TV unlocked with its PIN on its rail: the helper's groups still lack it. From
  * the phone, "Radio Test" hidden and a new list made from the picker with a channel in it: the
- * TV's rail shows both. Gran from Node: its key, play and search refused, its lineup without the
- * locked group, which it can't open (`missing`). Four phone joins a locale (the two QR joins, the
- * page's connect, Gran's). Text-fit at 412 and 320 px.
+ * TV's rail shows both. Gran from Node: its key, text (step 79e3), play and search refused, its
+ * lineup without the locked group, which it can't open or hide (`missing`; the hide from 79e3).
+ * Four phone joins a locale (the two QR joins, the page's connect, Gran's). Text-fit at 412 and
+ * 320 px.
  */
 for (const { locale, tag, n } of [
   { locale: 'en-US', tag: 'en', n: 1 },
@@ -2327,7 +2341,7 @@ for (const { locale, tag, n } of [
           await page.screenshot({ path: `artifacts/screenshots/helper-lineup-${tag}-tv.png`, animations: 'disabled' });
         });
 
-        await test.step('Gran from Node: its key, play and search refused; its lineup without the locked group, which it cannot open', async () => {
+        await test.step('Gran from Node: its key, text, play and search refused; its lineup without the locked group, which it can neither open nor hide', async () => {
           const helper = new HelperPhone(REMOTE_RELAY_ORIGIN, fromBase64Url(tvKey)!, gran, `2001:db8:79d1:${block}::2`);
           open.push(helper);
           await expect.poll(() => helper.knock(door), { message: 'the door answers 202', intervals: [500, 1000, 2000], timeout: 20_000 }).toBe(202);
@@ -2342,12 +2356,16 @@ for (const { locale, tag, n } of [
           const refused = (body: Record<string, unknown>): Promise<unknown> => ask(body).then((answer) => expect(answer).toMatchObject({ k: 'ack', why: 'refused' }));
           await refused({ k: 'key', key: 'DOWN' });
           await refused({ k: 'search', query: 'Test', from: 0 });
+          // A text too (step 79e3): nothing a helper sends drives what the TV shows.
+          await refused({ k: 'text', f: 1, text: 'Test', done: false });
           const sources = (await ask({ k: 'lineup', of: { t: 'sources' }, from: 0 })) as { rows: Array<{ src: string }> };
           const src = sources.rows[0]!.src;
           const read = (await ask({ k: 'lineup', of: { t: 'groups', src }, from: 0 })) as { k: string; rows: Array<{ name: string; hidden?: boolean }> };
           expect(read.k).toBe('lineup');
           expect(read.rows.map((row) => [row.name, row.hidden === true])).toEqual(LINEUP_GROUPS.map(([group]) => [group, group === 'Radio Test']));
           expect(await ask({ k: 'lineup', of: { t: 'group', src, name: ADULT_GROUP }, from: 0 })).toMatchObject({ k: 'ack', why: 'missing' });
+          // Nor can it change that group while the TV is unlocked (step 79e3): the PIN stays on the TV.
+          expect(await ask({ k: 'edit', edit: { kind: 'group', change: { op: 'hide', group: { src, name: ADULT_GROUP } } } })).toMatchObject({ k: 'ack', why: 'missing' });
           const news = (await ask({ k: 'lineup', of: { t: 'group', src, name: 'Test News' }, from: 0 })) as { rows: Array<{ key: string; name: string }> };
           expect(news.rows.map((row) => row.name)).toEqual(LINEUP_NEWS.map(([, channel]) => channel));
           await refused({ k: 'play', key: news.rows[0]!.key });
@@ -2364,6 +2382,75 @@ for (const { locale, tag, n } of [
     expect(errors).toEqual([]);
   });
 }
+
+/**
+ * Step 79e3, the approval's guards no earlier e2e reached: on a TV with a parental PIN, a phone's
+ * `trust` asks the question; "Allow" opens the PIN pad, whose BACK refuses the phone; asked again,
+ * "Allow" and the PIN keep it. A third `trust` left to the question's end (main's clock moved past
+ * its two minutes; the relay worker keeps real time) is refused. English only: no new words.
+ */
+test('the approval\'s PIN (step 79e3): "Allow" on a TV with a PIN asks it first; the pad\'s BACK refuses the phone, the PIN keeps it; the question\'s end refuses it', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const rooms = await routeRooms(page, `2001:db8:79e3:${(0x100 + SEED).toString(16)}::1`);
+  const screen: Locator = page.getByTestId('remote');
+  const pad = page.getByTestId('pin');
+  const open: { close(): void }[] = [];
+  const refused = { ok: true, answer: { k: 'ack', re: expect.any(Number), why: 'refused' } };
+  await page.clock.install();
+
+  try {
+    await withFront(async (front) => {
+      const query = `locale=en-US&api=${encodeURIComponent(front.origin)}`;
+      await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
+      await restartWith(page, { parental: pinFields(PIN) }, `/?${query}`);
+      await settled(page.getByTestId('live'));
+      await openSettings(remote, 'RIGHT');
+      await toSettingsRow(remote, 'remote');
+      await remote.press('OK');
+      await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+      await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+      expect(rooms.opened()).toBe(1);
+      const phone = await nodePhone((await screen.getAttribute('data-link'))!, 'en');
+      open.push(phone.relay);
+      await expect(screen).toHaveAttribute('data-view', 'paired');
+      const ask = (name: string): Promise<PhoneOutcome> => phone.relay.request({ k: 'trust', key: helperKey(), name });
+
+      await test.step('"Allow" opens the PIN pad; its BACK refuses the phone', async () => {
+        const asked = ask('Mum');
+        await expectShown(page, 'phone-trust');
+        await remote.go('OK', 'pin/pad/0');
+        await expect(pad).toHaveCount(1);
+        await remote.press('BACK');
+        expect(await asked).toEqual(refused);
+        await expect(pad).toHaveCount(0);
+        await expectShown(page, '');
+      });
+
+      await test.step('asked again: "Allow" and the PIN keep the phone', async () => {
+        const asked = ask('Mum');
+        await expectShown(page, 'phone-trust');
+        await remote.go('OK', 'pin/pad/0');
+        await typePin(remote, PIN);
+        expect(await asked).toMatchObject({ ok: true, answer: { k: 'trusted' } });
+        await expect(pad).toHaveCount(0);
+        await expectShown(page, '');
+      });
+
+      await test.step('a question left to its end refuses the phone', async () => {
+        const asked = ask('Gran');
+        await expectShown(page, 'phone-trust');
+        await page.clock.fastForward(RELAY_TRUST_ASK_MS + 1_000);
+        expect(await asked).toEqual(refused);
+        await expectShown(page, '');
+      });
+    });
+  } finally {
+    for (const one of open) one.close();
+  }
+  expect(errors).toEqual([]);
+});
 
 /** The player's options as the TV's profile keeps them (Settings › Player's own; null: all at their defaults). */
 function playerOptions(page: Page): Promise<unknown> {

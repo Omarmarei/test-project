@@ -804,6 +804,23 @@ step 79e2"). Its wire recorder and the relay's record are step 78i's, shared in 
   `pnpm exec playwright test -c playwright.web.config.ts --project=tv-helpers e2e/helper-no-plaintext.spec.ts --workers=1`
   (about 30 s).
 
+## The approval's guards, end to end (step 79e3)
+
+Every guard of a helper's approval and reach fails some `tv-helpers` e2e when broken (ADR-017's
+"Built in step 79e3"). The en-only "the approval's PIN (step 79e3)" in
+`e2e/phone-remote-api.spec.ts` holds the PIN before "Allow", the pad's BACK and the question's end
+(by `page.clock`: main's timers move, the relay worker's don't).
+
+- **When a step-79 e2e fails after a change to `companion.ts`, `helper-listener.ts`,
+  `relay-service.ts`'s hello or `trust`, `helper-link.ts`, `helper-requests.ts` or `phone-edits.ts`:**
+  the failing assertion names the guard: a `refused` or `missing` that came back as done or
+  `trusted`, a knock taken that should be refused, a `bye` that never came.
+- **Mutating a guard by hand:** `pnpm web:db`, change the guard (the TV's files need no build:
+  Vite serves them), then
+  `pnpm exec playwright test -c playwright.web.config.ts --project=tv-helpers --workers=1 --grep-invert=ar-SA`
+  (every step-79 e2e in English, about 75 s), and put the file back. The 18 mutants step 79e3 ran
+  are listed in ADR-017's "Built in step 79e3".
+
 ## The backup (step 32a)
 
 Where a TV keeps its encrypted profile (architecture.md §3.3 B and "Built in step 32a"). The work
