@@ -375,7 +375,7 @@ export default defineConfig(
           default: 'disallow',
           rules: [
             { target: ['*'], allow: 'src/index.ts' },
-            { target: ['data'], allow: ['src/client.ts', 'src/query.worker.ts', 'src/ingest.worker.ts', 'src/epg.worker.ts', 'src/config.worker.ts', 'src/pair.worker.ts', 'src/backup.worker.ts', 'src/telemetry.worker.ts', 'src/extras.worker.ts', 'src/licence.worker.ts', 'src/relay.worker.ts', 'src/check-backup.ts'] },
+            { target: ['data'], allow: ['src/client.ts', 'src/query.worker.ts', 'src/ingest.worker.ts', 'src/epg.worker.ts', 'src/config.worker.ts', 'src/pair.worker.ts', 'src/backup.worker.ts', 'src/telemetry.worker.ts', 'src/extras.worker.ts', 'src/licence.worker.ts', 'src/relay.worker.ts', 'src/sync.worker.ts', 'src/check-backup.ts'] },
             { target: ['core'], allow: ['src/check-qr.ts', 'src/qr.ts', 'src/sync-merge.ts'] },
             { target: ['crypto'], allow: ['src/check-vectors.ts', 'src/backup-code.ts'] },
             // platform-tizen's Samsung Checkout (step 76a2), which only licence.js imports (main.js never holds it).

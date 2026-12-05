@@ -310,6 +310,8 @@ export interface DataEngineOptions {
   startLicenceWorker?: () => WorkerLike;
   /** The phone remote's companion worker (step 77c2a); an engine without one opens no room. */
   startRelayWorker?: () => WorkerLike;
+  /** The sync worker (step 80e1b), one per run; step 80e2's schedule starts it. */
+  startSyncWorker?: () => WorkerLike;
   /** The clock `due` EPG refreshes are decided by (default `Date.now`). */
   now?: () => number;
   /** How long after the last remote key the UI counts as idle again (default 1000 ms). */

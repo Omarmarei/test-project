@@ -1213,6 +1213,45 @@ export function putProfileOver(store: IDBObjectStore, doc: AnyProfile, now: numb
 }
 
 /**
+ * `doc`, a stored document, as this version's profile (upgraded in memory), or `null` when it is
+ * none, a newer app's or can't be read. The sync reads documents this way (steps 80d3b and 80e1b).
+ */
+export function readableProfile(doc: unknown): ProfileDoc | null {
+  if (doc === undefined || doc === null) return null;
+  try {
+    const result = migrateProfile(doc);
+    return result.newer ? null : (result.doc as ProfileDoc);
+  } catch (error) {
+    if (error instanceof ProfileError) return null;
+    throw error;
+  }
+}
+
+/** The current profile as stored, in a running transaction over the profile store: `then` gets it (`undefined`: none). */
+export function getStoredProfile(store: IDBObjectStore, then: (doc: unknown) => void): void {
+  onSuccess(store.get(CURRENT), (value) => {
+    const record = value as ProfileRecord | undefined;
+    then(record === undefined ? undefined : record.doc);
+  });
+}
+
+/**
+ * The sync's commit (step 80e1b) in a running transaction over the profile and kv stores: `settle`
+ * gets the current profile as this version's (`readableProfile`: `null` when there is none, it is
+ * a newer app's or can't be read) and returns the document to put (`null`, or the one it got:
+ * nothing is put). The put isn't stamped (the commit puts the sync state it settled with it) and
+ * makes no snapshot (step 80f adds one for an apply that removes a lot).
+ */
+export function putSyncedProfile(store: IDBObjectStore, now: number, settle: (doc: ProfileDoc | null) => ProfileDoc | null): void {
+  getStoredProfile(store, (stored) => {
+    const doc = readableProfile(stored);
+    const next = settle(doc);
+    if (next === null || next === doc) return;
+    store.put({ id: CURRENT, savedAt: now, doc: next } satisfies ProfileRecord);
+  });
+}
+
+/**
  * The guides' time offsets in the current profile (step 24b; `epgOffsetsOf`), read without
  * upgrading or writing it: `{}` when there is no profile. The query worker reads them at each
  * reload.

@@ -25,8 +25,7 @@
  */
 
 import { onSuccess } from './idb';
-import type { ProfileDoc } from './profile';
-import { ProfileError, emptyProfile, migrateProfile } from './profile';
+import { emptyProfile, readableProfile } from './profile';
 import { STORE } from './schema';
 import type { SectionState, SyncIdsRecord } from './sync-state';
 import { SYNC_IDS_KEY, idsIn, sectionStateOf, stampSections, syncIdsRecordOf, syncSectionKey, touchedSections, withoutNewTombstones } from './sync-state';
@@ -37,18 +36,6 @@ import { restoredIds } from './sync-sources';
 export interface StampOptions {
   /** A restore (a backup, a snapshot): it removes nothing elsewhere, and keeps only the ids the profiles agree on (see the header). */
   readonly restore?: boolean;
-}
-
-/** `doc` as this version's profile, or `null` when it is none, a newer app's or can't be read. */
-function readable(doc: unknown): ProfileDoc | null {
-  if (doc === undefined || doc === null) return null;
-  try {
-    const result = migrateProfile(doc);
-    return result.newer ? null : (result.doc as ProfileDoc);
-  } catch (error) {
-    if (error instanceof ProfileError) return null;
-    throw error;
-  }
 }
 
 /**
@@ -62,9 +49,9 @@ export function stampProfileWrite(tx: IDBTransaction, before: unknown, after: un
   onSuccess(kv.get(SYNC_IDS_KEY), (value) => {
     const record = syncIdsRecordOf(value);
     if (record === null) return;
-    const next = readable(after);
+    const next = readableProfile(after);
     if (next === null) return;
-    const previous = readable(before) ?? emptyProfile();
+    const previous = readableProfile(before) ?? emptyProfile();
     const sections = touchedSections(previous, next);
     if (sections.length === 0) return;
     const pruned = idsIn(record.ids, previous);
