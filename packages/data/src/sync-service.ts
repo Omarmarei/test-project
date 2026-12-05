@@ -3,7 +3,11 @@
  * (`syncHandlers`): main starts one for each run (step 80e2), as the backup worker is started, so
  * no key leaves it.
  *
- * `run({base})`:
+ * `run({base, on?})`:
+ * - **"Keep this TV in sync"** (step 80f1, ADR-018 §G "Apply"): `on` turns it on or off first,
+ *   kept in `sync.off` (a TV's own choice, never in the profile). While it is off, a run answers
+ *   `off` before anything else: nothing pulled, pushed or committed, the profile kept as it is,
+ *   and edits still stamped into the sync state for the run after it is on again.
  * - **reads** in one transaction: the licence master (the seat's `tvId` and `secret`), the
  *   household (its key), the profile, `sync.ids` and the sections' states. `none`, with nothing
  *   sent, when there is no master, no household key (a restore that brought only the code: the
@@ -17,18 +21,20 @@
  *   too large to seal is neither pushed nor committed (`too-large`), nor is any section when the
  *   server refuses the push (413: the household's caps).
  * - **commits** in one transaction over `profile` and `kv`, on the profile read there (`settle`):
- *   the profile with the merged sections applied, the states of the sections settled (pushed and
+ *   the profile with the merged sections applied (an apply that removes a source or more than
+ *   `SYNC_SNAPSHOT_ITEMS` items keeps the profile it replaces as a `sync` snapshot, step 80f1),
+ *   the states of the sections settled (pushed and
  *   `stored`, or with nothing to push), the ids and the offset. A section whose push met a
  *   `conflict` (another TV pushed first, or the household's slots were swept) keeps its
  *   state, and the run pulls again: `SYNC_PUSH_TRIES` tries in all, then `failed` (`conflict`).
  *   A commit that finds no profile it can read puts nothing; storage that is full ends the run
  *   (`failed`, `storage`).
- * - **a 401 or 404** (`gone`: the seat or the household is gone) forgets every `sync.*` record.
- *   The profile stays as it is.
+ * - **a 401 or 404** (`gone`: the seat or the household is gone) forgets the ids and the sections'
+ *   states (not `sync.off`). The profile stays as it is.
  * - **answers** `synced`, `too-large` or `failed`, each with what its commits changed (`changed`:
  *   the sections whose values changed, and the sources and guides added or removed, for step 80f's
  *   catalogs and query worker) and the sections of a newer format (`newer`: neither applied nor
- *   pushed); or `none`, or `gone`.
+ *   pushed); or `none`, `gone` or `off`.
  *
  * Answers never hold a URL, an id or a key: the app may log them.
  *
@@ -54,7 +60,7 @@ import { haveOf, planRun, remoteOf, sealDoc, settle } from './sync-run';
 import type { SectionName, SyncIds } from './sync-sections';
 import type { SyncIdMakers } from './sync-sources';
 import type { SectionState, SyncIdsRecord } from './sync-state';
-import { SYNC_IDS_KEY, SYNC_STATE_SECTIONS, changedSections, sectionStateOf, syncIdsRecordOf, syncSectionKey } from './sync-state';
+import { SYNC_IDS_KEY, SYNC_OFF_KEY, SYNC_STATE_SECTIONS, changedSections, sectionStateOf, syncIdsRecordOf, syncSectionKey } from './sync-state';
 import type { Clock } from './throttle';
 import { REAL_CLOCK } from './throttle';
 
@@ -70,6 +76,8 @@ export interface SyncServiceOptions {
 export interface SyncRunRequest {
   /** The API's origin, `http(s)://host[:port]`, no path. */
   readonly base: string;
+  /** Turns "Keep this TV in sync" on or off first (step 80f1; kept in `sync.off`). */
+  readonly on?: boolean;
 }
 
 /** Why a run ended before every section was settled. */
@@ -99,7 +107,8 @@ export interface SyncRunDone {
   readonly newer: readonly SectionName[];
 }
 
-export type SyncRunResult = SyncRunDone | { readonly state: 'none' } | { readonly state: 'gone' };
+/** `off`: "Keep this TV in sync" is off (step 80f1), so nothing was read from the server or sent. */
+export type SyncRunResult = SyncRunDone | { readonly state: 'none' } | { readonly state: 'gone' } | { readonly state: 'off' };
 
 const NO_IDS: SyncIds = { sources: {}, lists: {}, guides: {} };
 
@@ -108,6 +117,7 @@ const ORIGIN = /^https?:\/\/[^/?#\s]+$/i;
 function checkRequest(request: SyncRunRequest): void {
   // (`exec` reads anything that isn't text as text, which never matches.)
   if (typeof request !== 'object' || request === null || ORIGIN.exec(request.base) === null) throw new TypeError("A sync run's base is the API's http(s) origin");
+  if (request.on !== undefined && typeof request.on !== 'boolean') throw new TypeError("A sync run's switch is on or off");
 }
 
 /** What a run reads before it pulls. */
@@ -122,14 +132,14 @@ interface RunRead {
 
 /** The keys `run` reads from `kv`. */
 function readKeys(): string[] {
-  const keys = [LICENCE_MASTER_KEY, LICENCE_HOUSEHOLD_KEY, SYNC_IDS_KEY];
+  const keys = [SYNC_OFF_KEY, LICENCE_MASTER_KEY, LICENCE_HOUSEHOLD_KEY, SYNC_IDS_KEY];
   for (const section of SYNC_STATE_SECTIONS) keys.push(syncSectionKey(section));
   return keys;
 }
 
-/** Everything a run reads, in one transaction; `null` when it can't run (see the header). */
-function readRun(db: IDBDatabase): Promise<RunRead | null> {
-  return transact<RunRead | null>(db, [STORE.profile, STORE.kv], 'readonly', (tx, done) => {
+/** Everything a run reads, in one transaction; `off` or `null` when it can't run (see the header). */
+function readRun(db: IDBDatabase): Promise<RunRead | 'off' | null> {
+  return transact<RunRead | 'off' | null>(db, [STORE.profile, STORE.kv], 'readonly', (tx, done) => {
     done(null);
     const kv = tx.objectStore(STORE.kv);
     const keys = readKeys();
@@ -139,6 +149,10 @@ function readRun(db: IDBDatabase): Promise<RunRead | null> {
     const finish = (): void => {
       left -= 1;
       if (left > 0) return;
+      if (own(values, SYNC_OFF_KEY) === true) {
+        done('off');
+        return;
+      }
       const kept = readKeptMaster(own(values, LICENCE_MASTER_KEY));
       const household = readHousehold(own(values, LICENCE_HOUSEHOLD_KEY));
       const profile = readableProfile(stored);
@@ -166,7 +180,16 @@ function readRun(db: IDBDatabase): Promise<RunRead | null> {
   });
 }
 
-/** Forgets every `sync.*` record (a 401 or 404): the next sync after a join is a first sync. */
+/** Keeps "Keep this TV in sync" (`sync.off`: `true` while off, absent while on). */
+function keepOn(db: IDBDatabase, on: boolean): Promise<void> {
+  return transact(db, STORE.kv, 'readwrite', (tx) => {
+    const kv = tx.objectStore(STORE.kv);
+    if (on) kv.delete(SYNC_OFF_KEY);
+    else kv.put(true, SYNC_OFF_KEY);
+  });
+}
+
+/** Forgets the sync state's records (a 401 or 404), not `sync.off`: the next sync after a join is a first sync. */
 function forget(db: IDBDatabase): Promise<void> {
   return transact(db, STORE.kv, 'readwrite', (tx) => {
     const kv = tx.objectStore(STORE.kv);
@@ -244,6 +267,8 @@ export class SyncService {
     checkRequest(request);
     const db = await this.options.openDb();
     try {
+      // (Off, the read answers `off` at once.)
+      if (request.on !== undefined) await keepOn(db, request.on);
       return await this.runIn(db, request.base);
     } finally {
       db.close();
@@ -261,6 +286,7 @@ export class SyncService {
     };
     for (let tries = 1; ; tries++) {
       const read = await readRun(db);
+      if (read === 'off') return { state: 'off' };
       if (read === null) return { state: 'none' };
       const keys = syncKeys(read.householdKey, SYNC_STATE_SECTIONS);
       const make = makersOf(keys.idKey);
@@ -349,7 +375,7 @@ export class SyncService {
         }
         kv.put({ ids: settled.ids, offset } satisfies SyncIdsRecord, SYNC_IDS_KEY);
         done({ before: profile, after: settled.profile });
-        return settled.profile;
+        return { doc: settled.profile, snapshot: settled.snapshot };
       });
     });
     // Counted once the transaction is done: an aborted commit changed nothing.

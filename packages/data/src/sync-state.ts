@@ -49,6 +49,13 @@ export const SYNC_STATE_SECTIONS: readonly SectionName[] = ['sources', 'fav', 'l
 /** The kv key of the ids and the clock. */
 export const SYNC_IDS_KEY = 'sync.ids';
 
+/**
+ * The kv key of "Keep this TV in sync" turned off (step 80f1): `true`, absent while on (anything
+ * else counts as on). A TV's own choice, never in the profile (it would sync itself), and kept
+ * when the seat or the household is gone.
+ */
+export const SYNC_OFF_KEY = 'sync.off';
+
 /** The kv key of a section's state. */
 export function syncSectionKey(section: SectionName): string {
   return 'sync.' + section;

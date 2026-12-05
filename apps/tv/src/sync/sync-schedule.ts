@@ -24,6 +24,10 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  *   `gone` and a dead worker are logged. `last` holds the last answer (step 80f applies it).
  * - **Stop:** the config's `disable-app` stops the schedule (`stop`), and `start` arms it again. The
  *   licence's lock doesn't: a locked TV keeps its data in step with the household.
+ * - **"Keep this TV in sync"** (step 80f1): `keep(on)` runs now (or right after the run in
+ *   progress) with `on`, which the worker keeps. After an `off` answer nothing is timed and changes
+ *   start no run, until `keep(true)`; the edits wait in the sync state. The app's first pull finds
+ *   the switch off the same way.
  */
 
 /** The first pull comes this long after `start`, behind the start's own work. */
@@ -65,6 +69,8 @@ export interface SyncSchedule {
   idle(): boolean;
   /** No more runs until `start` (a run in progress finishes); changes stay pending. */
   stop(): void;
+  /** "Keep this TV in sync" turned on or off: a run carries it now, or right after the one in progress. */
+  keep(on: boolean): void;
 }
 
 const defaultTimers: SchedulerTimers = {
@@ -90,6 +96,10 @@ export function createSyncSchedule(options: SyncScheduleOptions): SyncSchedule {
   let lastStart = -Infinity;
   /** When the next pull is due. */
   let pullAt = 0;
+  /** The last answer was `off`: nothing is timed. */
+  let off = false;
+  /** The switch for the next run to carry (`null`: unchanged). */
+  let turn: boolean | null = null;
   let timer: unknown = null;
   let unsubscribe: (() => void) | null = null;
 
@@ -102,7 +112,7 @@ export function createSyncSchedule(options: SyncScheduleOptions): SyncSchedule {
   const arm = (): void => {
     clearTimer();
     // (Never called while hidden: `stop` ends `hidden` with `started`.)
-    if (!started || running) return;
+    if (!started || running || off) return;
     let due = pullAt;
     if (changedAt !== null && !failed) due = Math.min(due, Math.max(changedAt + SYNC_EDIT_MS, lastStart + SYNC_GAP_MS));
     timer = timers.set(
@@ -116,7 +126,7 @@ export function createSyncSchedule(options: SyncScheduleOptions): SyncSchedule {
 
   /** While hidden: a run now for a pending change, unless the cap or a failure says no. */
   const runHidden = (): void => {
-    if (changedAt === null || failed || hiddenRuns >= SYNC_HIDDEN_RUNS) return;
+    if (changedAt === null || failed || off || hiddenRuns >= SYNC_HIDDEN_RUNS) return;
     void run();
   };
 
@@ -130,14 +140,17 @@ export function createSyncSchedule(options: SyncScheduleOptions): SyncSchedule {
     // This run sends the changes so far; one made during it is pending for the next.
     const since = changedAt;
     changedAt = null;
+    const request = turn === null ? options.request : { base: options.request.base, on: turn };
+    turn = null;
     let answer: SyncRunResult | null = null;
     try {
-      answer = await options.engine.syncNow(options.request);
+      answer = await options.engine.syncNow(request);
     } catch (error) {
       warn('The sync failed', error);
     }
     running = false;
     last.value = answer;
+    off = answer !== null && answer.state === 'off';
     failed = answer === null || answer.state === 'failed';
     if (answer === null || answer.state === 'failed') {
       // Kept for the next pull (a change made during the run came later).
@@ -146,7 +159,8 @@ export function createSyncSchedule(options: SyncScheduleOptions): SyncSchedule {
     } else if (answer.state === 'too-large' || answer.state === 'gone') {
       warn('The sync did not finish', answer.state);
     }
-    if (hidden) runHidden();
+    if (turn !== null) void run();
+    else if (hidden) runHidden();
     else arm();
   }
 
@@ -188,6 +202,10 @@ export function createSyncSchedule(options: SyncScheduleOptions): SyncSchedule {
       unsubscribe?.();
       unsubscribe = null;
       hidden = false;
+    },
+    keep(on) {
+      turn = on;
+      if (!running) void run();
     },
   };
 }

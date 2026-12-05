@@ -3,7 +3,8 @@
 // with the slot's revision; a 401 for a TV without a seat). Two TVs' first syncs make a union, an
 // edit reaches the other TV, an edit made during a run is kept, conflicts are retried, a swept
 // slot is pushed on base 0, a slot that doesn't open is written over, a newer section is left as
-// it is, and a 401 forgets the state.
+// it is, and a 401 forgets the state. Step 80f1: an apply that removes a source or more than 20
+// items keeps a `sync` snapshot, and "Keep this TV in sync" off answers `off` with nothing sent.
 
 import type { SyncEnvelope } from '@lablo/crypto';
 import { householdKeys, licenceKeys, newHouseholdCode, sealSection, syncKeys, toBase64Url } from '@lablo/crypto';
@@ -15,16 +16,17 @@ import { NetworkError } from './bytes';
 import { LICENCE_HOUSEHOLD_KEY } from './household-record';
 import { getValue, openDatabase, transact } from './idb';
 import { LICENCE_MASTER_KEY } from './licence-master';
-import type { ProfileDoc, StoredSource } from './profile';
-import { loadProfile, saveProfile, updateProfile } from './profile';
+import type { ProfileDoc, ProfileSnapshot, StoredSource } from './profile';
+import { listSnapshots, loadProfile, saveProfile, updateProfile } from './profile';
 import { STORE } from './schema';
-import { openSlot, sealDoc } from './sync-run';
+import { SYNC_SNAPSHOT_ITEMS, openSlot, sealDoc } from './sync-run';
 import type { SectionName } from './sync-sections';
 import type { SyncRunDone, SyncRunResult } from './sync-service';
 import { SyncService, syncHandlers } from './sync-service';
 import type { SectionState, SyncIdsRecord } from './sync-state';
-import { SYNC_IDS_KEY, syncSectionKey } from './sync-state';
-import { SECTIONS, fav, profile } from './sync-test-support';
+import { SYNC_IDS_KEY, SYNC_OFF_KEY, syncSectionKey } from './sync-state';
+import { SECTIONS, edit as channelEdit, fav, profile } from './sync-test-support';
+// (`edit` below is this file's profile edit.)
 import { freshFactory } from './test-support';
 import type { Clock } from './throttle';
 
@@ -645,6 +647,117 @@ describe('the sync service: the household slots', () => {
     expect(Object.keys((house.pushes(a.tvId)[0] as Call).body.slots as object)).toHaveLength(6);
     expect(await stateOf(a, 'settings')).toBeUndefined();
     expect(await stateOf(a, 'fav')).toBeDefined();
+  });
+});
+
+describe('the sync service: snapshots and "Keep this TV in sync" (step 80f1)', () => {
+  /** `n` live keys of s1 from `x:s1:live:<100 + from>`. */
+  const keysFrom = (from: number, n: number): string[] => Array.from({ length: n }, (_, i) => `x:s1:live:${String(100 + from + i)}`);
+  /** Hidden channels: one lineup item each. */
+  const edits = (keys: readonly string[]) => keys.map((key) => channelEdit(key, { hidden: true }));
+  const withoutEdits = (keys: readonly string[]) => (p: ProfileDoc): ProfileDoc => ({ ...p, channelEdits: (p.channelEdits ?? []).filter((e) => !keys.includes(e.key)) });
+  const callsOf = (house: House, tv: Tv): number => house.calls.filter((call) => call.tvId === tv.tvId).length;
+
+  async function syncSnapshots(tv: Tv): Promise<ProfileSnapshot[]> {
+    return (await listSnapshots(await open(tv.factory))).filter((snap) => snap.reason === 'sync');
+  }
+
+  it('keeps the profile an apply replaces as a sync snapshot when it removes more than 20 items: not for 20, nor for items added', async () => {
+    expect(SYNC_SNAPSHOT_ITEMS).toBe(20);
+    const house = new House();
+    const all = keysFrom(0, 41);
+    const a = await makeTv(house, profile({ sources: [S1], channelEdits: edits(all) }));
+    const b = await makeTv(house, profile({ sources: [S1] }));
+    synced(await run(a));
+    synced(await run(b));
+    expect((await profileOf(b)).channelEdits).toHaveLength(41);
+    expect(await syncSnapshots(b)).toEqual([]);
+    await edit(a, withoutEdits(all.slice(0, 20)));
+    synced(await run(a));
+    synced(await run(b));
+    expect((await profileOf(b)).channelEdits).toHaveLength(21);
+    expect(await syncSnapshots(b)).toEqual([]);
+    await edit(a, withoutEdits(all.slice(20)));
+    synced(await run(a));
+    const before = await profileOf(b);
+    synced(await run(b));
+    expect((await profileOf(b)).channelEdits ?? []).toEqual([]);
+    const snaps = await syncSnapshots(b);
+    expect(snaps).toHaveLength(1);
+    expect(snaps[0]?.doc).toEqual(before);
+    expect(snaps[0]?.savedAt).toBe(b.clock.now());
+  });
+
+  it('keeps one when the apply removes a source with none of its items, in a slot of its own', async () => {
+    const house = new House();
+    const a = await makeTv(house, profile({ sources: [S1, S2] }));
+    const b = await makeTv(house, profile({ sources: [S1, S2] }));
+    synced(await run(a));
+    synced(await run(b));
+    // An edit on b: its daily snapshot takes a slot.
+    await edit(b, (p) => ({ ...p, prayerOff: true }));
+    synced(await run(b));
+    await edit(a, (p) => ({ ...p, sources: p.sources.filter((s) => s.id !== 's2') }));
+    synced(await run(a));
+    const before = await profileOf(b);
+    synced(await run(b));
+    expect((await profileOf(b)).sources.map((s) => s.id)).toEqual(['s1']);
+    const snaps = await listSnapshots(await open(b.factory));
+    expect(snaps.map((snap) => snap.reason).sort()).toEqual(['daily', 'sync']);
+    expect(snaps.find((snap) => snap.reason === 'sync')?.doc).toEqual(before);
+  });
+
+  it('counts the items of every section the apply changed: 5 favourites in a list (10 items) and 11 channel edits make one', async () => {
+    const house = new House();
+    const favs = keysFrom(0, 5);
+    let start = profile({ sources: [S1], channelEdits: edits(keysFrom(20, 11)) });
+    for (const key of favs) start = withFav(key)(start);
+    const a = await makeTv(house, start);
+    const b = await makeTv(house, profile({ sources: [S1] }));
+    synced(await run(a));
+    synced(await run(b));
+    expect(favKeys(await profileOf(b))).toEqual(favs);
+    expect((await profileOf(b)).channelEdits).toHaveLength(11);
+    await edit(a, (p) => {
+      let next: ProfileDoc = { ...p, channelEdits: [] };
+      for (const key of favs) next = withoutFav(key)(next);
+      return next;
+    });
+    synced(await run(a));
+    expect(synced(await run(b)).changed.sections).toEqual(['fav', 'lineup']);
+    expect(await syncSnapshots(b)).toHaveLength(1);
+  });
+
+  it('answers off while the switch is off: nothing sent or taken, and the edits made meanwhile go once it is on again', async () => {
+    const house = new House();
+    const a = await makeTv(house, withFav(K1)(profile({ sources: [S1] })));
+    const b = await makeTv(house, profile({ sources: [S1] }));
+    synced(await run(a));
+    const calls = callsOf(house, a);
+    expect(await a.service.run({ base: BASE, on: false })).toEqual({ state: 'off' });
+    expect(await kv(a, SYNC_OFF_KEY)).toBe(true);
+    await edit(a, withFav(K2));
+    expect(await run(a)).toEqual({ state: 'off' });
+    synced(await run(b));
+    expect(favKeys(await profileOf(b))).toEqual([K1]);
+    await edit(b, withFav(K3));
+    synced(await run(b));
+    expect(await run(a)).toEqual({ state: 'off' });
+    expect(callsOf(house, a)).toBe(calls);
+    expect(favKeys(await profileOf(a))).toEqual([K1, K2]);
+    synced(await a.service.run({ base: BASE, on: true }));
+    expect(await kv(a, SYNC_OFF_KEY)).toBeUndefined();
+    expect(favKeys(await profileOf(a))).toEqual([K1, K2, K3]);
+    synced(await run(b));
+    expect(favKeys(await profileOf(b))).toEqual([K1, K2, K3]);
+  });
+
+  it("counts a sync.off that isn't true as on, and refuses a switch that isn't on or off", async () => {
+    const house = new House();
+    const a = await makeTv(house, profile({ sources: [S1] }));
+    await putKv(a.factory, SYNC_OFF_KEY, 'yes');
+    synced(await run(a));
+    await expect(a.service.run({ base: BASE, on: 'no' as unknown as boolean })).rejects.toThrow(TypeError);
   });
 });
 

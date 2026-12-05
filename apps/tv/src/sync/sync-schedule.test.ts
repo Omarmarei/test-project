@@ -5,7 +5,7 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
 import type { SyncScheduleEngine } from './sync-schedule';
 import { SYNC_EDIT_MS, SYNC_GAP_MS, SYNC_HIDDEN_RUNS, SYNC_PULL_MS, SYNC_START_MS, createSyncSchedule } from './sync-schedule';
 
-// RELAY step 80e2: when the app asks the sync worker for a run.
+// RELAY step 80e2: when the app asks the sync worker for a run. Step 80f1: "Keep this TV in sync".
 
 const T0 = Date.UTC(2026, 11, 5, 9, 0, 0);
 const REQUEST: SyncRunRequest = { base: 'http://127.0.0.1:3100' };
@@ -13,6 +13,7 @@ const NOTHING = { sections: [], sources: { added: [], removed: [] }, guides: { a
 const SYNCED: SyncRunResult = { state: 'synced', failure: null, changed: NOTHING, newer: [] };
 const FAILED: SyncRunResult = { state: 'failed', failure: 'network', changed: NOTHING, newer: [] };
 const TOO_LARGE: SyncRunResult = { state: 'too-large', failure: null, changed: NOTHING, newer: [] };
+const OFF: SyncRunResult = { state: 'off' };
 
 interface Held {
   readonly request: SyncRunRequest;
@@ -374,6 +375,47 @@ describe('the sync schedule (step 80e2)', () => {
     expect(t.engine.runs).toHaveLength(2);
     await t.answer(SYNCED);
     expect(t.engine.runs).toHaveLength(3);
+  });
+
+  it('after an `off` answer times nothing and runs nothing for a change, hidden or not, until `keep(true)` (step 80f1)', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.clock.advance(SYNC_START_MS);
+    await t.answer(OFF);
+    expect(t.schedule.last.value).toEqual(OFF);
+    expect(t.clock.due()).toEqual([]);
+    t.schedule.changed();
+    expect(t.clock.due()).toEqual([]);
+    t.clock.advance(SYNC_PULL_MS * 2);
+    t.lifecycle('hidden');
+    t.schedule.changed();
+    t.lifecycle('visible');
+    expect(t.engine.runs).toHaveLength(1);
+    expect(t.clock.due()).toEqual([]);
+    expect(t.warnings).toEqual([]);
+    // On again: a run now with the switch; then the pulls are timed again, without it.
+    t.schedule.keep(true);
+    expect(t.engine.runs).toHaveLength(2);
+    expect(t.engine.last.request).toEqual({ ...REQUEST, on: true });
+    await t.answer(SYNCED);
+    expect(t.clock.due()).toEqual([SYNC_PULL_MS]);
+    t.clock.advance(SYNC_PULL_MS);
+    expect(t.engine.runs).toHaveLength(3);
+    expect(t.engine.last.request).toEqual(REQUEST);
+  });
+
+  it('a `keep` during a run goes in the run right after it; `keep(false)` answered `off` times nothing (step 80f1)', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.clock.advance(SYNC_START_MS);
+    t.schedule.keep(false);
+    expect(t.engine.runs).toHaveLength(1);
+    await t.answer(SYNCED);
+    expect(t.engine.runs).toHaveLength(2);
+    expect(t.engine.last.request).toEqual({ ...REQUEST, on: false });
+    await t.answer(OFF);
+    expect(t.clock.due()).toEqual([]);
+    expect(t.engine.runs).toHaveLength(2);
   });
 
   it('is idle while no run is on, a worker that died included; nothing runs before `start`', async () => {
