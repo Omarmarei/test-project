@@ -13,7 +13,7 @@ import { removeSourceFromProfile } from './source-removal';
 import type { SectionName, SectionValues, SyncIds } from './sync-sections';
 import { householdKey, representable, sectionValues } from './sync-sections';
 import type { SectionState, SectionStates } from './sync-state';
-import { NO_CHANGES, SYNC_IDS_KEY, firstSyncDoc, idsIn, localDoc, sectionStateOf, stampSections, syncDocOf, syncIdsRecordOf, syncSectionKey, touchedSections } from './sync-state';
+import { NO_CHANGES, SYNC_IDS_KEY, firstSyncDoc, idsIn, localDoc, sectionStateOf, stampSections, syncDocOf, syncIdsRecordOf, syncSectionKey, touchedSections, withoutNewTombstones } from './sync-state';
 import { GA, IDS, LA, SA, SB, SC, SECTIONS, channel, docOf, edit, fav, profile, profileArb } from './sync-test-support';
 
 const NOW = 1000;
@@ -373,6 +373,80 @@ describe('touchedSections (step 80d3b1)', () => {
           if (touched.includes(section)) continue;
           expect(canonicalJson(sectionValues(after, section, IDS, null))).toBe(canonicalJson(sectionValues(a, section, IDS, null)));
         }
+      }),
+      { numRuns: 300 },
+    );
+  });
+});
+
+describe('withoutNewTombstones (step 80d3b2: a restore removes nothing elsewhere)', () => {
+  const P = profile({ sources: [S1, S2], favourites: [fav(K1), fav(K2), fav(K3)] });
+  /** A restore of `after` over `state`: stamped as an edit, then without the tombstones that added. */
+  const restoreOne = (state: SectionState, after: ProfileDoc): SectionState => withoutNewTombstones({ fav: state }, stampSections({ fav: state }, after, IDS, NOW + 50)).fav as SectionState;
+
+  it('puts back the entry each new tombstone replaced, else the base; a tombstone the changes had stays', () => {
+    // Before the restore this TV edited K1 and removed K2.
+    const edited = stampOne('fav', stateOf('fav', P), profile({ ...P, favourites: [fav(K1, { group: 'News' }), fav(K3)] }));
+    const k1 = edited.changes.items['f:' + hk(K1)] as SyncItem;
+    const k2 = edited.changes.items['f:' + hk(K2)] as SyncItem;
+    expect(k1.gone).toBeUndefined();
+    expect(k2).toEqual({ t: NOW, gone: true });
+    // A restore that holds none of them: K1 keeps its edit, K2 its tombstone, K3 the base's entry.
+    expect(restoreOne(edited, profile({ ...P, favourites: [] }))).toBe(edited);
+    // One that brings K2 back as the base has it: back to the base; K1 still keeps its edit.
+    const back = restoreOne(edited, profile({ ...P, favourites: [fav(K2)] }));
+    expect(back.changes).toEqual({ items: { ['f:' + hk(K1)]: k1 }, registers: {} });
+    expect(back.changes.items['f:' + hk(K1)]).toBe(k1);
+    expect(back.base).toBe(edited.base);
+  });
+
+  it('keeps what the restore changed or brought back, stamped as an edit', () => {
+    const removed = stampOne('fav', stateOf('fav', P), profile({ ...P, favourites: [fav(K3)] }));
+    const out = restoreOne(removed, profile({ ...P, favourites: [fav(K1, { group: 'Kids' })] }));
+    expect(out.changes.items).toEqual({
+      ['f:' + hk(K1)]: { t: NOW + 50, kind: 'live', normName: 'name ' + K1, added: 100, group: 'Kids' },
+      ['f:' + hk(K2)]: removed.changes.items['f:' + hk(K2)],
+    });
+  });
+
+  it('gives back a section the stamp left alone, and leaves out one with no state', () => {
+    const states = statesOf(P);
+    const stamped = stampSections(states, P, IDS, NOW);
+    const out = withoutNewTombstones(states, stamped);
+    for (const section of SECTIONS) expect(out[section]).toBe(states[section]);
+    expect(withoutNewTombstones({}, { fav: states.fav })).toEqual({ fav: states.fav });
+    expect(withoutNewTombstones({ fav: states.fav }, {})).toEqual({});
+  });
+
+  it('adds no tombstone and holds what the restored profile holds wherever this TV can hold it; a second restore changes nothing', () => {
+    fc.assert(
+      fc.property(profileArb, profileArb, profileArb, fc.nat(2000), (p, q, r, t) => {
+        // Changes this TV made before the restore (an edit from p to q), then the restore of r.
+        const before = stampSections(statesOf(p, t), q, IDS, NOW);
+        const out = withoutNewTombstones(before, stampSections(before, r, IDS, NOW + 9));
+        for (const section of SECTIONS) {
+          const was = before[section] as SectionState;
+          const state = out[section] as SectionState;
+          for (const id of Object.keys(state.changes.items)) {
+            const entry = state.changes.items[id] as SyncItem;
+            if (entry.gone === true) expect(entry).toBe(was.changes.items[id]);
+          }
+          const local = localDoc(state.base as SyncDoc, state.changes);
+          const values = sectionValues(r, section, IDS, state.base);
+          for (const id of Object.keys(values.items)) {
+            const entry = local.items[id] as SyncItem;
+            expect(entry.gone).toBeUndefined();
+            expect(canonicalJson(fieldsOf(entry))).toBe(canonicalJson(values.items[id]));
+          }
+          // Each register holds the restored value (one the base lacks, at its default).
+          const defaults = sectionValues(emptyProfile(), section, { sources: {}, lists: {}, guides: {} }, null).registers;
+          for (const name of Object.keys(values.registers)) {
+            const register = local.registers[name];
+            expect(canonicalJson(register === undefined ? defaults[name] : register.value)).toBe(canonicalJson(values.registers[name]));
+          }
+        }
+        const again = withoutNewTombstones(out, stampSections(out, r, IDS, NOW + 20));
+        for (const section of SECTIONS) expect(again[section]).toBe(out[section]);
       }),
       { numRuns: 300 },
     );

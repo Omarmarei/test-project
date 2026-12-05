@@ -5,8 +5,9 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { getValue, openDatabase, transact } from './idb';
-import type { ProfileDoc, StoredSource } from './profile';
-import { loadProfile, saveProfile, updateProfile } from './profile';
+import type { StoredGuide } from './epg-sources';
+import type { AnyProfile, ProfileDoc, StoredSource } from './profile';
+import { listSnapshots, loadProfile, putProfileFromCode, putProfileIfNone, putProfileOver, restoreSnapshot, saveProfile, updateProfile } from './profile';
 import { QueryService } from './query-service';
 import { STORE } from './schema';
 import { removeSourceFromProfile } from './source-removal';
@@ -14,7 +15,7 @@ import type { SectionName, SyncIds } from './sync-sections';
 import { householdKey, sectionValues } from './sync-sections';
 import type { SectionState, SyncIdsRecord } from './sync-state';
 import { NO_CHANGES, SYNC_IDS_KEY, syncSectionKey } from './sync-state';
-import { IDS, SA, SB, SC, SECTIONS, docOf, fav, profile } from './sync-test-support';
+import { GA, IDS, SA, SB, SC, SECTIONS, docOf, fav, profile } from './sync-test-support';
 import { dumpStore, freshFactory } from './test-support';
 
 const K1 = 'x:s1:live:1';
@@ -23,6 +24,7 @@ const K3 = 'x:s2:live:3';
 const S1: StoredSource = { id: 's1', type: 'xtream', name: 'Cedar', account: { base: 'http://panel.test:8080', username: 'u1', password: 'p1' }, added: 1 };
 const S2: StoredSource = { id: 's2', type: 'm3u', name: 'Falcon', url: 'http://p.test/a.m3u', added: 1 };
 const S3: StoredSource = { id: 's3', type: 'm3u', name: 'Lumen', url: 'http://q.test/b.m3u', added: 1 };
+const G1: StoredGuide = { id: 'g1', url: 'http://g.test/a.xml' };
 /** P0's ids: its two sources (it has no list or guide). */
 const IDS0: SyncIds = { sources: IDS.sources, lists: {}, guides: {} };
 const hk = (key: string, ids: SyncIds = IDS0): string => householdKey(key, ids) as string;
@@ -158,6 +160,131 @@ describe('saveProfile (step 80d3b1)', () => {
     const before = await dumpStore(db, STORE.kv);
     await saveProfile(db, { ...P0, favourites: [fav(K1)], cleanNames: true }, { now: NOW });
     expect(await dumpStore(db, STORE.kv)).toEqual(before);
+  });
+});
+
+describe('the restores (step 80d3b2)', () => {
+  const NO_IDS: SyncIds = { sources: {}, lists: {}, guides: {} };
+  /** A backup's put in the backup worker's transaction shape (profile and kv). */
+  const restore = (put: typeof putProfileOver, doc: AnyProfile, now = NOW): Promise<boolean> =>
+    transact<boolean>(db, [STORE.profile, STORE.kv], 'readwrite', (tx, done) => {
+      put(tx.objectStore(STORE.profile), doc, now, done);
+    });
+  /** The profile record written as it is (a broken one, or none). */
+  const storeCurrent = (doc: unknown): Promise<void> =>
+    transact<void>(db, STORE.profile, 'readwrite', (tx) => {
+      if (doc === undefined) tx.objectStore(STORE.profile).delete('current');
+      else tx.objectStore(STORE.profile).put({ id: 'current', savedAt: 1, doc });
+    });
+  /** Every tombstone in the sections' changes. */
+  const tombstones = async (): Promise<string[]> => {
+    const out: string[] = [];
+    for (const section of SECTIONS) {
+      const items = (await changes(section))?.items ?? {};
+      for (const id of Object.keys(items)) if (items[id]?.gone === true) out.push(section + ' ' + id);
+    }
+    return out;
+  };
+
+  describe('putProfileOver (a held backup from Settings)', () => {
+    // The backup holds s1 as it is, but its s2 is another source (ids start again at s1 after a
+    // wipe); it lacks K3 and edits K1.
+    const S2X: StoredSource = { id: 's2', type: 'm3u', name: 'Oasis', url: 'http://r.test/c.m3u', added: 1 };
+    const P1: ProfileDoc = profile({ sources: [S1, S2X], favourites: [fav(K1, { group: 'News' }), fav('x:s2:live:5')], cleanNames: true });
+
+    it('stamps what it brings back, removes nothing, and keeps only the ids of what both profiles hold alike', async () => {
+      await joined(P0);
+      expect(await restore(putProfileOver, P1)).toBe(true);
+      expect(await changes('fav')).toEqual({ items: { ['f:' + hk(K1)]: { t: AT, kind: 'live', normName: 'name ' + K1, added: 100, group: 'News' } }, registers: {} });
+      expect(await changes('lineup')).toEqual({ items: {}, registers: { cleanNames: { t: AT, value: true } } });
+      expect(await tombstones()).toEqual([]);
+      // The backup's s2 isn't stamped over the household's SB: its id goes, the next sync gives it one.
+      expect(await state('sources')).toEqual(stateOf('sources', P0));
+      expect(await getValue(db, STORE.kv, SYNC_IDS_KEY)).toEqual({ ids: { ...IDS0, sources: { s1: SA } }, offset: OFFSET });
+    });
+
+    it('keeps the changes this TV made before it where the restore lacks the item', async () => {
+      await joined(P0);
+      // Before the restore: K3 removed here (a tombstone), K2 added.
+      await updateProfile(db, (doc) => ({ ...doc, favourites: [fav(K1), fav(K2)] }), { now: NOW - 100 });
+      const k3 = (await changes('fav'))?.items['f:' + hk(K3)];
+      expect(k3).toEqual({ t: AT - 100, gone: true });
+      // The backup holds s2 as it was, and lacks K1 and K2.
+      await restore(putProfileOver, profile({ sources: [S1, S2], favourites: [] }));
+      // K1 isn't removed elsewhere, K2 (never sent) goes with the profile, K3's removal stands.
+      expect((await changes('fav'))?.items).toEqual({ ['f:' + hk(K3)]: k3 });
+    });
+
+    it('over a document it cannot read (a broken one), keeps no id and still removes nothing', async () => {
+      await joined(P0);
+      await storeCurrent({ v: 'broken' });
+      expect(await restore(putProfileOver, P1)).toBe(true);
+      expect(await getValue(db, STORE.kv, SYNC_IDS_KEY)).toEqual({ ids: NO_IDS, offset: OFFSET });
+      // With no ids, only what needs none is stamped.
+      expect(await changes('fav')).toEqual(NO_CHANGES);
+      expect(await changes('lineup')).toEqual({ items: {}, registers: { cleanNames: { t: AT, value: true } } });
+      expect(await tombstones()).toEqual([]);
+    });
+
+    it('writes nothing to kv when the TV has no sync.ids record', async () => {
+      await joined(P0);
+      await transact<void>(db, STORE.kv, 'readwrite', (tx) => tx.objectStore(STORE.kv).delete(SYNC_IDS_KEY));
+      const before = await dumpStore(db, STORE.kv);
+      await restore(putProfileOver, P1);
+      expect(await dumpStore(db, STORE.kv)).toEqual(before);
+    });
+  });
+
+  it('putProfileIfNone (a restore at the first start) stamps with no ids where there was no profile', async () => {
+    await joined(P0);
+    await storeCurrent(undefined);
+    expect(await restore(putProfileIfNone, { ...P0, cleanNames: true })).toBe(true);
+    expect(await changes('lineup')).toEqual({ items: {}, registers: { cleanNames: { t: AT, value: true } } });
+    expect(await changes('fav')).toEqual(NO_CHANGES);
+    expect(await tombstones()).toEqual([]);
+    expect(await getValue(db, STORE.kv, SYNC_IDS_KEY)).toEqual({ ids: NO_IDS, offset: OFFSET });
+  });
+
+  it("putProfileFromCode (a typed code over onboarding's answers) stamps the restore", async () => {
+    // A profile with no source yet, but a guide: the record's source ids are stale, so none is
+    // kept; the guide's is, as the backup holds the same one.
+    const answers = profile({ prayerOff: true, guides: [G1] });
+    const ids: SyncIds = { ...IDS0, guides: { g1: GA } };
+    await joined(answers, ids);
+    expect(await restore(putProfileFromCode, { ...P0, guides: [G1], cleanNames: true })).toBe(true);
+    expect(await changes('lineup')).toEqual({ items: {}, registers: { cleanNames: { t: AT, value: true } } });
+    expect(await changes('settings')).toEqual({ items: {}, registers: { prayerOff: { t: AT, value: false } } });
+    expect(await changes('fav')).toEqual(NO_CHANGES);
+    expect(await changes('sources')).toEqual(NO_CHANGES);
+    expect(await getValue(db, STORE.kv, SYNC_IDS_KEY)).toEqual({ ids: { ...NO_IDS, guides: { g1: GA } }, offset: OFFSET });
+  });
+
+  it("writes nothing to kv when a restore doesn't put (a profile there, one with a source, one from a newer app)", async () => {
+    await joined(P0);
+    const before = await dumpStore(db, STORE.kv);
+    const P1 = profile({ sources: [S1], favourites: [], cleanNames: true });
+    expect(await restore(putProfileIfNone, P1)).toBe(false);
+    expect(await restore(putProfileFromCode, P1)).toBe(false);
+    await storeCurrent({ ...P0, v: 99 });
+    expect(await restore(putProfileOver, P1)).toBe(false);
+    expect(await dumpStore(db, STORE.kv)).toEqual(before);
+  });
+
+  it('restoreSnapshot (a rollback) stamps the snapshot as a restore: what the later profile added elsewhere stays', async () => {
+    await joined(P0);
+    // A later profile without K3 (the edit's tombstone), then one with K3 back and K2 added:
+    // the snapshots hold P0 and the profile without K3.
+    await saveProfile(db, { ...P0, favourites: [fav(K1)] }, { now: NOW - 200, snapshotEveryMs: 0 });
+    await saveProfile(db, { ...P0, favourites: [fav(K1), fav(K2), fav(K3)] }, { now: NOW - 100, snapshotEveryMs: 0 });
+    expect(Object.keys((await changes('fav'))?.items ?? {})).toEqual(['f:' + hk(K2)]);
+    const withoutK3 = (await listSnapshots(db))[0];
+    expect(withoutK3?.doc).toEqual({ ...P0, favourites: [fav(K1)] });
+    await restoreSnapshot(db, withoutK3?.id as string, { now: NOW });
+    // K2 (never sent) goes with the profile; K3 isn't removed elsewhere.
+    expect(await changes('fav')).toEqual({ items: {}, registers: {} });
+    expect(await tombstones()).toEqual([]);
+    // Every id is kept: the snapshot holds the same sources.
+    expect(await getValue(db, STORE.kv, SYNC_IDS_KEY)).toEqual({ ids: IDS0, offset: OFFSET });
   });
 });
 

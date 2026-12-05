@@ -25,6 +25,8 @@
  * - **A write stamps the sections it touched** (`touchedSections`, step 80d3b1): those with a field
  *   that is another object after it; a `sources` field counts as all of them. The writers'
  *   transactions are in `sync-write.ts`.
+ * - **A restore removes nothing elsewhere** (`withoutNewTombstones`, step 80d3b2): it is stamped
+ *   as an edit, then each tombstone that adds goes back to the entry it replaced.
  *
  * Worker code: no `split`, `Map` or `Set`; ids that are Object.prototype's names are own
  * properties.
@@ -353,6 +355,42 @@ export function stampSections(states: SectionStates, profile: ProfileDoc, ids: S
       }
     }
     out[section] = draft.state(states[section] as SectionState);
+  }
+  return out;
+}
+
+/** Whether `a` and `b` hold the same entries, each the same object. */
+function sameEntries<T>(a: Readonly<Record<string, T>>, b: Readonly<Record<string, T>>): boolean {
+  const ids = Object.keys(a);
+  if (ids.length !== Object.keys(b).length) return false;
+  for (const id of ids) if (!has(b, id) || b[id] !== a[id]) return false;
+  return true;
+}
+
+/**
+ * `stamped`, what `stampSections` made of `states`, without the tombstones it added: each goes back
+ * to the entry the section's changes had for it, else to the base (step 80d3b2: a restore removes
+ * nothing elsewhere). A tombstone the changes had already stays. A section left with the changes it
+ * had comes back as the same object, so a writer puts only what differs.
+ */
+export function withoutNewTombstones(states: SectionStates, stamped: SectionStates): SectionStates {
+  const out: { [S in SectionName]?: SectionState } = {};
+  for (const section of SYNC_STATE_SECTIONS) {
+    const state = stamped[section];
+    if (state === undefined) continue;
+    const was = states[section];
+    out[section] = state;
+    if (was === undefined || state === was) continue;
+    const items: Record<string, SyncItem> = {};
+    for (const id of Object.keys(state.changes.items)) {
+      const item = state.changes.items[id] as SyncItem;
+      // (A tombstone the changes had comes back as the same entry: a stamp never stamps one again.)
+      const earlier = own(was.changes.items, id);
+      if (item.gone !== true) put(items, id, item);
+      else if (earlier !== undefined) put(items, id, earlier);
+    }
+    const registers = state.changes.registers;
+    out[section] = sameEntries(items, was.changes.items) && sameEntries(registers, was.changes.registers) ? was : { base: state.base, changes: { items, registers } };
   }
   return out;
 }

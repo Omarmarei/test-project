@@ -56,7 +56,11 @@ import { getValue, onSuccess, transact } from './idb';
 import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS } from './profile-caps';
 import { STORE } from './schema';
 import { isQuotaError } from './storage-room';
+import type { StampOptions } from './sync-write';
 import { stampProfileWrite } from './sync-write';
+
+/** How the restores below are stamped (step 80d3b2). */
+const RESTORE: StampOptions = { restore: true };
 
 /**
  * A favourite item. When its key disappears from a refresh, `normName` (narrowed by `epgId` and
@@ -1133,9 +1137,10 @@ export function storedProfileDoc(db: IDBDatabase): Promise<unknown> {
 }
 
 /**
- * Puts `doc` as the current profile in a running transaction over the profile store, only when
- * there is none (a restore, step 32c1); `then` says whether it was put. A profile there already
- * is left as it is.
+ * Puts `doc` as the current profile in a running transaction over the profile and kv stores, only
+ * when there is none (a restore, step 32c1); `then` says whether it was put. A profile there
+ * already is left as it is. Each restore here is stamped into the sync state as one
+ * (`stampProfileWrite`'s `restore`, step 80d3b2).
  */
 export function putProfileIfNone(store: IDBObjectStore, doc: AnyProfile, now: number, then: (put: boolean) => void): void {
   onSuccess(store.get(CURRENT), (value) => {
@@ -1143,6 +1148,7 @@ export function putProfileIfNone(store: IDBObjectStore, doc: AnyProfile, now: nu
       then(false);
       return;
     }
+    stampProfileWrite(store.transaction, undefined, doc, now, RESTORE);
     store.put({ id: CURRENT, savedAt: now, doc } satisfies ProfileRecord);
     then(true);
   });
@@ -1162,7 +1168,7 @@ export function codeRestoreMayWrite(stored: unknown): boolean {
 }
 
 /**
- * Puts `doc` as the current profile in a running transaction over the profile store where
+ * Puts `doc` as the current profile in a running transaction over the profile and kv stores where
  * `codeRestoreMayWrite` allows it (a typed backup code's restore, step 32d3b), with no snapshot:
  * onboarding's answers, all a sourceless profile holds, come back with the backup. `then` says
  * whether it was put.
@@ -1170,19 +1176,21 @@ export function codeRestoreMayWrite(stored: unknown): boolean {
 export function putProfileFromCode(store: IDBObjectStore, doc: AnyProfile, now: number, then: (put: boolean) => void): void {
   onSuccess(store.get(CURRENT), (value) => {
     const record = value as ProfileRecord | undefined;
-    if (!codeRestoreMayWrite(record === undefined ? undefined : record.doc)) {
+    const old = record === undefined ? undefined : record.doc;
+    if (!codeRestoreMayWrite(old)) {
       then(false);
       return;
     }
+    stampProfileWrite(store.transaction, old, doc, now, RESTORE);
     store.put({ id: CURRENT, savedAt: now, doc } satisfies ProfileRecord);
     then(true);
   });
 }
 
 /**
- * Puts `doc` as the current profile in a running transaction over the profile store, over the one
- * there (a held backup restored from Settings, step 32d2a): the document it replaces goes to a
- * snapshot slot first (`restore`). `then` says whether it was put: a document from a newer app
+ * Puts `doc` as the current profile in a running transaction over the profile and kv stores, over
+ * the one there (a held backup restored from Settings, step 32d2a): the document it replaces goes
+ * to a snapshot slot first (`restore`). `then` says whether it was put: a document from a newer app
  * version is never written over.
  */
 export function putProfileOver(store: IDBObjectStore, doc: AnyProfile, now: number, then: (put: boolean) => void): void {
@@ -1195,6 +1203,7 @@ export function putProfileOver(store: IDBObjectStore, doc: AnyProfile, now: numb
       then(false);
       return;
     }
+    stampProfileWrite(store.transaction, previous === undefined ? undefined : previous.doc, doc, now, RESTORE);
     onSuccess(store.getAll(SNAPSHOTS()), (snaps) => {
       if (previous !== undefined) store.put({ id: snapshotSlot(snaps as ProfileSnapshot[]), savedAt: now, doc: previous.doc, reason: 'restore' } satisfies ProfileSnapshot);
       store.put({ id: CURRENT, savedAt: now, doc } satisfies ProfileRecord);
@@ -1301,11 +1310,12 @@ export function listSnapshots(db: IDBDatabase): Promise<ProfileSnapshot[]> {
 
 /**
  * Makes snapshot `id` the current profile (rollback). The document it replaces is snapshotted
- * into the oldest other slot, so a rollback can itself be undone.
+ * into the oldest other slot, so a rollback can itself be undone. Stamped into the sync state as
+ * a restore (step 80d3b2).
  */
 export function restoreSnapshot(db: IDBDatabase, id: string, options: { now?: number } = {}): Promise<void> {
   const now = options.now ?? Date.now();
-  return transact<void>(db, STORE.profile, 'readwrite', (tx) => {
+  return transact<void>(db, [STORE.profile, STORE.kv], 'readwrite', (tx) => {
     const store = tx.objectStore(STORE.profile);
     onSuccess(store.getAll(SNAPSHOTS()), (value) => {
       const snaps = value as ProfileSnapshot[];
@@ -1313,6 +1323,7 @@ export function restoreSnapshot(db: IDBDatabase, id: string, options: { now?: nu
       if (!chosen) throw new ProfileError(`No profile snapshot ${id}`);
       onSuccess(store.get(CURRENT), (cur) => {
         const current = cur as ProfileRecord | undefined;
+        stampProfileWrite(tx, current === undefined ? undefined : current.doc, chosen.doc, now, RESTORE);
         if (current) {
           store.put({ id: snapshotSlot(snaps, id), savedAt: now, doc: current.doc, reason: 'restore' } satisfies ProfileSnapshot);
         }

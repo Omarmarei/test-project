@@ -10,6 +10,7 @@ import type { FavouriteRef, ProfileDoc, StoredSource } from './profile';
 import { emptyProfile } from './profile';
 import type { SyncIdMakers, SyncIds } from './sync-sections';
 import { applySection, representable, sectionValues, sourceIdentity, syncIds } from './sync-sections';
+import { restoredIds } from './sync-sources';
 
 const SA = 'SourceA_______________';
 const SB = 'SourceB_______________';
@@ -131,6 +132,64 @@ describe('syncIds', () => {
     const previous: SyncIds = { sources: {}, lists: { l1: 'A', l2: 'B', l4: 'D', l8: 'Gone' }, guides: {} };
     const ids = syncIds(profile({ favouriteLists: lists }), previous, makers(), { joined: { A: 'B', D: 'E' } });
     expect(ids.lists).toEqual({ l1: 'A', l2: 'B', l3: 'lid1', l4: 'E' });
+  });
+});
+
+describe('restoredIds (step 80d3b2)', () => {
+  const LISTS = { l1: 'ListA_________________', l2: 'ListB_________________', l3: 'ListC_________________' };
+  const ALL: SyncIds = { ...IDS, lists: LISTS };
+  const lists = (...names: (string | null)[]): ProfileDoc['favouriteLists'] => names.map((name, i) => ({ id: 'l' + (i + 1), name, keys: [] }));
+  const P0 = profile({ sources: [X1, M2, F3, B4], guides: [G1, G2], favouriteLists: lists(null, 'Sports', 'Kids') });
+
+  it('gives the map itself back when the restore holds the same sources, guides and lists under every id', () => {
+    // A changed password, name or offset is still the same thing.
+    const P1 = profile({
+      sources: [{ ...X1, name: 'Renamed', account: { base: 'HTTP://PANEL.test:8080', username: 'u1', password: 'new' } }, M2, F3, B4],
+      guides: [{ ...G1, offsetMinutes: 0 }, G2],
+      favouriteLists: lists(null, 'Sports', 'Kids'),
+    });
+    // (B4 and G2 lack their login or link, so the map here leaves them out: see below.)
+    const same: SyncIds = { ...ALL, sources: { s1: SA, s2: SB, s3: SC }, guides: { g1: GA } };
+    expect(restoredIds(same, P0, P1)).toBe(same);
+    expect(restoredIds(ALL, P0, P1)).toEqual(same);
+  });
+
+  it('drops an id whose source, guide or list is another one in the restore, or is gone from it', () => {
+    const P1 = profile({
+      // s1 is another account, s2 another link, s3 another file; s4 is gone.
+      sources: [{ ...X1, account: { base: 'http://panel.test:8080', username: 'u9', password: 'p1' } }, { ...M2, url: 'http://p.test/other.m3u' }, { ...F3, name: 'Other' }],
+      // g1 another link, g2 gone.
+      guides: [{ ...G1, url: 'http://g.test/b.xml' }],
+      // l2 renamed, l3 gone.
+      favouriteLists: lists(null, 'Films'),
+    });
+    // (l9 is in neither profile.)
+    expect(restoredIds({ ...ALL, lists: { ...LISTS, l9: 'ListD_________________' } }, P0, P1)).toEqual({ sources: {}, lists: { l1: LISTS.l1 }, guides: {} });
+  });
+
+  it("drops a source or guide without its login or link on either side (the next sync's syncIds matches it)", () => {
+    const noLogin = { ...X1, account: null, base: 'http://panel.test:8080' } as StoredSource;
+    const noLink: StoredGuide = { id: 'g1', url: null, origin: 'http://g.test' };
+    const blank: StoredGuide = { id: 'g3', url: '' };
+    const map: SyncIds = { ...ALL, guides: { ...ALL.guides, g3: 'GuideC________________' } };
+    const before = profile({ ...P0, guides: [G1, G2, blank] });
+    // s4 and g2 lack it on both sides, g3's link is empty; the lists and g1 stay.
+    expect(restoredIds(map, before, profile({ ...before, sources: [noLogin, M2, F3, B4] }))).toEqual({ sources: { s2: SB, s3: SC }, lists: LISTS, guides: { g1: GA } });
+    // One side lacking it is enough, either way round.
+    expect(restoredIds(map, before, profile({ ...before, guides: [noLink, G2, blank] })).guides).toEqual({});
+    expect(restoredIds(map, profile({ ...before, sources: [noLogin, M2, F3, B4] }), before).sources).toEqual({ s2: SB, s3: SC });
+    expect(restoredIds(map, profile({ ...before, guides: [noLink, G2, blank] }), before).guides).toEqual({});
+  });
+
+  it('keeps a map that loses nothing as it is when another loses one', () => {
+    const map: SyncIds = { sources: { s1: SA, s2: SB }, lists: { l1: LISTS.l1 }, guides: { g1: GA } };
+    expect(restoredIds(map, P0, profile({ ...P0, sources: [M2, F3, B4] }))).toEqual({ ...map, sources: { s2: SB } });
+    expect(restoredIds(map, P0, profile({ ...P0, guides: [] }))).toEqual({ ...map, guides: {} });
+    expect(restoredIds(map, P0, profile({ ...P0, favouriteLists: [] }))).toEqual({ ...map, lists: {} });
+  });
+
+  it('drops every id when there was no profile before (emptyProfile)', () => {
+    expect(restoredIds(ALL, emptyProfile(), P0)).toEqual({ sources: {}, lists: {}, guides: {} });
   });
 });
 
