@@ -95,11 +95,12 @@ describe('package boundaries (boundaries/element-types)', () => {
     expect(inward.some((m) => m.startsWith(BOUNDARY))).toBe(true);
   });
 
-  it("allows core's QR checks and its QR encoder (step 78w4b2a) as entry points, and nothing else in core but its index", async () => {
+  it("allows core's QR checks, its QR encoder (step 78w4b2a) and sync's merge (step 80c) as entry points, and nothing else in core but its index", async () => {
     for (const file of ['apps/tv/src/f.ts', 'tools/engines/src/f.ts']) {
       expect(await lint(file, "import { checkQr } from '@lablo/core/check-qr';\nexport { checkQr };\n")).toEqual([]);
     }
     expect(await lint('apps/tv/src/f.ts', "import { encodeQr } from '@lablo/core/qr';\nexport { encodeQr };\n")).toEqual([]);
+    expect(await lint('packages/data/src/f.ts', "import { mergeSection } from '@lablo/core/sync-merge';\nexport { mergeSection };\n")).toEqual([]);
     const deep = await lint('apps/tv/src/f.ts', "import { hash53 } from '../../../packages/core/src/hash';\nexport { hash53 };\n");
     expect(deep.some((m) => m.startsWith('boundaries/entry-point'))).toBe(true);
   });

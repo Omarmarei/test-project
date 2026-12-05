@@ -366,7 +366,9 @@ export default defineConfig(
       // `@lablo/protocol/relay-frames` (step 77b2), which the index leaves out. data's tenth worker is
       // that companion worker (step 77c2a). Sync across TVs (step 80b1) has `@lablo/protocol/sync`,
       // the pull's and push's schemas, which the index leaves out too, and `@lablo/protocol/sync-limits`,
-      // its sections, caps and timings without zod, for the TV's sync worker.
+      // its sections, caps and timings without zod, for the TV's sync worker, and core has
+      // `@lablo/core/sync-merge`, the merge (step 80c), which only sync's data modules import
+      // (through the index, its polyfills would reach main.js).
       'boundaries/entry-point': [
         'error',
         {
@@ -374,7 +376,7 @@ export default defineConfig(
           rules: [
             { target: ['*'], allow: 'src/index.ts' },
             { target: ['data'], allow: ['src/client.ts', 'src/query.worker.ts', 'src/ingest.worker.ts', 'src/epg.worker.ts', 'src/config.worker.ts', 'src/pair.worker.ts', 'src/backup.worker.ts', 'src/telemetry.worker.ts', 'src/extras.worker.ts', 'src/licence.worker.ts', 'src/relay.worker.ts', 'src/check-backup.ts'] },
-            { target: ['core'], allow: ['src/check-qr.ts', 'src/qr.ts'] },
+            { target: ['core'], allow: ['src/check-qr.ts', 'src/qr.ts', 'src/sync-merge.ts'] },
             { target: ['crypto'], allow: ['src/check-vectors.ts', 'src/backup-code.ts'] },
             // platform-tizen's Samsung Checkout (step 76a2), which only licence.js imports (main.js never holds it).
             { target: ['platform-tizen'], allow: ['src/samsung-checkout.ts'] },

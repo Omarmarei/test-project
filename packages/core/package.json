@@ -10,7 +10,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./check-qr": "./src/check-qr.ts",
-    "./qr": "./src/qr.ts"
+    "./qr": "./src/qr.ts",
+    "./sync-merge": "./src/sync-merge.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
