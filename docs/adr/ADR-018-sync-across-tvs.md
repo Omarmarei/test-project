@@ -98,6 +98,14 @@ PLAN-2 §6.2 put item times and tombstones in the profile (version 10). The TV k
   - an unchanged item missing from the remote document is gone (removed elsewhere, or past a cap elsewhere);
   - an order (a list's, the groups') is a register of ids: shown in that order, then members it doesn't name by their time;
   - caps apply after the merge by recency, the same on every TV (`MAX_FAVOURITES`, `MAX_PROGRESS`, `MAX_SHOWS`, `MAX_CHANNELS`, the lists' and groups' limits).
+  - **Settled in step 80c** (`packages/core/src/sync-merge.ts`, `@lablo/core/sync-merge`; the caps and the lists' kinds are the caller's layout, since core imports nothing):
+    - "unchanged" means equal to the base (by canonical JSON) or absent here, so a removal must be a tombstone;
+    - a change the household lacks stays, unless the base had the item live and the change is no later than the household's `pruned` (its removal's tombstone was dropped; the removal may be the later). `pruned` is the latest `t` a dropped tombstone had;
+    - an item past a cap takes the household's tombstone for it, if there is one (otherwise a second merge brings that tombstone back);
+    - a list that is gone takes its members and its registers with it, after the caps;
+    - an edit is stamped `stampAfter(now, the entry it replaces)`, so it beats the version it was made on; the clamp before a push never sets a change to its base's `t` or below;
+    - no household document (an empty or swept slot) keeps this TV's whole, at rev 0;
+    - a first sync's lists join by name only where the household doesn't know the list's id, into its least id of that name; the merge returns the ids it joined (`joined`) for the sync state's map.
 - **A first sync** (no base: a TV that just joined, was restored, or rejoined) is a union, and the household's settings stand:
   - every local item counts as a change with its own time where the profile has one (`added`, `updated`, `started`), else 0, so a household's edit wins over the joining TV's on the same item;
   - a register at its default (no PIN, no city chosen) is no change; another value is stamped 0, so it fills only what the household lacks. A TV joining with a PIN of its own takes the household's, if the household has one;
