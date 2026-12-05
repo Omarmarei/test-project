@@ -148,6 +148,8 @@ describe('the changes job', () => {
     expect(jobs(['e2e/phone-remote.spec.ts']).web).toBe(false);
     // Its "no plaintext" run (step 78i), the shared search and the rows' reader: the web job (step 31e's spec too).
     expect(jobs(['e2e/relay-no-plaintext.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, tv: false });
+    // The helper's "no plaintext" run (step 79e2) and the wire's recorder both runs share: the web job alone.
+    for (const file of ['e2e/helper-no-plaintext.spec.ts', 'e2e/relay-wire.ts']) expect(jobs([file]), file).toEqual({ code: true, engines: false, media: false, web: true, relay: false, tv: false });
     for (const file of ['e2e/no-plaintext.ts', 'e2e/no-plaintext.spec.ts', 'e2e/web-rows.ts']) expect(jobs([file]).web, file).toBe(true);
     expect(jobs(['e2e/relay-no-plaintext.ts', 'e2e/web-rows.spec.ts']).web).toBe(false);
     expect(jobs(['apps/web/src/phone/api.ts', 'apps/web/src/remoteness.ts', 'apps/web/test/phone-relay.test.ts']).relay).toBe(false);
@@ -209,6 +211,8 @@ describe('the changes job', () => {
       'e2e/licence-buy-api.spec.ts',
       'e2e/no-plaintext.spec.ts',
       'e2e/relay-no-plaintext.spec.ts',
+      'e2e/helper-no-plaintext.spec.ts',
+      'e2e/relay-wire.ts',
       'e2e/backup-logins.spec.ts',
       'e2e/api-front.ts',
       'e2e/remote-relay.ts',
