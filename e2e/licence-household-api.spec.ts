@@ -8,6 +8,7 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { SYNC_START_MS } from '../apps/tv/src/sync/sync-schedule';
 import { E2E_DATABASE, WEB, serverUrl, withDatabase } from '../apps/web/test/web-db';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
@@ -41,6 +42,8 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  * - **A wipe:** the start restores the backup by itself, and the code with it (`kv`
  *   `licence.household`, with no key). "Add this TV" (step 73b1) then seats the TV with that same code:
  *   the code screen shows it, and the server still has one household and one seat.
+ * - **The order** (step 80g): the restore reads the backup first; the restored TV, with the code and no
+ *   key, sends no sync; "Add this TV" then pulls at once, after the seat, each sync request taken.
  */
 
 /** The real API (`next start`), as playwright.web.config.ts starts it. */
@@ -293,24 +296,47 @@ for (const { locale, tag } of [
         expect(leaks(Buffer.from(await blob.arrayBuffer()), [...secrets, LABEL]), 'the blob').toEqual([]);
       });
 
-      await test.step('a wipe: the start restores the backup, and the code with it (no key yet)', async () => {
+      /** Where the wiped TV's start begins in `front.forwarded` (step 80g's order). */
+      let mark = 0;
+      const since = (): readonly { method: string; path: string; status: number }[] => front.forwarded.slice(mark);
+      await test.step('a wipe: the start restores the backup, and the code with it (no key yet): no sync goes out', async () => {
         await wipe(page);
+        mark = front.forwarded.length;
         await page.goto(`/?${query}`);
         await expect(page.getByTestId('backup-start')).toHaveAttribute('data-screen', 'welcome', { timeout: 30_000 });
         await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
+        // The sync schedule starts with the live list: its first run is `SYNC_START_MS` on.
+        const liveAt = await page.evaluate(() => performance.now());
         await settled(page.getByTestId('live'));
         expect(await kvValue(page, 'licence.household')).toEqual({ code });
         await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.seats, v.household])), { timeout: 20_000 }).toEqual([0, true]);
         expect('household' in (await storedDoc(page))!).toBe(false);
+        // Step 80g: the restore read the backup; the first run, past now, had the code without its key: it sent nothing.
+        await expect.poll(() => page.evaluate(() => performance.now()), { timeout: 30_000 }).toBeGreaterThan(liveAt + SYNC_START_MS + 3_000);
+        const restore = since().findIndex((f) => f.method === 'GET' && f.path === `/v1/backup/${backupKeys(master).lookupId}`);
+        expect(restore).toBeGreaterThanOrEqual(0);
+        expect(since()[restore]!.status).toBe(200);
+        expect(since().filter((f) => f.path.startsWith('/v1/sync/'))).toEqual([]);
       });
 
-      await test.step('"Add this TV" seats the TV with the restored code: the same code, one household, one seat', async () => {
+      await test.step('"Add this TV" seats the TV with the restored code: the same code, one household, one seat; then it pulls at once', async () => {
         expect(await make(true)).toBe(code);
         const keys = householdKeys(key);
         const kept = await household(keys.householdId);
         expect(kept.household).toHaveLength(1);
         expect(kept.seats.map((s) => [s.id, s.tvIdHash])).toEqual([[seatId, tokenHash(tv.tvId)]]);
         expect(await kvValue(page, 'licence.household')).toEqual({ code, key: toBase64Url(key) });
+        // Step 80g: the seat's pull at once (the next scheduled one is 5 minutes on), after the restore and
+        // the seat: a first sync with the real API, each request taken.
+        const syncs = () => since().filter((f) => f.path.startsWith('/v1/sync/'));
+        await expect.poll(() => syncs().filter((f) => f.path === '/v1/sync/pull').length, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
+        const first = since().findIndex((f) => f.path.startsWith('/v1/sync/'));
+        expect(since()[first]!.path).toBe('/v1/sync/pull');
+        // (A kept code's "Add this TV" goes to the create route again, with that code.)
+        const seat = since().findIndex((f) => f.method === 'POST' && f.path === '/v1/licence/household');
+        expect(seat).toBeGreaterThan(since().findIndex((f) => f.method === 'GET' && f.path.startsWith('/v1/backup/')));
+        expect(first).toBeGreaterThan(seat);
+        expect(syncs().map((f) => [f.method, f.status]).filter(([method, status]) => method !== 'POST' || status !== 200)).toEqual([]);
       });
     });
     expect(errors).toEqual([]);
