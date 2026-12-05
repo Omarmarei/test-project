@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 329 opening prompt (written by leg 328, 2026-12-05)
+# Lablo IPTV: relay leg 330 opening prompt (written by leg 329, 2026-12-05)
 
 You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
 
@@ -8,92 +8,98 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
 
 ## Status
 - **Legs 1-327** did every step up to 80d (all ticked). Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
-- **Leg 328 (this one): measured and split 80e, then did part of 80e1a. A mid-step stop at the context check.**
-  - **Measured:** a sync worker's imports come to 124.9 of 150 KB on Tizen. With `@lablo/protocol/sync`'s zod schemas they come to 154.7, over budget. So the worker checks the server's answers by hand.
-  - **Split** 80e into 80e1a (the wire and the run's pure parts), 80e1b (the service, its commit transaction, the worker) and 80e2 (main's schedule). The split is in RELAY 80e, lines 3900-3950.
-  - **Design point** (RELAY line 3901): a push moves a section's base, so the profile must take the merged sections in that same transaction. So 80e1b applies the sections itself, and 80f keeps the snapshot, the catalogs, the query worker and the UI.
-  - **Committed** `6c5b691` (pushed): `packages/data/src/sync-api.ts` and `sync-api.test.ts`, 20 tests, green. Plus RELAY's split, 80e1a's partial notes and log row 328.
-  - **Built but NOT committed** (one property red): `packages/data/src/sync-run.ts` (284 lines) and `sync-run.test.ts` (342 lines, 20 tests, 19 green: rerun at the handover).
+- **Leg 328** measured and split 80e (into 80e1a, 80e1b, 80e2) and committed `sync-api.ts` (`6c5b691`).
+- **Leg 329 (this one): 80e1a nearly done, committed as `99a2214` (pushed). No PR yet.**
+  - The background leg lost its network at 13:38 (DNS to the API failed) and stopped without a report. The watcher opened its tab, Omar asked for the status there, and chose "commit, hand over".
+  - **Fixed the red property** in recent's apply (`sync-sections.ts` `applyRecent`): when the household's entry names no list, the same play (same `started`) keeps this TV's `list` if that list has no household id. A household entry naming a list still wins.
+  - **Committed** `sync-run.ts` and `sync-run.test.ts` (26 tests, green three runs), plus the tests mutation asked for in `sync-api.test.ts` and `sync-sections.test.ts`.
+  - **Mutation 92/95** (`artifacts/mut-80e1a.md`, `artifacts/mutate80e1a.py`; gitignored). The 3 survivors are judged equivalent (r34, r40, r44: reasons in RELAY 80e1a's "Done in leg 329").
 - **79f is `[needs TV]`** and waits in omar-checklist §6 (option C). Leave it unticked.
-- **Next: finish 80e1a** (its "Left, in order" list), then the PR.
+- **Next: finish 80e1a** (three items left), the PR, then 80e1b.
 
 ## Read first (keep it narrow: memory relay-leg-context-budget)
-1. **RELAY.md lines 3897-3950:** 80e, the measurement, the split, 80e1a with **"Partial in leg 328"** and its **"Left, in order"** (line 3920), then 80e1b and 80e2.
-2. **`packages/data/src/sync-run.ts`** (uncommitted, 284 lines): the header, then `settle` and its helpers (`knownIds`, `withNew`) at the end.
-3. **`packages/data/src/sync-run.test.ts`:** the `run` helper (line 51), and the red property "keeps the edits made during a run" (line 305).
-4. **For the fix:** `packages/data/src/sync-sections.ts` `applyRecent` (line 498) and `recentValues` (line 459).
-5. **ADR-018 §G** (`docs/adr/ADR-018-sync-across-tvs.md`, lines 90-160): only where you add "Settled in step 80e1a".
+1. **RELAY.md lines 3897-3955:** 80e, the split, 80e1a with "What leg 328 settled" and **"Done in leg 329"** (line 3920) and its **"Left, in order"**, then 80e1b (line 3932) and 80e2 (line 3951).
+2. **`docs/adr/ADR-018-sync-across-tvs.md` lines 140-158:** §G, the "Settled in step 80d3b2" block (the model for yours), then "The loop (step 80e)" at line 157.
+3. For 80e1b only, after the PR: `packages/data/src/sync-run.ts`'s header and the exports `planRun`, `settle`, `SectionRun`, `Settled`; then `backup-service.ts` / `backup.worker.ts` as the model.
 
 ## Next steps, in order
 1. **Check the state:**
-   - `git -C "<wt>" status` shows exactly two untracked files: `packages/data/src/sync-run.ts` and `sync-run.test.ts`. They are this leg's, deliberately uncommitted (one property red). Accept them;
-   - `log --oneline -3` shows this handover's commit (`docs: leg 328 handover…`), then `6c5b691`, then `d8fafec`, all pushed;
+   - `git -C "<wt>" status` is clean, apart from this handover's commit already in;
+   - `log --oneline -3` shows `docs: leg 329 handover…`, then `99a2214`, then `ce0cc6f`, all pushed;
    - `origin/main` is `679014a`;
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE;
    - set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-2. **Fix the red property.** A recent channel played from a list created during the run loses its `list` at the apply. The run didn't map that list, and recent's apply takes the household's entry, which has no list.
-   - Leg 328 leans to fixing `applyRecent`: keep this TV's `list` when the household's entry has none and the local list has no household id.
-   - Check it doesn't break `sync-sections.test.ts`'s apply properties.
-   - Otherwise restrict the property and record the gap in ADR §G.
-   - Run `sync-run.test.ts` three times (fast-check takes a new seed each run).
-3. **Lint:** three `prefer-const` errors in `sync-run.test.ts` (lines 257, 269, 310).
-4. **Update `sync-run.ts`'s header** for `haveOf`, `remoteOf`, `planRun`, `knownIds`/`withNew` and the commit's final stamp.
-5. **The mutation list first** (`artifacts/mut-80e1a.md`), then mutation (pages of 15-26, a control per page).
-   - Cover both files. In `sync-api.ts`: each answer check, each status mapping, the cap, the time limit.
-   - Soak the new properties once at 10,000 runs.
-6. **ADR-018 §G "Settled in step 80e1a":** the four points under 80e1a's "What leg 328 settled".
-7. **Gates and PR:**
-   - the full suite, typecheck, lint, rights-names;
-   - `build:tv`: no worker imports these files yet, so sizes stay unchanged;
-   - then the PR routine; tick 80e1a and log it.
-8. **Then 80e1b**, if the leg is still light. Otherwise hand over.
+2. **Soak the new properties once at 10,000.** Method under "Gotchas" below.
+   - `sync-run.test.ts`: "records nothing" (line 396), "comes to rest" (411), "keeps the edits made during a run" (438), "opens what it sealed" (120: it has `numRuns: 100`, edit that one by hand);
+   - `sync-api.test.ts`: "gives the same verdict" (line 153, `numRuns: 2000`).
+3. **ADR-018 §G "Settled in step 80e1a"**, after the 80d3b2 block:
+   - the four points under 80e1a's "What leg 328 settled";
+   - recent's same-play rule;
+   - no zod in the sync worker (124.9 vs 154.7 of 150 KB);
+   - the three equivalent mutants.
+4. **Gates:** the full suite, typecheck, lint, rights-names after `git add`, `build:tv` (no worker imports these files yet, so sizes are unchanged: confirm).
+5. **The PR routine** (below); on green, merge, tick 80e1a, add log row 330, commit.
+6. **Then 80e1b** if the leg is still light (RELAY line 3932). Otherwise hand over.
 
 ## Git state to expect
-- **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`: this handover's commit on `6c5b691` on `d8fafec`, all pushed.
-  - Untracked: `packages/data/src/sync-run.ts` and `sync-run.test.ts`, deliberately uncommitted. **Don't rebase.**
+- **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`: this handover's commit on `99a2214` on `ce0cc6f` on `6c5b691`, all pushed. Clean.
 - **origin/main** is `679014a` (PR #349). No PR is open. The repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: the relay never touched it. Its `.wrangler/` is untracked and not ours.
 - **Local:** Docker's `lablo-web-postgres-1` may be up; the development database `lablo` has the `SyncSlot` migration. **Nothing is in production.**
-- **Gitignored but present:** `apps/web/.next` (built at `9eb9296`'s sources), `dist/` (built at `dfe535f`), `artifacts/` (the earlier steps' mutation files).
-- **Nothing is running.** The temp probes (`zz-sync-*.worker.ts`, `zz-sync-probe.test.ts`, `zz-debug.test.ts`) are deleted.
+- **Gitignored but present:**
+  - `apps/web/.next` (built at `9eb9296`'s sources);
+  - `dist/` (built at `dfe535f`);
+  - `artifacts/` (`mut-80e1a.md`, `mutate80e1a.py`, `mutate80e1a-out/`, and earlier steps' files).
+- **Nothing is running.** No mutant is left in place (the script restores each file; `git status` was clean at the commit).
 
 ## Verified vs not
-- **Verified at `6c5b691`:** `sync-api.test.ts` 20/20; `tsc --noEmit -p packages/data/tsconfig.json` clean, including the uncommitted `sync-run.ts`; eslint clean on `sync-api.*`; rights-names 6/6.
-- **Not run this leg:** the full suite, `build:tv`, `verify:engines`, mutation, CI. No PR was opened.
+- **Verified at `99a2214`:**
+  - the six `packages/data/src/sync*` test files: 199 tests;
+  - `sync-run.test.ts` green three times (fast-check takes a new seed each run);
+  - `tsc --noEmit -p packages/data/tsconfig.json` clean;
+  - eslint clean on the changed files;
+  - rights-names 6/6.
+- **Not run:** the 10,000-run soak, the full suite, `build:tv`, `verify:engines`, CI. No PR was opened.
 - **Migrations and deploys:** none. `20261205090000_sync_slot` is still on the development database only. Definition of Done items 3-4 are N/A until step 34.
-- **The Samsung smoke** is next due at leg 330, only if the TV answers by itself.
+- **The Samsung smoke** is due at leg 330 (this next leg), only if the TV answers by itself. Never ask Omar to act at a TV.
 
 ## Gotchas and lessons
-**This leg (328)** (also in memory `iptv-data-layer-test-gotchas` leg 328, and `iptv-tv-bundle-polyfills` leg 328):
-- **No zod in the sync worker** (124.9 → 154.7 of 150 KB). `sync-api.ts` mirrors the wire by hand, and a property holds it to zod's verdicts.
-  - zod's `z.record` silently skips a `__proto__` key; ours refuses the answer. That difference is pinned by an example and kept out of the property.
-- **`profileArb` breaks the profile's rule:** favourites no list holds, and channels naming a missing list. Normalise before comparing values across an apply:
-  - move `favourites`, `favouriteLists` and `channels` together;
-  - pass the result through `sent()`;
-  - keep only favourites a list holds.
-  - Hand-written examples need a list holding each favourite.
-- **Simulate whole runs** (`run` in `sync-run.test.ts`: `planRun` → store the pushes → `settle`). It found the real bug: an id given at the commit to something added during the run made the apply delete it (fixed by `knownIds`/`withNew`).
-- **A list order that names no members** (after a first sync's join) gets stamped as the profile shows it, so two TVs take a few rounds to rest. The "comes to rest" property allows under 6 rounds and checks it never runs on forever.
-- **Replay a counterexample:** cut the `Counterexample:` JSON to a job-tmp file and read it from a temp `zz-debug.test.ts` through an env var. Delete it after.
+**This leg (329)** (also in memory `iptv-data-layer-test-gotchas`, leg 329):
+- **A zod-verdict property must weight valid values 6:1 over near misses** per field (`near()` in `sync-api.test.ts`). With uniform misses, 10 mutants survived 2,000 runs.
+- **Keep a base64url example's shape valid.** A length ≡ 1 (mod 4) fails the alphabet regex anyway: the old ct-cap "over" case never tested the cap.
+- **Two-TV simulations** (`twoSynced`, `afterEdit`, `renamed` in `sync-run.test.ts`) need:
+  - a TV whose clock is behind the household's entry (`overDoc`'s stamp bump);
+  - a register edit and a pruned tombstone (a merge without its base takes the household's registers and resurrects pruned items);
+  - an edit during a run equal to the household's (`stampSections` keeps such a change; `settle` must drop it).
+- **`expectAfterBase`** checks that each change is stamped after the base entry it replaces. Use it in 80e1b's service tests.
+- **A network drop stops a background leg with no report.** The watcher opens the tab, and the ntfy ping fails too.
 
 **For 80e1b, from the design so far:**
-- `planRun` wants the pulled `remotes` for every section (`remoteOf` per slot), the states as read, the stored ids (`{sources:{},lists:{},guides:{}}` at a first sync) and household time.
-- Push `merged.push` sealed by `sealDoc` (`null`: too large). A `stored` slot's run is `{local, doc: push, joined}`; a section with no push is `{local, doc: merged.doc, joined}`. A conflict pulls again: 3 tries.
-- `settle(profileAtCommit, runs, plan.ids, makers, now)` must run inside the commit transaction, on the profile read there. Put its profile, its states, and `{ids, offset}`.
-- The proof: `licenceKeys(master)` (master from kv `licence.master`: `readKeptMaster` is private in `licence-service.ts`; move it to a small module like `household-record.ts`) and `householdKeys(hk)` (kv `licence.household`, `readHousehold`).
+- `planRun(profile, states, ids, remotes, make, now)`:
+  - `remotes` comes from `remoteOf` per slot; `ids` is `{sources:{},lists:{},guides:{}}` at a first sync;
+  - the pull's `have` comes from `haveOf(states, keys.slots)`.
+- **The push:** seal `merged.push` with `sealDoc` (`null` means too large). A `stored` slot's run is `{local, doc: push, joined}`; a section with no push is `{local, doc: merged.doc, joined}`. A conflict pulls again: 3 tries.
+- **The commit:** `settle(profileAtCommit, runs, plan.ids, makers, now)` runs inside the commit transaction, on the profile read there. Put its profile, its states, and `{ids, offset}`.
+- **The proof:**
+  - `licenceKeys(master)`: master from kv `licence.master`. `readKeptMaster` is private in `licence-service.ts`: move it to a small module like `household-record.ts`;
+  - `householdKeys(hk)`: kv `licence.household`, `readHousehold`.
+- **80f's known gap:** this TV and the household adding the same source in one run. The apply matches by identity (r40's test shows one id per household id); 80f's catalog load should still be checked for it.
 
 **For 80e, from earlier legs** (RELAY's "For 80e" notes):
 - a 401 means the seat is gone (forget the state); `conflict` with `rev` 0 means the slot was swept; 413 refuses the whole push;
-- `clampStamps` before the merge, `pruneTombstones` before the push (both done in `localOf` and `mergeOne`); check `v` before `mergeSection` (`openSlot`'s `newer`);
+- `clampStamps` before the merge, `pruneTombstones` before the push (both in `localOf` and `mergeOne`); check `v` before `mergeSection` (`openSlot`'s `newer`);
 - a wiped TV has no `sync.ids`, so its restore stamps nothing and its first sync is a first sync (80g);
 - `restoreSnapshot` has no app caller yet: a rollback wired into the page later would pull the sync modules into main.js.
 
 **Still true from earlier legs** (full lists: `git show d8fafec:HANDOVER.md`, `git show 124fa57:HANDOVER.md`):
+- **No zod in the sync worker** (124.9 → 154.7 of 150 KB). `sync-api.ts` mirrors the wire by hand; zod's `z.record` skips a `__proto__` key where ours refuses the answer (pinned by an example).
+- **`profileArb` breaks the profile's rule** (favourites no list holds, channels naming a missing list). Normalise before comparing values across an apply: move `favourites`, `favouriteLists` and `channels` together, pass through `sent()`, keep only favourites a list holds.
+- **Replay a counterexample:** cut the `Counterexample:` JSON to a job-tmp file and read it from a temp `zz-debug.test.ts` through an env var. Delete it after.
 - **The import cycle:** profile.ts → `sync-write` → `sync-state` / `sync-sources` → profile.
   - Only functions may cross it at load time. Caps a sync module reads at load go in `profile-caps.ts`.
-  - `isProfileSyncCycle` quiets only cycles made of `profile.ts` and `sync-*.ts` (`sync-run.ts` and `sync-api.ts` aren't in the cycle).
+  - `sync-run.ts` and `sync-api.ts` aren't in the cycle.
 - **Worker-friendly code in the sync modules:**
-  - no `.split(`, `Map`, `Set` or `new RegExp` (regex literals are fine);
+  - no `.split(`, `Map` or `Set`; no `new RegExp` (regex literals are fine);
   - own-property reads (`own`, `put`);
   - object spread is fine; object rest isn't.
 - **The seven-section fast-check profile lives in `sync-test-support.ts`:** import it, never copy it.
@@ -138,7 +144,7 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
   - never call Paymentwall's or Cloudflare's API, and never deploy.
 - **Merges:** IPTV PRs merge on green CI without Omar, never on red.
 - **Production:** nothing before step 34. Each production action needs Omar's one-word OK.
-- **TVs:** 79f and 80i wait (option C). The next Samsung smoke is at leg 330, only if the TV answers by itself; never ask Omar to act at a TV.
+- **TVs:** 79f and 80i wait (option C). The Samsung smoke is due at leg 330, only if the TV answers by itself; never ask Omar to act at a TV.
 
 ## Open decisions and gates
 All in [docs/omar-checklist.md](docs/omar-checklist.md); this leg added none. Still waiting:
