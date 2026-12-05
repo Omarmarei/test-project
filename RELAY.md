@@ -3837,6 +3837,16 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - `sourceIdentity` (ADR-018 §B) and `syncIds(...)` with the HMACs passed in. A source without its login matches a household entry by type, server and name. A list gets a random `lid`, and the merge's `joined` is recorded;
       - logins and links only while "Include logins and links" is on. A file source is never added elsewhere.
       - **Done when:** standard done.
+      - **Split in leg 323 (2026-12-05)** into 80d2a and 80d2b (80d1's three sections took a whole leg).
+      - [ ] 80d2a. **`lineup`, `settings`, `parental`** in `sync-sections.ts`, and the household's entries a register names but this TV can't hold.
+        - lineup: `e:<key>` a channel edit (`missingSince` and `src` kept here; a number two edits hold stays with the one changed last), `h:<sid>:<name>` a hidden group, `o:<key>` an EPG pin (its guide ref rewritten), the registers `groupOrder` and `cleanNames`;
+        - settings: `w:<text in lower case>` a follow (its `remind` kept here: an alert belongs to the TV it was asked on), the registers `prayer`, `hijri`, `prayerOff`;
+        - parental: `g:<sid>:<kind>:<name>` a group's lock, the registers `pin` and `adult` (items, not ADR §A's one register: a lock for a source this TV lacks stays pending, and two TVs' locks both stay);
+        - `sectionValues(…, base)`: an order register (`groupOrder`, fav's `lists` and `lo:<lid>`) keeps the base's entries this TV can't map, in their places, so an apply never reads as an edit; `representable(…, item)` checks an `o:` pin's guide and an `s:` show's episode;
+        - a third property: after an apply, the values (with the document as base) are the document's own, wherever this TV can hold them. Two TVs' id maps in the generator (pending both ways).
+        - **Done when:** standard done.
+      - [ ] 80d2b. **`sources` and the id map.** `sources` (`sources`, `guides`, `epgOffsets` with their guide refs), `sourceIdentity`, `syncIds(...)` (a sibling module if `sync-sections.ts` passes ~900 lines), the login and link rule, file sources never added elsewhere.
+        - **Done when:** standard done.
     - [ ] 80d3. **The base and the changes in `kv`.**
       - One record per section, plus one for the ids and the clock;
       - the diff and the stamps (`stampAfter`; a removal is a tombstone; a first sync stamps the profile's own times, registers at their default left out);

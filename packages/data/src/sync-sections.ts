@@ -14,17 +14,27 @@
  * - **What a TV keeps to itself** stays out of the values, and an apply keeps this TV's copy: a
  *   favourite's `missingSince` (this TV's catalog), its `src` (the key has it), a recent
  *   channel's catalog `item` (its link may hold a login; `applySection`'s `itemOf` finds it).
+ * - **An order register keeps what this TV can't place** (step 80d2a): given the base, the
+ *   household's entries this TV can't map stay in the value, each after the entry it followed, so
+ *   an apply that couldn't place them never reads as an edit.
  * - **Recent never tombstones** (80d3): channels leave only by the cap.
  * - **The pool after an apply is what the lists hold** (the profile's rule), so a favourite whose
  *   last list went on another TV goes here too. Apply `fav` first: it adds the household's new
  *   lists to the ids, which `recent` reads.
  *
- * The documents' ids (`<kind>:<rest>`, `@lablo/core/sync-merge`):
+ * The documents' ids (`<kind>:<rest>`, `@lablo/core/sync-merge`; a source's `sid` and a guide's
+ * never hold `:` or `~`):
  * - `fav`: `f:<key>` a favourite of the pool; `l:<lid>` a list, named by the register `ln:<lid>`
  *   (`null`: the catalog's "Favourites") and ordered by `lo:<lid>` (its keys); `m:<lid>:<key>` a
  *   list's member; the register `lists` orders the lists (their lids).
+ * - `lineup`: `e:<key>` a changed channel; `h:<sid>:<name>` a hidden group; `o:<key>` a channel's
+ *   EPG pin (its guide `u~<guide sid>`, `<sid>:xmltv`, `<sid>:tvg<n>`, or `''` for none); the
+ *   registers `groupOrder` (`<sid>:<name>` in order) and `cleanNames`.
  * - `watch`: `p:<key>` a movie's or episode's place; `s:<key>` a show's last episode.
  * - `recent`: `c:<key>` a channel played last.
+ * - `settings`: `w:<text in lower case>` a followed text; the registers `prayer`, `hijri` and
+ *   `prayerOff`.
+ * - `parental`: `g:<sid>:<kind>:<name>` a group locked or opened; the registers `pin` and `adult`.
  *
  * Worker code: no `split`, `Map` or `Set`; ids that are Object.prototype's names are own
  * properties.
@@ -33,13 +43,23 @@
 import type { CatalogItem, ContentKind } from '@lablo/core';
 import type { SyncDoc, SyncItem, SyncLayout, SyncMember } from '@lablo/core/sync-merge';
 import { orderedIds } from '@lablo/core/sync-merge';
-import type { FavouriteList } from './favourite-lists';
-import { MAX_FAVOURITES, MAX_FAVOURITE_LISTS, MAX_LIST_ITEMS, favouriteListsOf, isListId, isListName } from './favourite-lists';
+import type { ChannelEdit } from './channel-edits';
+import { MAX_CHANNEL_EDITS, channelEditsOf, cleanNamesOn, isChannelName, isChannelNumber } from './channel-edits';
+import type { EpgPin } from './epg-overrides';
+import { epgOverridesOf, isEpgPin } from './epg-overrides';
+import type { FavouriteList, GroupRef } from './favourite-lists';
+import { MAX_FAVOURITES, MAX_FAVOURITE_LISTS, MAX_GROUP_REFS, MAX_LIST_ITEMS, favouriteListsOf, groupId, groupOrderOf, hiddenGroupsOf, isListId, isListName } from './favourite-lists';
+import type { Follow } from './follows';
+import { MAX_FOLLOWS, followText, followsOf } from './follows';
+import { hijriOf } from './hijri';
+import type { GroupLock, ParentalDoc } from './parental';
+import { MAX_GROUP_LOCKS, lockId, parentalOf } from './parental';
+import { prayerOf, prayerOffOf } from './prayer';
 import type { FavouriteRef, LastChannel, ProfileDoc, ShowProgress, WatchProgress } from './profile';
 import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS, isShowProgress, isWatchProgress } from './profile';
 
-/** The sections this module builds so far (step 80d1; 80d2 adds the other four). */
-export type SectionName = 'fav' | 'watch' | 'recent';
+/** The sections this module builds so far (steps 80d1 and 80d2a; 80d2b adds `sources`). */
+export type SectionName = 'fav' | 'lineup' | 'watch' | 'recent' | 'settings' | 'parental';
 
 /**
  * This TV's ids to the household's (ADR-018 §F). A household id maps back to the first local id
@@ -91,6 +111,14 @@ export const SECTION_LAYOUTS: Readonly<Record<SectionName, SyncLayout>> = {
     ],
   },
   recent: { caps: [{ kind: 'c', max: MAX_CHANNELS }] },
+  lineup: {
+    caps: [
+      { kind: 'e', max: MAX_CHANNEL_EDITS },
+      { kind: 'h', max: MAX_GROUP_REFS },
+    ],
+  },
+  settings: { caps: [{ kind: 'w', max: MAX_FOLLOWS }] },
+  parental: { caps: [{ kind: 'g', max: MAX_GROUP_LOCKS }] },
 };
 
 const hasOwn = Object.prototype.hasOwnProperty;
@@ -154,12 +182,48 @@ function member(id: string, kind: string): { gid: string; rest: string } | null 
 }
 
 /**
- * Whether this TV can hold the household's item `id` of `section`: its source and list map to
- * this TV's. The sync state never tombstones an item it can't hold (it is pending here).
+ * A guide ref (`u~<guide>`, `<src>:xmltv`, `<src>:tvg<n>`, or `''` for none) with its guide or
+ * source mapped, or `null` when it isn't one or isn't mapped.
  */
-export function representable(section: SectionName, id: string, ids: SyncIds): boolean {
+function swapGuide(ref: string, guides: Readonly<Record<string, string>>, sources: Readonly<Record<string, string>>): string | null {
+  if (ref === '') return '';
+  if (ref.indexOf('u~') === 0) {
+    const to = own(guides, ref.slice(2));
+    return to === undefined ? null : 'u~' + to;
+  }
+  const at = ref.indexOf(':');
+  if (at === -1) return null;
+  const to = own(sources, ref.slice(0, at));
+  return to === undefined ? null : to + ref.slice(at);
+}
+
+/** A local guide ref in household ids (`null`: its guide or source has no `sid` here). */
+export function householdGuide(ref: string, ids: SyncIds): string | null {
+  return swapGuide(ref, ids.guides, ids.sources);
+}
+
+/** A household guide ref in this TV's ids (`null`: no guide or source here has its `sid`). */
+export function localGuide(ref: string, ids: SyncIds): string | null {
+  return swapGuide(ref, invert(ids.guides), invert(ids.sources));
+}
+
+/** `<src>:<rest>` (a group's household id after its kind) with its source mapped by `map`, or `null`. */
+function swapGroup(text: string, map: Readonly<Record<string, string>>): { src: string; rest: string } | null {
+  const at = text.indexOf(':');
+  if (at === -1) return null;
+  const src = own(map, text.slice(0, at));
+  return src === undefined ? null : { src, rest: text.slice(at + 1) };
+}
+
+/**
+ * Whether this TV can hold the household's item `id` of `section`: its source, list and guide
+ * map to this TV's. With the item's fields, a pin's guide and a show's episode count too. The
+ * sync state never tombstones an item it can't hold (it is pending here).
+ */
+export function representable(section: SectionName, id: string, ids: SyncIds, item?: Readonly<Record<string, unknown>>): boolean {
   const sources = invert(ids.sources);
-  const key = (k: string | null): boolean => k !== null && swapSource(k, sources) !== null;
+  const key = (k: unknown): boolean => typeof k === 'string' && swapSource(k, sources) !== null;
+  const group = (rest: string | null): boolean => rest !== null && swapGroup(rest, sources) !== null;
   const kind = id.slice(0, id.indexOf(':'));
   if (section === 'fav') {
     if (kind === 'f') return key(after(id, 'f'));
@@ -170,14 +234,31 @@ export function representable(section: SectionName, id: string, ids: SyncIds): b
     }
     return false;
   }
-  if (section === 'watch') return (kind === 'p' || kind === 's') && key(after(id, kind));
+  if (section === 'lineup') {
+    if (kind === 'e') return key(after(id, 'e'));
+    if (kind === 'h') return group(after(id, 'h'));
+    const epgSrc = item === undefined ? '' : item.epgSrc;
+    return kind === 'o' && key(after(id, 'o')) && typeof epgSrc === 'string' && localGuide(epgSrc, ids) !== null;
+  }
+  if (section === 'watch') {
+    if (kind === 'p') return key(after(id, 'p'));
+    return kind === 's' && key(after(id, 's')) && (item === undefined || key(item.episode));
+  }
+  if (section === 'settings') return kind === 'w';
+  if (section === 'parental') return kind === 'g' && group(after(id, 'g'));
   return kind === 'c' && key(after(id, 'c'));
 }
 
-/** A section's values from the profile (see the header). */
-export function sectionValues(profile: ProfileDoc, section: SectionName, ids: SyncIds): SectionValues {
-  if (section === 'fav') return favValues(profile, ids);
+/**
+ * A section's values from the profile (see the header). With the base (the document the sync
+ * state last pulled or pushed), an order register keeps the household's entries this TV can't map.
+ */
+export function sectionValues(profile: ProfileDoc, section: SectionName, ids: SyncIds, base?: SyncDoc | null): SectionValues {
+  if (section === 'fav') return favValues(profile, ids, base);
+  if (section === 'lineup') return lineupValues(profile, ids, base);
   if (section === 'watch') return watchValues(profile, ids);
+  if (section === 'settings') return settingsValues(profile);
+  if (section === 'parental') return parentalValues(profile, ids);
   return recentValues(profile, ids);
 }
 
@@ -188,8 +269,35 @@ export function sectionValues(profile: ProfileDoc, section: SectionName, ids: Sy
  */
 export function applySection(profile: ProfileDoc, section: SectionName, doc: SyncDoc, ids: SyncIds, options: ApplyOptions = {}): Applied {
   if (section === 'fav') return applyFav(profile, doc, ids);
+  if (section === 'lineup') return { profile: applyLineup(profile, doc, ids), ids };
   if (section === 'watch') return { profile: applyWatch(profile, doc, ids), ids };
+  if (section === 'settings') return { profile: applySettings(profile, doc), ids };
+  if (section === 'parental') return { profile: applyParental(profile, doc, ids), ids };
   return { profile: applyRecent(profile, doc, ids, options), ids };
+}
+
+/**
+ * An order register's value from this TV (`mine`, in household ids) with the base's entries this
+ * TV can't map (`mapped` false), each after the entry it followed there (`withKept`): an apply
+ * that couldn't place them doesn't read as an edit.
+ */
+function withPending(mine: string[], base: SyncDoc | null | undefined, name: string, mapped: (id: string) => boolean): string[] {
+  const register = base === null || base === undefined ? undefined : own(base.registers, name);
+  if (register === undefined || !Array.isArray(register.value)) return mine;
+  const theirs: string[] = [];
+  for (const id of register.value as unknown[]) if (typeof id === 'string') theirs.push(id);
+  return withKept(mine, theirs, (id) => !mapped(id), same);
+}
+
+/** The live items of `doc` of one kind: each one's text after the kind, its fields and its `t`. */
+function liveItems(doc: SyncDoc, kind: string): { rest: string; item: SyncItem }[] {
+  const out: { rest: string; item: SyncItem }[] = [];
+  for (const id of Object.keys(doc.items)) {
+    const item = doc.items[id] as SyncItem;
+    const rest = after(id, kind);
+    if (rest !== null && item.gone !== true) out.push({ rest, item });
+  }
+  return out;
 }
 
 // ---- fav ----
@@ -201,9 +309,11 @@ function favFields(fav: FavouriteRef): Record<string, unknown> {
   return out;
 }
 
-function favValues(profile: ProfileDoc, ids: SyncIds): SectionValues {
+function favValues(profile: ProfileDoc, ids: SyncIds, base: SyncDoc | null | undefined): SectionValues {
   const items: Record<string, Record<string, unknown>> = {};
   const registers: Record<string, unknown> = {};
+  const sources = invert(ids.sources);
+  const lids = invert(ids.lists);
   for (const fav of profile.favourites) {
     const key = householdKey(fav.key, ids);
     if (key !== null) put(items, 'f:' + key, favFields(fav));
@@ -222,9 +332,9 @@ function favValues(profile: ProfileDoc, ids: SyncIds): SectionValues {
       keys.push(key);
       put(items, 'm:' + lid + ':' + key, {});
     }
-    put(registers, 'lo:' + lid, keys);
+    put(registers, 'lo:' + lid, withPending(keys, base, 'lo:' + lid, (key) => swapSource(key, sources) !== null));
   }
-  put(registers, 'lists', order);
+  put(registers, 'lists', withPending(order, base, 'lists', (lid) => own(lids, lid) !== undefined));
   return { items, registers };
 }
 
@@ -505,4 +615,279 @@ function applyRecent(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds, options: A
   }
   channels.sort((a, b) => b.started - a.started || (a.item.key < b.item.key ? -1 : a.item.key > b.item.key ? 1 : 0));
   return { ...profile, channels: channels.slice(0, MAX_CHANNELS) };
+}
+
+// ---- lineup ----
+
+function editFields(edit: ChannelEdit): Record<string, unknown> {
+  const out: Record<string, unknown> = { normName: edit.normName, added: edit.added };
+  if (edit.group !== undefined) out.group = edit.group;
+  if (edit.epgId !== undefined) out.epgId = edit.epgId;
+  if (edit.hidden === true) out.hidden = true;
+  if (edit.name !== undefined) out.name = edit.name;
+  if (edit.number !== undefined) out.number = edit.number;
+  if (edit.locked === true) out.locked = true;
+  return out;
+}
+
+/** A group (`{src, name}`) as `<sid>:<name>`, or `null` when its source has no `sid` here. */
+function householdGroup(group: GroupRef, ids: SyncIds): string | null {
+  const sid = own(ids.sources, group.src);
+  return sid === undefined ? null : sid + ':' + group.name;
+}
+
+function lineupValues(profile: ProfileDoc, ids: SyncIds, base: SyncDoc | null | undefined): SectionValues {
+  const items: Record<string, Record<string, unknown>> = {};
+  const registers: Record<string, unknown> = {};
+  for (const edit of channelEditsOf(profile)) {
+    const key = householdKey(edit.key, ids);
+    if (key !== null) put(items, 'e:' + key, editFields(edit));
+  }
+  for (const group of hiddenGroupsOf(profile)) {
+    const id = householdGroup(group, ids);
+    if (id !== null) put(items, 'h:' + id, {});
+  }
+  for (const pin of epgOverridesOf(profile)) {
+    const key = householdKey(pin.key, ids);
+    const epgSrc = householdGuide(pin.epgSrc, ids);
+    if (key !== null && epgSrc !== null) put(items, 'o:' + key, { epgSrc, channel: pin.channel });
+  }
+  const order: string[] = [];
+  for (const group of groupOrderOf(profile)) {
+    const id = householdGroup(group, ids);
+    if (id !== null) order.push(id);
+  }
+  const sources = invert(ids.sources);
+  put(registers, 'groupOrder', withPending(order, base, 'groupOrder', (id) => swapGroup(id, sources) !== null));
+  put(registers, 'cleanNames', cleanNamesOn(profile));
+  return { items, registers };
+}
+
+/** A household channel edit as this TV's, or `null` when its fields aren't one (or change nothing). */
+function editOf(item: SyncItem, key: string, missingSince: number | null): ChannelEdit | null {
+  const { normName, added, group, epgId, hidden, name, number, locked } = item;
+  if (typeof normName !== 'string' || !isTime(added)) return null;
+  if (group !== undefined && typeof group !== 'string') return null;
+  if (epgId !== undefined && epgId !== null && typeof epgId !== 'string') return null;
+  const edit: ChannelEdit = { key, src: sourceOf(key), kind: 'live', normName, added, missingSince };
+  if (group !== undefined) edit.group = group as string;
+  if (epgId !== undefined) edit.epgId = epgId as string | null;
+  if (hidden === true) edit.hidden = true;
+  if (isChannelName(name)) edit.name = name;
+  if (isChannelNumber(number)) edit.number = number;
+  if (locked === true) edit.locked = true;
+  return changes(edit) ? edit : null;
+}
+
+function changes(edit: ChannelEdit): boolean {
+  return edit.hidden !== undefined || edit.name !== undefined || edit.number !== undefined || edit.locked !== undefined;
+}
+
+/** `edit` without its number when another channel holds it (`null`: nothing left to change). */
+function yieldNumber(edit: ChannelEdit, taken: Record<string, true>): ChannelEdit | null {
+  if (edit.number === undefined || taken[edit.number] !== true) return edit;
+  const out: ChannelEdit = { ...edit };
+  delete out.number;
+  return changes(out) ? out : null;
+}
+
+function editKey(edit: ChannelEdit): string {
+  return edit.key;
+}
+
+/**
+ * The household's channel edits, hidden groups and pins in place of this TV's mapped ones, and its
+ * group order and `cleanNames`. A number two edits hold stays with the one changed last (at an
+ * equal `t`, the lesser id), the same on every TV; this TV's edits it can't send yield theirs.
+ * A household pin this TV can apply wins over its own it can't send.
+ */
+function applyLineup(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds): ProfileDoc {
+  const sources = invert(ids.sources);
+  const local = channelEditsOf(profile);
+  const before = table<ChannelEdit>();
+  for (const edit of local) before[edit.key] = edit;
+
+  // Channel edits: the household's, a number to the edit changed last.
+  const found: { edit: ChannelEdit; id: string; t: number }[] = [];
+  for (const { rest, item } of liveItems(doc, 'e')) {
+    const key = swapSource(rest, sources);
+    if (key === null) continue;
+    const was = before[key];
+    const edit = editOf(item, key, was === undefined ? null : was.missingSince);
+    if (edit !== null) found.push({ edit, id: rest, t: item.t });
+  }
+  found.sort((a, b) => b.t - a.t || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const taken = table<true>();
+  const edits = table<ChannelEdit>();
+  const members: SyncMember[] = [];
+  for (const { edit, t } of found) {
+    const next = yieldNumber(edit, taken);
+    if (next === null) continue;
+    if (next.number !== undefined) taken[next.number] = true;
+    edits[next.key] = next;
+    members.push({ id: next.key, t });
+  }
+  const ordered: ChannelEdit[] = [];
+  for (const key of orderedIds(local.map(editKey), members)) ordered.push(edits[key] as ChannelEdit);
+  // This TV's edits it can't send stay, yielding a number the household's hold.
+  const mine: ChannelEdit[] = [];
+  for (const edit of local) {
+    const next = householdKey(edit.key, ids) === null ? yieldNumber(edit, taken) : edit;
+    if (next !== null) mine.push(next);
+  }
+  const channelEdits = withKept(ordered, mine, (edit) => householdKey(edit.key, ids) === null, editKey).slice(0, MAX_CHANNEL_EDITS);
+
+  // Hidden groups.
+  const hiddenHere = hiddenGroupsOf(profile);
+  const refs = table<GroupRef>();
+  const hiddenMembers: SyncMember[] = [];
+  for (const { rest, item } of liveItems(doc, 'h')) {
+    const group = swapGroup(rest, sources);
+    if (group === null) continue;
+    const ref: GroupRef = { src: group.src, name: group.rest };
+    refs[groupId(ref)] = ref;
+    hiddenMembers.push({ id: groupId(ref), t: item.t });
+  }
+  const hidden: GroupRef[] = [];
+  for (const id of orderedIds(hiddenHere.map(groupId), hiddenMembers)) hidden.push(refs[id] as GroupRef);
+  const unsent = (group: GroupRef): boolean => own(ids.sources, group.src) === undefined;
+  const hiddenGroups = withKept(hidden, hiddenHere, unsent, groupId).slice(0, MAX_GROUP_REFS);
+
+  // The group order.
+  const orderValue = own(doc.registers, 'groupOrder')?.value;
+  const theirs: GroupRef[] = [];
+  const placed = table<true>();
+  if (Array.isArray(orderValue)) {
+    for (const text of orderValue as unknown[]) {
+      const group = typeof text === 'string' ? swapGroup(text, sources) : null;
+      if (group === null) continue;
+      const ref: GroupRef = { src: group.src, name: group.rest };
+      if (placed[groupId(ref)] === true) continue;
+      placed[groupId(ref)] = true;
+      theirs.push(ref);
+    }
+  }
+  const groupOrder = withKept(theirs, groupOrderOf(profile), unsent, groupId).slice(0, MAX_GROUP_REFS);
+
+  // EPG pins: the household's this TV can apply, then its own it can't send.
+  const pins: Record<string, EpgPin> = {};
+  for (const { rest, item } of liveItems(doc, 'o')) {
+    const key = swapSource(rest, sources);
+    const epgSrc = typeof item.epgSrc === 'string' ? localGuide(item.epgSrc, ids) : null;
+    const pin = { epgSrc, channel: item.channel };
+    if (key !== null && isEpgPin(pin)) put(pins, key, { epgSrc: pin.epgSrc, channel: pin.channel });
+  }
+  for (const pin of epgOverridesOf(profile)) {
+    if (own(pins, pin.key) !== undefined) continue;
+    if (householdKey(pin.key, ids) === null || householdGuide(pin.epgSrc, ids) === null) put(pins, pin.key, { epgSrc: pin.epgSrc, channel: pin.channel });
+  }
+
+  const next: ProfileDoc = { ...profile };
+  if (channelEdits.length > 0) next.channelEdits = channelEdits;
+  else delete next.channelEdits;
+  if (hiddenGroups.length > 0) next.hiddenGroups = hiddenGroups;
+  else delete next.hiddenGroups;
+  if (groupOrder.length > 0) next.groupOrder = groupOrder;
+  else delete next.groupOrder;
+  if (own(doc.registers, 'cleanNames')?.value === true) next.cleanNames = true;
+  else delete next.cleanNames;
+  // An empty record stays where the profile had one (an edit leaves `{}`), so nothing changes.
+  if (Object.keys(pins).length > 0 || profile.epgOverrides !== undefined) next.epgOverrides = pins;
+  return next;
+}
+
+// ---- settings ----
+
+function settingsValues(profile: ProfileDoc): SectionValues {
+  const items: Record<string, Record<string, unknown>> = {};
+  for (const follow of followsOf(profile)) put(items, 'w:' + follow.text.toLowerCase(), { text: follow.text });
+  return { items, registers: { prayer: prayerOf(profile), hijri: hijriOf(profile), prayerOff: prayerOffOf(profile) } };
+}
+
+function followId(follow: Follow): string {
+  return follow.text.toLowerCase();
+}
+
+/**
+ * The household's followed texts (this TV's order, then new ones oldest first), each with this
+ * TV's "Remind me of all" (an alert belongs to the TV it was asked on), and its prayer settings.
+ */
+function applySettings(profile: ProfileDoc, doc: SyncDoc): ProfileDoc {
+  const local = followsOf(profile);
+  const remind = table<true>();
+  for (const follow of local) if (follow.remind === true) remind[followId(follow)] = true;
+  const texts = table<string>();
+  const members: SyncMember[] = [];
+  for (const { rest, item } of liveItems(doc, 'w')) {
+    const text = item.text;
+    // A text as a follow keeps it, under its own id.
+    if (typeof text !== 'string' || text === '' || followText(text) !== text || text.toLowerCase() !== rest) continue;
+    texts[rest] = text;
+    members.push({ id: rest, t: item.t });
+  }
+  const follows: Follow[] = [];
+  for (const id of orderedIds(local.map(followId), members).slice(0, MAX_FOLLOWS)) {
+    follows.push(remind[id] === true ? { text: texts[id] as string, remind: true } : { text: texts[id] as string });
+  }
+  const next: ProfileDoc = { ...profile };
+  if (follows.length > 0) next.follows = follows;
+  else delete next.follows;
+  const prayer = prayerOf({ prayer: own(doc.registers, 'prayer')?.value });
+  if (prayer !== null) next.prayer = prayer;
+  else delete next.prayer;
+  const hijri = hijriOf({ hijri: own(doc.registers, 'hijri')?.value });
+  if (hijri.show !== undefined || hijri.adjust !== undefined) next.hijri = hijri;
+  else delete next.hijri;
+  if (own(doc.registers, 'prayerOff')?.value === true) next.prayerOff = true;
+  else delete next.prayerOff;
+  return next;
+}
+
+// ---- parental ----
+
+function parentalValues(profile: ProfileDoc, ids: SyncIds): SectionValues {
+  const items: Record<string, Record<string, unknown>> = {};
+  const state = parentalOf(profile);
+  for (const group of state.groups) {
+    const sid = own(ids.sources, group.src);
+    if (sid !== undefined) put(items, 'g:' + sid + ':' + group.kind + ':' + group.name, { locked: group.locked });
+  }
+  return { items, registers: { pin: state.pin, adult: state.adult } };
+}
+
+/**
+ * The household's PIN, "Lock adult groups" and group choices (this TV's order, then new ones
+ * oldest first), with this TV's choices it can't send kept in their places.
+ */
+function applyParental(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds): ProfileDoc {
+  const sources = invert(ids.sources);
+  const local = parentalOf(profile).groups;
+  const locks = table<GroupLock>();
+  const members: SyncMember[] = [];
+  for (const { rest, item } of liveItems(doc, 'g')) {
+    const group = swapGroup(rest, sources);
+    if (group === null || typeof item.locked !== 'boolean') continue;
+    const at = group.rest.indexOf(':');
+    const kind = group.rest.slice(0, at);
+    if (at === -1 || KINDS.indexOf(kind) === -1) continue;
+    const lock: GroupLock = { src: group.src, kind: kind as ContentKind, name: group.rest.slice(at + 1), locked: item.locked };
+    locks[lockId(lock)] = lock;
+    members.push({ id: lockId(lock), t: item.t });
+  }
+  const theirs: GroupLock[] = [];
+  for (const id of orderedIds(local.map(lockId), members)) theirs.push(locks[id] as GroupLock);
+  const groups = withKept(theirs, local, (group) => own(ids.sources, group.src) === undefined, lockId).slice(0, MAX_GROUP_LOCKS);
+
+  const out: ParentalDoc = {};
+  const pin = own(doc.registers, 'pin')?.value as { salt?: unknown; hash?: unknown } | null | undefined;
+  if (typeof pin === 'object' && pin !== null && typeof pin.salt === 'string' && typeof pin.hash === 'string') {
+    out.salt = pin.salt;
+    out.hash = pin.hash;
+  }
+  if (own(doc.registers, 'adult')?.value === false) out.adult = false;
+  if (groups.length > 0) out.groups = groups;
+  const next: ProfileDoc = { ...profile };
+  if (out.salt !== undefined || out.adult !== undefined || out.groups !== undefined) next.parental = out;
+  else delete next.parental;
+  return next;
 }
