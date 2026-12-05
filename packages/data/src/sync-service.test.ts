@@ -17,7 +17,7 @@ import { LICENCE_HOUSEHOLD_KEY } from './household-record';
 import { getValue, openDatabase, transact } from './idb';
 import { LICENCE_MASTER_KEY } from './licence-master';
 import type { ProfileDoc, ProfileSnapshot, StoredSource } from './profile';
-import { listSnapshots, loadProfile, saveProfile, updateProfile } from './profile';
+import { listSnapshots, loadProfile, putProfileIfNone, saveProfile, updateProfile } from './profile';
 import { STORE } from './schema';
 import { SYNC_SNAPSHOT_ITEMS, openSlot, sealDoc } from './sync-run';
 import type { SectionName } from './sync-sections';
@@ -203,6 +203,8 @@ interface TvOptions {
   seated?: boolean;
   /** Wraps each opened database. */
   wrap?: (db: IDBDatabase) => IDBDatabase;
+  /** This master, already seated (a wiped TV: its master comes back from the device, its seat stays). */
+  seed?: Uint8Array;
 }
 
 let tvs = 0;
@@ -210,11 +212,11 @@ let tvs = 0;
 async function makeTv(house: House, doc: ProfileDoc | null, options: TvOptions = {}): Promise<Tv> {
   tvs += 1;
   const factory = freshFactory();
-  const master = new Uint8Array(32).fill(tvs);
+  const master = options.seed ?? new Uint8Array(32).fill(tvs);
   if (options.master !== false) await putKv(factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(master) });
   if (options.household !== false) await putKv(factory, LICENCE_HOUSEHOLD_KEY, { code: CODE, key: toBase64Url(HK) });
   if (doc !== null) await saveProfile(await open(factory), doc, { now: 1 });
-  if (options.seated !== false) house.seat(master);
+  if (options.seated !== false && options.seed === undefined) house.seat(master);
   const skew = options.skew ?? 0;
   const clock: Clock = { now: () => time.t + skew, sleep: () => new Promise<void>(() => undefined) };
   const service = new SyncService({
@@ -476,6 +478,54 @@ describe('the sync service: two TVs', () => {
       expect(house.rows[slotOf('fav')]?.rev).toBeGreaterThan(house.floor);
     });
   }
+});
+
+describe('the sync service: a wiped TV restores, then pulls (step 80g, ADR-018 §H)', () => {
+  it("restores with nothing stamped, sends nothing until the key is derived again, then its first sync takes the household's removals and additions since the backup and sends what only the backup had", async () => {
+    const house = new House();
+    const a = await makeTv(house, withFav(K2)(withFav(K1)(profile({ sources: [S1] }))));
+    const b = await makeTv(house, withFav(K2)(withFav(K1)(profile({ sources: [S1] }))));
+    synced(await run(a));
+    synced(await run(b));
+    // A's backup holds K4, added after its last sync.
+    time.t += 60_000;
+    await edit(a, withFav(K4));
+    const backup = await profileOf(a);
+    // Since the backup, B removed K1 and added K3.
+    time.t += 60_000;
+    await edit(b, withoutFav(K1));
+    await edit(b, withFav(K3));
+    synced(await run(b));
+    time.t += 60_000;
+    // A wiped: its master comes back from the device (the same seat); the backup brought the code alone.
+    const wiped = await makeTv(house, null, { seed: a.master, household: false });
+    await putKv(wiped.factory, LICENCE_HOUSEHOLD_KEY, { code: CODE });
+    // The restore at the first start (over no profile): with no sync.ids, it stamps nothing.
+    const put = await transact<boolean>(await open(wiped.factory), [STORE.profile, STORE.kv], 'readwrite', (tx, done) => {
+      putProfileIfNone(tx.objectStore(STORE.profile), backup, wiped.clock.now(), done);
+    });
+    expect(put).toBe(true);
+    expect(await kv(wiped, SYNC_IDS_KEY)).toBeUndefined();
+    for (const section of SECTIONS) expect(await stateOf(wiped, section)).toBeUndefined();
+    // No household key yet (the licence worker derives it from the code): nothing sent.
+    const calls = house.calls.length;
+    expect((await run(wiped)).state).toBe('none');
+    expect(house.calls).toHaveLength(calls);
+    expect(favKeys(await profileOf(wiped))).toEqual([K1, K2, K4]);
+    // The key again: a first sync (a union), where the household's tombstone beats K1 from the backup.
+    await putKv(wiped.factory, LICENCE_HOUSEHOLD_KEY, { code: CODE, key: toBase64Url(HK) });
+    const pushed = house.pushes(a.tvId).length;
+    const first = synced(await run(wiped));
+    expect(first.changed.sections).toContain('fav');
+    const restored = await profileOf(wiped);
+    expect(favKeys(restored)).toEqual([K2, K3, K4]);
+    expect(restored.favouriteLists?.find((l) => l.name === 'Kids')?.keys.slice().sort()).toEqual([K2, K3, K4]);
+    // K4 went to the household (pushed under the same seat).
+    expect(house.pushes(a.tvId).length).toBeGreaterThan(pushed);
+    // B takes K4, and K1 stays removed.
+    synced(await run(b));
+    expect(favKeys(await profileOf(b))).toEqual([K2, K3, K4]);
+  });
 });
 
 describe('the sync service: during a run', () => {

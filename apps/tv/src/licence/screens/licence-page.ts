@@ -158,6 +158,8 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
       making.value = 'joined';
       adding.value = false;
     });
+    // On a code now: its first sync at once (step 80g).
+    host?.sync?.pull();
   };
   const seats = host === undefined ? null : createSeats({ nav, licence, host, editor: options.editor ?? { open: () => false }, joined, lifecycle: options.lifecycle, now: options.now, timers: options.timers });
   // (`seats` is null exactly when `host` is undefined.)
@@ -234,6 +236,8 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
             return;
           }
           making.value = 'idle';
+          // On a code now (made, or the kept one added): its first sync at once (step 80g).
+          host.sync?.pull();
           if (add) show();
           else
             showCode(() => {
