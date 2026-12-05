@@ -65,7 +65,7 @@ describe('the migrations', () => {
 });
 
 describe('the tables', () => {
-  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017) and the website’s orders (step 78w2), plus Prisma’s own', async () => {
+  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2) and sync’s slots (ADR-018), plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
@@ -77,6 +77,7 @@ describe('the tables', () => {
       'PairSession',
       'RemoteCode',
       'Seat',
+      'SyncSlot',
       'TelemetryEvent',
       'Trial',
       'Voucher',
@@ -89,8 +90,9 @@ describe('the tables', () => {
     const { rows } = await raw.query<{ table_name: string; column_name: string }>(
       "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> '_prisma_migrations'",
     );
-    // The query reads every table's columns (28 in step 29a, 30 since step 31a, 29 since step 33d1, 30 since step 38c4, 60 since step 71a, 72 since step 78w2).
-    expect(rows.length).toBeGreaterThanOrEqual(72);
+    // The query reads every table's columns (28 in step 29a, 30 since step 31a, 29 since step 33d1, 30 since step 38c4, 60 since step 71a, 72 since step 78w2, 78 since step 80b2).
+    expect(rows.length).toBeGreaterThanOrEqual(78);
+    expect(rows.filter((row) => row.table_name === 'SyncSlot').map((row) => row.column_name).sort()).toStrictEqual(['blob', 'householdId', 'rev', 'size', 'slot', 'updatedAt']);
     expect(rows).toContainEqual({ table_name: 'WebOrder', column_name: 'codeHash' });
     expect(rows).toContainEqual({ table_name: 'TelemetryEvent', column_name: 'installId' });
     // A diagnostics report carries no install ID (step 33d1).
@@ -252,6 +254,23 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     const SEAT = 'INSERT INTO "Seat" ("id", "householdId", "tvIdHash", "labelNonce", "labelCt") VALUES ($1, $2, $3, $4, $5)';
     expect(await refusal(SEAT, ['seat-9', hash('h'), hash('z'), 'n', 'c'])).toStrictEqual({ code: '23503', constraint: 'Seat_tvIdHash_fkey' });
     expect(await refusal(SEAT, ['seat-9', hash('z'), hash('z'), 'n', 'c'])).toMatchObject({ code: '23503' });
+  });
+
+  it('keep a household’s sync slots once each, from revision 1, with a size, for a household the server knows (step 80b2)', async () => {
+    const SLOT = 'INSERT INTO "SyncSlot" ("householdId", "slot", "rev", "blob", "size", "updatedAt") VALUES ($1, $2, $3, $4, $5, $6)';
+    const at = '2026-12-05 09:00:00';
+    expect(await refusal(SLOT, [hash('h'), hash('1'), 1, 'b'.repeat(22), 0, at])).toStrictEqual({});
+    expect(await refusal(SLOT, [hash('i'), hash('1'), 7, 'b'.repeat(22), 300, at])).toStrictEqual({});
+    expect(await refusal(SLOT, [hash('h'), hash('1'), 2, 'c'.repeat(22), 10, at])).toStrictEqual({ code: '23505', constraint: 'SyncSlot_pkey' });
+    expect(await refusal(SLOT, [hash('h'), hash('2'), 0, 'b'.repeat(22), 10, at])).toStrictEqual({ code: '23514', constraint: 'SyncSlot_rev_size' });
+    expect(await refusal(SLOT, [hash('h'), hash('2'), 1, 'b'.repeat(22), -1, at])).toStrictEqual({ code: '23514', constraint: 'SyncSlot_rev_size' });
+    expect(await refusal(SLOT, [hash('z'), hash('2'), 1, 'b'.repeat(22), 10, at])).toStrictEqual({ code: '23503', constraint: 'SyncSlot_householdId_fkey' });
+    expect(await refusal('DELETE FROM "Household" WHERE "id" = $1', [hash('i')])).toStrictEqual({ code: '23503', constraint: 'SyncSlot_householdId_fkey' });
+    expect(await client.syncSlot.findMany({ orderBy: { householdId: 'asc' }, select: { householdId: true, slot: true, rev: true, size: true, updatedAt: true } })).toStrictEqual([
+      { householdId: hash('h'), slot: hash('1'), rev: 1, size: 0, updatedAt: new Date('2026-12-05T09:00:00Z') },
+      { householdId: hash('i'), slot: hash('1'), rev: 7, size: 300, updatedAt: new Date('2026-12-05T09:00:00Z') },
+    ]);
+    await raw.query('DELETE FROM "SyncSlot"');
   });
 
   it('keep a licence for a household: a pass until a day, a purchase counted once per store', async () => {

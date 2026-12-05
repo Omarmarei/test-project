@@ -146,6 +146,8 @@ describe('the changes job', () => {
     // The TV's phone remote (step 78a1): its spec runs in the web job.
     expect(jobs(['e2e/phone-remote-api.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, tv: false });
     expect(jobs(['e2e/phone-remote.spec.ts']).web).toBe(false);
+    // Sync's routes over HTTP (step 80b2): the web job alone.
+    expect(jobs(['e2e/sync-api.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, tv: false });
     // Its "no plaintext" run (step 78i), the shared search and the rows' reader: the web job (step 31e's spec too).
     expect(jobs(['e2e/relay-no-plaintext.spec.ts'])).toEqual({ code: true, engines: false, media: false, web: true, relay: false, tv: false });
     // The helper's "no plaintext" run (step 79e2) and the wire's recorder both runs share: the web job alone.
