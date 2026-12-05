@@ -835,6 +835,51 @@ describe('refreshNow (the guides screen, step 22b)', () => {
     expect(settled).toEqual([1, 2]);
   });
 
+  it('with the catalogs (step 80f2: a sync added a source): a source with no catalog and the stale ones, then every guide; the next check 15 min later', async () => {
+    const engine = new FakeEngine();
+    // s2 has just come from the household, with no catalog; s1's is stale.
+    engine.metas = [meta('s1', T0 - CATALOG_REFRESH_MS)];
+    engine.answers.set('s2', 'committed');
+    const t = setup({ engine });
+    t.scheduler.start();
+    await t.run(5_000);
+    await t.scheduler.refreshNow(true);
+    expect(engine.refreshCalls.map((c) => c.job.src)).toEqual(['s1', 's2']);
+    expect(t.catalogs).toEqual([['s2']]);
+    expect(engine.epgCalls).toHaveLength(1);
+    expect(engine.epgCalls[0]!.options).toMatchObject({ due: false });
+    expect(t.clock.due()).toEqual([CHECK_MS]);
+  });
+
+  it('during a pass: one call with the catalogs makes the pass after it a whole check, whatever the others asked', async () => {
+    const engine = new FakeEngine();
+    engine.epgAnswer = 'hold';
+    const t = setup({ engine });
+    t.scheduler.start();
+    await t.run(FIRST_CHECK_MS);
+    expect(engine.epgCalls).toHaveLength(1);
+    const settled: number[] = [];
+    void t.scheduler.refreshNow(true).then(() => settled.push(1));
+    void t.scheduler.refreshNow().then(() => settled.push(2));
+    // s2 came from the household meanwhile.
+    engine.metas = [meta('s1', T0)];
+    engine.heldEpg[0]!.resolve(EMPTY);
+    await settle();
+    expect(engine.refreshCalls.map((c) => c.job.src)).toEqual(['s2']);
+    expect(engine.epgCalls).toHaveLength(2);
+    engine.heldEpg[1]!.resolve(EMPTY);
+    await settle();
+    expect(settled).toEqual([1, 2]);
+    // The next call during a pass reads the guides only again.
+    void t.scheduler.refreshNow();
+    void t.scheduler.refreshNow();
+    await settle();
+    engine.heldEpg[2]!.resolve(EMPTY);
+    await settle();
+    expect(engine.epgCalls).toHaveLength(4);
+    expect(engine.refreshCalls.map((c) => c.job.src)).toEqual(['s2']);
+  });
+
   it('a pass that fails settles it too', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const engine = new FakeEngine();

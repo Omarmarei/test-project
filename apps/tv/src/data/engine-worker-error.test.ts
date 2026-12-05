@@ -332,7 +332,7 @@ describe('the data engine: checkLicence (RELAY step 72a)', () => {
 
   it('syncs in a sync worker of its own each run (step 80e2), which ends after, and refuses without one', async () => {
     const asked: unknown[] = [];
-    const answer = { state: 'synced', failure: null, changed: { sections: ['fav'], sources: { added: [], removed: [] }, guides: { added: [], removed: [] } }, newer: [] };
+    const answer = { state: 'synced', failure: null, changed: { sections: [], sources: { added: [], removed: [] }, guides: { added: [], removed: [] } }, newer: [] };
     const t = setup({
       startSyncWorker: () => {
         const worker = fakeWorker({
@@ -350,8 +350,60 @@ describe('the data engine: checkLicence (RELAY step 72a)', () => {
     expect(asked).toEqual([{ base: 'http://x' }, { base: 'http://y' }]);
     expect(t.started.sync).toHaveLength(2);
     expect(t.started.sync.every((worker) => worker.terminated)).toBe(true);
-    // No other worker starts for it.
+    // No other worker starts for a run that changed nothing.
     expect(t.started.query.length + t.started.backup.length + t.started.licence.length).toBe(0);
     await expect(setup({ startSyncWorker: undefined }).engine.syncNow({ base: 'http://x' })).rejects.toThrow('This data engine has no sync worker');
+  });
+
+  it('reloads the query worker before it answers when the run changed a section (step 80f2), not otherwise; a reload that fails still answers', async () => {
+    const changed = { state: 'synced', failure: null, changed: { sections: ['fav'], sources: { added: [], removed: [] }, guides: { added: [], removed: [] } }, newer: [] };
+    const nothing = { state: 'synced', failure: null, changed: { sections: [], sources: { added: [], removed: [] }, guides: { added: [], removed: [] } }, newer: [] };
+    let answer: unknown = changed;
+    let reload: 'hold' | 'fail' | 'ok' = 'hold';
+    let reloads = 0;
+    const held: (() => void)[] = [];
+    const t = setup({
+      startQueryWorker: () => {
+        const worker = fakeWorker({
+          reload: () => {
+            reloads += 1;
+            if (reload === 'fail') return Promise.reject(new Error('no IndexedDB'));
+            if (reload === 'ok') return {};
+            return new Promise((resolve) => held.push(() => resolve({})));
+          },
+        } as unknown as RpcHandlers);
+        t.started.query.push(worker);
+        return worker;
+      },
+      startSyncWorker: () => {
+        const worker = fakeWorker({ run: () => answer } as unknown as RpcHandlers);
+        t.started.sync.push(worker);
+        return worker;
+      },
+    });
+    // A run that changed a section: the answer waits for the reload.
+    let done = false;
+    const run = t.engine.syncNow({ base: 'http://x' }).then((result) => {
+      done = true;
+      return result;
+    });
+    for (let i = 0; i < 50 && held.length === 0; i += 1) await tick();
+    expect(reloads).toBe(1);
+    await tick();
+    expect(done).toBe(false);
+    held[0]!();
+    expect(await run).toEqual(changed);
+    // A reload that fails: the commit happened, so the run still answers.
+    reload = 'fail';
+    expect(await t.engine.syncNow({ base: 'http://x' })).toEqual(changed);
+    expect(reloads).toBe(2);
+    // Nothing changed, or no run: no reload.
+    reload = 'ok';
+    answer = nothing;
+    expect(await t.engine.syncNow({ base: 'http://x' })).toEqual(nothing);
+    answer = { state: 'off' };
+    expect(await t.engine.syncNow({ base: 'http://x' })).toEqual({ state: 'off' });
+    expect(reloads).toBe(2);
+    expect(t.started.query).toHaveLength(1);
   });
 });

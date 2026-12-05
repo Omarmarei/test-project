@@ -7,6 +7,7 @@ import type { Language, Navigator } from '@lablo/ui';
 import { Spinner, setScreenKeyboardLabels, sharedScreenKeyboard } from '@lablo/ui';
 import { backupRequest, consentOf, declinedOf } from './backup/backup-request';
 import { createBackupSchedule } from './backup/backup-schedule';
+import { applySync } from './sync/sync-apply';
 import { createSyncSchedule } from './sync/sync-schedule';
 import { createBackupStart } from './backup/backup-start';
 import { BackupStartApp } from './backup/BackupStartApp';
@@ -1262,7 +1263,24 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   telemetry.start();
   // The licence's first run once this screen has painted (step 72a); not stopped by the gate.
   licence.start();
-  // The sync (step 80e2): its first pull 10 s on; stopped by the gate, not by the lock.
+  // The sync (step 80e2): its first pull 10 s on; stopped by the gate, not by the lock. What a
+  // run changed (step 80f2): removed sources lose their catalogs, added ones load, the app reads it.
+  sync.last.subscribe(
+    (answer) =>
+      void applySync(answer, {
+        removeSource: (src) => dataEngine().removeSource(src),
+        quiet,
+        refresh: (catalogs) => void refreshes?.refreshNow(catalogs),
+        told: (settings) => {
+          sourceAdded();
+          backup.changed();
+          if (settings) {
+            void dataEngine().profile().then((profile) => prayer.load(profile));
+            void followReminders.run();
+          }
+        },
+      }),
+  );
   sync.start();
   // The lock (step 72c): over the live list and the covered screens, the lock card; Settings and the rest stay open.
   // Locked already (the last start's hint): the card at once.
