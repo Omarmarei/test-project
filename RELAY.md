@@ -3774,36 +3774,59 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - `backup-service.ts` and `logins.ts:123-140`;
     - `packages/protocol/src/backup-limits.ts`;
     - `apps/web/src/server/backup.ts`.
+  - **Refined in leg 318** (against step 73's blocks, `profile.ts` v9, `backup-service.ts`'s header, `backup-plain.ts`, `logins.ts`'s `withoutLogins`/`backupDoc`, `backup-limits.ts`, the server's `backup.ts`, `household.ts`, `household-record.ts`, `engine-loader.ts`'s `nextSourceId`, `favourite-lists.ts`, `channel-edits.ts`, `parental.ts`, Prisma's `Household`/`Seat`, ADR-016 §B and §F). The design is **ADR-018**; what it settles:
+    - **What exists:** the household key in `kv` (`licence.household`: the code and its key; a restore brings only the code), the seat proof (`tvId`, `secret`, `householdId`, `auth`) that the seat list already checks, the backup's sealing, gzip, size cap and sweep. Nothing of sync exists yet (grep `sync` in packages and apps: only words).
+    - **The gap the plan missed: ids are each TV's own.** A source is `s1`, `s2`… per TV and every content key carries it (ADR-009, frozen); a list's id is the TV's pick. So documents carry household ids: a source's `sid` (an HMAC of its server and user name, or its link, under a key from the household key, 22 characters: a valid source id), a list's random `lid`, a guide's `sid`. The sync state maps them both ways; the profile keeps its own ids.
+    - **No profile v10.** The TV keeps a base (the last document per section) and its changes (stamped where the profile is written, in the same transaction) in `kv`, beside the profile. Same merge, no migration, no version pins moved, the backup unchanged. **Step 81's viewer profiles become version 10** (noted in 81's refine list; PLAN-2 §6.9's "v11" stays as written, the plan file isn't rewritten).
+    - **Seven sections in opaque slots:** `fav`, `lineup`, `watch`, `recent`, `settings`, `parental`, `sources` (ADR-018 §A's table). Per TV: language, onboarding, telemetry, the logins switch, the player's memory, reminders, notices, helpers, the codes.
+    - **Who syncs: a seated TV only** (the seat list's proof): a removed TV stops at its next call. Not a sync token of its own, which a removed TV would keep.
+    - **The server:** a `SyncSlot` row per household and slot (`rev`, `size`, `updatedAt`), blobs at `sync/<householdId>/<slot>/<rev>`, `POST /v1/sync/pull` and `/push` with a revision check per slot (blob first, then the row's compare-and-set, then the old blob goes). 512 KB an envelope, 1 MB a push, 2 MB a household, 16 slots; 60 pulls and 60 pushes per address in 10 minutes; swept after 180 days without a push.
+    - **Household time:** the TV's clock moved by the server's `now`, so a TV set a year ahead can't win every merge.
+    - **Defaults for Omar** (omar-checklist §2, "80"): what stays per TV; parental syncs whole (a joining TV takes the household's PIN); a source removed on one TV goes from all, one added with its login is added on the others, one without its login isn't; a removed TV keeps what it has; a joining TV's things are joined in, the household's settings stand; "Keep this TV in sync" on by default; the lock doesn't stop sync.
+    - **The estimate holds at about 9 legs,** with 80b split in two (keys before the server, so the server's no-plaintext test seals real envelopes). The sub-steps below follow ADR-018.
   - [ ] 80a. **ADR-018.**
     - Sections: favourites and lists, channel edits, groups, progress and shows, recents, settings. Sources go only with "Include logins and links" on.
     - Sealed under keys from the household key, with revisions and merge rules per section.
     - **Done when:** standard done.
-  - [ ] 80b. **The server.**
-    - Sync documents per household and section: ciphertext in the blob store, with revision, size and date.
-    - Get and put with a revision check.
-    - A no-plaintext test.
-    - **Done when:** standard done.
+  - [ ] 80b. **Keys and the server.** Split in leg 318:
+    - [ ] 80b1. **Keys, envelopes and the wire.** ADR-018 §B and §E.
+      - `packages/crypto/src/sync.ts`: `syncKeys(hk)` (the slots, the section keys, `idKey`), `sourceSid`, `guideSid`, `newListId`, `sealSection`/`openSection` (gzip is the caller's, as the backup's); shared vectors in `packages/crypto/test/vectors.json` (`check-vectors.ts`).
+      - `packages/protocol/src/sync.ts` (the pull and push bodies and answers; not in the index: memory `iptv-zod-protocol-gotchas`) and `sync-limits.ts` (schema-free subpath: the caps, the section names, `SYNC_PULL_MS`, `SYNC_PUSH_DEBOUNCE_MS`), with the package's exports and eslint's allow-list.
+      - **Done when:** standard done; the TV's vectors page checks sync's vectors on Chromium 68 (`apps/tv/src/vectors/`, run by `verify:engines`).
+    - [ ] 80b2. **The server.** ADR-018 §C and §D.
+      - The `SyncSlot` table and its migration (local only; production at step 34), `apps/web/src/server/sync.ts`, the two routes, the sweep, the rate limits, runbook web.md "Sync".
+      - Tests: the seat proof's refusals (an unknown TV, another secret, a TV seated elsewhere or removed, another `auth`); two pushes on one base give one `stored` and one `conflict` (two pg clients, memory `iptv-web-backend-gotchas` `whileHeld`); a failed blob write leaves the row; the caps (413); the sweep.
+      - A no-plaintext e2e (`e2e/sync-api.spec.ts`, real envelopes from 80b1): a section with a source's server, login and name, a list name and a channel name pushed and pulled; none in the server's rows, blobs or log.
+      - **Done when:** standard done.
   - [ ] 80c. **Merge in core.** A per-section merge with item times and tombstones, with fast-check property tests.
+    - ADR-018 §G "The merge": items, sets, registers and orders; the caps after; the first sync's union (defaults are no change, the household's settings stand, lists of one name joined).
+    - Properties: two and three TVs in any order of pulls and pushes end equal; an edit no other TV touched is never lost; a removal stays removed (until a later edit of the same item); a merge is idempotent.
     - **Done when:** standard done.
-  - [ ] 80d. **Profile v10.** Item times and tombstones, the migration, and the version pins.
-    - **Done when:** standard done.
+  - [ ] 80d. **The sync state** (was "Profile v10"; ADR-018 §F and §G: no profile bump).
+    - Sections out of the profile and back (`packages/data/src/sync-sections.ts`), with the ids mapped (`sid`, `lid`, guides; a source without its login matched by type, server and name), items for a source this TV lacks kept pending.
+    - The base and the changes in `kv`, stamped in the profile write's own transaction (`editProfile` and every other profile writer: grep `putProfile`).
+    - **Done when:** standard done; every profile writer stamps (a test per writer).
   - [ ] 80e. **The sync worker.** It pulls at start and every few minutes, and pushes changed sections after edits (debounced).
+    - Started per run, as the backup worker is; a schedule in main (`backup-schedule.ts` is the model). Pull at start (not before a start that may still restore) and every 5 minutes; push 30 s after the last edit, at most once a minute; a conflict pulls, merges and pushes (3 tries); household time from the answer's `now`; a 401 forgets the state; a quota error ends the run. Workers' budget 150 KB.
     - **Done when:** standard done.
   - [ ] 80f. **Apply.** Merged sections go into the profile and the query worker. Licence › Your TVs shows "Synced just now".
+    - One transaction; a snapshot when an apply removes a source or more than 20 items; sources added with their login loaded in the background (79d's path), removed ones removed with their catalog; "Keep this TV in sync" (on by default) and "Update Lablo to keep this TV in sync" for a newer section format. en and ar, text-fit.
     - **Done when:** standard done.
   - [ ] 80g. **With the backup.** A wiped TV restores from its backup, then pulls. Test that order.
+    - The restored TV's first sync removes what the household removed since the backup; a restore that brought only the code waits for the key.
     - **Done when:** standard done.
   - [ ] 80h. **Two TVs in e2e.**
     - An edit on one shows on the other.
     - Offline edits on both merge.
     - Removals stay removed.
     - No plaintext crosses the server.
+    - A third TV joins: union, the household's PIN stands; a removed TV stops syncing.
     - **Done when:** standard done.
   - [ ] 80i. **[needs TV]** The LG and the Samsung linked, with an edit on each.
     - **Done when:** results.md has the rows.
 - [ ] 81. **Viewer profiles and a kids profile (#8).** 8 legs. PLAN-2 §6.9.
   - **Refine first against:**
-    - 80d;
+    - 80d (the sync state beside the profile, ADR-018 §G: step 80 adds no profile version, so the viewer profiles are **version 10**, not PLAN-2 §6.9's v11; each viewer's sections add slots, ADR-018 "Consequences");
     - `packages/data/src/parental.ts`;
     - `query-service.ts` (`LockView`);
     - `packages/core/src/adult.ts`;

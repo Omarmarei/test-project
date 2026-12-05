@@ -1,0 +1,126 @@
+# ADR-018: Sync across TVs: seven sealed sections per household, a revision check on the server, and a merge on each TV
+
+- **Status:** Accepted (RELAY step 80a, leg 318). Calls the relay made, reversible until step 34; the ones a user would notice are in docs/omar-checklist.md §2 for Omar.
+- **Date:** 2026-12-05
+- **Source:** docs/PLAN-2.md §6.2 ("Sync"), RELAY step 80 and its "Refined in leg 318".
+- **Builds on:** [ADR-016](ADR-016-licence-trial-token-household.md) §B (the household key, its seats and its `auth`), [ADR-006](ADR-006-e2e-pairing-backup-crypto.md) and [ADR-013](ADR-013-logins-on-the-tv-unsealed.md) (everything that leaves the TV is sealed), [ADR-005](ADR-005-servers-never-touch-provider-urls.md) (our servers never see a provider's links, logins or channel names).
+- **Implemented in:** nothing yet. Steps 80b1 to 80h build it; each adds its "Built in step 80x" here.
+
+## Context
+Phase 2 promises one Lablo code that says "these TVs are mine" (decision 7). Step 73 built the code, its key and its five seats; the licence follows the household. PLAN-2 §6.2 adds the second half: favourites, lists, channel edits, progress and settings the same on every TV of the household.
+
+What exists already, and what this ADR builds on:
+- **The household key** (`packages/crypto/src/household.ts`): 32 bytes from the Lablo code through scrypt. `kv` keeps the code and the key (`licence.household`, `household-record.ts`); a restore brings back only the code, and the licence worker derives the key again.
+- **The server's household:** the `Household` row (its id and the hash of its `auth`) and up to five `Seat` rows, one per TV (`tvIdHash` unique: a TV sits in one household at most). The seat list and the removal already prove a caller by `tvId`, `secret`, `householdId` and `auth`.
+- **The backup** (`backup-service.ts`, `apps/web/src/server/backup.ts`): the whole profile, gzipped and sealed on the TV, one envelope per TV in the blob store, a row per lookup ID in Postgres, 512 KB a body (`backup-limits.ts`), swept after 180 days. "Include logins and links" (`backupLogins: false`) leaves the logins and links out (`withoutLogins`).
+- **The profile** (`packages/data/src/profile.ts`, version 9): one document. Its parts carry no common item time: favourites have `added`, progress and shows `updated`, recents `started`; most settings have none. Deletes leave nothing behind.
+- **Ids that are this TV's own:** a source is `s1`, `s2`… (`nextSourceId`), and every content key carries it (`x:s1:live:123`, ADR-009: frozen). A list's id is picked by the TV. Two TVs that add the same provider give it different ids, and two TVs can each make a list `l1`.
+
+So sync needs three things the backup doesn't: a way to say "the same source" on two TVs, a merge that keeps both TVs' edits, and a server that refuses a write made on an old copy.
+
+## Decision
+
+### A. What syncs: seven sections
+| Section | What it holds (profile fields) | Merged as |
+|---|---|---|
+| `fav` | the favourites pool (`favourites`) and the lists (`favouriteLists`: name, members, order) | items by key; lists by sync id, each list's name and order as registers |
+| `lineup` | `channelEdits` (hide, rename, renumber, lock), `hiddenGroups`, `groupOrder`, `cleanNames`, `epgOverrides` | items by key; hidden groups as a set; the order and `cleanNames` as registers |
+| `watch` | `progress` and `shows` | items by key |
+| `recent` | `channels` (played last): key, number, category, list and time, never the catalog item or its link | items by key; the newest `MAX_CHANNELS` kept |
+| `settings` | `follows` ("My teams"), `prayer`, `hijri`, `prayerOff` | follows as a set; the rest as registers |
+| `parental` | `parental` (the PIN's salt and hash, "Lock adult groups", the groups locked or opened) | one register |
+| `sources` | `sources`, `guides` and `epgOffsets`; each TV's logins and links only while its "Include logins and links" is on (§F) | items by sync id |
+
+**Stays on each TV** (never in a section): the onboarding answers and the app's language, `telemetry`, `backupLogins` (the switch is each TV's own), `noticesShown`, what the player keeps (`player`: the last channel, track choices, containers, picture, caption and audio choices), `reminders` and `reminderSkips` (an alert belongs to the TV it was asked on), the backup code, the helpers (ADR-017: a helper is trusted by one TV), and the Lablo code itself. Step 81 decides which of the player's choices become a viewer's.
+
+### B. Keys (step 80b1 builds them, with shared vectors)
+```
+hk          the household key (ADR-016 §B)
+slot(s)     = b64url(HMAC-SHA256(hk, "sync.slot." + s))       where section s lives on the server
+key(s)      = HKDF-SHA256(hk, info "sync." + s)               seals section s
+idKey       = HKDF-SHA256(hk, info "sync.id")
+sid(source) = b64url(HMAC-SHA256(idKey, "source\n" + identity))[0..22]   22 characters, a valid source id
+sid(guide)  = b64url(HMAC-SHA256(idKey, "guide\n" + link))[0..22]
+lid(list)   = 16 random bytes, base64url (22 characters), made by the TV that first sends the list
+envelope    = {v: 1, nonce, ct: secretbox(gzip(JSON(document)), nonce, key(s))}
+```
+- **A key per section,** so a section's ciphertext put in another section's slot doesn't open.
+- **Opaque slots:** the server never learns which section is which, so it can't tell that a household uses parental control or prayer times. Every syncing TV writes all seven at its first sync, so their being there says nothing either.
+- **A source's identity:** an Xtream source's server (`base`, lower-cased scheme and host, its port and path as given) and user name; an M3U link's whole link; a file sent from the phone, `file\n` and its name. Two TVs that add the same account or link get the same `sid`. A password changed on one TV keeps it.
+- **No new derivation from the code:** `kv` keeps `hk` (`licence.household`). A TV whose restore brought only the code waits for the licence worker to derive the key again.
+
+### C. Who may sync: a seated TV
+- Each call carries `tvId`, `secret`, `householdId` and `auth`, as the seat list does. The server answers only a TV it knows, seated in that household, with that household's `auth`. Anything else is 401 (an unknown household 404).
+- **A removed TV stops syncing** at its next call: it keeps what it has and forgets its sync state. A stranger with a leaked code needs a seat as well (five, with step 78x4's cap on removals).
+- **Nothing is sent outside a seat:** a TV with no Lablo code, or one only typed to see its TVs, never syncs.
+
+### D. The server (step 80b2 builds it)
+- **The row:** `SyncSlot` (`householdId`, `slot`, `rev`, `size`, `updatedAt`), the key `(householdId, slot)`. At most 16 slots a household (seven now, room for step 81).
+- **The ciphertext** is in the blob store at `sync/<householdId>/<slot>/<rev>`.
+- **`POST /v1/sync/pull`:** `{tvId, secret, householdId, auth, have: {slot: rev}}` answers `{now, slots: {slot: {rev, at, envelope?}}}`, an envelope only for a slot whose `rev` differs from `have`.
+- **`POST /v1/sync/push`:** `{…the proof, slots: {slot: {base, envelope}}}` answers `{now, slots: {slot: {state: 'stored', rev} | {state: 'conflict', rev}}}`. Each slot is checked and written on its own:
+  1. the blob is written under `base + 1`;
+  2. one statement moves the row from `base` to `base + 1` (`base` 0: the row is made; an existing row refuses);
+  3. it took: the blob of `base` is deleted; it didn't: the new blob is deleted and the answer is `conflict` with the row's `rev`.
+
+  So a reader never meets a row whose blob is missing, and two pushes on the same `base` give one `stored` and one `conflict`.
+- **Limits:** an envelope at most 512 KB (the backup's `BACKUP_BODY_MAX_BYTES`), a push body at most 1 MB, a household's slots at most 2 MB together (413 past any of them). In a schema-free `@lablo/protocol/sync-limits`, as the backup's are, so the sync worker reads them without zod.
+- **Rate limits per caller address** (through `rateKey`, never the address): 60 pulls and 60 pushes in 10 minutes. A TV pulls at most every 5 minutes and pushes at most once a minute (§G), so five TVs behind one address stay far below.
+- **Retention:** a household's slots with no push for 180 days are deleted at a later push (the backup's sweep and number).
+- **What crosses the server:** ciphertext, its sizes, revisions and dates, and the proof the seat list already sends. The server can't open a slot, name its section, or tell one TV's write from another's (the row keeps no TV).
+
+### E. The documents
+```
+{v: 1, section, rev, pruned, items: {id: {t, gone?, …the item's fields}}, registers: {name: {t, value}}}
+```
+- `section` and `rev` are sealed in the document: a TV opening a slot checks both against the slot it asked for and the row's `rev`. A slot that doesn't open, or names another section or revision, is ignored and written over at this TV's next push, and a revision lower than one seen before (a server sending an old copy) is ignored.
+- **Every item and register has `t`**, the household time it last changed (§G). **A delete is a tombstone:** the item's id, `t` and `gone: true`, kept 180 days and then dropped by the TV that writes the section (`pruned` says up to when).
+- **`v` is the section's format.** A TV that meets a higher `v` neither applies nor pushes that section, keeps its own changes, and says "Update Lablo to keep this TV in sync".
+- **Ids in a document are the household's:** every content key and group carries the source's `sid` in place of the TV's `s1`, a list its `lid`, a guide its `sid`.
+
+### F. The same source, list and guide on every TV
+- **The sync state maps ids:** this TV's `s1` to its `sid`, its `l1` to its `lid`, its `g1` to its guide's `sid`. Before sealing, keys are rewritten to the household's ids; after opening, back to this TV's. The profile keeps its own ids, so no content key changes (ADR-009 stays frozen).
+- **A source without its login** (a restore without logins) can't compute its `sid`: it matches a document's entry of the same type, server and name.
+- **An item for a source this TV doesn't have** waits in the sync state, and is applied when a source with that `sid` arrives (added here or by sync).
+- **What a source's entry carries:** its type, name and server, and, from a TV whose "Include logins and links" is on, its login or link. A TV with it off sends its entries as its backup does (`withoutLogins`), so its removals still reach the other TVs, and no login of its leaves it.
+- **A source arriving with its login** on a TV that lacks it is added under the next local id and loaded in the background, as a helper's add is (step 79d). **One without its login is not added** anywhere it isn't already; its items wait. A file source is never added on another TV (its bytes stay on the TV that has them).
+- **A removed source** (a tombstone) is removed on every TV that has that `sid`, with its catalog, as Settings › Sources removes one.
+
+### G. On the TV: a base and its changes, not a new profile version
+PLAN-2 §6.2 put item times and tombstones in the profile (version 10). The TV keeps them beside it instead:
+- **The sync state** (`kv`, one record per section, plus one for the ids and the clock): the last document pulled or pushed (the **base**, with its `rev`), and the **changes** since the last push: each changed item's id and household time, and the ids removed.
+- **Changes are recorded where the profile is written:** each profile write diffs the sections it touched against their base and stamps what differs, in the same transaction. So the edit's own time is kept, whatever the path (the TV's screens, the phone's lineup editor, a helper).
+- **Household time** is the TV's clock moved by the offset learned from the server's `now` (the latest answer, its request's midpoint). A stamp ahead of household time at a push is set to it, so a TV with its clock set a year ahead can't win every merge.
+- **The merge (step 80c, pure and in core):** the remote document is the truth for everything this TV hasn't changed; a changed item meets the remote one by `t`. So:
+  - items, sets and registers: the later `t` wins; at equal `t`, a tombstone wins, then the greater value (its JSON), so every TV picks the same;
+  - an unchanged item missing from the remote document is gone (removed elsewhere, or past a cap elsewhere);
+  - an order (a list's, the groups') is a register of ids: shown in that order, then members it doesn't name by their time;
+  - caps apply after the merge by recency, the same on every TV (`MAX_FAVOURITES`, `MAX_PROGRESS`, `MAX_SHOWS`, `MAX_CHANNELS`, the lists' and groups' limits).
+- **A first sync** (no base: a TV that just joined, was restored, or rejoined) is a union, and the household's settings stand:
+  - every local item counts as a change with its own time where the profile has one (`added`, `updated`, `started`), else 0, so a household's edit wins over the joining TV's on the same item;
+  - a register at its default (no PIN, no city chosen) is no change; another value is stamped 0, so it fills only what the household lacks. A TV joining with a PIN of its own takes the household's, if the household has one;
+  - lists of the same name (ignoring case) become one, members joined;
+  - the household's tombstones still remove.
+- **The loop (step 80e):** the sync worker, started for each run as the backup worker is, pulls at the app's start and every 5 minutes while the app is open, and pushes the changed sections 30 s after the last edit, at most once a minute. A `conflict` pulls, merges and pushes again (three tries, then the next run).
+- **Apply (step 80f):** merged sections go into the profile in one transaction and to the query worker, as an edit does. An apply that removes a source, or more than 20 items, keeps the profile it replaces as a snapshot (the existing 3). Settings › Licence › Your TVs says when the TV last synced ("Synced just now") and has "Keep this TV in sync", on by default: off, the TV neither pulls nor pushes and keeps what it has.
+- **The lock doesn't stop sync:** a locked TV still keeps its data in step with the household.
+
+### H. With the backup, joining and leaving
+- **A wiped TV restores first, then pulls** (step 80g tests the order). Its backup brings the profile and the code; the sync state isn't in it, so the first pull is a first sync, and the household's tombstones remove what was removed elsewhere since the backup. A pull never runs on a TV whose start may still restore (no profile yet), since the restore writes only where there is no profile.
+- **Joining** (typing the code, or a link from a TV already in) starts a first sync. **Leaving or being removed** forgets the sync state; the profile stays as it is.
+- **A TV that joins another household** maps its ids again under the new key.
+
+## Options not taken
+- **Item times and tombstones in the profile (PLAN-2's version 10).** A migration, every version pin moved, every edit path made to stamp, and the backup carrying tombstones. The base and its changes give the same merge with no change to the profile, and step 81's viewer profiles become version 10.
+- **The whole profile as one document.** One conflict for unrelated edits, and the per-TV parts (language, player, reminders) would have to be cut out on every pull.
+- **A sync id and token of its own (`HMAC(hk, "sync")`, as the backup's lookup ID).** Reads without Postgres, but a removed TV, or anyone with the code, would keep reading and writing. A seat is what "remove this TV" means.
+- **Section names on the server.** They would tell the server which households use parental control or prayer times.
+- **Wall-clock times as they are.** TV clocks are often set by hand; the server's `now` corrects them for free.
+- **Moving sources without their logins onto other TVs.** A source that can't load until someone types a login, on a TV that never had it, would only confuse.
+
+## Consequences
+- The server learns a little more than for the backup: that a household syncs, how often, and the sizes of seven slots. It still can't read any of it.
+- The sync state roughly doubles the profile's room in IndexedDB. The backup's cap keeps the profile small, and a TV short of room stops syncing before it stops saving (step 80e: a quota error ends the run, as the backup's does).
+- A removal on one TV removes on all, sources included. The three snapshots and the "more than 20 items" snapshot are the way back; support can't restore a household's sections (it can't open them).
+- Merge bugs lose data: step 80c's property tests (two and three TVs in any order end equal; an edit no other TV touched is never lost; a removal stays removed) are the guard, and step 80h runs two TVs end to end.
+- Step 81 (viewer profiles) adds slots for each viewer's sections; the 16-slot cap leaves room for 8 more.
