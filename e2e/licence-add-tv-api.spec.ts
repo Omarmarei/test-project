@@ -153,6 +153,8 @@ for (const { locale, tag } of [
         await remote.go(next, 'licence/actions/2');
         await remote.go('OK', 'licence-tvs/rows/0');
         await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '1', { timeout: 60_000 });
+        // Past "Keep this TV in sync" (step 80f3).
+        await remote.go('DOWN', 'licence-tvs/sync/0');
         await remote.go('DOWN', 'licence-tvs/actions/0');
         expect(await text(page, 'licence-tvs-add')).toBe(words['licence.addTv']);
         await remote.go('OK', 'licence-add-tv/field/0');
