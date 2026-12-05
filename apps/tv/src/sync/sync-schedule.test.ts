@@ -473,11 +473,16 @@ describe('the sync schedule (step 80e2)', () => {
     t.schedule.pull();
     t.clock.advance(SYNC_PULL_MS);
     expect([t.engine.runs.length, t.clock.due()]).toEqual([3, []]);
-    // Stopped: nothing.
+    // Stopped: nothing; started again, the pull asked meanwhile is gone (the next is the last run's SYNC_PULL_MS on).
     t.schedule.keep(true);
     await t.answer(SYNCED);
     t.schedule.stop();
     t.schedule.pull();
+    t.clock.advance(1_000);
+    expect([t.engine.runs.length, t.clock.due()]).toEqual([4, []]);
+    t.schedule.start();
+    expect(t.clock.due()).toEqual([SYNC_PULL_MS - 1_000]);
+    t.schedule.stop();
     t.clock.advance(SYNC_PULL_MS);
     expect([t.engine.runs.length, t.clock.due()]).toEqual([4, []]);
   });
