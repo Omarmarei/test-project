@@ -436,7 +436,8 @@ export const SNAPSHOT_SLOTS = 3;
 /** A save snapshots the previous document when the newest snapshot is older than this. */
 export const SNAPSHOT_EVERY_MS = 24 * 60 * 60 * 1000;
 
-export type SnapshotReason = 'daily' | 'migration' | 'restore';
+/** `sync`: a sync's apply that removed a source or many items (step 80f1, `putSyncedProfile`). */
+export type SnapshotReason = 'daily' | 'migration' | 'restore' | 'sync';
 
 interface ProfileRecord {
   id: string;
@@ -1235,19 +1236,40 @@ export function getStoredProfile(store: IDBObjectStore, then: (doc: unknown) => 
   });
 }
 
+/** What the sync's commit puts (`putSyncedProfile`). */
+export interface SyncedPut {
+  readonly doc: ProfileDoc;
+  /** The profile it replaces is kept as a snapshot (`sync`): the apply removed a lot (step 80f1). */
+  readonly snapshot: boolean;
+}
+
 /**
  * The sync's commit (step 80e1b) in a running transaction over the profile and kv stores: `settle`
  * gets the current profile as this version's (`readableProfile`: `null` when there is none, it is
  * a newer app's or can't be read) and returns the document to put (`null`, or the one it got:
- * nothing is put). The put isn't stamped (the commit puts the sync state it settled with it) and
- * makes no snapshot (step 80f adds one for an apply that removes a lot).
+ * nothing is put). The put isn't stamped (the commit puts the sync state it settled with it). With
+ * `snapshot` (step 80f1), the document it replaces, as stored, goes to a snapshot slot first, as a
+ * restore's does (`snapshotSlot`: an empty slot, else the oldest).
  */
-export function putSyncedProfile(store: IDBObjectStore, now: number, settle: (doc: ProfileDoc | null) => ProfileDoc | null): void {
-  getStoredProfile(store, (stored) => {
-    const doc = readableProfile(stored);
+export function putSyncedProfile(store: IDBObjectStore, now: number, settle: (doc: ProfileDoc | null) => SyncedPut | null): void {
+  onSuccess(store.get(CURRENT), (value) => {
+    const previous = value as ProfileRecord | undefined;
+    const doc = readableProfile(previous === undefined ? undefined : previous.doc);
     const next = settle(doc);
-    if (next === null || next === doc) return;
-    store.put({ id: CURRENT, savedAt: now, doc: next } satisfies ProfileRecord);
+    if (next === null || next.doc === doc) return;
+    const putCurrent = (): void => {
+      store.put({ id: CURRENT, savedAt: now, doc: next.doc } satisfies ProfileRecord);
+    };
+    if (!next.snapshot) {
+      putCurrent();
+      return;
+    }
+    // (A readable profile was there: `previous` is set.)
+    const replaced = (previous as ProfileRecord).doc;
+    onSuccess(store.getAll(SNAPSHOTS()), (snaps) => {
+      store.put({ id: snapshotSlot(snaps as ProfileSnapshot[]), savedAt: now, doc: replaced, reason: 'sync' } satisfies ProfileSnapshot);
+      putCurrent();
+    });
   });
 }
 

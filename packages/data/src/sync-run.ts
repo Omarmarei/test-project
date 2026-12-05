@@ -34,7 +34,9 @@
  *   Their ids join after the apply (`withNew`), and the states are stamped once more with the ids
  *   stored, as the next writer will: what those ids name differently (a list joined at a first
  *   sync, a source gone) becomes a change now. So a stamp right after the commit records nothing,
- *   and the next edit is stamped against the household's document.
+ *   and the next edit is stamped against the household's document. An apply that removes a source,
+ *   or more than `SYNC_SNAPSHOT_ITEMS` of the sections' items, asks for a snapshot of the profile it
+ *   replaces (`snapshot`, step 80f1).
  *
  * Worker code: no `split`, `Map` or `Set`; own-property reads.
  */
@@ -54,7 +56,7 @@ import { SECTION_LAYOUTS, applySection, sectionValues } from './sync-sections';
 import type { SyncIdMakers } from './sync-sources';
 import { syncIds } from './sync-sources';
 import type { SectionState, SectionStates, SyncChanges } from './sync-state';
-import { NO_CHANGES, SYNC_STATE_SECTIONS, firstSyncDoc, idsIn, localDoc, stampSections, syncDocOf } from './sync-state';
+import { NO_CHANGES, SYNC_STATE_SECTIONS, changedSections, firstSyncDoc, idsIn, localDoc, stampSections, syncDocOf } from './sync-state';
 
 /** How long a tombstone is kept (ADR-018 §E): 180 days. */
 export const SYNC_KEEP_MS = SYNC_KEEP_DAYS * 86_400_000;
@@ -211,6 +213,27 @@ export interface Settled {
   readonly profile: ProfileDoc;
   readonly ids: SyncIds;
   readonly states: { readonly [S in SectionName]?: SectionState };
+  /** The apply removed a source or more than `SYNC_SNAPSHOT_ITEMS` items: the profile it replaces is kept (step 80f1). */
+  readonly snapshot: boolean;
+}
+
+/** An apply that removes more items than this keeps the profile it replaces as a snapshot (ADR-018 §G "Apply"). */
+export const SYNC_SNAPSHOT_ITEMS = 20;
+
+/**
+ * Whether the apply from `before` (its items in household ids by `beforeIds`) to `after` (by
+ * `afterIds`) removed a source, or more than `SYNC_SNAPSHOT_ITEMS` items: the sections' items
+ * (`sectionValues`) in `before` that `after` lacks, in the sections whose values changed.
+ */
+function removesMuch(before: ProfileDoc, beforeIds: SyncIds, after: ProfileDoc, afterIds: SyncIds): boolean {
+  if (before.sources.some((source) => !after.sources.some((kept) => kept.id === source.id))) return true;
+  let removed = 0;
+  for (const section of changedSections(before, after)) {
+    const was = sectionValues(before, section, beforeIds).items;
+    const now = sectionValues(after, section, afterIds).items;
+    for (const id of Object.keys(was)) if (own(now, id) === undefined) removed += 1;
+  }
+  return removed > SYNC_SNAPSHOT_ITEMS;
 }
 
 function sameEntry(a: object, b: object): boolean {
@@ -271,7 +294,7 @@ export function settle(profile: ProfileDoc, runs: SectionRuns, ids: SyncIds, mak
   // The profile put is stamped with the ids it is stored with, as the next writer will stamp: what
   // the new ids name differently (a list joined, a source gone) becomes a change now.
   const kept = idsIn(withNew(next, all, ids), out);
-  return { profile: out, ids: kept, states: stampSections(states, out, kept, now) };
+  return { profile: out, ids: kept, states: stampSections(states, out, kept, now), snapshot: out !== profile && removesMuch(profile, all, out, kept) };
 }
 
 function within(map: Readonly<Record<string, string>>, known: Readonly<Record<string, string>>): Record<string, string> {
