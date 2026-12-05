@@ -1,0 +1,373 @@
+/**
+ * Sync's state on the TV (ADR-018 §G; RELAY step 80d3a): the base and the changes, kept in `kv`
+ * beside the profile. Pure: the writers that keep it (step 80d3b) and the sync worker (80e) do the
+ * I/O, and pass household time in.
+ *
+ * - **One record per section** (`sync.<section>`): the **base**, the document this TV last pulled
+ *   or pushed (with its `rev`; `null` before the first sync), and the **changes** since: each
+ *   changed item with its fields and `t`, a removal as a tombstone, each changed register. They
+ *   are a partial document, so the merge's `local` is built from kv alone (`localDoc`).
+ * - **One record for the ids and the clock** (`sync.ids`): the id map (`SyncIds`) and the offset
+ *   from this TV's clock to household time.
+ * - **Every profile write stamps** (`stampSections`): each section's values against base plus
+ *   changes. A changed item or register is stamped `stampAfter(now, the entry it replaces)`; one
+ *   back at the base's value is no change; a removal is a tombstone only where the base has the
+ *   item live and this TV can hold it (`representable`, with the ids from before the write).
+ *   Recent never tombstones (channels leave by the cap). A register the base lacks counts as its
+ *   default. No base, nothing is stamped: the first sync stamps (`firstSyncDoc`).
+ * - **A source removed here takes its items with it in every section** (`stampSections`): each
+ *   live entry that names it, that this TV could hold and that the profile no longer has, becomes
+ *   a tombstone, recent's channels included, so the household drops them and a source added again
+ *   later starts fresh, as on one TV (step 40f). The household's items this TV couldn't hold for
+ *   another reason (a member of a list it skipped, a pin to a guide it lacks) stay pending.
+ * - **The ids follow the profile** (`idsIn`): a source, list or guide the profile no longer has
+ *   leaves the map, since its local id can come back for a new one (`nextSourceId`).
+ *
+ * Worker code: no `split`, `Map` or `Set`; ids that are Object.prototype's names are own
+ * properties.
+ */
+
+import type { SyncDoc, SyncItem, SyncRegister } from '@lablo/core/sync-merge';
+import { canonicalJson, stampAfter } from '@lablo/core/sync-merge';
+import { SYNC_DOC_VERSION } from '@lablo/protocol/sync-limits';
+import { favouriteListsOf } from './favourite-lists';
+import type { ProfileDoc } from './profile';
+import { emptyProfile } from './profile';
+import type { SectionValues, SyncIds } from './sync-refs';
+import { own, put } from './sync-refs';
+import type { SectionName } from './sync-sections';
+import { representable, sectionValues } from './sync-sections';
+
+/** The sections in the order they are stamped (`sources` first, as they are applied). */
+export const SYNC_STATE_SECTIONS: readonly SectionName[] = ['sources', 'fav', 'lineup', 'watch', 'recent', 'settings', 'parental'];
+
+/** The kv key of the ids and the clock. */
+export const SYNC_IDS_KEY = 'sync.ids';
+
+/** The kv key of a section's state. */
+export function syncSectionKey(section: SectionName): string {
+  return 'sync.' + section;
+}
+
+/** This TV's entries that differ from the base: a partial document. */
+export interface SyncChanges {
+  readonly items: Readonly<Record<string, SyncItem>>;
+  readonly registers: Readonly<Record<string, SyncRegister>>;
+}
+
+/** A section's sync state: the document last pulled or pushed (`null`: none yet), and the changes since. */
+export interface SectionState {
+  readonly base: SyncDoc | null;
+  readonly changes: SyncChanges;
+}
+
+/** The sections' states, each where there is one. */
+export type SectionStates = { readonly [S in SectionName]?: SectionState };
+
+/** The ids and the clock: the id map, and household time less this TV's clock, in ms. */
+export interface SyncIdsRecord {
+  readonly ids: SyncIds;
+  readonly offset: number;
+}
+
+/** No changes. */
+export const NO_CHANGES: SyncChanges = { items: {}, registers: {} };
+
+const NO_IDS: SyncIds = { sources: {}, lists: {}, guides: {} };
+
+const hasOwn = Object.prototype.hasOwnProperty;
+
+function has(record: object, key: string): boolean {
+  return hasOwn.call(record, key);
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isTime(value: unknown): value is number {
+  return typeof value === 'number' && isFinite(value);
+}
+
+function itemsOf(value: unknown): Record<string, SyncItem> | null {
+  if (!isObject(value)) return null;
+  for (const id of Object.keys(value)) {
+    const item = value[id];
+    if (!isObject(item) || !isTime(item.t) || (has(item, 'gone') && item.gone !== true)) return null;
+  }
+  return value as Record<string, SyncItem>;
+}
+
+function registersOf(value: unknown): Record<string, SyncRegister> | null {
+  if (!isObject(value)) return null;
+  for (const name of Object.keys(value)) {
+    const register = value[name];
+    if (!isObject(register) || !isTime(register.t) || !has(register, 'value')) return null;
+  }
+  return value as Record<string, SyncRegister>;
+}
+
+/** A stored or opened document of `section`, or `null` when it isn't one. */
+export function syncDocOf(value: unknown, section: SectionName): SyncDoc | null {
+  if (!isObject(value) || value.section !== section || typeof value.v !== 'number') return null;
+  const { rev, pruned } = value;
+  if (typeof rev !== 'number' || rev < 0 || Math.floor(rev) !== rev || !isTime(pruned)) return null;
+  if (itemsOf(value.items) === null || registersOf(value.registers) === null) return null;
+  return value as unknown as SyncDoc;
+}
+
+/** A stored section state, or `null` when it isn't one (the next sync is then a first sync). */
+export function sectionStateOf(value: unknown, section: SectionName): SectionState | null {
+  if (!isObject(value) || !isObject(value.changes)) return null;
+  const base = value.base === null ? null : syncDocOf(value.base, section);
+  if (base === null && value.base !== null) return null;
+  if (itemsOf(value.changes.items) === null || registersOf(value.changes.registers) === null) return null;
+  return value as unknown as SectionState;
+}
+
+function idMapOf(value: unknown): boolean {
+  if (!isObject(value)) return false;
+  for (const id of Object.keys(value)) if (typeof value[id] !== 'string') return false;
+  return true;
+}
+
+/** The stored ids and clock, or `null` when they aren't. */
+export function syncIdsRecordOf(value: unknown): SyncIdsRecord | null {
+  if (!isObject(value) || !isTime(value.offset) || !isObject(value.ids)) return null;
+  const { sources, lists, guides } = value.ids;
+  return idMapOf(sources) && idMapOf(lists) && idMapOf(guides) ? (value as unknown as SyncIdsRecord) : null;
+}
+
+function overlay<T>(base: Readonly<Record<string, T>>, changes: Readonly<Record<string, T>>): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const id of Object.keys(base)) put(out, id, base[id] as T);
+  for (const id of Object.keys(changes)) put(out, id, changes[id] as T);
+  return out;
+}
+
+/** The merge's `local`: the base with this TV's changes over it. */
+export function localDoc(base: SyncDoc, changes: SyncChanges): SyncDoc {
+  return { ...base, items: overlay(base.items, changes.items), registers: overlay(base.registers, changes.registers) };
+}
+
+/** A section's registers at their default: the empty profile's. */
+function registerDefaults(section: SectionName): Readonly<Record<string, unknown>> {
+  return sectionValues(emptyProfile(), section, NO_IDS, null).registers;
+}
+
+function same(a: unknown, b: unknown): boolean {
+  return canonicalJson(a) === canonicalJson(b);
+}
+
+/** An entry's fields, without `t` and `gone`. */
+function fieldsOf(item: SyncItem): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const field of Object.keys(item)) if (field !== 't' && field !== 'gone') put(out, field, item[field]);
+  return out;
+}
+
+/** The profile's own time of an item (`added`, `updated` or `started`), else 0. */
+function ownTime(fields: Readonly<Record<string, unknown>>): number {
+  for (const field of ['added', 'updated', 'started']) {
+    const value = own(fields, field);
+    if (isTime(value) && value >= 0) return value;
+  }
+  return 0;
+}
+
+/**
+ * A first sync's `local` (no base: a TV that just joined, was restored or rejoined; ADR-018 §G):
+ * every item stamped with its own time (else 0), so a household edit of the same item wins;
+ * every register not at its default stamped 0, so it fills only what the household lacks.
+ */
+export function firstSyncDoc(section: SectionName, values: SectionValues): SyncDoc {
+  const items: Record<string, SyncItem> = {};
+  for (const id of Object.keys(values.items)) {
+    const fields = values.items[id] as Readonly<Record<string, unknown>>;
+    put(items, id, { ...fields, t: ownTime(fields) });
+  }
+  const defaults = registerDefaults(section);
+  const registers: Record<string, SyncRegister> = {};
+  for (const name of Object.keys(values.registers)) {
+    const value = values.registers[name];
+    if (!(has(defaults, name) && same(defaults[name], value))) put(registers, name, { t: 0, value });
+  }
+  return { v: SYNC_DOC_VERSION, section, rev: 0, pruned: 0, items, registers };
+}
+
+/** The changes being built for one section: copies, and whether anything differs. */
+class Draft {
+  readonly items: Record<string, SyncItem>;
+  readonly registers: Record<string, SyncRegister>;
+  changed = false;
+
+  constructor(
+    readonly base: SyncDoc,
+    readonly changes: SyncChanges,
+    readonly values: SectionValues,
+  ) {
+    this.items = overlay({}, changes.items);
+    this.registers = overlay({}, changes.registers);
+  }
+
+  /** This TV's entry: its change, else the base's. */
+  item(id: string): SyncItem | undefined {
+    const change = own(this.changes.items, id);
+    return change !== undefined ? change : own(this.base.items, id);
+  }
+
+  setItem(id: string, item: SyncItem): void {
+    put(this.items, id, item);
+    this.changed = true;
+  }
+
+  /** Back to the base's entry. */
+  dropItem(id: string): void {
+    if (!has(this.items, id)) return;
+    delete this.items[id];
+    this.changed = true;
+  }
+
+  /**
+   * A tombstone where the base has the item live, else back to the base (absent, or gone
+   * already). `cur` is the entry it replaces (none: one this write added).
+   */
+  remove(id: string, cur: SyncItem | undefined, now: number): void {
+    const was = own(this.base.items, id);
+    if (was === undefined || was.gone === true) this.dropItem(id);
+    else this.setItem(id, { t: stampAfter(now, cur), gone: true });
+  }
+
+  /** Every id of the base and the changes, each once. */
+  ids(): string[] {
+    const out = Object.keys(this.base.items);
+    for (const id of Object.keys(this.changes.items)) if (!has(this.base.items, id)) out.push(id);
+    return out;
+  }
+
+  state(previous: SectionState): SectionState {
+    return this.changed ? { base: this.base, changes: { items: this.items, registers: this.registers } } : previous;
+  }
+}
+
+function stampItems(draft: Draft, section: SectionName, values: SectionValues, ids: SyncIds, now: number): void {
+  for (const id of Object.keys(values.items)) {
+    const fields = values.items[id] as Readonly<Record<string, unknown>>;
+    const cur = draft.item(id);
+    if (cur !== undefined && cur.gone !== true && same(fieldsOf(cur), fields)) continue;
+    const was = own(draft.base.items, id);
+    if (was !== undefined && was.gone !== true && same(fieldsOf(was), fields)) draft.dropItem(id);
+    else draft.setItem(id, { ...fields, t: stampAfter(now, cur) });
+  }
+  for (const id of draft.ids()) {
+    if (has(values.items, id)) continue;
+    const cur = draft.item(id) as SyncItem;
+    if (cur.gone === true) continue;
+    // Not one this TV removed: a channel past the cap, or an item it can't hold (pending).
+    if (section === 'recent' || !representable(section, id, ids, fieldsOf(cur))) draft.dropItem(id);
+    else draft.remove(id, cur, now);
+  }
+}
+
+function stampRegisters(draft: Draft, section: SectionName, values: SectionValues, now: number): void {
+  const defaults = registerDefaults(section);
+  // A register the base lacks reads as its default (the household never set it).
+  const atDefault = (name: string, value: unknown): boolean => has(defaults, name) && same(defaults[name], value);
+  for (const name of Object.keys(values.registers)) {
+    const value = values.registers[name];
+    const change = own(draft.changes.registers, name);
+    const cur = change !== undefined ? change : own(draft.base.registers, name);
+    if (cur !== undefined ? same(cur.value, value) : atDefault(name, value)) continue;
+    const was = own(draft.base.registers, name);
+    if (was !== undefined ? same(was.value, value) : atDefault(name, value)) {
+      if (has(draft.registers, name)) {
+        delete draft.registers[name];
+        draft.changed = true;
+      }
+    } else {
+      put(draft.registers, name, { t: stampAfter(now, cur), value });
+      draft.changed = true;
+    }
+  }
+  for (const name of Object.keys(draft.changes.registers)) {
+    if (has(values.registers, name) || !has(draft.registers, name)) continue;
+    delete draft.registers[name];
+    draft.changed = true;
+  }
+}
+
+/** `ids` without the sources whose household ids are `sids`. */
+function without(ids: SyncIds, sids: readonly string[]): SyncIds {
+  const sources: Record<string, string> = {};
+  for (const id of Object.keys(ids.sources)) {
+    const sid = ids.sources[id] as string;
+    if (sids.indexOf(sid) === -1) put(sources, id, sid);
+  }
+  return { ...ids, sources };
+}
+
+/**
+ * The sections' states with this TV's profile stamped in (see the header): `profile` is the
+ * profile as the write leaves it, `ids` the map from before the write, `now` household time. A
+ * section with no state, or no base yet, is left as it is; so is one the write didn't change (the
+ * same object comes back, so a writer puts only what differs).
+ */
+export function stampSections(states: SectionStates, profile: ProfileDoc, ids: SyncIds, now: number): SectionStates {
+  const out: { [S in SectionName]?: SectionState } = {};
+  const drafts: { [S in SectionName]?: Draft } = {};
+  for (const section of SYNC_STATE_SECTIONS) {
+    const state = states[section];
+    if (state === undefined) continue;
+    out[section] = state;
+    if (state.base === null) continue;
+    const values = sectionValues(profile, section, ids, state.base);
+    const draft = new Draft(state.base, state.changes, values);
+    stampItems(draft, section, values, ids, now);
+    stampRegisters(draft, section, values, now);
+    drafts[section] = draft;
+  }
+  // The sources this write removed: their items go in every section.
+  const sources = drafts.sources;
+  const gone: string[] = [];
+  if (sources !== undefined) {
+    for (const id of Object.keys(sources.items)) {
+      const item = sources.items[id] as SyncItem;
+      const cur = sources.item(id);
+      if (id.slice(0, 2) === 's:' && item.gone === true && cur !== undefined && cur.gone !== true) gone.push(id.slice(2));
+    }
+  }
+  const left = without(ids, gone);
+  for (const section of SYNC_STATE_SECTIONS) {
+    const draft = drafts[section];
+    if (draft === undefined) continue;
+    if (gone.length > 0) {
+      for (const id of draft.ids()) {
+        if (has(draft.values.items, id)) continue;
+        const cur = has(draft.items, id) ? (draft.items[id] as SyncItem) : own(draft.base.items, id);
+        if (cur === undefined || cur.gone === true) continue;
+        const fields = fieldsOf(cur);
+        if (representable(section, id, ids, fields) && !representable(section, id, left, fields)) draft.remove(id, draft.item(id), now);
+      }
+    }
+    out[section] = draft.state(states[section] as SectionState);
+  }
+  return out;
+}
+
+/** The ids of the sources, lists and guides `profile` has; `ids` itself when that is all of them. */
+export function idsIn(ids: SyncIds, profile: ProfileDoc): SyncIds {
+  const keep = (map: Readonly<Record<string, string>>, present: readonly string[]): Record<string, string> | null => {
+    let dropped = false;
+    const out: Record<string, string> = {};
+    for (const id of Object.keys(map)) {
+      if (present.indexOf(id) === -1) dropped = true;
+      else put(out, id, map[id] as string);
+    }
+    return dropped ? out : null;
+  };
+  const sources = keep(ids.sources, profile.sources.map((s) => s.id));
+  const lists = keep(ids.lists, favouriteListsOf(profile).map((l) => l.id));
+  const guides = keep(ids.guides, profile.guides.map((g) => g.id));
+  if (sources === null && lists === null && guides === null) return ids;
+  return { sources: sources ?? ids.sources, lists: lists ?? ids.lists, guides: guides ?? ids.guides };
+}

@@ -3861,6 +3861,16 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - the diff and the stamps (`stampAfter`; a removal is a tombstone; a first sync stamps the profile's own times, registers at their default left out);
       - stamped in each profile write's own transaction: `editProfile` and every other writer (grep `putProfile`).
       - **Done when:** standard done; every profile writer stamps (a test per writer).
+      - **Split in leg 325 (2026-12-05)** into 80d3a (pure) and 80d3b (the writers), like 80d2.
+      - [ ] 80d3a. **The records and the stamps, pure** (`packages/data/src/sync-state.ts`):
+        - the records: `SectionState` `{base, changes}` per section (`changes` is a partial document: each changed item with its fields and `t`, a removal as a tombstone, changed registers), and `{ids, offset}` for the ids and the clock; their kv keys; validators that read a malformed record as none;
+        - `localDoc(base, changes)` (the merge's `local`, built from kv alone) and `firstSyncDoc(section, values)` (items stamped with their own `added`/`updated`/`started`, else 0; registers at their default, the empty profile's values, left out);
+        - `stampSections(states, profile, ids, now)`: each section's values against base plus changes; a changed item or register `stampAfter(now, the entry it replaces)`; back to the base's value drops the change; a removal is a tombstone only where the base has the item live and it is `representable` (with the ids from before the write); recent never tombstones; a register absent from the base counts as its default; no base: nothing stamped (the first sync stamps);
+        - `idsIn(ids, profile)`: the ids pruned to what the profile has (a removed `s3` can come back as a new source's id: `nextSourceId` is one past the highest left);
+        - the decision on a source's tombstone and its items in every section (ADR §G, omar-checklist §2).
+        - **Done when:** standard done; property tests (stamping then `localDoc` holds the values wherever this TV can hold them; a stamp is after the entry it replaces; a write that changes nothing stamps nothing), mutation.
+      - [ ] 80d3b. **Every profile writer stamps**, in its own transaction over `profile` and `kv` (`updateProfile`, `saveProfile`, the three restore puts, `restoreSnapshot`, `loadProfile`'s migration write; callers in `query-service.ts`, `ingest-service.ts`, `ingest.ts`, `backup-service.ts`, `check-backup.ts`). Measure the query worker first (117.8 of 150 KB) with `sync-state` and what it imports. A test per writer.
+        - **Done when:** standard done; every profile writer stamps (a test per writer).
   - [ ] 80e. **The sync worker.** It pulls at start and every few minutes, and pushes changed sections after edits (debounced).
     - Started per run, as the backup worker is; a schedule in main (`backup-schedule.ts` is the model). Pull at start (not before a start that may still restore) and every 5 minutes; push 30 s after the last edit, at most once a minute; a conflict pulls, merges and pushes (3 tries); household time from the answer's `now`; a 401 forgets the state; a quota error ends the run. Workers' budget 150 KB.
     - **Done when:** standard done.
