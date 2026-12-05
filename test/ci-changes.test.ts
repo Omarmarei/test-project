@@ -286,11 +286,12 @@ describe('the changes job', () => {
     expect([...loaded].filter((file) => !jobs([file]).tv)).toEqual([]);
   });
 
-  it('runs web for every file the specs `pnpm e2e:web` runs from e2e/ load (step 80h3)', async () => {
+  it('runs web for every file the specs `pnpm e2e:web` runs from e2e/ load (step 80h3)', () => {
     // (Before step 80h3, WEB named six of e2e:web's `-api` specs: a change to another alone ran it nowhere in CI.)
-    const { default: config } = await import('../playwright.web.config');
-    const matches = (config.projects ?? []).filter((p) => p.testDir === 'e2e').map((p) => p.testMatch);
-    if (!matches.every((m): m is RegExp => m instanceof RegExp)) throw new Error('expected one pattern each');
+    // The config's projects' patterns, read from its text: importing it asks for a database (the unit job has none).
+    const text = readFileSync(join(root, 'playwright.web.config.ts'), 'utf8');
+    const matches = [...text.matchAll(/testMatch: \/((?:\\.|[^/\n])+)\/([a-z]*)/g)].map((m) => new RegExp(m[1] ?? '', m[2]));
+    expect(matches.length).toBeGreaterThanOrEqual(3);
     const specs = readdirSync(join(root, 'e2e'))
       .filter((name) => name.endsWith('.spec.ts'))
       .map((name) => `e2e/${name}`)
