@@ -193,17 +193,31 @@ describe('openSlot and sealDoc', () => {
 describe('remoteOf and haveOf', () => {
   const base: SyncDoc = { ...docOf('fav', { items: {}, registers: {} }), rev: 5 };
 
+  const envelope = (rev: number) => sealDoc({ ...base, rev }, KEY('fav')) as SyncEnvelope;
+
   it('reads each slot against the base', () => {
-    const envelope = (rev: number) => sealDoc({ ...base, rev }, KEY('fav')) as SyncEnvelope;
-    expect(remoteOf('fav', base, undefined, KEY('fav'))).toEqual({ doc: null, rev: 0 });
-    expect(remoteOf('fav', base, { rev: 4, at: 1, envelope: envelope(4) }, KEY('fav'))).toBe('skip');
-    expect(remoteOf('fav', base, { rev: 5, at: 1 }, KEY('fav'))).toEqual({ doc: base, rev: 5 });
-    expect(remoteOf('fav', base, { rev: 6, at: 1 }, KEY('fav'))).toBe('skip');
-    expect(remoteOf('fav', null, { rev: 1, at: 1 }, KEY('fav'))).toBe('skip');
-    expect(remoteOf('fav', base, { rev: 6, at: 1, envelope: envelope(6) }, KEY('fav'))).toEqual({ doc: { ...base, rev: 6 }, rev: 6 });
-    expect(remoteOf('fav', null, { rev: 6, at: 1, envelope: envelope(6) }, KEY('watch'))).toEqual({ doc: null, rev: 6 });
+    expect(remoteOf('fav', base, undefined, KEY('fav'), 0)).toEqual({ doc: null, rev: 0 });
+    expect(remoteOf('fav', base, { rev: 5, at: 1 }, KEY('fav'), 0)).toEqual({ doc: base, rev: 5, first: false });
+    expect(remoteOf('fav', base, { rev: 6, at: 1 }, KEY('fav'), 0)).toBe('skip');
+    expect(remoteOf('fav', null, { rev: 1, at: 1 }, KEY('fav'), 0)).toBe('skip');
+    expect(remoteOf('fav', base, { rev: 6, at: 1, envelope: envelope(6) }, KEY('fav'), 0)).toEqual({ doc: { ...base, rev: 6 }, rev: 6, first: false });
+    expect(remoteOf('fav', null, { rev: 6, at: 1, envelope: envelope(6) }, KEY('watch'), 0)).toEqual({ doc: null, rev: 6, first: false });
     const newer = sealSection(gzipSync(utf8('{"v":2}')), KEY('fav'));
-    expect(remoteOf('fav', base, { rev: 6, at: 1, envelope: newer }, KEY('fav'))).toBe('newer');
+    expect(remoteOf('fav', base, { rev: 6, at: 1, envelope: newer }, KEY('fav'), 0)).toBe('newer');
+  });
+
+  it('reads a slot the pull leaves out at the floor, a base at or below the floor as a first sync, and so a lower revision (step 80e3)', () => {
+    // A slot the household doesn't have: its floor, no document (this TV's section is kept whole).
+    expect(remoteOf('fav', base, undefined, KEY('fav'), 9)).toEqual({ doc: null, rev: 9 });
+    expect(remoteOf('fav', null, undefined, KEY('fav'), 9)).toEqual({ doc: null, rev: 9 });
+    // The base predates a sweep: its revision is at most the floor.
+    expect(remoteOf('fav', base, { rev: 6, at: 1, envelope: envelope(6) }, KEY('fav'), 5)).toEqual({ doc: { ...base, rev: 6 }, rev: 6, first: true });
+    expect(remoteOf('fav', base, { rev: 6, at: 1, envelope: envelope(6) }, KEY('fav'), 4)).toEqual({ doc: { ...base, rev: 6 }, rev: 6, first: false });
+    expect(remoteOf('fav', base, { rev: 5, at: 1 }, KEY('fav'), 5)).toEqual({ doc: base, rev: 5, first: true });
+    // A lower revision than the base's (a server sending an old copy): a first sync, not skipped.
+    expect(remoteOf('fav', base, { rev: 4, at: 1, envelope: envelope(4) }, KEY('fav'), 0)).toEqual({ doc: { ...base, rev: 4 }, rev: 4, first: true });
+    // Without a base it is a first sync anyway.
+    expect(remoteOf('fav', null, { rev: 6, at: 1, envelope: envelope(6) }, KEY('fav'), 9)).toEqual({ doc: { ...base, rev: 6 }, rev: 6, first: false });
   });
 
   it("asks for the revision of each section with a base, by its slot", () => {
@@ -276,6 +290,21 @@ describe('planRun', () => {
     for (const sources of ['skip', 'newer', { doc: null, rev: 1 }] as const) {
       expect(planRun(profile({ sources: [bare] }), seen, NO_IDS, { sources }, MAKE, NOW).ids.sources, JSON.stringify(sources)).toEqual({ s3: SID1 });
     }
+  });
+
+  it('merges a first remote as a union, this TV still its base with its changes (step 80e3)', () => {
+    const { a, house } = twoSynced();
+    const K2 = 'x:s1:live:2';
+    const edited = afterEdit(a, (p) => ({ ...p, favourites: [...p.favourites, fav(K2)] }), NOW + 5);
+    const known = house.fav as SyncDoc;
+    // The household's document as a TV that never had K1 pushed it after a sweep.
+    const lacking: SyncDoc = { ...known, rev: known.rev + 1, items: {} };
+    const merged = (first: boolean): SyncDoc => (planRun(edited.profile, edited.states, edited.ids, { fav: { doc: lacking, rev: lacking.rev, first } }, MAKE, NOW + 6).sections.fav as { merged: { doc: SyncDoc } }).merged.doc;
+    const k2 = 'f:' + (householdKey(K2, edited.ids) as string);
+    // Three-way, what this TV didn't change and the household lacks is gone: only K2 stays.
+    expect(Object.keys(merged(false).items)).toEqual([k2]);
+    // A union keeps this TV's base with its change.
+    expect(Object.keys(merged(true).items).sort()).toEqual([...Object.keys(known.items), k2].sort());
   });
 });
 

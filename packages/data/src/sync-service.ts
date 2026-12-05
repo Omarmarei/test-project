@@ -11,14 +11,15 @@
  *   restore, or a newer app's). No readable `sync.ids` makes a first sync: the states are ignored.
  * - **pulls** with the revisions it has (`haveOf`). Household time is the answer's `now` at the
  *   request's midpoint on this TV's clock; the offset is kept in `sync.ids` for the writers' stamps.
- *   Each section is read against its base (`remoteOf`) and merged (`planRun`).
+ *   Each section is read against its base and the household's floor (`remoteOf`: a base at or
+ *   below it predates a sweep and merges as a first sync, step 80e3) and merged (`planRun`).
  * - **pushes** each section the household lacks, sealed (`sealDoc`) on its slot's revision. One
  *   too large to seal is neither pushed nor committed (`too-large`), nor is any section when the
  *   server refuses the push (413: the household's caps).
  * - **commits** in one transaction over `profile` and `kv`, on the profile read there (`settle`):
  *   the profile with the merged sections applied, the states of the sections settled (pushed and
  *   `stored`, or with nothing to push), the ids and the offset. A section whose push met a
- *   `conflict` (another TV pushed first; `rev` 0: the household's slots were swept) keeps its
+ *   `conflict` (another TV pushed first, or the household's slots were swept) keeps its
  *   state, and the run pulls again: `SYNC_PUSH_TRIES` tries in all, then `failed` (`conflict`).
  *   A commit that finds no profile it can read puts nothing; storage that is full ends the run
  *   (`failed`, `storage`).
@@ -271,7 +272,7 @@ export class SyncService {
       const remotes: { [S in SectionName]?: Remote } = {};
       for (const section of SYNC_STATE_SECTIONS) {
         const state = read.states[section];
-        remotes[section] = remoteOf(section, state === undefined ? null : state.base, own(pulled.slots, keys.slots[section] as string), keys.keys[section] as Uint8Array);
+        remotes[section] = remoteOf(section, state === undefined ? null : state.base, own(pulled.slots, keys.slots[section] as string), keys.keys[section] as Uint8Array, pulled.floor);
       }
       const plan = planRun(read.profile, read.states, read.record === null ? NO_IDS : read.record.ids, remotes, make, this.clock.now() + offset);
       newer = plan.newer;

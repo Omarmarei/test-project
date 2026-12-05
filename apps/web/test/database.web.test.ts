@@ -115,8 +115,8 @@ describe('the tables', () => {
     const columns = (table: string): string[] => rows.filter((row) => row.table_name === table).map((row) => row.column_name).sort();
     // `noTrial` from step 78x1a: a TV that said "Not now" to its ID. `lockCountry` from step 78x3: the country its trial began in.
     expect(columns('Trial')).toStrictEqual(['tvIdHash', 'secretHash', 'platform', 'firstSeen', 'lockFrom', 'lockCountry', 'noTrial'].sort());
-    // `seatRemovals` from step 78x4: the times of its last 30 days' removals.
-    expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt', 'seatRemovals'].sort());
+    // `seatRemovals` from step 78x4: the times of its last 30 days' removals. `syncFloor` from step 80e3: the revision its sync slots start above.
+    expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt', 'seatRemovals', 'syncFloor'].sort());
     expect(columns('Seat')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'labelNonce', 'labelCt', 'addedAt', 'seenAt'].sort());
     expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'refundedAt', 'createdAt'].sort());
     expect(columns('Voucher')).toStrictEqual(['codeHash', 'kind', 'maxUses', 'uses', 'createdAt'].sort());
@@ -271,6 +271,17 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
       { householdId: hash('i'), slot: hash('1'), rev: 7, size: 300, updatedAt: new Date('2026-12-05T09:00:00Z') },
     ]);
     await raw.query('DELETE FROM "SyncSlot"');
+  });
+
+  it('keep a household’s sync floor from 0, never below (step 80e3)', async () => {
+    await raw.query('INSERT INTO "Household" ("id", "authHash") VALUES ($1, $2)', [hash('f'), hash('a')]);
+    expect((await client.household.findUniqueOrThrow({ where: { id: hash('f') } })).syncFloor).toBe(0);
+    const FLOOR = 'UPDATE "Household" SET "syncFloor" = $1 WHERE "id" = $2';
+    expect(await refusal(FLOOR, [-1, hash('f')])).toStrictEqual({ code: '23514', constraint: 'Household_syncFloor' });
+    expect(await refusal(FLOOR, [null, hash('f')])).toMatchObject({ code: '23502' });
+    expect(await refusal(FLOOR, [7, hash('f')])).toStrictEqual({});
+    expect((await client.household.findUniqueOrThrow({ where: { id: hash('f') } })).syncFloor).toBe(7);
+    await raw.query('DELETE FROM "Household" WHERE "id" = $1', [hash('f')]);
   });
 
   it('keep a licence for a household: a pass until a day, a purchase counted once per store', async () => {

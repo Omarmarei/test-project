@@ -15,9 +15,10 @@
  * 1. the envelope goes to a blob of a new random id (never a live blob's key, so a losing push
  *    can't overwrite, then delete, the winner's: ADR-018 §D named blobs by revision, step 80b2);
  * 2. under the household row's lock, the caps are checked again and one statement moves the row
- *    from `base` to `base + 1` (`base` 0: the row is made; an existing row refuses);
+ *    from `base` to `base + 1` (`base` the household's floor: the row is made; an existing row
+ *    refuses);
  * 3. it took: the old blob is deleted; it didn't: the new one is, and the answer is `conflict` with
- *    the slot's revision now (0 when there is none).
+ *    the slot's revision now (the floor when there is none).
  *
  * So a reader never meets a row whose blob is gone for good (a pull that meets a blob a push has
  * just replaced reads the row again), and two pushes on one `base` give one `stored` and one
@@ -26,6 +27,11 @@
  * **Retention:** a household's slots with no push for 180 days go at a later push (`sweepSync`):
  * the rows under the household's lock, then their blobs. A blob that fails to go after its row
  * (here or after a push) stays behind, unread: ciphertext under a key the server never had.
+ *
+ * **The floor** (step 80e3): the sweep sets the household's `syncFloor` to the highest revision it
+ * deletes, and a slot the household doesn't have is at the floor. So revisions keep rising across
+ * a sweep, a TV's `have` never names one from before it, and the pull's `floor` tells a TV whose
+ * base predates the sweep (at or below it) to merge as a first sync (ADR-018 §D and §G).
  *
  * Both routes are rate-limited per caller address, through `rateKey` (never the address), and
  * answer any origin (the TV's page is `file://` or the platform's own scheme).
@@ -147,14 +153,24 @@ function overCaps(rows: ReadonlyMap<string, SlotRow>, pushed: readonly { readonl
   return sizes.size > SYNC_SLOTS_MAX || total > SYNC_HOUSEHOLD_MAX_BYTES;
 }
 
-/** Locks the household's row until the transaction ends: its pushes and its sweep take turns. */
-async function lockHousehold(tx: Pick<PrismaClient, '$queryRaw'>, householdId: string): Promise<void> {
-  await tx.$queryRaw`SELECT 1 FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
+/**
+ * Locks the household's row until the transaction ends (its pushes and its sweep take turns), and
+ * reads its floor under the lock.
+ */
+async function lockHousehold(tx: Pick<PrismaClient, '$queryRaw'>, householdId: string): Promise<number> {
+  const [row] = await tx.$queryRaw<{ syncFloor: number }[]>`SELECT "syncFloor" FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
+  return row!.syncFloor;
+}
+
+/** The household's floor: the revision of a slot it doesn't have. */
+async function floorOf(client: Pick<PrismaClient, 'household'>, householdId: string): Promise<number> {
+  return (await client.household.findUniqueOrThrow({ where: { id: householdId }, select: { syncFloor: true } })).syncFloor;
 }
 
 /**
  * Deletes the slots of at most `max` households with no push for `SYNC_TTL_MS`, the longest idle
- * first: under each household's lock its rows, if still idle, then their blobs. How many slots went.
+ * first: under each household's lock its rows, if still idle, raising its floor to the highest
+ * revision among them, then their blobs. How many slots went.
  */
 export async function sweepSync(deps: SyncDeps, now: number, max: number = SYNC_SWEEP_MAX): Promise<number> {
   const cutoff = new Date(now - SYNC_TTL_MS);
@@ -169,11 +185,15 @@ export async function sweepSync(deps: SyncDeps, now: number, max: number = SYNC_
   for (const { householdId } of idle) {
     const gone = await client.$transaction(async (tx) => {
       await lockHousehold(tx, householdId);
-      const rows = await slotsOf(tx, householdId);
-      // Only while still idle: a push since keeps them all.
-      if ([...rows.values()].some((row) => row.updatedAt > cutoff)) return [];
+      const rows = [...(await slotsOf(tx, householdId)).values()];
+      // Only while still idle (a push since keeps them all), and only once (a sweep that went
+      // first has taken them, and the floor stays where it set it).
+      if (rows.length === 0 || rows.some((row) => row.updatedAt > cutoff)) return [];
+      // Every row is above the floor (made at floor + 1, moved only up), so the highest raises it.
+      const syncFloor = Math.max(...rows.map((row) => row.rev));
+      await tx.household.update({ where: { id: householdId }, data: { syncFloor } });
       await tx.syncSlot.deleteMany({ where: { householdId } });
-      return [...rows.values()];
+      return rows;
     });
     for (const row of gone) await deps.blobs.delete(syncBlobKey(householdId, row.slot, row.blob));
     swept += gone.length;
@@ -205,7 +225,11 @@ async function pulledSlot(deps: SyncDeps, householdId: string, have: number | un
   }
 }
 
-/** `POST /v1/sync/pull`: the household's slots, each with its envelope when the TV's revision differs. */
+/**
+ * `POST /v1/sync/pull`: the household's floor and its slots, each with its envelope when the TV's
+ * revision differs. The floor is read first: a sweep after it leaves the slots out, and the TV's
+ * push on that floor is then a conflict at the new one (never a floor above a slot it lists).
+ */
 export async function pullSync(deps: SyncDeps, request: Request): Promise<Response> {
   const refused = await limited(deps, request, 'pull');
   if (refused !== null) return refused;
@@ -215,12 +239,13 @@ export async function pullSync(deps: SyncDeps, request: Request): Promise<Respon
   if (seat !== null) return seat;
   const { householdId, have } = body.value;
   const haveOf = new Map(Object.entries(have));
+  const floor = await floorOf(deps.db(), householdId);
   const slots: Record<string, SyncPulledSlot> = {};
   for (const row of (await slotsOf(deps.db(), householdId)).values()) {
     const pulled = await pulledSlot(deps, householdId, haveOf.get(row.slot), row);
     if (pulled !== null) slots[row.slot] = pulled;
   }
-  return json({ now: deps.now(), slots }, 200, TV_CORS);
+  return json({ now: deps.now(), floor, slots }, 200, TV_CORS);
 }
 
 interface Pushed {
@@ -235,7 +260,8 @@ interface Written extends Pushed {
 
 /**
  * Stores each written slot that is still at its base, under the household's lock: `too_large` when
- * they would take it past a cap (nothing stored), else each slot's answer and the blob it left.
+ * they would take it past a cap (nothing stored), else each slot's answer and the blob it left. A
+ * slot the household doesn't have is at its floor, read under the lock (a sweep may have raised it).
  */
 async function storeSlots(
   client: PrismaClient,
@@ -244,19 +270,19 @@ async function storeSlots(
   at: Date,
 ): Promise<'too_large' | { readonly answers: Record<string, SyncPushedSlot>; readonly unused: string[] }> {
   return client.$transaction(async (tx) => {
-    await lockHousehold(tx, householdId);
+    const floor = await lockHousehold(tx, householdId);
     const rows = await slotsOf(tx, householdId);
     if (overCaps(rows, written)) return 'too_large' as const;
     const answers: Record<string, SyncPushedSlot> = {};
     const unused: string[] = [];
     for (const slot of written) {
       const row = rows.get(slot.slot);
-      // One statement: the row moves from `base` to `base + 1`, or is made at 1 from base 0.
+      // One statement: the row moves from `base` to `base + 1`, or is made at floor + 1 from the floor.
       const moved =
-        slot.base === 0
+        slot.base === floor
           ? await tx.$executeRaw`
               INSERT INTO "SyncSlot" ("householdId", "slot", "rev", "blob", "size", "updatedAt")
-              VALUES (${householdId}, ${slot.slot}, 1, ${slot.blob}, ${slot.bytes.length}, ${at})
+              VALUES (${householdId}, ${slot.slot}, ${slot.base + 1}, ${slot.blob}, ${slot.bytes.length}, ${at})
               ON CONFLICT ("householdId", "slot") DO NOTHING`
           : await tx.$executeRaw`
               UPDATE "SyncSlot" SET "rev" = ${slot.base + 1}, "blob" = ${slot.blob}, "size" = ${slot.bytes.length}, "updatedAt" = ${at}
@@ -265,7 +291,7 @@ async function storeSlots(
         answers[slot.slot] = { state: 'stored', rev: slot.base + 1 };
         if (row !== undefined) unused.push(syncBlobKey(householdId, slot.slot, row.blob));
       } else {
-        answers[slot.slot] = { state: 'conflict', rev: row?.rev ?? 0 };
+        answers[slot.slot] = { state: 'conflict', rev: row?.rev ?? floor };
         unused.push(syncBlobKey(householdId, slot.slot, slot.blob));
       }
     }
@@ -274,8 +300,9 @@ async function storeSlots(
 }
 
 /**
- * `POST /v1/sync/push`: each slot stored at `base + 1` if it is still at `base`, else a conflict
- * with its revision now. 413 when the household would pass 16 slots or 2 MB.
+ * `POST /v1/sync/push`: each slot stored at `base + 1` if it is still at `base` (a slot the
+ * household doesn't have is at its floor), else a conflict with its revision now. 413 when the
+ * household would pass 16 slots or 2 MB.
  */
 export async function pushSync(deps: SyncDeps, request: Request): Promise<Response> {
   const refused = await limited(deps, request, 'push');
@@ -289,13 +316,14 @@ export async function pushSync(deps: SyncDeps, request: Request): Promise<Respon
   await sweepSync(deps, now);
   const pushed: Pushed[] = Object.entries(body.value.slots).map(([slot, { base, envelope }]) => ({ slot, base, bytes: envelopeBytes(envelope) }));
   const client = deps.db();
+  const floor = await floorOf(client, householdId);
   const before = await slotsOf(client, householdId);
   if (overCaps(before, pushed)) return apiError(413, 'too_large', TV_CORS);
   // A slot already past its base is a conflict at once: nothing is written for it.
   const answers: Record<string, SyncPushedSlot> = {};
   const fresh: Pushed[] = [];
   for (const slot of pushed) {
-    const rev = before.get(slot.slot)?.rev ?? 0;
+    const rev = before.get(slot.slot)?.rev ?? floor;
     if (rev === slot.base) fresh.push(slot);
     else answers[slot.slot] = { state: 'conflict', rev };
   }
