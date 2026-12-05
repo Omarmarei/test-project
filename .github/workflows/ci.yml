@@ -263,7 +263,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # (Step 80h3: `pnpm e2e:web` alone took 13 minutes before its third sync test, about 4 more.)
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:17-alpine

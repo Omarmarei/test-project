@@ -31,21 +31,21 @@ function resolveImport(from: string, specifier: string): string | undefined {
 /**
  * The files `entries` load through relative imports, type imports included, to the end: the
  * packages' own imports (`@lablo/…`) are all the TV side's anyway, apart from the two apps, which
- * none may import.
+ * none may import (`tvSide`). A file `descend` refuses is kept but not read.
  */
-function importClosure(entries: readonly string[]): Set<string> {
+function importClosure(entries: readonly string[], descend: (file: string) => boolean = () => true, tvSide = true): Set<string> {
   const seen = new Set<string>();
   const pending = [...entries];
   for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
     if (seen.has(file)) continue;
     seen.add(file);
-    if (!/\.(tsx?|mjs)$/.test(file)) continue;
+    if (!/\.(tsx?|mjs)$/.test(file) || !descend(file)) continue;
     // Comment lines dropped: JSDoc quotes imports as examples.
     const code = readFileSync(join(root, file), 'utf8')
       .split('\n')
       .filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line))
       .join('\n');
-    expect(code, file).not.toMatch(/['"]@lablo\/(web|relay)['"/]/);
+    if (tvSide) expect(code, file).not.toMatch(/['"]@lablo\/(web|relay)['"/]/);
     for (const m of code.matchAll(RELATIVE_IMPORT)) {
       const found = resolveImport(file, m[1] ?? '');
       if (found === undefined) throw new Error(`${file}: can't find ${m[1]}`);
@@ -284,6 +284,24 @@ describe('the changes job', () => {
       expect(loaded, file).toContain(file);
     }
     expect([...loaded].filter((file) => !jobs([file]).tv)).toEqual([]);
+  });
+
+  it('runs web for every file the specs `pnpm e2e:web` runs from e2e/ load (step 80h3)', () => {
+    // (Before step 80h3, WEB named six of e2e:web's `-api` specs: a change to another alone ran it nowhere in CI.)
+    // The config's projects' patterns, read from its text: importing it asks for a database (the unit job has none).
+    const text = readFileSync(join(root, 'playwright.web.config.ts'), 'utf8');
+    const matches = [...text.matchAll(/testMatch: \/((?:\\.|[^/\n])+)\/([a-z]*)/g)].map((m) => new RegExp(m[1] ?? '', m[2]));
+    expect(matches.length).toBeGreaterThanOrEqual(3);
+    const specs = readdirSync(join(root, 'e2e'))
+      .filter((name) => name.endsWith('.spec.ts'))
+      .map((name) => `e2e/${name}`)
+      .filter((file) => matches.some((m) => m.test(file)));
+    for (const spec of ['e2e/sync-tvs-api.spec.ts', 'e2e/licence-two-tvs-api.spec.ts', 'e2e/remote-page-api.spec.ts', 'e2e/no-plaintext.spec.ts']) expect(specs).toContain(spec);
+    expect(specs).not.toContain('e2e/licence-two-tvs.spec.ts');
+    // The apps' and the packages' folders count whole (WEB names them): the walk stops at them.
+    const loaded = importClosure([...specs, 'playwright.web.config.ts'], (file) => !/^(apps|packages)\//.test(file), false);
+    expect(loaded).toContain('e2e/two-tvs.ts');
+    expect([...loaded].filter((file) => !jobs([file]).web)).toEqual([]);
   });
 
   it("names each of the job's outputs in the workflow, and gates only the TV e2e parts on tv (step 78ci)", () => {

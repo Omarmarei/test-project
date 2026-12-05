@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
-import { deriveBackupMaster, deriveHouseholdKey, householdKeys, licenceKeys, toBase64Url } from '@lablo/crypto';
+import { deriveBackupMaster, deriveHouseholdKey, householdKeys, licenceKeys, pinHash, toBase64Url } from '@lablo/crypto';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { E2E_DATABASE, serverUrl, withDatabase } from '../apps/web/test/web-db';
@@ -14,11 +14,13 @@ import { appIdFor } from '../tv-defines.config';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { doc } from './config-server';
+import { catalog } from './live-rows';
 import { leaks } from './no-plaintext';
-import { addXtreamAndWatch, settled } from './onboard';
+import { addXtreamAndWatch, fillXtream, settled } from './onboard';
+import { chips, pad, toLastEntry, typePin } from './parental-steps';
 import { openSettings, toSettingsRow } from './settings-rows';
 import type { Tv } from './two-tvs';
-import { checkNow, focus, licence, makeCode, moveTo, openTvs, secondContext, sendTo, shownLinkCode, text, tvOn } from './two-tvs';
+import { checkNow, focus, licence, makeCode, moveTo, openTvs, removeRow, secondContext, sendTo, shownLinkCode, text, tvOn, tvRows } from './two-tvs';
 import { everyRow } from './web-rows';
 
 /**
@@ -51,6 +53,14 @@ import { everyRow } from './web-rows';
  *   each channel renamed on both under its later name: one whose later edit ran first, one whose
  *   later edit ran last. No list name, channel name, rename, Xtream login, password or server,
  *   Lablo code or key is in any row or any request either front received.
+ * - **80h3:** A sets a parental PIN from the rail ("Set a PIN", the panel's login, the PIN twice)
+ *   and stars a channel; its push reaches B's On run, then B stars into that list and pushes. C
+ *   onboards with a PIN of its own (onboarding's done screen) and a star of its own, then joins by
+ *   A's "Add a TV": C's first sync is a union (its "Favourites" joins the household's, all three
+ *   stars in one list; A's and B's On runs bring C's), and the household's PIN stands on every TV
+ *   (C's own no longer opens C's locked groups, and A's does; Your TVs asks it on C too). A
+ *   removes C from Your TVs: C's On run is refused (401) and its line says `gone`; C keeps its
+ *   profile, and A's next star reaches B but never C, whose next run is refused again.
  */
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -61,6 +71,12 @@ const DAY = 86_400_000;
 const CHECK = '**/v1/licence/check';
 /** Every sync request (`pull`, `push`): a TV offline for sync has its page abort them. */
 const SYNC = '**/v1/sync/**';
+/** The rail's groups by default: every one with channels but the adult one (the mock's 18+ group, locked with no PIN). */
+const GROUPS = catalog.liveCategories.filter((c) => catalog.live.some((ch) => ch.categoryId === c.id && !ch.adult)).map((c) => c.name);
+const ADULT_GROUP = catalog.liveCategories.find((c) => c.id === catalog.live.find((ch) => ch.adult)?.categoryId)!.name;
+
+/** The config each front serves: a licence rule that locks after a 42-day trial (Settings list Licence). */
+const lockingConfig = (): ReturnType<typeof devSignedAnswer> => devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) }));
 
 /** One lifetime voucher, made as support makes one: `pnpm licence voucher --kind lifetime --yes` on `lablo_e2e`. */
 function makeVoucher(): string {
@@ -125,10 +141,30 @@ const syncs = (front: ApiFront, route: 'pull' | 'push'): number[] => front.forwa
 /** Every sync POST a front passed on that wasn't answered 200 (each preflight's `OPTIONS` answers 204): `[path, status]`. */
 const refused = (front: ApiFront): [string, number][] => front.forwarded.filter((f) => f.method === 'POST' && f.path.startsWith('/v1/sync/') && f.status !== 200).map((f) => [f.path, f.status]);
 
-/** Onboarding on `front` with `device`, its checks held back: the TV counts its own trial. */
-async function start(tv: Tv, front: ApiFront, device: string): Promise<void> {
+/**
+ * Onboarding on `front` with `device`, its checks held back: the TV counts its own trial. With
+ * `pin`, the done screen's "Set a PIN" keeps it (typed twice), and the live screen starts locked;
+ * without, "Later".
+ */
+async function start(tv: Tv, front: ApiFront, device: string, pin?: string): Promise<void> {
   await tv.page.route(CHECK, (route) => route.abort());
-  const live = await addXtreamAndWatch(tv.remote, { host, username: U, password: P }, `device=${device}&api=${encodeURIComponent(front.origin)}&locale=${tv.locale}`);
+  const login = { host, username: U, password: P };
+  const query = `device=${device}&api=${encodeURIComponent(front.origin)}&locale=${tv.locale}`;
+  let live = tv.page.getByTestId('live');
+  if (pin === undefined) live = await addXtreamAndWatch(tv.remote, login, query);
+  else {
+    const onboarding = await fillXtream(tv.remote, login, query);
+    await tv.remote.press('OK');
+    await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
+    await tv.remote.expectFocus('done/actions/0');
+    expect(await text(tv.page, 'action-0')).toBe(tv.words['parental.set']);
+    await tv.remote.go('OK', 'pin/pad/0');
+    await typePin(tv.remote, pin);
+    await expect(tv.page.getByTestId('pin')).toHaveAttribute('data-purpose', 'again');
+    await typePin(tv.remote, pin);
+    await expect(live).toHaveAttribute('data-status', 'ready');
+    await tv.remote.expectFocus('live/channels/0');
+  }
   await settled(live);
   await expect.poll(() => licence(tv.page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
 }
@@ -195,14 +231,23 @@ async function toLive(tv: Tv): Promise<void> {
   await tv.remote.go('DOWN', 'live/channels/0');
 }
 
-/** From the live list's first channel: Settings › Licence › Your TVs, its list of `count` TVs. */
-async function liveToTvs(tv: Tv, count: number): Promise<void> {
+/** From the live list's first channel: Settings › Licence › Your TVs, its list of `count` TVs; with a PIN set, after the pad's check of `pin` (step 78y1). */
+async function liveToTvs(tv: Tv, count: number, pin?: string): Promise<void> {
   await tv.remote.expectFocus('live/channels/0');
   await openSettings(tv.remote, tv.next);
   await toSettingsRow(tv.remote, 'licence');
   await tv.remote.go('OK', 'licence/actions/0');
   await tv.remote.go(tv.next, 'licence/actions/1');
-  await openTvs(tv, count);
+  if (pin === undefined) {
+    await openTvs(tv, count);
+    return;
+  }
+  await tv.remote.go(tv.next, 'licence/actions/2');
+  await tv.remote.go('OK', 'pin/pad/0');
+  expect(await pad(tv.page)).toEqual({ purpose: 'check', typed: '0', problem: '' });
+  await typePin(tv.remote, pin);
+  await tv.remote.expectFocus('licence-tvs/rows/0');
+  await expect(tv.page.locator('[data-testid="licence-tvs"][data-count]')).toHaveAttribute('data-count', String(count), { timeout: 30_000 });
 }
 
 /** From a row of the live list: row `row` played, its info bar on its first button. */
@@ -293,13 +338,112 @@ async function newList(tv: Tv, name: string): Promise<void> {
   await expect(player).toHaveAttribute('data-favourite', 'true');
 }
 
+/** The stored PIN, its salt and hash (`null`: none). */
+async function storedPin(page: Page): Promise<{ salt: string; hash: string } | null> {
+  const { salt, hash } = ((await profileDoc(page)) as { parental?: { salt?: string; hash?: string } }).parental ?? {};
+  return salt === undefined || hash === undefined ? null : { salt, hash };
+}
+
+/** Whether the stored PIN is `pin` (the app's own hash; `false` for another PIN, or none). */
+async function pinIs(page: Page, pin: string): Promise<boolean> {
+  const kept = await storedPin(page);
+  return kept !== null && pinHash(kept.salt, pin) === kept.hash;
+}
+
+/** On the PIN check's form: OK on the focused field, `value` typed over what it held, OK again. */
+async function typeLogin(tv: Tv, field: 'username' | 'password', value: string): Promise<void> {
+  const screen = tv.page.getByTestId('settings-screen');
+  await tv.remote.press('OK');
+  await expect(screen).toHaveAttribute('data-editing', `source-login-${field}`);
+  await tv.page.keyboard.press('Control+A');
+  await tv.page.keyboard.type(value);
+  await tv.remote.press('OK');
+  await expect(screen).toHaveAttribute('data-editing', '');
+}
+
+/** The session just unlocked (the adult group back in the rail after `lists`' chips and the groups, and focused): "Lock again", then the live list's first channel. */
+async function lockAgain(tv: Tv, lists: readonly string[] = []): Promise<void> {
+  const { page, remote, words } = tv;
+  const adult = 1 + lists.length + GROUPS.length;
+  await expect.poll(() => chips(page)).toEqual([words['category.all'], ...lists, ...GROUPS, `open ${ADULT_GROUP}`, `locked ${words['parental.lockAgain']}`]);
+  await remote.expectFocus(`live/rail/${adult}`);
+  await remote.go('DOWN', `live/rail/${adult + 1}`);
+  await remote.go('OK', `live/rail/${adult}`);
+  await expect.poll(() => chips(page)).toEqual([words['category.all'], ...lists, ...GROUPS, `locked ${words['parental.lockedGroups']}`]);
+  await settled(page.getByTestId('live'));
+  await remote.go(tv.next, 'live/channels/0');
+}
+
+/**
+ * From the live list's first channel, with no PIN: the rail's "Locked groups", its dialog's "Set a
+ * PIN", the panel's login typed again, `pin` typed twice: the session unlocks with it. Then "Lock
+ * again", back on the first channel.
+ */
+async function setPinFromRail(tv: Tv, pin: string): Promise<void> {
+  const { page, remote, words } = tv;
+  await toLastEntry(remote, tv.tag === 'ar', GROUPS.length + 2);
+  await remote.go('OK', 'no-pin/buttons/0');
+  expect(await text(page, 'no-pin-set')).toBe(words['parental.set']);
+  await remote.press('OK');
+  await remote.expectFocus('pin-check/fields/1');
+  await typeLogin(tv, 'username', U);
+  await remote.expectFocus('pin-check/fields/2');
+  await typeLogin(tv, 'password', P);
+  await remote.expectFocus('pin-check/actions/0');
+  await remote.go('OK', 'pin/pad/0');
+  expect(await pad(page)).toEqual({ purpose: 'set', typed: '0', problem: '' });
+  await typePin(remote, pin);
+  await expect(page.getByTestId('pin')).toHaveAttribute('data-purpose', 'again');
+  await typePin(remote, pin);
+  await lockAgain(tv);
+}
+
+/** On Your TVs, for a TV removed from the household: "Keep this TV in sync" Off, then On: the On run's pull is refused (401), and the line says `gone`. */
+async function goneNow(tv: Tv, front: ApiFront): Promise<void> {
+  const row = tv.page.getByTestId('licence-sync');
+  await moveTo(tv.remote, 'licence-tvs/sync/0');
+  await expect(row).toHaveAttribute('aria-checked', 'true');
+  await tv.remote.press('OK');
+  await expect(row).toHaveAttribute('data-line', 'off', { timeout: 30_000 });
+  // (Off, no run is due: the count is the On run's to raise.)
+  const pulls = syncs(front, 'pull').length;
+  await tv.remote.press('OK');
+  await expect.poll(() => syncs(front, 'pull').length, { timeout: 30_000 }).toBe(pulls + 1);
+  expect(syncs(front, 'pull')[pulls]).toBe(401);
+  await expect(row).toHaveAttribute('data-line', 'gone', { timeout: 30_000 });
+  expect(await text(tv.page, 'licence-sync-line')).toBe(tv.words['licence.syncGone']);
+  await idle(tv.page);
+}
+
+/** From the live list's first channel: Settings › Licence › "I have a Lablo code", and the link code `tv` shows. */
+async function showLinkCode(tv: Tv): Promise<string> {
+  await openSettings(tv.remote, tv.next);
+  await toSettingsRow(tv.remote, 'licence');
+  await tv.remote.go('OK', 'licence/actions/0');
+  await tv.remote.go(tv.next, 'licence/actions/1');
+  await tv.remote.go(tv.next, 'licence/actions/2');
+  expect(await text(tv.page, 'licence-join')).toBe(tv.words['licence.have']);
+  await tv.remote.go('OK', 'licence-link/actions/0');
+  return shownLinkCode(tv);
+}
+
+/** `by`, on Your TVs, sends `tv`'s link code from "Add a TV": `tv` joins (back on its Licence page, which says so), and `by` lists `count` TVs. */
+async function joins(tv: Tv, by: Tv, linkCode: string, count: number): Promise<void> {
+  await sendTo(by, linkCode);
+  await expect.poll(() => focus(tv.page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+  expect(await text(tv.page, 'licence-household-line')).toBe(tv.words['licence.joined']);
+  await expect(by.page.getByTestId('licence-add-tv')).toHaveAttribute('data-phase', 'added', { timeout: 30_000 });
+  await by.remote.press('OK');
+  await expect(by.page.locator('[data-testid="licence-tvs"][data-count]')).toHaveAttribute('data-count', String(count), { timeout: 15_000 });
+}
+
 /**
  * The household: A makes it (its first sync at once) and is licensed by a voucher; B shows a link
  * code and A sends it from "Add a TV" (B's join is its own first sync). Each front serves a locking
  * config. A ends on Your TVs, B on its Licence page, both idle with no favourite. A's code.
  */
 async function household(a: Tv, b: Tv, fa: ApiFront, fb: ApiFront, devices: readonly [string, string]): Promise<string> {
-  const config = devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) }));
+  const config = lockingConfig();
   fa.serve(config);
   fb.serve(config);
   await start(a, fa, devices[0]);
@@ -307,21 +451,9 @@ async function household(a: Tv, b: Tv, fa: ApiFront, fb: ApiFront, devices: read
   await expect.poll(() => syncs(fa, 'pull').length, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
   await license(a, fa, devices[0]);
   await start(b, fb, devices[1]);
-  await openSettings(b.remote, b.next);
-  await toSettingsRow(b.remote, 'licence');
-  await b.remote.go('OK', 'licence/actions/0');
-  await b.remote.go(b.next, 'licence/actions/1');
-  await b.remote.go(b.next, 'licence/actions/2');
-  expect(await text(b.page, 'licence-join')).toBe(b.words['licence.have']);
-  await b.remote.go('OK', 'licence-link/actions/0');
-  const linkCode = await shownLinkCode(b);
+  const linkCode = await showLinkCode(b);
   await openTvs(a, 1);
-  await sendTo(a, linkCode);
-  await expect.poll(() => focus(b.page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
-  expect(await text(b.page, 'licence-household-line')).toBe(b.words['licence.joined']);
-  await expect(a.page.getByTestId('licence-add-tv')).toHaveAttribute('data-phase', 'added', { timeout: 30_000 });
-  await a.remote.press('OK');
-  await expect(a.page.locator('[data-testid="licence-tvs"][data-count]')).toHaveAttribute('data-count', '2', { timeout: 15_000 });
+  await joins(b, a, linkCode, 2);
   // B's join asked for a pull at once (step 80g).
   await expect.poll(() => syncs(fb, 'pull').length, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
   await idle(a.page);
@@ -597,5 +729,172 @@ test('80h2: edits made offline on both TVs merge, the later of two wins on both,
     expect(b.errors).toEqual([]);
   } finally {
     await context.close();
+  }
+});
+
+test('80h3: a third TV joins with a union and takes the household’s PIN; removed, it stops syncing (A ar-SA, B en-US, C ar-SA)', async ({ page, browser }) => {
+  test.setTimeout(900_000);
+  const a = tvOn('A', page, 'ar-SA');
+  const contextB = await secondContext(browser);
+  const contextC = await secondContext(browser);
+  try {
+    const b = tvOn('B', await contextB.newPage(), 'en-US');
+    const c = tvOn('C', await contextC.newPage(), 'ar-SA');
+    const stamp = Date.now();
+    await withFronts(3, async ([fa, fb, fc]) => {
+      const pinA = '2468';
+      const pinC = '1357';
+      /** Content keys, the same on every TV: row 1 (A's star), row 2 (B's), row 3 (C's), row 0 (A's after C's removal). */
+      let starA = '';
+      let starB = '';
+      let starC = '';
+      let later = '';
+      const union = (): string[] => [starA, starB, starC].sort();
+      /** A TV's lists, each one's members sorted (the order register may differ while TVs come to rest). */
+      const listsOf = async (tv: Tv): Promise<[string | null, string[]][]> => (await edits(tv.page)).lists.map(([name, keys]): [string | null, string[]] => [name, [...keys].sort()]);
+      /** C's stored profile, and its pushes, when A removes it. */
+      let kept: Record<string, unknown> = {};
+      let pushesC = 0;
+
+      await test.step('the household: A makes it, licensed by a voucher; B joins by A’s "Add a TV"', async () => {
+        await household(a, b, fa!, fb!, [`e2e-api-80h3-a-${stamp}`, `e2e-api-80h3-b-${stamp}`]);
+      });
+
+      await test.step('A sets a PIN from the rail and stars row 1, then pushes; B’s On run brings both; B stars row 2 into that list and pushes', async () => {
+        const pushesA = syncs(fa!, 'push').length;
+        await toLive(a);
+        await setPinFromRail(a, pinA);
+        await idle(a.page);
+        expect(await pinIs(a.page, pinA)).toBe(true);
+        await play(a, 1);
+        await star(a, true);
+        await a.remote.go('BACK', 'live/channels/1');
+        await expect.poll(() => favourites(a.page)).toHaveLength(1);
+        starA = (await favourites(a.page))[0]!;
+        await pushedAfter(a, fa!, pushesA);
+        expect(await storedPin(b.page)).toBeNull();
+        // (B pulls before it stars: a "Favourites" B made before seeing A's would stay a second list, step 80h4.)
+        await toLive(b);
+        await liveToTvs(b, 2);
+        await syncNow(b, fb!);
+        expect(await storedPin(b.page)).toEqual(await storedPin(a.page));
+        expect(await listsOf(b)).toEqual([[null, [starA]]]);
+        const pushesB = syncs(fb!, 'push').length;
+        await toLive(b);
+        await play(b, 2);
+        await star(b, true);
+        await b.remote.go('BACK', 'live/channels/2');
+        await expect.poll(() => favourites(b.page)).toHaveLength(2);
+        starB = (await favourites(b.page)).find((key) => key !== starA) ?? '';
+        await pushedAfter(b, fb!, pushesB);
+        expect(await listsOf(b)).toEqual([[null, [starA, starB].sort()]]);
+      });
+
+      await test.step('C, on its own: onboarding sets a PIN of its own, and C stars row 3', async () => {
+        fc!.serve(lockingConfig());
+        await start(c, fc!, `e2e-api-80h3-c-${stamp}`, pinC);
+        await play(c, 3);
+        await star(c, true);
+        await c.remote.go('BACK', 'live/channels/3');
+        await expect.poll(() => favourites(c.page)).toHaveLength(1);
+        starC = (await favourites(c.page))[0]!;
+        expect([starA, starB, starC].filter((key, i, all) => key !== '' && all.indexOf(key) === i)).toHaveLength(3);
+        await idle(c.page);
+        expect(await pinIs(c.page, pinC)).toBe(true);
+        // No household yet: C sends no sync request.
+        expect(fc!.forwarded.filter((f) => f.path.startsWith('/v1/sync/'))).toEqual([]);
+        for (let i = 3; i > 0; i -= 1) await c.remote.go('UP', `live/channels/${i - 1}`);
+      });
+
+      await test.step('C joins by A’s "Add a TV": its first sync is a union, the household’s PIN stands on C, and A’s and B’s On runs bring C’s star', async () => {
+        const linkCode = await showLinkCode(c);
+        await a.remote.go('UP', 'live/channels/0');
+        await liveToTvs(a, 2, pinA);
+        await joins(c, a, linkCode, 3);
+        expect((await tvRows(a.page)).map(([, self]) => self)).toEqual([true, false, false]);
+        // C's join asked for a pull at once; its first sync sends C's star.
+        await expect.poll(() => syncs(fc!, 'push').length, { timeout: 60_000 }).toBeGreaterThanOrEqual(1);
+        await idle(c.page);
+        // A first sync's lists of one name become one: C's "Favourites" joined the household's.
+        expect(await favourites(c.page)).toEqual(union());
+        expect(await listsOf(c)).toEqual([[null, union()]]);
+        expect(await storedPin(c.page)).toEqual(await storedPin(a.page));
+        expect(await pinIs(c.page, pinA)).toBe(true);
+        await syncNow(a, fa!);
+        expect(await listsOf(a)).toEqual([[null, union()]]);
+        expect(await pinIs(a.page, pinA)).toBe(true);
+        await b.remote.go('UP', 'live/channels/1');
+        await b.remote.go('UP', 'live/channels/0');
+        await liveToTvs(b, 3, pinA);
+        await syncNow(b, fb!);
+        expect(await listsOf(b)).toEqual([[null, union()]]);
+        expect(await pinIs(b.page, pinA)).toBe(true);
+      });
+
+      await test.step('on C’s screen: A’s star, and the locked groups open with A’s PIN, no longer with C’s own', async () => {
+        await toLive(c);
+        await play(c, 1);
+        await expect(c.page.getByTestId('player')).toHaveAttribute('data-favourite', 'true');
+        await c.remote.go('BACK', 'live/channels/1');
+        await c.remote.go('UP', 'live/channels/0');
+        // The rail: one "Favourites" (the joined list), the groups, "Locked groups".
+        const lists = [c.words['category.favourites']!];
+        expect(await chips(c.page)).toEqual([c.words['category.all'], ...lists, ...GROUPS, `locked ${c.words['parental.lockedGroups']}`]);
+        await toLastEntry(c.remote, true, 1 + lists.length + GROUPS.length + 1);
+        await c.remote.go('OK', 'pin/pad/0');
+        expect(await pad(c.page)).toEqual({ purpose: 'rail', typed: '0', problem: '' });
+        await typePin(c.remote, pinC);
+        await expect.poll(() => pad(c.page)).toEqual({ purpose: 'rail', typed: '0', problem: 'wrong' });
+        await typePin(c.remote, pinA);
+        await expect(c.page.getByTestId('pin')).toHaveCount(0);
+        await lockAgain(c, lists);
+      });
+
+      await test.step('A removes C from Your TVs: C’s On run is refused (401) and its line says `gone`; C keeps its profile', async () => {
+        // Your TVs asks the household's PIN on C too.
+        await liveToTvs(c, 3, pinA);
+        await expect(c.page.getByTestId('licence-sync')).toHaveAttribute('data-line', 'synced');
+        await idle(c.page);
+        kept = await profileDoc(c.page);
+        pushesC = syncs(fc!, 'push').length;
+        await removeRow(a, 2, 2);
+        await goneNow(c, fc!);
+        expect(await profileDoc(c.page)).toEqual(kept);
+        expect(await favourites(c.page)).toEqual(union());
+        expect(await pinIs(c.page, pinA)).toBe(true);
+      });
+
+      await test.step('A’s next star reaches B and never C: C’s next run is refused again, and its profile stays as it was', async () => {
+        const pushesA = syncs(fa!, 'push').length;
+        await toLive(a);
+        await play(a, 0);
+        await star(a, true);
+        await a.remote.go('BACK', 'live/channels/0');
+        await expect.poll(() => favourites(a.page)).toHaveLength(4);
+        later = (await favourites(a.page)).find((key) => !union().includes(key)) ?? '';
+        await pushedAfter(a, fa!, pushesA);
+        await syncNow(b, fb!);
+        expect(await favourites(b.page)).toEqual([...union(), later].sort());
+        await goneNow(c, fc!);
+        expect(await favourites(c.page)).toEqual(union());
+        expect(await profileDoc(c.page)).toEqual(kept);
+        expect(syncs(fc!, 'push'), 'C’s pushes since its removal').toHaveLength(pushesC);
+      });
+
+      expect(refused(fa!), 'A’s sync requests').toEqual([]);
+      expect(refused(fb!), 'B’s sync requests').toEqual([]);
+      // C's: pulls since its removal, each refused 401.
+      expect(refused(fc!).length).toBeGreaterThanOrEqual(2);
+      expect(
+        refused(fc!).filter(([path, status]) => path !== '/v1/sync/pull' || status !== 401),
+        'C’s sync requests',
+      ).toEqual([]);
+    });
+    expect(a.errors).toEqual([]);
+    expect(b.errors).toEqual([]);
+    expect(c.errors).toEqual([]);
+  } finally {
+    await contextB.close();
+    await contextC.close();
   }
 });
