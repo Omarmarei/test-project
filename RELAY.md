@@ -3811,6 +3811,27 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - Sections out of the profile and back (`packages/data/src/sync-sections.ts`), with the ids mapped (`sid`, `lid`, guides; a source without its login matched by type, server and name), items for a source this TV lacks kept pending.
     - The base and the changes in `kv`, stamped in the profile write's own transaction (`editProfile` and every other profile writer: grep `putProfile`).
     - **Done when:** standard done; every profile writer stamps (a test per writer).
+    - **Split in leg 322 (2026-12-05)**, three parts. The shared rules, for all three:
+      - A section's **values** are its items' fields and its registers' values in household ids, without `t`. 80d3 diffs them against the sync state and stamps what differs.
+      - **Pending:** a household item whose source or list this TV can't map stays out of the profile and in the base. This TV never tombstones it (`representable`).
+      - **What a TV keeps to itself** stays out of the values, and an apply keeps this TV's copy: a favourite's or channel edit's `missingSince`, `src` (the key has it), a recent channel's catalog `item` (the apply gets it from a lookup and leaves out a channel it can't find).
+      - **Recent never tombstones:** channels leave only by the cap.
+    - [ ] 80d1. **Out and back: `fav`, `watch`, `recent`.** `packages/data/src/sync-sections.ts`:
+      - `SyncIds` (local to household: sources, lists, guides; the reverse lookups built inside), key rewriting both ways, and `representable(section, id, ids)`;
+      - `sectionValues(profile, section, ids)` and `applySection(profile, section, doc, ids, options)`;
+      - `SECTION_LAYOUTS` with data's `MAX_*`.
+      - Ids: `f:<key>`; lists `l:<lid>` named by `ln:<lid>`, members `m:<lid>:<key>`, order `lo:<lid>`, the lists' order `lists`; `p:<key>` progress; `s:<key>` shows (the episode's key rewritten); `c:<key>` recent (category's `src` and `list` rewritten).
+      - **Done when:** standard done; tests cover round trips, pending items both ways, local-only fields kept, and the merge run on real section values (two TVs' favourites and lists).
+    - [ ] 80d2. **Out and back: `lineup`, `settings`, `parental`, `sources`, and the id map.**
+      - Guide refs (`u~<id>`, `<src>:xmltv`, `<src>:tvg<n>`) in `epgOverrides` and `epgOffsets`; group refs in `hiddenGroups`, `groupOrder` and parental's groups (a ref of an unmapped source stays local, after the household's);
+      - `sourceIdentity` (ADR-018 §B) and `syncIds(...)` with the HMACs passed in. A source without its login matches a household entry by type, server and name. A list gets a random `lid`, and the merge's `joined` is recorded;
+      - logins and links only while "Include logins and links" is on. A file source is never added elsewhere.
+      - **Done when:** standard done.
+    - [ ] 80d3. **The base and the changes in `kv`.**
+      - One record per section, plus one for the ids and the clock;
+      - the diff and the stamps (`stampAfter`; a removal is a tombstone; a first sync stamps the profile's own times, registers at their default left out);
+      - stamped in each profile write's own transaction: `editProfile` and every other writer (grep `putProfile`).
+      - **Done when:** standard done; every profile writer stamps (a test per writer).
   - [ ] 80e. **The sync worker.** It pulls at start and every few minutes, and pushes changed sections after edits (debounced).
     - Started per run, as the backup worker is; a schedule in main (`backup-schedule.ts` is the model). Pull at start (not before a start that may still restore) and every 5 minutes; push 30 s after the last edit, at most once a minute; a conflict pulls, merges and pushes (3 tries); household time from the answer's `now`; a 401 forgets the state; a quota error ends the run. Workers' budget 150 KB.
     - **Done when:** standard done.

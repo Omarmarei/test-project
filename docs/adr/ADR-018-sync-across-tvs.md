@@ -111,6 +111,13 @@ PLAN-2 §6.2 put item times and tombstones in the profile (version 10). The TV k
   - a register at its default (no PIN, no city chosen) is no change; another value is stamped 0, so it fills only what the household lacks. A TV joining with a PIN of its own takes the household's, if the household has one;
   - lists of the same name (ignoring case) become one, members joined;
   - the household's tombstones still remove.
+- **Settled in step 80d1** (`packages/data/src/sync-sections.ts`: `sectionValues`, `applySection`, `representable`, `SECTION_LAYOUTS`):
+  - a section's **values** are its items' fields and registers' values in household ids, without `t`; 80d3 diffs them against the sync state;
+  - **pending** items (a source or list this TV doesn't map) stay out of the profile and in the base. This TV never tombstones them (`representable`). Its own items without a `sid` stay in the profile, each in its place;
+  - **what a TV keeps to itself** isn't sent, and an apply keeps this TV's copy: a favourite's `missingSince` and `src`, a recent channel's catalog `item` (found through the apply's `itemOf`; a channel it can't find waits);
+  - fav's ids: `f:<key>`, lists `l:<lid>` with `ln:<lid>` (name) and `lo:<lid>` (its keys), members `m:<lid>:<key>`, `lists` (their order). watch: `p:<key>`, `s:<key>`. recent: `c:<key>`, which never tombstones (channels leave by the cap);
+  - a list from another TV comes in under its `lid` as its local id, and the apply returns the ids with it. After an apply, the pool is what the lists hold (the profile's rule);
+  - an apply of a profile's own values changes nothing, and an apply is idempotent (fast-check).
 - **The loop (step 80e):** the sync worker, started for each run as the backup worker is, pulls at the app's start and every 5 minutes while the app is open, and pushes the changed sections 30 s after the last edit, at most once a minute. A `conflict` pulls, merges and pushes again (three tries, then the next run).
 - **Apply (step 80f):** merged sections go into the profile in one transaction and to the query worker, as an edit does. An apply that removes a source, or more than 20 items, keeps the profile it replaces as a snapshot (the existing 3). Settings › Licence › Your TVs says when the TV last synced ("Synced just now") and has "Keep this TV in sync", on by default: off, the TV neither pulls nor pushes and keeps what it has.
 - **The lock doesn't stop sync:** a locked TV still keeps its data in step with the household.
