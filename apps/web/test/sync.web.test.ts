@@ -137,6 +137,11 @@ async function rows(home: Home): Promise<Record<string, { rev: number; blob: str
   return Object.fromEntries(found.map((row) => [row.slot, { rev: row.rev, blob: row.blob, size: row.size, updatedAt: row.updatedAt }]));
 }
 
+/** The household's sync floor (ADR-018 §D, step 80e3). */
+async function floorOf(home: Home): Promise<number> {
+  return (await client.household.findUniqueOrThrow({ where: { id: home.householdId }, select: { syncFloor: true } })).syncFloor;
+}
+
 /** The blob a slot's row names. */
 async function blobOf(home: Home, slot: string): Promise<unknown> {
   const row = (await rows(home))[slot]!;
@@ -241,7 +246,7 @@ describe('the seat’s proof (ADR-018 §C)', () => {
 
   it('answers a TV seated in the household, with its auth', async () => {
     const { home, tvs } = await seated();
-    expect(pulled(await pull(tvs[0]!, home))).toStrictEqual({ now: T0, slots: {} });
+    expect(pulled(await pull(tvs[0]!, home))).toStrictEqual({ now: T0, floor: 0, slots: {} });
   });
 
   it('refuses a TV the server has never seen (401), before the household', async () => {
@@ -428,6 +433,21 @@ describe('two pushes on one base (a second connection holds the household)', () 
     expect(blobs.size).toBe(0);
   });
 
+  it('on the floor: a sweep that raised it meanwhile makes this push a conflict at the new floor (step 80e3)', async () => {
+    const { home, tvs } = await seated();
+    const slot = slotOf(home, 'fav');
+    const answered = await whileHeld(
+      async (held) => {
+        await lockOf(held, home);
+        await held.query('UPDATE "Household" SET "syncFloor" = 4 WHERE "id" = $1', [home.householdId]);
+      },
+      () => push(tvs[0]!, home, { [slot]: { base: 0, envelope: sealed(home, 'fav', doc(1)) } }),
+    );
+    expect(pushedOk(answered).slots).toStrictEqual({ [slot]: { state: 'conflict', rev: 4 } });
+    expect(await rows(home)).toStrictEqual({});
+    expect(blobs.size).toBe(0);
+  });
+
   it('at once from two TVs: exactly one is stored', async () => {
     const { home, tvs } = await seated(2);
     const slot = slotOf(home, 'fav');
@@ -499,6 +519,8 @@ describe('POST /v1/sync/pull', () => {
     clock = T0 + 120_000;
     const all = pulled(await pull(tvs[1]!, home));
     expect(all.now).toBe(T0 + 120_000);
+    // A household never swept: its floor is 0.
+    expect(all.floor).toBe(0);
     expect(Object.keys(all.slots).sort()).toStrictEqual([fav, lineup].sort());
     expect(all.slots[fav]).toMatchObject({ rev: 1, at: T0 });
     expect(all.slots[lineup]).toMatchObject({ rev: 2, at: T0 + 60_000 });
@@ -541,7 +563,7 @@ describe('POST /v1/sync/pull', () => {
     expect(pulled(await pull(tvs[0]!, home, { [slot]: 2 }, deps({ blobs: store }))).slots).toStrictEqual({ [slot]: { rev: 2, at: T0 } });
   });
 
-  it('meets a slot swept meanwhile: it leaves the slot out', async () => {
+  it('meets a slot swept meanwhile: it leaves the slot out, with the floor it read before the slots', async () => {
     const { home, tvs } = await seated();
     const slot = slotOf(home, 'fav');
     pushedOk(await push(tvs[0]!, home, { [slot]: { base: 0, envelope: sealed(home, 'fav', doc(1)) } }));
@@ -549,7 +571,11 @@ describe('POST /v1/sync/pull', () => {
     const store = hooked(async (call) => {
       if (call === 1) expect(await sweepSync(deps(), clock)).toBe(1);
     });
-    expect(pulled(await pull(tvs[0]!, home, {}, deps({ blobs: store })))).toStrictEqual({ now: clock, slots: {} });
+    // The answer is as before the sweep, less the slot: the TV's push on floor 0 is then a
+    // conflict at the new floor, and it pulls again.
+    expect(pulled(await pull(tvs[0]!, home, {}, deps({ blobs: store })))).toStrictEqual({ now: clock, floor: 0, slots: {} });
+    expect(await floorOf(home)).toBe(1);
+    expect(pushedOk(await push(tvs[0]!, home, { [slot]: { base: 0, envelope: sealed(home, 'fav', doc(1)) } })).slots).toStrictEqual({ [slot]: { state: 'conflict', rev: 1 } });
   });
 
   it('gives up on a slot that changes under each of its reads, and on a row whose blob is missing (503 at the route)', async () => {
@@ -659,13 +685,56 @@ describe('the sweep', () => {
     expect(blobs.size).toBe(1);
   });
 
-  it('meets a TV back after 180 days at its own push: a conflict at revision 0, then its push on base 0 is stored', async () => {
+  it('raises the household’s floor to the highest revision it deletes, and the pull answers it (step 80e3)', async () => {
+    const { home, tvs } = await seated();
+    const [fav, lineup] = [slotOf(home, 'fav'), slotOf(home, 'lineup')];
+    pushedOk(await push(tvs[0]!, home, { [fav]: { base: 0, envelope: sealed(home, 'fav', doc(1)) }, [lineup]: { base: 0, envelope: sealed(home, 'lineup', doc(1)) } }));
+    for (const n of [1, 2]) pushedOk(await push(tvs[0]!, home, { [fav]: { base: n, envelope: sealed(home, 'fav', doc(n + 1)) } }));
+    expect(await floorOf(home)).toBe(0);
+    expect(await sweepSync(deps(), T0 + 181 * DAY)).toBe(2);
+    expect(await floorOf(home)).toBe(3);
+    // The TV's revisions are all at or below the floor: no slot, so no envelope either.
+    clock = T0 + 181 * DAY;
+    expect(pulled(await pull(tvs[0]!, home, { [fav]: 3, [lineup]: 1 }))).toStrictEqual({ now: clock, floor: 3, slots: {} });
+    // The slots start again above it, and the next sweep raises it again.
+    const fourth = sealed(home, 'lineup', doc(4));
+    expect(pushedOk(await push(tvs[0]!, home, { [lineup]: { base: 3, envelope: fourth } })).slots).toStrictEqual({ [lineup]: { state: 'stored', rev: 4 } });
+    expect(pulled(await pull(tvs[0]!, home)).slots).toStrictEqual({ [lineup]: { rev: 4, at: clock, envelope: fourth } });
+    expect(await sweepSync(deps(), clock + 181 * DAY)).toBe(1);
+    expect(await floorOf(home)).toBe(4);
+  });
+
+  it('meets a TV back after 180 days at its own push: on the latest revision it is stored above it, on an older one a conflict at the floor', async () => {
     const { home, tvs } = await slotAt(T0);
-    const slot = slotOf(home, 'fav');
+    const [fav, lineup] = [slotOf(home, 'fav'), slotOf(home, 'lineup')];
+    pushedOk(await push(tvs[0]!, home, { [fav]: { base: 1, envelope: sealed(home, 'fav', doc(2)) }, [lineup]: { base: 0, envelope: sealed(home, 'lineup', doc(1)) } }));
     clock = T0 + 200 * DAY;
-    expect(pushedOk(await push(tvs[0]!, home, { [slot]: { base: 1, envelope: sealed(home, 'fav', doc(2)) } })).slots).toStrictEqual({ [slot]: { state: 'conflict', rev: 0 } });
-    expect(blobs.size).toBe(0);
-    expect(pushedOk(await push(tvs[0]!, home, { [slot]: { base: 0, envelope: sealed(home, 'fav', doc(2)) } })).slots).toStrictEqual({ [slot]: { state: 'stored', rev: 1 } });
+    // Its push sweeps the household first (floor 2): fav was made on the household's latest
+    // revision, so it is stored above the floor; lineup on revision 1 is a conflict at the floor.
+    const pushed = await push(tvs[0]!, home, { [fav]: { base: 2, envelope: sealed(home, 'fav', doc(3)) }, [lineup]: { base: 1, envelope: sealed(home, 'lineup', doc(2)) } });
+    expect(pushedOk(pushed).slots).toStrictEqual({ [fav]: { state: 'stored', rev: 3 }, [lineup]: { state: 'conflict', rev: 2 } });
+    expect(await floorOf(home)).toBe(2);
+    expect(Object.keys(await rows(home))).toStrictEqual([fav]);
+    expect(blobs.size).toBe(1);
+    // On base 0 lineup is a conflict too; on the floor it is stored above it.
+    expect(pushedOk(await push(tvs[0]!, home, { [lineup]: { base: 0, envelope: sealed(home, 'lineup', doc(1)) } })).slots).toStrictEqual({ [lineup]: { state: 'conflict', rev: 2 } });
+    expect(pushedOk(await push(tvs[0]!, home, { [lineup]: { base: 2, envelope: sealed(home, 'lineup', doc(3)) } })).slots).toStrictEqual({ [lineup]: { state: 'stored', rev: 3 } });
+    expect(pulled(await pull(tvs[0]!, home, { [fav]: 3, [lineup]: 3 }))).toStrictEqual({ now: clock, floor: 2, slots: { [fav]: { rev: 3, at: clock }, [lineup]: { rev: 3, at: clock } } });
+  });
+
+  it('keeps the floor when another sweep took the household’s slots while this one waited on its lock', async () => {
+    const { home } = await slotAt(T0);
+    const now = T0 + 200 * DAY;
+    const swept = await whileHeld(
+      async (held) => {
+        await lockOf(held, home);
+        await held.query('DELETE FROM "SyncSlot" WHERE "householdId" = $1', [home.householdId]);
+        await held.query('UPDATE "Household" SET "syncFloor" = 1 WHERE "id" = $1', [home.householdId]);
+      },
+      () => sweepSync(deps(), now),
+    );
+    expect(swept).toBe(0);
+    expect(await floorOf(home)).toBe(1);
   });
 });
 

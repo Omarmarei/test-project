@@ -5,9 +5,12 @@
  * every section (`planRun`), pushes what the household lacks (`sealDoc`), and commits what
  * `settle` returns in one transaction, on the profile read there.
  *
- * - **The household's side** (`remoteOf`): a slot the pull didn't list is empty (or swept); one at
- *   an older revision than the base's (a server sending an old copy) is skipped, as is one without
- *   its envelope when this TV lacks that revision. A `newer` section is neither applied nor pushed.
+ * - **The household's side** (`remoteOf`): a slot the pull didn't list is empty (or swept), at the
+ *   household's floor (step 80e3). A base at or below the floor predates a sweep, and one above
+ *   the slot's revision means a server sending an old copy: either way the household's document
+ *   doesn't descend from the base, so the section merges as a first sync (`first`: a union, this
+ *   TV's side still its base with its changes). A slot without its envelope when this TV lacks that
+ *   revision is skipped. A `newer` section is neither applied nor pushed.
  * - **The run's ids** (`planRun`): `syncIds` with the household's `sources` as pulled (else as last
  *   seen), so a source without its login matches the household's entry before its items are sent.
  * - **Opening a slot** (`openSlot`): an envelope that doesn't open with its section's key, isn't
@@ -112,7 +115,7 @@ export interface Merged {
 /**
  * Merges `section`: `base` as stored (`null` at a first sync), `local` from `localOf`, `remote` the
  * household's document (`null`: an empty or swept slot, or one that didn't open), `slotRev` the
- * slot's revision as pulled (0: none), `now` household time.
+ * slot's revision as pulled (the household's floor: none), `now` household time.
  */
 export function mergeOne(section: SectionName, base: SyncDoc | null, local: SyncDoc, remote: SyncDoc | null, slotRev: number, now: number): Merged {
   const merged = mergeSection(base, local, remote, SECTION_LAYOUTS[section]);
@@ -123,11 +126,12 @@ export function mergeOne(section: SectionName, base: SyncDoc | null, local: Sync
 
 /**
  * The household's side of a section: its document at the slot's revision (`doc` `null`: an empty
- * or swept slot, `rev` 0; or one that didn't open, written over on its revision), `newer` (a
- * higher format: neither applied nor pushed) or `skip` (an older revision than the base's, a server
- * sending an old copy; or a slot without the envelope this TV lacks).
+ * or swept slot, `rev` the household's floor; or one that didn't open, written over on its
+ * revision) and whether it merges as a first sync (`first`: it doesn't descend from the base),
+ * `newer` (a higher format: neither applied nor pushed) or `skip` (a slot without the envelope this
+ * TV lacks).
  */
-export type Remote = { readonly doc: SyncDoc | null; readonly rev: number } | 'newer' | 'skip';
+export type Remote = { readonly doc: SyncDoc | null; readonly rev: number; readonly first?: boolean } | 'newer' | 'skip';
 
 /** The revisions this TV has, by slot: a pull's `have`. */
 export function haveOf(states: SectionStates, slots: Readonly<Record<string, string>>): Record<string, number> {
@@ -140,14 +144,18 @@ export function haveOf(states: SectionStates, slots: Readonly<Record<string, str
   return have;
 }
 
-/** `section`'s household side from its pulled slot (`undefined`: the pull didn't list it), `base` as stored. */
-export function remoteOf(section: SectionName, base: SyncDoc | null, slot: PulledSlot | undefined, key: Uint8Array): Remote {
-  if (slot === undefined) return { doc: null, rev: 0 };
-  if (base !== null && slot.rev < base.rev) return 'skip';
-  if (slot.envelope === undefined) return base !== null && slot.rev === base.rev ? { doc: base, rev: slot.rev } : 'skip';
+/**
+ * `section`'s household side from its pulled slot (`undefined`: the pull didn't list it, so it is
+ * at `floor`, the household's), `base` as stored. A base at or below the floor (a sweep since) or
+ * above the slot's revision (an old copy) makes a first sync (ADR-018 §G, step 80e3).
+ */
+export function remoteOf(section: SectionName, base: SyncDoc | null, slot: PulledSlot | undefined, key: Uint8Array, floor: number): Remote {
+  if (slot === undefined) return { doc: null, rev: floor };
+  const first = base !== null && (base.rev <= floor || slot.rev < base.rev);
+  if (slot.envelope === undefined) return base !== null && slot.rev === base.rev ? { doc: base, rev: slot.rev, first } : 'skip';
   const opened = openSlot(slot.envelope, key, section, slot.rev);
   if (opened === 'newer') return 'newer';
-  return { doc: opened === 'unreadable' ? null : opened, rev: slot.rev };
+  return { doc: opened === 'unreadable' ? null : opened, rev: slot.rev, first };
 }
 
 /** A run's merges: the run's ids, each section's `local` and merge, and the sections of a newer format. */
@@ -180,7 +188,8 @@ export function planRun(profile: ProfileDoc, states: SectionStates, ids: SyncIds
     }
     const state = states[section];
     const local = localOf(section, state ?? null, profile, runIds, now);
-    sections[section] = { local, merged: mergeOne(section, state === undefined ? null : state.base, local, remote.doc, remote.rev, now) };
+    // A first remote merges as a union: this TV's side is still its base with its changes.
+    sections[section] = { local, merged: mergeOne(section, state === undefined || remote.first === true ? null : state.base, local, remote.doc, remote.rev, now) };
   }
   return { ids: runIds, sections, newer };
 }

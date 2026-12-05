@@ -44,14 +44,23 @@ export interface PulledSlot {
   readonly envelope?: SyncEnvelope;
 }
 
-/** A pushed slot's answer: `stored` under its new revision, or `conflict` with the slot's revision now (0: it is gone). */
+/** A pushed slot's answer: `stored` under its new revision, or `conflict` with the slot's revision now (the household's floor: it is gone). */
 export type PushedSlot = { readonly state: 'stored'; readonly rev: number } | { readonly state: 'conflict'; readonly rev: number };
 
 /** Why a call gave nothing: see the header. */
 export type SyncFailure = 'gone' | 'too-large' | 'status' | 'network' | 'timeout' | 'answer';
 
+/** A call that gave nothing, and why. */
+export type SyncRefused = { readonly ok: false; readonly failure: SyncFailure };
+
 /** A call's result: the server's time and the slots, or why not. */
-export type SyncAnswer<T> = { readonly ok: true; readonly now: number; readonly slots: Readonly<Record<string, T>> } | { readonly ok: false; readonly failure: SyncFailure };
+export type SyncAnswer<T> = { readonly ok: true; readonly now: number; readonly slots: Readonly<Record<string, T>> } | SyncRefused;
+
+/**
+ * A pull's result: also the household's floor (ADR-018 §D, step 80e3), the revision of a slot it
+ * doesn't list; a base at or below it predates a sweep.
+ */
+export type SyncPullAnswer = { readonly ok: true; readonly now: number; readonly floor: number; readonly slots: Readonly<Record<string, PulledSlot>> } | SyncRefused;
 
 /** A push's slot: the revision the envelope was made on (0 for a slot this TV never had) and the envelope. */
 export interface PushSlot {
@@ -122,8 +131,11 @@ function answerOf<T>(value: unknown, min: number, slotOf: (slot: unknown) => T |
 }
 
 /** A pull's answer text as the wire's (`syncPullResponseSchema`), or `null`. */
-export function readPullAnswer(value: unknown): { now: number; slots: Record<string, PulledSlot> } | null {
-  return answerOf(value, 0, pulledOf);
+export function readPullAnswer(value: unknown): { now: number; floor: number; slots: Record<string, PulledSlot> } | null {
+  const answer = answerOf(value, 0, pulledOf);
+  if (answer === null) return null;
+  const { floor } = value as Record<string, unknown>;
+  return isInt(floor, 0, SYNC_REV_MAX) ? { now: answer.now, floor, slots: answer.slots } : null;
 }
 
 /** A push's answer as the wire's (`syncPushResponseSchema`), or `null`. */
@@ -167,8 +179,8 @@ export class SyncApi {
     private readonly clock: Clock,
   ) {}
 
-  /** `POST /v1/sync/pull`: every slot of the household, with an envelope where `have` differs. */
-  async pull(base: string, proof: SyncProof, have: Readonly<Record<string, number>>): Promise<SyncAnswer<PulledSlot>> {
+  /** `POST /v1/sync/pull`: every slot of the household, with an envelope where `have` differs, and its floor. */
+  async pull(base: string, proof: SyncProof, have: Readonly<Record<string, number>>): Promise<SyncPullAnswer> {
     return this.answer(await this.send(base + '/v1/sync/pull', pullBody(proof, have)), readPullAnswer);
   }
 
@@ -177,7 +189,7 @@ export class SyncApi {
     return this.answer(await this.send(base + '/v1/sync/push', pushBody(proof, slots)), readPushAnswer);
   }
 
-  private answer<T>(got: Exchanged, read: (value: unknown) => { now: number; slots: Record<string, T> } | null): SyncAnswer<T> {
+  private answer<R extends object>(got: Exchanged, read: (value: unknown) => R | null): ({ readonly ok: true } & R) | SyncRefused {
     if (got.failure !== null) return { ok: false, failure: got.failure };
     const { status } = got;
     if (status === 401 || status === 404) return { ok: false, failure: 'gone' };
@@ -190,7 +202,7 @@ export class SyncApi {
       return { ok: false, failure: 'answer' };
     }
     const checked = read(parsed);
-    return checked === null ? { ok: false, failure: 'answer' } : { ok: true, now: checked.now, slots: checked.slots };
+    return checked === null ? { ok: false, failure: 'answer' } : { ok: true, ...checked };
   }
 
   private send(url: string, body: string): Promise<Exchanged> {

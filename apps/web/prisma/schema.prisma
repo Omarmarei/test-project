@@ -152,6 +152,9 @@ model Household {
   /// The times of its TVs' removals in the last 30 days, oldest first: at most 5 (step 78x4,
   /// `SEAT_REMOVALS`). Support's reset empties it.
   seatRemovals DateTime[] @default([])
+  /// The highest sync revision its latest sweep deleted, 0 before any (step 80e3, CHECK
+  /// `Household_syncFloor`): a slot it doesn't have is at this revision, so revisions keep rising.
+  syncFloor Int       @default(0)
   seats     Seat[]
   licences  Licence[]
   syncSlots SyncSlot[]
@@ -184,7 +187,8 @@ model SyncSlot {
   household   Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
   /// b64url(HMAC-SHA256(household key, "sync.slot." + section)), as the TV sends it.
   slot        String
-  /// 1 at the slot's first write, one more at each later one (CHECK `SyncSlot_rev_size`).
+  /// The household's floor + 1 at the slot's first write, one more at each later one (CHECK
+  /// `SyncSlot_rev_size`).
   rev         Int
   /// The envelope's blob: 16 random bytes from the server, base64url, new at each write.
   blob        String

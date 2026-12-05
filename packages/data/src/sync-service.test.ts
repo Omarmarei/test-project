@@ -41,6 +41,7 @@ const S2: StoredSource = { id: 's2', type: 'm3u', name: 'Falcon', url: 'http://p
 const K1 = 'x:s1:live:1';
 const K2 = 'x:s1:live:2';
 const K3 = 'x:s1:live:3';
+const K4 = 'x:s1:live:4';
 
 const opened: IDBDatabase[] = [];
 afterEach(() => {
@@ -87,6 +88,8 @@ function respond(status: number, text: string): ByteResponse {
 /** The household's slots as the server keeps them (ADR-018 §D). */
 class House {
   rows: Record<string, Row> = {};
+  /** The highest revision the latest sweep deleted (ADR-018 §D, step 80e3): a slot it doesn't have is at it. */
+  floor = 0;
   readonly seats: string[] = [];
   readonly calls: Call[] = [];
   /** Runs before a call is answered (another TV's push, an edit on this TV, the clock moving on). */
@@ -124,6 +127,12 @@ class House {
     this.rows[slotOf(section)] = { rev: next.rev, at: time.t, envelope: sealDoc(next, keyOf(section)) as SyncEnvelope };
   }
 
+  /** The 180-day sweep: every slot goes, and the floor rises to the highest revision. */
+  sweep(): void {
+    for (const slot of Object.keys(this.rows)) this.floor = Math.max(this.floor, (this.rows[slot] as Row).rev);
+    this.rows = {};
+  }
+
   pushes(tvId: string): Call[] {
     return this.calls.filter((call) => call.kind === 'push' && call.tvId === tvId);
   }
@@ -146,13 +155,13 @@ class House {
         const row = this.rows[slot] as Row;
         slots[slot] = have[slot] === row.rev ? { rev: row.rev, at: row.at } : { rev: row.rev, at: row.at, envelope: row.envelope };
       }
-      return respond(200, JSON.stringify({ now: time.t, slots }));
+      return respond(200, JSON.stringify({ now: time.t, floor: this.floor, slots }));
     }
     const pushed = body.slots as Record<string, { base: number; envelope: SyncEnvelope }>;
     const slots: Record<string, unknown> = {};
     for (const slot of Object.keys(pushed)) {
       const { base, envelope } = pushed[slot] as { base: number; envelope: SyncEnvelope };
-      const rev = this.rows[slot] === undefined ? 0 : (this.rows[slot] as Row).rev;
+      const rev = this.rows[slot] === undefined ? this.floor : (this.rows[slot] as Row).rev;
       if (rev !== base) {
         slots[slot] = { state: 'conflict', rev };
         continue;
@@ -438,6 +447,33 @@ describe('the sync service: two TVs', () => {
     synced(await run(a));
     expect(favKeys(await profileOf(a))).toEqual([K1, K2, K3]);
   });
+
+  // ADR-018 §G "Settled in step 80e3": after a sweep, a TV at the household's latest revision and
+  // one behind it each merge as a first sync, so neither loses what the other has.
+  for (const order of ['behind', 'latest'] as const) {
+    it(`keeps both TVs' edits across a sweep, nothing lost, the TV ${order === 'behind' ? 'behind the latest revision' : 'at the latest revision'} first`, async () => {
+      const { house, a, b } = await union();
+      // A adds K3 and pushes it; B doesn't pull before the household's slots are swept.
+      await edit(a, withFav(K3));
+      synced(await run(a));
+      house.sweep();
+      const fav = (await stateOf(a, 'fav')) as SectionState;
+      expect(fav.base?.rev).toBe(house.floor);
+      expect(((await stateOf(b, 'fav')) as SectionState).base?.rev).toBeLessThan(house.floor);
+      // Then each edits: A removes K1, B removes K2 and adds K4.
+      await edit(a, withoutFav(K1));
+      await edit(b, withoutFav(K2));
+      await edit(b, withFav(K4));
+      for (const tv of order === 'behind' ? [b, a, b, a] : [a, b, a, b]) synced(await run(tv));
+      for (const tv of [a, b]) {
+        const p = await profileOf(tv);
+        expect(favKeys(p)).toEqual([K3, K4]);
+        expect(p.favouriteLists?.map((l) => [l.name, [...l.keys].sort()])).toEqual([['Kids', [K3, K4]]]);
+      }
+      // The revisions kept rising past the floor.
+      expect(house.rows[slotOf('fav')]?.rev).toBeGreaterThan(house.floor);
+    });
+  }
 });
 
 describe('the sync service: during a run', () => {
@@ -529,7 +565,25 @@ describe('the sync service: during a run', () => {
 });
 
 describe('the sync service: the household slots', () => {
-  it('pushes on base 0 when the household slots were swept', async () => {
+  it('pushes every section on the floor when the household slots were swept (step 80e3)', async () => {
+    const house = new House();
+    const a = await makeTv(house, withFav(K1)(profile({ sources: [S1] })));
+    synced(await run(a));
+    await edit(a, withFav(K2));
+    house.sweep();
+    expect(house.floor).toBe(1);
+    synced(await run(a));
+    const last = house.pushes(a.tvId).slice(-1)[0] as Call;
+    const slots = last.body.slots as Record<string, { base: number }>;
+    expect(Object.keys(slots)).toHaveLength(7);
+    for (const slot of Object.keys(slots)) expect(slots[slot]?.base).toBe(1);
+    for (const section of SECTIONS) expect(house.rows[slotOf(section)]?.rev).toBe(2);
+    const fresh = await makeTv(house, profile({ sources: [S1] }));
+    synced(await run(fresh));
+    expect(favKeys(await profileOf(fresh))).toEqual([K1, K2]);
+  });
+
+  it('meets a sweep between its pull and its push: a push on the latest revision is stored above the floor, the rest go at the next run', async () => {
     const house = new House();
     const a = await makeTv(house, withFav(K1)(profile({ sources: [S1] })));
     synced(await run(a));
@@ -538,17 +592,34 @@ describe('the sync service: the household slots', () => {
     house.before = (kind) => {
       if (kind !== 'push' || !once) return;
       once = false;
-      house.rows = {};
+      house.sweep();
     };
+    synced(await run(a));
+    expect(Object.keys(house.rows)).toEqual([slotOf('fav')]);
+    expect(house.rows[slotOf('fav')]?.rev).toBe(2);
     synced(await run(a));
     const last = house.pushes(a.tvId).slice(-1)[0] as Call;
     const slots = last.body.slots as Record<string, { base: number }>;
-    expect(Object.keys(slots)).toHaveLength(7);
-    for (const slot of Object.keys(slots)) expect(slots[slot]?.base).toBe(0);
-    for (const section of SECTIONS) expect(house.rows[slotOf(section)]?.rev).toBe(1);
+    expect(Object.keys(slots)).toHaveLength(6);
+    for (const slot of Object.keys(slots)) expect(slots[slot]?.base).toBe(1);
+    for (const section of SECTIONS) expect(house.rows[slotOf(section)]?.rev).toBe(2);
+  });
+
+  it('merges a revision lower than its base (a server sending an old copy) as a first sync: its edits go (step 80e3)', async () => {
+    const house = new House();
+    const a = await makeTv(house, withFav(K1)(profile({ sources: [S1] })));
+    synced(await run(a));
+    const old = { ...house.rows };
+    await edit(a, withFav(K2));
+    synced(await run(a));
+    expect(house.rows[slotOf('fav')]?.rev).toBe(2);
+    house.rows = old;
+    await edit(a, withFav(K3));
+    synced(await run(a));
+    expect(house.rows[slotOf('fav')]?.rev).toBe(2);
     const fresh = await makeTv(house, profile({ sources: [S1] }));
     synced(await run(fresh));
-    expect(favKeys(await profileOf(fresh))).toEqual([K1, K2]);
+    expect(favKeys(await profileOf(fresh))).toEqual([K1, K2, K3]);
   });
 
   it("writes over a slot that doesn't open, on its revision", async () => {

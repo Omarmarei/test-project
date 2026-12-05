@@ -91,20 +91,28 @@ describe('the answers, checked as the wire has them', () => {
   const pulled = { rev: 2, at: 5, envelope: ENVELOPE };
 
   it('reads a pull and a push as the schemas do, and drops fields the wire lacks', () => {
-    const pull = { now: 9, slots: { [SLOT1]: { ...pulled, extra: 1, envelope: { ...ENVELOPE, kdf: 'x' } }, [SLOT2]: { rev: 1, at: 0 } }, extra: true };
+    const pull = { now: 9, floor: 4, slots: { [SLOT1]: { ...pulled, extra: 1, envelope: { ...ENVELOPE, kdf: 'x' } }, [SLOT2]: { rev: 1, at: 0 } }, extra: true };
     expect(readPullAnswer(pull)).toEqual(syncPullResponseSchema.parse(pull));
-    expect(readPullAnswer(pull)).toEqual({ now: 9, slots: { [SLOT1]: pulled, [SLOT2]: { rev: 1, at: 0 } } });
+    expect(readPullAnswer(pull)).toEqual({ now: 9, floor: 4, slots: { [SLOT1]: pulled, [SLOT2]: { rev: 1, at: 0 } } });
+    // The floor (step 80e3): 0 to the highest revision, and never left out.
+    for (const floor of [0, SYNC_REV_MAX, -1, SYNC_REV_MAX + 1, 1.5, '1', null, undefined]) {
+      const answer = { now: 9, floor, slots: {} };
+      const zod = syncPullResponseSchema.safeParse(answer);
+      expect(readPullAnswer(answer)).toEqual(zod.success ? zod.data : null);
+    }
+    expect(readPullAnswer({ now: 9, floor: SYNC_REV_MAX, slots: {} })).toEqual({ now: 9, floor: SYNC_REV_MAX, slots: {} });
+    expect(readPullAnswer({ now: 9, slots: {} })).toBeNull();
     const push = { now: 9, slots: { [SLOT1]: { state: 'stored', rev: 3 }, [SLOT2]: { state: 'conflict', rev: 0 } } };
     expect(readPushAnswer(push)).toEqual(syncPushResponseSchema.parse(push));
   });
 
   it("holds a ciphertext's length to the wire's bounds", () => {
-    const at = (ct: string) => readPullAnswer({ now: 1, slots: { [SLOT1]: { ...pulled, envelope: { ...ENVELOPE, ct } } } });
+    const at = (ct: string) => readPullAnswer({ now: 1, floor: 0, slots: { [SLOT1]: { ...pulled, envelope: { ...ENVELOPE, ct } } } });
     const max = Math.ceil((SYNC_CT_MAX_BYTES * 4) / 3);
     // Each of these is base64url in shape, so only its length decides.
     const over = 'Q'.repeat(max + 1) + 'A';
     for (const ct of ['Q'.repeat(20), 'Q'.repeat(22), 'Q'.repeat(max - 1) + 'A', over, 'Q'.repeat(24)]) {
-      expect(at(ct) !== null).toBe(syncPullResponseSchema.safeParse({ now: 1, slots: { [SLOT1]: { ...pulled, envelope: { ...ENVELOPE, ct } } } }).success);
+      expect(at(ct) !== null).toBe(syncPullResponseSchema.safeParse({ now: 1, floor: 0, slots: { [SLOT1]: { ...pulled, envelope: { ...ENVELOPE, ct } } } }).success);
     }
     expect(at('Q'.repeat(22))).not.toBeNull();
     expect(at('Q'.repeat(max - 1) + 'A')).not.toBeNull();
@@ -115,10 +123,10 @@ describe('the answers, checked as the wire has them', () => {
   it('refuses a seventeenth slot, and a push answer with none', () => {
     const slots: Record<string, unknown> = {};
     for (let i = 0; i <= SYNC_SLOTS_MAX; i++) slots['abcdefghijklmnopq'.charAt(i).repeat(42) + 'E'] = { rev: 1, at: 1 };
-    expect(readPullAnswer({ now: 1, slots })).toBeNull();
-    expect(syncPullResponseSchema.safeParse({ now: 1, slots }).success).toBe(false);
+    expect(readPullAnswer({ now: 1, floor: 0, slots })).toBeNull();
+    expect(syncPullResponseSchema.safeParse({ now: 1, floor: 0, slots }).success).toBe(false);
     expect(readPushAnswer({ now: 1, slots: {} })).toBeNull();
-    expect(readPullAnswer({ now: 1, slots: {} })).toEqual({ now: 1, slots: {} });
+    expect(readPullAnswer({ now: 1, floor: 0, slots: {} })).toEqual({ now: 1, floor: 0, slots: {} });
   });
 
   // Values that are the wire's, and near misses of each field: mostly the wire's, so an answer
@@ -127,7 +135,7 @@ describe('the answers, checked as the wire has them', () => {
   const slotIdArb = near(fc.constantFrom(SLOT1, SLOT2, ID('c')), fc.constantFrom('A'.repeat(43), 'A'.repeat(42) + 'B', 'A'.repeat(42), 'A'.repeat(41) + '+E')) as fc.Arbitrary<string>;
 
   it('refuses a `__proto__` slot, which zod skips (stricter, and no server sends one)', () => {
-    const pull = JSON.parse('{"now":1,"slots":{"__proto__":{"rev":1,"at":1}}}') as unknown;
+    const pull = JSON.parse('{"now":1,"floor":0,"slots":{"__proto__":{"rev":1,"at":1}}}') as unknown;
     expect(readPullAnswer(pull)).toBeNull();
     expect(syncPullResponseSchema.safeParse(pull).success).toBe(true);
   });
@@ -144,15 +152,15 @@ describe('the answers, checked as the wire has them', () => {
   );
   const pulledArb = near(fc.record({ rev: revArb(1), at: timeArb, envelope: envelopeArb }, { requiredKeys: ['rev', 'at'] }), fc.constantFrom(null, 1, 'x', [pulled]));
   const pushedArb = near(fc.record({ state: near(fc.constantFrom('stored', 'conflict'), fc.constantFrom('other', 'STORED')), rev: revArb(0) }, { requiredKeys: ['state'] }), fc.constantFrom(null, [], 2));
-  const answerArb = (slotArb: fc.Arbitrary<unknown>) =>
+  const answerArb = (slotArb: fc.Arbitrary<unknown>, fields: Record<string, fc.Arbitrary<unknown>> = {}) =>
     near(
-      fc.record({ now: timeArb, slots: near(fc.dictionary(slotIdArb, slotArb, { minKeys: 1, maxKeys: 3 }), fc.constantFrom(null, [], 'x', {})) }, { requiredKeys: ['slots'] }),
+      fc.record({ now: timeArb, ...fields, slots: near(fc.dictionary(slotIdArb, slotArb, { minKeys: 1, maxKeys: 3 }), fc.constantFrom(null, [], 'x', {})) }, { requiredKeys: ['slots'] }),
       fc.constantFrom(null, 1, 'x', [], {}),
     );
 
   it('gives the same verdict as the schemas on any answer (a property)', () => {
     fc.assert(
-      fc.property(answerArb(pulledArb), answerArb(pushedArb), (pull, push) => {
+      fc.property(answerArb(pulledArb, { floor: revArb(0) }), answerArb(pushedArb), (pull, push) => {
         const zodPull = syncPullResponseSchema.safeParse(pull);
         expect(readPullAnswer(pull)).toEqual(zodPull.success ? zodPull.data : null);
         const zodPush = syncPushResponseSchema.safeParse(push);
@@ -164,11 +172,11 @@ describe('the answers, checked as the wire has them', () => {
 });
 
 describe('SyncApi', () => {
-  const answer = JSON.stringify({ now: 42, slots: { [SLOT1]: { rev: 2, at: 5, envelope: ENVELOPE } } });
+  const answer = JSON.stringify({ now: 42, floor: 1, slots: { [SLOT1]: { rev: 2, at: 5, envelope: ENVELOPE } } });
 
   it('posts the pull as JSON to /v1/sync/pull and reads its answer', async () => {
     const a = api({ text: answer });
-    await expect(a.api.pull(BASE, PROOF, { [SLOT1]: 1 })).resolves.toEqual({ ok: true, now: 42, slots: { [SLOT1]: { rev: 2, at: 5, envelope: ENVELOPE } } });
+    await expect(a.api.pull(BASE, PROOF, { [SLOT1]: 1 })).resolves.toEqual({ ok: true, now: 42, floor: 1, slots: { [SLOT1]: { rev: 2, at: 5, envelope: ENVELOPE } } });
     expect(a.seen).toEqual([{ url: BASE + '/v1/sync/pull', request: { method: 'POST', headers: { 'content-type': 'application/json' }, body: pullBody(PROOF, { [SLOT1]: 1 }) } }]);
   });
 
@@ -256,7 +264,7 @@ describe('SyncApi', () => {
     expect(JSON.stringify(envelope).length * SYNC_SLOTS_MAX).toBe(SYNC_HOUSEHOLD_MAX_BYTES);
     const slots: Record<string, unknown> = {};
     for (const c of 'abcdefghijklmnop') slots[ID(c)] = { rev: SYNC_REV_MAX, at: Number.MAX_SAFE_INTEGER, envelope };
-    const a = api({ text: JSON.stringify({ now: Number.MAX_SAFE_INTEGER, slots }) });
+    const a = api({ text: JSON.stringify({ now: Number.MAX_SAFE_INTEGER, floor: SYNC_REV_MAX, slots }) });
     const got = await a.api.pull(BASE, PROOF, {});
     expect(got.ok && Object.keys(got.slots).length).toBe(SYNC_SLOTS_MAX);
   });

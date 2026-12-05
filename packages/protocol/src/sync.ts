@@ -40,8 +40,13 @@ export type { SyncSection } from './sync-limits';
 export const syncSlotId = bytes32;
 /** A slot's revision: 1 at its first write. */
 export const syncRev = z.int().check(z.gte(1), z.lte(SYNC_REV_MAX));
-/** The revision a push was made on: 0 for a slot this TV has never had. */
+/** The revision a push was made on: the household's floor for a slot it doesn't have (0 until a sweep). */
 const syncBase = z.int().check(z.gte(0), z.lte(SYNC_REV_MAX - 1));
+/**
+ * The household's floor (ADR-018 §D, step 80e3): the highest revision its latest sweep deleted, 0
+ * before any. A slot the household doesn't have is at the floor.
+ */
+const syncFloor = z.int().check(z.gte(0), z.lte(SYNC_REV_MAX));
 
 /** A sealed section: `{v: 1, nonce, ct: secretbox(gzip(JSON(document)), nonce, key(section))}`. */
 export const syncEnvelopeSchema = z.object({
@@ -69,8 +74,12 @@ export type SyncPullRequest = z.infer<typeof syncPullRequestSchema>;
 export const syncPulledSlotSchema = z.object({ rev: syncRev, at: epochMs, envelope: z.optional(syncEnvelopeSchema) });
 export type SyncPulledSlot = z.infer<typeof syncPulledSlotSchema>;
 
-/** The pull's answer: the server's time (the TV's household time follows it) and every slot of the household. */
-export const syncPullResponseSchema = z.object({ now: epochMs, slots: bySlot(syncPulledSlotSchema, 0) });
+/**
+ * The pull's answer: the server's time (the TV's household time follows it), the household's floor
+ * (a slot it doesn't list is at that revision; a TV whose base is at or below it merges as a first
+ * sync) and every slot of the household.
+ */
+export const syncPullResponseSchema = z.object({ now: epochMs, floor: syncFloor, slots: bySlot(syncPulledSlotSchema, 0) });
 export type SyncPullResponse = z.infer<typeof syncPullResponseSchema>;
 
 /** `POST /v1/sync/push`: the proof and, per slot, the revision the envelope was made on. */
@@ -83,11 +92,12 @@ export type SyncPushRequest = z.infer<typeof syncPushRequestSchema>;
 
 /**
  * A pushed slot's answer: `stored` under its new revision, or `conflict` with the slot's revision
- * now (0: the slot is gone, so the next push is on base 0). The TV pulls, merges and pushes again.
+ * now (the household's floor when the slot is gone, so the next push is on the floor). The TV
+ * pulls, merges and pushes again.
  */
 export const syncPushedSlotSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('stored'), rev: syncRev }),
-  z.object({ state: z.literal('conflict'), rev: z.int().check(z.gte(0), z.lte(SYNC_REV_MAX)) }),
+  z.object({ state: z.literal('conflict'), rev: syncFloor }),
 ]);
 export type SyncPushedSlot = z.infer<typeof syncPushedSlotSchema>;
 export type SyncPushState = SyncPushedSlot['state'];
