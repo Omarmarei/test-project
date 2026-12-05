@@ -10,6 +10,8 @@ import { leaks } from './no-plaintext';
 import { settled, startWatching, toSourceTypes, trackErrors, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { REMOTE_RELAY_LOG, REMOTE_RELAY_ORIGIN } from './remote-relay';
+import type { Wire } from './relay-wire';
+import { RELAY_WS, binary, record, relayRecord, storedDoc } from './relay-wire';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import { everyRow } from './web-rows';
 
@@ -45,8 +47,6 @@ import { everyRow } from './web-rows';
 
 /** A run's own /64s for the relay's open limit. */
 const SEED = Math.floor(Date.now() / 1000) % 120;
-/** The relay's sockets, as both pages open them. */
-const RELAY_WS = REMOTE_RELAY_ORIGIN.replace(/^http/, 'ws');
 
 let app: MockServer;
 let host: string;
@@ -81,73 +81,6 @@ async function routeRooms(page: Page, address: string): Promise<() => number> {
     return route.continue({ headers: { ...request.headers(), 'cf-connecting-ip': address } });
   });
   return () => opened;
-}
-
-type Side = 'tv' | 'phone';
-interface Frame {
-  readonly side: Side;
-  readonly sent: boolean;
-  readonly data: string | Buffer;
-}
-/** What the relay saw: each socket's address and every frame, from both ends. */
-interface Wire {
-  readonly urls: { side: Side; url: string }[];
-  readonly frames: Frame[];
-}
-
-/** Records `page`'s relay sockets (a dedicated worker's included) and their frames both ways. */
-function record(page: Page, side: Side, wire: Wire): void {
-  page.on('websocket', (ws) => {
-    if (!ws.url().startsWith(`${RELAY_WS}/`)) return;
-    wire.urls.push({ side, url: ws.url() });
-    ws.on('framesent', (frame) => wire.frames.push({ side, sent: true, data: frame.payload }));
-    ws.on('framereceived', (frame) => wire.frames.push({ side, sent: false, data: frame.payload }));
-  });
-}
-
-/** The binary frames `side` sent or got, as base64 (each a sealed frame or a handshake's). */
-function binary(wire: Wire, side: Side, sent: boolean): string[] {
-  return wire.frames.filter((f) => f.side === side && f.sent === sent && typeof f.data !== 'string').map((f) => (f.data as Buffer).toString('base64'));
-}
-
-/**
- * The relay's own record in `wrangler dev`'s local observability (on by default in wrangler 4): its
- * logs (each request's line, each socket event, anything the worker writes to the console) and its
- * traces' spans since `since`, as JSON (the store outlives a run). Cloudflare keeps none in production
- * (observability off in wrangler.json).
- */
-async function relayRecord(since: number): Promise<string> {
-  const query = async (sql: string): Promise<string> => {
-    const answer = await fetch(`${REMOTE_RELAY_ORIGIN}/cdn-cgi/local/explorer/api/local/observability/query`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ sql }),
-    });
-    expect(answer.status).toBe(200);
-    return answer.text();
-  };
-  return `${await query(`SELECT * FROM logs WHERE ts_ms >= ${since} ORDER BY ts_ms`)}
-${await query(`SELECT * FROM spans WHERE start_ms >= ${since} ORDER BY start_ms`)}`;
-}
-
-/** The TV's whole profile, as IndexedDB keeps it. */
-function storedDoc(page: Page): Promise<string> {
-  return page.evaluate(
-    () =>
-      new Promise<string>((resolve, reject) => {
-        const open = indexedDB.open('lablo');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          const req = db.transaction('profile').objectStore('profile').get('current');
-          req.onsuccess = () => {
-            db.close();
-            resolve(JSON.stringify((req.result as { doc?: unknown } | undefined)?.doc ?? null));
-          };
-          req.onerror = () => reject(req.error);
-        };
-      }),
-  );
 }
 
 /** "Test News"'s channels as the TV's list numbers them, and the mock's live groups. */

@@ -774,6 +774,36 @@ never see a phone session in the clear (ADR-017's "What the relay never sees"; a
   `pnpm exec playwright test -c playwright.web.config.ts --project=tv e2e/relay-no-plaintext.spec.ts --workers=1`
   (about 30 s; stop `pnpm relay:dev` first).
 
+## A helper's "no plaintext" run (step 79e2)
+
+`e2e/helper-no-plaintext.spec.ts`, in the `tv-helpers` project (its title has "(step 79"): the same
+proof for a family helper's whole life (ADR-017's "Built in step 79e2"; architecture.md "Built in
+step 79e2"). Its wire recorder and the relay's record are step 78i's, shared in `e2e/relay-wire.ts`.
+
+- **What runs:** the TV's dev app with a named Xtream source, the relay, the real `/r` and `/h`
+  through the test front, and three mock panels (the TV's own; an Xtream panel for the phone's add,
+  with the fixture's `special+user@lablo.test` account; a `get.php` link kept a playlist, with the
+  `forever` account). Per language (English by the QR, Arabic by the typed code): the phone asks to
+  stay with a name and "Allow" keeps it; the app starts again; on `/h` three connects, since a room
+  lives 30 s here: the lineup (a new list, a renamed channel) and "Larger text"; an Xtream add and an
+  M3U add (each ends `pin`: the first panel's 18+ group is locked and the TV has no PIN); then the TV
+  removes the phone from Settings › "Trusted phones" while it is connected.
+- **What is searched:** step 78i's places, plus `/h`'s own requests to the relay (its room opens and
+  knocks) and the TV's requests to the relay. The secrets: the helper's name; the three sources'
+  servers, logins, passwords, link and names; the list's name, the new channel name, the channels'
+  and groups' names.
+- **Its own checks:** the TV asked about the helper by its name and lists it by it; both sides joined
+  the same four rooms (the QR's and the three connects'), and the TV's other sockets are its door's;
+  each frame the phone got, the TV sent, and each frame the TV got, the phone sent, but for `/r`'s
+  last (Playwright drops a frame a page sends as it navigates away: the phone's bye as it goes on to
+  `/h`); the TV's profile keeps the secrets in the clear; the relay's log holds the phone's joins of
+  the four rooms and its knocks.
+- **When it fails:** as step 78i's. A frame the phone sent means a body left `/h` unsealed:
+  `phone-relay.ts`'s sends; a frame the TV sent, `relay-service.ts`'s.
+- **Only this spec:** `pnpm build:web`, `pnpm web:db`, then
+  `pnpm exec playwright test -c playwright.web.config.ts --project=tv-helpers e2e/helper-no-plaintext.spec.ts --workers=1`
+  (about 30 s).
+
 ## The backup (step 32a)
 
 Where a TV keeps its encrypted profile (architecture.md §3.3 B and "Built in step 32a"). The work

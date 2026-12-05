@@ -62,7 +62,7 @@ Every HTTP answer has `Cache-Control: no-store` and `Access-Control-Allow-Origin
 ## What it never does
 
 - **It never reads, stores or logs a frame.** It doesn't log at all: `no-console`, and `observability.enabled: false`. A room's whole life writes nothing to the console (`src/room.test.ts`, step 78i).
-- **It never sees a session in the clear** (step 78i): `e2e/relay-no-plaintext.spec.ts` (runbook web.md, "The phone remote's 'no plaintext' run") searches every frame of a whole phone session, the relay's record in `wrangler dev`'s local observability (its `logs` and `spans`) and wrangler's log file for the session's secrets.
+- **It never sees a session in the clear** (step 78i): `e2e/relay-no-plaintext.spec.ts` (runbook web.md, "The phone remote's 'no plaintext' run") searches every frame of a whole phone session, the relay's record in `wrangler dev`'s local observability (its `logs` and `spans`) and wrangler's log file for the session's secrets. `e2e/helper-no-plaintext.spec.ts` (step 79e2; web.md, "A helper's 'no plaintext' run") does the same for a family helper's whole life: kept, three connects on `/h` (the lineup, a setting, two adds) and its removal.
 - **It never makes an outbound request.** The no-outbound lint applies to `apps/relay/src`, proven by `test/lint-relay.test.ts`.
 - **It never keeps a seat key.** It keeps the key's sha256, and only while the room lives. A door's key it checks against the door's name at each connection and keeps nowhere.
 - **The test-only times and cap can only be lowered.** `LABLO_RELAY_TTL_MS`, `LABLO_RELAY_IDLE_MS` and `LABLO_RELAY_ROOM_CAP` are read only when they are below the defaults (test:relay's cap is 6, load:relay's 8). `wrangler.json` has no `vars`, which `src/config.test.ts` pins.

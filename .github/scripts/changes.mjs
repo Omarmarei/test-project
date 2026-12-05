@@ -42,7 +42,7 @@ const MEDIA_TESTS = /\.media\.test\.ts$|-media\.spec\.ts$/;
  * (e2e/remote-page-api.spec.ts, step 77d2) runs the relay under wrangler dev.
  */
 const WEB =
-  /^apps\/(web|tv|mock-provider|relay)\/|^packages\/(protocol|crypto)\/|^packages\/[^/]+\/src\/|^config\/|^vitest\.web\.config\.ts$|^playwright\.web\.config\.ts$|^e2e\/(pairing-api\.spec|remote-page-api\.spec|phone-remote-api\.spec|relay-no-plaintext\.spec|no-plaintext\.spec|no-plaintext|web-rows|remote-relay|api-front|pairing-steps|config-server|onboard|remote-driver|remote-keys)\.ts$|^tools\/engines\/src\/(pair-phone|pair-server|pair-stand-in|config)\.ts$/;
+  /^apps\/(web|tv|mock-provider|relay)\/|^packages\/(protocol|crypto)\/|^packages\/[^/]+\/src\/|^config\/|^vitest\.web\.config\.ts$|^playwright\.web\.config\.ts$|^e2e\/(pairing-api\.spec|remote-page-api\.spec|phone-remote-api\.spec|relay-no-plaintext\.spec|helper-no-plaintext\.spec|relay-wire|no-plaintext\.spec|no-plaintext|web-rows|remote-relay|api-front|pairing-steps|config-server|onboard|remote-driver|remote-keys)\.ts$|^tools\/engines\/src\/(pair-phone|pair-server|pair-stand-in|config)\.ts$/;
 
 /**
  * The relay (step 77a, ADR-017): its app (the worker, its tests and `wrangler dev`'s), the two
@@ -61,7 +61,7 @@ const RELAY = /^apps\/relay\/|^packages\/(protocol|crypto)\/|^packages\/data\/sr
  * and the build's, and fails on a file listed here.
  */
 const NOT_TV =
-  /^apps\/(web|relay)\/|^e2e\/[a-z0-9-]+-api\.spec\.ts$|^e2e\/((relay-)?no-plaintext|backup-logins)\.spec\.ts$|^e2e\/(api-front|remote-relay|web-rows)\.ts$|-media\.spec\.ts$|\.test\.tsx?$|^test\/|^vitest(\.[a-z-]+)?\.config\.ts$|^playwright\.web\.config\.ts$/;
+  /^apps\/(web|relay)\/|^e2e\/[a-z0-9-]+-api\.spec\.ts$|^e2e\/((relay-|helper-)?no-plaintext|backup-logins)\.spec\.ts$|^e2e\/(api-front|remote-relay|relay-wire|web-rows)\.ts$|-media\.spec\.ts$|\.test\.tsx?$|^test\/|^vitest(\.[a-z-]+)?\.config\.ts$|^playwright\.web\.config\.ts$/;
 
 /**
  * The jobs `files` (paths from the repository's root) need.

@@ -35,11 +35,12 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
-    // The helper tests (step 79: e2e/phone-remote-api.spec.ts's titles with "(step 79"), one at a time in one worker, and
-    // first, so they run beside the licence specs, which join no relay. Their TVs, phone pages and doors join from
-    // 127.0.0.1: the two locales side by side took a minute to 62 (leg 312), back to back to 57 (leg 314). The relay
-    // here allows 240 joins a minute (step 79e1); production's 60 is one household's.
-    { ...TV, name: 'tv-helpers', testMatch: /phone-remote-api\.spec\.ts$/, grep: HELPER_TESTS, fullyParallel: false },
+    // The helper tests (step 79: e2e/phone-remote-api.spec.ts's titles with "(step 79", and the helper's "no plaintext" run,
+    // e2e/helper-no-plaintext.spec.ts, step 79e2), one at a time in each file, and first, so they run beside the licence
+    // specs, which join no relay. Their TVs, phone pages and doors join from 127.0.0.1: the two locales side by side took a
+    // minute to 62 (leg 312), back to back to 57 (leg 314). The relay here allows 240 joins a minute (step 79e1);
+    // production's 60 is one household's.
+    { ...TV, name: 'tv-helpers', testMatch: /(phone-remote-api|helper-no-plaintext)\.spec\.ts$/, grep: HELPER_TESTS, fullyParallel: false },
     { name: 'phone', testDir: 'apps/web/e2e', use: { ...devices['Pixel 7'], baseURL: `http://127.0.0.1:${PORT}` } },
     {
       ...TV,
