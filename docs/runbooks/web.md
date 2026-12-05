@@ -852,6 +852,54 @@ is in `apps/web/src/server/backup.ts`; `src/app/v1/backup/[lookupId]/route.ts` i
   `{"error":"not_found"}` with the CORS header.
 - **No migration:** the `Backup` table is step 29a's. Nothing here is in production before step 34.
 
+## Sync (step 80b2)
+
+Where a household's seated TVs keep what they share (ADR-018 §C and §D). The work is in
+`apps/web/src/server/sync.ts`; `src/app/v1/sync/pull/route.ts` and `/push/route.ts` are thin
+wrappers. The wire is `@lablo/protocol/sync`, the caps `@lablo/protocol/sync-limits`.
+
+| Call | Body | Answers |
+|---|---|---|
+| `POST /v1/sync/pull` | the proof, `have: {slot: rev}` (at most 4 KB) | `{now, slots: {slot: {rev, at, envelope?}}}`: every slot of the household, the envelope only where `rev` isn't the TV's |
+| `POST /v1/sync/push` | the proof, `slots: {slot: {base, envelope}}` (1 to 16 slots, at most 1 MB) | `{now, slots: {slot: {state: "stored", rev} \| {state: "conflict", rev}}}` |
+
+- **The proof:** `tvId`, `secret`, `householdId`, `auth`, as the seat list takes them. 401 for a TV
+  the server doesn't know, another secret, another `auth`, or a TV with no seat in that household
+  (never seated, seated elsewhere, removed); 404 for a household it doesn't know.
+- **What the server holds:** a `SyncSlot` row per slot (the household, the slot's id, its
+  revision, the blob's id, the envelope's size, the latest write's date) and the envelope in the
+  blob store at `sync/<householdId>/<slot>/<blob>`. No TV, no section name: the server can't open
+  an envelope or tell which section a slot holds.
+- **A push, slot by slot:** a slot whose revision isn't its `base` is a `conflict` at once (no
+  blob written). Otherwise the envelope goes to a blob of a new random id, then, under the
+  household row's lock, one statement moves the row from `base` to `base + 1` (`base` 0 makes it);
+  the old blob goes. A row moved meanwhile makes it a `conflict` with the revision now (0 when the
+  slot is gone) and the new blob goes. So two pushes on one base give one `stored` and one
+  `conflict`, and a losing push never touches the winner's blob. (ADR-018 named blobs by
+  revision; a losing push would have overwritten the winner's, so they have random ids.)
+- **The refusals:** 400 a body the schema refuses (an envelope past 512 KB among them: the schema's
+  ciphertext cap); 413 a pull over 4 KB, a push over 1 MB, or a push that would take the household
+  past 16 slots or 2 MB together, checked before any write and again under the lock (refused whole);
+  429 past 60 pulls or 60 pushes in 10 minutes from one address (`Retry-After`); 503 when the
+  database or the store fails (only the call and the error's kind are logged).
+- **A pull** that meets a blob a push has just replaced reads the row again (up to 3 times); a slot
+  swept meanwhile is left out.
+- **Retention:** each push first sweeps at most 20 households with no push for 180 days, the longest
+  idle first: under each household's lock its rows (if still idle), then their blobs. A TV back
+  after that gets `conflict` with `rev` 0 and pushes on base 0. A blob that fails to go after its
+  row stays behind unread (ciphertext under a key the server never had).
+- **Every answer** carries `access-control-allow-origin: *` and `cache-control: no-store`; the
+  preflight allows `content-type`.
+- **Tests:** `pnpm test:web` (`apps/web/test/sync.web.test.ts`, 40 tests against Postgres: the
+  races hold the household's row from a second connection); `pnpm e2e:web e2e/sync-api.spec.ts`
+  (two seated TVs over HTTP with sealed sections, "no plaintext" in what crossed the wire, the rows
+  and the blobs; the server's log is the web test's).
+- **By hand** (after `pnpm web:dev`): `curl -i -X POST http://localhost:3100/v1/sync/pull` answers
+  400 `{"error":"bad_request"}` with the CORS header.
+- **The migration** `20261205090000_sync_slot` (the table, its key, its index, the foreign key to
+  `Household` and the CHECK `SyncSlot_rev_size`) is applied to the development database only. It
+  joins step 34's first `prisma migrate deploy`; nothing here is in production before then.
+
 ## Telemetry (step 33a)
 
 Where a TV sends its batches of events (architecture.md §3.4 and "Built in step 33a"). The work

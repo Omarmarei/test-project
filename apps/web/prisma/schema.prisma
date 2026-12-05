@@ -154,6 +154,7 @@ model Household {
   seatRemovals DateTime[] @default([])
   seats     Seat[]
   licences  Licence[]
+  syncSlots SyncSlot[]
 }
 
 /// A TV's seat in a household: at most 5 (the route's check, step 71b), and one household per TV.
@@ -173,6 +174,27 @@ model Seat {
   seenAt      DateTime  @default(now())
 
   @@index([householdId])
+}
+
+/// One synced section of a household (ADR-018 §D, RELAY step 80b2): at most 16 a household. The
+/// envelope, sealed on the TV, is in the blob store at `sync/<householdId>/<slot>/<blob>`. The row
+/// keeps no TV, and the server can't tell which section a slot holds.
+model SyncSlot {
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  /// b64url(HMAC-SHA256(household key, "sync.slot." + section)), as the TV sends it.
+  slot        String
+  /// 1 at the slot's first write, one more at each later one (CHECK `SyncSlot_rev_size`).
+  rev         Int
+  /// The envelope's blob: 16 random bytes from the server, base64url, new at each write.
+  blob        String
+  /// The envelope's JSON bytes: a household's together are at most 2 MB.
+  size        Int
+  /// The latest push that wrote it: 180 days after a household's latest, its slots are swept.
+  updatedAt   DateTime
+
+  @@id([householdId, slot])
+  @@index([updatedAt])
 }
 
 /// A licence (ADR-016 §D): a pass or lifetime, bought in a store or given by a voucher.
