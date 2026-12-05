@@ -167,6 +167,62 @@ export function syncIds(profile: ProfileDoc, previous: SyncIds | null, make: Syn
   return { sources, lists, guides };
 }
 
+/** `map` with only the local ids `same` accepts, or `null` when it accepts them all. */
+function keepIds(map: Readonly<Record<string, string>>, same: (id: string) => boolean): Record<string, string> | null {
+  let dropped = false;
+  const out: Record<string, string> = {};
+  for (const id of Object.keys(map)) {
+    if (same(id)) put(out, id, map[id] as string);
+    else dropped = true;
+  }
+  return dropped ? out : null;
+}
+
+function sourceById(profile: ProfileDoc, id: string): StoredSource | null {
+  for (const source of profile.sources) if (source.id === id) return source;
+  return null;
+}
+
+function guideById(profile: ProfileDoc, id: string): StoredGuide | null {
+  for (const guide of profile.guides) if (guide.id === id) return guide;
+  return null;
+}
+
+/** A list's name by its local id (`undefined`: no such list; `null` is the catalog's "Favourites"). */
+function listNameById(profile: ProfileDoc, id: string): string | null | undefined {
+  for (const list of favouriteListsOf(profile)) if (list.id === id) return list.name;
+  return undefined;
+}
+
+/**
+ * The ids a restore keeps (ADR-018 §G, step 80d3b2). A restored document can hold another source,
+ * guide or list under a local id the map has (ids start again at `s1` after a wipe), and stamping
+ * with the map would write it over the household's entry of the one it replaced. So a local id
+ * stays only where `before` and `after` hold the same thing under it: a source of the same identity
+ * (`sourceIdentity`), a guide of the same link, a list of the same name. One without its login or
+ * link on either side goes too: the next sync's `syncIds` matches it against the household's
+ * entries, as it does a new one. `ids` itself when it keeps them all.
+ */
+export function restoredIds(ids: SyncIds, before: ProfileDoc, after: ProfileDoc): SyncIds {
+  const sources = keepIds(ids.sources, (id) => {
+    const was = sourceById(before, id);
+    const now = sourceById(after, id);
+    const identity = was === null ? null : sourceIdentity(was);
+    return identity !== null && now !== null && sourceIdentity(now) === identity;
+  });
+  const guides = keepIds(ids.guides, (id) => {
+    const was = guideById(before, id);
+    const now = guideById(after, id);
+    return was !== null && now !== null && was.url !== null && was.url !== '' && now.url === was.url;
+  });
+  const lists = keepIds(ids.lists, (id) => {
+    const was = listNameById(before, id);
+    return was !== undefined && listNameById(after, id) === was;
+  });
+  if (sources === null && guides === null && lists === null) return ids;
+  return { sources: sources ?? ids.sources, lists: lists ?? ids.lists, guides: guides ?? ids.guides };
+}
+
 // ---- the section ----
 
 /** The household id `map` gives `id`, when `id` is the first local id that has it (`back`). */

@@ -15,6 +15,10 @@
  *   (`migrateProfile`). One that can't be read (a newer app's, a broken one) counts as none: no
  *   profile before means no ids (nothing this TV can send or remove); none after, nothing is
  *   stamped.
+ * - **A restore** (a backup, a snapshot; step 80d3b2) is stamped the same way with two changes: it
+ *   removes nothing elsewhere (`withoutNewTombstones`: what it brings back is sent, and what other
+ *   TVs added since stays and comes back at the next sync), and it keeps only the ids of what the
+ *   profiles before and after it hold alike (`restoredIds`); the rest get theirs at the next sync.
  *
  * Imported by `profile.ts`, which this imports back (through `sync-state` too): only functions are
  * read across that cycle, at run time. Worker code: no `Map`, `Set` or `split`.
@@ -25,8 +29,15 @@ import type { ProfileDoc } from './profile';
 import { ProfileError, emptyProfile, migrateProfile } from './profile';
 import { STORE } from './schema';
 import type { SectionState, SyncIdsRecord } from './sync-state';
-import { SYNC_IDS_KEY, idsIn, sectionStateOf, stampSections, syncIdsRecordOf, syncSectionKey, touchedSections } from './sync-state';
+import { SYNC_IDS_KEY, idsIn, sectionStateOf, stampSections, syncIdsRecordOf, syncSectionKey, touchedSections, withoutNewTombstones } from './sync-state';
 import type { SectionName } from './sync-sections';
+import { restoredIds } from './sync-sources';
+
+/** How a write is stamped. */
+export interface StampOptions {
+  /** A restore (a backup, a snapshot): it removes nothing elsewhere, and keeps only the ids the profiles agree on (see the header). */
+  readonly restore?: boolean;
+}
 
 /** `doc` as this version's profile, or `null` when it is none, a newer app's or can't be read. */
 function readable(doc: unknown): ProfileDoc | null {
@@ -43,9 +54,10 @@ function readable(doc: unknown): ProfileDoc | null {
 /**
  * Stamps a profile write into the sync state, in `tx` (over `profile` and `kv`): `before` is the
  * stored document the write replaces (`undefined`: none), `after` the one it puts, `now` this TV's
- * clock (see the header).
+ * clock, `options.restore` for a restore (see the header).
  */
-export function stampProfileWrite(tx: IDBTransaction, before: unknown, after: unknown, now: number): void {
+export function stampProfileWrite(tx: IDBTransaction, before: unknown, after: unknown, now: number, options: StampOptions = {}): void {
+  const restore = options.restore === true;
   const kv = tx.objectStore(STORE.kv);
   onSuccess(kv.get(SYNC_IDS_KEY), (value) => {
     const record = syncIdsRecordOf(value);
@@ -55,7 +67,8 @@ export function stampProfileWrite(tx: IDBTransaction, before: unknown, after: un
     const previous = readable(before) ?? emptyProfile();
     const sections = touchedSections(previous, next);
     if (sections.length === 0) return;
-    const ids = idsIn(record.ids, previous);
+    const pruned = idsIn(record.ids, previous);
+    const ids = restore ? restoredIds(pruned, previous, next) : pruned;
     const states: { [S in SectionName]?: SectionState } = {};
     let left = sections.length;
     for (const section of sections) {
@@ -64,7 +77,8 @@ export function stampProfileWrite(tx: IDBTransaction, before: unknown, after: un
         if (state !== null) states[section] = state;
         left -= 1;
         if (left > 0) return;
-        const stamped = stampSections(states, next, ids, now + record.offset);
+        const edited = stampSections(states, next, ids, now + record.offset);
+        const stamped = restore ? withoutNewTombstones(states, edited) : edited;
         for (const name of sections) {
           const out = stamped[name];
           if (out !== undefined && out !== states[name]) kv.put(out, syncSectionKey(name));

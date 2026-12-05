@@ -373,7 +373,7 @@ describe('the stored document for the backup (step 32c1)', () => {
   it("puts a restored document only where there is none, in the caller's transaction", async () => {
     const db = await openDatabase(freshFactory());
     const put = (doc: AnyProfile, now: number): Promise<boolean> =>
-      transact<boolean>(db, STORE.profile, 'readwrite', (tx, done) => {
+      transact<boolean>(db, [STORE.profile, STORE.kv], 'readwrite', (tx, done) => {
         putProfileIfNone(tx.objectStore(STORE.profile), doc, now, done);
       });
     expect(await put(withFavs(1), 5 * DAY)).toBe(true);
@@ -390,7 +390,7 @@ describe('the stored document for the backup (step 32c1)', () => {
   it('puts a held backup over the profile, the replaced one kept as a snapshot (step 32d2a)', async () => {
     const db = await openDatabase(freshFactory());
     const over = (doc: AnyProfile, now: number): Promise<boolean> =>
-      transact<boolean>(db, STORE.profile, 'readwrite', (tx, done) => {
+      transact<boolean>(db, [STORE.profile, STORE.kv], 'readwrite', (tx, done) => {
         putProfileOver(tx.objectStore(STORE.profile), doc, now, done);
       });
     const current = (): Promise<unknown> => transact<unknown>(db, STORE.profile, 'readonly', (tx, done) => onRequest(tx.objectStore(STORE.profile).get('current'), done));
