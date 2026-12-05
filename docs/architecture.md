@@ -3219,6 +3219,19 @@ number = HKDF-SHA256(Np, salt th, "sas", 4) as a big-endian u32 mod 10^6 (the ph
 ```
 `packages/crypto/src/relay-session.ts`. The reasons (randomness from both sides, the commitment that keeps the number from being ground, the replay guard) are in ADR-017's "The session"; what was built is in §3.5.
 
+**E. Sync across TVs (phase 2, ADR-018, step 80; planned in step 80a, nothing built yet)**
+```
+hk          the household key (B above is the backup's; ADR-016 §B is the household's)
+slot(s)     = b64url(HMAC-SHA256(hk, "sync.slot." + s))       s: fav lineup watch recent settings parental sources
+key(s)      = HKDF-SHA256(hk, info "sync." + s)
+idKey       = HKDF-SHA256(hk, info "sync.id")
+sid         = b64url(HMAC-SHA256(idKey, "source\n" + server and user name | link | "file\n" + name))[0..22]
+envelope    = {v: 1, nonce, ct: secretbox(gzip(JSON({v, section, rev, pruned, items, registers})), nonce, key(s))}
+```
+- **The server** keeps one row per household and slot (`rev`, `size`, `updatedAt`) and the ciphertext in the blob store; `POST /v1/sync/pull` and `/push` answer only a TV seated in that household (the seat list's proof), and a push on an old revision gets `conflict`.
+- **The TV** keeps, beside the profile in `kv`, the last document per section and its changes since (stamped in the profile write's transaction), maps its own ids (`s1`, a list's id, `g1`) to the household's, and merges by household time (its clock moved by the server's `now`) with tombstones. No profile version is added.
+- What stays on each TV, the merge rules, the first sync and the order with the backup: ADR-018.
+
 ### 3.4 Telemetry
 
 - **Events:** `app_start` (tier, cold-start ms, catalog size bucket), `ingest_done` (kind, ms, size buckets), `play_result` (engine, container, ttffMs, error class and code), `stall` (recovered, attempts), `epg_match` (rate bucket), `capability` (model, firmware, Chromium version, spike-style feature probes), `crash` (scrubbed stack), `funnel` (step 63a: `install`, `first_source`, `first_play`, `return_d7`, each once per install ID).
