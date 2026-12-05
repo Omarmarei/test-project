@@ -12,8 +12,9 @@ import { MAX_CHANNEL_EDITS } from './channel-edits';
 import { MAX_LIST_ITEMS } from './favourite-lists';
 import { MAX_FOLLOWS } from './follows';
 import { MAX_GROUP_LOCKS } from './parental';
+import type { StoredGuide } from './epg-sources';
 import type { PrayerDoc } from './prayer';
-import type { FavouriteRef, LastChannel, ProfileDoc } from './profile';
+import type { FavouriteRef, LastChannel, ProfileDoc, StoredSource } from './profile';
 import { MAX_CHANNELS, MAX_PROGRESS, emptyProfile } from './profile';
 import type { SectionName, SectionValues, SyncIds } from './sync-sections';
 import { SECTION_LAYOUTS, applySection, householdGuide, householdKey, localGuide, localKey, representable, sectionValues } from './sync-sections';
@@ -860,9 +861,41 @@ describe('properties', () => {
     }),
   });
 
-  /** A profile as the app keeps one: lists hold pool items, the pool is what they hold, channels newest first. */
-  const profileArb = fc
+  const sourceArb = fc.record({
+    present: fc.boolean(),
+    login: fc.boolean(),
+    name: fc.constantFrom('Cedar', 'Falcon'),
+    server: fc.constantFrom('http://panel.test:8080', 'http://p.test'),
+    user: fc.constantFrom('u1', 'u2'),
+    password: fc.constantFrom('p1', 'p2'),
+    path: fc.constantFrom('a.m3u', 'b.m3u?x=1'),
+  });
+  const guideArb = fc.record({
+    present: fc.boolean(),
+    link: fc.boolean(),
+    host: fc.constantFrom('http://g.test', 'http://epg.test'),
+    file: fc.constantFrom('a.xml', 'b.xml'),
+    zone: fc.option(fc.constantFrom(0, 60, -120), { nil: undefined }),
+  });
+  type SourceType = StoredSource['type'];
+  const source = (id: string, type: SourceType, s: typeof sourceArb extends fc.Arbitrary<infer T> ? T : never): StoredSource => {
+    if (type === 'm3u-file') return { id, type, name: s.name, added: 1 };
+    if (type === 'xtream') return s.login ? { id, type, name: s.name, account: { base: s.server, username: s.user, password: s.password }, added: 1 } : { id, type, name: s.name, account: null, base: s.server, added: 1 };
+    return s.login ? { id, type, name: s.name, url: s.server + '/' + s.path, added: 1 } : { id, type, name: s.name, url: null, origin: s.server, added: 1 };
+  };
+
+  /**
+   * A profile as the app keeps one: lists hold pool items, the pool is what they hold, channels
+   * newest first. A source's type is its household id's on every TV (`types`, by local id).
+   */
+  const profileFor = (types: Record<'s1' | 's2' | 's3', SourceType>): fc.Arbitrary<ProfileDoc> =>
+    fc
     .record({
+      sources: fc.tuple(sourceArb, sourceArb, sourceArb),
+      guides: fc.tuple(guideArb, guideArb, guideArb),
+      offsets: fc.uniqueArray(fc.record({ ref: fc.constantFrom('u~g1', 'u~g2', 'u~g9', 's1:xmltv', 's2:tvg0', 's3:xmltv'), minutes: fc.constantFrom(30, -60, 90) }), { selector: (o) => o.ref, maxLength: 4 }),
+      offsetsField: fc.boolean(),
+      off: fc.boolean(),
       keys: fc.uniqueArray(keyArb, { maxLength: 8 }),
       facts: fc.array(favArb, { minLength: 8, maxLength: 8 }),
       lists: fc.uniqueArray(fc.record({ id: fc.constantFrom('l1', 'l2', 'l9'), name: fc.constantFrom(null, 'Kids', 'kids'), pick: fc.array(fc.nat(7), { maxLength: 6 }) }), { selector: (l) => l.id, maxLength: 3 }),
@@ -943,9 +976,49 @@ describe('properties', () => {
       if (!g.parental.adult) parental.adult = false;
       if (g.parental.groups.length > 0) parental.groups = g.parental.groups;
       if (Object.keys(parental).length > 0) out.parental = parental;
+      // sources
+      const ids = ['s1', 's2', 's3'] as const;
+      out.sources = [];
+      g.sources.forEach((s, i) => {
+        const id = ids[i]!;
+        if (s.present) out.sources.push(source(id, types[id], s));
+      });
+      out.guides = [];
+      g.guides.forEach((u, i) => {
+        if (!u.present) return;
+        const id = ['g1', 'g2', 'g9'][i]!;
+        const guide: StoredGuide = u.link ? { id, url: u.host + '/' + id + u.file } : { id, url: null, origin: u.host };
+        if (u.zone !== undefined) guide.offsetMinutes = u.zone;
+        out.guides.push(guide);
+      });
+      const offsets: Record<string, number> = {};
+      for (const o of g.offsets) offsets[o.ref] = o.minutes;
+      if (g.offsets.length > 0 || g.offsetsField) out.epgOffsets = offsets;
+      if (g.off) out.backupLogins = false;
       return out;
     });
-  const SECTIONS: SectionName[] = ['fav', 'lineup', 'watch', 'recent', 'settings', 'parental'];
+  const profileArb = profileFor({ s1: 'xtream', s2: 'm3u', s3: 'm3u-file' });
+  /** Another TV's profile: its s1 is this TV's s2 (`OTHER`), its s3 this TV's s1. */
+  const otherArb = profileFor({ s1: 'm3u', s2: 'm3u-file', s3: 'xtream' });
+  /** `sources` first: it removes what the household removed, and its ids name only what the profile has. */
+  const SECTIONS: SectionName[] = ['sources', 'fav', 'lineup', 'watch', 'recent', 'settings', 'parental'];
+  const LOGIN = ['server', 'user', 'password', 'url', 'origin'];
+  const hasLogin = (fields: Readonly<Record<string, unknown>>): boolean => typeof fields.url === 'string' || typeof fields.user === 'string';
+  /**
+   * The household's `sources` entry as this TV sends it after an apply: a TV that sends its logins
+   * fills in its own where the entry has none (the one apply that reads as an edit; it only adds).
+   */
+  const filledIn = (section: SectionName, id: string, fields: Record<string, unknown>, now: ProfileDoc, ids: SyncIds): Record<string, unknown> => {
+    if (section !== 'sources' || now.backupLogins === false || hasLogin(fields)) return fields;
+    const mine = sectionValues(now, 'sources', ids).items[id];
+    if (mine === undefined || !hasLogin(mine)) return fields;
+    const out: Record<string, unknown> = { ...fields };
+    for (const field of LOGIN) {
+      delete out[field];
+      if (field in mine) out[field] = mine[field];
+    }
+    return out;
+  };
   /** Another TV's ids: its s1 is this TV's s2, its s2 a source this TV lacks, its s3 this TV's s1; so for lists and guides. */
   const OTHER: SyncIds = { sources: { s1: SB, s2: SC, s3: SA }, lists: { l1: LB, l2: LC, l9: LA }, guides: { g1: GB, g2: GC, g9: GA } };
   /** A profile as another TV sends it: a channel played from a list keeps it only while the list is there. */
@@ -965,7 +1038,7 @@ describe('properties', () => {
 
   it("reads after an apply as the household's document wherever this TV can hold it (an apply is no edit)", () => {
     fc.assert(
-      fc.property(profileArb, profileArb, (p, q) => {
+      fc.property(profileArb, otherArb, (p, q) => {
         let now = p;
         let ids = IDS;
         const docs: Record<string, SyncDoc> = {};
@@ -981,7 +1054,7 @@ describe('properties', () => {
           const expected: SectionValues = { items: {}, registers: {} };
           for (const id of Object.keys(doc.items)) {
             const { t: _t, ...fields } = doc.items[id] as SyncItem;
-            if (representable(section, id, ids, fields)) (expected.items as Record<string, unknown>)[id] = fields;
+            if (representable(section, id, ids, fields)) (expected.items as Record<string, unknown>)[id] = filledIn(section, id, fields, now, ids);
           }
           for (const name of Object.keys(doc.registers)) (expected.registers as Record<string, unknown>)[name] = doc.registers[name]?.value;
           expect(sectionValues(now, section, ids, doc)).toEqual(expected);
@@ -993,7 +1066,7 @@ describe('properties', () => {
 
   it("is idempotent, and sends back no more than the household's live entries", () => {
     fc.assert(
-      fc.property(profileArb, profileArb, fc.array(fc.boolean(), { minLength: 40, maxLength: 40 }), (p, q, gone) => {
+      fc.property(profileArb, otherArb, fc.array(fc.boolean(), { minLength: 40, maxLength: 40 }), (p, q, gone) => {
         for (const section of SECTIONS) {
           const theirs = docOf(section, sectionValues(q, section, OTHER), 2);
           const items: Record<string, SyncItem> = {};
@@ -1035,5 +1108,6 @@ describe('SECTION_LAYOUTS', () => {
     });
     expect(SECTION_LAYOUTS.settings).toEqual({ caps: [{ kind: 'w', max: 10 }] });
     expect(SECTION_LAYOUTS.parental).toEqual({ caps: [{ kind: 'g', max: 2000 }] });
+    expect(SECTION_LAYOUTS.sources).toEqual({ caps: [] });
   });
 });
