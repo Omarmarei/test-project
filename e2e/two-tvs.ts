@@ -74,11 +74,12 @@ export async function openTvs(tv: Tv, count: number): Promise<void> {
   await expect(tv.page.getByTestId('licence-tvs')).toHaveAttribute('data-count', String(count), { timeout: 30_000 });
 }
 
-/** Up or down Your TVs to `target` (`licence-tvs/rows/N` or `licence-tvs/actions/0`). */
+/** Up or down Your TVs to `target` (`licence-tvs/rows/N`, `licence-tvs/sync/0` (step 80f3) or `licence-tvs/actions/0`). */
 export async function moveTo(remote: RemoteDriver, target: string): Promise<void> {
   const order = (path: string): number => {
     const row = /^licence-tvs\/rows\/(\d+)$/.exec(path);
-    return row !== null ? Number(row[1]) : path.startsWith('licence-tvs/actions/') ? 100 : Number.NaN;
+    if (row !== null) return Number(row[1]);
+    return path === 'licence-tvs/sync/0' ? 99 : path.startsWith('licence-tvs/actions/') ? 100 : Number.NaN;
   };
   const goal = order(target);
   for (let i = 0; i < 12; i += 1) {

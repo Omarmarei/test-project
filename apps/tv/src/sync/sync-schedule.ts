@@ -21,7 +21,8 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  * - **One at a time:** a change during a run is pending for the next.
  * - **Answers:** `failed` (and a worker that died) keeps the change pending for the next pull, so
  *   an offline TV starts no worker a minute; any other answer settles it. `failed`, `too-large`,
- *   `gone` and a dead worker are logged. `last` holds the last answer (step 80f applies it).
+ *   `gone` and a dead worker are logged. `last` holds the last answer (step 80f applies it), `at`
+ *   when it came (Your TVs' line, step 80f3).
  * - **Stop:** the config's `disable-app` stops the schedule (`stop`), and `start` arms it again. The
  *   licence's lock doesn't: a locked TV keeps its data in step with the household.
  * - **"Keep this TV in sync"** (step 80f1): `keep(on)` runs now (or right after the run in
@@ -61,6 +62,8 @@ export interface SyncScheduleOptions {
 export interface SyncSchedule {
   /** The last run's answer (`null` before the first, or when its worker died). */
   readonly last: ReadonlySignal<SyncRunResult | null>;
+  /** When `last` came (`now()`; 0 before the first answer): Your TVs' "Synced N minutes ago" (step 80f3). Set before `last`. */
+  readonly at: ReadonlySignal<number>;
   /** Arms the schedule: the first pull `SYNC_START_MS` from now. Again after `stop`. */
   start(): void;
   /** The profile changed. */
@@ -83,6 +86,7 @@ export function createSyncSchedule(options: SyncScheduleOptions): SyncSchedule {
   const timers = options.timers ?? defaultTimers;
   const warn = options.warn ?? ((message: string, detail: unknown) => console.warn(message, detail));
   const last = signal<SyncRunResult | null>(null);
+  const at = signal(0);
   let started = false;
   let running = false;
   let hidden = false;
@@ -149,6 +153,7 @@ export function createSyncSchedule(options: SyncScheduleOptions): SyncSchedule {
       warn('The sync failed', error);
     }
     running = false;
+    at.value = now();
     last.value = answer;
     off = answer !== null && answer.state === 'off';
     failed = answer === null || answer.state === 'failed';
@@ -181,6 +186,7 @@ export function createSyncSchedule(options: SyncScheduleOptions): SyncSchedule {
 
   return {
     last,
+    at,
     start() {
       if (started) return;
       started = true;

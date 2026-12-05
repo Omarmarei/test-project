@@ -1,15 +1,17 @@
 import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
-import type { LicenceResult, LicenceSeat, LicenceSeatsResult } from '@lablo/data/client';
+import type { LicenceResult, LicenceSeat, LicenceSeatsResult, SyncRunResult } from '@lablo/data/client';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
 import { appI18n } from '../../i18n';
+import type { PairTimers } from '../../pairing/pair-state';
 import type { LicenceCreate, LicenceView } from '../licence-schedule';
-import type { HouseholdHost } from './household';
+import type { HouseholdHost, HouseholdSync } from './household';
 import { LICENCE_SCREEN, createLicencePage } from './licence-page';
-import { JOIN_FIELD, LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN, joinActions, joinNotice, tvsActions } from './seats';
-import { JoinScreenView, TvsScreenView, joinProblemText, seatName } from './SeatsScreens';
+import type { SyncLine } from './seats';
+import { JOIN_FIELD, LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN, SYNC_TICK_MS, joinActions, joinNotice, syncLine, syncMinutes, tvsActions } from './seats';
+import { JoinScreenView, TvsScreenView, joinProblemText, seatName, syncText, syncWarns } from './SeatsScreens';
 
 // RELAY step 73b1: "Type a Lablo code" and Your TVs, licence.js's screens over the Licence page.
 
@@ -77,7 +79,51 @@ type PinSetting = 'none' | 'set' | 'fails';
 /** The PIN pad's screen in these tests (parental's own pad: parental.test.ts). */
 const PIN_PAD_SCREEN = 'pin';
 
-function setup(initial: LicenceView | null = view(), pin: PinSetting = 'none') {
+/** Your TVs' sync row (step 80f3): main's schedule as licence.js reads it, its answers set by hand. */
+function fakeSync() {
+  const last = signal<SyncRunResult | null>(null);
+  const at = signal(0);
+  const keeps: boolean[] = [];
+  let running = false;
+  const sync: HouseholdSync = { last, at, idle: () => !running, keep: (on) => void keeps.push(on) };
+  return {
+    sync,
+    keeps,
+    /** A run's answer at `time`: `at` first, as the schedule sets them; a copy, as each comes from the worker. */
+    answer(result: SyncRunResult | null, time: number): void {
+      at.value = time;
+      last.value = result === null ? null : { ...result };
+    },
+    running(on: boolean): void {
+      running = on;
+    },
+  };
+}
+
+const CHANGED = { sections: [], sources: { added: [], removed: [] }, guides: { added: [], removed: [] } } as const;
+const SYNCED: SyncRunResult = { state: 'synced', failure: null, changed: CHANGED, newer: [] };
+const NEWER: SyncRunResult = { state: 'synced', failure: null, changed: CHANGED, newer: ['settings'] };
+const FAILED: SyncRunResult = { state: 'failed', failure: 'network', changed: CHANGED, newer: [] };
+const TOO_LARGE: SyncRunResult = { state: 'too-large', failure: null, changed: CHANGED, newer: [] };
+const OFF: SyncRunResult = { state: 'off' };
+
+/** Timers run by hand: each set, with its delay. */
+function handTimers() {
+  const set: Array<{ run: () => void; ms: number }> = [];
+  const timers: PairTimers = {
+    set: (run, ms) => set.push({ run, ms }),
+    clear: () => undefined,
+  };
+  return { timers, set };
+}
+
+interface SetupExtras {
+  readonly sync?: HouseholdSync;
+  readonly now?: () => number;
+  readonly timers?: PairTimers;
+}
+
+function setup(initial: LicenceView | null = view(), pin: PinSetting = 'none', extras: SetupExtras = {}) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
     rootBack: 'exit-dialog',
@@ -104,6 +150,7 @@ function setup(initial: LicenceView | null = view(), pin: PinSetting = 'none') {
     },
     seats: (code) => pending(lists, [code]),
     remove: (seat, code) => pending(removals, [seat, code]),
+    sync: extras.sync,
   };
   const licence = {
     view: shown,
@@ -113,6 +160,8 @@ function setup(initial: LicenceView | null = view(), pin: PinSetting = 'none') {
     nav,
     licence,
     household: host,
+    now: extras.now,
+    timers: extras.timers,
     editor: {
       open: (id: string) => {
         edits.push(id);
@@ -521,6 +570,144 @@ describe('Your TVs behind the parental PIN (step 78y1)', () => {
   });
 });
 
+describe('Your TVs’ sync row (step 80f3)', () => {
+  const lineOf = (t: { seats: { tvs: { sync: { value: { line: SyncLine } | null } } } }): SyncLine | undefined => t.seats.tvs.sync.value?.line;
+
+  it('reads its line from the last answer, and from the switch just turned over until that run answers; whole minutes', () => {
+    const answers: Array<SyncRunResult | null> = [null, { state: 'none' }, { state: 'gone' }, OFF, SYNCED, NEWER, FAILED, TOO_LARGE];
+    expect(answers.map((last) => syncLine(last, null))).toEqual(['waiting', 'waiting', 'gone', 'off', 'synced', 'newer', 'failed', 'too-large']);
+    // A newer section's line wins over a run that stopped.
+    expect([syncLine({ ...FAILED, newer: ['fav'] }, null), syncLine({ ...TOO_LARGE, newer: ['fav'] }, null)]).toEqual(['newer', 'newer']);
+    expect([syncLine(SYNCED, false), syncLine(OFF, true), syncLine(null, true), syncLine(null, false)]).toEqual(['off', 'syncing', 'syncing', 'off']);
+    expect([syncMinutes(T0, T0), syncMinutes(T0, T0 + 59_999), syncMinutes(T0, T0 + 60_000), syncMinutes(T0, T0 + 61 * 60_000), syncMinutes(T0, T0 - 60_000)]).toEqual([0, 0, 1, 61, 0]);
+    expect(SYNC_TICK_MS).toBe(30_000);
+  });
+
+  it('is on the kept code’s list alone, with a host that syncs: between the TVs and the buttons', async () => {
+    const s = fakeSync();
+    const h = handTimers();
+    const t = setup(view({ seats: 3, household: true }), 'none', { sync: s.sync, now: () => T0, timers: h.timers });
+    t.page.open();
+    t.press('tvs');
+    await settle();
+    // Before the first answer: On, the default, "Not synced yet".
+    expect([countOf(t.nav, 'rows'), countOf(t.nav, 'sync'), countOf(t.nav, 'actions'), lineOf(t)]).toEqual([0, 1, 1, 'waiting']);
+    t.lists[0]!.resolve({ ok: true, seats: [SELF, DEN] });
+    await settle();
+    t.nav.top.focus('rows', 1);
+    t.nav.handle('DOWN');
+    expect(t.nav.top.active).toBe('sync');
+    t.nav.handle('DOWN');
+    expect(t.nav.top.active).toBe('actions');
+    t.nav.handle('UP');
+    expect(t.nav.top.active).toBe('sync');
+    t.nav.handle('UP');
+    expect([t.nav.top.active, t.nav.top.position('rows').index]).toEqual(['rows', 1]);
+    expect(s.keeps).toEqual([]);
+    t.nav.handle('BACK');
+    // A typed code's list: another household's, no row (and no redraws).
+    const ticks = h.set.length;
+    t.seats.tvs.open(CODE);
+    expect([t.nav.top.id, countOf(t.nav, 'sync'), t.seats.tvs.sync.value, h.set.length]).toEqual([LICENCE_TVS_SCREEN, 0, null, ticks]);
+    t.lists[1]!.resolve({ ok: true, seats: [DEN] });
+    await settle();
+    t.nav.top.focus('rows', 0);
+    t.nav.handle('DOWN');
+    expect(t.nav.top.active).toBe('actions');
+    // A host without the sync: none either.
+    const bare = setup(view({ seats: 3, household: true }));
+    bare.page.open();
+    bare.press('tvs');
+    await settle();
+    expect([bare.nav.top.id, countOf(bare.nav, 'sync'), bare.seats.tvs.sync.value]).toEqual([LICENCE_TVS_SCREEN, 0, null]);
+  });
+
+  it('OK turns it over at once, which the schedule keeps; it shows the new value until that run’s answer', async () => {
+    const s = fakeSync();
+    const t = setup(view({ seats: 3, household: true }), 'none', { sync: s.sync, now: () => T0, timers: handTimers().timers });
+    s.answer(SYNCED, T0 - 30_000);
+    t.page.open();
+    t.press('tvs');
+    await settle();
+    expect(t.seats.tvs.sync.value).toEqual({ line: 'synced', minutes: 0 });
+    t.nav.top.focus('sync', 0);
+    t.nav.handle('OK');
+    expect([s.keeps, lineOf(t)]).toEqual([[false], 'off']);
+    s.answer(OFF, T0);
+    expect(lineOf(t)).toBe('off');
+    t.nav.handle('OK');
+    expect([s.keeps, lineOf(t)]).toEqual([[false, true], 'syncing']);
+    s.answer(SYNCED, T0 + 1_000);
+    expect(lineOf(t)).toBe('synced');
+    // A run whose worker died answers nothing: the line is the answer's own again.
+    t.nav.handle('OK');
+    expect(lineOf(t)).toBe('off');
+    s.answer(null, T0 + 2_000);
+    expect([s.keeps, lineOf(t)]).toEqual([[false, true, false], 'waiting']);
+  });
+
+  it('turned over during a run: that run’s answer (with the switch as it was) leaves it; the next one’s is the line', async () => {
+    const s = fakeSync();
+    const t = setup(view({ seats: 3, household: true }), 'none', { sync: s.sync, now: () => T0, timers: handTimers().timers });
+    s.answer(SYNCED, T0);
+    t.page.open();
+    t.press('tvs');
+    await settle();
+    t.nav.top.focus('sync', 0);
+    s.running(true);
+    t.nav.handle('OK');
+    s.answer(SYNCED, T0 + 1_000);
+    expect(lineOf(t)).toBe('off');
+    s.running(false);
+    s.answer(OFF, T0 + 2_000);
+    s.answer(SYNCED, T0 + 3_000);
+    expect(lineOf(t)).toBe('synced');
+    // Turned twice during one run: the schedule keeps the last; one answer still comes before it.
+    s.running(true);
+    t.nav.handle('OK');
+    t.nav.handle('OK');
+    expect([s.keeps, lineOf(t)]).toEqual([[false, false, true], 'syncing']);
+    s.answer(SYNCED, T0 + 4_000);
+    expect(lineOf(t)).toBe('syncing');
+    s.answer(FAILED, T0 + 5_000);
+    expect(lineOf(t)).toBe('failed');
+  });
+
+  it('draws its minutes again every 30 s while the list is open, and stops once it closes', async () => {
+    const s = fakeSync();
+    const h = handTimers();
+    const time = { now: T0 };
+    const t = setup(view({ seats: 3, household: true }), 'none', { sync: s.sync, now: () => time.now, timers: h.timers });
+    s.answer(SYNCED, T0 - 10_000);
+    t.page.open();
+    t.press('tvs');
+    await settle();
+    expect([h.set.map((x) => x.ms), t.seats.tvs.sync.value!.minutes]).toEqual([[SYNC_TICK_MS], 0]);
+    time.now = T0 + 55_000;
+    h.set[0]!.run();
+    expect([h.set.length, t.seats.tvs.sync.value!.minutes]).toEqual([2, 1]);
+    // A new answer is just now: it came after the row's clock.
+    s.answer(SYNCED, T0 + 90_000);
+    expect(t.seats.tvs.sync.value!.minutes).toBe(0);
+    // Closed ("Close"): the next one draws nothing and sets no other.
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    time.now = T0 + 10 * 60_000;
+    h.set[1]!.run();
+    expect([h.set.length, t.seats.tvs.sync.value!.minutes]).toEqual([2, 0]);
+    // Opened again: drawn at once, and every 30 s from then; the old list's redraws stop.
+    t.press('tvs');
+    await settle();
+    expect([h.set.length, t.seats.tvs.sync.value!.minutes]).toEqual([3, 8]);
+    t.nav.handle('BACK');
+    t.press('tvs');
+    await settle();
+    h.set[2]!.run();
+    expect(h.set.length).toBe(4);
+  });
+});
+
 describe('the household’s screens as drawn', () => {
   it('draws the join: the field left to right, its problem, the notice, and the buttons; joining: a spinner and "Close"', () => {
     const typing = JoinScreenView({ i18n: en, phase: 'typing', text: '7ABC', problem: 'length', notice: 'full', field: idle, button: () => idle, edit: editing, onValue: () => undefined });
@@ -602,5 +789,42 @@ describe('the household’s screens as drawn', () => {
     const message = String(propsOf(byTestId(arabic, 'licence-remove')[0])['message']);
     expect(message).toMatch(ARABIC);
     expect(message).toContain(ar.date(new Date(until), 'full'));
+  });
+
+  it('draws the sync row under the TVs (step 80f3): a switch, On or Off, and its line, the warnings in their colour', () => {
+    const draw = (i18n: typeof en, line: SyncLine, minutes = 0, syncItem = idle) =>
+      TvsScreenView({ i18n, state: 'ready', seats: [SELF], removing: null, remove: 'asking', row: () => idle, button: () => idle, dialogButton: () => idle, sync: { line, minutes }, syncItem });
+    const synced = draw(en, 'synced');
+    const row = byTestId(synced, 'licence-sync')[0];
+    expect([propsOf(row)['role'], propsOf(row)['aria-checked'], propsOf(row)['data-line'], propsOf(row)['data-state'], propsOf(row)['class']]).toEqual(['switch', 'true', 'synced', 'idle', 'z-row']);
+    expect(textOf(row)).toBe('Keep this TV in syncSynced just now.On');
+    expect([textOf(byTestId(synced, 'licence-sync-value')), textOf(byTestId(synced, 'licence-sync-line'))]).toEqual(['On', 'Synced just now.']);
+    const off = byTestId(draw(en, 'off'), 'licence-sync')[0];
+    expect([propsOf(off)['aria-checked'], textOf(byTestId(off, 'licence-sync-value'))]).toEqual(['false', 'Off']);
+    const lines: SyncLine[] = ['off', 'syncing', 'waiting', 'gone', 'newer', 'too-large', 'failed'];
+    expect(lines.map((line) => textOf(byTestId(draw(en, line), 'licence-sync-line')))).toEqual([
+      "This TV doesn't sync. It keeps what it has.",
+      'Syncing…',
+      'Not synced yet.',
+      "This TV can't sync: it's no longer on this Lablo code.",
+      'Update Lablo to keep this TV in sync.',
+      'Some of what this TV keeps is too large to sync.',
+      "Lablo couldn't sync just now. It tries again in a few minutes.",
+    ]);
+    expect(lines.filter((line) => propsOf(byTestId(draw(en, line), 'licence-sync-line')[0])['class'] === 'z-row__now licence__sync-warn')).toEqual(['gone', 'newer', 'too-large', 'failed']);
+    expect(lines.filter((line) => syncWarns(line))).toEqual(['gone', 'newer', 'too-large', 'failed']);
+    expect(propsOf(byTestId(synced, 'licence-sync-line')[0])['class']).toBe('z-row__now');
+    expect([1, 5, 61].map((minutes) => syncText(en.t, { line: 'synced', minutes }))).toEqual(['Synced 1 minute ago.', 'Synced 5 minutes ago.', 'Synced 61 minutes ago.']);
+    // Arabic: every line its own, the minutes in their plural forms.
+    const arabic = [...lines.map((line) => syncText(ar.t, { line, minutes: 0 })), ...[0, 1, 2, 3, 11, 100].map((minutes) => syncText(ar.t, { line: 'synced', minutes }))];
+    for (const text of arabic) expect(text).toMatch(ARABIC);
+    expect(new Set(arabic).size).toBe(arabic.length);
+    expect(syncText(ar.t, { line: 'synced', minutes: 2 })).toContain('دقيقتين');
+    expect(textOf(byTestId(draw(ar, 'off'), 'licence-sync-value'))).toBe(ar.t('backup.off'));
+    // Focused and remembered as the TVs' rows; none without the row.
+    const focused: ItemBinding = { ...idle, state: 'focused' };
+    expect(propsOf(byTestId(draw(en, 'synced', 0, focused), 'licence-sync')[0])['class']).toBe('z-row is-focused');
+    expect(propsOf(byTestId(draw(en, 'synced', 0, { ...idle, state: 'memory' }), 'licence-sync')[0])['class']).toBe('z-row is-memory');
+    expect(byTestId(TvsScreenView({ i18n: en, state: 'ready', seats: [SELF], removing: null, remove: 'asking', row: () => idle, button: () => idle, dialogButton: () => idle, syncItem: idle }), 'licence-sync')).toHaveLength(0);
   });
 });

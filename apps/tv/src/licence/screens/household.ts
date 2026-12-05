@@ -3,6 +3,7 @@ import type { DeviceInfo } from '@lablo/platform-api';
 import type { SamsungAsk } from '@lablo/platform-tizen/checkout';
 import type { PairSession } from '../../data/engine';
 import type { AppI18n } from '../../i18n';
+import type { SyncSchedule } from '../../sync/sync-schedule';
 import type { LicenceView } from '../licence-schedule';
 
 /**
@@ -83,7 +84,16 @@ export interface HouseholdHost {
    * `samsungList` on the API's base). licence.js makes the Samsung store with it; without it, none.
    */
   samsungList?(ask: SamsungAsk): Promise<LicenceSamsungResult>;
+  /**
+   * The sync with the household (step 80f3: main's schedule, `sync/sync-schedule.ts`): its last
+   * answer and when it came, whether a run is in progress, and "Keep this TV in sync". Without it,
+   * Your TVs has no sync row.
+   */
+  readonly sync?: HouseholdSync;
 }
+
+/** What Your TVs reads of main's sync schedule (step 80f3). */
+export type HouseholdSync = Pick<SyncSchedule, 'last' | 'at' | 'idle' | 'keep'>;
 
 /**
  * The household's buttons for `view`: with no seat, `make` (no code kept) or `add` (a code kept:

@@ -848,6 +848,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       id: () => dataEngine().licenceHouseholdId(),
       // Samsung Checkout's lists (step 76a2): the server's key for each, on the API's base.
       samsungList: (ask) => dataEngine().licenceSamsungList({ base: configRequest.base, ...ask }),
+      // Your TVs' sync row (step 80f3): the schedule's last answer and "Keep this TV in sync".
+      sync,
     },
     platform,
   });

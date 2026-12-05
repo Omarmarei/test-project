@@ -30,6 +30,8 @@ import { openSettings, toSettingsRow } from './settings-rows';
  *
  * - "Make a Lablo code" (73a), then Your TVs: one TV, this one, its label opened on the TV from
  *   the real `seats` route.
+ * - "Keep this TV in sync" (step 80f3): turned off, the TV sends nothing; on again, it syncs with
+ *   the real `sync/pull` and `sync/push` at once, and the row says "Synced just now".
  * - This TV removed (the real `seat/remove`): the list is empty, the server keeps the household and
  *   no seat; the check (let through from here) answers no seat, and the page offers "Type a Lablo
  *   code".
@@ -173,6 +175,31 @@ for (const { locale, tag } of [
         expect(stripIsolates((await page.getByTestId('licence-tv-0').locator('.z-row__name').textContent()) ?? '')).toBe(LABEL);
         await expect(page.getByTestId('licence-tv-0').getByTestId('licence-tv-self')).toBeVisible();
         expect(front.forwarded.filter((f) => f.path === '/v1/licence/seats' && f.method === 'POST').map((f) => f.status)).toEqual([200]);
+      });
+
+      await test.step('"Keep this TV in sync" (step 80f3): off, nothing sent; on again, a sync with the real API at once, "Synced just now"', async () => {
+        const row = page.getByTestId('licence-sync');
+        const synced = (): number[] => front.forwarded.filter((f) => f.path.startsWith('/v1/sync/') && f.method === 'POST').map((f) => f.status);
+        const pulls = (): number[] => front.forwarded.filter((f) => f.path === '/v1/sync/pull' && f.method === 'POST').map((f) => f.status);
+        // On, the default. The app's first pull (10 s after the start) found nothing to sync with when it came
+        // before the code was made ("Not synced yet"), else it synced.
+        await expect(row).toHaveAttribute('data-line', /^(waiting|synced)$/);
+        expect([await row.getAttribute('aria-checked'), await text(page, 'licence-sync-value')]).toEqual(['true', words['backup.on']]);
+        if ((await row.getAttribute('data-line')) === 'waiting') expect(await text(page, 'licence-sync-line')).toBe(words['licence.syncWaiting']);
+        const before = pulls().length;
+        await remote.go('DOWN', 'licence-tvs/sync/0');
+        await remote.press('OK');
+        await expect(row).toHaveAttribute('aria-checked', 'false');
+        expect([await text(page, 'licence-sync-value'), await text(page, 'licence-sync-line')]).toEqual([words['backup.off'], words['licence.syncOff']]);
+        expect(await focus(page)).toBe('licence-tvs/sync/0');
+        await remote.press('OK');
+        await expect(row).toHaveAttribute('data-line', 'synced', { timeout: 60_000 });
+        expect([await row.getAttribute('aria-checked'), await text(page, 'licence-sync-value'), await text(page, 'licence-sync-line')]).toEqual(['true', words['backup.on'], tag === 'ar' ? 'تمت المزامنة للتو.' : 'Synced just now.']);
+        // The `off` run sent nothing; the `on` run pulled (and pushed what the server lacked), each taken.
+        expect(pulls().length).toBe(before + 1);
+        expect(synced().filter((status) => status !== 200)).toEqual([]);
+        expect(synced().length).toBeGreaterThanOrEqual(2);
+        await remote.go('UP', 'licence-tvs/rows/0');
       });
 
       await test.step('this TV removed on the real route: no seat left, the household kept; the page offers "Type a Lablo code"', async () => {

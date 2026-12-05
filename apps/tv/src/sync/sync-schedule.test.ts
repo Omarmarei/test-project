@@ -435,4 +435,24 @@ describe('the sync schedule (step 80e2)', () => {
     await flush();
     expect(t.schedule.idle()).toBe(true);
   });
+
+  it('keeps when each answer came, a worker that died included, set before `last` (step 80f3: Your TVs’ minutes)', async () => {
+    const t = setup();
+    expect([t.schedule.at.value, t.schedule.last.value]).toEqual([0, null]);
+    const seen: Array<[number, SyncRunResult | null]> = [];
+    t.schedule.last.subscribe((last) => void seen.push([t.schedule.at.peek(), last]));
+    t.schedule.start();
+    t.clock.advance(SYNC_START_MS);
+    // The answer's time, not the run's start.
+    t.clock.advance(7_000);
+    await t.answer(SYNCED);
+    t.clock.advance(SYNC_PULL_MS);
+    t.engine.last.reject(new Error('Sync worker failed: unknown error'));
+    await flush();
+    expect(seen).toEqual([
+      [0, null],
+      [T0 + SYNC_START_MS + 7_000, SYNCED],
+      [T0 + SYNC_START_MS + 7_000 + SYNC_PULL_MS, null],
+    ]);
+  });
 });
