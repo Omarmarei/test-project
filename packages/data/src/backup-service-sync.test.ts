@@ -304,7 +304,7 @@ describe('BackupService.upload', () => {
     const v7 = { v: 7, favourites: [], sources: [SOURCE], onboarding: ANSWERS, player: noPlayerMemory(), guides: [], progress: {}, shows: {}, channels: [] };
     await putRaw(s.factory, v7);
     expect(await s.service.upload(DEVICE)).toEqual({ state: 'sent' });
-    expect(held(s.api, DEVICE)).toEqual({ ...v7, v: PROFILE_VERSION });
+    expect(held(s.api, DEVICE)).toEqual({ ...v7, v: PROFILE_VERSION, viewers: [{ id: 'main', name: null, colour: 0, kind: 'adult' }] });
     expect(await stored(s.factory)).toEqual(v7);
   });
 
@@ -610,6 +610,18 @@ describe('BackupService.restore', () => {
     expect(s.derived).toHaveLength(1);
   });
 
+  it('restores the viewers as they were sent, each with its own data (step 81a)', async () => {
+    const place = { positionMs: 1000, lengthMs: null, updated: 3 };
+    const viewers = [
+      { id: 'main', name: 'Main', colour: 3, kind: 'adult' },
+      { id: 'k1', name: 'Sara', colour: 2, kind: 'kids', data: { favourites: [], progress: { 'x:s1:movie:1': place }, shows: {}, channels: [] }, kids: { lists: [], groups: [{ src: 's1', kind: 'live', name: 'Cartoons' }] } },
+    ] as ProfileDoc['viewers'];
+    const doc = docWith([SOURCE], { viewers });
+    const s = await wiped(doc);
+    expect(await s.service.restore(DEVICE)).toMatchObject({ state: 'restored' });
+    expect(await record(s.factory)).toEqual({ id: 'current', savedAt: NOW, doc });
+  });
+
   it('answers the language as `null` when none was picked, and the sources it holds', async () => {
     const s = await wiped(docWith([SOURCE], { onboarding: { language: null, disclaimerAt: 5, consent: true } }));
     expect(await s.service.restore(DEVICE)).toEqual({ state: 'restored', language: null, sources: 1 });
@@ -690,12 +702,12 @@ describe('BackupService.restore', () => {
     const v7 = { v: 7, favourites: [], sources: [SOURCE], onboarding: ANSWERS, player: noPlayerMemory(), guides: [], progress: {}, shows: {}, channels: [] };
     await putBackup(s.api, DEVICE, backupPlain(JSON.stringify(v7)));
     expect(await s.service.restore(DEVICE)).toEqual({ state: 'restored', language: 'ar', sources: 1 });
-    expect(await stored(s.factory)).toEqual({ ...v7, v: PROFILE_VERSION });
+    expect(await stored(s.factory)).toEqual({ ...v7, v: PROFILE_VERSION, viewers: [{ id: 'main', name: null, colour: 0, kind: 'adult' }] });
     // The send record holds what the server has: the older document.
     expect(await kv(s.factory, BACKUP_SENT_KEY)).toEqual(sent(DEVICE, v7));
     expect(await s.service.upload(DEVICE)).toEqual({ state: 'sent' });
     expect(lean(s.api).slice(-1)).toEqual(['PUT device device 200']);
-    expect(held(s.api, DEVICE)).toEqual({ ...v7, v: PROFILE_VERSION });
+    expect(held(s.api, DEVICE)).toEqual({ ...v7, v: PROFILE_VERSION, viewers: [{ id: 'main', name: null, colour: 0, kind: 'adult' }] });
   });
 
   it.each([

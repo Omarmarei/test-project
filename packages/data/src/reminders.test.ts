@@ -208,7 +208,7 @@ describe("applyProfileEdit's reminders (step 68a)", () => {
   it('keeps them in the optional field, and takes the field away with the last', () => {
     const one = edit(emptyProfile(), reminder(10))!;
     expect(one.reminders).toEqual([reminder(10)]);
-    expect(one.v).toBe(9);
+    expect(one.v).toBe(10);
     // (Taken out ahead of its alert: its skip stays, step 68e1.)
     const none = applyProfileEdit(one, { kind: 'reminder', change: { op: 'remove', key: 'x:s1:live:7', start: at(10), now: NOW } })!;
     expect('reminders' in none).toBe(false);

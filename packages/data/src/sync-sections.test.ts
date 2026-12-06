@@ -896,3 +896,21 @@ describe('SECTION_LAYOUTS', () => {
     expect(SECTION_LAYOUTS.sources).toEqual({ caps: [] });
   });
 });
+
+describe('the viewers (step 81a)', () => {
+  it("keeps this TV's viewers as they are at every section's apply (step 81g syncs them)", () => {
+    const viewers = [
+      { id: 'main', name: 'Main', colour: 3, kind: 'adult' },
+      { id: 'v2', name: 'Sara', colour: 2, kind: 'adult', data: { favourites: [fav('x:s1:live:7')], progress: {}, shows: {}, channels: [] } },
+    ] as ProfileDoc['viewers'];
+    const mine = profile({ favourites: [fav('x:s1:live:1')], viewers });
+    const theirs = profile({ follows: [{ text: 'Cedar' }], cleanNames: true });
+    for (const section of SECTIONS) {
+      const out = applySection(mine, section, docOf(section, sectionValues(theirs, section, IDS)), IDS).profile;
+      expect(out.viewers).toEqual(viewers);
+    }
+    // The apply took the other TV's: its follows and clean names.
+    expect(applySection(mine, 'settings', docOf('settings', sectionValues(theirs, 'settings', IDS)), IDS).profile.follows).toEqual([{ text: 'Cedar' }]);
+    expect(applySection(mine, 'lineup', docOf('lineup', sectionValues(theirs, 'lineup', IDS)), IDS).profile.cleanNames).toBe(true);
+  });
+});

@@ -211,7 +211,7 @@ describe('QueryService', () => {
     expect(await client.call('editProfile', episode)).toBe(false);
     expect(await client.call('profile')).toEqual({
       doc: {
-        v: 9,
+        v: 10,
         favourites: [],
         sources: [source],
         onboarding: { language: 'ar', disclaimerAt: null, consent: null },
@@ -220,21 +220,22 @@ describe('QueryService', () => {
         progress: { 'x:s1:movie:201': { positionMs: 30_000, lengthMs: 596_000, updated: 7 }, 'x:s1:episode:3002': { positionMs: 40_000, lengthMs: 300_000, updated: 9 } },
         shows: { 'x:s1:series:301': { episode: 'x:s1:episode:3002', watched: false, updated: 9 } },
         channels: [],
+        viewers: [{ id: 'main', name: null, colour: 0, kind: 'adult' }],
       },
       newer: false,
       migratedFrom: null,
     });
     // A version 1 profile (step 7) is upgraded when the app reads it.
     await transact(db, STORE.profile, 'readwrite', (tx) => tx.objectStore(STORE.profile).put({ id: 'current', savedAt: 0, doc: { v: 1, favourites: [] } }));
-    expect(await client.call('profile')).toMatchObject({ migratedFrom: 1, doc: { v: 9, sources: [], onboarding: { language: null }, player: { last: null }, guides: [], progress: {}, shows: {}, channels: [] } });
+    expect(await client.call('profile')).toMatchObject({ migratedFrom: 1, doc: { v: 10, sources: [], onboarding: { language: null }, player: { last: null }, guides: [], progress: {}, shows: {}, channels: [], viewers: [{ id: 'main', name: null, colour: 0, kind: 'adult' }] } });
     // A version 3 profile's guide link moves to the guide list.
     const v3 = { v: 3, favourites: [], sources: [{ ...source, epgUrl: 'http://g.test/b.xml' }], onboarding: { language: null, disclaimerAt: null, consent: null }, player: {} };
     await transact(db, STORE.profile, 'readwrite', (tx) => tx.objectStore(STORE.profile).put({ id: 'current', savedAt: 0, doc: v3 }));
-    expect(await client.call('profile')).toMatchObject({ migratedFrom: 3, doc: { v: 9, sources: [source], guides: [{ id: 's1', url: 'http://g.test/b.xml' }], progress: {}, shows: {}, channels: [] } });
+    expect(await client.call('profile')).toMatchObject({ migratedFrom: 3, doc: { v: 10, sources: [source], guides: [{ id: 's1', url: 'http://g.test/b.xml' }], progress: {}, shows: {}, channels: [] } });
     // A profile from a newer app version is shown and never written over.
-    await transact(db, STORE.profile, 'readwrite', (tx) => tx.objectStore(STORE.profile).put({ id: 'current', savedAt: 0, doc: { v: 10, sources: [] } }));
+    await transact(db, STORE.profile, 'readwrite', (tx) => tx.objectStore(STORE.profile).put({ id: 'current', savedAt: 0, doc: { v: 11, sources: [] } }));
     expect(await client.call('editProfile', { kind: 'answers', answers: { consent: true } })).toBe(false);
-    expect(await client.call('profile')).toEqual({ doc: { v: 10, sources: [] }, newer: true, migratedFrom: null });
+    expect(await client.call('profile')).toEqual({ doc: { v: 11, sources: [] }, newer: true, migratedFrom: null });
     db.close();
   });
 
@@ -248,7 +249,7 @@ describe('QueryService', () => {
     const reminder = { key: 'x:s1:live:7', start: now / 60_000 + 30, end: now / 60_000 + 60, title: 'Late show' };
     expect(await client.call('editProfile', { kind: 'reminder', change: { op: 'add', reminder, now } })).toBe(true);
     expect(await client.call('editProfile', { kind: 'reminder', change: { op: 'add', reminder, now } })).toBe(false);
-    expect((await client.call('profile'))!.doc).toMatchObject({ v: 9, reminders: [reminder] });
+    expect((await client.call('profile'))!.doc).toMatchObject({ v: 10, reminders: [reminder] });
     expect(await client.call('editProfile', { kind: 'reminder', change: { op: 'remove', key: reminder.key, start: reminder.start, now } })).toBe(true);
     expect('reminders' in (await client.call('profile'))!.doc).toBe(false);
     db.close();
@@ -262,7 +263,7 @@ describe('QueryService', () => {
     const client = createDataClient(port2 as unknown as RpcPort);
     expect(await client.call('editProfile', { kind: 'follow', change: { op: 'add', text: ' Clock  and tone ' } })).toBe(true);
     expect(await client.call('editProfile', { kind: 'follow', change: { op: 'add', text: 'clock and tone' } })).toBe(false);
-    expect((await client.call('profile'))!.doc).toMatchObject({ v: 9, follows: [{ text: 'Clock and tone' }] });
+    expect((await client.call('profile'))!.doc).toMatchObject({ v: 10, follows: [{ text: 'Clock and tone' }] });
     expect(await client.call('editProfile', { kind: 'follow', change: { op: 'remove', text: 'Clock and tone' } })).toBe(true);
     expect('follows' in (await client.call('profile'))!.doc).toBe(false);
     db.close();
@@ -276,7 +277,7 @@ describe('QueryService', () => {
     const client = createDataClient(port2 as unknown as RpcPort);
     const city = { id: 104515, label: { en: 'Makkah, Saudi Arabia', ar: 'مكة، السعودية' }, country: 'SA', latitude: 21.43, longitude: 39.83 };
     expect(await client.call('editProfile', { kind: 'prayer', prayer: { city, method: 'ummAlQura', adjust: { fajr: 0, isha: 2 } } })).toBe(true);
-    expect((await client.call('profile'))!.doc).toMatchObject({ v: 9, prayer: { city, method: 'ummAlQura', adjust: { isha: 2 } } });
+    expect((await client.call('profile'))!.doc).toMatchObject({ v: 10, prayer: { city, method: 'ummAlQura', adjust: { isha: 2 } } });
     expect(await client.call('editProfile', { kind: 'prayer', prayer: { city, method: 'ummAlQura', adjust: { isha: 2 } } })).toBe(false);
     expect(await client.call('editProfile', { kind: 'prayer', prayer: { city, method: 'gulf' as 'mwl' } })).toBe(false);
     expect(await client.call('editProfile', { kind: 'prayer', prayer: { city, method: 'mwl', asr: 'hanafi' } })).toBe(true);
@@ -295,7 +296,7 @@ describe('QueryService', () => {
     const client = createDataClient(port2 as unknown as RpcPort);
     expect(await client.call('editProfile', { kind: 'hijri', hijri: {} })).toBe(false);
     expect(await client.call('editProfile', { kind: 'hijri', hijri: { show: true } })).toBe(true);
-    expect((await client.call('profile'))!.doc).toMatchObject({ v: 9, hijri: { show: true } });
+    expect((await client.call('profile'))!.doc).toMatchObject({ v: 10, hijri: { show: true } });
     expect(await client.call('editProfile', { kind: 'hijri', hijri: { show: true } })).toBe(false);
     expect(await client.call('editProfile', { kind: 'hijri', hijri: { show: true, adjust: -1 } })).toBe(true);
     expect((await client.call('profile'))!.doc.hijri).toEqual({ show: true, adjust: -1 });
@@ -312,7 +313,7 @@ describe('QueryService', () => {
     const client = createDataClient(port2 as unknown as RpcPort);
     expect(await client.call('editProfile', { kind: 'prayerOff', off: false })).toBe(false);
     expect(await client.call('editProfile', { kind: 'prayerOff', off: true })).toBe(true);
-    expect((await client.call('profile'))!.doc).toMatchObject({ v: 9, prayerOff: true });
+    expect((await client.call('profile'))!.doc).toMatchObject({ v: 10, prayerOff: true });
     expect(await client.call('editProfile', { kind: 'prayerOff', off: true })).toBe(false);
     expect(await client.call('editProfile', { kind: 'prayerOff', off: false })).toBe(true);
     expect('prayerOff' in (await client.call('profile'))!.doc).toBe(false);

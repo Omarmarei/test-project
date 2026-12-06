@@ -20,7 +20,8 @@
  * (`channels`, the latest `MAX_CHANNELS`). Version 8 (step 31d2b1) adds the M3U file sent from the
  * phone. Version 9 (step 32d4a) lets a source lack its login and a guide its link
  * (`SourceWithoutLogin`, `GuideWithoutLink`: a backup made without them brought them back), and
- * keeps the backup's choice (`backupLogins`). Later steps add fields with a migration each, or as
+ * keeps the backup's choice (`backupLogins`). Version 10 (step 81a) adds the viewers (`viewers`,
+ * viewers.ts): the main one keeps the fields above, viewers 2 to 5 their own in `data`. Later steps add fields with a migration each, or as
  * optional fields that need none (`PlayerMemoryDoc.picture`, step 20c2b; `epgOffsets`, step 24b;
  * `epgOverrides`, step 24d; `ShowProgress.more`, step 27d; `noticesShown`, step 30c2a;
  * `telemetry`, step 33b1; `favouriteLists`, `hiddenGroups` and `groupOrder`, step 35a;
@@ -58,6 +59,8 @@ import { STORE } from './schema';
 import { isQuotaError } from './storage-room';
 import type { StampOptions } from './sync-write';
 import { stampProfileWrite } from './sync-write';
+import type { Viewer } from './viewers';
+import { mainViewer } from './viewers';
 
 /** How the restores below are stamped (step 80d3b2). */
 const RESTORE: StampOptions = { restore: true };
@@ -390,8 +393,18 @@ export type ProfileV9 = Omit<ProfileV8, 'v' | 'sources' | 'guides'> & {
   prayerOff?: true;
 };
 
+export type ProfileV10 = Omit<ProfileV9, 'v'> & {
+  v: 10;
+  /**
+   * The viewers (step 81a, viewers.ts), the main one first: its favourites, lists, channels played
+   * last, places and episodes are the fields above; viewers 2 to 5 keep theirs in `data`. Read
+   * through `viewersOf`, and served one viewer at a time through `asViewer`.
+   */
+  viewers: Viewer[];
+};
+
 /** The current profile shape. */
-export type ProfileDoc = ProfileV9;
+export type ProfileDoc = ProfileV10;
 
 /** Track choices kept; a new content past this drops the one changed longest ago. */
 export const MAX_TRACK_CHOICES = 300;
@@ -427,6 +440,9 @@ export const PROFILE_MIGRATIONS: readonly ProfileMigration[] = [
   // 8 → 9 (step 32d4a): every version 8 source and guide has its login. Only the version: an older
   // app can't use a source without its login, and never saves over a newer document.
   (doc) => ({ ...doc, v: 9 }),
+  // 9 → 10 (step 81a): the main viewer alone, with everything there is (it stays where it is). The
+  // bump keeps an older app, which never saves over a newer document, from dropping viewers 2 to 5.
+  (doc) => ({ ...doc, v: 10, viewers: [mainViewer()] }),
 ];
 
 export const PROFILE_VERSION = PROFILE_MIGRATIONS.length + 1;
@@ -461,7 +477,7 @@ export function noPlayerMemory(): PlayerMemoryDoc {
 }
 
 export function emptyProfile(): ProfileDoc {
-  return { v: 9, favourites: [], sources: [], onboarding: noAnswers(), player: noPlayerMemory(), guides: [], progress: {}, shows: {}, channels: [] };
+  return { v: 10, favourites: [], sources: [], onboarding: noAnswers(), player: noPlayerMemory(), guides: [], progress: {}, shows: {}, channels: [], viewers: [mainViewer()] };
 }
 
 /** Version 6's last channel as the list of channels played last: itself, or none (step 28b2). */

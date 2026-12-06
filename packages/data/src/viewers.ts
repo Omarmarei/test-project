@@ -1,0 +1,251 @@
+/**
+ * Viewer profiles (RELAY step 81a, PLAN-2 §6.9; profile version 10): up to `MAX_VIEWERS` people
+ * on one TV, each with a name, a colour and a kind, and with their own favourites, lists, channels
+ * played last, movies' places and shows' episodes (`VIEWER_FIELDS`).
+ *
+ * - **The main viewer** is `viewers[0]` (id `MAIN_VIEWER`). Its data are the profile's own fields,
+ *   as before version 10, so it keeps no `data`. It is always an adult, and is never removed:
+ *   Settings, and leaving a kids viewer, need an adult.
+ * - **Viewers 2 to 5** keep the same fields in their `data`.
+ * - **The rest is shared** (sources, guides, channel edits, groups, parental, prayer…) or each
+ *   TV's own (the onboarding answers, reminders, what the player keeps), at the top level.
+ *
+ * Code that reads the top-level fields serves any viewer through `asViewer`, which swaps that
+ * viewer's data to the top and keeps the main viewer's in `viewers[0].data`; `fromViewer` swaps
+ * them back. A projection saved by mistake loses nothing: every viewer's data is still in it.
+ *
+ * Imports nothing at run time but parental.ts (which imports nothing), and uses no `Map`, `Set`,
+ * regular expression or array spread: the query and sync workers read it.
+ */
+
+import type { FavouriteList } from './favourite-lists';
+import type { LockRef } from './parental';
+import { isLockRef } from './parental';
+import type { FavouriteRef, LastChannel, ProfileDoc, ShowProgress, WatchProgress } from './profile';
+
+/** The most viewers a TV keeps, the main one among them. */
+export const MAX_VIEWERS = 5;
+/** The colours a viewer can take (indexes into the UI's palette). */
+export const VIEWER_COLOURS = 8;
+/** The longest name a viewer keeps, in UTF-16 code units. */
+export const VIEWER_NAME_MAX = 20;
+/** The main viewer's id (`viewers[0]`). */
+export const MAIN_VIEWER = 'main';
+/** A viewer's id: 1 to 16 lower-case letters or digits (sync keys a viewer's items by `<id>/`). */
+export const VIEWER_ID_MAX = 16;
+
+/**
+ * What viewers 2 to 5 keep at most (step 81a; step 81b holds edits to them): half the main
+ * viewer's favourites, lists, places and shows, as many channels played last (`MAX_CHANNELS`), the
+ * same list size (`MAX_LIST_ITEMS`). So five viewers, each at every cap, and a large household's
+ * shared parts back up in one plaintext with room to spare (viewers.test.ts' large household:
+ * about 294 KB of the ciphertext's 383 KB; at the main viewer's caps, five were 452 KB).
+ */
+export const VIEWER_CAPS = { favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 20 } as const;
+
+export type ViewerKind = 'adult' | 'kids';
+
+/** What each viewer has of its own: the main viewer's at the profile's top level, the others' in `data`. */
+export type ViewerData = {
+  favourites: FavouriteRef[];
+  /** Absent: no lists of its own (as the profile's own field). */
+  favouriteLists?: FavouriteList[];
+  progress: Record<string, WatchProgress>;
+  shows: Record<string, ShowProgress>;
+  channels: LastChannel[];
+};
+
+/** A kids viewer's allow-list: its own lists by id, and the groups it may open (step 81b). */
+export type KidsAllow = { lists: string[]; groups: LockRef[] };
+
+export type Viewer = {
+  id: string;
+  /** `null`: the UI's default name, in its language. */
+  name: string | null;
+  colour: number;
+  kind: ViewerKind;
+  /** Viewers 2 to 5 only (absent: nothing of its own yet). */
+  data?: ViewerData;
+  /** Kids viewers only. */
+  kids?: KidsAllow;
+};
+
+/** The profile's fields that are each viewer's own, in a stored document's order. */
+export const VIEWER_FIELDS: readonly (keyof ViewerData)[] = ['favourites', 'favouriteLists', 'progress', 'shows', 'channels'];
+
+/** The main viewer as version 10's migration adds it: no name yet, the first colour. */
+export function mainViewer(): Viewer {
+  return { id: MAIN_VIEWER, name: null, colour: 0, kind: 'adult' };
+}
+
+/** Whether `value` is a viewer's id: 1 to `VIEWER_ID_MAX` ASCII lower-case letters or digits. */
+export function isViewerId(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > VIEWER_ID_MAX) return false;
+  for (let i = 0; i < value.length; i += 1) {
+    const c = value.charCodeAt(i);
+    if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57))) return false;
+  }
+  return true;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function nameOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const name = value.trim();
+  return name === '' ? null : name.length > VIEWER_NAME_MAX ? name.slice(0, VIEWER_NAME_MAX) : name;
+}
+
+function colourOf(value: unknown): number {
+  return typeof value === 'number' && value % 1 === 0 && value >= 0 && value < VIEWER_COLOURS ? value : 0;
+}
+
+/** A viewer's data as stored, each field of the wrong type read as empty. Copies the containers only. */
+function dataOf(value: unknown): ViewerData {
+  const stored = isObject(value) ? value : {};
+  const data: ViewerData = {
+    favourites: Array.isArray(stored['favourites']) ? (stored['favourites'].slice() as FavouriteRef[]) : [],
+    progress: isObject(stored['progress']) ? ({ ...stored['progress'] } as Record<string, WatchProgress>) : {},
+    shows: isObject(stored['shows']) ? ({ ...stored['shows'] } as Record<string, ShowProgress>) : {},
+    channels: Array.isArray(stored['channels']) ? (stored['channels'].slice() as LastChannel[]) : [],
+  };
+  if (Array.isArray(stored['favouriteLists'])) data.favouriteLists = stored['favouriteLists'].slice() as FavouriteList[];
+  return data;
+}
+
+function kidsOf(value: unknown): KidsAllow {
+  const stored = isObject(value) ? value : {};
+  const lists: string[] = [];
+  const groups: LockRef[] = [];
+  const storedLists = Array.isArray(stored['lists']) ? stored['lists'] : [];
+  for (let i = 0; i < storedLists.length; i += 1) {
+    const id: unknown = storedLists[i];
+    if (typeof id === 'string' && id !== '' && lists.indexOf(id) === -1) lists.push(id);
+  }
+  const storedGroups = Array.isArray(stored['groups']) ? stored['groups'] : [];
+  for (let i = 0; i < storedGroups.length; i += 1) {
+    const group: unknown = storedGroups[i];
+    if (isLockRef(group)) groups.push({ src: group.src, kind: group.kind, name: group.name });
+  }
+  return { lists, groups };
+}
+
+/**
+ * The viewers of a profile document of any version, the main one first: before version 10, or
+ * with no readable list, the main viewer alone.
+ *
+ * - The main viewer's name and colour are read; it is always `MAIN_VIEWER`, an adult, with no
+ *   `data` or `kids`.
+ * - Another entry is left out (it stays in the document) when it isn't an object, its id isn't a
+ *   viewer's id or is one already read (`MAIN_VIEWER` among them), or its kind is neither: a kind
+ *   read wrong would let a child into Settings, or an adult into a kids viewer.
+ * - A name that isn't a string, or is blank, is `null`; a longer one is cut to `VIEWER_NAME_MAX`. A
+ *   colour that isn't one is the first.
+ * - At most `MAX_VIEWERS`.
+ */
+export function viewersOf(doc: unknown): Viewer[] {
+  const stored = isObject(doc) ? doc['viewers'] : undefined;
+  const main = mainViewer();
+  if (!Array.isArray(stored) || stored.length === 0) return [main];
+  const first: unknown = stored[0];
+  if (isObject(first)) {
+    main.name = nameOf(first['name']);
+    main.colour = colourOf(first['colour']);
+  }
+  const out: Viewer[] = [main];
+  const at = readable(stored);
+  for (let r = 0; r < at.length; r += 1) {
+    const entry = stored[at[r]!] as Record<string, unknown>;
+    const kind = entry['kind'] as ViewerKind;
+    const viewer: Viewer = { id: entry['id'] as string, name: nameOf(entry['name']), colour: colourOf(entry['colour']), kind, data: dataOf(entry['data']) };
+    if (kind === 'kids') viewer.kids = kidsOf(entry['kids']);
+    out.push(viewer);
+  }
+  return out;
+}
+
+/** The indexes in `stored` of the entries after the first that `viewersOf` reads, in order (at most `MAX_VIEWERS - 1`). */
+function readable(stored: readonly unknown[]): number[] {
+  const at: number[] = [];
+  const seen: Record<string, true> = Object.create(null) as Record<string, true>;
+  seen[MAIN_VIEWER] = true;
+  for (let i = 1; i < stored.length && at.length < MAX_VIEWERS - 1; i += 1) {
+    const entry: unknown = stored[i];
+    if (!isObject(entry)) continue;
+    const id = entry['id'];
+    const kind = entry['kind'];
+    if (!isViewerId(id) || seen[id] === true || (kind !== 'adult' && kind !== 'kids')) continue;
+    seen[id] = true;
+    at.push(i);
+  }
+  return at;
+}
+
+/** The index in `stored` of the entry `viewersOf` reads as viewer `id`, or -1. */
+function storedIndex(stored: readonly unknown[], id: string): number {
+  const at = readable(stored);
+  for (let r = 0; r < at.length; r += 1) if ((stored[at[r]!] as Record<string, unknown>)['id'] === id) return at[r]!;
+  return -1;
+}
+
+/** `doc`'s own fields of `VIEWER_FIELDS` as a viewer's data (no `favouriteLists` when it has none). */
+function topData(doc: ProfileDoc): ViewerData {
+  const data: ViewerData = { favourites: doc.favourites, progress: doc.progress, shows: doc.shows, channels: doc.channels };
+  if (doc.favouriteLists !== undefined) data.favouriteLists = doc.favouriteLists;
+  return data;
+}
+
+/** `doc` with `data` as its own fields of `VIEWER_FIELDS`. */
+function withTop(doc: ProfileDoc, data: ViewerData): ProfileDoc {
+  const next: ProfileDoc = { ...doc, favourites: data.favourites, progress: data.progress, shows: data.shows, channels: data.channels };
+  if (data.favouriteLists === undefined) delete next.favouriteLists;
+  else next.favouriteLists = data.favouriteLists;
+  return next;
+}
+
+/** `entry` (an object) with `data` in place, or without it when `data` is `undefined`. */
+function withData(entry: unknown, data: ViewerData | undefined): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...(entry as Record<string, unknown>) };
+  if (data === undefined) delete next['data'];
+  else next['data'] = data;
+  return next;
+}
+
+/**
+ * The profile as viewer `id` sees it: its data as the profile's own fields, the main viewer's kept
+ * in `viewers[0].data`, the shared and per-TV fields as they are. The main viewer's is `doc`
+ * itself; a viewer `viewersOf` doesn't read, `null`. Copies nothing it doesn't change.
+ */
+export function asViewer(doc: ProfileDoc, id: string): ProfileDoc | null {
+  if (id === MAIN_VIEWER) return doc;
+  const stored: unknown = (doc as { viewers?: unknown }).viewers;
+  if (!Array.isArray(stored) || !isObject(stored[0])) return null;
+  const at = storedIndex(stored, id);
+  if (at === -1) return null;
+  const viewers = stored.slice();
+  viewers[0] = withData(stored[0], topData(doc));
+  viewers[at] = withData(stored[at], undefined);
+  const next = withTop(doc, dataOf((stored[at] as Record<string, unknown>)['data']));
+  next.viewers = viewers as ProfileDoc['viewers'];
+  return next;
+}
+
+/**
+ * `asViewer`'s inverse: the profile as stored from viewer `id`'s view of it, with what that
+ * viewer changed of its own in its `data` and any change to the shared fields kept. Throws when
+ * `projected` isn't such a view (the main viewer's data isn't in `viewers[0].data`).
+ */
+export function fromViewer(projected: ProfileDoc, id: string): ProfileDoc {
+  if (id === MAIN_VIEWER) return projected;
+  const stored: unknown = (projected as { viewers?: unknown }).viewers;
+  const first: unknown = Array.isArray(stored) ? stored[0] : undefined;
+  if (!Array.isArray(stored) || !isObject(first) || !isObject(first['data'])) throw new Error('fromViewer: not a view of the profile');
+  const at = storedIndex(stored, id);
+  if (at === -1) throw new Error('fromViewer: no such viewer');
+  const viewers = stored.slice();
+  viewers[0] = withData(first, undefined);
+  viewers[at] = withData(stored[at], topData(projected));
+  const next = withTop(projected, dataOf(first['data']));
+  next.viewers = viewers as ProfileDoc['viewers'];
+  return next;
+}

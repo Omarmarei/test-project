@@ -160,8 +160,8 @@ describe("the profile's parental edit (step 38)", () => {
     expect(applyProfileEdit(base(), { kind: 'parental', change: { op: 'adult', on: true } })).toBeNull();
   });
 
-  it('needs no migration: the profile stays at version 9', () => {
-    expect(base().v).toBe(9);
+  it('needs no migration: the profile stays at version 10', () => {
+    expect(base().v).toBe(10);
     expect('parental' in base()).toBe(false);
   });
 });

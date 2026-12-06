@@ -118,7 +118,7 @@ describe("applyProfileEdit's follows (step 68d1)", () => {
   it('keeps them in the optional field, and takes the field away with the last', () => {
     const one = applyProfileEdit(emptyProfile(), { kind: 'follow', change: { op: 'add', text: 'Clock' } })!;
     expect(one.follows).toEqual([{ text: 'Clock' }]);
-    expect(one.v).toBe(9);
+    expect(one.v).toBe(10);
     const none = applyProfileEdit(one, { kind: 'follow', change: { op: 'remove', text: 'Clock' } })!;
     expect('follows' in none).toBe(false);
     expect(none).toEqual(emptyProfile());
@@ -171,7 +171,7 @@ describe('"Remind me of all": a follow’s switch (step 68e1)', () => {
     const one: ProfileDoc = { ...emptyProfile(), follows: [{ text: 'Clock' }] };
     const on = applyProfileEdit(one, { kind: 'follow', change: { op: 'remind', text: 'Clock', on: true } })!;
     expect(on.follows).toEqual([{ text: 'Clock', remind: true }]);
-    expect(on.v).toBe(9);
+    expect(on.v).toBe(10);
     expect(applyProfileEdit(on, { kind: 'follow', change: { op: 'remind', text: 'Clock', on: true } })).toBeNull();
     expect(applyProfileEdit(on, { kind: 'follow', change: { op: 'remind', text: 'Clock', on: false } })).toEqual(one);
   });
