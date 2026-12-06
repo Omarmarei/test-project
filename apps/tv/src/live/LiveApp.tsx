@@ -36,6 +36,7 @@ import { SEARCH_SCREEN } from '../search/search-state';
 import type { CityPickerHost } from '../lazy/cities-file';
 import type { LicenceFileHost } from '../lazy/licence-file';
 import type { RemoteFileHost } from '../lazy/remote-file';
+import type { ViewersHost } from '../lazy/startup-file';
 import type { LicenceView } from '../licence/licence-schedule';
 import { licenceChip } from '../licence/licence-chip';
 import type { LazyFile } from '../lazy/lazy-file';
@@ -211,6 +212,7 @@ function LiveScreen({
   licence,
   licencePage,
   remotePage,
+  viewersPage,
 }: {
   live: Live;
   i18n: AppI18n;
@@ -242,6 +244,8 @@ function LiveScreen({
   licencePage: LicenceFileHost | null;
   /** remote.js (step 78a1): its loading screen, then the phone remote's screen it gives. */
   remotePage: RemoteFileHost | null;
+  /** startup.js for Settings › "Viewers" (step 81d1): its loading screen, then the page it gives. */
+  viewersPage: ViewersHost | null;
 }) {
   const { t } = i18n;
   const { binding, home } = live;
@@ -256,7 +260,9 @@ function LiveScreen({
           ? licencePage.file
           : remotePage !== null && focus.screen === remotePage.file.id
             ? remotePage.file
-            : null;
+            : viewersPage !== null && focus.screen === viewersPage.file.id
+              ? viewersPage.file
+              : null;
   if (loading !== null) {
     const phase = loading.phase.value;
     if (phase !== 'quiet') return <LoadingScreen phase={phase} i18n={i18n} binding={binding} focus={focus} />;
@@ -284,6 +290,9 @@ function LiveScreen({
   // The phone remote's screen (step 78a1), once remote.js is in, paints instead of the screen under it.
   const remote = remotePage === null ? null : remotePage.file.loaded.value;
   if (remote !== null && remote.screens.indexOf(focus.screen) !== -1) return <remote.Screen companion={remote.companion} i18n={i18n} binding={binding} focus={focus} />;
+  // Settings › "Viewers" (step 81d1), once startup.js is in, paints instead of the settings under it.
+  const people = viewersPage === null ? null : viewersPage.file.loaded.value;
+  if (people !== null && people.screens.indexOf(focus.screen) !== -1) return <people.Screen page={people.page} i18n={i18n} binding={binding} focus={focus} />;
   // The guide (step 23c) paints instead of the live screen, with its programme details (24a) or its cell on air's menu (66c) over it; the player opens over it.
   if (guide !== null && (focus.screen === GUIDE_SCREEN || focus.screen === DETAILS_SCREEN || focus.screen === NOW_SCREEN)) return <GuideScreen guide={guide} i18n={i18n} binding={binding} focus={focus} clock={live.clock.value} listVersion={live.version.value} mapping={loaded === null ? null : loaded.settings.mapping} />;
   // The movies screen (step 26a) paints instead of the live screen.
@@ -494,6 +503,8 @@ interface Props {
   readonly licencePage?: LicenceFileHost | null;
   /** remote.js (step 78a1): the phone remote's screen. */
   readonly remotePage?: RemoteFileHost | null;
+  /** startup.js's Settings › "Viewers" (step 81d1). */
+  readonly viewersPage?: ViewersHost | null;
   /** The page's language is in (`<html lang>` set): at the start, and after each switch (step 79b3b: the helper listener's language). */
   readonly onLanguage?: () => void;
 }
@@ -506,7 +517,7 @@ interface Props {
  * first (step 61d: ar.js): the spinner, or on a switch the old language, stays meanwhile; a file
  * that fails gives English in the region.
  */
-export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull, ramadan = null, hijri = null, licence = null, licencePage = null, remotePage = null, onLanguage }: Props) {
+export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull, ramadan = null, hijri = null, licence = null, licencePage = null, remotePage = null, viewersPage = null, onLanguage }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
   useEffect(() => {
     let closed = false;
@@ -556,5 +567,5 @@ export function LiveApp({ platform, live, language, player = null, settings = nu
       </main>
     );
   }
-  return <LiveScreen live={live} i18n={i18n.value} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} shelves={home} parental={parental} favourites={favourites} storageFull={storageFull?.value === true} ramadan={ramadan} hijri={hijri} licence={licence} licencePage={licencePage} remotePage={remotePage} />;
+  return <LiveScreen live={live} i18n={i18n.value} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} shelves={home} parental={parental} favourites={favourites} storageFull={storageFull?.value === true} ramadan={ramadan} hijri={hijri} licence={licence} licencePage={licencePage} remotePage={remotePage} viewersPage={viewersPage} />;
 }

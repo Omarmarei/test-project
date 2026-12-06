@@ -27,7 +27,7 @@ import { createLicenceFileHost } from './lazy/licence-file';
 import type { RemoteFileHost } from './lazy/remote-file';
 import { createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './lazy/remote-file';
 import { createHelperLink, linkedHelpers } from './lazy/helper-link';
-import { loadStartup } from './lazy/startup-file';
+import { createViewersHost, loadStartup } from './lazy/startup-file';
 import { HelperMarkRoot, loadMarkOnConnect } from './lazy/helper-mark-root';
 import { serveHelpers } from './lazy/helper-serve';
 import { createLazyFile } from './lazy/lazy-file';
@@ -640,7 +640,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   };
   // "Who's watching?" (step 81c3): with more than one viewer, the header's button and Settings' row start the app again on the
   // plain address, and the start asks. So no screen stays on the viewer before, and main reads nothing again.
-  const switchViewer = several ? () => startAgain(plainUrl(location.href)) : undefined;
+  const plainStart = (): void => startAgain(plainUrl(location.href));
+  const switchViewer = several ? plainStart : undefined;
   const live = createLive({
     platform,
     engine: dataEngine(),
@@ -865,6 +866,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   });
   // remote.js (step 78a1): the phone remote, loaded the first time Settings' "Phone remote" or the live list's yellow key opens it;
   // its companion worker opens a room on the relay, and the QR leads the phone to the API's `/r`.
+  // Settings › "Viewers" (step 81d1), in startup.js behind its own loading screen: its Back starts the app again when
+  // the TV went from one viewer to more, or back, so the header's button, Settings' row and the picker follow.
+  const viewersPage = createViewersHost({ nav: live.nav, engine: dataEngine(), platform, several, restart: plainStart });
   const remotePage = createRemoteFileHost({
     nav: live.nav,
     session: () => dataEngine().relay(),
@@ -1079,6 +1083,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     helpers: linkedHelpers(dataEngine(), helperLink),
     // Settings › "Who's watching?" (step 81c3): the row only with more than one viewer.
     viewers: switchViewer && { open: switchViewer },
+    // Settings › "Viewers" (step 81d1).
+    viewerList: { open: () => viewersPage.open() },
   };
   // settings.js loads the first time Settings opens (or the guide's "Guide channel"): a loading screen meanwhile, Back cancels.
   const settings = createLazyFile<LoadedSettings>({
@@ -1104,7 +1110,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       home.catalogChanged();
     },
     // (The plain address: after a restore, `restored=1` would show "Welcome back" again, step 81c3.)
-    restart: () => startAgain(plainUrl(location.href)),
+    restart: plainStart,
     // The no-PIN dialog's "Set a PIN" (step 38c2): settings.js's login check first.
     check: (matched) =>
       settings.use((file) => {
@@ -1250,7 +1256,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   const ramadan = computed(() => ramadanCountdown(prayer.active.value, live.clock.value, prayer.adjust.value));
   const hijriDate = computed(() => shownHijri(prayer.shownHijri.value, live.clock.value));
   showFocus(live.nav);
-  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} licence={licence.view} licencePage={licencePage} remotePage={remotePage} onLanguage={listenForHelpers} />, into);
+  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} licence={licence.view} licencePage={licencePage} remotePage={remotePage} viewersPage={viewersPage} onLanguage={listenForHelpers} />, into);
   paint();
   // The player's engines (AVPlay's object on Tizen) take most of a second to make on the Samsung TV
   // (step 39s4): made once the live screen has painted, while the query worker answers the check

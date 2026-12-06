@@ -166,6 +166,8 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   readonly helpers?: HelpersEngine;
   /** "Who's watching?" (step 81c3): main's start again, where the start asks; given only while the TV has more than one viewer, else no row. */
   readonly viewers?: { open(): void };
+  /** "Viewers" (step 81d1): opens the page (startup.js, main's host); without it there is no row. */
+  readonly viewerList?: { open(): void };
 }
 
 export interface Settings {
@@ -290,6 +292,7 @@ export function createSettings(options: SettingsOptions): Settings {
   const remote = options.remote;
   const helpers = options.helpers === undefined ? null : createHelpersPage(nav, options.helpers);
   const viewers = options.viewers;
+  const viewerList = options.viewerList;
   // The rows: worked out at each opening ("Licence" follows the licence's state, step 72b).
   const listed = (): SettingsItem[] =>
     SETTINGS_ITEMS.filter(
@@ -307,7 +310,8 @@ export function createSettings(options: SettingsOptions): Settings {
         (item !== 'prayer' || prayer !== null) &&
         (item !== 'remote' || remote !== undefined) &&
         (item !== 'helpers' || helpers !== null) &&
-        (item !== 'viewers' || viewers !== undefined),
+        (item !== 'viewers' || viewers !== undefined) &&
+        (item !== 'viewerList' || viewerList !== undefined),
     );
   let items = listed();
   let list: Screen | null = null;
@@ -338,6 +342,7 @@ export function createSettings(options: SettingsOptions): Settings {
         else if (item === 'remote') remote?.open();
         else if (item === 'helpers') helpers?.open();
         else if (item === 'viewers') viewers?.open();
+        else if (item === 'viewerList') viewerList?.open();
       },
     });
     // The usage reports' row shows the stored switch, read again at each opening.

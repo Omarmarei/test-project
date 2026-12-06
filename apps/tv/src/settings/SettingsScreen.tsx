@@ -457,6 +457,7 @@ export function itemText(t: Translate, id: SettingsItem): { name: string; hint: 
   if (id === 'remote') return { name: t('settings.remote'), hint: t('settings.remoteHint') };
   if (id === 'helpers') return { name: t('settings.helpers'), hint: t('settings.helpersHint') };
   if (id === 'viewers') return { name: t('viewers.switch'), hint: t('settings.viewersHint') };
+  if (id === 'viewerList') return { name: t('settings.viewerList'), hint: t('settings.viewerListHint') };
   if (id === 'telemetry') return { name: t('settings.telemetry'), hint: t('settings.telemetryOnHint') };
   if (id === 'backup') return { name: t('settings.backup'), hint: t('settings.backupHint') };
   return id === 'sources' ? { name: t('settings.sources'), hint: t('settings.sourcesHint') } : { name: t('settings.guides'), hint: t('settings.guidesHint') };

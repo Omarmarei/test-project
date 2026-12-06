@@ -580,6 +580,9 @@ export const EN = {
   // Switching viewer (RELAY step 81c3): Settings' row (its name and line) and the live header's button, with more than one viewer.
   'viewers.switch': "Who's watching?",
   'settings.viewersHint': 'Switch to another viewer. Lablo starts again.',
+  // Settings › "Viewers" (RELAY step 81d1): the row (its name and line), and the page's title in startup.js.
+  'settings.viewerList': 'Viewers',
+  'settings.viewerListHint': 'Add a viewer, or change a name or a colour',
   'helpers.intro': 'These phones can help with Lablo from anywhere while it is open. Press OK on one to remove it.',
   'helpers.none': 'No phones yet. A phone using Phone remote can ask to help from its page.',
   'helpers.added': 'Added {date}',

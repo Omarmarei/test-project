@@ -20,7 +20,7 @@
 
 import type { FavouriteList } from './favourite-lists';
 import type { LockRef } from './parental';
-import { isLockRef } from './parental';
+import { isLockRef, parentalOf } from './parental';
 import type { FavouriteRef, LastChannel, ProfileDoc, ShowProgress, WatchProgress } from './profile';
 
 /** The most viewers a TV keeps, the main one among them. */
@@ -105,8 +105,12 @@ function nameOf(value: unknown): string | null {
   return name === '' ? null : name.length > VIEWER_NAME_MAX ? name.slice(0, VIEWER_NAME_MAX) : name;
 }
 
+function isColour(value: unknown): value is number {
+  return typeof value === 'number' && value % 1 === 0 && value >= 0 && value < VIEWER_COLOURS;
+}
+
 function colourOf(value: unknown): number {
-  return typeof value === 'number' && value % 1 === 0 && value >= 0 && value < VIEWER_COLOURS ? value : 0;
+  return isColour(value) ? value : 0;
 }
 
 /** A viewer's data as stored, each field of the wrong type read as empty. Copies the containers only. */
@@ -199,6 +203,78 @@ export function eachViewer(doc: ProfileDoc, change: (viewer: Viewer) => Viewer |
     next[at[r]!] = out;
   }
   return next as Viewer[] | null;
+}
+
+/** A change to the viewers themselves (step 81d1: Settings › "Viewers"), the query worker's `viewer` edit. */
+export type ViewerChange =
+  /** A new adult viewer, last, with nothing of its own yet. The page makes its id. */
+  | { op: 'add'; id: string; name: string | null; colour: number }
+  /** A new name (`null` or blank: the UI's default name). */
+  | { op: 'name'; id: string; name: string | null }
+  | { op: 'colour'; id: string; colour: number }
+  /** Kids or adult (viewers 2 to 5): a new kids viewer's allow-list is empty, an adult keeps none. */
+  | { op: 'kind'; id: string; kind: ViewerKind }
+  /** A kids viewer's allow-list, whole (read as `viewersOf` reads one). */
+  | { op: 'kids'; id: string; kids: KidsAllow }
+  /** Viewer 2 to 5 goes, with everything of its own. */
+  | { op: 'remove'; id: string };
+
+/**
+ * `doc`'s stored viewers with `change` applied (step 81d1), or `null` when it changes nothing or
+ * is refused. `doc` is a document as stored, never a viewer's view; `watching` is the id of the
+ * viewer watching on this TV.
+ *
+ * - **Add:** refused when the TV has `MAX_VIEWERS`, for an id that isn't a viewer's or that a
+ *   stored entry has (the main viewer's among them), and for a colour that isn't one.
+ * - **Name and colour:** any viewer `viewersOf` reads, the main one and the one watching among
+ *   them. The name is kept as `viewersOf` reads it (trimmed, cut, blank as `null`).
+ * - **Kind, allow-list and removal:** never the main viewer, never the one watching (a kids viewer
+ *   can't free itself, and the app's viewer never goes from under it). A kids viewer is refused
+ *   while no PIN is set (leaving kids asks for it); an allow-list only on a kids viewer.
+ *
+ * Copies the list and the entry it changes, never the others.
+ */
+export function applyViewerChange(doc: ProfileDoc, change: ViewerChange, watching: string): Viewer[] | null {
+  const raw: unknown = (doc as { viewers?: unknown }).viewers;
+  const stored: unknown[] = Array.isArray(raw) && raw.length > 0 ? raw.slice() : [mainViewer()];
+  if (!isObject(stored[0])) stored[0] = mainViewer();
+  const id = change.id;
+  if (change.op === 'add') {
+    if (readable(stored).length >= MAX_VIEWERS - 1 || !isViewerId(id) || id === MAIN_VIEWER || !isColour(change.colour)) return null;
+    for (let i = 0; i < stored.length; i += 1) {
+      const entry: unknown = stored[i];
+      if (isObject(entry) && entry['id'] === id) return null;
+    }
+    stored.push({ id, name: nameOf(change.name), colour: change.colour, kind: 'adult' });
+    return stored as Viewer[];
+  }
+  const at = id === MAIN_VIEWER ? 0 : storedIndex(stored, id);
+  if (at === -1) return null;
+  const entry: Record<string, unknown> = { ...(stored[at] as Record<string, unknown>) };
+  if (change.op === 'name') {
+    const name = nameOf(change.name);
+    if (name === nameOf(entry['name'])) return null;
+    entry['name'] = name;
+  } else if (change.op === 'colour') {
+    if (!isColour(change.colour) || change.colour === colourOf(entry['colour'])) return null;
+    entry['colour'] = change.colour;
+  } else if (at === 0 || id === watching) {
+    return null;
+  } else if (change.op === 'remove') {
+    stored.splice(at, 1);
+    return stored as Viewer[];
+  } else if (change.op === 'kind') {
+    const kind = change.kind;
+    if (kind === entry['kind'] || (kind !== 'adult' && kind !== 'kids') || (kind === 'kids' && parentalOf(doc).pin === null)) return null;
+    entry['kind'] = kind;
+    if (kind === 'kids') entry['kids'] = { lists: [], groups: [] };
+    else delete entry['kids'];
+  } else {
+    if (entry['kind'] !== 'kids') return null;
+    entry['kids'] = kidsOf(change.kids);
+  }
+  stored[at] = entry;
+  return stored as Viewer[];
 }
 
 /** The indexes in `stored` of the entries after the first that `viewersOf` reads, in order (at most `MAX_VIEWERS - 1`). */

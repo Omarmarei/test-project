@@ -14,6 +14,28 @@ export const EN_VIEWERS = {
   'viewers.defaultName': 'Viewer {n}',
   // Under a kids viewer's name.
   'viewers.kids': 'Kids',
+  // Settings › "Viewers" (RELAY step 81d1): the line under each viewer's name (the main one, kids or adult, then the one watching).
+  'viewers.main': 'Main viewer',
+  'viewers.adult': 'Adult',
+  'viewers.watching': 'Watching now',
+  // The line under the page's header: what it is for, a TV with every viewer it keeps, a change that didn't go through.
+  'viewers.intro': 'Each viewer has their own favourites, lists and places.',
+  'viewers.full': 'A TV keeps up to {n} viewers.',
+  'viewers.failed': "That change wasn't saved. Try again.",
+  'viewers.readFailed': "The viewers couldn't be read.",
+  // The last row, its form's title, and the menu's actions.
+  'viewers.add': 'Add a viewer',
+  'viewers.rename': 'Rename',
+  'viewers.colour': 'Colour',
+  'viewers.remove': 'Remove',
+  // Under the name field: an empty name shows as the default one ({name}: "Viewer 2").
+  'viewers.nameHint': 'Leave it empty for “{name}”',
+  // The colours' dialog, and each colour's spoken name.
+  'viewers.colourTitle': 'Pick a colour',
+  'viewers.colourN': 'Colour {n}',
+  // Removing a viewer: everything of its own goes with it.
+  'viewers.removeTitle': 'Remove {name}?',
+  'viewers.removeBody': 'Their favourites, lists and places go with them.',
 } as const;
 
 /** The keys of startup.js's viewer words: part of the app's `MessageKey` (./en.ts). */

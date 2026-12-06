@@ -523,6 +523,9 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   // Switching viewer (RELAY step 81c3): Settings' row and the live header's button.
   'viewers.switch': 'من يشاهد؟',
   'settings.viewersHint': 'بدّل إلى مشاهد آخر. يبدأ لابلو من جديد.',
+  // Settings › "Viewers" (RELAY step 81d1).
+  'settings.viewerList': 'المشاهدون',
+  'settings.viewerListHint': 'أضف مشاهدًا، أو غيّر اسمًا أو لونًا',
   'helpers.intro': 'تستطيع هذه الهواتف المساعدة في لابلو من أي مكان ما دام مفتوحًا. اضغط «موافق» على أحدها لإزالته.',
   'helpers.none': 'لا هواتف بعد. يستطيع هاتف يستخدم التحكم بالهاتف أن يطلب المساعدة من صفحته.',
   'helpers.added': 'أُضيف في {date}',
@@ -1111,5 +1114,22 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'viewers.pickTitle': 'من يشاهد؟',
   'viewers.defaultName': 'المشاهد {n}',
   'viewers.kids': 'أطفال',
+  // Settings › "Viewers" (RELAY step 81d1).
+  'viewers.main': 'المشاهد الرئيسي',
+  'viewers.adult': 'بالغ',
+  'viewers.watching': 'يشاهد الآن',
+  'viewers.intro': 'لكل مشاهد قوائمه المفضّلة ومواضع توقّفه.',
+  'viewers.full': 'يحتفظ التلفاز بما يصل إلى {n} مشاهدين.',
+  'viewers.failed': 'لم يُحفظ هذا التغيير. حاول مجددًا.',
+  'viewers.readFailed': 'تعذّرت قراءة المشاهدين.',
+  'viewers.add': 'إضافة مشاهد',
+  'viewers.rename': 'إعادة التسمية',
+  'viewers.colour': 'اللون',
+  'viewers.remove': 'إزالة',
+  'viewers.nameHint': 'اتركه فارغًا ليظهر «{name}»',
+  'viewers.colourTitle': 'اختر لونًا',
+  'viewers.colourN': 'اللون {n}',
+  'viewers.removeTitle': 'هل تزيل {name}؟',
+  'viewers.removeBody': 'تُزال معه قوائمه المفضّلة ومواضع توقّفه.',
   'pinCheck.noneMessage': 'لا يحتفظ أي من مصادرك ببيانات دخول يستطيع لابلو التحقق منها. الملف المرسل من هاتفك ليست له بيانات دخول، والمصدر المستعاد دونها يحتاج إليها مجددًا من الإعدادات، ضمن المصادر.',
 };

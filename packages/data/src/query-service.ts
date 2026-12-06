@@ -106,7 +106,7 @@ import {
   updateProfile,
   viewerCaps,
 } from './profile';
-import { MAIN_VIEWER, VIEWER_KEY, asViewer, fromViewer, isViewerId, viewersOf } from './viewers';
+import { MAIN_VIEWER, VIEWER_KEY, applyViewerChange, asViewer, fromViewer, isViewerId, viewersOf } from './viewers';
 import type { ParentalState } from './parental';
 import { isPin, parentalOf } from './parental';
 import type { KidsLocks, LoadedCategories } from './lock-view';
@@ -1393,7 +1393,8 @@ export class QueryService {
    *
    * The edit is the viewer watching's (step 81b1): applied to its view (`asViewer`), within its
    * caps (`viewerCaps`: viewers 2 to 5 keep less), and put back (`fromViewer`). A viewer gone since
-   * it was chosen edits the main viewer's.
+   * it was chosen edits the main viewer's. A `viewer` edit (step 81d1: the viewers themselves)
+   * applies to the document as stored (`applyViewerChange`, with the viewer watching).
    */
   async editProfile(edit: ProfileEdit): Promise<boolean> {
     const db = await this.db();
@@ -1407,6 +1408,13 @@ export class QueryService {
     const wrote = await updateProfile(
       db,
       (doc) => {
+        // A change to the viewers themselves (step 81d1) is the stored document's, never a view's.
+        if (edit.kind === 'viewer') {
+          const viewers = applyViewerChange(doc, edit.change, viewer);
+          saved = viewers === null ? null : { ...doc, viewers };
+          written = saved;
+          return saved;
+        }
         const view = asViewer(doc, viewer);
         const id = view === null ? MAIN_VIEWER : viewer;
         written = applyProfileEdit(view ?? doc, edit, viewerCaps(id));

@@ -11,8 +11,8 @@ import { MAX_GROUP_LOCKS } from './parental';
 import type { FavouriteRef, LastChannel, ProfileDoc, ShowProgress, WatchProgress } from './profile';
 import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS, MAX_TRACK_CHOICES, applyProfileEdit, emptyProfile } from './profile';
 import { MAX_REMINDERS } from './reminders';
-import type { Viewer, ViewerData } from './viewers';
-import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_CAPS, VIEWER_COLOURS, VIEWER_NAME_MAX, asViewer, fromViewer, isViewerId, mainViewer, viewersOf } from './viewers';
+import type { Viewer, ViewerChange, ViewerData } from './viewers';
+import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_CAPS, VIEWER_COLOURS, VIEWER_NAME_MAX, applyViewerChange, asViewer, fromViewer, isViewerId, mainViewer, viewersOf } from './viewers';
 
 const fav = (n: number, src = 'tv'): FavouriteRef => ({ key: `x:${src}:live:${n}`, src, kind: 'live', normName: `ch ${n}`, added: n, missingSince: null });
 const place = (n: number): WatchProgress => ({ positionMs: n * 1000, lengthMs: null, updated: n });
@@ -321,5 +321,117 @@ describe('a large household under the backup’s cap (step 81a)', () => {
   it("wouldn't back up five viewers each at the main viewer's caps (why viewers 2 to 5 keep less)", () => {
     const plain = backupPlain(JSON.stringify(backupDoc(largeHousehold(MAX_VIEWERS, { favourites: MAX_FAVOURITES, lists: MAX_FAVOURITE_LISTS, listItems: MAX_LIST_ITEMS, progress: MAX_PROGRESS, shows: MAX_SHOWS, channels: MAX_CHANNELS }))));
     expect(plain.length + 16).toBeGreaterThan(BACKUP_CT_MAX_BYTES);
+  });
+});
+
+describe('applyViewerChange (step 81d1)', () => {
+  const PIN = { parental: { salt: 's', hash: 'h' } };
+  const zed = (extra: Partial<Viewer> = {}): Viewer => viewer('zed', 2, extra);
+  const kid = (extra: Partial<Viewer> = {}): Viewer => viewer('kid', 3, { kind: 'kids', kids: { lists: ['l3'], groups: [] }, ...extra });
+  /** `change` applied with the main viewer watching, `doc` checked unchanged. */
+  const apply = (doc: ProfileDoc, change: ViewerChange, watching = MAIN_VIEWER): Viewer[] | null => {
+    const before = JSON.stringify(doc);
+    const out = applyViewerChange(doc, change, watching);
+    expect(JSON.stringify(doc)).toBe(before);
+    return out;
+  };
+
+  it('adds an adult viewer last, with nothing of its own and its name as viewersOf reads one', () => {
+    const doc = household(zed());
+    const added = apply(doc, { op: 'add', id: 'quill', name: '  Quill  ', colour: 5 });
+    expect(added).toEqual([doc.viewers[0], zed(), { id: 'quill', name: 'Quill', colour: 5, kind: 'adult' }]);
+    expect(added![1]).toBe(doc.viewers[1]);
+    expect(apply(doc, { op: 'add', id: 'q2', name: '   ', colour: 0 })![2]).toEqual({ id: 'q2', name: null, colour: 0, kind: 'adult' });
+    expect(apply(doc, { op: 'add', id: 'q3', name: 'x'.repeat(30), colour: 7 })![2]!.name).toBe('x'.repeat(VIEWER_NAME_MAX));
+    expect(viewersOf({ ...doc, viewers: added })[2]).toEqual({ id: 'quill', name: 'Quill', colour: 5, kind: 'adult', data: { favourites: [], progress: {}, shows: {}, channels: [] } });
+  });
+
+  it('adds up to MAX_VIEWERS, counting the viewers viewersOf reads', () => {
+    const four = household(zed(), viewer('b', 3), viewer('c', 4));
+    const five = apply(four, { op: 'add', id: 'd', name: null, colour: 1 })!;
+    expect(five).toHaveLength(MAX_VIEWERS);
+    expect(apply({ ...four, viewers: five }, { op: 'add', id: 'e', name: null, colour: 1 })).toBeNull();
+    // (An entry viewersOf leaves out takes no place.)
+    const junk = household(zed(), { id: 'Bad', kind: 'adult' }, viewer('b', 3), { id: 'c', kind: 'x' }, viewer('d', 4));
+    expect(apply(junk, { op: 'add', id: 'e', name: null, colour: 1 })).toHaveLength(7);
+  });
+
+  it("refuses an id that isn't a viewer's or that a stored entry has, and a colour that isn't one", () => {
+    const doc = household(zed(), { id: 'gone', kind: 'x' });
+    for (const id of ['', 'Quill', 'a-b', 'x'.repeat(17), MAIN_VIEWER, 'zed', 'gone']) expect(apply(doc, { op: 'add', id, name: null, colour: 1 })).toBeNull();
+    for (const colour of [-1, VIEWER_COLOURS, 1.5, '1' as unknown as number, Number.NaN]) expect(apply(doc, { op: 'add', id: 'quill', name: null, colour })).toBeNull();
+    expect(apply(doc, { op: 'add', id: 'x'.repeat(16), name: null, colour: VIEWER_COLOURS - 1 })).toHaveLength(4);
+  });
+
+  it('starts from the main viewer when the list is missing, empty or starts with no object', () => {
+    const added = { id: 'quill', name: null, colour: 2, kind: 'adult' };
+    expect(apply({ ...emptyProfile(), viewers: [] }, { op: 'add', id: 'quill', name: null, colour: 2 })).toEqual([mainViewer(), added]);
+    const none = emptyProfile() as Partial<ProfileDoc>;
+    delete none.viewers;
+    expect(apply(none as ProfileDoc, { op: 'add', id: 'quill', name: null, colour: 2 })).toEqual([mainViewer(), added]);
+    expect(apply({ ...emptyProfile(), viewers: ['x', zed()] as unknown as Viewer[] }, { op: 'add', id: 'quill', name: null, colour: 2 })).toEqual([mainViewer(), zed(), added]);
+    expect(apply({ ...emptyProfile(), viewers: [null] as unknown as Viewer[] }, { op: 'name', id: MAIN_VIEWER, name: 'Hala' })).toEqual([{ ...mainViewer(), name: 'Hala' }]);
+  });
+
+  it('renames and recolours any viewer, the main one and the one watching among them', () => {
+    const doc = household(zed(), { id: 'gone', kind: 'x' });
+    expect(apply(doc, { op: 'name', id: MAIN_VIEWER, name: ' Nour ' })).toEqual([{ ...doc.viewers[0], name: 'Nour' }, zed(), doc.viewers[2]]);
+    const renamed = apply(doc, { op: 'name', id: 'zed', name: 'Zed' }, 'zed')!;
+    expect(renamed).toEqual([doc.viewers[0], zed({ name: 'Zed' }), doc.viewers[2]]);
+    expect(renamed[0]).toBe(doc.viewers[0]);
+    expect(apply(doc, { op: 'name', id: 'zed', name: null })![1]).toEqual(zed({ name: null }));
+    expect(apply(doc, { op: 'name', id: 'zed', name: '   ' })![1]).toEqual(zed({ name: null }));
+    expect(apply(doc, { op: 'colour', id: MAIN_VIEWER, colour: 6 })![0]).toEqual({ ...doc.viewers[0], colour: 6 });
+    expect(apply(doc, { op: 'colour', id: 'zed', colour: 0 }, 'zed')![1]).toEqual(zed({ colour: 0 }));
+    // The same name or colour again, a colour that isn't one, and a viewer viewersOf doesn't read change nothing.
+    expect(apply(doc, { op: 'name', id: 'zed', name: ' Viewer 2 ' })).toBeNull();
+    expect(apply(household({ ...zed(), name: 'x'.repeat(30) }), { op: 'name', id: 'zed', name: 'x'.repeat(25) })).toBeNull();
+    expect(apply(doc, { op: 'colour', id: 'zed', colour: 2 })).toBeNull();
+    expect(apply(household({ ...zed(), colour: 99 }), { op: 'colour', id: 'zed', colour: 0 })).toBeNull();
+    for (const colour of [-1, VIEWER_COLOURS, 0.5]) expect(apply(doc, { op: 'colour', id: 'zed', colour })).toBeNull();
+    for (const id of ['gone', 'nobody', 'Zed']) {
+      expect(apply(doc, { op: 'name', id, name: 'New' })).toBeNull();
+      expect(apply(doc, { op: 'colour', id, colour: 4 })).toBeNull();
+    }
+  });
+
+  it('removes viewers 2 to 5 with everything of their own, never the main one or the one watching', () => {
+    const doc = household({ id: 'gone', kind: 'x' }, zed(), kid());
+    expect(apply(doc, { op: 'remove', id: 'zed' })).toEqual([doc.viewers[0], doc.viewers[1], kid()]);
+    expect(apply(doc, { op: 'remove', id: 'kid' }, 'zed')).toEqual([doc.viewers[0], doc.viewers[1], zed()]);
+    for (const id of [MAIN_VIEWER, 'gone', 'nobody']) expect(apply(doc, { op: 'remove', id })).toBeNull();
+    expect(apply(doc, { op: 'remove', id: 'zed' }, 'zed')).toBeNull();
+    expect(apply(doc, { op: 'remove', id: 'kid' }, 'kid')).toBeNull();
+  });
+
+  it('makes a kids viewer only while a PIN is set, with an empty allow-list, and an adult again without one', () => {
+    const doc = { ...household(zed(), kid()), ...PIN } as ProfileDoc;
+    expect(apply(doc, { op: 'kind', id: 'zed', kind: 'kids' })).toEqual([doc.viewers[0], zed({ kind: 'kids', kids: { lists: [], groups: [] } }), kid()]);
+    expect(apply(household(zed()), { op: 'kind', id: 'zed', kind: 'kids' })).toBeNull();
+    const adult = apply(doc, { op: 'kind', id: 'kid', kind: 'adult' })!;
+    expect(adult[2]).toEqual({ ...viewer('kid', 3), kind: 'adult' });
+    expect('kids' in adult[2]!).toBe(false);
+    // (No PIN is needed to make a kids viewer an adult: no screen leaves kids that way but an adult's.)
+    expect(apply(household(zed(), kid()), { op: 'kind', id: 'kid', kind: 'adult' })![2]!.kind).toBe('adult');
+    expect(apply(doc, { op: 'kind', id: 'zed', kind: 'adult' })).toBeNull();
+    expect(apply(doc, { op: 'kind', id: 'kid', kind: 'kids' })).toBeNull();
+    expect(apply(doc, { op: 'kind', id: 'zed', kind: 'teen' as 'kids' })).toBeNull();
+    expect(apply(doc, { op: 'kind', id: MAIN_VIEWER, kind: 'kids' })).toBeNull();
+    expect(apply(doc, { op: 'kind', id: 'zed', kind: 'kids' }, 'zed')).toBeNull();
+    expect(apply(doc, { op: 'kind', id: 'kid', kind: 'adult' }, 'kid')).toBeNull();
+  });
+
+  it("keeps a kids viewer's allow-list as viewersOf reads one, never an adult's, the main one's or the watching one's", () => {
+    const doc = household(zed(), kid());
+    const group = { src: 'tv', kind: 'live' as const, name: 'Cartoons' };
+    const kids = { lists: ['l3', 'l3', '', 'l4'], groups: [group, { src: '', kind: 'live', name: 'x' }, { ...group, extra: 1 }] } as unknown as Viewer['kids'] & object;
+    expect(apply(doc, { op: 'kids', id: 'kid', kids })![2]).toEqual(kid({ kids: { lists: ['l3', 'l4'], groups: [group, group] } }));
+    expect(apply(doc, { op: 'kids', id: 'zed', kids })).toBeNull();
+    expect(apply(doc, { op: 'kids', id: MAIN_VIEWER, kids })).toBeNull();
+    expect(apply(doc, { op: 'kids', id: 'kid', kids }, 'kid')).toBeNull();
+  });
+
+  it('is never applied by applyProfileEdit (the sync and ingest workers carry it)', () => {
+    expect(applyProfileEdit(household(zed()), { kind: 'viewer', change: { op: 'remove', id: 'zed' } })).toBeNull();
   });
 });
