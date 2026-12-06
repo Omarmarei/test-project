@@ -1,105 +1,117 @@
-# Lablo IPTV: relay leg 366 opening prompt (written by leg 365, 2026-12-06)
+# Lablo IPTV: relay leg 368 opening prompt (written by leg 367, 2026-12-06)
 
 You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America. **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md)) builds **Lablo 1.1**. **v1** is git tag `v1` at `daa8d58`: never move or delete it. Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
 
 ## Status
-- **Legs 1-364:** every step up to 82a.
-- **Leg 365 (this one): 82b refined and done. PR #375 merged as `680ca95`.**
-  - `79fed0b`: the refinement under 82b in RELAY.md.
-  - `7ae94b6` (**82b**): Settings › "Appearance".
-    - A Settings row of its own, right after "Player" (`SETTINGS_ITEMS` has 22 rows).
-    - Its page is a third page of `apps/tv/src/settings/player-settings.ts`: `APPEARANCE_SCREEN = 'appearance'`, `APPEARANCE_ROWS = ['theme', 'largeText']`, `openAppearance()`. It reads `values()` only, never `modes()`.
-    - Theme goes Dark, Light, High contrast, Black. Larger text is the same signal and setter as Player › Accessibility's row.
-    - main.tsx's `player` options gained `theme` in `values()` and `setTheme` (`memory.setTheme` + `appearance.setTheme`). A change shows at once and is kept per TV in `player.options.theme`.
-    - The view is `AppearanceView`/`AppearancePage` in PlayerSettingsPage.tsx. SettingsScreen.tsx paints the page and names the row. 8 en/ar words.
-    - The phone helper doesn't carry the theme (ADR-017's six prefs).
-    - Tests: unit +7. themes.spec.ts has a third test (line 156): a change from Settings is seen at once and kept through a restart, en and ar. text-fit.spec.ts looks at the page with "High contrast". player-settings.spec.ts steps to the new neighbour.
-    - Mutation: unit 18/18, e2e 4/4 (`artifacts/mutate82b.py`).
-  - `8ff2f2d`: tick 82b, log row 365.
-  - **The Samsung smoke (due at 365) was skipped:** the PC is on home Wi-Fi (192.168.1.x), and the TV gave no answer at its last address (`000`, exit 28).
+- **Legs 1-366:** every step up to 82c1 (PR #376 merged as `b9c93a1`).
+- **Leg 367 (this one): 82c2 (list density) built and committed, mid-step stop at the context check.** Pushed; no PR yet.
+  - `e4d7cab`: the feature and its tests.
+    - Settings › Appearance gets a third row, "List density" (Normal, Compact). It is kept in `player.options.density` (nothing stored for Normal) and shows on the live list as soon as Settings closes.
+    - **Compact:** one line per channel. Rows are 52 px tall and **4 px apart**, 15 in view; with Larger text, 12 rows of 66 px. Each row shows the number, the name and its badges, then the programme on now (time and title, no progress bar, no next column).
+    - **Three changes from the refinement, found against the code:**
+      - **4 px gap, not 8.** The storage line (step 39s1) takes the body's spare 36 px, so rows must fit `LIVE_BODY - LIVE.storageLine` = 856 px. 15 rows fit there only at a 4 px gap (836 px).
+      - **Beside the preview, a compact row has no programme.** The preview's column shows the focused channel's. In 584 px there's no room for it next to Arabic's "Catch-up" badge at Larger text.
+      - **The name's part is never sized by its words.** live.css gives it `flex: 1 1 0` when alone and `flex: 0 0 55%` beside the programme, so the programmes line up in a column. When it was sized by its content, text-fit cut Arabic's "Catch-up" badge by 14-16 px, because badges take at most half of the name's part.
+    - **Code:**
+      - `Density`, `DENSITIES` and `asDensity` in player/appearance.ts.
+      - live-state.ts: `COMPACT_ROW`, `COMPACT_GAP`, `COMPACT_VISIBLE`, `channelRows(density)`, and `channelsZone(count, visible)`. The window is built from the zone's `visible`. `Live.density` and `setDensity` rebuild the zone around the focus, then call `afterChange`.
+      - LiveApp.tsx: `itemSize`, `gap`, `live__channels--compact`, and `ChannelRow`'s `compact`.
+      - live.css: the one-line rules.
+      - player-memory: `density()` and `setDensity()`.
+      - player-settings.ts and PlayerSettingsPage.tsx: the row.
+      - main.tsx: the start value and `setDensity` (memory plus live).
+      - Words in en-settings.ts and ar.ts. The Appearance hint is now "Theme, larger text and list density".
+    - **Tests:**
+      - live-state.test.ts: the layout numbers and a "List density" describe.
+      - player-settings(-view).test.ts, player-memory.test.ts, the six `PlayerValues` fixtures, and parental-view.test.ts:80 (the hint).
+      - **e2e/list-density.spec.ts (new)**, en and ar.
+      - text-fit.spec.ts: a Compact step, beside the preview and at full width. The `toggle` and `density` helpers are now at test scope.
+      - themes.spec.ts: `data-count` '3'.
+  - `c8f0b18`: RELAY.md's mid-step note under 82c2 (what's done, what's left) and log row 367.
+  - The handover commit (this file).
 - **81h stays unticked** (`[needs TV]`, option C: the TV checks wait until the build-out is done).
-- **Next: 82c, density and logo size.**
 
 ## Read first (narrow: memory relay-leg-context-budget)
-1. RELAY.md lines 4249-4290: step 82's refinement from leg 363.
-2. RELAY.md lines 4343-4366: 82b's refinement (the pattern to follow), then 82c, including leg 365's budget note under it.
-3. docs/PLAN-2.md §6.10 (line 396): what density and logo size are meant to do.
-4. `packages/ui/src/design/tokens.ts` lines 40-60: the row scale (`setRowScale`, `rowScale`). 82c goes "through the row scale".
-5. `apps/tv/src/settings/player-settings.ts`: the Appearance page, where 82c's rows go (`APPEARANCE_ROWS`).
-6. Memory:
-   - iptv-player-settings-rows: leg 365's Appearance note and the pins;
-   - iptv-tv-bundle-polyfills: leg 365's sizes;
-   - iptv-i18n-on-demand: the "five places" for a new English part;
-   - iptv-text-fit-check: the text-fit matrix and the XX:59 trap.
+1. RELAY.md: grep `82c2. \*\*List density` and read that step through its "Left, in order" list (about 12 lines). Then read 82c3's `Done when` just below it.
+2. Memory:
+   - iptv-player-settings-rows: leg 367's line lists the pins a 4th Appearance row moves.
+   - iptv-css-pipeline-gotchas: leg 367's two lines, the storage line and the name's-part sizing.
+   - iptv-ui-test-gotchas: leg 367's pending-timer lesson.
+   - gh-pr-checks-watch-race and iptv-repo-public-lablo, for the PR routine.
+3. Don't reread the code for the steps below. Read it only if a check fails.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean.
-   - `log --oneline -6` shows the leg-365 handover commits ("docs: leg 365 handover...", "docs: write the home Wi-Fi address..." and this one), then `8ff2f2d`, `680ca95`, `7ae94b6`.
-   - `origin/main` is `680ca95`, and the relay branch is pushed.
+   - `log --oneline -4` shows the leg-367 handover commit, then `c8f0b18`, `e4d7cab`, `11cfe1e`.
+   - `origin/main` is `b9c93a1`, and the relay branch is pushed.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-2. **Refine 82c against the code**, then write the refinement under 82c and commit it. Decide:
-   - What "density" means: rows in view on the live list (the row scale) and maybe the tiles. What "logo size" means (only home's tiles and the radio card draw channel logos).
-   - Each one's values (e.g. Compact / Normal / Roomy) and their keys in `player.options`.
-   - How they combine with Larger text, which already uses the row scale (`setRowScale`).
-   - **The main.js budget:** 2.3 KB left. If 82c's words and code don't fit in about 1 KB, plan the `en-settings.ts` lazy part first: moving Settings' English out of en.ts frees several KB. Ask Omar only if that move has real trade-offs.
-   - The text-fit matrix: density × Larger text × en and ar.
-3. **Build 82c:**
-   - Rows in `APPEARANCE_ROWS`; values through `PlayerValues`, `PlayerSettingsOptions`, player-memory and main.
-   - Unit tests, then e2e: text-fit and themes.spec.ts, or a new spec.
-   - Mutation with the list written first: copy `artifacts/mutate82b.py`, keeping the runner.
-   - Full suite, typecheck, lint, `build:tv`, then the PR routine.
-4. **Then 82d** (the grid view: a lazy file, per leg 363's note), 82e, 82f.
+2. **Run the text-fit mutants:**
+   - Command: `python -I -X utf8 "<wt>/artifacts/mutate82c2.py" run control-t t2`. It takes about 8 minutes (three runs of text-fit's four tests). Use the foreground with a 600000 ms timeout, or the background.
+   - control-t must survive. t21 (name's part alone, sized by its words) and t22 (beside the programme, by its words) must each fail the **ar** runs with a `cut` on `z-row__badges`. Check the out files in `artifacts/mutate82c2-out/`.
+   - `artifacts/` is gitignored.
+   - A mutant left in a source file after a crash shows in `git status`: restore it with `git checkout -- <file>`.
+3. **Run the full suite:** `pnpm --dir <wt> exec vitest run`, expecting about 15,550. The last full run came before two small test edits (live-state's pending-timer fix, parental-view's hint). Both files pass on their own.
+4. **PR routine** (below). The title is something like `feat(live): "List density" Normal and Compact (step 82c2)`. Merge on green CI.
+5. **Tick 82c2** in RELAY.md and add a log row for the merge. Then go on to **82c3 (channel logos)**:
+   - `APPEARANCE_ROWS` gets its 4th row, `logos`. The pins are listed in memory iptv-player-settings-rows.
+   - `PlayerValues.logos` breaks the 6 fixtures again.
+   - settings.js has about 7.0 KB left.
+6. After that: 82d (a grid view, as a lazy file), 82e, 82f.
 
 ## Git state to expect
 - Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`, pushed.
-- Commits: the leg-365 handover commits (HANDOVER.md, and RELAY.md rows 350 and 365 written with 192.168.1.x), `8ff2f2d` (tick), `680ca95` (= origin/main, the merge of PR #375), `7ae94b6`, `79fed0b`.
+- Commits: the leg-367 handover commit, then `c8f0b18`, `e4d7cab`, `11cfe1e`, `34f81fc`, and `b9c93a1` (= origin/main).
 - Nothing uncommitted. No PR open. The repo is PRIVATE. Nothing is running. Nothing is in production.
 - The main checkout `D:/Claude Code PlayGround/IPTV` was never touched (its `.wrangler/` is untracked and not ours).
 - Gitignored but present:
-  - `dist/`, built at `7ae94b6`'s code;
-  - `artifacts/mutate82b.py` and `artifacts/mutate82b-out/`;
-  - `artifacts/screenshots/themes/` (now with `{en,ar}-appearance-{light,contrast}.png`);
-  - `artifacts/screenshots/text-fit/*-settings-appearance*.png`.
+  - `dist/`, built at `e4d7cab`'s code;
+  - `artifacts/mutate82c2.py` and `artifacts/mutate82c2-out/`;
+  - text-fit's screenshots in `artifacts/screenshots/text-fit/*compact*`.
 
 ## Verified vs not
 - **Verified:**
-  - Full suite: 15,508 passed.
-  - Typecheck, lint.
-  - `build:tv`: main.js 497.7 of 500, settings.js 192.7 of 200.
-  - themes.spec.ts (the new test, en and ar), text-fit (4/4), player-settings and accessibility specs.
-  - Mutation: 18/18 unit, 4/4 e2e, each e2e kill at its own check.
+  - Unit tests for every touched file. The full suite passed before the two small test edits (15,534 plus the one fixed pin).
+  - Typecheck (root and apps/tv) and lint after the last edit.
+  - e2e: list-density.spec.ts (en, ar), text-fit (all four), themes.spec.ts:156 (en, ar).
+  - `build:tv`: main.js 474.0 of 500, settings.js 193.0 of 200, en-settings.js 24.9 (Tizen; webOS main.js 461.9).
+  - Mutation: unit 12/12 and e2e 8/8, each kill at its own check; controls survived.
   - Rights-names after `git add`.
-  - PR #375's CI: 10 checks green. e2e 2/2 was rerun once for the XX:59 trap.
-  - By eye: the Light page in English, High contrast in Arabic, and Arabic at Larger text.
+  - Screenshots checked by eye: one-line rows, programmes in a column, badges whole.
 - **Not yet:**
-  - Chromium 68 on the engines for every theme (82f).
+  - The text-fit mutants.
+  - The full suite after the two test edits.
+  - CI.
+  - 82c3.
+  - Chromium 68 for density (82f).
   - Real TVs (option C).
   - Migrations and deploys: none (DoD 3-4 are N/A until step 34).
 
 ## Gotchas (this leg's are in memory too)
-- **A new `PlayerValues` field breaks 6 fixtures:** guides-state.test.ts, helper-prefs.test.ts, helper-requests.test.ts, player-settings.test.ts, player-settings-view.test.ts (the `page()` fake also needs each new `PlayerSettings` member). `pnpm --dir <wt>/apps/tv exec tsc --noEmit -p tsconfig.json` lists them all.
-- **A new Appearance row moves these pins:**
-  - `data-count` 2 in player-settings-view.test.ts and in themes.spec.ts (`[data-testid=appearance] [role=menu]`);
-  - player-settings.test.ts's "Appearance" describe (`count: 2`, `APPEARANCE_ROWS`).
-- **A new Settings row moves:** guides-state.test.ts (`SETTINGS_ITEMS` twice, `SETTINGS_SCREENS`), parental-view.test.ts (`data-count`, the last window's `top`), and any spec that steps DOWN to a named neighbour (player-settings.spec.ts:105).
-- **The XX:59 trap hit `e2e/reminders.spec.ts:90` (ar-SA) on CI** at 14:59:07 UTC. A failure at :59 in reminders or text-fit on a change that doesn't touch them: `gh run rerun <run> --failed`.
-- **e2e mutants by `file:line`** (`e2e/themes.spec.ts:156` is the Appearance test, both locales). A quoted `-g` under cmd finds no tests.
-- **Never `cd` in Bash:** leg 365 did twice and the session's working directory moved. Use `pnpm --dir "<wt>" exec vitest run ...` and `git -C`.
-- **Settings' English is in main's en.ts.** Every new Settings word costs main.js.
+- **A new row size on the live list must fit `LIVE_BODY - LIVE.storageLine`** (856 px), not LIVE_BODY: the storage line takes the spare 36 px.
+- **Never size a ListRow part by its words:** `.z-row__badges` is at most half of `.z-row__head`. 82c3's logo box goes before the name's part (fixed width) and mustn't shrink it.
+- **A pending FakeClock timer masks a missing call.** Advance the clock and flush before the action under test, note the call count, then assert exactly one new call.
+- **e2e mutants on list-density run on the dev server** (no build). Store-copy e2e mutants need `pnpm build:tv &&`.
+- **Settings' words go in en-settings.ts**, not en.ts (en-licence.test.ts enforces it). Words the live screen reads stay in en.ts.
+- **Slips this leg:**
+  - One patch script went through a heredoc instead of Write (its diff was checked and is clean).
+  - One Bash call used `cd`, which moved the session's directory to the worktree (harmless).
+  - Use Write/Edit, `--dir` and `git -C`.
+- **The XX:59 trap:** reminders.spec.ts and text-fit fail at :59 on CI. Fix: `gh run rerun <run> --failed`.
+- **e2e mutants by `file:line`.** A quoted `-g` under cmd finds no tests.
 - **Sizes:**
-  - main.js: 497.7 of 500.
-  - settings.js: 192.7 of 200.
+  - main.js: 474.0 of 500.
+  - settings.js: 193.0 of 200, about 7 KB left for 82c3 and 82d's Settings code.
+  - en-settings.js: 24.9.
   - query worker: 146.0 of 150. sync: 153.0 of 160.
 - **Still true:**
   - Pictures sit on `--color-plate`. A new theme colour goes in all four palettes.
   - Worker code: no zod, `.split(`, `Map`, `Set`, `new RegExp` or array spread.
   - Never run prettier.
-  - Edit/Write only. Commit messages via `git commit -F` with a job-tmp file.
+  - Commit messages via `git commit -F` with a job-tmp file.
   - Don't edit TV sources while an e2e runs.
 - **The merge and each visibility flip run alone in their Bash call.**
-- **e2e:web serves the last `pnpm build:web`.** Rebuild it after a change to apps/web, protocol or crypto.
 
 ## Working rules
 - **Git:**
@@ -109,11 +121,11 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
   - Run rights-names (`pnpm --dir <wt> exec vitest run test/rights-names.test.ts`) after `git add`.
 - **While a PR's CI runs:** commit nothing new on the relay branch except a fix for that PR. RELAY.md ticks wait for the tick commit after the merge.
 - **PR routine:**
-  1. Secrets scan on `origin/main..HEAD`. Copy `C:/Users/Omarm/.claude/jobs/294750e0/tmp/scan.sh` and `poll.sh` into your job's tmp; if they're gone, `C:/Users/Omarm/.claude/jobs/b7b40f4d/tmp/` has them. The crypto test vectors' base64 is expected.
+  1. Secrets scan on `origin/main..HEAD`. Copy `C:/Users/Omarm/.claude/jobs/d4f7c7ee/tmp/scan.sh` and `poll.sh` into your job's tmp; `C:/Users/Omarm/.claude/jobs/294750e0/tmp/` has them too. The crypto test vectors' base64 is expected.
   2. Push while the repo is private.
   3. `gh repo edit Omarmarei/Lablo --visibility public --accept-visibility-change-consequences`, alone in its Bash call.
-  4. Check the visibility says PUBLIC (a `sleep` before it is blocked), then `gh pr create`.
-  5. Confirm 10 checks (6 for a docs-only PR). Run `poll.sh <n>` in the background.
+  4. Check the visibility says PUBLIC, then `gh pr create`.
+  5. Run `poll.sh <n>` in the background, and confirm 10 checks.
   6. On green, `gh pr merge <n> -R Omarmarei/Lablo --merge`, alone in its call.
   7. Confirm no run is in progress or queued.
   8. Flip private, alone in its call.
@@ -125,10 +137,10 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
   - Never call Paymentwall's or Cloudflare's API. Never deploy.
 - **Merges:** IPTV PRs merge on green CI without Omar, never on red.
 - **Production:** nothing before step 34. Each production action needs Omar's one-word OK.
-- **The Samsung smoke** is due again at leg 370, only if the TV answers by itself.
+- **The Samsung smoke** is due at leg 370, only if the TV answers by itself.
 
 ## Open decisions and gates
-All are in [docs/omar-checklist.md](docs/omar-checklist.md). This leg added none.
+All are in [docs/omar-checklist.md](docs/omar-checklist.md). This leg added none. The 4 px gap and "no programme beside the preview" are layout choices inside the plan; Omar can change either.
 
 Still waiting:
 - §2's calls.
@@ -143,7 +155,6 @@ Still waiting:
   - the store tickets (was due 3 Dec);
   - the publishing company and counsel (5 Dec);
   - step 34's accounts and keys (10 Dec).
-- **Legs left:** about 50-65 for 82c-86 at the recent pace, plus about 10-15 for the held TV checks. The cap is 500 (leg 365 of 500).
-- **main.js is at 497.7 of 500.** 82c may move Settings' English into a lazy part to make room.
-- **The relay watcher took a stale report at leg 360.** relay.py compares only `seq`, not the report's `session`. The suggested fix is in memory relay-stale-report-kills-leg; it's Omar's call.
+- **Legs left:** about 50-65 for 82c2-86, plus about 10-15 for the held TV checks. The cap is 500 (leg 367 of 500).
+- **The relay watcher took a stale report at leg 360.** The suggested fix is in memory relay-stale-report-kills-leg; it's Omar's call.
 - **No secret to rotate** is pending from this run.

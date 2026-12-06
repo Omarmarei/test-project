@@ -4,8 +4,8 @@ import type { RedirectMemory, RedirectMode } from '@lablo/platform-api';
 import type { Container, PictureMode, SourceMemory, TrackChoice, TrackMemory, TrackPick } from '@lablo/player';
 import { asPictureMode } from '@lablo/player';
 import type { RailRef } from '../live/live-state';
-import type { CaptionBackground, CaptionColor, Theme } from './appearance';
-import { asCaptionBackground, asCaptionColor, asTheme } from './appearance';
+import type { CaptionBackground, CaptionColor, Density, Theme } from './appearance';
+import { asCaptionBackground, asCaptionColor, asDensity, asTheme } from './appearance';
 import type { BufferMode } from './play-tuning';
 import type { SubtitleSize } from './track-menu';
 import { DEFAULT_STILL_HOURS, STILL_HOURS } from './watch-guard';
@@ -87,6 +87,9 @@ export interface PlayerMemory {
   /** The theme (step 82a2; dark until set): each TV's own, as Larger text. */
   theme(): Theme;
   setTheme(value: Theme): void;
+  /** The live list's density (step 82c2; normal until set): each TV's own, as the theme. */
+  density(): Density;
+  setDensity(value: Density): void;
   /** "Preview while browsing" (step 67c2; on until set). */
   preview(): boolean;
   setPreview(on: boolean): void;
@@ -236,6 +239,7 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
   let captionBackground: CaptionBackground = 'dark';
   let captionColor: CaptionColor = 'white';
   let theme: Theme = 'dark';
+  let density: Density = 'normal';
   let preview = true;
 
   const write = (change: PlayerChange): void => {
@@ -323,6 +327,7 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
       captionBackground = asCaptionBackground(isRecord(storedOptions) ? own(storedOptions, 'captionBg') : undefined);
       captionColor = asCaptionColor(isRecord(storedOptions) ? own(storedOptions, 'captionColor') : undefined);
       theme = asTheme(isRecord(storedOptions) ? own(storedOptions, 'theme') : undefined);
+      density = asDensity(isRecord(storedOptions) ? own(storedOptions, 'density') : undefined);
       // Anything but `off` is on.
       preview = !(isRecord(storedOptions) && own(storedOptions, 'preview') === 'off');
       last = lastChannelOf(profile);
@@ -405,6 +410,13 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
       theme = value;
       // The default (dark) leaves nothing stored.
       write({ field: 'option', name: 'theme', value: value === 'dark' ? null : value });
+    },
+    density: () => density,
+    setDensity(value: Density): void {
+      if (value === density) return;
+      density = value;
+      // The default (normal) leaves nothing stored.
+      write({ field: 'option', name: 'density', value: value === 'normal' ? null : value });
     },
     preview: () => preview,
     setPreview(on: boolean): void {

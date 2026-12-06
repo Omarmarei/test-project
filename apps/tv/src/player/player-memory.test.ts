@@ -369,6 +369,29 @@ describe('createPlayerMemory', () => {
     expect(memory.theme()).toBe('dark');
   });
 
+  it('keeps the live list\'s density (step 82c2) in the options: `compact`, nothing for normal', () => {
+    const { memory, edits } = rig();
+    expect(memory.density()).toBe('normal');
+    memory.load(profile({ options: { density: 'compact' } }));
+    expect(memory.density()).toBe('compact');
+    // Anything else is normal, and so is no profile.
+    memory.load(profile({ options: { density: 'Compact' } }));
+    expect(memory.density()).toBe('normal');
+    memory.load(profile({ options: { density: 'compact' } }));
+    memory.load(null);
+    expect(memory.density()).toBe('normal');
+    memory.setDensity('normal');
+    expect(edits).toEqual([]);
+    memory.setDensity('compact');
+    memory.setDensity('compact');
+    memory.setDensity('normal');
+    expect(changes(edits)).toEqual([
+      { field: 'option', name: 'density', value: 'compact' },
+      { field: 'option', name: 'density', value: null },
+    ]);
+    expect(memory.density()).toBe('normal');
+  });
+
   it('keeps "Buffering" (step 39d) in the profile\'s options: `stable` for Stable, nothing for Fast start', () => {
     const { memory, edits } = rig();
     expect(memory.bufferMode()).toBe('fast');

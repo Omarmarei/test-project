@@ -3,8 +3,8 @@ import { signal } from '@preact/signals';
 import type { PictureMode } from '@lablo/player';
 import type { Navigator, ScreenSpec } from '@lablo/ui';
 import type { TrackLang } from '../player/player-memory';
-import type { CaptionBackground, CaptionColor, Theme } from '../player/appearance';
-import { CAPTION_BACKGROUNDS, CAPTION_COLORS, THEMES } from '../player/appearance';
+import type { CaptionBackground, CaptionColor, Density, Theme } from '../player/appearance';
+import { CAPTION_BACKGROUNDS, CAPTION_COLORS, DENSITIES, THEMES } from '../player/appearance';
 import type { SubtitleSize } from '../player/track-menu';
 import { DEFAULT_SUBTITLE_SIZE, SUBTITLE_SIZES } from '../player/track-menu';
 import type { SleepTimer } from '../player/watch-guard';
@@ -44,8 +44,9 @@ import { SETTINGS_VISIBLE } from './settings-window';
  *
  * Settings › "Appearance" (step 82b) is a third page of the same values, opened from its own
  * Settings row (`openAppearance`): the theme (Dark, Light, High contrast, Black; the player stays
- * dark in each), then "Larger text", the same setting as Accessibility's row. Both are the
- * profile's (`player.options`, each TV's own) and shown at once.
+ * dark in each), then "Larger text", the same setting as Accessibility's row, then "List density"
+ * (step 82c2: Normal, Compact; the live channel list's rows). Each is the profile's (`player.options`,
+ * each TV's own) and shown at once (the density when Settings closes).
  *
  * Main-safe as the settings are: no `trim`, `.sort(`, regex or object spread.
  */
@@ -60,9 +61,9 @@ export const APPEARANCE_SCREEN = 'appearance';
 export type PlayerAccessRow = 'captionBg' | 'captionColor' | 'largeText';
 export const PLAYER_ACCESS_ROWS: readonly PlayerAccessRow[] = ['captionBg', 'captionColor', 'largeText'];
 
-/** "Appearance"'s rows (step 82b): the theme, then "Larger text" (Accessibility's too). */
-export type AppearanceRow = 'theme' | 'largeText';
-export const APPEARANCE_ROWS: readonly AppearanceRow[] = ['theme', 'largeText'];
+/** "Appearance"'s rows (step 82b): the theme, "Larger text" (Accessibility's too), then the live list's density (step 82c2). */
+export type AppearanceRow = 'theme' | 'largeText' | 'density';
+export const APPEARANCE_ROWS: readonly AppearanceRow[] = ['theme', 'largeText', 'density'];
 
 /** The rows with a value, on any of the pages. */
 export type PlayerValueRow = 'audio' | 'subtitles' | 'size' | 'picture' | 'clock' | 'still' | 'sleep' | 'buffer' | 'preview' | PlayerAccessRow | AppearanceRow;
@@ -104,6 +105,8 @@ export interface PlayerValues {
   readonly largeText: boolean;
   /** Step 82b: the app's colours. */
   readonly theme: Theme;
+  /** Step 82c2: the live list's density. */
+  readonly density: Density;
 }
 
 /** What main gives (step 38d3): the player's values and their changes. */
@@ -128,6 +131,7 @@ export interface PlayerSettingsOptions {
   setCaptionColor(value: CaptionColor): void;
   setLargeText(on: boolean): void;
   setTheme(value: Theme): void;
+  setDensity(value: Density): void;
 }
 
 export interface PlayerSettings {
@@ -143,6 +147,7 @@ export interface PlayerSettings {
   readonly captionColor: ReadonlySignal<CaptionColor>;
   readonly largeText: ReadonlySignal<boolean>;
   readonly theme: ReadonlySignal<Theme>;
+  readonly density: ReadonlySignal<Density>;
   /** The sleep timer as it stands (main's `sleep`). */
   sleep(): SleepTimer | null;
   /** The picture modes the page offers (read at each opening). */
@@ -193,6 +198,7 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
   const captionColor = signal<CaptionColor>('white');
   const largeText = signal(false);
   const theme = signal<Theme>('dark');
+  const density = signal<Density>('normal');
 
   const change = (row: PlayerSettingsRow | PlayerAccessRow | AppearanceRow | undefined, step: 0 | 1 | -1): void => {
     if (row === 'audio') move(audio, TRACK_CHOICES, step, (lang) => options.setAudio(lang));
@@ -207,6 +213,7 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
     else if (row === 'captionColor') move(captionColor, CAPTION_COLORS, step, (value) => options.setCaptionColor(value));
     else if (row === 'largeText') move(largeText, CLOCK_CHOICES, step, (on) => options.setLargeText(on));
     else if (row === 'theme') move(theme, THEMES, step, (value) => options.setTheme(value));
+    else if (row === 'density') move(density, DENSITIES, step, (value) => options.setDensity(value));
     else if (row === 'sleep') {
       // The sleep timer is the player's: the row shows what main says, and a new value starts it from now.
       const set = options.sleep();
@@ -231,6 +238,7 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
     captionColor.value = now.captionColor;
     largeText.value = now.largeText;
     theme.value = now.theme;
+    density.value = now.density;
   };
   const onIntent: ScreenSpec['onIntent'] = (intent, focus) => {
     if (intent !== 'LEFT' && intent !== 'RIGHT') return false;
@@ -252,6 +260,7 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
     captionColor,
     largeText,
     theme,
+    density,
     sleep: () => options.sleep(),
     modes,
     openAppearance(): void {

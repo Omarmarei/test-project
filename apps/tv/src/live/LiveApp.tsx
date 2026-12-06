@@ -51,7 +51,7 @@ import { NO_PIN_SCREEN, PIN_SCREEN } from '../parental/parental';
 import { NoPinScreen, PinPadScreen } from '../parental/PinPad';
 import { headerSlot } from './header-slot';
 import type { Live, LiveRow, RailEntry } from './live-state';
-import { HEADER_GUIDE, HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, LIVE, whoAt } from './live-state';
+import { HEADER_GUIDE, HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, LIVE, channelRows, whoAt } from './live-state';
 import './live.css';
 
 /** The header's "Search" (step 28b1): a magnifier, ours, drawn in the text's colour. */
@@ -92,17 +92,23 @@ function line(i18n: AppI18n, programme: EpgNowNext['now'], clock: number, withPr
   return { title: programme.title, time: i18n.time(new Date(start)), progress };
 }
 
-function ChannelRow({ live, i18n, index, row, item, narrow }: { live: Live; i18n: AppI18n; index: number; row: LiveRow | null; item: ItemBinding; narrow: boolean }) {
+/**
+ * A channel's row. Compact (step 82c2) is one line: the number, the name and its badges, then the
+ * programme on now (its time and title, no progress) and no next column. Beside the preview a
+ * compact row has no room for the programme either (Larger text, Arabic, a "Catch-up" badge): the
+ * preview's column shows the focused channel's.
+ */
+function ChannelRow({ live, i18n, index, row, item, narrow, compact }: { live: Live; i18n: AppI18n; index: number; row: LiveRow | null; item: ItemBinding; narrow: boolean; compact: boolean }) {
   const { t } = i18n;
   if (row === null) return <ListRow name="" {...item} testId={`row-${index}`} />;
-  const guide = live.guide(row.item.key);
+  const guide = compact && narrow ? undefined : live.guide(row.item.key);
   const clock = live.clock.value;
   const badges = [];
   if (row.item.catchup !== null) badges.push(<Badge key="catchup" label={t('badge.catchUp')} />);
   if (row.item.radio) badges.push(<Badge key="radio" label={t('badge.radio')} />);
-  const now = guide === undefined ? undefined : line(i18n, guide.now, clock, true);
+  const now = guide === undefined ? undefined : line(i18n, guide.now, clock, !compact);
   // Beside the preview (step 67b) the row has no room for its next column: the preview's column shows the focused channel's.
-  const next = guide === undefined || narrow ? undefined : line(i18n, guide.next, clock, false);
+  const next = guide === undefined || narrow || compact ? undefined : line(i18n, guide.next, clock, false);
   return (
     <ListRow
       number={row.number}
@@ -316,6 +322,9 @@ function LiveScreen({
   const version = live.version.value;
   // The preview's column (step 67b) while "Preview while browsing" is on (step 67c2); off, the list at its full width with its next column.
   const previewer = live.previews.value ? player : null;
+  // "List density" (step 82c2): Compact's one-line rows, more of them.
+  const compact = live.density.value === 'compact';
+  const rows = channelRows(live.density.value);
   const retry = useZone(binding, home, 'retry');
   const header = useZone(binding, home, 'header');
   const dialog = focus.screen === 'exit' ? useZone(binding, binding.nav.top, 'buttons') : null;
@@ -439,10 +448,11 @@ function LiveScreen({
             binding={binding}
             screen={home}
             zone="channels"
-            gap={LIVE.rowGap}
-            class="live__channels"
+            itemSize={rows.size}
+            gap={rows.gap}
+            class={compact ? 'live__channels live__channels--compact' : 'live__channels'}
             testId="channels"
-            renderItem={(i, item) => <ChannelRow live={live} i18n={i18n} index={i} row={live.row(i)} item={item} narrow={previewer !== null} />}
+            renderItem={(i, item) => <ChannelRow live={live} i18n={i18n} index={i} row={live.row(i)} item={item} narrow={previewer !== null} compact={compact} />}
           />
           {previewer !== null && <PreviewColumn live={live} i18n={i18n} player={previewer} at={live.home.position('channels').index} />}
         </div>

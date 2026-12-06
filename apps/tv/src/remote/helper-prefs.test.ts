@@ -40,6 +40,7 @@ function fakeSettings() {
         captionColor: now.color,
         largeText: now.large,
         theme: 'dark',
+        density: 'normal',
       }),
       setLargeText: (on) => {
         told.push(`large ${String(on)}`);

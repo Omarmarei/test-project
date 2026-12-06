@@ -34,6 +34,19 @@ export function asTheme(value: unknown): Theme {
   return THEMES.indexOf(value as Theme) !== -1 ? (value as Theme) : DEFAULT_THEME;
 }
 
+/**
+ * The live channel list's density (RELAY step 82c2): two-line rows (the default), or one line per
+ * channel, more of them in view (live-state.ts `COMPACT_ROW`). Each TV's own: `player.options.density`.
+ */
+export type Density = 'normal' | 'compact';
+export const DENSITIES: readonly Density[] = ['normal', 'compact'];
+export const DEFAULT_DENSITY: Density = 'normal';
+
+/** A stored word as a density (anything unknown is the default). */
+export function asDensity(value: unknown): Density {
+  return value === 'compact' ? 'compact' : DEFAULT_DENSITY;
+}
+
 /** A stored word as a background (anything unknown is the default). */
 export function asCaptionBackground(value: unknown): CaptionBackground {
   return CAPTION_BACKGROUNDS.indexOf(value as CaptionBackground) !== -1 ? (value as CaptionBackground) : DEFAULT_CAPTION_BACKGROUND;

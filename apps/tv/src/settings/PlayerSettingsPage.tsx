@@ -1,7 +1,7 @@
 import type { FocusBinding, ItemBinding } from '@lablo/ui';
 import { useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../i18n';
-import type { CaptionBackground, CaptionColor, Theme } from '../player/appearance';
+import type { CaptionBackground, CaptionColor, Density, Theme } from '../player/appearance';
 import type { TrackLang } from '../player/player-memory';
 import { PICTURE_TEXT } from '../player/PlayerScreen';
 import { SIZE_KEYS } from '../player/TrackMenuPanel';
@@ -20,7 +20,8 @@ import { settingsWindow } from './settings-window';
  * "Preview while browsing" (step 67c2) is On or Off with a line that says what it shows.
  * "Accessibility" (step 55), the last row, is drawn as the settings list's rows are (its name and
  * what its page holds, no value); its page draws step 43's three rows as this page draws its own.
- * Settings › "Appearance" (step 82b) draws its rows the same way: the theme, then "Larger text".
+ * Settings › "Appearance" (step 82b) draws its rows the same way: the theme, "Larger text", then
+ * "List density" (step 82c2).
  */
 
 /** What the rows show: the page's values, and the sleep timer as it stands. */
@@ -35,6 +36,7 @@ function rowClass(base: string, item: ItemBinding): string {
 const BACKGROUND_TEXT: Readonly<Record<CaptionBackground, MessageKey>> = { dark: 'playerSettings.bg.dark', none: 'playerSettings.bg.none', solid: 'playerSettings.bg.solid' };
 const COLOR_TEXT: Readonly<Record<CaptionColor, MessageKey>> = { white: 'playerSettings.color.white', yellow: 'playerSettings.color.yellow', cyan: 'playerSettings.color.cyan', green: 'playerSettings.color.green' };
 const THEME_TEXT: Readonly<Record<Theme, MessageKey>> = { dark: 'appearance.theme.dark', light: 'appearance.theme.light', contrast: 'appearance.theme.contrast', black: 'appearance.theme.black' };
+const DENSITY_TEXT: Readonly<Record<Density, MessageKey>> = { normal: 'appearance.density.normal', compact: 'appearance.density.compact' };
 
 /** A track language in words; `none` for `null` ("Same as the app", "Off"). */
 function langText(t: AppI18n['t'], lang: TrackLang | null, none: string): string {
@@ -57,6 +59,7 @@ export function playerRowText(i18n: AppI18n, row: PlayerValueRow, values: Player
   if (row === 'largeText') return { name: t('playerSettings.largeText'), value: t(values.largeText ? 'playerSettings.on' : 'playerSettings.off'), hint: t('playerSettings.largeTextHint') };
   if (row === 'preview') return { name: t('playerSettings.preview'), value: t(values.preview ? 'playerSettings.on' : 'playerSettings.off'), hint: t('playerSettings.previewHint') };
   if (row === 'theme') return { name: t('appearance.theme'), value: t(THEME_TEXT[values.theme]), hint: t('appearance.themeHint') };
+  if (row === 'density') return { name: t('appearance.density'), value: t(DENSITY_TEXT[values.density]), hint: t('appearance.densityHint') };
   if (row === 'buffer') {
     const stable = values.buffer === 'stable';
     return { name: t('playerSettings.buffer'), value: t(stable ? 'playerSettings.stable' : 'playerSettings.fast'), hint: t(stable ? 'playerSettings.stableHint' : 'playerSettings.fastHint') };
@@ -66,9 +69,10 @@ export function playerRowText(i18n: AppI18n, row: PlayerValueRow, values: Player
   return { name: t('playerSettings.sleep'), value: t('playerSettings.sleepFor', { n: sleep.minutes }), hint: t('playerSettings.sleepUntil', { time: i18n.time(new Date(sleep.until)) }) };
 }
 
-/** A row's value as stored (`data-value`): a language, `app` or `off`, a size, a mode, `on` or `off`, the hours or the minutes, `fast` or `stable`, a theme. */
+/** A row's value as stored (`data-value`): a language, `app` or `off`, a size, a mode, `on` or `off`, the hours or the minutes, `fast` or `stable`, a theme, a density. */
 function rawValue(row: PlayerValueRow, values: PlayerShown): string {
   if (row === 'theme') return values.theme;
+  if (row === 'density') return values.density;
   if (row === 'audio') return values.audio ?? 'app';
   if (row === 'subtitles') return values.subtitles ?? 'off';
   if (row === 'clock') return values.clock ? 'on' : 'off';
@@ -97,6 +101,7 @@ function shown(page: PlayerSettings): PlayerShown {
     captionColor: page.captionColor.value,
     largeText: page.largeText.value,
     theme: page.theme.value,
+    density: page.density.value,
     sleep: page.sleep(),
   };
 }

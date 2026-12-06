@@ -150,6 +150,35 @@
 }
 
 /*
+ * "List density: Compact" (step 82c2, live-state.ts COMPACT_ROW): one line per channel, 52 px rows
+ * 4 px apart (66 px with Larger text): the number, the name and its badges, then the programme on now. With a
+ * programme the name's part is 55% of the line, so the programmes make a column and their times
+ * always show; the name and the title are cut (the provider's words), the badges and the time never
+ * are. Beside the preview a compact row has no programme (LiveApp's ChannelRow), and its name's part
+ * takes the whole line. Never sized by its words: the badges take at most half of the name's part
+ * (ListRow.css), and half of a short name was too little for Arabic's "Catch-up" (text-fit).
+ */
+.live__channels--compact .z-row__main {
+  display: flex;
+  align-items: center;
+}
+
+.live__channels--compact .z-row__head {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.live__channels--compact .z-row__head:not(:last-child) {
+  flex: 0 0 55%;
+}
+
+.live__channels--compact .z-row__now {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-left: var(--space-5);
+}
+
+/*
  * The preview's column (step 67b): 640 px at the body's inline end, 32 px from the list
  * (LIVE.previewWidth, LIVE.columnGap), so the list is 584 px and its rows drop their next column.
  * At its top the 640x360 box (previewBox in live-state.ts puts the picture there), under it the

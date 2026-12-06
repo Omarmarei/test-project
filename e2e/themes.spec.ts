@@ -185,7 +185,7 @@ for (const { locale, tag } of [
       await remote.go('OK', 'appearance/rows/0');
       expect(await text(page, '[data-testid=appearance] .settings__title')).toBe(words['settings.appearance']);
       expect(await text(page, '[data-testid=player-settings-theme] .settings__hint')).toBe(words['appearance.themeHint']);
-      await expect(page.locator('[data-testid=appearance] [role=menu]')).toHaveAttribute('data-count', '2');
+      await expect(page.locator('[data-testid=appearance] [role=menu]')).toHaveAttribute('data-count', '3');
       await shows('dark');
     });
 
