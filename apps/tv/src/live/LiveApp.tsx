@@ -144,6 +144,7 @@ function ChannelTile({ live, index, row, item }: { live: Live; index: number; ro
       class="live__tile"
       title={row.item.name}
       subtitle={now}
+      providerSubtitle
       image={src}
       onImageLoad={src === undefined ? undefined : () => live.logoLoaded(src)}
       onImageError={src === undefined ? undefined : () => live.logoFailed(src)}
