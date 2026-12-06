@@ -4264,7 +4264,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - PairPage.tsx:56-57, the QR code (stays black on white, for the phone's camera);
       - lab.css and dev-screens.css (dev only, never in the store build).
     - **Text over pictures follows the theme today, and must not.** A tile's caption (Tile.css `.z-tile__caption`) inherits `--color-text` over the dark scrim: in a light theme that is dark text on a dark scrim. Text over a picture or a scrim needs its own tokens that stay light in every theme.
-    - **The player's overlays stay dark by one rule:** stage.ts sets `html[data-player='on']` while the player shows. A block for it after the themes declares the dark palette again, so the player, its panels, and the alerts and PIN pad over it are dark in every theme. The live screen's preview is a hole in the live screen (`html[data-preview='on']`), which follows the theme.
+    - **The player's overlays stay dark by one rule:** stage.ts sets `html[data-player='on']` while the player shows. No theme applies then (each theme's selector ends in `:not([data-player='on'])`, as built in 82a1), so the player, its panels, and the alerts and PIN pad over it are dark in every theme. The live screen's preview is a hole in the live screen (`html[data-preview='on']`), which follows the theme.
     - **Where the theme is kept: per TV, in `player.options.theme`, as 82b says.** No question for Omar: 81f's rule keeps Larger text and the picture per TV (a viewer's prefs are player choices only), a room's light decides the theme, and `startWith` (main.tsx:1421-1425) applies the appearance before the "Who's watching?" picker draws, which is before any viewer is known. The loading screen before it stays dark.
     - **The four themes:**
       - Dark (today's, the default);
@@ -4282,8 +4282,14 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - The player's overlays stay dark in every theme.
     - **Done when:** standard done; screenshots of each theme are checked by eye.
     - **The split:**
-      - [ ] 82a1. **Palettes and tokens** (CSS and tests, no TV code).
-        - tokens.css: `:root` keeps the dark palette. `html[data-theme='light']`, `'contrast'` and `'black'` each declare every colour token again (whole palettes, so nothing falls back to a dark value by mistake). After them, `html[data-player='on']` declares the dark palette again.
+      - [x] 82a1. **Palettes and tokens** (CSS and tests, no TV code).
+        - **Done in leg 363.** Two changes from the plan below:
+          - The player's rule is `:not([data-player='on'])` on each theme's selector, not a block after them (no second copy of the dark palette).
+          - The gallery is a developer screen (dev-screens.tsx), so its six stand-in starts stay literal and allowed; their ends are on surface tokens.
+        - **Built:** 28 theme colours, declared again by each theme; 9 picture colours, the same in every theme (`--color-scrim`, `-scrim-clear`, `-on-scrim`, `-on-scrim-muted`, `-picture`, `-on-picture`, `-caption-yellow`, `-cyan`, `-green`). The tile's caption is now `--color-on-scrim`, and its subtitle `--color-on-scrim-muted` (#b4c1cf, lighter than the old #9aabbe, for 4.5:1 on the scrim over white).
+        - **Tests:** ui-tokens.test.ts 24 (was 8): 4 per theme, plus whole palettes, the player rule, colours in tokens.css only, a literal guard over 37 CSS files, and text over a picture. A new check: coloured text (accent, warn, danger, success) is 4.5:1 on bg, surface and raised.
+        - **Checked:** mutation 16/16 (`artifacts/mutate82a.py`, gitignored), the control survived. Typecheck, lint, and `build:tv` (CSS gates passed; app.css 144.0 KB keeps the three blocks as written; main.js 496.9 unchanged).
+        - tokens.css: `:root` keeps the dark palette. `html[data-theme='light']`, `'contrast'` and `'black'` each declare every colour token again (whole palettes, so nothing falls back to a dark value by mistake), and none applies while the player shows.
         - New tokens, the same in every theme: the scrim's clear start (Tile.css:52), text and muted text over a scrim (`--color-on-scrim`, `--color-on-scrim-muted`: the tile's caption and anything else that sits on `--color-scrim`), the picture's black and the captions' colours (player.css).
         - Per-theme tokens: the gallery's six placeholder starts (gallery.css:124-144), ending on `--color-surface` or `--color-surface-raised`.
         - test/ui-tokens.test.ts:
