@@ -65,15 +65,17 @@ describe("the settings list's window (RELAY step 38c1)", () => {
     const first = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), i === 0 ? focused : idle), telemetry: null });
     expect(rowIds(first)).toEqual(['settings-sources', 'settings-guides', 'settings-groups', 'settings-channels', 'settings-reminders', 'settings-follows', 'settings-prayer']);
     expect(asked).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    expect(propsOf(walk(first).find((v) => propsOf(v)['role'] === 'menu'))).toMatchObject({ 'data-top': 0, 'data-count': 20 });
+    expect(propsOf(walk(first).find((v) => propsOf(v)['role'] === 'menu'))).toMatchObject({ 'data-top': 0, 'data-count': 21 });
     asked.length = 0;
-    // The last window (step 72b: "Licence"; step 78a1: "Phone remote" after "Language"; step 79a2: "Trusted phones" after it; step 81c3: twenty rows, "Who's watching?" last).
-    const last = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), idle), telemetry: null, top: 13 });
+    // The last window (step 72b: "Licence"; step 78a1: "Phone remote" after "Language"; step 79a2: "Trusted phones" after it; step 81c3: "Who's watching?" last; step 81d1: twenty-one rows, "Viewers" after "Parental control").
+    const last = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), idle), telemetry: null, top: 14 });
     expect(rowIds(last)).toEqual(['settings-telemetry', 'settings-connection', 'settings-report', 'settings-help', 'settings-about', 'settings-licence', 'settings-viewers']);
-    expect(asked).toEqual([13, 14, 15, 16, 17, 18, 19]);
+    expect(asked).toEqual([14, 15, 16, 17, 18, 19, 20]);
     expect(textOf(byTestId(last, 'settings-viewers')[0])).toBe("Who's watching?Switch to another viewer. Lablo starts again.");
     const middle = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), idle), telemetry: null, top: 8 });
     expect(rowIds(middle)).toContain('settings-remote');
+    expect(rowIds(middle)[0]).toBe('settings-viewerList');
+    expect(textOf(byTestId(middle, 'settings-viewerList')[0])).toBe('ViewersAdd a viewer, or change a name or a colour');
     expect(textOf(byTestId(middle, 'settings-remote')[0])).toBe('Phone remoteUse your phone as a remote for this TV');
     expect(textOf(byTestId(middle, 'settings-helpers')[0])).toBe('Trusted phonesPhones that can help with Lablo on this TV from anywhere');
     expect(textOf(byTestId(last, 'settings-licence')[0])).toBe('LicenceYour trial or licence, and the TVs on it');

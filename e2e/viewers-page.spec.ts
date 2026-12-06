@@ -1,0 +1,240 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import type { MockServer } from '../apps/mock-provider/src/server';
+import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { restartWith } from './profile-edit';
+import { RemoteDriver } from './remote-driver';
+import { openSettings, toSettingsRow } from './settings-rows';
+import { misfits } from './text-fit';
+
+/**
+ * Settings › "Viewers" (RELAY step 81d1) on the mock's panel, in en-US and ar-SA.
+ *
+ * Checked: the row after "Parental control" opens the page (startup.js) with the main viewer,
+ * "Main viewer · Watching now", and "Add a viewer"; a viewer added by name takes the first colour
+ * free; rename and colour from its menu; Back starts the app again on the plain address now that
+ * the TV has two viewers, and the picker asks; Remove (after its question) and Back start again
+ * with one viewer: no picker, no header button. With "Larger text", the page and each dialog keep
+ * every word in its box, as without.
+ */
+const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
+
+test.beforeAll(() => {
+  mkdirSync(SHOTS, { recursive: true });
+});
+
+let app: MockServer;
+let host: string;
+
+test.beforeAll(async () => {
+  app = await mock({ now: () => Date.now() });
+  host = (await listen(app)).replace('http://', '');
+});
+
+test.afterAll(async () => {
+  await app.close();
+});
+
+/** Marks this page, so a start again (a new page) can be told from the same page. */
+function mark(page: Page): Promise<void> {
+  return page.evaluate(() => {
+    (window as { marked?: boolean }).marked = true;
+  });
+}
+
+/** Whether the page is still the marked one (`true` while it navigates away). */
+function marked(page: Page): Promise<boolean> {
+  return page.evaluate(() => (window as { marked?: boolean }).marked === true).catch(() => true);
+}
+
+/** The app started again: a new page, on the plain address. */
+async function startedAgain(page: Page, search: string): Promise<void> {
+  await expect.poll(() => marked(page), { timeout: 20_000 }).toBe(false);
+  expect(new URL(page.url()).search).toBe(search);
+}
+
+async function onLive(page: Page, remote: RemoteDriver): Promise<void> {
+  await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^live\//);
+  await settled(page.getByTestId('live'));
+}
+
+/** The page settled: read, nothing out. */
+async function pageSettled(page: Page, count: number): Promise<void> {
+  const root = page.getByTestId('viewers');
+  await expect(root).toHaveAttribute('data-status', 'ready', { timeout: 15_000 });
+  await expect(root).toHaveAttribute('data-pending', '0');
+  await expect(root).toHaveAttribute('data-count', String(count));
+}
+
+const text = (page: Page, testId: string): Promise<string> => page.getByTestId(testId).innerText();
+
+for (const { locale, tag } of [
+  { locale: 'en-US', tag: 'en' },
+  { locale: 'ar-SA', tag: 'ar' },
+] as const) {
+  const ar = tag === 'ar';
+  const words = ar ? AR : ENGLISH;
+  /** Towards the reading end: LEFT in Arabic. */
+  const next = ar ? 'LEFT' : 'RIGHT';
+
+  /** From the live list: Settings › "Viewers", the page on its first row. */
+  async function openViewers(page: Page, remote: RemoteDriver, count: number): Promise<void> {
+    await openSettings(remote, next);
+    await toSettingsRow(remote, 'viewerList');
+    await expect(page.getByTestId('settings-viewerList')).toContainText(words['settings.viewerList']);
+    await remote.go('OK', 'viewer-list/rows/0');
+    await pageSettled(page, count);
+  }
+
+  /** On a viewer's name form: OK on the field, `name` typed over what is there, OK, then Save. */
+  async function typeName(page: Page, remote: RemoteDriver, name: string): Promise<void> {
+    await remote.press('OK');
+    await expect(page.getByTestId('viewers')).toHaveAttribute('data-editing', 'viewer-name-input');
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type(name);
+    await remote.press('OK');
+    await expect(page.getByTestId('viewers')).toHaveAttribute('data-editing', '');
+    await remote.expectFocus('viewer-name/actions/0');
+    await remote.press('OK');
+  }
+
+  test(`adds, renames, recolours and removes a viewer, starting again on one ↔ two (${locale})`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await settled(live);
+
+    await test.step('the page: the main viewer, watching, then "Add a viewer"', async () => {
+      await openViewers(page, remote, 1);
+      expect(await text(page, 'viewers-title')).toBe(words['settings.viewerList']);
+      expect(await text(page, 'viewers-intro')).toBe(words['viewers.intro']);
+      expect(await text(page, 'viewers-row-0-name')).toContain(words['viewers.defaultName'].split(' {n}')[0]!);
+      expect(await text(page, 'viewers-row-0-line')).toBe(`${words['viewers.main']} · ${words['viewers.watching']}`);
+      await expect(page.getByTestId('viewers-add')).toContainText(words['viewers.add']);
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `viewers-page-${tag}.png`), animations: 'disabled' });
+    });
+
+    await test.step('"Add a viewer": the name typed, the first colour free', async () => {
+      await remote.go('DOWN', 'viewer-list/rows/1');
+      await remote.go('OK', 'viewer-name/field/0');
+      expect(await text(page, 'viewer-name')).toContain(words['viewers.add']);
+      expect(await misfits(page)).toEqual([]);
+      await typeName(page, remote, 'Zed');
+      await remote.expectFocus('viewer-list/rows/1');
+      await pageSettled(page, 2);
+      expect(await text(page, 'viewers-row-1-name')).toBe('Zed');
+      expect(await text(page, 'viewers-row-1-line')).toBe(words['viewers.adult']);
+      await expect(page.getByTestId('viewers-row-1')).toHaveAttribute('data-colour', '1');
+    });
+
+    await test.step('its menu: rename, then a colour (the focus starts on its own)', async () => {
+      await remote.go('OK', 'viewer-menu/actions/0');
+      for (const [action, label] of [['rename', 'viewers.rename'], ['colour', 'viewers.colour'], ['remove', 'viewers.remove']] as const) await expect(page.getByTestId(`viewer-menu-${action}`)).toContainText(words[label]);
+      expect(await misfits(page)).toEqual([]);
+      await remote.go('OK', 'viewer-name/field/0');
+      await expect(page.locator('#viewer-name-input')).toHaveValue('Zed');
+      await typeName(page, remote, 'Quill');
+      await pageSettled(page, 2);
+      expect(await text(page, 'viewers-row-1-name')).toBe('Quill');
+      await remote.go('OK', 'viewer-menu/actions/0');
+      await remote.go('DOWN', 'viewer-menu/actions/1');
+      await remote.go('OK', 'viewer-colour/colours/1');
+      await expect(page.getByTestId('viewer-colour')).toContainText(words['viewers.colourTitle']);
+      await expect(page.getByTestId('viewer-colour-1')).toHaveAttribute('aria-checked', 'true');
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `viewers-colour-${tag}.png`), animations: 'disabled' });
+      await remote.go(next, 'viewer-colour/colours/2');
+      await remote.go(next, 'viewer-colour/colours/3');
+      await remote.go('OK', 'viewer-list/rows/1');
+      await pageSettled(page, 2);
+      await expect(page.getByTestId('viewers-row-1')).toHaveAttribute('data-colour', '3');
+    });
+
+    await test.step('Back with two viewers now: the app starts again, and the picker asks', async () => {
+      await mark(page);
+      await remote.press('BACK');
+      await startedAgain(page, `?locale=${locale}`);
+      await remote.expectFocus('who/viewers/0', 20_000);
+      await expect(page.getByTestId('who-1')).toContainText('Quill');
+      await remote.press('OK');
+      await onLive(page, remote);
+      await expect(page.getByTestId('live-who')).toHaveCount(1);
+    });
+
+    await test.step('Remove, after its question; Back with one viewer starts again with no picker', async () => {
+      await openViewers(page, remote, 2);
+      await remote.go('DOWN', 'viewer-list/rows/1');
+      await remote.go('OK', 'viewer-menu/actions/0');
+      await remote.go('DOWN', 'viewer-menu/actions/1');
+      await remote.go('DOWN', 'viewer-menu/actions/2');
+      await remote.go('OK', 'viewer-remove/actions/0');
+      expect(await text(page, 'viewer-remove')).toContain(words['viewers.removeBody']);
+      expect(await misfits(page)).toEqual([]);
+      await remote.go(next, 'viewer-remove/actions/1');
+      await remote.go('OK', 'viewer-list/rows/1');
+      await pageSettled(page, 2);
+      await remote.go('OK', 'viewer-menu/actions/0');
+      await remote.go('DOWN', 'viewer-menu/actions/1');
+      await remote.go('DOWN', 'viewer-menu/actions/2');
+      await remote.go('OK', 'viewer-remove/actions/0');
+      await remote.go('OK', 'viewer-list/rows/1');
+      await pageSettled(page, 1);
+      await mark(page);
+      await remote.press('BACK');
+      await startedAgain(page, `?locale=${locale}`);
+      await onLive(page, remote);
+      await expect(page.getByTestId('who')).toHaveCount(0);
+      await expect(page.getByTestId('live-who')).toHaveCount(0);
+    });
+
+    expect(errors).toEqual([]);
+  });
+
+  test(`keeps every word in its box with Larger text (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const remote = new RemoteDriver(page);
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await settled(live);
+    const viewers = [
+      { id: 'main', name: null, colour: 0, kind: 'adult' },
+      { id: 'zed', name: 'Zed', colour: 4, kind: 'adult' },
+      { id: 'kid', name: ar ? 'نجم' : 'Kid', colour: 5, kind: 'kids', kids: { lists: [], groups: [] } },
+    ];
+    await restartWith(page, { viewers, player: { options: { largeText: 'on' } } }, `/?locale=${locale}`);
+    await remote.expectFocus('who/viewers/0', 20_000);
+    await remote.press('OK');
+    await onLive(page, remote);
+    await openViewers(page, remote, 3);
+    expect(await text(page, 'viewers-row-2-line')).toBe(words['viewers.kids']);
+    expect(await misfits(page)).toEqual([]);
+    await page.screenshot({ path: path.join(SHOTS, `viewers-page-large-${tag}.png`), animations: 'disabled' });
+    for (const [steps, screen] of [
+      [[] as const, 'viewer-menu/actions/0'],
+      [['DOWN'] as const, 'viewer-colour/colours/4'],
+      [['DOWN', 'DOWN'] as const, 'viewer-remove/actions/0'],
+    ] as const) {
+      await remote.go('DOWN', 'viewer-list/rows/1');
+      await remote.go('OK', 'viewer-menu/actions/0');
+      for (let i = 0; i < steps.length; i += 1) await remote.go('DOWN', `viewer-menu/actions/${i + 1}`);
+      if (steps.length > 0) await remote.go('OK', screen);
+      // (Each dialog's test id is its screen's.)
+      await expect(page.getByTestId(screen.split('/')[0]!)).toBeVisible();
+      expect(await misfits(page)).toEqual([]);
+      await remote.go('BACK', 'viewer-list/rows/1');
+      await remote.go('UP', 'viewer-list/rows/0');
+    }
+    await remote.go('DOWN', 'viewer-list/rows/1');
+    await remote.go('DOWN', 'viewer-list/rows/2');
+    await remote.go('DOWN', 'viewer-list/rows/3');
+    await remote.go('OK', 'viewer-name/field/0');
+    expect(await misfits(page)).toEqual([]);
+    await page.screenshot({ path: path.join(SHOTS, `viewers-name-large-${tag}.png`), animations: 'disabled' });
+  });
+}

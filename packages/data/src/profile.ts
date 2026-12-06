@@ -60,7 +60,7 @@ import { STORE } from './schema';
 import { isQuotaError } from './storage-room';
 import type { StampOptions } from './sync-write';
 import { stampProfileWrite } from './sync-write';
-import type { Viewer, ViewerCaps } from './viewers';
+import type { Viewer, ViewerCaps, ViewerChange } from './viewers';
 import { MAIN_VIEWER, VIEWER_CAPS, asViewer, mainViewer } from './viewers';
 
 /** How the restores below are stamped (step 80d3b2). */
@@ -609,7 +609,13 @@ export type ProfileEdit =
   /** The Hijri date's settings, whole (step 69f2, hijri.ts); the defaults take the field out. The stored ones again write nothing. */
   | { kind: 'hijri'; hijri: HijriDoc }
   /** The prayer feature switched off or on (step 69h, prayer.ts); on takes the field out. The stored state again writes nothing. */
-  | { kind: 'prayerOff'; off: boolean };
+  | { kind: 'prayerOff'; off: boolean }
+  /**
+   * A change to the viewers themselves (step 81d1, viewers.ts' `applyViewerChange`). The query
+   * worker applies it to the stored document, never `applyProfileEdit` (which answers `null`):
+   * the sync and ingest workers carry that function, not this edit.
+   */
+  | { kind: 'viewer'; change: ViewerChange };
 
 const USER_GUIDE = 'u~';
 
@@ -984,6 +990,8 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit, caps: Viewe
     const offsets = withOffset(doc.epgOffsets, edit.epgSrc, edit.minutes);
     return offsets === null ? null : { ...doc, epgOffsets: offsets };
   }
+  // (The query worker's own, on the stored document: see `ProfileEdit`.)
+  if (edit.kind === 'viewer') return null;
   const at = doc.sources.findIndex((s) => s.id === edit.source.id);
   const sources = doc.sources.slice();
   if (at === -1) sources.push(edit.source);

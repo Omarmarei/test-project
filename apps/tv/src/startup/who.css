@@ -103,3 +103,59 @@
 .who__tile--c7 .who__circle {
   background: var(--color-viewer-7);
 }
+
+/*
+ * Settings › "Viewers" (RELAY step 81d1): Settings' rows (settings.css's `groups__*`) with the
+ * picker's circle, smaller, before the name; the colours as circles in a row (8 x 88 px and 7 gaps
+ * of 12 px: 788 px, within the dialog). A row's `who__tile--cN` colours its circle. Two classes
+ * against `.groups__row`'s one: which file's rules come later differs (the dev server adds a
+ * file's CSS as it loads, and startup.js loads before settings.js when the picker showed).
+ */
+.groups__row.viewers__row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.viewers__dot {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  margin: 0;
+  font-size: var(--font-size-body);
+  line-height: 56px;
+  text-align: center;
+}
+
+.viewers__row .viewers__dot {
+  margin-right: var(--space-5);
+}
+
+.viewers__dot--add {
+  background: var(--color-text-muted);
+}
+
+.viewers__text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* On the page's side, as a dialog's buttons (the dialog's actions row shrinks it to its circles). */
+.viewers__colours {
+  display: flex;
+}
+
+.viewers__swatch {
+  flex: none;
+  padding: var(--space-3);
+  border: var(--focus-ring) solid transparent;
+  border-radius: 50%;
+}
+
+.viewers__swatch + .viewers__swatch {
+  margin-left: var(--space-3);
+}
+
+.viewers__swatch.is-focused {
+  border-color: var(--color-focus);
+}

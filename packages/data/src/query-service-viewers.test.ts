@@ -227,3 +227,34 @@ describe('applyProfileEdit with VIEWER_CAPS (step 81b1)', () => {
     expect(MAX_PROGRESS).toBe(PROFILE_CAPS.progress);
   });
 });
+
+describe('QueryService: the viewers themselves (step 81d1)', () => {
+  it("changes the stored viewers, never a view's, whoever is watching", async () => {
+    const { db, svc } = await service();
+    await saveProfile(db, household());
+    expect(await svc.setViewer('sara')).toEqual(SWITCHED);
+    expect(await svc.editProfile({ kind: 'viewer', change: { op: 'add', id: 'kid', name: 'Kid', colour: 4 } })).toBe(true);
+    expect(await svc.editProfile({ kind: 'viewer', change: { op: 'name', id: 'main', name: 'Nour' } })).toBe(true);
+    const doc = await stored(db);
+    // The main viewer's data stay at the top, Sara's in her entry: the document as stored.
+    expect(doc.favourites).toEqual([fav(skiNews)]);
+    expect(doc.viewers).toEqual([{ ...household().viewers[0], name: 'Nour' }, household().viewers[1], household().viewers[2], { id: 'kid', name: 'Kid', colour: 4, kind: 'adult' }]);
+    // Sara still watches, with her own data.
+    expect((await svc.profile())!.doc.favourites).toEqual([fav(news24)]);
+  });
+
+  it('refuses to remove the viewer watching, and writes nothing for a change refused', async () => {
+    const { db, svc } = await service();
+    await saveProfile(db, household());
+    await svc.setViewer('sara');
+    expect(await svc.editProfile({ kind: 'viewer', change: { op: 'remove', id: 'sara' } })).toBe(false);
+    expect(await svc.editProfile({ kind: 'viewer', change: { op: 'colour', id: 'sara', colour: 2 } })).toBe(false);
+    expect(await stored(db)).toEqual(household());
+    expect(await svc.editProfile({ kind: 'viewer', change: { op: 'remove', id: 'guest' } })).toBe(true);
+    expect((await stored(db)).viewers.map((v) => v.id)).toEqual(['main', 'sara']);
+    // The main viewer watching: Sara can go.
+    await svc.setViewer('main');
+    expect(await svc.editProfile({ kind: 'viewer', change: { op: 'remove', id: 'sara' } })).toBe(true);
+    expect(await stored(db)).toEqual({ ...household(), viewers: [household().viewers[0]] });
+  });
+});
