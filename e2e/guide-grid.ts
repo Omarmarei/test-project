@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
-import { GUIDE_LAYOUT, guideWidth } from '../packages/ui/src/components/guide-layout';
+import type { GuideLayout } from '../packages/ui/src/components/guide-layout';
+import { GUIDE_COMPACT, GUIDE_LAYOUT, guideWidth } from '../packages/ui/src/components/guide-layout';
 
 /**
  * Reading the grid guide (`GuideGrid`) off the page, and checking where it draws everything
@@ -10,10 +11,19 @@ import { GUIDE_LAYOUT, guideWidth } from '../packages/ui/src/components/guide-la
 
 /** The 1920x1080 canvas less its 5% title-safe margins. */
 export const SAFE = { left: 96, top: 54, right: 1824, bottom: 1026 };
-const L = GUIDE_LAYOUT;
 /** Minutes in view, and the rows a full view draws. */
 export const SPAN = 120;
 export const ROWS = 9;
+
+/** A density's sizes, minutes in view and rows a full view draws (step 82e). */
+export interface GridShape {
+  readonly layout: GuideLayout;
+  readonly span: number;
+  readonly rows: number;
+}
+export const NORMAL: GridShape = { layout: GUIDE_LAYOUT, span: SPAN, rows: ROWS };
+/** "Guide density: Compact": 14 rows and three hours (guide-state.ts `guideShape`). */
+export const COMPACT: GridShape = { layout: GUIDE_COMPACT, span: 180, rows: 14 };
 
 export interface Cell {
   readonly row: number;
@@ -132,21 +142,23 @@ export function readGrid(page: Page, root: string, header: string): Promise<Grid
 }
 
 /** The px from the timeline's inline start of `minute` (the left edge in LTR, the right in RTL). */
-function offset(g: Grid, minute: number): number {
+function offset(g: Grid, minute: number, L: GuideLayout): number {
   return (minute - g.view) * L.minuteWidth;
 }
 
 /**
- * Every drawn thing where GUIDE_LAYOUT says: the rows from `top` (a full view, or to the last
- * row), the cells from the view's start, cut at its edges, the slot labels at their boundaries,
- * the now line, the channels at the inline start.
+ * Every drawn thing where the layout says (GUIDE_LAYOUT, or a density's: `shape`): the rows from
+ * `top` (a full view, or to the last row), the cells from the view's start, cut at its edges, the
+ * slot labels at their boundaries, the now line, the channels at the inline start.
  */
-export function checkGeometry(g: Grid): void {
+export function checkGeometry(g: Grid, shape: GridShape = NORMAL): void {
+  const L = shape.layout;
+  const SPAN = shape.span;
   const rtl = g.dir === 'rtl';
   expect(g.scroll).toEqual([1920, 1080]);
   expect(g.outside).toEqual([]);
-  expect(g.box.right - g.box.left).toBeCloseTo(guideWidth(SPAN), 0);
-  expect(g.rows.map((r) => r.row)).toEqual(Array.from({ length: Math.min(ROWS, g.count - g.top) }, (_, i) => g.top + i));
+  expect(g.box.right - g.box.left).toBeCloseTo(guideWidth(SPAN, L), 0);
+  expect(g.rows.map((r) => r.row)).toEqual(Array.from({ length: Math.min(shape.rows, g.count - g.top) }, (_, i) => g.top + i));
   for (let i = 0; i < g.rows.length; i += 1) {
     const row = g.rows[i]!;
     // Below the header, each row after its gap; the timeline after the channel column.
@@ -164,7 +176,7 @@ export function checkGeometry(g: Grid): void {
     expect(Math.max(cells[0]!.start, g.view)).toBe(g.view);
     expect(cells[cells.length - 1]!.end).toBeGreaterThanOrEqual(g.view + SPAN);
     for (const cell of cells) {
-      const from = offset(g, Math.max(cell.start, g.view));
+      const from = offset(g, Math.max(cell.start, g.view), L);
       const width = (Math.min(cell.end, g.view + SPAN) - Math.max(cell.start, g.view)) * L.minuteWidth - L.cellGap;
       const start = rtl ? row.line.right - cell.right : cell.left - row.line.left;
       expect(start, `row ${row.row} cell ${cell.start}`).toBeCloseTo(from, 0);
@@ -174,14 +186,15 @@ export function checkGeometry(g: Grid): void {
     }
   }
   const line = g.rows[0]!.line;
-  expect(g.slots.map((s) => s.minute)).toEqual([0, 30, 60, 90].map((m) => g.view + m));
+  // A slot every 30 minutes of the view.
+  expect(g.slots.map((s) => s.minute)).toEqual(Array.from({ length: SPAN / 30 }, (_, i) => g.view + 30 * i));
   for (const slot of g.slots) {
     const start = rtl ? line.right - slot.right : slot.left - line.left;
-    expect(start, `slot ${slot.minute}`).toBeCloseTo(offset(g, slot.minute), 0);
+    expect(start, `slot ${slot.minute}`).toBeCloseTo(offset(g, slot.minute, L), 0);
   }
   if (g.now !== null) {
     const centre = rtl ? line.right - g.now.centre : g.now.centre - line.left;
-    expect(centre).toBeCloseTo(offset(g, g.now.minute), 0);
+    expect(centre).toBeCloseTo(offset(g, g.now.minute, L), 0);
   }
 }
 

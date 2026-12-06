@@ -1497,7 +1497,7 @@ describe('the settings screen', () => {
       }),
       values: vi.fn(() => {
         calls.push('values');
-        return { audio: 'ar' as const, subtitles: null, size: 'l' as const, picture: 'stretch' as const, clock: true, still: 2, buffer: 'stable' as const, preview: false, captionBg: 'dark' as const, captionColor: 'white' as const, largeText: false, theme: 'light' as const, density: 'normal' as const, logos: 'off' as const, view: 'list' as const };
+        return { audio: 'ar' as const, subtitles: null, size: 'l' as const, picture: 'stretch' as const, clock: true, still: 2, buffer: 'stable' as const, preview: false, captionBg: 'dark' as const, captionColor: 'white' as const, largeText: false, theme: 'light' as const, density: 'normal' as const, logos: 'off' as const, view: 'list' as const, guideDensity: 'normal' as const };
       }),
       setAudio: vi.fn(),
       setSubtitles: vi.fn(),
@@ -1516,6 +1516,7 @@ describe('the settings screen', () => {
       setDensity: vi.fn(),
       setLogos: vi.fn(),
       setView: vi.fn(),
+      setGuideDensity: vi.fn(),
     };
     const settings = createSettings({
       nav: t.nav,

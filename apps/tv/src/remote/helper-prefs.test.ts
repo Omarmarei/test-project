@@ -43,6 +43,7 @@ function fakeSettings() {
         density: 'normal',
         logos: 'off',
         view: 'list',
+        guideDensity: 'normal',
       }),
       setLargeText: (on) => {
         told.push(`large ${String(on)}`);

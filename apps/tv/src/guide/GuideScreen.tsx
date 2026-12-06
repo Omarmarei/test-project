@@ -1,5 +1,5 @@
 import type { Focus, FocusBinding } from '@lablo/ui';
-import { GuideGrid, guideCellAt } from '@lablo/ui';
+import { GUIDE_COMPACT, GuideGrid, guideCellAt } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
 import type { Mapping } from '../settings/mapping-state';
 import { MappingReading } from './MappingReading';
@@ -66,6 +66,7 @@ export function GuideScreen({ guide, i18n, binding, focus, clock, listVersion, m
   const head = guide.channel(place.index);
   const reading = mapping === undefined || mapping === null ? 0 : mapping.reading.value;
   const mappingPending = mapping === undefined || mapping === null ? 0 : mapping.pending.value;
+  const layout = guide.layout();
 
   return (
     <main
@@ -119,9 +120,11 @@ export function GuideScreen({ guide, i18n, binding, focus, clock, listVersion, m
         now={now}
         formatTime={time}
         formatDay={(minute) => i18n.date(new Date(minute * MINUTE_MS), 'day')}
-        placeholder={t('guide.noInfo')}
+        // Compact's 30-minute cells (206 px) take the short word, at both text sizes (step 82e).
+        placeholder={t(layout === GUIDE_COMPACT ? 'guide.noInfoShort' : 'guide.noInfo')}
         archive={(row) => guide.archive(row)}
         archiveName={t('badge.catchUp')}
+        layout={layout}
         testId="guide"
       />
       {focus.screen === DETAILS_SCREEN && <ProgrammeDialog details={guide.details} i18n={i18n} binding={binding} />}

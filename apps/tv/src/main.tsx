@@ -801,6 +801,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     catchup: (index, programme) => player?.catchup(index, programme),
     // "Remind me" on a programme to come (step 68b1).
     reminders: detailsReminders,
+    // "Guide density" (step 82e): read at each open.
+    density: () => memory.guideDensity(),
   });
   // The header's "Settings" (step 22b2): the guides screen changes the guide list, then reads it.
   // A guide's time offset (step 24b) needs no refresh: the screens ask their programmes again.
@@ -1015,6 +1017,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
           density: memory.density(),
           logos: memory.logos(),
           view: memory.view(),
+          guideDensity: memory.guideDensity(),
         };
       },
       setAudio: (lang) => memory.setAudioLang(lang),
@@ -1062,6 +1065,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
         live.setLogos(value);
       },
       // "Channel view" (step 82d): the same.
+      // The guide reads it at its next open.
+      setGuideDensity: (value) => memory.setGuideDensity(value),
       setView: (value) => {
         memory.setView(value);
         live.setView(value);

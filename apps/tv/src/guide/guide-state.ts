@@ -2,9 +2,10 @@ import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
 import type { ContentKey, DeviceTier } from '@lablo/core';
 import type { GuideRequest, GuideRow } from '@lablo/data';
-import type { EpgZone, Focus, GuideChannel, GuideSchedule, Navigator, Screen } from '@lablo/ui';
-import { SCREEN, guideCellAt, guideFits, guideZone } from '@lablo/ui';
+import type { EpgZone, Focus, GuideChannel, GuideLayout, GuideSchedule, Navigator, Screen } from '@lablo/ui';
+import { GUIDE_COMPACT, GUIDE_LAYOUT, SCREEN, guideCellAt, guideFits, guideZone } from '@lablo/ui';
 import type { Timers } from '../live/live-state';
+import type { Density } from '../player/appearance';
 import type { ArchiveProgramme } from '../player/catchup';
 import { archiveDays, archiveDaysLeft, archiveFrom, inArchive } from '../player/catchup';
 import type { ZapList } from '../player/player-state';
@@ -90,6 +91,22 @@ export const GUIDE = {
 
 /** The rows in view under the header (9). */
 export const GUIDE_VISIBLE = guideFits(SCREEN.height - 2 * SCREEN.safeY - GUIDE.headerHeight);
+/** "Guide density: Compact" (step 82e): 14 rows, and three hours in the same width (`guideWidth(180, GUIDE_COMPACT)`). */
+export const GUIDE_COMPACT_VISIBLE = guideFits(SCREEN.height - 2 * SCREEN.safeY - GUIDE.headerHeight, GUIDE_COMPACT);
+export const GUIDE_COMPACT_SPAN = 180;
+
+/** The grid's sizes, rows in view and minutes in view for a density. */
+export interface GuideShape {
+  readonly layout: GuideLayout;
+  readonly visible: number;
+  readonly span: number;
+}
+
+export function guideShape(density: Density): GuideShape {
+  return density === 'compact'
+    ? { layout: GUIDE_COMPACT, visible: GUIDE_COMPACT_VISIBLE, span: GUIDE_COMPACT_SPAN }
+    : { layout: GUIDE_LAYOUT, visible: GUIDE_VISIBLE, span: GUIDE.span };
+}
 
 /** How long the view must rest before its programmes are asked (scrolling asks nothing). */
 export const GUIDE_ASK_MS = 200;
@@ -223,6 +240,8 @@ export interface GuideOptions {
   readonly catchup?: (index: number, programme: ArchiveProgramme) => void;
   /** "Remind me" in the details of a programme to come (step 68b1): main's reminders. */
   readonly reminders?: DetailsReminders;
+  /** "Guide density" (step 82e, default normal): read at each open, for the grid's rows and minutes in view. */
+  readonly density?: () => Density;
   /** The wall clock in ms (the range, the cursor's start, what is on air). */
   readonly now?: () => number;
   readonly timers?: Timers;
@@ -241,6 +260,8 @@ export interface Guide {
   readonly nowMenu: NowMenu;
   /** The grid's zone as it is now (its range, rows and cell). */
   zone(): EpgZone;
+  /** The sizes the grid draws at, from the density read at the last open (step 82e). */
+  layout(): GuideLayout;
   /** Row `row`'s programmes over the days read (`null`: none read yet: placeholders). */
   schedule(row: number): GuideSchedule | null;
   /** Row `row`'s channel (an empty name while the list reads its chunk). */
@@ -299,6 +320,8 @@ export function createGuide(options: GuideOptions): Guide {
   /** Bumps when a guide swaps in: every day read before is stale. */
   let epoch = 0;
   let zone = EMPTY_RANGE;
+  /** The density's shape, read at each open (step 82e). */
+  let shape = guideShape('normal');
   /** The range's day boundaries (`guideDays`). */
   let bounds: number[] = [];
   /** Days read, by `row:day`, least recently wanted first (a Map keeps insertion order). */
@@ -444,8 +467,8 @@ export function createGuide(options: GuideOptions): Guide {
     if (shown === null) return;
     const pos = shown.position(GUIDE_GRID);
     const count = zone.rows;
-    const from = Math.max(0, pos.top - GUIDE_VISIBLE);
-    const to = Math.min(count, pos.top + 2 * GUIDE_VISIBLE);
+    const from = Math.max(0, pos.top - shape.visible);
+    const to = Math.min(count, pos.top + 2 * shape.visible);
     const days = askedDays(bounds, pos.view, zone.span);
     const wanted: string[] = [];
     const unread: number[] = [];
@@ -629,6 +652,7 @@ export function createGuide(options: GuideOptions): Guide {
     details,
     nowMenu,
     zone: () => zone,
+    layout: () => shape.layout,
     schedule,
     channel,
     archive(row: number): number | null {
@@ -639,8 +663,9 @@ export function createGuide(options: GuideOptions): Guide {
       if (disposed || screen.value !== null) return;
       const nowMs = clockNow();
       bounds = guideDays(nowMs, range());
+      shape = guideShape(options.density?.() ?? 'normal');
       zone = guideZone(
-        { id: GUIDE_GRID, rows: list.count(), visibleRows: GUIDE_VISIBLE, from: bounds[0]!, to: bounds[bounds.length - 1]!, span: GUIDE.span, slot: GUIDE.slot, now: Math.floor(nowMs / MINUTE_MS) },
+        { id: GUIDE_GRID, rows: list.count(), visibleRows: shape.visible, from: bounds[0]!, to: bounds[bounds.length - 1]!, span: shape.span, slot: GUIDE.slot, now: Math.floor(nowMs / MINUTE_MS) },
         schedule,
       );
       const shown = nav.push({

@@ -7,7 +7,8 @@ import { createNavigator } from '../focus/navigator';
 import { GuideGrid } from './GuideGrid';
 import type { GuideSchedule } from './guide-cells';
 import { guideZone } from './guide-cells';
-import { GUIDE_LAYOUT, guideFits, guideHeight, guideWidth } from './guide-layout';
+import type { GuideLayout } from './guide-layout';
+import { GUIDE_COMPACT, GUIDE_LAYOUT, guideFits, guideHeight, guideWidth } from './guide-layout';
 import type { El } from './vnode.test-helpers';
 import { all, byClass, expand, one, text } from './vnode.test-helpers';
 
@@ -36,10 +37,17 @@ for (let row = 2; row < ROWS; row += 1) {
   SCHEDULES.push(schedule(rows));
 }
 
-function setup(dir: TextDirection = 'ltr', now = NOW, archive?: (row: number) => number | null) {
+/** A density's sizes, rows and minutes in view (step 82e; default the normal guide's). */
+interface Shape {
+  readonly layout?: GuideLayout;
+  readonly visible: number;
+  readonly span: number;
+}
+
+function setup(dir: TextDirection = 'ltr', now = NOW, archive?: (row: number) => number | null, shape: Shape = { visible: VISIBLE, span: 120 }) {
   const scheduleOf = (row: number): GuideSchedule | null => SCHEDULES[row] ?? null;
   const zone = guideZone(
-    { id: 'guide', rows: ROWS, visibleRows: VISIBLE, from: t(18), to: t(24), span: 120, slot: 30, now, neighbours: { up: 'top' } },
+    { id: 'guide', rows: ROWS, visibleRows: shape.visible, from: t(18), to: t(24), span: shape.span, slot: 30, now, neighbours: { up: 'top' } },
     scheduleOf,
   );
   const selected: string[] = [];
@@ -69,6 +77,7 @@ function setup(dir: TextDirection = 'ltr', now = NOW, archive?: (row: number) =>
         formatDay: (minute) => `day of ${minute}`,
         placeholder: 'No information',
         ...(archive === undefined ? {} : { archive, archiveName: 'Catch-up' }),
+        ...(shape.layout === undefined ? {} : { layout: shape.layout }),
         testId: 'grid',
       }),
     );
@@ -341,6 +350,63 @@ describe('GuideGrid (RELAY step 23b)', () => {
     expect(() =>
       GuideGrid({ binding: bindFocus(nav), screen: nav.top, zone: 'top', channel: () => ({ name: '' }), schedule: () => null, now: 0, formatTime: String, placeholder: '' }),
     ).toThrow(/not an epg zone/);
+  });
+});
+
+describe('GuideGrid at "Guide density: Compact" (RELAY step 82e)', () => {
+  const COMPACT = { layout: GUIDE_COMPACT, visible: 14, span: 180 };
+
+  it('has rows of 52 px 4 apart and 7 px a minute, the channel column taking what three hours leave', () => {
+    expect(GUIDE_COMPACT).toEqual({ headerHeight: 56, rowHeight: 52, rowGap: 4, channelWidth: 460, channelGap: 8, minuteWidth: 7, cellGap: 4 });
+    expect(guideWidth(180, GUIDE_COMPACT)).toBe(1728);
+    expect(guideWidth(180, GUIDE_COMPACT)).toBe(guideWidth(120));
+    // The guide screen's box under its header (862 px): 14 rows, against 9.
+    expect(guideFits(862, GUIDE_COMPACT)).toBe(14);
+    expect(guideFits(862)).toBe(9);
+    expect(guideHeight(14, GUIDE_COMPACT)).toBe(56 + 14 * 56);
+    expect(guideFits(guideHeight(14, GUIDE_COMPACT), GUIDE_COMPACT)).toBe(14);
+    expect(guideFits(guideHeight(14, GUIDE_COMPACT) - 1, GUIDE_COMPACT)).toBe(13);
+    // Without a layout, the normal one.
+    expect(guideHeight(14)).toBe(56 + 14 * 88);
+    expect(guideWidth(180)).toBe(408 + 180 * 11);
+  });
+
+  it('draws 14 rows of 52 px and three hours at its sizes: the box, the cells, the line, the slots and the now line', () => {
+    const { render } = setup('ltr', NOW, undefined, COMPACT);
+    const el = render();
+    expect(el.props).toMatchObject({ 'data-top': 0, 'data-count': ROWS, 'data-view': t(20), 'data-span': 180 });
+    expect(el.props.style).toEqual({
+      width: '1728px',
+      height: `${56 + 14 * 56}px`,
+      '--z-guide-channel': '460px',
+      '--z-guide-gap': '8px',
+      '--z-guide-row-gap': '4px',
+    });
+    expect(byClass(el, 'z-guide__row').map((r) => r.key)).toEqual(Array.from({ length: 14 }, (_, i) => i));
+    expect(byClass(el, 'z-guide__row').map((r) => r.props.style)).toEqual(Array.from({ length: 14 }, () => ({ height: '52px' })));
+    expect(one(el, 'z-guide__head').props.style).toEqual({ height: '56px' });
+    const row0 = byClass(el, 'z-guide__row')[0]!;
+    // 20:00 to 23:00: the last programme ends with the view.
+    expect(byClass(row0, 'z-guide__cell').map((c) => c.props.style)).toEqual([
+      { '--x': '0px', '--w': `${15 * 7 - 4}px` },
+      { '--x': `${15 * 7}px`, '--w': `${30 * 7 - 4}px` },
+      { '--x': `${45 * 7}px`, '--w': `${15 * 7 - 4}px` },
+      { '--x': `${60 * 7}px`, '--w': `${30 * 7 - 4}px` },
+      { '--x': `${90 * 7}px`, '--w': `${90 * 7 - 4}px` },
+    ]);
+    expect(one(row0, 'z-guide__line').props.style).toEqual({ width: '1260px' });
+    expect(one(el, 'z-guide__times').props.style).toEqual({ width: '1260px' });
+    expect(byClass(el, 'z-guide__slot').map((s) => s.props.style)).toEqual([0, 30, 60, 90, 120, 150].map((m) => ({ '--x': `${m * 7}px` })));
+    expect(byClass(el, 'z-guide__slot').map(text)).toEqual(['20:00', '20:30', '21:00', '21:30', '22:00', '22:30']);
+    expect(one(el, 'z-guide__now').props.style).toEqual({ '--x': `${460 + 8 + 17 * 7}px` });
+  });
+
+  it('pages by its own rows', () => {
+    const { nav, render } = setup('ltr', NOW, undefined, COMPACT);
+    nav.handle('CH_DOWN');
+    const el = render();
+    expect(el.props['data-top']).toBe(14);
+    expect(byClass(el, 'z-guide__row').map((r) => r.key)).toEqual(Array.from({ length: 14 }, (_, i) => 14 + i));
   });
 });
 

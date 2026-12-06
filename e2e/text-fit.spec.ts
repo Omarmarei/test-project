@@ -316,6 +316,18 @@ for (const { locale, tag } of [
         await remote.go('BACK', 'live/header/5');
         await remote.go('DOWN', 'live/channels/0');
       };
+      /** Settings › Appearance's sixth row, "Guide density" (step 82e), OK (Normal and Compact go round), then back on the first channel. */
+      const guideDensity = async (value: 'normal' | 'compact'): Promise<void> => {
+        await openSettings(remote, next);
+        await toSettingsRow(remote, 'appearance');
+        await remote.go('OK', 'appearance/rows/0');
+        for (let i = 1; i <= 5; i += 1) await remote.go('DOWN', `appearance/rows/${i}`);
+        await remote.press('OK');
+        await expect(page.getByTestId('player-settings-guideDensity')).toHaveAttribute('data-value', value);
+        await remote.go('BACK', settingsRow('appearance'));
+        await remote.go('BACK', 'live/header/5');
+        await remote.go('DOWN', 'live/channels/0');
+      };
 
       await test.step('"Preview while browsing" off: the list at its full width with its next column (step 67c2)', async () => {
         await fresh();
@@ -374,6 +386,17 @@ for (const { locale, tag } of [
         await toggle('on');
         await view('list');
         await expect(list).not.toHaveClass(/live__grid/);
+      });
+
+      await test.step('"Guide density: Compact" (step 82e): the guide\'s 14 rows and three hours', async () => {
+        await fresh();
+        await guideDensity('compact');
+        await header(0);
+        await moved('OK', /^guide\//);
+        await expect(page.getByTestId('guide')).toHaveAttribute('data-span', '180');
+        await look('guide-compact');
+        await moved('BACK', /^live\/channels\//);
+        await guideDensity('normal');
       });
 
       await test.step('movies and a film, series and a show, home', async () => {
@@ -975,7 +998,9 @@ for (const { locale, tag } of [
       await test.step("the live list's preview ended by itself: the box's line (step 67d2; after the player, since a start now reopens it, on a clock the test moves)", async () => {
         await page.clock.install();
         await page.goto(`/?locale=${locale}`);
-        await expect.poll(() => focus(page), { timeout: 20_000 }).toMatch(/^player\//);
+        // The player drawn with its focus, as live.spec.ts waits after a relaunch: a Back pressed when
+        // only the engine's focus was there was lost twice at 4 workers (leg 372; CI once, leg 248).
+        await remote.expectFocus('player/actions/0', 20_000);
         // Back: the stream goes on in the box, and four hours with no key end it. (The longer of its two lines: no key.)
         await moved('BACK', /^live\/channels\//);
         await expect(page.getByTestId('live-preview')).toHaveAttribute('data-on', 'true', { timeout: 10_000 });

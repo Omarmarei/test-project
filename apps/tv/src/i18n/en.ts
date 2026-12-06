@@ -52,6 +52,8 @@ export const EN = {
   'guide.next': 'Next',
   'guide.none': 'No guide for this channel',
   'guide.noInfo': 'No information',
+  /** A placeholder cell's text at "Guide density: Compact" (step 82e): its 30-minute cells are 206 px. */
+  'guide.noInfoShort': 'No info',
   // The guide screen (RELAY step 23c): the live screen's header button, and the screen's title.
   'guide.open': 'Guide',
   'guide.title': 'Guide',

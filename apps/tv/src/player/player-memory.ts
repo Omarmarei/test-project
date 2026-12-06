@@ -96,6 +96,9 @@ export interface PlayerMemory {
   /** The live screen's channel view (step 82d; the list until set): each TV's own, as the density. */
   view(): ChannelView;
   setView(value: ChannelView): void;
+  /** The guide's density (step 82e; normal until set): each TV's own, as the list's. */
+  guideDensity(): Density;
+  setGuideDensity(value: Density): void;
   /** "Preview while browsing" (step 67c2; on until set). */
   preview(): boolean;
   setPreview(on: boolean): void;
@@ -248,6 +251,7 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
   let density: Density = 'normal';
   let logos: Logos = 'off';
   let view: ChannelView = 'list';
+  let guideDensity: Density = 'normal';
   let preview = true;
 
   const write = (change: PlayerChange): void => {
@@ -338,6 +342,7 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
       density = asDensity(isRecord(storedOptions) ? own(storedOptions, 'density') : undefined);
       logos = asLogos(isRecord(storedOptions) ? own(storedOptions, 'logos') : undefined);
       view = asView(isRecord(storedOptions) ? own(storedOptions, 'view') : undefined);
+      guideDensity = asDensity(isRecord(storedOptions) ? own(storedOptions, 'guideDensity') : undefined);
       // Anything but `off` is on.
       preview = !(isRecord(storedOptions) && own(storedOptions, 'preview') === 'off');
       last = lastChannelOf(profile);
@@ -441,6 +446,13 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
       view = value;
       // The default (the list) leaves nothing stored.
       write({ field: 'option', name: 'view', value: value === 'list' ? null : value });
+    },
+    guideDensity: () => guideDensity,
+    setGuideDensity(value: Density): void {
+      if (value === guideDensity) return;
+      guideDensity = value;
+      // The default (normal) leaves nothing stored.
+      write({ field: 'option', name: 'guideDensity', value: value === 'normal' ? null : value });
     },
     preview: () => preview,
     setPreview(on: boolean): void {

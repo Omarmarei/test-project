@@ -442,6 +442,33 @@ describe('createPlayerMemory', () => {
     expect(memory.view()).toBe('list');
   });
 
+  it('keeps the guide\'s density (step 82e) in the options apart from the list\'s: `compact`, nothing for Normal', () => {
+    const { memory, edits } = rig();
+    expect(memory.guideDensity()).toBe('normal');
+    memory.load(profile({ options: { guideDensity: 'compact' } }));
+    expect(memory.guideDensity()).toBe('compact');
+    expect(memory.density()).toBe('normal');
+    // The list's own doesn't count, anything else is Normal, and so is no profile.
+    memory.load(profile({ options: { density: 'compact' } }));
+    expect(memory.guideDensity()).toBe('normal');
+    memory.load(profile({ options: { guideDensity: 'Compact' } }));
+    expect(memory.guideDensity()).toBe('normal');
+    memory.load(profile({ options: { guideDensity: 'compact' } }));
+    memory.load(null);
+    expect(memory.guideDensity()).toBe('normal');
+    memory.setGuideDensity('normal');
+    expect(edits).toEqual([]);
+    memory.setGuideDensity('compact');
+    memory.setGuideDensity('compact');
+    memory.setGuideDensity('normal');
+    expect(changes(edits)).toEqual([
+      { field: 'option', name: 'guideDensity', value: 'compact' },
+      { field: 'option', name: 'guideDensity', value: null },
+    ]);
+    expect(memory.guideDensity()).toBe('normal');
+    expect(memory.density()).toBe('normal');
+  });
+
   it('keeps "Buffering" (step 39d) in the profile\'s options: `stable` for Stable, nothing for Fast start', () => {
     const { memory, edits } = rig();
     expect(memory.bufferMode()).toBe('fast');
