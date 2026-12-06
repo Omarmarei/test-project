@@ -2,11 +2,11 @@ import type { ComponentChildren } from 'preact';
 import type { Viewer } from '@lablo/data';
 // (startup.js's own copy: the build's `LAZY_COPIES`.)
 import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_COLOURS, VIEWER_NAME_MAX } from '@lablo/data/viewers';
-import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
+import type { Focus, FocusBinding, ItemBinding, Screen } from '@lablo/ui';
 import { Button, Dialog, Spinner, TextField, VirtualList, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
-import type { ViewerAction, ViewersPage, ViewersStatus } from './viewers-page';
-import { VIEWER_CANCEL, VIEWER_COLOUR, VIEWER_MENU, VIEWER_NAME, VIEWER_NAME_FIELD, VIEWER_OK, VIEWER_REMOVE } from './viewers-page';
+import type { AllowRow, ViewerAction, ViewersPage, ViewersStatus } from './viewers-page';
+import { VIEWER_ALLOW, VIEWER_CANCEL, VIEWER_COLOUR, VIEWER_MENU, VIEWER_NAME, VIEWER_NAME_FIELD, VIEWER_OK, VIEWER_REMOVE, isAllowed } from './viewers-page';
 import { viewerMark } from './WhoApp';
 import './who.css';
 
@@ -15,7 +15,9 @@ import './who.css';
  * viewer drawn as Settings' rows are (settings.css's `groups__*`), with the picker's circle in
  * the viewer's colour before its name (who.css), and "Add a viewer". A viewer's name is data
  * (`dir=auto`, `translate=false`: the user typed it). The menu, the name form, the colours and the
- * removal are dialogs over the page.
+ * removal are dialogs over the page. A kids viewer's allow-list (step 81d2b) is drawn instead of
+ * the page, its rows as parental's "Locked groups" (a list or group's name, "Allowed" or "Not
+ * allowed" beside it).
  */
 
 /** The row and dialog geometry: as Settings' rows (settings/groups-state.ts' `GROUPS`, which settings.js holds). */
@@ -84,7 +86,7 @@ export function AddRow({ i18n, index, item }: { i18n: AppI18n; index: number; it
 /** The menu as drawn: the viewer's name as the title, its actions in a column. */
 export function ViewerMenuView({ i18n, viewer, index, actions, item }: { i18n: AppI18n; viewer: Viewer; index: number; actions: readonly ViewerAction[]; item: (index: number) => ItemBinding }) {
   const { t } = i18n;
-  const labels: Record<ViewerAction, string> = { rename: t('viewers.rename'), colour: t('viewers.colour'), kids: t('viewers.makeKids'), adult: t('viewers.makeAdult'), remove: t('viewers.remove') };
+  const labels: Record<ViewerAction, string> = { rename: t('viewers.rename'), colour: t('viewers.colour'), kids: t('viewers.makeKids'), adult: t('viewers.makeAdult'), allowed: t('viewers.allowList'), remove: t('viewers.remove') };
   return (
     <Dialog title={viewerName(i18n, viewer, index)} data={viewer.name !== null} testId="viewer-menu">
       <div class="guides__menu">
@@ -163,6 +165,70 @@ export function ViewerRemoveView({ i18n, viewer, index, item }: { i18n: AppI18n;
   );
 }
 
+/** The line under a row of the allow-list: "Their list", or a group's kind and, with two sources or more, its source. */
+export function allowLine(i18n: AppI18n, row: AllowRow): string {
+  const { t } = i18n;
+  if (row.type === 'list') return t('viewers.ownList');
+  const kind = t(row.group.kind === 'live' ? 'live.title' : row.group.kind === 'movie' ? 'movies.title' : 'series.title');
+  return row.source === '' ? kind : `${kind} · ${t('guides.from', { name: row.source })}`;
+}
+
+/** A row of the allow-list: its name (a list's or a group's, as the user or the provider wrote it), "Allowed" or "Not allowed" beside it, the line under it. */
+export function AllowItem({ i18n, row, index, allowed, item }: { i18n: AppI18n; row: AllowRow; index: number; allowed: boolean; item: ItemBinding }) {
+  const { t } = i18n;
+  const named = row.type === 'list' ? row.name : row.group.name === '' ? null : row.group.name;
+  const fallback = row.type === 'list' ? t('category.favourites') : t('live.noGroup');
+  return (
+    <div
+      class={rowClass('groups__row', item)}
+      role="option"
+      aria-selected={item.state === 'focused' ? 'true' : 'false'}
+      data-testid={`allow-${index}`}
+      data-type={row.type}
+      data-name={row.type === 'list' ? row.id : row.group.name}
+      data-allowed={String(allowed)}
+      data-state={item.state}
+      onMouseMove={item.onHover}
+      onClick={item.onPress}
+    >
+      <div class="groups__top">
+        <span class="groups__name" dir={named === null ? undefined : 'auto'} translate={named === null ? undefined : false} data-testid={`allow-${index}-name`}>
+          {named === null ? fallback : named}
+        </span>
+        <span class="settings__value" data-testid={`allow-${index}-value`}>
+          {t(allowed ? 'viewers.allowed' : 'viewers.notAllowed')}
+        </span>
+      </div>
+      <span class="groups__line" data-testid={`allow-${index}-line`}>
+        {allowLine(i18n, row)}
+      </span>
+    </div>
+  );
+}
+
+/** The allow-list as drawn (step 81d2b): the title with the viewer's name, the line under it (or a change that didn't go through), why there are no rows, the rows. */
+export function AllowView({ i18n, title, status, count, failed, pending = 0, list }: { i18n: AppI18n; title: string; status: ViewersStatus; count: number; failed: boolean; pending?: number; list: ComponentChildren }) {
+  const { t } = i18n;
+  return (
+    <div class="settings__page" data-testid="viewer-allow" data-status={status} data-count={count} data-failed={String(failed)} data-pending={pending}>
+      <header class="settings__header">
+        <h1 class="settings__title" data-testid="viewer-allow-title">
+          {title}
+        </h1>
+      </header>
+      <p class="guides__intro" role={failed ? 'alert' : undefined} data-testid="viewer-allow-intro">
+        {t(failed ? 'viewers.failed' : 'viewers.allowIntro')}
+      </p>
+      {count === 0 && (
+        <div class="settings__message" data-testid={`viewer-allow-${status}`}>
+          {status === 'loading' ? <Spinner size="l" /> : <p class="settings__text">{t(status === 'failed' ? 'viewers.allowReadFailed' : 'parental.noGroups')}</p>}
+        </div>
+      )}
+      {list}
+    </div>
+  );
+}
+
 /** The line under the header: a change that didn't go through, a full TV, or what the page is for. */
 export function viewersIntro(i18n: AppI18n, status: ViewersStatus, count: number, failed: boolean): string {
   const { t } = i18n;
@@ -237,10 +303,6 @@ function dialogOf(i18n: AppI18n, binding: FocusBinding, page: ViewersPage, focus
 export function ViewersPageScreen({ page, i18n, binding, focus }: { page: ViewersPage; i18n: AppI18n; binding: FocusBinding; focus: Focus }) {
   const screen = page.screen.value;
   if (screen === null) return null;
-  const status = page.status.value;
-  const viewers = page.viewers.value;
-  const watching = page.watching.value;
-  const count = status === 'ready' ? viewers.length : 0;
   return (
     <main
       class="settings"
@@ -253,32 +315,81 @@ export function ViewersPageScreen({ page, i18n, binding, focus }: { page: Viewer
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <ViewersView
-        i18n={i18n}
-        status={status}
-        count={count}
-        failed={page.failed.value}
-        pending={page.pending.value}
-        editing={page.editor.editing.value ?? ''}
-        list={
-          count === 0 ? null : (
-            <VirtualList
-              binding={binding}
-              screen={screen}
-              zone="rows"
-              itemSize={VIEWER_ROW.height}
-              gap={VIEWER_ROW.gap}
-              class="groups__list"
-              testId="viewers-list"
-              renderItem={(i, item) => {
-                const viewer = viewers[i];
-                return viewer === undefined ? <AddRow i18n={i18n} index={i} item={item} /> : <ViewerRow i18n={i18n} viewer={viewer} index={i} watching={viewer.id === watching} item={item} />;
-              }}
-            />
-          )
-        }
-        dialog={dialogOf(i18n, binding, page, focus)}
-      />
+      {focus.screen === VIEWER_ALLOW ? <AllowPage i18n={i18n} binding={binding} page={page} /> : <ViewersBody i18n={i18n} binding={binding} page={page} focus={focus} screen={screen} />}
     </main>
+  );
+}
+
+/** The allow-list on the screen: its rows once the groups are read. */
+function AllowPage({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBinding; page: ViewersPage }) {
+  const screen = page.allowScreen.value;
+  const viewer = page.target.value;
+  if (screen === null || viewer === null) return null;
+  const status = page.allowStatus.value;
+  const rows = page.allowRows.value;
+  const count = rows.length;
+  const kids = viewer.kids!;
+  return (
+    <AllowView
+      i18n={i18n}
+      title={i18n.t('viewers.allowTitle', { name: viewerName(i18n, viewer, page.viewers.value.indexOf(viewer)) })}
+      status={status}
+      count={count}
+      failed={page.failed.value}
+      pending={page.pending.value}
+      list={
+        count === 0 ? null : (
+          <VirtualList
+            binding={binding}
+            screen={screen}
+            zone="rows"
+            itemSize={VIEWER_ROW.height}
+            gap={VIEWER_ROW.gap}
+            class="groups__list"
+            testId="viewer-allow-list"
+            renderItem={(i, item) => {
+              const row = rows[i];
+              return row === undefined ? null : <AllowItem i18n={i18n} row={row} index={i} allowed={isAllowed(kids, row)} item={item} />;
+            }}
+          />
+        )
+      }
+    />
+  );
+}
+
+/** The viewers and a dialog over them. */
+function ViewersBody({ i18n, binding, page, focus, screen }: { i18n: AppI18n; binding: FocusBinding; page: ViewersPage; focus: Focus; screen: Screen }) {
+  const status = page.status.value;
+  const viewers = page.viewers.value;
+  const watching = page.watching.value;
+  const count = status === 'ready' ? viewers.length : 0;
+  return (
+    <ViewersView
+      i18n={i18n}
+      status={status}
+      count={count}
+      failed={page.failed.value}
+      pending={page.pending.value}
+      editing={page.editor.editing.value ?? ''}
+      list={
+        count === 0 ? null : (
+          <VirtualList
+            binding={binding}
+            screen={screen}
+            zone="rows"
+            itemSize={VIEWER_ROW.height}
+            gap={VIEWER_ROW.gap}
+            class="groups__list"
+            testId="viewers-list"
+            renderItem={(i, item) => {
+              const viewer = viewers[i];
+              return viewer === undefined ? <AddRow i18n={i18n} index={i} item={item} /> : <ViewerRow i18n={i18n} viewer={viewer} index={i} watching={viewer.id === watching} item={item} />;
+            }}
+          />
+        )
+      }
+      dialog={dialogOf(i18n, binding, page, focus)}
+    />
   );
 }

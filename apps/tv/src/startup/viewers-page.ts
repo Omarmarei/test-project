@@ -1,11 +1,13 @@
 import type { ReadonlySignal } from '@preact/signals';
-import { signal } from '@preact/signals';
-import type { LoadedProfile, ProfileEdit, Viewer, ViewerChange, ViewerKind } from '@lablo/data';
+import { computed, signal } from '@preact/signals';
+import type { ContentKind } from '@lablo/core';
+import type { CategoryInfo, KidsAllow, LoadedProfile, LockRef, ProfileEdit, Viewer, ViewerChange, ViewerKind } from '@lablo/data';
 // (startup.js's own copy of the reader: the build's `LAZY_COPIES`.)
 import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_COLOURS, parentalOf, viewersOf } from '@lablo/data/viewers';
 import type { Intent, Platform } from '@lablo/platform-api';
 import type { EditorBinding, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
-import { bindEditor, createTextEditor } from '@lablo/ui';
+import { SCREEN, bindEditor, createTextEditor, fits } from '@lablo/ui';
+import { storedSources } from '../onboarding/engine-loader';
 import { blank } from '../player/favourite-menu';
 
 /**
@@ -15,11 +17,14 @@ import { blank } from '../player/favourite-menu';
  *   rows    a viewer each (its circle, its name, "Kids", "Watching now"), the main one first, then
  *           "Add a viewer" while the TV has fewer than `MAX_VIEWERS`
  *   menu    (`VIEWER_MENU`) OK on a viewer: "Rename", "Colour", and for viewers 2 to 5 but the
- *           one watching "Set as kids" (an adult) or "Set as adult" (a kids viewer), then "Remove"
+ *           one watching "Set as kids" (an adult) or "Set as adult" (a kids viewer), for a kids
+ *           viewer "What they can watch", then "Remove"
  *   name    (`VIEWER_NAME`) the name form: a new viewer's ("Add a viewer"), or a rename; empty is
  *           "Viewer {n}" (`null`); "Save" and "Cancel"
  *   colour  (`VIEWER_COLOUR`) the eight colours in a row, the focus on the viewer's own
  *   remove  (`VIEWER_REMOVE`) "Remove ‹name›?": "Remove", focused, and "Cancel"
+ *   allow   (`VIEWER_ALLOW`, step 81d2b) a page over the page: the kids viewer's own lists, then
+ *           each source's groups (`allowRows`), each allowed or not
  *
  * - **The rows** are read at each opening (`profile()` and `viewer()`), and again after each
  *   change. A read that fails says so.
@@ -31,6 +36,13 @@ import { blank } from '../player/favourite-menu';
  *   it asks nothing while a PIN is set, and a new PIN first while none is (only the PIN leaves
  *   kids); "Set as adult" frees a child, so it asks the PIN first (nothing while none is set). Back
  *   on the pad changes nothing.
+ * - **What a kids viewer can watch** (step 81d2b) frees it, so it asks the PIN first (nothing while
+ *   none is set). The groups are read at each opening: live, then movies, then series, each
+ *   source's in its order, as parental's "Locked groups" lists them, but for the adult ones and
+ *   those the user locked, which a kids viewer never sees (lock-view.ts). OK on a row writes the
+ *   whole allow-list with that row allowed or not, the rest as stored (a group or list not shown
+ *   stays as it is), then reads the viewers again; the page stays open, and closes if the viewer
+ *   is gone or no longer kids. OK waits while a change is out. Back goes back to the viewers.
  * - **Back on the page** starts the app again when the TV went from one viewer to more, or back,
  *   since the start (`several`): the live header's button, Settings' "Who's watching?" and the
  *   start's picker are decided at the start. It waits while a change is out.
@@ -42,8 +54,9 @@ export const VIEWER_MENU = 'viewer-menu';
 export const VIEWER_NAME = 'viewer-name';
 export const VIEWER_COLOUR = 'viewer-colour';
 export const VIEWER_REMOVE = 'viewer-remove';
+export const VIEWER_ALLOW = 'viewer-allow';
 /** The screens the page puts on the live navigator. */
-export const VIEWER_SCREENS: readonly string[] = [VIEWERS_SCREEN, VIEWER_MENU, VIEWER_NAME, VIEWER_COLOUR, VIEWER_REMOVE];
+export const VIEWER_SCREENS: readonly string[] = [VIEWERS_SCREEN, VIEWER_MENU, VIEWER_NAME, VIEWER_COLOUR, VIEWER_REMOVE, VIEWER_ALLOW];
 /** The DOM id of the name form's input (the text editor finds it by this). */
 export const VIEWER_NAME_FIELD = 'viewer-name-input';
 /** The name form's buttons, and the removal's: "Save" or "Remove", then "Cancel". */
@@ -51,15 +64,26 @@ export const VIEWER_OK = 0;
 export const VIEWER_CANCEL = 1;
 /** Every row shows: the viewers and "Add a viewer". */
 export const VIEWER_ROWS = MAX_VIEWERS + 1;
+/** The allow-list's rows in sight: the safe area less the header (56 px and a 24 px gap) and the line under it (56 px), as settings/groups-state.ts' `GROUPS_VISIBLE`. */
+export const ALLOW_ROWS = fits(SCREEN.height - 2 * SCREEN.safeY - 56 - 24 - 56, 88, 8);
+/** The kinds in parental's "Locked groups" order (settings/parental-page.ts' `LOCK_KINDS`, which settings.js holds). */
+export const ALLOW_KINDS: readonly ContentKind[] = ['live', 'movie', 'series'];
 
-export type ViewerAction = 'rename' | 'colour' | 'kids' | 'adult' | 'remove';
+export type ViewerAction = 'rename' | 'colour' | 'kids' | 'adult' | 'allowed' | 'remove';
 export type ViewersStatus = 'loading' | 'ready' | 'failed';
+
+/** A group on the allow-list: `source` its source's name when there are two sources or more (`''`: one source). */
+export type AllowGroup = { readonly group: LockRef; readonly source: string };
+
+/** A row of the allow-list: one of the kids viewer's own lists (`name` `null`: the catalog's "Favourites"), or a group. */
+export type AllowRow = { readonly type: 'list'; readonly id: string; readonly name: string | null } | ({ readonly type: 'group' } & AllowGroup);
 
 /** What the page needs from the data engine (a `DataEngine` fits; tests pass a fake). */
 export interface ViewersEngine {
   profile(): Promise<LoadedProfile | null>;
   viewer(): Promise<string>;
   editProfile(edit: ProfileEdit): Promise<boolean>;
+  categories(src: string, kind: ContentKind): Promise<CategoryInfo[]>;
 }
 
 /** Main's PIN pad (parental.ts' `Parental.ask` and `choose`): `done` after the right PIN, or once a new one is kept; never after Back or Cancel. */
@@ -98,6 +122,12 @@ export interface ViewersPage {
   readonly target: ReadonlySignal<Viewer | null>;
   /** The menu's actions. */
   readonly actions: ReadonlySignal<readonly ViewerAction[]>;
+  /** The allow-list while it is on the stack (step 81d2b), for `target`. */
+  readonly allowScreen: ReadonlySignal<Screen | null>;
+  /** Its groups' read. */
+  readonly allowStatus: ReadonlySignal<ViewersStatus>;
+  /** Its rows once the groups are read (none before, or after a failed read): `target`'s own lists, then the groups. */
+  readonly allowRows: ReadonlySignal<readonly AllowRow[]>;
   /** The name form's text as typed. */
   readonly text: ReadonlySignal<string>;
   readonly editor: EditorBinding;
@@ -114,6 +144,60 @@ export interface ViewersPage {
 /** A new viewer's id: "v" and up to eight base-36 letters (viewers.ts' `isViewerId`). */
 const randomId = (): string => `v${Math.random().toString(36).slice(2, 10)}`;
 
+/** `viewer`'s own lists as rows (an entry with no id left out), then `groups`. */
+export function allowRows(viewer: Viewer | null, groups: readonly AllowGroup[]): AllowRow[] {
+  const rows: AllowRow[] = [];
+  const lists: readonly unknown[] = viewer !== null && viewer.data !== undefined && viewer.data.favouriteLists !== undefined ? viewer.data.favouriteLists : [];
+  for (let i = 0; i < lists.length; i += 1) {
+    const list = lists[i] as { id?: unknown; name?: unknown } | null;
+    if (typeof list !== 'object' || list === null || typeof list.id !== 'string' || list.id === '') continue;
+    rows.push({ type: 'list', id: list.id, name: typeof list.name === 'string' ? list.name : null });
+  }
+  for (let g = 0; g < groups.length; g += 1) rows.push({ type: 'group', group: groups[g]!.group, source: groups[g]!.source });
+  return rows;
+}
+
+const sameGroup = (a: LockRef, b: LockRef): boolean => a.src === b.src && a.kind === b.kind && a.name === b.name;
+
+/** Whether `kids` allows `row`. */
+export function isAllowed(kids: KidsAllow, row: AllowRow): boolean {
+  return row.type === 'list' ? kids.lists.indexOf(row.id) !== -1 : kids.groups.some((group) => sameGroup(group, row.group));
+}
+
+/** `kids` with `row` allowed if it wasn't, or not if it was; the rest as it is. */
+export function toggled(kids: KidsAllow, row: AllowRow): KidsAllow {
+  if (row.type === 'list') {
+    const lists = kids.lists.filter((id) => id !== row.id);
+    if (lists.length === kids.lists.length) lists.push(row.id);
+    return { lists, groups: kids.groups };
+  }
+  const groups = kids.groups.filter((group) => !sameGroup(group, row.group));
+  if (groups.length === kids.groups.length) groups.push(row.group);
+  return { lists: kids.lists, groups };
+}
+
+/**
+ * The groups of `found` (each source's categories of each kind, in `ALLOW_KINDS`' order inside a
+ * source) that a kids viewer may see: every kind's across the sources, live first, each source's
+ * in its order; none adult (`adult`: served by the query worker, its panel's mark or its name) or
+ * locked by the user (`locked`, which for one not adult is the user's lock).
+ */
+export function allowGroups(found: readonly { readonly src: string; readonly name: string; readonly kinds: readonly (readonly CategoryInfo[])[] }[]): AllowGroup[] {
+  const groups: AllowGroup[] = [];
+  for (let k = 0; k < ALLOW_KINDS.length; k += 1) {
+    for (let s = 0; s < found.length; s += 1) {
+      const source = found[s]!;
+      const infos = source.kinds[k]!;
+      for (let i = 0; i < infos.length; i += 1) {
+        const info = infos[i]!;
+        if (info.adult === true || info.locked === true) continue;
+        groups.push({ group: { src: source.src, kind: ALLOW_KINDS[k]!, name: info.name }, source: found.length > 1 ? source.name : '' });
+      }
+    }
+  }
+  return groups;
+}
+
 export function createViewersPage(options: ViewersOptions): ViewersPage {
   const { nav, engine } = options;
   const newId = options.newId ?? randomId;
@@ -126,6 +210,11 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
   const text = signal('');
   const failed = signal(false);
   const pending = signal(0);
+  const allowScreen = signal<Screen | null>(null);
+  const allowStatus = signal<ViewersStatus>('loading');
+  const groups = signal<readonly AllowGroup[]>([]);
+  /** The allow-list's rows once its groups are in (none while they are read, or after the read failed). */
+  const rowsAllowed = computed(() => (allowStatus.value === 'ready' ? allowRows(target.value, groups.value) : []));
   let disposed = false;
   /** Bumps at each opening, closing and disposal: an answer for an earlier opening is dropped. */
   let opening = 0;
@@ -136,6 +225,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
   const editor = bindEditor(textEditor);
 
   const rows = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count: count < MAX_VIEWERS ? count + 1 : count, visible: VIEWER_ROWS });
+  const allowZone = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count, visible: ALLOW_ROWS });
 
   /** Runs `request`, counting it in `pending` until it settles either way. */
   function track<T>(request: Promise<T>): Promise<T> {
@@ -159,6 +249,17 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
         watching.value = id;
         status.value = 'ready';
         screen.peek()?.update(rows(list.length));
+        const allowing = allowScreen.peek();
+        if (allowing === null) return;
+        // The allow-list follows its viewer as read now; gone, or no longer kids, it closes.
+        const shown = target.peek()!;
+        const now = list.filter((v) => v.id === shown.id)[0];
+        if (now === undefined || now.kind !== 'kids') {
+          toPage();
+          return;
+        }
+        target.value = now;
+        allowing.update(allowZone(rowsAllowed.peek().length));
       },
       (error: unknown) => {
         if (mine !== opening) return;
@@ -168,10 +269,11 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     );
   };
 
-  /** Back to the page: the editor and every dialog over it go. */
+  /** Back to the page: the editor, the allow-list and every dialog over it go. */
   const toPage = (): void => {
     textEditor.close();
     target.value = null;
+    allowScreen.value = null;
     while (nav.top.id !== VIEWERS_SCREEN && VIEWER_SCREENS.indexOf(nav.top.id) !== -1) nav.pop();
   };
 
@@ -182,10 +284,9 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
   };
 
   /** Sends `change`, then reads the viewers again. */
-  const run = (change: ViewerChange): void => {
+  const send = (change: ViewerChange): void => {
     const mine = opening;
     failed.value = false;
-    toPage();
     track(engine.editProfile({ kind: 'viewer', change })).then(
       (ok) => {
         if (mine !== opening) return;
@@ -198,6 +299,12 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
         failed.value = true;
       },
     );
+  };
+
+  /** Back to the page, then `change`. */
+  const run = (change: ViewerChange): void => {
+    toPage();
+    send(change);
   };
 
   /** The first colour no viewer has (never all taken: "Add a viewer" shows at four viewers at most, `viewersOf` reads five at most). */
@@ -279,6 +386,59 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     else options.pad.ask(done);
   };
 
+  /**
+   * Reads the groups for the allow-list `at` (`[]` with no source); a late answer, or one for a
+   * closed list, is dropped. Not counted in `pending`: Back and the viewers' OK never wait for it
+   * (`allowStatus` says when it is in).
+   */
+  const readGroups = (at: Screen): void => {
+    engine
+      .profile()
+      .then((profile) =>
+        Promise.all(storedSources(profile).map((source) => Promise.all(ALLOW_KINDS.map((kind) => engine.categories(source.id, kind))).then((kinds) => ({ src: source.id, name: source.name, kinds })))),
+      )
+      .then(
+        (found) => {
+          if (allowScreen.peek() !== at) return;
+          groups.value = allowGroups(found);
+          allowStatus.value = 'ready';
+          at.update(allowZone(rowsAllowed.peek().length));
+        },
+        (error: unknown) => {
+          if (allowScreen.peek() !== at) return;
+          console.warn('The groups could not be read', error);
+          allowStatus.value = 'failed';
+        },
+      );
+  };
+
+  /** OK on the allow-list's row `index`: allowed or not, the rest as stored. Waits while anything is out. */
+  const toggle = (index: number): void => {
+    if (pending.peek() > 0) return;
+    const shown = target.peek()!;
+    send({ op: 'kids', id: shown.id, kids: toggled(shown.kids!, rowsAllowed.peek()[index]!) });
+  };
+
+  const openAllow = (shown: Viewer): void => {
+    target.value = shown;
+    groups.value = [];
+    allowStatus.value = 'loading';
+    const at = nav.push({ id: VIEWER_ALLOW, zones: [allowZone(0)], onIntent: back, onSelect: (focus) => toggle(focus.index) });
+    allowScreen.value = at;
+    readGroups(at);
+  };
+
+  /** "What they can watch": the PIN first while one is set. */
+  const allow = (shown: Viewer): void => {
+    const mine = opening;
+    toPage();
+    const done = (): void => {
+      if (mine === opening) openAllow(shown);
+    };
+    if (pin) options.pad.ask(done);
+    else done();
+  };
+
   /** OK on row `index`: a viewer's menu, or the new viewer's form. Waits while anything is out, and for a read that went through. */
   const select = (index: number): void => {
     if (pending.peek() > 0 || status.peek() !== 'ready') return;
@@ -289,7 +449,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
       return;
     }
     target.value = shown;
-    actions.value = index === 0 || shown.id === watching.peek() ? ['rename', 'colour'] : ['rename', 'colour', shown.kind === 'kids' ? 'adult' : 'kids', 'remove'];
+    actions.value = index === 0 || shown.id === watching.peek() ? ['rename', 'colour'] : shown.kind === 'kids' ? ['rename', 'colour', 'adult', 'allowed', 'remove'] : ['rename', 'colour', 'kids', 'remove'];
     nav.push({
       id: VIEWER_MENU,
       zones: [{ kind: 'list', id: 'actions', axis: 'vertical', count: actions.value.length }],
@@ -299,6 +459,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
         if (action === 'rename') openName(shown);
         else if (action === 'colour') openColours(shown);
         else if (action === 'kids' || action === 'adult') setKind(shown, action);
+        else if (action === 'allowed') allow(shown);
         else openRemove(shown);
       },
     });
@@ -320,6 +481,9 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     watching,
     target,
     actions,
+    allowScreen,
+    allowStatus,
+    allowRows: rowsAllowed,
     text,
     editor,
     failed,
@@ -349,6 +513,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     dispose(): void {
       disposed = true;
       opening += 1;
+      allowScreen.value = null;
       textEditor.close();
     },
   };

@@ -39,6 +39,14 @@ export const EN_VIEWERS = {
   // Removing a viewer: everything of its own goes with it.
   'viewers.removeTitle': 'Remove {name}?',
   'viewers.removeBody': 'Their favourites, lists and places go with them.',
+  // A kids viewer's allow-list (RELAY step 81d2b): the menu's action, the page's title ({name}: the viewer's), the line under it, each row's state, a list's line, a failed read.
+  'viewers.allowList': 'What they can watch',
+  'viewers.allowTitle': 'What {name} can watch',
+  'viewers.allowIntro': 'Select a list or a group to allow it or not. Kids see only what is allowed.',
+  'viewers.allowed': 'Allowed',
+  'viewers.notAllowed': 'Not allowed',
+  'viewers.ownList': 'Their own list',
+  'viewers.allowReadFailed': "The groups couldn't be read.",
 } as const;
 
 /** The keys of startup.js's viewer words: part of the app's `MessageKey` (./en.ts). */
