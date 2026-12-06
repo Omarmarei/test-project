@@ -140,6 +140,32 @@ describe('QueryService: who is watching (step 81b1)', () => {
     expect(((await svc.profile())!.doc as ProfileDoc).progress['x:a:movie:12']).toEqual(at(3_000, 4));
   });
 
+  it("serves each viewer its own subtitles, audio language and captions, and the TV's options to all (step 81f)", async () => {
+    const { db, svc, another } = await service();
+    const doc = household();
+    doc.player = { ...doc.player, subtitleSize: 'l', audioLang: 'ar', options: { captionColor: 'yellow', buffer: 'stable' } };
+    await saveProfile(db, doc);
+    expect(await svc.setViewer('sara')).toEqual(SWITCHED);
+    const player = async (s: QueryService): Promise<ProfileDoc['player']> => ((await s.profile())!.doc as ProfileDoc).player;
+    // Sara has none of the main viewer's choices yet, and the TV's buffer.
+    expect(await player(svc)).toEqual({ ...doc.player, subtitleSize: null, audioLang: undefined, options: { buffer: 'stable' } });
+
+    expect(await svc.editProfile({ kind: 'player', change: { field: 'subtitleLang', lang: 'en' } })).toBe(true);
+    expect(await svc.editProfile({ kind: 'player', change: { field: 'option', name: 'captionBg', value: 'none' } })).toBe(true);
+    expect(await svc.editProfile({ kind: 'player', change: { field: 'option', name: 'clock', value: 'on' } })).toBe(true);
+    const saved = await stored(db);
+    expect(saved.viewers[1]!.data!.prefs).toEqual({ subtitleLang: 'en', captionBg: 'none' });
+    expect(saved.player).toEqual({ ...doc.player, options: { captionColor: 'yellow', buffer: 'stable', clock: 'on' } });
+    expect((await player(svc)).options).toEqual({ buffer: 'stable', clock: 'on', captionBg: 'none' });
+    expect((await player(svc)).subtitleLang).toBe('en');
+
+    // The main viewer's own come back at a switch, with the clock Sara turned on.
+    expect(await svc.setViewer('main')).toEqual(SWITCHED);
+    const main = await player(another());
+    expect([main.subtitleSize, main.audioLang, main.subtitleLang]).toEqual(['l', 'ar', undefined]);
+    expect(main.options).toEqual({ captionColor: 'yellow', buffer: 'stable', clock: 'on' });
+  });
+
   it("boosts the viewer's favourites in search: at load, at a switch, and at an edit", async () => {
     const { db, svc, another } = await service();
     await ingest(db, 'a', [skiNews, news24, item('a', 'live', 5, 'News 9', 'UK | News')]);
