@@ -868,7 +868,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // its companion worker opens a room on the relay, and the QR leads the phone to the API's `/r`.
   // Settings › "Viewers" (step 81d1), in startup.js behind its own loading screen: its Back starts the app again when
   // the TV went from one viewer to more, or back, so the header's button, Settings' row and the picker follow.
-  const viewersPage = createViewersHost({ nav: live.nav, engine: dataEngine(), platform, several, restart: plainStart });
+  // The PIN pad below (Parental control's too): "Set as kids" asks a new PIN while none is set, "Set as adult" the PIN (step 81d2a).
+  const pad = { ask: (done: () => void) => parental.ask(done), choose: (done: () => void) => parental.choose(done) };
+  const viewersPage = createViewersHost({ nav: live.nav, engine: dataEngine(), platform, several, restart: plainStart, pad });
   const remotePage = createRemoteFileHost({
     nav: live.nav,
     session: () => dataEngine().relay(),
@@ -958,10 +960,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     // "Edit channel" and "Channels" (step 36c): after each edit the live screen reads the channels again.
     channelsChanged: () => live.channelsChanged(),
     // "Parental control" (step 38c1): the PIN pad below, and after each change of the locks every screen reads again.
-    pad: {
-      ask: (done) => parental.ask(done),
-      choose: (done) => parental.choose(done),
-    },
+    pad,
     locksChanged: () => {
       void live.channelsChanged();
       movies.catalogChanged();

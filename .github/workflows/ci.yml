@@ -153,8 +153,11 @@ jobs:
       - if: env.PART_RUNS == 'true' && matrix.throttled
         run: pnpm e2e --project=throttled --no-deps
 
+      # Artifacts only when a job fails, kept 3 days (2026-12-06, leg 353): the repo is private
+      # between PRs, and stored artifacts count against the account's paid Actions storage (every
+      # run's screenshots had piled up to 28.7 GB).
       - name: Upload the TV builds
-        if: always() && env.PART_RUNS == 'true' && matrix.shard == 1
+        if: failure() && env.PART_RUNS == 'true' && matrix.shard == 1
         uses: actions/upload-artifact@v7
         with:
           name: tv-builds
@@ -162,18 +165,18 @@ jobs:
             dist/tv/
             dist/packages/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3
 
       # The component gallery in en, ar and en-XA (e2e/gallery.spec.ts, RELAY step 11b), and the
       # other specs' screenshots, from each shard.
       - name: Upload the screenshots
-        if: always() && env.PART_RUNS == 'true' && matrix.shard
+        if: failure() && env.PART_RUNS == 'true' && matrix.shard
         uses: actions/upload-artifact@v7
         with:
           name: gallery-screenshots-${{ matrix.shard }}
           path: artifacts/screenshots/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 3
 
       - name: Upload the Playwright report
         if: failure() && (matrix.shard || matrix.throttled)
@@ -182,7 +185,7 @@ jobs:
           name: playwright-report-${{ matrix.shard || 'throttled' }}
           path: artifacts/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3
 
   # Old-engine harness (RELAY steps 2b and 11c, docs/runbooks/old-engines.md): the built TV
   # apps in the Chromium 68 snapshot under Docker, the hello screen and the component
@@ -238,7 +241,7 @@ jobs:
       # screens (step 13c) and the pairing screen's code and done views (step 31c2b) as the
       # engine drew them.
       - name: Upload the old-engine report and screenshots
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: old-engines-report-${{ matrix.engine }}
@@ -250,7 +253,7 @@ jobs:
             artifacts/engines/backup-*.png
             artifacts/engines/lab-logs/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3
 
   # The backend (RELAY step 29a, docs/runbooks/web.md): every migration on an empty Postgres 17
   # (pnpm test:web drops, creates and migrates `lablo_test`, then checks it against schema.prisma,
@@ -332,7 +335,7 @@ jobs:
       # (apps/web/e2e/phone.spec.ts, e2e/pairing-api.spec.ts, e2e/remote-page-api.spec.ts), and the
       # report when it fails.
       - name: Upload the phone page's screenshots
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: phone-screenshots
@@ -341,7 +344,7 @@ jobs:
             artifacts/screenshots/pair-api-*.png
             artifacts/screenshots/remote-*.png
           if-no-files-found: ignore
-          retention-days: 30
+          retention-days: 3
 
       - name: Upload the phone page's Playwright report
         if: failure()
@@ -352,7 +355,7 @@ jobs:
             artifacts/playwright-web-report/
             artifacts/playwright-web-results/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3
 
   # The real-time relay (RELAY step 77a, ADR-017, docs/runbooks/relay.md): the worker bundled as a
   # deploy would bundle it (`wrangler deploy --dry-run`: no account, nothing sent), then
@@ -450,4 +453,4 @@ jobs:
           name: bench
           path: artifacts/bench.json
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3

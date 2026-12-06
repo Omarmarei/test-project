@@ -1126,6 +1126,8 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'viewers.rename': 'إعادة التسمية',
   'viewers.colour': 'اللون',
   'viewers.remove': 'إزالة',
+  'viewers.makeKids': 'تحويله إلى أطفال',
+  'viewers.makeAdult': 'تحويله إلى بالغ',
   'viewers.nameHint': 'اتركه فارغًا ليظهر «{name}»',
   'viewers.colourTitle': 'اختر لونًا',
   'viewers.colourN': 'اللون {n}',

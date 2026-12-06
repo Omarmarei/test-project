@@ -7,6 +7,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { pad, typePin } from './parental-steps';
 import { restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow } from './settings-rows';
@@ -19,8 +20,9 @@ import { misfits } from './text-fit';
  * "Main viewer · Watching now", and "Add a viewer"; a viewer added by name takes the first colour
  * free; rename and colour from its menu; Back starts the app again on the plain address now that
  * the TV has two viewers, and the picker asks; Remove (after its question) and Back start again
- * with one viewer: no picker, no header button. With "Larger text", the page and each dialog keep
- * every word in its box, as without.
+ * with one viewer: no picker, no header button. "Set as kids" with no PIN set asks a new one first
+ * (Back on the pad changes nothing), and "Set as adult" asks it (step 81d2a). With "Larger text",
+ * the page and each dialog keep every word in its box, as without.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 
@@ -72,6 +74,8 @@ async function pageSettled(page: Page, count: number): Promise<void> {
 }
 
 const text = (page: Page, testId: string): Promise<string> => page.getByTestId(testId).innerText();
+
+const PIN = '2468';
 
 for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
@@ -136,7 +140,7 @@ for (const { locale, tag } of [
 
     await test.step('its menu: rename, then a colour (the focus starts on its own)', async () => {
       await remote.go('OK', 'viewer-menu/actions/0');
-      for (const [action, label] of [['rename', 'viewers.rename'], ['colour', 'viewers.colour'], ['remove', 'viewers.remove']] as const) await expect(page.getByTestId(`viewer-menu-${action}`)).toContainText(words[label]);
+      for (const [action, label] of [['rename', 'viewers.rename'], ['colour', 'viewers.colour'], ['kids', 'viewers.makeKids'], ['remove', 'viewers.remove']] as const) await expect(page.getByTestId(`viewer-menu-${action}`)).toContainText(words[label]);
       expect(await misfits(page)).toEqual([]);
       await remote.go('OK', 'viewer-name/field/0');
       await expect(page.locator('#viewer-name-input')).toHaveValue('Zed');
@@ -174,6 +178,7 @@ for (const { locale, tag } of [
       await remote.go('OK', 'viewer-menu/actions/0');
       await remote.go('DOWN', 'viewer-menu/actions/1');
       await remote.go('DOWN', 'viewer-menu/actions/2');
+      await remote.go('DOWN', 'viewer-menu/actions/3');
       await remote.go('OK', 'viewer-remove/actions/0');
       expect(await text(page, 'viewer-remove')).toContain(words['viewers.removeBody']);
       expect(await misfits(page)).toEqual([]);
@@ -183,6 +188,7 @@ for (const { locale, tag } of [
       await remote.go('OK', 'viewer-menu/actions/0');
       await remote.go('DOWN', 'viewer-menu/actions/1');
       await remote.go('DOWN', 'viewer-menu/actions/2');
+      await remote.go('DOWN', 'viewer-menu/actions/3');
       await remote.go('OK', 'viewer-remove/actions/0');
       await remote.go('OK', 'viewer-list/rows/1');
       await pageSettled(page, 1);
@@ -192,6 +198,64 @@ for (const { locale, tag } of [
       await onLive(page, remote);
       await expect(page.getByTestId('who')).toHaveCount(0);
       await expect(page.getByTestId('live-who')).toHaveCount(0);
+    });
+
+    expect(errors).toEqual([]);
+  });
+
+  test(`sets a viewer as kids (a new PIN first while none is set) and back as adult (the PIN first) (${locale}, step 81d2a)`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await settled(live);
+    await restartWith(page, { viewers: [{ id: 'main', name: null, colour: 0, kind: 'adult' }, { id: 'zed', name: 'Zed', colour: 4, kind: 'adult' }] }, `/?locale=${locale}`);
+    await remote.expectFocus('who/viewers/0', 20_000);
+    await remote.press('OK');
+    await onLive(page, remote);
+    await openViewers(page, remote, 2);
+
+    /** Zed's menu, on its third action. */
+    async function kindAction(): Promise<void> {
+      await remote.go('OK', 'viewer-menu/actions/0');
+      await remote.go('DOWN', 'viewer-menu/actions/1');
+      await remote.go('DOWN', 'viewer-menu/actions/2');
+    }
+
+    await test.step('"Set as kids" with no PIN: the pad asks a new one; Back on it changes nothing', async () => {
+      await remote.go('DOWN', 'viewer-list/rows/1');
+      await kindAction();
+      await expect(page.getByTestId('viewer-menu-kids')).toContainText(words['viewers.makeKids']);
+      await remote.go('OK', 'pin/pad/0');
+      expect((await pad(page)).purpose).toBe('set');
+      await remote.go('BACK', 'viewer-list/rows/1');
+      await pageSettled(page, 2);
+      await expect(page.getByTestId('viewers-row-1')).toHaveAttribute('data-kind', 'adult');
+    });
+
+    await test.step('the new PIN typed twice: Zed is a kids viewer', async () => {
+      await kindAction();
+      await remote.go('OK', 'pin/pad/0');
+      await typePin(remote, PIN);
+      await expect(page.getByTestId('pin')).toHaveAttribute('data-purpose', 'again');
+      await typePin(remote, PIN);
+      await remote.expectFocus('viewer-list/rows/1');
+      await pageSettled(page, 2);
+      await expect(page.getByTestId('viewers-row-1')).toHaveAttribute('data-kind', 'kids');
+      expect(await text(page, 'viewers-row-1-line')).toBe(words['viewers.kids']);
+      expect(await text(page, 'viewers-intro')).toBe(words['viewers.intro']);
+    });
+
+    await test.step('"Set as adult": the PIN first, then Zed is an adult again', async () => {
+      await kindAction();
+      await expect(page.getByTestId('viewer-menu-adult')).toContainText(words['viewers.makeAdult']);
+      await remote.go('OK', 'pin/pad/0');
+      expect((await pad(page)).purpose).toBe('check');
+      await typePin(remote, PIN);
+      await remote.expectFocus('viewer-list/rows/1');
+      await pageSettled(page, 2);
+      await expect(page.getByTestId('viewers-row-1')).toHaveAttribute('data-kind', 'adult');
+      expect(await text(page, 'viewers-row-1-line')).toBe(words['viewers.adult']);
     });
 
     expect(errors).toEqual([]);
@@ -218,7 +282,7 @@ for (const { locale, tag } of [
     for (const [steps, screen] of [
       [[] as const, 'viewer-menu/actions/0'],
       [['DOWN'] as const, 'viewer-colour/colours/4'],
-      [['DOWN', 'DOWN'] as const, 'viewer-remove/actions/0'],
+      [['DOWN', 'DOWN', 'DOWN'] as const, 'viewer-remove/actions/0'],
     ] as const) {
       await remote.go('DOWN', 'viewer-list/rows/1');
       await remote.go('OK', 'viewer-menu/actions/0');
@@ -230,6 +294,15 @@ for (const { locale, tag } of [
       await remote.go('BACK', 'viewer-list/rows/1');
       await remote.go('UP', 'viewer-list/rows/0');
     }
+    // The kids viewer's menu: "Set as adult" (the adult's "Set as kids" was in the first).
+    await remote.go('DOWN', 'viewer-list/rows/1');
+    await remote.go('DOWN', 'viewer-list/rows/2');
+    await remote.go('OK', 'viewer-menu/actions/0');
+    await expect(page.getByTestId('viewer-menu-adult')).toContainText(words['viewers.makeAdult']);
+    expect(await misfits(page)).toEqual([]);
+    await remote.go('BACK', 'viewer-list/rows/2');
+    await remote.go('UP', 'viewer-list/rows/1');
+    await remote.go('UP', 'viewer-list/rows/0');
     await remote.go('DOWN', 'viewer-list/rows/1');
     await remote.go('DOWN', 'viewer-list/rows/2');
     await remote.go('DOWN', 'viewer-list/rows/3');

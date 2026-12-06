@@ -84,7 +84,7 @@ export function AddRow({ i18n, index, item }: { i18n: AppI18n; index: number; it
 /** The menu as drawn: the viewer's name as the title, its actions in a column. */
 export function ViewerMenuView({ i18n, viewer, index, actions, item }: { i18n: AppI18n; viewer: Viewer; index: number; actions: readonly ViewerAction[]; item: (index: number) => ItemBinding }) {
   const { t } = i18n;
-  const labels: Record<ViewerAction, string> = { rename: t('viewers.rename'), colour: t('viewers.colour'), remove: t('viewers.remove') };
+  const labels: Record<ViewerAction, string> = { rename: t('viewers.rename'), colour: t('viewers.colour'), kids: t('viewers.makeKids'), adult: t('viewers.makeAdult'), remove: t('viewers.remove') };
   return (
     <Dialog title={viewerName(i18n, viewer, index)} data={viewer.name !== null} testId="viewer-menu">
       <div class="guides__menu">
