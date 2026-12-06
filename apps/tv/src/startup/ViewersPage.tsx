@@ -229,6 +229,11 @@ function dialogOf(i18n: AppI18n, binding: FocusBinding, page: ViewersPage, focus
   return null;
 }
 
+/**
+ * The screen on the live navigator: Settings' frame (`settings`: 1920x1080 inside the title-safe
+ * margins) carrying the focus, as SettingsScreen's root does, since LiveApp paints this page
+ * instead of Settings (the e2e's driver reads the drawn focus from `#app > [data-screen]`).
+ */
 export function ViewersPageScreen({ page, i18n, binding, focus }: { page: ViewersPage; i18n: AppI18n; binding: FocusBinding; focus: Focus }) {
   const screen = page.screen.value;
   if (screen === null) return null;
@@ -237,31 +242,43 @@ export function ViewersPageScreen({ page, i18n, binding, focus }: { page: Viewer
   const watching = page.watching.value;
   const count = status === 'ready' ? viewers.length : 0;
   return (
-    <ViewersView
-      i18n={i18n}
-      status={status}
-      count={count}
-      failed={page.failed.value}
-      pending={page.pending.value}
-      editing={page.editor.editing.value ?? ''}
-      list={
-        count === 0 ? null : (
-          <VirtualList
-            binding={binding}
-            screen={screen}
-            zone="rows"
-            itemSize={VIEWER_ROW.height}
-            gap={VIEWER_ROW.gap}
-            class="groups__list"
-            testId="viewers-list"
-            renderItem={(i, item) => {
-              const viewer = viewers[i];
-              return viewer === undefined ? <AddRow i18n={i18n} index={i} item={item} /> : <ViewerRow i18n={i18n} viewer={viewer} index={i} watching={viewer.id === watching} item={item} />;
-            }}
-          />
-        )
-      }
-      dialog={dialogOf(i18n, binding, page, focus)}
-    />
+    <main
+      class="settings"
+      data-testid="viewers-screen"
+      data-ready="true"
+      data-language={i18n.locale.pseudo ? 'pseudo' : i18n.locale.language}
+      data-screen={focus.screen}
+      data-zone={focus.zone}
+      data-index={focus.index}
+      data-pointer={String(focus.pointer)}
+      data-dir={focus.dir}
+    >
+      <ViewersView
+        i18n={i18n}
+        status={status}
+        count={count}
+        failed={page.failed.value}
+        pending={page.pending.value}
+        editing={page.editor.editing.value ?? ''}
+        list={
+          count === 0 ? null : (
+            <VirtualList
+              binding={binding}
+              screen={screen}
+              zone="rows"
+              itemSize={VIEWER_ROW.height}
+              gap={VIEWER_ROW.gap}
+              class="groups__list"
+              testId="viewers-list"
+              renderItem={(i, item) => {
+                const viewer = viewers[i];
+                return viewer === undefined ? <AddRow i18n={i18n} index={i} item={item} /> : <ViewerRow i18n={i18n} viewer={viewer} index={i} watching={viewer.id === watching} item={item} />;
+              }}
+            />
+          )
+        }
+        dialog={dialogOf(i18n, binding, page, focus)}
+      />
+    </main>
   );
 }
