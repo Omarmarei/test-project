@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 347 opening prompt (written by leg 346, 2026-12-06)
+# Lablo IPTV: relay leg 348 opening prompt (written by leg 347, 2026-12-06)
 
 You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
 
@@ -7,96 +7,101 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
 **Handovers are slim (step 78hd).** Everything that waits on Omar lives in one tracked file, [docs/omar-checklist.md](docs/omar-checklist.md). **Link it; don't copy it.**
 
 ## Status
-- **Legs 1-345** did every step up to 81b1. Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
-- **Leg 346 (this one): 81b2 done, so 81b is ticked.** PR #364 merged as `65dc70e` (the first run 9 passed, `relay` skipped). The tick and log row 346 are in `03032c9`.
-  - **A kids viewer sees only its allow-list** (`lock-view.ts`):
-    - the categories its groups name that are neither adult (`info.adult` or `adultName`, whatever "Lock adult groups" or an opened choice says) nor locked by the user's choice;
-    - its allowed lists' items (any kind) from any category the catalog lists that is neither adult nor locked.
-    - A channel the user locked never shows.
-    - Everything else is **left out** of every read: `categories()` (left out, not marked), chunks `[]`, `items` `null`, key lookups, search, "Recently added", the guide matches and the channels without a guide.
-  - **`KidsLocks` and `kidsLocksOf(doc, id)`** take a stored document, never a view. Each catalog has `open` (its groups) and `listable` (where its lists' items may come from). Both are positive sets: a category the catalog doesn't list is never open.
-  - **New `keyLocked(src, kind, catIdx, key)`** replaces `categoryLocked || channelLocked` in `itemsByKey` and `programmeMatches`.
-  - **Whatever the session:**
-    - `gate()` answers the kids locks even while unlocked, and `ChannelView` hides locked channels for a kids viewer.
-    - Switching to a kids viewer locks the session again.
-    - A kids viewer's `lockState().kinds` is `[]`, so its rails have no "Locked" chip.
-  - **`setViewer(id, pin?)` now answers `ViewerAnswer`** (`ok`, `no-viewer`, `pin`, `wrong`, `wait`). It is exported by index.ts and client.ts, and the handler takes `{ id, pin? }`.
-    - Leaving a kids viewer for an adult while a PIN is set needs it: `pin` when none is given (no try counted), else `checkPin`'s tries and wait.
-    - Kids to kids is free, and so is any switch with no PIN set.
-    - **No TV code calls `setViewer` yet:** that is 81c.
-  - **The locks are rebuilt** (`setKids` with an edit number, `dropLocks`, `version += 1`) at a switch, at the kid's own favourites edit, and at each load (a viewer other than main).
-  - **Left to 81e** (written in RELAY under 81b2):
-    - the worker doesn't refuse a kids viewer's parental or channel-lock edits yet;
-    - the rail still draws chips for a kid's lists that `kids.lists` doesn't name.
-  - **Also:** the secrets scan caught leg 345's home Wi-Fi address in HANDOVER.md and RELAY row 345. It is now `192.168.1.x` (`3e3e5a6`).
+- **Legs 1-346** did every step up to 81b. Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
+- **Leg 347 (this one): 81c refined and split into 81c1-81c3; 81c1 done.** PR #365 merged as `122ac5e` (the first run 8 passed, `relay` and `media` skipped). The tick and log row 347 are in `b8adac3`.
+  - **Why a split and a lazy file:** main.js had 0.4 KB left (499.6 of 500 KB on Tizen). The pairing screen can't be the lever any more: licence.js and remote.js reach its QR drawing and checks, which must stay in main.
+  - **81c1 built `startup.js`**, a lazy file for the screens that run only before the live screen:
+    - It holds `apps/tv/src/startup/` (entry `startup.ts`, `openStartup()` giving `{ createBackupStart, BackupStartApp }`) and the two backup files where they were (`backup/backup-start.ts`, `backup/BackupStartApp.tsx`). `APP_LAZY` has its sixth line.
+    - Main keeps `apps/tv/src/lazy/startup-file.ts` (`loadStartup()`, the `import()`) and main.tsx's `backupStart(into, options, fallback)` (line ~1449), which both `startRestored` and `startWithoutProfile` use.
+    - **No loading screen:** the start's spinner stays up while it loads. A failed load falls back: no profile goes to onboarding (the look-up flag down), a restored profile to the live screen as after "Continue".
+    - **Sizes:** main.js 499.6 → **494.7 KB** on Tizen (487.5 → 482.7 on webOS), so **5.3 KB is left** for 81c2-81f. startup.js 5.2 KB of 200.
+  - **The settled design for 81c2-81c3** is in RELAY lines 4104-4118 (read it, don't re-decide it). In short:
+    - The picker comes at each start that goes to the live screen when the stored profile has more than one viewer (main checks the raw `viewers` length; startup.js reads `viewersOf`).
+    - It comes after the profile read and after "Welcome back", before the live screen, in a root of its own, in the profile's language and with Larger text applied.
+    - **A pick** calls `setViewer(id)`. On `ok`, `profile()` is read again and the start goes on with that view. On `pin`, it shows a PIN pad (a `createParental` of its own whose `checkPin` is `setViewer(id, pin)`). On `no-viewer` or Back, the start goes on as the viewer stored.
+    - **A switch from Settings or the header starts the app again** (as parental's restart, on the address without `restored=1`), and the start asks. So main needs no re-read code.
 - **79f and 80i are `[needs TV]`.** They wait in omar-checklist §6 (option C). Leave them unticked.
-- **Next: 81c, "Who's watching?"** (RELAY line 4104): asked at start, off when there is one viewer; switching from Settings and from the live header.
+- **Next: 81c2, the picker at start** (RELAY line 4117).
 
 ## Read first (keep it narrow: memory relay-leg-context-budget)
-1. **RELAY.md lines 4025-4060** (step 81's refinement: viewers, kids, the split) and **lines 4076-4115** (81b's notes, including 81b2's settled and built blocks, and the 81c-81e lines).
-2. **`docs/PLAN-2.md` lines 383-393** (§6.9).
-3. **The query API 81c calls:** `packages/data/src/query-service.ts`, `ViewerAnswer` (about line 411), and `viewer()`/`setViewer()` (grep `async setViewer`). Also `packages/data/src/viewers.ts` `viewersOf` (about line 155) and `Viewer` (lines 58-72).
-4. **The TV side:**
-   - `apps/tv/src/data/engine.ts`: `unlock`, `checkPin` and `lockState` (lines 1339-1360). `viewer`/`setViewer` wrappers go beside them.
-   - `apps/tv/src/main.tsx` lines 825-890 (`parental.ask`, `hasPin`).
-   - `apps/tv/src/lazy/remote-file.ts` (a lazy file's shape) and `tools/build/src/lazy-files.ts` (`APP_LAZY`).
-5. **Memory to read for UI work:** `iptv-store-build-test-copy` (lazy files, loading-screen ids), `iptv-i18n-on-demand` (lazy catalogs' English), `iptv-ui-test-gotchas` (a new Settings row breaks 4 test files), `iptv-tv-question-alert-host` (ask from the alert host, the PIN pad).
+1. **RELAY.md lines 4104-4118** (81c's refinement, 81c1's notes, 81c2 and 81c3).
+2. **The start in main:**
+   - `apps/tv/src/main.tsx` lines 1393-1480: `startWith`, `startRestored`, `backupStart`, `startWithoutProfile`.
+   - Line 1376: onboarding's own pad, `pad: (nav) => createParental({ nav, engine: data, changed: () => undefined, restart: () => location.reload() })`. This is the model for the picker's pad.
+   - `apps/tv/src/startup/startup.ts` and `apps/tv/src/lazy/startup-file.ts` (both short).
+3. **The model for the picker's root app:** `apps/tv/src/backup/BackupStartApp.tsx` (164 lines): `platform.info` → `loadLanguage('ar')` → `appI18n(startLocale(tv, picked))`, `<html lang dir>`, `connectRemote`, the spinner. Also `apps/tv/src/onboarding/OnboardingApp.tsx` line 313, which renders `PinPadScreen` when `focus.screen === PIN_SCREEN`.
+4. **The query API:**
+   - `packages/data/src/query-service.ts`: `ViewerAnswer` (line ~416), and `viewer()`/`setViewer()` (lines ~1338-1390).
+   - `packages/data/src/viewers.ts`: `viewersOf` (line ~155), `Viewer` (lines 58-81), `VIEWER_COLOURS` (8), `MAIN_VIEWER`, `VIEWER_KEY` (`'viewer'` in the `kv` store).
+5. **The TV engine:** `apps/tv/src/data/engine.ts` lines 1335-1360 (`unlock`, `checkPin`, `lockState`). The `viewer()` and `setViewer(id, pin?)` wrappers go beside them; `setViewer`'s RPC takes `{ id, pin? }`.
+6. **The parental pad:** `apps/tv/src/parental/parental.ts` lines 60-115 (`ParentalEngine`, `ParentalOptions`, `ask`) and `check` (line ~218: a `check` purpose calls `engine.checkPin`; `ok`, `wrong` and `wait` show on the pad; `no-pin` closes it and opens the no-PIN dialog).
+7. **Memory for UI work:**
+   - `iptv-i18n-on-demand`: a lazy file's English part. Follow `en-remote.ts`: `addEnglish` when the file opens, `MessageKey`, `ENGLISH`, `test/vitest-setup.ts`, and the `holder` map in `en-licence.test.ts`.
+   - `iptv-store-build-test-copy`: leg 347's startup.js notes.
+   - `iptv-ui-test-gotchas`.
+   - `iptv-text-fit-check`.
+   - `iptv-css-pipeline-gotchas`: physical CSS only, no flex gap on 53-68.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean.
-   - `log --oneline -3` shows this handover's commit, `03032c9`, `65dc70e`.
-   - `origin/main` is `65dc70e`.
+   - `log --oneline -3` shows this handover's commit, `b8adac3`, `122ac5e`.
+   - `origin/main` is `122ac5e`.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-2. **Refine 81c against the code first** (a short block under 81c in RELAY). Settle these:
-   - **Where the picker lives.** main.js is 499.6 of 500 KB, so the picker goes in a lazy file (with its loading-screen id and its English in a lazy catalog), or bytes must be found first.
-   - **When it is asked.** At start with more than one viewer, before Home; how it sits with onboarding, the licence lock and the resume of the last channel (main.tsx line ~591's `resumeCheck`).
-   - **Leaving kids at the picker.** The worker answers `pin`: show the PIN pad (`parental.ask`), then call `setViewer(id, pin)`, and handle `wrong` and `wait`.
-   - **After a switch, every screen reloads its view:** the profile (rails, lists, Home's rows, resume) and the locks (`lockState`).
-   - **The two entries:** Settings (a new row: memory `iptv-ui-test-gotchas`, leg 294) and the live header.
-   - **Size it.** If it is more than one leg, split it (as 81b was).
-3. **Then build test-first**, with the e2e and text-fit looks for each new screen (en and ar, at both sizes), and run the PR routine below.
+2. **Build 81c2 test-first.** Each piece in order:
+   - **Engine wrappers:** `viewer()` and `setViewer(id, pin?)` in engine.ts.
+   - **The picker's state** in `apps/tv/src/startup/`: tiles from `viewersOf`, focus on the stored viewer, LEFT/RIGHT, OK picks, Back keeps the viewer. On `pin`, its own `createParental` whose `checkPin` maps `setViewer(id, pin)` to an `UnlockAnswer`.
+   - **The picker's view** and its CSS: a colour circle with the name's first letter, the name (`null` is "Viewer {n}" by its place), and "Kids" on a kids viewer.
+   - **Words:** `en-viewers.ts` (English) and ar.ts (Arabic).
+   - **`openStartup`** gives the picker too.
+   - **main.tsx's start:** the loads at the top of `startWith` (memory, appearance, progress…) run first, so Larger text applies to the picker. Then the picker, when the raw `viewers` length is over 1 and the start goes to the live screen. Then the rest of `startWith` with the picked profile.
+3. **The e2e and the text-fit:**
+   - Seed viewers with `e2e/profile-edit.ts`'s `restartWith` (`viewers: [...]`). For the `kv` record `viewer`, write a small helper like `writeProfile`, on the `kv` store.
+   - The cases: two viewers ask; one viewer doesn't; a pick shows that viewer's favourites; kids to adult asks the PIN (wrong, then right); Back keeps the viewer.
+   - Text-fit: en and ar, at both sizes.
+4. **Then** mutation (list written first), the docs (ADR-014's "The start's screens" names the picker; architecture.md §4 item 10), and the PR routine below. Measure main.js (memory says a picker host costs about 0.3 KB of main).
 
 ## Git state to expect
 - **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`, pushed.
-  - Newest first: this handover's commit, `03032c9` (tick and row 346), `65dc70e` (PR #364's merge), `3e3e5a6` (the address redaction), `5ed5d2d` (81b2's code).
-- **origin/main** is `65dc70e`. No PR is open. The repo is PRIVATE.
+  - Newest first: this handover's commit, `b8adac3` (tick and row 347), `122ac5e` (PR #365's merge), `7320951` (81c1's code and the refinement), `ea047be` (leg 346's handover).
+- **origin/main** is `122ac5e`. No PR is open. The repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: never touched. Its `.wrangler/` is untracked and not ours.
 - **Local:**
   - Docker's `lablo-web-postgres-1` is up, and both local databases have every migration.
   - **Nothing is in production.**
-- **Gitignored but present:** `dist/` (built at 81b2's code, before one small simplification in `editProfile`), `apps/web/.next`, `artifacts/playwright-web-results/`.
+- **Gitignored but present:** `dist/` (built at 81c1's code), `apps/web/.next`, `artifacts/playwright-web-results/`.
 - **Nothing is running.**
 
 ## Verified vs not
-- **Verified:** 81b2 in CI (PR #364: unit, lint, both e2e shards, throttled, engines, media, web).
-  - Locally: typecheck (exit 0), lint on the changed files, the TV build's budgets, all 15,174 unit tests, rights-names, the secrets scan.
-  - Mutation: 50 of 50 killed, and the control survived.
-- **Not started:** 81c-81h.
+- **Verified:** 81c1 in CI (PR #365: unit, lint, both e2e shards, throttled, engines (the backup walk loads startup.js through the AMD loader on Chromium 68), web).
+  - Locally: typecheck (exit 0), lint on the changed files, the TV build's budgets, all 15,175 unit tests, rights-names, the secrets scan.
+  - e2e: 32 (backup, resume, tv-bundle, backup-code/-logins/-logins-xa/-settings, settings-loading, licence-reinstall).
+  - Mutation: 13 of 13 killed (6 unit, 7 e2e), and the control survived.
+- **Not started:** 81c2, 81c3, 81d-81h.
 - **Migrations and deploys:** none. Definition of Done items 3-4 are N/A until step 34.
 
 ## Gotchas and lessons
-**This leg (346):**
-- **The query worker is 139.4 of 150 KB** (it was 136.8). The kids code cost 2.6 KB with no new polyfill (per-file probe).
-  - Property names don't minify, so long field names cost bytes.
-  - **Other sizes:** sync 144.6, ingest 124.5, backup 127.3 of 150 KB; settings.js 190.9 of 200; main.js unchanged at 499.6 of 500.
-- **A fresh `QueryService` hasn't loaded until a read calls `ensureLoaded`.** `setViewer` and `editProfile` don't load. So a test that changes the stored profile "before a reload" must make one read first, or the first read's load sees the change.
-- **Search ranks by its own order:** "Sport One" came before "News One" for `one`. Run the test once and copy the order rather than guessing it.
-- **`q.handlers()` gives the RPC map** (`setViewer: ({ id, pin })`). Test a new argument through it, or a mutant that drops it survives.
-- **The per-file polyfill probe in an ESM tsx run needs `createRequire(import.meta.url)`** for `require.resolve`. Delete the probe after use.
-- **Secrets scan:** never write the home Wi-Fi address in a tracked file. Write `192.168.1.x` (memory `iptv-repo-public-lablo`, leg 346).
-- **The mutation script pattern** (`$CLAUDE_JOB_DIR/tmp/mut-81b2.mjs`, gone with the job):
-  - Mutants are `[label, file, old, new]` with an exact-once check, and `orig.replace(old, () => new)` (no `$` patterns).
-  - It runs `npx.cmd vitest run <files> --reporter=json --outputFile=…` with `shell: true` and no timeout, reads `assertionResults`, and restores in `finally`.
-  - Pages of 8 run in the foreground (about 45 s a page for 4 query test files).
+**This leg (347):**
+- **main.js has 5.3 KB** (494.7 of 500 on Tizen). Measure before and after each main change.
+- **Measure a module's cost before moving it:** an esbuild API script with a plugin that marks everything outside the chosen files external (memory `iptv-tv-bundle-polyfills`, leg 347). It read 6.2 KB where the build freed 4.9.
+- **A lazy file's fallback is tested in the dev server** with `page.route(/\/src\/startup\/startup\.ts(\?.*)?$/, (r) => r.abort())`. Chromium logs "Failed to load resource", so filter it from `trackErrors`.
+- **The last channel (`player.last`) is the TV's own, not a viewer's.** After a pick, the start resumes the TV's last channel, which another viewer may have watched. For a kids viewer the resume check (`itemsByKey`) goes through the worker's kids locks, so a channel outside its allow-list doesn't play. Keep that in mind in 81c2's e2e.
+- **`?restored=1` stays in the address after a restore**, and a plain `location.reload()` would show "Welcome back" again. 81c3's restart must navigate to the address without it (a small helper beside `restartUrl` in `apps/tv/src/data/params.ts`).
+- **The player element (`data-testid="player"`) exists only while the player is over the live screen.** `toHaveCount(0)` says it isn't open.
+- **A test title in single quotes can't hold an apostrophe** (esbuild's transform fails the whole file).
+- **The mutation script pattern** (`$CLAUDE_JOB_DIR/tmp/mut-81c1.mjs`, gone with the job):
+  - Mutants are `[label, file, old, new, kind, tests]` with an exact-once check, written back in `finally`.
+  - Unit mutants run vitest with `--reporter=json --outputFile=…` and read `assertionResults`.
+  - e2e mutants run `npx.cmd playwright test <spec>` (a whole spec each) and read the `N) [chromium] › …` lines.
 
 **Still true from earlier legs** (full lists: `git show 43f04a7:HANDOVER.md`, `git show 0f42aad:HANDOVER.md`):
-- **main.js is 499.6 of 500 KB.** 81c's picker needs a lazy file, or bytes found elsewhere.
-- **The sync worker has about 5 KB left for 81g.** Measure early.
+- **The query worker is 139.4 of 150 KB, and the sync worker has about 5 KB left for 81g.** settings.js is 190.9 of 200 KB. Measure early.
 - **A worker's size follows every module it imports.** Before adding to `source-removal.ts`, `profile.ts` or `viewers.ts`, grep which workers import it.
-- **Viewer data from `viewersOf`/`eachViewer` are copies:** assert them with `toEqual`. In tests, read the stored document raw with `storedProfileDoc(db)`, since `svc.profile()` answers a view.
-- **A version bump that adds a required field** breaks every `toEqual` of a migrated or empty document (memory `iptv-data-layer-test-gotchas`, leg 344).
+- **Main must not import `viewers.ts`'s readers** (bytes): read the raw `doc.viewers` length in main, and `viewersOf` in startup.js.
+- **A fresh `QueryService` hasn't loaded until a read calls `ensureLoaded`.** `setViewer` and `editProfile` don't load.
+- **`profile()` serves the active viewer's view** (`asViewer`). Its `viewers` array is still there; `viewers[0].data` holds the main viewer's data while viewing as another.
+- **Viewer data from `viewersOf`/`eachViewer` are copies:** assert them with `toEqual`. In tests, read the stored document raw with `storedProfileDoc(db)`.
 - **CI's `verify (lint)` runs every package's typecheck.** Run `pnpm typecheck` after the last edit, test files included.
 - **Your TVs asks a set parental PIN first** (`seats.ts` `open`). **The rail draws one chip per favourites list.**
 - Run e2e:web as `pnpm e2e:web --project=tv e2e/<spec>`. One test alone runs by `file:line`.
@@ -104,10 +109,10 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
 - **Worker code:** no zod, no `.split(`, `Map`, `Set`, `new RegExp` or array spread in new code.
 - **Load flakes:** `test/tv-data-engine-extras.test.ts` and `relay-check.test.ts` have each failed once under the full suite's load. Rerun one alone before chasing it.
 - **CI flakes:** `verify (unit)`'s extras, and e2e 1/2's `config-blocklist-play`. Wait for the run to end, then `gh run rerun <run> --failed`.
-- **CI times:** a TV PR shows 10 checks (~25 min, e2e 2/2 last).
+- **CI times:** a TV PR shows 10 checks (~17-25 min). This leg's took 17 min.
 - **Polling CI:** write `$CLAUDE_JOB_DIR/tmp/poll.sh` again: `gh pr checks <pr> -R Omarmarei/Lablo --json name,bucket --jq '.[] | "\(.bucket) \(.name)"'`, 60 s rounds, 9 a call, stopping when nothing is pending. There's no `jq` or `rev` on this PC.
-- **Editing:** Edit and Write only. Multi-line patches go in a python script written with Write (`newline=""`) of exact-once replacements. Commit messages go through `git commit -F` with a job-tmp file. Foreground `sleep` is refused: use `timeout N tail -f /dev/null`.
-- **No real people's names in tests,** not even as viewer ids.
+- **Editing:** Edit and Write only, never a heredoc (this leg slipped once, on a memory append). Multi-line patches go in a python script written with Write (`newline=""`) of exact-once replacements. Commit messages go through `git commit -F` with a job-tmp file. Foreground `sleep` is refused: use `timeout N tail -f /dev/null`.
+- **No real people's names in tests,** not even as viewer ids or names.
 - **Prettier isn't a gate.** Lint is ESLint (`pnpm lint`).
 - **A network drop stops a background leg with no report** (memory `relay-network-drop`).
 
