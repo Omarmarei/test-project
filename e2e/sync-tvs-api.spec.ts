@@ -14,10 +14,11 @@ import { appIdFor } from '../tv-defines.config';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { doc } from './config-server';
-import { catalog } from './live-rows';
+import { catalog, ordered, rows } from './live-rows';
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, fillXtream, settled } from './onboard';
 import { chips, pad, toLastEntry, typePin } from './parental-steps';
+import { restartWith } from './profile-edit';
 import { openSettings, toSettingsRow } from './settings-rows';
 import type { Tv } from './two-tvs';
 import { checkNow, focus, licence, makeCode, moveTo, openTvs, removeRow, secondContext, sendTo, shownLinkCode, text, tvOn, tvRows } from './two-tvs';
@@ -61,6 +62,16 @@ import { everyRow } from './web-rows';
  *   (C's own no longer opens C's locked groups, and A's does; Your TVs asks it on C too). A
  *   removes C from Your TVs: C's On run is refused (401) and its line says `gone`; C keeps its
  *   profile, and A's next star reaches B but never C, whose next run is refused again.
+ * - **81g4 (the `viewers` section):** A, before the household, has three viewers besides the
+ *   main one: Zed, an adult with a favourite in a list of its own; a kids viewer whose allow-list
+ *   holds its own list and a group; one with nothing set (no `data`). A's make sends them; B's
+ *   join brings them: B's profile has each with its name, colour and kind, Zed's list and the kids
+ *   allow-list in B's own list ids, and Settings › Viewers lists them (Back starts B again: one
+ *   viewer at its start, four now), the picker asks, and Zed picked sees its favourite. A removes
+ *   Zed from Settings › Viewers and pushes; B, watching as Zed, syncs from Your TVs: Zed is gone
+ *   with its data, its items in the household's document are tombstones (B's stored base, live at
+ *   the join), and Settings › Viewers says the main viewer is watching. B started again as the
+ *   kids viewer sees its group alone, and its list. No viewer's name crosses the server.
  */
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -77,6 +88,39 @@ const ADULT_GROUP = catalog.liveCategories.find((c) => c.id === catalog.live.fin
 
 /** The config each front serves: a licence rule that locks after a 42-day trial (Settings list Licence). */
 const lockingConfig = (): ReturnType<typeof devSignedAnswer> => devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) }));
+
+/** 81g4's viewers' names (long enough that no sealed byte run reads as one by chance). */
+const ZED = 'Zephyrine';
+const KID = 'نجمة الصغيرة';
+const IVY = 'Ivy Larkspur';
+/** Zed's favourite; the kids viewer's group ("Kids Test") and its channel; the channel in the kids viewer's list, from another group. */
+const ZED_CHANNEL = ordered[0]!;
+const ZED_KEY = `x:s1:live:${ZED_CHANNEL.id}`;
+const KIDS_GROUP = catalog.liveCategories[2]!;
+const KIDS_CHANNEL = catalog.live.find((ch) => ch.categoryId === KIDS_GROUP.id)!;
+const LISTED = catalog.live.find((ch) => ch.categoryId !== KIDS_GROUP.id && !ch.adult && ch !== ZED_CHANNEL)!;
+const LISTED_KEY = `x:s1:live:${LISTED.id}`;
+const favouriteOf = (channel: { name: string }, key: string) => ({ key, src: 's1', kind: 'live', normName: channel.name.toLowerCase(), added: 1, missingSince: null });
+/** A's viewers before the household: the main one, Zed, the kids viewer, and Ivy with nothing set. */
+const VIEWERS = [
+  { id: 'main', name: null, colour: 0, kind: 'adult' },
+  {
+    id: 'zed',
+    name: ZED,
+    colour: 4,
+    kind: 'adult',
+    data: { favourites: [favouriteOf(ZED_CHANNEL, ZED_KEY)], favouriteLists: [{ id: 'z1', name: null, keys: [ZED_KEY] }], progress: {}, shows: {}, channels: [] },
+  },
+  {
+    id: 'kid',
+    name: KID,
+    colour: 5,
+    kind: 'kids',
+    kids: { lists: ['k1'], groups: [{ src: 's1', kind: 'live', name: KIDS_GROUP.name }] },
+    data: { favourites: [favouriteOf(LISTED, LISTED_KEY)], favouriteLists: [{ id: 'k1', name: null, keys: [LISTED_KEY] }], progress: {}, shows: {}, channels: [] },
+  },
+  { id: 'ivy', name: IVY, colour: 2, kind: 'adult' },
+];
 
 /** One lifetime voucher, made as support makes one: `pnpm licence voucher --kind lifetime --yes` on `lablo_e2e`. */
 function makeVoucher(): string {
@@ -146,10 +190,13 @@ const refused = (front: ApiFront): [string, number][] => front.forwarded.filter(
  * `pin`, the done screen's "Set a PIN" keeps it (typed twice), and the live screen starts locked;
  * without, "Later".
  */
+/** The dev app's query for `tv` on `front` with `device`. */
+const queryOf = (tv: Tv, front: ApiFront, device: string): string => `device=${device}&api=${encodeURIComponent(front.origin)}&locale=${tv.locale}`;
+
 async function start(tv: Tv, front: ApiFront, device: string, pin?: string): Promise<void> {
   await tv.page.route(CHECK, (route) => route.abort());
   const login = { host, username: U, password: P };
-  const query = `device=${device}&api=${encodeURIComponent(front.origin)}&locale=${tv.locale}`;
+  const query = queryOf(tv, front, device);
   let live = tv.page.getByTestId('live');
   if (pin === undefined) live = await addXtreamAndWatch(tv.remote, login, query);
   else {
@@ -440,13 +487,22 @@ async function joins(tv: Tv, by: Tv, linkCode: string, count: number): Promise<v
 /**
  * The household: A makes it (its first sync at once) and is licensed by a voucher; B shows a link
  * code and A sends it from "Add a TV" (B's join is its own first sync). Each front serves a locking
- * config. A ends on Your TVs, B on its Licence page, both idle with no favourite. A's code.
+ * config. A ends on Your TVs, B on its Licence page, both idle with no favourite. A's code. With
+ * `seed`, A's profile gets it after A's onboarding, before the make (A starts again on the picker
+ * when it holds several viewers, and the main one is picked).
  */
-async function household(a: Tv, b: Tv, fa: ApiFront, fb: ApiFront, devices: readonly [string, string]): Promise<string> {
+async function household(a: Tv, b: Tv, fa: ApiFront, fb: ApiFront, devices: readonly [string, string], seed?: Record<string, unknown>): Promise<string> {
   const config = lockingConfig();
   fa.serve(config);
   fb.serve(config);
   await start(a, fa, devices[0]);
+  if (seed !== undefined) {
+    await restartWith(a.page, seed, `/?${queryOf(a, fa, devices[0])}`);
+    await a.remote.expectFocus('who/viewers/0', 20_000);
+    await a.remote.press('OK');
+    await expect.poll(() => focus(a.page), { timeout: 20_000 }).toBe('live/channels/0');
+    await settled(a.page.getByTestId('live'));
+  }
   const code = await makeCode(a);
   await expect.poll(() => syncs(fa, 'pull').length, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
   await license(a, fa, devices[0]);
@@ -460,6 +516,146 @@ async function household(a: Tv, b: Tv, fa: ApiFront, fb: ApiFront, devices: read
   await idle(b.page);
   expect([await favourites(a.page), await favourites(b.page)]).toEqual([[], []]);
   return code;
+}
+
+/** A viewer as 81g4 compares it across TVs: its fields, its favourites' keys, its lists as `[name, keys]`, and their ids (each TV's own). */
+interface ViewerSeen {
+  readonly id: string;
+  readonly name: string | null;
+  readonly colour: number;
+  readonly kind: string;
+  readonly kids?: { lists: string[]; groups: unknown[] };
+  readonly favourites: string[];
+  readonly lists: [string | null, string[]][];
+  readonly listIds: string[];
+}
+
+/** The stored profile's viewers (none: `[]`). */
+async function viewersSeen(page: Page): Promise<ViewerSeen[]> {
+  type Stored = {
+    id: string;
+    name: string | null;
+    colour: number;
+    kind: string;
+    kids?: { lists: string[]; groups: unknown[] };
+    data?: { favourites?: { key: string }[]; favouriteLists?: { id: string; name: string | null; keys: string[] }[] };
+  };
+  const doc = (await profileDoc(page)) as { viewers?: Stored[] };
+  return (doc.viewers ?? []).map((v) => ({
+    id: v.id,
+    name: v.name,
+    colour: v.colour,
+    kind: v.kind,
+    ...(v.kids === undefined ? {} : { kids: v.kids }),
+    favourites: (v.data?.favourites ?? []).map((f) => f.key).sort(),
+    lists: (v.data?.favouriteLists ?? []).map((list): [string | null, string[]] => [list.name, list.keys]),
+    listIds: (v.data?.favouriteLists ?? []).map((list) => list.id),
+  }));
+}
+
+/**
+ * The items of `section` in viewer `vid`'s scope in the household's document as this TV last
+ * pulled it (its stored base, kv `sync.<section>`): `[id, tombstone]`, sorted by id.
+ */
+function scopedItems(page: Page, section: string, vid: string): Promise<[string, boolean][]> {
+  return page.evaluate(
+    ({ section, vid }) =>
+      new Promise<[string, boolean][]>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const request = db.transaction('kv', 'readonly').objectStore('kv').get(`sync.${section}`);
+          request.onsuccess = () => {
+            db.close();
+            const state = request.result as { base: { items: Record<string, { gone?: boolean }> } | null } | undefined;
+            const items = state?.base?.items ?? {};
+            const ids = Object.keys(items).filter((id) => id.indexOf(`:${vid}/`) !== -1);
+            ids.sort();
+            resolve(ids.map((id): [string, boolean] => [id, items[id]!.gone === true]));
+          };
+          request.onerror = () => {
+            db.close();
+            reject(request.error);
+          };
+        };
+      }),
+    { section, vid },
+  );
+}
+
+/** `VIEWERS` as each TV of the household holds them (list ids aside). */
+const SEEN = [
+  { id: 'main', name: null, colour: 0, kind: 'adult', favourites: [], lists: [], listIds: [] },
+  { id: 'zed', name: ZED, colour: 4, kind: 'adult', favourites: [ZED_KEY], lists: [[null, [ZED_KEY]]], listIds: [expect.any(String)] },
+  {
+    id: 'kid',
+    name: KID,
+    colour: 5,
+    kind: 'kids',
+    kids: { lists: [expect.any(String)], groups: [{ src: 's1', kind: 'live', name: KIDS_GROUP.name }] },
+    favourites: [LISTED_KEY],
+    lists: [[null, [LISTED_KEY]]],
+    listIds: [expect.any(String)],
+  },
+  { id: 'ivy', name: IVY, colour: 2, kind: 'adult', favourites: [], lists: [], listIds: [] },
+];
+
+/** Settings › Viewers settled: read, nothing out, `count` viewers. */
+async function viewersSettled(page: Page, count: number): Promise<void> {
+  const root = page.getByTestId('viewers');
+  await expect(root).toHaveAttribute('data-status', 'ready', { timeout: 15_000 });
+  await expect(root).toHaveAttribute('data-pending', '0');
+  await expect(root).toHaveAttribute('data-count', String(count));
+}
+
+/** From the live list's first channel: Settings › Viewers, on its first row, `count` viewers. */
+async function openViewers(tv: Tv, count: number): Promise<void> {
+  await tv.remote.expectFocus('live/channels/0');
+  await openSettings(tv.remote, tv.next);
+  await toSettingsRow(tv.remote, 'viewerList');
+  await tv.remote.go('OK', 'viewer-list/rows/0');
+  await viewersSettled(tv.page, count);
+}
+
+/** Settings › Viewers' rows `indexes` as drawn: `name colour line`. */
+async function viewerRows(tv: Tv, indexes: readonly number[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const i of indexes) {
+    const colour = (await tv.page.getByTestId(`viewers-row-${i}`).getAttribute('data-colour')) ?? '';
+    out.push(`${await text(tv.page, `viewers-row-${i}-name`)} ${colour} ${await text(tv.page, `viewers-row-${i}-line`)}`);
+  }
+  return out;
+}
+
+/** From the live list's first channel, chip `from` open: Back to the rail, chip `to` opened (`1`: a viewer's "Favourites"), then the list's first channel. */
+async function openChip(tv: Tv, from: number, to: number): Promise<void> {
+  const live = tv.page.getByTestId('live');
+  await tv.remote.expectFocus('live/channels/0');
+  await tv.remote.go('BACK', `live/rail/${from}`);
+  for (let i = from + 1; i <= to; i += 1) await tv.remote.go('DOWN', `live/rail/${i}`);
+  for (let i = from - 1; i >= to; i -= 1) await tv.remote.go('UP', `live/rail/${i}`);
+  if (to === 1) expect(await text(tv.page, 'chip-1')).toContain(tv.words['category.favourites']);
+  await tv.remote.press('OK');
+  await expect(live).toHaveAttribute('data-category', String(to));
+  await settled(live);
+  // (OK on a chip takes the focus to the list.)
+  await expect.poll(() => focus(tv.page)).toMatch(/^live\/(rail\/\d+|channels\/0)$/);
+  if ((await focus(tv.page)) !== 'live/channels/0') await tv.remote.go(tv.next, 'live/channels/0');
+}
+
+/** The live list's channel names, as drawn. */
+const listed = async (tv: Tv): Promise<string[]> => (await rows(tv.page)).map((r) => r.name);
+
+/** `key` pressed on a screen that starts the app again (main's `startAgain`): the new page's picker, its focus on the first viewer. */
+async function startsAgain(tv: Tv, key: 'BACK' | 'OK'): Promise<void> {
+  await tv.page.evaluate(() => {
+    (window as { marked?: boolean }).marked = true;
+  });
+  await tv.remote.press(key);
+  // (`true` while the page navigates away.)
+  await expect.poll(() => tv.page.evaluate(() => (window as { marked?: boolean }).marked === true).catch(() => true), { timeout: 20_000 }).toBe(false);
+  await tv.remote.expectFocus('who/viewers/0', 20_000);
 }
 
 test('80h1: an edit on one TV shows on the other, and a removal stays removed (A ar-SA, B en-US)', async ({ page, browser }) => {
@@ -894,5 +1090,126 @@ test('80h3: a third TV joins with a union and takes the household’s PIN; remov
   } finally {
     await contextB.close();
     await contextC.close();
+  }
+});
+
+test('81g4: viewers made on one TV appear on the other with their favourites and kids allow-list, and a removal goes across (A ar-SA, B en-US)', async ({ page, browser }) => {
+  test.setTimeout(600_000);
+  const a = tvOn('A', page, 'ar-SA');
+  const context = await secondContext(browser);
+  try {
+    const b = tvOn('B', await context.newPage(), 'en-US');
+    const stamp = Date.now();
+    const devices = [`e2e-api-81g4-a-${stamp}`, `e2e-api-81g4-b-${stamp}`] as const;
+    const others = SEEN.filter((v) => v.id !== 'zed');
+    await withFronts(2, async ([fa, fb]) => {
+      await test.step('A, with three viewers besides the main one, makes the household; B’s join brings them, the lists in B’s own ids', async () => {
+        await household(a, b, fa!, fb!, devices, { viewers: VIEWERS });
+        expect(await viewersSeen(a.page)).toEqual(SEEN);
+        await expect.poll(() => viewersSeen(b.page), { timeout: 30_000 }).toEqual(SEEN);
+        // The kids viewer's allow-list holds its own list, by B's id for it.
+        const kid = (await viewersSeen(b.page))[2]!;
+        expect(kid.kids!.lists).toEqual(kid.listIds);
+        // The household's document as B pulled it: Zed's favourite (and its list), live.
+        const zed = await scopedItems(b.page, 'fav', 'zed');
+        expect(zed.length).toBeGreaterThanOrEqual(1);
+        expect(zed.filter(([, gone]) => gone)).toEqual([]);
+      });
+
+      await test.step('B’s Settings › Viewers lists them; Back starts B again (one viewer at its start, four now), the picker asks, and Zed sees its favourite', async () => {
+        await toLive(b);
+        await openViewers(b, 4);
+        expect(await text(b.page, 'viewers-row-0-line')).toBe(`${b.words['viewers.main']} · ${b.words['viewers.watching']}`);
+        expect(await viewerRows(b, [1, 2, 3])).toEqual([`${ZED} 4 ${b.words['viewers.adult']}`, `${KID} 5 ${b.words['viewers.kids']}`, `${IVY} 2 ${b.words['viewers.adult']}`]);
+        await startsAgain(b, 'BACK');
+        for (const [i, name] of [
+          [1, ZED],
+          [2, KID],
+          [3, IVY],
+        ] as const)
+          expect(await text(b.page, `who-${i}`)).toContain(name);
+        await b.remote.go(b.next, 'who/viewers/1');
+        await b.remote.press('OK');
+        await expect.poll(() => focus(b.page), { timeout: 20_000 }).toBe('live/channels/0');
+        await settled(b.page.getByTestId('live'));
+        await openChip(b, 0, 1);
+        await expect.poll(() => listed(b)).toEqual([ZED_CHANNEL.name]);
+        // Back on "All", so the list has channels whoever watches.
+        await openChip(b, 1, 0);
+      });
+
+      await test.step('A removes Zed from Settings › Viewers and pushes: Zed goes with its data', async () => {
+        const pushes = syncs(fa!, 'push').length;
+        await toLive(a);
+        await openViewers(a, 4);
+        await a.remote.go('DOWN', 'viewer-list/rows/1');
+        expect(await text(a.page, 'viewers-row-1-name')).toBe(ZED);
+        await a.remote.go('OK', 'viewer-menu/actions/0');
+        for (let i = 1; i <= 3; i += 1) await a.remote.go('DOWN', `viewer-menu/actions/${i}`);
+        await expect(a.page.getByTestId('viewer-menu-remove')).toContainText(a.words['viewers.remove']!);
+        await a.remote.go('OK', 'viewer-remove/actions/0');
+        await a.remote.go('OK', 'viewer-list/rows/1');
+        await viewersSettled(a.page, 3);
+        expect(await viewerRows(a, [1, 2])).toEqual([`${KID} 5 ${a.words['viewers.kids']}`, `${IVY} 2 ${a.words['viewers.adult']}`]);
+        expect(await viewersSeen(a.page)).toEqual(others);
+        await pushedAfter(a, fa!, pushes);
+      });
+
+      await test.step('B, watching as Zed, syncs from Your TVs: Zed is gone with its data, and the main viewer is watching', async () => {
+        await liveToTvs(b, 2);
+        await syncNow(b, fb!);
+        expect(await viewersSeen(b.page)).toEqual(others);
+        // A's removal took Zed's items in the household's document with it: none live there.
+        expect((await scopedItems(b.page, 'fav', 'zed')).filter(([, gone]) => !gone)).toEqual([]);
+        expect(leaks(JSON.stringify(await profileDoc(b.page)), [ZED, KID])).toEqual([KID]);
+        expect(await favourites(b.page)).toEqual([]);
+        await toLive(b);
+        await openViewers(b, 3);
+        expect(await text(b.page, 'viewers-row-0-line')).toBe(`${b.words['viewers.main']} · ${b.words['viewers.watching']}`);
+        expect(await viewerRows(b, [1, 2])).toEqual([`${KID} 5 ${b.words['viewers.kids']}`, `${IVY} 2 ${b.words['viewers.adult']}`]);
+      });
+
+      await test.step('B started again as the kids viewer sees its group alone, and its list’s channel from another group', async () => {
+        await idle(b.page);
+        await b.page.goto(`/?${queryOf(b, fb!, devices[1])}`);
+        await b.remote.expectFocus('who/viewers/0', 20_000);
+        expect(await text(b.page, 'who-1')).toContain(KID);
+        await b.remote.go(b.next, 'who/viewers/1');
+        await b.remote.press('OK');
+        await expect.poll(() => focus(b.page), { timeout: 20_000 }).toBe('live/channels/0');
+        await settled(b.page.getByTestId('live'));
+        const shown = await chips(b.page);
+        expect(shown).toContain(KIDS_GROUP.name);
+        for (const other of GROUPS.filter((g) => g !== KIDS_GROUP.name)) expect(shown).not.toContain(other);
+        await expect.poll(() => listed(b)).toEqual([KIDS_CHANNEL.name]);
+        await openChip(b, 0, 1);
+        await expect.poll(() => listed(b)).toEqual([LISTED.name]);
+      });
+
+      await test.step('no viewer’s name in any request either front received, nor in any row', async () => {
+        const needles = [ZED, KID, IVY];
+        // The control: a TV keeps them in the clear, and the search finds them there.
+        expect(leaks(JSON.stringify(await profileDoc(a.page)), needles)).toEqual([KID, IVY]);
+        // The search sees A's sealed sections: its pushes are there.
+        expect(syncs(fa!, 'push').length, 'A’s pushes').toBeGreaterThanOrEqual(1);
+        for (const [front, tv] of [
+          [fa!, a],
+          [fb!, b],
+        ] as const) {
+          for (const request of front.received) {
+            expect(leaks(`${request.method} ${request.path}\n${JSON.stringify(request.headers)}`, needles), `${tv.name}: ${request.method} ${request.path}`).toEqual([]);
+            expect(leaks(request.body, needles), `${tv.name}: ${request.method} ${request.path}: its body`).toEqual([]);
+          }
+        }
+        expect(leaks(await everyRow(), needles), 'the rows').toEqual([]);
+      });
+
+      expect(refused(fa!), 'A’s sync requests').toEqual([]);
+      expect(refused(fb!), 'B’s sync requests').toEqual([]);
+    });
+    expect(a.errors).toEqual([]);
+    expect(b.errors).toEqual([]);
+  } finally {
+    await context.close();
   }
 });
