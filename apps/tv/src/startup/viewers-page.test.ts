@@ -39,16 +39,19 @@ const kid: Viewer = { id: 'kid', name: null, colour: 3, kind: 'kids', kids: { li
 /** As `viewersOf` reads viewers 2 to 5: with their data. */
 const read = (v: Viewer): Viewer => (v.id === 'main' ? v : { ...v, data: { favourites: [], progress: {}, shows: {}, channels: [] } });
 
-/** The engine's calls: reads answer at once from `viewers` and `watching` (or fail with `failRead`); edits are held. */
+/** The engine's calls: reads answer at once from `viewers`, `pin` and `watching` (or fail with `failRead`); edits are held. */
 class FakeEngine {
   viewers: Viewer[] = [main, zed, kid];
   watching = 'main';
+  /** A PIN is set (the profile's `parental` has a salt and a hash). */
+  pin = true;
   failRead = false;
   reads = 0;
   readonly edits: Array<{ change: ViewerChange; answer: Held<boolean> }> = [];
   profile(): Promise<LoadedProfile | null> {
     this.reads += 1;
-    return this.failRead ? Promise.reject(new Error('no')) : Promise.resolve({ doc: { v: 10, viewers: this.viewers } as unknown as LoadedProfile['doc'], newer: false, migratedFrom: null });
+    const parental = this.pin ? { salt: 's', hash: 'h' } : { adult: true };
+    return this.failRead ? Promise.reject(new Error('no')) : Promise.resolve({ doc: { v: 10, viewers: this.viewers, parental } as unknown as LoadedProfile['doc'], newer: false, migratedFrom: null });
   }
   viewer(): Promise<string> {
     return Promise.resolve(this.watching);
@@ -71,6 +74,8 @@ function setup(options: Partial<ViewersOptions> = {}) {
   const nav = createNavigator({ root: { id: 'settings', zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: 5 }] }, rootBack: 'platform-back', exit: () => undefined, exitDialog: () => undefined });
   const engine = new FakeEngine();
   const restart = vi.fn();
+  /** The pad's calls, by purpose, each with its `done`. */
+  const asked: Array<{ purpose: 'ask' | 'choose'; done: () => void }> = [];
   let ids = 0;
   const page = createViewersPage({
     nav,
@@ -79,6 +84,7 @@ function setup(options: Partial<ViewersOptions> = {}) {
     find: () => null,
     several: true,
     restart,
+    pad: { ask: (done) => void asked.push({ purpose: 'ask', done }), choose: (done) => void asked.push({ purpose: 'choose', done }) },
     newId: () => `new${(ids += 1)}`,
     ...options,
   });
@@ -98,7 +104,7 @@ function setup(options: Partial<ViewersOptions> = {}) {
     nav.handle('BACK');
     await flush();
   };
-  return { nav, engine, page, restart, count, pick, press, back };
+  return { nav, engine, page, restart, asked, count, pick, press, back };
 }
 
 async function opened(options: Partial<ViewersOptions> = {}) {
@@ -144,7 +150,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     expect(t.nav.top.id).toBe(VIEWERS_SCREEN);
   });
 
-  it("offers Rename and Colour for the main viewer and the one watching, and Remove for the others", async () => {
+  it("offers Rename and Colour for the main viewer and the one watching, and kids or adult then Remove for the others", async () => {
     const t = await opened({});
     t.engine.watching = 'zed';
     t.page.open();
@@ -156,10 +162,75 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     expect(t.page.actions.value).toEqual(['rename', 'colour']);
     await t.back();
     t.pick(2);
-    expect([t.page.target.value!.id, t.page.actions.value]).toEqual(['kid', ['rename', 'colour', 'remove']]);
-    expect((t.nav.top.zone('actions') as { count: number }).count).toBe(3);
+    expect([t.page.target.value!.id, t.page.actions.value]).toEqual(['kid', ['rename', 'colour', 'adult', 'remove']]);
+    expect((t.nav.top.zone('actions') as { count: number }).count).toBe(4);
     await t.back();
     expect([t.nav.top.id, t.page.target.value]).toEqual([VIEWERS_SCREEN, null]);
+    t.engine.watching = 'kid';
+    t.page.open();
+    await flush();
+    t.pick(1);
+    expect([t.page.target.value!.id, t.page.actions.value]).toEqual(['zed', ['rename', 'colour', 'kids', 'remove']]);
+  });
+
+  it('"Set as kids" while a PIN is set: the edit at once, then a read; refused, it says so', async () => {
+    const t = await opened();
+    t.pick(1);
+    await t.press('actions', 2);
+    expect([t.nav.top.id, t.asked, t.engine.edits.map((e) => e.change)]).toEqual([VIEWERS_SCREEN, [], [{ op: 'kind', id: 'zed', kind: 'kids' }]]);
+    await t.engine.answer(false);
+    expect([t.page.failed.value, t.engine.reads]).toEqual([true, 2]);
+  });
+
+  it('"Set as kids" while no PIN is set: a new PIN first; kept, the edit; Back on the pad, nothing', async () => {
+    const t = setup();
+    t.engine.pin = false;
+    t.page.open();
+    await flush();
+    t.pick(1);
+    await t.press('actions', 2);
+    expect([t.nav.top.id, t.asked.map((a) => a.purpose), t.engine.edits.length]).toEqual([VIEWERS_SCREEN, ['choose'], 0]);
+    // (Back on the pad: `done` never comes, and the page is as it was.)
+    t.pick(1);
+    await t.press('actions', 2);
+    t.asked[1]!.done();
+    expect([t.nav.top.id, t.engine.edits.map((e) => e.change)]).toEqual([VIEWERS_SCREEN, [{ op: 'kind', id: 'zed', kind: 'kids' }]]);
+    // The PIN is set now: the read after the change says so, and kids asks nothing more.
+    t.engine.pin = true;
+    await t.engine.answer(false);
+    t.pick(1);
+    await t.press('actions', 2);
+    expect([t.asked.length, t.engine.edits.length]).toEqual([2, 2]);
+  });
+
+  it('"Set as adult" asks the PIN first while one is set (nothing until it is right), and nothing while none is', async () => {
+    const t = await opened();
+    t.pick(2);
+    await t.press('actions', 2);
+    expect([t.nav.top.id, t.asked.map((a) => a.purpose), t.engine.edits.length]).toEqual([VIEWERS_SCREEN, ['ask'], 0]);
+    t.asked[0]!.done();
+    expect(t.engine.edits.map((e) => e.change)).toEqual([{ op: 'kind', id: 'kid', kind: 'adult' }]);
+    await t.engine.answer(true);
+    const u = setup();
+    u.engine.pin = false;
+    u.page.open();
+    await flush();
+    u.pick(2);
+    await u.press('actions', 2);
+    expect([u.nav.top.id, u.asked, u.engine.edits.map((e) => e.change)]).toEqual([VIEWERS_SCREEN, [], [{ op: 'kind', id: 'kid', kind: 'adult' }]]);
+  });
+
+  it("drops the pad's answer once the page closed or was disposed", async () => {
+    for (const end of ['close', 'dispose'] as const) {
+      const t = await opened();
+      t.pick(2);
+      await t.press('actions', 2);
+      if (end === 'close') await t.back();
+      else t.page.dispose();
+      t.asked[0]!.done();
+      await flush();
+      expect(t.engine.edits).toEqual([]);
+    }
   });
 
   it('adds a viewer: an empty form, the name (blank is none), the first colour free, a new id; then reads again', async () => {
@@ -235,16 +306,16 @@ describe('Settings › "Viewers" (step 81d1)', () => {
   it('removes after the question; Cancel and Back remove nothing', async () => {
     const t = await opened();
     t.pick(2);
-    await t.press('actions', 2);
+    await t.press('actions', 3);
     expect(t.nav.top.id).toBe(VIEWER_REMOVE);
     await t.press('actions', VIEWER_CANCEL);
     expect([t.nav.top.id, t.engine.edits.length]).toEqual([VIEWERS_SCREEN, 0]);
     t.pick(2);
-    await t.press('actions', 2);
+    await t.press('actions', 3);
     await t.back();
     expect([t.nav.top.id, t.engine.edits.length]).toEqual([VIEWERS_SCREEN, 0]);
     t.pick(2);
-    await t.press('actions', 2);
+    await t.press('actions', 3);
     await t.press('actions', VIEWER_OK);
     expect([t.nav.top.id, t.engine.edits.map((e) => e.change)]).toEqual([VIEWERS_SCREEN, [{ op: 'remove', id: 'kid' }]]);
   });
@@ -288,7 +359,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
 
     const u = await opened({ several: true });
     u.pick(2);
-    await u.press('actions', 2);
+    await u.press('actions', 3);
     await u.press('actions', VIEWER_OK);
     await u.engine.answer(true, [main]);
     await u.back();

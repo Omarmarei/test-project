@@ -23,6 +23,9 @@ import type { LockRef } from './parental';
 import { isLockRef, parentalOf } from './parental';
 import type { FavouriteRef, LastChannel, ProfileDoc, ShowProgress, WatchProgress } from './profile';
 
+/** Through this file for startup.js, which carries its own copy of it and of parental.ts: Settings › "Viewers" reads whether a PIN is set (step 81d2a). */
+export { parentalOf };
+
 /** The most viewers a TV keeps, the main one among them. */
 export const MAX_VIEWERS = 5;
 /** The colours a viewer can take (indexes into the UI's palette). */

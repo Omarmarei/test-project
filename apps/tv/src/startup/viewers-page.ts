@@ -1,8 +1,8 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
-import type { LoadedProfile, ProfileEdit, Viewer, ViewerChange } from '@lablo/data';
+import type { LoadedProfile, ProfileEdit, Viewer, ViewerChange, ViewerKind } from '@lablo/data';
 // (startup.js's own copy of the reader: the build's `LAZY_COPIES`.)
-import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_COLOURS, viewersOf } from '@lablo/data/viewers';
+import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_COLOURS, parentalOf, viewersOf } from '@lablo/data/viewers';
 import type { Intent, Platform } from '@lablo/platform-api';
 import type { EditorBinding, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
 import { bindEditor, createTextEditor } from '@lablo/ui';
@@ -14,8 +14,8 @@ import { blank } from '../player/favourite-menu';
  *
  *   rows    a viewer each (its circle, its name, "Kids", "Watching now"), the main one first, then
  *           "Add a viewer" while the TV has fewer than `MAX_VIEWERS`
- *   menu    (`VIEWER_MENU`) OK on a viewer: "Rename", "Colour", and "Remove" for viewers 2 to 5
- *           but the one watching
+ *   menu    (`VIEWER_MENU`) OK on a viewer: "Rename", "Colour", and for viewers 2 to 5 but the
+ *           one watching "Set as kids" (an adult) or "Set as adult" (a kids viewer), then "Remove"
  *   name    (`VIEWER_NAME`) the name form: a new viewer's ("Add a viewer"), or a rename; empty is
  *           "Viewer {n}" (`null`); "Save" and "Cancel"
  *   colour  (`VIEWER_COLOUR`) the eight colours in a row, the focus on the viewer's own
@@ -27,6 +27,10 @@ import { blank } from '../player/favourite-menu';
  *   refuses what the page never offers too). The dialogs close at once; one the worker refuses,
  *   or that fails, says so under the header until the next change or opening. A new viewer takes
  *   the first colour no viewer has, and a random id. Back or "Cancel" changes nothing.
+ * - **Kids or adult** (step 81d2a) go through main's PIN pad (`pad`): "Set as kids" restricts, so
+ *   it asks nothing while a PIN is set, and a new PIN first while none is (only the PIN leaves
+ *   kids); "Set as adult" frees a child, so it asks the PIN first (nothing while none is set). Back
+ *   on the pad changes nothing.
  * - **Back on the page** starts the app again when the TV went from one viewer to more, or back,
  *   since the start (`several`): the live header's button, Settings' "Who's watching?" and the
  *   start's picker are decided at the start. It waits while a change is out.
@@ -48,7 +52,7 @@ export const VIEWER_CANCEL = 1;
 /** Every row shows: the viewers and "Add a viewer". */
 export const VIEWER_ROWS = MAX_VIEWERS + 1;
 
-export type ViewerAction = 'rename' | 'colour' | 'remove';
+export type ViewerAction = 'rename' | 'colour' | 'kids' | 'adult' | 'remove';
 export type ViewersStatus = 'loading' | 'ready' | 'failed';
 
 /** What the page needs from the data engine (a `DataEngine` fits; tests pass a fake). */
@@ -56,6 +60,12 @@ export interface ViewersEngine {
   profile(): Promise<LoadedProfile | null>;
   viewer(): Promise<string>;
   editProfile(edit: ProfileEdit): Promise<boolean>;
+}
+
+/** Main's PIN pad (parental.ts' `Parental.ask` and `choose`): `done` after the right PIN, or once a new one is kept; never after Back or Cancel. */
+export interface ViewersPad {
+  ask(done: () => void): void;
+  choose(done: () => void): void;
 }
 
 export interface ViewersOptions {
@@ -67,6 +77,7 @@ export interface ViewersOptions {
   readonly several: boolean;
   /** Starts the app again on the plain address (main's `startAgain`). */
   readonly restart: () => void;
+  readonly pad: ViewersPad;
   /** Finds the name's input (tests); default `document.getElementById`. */
   readonly find?: TextEditorOptions['find'];
   /** The wall clock (epoch ms), for the editor's click pairing. */
@@ -118,6 +129,8 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
   let disposed = false;
   /** Bumps at each opening, closing and disposal: an answer for an earlier opening is dropped. */
   let opening = 0;
+  /** A PIN is set, as last read. */
+  let pin = false;
 
   const textEditor = createTextEditor({ platform: options.platform, nav, find: options.find, now: options.now });
   const editor = bindEditor(textEditor);
@@ -139,7 +152,9 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     track(Promise.all([engine.profile(), engine.viewer()])).then(
       ([profile, id]) => {
         if (mine !== opening) return;
-        const list = viewersOf(profile === null ? null : profile.doc);
+        const doc = profile === null ? null : profile.doc;
+        const list = viewersOf(doc);
+        pin = parentalOf(doc).pin !== null;
         viewers.value = list;
         watching.value = id;
         status.value = 'ready';
@@ -248,6 +263,22 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     });
   };
 
+  /** "Set as kids" or "Set as adult": through the pad unless kids while a PIN is set, or adult while none is. */
+  const setKind = (shown: Viewer, kind: ViewerKind): void => {
+    const change: ViewerChange = { op: 'kind', id: shown.id, kind };
+    if (pin === (kind === 'kids')) {
+      run(change);
+      return;
+    }
+    const mine = opening;
+    toPage();
+    const done = (): void => {
+      if (mine === opening) run(change);
+    };
+    if (kind === 'kids') options.pad.choose(done);
+    else options.pad.ask(done);
+  };
+
   /** OK on row `index`: a viewer's menu, or the new viewer's form. Waits while anything is out, and for a read that went through. */
   const select = (index: number): void => {
     if (pending.peek() > 0 || status.peek() !== 'ready') return;
@@ -258,7 +289,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
       return;
     }
     target.value = shown;
-    actions.value = index === 0 || shown.id === watching.peek() ? ['rename', 'colour'] : ['rename', 'colour', 'remove'];
+    actions.value = index === 0 || shown.id === watching.peek() ? ['rename', 'colour'] : ['rename', 'colour', shown.kind === 'kids' ? 'adult' : 'kids', 'remove'];
     nav.push({
       id: VIEWER_MENU,
       zones: [{ kind: 'list', id: 'actions', axis: 'vertical', count: actions.value.length }],
@@ -267,6 +298,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
         const action = actions.peek()[focus.index];
         if (action === 'rename') openName(shown);
         else if (action === 'colour') openColours(shown);
+        else if (action === 'kids' || action === 'adult') setKind(shown, action);
         else openRemove(shown);
       },
     });
