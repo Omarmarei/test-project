@@ -998,7 +998,9 @@ for (const { locale, tag } of [
       await test.step("the live list's preview ended by itself: the box's line (step 67d2; after the player, since a start now reopens it, on a clock the test moves)", async () => {
         await page.clock.install();
         await page.goto(`/?locale=${locale}`);
-        await expect.poll(() => focus(page), { timeout: 20_000 }).toMatch(/^player\//);
+        // The player drawn with its focus, as live.spec.ts waits after a relaunch: a Back pressed when
+        // only the engine's focus was there was lost twice at 4 workers (leg 372; CI once, leg 248).
+        await remote.expectFocus('player/actions/0', 20_000);
         // Back: the stream goes on in the box, and four hours with no key end it. (The longer of its two lines: no key.)
         await moved('BACK', /^live\/channels\//);
         await expect(page.getByTestId('live-preview')).toHaveAttribute('data-on', 'true', { timeout: 10_000 });
