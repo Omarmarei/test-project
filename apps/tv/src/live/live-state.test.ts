@@ -17,6 +17,7 @@ import {
   HEADER_SERIES,
   HEADER_SETTINGS,
   HEADER_WHO,
+  whoAt,
   GUIDE_DELAY_MS,
   GUIDE_TTL_MS,
   LIVE,
@@ -291,6 +292,7 @@ async function setup(
     openRemote?: () => void;
     openHome?: () => void;
     switchViewer?: () => void;
+    kids?: boolean;
     lockEntry?: () => void;
     favourite?: (item: CatalogItem) => void;
     preview?: (index: number | null) => void;
@@ -317,6 +319,7 @@ async function setup(
     ...(options.openSearch === undefined ? {} : { openSearch: options.openSearch }),
     ...(options.openHome === undefined ? {} : { openHome: options.openHome }),
     ...(options.switchViewer === undefined ? {} : { switchViewer: options.switchViewer }),
+    ...(options.kids === undefined ? {} : { kids: options.kids }),
     ...(options.lockEntry === undefined ? {} : { lockEntry: options.lockEntry }),
     ...(options.favourite === undefined ? {} : { favourite: options.favourite }),
     ...(options.preview === undefined ? {} : { preview: options.preview }),
@@ -1733,6 +1736,34 @@ describe("the header's Guide and Settings buttons (RELAY steps 22b2 and 23c)", (
     // DOWN goes back to the list, as from the other buttons.
     await t.press('DOWN');
     expect(t.at()).toBe('live · channels 0');
+  });
+
+  it('has no "Settings" in a kids viewer’s header: "Who’s watching?" takes its place (RELAY step 81e2)', async () => {
+    expect(whoAt(false)).toBe(HEADER_WHO);
+    expect(whoAt(true)).toBe(HEADER_SETTINGS);
+    const switchViewer = vi.fn();
+    const openSettings = vi.fn();
+    const t = await setup({ switchViewer, openSettings, kids: true });
+    expect(t.live.kids).toBe(true);
+    expect(t.live.viewerSwitch).toBe(true);
+    // Search, then "Who's watching?" at the end: OK on it switches, and nothing opens Settings.
+    await t.press('UP', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'OK');
+    expect(t.at()).toBe('live · header 4');
+    await t.press('RIGHT', 'OK');
+    expect(t.at()).toBe('live · header 5');
+    expect(switchViewer).toHaveBeenCalledTimes(1);
+    await t.press('RIGHT', 'OK');
+    expect(t.at()).toBe('live · header 5');
+    expect(switchViewer).toHaveBeenCalledTimes(2);
+    expect(openSettings).not.toHaveBeenCalled();
+    // An adult's header keeps both (`kids` false, as unset).
+    const adult = await setup({ switchViewer, openSettings, kids: false });
+    expect(adult.live.kids).toBe(false);
+    await adult.press('UP', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'OK');
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    await adult.press('RIGHT');
+    expect(adult.at()).toBe('live · header 6');
+    expect((await setup()).live.kids).toBe(false);
   });
 
   it('opens the movies on OK on "Movies", whatever the list is doing (RELAY step 26a)', async () => {

@@ -208,6 +208,39 @@ export function eachViewer(doc: ProfileDoc, change: (viewer: Viewer) => Viewer |
   return next as Viewer[] | null;
 }
 
+/**
+ * Viewer `id`'s allow-list in `doc`, a document as stored (step 81e1): `null` for an adult, the
+ * main viewer, or an id `viewersOf` doesn't read.
+ */
+export function kidsAllowOf(doc: unknown, id: string): KidsAllow | null {
+  const viewers = viewersOf(doc);
+  for (let v = 0; v < viewers.length; v += 1) if (viewers[v]!.id === id) return viewers[v]!.kids ?? null;
+  return null;
+}
+
+/**
+ * `doc`'s stored viewers with the lists that kids viewer `id` made by its own edit added to its
+ * allow-list (step 81e1): the ids in `after`, its lists after the edit, that `before` didn't
+ * have. Such a list holds only what the viewer already sees (its reads keep to its allow-list),
+ * and one left out would leave its rail at once. `null` when it adds none, or `id` isn't a kids
+ * viewer. Only `kids` is written back: the viewer's data stays as stored.
+ */
+export function allowNewLists(doc: ProfileDoc, id: string, before: readonly FavouriteList[], after: readonly FavouriteList[]): Viewer[] | null {
+  return eachViewer(doc, (viewer) => {
+    if (viewer.id !== id || viewer.kids === undefined) return null;
+    const lists = viewer.kids.lists.slice();
+    for (let a = 0; a < after.length; a += 1) {
+      const list = after[a]!.id;
+      if (lists.indexOf(list) !== -1) continue;
+      let had = false;
+      for (let b = 0; b < before.length; b += 1) if (before[b]!.id === list) had = true;
+      if (!had) lists.push(list);
+    }
+    if (lists.length === viewer.kids.lists.length) return null;
+    return { id: viewer.id, name: viewer.name, colour: viewer.colour, kind: viewer.kind, kids: { lists, groups: viewer.kids.groups } };
+  });
+}
+
 /** A change to the viewers themselves (step 81d1: Settings › "Viewers"), the query worker's `viewer` edit. */
 export type ViewerChange =
   /** A new adult viewer, last, with nothing of its own yet. The page makes its id. */

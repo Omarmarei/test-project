@@ -155,6 +155,18 @@ describe('the lock card’s state', () => {
     expect(nav.snapshot()).toMatchObject({ index: 3 });
     nav.handle('OK');
     expect(calls).toEqual(['settings']);
+    expect(card.who).toBe(false);
+  });
+
+  it('has "Who’s watching?" in place of Settings for a kids viewer (step 81e2): it starts the picker, never Settings', () => {
+    const nav = createNavigator({ root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] }, rootBack: 'exit-dialog', exit: () => undefined, exitDialog: () => undefined });
+    const check = createLicenceCheck({ view: signal<LicenceView | null>(null), checkNow: () => Promise.resolve(null) });
+    const calls: string[] = [];
+    const card = createLockCard({ nav, locked: signal<LicenceLockReason | null>('over'), check, page: () => calls.push('page'), settings: () => calls.push('settings'), who: () => calls.push('who'), rootBack: 'exit-dialog', leave: () => undefined });
+    expect(card.who).toBe(true);
+    card.open();
+    for (const key of ['RIGHT', 'RIGHT', 'RIGHT', 'OK'] as const) nav.handle(key);
+    expect(calls).toEqual(['who']);
   });
 
   it('"Check now": "Checking…", then its answer; the page shows the same check', async () => {
@@ -258,6 +270,19 @@ describe('the lock card as drawn', () => {
     expect(['lock-buy', 'lock-have', 'lock-check', 'lock-settings'].map((id) => propsOf(byTestId(v, id)[0])['label'])).toEqual(['Buy', 'I already have a licence', 'Check now', 'Settings']);
     expect(propsOf(byTestId(v, 'lock-buy')[0])['variant']).toBe('primary');
     expect(byTestId(v, 'exit-dialog')).toHaveLength(0);
+    expect(byTestId(v, 'lock-who')).toHaveLength(0);
+  });
+
+  it('draws a kids viewer’s card (step 81e2): "Who’s watching?" last, no Settings and no "what stays open" line', () => {
+    for (const i18n of [en, ar]) {
+      const v = LockCardView({ i18n, reason: 'over', check: 'idle', exit: false, button: () => idle, exitButton: () => idle, who: true });
+      expect(propsOf(byTestId(v, 'lock-who')[0])['label']).toBe(i18n.t('viewers.switch'));
+      expect(byTestId(v, 'lock-settings')).toHaveLength(0);
+      expect(byTestId(v, 'licence-lock-open')).toHaveLength(0);
+      expect(textOf(byTestId(v, 'licence-lock-line'))).toBe(i18n.t('lock.over'));
+    }
+    expect(en.t('viewers.switch')).toBe(ENGLISH['viewers.switch']);
+    expect(ar.t('viewers.switch')).toBe(AR['viewers.switch']);
   });
 
   it('draws a TV with no free trial’s line (step 78x1b), its reason on the card', () => {

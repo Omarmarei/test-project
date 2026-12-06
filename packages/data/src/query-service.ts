@@ -106,7 +106,7 @@ import {
   updateProfile,
   viewerCaps,
 } from './profile';
-import { MAIN_VIEWER, VIEWER_KEY, applyViewerChange, asViewer, fromViewer, isViewerId, viewersOf } from './viewers';
+import { MAIN_VIEWER, VIEWER_KEY, allowNewLists, applyViewerChange, asViewer, fromViewer, isViewerId, kidsAllowOf, viewersOf } from './viewers';
 import type { ParentalState } from './parental';
 import { isPin, parentalOf } from './parental';
 import type { KidsLocks, LoadedCategories } from './lock-view';
@@ -418,12 +418,24 @@ export interface ViewerAnswer {
   waitMs: number;
 }
 
-/** How parental control stands (step 38): a PIN set, this session unlocked, and the kinds with something locked. */
+/**
+ * How parental control stands (step 38): a PIN set, this session unlocked, and the kinds with
+ * something locked; and whether a kids viewer is watching (step 81e1: the TV then shows no Settings).
+ */
 export interface LockState {
   pin: boolean;
   unlocked: boolean;
   kinds: ContentKind[];
+  /** The worker always says; absent (a test's fake) reads as an adult. */
+  kids?: boolean;
 }
+
+/**
+ * The edits a kids viewer may make (step 81e1): its own favourites and lists, where it stopped,
+ * its player's choices, reminders, teams and notices. Every other one (Settings, the locks, the
+ * channels and groups, the viewers) is an adult's, and answers `false`.
+ */
+const KIDS_EDITS: readonly ProfileEdit['kind'][] = ['favourite', 'progress', 'episode', 'player', 'reminder', 'follow', 'notice'];
 
 /** Wrong PINs in a row before `unlock` waits (step 38). */
 export const UNLOCK_TRIES = 5;
@@ -826,7 +838,7 @@ export class QueryService {
   async lockState(): Promise<LockState> {
     await this.ensureLoaded();
     const pin = (await readParental(await this.db())).pin !== null;
-    return { pin, unlocked: this.unlocked, kinds: this.locks().kinds.slice() };
+    return { pin, unlocked: this.unlocked, kinds: this.locks().kinds.slice(), kids: this.kids !== null };
   }
 
   /**
@@ -1310,13 +1322,22 @@ export class QueryService {
    * The profile as the viewer watching sees it (step 81b1, `asViewer`: that viewer's favourites,
    * lists, places, shows and channels as the profile's own), upgraded in place first if an older
    * app version wrote it; `null` when there is none yet (a fresh install, or a webOS wipe). A
-   * document from a newer app version comes back as it is, with `newer` set.
+   * document from a newer app version comes back as it is, with `newer` set. A kids viewer gets
+   * only the lists its allow-list names (step 81e1: its rail's chips and the star's panel); its
+   * edits go by list id to its view as stored, so the others stay. Its view says `kids` (step
+   * 81e2: main hides Settings' doors with no wait for the catalogs, as `lockState` would make it).
    */
   async profile(): Promise<LoadedProfile | null> {
     const loaded = await loadProfile(await this.db(), { now: this.clock() });
     if (loaded === null || loaded.newer) return loaded;
-    const view = asViewer(loaded.doc as ProfileDoc, await this.storedViewer());
-    return view === null || view === loaded.doc ? loaded : { doc: view, newer: false, migratedFrom: loaded.migratedFrom };
+    const viewer = await this.storedViewer();
+    const view = asViewer(loaded.doc as ProfileDoc, viewer);
+    if (view === null || view === loaded.doc) return loaded;
+    const allow = kidsAllowOf(loaded.doc, viewer);
+    const lists = view.favouriteLists;
+    if (allow === null) return { doc: view, newer: false, migratedFrom: loaded.migratedFrom };
+    if (lists !== undefined) view.favouriteLists = lists.filter((list) => allow.lists.indexOf(list.id) !== -1);
+    return { doc: view, newer: false, migratedFrom: loaded.migratedFrom, kids: true };
   }
 
   /** The `kv` record of who's watching, read once (no record, or not a viewer's id: the main viewer). */
@@ -1408,6 +1429,9 @@ export class QueryService {
     const wrote = await updateProfile(
       db,
       (doc) => {
+        // A kids viewer edits only what is its own (step 81e1): Settings, the locks and the viewers are an adult's.
+        const allow = kidsAllowOf(doc, viewer);
+        if (allow !== null && KIDS_EDITS.indexOf(edit.kind) === -1) return null;
         // A change to the viewers themselves (step 81d1) is the stored document's, never a view's.
         if (edit.kind === 'viewer') {
           const viewers = applyViewerChange(doc, edit.change, viewer);
@@ -1421,6 +1445,11 @@ export class QueryService {
         writer = id;
         // (Nothing changed: nothing is written. `fromViewer` always makes a new document.)
         saved = written === null ? null : fromViewer(written, id);
+        // A list a kids viewer makes joins its allow-list (step 81e1).
+        if (saved !== null && allow !== null && view !== null) {
+          const viewers = allowNewLists(saved, id, view.favouriteLists ?? [], (written as ProfileDoc).favouriteLists ?? []);
+          if (viewers !== null) saved = { ...saved, viewers };
+        }
         return saved;
       },
       { create: true, now: this.clock() },

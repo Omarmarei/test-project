@@ -130,7 +130,8 @@ import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
  *   menu). A movie has no star. The panel closes with the player, and when a card shows.
  * - **Edit channel** (step 36c): the info bar's last button, a pencil, opens settings.js's "Edit
  *   channel" menu over the player for the channel on the bar (`editChannel`), as the star opens
- *   the favourites. A movie has no pencil. The menu closes with the player, and when a card shows.
+ *   the favourites. A movie has no pencil, nor a kids viewer's player (step 81e2, `kids`: Settings
+ *   are an adult's). The menu closes with the player, and when a card shows.
  * - **"Start over"** (step 66c): while a channel plays live and its programme on air can be watched
  *   from its start (`startOver`), the info bar has a seventh button, last (`START_OVER_ACTION`),
  *   drawn at the end of the programme's line: the row of six has no room for it. It follows the
@@ -450,6 +451,8 @@ export interface PlayerOptions {
   readonly favourites?: FavouriteHost;
   /** "Edit channel" (step 36c, settings.js's; absent: the pencil does nothing). */
   readonly editChannel?: ChannelEditHost;
+  /** A kids viewer watches (step 81e2): the info bar has no pencil. */
+  readonly kids?: boolean;
 }
 
 /** "Edit channel" over the player (step 36c): settings.js's menu, which main opens and closes. */
@@ -700,7 +703,12 @@ export function createPlayer(options: PlayerOptions): Player {
   /** The catch-up on the bar came from live (step 66e: "Go live" shows): set with `behind`. */
   const fromLive = signal(false);
   const movie = signal<PlayingMovie | null>(null);
-  const actions = signal<readonly PlayerAction[]>(CHANNEL_ACTIONS);
+  // A kids viewer's buttons (step 81e2): the channel's without the pencil, each list made once (the effect below compares them).
+  const own = (list: readonly PlayerAction[]): readonly PlayerAction[] => (options.kids === true ? list.filter((action) => action !== 'edit') : list);
+  const channelActions = own(CHANNEL_ACTIONS);
+  const startOverActions = own(START_OVER_ACTIONS);
+  const goLiveActions = own(GO_LIVE_ACTIONS);
+  const actions = signal<readonly PlayerAction[]>(channelActions);
   const upNext = signal<UpNext | null>(null);
   const refused = signal<Refusal | null>(null);
   const failedLogo = signal<string | null>(null);
@@ -1701,7 +1709,7 @@ export function createPlayer(options: PlayerOptions): Player {
   };
 
   /** Puts the player's screen on the navigator and the page over the stage (`false`: it is open already). */
-  const openScreen = (buttons: readonly PlayerAction[] = CHANNEL_ACTIONS): boolean => {
+  const openScreen = (buttons: readonly PlayerAction[] = channelActions): boolean => {
     if (open.value) return false;
     // The live list's preview goes first (step 67b): the full screen never shows in its box, and the player's play replaces its stream.
     endPreview(false);
@@ -2152,7 +2160,7 @@ export function createPlayer(options: PlayerOptions): Player {
     const goingLive = fromLive.value;
     const top = screen.value;
     if (top === null || actions.peek() === MOVIE_ACTIONS) return;
-    const buttons = goingLive ? GO_LIVE_ACTIONS : startOverNow() === null ? CHANNEL_ACTIONS : START_OVER_ACTIONS;
+    const buttons = goingLive ? goLiveActions : startOverNow() === null ? channelActions : startOverActions;
     // (The same buttons again change nothing: neither the signal nor the zone tells anyone.)
     actions.value = buttons;
     top.update(actionsZone(buttons.length));

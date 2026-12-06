@@ -854,14 +854,19 @@ describe('OK and Back in the guide', () => {
     expect(top).toBe(GUIDE_SCREEN);
     expect(t.guide.details.shown.value).toBeNull();
     expect(t.play).not.toHaveBeenCalled();
-    // A guide with no `map`: the button closes the dialog, nothing else.
+    // A guide with no `map` (a kids viewer's, step 81e2): no "Guide channel", so RIGHT from "Watch" is "Close".
     const nav = createNavigator({ root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 10 }] }, rootBack: 'exit-dialog', exit: () => undefined, exitDialog: () => undefined, now: () => 0 });
     const clock = manualTimers(T0);
     const bare = createGuide({ nav, engine: new FakeEngine(), list: new FakeList(10, [0]), play: vi.fn(), closed: vi.fn(), now: clock.now, timers: clock.timers });
     bare.open(4);
     clock.advance(0);
     await flush();
-    for (const key of ['RIGHT', 'OK', 'RIGHT', 'OK'] as const) nav.handle(key);
+    for (const key of ['RIGHT', 'OK'] as const) nav.handle(key);
+    await flush();
+    const shown = bare.details.shown.value!.target;
+    expect(bare.details.actions(shown)).not.toContain('map');
+    expect(t.guide.details.actions(shown)).toContain('map');
+    for (const key of ['RIGHT', 'OK'] as const) nav.handle(key);
     await flush();
     expect(nav.top.id).toBe(GUIDE_SCREEN);
     expect(bare.details.shown.value).toBeNull();

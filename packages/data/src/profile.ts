@@ -1051,6 +1051,8 @@ export interface LoadedProfile {
   newer: boolean;
   /** The stored document was upgraded (and the old one snapshotted) by this load. */
   migratedFrom: number | null;
+  /** The query worker's view of a kids viewer (step 81e2: the TV then shows no Settings); absent for an adult. */
+  kids?: true;
 }
 
 export interface ProfileOptions {

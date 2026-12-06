@@ -99,7 +99,7 @@ describe("onboarding's loader against the mock provider", () => {
   it('asks for a PIN while the catalogs have a locked group and none is set, read from the query worker after the add (step 38c3)', async () => {
     const data = engine();
     expect((await loader(data).start(xtream(), () => undefined).done).askPin).toBe(true);
-    expect(await data.lockState()).toEqual({ pin: false, unlocked: false, kinds: ['live'] });
+    expect(await data.lockState()).toEqual({ pin: false, unlocked: false, kinds: ['live'], kids: false });
     expect(await data.setPin('2580')).toBe(true);
     // A second source once a PIN is set: no prompt.
     expect((await loader(data).start(m3u(`${base}/get.php?username=${U}&password=${P}&type=m3u_plus`), () => undefined).done).askPin).toBe(false);

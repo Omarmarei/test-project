@@ -11,7 +11,7 @@ import type { ChannelChange } from './channel-changes';
 import type { FavouriteList } from './favourite-lists';
 import { openDatabase } from './idb';
 import type { LockRef, ParentalChange } from './parental';
-import type { ProfileDoc } from './profile';
+import type { ProfileDoc, ProfileEdit } from './profile';
 import { emptyProfile, saveProfile, storedProfileDoc } from './profile';
 import type { ItemRef } from './query-service';
 import { QueryService, UNLOCK_TRIES, UNLOCK_WAIT_MS } from './query-service';
@@ -228,16 +228,16 @@ describe('QueryService: a kids viewer sees its allow-list alone (step 81b2)', ()
   it('holds whatever the session: an unlock opens nothing of its, and a switch to it locks the session again', async () => {
     expect(await q.setPin(PIN)).toBe(true);
     expect(await q.unlock(PIN)).toEqual(OK);
-    expect(await q.lockState()).toEqual({ pin: true, unlocked: true, kinds: ['live', 'movie'] });
+    expect(await q.lockState()).toEqual({ pin: true, unlocked: true, kinds: ['live', 'movie'], kids: false });
     await as('kid');
-    expect(await q.lockState()).toEqual({ pin: true, unlocked: false, kinds: [] });
+    expect(await q.lockState()).toEqual({ pin: true, unlocked: false, kinds: [], kids: true });
     expect(await q.unlock(PIN)).toEqual(OK);
     expect(await cats()).toEqual(['News 3 hidden1']);
     expect(await served()).toEqual(KID_LIVE);
     expect(await names(ALL)).toEqual(KID_ALL);
     expect(await byKey([2, 4, 8])).toEqual([]);
     expect(await found('night')).toEqual({ names: ['tv:Night Show'], total: 1 });
-    expect(await q.lockState()).toEqual({ pin: true, unlocked: true, kinds: [] });
+    expect(await q.lockState()).toEqual({ pin: true, unlocked: true, kinds: [], kids: true });
     // Back to an adult (with the PIN), the session as it is.
     await as('main', PIN);
     expect(await served()).toEqual(['News One', 'News Two', 'News Three', 'Night One', 'Night Two', 'Late One', 'Sport One', 'Sport Two']);
@@ -375,5 +375,159 @@ describe("QueryService: a kids viewer's locks rebuilt (step 81b2)", () => {
     await q.reload();
     expect(await cats('tv', 'series')).toEqual(['Shows 1']);
     expect(await names([1, 4])).toEqual(['News One', null]);
+  });
+});
+
+describe('QueryService: what a kids viewer may change (step 81e1)', () => {
+  const at = Date.UTC(2026, 11, 1, 18, 0);
+  /** One edit of each kind a kids viewer may make, each a change. */
+  const OWN: ProfileEdit[] = [
+    { kind: 'favourite', change: { op: 'add', list: 'k1', item: favItem(ch(1)) } },
+    { kind: 'progress', key: ch(9).key, progress: { positionMs: 60_000, lengthMs: 600_000, updated: at } },
+    { kind: 'episode', show: ch(11).key, last: { episode: 'tv:x:episode:1', watched: false, updated: at }, progress: { positionMs: 1_000, lengthMs: 9_000, updated: at } },
+    { kind: 'player', change: { field: 'option', name: 'buffer', value: 'stable' } },
+    { kind: 'reminder', change: { op: 'add', reminder: { key: ch(1).key, start: at / 60_000 + 30, end: at / 60_000 + 60, title: 'Late show' }, now: at } },
+    { kind: 'follow', change: { op: 'add', text: 'Clock' } },
+    { kind: 'notice', id: 'r1' },
+  ];
+  /** One edit of every other kind (Settings, the locks, the channels, the viewers), each a change for an adult. */
+  const ADULTS: ProfileEdit[] = [
+    { kind: 'answers', answers: { language: 'ar' } },
+    { kind: 'source', source: { id: 's9', type: 'm3u', name: 'L', url: 'http://lists.test/tv.m3u', added: 2 } },
+    { kind: 'guide', change: { op: 'add', guide: { id: 'g1', url: 'http://epg.test/guide.xml' } } },
+    { kind: 'epgOffset', epgSrc: 'tv', minutes: 60 },
+    { kind: 'epgOverride', key: ch(1).key, pin: { epgSrc: 'tv:xmltv', channel: 'a.tv' } },
+    { kind: 'backupLogins', on: false },
+    { kind: 'telemetry', on: false },
+    { kind: 'group', change: { op: 'hide', group: { src: 'tv', name: 'News' } } },
+    { kind: 'channel', change: { op: 'lock', item: favItem(ch(7)) } },
+    { kind: 'cleanNames', on: true },
+    { kind: 'parental', change: { op: 'adult', on: false } },
+    { kind: 'parental', change: { op: 'group', group: live('tv', 'Sport'), locked: true } },
+    {
+      kind: 'prayer',
+      prayer: { city: { id: 104515, label: { en: 'Makkah, Saudi Arabia', ar: 'مكة، السعودية' }, country: 'SA', latitude: 21.43, longitude: 39.83 }, method: 'ummAlQura', adjust: { fajr: 0, isha: 2 } },
+    },
+    { kind: 'hijri', hijri: { show: true } },
+    { kind: 'prayerOff', off: true },
+    { kind: 'viewer', change: { op: 'name', id: 'grown', name: 'Zed' } },
+    { kind: 'viewer', change: { op: 'add', id: 'v5', name: 'Quill', colour: 4 } },
+  ];
+  const kinds = (edits: ProfileEdit[], answer: boolean): string[] => edits.map((e) => `${e.kind} ${answer}`);
+  const each = async (edits: ProfileEdit[]): Promise<string[]> => {
+    const out: string[] = [];
+    for (const edit of edits) out.push(`${edit.kind} ${await q.editProfile(edit)}`);
+    return out;
+  };
+
+  it("refuses its edits of Settings, the locks, the channels and the viewers, and its PIN; an adult's the same go through", async () => {
+    await as('kid');
+    const before = await storedProfileDoc(db);
+    expect(await each(ADULTS)).toEqual(kinds(ADULTS, false));
+    expect(await q.setPin(PIN)).toBe(false);
+    expect(await storedProfileDoc(db)).toEqual(before);
+    expect((await q.lockState()).pin).toBe(false);
+    await as('grown');
+    expect(await each(ADULTS)).toEqual(kinds(ADULTS, true));
+  });
+
+  it('makes its own edits: favourites, progress, the player, reminders, teams and notices', async () => {
+    await as('kid');
+    expect(await each(OWN)).toEqual(kinds(OWN, true));
+    expect(await q.setPin(PIN)).toBe(false);
+    // An adult's PIN set, the kids viewer's still go through.
+    await as('main');
+    expect(await q.setPin(PIN)).toBe(true);
+    await as('kid');
+    expect(await q.editProfile({ kind: 'favourite', change: { op: 'remove', list: 'k1', key: ch(1).key } })).toBe(true);
+    expect(await q.editProfile({ kind: 'parental', change: { op: 'adult', on: false } })).toBe(false);
+  });
+
+  it('says in lockState whether a kids viewer is watching', async () => {
+    expect((await q.lockState()).kids).toBe(false);
+    await as('kid');
+    expect((await q.lockState()).kids).toBe(true);
+    await as('kid2');
+    expect((await q.lockState()).kids).toBe(true);
+    await as('grown');
+    expect((await q.lockState()).kids).toBe(false);
+    // A new worker with the kids viewer chosen: read at its first load.
+    await as('kid');
+    q = make();
+    expect((await q.lockState()).kids).toBe(true);
+  });
+
+  it('says `kids` in a kids viewer’s profile, so the TV hides Settings before the catalogs load (step 81e2)', async () => {
+    const kids = async (): Promise<boolean> => 'kids' in (await q.profile())!;
+    expect(await kids()).toBe(false);
+    await as('kid');
+    expect((await q.profile())!.kids).toBe(true);
+    // (kid2 has no lists at all: still a kids viewer.)
+    await as('kid2');
+    expect(await kids()).toBe(true);
+    await as('grown');
+    expect(await kids()).toBe(false);
+    // A new worker with the kids viewer chosen.
+    await as('kid');
+    q = make();
+    expect(await kids()).toBe(true);
+  });
+
+  it('serves a kids viewer only the lists its allow-list names; the others stay stored', async () => {
+    const lists = async (): Promise<string[]> => (((await q.profile())!.doc as ProfileDoc).favouriteLists ?? []).map((l) => `${l.id} ${l.keys.length}`);
+    expect(await lists()).toEqual([]);
+    await as('kid');
+    expect(await lists()).toEqual(['k1 4']);
+    // An edit of a list not served goes to the list as stored (by id), and leaves it out.
+    expect(await q.editProfile({ kind: 'favourite', change: { op: 'add', list: 'k2', item: favItem(ch(1)) } })).toBe(true);
+    expect(await lists()).toEqual(['k1 4']);
+    const doc = (await storedProfileDoc(db)) as ProfileDoc;
+    expect(doc.viewers[1]!.data!.favouriteLists!.map((l) => `${l.id} ${l.keys.length}`)).toEqual(['k1 4', 'k2 2']);
+    expect(doc.viewers[1]!.kids!.lists).toEqual(['k1']);
+    // No lists at all: none served.
+    await as('kid2');
+    expect(await lists()).toEqual([]);
+    // An adult viewer: all its own.
+    await as('grown');
+    expect(await q.editProfile({ kind: 'favourite', change: { op: 'newList', id: 'g1', name: null, item: favItem(ch(4)) } })).toBe(true);
+    expect(await lists()).toEqual(['g1 1']);
+  });
+
+  it('allows the lists a kids viewer makes itself, and nothing else of its', async () => {
+    await as('kid');
+    expect(await q.editProfile({ kind: 'favourite', change: { op: 'newList', id: 'k3', name: 'New', item: favItem(ch(1)) } })).toBe(true);
+    const stored = async (): Promise<string[]> => ((await storedProfileDoc(db)) as ProfileDoc).viewers[1]!.kids!.lists;
+    expect(await stored()).toEqual(['k1', 'k3']);
+    expect((((await q.profile())!.doc as ProfileDoc).favouriteLists ?? []).map((l) => l.id)).toEqual(['k1', 'k3']);
+    // Its items are its allowed lists' at once.
+    expect(await names([1])).toEqual(['News One']);
+    // An empty new list too; an edit of a list it had (k2, not allowed) allows nothing.
+    expect(await q.editProfile({ kind: 'favourite', change: { op: 'newList', id: 'k4', name: 'Empty' } })).toBe(true);
+    expect(await q.editProfile({ kind: 'favourite', change: { op: 'add', list: 'k2', item: favItem(ch(3)) } })).toBe(true);
+    expect(await stored()).toEqual(['k1', 'k3', 'k4']);
+    // The groups stay as they were, and another viewer's allow-list is untouched.
+    const doc = (await storedProfileDoc(db)) as ProfileDoc;
+    expect(doc.viewers[1]!.kids!.groups).toEqual(household().viewers[1]!.kids!.groups);
+    expect(doc.viewers[2]!.kids).toEqual({ lists: [], groups: [live('tw', 'Misc')] });
+  });
+
+  it('names a new list once when its allow-list already named that id (a list gone, by sync)', async () => {
+    const doc = (await storedProfileDoc(db)) as ProfileDoc;
+    doc.viewers[1]!.kids = { lists: ['k1', 'k7'], groups: [] };
+    await saveProfile(db, doc);
+    await as('kid');
+    expect(await q.editProfile({ kind: 'favourite', change: { op: 'newList', id: 'k7', name: 'Back', item: favItem(ch(1)) } })).toBe(true);
+    expect(((await storedProfileDoc(db)) as ProfileDoc).viewers[1]!.kids!.lists).toEqual(['k1', 'k7']);
+  });
+
+  it("never allows a list an adult makes, nor one of another viewer's", async () => {
+    await as('grown');
+    expect(await q.editProfile({ kind: 'favourite', change: { op: 'newList', id: 'g1', name: null, item: favItem(ch(4)) } })).toBe(true);
+    await as('kid2');
+    expect(await q.editProfile({ kind: 'favourite', change: { op: 'newList', id: 'k9', name: 'Two', item: favItem(TW[0]!) } })).toBe(true);
+    const doc = (await storedProfileDoc(db)) as ProfileDoc;
+    expect(doc.viewers[1]!.kids!.lists).toEqual(['k1']);
+    expect(doc.viewers[2]!.kids!.lists).toEqual(['k9']);
+    expect(doc.viewers[3]!.kids).toBeUndefined();
   });
 });

@@ -483,7 +483,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     };
     expect((await s.engine.categories('debug', 'live')).map((c) => [c.name, c.locked === true])).toEqual([['News', false], ['XXX', true]]);
     expect(await served()).toEqual(['One']);
-    expect(await s.engine.lockState()).toEqual({ pin: false, unlocked: false, kinds: ['live'] });
+    expect(await s.engine.lockState()).toEqual({ pin: false, unlocked: false, kinds: ['live'], kids: false });
     expect(await s.engine.unlock('1234')).toEqual({ result: 'no-pin', waitMs: 0 });
     const changes = s.profileChanges.n;
     expect(await s.engine.setPin('12x4')).toBe(false);
@@ -492,7 +492,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     expect(s.profileChanges.n).toBe(changes + 1);
     expect(await s.engine.unlock('4321')).toEqual({ result: 'wrong', waitMs: 0 });
     expect(await s.engine.unlock('1234')).toEqual({ result: 'ok', waitMs: 0 });
-    expect(await s.engine.lockState()).toEqual({ pin: true, unlocked: true, kinds: ['live'] });
+    expect(await s.engine.lockState()).toEqual({ pin: true, unlocked: true, kinds: ['live'], kids: false });
     expect(await served()).toEqual(['One', 'Two']);
     await s.engine.relock();
     expect(await served()).toEqual(['One']);

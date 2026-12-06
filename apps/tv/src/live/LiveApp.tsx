@@ -51,7 +51,7 @@ import { NO_PIN_SCREEN, PIN_SCREEN } from '../parental/parental';
 import { NoPinScreen, PinPadScreen } from '../parental/PinPad';
 import { headerSlot } from './header-slot';
 import type { Live, LiveRow, RailEntry } from './live-state';
-import { HEADER_GUIDE, HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, HEADER_WHO, LIVE } from './live-state';
+import { HEADER_GUIDE, HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, LIVE, whoAt } from './live-state';
 import './live.css';
 
 /** The header's "Search" (step 28b1): a magnifier, ours, drawn in the text's colour. */
@@ -385,14 +385,15 @@ function LiveScreen({
         <p class="live__clock" data-testid="live-clock">
           {i18n.time(new Date(live.clock.value))}
         </p>
+        {/* A kids viewer's header (step 81e2): no "Settings", six buttons at the seven's spacing ("One channel" in Arabic with Larger text needs it). */}
         <div class={live.viewerSwitch ? 'live__end live__end--seven' : 'live__end'}>
           <Button label={t('guide.open')} colourKey="green" {...header.item(HEADER_GUIDE)} testId="live-guide" />
           <Button label={t('movies.open')} {...header.item(HEADER_MOVIES)} testId="live-movies" />
           <Button label={t('series.open')} {...header.item(HEADER_SERIES)} testId="live-series" />
           <Button label={t('home.open')} {...header.item(HEADER_HOME)} testId="live-home" />
           <Button label={t('search.open')} icon={SEARCH_ICON} iconOnly colourKey="blue" {...header.item(HEADER_SEARCH)} testId="live-search" />
-          <Button label={t('settings.open')} icon={SETTINGS_ICON} iconOnly {...header.item(HEADER_SETTINGS)} testId="live-settings" />
-          {live.viewerSwitch && <Button label={t('viewers.switch')} icon={VIEWER_ICON} iconOnly {...header.item(HEADER_WHO)} testId="live-who" />}
+          {!live.kids && <Button label={t('settings.open')} icon={SETTINGS_ICON} iconOnly {...header.item(HEADER_SETTINGS)} testId="live-settings" />}
+          {live.viewerSwitch && <Button label={t('viewers.switch')} icon={VIEWER_ICON} iconOnly {...header.item(whoAt(live.kids))} testId="live-who" />}
         </div>
       </header>
       {storageFull && (
