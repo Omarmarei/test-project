@@ -164,6 +164,59 @@ describe('withoutLogins', () => {
     expect(withoutLogins({ v: 9, sources: 's1', guides: null, player: 'p' })).toEqual({ v: 9, sources: 's1', guides: null, player: 'p' });
     expect(Object.keys(withoutLogins({ v: 9 }))).toEqual(['v']);
   });
+
+  it("strips the channels viewers 2 to 5 played last, and keeps the rest of each viewer in its place (step 81g1)", () => {
+    const bare = (item: Record<string, unknown>) => ({ ...item, url: '', catchup: null });
+    const fav = { key: 'x:s1:live:7', src: 's1', kind: 'live', normName: 'news', added: 3, missingSince: null };
+    const data = (channels: unknown) => ({
+      favourites: [fav],
+      favouriteLists: [{ id: 'l1', name: null, keys: ['x:s1:live:7'] }],
+      progress: { 'x:s1:movie:201': { positionMs: 1, lengthMs: 2, updated: 3 } },
+      shows: {},
+      channels,
+      prefs: { audioLang: 'ar' },
+    });
+    const kids = { lists: ['l1'], groups: [{ src: 's1', kind: 'live', name: 'News' }] };
+    const doc = {
+      ...(fullDoc() as unknown as AnyProfile),
+      viewers: [
+        { id: 'main', name: 'Main', colour: 0, kind: 'adult' },
+        { id: 'v2', name: 'Two', colour: 1, kind: 'kids', data: data([LAST, OTHER]), kids },
+        { id: 'v3', name: null, colour: 2, kind: 'adult' },
+        { id: 'v4', name: 'Four', colour: 3, kind: 'adult', data: data([]) },
+        // Not what a viewer is: as it is.
+        null,
+        'v5',
+        { id: 'v6', kind: 'adult', data: [LAST] },
+        { id: 'v7', kind: 'adult', data: { channels: { a: LAST } } },
+      ],
+    } as AnyProfile;
+    const before = JSON.stringify(doc);
+    const stripped = withoutLogins(doc);
+    const expected = {
+      ...strippedDoc(),
+      viewers: [
+        { id: 'main', name: 'Main', colour: 0, kind: 'adult' },
+        { id: 'v2', name: 'Two', colour: 1, kind: 'kids', data: data([{ ...LAST, item: bare(ITEM) }, { ...OTHER, item: bare(OTHER.item) }]), kids },
+        { id: 'v3', name: null, colour: 2, kind: 'adult' },
+        { id: 'v4', name: 'Four', colour: 3, kind: 'adult', data: data([]) },
+        null,
+        'v5',
+        { id: 'v6', kind: 'adult', data: [LAST] },
+        { id: 'v7', kind: 'adult', data: { channels: { a: LAST } } },
+      ],
+    };
+    expect(JSON.stringify(stripped)).toBe(JSON.stringify(expected));
+    const json = JSON.stringify((stripped['viewers'] as unknown[]).slice(0, 4));
+    for (const secret of SECRETS) expect([secret, json.indexOf(secret)]).toEqual([secret, -1]);
+    expect(JSON.stringify(doc)).toBe(before);
+    // Stripped twice: the same JSON.
+    expect(JSON.stringify(withoutLogins(stripped))).toBe(JSON.stringify(stripped));
+    // A `viewers` that isn't a list stays as it is.
+    expect(withoutLogins({ v: 10, viewers: 'x' })).toEqual({ v: 10, viewers: 'x' });
+    // The backup sends it without them when the switch is off.
+    expect(JSON.stringify(backupDoc(doc))).toBe(JSON.stringify(expected));
+  });
 });
 
 describe('backupDoc', () => {

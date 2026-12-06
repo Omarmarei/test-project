@@ -5,11 +5,12 @@
  */
 
 /**
- * The sections (ADR-018 §A), each sealed under its own key in its own opaque slot. Step 81's
- * viewer profiles add sections; a name is a lower-case letter, then up to 15 lower-case letters
- * or digits, never `id` (`@lablo/crypto`'s `syncKeys` refuses the rest).
+ * The sections (ADR-018 §A), each sealed under its own key in its own opaque slot. Step 81g4's
+ * viewer profiles add `viewers` (viewers 2 to 5 themselves; their items ride in fav, watch and
+ * recent); a name is a lower-case letter, then up to 15 lower-case letters or digits, never `id`
+ * (`@lablo/crypto`'s `syncKeys` refuses the rest).
  */
-export const SYNC_SECTIONS = ['fav', 'lineup', 'watch', 'recent', 'settings', 'parental', 'sources'] as const;
+export const SYNC_SECTIONS = ['fav', 'lineup', 'watch', 'recent', 'settings', 'parental', 'sources', 'viewers'] as const;
 export type SyncSection = (typeof SYNC_SECTIONS)[number];
 
 /** The documents' format (ADR-018 §E's `v`): a TV that meets a higher one neither applies nor pushes that section. */
@@ -25,7 +26,7 @@ export const SYNC_PUSH_MAX_BYTES = 1048576;
 export const SYNC_PULL_MAX_BYTES = 4096;
 /** A household's envelopes together: 2 MB. */
 export const SYNC_HOUSEHOLD_MAX_BYTES = 2097152;
-/** A household's slots: seven sections now, room for step 81's. */
+/** A household's slots: eight sections now (step 81g4's `viewers` the eighth), room for more. */
 export const SYNC_SLOTS_MAX = 16;
 /** The highest revision (a Postgres `integer`). */
 export const SYNC_REV_MAX = 2147483647;

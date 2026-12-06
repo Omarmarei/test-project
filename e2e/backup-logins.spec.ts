@@ -14,6 +14,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, startWatching, toSourceTypes, trackErrors, typeInto } from './onboard';
 import { playlistOnly } from './playlist-only';
 import { SHOTS, shoot } from './pairing-steps';
+import { restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, fromSettingsRow, settingsRow, toSettingsRow } from './settings-rows';
 
@@ -33,6 +34,11 @@ import { SETTINGS_FIRST, fromSettingsRow, settingsRow, toSettingsRow } from './s
  *    channels again.
  * 5. A channel played (its stream URL, with the login, kept as the one played last), then an
  *    upload that sends: the envelope still holds no login, its last channel no URL.
+ *
+ * Viewers (RELAY step 81g1, Arabic): a second viewer with nothing set, picked, plays a channel
+ * (its stream URL, with the login, kept in that viewer's channels played last); "Include logins
+ * and links" off sends at once, and the envelope's viewer has the channel with no URL and no
+ * catch-up, and no login anywhere, while the TV keeps it.
  */
 
 /** The real API (`next start`), as playwright.web.config.ts starts it. */
@@ -383,3 +389,62 @@ for (const language of ['en', 'ar'] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+type ViewerDoc = { id: string; data?: { channels?: { item: { key: string; url: string; catchup?: unknown } }[] } };
+
+/** The stored profile's viewers (none: `[]`). */
+async function storedViewers(page: Page): Promise<ViewerDoc[]> {
+  return ((await storedDoc(page))?.viewers as ViewerDoc[] | undefined) ?? [];
+}
+
+test('a backup without logins strips the channels a second viewer played last too (ar, step 81g1)', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const device = `e2e-api-81g1-${Date.now()}`;
+  await withFront(async (front) => {
+    const query = `device=${device}&api=${encodeURIComponent(front.origin)}&locale=ar-SA`;
+    const keys = backupKeys(await deriveBackupMaster(device, BUILD.platform, BUILD.appId));
+    await addXtreamAndWatch(remote, { host, username: U, password: P }, query);
+    await appIdle(page);
+
+    // Zed, with nothing set (no `data`), picked: what it plays is its own.
+    await restartWith(page, { viewers: [{ id: 'main', name: null, colour: 0, kind: 'adult' }, { id: 'zed', name: 'Zephyrine', colour: 4, kind: 'adult' }] }, `/?${query}`);
+    await remote.expectFocus('who/viewers/0', 20_000);
+    await remote.go('LEFT', 'who/viewers/1');
+    await remote.press('OK');
+    await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toBe('live/channels/0');
+    await settled(page.getByTestId('live'));
+
+    // A channel played as Zed: its stream URL, with the login, kept in Zed's channels played last.
+    await remote.press('OK');
+    await expect.poll(async () => (await storedViewers(page))[1]?.data?.channels?.[0]?.item.url ?? '', { timeout: 20_000 }).toContain(`/${U}/${P}/`);
+    await remote.press('BACK');
+    await remote.expectFocus('live/channels/0');
+    await appIdle(page);
+    const before = puts(front, keys.lookupId).length;
+
+    // Settings › Backup's second row, off: a send at once.
+    const backup = await openBackupPage(remote, true);
+    await expect(backup).toHaveAttribute('data-logins', 'true');
+    await remote.go('DOWN', 'backup/switch/1');
+    await remote.press('OK');
+    await expect(backup).toHaveAttribute('data-logins', 'false', { timeout: 20_000 });
+    await appIdle(page);
+    const sent = puts(front, keys.lookupId);
+    expect(sent.length).toBeGreaterThan(before);
+    const doc = opened(sent[sent.length - 1]!, keys.encKey);
+    expect(doc.backupLogins).toBe(false);
+
+    // Zed's channel: its key, no URL, no catch-up; no login anywhere. The TV keeps the URL.
+    const kept = await storedViewers(page);
+    const played = kept[1]!.data!.channels![0]!.item;
+    const viewers = doc.viewers as ViewerDoc[];
+    expect(viewers.map((v) => v.id)).toEqual(['main', 'zed']);
+    expect(viewers[1]!.data!.channels).toHaveLength(kept[1]!.data!.channels!.length);
+    expect(viewers[1]!.data!.channels![0]!.item).toEqual({ ...played, url: '', catchup: null });
+    expect(leaks(JSON.stringify(doc), LOGIN_NEEDLES)).toEqual([]);
+    expect(leaks(JSON.stringify(kept), [P])).toEqual([P]);
+  });
+  expect(errors).toEqual([]);
+});

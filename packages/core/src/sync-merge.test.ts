@@ -368,6 +368,102 @@ describe('mergeSection: the caps, after the merge', () => {
   });
 });
 
+describe("mergeSection: a scope's items, viewers 2 to 5's (step 81g2)", () => {
+  /** Fav's layout with scopes: the section's own caps 2 favourites, a scope's 1, each apart. */
+  const SCOPED: SyncLayout = {
+    ...LISTS,
+    caps: [
+      { kind: 'f', max: 2 },
+      { kind: 'm', max: 2, perGroup: true },
+    ],
+    scoped: [
+      { kind: 'f', max: 1 },
+      { kind: 'm', max: 1, perGroup: true },
+    ],
+  };
+
+  it("counts a scope's items against its own caps, apart from the section's and from another scope's", () => {
+    const local = doc({
+      'f:a': { t: 1 },
+      'f:b': { t: 2 },
+      'f:c': { t: 3 },
+      'f:v2/a': { t: 1 },
+      'f:v2/b': { t: 2 },
+      'f:k9/a': { t: 0 },
+      'f:k9/z': { t: 4, gone: true },
+    });
+    expect(Object.keys(merge(doc(), local, doc(), SCOPED).items).sort()).toEqual(['f:b', 'f:c', 'f:k9/a', 'f:k9/z', 'f:v2/b']);
+    // A scope's kind with no cap of its own isn't capped; the section's caps don't apply to it.
+    const only = doc({ 'p:v2/a': { t: 1 }, 'p:v2/b': { t: 2 }, 'f:v2/a': { t: 1 }, 'f:v2/b': { t: 2 } });
+    expect(Object.keys(merge(doc(), only, doc(), { caps: [{ kind: 'p', max: 1 }], scoped: [{ kind: 'f', max: 1 }] }).items).sort()).toEqual([
+      'f:v2/b',
+      'p:v2/a',
+      'p:v2/b',
+    ]);
+  });
+
+  it("counts a scope's list members per list, and drops the members and registers of its list that is gone", () => {
+    const local = doc(
+      { 'l:v2/A': { t: 1 }, 'm:v2/A:x': { t: 1 }, 'm:v2/A:y': { t: 2 }, 'l:A': { t: 1 }, 'm:A:x': { t: 1 }, 'm:A:y': { t: 2 } },
+      { 'ln:v2/A': { t: 1, value: 'S' }, 'lo:v2/A': { t: 1, value: ['x', 'y'] } },
+    );
+    expect(Object.keys(merge(doc(), local, doc(), SCOPED).items).sort()).toEqual(['l:A', 'l:v2/A', 'm:A:x', 'm:A:y', 'm:v2/A:y']);
+    const gone = doc({ ...local.items, 'l:v2/A': { t: 5, gone: true } }, local.registers);
+    const out = merge(doc(), gone, doc(), SCOPED);
+    expect(Object.keys(out.items).sort()).toEqual(['l:A', 'l:v2/A', 'm:A:x', 'm:A:y']);
+    expect(out.registers).toEqual({});
+  });
+
+  it("reads a scope only as 1 to 16 lower-case letters or digits before a `/`, with no `:` before it, and only in a layout with scopes", () => {
+    const local = doc({
+      'f:x:s1:a/b': { t: 1 },
+      'f:V2/a': { t: 2 },
+      'f:/a': { t: 3 },
+      'f:abcdefghijklmnopq/a': { t: 4 },
+      'f:abcdefghijklmnop/a': { t: 5 },
+      'f:v-2/a': { t: 6 },
+    });
+    // The section's own, but for the 16-letter scope: the newest 2 of the other five stay.
+    expect(Object.keys(merge(doc(), local, doc(), SCOPED).items).sort()).toEqual(['f:abcdefghijklmnop/a', 'f:abcdefghijklmnopq/a', 'f:v-2/a']);
+    // Without scopes, every id is the section's own: a followed text with a `/` in settings.
+    const settings = doc({ 'w:ac/dc': { t: 1 }, 'w:news': { t: 2 } });
+    expect(Object.keys(merge(doc(), settings, doc(), { caps: [{ kind: 'w', max: 1 }] }).items)).toEqual(['w:news']);
+  });
+
+  it("joins a scope's lists by name only to its own scope's at a first sync", () => {
+    const remote = doc(
+      { 'l:R': { t: 1 }, 'l:v2/S': { t: 1 }, 'l:k9/T': { t: 1 } },
+      { 'ln:R': { t: 1, value: null }, 'ln:v2/S': { t: 1, value: 'Sports' }, 'ln:k9/T': { t: 1, value: null } },
+    );
+    const local = doc(
+      { 'l:v2/G': { t: 0 }, 'm:v2/G:y': { t: 2 }, 'l:v2/H': { t: 0 }, 'l:k9/K': { t: 0 }, 'l:N': { t: 0 } },
+      { 'ln:v2/G': { t: 0, value: null }, 'ln:v2/H': { t: 0, value: 'SPORTS' }, 'ln:k9/K': { t: 0, value: null }, 'ln:N': { t: 0, value: 'Sports' }, 'lists:v2/': { t: 0, value: ['v2/G', 'v2/H'] } },
+    );
+    const out = mergeSection(null, local, remote, SCOPED);
+    // v2's default list has no household match in v2 (main's R and k9's T are other scopes'); its
+    // Sports joins v2's; k9's default joins k9's; main's Sports has none in main.
+    expect(out.joined).toEqual({ 'v2/H': 'v2/S', 'k9/K': 'k9/T' });
+    expect(Object.keys(out.doc.items).sort()).toEqual(['l:N', 'l:R', 'l:k9/T', 'l:v2/G', 'l:v2/S', 'm:v2/G:y']);
+    expect(out.doc.registers['lists:v2/']).toEqual({ t: 0, value: ['v2/G', 'v2/S'] });
+    // Without scopes the same documents would join v2's default list to the least default (R).
+    expect(mergeSection(null, local, remote, LISTS).joined).toEqual({ 'v2/G': 'R', 'v2/H': 'v2/S', 'k9/K': 'R', N: 'v2/S' });
+  });
+
+  it("joins a scope's default list made apart after a first sync when its base held none in that scope, whatever the others held", () => {
+    // The base holds main's default list (P), not v2's: v2's default made here joins v2's.
+    const base = doc({ 'l:P': { t: 1 } }, { 'ln:P': { t: 1, value: null } });
+    const remote = doc({ ...base.items, 'l:v2/R': { t: 3 } }, { ...base.registers, 'ln:v2/R': { t: 3, value: null } }, { rev: 2 });
+    const mine = doc({ ...base.items, 'l:v2/G': { t: 5 }, 'm:v2/G:y': { t: 5 }, 'l:Q': { t: 5 } }, { ...base.registers, 'ln:v2/G': { t: 5, value: null }, 'ln:Q': { t: 5, value: null } });
+    const out = mergeSection(base, mine, remote, SCOPED);
+    // Main's new default (Q) doesn't join: its base held main's (P).
+    expect(out.joined).toEqual({ 'v2/G': 'v2/R' });
+    expect(out.doc.items['m:v2/R:y']).toEqual({ t: 5 });
+    // A base that held v2's default list: v2's new one stays apart.
+    const held = doc({ 'l:v2/R': { t: 3 } }, { 'ln:v2/R': { t: 3, value: null } });
+    expect(mergeSection(held, doc({ ...held.items, 'l:v2/G': { t: 5 } }, { ...held.registers, 'ln:v2/G': { t: 5, value: null } }), remote, SCOPED).joined).toEqual({});
+  });
+});
+
 describe('clampStamps', () => {
   it('sets a change stamped ahead of household time to it, never to the base\'s t or below, registers too', () => {
     const base = doc({ a: { t: 10, v: 1 }, b: { t: 30, v: 1 }, c: { t: 50, v: 1 } });
@@ -657,6 +753,86 @@ describe('properties: two and three TVs, any order of edits, pulls and pushes', 
     );
   });
 
+  // Step 81g2: viewers' items in the same section, each viewer's (scope's) within its own caps.
+  const FAV_SCOPED: SyncLayout = {
+    ...FAV,
+    scoped: [
+      { kind: 'f', max: 1 },
+      { kind: 'l', max: 1 },
+      { kind: 'm', max: 1, perGroup: true },
+    ],
+  };
+  const SCOPED_IDS = ['f:a', 'f:b', 'l:A', 'm:A:x', 'm:A:y', 'f:v2/a', 'f:v2/b', 'l:v2/A', 'l:v2/B', 'm:v2/A:x', 'm:v2/A:y', 'm:v2/B:x', 'f:k9/a', 'l:k9/A', 'm:k9/A:x'];
+  const SCOPED_NAMES = ['ln:A', 'ln:v2/A', 'lo:v2/A', 'lists', 'lists:v2/'];
+
+  it('with scopes: end equal, the section and each scope within its own caps, with no member or register of a list that is gone', () => {
+    fc.assert(
+      fc.property(householdArb(SCOPED_IDS, SCOPED_NAMES, 60), ({ skews, ops, finalOrder }) => {
+        const world = newWorld(SEED, skews.map(() => SEED), skews, FAV_SCOPED, Infinity);
+        play(world, ops, finalOrder);
+        expectAllEqual(world);
+        const server = world.server!;
+        const live = Object.keys(server.items).filter((id) => server.items[id]?.gone !== true);
+        expect(live.filter((id) => /^f:[a-z]$/.test(id)).length).toBeLessThanOrEqual(2);
+        for (const scope of ['v2', 'k9']) {
+          expect(live.filter((id) => id.startsWith(`f:${scope}/`)).length).toBeLessThanOrEqual(1);
+          expect(live.filter((id) => id.startsWith(`l:${scope}/`)).length).toBeLessThanOrEqual(1);
+          for (const g of ['A', 'B']) {
+            const gid = `${scope}/${g}`;
+            expect(live.filter((id) => id.startsWith(`m:${gid}:`)).length).toBeLessThanOrEqual(1);
+            if (!live.includes(`l:${gid}`)) {
+              expect(Object.keys(server.items).filter((id) => id.startsWith(`m:${gid}:`))).toEqual([]);
+              expect(Object.keys(server.registers).filter((n) => n === `ln:${gid}` || n === `lo:${gid}`)).toEqual([]);
+            }
+          }
+        }
+        expect(merge(server, server, server, FAV_SCOPED)).toEqual(server);
+      }),
+      { numRuns: 1000 },
+    );
+  });
+
+  it('TVs each making default lists apart in two scopes end with one per scope, each holding its own stars only (step 81g2)', () => {
+    const seed = doc({}, {}, { rev: 1 });
+    const runArb = fc.integer({ min: 2, max: 3 }).chain((n) =>
+      fc.record({
+        n: fc.constant(n),
+        ops: fc.array(fc.record({ kind: fc.constantFrom('pull' as const, 'push' as const), tv: fc.nat(n - 1) }), { maxLength: 12 }),
+        finalOrder: fc.shuffledSubarray([...Array(n).keys()], { minLength: n, maxLength: n }),
+      }),
+    );
+    fc.assert(
+      fc.property(runArb, ({ n, ops, finalOrder }) => {
+        const locals = [...Array(n).keys()].map((i) => {
+          const items: Items = {};
+          const registers: Registers = {};
+          for (const scope of ['', 'v2/']) {
+            items[`l:${scope}G${i}`] = { t: 2 + i };
+            items[`m:${scope}G${i}:${scope === '' ? 'k' : 'w'}${i}`] = { t: 2 + i };
+            registers[`ln:${scope}G${i}`] = { t: 2 + i, value: null };
+          }
+          return doc(items, registers);
+        });
+        // Scopes with no caps: every star stays.
+        const world = newWorld(seed, locals, locals.map(() => 0), { ...LISTS, scoped: [] }, Infinity);
+        play(world, ops, finalOrder);
+        expectAllEqual(world);
+        const server = world.server!;
+        const lists = Object.keys(server.items).filter((id) => id.startsWith('l:') && server.items[id]?.gone !== true);
+        const main = lists.filter((id) => !id.includes('/'));
+        const v2 = lists.filter((id) => id.startsWith('l:v2/'));
+        expect([main.length, v2.length, lists.length]).toEqual([1, 1, 2]);
+        const members = Object.keys(server.items).filter((id) => id.startsWith('m:'));
+        for (let i = 0; i < n; i++) {
+          expect(members).toContain(`m:${main[0]!.slice(2)}:k${i}`);
+          expect(members).toContain(`m:${v2[0]!.slice(2)}:w${i}`);
+        }
+        expect(members).toHaveLength(2 * n);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
   const localDocArb = fc
     .record({
       items: fc.dictionary(fc.constantFrom(...FAV_IDS), fc.record({ t: fc.nat(3), v: fc.nat(2) }), { maxKeys: 6 }),
@@ -725,10 +901,10 @@ describe('properties: two and three TVs, any order of edits, pulls and pushes', 
   );
   const docArb = fc
     .record({
-      items: fc.dictionary(fc.constantFrom(...FAV_IDS, 'constructor'), entryArb, { maxKeys: 8 }),
+      items: fc.dictionary(fc.constantFrom(...FAV_IDS, ...SCOPED_IDS, 'constructor'), entryArb, { maxKeys: 8 }),
       registers: fc.dictionary(
-        fc.constantFrom(...FAV_NAMES),
-        fc.record({ t: fc.nat(5), value: fc.constantFrom<unknown>('Sports', 'sports', null, ['A', 'B'], ['B', 'C', 'B'], 1) }),
+        fc.constantFrom(...FAV_NAMES, ...SCOPED_NAMES),
+        fc.record({ t: fc.nat(5), value: fc.constantFrom<unknown>('Sports', 'sports', null, ['A', 'B'], ['B', 'C', 'B'], ['v2/A', 'v2/B'], 1) }),
         { maxKeys: 4 },
       ),
       pruned: fc.nat(5),
@@ -738,7 +914,7 @@ describe('properties: two and three TVs, any order of edits, pulls and pushes', 
 
   it('is idempotent: merging the household document again into the result changes nothing', () => {
     fc.assert(
-      fc.property(fc.option(docArb, { nil: null }), docArb, fc.option(docArb, { nil: null }), fc.constantFrom<SyncLayout>({}, LISTS, FAV), (base, local, remote, layout) => {
+      fc.property(fc.option(docArb, { nil: null }), docArb, fc.option(docArb, { nil: null }), fc.constantFrom<SyncLayout>({}, LISTS, FAV, FAV_SCOPED), (base, local, remote, layout) => {
         const once = merge(base, local, remote, layout);
         expect(merge(remote, once, remote, layout)).toEqual(once);
       }),

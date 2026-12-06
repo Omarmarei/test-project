@@ -123,7 +123,8 @@ export function isViewerId(value: unknown): value is string {
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function nameOf(value: unknown): string | null {
+/** A viewer's name as kept: trimmed, cut to `VIEWER_NAME_MAX`, `null` for none or blank. */
+export function nameOf(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const name = value.trim();
   return name === '' ? null : name.length > VIEWER_NAME_MAX ? name.slice(0, VIEWER_NAME_MAX) : name;
@@ -133,7 +134,8 @@ function isColour(value: unknown): value is number {
   return typeof value === 'number' && value % 1 === 0 && value >= 0 && value < VIEWER_COLOURS;
 }
 
-function colourOf(value: unknown): number {
+/** A viewer's colour as kept: the first for one that isn't. */
+export function colourOf(value: unknown): number {
   return isColour(value) ? value : 0;
 }
 
@@ -197,7 +199,8 @@ function withPrefs(player: PlayerMemoryDoc, prefs: ViewerPrefs | undefined): Pla
   return next;
 }
 
-function kidsOf(value: unknown): KidsAllow {
+/** A kids viewer's allow-list as kept: list ids once each, valid groups; anything else read as empty. */
+export function kidsOf(value: unknown): KidsAllow {
   const stored = isObject(value) ? value : {};
   const lists: string[] = [];
   const groups: LockRef[] = [];
@@ -449,6 +452,20 @@ export function asViewer(doc: ProfileDoc, id: string): ProfileDoc | null {
   const next = withTop(doc, dataOf((stored[at] as Record<string, unknown>)['data']));
   next.viewers = viewers as ProfileDoc['viewers'];
   return next;
+}
+
+/** `doc`'s stored entries that `viewersOf` reads as viewers 2 to 5, in order, as stored (step 81g4: sync's apply keeps each one's data). */
+export function viewerEntries(doc: ProfileDoc): Record<string, unknown>[] {
+  const stored: unknown = (doc as { viewers?: unknown }).viewers;
+  if (!Array.isArray(stored)) return [];
+  return readable(stored).map((at) => stored[at] as Record<string, unknown>);
+}
+
+/** The ids of viewers 2 to 5 that `asViewer` serves, in order (step 81g3: the ones sync carries). */
+export function viewerIds(doc: ProfileDoc): string[] {
+  const stored: unknown = (doc as { viewers?: unknown }).viewers;
+  if (!Array.isArray(stored) || !isObject(stored[0])) return [];
+  return readable(stored).map((at) => (stored[at] as Record<string, unknown>)['id'] as string);
 }
 
 /**

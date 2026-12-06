@@ -25,6 +25,14 @@
  * - **A write stamps the sections it touched** (`touchedSections`, step 80d3b1): those with a field
  *   that is another object after it; a `sources` field counts as all of them. The writers'
  *   transactions are in `sync-write.ts`.
+ * - **Viewers 2 to 5** (step 81g3): their items in fav, watch and recent are scoped by viewer
+ *   (`sync-sections.ts`); one of a viewer this TV lacks is pending (`representable` with
+ *   `viewerIds`). A viewer's empty lists' order (`lists:<vid>/`) reads as unset, as `lists` does.
+ * - **A removed viewer takes its items with it** (step 81g4, `stampSections`): each live entry of
+ *   fav, watch and recent in the scope of a viewer the `viewers` section holds as removed (this
+ *   TV's change or its base) becomes a tombstone, held or pending alike: the viewer goes from
+ *   every TV with its data, so nothing of it is left pending for ever. Only where `viewers` is
+ *   stamped in the same call (the writers stamp it with the three: they read `viewers`).
  * - **A restore removes nothing elsewhere** (`withoutNewTombstones`, step 80d3b2): it is stamped
  *   as an edit, then each tombstone that adds goes back to the entry it replaced.
  *
@@ -33,7 +41,7 @@
  */
 
 import type { SyncDoc, SyncItem, SyncRegister } from '@lablo/core/sync-merge';
-import { canonicalJson, stampAfter } from '@lablo/core/sync-merge';
+import { canonicalJson, scopeOf, stampAfter } from '@lablo/core/sync-merge';
 import { SYNC_DOC_VERSION } from '@lablo/protocol/sync-limits';
 import { favouriteListsOf } from './favourite-lists';
 import type { ProfileDoc } from './profile';
@@ -41,10 +49,11 @@ import { emptyProfile } from './profile';
 import type { SectionValues, SyncIds } from './sync-refs';
 import { own, put } from './sync-refs';
 import type { SectionName } from './sync-sections';
-import { representable, sectionValues } from './sync-sections';
+import { hasViewers, representable, sectionValues } from './sync-sections';
+import { asViewer, viewerIds } from './viewers';
 
-/** The sections in the order they are stamped (`sources` first, as they are applied). */
-export const SYNC_STATE_SECTIONS: readonly SectionName[] = ['sources', 'fav', 'lineup', 'watch', 'recent', 'settings', 'parental'];
+/** The sections in the order they are stamped (`sources` first, then `viewers`, as they are applied). */
+export const SYNC_STATE_SECTIONS: readonly SectionName[] = ['sources', 'viewers', 'fav', 'lineup', 'watch', 'recent', 'settings', 'parental'];
 
 /** The kv key of the ids and the clock. */
 export const SYNC_IDS_KEY = 'sync.ids';
@@ -167,6 +176,13 @@ function registerDefaults(section: SectionName): Readonly<Record<string, unknown
   return sectionValues(emptyProfile(), section, NO_IDS, null).registers;
 }
 
+/** Whether register `name` holds its default: a viewer's (`lists:<vid>/`, step 81g3) its kind's. */
+function atDefault(defaults: Readonly<Record<string, unknown>>, name: string, value: unknown): boolean {
+  const at = name.indexOf(':');
+  const key = at < 0 ? name : name.slice(0, at);
+  return has(defaults, key) && same(defaults[key], value);
+}
+
 function same(a: unknown, b: unknown): boolean {
   return canonicalJson(a) === canonicalJson(b);
 }
@@ -202,7 +218,7 @@ export function firstSyncDoc(section: SectionName, values: SectionValues): SyncD
   const registers: Record<string, SyncRegister> = {};
   for (const name of Object.keys(values.registers)) {
     const value = values.registers[name];
-    if (!(has(defaults, name) && same(defaults[name], value))) put(registers, name, { t: 0, value });
+    if (!atDefault(defaults, name, value)) put(registers, name, { t: 0, value });
   }
   return { v: SYNC_DOC_VERSION, section, rev: 0, pruned: 0, items, registers };
 }
@@ -262,7 +278,7 @@ class Draft {
   }
 }
 
-function stampItems(draft: Draft, section: SectionName, values: SectionValues, ids: SyncIds, now: number): void {
+function stampItems(draft: Draft, section: SectionName, values: SectionValues, ids: SyncIds, viewers: readonly string[], now: number): void {
   for (const id of Object.keys(values.items)) {
     const fields = values.items[id] as Readonly<Record<string, unknown>>;
     const cur = draft.item(id);
@@ -276,7 +292,7 @@ function stampItems(draft: Draft, section: SectionName, values: SectionValues, i
     const cur = draft.item(id) as SyncItem;
     if (cur.gone === true) continue;
     // Not one this TV removed: a channel past the cap, or an item it can't hold (pending).
-    if (section === 'recent' || !representable(section, id, ids, fieldsOf(cur))) draft.dropItem(id);
+    if (section === 'recent' || !representable(section, id, ids, fieldsOf(cur), viewers)) draft.dropItem(id);
     else draft.remove(id, cur, now);
   }
 }
@@ -284,14 +300,13 @@ function stampItems(draft: Draft, section: SectionName, values: SectionValues, i
 function stampRegisters(draft: Draft, section: SectionName, values: SectionValues, now: number): void {
   const defaults = registerDefaults(section);
   // A register the base lacks reads as its default (the household never set it).
-  const atDefault = (name: string, value: unknown): boolean => has(defaults, name) && same(defaults[name], value);
   for (const name of Object.keys(values.registers)) {
     const value = values.registers[name];
     const change = own(draft.changes.registers, name);
     const cur = change !== undefined ? change : own(draft.base.registers, name);
-    if (cur !== undefined ? same(cur.value, value) : atDefault(name, value)) continue;
+    if (cur !== undefined ? same(cur.value, value) : atDefault(defaults, name, value)) continue;
     const was = own(draft.base.registers, name);
-    if (was !== undefined ? same(was.value, value) : atDefault(name, value)) {
+    if (was !== undefined ? same(was.value, value) : atDefault(defaults, name, value)) {
       if (has(draft.registers, name)) {
         delete draft.registers[name];
         draft.changed = true;
@@ -306,6 +321,11 @@ function stampRegisters(draft: Draft, section: SectionName, values: SectionValue
     delete draft.registers[name];
     draft.changed = true;
   }
+}
+
+/** The draft's entry as stamped so far: its new change, else the base's. */
+function current(draft: Draft, id: string): SyncItem | undefined {
+  return has(draft.items, id) ? (draft.items[id] as SyncItem) : own(draft.base.items, id);
 }
 
 /** `ids` without the sources whose household ids are `sids`. */
@@ -327,6 +347,7 @@ function without(ids: SyncIds, sids: readonly string[]): SyncIds {
 export function stampSections(states: SectionStates, profile: ProfileDoc, ids: SyncIds, now: number): SectionStates {
   const out: { [S in SectionName]?: SectionState } = {};
   const drafts: { [S in SectionName]?: Draft } = {};
+  const viewers = viewerIds(profile);
   for (const section of SYNC_STATE_SECTIONS) {
     const state = states[section];
     if (state === undefined) continue;
@@ -334,7 +355,7 @@ export function stampSections(states: SectionStates, profile: ProfileDoc, ids: S
     if (state.base === null) continue;
     const values = sectionValues(profile, section, ids, state.base);
     const draft = new Draft(state.base, state.changes, values);
-    stampItems(draft, section, values, ids, now);
+    stampItems(draft, section, values, ids, viewers, now);
     stampRegisters(draft, section, values, now);
     drafts[section] = draft;
   }
@@ -349,16 +370,29 @@ export function stampSections(states: SectionStates, profile: ProfileDoc, ids: S
     }
   }
   const left = without(ids, gone);
+  // The viewers removed (step 81g4): their items go in fav, watch and recent.
+  const removed: string[] = [];
+  const people = drafts.viewers;
+  if (people !== undefined) {
+    for (const id of people.ids()) {
+      // (A viewer added and removed between two syncs has no entry left.)
+      const cur = current(people, id);
+      if (id.slice(0, 2) === 'v:' && cur !== undefined && cur.gone === true) removed.push(id.slice(2));
+    }
+  }
   for (const section of SYNC_STATE_SECTIONS) {
     const draft = drafts[section];
     if (draft === undefined) continue;
-    if (gone.length > 0) {
+    const viewersGone = removed.length > 0 && hasViewers(section);
+    if (gone.length > 0 || viewersGone) {
       for (const id of draft.ids()) {
         if (has(draft.values.items, id)) continue;
-        const cur = has(draft.items, id) ? (draft.items[id] as SyncItem) : own(draft.base.items, id);
+        const cur = current(draft, id);
         if (cur === undefined || cur.gone === true) continue;
         const fields = fieldsOf(cur);
-        if (representable(section, id, ids, fields) && !representable(section, id, left, fields)) draft.remove(id, draft.item(id), now);
+        if ((viewersGone && removed.indexOf(scopeOf(id)) !== -1) || (representable(section, id, ids, fields, viewers) && !representable(section, id, left, fields, viewers))) {
+          draft.remove(id, draft.item(id), now);
+        }
       }
     }
     out[section] = draft.state(states[section] as SectionState);
@@ -405,10 +439,11 @@ export function withoutNewTombstones(states: SectionStates, stamped: SectionStat
 /** The profile fields each section's values are read from (`sectionValues` and the readers it calls). */
 const SECTION_FIELDS: { readonly [S in SectionName]: readonly string[] } = {
   sources: ['sources', 'guides', 'epgOffsets', 'backupLogins'],
-  fav: ['favourites', 'favouriteLists'],
+  viewers: ['viewers'],
+  fav: ['favourites', 'favouriteLists', 'viewers'],
   lineup: ['channelEdits', 'cleanNames', 'epgOverrides', 'groupOrder', 'hiddenGroups'],
-  watch: ['progress', 'shows'],
-  recent: ['channels'],
+  watch: ['progress', 'shows', 'viewers'],
+  recent: ['channels', 'viewers'],
   settings: ['follows', 'prayer', 'hijri', 'prayerOff'],
   parental: ['parental'],
 };
@@ -451,7 +486,10 @@ export function idsIn(ids: SyncIds, profile: ProfileDoc): SyncIds {
     return dropped ? out : null;
   };
   const sources = keep(ids.sources, profile.sources.map((s) => s.id));
-  const lists = keep(ids.lists, favouriteListsOf(profile).map((l) => l.id));
+  // A viewer's lists are keyed `<vid>/<local id>` (step 81g3).
+  const present = favouriteListsOf(profile).map((l) => l.id);
+  for (const vid of viewerIds(profile)) for (const list of favouriteListsOf(asViewer(profile, vid))) present.push(vid + '/' + list.id);
+  const lists = keep(ids.lists, present);
   const guides = keep(ids.guides, profile.guides.map((g) => g.id));
   if (sources === null && lists === null && guides === null) return ids;
   return { sources: sources ?? ids.sources, lists: lists ?? ids.lists, guides: guides ?? ids.guides };

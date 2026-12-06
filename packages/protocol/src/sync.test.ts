@@ -26,8 +26,8 @@ function withEachString(value: unknown, text: string, slotMap = false): unknown[
 }
 
 describe('the sync limits (ADR-018 §A, §D, §G)', () => {
-  it("are ADR-018's seven sections, each a name crypto's syncKeys takes", () => {
-    expect(limits.SYNC_SECTIONS).toEqual(['fav', 'lineup', 'watch', 'recent', 'settings', 'parental', 'sources']);
+  it("are ADR-018's seven sections and step 81g4's viewers, each a name crypto's syncKeys takes", () => {
+    expect(limits.SYNC_SECTIONS).toEqual(['fav', 'lineup', 'watch', 'recent', 'settings', 'parental', 'sources', 'viewers']);
     for (const section of limits.SYNC_SECTIONS) expect(section).toMatch(/^[a-z][a-z0-9]{0,15}$/);
     expect(limits.SYNC_SECTIONS).not.toContain('id');
     expect(limits.SYNC_SECTIONS.length).toBeLessThanOrEqual(limits.SYNC_SLOTS_MAX);

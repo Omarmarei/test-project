@@ -61,9 +61,9 @@ describe('the shared vectors', () => {
     // A helper's proof and the TV's door (step 79b2a): two sessions, each with its own helper key.
     expect(vectors.relayHelper.length).toBe(2);
     expect(vectors.relayHelper[0]!.helperSecretKey).not.toBe(vectors.relayHelper[1]!.helperSecretKey);
-    // Sync (step 80b1): both households' keys, ADR-018's seven sections, a source of each kind, an empty section.
+    // Sync (step 80b1): both households' keys, ADR-018's seven sections and step 81g4's `viewers`, a source of each kind, an empty section.
     expect(vectors.sync.map((v) => v.key)).toEqual([vectors.household[0]!.key, vectors.household[1]!.key]);
-    for (const v of vectors.sync) expect(v.sections).toEqual(['fav', 'lineup', 'watch', 'recent', 'settings', 'parental', 'sources']);
+    for (const v of vectors.sync) expect(v.sections).toEqual(['fav', 'lineup', 'watch', 'recent', 'settings', 'parental', 'sources', 'viewers']);
     expect(vectors.sync[0]!.sources.map((s) => s.identity.split('\n')[0])).toEqual(['http://tv.example.test:8080', 'http://list.example.test/get.php?type=m3u_plus', 'file']);
     expect(vectors.sync.some((v) => v.sealed.some((s) => s.plain === ''))).toBe(true);
   });
@@ -171,7 +171,8 @@ describe('the shared vectors', () => {
     ['sync id key', (v) => void (v.sync[0]!.idKey = otherHex(v.sync[0]!.idKey)), ['sync[0].keys', 'sync[0].sids']],
     ['sync section key', (v) => void (v.sync[0]!.keys.fav = otherHex(v.sync[0]!.keys.fav!)), ['sync[0].keys', 'sync[0].seal', 'sync[0].open']],
     // The next section's key made the sealed one's: the envelope opens under it.
-    ['sync section keys equal', (v) => void (v.sync[1]!.keys.fav = v.sync[1]!.keys.sources!), ['sync[1].keys', 'sync[1].open']],
+    // sync[1] seals `sources`; `open` tries the key of the section after it (`viewers` since step 81g4).
+    ['sync section keys equal', (v) => void (v.sync[1]!.keys.viewers = v.sync[1]!.keys.sources!), ['sync[1].keys', 'sync[1].open']],
     ['sync source sid', (v) => void (v.sync[0]!.sources[2]!.sid = otherB64(v.sync[0]!.sources[2]!.sid)), ['sync[0].sids']],
     ['sync guide link', (v) => void (v.sync[1]!.guides[1]!.link = v.sync[1]!.guides[0]!.link), ['sync[1].sids']],
     ['sync source as a guide', (v) => void (v.sync[0]!.guides[0]!.sid = v.sync[0]!.sources[0]!.sid), ['sync[0].sids']],

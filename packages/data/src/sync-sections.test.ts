@@ -15,7 +15,9 @@ import type { LastChannel, ProfileDoc } from './profile';
 import { MAX_CHANNELS, MAX_PROGRESS } from './profile';
 import type { SectionName, SectionValues, SyncIds } from './sync-sections';
 import { SECTION_LAYOUTS, applySection, householdGuide, householdKey, localGuide, localKey, representable, sectionValues } from './sync-sections';
-import { GA, GB, GC, IDS, LA, LB, LC, MAKKAH, OTHER, SA, SB, SC, SECTIONS, channel, docOf, edit, fav, item, otherArb, profile, profileArb, sent } from './sync-test-support';
+import { GA, GB, GC, IDS, LA, LB, LC, LV2, LV2B, LV3, LV9, MAKKAH, OTHER, OTHER_VIEWERS, SA, SB, SC, SECTIONS, VIEWER_IDS, channel, docOf, edit, fav, item, otherArb, otherViewersArb, profile, profileArb, sent, viewersArb, withViewers } from './sync-test-support';
+import type { ViewerData } from './viewers';
+import { VIEWER_CAPS } from './viewers';
 
 
 describe('household and local keys', () => {
@@ -882,9 +884,28 @@ describe('SECTION_LAYOUTS', () => {
         { kind: 'm', max: 300, perGroup: true },
       ],
       groups: { kind: 'l', name: 'ln', members: ['m'], registers: ['lo'], orders: ['lists'] },
+      // Viewers 2 to 5's, each apart (step 81g2): viewers.ts' VIEWER_CAPS.
+      scoped: [
+        { kind: 'f', max: 500 },
+        { kind: 'l', max: 10 },
+        { kind: 'm', max: 300, perGroup: true },
+      ],
     });
-    expect(SECTION_LAYOUTS.watch).toEqual({ caps: [{ kind: 'p', max: 500 }, { kind: 's', max: 200 }] });
-    expect(SECTION_LAYOUTS.recent).toEqual({ caps: [{ kind: 'c', max: 20 }] });
+    expect(SECTION_LAYOUTS.watch).toEqual({
+      caps: [
+        { kind: 'p', max: 500 },
+        { kind: 's', max: 200 },
+      ],
+      scoped: [
+        { kind: 'p', max: 250 },
+        { kind: 's', max: 100 },
+      ],
+    });
+    expect(SECTION_LAYOUTS.recent).toEqual({ caps: [{ kind: 'c', max: 20 }], scoped: [{ kind: 'c', max: 20 }] });
+    // Step 81g4: viewers 2 to 5, four at most in the household's document as on each TV.
+    expect(SECTION_LAYOUTS.viewers).toEqual({ caps: [{ kind: 'v', max: 4 }] });
+    // No scopes where an id may hold `<letters>/` otherwise (settings' followed texts).
+    for (const name of ['sources', 'viewers', 'lineup', 'settings', 'parental'] as const) expect(SECTION_LAYOUTS[name].scoped).toBeUndefined();
     expect(SECTION_LAYOUTS.lineup).toEqual({
       caps: [
         { kind: 'e', max: 2000 },
@@ -898,7 +919,7 @@ describe('SECTION_LAYOUTS', () => {
 });
 
 describe('the viewers (step 81a)', () => {
-  it("keeps this TV's viewers as they are at every section's apply (step 81g syncs them)", () => {
+  it("keeps this TV's viewers at the other sections' applies, and their names and kinds at fav's, watch's and recent's (step 81g3 syncs their items)", () => {
     const viewers = [
       { id: 'main', name: 'Main', colour: 3, kind: 'adult' },
       { id: 'v2', name: 'Sara', colour: 2, kind: 'adult', data: { favourites: [fav('x:s1:live:7')], progress: {}, shows: {}, channels: [] } },
@@ -907,10 +928,252 @@ describe('the viewers (step 81a)', () => {
     const theirs = profile({ follows: [{ text: 'Cedar' }], cleanNames: true });
     for (const section of SECTIONS) {
       const out = applySection(mine, section, docOf(section, sectionValues(theirs, section, IDS)), IDS).profile;
-      expect(out.viewers).toEqual(viewers);
+      // The household has none of v2's favourites (nor the main viewer's): they go, as the main viewer's do.
+      if (section === 'fav') expect(out.viewers).toEqual([viewers?.[0], { ...viewers?.[1], data: { favourites: [], progress: {}, shows: {}, channels: [] } }]);
+      // Step 81g4's `viewers` takes the household's: no viewer 2, the main viewer unnamed.
+      else if (section === 'viewers') expect(out.viewers).toEqual([{ id: 'main', name: null, colour: 0, kind: 'adult' }]);
+      else expect(out.viewers).toBe(viewers);
     }
     // The apply took the other TV's: its follows and clean names.
     expect(applySection(mine, 'settings', docOf('settings', sectionValues(theirs, 'settings', IDS)), IDS).profile.follows).toEqual([{ text: 'Cedar' }]);
     expect(applySection(mine, 'lineup', docOf('lineup', sectionValues(theirs, 'lineup', IDS)), IDS).profile.cleanNames).toBe(true);
+  });
+});
+describe('viewers 2 to 5 (step 81g3)', () => {
+  const VIDS = ['v2', 'v3'];
+  const v2: ViewerData = {
+    favourites: [fav('x:s1:live:7'), fav('x:s3:live:8')],
+    favouriteLists: [{ id: 'l1', name: 'Sara', keys: ['x:s1:live:7', 'x:s3:live:8'] }],
+    progress: { 'x:s1:movie:2': { positionMs: 5, lengthMs: 9, updated: 40 } },
+    shows: { 'x:s1:series:1': { episode: 'x:s1:episode:2', watched: false, updated: 41 } },
+    channels: [channel('x:s2:live:3', 60, { list: 'l1' })],
+    prefs: { audioLang: 'fr', captionColor: 'yellow' },
+  };
+  const v3: ViewerData = { favourites: [fav('x:s2:live:4')], favouriteLists: [{ id: 'l1', name: null, keys: ['x:s2:live:4'] }], progress: {}, shows: {}, channels: [] };
+  const main = profile({ favourites: [fav('x:s1:live:1')], favouriteLists: [{ id: 'l1', name: null, keys: ['x:s1:live:1'] }] });
+  const mine = withViewers(main, ['v2', v2], ['v3', v3]);
+  const VIEWER_SECTIONS: SectionName[] = ['fav', 'watch', 'recent'];
+  const blank = (prefs?: ViewerData['prefs']): ViewerData => (prefs === undefined ? { favourites: [], progress: {}, shows: {}, channels: [] } : { favourites: [], progress: {}, shows: {}, channels: [], prefs });
+
+  it("reads a viewer's lists' order from its own gids only (step 81g4's mutation)", () => {
+    const two = withViewers(main, ['v2', { ...v2, favouriteLists: [...(v2.favouriteLists ?? []), { id: 'l2', name: 'Two', keys: [] }] }], ['v3', v3]);
+    const ids: SyncIds = { ...VIEWER_IDS, lists: { ...VIEWER_IDS.lists, 'v2/l2': LV2B } };
+    const values = sectionValues(two, 'fav', ids);
+    expect(values.registers['lists:v2/']).toEqual([`v2/${LV2}`, `v2/${LV2B}`]);
+    // Another scope's gid whose rest is v2's LV2 names nothing of v2's: only LV2B is placed.
+    const doc = docOf('fav', { items: values.items, registers: { ...values.registers, 'lists:v2/': [`x9/${LV2}`, `v2/${LV2B}`] } });
+    expect(applySection(two, 'fav', doc, ids).profile.viewers?.[1]?.data?.favouriteLists?.map((l) => l.id)).toEqual(['l2', 'l1']);
+  });
+
+  it("sends each viewer's items and lists in its scope, beside the main viewer's as they were", () => {
+    const favs = sectionValues(mine, 'fav', VIEWER_IDS);
+    expect(favs.items).toEqual({
+      ...sectionValues(main, 'fav', IDS).items,
+      [`f:v2/x:${SA}:live:7`]: { kind: 'live', normName: 'name x:s1:live:7', added: 100 },
+      [`l:v2/${LV2}`]: {},
+      [`m:v2/${LV2}:x:${SA}:live:7`]: {},
+      [`f:v3/x:${SB}:live:4`]: { kind: 'live', normName: 'name x:s2:live:4', added: 100 },
+      [`l:v3/${LV3}`]: {},
+      [`m:v3/${LV3}:x:${SB}:live:4`]: {},
+    });
+    expect(favs.registers).toEqual({
+      [`ln:${LA}`]: null,
+      [`lo:${LA}`]: [`x:${SA}:live:1`],
+      lists: [LA],
+      [`ln:v2/${LV2}`]: 'Sara',
+      [`lo:v2/${LV2}`]: [`x:${SA}:live:7`],
+      'lists:v2/': [`v2/${LV2}`],
+      [`ln:v3/${LV3}`]: null,
+      [`lo:v3/${LV3}`]: [`x:${SB}:live:4`],
+      'lists:v3/': [`v3/${LV3}`],
+    });
+    expect(sectionValues(mine, 'watch', VIEWER_IDS)).toEqual({
+      items: {
+        [`p:v2/x:${SA}:movie:2`]: { positionMs: 5, lengthMs: 9, updated: 40 },
+        [`s:v2/x:${SA}:series:1`]: { episode: `x:${SA}:episode:2`, watched: false, updated: 41 },
+      },
+      registers: {},
+    });
+    expect(sectionValues(mine, 'recent', VIEWER_IDS)).toEqual({ items: { [`c:v2/x:${SB}:live:3`]: { number: 7, category: { src: SB, name: 'News' }, index: 3, started: 60, list: LV2 } }, registers: {} });
+    // The other sections have none of them.
+    for (const section of ['sources', 'lineup', 'settings', 'parental'] as const) expect(sectionValues(mine, section, VIEWER_IDS)).toEqual(sectionValues(main, section, IDS));
+  });
+
+  it('never sends player choices, and a viewer with nothing of its own sends no item', () => {
+    for (const section of VIEWER_SECTIONS) {
+      const text = JSON.stringify(sectionValues(mine, section, VIEWER_IDS));
+      for (const word of ['prefs', 'audioLang', 'captionColor', 'yellow']) expect(text).not.toContain(word);
+    }
+    const empty = withViewers(main, ['v2', blank({ audioLang: 'fr' })], ['v3', blank()]);
+    for (const section of VIEWER_SECTIONS) expect(sectionValues(empty, section, VIEWER_IDS).items).toEqual(sectionValues(main, section, IDS).items);
+  });
+
+  it("gives back the same profile from its own values, each viewer's list ids its own", () => {
+    for (const section of SECTIONS) {
+      const out = applySection(mine, section, docOf(section, sectionValues(mine, section, VIEWER_IDS)), VIEWER_IDS, { itemOf: item });
+      expect(out.profile).toEqual(mine);
+      // (`sources` prunes the ids to the sources the profile has.)
+      if (VIEWER_SECTIONS.includes(section)) expect(out.ids).toBe(VIEWER_IDS);
+    }
+  });
+
+  it("brings each viewer's items to a TV that has the viewers but none of their data, keeping that TV's player choices", () => {
+    let now = withViewers(main, ['v2', blank({ subtitleSize: 'large' })], ['v3', blank()]);
+    let ids = IDS;
+    for (const section of VIEWER_SECTIONS) {
+      const applied = applySection(now, section, docOf(section, sectionValues(mine, section, VIEWER_IDS)), ids, { itemOf: item });
+      now = applied.profile;
+      ids = applied.ids;
+    }
+    // v2's and v3's lists came in under their lids, each keyed in its viewer's scope.
+    expect(ids).toEqual({ ...IDS, lists: { ...IDS.lists, [`v2/${LV2}`]: LV2, [`v3/${LV3}`]: LV3 } });
+    expect(now.viewers?.[1]?.data).toEqual({
+      favourites: [fav('x:s1:live:7')],
+      favouriteLists: [{ id: LV2, name: 'Sara', keys: ['x:s1:live:7'] }],
+      progress: v2.progress,
+      shows: v2.shows,
+      channels: [channel('x:s2:live:3', 60, { list: LV2 })],
+      prefs: { subtitleSize: 'large' },
+    });
+    expect(now.viewers?.[2]).toEqual({ id: 'v3', name: null, colour: 1, kind: 'kids', kids: { lists: ['l1'], groups: [] }, data: { ...v3, favouriteLists: [{ id: LV3, name: null, keys: ['x:s2:live:4'] }] } });
+    expect(now.viewers?.[0]).toEqual(mine.viewers?.[0]);
+    expect(now.favourites).toEqual(main.favourites);
+    expect(now.favouriteLists).toEqual(main.favouriteLists);
+    // And it sends back what came.
+    for (const section of VIEWER_SECTIONS) expect(sectionValues(now, section, ids)).toEqual(sectionValues(mine, section, VIEWER_IDS));
+  });
+
+  it("keeps viewers' lists of one local id apart: a rename of v2's l1 is v2's alone", () => {
+    const values = sectionValues(mine, 'fav', VIEWER_IDS);
+    const out = applySection(mine, 'fav', docOf('fav', { items: values.items, registers: { ...values.registers, [`ln:v2/${LV2}`]: 'Films' } }), VIEWER_IDS).profile;
+    expect(out.favouriteLists).toEqual(main.favouriteLists);
+    expect(out.viewers?.[1]?.data?.favouriteLists).toEqual([{ id: 'l1', name: 'Films', keys: ['x:s1:live:7', 'x:s3:live:8'] }]);
+    expect(out.viewers?.[2]).toBe(mine.viewers?.[2]);
+    // A list of v2's gone takes only v2's: its favourites go, the main viewer's and v3's l1 stay.
+    const items = { ...values.items };
+    delete items[`l:v2/${LV2}`];
+    const gone = applySection(mine, 'fav', docOf('fav', { items, registers: values.registers }), VIEWER_IDS).profile;
+    expect(gone.viewers?.[1]?.data).toEqual({ ...v2, favourites: [], favouriteLists: undefined });
+    expect(gone.favouriteLists).toEqual(main.favouriteLists);
+    expect(gone.viewers?.[2]).toBe(mine.viewers?.[2]);
+  });
+
+  it("leaves a viewer this TV lacks pending: its items neither applied nor held, and the main viewer's lists never take its", () => {
+    const values = sectionValues(mine, 'fav', VIEWER_IDS);
+    const items = { ...values.items, [`f:v9/x:${SA}:live:5`]: { kind: 'live', normName: 'five', added: 1 }, [`l:v9/${LV9}`]: {}, [`m:v9/${LV9}:x:${SA}:live:5`]: {} };
+    const registers = { ...values.registers, [`ln:v9/${LV9}`]: null, [`lo:v9/${LV9}`]: [`x:${SA}:live:5`], 'lists:v9/': [`v9/${LV9}`] };
+    const out = applySection(mine, 'fav', docOf('fav', { items, registers }), VIEWER_IDS);
+    expect(out.profile).toEqual(mine);
+    expect(out.ids).toBe(VIEWER_IDS);
+    // Nor on a TV without viewers.
+    expect(applySection(main, 'fav', docOf('fav', { items, registers }), IDS).profile).toEqual(main);
+
+    expect(representable('fav', `f:v9/x:${SA}:live:5`, VIEWER_IDS, undefined, VIDS)).toBe(false);
+    expect(representable('fav', `f:v9/x:${SA}:live:5`, VIEWER_IDS, undefined, ['v9'])).toBe(true);
+    expect(representable('fav', `l:v9/${LV9}`, VIEWER_IDS, undefined, ['v9'])).toBe(false);
+    expect(representable('fav', `l:v2/${LV2}`, VIEWER_IDS, undefined, VIDS)).toBe(true);
+    expect(representable('fav', `l:v2/${LV2}`, IDS, undefined, VIDS)).toBe(false);
+    expect(representable('fav', `l:v3/${LV2}`, VIEWER_IDS, undefined, VIDS)).toBe(false);
+    expect(representable('fav', `l:${LV2}`, VIEWER_IDS, undefined, VIDS)).toBe(true);
+    expect(representable('fav', `m:v2/${LV2}:x:${SA}:live:1`, VIEWER_IDS, undefined, VIDS)).toBe(true);
+    expect(representable('fav', `m:v2/${LV2}:x:${SC}:live:1`, VIEWER_IDS, undefined, VIDS)).toBe(false);
+    expect(representable('watch', `p:v2/x:${SA}:movie:1`, VIEWER_IDS, undefined, VIDS)).toBe(true);
+    expect(representable('watch', `s:v3/x:${SA}:series:1`, VIEWER_IDS, { episode: `x:${SC}:episode:1` }, VIDS)).toBe(false);
+    expect(representable('recent', `c:v3/x:${SB}:live:1`, VIEWER_IDS, undefined, VIDS)).toBe(true);
+    // Without this TV's viewers, a viewer's item is never held.
+    expect(representable('recent', `c:v3/x:${SB}:live:1`, VIEWER_IDS)).toBe(false);
+    // The sections without viewers read no scope.
+    expect(representable('settings', 'w:ab/cd', VIEWER_IDS)).toBe(true);
+  });
+
+  it("keeps each viewer within VIEWER_CAPS, and the main viewer within the profile's", () => {
+    const progress: SectionValues = { items: {}, registers: {} };
+    for (let i = 0; i < VIEWER_CAPS.progress + 10; i += 1) {
+      (progress.items as Record<string, unknown>)[`p:v2/x:${SA}:movie:${i}`] = { positionMs: 1, lengthMs: 9, updated: i };
+      (progress.items as Record<string, unknown>)[`p:x:${SA}:movie:${i}`] = { positionMs: 1, lengthMs: 9, updated: i };
+    }
+    const watched = applySection(mine, 'watch', docOf('watch', progress), VIEWER_IDS).profile;
+    const kept = watched.viewers?.[1]?.data?.progress ?? {};
+    expect(Object.keys(kept)).toHaveLength(VIEWER_CAPS.progress);
+    expect(kept['x:s1:movie:9']).toBeUndefined();
+    expect(kept[`x:s1:movie:${VIEWER_CAPS.progress + 9}`]).toBeDefined();
+    expect(Object.keys(watched.progress)).toHaveLength(VIEWER_CAPS.progress + 10);
+
+    const lists: SectionValues = { items: {}, registers: { 'lists:v2/': [] } };
+    for (let i = 0; i < VIEWER_CAPS.lists + 2; i += 1) {
+      (lists.items as Record<string, unknown>)[`l:v2/List${i}`] = {};
+      (lists.registers as Record<string, unknown>)[`ln:v2/List${i}`] = `List ${i}`;
+      ((lists.registers as Record<string, unknown>)['lists:v2/'] as string[]).push(`v2/List${i}`);
+    }
+    const listed = applySection(mine, 'fav', docOf('fav', lists), VIEWER_IDS).profile;
+    expect(listed.viewers?.[1]?.data?.favouriteLists?.map((l) => l.id)).toEqual(Array.from({ length: VIEWER_CAPS.lists }, (_, i) => `List${i}`));
+  });
+
+  it('gives back the same profile from its own values (property)', () => {
+    fc.assert(
+      fc.property(viewersArb, (p) => {
+        for (const section of SECTIONS) {
+          const out = applySection(p, section, docOf(section, sectionValues(p, section, VIEWER_IDS)), VIEWER_IDS, { itemOf: item });
+          expect(out.profile).toEqual(p);
+          if (VIEWER_SECTIONS.includes(section)) expect(out.ids).toBe(VIEWER_IDS);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("reads after an apply as the household's document wherever this TV can hold it, a viewer it lacks left out (property)", () => {
+    fc.assert(
+      fc.property(viewersArb, otherViewersArb, (p, q) => {
+        let now = p;
+        let ids = VIEWER_IDS;
+        const docs: Record<string, SyncDoc> = {};
+        for (const section of VIEWER_SECTIONS) {
+          const doc = docOf(section, sectionValues(q, section, OTHER_VIEWERS), 2);
+          docs[section] = doc;
+          const applied = applySection(now, section, doc, ids, { itemOf: item });
+          now = applied.profile;
+          ids = applied.ids;
+        }
+        for (const section of VIEWER_SECTIONS) {
+          const doc = docs[section] as SyncDoc;
+          const expected: SectionValues = { items: {}, registers: {} };
+          for (const id of Object.keys(doc.items)) {
+            const { t: _t, ...fields } = doc.items[id] as SyncItem;
+            if (representable(section, id, ids, fields, VIDS)) (expected.items as Record<string, unknown>)[id] = fields;
+          }
+          for (const name of Object.keys(doc.registers)) if (name.indexOf('v9/') === -1) (expected.registers as Record<string, unknown>)[name] = doc.registers[name]?.value;
+          const got = sectionValues(now, section, ids, doc);
+          // An order at its default that the household never set (v3's, which the other TV lacks) reads as unset.
+          const registers: Record<string, unknown> = {};
+          for (const name of Object.keys(got.registers)) if (name in doc.registers || JSON.stringify(got.registers[name]) !== '[]') registers[name] = got.registers[name];
+          expect({ items: got.items, registers }).toEqual(expected);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("is idempotent with viewers, and sends back no more than the household's live entries (property)", () => {
+    fc.assert(
+      fc.property(viewersArb, otherViewersArb, fc.array(fc.boolean(), { minLength: 40, maxLength: 40 }), (p, q, gone) => {
+        for (const section of SECTIONS) {
+          const theirs = docOf(section, sectionValues(q, section, OTHER_VIEWERS), 2);
+          const items: Record<string, SyncItem> = {};
+          Object.keys(theirs.items).forEach((id, i) => {
+            items[id] = gone[i % 40] === true ? { t: 3, gone: true } : (theirs.items[id] as SyncItem);
+          });
+          const doc = { ...theirs, items };
+          const once = applySection(p, section, doc, VIEWER_IDS, { itemOf: item });
+          const twice = applySection(once.profile, section, doc, once.ids, { itemOf: item });
+          expect(twice.profile).toEqual(once.profile);
+          expect(twice.ids).toEqual(once.ids);
+          const back = sectionValues(once.profile, section, once.ids);
+          for (const id of Object.keys(back.items)) expect(doc.items[id]?.gone).toBeUndefined();
+          for (const id of Object.keys(back.items)) expect(doc.items[id]).toBeDefined();
+        }
+      }),
+      { numRuns: 200 },
+    );
   });
 });

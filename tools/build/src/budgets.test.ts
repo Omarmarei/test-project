@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BudgetedBundle } from './budgets';
-import { BUDGETS, bundleBudgets, checkBudget, formatBudget } from './budgets';
+import { BUDGETS, WORKER_BUDGETS, bundleBudgets, checkBudget, formatBudget, workerBudget } from './budgets';
 
 /** A main bundle with `own` bytes of its own code and one inlined worker of `worker` bytes. */
 function bundleOf(own: number, worker: number): BudgetedBundle {
@@ -17,6 +17,34 @@ const check = (bundle: BudgetedBundle) => bundleBudgets('main.js (tizen)', bundl
 describe('bundle budgets', () => {
   it('sets 500 KB for the main bundle, 200 KB per lazy file and 150 KB per worker', () => {
     expect(BUDGETS).toEqual({ main: 512_000, lazy: 204_800, worker: 153_600 });
+  });
+
+  it('gives the sync worker alone 160 KB, every other worker 150 KB (Omar, 2026-12-06, RELAY step 81g4)', () => {
+    expect(WORKER_BUDGETS).toEqual({ 'sync.worker.ts': 163_840 });
+    for (const entry of ['/repo/packages/data/src/sync.worker.ts', 'D:\\repo\\packages\\data\\src\\sync.worker.ts', 'sync.worker.ts']) {
+      expect(workerBudget(entry)).toBe(163_840);
+    }
+    const others = ['backup', 'config', 'epg', 'extras', 'ingest', 'licence', 'pair', 'query', 'relay', 'telemetry'];
+    for (const name of others) expect(workerBudget(`/repo/packages/data/src/${name}.worker.ts`)).toBe(153_600);
+    // Only the file name counts: a folder named like the sync worker, or a name that only ends like it, doesn't.
+    expect(workerBudget('/repo/sync.worker.ts/query.worker.ts')).toBe(153_600);
+    expect(workerBudget('/repo/async.worker.ts')).toBe(153_600);
+    expect(workerBudget('/repo/constructor')).toBe(153_600);
+  });
+
+  it("checks the sync worker against its 160 KB and the others against 150 KB in a build", () => {
+    const worker = (name: string, bytes: number) => ({ entry: `/repo/packages/data/src/${name}`, code: 'w'.repeat(bytes) });
+    const results = bundleBudgets(
+      'main.js (tizen)',
+      { code: 'm', inlinedBytes: 0, workers: [worker('sync.worker.ts', 163_840), worker('query.worker.ts', 153_601), worker('sync.worker.ts', 163_841)] },
+      (w) => w.entry,
+    );
+    expect(results.slice(1).map((b) => [b.ok, b.limit])).toEqual([
+      [true, 163_840],
+      [false, 153_600],
+      [false, 163_840],
+    ]);
+    expect(formatBudget(results[1]!)).toBe('ok   /repo/packages/data/src/sync.worker.ts: 160.0 KB of 160.0 KB (100%)');
   });
 
   it('passes a bundle exactly at the limit and fails one byte over', () => {
