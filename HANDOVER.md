@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 358 opening prompt (written by leg 357, 2026-12-06)
+# Lablo IPTV: relay leg 359 opening prompt (written by leg 358, 2026-12-06)
 
 You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
 
@@ -7,73 +7,86 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
 **Handovers are slim (step 78hd).** Everything that waits on Omar lives in one tracked file, [docs/omar-checklist.md](docs/omar-checklist.md). **Link it; don't copy it.**
 
 ## Status
-- **Legs 1-356** did every step up to 81e2's build. Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
-- **Leg 357 (this one): two PRs merged.**
-  - **PR #371** (81e1 + 81e2, kids viewers) merged as `5ae0b51`. `web` failed once on `e2e/sync-tvs-api.spec.ts:511` (80h1, a sync race) and passed on `rerun --failed`. 81e is ticked.
-  - **PR #372** (81f) merged as `3c4ffb8`. It was built while #371's CI ran. `verify (e2e 2/2)` failed on text-fit's XX:59 trap, then on the telemetry flake (`telemetry.spec.ts:423`); the second `rerun --failed` passed. 81f is ticked.
-- **81f in one line:** each viewer's subtitles' size and language, audio language and captions are its own (`ViewerData.prefs`, `ViewerPrefs` in `packages/data/src/viewers.ts`). The projection (`asViewer`/`fromViewer`, `withPrefs`) swaps them, so there's no TV code and main.js is unchanged. The buffer, clock, picture, Larger text and the rest of `player` stay each TV's.
+- **Legs 1-357** did every step up to 81f (merged as PR #372, `3c4ffb8`). Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
+- **Leg 358 (this one): 81g refined and split in four; 81g1 and 81g2 built and committed.** They are pushed on the relay branch, but no PR yet: their PR goes with 81g4's.
+  - **81g1** (`6c83f0a`): a backup with "Include logins and links" off now strips viewers 2-5's `data.channels` too (`viewerWithoutLogins` in `packages/data/src/logins.ts`).
+  - **81g2** (`6d46958`): the sync merge's **scopes** (`packages/core/src/sync-merge.ts`). An id `<kind>:<scope>/<rest>` is that scope's when the layout has `scoped`; a scope is 1-16 of `[a-z0-9]` (a viewer id), with no `:` before its `/`.
+    - Its items count against the scoped caps, each scope apart.
+    - Its lists join by name only within the scope, and the base's default list counts per scope.
+    - `SECTION_LAYOUTS` (sync-sections.ts) gives fav, watch and recent `VIEWER_CAPS` as scoped caps. The other sections have no scopes, because settings' followed texts may hold `/`.
 - **79f and 80i are `[needs TV]`.** They wait in omar-checklist §6 (option C). Leave them unticked. The next Samsung smoke is due at leg 360.
 
 ## Read first (keep it narrow: memory relay-leg-context-budget)
-1. **RELAY.md, grep `81g. \*\*Sync`** (about line 4215; a two-line stub to refine first).
-2. **RELAY.md lines 4043-4047** (81a's sync-slot plan: viewers 2-5's items in `fav`/`watch`/`recent` under a `<viewer id>/` prefix; a new `viewers` section, 8 slots of 16) and **line 4210** (81f's note for 81g on `prefs`).
-3. `packages/data/src/sync-sections.ts`: its exports at lines 92, 140, 174, 189 first.
-4. `packages/data/src/logins.ts` lines 100-140 (`withoutLogins`).
-5. `docs/adr/ADR-018*.md` line 34 ("Stays on each TV") and line 266 (81a's amendment).
+1. **RELAY.md lines 4215-4231:** 81g's refinement and the split. 81g3 is line 4230.
+2. `packages/data/src/sync-sections.ts`:
+   - the header (lines 1-45: the ids per section);
+   - `SECTION_LAYOUTS` (about line 92);
+   - `representable`, `sectionValues`, `applySection` (about lines 150-210);
+   - then `favValues`/`applyFav`, `watchValues`/`applyWatch`, `recentValues`/`applyRecent` as you change them.
+3. `packages/data/src/sync-sources.ts` lines 105-170 (`syncIds`: `lists`, `joined`).
+4. `packages/data/src/sync-state.ts`:
+   - line 279 and line 361 (the `representable` calls);
+   - lines 400-440 (`SECTION_FIELDS`, which needs `viewers` for fav, watch and recent).
+5. `packages/data/src/sync-run.ts` lines 25-40, 170-185 and 270-300 (`syncIds` and `applySection` in a run).
+6. `packages/data/src/viewers.ts` lines 230-260 (`viewersOf`, `readViewer`) and 435-472 (`asViewer`, `fromViewer`).
 
 ## Next steps, in order
 1. **Check the state:**
-   - `git -C "<wt>" status` is clean apart from this handover's commit.
-   - `log --oneline -4` shows the handover commit, `4d4853e` (the 81f tick), `3c4ffb8` (#372's merge), `f0f8a19`.
-   - `origin/main` is `3c4ffb8`. The relay branch is pushed. `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
+   - `git -C "<wt>" status` is clean.
+   - `log --oneline -4` shows this handover's commit, `6d46958` (81g2), `6c83f0a` (81g1), `5cddf0f`.
+   - `origin/main` is still `3c4ffb8`. The relay branch is pushed. `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-2. **Refine 81g against the code. Write the refinement into RELAY under 81g and split it if it's over a leg.** What it must cover:
-   - **Backup logins gap (found in leg 357):** `withoutLogins` (logins.ts:123) strips only the top-level `channels` and `player.last`. Viewers 2-5's `viewers[i].data.channels` keep their items' `url` and `catchup`, which carry Xtream logins. So a backup with logins off still holds them. No field impact yet (viewers are unreleased 1.1), but fix it first, with a test in the style of `logins.test.ts`.
-   - **Sync of viewers 2-5's items** under the `<viewer id>/` prefix in `fav`, `watch`, `recent`, plus a new `viewers` section (name, colour, kind, kids allow-list), as 81a planned. Decide whether `data.prefs` syncs: the main viewer's player choices don't sync today, so leaving prefs out is consistent.
-   - **Measure first:** the sync worker is at **145.0 of 150 KB** (5.0 left). Every viewers.ts helper it bundles costs bytes there.
-   - e2e in en and ar, as the step says. Two real TVs: see memory `iptv-web-backend-gotchas` (leg 340/341 lines: a front per TV, block 10.238; "Keep this TV in sync" Off/On to sync now).
-3. Build 81g (or its first part), with the standard done: unit tests, full suite, typecheck and lint after the last test edit, `build:tv` budgets, rights-names, e2e, then mutation with the list written first. Then the PR routine.
-4. **Then:** 81h is `[needs TV]` (option C: leave it unticked). After it comes Phase 18 (RELAY, grep `### Phase 18`).
+2. **Build 81g3 (viewers' items in fav, watch and recent).** RELAY line 4230 has the done-when. The design, from the refinement:
+   - **The prefix goes right after the kind:**
+     - fav: `f:<vid>/<key>`, `l:<vid>/<lid>`, `m:<vid>/<lid>:<key>`, `ln:`/`lo:<vid>/<lid>`, and the lists' order `lists:<vid>/`. That order's **value holds scoped gids** (`<vid>/<lid>`).
+     - watch and recent: `p:`, `s:`, `c:<vid>/<key>`.
+     - The main viewer's ids don't change.
+   - **Values:** main's, as today, plus for each viewer 2-5 `sectionValues(asViewer(doc, vid), section, idsFor(vid), its scoped part of the base, unscoped)`, then scoped.
+   - **Apply:** split the household doc by scope. Main's part applies as today. Each viewer's part, unscoped, applies to `asViewer(doc, vid)`, and the result goes back through `fromViewer`.
+   - **Per-viewer list ids:** `ids.lists` keys a viewer's list as `<vid>/<local id>`, because a viewer's local list ids may equal main's. `syncIds` makes lids for every viewer's lists. The merge's `joined` comes back scoped (`<vid>/<lid>` → `<vid>/<lid>`).
+   - **A viewer this TV doesn't have:** `representable` is false, so its items stay pending (kept in the base, never tombstoned).
+   - **`data.prefs` never syncs:** the main viewer's player choices are each TV's, so a viewer's are too.
+   - **Measure `build:tv` after it.** The sync worker is at **145.6 of 150 KB**. If 81g3 + 81g4 can't fit, that's a decision for Omar (raise the worker budget, or cut something), never a silent budget edit. End the leg needs-you with options.
+3. **Then 81g4:** the `viewers` section (RELAY 4226's bullet), the e2e in en and ar with two TVs, mutation with its list written first, and **one PR for 81g1-81g4** under the PR routine.
+4. **After 81g:** 81h is `[needs TV]` (option C: leave it unticked). Then Phase 18 (RELAY, grep `### Phase 18`).
 
 ## Git state to expect
 - **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`, pushed.
-  - Newest first: the handover commit, `4d4853e`, `3c4ffb8` (= origin/main), `f0f8a19`, `a947eb9` (81f), `5ae0b51` (#371).
+  - Newest first: this handover's commit, `6d46958` (81g2), `6c83f0a` (81g1), `5cddf0f`, `4d4853e`, `3c4ffb8` (= origin/main).
   - Nothing uncommitted.
 - **origin/main** is `3c4ffb8`. No PR is open. The repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: never touched. Its `.wrangler/` is untracked and not ours.
 - **Gitignored but present:**
-  - `dist/`, built at 81f's code;
-  - `artifacts/mutate81f.py` and its `-out/` (a runner template: copy it for 81g).
+  - `dist/`, built at 81g2's code;
+  - `artifacts/mutate81f.py` and its `-out/` (a runner template: copy it for 81g's mutation in 81g4).
 - **Nothing is running.** Nothing is in production.
 
 ## Verified vs not
-- **Verified in CI and merged:** 81e1, 81e2 (#371) and 81f (#372).
+- **Verified locally:**
+  - 81g1 and 81g2: the full suite (15,409 passed), typecheck, lint on the changed files, `build:tv` with every budget ok, rights-names.
+  - 81g2's tests: 5 examples and 2 property tests (scoped caps, orphans, joins per scope; default lists made apart in two scopes end one per scope), plus scoped ids in the idempotence property.
 - **Not yet:**
-  - anything on a real TV (option C);
-  - the backup logins gap above (found, not fixed).
+  - CI for 81g1 and 81g2 (their PR goes with 81g4's);
+  - mutation for 81g (planned in 81g4);
+  - anything on a real TV (option C).
 - **Migrations and deploys:** none. Definition of Done items 3-4 are N/A until step 34.
 
 ## Gotchas and lessons
-**This leg (357):**
-- **A field added to `ViewerData` must also be read in `dataOf`** (viewers.ts). Otherwise `eachViewer` (re-match, source removal) drops it. Memory `iptv-data-layer-test-gotchas`, leg 357.
-- **An e2e seed with a value set hides the "nothing set" path.** The first mutation run's survivor was an early return for a viewer with no `prefs`. Seed one viewer with none.
-- **Overlapping the next step with CI works** (memory `iptv-relay-overlap-ci`): build it uncommitted, and commit only after the PR merges.
-- **CI flakes seen** (memory `iptv-ci-media-ffmpeg-apt`, leg 357):
-  - `sync-tvs-api.spec.ts:511` (80h1), first sighting;
-  - text-fit at XX:59 (check the failure's timestamp);
-  - `telemetry.spec.ts:423`.
-  All three passed on `gh run rerun <run> --failed` once the run had ended.
-- **Sizes after 81f** (memory `iptv-tv-bundle-polyfills`): main.js 496.9 (3.1 KB left), query worker 142.5, **sync worker 145.0**, ingest 125.0, startup.js 27.0, settings.js 191.3.
-- **Don't `cd` in Bash.** It moves this session's folder (harmless here, since it was the worktree).
+**This leg (358):**
+- **The merge caps and joins by kind, for the whole section.** That's why viewers' items needed scopes (81g2). A scoped id only counts as scoped in a layout with `scoped`. Never give `scoped` to `settings` (`w:ac/dc` would read as scope `ac`).
+- **Lids are base64url** (`newListId` in packages/crypto/src/sync.ts) and content keys start `<letter>:`, so neither can look scoped.
+- **The idempotence property's `docArb` now draws scoped ids too.** A merge change that breaks the fixed point with scopes shows up there.
+- **Sizes after 81g2** (memory `iptv-tv-bundle-polyfills`): **sync worker 145.6** (4.4 KB left), backup 127.5, query 142.5, main.js 496.9 (unchanged), startup.js 27.0.
+- **Don't `cd` in Bash.** This leg did once by mistake; the session's folder moved to `packages/data/src` in the worktree. Harmless, but keep to absolute paths.
 
-**Still true from earlier legs** (full lists: `git show 9b6fb21:HANDOVER.md`, `git show 1d62f41:HANDOVER.md`):
-- **`lockState()` waits for every catalog.** Never read it before the first paint; `profile()` is cheap and carries `kids`.
-- **`LockState.kids` and `LoadedProfile.kids` are optional:** read them as `=== true`.
+**Still true from earlier legs** (full lists: `git show 5cddf0f:HANDOVER.md`, `git show 9b6fb21:HANDOVER.md`):
+- **A field added to `ViewerData` must also be read in `dataOf`** (viewers.ts). Otherwise `eachViewer` drops it.
+- **An e2e seed with a value set hides the "nothing set" path.** Seed one viewer with none.
+- **Overlapping the next step with CI works** (memory `iptv-relay-overlap-ci`).
+- **CI flakes** (memory `iptv-ci-media-ffmpeg-apt`): `sync-tvs-api.spec.ts:511`, text-fit at XX:59, `telemetry.spec.ts:423`. Each passed on `gh run rerun <run> --failed` once the run had ended.
+- **`lockState()` waits for every catalog.** Never read it before the first paint; `profile()` is cheap and carries `kids`. `LockState.kids` and `LoadedProfile.kids` are optional: read them as `=== true`.
 - **Pages under `apps/tv/src/startup/` never import `apps/tv/src/settings/*`.**
-- **Mutation:**
-  - check each kill's assertion;
-  - e2e mutants run the whole spec;
-  - never edit sources while e2e or mutation runs.
+- **Mutation:** check each kill's assertion; e2e mutants run the whole spec; never edit sources while e2e or mutation runs.
 - **Worker code:** no zod, no `.split(`, `Map`, `Set`, `new RegExp` or array spread in new code.
 - **Never run prettier.**
 - **Load flakes:** `test/tv-data-engine-extras.test.ts`, `relay-check.test.ts`.
@@ -110,7 +123,7 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
 - **TVs:** 79f, 80i and 81h wait (option C). Samsung smoke every 5th leg, only if the TV answers by itself.
 
 ## Open decisions and gates
-All are in [docs/omar-checklist.md](docs/omar-checklist.md). This leg added none. Still waiting:
+All are in [docs/omar-checklist.md](docs/omar-checklist.md). This leg added none. One may come: the sync worker's 150 KB budget, if 81g3 + 81g4 don't fit in 4.4 KB. Still waiting:
 - §2's calls;
 - §3's privacy line and counsel;
 - §5's 50 live rooms per address;
