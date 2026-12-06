@@ -19,6 +19,21 @@ export const BUDGETS = {
 
 export type BudgetKind = keyof typeof BUDGETS;
 
+/**
+ * Workers with a budget of their own, by entry file name; every other worker has `BUDGETS.worker`.
+ * The sync worker carries the merge, every section and the viewers' projection (RELAY step 81g4):
+ * Omar raised its budget alone to 160 KB on 2026-12-06 (leg 359's question, option 1 of 3).
+ */
+export const WORKER_BUDGETS: Readonly<Record<string, number>> = {
+  'sync.worker.ts': 160 * 1024,
+};
+
+/** The budget of the worker whose entry is `entry` (a path with either slash, or a file name). */
+export function workerBudget(entry: string): number {
+  const name = entry.slice(Math.max(entry.lastIndexOf('/'), entry.lastIndexOf('\\')) + 1);
+  return Object.prototype.hasOwnProperty.call(WORKER_BUDGETS, name) ? (WORKER_BUDGETS[name] as number) : BUDGETS.worker;
+}
+
 export interface BudgetResult {
   readonly label: string;
   readonly kind: BudgetKind;
@@ -30,14 +45,16 @@ export interface BudgetResult {
   readonly inlined: number;
 }
 
-/** `inlined`: bytes of `code` that are inlined worker strings and don't count here. */
-export function checkBudget(label: string, kind: BudgetKind, code: string, inlined = 0): BudgetResult {
+/**
+ * `inlined`: bytes of `code` that are inlined worker strings and don't count here. `limit`: the
+ * budget, when it isn't the kind's (a worker in `WORKER_BUDGETS`).
+ */
+export function checkBudget(label: string, kind: BudgetKind, code: string, inlined = 0, limit: number = BUDGETS[kind]): BudgetResult {
   const size = Buffer.byteLength(code, 'utf8');
   if (!Number.isInteger(inlined) || inlined < 0 || inlined > size) {
     throw new RangeError(`${label}: ${inlined} inlined bytes in a file of ${size}`);
   }
   const bytes = size - inlined;
-  const limit = BUDGETS[kind];
   return { label, kind, bytes, limit, ok: bytes <= limit, inlined };
 }
 
@@ -53,7 +70,7 @@ export interface BudgetedBundle {
 /**
  * The budgets of one TV build: the main bundle's own code against the main budget, each lazy
  * file's own code against the lazy budget, and each worker (with anything inlined into it)
- * against the worker budget.
+ * against its own budget (`workerBudget`).
  */
 export function bundleBudgets(
   label: string,
@@ -64,7 +81,7 @@ export function bundleBudgets(
   return [
     checkBudget(label, 'main', bundle.code, bundle.inlinedBytes),
     ...(bundle.lazy ?? []).map((file) => checkBudget(lazyLabel(file.fileName), 'lazy', file.code, file.inlinedBytes)),
-    ...bundle.workers.map((worker) => checkBudget(workerLabel(worker), 'worker', worker.code)),
+    ...bundle.workers.map((worker) => checkBudget(workerLabel(worker), 'worker', worker.code, 0, workerBudget(worker.entry))),
   ];
 }
 
