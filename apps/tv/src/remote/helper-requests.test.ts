@@ -63,6 +63,7 @@ function setup(options: { readonly noSettings?: boolean } = {}) {
           captionBg: 'none',
           captionColor: 'cyan',
           largeText: state.large,
+          theme: 'dark',
         };
       },
       setLargeText: (on) => {

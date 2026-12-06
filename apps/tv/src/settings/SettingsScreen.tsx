@@ -26,10 +26,10 @@ import { MAPPING_SCREEN } from './mapping-state';
 import { MappingReading } from '../guide/MappingReading';
 import { MappingPage } from './MappingPage';
 import { PARENTAL_SCREENS } from './parental-page';
-import { PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_SCREEN } from './player-settings';
+import { APPEARANCE_SCREEN, PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_SCREEN } from './player-settings';
 import { CONNECTION_SCREEN, TEST_SCREEN } from './connection-check';
 import { ConnectionPage, TestStreamPage } from './ConnectionPage';
-import { PlayerAccessPage, PlayerSettingsPage } from './PlayerSettingsPage';
+import { AppearancePage, PlayerAccessPage, PlayerSettingsPage } from './PlayerSettingsPage';
 import { PRAYER_REMOVE_SCREEN, PRAYER_SCREEN, PRAYER_TIME_SCREEN } from './prayer-page';
 import { PrayerTimePage, PrayerTimesPage } from './PrayerPage';
 import { ABOUT_DOC_SCREEN, ABOUT_INFO_SCREEN, ABOUT_SCREEN } from './about-page';
@@ -444,6 +444,7 @@ export function itemText(t: Translate, id: SettingsItem): { name: string; hint: 
   if (id === 'language') return { name: t('settings.language'), hint: languageLine() };
   if (id === 'parental') return { name: t('settings.parental'), hint: t('settings.parentalHint') };
   if (id === 'player') return { name: t('settings.player'), hint: t('settings.playerHint') };
+  if (id === 'appearance') return { name: t('settings.appearance'), hint: t('settings.appearanceHint') };
   if (id === 'report') return { name: t('settings.report'), hint: t('settings.reportHint') };
   if (id === 'connection') return { name: t('settings.connection'), hint: t('settings.connectionHint') };
   if (id === 'about') return { name: t('settings.about'), hint: t('settings.aboutHint') };
@@ -958,6 +959,7 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
       {settings.prayer !== null && focus.screen === PRAYER_TIME_SCREEN && <PrayerTimePage i18n={i18n} binding={binding} page={settings.prayer} />}
       {settings.player !== null && focus.screen === PLAYER_SETTINGS_SCREEN && <PlayerSettingsPage i18n={i18n} binding={binding} page={settings.player} />}
       {settings.player !== null && focus.screen === PLAYER_ACCESS_SCREEN && <PlayerAccessPage i18n={i18n} binding={binding} page={settings.player} />}
+      {settings.player !== null && focus.screen === APPEARANCE_SCREEN && <AppearancePage i18n={i18n} binding={binding} page={settings.player} />}
       {settings.connection !== null && focus.screen === CONNECTION_SCREEN && <ConnectionPage i18n={i18n} binding={binding} check={settings.connection} />}
       {focus.screen === HELP_SCREEN && <HelpListPage i18n={i18n} binding={binding} />}
       {focus.screen === HELP_TOPIC_SCREEN && <HelpTopicPage i18n={i18n} binding={binding} page={settings.help} />}

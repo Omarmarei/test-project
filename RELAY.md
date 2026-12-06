@@ -4275,7 +4275,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - **Later parts, noted now:**
       - 82b's Appearance page goes in settings.js (191.3 of 200 KB).
       - 82d's grid view is live-screen code, which is main.js's. Plan it as a lazy file, as the start's screens are (startup.js). If it can't be one, that's a question for Omar then.
-  - [ ] 82a. **Themes.**
+  - [x] 82a. **Themes.** Done in legs 363-364 (82a1-82a3), PR #374.
     - `html[data-theme]`, with a light theme and two more.
     - A contrast test per theme.
     - The hard-coded colours move to tokens.
@@ -4324,7 +4324,15 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - **Done when:**
           - unit tests and the e2e pass;
           - `build:tv` is within budgets (main.js about +0.4 KB).
-      - [ ] 82a3. **By eye, fixes and the PR.**
+      - [x] 82a3. **By eye, fixes and the PR.**
+        - **Done in leg 364.**
+          - **The walk:** a second test in `e2e/themes.spec.ts` (en-US, about 66 s) walks light, contrast and black: an alert over live, the guide and its menu, a programme's details, movies and a film, series and a show, home, search with results, the own keyboard, the PIN pad, Settings › Sources and Player, "Who's watching?" and the Viewers page. That's 16 screens × 3 themes, 48 screenshots, plus the first test's 24 (live, Settings and the player × 4 themes × en and ar). Dark's other screens are the text-fit spec's. The mock's logos are transparent 1x1 PNGs, so the walk serves a white-art SVG logo (`page.route`), as many providers' are.
+          - **Looked at by eye:** all 48 and the first test's light, contrast and black ones.
+          - **Fixed: a picture's plate.** In light, a white logo vanished on the white tile, and a posterless tile's caption sat on a pale gradient. The new theme colour `--color-plate` (29 now) is dark in every theme (light's is dark's #1d2733; contrast and black use their raised surface). `.z-tile`, `.movie__poster` and `.show__poster` draw on it, with text in `--color-on-scrim`. Dark looks the same as before.
+          - **Looked fine, left as they are:** the focus ring on light surfaces; the avatars' letters (dark on coral in contrast and black, white on dark orange in light); the light "Catch-up" badge, a white pill; the PIN pad's digit boxes, a faint border, as in dark. There are no text shadows outside the player, and the live preview's surround is off in these shots (preview off). The pairing QR stays black on white.
+          - **Tests:** ui-tokens.test.ts +4: per theme, the plate is no lighter than dark's raised surface, and white, on-scrim and on-scrim-muted text are 4.5:1 on it. The walk checks the drawn plate and its text colour on a movie tile, the film's and the show's poster boxes, home's logo tile and a logo-less tile's channel name.
+          - **Docs:** architecture.md's UI section has a "Themes" bullet: the four, per TV, one block each, the player's `:not` rule, pictures and the plate, what isn't themed, and the tests.
+          - **Mutation:** unit 4/4 and e2e 4/4 (the walk by `file:line`), controls survived, each kill at its own check (`artifacts/mutate82a.py`).
         - Check every screenshot of each theme by eye, using the text-fit spec's screen list. Fix what's wrong. Likely:
           - channel logos made for dark backgrounds need a plate;
           - text shadows outside the player;
@@ -4334,8 +4342,20 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - **Done when:** standard done; the screenshots of each theme are checked by eye and listed in the log row.
   - [ ] 82b. **The Appearance page.** Theme, list density, logo size, guide density and channel view, kept in `player.options`.
     - **Done when:** standard done.
+    - **Refined in leg 365 (2026-12-06), against the code** (no question for Omar: each is a choice inside the plan):
+      - **A Settings row of its own, "Appearance", right after "Player"** (`SETTINGS_ITEMS`). The theme is the whole app's, not the player's, so it isn't a page under Player as Accessibility is. Listed whenever Settings has the player's options (main always gives them).
+      - **The page is a third page of `player-settings.ts`** (`APPEARANCE_SCREEN = 'appearance'`, `openAppearance()`), beside Player and Accessibility. It shares their row machinery: OK goes round, LEFT/RIGHT towards the reading end, the window. That is the cheapest way in settings.js (191.3 of 200 KB).
+      - **Rows now: Theme and Larger text.**
+        - Theme: Dark, Light, High contrast, Black (`THEMES`' order). Its line says the player stays dark.
+        - Larger text is the same setting as Accessibility's row (one signal, one setter), shown on both pages. It stays in Accessibility, so the phone helper and the Accessibility specs don't move.
+        - 82c adds density and logo size, 82d the channel view, 82e guide density, each in its own step. No disabled rows for them now.
+      - **The phone helper doesn't get the theme.** ADR-017 lists what a helper can do (six prefs), and a theme would need the protocol, the phone page and the relay. The theme is the room's choice, made at the TV. It can be a later step if Omar wants it.
+      - **Applied at once:** main's `player` options gain `theme` in `values()` and `setTheme` (`memory.setTheme` + `appearance.setTheme`), about 0.1 KB in main.js. The page's English words go in en.ts as every Settings word does (about 0.3 KB in main.js), Arabic in ar.ts.
+      - **Later, if main.js runs short:** Settings' English could become a lazy part (`en-settings.ts`, as en-viewers.ts) and free several KB. Not in 82b.
+      - **Touch list:** settings-items.ts, settings-state.ts (`SETTINGS_SCREENS`, `listed`, `onSelect`), player-settings.ts, PlayerSettingsPage.tsx (the page's view), SettingsScreen.tsx (`itemText`, the page's paint), main.tsx, en.ts, ar.ts. Tests: player-settings(-view).test.ts, the four files of leg 294, helper-prefs' fixtures, themes.spec.ts (a Settings change that sets `data-theme` at once and is kept through a restart, en and ar), text-fit.spec.ts (the new page), and the specs that step between "Player" and "Language".
   - [ ] 82c. **Density and logo size** through the row scale, with the text-fit matrix (density × Larger text × en and ar).
     - **Done when:** standard done.
+    - **Note from leg 365 (main.js 497.7 of 500 after 82b):** Settings' English words are in en.ts, so main.js pays for every new row's words (about 0.3 KB a page). If 82c's words and code won't fit in about 1 KB, its refinement first plans moving Settings' English into a lazy part (`en-settings.ts`, as en-viewers.ts; the "five places" list is in memory iptv-i18n-on-demand). settings.js is 192.7 of 200.
   - [ ] 82d. **A channel grid view** on the live screen (VirtualGrid, RTL).
     - **Done when:** standard done.
   - [ ] 82e. **Guide density.** Rows per screen and the timeline's width.
@@ -4698,3 +4718,4 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
 | 361 | 2026-12-06 | 81g4 part 2: **the `viewers` section and the unit mutation done** (partial: the e2e and the PR left) | Took leg 360's uncommitted section (checked against its transcript), fixed the tests it broke, +16 tests (2 properties); the cascade of a removed viewer's items. Mutation 42/43 (1 equivalent). Full suite 15,446, typecheck, lint, `build:tv` all ok (sync 153.0 of 160). | `2dbdf21`, see 81g4 |
 | 362 | 2026-12-06 | **81g4 and 81g done**: the e2e, its mutation and PR #373 | sync-tvs-api.spec.ts 81g4 (two TVs, A ar-SA, B en-US: viewers with lists and a kids allow-list across, a removal across with its items tombstones in the household's document, the fallback to the main viewer, no name crossing the server) and backup-logins.spec.ts' 81g1 case (ar). E2e mutation 5/5 (control survived). Full suite 15,446, typecheck, lint, both specs whole (7 passed). PR #373 merged on green CI. | `91a111d`, `dabab75` |
 | 363 | 2026-12-06 | 82 refined and 82a split in three; **82a1 and 82a2 done** (unpushed to main: their PR goes with 82a3's) | **Refined:** CSS lands in app.css (no budget), the theme is each TV's (`player.options.theme`, 81f's rule), four themes (dark, light, high contrast, black). **82a1:** palettes in tokens.css under `html[data-theme]:not([data-player='on'])`, picture colours the same in every theme, the literals moved to tokens; ui-tokens.test.ts 8 → 24 tests; mutation 16/16. **82a2:** the theme kept, read and applied at the start; e2e/themes.spec.ts en/ar with 24 screenshots; mutation 7/7 unit, 3/3 e2e. Full suite, typecheck, lint, `build:tv` (main.js 497.3 of 500). Nothing deployed. Next: 82a3 (by eye, fixes, docs, the PR). | `2e758dd`, `7628eaf`, `882a2fa` |
+| 364 | 2026-12-06 | **82a3 and 82a done**: every screen by eye, a picture's plate, docs; PR #374 merged | **By eye:** a walk of 16 screens × light, contrast and black in themes.spec.ts (en-US, with a white-art logo routed in), 48 screenshots plus the first test's 24: alert, guide, guide menu, programme, movies, movie, series, show, home, search, keyboard, PIN pad, Sources, Player, Who's watching?, Viewers. **Fixed:** white logos and posterless captions on light tiles: `--color-plate` (29 theme colours), dark in every theme, under tiles and poster boxes. ui-tokens +4 tests; architecture.md "Themes". Mutation unit 4/4, e2e 4/4. Full suite 15,470, typecheck, lint, `build:tv`. PR #374 (82a1-82a3) merged on green CI (10 checks). Omar raised the relay cap to 500 (watcher restarted). | `749f734`, `a228548` |

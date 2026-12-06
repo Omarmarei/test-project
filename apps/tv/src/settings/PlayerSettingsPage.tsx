@@ -1,13 +1,13 @@
 import type { FocusBinding, ItemBinding } from '@lablo/ui';
 import { useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../i18n';
-import type { CaptionBackground, CaptionColor } from '../player/appearance';
+import type { CaptionBackground, CaptionColor, Theme } from '../player/appearance';
 import type { TrackLang } from '../player/player-memory';
 import { PICTURE_TEXT } from '../player/PlayerScreen';
 import { SIZE_KEYS } from '../player/TrackMenuPanel';
 import type { SleepTimer } from '../player/watch-guard';
 import type { PlayerSettings, PlayerValueRow, PlayerValues } from './player-settings';
-import { PLAYER_ACCESS_ROWS, PLAYER_SETTINGS_ROWS } from './player-settings';
+import { APPEARANCE_ROWS, PLAYER_ACCESS_ROWS, PLAYER_SETTINGS_ROWS } from './player-settings';
 import { settingsWindow } from './settings-window';
 
 /**
@@ -20,6 +20,7 @@ import { settingsWindow } from './settings-window';
  * "Preview while browsing" (step 67c2) is On or Off with a line that says what it shows.
  * "Accessibility" (step 55), the last row, is drawn as the settings list's rows are (its name and
  * what its page holds, no value); its page draws step 43's three rows as this page draws its own.
+ * Settings › "Appearance" (step 82b) draws its rows the same way: the theme, then "Larger text".
  */
 
 /** What the rows show: the page's values, and the sleep timer as it stands. */
@@ -33,6 +34,7 @@ function rowClass(base: string, item: ItemBinding): string {
 
 const BACKGROUND_TEXT: Readonly<Record<CaptionBackground, MessageKey>> = { dark: 'playerSettings.bg.dark', none: 'playerSettings.bg.none', solid: 'playerSettings.bg.solid' };
 const COLOR_TEXT: Readonly<Record<CaptionColor, MessageKey>> = { white: 'playerSettings.color.white', yellow: 'playerSettings.color.yellow', cyan: 'playerSettings.color.cyan', green: 'playerSettings.color.green' };
+const THEME_TEXT: Readonly<Record<Theme, MessageKey>> = { dark: 'appearance.theme.dark', light: 'appearance.theme.light', contrast: 'appearance.theme.contrast', black: 'appearance.theme.black' };
 
 /** A track language in words; `none` for `null` ("Same as the app", "Off"). */
 function langText(t: AppI18n['t'], lang: TrackLang | null, none: string): string {
@@ -54,6 +56,7 @@ export function playerRowText(i18n: AppI18n, row: PlayerValueRow, values: Player
   if (row === 'captionColor') return { name: t('playerSettings.captionColor'), value: t(COLOR_TEXT[values.captionColor]), hint: t('playerSettings.captionColorHint') };
   if (row === 'largeText') return { name: t('playerSettings.largeText'), value: t(values.largeText ? 'playerSettings.on' : 'playerSettings.off'), hint: t('playerSettings.largeTextHint') };
   if (row === 'preview') return { name: t('playerSettings.preview'), value: t(values.preview ? 'playerSettings.on' : 'playerSettings.off'), hint: t('playerSettings.previewHint') };
+  if (row === 'theme') return { name: t('appearance.theme'), value: t(THEME_TEXT[values.theme]), hint: t('appearance.themeHint') };
   if (row === 'buffer') {
     const stable = values.buffer === 'stable';
     return { name: t('playerSettings.buffer'), value: t(stable ? 'playerSettings.stable' : 'playerSettings.fast'), hint: t(stable ? 'playerSettings.stableHint' : 'playerSettings.fastHint') };
@@ -63,8 +66,9 @@ export function playerRowText(i18n: AppI18n, row: PlayerValueRow, values: Player
   return { name: t('playerSettings.sleep'), value: t('playerSettings.sleepFor', { n: sleep.minutes }), hint: t('playerSettings.sleepUntil', { time: i18n.time(new Date(sleep.until)) }) };
 }
 
-/** A row's value as stored (`data-value`): a language, `app` or `off`, a size, a mode, `on` or `off`, the hours or the minutes, `fast` or `stable`. */
+/** A row's value as stored (`data-value`): a language, `app` or `off`, a size, a mode, `on` or `off`, the hours or the minutes, `fast` or `stable`, a theme. */
 function rawValue(row: PlayerValueRow, values: PlayerShown): string {
+  if (row === 'theme') return values.theme;
   if (row === 'audio') return values.audio ?? 'app';
   if (row === 'subtitles') return values.subtitles ?? 'off';
   if (row === 'clock') return values.clock ? 'on' : 'off';
@@ -92,6 +96,7 @@ function shown(page: PlayerSettings): PlayerShown {
     captionBg: page.captionBg.value,
     captionColor: page.captionColor.value,
     largeText: page.largeText.value,
+    theme: page.theme.value,
     sleep: page.sleep(),
   };
 }
@@ -161,6 +166,27 @@ export function PlayerAccessView({ i18n, page, item, top = 0, at }: { i18n: AppI
       </div>
     </div>
   );
+}
+
+/** Settings › "Appearance"'s page as drawn (step 82b), hook-free: the theme and "Larger text", from `top`. */
+export function AppearanceView({ i18n, page, item, top = 0, at }: { i18n: AppI18n; page: PlayerSettings; item: (index: number) => ItemBinding; top?: number; at?: number }) {
+  const values = shown(page);
+  const { from, to, height } = settingsWindow(top, APPEARANCE_ROWS.length, at);
+  return (
+    <div class="settings__page" data-testid="appearance">
+      <header class="settings__header">
+        <h1 class="settings__title">{i18n.t('settings.appearance')}</h1>
+      </header>
+      <div class="settings__items" role="menu" data-top={from} data-count={APPEARANCE_ROWS.length} style={{ '--settings-row': `${height}px` }}>
+        {APPEARANCE_ROWS.slice(from, to).map((row, n) => valueRow(i18n, row, values, item(from + n)))}
+      </div>
+    </div>
+  );
+}
+
+export function AppearancePage({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBinding; page: PlayerSettings }) {
+  const zone = useZone(binding, binding.nav.top, 'rows');
+  return <AppearanceView i18n={i18n} page={page} item={(i) => zone.item(i)} top={zone.position.top} at={zone.position.index} />;
 }
 
 export function PlayerSettingsPage({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBinding; page: PlayerSettings }) {

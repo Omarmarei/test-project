@@ -4,12 +4,15 @@ import { expect, test } from '@playwright/test';
 import { xtreamKey } from '@lablo/core';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { EN } from '../apps/tv/src/i18n/en';
+import { stripIsolates } from '../packages/core/src/bidi';
 import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { chips, toLastEntry } from './parental-steps';
 import { pinFields, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, toSettingsRow } from './settings-rows';
+import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 
 /**
  * The themes (RELAY step 82a2), on the mock's panel, in en-US and ar-SA.
@@ -23,6 +26,10 @@ import { openSettings, toSettingsRow } from './settings-rows';
  *
  * Screenshots of the live screen, Settings and the player in each theme, for checking by eye
  * (step 82a3): artifacts/screenshots/themes/.
+ *
+ * Settings › "Appearance" (step 82b), in both languages: its row after "Player", the theme changed
+ * there shown at once (`data-theme`, the colours) and kept in the profile, "Larger text" on the
+ * same page, and a restart on the kept theme.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots/themes');
 
@@ -64,6 +71,32 @@ function colours(page: Page): Promise<Colours> {
     const body = getComputedStyle(document.body);
     return { bg: body.backgroundColor, text: body.color, surface: body.getPropertyValue('--color-surface').trim() };
   });
+}
+
+/** A text as drawn, its isolates taken out. */
+async function text(page: Page, selector: string): Promise<string> {
+  return stripIsolates((await page.locator(selector).first().textContent()) ?? '');
+}
+
+/** The profile's `player.options` (absent: `null`), read from IndexedDB. */
+function storedOptions(page: Page): Promise<Record<string, unknown> | null> {
+  return page.evaluate(
+    () =>
+      new Promise<Record<string, unknown> | null>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const req = db.transaction('profile').objectStore('profile').get('current');
+          req.onsuccess = () => {
+            db.close();
+            const player = (req.result as { doc?: { player?: { options?: Record<string, unknown> } } } | undefined)?.doc?.player;
+            resolve(player?.options ?? null);
+          };
+          req.onerror = () => reject(req.error);
+        };
+      }),
+  );
 }
 
 /** No channel played last (the start stays on the live screen), and no preview. */
@@ -116,6 +149,91 @@ for (const { locale, tag } of [
         expect(await colours(page)).toEqual(COLOURS[theme]);
       });
     }
+
+    expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
+  });
+
+  test(`Settings › "Appearance" changes the theme at once and keeps it (${locale}, step 82b)`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const html = page.locator('html');
+    const words = tag === 'ar' ? AR : EN;
+    const theme = page.getByTestId('player-settings-theme');
+    /** The theme row's value: kept on the row, in its words, on `<html>`, in the page's colours and in the profile (none for dark). */
+    const shows = async (value: Theme): Promise<void> => {
+      await expect(theme).toHaveAttribute('data-value', value);
+      expect(await text(page, '[data-testid=player-settings-theme-value]')).toBe(words[`appearance.theme.${value}`]);
+      if (value === 'dark') await expect(html).not.toHaveAttribute('data-theme');
+      else await expect(html).toHaveAttribute('data-theme', value);
+      expect(await colours(page)).toEqual(COLOURS[value]);
+      await expect.poll(async () => (await storedOptions(page))?.['theme'] ?? null).toBe(value === 'dark' ? null : value);
+    };
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await settled(live);
+    await restartWith(page, { player: player('dark') }, `/?locale=${locale}`);
+    await remote.expectFocus('live/channels/0', 20_000);
+    await settled(page.getByTestId('live'));
+
+    await test.step('the row after "Player", its page on Dark', async () => {
+      await openSettings(remote, next);
+      await toSettingsRow(remote, 'appearance');
+      expect(await text(page, '[data-testid=settings-appearance] .settings__name')).toBe(words['settings.appearance']);
+      expect(await text(page, '[data-testid=settings-appearance] .settings__hint')).toBe(words['settings.appearanceHint']);
+      await remote.go('UP', settingsRow('player'));
+      await remote.go('DOWN', settingsRow('appearance'));
+      await remote.go('OK', 'appearance/rows/0');
+      expect(await text(page, '[data-testid=appearance] .settings__title')).toBe(words['settings.appearance']);
+      expect(await text(page, '[data-testid=player-settings-theme] .settings__hint')).toBe(words['appearance.themeHint']);
+      await expect(page.locator('[data-testid=appearance] [role=menu]')).toHaveAttribute('data-count', '2');
+      await shows('dark');
+    });
+
+    await test.step('each theme at once, the reading end key or OK stepping it; the end key stops at Black', async () => {
+      await remote.press(next);
+      await shows('light');
+      await page.screenshot({ path: path.join(SHOTS, `${tag}-appearance-light.png`), animations: 'disabled' });
+      await remote.press('OK');
+      await shows('contrast');
+      await page.screenshot({ path: path.join(SHOTS, `${tag}-appearance-contrast.png`), animations: 'disabled' });
+      await remote.press('OK');
+      await shows('black');
+      await remote.press(next);
+      await shows('black');
+      await remote.expectFocus('appearance/rows/0');
+    });
+
+    await test.step('"Larger text" on this page too, kept beside the theme', async () => {
+      const large = page.getByTestId('player-settings-largeText');
+      await remote.go('DOWN', 'appearance/rows/1');
+      await expect(large).toHaveAttribute('data-value', 'off');
+      await remote.press('OK');
+      await expect(large).toHaveAttribute('data-value', 'on');
+      await expect(html).toHaveAttribute('data-large-text', 'on');
+      await expect.poll(() => storedOptions(page)).toEqual({ preview: 'off', theme: 'black', largeText: 'on' });
+      await remote.press('OK');
+      await expect(html).not.toHaveAttribute('data-large-text', 'on');
+      await remote.go('BACK', settingsRow('appearance'));
+    });
+
+    await test.step('a restart keeps the theme; Dark again keeps none', async () => {
+      await page.goto(`/?locale=${locale}`);
+      await remote.expectFocus('live/channels/0', 20_000);
+      await settled(page.getByTestId('live'));
+      await expect(html).toHaveAttribute('data-theme', 'black');
+      expect(await colours(page)).toEqual(COLOURS.black);
+      await openSettings(remote, next);
+      await toSettingsRow(remote, 'appearance');
+      await remote.go('OK', 'appearance/rows/0');
+      await shows('black');
+      // Round from the last: Dark, the default, kept as no word at all.
+      await remote.press('OK');
+      await shows('dark');
+      await page.goto(`/?locale=${locale}`);
+      await remote.expectFocus('live/channels/0', 20_000);
+      await expect(html).not.toHaveAttribute('data-theme');
+      expect(await colours(page)).toEqual(COLOURS.dark);
+    });
 
     expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
   });
