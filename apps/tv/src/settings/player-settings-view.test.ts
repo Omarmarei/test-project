@@ -305,14 +305,15 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     expect(textOf(byTestId(root, 'player-settings-theme-value')[0])).toBe('High contrast');
     // The caption rows are Accessibility's alone.
     for (const name of ['captionBg', 'captionColor']) expect(byTestId(root, `player-settings-${name}`)).toEqual([]);
-    const arabic = AppearanceView({ i18n: ar, page: page({ ...START, theme: 'light' }), item: () => idle });
+    // The guide's density apart from the list's (each row reads its own value).
+    const arabic = AppearanceView({ i18n: ar, page: page({ ...START, theme: 'light', guideDensity: 'compact' }), item: () => idle });
     expect(textOf(walk(arabic).find((v) => propsOf(v)['class'] === 'settings__title'))).toBe('المظهر');
-    expect(['theme', 'largeText', 'density', 'logos', 'view', 'guideDensity'].map((name) => propsOf(byTestId(arabic, `player-settings-${name}`)[0])['data-value'])).toEqual(['light', 'off', 'normal', 'off', 'list', 'normal']);
+    expect(['theme', 'largeText', 'density', 'logos', 'view', 'guideDensity'].map((name) => propsOf(byTestId(arabic, `player-settings-${name}`)[0])['data-value'])).toEqual(['light', 'off', 'normal', 'off', 'list', 'compact']);
     expect(textOf(byTestId(arabic, 'player-settings-theme-value')[0])).toBe('فاتحة');
     expect(textOf(byTestId(arabic, 'player-settings-density-value')[0])).toBe('عادية');
     expect(textOf(byTestId(arabic, 'player-settings-logos-value')[0])).toBe('إيقاف');
     expect(textOf(byTestId(arabic, 'player-settings-view-value')[0])).toBe('قائمة');
-    expect(textOf(byTestId(arabic, 'player-settings-guideDensity-value')[0])).toBe('عادية');
+    expect(textOf(byTestId(arabic, 'player-settings-guideDensity-value')[0])).toBe('مدمجة');
   });
 
   it('reads the sleep timer as it stands at each draw: a timer that ended shows Off (step 39c)', () => {
