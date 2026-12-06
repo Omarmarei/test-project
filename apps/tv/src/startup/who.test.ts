@@ -284,6 +284,9 @@ describe("createWho: leaving a kids viewer for an adult asks the PIN (RELAY step
     await flush();
     expect(s.who.parental.pad.value).toMatchObject({ problem: 'wait' });
     expect(s.ended()).toBeUndefined();
+    // The pad waits as long as the worker said: digits do nothing meanwhile.
+    typePin(s.who, '2222');
+    expect(s.engine.switches).toHaveLength(2);
   });
 
   it('goes on (the profile read again) when the viewer went while the pad was up', async () => {

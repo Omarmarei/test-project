@@ -20,10 +20,12 @@ import { misfits } from './text-fit';
  * Checked: one viewer starts on the live screen with nothing asked; three viewers (the main one,
  * an adult with a favourite of its own, a kids viewer) ask, the focus on the viewer stored, the
  * tiles' names, "Viewer 3" for one with no name and "Kids", every word in its box; Back starts as
- * the viewer stored (no favourites); the adult picked starts with its favourites, and the next
- * start's focus is on it; the kids viewer is free from an adult; leaving it for the main one asks
- * the PIN: Back on the pad comes back to the tiles, a wrong PIN stays on the pad, the right one
- * starts as the main viewer; with "Larger text" the picker has it, every word in its box.
+ * the viewer stored (no favourites); the adult picked starts with its favourites and, on Home, its
+ * own channels played last (main's own read), and the next start's focus is on it; the kids viewer
+ * is free from an adult; leaving it for the main one asks the PIN: Back on the pad comes back to
+ * the tiles, a wrong PIN stays on the pad, the right one starts as the main viewer; with "Larger
+ * text" the picker has it, every word in its box; startup.js not loaded starts as the viewer
+ * stored; a profile with viewers and no source goes to onboarding with nothing asked.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const PIN = '2468';
@@ -31,7 +33,10 @@ const FIRST = ordered[0]!;
 const KEY = `x:s1:live:${FIRST.id}`;
 const OPEN_GROUP = catalog.liveCategories.find((c) => c.id === FIRST.categoryId)!.name;
 
-/** The main viewer, an adult with one favourite in its list, and a kids viewer with no name. */
+/** A channel played last as the profile keeps it (`channels`, step 28b2), from "All channels". */
+const played = (at: number) => ({ item: { key: `x:s1:live:${ordered[at]!.id}`, src: 's1', kind: 'live', name: ordered[at]!.name, url: '' }, number: at + 1, category: null, index: at, started: 1 });
+
+/** The main viewer, an adult with one favourite in its list and a channel played last of its own, and a kids viewer with no name. */
 const VIEWERS = [
   { id: 'main', name: null, colour: 0, kind: 'adult' },
   {
@@ -44,7 +49,7 @@ const VIEWERS = [
       favouriteLists: [{ id: 'f1', name: null, keys: [KEY] }],
       progress: {},
       shows: {},
-      channels: [],
+      channels: [played(1)],
     },
   },
   { id: 'kid', name: null, colour: 1, kind: 'kids', kids: { lists: [], groups: [{ src: 's1', kind: 'live', name: OPEN_GROUP }] } },
@@ -102,6 +107,17 @@ async function onLive(page: Page, remote: RemoteDriver): Promise<void> {
   await settled(page.getByTestId('live'));
 }
 
+/** Home by the live header's fourth button, from the channels' first row: the names on its "Recent channels". */
+async function recentOnHome(page: Page, remote: RemoteDriver, forward: 'LEFT' | 'RIGHT'): Promise<string[]> {
+  await remote.go('UP', 'live/header/0');
+  for (let i = 1; i <= 3; i += 1) await remote.go(forward, `live/header/${i}`);
+  await remote.press('OK');
+  await settled(page.getByTestId('home-screen'));
+  const names = page.locator('[data-testid=home-channels] .z-tile__title');
+  await expect(names.first()).toBeVisible();
+  return (await names.allTextContents()).map(stripIsolates);
+}
+
 for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
   { locale: 'ar-SA', tag: 'ar' },
@@ -126,7 +142,7 @@ for (const { locale, tag } of [
     });
 
     await test.step('three viewers ask, the focus on the viewer stored, every word in its box', async () => {
-      await restartWith(page, { viewers: VIEWERS, parental: pinFields(PIN) }, `/?locale=${locale}`);
+      await restartWith(page, { viewers: VIEWERS, parental: pinFields(PIN), channels: [played(2)] }, `/?locale=${locale}`);
       await remote.expectFocus('who/viewers/0', 20_000);
       const who = page.getByTestId('who');
       await expect(who).toHaveAttribute('data-language', tag);
@@ -157,6 +173,10 @@ for (const { locale, tag } of [
       await onLive(page, remote);
       expect(await chips(page)).toContain(words['category.favourites']);
       expect(await storedViewer(page)).toBe('zed');
+      // What main reads from the profile itself is the picked viewer's too: Home's "Recent channels".
+      const recent = await recentOnHome(page, remote, next);
+      expect(recent).toContain(ordered[1]!.name);
+      expect(recent).not.toContain(ordered[2]!.name);
       await page.goto(`/?locale=${locale}`);
       await remote.expectFocus('who/viewers/1', 20_000);
     });
@@ -217,6 +237,13 @@ for (const { locale, tag } of [
       expect(asked).toBe(1);
       await expect(page.getByTestId('who')).toHaveCount(0);
       expect(await storedViewer(page)).toBe('kid');
+    });
+
+    await test.step('viewers but no source: onboarding, nothing asked', async () => {
+      await page.unrouteAll();
+      await restartWith(page, { sources: [] }, `/?locale=${locale}`);
+      await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^(language|disclaimer|consent|source)\//);
+      await expect(page.getByTestId('who')).toHaveCount(0);
     });
 
     expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
