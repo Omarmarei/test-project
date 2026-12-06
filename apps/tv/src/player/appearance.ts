@@ -20,6 +20,20 @@ export type CaptionColor = 'white' | 'yellow' | 'cyan' | 'green';
 export const CAPTION_COLORS: readonly CaptionColor[] = ['white', 'yellow', 'cyan', 'green'];
 export const DEFAULT_CAPTION_COLOR: CaptionColor = 'white';
 
+/**
+ * The app's colours (RELAY step 82a2): dark (the default, tokens.css `:root`), then the themes
+ * `<html data-theme>` names (tokens.css; the player stays dark in each). Each TV's own, like
+ * Larger text: `player.options.theme`.
+ */
+export type Theme = 'dark' | 'light' | 'contrast' | 'black';
+export const THEMES: readonly Theme[] = ['dark', 'light', 'contrast', 'black'];
+export const DEFAULT_THEME: Theme = 'dark';
+
+/** A stored word as a theme (anything unknown is the default). */
+export function asTheme(value: unknown): Theme {
+  return THEMES.indexOf(value as Theme) !== -1 ? (value as Theme) : DEFAULT_THEME;
+}
+
 /** A stored word as a background (anything unknown is the default). */
 export function asCaptionBackground(value: unknown): CaptionBackground {
   return CAPTION_BACKGROUNDS.indexOf(value as CaptionBackground) !== -1 ? (value as CaptionBackground) : DEFAULT_CAPTION_BACKGROUND;
@@ -34,20 +48,31 @@ export interface Appearance {
   readonly largeText: ReadonlySignal<boolean>;
   readonly captionBackground: ReadonlySignal<CaptionBackground>;
   readonly captionColor: ReadonlySignal<CaptionColor>;
+  readonly theme: ReadonlySignal<Theme>;
   setLargeText(on: boolean): void;
   setCaptionBackground(value: CaptionBackground): void;
   setCaptionColor(value: CaptionColor): void;
+  setTheme(value: Theme): void;
 }
 
-/** The values and what to do when large text changes (main sets `data-large-text` on `<html>`). */
-export function createAppearance(onLargeText: (on: boolean) => void): Appearance {
+/**
+ * The values and what to do when large text or the theme changes (main sets `data-large-text`
+ * and `data-theme` on `<html>`).
+ */
+export function createAppearance(onLargeText: (on: boolean) => void, onTheme: (value: Theme) => void = () => undefined): Appearance {
   const largeText = signal(false);
   const captionBackground = signal<CaptionBackground>(DEFAULT_CAPTION_BACKGROUND);
   const captionColor = signal<CaptionColor>(DEFAULT_CAPTION_COLOR);
+  const theme = signal<Theme>(DEFAULT_THEME);
   return {
     largeText,
     captionBackground,
     captionColor,
+    theme,
+    setTheme(value: Theme): void {
+      theme.value = value;
+      onTheme(value);
+    },
     setLargeText(on: boolean): void {
       largeText.value = on;
       // Lists' rows grow with the text (step 58a): set before anything draws them again.
@@ -64,7 +89,16 @@ export function createAppearance(onLargeText: (on: boolean) => void): Appearance
 }
 
 /** The app's own (main and the player read it; Settings changes it through main). */
-export const appearance: Appearance = createAppearance((on) => setLargeTextAttribute(document.documentElement, on));
+export const appearance: Appearance = createAppearance(
+  (on) => setLargeTextAttribute(document.documentElement, on),
+  (value) => setThemeAttribute(document.documentElement, value),
+);
+
+/** `<html data-theme>`: the theme's word, absent for the dark theme (tokens.css `:root`). */
+export function setThemeAttribute(root: Element, value: Theme): void {
+  if (value === DEFAULT_THEME) root.removeAttribute('data-theme');
+  else root.setAttribute('data-theme', value);
+}
 
 /** `<html data-large-text>`: `on` while large text is on, else absent. */
 export function setLargeTextAttribute(root: Element, on: boolean): void {
