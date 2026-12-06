@@ -10,7 +10,9 @@
   overflow: hidden;
   border: var(--focus-ring) solid transparent;
   border-radius: var(--radius-m);
-  background: var(--color-surface-raised);
+  /* A picture's ground in every theme (step 82a3): a white logo shows on it, and so does text. */
+  background: var(--color-plate);
+  color: var(--color-on-scrim);
   vertical-align: top;
   transition: border-color var(--motion-fast);
 }

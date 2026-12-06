@@ -55,7 +55,9 @@
   margin-right: var(--space-7);
   overflow: hidden;
   border-radius: var(--radius-m);
-  background: var(--color-surface-raised);
+  /* A picture's ground in every theme (step 82a3), and the title on it when there is no poster. */
+  background: var(--color-plate);
+  color: var(--color-on-scrim);
 }
 
 .movie__image {

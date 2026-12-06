@@ -107,7 +107,7 @@ describe('design tokens', () => {
 
   it('declares every theme colour again in each theme, as #rrggbb, and no picture colour (step 82a1)', () => {
     const colours = themeColours();
-    expect(colours).toHaveLength(28);
+    expect(colours).toHaveLength(29);
     for (const theme of THEMES) {
       const tokens = themeTokens(theme);
       for (const name of colours) expect([theme, name, tokens.get(name)]).toEqual([theme, name, expect.stringMatching(/^#[0-9a-f]{6}$/i)]);
@@ -224,6 +224,17 @@ describe.each(THEMES)('the %s theme', (theme) => {
         expect([key, surface, contrast(get(surface), get(key)) >= 3]).toEqual([key, surface, true]);
       }
     }
+  });
+
+  it("keeps a picture's plate dark, so a white logo and the text on it show (step 82a3)", () => {
+    // No lighter than the dark theme's own raised surface, where the logos were first drawn.
+    expect(luminance(get('--color-plate'))).toBeLessThanOrEqual(luminance(themeTokens('dark').get('--color-surface-raised') ?? ''));
+    for (const text of ['#ffffff', '--color-on-scrim', '--color-on-scrim-muted']) {
+      const colour = text.startsWith('#') ? text : get(text);
+      expect([text, contrast(get('--color-plate'), colour) >= 4.5]).toEqual([text, true]);
+    }
+    // A tile's focus ring is drawn on the page around it.
+    expect(contrast(get('--color-bg'), get('--color-focus'))).toBeGreaterThanOrEqual(3);
   });
 
   it("keeps a viewer's letter readable on each of its 8 colours, and the colours apart from the page (step 81c2)", () => {

@@ -15,6 +15,9 @@
   --color-bg: #0b0f14;
   --color-surface: #141b24;
   --color-surface-raised: #1d2733;
+  /* A picture's ground (step 82a3): a tile, a details screen's poster box. Dark in every theme,
+     since a channel's logo is mostly white art on a clear ground; text on it is --color-on-scrim. */
+  --color-plate: #1d2733;
   --color-surface-focus: #1c3f3c;
   --color-border: #2a3644;
   --color-border-memory: #3b4b5d;
@@ -126,6 +129,7 @@ html[data-theme='light']:not([data-player='on']) {
   --color-bg: #e9edf2;
   --color-surface: #f7f9fb;
   --color-surface-raised: #ffffff;
+  --color-plate: #1d2733;
   --color-surface-focus: #cfe9e5;
   --color-border: #c3ccd6;
   --color-border-memory: #8e9bab;
@@ -158,6 +162,7 @@ html[data-theme='contrast']:not([data-player='on']) {
   --color-bg: #000000;
   --color-surface: #0d0d0d;
   --color-surface-raised: #1a1a1a;
+  --color-plate: #1a1a1a;
   --color-surface-focus: #12324a;
   --color-border: #8c8c8c;
   --color-border-memory: #5a5a5a;
@@ -190,6 +195,7 @@ html[data-theme='black']:not([data-player='on']) {
   --color-bg: #000000;
   --color-surface: #0a0d10;
   --color-surface-raised: #151b22;
+  --color-plate: #151b22;
   --color-surface-focus: #10302d;
   --color-border: #232c36;
   --color-border-memory: #3b4b5d;
