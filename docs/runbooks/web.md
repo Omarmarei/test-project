@@ -1422,8 +1422,8 @@ the helpers it imports, `tools/engines/src/pair-phone.ts` and the harness's conf
 `LABLO_STAND_INS=1`: step 65a), runs `pnpm test:web` and `pnpm build:web` (with every production
 env name set to made-up values, step 65b; the phone and legal specs then expect R2's origin in the
 pages' policy, from `LABLO_E2E_R2_ACCOUNT_ID`), installs
-Chromium and runs `pnpm e2e:web` (the phone page and the TV's pairing), and uploads both
-projects' screenshots (`phone-screenshots`: `phone-*.png`, `pair-api-*.png`, `remote-*.png`). Since step 77d2 it also
+Chromium and runs `pnpm e2e:web` (the phone page and the TV's pairing), and when it fails uploads both
+projects' screenshots (`phone-screenshots`: `phone-*.png`, `pair-api-*.png`, `remote-*.png`; kept 3 days since 2026-12-06). Since step 77d2 it also
 runs for `apps/relay/` and the remote page's spec, whose fourth web server is the relay under `wrangler dev`
 (`WRANGLER_SEND_METRICS=false`); the build names the relay's dev origin (`LABLO_RELAY_ORIGIN`). Lint, typecheck and
 the unit tests run in `verify`.
