@@ -37,7 +37,8 @@ import { misfits } from './text-fit';
  * 104, row 5, is gone from the panel, as in player.spec.ts) and with "Preview while browsing" off
  * (step 67c2: the list at its full width with its next column), the list at "List density: Compact" beside the
  * preview and at full width (step 82c2: one-line rows; the programme on now only at full width), and with Large
- * logos beside the preview (step 82c3: the tightest rows), movies and a film, series and a
+ * logos beside the preview (step 82c3: the tightest rows), "Channel view: Grid"'s tiles beside the
+ * preview and at full width (step 82d: 2 and 4 columns), movies and a film, series and a
  * show, home, home's "Coming up for you" and a programme's details over it (step 68e2: three
  * reminders written into the profile, one on a channel with no logo, its name drawn instead; taken
  * out again after the look), search (empty, with results, and the app's own keyboard), the city
@@ -303,6 +304,18 @@ for (const { locale, tag } of [
         await remote.go('BACK', 'live/header/5');
         await remote.go('DOWN', 'live/channels/0');
       };
+      /** Settings › Appearance's fifth row, "Channel view" (step 82d), OK (List and Grid go round), then back on the first channel. */
+      const view = async (value: 'list' | 'grid'): Promise<void> => {
+        await openSettings(remote, next);
+        await toSettingsRow(remote, 'appearance');
+        await remote.go('OK', 'appearance/rows/0');
+        for (let i = 1; i <= 4; i += 1) await remote.go('DOWN', `appearance/rows/${i}`);
+        await remote.press('OK');
+        await expect(page.getByTestId('player-settings-view')).toHaveAttribute('data-value', value);
+        await remote.go('BACK', settingsRow('appearance'));
+        await remote.go('BACK', 'live/header/5');
+        await remote.go('DOWN', 'live/channels/0');
+      };
 
       await test.step('"Preview while browsing" off: the list at its full width with its next column (step 67c2)', async () => {
         await fresh();
@@ -340,6 +353,27 @@ for (const { locale, tag } of [
         await toggle('on');
         await density('normal');
         await expect(list).not.toHaveClass(/live__channels--compact/);
+      });
+
+      await test.step('"Channel view: Grid" (step 82d): the tiles beside the preview (2 columns), then at full width (4)', async () => {
+        await fresh();
+        await view('grid');
+        const list = page.getByTestId('channels');
+        await expect(list).toHaveClass(/live__grid/);
+        await expect(page.getByTestId('live-preview')).toHaveCount(1);
+        await expect(list).toHaveAttribute('data-columns', '2');
+        await expect(list.locator('.z-tile__subtitle').first()).toBeVisible({ timeout: 10_000 });
+        // With the logos above the captions (the grid shows them whatever "Channel logos" says).
+        await expect(list.locator('.z-tile__image').first()).toBeVisible({ timeout: 10_000 });
+        await look('live-grid');
+        await toggle('off');
+        await expect(list).toHaveAttribute('data-columns', '4');
+        await expect(list.locator('.z-tile__subtitle').first()).toBeVisible({ timeout: 10_000 });
+        await expect(list.locator('.z-tile__image').nth(8)).toBeVisible({ timeout: 10_000 });
+        await look('live-grid-wide');
+        await toggle('on');
+        await view('list');
+        await expect(list).not.toHaveClass(/live__grid/);
       });
 
       await test.step('movies and a film, series and a show, home', async () => {

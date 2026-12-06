@@ -7,7 +7,7 @@ import { LARGE_TEXT_ROWS, LAYOUT, SCREEN, listHeight, setRowScale, shownRowSize,
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FocusedChannel } from '../data/engine';
 import { POSTER_TIERS } from '../movies/posters';
-import type { Density, Logos } from '../player/appearance';
+import type { ChannelView, Density, Logos } from '../player/appearance';
 import type { LiveEngine, LiveRow, RailRef, Timers } from './live-state';
 import {
   CHANNELS_VISIBLE,
@@ -15,7 +15,12 @@ import {
   COMPACT_GAP,
   COMPACT_ROW,
   COMPACT_VISIBLE,
+  GRID_COLUMNS,
+  GRID_GAP,
+  GRID_NARROW_COLUMNS,
+  GRID_ROWS,
   channelRows,
+  channelShape,
   HEADER_GUIDE,
   HEADER_HOME,
   HEADER_MOVIES,
@@ -305,6 +310,7 @@ async function setup(
     previews?: boolean;
     density?: Density;
     logos?: Logos;
+    view?: ChannelView;
     tier?: () => 'full' | 'low';
   } = {},
 ) {
@@ -335,6 +341,7 @@ async function setup(
     ...(options.previews === undefined ? {} : { previews: options.previews }),
     ...(options.density === undefined ? {} : { density: options.density }),
     ...(options.logos === undefined ? {} : { logos: options.logos }),
+    ...(options.view === undefined ? {} : { view: options.view }),
     ...(options.tier === undefined ? {} : { tier: options.tier }),
   });
   if (options.settle !== false) await flush();
@@ -4157,5 +4164,140 @@ describe('"Channel logos" (RELAY step 82c3)', () => {
     t.live.dispose();
     t.clock.advance(POSTER_TIERS.full.restMs);
     expect(drawn(t)).toEqual([]);
+  });
+});
+
+describe('"Channel view" (RELAY step 82d)', () => {
+  const zone = (t: { live: { home: { zone(id: string): unknown } } }): Record<string, unknown> => t.live.home.zone('channels') as Record<string, unknown>;
+  /** Every channel with a logo of its own. */
+  const withLogos = (): FakeEngine => {
+    const engine = new FakeEngine();
+    engine.items = (src, catIdx, chunk) => chunkItems(src, catIdx, chunk).map((i) => ({ ...i, logo: `http://img.test/${i.key}.png` }));
+    return engine;
+  };
+  const logoOf = (t: { live: { row(i: number): LiveRow | null } }, i: number): string => t.live.row(i)!.item.logo!;
+  /** Of the first `n` channels, those whose logo the screen gives. */
+  const drawn = (t: { live: { row(i: number): LiveRow | null; logo(url: string | null): string | undefined } }, n: number): number[] =>
+    Array.from({ length: n }, (_, i) => i).filter((i) => t.live.logo(logoOf(t, i)) !== undefined);
+
+  it('lays tiles out by the layout constants: 4 columns in the list\'s area, 2 beside the preview, 5 rows under the storage line', () => {
+    expect([GRID_COLUMNS, GRID_NARROW_COLUMNS, GRID_ROWS, GRID_GAP]).toEqual([4, 2, 5, 24]);
+    const across = (n: number): number => n * LAYOUT.tileWidth + (n - 1) * GRID_GAP;
+    const area = LIVE.width - LIVE.railWidth - LIVE.columnGap;
+    expect(across(GRID_COLUMNS)).toBeLessThanOrEqual(area);
+    expect(across(GRID_COLUMNS + 1)).toBeGreaterThan(area);
+    expect(across(GRID_NARROW_COLUMNS)).toBeLessThanOrEqual(area - LIVE.columnGap - LIVE.previewWidth);
+    expect(across(GRID_NARROW_COLUMNS + 1)).toBeGreaterThan(area - LIVE.columnGap - LIVE.previewWidth);
+    expect(listHeight(GRID_ROWS, LAYOUT.tileHeight, GRID_GAP)).toBeLessThanOrEqual(LIVE_BODY - LIVE.storageLine);
+    expect(listHeight(GRID_ROWS + 1, LAYOUT.tileHeight, GRID_GAP)).toBeGreaterThan(LIVE_BODY - LIVE.storageLine);
+    expect(channelShape('grid', 'compact', true)).toEqual({ grid: true, columns: 2, rows: 5 });
+    expect(channelShape('grid', 'normal', false)).toEqual({ grid: true, columns: 4, rows: 5 });
+    expect(channelShape('list', 'compact', true)).toEqual({ grid: false, columns: 1, rows: COMPACT_VISIBLE });
+  });
+
+  it('starts in the grid: a grid zone of 2 columns beside the preview (4 without it), 5 rows, now/next asked for every tile in view', async () => {
+    const t = await setup({ view: 'grid' });
+    expect(t.live.view.value).toBe('grid');
+    expect(zone(t)).toMatchObject({ kind: 'grid', columns: 2, visibleRows: 5, neighbours: { start: 'rail', up: 'header' } });
+    t.clock.advance(GUIDE_DELAY_MS);
+    await flush();
+    expect(t.engine.nowNextCalls[0]).toHaveLength(10);
+    expect(t.engine.nowNextCalls[0]).toContain(t.live.row(9)!.item.key);
+    const wide = await setup({ view: 'grid', previews: false });
+    expect(zone(wide)).toMatchObject({ kind: 'grid', columns: 4, visibleRows: 5 });
+    wide.clock.advance(GUIDE_DELAY_MS);
+    await flush();
+    expect(wide.engine.nowNextCalls[0]).toHaveLength(20);
+    // The list (absent) is a list.
+    const list = await setup();
+    expect(list.live.view.value).toBe('list');
+    expect(zone(list)).toMatchObject({ kind: 'list', visible: CHANNELS_VISIBLE });
+  });
+
+  it('moves as a grid: along a row, down a row, from the first column to the rail and back, a window on CH_DOWN', async () => {
+    const t = await setup({ view: 'grid', previews: false });
+    expect(t.at()).toBe('live · channels 0');
+    await t.press('RIGHT', 'RIGHT', 'DOWN');
+    expect(t.at()).toBe('live · channels 6');
+    await t.press('LEFT', 'LEFT');
+    expect(t.at()).toBe('live · channels 4');
+    await t.press('LEFT');
+    expect(t.at()).toMatch(/^live · rail /);
+    await t.press('RIGHT');
+    expect(t.at()).toBe('live · channels 4');
+    await t.press('CH_DOWN');
+    expect(t.at()).toBe('live · channels 24');
+    expect(t.live.home.position('channels').top).toBe(5);
+    // The new window's rows read and their now/next asked: tiles 20-39.
+    t.clock.advance(GUIDE_DELAY_MS);
+    await flush();
+    const last = t.engine.nowNextCalls[t.engine.nowNextCalls.length - 1]!;
+    expect(last).toContain(t.live.row(20)!.item.key);
+    expect(last).toContain(t.live.row(39)!.item.key);
+    expect(last).not.toContain(t.live.row(19)!.item.key);
+  });
+
+  it('a change from Settings makes the zone again around the focused channel; the preview\'s column changes the grid\'s columns', async () => {
+    const t = await setup();
+    await t.press(...Array.from({ length: 12 }, () => 'DOWN' as const));
+    expect(t.at()).toBe('live · channels 12');
+    t.live.setView('grid');
+    await flush();
+    expect(t.live.view.value).toBe('grid');
+    expect(zone(t)).toMatchObject({ kind: 'grid', columns: 2, visibleRows: 5 });
+    expect(t.at()).toBe('live · channels 12');
+    const inView = (): boolean => {
+      const top = t.live.home.position('channels').top * (zone(t)['columns'] as number);
+      return top <= 12 && 12 < top + 5 * (zone(t)['columns'] as number);
+    };
+    expect(inView()).toBe(true);
+    // Its tiles' now/next asked (no focus moved).
+    t.clock.advance(GUIDE_DELAY_MS);
+    await flush();
+    expect(t.engine.nowNextCalls[t.engine.nowNextCalls.length - 1]).toContain(t.live.row(12)!.item.key);
+    // "Preview while browsing" off: 4 columns, the focus kept.
+    t.live.setPreviews(false);
+    await flush();
+    expect(zone(t)).toMatchObject({ kind: 'grid', columns: 4 });
+    expect(t.at()).toBe('live · channels 12');
+    expect(inView()).toBe(true);
+    t.live.setPreviews(true);
+    expect(zone(t)).toMatchObject({ kind: 'grid', columns: 2 });
+    // The list again.
+    t.live.setView('list');
+    await flush();
+    expect(zone(t)).toMatchObject({ kind: 'list', visible: CHANNELS_VISIBLE });
+    expect(t.at()).toBe('live · channels 12');
+    // The same value again changes nothing; in the list, the preview's column leaves the zone as it is.
+    const same = t.live.home.zone('channels');
+    t.live.setView('list');
+    t.live.setPreviews(false);
+    expect(t.live.home.zone('channels')).toBe(same);
+  });
+
+  it('asks the grid\'s logos with "Channel logos" Off, the focused tile first; the list with them off forgets them, the grid keeps them when they go off', async () => {
+    const t = await setup({ engine: withLogos(), view: 'grid' });
+    expect(t.live.logos.value).toBe('off');
+    expect(drawn(t, 10)).toEqual([]);
+    t.clock.advance(POSTER_TIERS.full.restMs);
+    expect(drawn(t, 10)).toEqual([0, 1, 2, 3, 4, 5]);
+    t.live.logoLoaded(logoOf(t, 0));
+    expect(drawn(t, 10)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    // Logos on, then off again: the grid's stay.
+    t.live.setLogos('small');
+    t.live.setLogos('off');
+    expect(drawn(t, 10)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    // The list with its logos off forgets them, and no rest asks them again.
+    t.live.setView('list');
+    await flush();
+    expect(drawn(t, 10)).toEqual([]);
+    t.clock.advance(POSTER_TIERS.full.restMs * 2);
+    expect(drawn(t, 10)).toEqual([]);
+    // With logos on, the list keeps the grid's.
+    const on = await setup({ engine: withLogos(), view: 'grid', logos: 'large' });
+    on.clock.advance(POSTER_TIERS.full.restMs);
+    on.live.setView('list');
+    await flush();
+    expect(drawn(on, 10)).toEqual([0, 1, 2, 3, 4, 5]);
   });
 });

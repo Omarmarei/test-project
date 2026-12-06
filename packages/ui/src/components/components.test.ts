@@ -223,7 +223,18 @@ describe('Tile', () => {
     expect(text(one(el, 'z-tile__badge'))).toBe('NEW');
     expect(one(el, 'z-tile__title').props).toMatchObject({ dir: 'auto', translate: false });
     expect(text(one(el, 'z-tile__subtitle'))).toBe('2024');
+    // The app's own words (a time): its direction, translated, never cut on purpose.
+    expect(one(el, 'z-tile__subtitle').props.dir).toBeUndefined();
+    expect(one(el, 'z-tile__subtitle').props.translate).toBeUndefined();
     expect(one(one(el, 'z-tile__progress'), 'z-progress__fill').props.style).toEqual({ width: '50%' });
+  });
+
+  it("marks a provider's subtitle (a programme on the live grid, RELAY step 82d) as the title is: its own direction, never translated", () => {
+    const el = expand(Tile({ title: 'Channel', subtitle: 'نشرة الأخبار', providerSubtitle: true }));
+    expect(text(one(el, 'z-tile__subtitle'))).toBe('نشرة الأخبار');
+    expect(one(el, 'z-tile__subtitle').props).toMatchObject({ dir: 'auto', translate: false });
+    // No subtitle, nothing marked.
+    expect(all(expand(Tile({ title: 'Channel', providerSubtitle: true }))).map((e) => e.props.class)).toEqual(['z-tile', 'z-tile__caption', 'z-tile__title']);
   });
 
   it('is only a caption without the extras', () => {

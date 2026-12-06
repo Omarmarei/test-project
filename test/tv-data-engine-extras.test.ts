@@ -1,7 +1,7 @@
 import { buildEpgBucket } from '@lablo/core';
 import type { GuideScanResult, RpcHandlers, RpcPort } from '@lablo/data';
 import { CancelError, CancelSource, ExtrasService, QueryService, beginEpgGeneration, commitEpgGeneration, openDatabase, putEpgBuckets, putEpgChannels, serveRpc } from '@lablo/data';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DataEngineOptions, WorkerError, WorkerLike } from '../apps/tv/src/data/engine';
 import { DataEngine } from '../apps/tv/src/data/engine';
 import { freshFactory, ingest, item } from '../packages/data/src/test-support';
@@ -117,6 +117,8 @@ async function setup(options: Partial<DataEngineOptions> = {}) {
 }
 
 const tick = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+/** The idle time of the busy-change tests: far longer than a loaded runner's stall between two checks. */
+const SLOW_IDLE_MS = 200;
 
 describe('the data engine: the extras worker', () => {
   it('starts it once at startExtras, and never before', async () => {
@@ -149,30 +151,29 @@ describe('the data engine: the extras worker', () => {
     await expect(scan).rejects.toBeInstanceOf(CancelError);
   });
 
+  // The busy changes run on real timers: each check waits for the call it expects (one `tick()` lost
+  // the race on a loaded CI runner, legs 186 and 368-369), and the idle time is long enough (200 ms)
+  // that the flip back to idle can't land before a check of the busy state.
   it('tells a started extras worker of each busy change, and a new one at once if keys are down', async () => {
-    const t = await setup();
+    const t = await setup({ idleMs: SLOW_IDLE_MS });
     t.engine.noteActivity();
     // Not started yet: nothing to tell.
     expect(t.started).toHaveLength(0);
     t.engine.startExtras();
-    await tick();
-    expect(t.started[0]!.calls).toEqual(['setBusy:true']);
-    // Idle 20 ms after the last key.
-    await tick(60);
-    expect(t.started[0]!.calls).toEqual(['setBusy:true', 'setBusy:false']);
+    await vi.waitFor(() => expect(t.started[0]!.calls).toEqual(['setBusy:true']));
+    // Idle 200 ms after the last key.
+    await vi.waitFor(() => expect(t.started[0]!.calls).toEqual(['setBusy:true', 'setBusy:false']), { timeout: 5_000 });
     t.engine.noteActivity();
-    await tick();
-    expect(t.started[0]!.calls).toEqual(['setBusy:true', 'setBusy:false', 'setBusy:true']);
+    await vi.waitFor(() => expect(t.started[0]!.calls).toEqual(['setBusy:true', 'setBusy:false', 'setBusy:true']));
   });
 
   it("tells nothing to a worker started while the UI is idle until a key comes", async () => {
-    const t = await setup();
+    const t = await setup({ idleMs: SLOW_IDLE_MS });
     t.engine.startExtras();
     await tick();
     expect(t.started[0]!.calls).toEqual([]);
     t.engine.noteActivity();
-    await tick();
-    expect(t.started[0]!.calls).toEqual(['setBusy:true']);
+    await vi.waitFor(() => expect(t.started[0]!.calls).toEqual(['setBusy:true']));
   });
 
   it("reports a dead extras worker as `extras`, rejects its calls, ends it, and starts a fresh one at the next call", async () => {
@@ -190,9 +191,8 @@ describe('the data engine: the extras worker', () => {
     expect(t.started).toHaveLength(2);
     // The dead one hears no more busy changes; the new one does.
     t.engine.noteActivity();
-    await tick();
+    await vi.waitFor(() => expect(t.started[1]!.calls).toContain('setBusy:true'));
     expect(first.calls).not.toContain('setBusy:true');
-    expect(t.started[1]!.calls).toContain('setBusy:true');
   });
 
   it('a second error from a worker already replaced changes nothing', async () => {

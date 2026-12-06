@@ -172,7 +172,7 @@ for (const { locale, tag } of [
 
     await test.step('"Channel logos", the fourth row of Appearance: Off, Small, Large; Small shows on the return', async () => {
       await toLogos();
-      await expect(page.locator('[data-testid=appearance] [role=menu]')).toHaveAttribute('data-count', '4');
+      await expect(page.locator('[data-testid=appearance] [role=menu]')).toHaveAttribute('data-count', '5');
       expect(stripIsolates((await page.locator('[data-testid=player-settings-logos] .settings__name').textContent()) ?? '')).toBe(words['appearance.logos']);
       expect(stripIsolates((await page.locator('[data-testid=player-settings-logos] .settings__hint').textContent()) ?? '')).toBe(words['appearance.logosHint']);
       await shows('off');

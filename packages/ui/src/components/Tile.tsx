@@ -8,6 +8,11 @@ export interface TileProps extends FocusableProps {
   /** The provider's title (a film, a channel): its own direction. */
   readonly title: string;
   readonly subtitle?: string;
+  /**
+   * The subtitle is the provider's too (a programme's title, step 82d): its own direction, never
+   * translated, and cut short when long. Without it the subtitle is the app's words (a time).
+   */
+  readonly providerSubtitle?: boolean;
   /** A poster or logo URL; without it the tile shows its background. */
   readonly image?: string;
   /** Watched so far, 0–1 (resume). */
@@ -28,7 +33,7 @@ export interface TileProps extends FocusableProps {
  * A channel tile, `--tile-width` × `--tile-height` (LAYOUT.tileWidth/tileHeight), or a poster
  * tile, `--poster-width` × `--poster-height` (LAYOUT.posterWidth/posterHeight).
  */
-export function Tile({ title, subtitle, image, progress, badge, class: extra, poster, onImageLoad, onImageError, state, onHover, onPress, testId }: TileProps) {
+export function Tile({ title, subtitle, providerSubtitle, image, progress, badge, class: extra, poster, onImageLoad, onImageError, state, onHover, onPress, testId }: TileProps) {
   const classes = `z-tile${poster === true ? ' z-tile--poster' : ''}${extra === undefined ? '' : ` ${extra}`}`;
   return (
     <div
@@ -45,7 +50,14 @@ export function Tile({ title, subtitle, image, progress, badge, class: extra, po
         <span class="z-tile__title" dir="auto" translate={false}>
           {title}
         </span>
-        {subtitle !== undefined && <span class="z-tile__subtitle">{subtitle}</span>}
+        {subtitle !== undefined &&
+          (providerSubtitle === true ? (
+            <span class="z-tile__subtitle" dir="auto" translate={false}>
+              {subtitle}
+            </span>
+          ) : (
+            <span class="z-tile__subtitle">{subtitle}</span>
+          ))}
       </div>
       {progress !== undefined && <ProgressBar value={progress} size="s" class="z-tile__progress" />}
     </div>

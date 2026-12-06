@@ -60,6 +60,19 @@ export function asLogos(value: unknown): Logos {
   return value === 'small' || value === 'large' ? value : DEFAULT_LOGOS;
 }
 
+/**
+ * How the live screen shows its channels (RELAY step 82d): the list (the default), or a grid of
+ * tiles, each the channel's logo above its name. Each TV's own: `player.options.view`.
+ */
+export type ChannelView = 'list' | 'grid';
+export const CHANNEL_VIEWS: readonly ChannelView[] = ['list', 'grid'];
+export const DEFAULT_VIEW: ChannelView = 'list';
+
+/** A stored word as a channel view (anything unknown is the default). */
+export function asView(value: unknown): ChannelView {
+  return value === 'grid' ? 'grid' : DEFAULT_VIEW;
+}
+
 /** A stored word as a background (anything unknown is the default). */
 export function asCaptionBackground(value: unknown): CaptionBackground {
   return CAPTION_BACKGROUNDS.indexOf(value as CaptionBackground) !== -1 ? (value as CaptionBackground) : DEFAULT_CAPTION_BACKGROUND;
