@@ -40,13 +40,22 @@
  *   `prayerOff`.
  * - `parental`: `g:<sid>:<kind>:<name>` a group locked or opened; the registers `pin` and `adult`.
  *
+ * **Viewers 2 to 5** (step 81g3): in `fav`, `watch` and `recent`, each viewer's items and
+ * registers are its own view's (`asViewer`) with its id after the kind (`f:<vid>/<key>`,
+ * `m:<vid>/<lid>:<key>`, `ln:<vid>/<lid>`; the lists' order `lists:<vid>/`, its value's lids
+ * `<vid>/<lid>`): the merge's scopes. The main viewer's ids are as above. The id map keys a
+ * viewer's list `<vid>/<local id>` (its local ids may be the main viewer's). An apply splits the
+ * household's document by scope and applies each viewer's part to its view (`fromViewer`), within
+ * `VIEWER_CAPS`. A viewer this TV lacks: its items are pending. Player choices (`data.prefs`)
+ * never sync, as the main viewer's don't.
+ *
  * Worker code: no `split`, `Map` or `Set`; ids that are Object.prototype's names are own
  * properties.
  */
 
 import type { CatalogItem, ContentKind } from '@lablo/core';
-import type { SyncDoc, SyncItem, SyncLayout, SyncMember } from '@lablo/core/sync-merge';
-import { orderedIds } from '@lablo/core/sync-merge';
+import type { SyncDoc, SyncItem, SyncLayout, SyncMember, SyncRegister } from '@lablo/core/sync-merge';
+import { canonicalJson, orderedIds, scopeOf } from '@lablo/core/sync-merge';
 import type { ChannelEdit } from './channel-edits';
 import { MAX_CHANNEL_EDITS, channelEditsOf, cleanNamesOn, isChannelName, isChannelNumber } from './channel-edits';
 import type { EpgPin } from './epg-overrides';
@@ -60,12 +69,13 @@ import type { GroupLock, ParentalDoc } from './parental';
 import { MAX_GROUP_LOCKS, lockId, parentalOf } from './parental';
 import { prayerOf, prayerOffOf } from './prayer';
 import type { FavouriteRef, LastChannel, ProfileDoc, ShowProgress, WatchProgress } from './profile';
-import { isShowProgress, isWatchProgress } from './profile';
+import { PROFILE_CAPS, isShowProgress, isWatchProgress } from './profile';
 import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS } from './profile-caps';
 import type { SectionValues, SyncIds } from './sync-refs';
 import { after, householdGuide, householdKey, invert, liveItems, localGuide, own, put, swapSource, table } from './sync-refs';
 import { applySources, sourcesRepresentable, sourcesValues } from './sync-sources';
-import { VIEWER_CAPS } from './viewers';
+import type { ViewerCaps } from './viewers';
+import { VIEWER_CAPS, asViewer, fromViewer, viewerIds } from './viewers';
 
 export type { SectionValues, SyncIds } from './sync-refs';
 export { householdGuide, householdKey, localGuide, localKey } from './sync-refs';
@@ -146,12 +156,65 @@ function swapGroup(text: string, map: Readonly<Record<string, string>>): { src: 
   return src === undefined ? null : { src, rest: text.slice(at + 1) };
 }
 
+/** Whether `section` carries viewers 2 to 5's items (see the header). */
+function hasViewers(section: SectionName): boolean {
+  return section === 'fav' || section === 'watch' || section === 'recent';
+}
+
+/** `id` (`<kind>:<rest>`, or a register's name without `:`) in viewer `vid`'s scope. */
+function scoped(id: string, vid: string): string {
+  const at = id.indexOf(':');
+  return at < 0 ? id + ':' + vid + '/' : id.slice(0, at + 1) + vid + '/' + id.slice(at + 1);
+}
+
+/** A scoped id (`scoped`) as viewer `vid`'s own. */
+function unscoped(id: string, vid: string): string {
+  const at = id.indexOf(':');
+  const rest = id.slice(at + 2 + vid.length);
+  return rest === '' ? id.slice(0, at) : id.slice(0, at + 1) + rest;
+}
+
+/** Viewer `vid`'s ids: its lists' (`<vid>/<local id>`) as its own, the sources and guides as they are. */
+function idsFor(ids: SyncIds, vid: string): SyncIds {
+  const lists: Record<string, string> = {};
+  const scope = vid + '/';
+  for (const key of Object.keys(ids.lists)) if (key.indexOf(scope) === 0) put(lists, key.slice(scope.length), ids.lists[key] as string);
+  return { sources: ids.sources, lists, guides: ids.guides };
+}
+
+/** `doc`'s entries of one scope (`''`: the main viewer's) in that viewer's own ids; `doc` itself when they are all the main viewer's. */
+function partOf(doc: SyncDoc, vid: string): SyncDoc {
+  let all = vid === '';
+  const items: Record<string, SyncItem> = {};
+  for (const id of Object.keys(doc.items)) {
+    if (scopeOf(id) !== vid) all = false;
+    else put(items, vid === '' ? id : unscoped(id, vid), doc.items[id] as SyncItem);
+  }
+  const registers: Record<string, SyncRegister> = {};
+  for (const name of Object.keys(doc.registers)) {
+    const register = doc.registers[name] as SyncRegister;
+    if (scopeOf(name) !== vid) all = false;
+    else if (vid === '') put(registers, name, register);
+    else if (unscoped(name, vid) !== 'lists') put(registers, unscoped(name, vid), register);
+    else {
+      // The lists' order holds the viewer's lids as `<vid>/<lid>`.
+      const order: string[] = [];
+      if (Array.isArray(register.value)) for (const gid of register.value as unknown[]) if (typeof gid === 'string' && gid.indexOf(vid + '/') === 0) order.push(gid.slice(vid.length + 1));
+      put(registers, 'lists', { t: register.t, value: order });
+    }
+  }
+  return all ? doc : { ...doc, items, registers };
+}
+
 /**
  * Whether this TV can hold the household's item `id` of `section`: its source, list and guide
  * map to this TV's. With the item's fields, a pin's guide and a show's episode count too. The
- * sync state never tombstones an item it can't hold (it is pending here).
+ * sync state never tombstones an item it can't hold (it is pending here). A viewer's item
+ * (`<kind>:<vid>/…`) needs that viewer among `viewers` (`viewerIds`: those this TV has).
  */
-export function representable(section: SectionName, id: string, ids: SyncIds, item?: Readonly<Record<string, unknown>>): boolean {
+export function representable(section: SectionName, id: string, ids: SyncIds, item?: Readonly<Record<string, unknown>>, viewers: readonly string[] = []): boolean {
+  const vid = hasViewers(section) ? scopeOf(id) : '';
+  if (vid !== '') return viewers.indexOf(vid) >= 0 && representable(section, unscoped(id, vid), idsFor(ids, vid), item);
   const sources = invert(ids.sources);
   const key = (k: unknown): boolean => typeof k === 'string' && swapSource(k, sources) !== null;
   const group = (rest: string | null): boolean => rest !== null && swapGroup(rest, sources) !== null;
@@ -187,12 +250,29 @@ export function representable(section: SectionName, id: string, ids: SyncIds, it
  */
 export function sectionValues(profile: ProfileDoc, section: SectionName, ids: SyncIds, base?: SyncDoc | null): SectionValues {
   if (section === 'sources') return sourcesValues(profile, ids, base);
-  if (section === 'fav') return favValues(profile, ids, base);
   if (section === 'lineup') return lineupValues(profile, ids, base);
-  if (section === 'watch') return watchValues(profile, ids);
   if (section === 'settings') return settingsValues(profile);
   if (section === 'parental') return parentalValues(profile, ids);
-  return recentValues(profile, ids);
+  const main = viewerValues(profile, section, ids, base);
+  const vids = viewerIds(profile);
+  if (vids.length === 0) return main;
+  const items = { ...main.items };
+  const registers = { ...main.registers };
+  for (const vid of vids) {
+    const values = viewerValues(asViewer(profile, vid) as ProfileDoc, section, idsFor(ids, vid), base === null || base === undefined ? base : partOf(base, vid));
+    for (const id of Object.keys(values.items)) put(items, scoped(id, vid), values.items[id] as Readonly<Record<string, unknown>>);
+    for (const name of Object.keys(values.registers)) {
+      const value = values.registers[name];
+      put(registers, scoped(name, vid), name === 'lists' ? (value as string[]).map((lid) => vid + '/' + lid) : value);
+    }
+  }
+  return { items, registers };
+}
+
+/** One viewer's values of fav, watch or recent, in its own ids. */
+function viewerValues(profile: ProfileDoc, section: SectionName, ids: SyncIds, base: SyncDoc | null | undefined): SectionValues {
+  if (section === 'fav') return favValues(profile, ids, base);
+  return section === 'watch' ? watchValues(profile, ids) : recentValues(profile, ids);
 }
 
 /**
@@ -202,12 +282,36 @@ export function sectionValues(profile: ProfileDoc, section: SectionName, ids: Sy
  */
 export function applySection(profile: ProfileDoc, section: SectionName, doc: SyncDoc, ids: SyncIds, options: ApplyOptions = {}): Applied {
   if (section === 'sources') return applySources(profile, doc, ids);
-  if (section === 'fav') return applyFav(profile, doc, ids);
   if (section === 'lineup') return { profile: applyLineup(profile, doc, ids), ids };
-  if (section === 'watch') return { profile: applyWatch(profile, doc, ids), ids };
   if (section === 'settings') return { profile: applySettings(profile, doc), ids };
   if (section === 'parental') return { profile: applyParental(profile, doc, ids), ids };
-  return { profile: applyRecent(profile, doc, ids, options), ids };
+  const main = applyViewer(profile, section, partOf(doc, ''), ids, options, PROFILE_CAPS);
+  let out = main.profile;
+  let lists: Record<string, string> | null = null;
+  for (const vid of viewerIds(out)) {
+    const its = idsFor(ids, vid);
+    const view = asViewer(out, vid) as ProfileDoc;
+    const applied = applyViewer(view, section, partOf(doc, vid), its, options, VIEWER_CAPS);
+    // A viewer the apply didn't change stays as stored (`fromViewer` would give it a `data`).
+    if (dataText(applied.profile) !== dataText(view)) out = fromViewer(applied.profile, vid);
+    if (applied.ids === its) continue;
+    // The lists that came in to this viewer join the map as its own.
+    if (lists === null) lists = { ...main.ids.lists };
+    for (const key of Object.keys(applied.ids.lists)) put(lists, vid + '/' + key, applied.ids.lists[key] as string);
+  }
+  return { profile: out, ids: lists === null ? main.ids : { sources: ids.sources, lists, guides: ids.guides } };
+}
+
+/** A view's own fields (a viewer's data) as one text. */
+function dataText(view: ProfileDoc): string {
+  return canonicalJson([view.favourites, view.favouriteLists, view.progress, view.shows, view.channels]);
+}
+
+/** One viewer's apply of fav, watch or recent, in its own ids, within its caps. */
+function applyViewer(profile: ProfileDoc, section: SectionName, doc: SyncDoc, ids: SyncIds, options: ApplyOptions, caps: ViewerCaps): Applied {
+  if (section === 'fav') return applyFav(profile, doc, ids, caps);
+  if (section === 'watch') return { profile: applyWatch(profile, doc, ids, caps), ids };
+  return { profile: applyRecent(profile, doc, ids, options, caps), ids };
 }
 
 /**
@@ -316,7 +420,7 @@ function sourceOf(key: string): string {
   return key.slice(2, key.indexOf(':', 2));
 }
 
-function applyFav(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds): Applied {
+function applyFav(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds, caps: ViewerCaps): Applied {
   const sources = invert(ids.sources);
   const lids = invert(ids.lists);
   const localFavs = table<FavouriteRef>();
@@ -374,10 +478,10 @@ function applyFav(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds): Applied {
     const mine = localById[local];
     const keys = mine === undefined ? theirs : withKept(theirs, mine.keys, (key) => householdKey(key, ids) === null, same);
     // A name that isn't one this version keeps reads as the default list's.
-    lists.push({ id: local, name: isListName(name) ? name : null, keys: keys.slice(0, MAX_LIST_ITEMS) });
+    lists.push({ id: local, name: isListName(name) ? name : null, keys: keys.slice(0, caps.listItems) });
   }
   // This TV's lists without a lid stay as they are.
-  const kept = withKept(lists, localLists, (list) => own(ids.lists, list.id) === undefined, listId).slice(0, MAX_FAVOURITE_LISTS);
+  const kept = withKept(lists, localLists, (list) => own(ids.lists, list.id) === undefined, listId).slice(0, caps.lists);
   for (const list of kept) for (const key of list.keys) held[key] = true;
 
   // The pool: what a list holds (the profile's rule), in this TV's order, then the new ones by when added.
@@ -395,7 +499,7 @@ function applyFav(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds): Applied {
   fresh.sort((a, b) => (a.added !== b.added ? a.added - b.added : a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   for (const fav of fresh) favourites.push(fav);
 
-  const next: ProfileDoc = { ...profile, favourites: favourites.slice(0, MAX_FAVOURITES) };
+  const next: ProfileDoc = { ...profile, favourites: favourites.slice(0, caps.favourites) };
   if (kept.length > 0) next.favouriteLists = kept;
   else delete next.favouriteLists;
   const newLists = Object.keys(added);
@@ -435,7 +539,7 @@ function keepNewest(record: Record<string, { updated: number }>, cap: number): v
   for (const key of keys.slice(cap)) delete record[key];
 }
 
-function applyWatch(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds): ProfileDoc {
+function applyWatch(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds, caps: ViewerCaps): ProfileDoc {
   const sources = invert(ids.sources);
   const progress: Record<string, WatchProgress> = {};
   const shows: Record<string, ShowProgress> = {};
@@ -463,8 +567,8 @@ function applyWatch(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds): ProfileDoc
     if (item.more !== undefined) show.more = item.more;
     put(shows, key, show);
   }
-  keepNewest(progress, MAX_PROGRESS);
-  keepNewest(shows, MAX_SHOWS);
+  keepNewest(progress, caps.progress);
+  keepNewest(shows, caps.shows);
   return { ...profile, progress, shows };
 }
 
@@ -509,7 +613,7 @@ function channelOf(item: SyncItem, ids: SyncIds, sources: Record<string, string>
   return out;
 }
 
-function applyRecent(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds, options: ApplyOptions): ProfileDoc {
+function applyRecent(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds, options: ApplyOptions, caps: ViewerCaps): ProfileDoc {
   const sources = invert(ids.sources);
   const here = table<CatalogItem>();
   const mine = table<LastChannel>();
@@ -545,7 +649,7 @@ function applyRecent(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds, options: A
     channels.push(channel);
   }
   channels.sort((a, b) => b.started - a.started || (a.item.key < b.item.key ? -1 : a.item.key > b.item.key ? 1 : 0));
-  return { ...profile, channels: channels.slice(0, MAX_CHANNELS) };
+  return { ...profile, channels: channels.slice(0, caps.channels) };
 }
 
 // ---- lineup ----

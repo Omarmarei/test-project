@@ -14,7 +14,8 @@ import type { SectionName, SectionValues, SyncIds } from './sync-sections';
 import { householdKey, representable, sectionValues } from './sync-sections';
 import type { SectionState, SectionStates } from './sync-state';
 import { NO_CHANGES, SYNC_IDS_KEY, firstSyncDoc, idsIn, localDoc, sectionStateOf, stampSections, syncDocOf, syncIdsRecordOf, syncSectionKey, touchedSections, withoutNewTombstones } from './sync-state';
-import { GA, IDS, LA, SA, SB, SC, SECTIONS, channel, docOf, edit, fav, profile, profileArb } from './sync-test-support';
+import { GA, IDS, LA, LB, LC, LV2, LV3, LV9, SA, SB, SC, SECTIONS, VIEWER_IDS, channel, docOf, edit, fav, profile, profileArb, viewersArb, withViewers } from './sync-test-support';
+import type { ViewerData } from './viewers';
 
 const NOW = 1000;
 const K1 = 'x:s1:live:1';
@@ -544,6 +545,99 @@ describe('properties', () => {
         }
       }),
       { numRuns: 300 },
+    );
+  });
+});
+describe('viewers 2 to 5 (step 81g3)', () => {
+  const K4 = 'x:s2:live:4';
+  const blank: ViewerData = { favourites: [], progress: {}, shows: {}, channels: [] };
+  const v2: ViewerData = { favourites: [fav(K1), fav(K4)], favouriteLists: [{ id: 'l1', name: 'Sara', keys: [K1, K4] }], progress: {}, shows: {}, channels: [] };
+  const mine = withViewers(profile({ sources: [S1, S2] }), ['v2', v2], ['v3', blank]);
+  const stateFor = (section: SectionName, p: ProfileDoc): SectionState => ({ base: docOf(section, sectionValues(p, section, VIEWER_IDS)), changes: NO_CHANGES });
+  const stamp = (section: SectionName, state: SectionState, after: ProfileDoc): SectionState => stampSections({ [section]: state }, after, VIEWER_IDS, NOW)[section] as SectionState;
+  /** `mine` with viewer `at`'s data changed. */
+  const edited = (data: Partial<ViewerData>, at = 1): ProfileDoc => {
+    const viewers = (mine.viewers ?? []).slice();
+    const viewer = viewers[at] as NonNullable<ProfileDoc['viewers']>[number];
+    viewers[at] = { ...viewer, data: { ...(viewer.data as ViewerData), ...data } };
+    return { ...mine, viewers };
+  };
+
+  it("stamps a viewer's edits in its scope, and tombstones what it removed", () => {
+    const favs = stateFor('fav', mine);
+    expect(stamp('fav', favs, mine)).toBe(favs);
+    const out = stamp('fav', favs, edited({ favourites: [fav(K1)], favouriteLists: [{ id: 'l1', name: 'Sara', keys: [K1] }] }));
+    expect(out.changes.items).toEqual({ [`f:v2/${hk(K4)}`]: { t: NOW, gone: true }, [`m:v2/${LV2}:${hk(K4)}`]: { t: NOW, gone: true } });
+    expect(out.changes.registers).toEqual({ [`lo:v2/${LV2}`]: { t: NOW, value: [hk(K1)] } });
+    const watch = stateFor('watch', mine);
+    const watched = stamp('watch', watch, edited({ progress: { [K3]: { positionMs: 4, lengthMs: 9, updated: 7 } } }, 2));
+    expect(watched.changes).toEqual({ items: { [`p:v3/${hk(K3)}`]: { positionMs: 4, lengthMs: 9, updated: 7, t: NOW } }, registers: {} });
+  });
+
+  it("takes a removed source's items from every viewer", () => {
+    const out = stampSections({ fav: stateFor('fav', mine) }, removeSourceFromProfile(mine, 's2') as ProfileDoc, VIEWER_IDS, NOW).fav as SectionState;
+    expect(out.changes.items[`f:v2/${hk(K4)}`]).toEqual({ t: NOW, gone: true });
+    expect(out.changes.items[`m:v2/${LV2}:${hk(K4)}`]).toEqual({ t: NOW, gone: true });
+    expect(out.changes.items[`f:v2/${hk(K1)}`]).toBeUndefined();
+  });
+
+  it('never tombstones the items of a viewer this TV lacks (pending here)', () => {
+    let state = stateFor('fav', mine);
+    state = withBaseItem(state, `f:v9/${hk(K1)}`, { t: 1, kind: 'live', normName: 'n', added: 1 });
+    state = withBaseItem(state, `l:v9/${LV9}`, { t: 1 });
+    state = withBaseItem(state, `m:v9/${LV9}:${hk(K1)}`, { t: 1 });
+    expect(stamp('fav', state, mine)).toBe(state);
+    const recent = withBaseItem(stateFor('recent', mine), `c:v9/${hk(K1)}`, { t: 1, number: 1, category: null, index: 0, started: 5 });
+    expect(stamp('recent', recent, mine)).toBe(recent);
+  });
+
+  it("leaves a viewer's lists' order unset until it has one, as the main viewer's", () => {
+    const none = withViewers(profile({ sources: [S1, S2] }), ['v2', blank], ['v3', blank]);
+    expect(firstSyncDoc('fav', sectionValues(none, 'fav', VIEWER_IDS)).registers).toEqual({});
+    const favs = stateFor('fav', none);
+    expect(favs.base?.registers).toEqual({ lists: { t: 1, value: [] }, 'lists:v2/': { t: 1, value: [] }, 'lists:v3/': { t: 1, value: [] } });
+    const bare = { ...favs, base: { ...(favs.base as SyncDoc), registers: {} } };
+    expect(stamp('fav', bare, none)).toBe(bare);
+    const made = stamp('fav', bare, withViewers(profile({ sources: [S1, S2] }), ['v2', blank], ['v3', { ...blank, favouriteLists: [{ id: 'l1', name: 'Mine', keys: [] }] }]));
+    expect(made.changes.registers).toEqual({ [`ln:v3/${LV3}`]: { t: NOW, value: 'Mine' }, [`lo:v3/${LV3}`]: { t: NOW, value: [] }, 'lists:v3/': { t: NOW, value: [`v3/${LV3}`] } });
+  });
+
+  it("counts a change to the viewers as fav's, watch's and recent's", () => {
+    expect(touchedSections(mine, edited({ channels: [] }))).toEqual(['fav', 'watch', 'recent']);
+  });
+
+  it("keeps each viewer's lists' ids while it has them", () => {
+    // v2 has no l2, v3 no list, and this TV no v9.
+    const ids: SyncIds = { ...VIEWER_IDS, lists: { ...VIEWER_IDS.lists, 'v2/l2': LV9, 'v9/l1': LC } };
+    expect(idsIn(ids, mine).lists).toEqual({ 'v2/l1': LV2 });
+    const both = { ...mine, favouriteLists: [{ id: 'l1', name: null, keys: [] }, { id: 'l2', name: null, keys: [] }] };
+    expect(idsIn(ids, both).lists).toEqual({ l1: LA, l2: LB, 'v2/l1': LV2 });
+    // Nothing to drop: the same ids back.
+    const exact: SyncIds = { sources: IDS.sources, lists: { l1: LA, l2: LB, 'v2/l1': LV2 }, guides: {} };
+    expect(idsIn(exact, both)).toBe(exact);
+  });
+
+  it("holds each viewer's values in base plus changes wherever this TV can hold them; a second stamp changes nothing (property)", () => {
+    fc.assert(
+      fc.property(viewersArb, viewersArb, (p, q0) => {
+        const q = { ...q0, sources: p.sources };
+        const states: { [S in SectionName]?: SectionState } = {};
+        for (const section of SECTIONS) states[section] = stateFor(section, p);
+        const out = stampSections(states, q, VIEWER_IDS, NOW);
+        for (const section of ['fav', 'watch', 'recent'] as const) {
+          const state = out[section] as SectionState;
+          const local = localDoc(state.base as SyncDoc, state.changes);
+          const values = sectionValues(q, section, VIEWER_IDS, state.base);
+          for (const id of Object.keys(values.items)) expect(canonicalJson(fieldsOf(local.items[id] as SyncItem))).toBe(canonicalJson(values.items[id]));
+          for (const id of Object.keys(local.items)) {
+            if (id in values.items || local.items[id]?.gone === true) continue;
+            expect(section === 'recent' || !representable(section, id, VIEWER_IDS, fieldsOf(local.items[id] as SyncItem), ['v2', 'v3'])).toBe(true);
+          }
+        }
+        const again = stampSections(out, q, VIEWER_IDS, NOW + 7);
+        for (const section of SECTIONS) expect(again[section]).toBe(out[section]);
+      }),
+      { numRuns: 200 },
     );
   });
 });

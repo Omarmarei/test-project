@@ -34,6 +34,7 @@ import { applyProfileEdit } from './profile';
 import { removeSourceFromProfile } from './source-removal';
 import type { SectionValues, SyncIds } from './sync-refs';
 import { after, householdGuide, invert, liveItems, localGuide, own, put, table } from './sync-refs';
+import { asViewer, viewerIds } from './viewers';
 
 /** What makes the household's ids (ADR-018 §B): the caller's HMACs with the id key, and fresh list ids. */
 export interface SyncIdMakers {
@@ -109,7 +110,8 @@ function onlyMatch(entries: readonly { rest: string; item: SyncItem }[], taken: 
  *   or link the id of the one household entry of the same type, server and name (a guide: the
  *   same origin) that no other has;
  * - a list keeps its `lid`, or takes the one the merge joined it to (`joined`) unless another list
- *   here has that; a new list gets a new one (`listId`).
+ *   here has that; a new list gets a new one (`listId`). Viewers 2 to 5's lists too, each keyed
+ *   `<vid>/<local id>`, joined within their scope (`<vid>/<lid>` in `joined`; step 81g3).
  * Sources, guides and lists the profile no longer has leave the map. 80d3 stamps a removal with
  * the ids from before it, so a removed source's tombstone is sent before its id goes.
  */
@@ -152,17 +154,34 @@ export function syncIds(profile: ProfileDoc, previous: SyncIds | null, make: Syn
   const lids = table<true>();
   const joined = options.joined ?? {};
   const had = (id: string): string | undefined => (previous === null ? undefined : own(previous.lists, id));
-  const all = favouriteListsOf(profile);
-  for (const list of all) {
-    const lid = had(list.id);
-    if (lid !== undefined && own(joined, lid) === undefined) claim(lists, lids, list.id, lid);
+  // Each list's key in the map (a viewer's `<vid>/<local id>`) and its scope's prefix in `joined`.
+  const keys: string[] = [];
+  const scopes: string[] = [];
+  for (const list of favouriteListsOf(profile)) {
+    keys.push(list.id);
+    scopes.push('');
   }
-  for (const list of all) {
-    const lid = had(list.id);
-    const to = lid === undefined ? undefined : own(joined, lid);
-    if (lid !== undefined && to !== undefined) claim(lists, lids, list.id, lids[to] === true ? lid : to);
+  for (const vid of viewerIds(profile)) {
+    for (const list of favouriteListsOf(asViewer(profile, vid))) {
+      keys.push(vid + '/' + list.id);
+      scopes.push(vid + '/');
+    }
   }
-  for (const list of all) if (own(lists, list.id) === undefined && had(list.id) === undefined) claim(lists, lids, list.id, make.listId());
+  // Where the merge joined the list `key` had (its scope's prefix off), else `undefined`.
+  const joinedTo = (key: string, at: number): string | undefined => {
+    const lid = had(key);
+    const to = lid === undefined ? undefined : own(joined, scopes[at] + lid);
+    return to === undefined || to.indexOf(scopes[at] as string) !== 0 ? undefined : to.slice((scopes[at] as string).length);
+  };
+  keys.forEach((key, at) => {
+    const lid = had(key);
+    if (lid !== undefined && joinedTo(key, at) === undefined) claim(lists, lids, key, lid);
+  });
+  keys.forEach((key, at) => {
+    const to = joinedTo(key, at);
+    if (to !== undefined) claim(lists, lids, key, lids[to] === true ? had(key) : to);
+  });
+  for (const key of keys) if (own(lists, key) === undefined && had(key) === undefined) claim(lists, lids, key, make.listId());
 
   return { sources, lists, guides };
 }

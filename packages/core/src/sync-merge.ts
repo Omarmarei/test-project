@@ -190,7 +190,7 @@ function gidOf(id: string): string {
 }
 
 /** The scope of an id `<kind>:<scope>/<rest>` (see `SyncLayout`), or `''`. */
-function scopeOf(id: string): string {
+export function scopeOf(id: string): string {
   const at = id.indexOf(':');
   const slash = at < 0 ? -1 : id.indexOf('/', at + 1);
   if (slash < 0 || slash === at + 1 || slash > at + 17) return '';

@@ -133,6 +133,27 @@ describe('syncIds', () => {
     const ids = syncIds(profile({ favouriteLists: lists }), previous, makers(), { joined: { A: 'B', D: 'E' } });
     expect(ids.lists).toEqual({ l1: 'A', l2: 'B', l3: 'lid1', l4: 'E' });
   });
+
+  it("does the same for each viewer's lists, keyed `<vid>/<local id>` and joined within its scope (step 81g3)", () => {
+    const list = (id: string): { id: string; name: string | null; keys: string[] } => ({ id, name: null, keys: [] });
+    const data = (ids: string[]): Record<string, unknown> => ({ favourites: [], progress: {}, shows: {}, channels: [], favouriteLists: ids.map(list) });
+    const p = profile({
+      favouriteLists: [list('l1'), list('l2')],
+      viewers: [
+        { id: 'main', name: null, colour: 0, kind: 'adult' },
+        { id: 'v2', name: null, colour: 1, kind: 'adult', data: data(['l1', 'l2', 'l3']) },
+        { id: 'v3', name: null, colour: 2, kind: 'kids', data: data(['l1']), kids: { lists: ['l1'], groups: [] } },
+      ] as ProfileDoc['viewers'],
+    });
+    // v2's l1 and l2 joined at a first sync: l1 to a lid of its own scope, l2 to one its l3 has; a
+    // join naming another scope's lid (or main's) is no join; the main viewer's `A` is never v2's.
+    const previous: SyncIds = { sources: {}, lists: { l1: 'A', 'v2/l1': 'B', 'v2/l2': 'C', 'v2/l3': 'D', 'v3/l1': 'F', 'v9/l1': 'Gone' }, guides: {} };
+    const joined = { A: 'M', 'v2/B': 'v2/E', 'v2/C': 'v2/D', 'v3/F': 'v2/G' };
+    const ids = syncIds(p, previous, makers(), { joined });
+    expect(ids.lists).toEqual({ l1: 'M', l2: 'lid1', 'v2/l1': 'E', 'v2/l2': 'C', 'v2/l3': 'D', 'v3/l1': 'F' });
+    // A new viewer's lists get new lids, after the main viewer's.
+    expect(syncIds(p, null, makers()).lists).toEqual({ l1: 'lid1', l2: 'lid2', 'v2/l1': 'lid3', 'v2/l2': 'lid4', 'v2/l3': 'lid5', 'v3/l1': 'lid6' });
+  });
 });
 
 describe('restoredIds (step 80d3b2)', () => {

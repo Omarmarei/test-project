@@ -10,6 +10,7 @@ import type { PrayerDoc } from './prayer';
 import type { FavouriteRef, LastChannel, ProfileDoc, StoredSource } from './profile';
 import { emptyProfile } from './profile';
 import type { SectionName, SectionValues, SyncIds } from './sync-sections';
+import type { ViewerData, ViewerPrefs } from './viewers';
 
 export const SA = 'SourceA_______________';
 export const SB = 'SourceB_______________';
@@ -246,3 +247,42 @@ export const sent = (q: ProfileDoc): ProfileDoc => {
   const lists = (q.favouriteLists ?? []).map((l) => l.id);
   return { ...q, channels: q.channels.map((c) => (c.list === undefined || lists.indexOf(c.list) !== -1 ? c : { ...c, list: undefined })).map((c) => JSON.parse(JSON.stringify(c)) as LastChannel) };
 };
+
+// ---- viewers 2 to 5 (step 81g3) ----
+
+/** v2's and v3's lists in the household: each viewer's local `l1`, which the main viewer has too. */
+export const LV2 = 'ListV2________________';
+export const LV3 = 'ListV3________________';
+/** Another TV's v2 lists this TV lacks, and its v9's (a viewer this TV lacks). */
+export const LV2B = 'ListV2B_______________';
+export const LV2C = 'ListV2C_______________';
+export const LV9 = 'ListV9________________';
+/** `IDS` with v2's and v3's `l1` mapped (a viewer's list is `<vid>/<local id>`). */
+export const VIEWER_IDS: SyncIds = { ...IDS, lists: { ...IDS.lists, 'v2/l1': LV2, 'v3/l1': LV3 } };
+/** `OTHER` with its v2's lists (its `l9` is this TV's v2 `l1`; each has a lid, as the main viewer's do) and its v9's. */
+export const OTHER_VIEWERS: SyncIds = { ...OTHER, lists: { ...OTHER.lists, 'v2/l1': LV2B, 'v2/l2': LV2C, 'v2/l9': LV2, 'v9/l1': LV9 } };
+
+/** A profile's own fields (as another TV sends them, `sent`) as a viewer's data, with player choices that never sync. */
+export function viewerData(p: ProfileDoc, prefs: ViewerPrefs = { audioLang: 'fr', captionColor: 'yellow' }): ViewerData {
+  const q = sent(p);
+  const data: ViewerData = { favourites: q.favourites, progress: q.progress, shows: q.shows, channels: q.channels, prefs };
+  if (q.favouriteLists !== undefined) data.favouriteLists = q.favouriteLists;
+  return data;
+}
+
+/** `main` with viewers after the main one: an adult `a`'s data, then a kids viewer `b`'s (its allow-list holds its `l1`). */
+export function withViewers(main: ProfileDoc, a: [string, ViewerData], b: [string, ViewerData]): ProfileDoc {
+  return {
+    ...main,
+    viewers: [
+      { id: 'main', name: 'Main', colour: 3, kind: 'adult' },
+      { id: a[0], name: 'Sara', colour: 2, kind: 'adult', data: a[1] },
+      { id: b[0], name: null, colour: 1, kind: 'kids', data: b[1], kids: { lists: ['l1'], groups: [] } },
+    ],
+  };
+}
+
+/** This TV's profiles with v2 and v3 (`VIEWER_IDS`), each viewer's data another profile's. */
+export const viewersArb = fc.tuple(profileArb, profileArb, profileArb).map(([p, a, b]) => withViewers(p, ['v2', viewerData(a)], ['v3', viewerData(b)]));
+/** Another TV's, with v2 and v9 (`OTHER_VIEWERS`). */
+export const otherViewersArb = fc.tuple(otherArb, otherArb, otherArb).map(([q, a, b]) => withViewers(sent(q), ['v2', viewerData(a, { audioLang: 'de' })], ['v9', viewerData(b, {})]));

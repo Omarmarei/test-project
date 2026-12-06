@@ -451,6 +451,13 @@ export function asViewer(doc: ProfileDoc, id: string): ProfileDoc | null {
   return next;
 }
 
+/** The ids of viewers 2 to 5 that `asViewer` serves, in order (step 81g3: the ones sync carries). */
+export function viewerIds(doc: ProfileDoc): string[] {
+  const stored: unknown = (doc as { viewers?: unknown }).viewers;
+  if (!Array.isArray(stored) || !isObject(stored[0])) return [];
+  return readable(stored).map((at) => (stored[at] as Record<string, unknown>)['id'] as string);
+}
+
 /**
  * `asViewer`'s inverse: the profile as stored from viewer `id`'s view of it, with what that
  * viewer changed of its own in its `data` and any change to the shared fields kept. Throws when

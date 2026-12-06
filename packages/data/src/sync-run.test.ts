@@ -398,6 +398,29 @@ describe('settle', () => {
     expect(Object.keys(aAfter.house.fav?.items ?? {}).filter((id) => id.startsWith('f:'))).toEqual([]);
   });
 
+  it("carries a viewer's favourites, lists, places and channels to the TV that has that viewer, never its player choices, and leaves them pending on one without it (step 81g3)", () => {
+    const blank = { favourites: [], progress: {}, shows: {}, channels: [] };
+    const own = { favourites: [fav(K1)], favouriteLists: [{ id: 'l1', name: 'Sara', keys: [K1] }], progress: { 'x:s1:movie:2': { positionMs: 5, lengthMs: 9, updated: 4 } }, shows: {}, channels: [], prefs: { audioLang: 'fr' } };
+    const viewers = (data: object): ProfileDoc['viewers'] => [{ id: 'main', name: null, colour: 0, kind: 'adult' }, { id: 'v2', name: 'Sara', colour: 1, kind: 'adult', data: data as never }];
+    let a = fresh(profile({ sources: [S1], viewers: viewers(own) }));
+    let b = fresh(profile({ sources: [S1], viewers: viewers({ ...blank, prefs: { audioLang: 'ar' } }) }));
+    let c = fresh(profile({ sources: [S1] }));
+    let house: House = {};
+    ({ tv: a, house } = run(a, house, NOW));
+    ({ tv: c, house } = run(c, house, NOW + 1));
+    ({ tv: b, house } = run(b, house, NOW + 2));
+    const data = b.profile.viewers?.[1]?.data;
+    const lid = b.ids.lists['v2/' + (data?.favouriteLists?.[0]?.id ?? '')];
+    expect(data).toEqual({ ...own, favouriteLists: [{ id: lid, name: 'Sara', keys: [K1] }], prefs: { audioLang: 'ar' } });
+    expect(lid).toBe(a.ids.lists['v2/l1']);
+    expect(b.profile.favourites).toEqual([]);
+    // C has no v2: nothing of v2's here, and its runs keep v2's items in the household.
+    expect(c.profile).toEqual(profile({ sources: [S1] }));
+    ({ tv: c, house } = run(c, house, NOW + 3));
+    expect(Object.keys(house.fav?.items ?? {}).filter((id) => id.indexOf(':v2/') > 0 && house.fav?.items[id]?.gone !== true)).toHaveLength(3);
+    for (const tv of [a, b, c]) expectSettled(tv, NOW + 5);
+  });
+
   it("keeps this TV's own list id when a first sync joins its list to the household's", () => {
     const b = run(fresh(profile({ favouriteLists: [{ id: 'l1', name: 'Kids', keys: [] }] })), {}, NOW);
     const a = run(fresh(profile({ favouriteLists: [{ id: 'l7', name: 'Kids', keys: [] }] })), b.house, NOW + 1).tv;
