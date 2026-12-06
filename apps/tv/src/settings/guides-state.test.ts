@@ -1172,7 +1172,7 @@ describe('the settings screen', () => {
       telemetry: { engine: switchEngine, setOn },
     });
     expect(both.items).toEqual(['sources', 'guides', 'groups', 'channels', 'backup', 'telemetry', 'help', 'about']);
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'remote', 'helpers', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence']);
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'remote', 'helpers', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence', 'viewers']);
     both.dispose();
   });
 
@@ -1190,6 +1190,27 @@ describe('the settings screen', () => {
     // Without it, no row.
     const without = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined } });
     expect(without.items).not.toContain('remote');
+    without.dispose();
+  });
+
+  it('lists "Who’s watching?" (step 81c3) last with main’s switch, after "Licence": OK asks main to switch', async () => {
+    const t = setup();
+    const platform = { textKey: () => null, onSoftKeyboard: () => () => undefined };
+    const open = vi.fn();
+    const remote = vi.fn();
+    const view = signal<LicenceView | null>({ state: 'trial', ends: 1, reason: null, seats: 0, household: false, ahead: 0 });
+    const settings = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform, remote: { open: remote }, licence: { view, open: vi.fn() }, viewers: { open } });
+    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'remote', 'help', 'about', 'licence', 'viewers']);
+    settings.open();
+    for (let i = 0; i < 8; i += 1) await t.press('DOWN');
+    expect(t.at()).toBe('settings · items 8');
+    await t.press('OK');
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(remote).not.toHaveBeenCalled();
+    settings.dispose();
+    // Without it, no row; the others where they were.
+    const without = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform, remote: { open: remote }, licence: { view, open: vi.fn() } });
+    expect(without.items).toEqual(['sources', 'guides', 'groups', 'channels', 'remote', 'help', 'about', 'licence']);
     without.dispose();
   });
 
@@ -1576,7 +1597,7 @@ describe('the settings screen', () => {
       offsetChanged: t.offsetChanged,
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
     });
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'remote', 'helpers', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence']);
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'player', 'language', 'remote', 'helpers', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence', 'viewers']);
     expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'prayer-times', 'prayer-time', 'prayer-remove', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc', 'helpers', 'helper-remove']);
     // Without a backup page (step 32d2b) there is no "Backup" row, nor without a switch "Usage and crash reports" (step 33b3).
     expect(settings.backup).toBeNull();

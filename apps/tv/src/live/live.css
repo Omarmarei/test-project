@@ -99,6 +99,25 @@
   padding: 0;
 }
 
+/*
+ * A seventh button, "Who's watching?" (step 81c3, an icon too): the buttons 12 px apart and the
+ * words' sides 16 px, but the side of "Guide"'s green key (its 12 px dot 6 px in). The seven then
+ * take 8 px less than the six do, so the meta line (and the countdowns and the Hijri date in its
+ * place) keeps its room: "All channels · 11 channels" was cut by 41 px in Arabic with Larger text
+ * at the usual spacing.
+ */
+.live__end--seven .z-button + .z-button {
+  margin-left: var(--space-3);
+}
+
+.live__end--seven .z-button:not(.z-button--icon) {
+  padding: 0 var(--space-4);
+}
+
+.live__end--seven .z-button:first-child {
+  padding-right: var(--space-5);
+}
+
 .live__body {
   display: flex;
   flex: 1;

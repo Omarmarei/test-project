@@ -520,6 +520,9 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   // Settings › "Trusted phones" (RELAY step 79a2).
   'settings.helpers': 'الهواتف الموثوقة',
   'settings.helpersHint': 'هواتف تستطيع المساعدة في لابلو على هذا التلفاز من أي مكان',
+  // Switching viewer (RELAY step 81c3): Settings' row and the live header's button.
+  'viewers.switch': 'من يشاهد؟',
+  'settings.viewersHint': 'بدّل إلى مشاهد آخر. يبدأ لابلو من جديد.',
   'helpers.intro': 'تستطيع هذه الهواتف المساعدة في لابلو من أي مكان ما دام مفتوحًا. اضغط «موافق» على أحدها لإزالته.',
   'helpers.none': 'لا هواتف بعد. يستطيع هاتف يستخدم التحكم بالهاتف أن يطلب المساعدة من صفحته.',
   'helpers.added': 'أُضيف في {date}',

@@ -9,7 +9,6 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
-import { SETTINGS_ITEMS } from '../apps/tv/src/settings/settings-items';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { lockingLicence, webEveryTv } from '../tools/engines/src/licence-stand-in';
 import { phoneLinks } from '../tools/engines/src/pair-phone';
@@ -20,7 +19,7 @@ import { newTv, newTvReads, newTvSays } from './new-tv';
 import { settled, startWatching, toSourceTypes, typeInto } from './onboard';
 import { restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { SETTINGS_ROWS, openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import type { Misfit } from './text-fit';
 import { misfits } from './text-fit';
 
@@ -400,9 +399,10 @@ for (const { locale, tag } of [
         await look('live-licence');
         await openSettings(remote, next);
         await look('settings-top');
-        await toSettingsRow(remote, SETTINGS_ITEMS[SETTINGS_ITEMS.length - 1]!);
+        await toSettingsRow(remote, SETTINGS_ROWS[SETTINGS_ROWS.length - 1]!);
         await look('settings-bottom');
-        for (const item of SETTINGS_ITEMS) {
+        // (One viewer: no "Who's watching?", step 81c3; who-switch.spec.ts fits that row.)
+        for (const item of SETTINGS_ROWS) {
           // "Send a report to support" sends one: nothing to see past its row.
           if (item === 'report') continue;
           if (item === 'licence') await licensed();

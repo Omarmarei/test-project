@@ -16,6 +16,7 @@ import {
   HEADER_SEARCH,
   HEADER_SERIES,
   HEADER_SETTINGS,
+  HEADER_WHO,
   GUIDE_DELAY_MS,
   GUIDE_TTL_MS,
   LIVE,
@@ -289,6 +290,7 @@ async function setup(
     openSearch?: () => void;
     openRemote?: () => void;
     openHome?: () => void;
+    switchViewer?: () => void;
     lockEntry?: () => void;
     favourite?: (item: CatalogItem) => void;
     preview?: (index: number | null) => void;
@@ -314,6 +316,7 @@ async function setup(
     ...(options.openRemote === undefined ? {} : { openRemote: options.openRemote }),
     ...(options.openSearch === undefined ? {} : { openSearch: options.openSearch }),
     ...(options.openHome === undefined ? {} : { openHome: options.openHome }),
+    ...(options.switchViewer === undefined ? {} : { switchViewer: options.switchViewer }),
     ...(options.lockEntry === undefined ? {} : { lockEntry: options.lockEntry }),
     ...(options.favourite === undefined ? {} : { favourite: options.favourite }),
     ...(options.preview === undefined ? {} : { preview: options.preview }),
@@ -1704,6 +1707,32 @@ describe("the header's Guide and Settings buttons (RELAY steps 22b2 and 23c)", (
     const bare = await setup();
     await bare.press('UP', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'OK');
     expect(bare.at()).toBe('live · header 5');
+    // "Settings" is the header's end: no seventh button without a viewer switch (step 81c3).
+    expect(bare.live.viewerSwitch).toBe(false);
+    await bare.press('RIGHT');
+    expect(bare.at()).toBe('live · header 5');
+  });
+
+  it('has "Who’s watching?" last in the header with a viewer switch, and OK on it switches (RELAY step 81c3)', async () => {
+    const switchViewer = vi.fn();
+    const openSettings = vi.fn();
+    const t = await setup({ switchViewer, openSettings });
+    expect(HEADER_WHO).toBe(6);
+    expect(t.live.viewerSwitch).toBe(true);
+    await t.press('UP', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'OK');
+    expect(t.at()).toBe('live · header 5');
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    expect(switchViewer).not.toHaveBeenCalled();
+    await t.press('RIGHT', 'OK');
+    expect(t.at()).toBe('live · header 6');
+    expect(switchViewer).toHaveBeenCalledTimes(1);
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    // The header's end: no further button.
+    await t.press('RIGHT');
+    expect(t.at()).toBe('live · header 6');
+    // DOWN goes back to the list, as from the other buttons.
+    await t.press('DOWN');
+    expect(t.at()).toBe('live · channels 0');
   });
 
   it('opens the movies on OK on "Movies", whatever the list is doing (RELAY step 26a)', async () => {

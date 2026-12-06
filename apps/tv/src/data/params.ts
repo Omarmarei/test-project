@@ -149,16 +149,34 @@ export function readNeverOnline(search: string, built: boolean, devApp: boolean)
 }
 
 /**
- * The address the app starts again on after "Restore it": this one with `restored=1` first in its
- * query (before a `source`, which runs to the end of the address), once, without a fragment.
+ * The address a plain start again goes to (RELAY step 81c3: a viewer switch, parental's restart):
+ * this one without a fragment and without any `restored` before a `source` (whose value runs to
+ * the end of the address and is the source's own), so a start after a restore doesn't show
+ * "Welcome back" again. Empty pairs go too; the others stay as they are, in order.
  */
-export function restartUrl(href: string): string {
+export function plainUrl(href: string): string {
   const hash = href.indexOf('#');
   const base = hash === -1 ? href : href.slice(0, hash);
   const q = base.indexOf('?');
-  if (q === -1) return `${base}?${RESTORED}`;
-  let rest = base.slice(q + 1);
-  if (rest === RESTORED) rest = '';
-  else if (rest.slice(0, RESTORED.length + 1) === `${RESTORED}&`) rest = rest.slice(RESTORED.length + 1);
-  return `${base.slice(0, q)}?${RESTORED}${rest === '' ? '' : `&${rest}`}`;
+  if (q === -1) return base;
+  const search = base.slice(q);
+  const head = headOf(search);
+  const kept = head
+    .slice(1)
+    .split('&')
+    .filter((pair) => pair !== '' && pair !== 'restored' && pair.slice(0, 9) !== 'restored=');
+  // The source's pair: after the `?` or `&` before it.
+  const source = search.slice(head.length + 1);
+  if (source !== '') kept.push(source);
+  return kept.length === 0 ? base.slice(0, q) : `${base.slice(0, q)}?${kept.join('&')}`;
+}
+
+/**
+ * The address the app starts again on after "Restore it": the plain one (`plainUrl`) with
+ * `restored=1` first in its query, before a `source`.
+ */
+export function restartUrl(href: string): string {
+  const plain = plainUrl(href);
+  const q = plain.indexOf('?');
+  return q === -1 ? `${plain}?${RESTORED}` : `${plain.slice(0, q)}?${RESTORED}&${plain.slice(q + 1)}`;
 }

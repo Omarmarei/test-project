@@ -252,6 +252,8 @@ export interface LiveOptions {
   readonly openRemote?: () => void;
   /** OK on the header's "Home" button (step 28b1): Home opens. */
   readonly openHome?: () => void;
+  /** OK on the header's "Who's watching?" (step 81c3): main starts the app again, and the start asks. Without it the header has no such button. */
+  readonly switchViewer?: () => void;
   /** OK on the rail's last entry (step 38b): "Locked groups" or "Lock again". */
   readonly lockEntry?: () => void;
   /** The red key on a channel of the list (step 39b): the favourites panel for `item`. */
@@ -309,6 +311,8 @@ export interface Live {
   /** The list on show, for the player's zapping and number entry, and the guide's rows. */
   readonly list: LiveList;
   readonly exitRequested: ReadonlySignal<boolean>;
+  /** Whether the header has its "Who's watching?" button (step 81c3: `switchViewer` given). */
+  readonly viewerSwitch: boolean;
   /** Row `index` of the list on show, or `null` while its chunk loads. */
   row(index: number): LiveRow | null;
   /** A channel's now/next (`undefined`: not asked yet). */
@@ -437,10 +441,11 @@ function retryZone(count: number): ZoneSpec {
 
 /**
  * The header's buttons: "Guide" (step 23c), "Movies" (step 26a), "Series" (step 27a), "Home"
- * (step 28b1), then two icons: "Search" (step 28a) and "Settings" (step 22b2). DOWN is the
- * screen's (back where it came from).
+ * (step 28b1), then two icons: "Search" (step 28a) and "Settings" (step 22b2), and a third,
+ * "Who's watching?" (step 81c3), only with `switchViewer`. DOWN is the screen's (back where it
+ * came from).
  */
-const HEADER_ZONE: ZoneSpec = { kind: 'list', id: 'header', axis: 'horizontal', count: 6 };
+const headerZone = (count: number): ZoneSpec => ({ kind: 'list', id: 'header', axis: 'horizontal', count });
 /** The header's "Guide" button. */
 export const HEADER_GUIDE = 0;
 /** The header's "Movies" button. */
@@ -453,6 +458,8 @@ export const HEADER_HOME = 3;
 export const HEADER_SEARCH = 4;
 /** The header's "Settings" button (an icon since step 28b1). */
 export const HEADER_SETTINGS = 5;
+/** The header's "Who's watching?" button (step 81c3, an icon), last, while the TV has more than one viewer. */
+export const HEADER_WHO = 6;
 
 /** `groups` by their `groupId`, each with its place in `groups`. */
 function placesOf(groups: readonly GroupRef[]): Record<string, number> {
@@ -1455,10 +1462,11 @@ export function createLive(options: LiveOptions): Live {
     if (row !== null) options.favourite?.(row.item);
   };
 
+  const viewerSwitch = options.switchViewer !== undefined;
   const nav = createNavigator({
     root: {
       id: 'live',
-      zones: [railZone(0), channelsZone(0), retryZone(0), HEADER_ZONE],
+      zones: [railZone(0), channelsZone(0), retryZone(0), headerZone(viewerSwitch ? 7 : 6)],
       initial: 'channels',
       onIntent: (intent, focus) => {
         // Back in the list goes to the rail, on the category on show.
@@ -1479,7 +1487,8 @@ export function createLive(options: LiveOptions): Live {
       },
       onSelect: (focus) => {
         if (focus.zone === 'header') {
-          if (focus.index === HEADER_SETTINGS) options.openSettings?.();
+          if (focus.index === HEADER_WHO) options.switchViewer?.();
+          else if (focus.index === HEADER_SETTINGS) options.openSettings?.();
           // The search reads its own data, as the movies screen does; Home too.
           else if (focus.index === HEADER_SEARCH) options.openSearch?.();
           else if (focus.index === HEADER_HOME) options.openHome?.();
@@ -1544,6 +1553,7 @@ export function createLive(options: LiveOptions): Live {
     pending,
     selected,
     exitRequested,
+    viewerSwitch,
     list,
     row: rowAt,
     guide: (key) => guides.get(key)?.value,

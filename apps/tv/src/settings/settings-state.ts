@@ -164,6 +164,8 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   readonly remote?: { open(): void };
   /** "Trusted phones" (step 79a2): the phones kept as helpers, read and removed through the data engine; without it there is no row. */
   readonly helpers?: HelpersEngine;
+  /** "Who's watching?" (step 81c3): main's start again, where the start asks; given only while the TV has more than one viewer, else no row. */
+  readonly viewers?: { open(): void };
 }
 
 export interface Settings {
@@ -208,7 +210,7 @@ export interface Settings {
   readonly prayer: PrayerPage | null;
   /** "Trusted phones" (step 79a2), when the app gives its engine for it. */
   readonly helpers: HelpersPage | null;
-  /** The settings screen's rows, as at the last opening (step 72b: "Licence" while `licenceListed`): `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders, "Phone remote" only with its host (step 78a1), "Trusted phones" only with its engine (step 79a2). */
+  /** The settings screen's rows, as at the last opening (step 72b: "Licence" while `licenceListed`): `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders, "Phone remote" only with its host (step 78a1), "Trusted phones" only with its engine (step 79a2), "Who's watching?" only with main's switch (step 81c3). */
   readonly items: readonly SettingsItem[];
   /**
    * The settings list's screen as last opened (step 72b): the live screen paints the list under
@@ -287,6 +289,7 @@ export function createSettings(options: SettingsOptions): Settings {
   const licence = options.licence;
   const remote = options.remote;
   const helpers = options.helpers === undefined ? null : createHelpersPage(nav, options.helpers);
+  const viewers = options.viewers;
   // The rows: worked out at each opening ("Licence" follows the licence's state, step 72b).
   const listed = (): SettingsItem[] =>
     SETTINGS_ITEMS.filter(
@@ -303,7 +306,8 @@ export function createSettings(options: SettingsOptions): Settings {
         (item !== 'follows' || follows !== null) &&
         (item !== 'prayer' || prayer !== null) &&
         (item !== 'remote' || remote !== undefined) &&
-        (item !== 'helpers' || helpers !== null),
+        (item !== 'helpers' || helpers !== null) &&
+        (item !== 'viewers' || viewers !== undefined),
     );
   let items = listed();
   let list: Screen | null = null;
@@ -333,6 +337,7 @@ export function createSettings(options: SettingsOptions): Settings {
         else if (item === 'licence') licence?.open();
         else if (item === 'remote') remote?.open();
         else if (item === 'helpers') helpers?.open();
+        else if (item === 'viewers') viewers?.open();
       },
     });
     // The usage reports' row shows the stored switch, read again at each opening.
