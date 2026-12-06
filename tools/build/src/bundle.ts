@@ -291,9 +291,16 @@ export interface LazyCopy {
 
 /**
  * Core's QR encoder: remote.js's (the phone page's QR, step 78a1), and licence.js's own copy for
- * the website's QR (step 78w4b2a), which its screens import as `@lablo/core/qr`.
+ * the website's QR (step 78w4b2a), which its screens import as `@lablo/core/qr`. Data's viewers'
+ * reader: startup.js's own copy for the "Who's watching?" picker (step 81c2), which it imports as
+ * `@lablo/data/viewers`, and a copy of the parental.ts that copy imports (`from` names the first
+ * copy's id): settings.js holds parental.ts, and a module both files import is a shared chunk.
  */
-export const LAZY_COPIES: readonly LazyCopy[] = [{ module: 'packages/core/src/qr.ts', from: 'apps/tv/src/licence/screens/', as: 'qr.licence.ts' }];
+export const LAZY_COPIES: readonly LazyCopy[] = [
+  { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/licence/screens/', as: 'qr.licence.ts' },
+  { module: 'packages/data/src/viewers.ts', from: 'apps/tv/src/startup/', as: 'viewers.startup.ts' },
+  { module: 'packages/data/src/parental.ts', from: 'packages/data/src/viewers.startup.ts', as: 'parental.startup.ts' },
+];
 
 /**
  * Resolves each import of a copied module from its importers to the copy's id, and loads that id

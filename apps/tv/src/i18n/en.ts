@@ -1,5 +1,6 @@
 import type { LicenceKey } from './en-licence';
 import type { RemoteKey } from './en-remote';
+import type { ViewersKey } from './en-viewers';
 
 /**
  * The English catalog: the source of every UI string and the fallback (RELAY step 12, ADR-011).
@@ -8,8 +9,8 @@ import type { RemoteKey } from './en-remote';
  * arguments, and its plurals must give all six Arabic forms (`catalogs.test.ts`).
  *
  * main.js holds this part. The words only a lazy file reads live in that file: licence.js's in
- * ./en-licence.ts (RELAY step 74a1), and remote.js's in ./en-remote.ts (step 78a1), each added when
- * its file loads (./loaded.ts). `MessageKey` has every part.
+ * ./en-licence.ts (RELAY step 74a1), remote.js's in ./en-remote.ts (step 78a1) and startup.js's in
+ * ./en-viewers.ts (step 81c2), each added when its file loads (./loaded.ts). `MessageKey` has every part.
  */
 export const EN = {
   // The component gallery (?screen=gallery).
@@ -1033,5 +1034,5 @@ export const EN = {
   'pinCheck.noneMessage': "None of your sources has a login Lablo can check. A file sent from your phone has none, and a source brought back without its login needs it again in Settings, under Sources.",
 } as const;
 
-/** Every key of the app's catalogs: main's English, licence.js's (./en-licence.ts) and remote.js's (./en-remote.ts); type-only imports, so no words come with them. */
-export type MessageKey = keyof typeof EN | LicenceKey | RemoteKey;
+/** Every key of the app's catalogs: main's English, licence.js's (./en-licence.ts), remote.js's (./en-remote.ts) and startup.js's (./en-viewers.ts); type-only imports, so no words come with them. */
+export type MessageKey = keyof typeof EN | LicenceKey | RemoteKey | ViewersKey;

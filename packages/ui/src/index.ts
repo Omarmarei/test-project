@@ -65,6 +65,7 @@ export { Chip } from './components/Chip';
 export type { DialogProps } from './components/Dialog';
 export { Dialog } from './components/Dialog';
 export type { FocusableProps } from './components/focusable';
+export { focusClass } from './components/focusable';
 export type { GuideChannel, GuideGridProps } from './components/GuideGrid';
 export { GuideGrid } from './components/GuideGrid';
 export { GUIDE_LAYOUT, guideFits, guideHeight, guideWidth } from './components/guide-layout';

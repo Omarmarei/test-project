@@ -100,6 +100,16 @@ describe('design tokens', () => {
     }
   });
 
+  it("keeps a viewer's letter readable on each of its 8 colours, and the colours apart from the page (step 81c2)", () => {
+    const get = (name: string): string => rootTokens().get(name)!;
+    for (let c = 0; c < 8; c += 1) {
+      const fill = `--color-viewer-${c}`;
+      expect([fill, contrast(get(fill), get('--color-text-on-accent')) >= 4.5]).toEqual([fill, true]);
+      expect([fill, contrast(get(fill), get('--color-bg')) >= 3]).toEqual([fill, true]);
+    }
+    expect(rootTokens().has('--color-viewer-8')).toBe(false);
+  });
+
   it('sets no text size under 22 px', () => {
     const sizes = [...rootTokens()].filter(([name]) => name.startsWith('--font-size-')).map(([, value]) => parseInt(value, 10));
     expect(sizes.length).toBeGreaterThan(4);

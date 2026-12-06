@@ -389,12 +389,18 @@ describe('the split build (RELAY step 35e)', () => {
       await expect(build([{ module: SHARED, from: 'tools/build/test/fixtures/split/', as: 'lazy-shared.two.ts' }])).rejects.toThrow('lazy-shared.two.js is shared by lazy files');
     }, 60_000);
 
-    it("copies core's QR encoder into licence.js's screens, under a name that is no file on disk", () => {
+    it("copies core's QR encoder into licence.js's screens, and data's viewers' reader with its parental.ts into startup.js (step 81c2), under names that are no files on disk", () => {
       const ROOT = path.resolve(import.meta.dirname, '../../..');
-      expect(LAZY_COPIES).toEqual([{ module: 'packages/core/src/qr.ts', from: 'apps/tv/src/licence/screens/', as: 'qr.licence.ts' }]);
+      expect(LAZY_COPIES).toEqual([
+        { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/licence/screens/', as: 'qr.licence.ts' },
+        { module: 'packages/data/src/viewers.ts', from: 'apps/tv/src/startup/', as: 'viewers.startup.ts' },
+        { module: 'packages/data/src/parental.ts', from: 'packages/data/src/viewers.startup.ts', as: 'parental.startup.ts' },
+      ]);
+      const ids = LAZY_COPIES.map((copy) => path.posix.join(path.posix.dirname(copy.module), copy.as));
       for (const copy of LAZY_COPIES) {
         expect(existsSync(path.join(ROOT, copy.module))).toBe(true);
-        expect(existsSync(path.join(ROOT, copy.from))).toBe(true);
+        // (An importer is on disk, or is another copy: the copy's own imports.)
+        expect(existsSync(path.join(ROOT, copy.from)) || ids.indexOf(copy.from) !== -1).toBe(true);
         expect(existsSync(path.join(ROOT, path.dirname(copy.module), copy.as))).toBe(false);
       }
     });

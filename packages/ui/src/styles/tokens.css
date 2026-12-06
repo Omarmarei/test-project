@@ -33,6 +33,16 @@
   --color-key-green: #4cc66a;
   --color-key-yellow: #f2c94c;
   --color-key-blue: #4c9aff;
+  /* The viewers' colours (RELAY step 81c2, `VIEWER_COLOURS` in @lablo/data): a viewer's circle,
+     its letter in --color-text-on-accent at 4.5:1 (test/ui-tokens.test.ts). */
+  --color-viewer-0: #2fb5a8;
+  --color-viewer-1: #4c9aff;
+  --color-viewer-2: #a78bfa;
+  --color-viewer-3: #f472b6;
+  --color-viewer-4: #ff7a6b;
+  --color-viewer-5: #f59e0b;
+  --color-viewer-6: #f2c94c;
+  --color-viewer-7: #5cc98d;
 
   /* Type: Lablo Sans (fonts.css), sizes for viewing at 3 m. Nothing smaller than 22 px. */
   --font-family: 'Lablo Sans', 'Noto Sans', 'Segoe UI', Roboto, Arial, sans-serif;
