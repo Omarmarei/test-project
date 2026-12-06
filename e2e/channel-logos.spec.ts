@@ -73,8 +73,8 @@ function player(options: Record<string, string>): Record<string, unknown> {
 }
 
 interface Boxes {
-  /** Each drawn row's box: its size, whether it is at the number's inline end, its pictures. */
-  readonly boxes: { readonly width: number; readonly height: number; readonly row: number; readonly afterNumber: boolean; readonly img: boolean; readonly loaded: boolean; readonly fit: string; readonly plate: boolean }[];
+  /** Each drawn row's box: its size, whether it sits between the number and the name's part, its pictures. */
+  readonly boxes: { readonly width: number; readonly height: number; readonly row: number; readonly afterNumber: boolean; readonly beforeName: boolean; readonly img: boolean; readonly loaded: boolean; readonly fit: string; readonly plate: boolean }[];
   /** Rows drawn. */
   readonly rows: number;
 }
@@ -96,12 +96,14 @@ function boxes(page: Page, rtl: boolean): Promise<Boxes> {
       const rect = box.getBoundingClientRect();
       const number = item.querySelector('.z-row__number')!.getBoundingClientRect();
       const row = item.querySelector('.z-row')!.getBoundingClientRect();
+      const main = item.querySelector('.z-row__main')!.getBoundingClientRect();
       const img = box.querySelector<HTMLImageElement>('.z-row__logo-img');
       boxes.push({
         width: Math.round(rect.width),
         height: Math.round(rect.height),
         row: Math.round(row.height),
         afterNumber: rtl ? rect.right <= number.left : rect.left >= number.right,
+        beforeName: rtl ? rect.left >= main.right : rect.right <= main.left,
         img: img !== null,
         loaded: img !== null && img.complete && img.naturalWidth > 0,
         fit: img === null ? '' : getComputedStyle(img).objectFit,
@@ -187,7 +189,7 @@ for (const { locale, tag } of [
       await toList();
       const seen = await settledBoxes();
       expect(seen.boxes).toHaveLength(9);
-      for (const box of seen.boxes) expect(box).toMatchObject({ width: 72, height: 72, row: 88, afterNumber: true, plate: true });
+      for (const box of seen.boxes) expect(box).toMatchObject({ width: 72, height: 72, row: 88, afterNumber: true, beforeName: true, plate: true });
       // Channel 3 (no logo) and channel 5 (failed): empty plates.
       expect(seen.boxes.map((b) => b.img)).toEqual([true, true, false, true, false, true, true, true, true]);
       expect(seen.boxes.filter((b) => b.img).every((b) => b.loaded && b.fit === 'contain')).toBe(true);
@@ -216,7 +218,7 @@ for (const { locale, tag } of [
       await remote.press('OK');
       await shows('large');
       await toList();
-      for (const box of (await settledBoxes()).boxes) expect(box).toMatchObject({ width: 128, height: 72, afterNumber: true, plate: true });
+      for (const box of (await settledBoxes()).boxes) expect(box).toMatchObject({ width: 128, height: 72, afterNumber: true, beforeName: true, plate: true });
       await page.goto(`/?locale=${locale}`);
       await remote.expectFocus('live/channels/0', 20_000);
       await settled(page.getByTestId('live'));
@@ -228,7 +230,7 @@ for (const { locale, tag } of [
       await expect.poll(async () => (await boxes(page, rtl)).boxes.filter((b) => b.loaded).length, { timeout: 20_000 }).toBe(13);
       const compact = await boxes(page, rtl);
       expect(compact.boxes).toHaveLength(15);
-      for (const box of compact.boxes) expect(box).toMatchObject({ width: 88, height: 36, row: 52, afterNumber: true, plate: true });
+      for (const box of compact.boxes) expect(box).toMatchObject({ width: 88, height: 36, row: 52, afterNumber: true, beforeName: true, plate: true });
     });
 
     await test.step('Off again keeps nothing and draws no box', async () => {
