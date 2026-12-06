@@ -94,14 +94,17 @@ jobs:
           # Only the chromium project is sharded: Playwright never shards a project that another
           # one depends on (throttled depends on chromium), so a plain --shard ran all of chromium
           # in every shard.
+          # 35 minutes since step 82c2: shard 2 (text-fit's four runs, about 3 minutes each) took 20
+          # minutes at PR #376 and passed 25 at PR #377 with every test green. A third shard is the
+          # lasting fix once the shards near this cap again.
           - part: e2e 1/2
             shard: 1
             tv: true
-            timeout: 25
+            timeout: 35
           - part: e2e 2/2
             shard: 2
             tv: true
-            timeout: 25
+            timeout: 35
           # The CPU-throttled timings (about 2.5 min, one worker) on a runner of their own: no
           # other browser competes for its CPU, as when they ran after the rest of pnpm e2e.
           - part: e2e throttled
