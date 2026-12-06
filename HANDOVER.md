@@ -36,7 +36,7 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean.
-   - `log --oneline -3` shows `f340e03`, `a228548`, `749f734`.
+   - `log --oneline -5` shows the leg-364 handover commits ("docs: leg 364 handover..."), then `f340e03`, `a228548`, `749f734`.
    - `origin/main` is `a228548`, and the relay branch is pushed.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
@@ -59,7 +59,7 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
 
 ## Git state to expect
 - Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`, pushed.
-- Commits: `f340e03` (tick), `a228548` (= origin/main, the merge of PR #374), `749f734`, `d61da9f`, `882a2fa`, `7628eaf`.
+- Commits: the leg-364 handover commits (HANDOVER.md only), `f340e03` (tick), `a228548` (= origin/main, the merge of PR #374), `749f734`, `d61da9f`, `882a2fa`, `7628eaf`.
 - Nothing uncommitted. No PR open. The repo is PRIVATE. Nothing is running. Nothing is in production.
 - The main checkout `D:/Claude Code PlayGround/IPTV` was never touched (its `.wrangler/` is untracked and not ours).
 - Gitignored but present:
