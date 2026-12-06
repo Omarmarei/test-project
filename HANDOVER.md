@@ -1,80 +1,106 @@
-# Lablo IPTV: relay leg 363 opening prompt (written by leg 362, 2026-12-06)
+# Lablo IPTV: relay leg 364 opening prompt (written by leg 363, 2026-12-06)
 
 You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America. **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md)) builds **Lablo 1.1**. **v1** is git tag `v1` at `daa8d58`: never move or delete it. Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
 
 ## Status
-- **Legs 1-361:** every step up to 81g4's section and its unit mutation.
-- **Leg 362 (this one): 81g4 and 81g done.**
-  - `91a111d`: the e2e. `e2e/sync-tvs-api.spec.ts` gets a test `81g4` (two TVs). `e2e/backup-logins.spec.ts` gets an 81g1 case (Arabic). `household()` takes an optional `seed` for A's profile.
-  - E2e mutation (`artifacts/mutate81g.py`'s `e-` group, gitignored): 5/5 killed, the control survived.
-  - **PR #373 (81g1-81g4) merged as `dabab75`.** All 10 checks were green on the first run. The repo is private again.
-  - `7873154`: 81g4 and 81g ticked, log row 362.
-- **81h stays unticked** (`[needs TV]`, option C: the TV checks wait until the build-out is done). Step 81's parent line stays unticked for it.
-- **Next: Phase 18, step 82 (themes and layouts, #10).** Refine it first, then build 82a.
+- **Legs 1-362:** every step up to 81g (PR #373 merged as `dabab75`).
+- **Leg 363 (this one): step 82 refined, 82a split in three, 82a1 and 82a2 done.** They are on the relay branch, pushed, not yet in a PR. Their PR goes with 82a3's.
+  - `2e758dd`: the refinement (RELAY.md, "Refined in leg 363" under step 82).
+    - All CSS lands in one `app.css`, which has no budget, so palettes cost main.js nothing.
+    - The theme is kept per TV in `player.options.theme` (81f's rule for Larger text). No question for Omar.
+    - Four themes: dark (the default), light, contrast (high contrast) and black (OLED).
+  - `7628eaf` (**82a1**):
+    - tokens.css: `html[data-theme='light'|'contrast'|'black']:not([data-player='on'])` blocks, each declaring all 28 theme colours again.
+    - Nine picture colours stay the same in every theme: `--color-scrim`, `-scrim-clear`, `-on-scrim`, `-on-scrim-muted`, `-picture`, `-on-picture`, `-caption-yellow`, `-cyan`, `-green`.
+    - Tile.css and player.css use those tokens instead of literals.
+    - ui-tokens.test.ts went from 8 to 24 tests. Mutation 16/16.
+  - `882a2fa` (**82a2**):
+    - appearance.ts: `Theme`, `THEMES`, `asTheme`, `setTheme`, `setThemeAttribute`.
+    - player-memory.ts: `theme()` and `setTheme()`.
+    - main's `startWith` applies the theme (main.tsx, the line after `appearance.setLargeText(memory.largeText())`).
+    - New `e2e/themes.spec.ts` (en and ar, about 13 s), which writes 24 screenshots to `artifacts/screenshots/themes/`.
+    - Mutation: 7/7 unit, 3/3 e2e.
+  - The handover commit: this file, plus RELAY.md's log row 363.
+- **81h stays unticked** (`[needs TV]`, option C: the TV checks wait until the build-out is done).
+- **Next: 82a3:** check every screen in each theme by eye, fix what's wrong, write the docs, then the PR for 82a1-82a3.
 
 ## Read first (narrow: memory relay-leg-context-budget)
-1. RELAY.md, the 82 block: grep `### Phase 18`, about 25 lines. It has the "Refine first against" list and 82a-82f.
-2. docs/PLAN-2.md §6.10, lines 396-406.
-3. The refine list's files, only the named ranges:
-   - `packages/ui/src/styles/tokens.css:10-36`
-   - `packages/ui/src/design/tokens.ts:38-63`
-   - `test/ui-tokens.test.ts:56-103`
-   - `apps/tv/src/player/appearance.ts`
-   - `Tile.css:52`, `player.css`
-   - grep `apps/tv/src/live/` and `VirtualGrid` instead of reading them whole.
-4. Memory: iptv-css-pipeline-gotchas (physical CSS only, no flex gap on Chromium 53-68, rtlcss), iptv-tv-bundle-polyfills (budgets), iptv-text-fit-check, iptv-old-engine-walk.
+1. RELAY.md lines 4248-4345: step 82's refinement, 82a1 and 82a2's done notes, then 82a3 (line 4327) and 82b-82f.
+2. `e2e/themes.spec.ts` (110 lines): the pattern to extend.
+3. `packages/ui/src/styles/tokens.css` lines 98-200: the three theme blocks. Read only if a fix needs a palette value.
+4. Memory, already updated this leg:
+   - iptv-css-pipeline-gotchas, leg 363 section: themes, picture colours, the literal guard.
+   - iptv-tv-bundle-polyfills: main.js 497.3.
+   - iptv-text-fit-check, iptv-ui-test-gotchas.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean.
-   - `log --oneline -4` shows the leg-362 handover commit, `7873154`, `dabab75`, `91a111d`.
-   - `origin/main` is `dabab75`, and the relay branch is pushed.
+   - `log --oneline -4` shows the leg-363 handover commit, `882a2fa`, `7628eaf`, `2e758dd`.
+   - `origin/main` is still `dabab75`, and the relay branch is pushed.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-2. **Refine 82** in RELAY.md against those files, the way leg 358 refined 81g:
-   - Split 82a into session-sized parts (about 120-150k tokens of work each), each with a `Done when:` check that can be run.
-   - Name the files and the tests each part touches.
-   - Settle where the theme is kept: `player.options` per TV, as 82b says, or per viewer like 81f's `ViewerPrefs`. **Ask Omar only if it's a real trade-off.** Then the leg ends as needs-you with a numbered question.
-   - **main.js is at 496.9 of 500 KB (3.1 KB left).** Check how the CSS reaches main (inlined or a file) before you plan the theme tokens. A plan that needs main.js over 500 is a question for Omar, phrased in plain words (memory iptv-size-talk-feedback: cite sizes only near a budget, as here).
-   - Commit the refinement alone (docs).
-3. **Build 82a's first part**, if the leg is still light after the refinement.
-4. **Samsung smoke:** due at leg 365, only if the TV answers by itself (memory iptv-tv-autonomous-muted, iptv-samsung-tv). Leg 360's smoke was skipped.
+2. **82a3, by eye.** Today's screenshots cover live, Settings and the player only. Get every other screen in each theme:
+   - **Recommended:** extend themes.spec.ts. Seed `player.options.theme` with `restartWith` (as it does), then walk the other screens: guide, home, movies, series and a show's details, search, a dialog, the PIN pad, the Viewers page and the "Who's watching?" picker (seed two viewers, as viewer-prefs.spec.ts does), and the pairing page's QR (black on white by design).
+   - Onboarding is always dark: a first start has no profile.
+   - The text-fit spec (891 lines) walks every screen, but it runs en/ar × size. Don't add themes there: it would double its time.
+   - Look at each light and contrast screenshot. Expect to fix:
+     - channel logos made for dark backgrounds (white art on a light tile): a plate token;
+     - text shadows outside the player;
+     - badges in light: "Catch-up" shows as a plain white pill. It reads fine, but it's a choice;
+     - the live preview's surround (`live.css:185`, a box-shadow on `--color-bg`).
+   - Any new colour goes into tokens.css in all four palettes. The test then checks its contrast.
+3. **Docs:** a short note on the themes and the player's `:not` rule. Grep `ADR-003` under `docs/` for the CSS section, or use architecture.md's UI part.
+4. **Mutation** of what 82a3 adds (list written first, into `artifacts/mutate82a.py`, gitignored; the runner is there). Then the full suite, typecheck, lint, `build:tv`.
+5. **The PR routine for 82a1-82a3** (below). The new spec runs in the `chromium` project with no config change. Then tick 82a3 and 82a, and add log row 364.
+6. **Samsung smoke:** due at leg 365, only if the TV answers by itself (memory iptv-tv-autonomous-muted, iptv-samsung-tv).
+7. **Then 82b** (the Appearance page: Theme, then density, logo size, guide density and channel view, in `player.options`). It goes in settings.js (191.3 of 200 KB). Refine it first against `apps/tv/src/settings/player-settings.ts` (the access rows, `PLAYER_ACCESS_ROWS`) and memory iptv-player-settings-rows (which tests pin row counts). Larger text may move there; decide in the refinement. The phone remote's prefs (`apps/tv/src/remote/helper-prefs.ts`) carry Larger text today, so the theme may belong there too.
 
 ## Git state to expect
-- Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. It is pushed and was fast-forwarded to `dabab75` (= origin/main) before the tick commit.
-- Commits: (the leg-362 handover commit), `7873154`, `dabab75` (merge #373), `91a111d`, `392bea1`, … Nothing uncommitted.
+- Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`, pushed.
+- Commits: (the leg-363 handover commit), `882a2fa`, `7628eaf`, `2e758dd`, `519b0db`, `7873154`, `dabab75` (= origin/main). Nothing uncommitted.
 - No PR is open. The repo is PRIVATE. Nothing is running. Nothing is in production.
 - The main checkout `D:/Claude Code PlayGround/IPTV` was never touched (its `.wrangler/` is untracked and not ours).
-- Gitignored but present: `dist/` (built at `2dbdf21`'s code), `apps/web/.next` (built at `2dbdf21`, this leg), `artifacts/mutate81g.py`, `artifacts/mutate81g-out/`.
+- Gitignored but present:
+  - `dist/`, built at `882a2fa`'s code;
+  - `artifacts/mutate82a.py` and `artifacts/mutate82a-out/`;
+  - `artifacts/screenshots/themes/` (24 PNGs).
 
 ## Verified vs not
 - **Verified locally:**
-  - Full suite: 15,446 passed.
-  - Typecheck, and lint on the two specs.
-  - Rights-names after `git add`.
-  - Both specs whole: 7 passed (sync-tvs-api 80h1-3 and 81g4; backup-logins 32d4b en and ar, and 81g1).
-  - E2e mutation 5/5.
-- **On CI:** PR #373, 10/10 green, merged.
+  - Full suite: 15,466 passed.
+  - Typecheck, lint.
+  - `build:tv`: CSS gates pass, and app.css keeps the three theme selectors as written. main.js is 497.3 of 500.
+  - themes.spec.ts: 2 passed.
+  - Mutation: 16/16, 7/7 and 3/3.
+  - Rights-names after each `git add`.
+  - By eye: en light live, and ar contrast Settings.
 - **Not yet:**
-  - Anything on a real TV (option C: 79f, 80i and 81h wait).
+  - CI for 82a1 and 82a2 (no PR yet).
+  - The other 22 screenshots and every other screen, by eye.
+  - Chromium 68 on the engines (82f).
+  - Anything on a real TV (option C).
   - Migrations and deploys: none (DoD 3-4 are N/A until step 34).
 
 ## Gotchas (this leg's are in memory too)
-- **The merge must run alone in its Bash call:** `gh pr merge <n> -R Omarmarei/Lablo --merge`. Piped into `tail`, it fell outside the `Bash(gh pr merge:*)` allow rule, and the classifier denied it (memory relay-merge-classifier-block).
-- **e2e:web serves the last `pnpm build:web`.** Rebuild after a change to apps/web, protocol or crypto (memory iptv-web-backend-gotchas, leg 362).
-- **Two-TV e2e with viewers** (memory iptv-ui-test-gotchas, leg 362):
-  - A key that restarts the app needs the window-mark wait (`startsAgain`).
-  - OK on a rail chip moves the focus to the list (`openChip(tv, from, to)`).
-  - What every TV hides locally shows only in a TV's stored base: kv `sync.<section>` (`scopedItems`).
-- **sync-tvs-api.spec.ts now has 4 tests**, about 5 minutes with `--workers=2`. Its known CI flake is 80h1's "B hasn't pulled since" (the expect after line 706 now); `gh run rerun <run> --failed` once the run has ended.
+- **Themes and the player:** every theme selector ends in `:not([data-player='on'])`. While the player shows (stage.ts sets `data-player`), the whole page is dark, alerts and the PIN pad over it included.
+  - With `data-player` or `data-preview` on, the body's background is `transparent`. themes.spec.ts turns the preview off (`options.preview: 'off'`) so the live screen paints the theme's background.
+- **Text over a picture** uses `--color-on-scrim` and `--color-on-scrim-muted`, never `--color-text` (in light that is dark text on the dark scrim).
+- **The literal guard** (ui-tokens.test.ts): no hex, `rgb(` or `hsl(` in any app or ui CSS file but tokens.css, lab.css, dev-screens.css and gallery.css (developer screens). The gallery's six stand-in starts stay literal.
+- **Colour tokens are declared only in tokens.css's `:root` and the theme blocks.** The test strips `/* */` comments first (Badge.css's comment names a token).
+- **A new theme colour** goes in all four palettes, and the test counts 28. Bump `toHaveLength(28)` with it. A new picture colour goes in `PICTURE_COLOURS` in the test.
+- **The mutation script's summary counts `e-control` as a mutant** by its name ("survived: ['e-control']"). Read it as the control surviving.
 - **Sizes:**
-  - main.js: 496.9 of 500.
-  - Workers: query 146.0 of 150 (the tightest), sync 153.0 of its own 160, backup 134.1, ingest 129.7.
-  - settings.js: 191.3 of 200.
+  - main.js: 497.3 of 500 (2.7 left).
+  - query worker: 146.0 of 150. sync: 153.0 of its own 160.
+  - settings.js: 191.3 of 200. startup.js: 27.0.
 - **Still true:**
   - Worker code: no zod, `.split(`, `Map`, `Set`, `new RegExp` or array spread.
-  - Never run prettier. Never `cd` in Bash (this leg did once; the session's folder moved to the worktree, which did no harm).
+  - Never run prettier. Never `cd` in Bash (this leg did once, harmlessly; the session's folder is now the worktree).
   - Edit/Write only. Commit messages via `git commit -F` with a job-tmp file.
+  - Don't edit TV sources while an e2e runs (Vite reloads).
+- **The merge must run alone in its Bash call:** `gh pr merge <n> -R Omarmarei/Lablo --merge`.
+- **e2e:web serves the last `pnpm build:web`.** Rebuild it after a change to apps/web, protocol or crypto. 82a touched none of them.
 
 ## Working rules
 - **Git:**
@@ -102,7 +128,7 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
 - **Production:** nothing before step 34. Each production action needs Omar's one-word OK.
 
 ## Open decisions and gates
-All are in [docs/omar-checklist.md](docs/omar-checklist.md). This leg added none.
+All are in [docs/omar-checklist.md](docs/omar-checklist.md). This leg added none: where the theme is kept followed 81f's rule, and the four themes are only tokens, so Omar can rename or swap them at any time.
 
 Still waiting:
 - §2's calls.
