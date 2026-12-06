@@ -8,7 +8,8 @@
  *   query as often as not, and nothing tells the two apart. The channels played last keep each
  *   channel's stream URL, which holds the login too, and its catch-up template: both go
  *   (`url: ''`, `catchup: null`; the start doesn't play a channel with no URL, and Home's "Recent
- *   channels" plays from the catalog by key).
+ *   channels" plays from the catalog by key). Viewers 2 to 5's own channels go the same way
+ *   (`viewers[i].data.channels`, step 81g1).
  * - **Kept:** everything else: ids, names, order, favourites, places, offsets, mappings, an Xtream
  *   source's server (`base`, which `normalizeXtreamBase` keeps free of logins) and a link's origin
  *   (`scheme://host[:port]`; `''` when the link has none that is only a host and a port).
@@ -111,12 +112,24 @@ function channelWithoutLogin(channel: unknown): unknown {
 }
 
 /** `doc[field]`, a list, with each entry through `strip`, in `out` (a new array); a field that isn't a list stays as it is. */
-function each(doc: AnyProfile, out: AnyProfile, field: string, strip: (entry: unknown) => unknown): void {
+function each(doc: Record<string, unknown>, out: Record<string, unknown>, field: string, strip: (entry: unknown) => unknown): void {
   const list = doc[field];
   if (!Array.isArray(list)) return;
   const stripped: unknown[] = [];
   for (let i = 0; i < list.length; i += 1) stripped.push(strip(list[i]));
   out[field] = stripped;
+}
+
+/** A viewer (2 to 5: step 81g1) with the channels it played last stripped; one without such a list as it is. */
+function viewerWithoutLogins(viewer: unknown): unknown {
+  if (!isRecord(viewer)) return viewer;
+  const data = viewer['data'];
+  if (!isRecord(data) || !Array.isArray(data['channels'])) return viewer;
+  const kept = copyOf(data);
+  each(data, kept, 'channels', channelWithoutLogin);
+  const out = copyOf(viewer);
+  out['data'] = kept;
+  return out;
 }
 
 /** `doc` without its logins and links (see the module's comment): a new document; `doc` is left alone. */
@@ -125,6 +138,7 @@ export function withoutLogins(doc: AnyProfile): AnyProfile {
   each(doc, out, 'sources', sourceWithoutLogin);
   each(doc, out, 'guides', guideWithoutLink);
   each(doc, out, 'channels', channelWithoutLogin);
+  each(doc, out, 'viewers', viewerWithoutLogins);
   const player = doc['player'];
   if (isRecord(player)) {
     const kept = copyOf(player);
