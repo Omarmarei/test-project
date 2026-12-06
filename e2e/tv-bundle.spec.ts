@@ -294,6 +294,8 @@ for (const platform of ['tizen', 'webos'] as const) {
     await remote.go('OK', 'lazy-loading/retry/0');
     // settings.js is there now, but not its English words (step 82c1): "Try again" asks for both and fails again.
     await expect.poll(() => [missed('settings.js'), missed('en-settings.js')]).toEqual([2, 2]);
+    // Failed again before the next OK: pressed while it still loads, OK does nothing (a slow CI runner, PR #377).
+    await expect(loading).toHaveAttribute('data-phase', 'failed');
     renameSync(`${settingsJs}.away`, settingsJs);
     await remote.go('OK', 'lazy-loading/retry/0');
     await expect.poll(() => [missed('settings.js'), missed('en-settings.js')]).toEqual([2, 3]);
