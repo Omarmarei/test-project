@@ -139,3 +139,28 @@ test('a relaunch plays the last channel the query worker gives, finds its row, z
   expect(await text(page, 'player-name')).toBe(name);
   expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
 });
+
+test('a start after a restore with startup.js not loaded (step 81c1): the live screen at once, as after "Continue", the last channel not played', async ({ page }) => {
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US');
+  await remote.press('OK');
+  await expect(page.getByTestId('player')).toHaveAttribute('data-playing', '0');
+  await expect.poll(() => storedLast(page)).not.toBeNull();
+
+  let asked = 0;
+  await page.route(/\/src\/startup\/startup\.ts(\?.*)?$/, (route) => {
+    asked += 1;
+    return route.abort();
+  });
+  await page.goto('/?restored=1&locale=en-US');
+  await expect(live).toHaveAttribute('data-status', 'ready');
+  await expect(live).toHaveAttribute('data-pending', '0');
+  expect(asked).toBe(1);
+  await expect(page.getByTestId('backup-start')).toHaveCount(0);
+  // A restored start (step 32c2): the last channel's check is never asked, so it never plays.
+  await remote.expectFocus('live/channels/0');
+  await expect(page.getByTestId('player')).toHaveCount(0);
+  expect((await marks(page)).resume).toBeNull();
+  expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
+});

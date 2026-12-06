@@ -9,8 +9,7 @@ import { backupRequest, consentOf, declinedOf } from './backup/backup-request';
 import { createBackupSchedule } from './backup/backup-schedule';
 import { applySync } from './sync/sync-apply';
 import { createSyncSchedule } from './sync/sync-schedule';
-import { createBackupStart } from './backup/backup-start';
-import { BackupStartApp } from './backup/BackupStartApp';
+import type { BackupStartOptions } from './backup/backup-start';
 import { lookupRequest } from './backup/lookup-request';
 import { createConfigSchedule } from './data/config-schedule';
 import { createLicenceSchedule, licencePolicyOf } from './licence/licence-schedule';
@@ -28,6 +27,7 @@ import { createLicenceFileHost } from './lazy/licence-file';
 import type { RemoteFileHost } from './lazy/remote-file';
 import { createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './lazy/remote-file';
 import { createHelperLink, linkedHelpers } from './lazy/helper-link';
+import { loadStartup } from './lazy/startup-file';
 import { HelperMarkRoot, loadMarkOnConnect } from './lazy/helper-mark-root';
 import { serveHelpers } from './lazy/helper-serve';
 import { createLazyFile } from './lazy/lazy-file';
@@ -1438,13 +1438,25 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
  * restored profile at once, then the live screen as after a restore at a first start.
  */
 function startRestored(into: Element, profile: LoadedProfile): void {
-  const welcome = createBackupStart({ engine: dataEngine(), restored: profile });
-  showFocus(welcome.nav);
-  render(<BackupStartApp platform={platform} start={welcome} />, into);
-  void welcome.done.then((end) => {
-    startWith(into, end.profile, end.restored, end.toSources, end.toGuides);
-    welcome.dispose();
-  });
+  // (startup.js not loaded: the live screen as after "Continue".)
+  backupStart(into, { engine: dataEngine(), restored: profile }, () => startWith(into, profile, true));
+}
+
+/**
+ * "Looking for your backup" or "Welcome back" (step 32c2), from startup.js (step 81c1), then the
+ * start on the profile it ends with; `fallback` when the file doesn't load.
+ */
+function backupStart(into: Element, options: BackupStartOptions, fallback: () => void): void {
+  loadStartup().then((file) => {
+    const look = file.createBackupStart(options);
+    showFocus(look.nav);
+    render(<file.BackupStartApp platform={platform} start={look} />, into);
+    void look.done.then((end) => {
+      lookingUp = false;
+      startWith(into, end.profile, end.restored, end.toSources, end.toGuides);
+      look.dispose();
+    });
+  }, fallback);
 }
 
 /**
@@ -1460,13 +1472,10 @@ function startWithoutProfile(into: Element): void {
       return;
     }
     lookingUp = true;
-    const look = createBackupStart({ engine: dataEngine(), request });
-    showFocus(look.nav);
-    render(<BackupStartApp platform={platform} start={look} />, into);
-    void look.done.then((end) => {
+    // (startup.js not loaded: onboarding, as with no device ID.)
+    backupStart(into, { engine: dataEngine(), request }, () => {
       lookingUp = false;
-      startWith(into, end.profile, end.restored, end.toSources, end.toGuides);
-      look.dispose();
+      startWith(into, null, false);
     });
   });
 }

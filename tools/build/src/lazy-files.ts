@@ -44,6 +44,10 @@ export interface LazyRule {
  *   and screen), its English words (apps/tv/src/i18n/en-remote.ts) and core's QR encoder (the
  *   QR of the phone page's link): main.js keeps apps/tv/src/lazy/remote-file.ts's host, which
  *   settings.js and the live list's yellow key ask, and the QR's drawing (apps/tv/src/pairing/).
+ * - startup.js holds everything under apps/tv/src/startup/ (step 81c1: the start's own screens,
+ *   which run only before the live screen) and "Looking for your backup" and "Welcome back"
+ *   (apps/tv/src/backup/backup-start.ts and BackupStartApp.tsx, step 32c2, left where they were):
+ *   main.js keeps apps/tv/src/lazy/startup-file.ts's `import()`.
  */
 export const APP_LAZY: LazyRule = {
   files: [
@@ -52,6 +56,7 @@ export const APP_LAZY: LazyRule = {
     { file: 'cities.js', only: ['apps/tv/src/cities/'] },
     { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts', 'packages/core/src/qr.licence.ts'] },
     { file: 'remote.js', only: ['apps/tv/src/remote/', 'apps/tv/src/i18n/en-remote.ts', 'packages/core/src/qr.ts'] },
+    { file: 'startup.js', only: ['apps/tv/src/startup/', 'apps/tv/src/backup/backup-start.ts', 'apps/tv/src/backup/BackupStartApp.tsx'] },
   ],
 };
 

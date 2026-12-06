@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-21
 - **Source:** RELAY.md step 35e (Omar's option 1 of 2026-11-21, asked in leg 125 as step 36's size question), [ADR-003](ADR-003-chrome53-iife-syntax-gate.md)
-- **Amended:** 2026-11-28 (RELAY step 61d): a second lazy file, `ar.js` (below, "Several lazy files").
+- **Amended:** 2026-11-28 (RELAY step 61d): a second lazy file, `ar.js` (below, "Several lazy files"). 2026-12-06 (RELAY step 81c1): `startup.js`, the start's own screens (below, "The start's screens").
 
 ## Context
 After step 35d main.js had 487.6 KB of its 500 KB budget on Tizen (ADR-003). Steps 36 to 40 each add a screen, and one screen costs 15 to 18 KB of main.js. The settings (`apps/tv/src/settings`) were 66.1 KB of main.js, parsed at every start though most starts never open them. The 500 KB is a planning number; the real limit is S6's "cached cold start to usable ≤ 3 s" on the 2018 TV, measured only at step 41. Omar chose to load the settings on first open rather than raise the budget.
@@ -33,3 +33,8 @@ Chromium 53 (the oldest engine the build targets) has no `import()`: Chromium 63
 - **The loader and `checkChunks` were already ready:** each file needs only main.js, and the loader is keyed by id, so two files can load at once (a build test loads two at the same time). A shared chunk between two lazy files still fails the build.
 - **Packages:** the `.ipk` and the `.wgt` package the folder, so `ar.js` is in them beside settings.js (checked in the `.ipk`'s `data.tar.gz`).
 - **Not moved (yet):** the pairing screen (`apps/tv/src/pairing/`) is 10.7 KB minified, and moving it needs a façade in main and a second loading screen on onboarding's and the live navigators; it is the next lever when main.js comes within 30 KB of its budget again (RELAY step 61d's refinement).
+
+## The start's screens (RELAY step 81c1, 2026-12-06)
+- **`startup.js`** holds the screens that run only before the live screen: "Looking for your backup" and "Welcome back" (`apps/tv/src/backup/backup-start.ts` and `BackupStartApp.tsx`, left where they were) and, from step 81c2, the "Who's watching?" picker (`apps/tv/src/startup/`). main.js keeps `apps/tv/src/lazy/startup-file.ts`'s `import()`.
+- **No loading screen:** the start's spinner stays up while it loads. If it fails to load, the start goes on without it: a start with no profile goes to onboarding (as a TV with no device ID does), and a start after Settings' "Restore it" goes to the live screen as after "Continue".
+- **Why now:** main.js had 0.4 KB left (499.6 of 500 KB on Tizen) with step 81's viewers still to add to it. The pairing screen can't be the lever any more: since steps 73-79 licence.js and remote.js reach its QR drawing and its checks, which must stay in main. The start's screens were 6.2 KB minified; main.js went to 494.7 KB on Tizen (482.7 on webOS), and startup.js is 5.2 KB.

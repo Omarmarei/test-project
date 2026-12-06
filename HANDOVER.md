@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 346 opening prompt (written by leg 345, 2026-12-06)
+# Lablo IPTV: relay leg 347 opening prompt (written by leg 346, 2026-12-06)
 
 You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America.
 
@@ -7,101 +7,108 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
 **Handovers are slim (step 78hd).** Everything that waits on Omar lives in one tracked file, [docs/omar-checklist.md](docs/omar-checklist.md). **Link it; don't copy it.**
 
 ## Status
-- **Legs 1-344** did every step up to 81a. Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
-- **Leg 345 (this one):**
-  - **81b was refined and split** (RELAY lines 4076-4091): **81b1** (who's watching and the projection) and **81b2** (kids in `LockView`).
-  - **81b1 is done:** PR #363 merged as `2b75a8b` (the first run 9 passed, `relay` skipped); RELAY note and log row 345 in `81049af`. **81b stays unticked until 81b2.**
-    - **Who's watching** is a per-TV `kv` record (`VIEWER_KEY = 'viewer'` in viewers.ts), never synced or backed up. The query worker reads it once (`storedViewer()`); `setViewer({ id })` keeps it (`false` for an id `viewersOf` doesn't read); `viewer()` answers it. A stored id that is no viewer any more reads as `main`.
-    - **`profile()` serves the watching viewer's view** (`asViewer`). Main shows that viewer's data with no change in main.
-    - **`editProfile`:** `fromViewer(applyProfileEdit(asViewer(doc, id), edit, viewerCaps(id)), id)` in one transaction. `null` from the edit writes nothing. A viewer gone since edits the main viewer's.
-    - **Caps:** `PROFILE_CAPS` (main) and `VIEWER_CAPS` (viewers 2-5) via `viewerCaps(id)`. `applyProfileEdit(doc, edit, caps)` and `applyFavouriteChange(…, caps)` take them.
-    - **The favourites search boost** follows the viewer: at load (`readFavouriteKeys(db, viewer)`), at `setViewer`, at an edit.
-    - **`eachViewer(doc, change)`** (viewers.ts) changes viewers 2-5's `data` and `kids` over their stored entries. Ingest re-matches every viewer's favourites and lists (`everyFavourite` feeds the matcher). Source removal clears every viewer's data and a kids viewer's groups (`dataWithout`). `sourceFavouriteCount` sums every viewer's, stored or viewed.
-  - **The Samsung smoke was due and skipped:** the PC is on home Wi-Fi (192.168.1.x), and the TV at its last address timed out (`000`, exit 28). The next is due at leg 350.
+- **Legs 1-345** did every step up to 81b1. Detail: `docs/relay-archive.md` (grep it, never read it whole) and RELAY's progress log.
+- **Leg 346 (this one): 81b2 done, so 81b is ticked.** PR #364 merged as `65dc70e` (the first run 9 passed, `relay` skipped). The tick and log row 346 are in `03032c9`.
+  - **A kids viewer sees only its allow-list** (`lock-view.ts`):
+    - the categories its groups name that are neither adult (`info.adult` or `adultName`, whatever "Lock adult groups" or an opened choice says) nor locked by the user's choice;
+    - its allowed lists' items (any kind) from any category the catalog lists that is neither adult nor locked.
+    - A channel the user locked never shows.
+    - Everything else is **left out** of every read: `categories()` (left out, not marked), chunks `[]`, `items` `null`, key lookups, search, "Recently added", the guide matches and the channels without a guide.
+  - **`KidsLocks` and `kidsLocksOf(doc, id)`** take a stored document, never a view. Each catalog has `open` (its groups) and `listable` (where its lists' items may come from). Both are positive sets: a category the catalog doesn't list is never open.
+  - **New `keyLocked(src, kind, catIdx, key)`** replaces `categoryLocked || channelLocked` in `itemsByKey` and `programmeMatches`.
+  - **Whatever the session:**
+    - `gate()` answers the kids locks even while unlocked, and `ChannelView` hides locked channels for a kids viewer.
+    - Switching to a kids viewer locks the session again.
+    - A kids viewer's `lockState().kinds` is `[]`, so its rails have no "Locked" chip.
+  - **`setViewer(id, pin?)` now answers `ViewerAnswer`** (`ok`, `no-viewer`, `pin`, `wrong`, `wait`). It is exported by index.ts and client.ts, and the handler takes `{ id, pin? }`.
+    - Leaving a kids viewer for an adult while a PIN is set needs it: `pin` when none is given (no try counted), else `checkPin`'s tries and wait.
+    - Kids to kids is free, and so is any switch with no PIN set.
+    - **No TV code calls `setViewer` yet:** that is 81c.
+  - **The locks are rebuilt** (`setKids` with an edit number, `dropLocks`, `version += 1`) at a switch, at the kid's own favourites edit, and at each load (a viewer other than main).
+  - **Left to 81e** (written in RELAY under 81b2):
+    - the worker doesn't refuse a kids viewer's parental or channel-lock edits yet;
+    - the rail still draws chips for a kid's lists that `kids.lists` doesn't name.
+  - **Also:** the secrets scan caught leg 345's home Wi-Fi address in HANDOVER.md and RELAY row 345. It is now `192.168.1.x` (`3e3e5a6`).
 - **79f and 80i are `[needs TV]`.** They wait in omar-checklist §6 (option C). Leave them unticked.
-- **Next: 81b2, kids in `LockView`.**
+- **Next: 81c, "Who's watching?"** (RELAY line 4104): asked at start, off when there is one viewer; switching from Settings and from the live header.
 
 ## Read first (keep it narrow: memory relay-leg-context-budget)
-1. **RELAY.md lines 4051-4056** (the kids rules in step 81's refinement) and **lines 4076-4092** (81b's split, 81b1's build notes, and 81b2's line).
-2. **`packages/data/src/lock-view.ts`** (129 lines, the whole file), and `packages/data/src/parental.ts` lines 20-56 (`LockRef`, `ParentalState`).
-3. **`packages/data/src/viewers.ts`**: `KidsAllow` and `Viewer` (lines 58-72), `viewersOf` (about line 150).
-4. **`packages/data/src/query-service.ts`.** Read only:
-   - `channelView()`, `locks()`, `gate()` and `setUnlocked` (lines 742-763);
-   - `checkPin` (line 778) and `lockState` (line 803);
-   - `viewer()` and `setViewer` (lines 1315-1350);
-   - the gate's users: `search` (1393), `categories` (1420), `chunk` (1435), `items` (1450), `itemsByKey` (1154), and the gates at lines 954, 1160 and 1244 (a line or two each).
-5. **`packages/data/src/query-service-viewers.test.ts`** (81b1's tests: the helpers `household()` and `service()` to reuse).
+1. **RELAY.md lines 4025-4060** (step 81's refinement: viewers, kids, the split) and **lines 4076-4115** (81b's notes, including 81b2's settled and built blocks, and the 81c-81e lines).
+2. **`docs/PLAN-2.md` lines 383-393** (§6.9).
+3. **The query API 81c calls:** `packages/data/src/query-service.ts`, `ViewerAnswer` (about line 411), and `viewer()`/`setViewer()` (grep `async setViewer`). Also `packages/data/src/viewers.ts` `viewersOf` (about line 155) and `Viewer` (lines 58-72).
+4. **The TV side:**
+   - `apps/tv/src/data/engine.ts`: `unlock`, `checkPin` and `lockState` (lines 1339-1360). `viewer`/`setViewer` wrappers go beside them.
+   - `apps/tv/src/main.tsx` lines 825-890 (`parental.ask`, `hasPin`).
+   - `apps/tv/src/lazy/remote-file.ts` (a lazy file's shape) and `tools/build/src/lazy-files.ts` (`APP_LAZY`).
+5. **Memory to read for UI work:** `iptv-store-build-test-copy` (lazy files, loading-screen ids), `iptv-i18n-on-demand` (lazy catalogs' English), `iptv-ui-test-gotchas` (a new Settings row breaks 4 test files), `iptv-tv-question-alert-host` (ask from the alert host, the PIN pad).
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` is clean.
-   - `log --oneline -3` shows this handover's commit, `81049af`, `2b75a8b`.
-   - `origin/main` is `2b75a8b`.
+   - `log --oneline -3` shows this handover's commit, `03032c9`, `65dc70e`.
+   - `origin/main` is `65dc70e`.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-2. **Build 81b2 test-first.** The points to settle (write a short paragraph under 81b2 in RELAY first):
-   - **The allow-list:** a kids viewer sees only:
-     - the categories its `kids.groups` names (`LockRef`: src, kind, name);
-     - live channels only from those groups, and from its own lists (`kids.lists` names its own favourite lists' ids; their keys are in that viewer's `data.favouriteLists`).
-   - **What it hides:** the rest is hidden, not shown locked. Decide how `categories()` serves it: leave the categories out, rather than marking them. Check what the TV's rail and the Movies/Series grids do with a missing category, and whether `catIdx` positions must stay stable.
-   - **Adult content stays hidden even when allowed:** adult categories (`info.adult` or `adultName`) and channels the user locked. Use `lockOf`'s adult test, never an opened choice.
-   - **Search covers the allowed content only** (`searchHide`).
-   - **The kids rules hold whether or not the session is unlocked.** The PIN unlocks an adult's locks, never a kids viewer's. So `gate()` can't answer `null` for a kids viewer, and `ChannelView`'s hiding flag (`!this.unlocked`) needs the same thought.
-   - **`setViewer` from a kids viewer to an adult needs the PIN** when one is set. Use `checkPin`'s answer, wait included. That means a `pin` argument on `setViewer`; its answer could become `UnlockAnswer`-like. Decide it and write it in RELAY.
-   - **A switch rebuilds the locks:** `dropLocks()` and `version += 1` at `setViewer` when the kind or the allow-list changes.
-   - **Mutation:** pattern in the gotchas below. Include a comment-only control.
-3. **Then the PR routine** (below). After the merge, tick 81b (81b1 + 81b2) with a log row.
+2. **Refine 81c against the code first** (a short block under 81c in RELAY). Settle these:
+   - **Where the picker lives.** main.js is 499.6 of 500 KB, so the picker goes in a lazy file (with its loading-screen id and its English in a lazy catalog), or bytes must be found first.
+   - **When it is asked.** At start with more than one viewer, before Home; how it sits with onboarding, the licence lock and the resume of the last channel (main.tsx line ~591's `resumeCheck`).
+   - **Leaving kids at the picker.** The worker answers `pin`: show the PIN pad (`parental.ask`), then call `setViewer(id, pin)`, and handle `wrong` and `wait`.
+   - **After a switch, every screen reloads its view:** the profile (rails, lists, Home's rows, resume) and the locks (`lockState`).
+   - **The two entries:** Settings (a new row: memory `iptv-ui-test-gotchas`, leg 294) and the live header.
+   - **Size it.** If it is more than one leg, split it (as 81b was).
+3. **Then build test-first**, with the e2e and text-fit looks for each new screen (en and ar, at both sizes), and run the PR routine below.
 
 ## Git state to expect
 - **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`, pushed.
-  - Newest first: this handover's commit, `81049af` (81b1's RELAY note and log row 345), `2b75a8b` (PR #363's merge), `3982e57` (the refinement and build notes), `576deeb` (81b1's code).
-- **origin/main** is `2b75a8b`. No PR is open. The repo is PRIVATE.
+  - Newest first: this handover's commit, `03032c9` (tick and row 346), `65dc70e` (PR #364's merge), `3e3e5a6` (the address redaction), `5ed5d2d` (81b2's code).
+- **origin/main** is `65dc70e`. No PR is open. The repo is PRIVATE.
 - **Main checkout** `D:/Claude Code PlayGround/IPTV`: never touched. Its `.wrangler/` is untracked and not ours.
 - **Local:**
   - Docker's `lablo-web-postgres-1` is up, and both local databases have every migration.
   - **Nothing is in production.**
-- **Gitignored but present:** `dist/` (built at 81b1's code, `576deeb`), `apps/web/.next`, `artifacts/playwright-web-results/`.
+- **Gitignored but present:** `dist/` (built at 81b2's code, before one small simplification in `editProfile`), `apps/web/.next`, `artifacts/playwright-web-results/`.
 - **Nothing is running.**
 
 ## Verified vs not
-- **Verified:** 81b1 in CI (PR #363: unit, lint, both e2e shards, throttled, engines, media, web).
-  - Locally: typecheck, lint on the changed files, the TV build's budgets, all 15,171 unit tests (one load flake, below), rights-names, the secrets scan.
-  - Mutation: 34 of 34 killed, and the control survived.
-- **Not started:** 81b2 and 81c-81h.
+- **Verified:** 81b2 in CI (PR #364: unit, lint, both e2e shards, throttled, engines, media, web).
+  - Locally: typecheck (exit 0), lint on the changed files, the TV build's budgets, all 15,174 unit tests, rights-names, the secrets scan.
+  - Mutation: 50 of 50 killed, and the control survived.
+- **Not started:** 81c-81h.
 - **Migrations and deploys:** none. Definition of Done items 3-4 are N/A until step 34.
 
 ## Gotchas and lessons
-**This leg (345):**
-- **The sync worker is at 144.6 of 150 KB** (it was 142.1). No sync file changed: `sync-sources.ts` imports `removeSourceFromProfile`, which now carries `eachViewer`, `dataWithout` and viewers.ts' readers.
-  - A worker's size follows every module it imports.
-  - Before adding to `source-removal.ts`, `profile.ts` or `viewers.ts`, grep which workers import it.
-  - **81g (sync of viewers) has about 5 KB.** Measure early.
-- **Other sizes:** query 136.8, ingest 124.5, backup 127.3 of 150 KB; settings.js 190.9 of 200; main.js unchanged at 499.6 of 500.
-  - There was no new polyfill. The per-file probe is in memory `iptv-tv-bundle-polyfills` (leg 345).
-- **Viewer data handed back by `viewersOf`/`eachViewer` are copies** (`dataOf`). Assert them with `toEqual`.
-  - `toBe` holds only for an entry `eachViewer` left alone, and for `viewers` itself when no viewer changed.
-- **In tests, read the stored document raw with `storedProfileDoc(db)`.** `svc.profile()` now answers a view.
-- **`eachViewer` takes a stored document, never a view.** A view's main data sit in `viewers[0].data`, which it skips.
-- **`test/tv-data-engine-extras.test.ts` failed once under the full suite's load,** and passed 3 of 3 alone. It is a load flake, like `relay-check.test.ts`: rerun it alone before chasing it.
-- **No real people's names in tests,** not even as viewer ids (`guest`, not a real name).
-- **The mutation script pattern:** `$CLAUDE_JOB_DIR/tmp/mut-81b1.mjs` (gone with the job).
-  - Mutants are `[label, file, old, new]` with an exact-once replacement each.
-  - It runs `npx.cmd vitest run <files> --reporter=json --outputFile="…"` with `shell: true`, reads `assertionResults`, and restores in `finally`.
-  - It takes `<from> <to>` for pages of 8, run in the foreground.
+**This leg (346):**
+- **The query worker is 139.4 of 150 KB** (it was 136.8). The kids code cost 2.6 KB with no new polyfill (per-file probe).
+  - Property names don't minify, so long field names cost bytes.
+  - **Other sizes:** sync 144.6, ingest 124.5, backup 127.3 of 150 KB; settings.js 190.9 of 200; main.js unchanged at 499.6 of 500.
+- **A fresh `QueryService` hasn't loaded until a read calls `ensureLoaded`.** `setViewer` and `editProfile` don't load. So a test that changes the stored profile "before a reload" must make one read first, or the first read's load sees the change.
+- **Search ranks by its own order:** "Sport One" came before "News One" for `one`. Run the test once and copy the order rather than guessing it.
+- **`q.handlers()` gives the RPC map** (`setViewer: ({ id, pin })`). Test a new argument through it, or a mutant that drops it survives.
+- **The per-file polyfill probe in an ESM tsx run needs `createRequire(import.meta.url)`** for `require.resolve`. Delete the probe after use.
+- **Secrets scan:** never write the home Wi-Fi address in a tracked file. Write `192.168.1.x` (memory `iptv-repo-public-lablo`, leg 346).
+- **The mutation script pattern** (`$CLAUDE_JOB_DIR/tmp/mut-81b2.mjs`, gone with the job):
+  - Mutants are `[label, file, old, new]` with an exact-once check, and `orig.replace(old, () => new)` (no `$` patterns).
+  - It runs `npx.cmd vitest run <files> --reporter=json --outputFile=…` with `shell: true` and no timeout, reads `assertionResults`, and restores in `finally`.
+  - Pages of 8 run in the foreground (about 45 s a page for 4 query test files).
 
 **Still true from earlier legs** (full lists: `git show 43f04a7:HANDOVER.md`, `git show 0f42aad:HANDOVER.md`):
 - **main.js is 499.6 of 500 KB.** 81c's picker needs a lazy file, or bytes found elsewhere.
+- **The sync worker has about 5 KB left for 81g.** Measure early.
+- **A worker's size follows every module it imports.** Before adding to `source-removal.ts`, `profile.ts` or `viewers.ts`, grep which workers import it.
+- **Viewer data from `viewersOf`/`eachViewer` are copies:** assert them with `toEqual`. In tests, read the stored document raw with `storedProfileDoc(db)`, since `svc.profile()` answers a view.
 - **A version bump that adds a required field** breaks every `toEqual` of a migrated or empty document (memory `iptv-data-layer-test-gotchas`, leg 344).
 - **CI's `verify (lint)` runs every package's typecheck.** Run `pnpm typecheck` after the last edit, test files included.
 - **Your TVs asks a set parental PIN first** (`seats.ts` `open`). **The rail draws one chip per favourites list.**
 - Run e2e:web as `pnpm e2e:web --project=tv e2e/<spec>`. One test alone runs by `file:line`.
 - **Never edit TV sources while an e2e runs** (Vite reloads). `packages/*` count as TV sources.
 - **Worker code:** no zod, no `.split(`, `Map`, `Set`, `new RegExp` or array spread in new code.
+- **Load flakes:** `test/tv-data-engine-extras.test.ts` and `relay-check.test.ts` have each failed once under the full suite's load. Rerun one alone before chasing it.
 - **CI flakes:** `verify (unit)`'s extras, and e2e 1/2's `config-blocklist-play`. Wait for the run to end, then `gh run rerun <run> --failed`.
 - **CI times:** a TV PR shows 10 checks (~25 min, e2e 2/2 last).
 - **Polling CI:** write `$CLAUDE_JOB_DIR/tmp/poll.sh` again: `gh pr checks <pr> -R Omarmarei/Lablo --json name,bucket --jq '.[] | "\(.bucket) \(.name)"'`, 60 s rounds, 9 a call, stopping when nothing is pending. There's no `jq` or `rev` on this PC.
-- **Editing:** Edit and Write only. Multi-line patches go in a python script (`newline=""`) of exact-once replacements. Commit messages go through `git commit -F` with a job-tmp file. Foreground `sleep` is refused: use `timeout N tail -f /dev/null`.
-- **Prettier isn't a gate:** untouched files fail `prettier --check` too. Lint is ESLint (`pnpm lint`).
+- **Editing:** Edit and Write only. Multi-line patches go in a python script written with Write (`newline=""`) of exact-once replacements. Commit messages go through `git commit -F` with a job-tmp file. Foreground `sleep` is refused: use `timeout N tail -f /dev/null`.
+- **No real people's names in tests,** not even as viewer ids.
+- **Prettier isn't a gate.** Lint is ESLint (`pnpm lint`).
 - **A network drop stops a background leg with no report** (memory `relay-network-drop`).
 
 ## Working rules
