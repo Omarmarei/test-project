@@ -4342,6 +4342,17 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - **Done when:** standard done; the screenshots of each theme are checked by eye and listed in the log row.
   - [ ] 82b. **The Appearance page.** Theme, list density, logo size, guide density and channel view, kept in `player.options`.
     - **Done when:** standard done.
+    - **Refined in leg 365 (2026-12-06), against the code** (no question for Omar: each is a choice inside the plan):
+      - **A Settings row of its own, "Appearance", right after "Player"** (`SETTINGS_ITEMS`). The theme is the whole app's, not the player's, so it isn't a page under Player as Accessibility is. Listed whenever Settings has the player's options (main always gives them).
+      - **The page is a third page of `player-settings.ts`** (`APPEARANCE_SCREEN = 'appearance'`, `openAppearance()`), beside Player and Accessibility. It shares their row machinery: OK goes round, LEFT/RIGHT towards the reading end, the window. That is the cheapest way in settings.js (191.3 of 200 KB).
+      - **Rows now: Theme and Larger text.**
+        - Theme: Dark, Light, High contrast, Black (`THEMES`' order). Its line says the player stays dark.
+        - Larger text is the same setting as Accessibility's row (one signal, one setter), shown on both pages. It stays in Accessibility, so the phone helper and the Accessibility specs don't move.
+        - 82c adds density and logo size, 82d the channel view, 82e guide density, each in its own step. No disabled rows for them now.
+      - **The phone helper doesn't get the theme.** ADR-017 lists what a helper can do (six prefs), and a theme would need the protocol, the phone page and the relay. The theme is the room's choice, made at the TV. It can be a later step if Omar wants it.
+      - **Applied at once:** main's `player` options gain `theme` in `values()` and `setTheme` (`memory.setTheme` + `appearance.setTheme`), about 0.1 KB in main.js. The page's English words go in en.ts as every Settings word does (about 0.3 KB in main.js), Arabic in ar.ts.
+      - **Later, if main.js runs short:** Settings' English could become a lazy part (`en-settings.ts`, as en-viewers.ts) and free several KB. Not in 82b.
+      - **Touch list:** settings-items.ts, settings-state.ts (`SETTINGS_SCREENS`, `listed`, `onSelect`), player-settings.ts, PlayerSettingsPage.tsx (the page's view), SettingsScreen.tsx (`itemText`, the page's paint), main.tsx, en.ts, ar.ts. Tests: player-settings(-view).test.ts, the four files of leg 294, helper-prefs' fixtures, themes.spec.ts (a Settings change that sets `data-theme` at once and is kept through a restart, en and ar), text-fit.spec.ts (the new page), and the specs that step between "Player" and "Language".
   - [ ] 82c. **Density and logo size** through the row scale, with the text-fit matrix (density × Larger text × en and ar).
     - **Done when:** standard done.
   - [ ] 82d. **A channel grid view** on the live screen (VirtualGrid, RTL).
