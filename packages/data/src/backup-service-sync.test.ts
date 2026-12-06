@@ -619,7 +619,7 @@ describe('BackupService.restore', () => {
     const doc = docWith([SOURCE], { viewers });
     const s = await wiped(doc);
     expect(await s.service.restore(DEVICE)).toMatchObject({ state: 'restored' });
-    expect((await record(s.factory))!.doc).toEqual(doc);
+    expect(await record(s.factory)).toEqual({ id: 'current', savedAt: NOW, doc });
   });
 
   it('answers the language as `null` when none was picked, and the sources it holds', async () => {
