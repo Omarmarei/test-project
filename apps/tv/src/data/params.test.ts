@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readApiBase, readChecks, readDebugParams, readNeverOnline, readParams, readRestored, readScreen, restartUrl } from './params';
+import { plainUrl, readApiBase, readChecks, readDebugParams, readNeverOnline, readParams, readRestored, readScreen, restartUrl } from './params';
 
 const MOCK = 'http://127.0.0.1:8080/get.php?username=u&password=p&type=m3u_plus';
 
@@ -169,6 +169,35 @@ describe('the restart after "Restore it" (RELAY step 32d2b)', () => {
     expect(restartUrl('http://127.0.0.1:5173/?device=d#top')).toBe('http://127.0.0.1:5173/?restored=1&device=d');
     // Before a source, which runs to the end of the address.
     expect(restartUrl('http://h/?screen=hello&source=http://p/get.php?a=1&b=2')).toBe('http://h/?restored=1&screen=hello&source=http://p/get.php?a=1&b=2');
+    // A mark further on is dropped (once in the query), as is an empty pair.
+    expect(restartUrl('http://h/?locale=ar-SA&restored=1')).toBe('http://h/?restored=1&locale=ar-SA');
+    expect(restartUrl('http://h/?&api=x')).toBe('http://h/?restored=1&api=x');
+    expect(restartUrl('http://h/?source=http://p/a.m3u?restored=1')).toBe('http://h/?restored=1&source=http://p/a.m3u?restored=1');
+  });
+});
+
+describe('the plain start again (RELAY step 81c3)', () => {
+  it('drops the restore mark and the fragment, and keeps everything else in order', () => {
+    expect(plainUrl('file:///opt/app/index.html')).toBe('file:///opt/app/index.html');
+    expect(plainUrl('file:///opt/app/index.html#x')).toBe('file:///opt/app/index.html');
+    expect(plainUrl('http://127.0.0.1:5173/?restored=1&api=http://127.0.0.1:9&locale=ar-SA')).toBe('http://127.0.0.1:5173/?api=http://127.0.0.1:9&locale=ar-SA');
+    expect(plainUrl('http://127.0.0.1:5173/?locale=en-US&restored=1&device=d#top')).toBe('http://127.0.0.1:5173/?locale=en-US&device=d');
+    expect(plainUrl('http://127.0.0.1:5173/?restored=1')).toBe('http://127.0.0.1:5173/');
+    expect(plainUrl('http://127.0.0.1:5173/?restored')).toBe('http://127.0.0.1:5173/');
+    expect(plainUrl('http://127.0.0.1:5173/?restored=0&restored=1')).toBe('http://127.0.0.1:5173/');
+    expect(plainUrl('http://127.0.0.1:5173/?')).toBe('http://127.0.0.1:5173/');
+    expect(plainUrl('http://h/?a=1&&b=2&')).toBe('http://h/?a=1&b=2');
+    // Only the key itself: another key that starts or ends like it stays.
+    expect(plainUrl('http://h/?restoredx=1&xrestored=1')).toBe('http://h/?restoredx=1&xrestored=1');
+    expect(plainUrl('http://h/?locale=en-US')).toBe('http://h/?locale=en-US');
+  });
+
+  it("keeps a source whole: its own query, its own mark, as the source's", () => {
+    expect(plainUrl('http://h/?source=http://p/get.php?a=1&restored=1')).toBe('http://h/?source=http://p/get.php?a=1&restored=1');
+    expect(plainUrl('http://h/?restored=1&screen=hello&source=http://p/get.php?a=1&b=2')).toBe('http://h/?screen=hello&source=http://p/get.php?a=1&b=2');
+    expect(plainUrl('http://h/?restored=1&source=http://p/a.m3u')).toBe('http://h/?source=http://p/a.m3u');
+    expect(readRestored(new URL(plainUrl('http://h/?restored=1&api=x')).search)).toBe(false);
+    expect(plainUrl(restartUrl('http://h/?api=x&source=http://p/a.m3u'))).toBe('http://h/?api=x&source=http://p/a.m3u');
   });
 
   it('reads the mark, and only its own value', () => {

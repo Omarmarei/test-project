@@ -7,16 +7,17 @@ import type { RemoteDriver } from './remote-driver';
  * The settings screen's rows by id (RELAY step 38d1). The order is the app's own
  * (`settings-items.ts`, which imports nothing), so a new row or a new order moves no spec.
  * In the e2e app every row shows but "Licence" (step 72b: only where the config's rule locks the
- * TV, `SETTINGS_SHOWN`); seven are in view and the list scrolls.
+ * TV) and "Who's watching?" (step 81c3: only with more than one viewer), the last two
+ * (`SETTINGS_SHOWN`); seven are in view and the list scrolls.
  */
 
 export type { SettingsItem };
 
-/** The rows in screen order (the app's `SETTINGS_ITEMS`). */
-export const SETTINGS_ROWS: readonly SettingsItem[] = SETTINGS_ITEMS;
+/** The rows a TV with one viewer can show, in screen order: the app's `SETTINGS_ITEMS` but the last, "Who's watching?" (step 81c3: only with more than one viewer). "Licence" is their last. */
+export const SETTINGS_ROWS: readonly SettingsItem[] = SETTINGS_ITEMS.filter((item) => item !== 'viewers');
 
-/** The rows shown where the lock is off (every e2e start but a locking config's): all but "Licence", the last (step 72b). */
-export const SETTINGS_SHOWN: readonly SettingsItem[] = SETTINGS_ITEMS.filter((item) => item !== 'licence');
+/** The rows shown where the lock is off and the TV has one viewer (every e2e start but a locking config's or a viewers spec's): all but the last two, "Licence" (step 72b) and "Who's watching?" (step 81c3). */
+export const SETTINGS_SHOWN: readonly SettingsItem[] = SETTINGS_ITEMS.filter((item) => item !== 'licence' && item !== 'viewers');
 
 /** The path the settings open on: their first row. */
 export const SETTINGS_FIRST = 'settings/items/0';

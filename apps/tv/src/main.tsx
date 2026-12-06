@@ -16,7 +16,7 @@ import { createLicenceSchedule, licencePolicyOf } from './licence/licence-schedu
 import type { LicenceLock } from './licence/licence-lock';
 import { createLicenceLock } from './licence/licence-lock';
 import type { DataEngine, SourceFacts } from './data/engine';
-import { readApiBase, readNeverOnline, readRestored, readScreen, restartUrl } from './data/params';
+import { plainUrl, readApiBase, readNeverOnline, readRestored, readScreen, restartUrl } from './data/params';
 import { createRefreshHold } from './data/refresh-hold';
 import type { RefreshScheduler } from './data/refresh-scheduler';
 import { createRefreshScheduler } from './data/refresh-scheduler';
@@ -584,7 +584,7 @@ function startRefreshes(live: Live, guide: Guide, posters: readonly Movies[], se
  * "Language" (step 38d2) switches the language in place: the profile's answer, then the live
  * screen painted again in it.
  */
-function showLive(into: Element, language: Language | null, resume: LastChannel | null = null, restored = false, toSources = false, toGuides = false): void {
+function showLive(into: Element, language: Language | null, resume: LastChannel | null = null, restored = false, toSources = false, toGuides = false, several = false): void {
   // The last channel's check first (RELAY step 39s4): the query worker answers in order, so asked
   // before the live screen's reads it comes back at once, not after the catalog's (about 0.9 s on
   // the Samsung TV).
@@ -630,6 +630,17 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   let openRemote: () => void = () => undefined;
   let lockEntry: () => void = () => undefined;
   let favourite: (item: CatalogItem) => void = () => undefined;
+  // The app starts again on `to` (Settings' "Restore it", step 32d2b; parental's Back; a viewer switch, step 81c3):
+  // the player closes, the refreshes and the uploads stop, nothing starts meanwhile.
+  let restarting = false;
+  const startAgain = (to: string): void => {
+    restarting = true;
+    gated?.stop();
+    location.replace(to);
+  };
+  // "Who's watching?" (step 81c3): with more than one viewer, the header's button and Settings' row start the app again on the
+  // plain address, and the start asks. So no screen stays on the viewer before, and main reads nothing again.
+  const switchViewer = several ? () => startAgain(plainUrl(location.href)) : undefined;
   const live = createLive({
     platform,
     engine: dataEngine(),
@@ -650,6 +661,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     // The yellow key (step 78a1): the phone remote, in remote.js.
     openRemote: () => openRemote(),
     openHome: () => home.open(),
+    switchViewer,
     // The rail's "Locked groups" / "Lock again" (step 38b).
     lockEntry: () => lockEntry(),
     // The red key on a channel of the list (step 39b).
@@ -791,8 +803,6 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       return ui === '' ? [] : [ui];
     },
   });
-  // Settings' "Restore it" (step 32d2b): the app starts again on the restored profile.
-  let restarting = false;
   // The refreshes held while something needs the slot to itself (step 50b): the holds nest, and
   // the last to let go starts them again.
   const refreshHold = createRefreshHold({
@@ -910,12 +920,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
         request: backupCall,
         schedule: backup,
         quiet,
-        // The player closes, the refreshes and the uploads stop, then the start's path again: "Welcome back".
-        restart: () => {
-          restarting = true;
-          gated?.stop();
-          location.replace(restartUrl(location.href));
-        },
+        // The start's path again: "Welcome back".
+        restart: () => startAgain(restartUrl(location.href)),
       },
     },
     sourceAdded,
@@ -1071,6 +1077,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     remote: { open: () => remotePage.open() },
     // "Trusted phones" (step 79a2): the phones kept as helpers, each call through a relay worker of its own; a removal reaches the listener (79b3a).
     helpers: linkedHelpers(dataEngine(), helperLink),
+    // Settings › "Who's watching?" (step 81c3): the row only with more than one viewer.
+    viewers: switchViewer && { open: switchViewer },
   };
   // settings.js loads the first time Settings opens (or the guide's "Guide channel"): a loading screen meanwhile, Back cancels.
   const settings = createLazyFile<LoadedSettings>({
@@ -1095,11 +1103,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       search.catalogChanged();
       home.catalogChanged();
     },
-    restart: () => {
-      restarting = true;
-      gated?.stop();
-      location.reload();
-    },
+    // (The plain address: after a restore, `restored=1` would show "Welcome back" again, step 81c3.)
+    restart: () => startAgain(plainUrl(location.href)),
     // The no-PIN dialog's "Set a PIN" (step 38c2): settings.js's login check first.
     check: (matched) =>
       settings.use((file) => {
@@ -1407,7 +1412,8 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   const start = startPoint(profile);
   // (The raw list's length: main reads no viewer; startup.js asks nothing if only one is readable.)
   const viewers = profile === null ? undefined : (profile.doc as { viewers?: unknown }).viewers;
-  if (!asked && start.screen === 'home' && Array.isArray(viewers) && viewers.length > 1) {
+  const several = Array.isArray(viewers) && viewers.length > 1;
+  if (!asked && start.screen === 'home' && several) {
     whoStart(into, profile!, (picked) => startWith(into, picked, restored, toSources, toGuides, true));
     return;
   }
@@ -1416,7 +1422,8 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   prayer.load(profile);
   // Telemetry's switch (step 33b1): on unless the profile says `telemetry: false`.
   telemetry.load(telemetryOn(profile));
-  if (start.screen === 'home') showLive(into, start.language, restored ? null : start.resume, restored, toSources, toGuides);
+  // (A picked viewer's view keeps the TV's viewers: the header's "Who's watching?" and Settings' row, step 81c3.)
+  if (start.screen === 'home') showLive(into, start.language, restored ? null : start.resume, restored, toSources, toGuides, several);
   else showOnboarding(into, start.language, consentOf(profile) !== null);
   recordStart();
   // The helper's mark (step 79b3b): "‹name› is connected" over every screen and the player, in its own root before the alerts' (under them and the gate).

@@ -50,7 +50,7 @@ import { NO_PIN_SCREEN, PIN_SCREEN } from '../parental/parental';
 import { NoPinScreen, PinPadScreen } from '../parental/PinPad';
 import { headerSlot } from './header-slot';
 import type { Live, LiveRow, RailEntry } from './live-state';
-import { HEADER_GUIDE, HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, LIVE } from './live-state';
+import { HEADER_GUIDE, HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, HEADER_WHO, LIVE } from './live-state';
 import './live.css';
 
 /** The header's "Search" (step 28b1): a magnifier, ours, drawn in the text's colour. */
@@ -70,6 +70,13 @@ const SETTINGS_ICON = (
       fill-rule="evenodd"
       d="M19.5 10 22.4 10.4 22.4 13.6 19.5 14 18.8 15.9 20.5 18.2 18.2 20.5 15.9 18.8 14 19.5 13.6 22.4 10.4 22.4 10 19.5 8.1 18.8 5.8 20.5 3.5 18.2 5.2 15.9 4.5 14 1.6 13.6 1.6 10.4 4.5 10 5.2 8.1 3.5 5.8 5.8 3.5 8.1 5.2 10 4.5 10.4 1.6 13.6 1.6 14 4.5 15.9 5.2 18.2 3.5 20.5 5.8 18.8 8.1zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7z"
     />
+  </svg>
+);
+
+/** The header's "Who's watching?" (step 81c3): a person, ours, drawn in the text's colour. */
+const VIEWER_ICON = (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 2.5a4.75 4.75 0 1 0 0 9.5 4.75 4.75 0 1 0 0-9.5zM2.5 21.5c0-5 4.25-8 9.5-8s9.5 3 9.5 8z" />
   </svg>
 );
 
@@ -369,13 +376,14 @@ function LiveScreen({
         <p class="live__clock" data-testid="live-clock">
           {i18n.time(new Date(live.clock.value))}
         </p>
-        <div class="live__end">
+        <div class={live.viewerSwitch ? 'live__end live__end--seven' : 'live__end'}>
           <Button label={t('guide.open')} colourKey="green" {...header.item(HEADER_GUIDE)} testId="live-guide" />
           <Button label={t('movies.open')} {...header.item(HEADER_MOVIES)} testId="live-movies" />
           <Button label={t('series.open')} {...header.item(HEADER_SERIES)} testId="live-series" />
           <Button label={t('home.open')} {...header.item(HEADER_HOME)} testId="live-home" />
           <Button label={t('search.open')} icon={SEARCH_ICON} iconOnly colourKey="blue" {...header.item(HEADER_SEARCH)} testId="live-search" />
           <Button label={t('settings.open')} icon={SETTINGS_ICON} iconOnly {...header.item(HEADER_SETTINGS)} testId="live-settings" />
+          {live.viewerSwitch && <Button label={t('viewers.switch')} icon={VIEWER_ICON} iconOnly {...header.item(HEADER_WHO)} testId="live-who" />}
         </div>
       </header>
       {storageFull && (
