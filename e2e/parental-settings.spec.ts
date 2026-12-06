@@ -6,7 +6,7 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { catalog, rows } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { chips, pad, setHidden, toLastEntry, typePin, untranslated } from './parental-steps';
@@ -98,7 +98,7 @@ for (const { locale, tag } of [
   { locale: 'ar-SA', tag: 'ar' },
 ] as const) {
   const ar = tag === 'ar';
-  const words = ar ? AR : EN;
+  const words = ar ? AR : ENGLISH;
   const next = ar ? 'LEFT' : 'RIGHT';
 
   test(`changes the locks and the PIN in Settings › "Parental control", and locks a channel from the pencil (${locale})`, async ({ page }) => {

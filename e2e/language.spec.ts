@@ -6,7 +6,7 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { untranslated } from './parental-steps';
 import { appIdle } from './profile-edit';
@@ -24,7 +24,7 @@ import { SETTINGS_FIRST, settingsRow, toSettingsRow } from './settings-rows';
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const LANGS = ['en', 'ar'] as const;
 type Lang = (typeof LANGS)[number];
-const WORDS = { en: EN, ar: AR } as const;
+const WORDS = { en: ENGLISH, ar: AR } as const;
 
 test.beforeAll(() => {
   mkdirSync(SHOTS, { recursive: true });

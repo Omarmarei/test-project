@@ -36,6 +36,7 @@ import type { SettingsOptions } from './settings/settings-state';
 import { afterPaint } from './data/after-paint';
 import { createAppDataEngine } from './data/workers';
 import { appI18n } from './i18n';
+import { addEnglish } from './i18n/loaded';
 import { showDevScreen } from './dev/dev-screens';
 import { AlertApp } from './alerts/AlertApp';
 import { createAlertHost } from './alerts/alert-host';
@@ -1096,9 +1097,14 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     viewerList: { open: () => viewersPage.open() },
   };
   // settings.js loads the first time Settings opens (or the guide's "Guide channel"): a loading screen meanwhile, Back cancels.
+  // Its English words are en-settings.js (step 82c1), asked at the same time and added before Settings paints.
   const settings = createLazyFile<LoadedSettings>({
     nav: live.nav,
-    load: () => import('./settings/settings').then((file) => file.loadSettings(settingsOptions)),
+    load: () =>
+      Promise.all([import('./settings/settings'), import('./i18n/en-settings')]).then(([file, words]) => {
+        addEnglish(words.EN_SETTINGS);
+        return file.loadSettings(settingsOptions);
+      }),
   });
   openSettings = () => settings.use((file) => file.settings.open());
   // The city picker (step 69c2): cities.js loads the first time it opens, behind its own loading screen.

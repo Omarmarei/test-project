@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { openSources } from './pairing-steps';
@@ -98,7 +98,7 @@ for (const { locale, language } of [
   { locale: 'ar-SA', language: 'ar' },
   { locale: 'en-XA', language: 'en' },
 ] as const) {
-  const words = locale === 'ar-SA' ? AR : locale === 'en-US' ? EN : null;
+  const words = locale === 'ar-SA' ? AR : locale === 'en-US' ? ENGLISH : null;
   const next = language === 'ar' ? 'LEFT' : 'RIGHT';
   const previous = language === 'ar' ? 'RIGHT' : 'LEFT';
 

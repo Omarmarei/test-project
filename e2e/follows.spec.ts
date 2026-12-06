@@ -6,7 +6,7 @@ import { programmes } from '../apps/mock-provider/src/epg';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { guideOf, ordered } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
@@ -339,7 +339,7 @@ test.describe('a match’s details (RELAY step 68d2)', () => {
     { locale: 'en-US', tag: 'en' },
     { locale: 'ar-SA', tag: 'ar' },
   ] as const) {
-    const words = tag === 'ar' ? AR : EN;
+    const words = tag === 'ar' ? AR : ENGLISH;
     const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
     test(`OK on a match: "Remind me" and "Watch the channel" for one to come, "Start over" for one on air (${locale})`, async ({ page }) => {
@@ -449,7 +449,7 @@ test.describe('"Remind me of all" (RELAY step 68e1)', () => {
     { locale: 'en-US', tag: 'en' },
     { locale: 'ar-SA', tag: 'ar' },
   ] as const) {
-    const words = tag === 'ar' ? AR : EN;
+    const words = tag === 'ar' ? AR : ENGLISH;
     const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
     test(`the switch adds a reminder for each programme to come; one taken out stays out; a start adds them (${locale})`, async ({ page }) => {

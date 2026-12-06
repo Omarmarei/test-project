@@ -5,7 +5,7 @@ import { xtreamKey } from '@lablo/core';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
@@ -158,7 +158,7 @@ for (const { locale, tag } of [
     const errors = trackErrors(page);
     const remote = new RemoteDriver(page);
     const html = page.locator('html');
-    const words = tag === 'ar' ? AR : EN;
+    const words = tag === 'ar' ? AR : ENGLISH;
     const theme = page.getByTestId('player-settings-theme');
     /** The theme row's value: kept on the row, in its words, on `<html>`, in the page's colours and in the profile (none for dark). */
     const shows = async (value: Theme): Promise<void> => {

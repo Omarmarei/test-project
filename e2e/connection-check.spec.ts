@@ -6,7 +6,7 @@ import { parseScenario } from '../apps/mock-provider/src/faults';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { doc, startConfigServer } from './config-server';
@@ -75,7 +75,7 @@ for (const { locale, tag } of [
   { locale: 'ar-SA', tag: 'ar' },
   { locale: 'en-XA', tag: 'en-XA' },
 ] as const) {
-  const words = tag === 'ar' ? AR : tag === 'en' ? EN : null;
+  const words = tag === 'ar' ? AR : tag === 'en' ? ENGLISH : null;
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
   test(`Settings › "Check the connection": the internet, the panel's account and the last stream, then the verdict (${locale})`, async ({ page }) => {
@@ -151,11 +151,11 @@ for (const { locale, tag } of [
         app.mockState.scenario = parseScenario({ rules: [{ match: { path: '/player_api.php' }, faults: [{ type: 'status', status: 503 }] }] }, 'panel-down');
         await remote.press('OK');
         expect(await verdict(page)).toBe('provider');
-        expect(await text(page, 'connection-verdict')).toBe(EN['connection.verdict.provider']);
+        expect(await text(page, 'connection-verdict')).toBe(ENGLISH['connection.verdict.provider']);
         expect(await text(page, 'connection-source-0-value')).toBe('Answered with error 503');
         await expect(page.getByTestId('connection-source-0')).toHaveAttribute('data-tone', 'warn');
         // A server answered: the internet works.
-        expect(await text(page, 'connection-internet-value')).toBe(EN['connection.online']);
+        expect(await text(page, 'connection-internet-value')).toBe(ENGLISH['connection.online']);
         app.mockState.scenario = null;
       });
 
@@ -164,8 +164,8 @@ for (const { locale, tag } of [
         (account as { status: string }).status = 'Expired';
         await remote.press('OK');
         expect(await verdict(page)).toBe('expired');
-        expect(await text(page, 'connection-verdict')).toBe(EN['player.account.expired']);
-        expect(await text(page, 'connection-source-0-detail')).toBe(EN['player.account.expired']);
+        expect(await text(page, 'connection-verdict')).toBe(ENGLISH['player.account.expired']);
+        expect(await text(page, 'connection-source-0-detail')).toBe(ENGLISH['player.account.expired']);
         (account as { status: string }).status = 'Active';
       });
 
@@ -173,7 +173,7 @@ for (const { locale, tag } of [
         await page.context().setOffline(true);
         await remote.press('OK');
         expect(await verdict(page)).toBe('offline');
-        expect(await text(page, 'connection-internet-value')).toBe(EN['connection.offline']);
+        expect(await text(page, 'connection-internet-value')).toBe(ENGLISH['connection.offline']);
         await expect(page.getByTestId('connection-source-0')).toHaveCount(0);
         await page.context().setOffline(false);
         await remote.press('OK');
@@ -197,8 +197,8 @@ for (const { locale, tag } of [
         await toSettingsRow(remote, 'connection');
         await remote.go('OK', 'connection-check/actions/0');
         expect(await verdict(page)).toBe('channel');
-        expect(await text(page, 'connection-verdict')).toBe(EN['connection.verdict.channel']);
-        expect(await text(page, 'connection-last-value')).toBe(EN['player.provider.title']);
+        expect(await text(page, 'connection-verdict')).toBe(ENGLISH['connection.verdict.channel']);
+        expect(await text(page, 'connection-last-value')).toBe(ENGLISH['player.provider.title']);
         expect(await text(page, 'connection-last-detail')).toBe(`Code ${code}`);
         await expect(page.getByTestId('connection-last')).toHaveAttribute('data-tone', 'warn');
       });
@@ -262,7 +262,7 @@ for (const { locale, tag } of [
         expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
         await expect(page.getByTestId('test-stream')).toHaveAttribute('data-phase', 'failed', { timeout: 60_000 });
         const detail = await text(page, 'test-stream-detail');
-        const label = words === null ? EN['player.code'] : words['player.code'];
+        const label = words === null ? ENGLISH['player.code'] : words['player.code'];
         if (words !== null) {
           expect(await text(page, 'test-stream-state')).toBe(words['connection.testFailed']);
           expect(detail.startsWith(label.split('{code}')[0]!)).toBe(true);
@@ -307,7 +307,7 @@ for (const { locale, tag } of [
           await remote.expectFocus('connection-check/actions/0');
           // This check read the last stream again: the test's failure never became it.
           await expect(page.getByTestId('connection-last')).toHaveAttribute('data-tone', 'info');
-          expect(await text(page, 'connection-last-value')).toBe(EN['connection.lastNone']);
+          expect(await text(page, 'connection-last-value')).toBe(ENGLISH['connection.lastNone']);
         });
 
         await test.step('a config without the link: no button and no line at the next check', async () => {
@@ -340,7 +340,7 @@ for (const { locale, tag } of [
           expect(await page.evaluate(() => window.__LABLO_TEST__!.refreshConfig())).toMatchObject({ status: 'fresh' });
           await expect(page.getByTestId('test-stream')).toHaveAttribute('data-phase', 'off');
           await expect(page.locator('html')).toHaveAttribute('data-player', 'off');
-          expect(await text(page, 'test-stream-state')).toBe(EN['player.refused.title']);
+          expect(await text(page, 'test-stream-state')).toBe(ENGLISH['player.refused.title']);
           await page.screenshot({ path: path.join(SHOTS, 'test-stream-off-en.png'), animations: 'disabled' });
           // Close: the page, "Close" now second, and no "Test stream".
           await remote.go('OK', 'connection-check/actions/1');
@@ -431,7 +431,7 @@ for (const { locale, tag } of [
           expect(await page.evaluate(() => window.__LABLO_TEST__!.refreshConfig())).toMatchObject({ status: 'fresh' });
           await remote.press('OK');
           const line = await measured();
-          expect(line).toEqual({ tone: 'warn', value: EN['connection.speedFailed'], detail: EN['connection.status'].replace('{status}', '400') });
+          expect(line).toEqual({ tone: 'warn', value: ENGLISH['connection.speedFailed'], detail: ENGLISH['connection.status'].replace('{status}', '400') });
         });
 
         await test.step('a config without the file: no line at the next check', async () => {

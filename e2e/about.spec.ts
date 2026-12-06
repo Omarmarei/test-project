@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { LEGAL_CHROME, LEGAL_DRAFT_MARK, legalDoc } from '../packages/protocol/src/legal';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
@@ -39,7 +39,7 @@ for (const { locale, tag } of [
   { locale: 'ar-SA', tag: 'ar' },
   { locale: 'en-XA', tag: 'en-XA' },
 ] as const) {
-  const words = tag === 'ar' ? AR : tag === 'en' ? EN : null;
+  const words = tag === 'ar' ? AR : tag === 'en' ? ENGLISH : null;
   const lang = tag === 'ar' ? 'ar' : 'en';
   // The key towards the reading end, and back.
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
