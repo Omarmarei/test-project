@@ -297,7 +297,7 @@ for (const { locale, tag } of [
 
     await test.step('"Channel view", the fifth row of Appearance: List, Grid; Grid shows on the return', async () => {
       await toView();
-      await expect(page.locator('[data-testid=appearance] [role=menu]')).toHaveAttribute('data-count', '5');
+      await expect(page.locator('[data-testid=appearance] [role=menu]')).toHaveAttribute('data-count', '6');
       expect(stripIsolates((await page.locator('[data-testid=player-settings-view] .settings__name').textContent()) ?? '')).toBe(words['appearance.view']);
       expect(stripIsolates((await page.locator('[data-testid=player-settings-view] .settings__hint').textContent()) ?? '')).toBe(words['appearance.viewHint']);
       await shows('list');

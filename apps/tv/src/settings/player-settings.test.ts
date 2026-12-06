@@ -52,6 +52,7 @@ function setup(values: PlayerValues, modes: readonly PictureMode[] = ['fit', 'zo
     setDensity: vi.fn((value: string) => told.push(`density ${value}`)),
     setLogos: vi.fn((value: string) => told.push(`logos ${value}`)),
     setView: vi.fn((value: string) => told.push(`view ${value}`)),
+    setGuideDensity: vi.fn((value: string) => told.push(`guideDensity ${value}`)),
   };
   const page = createPlayerSettings(nav, options);
   const at = (): string => {
@@ -65,7 +66,7 @@ function setup(values: PlayerValues, modes: readonly PictureMode[] = ['fit', 'zo
   return { nav, settings, page, options, told, timer, at, press, shown };
 }
 
-const START: PlayerValues = { audio: null, subtitles: null, size: 'm', picture: 'fit', clock: false, still: 4, buffer: 'fast', preview: true, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off', view: 'list' };
+const START: PlayerValues = { audio: null, subtitles: null, size: 'm', picture: 'fit', clock: false, still: 4, buffer: 'fast', preview: true, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off', view: 'list', guideDensity: 'normal' };
 
 describe('nextValue (RELAY step 38d3)', () => {
   it('goes round the list on OK, and towards an end on LEFT or RIGHT, stopping there', () => {
@@ -87,7 +88,7 @@ describe('nextValue (RELAY step 38d3)', () => {
 
 describe('Settings › "Player" (RELAY step 38d3)', () => {
   it('opens its ten rows over the settings, seven in view, the modes read before the values', () => {
-    const t = setup({ audio: 'en', subtitles: 'ar', size: 'l', picture: 'stretch', clock: true, still: 6, buffer: 'stable', preview: false, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off', view: 'list' }, ['fit', 'stretch', '4:3']);
+    const t = setup({ audio: 'en', subtitles: 'ar', size: 'l', picture: 'stretch', clock: true, still: 6, buffer: 'stable', preview: false, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off', view: 'list', guideDensity: 'normal' }, ['fit', 'stretch', '4:3']);
     // Step 55: "Accessibility" last, which opens step 43's three rows on a page of their own; step 67c2's "Preview while browsing" before it.
     expect(PLAYER_SETTINGS_ROWS).toEqual(['audio', 'subtitles', 'size', 'picture', 'clock', 'still', 'sleep', 'buffer', 'preview', 'access']);
     expect(PLAYER_ACCESS_ROWS).toEqual(['captionBg', 'captionColor', 'largeText']);
@@ -200,7 +201,7 @@ describe('Settings › "Player" (RELAY step 38d3)', () => {
     t.options.values.mockImplementation(() => values);
     t.page.open();
     t.press('BACK');
-    values = { audio: 'ar', subtitles: 'en', size: 's', picture: 'zoom', clock: true, still: null, buffer: 'stable', preview: false, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'compact', logos: 'large', view: 'grid' };
+    values = { audio: 'ar', subtitles: 'en', size: 's', picture: 'zoom', clock: true, still: null, buffer: 'stable', preview: false, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'compact', logos: 'large', view: 'grid', guideDensity: 'compact' };
     t.page.open();
     expect(t.shown()).toEqual(['ar', 'en', 's', 'zoom', true]);
     expect(t.page.still.value).toBeNull();
@@ -404,14 +405,14 @@ describe('Settings › "Player" (RELAY step 38d3)', () => {
 });
 
 describe('Settings › "Appearance" (RELAY step 82b)', () => {
-  it('opens its five rows over the settings on the values read again, the modes not read; Back returns to the settings row', () => {
-    const t = setup({ ...START, theme: 'contrast', largeText: true, density: 'compact', logos: 'small', view: 'grid' });
-    expect(APPEARANCE_ROWS).toEqual(['theme', 'largeText', 'density', 'logos', 'view']);
+  it('opens its six rows over the settings on the values read again, the modes not read; Back returns to the settings row', () => {
+    const t = setup({ ...START, theme: 'contrast', largeText: true, density: 'compact', logos: 'small', view: 'grid', guideDensity: 'compact' });
+    expect(APPEARANCE_ROWS).toEqual(['theme', 'largeText', 'density', 'logos', 'view', 'guideDensity']);
     t.page.openAppearance();
     expect(t.nav.top.id).toBe(APPEARANCE_SCREEN);
-    expect(t.nav.top.zone('rows')).toMatchObject({ kind: 'list', axis: 'vertical', count: 5, visible: 7 });
+    expect(t.nav.top.zone('rows')).toMatchObject({ kind: 'list', axis: 'vertical', count: 6, visible: 7 });
     expect(t.at()).toBe('appearance · rows 0');
-    expect([t.page.theme.value, t.page.largeText.value, t.page.density.value, t.page.logos.value, t.page.view.value]).toEqual(['contrast', true, 'compact', 'small', 'grid']);
+    expect([t.page.theme.value, t.page.largeText.value, t.page.density.value, t.page.logos.value, t.page.view.value, t.page.guideDensity.value]).toEqual(['contrast', true, 'compact', 'small', 'grid', 'compact']);
     expect(t.options.values).toHaveBeenCalledTimes(1);
     expect(t.options.modes).not.toHaveBeenCalled();
     t.press('DOWN');
@@ -422,7 +423,7 @@ describe('Settings › "Appearance" (RELAY step 82b)', () => {
     t.options.values.mockReturnValue({ ...START, theme: 'black' });
     t.page.openAppearance();
     expect(t.at()).toBe('appearance · rows 0');
-    expect([t.page.theme.value, t.page.largeText.value, t.page.density.value, t.page.logos.value, t.page.view.value]).toEqual(['black', false, 'normal', 'off', 'list']);
+    expect([t.page.theme.value, t.page.largeText.value, t.page.density.value, t.page.logos.value, t.page.view.value, t.page.guideDensity.value]).toEqual(['black', false, 'normal', 'off', 'list', 'normal']);
     expect(t.told).toEqual([]);
   });
 
@@ -498,6 +499,30 @@ describe('Settings › "Appearance" (RELAY step 82b)', () => {
     expect(t.told.slice(4)).toEqual(['view grid']);
     expect(t.page.logos.value).toBe('off');
     expect(t.page.density.value).toBe('normal');
+  });
+
+  it('"Guide density" (step 82e): Normal and Compact, OK going round, RIGHT and LEFT stopping at the ends, each change told once, the list density kept', () => {
+    const t = setup(START);
+    t.page.openAppearance();
+    t.press('DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN');
+    expect(t.at()).toBe('appearance · rows 5');
+    t.press('OK');
+    expect(t.told).toEqual(['guideDensity compact']);
+    expect(t.page.guideDensity.value).toBe('compact');
+    t.press('OK');
+    expect(t.told.slice(1)).toEqual(['guideDensity normal']);
+    t.press('RIGHT', 'RIGHT');
+    expect(t.told.slice(2)).toEqual(['guideDensity compact']);
+    t.press('LEFT', 'LEFT');
+    expect(t.told.slice(3)).toEqual(['guideDensity normal']);
+    // Arabic: LEFT goes towards the end.
+    t.press('BACK');
+    t.nav.setDir('rtl');
+    t.page.openAppearance();
+    t.press('DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'LEFT');
+    expect(t.told.slice(4)).toEqual(['guideDensity compact']);
+    expect(t.page.density.value).toBe('normal');
+    expect(t.page.view.value).toBe('list');
   });
 
   it('goes round the four themes on OK, telling main each once, then steps "Larger text"', () => {

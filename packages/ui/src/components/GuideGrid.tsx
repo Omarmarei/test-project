@@ -7,6 +7,7 @@ import { zoneCount } from '../focus/zones';
 import { focusClass } from './focusable';
 import type { GuideSchedule } from './guide-cells';
 import { guideCellsIn, guideSlots } from './guide-cells';
+import type { GuideLayout } from './guide-layout';
 import { GUIDE_LAYOUT, guideHeight, guideWidth } from './guide-layout';
 import { listWindow } from './VirtualList';
 import './GuideGrid.css';
@@ -42,6 +43,8 @@ export interface GuideGridProps {
   readonly archive?: (row: number) => number | null;
   /** The mark's name in a cell's text ("Catch-up"), for the screen reader. */
   readonly archiveName?: string;
+  /** The sizes it draws at (default `GUIDE_LAYOUT`): "Guide density: Compact" gives `GUIDE_COMPACT` (step 82e). */
+  readonly layout?: GuideLayout;
   readonly class?: string;
   readonly testId?: string;
 }
@@ -65,11 +68,11 @@ const px = (n: number): string => `${n}px`;
  * mark: a span after the title holding `archiveName`, so the cell's text names it after the
  * title, drawn before the title (flex `order`) as a small circular arrow that hides its text.
  */
-export function GuideGrid({ binding, screen, zone, channel, schedule, now, formatTime, formatDay, placeholder, archive, archiveName, class: extra, testId }: GuideGridProps) {
+export function GuideGrid({ binding, screen, zone, channel, schedule, now, formatTime, formatDay, placeholder, archive, archiveName, layout = GUIDE_LAYOUT, class: extra, testId }: GuideGridProps) {
   const view = useZone(binding, screen, zone);
   const spec = view.spec;
   if (spec.kind !== 'epg') throw new Error(`GuideGrid: zone ${zone} is not an epg zone`);
-  const L = GUIDE_LAYOUT;
+  const L = layout;
   const rows = zoneCount(spec);
   const visible = spec.visibleRows === undefined ? rows : Math.max(1, Math.floor(spec.visibleRows));
   const shown = listWindow(view.position.top, rows, visible);
@@ -168,8 +171,8 @@ export function GuideGrid({ binding, screen, zone, channel, schedule, now, forma
       data-from={spec.from}
       data-to={spec.to}
       style={{
-        width: px(guideWidth(span)),
-        height: px(guideHeight(visible)),
+        width: px(guideWidth(span, L)),
+        height: px(guideHeight(visible, L)),
         '--z-guide-channel': px(L.channelWidth),
         '--z-guide-gap': px(L.channelGap),
         '--z-guide-row-gap': px(L.rowGap),

@@ -67,6 +67,7 @@ function setup(options: { readonly noSettings?: boolean } = {}) {
           density: 'normal',
           logos: 'off',
           view: 'list',
+          guideDensity: 'normal',
         };
       },
       setLargeText: (on) => {

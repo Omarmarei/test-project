@@ -46,9 +46,10 @@ import { SETTINGS_VISIBLE } from './settings-window';
  * Settings row (`openAppearance`): the theme (Dark, Light, High contrast, Black; the player stays
  * dark in each), then "Larger text", the same setting as Accessibility's row, then "List density"
  * (step 82c2: Normal, Compact; the live channel list's rows), then "Channel logos" (step 82c3: Off,
- * Small, Large; in the same rows), then "Channel view" (step 82d: List, Grid; the live screen's).
+ * Small, Large; in the same rows), then "Channel view" (step 82d: List, Grid; the live screen's),
+ * then "Guide density" (step 82e: Normal, Compact; the guide's rows and minutes in view).
  * Each is the profile's (`player.options`, each TV's own) and shown at once (the density, the logos
- * and the view when Settings closes).
+ * and the view when Settings closes, the guide's density at its next open).
  *
  * Main-safe as the settings are: no `trim`, `.sort(`, regex or object spread.
  */
@@ -63,9 +64,9 @@ export const APPEARANCE_SCREEN = 'appearance';
 export type PlayerAccessRow = 'captionBg' | 'captionColor' | 'largeText';
 export const PLAYER_ACCESS_ROWS: readonly PlayerAccessRow[] = ['captionBg', 'captionColor', 'largeText'];
 
-/** "Appearance"'s rows (step 82b): the theme, "Larger text" (Accessibility's too), then the live list's density (step 82c2) and logos (step 82c3), and the live screen's view (step 82d). */
-export type AppearanceRow = 'theme' | 'largeText' | 'density' | 'logos' | 'view';
-export const APPEARANCE_ROWS: readonly AppearanceRow[] = ['theme', 'largeText', 'density', 'logos', 'view'];
+/** "Appearance"'s rows (step 82b): the theme, "Larger text" (Accessibility's too), then the live list's density (step 82c2) and logos (step 82c3), the live screen's view (step 82d), and the guide's density (step 82e). */
+export type AppearanceRow = 'theme' | 'largeText' | 'density' | 'logos' | 'view' | 'guideDensity';
+export const APPEARANCE_ROWS: readonly AppearanceRow[] = ['theme', 'largeText', 'density', 'logos', 'view', 'guideDensity'];
 
 /** The rows with a value, on any of the pages. */
 export type PlayerValueRow = 'audio' | 'subtitles' | 'size' | 'picture' | 'clock' | 'still' | 'sleep' | 'buffer' | 'preview' | PlayerAccessRow | AppearanceRow;
@@ -113,6 +114,8 @@ export interface PlayerValues {
   readonly logos: Logos;
   /** Step 82d: the live screen's channel view. */
   readonly view: ChannelView;
+  /** Step 82e: the guide's density. */
+  readonly guideDensity: Density;
 }
 
 /** What main gives (step 38d3): the player's values and their changes. */
@@ -140,6 +143,7 @@ export interface PlayerSettingsOptions {
   setDensity(value: Density): void;
   setLogos(value: Logos): void;
   setView(value: ChannelView): void;
+  setGuideDensity(value: Density): void;
 }
 
 export interface PlayerSettings {
@@ -158,6 +162,7 @@ export interface PlayerSettings {
   readonly density: ReadonlySignal<Density>;
   readonly logos: ReadonlySignal<Logos>;
   readonly view: ReadonlySignal<ChannelView>;
+  readonly guideDensity: ReadonlySignal<Density>;
   /** The sleep timer as it stands (main's `sleep`). */
   sleep(): SleepTimer | null;
   /** The picture modes the page offers (read at each opening). */
@@ -211,6 +216,7 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
   const density = signal<Density>('normal');
   const logos = signal<Logos>('off');
   const view = signal<ChannelView>('list');
+  const guideDensity = signal<Density>('normal');
 
   const change = (row: PlayerSettingsRow | PlayerAccessRow | AppearanceRow | undefined, step: 0 | 1 | -1): void => {
     if (row === 'audio') move(audio, TRACK_CHOICES, step, (lang) => options.setAudio(lang));
@@ -228,6 +234,7 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
     else if (row === 'density') move(density, DENSITIES, step, (value) => options.setDensity(value));
     else if (row === 'logos') move(logos, LOGO_SIZES, step, (value) => options.setLogos(value));
     else if (row === 'view') move(view, CHANNEL_VIEWS, step, (value) => options.setView(value));
+    else if (row === 'guideDensity') move(guideDensity, DENSITIES, step, (value) => options.setGuideDensity(value));
     else if (row === 'sleep') {
       // The sleep timer is the player's: the row shows what main says, and a new value starts it from now.
       const set = options.sleep();
@@ -255,6 +262,7 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
     density.value = now.density;
     logos.value = now.logos;
     view.value = now.view;
+    guideDensity.value = now.guideDensity;
   };
   const onIntent: ScreenSpec['onIntent'] = (intent, focus) => {
     if (intent !== 'LEFT' && intent !== 'RIGHT') return false;
@@ -279,6 +287,7 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
     density,
     logos,
     view,
+    guideDensity,
     sleep: () => options.sleep(),
     modes,
     openAppearance(): void {

@@ -3,11 +3,12 @@ import { EPG_WINDOWS } from '@lablo/core';
 import type { GuideRequest, GuideRow, ProgrammeRequest } from '@lablo/data';
 import type { Intent } from '@lablo/platform-api';
 import type { EpgZone } from '@lablo/ui';
-import { SCREEN, createNavigator, guideCellAt, guideHeight, guideWidth } from '@lablo/ui';
+import { GUIDE_COMPACT, GUIDE_LAYOUT, SCREEN, createNavigator, guideCellAt, guideHeight, guideWidth } from '@lablo/ui';
+import type { Density } from '../player/appearance';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LiveRow, Timers } from '../live/live-state';
 import type { GuideEngine, GuideList } from './guide-state';
-import { GUIDE, GUIDE_ASK_MS, GUIDE_DAYS, GUIDE_GRID, GUIDE_KEEP, GUIDE_REACH, GUIDE_SCREEN, GUIDE_VISIBLE, askedDays, createGuide, dayOf, guideDays, guideFromPlayer, guideRange, mergeDays } from './guide-state';
+import { GUIDE, GUIDE_ASK_MS, GUIDE_COMPACT_SPAN, GUIDE_COMPACT_VISIBLE, GUIDE_DAYS, GUIDE_GRID, GUIDE_KEEP, GUIDE_REACH, GUIDE_SCREEN, GUIDE_VISIBLE, askedDays, createGuide, dayOf, guideDays, guideFromPlayer, guideRange, guideShape, mergeDays } from './guide-state';
 import type { DetailsReminders } from './programme-details';
 import { DETAILS_SCREEN } from './programme-details';
 import { NOW_ACTIONS, NOW_SCREEN } from './now-menu';
@@ -235,7 +236,7 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
 };
 
-function setupGuide(options: { count?: number; chunks?: number[]; start?: number; engine?: FakeEngine; list?: FakeList; tier?: 'full' | 'low'; reminders?: DetailsReminders } = {}) {
+function setupGuide(options: { count?: number; chunks?: number[]; start?: number; engine?: FakeEngine; list?: FakeList; tier?: 'full' | 'low'; reminders?: DetailsReminders; density?: () => Density } = {}) {
   const engine = options.engine ?? new FakeEngine();
   const count = options.count ?? 1000;
   const list = options.list ?? new FakeList(count, options.chunks ?? range(0, Math.ceil(count / 100)));
@@ -251,7 +252,7 @@ function setupGuide(options: { count?: number; chunks?: number[]; start?: number
   const closed = vi.fn();
   const map = vi.fn();
   const catchup = vi.fn();
-  const guide = createGuide({ nav, engine, list, play, closed, map, catchup, now: clock.now, timers: clock.timers, tier: () => options.tier ?? 'full', ...(options.reminders === undefined ? {} : { reminders: options.reminders }) });
+  const guide = createGuide({ nav, engine, list, play, closed, map, catchup, now: clock.now, timers: clock.timers, tier: () => options.tier ?? 'full', ...(options.reminders === undefined ? {} : { reminders: options.reminders }), ...(options.density === undefined ? {} : { density: options.density }) });
   const at = (): string => {
     const f = nav.snapshot();
     return `${f.screen} · ${f.zone} ${f.index}${f.time === null ? '' : ` @${f.time - midnight(0)}`}`;
@@ -287,6 +288,16 @@ describe('the guide screen’s layout numbers', () => {
     const body = SCREEN.height - 2 * SCREEN.safeY - GUIDE.headerHeight;
     expect(guideHeight(GUIDE_VISIBLE)).toBeLessThanOrEqual(body);
     expect(guideHeight(GUIDE_VISIBLE + 1)).toBeGreaterThan(body);
+  });
+
+  it('fits 14 rows of three hours at "Guide density: Compact" (step 82e), in the same box', () => {
+    expect([GUIDE_COMPACT_VISIBLE, GUIDE_COMPACT_SPAN]).toEqual([14, 180]);
+    expect(guideWidth(GUIDE_COMPACT_SPAN, GUIDE_COMPACT)).toBe(SCREEN.width - 2 * SCREEN.safeX);
+    const body = SCREEN.height - 2 * SCREEN.safeY - GUIDE.headerHeight;
+    expect(guideHeight(GUIDE_COMPACT_VISIBLE, GUIDE_COMPACT)).toBeLessThanOrEqual(body);
+    expect(guideHeight(GUIDE_COMPACT_VISIBLE + 1, GUIDE_COMPACT)).toBeGreaterThan(body);
+    expect(guideShape('compact')).toEqual({ layout: GUIDE_COMPACT, visible: 14, span: 180 });
+    expect(guideShape('normal')).toEqual({ layout: GUIDE_LAYOUT, visible: 9, span: 120 });
   });
 });
 
@@ -495,6 +506,47 @@ describe('opening the guide', () => {
     const two = setup({ start: new Date(2026, 10, 5, 2, 0).getTime() });
     two.open(3);
     expect(two.engine.asked()).toEqual([`d0:${asked(0, 18)}`]);
+  });
+});
+
+describe('"Guide density" (step 82e)', () => {
+  it('opens with 14 rows and three hours at Compact, its layout for the grid, and asks those rows and a page of 14 either side', async () => {
+    const t = setup({ density: () => 'compact' });
+    t.open(42);
+    const zone = t.guide.zone();
+    expect([zone.rows, zone.visibleRows, zone.span, zone.slot]).toEqual([1000, 14, 180, 30]);
+    expect(t.guide.layout()).toBe(GUIDE_COMPACT);
+    // Row 42 the last in view: rows 29-42, the view on the slot of now.
+    expect(t.position()).toEqual({ index: 42, top: 29, time: NOW, view: midnight(0) + 20 * 60 });
+    expect(t.engine.asked()[0]).toBe(`d0:${asked(15, 57)}`);
+    await flush();
+    expect(t.guide.schedule(15)).not.toBeNull();
+    expect(t.guide.schedule(56)).not.toBeNull();
+    expect(t.guide.schedule(14)).toBeNull();
+    expect(t.guide.schedule(57)).toBeNull();
+    // CH_DOWN pages by its 14 rows.
+    await t.press('CH_DOWN');
+    expect(t.position()).toMatchObject({ index: 56, top: 43 });
+  });
+
+  it('reads the density again at each open, normal without one', async () => {
+    let density: Density = 'compact';
+    const t = setup({ density: () => density });
+    expect(t.guide.layout()).toBe(GUIDE_LAYOUT);
+    t.open(0);
+    expect([t.guide.zone().visibleRows, t.guide.zone().span]).toEqual([14, 180]);
+    await t.press('BACK');
+    expect(t.guide.screen.value).toBeNull();
+    density = 'normal';
+    // Read at the open, not while it is closed.
+    expect(t.guide.layout()).toBe(GUIDE_COMPACT);
+    t.open(0);
+    expect([t.guide.zone().visibleRows, t.guide.zone().span]).toEqual([9, 120]);
+    expect(t.guide.layout()).toBe(GUIDE_LAYOUT);
+    // No density given: the normal guide.
+    const plain = setup();
+    plain.open(0);
+    expect([plain.guide.zone().visibleRows, plain.guide.zone().span, plain.guide.layout()]).toEqual([9, 120, GUIDE_LAYOUT]);
   });
 });
 

@@ -20,17 +20,41 @@ export const GUIDE_LAYOUT = {
   cellGap: 4,
 } as const;
 
+/** A grid's sizes: `GUIDE_LAYOUT`, or another density's (`GUIDE_COMPACT`). */
+export interface GuideLayout {
+  readonly headerHeight: number;
+  readonly rowHeight: number;
+  readonly rowGap: number;
+  readonly channelWidth: number;
+  readonly channelGap: number;
+  readonly minuteWidth: number;
+  readonly cellGap: number;
+}
+
+/**
+ * "Guide density: Compact" (RELAY step 82e): rows of 52 px, 4 apart (a 40 px line of Larger text
+ * fits inside the 4 px ring), and 7 px a minute (a 30-minute slot is 210 px, three hours 1,260).
+ * The channel column takes what three hours leave of the same width.
+ */
+export const GUIDE_COMPACT: GuideLayout = {
+  ...GUIDE_LAYOUT,
+  rowHeight: 52,
+  rowGap: 4,
+  channelWidth: 460,
+  minuteWidth: 7,
+};
+
 /** The grid's width for a view of `span` minutes: the channel column, then the timeline. */
-export function guideWidth(span: number): number {
-  return GUIDE_LAYOUT.channelWidth + GUIDE_LAYOUT.channelGap + span * GUIDE_LAYOUT.minuteWidth;
+export function guideWidth(span: number, layout: GuideLayout = GUIDE_LAYOUT): number {
+  return layout.channelWidth + layout.channelGap + span * layout.minuteWidth;
 }
 
 /** The grid's height with `rows` rows in view: the header, then each row after its gap. */
-export function guideHeight(rows: number): number {
-  return GUIDE_LAYOUT.headerHeight + rows * (GUIDE_LAYOUT.rowHeight + GUIDE_LAYOUT.rowGap);
+export function guideHeight(rows: number, layout: GuideLayout = GUIDE_LAYOUT): number {
+  return layout.headerHeight + rows * (layout.rowHeight + layout.rowGap);
 }
 
 /** The rows a grid of `height` px shows: its zone's `visibleRows` (at least 1). */
-export function guideFits(height: number): number {
-  return Math.max(1, Math.floor((height - GUIDE_LAYOUT.headerHeight) / (GUIDE_LAYOUT.rowHeight + GUIDE_LAYOUT.rowGap)));
+export function guideFits(height: number, layout: GuideLayout = GUIDE_LAYOUT): number {
+  return Math.max(1, Math.floor((height - layout.headerHeight) / (layout.rowHeight + layout.rowGap)));
 }
