@@ -392,6 +392,33 @@ describe('createPlayerMemory', () => {
     expect(memory.density()).toBe('normal');
   });
 
+  it('keeps the live list\'s logos (step 82c3) in the options: `small` or `large`, nothing for off', () => {
+    const { memory, edits } = rig();
+    expect(memory.logos()).toBe('off');
+    memory.load(profile({ options: { logos: 'small' } }));
+    expect(memory.logos()).toBe('small');
+    memory.load(profile({ options: { logos: 'large' } }));
+    expect(memory.logos()).toBe('large');
+    // Anything else is off, and so is no profile.
+    memory.load(profile({ options: { logos: 'Large' } }));
+    expect(memory.logos()).toBe('off');
+    memory.load(profile({ options: { logos: 'large' } }));
+    memory.load(null);
+    expect(memory.logos()).toBe('off');
+    memory.setLogos('off');
+    expect(edits).toEqual([]);
+    memory.setLogos('large');
+    memory.setLogos('large');
+    memory.setLogos('small');
+    memory.setLogos('off');
+    expect(changes(edits)).toEqual([
+      { field: 'option', name: 'logos', value: 'large' },
+      { field: 'option', name: 'logos', value: 'small' },
+      { field: 'option', name: 'logos', value: null },
+    ]);
+    expect(memory.logos()).toBe('off');
+  });
+
   it('keeps "Buffering" (step 39d) in the profile\'s options: `stable` for Stable, nothing for Fast start', () => {
     const { memory, edits } = rig();
     expect(memory.bufferMode()).toBe('fast');

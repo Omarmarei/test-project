@@ -469,7 +469,7 @@ export const EN_SETTINGS = {
   'playerSettings.accessHint': 'Caption background and colour, and larger text',
   // Settings › "Appearance" (step 82b): the theme, then "Larger text" (Accessibility's row too).
   'settings.appearance': 'Appearance',
-  'settings.appearanceHint': 'Theme, larger text and list density',
+  'settings.appearanceHint': 'Theme, larger text, list density and logos',
   'appearance.theme': 'Theme',
   'appearance.themeHint': 'The colours of every screen. The player stays dark.',
   'appearance.theme.dark': 'Dark',
@@ -480,6 +480,11 @@ export const EN_SETTINGS = {
   'appearance.densityHint': 'Compact shows more channels, one line each.',
   'appearance.density.normal': 'Normal',
   'appearance.density.compact': 'Compact',
+  'appearance.logos': 'Channel logos',
+  'appearance.logosHint': 'Logos at the start of each row in the channel list.',
+  'appearance.logos.off': 'Off',
+  'appearance.logos.small': 'Small',
+  'appearance.logos.large': 'Large',
   // Settings › "Language" (step 38d2): its line and its buttons are each language's own name (`LANGUAGE_NAMES`).
   'settings.language': 'Language',
   'settings.languageBody': 'Menus and buttons change at once. Channel and programme names stay as your provider sends them.',

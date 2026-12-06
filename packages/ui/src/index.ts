@@ -71,7 +71,7 @@ export { GuideGrid } from './components/GuideGrid';
 export { GUIDE_LAYOUT, guideFits, guideHeight, guideWidth } from './components/guide-layout';
 export type { GuideCell, GuideRange, GuideSchedule } from './components/guide-cells';
 export { GUIDE_MIN_GAP, guideCellAt, guideCellsIn, guideSlots, guideZone } from './components/guide-cells';
-export type { ListRowProps, ProgrammeLine } from './components/ListRow';
+export type { ListRowProps, ProgrammeLine, RowLogo } from './components/ListRow';
 export { ListRow } from './components/ListRow';
 export type { ProgressBarProps } from './components/ProgressBar';
 export { ProgressBar } from './components/ProgressBar';

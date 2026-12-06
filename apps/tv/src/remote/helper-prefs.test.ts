@@ -41,6 +41,7 @@ function fakeSettings() {
         largeText: now.large,
         theme: 'dark',
         density: 'normal',
+        logos: 'off',
       }),
       setLargeText: (on) => {
         told.push(`large ${String(on)}`);

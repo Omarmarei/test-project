@@ -6,7 +6,8 @@ import type { Intent, RootBackPolicy } from '@lablo/platform-api';
 import { LARGE_TEXT_ROWS, LAYOUT, SCREEN, listHeight, setRowScale, shownRowSize, shownRows } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FocusedChannel } from '../data/engine';
-import type { Density } from '../player/appearance';
+import { POSTER_TIERS } from '../movies/posters';
+import type { Density, Logos } from '../player/appearance';
 import type { LiveEngine, LiveRow, RailRef, Timers } from './live-state';
 import {
   CHANNELS_VISIBLE,
@@ -303,6 +304,8 @@ async function setup(
     preview?: (index: number | null) => void;
     previews?: boolean;
     density?: Density;
+    logos?: Logos;
+    tier?: () => 'full' | 'low';
   } = {},
 ) {
   const engine = options.engine ?? new FakeEngine();
@@ -331,6 +334,8 @@ async function setup(
     ...(options.preview === undefined ? {} : { preview: options.preview }),
     ...(options.previews === undefined ? {} : { previews: options.previews }),
     ...(options.density === undefined ? {} : { density: options.density }),
+    ...(options.logos === undefined ? {} : { logos: options.logos }),
+    ...(options.tier === undefined ? {} : { tier: options.tier }),
   });
   if (options.settle !== false) await flush();
   const at = (): string => {
@@ -4035,5 +4040,122 @@ describe('"List density" (RELAY step 82c2)', () => {
     } finally {
       setRowScale(1);
     }
+  });
+});
+
+describe('"Channel logos" (RELAY step 82c3)', () => {
+  /** Every channel with a logo of its own. */
+  const withLogos = (): FakeEngine => {
+    const engine = new FakeEngine();
+    engine.items = (src, catIdx, chunk) => chunkItems(src, catIdx, chunk).map((i) => ({ ...i, logo: `http://img.test/${i.key}.png` }));
+    return engine;
+  };
+  const logoOf = (t: { live: { row(i: number): LiveRow | null } }, i: number): string => t.live.row(i)!.item.logo!;
+  /** The rows in view (0-8) whose logo the screen gives. */
+  const drawn = (t: { live: { row(i: number): LiveRow | null; logo(url: string | null): string | undefined } }): number[] =>
+    Array.from({ length: CHANNELS_VISIBLE }, (_, i) => i).filter((i) => t.live.logo(logoOf(t, i)) !== undefined);
+
+  it('off by default: no row is given a logo, however long the window rests', async () => {
+    const t = await setup({ engine: withLogos() });
+    expect(t.live.logos.value).toBe('off');
+    t.clock.advance(POSTER_TIERS.full.restMs * 4);
+    await flush();
+    expect(drawn(t)).toEqual([]);
+    expect(t.live.logo(null)).toBeUndefined();
+  });
+
+  it('on at the start: once the window rests, the rows on show get theirs, the focused row first, six at a time', async () => {
+    const t = await setup({ engine: withLogos(), logos: 'large' });
+    expect(t.live.logos.value).toBe('large');
+    // The rows are in, the window hasn't rested yet: empty plates.
+    expect(drawn(t)).toEqual([]);
+    t.clock.advance(POSTER_TIERS.full.restMs - 1);
+    expect(drawn(t)).toEqual([]);
+    const before = t.live.version.value;
+    t.clock.advance(1);
+    expect(drawn(t)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(t.live.logo(logoOf(t, 0))).toBe(logoOf(t, 0));
+    // The rows draw again.
+    expect(t.live.version.value).toBeGreaterThan(before);
+    // One arrives (its row draws again): the next one in view starts.
+    const loaded = t.live.version.value;
+    t.live.logoLoaded(logoOf(t, 3));
+    expect(t.live.version.value).toBeGreaterThan(loaded);
+    expect(drawn(t)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    // A channel without a logo is never given one.
+    expect(t.live.logo(null)).toBeUndefined();
+  });
+
+  it('a key holds the logos still waiting: none starts while the keys go down, the new rows in view at the next rest', async () => {
+    const t = await setup({ engine: withLogos(), logos: 'small' });
+    t.clock.advance(POSTER_TIERS.full.restMs);
+    expect(drawn(t)).toEqual([0, 1, 2, 3, 4, 5]);
+    await t.press('DOWN', 'DOWN');
+    // The six downloading go on; one that arrives starts nothing new while the keys go down.
+    t.live.logoLoaded(logoOf(t, 0));
+    expect(t.live.logo(logoOf(t, 6))).toBeUndefined();
+    t.clock.advance(POSTER_TIERS.full.restMs - 1);
+    expect(t.live.logo(logoOf(t, 6))).toBeUndefined();
+    // The window rests: the focused row's and the others' in view (the one loaded draws at once).
+    t.clock.advance(1);
+    expect(t.live.logo(logoOf(t, 6))).toBe(logoOf(t, 6));
+    expect(t.live.logo(logoOf(t, 0))).toBe(logoOf(t, 0));
+  });
+
+  it('the focused row comes first: a window resting on row 12 asks its logo before the rows above it', async () => {
+    const t = await setup({ engine: withLogos(), logos: 'large', tier: () => 'low' });
+    await t.press(...Array.from({ length: 12 }, () => 'DOWN' as const));
+    expect(t.at()).toBe('live · channels 12');
+    const top = t.live.home.position('channels').top;
+    expect(top).toBe(4);
+    // The low tier: a longer rest, two at a time.
+    t.clock.advance(POSTER_TIERS.full.restMs);
+    expect(t.live.logo(logoOf(t, 12))).toBeUndefined();
+    t.clock.advance(POSTER_TIERS.low.restMs - POSTER_TIERS.full.restMs);
+    const given = Array.from({ length: CHANNELS_VISIBLE }, (_, i) => top + i).filter((i) => t.live.logo(logoOf(t, i)) !== undefined);
+    expect(given).toEqual([4, 12]);
+  });
+
+  it('a failed logo stays an empty plate; Off forgets them all and asks nothing; on again asks the rows at the next rest', async () => {
+    const t = await setup({ engine: withLogos(), logos: 'large' });
+    t.clock.advance(POSTER_TIERS.full.restMs);
+    t.live.logoLoaded(logoOf(t, 0));
+    t.live.logoFailed(logoOf(t, 1));
+    expect(t.live.logo(logoOf(t, 1))).toBeUndefined();
+    // A later rest doesn't ask it again.
+    await t.press('DOWN');
+    t.clock.advance(POSTER_TIERS.full.restMs);
+    expect(t.live.logo(logoOf(t, 1))).toBeUndefined();
+    expect(t.live.logo(logoOf(t, 0))).toBe(logoOf(t, 0));
+    // Off: nothing given, nothing remembered, no rest asks.
+    const before = t.live.version.value;
+    t.live.setLogos('off');
+    expect(t.live.logos.value).toBe('off');
+    expect(t.live.version.value).toBeGreaterThan(before);
+    expect(drawn(t)).toEqual([]);
+    await t.press('DOWN');
+    t.clock.advance(POSTER_TIERS.full.restMs);
+    expect(drawn(t)).toEqual([]);
+    // The same value again changes nothing.
+    const off = t.live.version.value;
+    t.live.setLogos('off');
+    expect(t.live.version.value).toBe(off);
+    // Small, from Settings: the boxes at once (the rows draw again), the logos once the window rests, the failed one asked again.
+    t.live.setLogos('small');
+    expect(t.live.version.value).toBeGreaterThan(off);
+    expect(t.live.logo(logoOf(t, 2))).toBeUndefined();
+    t.clock.advance(POSTER_TIERS.full.restMs);
+    expect(t.live.logo(logoOf(t, 2))).toBe(logoOf(t, 2));
+    expect(t.live.logo(logoOf(t, 1))).toBe(logoOf(t, 1));
+  });
+
+  it('closing the screen for good forgets the logos and stops a rest still waiting', async () => {
+    const t = await setup({ engine: withLogos(), logos: 'large' });
+    t.clock.advance(POSTER_TIERS.full.restMs);
+    expect(drawn(t)).toHaveLength(6);
+    await t.press('DOWN');
+    t.live.dispose();
+    t.clock.advance(POSTER_TIERS.full.restMs);
+    expect(drawn(t)).toEqual([]);
   });
 });

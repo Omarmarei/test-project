@@ -179,6 +179,26 @@
 }
 
 /*
+ * "Channel logos" (step 82c3): with a box after the number, a row beside the preview has too little
+ * name's part for "at most half" to hold Arabic's "Catch-up" at Larger text (it needs 207 px of a
+ * 296 px part: text-fit). The logo names the channel, so the badges may take all but 64 px of the
+ * name's part; the name is cut first, as ever. Compact rows' boxes are shorter (36 px, 50 with
+ * Larger text), so they are narrower too: 48 px (Small) and 88 px (Large) hold a square and a 16:9
+ * logo at their full height.
+ */
+.live__channels--logos .z-row__badges {
+  max-width: calc(100% - 64px - var(--space-3));
+}
+
+.live__channels--compact .z-row__logo--small {
+  width: 48px;
+}
+
+.live__channels--compact .z-row__logo--large {
+  width: 88px;
+}
+
+/*
  * The preview's column (step 67b): 640 px at the body's inline end, 32 px from the list
  * (LIVE.previewWidth, LIVE.columnGap), so the list is 584 px and its rows drop their next column.
  * At its top the 640x360 box (previewBox in live-state.ts puts the picture there), under it the

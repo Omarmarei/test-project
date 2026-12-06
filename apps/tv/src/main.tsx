@@ -674,8 +674,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     // The focused channel in the box beside the list (step 67b), unless "Preview while browsing" is off (step 67c2).
     preview: previewRow,
     previews: memory.preview(),
-    // "List density" (step 82c2): the profile's.
+    // "List density" (step 82c2) and "Channel logos" (step 82c3): the profile's.
     density: memory.density(),
+    logos: memory.logos(),
+    // How the logos load (step 82c3: `POSTER_TIERS`).
+    tier: () => tier,
   });
   // The red key's favourites panel over the list (step 39b): the info bar's panel, on the live screen.
   const listFavourites = createFavouriteMenu({
@@ -1009,6 +1012,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
           largeText: memory.largeText(),
           theme: memory.theme(),
           density: memory.density(),
+          logos: memory.logos(),
         };
       },
       setAudio: (lang) => memory.setAudioLang(lang),
@@ -1049,6 +1053,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       setDensity: (value) => {
         memory.setDensity(value);
         live.setDensity(value);
+      },
+      // "Channel logos" (step 82c3): the same.
+      setLogos: (value) => {
+        memory.setLogos(value);
+        live.setLogos(value);
       },
     },
     // A login given again (step 32d4b): the source's own refresh with the schedule held (the
