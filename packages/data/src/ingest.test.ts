@@ -880,6 +880,58 @@ describe('runIngest: favourites', () => {
     expect(list.map((f) => f.key)).toEqual([k1.get('Alpha News')!.key, k1.get('Beta Sport')!.key, k1.get('Gamma Kids')!.key, other.key]);
   });
 
+  it("re-matches every viewer's favourites and lists, each on its own (step 81b1)", async () => {
+    const base: Entry[] = [
+      { name: 'Alpha News', group: 'News', tvgId: 'alpha.test' },
+      { name: 'Beta Sport', group: 'Sport', tvgId: 'beta.test' },
+      { name: 'Gamma Kids', group: 'Kids', tvgId: 'gamma.test' },
+    ];
+    const v1 = playlist(base);
+    const k1 = keysOf(v1);
+    await run(serve(v1)).result;
+    const alpha = fav(k1.get('Alpha News')!);
+    const kid = { id: 'kid', name: null, colour: 3, kind: 'kids' as const, kids: { lists: [], groups: [] } };
+    await saveProfile(
+      db,
+      {
+        ...emptyProfile(),
+        favourites: [alpha],
+        favouriteLists: [{ id: 'l1', name: null, keys: [alpha.key] }],
+        viewers: [
+          { id: 'main', name: null, colour: 0, kind: 'adult' },
+          {
+            id: 'sara',
+            name: 'Sara',
+            colour: 2,
+            kind: 'adult',
+            data: { favourites: [fav(k1.get('Beta Sport')!), fav(k1.get('Gamma Kids')!)], favouriteLists: [{ id: 'k', name: 'Mine', keys: [k1.get('Gamma Kids')!.key, k1.get('Beta Sport')!.key] }], progress: {}, shows: {}, channels: [] },
+          },
+          kid,
+        ],
+      },
+      { now: NOW },
+    );
+
+    // Beta renamed (same tvg-id): only Sara holds it, so only the matcher's view of her favourites finds it again.
+    const v2 = playlist([base[0]!, { ...base[1]!, name: 'Beta Sports HD' }, base[2]!]);
+    const renamed = keysOf(v2).get('Beta Sports HD')!.key;
+    const r = await run(serve(v2), { now: () => NOW + DAY }).result;
+    // The report is the main viewer's.
+    expect(r.favourites).toMatchObject({ changed: false, present: 1, rematched: [] });
+    const doc = (await loadProfile(db))!.doc as ProfileDoc;
+    expect(doc.favourites).toEqual([alpha]);
+    expect(doc.favouriteLists).toEqual([{ id: 'l1', name: null, keys: [alpha.key] }]);
+    const sara = doc.viewers[1]!;
+    expect(sara.data!.favourites.map((f) => [f.key, f.missingSince])).toEqual([
+      [renamed, null],
+      [k1.get('Gamma Kids')!.key, null],
+    ]);
+    expect(sara.data!.favouriteLists).toEqual([{ id: 'k', name: 'Mine', keys: [k1.get('Gamma Kids')!.key, renamed] }]);
+    expect([sara.name, sara.colour]).toEqual(['Sara', 2]);
+    // A viewer with nothing of its own is left as stored.
+    expect(doc.viewers[2]).toEqual(kid);
+  });
+
   it('leaves the profile alone when nothing changed, and works without a profile', async () => {
     const r1 = await run(serve(playlist(bigList()))).result;
     expect(r1.favourites).toBeNull();
