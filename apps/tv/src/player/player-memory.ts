@@ -4,8 +4,8 @@ import type { RedirectMemory, RedirectMode } from '@lablo/platform-api';
 import type { Container, PictureMode, SourceMemory, TrackChoice, TrackMemory, TrackPick } from '@lablo/player';
 import { asPictureMode } from '@lablo/player';
 import type { RailRef } from '../live/live-state';
-import type { CaptionBackground, CaptionColor } from './appearance';
-import { asCaptionBackground, asCaptionColor } from './appearance';
+import type { CaptionBackground, CaptionColor, Theme } from './appearance';
+import { asCaptionBackground, asCaptionColor, asTheme } from './appearance';
 import type { BufferMode } from './play-tuning';
 import type { SubtitleSize } from './track-menu';
 import { DEFAULT_STILL_HOURS, STILL_HOURS } from './watch-guard';
@@ -84,6 +84,9 @@ export interface PlayerMemory {
   setCaptionBackground(value: CaptionBackground): void;
   captionColor(): CaptionColor;
   setCaptionColor(value: CaptionColor): void;
+  /** The theme (step 82a2; dark until set): each TV's own, as Larger text. */
+  theme(): Theme;
+  setTheme(value: Theme): void;
   /** "Preview while browsing" (step 67c2; on until set). */
   preview(): boolean;
   setPreview(on: boolean): void;
@@ -232,6 +235,7 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
   let largeText = false;
   let captionBackground: CaptionBackground = 'dark';
   let captionColor: CaptionColor = 'white';
+  let theme: Theme = 'dark';
   let preview = true;
 
   const write = (change: PlayerChange): void => {
@@ -318,6 +322,7 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
       largeText = isRecord(storedOptions) && own(storedOptions, 'largeText') === 'on';
       captionBackground = asCaptionBackground(isRecord(storedOptions) ? own(storedOptions, 'captionBg') : undefined);
       captionColor = asCaptionColor(isRecord(storedOptions) ? own(storedOptions, 'captionColor') : undefined);
+      theme = asTheme(isRecord(storedOptions) ? own(storedOptions, 'theme') : undefined);
       // Anything but `off` is on.
       preview = !(isRecord(storedOptions) && own(storedOptions, 'preview') === 'off');
       last = lastChannelOf(profile);
@@ -393,6 +398,13 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
       if (value === captionColor) return;
       captionColor = value;
       write({ field: 'option', name: 'captionColor', value: value === 'white' ? null : value });
+    },
+    theme: () => theme,
+    setTheme(value: Theme): void {
+      if (value === theme) return;
+      theme = value;
+      // The default (dark) leaves nothing stored.
+      write({ field: 'option', name: 'theme', value: value === 'dark' ? null : value });
     },
     preview: () => preview,
     setPreview(on: boolean): void {

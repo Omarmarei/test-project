@@ -1423,6 +1423,7 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   appearance.setCaptionBackground(memory.captionBackground());
   appearance.setCaptionColor(memory.captionColor());
   appearance.setLargeText(memory.largeText());
+  appearance.setTheme(memory.theme());
   const start = startPoint(profile);
   // (The raw list's length: main reads no viewer; startup.js asks nothing if only one is readable.)
   const viewers = profile === null ? undefined : (profile.doc as { viewers?: unknown }).viewers;

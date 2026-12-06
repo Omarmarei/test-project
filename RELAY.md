@@ -4212,8 +4212,9 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - **Built in leg 357 (2026-12-06), built while #371's CI ran:** viewers.ts: `ViewerPrefs`, `PREFS` (each field and whether the main viewer's sits in `player.options`), `prefsIn` (strings only, own properties), `withPrefs` (the viewer's choices into `player`, the rest of it kept; `player` itself back when nobody has any; an `options` left empty is taken away unless it was stored empty, so a swap there and back round-trips, except an empty `options` beside another viewer's caption, which comes back absent and reads the same); `dataOf` reads `prefs` (so `eachViewer` keeps them), `topData`/`withTop` swap them.
         - **Tests:** viewers.test.ts +5 (the swap with the TV's options, picture, containers and tracks kept; an edit of each per-viewer kind and of the TV's buffer and picture; no copy when nobody has a choice, `options` made and taken away; strings only and `eachViewer`; a property test of the round trip and each viewer's own choices); query-service-viewers.test.ts +1 (served, stored, and back at a switch from a new worker). New e2e `e2e/viewer-prefs.spec.ts` (en, ar): a second viewer with no choices sees none of the main viewer's, with the TV's picture and clock; its audio goes to its data, the clock it turns off to the TV; at the next start the main viewer has its own back.
         - **Verified locally:** typecheck, lint, the full suite (15,401 passed), the spec (2), `build:tv` with every budget ok: main.js unchanged (496.9 KB), query worker 141.7 → 142.5, sync worker 144.6 → **145.0 (5.0 left: measure early in 81g)**, ingest 125.0, startup.js 27.0. Mutation (`artifacts/mutate81f.py`, list written first): unit 18/18, e2e 3/3 (each kill's assertion checked), both controls survived; the first run's survivor (e02: the spec's second viewer had a stored size) closed by seeding it with none.
-  - [ ] 81g. **Sync and backup of viewers,** with e2e in en and ar.
+  - [x] 81g. **Sync and backup of viewers,** with e2e in en and ar.
     - **Done when:** standard done.
+    - **Done (leg 362):** 81g1-81g4 merged as PR #373 (`dabab75`), all 10 checks green on the first run.
     - **Refined in leg 358 (2026-12-06), against the code:**
       - **The backup already carries every viewer** (it is the whole document), but `withoutLogins` (logins.ts) strips only the top-level `channels` and `player.last`: viewers 2-5's `data.channels` keep their items' `url` and `catchup` (Xtream logins), so a backup with logins off still holds them. Unreleased (1.1), so no field impact.
       - **The merge counts by kind, for the whole section** (`capped` in core/sync-merge.ts: one bucket per cap kind; `perGroup` per list). With viewers 2-5's items in `fav`, `watch` and `recent` as `f:<vid>/<key>`, main's 1000 favourites and four viewers' 500 would share one cap of 1000, and `joinGroups` would join viewer 2's default list with main's (one name key for the whole section). So the merge learns **scopes**: an id `<kind>:<scope>/<rest>` (a viewer id, `[a-z0-9]{1,16}`, then `/`, before any `:`) is that scope's, in a layout that declares scoped caps. Safe in these three sections: content keys start `<letter>:`, and lids are base64url (no `/`). Never in `settings` (a followed text may hold `/`).
@@ -4231,7 +4232,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - **Done in leg 359:** sync-sections.ts: `scoped`/`unscoped`, `idsFor` (a viewer's `<vid>/<local id>` keys as its own), `partOf` (a document's part of one scope, the lists' order `lists:<vid>/` with its `<vid>/<lid>` gids stripped); `sectionValues` adds each viewer's view (`asViewer`) scoped; `applySection` applies main's part as before, then each viewer's part to its view within `VIEWER_CAPS` and puts it back (`fromViewer`) only when its data changed; the lists that came in join the ids as `<vid>/<lid>`; `representable(…, viewers)` holds a viewer's item only for a viewer this TV has. core's `scopeOf` exported. viewers.ts `viewerIds`. sync-sources.ts `syncIds`: every viewer's lists keyed `<vid>/<local id>`, joined within their scope. sync-state.ts: `representable` with `viewerIds` in the stamps, `atDefault` by kind (an empty `lists:<vid>/` reads as unset), `SECTION_FIELDS` fav/watch/recent read `viewers`, `idsIn` keeps a viewer's list ids while it has them.
         - **Tests:** sync-sections.test.ts +10 (values per section; no prefs; own values back; items to a TV with blank viewers, its prefs kept; equal local list ids; a missing viewer pending and never a main list; caps per viewer; 3 properties: own values, "reads as the household's" with a viewer this TV lacks, idempotence) and the 81a pin updated; sync-state.test.ts +7 (stamps in scope, a removed source's items in a viewer, pending, the empty order, `touchedSections`, `idsIn`, a property); sync-sources.test.ts +1 (`syncIds`); sync-run.test.ts +1 (three TVs: one with the viewer, one with a blank v2, one without; prefs stay each TV's). Fixtures in sync-test-support.ts.
         - **Sizes:** `build:tv` all ok, but the **sync worker 145.6 → 149.7 KB of 150** (same 196 modules: own code, ~2.6 KB 81g3 and ~1.6 KB viewers.ts' projection); query 144.4, backup 131.5, ingest 128.0; main.js unchanged. **81g4 can't fit: Omar's decision (asked at leg 359's end).**
-      - [ ] 81g4. **The `viewers` section, e2e and the PR.** The section (above), applied first; e2e en and ar with two TVs (memory iptv-web-backend-gotchas, legs 340-341): a viewer made on one TV appears on the other with its favourites and kids allow-list, and a removal goes across; a backup with logins off and viewers. Then mutation (list written first) and the PR routine for 81g1-81g4. **Done when:** standard done.
+      - [x] 81g4. **The `viewers` section, e2e and the PR.** The section (above), applied first; e2e en and ar with two TVs (memory iptv-web-backend-gotchas, legs 340-341): a viewer made on one TV appears on the other with its favourites and kids allow-list, and a removal goes across; a backup with logins off and viewers. Then mutation (list written first) and the PR routine for 81g1-81g4. **Done when:** standard done.
         - **Omar 2026-12-06 (leg 359's needs-you, option 1 of 3):** raise **only the sync worker's** budget, 150 → 160 KB; the other workers stay at 150. Do it first in 81g4, with its test pin, then build the section.
         - **Budget done in leg 360** (`ba98f96`): `budgets.ts` gives the sync worker 160 KB and the others `BUDGETS.worker` (150); budgets.test.ts pins both by file name; ADR-003 amended. (Leg 360 was then stopped about 10 minutes in, by the watcher taking leg 359's report as its own; leg 361 took its uncommitted section from the worktree and its transcript.)
         - **The section done in legs 360-361** (commit below): `sync-viewers.ts` (`viewersValues`, `applyViewers`; header has the rules): `v:<vid>` `{name, colour, kind, kids?}`, kids as `{lists: [lid…], groups: [{sid, kind, name}…]}` sorted, the base's entries this TV can't map kept (pending), this TV's it can't send yet kept at an apply; registers `main` and `order`; cap 4 (`SECTION_LAYOUTS.viewers`); applied after `sources`, before `fav`, and once more in `settle` after `fav` (the lists fav brought join a kids allow-list). A viewer the household lacks goes from this TV with its data; the one watching then reads as the main viewer at once (81b1's `viewer()`/`profile()` fallback). **The cascade** (sync-state.ts `stampSections`): a viewer the `viewers` draft holds as removed (change or base) tombstones its live fav, watch and recent entries, held or pending, when `viewers` is stamped in the same call. `SYNC_SECTIONS` gets `viewers` appended (other keys unchanged; vectors regenerated). viewers.ts exports `nameOf`, `colourOf`, `kidsOf`, `viewerEntries`.
@@ -4240,7 +4241,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - **Unit mutation done in leg 361** (`artifacts/mutate81g.py`, gitignored; list written first, its docstring has the equivalents left out and the result): 43 mutants over 81g1-81g4, **42 killed**, both controls survived; g2g (the recent cap per viewer) is equivalent (`VIEWER_CAPS.channels` = `MAX_CHANNELS` = 20). The first run's other survivors (g3e, g4f, g4o) were killed by 3 new tests (a viewer's list order from its own gids only; a bad kind first in the order; `SECTION_LAYOUTS.viewers` pinned), each kill's assertion checked. ~6 s a mutant (`vitest run packages/data/src/sync packages/core/src/sync-merge`).
         - **E2e done in leg 362** (commit below): **sync-tvs-api.spec.ts' 81g4** (A ar-SA, B en-US, ~1.4 min): A's viewers seeded before the household (`household(..., seed)`: Zed, an adult with a favourite in its own list; a kids viewer whose allow-list holds its own list and "Kids Test"; Ivy with nothing set) go out with the make; B's join brings each (name, colour, kind, the lists in B's ids, the allow-list's list by B's id); B's Settings › Viewers lists them, Back starts B again (one viewer at its start, four now), Zed picked sees its favourite; A removes Zed through Settings › Viewers and pushes; B, watching as Zed, syncs from Your TVs: Zed gone with its data, **its items tombstones in B's stored base** (kv `sync.fav`; live at the join), Settings › Viewers says the main viewer is watching; B as the kids viewer sees its group alone, and its list; no viewer's name in any request or row. **backup-logins.spec.ts' 81g1 case** (ar): a second viewer with nothing set, picked, plays a channel (its URL with the login in its channels); logins off sends at once; the envelope's viewer has the channel with `url: ''`, `catchup: null`, no login anywhere; the TV keeps the URL.
         - **E2e mutation done in leg 362** (`mutate81g.py`'s `e-` group, each test whole by `file:line`): 5/5 killed, the comment control survived twice; e-g4l (no cascade) first survived (each TV drops a removed viewer's data itself) and was killed by the stored-base check added for it. Each kill's assertion checked.
-        - **Left:** the PR for 81g1-81g4 under the PR routine; then tick 81g4 and 81g.
+        - **Done in leg 362:** PR #373 (81g1-81g4) merged as `dabab75` on green CI (10 checks, first run); the repo private again.
   - [ ] 81h. **[needs TV]** The picker and switching on both TVs.
     - **Done when:** results.md has the rows.
 
@@ -4254,12 +4255,83 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - `Tile.css:52` and `player.css`;
     - `apps/tv/src/live/`;
     - `packages/ui`'s `VirtualGrid`.
+  - **Refined in leg 363 (2026-12-06), against the code:**
+    - **The CSS costs main.js nothing.** Every `.css` a module imports, lazy files' too, goes into one `app.css` (tools/build/src/css.ts; 143 KB, no budget). So the palettes go in tokens.css freely. Only the code that reads, keeps and applies the theme is in main.js (3.1 KB left): about 0.4 KB.
+    - **Colours are already tokens almost everywhere:** about 340 `var(--color-*)` uses in 36 files. The hard-coded ones left:
+      - Tile.css:52, the caption's transparent start `rgba(5, 8, 12, 0)`;
+      - gallery.css:124-144, six placeholder gradients that end on today's surface colours;
+      - player.css, `#000` and `#fff` (bars, blank, text shadows, captions and their three colours);
+      - PairPage.tsx:56-57, the QR code (stays black on white, for the phone's camera);
+      - lab.css and dev-screens.css (dev only, never in the store build).
+    - **Text over pictures follows the theme today, and must not.** A tile's caption (Tile.css `.z-tile__caption`) inherits `--color-text` over the dark scrim: in a light theme that is dark text on a dark scrim. Text over a picture or a scrim needs its own tokens that stay light in every theme.
+    - **The player's overlays stay dark by one rule:** stage.ts sets `html[data-player='on']` while the player shows. No theme applies then (each theme's selector ends in `:not([data-player='on'])`, as built in 82a1), so the player, its panels, and the alerts and PIN pad over it are dark in every theme. The live screen's preview is a hole in the live screen (`html[data-preview='on']`), which follows the theme.
+    - **Where the theme is kept: per TV, in `player.options.theme`, as 82b says.** No question for Omar: 81f's rule keeps Larger text and the picture per TV (a viewer's prefs are player choices only), a room's light decides the theme, and `startWith` (main.tsx:1421-1425) applies the appearance before the "Who's watching?" picker draws, which is before any viewer is known. The loading screen before it stays dark.
+    - **The four themes:**
+      - Dark (today's, the default);
+      - Light;
+      - High contrast (black, white text, a yellow focus ring, for low vision beside Larger text);
+      - Black (true black surfaces for OLED TVs).
+      - They are only tokens, so Omar can rename or swap them at any time.
+    - **Later parts, noted now:**
+      - 82b's Appearance page goes in settings.js (191.3 of 200 KB).
+      - 82d's grid view is live-screen code, which is main.js's. Plan it as a lazy file, as the start's screens are (startup.js). If it can't be one, that's a question for Omar then.
   - [ ] 82a. **Themes.**
     - `html[data-theme]`, with a light theme and two more.
     - A contrast test per theme.
     - The hard-coded colours move to tokens.
     - The player's overlays stay dark in every theme.
     - **Done when:** standard done; screenshots of each theme are checked by eye.
+    - **The split:**
+      - [x] 82a1. **Palettes and tokens** (CSS and tests, no TV code).
+        - **Done in leg 363.** Two changes from the plan below:
+          - The player's rule is `:not([data-player='on'])` on each theme's selector, not a block after them (no second copy of the dark palette).
+          - The gallery is a developer screen (dev-screens.tsx), so its six stand-in starts stay literal and allowed; their ends are on surface tokens.
+        - **Built:** 28 theme colours, declared again by each theme; 9 picture colours, the same in every theme (`--color-scrim`, `-scrim-clear`, `-on-scrim`, `-on-scrim-muted`, `-picture`, `-on-picture`, `-caption-yellow`, `-cyan`, `-green`). The tile's caption is now `--color-on-scrim`, and its subtitle `--color-on-scrim-muted` (#b4c1cf, lighter than the old #9aabbe, for 4.5:1 on the scrim over white).
+        - **Tests:** ui-tokens.test.ts 24 (was 8): 4 per theme, plus whole palettes, the player rule, colours in tokens.css only, a literal guard over 37 CSS files, and text over a picture. A new check: coloured text (accent, warn, danger, success) is 4.5:1 on bg, surface and raised.
+        - **Checked:** mutation 16/16 (`artifacts/mutate82a.py`, gitignored), the control survived. Typecheck, lint, and `build:tv` (CSS gates passed; app.css 144.0 KB keeps the three blocks as written; main.js 496.9 unchanged).
+        - tokens.css: `:root` keeps the dark palette. `html[data-theme='light']`, `'contrast'` and `'black'` each declare every colour token again (whole palettes, so nothing falls back to a dark value by mistake), and none applies while the player shows.
+        - New tokens, the same in every theme: the scrim's clear start (Tile.css:52), text and muted text over a scrim (`--color-on-scrim`, `--color-on-scrim-muted`: the tile's caption and anything else that sits on `--color-scrim`), the picture's black and the captions' colours (player.css).
+        - Per-theme tokens: the gallery's six placeholder starts (gallery.css:124-144), ending on `--color-surface` or `--color-surface-raised`.
+        - test/ui-tokens.test.ts:
+          - `themeTokens(name)`: `:root` merged with that theme's block.
+          - Every contrast check at lines 56-111 runs for each theme (`describe.each`).
+          - Each theme block declares exactly `:root`'s colour tokens.
+          - The player block equals `:root`'s colours.
+          - Caption text on the scrim is at least 4.5:1 in each theme.
+          - A guard: no hex or `rgb(` literal in any app or ui CSS file but tokens.css, lab.css and dev-screens.css.
+        - **Done when:**
+          - unit tests, typecheck and lint pass;
+          - `build:tv`'s app.css keeps the four `html[data-theme]` blocks and the player's block;
+          - mutation of the test is done (list written first).
+      - [x] 82a2. **The theme at run time.**
+        - **Done in leg 363.**
+          - `Theme`, `THEMES`, `asTheme`, `appearance.theme` and `setTheme`, and `setThemeAttribute` in appearance.ts (`createAppearance`'s second callback defaults to nothing).
+          - `theme()` and `setTheme()` in player-memory.ts.
+          - main's `startWith` applies the theme.
+          - main.js is 497.3 of 500 KB (+0.4).
+        - **Tests:**
+          - appearance.test.ts +3, player-memory.test.ts +1.
+          - `e2e/themes.spec.ts` (en and ar, about 13 s with 2 workers): each theme's attribute and drawn colours at the start, dark in the player, the theme again after it.
+          - 24 screenshots in `artifacts/screenshots/themes/` (live, Settings, player × 4 themes × 2 languages). Light live and contrast Settings in Arabic were looked at by eye; the rest is 82a3's.
+        - **Checked:** mutation 7/7 unit and 3/3 e2e, controls survived, each kill at its own check. Typecheck, lint, `build:tv`.
+        - appearance.ts: `Theme`, `THEMES`, `asTheme` (an unknown word is dark), `appearance.theme` and `setTheme`, and `setThemeAttribute` (absent for dark).
+        - player-memory.ts: `theme()` and `setTheme()` in `player.options.theme` (absent is dark), as `largeText` (lines 232, 318, 378-382).
+        - main.tsx's `startWith` applies it beside Larger text (line 1425).
+        - No Settings row yet (82b). The e2e seeds `player.options.theme` in the stored profile.
+        - Tests:
+          - appearance.test.ts and player-memory.test.ts: the theme kept, unknown words, the attribute;
+          - a new `e2e/themes.spec.ts`, for each theme in en and ar: the attribute, the body's computed background is the theme's `--color-bg`, and the player and an alert over it stay dark. Screenshots of the main screens per theme go in `artifacts/screenshots/themes/`.
+        - **Done when:**
+          - unit tests and the e2e pass;
+          - `build:tv` is within budgets (main.js about +0.4 KB).
+      - [ ] 82a3. **By eye, fixes and the PR.**
+        - Check every screenshot of each theme by eye, using the text-fit spec's screen list. Fix what's wrong. Likely:
+          - channel logos made for dark backgrounds need a plate;
+          - text shadows outside the player;
+          - the focus ring on light surfaces.
+        - docs: ADR-003's CSS section or architecture.md, on the themes and the player's rule.
+        - Mutation of the e2e (list written first), then the PR routine for 82a1-82a3.
+        - **Done when:** standard done; the screenshots of each theme are checked by eye and listed in the log row.
   - [ ] 82b. **The Appearance page.** Theme, list density, logo size, guide density and channel view, kept in `player.options`.
     - **Done when:** standard done.
   - [ ] 82c. **Density and logo size** through the row scale, with the text-fit matrix (density × Larger text × en and ar).
@@ -4624,3 +4696,5 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
 | 359 | 2026-12-06 | **81g3 done** (unpushed: its PR goes with 81g4's); stopped needs-you on the sync worker's budget | Viewers 2-5's items in fav, watch and recent, scoped `<kind>:<vid>/…`, through `asViewer`/`fromViewer`; per-viewer list ids `<vid>/<local id>`; a viewer this TV lacks is pending; prefs never sent. +19 tests (4 properties). Full suite 15,428, typecheck, lint, `build:tv` all ok, but the sync worker is at **149.7 of 150 KB**: 81g4 needs Omar's call (raise the budget or slim first). | see 81g3 |
 | 360 | 2026-12-06 | 81g4 part 1: the sync worker's budget (Omar's option 1); the section begun, uncommitted; **stopped by the watcher** about 10 minutes in (it took leg 359's report, seq 396, as this leg's) | `budgets.ts`: sync 160 KB, the rest 150, pinned by test; ADR-003 amended. | `ba98f96` |
 | 361 | 2026-12-06 | 81g4 part 2: **the `viewers` section and the unit mutation done** (partial: the e2e and the PR left) | Took leg 360's uncommitted section (checked against its transcript), fixed the tests it broke, +16 tests (2 properties); the cascade of a removed viewer's items. Mutation 42/43 (1 equivalent). Full suite 15,446, typecheck, lint, `build:tv` all ok (sync 153.0 of 160). | `2dbdf21`, see 81g4 |
+| 362 | 2026-12-06 | **81g4 and 81g done**: the e2e, its mutation and PR #373 | sync-tvs-api.spec.ts 81g4 (two TVs, A ar-SA, B en-US: viewers with lists and a kids allow-list across, a removal across with its items tombstones in the household's document, the fallback to the main viewer, no name crossing the server) and backup-logins.spec.ts' 81g1 case (ar). E2e mutation 5/5 (control survived). Full suite 15,446, typecheck, lint, both specs whole (7 passed). PR #373 merged on green CI. | `91a111d`, `dabab75` |
+| 363 | 2026-12-06 | 82 refined and 82a split in three; **82a1 and 82a2 done** (unpushed to main: their PR goes with 82a3's) | **Refined:** CSS lands in app.css (no budget), the theme is each TV's (`player.options.theme`, 81f's rule), four themes (dark, light, high contrast, black). **82a1:** palettes in tokens.css under `html[data-theme]:not([data-player='on'])`, picture colours the same in every theme, the literals moved to tokens; ui-tokens.test.ts 8 → 24 tests; mutation 16/16. **82a2:** the theme kept, read and applied at the start; e2e/themes.spec.ts en/ar with 24 screenshots; mutation 7/7 unit, 3/3 e2e. Full suite, typecheck, lint, `build:tv` (main.js 497.3 of 500). Nothing deployed. Next: 82a3 (by eye, fixes, docs, the PR). | `2e758dd`, `7628eaf`, `882a2fa` |

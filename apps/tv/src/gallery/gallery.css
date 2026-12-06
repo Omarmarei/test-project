@@ -119,29 +119,33 @@
   margin-bottom: 0;
 }
 
-/* Poster stand-ins: the demo has no images (no bundled content). */
+/*
+ * Poster stand-ins: the demo has no images (no bundled content). A developer screen, so its
+ * picture-like starts stay here (test/ui-tokens.test.ts allows them); each ends on the theme's
+ * surface (step 82a1).
+ */
 .gallery__tone-0 {
-  background: linear-gradient(160deg, #6b4a2b, #1d2733);
+  background: linear-gradient(160deg, #6b4a2b, var(--color-surface-raised));
 }
 
 .gallery__tone-1 {
-  background: linear-gradient(160deg, #23506b, #141b24);
+  background: linear-gradient(160deg, #23506b, var(--color-surface));
 }
 
 .gallery__tone-2 {
-  background: linear-gradient(160deg, #1f5a55, #141b24);
+  background: linear-gradient(160deg, #1f5a55, var(--color-surface));
 }
 
 .gallery__tone-3 {
-  background: linear-gradient(160deg, #4b2f63, #141b24);
+  background: linear-gradient(160deg, #4b2f63, var(--color-surface));
 }
 
 .gallery__tone-4 {
-  background: linear-gradient(160deg, #6b5a1f, #1d2733);
+  background: linear-gradient(160deg, #6b5a1f, var(--color-surface-raised));
 }
 
 .gallery__tone-5 {
-  background: linear-gradient(160deg, #2b4a6b, #1d2733);
+  background: linear-gradient(160deg, #2b4a6b, var(--color-surface-raised));
 }
 
 .gallery__meters {

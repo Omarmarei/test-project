@@ -53,7 +53,7 @@ html[data-preview='on'] .player-stage {
   top: 0;
   width: 240px;
   height: var(--screen-height);
-  background: #000;
+  background: var(--color-picture);
 }
 
 .player__pillar--left {
@@ -74,7 +74,7 @@ html[data-preview='on'] .player-stage {
   top: 0;
   width: var(--screen-width);
   height: var(--screen-height);
-  background: #000;
+  background: var(--color-picture);
 }
 
 /* "Connecting…": in the middle of the picture. */
@@ -90,7 +90,7 @@ html[data-preview='on'] .player-stage {
   margin: var(--space-5) 0 0;
   font-size: var(--font-size-heading);
   line-height: var(--line-height-heading);
-  text-shadow: 0 2px 8px #000;
+  text-shadow: 0 2px 8px var(--color-picture);
 }
 
 /*
@@ -130,7 +130,7 @@ html[data-preview='on'] .player-stage {
   font-size: var(--font-size-display);
   line-height: var(--line-height-display);
   font-weight: var(--font-weight-bold);
-  text-shadow: 0 2px 8px #000;
+  text-shadow: 0 2px 8px var(--color-picture);
 }
 
 /* The top-start corner: "Reconnecting…" over the picture that stays, and the stream info under it. */
@@ -285,8 +285,8 @@ html[data-preview='on'] .player-stage {
   padding: 0 var(--space-3);
   background: var(--color-scrim);
   border-radius: var(--radius-m);
-  color: #fff;
-  text-shadow: 0 2px 4px #000;
+  color: var(--color-on-picture);
+  text-shadow: 0 2px 4px var(--color-picture);
   white-space: pre-line;
 }
 
@@ -296,19 +296,19 @@ html[data-preview='on'] .player-stage {
 }
 
 .subtitles--bg-solid .subtitles__text {
-  background: #000;
+  background: var(--color-picture);
 }
 
 .subtitles--yellow .subtitles__text {
-  color: #ffe45c;
+  color: var(--color-caption-yellow);
 }
 
 .subtitles--cyan .subtitles__text {
-  color: #5cf0ff;
+  color: var(--color-caption-cyan);
 }
 
 .subtitles--green .subtitles__text {
-  color: #7dff7d;
+  color: var(--color-caption-green);
 }
 /* The info bar: along the bottom of the safe area. */
 .player__bar {

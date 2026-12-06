@@ -1,85 +1,147 @@
-# Lablo IPTV: relay leg 362 opening prompt (written by leg 361, 2026-12-06)
+# Lablo IPTV: relay leg 364 opening prompt (written by leg 363, 2026-12-06)
 
 You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America. **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md)) builds **Lablo 1.1**. **v1** is git tag `v1` at `daa8d58`: never move or delete it. Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
 
 ## Status
-- **Legs 1-359:** every step up to 81g3 (81f merged as PR #372, `3c4ffb8`; 81g1 `6c83f0a`, 81g2 `6d46958`, 81g3 `bdddbcf` on the relay branch, unmerged).
-- **Leg 360:** Omar's budget answer (option 1): **only the sync worker gets 160 KB** (`ba98f96`, budgets.ts + test + ADR-003). It began the `viewers` section and was then **stopped by the watcher** about 10 minutes in: the watcher took leg 359's old report (seq 396, `"session": 359`) as leg 360's (memory `relay-stale-report-kills-leg`).
-- **Leg 361 (this one):** took leg 360's uncommitted section from the worktree (checked against its transcript) and finished it:
-  - `2dbdf21`: **the `viewers` sync section** (`packages/data/src/sync-viewers.ts`) and **the cascade** (a removed viewer's fav/watch/recent entries become tombstones, in `stampSections`); `viewers` appended to `SYNC_SECTIONS`, crypto vectors regenerated; +16 tests.
-  - `a7e65fc`: **unit mutation of 81g1-81g4**: 43 mutants, 42 killed, 1 equivalent; 3 tests added for the first run's survivors.
-  - Detail: RELAY.md under 81g4 (grep `- \[ \] 81g4.`), log rows 360-361.
-- **81g4 still needs:** the e2e in en and ar with two TVs, an e2e mutation group, and the PR for 81g1-81g4.
+- **Legs 1-362:** every step up to 81g (PR #373 merged as `dabab75`).
+- **Leg 363 (this one): step 82 refined, 82a split in three, 82a1 and 82a2 done.** They are on the relay branch, pushed, not yet in a PR. Their PR goes with 82a3's.
+  - `2e758dd`: the refinement (RELAY.md, "Refined in leg 363" under step 82).
+    - All CSS lands in one `app.css`, which has no budget, so palettes cost main.js nothing.
+    - The theme is kept per TV in `player.options.theme` (81f's rule for Larger text). No question for Omar.
+    - Four themes: dark (the default), light, contrast (high contrast) and black (OLED).
+  - `7628eaf` (**82a1**):
+    - tokens.css: `html[data-theme='light'|'contrast'|'black']:not([data-player='on'])` blocks, each declaring all 28 theme colours again.
+    - Nine picture colours stay the same in every theme: `--color-scrim`, `-scrim-clear`, `-on-scrim`, `-on-scrim-muted`, `-picture`, `-on-picture`, `-caption-yellow`, `-cyan`, `-green`.
+    - Tile.css and player.css use those tokens instead of literals.
+    - ui-tokens.test.ts went from 8 to 24 tests. Mutation 16/16.
+  - `882a2fa` (**82a2**):
+    - appearance.ts: `Theme`, `THEMES`, `asTheme`, `setTheme`, `setThemeAttribute`.
+    - player-memory.ts: `theme()` and `setTheme()`.
+    - main's `startWith` applies the theme (main.tsx, the line after `appearance.setLargeText(memory.largeText())`).
+    - New `e2e/themes.spec.ts` (en and ar, about 13 s), which writes 24 screenshots to `artifacts/screenshots/themes/`.
+    - Mutation: 7/7 unit, 3/3 e2e.
+  - The handover commit: this file, plus RELAY.md's log row 363.
+- **81h stays unticked** (`[needs TV]`, option C: the TV checks wait until the build-out is done).
+- **Next: 82a3:** check every screen in each theme by eye, fix what's wrong, write the docs, then the PR for 82a1-82a3.
 
 ## Read first (narrow: memory relay-leg-context-budget)
-1. RELAY.md 81g4's block (grep `- \[ \] 81g4.`, about 10 lines): the e2e's scope, the known limits, "Left, in order".
-2. `packages/data/src/sync-viewers.ts` lines 1-30 (the header: the section's rules).
-3. For the e2e, grep the helpers first, then read only what you reuse:
-   - `e2e/sync-tvs-api.spec.ts` (two TVs syncing, legs 340-341: making two TVs, a front each, the sync switch Off/On to sync now);
-   - `e2e/viewers-page.spec.ts` (Settings › Viewers: add, rename, kids allow-list, remove);
-   - `e2e/backup-logins.spec.ts` (a backup with "Include logins and links" off).
-   - Memory: iptv-web-backend-gotchas (legs 340-342), iptv-ui-test-gotchas (leg 279: a new `-api` spec goes in both playwright lists; leg 294; leg 309: "Allow" asks a set PIN).
+1. RELAY.md lines 4248-4345: step 82's refinement, 82a1 and 82a2's done notes, then 82a3 (line 4327) and 82b-82f.
+2. `e2e/themes.spec.ts` (110 lines): the pattern to extend.
+3. `packages/ui/src/styles/tokens.css` lines 98-200: the three theme blocks. Read only if a fix needs a palette value.
+4. Memory, already updated this leg:
+   - iptv-css-pipeline-gotchas, leg 363 section: themes, picture colours, the literal guard.
+   - iptv-tv-bundle-polyfills: main.js 497.3.
+   - iptv-text-fit-check, iptv-ui-test-gotchas.
 
 ## Next steps, in order
-1. **Check the state:** `git -C "<wt>" status` clean; `log --oneline -5` shows the handover commit, then `a7e65fc`, `2dbdf21`, `ba98f96`, `12d7ddc`; `origin/main` still `3c4ffb8`; the relay branch pushed; `gh repo view Omarmarei/Lablo --json visibility` PRIVATE. Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-2. **The e2e, en and ar, two TVs** (a new spec such as `e2e/sync-viewers-api.spec.ts`, or added to sync-tvs-api.spec.ts):
-   - TV A adds an adult viewer with a favourite in its own list, and a kids viewer whose allow-list holds its own list and a group; A syncs.
-   - TV B joins the household and syncs. It shows both viewers (names, colours) in Settings › Viewers or the picker. Switching to the adult shows its favourite; the kids viewer sees only its allowed list.
-   - A removes a viewer and both sync: B no longer has it. If B was watching as it, B falls back to the main viewer.
-   - A backup with logins off and viewers (81g1): a viewer's played channel has no `url`/`catchup` in the export.
-   - Seed one viewer with nothing set (leg 357's lesson).
-3. **An e2e group in `artifacts/mutate81g.py`** (gitignored): a few g4 mutants (`g4h/data-lost`, `g4k/main-name-local`, `g4l/no-cascade`, `g4n/no-second-apply`), each running the whole spec by `file:line` (memory mutation-script-windows, legs 282 and 340). Check each kill's assertion.
-4. **The PR for 81g1-81g4** under the PR routine below. Then tick 81g4 and 81g (standard done: e2e, green CI, merged).
-5. After 81g: **81h is `[needs TV]`** (option C: leave it unticked). Then Phase 18 (grep `### Phase 18`): refine 82a against the files its block lists.
+1. **Check the state:**
+   - `git -C "<wt>" status` is clean.
+   - `log --oneline -4` shows the leg-363 handover commit, `882a2fa`, `7628eaf`, `2e758dd`.
+   - `origin/main` is still `dabab75`, and the relay branch is pushed.
+   - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
+   - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
+2. **82a3, by eye.** Today's screenshots cover live, Settings and the player only. Get every other screen in each theme:
+   - **Recommended:** extend themes.spec.ts. Seed `player.options.theme` with `restartWith` (as it does), then walk the other screens: guide, home, movies, series and a show's details, search, a dialog, the PIN pad, the Viewers page and the "Who's watching?" picker (seed two viewers, as viewer-prefs.spec.ts does), and the pairing page's QR (black on white by design).
+   - Onboarding is always dark: a first start has no profile.
+   - The text-fit spec (891 lines) walks every screen, but it runs en/ar × size. Don't add themes there: it would double its time.
+   - Look at each light and contrast screenshot. Expect to fix:
+     - channel logos made for dark backgrounds (white art on a light tile): a plate token;
+     - text shadows outside the player;
+     - badges in light: "Catch-up" shows as a plain white pill. It reads fine, but it's a choice;
+     - the live preview's surround (`live.css:185`, a box-shadow on `--color-bg`).
+   - Any new colour goes into tokens.css in all four palettes. The test then checks its contrast.
+3. **Docs:** a short note on the themes and the player's `:not` rule. Grep `ADR-003` under `docs/` for the CSS section, or use architecture.md's UI part.
+4. **Mutation** of what 82a3 adds (list written first, into `artifacts/mutate82a.py`, gitignored; the runner is there). Then the full suite, typecheck, lint, `build:tv`.
+5. **The PR routine for 82a1-82a3** (below). The new spec runs in the `chromium` project with no config change. Then tick 82a3 and 82a, and add log row 364.
+6. **Samsung smoke:** due at leg 365, only if the TV answers by itself (memory iptv-tv-autonomous-muted, iptv-samsung-tv).
+7. **Then 82b** (the Appearance page: Theme, then density, logo size, guide density and channel view, in `player.options`). It goes in settings.js (191.3 of 200 KB). Refine it first against `apps/tv/src/settings/player-settings.ts` (the access rows, `PLAYER_ACCESS_ROWS`) and memory iptv-player-settings-rows (which tests pin row counts). Larger text may move there; decide in the refinement. The phone remote's prefs (`apps/tv/src/remote/helper-prefs.ts`) carry Larger text today, so the theme may belong there too.
 
 ## Git state to expect
-- Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`, pushed: (the leg-361 handover commit), `a7e65fc`, `2dbdf21`, `ba98f96`, `12d7ddc`, `10a4b85`, `bdddbcf`, `dcc67d8`, `6d46958`, `6c83f0a`, `5cddf0f`, `4d4853e`, `3c4ffb8` (= origin/main). Nothing uncommitted.
-- No PR open. Repo PRIVATE. Nothing running. Nothing in production. Main checkout `D:/Claude Code PlayGround/IPTV` never touched (its `.wrangler/` is untracked and not ours).
-- Gitignored but present: `dist/` (built at `2dbdf21`'s code), `artifacts/mutate81g.py`, `artifacts/mutate81g-out/`.
+- Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`, pushed.
+- Commits: (the leg-363 handover commit), `882a2fa`, `7628eaf`, `2e758dd`, `519b0db`, `7873154`, `dabab75` (= origin/main). Nothing uncommitted.
+- No PR is open. The repo is PRIVATE. Nothing is running. Nothing is in production.
+- The main checkout `D:/Claude Code PlayGround/IPTV` was never touched (its `.wrangler/` is untracked and not ours).
+- Gitignored but present:
+  - `dist/`, built at `882a2fa`'s code;
+  - `artifacts/mutate82a.py` and `artifacts/mutate82a-out/`;
+  - `artifacts/screenshots/themes/` (24 PNGs).
 
 ## Verified vs not
-- **Verified locally:** full suite 15,446 passed; typecheck; lint on the changed files; rights-names; `build:tv` all ok: **sync 153.0 of 160 KB**, query 146.0, backup 134.1, ingest 129.7 of 150, main.js 496.9 unchanged. Unit mutation 42/43 (g2g equivalent: `VIEWER_CAPS.channels` = `MAX_CHANNELS` = 20).
-- **Not yet:** e2e for 81g; CI for 81g1-81g4; anything on a real TV (option C). **The Samsung smoke due at leg 360 was skipped** (leg 360 was cut short); the next one is due at leg 365, only if the TV answers by itself. Migrations and deploys: none (DoD 3-4 N/A until step 34).
+- **Verified locally:**
+  - Full suite: 15,466 passed.
+  - Typecheck, lint.
+  - `build:tv`: CSS gates pass, and app.css keeps the three theme selectors as written. main.js is 497.3 of 500.
+  - themes.spec.ts: 2 passed.
+  - Mutation: 16/16, 7/7 and 3/3.
+  - Rights-names after each `git add`.
+  - By eye: en light live, and ar contrast Settings.
+- **Not yet:**
+  - CI for 82a1 and 82a2 (no PR yet).
+  - The other 22 screenshots and every other screen, by eye.
+  - Chromium 68 on the engines (82f).
+  - Anything on a real TV (option C).
+  - Migrations and deploys: none (DoD 3-4 are N/A until step 34).
 
-## Gotchas
-- **The section's design** (sync-viewers.ts header):
-  - `v:<vid>` items `{name, colour, kind, kids?}`. A kids allow-list is `{lists: [lid…], groups: [{sid, kind, name}…]}`, sorted. Its lists are the viewer's **own** lists (`ids.lists['<vid>/<local id>']`).
-  - Base entries this TV can't map stay in the values (pending). At an apply, this TV's own entries it can't send yet are kept.
-  - Registers `main` (`{name, colour}`) and `order`. Cap 4 (`SECTION_LAYOUTS.viewers`).
-  - Applied after `sources` and before `fav`, then once more in `settle` after `fav`, so a kids allow-list picks up the lists fav brought.
-  - A viewer the household lacks goes from this TV with its data. The one watching then reads as the main viewer at once (81b1's fallback in query-service `viewer()`/`profile()`).
-  - The cascade only runs where `viewers` is stamped in the same `stampSections` call.
-- **Known limits (accepted, recorded in RELAY 81g4):** if two TVs hold more than 4 viewers between them at a first sync, the oldest are dropped with their data. A removed viewer's fav registers stay in the document.
-- **A new sync section's touch list:** memory iptv-data-layer-test-gotchas (leg 361). The `SECTIONS` fixture includes `viewers`; sync-service.test.ts counts slots by `SECTIONS.length`.
-- **Sizes:** the query worker is now the tightest at 146.0 of 150. Every writer worker reaches the section through sync-state → sync-sections → sync-viewers.
-- **Mutation speed:** about 6 s a mutant with `vitest run packages/data/src/sync packages/core/src/sync-merge`.
-- **Relay:** if the worktree has changes this handover doesn't explain, check `watcher.log` and `report.json`'s `session` before stopping (memory relay-stale-report-kills-leg).
+## Gotchas (this leg's are in memory too)
+- **Themes and the player:** every theme selector ends in `:not([data-player='on'])`. While the player shows (stage.ts sets `data-player`), the whole page is dark, alerts and the PIN pad over it included.
+  - With `data-player` or `data-preview` on, the body's background is `transparent`. themes.spec.ts turns the preview off (`options.preview: 'off'`) so the live screen paints the theme's background.
+- **Text over a picture** uses `--color-on-scrim` and `--color-on-scrim-muted`, never `--color-text` (in light that is dark text on the dark scrim).
+- **The literal guard** (ui-tokens.test.ts): no hex, `rgb(` or `hsl(` in any app or ui CSS file but tokens.css, lab.css, dev-screens.css and gallery.css (developer screens). The gallery's six stand-in starts stay literal.
+- **Colour tokens are declared only in tokens.css's `:root` and the theme blocks.** The test strips `/* */` comments first (Badge.css's comment names a token).
+- **A new theme colour** goes in all four palettes, and the test counts 28. Bump `toHaveLength(28)` with it. A new picture colour goes in `PICTURE_COLOURS` in the test.
+- **The mutation script's summary counts `e-control` as a mutant** by its name ("survived: ['e-control']"). Read it as the control surviving.
+- **Sizes:**
+  - main.js: 497.3 of 500 (2.7 left).
+  - query worker: 146.0 of 150. sync: 153.0 of its own 160.
+  - settings.js: 191.3 of 200. startup.js: 27.0.
 - **Still true:**
-  - a field added to `ViewerData` must be read in `dataOf`;
-  - worker code: no zod, `.split(`, `Map`, `Set`, `new RegExp` or array spread;
-  - never run prettier; never `cd` in Bash; Edit/Write only; commit messages via `git commit -F` with a job-tmp file.
-  - CI flakes: `sync-tvs-api.spec.ts:511`, text-fit at XX:59, `telemetry.spec.ts:423` (`gh run rerun <run> --failed` once the run has ended).
+  - Worker code: no zod, `.split(`, `Map`, `Set`, `new RegExp` or array spread.
+  - Never run prettier. Never `cd` in Bash (this leg did once, harmlessly; the session's folder is now the worktree).
+  - Edit/Write only. Commit messages via `git commit -F` with a job-tmp file.
+  - Don't edit TV sources while an e2e runs (Vite reloads).
+- **The merge must run alone in its Bash call:** `gh pr merge <n> -R Omarmarei/Lablo --merge`.
+- **e2e:web serves the last `pnpm build:web`.** Rebuild it after a change to apps/web, protocol or crypto. 82a touched none of them.
 
 ## Working rules
-- **Git:** never call EnterWorktree. Use `git -C "<wt>"` and absolute paths. Use a scoped `git add`, check `git diff --cached --name-only`, and run rights-names (`npx vitest run test/rights-names.test.ts`) after `git add`.
+- **Git:**
+  - Never call EnterWorktree.
+  - Use `git -C "<wt>"` and absolute paths.
+  - Use a scoped `git add`, then check `git diff --cached --name-only`.
+  - Run rights-names (`npx vitest run test/rights-names.test.ts`) after `git add`.
 - **While a PR's CI runs:** commit nothing new on the relay branch except a fix for that PR.
 - **PR routine:**
-  1. Run the secrets scan on `origin/main..HEAD`. Write `$CLAUDE_JOB_DIR/tmp/scan.sh` again (leg 357's copy: `C:/Users/Omarm/.claude/jobs/b498b2ae/tmp/scan.sh`, with `poll.sh` beside it). It checks the added lines for IPv4 outside TEST-NET, 10.x and 127; emails other than the no-reply one; key or token assignments; `sk_live|AKIA|ghp_|-----BEGIN`; quoted base64 of 40 characters or more.
+  1. Secrets scan on `origin/main..HEAD`. Copy `C:/Users/Omarm/.claude/jobs/9d2b14c7/tmp/scan.sh` and `poll.sh` into your job's tmp. The crypto test vectors' base64 is expected.
   2. Push while the repo is private.
-  3. Flip it public with this exact command alone in its Bash call: `gh repo edit Omarmarei/Lablo --visibility public --accept-visibility-change-consequences`.
+  3. `gh repo edit Omarmarei/Lablo --visibility public --accept-visibility-change-consequences`, alone in its Bash call.
   4. Wait about 25 s, then `gh pr create`.
-  5. Confirm 10 checks.
-  6. Merge on green: `gh pr merge <n> --merge`.
-  7. Confirm no run is in progress or queued, then flip private, alone in its Bash call.
-- **Publish-safe repo:** no secrets or personal data; only TEST-NET, 2001:db8:: and the e2e's 10.x front blocks (the next free one is 10.237); no rights-holder names; never call Paymentwall's or Cloudflare's API; never deploy.
+  5. Confirm 10 checks (6 for a docs-only PR).
+  6. On green, `gh pr merge <n> -R Omarmarei/Lablo --merge`, alone in its call.
+  7. Confirm no run is in progress or queued.
+  8. Flip private, alone in its call.
+  9. Fast-forward the relay branch to the merge commit before the tick commit.
+- **Publish-safe repo:**
+  - No secrets or personal data.
+  - Addresses: only TEST-NET, 2001:db8:: and the e2e's 10.x front blocks (the next free one is 10.237).
+  - No rights-holder names.
+  - Never call Paymentwall's or Cloudflare's API. Never deploy.
 - **Merges:** IPTV PRs merge on green CI without Omar, never on red.
 - **Production:** nothing before step 34. Each production action needs Omar's one-word OK.
-- **TVs:** 79f, 80i and 81h wait (option C). Samsung smoke every 5th leg, only if the TV answers by itself.
 
 ## Open decisions and gates
-All are in [docs/omar-checklist.md](docs/omar-checklist.md). This leg added none (the budget question is answered: option 1, done in `ba98f96`). Still waiting: §2's calls; §3's privacy line and counsel; §5's 50 live rooms per address; §1's no-ID question; §6's step-34 migrations.
+All are in [docs/omar-checklist.md](docs/omar-checklist.md). This leg added none: where the theme is kept followed 81f's rule, and the four themes are only tokens, so Omar can rename or swap them at any time.
+
+Still waiting:
+- §2's calls.
+- §3's privacy line and counsel.
+- §5's 50 live rooms per address.
+- §1's no-ID question.
+- §6's step-34 migrations.
 
 ## Carry-forward reminders for Omar
-- **Everything standing is in [docs/omar-checklist.md](docs/omar-checklist.md).** Most urgent: the Samsung Partner application (was due 1 Dec); the store tickets (was due 3 Dec); the publishing company and counsel (5 Dec); step 34's accounts and keys (10 Dec).
-- **The relay watcher took a stale report** (leg 360 was stopped mid-step): relay.py compares only `seq`, not the report's `session`. The suggested fix is in memory relay-stale-report-kills-leg; Omar's call.
+- **Everything standing is in [docs/omar-checklist.md](docs/omar-checklist.md).** Most urgent:
+  - the Samsung Partner application (was due 1 Dec);
+  - the store tickets (was due 3 Dec);
+  - the publishing company and counsel (5 Dec);
+  - step 34's accounts and keys (10 Dec).
+- **The relay watcher took a stale report at leg 360.** relay.py compares only `seq`, not the report's `session`. The suggested fix is in memory relay-stale-report-kills-leg; it's Omar's call.
 - **No secret to rotate** is pending from this run.

@@ -8,11 +8,16 @@
  * src/design/tokens.ts as well; test/ui-tokens.test.ts keeps the two equal.
  */
 :root {
-  /* Colour: dark surfaces, one accent. Text and muted text are at least 4.5:1 on every
-     surface, the focus ring 3:1 (test/ui-tokens.test.ts). */
+  /* Colour: the dark theme (the default; the other themes follow `:root`, RELAY step 82a1):
+     dark surfaces, one accent. Text and muted text are at least 4.5:1 on every surface, the
+     focus ring 3:1 (test/ui-tokens.test.ts, for every theme). Every theme declares each of
+     these colours again, down to --color-viewer-7. */
   --color-bg: #0b0f14;
   --color-surface: #141b24;
   --color-surface-raised: #1d2733;
+  /* A picture's ground (step 82a3): a tile, a details screen's poster box. Dark in every theme,
+     since a channel's logo is mostly white art on a clear ground; text on it is --color-on-scrim. */
+  --color-plate: #1d2733;
   --color-surface-focus: #1c3f3c;
   --color-border: #2a3644;
   --color-border-memory: #3b4b5d;
@@ -26,7 +31,6 @@
   --color-danger: #ff6b63;
   --color-success: #5cc98d;
   --color-live: #ff5a5f;
-  --color-scrim: rgba(5, 8, 12, 0.78);
   /* The remote's colour keys (RELAY step 39b): the dot on the button a key presses, 3:1 on the
      buttons' surfaces (test/ui-tokens.test.ts). */
   --color-key-red: #ff5a5f;
@@ -43,6 +47,19 @@
   --color-viewer-5: #f59e0b;
   --color-viewer-6: #f2c94c;
   --color-viewer-7: #5cc98d;
+
+  /* Over a picture, the same in every theme (no theme declares them): the scrim and its clear
+     start, the text on it (a tile's caption), the picture's black (the player's bars, a solid
+     caption box, text shadows) and the captions' colours (step 43). */
+  --color-scrim: rgba(5, 8, 12, 0.78);
+  --color-scrim-clear: rgba(5, 8, 12, 0);
+  --color-on-scrim: #e8eef5;
+  --color-on-scrim-muted: #b4c1cf;
+  --color-picture: #000000;
+  --color-on-picture: #ffffff;
+  --color-caption-yellow: #ffe45c;
+  --color-caption-cyan: #5cf0ff;
+  --color-caption-green: #7dff7d;
 
   /* Type: Lablo Sans (fonts.css), sizes for viewing at 3 m. Nothing smaller than 22 px. */
   --font-family: 'Lablo Sans', 'Noto Sans', 'Segoe UI', Roboto, Arial, sans-serif;
@@ -98,6 +115,112 @@
 [data-tier='low'] {
   --motion-fast: 0ms;
   --motion: 0ms;
+}
+
+/*
+ * The other themes (RELAY step 82a1): main sets `<html data-theme>` (no attribute is the dark
+ * theme). Each declares every theme colour of `:root` again, and none while the player shows
+ * (`:not([data-player='on'])`, stage.ts): the player, its panels and what pops over it stay in
+ * `:root`'s dark colours in every theme. test/ui-tokens.test.ts checks each theme's contrast.
+ */
+
+/* Light: pale surfaces, dark text, a deep accent with white text on it. */
+html[data-theme='light']:not([data-player='on']) {
+  --color-bg: #e9edf2;
+  --color-surface: #f7f9fb;
+  --color-surface-raised: #ffffff;
+  --color-plate: #1d2733;
+  --color-surface-focus: #cfe9e5;
+  --color-border: #c3ccd6;
+  --color-border-memory: #8e9bab;
+  --color-text: #0e1620;
+  --color-text-muted: #46535f;
+  --color-text-disabled: #78838f;
+  --color-text-on-accent: #ffffff;
+  --color-accent: #00756b;
+  --color-focus: #00695f;
+  --color-warn: #8a5800;
+  --color-danger: #b3261e;
+  --color-success: #1d7445;
+  --color-live: #c62828;
+  --color-key-red: #c62828;
+  --color-key-green: #2e7d32;
+  --color-key-yellow: #8a6a00;
+  --color-key-blue: #1565c0;
+  --color-viewer-0: #00756b;
+  --color-viewer-1: #1565c0;
+  --color-viewer-2: #6a46c0;
+  --color-viewer-3: #ad2a6b;
+  --color-viewer-4: #b8400f;
+  --color-viewer-5: #965400;
+  --color-viewer-6: #7a6400;
+  --color-viewer-7: #2e7d32;
+}
+
+/* High contrast: black, white text, yellow focus and accent, visible borders (for low vision). */
+html[data-theme='contrast']:not([data-player='on']) {
+  --color-bg: #000000;
+  --color-surface: #0d0d0d;
+  --color-surface-raised: #1a1a1a;
+  --color-plate: #1a1a1a;
+  --color-surface-focus: #12324a;
+  --color-border: #8c8c8c;
+  --color-border-memory: #5a5a5a;
+  --color-text: #ffffff;
+  --color-text-muted: #dcdcdc;
+  --color-text-disabled: #8f8f8f;
+  --color-text-on-accent: #000000;
+  --color-accent: #ffd60a;
+  --color-focus: #ffd60a;
+  --color-warn: #ffb84d;
+  --color-danger: #ff7070;
+  --color-success: #5cff9d;
+  --color-live: #ff6b6b;
+  --color-key-red: #ff6b6b;
+  --color-key-green: #5ce07a;
+  --color-key-yellow: #ffd60a;
+  --color-key-blue: #6fb1ff;
+  --color-viewer-0: #2fb5a8;
+  --color-viewer-1: #4c9aff;
+  --color-viewer-2: #a78bfa;
+  --color-viewer-3: #f472b6;
+  --color-viewer-4: #ff7a6b;
+  --color-viewer-5: #f59e0b;
+  --color-viewer-6: #f2c94c;
+  --color-viewer-7: #5cc98d;
+}
+
+/* Black: the dark theme on true black, for OLED screens. */
+html[data-theme='black']:not([data-player='on']) {
+  --color-bg: #000000;
+  --color-surface: #0a0d10;
+  --color-surface-raised: #151b22;
+  --color-plate: #151b22;
+  --color-surface-focus: #10302d;
+  --color-border: #232c36;
+  --color-border-memory: #3b4b5d;
+  --color-text: #e8eef5;
+  --color-text-muted: #9aabbe;
+  --color-text-disabled: #627285;
+  --color-text-on-accent: #04110f;
+  --color-accent: #2fb5a8;
+  --color-focus: #3fd0c2;
+  --color-warn: #f2b84b;
+  --color-danger: #ff6b63;
+  --color-success: #5cc98d;
+  --color-live: #ff5a5f;
+  --color-key-red: #ff5a5f;
+  --color-key-green: #4cc66a;
+  --color-key-yellow: #f2c94c;
+  --color-key-blue: #4c9aff;
+  --color-viewer-0: #2fb5a8;
+  --color-viewer-1: #4c9aff;
+  --color-viewer-2: #a78bfa;
+  --color-viewer-3: #f472b6;
+  --color-viewer-4: #ff7a6b;
+  --color-viewer-5: #f59e0b;
+  --color-viewer-6: #f2c94c;
+  --color-viewer-7: #5cc98d;
 }
 
 *,

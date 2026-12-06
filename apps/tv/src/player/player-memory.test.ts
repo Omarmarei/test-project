@@ -344,6 +344,31 @@ describe('createPlayerMemory', () => {
     ]);
   });
 
+  it('keeps the theme (step 82a2) in the options: its word, nothing for dark', () => {
+    const { memory, edits } = rig();
+    expect(memory.theme()).toBe('dark');
+    memory.load(profile({ options: { theme: 'contrast' } }));
+    expect(memory.theme()).toBe('contrast');
+    // Anything else is dark, and so is no profile.
+    memory.load(profile({ options: { theme: 'Light' } }));
+    expect(memory.theme()).toBe('dark');
+    memory.load(profile({ options: { theme: 'black' } }));
+    memory.load(null);
+    expect(memory.theme()).toBe('dark');
+    memory.setTheme('dark');
+    expect(edits).toEqual([]);
+    memory.setTheme('light');
+    memory.setTheme('light');
+    memory.setTheme('black');
+    memory.setTheme('dark');
+    expect(changes(edits)).toEqual([
+      { field: 'option', name: 'theme', value: 'light' },
+      { field: 'option', name: 'theme', value: 'black' },
+      { field: 'option', name: 'theme', value: null },
+    ]);
+    expect(memory.theme()).toBe('dark');
+  });
+
   it('keeps "Buffering" (step 39d) in the profile\'s options: `stable` for Stable, nothing for Fast start', () => {
     const { memory, edits } = rig();
     expect(memory.bufferMode()).toBe('fast');

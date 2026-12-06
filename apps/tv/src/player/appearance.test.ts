@@ -1,6 +1,6 @@
 import { shownRows } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
-import { CAPTION_BACKGROUNDS, CAPTION_COLORS, asCaptionBackground, asCaptionColor, createAppearance, setLargeTextAttribute } from './appearance';
+import { CAPTION_BACKGROUNDS, CAPTION_COLORS, THEMES, asCaptionBackground, asCaptionColor, asTheme, createAppearance, setLargeTextAttribute, setThemeAttribute } from './appearance';
 
 /** "Larger text" and the captions' look (RELAY step 43). */
 describe('appearance', () => {
@@ -39,5 +39,35 @@ describe('appearance', () => {
     expect(attrs).toEqual({ 'data-large-text': 'on' });
     setLargeTextAttribute(root, false);
     expect(attrs).toEqual({});
+  });
+
+  it('lists the four themes with dark first, and reads an unknown word as dark (step 82a2)', () => {
+    expect(THEMES).toEqual(['dark', 'light', 'contrast', 'black']);
+    expect(THEMES.map(asTheme)).toEqual(['dark', 'light', 'contrast', 'black']);
+    expect([asTheme('Light'), asTheme('sepia'), asTheme(undefined), asTheme(null), asTheme(1)]).toEqual(['dark', 'dark', 'dark', 'dark', 'dark']);
+  });
+
+  it('holds the theme as a signal and tells its change, dark at first (step 82a2)', () => {
+    const told = vi.fn();
+    const look = createAppearance(() => undefined, told);
+    expect(look.theme.value).toBe('dark');
+    look.setTheme('contrast');
+    expect([look.theme.value, told.mock.calls]).toEqual(['contrast', [['contrast']]]);
+    look.setTheme('dark');
+    expect([look.theme.value, told.mock.calls]).toEqual(['dark', [['contrast'], ['dark']]]);
+    // Large text's change tells only its own.
+    look.setLargeText(true);
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+
+  it('puts the theme in data-theme on the root, and none for dark (tokens.css `:root`, step 82a2)', () => {
+    const attrs: Record<string, string> = { 'data-large-text': 'on' };
+    const root = { setAttribute: (k: string, v: string) => (attrs[k] = v), removeAttribute: (k: string) => delete attrs[k] } as unknown as Element;
+    setThemeAttribute(root, 'light');
+    expect(attrs).toEqual({ 'data-large-text': 'on', 'data-theme': 'light' });
+    setThemeAttribute(root, 'black');
+    expect(attrs).toEqual({ 'data-large-text': 'on', 'data-theme': 'black' });
+    setThemeAttribute(root, 'dark');
+    expect(attrs).toEqual({ 'data-large-text': 'on' });
   });
 });
