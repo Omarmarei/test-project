@@ -39,9 +39,10 @@ export interface LicenceFileHost {
 const loadLicence = (options: LicenceFileOptions): Promise<LicenceFile> => import('../licence/screens/licence').then((file) => file.openLicence(options));
 
 export function createLicenceFileHost(options: LicenceFileHostOptions): LicenceFileHost {
-  const { nav, licence, settings, rootBack, leave, household, platform } = options;
+  const { nav, licence, settings, who, rootBack, leave, household, platform } = options;
   const load = options.load ?? loadLicence;
-  const file = createLazyFile<LicenceFile>({ nav, id: LICENCE_LOADING, timers: options.timers, load: () => load({ nav, licence, settings, rootBack, leave, household, platform }) });
+  // (A kids viewer's card has "Who's watching?", step 81e2.)
+  const file = createLazyFile<LicenceFile>({ nav, id: LICENCE_LOADING, timers: options.timers, load: () => load({ nav, licence, settings, ...(who === undefined ? {} : { who }), rootBack, leave, household, platform }) });
   return {
     file,
     open: () => file.use((opened) => opened.page.open()),

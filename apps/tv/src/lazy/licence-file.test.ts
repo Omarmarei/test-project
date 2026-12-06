@@ -93,6 +93,20 @@ describe('createLicenceFileHost', () => {
     expect(asked).toHaveLength(1);
   });
 
+  it('hands licence.js a kids viewer’s "Who’s watching?" (step 81e2), and none for an adult', () => {
+    const asked: LicenceFileOptions[] = [];
+    const load = (options: LicenceFileOptions): Promise<LicenceFile> => {
+      asked.push(options);
+      return new Promise<LicenceFile>(() => undefined);
+    };
+    const who = (): void => undefined;
+    const { base } = setup();
+    createLicenceFileHost({ ...base, who, load }).open();
+    createLicenceFileHost({ ...base, load }).open();
+    expect(asked[0]!.who).toBe(who);
+    expect('who' in asked[1]!).toBe(false);
+  });
+
   it('shows the lock card the first time behind the same loading screen', async () => {
     const { nav, host } = setup();
     nav.pop();
@@ -100,6 +114,16 @@ describe('createLicenceFileHost', () => {
     expect(nav.top.id).toBe(LICENCE_LOADING);
     await expect.poll(() => nav.top.id, LOAD).toBe(LICENCE_LOCK_SCREEN);
     expect(nav.snapshot().depth).toBe(2);
+    expect(host.file.loaded.value!.lock.who).toBe(false);
+  });
+
+  it('gives a kids viewer’s card "Who’s watching?" (step 81e2), through the real licence.js', async () => {
+    const { nav, base } = setup();
+    nav.pop();
+    const host = createLicenceFileHost({ ...base, who: () => undefined });
+    host.lock();
+    await expect.poll(() => nav.top.id, LOAD).toBe(LICENCE_LOCK_SCREEN);
+    expect(host.file.loaded.value!.lock.who).toBe(true);
   });
 
   it('loads the app’s licence.js by default: the page on the navigator', async () => {

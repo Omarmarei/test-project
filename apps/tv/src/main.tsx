@@ -582,9 +582,11 @@ function startRefreshes(live: Live, guide: Guide, posters: readonly Movies[], se
  * needs its login again, so Settings › Sources opens over the live screen; `toGuides` (step
  * 32d4c): else a guide of the user's needs its link, so Settings › TV guides does. Settings ›
  * "Language" (step 38d2) switches the language in place: the profile's answer, then the live
- * screen painted again in it.
+ * screen painted again in it. `kids` (step 81e2): a kids viewer watches, so no door leads to
+ * Settings (the header's button, the info bar's pencil, the guide's "Guide channel", the lock
+ * card's, the restore's Sources or guides); the lock card has "Who's watching?" instead.
  */
-function showLive(into: Element, language: Language | null, resume: LastChannel | null = null, restored = false, toSources = false, toGuides = false, several = false): void {
+function showLive(into: Element, language: Language | null, resume: LastChannel | null = null, restored = false, toSources = false, toGuides = false, several = false, kids = false): void {
   // The last channel's check first (RELAY step 39s4): the query worker answers in order, so asked
   // before the live screen's reads it comes back at once, not after the catalog's (about 0.9 s on
   // the Samsung TV).
@@ -663,6 +665,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     openRemote: () => openRemote(),
     openHome: () => home.open(),
     switchViewer,
+    kids,
     // The rail's "Locked groups" / "Lock again" (step 38b).
     lockEntry: () => lockEntry(),
     // The red key on a channel of the list (step 39b).
@@ -786,7 +789,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     play: (index) => player?.show(index),
     closed: (index) => live.focusRow(index),
     // "Guide channel" in the programme details (step 24e): the manual mapping's picker over the guide (in settings.js, step 35e).
-    map: (target) => settings.use((file) => file.settings.mapping.open(target)),
+    map: kids ? undefined : (target) => settings.use((file) => file.settings.mapping.open(target)),
     // "Watch from the start" (step 25a): the programme from the channel's archive, the player over the guide.
     catchup: (index, programme) => player?.catchup(index, programme),
     // "Remind me" on a programme to come (step 68b1).
@@ -837,6 +840,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     nav: live.nav,
     licence,
     settings: () => openSettings(),
+    who: kids ? plainStart : undefined,
     rootBack: platform.rootBackPolicy(),
     leave: () => platform.exitApp(),
     household: {
@@ -1196,6 +1200,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       open: (item, closed, stop) => settings.use((file) => file.settings.channel.openOver(item, closed, stop)),
       close: () => settings.loaded.value?.settings.channel.close(),
     },
+    kids,
   });
   // The channel watched last plays once the query worker gives it (step 38b): a locked one, or one
   // gone from the catalog, doesn't play; nor does it once the user has moved on.
@@ -1311,8 +1316,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     lifted: () => live.previewChanged(),
   });
   licenceLock.start();
-  if (toSources) settings.use((file) => file.settings.openSources());
-  else if (toGuides) settings.use((file) => file.settings.openGuides());
+  // (A kids viewer's start: a restore's logins wait for an adult, step 81e2.)
+  if (!kids) {
+    if (toSources) settings.use((file) => file.settings.openSources());
+    else if (toGuides) settings.use((file) => file.settings.openGuides());
+  }
   // Under the gate's `disable-app` or update (step 30c2a): the player closes, the refreshes and the backup's uploads stop, until it lifts.
   gated = {
     stop: () => {
@@ -1408,6 +1416,7 @@ function showOnboarding(into: Element, language: Language | null, noted: boolean
  *
  * A profile with more than one viewer asks "Who's watching?" first (step 81c2), with its
  * appearance (Larger text) applied, then starts again with the picked viewer's view (`asked`).
+ * The worker's view says when that viewer is a kids viewer (step 81e2, `kids`).
  */
 function startWith(into: Element, profile: LoadedProfile | null, restored: boolean, toSources = false, toGuides = false, asked = false): void {
   memory.load(profile);
@@ -1428,7 +1437,7 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   // Telemetry's switch (step 33b1): on unless the profile says `telemetry: false`.
   telemetry.load(telemetryOn(profile));
   // (A picked viewer's view keeps the TV's viewers: the header's "Who's watching?" and Settings' row, step 81c3.)
-  if (start.screen === 'home') showLive(into, start.language, restored ? null : start.resume, restored, toSources, toGuides, several);
+  if (start.screen === 'home') showLive(into, start.language, restored ? null : start.resume, restored, toSources, toGuides, several, profile?.kids === true);
   else showOnboarding(into, start.language, consentOf(profile) !== null);
   recordStart();
   // The helper's mark (step 79b3b): "‹name› is connected" over every screen and the player, in its own root before the alerts' (under them and the gate).

@@ -11,7 +11,9 @@ import './licence.css';
 /**
  * The lock card as drawn (RELAY step 72c), in the Licence page's frame: "Lablo is locked", why,
  * what stays open, the check's line, then Buy, "I already have a licence", "Check now" and
- * Settings. "Exit Lablo?" draws over it while its screen is on top.
+ * Settings. "Exit Lablo?" draws over it while its screen is on top. A kids viewer's card (step
+ * 81e2, `who`) has "Who's watching?" in place of Settings, and no "what stays open" line (all of
+ * it is in Settings).
  */
 
 /**
@@ -31,12 +33,15 @@ export function LockCardView({
   exit,
   button,
   exitButton,
+  who = false,
 }: {
   i18n: AppI18n;
   reason: LicenceLockReason | null;
   check: LicenceCheck;
   /** "Exit Lablo?" over it. */
   exit: boolean;
+  /** A kids viewer's card (step 81e2). */
+  who?: boolean;
   button: (index: number) => ItemBinding;
   exitButton: (index: number) => ItemBinding;
 }) {
@@ -53,9 +58,11 @@ export function LockCardView({
         <p class="licence__p" data-testid="licence-lock-line">
           {lockLine(i18n, reason)}
         </p>
-        <p class="licence__p licence__check" data-testid="licence-lock-open">
-          {t('lock.open')}
-        </p>
+        {!who && (
+          <p class="licence__p licence__check" data-testid="licence-lock-open">
+            {t('lock.open')}
+          </p>
+        )}
         {line !== null && (
           <p class={check === 'failed' ? 'licence__p licence__check licence__check--warn' : 'licence__p licence__check'} role="status" data-testid="licence-lock-check-line" data-tone={check === 'failed' ? 'warn' : 'info'}>
             {line}
@@ -66,7 +73,7 @@ export function LockCardView({
         <Button label={t('lock.buy')} variant="primary" {...button(0)} testId="lock-buy" />
         <Button label={t('lock.have')} {...button(1)} testId="lock-have" />
         <Button label={t('licence.check')} {...button(2)} testId="lock-check" />
-        <Button label={t('settings.open')} {...button(3)} testId="lock-settings" />
+        {who ? <Button label={t('viewers.switch')} {...button(3)} testId="lock-who" /> : <Button label={t('settings.open')} {...button(3)} testId="lock-settings" />}
       </div>
       {exit && (
         <Dialog title={t('exit.title')} message={t('exit.message')} testId="exit-dialog">
@@ -99,7 +106,7 @@ export function LockScreen({ lock, i18n, binding, focus }: { lock: LockCard; i18
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} />
+      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} who={lock.who} />
     </main>
   );
 }

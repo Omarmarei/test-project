@@ -356,6 +356,7 @@ function setup(
     blocklist?: PlayerOptions['blocklist'];
     favourites?: PlayerOptions['favourites'];
     editChannel?: PlayerOptions['editChannel'];
+    kids?: boolean;
     watchClock?: boolean;
     toGuide?: PlayerOptions['toGuide'];
     /** "Still watching?"'s hours as the app kept them (step 39c; `null`: never; left out: the default). */
@@ -436,6 +437,7 @@ function setup(
     ...(kept.blocklist === undefined ? {} : { blocklist: kept.blocklist }),
     ...(kept.favourites === undefined ? {} : { favourites: kept.favourites }),
     ...(kept.editChannel === undefined ? {} : { editChannel: kept.editChannel }),
+    ...(kept.kids === undefined ? {} : { kids: kept.kids }),
     ...(kept.keep === undefined ? {} : { keep: kept.keep }),
     ...(kept.previewAgain === undefined ? {} : { previewAgain: kept.previewAgain }),
     timers: clock.timers,
@@ -2321,6 +2323,13 @@ describe('the info bar\'s "Start over" (RELAY step 66c)', () => {
   };
   const zone = (t: ReturnType<typeof setup>): number => (t.player.screen.value!.zone('actions') as { count: number }).count;
 
+  it('comes right after the star on a kids viewer’s bar (RELAY step 81e2: no pencil)', () => {
+    const t = setup('ltr', { catchupRequest: archiveOf, wallAt: NOW_MIN * MIN, startOver: () => ON_AIR, kids: true });
+    t.player.show(4);
+    expect(t.player.actions.value).toEqual(['previous', 'tracks', 'stats', 'picture', 'favourite', 'startOver']);
+    expect(zone(t)).toBe(ACTIONS);
+  });
+
   it("is a seventh button, last, while the programme on air on the bar's channel can start over", async () => {
     expect(START_OVER_ACTION).toBe(ACTIONS);
     const t = open();
@@ -2743,6 +2752,16 @@ describe('the player: rewind on live, and "Go live" (RELAY step 66e)', () => {
   };
   const seekCount = (t: ReturnType<typeof setup>): number => (t.player.screen.value!.zone('seek') as { count: number }).count;
   const zone = (t: ReturnType<typeof setup>): number => (t.player.screen.value!.zone('actions') as { count: number }).count;
+
+  it('comes right after the star on a kids viewer’s bar (RELAY step 81e2: no pencil)', async () => {
+    const t = setup('ltr', { catchupRequest: archiveOf, wallAt: WALL, heldProgramme: () => ON_AIR, kids: true });
+    t.player.show(4);
+    t.controller.set('playing');
+    t.controller.media = 3_600_000;
+    await t.press('RW');
+    expect(t.player.actions.value).toEqual(['previous', 'tracks', 'stats', 'picture', 'favourite', 'goLive']);
+    expect(zone(t)).toBe(ACTIONS);
+  });
 
   it('rewinds on RW: the programme on air as a catch-up over the live stream, then one play from the minute five minutes back, behind live', async () => {
     const t = playing(open());
@@ -4910,6 +4929,22 @@ describe("the info bar's pencil (RELAY step 36c)", () => {
     // Closed, the menu's `closed` shows no bar.
     h.opened[0]!.closed();
     expect(t.player.info.value).toBe(false);
+  });
+
+  it('is not on a kids viewer’s bar (RELAY step 81e2): the star is the last of five', async () => {
+    const h = host();
+    const t = setup('ltr', { editChannel: h.editChannel, kids: true });
+    t.player.show(2);
+    expect(t.player.actions.value).toEqual(['previous', 'tracks', 'stats', 'picture', 'favourite']);
+    expect((t.player.screen.value!.zone('actions') as { count: number }).count).toBe(ACTIONS - 1);
+    await t.press('RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT');
+    expect(t.at()).toBe('player · actions 4');
+    expect(h.opened).toEqual([]);
+    // An adult's bar (`kids` false) keeps the pencil.
+    t.player.close();
+    const adult = setup('ltr', { editChannel: h.editChannel, kids: false });
+    adult.player.show(2);
+    expect(adult.player.actions.value).toBe(CHANNEL_ACTIONS);
   });
 
   it('closes the menu with the player, and when a card or the config’s refusal shows; opens over no card', async () => {

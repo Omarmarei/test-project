@@ -457,6 +457,22 @@ describe('QueryService: what a kids viewer may change (step 81e1)', () => {
     expect((await q.lockState()).kids).toBe(true);
   });
 
+  it('says `kids` in a kids viewer’s profile, so the TV hides Settings before the catalogs load (step 81e2)', async () => {
+    const kids = async (): Promise<boolean> => 'kids' in (await q.profile())!;
+    expect(await kids()).toBe(false);
+    await as('kid');
+    expect((await q.profile())!.kids).toBe(true);
+    // (kid2 has no lists at all: still a kids viewer.)
+    await as('kid2');
+    expect(await kids()).toBe(true);
+    await as('grown');
+    expect(await kids()).toBe(false);
+    // A new worker with the kids viewer chosen.
+    await as('kid');
+    q = make();
+    expect(await kids()).toBe(true);
+  });
+
   it('serves a kids viewer only the lists its allow-list names; the others stay stored', async () => {
     const lists = async (): Promise<string[]> => (((await q.profile())!.doc as ProfileDoc).favouriteLists ?? []).map((l) => `${l.id} ${l.keys.length}`);
     expect(await lists()).toEqual([]);

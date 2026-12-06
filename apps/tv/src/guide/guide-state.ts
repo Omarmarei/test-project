@@ -535,12 +535,14 @@ export function createGuide(options: GuideOptions): Guide {
     if (index !== -1) options.catchup?.(index, { start: target.start, end: target.end, title: target.title });
   };
 
+  const map = options.map;
   const details = createDetails({
     nav,
     engine,
     track,
     watch: playOn,
-    map: (target) => options.map?.({ key: target.key, name: target.channel.name }),
+    // "Guide channel" only with `map` (a kids viewer's guide has none, step 81e2).
+    ...(map === undefined ? {} : { map: (target: DetailsTarget) => map({ key: target.key, name: target.channel.name }) }),
     // "Watch from the start" (step 25a).
     fromStart: fromArchive,
     // "Remind me" (step 68b1).

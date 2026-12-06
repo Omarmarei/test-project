@@ -14,7 +14,8 @@ import type { LicenceCheck, LicenceChecker } from './licence-page';
  *   Buy                       74a3: the Buy screen (`buy`), else the Licence page;
  *   I already have a licence  73b2a: the link screen (`have`: a QR and a short code), else the Licence page;
  *   Check now                 a licence run now, the check the page shares ("Checking…", then how it went);
- *   Settings                  Settings, over the card (Back returns to it).
+ *   Settings                  Settings, over the card (Back returns to it); for a kids viewer
+ *                             "Who's watching?" (step 81e2, `who`: the app starts again at the picker).
  *
  * It opens on Buy, or on "Check now" when Lablo couldn't check. Back is the platform's root Back:
  * where that is the app's exit dialog (Tizen, the browser), "Exit Lablo?" over the card; where it
@@ -46,6 +47,8 @@ export interface LockCardOptions {
   readonly have?: () => void;
   /** Opens Settings over the card. */
   readonly settings: () => void;
+  /** A kids viewer watches (step 81e2): the fourth button is "Who's watching?", this, in place of Settings. */
+  readonly who?: () => void;
   /** The platform's root Back (`Platform.rootBackPolicy()`). */
   readonly rootBack: RootBackPolicy;
   /** Leaves the app (`Platform.exitApp()`). */
@@ -56,6 +59,8 @@ export interface LockCard {
   /** Why it is locked. */
   readonly reason: ReadonlySignal<LicenceLockReason | null>;
   readonly check: ReadonlySignal<LicenceCheck>;
+  /** Whether the fourth button is "Who's watching?" (step 81e2: a kids viewer's card). */
+  readonly who: boolean;
   /** The card's screen once opened: its buttons draw from it under "Exit Lablo?" too. */
   readonly screen: Screen | null;
   /** Pushes the card on the navigator. */
@@ -81,6 +86,7 @@ export function createLockCard(options: LockCardOptions): LockCard {
   return {
     reason: options.locked,
     check: check.check,
+    who: options.who !== undefined,
     get screen() {
       return card;
     },
@@ -98,7 +104,7 @@ export function createLockCard(options: LockCardOptions): LockCard {
         onSelect: (focus) => {
           const action = LOCK_ACTIONS[focus.index];
           if (action === 'check') check.run();
-          else if (action === 'settings') options.settings();
+          else if (action === 'settings') (options.who ?? options.settings)();
           else if (action === 'have' && options.have !== undefined) options.have();
           else if (action === 'buy' && options.buy !== undefined) options.buy();
           else options.page();

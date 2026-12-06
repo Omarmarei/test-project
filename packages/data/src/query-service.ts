@@ -1324,7 +1324,8 @@ export class QueryService {
    * app version wrote it; `null` when there is none yet (a fresh install, or a webOS wipe). A
    * document from a newer app version comes back as it is, with `newer` set. A kids viewer gets
    * only the lists its allow-list names (step 81e1: its rail's chips and the star's panel); its
-   * edits go by list id to its view as stored, so the others stay.
+   * edits go by list id to its view as stored, so the others stay. Its view says `kids` (step
+   * 81e2: main hides Settings' doors with no wait for the catalogs, as `lockState` would make it).
    */
   async profile(): Promise<LoadedProfile | null> {
     const loaded = await loadProfile(await this.db(), { now: this.clock() });
@@ -1334,8 +1335,9 @@ export class QueryService {
     if (view === null || view === loaded.doc) return loaded;
     const allow = kidsAllowOf(loaded.doc, viewer);
     const lists = view.favouriteLists;
-    if (allow !== null && lists !== undefined) view.favouriteLists = lists.filter((list) => allow.lists.indexOf(list.id) !== -1);
-    return { doc: view, newer: false, migratedFrom: loaded.migratedFrom };
+    if (allow === null) return { doc: view, newer: false, migratedFrom: loaded.migratedFrom };
+    if (lists !== undefined) view.favouriteLists = lists.filter((list) => allow.lists.indexOf(list.id) !== -1);
+    return { doc: view, newer: false, migratedFrom: loaded.migratedFrom, kids: true };
   }
 
   /** The `kv` record of who's watching, read once (no record, or not a viewer's id: the main viewer). */
