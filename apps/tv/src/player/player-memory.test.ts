@@ -419,6 +419,29 @@ describe('createPlayerMemory', () => {
     expect(memory.logos()).toBe('off');
   });
 
+  it('keeps the live screen\'s channel view (step 82d) in the options: `grid`, nothing for the list', () => {
+    const { memory, edits } = rig();
+    expect(memory.view()).toBe('list');
+    memory.load(profile({ options: { view: 'grid' } }));
+    expect(memory.view()).toBe('grid');
+    // Anything else is the list, and so is no profile.
+    memory.load(profile({ options: { view: 'Grid' } }));
+    expect(memory.view()).toBe('list');
+    memory.load(profile({ options: { view: 'grid' } }));
+    memory.load(null);
+    expect(memory.view()).toBe('list');
+    memory.setView('list');
+    expect(edits).toEqual([]);
+    memory.setView('grid');
+    memory.setView('grid');
+    memory.setView('list');
+    expect(changes(edits)).toEqual([
+      { field: 'option', name: 'view', value: 'grid' },
+      { field: 'option', name: 'view', value: null },
+    ]);
+    expect(memory.view()).toBe('list');
+  });
+
   it('keeps "Buffering" (step 39d) in the profile\'s options: `stable` for Stable, nothing for Fast start', () => {
     const { memory, edits } = rig();
     expect(memory.bufferMode()).toBe('fast');

@@ -5,7 +5,7 @@ import { useEffect } from 'preact/hooks';
 import type { EpgNowNext } from '@lablo/data';
 import type { Platform } from '@lablo/platform-api';
 import type { ItemBinding, Language, ProgrammeLine, RowLogo } from '@lablo/ui';
-import { Badge, Button, Chip, Dialog, LAYOUT, ListRow, Spinner, VirtualList, connectRemote, resolveLocale, useFocus, useZone } from '@lablo/ui';
+import { Badge, Button, Chip, Dialog, LAYOUT, ListRow, Spinner, Tile, VirtualGrid, VirtualList, connectRemote, resolveLocale, useFocus, useZone } from '@lablo/ui';
 import { GuideScreen } from '../guide/GuideScreen';
 import type { Guide } from '../guide/guide-state';
 import { GUIDE_SCREEN } from '../guide/guide-state';
@@ -52,7 +52,7 @@ import { NO_PIN_SCREEN, PIN_SCREEN } from '../parental/parental';
 import { NoPinScreen, PinPadScreen } from '../parental/PinPad';
 import { headerSlot } from './header-slot';
 import type { Live, LiveRow, RailEntry } from './live-state';
-import { HEADER_GUIDE, HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, LIVE, channelRows, whoAt } from './live-state';
+import { GRID_GAP, HEADER_GUIDE, HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, LIVE, channelRows, whoAt } from './live-state';
 import './live.css';
 
 /** The header's "Search" (step 28b1): a magnifier, ours, drawn in the text's colour. */
@@ -122,6 +122,32 @@ function ChannelRow({ live, i18n, index, row, item, narrow, compact, logos }: { 
       placeholder={guide === undefined ? undefined : t('guide.none')}
       badges={badges.length > 0 ? badges : undefined}
       logo={box}
+      {...item}
+      testId={`row-${index}`}
+    />
+  );
+}
+
+/**
+ * A channel's tile in the grid view (step 82d), as home's two-line tiles: the logo whole above the
+ * caption (the plate with the name alone until it shows, or when it failed), the name, then the
+ * programme on now; the number in the badge corner. The catch-up and radio badges stay the list's
+ * and the preview's column's. Its test id is the row's, so a test finds a channel in either view.
+ */
+function ChannelTile({ live, index, row, item }: { live: Live; index: number; row: LiveRow | null; item: ItemBinding }) {
+  if (row === null) return <Tile class="live__tile" title="" {...item} testId={`row-${index}`} />;
+  const src = live.logo(row.item.logo);
+  const guide = live.guide(row.item.key);
+  const now = guide === undefined || guide.now === null || guide.now.title === '' ? undefined : guide.now.title;
+  return (
+    <Tile
+      class="live__tile"
+      title={row.item.name}
+      subtitle={now}
+      image={src}
+      onImageLoad={src === undefined ? undefined : () => live.logoLoaded(src)}
+      onImageError={src === undefined ? undefined : () => live.logoFailed(src)}
+      badge={<span class="live__tile-number">{row.number}</span>}
       {...item}
       testId={`row-${index}`}
     />
@@ -336,6 +362,8 @@ function LiveScreen({
   const compact = live.density.value === 'compact';
   const logos = live.logos.value;
   const rows = channelRows(live.density.value);
+  // "Channel view" (step 82d): the grid's tiles instead of the list's rows.
+  const grid = live.view.value === 'grid';
   const retry = useZone(binding, home, 'retry');
   const header = useZone(binding, home, 'header');
   const dialog = focus.screen === 'exit' ? useZone(binding, binding.nav.top, 'buttons') : null;
@@ -455,16 +483,32 @@ function LiveScreen({
               return <Chip label={label} data={data} source={at.source} icon={railIcon(at)} selected={i === shown} count={at.kind === 'locked' ? undefined : i18n.number(at.count)} {...item} testId={`chip-${i}`} />;
             }}
           />
-          <VirtualList
-            binding={binding}
-            screen={home}
-            zone="channels"
-            itemSize={rows.size}
-            gap={rows.gap}
-            class={`live__channels${compact ? ' live__channels--compact' : ''}${logos === 'off' ? '' : ' live__channels--logos'}`}
-            testId="channels"
-            renderItem={(i, item) => <ChannelRow live={live} i18n={i18n} index={i} row={live.row(i)} item={item} narrow={previewer !== null} compact={compact} logos={logos} />}
-          />
+          {grid ? (
+            // "Channel view: Grid" (step 82d): the zone is a grid of `channelShape`'s columns and rows.
+            <VirtualGrid
+              binding={binding}
+              screen={home}
+              zone="channels"
+              itemWidth={LAYOUT.tileWidth}
+              itemHeight={LAYOUT.tileHeight}
+              columnGap={GRID_GAP}
+              rowGap={GRID_GAP}
+              class="live__channels live__grid"
+              testId="channels"
+              renderItem={(i, item) => <ChannelTile live={live} index={i} row={live.row(i)} item={item} />}
+            />
+          ) : (
+            <VirtualList
+              binding={binding}
+              screen={home}
+              zone="channels"
+              itemSize={rows.size}
+              gap={rows.gap}
+              class={`live__channels${compact ? ' live__channels--compact' : ''}${logos === 'off' ? '' : ' live__channels--logos'}`}
+              testId="channels"
+              renderItem={(i, item) => <ChannelRow live={live} i18n={i18n} index={i} row={live.row(i)} item={item} narrow={previewer !== null} compact={compact} logos={logos} />}
+            />
+          )}
           {previewer !== null && <PreviewColumn live={live} i18n={i18n} player={previewer} at={live.home.position('channels').index} />}
         </div>
       )}

@@ -59,6 +59,7 @@ function page(values: PlayerShown, modes: readonly PictureMode[] = ['fit', 'zoom
     theme: signal(values.theme),
     density: signal(values.density),
     logos: signal(values.logos),
+    view: signal(values.view),
     sleep: () => values.sleep,
     modes: signal(modes),
     open: () => undefined,
@@ -66,7 +67,7 @@ function page(values: PlayerShown, modes: readonly PictureMode[] = ['fit', 'zoom
   };
 }
 
-const START: PlayerShown = { audio: null, subtitles: null, size: 'm', picture: 'fit', clock: false, still: 4, sleep: null, buffer: 'fast', preview: true, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off' };
+const START: PlayerShown = { audio: null, subtitles: null, size: 'm', picture: 'fit', clock: false, still: 4, sleep: null, buffer: 'fast', preview: true, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off', view: 'list' };
 /** 21:30 on 2026-11-24 in the test's zone (the catalogs' times are the locale's). */
 const UNTIL = new Date(2026, 10, 24, 21, 30).getTime();
 const SLEEPING: SleepTimer = { minutes: 60, until: UNTIL };
@@ -149,7 +150,7 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     const asked: number[] = [];
     const root = PlayerSettingsView({
       i18n: en,
-      page: page({ audio: 'ar', subtitles: null, size: 'l', picture: '4:3', clock: true, still: 6, sleep: SLEEPING, buffer: 'stable', preview: true, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off' }, ['fit', 'stretch', '4:3']),
+      page: page({ audio: 'ar', subtitles: null, size: 'l', picture: '4:3', clock: true, still: 6, sleep: SLEEPING, buffer: 'stable', preview: true, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off', view: 'list' }, ['fit', 'stretch', '4:3']),
       item: (i) => (asked.push(i), i === 1 ? focused : idle),
     });
     expect(asked).toEqual([0, 1, 2, 3, 4, 5, 6]);
@@ -263,34 +264,43 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     expect(['small', 'large'].map((logos) => playerRowText(ar, 'logos', { ...START, logos: logos as 'small' | 'large' }).value)).toEqual(['صغيرة', 'كبيرة']);
   });
 
-  it('draws "Appearance"\'s page (step 82b): its title, the theme, "Larger text" and "List density" (step 82c2) and "Channel logos" (step 82c3) with their values, in English and Arabic', () => {
+  it('names "Channel view" (step 82d) and its two values, in English and Arabic', () => {
+    expect(playerRowText(en, 'view', START)).toEqual({ name: 'Channel view', value: 'List', hint: 'Grid shows each channel as a tile, its logo above its name.' });
+    expect(playerRowText(en, 'view', { ...START, view: 'grid' }).value).toBe('Grid');
+    expect(playerRowText(ar, 'view', START)).toEqual({ name: 'عرض القنوات', value: 'قائمة', hint: 'الشبكة تعرض كل قناة في مربّع، شعارها فوق اسمها.' });
+    expect(playerRowText(ar, 'view', { ...START, view: 'grid' }).value).toBe('شبكة');
+  });
+
+  it('draws "Appearance"\'s page (step 82b): its title, the theme, "Larger text", "List density" (step 82c2), "Channel logos" (step 82c3) and "Channel view" (step 82d) with their values, in English and Arabic', () => {
     const asked: number[] = [];
-    const root = AppearanceView({ i18n: en, page: page({ ...START, theme: 'contrast', largeText: true, density: 'compact', logos: 'large' }), item: (i) => (asked.push(i), i === 0 ? focused : idle) });
-    expect(asked).toEqual([0, 1, 2, 3]);
+    const root = AppearanceView({ i18n: en, page: page({ ...START, theme: 'contrast', largeText: true, density: 'compact', logos: 'large', view: 'grid' }), item: (i) => (asked.push(i), i === 0 ? focused : idle) });
+    expect(asked).toEqual([0, 1, 2, 3, 4]);
     expect(byTestId(root, 'appearance')).toHaveLength(1);
     expect(byTestId(root, 'player-settings')).toEqual([]);
     expect(byTestId(root, 'player-access')).toEqual([]);
     expect(textOf(walk(root).find((v) => propsOf(v)['class'] === 'settings__title'))).toBe('Appearance');
-    expect(walk(root).find((v) => propsOf(v)['role'] === 'menu')?.props).toMatchObject({ 'data-top': 0, 'data-count': 4 });
-    const rows = ['theme', 'largeText', 'density', 'logos'].map((name) => byTestId(root, `player-settings-${name}`)[0]);
-    expect(rows.map((r) => propsOf(r)['data-value'])).toEqual(['contrast', 'on', 'compact', 'large']);
-    expect(rows.map((r) => propsOf(r)['data-state'])).toEqual(['focused', 'idle', 'idle', 'idle']);
+    expect(walk(root).find((v) => propsOf(v)['role'] === 'menu')?.props).toMatchObject({ 'data-top': 0, 'data-count': 5 });
+    const rows = ['theme', 'largeText', 'density', 'logos', 'view'].map((name) => byTestId(root, `player-settings-${name}`)[0]);
+    expect(rows.map((r) => propsOf(r)['data-value'])).toEqual(['contrast', 'on', 'compact', 'large', 'grid']);
+    expect(rows.map((r) => propsOf(r)['data-state'])).toEqual(['focused', 'idle', 'idle', 'idle', 'idle']);
     expect(propsOf(rows[0])['class']).toBe('settings__row settings__switch is-focused');
     expect(rows.map((r) => textOf(r))).toEqual([
       'ThemeHigh contrastThe colours of every screen. The player stays dark.',
       'Larger textOnMakes every text about a quarter bigger, in the whole app',
       'List densityCompactCompact shows more channels, one line each.',
       'Channel logosLargeLogos at the start of each row in the channel list.',
+      'Channel viewGridGrid shows each channel as a tile, its logo above its name.',
     ]);
     expect(textOf(byTestId(root, 'player-settings-theme-value')[0])).toBe('High contrast');
     // The caption rows are Accessibility's alone.
     for (const name of ['captionBg', 'captionColor']) expect(byTestId(root, `player-settings-${name}`)).toEqual([]);
     const arabic = AppearanceView({ i18n: ar, page: page({ ...START, theme: 'light' }), item: () => idle });
     expect(textOf(walk(arabic).find((v) => propsOf(v)['class'] === 'settings__title'))).toBe('المظهر');
-    expect(['theme', 'largeText', 'density', 'logos'].map((name) => propsOf(byTestId(arabic, `player-settings-${name}`)[0])['data-value'])).toEqual(['light', 'off', 'normal', 'off']);
+    expect(['theme', 'largeText', 'density', 'logos', 'view'].map((name) => propsOf(byTestId(arabic, `player-settings-${name}`)[0])['data-value'])).toEqual(['light', 'off', 'normal', 'off', 'list']);
     expect(textOf(byTestId(arabic, 'player-settings-theme-value')[0])).toBe('فاتحة');
     expect(textOf(byTestId(arabic, 'player-settings-density-value')[0])).toBe('عادية');
     expect(textOf(byTestId(arabic, 'player-settings-logos-value')[0])).toBe('إيقاف');
+    expect(textOf(byTestId(arabic, 'player-settings-view-value')[0])).toBe('قائمة');
   });
 
   it('reads the sleep timer as it stands at each draw: a timer that ended shows Off (step 39c)', () => {

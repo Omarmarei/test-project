@@ -11,8 +11,8 @@ import { LAYOUT, SCREEN, bindFocus, createNavigator, fits } from '@lablo/ui';
 import type { FocusedChannel } from '../data/engine';
 import { mark } from '../marks';
 import { POSTER_TIERS, PosterLoader } from '../movies/posters';
-import type { Density, Logos } from '../player/appearance';
-import { asLogos } from '../player/appearance';
+import type { ChannelView, Density, Logos } from '../player/appearance';
+import { asLogos, asView } from '../player/appearance';
 import type { ArchiveProgramme } from '../player/catchup';
 import type { ZapList } from '../player/player-state';
 import { storedSources } from '../onboarding/engine-loader';
@@ -128,6 +128,28 @@ export const COMPACT_VISIBLE = fits(LIVE_BODY - LIVE.storageLine, COMPACT_ROW, C
 /** The list's rows in view, their size and the gap between them at `density`. */
 export function channelRows(density: Density): { readonly visible: number; readonly size: number; readonly gap: number } {
   return density === 'compact' ? { visible: COMPACT_VISIBLE, size: COMPACT_ROW, gap: COMPACT_GAP } : { visible: CHANNELS_VISIBLE, size: LAYOUT.rowHeight, gap: LIVE.rowGap };
+}
+
+/**
+ * "Channel view: Grid" (step 82d): `LAYOUT.tileWidth` x `tileHeight` tiles, `GRID_GAP` apart both
+ * ways, in the list's area (the body less the rail): 4 columns, 2 beside the preview's column
+ * (step 67b), and 5 rows under the storage line (step 39s1). The tile has no Larger-text size.
+ */
+export const GRID_GAP = 24;
+export const GRID_COLUMNS = fits(LIVE.width - LIVE.railWidth - LIVE.columnGap, LAYOUT.tileWidth, GRID_GAP);
+export const GRID_NARROW_COLUMNS = fits(LIVE.width - LIVE.railWidth - 2 * LIVE.columnGap - LIVE.previewWidth, LAYOUT.tileWidth, GRID_GAP);
+export const GRID_ROWS = fits(LIVE_BODY - LIVE.storageLine, LAYOUT.tileHeight, GRID_GAP);
+
+/** The channels' zone's shape: a grid of `columns` (step 82d) or the list, and its rows in view. */
+export interface ChannelShape {
+  readonly grid: boolean;
+  readonly columns: number;
+  readonly rows: number;
+}
+
+/** The shape at `view` and `density`, `narrow` beside the preview's column. */
+export function channelShape(view: ChannelView, density: Density, narrow: boolean): ChannelShape {
+  return view === 'grid' ? { grid: true, columns: narrow ? GRID_NARROW_COLUMNS : GRID_COLUMNS, rows: GRID_ROWS } : { grid: false, columns: 1, rows: channelRows(density).visible };
 }
 
 /** Chunks (of up to 500 channels) the screen keeps; the query worker keeps its own 16. */
@@ -287,6 +309,8 @@ export interface LiveOptions {
   readonly density?: Density;
   /** Channel logos in the rows at the start (step 82c3; absent: off). */
   readonly logos?: Logos;
+  /** The channel view at the start (step 82d; absent: the list). */
+  readonly view?: ChannelView;
   /** The device's tier (default: full): how the logos load (`POSTER_TIERS`). */
   readonly tier?: () => DeviceTier;
 }
@@ -365,6 +389,13 @@ export interface Live {
   readonly logos: ReadonlySignal<Logos>;
   /** Settings › "Appearance" changed it: the rows draw their boxes, and the logos are asked once the window rests. */
   setLogos(value: Logos): void;
+  /**
+   * The channel view (step 82d): the list, or a grid of tiles (`channelShape`), each the channel's
+   * logo above its name. The grid's logos are asked whatever `logos` says (the list's).
+   */
+  readonly view: ReadonlySignal<ChannelView>;
+  /** Settings › "Appearance" changed it: the zone is made again around the focused channel. */
+  setView(value: ChannelView): void;
   /**
    * The picture a row whose channel has logo `url` draws (`undefined`: its box stays an empty
    * plate: the logos are off, the window hasn't rested on it yet, or it failed).
@@ -474,9 +505,11 @@ function railZone(count: number): ZoneSpec {
   return { kind: 'list', id: 'rail', axis: 'vertical', count, visible: RAIL_VISIBLE, neighbours: { end: 'channels', up: 'header' } };
 }
 
-/** The list's zone: `visible` rows in view, by the density (step 82c2). */
-function channelsZone(count: number, visible: number): ZoneSpec {
-  return { kind: 'list', id: 'channels', axis: 'vertical', count, visible, neighbours: { start: 'rail', up: 'header' } };
+/** The list's zone: its rows in view, by the density (step 82c2); or the grid's (step 82d). */
+function channelsZone(count: number, shape: ChannelShape): ZoneSpec {
+  return shape.grid
+    ? { kind: 'grid', id: 'channels', columns: shape.columns, count, visibleRows: shape.rows, neighbours: { start: 'rail', up: 'header' } }
+    : { kind: 'list', id: 'channels', axis: 'vertical', count, visible: shape.rows, neighbours: { start: 'rail', up: 'header' } };
 }
 
 function retryZone(count: number): ZoneSpec {
@@ -772,7 +805,15 @@ export function createLive(options: LiveOptions): Live {
   const previews = signal(options.previews !== false);
   /** The list's density (step 82c2): the rows in view follow it. */
   const density = signal<Density>(options.density === 'compact' ? 'compact' : 'normal');
-  const channelsVisible = (): number => channelRows(density.peek()).visible;
+  /** The channel view (step 82d): the zone's shape follows it, the density and the preview's column. */
+  const view = signal<ChannelView>(asView(options.view));
+  const shape = (): ChannelShape => channelShape(view.peek(), density.peek(), previews.peek());
+  /** The zone made again with its shape now, around the focused channel; the new window read. */
+  const reshape = (): void => {
+    home.update(channelsZone((home.zone('channels') as { count: number }).count, shape()));
+    // (No focus moved: no subscriber ran.)
+    afterChange();
+  };
   /**
    * Channel logos (step 82c3), loaded as home's posters are (`posters.ts`): the rows on show are asked
    * once the window has rested, the focused row's first, a few at a time by the tier; a key holds the
@@ -843,7 +884,7 @@ export function createLive(options: LiveOptions): Live {
             rows.places.push(keys.indexOf(found[b]![i]!.key));
           }
         }
-        home.update(channelsZone(rows.items.length, channelsVisible()));
+        home.update(channelsZone(rows.items.length, shape()));
         bump();
         afterChange();
       },
@@ -861,10 +902,11 @@ export function createLive(options: LiveOptions): Live {
     keyed = picked.list === undefined ? null : readKeys(picked.list.keys, loadSeq);
   };
 
-  /** The rows the window shows, and one window either side of it (read ahead). */
+  /** The rows the window shows, and one window either side of it (read ahead); a grid's rows of tiles count each tile (step 82d). */
   const wanted = (): { from: number; to: number; showFrom: number; showTo: number } => {
-    const top = Math.max(0, home.position('channels').top);
-    const visible = channelsVisible();
+    const now = shape();
+    const top = Math.max(0, home.position('channels').top) * now.columns;
+    const visible = now.rows * now.columns;
     return { from: top - visible, to: top + 2 * visible, showFrom: top, showTo: top + visible };
   };
 
@@ -972,7 +1014,7 @@ export function createLive(options: LiveOptions): Live {
   /** The window rested: the logos of the rows on show, the focused row's first. */
   const restLogos = (): void => {
     logoTimer = null;
-    // (No rest is waited for while the logos are off: `scheduleLogos`.)
+    // (No rest is waited for while the list's logos are off: `scheduleLogos`.)
     if (disposed || status.value !== 'ready') return;
     const { showFrom, showTo } = wanted();
     const focus = nav.snapshot();
@@ -986,7 +1028,8 @@ export function createLive(options: LiveOptions): Live {
 
   const scheduleLogos = (): void => {
     if (logoTimer !== null) timers.clear(logoTimer);
-    logoTimer = logos.peek() === 'off' ? null : timers.set(restLogos, POSTER_TIERS[tier()].restMs);
+    // The grid's tiles show logos whatever the list's setting says (step 82d).
+    logoTimer = logos.peek() === 'off' && view.peek() === 'list' ? null : timers.set(restLogos, POSTER_TIERS[tier()].restMs);
   };
 
   /** The focused channel's short EPG (the data engine waits 600 ms and drops what moved on). */
@@ -1341,7 +1384,7 @@ export function createLive(options: LiveOptions): Live {
     setList(picked);
     // Back to the top first, so no step reads chunks for the old window in the new list.
     home.reset('channels');
-    home.update(channelsZone(rowCount(), channelsVisible()));
+    home.update(channelsZone(rowCount(), shape()));
     home.focus('channels', 0);
   };
 
@@ -1427,7 +1470,7 @@ export function createLive(options: LiveOptions): Live {
         if (wantCategory !== null) category.value = Math.max(0, findEntry(entries, wantCategory));
         wantCategory = null;
         if (entries.length > 0) showCategory(Math.min(category.value, entries.length - 1));
-        else home.update(channelsZone(0, channelsVisible()));
+        else home.update(channelsZone(0, shape()));
         mark('lablo:live-ready');
         settle();
         afterChange();
@@ -1479,13 +1522,13 @@ export function createLive(options: LiveOptions): Live {
         if (entries.length === 0) {
           // The old index stays, unread: nothing reads an index while the screen is empty.
           status.value = 'empty';
-          home.update(channelsZone(0, channelsVisible()));
+          home.update(channelsZone(0, shape()));
         } else {
           status.value = 'ready';
           const pick = keep === null ? 0 : Math.max(0, findEntry(entries, keep));
           category.value = pick;
           setList(entries[pick]!);
-          home.update(channelsZone(rowCount(), channelsVisible()));
+          home.update(channelsZone(rowCount(), shape()));
         }
         // (No bump: the new rail redraws the screen, and each chunk read bumps.)
         settle();
@@ -1548,7 +1591,7 @@ export function createLive(options: LiveOptions): Live {
   const nav = createNavigator({
     root: {
       id: 'live',
-      zones: [railZone(0), channelsZone(0, channelsVisible()), retryZone(0), headerZone((viewerSwitch ? 7 : 6) - (kids ? 1 : 0))],
+      zones: [railZone(0), channelsZone(0, shape()), retryZone(0), headerZone((viewerSwitch ? 7 : 6) - (kids ? 1 : 0))],
       initial: 'channels',
       onIntent: (intent, focus) => {
         // Back in the list goes to the rail, on the category on show.
@@ -1648,24 +1691,35 @@ export function createLive(options: LiveOptions): Live {
     setPreviews(on: boolean): void {
       if (on === previews.peek()) return;
       previews.value = on;
+      // The grid's columns follow the preview's column (step 82d).
+      if (view.peek() === 'grid') reshape();
       previewChanged();
     },
     density,
     setDensity(value: Density): void {
       if (value === density.peek()) return;
       density.value = value;
-      // The zone with the new rows in view: its window moves only as far as the focused row needs.
-      home.update(channelsZone((home.zone('channels') as { count: number }).count, channelsVisible()));
-      // A window of more rows reads their chunks and asks their now/next (no focus moved: no subscriber ran).
-      afterChange();
+      // The zone with the new rows in view: its window moves only as far as the focused row needs;
+      // a window of more rows reads their chunks and asks their now/next.
+      reshape();
     },
     logos,
     setLogos(value: Logos): void {
       if (value === logos.peek()) return;
       logos.value = value;
-      // Off forgets them (and stops a rest's wait); on asks the rows on show once the window rests.
-      if (value === 'off') logoLoader.clear();
+      // Off forgets them (and stops a rest's wait), but not the grid's (step 82d); on asks the rows on show once the window rests.
+      if (value === 'off' && view.peek() === 'list') logoLoader.clear();
       scheduleLogos();
+      bump();
+    },
+    view,
+    setView(value: ChannelView): void {
+      if (value === view.peek()) return;
+      view.value = value;
+      // The list with its logos off forgets the grid's.
+      if (value === 'list' && logos.peek() === 'off') logoLoader.clear();
+      // (`afterChange` asks the new window's logos once it rests.)
+      reshape();
       bump();
     },
     logo(url: string | null): string | undefined {

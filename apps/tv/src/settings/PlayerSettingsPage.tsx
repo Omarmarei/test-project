@@ -1,7 +1,7 @@
 import type { FocusBinding, ItemBinding } from '@lablo/ui';
 import { useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../i18n';
-import type { CaptionBackground, CaptionColor, Density, Logos, Theme } from '../player/appearance';
+import type { CaptionBackground, CaptionColor, ChannelView, Density, Logos, Theme } from '../player/appearance';
 import type { TrackLang } from '../player/player-memory';
 import { PICTURE_TEXT } from '../player/PlayerScreen';
 import { SIZE_KEYS } from '../player/TrackMenuPanel';
@@ -21,7 +21,7 @@ import { settingsWindow } from './settings-window';
  * "Accessibility" (step 55), the last row, is drawn as the settings list's rows are (its name and
  * what its page holds, no value); its page draws step 43's three rows as this page draws its own.
  * Settings › "Appearance" (step 82b) draws its rows the same way: the theme, "Larger text", then
- * "List density" (step 82c2) and "Channel logos" (step 82c3).
+ * "List density" (step 82c2), "Channel logos" (step 82c3) and "Channel view" (step 82d).
  */
 
 /** What the rows show: the page's values, and the sleep timer as it stands. */
@@ -38,6 +38,7 @@ const COLOR_TEXT: Readonly<Record<CaptionColor, MessageKey>> = { white: 'playerS
 const THEME_TEXT: Readonly<Record<Theme, MessageKey>> = { dark: 'appearance.theme.dark', light: 'appearance.theme.light', contrast: 'appearance.theme.contrast', black: 'appearance.theme.black' };
 const DENSITY_TEXT: Readonly<Record<Density, MessageKey>> = { normal: 'appearance.density.normal', compact: 'appearance.density.compact' };
 const LOGOS_TEXT: Readonly<Record<Logos, MessageKey>> = { off: 'appearance.logos.off', small: 'appearance.logos.small', large: 'appearance.logos.large' };
+const VIEW_TEXT: Readonly<Record<ChannelView, MessageKey>> = { list: 'appearance.view.list', grid: 'appearance.view.grid' };
 
 /** A track language in words; `none` for `null` ("Same as the app", "Off"). */
 function langText(t: AppI18n['t'], lang: TrackLang | null, none: string): string {
@@ -62,6 +63,7 @@ export function playerRowText(i18n: AppI18n, row: PlayerValueRow, values: Player
   if (row === 'theme') return { name: t('appearance.theme'), value: t(THEME_TEXT[values.theme]), hint: t('appearance.themeHint') };
   if (row === 'density') return { name: t('appearance.density'), value: t(DENSITY_TEXT[values.density]), hint: t('appearance.densityHint') };
   if (row === 'logos') return { name: t('appearance.logos'), value: t(LOGOS_TEXT[values.logos]), hint: t('appearance.logosHint') };
+  if (row === 'view') return { name: t('appearance.view'), value: t(VIEW_TEXT[values.view]), hint: t('appearance.viewHint') };
   if (row === 'buffer') {
     const stable = values.buffer === 'stable';
     return { name: t('playerSettings.buffer'), value: t(stable ? 'playerSettings.stable' : 'playerSettings.fast'), hint: t(stable ? 'playerSettings.stableHint' : 'playerSettings.fastHint') };
@@ -71,11 +73,12 @@ export function playerRowText(i18n: AppI18n, row: PlayerValueRow, values: Player
   return { name: t('playerSettings.sleep'), value: t('playerSettings.sleepFor', { n: sleep.minutes }), hint: t('playerSettings.sleepUntil', { time: i18n.time(new Date(sleep.until)) }) };
 }
 
-/** A row's value as stored (`data-value`): a language, `app` or `off`, a size, a mode, `on` or `off`, the hours or the minutes, `fast` or `stable`, a theme, a density, a logo size. */
+/** A row's value as stored (`data-value`): a language, `app` or `off`, a size, a mode, `on` or `off`, the hours or the minutes, `fast` or `stable`, a theme, a density, a logo size, a view. */
 function rawValue(row: PlayerValueRow, values: PlayerShown): string {
   if (row === 'theme') return values.theme;
   if (row === 'density') return values.density;
   if (row === 'logos') return values.logos;
+  if (row === 'view') return values.view;
   if (row === 'audio') return values.audio ?? 'app';
   if (row === 'subtitles') return values.subtitles ?? 'off';
   if (row === 'clock') return values.clock ? 'on' : 'off';
@@ -106,6 +109,7 @@ function shown(page: PlayerSettings): PlayerShown {
     theme: page.theme.value,
     density: page.density.value,
     logos: page.logos.value,
+    view: page.view.value,
     sleep: page.sleep(),
   };
 }

@@ -674,9 +674,10 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     // The focused channel in the box beside the list (step 67b), unless "Preview while browsing" is off (step 67c2).
     preview: previewRow,
     previews: memory.preview(),
-    // "List density" (step 82c2) and "Channel logos" (step 82c3): the profile's.
+    // "List density" (step 82c2), "Channel logos" (step 82c3) and "Channel view" (step 82d): the profile's.
     density: memory.density(),
     logos: memory.logos(),
+    view: memory.view(),
     // How the logos load (step 82c3: `POSTER_TIERS`).
     tier: () => tier,
   });
@@ -1013,6 +1014,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
           theme: memory.theme(),
           density: memory.density(),
           logos: memory.logos(),
+          view: memory.view(),
         };
       },
       setAudio: (lang) => memory.setAudioLang(lang),
@@ -1058,6 +1060,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       setLogos: (value) => {
         memory.setLogos(value);
         live.setLogos(value);
+      },
+      // "Channel view" (step 82d): the same.
+      setView: (value) => {
+        memory.setView(value);
+        live.setView(value);
       },
     },
     // A login given again (step 32d4b): the source's own refresh with the schedule held (the
