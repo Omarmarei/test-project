@@ -79,7 +79,16 @@ export type SyncGroups = {
   readonly orders: readonly string[];
 };
 
-export type SyncLayout = { readonly caps?: readonly SyncCap[]; readonly groups?: SyncGroups };
+/**
+ * A section's layout. With `scoped` (step 81g2: viewers 2 to 5's items in fav, watch and recent),
+ * an id `<kind>:<scope>/<rest>` is that scope's: a scope is 1 to 16 lower-case letters or digits
+ * (a viewer's id), so no `:` comes before its `/`. A scope's items count against `scoped`, each
+ * scope apart, and the rest against `caps`; its lists join by name only to its own scope's
+ * (`joinGroups`). A group's gid is then `<scope>/<gid>`, so a member's (`<kind>:<scope>/<gid>:<rest>`)
+ * and a group register's carry the scope, and an order register of a scope is `<kind>:<scope>/`.
+ * Never in a section whose ids may hold such text otherwise (settings' followed texts).
+ */
+export type SyncLayout = { readonly caps?: readonly SyncCap[]; readonly groups?: SyncGroups; readonly scoped?: readonly SyncCap[] };
 
 export type SyncMerge = {
   readonly doc: SyncDoc;
@@ -180,6 +189,23 @@ function gidOf(id: string): string {
   return end < 0 ? id.slice(at + 1) : id.slice(at + 1, end);
 }
 
+/** The scope of an id `<kind>:<scope>/<rest>` (see `SyncLayout`), or `''`. */
+function scopeOf(id: string): string {
+  const at = id.indexOf(':');
+  const slash = at < 0 ? -1 : id.indexOf('/', at + 1);
+  if (slash < 0 || slash === at + 1 || slash > at + 17) return '';
+  for (let i = at + 1; i < slash; i++) {
+    const c = id.charCodeAt(i);
+    if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57))) return '';
+  }
+  return id.slice(at + 1, slash);
+}
+
+/** A layout without scopes: every id is the section's own. */
+function noScope(): string {
+  return '';
+}
+
 function checkDoc(doc: SyncDoc | null, local: SyncDoc): void {
   if (doc !== null && (doc.section !== local.section || doc.v !== local.v)) {
     throw new RangeError(`sync: can't merge ${doc.section} v${doc.v} with ${local.section} v${local.v}`);
@@ -202,7 +228,7 @@ export function mergeSection(base: SyncDoc | null, local: SyncDoc, remote: SyncD
   let joined: Record<string, string> = {};
   let theirs = table<true>();
   if (layout.groups !== undefined) {
-    const join = joinGroups(base, local, remote, layout.groups);
+    const join = joinGroups(base, local, remote, layout.groups, layout.scoped === undefined ? noScope : scopeOf);
     mine = join.doc;
     joined = join.joined;
     theirs = join.theirs;
@@ -253,7 +279,7 @@ export function mergeSection(base: SyncDoc | null, local: SyncDoc, remote: SyncD
 function tidy(doc: SyncDoc, layout: SyncLayout, remoteItems: Entries<SyncItem>): SyncDoc {
   let items = doc.items;
   let registers = doc.registers;
-  if (layout.caps !== undefined && layout.caps.length > 0) items = capped(items, layout.caps, remoteItems);
+  if (layout.caps !== undefined || layout.scoped !== undefined) items = capped(items, layout.caps ?? [], layout.scoped, remoteItems);
   if (layout.groups !== undefined) {
     const kept = withoutOrphans(items, registers, layout.groups);
     items = kept.items;
@@ -262,18 +288,22 @@ function tidy(doc: SyncDoc, layout: SyncLayout, remoteItems: Entries<SyncItem>):
   return items === doc.items && registers === doc.registers ? doc : { ...doc, items, registers };
 }
 
-function capped(items: Entries<SyncItem>, caps: readonly SyncCap[], remoteItems: Entries<SyncItem>): Entries<SyncItem> {
+/** The items within their caps: `caps` for the section's own, `scoped` for each scope's apart (`SyncLayout`). */
+function capped(items: Entries<SyncItem>, plain: readonly SyncCap[], scoped: readonly SyncCap[] | undefined, remoteItems: Entries<SyncItem>): Entries<SyncItem> {
   const buckets = table<{ max: number; members: SyncMember[] }>();
   const keys: string[] = [];
   const all = entriesOf(items);
   for (const [id, item] of all) {
     if (item.gone === true) continue;
     const kind = kindOf(id);
+    const scope = scoped === undefined ? '' : scopeOf(id);
+    const caps = scope === '' ? plain : (scoped as readonly SyncCap[]);
     let c = 0;
     while (c < caps.length && caps[c]?.kind !== kind) c++;
     const cap = caps[c];
     if (cap === undefined) continue;
-    const key = cap.perGroup === true ? c + ':' + gidOf(id) : String(c);
+    // A scope's buckets start with `/`, which the section's own (a number first) never do.
+    const key = (scope === '' ? '' : '/' + scope + '/') + (cap.perGroup === true ? c + ':' + gidOf(id) : String(c));
     let bucket = buckets[key];
     if (bucket === undefined) {
       bucket = { max: cap.max, members: [] };
@@ -349,13 +379,14 @@ function nameKey(register: SyncRegister | undefined): string | null {
   return typeof register.value === 'string' ? 'name:' + register.value.toLowerCase() : null;
 }
 
-/** Whether a document holds a live default list: a live group whose name register is `null`. */
-function holdsDefault(doc: SyncDoc, groups: SyncGroups): boolean {
+/** The scopes (`''`: the section's own) in which a document holds a live default list: a live group whose name register is `null`. */
+function defaultsIn(doc: SyncDoc, groups: SyncGroups, scope: (id: string) => string): Record<string, true> {
+  const held = table<true>();
   for (const [id, item] of entriesOf(doc.items)) {
     if (kindOf(id) !== groups.kind || item.gone === true) continue;
-    if (nameKey(own(doc.registers, groups.name + ':' + gidOf(id))) === DEFAULT_KEY) return true;
+    if (nameKey(own(doc.registers, groups.name + ':' + gidOf(id))) === DEFAULT_KEY) held[scope(id)] = true;
   }
-  return false;
+  return held;
 }
 
 /**
@@ -389,10 +420,12 @@ type Joined = {
  *   household's default list and made a new one keeps it. The joined list's registers take the
  *   household's (`theirs`), and so does the lists' order where this TV changed it only by making
  *   the list that joined.
+ * - A list joins only within its scope (`SyncLayout`; `scope` gives an id's), and the base's
+ *   default list counts per scope.
  */
-function joinGroups(base: SyncDoc | null, local: SyncDoc, remote: SyncDoc, groups: SyncGroups): Joined {
+function joinGroups(base: SyncDoc | null, local: SyncDoc, remote: SyncDoc, groups: SyncGroups, scope: (id: string) => string): Joined {
   const none: Joined = { doc: local, joined: {}, theirs: table<true>() };
-  if (base !== null && holdsDefault(base, groups)) return none;
+  const held = base === null ? table<true>() : defaultsIn(base, groups, scope);
   const known = table<true>();
   const named = table<string>();
   for (const [id, item] of entriesOf(remote.items)) {
@@ -402,8 +435,10 @@ function joinGroups(base: SyncDoc | null, local: SyncDoc, remote: SyncDoc, group
     if (item.gone === true) continue;
     const key = nameKey(own(remote.registers, groups.name + ':' + gid));
     if (key === null) continue;
-    const least = named[key];
-    if (least === undefined || gid < least) named[key] = gid;
+    // A scope has no `|` (nor a name key's start), so one scope's names never meet another's.
+    const scoped = scope(id) + '|' + key;
+    const least = named[scoped];
+    if (least === undefined || gid < least) named[scoped] = gid;
   }
 
   const joined: Record<string, string> = {};
@@ -414,8 +449,8 @@ function joinGroups(base: SyncDoc | null, local: SyncDoc, remote: SyncDoc, group
     const gid = gidOf(id);
     if (gid === '' || known[gid] === true || item.gone === true) continue;
     const key = nameKey(own(local.registers, groups.name + ':' + gid));
-    if (key === null || (base !== null && key !== DEFAULT_KEY)) continue;
-    const target = named[key];
+    if (key === null || (base !== null && (key !== DEFAULT_KEY || held[scope(id)] === true))) continue;
+    const target = named[scope(id) + '|' + key];
     if (target !== undefined) {
       put(joined, gid, target);
       any = true;

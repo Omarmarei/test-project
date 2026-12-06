@@ -65,6 +65,7 @@ import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS } from './profile-caps';
 import type { SectionValues, SyncIds } from './sync-refs';
 import { after, householdGuide, householdKey, invert, liveItems, localGuide, own, put, swapSource, table } from './sync-refs';
 import { applySources, sourcesRepresentable, sourcesValues } from './sync-sources';
+import { VIEWER_CAPS } from './viewers';
 
 export type { SectionValues, SyncIds } from './sync-refs';
 export { householdGuide, householdKey, localGuide, localKey } from './sync-refs';
@@ -88,7 +89,11 @@ export interface Applied {
   readonly ids: SyncIds;
 }
 
-/** The merge's layout per section: the caps (data's `MAX_*`) and fav's lists. */
+/**
+ * The merge's layout per section: the caps (data's `MAX_*`) and fav's lists. In fav, watch and
+ * recent, viewers 2 to 5's items (`<kind>:<viewer id>/…`, step 81g) count against `VIEWER_CAPS`,
+ * each viewer apart (`SyncLayout`'s scopes).
+ */
 export const SECTION_LAYOUTS: Readonly<Record<SectionName, SyncLayout>> = {
   sources: { caps: [] },
   fav: {
@@ -98,14 +103,23 @@ export const SECTION_LAYOUTS: Readonly<Record<SectionName, SyncLayout>> = {
       { kind: 'm', max: MAX_LIST_ITEMS, perGroup: true },
     ],
     groups: { kind: 'l', name: 'ln', members: ['m'], registers: ['lo'], orders: ['lists'] },
+    scoped: [
+      { kind: 'f', max: VIEWER_CAPS.favourites },
+      { kind: 'l', max: VIEWER_CAPS.lists },
+      { kind: 'm', max: VIEWER_CAPS.listItems, perGroup: true },
+    ],
   },
   watch: {
     caps: [
       { kind: 'p', max: MAX_PROGRESS },
       { kind: 's', max: MAX_SHOWS },
     ],
+    scoped: [
+      { kind: 'p', max: VIEWER_CAPS.progress },
+      { kind: 's', max: VIEWER_CAPS.shows },
+    ],
   },
-  recent: { caps: [{ kind: 'c', max: MAX_CHANNELS }] },
+  recent: { caps: [{ kind: 'c', max: MAX_CHANNELS }], scoped: [{ kind: 'c', max: VIEWER_CAPS.channels }] },
   lineup: {
     caps: [
       { kind: 'e', max: MAX_CHANNEL_EDITS },

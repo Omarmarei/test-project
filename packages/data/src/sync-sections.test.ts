@@ -882,9 +882,26 @@ describe('SECTION_LAYOUTS', () => {
         { kind: 'm', max: 300, perGroup: true },
       ],
       groups: { kind: 'l', name: 'ln', members: ['m'], registers: ['lo'], orders: ['lists'] },
+      // Viewers 2 to 5's, each apart (step 81g2): viewers.ts' VIEWER_CAPS.
+      scoped: [
+        { kind: 'f', max: 500 },
+        { kind: 'l', max: 10 },
+        { kind: 'm', max: 300, perGroup: true },
+      ],
     });
-    expect(SECTION_LAYOUTS.watch).toEqual({ caps: [{ kind: 'p', max: 500 }, { kind: 's', max: 200 }] });
-    expect(SECTION_LAYOUTS.recent).toEqual({ caps: [{ kind: 'c', max: 20 }] });
+    expect(SECTION_LAYOUTS.watch).toEqual({
+      caps: [
+        { kind: 'p', max: 500 },
+        { kind: 's', max: 200 },
+      ],
+      scoped: [
+        { kind: 'p', max: 250 },
+        { kind: 's', max: 100 },
+      ],
+    });
+    expect(SECTION_LAYOUTS.recent).toEqual({ caps: [{ kind: 'c', max: 20 }], scoped: [{ kind: 'c', max: 20 }] });
+    // No scopes where an id may hold `<letters>/` otherwise (settings' followed texts).
+    for (const name of ['sources', 'lineup', 'settings', 'parental'] as const) expect(SECTION_LAYOUTS[name].scoped).toBeUndefined();
     expect(SECTION_LAYOUTS.lineup).toEqual({
       caps: [
         { kind: 'e', max: 2000 },
