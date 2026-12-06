@@ -178,6 +178,28 @@ test('"Skip" ends the look-up: onboarding, nothing kept', async ({ page }) => {
   expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
 });
 
+test('startup.js not loaded (step 81c1): no look-up, onboarding at once, as with no device ID', async ({ page }) => {
+  const errors = trackErrors(page);
+  await withServer(async (server) => {
+    let asked = 0;
+    await page.route(/\/src\/startup\/startup\.ts(\?.*)?$/, (route) => {
+      asked += 1;
+      return route.abort();
+    });
+    await page.goto(`/?device=${DEVICE}&api=${server.origin}&locale=en-US`);
+    const onboarding = page.getByTestId('onboarding');
+    await expect(onboarding).toHaveAttribute('data-ready', 'true');
+    await expect(onboarding).toHaveAttribute('data-screen', 'language');
+    await expect(page.getByTestId('backup-start')).toHaveCount(0);
+    expect(asked).toBe(1);
+    // The look-up's flag is down again: the app goes idle.
+    await appIdle(page);
+    expect(server.backup.requests).toEqual([]);
+  });
+  // (The aborted file's own console line.)
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1 && !/Failed to load resource/.test(e))).toEqual([]);
+});
+
 test('without a device ID there is nothing to look for: onboarding at once, no request', async ({ page }) => {
   const errors = trackErrors(page);
   await withServer(async (server) => {
