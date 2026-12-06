@@ -1,6 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
-import type { CatalogItem, ContentKey, ContentKind } from '@lablo/core';
+import type { CatalogItem, ContentKey, ContentKind, DeviceTier } from '@lablo/core';
 import type { CategoryInfo, EpgNowNext, LoadedProfile, ShortEpgNowNext, ShortEpgSource, StoredSource } from '@lablo/data';
 import type { FavouriteList, GroupRef, KeyItemsRequest, LockState, NumberRequest, NumberedChannel } from '@lablo/data/client';
 import { channelEditsOf, favouriteListsOf, groupId, groupOrderOf, hiddenGroupsOf } from '@lablo/data/client';
@@ -10,7 +10,9 @@ import type { Focus, FocusBinding, Navigator, Screen, ScreenSpec, ZoneSpec } fro
 import { LAYOUT, SCREEN, bindFocus, createNavigator, fits } from '@lablo/ui';
 import type { FocusedChannel } from '../data/engine';
 import { mark } from '../marks';
-import type { Density } from '../player/appearance';
+import { POSTER_TIERS, PosterLoader } from '../movies/posters';
+import type { Density, Logos } from '../player/appearance';
+import { asLogos } from '../player/appearance';
 import type { ArchiveProgramme } from '../player/catchup';
 import type { ZapList } from '../player/player-state';
 import { storedSources } from '../onboarding/engine-loader';
@@ -283,6 +285,10 @@ export interface LiveOptions {
   readonly previews?: boolean;
   /** The list's density at the start (step 82c2; absent: normal). */
   readonly density?: Density;
+  /** Channel logos in the rows at the start (step 82c3; absent: off). */
+  readonly logos?: Logos;
+  /** The device's tier (default: full): how the logos load (`POSTER_TIERS`). */
+  readonly tier?: () => DeviceTier;
 }
 
 /** Where the search found a channel (step 28a: a `SearchHit`'s place, and the item's key). */
@@ -355,6 +361,19 @@ export interface Live {
   readonly density: ReadonlySignal<Density>;
   /** Settings › "Appearance" changed it: the list's window is made again around the focused row. */
   setDensity(value: Density): void;
+  /** Channel logos in the rows (step 82c3): off, or a box of either size at each row's start. */
+  readonly logos: ReadonlySignal<Logos>;
+  /** Settings › "Appearance" changed it: the rows draw their boxes, and the logos are asked once the window rests. */
+  setLogos(value: Logos): void;
+  /**
+   * The picture a row whose channel has logo `url` draws (`undefined`: its box stays an empty
+   * plate: the logos are off, the window hasn't rested on it yet, or it failed).
+   */
+  logo(url: string | null): string | undefined;
+  /** Logo `url`'s picture arrived (the row's image event). */
+  logoLoaded(url: string): void;
+  /** Logo `url`'s picture failed: its box stays empty until it is forgotten (`POSTER_MEMORY`). */
+  logoFailed(url: string): void;
   /**
    * Whether `row`'s channel may preview (step 67c): not radio, not in a group served adult or
    * locked (an unlocked session's), not one the user locked; and none while "Preview while
@@ -754,6 +773,15 @@ export function createLive(options: LiveOptions): Live {
   /** The list's density (step 82c2): the rows in view follow it. */
   const density = signal<Density>(options.density === 'compact' ? 'compact' : 'normal');
   const channelsVisible = (): number => channelRows(density.peek()).visible;
+  /**
+   * Channel logos (step 82c3), loaded as home's posters are (`posters.ts`): the rows on show are asked
+   * once the window has rested, the focused row's first, a few at a time by the tier; a key holds the
+   * ones still waiting; a failed one stays an empty plate. Not counted in `pending` (pictures, not data).
+   */
+  const logos = signal<Logos>(asLogos(options.logos));
+  const tier = (): DeviceTier => options.tier?.() ?? 'full';
+  const logoLoader = new PosterLoader(POSTER_TIERS[tier()].parallel);
+  let logoTimer: unknown = null;
   /** Why the last preview ended by itself (step 67d2; `null` once a key came). */
   const previewRest = signal<PreviewRest | null>(null);
   /** The row a refresh looks for the focused channel from (`-1`: none): the preview holds there meanwhile. */
@@ -941,6 +969,26 @@ export function createLive(options: LiveOptions): Live {
     guideTimer = timers.set(askGuides, GUIDE_DELAY_MS);
   };
 
+  /** The window rested: the logos of the rows on show, the focused row's first. */
+  const restLogos = (): void => {
+    logoTimer = null;
+    // (No rest is waited for while the logos are off: `scheduleLogos`.)
+    if (disposed || status.value !== 'ready') return;
+    const { showFrom, showTo } = wanted();
+    const focus = nav.snapshot();
+    const focused = focus.screen === 'live' && focus.zone === 'channels' ? rowAt(focus.index) : null;
+    // (The focused row comes again among the others: the loader asks a logo once.)
+    const urls: (string | null)[] = focused === null ? [] : [focused.item.logo];
+    for (let i = showFrom; i < showTo; i += 1) urls.push(rowAt(i)?.item.logo ?? null);
+    logoLoader.rest(urls);
+    bump();
+  };
+
+  const scheduleLogos = (): void => {
+    if (logoTimer !== null) timers.clear(logoTimer);
+    logoTimer = logos.peek() === 'off' ? null : timers.set(restLogos, POSTER_TIERS[tier()].restMs);
+  };
+
   /** The focused channel's short EPG (the data engine waits 600 ms and drops what moved on). */
   const followFocus = (focus: Focus): void => {
     const row = focus.screen === 'live' && focus.zone === 'channels' && status.value === 'ready' ? rowAt(focus.index) : null;
@@ -1066,6 +1114,7 @@ export function createLive(options: LiveOptions): Live {
         if (!chunks.has(id) && loadingChunks.get(id)?.seq !== seq) void loadChunk(ref, seq);
       }
       scheduleGuides();
+      scheduleLogos();
     }
     const focus = nav.snapshot();
     followFocus(focus);
@@ -1566,6 +1615,8 @@ export function createLive(options: LiveOptions): Live {
   const home = nav.top;
   const stopFollowing = nav.subscribe((focus) => {
     if (focus.screen === 'live' && focus.zone !== 'header') lastBody = focus.zone;
+    // No logo starts while the keys go down: the ones still waiting wait for the next rest.
+    logoLoader.hold();
     afterChange();
   });
   const binding = bindFocus(nav);
@@ -1608,6 +1659,27 @@ export function createLive(options: LiveOptions): Live {
       // A window of more rows reads their chunks and asks their now/next (no focus moved: no subscriber ran).
       afterChange();
     },
+    logos,
+    setLogos(value: Logos): void {
+      if (value === logos.peek()) return;
+      logos.value = value;
+      // Off forgets them (and stops a rest's wait); on asks the rows on show once the window rests.
+      if (value === 'off') logoLoader.clear();
+      scheduleLogos();
+      bump();
+    },
+    logo(url: string | null): string | undefined {
+      // (Off, the loader holds nothing: `setLogos` cleared it, and no rest asks.)
+      return logoLoader.src(url);
+    },
+    logoLoaded(url: string): void {
+      logoLoader.loaded(url);
+      bump();
+    },
+    logoFailed(url: string): void {
+      logoLoader.failed(url);
+      bump();
+    },
     previewChanged,
     previewRest,
     restPreview(reason: PreviewRest): void {
@@ -1641,8 +1713,11 @@ export function createLive(options: LiveOptions): Live {
       loadSeq += 1;
       if (guideTimer !== null) timers.clear(guideTimer);
       if (minuteTimer !== null) timers.clear(minuteTimer);
+      if (logoTimer !== null) timers.clear(logoTimer);
       guideTimer = null;
       minuteTimer = null;
+      logoTimer = null;
+      logoLoader.clear();
       stopFollowing();
       binding.dispose();
       if (focusedKey !== null) void engine.focusChannel(null);

@@ -4,7 +4,7 @@ import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { EpgNowNext } from '@lablo/data';
 import type { Platform } from '@lablo/platform-api';
-import type { ItemBinding, Language, ProgrammeLine } from '@lablo/ui';
+import type { ItemBinding, Language, ProgrammeLine, RowLogo } from '@lablo/ui';
 import { Badge, Button, Chip, Dialog, LAYOUT, ListRow, Spinner, VirtualList, connectRemote, resolveLocale, useFocus, useZone } from '@lablo/ui';
 import { GuideScreen } from '../guide/GuideScreen';
 import type { Guide } from '../guide/guide-state';
@@ -16,6 +16,7 @@ import type { Home } from '../home/home-state';
 import { HOME_DETAILS, HOME_SCREEN } from '../home/home-state';
 import type { AppI18n } from '../i18n';
 import { appI18n, loadLanguage, switchedTag } from '../i18n';
+import type { Logos } from '../player/appearance';
 import type { Player } from '../player/player-state';
 import { PlayerScreen } from '../player/PlayerScreen';
 import type { FavouriteMenu } from '../player/favourite-menu';
@@ -96,11 +97,13 @@ function line(i18n: AppI18n, programme: EpgNowNext['now'], clock: number, withPr
  * A channel's row. Compact (step 82c2) is one line: the number, the name and its badges, then the
  * programme on now (its time and title, no progress) and no next column. Beside the preview a
  * compact row has no room for the programme either (Larger text, Arabic, a "Catch-up" badge): the
- * preview's column shows the focused channel's.
+ * preview's column shows the focused channel's. With logos on (step 82c3) each row has its box
+ * after the number: the logo once the window has rested on it, else the empty plate.
  */
-function ChannelRow({ live, i18n, index, row, item, narrow, compact }: { live: Live; i18n: AppI18n; index: number; row: LiveRow | null; item: ItemBinding; narrow: boolean; compact: boolean }) {
+function ChannelRow({ live, i18n, index, row, item, narrow, compact, logos }: { live: Live; i18n: AppI18n; index: number; row: LiveRow | null; item: ItemBinding; narrow: boolean; compact: boolean; logos: Logos }) {
   const { t } = i18n;
-  if (row === null) return <ListRow name="" {...item} testId={`row-${index}`} />;
+  const box = logos === 'off' ? undefined : rowLogo(live, row === null ? null : row.item.logo, logos);
+  if (row === null) return <ListRow name="" logo={box} {...item} testId={`row-${index}`} />;
   const guide = compact && narrow ? undefined : live.guide(row.item.key);
   const clock = live.clock.value;
   const badges = [];
@@ -118,10 +121,17 @@ function ChannelRow({ live, i18n, index, row, item, narrow, compact }: { live: L
       nextLabel={t('guide.next')}
       placeholder={guide === undefined ? undefined : t('guide.none')}
       badges={badges.length > 0 ? badges : undefined}
+      logo={box}
       {...item}
       testId={`row-${index}`}
     />
   );
+}
+
+/** A row's logo box: the picture the live screen gives for `url` (step 82c3), its events back to it. */
+function rowLogo(live: Live, url: string | null, size: 'small' | 'large'): RowLogo {
+  const src = live.logo(url);
+  return src === undefined ? { size } : { size, src, onLoad: () => live.logoLoaded(src), onError: () => live.logoFailed(src) };
 }
 
 /**
@@ -324,6 +334,7 @@ function LiveScreen({
   const previewer = live.previews.value ? player : null;
   // "List density" (step 82c2): Compact's one-line rows, more of them.
   const compact = live.density.value === 'compact';
+  const logos = live.logos.value;
   const rows = channelRows(live.density.value);
   const retry = useZone(binding, home, 'retry');
   const header = useZone(binding, home, 'header');
@@ -450,9 +461,9 @@ function LiveScreen({
             zone="channels"
             itemSize={rows.size}
             gap={rows.gap}
-            class={compact ? 'live__channels live__channels--compact' : 'live__channels'}
+            class={`live__channels${compact ? ' live__channels--compact' : ''}${logos === 'off' ? '' : ' live__channels--logos'}`}
             testId="channels"
-            renderItem={(i, item) => <ChannelRow live={live} i18n={i18n} index={i} row={live.row(i)} item={item} narrow={previewer !== null} compact={compact} />}
+            renderItem={(i, item) => <ChannelRow live={live} i18n={i18n} index={i} row={live.row(i)} item={item} narrow={previewer !== null} compact={compact} logos={logos} />}
           />
           {previewer !== null && <PreviewColumn live={live} i18n={i18n} player={previewer} at={live.home.position('channels').index} />}
         </div>

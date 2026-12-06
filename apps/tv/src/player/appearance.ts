@@ -47,6 +47,19 @@ export function asDensity(value: unknown): Density {
   return value === 'compact' ? 'compact' : DEFAULT_DENSITY;
 }
 
+/**
+ * Channel logos in the live list's rows (RELAY step 82c3): none (the default), or a box at the
+ * row's start, 72 px wide (small) or 128 px (large). Each TV's own: `player.options.logos`.
+ */
+export type Logos = 'off' | 'small' | 'large';
+export const LOGO_SIZES: readonly Logos[] = ['off', 'small', 'large'];
+export const DEFAULT_LOGOS: Logos = 'off';
+
+/** A stored word as a logo size (anything unknown is the default). */
+export function asLogos(value: unknown): Logos {
+  return value === 'small' || value === 'large' ? value : DEFAULT_LOGOS;
+}
+
 /** A stored word as a background (anything unknown is the default). */
 export function asCaptionBackground(value: unknown): CaptionBackground {
   return CAPTION_BACKGROUNDS.indexOf(value as CaptionBackground) !== -1 ? (value as CaptionBackground) : DEFAULT_CAPTION_BACKGROUND;

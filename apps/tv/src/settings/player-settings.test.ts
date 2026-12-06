@@ -2,7 +2,7 @@ import type { Intent } from '@lablo/platform-api';
 import type { PictureMode } from '@lablo/player';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
-import { CAPTION_BACKGROUNDS, CAPTION_COLORS, DENSITIES, THEMES } from '../player/appearance';
+import { CAPTION_BACKGROUNDS, CAPTION_COLORS, DENSITIES, LOGO_SIZES, THEMES } from '../player/appearance';
 import type { SleepTimer } from '../player/watch-guard';
 import { DEFAULT_STILL_HOURS, SLEEP_MINUTES, STILL_HOURS } from '../player/watch-guard';
 import { BUFFER_MODES } from '../player/play-tuning';
@@ -50,6 +50,7 @@ function setup(values: PlayerValues, modes: readonly PictureMode[] = ['fit', 'zo
     setPreview: vi.fn((on: boolean) => told.push(`preview ${String(on)}`)),
     setTheme: vi.fn((value: string) => told.push(`theme ${value}`)),
     setDensity: vi.fn((value: string) => told.push(`density ${value}`)),
+    setLogos: vi.fn((value: string) => told.push(`logos ${value}`)),
   };
   const page = createPlayerSettings(nav, options);
   const at = (): string => {
@@ -63,7 +64,7 @@ function setup(values: PlayerValues, modes: readonly PictureMode[] = ['fit', 'zo
   return { nav, settings, page, options, told, timer, at, press, shown };
 }
 
-const START: PlayerValues = { audio: null, subtitles: null, size: 'm', picture: 'fit', clock: false, still: 4, buffer: 'fast', preview: true, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal' };
+const START: PlayerValues = { audio: null, subtitles: null, size: 'm', picture: 'fit', clock: false, still: 4, buffer: 'fast', preview: true, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off' };
 
 describe('nextValue (RELAY step 38d3)', () => {
   it('goes round the list on OK, and towards an end on LEFT or RIGHT, stopping there', () => {
@@ -85,7 +86,7 @@ describe('nextValue (RELAY step 38d3)', () => {
 
 describe('Settings › "Player" (RELAY step 38d3)', () => {
   it('opens its ten rows over the settings, seven in view, the modes read before the values', () => {
-    const t = setup({ audio: 'en', subtitles: 'ar', size: 'l', picture: 'stretch', clock: true, still: 6, buffer: 'stable', preview: false, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal' }, ['fit', 'stretch', '4:3']);
+    const t = setup({ audio: 'en', subtitles: 'ar', size: 'l', picture: 'stretch', clock: true, still: 6, buffer: 'stable', preview: false, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off' }, ['fit', 'stretch', '4:3']);
     // Step 55: "Accessibility" last, which opens step 43's three rows on a page of their own; step 67c2's "Preview while browsing" before it.
     expect(PLAYER_SETTINGS_ROWS).toEqual(['audio', 'subtitles', 'size', 'picture', 'clock', 'still', 'sleep', 'buffer', 'preview', 'access']);
     expect(PLAYER_ACCESS_ROWS).toEqual(['captionBg', 'captionColor', 'largeText']);
@@ -198,7 +199,7 @@ describe('Settings › "Player" (RELAY step 38d3)', () => {
     t.options.values.mockImplementation(() => values);
     t.page.open();
     t.press('BACK');
-    values = { audio: 'ar', subtitles: 'en', size: 's', picture: 'zoom', clock: true, still: null, buffer: 'stable', preview: false, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'compact' };
+    values = { audio: 'ar', subtitles: 'en', size: 's', picture: 'zoom', clock: true, still: null, buffer: 'stable', preview: false, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'compact', logos: 'large' };
     t.page.open();
     expect(t.shown()).toEqual(['ar', 'en', 's', 'zoom', true]);
     expect(t.page.still.value).toBeNull();
@@ -402,14 +403,14 @@ describe('Settings › "Player" (RELAY step 38d3)', () => {
 });
 
 describe('Settings › "Appearance" (RELAY step 82b)', () => {
-  it('opens its three rows over the settings on the values read again, the modes not read; Back returns to the settings row', () => {
-    const t = setup({ ...START, theme: 'contrast', largeText: true, density: 'compact' });
-    expect(APPEARANCE_ROWS).toEqual(['theme', 'largeText', 'density']);
+  it('opens its four rows over the settings on the values read again, the modes not read; Back returns to the settings row', () => {
+    const t = setup({ ...START, theme: 'contrast', largeText: true, density: 'compact', logos: 'small' });
+    expect(APPEARANCE_ROWS).toEqual(['theme', 'largeText', 'density', 'logos']);
     t.page.openAppearance();
     expect(t.nav.top.id).toBe(APPEARANCE_SCREEN);
-    expect(t.nav.top.zone('rows')).toMatchObject({ kind: 'list', axis: 'vertical', count: 3, visible: 7 });
+    expect(t.nav.top.zone('rows')).toMatchObject({ kind: 'list', axis: 'vertical', count: 4, visible: 7 });
     expect(t.at()).toBe('appearance · rows 0');
-    expect([t.page.theme.value, t.page.largeText.value, t.page.density.value]).toEqual(['contrast', true, 'compact']);
+    expect([t.page.theme.value, t.page.largeText.value, t.page.density.value, t.page.logos.value]).toEqual(['contrast', true, 'compact', 'small']);
     expect(t.options.values).toHaveBeenCalledTimes(1);
     expect(t.options.modes).not.toHaveBeenCalled();
     t.press('DOWN');
@@ -420,7 +421,7 @@ describe('Settings › "Appearance" (RELAY step 82b)', () => {
     t.options.values.mockReturnValue({ ...START, theme: 'black' });
     t.page.openAppearance();
     expect(t.at()).toBe('appearance · rows 0');
-    expect([t.page.theme.value, t.page.largeText.value, t.page.density.value]).toEqual(['black', false, 'normal']);
+    expect([t.page.theme.value, t.page.largeText.value, t.page.density.value, t.page.logos.value]).toEqual(['black', false, 'normal', 'off']);
     expect(t.told).toEqual([]);
   });
 
@@ -447,6 +448,30 @@ describe('Settings › "Appearance" (RELAY step 82b)', () => {
     expect(t.told.slice(4)).toEqual(['density compact']);
     expect(t.page.theme.value).toBe('dark');
     expect(t.page.largeText.value).toBe(false);
+  });
+
+  it('"Channel logos" (step 82c3): Off, Small and Large, OK going round, RIGHT and LEFT stopping at the ends, each change told once', () => {
+    const t = setup(START);
+    expect(LOGO_SIZES).toEqual(['off', 'small', 'large']);
+    t.page.openAppearance();
+    t.press('DOWN', 'DOWN', 'DOWN');
+    expect(t.at()).toBe('appearance · rows 3');
+    t.press('OK');
+    expect(t.told).toEqual(['logos small']);
+    expect(t.page.logos.value).toBe('small');
+    t.press('OK', 'OK');
+    expect(t.told.slice(1)).toEqual(['logos large', 'logos off']);
+    t.press('RIGHT', 'RIGHT', 'RIGHT');
+    expect(t.told.slice(3)).toEqual(['logos small', 'logos large']);
+    t.press('LEFT', 'LEFT', 'LEFT');
+    expect(t.told.slice(5)).toEqual(['logos small', 'logos off']);
+    // Arabic: LEFT goes towards the end.
+    t.press('BACK');
+    t.nav.setDir('rtl');
+    t.page.openAppearance();
+    t.press('DOWN', 'DOWN', 'DOWN', 'LEFT');
+    expect(t.told.slice(7)).toEqual(['logos small']);
+    expect(t.page.density.value).toBe('normal');
   });
 
   it('goes round the four themes on OK, telling main each once, then steps "Larger text"', () => {

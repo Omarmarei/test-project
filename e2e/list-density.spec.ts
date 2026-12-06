@@ -165,7 +165,7 @@ for (const { locale, tag } of [
 
     await test.step('"List density", the third row of Appearance, on Normal; Compact shows at once on the return', async () => {
       await toAppearance(2);
-      await expect(page.locator('[data-testid=appearance] [role=menu]')).toHaveAttribute('data-count', '3');
+      await expect(page.locator('[data-testid=appearance] [role=menu]')).toHaveAttribute('data-count', '4');
       expect(await text(page, '[data-testid=player-settings-density] .settings__name')).toBe(words['appearance.density']);
       expect(await text(page, '[data-testid=player-settings-density] .settings__hint')).toBe(words['appearance.densityHint']);
       await shows('normal');

@@ -193,6 +193,23 @@ describe('ListRow', () => {
     const bare = expand(ListRow({ name: 'Lablo 2', now: { title: 'Film' } }));
     expect(text(one(bare, 'z-row__now'))).toBe('Film');
     expect(byClass(expand(ListRow({ name: 'Lablo 3' })), 'z-row__now')).toHaveLength(0);
+    // No logo box unless given one (step 82c3).
+    expect(byClass(expand(ListRow({ number: 7, name: 'Lablo 4' })), 'z-row__logo')).toHaveLength(0);
+  });
+
+  it('draws the logo box (step 82c3) after the number, sized by its class: the picture with its events, or the empty plate', () => {
+    const onLoad = vi.fn();
+    const onError = vi.fn();
+    const el = expand(ListRow({ number: 7, name: 'Lablo 4', logo: { size: 'large', src: 'http://img.test/7.png', onLoad, onError } }));
+    // The row's parts in order: the number, the box, then the name's part.
+    expect(el.children.map((c) => (typeof c === 'string' ? c : c.props.class))).toEqual(['z-row__number', 'z-row__logo z-row__logo--large', 'z-row__main']);
+    const img = one(one(el, 'z-row__logo'), 'z-row__logo-img');
+    expect(img.tag).toBe('img');
+    expect(img.props).toMatchObject({ src: 'http://img.test/7.png', alt: '', onLoad, onError });
+    // Without a picture: the small box, empty.
+    const empty = one(expand(ListRow({ number: 8, name: 'Lablo 5', logo: { size: 'small' } })), 'z-row__logo');
+    expect(empty.props.class).toBe('z-row__logo z-row__logo--small');
+    expect(byClass(empty, 'z-row__logo-img')).toHaveLength(0);
   });
 });
 

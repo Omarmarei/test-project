@@ -65,6 +65,7 @@ function setup(options: { readonly noSettings?: boolean } = {}) {
           largeText: state.large,
           theme: 'dark',
           density: 'normal',
+          logos: 'off',
         };
       },
       setLargeText: (on) => {

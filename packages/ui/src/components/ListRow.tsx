@@ -13,6 +13,18 @@ export interface ProgrammeLine {
   readonly progress?: number;
 }
 
+/**
+ * A channel's logo box (RELAY step 82c3), after the number: `small` is 72 px wide, `large` 128 px,
+ * as tall as the row's inside less 8 px, on `--color-plate`. Without `src` the plate stays empty
+ * (no logo, not asked yet, or failed), so the names line up.
+ */
+export interface RowLogo {
+  readonly size: 'small' | 'large';
+  readonly src?: string;
+  readonly onLoad?: () => void;
+  readonly onError?: () => void;
+}
+
 export interface ListRowProps extends FocusableProps {
   /** The channel number. */
   readonly number?: number | string;
@@ -26,6 +38,8 @@ export interface ListRowProps extends FocusableProps {
   readonly placeholder?: string;
   /** Badges after the name (HD, LIVE, catch-up). */
   readonly badges?: ComponentChildren;
+  /** The channel's logo box (step 82c3; absent: none). */
+  readonly logo?: RowLogo;
 }
 
 /**
@@ -34,7 +48,7 @@ export interface ListRowProps extends FocusableProps {
  * provider's text: `dir="auto"` gives each its own direction (an Arabic name in the English UI,
  * a Latin one in Arabic), `translate="no"` marks it as not ours.
  */
-export function ListRow({ number, name, now, next, nextLabel, placeholder, badges, state, onHover, onPress, testId }: ListRowProps) {
+export function ListRow({ number, name, now, next, nextLabel, placeholder, badges, logo, state, onHover, onPress, testId }: ListRowProps) {
   return (
     <div
       class={focusClass('z-row', state)}
@@ -46,6 +60,11 @@ export function ListRow({ number, name, now, next, nextLabel, placeholder, badge
       onClick={onPress}
     >
       {number !== undefined && <span class="z-row__number">{number}</span>}
+      {logo !== undefined && (
+        <span class={`z-row__logo z-row__logo--${logo.size}`}>
+          {logo.src !== undefined && <img class="z-row__logo-img" src={logo.src} alt="" onLoad={logo.onLoad} onError={logo.onError} />}
+        </span>
+      )}
       <div class="z-row__main">
         <div class="z-row__head">
           <span class="z-row__name" dir="auto" translate={false}>

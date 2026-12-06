@@ -36,7 +36,8 @@ import { misfits } from './text-fit';
  * set" and the cap's line (step 68b1: the reminder taken out again, so no later clock jump alerts), the live list's preview with its failure line (step 67b: stream
  * 104, row 5, is gone from the panel, as in player.spec.ts) and with "Preview while browsing" off
  * (step 67c2: the list at its full width with its next column), the list at "List density: Compact" beside the
- * preview and at full width (step 82c2: one-line rows; the programme on now only at full width), movies and a film, series and a
+ * preview and at full width (step 82c2: one-line rows; the programme on now only at full width), and with Large
+ * logos beside the preview (step 82c3: the tightest rows), movies and a film, series and a
  * show, home, home's "Coming up for you" and a programme's details over it (step 68e2: three
  * reminders written into the profile, one on a channel with no logo, its name drawn instead; taken
  * out again after the look), search (empty, with results, and the app's own keyboard), the city
@@ -290,6 +291,18 @@ for (const { locale, tag } of [
         await remote.go('BACK', 'live/header/5');
         await remote.go('DOWN', 'live/channels/0');
       };
+      /** Settings › Appearance's fourth row, "Channel logos" (step 82c3), OK `presses` times (Off, Small, Large go round), then back on the list's first channel. */
+      const logos = async (presses: number, value: 'off' | 'small' | 'large'): Promise<void> => {
+        await openSettings(remote, next);
+        await toSettingsRow(remote, 'appearance');
+        await remote.go('OK', 'appearance/rows/0');
+        for (let i = 1; i <= 3; i += 1) await remote.go('DOWN', `appearance/rows/${i}`);
+        for (let i = 0; i < presses; i += 1) await remote.press('OK');
+        await expect(page.getByTestId('player-settings-logos')).toHaveAttribute('data-value', value);
+        await remote.go('BACK', settingsRow('appearance'));
+        await remote.go('BACK', 'live/header/5');
+        await remote.go('DOWN', 'live/channels/0');
+      };
 
       await test.step('"Preview while browsing" off: the list at its full width with its next column (step 67c2)', async () => {
         await fresh();
@@ -309,6 +322,17 @@ for (const { locale, tag } of [
         await expect(page.getByTestId('live-preview')).toHaveCount(1);
         await expect(list.locator('.z-row__now')).toHaveCount(0);
         await look('live-compact');
+        // The tightest rows (step 82c3): Compact with Large logos beside the preview.
+        await logos(2, 'large');
+        await expect(list.locator('.z-row__logo--large').first()).toBeVisible();
+        await look('live-compact-logos');
+        // And the two-line rows with them, beside the preview too.
+        await density('normal');
+        await expect(list.locator('.z-row__logo--large').first()).toBeVisible();
+        await look('live-logos');
+        await logos(1, 'off');
+        await expect(list.locator('.z-row__logo')).toHaveCount(0);
+        await density('compact');
         await toggle('off');
         await expect(list.locator('.z-row__now').first()).toBeVisible({ timeout: 10_000 });
         await expect(list.locator('.z-row__next')).toHaveCount(0);
