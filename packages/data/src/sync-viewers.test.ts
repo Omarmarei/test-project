@@ -98,7 +98,8 @@ describe('the viewers section: apply (step 81g4)', () => {
   it('reads what is not a viewer as nothing: a bad id or kind, a tombstone, a register of the wrong shape; and takes four at most', () => {
     const items: Record<string, Record<string, unknown>> = { 'v:BAD!': { name: 'x', colour: 1, kind: 'adult' }, 'v:v7': { name: 'x', colour: 1, kind: 'admin' } };
     for (const vid of ['a1', 'a2', 'a3', 'a4', 'a5']) items['v:' + vid] = { name: vid, colour: 99, kind: 'adult' };
-    const named = viewersDoc(items, { main: 'x', order: ['a5', 'a4', 'a3', 'a2', 'a1'] });
+    // v7 first in the order: only its kind keeps it out.
+    const named = viewersDoc(items, { main: 'x', order: ['v7', 'a5', 'a4', 'a3', 'a2', 'a1'] });
     const doc = { ...named, items: { ...named.items, 'v:v2': { t: 1, gone: true as const } } };
     const out = applyViewers(mine, doc, IDS3).viewers ?? [];
     expect(out.map((v) => v.id)).toEqual(['main', 'a5', 'a4', 'a3', 'a2']);

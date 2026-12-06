@@ -15,7 +15,7 @@ import type { LastChannel, ProfileDoc } from './profile';
 import { MAX_CHANNELS, MAX_PROGRESS } from './profile';
 import type { SectionName, SectionValues, SyncIds } from './sync-sections';
 import { SECTION_LAYOUTS, applySection, householdGuide, householdKey, localGuide, localKey, representable, sectionValues } from './sync-sections';
-import { GA, GB, GC, IDS, LA, LB, LC, LV2, LV3, LV9, MAKKAH, OTHER, OTHER_VIEWERS, SA, SB, SC, SECTIONS, VIEWER_IDS, channel, docOf, edit, fav, item, otherArb, otherViewersArb, profile, profileArb, sent, viewersArb, withViewers } from './sync-test-support';
+import { GA, GB, GC, IDS, LA, LB, LC, LV2, LV2B, LV3, LV9, MAKKAH, OTHER, OTHER_VIEWERS, SA, SB, SC, SECTIONS, VIEWER_IDS, channel, docOf, edit, fav, item, otherArb, otherViewersArb, profile, profileArb, sent, viewersArb, withViewers } from './sync-test-support';
 import type { ViewerData } from './viewers';
 import { VIEWER_CAPS } from './viewers';
 
@@ -902,8 +902,10 @@ describe('SECTION_LAYOUTS', () => {
       ],
     });
     expect(SECTION_LAYOUTS.recent).toEqual({ caps: [{ kind: 'c', max: 20 }], scoped: [{ kind: 'c', max: 20 }] });
+    // Step 81g4: viewers 2 to 5, four at most in the household's document as on each TV.
+    expect(SECTION_LAYOUTS.viewers).toEqual({ caps: [{ kind: 'v', max: 4 }] });
     // No scopes where an id may hold `<letters>/` otherwise (settings' followed texts).
-    for (const name of ['sources', 'lineup', 'settings', 'parental'] as const) expect(SECTION_LAYOUTS[name].scoped).toBeUndefined();
+    for (const name of ['sources', 'viewers', 'lineup', 'settings', 'parental'] as const) expect(SECTION_LAYOUTS[name].scoped).toBeUndefined();
     expect(SECTION_LAYOUTS.lineup).toEqual({
       caps: [
         { kind: 'e', max: 2000 },
@@ -952,6 +954,16 @@ describe('viewers 2 to 5 (step 81g3)', () => {
   const mine = withViewers(main, ['v2', v2], ['v3', v3]);
   const VIEWER_SECTIONS: SectionName[] = ['fav', 'watch', 'recent'];
   const blank = (prefs?: ViewerData['prefs']): ViewerData => (prefs === undefined ? { favourites: [], progress: {}, shows: {}, channels: [] } : { favourites: [], progress: {}, shows: {}, channels: [], prefs });
+
+  it("reads a viewer's lists' order from its own gids only (step 81g4's mutation)", () => {
+    const two = withViewers(main, ['v2', { ...v2, favouriteLists: [...(v2.favouriteLists ?? []), { id: 'l2', name: 'Two', keys: [] }] }], ['v3', v3]);
+    const ids: SyncIds = { ...VIEWER_IDS, lists: { ...VIEWER_IDS.lists, 'v2/l2': LV2B } };
+    const values = sectionValues(two, 'fav', ids);
+    expect(values.registers['lists:v2/']).toEqual([`v2/${LV2}`, `v2/${LV2B}`]);
+    // Another scope's gid whose rest is v2's LV2 names nothing of v2's: only LV2B is placed.
+    const doc = docOf('fav', { items: values.items, registers: { ...values.registers, 'lists:v2/': [`x9/${LV2}`, `v2/${LV2B}`] } });
+    expect(applySection(two, 'fav', doc, ids).profile.viewers?.[1]?.data?.favouriteLists?.map((l) => l.id)).toEqual(['l2', 'l1']);
+  });
 
   it("sends each viewer's items and lists in its scope, beside the main viewer's as they were", () => {
     const favs = sectionValues(mine, 'fav', VIEWER_IDS);
