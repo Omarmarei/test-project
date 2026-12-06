@@ -55,7 +55,7 @@ export type { NumberRequest, NumberedChannel } from './query-service';
 export type { LocateRequest, LocatedChannel, ProgrammeMatch, ProgrammeMatches, ProgrammeMatchesRequest } from './query-service';
 // Parental control (step 38): parental.ts imports nothing at run time and uses nothing Babel
 // polyfills; the PIN's hash and the locks are the query worker's.
-export type { LockState, UnlockAnswer } from './query-service';
+export type { LockState, UnlockAnswer, ViewerAnswer } from './query-service';
 export type { GroupLock, LockRef, ParentalChange, ParentalState } from './parental';
 export { PIN_LENGTH, isPin, parentalOf } from './parental';
 // Reminders (step 68a): reminders.ts imports nothing at run time, so main reads them as stored.
