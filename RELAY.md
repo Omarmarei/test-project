@@ -4030,10 +4030,41 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - `packages/core/src/adult.ts`;
     - `player-memory.ts`;
     - `profile.test.ts`.
-  - [ ] 81a. **Profile v11.**
+  - **Refined in leg 344 (2026-12-06), against the code:**
+    - **Version 10.** `PROFILE_VERSION` is 9 (8 migrations). Step 80 added none: the sync state sits in `kv` (ADR-018 §G). PLAN-2 §6.9's "v11" counted a v10 for sync that never came.
+    - **The shape: the main viewer stays where it is.**
+      - `viewers: Viewer[]`, 1 to 5. `Viewer = { id, name: string | null, colour: number, kind: 'adult' | 'kids', data?: ViewerData, kids?: KidsAllow }`.
+      - `viewers[0]` is the main viewer. Its data are the profile's own fields, as today: `favourites`, `favouriteLists`, `progress`, `shows`, `channels`, and the player's choices 81f makes a viewer's. So it has no `data`. It can be renamed and recoloured, but never removed and never a kids viewer: Settings and leaving kids need an adult.
+      - Viewers 2-5 keep the same five fields in `data` (`ViewerData`), plus 81f's preferences.
+      - **Why:** every reader today reads the top-level fields (ingest's re-match, `query-service.ts`, `sync-sections.ts`, the backup, `source-removal.ts`, `player-memory.ts`). A projection `asViewer(doc, id)` gives a viewer's profile with that viewer's data on top, and `withViewer(doc, id, projected)` puts that viewer's fields back. So the code that exists works for every viewer through the projection (81b). For the main viewer the projection is the document itself: today's tests, and today's sync keys, stay as they are.
+      - **The migration 9 → 10** adds `viewers: [{ id: 'main', name: null, colour: 0, kind: 'adult' }]` (`name: null`: a default name in the UI's language). Everything that exists stays where it is, so it is viewer 1's. The bump keeps an older app from saving over viewers 2-5 (an app never saves over a newer document), as 8 → 9 did.
+    - **Shared, at the top level as today:** `sources`, `guides`, `epgOffsets`, `epgOverrides`, `channelEdits`, `hiddenGroups`, `groupOrder`, `cleanNames`, `parental`, `follows`, `prayer`, `hijri`, `prayerOff`.
+    - **Each TV's own, as today:** `onboarding`, `telemetry`, `backupLogins`, `noticesShown`, `reminders`, `reminderSkips`, and the player's last channel, containers, redirects, per-content track choices, picture and `options` (buffer, clock). 81f moves `subtitleSize`, `audioLang`, `subtitleLang` and the captions choice to the viewer.
+    - **Sync slots: every viewer shares the existing slots.** ADR-018's "room for 8 more" doesn't hold for a slot per viewer per section: 4 more viewers × `fav`, `watch`, `recent` is 12 more, so 19 slots, 20 with the viewers' own section, over the 16-slot cap.
+      - So viewers 2-5's items go in `fav`, `watch` and `recent` under a viewer prefix (`<viewer id>/` before the item's key). The main viewer's keys don't change.
+      - The viewers themselves (name, colour, kind, kids allow-list) go in one new section, `viewers`: 8 slots of 16.
+      - **Why:** no server change, and the server still can't count a household's viewers, since the slots don't vary with them. The size holds: the backup's one plaintext of 383 KB (gzipped) already bounds every viewer's data together, and a section holds part of that (an envelope 512 KB, a household 2 MB). Sync is new in 1.1, as viewers are, so no TV in the field reads the old format.
+      - No real trade-off, so no question for Omar. 81a amends ADR-018's "Consequences" bullet.
+    - **Size.** A rough measure (leg 344): 5 viewers at every per-viewer cap (1000 favourites, 20 lists of 300, 500 progress, 200 shows, 20 channels; names from a 20-word vocabulary) are 2.2 MB of JSON and 247 KB gzipped, of the backup's 383 KB. Real names compress less, and the shared parts add to it. So 81a's fixture is realistic: varied names, a full catalog's keys, and the shared parts at a large household's size.
+      - If it passes 383 KB, viewers 2-5 get lower caps (for example half: 500 favourites, 10 lists). Measure first.
+      - The JSON per save (2.2 MB at every cap, on a 1 GB Samsung) is another reason for lower caps on viewers 2-5. 81a decides by the fixture.
+    - **Kids (81b, 81e).**
+      - A kids viewer has `kids: { lists: string[], groups: LockRef[] }`: its own favourite lists' ids, and groups as parental.ts's `LockRef` (src, kind, name).
+      - In `LockView`, a kids viewer sees only the categories its allow-list names. The others are hidden, not shown locked. It sees live channels only from its allowed groups and its own lists.
+      - Adult categories (`info.adult` or `adultName`) and channels the user locked stay hidden even when allowed: `lockOf`'s adult test, never an opened choice.
+      - Search covers the allowed content only (`searchHide`).
+      - Leaving kids asks the PIN (`parentalOf(doc).pin`). With no PIN set, making a kids viewer asks to set one first (81d).
+    - **The split:** 81a is the shape, the migration, the projection and the size fixture, about one leg. The viewer edits (add, rename, colour, remove, kind) go with 81d's screens.
+  - [ ] 81a. **Profile v10.**
     - Up to 5 viewers, each with a name, colour and kind, and their own favourites, lists, recents, progress and player preferences.
     - Everything that exists today goes to viewer 1.
     - A large fixture stays under the backup's cap.
+    - **Touch list:**
+      - `profile.ts`: `ProfileV10`, the migration, `ProfileDoc`.
+      - A new `viewers.ts`, importing nothing at run time: the types, `MAX_VIEWERS`, the colours, `viewersOf` (a checked read, as `parentalOf`), `asViewer` and `withViewer`.
+      - `index.ts` and `client.ts` exports.
+      - The version pins: `profile.test.ts`'s "current + 1" pins, `query-service.test.ts`'s three `doc: { v: 9`, `test/onboarding-loader-mock.test.ts`, and `e2e/episode-resume.spec.ts` (vitest never runs it). Grep `v: 9` over packages, apps, test, e2e and tools/engines/src.
+      - A sync apply and a restore keep `viewers` (a test each).
     - **Done when:** standard done.
   - [ ] 81b. **The query worker per viewer,** and the kids allow-list in `LockView`.
     - **Done when:** standard done.
