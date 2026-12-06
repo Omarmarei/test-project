@@ -1,107 +1,84 @@
-# Lablo IPTV: relay leg 373 opening prompt (written by leg 372, 2026-12-07)
+# Lablo IPTV: relay leg 374 opening prompt (written by leg 373, 2026-12-07)
 
 You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in Arabic (RTL) and English, launching in the GCC and North America. **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md)) builds **Lablo 1.1**. **v1** is git tag `v1` at `daa8d58`: never move or delete it. Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
 
 ## Status
-- **Legs 1-371:** every step up to 82d merged; 82e built (`3373207`).
-- **Leg 372 (this one): 82e finished, merged and ticked.** PR #380 = merge `87474dc`, CI 9/9 on the first attempt. Tick commit `dd78976`.
-  - **Mutation 45/45** (unit 35, e2e 9, text-fit 1), list written first (artifacts/mutate82e-list.py, gitignored).
-  - **Found and fixed:**
-    - a fixture gave both densities the same value (player-settings-view.test.ts's Arabic page now has a Compact guide);
-    - mutant e03 survived on guide-offset (its rows have no placeholders) and was moved to guide-mapping, where it died.
-  - **Two CI flakes fixed in the same PR:**
-    - config-blocklist-play's Arabic test waits for `live/channels/0` before OK and checks `data-plays` 1 before the card;
-    - text-fit's last step ("preview ended by itself") waits for `remote.expectFocus('player/actions/0', 20_000)` after its relaunch. It had failed 2/2 locally at 4 workers.
-  - Omar asked mid-leg for a short list of Lablo's features; it was answered in the tab (nothing to carry).
+- **Legs 1-372:** every step up to 82e merged (PR #380 = `87474dc`).
+- **Leg 373 (this one): 82f refined and built in the harness. Mid-step stop at the context check.** Commit `41f73af`, pushed. Not in a PR. **Never run on Chromium 68 yet.**
+  - **Refinement** (RELAY.md under 82f): four seeded relaunches at the end of the onboarding walk, one per theme, each seeding `player.options` from the blank page (as e2e's `restartWith`), preview off:
+    1. Dark + Channel view Grid + Larger text: tiles 264x148, 24 apart, 4 columns, 5 rows.
+    2. Light + List density Compact + Channel logos Large + Larger text: 12 rows of 66 px, 4 apart; logo boxes 88 wide, row−16 tall, between number and name, on `--color-plate`.
+    3. High contrast + Channel logos Small: 9 rows of 88 px, 8 apart; logo boxes 72x72.
+    4. Black + Guide density Compact + Larger text: 7 rows of 115 px; then UP, OK on "Guide": the grid at `GUIDE_COMPACT` (14 rows, 180 min, "No info"), Back.
+    - Every look checks `<html data-theme>`, `data-large-text`, the body's background/text and `--color-surface`.
+    - A self-test seed `seed-css-no-themes` (app.css without `[data-theme=` rules).
+  - **Built:**
+    - `tools/engines/src/looks.ts` (new): `LOOKS`, the constants, the ES5 `LOOK_VIEW_FUNCTION`, `seedExpression`/`SEED_RESULT`, `lookFailures`.
+    - `looks-drawn.ts` (new, test support): `drawnLook`, `PLATES`.
+    - guide.ts: `GUIDE_COMPACT`, `GuideShape`, `GUIDE_NORMAL`/`GUIDE_COMPACT_SHAPE`, `guideWidth(span, layout)`, shape-aware `gridFailures`/`scheduleFailures`, `GUIDE_TEXT.noInfoShort`. guide-drawn.ts draws a shape.
+    - onboarding.ts: `WalkStep.seed/look/compactGuide/guideEntry`, `WalkState.look`, `lookSteps`, `seedProfile`, `guideFailures` by shape and entry, `evaluateWalk` → `lookFailures`.
+    - variants.ts: `seed-css-no-themes`.
+  - **Checked:** tools/engines units 500/500, test/engines-onboarding.test.ts 26/26, typecheck (all packages), eslint on tools/engines, rights-names.
 - **81h stays unticked** (`[needs TV]`, option C: the TV checks wait until the build-out is done).
 
 ## Read first (narrow: memory relay-leg-context-budget)
-1. RELAY.md:
-   - lines **4249-4277** (step 82's head and its rules);
-   - lines **4460-4462** (82f and leg 372's notes on it);
-   - then 83's first line (4463).
-2. docs/PLAN-2.md §6.10 (lines 396-406).
-3. tools/engines/src/guide.ts lines 1-60: its own copy of `GUIDE_LAYOUT` (line 30) and `guideWidth` (line 47), normal guide only.
-4. The walk's shape: `tools/engines/src/variants.ts` and `engines.ts`, heads only (grep for how a walk seeds a profile or opens a screen). Don't read them whole.
+1. RELAY.md lines **4460-4478** (82f: leg 372's notes, the refinement, leg 373's notes with "Left, in order"). Then 83's first line (4479).
+2. `tools/engines/src/looks.ts` whole (about 370 lines: it is what you pin and run).
+3. `git -C "<wt>" show 41f73af --stat`, and the diff of `tools/engines/src/onboarding.ts` only (`lookSteps`, `seedProfile`, the run loop's seed).
+4. For the pins: `test/engines-onboarding.test.ts` lines 1-70 (its imports and `read` helper) and 189-202 (the guide pins' shape).
 5. Memory:
-   - **iptv-old-engine-walk** (verify:engines never rebuilds dist: `pnpm build:tv` first; run it alone);
+   - **iptv-old-engine-walk** (leg 373's line; verify:engines never rebuilds dist: `pnpm build:tv` first; run it alone);
    - **iptv-engine-zone-pin**;
-   - **iptv-text-fit-check** (row CSS changes run `verify:engines --self-test`);
    - **iptv-tools-test-gotchas** (tools never import each other);
-   - **mutation-script-windows** (leg 372's line).
+   - **mutation-script-windows**.
 
 ## Next steps, in order
 1. **Check the state:**
-   - `git -C "<wt>" status` is clean;
-   - `log --oneline -3` shows the leg-372 handover commit, then `dd78976`, `87474dc`;
-   - `origin/main` is `87474dc`;
-   - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
+   - `git -C "<wt>" status` clean; `log --oneline -3` shows the leg-373 handover commit, then `41f73af`, `57b8764`;
+   - `origin/main` is `87474dc`; `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before any pnpm or node tool.
-2. **Refine 82f against the code**, and write the refinement under 82f in RELAY.md. 82f is "the engines run on Chromium 68 for every theme and density".
-   - Decide which of 82a-82e's looks the Chromium 68 walk must draw:
-     - the 4 themes;
-     - list density Compact;
-     - logos Small/Large;
-     - the grid view;
-     - the compact guide;
-     - Larger text where it matters.
-   - Decide how a walk sets each one: a profile seed, as e2e's `restartWith`, or keys on the Appearance rows.
-   - Decide what each look checks: boxes, colours from tokens, text in its box.
-   - A layout choice inside the plan needs no question for Omar; a real trade-off (CI time, scope) does.
-3. **Build it.**
-   - Tests: tools/engines units, the pins in test/engines-onboarding.test.ts.
-   - Run `pnpm build:tv`, then `pnpm verify:engines --engine chrome68` **alone**. Add `--self-test` if row/list CSS moved.
-4. **Mutation**, list written first, with a control per group: at least one look's check, one seed or step, and the compact guide's copy of the layout.
-5. **PR routine** (below). Merge on green CI.
-6. **Tick 82f.**
-7. **Then 83: growth links, web** (refine first; RELAY.md line 4463 on).
+2. **The pins: `test/engines-looks.test.ts` (new).** The full list is RELAY.md 82f's "Left (1)":
+   - `THEME_COLOURS` and `PLATES` against tokens.css's `:root` and `html[data-theme=…]` blocks (parse the hex, compare as `rgb(…)`);
+   - the option words against appearance.ts's lists and player-memory's keys (`theme`, `density`, `logos`, `view`, `guideDensity`, `largeText`, `preview`);
+   - the row shapes from live-state `channelRows` with packages/ui `setRowScale(LARGE_TEXT_ROWS)`/`shownRows`/`shownRowSize` (reset the scale after);
+   - `LOGO_WIDTH`/`LOGO_INSET` from ListRow.css and live.css;
+   - `GRID_LOOK` from live-state's `GRID_*` and `LAYOUT`;
+   - `GUIDE_COMPACT`/`_SPAN`/`_ROWS` from packages/ui and guide-state;
+   - the probe's selectors in the app's sources.
+3. **A few onboarding.test.ts cases** (Left (2)): `lookSteps`' seeds and expectations; evaluateWalk naming a look's step when its colours or rows fail; a failed seed ("its seed: …").
+4. **The Chromium 68 run:** `pnpm build:tv`, then `pnpm verify:engines --engine chrome68 --self-test` **alone** (background; nothing else running). Look at the new shots: `artifacts/engines/onboarding-chrome68-*-look-*.png` and `*-guide-compact.png`. Unknowns to settle (RELAY.md Left (3)): the grid view's `data-top` and focus path, `data-large-text` before the first draw, the logo box's computed background, the relaunch landing on "All channels" row 0. `seed-css-no-themes` must fail on 68.
+5. **Mutation**, list written first (`artifacts/mutate82f-list.py`), a control per group: a look's check (colours, rows, logos, tiles), a seed (an option dropped), the compact guide's copy, the CSS seed's selector.
+6. **PR routine** (below). Merge on green CI. **Tick 82f.**
+7. **Then 83: growth links, web** (refine first; RELAY.md line 4479 on).
 
 ## Git state to expect
 - Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`, pushed.
-- Commits: the leg-372 handover commit, then `dd78976` (tick 82e), `87474dc` (= origin/main, merge of PR #380), `467f747`, `2c3dd18`, `96a767a`.
+- Commits: the leg-373 handover commit, `41f73af` (82f part 1), `57b8764` (leg-372 handover), `dd78976`, `87474dc` (= origin/main).
 - Nothing uncommitted. No PR open. The repo is PRIVATE. Nothing is running. Nothing is in production.
 - The main checkout `D:/Claude Code PlayGround/IPTV` was never touched (its `.wrangler/` is untracked and not ours).
-- Gitignored but present:
-  - `dist/` (built at 82e's code, before leg 372's test-only commits);
-  - `artifacts/mutate82*.py` and `artifacts/mutate82e-out/`;
-  - `artifacts/playwright-results/` (text-fit's control failure trace).
+- Gitignored but present: `dist/` (built at 82e's code: fine for 82f, which changes only tools/engines, but rebuild anyway before the run); `artifacts/engines/` (82e-era shots); `artifacts/mutate82*.py`.
 
 ## Verified vs not
-- **Verified:**
-  - 82e: units; the full suite (15,611); typecheck; lint; e2e (guide-density, text-fit, blocklist 5/5); mutation 45/45; CI 9/9 on PR #380.
-- **Not yet:**
-  - Chromium 68 for themes, density, logos, grid and the compact guide (82f);
-  - real TVs (option C).
+- **Verified:** 82f's harness units (500), the engines pins (26), typecheck, lint.
+- **Not yet:** any run on Chromium 68 (the looks, the seed, the compact guide, `seed-css-no-themes`); the new pins test; mutation; CI. Real TVs (option C).
 - Migrations and deploys: none (DoD 3-4 are N/A until step 34).
 
 ## Gotchas (this leg's are in memory too)
-- **After a relaunch that resumes the player, wait for `remote.expectFocus(...)` (the engine's focus and the drawn one), never a `focusPath()` poll, before the first key.** A Back sent too early is lost under load.
-- **Mutation lessons (leg 372):**
-  - Check that a spec's branch actually runs for the mutant (guide-offset's placeholder branch never did).
-  - Mutate to a wrong *valid* value, not a missing one, so the kill lands at the check and not in a crashed drawing.
-  - Read the fixtures while writing the list.
-- **Runner shape:** `artifacts/mutate82e-list.py` builds `mutate82e.py` from `mutate82c3.py`'s runner (head and tail).
-  - `python -I -X utf8 artifacts/mutate82e.py patterns | run <prefixes>`.
-  - Unit mutants take ~3 s; guide-density e2e ~13 s; text-fit's 4 runs ~2.5 min at 4 workers.
-  - Run e2e/text-fit groups in the background and read `run-*.log`.
-- **test/engines-onboarding.test.ts:193 pins guide-state.ts's `GUIDE_VISIBLE` line word for word.** It also pins literals in GuideGrid.tsx, e2e/guide-grid.ts and tools/engines' guide.ts. Never refactor those expressions.
-- **Sizes after 82e (Tizen):** main.js 477.9 of 500, settings.js 194.0 of 200 (tight), en-settings.js 25.4. Workers are in memory iptv-tv-bundle-polyfills.
-- **Known CI flakes:**
-  - web's phone-remote-api.spec.ts:260;
-  - XX:59 text-fit and reminders;
-  - player-media.spec.ts:937;
-  - blocklist :161 (should be fixed now);
-  - text-fit's preview-ended step (should be fixed now).
-
-  For each: `gh run rerun <run> --failed` after the run ends. Read the failed shard with `gh run view <run> --log-failed > file`, then grep for `✘` and `Error:`.
-- **CI times at PR #380:** e2e 1/2 18 min, 2/2 25 min (cap 35), web 16, media 15, engines 11.
-- **Python patch scripts** go in job tmp via Write (memory use-write-tool-for-doc-batches). Heredocs are only safe for plain memory text.
-- **Still true:**
-  - Settings' words go in en-settings.ts (main's in en.ts).
-  - Pictures sit on `--color-plate`; text over a picture uses `--color-on-scrim`.
-  - Worker code: no zod, `.split(`, `Map`, `Set`, `new RegExp` or array spread.
-  - Never run prettier. Commit messages go through `git commit -F` with a job-tmp file.
-  - The merge and each visibility flip run alone in their Bash call.
+- **The walk's looks (leg 373):**
+  - A look is set by a profile seed from `blank.html`, not by keys; every look seeds `preview: 'off'` (with the preview on, `html[data-preview='on']` makes the body transparent).
+  - New walk steps break onboarding.test.ts's clean-walk fixtures: its `landed()` must draw each new state field (`look`, a compact `drawnGrid` via `shape`), and its keys/layouts/shots lists grow.
+  - No colon in a step label (failures are split at the first `:`).
+  - Normal and compact guides are both 1,728 px wide: only the span and the rows tell them apart.
+  - The grid-cells seed (`stacked`) now also fails the compact guide step: expected, and pinned.
+- **After a relaunch that resumes the player, wait for `remote.expectFocus(...)`** before the first key (e2e).
+- **Mutation lessons (leg 372):** check that the mutant's branch runs; mutate to a wrong *valid* value; read the fixtures while writing the list. Runner shape: `artifacts/mutate82e-list.py` builds `mutate82e.py` from `mutate82c3.py`'s head and tail (`python -I -X utf8 artifacts/mutate82e.py patterns | run <prefixes>`).
+- **test/engines-onboarding.test.ts:193 pins guide-state.ts's `GUIDE_VISIBLE` line word for word**, and literals in GuideGrid.tsx, e2e/guide-grid.ts, LiveApp.tsx, live-state.ts. Never refactor those expressions.
+- **Sizes after 82e (Tizen):** main.js 477.9 of 500, settings.js 194.0 of 200 (tight), en-settings.js 25.4. 82f changes no bundle.
+- **Known CI flakes:** web's phone-remote-api.spec.ts:260; XX:59 text-fit and reminders; player-media.spec.ts:937. For each: `gh run rerun <run> --failed` after the run ends; read the failed shard with `gh run view <run> --log-failed > file`, grep `✘` and `Error:`.
+- **CI times at PR #380:** e2e 1/2 18 min, 2/2 25 min (cap 35), web 16, media 15, engines 11 (82f adds the looks and one seeded walk).
+- **Python patch scripts** go in job tmp via Write. Heredocs only for plain memory text.
+- **Still true:** Settings' words in en-settings.ts; pictures on `--color-plate`, text over a picture `--color-on-scrim`; worker code has no zod, `.split(`, `Map`, `Set`, `new RegExp` or array spread; never run prettier; commit messages via `git commit -F` with a job-tmp file; the merge and each visibility flip run alone in their Bash call.
+- **The memory index MEMORY.md is 19.6 KB** (limit 24.4 KB): the hook asks to compact it under 17.1 KB. Move the longest lines' details (iptv-web-backend-gotchas, iptv-ui-test-gotchas, iptv-tv-bundle-polyfills, iptv-data-layer-test-gotchas) into their topic files and shorten the lines. Leg 373 ran out of room for it.
 
 ## Working rules
 - **Git:** never call EnterWorktree. Use `git -C "<wt>"` and absolute paths. Scoped `git add`, then check `git diff --cached --name-only`. Run rights-names (`pnpm --dir <wt> exec vitest run test/rights-names.test.ts`) after `git add`.
@@ -124,25 +101,12 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
 ## Open decisions and gates
 All are in [docs/omar-checklist.md](docs/omar-checklist.md). This leg added none.
 
-Layout choices inside the plan that Omar can change (from 82e):
-- "Guide density" is one row with two values;
-- Compact is 14 rows of 52 px and 3 hours at 7 px a minute, with a 460 px channel column;
-- the same rows at both text sizes;
-- Compact's placeholder cells say "No info" / "لا معلومات".
-
-Earlier ones are listed in RELAY.md under 82c-82d.
+Choices inside the plan that Omar can change (from 82f): the looks are seeded, not keyed through the Appearance rows; four looks with the layouts spread over the themes; one extra self-test seed (about a walk's time more in CI's engines job). Earlier ones (82c-82e) are in RELAY.md.
 
 Still waiting on Omar: §2's calls, §3's privacy line and counsel, §5's 50 live rooms per address, §1's no-ID question, §6's step-34 migrations.
 
 ## Carry-forward reminders for Omar
 - **Everything standing is in [docs/omar-checklist.md](docs/omar-checklist.md).** Most urgent: the Samsung Partner application (was due 1 Dec); the store tickets (was due 3 Dec); the publishing company and counsel (5 Dec); step 34's accounts and keys (10 Dec).
-- **Remaining build:**
-  - 82f, the Chromium 68 run;
-  - 83, growth links;
-  - 84, French and Spanish;
-  - 85, paid-app texts;
-  - 86, regression and the release build.
-
-  About 48 legs, plus 10-15 for the held TV checks. The cap is 500 (leg 372 of 500).
+- **Remaining build:** 82f (pins, the Chromium 68 run, mutation, PR); 83, growth links; 84, French and Spanish; 85, paid-app texts; 86, regression and the release build. About 47 legs, plus 10-15 for the held TV checks. The cap is 500 (leg 373 of 500).
 - **The relay watcher took a stale report at leg 360.** The suggested fix is in memory relay-stale-report-kills-leg; it's Omar's call.
 - **No secret to rotate** is pending from this run.
