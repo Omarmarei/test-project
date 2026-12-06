@@ -74,7 +74,7 @@ describe('parental control against the mock provider (step 38)', () => {
     }
     expect(await searched('test pattern')).toEqual([]);
     expect(await searched('18+')).toEqual([]);
-    expect(await q.lockState()).toEqual({ pin: false, unlocked: false, kinds: ['live'] });
+    expect(await q.lockState()).toEqual({ pin: false, unlocked: false, kinds: ['live'], kids: false });
 
     expect(await q.setPin(PIN)).toBe(true);
     expect(await q.unlock('0000')).toEqual({ result: 'wrong', waitMs: 0 });

@@ -120,7 +120,7 @@ describe('QueryService: the marks (step 38)', () => {
     expect(await parental({ op: 'adult', on: false })).toBe(true);
     expect(await cats()).toEqual(['News 3', 'XXX Night 2 adult', 'Late 1 adult', 'Sport 2']);
     expect(await served()).toEqual(ALL_LIVE);
-    expect(await q.lockState()).toEqual({ pin: false, unlocked: false, kinds: [] });
+    expect(await q.lockState()).toEqual({ pin: false, unlocked: false, kinds: [], kids: false });
   });
 
   it("follows the user's choice over the default, for that source, kind and name only", async () => {
@@ -253,7 +253,7 @@ describe("QueryService: a channel the user locked (step 38)", () => {
 describe('QueryService: the PIN and the session (step 38)', () => {
   it('unlocks nothing without a PIN', async () => {
     expect(await q.unlock(PIN)).toEqual({ result: 'no-pin', waitMs: 0 });
-    expect(await q.lockState()).toEqual({ pin: false, unlocked: false, kinds: ['live', 'movie'] });
+    expect(await q.lockState()).toEqual({ pin: false, unlocked: false, kinds: ['live', 'movie'], kids: false });
     expect(await served()).toEqual(OPEN_LIVE);
   });
 
@@ -264,7 +264,7 @@ describe('QueryService: the PIN and the session (step 38)', () => {
     const doc = (await loadProfile(db))!.doc as { parental?: { salt: string; hash: string } };
     expect(doc.parental).toEqual({ salt: 'BwcHBwcHBwcHBwcHBwcHBw', hash: pinHash('BwcHBwcHBwcHBwcHBwcHBw', PIN) });
     expect(JSON.stringify(doc)).not.toContain(PIN);
-    expect(await q.lockState()).toEqual({ pin: true, unlocked: false, kinds: ['live', 'movie'] });
+    expect(await q.lockState()).toEqual({ pin: true, unlocked: false, kinds: ['live', 'movie'], kids: false });
   });
 
   it('draws a new salt for each PIN', async () => {
@@ -300,7 +300,7 @@ describe('QueryService: the PIN and the session (step 38)', () => {
     }
     expect(await served()).toEqual(OPEN_LIVE);
     expect(await q.unlock(PIN)).toEqual({ result: 'ok', waitMs: 0 });
-    expect(await q.lockState()).toEqual({ pin: true, unlocked: true, kinds: ['live', 'movie'] });
+    expect(await q.lockState()).toEqual({ pin: true, unlocked: true, kinds: ['live', 'movie'], kids: false });
     expect(await served()).toEqual(ALL_LIVE);
     await q.relock();
     expect((await q.lockState()).unlocked).toBe(false);
