@@ -9,6 +9,7 @@ import { ARABIC_FACE, LATIN_FACE, TITLE_FONTS, renderedFonts, renderedFontsUnder
 import { TV_KEYS } from '../tools/engines/src/live';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, settingsRow, toSettingsRow } from './settings-rows';
 
@@ -211,17 +212,23 @@ for (const platform of ['tizen', 'webos'] as const) {
 
   test(`the ${platform} bundle starts on onboarding from file://, types into a field by remote keys, loads settings.js on the first open of Settings (step 35e) and switches to Arabic there (step 38d2)`, async ({ page }) => {
     expect(existsSync(path.join(DIST, platform, 'index.html')), `${DIST} is missing: run pnpm build:tv before pnpm e2e`).toBe(true);
-    // A copy of the store build: its settings.js is taken away for a while.
+    // A copy of the store build: its settings.js and Settings' English words (step 82c1: en-settings.js) are taken away for a while.
     const copy = test.info().outputPath(platform);
     cpSync(path.join(DIST, platform), copy, { recursive: true });
     const index = path.join(copy, 'index.html');
     const settingsJs = path.join(copy, 'settings.js');
+    const wordsJs = path.join(copy, 'en-settings.js');
     renameSync(settingsJs, `${settingsJs}.away`);
+    renameSync(wordsJs, `${wordsJs}.away`);
     const errors: string[] = [];
+    // The files the page asked for and didn't find, by name.
+    const missing: string[] = [];
     page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
     page.on('console', (message) => {
-      if (message.type() === 'error' && !message.text().includes('ERR_FILE_NOT_FOUND')) errors.push(`console: ${message.text()}`);
+      if (message.type() === 'error' && message.text().includes('ERR_FILE_NOT_FOUND')) missing.push(path.basename(message.location().url));
+      else if (message.type() === 'error') errors.push(`console: ${message.text()}`);
     });
+    const missed = (name: string): number => missing.filter((file) => file === name).length;
 
     // No parameters: what a TV opens (RELAY step 13a).
     await page.goto(pathToFileURL(index).href);
@@ -285,15 +292,24 @@ for (const platform of ['tizen', 'webos'] as const) {
     await remote.expectFocus('live/header/5');
     await expect(page.getByTestId('live')).toBeVisible();
     await remote.go('OK', 'lazy-loading/retry/0');
-    // The file is there now: "Try again" loads it and Settings opens, once, with no script tag left over.
+    // settings.js is there now, but not its English words (step 82c1): "Try again" asks for both and fails again.
+    await expect.poll(() => [missed('settings.js'), missed('en-settings.js')]).toEqual([2, 2]);
     renameSync(`${settingsJs}.away`, settingsJs);
+    await remote.go('OK', 'lazy-loading/retry/0');
+    await expect.poll(() => [missed('settings.js'), missed('en-settings.js')]).toEqual([2, 3]);
+    await expect(loading).toHaveAttribute('data-phase', 'failed');
+    await remote.expectFocus('lazy-loading/retry/0');
+    // Both files are there: "Try again" loads them and Settings opens, once, in English words, with no script tag left over.
+    renameSync(`${wordsJs}.away`, wordsJs);
     await remote.go('OK', SETTINGS_FIRST);
     await expect(page.getByTestId('settings-screen')).toBeVisible();
     await expect(page.getByTestId('settings')).toBeVisible();
+    await expect(page.getByTestId('settings')).toContainText(ENGLISH['settings.sources']);
+    await expect(page.getByTestId('settings')).not.toContainText('settings.sources');
     await pressBack(page, platform);
     await remote.expectFocus('live/header/5');
     await remote.go('OK', SETTINGS_FIRST);
-    expect(await page.evaluate(() => document.querySelectorAll('script[src="settings.js"]').length)).toBe(0);
+    expect(await page.evaluate(() => document.querySelectorAll('script[src="settings.js"], script[src="en-settings.js"]').length)).toBe(0);
     // Settings › "Language" (step 38d2): the built bundle switches to Arabic in place, the live screen too.
     await toSettingsRow(remote, 'language');
     await remote.go('OK', 'language/languages/0');

@@ -6,7 +6,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { stripIsolates } from '../packages/core/src/bidi';
 import type { PairPayload } from '../packages/protocol/src/pairing';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { phonePurpose, phoneSees, phoneSends } from '../tools/engines/src/pair-phone';
 import type { ConfigServer } from './config-server';
@@ -72,7 +72,7 @@ const panelLogin = (password: string): PairPayload => ({ v: 1, source: { type: '
 const playlist = (): string => `http://${host}/get.php?username=${U}&password=${P}&type=m3u_plus`;
 
 /** The pairing screen in its check mode, its code on show and polled; the API's session is a check's. */
-async function checkCode(page: Page, server: ConfigServer, words: typeof EN | typeof AR): Promise<string> {
+async function checkCode(page: Page, server: ConfigServer, words: typeof ENGLISH | typeof AR): Promise<string> {
   const pair = page.getByTestId('pair');
   await expect(pair).toHaveAttribute('data-purpose', 'check');
   const code = await shownCode(page);
@@ -148,19 +148,19 @@ test('sets a PIN from the rail with the panel\'s login sent from the phone, afte
       await remote.go('DOWN', 'pin-check/fields/2');
       await remote.go('DOWN', 'pin-check/actions/0');
       await remote.go('RIGHT', 'pin-check/actions/1');
-      expect(await text(page, 'source-login-phone')).toBe(EN['pinCheck.usePhone']);
-      expect(await text(page, 'source-login-cancel')).toBe(EN['action.cancel']);
+      expect(await text(page, 'source-login-phone')).toBe(ENGLISH['pinCheck.usePhone']);
+      expect(await text(page, 'source-login-cancel')).toBe(ENGLISH['action.cancel']);
       await remote.go('OK', 'pair/actions/0');
     });
 
-    const code = await checkCode(page, server, EN);
+    const code = await checkCode(page, server, ENGLISH);
     await shoot(page, 'parental-phone-code-en');
 
     await test.step('a wrong password from the phone: no_match there, the mismatch here; then a new code', async () => {
       await phoneSends(server.origin, code, panelLogin('not-the-password'));
       await expect(page.getByTestId('pair')).toHaveAttribute('data-view', 'mismatch', { timeout: 10_000 });
       await expect(page.getByTestId('pair')).toHaveAttribute('data-sent', 'no_match');
-      expect(await text(page, 'pair-mismatch')).toBe(EN['pair.mismatch']);
+      expect(await text(page, 'pair-mismatch')).toBe(ENGLISH['pair.mismatch']);
       await expect.poll(() => phoneSees(server.origin, code)).toEqual({ state: 'done', status: 'no_match' });
       await remote.expectFocus('pair/actions/0');
       await shoot(page, 'parental-phone-mismatch-en');
@@ -168,7 +168,7 @@ test('sets a PIN from the rail with the panel\'s login sent from the phone, afte
     });
 
     await test.step('the right login: match there, the new PIN here, which unlocks the session', async () => {
-      const again = await checkCode(page, server, EN);
+      const again = await checkCode(page, server, ENGLISH);
       expect(again).not.toBe(code);
       await phoneSends(server.origin, again, panelLogin(P));
       await remote.expectFocus('pin/pad/0');
@@ -179,7 +179,7 @@ test('sets a PIN from the rail with the panel\'s login sent from the phone, afte
       await typePin(remote, PIN);
       await expect(page.getByTestId('pin')).toHaveAttribute('data-purpose', 'again');
       await typePin(remote, PIN);
-      await expect.poll(() => chips(page)).toEqual([EN['category.all'], ...GROUPS, `open ${ADULT_GROUP}`, `locked ${EN['parental.lockAgain']}`]);
+      await expect.poll(() => chips(page)).toEqual([ENGLISH['category.all'], ...GROUPS, `open ${ADULT_GROUP}`, `locked ${ENGLISH['parental.lockAgain']}`]);
       await settled(live);
     });
   });

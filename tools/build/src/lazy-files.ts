@@ -28,6 +28,9 @@ export interface LazyRule {
  * - settings.js holds everything under apps/tv/src/settings/ and the legal text. What main.js
  *   keeps to open it is elsewhere (apps/tv/src/lazy/, the guide's MappingReading, the backup
  *   code's codeGroups).
+ * - en-settings.js holds Settings' English words (apps/tv/src/i18n/en-settings.ts, step 82c1: the
+ *   words only settings.js reads). A file of its own, since settings.js has no room for them:
+ *   main.tsx asks for it beside settings.js and adds the words before Settings paints.
  * - ar.js holds the Arabic catalog (step 61d): main.js keeps English, the fallback, and
  *   apps/tv/src/i18n/index.ts's `loadLanguage`.
  * - cities.js holds everything under apps/tv/src/cities/ (step 69c1: GeoNames' cities for prayer
@@ -55,6 +58,7 @@ export interface LazyRule {
 export const APP_LAZY: LazyRule = {
   files: [
     { file: 'settings.js', only: ['apps/tv/src/settings/', LEGAL_MODULE] },
+    { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts'] },
     { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts'] },
     { file: 'cities.js', only: ['apps/tv/src/cities/'] },
     { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts', 'packages/core/src/qr.licence.ts'] },

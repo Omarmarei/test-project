@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import type { Prayer } from '../packages/core/src/prayer-times';
 import { prayerTimes } from '../packages/core/src/prayer-times';
 import { stripIsolates } from '../packages/core/src/bidi';
@@ -92,7 +92,7 @@ for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
   { locale: 'ar-SA', tag: 'ar' },
 ] as const) {
-  const words = tag === 'ar' ? AR : EN;
+  const words = tag === 'ar' ? AR : ENGLISH;
   const forward = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
   test(`Settings › "Prayer times": a city by the picker, its country's method, today's times, a prayer moved (${locale})`, async ({ page }) => {

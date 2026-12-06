@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { prayerTimes } from '../packages/core/src/prayer-times';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { expectShown, shownAlert } from './alerts';
@@ -107,7 +107,7 @@ for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
   { locale: 'ar-SA', tag: 'ar' },
 ] as const) {
-  const words = tag === 'ar' ? AR : EN;
+  const words = tag === 'ar' ? AR : ENGLISH;
   const forward = tag === 'ar' ? 'LEFT' : 'RIGHT';
   const backward = tag === 'ar' ? 'RIGHT' : 'LEFT';
   /** "10 minutes" / «10 دقائق», as the "For" row says a length (Arabic: 10 takes "few", 15 "many"). */
@@ -277,8 +277,8 @@ test("a Pause with only the live list's preview on: it ends under the card, and 
   await clockTo(page, dhuhr + 1_000);
   await expectShown(page, ALERT_ID);
   const card = await shownAlert(page);
-  expect(card.message).toBe(EN['prayerAlert.paused'].replace('{time}', shown(dhuhr, 'en')).replace('{city}', LABEL.en).replace('{until}', shown(dhuhr + 5 * MINUTE, 'en')));
-  expect(card.labels).toEqual([EN['prayerAlert.resume']]);
+  expect(card.message).toBe(ENGLISH['prayerAlert.paused'].replace('{time}', shown(dhuhr, 'en')).replace('{city}', LABEL.en).replace('{until}', shown(dhuhr + 5 * MINUTE, 'en')));
+  expect(card.labels).toEqual([ENGLISH['prayerAlert.resume']]);
   await expect(html).not.toHaveAttribute('data-preview', 'on');
   await expect(column).toHaveAttribute('data-previews', '2');
 

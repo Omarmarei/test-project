@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { catalog, ordered, rows } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
@@ -162,7 +162,7 @@ async function backToRail(remote: RemoteDriver): Promise<void> {
 
 for (const locale of ['en-US', 'ar-SA'] as const) {
   const ar = locale === 'ar-SA';
-  const words = ar ? AR : EN;
+  const words = ar ? AR : ENGLISH;
   const tag = ar ? 'ar' : 'en';
   /** The list's new name, typed on the keyboard. */
   const named = ar ? 'رياضة' : 'Sport';

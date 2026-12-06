@@ -6,7 +6,7 @@ import { parseScenario } from '../apps/mock-provider/src/faults';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { colours } from './colours';
 import { nowTitles, ordered, rows } from './live-rows';
@@ -114,7 +114,7 @@ for (const [locale, lang] of [
     // The gone channel's requests: the browser logs each 404.
     const unexpected = (): string[] => errors.filter((e) => e.indexOf('status of 404') === -1);
     const ar = lang === 'ar';
-    const catalog = ar ? AR : EN;
+    const catalog = ar ? AR : ENGLISH;
     const remote = new RemoteDriver(page);
     const from = Date.now();
     const root = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
@@ -235,7 +235,7 @@ for (const { locale, tag } of [
   test(`"Preview while browsing" (step 67c2): off, the full-width list with its next column and no stream asked; on again, the box; kept through a restart (${locale})`, async ({ page }) => {
     test.setTimeout(150_000);
     const errors = trackErrors(page);
-    const words = tag === 'ar' ? AR : tag === 'en' ? EN : null;
+    const words = tag === 'ar' ? AR : tag === 'en' ? ENGLISH : null;
     const ar = tag === 'ar';
     const next = ar ? 'LEFT' : 'RIGHT';
     const back = ar ? 'RIGHT' : 'LEFT';
