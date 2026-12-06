@@ -47,6 +47,8 @@ async function service(): Promise<{ db: IDBDatabase; svc: QueryService; another:
 }
 
 const stored = async (db: IDBDatabase): Promise<ProfileDoc> => (await storedProfileDoc(db)) as ProfileDoc;
+const SWITCHED = { result: 'ok', waitMs: 0 };
+const NO_VIEWER = { result: 'no-viewer', waitMs: 0 };
 
 describe('QueryService: who is watching (step 81b1)', () => {
   it('serves the main viewer until another is chosen, and refuses an id that is no viewer', async () => {
@@ -55,12 +57,12 @@ describe('QueryService: who is watching (step 81b1)', () => {
     expect(await svc.viewer()).toBe('main');
     expect((await svc.profile())!.doc).toEqual(household());
 
-    expect(await svc.setViewer('nobody')).toBe(false);
-    expect(await svc.setViewer('Sara')).toBe(false);
-    expect(await svc.setViewer('')).toBe(false);
+    expect(await svc.setViewer('nobody')).toEqual(NO_VIEWER);
+    expect(await svc.setViewer('Sara')).toEqual(NO_VIEWER);
+    expect(await svc.setViewer('')).toEqual(NO_VIEWER);
     expect(await getValue<unknown>(db, STORE.kv, VIEWER_KEY)).toBeUndefined();
 
-    expect(await svc.setViewer('sara')).toBe(true);
+    expect(await svc.setViewer('sara')).toEqual(SWITCHED);
     expect(await svc.viewer()).toBe('sara');
     expect(await getValue<unknown>(db, STORE.kv, VIEWER_KEY)).toBe('sara');
     const doc = (await svc.profile())!.doc as ProfileDoc;
@@ -74,17 +76,17 @@ describe('QueryService: who is watching (step 81b1)', () => {
     expect(await stored(db)).toEqual(household());
 
     // A viewer with nothing of its own yet sees nothing of the others'.
-    expect(await svc.setViewer('guest')).toBe(true);
+    expect(await svc.setViewer('guest')).toEqual(SWITCHED);
     expect((await svc.profile())!.doc).toMatchObject({ favourites: [], progress: {}, shows: {}, channels: [] });
     expect(((await svc.profile())!.doc as ProfileDoc).favouriteLists).toBeUndefined();
-    expect(await svc.setViewer('main')).toBe(true);
+    expect(await svc.setViewer('main')).toEqual(SWITCHED);
     expect((await svc.profile())!.doc).toEqual(household());
   });
 
   it("keeps the choice for a new worker, and reads a viewer that is gone as the main viewer", async () => {
     const { db, svc, another } = await service();
     await saveProfile(db, household());
-    expect(await svc.setViewer('sara')).toBe(true);
+    expect(await svc.setViewer('sara')).toEqual(SWITCHED);
     const next = another();
     expect(await next.viewer()).toBe('sara');
     expect(((await next.profile())!.doc as ProfileDoc).favourites).toEqual([fav(news24)]);
@@ -108,7 +110,7 @@ describe('QueryService: who is watching (step 81b1)', () => {
   it("puts the viewer's edits in its own data, and shared edits in the shared fields", async () => {
     const { db, svc } = await service();
     await saveProfile(db, household());
-    expect(await svc.setViewer('sara')).toBe(true);
+    expect(await svc.setViewer('sara')).toEqual(SWITCHED);
 
     expect(await svc.editProfile({ kind: 'progress', key: 'x:a:movie:12', progress: at(3_000, 4) })).toBe(true);
     expect(await svc.editProfile({ kind: 'favourite', change: { op: 'add', list: 'm1', item: favItem(skiNews) } })).toBe(true);
@@ -144,16 +146,16 @@ describe('QueryService: who is watching (step 81b1)', () => {
     await saveProfile(db, household());
     const first = async (q: QueryService): Promise<string> => (await q.items((await q.search({ query: 'news' })).hits))[0]!.name;
     expect(await first(svc)).toBe('Ski News');
-    expect(await svc.setViewer('sara')).toBe(true);
+    expect(await svc.setViewer('sara')).toEqual(SWITCHED);
     expect(await first(svc)).toBe('News 24');
     // A new worker reads the choice at its load.
     expect(await first(another())).toBe('News 24');
     // An edit's favourites are the viewer's.
     const news9 = item('a', 'live', 5, 'News 9', 'UK | News');
-    expect(await svc.setViewer('guest')).toBe(true);
+    expect(await svc.setViewer('guest')).toEqual(SWITCHED);
     expect(await svc.editProfile({ kind: 'favourite', change: { op: 'newList', id: 'n1', name: null, item: favItem(news9) } })).toBe(true);
     expect(await first(svc)).toBe('News 9');
-    expect(await svc.setViewer('main')).toBe(true);
+    expect(await svc.setViewer('main')).toEqual(SWITCHED);
     expect(await first(svc)).toBe('Ski News');
   });
 
@@ -169,7 +171,7 @@ describe('QueryService: who is watching (step 81b1)', () => {
 
     expect(await svc.editProfile(add)).toBe(true);
     expect(Object.keys((await stored(db)).progress)).toHaveLength(VIEWER_CAPS.progress + 1);
-    expect(await svc.setViewer('sara')).toBe(true);
+    expect(await svc.setViewer('sara')).toEqual(SWITCHED);
     expect(await svc.editProfile(add)).toBe(true);
     const sara = (await stored(db)).viewers[1]!.data!.progress;
     expect(Object.keys(sara)).toHaveLength(VIEWER_CAPS.progress);

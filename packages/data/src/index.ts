@@ -132,6 +132,7 @@ export type {
   UnmatchedPage,
   UnmatchedRequest,
   UnlockAnswer,
+  ViewerAnswer,
   LockState,
 } from './query-service';
 export { GUIDE_CHANNELS_MAX_ROWS, GUIDE_MAX_READS, KEY_ITEMS_MAX, PROGRAMME_MATCHES_MAX, QueryService, UNLOCK_TRIES, UNLOCK_WAIT_MS, UNMATCHED_MAX_ROWS } from './query-service';

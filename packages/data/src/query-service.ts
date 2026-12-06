@@ -109,8 +109,8 @@ import {
 import { MAIN_VIEWER, VIEWER_KEY, asViewer, fromViewer, isViewerId, viewersOf } from './viewers';
 import type { ParentalState } from './parental';
 import { isPin, parentalOf } from './parental';
-import type { LoadedCategories } from './lock-view';
-import { LockView } from './lock-view';
+import type { KidsLocks, LoadedCategories } from './lock-view';
+import { LockView, kidsLocksOf } from './lock-view';
 import { pinHash, toBase64Url } from '@lablo/crypto';
 import type { ChannelEdit } from './channel-edits';
 import { channelEditsOf, cleanNamesOn } from './channel-edits';
@@ -408,6 +408,16 @@ export interface UnlockAnswer {
   waitMs: number;
 }
 
+/**
+ * `setViewer`'s answer (step 81b2): `ok`, switched; `no-viewer`, the id is no viewer of the
+ * profile. Leaving a kids viewer for an adult while a PIN is set: `pin`, none was given (no try
+ * counted); `wrong` or `wait`, as `checkPin`'s.
+ */
+export interface ViewerAnswer {
+  result: 'ok' | 'no-viewer' | 'pin' | 'wrong' | 'wait';
+  waitMs: number;
+}
+
 /** How parental control stands (step 38): a PIN set, this session unlocked, and the kinds with something locked. */
 export interface LockState {
   pin: boolean;
@@ -508,6 +518,9 @@ export class QueryService {
   private lockView: LockView | null = null;
   /** Who's watching (step 81b1): the `kv` record (`VIEWER_KEY`) read when first needed, then kept by `setViewer`. */
   private viewerRead: Promise<string> | null = null;
+  /** The watching viewer's allow-list when it is a kids viewer (step 81b2), and the edit number it was read at. */
+  private kids: KidsLocks | null = null;
+  private kidsFrom = 0;
 
   constructor(private readonly options: QueryServiceOptions) {
     this.cacheSize = Math.max(1, options.chunkCache ?? 16);
@@ -547,7 +560,7 @@ export class QueryService {
       profile: (): Promise<LoadedProfile | null> => this.profile(),
       editProfile: (edit: ProfileEdit): Promise<boolean> => this.editProfile(edit),
       viewer: (): Promise<string> => this.viewer(),
-      setViewer: (arg: { id: string }): Promise<boolean> => this.setViewer(arg.id),
+      setViewer: (arg: { id: string; pin?: string }): Promise<ViewerAnswer> => this.setViewer(arg.id, arg.pin),
       blocked: (arg: { urls: string[] }): Promise<boolean[]> => this.blocked(arg.urls),
       reloadConfig: (): Promise<number> => this.reloadConfig(),
       unlock: (arg: { pin: string }): Promise<UnlockAnswer> => this.unlock(arg.pin),
@@ -634,6 +647,7 @@ export class QueryService {
     const favourites = this.storedViewer().then((viewer) => readFavouriteKeys(db, viewer));
     const changes = readChannelChanges(db);
     const parental = readParental(db);
+    const kids = this.storedViewer().then((viewer) => (viewer === MAIN_VIEWER ? null : storedProfileDoc(db).then((doc) => kidsLocksOf(doc, viewer))));
     const sources = (await getSources(db)).sort((a, b) => (a.src < b.src ? -1 : a.src > b.src ? 1 : 0));
     const keys: { src: string; gen: number; kind: ContentKind }[] = [];
     for (const s of sources) if (s.gen > 0) for (const kind of CONTENT_KINDS) if ((s.counts[kind] ?? 0) > 0) keys.push({ src: s.src, gen: s.gen, kind });
@@ -658,6 +672,7 @@ export class QueryService {
     this.setFavouriteKeys(await favourites, offsetSeq);
     this.setChannelChanges(await changes, offsetSeq);
     this.setParental(await parental, offsetSeq);
+    this.setKids(await kids, offsetSeq);
     this.loadedCategories = keys.map((k, i) => ({ src: k.src, kind: k.kind, infos: cats[i] ?? [] }));
     this.lockView = null;
     this.sources = sources;
@@ -728,6 +743,14 @@ export class QueryService {
     this.dropLocks();
   }
 
+  /** The watching viewer's allow-list (step 81b2; `null`: an adult), read or written at edit number `seq` (an older read than the held one is dropped). */
+  private setKids(kids: KidsLocks | null, seq: number): void {
+    if (seq < this.kidsFrom) return;
+    this.kidsFrom = seq;
+    this.kids = kids;
+    this.dropLocks();
+  }
+
   /**
    * The changed channels, the locks or the session changed: the views built from them go, and the
    * lists of channels without a guide (outside a load, the caller bumps `version`: their rows may differ).
@@ -738,21 +761,21 @@ export class QueryService {
     this.unmatchedIndexes = new Map();
   }
 
-  /** The view of the changed channels over the loaded segments (the locked channels hidden while the session is locked). */
+  /** The view of the changed channels over the loaded segments (the locked channels hidden while the session is locked, and from a kids viewer always). */
   private channelView(): ChannelView {
-    if (this.view === null) this.view = new ChannelView(this.segments, this.channelEdits, this.cleanNames, !this.unlocked);
+    if (this.view === null) this.view = new ChannelView(this.segments, this.channelEdits, this.cleanNames, !this.unlocked || this.kids !== null);
     return this.view;
   }
 
-  /** The locks over the loaded catalogs. */
+  /** The locks over the loaded catalogs, a kids viewer's its allow-list. */
   private locks(): LockView {
-    if (this.lockView === null) this.lockView = new LockView(this.loadedCategories, this.parental, this.channelEdits);
+    if (this.lockView === null) this.lockView = new LockView(this.loadedCategories, this.parental, this.channelEdits, this.kids);
     return this.lockView;
   }
 
-  /** The locks while the session is locked; `null` while it is unlocked (nothing is kept back). */
+  /** The locks while the session is locked, or a kids viewer watches (step 81b2: the PIN opens nothing of its); `null` otherwise (nothing is kept back). */
   private gate(): LockView | null {
-    return this.unlocked ? null : this.locks();
+    return this.unlocked && this.kids === null ? null : this.locks();
   }
 
   private setUnlocked(on: boolean): void {
@@ -1165,7 +1188,7 @@ export class QueryService {
       if (req.sources.indexOf(keySource(key)) === -1 || found.indexOf(key) !== -1) continue;
       const ref = this.refOfKey(key, req.kind);
       // (A locked one takes no place among the first `limit`: `items` would give it as `null`.)
-      if (ref === null || (gate !== null && (gate.categoryLocked(ref.src, ref.kind, ref.catIdx) || gate.channelLocked(key)))) continue;
+      if (ref === null || (gate !== null && gate.keyLocked(ref.src, ref.kind, ref.catIdx, key))) continue;
       refs.push(ref);
       found.push(key);
     }
@@ -1247,7 +1270,7 @@ export class QueryService {
       const feeds = fed.get(link.epgSrc)?.get(link.channel);
       if (feeds === undefined) return;
       const ref = this.refOfKey(key, 'live');
-      if (ref === null || (gate !== null && (gate.categoryLocked(ref.src, ref.kind, ref.catIdx) || gate.channelLocked(key)))) return;
+      if (ref === null || (gate !== null && gate.keyLocked(ref.src, ref.kind, ref.catIdx, key))) return;
       feeds.push({ key, shift: this.shiftOf(link) });
     });
     return req.scans.map((scan) => {
@@ -1321,14 +1344,26 @@ export class QueryService {
 
   /**
    * Makes viewer `id` the one watching on this TV (step 81b1; 81c's picker): kept in `kv`, so
-   * `profile()` and every edit after it are that viewer's, and so are the favourites search boosts.
-   * Resolves `false` for an id that is no viewer of the profile.
+   * `profile()` and every edit after it are that viewer's, and so are the favourites search boosts
+   * and, for a kids viewer, the locks (step 81b2: its allow-list; a switch to one locks the session
+   * again). Leaving a kids viewer for an adult needs `pin` while a PIN is set (`checkPin`'s check,
+   * its wrong tries and wait shared); another kids viewer is free.
    */
-  async setViewer(id: string): Promise<boolean> {
-    if (!isViewerId(id)) return false;
+  async setViewer(id: string, pin?: string): Promise<ViewerAnswer> {
+    if (!isViewerId(id)) return { result: 'no-viewer', waitMs: 0 };
     const db = await this.db();
     const doc = await storedProfileDoc(db);
-    if (!viewersOf(doc).some((v) => v.id === id)) return false;
+    const viewers = viewersOf(doc);
+    const to = viewers.find((v) => v.id === id);
+    if (to === undefined) return { result: 'no-viewer', waitMs: 0 };
+    const current = await this.storedViewer();
+    const from = viewers.find((v) => v.id === current);
+    if (from !== undefined && from.kind === 'kids' && to.kind !== 'kids' && parentalOf(doc).pin !== null) {
+      if (pin === undefined) return { result: 'pin', waitMs: 0 };
+      const answer = await this.checkPin(pin);
+      // (`no-pin`: the PIN went since the read, so nothing holds the switch.)
+      if (answer.result === 'wrong' || answer.result === 'wait') return { result: answer.result, waitMs: answer.waitMs };
+    }
     // (The number and the viewer change together: an edit that started earlier, for the viewer
     // before, has a lower number, so its favourites never replace this viewer's.)
     const seq = ++this.offsetSeq;
@@ -1342,7 +1377,11 @@ export class QueryService {
       throw error;
     }
     this.setFavouriteKeys(favouriteKeysOf((doc === null ? null : asViewer(doc as ProfileDoc, id)) ?? doc), seq);
-    return true;
+    const kids = kidsLocksOf(doc, id);
+    if (kids !== null) this.setUnlocked(false);
+    this.setKids(kids, seq);
+    this.version += 1;
+    return { result: 'ok', waitMs: 0 };
   }
 
   /**
@@ -1361,6 +1400,9 @@ export class QueryService {
     const viewer = await this.storedViewer();
     /** The view as written: the viewer's own fields its, the rest shared. */
     let written: ProfileDoc | null = null;
+    /** The viewer it was, and the document as stored. */
+    let writer = MAIN_VIEWER;
+    let saved: ProfileDoc | null = null;
     const seq = ++this.offsetSeq;
     const wrote = await updateProfile(
       db,
@@ -1368,8 +1410,10 @@ export class QueryService {
         const view = asViewer(doc, viewer);
         const id = view === null ? MAIN_VIEWER : viewer;
         written = applyProfileEdit(view ?? doc, edit, viewerCaps(id));
+        writer = id;
         // (Nothing changed: nothing is written. `fromViewer` always makes a new document.)
-        return written === null ? null : fromViewer(written, id);
+        saved = written === null ? null : fromViewer(written, id);
+        return saved;
       },
       { create: true, now: this.clock() },
     );
@@ -1381,6 +1425,12 @@ export class QueryService {
       if (edit.kind === 'channel' || edit.kind === 'cleanNames') this.setChannelChanges({ edits: channelEditsOf(written), clean: cleanNamesOn(written) }, seq);
       // (A channel locked or a group's lock changed: the channels without a guide may differ, step 38.)
       if (edit.kind === 'channel' || edit.kind === 'parental') this.version += 1;
+      // A kids viewer sees its lists' items (step 81b2): its own favourites edit changes what.
+      const kids = edit.kind === 'favourite' && writer !== MAIN_VIEWER ? kidsLocksOf(saved, writer) : null;
+      if (kids !== null) {
+        this.setKids(kids, seq);
+        this.version += 1;
+      }
     }
     return wrote;
   }

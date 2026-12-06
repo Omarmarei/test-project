@@ -8,6 +8,7 @@ import type { StoredEpgMatch } from './epg-store';
 import { beginEpgGeneration, commitEpgGeneration, putEpgChannels } from './epg-store';
 import type { GuideScanFound } from './extras-service';
 import { openDatabase } from './idb';
+import { emptyProfile, saveProfile } from './profile';
 import type { ProgrammeMatches } from './query-service';
 import { PROGRAMME_MATCHES_MAX, QueryService } from './query-service';
 import { favItem, freshFactory, ingest, item } from './test-support';
@@ -107,6 +108,20 @@ describe('QueryService.programmeMatches', () => {
     // A channel the user locked.
     expect(await q.editProfile({ kind: 'channel', change: { op: 'lock', item: favItem(TV[2]!) } })).toBe(true);
     expect((await ask())[0]!.matches).toEqual([]);
+  });
+
+  it("gives a kids viewer only its allow-list's channels, whatever the session (step 81b2)", async () => {
+    const favs = [TV[2]!, TV[3]!].map((x) => ({ ...favItem(x), missingSince: null }));
+    const data = { favourites: favs, favouriteLists: [{ id: 'k', name: null, keys: [key(3), key(4)] }], progress: {}, shows: {}, channels: [] };
+    const kid = { id: 'kid', name: null, colour: 1, kind: 'kids' as const, data, kids: { lists: ['k'], groups: [{ src: 'tv', kind: 'live' as const, name: 'XXX Night' }] } };
+    await saveProfile(db, { ...emptyProfile(), viewers: [{ id: 'main', name: null, colour: 0, kind: 'adult' }, kid] });
+    expect(await q.setPin(PIN)).toBe(true);
+    expect(await q.unlock(PIN)).toEqual({ result: 'ok', waitMs: 0 });
+    expect(await q.setViewer('kid')).toEqual({ result: 'ok', waitMs: 0 });
+    expect(await q.unlock(PIN)).toEqual({ result: 'ok', waitMs: 0 });
+    // Channel 3 from its list; 4 (adult) neither from its list nor its group; 1 and 2 from neither.
+    const [answer] = await q.programmeMatches({ scans: [{ guides: [scanned('g', 1, [found('a.tv', 0, 30), found('b.tv', 0, 30)])] }] });
+    expect(shown(answer!)).toEqual(['3 0..30 b.tv 0']);
   });
 
   it("shifts by the guide's offset too", async () => {
