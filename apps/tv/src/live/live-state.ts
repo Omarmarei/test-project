@@ -10,6 +10,7 @@ import type { Focus, FocusBinding, Navigator, Screen, ScreenSpec, ZoneSpec } fro
 import { LAYOUT, SCREEN, bindFocus, createNavigator, fits } from '@lablo/ui';
 import type { FocusedChannel } from '../data/engine';
 import { mark } from '../marks';
+import type { Density } from '../player/appearance';
 import type { ArchiveProgramme } from '../player/catchup';
 import type { ZapList } from '../player/player-state';
 import { storedSources } from '../onboarding/engine-loader';
@@ -113,6 +114,19 @@ export function previewBox(rtl: boolean, storageLine: boolean): Rect {
 export const LIVE_BODY = SCREEN.height - 2 * SCREEN.safeY - LIVE.headerHeight - LIVE.headerGap;
 export const RAIL_VISIBLE = fits(LIVE_BODY, LAYOUT.railHeight, LIVE.railGap);
 export const CHANNELS_VISIBLE = fits(LIVE_BODY, LAYOUT.rowHeight, LIVE.rowGap);
+/**
+ * "List density: Compact" (step 82c2): one line per channel, 52 px rows (the number's 44 px line
+ * inside the focus ring) 4 px apart, so 15 in view; Larger text makes them 12 taller ones
+ * (`shownRows`). They fit under the storage line too (step 39s1), as the normal rows do.
+ */
+export const COMPACT_ROW = 52;
+export const COMPACT_GAP = 4;
+export const COMPACT_VISIBLE = fits(LIVE_BODY - LIVE.storageLine, COMPACT_ROW, COMPACT_GAP);
+
+/** The list's rows in view, their size and the gap between them at `density`. */
+export function channelRows(density: Density): { readonly visible: number; readonly size: number; readonly gap: number } {
+  return density === 'compact' ? { visible: COMPACT_VISIBLE, size: COMPACT_ROW, gap: COMPACT_GAP } : { visible: CHANNELS_VISIBLE, size: LAYOUT.rowHeight, gap: LIVE.rowGap };
+}
 
 /** Chunks (of up to 500 channels) the screen keeps; the query worker keeps its own 16. */
 export const CHUNK_CACHE = 8;
@@ -267,6 +281,8 @@ export interface LiveOptions {
   readonly preview?: (index: number | null) => void;
   /** "Preview while browsing" at the start (step 67c2; absent: on). */
   readonly previews?: boolean;
+  /** The list's density at the start (step 82c2; absent: normal). */
+  readonly density?: Density;
 }
 
 /** Where the search found a channel (step 28a: a `SearchHit`'s place, and the item's key). */
@@ -335,6 +351,10 @@ export interface Live {
   readonly previews: ReadonlySignal<boolean>;
   /** Settings › "Player" changed it: at once (a preview on ends; on again, the focused channel waits again). */
   setPreviews(on: boolean): void;
+  /** The list's density (step 82c2): Compact's one-line rows, more of them in view (`channelRows`). */
+  readonly density: ReadonlySignal<Density>;
+  /** Settings › "Appearance" changed it: the list's window is made again around the focused row. */
+  setDensity(value: Density): void;
   /**
    * Whether `row`'s channel may preview (step 67c): not radio, not in a group served adult or
    * locked (an unlocked session's), not one the user locked; and none while "Preview while
@@ -435,8 +455,9 @@ function railZone(count: number): ZoneSpec {
   return { kind: 'list', id: 'rail', axis: 'vertical', count, visible: RAIL_VISIBLE, neighbours: { end: 'channels', up: 'header' } };
 }
 
-function channelsZone(count: number): ZoneSpec {
-  return { kind: 'list', id: 'channels', axis: 'vertical', count, visible: CHANNELS_VISIBLE, neighbours: { start: 'rail', up: 'header' } };
+/** The list's zone: `visible` rows in view, by the density (step 82c2). */
+function channelsZone(count: number, visible: number): ZoneSpec {
+  return { kind: 'list', id: 'channels', axis: 'vertical', count, visible, neighbours: { start: 'rail', up: 'header' } };
 }
 
 function retryZone(count: number): ZoneSpec {
@@ -730,6 +751,9 @@ export function createLive(options: LiveOptions): Live {
   let previewOn = false;
   /** "Preview while browsing" (step 67c2). */
   const previews = signal(options.previews !== false);
+  /** The list's density (step 82c2): the rows in view follow it. */
+  const density = signal<Density>(options.density === 'compact' ? 'compact' : 'normal');
+  const channelsVisible = (): number => channelRows(density.peek()).visible;
   /** Why the last preview ended by itself (step 67d2; `null` once a key came). */
   const previewRest = signal<PreviewRest | null>(null);
   /** The row a refresh looks for the focused channel from (`-1`: none): the preview holds there meanwhile. */
@@ -791,7 +815,7 @@ export function createLive(options: LiveOptions): Live {
             rows.places.push(keys.indexOf(found[b]![i]!.key));
           }
         }
-        home.update(channelsZone(rows.items.length));
+        home.update(channelsZone(rows.items.length, channelsVisible()));
         bump();
         afterChange();
       },
@@ -812,7 +836,8 @@ export function createLive(options: LiveOptions): Live {
   /** The rows the window shows, and one window either side of it (read ahead). */
   const wanted = (): { from: number; to: number; showFrom: number; showTo: number } => {
     const top = Math.max(0, home.position('channels').top);
-    return { from: top - CHANNELS_VISIBLE, to: top + 2 * CHANNELS_VISIBLE, showFrom: top, showTo: top + CHANNELS_VISIBLE };
+    const visible = channelsVisible();
+    return { from: top - visible, to: top + 2 * visible, showFrom: top, showTo: top + visible };
   };
 
   /** Reads chunk `ref` for load `seq`, or joins its read already running; settles once it is in. */
@@ -1267,7 +1292,7 @@ export function createLive(options: LiveOptions): Live {
     setList(picked);
     // Back to the top first, so no step reads chunks for the old window in the new list.
     home.reset('channels');
-    home.update(channelsZone(rowCount()));
+    home.update(channelsZone(rowCount(), channelsVisible()));
     home.focus('channels', 0);
   };
 
@@ -1353,7 +1378,7 @@ export function createLive(options: LiveOptions): Live {
         if (wantCategory !== null) category.value = Math.max(0, findEntry(entries, wantCategory));
         wantCategory = null;
         if (entries.length > 0) showCategory(Math.min(category.value, entries.length - 1));
-        else home.update(channelsZone(0));
+        else home.update(channelsZone(0, channelsVisible()));
         mark('lablo:live-ready');
         settle();
         afterChange();
@@ -1405,13 +1430,13 @@ export function createLive(options: LiveOptions): Live {
         if (entries.length === 0) {
           // The old index stays, unread: nothing reads an index while the screen is empty.
           status.value = 'empty';
-          home.update(channelsZone(0));
+          home.update(channelsZone(0, channelsVisible()));
         } else {
           status.value = 'ready';
           const pick = keep === null ? 0 : Math.max(0, findEntry(entries, keep));
           category.value = pick;
           setList(entries[pick]!);
-          home.update(channelsZone(rowCount()));
+          home.update(channelsZone(rowCount(), channelsVisible()));
         }
         // (No bump: the new rail redraws the screen, and each chunk read bumps.)
         settle();
@@ -1474,7 +1499,7 @@ export function createLive(options: LiveOptions): Live {
   const nav = createNavigator({
     root: {
       id: 'live',
-      zones: [railZone(0), channelsZone(0), retryZone(0), headerZone((viewerSwitch ? 7 : 6) - (kids ? 1 : 0))],
+      zones: [railZone(0), channelsZone(0, channelsVisible()), retryZone(0), headerZone((viewerSwitch ? 7 : 6) - (kids ? 1 : 0))],
       initial: 'channels',
       onIntent: (intent, focus) => {
         // Back in the list goes to the rail, on the category on show.
@@ -1573,6 +1598,15 @@ export function createLive(options: LiveOptions): Live {
       if (on === previews.peek()) return;
       previews.value = on;
       previewChanged();
+    },
+    density,
+    setDensity(value: Density): void {
+      if (value === density.peek()) return;
+      density.value = value;
+      // The zone with the new rows in view: its window moves only as far as the focused row needs.
+      home.update(channelsZone((home.zone('channels') as { count: number }).count, channelsVisible()));
+      // A window of more rows reads their chunks and asks their now/next (no focus moved: no subscriber ran).
+      afterChange();
     },
     previewChanged,
     previewRest,

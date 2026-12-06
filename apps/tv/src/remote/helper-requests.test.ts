@@ -64,6 +64,7 @@ function setup(options: { readonly noSettings?: boolean } = {}) {
           captionColor: 'cyan',
           largeText: state.large,
           theme: 'dark',
+          density: 'normal',
         };
       },
       setLargeText: (on) => {

@@ -3,13 +3,18 @@ import type { CategoryInfo, EpgNowNext, LoadedProfile, ShortEpgNowNext, SourceRe
 import type { KeyItemsRequest, LockState, NumberRequest, NumberedChannel } from '@lablo/data/client';
 import { channelEditsOf } from '@lablo/data/client';
 import type { Intent, RootBackPolicy } from '@lablo/platform-api';
-import { LAYOUT, SCREEN, listHeight } from '@lablo/ui';
+import { LARGE_TEXT_ROWS, LAYOUT, SCREEN, listHeight, setRowScale, shownRowSize, shownRows } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FocusedChannel } from '../data/engine';
+import type { Density } from '../player/appearance';
 import type { LiveEngine, LiveRow, RailRef, Timers } from './live-state';
 import {
   CHANNELS_VISIBLE,
   CHUNK_CACHE,
+  COMPACT_GAP,
+  COMPACT_ROW,
+  COMPACT_VISIBLE,
+  channelRows,
   HEADER_GUIDE,
   HEADER_HOME,
   HEADER_MOVIES,
@@ -297,6 +302,7 @@ async function setup(
     favourite?: (item: CatalogItem) => void;
     preview?: (index: number | null) => void;
     previews?: boolean;
+    density?: Density;
   } = {},
 ) {
   const engine = options.engine ?? new FakeEngine();
@@ -324,6 +330,7 @@ async function setup(
     ...(options.favourite === undefined ? {} : { favourite: options.favourite }),
     ...(options.preview === undefined ? {} : { preview: options.preview }),
     ...(options.previews === undefined ? {} : { previews: options.previews }),
+    ...(options.density === undefined ? {} : { density: options.density }),
   });
   if (options.settle !== false) await flush();
   const at = (): string => {
@@ -334,11 +341,12 @@ async function setup(
     for (const key of keys) live.nav.handle(key);
     await flush();
   };
-  /** The window's rows as `number name`, `…` while loading. */
+  /** The window's rows as `number name`, `…` while loading (the zone's rows in view: the density's, step 82c2). */
   const rows = (): string[] => {
     const top = live.home.position('channels').top;
+    const visible = (live.home.zone('channels') as { visible: number }).visible;
     const out: string[] = [];
-    for (let i = top; i < top + CHANNELS_VISIBLE; i += 1) {
+    for (let i = top; i < top + visible; i += 1) {
       const row = live.row(i);
       if (live.row(i) === null && i >= (live.home.zone('channels') as { count: number }).count) break;
       out.push(row === null ? '…' : `${row.number} ${row.item.name}`);
@@ -369,6 +377,24 @@ describe('the live screen’s layout numbers', () => {
     const body = LIVE_BODY - LIVE.storageLine;
     expect(listHeight(RAIL_VISIBLE, LAYOUT.railHeight, LIVE.railGap)).toBeLessThanOrEqual(body);
     expect(listHeight(CHANNELS_VISIBLE, LAYOUT.rowHeight, LIVE.rowGap)).toBeLessThanOrEqual(body);
+    expect(listHeight(COMPACT_VISIBLE, COMPACT_ROW, COMPACT_GAP)).toBeLessThanOrEqual(body);
+  });
+
+  it('fits 15 compact rows (step 82c2), 12 with Larger text, each with room for the number\'s line inside its ring', () => {
+    expect(channelRows('normal')).toEqual({ visible: CHANNELS_VISIBLE, size: LAYOUT.rowHeight, gap: LIVE.rowGap });
+    expect(channelRows('compact')).toEqual({ visible: 15, size: 52, gap: 4 });
+    expect(COMPACT_VISIBLE).toBe(15);
+    expect(listHeight(COMPACT_VISIBLE + 1, COMPACT_ROW, COMPACT_GAP)).toBeGreaterThan(LIVE_BODY - LIVE.storageLine);
+    // The number's line (the heading's, 44 px; 55 px with Larger text) inside the 4 px ring.
+    expect(COMPACT_ROW - 8).toBeGreaterThanOrEqual(44);
+    setRowScale(LARGE_TEXT_ROWS);
+    try {
+      expect(shownRows(COMPACT_VISIBLE)).toBe(12);
+      expect(shownRowSize(COMPACT_VISIBLE, COMPACT_ROW, COMPACT_GAP)).toBe(66);
+      expect(shownRowSize(COMPACT_VISIBLE, COMPACT_ROW, COMPACT_GAP) - 8).toBeGreaterThanOrEqual(55);
+    } finally {
+      setRowScale(1);
+    }
   });
 });
 
@@ -3938,5 +3964,76 @@ describe('a preview left resting (RELAY step 67d2)', () => {
     t.clock.advance(10 * PREVIEW_DELAY_MS);
     expect(t.asked).toEqual([0]);
     expect(t.live.previewRest.value).toBeNull();
+  });
+});
+
+describe('"List density" (RELAY step 82c2)', () => {
+  const visible = (t: { live: { home: { zone(id: string): unknown } } }): number => (t.live.home.zone('channels') as { visible: number }).visible;
+
+  it('starts Compact with 15 rows in view: the zone, the rows read and their now/next', async () => {
+    const t = await setup({ density: 'compact' });
+    expect(t.live.density.value).toBe('compact');
+    expect(visible(t)).toBe(15);
+    expect(t.rows()).toHaveLength(15);
+    expect(t.rows().every((r) => r !== '…')).toBe(true);
+    t.clock.advance(GUIDE_DELAY_MS);
+    await flush();
+    expect(t.engine.nowNextCalls).toHaveLength(1);
+    expect(t.engine.nowNextCalls[0]).toHaveLength(15);
+    // Normal (absent) is 9.
+    const normal = await setup();
+    expect(normal.live.density.value).toBe('normal');
+    expect(visible(normal)).toBe(CHANNELS_VISIBLE);
+  });
+
+  it('a change from Settings makes the zone again around the focused row, reads the rows now in view and asks their now/next', async () => {
+    const t = await setup();
+    t.clock.advance(GUIDE_DELAY_MS);
+    await flush();
+    expect(t.engine.nowNextCalls.map((keys) => keys.length)).toEqual([9]);
+    await t.press(...Array.from({ length: 12 }, () => 'DOWN' as const));
+    expect(t.at()).toBe('live · channels 12');
+    expect(t.live.home.position('channels').top).toBe(4);
+    // The moves' now/next asked: nothing waits when the density changes.
+    t.clock.advance(GUIDE_DELAY_MS);
+    await flush();
+    const before = t.engine.nowNextCalls.length;
+    t.live.setDensity('compact');
+    await flush();
+    expect(t.live.density.value).toBe('compact');
+    expect(visible(t)).toBe(15);
+    // The focused row was in view: the window stays where it was, six rows longer.
+    expect(t.at()).toBe('live · channels 12');
+    expect(t.live.home.position('channels').top).toBe(4);
+    expect(t.rows()).toHaveLength(15);
+    expect(t.rows().every((r) => r !== '…')).toBe(true);
+    t.clock.advance(GUIDE_DELAY_MS);
+    await flush();
+    expect(t.engine.nowNextCalls).toHaveLength(before + 1);
+    expect(t.engine.nowNextCalls[before]).toContain(t.live.row(18)!.item.key);
+    // Down to row 14, then Normal again: the window moves only as far as the focused row needs.
+    await t.press('DOWN', 'DOWN');
+    expect(t.live.home.position('channels').top).toBe(4);
+    t.live.setDensity('normal');
+    await flush();
+    expect(visible(t)).toBe(CHANNELS_VISIBLE);
+    expect(t.at()).toBe('live · channels 14');
+    expect(t.live.home.position('channels').top).toBe(6);
+    // The same value again changes nothing.
+    const zone = t.live.home.zone('channels');
+    t.live.setDensity('normal');
+    expect(t.live.home.zone('channels')).toBe(zone);
+  });
+
+  it('with Larger text a compact window shows 12 rows: the focus scrolls by them', async () => {
+    setRowScale(LARGE_TEXT_ROWS);
+    try {
+      const t = await setup({ density: 'compact' });
+      await t.press(...Array.from({ length: 12 }, () => 'DOWN' as const));
+      expect(t.at()).toBe('live · channels 12');
+      expect(t.live.home.position('channels').top).toBe(1);
+    } finally {
+      setRowScale(1);
+    }
   });
 });

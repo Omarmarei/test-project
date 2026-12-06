@@ -77,7 +77,7 @@ describe("the settings list's window (RELAY step 38c1)", () => {
     expect(rowIds(middle)[0]).toBe('settings-viewerList');
     expect(textOf(byTestId(middle, 'settings-viewerList')[0])).toBe('ViewersAdd a viewer, or change a name or a colour');
     expect(rowIds(middle).slice(1, 4)).toEqual(['settings-player', 'settings-appearance', 'settings-language']);
-    expect(textOf(byTestId(middle, 'settings-appearance')[0])).toBe('AppearanceTheme and larger text');
+    expect(textOf(byTestId(middle, 'settings-appearance')[0])).toBe('AppearanceTheme, larger text and list density');
     expect(textOf(byTestId(middle, 'settings-remote')[0])).toBe('Phone remoteUse your phone as a remote for this TV');
     expect(textOf(byTestId(middle, 'settings-helpers')[0])).toBe('Trusted phonesPhones that can help with Lablo on this TV from anywhere');
     expect(textOf(byTestId(last, 'settings-licence')[0])).toBe('LicenceYour trial or licence, and the TVs on it');

@@ -35,7 +35,8 @@ import { misfits } from './text-fit';
  * cell on air's menu (step 66c), a programme to come's details with "Remind me" and "Reminder
  * set" and the cap's line (step 68b1: the reminder taken out again, so no later clock jump alerts), the live list's preview with its failure line (step 67b: stream
  * 104, row 5, is gone from the panel, as in player.spec.ts) and with "Preview while browsing" off
- * (step 67c2: the list at its full width with its next column), movies and a film, series and a
+ * (step 67c2: the list at its full width with its next column), the list at "List density: Compact" beside the
+ * preview and at full width (step 82c2: one-line rows; the programme on now only at full width), movies and a film, series and a
  * show, home, home's "Coming up for you" and a programme's details over it (step 68e2: three
  * reminders written into the profile, one on a channel with no logo, its name drawn instead; taken
  * out again after the look), search (empty, with results, and the app's own keyboard), the city
@@ -264,19 +265,33 @@ for (const { locale, tag } of [
         await look('live-preview');
       });
 
+      /** Settings › Player's ninth row, OK (On and Off go round), then back on the list's first channel. */
+      const toggle = async (value: 'on' | 'off'): Promise<void> => {
+        await openSettings(remote, next);
+        await toSettingsRow(remote, 'player');
+        await remote.go('OK', 'player-settings/rows/0');
+        for (let i = 1; i <= 8; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
+        await remote.press('OK');
+        await expect(page.getByTestId('player-settings-preview')).toHaveAttribute('data-value', value);
+        await remote.go('BACK', settingsRow('player'));
+        await remote.go('BACK', 'live/header/5');
+        await remote.go('DOWN', 'live/channels/0');
+      };
+      /** Settings › Appearance's third row, "List density" (step 82c2), OK (Normal and Compact go round), then back on the list's first channel. */
+      const density = async (value: 'normal' | 'compact'): Promise<void> => {
+        await openSettings(remote, next);
+        await toSettingsRow(remote, 'appearance');
+        await remote.go('OK', 'appearance/rows/0');
+        await remote.go('DOWN', 'appearance/rows/1');
+        await remote.go('DOWN', 'appearance/rows/2');
+        await remote.press('OK');
+        await expect(page.getByTestId('player-settings-density')).toHaveAttribute('data-value', value);
+        await remote.go('BACK', settingsRow('appearance'));
+        await remote.go('BACK', 'live/header/5');
+        await remote.go('DOWN', 'live/channels/0');
+      };
+
       await test.step('"Preview while browsing" off: the list at its full width with its next column (step 67c2)', async () => {
-        /** Settings › Player's ninth row, OK (On and Off go round), then back on the list's first channel. */
-        const toggle = async (value: 'on' | 'off'): Promise<void> => {
-          await openSettings(remote, next);
-          await toSettingsRow(remote, 'player');
-          await remote.go('OK', 'player-settings/rows/0');
-          for (let i = 1; i <= 8; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
-          await remote.press('OK');
-          await expect(page.getByTestId('player-settings-preview')).toHaveAttribute('data-value', value);
-          await remote.go('BACK', settingsRow('player'));
-          await remote.go('BACK', 'live/header/5');
-          await remote.go('DOWN', 'live/channels/0');
-        };
         await fresh();
         await toggle('off');
         await expect(page.getByTestId('live-preview')).toHaveCount(0);
@@ -284,6 +299,23 @@ for (const { locale, tag } of [
         await look('live-no-preview');
         await toggle('on');
         await expect(page.getByTestId('live-preview')).toHaveCount(1);
+      });
+
+      await test.step('"List density: Compact" (step 82c2): one-line rows beside the preview (no programme), then at full width (the programme on now)', async () => {
+        await fresh();
+        await density('compact');
+        const list = page.getByTestId('channels');
+        await expect(list).toHaveClass(/live__channels--compact/);
+        await expect(page.getByTestId('live-preview')).toHaveCount(1);
+        await expect(list.locator('.z-row__now')).toHaveCount(0);
+        await look('live-compact');
+        await toggle('off');
+        await expect(list.locator('.z-row__now').first()).toBeVisible({ timeout: 10_000 });
+        await expect(list.locator('.z-row__next')).toHaveCount(0);
+        await look('live-compact-wide');
+        await toggle('on');
+        await density('normal');
+        await expect(list).not.toHaveClass(/live__channels--compact/);
       });
 
       await test.step('movies and a film, series and a show, home', async () => {
