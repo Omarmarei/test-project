@@ -165,7 +165,11 @@ test('in Arabic: the card for a blocked server', async ({ page }) => {
     await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=ar-SA&api=${encodeURIComponent(server.origin)}`);
     await configFresh(page);
     await serveBlocklist(page, server, BLOCKS_MOCK, 1_000);
+    // OK on the first channel once it holds the focus (CI pressed it before; leg 372), and the
+    // play asked before the card is looked for: a failure says whether the player opened at all.
+    await remote.expectFocus('live/channels/0');
     await remote.press('OK');
+    await expect(page.getByTestId('player')).toHaveAttribute('data-plays', '1');
     await blockedCard(remote, 'ar', 1);
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await shoot(page, 'config-blocked-play-ar');
