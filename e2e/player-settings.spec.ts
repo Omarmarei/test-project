@@ -95,14 +95,14 @@ for (const { locale, tag } of [
     const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
     await settled(live);
 
-    await test.step('the row, between "Parental control" and "Language"', async () => {
+    await test.step('the row, between "Viewers" and "Appearance" (step 82b)', async () => {
       await openSettings(remote, next);
       await toSettingsRow(remote, 'player');
       if (words !== null) {
         expect(await text(page, '[data-testid=settings-player] .settings__name')).toBe(words['settings.player']);
         expect(await text(page, '[data-testid=settings-player] .settings__hint')).toBe(words['settings.playerHint']);
       }
-      await remote.go('DOWN', settingsRow('language'));
+      await remote.go('DOWN', settingsRow('appearance'));
       await remote.go('UP', settingsRow('player'));
     });
 

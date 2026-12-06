@@ -1004,6 +1004,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
           captionBg: memory.captionBackground(),
           captionColor: memory.captionColor(),
           largeText: memory.largeText(),
+          theme: memory.theme(),
         };
       },
       setAudio: (lang) => memory.setAudioLang(lang),
@@ -1034,6 +1035,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       setLargeText: (on) => {
         memory.setLargeText(on);
         appearance.setLargeText(on);
+      },
+      // Settings › "Appearance" (step 82b): the theme, the profile's and shown at once.
+      setTheme: (value) => {
+        memory.setTheme(value);
+        appearance.setTheme(value);
       },
     },
     // A login given again (step 32d4b): the source's own refresh with the schedule held (the

@@ -3,8 +3,8 @@ import { signal } from '@preact/signals';
 import type { PictureMode } from '@lablo/player';
 import type { Navigator, ScreenSpec } from '@lablo/ui';
 import type { TrackLang } from '../player/player-memory';
-import type { CaptionBackground, CaptionColor } from '../player/appearance';
-import { CAPTION_BACKGROUNDS, CAPTION_COLORS } from '../player/appearance';
+import type { CaptionBackground, CaptionColor, Theme } from '../player/appearance';
+import { CAPTION_BACKGROUNDS, CAPTION_COLORS, THEMES } from '../player/appearance';
 import type { SubtitleSize } from '../player/track-menu';
 import { DEFAULT_SUBTITLE_SIZE, SUBTITLE_SIZES } from '../player/track-menu';
 import type { SleepTimer } from '../player/watch-guard';
@@ -42,21 +42,32 @@ import { SETTINGS_VISIBLE } from './settings-window';
  * the settings list does. "Accessibility"'s page shares the values and their changes: it opens
  * only from this page, so the values it shows are the ones this page read at its opening.
  *
+ * Settings › "Appearance" (step 82b) is a third page of the same values, opened from its own
+ * Settings row (`openAppearance`): the theme (Dark, Light, High contrast, Black; the player stays
+ * dark in each), then "Larger text", the same setting as Accessibility's row. Both are the
+ * profile's (`player.options`, each TV's own) and shown at once.
+ *
  * Main-safe as the settings are: no `trim`, `.sort(`, regex or object spread.
  */
 
 export const PLAYER_SETTINGS_SCREEN = 'player-settings';
 /** "Accessibility"'s page (step 55), over Settings › "Player". */
 export const PLAYER_ACCESS_SCREEN = 'player-access';
+/** Settings › "Appearance"'s page (step 82b), over the settings list. */
+export const APPEARANCE_SCREEN = 'appearance';
 
 /** "Accessibility"'s rows (step 43's, on their own page since step 55). */
 export type PlayerAccessRow = 'captionBg' | 'captionColor' | 'largeText';
 export const PLAYER_ACCESS_ROWS: readonly PlayerAccessRow[] = ['captionBg', 'captionColor', 'largeText'];
 
-/** The rows with a value, on either page. */
-export type PlayerValueRow = 'audio' | 'subtitles' | 'size' | 'picture' | 'clock' | 'still' | 'sleep' | 'buffer' | 'preview' | PlayerAccessRow;
+/** "Appearance"'s rows (step 82b): the theme, then "Larger text" (Accessibility's too). */
+export type AppearanceRow = 'theme' | 'largeText';
+export const APPEARANCE_ROWS: readonly AppearanceRow[] = ['theme', 'largeText'];
+
+/** The rows with a value, on any of the pages. */
+export type PlayerValueRow = 'audio' | 'subtitles' | 'size' | 'picture' | 'clock' | 'still' | 'sleep' | 'buffer' | 'preview' | PlayerAccessRow | AppearanceRow;
 /** Settings › "Player"'s rows: the values, then "Accessibility", which opens its page. */
-export type PlayerSettingsRow = Exclude<PlayerValueRow, PlayerAccessRow> | 'access';
+export type PlayerSettingsRow = Exclude<PlayerValueRow, PlayerAccessRow | AppearanceRow> | 'access';
 export const PLAYER_SETTINGS_ROWS: readonly PlayerSettingsRow[] = ['audio', 'subtitles', 'size', 'picture', 'clock', 'still', 'sleep', 'buffer', 'preview', 'access'];
 
 /** The languages the audio and subtitle rows go round: `null` ("Same as the app", "Off") first. */
@@ -91,6 +102,8 @@ export interface PlayerValues {
   readonly captionBg: CaptionBackground;
   readonly captionColor: CaptionColor;
   readonly largeText: boolean;
+  /** Step 82b: the app's colours. */
+  readonly theme: Theme;
 }
 
 /** What main gives (step 38d3): the player's values and their changes. */
@@ -114,6 +127,7 @@ export interface PlayerSettingsOptions {
   setCaptionBg(value: CaptionBackground): void;
   setCaptionColor(value: CaptionColor): void;
   setLargeText(on: boolean): void;
+  setTheme(value: Theme): void;
 }
 
 export interface PlayerSettings {
@@ -128,16 +142,20 @@ export interface PlayerSettings {
   readonly captionBg: ReadonlySignal<CaptionBackground>;
   readonly captionColor: ReadonlySignal<CaptionColor>;
   readonly largeText: ReadonlySignal<boolean>;
+  readonly theme: ReadonlySignal<Theme>;
   /** The sleep timer as it stands (main's `sleep`). */
   sleep(): SleepTimer | null;
   /** The picture modes the page offers (read at each opening). */
   readonly modes: ReadonlySignal<readonly PictureMode[]>;
   /** Opens the page over the settings, its values read again. */
   open(): void;
+  /** Opens "Appearance"'s page over the settings (step 82b), its values read again. */
+  openAppearance(): void;
 }
 
-/** A row of either page by the focus's place: Settings › "Player"'s, or "Accessibility"'s. */
-function rowAt(screen: string, index: number): PlayerSettingsRow | PlayerAccessRow | undefined {
+/** A row of any page by the focus's place: Settings › "Player"'s, "Accessibility"'s or "Appearance"'s. */
+function rowAt(screen: string, index: number): PlayerSettingsRow | PlayerAccessRow | AppearanceRow | undefined {
+  if (screen === APPEARANCE_SCREEN) return APPEARANCE_ROWS[index];
   return screen === PLAYER_ACCESS_SCREEN ? PLAYER_ACCESS_ROWS[index] : PLAYER_SETTINGS_ROWS[index];
 }
 
@@ -174,8 +192,9 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
   const captionBg = signal<CaptionBackground>('dark');
   const captionColor = signal<CaptionColor>('white');
   const largeText = signal(false);
+  const theme = signal<Theme>('dark');
 
-  const change = (row: PlayerSettingsRow | PlayerAccessRow | undefined, step: 0 | 1 | -1): void => {
+  const change = (row: PlayerSettingsRow | PlayerAccessRow | AppearanceRow | undefined, step: 0 | 1 | -1): void => {
     if (row === 'audio') move(audio, TRACK_CHOICES, step, (lang) => options.setAudio(lang));
     else if (row === 'subtitles') move(subtitles, TRACK_CHOICES, step, (lang) => options.setSubtitles(lang));
     else if (row === 'size') move(size, SUBTITLE_SIZES, step, (next) => options.setSize(next));
@@ -187,6 +206,7 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
     else if (row === 'captionBg') move(captionBg, CAPTION_BACKGROUNDS, step, (value) => options.setCaptionBg(value));
     else if (row === 'captionColor') move(captionColor, CAPTION_COLORS, step, (value) => options.setCaptionColor(value));
     else if (row === 'largeText') move(largeText, CLOCK_CHOICES, step, (on) => options.setLargeText(on));
+    else if (row === 'theme') move(theme, THEMES, step, (value) => options.setTheme(value));
     else if (row === 'sleep') {
       // The sleep timer is the player's: the row shows what main says, and a new value starts it from now.
       const set = options.sleep();
@@ -194,6 +214,29 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
       const next = nextValue(SLEEP_CHOICES, minutes, step);
       if (next !== minutes) options.setSleep(next);
     }
+  };
+
+  /** The values read again (at each page's opening). */
+  const read = (): void => {
+    const now = options.values();
+    audio.value = now.audio;
+    subtitles.value = now.subtitles;
+    size.value = now.size;
+    picture.value = now.picture;
+    clock.value = now.clock;
+    still.value = now.still;
+    buffer.value = now.buffer;
+    preview.value = now.preview;
+    captionBg.value = now.captionBg;
+    captionColor.value = now.captionColor;
+    largeText.value = now.largeText;
+    theme.value = now.theme;
+  };
+  const onIntent: ScreenSpec['onIntent'] = (intent, focus) => {
+    if (intent !== 'LEFT' && intent !== 'RIGHT') return false;
+    // RIGHT goes towards the reading end in English, LEFT in Arabic ("Accessibility"'s row has no value: nothing moves).
+    change(rowAt(focus.screen, focus.index), (intent === 'RIGHT') === (focus.dir === 'ltr') ? 1 : -1);
+    return true;
   };
 
   return {
@@ -208,28 +251,21 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
     captionBg,
     captionColor,
     largeText,
+    theme,
     sleep: () => options.sleep(),
     modes,
+    openAppearance(): void {
+      read();
+      nav.push({
+        id: APPEARANCE_SCREEN,
+        zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: APPEARANCE_ROWS.length, visible: SETTINGS_VISIBLE }],
+        onIntent,
+        onSelect: (focus) => change(rowAt(focus.screen, focus.index), 0),
+      });
+    },
     open(): void {
       modes.value = options.modes();
-      const now = options.values();
-      audio.value = now.audio;
-      subtitles.value = now.subtitles;
-      size.value = now.size;
-      picture.value = now.picture;
-      clock.value = now.clock;
-      still.value = now.still;
-      buffer.value = now.buffer;
-      preview.value = now.preview;
-      captionBg.value = now.captionBg;
-      captionColor.value = now.captionColor;
-      largeText.value = now.largeText;
-      const onIntent: ScreenSpec['onIntent'] = (intent, focus) => {
-        if (intent !== 'LEFT' && intent !== 'RIGHT') return false;
-        // RIGHT goes towards the reading end in English, LEFT in Arabic ("Accessibility"'s row has no value: nothing moves).
-        change(rowAt(focus.screen, focus.index), (intent === 'RIGHT') === (focus.dir === 'ltr') ? 1 : -1);
-        return true;
-      };
+      read();
       nav.push({
         id: PLAYER_SETTINGS_SCREEN,
         zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: PLAYER_SETTINGS_ROWS.length, visible: SETTINGS_VISIBLE }],

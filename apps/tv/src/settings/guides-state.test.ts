@@ -1172,7 +1172,7 @@ describe('the settings screen', () => {
       telemetry: { engine: switchEngine, setOn },
     });
     expect(both.items).toEqual(['sources', 'guides', 'groups', 'channels', 'backup', 'telemetry', 'help', 'about']);
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'viewerList', 'player', 'language', 'remote', 'helpers', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence', 'viewers']);
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'viewerList', 'player', 'appearance', 'language', 'remote', 'helpers', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence', 'viewers']);
     both.dispose();
   });
 
@@ -1487,7 +1487,7 @@ describe('the settings screen', () => {
     fewer.dispose();
   });
 
-  it('lists "Player" (step 38d3) between "Parental control" and "Language" with main’s values: OK opens its page on them, Back returns to the row', async () => {
+  it('lists "Player" (step 38d3) and "Appearance" (step 82b) between "Parental control" and "Language" with main’s values: OK opens each page on them, Back returns to the row', async () => {
     const t = setup();
     const calls: string[] = [];
     const player = {
@@ -1497,7 +1497,7 @@ describe('the settings screen', () => {
       }),
       values: vi.fn(() => {
         calls.push('values');
-        return { audio: 'ar' as const, subtitles: null, size: 'l' as const, picture: 'stretch' as const, clock: true, still: 2, buffer: 'stable' as const, preview: false, captionBg: 'dark' as const, captionColor: 'white' as const, largeText: false };
+        return { audio: 'ar' as const, subtitles: null, size: 'l' as const, picture: 'stretch' as const, clock: true, still: 2, buffer: 'stable' as const, preview: false, captionBg: 'dark' as const, captionColor: 'white' as const, largeText: false, theme: 'light' as const };
       }),
       setAudio: vi.fn(),
       setSubtitles: vi.fn(),
@@ -1512,6 +1512,7 @@ describe('the settings screen', () => {
       setCaptionColor: vi.fn(),
       setLargeText: vi.fn(),
       setPreview: vi.fn(),
+      setTheme: vi.fn(),
     };
     const settings = createSettings({
       nav: t.nav,
@@ -1526,9 +1527,9 @@ describe('the settings screen', () => {
       language: { current: vi.fn(() => 'en' as const), set: vi.fn() },
       player,
     });
-    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'parental', 'player', 'language', 'backup', 'telemetry', 'report', 'help', 'about']);
+    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'parental', 'player', 'appearance', 'language', 'backup', 'telemetry', 'report', 'help', 'about']);
     settings.open();
-    expect(t.nav.top.zone('items')).toMatchObject({ count: 12, visible: 7 });
+    expect(t.nav.top.zone('items')).toMatchObject({ count: 13, visible: 7 });
     // Nothing read before the page opens (its modes make the player's controller).
     expect(calls).toEqual([]);
     for (let i = 0; i < 5; i += 1) await t.press('DOWN');
@@ -1542,7 +1543,14 @@ describe('the settings screen', () => {
     expect(page.modes.value).toEqual(['fit', 'stretch', '4:3']);
     await t.press('BACK');
     expect(t.at()).toBe('settings · items 5');
-    // Without main's values: no row, "Language" after "Parental control".
+    // "Appearance" (step 82b), the next row: its page on the values read again (no modes), Back returns to its row.
+    await t.press('DOWN', 'OK');
+    expect(t.at()).toBe('appearance · rows 0');
+    expect(calls).toEqual(['modes', 'values', 'values']);
+    expect([page.theme.value, page.largeText.value]).toEqual(['light', false]);
+    await t.press('BACK');
+    expect(t.at()).toBe('settings · items 6');
+    // Without main's values: neither row, "Language" after "Parental control".
     const fewer = createSettings({
       nav: t.nav,
       engine: t.engine,
@@ -1613,8 +1621,8 @@ describe('the settings screen', () => {
       offsetChanged: t.offsetChanged,
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
     });
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'viewerList', 'player', 'language', 'remote', 'helpers', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence', 'viewers']);
-    expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'prayer-times', 'prayer-time', 'prayer-remove', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc', 'helpers', 'helper-remove']);
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'viewerList', 'player', 'appearance', 'language', 'remote', 'helpers', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence', 'viewers']);
+    expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'prayer-times', 'prayer-time', 'prayer-remove', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'appearance', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc', 'helpers', 'helper-remove']);
     // Without a backup page (step 32d2b) there is no "Backup" row, nor without a switch "Usage and crash reports" (step 33b3).
     expect(settings.backup).toBeNull();
     expect(settings.telemetry).toBeNull();

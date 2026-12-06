@@ -4355,6 +4355,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - **Touch list:** settings-items.ts, settings-state.ts (`SETTINGS_SCREENS`, `listed`, `onSelect`), player-settings.ts, PlayerSettingsPage.tsx (the page's view), SettingsScreen.tsx (`itemText`, the page's paint), main.tsx, en.ts, ar.ts. Tests: player-settings(-view).test.ts, the four files of leg 294, helper-prefs' fixtures, themes.spec.ts (a Settings change that sets `data-theme` at once and is kept through a restart, en and ar), text-fit.spec.ts (the new page), and the specs that step between "Player" and "Language".
   - [ ] 82c. **Density and logo size** through the row scale, with the text-fit matrix (density × Larger text × en and ar).
     - **Done when:** standard done.
+    - **Note from leg 365 (main.js 497.7 of 500 after 82b):** Settings' English words are in en.ts, so main.js pays for every new row's words (about 0.3 KB a page). If 82c's words and code won't fit in about 1 KB, its refinement first plans moving Settings' English into a lazy part (`en-settings.ts`, as en-viewers.ts; the "five places" list is in memory iptv-i18n-on-demand). settings.js is 192.7 of 200.
   - [ ] 82d. **A channel grid view** on the live screen (VirtualGrid, RTL).
     - **Done when:** standard done.
   - [ ] 82e. **Guide density.** Rows per screen and the timeline's width.

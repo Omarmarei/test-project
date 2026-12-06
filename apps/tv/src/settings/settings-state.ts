@@ -31,7 +31,7 @@ import type { FollowsEngine, FollowsHost, FollowsPage } from './follows-page';
 import { FOLLOW_SCREENS, createFollowsPage } from './follows-page';
 import type { PrayerHost, PrayerPage } from './prayer-page';
 import { PRAYER_REMOVE_SCREEN, PRAYER_SCREEN, PRAYER_TIME_SCREEN, createPrayerPage } from './prayer-page';
-import { PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_SCREEN, createPlayerSettings } from './player-settings';
+import { APPEARANCE_SCREEN, PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_SCREEN, createPlayerSettings } from './player-settings';
 import type { SettingsItem } from './settings-items';
 import { SETTINGS_ITEMS } from './settings-items';
 import { LOGIN_SCREEN } from './source-login';
@@ -100,7 +100,7 @@ export const SETTINGS_SCREENS: readonly string[] = [
   ADD_SCREEN,
   BACKUP_SCREEN,
   BACKUP_CONFIRM,
-].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, FOLLOW_SCREENS, [PRAYER_SCREEN, PRAYER_TIME_SCREEN, PRAYER_REMOVE_SCREEN], PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN], HELPER_SCREENS);
+].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, FOLLOW_SCREENS, [PRAYER_SCREEN, PRAYER_TIME_SCREEN, PRAYER_REMOVE_SCREEN], PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, APPEARANCE_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN], HELPER_SCREENS);
 
 /** "Licence" (step 72b): main's licence state, and its page (licence.js, main's host). */
 export interface LicenceRow {
@@ -150,7 +150,7 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
   /** The app's language (step 38d2, main's switch); without it there is no "Language" row. */
   readonly language?: LanguageOptions;
-  /** The player's languages, subtitle size and picture (step 38d3, main's); without them there is no "Player" row. */
+  /** The player's languages, subtitle size and picture (step 38d3, main's), and the theme (step 82b); without them there is no "Player" or "Appearance" row. */
   readonly player?: PlayerSettingsOptions;
   /** Main's reminders (step 68b2, its store); without them there is no "Reminders" row. */
   readonly reminders?: RemindersHost;
@@ -212,7 +212,7 @@ export interface Settings {
   readonly prayer: PrayerPage | null;
   /** "Trusted phones" (step 79a2), when the app gives its engine for it. */
   readonly helpers: HelpersPage | null;
-  /** The settings screen's rows, as at the last opening (step 72b: "Licence" while `licenceListed`): `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders, "Phone remote" only with its host (step 78a1), "Trusted phones" only with its engine (step 79a2), "Who's watching?" only with main's switch (step 81c3). */
+  /** The settings screen's rows, as at the last opening (step 72b: "Licence" while `licenceListed`): `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" and "Appearance" (step 82b) only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders, "Phone remote" only with its host (step 78a1), "Trusted phones" only with its engine (step 79a2), "Who's watching?" only with main's switch (step 81c3). */
   readonly items: readonly SettingsItem[];
   /**
    * The settings list's screen as last opened (step 72b): the live screen paints the list under
@@ -304,6 +304,7 @@ export function createSettings(options: SettingsOptions): Settings {
         (item !== 'connection' || connection !== null) &&
         (item !== 'parental' || parental !== null) &&
         (item !== 'player' || player !== null) &&
+        (item !== 'appearance' || player !== null) &&
         (item !== 'language' || language !== null) &&
         (item !== 'reminders' || reminders !== null) &&
         (item !== 'follows' || follows !== null) &&
@@ -334,6 +335,7 @@ export function createSettings(options: SettingsOptions): Settings {
         else if (item === 'channels') channels.open();
         else if (item === 'parental') parental?.open();
         else if (item === 'player') player?.open();
+        else if (item === 'appearance') player?.openAppearance();
         else if (item === 'language') language?.open();
         else if (item === 'reminders') reminders?.open();
         else if (item === 'follows') follows?.open();

@@ -836,6 +836,15 @@ for (const { locale, tag } of [
             await remote.go('OK', 'player-access/rows/0');
             await look('settings-player-access');
           }
+          // "Appearance" (step 82b): the theme's longest value, "High contrast", then round to Dark again.
+          if (item === 'appearance') {
+            const theme = page.getByTestId('player-settings-theme');
+            await remote.press('OK', 'OK');
+            await expect(theme).toHaveAttribute('data-value', 'contrast');
+            await look('settings-appearance-contrast');
+            await remote.press('OK', 'OK');
+            await expect(theme).toHaveAttribute('data-value', 'dark');
+          }
           if (item === 'sources') {
             await moved('OK', /^(?!sources\/sources\/0$)/);
             await look('settings-sources-menu');
