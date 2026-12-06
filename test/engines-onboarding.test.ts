@@ -201,8 +201,8 @@ describe('the grid guide of the old-engine harness (RELAY step 23e)', () => {
   });
 
   it("expects our own words as the catalogs have them, and opens the guide by the header's first button", () => {
-    expect(GUIDE_TEXT.en).toEqual({ open: EN['guide.open'], noInfo: EN['guide.noInfo'], catchUp: EN['badge.catchUp'] });
-    expect(GUIDE_TEXT.ar).toEqual({ open: AR['guide.open'], noInfo: AR['guide.noInfo'], catchUp: AR['badge.catchUp'] });
+    expect(GUIDE_TEXT.en).toEqual({ open: EN['guide.open'], noInfo: EN['guide.noInfo'], noInfoShort: EN['guide.noInfoShort'], catchUp: EN['badge.catchUp'] });
+    expect(GUIDE_TEXT.ar).toEqual({ open: AR['guide.open'], noInfo: AR['guide.noInfo'], noInfoShort: AR['guide.noInfoShort'], catchUp: AR['badge.catchUp'] });
     // The archive mark (step 25c): named from the catalogs, drawn at the harness's size, read by its class.
     expect(read('apps/tv/src/guide/GuideScreen.tsx')).toContain("archiveName={t('badge.catchUp')}");
     expect(read('packages/ui/src/components/GuideGrid.css')).toContain(`.z-guide__mark {

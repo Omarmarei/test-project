@@ -3,7 +3,25 @@ import { parse } from 'acorn';
 import { describe, expect, it } from 'vitest';
 import { fixtureEntries, liveCategories } from './fixture';
 import type { GridCell, GridRow, GridView } from './guide';
-import { GRID_VIEW_FUNCTION, GUIDE_LAYOUT, GUIDE_TEXT, MARK_SIZE, cursorFailures, fixtureCells, gridFailures, markFailures, programmeStart, scheduleFailures, utcTime } from './guide';
+import {
+  GRID_VIEW_FUNCTION,
+  GUIDE_COMPACT,
+  GUIDE_COMPACT_ROWS,
+  GUIDE_COMPACT_SHAPE,
+  GUIDE_COMPACT_SPAN,
+  GUIDE_LAYOUT,
+  GUIDE_NORMAL,
+  GUIDE_TEXT,
+  MARK_SIZE,
+  cursorFailures,
+  fixtureCells,
+  gridFailures,
+  guideWidth,
+  markFailures,
+  programmeStart,
+  scheduleFailures,
+  utcTime,
+} from './guide';
 import type { Drawing } from './guide-drawn';
 import { drawnGrid } from './guide-drawn';
 import type { LiveLanguage } from './live';
@@ -339,5 +357,58 @@ describe('GUIDE_LAYOUT', () => {
     const L = GUIDE_LAYOUT;
     expect(L.channelWidth + L.channelGap + 120 * L.minuteWidth).toBe(1728);
     expect(110 + L.headerHeight + 9 * (L.rowHeight + L.rowGap)).toBeLessThanOrEqual(972);
+  });
+});
+
+describe('the compact guide (RELAY step 82f)', () => {
+  const compact = (language: LiveLanguage, more: Partial<Drawing> = {}): GridView => draw(language, { shape: GUIDE_COMPACT_SHAPE, ...more });
+
+  it('fits fourteen rows and three hours in the same safe area and header', () => {
+    const L = GUIDE_COMPACT;
+    expect(guideWidth(GUIDE_COMPACT_SPAN, L)).toBe(1728);
+    expect(110 + L.headerHeight + GUIDE_COMPACT_ROWS * (L.rowHeight + L.rowGap)).toBeLessThanOrEqual(972);
+    expect(110 + L.headerHeight + (GUIDE_COMPACT_ROWS + 1) * (L.rowHeight + L.rowGap)).toBeGreaterThan(972);
+    expect(GUIDE_COMPACT_SHAPE).toEqual({ layout: GUIDE_COMPACT, span: 180, rows: 14, short: true });
+    expect(GUIDE_NORMAL).toEqual({ layout: GUIDE_LAYOUT, span: 120, rows: 9, short: false });
+    // The width keeps its one-argument form for the normal guide.
+    expect(guideWidth(120)).toBe(guideWidth(120, GUIDE_LAYOUT));
+  });
+
+  it('passes the compact grid drawn in both languages, its rows against the fixture with "No info" placeholders', () => {
+    for (const language of ['en', 'ar'] as const) {
+      const g = compact(language);
+      expect(g.rows).toHaveLength(14);
+      expect(g.slots.map((s) => s.minute - g.view)).toEqual([0, 30, 60, 90, 120, 150]);
+      expect(gridFailures(g, dirOf(language), GUIDE_COMPACT_SHAPE)).toEqual([]);
+      expect(scheduleFailures(g, ENTRY, language, GUIDE_COMPACT_SHAPE)).toEqual([]);
+      expect(g.rows.find((row) => row.cells[0]!.programme === -1)?.cells[0]!.title).toBe(GUIDE_TEXT[language].noInfoShort);
+    }
+  });
+
+  it('fails a compact view measured as the normal one, and the normal one measured as compact', () => {
+    // Both are the safe area's 1,728 px wide: the span and the rows tell them apart.
+    expect(gridFailures(compact('en'), 'ltr').slice(0, 2)).toEqual(['the grid shows 180 minutes, expected 120', 'the grid draws rows 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, expected 0, 1, 2, 3, 4, 5, 6, 7, 8']);
+    expect(gridFailures(draw('ar'), 'rtl', GUIDE_COMPACT_SHAPE).slice(0, 2)).toEqual([
+      'the grid shows 120 minutes, expected 180',
+      'the grid draws rows 0, 1, 2, 3, 4, 5, 6, 7, 8, expected 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13',
+    ]);
+  });
+
+  it("catches the compact layout's sizes drawn wrong: a minute's width, a row's height, the channel column", () => {
+    const at11 = withCells(compact('en'), (c, row) => ({ ...c, left: row.line!.left + (Math.max(c.start, NOW) - NOW) * 11, right: row.line!.left + (Math.max(c.start, NOW) - NOW) * 11 + (c.right - c.left) }));
+    expect(gridFailures(at11, 'ltr', GUIDE_COMPACT_SHAPE)[0]).toMatch(/misplaced: row 0 cell 15:00 starts 330 px from the timeline's inline start, expected 210/);
+    const tall = compact('en');
+    const rows = tall.rows.map((row) => ({ ...row, bottom: row.top + 80 }));
+    expect(gridFailures({ ...tall, rows }, 'ltr', GUIDE_COMPACT_SHAPE)[0]).toMatch(/misplaced: row 0 is 80 px tall, expected 52/);
+    const narrow = compact('ar');
+    const columns = narrow.rows.map((row) => ({ ...row, channel: { ...row.channel!, left: row.channel!.left + 60 } }));
+    expect(gridFailures({ ...narrow, rows: columns }, 'rtl', GUIDE_COMPACT_SHAPE)[0]).toMatch(/misplaced: row 0: the channel column is 400 px wide, expected 460/);
+  });
+
+  it('expects "No info" in the compact placeholders, and "No information" in the normal ones', () => {
+    const long = withCells(compact('ar'), (c) => (c.programme === -1 ? { ...c, title: GUIDE_TEXT.ar.noInfo } : c));
+    expect(scheduleFailures(long, ENTRY, 'ar', GUIDE_COMPACT_SHAPE)[0]).toMatch(/expected only "لا معلومات" placeholders/);
+    const short = withCells(draw('en'), (c) => (c.programme === -1 ? { ...c, title: GUIDE_TEXT.en.noInfoShort } : c));
+    expect(scheduleFailures(short, ENTRY, 'en')[0]).toMatch(/expected only "No information" placeholders/);
   });
 });

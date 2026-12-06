@@ -4,9 +4,12 @@ import { describe, expect, it } from 'vitest';
 import type { CdpClient } from './cdp';
 import { fixtureEntries, liveCategories, movieCategories } from './fixture';
 import type { GridCell } from './guide';
+import { GUIDE_COMPACT_SHAPE } from './guide';
 import { drawnGrid } from './guide-drawn';
 import type { LiveView } from './live';
 import { CHANNELS_VISIBLE, LIVE_CATEGORY, LIVE_TEXT, PLATFORM_BACK_STUB, listedEntry, programmeTitle } from './live';
+import { lookOf } from './looks';
+import { drawnLook } from './looks-drawn';
 import { drawnMovies } from './movies-drawn';
 import type { StepRecord, StoredProfile, Walk, WalkLanguage, WalkState, WalkStep } from './onboarding';
 import {
@@ -34,6 +37,7 @@ import {
   guideFailures,
   guideSteps,
   liveSteps,
+  lookSteps,
   matches,
   moviesSteps,
   onboardingUrl,
@@ -143,6 +147,7 @@ const BASE: WalkState = {
   firstCity: null,
   prayerRows: null,
   city: null,
+  look: null,
 };
 
 /** CLOCK in minutes: the guide opens on it. */
@@ -160,6 +165,8 @@ const GUIDE_AT: Record<string, { time: number; view: number }> = {
   'guide-later': { time: NOW + 210, view: NOW + 150 },
   // Six back from 18:00: 12:00, the view from its slot, all gone by.
   'guide-earlier': { time: NOW - 150, view: NOW - 150 },
+  // The compact guide after the looks (step 82f): opened on now.
+  'look-guide-open': { time: NOW, view: NOW },
 };
 /** The guide's cursor before each step along the time (the walk reads it before the keys). */
 const CURSOR_BEFORE: Record<string, number> = { 'guide-next': NOW, 'guide-later': NOW + 30, 'guide-earlier': NOW + 210 };
@@ -184,7 +191,9 @@ function landed(step: WalkStep, language: WalkLanguage = 'en'): WalkState {
   if (step.expect.guide === true) {
     const at = GUIDE_AT[step.id]!;
     const top = step.expect.gridTop ?? 0;
-    const grid = drawnGrid({ language, entry: listedEntry(CATEGORIES, GUIDE_ENTRY)!, top, index: step.expect.index ?? 0, time: at.time, view: at.view, now: NOW });
+    const entry = listedEntry(CATEGORIES, step.guideEntry ?? GUIDE_ENTRY)!;
+    const shape = step.compactGuide === true ? GUIDE_COMPACT_SHAPE : undefined;
+    const grid = drawnGrid({ language, entry, top, index: step.expect.index ?? 0, time: at.time, view: at.view, now: NOW, ...(shape === undefined ? {} : { shape }) });
     return patch(base, { editing: null, onboarding: false, time: at.time, grid });
   }
   if (step.expect.movies === true) {
@@ -199,7 +208,8 @@ function landed(step: WalkStep, language: WalkLanguage = 'en'): WalkState {
     const category = step.expect.category ?? 0;
     const top = step.expect.top ?? 0;
     const count = listedEntry(CATEGORIES, category)!.channels.length;
-    return patch(base, { editing: null, onboarding: step.expect.onboarding ?? false, liveCount: count, category, top, ...drawn(language, category, top) });
+    const look = step.look === undefined ? null : drawnLook(lookOf(step.look), language);
+    return patch(base, { editing: null, onboarding: step.expect.onboarding ?? false, liveCount: count, category, top, look, ...drawn(language, category, top) });
   }
   return base;
 }
@@ -400,8 +410,16 @@ describe('walkSteps', () => {
       'Enter',
       'Back',
       'Back',
+      // The looks (step 82f): a seeded relaunch each, and the compact guide after the last.
+      '(start)',
+      '(start)',
+      '(start)',
+      '(start)',
+      'ArrowUp',
+      'Enter',
+      'Back',
     ]);
-    const tail = [...liveSteps('en', 'webos'), ...guideSteps('en', 'webos'), ...moviesSteps('en', 'webos'), ...settingsSteps('en', 'webos')];
+    const tail = [...liveSteps('en', 'webos'), ...guideSteps('en', 'webos'), ...moviesSteps('en', 'webos'), ...settingsSteps('en', 'webos'), ...lookSteps('en', 'webos')];
     expect(walkSteps('en', LINK, 'webos').slice(-tail.length)).toEqual(tail);
   });
 
@@ -439,10 +457,41 @@ describe('walkSteps', () => {
     const six = ['language', 'disclaimer', 'consent', 'source', 'form', 'done'];
     const guide = ['guide', 'paged guide', 'later guide', 'earlier guide'];
     const movies = ['movies', 'paged movies', 'movies category'];
-    expect(walkSteps('ar', LINK, 'tizen').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...six, 'live', 'paged live', 'category', 'exit dialog', ...guide, ...movies, 'city picker']);
-    expect(walkSteps('en', LINK, 'webos').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...six, 'live', 'paged live', 'category', ...guide, ...movies, 'city picker']);
-    expect(walkSteps('en', LINK, 'tizen').flatMap((s) => (s.shot === undefined ? [] : [s.shot]))).toEqual(['form', 'done', 'live', 'category', 'exit', 'guide', 'guide-later', 'guide-earlier', 'movies', 'movies-category', 'settings', 'cities', 'prayer']);
-    expect(walkSteps('en', LINK, 'webos').flatMap((s) => (s.shot === undefined ? [] : [s.shot]))).toEqual(['form', 'done', 'live', 'category', 'guide', 'guide-later', 'guide-earlier', 'movies', 'movies-category', 'settings', 'cities', 'prayer']);
+    const looks = ["dark look's live", "light look's live", "contrast look's live", "black look's live", 'compact guide'];
+    const lookShots = ['look-dark', 'look-light', 'look-contrast', 'look-black', 'guide-compact'];
+    expect(walkSteps('ar', LINK, 'tizen').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...six, 'live', 'paged live', 'category', 'exit dialog', ...guide, ...movies, 'city picker', ...looks]);
+    expect(walkSteps('en', LINK, 'webos').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...six, 'live', 'paged live', 'category', ...guide, ...movies, 'city picker', ...looks]);
+    expect(walkSteps('en', LINK, 'tizen').flatMap((s) => (s.shot === undefined ? [] : [s.shot]))).toEqual([
+      'form',
+      'done',
+      'live',
+      'category',
+      'exit',
+      'guide',
+      'guide-later',
+      'guide-earlier',
+      'movies',
+      'movies-category',
+      'settings',
+      'cities',
+      'prayer',
+      ...lookShots,
+    ]);
+    expect(walkSteps('en', LINK, 'webos').flatMap((s) => (s.shot === undefined ? [] : [s.shot]))).toEqual([
+      'form',
+      'done',
+      'live',
+      'category',
+      'guide',
+      'guide-later',
+      'guide-earlier',
+      'movies',
+      'movies-category',
+      'settings',
+      'cities',
+      'prayer',
+      ...lookShots,
+    ]);
   });
 });
 
@@ -1041,8 +1090,11 @@ describe('evaluateWalk on the guide (RELAY step 23e)', () => {
         'CH− (key 34) in the grid',
         `${language === 'ar' ? 'ArrowLeft' : 'ArrowRight'} three programmes on`,
         `${language === 'ar' ? 'ArrowRight' : 'ArrowLeft'} six programmes back`,
+        // The compact guide after the looks (step 82f): 7 px a minute.
+        'OK on "Guide" at Guide density Compact',
       ]);
       expect(failures[0]).toMatch(/^OK on "Guide": \d+ misplaced: row 0 cell 15:00 starts 0 px from the timeline's inline start, expected 330/);
+      expect(failures[6]).toMatch(/^OK on "Guide" at Guide density Compact: \d+ misplaced: row 0 cell 15:00 starts 0 px from the timeline's inline start, expected 210/);
     }
   });
 

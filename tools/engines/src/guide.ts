@@ -37,14 +37,33 @@ export const GUIDE_LAYOUT = {
   cellGap: 4,
 } as const;
 
+/** The grid's sizes (packages/ui `GuideLayout`). */
+export type GuideSizes = { readonly [K in keyof typeof GUIDE_LAYOUT]: number };
+
+/** packages/ui `GUIDE_COMPACT` (RELAY step 82e, "Guide density: Compact"): shorter rows, fewer px a minute, a wider channel column. */
+export const GUIDE_COMPACT: GuideSizes = { ...GUIDE_LAYOUT, rowHeight: 52, rowGap: 4, channelWidth: 460, minuteWidth: 7 };
+
 /** The guide screen's view (apps/tv guide-state `GUIDE`): two hours across, 30-minute slots, 9 rows under a 110 px header. */
 export const GUIDE_SPAN = 120;
 export const GUIDE_SLOT = 30;
 export const GUIDE_ROWS = 9;
 export const GUIDE_HEADER = 110;
+/** The compact view (apps/tv guide-state `GUIDE_COMPACT_SPAN`, `GUIDE_COMPACT_VISIBLE`): three hours across, 14 rows. */
+export const GUIDE_COMPACT_SPAN = 180;
+export const GUIDE_COMPACT_ROWS = 14;
+
+/** A view of the guide (apps/tv guide-state `guideShape`): its sizes, minutes across, rows, and whether its placeholders say the short "No info". */
+export interface GuideShape {
+  readonly layout: GuideSizes;
+  readonly span: number;
+  readonly rows: number;
+  readonly short: boolean;
+}
+export const GUIDE_NORMAL: GuideShape = { layout: GUIDE_LAYOUT, span: GUIDE_SPAN, rows: GUIDE_ROWS, short: false };
+export const GUIDE_COMPACT_SHAPE: GuideShape = { layout: GUIDE_COMPACT, span: GUIDE_COMPACT_SPAN, rows: GUIDE_COMPACT_ROWS, short: true };
 
 /** packages/ui `guideWidth`: the channel column, then the timeline. */
-export const guideWidth = (span: number): number => GUIDE_LAYOUT.channelWidth + GUIDE_LAYOUT.channelGap + span * GUIDE_LAYOUT.minuteWidth;
+export const guideWidth = (span: number, layout: GuideSizes = GUIDE_LAYOUT): number => layout.channelWidth + layout.channelGap + span * layout.minuteWidth;
 
 /** The narrowest cell GuideGrid draws: its border on both sides (a cell a few minutes long). */
 export const MIN_CELL = 8;
@@ -54,9 +73,9 @@ export const GUIDE_BOXES = '[data-testid=guide], .z-guide__row, .z-guide__cell, 
 export const GUIDE_LABELS = '.guide__title, .guide__clock, .guide__when';
 
 /** Our own words in the grid, as the app's catalogs have them (`catchUp`: the archive mark's name). */
-export const GUIDE_TEXT: Record<LiveLanguage, { readonly open: string; readonly noInfo: string; readonly catchUp: string }> = {
-  en: { open: 'Guide', noInfo: 'No information', catchUp: 'Catch-up' },
-  ar: { open: 'الدليل', noInfo: 'لا توجد معلومات', catchUp: 'إعادة المشاهدة' },
+export const GUIDE_TEXT: Record<LiveLanguage, { readonly open: string; readonly noInfo: string; readonly noInfoShort: string; readonly catchUp: string }> = {
+  en: { open: 'Guide', noInfo: 'No information', noInfoShort: 'No info', catchUp: 'Catch-up' },
+  ar: { open: 'الدليل', noInfo: 'لا توجد معلومات', noInfoShort: 'لا معلومات', catchUp: 'إعادة المشاهدة' },
 };
 
 /** The archive mark's size (GuideGrid.css `.z-guide__mark`), and how far from its cell's inline start it may sit. */
@@ -193,25 +212,27 @@ const px = (n: number): string => String(Math.round(n * 10) / 10);
 const near = (got: number, want: number): boolean => Math.abs(got - want) < 0.5;
 
 /**
- * Everything drawn where GUIDE_LAYOUT says, as e2e/guide-grid.ts `checkGeometry`: the grid two
- * hours wide under the screen's header, the rows from `top` (a full view, or to the last row),
- * each row's channel column at the inline start and its timeline after it, the cells from the
- * view's start (cut at its edges), the slot labels at their boundaries, and the now line. Every
- * position is measured from the inline start: the left edge in English, the right in Arabic.
+ * Everything drawn where the shape's layout says (GUIDE_LAYOUT, or GUIDE_COMPACT: step 82f), as
+ * e2e/guide-grid.ts `checkGeometry`: the grid its span wide under the screen's header, the rows
+ * from `top` (a full view, or to the last row), each row's channel column at the inline start and
+ * its timeline after it, the cells from the view's start (cut at its edges), the slot labels at
+ * their boundaries, and the now line. Every position is measured from the inline start: the left
+ * edge in English, the right in Arabic.
  */
-export function gridFailures(g: GridView, dir: string): string[] {
-  const L = GUIDE_LAYOUT;
+export function gridFailures(g: GridView, dir: string, shape: GuideShape = GUIDE_NORMAL): string[] {
+  const L = shape.layout;
+  const SPAN = shape.span;
   const rtl = dir === 'rtl';
   const failures: string[] = [];
-  if (g.span !== GUIDE_SPAN) failures.push(`the grid shows ${g.span} minutes, expected ${GUIDE_SPAN}`);
+  if (g.span !== SPAN) failures.push(`the grid shows ${g.span} minutes, expected ${SPAN}`);
   const width = g.box.right - g.box.left;
-  if (!near(width, guideWidth(GUIDE_SPAN))) failures.push(`the grid is ${px(width)} px wide, expected ${guideWidth(GUIDE_SPAN)}`);
+  if (!near(width, guideWidth(SPAN, L))) failures.push(`the grid is ${px(width)} px wide, expected ${guideWidth(SPAN, L)}`);
   const start = rtl ? SAFE_AREA.right - g.box.right : g.box.left - SAFE_AREA.left;
   if (!near(start, 0)) failures.push(`the grid starts ${px(start)} px from the safe area's inline start, expected 0`);
   if (!near(g.box.top - SAFE_AREA.top, GUIDE_HEADER)) failures.push(`the grid starts ${px(g.box.top - SAFE_AREA.top)} px below the safe area's top, expected ${GUIDE_HEADER} (the header)`);
 
   const want: number[] = [];
-  for (let row = g.top; row < Math.min(g.top + GUIDE_ROWS, g.count); row += 1) want.push(row);
+  for (let row = g.top; row < Math.min(g.top + shape.rows, g.count); row += 1) want.push(row);
   const got = g.rows.map((r) => r.row);
   if (got.join() !== want.join()) failures.push(`the grid draws rows ${got.join(', ') || 'none'}, expected ${want.join(', ')}`);
 
@@ -233,7 +254,7 @@ export function gridFailures(g: GridView, dir: string): string[] {
     if (!near(channel.right - channel.left, L.channelWidth)) wrong.push(`${at}: the channel column is ${px(channel.right - channel.left)} px wide, expected ${L.channelWidth}`);
     const lineStart = rtl ? g.box.right - line.right : line.left - g.box.left;
     if (!near(lineStart, L.channelWidth + L.channelGap)) wrong.push(`${at}: the timeline starts ${px(lineStart)} px from the grid's inline start, expected ${L.channelWidth + L.channelGap}`);
-    if (!near(line.right - line.left, GUIDE_SPAN * L.minuteWidth)) wrong.push(`${at}: the timeline is ${px(line.right - line.left)} px wide, expected ${GUIDE_SPAN * L.minuteWidth}`);
+    if (!near(line.right - line.left, SPAN * L.minuteWidth)) wrong.push(`${at}: the timeline is ${px(line.right - line.left)} px wide, expected ${SPAN * L.minuteWidth}`);
     // The channels at the inline start: left of the timeline in English, right of it in Arabic.
     const beside = rtl ? channel.left >= line.right + L.channelGap - 0.5 : channel.right <= line.left - L.channelGap + 0.5;
     if (!beside) wrong.push(`${at}: the channel column is not at the inline start (the ${rtl ? 'right' : 'left'}) of its timeline`);
@@ -245,10 +266,10 @@ export function gridFailures(g: GridView, dir: string): string[] {
     }
     // The cells cover the view, in time order from the inline start.
     if (cells[0]!.start > g.view) wrong.push(`${at}: the first cell starts at ${utcTime(cells[0]!.start)}, after the view's start ${utcTime(g.view)}`);
-    if (cells[cells.length - 1]!.end < g.view + GUIDE_SPAN) wrong.push(`${at}: the last cell ends at ${utcTime(cells[cells.length - 1]!.end)}, before the view's end ${utcTime(g.view + GUIDE_SPAN)}`);
+    if (cells[cells.length - 1]!.end < g.view + SPAN) wrong.push(`${at}: the last cell ends at ${utcTime(cells[cells.length - 1]!.end)}, before the view's end ${utcTime(g.view + SPAN)}`);
     for (const cell of cells) {
       const from = Math.max(cell.start, g.view);
-      const to = Math.min(cell.end, g.view + GUIDE_SPAN);
+      const to = Math.min(cell.end, g.view + SPAN);
       const cellAt = `${at} cell ${utcTime(cell.start)}`;
       const begins = rtl ? line.right - cell.right : cell.left - line.left;
       if (!near(begins, offset(from))) wrong.push(`${cellAt} starts ${px(begins)} px from the timeline's inline start, expected ${offset(from)}`);
@@ -261,7 +282,7 @@ export function gridFailures(g: GridView, dir: string): string[] {
   const line = g.rows[0]?.line ?? null;
   const slots = g.slots.map((s) => s.minute);
   const wantSlots: number[] = [];
-  for (let m = 0; m < GUIDE_SPAN; m += GUIDE_SLOT) wantSlots.push(g.view + m);
+  for (let m = 0; m < SPAN; m += GUIDE_SLOT) wantSlots.push(g.view + m);
   if (slots.join() !== wantSlots.join()) wrong.push(`the time header labels ${slots.map(utcTime).join(', ') || 'nothing'}, expected ${wantSlots.map(utcTime).join(', ')}`);
   if (line !== null) {
     for (const slot of g.slots) {
@@ -294,8 +315,8 @@ export function fixtureCells(channel: Pick<ListedChannel, 'tvgId'>, view: number
  * with their own times and titles, or only "No information" placeholders on a channel without a
  * guide.
  */
-export function scheduleFailures(g: GridView, entry: ListedEntry, language: LiveLanguage): string[] {
-  const noInfo = GUIDE_TEXT[language].noInfo;
+export function scheduleFailures(g: GridView, entry: ListedEntry, language: LiveLanguage, shape: Pick<GuideShape, 'short'> = GUIDE_NORMAL): string[] {
+  const noInfo = shape.short ? GUIDE_TEXT[language].noInfoShort : GUIDE_TEXT[language].noInfo;
   const wrong: string[] = [];
   for (const row of g.rows) {
     const channel = entry.channels[row.row];

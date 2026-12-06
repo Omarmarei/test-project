@@ -4,8 +4,8 @@
  * GUIDE_LAYOUT says, so the checks pass on it, and a test breaks one thing to see them fail.
  */
 import { SAFE_AREA } from './gallery';
-import type { GridBox, GridCell, GridRow, GridView } from './guide';
-import { GUIDE_HEADER, GUIDE_LAYOUT, GUIDE_ROWS, GUIDE_SLOT, GUIDE_SPAN, GUIDE_TEXT, MARK_SIZE, MIN_CELL, fixtureCells, guideWidth } from './guide';
+import type { GridBox, GridCell, GridRow, GridView, GuideShape } from './guide';
+import { GUIDE_HEADER, GUIDE_NORMAL, GUIDE_SLOT, GUIDE_TEXT, MARK_SIZE, MIN_CELL, fixtureCells, guideWidth } from './guide';
 import type { ListedEntry, LiveLanguage } from './live';
 
 export interface Drawing {
@@ -18,6 +18,8 @@ export interface Drawing {
   readonly time: number;
   readonly view: number;
   readonly now: number;
+  /** The guide's view (step 82f): GUIDE_NORMAL unless given. */
+  readonly shape?: GuideShape;
 }
 
 /** `width` px at `from` px from `outer`'s inline start: the left in English, the right in Arabic. */
@@ -26,24 +28,26 @@ function placed(rtl: boolean, outer: Pick<GridBox, 'left' | 'right'>, from: numb
 }
 
 /** The cells of a row without a guide: "No information" cut at the slot boundaries. */
-function placeholders(view: number): Array<[number, number]> {
+function placeholders(view: number, span: number): Array<[number, number]> {
   const out: Array<[number, number]> = [];
-  for (let start = view - (((view % GUIDE_SLOT) + GUIDE_SLOT) % GUIDE_SLOT); start < view + GUIDE_SPAN; start += GUIDE_SLOT) out.push([start, start + GUIDE_SLOT]);
+  for (let start = view - (((view % GUIDE_SLOT) + GUIDE_SLOT) % GUIDE_SLOT); start < view + span; start += GUIDE_SLOT) out.push([start, start + GUIDE_SLOT]);
   return out;
 }
 
 export function drawnGrid(d: Drawing): GridView {
-  const L = GUIDE_LAYOUT;
+  const shape = d.shape ?? GUIDE_NORMAL;
+  const L = shape.layout;
+  const GUIDE_SPAN = shape.span;
   const rtl = d.language === 'ar';
   const top = SAFE_AREA.top + GUIDE_HEADER;
-  const box: GridBox = { left: SAFE_AREA.left, right: SAFE_AREA.left + guideWidth(GUIDE_SPAN), top, bottom: top + L.headerHeight + GUIDE_ROWS * (L.rowHeight + L.rowGap) };
+  const box: GridBox = { left: SAFE_AREA.left, right: SAFE_AREA.left + guideWidth(GUIDE_SPAN, L), top, bottom: top + L.headerHeight + shape.rows * (L.rowHeight + L.rowGap) };
   const rows: GridRow[] = [];
-  for (let row = d.top; row < Math.min(d.top + GUIDE_ROWS, d.entry.channels.length); row += 1) {
+  for (let row = d.top; row < Math.min(d.top + shape.rows, d.entry.channels.length); row += 1) {
     const channel = d.entry.channels[row]!;
     const rowTop = box.top + L.headerHeight + L.rowGap + (row - d.top) * (L.rowHeight + L.rowGap);
     const vertical = { top: rowTop, bottom: rowTop + L.rowHeight };
     const line: GridBox = { ...placed(rtl, box, L.channelWidth + L.channelGap, GUIDE_SPAN * L.minuteWidth), ...vertical };
-    const schedule: Array<[number, number, string | null]> = channel.guide ? fixtureCells(channel, d.view, GUIDE_SPAN) : placeholders(d.view).map(([s, e]) => [s, e, null]);
+    const schedule: Array<[number, number, string | null]> = channel.guide ? fixtureCells(channel, d.view, GUIDE_SPAN) : placeholders(d.view, GUIDE_SPAN).map(([s, e]) => [s, e, null]);
     const cells = schedule.map(([start, end, title], p): GridCell => {
       const from = Math.max(start, d.view);
       const to = Math.min(end, d.view + GUIDE_SPAN);
@@ -57,7 +61,7 @@ export function drawnGrid(d: Drawing): GridView {
         end,
         programme: title === null ? -1 : p,
         state: row === d.index && start <= d.time && d.time < end ? 'focused' : 'idle',
-        title: title ?? GUIDE_TEXT[d.language].noInfo,
+        title: title ?? (shape.short ? GUIDE_TEXT[d.language].noInfoShort : GUIDE_TEXT[d.language].noInfo),
         mark: archived ? { ...placed(rtl, box, 15, MARK_SIZE), top: markTop, bottom: markTop + MARK_SIZE, text: GUIDE_TEXT[d.language].catchUp } : null,
         ...box,
         ...vertical,
@@ -74,7 +78,7 @@ export function drawnGrid(d: Drawing): GridView {
     });
   }
   const first = rows[0]?.line ?? box;
-  const slots = [0, 30, 60, 90].map((m) => ({ minute: d.view + m, text: `${m}`, ...placed(rtl, first, m * L.minuteWidth, 70) }));
+  const slots = Array.from({ length: GUIDE_SPAN / GUIDE_SLOT }, (_s, n) => n * GUIDE_SLOT).map((m) => ({ minute: d.view + m, text: `${m}`, ...placed(rtl, first, m * L.minuteWidth, 70) }));
   const inView = d.now >= d.view && d.now < d.view + GUIDE_SPAN;
   const centre = rtl ? first.right - (d.now - d.view) * L.minuteWidth : first.left + (d.now - d.view) * L.minuteWidth;
   return { view: d.view, top: d.top, count: d.entry.channels.length, span: GUIDE_SPAN, box, rows, slots, now: inView ? { minute: d.now, centre } : null };

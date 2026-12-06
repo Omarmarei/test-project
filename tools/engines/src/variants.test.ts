@@ -50,6 +50,15 @@ const APP_CSS = `/* tokens */
   --row-height: 88px;
 }
 
+/* A theme (step 82a1), as the build writes it. */
+html[data-theme='light']:not([data-player='on']) {
+  --color-bg: #e9edf2;
+}
+
+html[data-theme=contrast]:not([data-player=on]) .z-chip.is-focused {
+  outline: 4px solid #ffd400;
+}
+
 @font-face {
   font-family: 'Lablo Sans';
   src: url("assets/lablo-latin-400.woff2") format('woff2');
@@ -261,7 +270,7 @@ describe('the screens each variant runs', () => {
     expect(variantDist(DEV_VARIANT, 'tv', 'tv-dev')).toBe('tv-dev');
     expect(variantDist(NO_POLYFILLS_VARIANT, 'tv', 'tv-dev')).toBe('tv-dev');
     for (const seed of SEEDS) expect(variantDist(seed, 'tv', 'tv-dev')).toBe('tv-dev');
-    expect(CSS_SEEDS.map((seed) => variantDist(seed, 'tv', 'tv-dev'))).toEqual(['tv-dev', 'tv-dev', 'tv', 'tv']);
+    expect(CSS_SEEDS.map((seed) => variantDist(seed, 'tv', 'tv-dev'))).toEqual(['tv-dev', 'tv-dev', 'tv', 'tv', 'tv']);
     for (const seed of [...WALK_SEEDS, ...PAIR_SEEDS, ...BACKUP_SEEDS]) expect(variantDist(seed, 'tv', 'tv-dev')).toBe('tv');
     expect(() => variantDist({ id: 'mixed', screens: ['hello', 'onboarding'] }, 'tv', 'tv-dev')).toThrow(/mixed: runs developer screens and the store build's screens together/);
   });
@@ -287,6 +296,7 @@ describe('the screens each variant runs', () => {
       ['seed-css-no-safe-area', ['gallery']],
       ['seed-css-no-live', ['onboarding']],
       ['seed-css-no-guide-x', ['onboarding']],
+      ['seed-css-no-themes', ['onboarding']],
     ]);
     for (const seed of CSS_SEEDS) {
       expect([53, 56, 68, 140].map((major) => mustPass(seed, major))).toEqual([false, false, false, false]);
@@ -426,7 +436,21 @@ describe('the wipe seed (step 32d1)', () => {
 });
 
 describe('the CSS seeds', () => {
-  const [noListRow, noSafeArea, noLive, noGuideX] = CSS_SEEDS as readonly [(typeof CSS_SEEDS)[number], (typeof CSS_SEEDS)[number], (typeof CSS_SEEDS)[number], (typeof CSS_SEEDS)[number]];
+  const [noListRow, noSafeArea, noLive, noGuideX, noThemes] = CSS_SEEDS as readonly [
+    (typeof CSS_SEEDS)[number],
+    (typeof CSS_SEEDS)[number],
+    (typeof CSS_SEEDS)[number],
+    (typeof CSS_SEEDS)[number],
+    (typeof CSS_SEEDS)[number],
+  ];
+
+  it("seed-css-no-themes takes out every theme's rules, quoted or not, and nothing else (step 82f)", () => {
+    const css = seedCss(APP_CSS, noThemes);
+    expect(noThemes.edit(APP_CSS).removed).toBe(2);
+    expect(css).not.toContain('data-theme');
+    expect(css).toContain(':root {\n  --row-height: 88px;\n}');
+    expect(css).toContain('.z-row.is-focused {\n  border-color: var(--color-focus);\n}');
+  });
 
   it('removeRules takes out whole rules and keeps at-rules and the other rules', () => {
     const result = removeRules(APP_CSS, (selector) => selector.startsWith('.gallery'));
@@ -496,7 +520,7 @@ describe('the CSS seeds', () => {
   });
 
   it('fails the staging when a seed finds nothing to take out (a renamed class)', () => {
-    const renamed = APP_CSS.replace(/z-row/g, 'z-line').replace(/\.gallery \{/g, '.showcase {').replace(/\.live/g, '.watch').replace(/z-guide__cell/g, 'z-epg__cell');
+    const renamed = APP_CSS.replace(/z-row/g, 'z-line').replace(/\.gallery \{/g, '.showcase {').replace(/\.live/g, '.watch').replace(/z-guide__cell/g, 'z-epg__cell').replace(/data-theme/g, 'data-palette');
     for (const seed of CSS_SEEDS) expect(() => seedCss(renamed, seed)).toThrow(new RegExp(`${seed.id}: nothing to take out`));
   });
 
