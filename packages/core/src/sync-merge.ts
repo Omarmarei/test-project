@@ -23,7 +23,9 @@
  *   a removed group's members and registers go with it.
  * A first sync (no base: a TV that joined, was restored or rejoined) is a union: every local item
  * is a change, a register is the household's wherever it has one, and lists of one name (ignoring
- * case) are joined first. No remote document (an empty or swept slot) keeps this TV's whole.
+ * case) are joined first. After a first sync, only a default list this TV made before a run brought
+ * the household's joins it (step 80h4: two TVs' first stars each made one). No remote document (an
+ * empty or swept slot) keeps this TV's whole.
  *
  * For 80d: stamp an edit with `stampAfter(now, the item it replaces)`, so it always wins over the
  * version it was made on; record a removal as a tombstone (an item merely missing here counts as
@@ -60,7 +62,10 @@ export type SyncCap = {
   readonly perGroup?: boolean;
 };
 
-/** Groups with a name (fav's lists): joined by name at a first sync; their members go with them. */
+/**
+ * Groups with a name (fav's lists): joined by name at a first sync, the default list after one too
+ * (`joinGroups`); their members go with them.
+ */
 export type SyncGroups = {
   /** A group is the item `<kind>:<gid>`. */
   readonly kind: string;
@@ -78,7 +83,10 @@ export type SyncLayout = { readonly caps?: readonly SyncCap[]; readonly groups?:
 
 export type SyncMerge = {
   readonly doc: SyncDoc;
-  /** At a first sync, this TV's groups joined to the household's: `{local gid: household gid}`. */
+  /**
+   * This TV's groups joined to the household's, `{local gid: household gid}`: at a first sync by
+   * name, after one its new default list (`joinGroups`).
+   */
   readonly joined: Readonly<Record<string, string>>;
 };
 
@@ -192,10 +200,12 @@ export function mergeSection(base: SyncDoc | null, local: SyncDoc, remote: SyncD
 
   let mine = local;
   let joined: Record<string, string> = {};
-  if (base === null && layout.groups !== undefined) {
-    const join = joinGroups(local, remote, layout.groups);
+  let theirs = table<true>();
+  if (layout.groups !== undefined) {
+    const join = joinGroups(base, local, remote, layout.groups);
     mine = join.doc;
     joined = join.joined;
+    theirs = join.theirs;
   }
   const baseItems = base === null ? {} : base.items;
   const baseRegisters = base === null ? {} : base.registers;
@@ -218,7 +228,7 @@ export function mergeSection(base: SyncDoc | null, local: SyncDoc, remote: SyncD
     const l = own(mine.registers, name);
     const r = own(remote.registers, name);
     let kept: SyncRegister | undefined;
-    if (base === null) kept = r !== undefined ? r : l;
+    if (base === null || theirs[name] === true) kept = r !== undefined ? r : l;
     else if (l === undefined || same(l, own(baseRegisters, name))) kept = r;
     else kept = r === undefined ? l : later(l, r);
     if (kept !== undefined) put(registers, name, kept);
@@ -329,20 +339,60 @@ function without<T>(all: [string, T][], record: Entries<T>, gone: (key: string) 
   return any ? out : record;
 }
 
+/** The name key of the unnamed default list (its name register `null`). */
+const DEFAULT_KEY = 'default';
+
 /** A group's name for joining: `null` for none (a group without its name register never joins). */
 function nameKey(register: SyncRegister | undefined): string | null {
   if (register === undefined) return null;
-  if (register.value === null) return 'default';
+  if (register.value === null) return DEFAULT_KEY;
   return typeof register.value === 'string' ? 'name:' + register.value.toLowerCase() : null;
 }
 
+/** Whether a document holds a live default list: a live group whose name register is `null`. */
+function holdsDefault(doc: SyncDoc, groups: SyncGroups): boolean {
+  for (const [id, item] of entriesOf(doc.items)) {
+    if (kindOf(id) !== groups.kind || item.gone === true) continue;
+    if (nameKey(own(doc.registers, groups.name + ':' + gidOf(id))) === DEFAULT_KEY) return true;
+  }
+  return false;
+}
+
 /**
- * A first sync's lists of one name (ADR-018 §G): each live local group the household doesn't know
- * by its gid, whose name (ignoring case) a live household group has, takes that group's gid (the
- * least, when several have it), with its members and its other registers. Entries that meet keep
- * the later.
+ * Whether an order of gids, its joined ones renamed, is the base's (`was`; none: empty) once the
+ * gids they joined are taken out: this TV changed it only by making the lists that joined.
  */
-function joinGroups(local: SyncDoc, remote: SyncDoc, groups: SyncGroups): { doc: SyncDoc; joined: Record<string, string> } {
+function onlyJoined(order: readonly unknown[], was: SyncRegister | undefined, joined: Readonly<Record<string, string>>): boolean {
+  const target = table<true>();
+  for (const gid of Object.keys(joined)) target[joined[gid] as string] = true;
+  const rest: unknown[] = [];
+  for (const element of order) if (typeof element !== 'string' || target[element] !== true) rest.push(element);
+  return canonicalJson(rest) === canonicalJson(was === undefined ? [] : was.value);
+}
+
+type Joined = {
+  readonly doc: SyncDoc;
+  readonly joined: Record<string, string>;
+  /** After a first sync, the registers that take the household's where it has one, as at a first sync. */
+  readonly theirs: Record<string, true>;
+};
+
+/**
+ * Lists of one name joined (ADR-018 §G): each live local group the household doesn't know by its
+ * gid, whose name (ignoring case) a live household group has, takes that group's gid (the least,
+ * when several have it), with its members and its other registers. Entries that meet keep the
+ * later.
+ * - At a first sync (no base), every name joins.
+ * - After one, only the default list, and only on a TV whose base held no live default list
+ *   (step 80h4): its first star made it before a run brought the household's, which another TV
+ *   made the same way. Named lists made apart stay two (step 80c), and a TV that removed the
+ *   household's default list and made a new one keeps it. The joined list's registers take the
+ *   household's (`theirs`), and so does the lists' order where this TV changed it only by making
+ *   the list that joined.
+ */
+function joinGroups(base: SyncDoc | null, local: SyncDoc, remote: SyncDoc, groups: SyncGroups): Joined {
+  const none: Joined = { doc: local, joined: {}, theirs: table<true>() };
+  if (base !== null && holdsDefault(base, groups)) return none;
   const known = table<true>();
   const named = table<string>();
   for (const [id, item] of entriesOf(remote.items)) {
@@ -364,13 +414,14 @@ function joinGroups(local: SyncDoc, remote: SyncDoc, groups: SyncGroups): { doc:
     const gid = gidOf(id);
     if (gid === '' || known[gid] === true || item.gone === true) continue;
     const key = nameKey(own(local.registers, groups.name + ':' + gid));
-    const target = key === null ? undefined : named[key];
+    if (key === null || (base !== null && key !== DEFAULT_KEY)) continue;
+    const target = named[key];
     if (target !== undefined) {
       put(joined, gid, target);
       any = true;
     }
   }
-  if (!any) return { doc: local, joined };
+  if (!any) return none;
 
   // The name register stays as it is: the household's, of the same name, stands (a first sync's
   // registers), and the local one goes as an orphan.
@@ -391,16 +442,20 @@ function joinGroups(local: SyncDoc, remote: SyncDoc, groups: SyncGroups): { doc:
     put(items, to, met === undefined ? item : later(met, item));
   }
   const registers: Record<string, SyncRegister> = {};
+  const theirs = table<true>();
   for (const [name, entry] of entriesOf(local.registers)) {
     let register = entry;
     if (groups.orders.indexOf(kindOf(name)) >= 0 && Array.isArray(register.value)) {
-      register = { t: register.t, value: renamedOrder(register.value as unknown[], joined) };
+      const order = renamedOrder(register.value as unknown[], joined);
+      register = { t: register.t, value: order };
+      if (base !== null && onlyJoined(order, own(base.registers, name), joined)) theirs[name] = true;
     }
     const to = rename(name);
+    if (to !== name) theirs[to] = true;
     const met = own(registers, to);
     put(registers, to, met === undefined ? register : later(met, register));
   }
-  return { doc: { ...local, items, registers }, joined };
+  return { doc: { ...local, items, registers }, joined, theirs };
 }
 
 /** An order of gids with the joined ones renamed, each gid once (its first place). */

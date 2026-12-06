@@ -112,12 +112,17 @@ PLAN-2 §6.2 put item times and tombstones in the profile (version 10). The TV k
     - a list that is gone takes its members and its registers with it, after the caps;
     - an edit is stamped `stampAfter(now, the entry it replaces)`, so it beats the version it was made on; the clamp before a push never sets a change to its base's `t` or below;
     - no household document (an empty or swept slot) keeps this TV's whole, at rev 0;
-    - a first sync's lists join by name only where the household doesn't know the list's id, into its least id of that name; the merge returns the ids it joined (`joined`) for the sync state's map.
+    - a first sync's lists join by name only where the household doesn't know the list's id, into its least id of that name; the merge returns the ids it joined (`joined`) for the sync state's map. After a first sync only the default list joins (step 80h4, below).
 - **A first sync** (no base: a TV that just joined, was restored, or rejoined) is a union, and the household's settings stand:
   - every local item counts as a change with its own time where the profile has one (`added`, `updated`, `started`), else 0, so a household's edit wins over the joining TV's on the same item;
   - a register at its default (no PIN, no city chosen) is no change; another value is stamped 0, so it fills only what the household lacks. A TV joining with a PIN of its own takes the household's, if the household has one;
   - lists of the same name (ignoring case) become one, members joined;
   - the household's tombstones still remove.
+- **After a first sync, two TVs' "Favourites" made apart become one** (step 80h4, a bug 80h3 found). The default list (`name: null`) is made by a TV's first star, so two TVs in one household each make one without meaning to, and nobody can tell two "Favourites" apart. So at any sync, a live default list the household doesn't know joins the household's (its least id of the default lists), as a first sync would join it, on a TV whose base held no live default list: this TV made it before a run brought the household's.
+  - only the TV whose list the household doesn't know yet joins it, so every TV ends with the same one list;
+  - as at a first sync, the joined list's registers (its order) are the household's, and so is the lists' order where this TV changed it only by making the list that joined; another change of this TV's to that order meets the household's by `t`;
+  - named lists made apart stay two (step 80c: each was made on purpose and named), and a TV that removed the household's default list and made a new one keeps its new one;
+  - the sync state renames the TV's list to the household's id through `joined`, as at a first sync. Like a first sync's, the join takes a round more before the TVs come to rest (the renamed list's order is a change after the apply).
 - **Settled in step 80d1** (`packages/data/src/sync-sections.ts`: `sectionValues`, `applySection`, `representable`, `SECTION_LAYOUTS`):
   - a section's **values** are its items' fields and registers' values in household ids, without `t`; 80d3 diffs them against the sync state;
   - **pending** items (a source or list this TV doesn't map) stay out of the profile and in the base. This TV never tombstones them (`representable`). Its own items without a `sid` stay in the profile, each in its place;
@@ -224,6 +229,14 @@ PLAN-2 §6.2 put item times and tombstones in the profile (version 10). The TV k
   - **not handled:** the switch's own run answering the same value as the last (`null` after `null`) isn't seen as an answer; the row then shows the chosen value until the next one;
   - main.js 499.5 → 499.6 KB on Tizen (the schedule's `at` and `sync` in the options); licence.js 61.1 → 63.8 KB;
   - tests: the row, 5 (its line and minutes; only on the kept code's list with a host that syncs, between the TVs and the buttons; OK turned over and held until its run's answer, a dead worker; turned during a run; the redraws while open, none after); drawn, 1 (en and ar, every line, the warnings, On and Off, focus); the schedule's `at`, 1; e2e: the real API (`licence-seats-api.spec.ts`: off sends nothing, on syncs at once, "Synced just now"), the text-fit walk (five TVs and the longest line, `failed`, and `off`). Mutation (leg 338): 39 of 39 killed, each on the test named for it in `artifacts/mut-80f3.md`; the 4 controls (a comment in seats.ts, licence-page.ts, SeatsScreens.tsx and sync-schedule.ts) survived. main.tsx's `sync,` is not mutated: the real-API e2e sees the row only with it.
+- **Settled in step 80h** (two TVs end to end: `e2e/sync-tvs-api.spec.ts` on `pnpm e2e:web`, real TVs from source on the real API, a front per TV, A ar-SA, B en-US, C ar-SA):
+  - **80h1:** an edit on one TV shows on the other, and a removal stays removed (its tombstone stands on both);
+  - **80h2:** offline edits on both merge, and the later of two renames of one channel wins on both, in either order. No plaintext crosses the server: no list name, channel name, rename, login, server, Lablo code or key in any stored row or in any request the fronts received;
+  - **80h3:** a third TV's first sync is a union, and the household's PIN stands on it (its own no longer opens). A removed TV's runs answer `gone` (a 401), and it keeps its profile while the others' edits never reach it;
+  - **80h4:** two TVs' "Favourites" made apart become one (the rule above). 80h3's test now has B star before any run brought A's list;
+  - **the CI gap 80h3 closed:** the changes job ran a PR's `-api` spec only if it was one of six it named. Now every e2e:web spec and helper counts (`test/ci-changes.test.ts` walks their imports), and the `web` job's cap is 25 minutes;
+  - sync.worker 141.5 → 142.0 KB on Tizen (80h4's join); main.js unchanged (499.6 KB);
+  - tests (80h4): the merge, 4 (the join from a base with named lists and from none; another change to the lists' order kept by `t`; no join after this TV removed the household's default list; a removed default list in the base doesn't count) and a property (two or three TVs each making a default list apart, in any order of pulls and pushes, end with one list holding every star); the service, 1 (through the fake household: one list on both TVs, a round more, then nothing pushed). Mutation (leg 343): 11 of 11 killed, each on a test named for it; the control (a comment) survived; the fix switched off also fails the e2e at B's lists.
 - **The lock doesn't stop sync:** a locked TV still keeps its data in step with the household.
 
 ### H. With the backup, joining and leaving

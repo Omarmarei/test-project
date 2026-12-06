@@ -262,6 +262,67 @@ describe('mergeSection: lists of one name, joined at a first sync', () => {
   });
 });
 
+describe('mergeSection: a default list made apart joins at any sync (step 80h4)', () => {
+  // B's base: the household before A's first star (two named lists, or nothing). A then made its
+  // "Favourites" (R) and pushed; B starred before any run brought A's, so it made its own (G).
+  const named = doc(
+    { 'l:S': { t: 1 }, 'l:N': { t: 1 } },
+    { 'ln:S': { t: 1, value: 'Sports' }, 'ln:N': { t: 1, value: 'News' }, lists: { t: 1, value: ['S', 'N'] } },
+  );
+  const withR = (before: SyncDoc): SyncDoc =>
+    doc(
+      { ...before.items, 'l:R': { t: 3 }, 'm:R:x': { t: 3 } },
+      { ...before.registers, 'ln:R': { t: 3, value: null }, 'lo:R': { t: 3, value: ['x'] }, lists: { t: 3, value: [...lists(before), 'R'] } },
+      { rev: 2 },
+    );
+  const withG = (before: SyncDoc, order?: string[]): SyncDoc =>
+    doc(
+      { ...before.items, 'l:G': { t: 5 }, 'm:G:y': { t: 5 } },
+      { ...before.registers, 'ln:G': { t: 5, value: null }, 'lo:G': { t: 5, value: ['y'] }, lists: { t: 5, value: order ?? [...lists(before), 'G'] } },
+    );
+  function lists(d: SyncDoc): string[] {
+    return (d.registers.lists?.value as string[] | undefined) ?? [];
+  }
+  /** The live lists named `null`: the "Favourites" chips. */
+  function defaults(d: SyncDoc): string[] {
+    return Object.keys(d.items).filter((id) => id.startsWith('l:') && d.items[id]?.gone !== true && d.registers['ln:' + id.slice(2)]?.value === null);
+  }
+
+  it("joins this TV's default list to the household's when its base held none: one Favourites with both stars", () => {
+    for (const base of [named, doc()]) {
+      const remote = withR(base);
+      const out = mergeSection(base, withG(base), remote, LISTS);
+      expect(defaults(out.doc)).toEqual(['l:R']);
+      expect(out.joined).toEqual({ G: 'R' });
+      expect(out.doc.items).toEqual({ ...base.items, 'l:R': { t: 5 }, 'm:R:x': { t: 3 }, 'm:R:y': { t: 5 } });
+      // As at a first sync, the household's registers of the list stand, and so does the lists'
+      // order while this TV's only change to it is the list that joined.
+      expect(out.doc.registers).toEqual(remote.registers);
+      expect(orderedIds(out.doc.registers['lo:R']?.value, [{ id: 'y', t: 5 }, { id: 'x', t: 3 }])).toEqual(['x', 'y']);
+    }
+  });
+
+  it("keeps this TV's other change to the lists' order, by t", () => {
+    const out = mergeSection(named, withG(named, ['N', 'S', 'G']), withR(named), LISTS);
+    expect(out.joined).toEqual({ G: 'R' });
+    expect(out.doc.registers.lists).toEqual({ t: 5, value: ['N', 'S', 'R'] });
+  });
+
+  it("doesn't join when its base held a live default list: this TV removed it and made a new one", () => {
+    const held = withR(doc());
+    const mine = doc({ 'l:R': { t: 6, gone: true }, 'l:G': { t: 7 }, 'm:G:y': { t: 7 } }, { 'ln:G': { t: 7, value: null }, 'lo:G': { t: 7, value: ['y'] } });
+    const out = mergeSection(held, mine, held, LISTS);
+    expect(out.joined).toEqual({});
+    expect(out.doc.items).toEqual({ 'l:R': { t: 6, gone: true }, 'l:G': { t: 7 }, 'm:G:y': { t: 7 } });
+  });
+
+  it('counts only a live default list in its base: one removed there still lets the new one join', () => {
+    const base = doc({ 'l:P': { t: 2, gone: true } }, { 'ln:P': { t: 2, value: null } });
+    const out = mergeSection(base, withG(doc()), withR(doc()), LISTS);
+    expect(out.joined).toEqual({ G: 'R' });
+  });
+});
+
 describe('mergeSection: a removed list takes its members and registers', () => {
   it('drops the members and registers of a list that is gone, and keeps a live list\'s member tombstones', () => {
     const base = doc(
@@ -474,6 +535,15 @@ function lastWriter<T extends { t: number; gone?: true }>(entries: readonly T[])
 }
 
 function expectAllEqual(world: World): void {
+  // Nobody pushed (every TV empty, from no household): each is as it began (leg 343: 1 case in
+  // ~100,000 of the joining property, a 1% flake at 1,000 runs).
+  if (world.server === null) {
+    for (const tv of world.tvs) {
+      expect(tv.base).toBeNull();
+      expect({ items: tv.local.items, registers: tv.local.registers }).toEqual({ items: {}, registers: {} });
+    }
+    return;
+  }
   for (const tv of world.tvs) {
     expect(tv.local).toEqual(world.server);
     expect(tv.base).toEqual(world.server);
@@ -618,6 +688,34 @@ describe('properties: two and three TVs, any order of edits, pulls and pushes', 
         },
       ),
       { numRuns: 1000 },
+    );
+  });
+
+  it('TVs each making a default list apart, in any order of pulls and pushes, end with one holding every star (step 80h4)', () => {
+    const seed = doc({}, {}, { rev: 1 });
+    const runArb = fc.integer({ min: 2, max: 3 }).chain((n) =>
+      fc.record({
+        n: fc.constant(n),
+        ops: fc.array(fc.record({ kind: fc.constantFrom('pull' as const, 'push' as const), tv: fc.nat(n - 1) }), { maxLength: 12 }),
+        finalOrder: fc.shuffledSubarray([...Array(n).keys()], { minLength: n, maxLength: n }),
+      }),
+    );
+    fc.assert(
+      fc.property(runArb, ({ n, ops, finalOrder }) => {
+        const locals = [...Array(n).keys()].map((i) =>
+          doc({ [`l:G${i}`]: { t: 2 + i }, [`m:G${i}:k${i}`]: { t: 2 + i } }, { [`ln:G${i}`]: { t: 2 + i, value: null }, [`lo:G${i}`]: { t: 2 + i, value: [`k${i}`] } }),
+        );
+        const world = newWorld(seed, locals, locals.map(() => 0), LISTS, Infinity);
+        play(world, ops, finalOrder);
+        expectAllEqual(world);
+        const server = world.server!;
+        const live = Object.keys(server.items).filter((id) => id.startsWith('l:') && server.items[id]?.gone !== true);
+        expect(live).toHaveLength(1);
+        const gid = live[0]!.slice(2);
+        expect(server.registers[`ln:${gid}`]?.value).toBe(null);
+        for (let i = 0; i < n; i++) expect(server.items[`m:${gid}:k${i}`]).toBeDefined();
+      }),
+      { numRuns: 500 },
     );
   });
 
