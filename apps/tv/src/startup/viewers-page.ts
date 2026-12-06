@@ -421,7 +421,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
 
   const openAllow = (shown: Viewer): void => {
     target.value = shown;
-    groups.value = [];
+    // (The groups read last stay until this read is in: no row shows while it is `loading`.)
     allowStatus.value = 'loading';
     const at = nav.push({ id: VIEWER_ALLOW, zones: [allowZone(0)], onIntent: back, onSelect: (focus) => toggle(focus.index) });
     allowScreen.value = at;
