@@ -16,7 +16,7 @@ You are the next leg of relay run `iptv-20261101-214120`. **Lablo** is a content
     - Tests: unit +7. themes.spec.ts has a third test (line 156): a change from Settings is seen at once and kept through a restart, en and ar. text-fit.spec.ts looks at the page with "High contrast". player-settings.spec.ts steps to the new neighbour.
     - Mutation: unit 18/18, e2e 4/4 (`artifacts/mutate82b.py`).
   - `8ff2f2d`: tick 82b, log row 365.
-  - **The Samsung smoke (due at 365) was skipped:** the PC is on home Wi-Fi (192.168.1.x), and the TV gave no answer at 10.50.231.x (`000`, exit 28).
+  - **The Samsung smoke (due at 365) was skipped:** the PC is on home Wi-Fi (192.168.1.x), and the TV gave no answer at its last address (`000`, exit 28).
 - **81h stays unticked** (`[needs TV]`, option C: the TV checks wait until the build-out is done).
 - **Next: 82c, density and logo size.**
 
