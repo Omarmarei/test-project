@@ -43,6 +43,8 @@ const withFavs = (...ns: number[]): ProfileDoc => ({ ...emptyProfile(), favourit
 /** A version 1 document, as step 7 stored it. */
 const v1 = (...ns: number[]): AnyProfile => ({ v: 1, favourites: ns.map(fav) });
 const NO_ANSWERS = { language: null, disclaimerAt: null, consent: null };
+/** Version 10's viewers as its migration makes them (step 81a): the main viewer alone, no name, the first colour. */
+const MAIN = [{ id: 'main', name: null, colour: 0, kind: 'adult' }];
 const xtreamSource = (id: string, name = 'Home'): SourceRecordV7 => ({
   id,
   type: 'xtream',
@@ -62,12 +64,12 @@ const toV2: ProfileMigration = ({ favourites, ...rest }) => ({ ...rest, v: 2, fa
 const toV3: ProfileMigration = (doc) => ({ ...doc, v: 3, settings: { language: 'ar' } });
 
 describe('profile migrations', () => {
-  it('is at version 9, with the shape of every version pinned', () => {
-    expect(PROFILE_VERSION).toBe(9);
+  it('is at version 10, with the shape of every version pinned', () => {
+    expect(PROFILE_VERSION).toBe(10);
     expect(PROFILE_VERSION).toBe(PROFILE_MIGRATIONS.length + 1);
     const NOTHING_KEPT = { last: null, containers: {}, redirects: {}, tracks: {}, subtitleSize: null };
     expect(noPlayerMemory()).toEqual(NOTHING_KEPT);
-    expect(emptyProfile()).toEqual({ v: 9, favourites: [], sources: [], onboarding: NO_ANSWERS, player: NOTHING_KEPT, guides: [], progress: {}, shows: {}, channels: [] });
+    expect(emptyProfile()).toEqual({ v: 10, favourites: [], sources: [], onboarding: NO_ANSWERS, player: NOTHING_KEPT, guides: [], progress: {}, shows: {}, channels: [], viewers: MAIN });
     // 1 → 2 (step 13b): the favourites stay; no sources and no answers yet.
     expect(PROFILE_MIGRATIONS[0]!(v1(1, 2))).toEqual({ v: 2, favourites: [fav(1), fav(2)], sources: [], onboarding: NO_ANSWERS });
     // 2 → 3 (step 20c1): nothing kept for the player yet; the rest stays.
@@ -92,30 +94,36 @@ describe('profile migrations', () => {
     // 7 → 8 (step 31d2b1): only the version (an older app must not read a file source as a link).
     const v7 = { ...playing, v: 7, channels: [playing.player.last], sources: [xtreamSource('s1'), { id: 's2', type: 'm3u', name: 'Link', url: 'http://p.test/list.m3u', added: 2 }], noticesShown: ['r1'] };
     expect(PROFILE_MIGRATIONS[6]!(v7)).toEqual({ ...v7, v: 8 });
-    expect(migrateProfile(v7)).toEqual({ doc: { ...v7, v: 9 }, from: 7, migrated: true, newer: false });
+    expect(migrateProfile(v7)).toEqual({ doc: { ...v7, v: 10, viewers: MAIN }, from: 7, migrated: true, newer: false });
     // 8 → 9 (step 32d4a): only the version (every version 8 source and guide has its login).
     const v8 = { ...v7, v: 8, sources: [...v7.sources, { id: 's3', type: 'm3u-file', name: 'Phone', added: 3 }] };
     expect(PROFILE_MIGRATIONS[7]!(v8)).toEqual({ ...v8, v: 9 });
-    expect(migrateProfile(v8)).toEqual({ doc: { ...v8, v: 9 }, from: 8, migrated: true, newer: false });
+    expect(migrateProfile(v8)).toEqual({ doc: { ...v8, v: 10, viewers: MAIN }, from: 8, migrated: true, newer: false });
+    // 9 → 10 (step 81a): the main viewer alone, with everything there is; the rest stays.
+    const v9 = { ...v8, v: 9, favouriteLists: [{ id: 'l1', name: null, keys: [fav(1).key] }], parental: { adult: false } };
+    expect(PROFILE_MIGRATIONS[8]!(v9)).toEqual({ ...v9, v: 10, viewers: MAIN });
+    expect(migrateProfile(v9)).toEqual({ doc: { ...v9, v: 10, viewers: MAIN }, from: 9, migrated: true, newer: false });
+    // A version 9 document with a `viewers` field of its own (none was written) takes the main viewer alone.
+    expect(PROFILE_MIGRATIONS[8]!({ ...v9, viewers: 'x' })).toEqual({ ...v9, v: 10, viewers: MAIN });
     expect(migrateProfile(v1(1, 2))).toEqual({
-      doc: { v: 9, favourites: [fav(1), fav(2)], sources: [], onboarding: NO_ANSWERS, player: NOTHING_KEPT, guides: [], progress: {}, shows: {}, channels: [] },
+      doc: { v: 10, favourites: [fav(1), fav(2)], sources: [], onboarding: NO_ANSWERS, player: NOTHING_KEPT, guides: [], progress: {}, shows: {}, channels: [], viewers: MAIN },
       from: 1,
       migrated: true,
       newer: false,
     });
     expect(migrateProfile(v2)).toMatchObject({
-      doc: { ...v2, v: 9, sources: [xtreamSource('s1')], player: NOTHING_KEPT, guides: [{ id: 's1', url: 'http://g.test/a.xml' }], progress: {}, shows: {}, channels: [] },
+      doc: { ...v2, v: 10, sources: [xtreamSource('s1')], player: NOTHING_KEPT, guides: [{ id: 's1', url: 'http://g.test/a.xml' }], progress: {}, shows: {}, channels: [], viewers: MAIN },
       from: 2,
       migrated: true,
     });
     // Fields an older document had that the new version doesn't name are kept, never dropped.
-    expect(migrateProfile({ ...v1(), kept: 'x' }).doc).toMatchObject({ v: 9, kept: 'x' });
-    expect(migrateProfile(v4)).toEqual({ doc: { ...v4, v: 9, progress: {}, shows: {}, channels: [] }, from: 4, migrated: true, newer: false });
-    expect(migrateProfile(v5)).toEqual({ doc: { ...v5, v: 9, shows: {}, channels: [] }, from: 5, migrated: true, newer: false });
-    expect(migrateProfile(playing)).toEqual({ doc: { ...playing, v: 9, channels: [playing.player.last] }, from: 6, migrated: true, newer: false });
+    expect(migrateProfile({ ...v1(), kept: 'x' }).doc).toMatchObject({ v: 10, kept: 'x' });
+    expect(migrateProfile(v4)).toEqual({ doc: { ...v4, v: 10, progress: {}, shows: {}, channels: [], viewers: MAIN }, from: 4, migrated: true, newer: false });
+    expect(migrateProfile(v5)).toEqual({ doc: { ...v5, v: 10, shows: {}, channels: [], viewers: MAIN }, from: 5, migrated: true, newer: false });
+    expect(migrateProfile(playing)).toEqual({ doc: { ...playing, v: 10, channels: [playing.player.last], viewers: MAIN }, from: 6, migrated: true, newer: false });
   });
 
-  it('upgrades a stored version 4 profile on load, keeping the old one as a snapshot (4 to 9, steps 26d, 27c1, 28b2, 31d2b1 and 32d4a)', async () => {
+  it('upgrades a stored version 4 profile on load, keeping the old one as a snapshot (4 to 10, steps 26d, 27c1, 28b2, 31d2b1, 32d4a and 81a)', async () => {
     const db = await openDatabase(freshFactory());
     // A version 4 document as steps 22b–26c wrote it: the guides, an offset, a mapping, the player's memory.
     const v4 = {
@@ -130,17 +138,17 @@ describe('profile migrations', () => {
     };
     await writeCurrent(db, v4);
     const loaded = await loadProfile(db, { now: 5 * DAY });
-    expect(loaded).toEqual({ doc: { ...v4, v: 9, progress: {}, shows: {}, channels: [] }, newer: false, migratedFrom: 4 });
+    expect(loaded).toEqual({ doc: { ...v4, v: 10, progress: {}, shows: {}, channels: [], viewers: MAIN }, newer: false, migratedFrom: 4 });
     const snaps = await listSnapshots(db);
     expect(snaps.map((s) => [s.reason, s.doc])).toEqual([['migration', v4]]);
     // The first position saved after it lands in the upgraded document.
     const saved: WatchProgress = { positionMs: 754_000, lengthMs: 888_000, updated: 6 * DAY };
     expect(await updateProfile(db, (doc) => applyProfileEdit(doc, { kind: 'progress', key: 'x:s1:movie:202', progress: saved }), { now: 6 * DAY })).toBe(true);
-    expect((await loadProfile(db))!.doc).toEqual({ ...v4, v: 9, progress: { 'x:s1:movie:202': saved }, shows: {}, channels: [] });
+    expect((await loadProfile(db))!.doc).toEqual({ ...v4, v: 10, progress: { 'x:s1:movie:202': saved }, shows: {}, channels: [], viewers: MAIN });
     db.close();
   });
 
-  it("upgrades a stored version 5 profile on load, then keeps a show's last episode in it (5 to 9, steps 27c1, 28b2, 31d2b1 and 32d4a)", async () => {
+  it("upgrades a stored version 5 profile on load, then keeps a show's last episode in it (5 to 10, steps 27c1, 28b2, 31d2b1, 32d4a and 81a)", async () => {
     const db = await openDatabase(freshFactory());
     const kept: WatchProgress = { positionMs: 754_000, lengthMs: 888_000, updated: 4 * DAY };
     const v5 = { ...emptyProfile(), v: 5, favourites: [fav(1)], sources: [xtreamSource('s1')], progress: { 'x:s1:movie:202': kept } } as AnyProfile;
@@ -148,27 +156,27 @@ describe('profile migrations', () => {
     delete v5['channels'];
     await writeCurrent(db, v5);
     const loaded = await loadProfile(db, { now: 5 * DAY });
-    expect(loaded).toEqual({ doc: { ...v5, v: 9, shows: {}, channels: [] }, newer: false, migratedFrom: 5 });
+    expect(loaded).toEqual({ doc: { ...v5, v: 10, shows: {}, channels: [], viewers: MAIN }, newer: false, migratedFrom: 5 });
     expect((await listSnapshots(db)).map((s) => [s.reason, s.doc])).toEqual([['migration', v5]]);
     const last: ShowProgress = { episode: 'x:s1:episode:3002', watched: false, updated: 6 * DAY };
     const place: WatchProgress = { positionMs: 40_000, lengthMs: 300_000, updated: 6 * DAY };
     expect(await updateProfile(db, (doc) => applyProfileEdit(doc, { kind: 'episode', show: 'x:s1:series:301', last, progress: place }), { now: 6 * DAY })).toBe(true);
-    expect((await loadProfile(db))!.doc).toEqual({ ...v5, v: 9, progress: { 'x:s1:movie:202': kept, 'x:s1:episode:3002': place }, shows: { 'x:s1:series:301': last }, channels: [] });
+    expect((await loadProfile(db))!.doc).toEqual({ ...v5, v: 10, progress: { 'x:s1:movie:202': kept, 'x:s1:episode:3002': place }, shows: { 'x:s1:series:301': last }, channels: [], viewers: MAIN });
     db.close();
   });
 
-  it('upgrades a stored version 6 profile on load: its last channel leads the channels played last (6 to 9, steps 28b2, 31d2b1 and 32d4a)', async () => {
+  it('upgrades a stored version 6 profile on load: its last channel leads the channels played last (6 to 10, steps 28b2, 31d2b1, 32d4a and 81a)', async () => {
     const db = await openDatabase(freshFactory());
     const one = { item: { key: 'x:s1:live:1', src: 's1', kind: 'live', name: 'One', url: 'http://panel.test/live/u/p/1.ts' }, number: 1, category: { src: 's1', name: 'News' }, index: 0, started: 3 * DAY };
     const v6 = { ...emptyProfile(), v: 6, sources: [xtreamSource('s1')], player: { ...noPlayerMemory(), last: one } } as AnyProfile;
     delete v6['channels'];
     await writeCurrent(db, v6);
-    expect(await loadProfile(db, { now: 5 * DAY })).toEqual({ doc: { ...v6, v: 9, channels: [one] }, newer: false, migratedFrom: 6 });
+    expect(await loadProfile(db, { now: 5 * DAY })).toEqual({ doc: { ...v6, v: 10, channels: [one], viewers: MAIN }, newer: false, migratedFrom: 6 });
     expect((await listSnapshots(db)).map((s) => [s.reason, s.doc])).toEqual([['migration', v6]]);
     // The next channel played comes first.
     const two = { ...one, item: { ...one.item, key: 'x:s1:live:2', name: 'Two' }, number: 2, index: 1, started: 6 * DAY } as LastChannel;
     expect(await updateProfile(db, (doc) => applyProfileEdit(doc, { kind: 'player', change: { field: 'last', last: two } }), { now: 6 * DAY })).toBe(true);
-    expect((await loadProfile(db))!.doc).toMatchObject({ v: 9, player: { last: two }, channels: [two, one] });
+    expect((await loadProfile(db))!.doc).toMatchObject({ v: 10, player: { last: two }, channels: [two, one] });
     db.close();
   });
 
@@ -311,11 +319,11 @@ describe('profile storage', () => {
 
   it('shows a newer profile but never saves over it', async () => {
     const db = await openDatabase(freshFactory());
-    await writeCurrent(db, { v: 10, favourites: [], future: true });
-    expect(await loadProfile(db)).toEqual({ doc: { v: 10, favourites: [], future: true }, newer: true, migratedFrom: null });
+    await writeCurrent(db, { v: 11, favourites: [], future: true });
+    expect(await loadProfile(db)).toEqual({ doc: { v: 11, favourites: [], future: true }, newer: true, migratedFrom: null });
     await expect(saveProfile(db, withFavs(1))).rejects.toThrow(/newer app version/);
-    expect((await loadProfile(db))!.doc).toMatchObject({ v: 10, future: true });
-    expect(() => saveProfile(db, { v: 10 } as unknown as ProfileDoc)).toThrow(/Can't save a version 10/);
+    expect((await loadProfile(db))!.doc).toMatchObject({ v: 11, future: true });
+    expect(() => saveProfile(db, { v: 11 } as unknown as ProfileDoc)).toThrow(/Can't save a version 11/);
     db.close();
   });
 
@@ -484,7 +492,7 @@ describe('updateProfile', () => {
     // An app that only knows version 1 sees a newer document and leaves it alone.
     await expect(updateProfile(db, (doc) => doc, { migrations: [] })).resolves.toBe(false);
 
-    await writeCurrent(db, { v: 10, favourites: [] });
+    await writeCurrent(db, { v: 11, favourites: [] });
     expect(await updateProfile(db, () => withFavs(3))).toBe(false);
     db.close();
   });
@@ -492,7 +500,7 @@ describe('updateProfile', () => {
   it('rejects (and writes nothing) when the update returns another version', async () => {
     const db = await openDatabase(freshFactory());
     await saveProfile(db, withFavs(1), { now: 0 });
-    await expect(updateProfile(db, (doc) => ({ ...doc, v: 10 }) as unknown as ProfileDoc)).rejects.toThrow(ProfileError);
+    await expect(updateProfile(db, (doc) => ({ ...doc, v: 11 }) as unknown as ProfileDoc)).rejects.toThrow(ProfileError);
     expect((await loadProfile(db))!.doc).toEqual(withFavs(1));
     db.close();
   });

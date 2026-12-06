@@ -4066,6 +4066,13 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - The version pins: `profile.test.ts`'s "current + 1" pins, `query-service.test.ts`'s three `doc: { v: 9`, `test/onboarding-loader-mock.test.ts`, and `e2e/episode-resume.spec.ts` (vitest never runs it). Grep `v: 9` over packages, apps, test, e2e and tools/engines/src.
       - A sync apply and a restore keep `viewers` (a test each).
     - **Done when:** standard done.
+    - **Built in leg 344 (2026-12-06):**
+      - **`packages/data/src/viewers.ts`:** the types, `MAX_VIEWERS` 5, `VIEWER_COLOURS` 8, `VIEWER_NAME_MAX` 20, ids of 1-16 lower-case letters or digits (`isViewerId`; `main` is the main viewer's), `viewersOf` (a checked read: an entry with an unreadable id or kind, or a repeated id, is left out but stays in the document; a kids viewer's allow-list read only for kids), and `asViewer`/`fromViewer`.
+      - **The projection swaps** rather than overlays: `asViewer` puts the viewer's data on top and keeps the main viewer's in `viewers[0].data`, so a projection saved by mistake loses nothing. `fromViewer` refuses (throws) a document that isn't a view. The main viewer's view is the document itself.
+      - **Viewers 2-5 keep less (`VIEWER_CAPS`):** 500 favourites, 10 lists of 300, 250 places, 100 shows, 20 channels played last. Measured: five viewers at the main viewer's caps back up at 452 KB, over the ciphertext's 383 KB. At `VIEWER_CAPS` it is about 294 KB, and the test asks for at most 85% of the room. One viewer at every cap is about 84 KB gzipped: favourites 42, lists 25, places 10, shows 4, recents 3. 81b holds edits to these caps: lists and favourites refuse past them; places, shows and recents drop the oldest.
+      - **`profile.ts`:** `ProfileV10`, the 9 → 10 migration (`viewers: [mainViewer()]`), `emptyProfile`. The worker bundles barely move (sync 142.1 of 150 KB on Tizen); main.js is unchanged at 499.6 KB, because main doesn't import `profile.ts`. **81c's picker needs main to have room:** put it in a lazy file, or find bytes.
+      - **Tests:** viewers.test.ts (17 tests, a round-trip property, and the large household's size, with a test showing the main viewer's caps wouldn't fit); the version pins across 9 files (memory `iptv-data-layer-test-gotchas`, leg 344); a sync apply of every section and a restore keep `viewers`. Mutation: 22 of 22 killed, and the control survived.
+      - ADR-018's "Consequences" bullet is amended: the slots are shared.
   - [ ] 81b. **The query worker per viewer,** and the kids allow-list in `LockView`.
     - **Done when:** standard done.
   - [ ] 81c. **Who's watching?**
