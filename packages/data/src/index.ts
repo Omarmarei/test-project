@@ -49,6 +49,7 @@ export {
   MAX_PROGRESS,
   MAX_SHOWS,
   MAX_TRACK_CHOICES,
+  PROFILE_CAPS,
   PROFILE_MIGRATIONS,
   PROFILE_VERSION,
   ProfileError,
@@ -137,8 +138,8 @@ export { GUIDE_CHANNELS_MAX_ROWS, GUIDE_MAX_READS, KEY_ITEMS_MAX, PROGRAMME_MATC
 export type { GroupLock, LockRef, ParentalChange, ParentalDoc, ParentalPin, ParentalState } from './parental';
 export { MAX_GROUP_LOCKS, PIN_LENGTH, applyParentalChange, isLockRef, isPin, lockId, parentalOf } from './parental';
 // Viewer profiles (step 81a): viewers.ts imports nothing at run time but parental.ts.
-export type { KidsAllow, Viewer, ViewerData, ViewerKind } from './viewers';
-export { MAIN_VIEWER, MAX_VIEWERS, VIEWER_CAPS, VIEWER_COLOURS, VIEWER_FIELDS, VIEWER_ID_MAX, VIEWER_NAME_MAX, asViewer, fromViewer, isViewerId, mainViewer, viewersOf } from './viewers';
+export type { KidsAllow, Viewer, ViewerCaps, ViewerData, ViewerKind } from './viewers';
+export { MAIN_VIEWER, MAX_VIEWERS, VIEWER_CAPS, VIEWER_COLOURS, VIEWER_FIELDS, VIEWER_ID_MAX, VIEWER_KEY, VIEWER_NAME_MAX, asViewer, eachViewer, fromViewer, isViewerId, mainViewer, viewersOf } from './viewers';
 export type { Reminder, ReminderChange, ReminderSkip } from './reminders';
 export { MAX_REMINDERS, MAX_REMINDER_SKIPS, REMINDER_AUTO_AHEAD_MS, REMINDER_AUTO_MAX, REMINDER_TITLE_MAX, applyReminderChange, reminderSkipsAfter, reminderSkipsOf, remindersOf } from './reminders';
 export type { Follow, FollowChange } from './follows';

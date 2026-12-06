@@ -33,6 +33,12 @@ export const VIEWER_NAME_MAX = 20;
 export const MAIN_VIEWER = 'main';
 /** A viewer's id: 1 to 16 lower-case letters or digits (sync keys a viewer's items by `<id>/`). */
 export const VIEWER_ID_MAX = 16;
+/**
+ * The `kv` record of who's watching on this TV (step 81b1): a viewer's id, kept and read by the
+ * query worker (`setViewer`, `viewer`). This TV's own: never synced or backed up. No record, or an
+ * id that is no viewer any more, is the main viewer.
+ */
+export const VIEWER_KEY = 'viewer';
 
 /**
  * What viewers 2 to 5 keep at most (step 81a; step 81b holds edits to them): half the main
@@ -41,7 +47,10 @@ export const VIEWER_ID_MAX = 16;
  * shared parts back up in one plaintext with room to spare (viewers.test.ts' large household:
  * about 294 KB of the ciphertext's 383 KB; at the main viewer's caps, five were 452 KB).
  */
-export const VIEWER_CAPS = { favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 20 } as const;
+export const VIEWER_CAPS: ViewerCaps = { favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 20 };
+
+/** What a viewer keeps at most of its own (profile.ts' `viewerCaps`: the main viewer's `PROFILE_CAPS`, the others' `VIEWER_CAPS`). */
+export type ViewerCaps = { favourites: number; lists: number; listItems: number; progress: number; shows: number; channels: number };
 
 export type ViewerKind = 'adult' | 'kids';
 
@@ -154,14 +163,42 @@ export function viewersOf(doc: unknown): Viewer[] {
   }
   const out: Viewer[] = [main];
   const at = readable(stored);
+  for (let r = 0; r < at.length; r += 1) out.push(readViewer(stored[at[r]!] as Record<string, unknown>));
+  return out;
+}
+
+/** An entry `readable` keeps, read (its data and allow-list copied). */
+function readViewer(entry: Record<string, unknown>): Viewer {
+  const kind = entry['kind'] as ViewerKind;
+  const viewer: Viewer = { id: entry['id'] as string, name: nameOf(entry['name']), colour: colourOf(entry['colour']), kind, data: dataOf(entry['data']) };
+  if (kind === 'kids') viewer.kids = kidsOf(entry['kids']);
+  return viewer;
+}
+
+/**
+ * `doc`'s stored viewers with `change` applied to each of viewers 2 to 5 that `viewersOf` reads,
+ * for the code that changes every viewer's data at once (step 81b1: a refresh's re-match, a
+ * source's removal). `change` gets the viewer as read and answers it changed, or `null` for no
+ * change; only its `data` and `kids` are written back, over the entry as stored. `null` when it
+ * changes none. `doc` is a document as stored, never a viewer's view (its main viewer's data
+ * would be left out).
+ */
+export function eachViewer(doc: ProfileDoc, change: (viewer: Viewer) => Viewer | null): Viewer[] | null {
+  const stored: unknown = (doc as { viewers?: unknown }).viewers;
+  if (!Array.isArray(stored)) return null;
+  const at = readable(stored);
+  let next: unknown[] | null = null;
   for (let r = 0; r < at.length; r += 1) {
     const entry = stored[at[r]!] as Record<string, unknown>;
-    const kind = entry['kind'] as ViewerKind;
-    const viewer: Viewer = { id: entry['id'] as string, name: nameOf(entry['name']), colour: colourOf(entry['colour']), kind, data: dataOf(entry['data']) };
-    if (kind === 'kids') viewer.kids = kidsOf(entry['kids']);
-    out.push(viewer);
+    const changed = change(readViewer(entry));
+    if (changed === null) continue;
+    const out: Record<string, unknown> = { ...entry };
+    if (changed.data !== undefined) out['data'] = changed.data;
+    if (changed.kids !== undefined) out['kids'] = changed.kids;
+    if (next === null) next = stored.slice();
+    next[at[r]!] = out;
   }
-  return out;
+  return next as Viewer[] | null;
 }
 
 /** The indexes in `stored` of the entries after the first that `viewersOf` reads, in order (at most `MAX_VIEWERS - 1`). */

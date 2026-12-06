@@ -47,6 +47,7 @@ import { applyHijri } from './hijri';
 import type { FavouriteChange, GroupChange } from './favourite-edits';
 import { applyFavouriteChange, applyGroupChange } from './favourite-edits';
 import type { FavouriteList, GroupRef } from './favourite-lists';
+import { MAX_FAVOURITES, MAX_FAVOURITE_LISTS, MAX_LIST_ITEMS } from './favourite-lists';
 import type { ChannelChange } from './channel-changes';
 import { applyChannelChange } from './channel-changes';
 import type { ChannelEdit } from './channel-edits';
@@ -59,8 +60,8 @@ import { STORE } from './schema';
 import { isQuotaError } from './storage-room';
 import type { StampOptions } from './sync-write';
 import { stampProfileWrite } from './sync-write';
-import type { Viewer } from './viewers';
-import { mainViewer } from './viewers';
+import type { Viewer, ViewerCaps } from './viewers';
+import { MAIN_VIEWER, VIEWER_CAPS, asViewer, mainViewer } from './viewers';
 
 /** How the restores below are stamped (step 80d3b2). */
 const RESTORE: StampOptions = { restore: true };
@@ -412,6 +413,21 @@ export const MAX_TRACK_CHOICES = 300;
 // MAX_PROGRESS, MAX_SHOWS and MAX_CHANNELS live in profile-caps.ts (outside the sync import cycle).
 export { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS };
 
+/** What the main viewer keeps at most: the profile's caps since before viewers (step 81b1). */
+export const PROFILE_CAPS: ViewerCaps = {
+  favourites: MAX_FAVOURITES,
+  lists: MAX_FAVOURITE_LISTS,
+  listItems: MAX_LIST_ITEMS,
+  progress: MAX_PROGRESS,
+  shows: MAX_SHOWS,
+  channels: MAX_CHANNELS,
+};
+
+/** What viewer `id` keeps at most: the main viewer `PROFILE_CAPS`, the others `VIEWER_CAPS` (step 81b1). */
+export function viewerCaps(id: string): ViewerCaps {
+  return id === MAIN_VIEWER ? PROFILE_CAPS : VIEWER_CAPS;
+}
+
 /** A stored document of any version (older ones are migrated on load). */
 export interface AnyProfile {
   v: number;
@@ -713,9 +729,9 @@ function dropOldest(next: Record<string, { updated: number }>, key: string, cap:
 
 /**
  * `progress` with `key`'s position set (`null`: taken out), dropping the ones saved longest ago
- * past `MAX_PROGRESS`; `null` when it holds that already.
+ * past `cap` (`MAX_PROGRESS` for the main viewer); `null` when it holds that already.
  */
-function withProgress(progress: Record<string, WatchProgress>, key: string, entry: WatchProgress | null): Record<string, WatchProgress> | null {
+function withProgress(progress: Record<string, WatchProgress>, key: string, entry: WatchProgress | null, cap: number): Record<string, WatchProgress> | null {
   // (ContentKeys hold `:`: never a name an object inherits.)
   const before = progress[key];
   if (entry === null ? before === undefined : before !== undefined && before.positionMs === entry.positionMs && before.lengthMs === entry.lengthMs) return null;
@@ -725,29 +741,30 @@ function withProgress(progress: Record<string, WatchProgress>, key: string, entr
     return next;
   }
   next[key] = { positionMs: entry.positionMs, lengthMs: entry.lengthMs, updated: entry.updated };
-  dropOldest(next, key, MAX_PROGRESS);
+  dropOldest(next, key, cap);
   return next;
 }
 
 /**
- * `shows` with `show`'s last episode set, dropping the ones saved longest ago past `MAX_SHOWS`;
- * `null` when it holds that episode, watched or not, and what came after it already, unless its
- * save time is to be `renewed` (the episode's place was written: the show was watched then).
+ * `shows` with `show`'s last episode set, dropping the ones saved longest ago past `cap`
+ * (`MAX_SHOWS` for the main viewer); `null` when it holds that episode, watched or not, and what
+ * came after it already, unless its save time is to be `renewed` (the episode's place was
+ * written: the show was watched then).
  */
-function withShow(shows: Record<string, ShowProgress>, show: string, last: ShowProgress, renewed: boolean): Record<string, ShowProgress> | null {
+function withShow(shows: Record<string, ShowProgress>, show: string, last: ShowProgress, renewed: boolean, cap: number): Record<string, ShowProgress> | null {
   // (ContentKeys hold `:`: never a name an object inherits.)
   const before = shows[show];
   if (!renewed && before !== undefined && before.episode === last.episode && before.watched === last.watched && before.more === last.more) return null;
   const next: Record<string, ShowProgress> = { ...shows };
   next[show] = last.more === undefined ? { episode: last.episode, watched: last.watched, updated: last.updated } : { episode: last.episode, watched: last.watched, more: last.more, updated: last.updated };
-  dropOldest(next, show, MAX_SHOWS);
+  dropOldest(next, show, cap);
   return next;
 }
 
-/** `channels` with `last` first and its key's entry before taken out, at most `MAX_CHANNELS` (a new array). */
-function withChannel(channels: readonly LastChannel[], last: LastChannel): LastChannel[] {
+/** `channels` with `last` first and its key's entry before taken out, at most `cap` (a new array). */
+function withChannel(channels: readonly LastChannel[], last: LastChannel, cap: number): LastChannel[] {
   const next = [last];
-  for (let i = 0; i < channels.length && next.length < MAX_CHANNELS; i += 1) if (channels[i]!.item.key !== last.item.key) next.push(channels[i]!);
+  for (let i = 0; i < channels.length && next.length < cap; i += 1) if (channels[i]!.item.key !== last.item.key) next.push(channels[i]!);
   return next;
 }
 
@@ -798,8 +815,12 @@ function withLang(player: PlayerMemoryDoc, field: 'audioLang' | 'subtitleLang', 
   return next;
 }
 
-/** `doc` with `edit` applied (new objects), or `null` when it changes nothing. */
-export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit): ProfileDoc | null {
+/**
+ * `doc` with `edit` applied (new objects), or `null` when it changes nothing. `caps` bound the
+ * viewer's own fields: the main viewer's by default; a view of viewers 2 to 5 (`asViewer`) is
+ * edited with `VIEWER_CAPS` (step 81b1).
+ */
+export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit, caps: ViewerCaps = PROFILE_CAPS): ProfileDoc | null {
   if (edit.kind === 'answers') {
     const onboarding: OnboardingAnswers = { ...doc.onboarding };
     let changed = false;
@@ -815,7 +836,7 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit): ProfileDoc
     const player = applyPlayerChange(doc.player, edit.change);
     if (player === null) return null;
     // The channel played last leads the channels played last (step 28b2), in the same write.
-    return edit.change.field === 'last' ? { ...doc, player, channels: withChannel(doc.channels, edit.change.last) } : { ...doc, player };
+    return edit.change.field === 'last' ? { ...doc, player, channels: withChannel(doc.channels, edit.change.last, caps.channels) } : { ...doc, player };
   }
   if (edit.kind === 'guide') {
     const guides = applyGuideChange(doc.guides, edit.change);
@@ -840,13 +861,13 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit): ProfileDoc
   }
   if (edit.kind === 'progress') {
     if (edit.progress !== null && !isWatchProgress(edit.progress)) return null;
-    const progress = withProgress(doc.progress, edit.key, edit.progress);
+    const progress = withProgress(doc.progress, edit.key, edit.progress, caps.progress);
     return progress === null ? null : { ...doc, progress };
   }
   if (edit.kind === 'episode') {
     if ((edit.progress !== null && !isWatchProgress(edit.progress)) || !isShowProgress(edit.last)) return null;
-    const progress = withProgress(doc.progress, edit.last.episode, edit.progress);
-    const shows = withShow(doc.shows, edit.show, edit.last, progress !== null);
+    const progress = withProgress(doc.progress, edit.last.episode, edit.progress, caps.progress);
+    const shows = withShow(doc.shows, edit.show, edit.last, progress !== null, caps.shows);
     if (progress === null && shows === null) return null;
     return { ...doc, progress: progress ?? doc.progress, shows: shows ?? doc.shows };
   }
@@ -873,7 +894,7 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit): ProfileDoc
     return next;
   }
   if (edit.kind === 'favourite') {
-    const part = applyFavouriteChange(doc, doc.favourites, edit.change);
+    const part = applyFavouriteChange(doc, doc.favourites, edit.change, caps);
     if (part === null) return null;
     const next: ProfileDoc = { ...doc, favourites: part.favourites };
     if (part.favouriteLists.length > 0) next.favouriteLists = part.favouriteLists;
@@ -1320,15 +1341,17 @@ export function favouriteKeysOf(doc: unknown): ContentKey[] {
 }
 
 /**
- * The favourites' keys in the current profile (`favouriteKeysOf`), read without upgrading or
- * writing it: `[]` when there is no profile. The query worker reads them at each reload, for the
- * search boost (step 35a).
+ * The favourites' keys in the current profile (`favouriteKeysOf`), viewer `viewer`'s (step 81b1),
+ * read without upgrading or writing it: `[]` when there is no profile. The query worker reads them
+ * at each reload, for the search boost (step 35a).
  */
-export function readFavouriteKeys(db: IDBDatabase): Promise<ContentKey[]> {
+export function readFavouriteKeys(db: IDBDatabase, viewer: string = MAIN_VIEWER): Promise<ContentKey[]> {
   return transact<ContentKey[]>(db, STORE.profile, 'readonly', (tx, done) => {
     onSuccess(tx.objectStore(STORE.profile).get(CURRENT), (value) => {
       const record = value as ProfileRecord | undefined;
-      done(favouriteKeysOf(record === undefined ? null : record.doc));
+      const doc = record === undefined ? null : record.doc;
+      // Viewer `viewer`'s (step 81b1); the main viewer's when it is gone.
+      done(favouriteKeysOf((doc === null ? null : asViewer(doc as ProfileDoc, viewer)) ?? doc));
     });
   });
 }

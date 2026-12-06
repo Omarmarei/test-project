@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { LastChannel, ProfileDoc, SourceRecord } from './profile';
 import { emptyProfile } from './profile';
 import { keySource, removeSourceFromProfile, sourceFavouriteCount } from './source-removal';
+import type { Viewer, ViewerData } from './viewers';
+import { asViewer } from './viewers';
 
 const source = (id: string): SourceRecord => ({ id, type: 'xtream', name: id.toUpperCase(), account: { base: 'http://panel.test', username: 'u', password: 'p' }, added: 7 });
 const fav = (src: string, n: number): ProfileDoc['favourites'][number] => ({ key: `x:${src}:live:${n}`, src, kind: 'live', normName: `ch ${n}`, added: n, missingSince: null });
@@ -167,11 +169,104 @@ describe('removeSourceFromProfile (step 40f)', () => {
   });
 });
 
+describe('removeSourceFromProfile: every viewer (step 81b1)', () => {
+  /** A viewer's data naming both sources everywhere it can. */
+  const data = (): ViewerData => ({
+    favourites: [fav('s1', 1), fav('s2', 3)],
+    favouriteLists: [{ id: 'k', name: 'Mine', keys: ['x:s2:live:3', 'x:s1:live:1'] }],
+    progress: { 'x:s1:movie:5': watch, 'x:s2:movie:6': watch },
+    shows: { 'x:s2:series:8': { episode: 'x:s2:episode:90', watched: false, updated: 1 }, 'x:s1:series:9': { episode: 'x:s1:episode:91', watched: true, updated: 1 } },
+    channels: [last('s2', 2), last('s1', 1)],
+  });
+  const kept: ViewerData = {
+    favourites: [fav('s1', 1)],
+    favouriteLists: [{ id: 'k', name: 'Mine', keys: ['x:s1:live:1'] }],
+    progress: { 'x:s1:movie:5': watch },
+    shows: { 'x:s1:series:9': { episode: 'x:s1:episode:91', watched: true, updated: 1 } },
+    channels: [last('s1', 1)],
+  };
+  const kidsGroups = [
+    { src: 's2', kind: 'live' as const, name: 'Cartoons' },
+    { src: 's1', kind: 'live' as const, name: 'Kids' },
+  ];
+  function withViewers(): ProfileDoc {
+    return {
+      ...full(),
+      viewers: [
+        { id: 'main', name: 'Hala', colour: 1, kind: 'adult' },
+        { id: 'sara', name: 'Sara', colour: 2, kind: 'adult', data: data() },
+        { id: 'kid', name: null, colour: 3, kind: 'kids', data: data(), kids: { lists: ['k'], groups: kidsGroups } },
+        { id: 'empty', name: null, colour: 4, kind: 'adult' },
+      ],
+    };
+  }
+
+  it("takes the source out of every viewer's data and a kids viewer's groups, and keeps the rest", () => {
+    const doc = withViewers();
+    const removed = removeSourceFromProfile(doc, 's2')!;
+    // The main viewer's own fields, as without viewers.
+    expect(removed.favourites).toEqual([fav('s1', 1)]);
+    expect(removed.viewers[0]).toBe(doc.viewers[0]);
+    expect(removed.viewers[1]).toEqual({ id: 'sara', name: 'Sara', colour: 2, kind: 'adult', data: kept });
+    expect(removed.viewers[2]).toEqual({ id: 'kid', name: null, colour: 3, kind: 'kids', data: kept, kids: { lists: ['k'], groups: [kidsGroups[1]] } });
+    // A viewer with nothing of its own is left as stored (no `data` added).
+    expect(removed.viewers[3]).toBe(doc.viewers[3]);
+    // The input is left alone.
+    expect(doc).toEqual(withViewers());
+  });
+
+  it("changes a viewer only for what names the source: a kids viewer's groups alone, or its data alone", () => {
+    const doc = withViewers();
+    const kid = doc.viewers[2]!;
+    // Nothing of s2 in its data: only its groups change.
+    const onlyGroups: Viewer = { ...kid, data: kept };
+    // No group of s2: only its data change.
+    const onlyData: Viewer = { ...kid, id: 'kid2', kids: { lists: [], groups: [kidsGroups[1]!] } };
+    const removed = removeSourceFromProfile({ ...doc, viewers: [doc.viewers[0]!, onlyGroups, onlyData] }, 's2')!;
+    expect(removed.viewers[1]).toEqual({ ...onlyGroups, kids: { lists: ['k'], groups: [kidsGroups[1]] } });
+    expect(removed.viewers[2]).toEqual({ ...onlyData, data: kept });
+  });
+
+  it('keeps every viewer as stored when none holds the source', () => {
+    const doc = withViewers();
+    const removed = removeSourceFromProfile({ ...doc, sources: doc.sources.concat([source('s9')]) }, 's9')!;
+    expect(removed.viewers).toBe(doc.viewers);
+  });
+
+  it("finds the source in a list's keys alone (a malformed list, its key in no pool)", () => {
+    const doc = withViewers();
+    const sara: Viewer = { ...doc.viewers[1]!, data: { ...kept, favouriteLists: [{ id: 'k', name: 'Mine', keys: ['x:s1:live:1'] }, { id: 'j', name: null, keys: ['x:s1:live:7', 'x:s2:live:9'] }] } };
+    const removed = removeSourceFromProfile({ ...doc, viewers: [doc.viewers[0]!, sara] }, 's2')!;
+    expect(removed.viewers[1]!.data).toEqual({
+      ...kept,
+      favouriteLists: [
+        { id: 'k', name: 'Mine', keys: ['x:s1:live:1'] },
+        { id: 'j', name: null, keys: ['x:s1:live:7'] },
+      ],
+    });
+  });
+});
+
 describe('sourceFavouriteCount', () => {
   it('counts the pool’s items of the source, each once; none for no profile', () => {
     expect(sourceFavouriteCount(full(), 's2')).toBe(2);
     expect(sourceFavouriteCount(full(), 's1')).toBe(1);
     expect(sourceFavouriteCount(full(), 's9')).toBe(0);
     expect(sourceFavouriteCount(null, 's2')).toBe(0);
+  });
+
+  it("counts every viewer's, in the document as stored and in any viewer's view of it (step 81b1)", () => {
+    const doc: ProfileDoc = {
+      ...full(),
+      viewers: [
+        { id: 'main', name: null, colour: 0, kind: 'adult' },
+        { id: 'sara', name: null, colour: 1, kind: 'adult', data: { favourites: [fav('s2', 3), fav('s2', 4), fav('s1', 1)], progress: {}, shows: {}, channels: [] } },
+        { id: 'empty', name: null, colour: 2, kind: 'adult' },
+      ],
+    };
+    expect(sourceFavouriteCount(doc, 's2')).toBe(4);
+    expect(sourceFavouriteCount(doc, 's1')).toBe(2);
+    expect(sourceFavouriteCount(asViewer(doc, 'sara'), 's2')).toBe(4);
+    expect(sourceFavouriteCount(asViewer(doc, 'empty'), 's1')).toBe(2);
   });
 });

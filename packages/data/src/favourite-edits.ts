@@ -61,6 +61,12 @@ export type GroupChange =
 /** The favourites part of a profile document. */
 export type FavouritesPart = { favourites: FavouriteRef[]; favouriteLists: FavouriteList[] };
 
+/** What a viewer's favourites hold at most (step 81b1: viewers 2 to 5 keep less, viewers.ts' `VIEWER_CAPS`). */
+export type FavouriteCaps = { favourites: number; lists: number; listItems: number };
+
+/** The main viewer's: the caps since step 35a. */
+const MAIN_FAVOURITE_CAPS: FavouriteCaps = { favourites: MAX_FAVOURITES, lists: MAX_FAVOURITE_LISTS, listItems: MAX_LIST_ITEMS };
+
 const KINDS: readonly ContentKind[] = ['live', 'movie', 'series'];
 
 /** An item the app may add: a key, its source, kind and normalized name, and an add time. */
@@ -108,10 +114,10 @@ function refOf(item: FavouriteItem): FavouriteRef {
   return ref;
 }
 
-/** `pool` with `item`'s ref added when it has none (`null` past `MAX_FAVOURITES`). */
-function withItem(pool: readonly FavouriteRef[], item: FavouriteItem): FavouriteRef[] | null {
+/** `pool` with `item`'s ref added when it has none (`null` when it holds `max` already). */
+function withItem(pool: readonly FavouriteRef[], item: FavouriteItem, max: number): FavouriteRef[] | null {
   if (pool.some((f) => f.key === item.key)) return pool.slice();
-  if (pool.length >= MAX_FAVOURITES) return null;
+  if (pool.length >= max) return null;
   return pool.concat([refOf(item)]);
 }
 
@@ -122,18 +128,19 @@ function prunedPool(pool: readonly FavouriteRef[], lists: readonly FavouriteList
 }
 
 /**
- * The pool and the lists with `change` applied (new arrays), or `null` when it changes nothing.
- * `doc` is a stored profile document; `favourites` is its pool.
+ * The pool and the lists with `change` applied (new arrays), or `null` when it changes nothing
+ * (an add or a new list past `caps` too). `doc` is a stored profile document, or a viewer's view
+ * of one; `favourites` is its pool.
  */
-export function applyFavouriteChange(doc: unknown, favourites: readonly FavouriteRef[], change: FavouriteChange): FavouritesPart | null {
+export function applyFavouriteChange(doc: unknown, favourites: readonly FavouriteRef[], change: FavouriteChange, caps: FavouriteCaps = MAIN_FAVOURITE_CAPS): FavouritesPart | null {
   const lists = favouriteListsOf(doc);
   if (change.op === 'newList') {
-    if (!isListId(change.id) || lists.length >= MAX_FAVOURITE_LISTS || lists.some((l) => l.id === change.id)) return null;
+    if (!isListId(change.id) || lists.length >= caps.lists || lists.some((l) => l.id === change.id)) return null;
     const name = listName(change.name);
     if (name === undefined) return null;
     if (change.item === undefined) return { favourites: favourites.slice(), favouriteLists: lists.concat([{ id: change.id, name, keys: [] }]) };
     if (!isFavouriteItem(change.item)) return null;
-    const pool = withItem(favourites, change.item);
+    const pool = withItem(favourites, change.item, caps.favourites);
     return pool === null ? null : { favourites: pool, favouriteLists: lists.concat([{ id: change.id, name, keys: [change.item.key] }]) };
   }
   let at = -1;
@@ -156,8 +163,8 @@ export function applyFavouriteChange(doc: unknown, favourites: readonly Favourit
     return order === null ? null : { favourites: favourites.slice(), favouriteLists: order };
   }
   if (change.op === 'add') {
-    if (!isFavouriteItem(change.item) || list.keys.indexOf(change.item.key) !== -1 || list.keys.length >= MAX_LIST_ITEMS) return null;
-    const pool = withItem(favourites, change.item);
+    if (!isFavouriteItem(change.item) || list.keys.indexOf(change.item.key) !== -1 || list.keys.length >= caps.listItems) return null;
+    const pool = withItem(favourites, change.item, caps.favourites);
     if (pool === null) return null;
     next[at] = { id: list.id, name: list.name, keys: list.keys.concat([change.item.key]) };
     return { favourites: pool, favouriteLists: next };

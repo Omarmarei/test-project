@@ -12,15 +12,20 @@
  *     and `reminderSkips` (the same, step 68e1)
  *   - `epgOffsets` (`<src>:xmltv`, `<src>:tvg<n>` and the typed guide's `u~<src>`), `epgOverrides` (the
  *     channel's key, and a pin into one of the source's guides)
+ *   - `viewers` (step 81b1): viewers 2 to 5's `data` (their favourites, lists, places, shows and
+ *     channels played last, as the main viewer's above) and a kids viewer's groups (`kids.groups`)
  *
  * The catalog (items, categories, matches) is the ingest worker's `removeSource`
  * (`deleteSource`); the source's own guides are deleted by the next EPG refresh, which lists none
- * of them. Pure; it runs in the query worker and, for the count, in main (`@lablo/data/client`):
- * so it imports nothing and keeps to the TV's subset (no `for…of`, no regex, no `split`).
+ * of them. Pure; it runs in the ingest worker and, for the count, in Settings
+ * (`@lablo/data/client`): so it imports nothing but viewers.ts (the count needs none of it) and
+ * keeps to the TV's subset (no `for…of`, no regex, no `split`).
  */
 
 import type { ParentalDoc } from './parental';
 import type { ProfileDoc } from './profile';
+import type { Viewer, ViewerData } from './viewers';
+import { eachViewer } from './viewers';
 
 /** The source id a ContentKey names (`x:<src>:…`, `m:<src>:…`); `null` for a key that isn't one. */
 export function keySource(key: string): string | null {
@@ -62,12 +67,44 @@ function without<T>(list: readonly T[] | undefined, drop: (entry: T) => boolean)
   return next;
 }
 
-/** How many favourite items of source `src` the profile holds (the pool: each item once, whatever lists hold it). */
-export function sourceFavouriteCount(doc: Pick<ProfileDoc, 'favourites'> | null, src: string): number {
-  if (doc === null) return 0;
+/** How many of `favourites` are source `src`'s. */
+function countOf(favourites: readonly { src: string }[], src: string): number {
   let count = 0;
-  for (let i = 0; i < doc.favourites.length; i += 1) if (doc.favourites[i]!.src === src) count += 1;
+  for (let i = 0; i < favourites.length; i += 1) if (favourites[i]!.src === src) count += 1;
   return count;
+}
+
+/**
+ * How many favourite items of source `src` the profile holds: each viewer's pool (each item once,
+ * whatever lists hold it), summed (step 81b1). The main viewer's are at the top, viewers 2 to 5's
+ * in their `data`; in a viewer's view (`asViewer`, as Settings has it) that viewer's are at the
+ * top and the main viewer's in `viewers[0].data`, so the sum is the same.
+ */
+export function sourceFavouriteCount(doc: (Pick<ProfileDoc, 'favourites'> & { viewers?: unknown }) | null, src: string): number {
+  if (doc === null) return 0;
+  let count = countOf(doc.favourites, src);
+  const viewers = doc.viewers;
+  if (!Array.isArray(viewers)) return count;
+  for (let i = 0; i < viewers.length; i += 1) {
+    const data = (viewers[i] as { data?: { favourites?: unknown } } | null)?.data;
+    if (data !== undefined && data !== null && Array.isArray(data.favourites)) count += countOf(data.favourites as { src: string }[], src);
+  }
+  return count;
+}
+
+/** A viewer's data without source `src`'s items, or `null` when it holds none (nothing is copied then). */
+function dataWithout(data: ViewerData, src: string): ViewerData | null {
+  const favourites = without(data.favourites, (f) => f.src === src);
+  const progress = withoutKeys(data.progress, (k) => ofSource(k, src));
+  const shows = withoutKeys(data.shows, (k) => ofSource(k, src));
+  const channels = without(data.channels, (c) => ofSource(c.item.key, src));
+  let lists = false;
+  const kept = data.favouriteLists;
+  if (kept !== undefined) for (let i = 0; i < kept.length && !lists; i += 1) for (let k = 0; k < kept[i]!.keys.length; k += 1) if (ofSource(kept[i]!.keys[k]!, src)) lists = true;
+  if (favourites === null && progress === null && shows === null && channels === null && !lists) return null;
+  const next: ViewerData = { favourites: favourites ?? data.favourites, progress: progress ?? data.progress, shows: shows ?? data.shows, channels: channels ?? data.channels };
+  if (kept !== undefined) next.favouriteLists = lists ? kept.map((list) => ({ id: list.id, name: list.name, keys: list.keys.filter((k) => !ofSource(k, src)) })) : kept;
+  return next;
 }
 
 /**
@@ -84,14 +121,27 @@ export function removeSourceFromProfile(doc: ProfileDoc, src: string): ProfileDo
   // The guide the source's onboarding typed has the source's id; the guides the user added have their own.
   const guides = without(doc.guides, (g) => g.id === src);
   if (guides !== null) next.guides = guides;
-  const favourites = without(doc.favourites, (f) => f.src === src);
-  if (favourites !== null) next.favourites = favourites;
-  const progress = withoutKeys(doc.progress, (k) => ofSource(k, src));
-  if (progress !== null) next.progress = progress;
-  const shows = withoutKeys(doc.shows, (k) => ofSource(k, src));
-  if (shows !== null) next.shows = shows;
-  const channels = without(doc.channels, (c) => ofSource(c.item.key, src));
-  if (channels !== null) next.channels = channels;
+  // The main viewer's own fields, then each other viewer's (step 81b1).
+  const mainData: ViewerData = { favourites: doc.favourites, progress: doc.progress, shows: doc.shows, channels: doc.channels };
+  if (doc.favouriteLists !== undefined) mainData.favouriteLists = doc.favouriteLists;
+  const main = dataWithout(mainData, src);
+  if (main !== null) {
+    next.favourites = main.favourites;
+    next.progress = main.progress;
+    next.shows = main.shows;
+    next.channels = main.channels;
+    if (main.favouriteLists !== undefined) next.favouriteLists = main.favouriteLists;
+  }
+  const viewers = eachViewer(doc, (viewer) => {
+    const data = viewer.data === undefined ? null : dataWithout(viewer.data, src);
+    const groups = viewer.kids === undefined ? null : without(viewer.kids.groups, (g) => g.src === src);
+    if (data === null && groups === null) return null;
+    const changed: Viewer = { ...viewer };
+    if (data !== null) changed.data = data;
+    if (groups !== null) changed.kids = { lists: viewer.kids!.lists, groups };
+    return changed;
+  });
+  if (viewers !== null) next.viewers = viewers;
 
   const player = { ...doc.player };
   if (player.last !== null && ofSource(player.last.item.key, src)) player.last = null;
@@ -114,10 +164,6 @@ export function removeSourceFromProfile(doc: ProfileDoc, src: string): ProfileDo
     else delete next.epgOverrides;
   }
 
-  if (doc.favouriteLists !== undefined) {
-    const lists = doc.favouriteLists.map((list) => ({ id: list.id, name: list.name, keys: list.keys.filter((k) => !ofSource(k, src)) }));
-    next.favouriteLists = lists;
-  }
   const hidden = without(doc.hiddenGroups, (g) => g.src === src);
   if (hidden !== null) {
     if (hidden.length > 0) next.hiddenGroups = hidden;

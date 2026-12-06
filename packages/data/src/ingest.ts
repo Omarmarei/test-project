@@ -63,7 +63,7 @@ import type { GunzipMode } from './gunzip';
 import { MaybeGunzip } from './gunzip';
 import { IngestError, headerNumber, ingestError } from './ingest-errors';
 import { INGEST_VERSION } from './ingest-version';
-import type { ProfileDoc } from './profile';
+import type { FavouriteRef, ProfileDoc } from './profile';
 import { loadProfile, updateProfile } from './profile';
 import { RECENT_KINDS, RecentList } from './recent';
 import type { CancelToken } from './rpc';
@@ -71,6 +71,8 @@ import { CancelError, NEVER } from './rpc';
 import { Room, dropGuides } from './storage-room';
 import type { ThrottleStats } from './throttle';
 import { Throttle } from './throttle';
+import type { ViewerData } from './viewers';
+import { eachViewer, viewersOf } from './viewers';
 
 /** Bump when parsing or what a generation stores changes (ingest-version.ts). */
 export { INGEST_VERSION } from './ingest-version';
@@ -331,6 +333,14 @@ class GenerationWriter {
 }
 
 /** Refreshes one source. See the module comment for the steps and guarantees. */
+/** Every viewer's favourites, for the matcher (step 81b1): the main viewer's, then viewers 2 to 5's. */
+function everyFavourite(doc: ProfileDoc): FavouriteRef[] {
+  const viewers = viewersOf(doc);
+  let out = doc.favourites;
+  for (let i = 1; i < viewers.length; i += 1) out = out.concat(viewers[i]!.data!.favourites);
+  return out;
+}
+
 export async function runIngest(job: IngestJob, options: IngestOptions): Promise<IngestResult> {
   const { db, transport } = options;
   const src = job.src;
@@ -348,7 +358,7 @@ export async function runIngest(job: IngestJob, options: IngestOptions): Promise
   /** A new generation's writer, its number reserved (room made when that fails for space). */
   const begin = async (): Promise<GenerationWriter> => new GenerationWriter(db, src, await room.write(() => beginGeneration(db, src)), throttle, token, room, options.chunkSize);
   // The favourites and the changed channels (step 36a), each key once.
-  const matcher = new FavouriteMatcher(src, loaded && !loaded.newer ? trackedRefs((loaded.doc as ProfileDoc).favourites, channelEditsOf(loaded.doc)) : []);
+  const matcher = new FavouriteMatcher(src, loaded && !loaded.newer ? trackedRefs(everyFavourite(loaded.doc as ProfileDoc), channelEditsOf(loaded.doc)) : []);
   const known = !job.force && meta !== null && meta.gen > 0 && meta.fetch && meta.fetch.v === INGEST_VERSION ? meta.fetch : null;
 
   const hasher = new Fnv1a();
@@ -565,8 +575,19 @@ export async function runIngest(job: IngestJob, options: IngestOptions): Promise
             favourites = r.report;
             // The changed channels follow their favourites, or are re-matched as favourites are (step 36a).
             const edits = relinkChannelEdits(doc, doc.favourites, r.report, r.favourites, src, view, at, kinds);
-            if (!r.report.changed && edits === null) return null;
+            // Each other viewer's favourites and lists are re-matched as the main viewer's (step 81b1).
+            const viewers = eachViewer(doc, (viewer) => {
+              const data = viewer.data!;
+              const own = reconcileFavourites(data.favourites, src, view, at, kinds);
+              if (!own.report.changed) return null;
+              const changed: ViewerData = { ...data, favourites: own.favourites };
+              const lists = relinkLists(data, own.report.rematched, own.report.dropped);
+              if (lists !== null) changed.favouriteLists = lists;
+              return { ...viewer, data: changed };
+            });
+            if (!r.report.changed && edits === null && viewers === null) return null;
             const next: ProfileDoc = { ...doc, favourites: r.favourites };
+            if (viewers !== null) next.viewers = viewers;
             // The lists hold the re-matched keys in their places, and lose the dropped ones (step 35a).
             const lists = relinkLists(doc, r.report.rematched, r.report.dropped);
             if (lists !== null) next.favouriteLists = lists;

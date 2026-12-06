@@ -90,10 +90,23 @@ import type { ByteTransport } from './bytes';
 import type { Blocklist } from './blocklist';
 import { cachedBlocklist } from './blocklist';
 import { CONFIG_KEY } from './config-constants';
-import { getValue } from './idb';
+import { getValue, transact } from './idb';
 import { STORE } from './schema';
 import type { LoadedProfile, ProfileDoc, ProfileEdit } from './profile';
-import { applyProfileEdit, favouriteKeysOf, loadProfile, readChannelChanges, readEpgOffsets, readEpgOverrides, readFavouriteKeys, readParental, updateProfile } from './profile';
+import {
+  applyProfileEdit,
+  favouriteKeysOf,
+  loadProfile,
+  readChannelChanges,
+  readEpgOffsets,
+  readEpgOverrides,
+  readFavouriteKeys,
+  readParental,
+  storedProfileDoc,
+  updateProfile,
+  viewerCaps,
+} from './profile';
+import { MAIN_VIEWER, VIEWER_KEY, asViewer, fromViewer, isViewerId, viewersOf } from './viewers';
 import type { ParentalState } from './parental';
 import { isPin, parentalOf } from './parental';
 import type { LoadedCategories } from './lock-view';
@@ -493,6 +506,8 @@ export class QueryService {
   private loadedCategories: LoadedCategories[] = [];
   /** What the locks make of them: built when first needed, dropped when the categories, the parental part, the changed channels or the session change. */
   private lockView: LockView | null = null;
+  /** Who's watching (step 81b1): the `kv` record (`VIEWER_KEY`) read when first needed, then kept by `setViewer`. */
+  private viewerRead: Promise<string> | null = null;
 
   constructor(private readonly options: QueryServiceOptions) {
     this.cacheSize = Math.max(1, options.chunkCache ?? 16);
@@ -531,6 +546,8 @@ export class QueryService {
       programmeMatches: (req: ProgrammeMatchesRequest): Promise<ProgrammeMatches[]> => this.programmeMatches(req),
       profile: (): Promise<LoadedProfile | null> => this.profile(),
       editProfile: (edit: ProfileEdit): Promise<boolean> => this.editProfile(edit),
+      viewer: (): Promise<string> => this.viewer(),
+      setViewer: (arg: { id: string }): Promise<boolean> => this.setViewer(arg.id),
       blocked: (arg: { urls: string[] }): Promise<boolean[]> => this.blocked(arg.urls),
       reloadConfig: (): Promise<number> => this.reloadConfig(),
       unlock: (arg: { pin: string }): Promise<UnlockAnswer> => this.unlock(arg.pin),
@@ -614,7 +631,7 @@ export class QueryService {
     const offsetSeq = this.offsetSeq;
     const offsets = readEpgOffsets(db);
     const overrides = readEpgOverrides(db);
-    const favourites = readFavouriteKeys(db);
+    const favourites = this.storedViewer().then((viewer) => readFavouriteKeys(db, viewer));
     const changes = readChannelChanges(db);
     const parental = readParental(db);
     const sources = (await getSources(db)).sort((a, b) => (a.src < b.src ? -1 : a.src > b.src ? 1 : 0));
@@ -1267,12 +1284,65 @@ export class QueryService {
   }
 
   /**
-   * The profile, upgraded in place first if an older app version wrote it; `null` when there is
-   * none yet (a fresh install, or a webOS wipe). A document from a newer app version comes back
-   * as it is, with `newer` set.
+   * The profile as the viewer watching sees it (step 81b1, `asViewer`: that viewer's favourites,
+   * lists, places, shows and channels as the profile's own), upgraded in place first if an older
+   * app version wrote it; `null` when there is none yet (a fresh install, or a webOS wipe). A
+   * document from a newer app version comes back as it is, with `newer` set.
    */
   async profile(): Promise<LoadedProfile | null> {
-    return loadProfile(await this.db(), { now: this.clock() });
+    const loaded = await loadProfile(await this.db(), { now: this.clock() });
+    if (loaded === null || loaded.newer) return loaded;
+    const view = asViewer(loaded.doc as ProfileDoc, await this.storedViewer());
+    return view === null || view === loaded.doc ? loaded : { doc: view, newer: false, migratedFrom: loaded.migratedFrom };
+  }
+
+  /** The `kv` record of who's watching, read once (no record, or not a viewer's id: the main viewer). */
+  private storedViewer(): Promise<string> {
+    if (this.viewerRead === null) {
+      const read = this.db()
+        .then((db) => getValue<unknown>(db, STORE.kv, VIEWER_KEY))
+        .then((id) => (isViewerId(id) ? id : MAIN_VIEWER));
+      this.viewerRead = read;
+      // A failed read is tried again on the next call.
+      read.catch(() => {
+        if (this.viewerRead === read) this.viewerRead = null;
+      });
+    }
+    return this.viewerRead;
+  }
+
+  /** Who's watching (step 81b1): the viewer chosen on this TV, or the main viewer when that one is gone (removed by sync, or a restore). */
+  async viewer(): Promise<string> {
+    const id = await this.storedViewer();
+    if (id === MAIN_VIEWER) return id;
+    const doc = await storedProfileDoc(await this.db());
+    return viewersOf(doc).some((v) => v.id === id) ? id : MAIN_VIEWER;
+  }
+
+  /**
+   * Makes viewer `id` the one watching on this TV (step 81b1; 81c's picker): kept in `kv`, so
+   * `profile()` and every edit after it are that viewer's, and so are the favourites search boosts.
+   * Resolves `false` for an id that is no viewer of the profile.
+   */
+  async setViewer(id: string): Promise<boolean> {
+    if (!isViewerId(id)) return false;
+    const db = await this.db();
+    const doc = await storedProfileDoc(db);
+    if (!viewersOf(doc).some((v) => v.id === id)) return false;
+    // (The number and the viewer change together: an edit that started earlier, for the viewer
+    // before, has a lower number, so its favourites never replace this viewer's.)
+    const seq = ++this.offsetSeq;
+    this.viewerRead = Promise.resolve(id);
+    try {
+      await transact(db, STORE.kv, 'readwrite', (tx) => {
+        tx.objectStore(STORE.kv).put(id, VIEWER_KEY);
+      });
+    } catch (error) {
+      this.viewerRead = null;
+      throw error;
+    }
+    this.setFavouriteKeys(favouriteKeysOf((doc === null ? null : asViewer(doc as ProfileDoc, id)) ?? doc), seq);
+    return true;
   }
 
   /**
@@ -1281,16 +1351,25 @@ export class QueryService {
    * the stored profile is from a newer app version (never written over). The guides' time offsets
    * the written document holds are applied at once (step 24b): the next read has them; so is a
    * mapping to no guide (step 24d) in the short EPG. Other mappings need the guides read again.
+   *
+   * The edit is the viewer watching's (step 81b1): applied to its view (`asViewer`), within its
+   * caps (`viewerCaps`: viewers 2 to 5 keep less), and put back (`fromViewer`). A viewer gone since
+   * it was chosen edits the main viewer's.
    */
   async editProfile(edit: ProfileEdit): Promise<boolean> {
     const db = await this.db();
+    const viewer = await this.storedViewer();
+    /** The view as written: the viewer's own fields its, the rest shared. */
     let written: ProfileDoc | null = null;
     const seq = ++this.offsetSeq;
     const wrote = await updateProfile(
       db,
       (doc) => {
-        written = applyProfileEdit(doc, edit);
-        return written;
+        const view = asViewer(doc, viewer);
+        const id = view === null ? MAIN_VIEWER : viewer;
+        written = applyProfileEdit(view ?? doc, edit, viewerCaps(id));
+        // (Nothing changed: nothing is written. `fromViewer` always makes a new document.)
+        return written === null ? null : fromViewer(written, id);
       },
       { create: true, now: this.clock() },
     );
