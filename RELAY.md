@@ -4075,6 +4075,20 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - ADR-018's "Consequences" bullet is amended: the slots are shared.
   - [ ] 81b. **The query worker per viewer,** and the kids allow-list in `LockView`.
     - **Done when:** standard done.
+    - **Refined in leg 345 (2026-12-06), against the code.** Split in two, a leg each:
+      - **81b1, who's watching and the projection.**
+        - **Who's watching** is this TV's own choice: a `kv` record `viewer` (`VIEWER_KEY`, a viewer's id), never synced or backed up. The query worker reads it once, lazily; `setViewer({ id })` writes it (`false` for an id `viewersOf` doesn't read) and `viewer()` answers it. A stored id that is no viewer any more (removed by sync, or a restore) reads as `main`. Until 81c's picker it is `main`.
+        - **`profile()` serves the active viewer's view** (`asViewer`), so main's Home, rails, resume and recents show that viewer's with no change in main. A document from a newer app comes back as it is.
+        - **`editProfile` edits the view:** `fromViewer(applyProfileEdit(asViewer(doc, id), edit, caps), id)` in the one transaction; `null` from the edit writes nothing. The favourite keys search boosts are the active viewer's (at load, at an edit, at `setViewer`).
+        - **`VIEWER_CAPS` for viewers 2-5:** `applyProfileEdit` takes the caps (the main viewer's by default). Past them favourites, list items and new lists refuse (the edit answers `false`); places and shows drop the oldest; channels played last keep 20 as now.
+        - **Every viewer's data:** the refresh's re-match (ingest: the matcher tracks every viewer's favourites; each viewer's pool and lists re-matched; the channel edits still follow the main viewer's favourites, the report is the main viewer's) and a source's removal (each viewer's favourites, lists, places, shows and channels; a kids viewer's groups of that source). The removal confirm's count covers every viewer.
+      - **81b1 built in leg 345 (2026-12-06):**
+        - `viewers.ts`: `VIEWER_KEY`, `ViewerCaps`, and `eachViewer(doc, change)` (changes viewers 2-5's `data` and `kids` over their stored entries; `null` when none changes). `profile.ts`: `PROFILE_CAPS`, `viewerCaps(id)`, `applyProfileEdit(doc, edit, caps)`, `readFavouriteKeys(db, viewer)`. `favourite-edits.ts`: `applyFavouriteChange(…, caps)`.
+        - `query-service.ts`: `viewer()`, `setViewer({ id })`, `profile()` serving the view, `editProfile` through the view. The favourites boost follows the viewer at load, switch and edit.
+        - `ingest.ts` (`everyFavourite` for the matcher; each viewer's pool and lists re-matched) and `source-removal.ts` (`dataWithout` for every viewer, kids groups; the count sums every viewer's, stored or viewed).
+        - **Sizes:** the workers grew with the viewer code they now carry, with no new polyfill (per-file probe): query 136.8, ingest 124.5, **sync 144.6** (sync-sources imports `removeSourceFromProfile`, so the sync worker carries `eachViewer` and `dataWithout`), backup 127.3 of 150 KB on Tizen; settings.js 190.9; main.js unchanged at 499.6. **81g has about 5 KB left in the sync worker:** measure early, and look for bytes before adding the viewers' section.
+        - **Tests:** query-service-viewers.test.ts (7: the switch and its refusals, a new worker, a viewer gone, edits in the viewer's data and shared fields, the boost, the caps, `applyProfileEdit` at `VIEWER_CAPS`), source-removal.test.ts (+5), ingest.test.ts (+1). Mutation: 34 of 34 killed, the control survived.
+      - **81b2, kids in `LockView`:** a kids viewer sees only its allow-list (the rules in step 81's refinement above), whether or not the session is unlocked: the PIN unlocks an adult's locks, never a kids viewer's. `setViewer` from a kids viewer to an adult needs the PIN when one is set (`checkPin`'s answer, with its wait), so leaving kids is held in the worker, not only on screen.
   - [ ] 81c. **Who's watching?**
     - Asked at start, and off when there is one viewer.
     - Switching from Settings and from the live header.
