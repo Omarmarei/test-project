@@ -166,6 +166,7 @@ import type {
   NumberedChannel,
   TelemetrySendRequest,
   UnlockAnswer,
+  ViewerAnswer,
   TelemetrySendResult,
   ExtrasClient,
   GuideScanRequest,
@@ -1346,6 +1347,20 @@ export class DataEngine {
    */
   checkPin(pin: string): Promise<UnlockAnswer> {
     return this.query.call('checkPin', { pin });
+  }
+
+  /** Who's watching on this TV (step 81b1): a viewer's id, the main viewer's when none was chosen or it is gone. */
+  viewer(): Promise<string> {
+    return this.query.call('viewer');
+  }
+
+  /**
+   * Makes viewer `id` the one watching (step 81c2: the start's picker): `profile()` is its view
+   * after `ok`. Leaving a kids viewer for an adult while a PIN is set answers `pin` without
+   * `pin`, else `wrong` or `wait` as `checkPin` does (the same tries and wait).
+   */
+  setViewer(id: string, pin?: string): Promise<ViewerAnswer> {
+    return this.query.call('setViewer', pin === undefined ? { id } : { id, pin });
   }
 
   /** Locks the session again (step 38: the app hidden, or "Lock again"). */

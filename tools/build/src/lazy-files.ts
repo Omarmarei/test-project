@@ -46,8 +46,11 @@ export interface LazyRule {
  *   settings.js and the live list's yellow key ask, and the QR's drawing (apps/tv/src/pairing/).
  * - startup.js holds everything under apps/tv/src/startup/ (step 81c1: the start's own screens,
  *   which run only before the live screen) and "Looking for your backup" and "Welcome back"
- *   (apps/tv/src/backup/backup-start.ts and BackupStartApp.tsx, step 32c2, left where they were):
- *   main.js keeps apps/tv/src/lazy/startup-file.ts's `import()`.
+ *   (apps/tv/src/backup/backup-start.ts and BackupStartApp.tsx, step 32c2, left where they were),
+ *   with the "Who's watching?" picker's English words (apps/tv/src/i18n/en-viewers.ts, step
+ *   81c2) and its own copies of data's viewers' reader and the parental.ts it imports
+ *   (bundle.ts's `LAZY_COPIES`: `viewers.startup.ts`, `parental.startup.ts`): main.js keeps
+ *   apps/tv/src/lazy/startup-file.ts's `import()`.
  */
 export const APP_LAZY: LazyRule = {
   files: [
@@ -56,7 +59,10 @@ export const APP_LAZY: LazyRule = {
     { file: 'cities.js', only: ['apps/tv/src/cities/'] },
     { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts', 'packages/core/src/qr.licence.ts'] },
     { file: 'remote.js', only: ['apps/tv/src/remote/', 'apps/tv/src/i18n/en-remote.ts', 'packages/core/src/qr.ts'] },
-    { file: 'startup.js', only: ['apps/tv/src/startup/', 'apps/tv/src/backup/backup-start.ts', 'apps/tv/src/backup/BackupStartApp.tsx'] },
+    {
+      file: 'startup.js',
+      only: ['apps/tv/src/startup/', 'apps/tv/src/backup/backup-start.ts', 'apps/tv/src/backup/BackupStartApp.tsx', 'apps/tv/src/i18n/en-viewers.ts', 'packages/data/src/viewers.startup.ts', 'packages/data/src/parental.startup.ts'],
+    },
   ],
 };
 

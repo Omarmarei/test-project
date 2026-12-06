@@ -1,0 +1,105 @@
+/*
+ * "Who's watching?" (RELAY step 81c2), in onboarding's centred page: the title, then a row of up
+ * to five tiles (5 x 264 px and 4 gaps of 32 px: 1448 of the 1728 px safe width). Blocks only, no
+ * flex gap (Chromium 53-68). Physical properties for LTR; postcss-rtlcss mirrors them.
+ */
+.who__panel {
+  width: 1728px;
+  text-align: center;
+}
+
+.who__title {
+  margin-bottom: var(--space-8);
+}
+
+.who__tiles {
+  display: flex;
+  justify-content: center;
+}
+
+/* The focus ring is a border that is always there (transparent when idle), as the buttons'. */
+.who__tile {
+  flex: none;
+  width: var(--tile-width);
+  padding: var(--space-5) var(--space-3);
+  border: var(--focus-ring) solid transparent;
+  border-radius: var(--radius-l);
+  transition: background-color var(--motion-fast), border-color var(--motion-fast);
+}
+
+.who__tile + .who__tile {
+  margin-left: var(--space-6);
+}
+
+.who__tile.is-memory {
+  border-color: var(--color-border-memory);
+}
+
+.who__tile.is-focused {
+  border-color: var(--color-focus);
+  background: var(--color-surface-focus);
+}
+
+.who__circle {
+  display: block;
+  width: 160px;
+  height: 160px;
+  margin: 0 auto;
+  border-radius: 50%;
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-display);
+  line-height: 160px;
+  font-weight: var(--font-weight-bold);
+  overflow: hidden;
+}
+
+.who__name {
+  display: block;
+  margin-top: var(--space-4);
+  overflow: hidden;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.who__kids {
+  display: block;
+  margin-top: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
+.who__tile--c0 .who__circle {
+  background: var(--color-viewer-0);
+}
+
+.who__tile--c1 .who__circle {
+  background: var(--color-viewer-1);
+}
+
+.who__tile--c2 .who__circle {
+  background: var(--color-viewer-2);
+}
+
+.who__tile--c3 .who__circle {
+  background: var(--color-viewer-3);
+}
+
+.who__tile--c4 .who__circle {
+  background: var(--color-viewer-4);
+}
+
+.who__tile--c5 .who__circle {
+  background: var(--color-viewer-5);
+}
+
+.who__tile--c6 .who__circle {
+  background: var(--color-viewer-6);
+}
+
+.who__tile--c7 .who__circle {
+  background: var(--color-viewer-7);
+}

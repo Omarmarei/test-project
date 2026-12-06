@@ -11,7 +11,7 @@ const files = () => [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), 
 const MAIN = [at('apps/tv/src/main.tsx'), at('apps/tv/src/i18n/index.ts'), at('apps/tv/src/i18n/en.ts')];
 
 describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 74a1, 78a1 and 81c1)', () => {
-  it('wants settings.js with all of apps/tv/src/settings/ and the legal text, ar.js with the Arabic catalog, cities.js with all of apps/tv/src/cities/, licence.js with all of apps/tv/src/licence/screens/ and its English words, remote.js with all of apps/tv/src/remote/, its English words and the QR encoder, and startup.js with all of apps/tv/src/startup/ and the start screens of the backup', () => {
+  it('wants settings.js with all of apps/tv/src/settings/ and the legal text, ar.js with the Arabic catalog, cities.js with all of apps/tv/src/cities/, licence.js with all of apps/tv/src/licence/screens/ and its English words, remote.js with all of apps/tv/src/remote/, its English words and the QR encoder, and startup.js with all of apps/tv/src/startup/, the start screens of the backup and the English words of the picker', () => {
     expect(APP_LAZY).toEqual({
       files: [
         { file: 'settings.js', only: ['apps/tv/src/settings/', 'packages/protocol/src/legal.ts'] },
@@ -19,7 +19,10 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
         { file: 'cities.js', only: ['apps/tv/src/cities/'] },
         { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts', 'packages/core/src/qr.licence.ts'] },
         { file: 'remote.js', only: ['apps/tv/src/remote/', 'apps/tv/src/i18n/en-remote.ts', 'packages/core/src/qr.ts'] },
-        { file: 'startup.js', only: ['apps/tv/src/startup/', 'apps/tv/src/backup/backup-start.ts', 'apps/tv/src/backup/BackupStartApp.tsx'] },
+        {
+          file: 'startup.js',
+          only: ['apps/tv/src/startup/', 'apps/tv/src/backup/backup-start.ts', 'apps/tv/src/backup/BackupStartApp.tsx', 'apps/tv/src/i18n/en-viewers.ts', 'packages/data/src/viewers.startup.ts', 'packages/data/src/parental.startup.ts'],
+        },
       ],
     });
   });
@@ -56,11 +59,14 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
       'apps/tv/src/i18n/en-remote.ts is in main.js: something main.js holds imports it statically (only the import() that loads remote.js may)',
       'packages/core/src/qr.ts is in main.js: something main.js holds imports it statically (only the import() that loads remote.js may)',
     ]);
-    // startup.js's entry and the backup's start screens (step 81c1), not the backup's other modules.
-    expect(lazyProblems({ modules: [...MAIN, at('apps/tv/src/startup/startup.ts'), at('apps/tv/src/backup/backup-start.ts'), at('apps/tv/src/backup/BackupStartApp.tsx'), at('apps/tv/src/backup/backup-schedule.ts')], lazy: files() }, APP_LAZY, ROOT)).toEqual([
+    // startup.js's entry and the backup's start screens (step 81c1) and the picker's words (81c2), not the backup's other modules.
+    expect(
+      lazyProblems({ modules: [...MAIN, at('apps/tv/src/startup/startup.ts'), at('apps/tv/src/backup/backup-start.ts'), at('apps/tv/src/backup/BackupStartApp.tsx'), at('apps/tv/src/i18n/en-viewers.ts'), at('apps/tv/src/backup/backup-schedule.ts')], lazy: files() }, APP_LAZY, ROOT),
+    ).toEqual([
       'apps/tv/src/startup/startup.ts is in main.js: something main.js holds imports it statically (only the import() that loads startup.js may)',
       'apps/tv/src/backup/backup-start.ts is in main.js: something main.js holds imports it statically (only the import() that loads startup.js may)',
       'apps/tv/src/backup/BackupStartApp.tsx is in main.js: something main.js holds imports it statically (only the import() that loads startup.js may)',
+      'apps/tv/src/i18n/en-viewers.ts is in main.js: something main.js holds imports it statically (only the import() that loads startup.js may)',
     ]);
     // licence.js's copy of the QR encoder (step 78w4b2a), in main.js or in remote.js.
     expect(lazyProblems({ modules: [...MAIN, at('packages/core/src/qr.licence.ts')], lazy: files() }, APP_LAZY, ROOT)).toEqual([

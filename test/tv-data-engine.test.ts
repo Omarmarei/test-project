@@ -25,11 +25,13 @@ import {
   backupHandlers,
   backupStandIn,
   configHandlers,
+  emptyProfile,
   getSources,
   getValue,
   newSourceMeta,
   openDatabase,
   pairHandlers,
+  saveProfile,
   serveRpc,
   TELEMETRY_QUEUE_KEY,
   telemetryHandlers,
@@ -494,6 +496,29 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     expect(await served()).toEqual(['One', 'Two']);
     await s.engine.relock();
     expect(await served()).toEqual(['One']);
+  });
+
+  it("asks who's watching and switches viewer through the query worker; leaving a kids viewer asks the PIN (step 81c2)", async () => {
+    const s = setup(() => ({ body: '' }));
+    const db = await openDatabase(s.factory);
+    await saveProfile(db, {
+      ...emptyProfile(),
+      viewers: [
+        { id: 'main', name: null, colour: 0, kind: 'adult' },
+        { id: 'kid', name: 'Kid', colour: 1, kind: 'kids', kids: { lists: [], groups: [] } },
+      ],
+    });
+    db.close();
+    expect(await s.engine.viewer()).toBe('main');
+    expect(await s.engine.setPin('1234')).toBe(true);
+    expect(await s.engine.setViewer('kid')).toEqual({ result: 'ok', waitMs: 0 });
+    expect(await s.engine.viewer()).toBe('kid');
+    expect(await s.engine.setViewer('main')).toEqual({ result: 'pin', waitMs: 0 });
+    expect(await s.engine.setViewer('main', '4321')).toEqual({ result: 'wrong', waitMs: 0 });
+    expect(await s.engine.viewer()).toBe('kid');
+    expect(await s.engine.setViewer('main', '1234')).toEqual({ result: 'ok', waitMs: 0 });
+    expect(await s.engine.viewer()).toBe('main');
+    expect(await s.engine.setViewer('gone')).toEqual({ result: 'no-viewer', waitMs: 0 });
   });
 
   it('tells telemetry each refresh that resolved, with the source type; nothing for a refused or failed one, or a guide refresh with nothing due (step 33b2)', async () => {

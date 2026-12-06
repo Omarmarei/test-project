@@ -1,0 +1,251 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import type { MockServer } from '../apps/mock-provider/src/server';
+import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
+import { stripIsolates } from '../packages/core/src/bidi';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { catalog, ordered } from './live-rows';
+import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { chips, pad, typePin } from './parental-steps';
+import { pinFields, restartWith } from './profile-edit';
+import { RemoteDriver } from './remote-driver';
+import { misfits } from './text-fit';
+
+/**
+ * "Who's watching?" at the start (RELAY step 81c2), on the mock's panel, in en-US and ar-SA.
+ *
+ * Checked: one viewer starts on the live screen with nothing asked; three viewers (the main one,
+ * an adult with a favourite of its own, a kids viewer) ask, the focus on the viewer stored, the
+ * tiles' names, "Viewer 3" for one with no name and "Kids", every word in its box; Back starts as
+ * the viewer stored (no favourites); the adult picked starts with its favourites and, on Home, its
+ * own channels played last (main's own read), and the next start's focus is on it; the kids viewer
+ * is free from an adult; leaving it for the main one asks the PIN: Back on the pad comes back to
+ * the tiles, a wrong PIN stays on the pad, the right one starts as the main viewer; with "Larger
+ * text" the picker has it, every word in its box; startup.js not loaded starts as the viewer
+ * stored; a profile with viewers and no source goes to onboarding with nothing asked.
+ */
+const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
+const PIN = '2468';
+const FIRST = ordered[0]!;
+const KEY = `x:s1:live:${FIRST.id}`;
+const OPEN_GROUP = catalog.liveCategories.find((c) => c.id === FIRST.categoryId)!.name;
+
+/** A channel played last as the profile keeps it (`channels`, step 28b2), from "All channels". */
+const played = (at: number) => ({ item: { key: `x:s1:live:${ordered[at]!.id}`, src: 's1', kind: 'live', name: ordered[at]!.name, url: '' }, number: at + 1, category: null, index: at, started: 1 });
+
+/** The main viewer, an adult with one favourite in its list and a channel played last of its own, and a kids viewer with no name. */
+const VIEWERS = [
+  { id: 'main', name: null, colour: 0, kind: 'adult' },
+  {
+    id: 'zed',
+    name: 'Zed',
+    colour: 4,
+    kind: 'adult',
+    data: {
+      favourites: [{ key: KEY, src: 's1', kind: 'live', normName: FIRST.name.toLowerCase(), added: 1, missingSince: null }],
+      favouriteLists: [{ id: 'f1', name: null, keys: [KEY] }],
+      progress: {},
+      shows: {},
+      channels: [played(1)],
+    },
+  },
+  { id: 'kid', name: null, colour: 1, kind: 'kids', kids: { lists: [], groups: [{ src: 's1', kind: 'live', name: OPEN_GROUP }] } },
+];
+
+test.beforeAll(() => {
+  mkdirSync(SHOTS, { recursive: true });
+});
+
+let app: MockServer;
+let host: string;
+
+test.beforeAll(async () => {
+  app = await mock({ now: () => Date.now() });
+  host = (await listen(app)).replace('http://', '');
+});
+
+test.afterAll(async () => {
+  await app.close();
+});
+
+/** Who's watching on this TV: the `kv` record (`null`: none, the main viewer). */
+function storedViewer(page: Page): Promise<string | null> {
+  return page.evaluate(
+    () =>
+      new Promise<string | null>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const req = db.transaction('kv').objectStore('kv').get('viewer');
+          req.onsuccess = () => {
+            db.close();
+            resolve((req.result as string | undefined) ?? null);
+          };
+          req.onerror = () => reject(req.error);
+        };
+      }),
+  );
+}
+
+/** Arabic-Indic digits as ASCII ones. */
+const ascii = (text: string): string => text.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660));
+
+/** The tiles as drawn: `id name [kids]`, with ASCII digits. */
+function tiles(page: Page): Promise<string[]> {
+  return page
+    .locator('[data-testid=who] .who__tile')
+    .evaluateAll((all) => all.map((tile) => `${tile.getAttribute('data-viewer')} ${tile.querySelector('.who__name')?.textContent ?? ''}${tile.querySelector('.who__kids') === null ? '' : ` [${tile.querySelector('.who__kids')!.textContent ?? ''}]`}`))
+    .then((all) => all.map((t) => ascii(stripIsolates(t))));
+}
+
+async function onLive(page: Page, remote: RemoteDriver): Promise<void> {
+  await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^live\//);
+  await settled(page.getByTestId('live'));
+}
+
+/** Home by the live header's fourth button, from the channels' first row: the names on its "Recent channels". */
+async function recentOnHome(page: Page, remote: RemoteDriver, forward: 'LEFT' | 'RIGHT'): Promise<string[]> {
+  await remote.go('UP', 'live/header/0');
+  for (let i = 1; i <= 3; i += 1) await remote.go(forward, `live/header/${i}`);
+  await remote.press('OK');
+  await settled(page.getByTestId('home-screen'));
+  const names = page.locator('[data-testid=home-channels] .z-tile__title');
+  await expect(names.first()).toBeVisible();
+  return (await names.allTextContents()).map(stripIsolates);
+}
+
+for (const { locale, tag } of [
+  { locale: 'en-US', tag: 'en' },
+  { locale: 'ar-SA', tag: 'ar' },
+] as const) {
+  const ar = tag === 'ar';
+  const words = ar ? AR : ENGLISH;
+  /** Towards the next tile: LEFT in Arabic, whose row runs right to left. */
+  const next = ar ? 'LEFT' : 'RIGHT';
+  const back = ar ? 'RIGHT' : 'LEFT';
+
+  test(`asks who's watching at each start when the TV has more than one viewer (${locale})`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await settled(live);
+
+    await test.step('one viewer: the start asks nothing', async () => {
+      await page.goto(`/?locale=${locale}`);
+      await onLive(page, remote);
+      await expect(page.getByTestId('who')).toHaveCount(0);
+    });
+
+    await test.step('three viewers ask, the focus on the viewer stored, every word in its box', async () => {
+      await restartWith(page, { viewers: VIEWERS, parental: pinFields(PIN), channels: [played(2)] }, `/?locale=${locale}`);
+      await remote.expectFocus('who/viewers/0', 20_000);
+      const who = page.getByTestId('who');
+      await expect(who).toHaveAttribute('data-language', tag);
+      await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr');
+      await expect(page.getByTestId('who-title')).toHaveText(words['viewers.pickTitle']);
+      const viewer = (n: number): string => words['viewers.defaultName'].replace('{n}', String(n));
+      expect(await tiles(page)).toEqual([`main ${viewer(1)}`, 'zed Zed', `kid ${viewer(3)} [${words['viewers.kids']}]`]);
+      // The row runs in the language's direction: the second tile after the first.
+      const first = (await page.getByTestId('who-0').boundingBox())!;
+      const second = (await page.getByTestId('who-1').boundingBox())!;
+      expect(ar ? second.x < first.x : second.x > first.x).toBe(true);
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `who-${tag}.png`), animations: 'disabled' });
+    });
+
+    await test.step('Back starts as the viewer stored: no favourites of its own', async () => {
+      await remote.press('BACK');
+      await onLive(page, remote);
+      expect(await chips(page)).not.toContain(words['category.favourites']);
+      expect(await storedViewer(page)).toBeNull();
+    });
+
+    await test.step("a pick starts with that viewer's data, and the next start's focus is on it", async () => {
+      await page.goto(`/?locale=${locale}`);
+      await remote.expectFocus('who/viewers/0', 20_000);
+      await remote.go(next, 'who/viewers/1');
+      await remote.press('OK');
+      await onLive(page, remote);
+      expect(await chips(page)).toContain(words['category.favourites']);
+      expect(await storedViewer(page)).toBe('zed');
+      // What main reads from the profile itself is the picked viewer's too: Home's "Recent channels".
+      const recent = await recentOnHome(page, remote, next);
+      expect(recent).toContain(ordered[1]!.name);
+      expect(recent).not.toContain(ordered[2]!.name);
+      await page.goto(`/?locale=${locale}`);
+      await remote.expectFocus('who/viewers/1', 20_000);
+    });
+
+    await test.step('the kids viewer is free from an adult', async () => {
+      await remote.go(next, 'who/viewers/2');
+      await remote.press('OK');
+      await onLive(page, remote);
+      expect(await storedViewer(page)).toBe('kid');
+      expect(await chips(page)).not.toContain(words['category.favourites']);
+    });
+
+    await test.step('leaving it for the main viewer asks the PIN: Back, a wrong one, then the right one', async () => {
+      await page.goto(`/?locale=${locale}`);
+      await remote.expectFocus('who/viewers/2', 20_000);
+      await remote.go(back, 'who/viewers/1');
+      await remote.go(back, 'who/viewers/0');
+      await remote.go('OK', 'pin/pad/0');
+      expect(await pad(page)).toEqual({ purpose: 'check', typed: '0', problem: '' });
+      await expect(page.getByTestId('pin-dialog').locator('.z-dialog__title')).toHaveText(words['parental.padTitle']);
+      expect(await misfits(page)).toEqual([]);
+      await remote.go('BACK', 'who/viewers/0');
+      expect(await storedViewer(page)).toBe('kid');
+      await remote.go('OK', 'pin/pad/0');
+      await typePin(remote, '1357');
+      await expect.poll(() => pad(page)).toEqual({ purpose: 'check', typed: '0', problem: 'wrong' });
+      expect(await storedViewer(page)).toBe('kid');
+      await typePin(remote, PIN);
+      await onLive(page, remote);
+      expect(await storedViewer(page)).toBe('main');
+    });
+
+    await test.step('with "Larger text" the picker has it, every word in its box', async () => {
+      await restartWith(page, { player: { options: { largeText: 'on' } } }, `/?locale=${locale}`);
+      await remote.expectFocus('who/viewers/0', 20_000);
+      await expect(page.locator('html')).toHaveAttribute('data-large-text', 'on');
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `who-large-${tag}.png`), animations: 'disabled' });
+      await remote.go(next, 'who/viewers/1');
+      await remote.go(next, 'who/viewers/2');
+      await remote.press('OK');
+      await onLive(page, remote);
+      await page.goto(`/?locale=${locale}`);
+      await remote.expectFocus('who/viewers/2', 20_000);
+      await remote.go(back, 'who/viewers/1');
+      await remote.go('OK', 'pin/pad/0');
+      expect(await misfits(page)).toEqual([]);
+    });
+
+    await test.step('startup.js not loaded: the start goes on as the viewer stored', async () => {
+      let asked = 0;
+      await page.route(/\/src\/startup\/startup\.ts(\?.*)?$/, (route) => {
+        asked += 1;
+        return route.abort();
+      });
+      await page.goto(`/?locale=${locale}`);
+      await onLive(page, remote);
+      expect(asked).toBe(1);
+      await expect(page.getByTestId('who')).toHaveCount(0);
+      expect(await storedViewer(page)).toBe('kid');
+    });
+
+    await test.step('viewers but no source: onboarding, nothing asked', async () => {
+      await page.unrouteAll();
+      await restartWith(page, { sources: [] }, `/?locale=${locale}`);
+      await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^(language|disclaimer|consent|source)\//);
+      await expect(page.getByTestId('who')).toHaveCount(0);
+    });
+
+    expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
+  });
+}

@@ -368,14 +368,17 @@ export default defineConfig(
       // the pull's and push's schemas, which the index leaves out too, and `@lablo/protocol/sync-limits`,
       // its sections, caps and timings without zod, for the TV's sync worker, and core has
       // `@lablo/core/sync-merge`, the merge (step 80c), which only sync's data modules import
-      // (through the index, its polyfills would reach main.js).
+      // (through the index, its polyfills would reach main.js). data's `@lablo/data/viewers` is the
+      // viewers' reader alone, which startup.js's picker imports for a copy of its own (step 81c2,
+      // the build's `LAZY_COPIES`: through the index, viewers.ts's parental.ts would be one module
+      // shared with settings.js).
       'boundaries/entry-point': [
         'error',
         {
           default: 'disallow',
           rules: [
             { target: ['*'], allow: 'src/index.ts' },
-            { target: ['data'], allow: ['src/client.ts', 'src/query.worker.ts', 'src/ingest.worker.ts', 'src/epg.worker.ts', 'src/config.worker.ts', 'src/pair.worker.ts', 'src/backup.worker.ts', 'src/telemetry.worker.ts', 'src/extras.worker.ts', 'src/licence.worker.ts', 'src/relay.worker.ts', 'src/sync.worker.ts', 'src/check-backup.ts'] },
+            { target: ['data'], allow: ['src/client.ts', 'src/query.worker.ts', 'src/ingest.worker.ts', 'src/epg.worker.ts', 'src/config.worker.ts', 'src/pair.worker.ts', 'src/backup.worker.ts', 'src/telemetry.worker.ts', 'src/extras.worker.ts', 'src/licence.worker.ts', 'src/relay.worker.ts', 'src/sync.worker.ts', 'src/check-backup.ts', 'src/viewers.ts'] },
             { target: ['core'], allow: ['src/check-qr.ts', 'src/qr.ts', 'src/sync-merge.ts'] },
             { target: ['crypto'], allow: ['src/check-vectors.ts', 'src/backup-code.ts'] },
             // platform-tizen's Samsung Checkout (step 76a2), which only licence.js imports (main.js never holds it).

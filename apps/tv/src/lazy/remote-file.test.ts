@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { RelaySession } from '../data/engine';
 import { EN } from '../i18n/en';
 import { EN_LICENCE } from '../i18n/en-licence';
-import { ENGLISH } from '../i18n/english';
+import { EN_REMOTE } from '../i18n/en-remote';
+import type { ENGLISH } from '../i18n/english';
 import { appI18n } from '../i18n/index';
 import { LOADED } from '../i18n/loaded';
 import { REMOTE_SCREEN } from '../remote/companion';
@@ -268,6 +269,7 @@ describe('createRemoteFileHost', () => {
     expect(answers).toEqual([{ k: 'ack', re: 3, why: 'refused' }]);
     expect(host.file.loaded.value?.companion.view.value).toEqual({ kind: 'opening' });
     expect(runtime.t('remote.disconnect')).toBe('Disconnect the phone');
-    expect(LOADED.en).toEqual(ENGLISH);
+    // (startup.js's part, step 81c2, isn't remote.js's to add.)
+    expect(LOADED.en).toEqual({ ...EN, ...EN_LICENCE, ...EN_REMOTE });
   });
 });

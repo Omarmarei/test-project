@@ -1395,18 +1395,27 @@ function showOnboarding(into: Element, language: Language | null, noted: boolean
  * the gate and the config. `restored` (step 32c2): the profile has just come back from a backup,
  * so the channel watched last doesn't play by itself (its catalog is being read again, and its
  * address may be months old) and the catalogs are read at once.
+ *
+ * A profile with more than one viewer asks "Who's watching?" first (step 81c2), with its
+ * appearance (Larger text) applied, then starts again with the picked viewer's view (`asked`).
  */
-function startWith(into: Element, profile: LoadedProfile | null, restored: boolean, toSources = false, toGuides = false): void {
+function startWith(into: Element, profile: LoadedProfile | null, restored: boolean, toSources = false, toGuides = false, asked = false): void {
   memory.load(profile);
   appearance.setCaptionBackground(memory.captionBackground());
   appearance.setCaptionColor(memory.captionColor());
   appearance.setLargeText(memory.largeText());
+  const start = startPoint(profile);
+  // (The raw list's length: main reads no viewer; startup.js asks nothing if only one is readable.)
+  const viewers = profile === null ? undefined : (profile.doc as { viewers?: unknown }).viewers;
+  if (!asked && start.screen === 'home' && Array.isArray(viewers) && viewers.length > 1) {
+    whoStart(into, profile!, (picked) => startWith(into, picked, restored, toSources, toGuides, true));
+    return;
+  }
   progress.load(profile);
   reminders.load(profile);
   prayer.load(profile);
   // Telemetry's switch (step 33b1): on unless the profile says `telemetry: false`.
   telemetry.load(telemetryOn(profile));
-  const start = startPoint(profile);
   if (start.screen === 'home') showLive(into, start.language, restored ? null : start.resume, restored, toSources, toGuides);
   else showOnboarding(into, start.language, consentOf(profile) !== null);
   recordStart();
@@ -1457,6 +1466,25 @@ function backupStart(into: Element, options: BackupStartOptions, fallback: () =>
       look.dispose();
     });
   }, fallback);
+}
+
+/**
+ * "Who's watching?" (step 81c2), from startup.js, then `go` with the profile it ends with: the
+ * picked viewer's view, or `profile` (Back, a viewer gone, a failure, or the file not loaded).
+ */
+function whoStart(into: Element, profile: LoadedProfile, go: (picked: LoadedProfile) => void): void {
+  loadStartup().then(
+    (file) => {
+      const who = file.createWho({ engine: dataEngine(), profile });
+      showFocus(who.nav);
+      render(<file.WhoApp platform={platform} who={who} />, into);
+      void who.done.then((picked) => {
+        who.dispose();
+        go(picked);
+      });
+    },
+    () => go(profile),
+  );
 }
 
 /**

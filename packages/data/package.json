@@ -20,7 +20,8 @@
     "./licence.worker": "./src/licence.worker.ts",
     "./relay.worker": "./src/relay.worker.ts",
     "./sync.worker": "./src/sync.worker.ts",
-    "./check-backup": "./src/check-backup.ts"
+    "./check-backup": "./src/check-backup.ts",
+    "./viewers": "./src/viewers.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
