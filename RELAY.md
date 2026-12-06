@@ -4255,12 +4255,67 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - `Tile.css:52` and `player.css`;
     - `apps/tv/src/live/`;
     - `packages/ui`'s `VirtualGrid`.
+  - **Refined in leg 363 (2026-12-06), against the code:**
+    - **The CSS costs main.js nothing.** Every `.css` a module imports, lazy files' too, goes into one `app.css` (tools/build/src/css.ts; 143 KB, no budget). So the palettes go in tokens.css freely. Only the code that reads, keeps and applies the theme is in main.js (3.1 KB left): about 0.4 KB.
+    - **Colours are already tokens almost everywhere:** about 340 `var(--color-*)` uses in 36 files. The hard-coded ones left:
+      - Tile.css:52, the caption's transparent start `rgba(5, 8, 12, 0)`;
+      - gallery.css:124-144, six placeholder gradients that end on today's surface colours;
+      - player.css, `#000` and `#fff` (bars, blank, text shadows, captions and their three colours);
+      - PairPage.tsx:56-57, the QR code (stays black on white, for the phone's camera);
+      - lab.css and dev-screens.css (dev only, never in the store build).
+    - **Text over pictures follows the theme today, and must not.** A tile's caption (Tile.css `.z-tile__caption`) inherits `--color-text` over the dark scrim: in a light theme that is dark text on a dark scrim. Text over a picture or a scrim needs its own tokens that stay light in every theme.
+    - **The player's overlays stay dark by one rule:** stage.ts sets `html[data-player='on']` while the player shows. A block for it after the themes declares the dark palette again, so the player, its panels, and the alerts and PIN pad over it are dark in every theme. The live screen's preview is a hole in the live screen (`html[data-preview='on']`), which follows the theme.
+    - **Where the theme is kept: per TV, in `player.options.theme`, as 82b says.** No question for Omar: 81f's rule keeps Larger text and the picture per TV (a viewer's prefs are player choices only), a room's light decides the theme, and `startWith` (main.tsx:1421-1425) applies the appearance before the "Who's watching?" picker draws, which is before any viewer is known. The loading screen before it stays dark.
+    - **The four themes:**
+      - Dark (today's, the default);
+      - Light;
+      - High contrast (black, white text, a yellow focus ring, for low vision beside Larger text);
+      - Black (true black surfaces for OLED TVs).
+      - They are only tokens, so Omar can rename or swap them at any time.
+    - **Later parts, noted now:**
+      - 82b's Appearance page goes in settings.js (191.3 of 200 KB).
+      - 82d's grid view is live-screen code, which is main.js's. Plan it as a lazy file, as the start's screens are (startup.js). If it can't be one, that's a question for Omar then.
   - [ ] 82a. **Themes.**
     - `html[data-theme]`, with a light theme and two more.
     - A contrast test per theme.
     - The hard-coded colours move to tokens.
     - The player's overlays stay dark in every theme.
     - **Done when:** standard done; screenshots of each theme are checked by eye.
+    - **The split:**
+      - [ ] 82a1. **Palettes and tokens** (CSS and tests, no TV code).
+        - tokens.css: `:root` keeps the dark palette. `html[data-theme='light']`, `'contrast'` and `'black'` each declare every colour token again (whole palettes, so nothing falls back to a dark value by mistake). After them, `html[data-player='on']` declares the dark palette again.
+        - New tokens, the same in every theme: the scrim's clear start (Tile.css:52), text and muted text over a scrim (`--color-on-scrim`, `--color-on-scrim-muted`: the tile's caption and anything else that sits on `--color-scrim`), the picture's black and the captions' colours (player.css).
+        - Per-theme tokens: the gallery's six placeholder starts (gallery.css:124-144), ending on `--color-surface` or `--color-surface-raised`.
+        - test/ui-tokens.test.ts:
+          - `themeTokens(name)`: `:root` merged with that theme's block.
+          - Every contrast check at lines 56-111 runs for each theme (`describe.each`).
+          - Each theme block declares exactly `:root`'s colour tokens.
+          - The player block equals `:root`'s colours.
+          - Caption text on the scrim is at least 4.5:1 in each theme.
+          - A guard: no hex or `rgb(` literal in any app or ui CSS file but tokens.css, lab.css and dev-screens.css.
+        - **Done when:**
+          - unit tests, typecheck and lint pass;
+          - `build:tv`'s app.css keeps the four `html[data-theme]` blocks and the player's block;
+          - mutation of the test is done (list written first).
+      - [ ] 82a2. **The theme at run time.**
+        - appearance.ts: `Theme`, `THEMES`, `asTheme` (an unknown word is dark), `appearance.theme` and `setTheme`, and `setThemeAttribute` (absent for dark).
+        - player-memory.ts: `theme()` and `setTheme()` in `player.options.theme` (absent is dark), as `largeText` (lines 232, 318, 378-382).
+        - main.tsx's `startWith` applies it beside Larger text (line 1425).
+        - No Settings row yet (82b). The e2e seeds `player.options.theme` in the stored profile.
+        - Tests:
+          - appearance.test.ts and player-memory.test.ts: the theme kept, unknown words, the attribute;
+          - a new `e2e/themes.spec.ts`, for each theme in en and ar: the attribute, the body's computed background is the theme's `--color-bg`, and the player and an alert over it stay dark. Screenshots of the main screens per theme go in `artifacts/screenshots/themes/`.
+        - **Done when:**
+          - unit tests and the e2e pass;
+          - `build:tv` is within budgets (main.js about +0.4 KB).
+      - [ ] 82a3. **By eye, fixes and the PR.**
+        - Check every screenshot of each theme by eye, using the text-fit spec's screen list. Fix what's wrong. Likely:
+          - channel logos made for dark backgrounds need a plate;
+          - text shadows outside the player;
+          - the focus ring on light surfaces.
+        - docs: ADR-003's CSS section or architecture.md, on the themes and the player's rule.
+        - Mutation of the e2e (list written first), then the PR routine for 82a1-82a3.
+        - **Done when:** standard done; the screenshots of each theme are checked by eye and listed in the log row.
   - [ ] 82b. **The Appearance page.** Theme, list density, logo size, guide density and channel view, kept in `player.options`.
     - **Done when:** standard done.
   - [ ] 82c. **Density and logo size** through the row scale, with the text-fit matrix (density × Larger text × en and ar).
