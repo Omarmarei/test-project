@@ -69,7 +69,7 @@ import { LOOKS, LOOK_VIEW_FUNCTION, SEED_RESULT, lookFailures, lookOf, seedExpre
 import type { MoviesView } from './movies';
 import { MOVIES_BOXES, MOVIES_LABELS, MOVIES_VIEW_FUNCTION, moviesFailures } from './movies';
 import { CHANNELS_VISIBLE, LIVE_BOXES, LIVE_CATEGORY, LIVE_LABELS, LIVE_VIEW_FUNCTION, PLATFORM_BACK_STUB, TV_KEYS, listedEntry, railFailures, rowFailures, rowsFilled, unfilledRows } from './live';
-import type { RunOptions, TvPlatform } from './scenario';
+import type { FontScript, RunOptions, TvPlatform } from './scenario';
 import { FONT_FACES_FUNCTION, delay, evaluateFonts, fontsSettled, pressKey, readProbe, waitForProbe, watchErrors } from './scenario';
 
 export type WalkLanguage = 'en' | 'ar';
@@ -552,6 +552,12 @@ export interface WalkStep {
   readonly seed?: Readonly<Record<string, string>>;
   /** Check the look's colours and its rows or tiles on the live screen once there (step 82f). */
   readonly look?: LookId;
+  /**
+   * The scripts whose faces a measured screen must have loaded (default Latin and Arabic: the
+   * walk's screens draw both). An English look draws no Arabic, so the engine never loads an
+   * Arabic face there (step 82f, seen on Chromium 68).
+   */
+  readonly fonts?: readonly FontScript[];
   /** Check the movies screen once there: its grid's geometry, its tiles and posters against the fixture, the rail, the focus. */
   readonly films?: boolean;
   /**
@@ -884,6 +890,8 @@ export function lookSteps(language: WalkLanguage, platform: TvPlatform): WalkSte
   const tv = TV_KEYS[platform];
   const dir = language === 'ar' ? 'rtl' : 'ltr';
   const onLive = (zone: string, index: number): Expectation => ({ screen: 'live', zone, index, live: true, liveIdle: true, category: 0, language, dir });
+  // In English the looks' screens draw no Arabic text: Chromium 68 left both Arabic faces unloaded.
+  const fonts: Pick<WalkStep, 'fonts'> = language === 'ar' ? {} : { fonts: ['la'] };
   const steps: WalkStep[] = [];
   for (const look of LOOKS) {
     steps.push({
@@ -893,6 +901,7 @@ export function lookSteps(language: WalkLanguage, platform: TvPlatform): WalkSte
       navigate: true,
       expect: { ...onLive('channels', 0), onboarding: false, top: 0 },
       layout: `${look.theme} look's live`,
+      ...fonts,
       look: look.id,
       shot: look.id,
       wait: 'boot',
@@ -906,6 +915,7 @@ export function lookSteps(language: WalkLanguage, platform: TvPlatform): WalkSte
         keys: [KEY.enter],
         expect: { screen: 'guide', zone: 'grid', index: 0, guide: true, guideIdle: true, gridTop: 0, language, dir },
         layout: 'compact guide',
+        ...fonts,
         grid: 'open',
         compactGuide: true,
         guideEntry: 0,
@@ -1013,10 +1023,10 @@ export const drawnPath = (state: Pick<WalkState, 'screen' | 'zone' | 'index'>): 
  * Why a step whose expectation holds has not landed yet (null: it has): the focus engine and the
  * screen disagree, a measured screen's fonts are still loading, or rows still wait for their data.
  */
-export function settling(step: Pick<WalkStep, 'layout' | 'rows'>, state: WalkState): string | null {
+export function settling(step: Pick<WalkStep, 'layout' | 'rows' | 'fonts'>, state: WalkState): string | null {
   const drawn = drawnPath(state);
   if (drawn !== null && state.hook !== drawn) return `the screen draws ${drawn}, but the focus engine is at ${state.hook ?? 'nothing'}`;
-  if (step.layout !== undefined && (state.fontsStatus === 'loading' || !fontsSettled(state.fonts))) {
+  if (step.layout !== undefined && (state.fontsStatus === 'loading' || !fontsSettled(state.fonts, step.fonts))) {
     return `the fonts did not settle (${state.fontsStatus ?? '-'}: ${state.fonts ?? '-'})`;
   }
   if (step.rows === true && !rowsFilled(state)) return `the rows never filled in: ${unfilledRows(state)}`;

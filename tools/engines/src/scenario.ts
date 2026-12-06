@@ -235,6 +235,9 @@ const SCRIPTS = [
   ['la', 'Latin'],
   ['ar', 'Arabic'],
 ] as const;
+/** A script of Lablo Sans's faces: `la` (Latin) or `ar` (Arabic). */
+export type FontScript = (typeof SCRIPTS)[number][0];
+const ALL_SCRIPTS: readonly FontScript[] = SCRIPTS.map(([script]) => script);
 
 /**
  * The page shows Latin and Arabic text (the hello title is "Lablo لابلو"; the gallery has
@@ -257,15 +260,16 @@ export function evaluateFonts(fonts: string | null): string[] {
 }
 
 /**
- * Have the faces the page needs finished, one way or the other? A Latin and an Arabic face
- * each `loaded` or `error`, and none still `loading`. Without `document.fonts` there is
- * nothing to wait for (evaluateFonts reports it).
+ * Have the faces the page needs finished, one way or the other? A face of each of `scripts`
+ * (default a Latin and an Arabic one) `loaded` or `error`, and none still `loading`. A screen
+ * that draws no Arabic never loads an Arabic face (RELAY step 82f's English looks): it names
+ * only `la`. Without `document.fonts` there is nothing to wait for (evaluateFonts reports it).
  */
-export function fontsSettled(fonts: string | null): boolean {
+export function fontsSettled(fonts: string | null, scripts: readonly FontScript[] = ALL_SCRIPTS): boolean {
   if (fonts === null) return true;
   const faces = fonts.split(' ').filter((f) => f !== '');
   if (faces.some((f) => f.endsWith(':loading'))) return false;
-  return SCRIPTS.every(([script]) => faces.some((f) => f.startsWith(script) && (f.endsWith(':loaded') || f.endsWith(':error'))));
+  return scripts.every((script) => faces.some((f) => f.startsWith(script) && (f.endsWith(':loaded') || f.endsWith(':error'))));
 }
 
 interface ExceptionDetails {

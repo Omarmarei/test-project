@@ -1200,8 +1200,24 @@ describe('lookSteps (RELAY step 82f)', () => {
         expect(steps[6]!.expect).toMatchObject({ screen: 'live', zone: 'channels', index: 0, category: 0 });
         // A failure is split from its step at the first colon.
         for (const step of steps) expect(step.label).not.toContain(':');
+        // In English the looks draw no Arabic: their measured screens wait for Latin faces only.
+        const latinOnly = language === 'en' ? ['la'] : undefined;
+        expect(steps.map((s) => s.fonts)).toEqual([latinOnly, latinOnly, latinOnly, latinOnly, undefined, latinOnly, undefined]);
       }
     }
+  });
+
+  it('measures an English look once its Latin faces are in, the Arabic ones never loaded; any other measured screen waits for both', () => {
+    const english = 'la400:loaded la700:loaded ar400:unloaded ar700:unloaded';
+    const look = atRun(stepOf('look-light'));
+    const there = { ...landed(look), fonts: english, fontsStatus: 'loaded' };
+    expect(settling(look, there)).toBeNull();
+    expect(settling(look, { ...there, fonts: 'la400:loading ar400:unloaded' })).toBe('the fonts did not settle (loaded: la400:loading ar400:unloaded)');
+    const arabic = atRun(stepOf('look-light', 'tizen', 'ar'));
+    expect(settling(arabic, { ...landed(arabic, 'ar'), fonts: english, fontsStatus: 'loaded' })).toBe(`the fonts did not settle (loaded: ${english})`);
+    const live = atRun(stepOf('relaunch'));
+    expect(live.layout).toBeDefined();
+    expect(settling(live, { ...landed(live), fonts: english, fontsStatus: 'loaded' })).toBe(`the fonts did not settle (loaded: ${english})`);
   });
 
   it("fails a look whose theme never applied, naming its step and each colour", () => {
