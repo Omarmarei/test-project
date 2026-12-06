@@ -236,7 +236,8 @@ export type ViewerChange =
  */
 export function applyViewerChange(doc: ProfileDoc, change: ViewerChange, watching: string): Viewer[] | null {
   const raw: unknown = (doc as { viewers?: unknown }).viewers;
-  const stored: unknown[] = Array.isArray(raw) && raw.length > 0 ? raw.slice() : [mainViewer()];
+  const stored: unknown[] = Array.isArray(raw) ? raw.slice() : [mainViewer()];
+  // (An empty list too: its first entry is `undefined`.)
   if (!isObject(stored[0])) stored[0] = mainViewer();
   const id = change.id;
   if (change.op === 'add') {

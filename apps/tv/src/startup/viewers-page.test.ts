@@ -317,6 +317,30 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     expect([t.nav.top, t.engine.reads]).toEqual([top, 1]);
   });
 
+  it('drops a read, its failure, or a change failing that comes after the page was disposed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    for (const fails of [false, true]) {
+      const t = setup();
+      const reading = held<LoadedProfile | null>();
+      t.engine.profile = () => reading.promise;
+      t.page.open();
+      t.page.dispose();
+      if (fails) reading.reject(new Error('no'));
+      else reading.resolve({ doc: { v: 10, viewers: [main, zed] } as unknown as LoadedProfile['doc'], newer: false, migratedFrom: null });
+      await flush();
+      expect([t.page.status.value, t.page.viewers.value]).toEqual(['loading', []]);
+    }
+    const t = await opened();
+    t.pick(1);
+    await t.press('actions', 1);
+    await t.press('colours', 5);
+    t.page.dispose();
+    t.engine.edits[0]!.answer.reject(new Error('no'));
+    await flush();
+    expect(t.page.failed.value).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it("makes ids viewers.ts takes by default", async () => {
     for (let i = 0; i < 50; i += 1) {
       const t = await opened({ newId: undefined });

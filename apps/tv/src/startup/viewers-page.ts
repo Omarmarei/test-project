@@ -185,11 +185,11 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     );
   };
 
-  /** The first colour no viewer has (never all taken: five viewers leave three of the eight). */
+  /** The first colour no viewer has (never all taken: "Add a viewer" shows at four viewers at most, `viewersOf` reads five at most). */
   const freeColour = (): number => {
     const list = viewers.peek();
     let c = 0;
-    while (c < VIEWER_COLOURS - 1 && list.some((v) => v.colour === c)) c += 1;
+    while (list.some((v) => v.colour === c)) c += 1;
     return c;
   };
 

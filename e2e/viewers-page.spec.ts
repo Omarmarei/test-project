@@ -146,6 +146,8 @@ for (const { locale, tag } of [
       await remote.go('OK', 'viewer-menu/actions/0');
       await remote.go('DOWN', 'viewer-menu/actions/1');
       await remote.go('OK', 'viewer-colour/colours/1');
+      await expect(page.getByTestId('viewer-colour')).toContainText(words['viewers.colourTitle']);
+      await expect(page.getByTestId('viewer-colour-1')).toHaveAttribute('aria-checked', 'true');
       expect(await misfits(page)).toEqual([]);
       await page.screenshot({ path: path.join(SHOTS, `viewers-colour-${tag}.png`), animations: 'disabled' });
       await remote.go(next, 'viewer-colour/colours/2');
@@ -222,6 +224,8 @@ for (const { locale, tag } of [
       await remote.go('OK', 'viewer-menu/actions/0');
       for (let i = 0; i < steps.length; i += 1) await remote.go('DOWN', `viewer-menu/actions/${i + 1}`);
       if (steps.length > 0) await remote.go('OK', screen);
+      // (Each dialog's test id is its screen's.)
+      await expect(page.getByTestId(screen.split('/')[0]!)).toBeVisible();
       expect(await misfits(page)).toEqual([]);
       await remote.go('BACK', 'viewer-list/rows/1');
       await remote.go('UP', 'viewer-list/rows/0');

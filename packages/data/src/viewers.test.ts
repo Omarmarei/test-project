@@ -361,6 +361,8 @@ describe('applyViewerChange (step 81d1)', () => {
     for (const id of ['', 'Quill', 'a-b', 'x'.repeat(17), MAIN_VIEWER, 'zed', 'gone']) expect(apply(doc, { op: 'add', id, name: null, colour: 1 })).toBeNull();
     for (const colour of [-1, VIEWER_COLOURS, 1.5, '1' as unknown as number, Number.NaN]) expect(apply(doc, { op: 'add', id: 'quill', name: null, colour })).toBeNull();
     expect(apply(doc, { op: 'add', id: 'x'.repeat(16), name: null, colour: VIEWER_COLOURS - 1 })).toHaveLength(4);
+    // (The main viewer's id, also while the first entry has no id of its own.)
+    expect(apply({ ...emptyProfile(), viewers: [{ name: 'Hala' }] as unknown as Viewer[] }, { op: 'add', id: MAIN_VIEWER, name: null, colour: 1 })).toBeNull();
   });
 
   it('starts from the main viewer when the list is missing, empty or starts with no object', () => {
@@ -400,6 +402,8 @@ describe('applyViewerChange (step 81d1)', () => {
     expect(apply(doc, { op: 'remove', id: 'zed' })).toEqual([doc.viewers[0], doc.viewers[1], kid()]);
     expect(apply(doc, { op: 'remove', id: 'kid' }, 'zed')).toEqual([doc.viewers[0], doc.viewers[1], zed()]);
     for (const id of [MAIN_VIEWER, 'gone', 'nobody']) expect(apply(doc, { op: 'remove', id })).toBeNull();
+    // (The main viewer never goes, also while another viewer watches.)
+    expect(apply(doc, { op: 'remove', id: MAIN_VIEWER }, 'zed')).toBeNull();
     expect(apply(doc, { op: 'remove', id: 'zed' }, 'zed')).toBeNull();
     expect(apply(doc, { op: 'remove', id: 'kid' }, 'kid')).toBeNull();
   });
@@ -408,6 +412,9 @@ describe('applyViewerChange (step 81d1)', () => {
     const doc = { ...household(zed(), kid()), ...PIN } as ProfileDoc;
     expect(apply(doc, { op: 'kind', id: 'zed', kind: 'kids' })).toEqual([doc.viewers[0], zed({ kind: 'kids', kids: { lists: [], groups: [] } }), kid()]);
     expect(apply(household(zed()), { op: 'kind', id: 'zed', kind: 'kids' })).toBeNull();
+    // (An allow-list an adult's entry carries, as from another version, never becomes the new kids viewer's.)
+    const stray = { ...household(zed({ kids: { lists: ['l9'], groups: [] } }), kid()), ...PIN } as ProfileDoc;
+    expect(apply(stray, { op: 'kind', id: 'zed', kind: 'kids' })![1]!.kids).toEqual({ lists: [], groups: [] });
     const adult = apply(doc, { op: 'kind', id: 'kid', kind: 'adult' })!;
     expect(adult[2]).toEqual({ ...viewer('kid', 3), kind: 'adult' });
     expect('kids' in adult[2]!).toBe(false);
@@ -417,6 +424,7 @@ describe('applyViewerChange (step 81d1)', () => {
     expect(apply(doc, { op: 'kind', id: 'kid', kind: 'kids' })).toBeNull();
     expect(apply(doc, { op: 'kind', id: 'zed', kind: 'teen' as 'kids' })).toBeNull();
     expect(apply(doc, { op: 'kind', id: MAIN_VIEWER, kind: 'kids' })).toBeNull();
+    expect(apply(doc, { op: 'kind', id: MAIN_VIEWER, kind: 'kids' }, 'zed')).toBeNull();
     expect(apply(doc, { op: 'kind', id: 'zed', kind: 'kids' }, 'zed')).toBeNull();
     expect(apply(doc, { op: 'kind', id: 'kid', kind: 'adult' }, 'kid')).toBeNull();
   });
