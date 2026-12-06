@@ -7,13 +7,14 @@ import type { GridCell } from './guide';
 import { GUIDE_COMPACT_SHAPE } from './guide';
 import { drawnGrid } from './guide-drawn';
 import type { LiveView } from './live';
-import { CHANNELS_VISIBLE, LIVE_CATEGORY, LIVE_TEXT, PLATFORM_BACK_STUB, listedEntry, programmeTitle } from './live';
-import { lookOf } from './looks';
+import { CHANNELS_VISIBLE, LIVE_CATEGORY, LIVE_TEXT, PLATFORM_BACK_STUB, TV_KEYS, listedEntry, programmeTitle } from './live';
+import { LOOKS, THEME_COLOURS, lookOf } from './looks';
 import { drawnLook } from './looks-drawn';
 import { drawnMovies } from './movies-drawn';
 import type { StepRecord, StoredProfile, Walk, WalkLanguage, WalkState, WalkStep } from './onboarding';
 import {
   BLANK_URL,
+  KEY,
   PAGE_STATE,
   PHASES_EXPRESSION,
   PHASES_RESULT,
@@ -54,6 +55,7 @@ import {
   playlistLink,
   profileFailures,
   resetDatabase,
+  seedProfile,
   settling,
   stepLanded,
   stepStuck,
@@ -1172,13 +1174,90 @@ describe('evaluateWalk on the guide (RELAY step 23e)', () => {
   });
 });
 
+describe('lookSteps (RELAY step 82f)', () => {
+  const IDS = ['look-dark', 'look-light', 'look-contrast', 'look-black', 'look-guide-header', 'look-guide-open', 'look-guide-back'];
+
+  it("relaunches once a look on its seeded options, each on the live screen's first channel of \"All channels\", then opens the compact guide after the Black look", () => {
+    for (const platform of ['tizen', 'webos'] as const) {
+      for (const language of WALK_LANGUAGES) {
+        const steps = lookSteps(language, platform);
+        expect(steps.map((s) => s.id)).toEqual(IDS);
+        const dir = language === 'ar' ? 'rtl' : 'ltr';
+        LOOKS.forEach((look, n) => {
+          const step = steps[n]!;
+          expect(step.seed).toEqual(look.options);
+          expect(step.seed!['preview']).toBe('off');
+          expect(step.keys).toBeUndefined();
+          expect(step).toMatchObject({ navigate: true, look: look.id, shot: look.id, wait: 'boot', layout: `${look.theme} look's live` });
+          expect(step.expect).toEqual({ screen: 'live', zone: 'channels', index: 0, live: true, liveIdle: true, category: 0, language, dir, onboarding: false, top: 0 });
+        });
+        expect(steps.slice(LOOKS.length).map((s) => s.keys)).toEqual([[KEY.up], [KEY.enter], [TV_KEYS[platform].back]]);
+        expect(steps.slice(LOOKS.length).map((s) => s.seed)).toEqual([undefined, undefined, undefined]);
+        const open = steps[5]!;
+        expect(open).toMatchObject({ grid: 'open', compactGuide: true, guideEntry: 0, shot: 'guide-compact', layout: 'compact guide' });
+        expect(open.expect).toEqual({ screen: 'guide', zone: 'grid', index: 0, guide: true, guideIdle: true, gridTop: 0, language, dir });
+        expect(steps[4]!.expect).toMatchObject({ screen: 'live', zone: 'header', index: 0 });
+        expect(steps[6]!.expect).toMatchObject({ screen: 'live', zone: 'channels', index: 0, category: 0 });
+        // A failure is split from its step at the first colon.
+        for (const step of steps) expect(step.label).not.toContain(':');
+      }
+    }
+  });
+
+  it("fails a look whose theme never applied, naming its step and each colour", () => {
+    const light = stepOf('look-light');
+    const dark = THEME_COLOURS.dark;
+    const walked = changedAt('en', 'look-light', (there) => ({ look: { ...there.look!, theme: null, bg: dark.bg, text: dark.text, surface: dark.surface } }));
+    expect(evaluateWalk(walked, CHECK)).toEqual([
+      `${light.label}: <html data-theme> is absent, expected "light"`,
+      `${light.label}: the page's background is rgb(11, 15, 20), expected light's rgb(233, 237, 242)`,
+      `${light.label}: the page's text is rgb(232, 238, 245), expected light's rgb(14, 22, 32)`,
+      `${light.label}: --color-surface is #141b24, expected light's #f7f9fb`,
+    ]);
+  });
+
+  it('fails a look whose rows, logo boxes or tiles are wrong, in either language', () => {
+    for (const language of WALK_LANGUAGES) {
+      const contrast = stepOf('look-contrast', 'tizen', language).label;
+      const noLogos = changedAt(language, 'look-contrast', (there) => ({ look: { ...there.look!, rows: there.look!.rows.map((row) => ({ ...row, logo: null, logoGround: null })) } }));
+      expect(evaluateWalk(noLogos, CHECK)).toEqual([expect.stringMatching(new RegExp(`^${contrast}: 9 of 9 rows wrong: row 0 draws no logo box`))]);
+      const short = changedAt(language, 'look-contrast', (there) => ({ look: { ...there.look!, rows: there.look!.rows.slice(0, 8) } }));
+      expect(evaluateWalk(short, CHECK)).toEqual([`${contrast}: the list draws rows 0, 1, 2, 3, 4, 5, 6, 7, expected 0, 1, 2, 3, 4, 5, 6, 7, 8`]);
+      const dark = stepOf('look-dark', 'tizen', language).label;
+      const list = changedAt(language, 'look-dark', (there) => ({ look: { ...there.look!, grid: false } }));
+      expect(evaluateWalk(list, CHECK)).toEqual([`${dark}: the channels are a list, expected the grid`]);
+      const none = changedAt(language, 'look-black', () => ({ look: null }));
+      expect(evaluateWalk(none, CHECK)).toEqual([`${stepOf('look-black', 'tizen', language).label}: the live screen is not drawn`]);
+    }
+  });
+
+  it('measures the guide after the Black look at Compact: the normal guide fails there', () => {
+    const open = stepOf('look-guide-open');
+    const normal = drawnGrid({ language: 'en', entry: listedEntry(CATEGORIES, 0)!, top: 0, index: 0, time: NOW, view: NOW, now: NOW });
+    const failures = evaluateWalk(changedAt('en', 'look-guide-open', () => ({ grid: normal })), CHECK);
+    expect(failures.length).toBeGreaterThan(0);
+    for (const failure of failures) expect(failure.startsWith(`${open.label}: `), failure).toBe(true);
+  });
+
+  it("stops the walk at a look whose seed failed, saying what stopped it", () => {
+    const steps = walkSteps('en', LINK, 'tizen').map(atRun);
+    const i = steps.findIndex((s) => s.id === 'look-light');
+    const step = steps[i]!;
+    const before = steps.slice(0, i).map((s) => record(s, landed(s)));
+    const failed: StepRecord = { id: step.id, label: `${step.label} (its seed: error: no profile)`, expect: step.expect, layout: step.layout ?? null, met: false, state: null, ms: 40 };
+    expect(evaluateWalk(walk('en', { steps: [...before, failed] }), CHECK)).toEqual([
+      `${step.label} (its seed: error: no profile): expected ${describeExpectation(step.expect)}; saw the page could not be read`,
+    ]);
+  });
+});
+
 describe('resetDatabase', () => {
   /**
    * A page over CDP: each document has its address and its window's globals. A navigation lands
    * only after `lag` more evaluations, so until then the old document answers, as a busy engine's
    * does; deleting the database answers `ok` on the next turn.
    */
-  function fakePage(start: string, lag: number, startWindow: Record<string, unknown> = {}) {
+  function fakePage(start: string, lag: number, startWindow: Record<string, unknown> = {}, open: (name: string, href: string) => unknown = () => ({})) {
     let doc = { href: start, window: startWindow };
     let going: { url: string; reads: number } | null = null;
     const deletes: string[] = [];
@@ -1200,6 +1279,7 @@ describe('resetDatabase', () => {
             setTimeout(() => request.onsuccess?.(), 0);
             return request;
           },
+          open: (name: string) => open(name, doc.href),
         };
         const value: unknown = runInNewContext(params.expression!, { window, location: { href: doc.href }, indexedDB, JSON, String });
         return Promise.resolve({ result: { value } });
@@ -1252,6 +1332,23 @@ describe('resetDatabase', () => {
     const page = fakePage(URL, 2, { __LABLO_TEST__: { configIdle: () => true, backupIdle: () => busyReads-- <= 0 } });
     expect(await resetDatabase(page.client)).toBe('ok');
     expect(busyReads).toBe(-1);
+  });
+
+  it("seeds a look's options from a new blank page, and says what stopped the seed (step 82f)", async () => {
+    const opened: string[] = [];
+    const failing = (name: string, href: string): unknown => {
+      opened.push(`${name} on ${href}`);
+      const request: { error?: unknown; onerror?: () => void } = {};
+      setTimeout(() => {
+        request.error = { name: 'UnknownError' };
+        request.onerror?.();
+      }, 0);
+      return request;
+    };
+    const page = fakePage(URL, 2, {}, failing);
+    expect(await seedProfile(page.client, { preview: 'off' })).toBe('error: UnknownError');
+    expect(opened).toEqual([`lablo on ${BLANK_URL}`]);
+    expect(page.deletes).toEqual([]);
   });
 
   it('reads the marked old document as stale', () => {
