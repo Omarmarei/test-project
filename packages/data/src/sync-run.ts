@@ -28,7 +28,8 @@
  *   the profile at the commit stamped against what was merged as `local`, with the run's ids (a
  *   source removed during the run still takes its items), each kept only where the household's
  *   document differs and stamped after its entry. The profile takes each merged section with those
- *   changes over it (`applySection`, `sources` first), with the ids `syncIds` gives once the
+ *   changes over it (`applySection`, `sources` first, `viewers` once more after `fav` for a kids
+ *   viewer's allow-list of the lists fav brought), with the ids `syncIds` gives once the
  *   household's `sources` and fav's `joined` are known, but only those the run knew (`knownIds`):
  *   a source or list added during the run, mapped now, would read as one the household removed.
  *   Their ids join after the apply (`withNew`), and the states are stamped once more with the ids
@@ -291,6 +292,10 @@ export function settle(profile: ProfileDoc, runs: SectionRuns, ids: SyncIds, mak
     next = applied.ids;
     states[section] = { base: run.doc, changes: kept };
   }
+  // `viewers` again, with the lists fav brought: a kids viewer's allow-list names them (step 81g4).
+  const viewers = runs.viewers;
+  const keptViewers = changes.viewers;
+  if (viewers !== undefined && keptViewers !== undefined) out = applySection(out, 'viewers', localDoc(viewers.doc, keptViewers), next).profile;
   // The profile put is stamped with the ids it is stored with, as the next writer will stamp: what
   // the new ids name differently (a list joined, a source gone) becomes a change now.
   const kept = idsIn(withNew(next, all, ids), out);

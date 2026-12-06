@@ -237,8 +237,11 @@ export const profileFor = (types: Record<'s1' | 's2' | 's3', SourceType>): fc.Ar
 export const profileArb = profileFor({ s1: 'xtream', s2: 'm3u', s3: 'm3u-file' });
 /** Another TV's profile: its s1 is this TV's s2 (`OTHER`), its s3 this TV's s1. */
 export const otherArb = profileFor({ s1: 'm3u', s2: 'm3u-file', s3: 'xtream' });
-/** `sources` first: it removes what the household removed, and its ids name only what the profile has. */
-export const SECTIONS: SectionName[] = ['sources', 'fav', 'lineup', 'watch', 'recent', 'settings', 'parental'];
+/**
+ * `sources` first: it removes what the household removed, and its ids name only what the profile
+ * has; then `viewers` (step 81g4), so a viewer exists to take its items.
+ */
+export const SECTIONS: SectionName[] = ['sources', 'viewers', 'fav', 'lineup', 'watch', 'recent', 'settings', 'parental'];
 
 /** Another TV's ids: its s1 is this TV's s2, its s2 a source this TV lacks, its s3 this TV's s1; so for lists and guides. */
 export const OTHER: SyncIds = { sources: { s1: SB, s2: SC, s3: SA }, lists: { l1: LB, l2: LC, l9: LA }, guides: { g1: GB, g2: GC, g9: GA } };

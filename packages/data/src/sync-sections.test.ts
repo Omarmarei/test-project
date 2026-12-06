@@ -928,6 +928,8 @@ describe('the viewers (step 81a)', () => {
       const out = applySection(mine, section, docOf(section, sectionValues(theirs, section, IDS)), IDS).profile;
       // The household has none of v2's favourites (nor the main viewer's): they go, as the main viewer's do.
       if (section === 'fav') expect(out.viewers).toEqual([viewers?.[0], { ...viewers?.[1], data: { favourites: [], progress: {}, shows: {}, channels: [] } }]);
+      // Step 81g4's `viewers` takes the household's: no viewer 2, the main viewer unnamed.
+      else if (section === 'viewers') expect(out.viewers).toEqual([{ id: 'main', name: null, colour: 0, kind: 'adult' }]);
       else expect(out.viewers).toBe(viewers);
     }
     // The apply took the other TV's: its follows and clean names.

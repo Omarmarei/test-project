@@ -7,8 +7,8 @@ import * as index from './index';
 import { SYNC_ID_CHARS, SYNC_LIST_ID_BYTES, guideSid, newListId, openSection, sealSection, sourceSid, syncKeys } from './sync';
 import { flip, patternBytes } from './test-support';
 
-/** ADR-018 §A's seven sections (the protocol's `SYNC_SECTIONS`; test/protocol-crypto.test.ts holds them equal). */
-const SECTIONS = ['fav', 'lineup', 'watch', 'recent', 'settings', 'parental', 'sources'];
+/** ADR-018 §A's seven sections and step 81g4's `viewers` (the protocol's `SYNC_SECTIONS`; test/protocol-crypto.test.ts holds them equal). */
+const SECTIONS = ['fav', 'lineup', 'watch', 'recent', 'settings', 'parental', 'sources', 'viewers'];
 const hk = patternBytes(32, 61);
 const NL = String.fromCharCode(10);
 

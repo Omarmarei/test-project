@@ -398,7 +398,7 @@ describe('settle', () => {
     expect(Object.keys(aAfter.house.fav?.items ?? {}).filter((id) => id.startsWith('f:'))).toEqual([]);
   });
 
-  it("carries a viewer's favourites, lists, places and channels to the TV that has that viewer, never its player choices, and leaves them pending on one without it (step 81g3)", () => {
+  it("carries a viewer's favourites, lists, places and channels to the TV that has that viewer, never its player choices, and brings the viewer to one without it (steps 81g3 and 81g4)", () => {
     const blank = { favourites: [], progress: {}, shows: {}, channels: [] };
     const own = { favourites: [fav(K1)], favouriteLists: [{ id: 'l1', name: 'Sara', keys: [K1] }], progress: { 'x:s1:movie:2': { positionMs: 5, lengthMs: 9, updated: 4 } }, shows: {}, channels: [], prefs: { audioLang: 'fr' } };
     const viewers = (data: object): ProfileDoc['viewers'] => [{ id: 'main', name: null, colour: 0, kind: 'adult' }, { id: 'v2', name: 'Sara', colour: 1, kind: 'adult', data: data as never }];
@@ -414,11 +414,55 @@ describe('settle', () => {
     expect(data).toEqual({ ...own, favouriteLists: [{ id: lid, name: 'Sara', keys: [K1] }], prefs: { audioLang: 'ar' } });
     expect(lid).toBe(a.ids.lists['v2/l1']);
     expect(b.profile.favourites).toEqual([]);
-    // C has no v2: nothing of v2's here, and its runs keep v2's items in the household.
-    expect(c.profile).toEqual(profile({ sources: [S1] }));
+    // C had no v2: the `viewers` section brings it (step 81g4) with its items, on the defaults.
+    const cv = c.profile.viewers?.[1];
+    const clid = cv?.data?.favouriteLists?.[0]?.id ?? '';
+    expect(cv).toEqual({ id: 'v2', name: 'Sara', colour: 1, kind: 'adult', data: { ...blank, favourites: own.favourites, favouriteLists: [{ id: clid, name: 'Sara', keys: [K1] }], progress: own.progress } });
+    expect(c.ids.lists['v2/' + clid]).toBe(a.ids.lists['v2/l1']);
+    expect({ ...c.profile, viewers: undefined }).toEqual({ ...profile({ sources: [S1] }), viewers: undefined });
     ({ tv: c, house } = run(c, house, NOW + 3));
     expect(Object.keys(house.fav?.items ?? {}).filter((id) => id.indexOf(':v2/') > 0 && house.fav?.items[id]?.gone !== true)).toHaveLength(3);
     for (const tv of [a, b, c]) expectSettled(tv, NOW + 5);
+  });
+
+  it("brings a viewer made on one TV to another with its lists and a kids viewer's allow-list, and takes a removed one away with its items (step 81g4)", () => {
+    const K2 = 'x:s1:live:2';
+    const sara = { favourites: [fav(K1)], favouriteLists: [{ id: 'l1', name: 'Sara', keys: [K1] }], progress: {}, shows: {}, channels: [] };
+    const kid = { favourites: [fav(K2)], favouriteLists: [{ id: 'l1', name: 'Cartoons', keys: [K2] }, { id: 'l2', name: 'Other', keys: [] }], progress: {}, shows: {}, channels: [] };
+    const viewers: ProfileDoc['viewers'] = [
+      { id: 'main', name: 'Dad', colour: 3, kind: 'adult' },
+      { id: 'v2', name: 'Sara', colour: 2, kind: 'adult', data: sara },
+      { id: 'v3', name: 'Kid', colour: 1, kind: 'kids', data: kid, kids: { lists: ['l1'], groups: [{ src: 's1', kind: 'live', name: 'Kids' }] } },
+    ];
+    let a = fresh(profile({ sources: [S1], viewers }));
+    let b = fresh(profile({ sources: [{ ...S1, id: 's7' }] }));
+    let house: House = {};
+    ({ tv: a, house } = run(a, house, NOW));
+    ({ tv: b, house } = run(b, house, NOW + 1));
+    const got = b.profile.viewers ?? [];
+    expect(got.map((v) => [v.id, v.name, v.colour, v.kind])).toEqual([
+      ['main', 'Dad', 3, 'adult'],
+      ['v2', 'Sara', 2, 'adult'],
+      ['v3', 'Kid', 1, 'kids'],
+    ]);
+    expect(got[1]?.data?.favourites.map((f) => [f.key, f.src])).toEqual([['x:s7:live:1', 's7']]);
+    // The kids viewer's allow-list names its own list as B keeps it (fav brought it), and B's source.
+    const cartoons = got[2]?.data?.favouriteLists?.find((l) => l.name === 'Cartoons')?.id ?? '';
+    expect(b.ids.lists['v3/' + cartoons]).toBe(a.ids.lists['v3/l1']);
+    expect(got[2]?.kids).toEqual({ lists: [cartoons], groups: [{ src: 's7', kind: 'live', name: 'Kids' }] });
+    for (const tv of [a, b]) expectSettled(tv, NOW + 2);
+    // A removes Sara: she goes from B with her data, and her entries go from the household.
+    a = afterEdit(a, (p) => ({ ...p, viewers: (p.viewers ?? []).filter((v) => v.id !== 'v2') }), NOW + 3);
+    ({ tv: a, house } = run(a, house, NOW + 4));
+    ({ tv: b, house } = run(b, house, NOW + 5));
+    expect((b.profile.viewers ?? []).map((v) => v.id)).toEqual(['main', 'v3']);
+    expect(house.viewers?.items['v:v2']).toMatchObject({ gone: true });
+    for (const s of ['fav', 'watch', 'recent'] as const) {
+      const live = Object.keys(house[s]?.items ?? {}).filter((id) => id.indexOf(':v2/') > 0 && house[s]?.items[id]?.gone !== true);
+      expect(live, s).toEqual([]);
+    }
+    expect(Object.keys(house.fav?.items ?? {}).filter((id) => id.indexOf(':v3/') > 0 && house.fav?.items[id]?.gone !== true).length).toBeGreaterThan(0);
+    for (const tv of [a, b]) expectSettled(tv, NOW + 6);
   });
 
   it("keeps this TV's own list id when a first sync joins its list to the household's", () => {

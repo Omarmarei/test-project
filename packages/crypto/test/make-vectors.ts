@@ -258,8 +258,8 @@ export function makeVectors(): CryptoVectors {
     };
   });
   // Sync across TVs (ADR-018 §B, step 80b1): each household key's slots, section keys and id key;
-  // a source of each kind and a guide; a section sealed, and an empty one.
-  const syncSections = ['fav', 'lineup', 'watch', 'recent', 'settings', 'parental', 'sources'];
+  // a source of each kind and a guide; a section sealed, and an empty one. Step 81g4 adds `viewers`.
+  const syncSections = ['fav', 'lineup', 'watch', 'recent', 'settings', 'parental', 'sources', 'viewers'];
   const arabicFile = String.fromCharCode(0x642, 0x646, 0x648, 0x627, 0x62a) + '.m3u';
   const sync = [
     {

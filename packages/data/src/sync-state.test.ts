@@ -591,6 +591,58 @@ describe('viewers 2 to 5 (step 81g3)', () => {
     expect(stamp('recent', recent, mine)).toBe(recent);
   });
 
+  describe("a removed viewer's items (step 81g4)", () => {
+    const placed = edited({ progress: { [K3]: { positionMs: 4, lengthMs: 9, updated: 7 } }, channels: [channel(K1, 8)] });
+    const without = (p: ProfileDoc, vid: string): ProfileDoc => ({ ...p, viewers: (p.viewers ?? []).filter((v) => v.id !== vid) });
+    const scope = (id: string): string => {
+      const rest = id.slice(id.indexOf(':') + 1);
+      return rest.indexOf('/') > 0 ? rest.slice(0, rest.indexOf('/')) : '';
+    };
+    const pendingFav = { t: 1, kind: 'live', normName: 'n', added: 1 };
+    const states = (p: ProfileDoc): SectionStates => ({
+      viewers: stateFor('viewers', p),
+      fav: withBaseItem(stateFor('fav', p), `f:v2/x:${SC}:live:9`, pendingFav),
+      watch: stateFor('watch', p),
+      recent: stateFor('recent', p),
+    });
+
+    it('tombstones its live entries in fav, watch and recent, held and pending alike, and nothing of the others', () => {
+      const before = states(placed);
+      const out = stampSections(before, without(placed, 'v2'), VIEWER_IDS, NOW);
+      expect(out.viewers?.changes.items).toEqual({ 'v:v2': { t: NOW, gone: true } });
+      for (const section of ['fav', 'watch', 'recent'] as const) {
+        const base = (before[section] as SectionState).base as SyncDoc;
+        const v2 = Object.keys(base.items).filter((id) => scope(id) === 'v2');
+        expect(v2.length, section).toBeGreaterThan(0);
+        const gone: Record<string, SyncItem> = {};
+        for (const id of v2) gone[id] = { t: NOW, gone: true };
+        expect((out[section] as SectionState).changes.items, section).toEqual(gone);
+      }
+      expect(Object.keys(out.fav?.changes.items ?? {})).toContain(`f:v2/x:${SC}:live:9`);
+    });
+
+    it('tombstones what another TV added to a viewer this TV holds as removed', () => {
+      const viewers = withBaseItem(stateFor('viewers', mine), 'v:v9', { t: 3, gone: true });
+      let favs = withBaseItem(stateFor('fav', mine), `f:v9/${hk(K1)}`, pendingFav);
+      favs = withBaseItem(favs, `l:v9/${LV9}`, { t: 1 });
+      const out = stampSections({ viewers, fav: favs }, mine, VIEWER_IDS, NOW);
+      expect(out.fav?.changes.items).toEqual({ [`f:v9/${hk(K1)}`]: { t: NOW, gone: true }, [`l:v9/${LV9}`]: { t: NOW, gone: true } });
+      expect(out.viewers).toBe(viewers);
+      // Without `viewers` in the same stamp, fav's pending entries stay.
+      expect(stampSections({ fav: favs }, mine, VIEWER_IDS, NOW).fav).toBe(favs);
+    });
+
+    it('stamps nothing for a viewer added and removed between two syncs', () => {
+      const viewers = stateFor('viewers', mine);
+      const added = stampSections({ viewers }, { ...mine, viewers: [...(mine.viewers ?? []), { id: 'v9', name: 'New', colour: 4, kind: 'adult' }] }, VIEWER_IDS, NOW).viewers as SectionState;
+      expect(Object.keys(added.changes.items)).toEqual(['v:v9']);
+      const favs = stateFor('fav', mine);
+      const out = stampSections({ viewers: added, fav: favs }, mine, VIEWER_IDS, NOW + 1);
+      expect(out.viewers?.changes).toEqual({ items: {}, registers: {} });
+      expect(out.fav).toBe(favs);
+    });
+  });
+
   it("leaves a viewer's lists' order unset until it has one, as the main viewer's", () => {
     const none = withViewers(profile({ sources: [S1, S2] }), ['v2', blank], ['v3', blank]);
     expect(firstSyncDoc('fav', sectionValues(none, 'fav', VIEWER_IDS)).registers).toEqual({});
@@ -602,8 +654,8 @@ describe('viewers 2 to 5 (step 81g3)', () => {
     expect(made.changes.registers).toEqual({ [`ln:v3/${LV3}`]: { t: NOW, value: 'Mine' }, [`lo:v3/${LV3}`]: { t: NOW, value: [] }, 'lists:v3/': { t: NOW, value: [`v3/${LV3}`] } });
   });
 
-  it("counts a change to the viewers as fav's, watch's and recent's", () => {
-    expect(touchedSections(mine, edited({ channels: [] }))).toEqual(['fav', 'watch', 'recent']);
+  it("counts a change to the viewers as fav's, watch's and recent's, and step 81g4's `viewers`", () => {
+    expect(touchedSections(mine, edited({ channels: [] }))).toEqual(['viewers', 'fav', 'watch', 'recent']);
   });
 
   it("keeps each viewer's lists' ids while it has them", () => {

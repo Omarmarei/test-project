@@ -345,10 +345,10 @@ describe('the sync service: two TVs', () => {
 
   it("makes a union of two TVs' first syncs: the favourites, one list joined by name, both sources in the household's document", async () => {
     const { house, a, b, first, second, third } = await union();
-    // A's first sync wrote all seven slots, from nothing; its second had nothing the household lacked.
+    // A's first sync wrote every slot (eight since step 81g4), from nothing; its second had nothing the household lacked.
     expect(first.changed).toEqual({ sections: [], sources: { added: [], removed: [] }, guides: { added: [], removed: [] } });
     expect(house.pushes(a.tvId)).toHaveLength(1);
-    expect(Object.keys((house.pushes(a.tvId)[0] as Call).body.slots as object)).toHaveLength(7);
+    expect(Object.keys((house.pushes(a.tvId)[0] as Call).body.slots as object)).toHaveLength(SECTIONS.length);
     // B took A's favourite into its list; A took B's.
     expect(second.changed.sections).toEqual(['fav']);
     expect(third.changed.sections).toEqual(['fav']);
@@ -660,7 +660,7 @@ describe('the sync service: the household slots', () => {
     synced(await run(a));
     const last = house.pushes(a.tvId).slice(-1)[0] as Call;
     const slots = last.body.slots as Record<string, { base: number }>;
-    expect(Object.keys(slots)).toHaveLength(7);
+    expect(Object.keys(slots)).toHaveLength(SECTIONS.length);
     for (const slot of Object.keys(slots)) expect(slots[slot]?.base).toBe(1);
     for (const section of SECTIONS) expect(house.rows[slotOf(section)]?.rev).toBe(2);
     const fresh = await makeTv(house, profile({ sources: [S1] }));
@@ -685,7 +685,7 @@ describe('the sync service: the household slots', () => {
     synced(await run(a));
     const last = house.pushes(a.tvId).slice(-1)[0] as Call;
     const slots = last.body.slots as Record<string, { base: number }>;
-    expect(Object.keys(slots)).toHaveLength(6);
+    expect(Object.keys(slots)).toHaveLength(SECTIONS.length - 1);
     for (const slot of Object.keys(slots)) expect(slots[slot]?.base).toBe(1);
     for (const section of SECTIONS) expect(house.rows[slotOf(section)]?.rev).toBe(2);
   });
@@ -727,7 +727,7 @@ describe('the sync service: the household slots', () => {
     const result = synced(await run(a));
     expect(result.newer).toEqual(['settings']);
     expect(house.rows[slotOf('settings')]).toEqual({ rev: 3, at: 1, envelope });
-    expect(Object.keys((house.pushes(a.tvId)[0] as Call).body.slots as object)).toHaveLength(6);
+    expect(Object.keys((house.pushes(a.tvId)[0] as Call).body.slots as object)).toHaveLength(SECTIONS.length - 1);
     expect(await stateOf(a, 'settings')).toBeUndefined();
     expect(await stateOf(a, 'fav')).toBeDefined();
   });
@@ -872,7 +872,7 @@ describe('the sync service: refusals', () => {
       }
       const before = await profileOf(a);
       expect(await run(a), how).toEqual({ state: 'gone' });
-      expect(await syncRecords(a), how).toEqual(new Array(8).fill(undefined));
+      expect(await syncRecords(a), how).toEqual(new Array(1 + SECTIONS.length).fill(undefined));
       expect(await profileOf(a), how).toEqual(before);
     }
   });
@@ -900,7 +900,7 @@ describe('the sync service: refusals', () => {
     empty.refuse = { kind: 'push', status: 503 };
     const fresh = await makeTv(empty, profile({ sources: [S1] }));
     expect(await run(fresh)).toMatchObject({ state: 'failed', failure: 'status' });
-    expect(await syncRecords(fresh)).toEqual(new Array(8).fill(undefined));
+    expect(await syncRecords(fresh)).toEqual(new Array(1 + SECTIONS.length).fill(undefined));
   });
 
   it('neither pushes nor commits a section too large to seal: too-large, the rest synced', async () => {
@@ -910,7 +910,7 @@ describe('the sync service: refusals', () => {
     for (let i = 0; i < 600_000; i++) big += String.fromCharCode(97 + Math.floor(Math.random() * 26));
     const a = await makeTv(house, { ...profile({ sources: [S1] }), favourites: [fav(K1, { normName: big })], favouriteLists: [{ id: 'l1', name: 'Kids', keys: [K1] }] });
     expect(await run(a)).toMatchObject({ state: 'too-large', failure: null });
-    expect(Object.keys((house.pushes(a.tvId)[0] as Call).body.slots as object)).toHaveLength(6);
+    expect(Object.keys((house.pushes(a.tvId)[0] as Call).body.slots as object)).toHaveLength(SECTIONS.length - 1);
     expect(house.rows[slotOf('fav')]).toBeUndefined();
     expect(await stateOf(a, 'fav')).toBeUndefined();
     expect(await stateOf(a, 'sources')).toBeDefined();

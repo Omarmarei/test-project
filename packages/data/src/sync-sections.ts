@@ -20,9 +20,10 @@
  * - **Recent never tombstones** (80d3): channels leave only by the cap.
  * - **The pool after an apply is what the lists hold** (the profile's rule), so a favourite whose
  *   last list went on another TV goes here too.
- * - **Apply `sources` first, then `fav`:** `sources` removes the sources and guides the household
- *   removed, and its ids name only what the profile has; `fav` adds the household's new lists to
- *   the ids, which `recent` reads.
+ * - **Apply `sources` first, then `viewers`, then `fav`:** `sources` removes the sources and guides
+ *   the household removed, and its ids name only what the profile has; `viewers` brings the
+ *   viewers fav, watch and recent fill; `fav` adds the household's new lists to the ids, which
+ *   `recent` reads (and `viewers` again, for a kids viewer's allow-list: `settle`).
  *
  * The documents' ids (`<kind>:<rest>`, `@lablo/core/sync-merge`; a source's `sid` and a guide's
  * never hold `:` or `~`):
@@ -39,6 +40,8 @@
  * - `settings`: `w:<text in lower case>` a followed text; the registers `prayer`, `hijri` and
  *   `prayerOff`.
  * - `parental`: `g:<sid>:<kind>:<name>` a group locked or opened; the registers `pin` and `adult`.
+ * - `viewers` (`sync-viewers.ts`, step 81g4): `v:<vid>` viewer 2 to 5; the registers `main` and
+ *   `order`.
  *
  * **Viewers 2 to 5** (step 81g3): in `fav`, `watch` and `recent`, each viewer's items and
  * registers are its own view's (`asViewer`) with its id after the kind (`f:<vid>/<key>`,
@@ -74,16 +77,17 @@ import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS } from './profile-caps';
 import type { SectionValues, SyncIds } from './sync-refs';
 import { after, householdGuide, householdKey, invert, liveItems, localGuide, own, put, swapSource, table } from './sync-refs';
 import { applySources, sourcesRepresentable, sourcesValues } from './sync-sources';
+import { applyViewers, viewersValues } from './sync-viewers';
 import type { ViewerCaps } from './viewers';
-import { VIEWER_CAPS, asViewer, fromViewer, viewerIds } from './viewers';
+import { MAX_VIEWERS, VIEWER_CAPS, asViewer, fromViewer, viewerIds } from './viewers';
 
 export type { SectionValues, SyncIds } from './sync-refs';
 export { householdGuide, householdKey, localGuide, localKey } from './sync-refs';
 export type { SyncIdMakers, SyncIdsOptions } from './sync-sources';
 export { sourceIdentity, syncIds } from './sync-sources';
 
-/** The seven sections (ADR-018 §A). */
-export type SectionName = 'sources' | 'fav' | 'lineup' | 'watch' | 'recent' | 'settings' | 'parental';
+/** ADR-018 §A's seven sections, and step 81g4's `viewers` (`sync-viewers.ts`). */
+export type SectionName = 'sources' | 'viewers' | 'fav' | 'lineup' | 'watch' | 'recent' | 'settings' | 'parental';
 
 export interface ApplyOptions {
   /**
@@ -106,6 +110,7 @@ export interface Applied {
  */
 export const SECTION_LAYOUTS: Readonly<Record<SectionName, SyncLayout>> = {
   sources: { caps: [] },
+  viewers: { caps: [{ kind: 'v', max: MAX_VIEWERS - 1 }] },
   fav: {
     caps: [
       { kind: 'f', max: MAX_FAVOURITES },
@@ -157,7 +162,7 @@ function swapGroup(text: string, map: Readonly<Record<string, string>>): { src: 
 }
 
 /** Whether `section` carries viewers 2 to 5's items (see the header). */
-function hasViewers(section: SectionName): boolean {
+export function hasViewers(section: SectionName): boolean {
   return section === 'fav' || section === 'watch' || section === 'recent';
 }
 
@@ -220,6 +225,7 @@ export function representable(section: SectionName, id: string, ids: SyncIds, it
   const group = (rest: string | null): boolean => rest !== null && swapGroup(rest, sources) !== null;
   const kind = id.slice(0, id.indexOf(':'));
   if (section === 'sources') return sourcesRepresentable(id, ids);
+  if (section === 'viewers') return kind === 'v';
   if (section === 'fav') {
     if (kind === 'f') return key(after(id, 'f'));
     if (kind === 'l') return own(invert(ids.lists), after(id, 'l') as string) !== undefined;
@@ -250,6 +256,7 @@ export function representable(section: SectionName, id: string, ids: SyncIds, it
  */
 export function sectionValues(profile: ProfileDoc, section: SectionName, ids: SyncIds, base?: SyncDoc | null): SectionValues {
   if (section === 'sources') return sourcesValues(profile, ids, base);
+  if (section === 'viewers') return viewersValues(profile, ids, base);
   if (section === 'lineup') return lineupValues(profile, ids, base);
   if (section === 'settings') return settingsValues(profile);
   if (section === 'parental') return parentalValues(profile, ids);
@@ -282,6 +289,7 @@ function viewerValues(profile: ProfileDoc, section: SectionName, ids: SyncIds, b
  */
 export function applySection(profile: ProfileDoc, section: SectionName, doc: SyncDoc, ids: SyncIds, options: ApplyOptions = {}): Applied {
   if (section === 'sources') return applySources(profile, doc, ids);
+  if (section === 'viewers') return { profile: applyViewers(profile, doc, ids), ids };
   if (section === 'lineup') return { profile: applyLineup(profile, doc, ids), ids };
   if (section === 'settings') return { profile: applySettings(profile, doc), ids };
   if (section === 'parental') return { profile: applyParental(profile, doc, ids), ids };
