@@ -8,11 +8,11 @@ import { MAX_FAVOURITE_LISTS, MAX_FAVOURITES, MAX_GROUP_REFS, MAX_LIST_ITEMS } f
 import { MAX_FOLLOWS } from './follows';
 import { backupDoc } from './logins';
 import { MAX_GROUP_LOCKS } from './parental';
-import type { FavouriteRef, LastChannel, ProfileDoc, ShowProgress, WatchProgress } from './profile';
+import type { FavouriteRef, LastChannel, PlayerMemoryDoc, ProfileDoc, ShowProgress, WatchProgress } from './profile';
 import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS, MAX_TRACK_CHOICES, applyProfileEdit, emptyProfile } from './profile';
 import { MAX_REMINDERS } from './reminders';
-import type { Viewer, ViewerChange, ViewerData } from './viewers';
-import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_CAPS, VIEWER_COLOURS, VIEWER_NAME_MAX, applyViewerChange, asViewer, fromViewer, isViewerId, mainViewer, viewersOf } from './viewers';
+import type { Viewer, ViewerChange, ViewerData, ViewerPrefs } from './viewers';
+import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_CAPS, VIEWER_COLOURS, VIEWER_NAME_MAX, applyViewerChange, asViewer, eachViewer, fromViewer, isViewerId, mainViewer, viewersOf } from './viewers';
 
 const fav = (n: number, src = 'tv'): FavouriteRef => ({ key: `x:${src}:live:${n}`, src, kind: 'live', normName: `ch ${n}`, added: n, missingSince: null });
 const place = (n: number): WatchProgress => ({ positionMs: n * 1000, lengthMs: null, updated: n });
@@ -194,6 +194,114 @@ describe('asViewer and fromViewer (step 81a)', () => {
         if (edit.favouriteLists === undefined) expect('favouriteLists' in asViewer(edited, id)!).toBe(false);
         expect(asViewer(edited, id)!.favourites).toEqual(edit.favourites);
         for (const other of ids) if (other !== id) expect(asViewer(edited, other)!.favourites).toEqual(asViewer(doc, other)!.favourites);
+      }),
+      { numRuns: 300 },
+    );
+  });
+});
+
+describe("each viewer's player choices (step 81f)", () => {
+  /** The main viewer's choices and the TV's own options, beside its picture and last channel. */
+  const player = (): PlayerMemoryDoc => ({
+    ...emptyProfile().player,
+    containers: { tv: 'hls' },
+    tracks: { 'x:tv:movie:1': { audio: { id: '1', lang: 'ar', label: '' }, text: 'off', used: 1 } },
+    subtitleSize: 'l',
+    picture: 'zoom',
+    audioLang: 'ar',
+    subtitleLang: 'en',
+    options: { captionBg: 'none', captionColor: 'yellow', buffer: 'stable', clock: 'on', largeText: 'on' },
+  });
+  const MAIN_PREFS: ViewerPrefs = { subtitleSize: 'l', audioLang: 'ar', subtitleLang: 'en', captionBg: 'none', captionColor: 'yellow' };
+  const withPrefs = (id: string, n: number, prefs: ViewerPrefs): Viewer => ({ ...viewer(id, n), data: { ...data(n), prefs } });
+  const choices = (doc: ProfileDoc): unknown => {
+    const { subtitleSize, audioLang, subtitleLang, options } = doc.player;
+    return { subtitleSize, audioLang, subtitleLang, captionBg: options?.['captionBg'], captionColor: options?.['captionColor'] };
+  };
+
+  it("serves a viewer its own choices, and the TV's own options, picture, containers and tracks as they are", () => {
+    const doc: ProfileDoc = { ...household(withPrefs('v2', 2, { subtitleSize: 's', captionColor: 'green' }), viewer('v3', 3)), player: player() };
+    const v2 = asViewer(doc, 'v2')!;
+    expect(v2.player).toEqual({ ...player(), subtitleSize: 's', audioLang: undefined, subtitleLang: undefined, options: { captionColor: 'green', buffer: 'stable', clock: 'on', largeText: 'on' } });
+    expect('audioLang' in v2.player || 'subtitleLang' in v2.player).toBe(false);
+    expect(v2.player.containers).toBe(doc.player.containers);
+    expect(v2.player.tracks).toBe(doc.player.tracks);
+    expect((v2.viewers[0] as Viewer).data!.prefs).toEqual(MAIN_PREFS);
+    expect('prefs' in (v2.viewers[1] as Viewer)).toBe(false);
+    // A viewer with none set gets none: the app's defaults.
+    const v3 = asViewer(doc, 'v3')!;
+    expect(choices(v3)).toEqual({ subtitleSize: null, audioLang: undefined, subtitleLang: undefined, captionBg: undefined, captionColor: undefined });
+    expect(v3.player.options).toEqual({ buffer: 'stable', clock: 'on', largeText: 'on' });
+    expect(v3.player.picture).toBe('zoom');
+    // And back as it was; the document itself is left alone.
+    expect(fromViewer(v2, 'v2')).toEqual(doc);
+    expect(fromViewer(v3, 'v3')).toEqual(doc);
+    expect(doc.player).toEqual(player());
+  });
+
+  it("stores a viewer's change of its own choices in its data, and a change of the TV's options for every viewer", () => {
+    const doc: ProfileDoc = { ...household(viewer('v2', 2)), player: player() };
+    let view = asViewer(doc, 'v2')!;
+    view = applyProfileEdit(view, { kind: 'player', change: { field: 'subtitleLang', lang: 'ar' } })!;
+    view = applyProfileEdit(view, { kind: 'player', change: { field: 'subtitleSize', size: 'm' } })!;
+    view = applyProfileEdit(view, { kind: 'player', change: { field: 'option', name: 'captionBg', value: 'dark' } })!;
+    view = applyProfileEdit(view, { kind: 'player', change: { field: 'option', name: 'buffer', value: null } })!;
+    view = applyProfileEdit(view, { kind: 'player', change: { field: 'picture', mode: 'fit' } })!;
+    const stored = fromViewer(view, 'v2');
+    expect((stored.viewers[1] as Viewer).data!.prefs).toEqual({ subtitleSize: 'm', subtitleLang: 'ar', captionBg: 'dark' });
+    // The main viewer's choices stay its own; the buffer and the picture are the TV's.
+    expect(choices(stored)).toEqual({ ...MAIN_PREFS });
+    expect(stored.player.options).toEqual({ captionBg: 'none', captionColor: 'yellow', clock: 'on', largeText: 'on' });
+    expect(stored.player.picture).toBe('fit');
+    expect(choices(asViewer(stored, 'v2')!)).toEqual({ subtitleSize: 'm', audioLang: undefined, subtitleLang: 'ar', captionBg: 'dark', captionColor: undefined });
+  });
+
+  it('copies nothing when no viewer has a choice, makes options only for a caption, and keeps an empty one', () => {
+    const plain = household(viewer('v2', 2));
+    expect(asViewer(plain, 'v2')!.player).toBe(plain.player);
+    const captioned = household(withPrefs('v2', 2, { captionBg: 'none' }));
+    const v2 = asViewer(captioned, 'v2')!;
+    expect(v2.player.options).toEqual({ captionBg: 'none' });
+    expect('options' in fromViewer(v2, 'v2').player).toBe(false);
+    const empty: ProfileDoc = { ...household(withPrefs('v2', 2, { audioLang: 'en' })), player: { ...emptyProfile().player, options: {} } };
+    expect(asViewer(empty, 'v2')!.player.options).toEqual({});
+    expect(fromViewer(asViewer(empty, 'v2')!, 'v2')).toEqual(empty);
+  });
+
+  it('reads stored choices that are strings only, and keeps them through a change to every viewer', () => {
+    const doc = household({ ...viewer('v2', 2), data: { ...data(2), prefs: { subtitleSize: 3, audioLang: 'ar', captionBg: null, other: 'x' } } }, { ...viewer('v3', 3), data: { ...data(3), prefs: 'l' } });
+    const [, v2, v3] = viewersOf(doc);
+    expect(v2!.data!.prefs).toEqual({ audioLang: 'ar' });
+    expect('prefs' in v3!.data!).toBe(false);
+    expect(asViewer(doc, 'v2')!.player.audioLang).toBe('ar');
+    const viewers = eachViewer(doc, (v) => ({ ...v, data: { ...v.data!, favourites: [] } }))!;
+    expect((viewers[1] as Viewer).data!.prefs).toEqual({ audioLang: 'ar' });
+  });
+
+  it('gives the document back from any viewer’s view, and each viewer its own choices (property)', () => {
+    const word = fc.constantFrom('s', 'm', 'l', 'ar', 'en', 'none', 'dark', 'green');
+    // (A stored `prefs: {}` reads as none, and comes back without it once that viewer is served.)
+    const prefsArb = fc.record({ subtitleSize: word, audioLang: word, subtitleLang: word, captionBg: word, captionColor: word }, { requiredKeys: [] }).filter((p) => Object.keys(p).length > 0);
+    // (An empty `options` beside another viewer's caption comes back absent: withPrefs' comment.)
+    const optionsArb = fc.option(fc.dictionary(fc.constantFrom('captionBg', 'captionColor', 'buffer', 'clock'), word, { minKeys: 1, maxKeys: 4 }), { nil: undefined });
+    fc.assert(
+      fc.property(prefsArb, optionsArb, fc.option(word, { nil: null }), fc.array(fc.option(prefsArb, { nil: undefined }), { minLength: 1, maxLength: 4 }), fc.nat(4), (lang, options, size, others, pick) => {
+        const main: PlayerMemoryDoc = { ...emptyProfile().player, subtitleSize: size };
+        if (lang.audioLang !== undefined) main.audioLang = lang.audioLang;
+        if (options !== undefined) main.options = options;
+        const entries = others.map((prefs, i) => (prefs === undefined ? viewer(`v${i + 2}`, i + 2) : withPrefs(`v${i + 2}`, i + 2, prefs)));
+        const doc: ProfileDoc = { ...household(...entries), player: main };
+        const ids = viewersOf(doc).map((v) => v.id);
+        const id = ids[pick % ids.length]!;
+        const view = asViewer(doc, id)!;
+        expect(fromViewer(view, id)).toEqual(doc);
+        // The TV's own options are every viewer's.
+        const tvOptions = (d: ProfileDoc): unknown => ({ buffer: d.player.options?.['buffer'], clock: d.player.options?.['clock'] });
+        expect(tvOptions(view)).toEqual(tvOptions(doc));
+        if (id !== MAIN_VIEWER) {
+          const prefs = others[ids.indexOf(id) - 1] ?? {};
+          expect(choices(view)).toEqual({ subtitleSize: prefs.subtitleSize ?? null, audioLang: prefs.audioLang, subtitleLang: prefs.subtitleLang, captionBg: prefs.captionBg, captionColor: prefs.captionColor });
+        }
       }),
       { numRuns: 300 },
     );

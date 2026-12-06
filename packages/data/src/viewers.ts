@@ -4,7 +4,8 @@
  * played last, movies' places and shows' episodes (`VIEWER_FIELDS`).
  *
  * - **The main viewer** is `viewers[0]` (id `MAIN_VIEWER`). Its data are the profile's own fields,
- *   as before version 10, so it keeps no `data`. It is always an adult, and is never removed:
+ *   as before version 10, and its player choices `player`'s (`ViewerPrefs`, step 81f), so it keeps
+ *   no `data`. It is always an adult, and is never removed:
  *   Settings, and leaving a kids viewer, need an adult.
  * - **Viewers 2 to 5** keep the same fields in their `data`.
  * - **The rest is shared** (sources, guides, channel edits, groups, parental, prayer…) or each
@@ -21,7 +22,7 @@
 import type { FavouriteList } from './favourite-lists';
 import type { LockRef } from './parental';
 import { isLockRef, parentalOf } from './parental';
-import type { FavouriteRef, LastChannel, ProfileDoc, ShowProgress, WatchProgress } from './profile';
+import type { FavouriteRef, LastChannel, PlayerMemoryDoc, ProfileDoc, ShowProgress, WatchProgress } from './profile';
 
 /** Through this file for startup.js, which carries its own copy of it and of parental.ts: Settings › "Viewers" reads whether a PIN is set (step 81d2a). */
 export { parentalOf };
@@ -65,7 +66,27 @@ export type ViewerData = {
   progress: Record<string, WatchProgress>;
   shows: Record<string, ShowProgress>;
   channels: LastChannel[];
+  /** Its player choices (step 81f). Absent: none set. */
+  prefs?: ViewerPrefs;
 };
+
+/**
+ * A viewer's own player choices (step 81f): the subtitles' size and language, the audio language,
+ * and the captions' background and colour, each absent when never set (main checks each value on
+ * read). The main viewer's are the profile's `player.subtitleSize`, `audioLang`, `subtitleLang`,
+ * `options.captionBg` and `options.captionColor`; the rest of `player` (the buffer, the clock, the
+ * picture, Larger text, the last channel, the containers and track choices…) stays each TV's.
+ */
+export type ViewerPrefs = { subtitleSize?: string; audioLang?: string; subtitleLang?: string; captionBg?: string; captionColor?: string };
+
+/** `ViewerPrefs`' fields, each with whether the main viewer's is in `player.options` (else in `player`). */
+const PREFS: readonly (readonly [keyof ViewerPrefs, boolean])[] = [
+  ['subtitleSize', false],
+  ['audioLang', false],
+  ['subtitleLang', false],
+  ['captionBg', true],
+  ['captionColor', true],
+];
 
 /** A kids viewer's allow-list: its own lists by id, and the groups it may open (step 81b). */
 export type KidsAllow = { lists: string[]; groups: LockRef[] };
@@ -126,7 +147,54 @@ function dataOf(value: unknown): ViewerData {
     channels: Array.isArray(stored['channels']) ? (stored['channels'].slice() as LastChannel[]) : [],
   };
   if (Array.isArray(stored['favouriteLists'])) data.favouriteLists = stored['favouriteLists'].slice() as FavouriteList[];
+  const prefs = prefsIn(stored['prefs'], false);
+  if (prefs !== null) data.prefs = prefs;
   return data;
+}
+
+const own = (o: Record<string, unknown>, key: string): unknown => (Object.prototype.hasOwnProperty.call(o, key) ? o[key] : undefined);
+
+/**
+ * The player choices in `value`: a viewer's stored `prefs` (`player` false), or the main viewer's
+ * in a profile's `player` (true: those in `options` read from there). Strings only; `null` for none.
+ */
+function prefsIn(value: unknown, player: boolean): ViewerPrefs | null {
+  if (!isObject(value)) return null;
+  const options: unknown = player ? value['options'] : value;
+  let prefs: ViewerPrefs | null = null;
+  for (let i = 0; i < PREFS.length; i += 1) {
+    const key = PREFS[i]![0];
+    const from = PREFS[i]![1] ? options : value;
+    const pref = isObject(from) ? own(from, key) : undefined;
+    if (typeof pref !== 'string') continue;
+    if (prefs === null) prefs = {};
+    prefs[key] = pref;
+  }
+  return prefs;
+}
+
+/**
+ * `player` with `prefs` as the viewer's choices (step 81f), the rest of it as it was: a new
+ * object, or `player` itself when neither it nor `prefs` has any. A choice `prefs` lacks is taken
+ * away (`subtitleSize` back to `null`). `options` left with nothing is taken away too, unless it
+ * was stored empty: so a swap there and back gives `player` as it was. (Except one case, which
+ * reads the same: an empty `options` comes back absent once another viewer's caption was in it.)
+ */
+function withPrefs(player: PlayerMemoryDoc, prefs: ViewerPrefs | undefined): PlayerMemoryDoc {
+  if (prefs === undefined && prefsIn(player, true) === null) return player;
+  const next: PlayerMemoryDoc = { ...player, subtitleSize: null };
+  const stored: unknown = player.options;
+  const options: Record<string, string> = isObject(stored) ? ({ ...stored } as Record<string, string>) : {};
+  for (let i = 0; i < PREFS.length; i += 1) {
+    const key = PREFS[i]![0];
+    const into = (PREFS[i]![1] ? options : next) as Record<string, unknown>;
+    const pref = prefs === undefined ? undefined : prefs[key];
+    if (pref !== undefined) into[key] = pref;
+    else if (key !== 'subtitleSize') delete into[key];
+  }
+  if (Object.keys(options).length > 0 || (isObject(stored) && Object.keys(stored).length === 0)) next.options = options;
+  else delete next.options;
+  return next;
 }
 
 function kidsOf(value: unknown): KidsAllow {
@@ -342,14 +410,17 @@ function storedIndex(stored: readonly unknown[], id: string): number {
 function topData(doc: ProfileDoc): ViewerData {
   const data: ViewerData = { favourites: doc.favourites, progress: doc.progress, shows: doc.shows, channels: doc.channels };
   if (doc.favouriteLists !== undefined) data.favouriteLists = doc.favouriteLists;
+  const prefs = prefsIn(doc.player, true);
+  if (prefs !== null) data.prefs = prefs;
   return data;
 }
 
-/** `doc` with `data` as its own fields of `VIEWER_FIELDS`. */
+/** `doc` with `data` as its own fields of `VIEWER_FIELDS`, its player choices among them. */
 function withTop(doc: ProfileDoc, data: ViewerData): ProfileDoc {
   const next: ProfileDoc = { ...doc, favourites: data.favourites, progress: data.progress, shows: data.shows, channels: data.channels };
   if (data.favouriteLists === undefined) delete next.favouriteLists;
   else next.favouriteLists = data.favouriteLists;
+  next.player = withPrefs(doc.player, data.prefs);
   return next;
 }
 
