@@ -202,9 +202,14 @@
  * "Channel view: Grid" (step 82d, live-state.ts GRID_*): 264x148 tiles 24 px apart, as home's
  * two-line tiles: the channel's logo whole above the caption (its name, then the programme on
  * now), clear of it at both text sizes; the number in a small plate at the top's inline start.
+ * The logo's box starts after the plate's room (its place, its padding, four digits in its font
+ * (`ch`), and a gap), so a wide logo never runs under the number (found in leg 370).
  */
 .live__tile .z-tile__image {
-  padding: 12px 24px calc(var(--line-height-label) + var(--line-height-caption) + 16px);
+  padding: 12px 24px calc(var(--line-height-label) + var(--line-height-caption) + 16px) calc(4 * var(--space-2) + 4ch);
+  /* The plate's font, for `ch`. */
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-bold);
   object-fit: contain;
 }
 

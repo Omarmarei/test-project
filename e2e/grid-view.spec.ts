@@ -17,7 +17,7 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 
 /**
  * "Channel view" (RELAY step 82d), on a panel of 40 channels with a guide (but every 10th) whose
- * logos are white art, in en-US and ar-SA. Channel 3 has no logo.
+ * logos are white art, in en-US and ar-SA. Channel 3 has no logo; even channels' logos are wide (5:1).
  *
  * Checked: List (the default) draws the list's rows. "Channel view" is Settings › Appearance's
  * fifth row (List, Grid), kept in `player.options.view`. On the return the channels are a grid of
@@ -37,6 +37,10 @@ const catalog = { ...base, live: base.live.map((channel, j) => ({ ...channel, lo
 const WHITE_LOGO =
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180">' +
   '<rect x="40" y="40" width="240" height="100" rx="18" fill="none" stroke="#fff" stroke-width="10"/></svg>';
+/** A wide logo (5:1, as many channels' wordmarks): it fills its box's width, so it would run under the number's plate. */
+const WIDE_LOGO =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="500" height="100" viewBox="0 0 500 100">' +
+  '<rect x="5" y="5" width="490" height="90" rx="12" fill="none" stroke="#fff" stroke-width="10"/></svg>';
 
 let app: MockServer;
 let host: string;
@@ -197,7 +201,11 @@ for (const { locale, tag } of [
     const words = rtl ? AR : ENGLISH;
     const list = page.getByTestId('channels');
     const row = page.getByTestId('player-settings-view');
-    await page.route(/\/images\/channel-(\d+)\.png$/, (route) => route.fulfill({ contentType: 'image/svg+xml', body: WHITE_LOGO }));
+    // Even channels' logos are wide (channel 2 is stream 100001).
+    await page.route(/\/images\/channel-(\d+)\.png$/, (route) => {
+      const id = Number(/channel-(\d+)\.png$/.exec(route.request().url())![1]);
+      return route.fulfill({ contentType: 'image/svg+xml', body: id % 2 === 1 ? WIDE_LOGO : WHITE_LOGO });
+    });
     /** Settings › Appearance's row `index` focused, from the live screen ("Channel view" is the fifth). */
     const toAppearance = async (index: number): Promise<void> => {
       await openSettings(remote, next);
@@ -266,7 +274,9 @@ for (const { locale, tag } of [
         expect(drawn.right).toBeLessThanOrEqual(tile.box.right);
         expect(drawn.top).toBeGreaterThanOrEqual(tile.box.top);
         expect(drawn.bottom).toBeLessThanOrEqual(tile.caption);
-        expect(drawn.bottom - drawn.top).toBeGreaterThanOrEqual(30);
+        // Big enough to tell apart, a wide logo too, with Larger text too.
+        expect(drawn.bottom - drawn.top).toBeGreaterThanOrEqual(24);
+        expect(drawn.right - drawn.left).toBeGreaterThanOrEqual(60);
         expect(overlaps(drawn, tile.plate)).toBe(false);
         // The number's plate at the top's inline start.
         expect(rtl ? tile.box.right - tile.plate.right : tile.plate.left - tile.box.left).toBeLessThan(24);
