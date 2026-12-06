@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { LoadedProfile, ProfileEdit, Viewer, ViewerChange } from '@lablo/data';
+import type { ContentKind } from '@lablo/core';
+import type { CategoryInfo, LoadedProfile, ProfileEdit, Viewer, ViewerChange } from '@lablo/data';
 import { isViewerId } from '@lablo/data/viewers';
 import type { KeyLike, TextKey } from '@lablo/platform-api';
 import { createNavigator } from '@lablo/ui';
-import type { ViewersOptions } from './viewers-page';
-import { VIEWERS_SCREEN, VIEWER_CANCEL, VIEWER_COLOUR, VIEWER_MENU, VIEWER_NAME, VIEWER_OK, VIEWER_REMOVE, createViewersPage } from './viewers-page';
+import { GROUPS_VISIBLE } from '../settings/groups-state';
+import { LOCK_KINDS } from '../settings/parental-page';
+import type { AllowRow, ViewersOptions } from './viewers-page';
+import { ALLOW_KINDS, ALLOW_ROWS, VIEWERS_SCREEN, VIEWER_ALLOW, VIEWER_CANCEL, VIEWER_COLOUR, VIEWER_MENU, VIEWER_NAME, VIEWER_OK, VIEWER_REMOVE, allowRows, createViewersPage, isAllowed, toggled } from './viewers-page';
 
 /**
  * Settings › "Viewers" (RELAY step 81d1) over a fake data engine and a real navigator: the read at
@@ -39,7 +42,10 @@ const kid: Viewer = { id: 'kid', name: null, colour: 3, kind: 'kids', kids: { li
 /** As `viewersOf` reads viewers 2 to 5: with their data. */
 const read = (v: Viewer): Viewer => (v.id === 'main' ? v : { ...v, data: { favourites: [], progress: {}, shows: {}, channels: [] } });
 
-/** The engine's calls: reads answer at once from `viewers`, `pin` and `watching` (or fail with `failRead`); edits are held. */
+/** A category as the query worker serves it. */
+const cat = (name: string, mark: Partial<CategoryInfo> = {}): CategoryInfo => ({ catIdx: 0, name, count: 1, chunks: [1], ...mark });
+
+/** The engine's calls: reads answer at once from `viewers`, `pin`, `watching`, `sources` and `cats` (or fail with `failRead`, `failCats`); edits are held, and categories with `holdCats`. */
 class FakeEngine {
   viewers: Viewer[] = [main, zed, kid];
   watching = 'main';
@@ -47,11 +53,27 @@ class FakeEngine {
   pin = true;
   failRead = false;
   reads = 0;
+  sources: Array<{ id: string; name: string }> = [{ id: 's1', name: 'Home' }];
+  /** Each source's categories, by `src|kind`. */
+  cats: Record<string, CategoryInfo[]> = {};
+  failCats = false;
+  holdCats = false;
+  readonly catCalls: string[] = [];
+  readonly heldCats: Array<Held<CategoryInfo[]>> = [];
   readonly edits: Array<{ change: ViewerChange; answer: Held<boolean> }> = [];
   profile(): Promise<LoadedProfile | null> {
     this.reads += 1;
     const parental = this.pin ? { salt: 's', hash: 'h' } : { adult: true };
-    return this.failRead ? Promise.reject(new Error('no')) : Promise.resolve({ doc: { v: 10, viewers: this.viewers, parental } as unknown as LoadedProfile['doc'], newer: false, migratedFrom: null });
+    return this.failRead ? Promise.reject(new Error('no')) : Promise.resolve({ doc: { v: 10, viewers: this.viewers, parental, sources: this.sources } as unknown as LoadedProfile['doc'], newer: false, migratedFrom: null });
+  }
+  categories(src: string, kind: ContentKind): Promise<CategoryInfo[]> {
+    this.catCalls.push(`${src}|${kind}`);
+    if (this.holdCats) {
+      const answer = held<CategoryInfo[]>();
+      this.heldCats.push(answer);
+      return answer.promise;
+    }
+    return this.failCats ? Promise.reject(new Error('no')) : Promise.resolve(this.cats[`${src}|${kind}`] ?? []);
   }
   viewer(): Promise<string> {
     return Promise.resolve(this.watching);
@@ -162,8 +184,8 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     expect(t.page.actions.value).toEqual(['rename', 'colour']);
     await t.back();
     t.pick(2);
-    expect([t.page.target.value!.id, t.page.actions.value]).toEqual(['kid', ['rename', 'colour', 'adult', 'remove']]);
-    expect((t.nav.top.zone('actions') as { count: number }).count).toBe(4);
+    expect([t.page.target.value!.id, t.page.actions.value]).toEqual(['kid', ['rename', 'colour', 'adult', 'allowed', 'remove']]);
+    expect((t.nav.top.zone('actions') as { count: number }).count).toBe(5);
     await t.back();
     expect([t.nav.top.id, t.page.target.value]).toEqual([VIEWERS_SCREEN, null]);
     t.engine.watching = 'kid';
@@ -306,16 +328,16 @@ describe('Settings › "Viewers" (step 81d1)', () => {
   it('removes after the question; Cancel and Back remove nothing', async () => {
     const t = await opened();
     t.pick(2);
-    await t.press('actions', 3);
+    await t.press('actions', 4);
     expect(t.nav.top.id).toBe(VIEWER_REMOVE);
     await t.press('actions', VIEWER_CANCEL);
     expect([t.nav.top.id, t.engine.edits.length]).toEqual([VIEWERS_SCREEN, 0]);
     t.pick(2);
-    await t.press('actions', 3);
+    await t.press('actions', 4);
     await t.back();
     expect([t.nav.top.id, t.engine.edits.length]).toEqual([VIEWERS_SCREEN, 0]);
     t.pick(2);
-    await t.press('actions', 3);
+    await t.press('actions', 4);
     await t.press('actions', VIEWER_OK);
     expect([t.nav.top.id, t.engine.edits.map((e) => e.change)]).toEqual([VIEWERS_SCREEN, [{ op: 'remove', id: 'kid' }]]);
   });
@@ -359,7 +381,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
 
     const u = await opened({ several: true });
     u.pick(2);
-    await u.press('actions', 3);
+    await u.press('actions', 4);
     await u.press('actions', VIEWER_OK);
     await u.engine.answer(true, [main]);
     await u.back();
@@ -421,5 +443,232 @@ describe('Settings › "Viewers" (step 81d1)', () => {
       expect(isViewerId(change.id)).toBe(true);
       expect(change.id.charAt(0)).toBe('v');
     }
+  });
+});
+
+describe("a kids viewer's allow-list (step 81d2b)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** A kids viewer with lists of its own (and entries that are no list), a group allowed. */
+  const lister: Viewer = {
+    id: 'kid',
+    name: 'Kid',
+    colour: 3,
+    kind: 'kids',
+    kids: { lists: ['gone'], groups: [{ src: 's9', kind: 'live', name: 'Elsewhere' }] },
+    data: { favourites: [], favouriteLists: [{ id: 'k1', name: null, keys: [] }, null, undefined, 'k0', { id: '', name: 'x' }, { id: 7 }, { id: 'k2', name: 'Cartoons' }, { id: 'k3', name: 5 }] as unknown as [], progress: {}, shows: {}, channels: [] },
+  };
+  const CATS = { 's1|live': [cat('News'), cat('Late', { adult: true }), cat('Mine', { locked: true }), cat('')],'s1|movie': [cat('Films')], 's2|live': [cat('Sport')], 's2|series': [cat('Shows')] };
+  const LISTS: AllowRow[] = [
+    { type: 'list', id: 'k1', name: null },
+    { type: 'list', id: 'k2', name: 'Cartoons' },
+    { type: 'list', id: 'k3', name: null },
+  ];
+  const group = (src: string, kind: ContentKind, name: string, source = ''): AllowRow => ({ type: 'group', group: { src, kind, name }, source });
+
+  /** The page open with `lister` third, on its allow-list (after the PIN while one is set). */
+  async function allowing(options: { pin?: boolean; sources?: Array<{ id: string; name: string }>; hold?: boolean } = {}) {
+    const t = setup();
+    t.engine.viewers = [main, zed, lister];
+    t.engine.cats = CATS;
+    t.engine.pin = options.pin ?? true;
+    if (options.sources !== undefined) t.engine.sources = options.sources;
+    t.engine.holdCats = options.hold === true;
+    t.page.open();
+    await flush();
+    t.pick(2);
+    await t.press('actions', 3);
+    if (t.engine.pin) t.asked[t.asked.length - 1]!.done();
+    await flush();
+    return t;
+  }
+  const zone = (t: ReturnType<typeof setup>) => t.nav.top.zone('rows') as { count: number; visible: number };
+
+  it('the kinds and rows in sight are parental\'s "Locked groups"\'', () => {
+    expect([ALLOW_KINDS, ALLOW_ROWS]).toEqual([LOCK_KINDS, GROUPS_VISIBLE]);
+  });
+
+  it('asks the PIN first while one is set (nothing until it is right), and opens at once while none is', async () => {
+    const t = setup();
+    t.engine.viewers = [main, zed, lister];
+    t.page.open();
+    await flush();
+    t.pick(2);
+    await t.press('actions', 3);
+    expect([t.nav.top.id, t.page.target.value, t.asked.map((a) => a.purpose), t.engine.catCalls]).toEqual([VIEWERS_SCREEN, null, ['ask'], []]);
+    t.asked[0]!.done();
+    expect([t.nav.top.id, t.page.target.value!.id, t.page.allowScreen.value]).toEqual([VIEWER_ALLOW, 'kid', t.nav.top]);
+    const u = await allowing({ pin: false });
+    expect([u.nav.top.id, u.asked]).toEqual([VIEWER_ALLOW, []]);
+  });
+
+  it("drops the pad's answer once the page closed or was disposed", async () => {
+    for (const end of ['close', 'dispose'] as const) {
+      const t = setup();
+      t.engine.viewers = [main, zed, lister];
+      t.page.open();
+      await flush();
+      t.pick(2);
+      await t.press('actions', 3);
+      if (end === 'close') await t.back();
+      else t.page.dispose();
+      t.asked[0]!.done();
+      await flush();
+      expect([t.page.allowScreen.value, t.engine.catCalls]).toEqual([null, []]);
+    }
+  });
+
+  it("lists the viewer's own lists, then the groups: live, movies, series, adult and locked ones left out", async () => {
+    const t = await allowing({ hold: true });
+    expect([t.page.allowStatus.value, t.page.allowRows.value, zone(t).count, zone(t).visible]).toEqual(['loading', [], 0, ALLOW_ROWS]);
+    expect(t.engine.catCalls).toEqual(['s1|live', 's1|movie', 's1|series']);
+    t.engine.heldCats[0]!.resolve(CATS['s1|live']);
+    t.engine.heldCats[1]!.resolve(CATS['s1|movie']);
+    t.engine.heldCats[2]!.resolve([]);
+    await flush();
+    const rows = [...LISTS, group('s1', 'live', 'News'), group('s1', 'live', ''), group('s1', 'movie', 'Films')];
+    expect([t.page.allowStatus.value, t.page.allowRows.value, zone(t).count, t.page.pending.value]).toEqual(['ready', rows, rows.length, 0]);
+  });
+
+  it("names each group's source with two sources or more, live first across them", async () => {
+    const t = await allowing({ sources: [{ id: 's1', name: 'Home' }, { id: 's2', name: 'Away' }] });
+    expect(t.page.allowRows.value.slice(3)).toEqual([group('s1', 'live', 'News', 'Home'), group('s1', 'live', '', 'Home'), group('s2', 'live', 'Sport', 'Away'), group('s1', 'movie', 'Films', 'Home'), group('s2', 'series', 'Shows', 'Away')]);
+  });
+
+  it('has only the lists with no source, and nothing with no lists either', async () => {
+    const t = await allowing({ sources: [] });
+    expect([t.page.allowStatus.value, t.page.allowRows.value, zone(t).count, t.engine.catCalls]).toEqual(['ready', LISTS, 3, []]);
+    expect(allowRows(null, [])).toEqual([]);
+    expect(allowRows({ ...lister, data: undefined }, [])).toEqual([]);
+    expect(allowRows({ ...lister, data: { ...lister.data!, favouriteLists: undefined } }, [])).toEqual([]);
+  });
+
+  it('says a failed read of the groups (with a warning)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const t = setup();
+    t.engine.viewers = [main, zed, lister];
+    t.engine.failCats = true;
+    t.page.open();
+    await flush();
+    t.pick(2);
+    await t.press('actions', 3);
+    t.asked[0]!.done();
+    await flush();
+    expect([t.page.allowStatus.value, t.page.allowRows.value, zone(t).count, t.page.pending.value]).toEqual(['failed', [], 0, 0]);
+    expect(warn).toHaveBeenCalledWith('The groups could not be read', expect.any(Error));
+  });
+
+  it("OK allows a list or a group, or no longer: the whole allow-list written, the page open, the viewers read again", async () => {
+    const t = await allowing();
+    const reads = t.engine.reads;
+    await t.press('rows', 1);
+    expect([t.nav.top.id, t.engine.edits.map((e) => e.change), t.page.pending.value]).toEqual([VIEWER_ALLOW, [{ op: 'kids', id: 'kid', kids: { lists: ['gone', 'k2'], groups: lister.kids!.groups } }], 1]);
+    const allowed: Viewer = { ...lister, kids: { lists: ['gone', 'k2'], groups: lister.kids!.groups } };
+    await t.engine.answer(true, [main, zed, allowed]);
+    expect([t.engine.reads, t.page.failed.value, t.page.target.value!.kids, t.page.allowScreen.value]).toEqual([reads + 1, false, allowed.kids, t.nav.top]);
+    expect(isAllowed(t.page.target.value!.kids!, t.page.allowRows.value[1]!)).toBe(true);
+    await t.press('rows', 3);
+    expect(t.engine.edits[1]!.change).toEqual({ op: 'kids', id: 'kid', kids: { lists: ['gone', 'k2'], groups: [lister.kids!.groups[0], { src: 's1', kind: 'live', name: 'News' }] } });
+    await t.engine.answer(true, [main, zed, { ...lister, kids: { lists: ['k2'], groups: [{ src: 's1', kind: 'live', name: 'News' }] } }]);
+    await t.press('rows', 1);
+    await t.press('rows', 3);
+    expect(t.engine.edits[2]!.change).toEqual({ op: 'kids', id: 'kid', kids: { lists: [], groups: [{ src: 's1', kind: 'live', name: 'News' }] } });
+    expect(t.engine.edits.length).toBe(3);
+  });
+
+  it('follows the viewer as read: its lists count, and the page closes when it is gone or no longer kids', async () => {
+    const t = await allowing({ sources: [] });
+    await t.press('rows', 0);
+    await t.engine.answer(true, [main, zed, { ...lister, data: { ...lister.data!, favouriteLists: [{ id: 'k1', name: null, keys: [] }] } }]);
+    expect([t.nav.top.id, zone(t).count]).toEqual([VIEWER_ALLOW, 1]);
+    for (const after of [[main, zed], [main, zed, { ...lister, kind: 'adult' as const }]]) {
+      const u = await allowing();
+      await u.press('rows', 0);
+      await u.engine.answer(true, after);
+      expect([u.nav.top.id, u.page.target.value, u.page.allowScreen.value, u.page.viewers.value.length]).toEqual([VIEWERS_SCREEN, null, null, after.length]);
+    }
+  });
+
+  it('waits while a change is out: OK does nothing', async () => {
+    const t = await allowing();
+    await t.press('rows', 0);
+    await t.press('rows', 1);
+    expect(t.engine.edits.length).toBe(1);
+  });
+
+  it('says a change refused (and reads again) or failed (with a warning), the page open', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const t = await allowing();
+    const reads = t.engine.reads;
+    await t.press('rows', 0);
+    await t.engine.answer(false);
+    expect([t.page.failed.value, t.engine.reads, t.nav.top.id]).toEqual([true, reads + 1, VIEWER_ALLOW]);
+    await t.press('rows', 0);
+    expect(t.page.failed.value).toBe(false);
+    t.engine.edits[1]!.answer.reject(new Error('no'));
+    await flush();
+    expect([t.page.failed.value, t.engine.reads, t.nav.top.id]).toEqual([true, reads + 1, VIEWER_ALLOW]);
+    expect(warn).toHaveBeenCalledWith('A viewer could not be changed', expect.any(Error));
+  });
+
+  it('Back goes back to the viewers; opened again, it reads the groups again from nothing', async () => {
+    const t = await allowing();
+    await t.back();
+    expect([t.nav.top.id, t.page.target.value, t.page.allowScreen.value, t.restart.mock.calls.length]).toEqual([VIEWERS_SCREEN, null, null, 0]);
+    t.engine.holdCats = true;
+    t.pick(2);
+    await t.press('actions', 3);
+    t.asked[t.asked.length - 1]!.done();
+    await flush();
+    expect([t.nav.top.id, t.page.allowStatus.value, t.page.allowRows.value, zone(t).count]).toEqual([VIEWER_ALLOW, 'loading', [], 0]);
+    for (const answer of t.engine.heldCats) answer.resolve([]);
+    await flush();
+    expect([t.page.allowStatus.value, t.page.allowRows.value]).toEqual(['ready', LISTS]);
+  });
+
+  it('drops a groups read, or its failure, for an allow-list closed, opened again or disposed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    for (const fails of [false, true]) {
+      const t = await allowing({ hold: true });
+      await t.back();
+      t.pick(2);
+      await t.press('actions', 3);
+      t.asked[t.asked.length - 1]!.done();
+      const first = t.engine.heldCats.slice(0, 3);
+      for (const answer of first) {
+        if (fails) answer.reject(new Error('no'));
+        else answer.resolve([cat('Old')]);
+      }
+      await flush();
+      expect([t.page.allowStatus.value, t.page.allowRows.value]).toEqual(['loading', []]);
+      for (const answer of t.engine.heldCats.slice(3)) answer.resolve([]);
+      await flush();
+      expect([t.page.allowStatus.value, t.page.allowRows.value]).toEqual(['ready', LISTS]);
+      const u = await allowing({ hold: true });
+      u.page.dispose();
+      for (const answer of u.engine.heldCats) {
+        if (fails) answer.reject(new Error('no'));
+        else answer.resolve([cat('Old')]);
+      }
+      await flush();
+      expect(u.page.allowStatus.value).toBe('loading');
+    }
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('toggles one row of a list or group, keeping the rest as it is', () => {
+    const kids = { lists: ['a', 'b'], groups: [{ src: 's', kind: 'live' as const, name: 'G' }, { src: 's', kind: 'movie' as const, name: 'G' }] };
+    expect(toggled(kids, { type: 'list', id: 'a', name: null })).toEqual({ lists: ['b'], groups: kids.groups });
+    expect(toggled(kids, { type: 'list', id: 'c', name: null })).toEqual({ lists: ['a', 'b', 'c'], groups: kids.groups });
+    for (const other of [{ src: 't', kind: 'live' as const, name: 'G' }, { src: 's', kind: 'series' as const, name: 'G' }, { src: 's', kind: 'live' as const, name: 'H' }]) {
+      expect(toggled(kids, { type: 'group', group: other, source: '' })).toEqual({ lists: kids.lists, groups: [...kids.groups, other] });
+      expect(isAllowed(kids, { type: 'group', group: other, source: '' })).toBe(false);
+    }
+    expect(toggled(kids, { type: 'group', group: { src: 's', kind: 'live', name: 'G' }, source: '' })).toEqual({ lists: kids.lists, groups: [kids.groups[1]] });
+    expect([isAllowed(kids, { type: 'list', id: 'a', name: null }), isAllowed(kids, { type: 'list', id: 'b', name: null }), isAllowed(kids, { type: 'list', id: 'c', name: null }), isAllowed(kids, { type: 'group', group: { src: 's', kind: 'movie', name: 'G' }, source: '' })]).toEqual([true, true, false, true]);
+    // Nothing given is changed.
+    expect(kids).toEqual({ lists: ['a', 'b'], groups: [{ src: 's', kind: 'live', name: 'G' }, { src: 's', kind: 'movie', name: 'G' }] });
   });
 });

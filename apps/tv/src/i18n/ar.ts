@@ -1133,5 +1133,12 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'viewers.colourN': 'اللون {n}',
   'viewers.removeTitle': 'هل تزيل {name}؟',
   'viewers.removeBody': 'تُزال معه قوائمه المفضّلة ومواضع توقّفه.',
+  'viewers.allowList': 'المسموح بمشاهدته',
+  'viewers.allowTitle': 'المسموح بمشاهدته: {name}',
+  'viewers.allowIntro': 'اختر قائمة أو مجموعة للسماح بها أو منعها. لا يرى ملف الأطفال إلا المسموح به.',
+  'viewers.allowed': 'مسموح',
+  'viewers.notAllowed': 'غير مسموح',
+  'viewers.ownList': 'قائمته الخاصة',
+  'viewers.allowReadFailed': 'تعذّرت قراءة المجموعات.',
   'pinCheck.noneMessage': 'لا يحتفظ أي من مصادرك ببيانات دخول يستطيع لابلو التحقق منها. الملف المرسل من هاتفك ليست له بيانات دخول، والمصدر المستعاد دونها يحتاج إليها مجددًا من الإعدادات، ضمن المصادر.',
 };
