@@ -1,20 +1,22 @@
 /**
  * The landing page `/` (RELAY step 83a): what Lablo is, how it works, the stores' links and the
- * privacy note, in English or Arabic. A plain page, as the legal ones: no script of its own, no
- * cookie, nothing loaded from another host. What Lablo is and the privacy note are legal.ts's own
+ * privacy note, in English or Arabic. A plain page, as the legal ones: no cookie, nothing loaded
+ * from another host, and no script of its own but the email updates' sign-up (`SubscribeForm`,
+ * step 83c2), which posts to this origin only. What Lablo is and the privacy note are legal.ts's own
  * sentences (one source with the TV's "About Lablo" and `/terms`, `/privacy`), so the page makes no
  * claim of its own for counsel. A store with no page yet (`storePages`: none before step 34) shows
  * its TV with "Coming soon" and no link.
  */
 import type { ReactNode } from 'react';
 import type { Platform } from '@lablo/protocol';
-import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
+import { EMAIL_CONFIRM_HOURS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
 import { legalPath } from '../legal/LegalPage';
 import type { MessageKey } from '../phone/catalog';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import type { StorePages } from '../server/store-pages';
+import { SubscribeForm } from './SubscribeForm';
 import './home.css';
 
 /** The stores in the order the page lists them, with the TV's name. */
@@ -93,6 +95,8 @@ export function HomePage({ lang, stores }: { readonly lang: Lang; readonly store
             ))}
           </ul>
         </section>
+
+        <SubscribeForm lang={lang} hours={EMAIL_CONFIRM_HOURS} privacy={`${legalPath('privacy')}?lang=${lang}`} />
 
         <section className="home__section" data-testid="home-privacy">
           <h2 className="home__heading">{t(lang, 'home.privacyTitle')}</h2>

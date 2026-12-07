@@ -22,6 +22,7 @@ import { EMAIL_CONFIRM_HOURS } from '@lablo/protocol/legal';
 import type { PrismaClient } from '../generated/prisma/client';
 import type { Lang } from '../phone/lang';
 import { isLang } from '../phone/lang';
+import { CONFIRM_TOKEN, STOP_TOKEN } from '../subscribe/flow';
 import { db } from './db';
 import { errorKind } from './health';
 import type { BodySchema } from './http';
@@ -86,10 +87,8 @@ export const subscribeRequestSchema: BodySchema<SubscribeRequest> = {
 
 const b64url = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64url');
 
-/** A confirmation token: 32 random bytes in base64url (43 characters). */
-export const CONFIRM_TOKEN = /^[A-Za-z0-9_-]{43}$/;
-/** An unsubscribe token: the row's id, a dot, and its HMAC in base64url. */
-export const STOP_TOKEN = /^(s[0-9a-f]{32})\.([A-Za-z0-9_-]{43})$/;
+// The tokens' shapes are the pages' too (step 83c2), so they live where the browser can import them.
+export { CONFIRM_TOKEN, STOP_TOKEN };
 
 /** b64url(SHA-256) of a confirmation token: what the row keeps. */
 export function confirmTokenHash(token: string): string {

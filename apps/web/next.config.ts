@@ -73,7 +73,8 @@ type Headers = Awaited<ReturnType<NonNullable<NextConfig['headers']>>>;
 
 /**
  * The pages' headers in a production build (`/p`, `/terms`, `/privacy`, the buy page `/buy`, step
- * 78w3, the remote page `/r`, step 77d2, and the helper's page `/h`, step 79c1), from the build's env; `next dev` gets none and reads nothing (its reloads use eval
+ * 78w3, the remote page `/r`, step 77d2, the helper's page `/h`, step 79c1, the landing page `/`,
+ * step 83a, and the email updates' `/subscribe/confirm` and `/subscribe/stop`, step 83c2), from the build's env; `next dev` gets none and reads nothing (its reloads use eval
  * and a websocket). Fixed at build: a changed `R2_ACCOUNT_ID` or `LABLO_RELAY_ORIGIN` needs a new
  * deploy.
  */
@@ -95,12 +96,14 @@ export function pageHeaders(production: boolean, env: Env): Headers {
   // The buy page (step 78w3) talks to its own origin only: R2 is the phone page's. Paymentwall's widget is a navigation,
   // which `connect-src` doesn't govern (and no form posts there: `form-action 'self'` stays).
   // The landing page (step 83a) as the buy page: its own origin only; the stores' links are navigations.
+  // The email updates' link pages (step 83c2) too: their token is in the URL, which `no-referrer` keeps from anyone.
   return [
     ...['/p', '/terms', '/privacy'].map((source) => page(source, csp)),
     page('/buy', phoneCsp(null)),
     page('/r', remote),
     page('/h', helperCsp(relay)),
     page('/', phoneCsp(null)),
+    ...['/subscribe/confirm', '/subscribe/stop'].map((source) => page(source, phoneCsp(null))),
   ];
 }
 
