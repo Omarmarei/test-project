@@ -410,6 +410,19 @@ export const EN = {
   'buy.tvLinkTitle': 'This link from your TV doesn’t work',
   'buy.tvLink': 'On the TV, open Buy again and scan its new QR code. Or buy a code here and type it on the TV.',
   'buy.tvCode': 'Buy a code instead',
+
+  // The landing page `/` (RELAY step 83a). What Lablo is and the privacy note are legal.ts's own sentences.
+  'home.meta.title': 'Lablo: an IPTV player for Samsung and LG TVs',
+  'home.meta.description': 'Lablo plays the playlist or Xtream login you already have, on Samsung and LG TVs, in English and Arabic. It provides no channels.',
+  'home.tagline': 'A player for the IPTV service you already have, on your Samsung or LG TV.',
+  'home.howTitle': 'How it works',
+  'home.step1': 'Get Lablo from your TV’s app store.',
+  'home.step2': 'Add the playlist link or the Xtream login your provider gave you, on the TV or from your phone.',
+  'home.step3': 'Watch. Your sources, favourites and guide stay on your TV.',
+  'home.storesTitle': 'Get Lablo',
+  'home.storeSoon': 'Coming soon',
+  'home.privacyTitle': 'Your privacy',
+  'home.privacyMore': 'Read the privacy policy',
 } as const satisfies Readonly<Record<string, Message>>;
 
 export type MessageKey = keyof typeof EN;
@@ -805,6 +818,18 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'buy.tvLinkTitle': 'هذا الرابط من تلفازك لا يعمل',
   'buy.tvLink': 'على التلفاز، افتح شراء مرة أخرى وامسح رمز QR الجديد. أو اشترِ رمزًا هنا واكتبه على التلفاز.',
   'buy.tvCode': 'شراء رمز بدلًا من ذلك',
+
+  'home.meta.title': 'لابلو: مشغّل IPTV لتلفاز سامسونج وLG',
+  'home.meta.description': 'يشغّل لابلو قائمة التشغيل أو تسجيل دخول Xtream الذي لديك على تلفاز سامسونج وLG، بالعربية والإنجليزية. لا يوفّر أي قنوات.',
+  'home.tagline': 'مشغّل لخدمة IPTV التي لديك، على تلفاز سامسونج أو LG.',
+  'home.howTitle': 'كيف يعمل',
+  'home.step1': 'نزّل لابلو من متجر التطبيقات في تلفازك.',
+  'home.step2': 'أضف رابط قائمة التشغيل أو تسجيل دخول Xtream الذي أعطاك إياه مزوّدك، على التلفاز أو من هاتفك.',
+  'home.step3': 'شاهد. تبقى مصادرك ومفضلتك ودليل البرامج على تلفازك.',
+  'home.storesTitle': 'احصل على لابلو',
+  'home.storeSoon': 'قريبًا',
+  'home.privacyTitle': 'خصوصيتك',
+  'home.privacyMore': 'اقرأ سياسة الخصوصية',
 };
 
 export const CATALOGS: Readonly<Record<Lang, Readonly<Record<MessageKey, Message>>>> = { en: EN, ar: AR };

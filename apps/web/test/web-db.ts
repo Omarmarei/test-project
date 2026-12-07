@@ -31,6 +31,14 @@ export const E2E_SALE_ENV = {
 } as const;
 
 /**
+ * One store's page on the `pnpm e2e:web` server (RELAY step 83a), so the landing page shows a
+ * linked store and a "Coming soon" one. Made up for the tests; the real pages come at step 34.
+ */
+export const E2E_STORE_ENV = {
+  LABLO_STORE_TIZEN: 'https://store.example/apps/lablo-tizen',
+} as const;
+
+/**
  * Samsung Checkout's env on the `pnpm e2e:web` run's second server (RELAY step 76a3), so the e2e
  * recomputes the CheckValues the real `POST /v1/licence/samsung` makes. Made up for the tests;
  * never a real DPI key or app. Only that server has it: on it a Samsung purchase would call

@@ -1,0 +1,188 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
+import { HomePage, homeQuotes } from '../src/home/HomePage';
+import { t } from '../src/phone/catalog';
+import type { Lang } from '../src/phone/lang';
+import type { StorePages } from '../src/server/store-pages';
+import { STORE_ENV, storePage, storePages } from '../src/server/store-pages';
+
+/**
+ * The landing page `/` (RELAY step 83a): the stores' links from the server's env, and the page
+ * drawn to markup without a browser. `e2e/home.spec.ts` checks the built page, its headers and
+ * its look on `next start`.
+ */
+
+const TIZEN = 'https://store.example/apps/lablo-tizen';
+const WEBOS = 'https://store.example/apps/lablo-webos';
+
+describe('the stores’ pages', () => {
+  it('read each platform’s https address from its own env name', () => {
+    expect(STORE_ENV).toEqual({ tizen: 'LABLO_STORE_TIZEN', webos: 'LABLO_STORE_WEBOS' });
+    expect(storePages({ LABLO_STORE_TIZEN: TIZEN, LABLO_STORE_WEBOS: WEBOS })).toEqual({ tizen: TIZEN, webos: WEBOS });
+    expect(storePages({ LABLO_STORE_TIZEN: TIZEN })).toEqual({ tizen: TIZEN, webos: null });
+    expect(storePages({ LABLO_STORE_WEBOS: ` ${WEBOS} ` })).toEqual({ tizen: null, webos: WEBOS });
+    expect(storePages({})).toEqual({ tizen: null, webos: null });
+  });
+
+  it('take nothing but an https address with a host: anything else is no link, never an error', () => {
+    for (const value of [undefined, '', '   ', 'store.example/lablo', 'http://store.example/lablo', 'javascript:alert(1)', 'data:text/html,x', 'ftp://store.example/x', 'https://', 'https://user:pw@store.example/x', 'https://store.example/a b']) {
+      expect(storePage(value), String(value)).toBeNull();
+    }
+    expect(storePage('https://store.example')).toBe('https://store.example/');
+    expect(storePage('https://store.example/app?id=1&lang=ar#top')).toBe('https://store.example/app?id=1&lang=ar#top');
+  });
+
+  it('come from the process’s env by default', () => {
+    const env = process.env as Record<string, string | undefined>;
+    const before = { tizen: env.LABLO_STORE_TIZEN, webos: env.LABLO_STORE_WEBOS };
+    try {
+      env.LABLO_STORE_TIZEN = TIZEN;
+      delete env.LABLO_STORE_WEBOS;
+      expect(storePages()).toEqual({ tizen: TIZEN, webos: null });
+    } finally {
+      if (before.tizen === undefined) delete env.LABLO_STORE_TIZEN;
+      else env.LABLO_STORE_TIZEN = before.tizen;
+      if (before.webos !== undefined) env.LABLO_STORE_WEBOS = before.webos;
+    }
+  });
+});
+
+/** An element of React's markup (the unit tests run without a DOM). */
+interface El {
+  readonly tag: string;
+  readonly attrs: Readonly<Record<string, string>>;
+  readonly children: readonly (El | string)[];
+  getAttribute(name: string): string | null;
+  readonly textContent: string;
+  querySelector(test: (el: El) => boolean): El | null;
+  querySelectorAll(test: (el: El) => boolean): El[];
+}
+
+function unhtml(text: string): string {
+  return text.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
+function el(tag: string, attrs: Record<string, string>): El & { children: (El | string)[] } {
+  const children: (El | string)[] = [];
+  const all = (self: El, test: (e: El) => boolean): El[] =>
+    self.children.flatMap((child) => (typeof child === 'string' ? [] : [...(test(child) ? [child] : []), ...all(child, test)]));
+  const node = {
+    tag,
+    attrs,
+    children,
+    getAttribute: (name: string) => attrs[name] ?? null,
+    get textContent(): string {
+      return children.map((child) => (typeof child === 'string' ? child : child.textContent)).join('');
+    },
+    querySelector: (test: (e: El) => boolean) => all(node, test)[0] ?? null,
+    querySelectorAll: (test: (e: El) => boolean) => all(node, test),
+  };
+  return node;
+}
+
+/** React's static markup as a tree: well-formed, so a tag stack is enough. */
+function parse(markup: string): El {
+  const root = el('#root', {});
+  const stack = [root];
+  for (const [token, close, name, rest] of markup.matchAll(/<(\/?)([a-z0-9]+)([^>]*)>|[^<]+/g)) {
+    const top = stack[stack.length - 1]!;
+    if (name === undefined) top.children.push(unhtml(token));
+    else if (close === '/') stack.pop();
+    else {
+      const attrs: Record<string, string> = {};
+      for (const [, key, value] of rest!.matchAll(/([\w:-]+)="([^"]*)"/g)) attrs[key!] = unhtml(value!);
+      const child = el(name, attrs);
+      top.children.push(child);
+      if (!rest!.endsWith('/')) stack.push(child);
+    }
+  }
+  return root;
+}
+
+const testId = (id: string) => (e: El) => e.attrs['data-testid'] === id;
+const tag = (name: string) => (e: El) => e.tag === name;
+
+function draw(lang: Lang, stores: StorePages): El {
+  return parse(renderToStaticMarkup(createElement(HomePage, { lang, stores }))).querySelector(testId('home'))!;
+}
+
+const byId = (root: El, id: string): El => root.querySelector(testId(id))!;
+
+describe('the landing page', () => {
+  for (const lang of ['en', 'ar'] as const) {
+    it(`says what Lablo is and how it works in ${lang}, in its own direction`, () => {
+      const root = draw(lang, { tizen: null, webos: null });
+      expect(root.getAttribute('lang')).toBe(lang);
+      expect(root.getAttribute('dir')).toBe(lang === 'ar' ? 'rtl' : 'ltr');
+      expect(byId(root, 'home-title').textContent).toBe(t(lang, 'app.name'));
+      expect(byId(root, 'home-tagline').textContent).toBe(t(lang, 'home.tagline'));
+      // legal.ts's own sentences, so the page claims nothing the legal text doesn't.
+      const terms = legalDoc(lang, 'terms').sections[0]!;
+      expect(byId(root, 'home-what').querySelector(tag('h2'))!.textContent).toBe(terms.heading);
+      expect(byId(root, 'home-what').querySelector(tag('p'))!.textContent).toBe(terms.paragraphs[0]);
+      expect(byId(root, 'home-how').querySelectorAll(tag('li')).map((li) => li.textContent)).toEqual([t(lang, 'home.step1'), t(lang, 'home.step2'), t(lang, 'home.step3')]);
+      expect(byId(root, 'home-privacy').querySelector(tag('p'))!.textContent).toBe(legalDoc(lang, 'privacy').sections[0]!.paragraphs[0]);
+    });
+
+    it(`links the legal pages, the contact and the other language in ${lang}`, () => {
+      const root = draw(lang, { tizen: null, webos: null });
+      const other = lang === 'en' ? 'ar' : 'en';
+      expect(byId(root, 'home-privacy-more').getAttribute('href')).toBe(`/privacy?lang=${lang}`);
+      expect(byId(root, 'home-privacy-more').textContent).toBe(t(lang, 'home.privacyMore'));
+      expect(byId(root, 'home-terms').getAttribute('href')).toBe(`/terms?lang=${lang}`);
+      expect(byId(root, 'home-terms').textContent).toBe(legalDoc(lang, 'terms').title);
+      expect(byId(root, 'home-privacy-link').getAttribute('href')).toBe(`/privacy?lang=${lang}`);
+      expect(byId(root, 'home-privacy-link').textContent).toBe(legalDoc(lang, 'privacy').title);
+      expect(byId(root, 'home-contact').getAttribute('href')).toBe(`mailto:${LEGAL_CONTACT}`);
+      expect(byId(root, 'home-contact').getAttribute('dir')).toBe('ltr');
+      expect(byId(root, 'home-switch').getAttribute('href')).toBe(`/?lang=${other}`);
+      expect(byId(root, 'home-switch').getAttribute('lang')).toBe(other);
+      expect(byId(root, 'home-draft')?.textContent ?? null).toBe(LEGAL_DRAFT ? LEGAL_DRAFT_MARK[lang] : null);
+    });
+  }
+
+  it('links a store that has a page, and shows the other as coming soon', () => {
+    const root = draw('en', { tizen: TIZEN, webos: null });
+    const stores = root.querySelectorAll(testId('home-store'));
+    expect(stores.map((store) => [store.getAttribute('data-platform'), store.getAttribute('data-soon')])).toEqual([
+      ['tizen', 'false'],
+      ['webos', 'true'],
+    ]);
+    const link = stores[0]!.querySelector(tag('a'))!;
+    expect(link.getAttribute('href')).toBe(TIZEN);
+    expect(link.getAttribute('rel')).toBe('noopener');
+    expect(link.textContent).toBe(t('en', 'helper.tvs.tizen'));
+    expect(stores[1]!.querySelector(tag('a'))).toBeNull();
+    expect(stores[1]!.textContent).toBe(t('en', 'helper.tvs.webos') + t('en', 'home.storeSoon'));
+  });
+
+  it('links both stores once both have pages, in Arabic too', () => {
+    const root = draw('ar', { tizen: TIZEN, webos: WEBOS });
+    const links = root.querySelectorAll(testId('home-store')).map((store) => store.querySelector(tag('a')));
+    expect(links.map((a) => [a?.getAttribute('href'), a?.textContent])).toEqual([
+      [TIZEN, t('ar', 'helper.tvs.tizen')],
+      [WEBOS, t('ar', 'helper.tvs.webos')],
+    ]);
+    expect(root.querySelector((e) => e.attrs['data-soon'] === 'true')).toBeNull();
+  });
+
+  it('names both TVs as coming soon while no store has a page (before step 34)', () => {
+    const root = draw('ar', { tizen: null, webos: null });
+    expect(root.querySelectorAll(testId('home-store')).map((store) => [store.getAttribute('data-platform'), store.textContent])).toEqual([
+      ['tizen', t('ar', 'helper.tvs.tizen') + t('ar', 'home.storeSoon')],
+      ['webos', t('ar', 'helper.tvs.webos') + t('ar', 'home.storeSoon')],
+    ]);
+    expect(byId(root, 'home-stores').querySelector(tag('a'))).toBeNull();
+  });
+
+  it('quotes the terms’ first section and the privacy policy’s “In short”', () => {
+    expect(homeQuotes('en')).toEqual({
+      what: { heading: 'What Lablo is', text: legalDoc('en', 'terms').sections[0]!.paragraphs[0] },
+      privacy: legalDoc('en', 'privacy').sections[0]!.paragraphs[0],
+    });
+    expect(homeQuotes('en').privacy).toContain('stay on your TV');
+    expect(homeQuotes('ar').what.heading).toBe(legalDoc('ar', 'terms').sections[0]!.heading);
+  });
+});

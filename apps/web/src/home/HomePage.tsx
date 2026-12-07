@@ -1,0 +1,135 @@
+/**
+ * The landing page `/` (RELAY step 83a): what Lablo is, how it works, the stores' links and the
+ * privacy note, in English or Arabic. A plain page, as the legal ones: no script of its own, no
+ * cookie, nothing loaded from another host. What Lablo is and the privacy note are legal.ts's own
+ * sentences (one source with the TV's "About Lablo" and `/terms`, `/privacy`), so the page makes no
+ * claim of its own for counsel. A store with no page yet (`storePages`: none before step 34) shows
+ * its TV with "Coming soon" and no link.
+ */
+import type { ReactNode } from 'react';
+import type { Platform } from '@lablo/protocol';
+import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
+import { legalPath } from '../legal/LegalPage';
+import type { MessageKey } from '../phone/catalog';
+import { t } from '../phone/catalog';
+import type { Lang } from '../phone/lang';
+import { dirOf } from '../phone/lang';
+import type { StorePages } from '../server/store-pages';
+import './home.css';
+
+/** The stores in the order the page lists them, with the TV's name. */
+const STORES: readonly { readonly platform: Platform; readonly name: MessageKey }[] = [
+  { platform: 'tizen', name: 'helper.tvs.tizen' },
+  { platform: 'webos', name: 'helper.tvs.webos' },
+];
+
+const STEPS: readonly MessageKey[] = ['home.step1', 'home.step2', 'home.step3'];
+
+/** The terms' "What Lablo is" and the privacy policy's "In short": their heading and first paragraph. */
+export function homeQuotes(lang: Lang): { readonly what: { readonly heading: string; readonly text: string }; readonly privacy: string } {
+  const what = legalDoc(lang, 'terms').sections[0]!;
+  const privacy = legalDoc(lang, 'privacy').sections[0]!;
+  return { what: { heading: what.heading, text: what.paragraphs[0]! }, privacy: privacy.paragraphs[0]! };
+}
+
+function Store({ lang, platform, name, url }: { readonly lang: Lang; readonly platform: Platform; readonly name: MessageKey; readonly url: string | null }): ReactNode {
+  if (url === null) {
+    return (
+      <li className="home__store home__store--soon" data-testid="home-store" data-platform={platform} data-soon="true">
+        <span className="home__store-name">{t(lang, name)}</span>
+        <span className="home__store-soon">{t(lang, 'home.storeSoon')}</span>
+      </li>
+    );
+  }
+  return (
+    <li className="home__store-item" data-testid="home-store" data-platform={platform} data-soon="false">
+      <a className="home__store" href={url} rel="noopener">
+        <span className="home__store-name">{t(lang, name)}</span>
+      </a>
+    </li>
+  );
+}
+
+export function HomePage({ lang, stores }: { readonly lang: Lang; readonly stores: StorePages }): ReactNode {
+  const chrome = LEGAL_CHROME[lang];
+  const quotes = homeQuotes(lang);
+  const otherLang: Lang = lang === 'en' ? 'ar' : 'en';
+  return (
+    <main className="home" lang={lang} dir={dirOf(lang)} data-testid="home" data-lang={lang}>
+      <div className="home__column">
+        <header className="home__header">
+          <a className="home__switch" href={`/?lang=${otherLang}`} hrefLang={otherLang} lang={otherLang} data-testid="home-switch" aria-label={chrome.switchLabel}>
+            {chrome.switchTo}
+          </a>
+        </header>
+        <h1 className="home__title" data-testid="home-title">
+          {t(lang, 'app.name')}
+        </h1>
+        <p className="home__tagline" data-testid="home-tagline">
+          {t(lang, 'home.tagline')}
+        </p>
+
+        <section className="home__section" data-testid="home-what">
+          <h2 className="home__heading">{quotes.what.heading}</h2>
+          <p className="home__p">{quotes.what.text}</p>
+        </section>
+
+        <section className="home__section" data-testid="home-how">
+          <h2 className="home__heading">{t(lang, 'home.howTitle')}</h2>
+          <ol className="home__steps">
+            {STEPS.map((step) => (
+              <li key={step} className="home__step">
+                {t(lang, step)}
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="home__section" data-testid="home-stores">
+          <h2 className="home__heading">{t(lang, 'home.storesTitle')}</h2>
+          <ul className="home__stores">
+            {STORES.map((store) => (
+              <Store key={store.platform} lang={lang} platform={store.platform} name={store.name} url={stores[store.platform]} />
+            ))}
+          </ul>
+        </section>
+
+        <section className="home__section" data-testid="home-privacy">
+          <h2 className="home__heading">{t(lang, 'home.privacyTitle')}</h2>
+          <p className="home__p">{quotes.privacy}</p>
+          <p className="home__p">
+            <a href={`${legalPath('privacy')}?lang=${lang}`} data-testid="home-privacy-more">
+              {t(lang, 'home.privacyMore')}
+            </a>
+          </p>
+        </section>
+
+        <footer className="home__foot">
+          <ul className="home__nav">
+            <li>
+              <a href={`${legalPath('terms')}?lang=${lang}`} data-testid="home-terms">
+                {legalDoc(lang, 'terms').title}
+              </a>
+            </li>
+            <li>
+              <a href={`${legalPath('privacy')}?lang=${lang}`} data-testid="home-privacy-link">
+                {legalDoc(lang, 'privacy').title}
+              </a>
+            </li>
+            <li>
+              {chrome.contact}:{' '}
+              <a href={`mailto:${LEGAL_CONTACT}`} dir="ltr" data-testid="home-contact">
+                {LEGAL_CONTACT}
+              </a>
+            </li>
+          </ul>
+          {LEGAL_DRAFT ? (
+            <p className="home__draft" data-testid="home-draft">
+              {LEGAL_DRAFT_MARK[lang]}
+            </p>
+          ) : null}
+        </footer>
+      </div>
+    </main>
+  );
+}
