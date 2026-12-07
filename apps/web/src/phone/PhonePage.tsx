@@ -23,6 +23,7 @@ import type { FieldKey, FieldProblem, SourceType } from './form';
 import { FILE_MAX_BYTES, firstProblem } from './form';
 import type { Lang } from './lang';
 import { dirOf } from './lang';
+import { LangButtons } from './LangSwitch';
 import { pollProgress } from './progress';
 import type { ShareOutcome } from './share';
 import { growthShown, ratePage, shareLink, shareUrl } from './share';
@@ -98,8 +99,7 @@ export function PhonePage({ initialLang, stores, api: givenApi }: PhonePageProps
     // Only when a send is refused (showProblems turns on), not as the fields change.
   }, [state.showProblems]);
 
-  const toggleLang = (): void => {
-    const next: Lang = lang === 'en' ? 'ar' : 'en';
+  const pickLang = (next: Lang): void => {
     dispatch({ type: 'lang', lang: next });
     const url = new URL(window.location.href);
     url.searchParams.set('lang', next);
@@ -110,9 +110,7 @@ export function PhonePage({ initialLang, stores, api: givenApi }: PhonePageProps
     <div className="phone" lang={lang} dir={dirOf(lang)} data-testid="phone" data-view={view.kind}>
       <header className="phone__header">
         <span className="phone__brand">{t('app.name')}</span>
-        <button type="button" className="phone__link" lang={lang === 'en' ? 'ar' : 'en'} onClick={toggleLang} data-testid="lang">
-          {t('lang.other')}
-        </button>
+        <LangButtons lang={lang} label={t('lang.switch')} className="phone__langs" itemClassName="phone__link" testId="lang" onPick={pickLang} />
       </header>
       <main className="phone__main">{body(state, view, t, deps, heading)}</main>
     </div>

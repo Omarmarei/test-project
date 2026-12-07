@@ -77,8 +77,6 @@ export interface LegalChrome {
   readonly pageOf: (n: number, total: number) => string;
   readonly updated: string;
   readonly contact: string;
-  readonly switchTo: string;
-  readonly switchLabel: string;
 }
 
 /** One language's legal text: its two documents and the words around them. */

@@ -1,5 +1,5 @@
 /**
- * `/p`, the phone page (RELAY step 31b, architecture.md §3.3 A): the language from `?lang=en|ar`,
+ * `/p`, the phone page (RELAY step 31b, architecture.md §3.3 A): the language from `?lang=`,
  * else the browser's `Accept-Language`, else English. Everything else happens in the browser
  * (`PhonePage`): the QR link's fragment never reaches this server. The stores' pages (step 83b's
  * "Rate Lablo") are the server's env, read per request as the landing page reads them.

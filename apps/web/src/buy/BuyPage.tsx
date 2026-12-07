@@ -22,6 +22,7 @@ import type { MessageKey, Params } from '../phone/catalog';
 import { t as translate } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
+import { LangLinks } from '../phone/LangSwitch';
 import type { BuyView } from './flow';
 import { firstView, pollOrder, startOrder, startTvOrder, viewAfterPoll } from './flow';
 import { codeMailHref, groupVoucher, priceText } from './format';
@@ -43,9 +44,10 @@ export interface BuyPageProps {
   readonly paid?: boolean;
   /** Support's address, for a lost code. */
   readonly contact: string;
-  /** The legal pages' titles in `lang`. */
+  /** The legal pages' titles in `lang`, or in `legalLang` where the text isn't in `lang` yet (French and Spanish until step 84e3). */
   readonly terms: string;
   readonly privacy: string;
+  readonly legalLang?: string;
   /** Tests may pass their own API; the page's own calls its origin. */
   readonly api?: BuyApi;
 }
@@ -56,7 +58,7 @@ const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { pass: 'buy.passLine
 const localStore: StorageOf = () => window.localStorage;
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, contact, terms, privacy, api: givenApi }: BuyPageProps): ReactNode {
+export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, contact, terms, privacy, legalLang, api: givenApi }: BuyPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createBuyApi(), [givenApi]);
   // A TV's QR (step 78w4a) wins over an order: no code, no poll.
   const tv = household !== null && isHouseholdId(household) ? household : null;
@@ -131,7 +133,6 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
     }
   }
 
-  const otherLang: Lang = lang === 'en' ? 'ar' : 'en';
   const keptQuery = tv !== null ? `&h=${tv}${paid ? '&paid=1' : ''}` : order !== null && isOrderId(order) ? `&order=${order}` : '';
 
   const heading = (key: MessageKey) => (
@@ -372,18 +373,16 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
       <div className="buy__column">
         <div className="buy__top">
           <span className="buy__brand">{t('app.name')}</span>
-          <a className="buy__switch" href={`/buy?lang=${otherLang}${keptQuery}`} hrefLang={otherLang} lang={otherLang} data-testid="buy-switch">
-            {t('lang.other')}
-          </a>
+          <LangLinks lang={lang} label={t('lang.switch')} className="buy__langs" itemClassName="buy__switch" testId="buy-switch" href={(other) => `/buy?lang=${other}${keptQuery}`} />
         </div>
         {body()}
         <ul className="buy__footer">
-          <li>
+          <li lang={legalLang === lang ? undefined : legalLang}>
             <a href={`/terms?lang=${lang}`} data-testid="buy-terms">
               {terms}
             </a>
           </li>
-          <li>
+          <li lang={legalLang === lang ? undefined : legalLang}>
             <a href={`/privacy?lang=${lang}`} data-testid="buy-privacy-link">
               {privacy}
             </a>

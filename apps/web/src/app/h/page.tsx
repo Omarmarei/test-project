@@ -1,7 +1,7 @@
 /**
  * `/h`, the helper's page (RELAY step 79c2, ADR-017): the TVs this phone helps (their keys in this
  * phone's IndexedDB, `helper-store.ts`), and a connect to one from anywhere. The language as `/r`'s:
- * `?lang=en|ar`, else the browser's `Accept-Language`, else English. Everything else happens in the
+ * `?lang=en|ar|fr|es`, else the browser's `Accept-Language`, else English. Everything else happens in the
  * browser (`RemotePage` in its helper entry); nothing of the store reaches this server. The relay's
  * origin is the build's (`LABLO_RELAY_ORIGIN`), the one `/h`'s policy allows for its socket and its
  * two requests.

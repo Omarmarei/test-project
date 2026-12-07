@@ -29,6 +29,7 @@ import type { MessageKey } from '../phone/catalog';
 import { t as translate } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
+import { LangButtons } from '../phone/LangSwitch';
 import { submitRemoteCode } from './code-entry';
 import { openHelperStore } from './helper-store';
 import type { HelperActs, HelperPage } from './HelperTvs';
@@ -205,8 +206,7 @@ export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePagePr
   }, [view.kind]);
 
   // The language in the query, the fragment kept: a reload must find the room again.
-  const toggleLang = (): void => {
-    const next: Lang = lang === 'en' ? 'ar' : 'en';
+  const pickLang = (next: Lang): void => {
     dispatch({ type: 'lang', lang: next });
     const url = new URL(window.location.href);
     url.searchParams.set('lang', next);
@@ -395,9 +395,7 @@ export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePagePr
     <div className="phone" lang={lang} dir={dirOf(lang)} data-testid="remote" data-view={view.kind}>
       <header className="phone__header">
         <span className="phone__brand">{t('app.name')}</span>
-        <button type="button" className="phone__link" lang={lang === 'en' ? 'ar' : 'en'} onClick={toggleLang} data-testid="lang">
-          {t('lang.other')}
-        </button>
+        <LangButtons lang={lang} label={t('lang.switch')} className="phone__langs" itemClassName="phone__link" testId="lang" onPick={pickLang} />
       </header>
       <main className="phone__main">{(helperPage === null ? undefined : helperView(view, t, heading, helperPage)) ?? body(view, t, heading, act, coding, pad, typing, searching, lining, editing, helping, dirOf(lang), state.tvLang)}</main>
     </div>

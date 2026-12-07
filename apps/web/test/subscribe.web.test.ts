@@ -179,7 +179,10 @@ describe('normalEmail', () => {
   it('reads a body of an address and one of the page’s languages, nothing else', () => {
     expect(subscribeRequestSchema.safeParse({ email: ' A@Example.com', lang: 'ar' })).toStrictEqual({ success: true, data: { email: 'a@example.com', lang: 'ar' } });
     expect(subscribeRequestSchema.safeParse({ email: 'a@example.com', lang: 'en', extra: 1 })).toStrictEqual({ success: true, data: { email: 'a@example.com', lang: 'en' } });
-    for (const bad of [null, [], 'a@example.com', { email: 'a@example.com' }, { email: 'a@example.com', lang: 'fr' }, { email: 3, lang: 'en' }, { email: 'a', lang: 'en' }]) {
+    // French and Spanish since step 84e2: 'de' is a language the site doesn't have.
+    expect(subscribeRequestSchema.safeParse({ email: 'a@example.com', lang: 'fr' })).toStrictEqual({ success: true, data: { email: 'a@example.com', lang: 'fr' } });
+    expect(subscribeRequestSchema.safeParse({ email: 'a@example.com', lang: 'es' }).success).toBe(true);
+    for (const bad of [null, [], 'a@example.com', { email: 'a@example.com' }, { email: 'a@example.com', lang: 'de' }, { email: 3, lang: 'en' }, { email: 'a', lang: 'en' }]) {
       expect(subscribeRequestSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
   });
@@ -265,7 +268,7 @@ describe('POST /v1/subscribe', () => {
 
   it('refuses a body that isn’t an address and a language: 400, 413 past its size', async () => {
     expect((await signUp('not an address')).status).toBe(400);
-    expect((await signUp('viewer@example.com', 'fr')).status).toBe(400);
+    expect((await signUp('viewer@example.com', 'de')).status).toBe(400);
     expect((await answer(postSubscribe(deps(), request('/v1/subscribe', '{"email":')))).status).toBe(400);
     const big = { email: 'viewer@example.com', lang: 'en', pad: 'x'.repeat(SUBSCRIBE_BODY_MAX_BYTES) };
     expect(await answer(postSubscribe(deps(), request('/v1/subscribe', big)))).toStrictEqual({ status: 413, body: { error: 'too_large' }, ...SAME_ORIGIN });

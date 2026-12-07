@@ -8,6 +8,7 @@ import type { Fetcher } from '../src/phone/api';
 import { createSubscribeApi } from '../src/phone/api';
 import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
+import { LANGS } from '../src/phone/lang';
 import * as server from '../src/server/subscribe';
 import { CONFIRM_TOKEN, STOP_TOKEN, SUBSCRIBE_ACTIONS, firstPressView, pressShown, tokenFits } from '../src/subscribe/flow';
 import type { SubscribeAction } from '../src/subscribe/flow';
@@ -144,7 +145,8 @@ function drawPage(lang: Lang, action: SubscribeAction, token: string | null): El
 }
 
 describe('the sign-up form', () => {
-  for (const lang of ['en', 'ar'] as const) {
+  // The site's four languages (French and Spanish since step 84e2).
+  for (const lang of LANGS) {
     it(`asks for an address in ${lang}, says what is sent and how to stop, and links the privacy policy`, () => {
       const form = drawForm(lang);
       expect(form.querySelector(tag('h2'))!.textContent).toBe(t(lang, 'sub.title'));
@@ -179,13 +181,15 @@ describe('the sign-up form', () => {
   });
 
   it('says the link’s 48 hours, as the privacy text does', () => {
-    expect(t('en', 'sub.sent', { hours: EMAIL_CONFIRM_HOURS })).toContain('48');
-    expect(t('ar', 'sub.sent', { hours: EMAIL_CONFIRM_HOURS })).toContain('48');
+    for (const lang of LANGS) {
+      expect(t(lang, 'sub.sent', { hours: EMAIL_CONFIRM_HOURS }), lang).toContain('48');
+      expect(t(lang, 'sub.confirm.dead', { hours: EMAIL_CONFIRM_HOURS }), lang).toContain('48');
+    }
   });
 });
 
 describe('the link pages', () => {
-  for (const lang of ['en', 'ar'] as const) {
+  for (const lang of LANGS) {
     for (const action of SUBSCRIBE_ACTIONS) {
       it(`/subscribe/${action} in ${lang}: its title, its line and one button that waits for the script; nothing done yet`, () => {
         const page = drawPage(lang, action, action === 'confirm' ? CONFIRM : STOP);

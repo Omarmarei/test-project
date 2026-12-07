@@ -14,6 +14,7 @@ import type { RelayPrefsSet } from '@lablo/protocol/relay-frames';
 import { RELAY_HELPER_NAME_MAX } from '@lablo/protocol/relay-frames';
 import type { MessageKey } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
+import { LOCALES } from '../phone/lang';
 import type { HelperAddActs } from './HelperAdd';
 import { HelperAdd } from './HelperAdd';
 import { HelperPrefs } from './HelperPrefs';
@@ -57,9 +58,9 @@ export function tvName(t: T, row: HelperTvRow): string {
   return row.name ?? t(`helper.tvs.${row.tv}`);
 }
 
-/** The day a TV was kept, in the page's language (Latin digits in Arabic too, as the buy page's prices). */
-function dayOf(lang: Lang, added: number): string {
-  return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-u-nu-latn' : 'en', { day: 'numeric', month: 'long', year: 'numeric' }).format(added);
+/** The day a TV was kept, in the page's language (`LOCALES`: Latin digits in Arabic too, as the buy page's prices). */
+export function dayOf(lang: Lang, added: number): string {
+  return new Intl.DateTimeFormat(LOCALES[lang], { day: 'numeric', month: 'long', year: 'numeric' }).format(added);
 }
 
 const LINK_TEXT: Readonly<Record<RemoteLink, MessageKey>> = { up: 'remote.up', down: 'remote.down', away: 'remote.away' };

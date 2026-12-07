@@ -1,6 +1,6 @@
 /**
  * The server side of the email updates' two link pages (RELAY step 83c2): `app/subscribe/confirm`
- * and `app/subscribe/stop` are this, each with its action. The language from `?lang=en|ar` (the
+ * and `app/subscribe/stop` are this, each with its action. The language from `?lang=en|ar|fr|es` (the
  * mail's), else the browser's `Accept-Language`, else English; `?t=` as given. Never indexed, and
  * no referrer even under `next dev` (the production headers say it again): the token is in the URL.
  */

@@ -7,10 +7,11 @@
 import type { LicenceProduct } from '@lablo/protocol';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
+import { LOCALES } from '../phone/lang';
 
-/** The price as the page shows it, e.g. `$19.99`, `SAR 185.00`. */
+/** The price as the page shows it, e.g. `$19.99`, `SAR 185.00`, fr-CA's `19,99 $ US` (`LOCALES`). */
 export function priceText(lang: Lang, amount: string, currency: string): string {
-  return new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-latn' : 'en', { style: 'currency', currency }).format(Number(amount));
+  return new Intl.NumberFormat(LOCALES[lang], { style: 'currency', currency }).format(Number(amount));
 }
 
 /** The 12-character code as three groups of four. */

@@ -37,8 +37,6 @@ const NO_TEXT: LegalText = {
     pageOf: () => '',
     updated: '',
     contact: '',
-    switchTo: '',
-    switchLabel: '',
   },
 };
 

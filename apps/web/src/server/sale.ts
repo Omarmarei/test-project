@@ -60,14 +60,19 @@ export const SALE_LIMITS: Readonly<Record<'order' | 'state', { readonly scope: s
   state: { scope: 'sale-state', rule: { limit: 120, windowMs: 600_000 } },
 };
 
-/** The languages the buy page and Paymentwall's widget are shown in. */
-export const SALE_LANGUAGES = ['en', 'ar'] as const;
+/** The languages the buy page and Paymentwall's widget are shown in: the site's four (French and Spanish since step 84e2). */
+export const SALE_LANGUAGES = ['en', 'ar', 'fr', 'es'] as const;
 export type SaleLanguage = (typeof SALE_LANGUAGES)[number];
+
+/** French's no-break space before a colon. */
+const NB = String.fromCharCode(0xa0);
 
 /** Each product's name in Paymentwall's widget, in the page's language: the TV's own words. */
 export const SALE_PRODUCT_NAMES: Readonly<Record<SaleLanguage, Readonly<Record<LicenceProduct, string>>>> = {
   en: { pass: 'Lablo: 1-year pass', lifetime: 'Lablo: Lifetime licence' },
   ar: { pass: 'لابلو: ترخيص لمدة سنة', lifetime: 'لابلو: ترخيص مدى الحياة' },
+  fr: { pass: `Lablo${NB}: Passe d’un an`, lifetime: `Lablo${NB}: Licence à vie` },
+  es: { pass: 'Lablo: Pase de 1 año', lifetime: 'Lablo: Licencia de por vida' },
 };
 
 /** One country's entry: its currency, and the price of each product sold there. */

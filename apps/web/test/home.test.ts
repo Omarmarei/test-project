@@ -3,8 +3,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
 import { HomePage, homeQuotes } from '../src/home/HomePage';
+import { legalLangOf } from '../src/legal/legal-lang';
 import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
+import { LANG_NAMES, LANGS, otherLangs } from '../src/phone/lang';
 import type { StorePages } from '../src/server/store-pages';
 import { STORE_ENV, storePage, storePages } from '../src/server/store-pages';
 import type { El } from './markup';
@@ -58,7 +60,11 @@ function draw(lang: Lang, stores: StorePages): El {
 const byId = (root: El, id: string): El => root.querySelector(testId(id))!;
 
 describe('the landing page', () => {
-  for (const lang of ['en', 'ar'] as const) {
+  for (const lang of LANGS) {
+    // French and Spanish quote the legal text in English until step 84e3, each such part marked.
+    const legal = legalLangOf(lang);
+    const legalTag = legal === lang ? null : legal;
+
     it(`says what Lablo is and how it works in ${lang}, in its own direction`, () => {
       const root = draw(lang, { tizen: null, webos: null });
       expect(root.getAttribute('lang')).toBe(lang);
@@ -66,27 +72,35 @@ describe('the landing page', () => {
       expect(byId(root, 'home-title').textContent).toBe(t(lang, 'app.name'));
       expect(byId(root, 'home-tagline').textContent).toBe(t(lang, 'home.tagline'));
       // legal.ts's own sentences, so the page claims nothing the legal text doesn't.
-      const terms = legalDoc(lang, 'terms').sections[0]!;
+      const terms = legalDoc(legal, 'terms').sections[0]!;
       expect(byId(root, 'home-what').querySelector(tag('h2'))!.textContent).toBe(terms.heading);
       expect(byId(root, 'home-what').querySelector(tag('p'))!.textContent).toBe(terms.paragraphs[0]);
+      expect(byId(root, 'home-what').getAttribute('lang') ?? null).toBe(legalTag);
       expect(byId(root, 'home-how').querySelectorAll(tag('li')).map((li) => li.textContent)).toEqual([t(lang, 'home.step1'), t(lang, 'home.step2'), t(lang, 'home.step3')]);
-      expect(byId(root, 'home-privacy').querySelector(tag('p'))!.textContent).toBe(legalDoc(lang, 'privacy').sections[0]!.paragraphs[0]);
+      expect(byId(root, 'home-privacy-quote').textContent).toBe(legalDoc(legal, 'privacy').sections[0]!.paragraphs[0]);
+      expect(byId(root, 'home-privacy-quote').getAttribute('lang') ?? null).toBe(legalTag);
+      expect(byId(root, 'home-privacy').querySelector(tag('h2'))!.textContent).toBe(t(lang, 'home.privacyTitle'));
     });
 
-    it(`links the legal pages, the contact and the other language in ${lang}`, () => {
+    it(`links the legal pages, the contact and the other languages in ${lang}`, () => {
       const root = draw(lang, { tizen: null, webos: null });
-      const other = lang === 'en' ? 'ar' : 'en';
       expect(byId(root, 'home-privacy-more').getAttribute('href')).toBe(`/privacy?lang=${lang}`);
       expect(byId(root, 'home-privacy-more').textContent).toBe(t(lang, 'home.privacyMore'));
       expect(byId(root, 'home-terms').getAttribute('href')).toBe(`/terms?lang=${lang}`);
-      expect(byId(root, 'home-terms').textContent).toBe(legalDoc(lang, 'terms').title);
+      expect(byId(root, 'home-terms').textContent).toBe(legalDoc(legal, 'terms').title);
       expect(byId(root, 'home-privacy-link').getAttribute('href')).toBe(`/privacy?lang=${lang}`);
-      expect(byId(root, 'home-privacy-link').textContent).toBe(legalDoc(lang, 'privacy').title);
+      expect(byId(root, 'home-privacy-link').textContent).toBe(legalDoc(legal, 'privacy').title);
       expect(byId(root, 'home-contact').getAttribute('href')).toBe(`mailto:${LEGAL_CONTACT}`);
       expect(byId(root, 'home-contact').getAttribute('dir')).toBe('ltr');
-      expect(byId(root, 'home-switch').getAttribute('href')).toBe(`/?lang=${other}`);
-      expect(byId(root, 'home-switch').getAttribute('lang')).toBe(other);
-      expect(byId(root, 'home-draft')?.textContent ?? null).toBe(LEGAL_DRAFT ? LEGAL_DRAFT_MARK[lang] : null);
+      expect(byId(root, 'home-draft')?.textContent ?? null).toBe(LEGAL_DRAFT ? LEGAL_DRAFT_MARK[legal] : null);
+      expect(byId(root, 'home-draft')?.getAttribute('lang') ?? null).toBe(LEGAL_DRAFT ? legalTag : null);
+      // The switch: the other three, each a link in its own name, language and direction.
+      const group = byId(root, 'home-switch');
+      expect(group.getAttribute('aria-label')).toBe(t(lang, 'lang.switch'));
+      const links = group.querySelectorAll(tag('a'));
+      expect(links.map((a) => [a.getAttribute('href'), a.getAttribute('lang'), a.getAttribute('hreflang') ?? a.getAttribute('hrefLang'), a.getAttribute('dir'), a.textContent])).toEqual(
+        otherLangs(lang).map((other) => [`/?lang=${other}`, other, other, other === 'ar' ? 'rtl' : 'ltr', LANG_NAMES[other]]),
+      );
     });
   }
 

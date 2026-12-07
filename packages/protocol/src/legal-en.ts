@@ -152,8 +152,6 @@ const CHROME: LegalChrome = {
   pageOf: (n, total) => `Page ${n} of ${total}`,
   updated: 'Last updated',
   contact: 'Contact',
-  switchTo: 'العربية',
-  switchLabel: 'Read this page in Arabic',
 };
 
 export function englishLegal(k: LegalFacts): LegalText {

@@ -22,8 +22,15 @@ const ROOT = path.resolve(import.meta.dirname, '../../..');
 const stillDrafts = (): string[] => DRAFTED_CATALOGS.filter((file) => /export const CATALOG_DRAFT = true;/.test(readFileSync(path.join(ROOT, file), 'utf8')));
 
 describe('the catalogs release check', () => {
-  it('names the drafted catalogs: French (84c), Spanish (84d) and their help (84e1)', () => {
-    expect(DRAFTED_CATALOGS).toEqual(['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/es.ts', 'apps/tv/src/i18n/help-fr.ts', 'apps/tv/src/i18n/help-es.ts']);
+  it('names the drafted catalogs: French (84c), Spanish (84d), their help (84e1) and the website in both (84e2)', () => {
+    expect(DRAFTED_CATALOGS).toEqual([
+      'apps/tv/src/i18n/fr.ts',
+      'apps/tv/src/i18n/es.ts',
+      'apps/tv/src/i18n/help-fr.ts',
+      'apps/tv/src/i18n/help-es.ts',
+      'apps/web/src/phone/catalog-fr.ts',
+      'apps/web/src/phone/catalog-es.ts',
+    ]);
   });
 
   it('passes a reviewed catalog: the flag false', () => {

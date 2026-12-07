@@ -10,7 +10,7 @@ import type { LicenceSource } from './licence-page';
  * "Buy on your phone" (RELAY step 78w4b2a, the website's QR of step 78w4): licence.js's screen over
  * the Buy screen, as "I have a voucher" is. The Buy screen runs the create run and reads the
  * household's id (buy.ts); this screen shows the QR of the website's page for that household
- * (`<API base>/buy?h=<id>&lang=<en|ar>`: whoever pays there licenses the household, step 78w4a)
+ * (`<API base>/buy?h=<id>&lang=<en|ar|fr|es>`: whoever pays there licenses the household, step 78w4a)
  * and waits for the licence.
  *
  * - **The QR:** core's `encodeQr` (licence.js's own copy, bundle.ts's `LAZY_COPIES`), drawn by the
@@ -42,13 +42,18 @@ export function phoneActions(phase: PhonePhase): PhoneAction[] {
   return phase === 'late' ? ['again', 'close'] : ['close'];
 }
 
-/** The website's language for the TV's (`document.documentElement.lang`): Arabic, else English. */
-export function pageLang(tag: string): 'en' | 'ar' {
-  return tag.split('-')[0]!.toLowerCase() === 'ar' ? 'ar' : 'en';
+/** The website's languages, as its `LANGS` (apps/web/src/phone/lang.ts, out of the TV's reach): French and Spanish since step 84e2. */
+export type PageLang = 'en' | 'ar' | 'fr' | 'es';
+export const PAGE_LANGS: readonly PageLang[] = ['en', 'ar', 'fr', 'es'];
+
+/** The website's language for the TV's (`document.documentElement.lang`): its own when the site has it, else English. */
+export function pageLang(tag: string): PageLang {
+  const primary = tag.split('-')[0]!.toLowerCase() as PageLang;
+  return PAGE_LANGS.indexOf(primary) === -1 ? 'en' : primary;
 }
 
 /** The website's page for a household (step 78w4a's `?h=` view): `base` is the API's, `household` its id (base64url). */
-export function phoneLink(base: string, household: string, lang: 'en' | 'ar'): string {
+export function phoneLink(base: string, household: string, lang: PageLang): string {
   return base + '/buy?h=' + household + '&lang=' + lang;
 }
 

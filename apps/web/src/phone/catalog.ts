@@ -1,8 +1,9 @@
 /**
- * The phone page's text in English and Arabic (RELAY step 31b). `apps/web` may import only
+ * The website's text in English and Arabic (RELAY step 31b), French and Spanish (step 84e2:
+ * ./catalog-fr.ts, ./catalog-es.ts, drafts for a native reviewer). `apps/web` may import only
  * `protocol` and `crypto`, so the TV's catalogs (`apps/tv/src/i18n`) are out of reach: this is the
- * page's own small one, in the TV's terms (its `field.*` and `error.*` texts where they apply).
- * `test/phone-catalog.test.ts` holds the two languages to the same keys, placeholders and plural
+ * site's own small one, in the TV's terms (its `field.*` and `error.*` texts where they apply).
+ * `test/phone-catalog.test.ts` holds the four languages to the same keys, placeholders and plural
  * forms.
  *
  * A message is a string, or plural forms chosen by `Intl.PluralRules` for `{n}` (`#` is the
@@ -10,6 +11,8 @@
  * a brand keeps its own direction inside the other language's sentence.
  */
 import type { PairStatus } from '@lablo/protocol';
+import { ES } from './catalog-es';
+import { FR } from './catalog-fr';
 import type { SourceType } from './form';
 import type { Lang } from './lang';
 
@@ -20,7 +23,8 @@ export const EN = {
   'meta.title': 'Lablo: send a source to your TV',
   'meta.description': 'Send your IPTV login or playlist link to Lablo on your TV, encrypted on your phone.',
   'app.name': 'Lablo',
-  'lang.other': 'العربية',
+  // The language switch's name: its choices are each language in its own name (lang.ts' LANG_NAMES).
+  'lang.switch': 'Language',
 
   'code.title': 'Send a source to your TV',
   'code.body': 'Type the code Lablo shows on your TV, or scan the QR code next to it with your phone’s camera.',
@@ -419,7 +423,7 @@ export const EN = {
 
   // The landing page `/` (RELAY step 83a). What Lablo is and the privacy note are legal.ts's own sentences.
   'home.meta.title': 'Lablo: an IPTV player for Samsung and LG TVs',
-  'home.meta.description': 'Lablo plays the playlist or Xtream login you already have, on Samsung and LG TVs, in English and Arabic. It provides no channels.',
+  'home.meta.description': 'Lablo plays the playlist or Xtream login you already have, on Samsung and LG TVs, in English, Arabic, French and Spanish. It provides no channels.',
   'home.tagline': 'A player for the IPTV service you already have, on your Samsung or LG TV.',
   'home.howTitle': 'How it works',
   'home.step1': 'Get Lablo from your TV’s app store.',
@@ -465,7 +469,7 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'meta.title': 'لابلو: أرسل مصدرًا إلى تلفازك',
   'meta.description': 'أرسل بيانات دخول IPTV أو رابط قائمة التشغيل إلى لابلو على تلفازك، مشفّرة على هاتفك.',
   'app.name': 'لابلو',
-  'lang.other': 'English',
+  'lang.switch': 'اللغة',
 
   'code.title': 'أرسل مصدرًا إلى تلفازك',
   'code.body': 'اكتب الرمز الذي يعرضه لابلو على تلفازك، أو امسح رمز QR المجاور له بكاميرا هاتفك.',
@@ -860,7 +864,7 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'buy.tvCode': 'شراء رمز بدلًا من ذلك',
 
   'home.meta.title': 'لابلو: مشغّل IPTV لتلفاز سامسونج وLG',
-  'home.meta.description': 'يشغّل لابلو قائمة التشغيل أو تسجيل دخول Xtream الذي لديك على تلفاز سامسونج وLG، بالعربية والإنجليزية. لا يوفّر أي قنوات.',
+  'home.meta.description': 'يشغّل لابلو قائمة التشغيل أو تسجيل دخول Xtream الذي لديك على تلفاز سامسونج وLG، بالعربية والإنجليزية والفرنسية والإسبانية. لا يوفّر أي قنوات.',
   'home.tagline': 'مشغّل لخدمة IPTV التي لديك، على تلفاز سامسونج أو LG.',
   'home.howTitle': 'كيف يعمل',
   'home.step1': 'نزّل لابلو من متجر التطبيقات في تلفازك.',
@@ -899,7 +903,7 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'sub.home': 'اذهب إلى صفحة لابلو',
 };
 
-export const CATALOGS: Readonly<Record<Lang, Readonly<Record<MessageKey, Message>>>> = { en: EN, ar: AR };
+export const CATALOGS: Readonly<Record<Lang, Readonly<Record<MessageKey, Message>>>> = { en: EN, ar: AR, fr: FR, es: ES };
 
 const STATUS_TEXT: Readonly<Record<PairStatus, MessageKey>> = {
   ok: 'done.ok',

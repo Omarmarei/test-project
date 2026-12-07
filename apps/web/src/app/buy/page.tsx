@@ -1,5 +1,5 @@
 /**
- * `/buy`, the website's buy page (RELAY step 78w3, ADR-016 §F): the language from `?lang=en|ar`,
+ * `/buy`, the website's buy page (RELAY step 78w3, ADR-016 §F): the language from `?lang=`,
  * else the browser's `Accept-Language`, else English, as `/p`; the offers for the geo header's
  * country (`sale.ts`'s `saleModel`). While the sale is off (`LABLO_WEB_PRICES` unset) the page
  * doesn't exist (404), as the order route. `?order=<id>` is where Paymentwall's widget sends the
@@ -12,6 +12,7 @@ import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { LEGAL_CONTACT, legalDoc } from '@lablo/protocol/legal';
 import { BuyPage } from '../../buy/BuyPage';
+import { legalLangOf } from '../../legal/legal-lang';
 import { t } from '../../phone/catalog';
 import type { Lang } from '../../phone/lang';
 import { pickLang } from '../../phone/lang';
@@ -44,8 +45,9 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
       household={first(query.h)}
       paid={first(query.paid) === '1'}
       contact={LEGAL_CONTACT}
-      terms={legalDoc(lang, 'terms').title}
-      privacy={legalDoc(lang, 'privacy').title}
+      terms={legalDoc(legalLangOf(lang), 'terms').title}
+      privacy={legalDoc(legalLangOf(lang), 'privacy').title}
+      legalLang={legalLangOf(lang)}
     />
   );
 }

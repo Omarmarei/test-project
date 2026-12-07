@@ -1,6 +1,7 @@
 import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
 import { encodeQr } from '@lablo/core/qr';
+import { RELAY_APP_LANGS } from '@lablo/protocol/relay-frames';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,7 +9,7 @@ import { appI18n } from '../../i18n';
 import { QrCode } from '../../pairing/PairPage';
 import { BuyScreenView, PhoneScreenView } from './BuyScreens';
 import type { PhoneCode } from './phone';
-import { LICENCE_PHONE_SCREEN, PHONE_CHECKS, PHONE_EVERY_MS, createPhone, pageLang, phoneActions, phoneAddress, phoneLink } from './phone';
+import { LICENCE_PHONE_SCREEN, PAGE_LANGS, PHONE_CHECKS, PHONE_EVERY_MS, createPhone, pageLang, phoneActions, phoneAddress, phoneLink } from './phone';
 
 // RELAY step 78w4b2a: "Buy on your phone", the QR of the website's page for the household.
 
@@ -59,10 +60,14 @@ describe('"Buy on your phone": its link, its address, its checks', () => {
     expect(phoneActions('late')).toEqual(['again', 'close']);
   });
 
-  it('names the website\'s page for the household on the API\'s base, in English or Arabic', () => {
+  it('names the website\'s page for the household on the API\'s base, in the TV\'s language (step 84e2: French and Spanish too)', () => {
     expect(phoneLink('https://api.lablo.test', HOUSEHOLD_ID, 'en')).toBe(LINK);
     expect(phoneLink('http://127.0.0.1:8787', 'AbC-_1', 'ar')).toBe('http://127.0.0.1:8787/buy?h=AbC-_1&lang=ar');
-    expect(['ar-SA', 'ar', 'AR-EG', 'en-US', 'en', 'fr-FR', 'arn', ''].map(pageLang)).toEqual(['ar', 'ar', 'ar', 'en', 'en', 'en', 'en', 'en']);
+    expect(phoneLink('http://127.0.0.1:8787', 'AbC-_1', 'fr')).toBe('http://127.0.0.1:8787/buy?h=AbC-_1&lang=fr');
+    const tags = ['ar-SA', 'ar', 'AR-EG', 'en-US', 'en', 'fr-CA', 'fr-FR', 'FR', 'es-US', 'es-419', 'de-DE', 'arn', 'esp', ''];
+    expect(tags.map(pageLang)).toEqual(['ar', 'ar', 'ar', 'en', 'en', 'fr', 'fr', 'fr', 'es', 'es', 'en', 'en', 'en', 'en']);
+    // The website has the app's languages (its LANGS, pinned to the same list in apps/web's tests).
+    expect([...PAGE_LANGS].sort()).toEqual([...RELAY_APP_LANGS].sort());
   });
 
   it('types the address without its scheme: the API\'s host and /buy', () => {

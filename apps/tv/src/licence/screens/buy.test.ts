@@ -1076,8 +1076,8 @@ describe('the Buy screen: "Buy on your phone" (step 78w4b2a)', () => {
     expect(t.asks.map((a) => a.ask)).toEqual([{ label: 'Samsung UA32T5300AUXEG' }, undefined]);
   });
 
-  it('names the page\'s language from the app\'s: Arabic, else English', async () => {
-    for (const [tag, lang] of [['ar-SA', 'ar'], ['ar', 'ar'], ['en-GB', 'en'], ['fr-FR', 'en']] as const) {
+  it('names the page\'s language from the app\'s: its own when the site has it (French and Spanish since step 84e2), else English', async () => {
+    for (const [tag, lang] of [['ar-SA', 'ar'], ['ar', 'ar'], ['en-GB', 'en'], ['fr-FR', 'fr'], ['es-US', 'es'], ['de-DE', 'en']] as const) {
       const t = setup({ web: true });
       t.lang.value = tag;
       await t.openBuy();
