@@ -17,9 +17,13 @@ const REVIEWED = [
   '',
 ].join('\n');
 
+const ROOT = path.resolve(import.meta.dirname, '../../..');
+/** The drafted catalogs whose files still carry the mark, as the repo is now. */
+const stillDrafts = (): string[] => DRAFTED_CATALOGS.filter((file) => /export const CATALOG_DRAFT = true;/.test(readFileSync(path.join(ROOT, file), 'utf8')));
+
 describe('the catalogs release check', () => {
-  it('names the drafted catalogs: French (84c)', () => {
-    expect(DRAFTED_CATALOGS).toEqual(['apps/tv/src/i18n/fr.ts']);
+  it('names the drafted catalogs: French (84c) and Spanish (84d)', () => {
+    expect(DRAFTED_CATALOGS).toEqual(['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/es.ts']);
   });
 
   it('passes a reviewed catalog: the flag false', () => {
@@ -44,32 +48,27 @@ describe('the catalogs release check', () => {
     expect(catalogReleaseProblems(FILE, REVIEWED.replace('CATALOG_DRAFT = false', 'CATALOG_DRAFT  =  true'))).toHaveLength(1);
   });
 
-  it('judges the real files as they are: French is refused while it is the draft', () => {
-    const root = path.resolve(import.meta.dirname, '../../..');
-    const draft = /export const CATALOG_DRAFT = true;/.test(readFileSync(path.join(root, 'apps/tv/src/i18n/fr.ts'), 'utf8'));
-    const problems = checkCatalogRelease(root);
-    expect(problems.length > 0).toBe(draft);
-    if (draft) expect(problems[0]).toContain('apps/tv/src/i18n/fr.ts is still the draft for native review');
-    expect(checkCatalogRelease(root, [])).toEqual([]);
+  it('judges the real files as they are: each catalog is refused while it is the draft', () => {
+    const problems = checkCatalogRelease(ROOT);
+    expect(problems.map((problem) => problem.slice(0, problem.indexOf(' is still the draft for native review')))).toEqual(stillDrafts());
+    expect(checkCatalogRelease(ROOT, [])).toEqual([]);
   });
 
-  it('stops `build:tv --release` before it builds anything while French is a draft', () => {
-    const root = path.resolve(import.meta.dirname, '../../..');
-    const draft = /export const CATALOG_DRAFT = true;/.test(readFileSync(path.join(root, 'apps/tv/src/i18n/fr.ts'), 'utf8'));
-    if (!draft) return;
-    const run = spawnSync(process.execPath, ['--import', 'tsx', path.join(root, 'tools/build/build-tv.ts'), '--release', '--target', 'vectors', '--skip-package'], { cwd: root, encoding: 'utf8', timeout: 120_000 });
+  it('stops `build:tv --release` before it builds anything while a catalog is a draft, naming each', () => {
+    const drafts = stillDrafts();
+    if (drafts.length === 0) return;
+    const run = spawnSync(process.execPath, ['--import', 'tsx', path.join(ROOT, 'tools/build/build-tv.ts'), '--release', '--target', 'vectors', '--skip-package'], { cwd: ROOT, encoding: 'utf8', timeout: 120_000 });
     expect(run.status).not.toBe(0);
     expect(run.stderr).toContain('--release refused');
-    expect(run.stderr).toContain('apps/tv/src/i18n/fr.ts is still the draft for native review');
+    for (const file of drafts) expect(run.stderr).toContain(`${file} is still the draft for native review`);
     expect(run.stdout).not.toContain('crypto vectors] built');
   }, 150_000);
 
-  it('is one of `release:check`\'s problems while French is a draft', () => {
-    const root = path.resolve(import.meta.dirname, '../../..');
-    const draft = /export const CATALOG_DRAFT = true;/.test(readFileSync(path.join(root, 'apps/tv/src/i18n/fr.ts'), 'utf8'));
-    if (!draft) return;
-    const run = spawnSync(process.execPath, ['--import', 'tsx', path.join(root, 'tools/build/release-check.ts'), '--no-build'], { cwd: root, encoding: 'utf8', timeout: 120_000 });
+  it("is one of `release:check`'s problems while a catalog is a draft, naming each", () => {
+    const drafts = stillDrafts();
+    if (drafts.length === 0) return;
+    const run = spawnSync(process.execPath, ['--import', 'tsx', path.join(ROOT, 'tools/build/release-check.ts'), '--no-build'], { cwd: ROOT, encoding: 'utf8', timeout: 120_000 });
     expect(run.status).not.toBe(0);
-    expect(run.stdout).toContain('   - apps/tv/src/i18n/fr.ts is still the draft for native review');
+    for (const file of drafts) expect(run.stdout).toContain(`   - ${file} is still the draft for native review`);
   }, 150_000);
 });

@@ -123,7 +123,7 @@ test.describe('the component gallery (pnpm dev, ?screen=gallery)', () => {
         await expect(page.locator(selector).first(), selector).toBeVisible();
       }
       // The four actions and the language switch, which offers the next language by its own name
-      // (English, Arabic, French and round: step 84c; en-XA counts as English).
+      // (English, Arabic, French, Spanish and round: steps 84c and 84d; en-XA counts as English).
       await expect(page.locator('.z-button')).toHaveCount(5);
       await expect(page.locator('.z-button.is-disabled')).toHaveCount(1);
       await expect(page.getByTestId('language')).toHaveText(language === 'ar' ? 'Français' : 'العربية');
@@ -259,15 +259,24 @@ test.describe('the component gallery (pnpm dev, ?screen=gallery)', () => {
     await page.keyboard.press('ArrowLeft');
     await expect(button).toHaveAttribute('data-state', 'focused');
 
-    // Then French in the TV's region (step 84c), left to right again, offering English.
+    // Then French in the TV's region (step 84c), left to right again, offering Spanish.
     await page.keyboard.press('Enter');
     await expect(html).toHaveAttribute('dir', 'ltr');
     await expect(html).toHaveAttribute('lang', 'fr-US');
     await expect(gallery).toHaveAttribute('data-language', 'fr');
     await expect(gallery).toContainText('240 chaînes');
-    await expect(button).toHaveText('English');
+    await expect(button).toHaveText('Español');
     await expect(button).toHaveAttribute('data-state', 'focused');
     expect((await box(page.getByTestId('channels'))).x).toBeLessThan((await box(page.getByTestId('tile-0'))).x);
+
+    // Then Spanish (step 84d), offering English.
+    await page.keyboard.press('Enter');
+    await expect(html).toHaveAttribute('dir', 'ltr');
+    await expect(html).toHaveAttribute('lang', 'es-US');
+    await expect(gallery).toHaveAttribute('data-language', 'es');
+    await expect(gallery).toContainText('240 canales');
+    await expect(button).toHaveText('English');
+    await expect(button).toHaveAttribute('data-state', 'focused');
 
     // And back to English, the TV's own locale.
     await page.keyboard.press('Enter');

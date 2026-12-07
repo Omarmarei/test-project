@@ -9,6 +9,7 @@ import { ARABIC_FACE, LATIN_FACE, TITLE_FONTS, renderedFonts, renderedFontsUnder
 import { TV_KEYS } from '../tools/engines/src/live';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
+import { ES } from '../apps/tv/src/i18n/es';
 import { FR } from '../apps/tv/src/i18n/fr';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { RemoteDriver } from './remote-driver';
@@ -128,7 +129,7 @@ for (const platform of ['tizen', 'webos'] as const) {
     expect(errors).toEqual([]);
   });
 
-  test(`the ${platform} bundle switches the gallery to Arabic, French and back by remote keys`, async ({ page }) => {
+  test(`the ${platform} bundle switches the gallery to Arabic, French, Spanish and back by remote keys`, async ({ page }) => {
     const index = path.join(DEV_DIST, platform, 'index.html');
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
@@ -152,11 +153,15 @@ for (const platform of ['tizen', 'webos'] as const) {
     await page.keyboard.press('ArrowRight');
     await expect(page.getByTestId('action-3')).toHaveAttribute('data-state', 'focused');
     await page.keyboard.press('ArrowLeft');
-    // The button goes round the offered languages (step 84c): French, left to right, then English.
+    // The button goes round the offered languages (steps 84c, 84d): French, left to right, Spanish, then English.
     await page.keyboard.press('Enter');
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
     await expect(gallery).toHaveAttribute('data-language', 'fr');
     await expect(gallery).toContainText('240 chaînes');
+    await expect(page.getByTestId('language')).toHaveAttribute('data-state', 'focused');
+    await page.keyboard.press('Enter');
+    await expect(gallery).toHaveAttribute('data-language', 'es');
+    await expect(gallery).toContainText('240 canales');
     await expect(page.getByTestId('language')).toHaveAttribute('data-state', 'focused');
     await page.keyboard.press('Enter');
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
@@ -341,7 +346,7 @@ for (const platform of ['tizen', 'webos'] as const) {
 }
 
 /** Onboarding's first titles: `CHOOSE_LANGUAGE` (apps/tv/src/i18n/index.ts), in main.js. */
-const CHOOSE = { ar: 'اختر لغتك', en: 'Choose your language', fr: 'Choisissez votre langue' } as const;
+const CHOOSE = { ar: 'اختر لغتك', en: 'Choose your language', fr: 'Choisissez votre langue', es: 'Elija su idioma' } as const;
 
 test.describe('an Arabic TV (RELAY step 61d)', () => {
   // The TV adapters take the locale from navigator.language.
@@ -366,6 +371,12 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
       expect(readFileSync(path.join(copy, 'fr.js'), 'utf8')).toContain(french);
       expect(main).not.toContain(french);
       expect(main).toContain(CHOOSE.fr);
+      // And Spanish es.js's (step 84d).
+      const spanish = ES['onboarding.disclaimerTitle'];
+      expect(readFileSync(path.join(copy, 'es.js'), 'utf8')).toContain(spanish);
+      expect(readFileSync(path.join(copy, 'fr.js'), 'utf8')).not.toContain(spanish);
+      expect(main).not.toContain(spanish);
+      expect(main).toContain(CHOOSE.es);
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
       page.on('console', (message) => {
@@ -380,7 +391,7 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
       await expect(root).toHaveAttribute('data-language', 'ar');
       await expect(page.locator('html')).toHaveAttribute('lang', 'ar-SA');
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-      await expect(titles).toHaveText([CHOOSE.ar, CHOOSE.en, CHOOSE.fr]);
+      await expect(titles).toHaveText([CHOOSE.ar, CHOOSE.en, CHOOSE.fr, CHOOSE.es]);
       expect(await page.evaluate(() => document.querySelectorAll('script[src="ar.js"]').length)).toBe(0);
 
       // ar.js missing: English in the TV's region, left to right; the titles are main's, so both stay.
@@ -390,7 +401,7 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
       await expect(root).toHaveAttribute('data-language', 'en');
       await expect(page.locator('html')).toHaveAttribute('lang', 'en-SA');
       await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
-      await expect(titles).toHaveText([CHOOSE.ar, CHOOSE.en, CHOOSE.fr]);
+      await expect(titles).toHaveText([CHOOSE.ar, CHOOSE.en, CHOOSE.fr, CHOOSE.es]);
       // Still a working screen: OK takes the TV's language, focused; its file fails again, so English.
       await page.keyboard.press('Enter');
       await expect(root).toHaveAttribute('data-screen', 'disclaimer');

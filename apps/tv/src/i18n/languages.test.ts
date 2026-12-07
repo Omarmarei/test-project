@@ -5,6 +5,7 @@ import { LOAD_LIMIT_MS } from '../lazy/lazy-file';
 import { AR } from './ar';
 import type { MessageKey } from './en';
 import { ENGLISH } from './english';
+import { ES } from './es';
 import { FR } from './fr';
 import { appI18n, createLanguages, englishTag, hasLanguage, languageTag, loadLanguage, pickedLocale } from './index';
 import { LOADED } from './loaded';
@@ -150,7 +151,7 @@ describe('languages loaded on demand (RELAY step 61d)', () => {
     await expect(Promise.all([second, third])).resolves.toEqual(['ar', 'ar']);
   });
 
-  it('answers English at once for a language with no file, asking for nothing (es until step 84d)', async () => {
+  it("answers English at once for a language with no file, asking for nothing (the lab's, with Arabic alone)", async () => {
     const { file, asked } = fakeFile();
     const timers = fakeTimers();
     const languages = createLanguages({ ar: file }, { en: ENGLISH }, timers);
@@ -210,6 +211,7 @@ describe("the app's catalogs (RELAY step 61d)", () => {
   afterEach(() => {
     LOADED.ar = kept;
     delete LOADED.fr;
+    delete LOADED.es;
   });
 
   it('never paints a language whose catalog is not in: English in the same region instead', () => {
@@ -233,14 +235,23 @@ describe("the app's catalogs (RELAY step 61d)", () => {
     expect(i18n.t('exit.stay')).toBe('Rester');
   });
 
-  it("loads the app's own French file (fr.ts, the build's fr.js, step 84c); Spanish has none yet and loads as English (84d)", async () => {
+  it("loads the app's own French file (fr.ts, the build's fr.js, step 84c)", async () => {
     expect(hasLanguage('fr')).toBe(false);
     await expect(loadLanguage('fr')).resolves.toBe('fr');
     expect(LOADED.fr).toBe(FR);
     expect(appI18n('fr-CA').t('exit.stay')).toBe(FR['exit.stay']);
     expect(FR['exit.stay']).not.toBe(ENGLISH['exit.stay']);
-    await expect(loadLanguage('es')).resolves.toBe('en');
+  });
+
+  it("loads the app's own Spanish file (es.ts, the build's es.js, step 84d)", async () => {
     expect(hasLanguage('es')).toBe(false);
+    expect(appI18n('es-US').locale).toMatchObject({ tag: 'en-US', language: 'en', region: 'US' });
+    await expect(loadLanguage('es')).resolves.toBe('es');
+    expect(LOADED.es).toBe(ES);
+    const i18n = appI18n('es-US');
+    expect(i18n.locale).toMatchObject({ tag: 'es-US', language: 'es', dir: 'ltr' });
+    expect(i18n.t('exit.stay')).toBe(ES['exit.stay']);
+    expect(ES['exit.stay']).not.toBe(ENGLISH['exit.stay']);
   });
 
   it('paints Arabic once its catalog is in', () => {

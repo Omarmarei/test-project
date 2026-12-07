@@ -261,7 +261,7 @@ describe('the store swaps (RELAY step 35b)', () => {
     // Each file's loaders, read as text (this tool imports no app module): `language: () => import('./file')`.
     const loaders = (file: string): string[] =>
       Array.from(readFileSync(path.join(ROOT, file), 'utf8').matchAll(/^ {2}(\w+): \(\) => import\('\.\/(\w+)'\)/gm), (m) => `${m[1]}=${m[2]}`);
-    expect(loaders(LAB_SWAPS[0]!.module)).toEqual(['ar=ar', 'fr=fr']);
+    expect(loaders(LAB_SWAPS[0]!.module)).toEqual(['ar=ar', 'fr=fr', 'es=es']);
     expect(loaders(LAB_SWAPS[0]!.stand)).toEqual(['ar=ar']);
   });
 });

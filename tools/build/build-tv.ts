@@ -8,9 +8,9 @@
  *   3. Bundle budgets: main's own code ≤ 500 KB (the inlined workers don't count there),
  *      each lazy file's own code ≤ 200 KB, each worker ≤ 150 KB.
  *   (The app and its test copy are split (RELAY steps 35e and 61d): main.js, with a small AMD
- *   loader at its top, settings.js, which main.js loads the first time Settings opens, and ar.js
- *   and fr.js, the Arabic and French catalogs, each loaded before its language's first screen
- *   paints (src/amd-loader.ts). Every module under apps/tv/src/settings/ must be in settings.js,
+ *   loader at its top, settings.js, which main.js loads the first time Settings opens, and ar.js,
+ *   fr.js and es.js, the Arabic, French and Spanish catalogs, each loaded before its language's
+ *   first screen paints (src/amd-loader.ts). Every module under apps/tv/src/settings/ must be in settings.js,
  *   and each catalog in its own file (src/lazy-files.ts has every lazy file). The lab and the
  *   vectors page stay one file.)
  *   4. Check that no other platform's adapter leaked into the bundle.

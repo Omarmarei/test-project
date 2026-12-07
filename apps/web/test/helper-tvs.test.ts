@@ -310,7 +310,8 @@ describe("the helper's tabs and the TV's settings (step 79d2)", () => {
   const read = (values: RelayPrefs | null, extra: Partial<RemotePrefs> = {}): RemotePrefs => ({ ...EMPTY_PREFS, values, ...extra });
   /** Each setting's choices, in the panel's order: its buttons' ids by group. */
   const CHOICES = {
-    lang: ['en', 'ar'],
+    // The app's languages (RELAY_APP_LANGS: French since step 84c, Spanish since 84d).
+    lang: ['en', 'ar', 'fr', 'es'],
     large: ['off', 'on'],
     subs: ['off', 'ar', 'en', 'fr', 'es'],
     size: ['s', 'm', 'l'],
@@ -379,6 +380,8 @@ describe("the helper's tabs and the TV's settings (step 79d2)", () => {
         [
           'helper.prefs.en',
           'helper.prefs.ar',
+          'helper.prefs.fr',
+          'helper.prefs.es',
           'helper.prefs.largeOff',
           'helper.prefs.largeOn',
           'helper.prefs.subsOff',
@@ -408,6 +411,9 @@ describe("the helper's tabs and the TV's settings (step 79d2)", () => {
     // A TV's French or Spanish subtitles (step 84b).
     expect(checked(draw(connected('up', 'settings', read({ ...PREFS, subs: 'fr' }))))).toContain('pref-subs-fr');
     expect(checked(draw(connected('up', 'settings', read({ ...PREFS, subs: 'es' }))))).toContain('pref-subs-es');
+    // A TV in French or Spanish (steps 84c, 84d).
+    expect(checked(draw(connected('up', 'settings', read({ ...PREFS, lang: 'fr' }))))).toContain('pref-lang-fr');
+    expect(checked(draw(connected('up', 'settings', read({ ...PREFS, lang: 'es' }))))).toContain('pref-lang-es');
   });
 
   it('shows what a change asks while it goes, every control waiting, and none while the link is down', () => {
@@ -452,6 +458,8 @@ describe("the helper's tabs and the TV's settings (step 79d2)", () => {
     expect(sent).toEqual([
       { lang: 'en' },
       { lang: 'ar' },
+      { lang: 'fr' },
+      { lang: 'es' },
       { large: false },
       { large: true },
       { subs: null },
