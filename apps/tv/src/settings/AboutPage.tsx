@@ -1,23 +1,25 @@
 import type { VNode } from 'preact';
 import type { FocusBinding, ItemBinding } from '@lablo/ui';
 import { Button, pseudoLocalize, useZone } from '@lablo/ui';
-import type { LegalDocId, LegalLang } from '@lablo/protocol/legal';
-import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
+import type { LegalDocId, LegalText } from '@lablo/protocol/legal-common';
+import { LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK } from '@lablo/protocol/legal-common';
 import type { AppI18n } from '../i18n';
 import type { AboutPage } from './about-page';
 import { ABOUT_ROWS } from './about-page';
+import { legalText } from './legal-text';
 
 /**
  * Settings › "About Lablo" as drawn (RELAY step 40d): the list (the row's name and the line under
  * it), the info page (version and disclaimer) and a document's page (a section: its heading, its
- * paragraphs, "Page 2 of 6", then "Previous", "Next" and "Close"). The words are
- * `@lablo/protocol/legal`'s, in the app's language (en-XA through `pseudoLocalize`, as the
- * catalogs are, but the contact address is left as it is). While the text is a draft
- * (`LEGAL_DRAFT`) every page carries the draft mark.
+ * paragraphs, "Page 2 of 6", then "Previous", "Next" and "Close"). The words are the app's
+ * language's legal text (`legalText`: it came with that language's file, step 84e1; English's
+ * for a language with none yet), en-XA through `pseudoLocalize`, as the catalogs are, but the
+ * contact address is left as it is. While the text is a draft (`LEGAL_DRAFT`) every page carries
+ * the draft mark, in the text's language.
  */
 
-function langOf(i18n: AppI18n): LegalLang {
-  return i18n.locale.language === 'ar' ? 'ar' : 'en';
+function textOf(i18n: AppI18n): LegalText {
+  return legalText(i18n.locale.language);
 }
 
 function local(i18n: AppI18n, text: string): string {
@@ -53,10 +55,10 @@ function paragraphView(i18n: AppI18n, text: string, n: number): VNode {
   );
 }
 
-function draftView(i18n: AppI18n): VNode | null {
+function draftView(i18n: AppI18n, text: LegalText): VNode | null {
   return LEGAL_DRAFT ? (
     <p class="about__draft" data-testid="about-draft">
-      {local(i18n, LEGAL_DRAFT_MARK[langOf(i18n)])}
+      {local(i18n, LEGAL_DRAFT_MARK[text.lang])}
     </p>
   ) : null;
 }
@@ -67,7 +69,7 @@ function rowClass(item: ItemBinding): string {
 
 /** The list's rows' words. */
 export function aboutRowText(i18n: AppI18n, row: (typeof ABOUT_ROWS)[number]): { name: string; hint: string } {
-  const chrome = LEGAL_CHROME[langOf(i18n)];
+  const chrome = textOf(i18n).chrome;
   if (row === 'info') return { name: local(i18n, chrome.about), hint: local(i18n, chrome.aboutLine) };
   return row === 'terms' ? { name: local(i18n, chrome.terms), hint: local(i18n, chrome.termsHint) } : { name: local(i18n, chrome.privacy), hint: local(i18n, chrome.privacyHint) };
 }
@@ -101,14 +103,15 @@ export function AboutListView({ i18n, item }: { i18n: AppI18n; item: (index: num
 /** The info page as drawn, hook-free. */
 export function AboutInfoView({ i18n, version, button }: { i18n: AppI18n; version: string | null; button: (index: number) => ItemBinding }) {
   const { t } = i18n;
-  const chrome = LEGAL_CHROME[langOf(i18n)];
+  const legal = textOf(i18n);
+  const chrome = legal.chrome;
   return (
     <div class="settings__page help" data-testid="about-info">
       <header class="settings__header">
         <h1 class="settings__title">{local(i18n, chrome.about)}</h1>
       </header>
       <div class="help__body">
-        {draftView(i18n)}
+        {draftView(i18n, legal)}
         {version === null ? null : (
           <p class="help__p help__mail" data-testid="about-version">
             <span>{local(i18n, chrome.version)} </span>
@@ -133,9 +136,9 @@ export function AboutInfoView({ i18n, version, button }: { i18n: AppI18n; versio
 
 /** A document's page as drawn, hook-free. */
 export function AboutDocView({ i18n, doc, page, pages, button }: { i18n: AppI18n; doc: LegalDocId; page: number; pages: number; button: (index: number) => ItemBinding }) {
-  const lang = langOf(i18n);
-  const chrome = LEGAL_CHROME[lang];
-  const text = legalDoc(lang, doc);
+  const legal = textOf(i18n);
+  const chrome = legal.chrome;
+  const text = legal.docs[doc];
   const section = text.sections[page];
   return (
     <div class="settings__page help" data-testid="about-doc" data-doc={doc} data-page={page}>
@@ -145,7 +148,7 @@ export function AboutDocView({ i18n, doc, page, pages, button }: { i18n: AppI18n
         </h1>
       </header>
       <div class="help__body">
-        {draftView(i18n)}
+        {draftView(i18n, legal)}
         <p class="about__heading" data-testid="about-heading">
           {section === undefined ? '' : local(i18n, section.heading)}
         </p>

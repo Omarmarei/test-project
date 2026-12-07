@@ -14,9 +14,9 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
   it("wants settings.js with all of apps/tv/src/settings/ and the legal text, en-settings.js with Settings' English words, ar.js, fr.js and es.js with the Arabic, French and Spanish catalogs, cities.js with all of apps/tv/src/cities/, licence.js with all of apps/tv/src/licence/screens/ and its English words, remote.js with all of apps/tv/src/remote/, its English words and the QR encoder, and startup.js with all of apps/tv/src/startup/, the start screens of the backup and the English words of the picker", () => {
     expect(APP_LAZY).toEqual({
       files: [
-        { file: 'settings.js', only: ['apps/tv/src/settings/', 'packages/protocol/src/legal.ts'] },
-        { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts', 'apps/tv/src/i18n/help-en.ts'] },
-        { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/i18n/help-ar.ts'] },
+        { file: 'settings.js', only: ['apps/tv/src/settings/', 'packages/protocol/src/legal-common.ts'] },
+        { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts', 'apps/tv/src/i18n/help-en.ts', 'packages/protocol/src/legal-en.ts'] },
+        { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/i18n/help-ar.ts', 'packages/protocol/src/legal-ar.ts'] },
         { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/help-fr.ts'] },
         { file: 'es.js', only: ['apps/tv/src/i18n/es.ts', 'apps/tv/src/i18n/help-es.ts'] },
         { file: 'cities.js', only: ['apps/tv/src/cities/'] },
@@ -89,10 +89,21 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
     ]);
   });
 
-  it('names the legal text when main.js holds it (step 40d)', () => {
-    const modules = [...MAIN, at('packages/protocol/src/legal.ts'), at('packages/protocol/src/legal-other.ts')];
+  it('names the legal text when main.js holds it (step 40d), each part by the file that may (step 84e1)', () => {
+    const modules = [...MAIN, at('packages/protocol/src/legal-common.ts'), at('packages/protocol/src/legal-en.ts'), at('packages/protocol/src/legal-ar.ts'), at('packages/protocol/src/legal-other.ts')];
     expect(lazyProblems({ modules, lazy: files() }, APP_LAZY, ROOT)).toEqual([
-      'packages/protocol/src/legal.ts is in main.js: something main.js holds imports it statically (only the import() that loads settings.js may)',
+      'packages/protocol/src/legal-common.ts is in main.js: something main.js holds imports it statically (only the import() that loads settings.js may)',
+      'packages/protocol/src/legal-en.ts is in main.js: something main.js holds imports it statically (only the import() that loads en-settings.js may)',
+      'packages/protocol/src/legal-ar.ts is in main.js: something main.js holds imports it statically (only the import() that loads ar.js may)',
+    ]);
+  });
+
+  it("names a language's legal text that settings.js or another language's file holds (step 84e1)", () => {
+    const build = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts', 'packages/protocol/src/legal-common.ts', 'packages/protocol/src/legal-en.ts']), lazy('en-settings.js', ['apps/tv/src/i18n/en-settings.ts', 'packages/protocol/src/legal-en.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts', 'packages/protocol/src/legal-ar.ts', 'packages/protocol/src/legal-common.ts']), lazy('fr.js', ['packages/protocol/src/legal-ar.ts']), lazy('es.js'), lazy('cities.js'), lazy('licence.js'), lazy('remote.js'), lazy('startup.js')] };
+    expect(lazyProblems(build, APP_LAZY, ROOT)).toEqual([
+      'packages/protocol/src/legal-en.ts is in settings.js: something settings.js holds imports it statically (only the import() that loads en-settings.js may)',
+      'packages/protocol/src/legal-common.ts is in ar.js: something ar.js holds imports it statically (only the import() that loads settings.js may)',
+      'packages/protocol/src/legal-ar.ts is in fr.js: something fr.js holds imports it statically (only the import() that loads ar.js may)',
     ]);
   });
 

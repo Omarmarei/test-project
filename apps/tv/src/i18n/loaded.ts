@@ -1,3 +1,4 @@
+import type { LegalTexts } from '@lablo/protocol/legal-common';
 import type { HelpTexts } from '../settings/help-text';
 import type { MessageKey } from './en';
 import { EN } from './en';
@@ -34,3 +35,11 @@ export function addEnglish(words: Partial<AppCatalog>): void {
  * `helpTopic` (settings/help-text.ts) reads them; a type-only import brings their shape.
  */
 export const HELP: { en?: HelpTexts; ar?: HelpTexts; fr?: HelpTexts; es?: HelpTexts } = {};
+
+/**
+ * Settings › "About Lablo"'s terms of use and privacy policy, per language (RELAY step 84e1), kept
+ * as `HELP` is: English with en-settings.js, Arabic with ar.js. French and Spanish have none yet
+ * (their legal text waits for counsel, step 84e3), so their pages read English.
+ * `legalText` (settings/legal-text.ts) reads them; a type-only import brings their shape.
+ */
+export const LEGAL: { en?: LegalTexts; ar?: LegalTexts; fr?: LegalTexts; es?: LegalTexts } = {};

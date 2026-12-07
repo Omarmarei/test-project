@@ -347,7 +347,8 @@ export default defineConfig(
       // vectors page and the harness import (RELAY step 29b1), and `@lablo/crypto/backup-code`,
       // the code's reading for the first-run screen without the rest of crypto (step 32d3c);
       // protocol likewise has `@lablo/protocol/check-samples`, the schemas' shared samples (step 29b2a),
-      // `@lablo/protocol/legal` (step 40d), `@lablo/protocol/backup-limits` (step 32c1), `@lablo/protocol/scrub`, the telemetry
+      // `@lablo/protocol/legal` (step 40d) with its parts `legal-common`, `legal-en` and `legal-ar` (step 84e1: the TV takes
+      // each language's text with its language's file), `@lablo/protocol/backup-limits` (step 32c1), `@lablo/protocol/scrub`, the telemetry
       // scrubber the TV's workers use without zod (step 33a), and
       // `@lablo/protocol/telemetry-buckets`, telemetry's kinds and buckets for the TV's main bundle
       // and its telemetry worker (step 33b1), and `@lablo/protocol/rules`, the config's rule matching
@@ -383,7 +384,7 @@ export default defineConfig(
             { target: ['crypto'], allow: ['src/check-vectors.ts', 'src/backup-code.ts'] },
             // platform-tizen's Samsung Checkout (step 76a2), which only licence.js imports (main.js never holds it).
             { target: ['platform-tizen'], allow: ['src/samsung-checkout.ts'] },
-            { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/rules.ts', 'src/licence.ts', 'src/pairing.ts', 'src/relay.ts', 'src/relay-frames.ts', 'src/sync.ts', 'src/sync-limits.ts'] },
+            { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/legal-common.ts', 'src/legal-en.ts', 'src/legal-ar.ts', 'src/rules.ts', 'src/licence.ts', 'src/pairing.ts', 'src/relay.ts', 'src/relay-frames.ts', 'src/sync.ts', 'src/sync-limits.ts'] },
           ],
         },
       ],

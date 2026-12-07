@@ -1,8 +1,8 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
 import type { Navigator } from '@lablo/ui';
-import type { LegalDocId } from '@lablo/protocol/legal';
-import { LEGAL_DOCS } from '@lablo/protocol/legal';
+import type { LegalDocId } from '@lablo/protocol/legal-common';
+import { legalText } from './legal-text';
 
 /**
  * Settings › "About Lablo" (RELAY step 40d): a list of three rows (what Lablo is and its version,
@@ -10,9 +10,10 @@ import { LEGAL_DOCS } from '@lablo/protocol/legal';
  * open the document one section to a page, with "Previous", "Next" and "Close" (the section's
  * heading is the page's title, "Page 2 of 6" under it). Back closes a page, then the list.
  *
- * The words are `@lablo/protocol/legal` (one source with the web pages): it loads with settings.js,
- * never in main.js. Both languages have the same sections (a unit test pins it), so the page count
- * is read from English.
+ * The words are @lablo/protocol's legal text (one source with the web pages), each language's with
+ * its language's file (step 84e1: ./legal-text.ts), never in main.js or settings.js. Every
+ * language has the same sections (a unit test pins it), so the page count is read from English,
+ * which main keeps before Settings opens.
  *
  * Main-safe code as the settings are: no `trim`, `.sort(`, regex or object spread.
  */
@@ -51,7 +52,7 @@ export function createAboutPage(options: AboutOptions): AboutPage {
   const { nav } = options;
   const doc = signal<LegalDocId>('terms');
   const page = signal(0);
-  const pages = (id: LegalDocId): number => LEGAL_DOCS.en[id].sections.length;
+  const pages = (id: LegalDocId): number => legalText('en').docs[id].sections.length;
   const openDoc = (id: LegalDocId): void => {
     doc.value = id;
     page.value = 0;
