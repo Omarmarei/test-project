@@ -1,7 +1,8 @@
 import type { MessageKey } from './en';
 
-/** Settings › "Help" in Spanish rides this file too (RELAY step 84e1: ./help-es.ts). */
+/** Settings › "Help" and "About Lablo"'s terms and privacy policy in Spanish ride this file too (RELAY steps 84e1 and 84e3: ./help-es.ts, @lablo/protocol's legal-es.ts). */
 export { spanishHelp } from './help-es';
+export { spanishLegal } from '@lablo/protocol/legal-es';
 
 /**
  * The Spanish catalog (US Latin American Spanish, for US Hispanic viewers: RELAY step 84d). Formal

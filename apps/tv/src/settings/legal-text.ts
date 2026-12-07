@@ -5,9 +5,9 @@ import { LEGAL } from '../i18n/loaded';
 /**
  * Settings › "About Lablo"'s terms of use and privacy policy in a page's language (RELAY step
  * 84e1). Each language's text came with its language's file, as its catalog did (English with
- * en-settings.js, Arabic with ar.js: ../i18n/loaded.ts's `LEGAL`), so settings.js holds only
- * @lablo/protocol's legal-common.ts, the types and the facts the texts quote. A language with no
- * text of its own reads English's (French and Spanish until step 84e3); the text says which
+ * en-settings.js, the others with ar.js, fr.js and es.js since step 84e3: ../i18n/loaded.ts's
+ * `LEGAL`), so settings.js holds only @lablo/protocol's legal-common.ts, the types and the facts
+ * the texts quote. A language whose file hasn't come yet reads English's; the text says which
  * language it is in (`lang`), which the draft's mark follows.
  *
  * Main-safe code, as the settings are: no regex, no `.split(`, no spread.
@@ -37,6 +37,7 @@ const NO_TEXT: LegalText = {
     pageOf: () => '',
     updated: '',
     contact: '',
+    colon: '',
   },
 };
 

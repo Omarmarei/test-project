@@ -615,12 +615,13 @@ for (const lang of ['fr', 'es'] as const) {
     await expect(page.getByTestId('buy-lifetime')).toHaveText(t(lang, 'buy.buy', { price: priceText(lang, '49.99', 'USD') }));
     await expect(page.getByTestId('buy-offer-pass')).toContainText(t(lang, 'buy.passLine'));
     await expect(page.getByTestId('buy-privacy')).toHaveText(t(lang, 'buy.privacy'));
-    // The legal pages keep the page's language in their links; their titles are English's until step 84e3, and say so.
+    // The legal pages keep the page's language in their links, and their titles are its own (step 84e3; English's, marked, until then).
     await expect(page.getByTestId('buy-terms')).toHaveAttribute('href', `/terms?lang=${lang}`);
-    await expect(page.getByTestId('buy-terms')).toHaveText(legalDoc('en', 'terms').title);
-    await expect(page.getByTestId('buy-terms').locator('xpath=..')).toHaveAttribute('lang', 'en');
+    await expect(page.getByTestId('buy-terms')).toHaveText(legalDoc(lang, 'terms').title);
+    await expect(page.getByTestId('buy-terms').locator('xpath=..')).not.toHaveAttribute('lang', /./);
     await expect(page.getByTestId('buy-privacy-link')).toHaveAttribute('href', `/privacy?lang=${lang}`);
-    await expect(page.getByTestId('buy-privacy-link').locator('xpath=..')).toHaveAttribute('lang', 'en');
+    await expect(page.getByTestId('buy-privacy-link')).toHaveText(legalDoc(lang, 'privacy').title);
+    await expect(page.getByTestId('buy-privacy-link').locator('xpath=..')).not.toHaveAttribute('lang', /./);
     expect(await hrefsOf(page)).toStrictEqual(switchHrefs(lang));
     await expect(page.getByTestId('buy-switch').locator('a')).toHaveText(otherLangs(lang).map((other) => LANG_NAMES[other]));
     await fits(page, `buy-offers-${lang}`);

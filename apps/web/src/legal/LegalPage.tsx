@@ -62,7 +62,8 @@ export function LegalPage({ lang, id }: { readonly lang: Lang; readonly id: Lega
           {doc.title}
         </h1>
         <p className="legal__meta">
-          {chrome.updated}: <span dir="ltr">{LEGAL_UPDATED}</span>
+          {chrome.updated}
+          {chrome.colon} <span dir="ltr">{LEGAL_UPDATED}</span>
         </p>
         <ul className="legal__nav">
           <li>
@@ -81,7 +82,8 @@ export function LegalPage({ lang, id }: { readonly lang: Lang; readonly id: Lega
           </section>
         ))}
         <p className="legal__meta">
-          {chrome.contact}:{' '}
+          {chrome.contact}
+          {chrome.colon}{' '}
           <a href={`mailto:${LEGAL_CONTACT}`} dir="ltr">
             {LEGAL_CONTACT}
           </a>

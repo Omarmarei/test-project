@@ -2,7 +2,6 @@ import type { Page } from '@playwright/test';
 import { LEGAL_CONTACT, LEGAL_DRAFT_MARK, LEGAL_UPDATED, legalDoc } from '@lablo/protocol/legal';
 import type { LegalDocId } from '@lablo/protocol/legal';
 import { misfits } from '../../../e2e/text-fit';
-import { legalLangOf } from '../src/legal/legal-lang';
 import type { Lang } from '../src/phone/lang';
 import { LANG_NAMES, LANGS, otherLangs } from '../src/phone/lang';
 import { BUILT_CSP, expect, shot, test } from './support';
@@ -11,9 +10,9 @@ import { BUILT_CSP, expect, shot, test } from './support';
  * The legal pages `/terms` and `/privacy` against `next start` (RELAY step 40d's "Done when"): each
  * document in each of the site's languages, from `?lang=` and from `Accept-Language`, the draft
  * mark on every page, the TV's own words (one source), the policy headers, and nothing asked of
- * another host (the `requests` fixture checks). French and Spanish read English's text until
- * step 84e3 (`legalLangOf`), the page's own language kept in `data-lang` and its links. Each page
- * fits a Pixel 7's width and a 320 px phone's (step 84e2: the switch's three links).
+ * another host (the `requests` fixture checks). Each language reads its own text (French and
+ * Spanish since step 84e3; English's until then), with its own draft mark. Each page fits a Pixel
+ * 7's width and a 320 px phone's (step 84e2: the switch's three links).
  */
 
 const DOCS: readonly LegalDocId[] = ['terms', 'privacy'];
@@ -44,9 +43,11 @@ for (const id of DOCS) {
       expect(answer?.headers()['referrer-policy']).toBe('no-referrer');
       expect(answer?.headers()['x-content-type-options']).toBe('nosniff');
 
-      const text = legalLangOf(lang);
+      // The text is in the page's own language (step 84e3).
+      const text = lang;
       const root = page.getByTestId('legal');
       await expect(root).toHaveAttribute('lang', text);
+      await expect(root).toHaveAttribute('data-text-lang', lang);
       await expect(root).toHaveAttribute('dir', text === 'ar' ? 'rtl' : 'ltr');
       await expect(root).toHaveAttribute('data-doc', id);
       await expect(root).toHaveAttribute('data-lang', lang);
@@ -110,7 +111,8 @@ for (const id of DOCS) {
       await expect(page).toHaveURL(new RegExp(`/${doc}\\?lang=${to}$`));
       await expect(page.getByTestId('legal')).toHaveAttribute('data-doc', doc);
       await expect(page.getByTestId('legal')).toHaveAttribute('data-lang', to);
-      await expect(page.getByTestId('legal')).toHaveAttribute('lang', legalLangOf(to));
+      await expect(page.getByTestId('legal')).toHaveAttribute('lang', to);
+      await expect(page.getByTestId('legal-title')).toHaveText(legalDoc(to, doc).title);
     };
     await page.goto(`/${id}?lang=en`);
     const other: LegalDocId = id === 'terms' ? 'privacy' : 'terms';
@@ -122,10 +124,12 @@ for (const id of DOCS) {
     await expect(page).toHaveURL(new RegExp(`/${other}\\?lang=ar$`));
     await expect(page.getByTestId('legal-title')).toHaveText(legalDoc('ar', other).title);
     await switchTo(other, 'ar', 'fr');
-    // French reads English's text, and keeps French on the way to the other document.
-    await expect(page.getByTestId('legal-title')).toHaveText(legalDoc('en', other).title);
+    // French reads its own text (step 84e3), and keeps French on the way to the other document.
+    await expect(page.getByTestId('legal-title')).toHaveText(legalDoc('fr', other).title);
+    await expect(page.getByTestId('legal-other')).toHaveText(legalDoc('fr', id).title);
     await page.getByTestId('legal-other').click();
     await expect(page).toHaveURL(new RegExp(`/${id}\\?lang=fr$`));
+    await expect(page.getByTestId('legal-title')).toHaveText(legalDoc('fr', id).title);
     await switchTo(id, 'fr', 'es');
     await switchTo(id, 'es', 'en');
   });

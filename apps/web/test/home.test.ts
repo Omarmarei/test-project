@@ -1,9 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
+import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
 import { HomePage, homeQuotes } from '../src/home/HomePage';
-import { legalLangOf } from '../src/legal/legal-lang';
 import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
 import { LANG_NAMES, LANGS, otherLangs } from '../src/phone/lang';
@@ -54,16 +53,17 @@ describe('the stores’ pages', () => {
 });
 
 function draw(lang: Lang, stores: StorePages): El {
-  return parse(renderToStaticMarkup(createElement(HomePage, { lang, stores }))).querySelector(testId('home'))!;
+  // (React marks the seam between two pieces of text with an empty comment, which the reader would keep as text.)
+  return parse(renderToStaticMarkup(createElement(HomePage, { lang, stores })).split('<!-- -->').join('')).querySelector(testId('home'))!;
 }
 
 const byId = (root: El, id: string): El => root.querySelector(testId(id))!;
 
 describe('the landing page', () => {
   for (const lang of LANGS) {
-    // French and Spanish quote the legal text in English until step 84e3, each such part marked.
-    const legal = legalLangOf(lang);
-    const legalTag = legal === lang ? null : legal;
+    // Every language quotes the legal text in its own (French and Spanish since step 84e3), so no part needs a mark.
+    const legal = lang;
+    const legalTag = null;
 
     it(`says what Lablo is and how it works in ${lang}, in its own direction`, () => {
       const root = draw(lang, { tizen: null, webos: null });
@@ -92,6 +92,10 @@ describe('the landing page', () => {
       expect(byId(root, 'home-privacy-link').textContent).toBe(legalDoc(legal, 'privacy').title);
       expect(byId(root, 'home-contact').getAttribute('href')).toBe(`mailto:${LEGAL_CONTACT}`);
       expect(byId(root, 'home-contact').getAttribute('dir')).toBe('ltr');
+      // "Contact: …" with the legal text's colon (step 84e3: French's after a no-break space).
+      const contactLine = root.querySelectorAll(tag('li')).find((li) => li.querySelector(testId('home-contact')) !== null)!;
+      expect(contactLine.textContent).toBe(`${LEGAL_CHROME[lang].contact}${LEGAL_CHROME[lang].colon} ${LEGAL_CONTACT}`);
+      if (lang === 'fr') expect(contactLine.textContent).toBe(`Contact${String.fromCharCode(0xa0)}: ${LEGAL_CONTACT}`);
       expect(byId(root, 'home-draft')?.textContent ?? null).toBe(LEGAL_DRAFT ? LEGAL_DRAFT_MARK[legal] : null);
       expect(byId(root, 'home-draft')?.getAttribute('lang') ?? null).toBe(LEGAL_DRAFT ? legalTag : null);
       // The switch: the other three, each a link in its own name, language and direction.

@@ -37,9 +37,8 @@ export function addEnglish(words: Partial<AppCatalog>): void {
 export const HELP: { en?: HelpTexts; ar?: HelpTexts; fr?: HelpTexts; es?: HelpTexts } = {};
 
 /**
- * Settings › "About Lablo"'s terms of use and privacy policy, per language (RELAY step 84e1), kept
- * as `HELP` is: English with en-settings.js, Arabic with ar.js. French and Spanish have none yet
- * (their legal text waits for counsel, step 84e3), so their pages read English.
+ * Settings › "About Lablo"'s terms of use and privacy policy, per language (RELAY steps 84e1 and
+ * 84e3), kept as `HELP` is: English with en-settings.js, the others with ar.js, fr.js and es.js.
  * `legalText` (settings/legal-text.ts) reads them; a type-only import brings their shape.
  */
 export const LEGAL: { en?: LegalTexts; ar?: LegalTexts; fr?: LegalTexts; es?: LegalTexts } = {};

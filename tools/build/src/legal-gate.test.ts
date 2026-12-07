@@ -46,7 +46,27 @@ describe('the legal release check', () => {
       expect(problems, phrase).toHaveLength(1);
       expect(problems[0], phrase).toContain(`"${phrase}"`);
     }
-    expect(DRAFT_PHRASES).toEqual(['before launch', 'will be named', 'Draft for counsel']);
+    expect(DRAFT_PHRASES).toEqual([
+      'before launch',
+      'will be named',
+      'Draft for counsel',
+      'قبل الإطلاق',
+      'النص النهائي',
+      'مسودة للمراجعة القانونية',
+      'avant le lancement',
+      'texte final',
+      'Ébauche pour révision juridique',
+      'antes del lanzamiento',
+      'texto final',
+      'Borrador para revisión legal',
+    ]);
+  });
+
+  it('finds a phrase whatever its case, as a sentence starts it (step 84e3)', () => {
+    expect(draftPhraseProblems('x/legal-fr.ts', "const T = 'Avant le lancement, rien.';")).toEqual(['x/legal-fr.ts still says "avant le lancement": a placeholder that waits for counsel']);
+    expect(draftPhraseProblems('x/legal-es.ts', "const T = 'ANTES DEL LANZAMIENTO';")).toEqual(['x/legal-es.ts still says "antes del lanzamiento": a placeholder that waits for counsel']);
+    expect(draftPhraseProblems('x/legal-fr.ts', "const T = 'ébauche pour révision juridique';")).toHaveLength(1);
+    expect(draftPhraseProblems('x/legal-ar.ts', "const T = 'في النص النهائي';")).toHaveLength(1);
   });
 
   it('names the flag and every phrase at once', () => {
@@ -71,8 +91,8 @@ describe('the legal release check', () => {
       write('legal.test.ts', "const T = 'It will be named in a test, which is no text.';\n");
       write('rules.ts', "const T = 'before launch, not legal text';\n");
       expect(checkLegalRelease(root)).toEqual([]);
-      write('legal-fr.ts', "const T = 'Le texte final, before launch.';\n");
-      expect(checkLegalRelease(root)).toEqual([`${LEGAL_DIR}legal-fr.ts still says "before launch": a placeholder that waits for counsel`]);
+      write('legal-fr.ts', "const T = 'Le texte, avant le lancement.';\n");
+      expect(checkLegalRelease(root)).toEqual([`${LEGAL_DIR}legal-fr.ts still says "avant le lancement": a placeholder that waits for counsel`]);
       write('legal-common.ts', FINAL.replace('= false', '= true'));
       expect(checkLegalRelease(root)).toHaveLength(2);
     } finally {
@@ -87,11 +107,19 @@ describe('the legal release check', () => {
     const problems = checkLegalRelease(root);
     expect(problems.length > 0).toBe(draft);
     if (draft) expect(problems[0]).toContain('still the draft for counsel');
-    // The draft text carries its placeholders (the English's), so a flag flipped alone still fails.
+    // The draft text carries its placeholders in every language, so a flag flipped alone still fails.
     const flipped = problems.filter((p) => !p.includes('still the draft for counsel'));
     if (draft) {
       expect(flipped).toContain(`${LEGAL_DIR}legal-en.ts still says "before launch": a placeholder that waits for counsel`);
       expect(flipped).toContain(`${LEGAL_DIR}legal-en.ts still says "will be named": a placeholder that waits for counsel`);
+      // Step 84e3: each language's own placeholders, the law and court one and the "before launch" ones.
+      for (const [lang, phrases] of [
+        ['ar', ['قبل الإطلاق', 'النص النهائي']],
+        ['fr', ['avant le lancement', 'texte final']],
+        ['es', ['antes del lanzamiento', 'texto final']],
+      ] as const) {
+        for (const phrase of phrases) expect(flipped).toContain(`${LEGAL_DIR}legal-${lang}.ts still says "${phrase}": a placeholder that waits for counsel`);
+      }
     }
     expect(legalReleaseProblems(source.replace('LEGAL_DRAFT = true', 'LEGAL_DRAFT = false'))).toEqual([]);
   });

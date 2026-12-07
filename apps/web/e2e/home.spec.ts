@@ -2,7 +2,6 @@ import type { Page } from '@playwright/test';
 import { LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
 import { misfits } from '../../../e2e/text-fit';
 import { phoneCsp } from '../next.config';
-import { legalLangOf } from '../src/legal/legal-lang';
 import { t } from '../src/phone/catalog';
 import { LANG_NAMES, LANGS, otherLangs } from '../src/phone/lang';
 import { E2E_STORE_ENV } from '../test/web-db';
@@ -58,7 +57,8 @@ for (const lang of LANGS) {
     expect(answer?.headers()['referrer-policy']).toBe('no-referrer');
     expect(answer?.headers()['x-content-type-options']).toBe('nosniff');
 
-    const legal = legalLangOf(lang);
+    // The legal text's own language is the page's in each (French and Spanish since step 84e3).
+    const legal = lang;
     const root = page.getByTestId('home');
     await expect(root).toHaveAttribute('lang', lang);
     await expect(root).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
@@ -74,11 +74,8 @@ for (const lang of LANGS) {
     // The switch offers the other three languages, each in its own name.
     await expect(page.getByTestId('home-switch').locator('a')).toHaveText(otherLangs(lang).map((other) => LANG_NAMES[other]));
     const terms = legalDoc(legal, 'terms').sections[0]!;
-    // A legal quote in another language than the page's says so (French and Spanish until 84e3).
-    for (const quoted of ['home-what', 'home-privacy-quote']) {
-      if (legal === lang) await expect(page.getByTestId(quoted)).not.toHaveAttribute('lang', /./);
-      else await expect(page.getByTestId(quoted)).toHaveAttribute('lang', legal);
-    }
+    // A legal quote is in the page's language, so it carries no language of its own (it did in French and Spanish until 84e3).
+    for (const quoted of ['home-what', 'home-privacy-quote']) await expect(page.getByTestId(quoted)).not.toHaveAttribute('lang', /./);
     await expect(page.getByTestId('home-what').locator('h2')).toHaveText(terms.heading);
     await expect(page.getByTestId('home-what').locator('p')).toHaveText(terms.paragraphs[0]!);
     await expect(page.getByTestId('home-how').locator('li')).toHaveText([t(lang, 'home.step1'), t(lang, 'home.step2'), t(lang, 'home.step3')]);
@@ -139,18 +136,24 @@ test('/: the language switch, and the legal pages open in the language being rea
   await expect(page).toHaveURL(/\/terms\?lang=ar$/);
   await expect(page.getByTestId('legal-title')).toHaveText(legalDoc('ar', 'terms').title);
   await page.goBack();
-  // French: its own words, English's legal pages kept in French's links.
+  // French and Spanish: their own words, and their own legal pages (step 84e3).
   await page.getByTestId('home-switch-fr').click();
   await expect(page).toHaveURL(/\/\?lang=fr$/);
   await expect(page.getByTestId('home')).toHaveAttribute('lang', 'fr');
   await page.getByTestId('home-terms').click();
   await expect(page).toHaveURL(/\/terms\?lang=fr$/);
   await expect(page.getByTestId('legal')).toHaveAttribute('data-lang', 'fr');
-  await expect(page.getByTestId('legal-title')).toHaveText(legalDoc('en', 'terms').title);
+  await expect(page.getByTestId('legal')).toHaveAttribute('lang', 'fr');
+  await expect(page.getByTestId('legal-title')).toHaveText(legalDoc('fr', 'terms').title);
   await page.goBack();
   await page.getByTestId('home-switch-es').click();
   await expect(page).toHaveURL(/\/\?lang=es$/);
   await expect(page.getByTestId('home')).toHaveAttribute('lang', 'es');
+  await page.getByTestId('home-privacy-more').click();
+  await expect(page).toHaveURL(/\/privacy\?lang=es$/);
+  await expect(page.getByTestId('legal')).toHaveAttribute('lang', 'es');
+  await expect(page.getByTestId('legal-title')).toHaveText(legalDoc('es', 'privacy').title);
+  await page.goBack();
   await page.getByTestId('home-switch-en').click();
   await expect(page.getByTestId('home')).toHaveAttribute('lang', 'en');
 });

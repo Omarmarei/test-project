@@ -152,6 +152,7 @@ const CHROME: LegalChrome = {
   pageOf: (n, total) => `Page ${n} of ${total}`,
   updated: 'Last updated',
   contact: 'Contact',
+  colon: ':',
 };
 
 export function englishLegal(k: LegalFacts): LegalText {

@@ -19,6 +19,8 @@ import { frenchHelp } from '../apps/tv/src/i18n/help-fr';
 import { LEGAL_FACTS } from '../packages/protocol/src/legal-common';
 import { arabicLegal } from '../packages/protocol/src/legal-ar';
 import { englishLegal } from '../packages/protocol/src/legal-en';
+import { spanishLegal } from '../packages/protocol/src/legal-es';
+import { frenchLegal } from '../packages/protocol/src/legal-fr';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, settingsRow, toSettingsRow } from './settings-rows';
 
@@ -400,10 +402,12 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
         expect(settingsJs, file).not.toContain(line);
         expect(main, file).not.toContain(line);
       }
-      // So do the terms and the privacy policy (step 84e1): English en-settings.js's, Arabic ar.js's; French and Spanish have none yet (84e3).
+      // So do the terms and the privacy policy (step 84e1): English en-settings.js's, Arabic ar.js's, French fr.js's and Spanish es.js's (84e3).
       const legals = [
         ['en-settings.js', englishLegal],
         ['ar.js', arabicLegal],
+        ['fr.js', frenchLegal],
+        ['es.js', spanishLegal],
       ] as const;
       for (const [file, legal] of legals) {
         const line = legal(LEGAL_FACTS).docs.privacy.sections[0]!.paragraphs[0]!;

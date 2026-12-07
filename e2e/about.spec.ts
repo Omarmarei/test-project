@@ -5,6 +5,7 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { ES } from '../apps/tv/src/i18n/es';
 import { FR } from '../apps/tv/src/i18n/fr';
 import { LEGAL_CHROME, LEGAL_DRAFT_MARK, legalDoc } from '../packages/protocol/src/legal';
 import { stripIsolates } from '../packages/core/src/bidi';
@@ -14,8 +15,8 @@ import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 
 /**
- * Settings › "About Lablo" (RELAY step 40d), in English, Arabic, the pseudo-locale and French (whose
- * legal text is English's until step 84e3; each language's text rides its file, step 84e1): the last
+ * Settings › "About Lablo" (RELAY step 40d), in English, Arabic, the pseudo-locale, French and
+ * Spanish (each language's text rides its file, step 84e1; French and Spanish since 84e3): the last
  * row, its list (Lablo, the terms, the privacy policy), the info page, and every section of both
  * documents: the draft mark is on every page, nothing is clipped (the body holds its words, the
  * title, the counter and the buttons are inside the safe area), the contact address is left to
@@ -40,11 +41,13 @@ for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
   { locale: 'ar-SA', tag: 'ar' },
   { locale: 'en-XA', tag: 'en-XA' },
-  // French has no legal text of its own yet (step 84e3): its pages read English's (step 84e1), in French Settings.
+  // French and Spanish read their own text (step 84e3), which came with fr.js and es.js.
   { locale: 'fr-CA', tag: 'fr' },
+  { locale: 'es-US', tag: 'es' },
 ] as const) {
-  const words = tag === 'ar' ? AR : tag === 'en' ? ENGLISH : tag === 'fr' ? FR : null;
-  const lang = tag === 'ar' ? 'ar' : 'en';
+  const words = tag === 'ar' ? AR : tag === 'en' ? ENGLISH : tag === 'fr' ? FR : tag === 'es' ? ES : null;
+  // The legal text's language: the TV's own, the pseudo-locale's English.
+  const lang = tag === 'en-XA' ? 'en' : tag;
   // The key towards the reading end, and back.
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
   const back = tag === 'ar' ? 'RIGHT' : 'LEFT';
@@ -127,8 +130,9 @@ for (const { locale, tag } of [
           await fits(`${doc} ${n}`);
           // The focus ring is on Next (the ring follows each button's own binding).
           if (n < sections.length - 1) await expect(page.getByTestId('about-next')).toHaveAttribute('data-state', 'focused');
-          // A document page's buttons are the legal text's own words: English's on a French TV until step 84e3.
-          if (words !== null) expect(await page.getByTestId('about-close').textContent()).toBe(tag === 'fr' ? LEGAL_CHROME.en.close : words['action.close']);
+          // A document page's buttons are the legal text's own words, the catalog's in each language (step 84e3: French's and Spanish's too).
+          if (words !== null) expect(await page.getByTestId('about-close').textContent()).toBe(words['action.close']);
+          if (tag !== 'en-XA') expect(await page.getByTestId('about-next').textContent()).toBe(LEGAL_CHROME[lang].next);
           for (const id of ['about-doc-title', 'about-page-of', 'about-previous', 'about-next', 'about-close']) await inside(id);
           if (n === 0 || n === sections.length - 1) await page.screenshot({ path: path.join(SHOTS, `about-${doc}-${n}-${tag}.png`), animations: 'disabled' });
           if (n < sections.length - 1) await remote.press('OK');

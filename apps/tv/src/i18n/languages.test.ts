@@ -5,8 +5,8 @@ import { LOAD_LIMIT_MS } from '../lazy/lazy-file';
 import { AR, arabicHelp, arabicLegal } from './ar';
 import type { MessageKey } from './en';
 import { ENGLISH } from './english';
-import { ES, spanishHelp } from './es';
-import { FR, frenchHelp } from './fr';
+import { ES, spanishHelp, spanishLegal } from './es';
+import { FR, frenchHelp, frenchLegal } from './fr';
 import { appI18n, createLanguages, englishTag, hasLanguage, languageTag, loadLanguage, pickedLocale } from './index';
 import { LANGUAGE_FILES as LAB_FILES } from './language-files.lab';
 import { HELP, LEGAL, LOADED } from './loaded';
@@ -247,12 +247,12 @@ describe("the app's catalogs (RELAY step 61d)", () => {
   it("loads the app's own French file (fr.ts, the build's fr.js, step 84c)", async () => {
     expect(hasLanguage('fr')).toBe(false);
     expect(HELP.fr).toBeUndefined();
+    expect(LEGAL.fr).toBeUndefined();
     await expect(loadLanguage('fr')).resolves.toBe('fr');
     expect(LOADED.fr).toBe(FR);
-    // Its Settings › "Help" comes with it (step 84e1).
+    // Its Settings › "Help" comes with it (step 84e1), and its terms and privacy policy (step 84e3).
     expect(HELP.fr).toBe(frenchHelp);
-    // Its legal text waits for counsel (step 84e3): About reads English's.
-    expect(LEGAL.fr).toBeUndefined();
+    expect(LEGAL.fr).toBe(frenchLegal);
     expect(appI18n('fr-CA').t('exit.stay')).toBe(FR['exit.stay']);
     expect(FR['exit.stay']).not.toBe(ENGLISH['exit.stay']);
   });
@@ -261,10 +261,11 @@ describe("the app's catalogs (RELAY step 61d)", () => {
     expect(hasLanguage('es')).toBe(false);
     expect(appI18n('es-US').locale).toMatchObject({ tag: 'en-US', language: 'en', region: 'US' });
     expect(HELP.es).toBeUndefined();
+    expect(LEGAL.es).toBeUndefined();
     await expect(loadLanguage('es')).resolves.toBe('es');
     expect(LOADED.es).toBe(ES);
     expect(HELP.es).toBe(spanishHelp);
-    expect(LEGAL.es).toBeUndefined();
+    expect(LEGAL.es).toBe(spanishLegal);
     const i18n = appI18n('es-US');
     expect(i18n.locale).toMatchObject({ tag: 'es-US', language: 'es', dir: 'ltr' });
     expect(i18n.t('exit.stay')).toBe(ES['exit.stay']);

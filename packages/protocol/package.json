@@ -14,6 +14,8 @@
     "./legal-common": "./src/legal-common.ts",
     "./legal-en": "./src/legal-en.ts",
     "./legal-ar": "./src/legal-ar.ts",
+    "./legal-fr": "./src/legal-fr.ts",
+    "./legal-es": "./src/legal-es.ts",
     "./scrub": "./src/scrub.ts",
     "./telemetry-buckets": "./src/telemetry-buckets.ts",
     "./rules": "./src/rules.ts",
