@@ -25,6 +25,14 @@ Paste into the store's test-information field at submission. The values in angle
 - Player: audio and subtitle picker (the mock's multi-audio and bilingual channels carry several languages), picture size, stream info.
 - Settings › Language: switch to Arabic and back.
 - Back key: goes back one screen; on the first screen an exit confirmation appears (Samsung) / returns to Home (LG).
+- Start over and pause on live: on a channel with catch-up, the info bar's "Start over" plays the programme on air from its beginning; PLAY/PAUSE pauses live TV, and "Go live" returns to live.
+- Preview: rest on a channel in the list: it plays in the box beside the list; OK goes full screen.
+- Phone remote (needs a phone with a camera and internet): Settings › "Phone remote", scan the code: the phone works as a remote and a keyboard, and can search and edit the channels.
+- My teams: Settings › "My teams" › "Add a team or show", type a word from the guide's titles: the programmes to come that hold it are listed; "Remind me" on one shows an alert a minute before it starts.
+- Prayer times: Settings › "Prayer times", choose a city: today's five times show; each prayer's alert can be a notice, a pause or a mute.
+- Viewers: Settings › "Viewers" › "Add a viewer", then "Set as kids" on it: the next start asks "Who's watching?", and the kids viewer sees only what is allowed.
+- Appearance: Settings › "Appearance" › Theme › Light.
+- Settings › Check the connection: the connection's speed and whether it is enough for SD, HD or 4K.
 
 **Network test.** Turn the network off while a channel plays: "Reconnecting" appears; turn it on: playback resumes.
 

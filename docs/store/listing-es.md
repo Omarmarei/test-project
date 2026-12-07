@@ -1,7 +1,7 @@
 # Store listing: Spanish (US)
 
 The US listing's Spanish copy (RELAY step 84g, 2026-12-07), for each store's US page where its form takes a Spanish description. It follows `listing-en.md` line for line, with two differences:
-- **No "free".** Lablo is a paid app (PLAN-2 §2, decision 1). The paragraph "Seis semanas para probarlo todo" holds the trial, the licence and the 5 TVs, as in every listing (step 85b). It goes in only where the lock is on, and no listing names a price (`listing-en.md`, "The paid paragraph").
+- **No "free".** Lablo is a paid app (PLAN-2 §2, decision 1). The paragraph "Seis semanas para probarlo todo" holds the trial, the licence and the 5 TVs, as in every listing (step 85b). It goes in only where the lock is on, with "Sus televisores sincronizados" right before it, and no listing names a price (`listing-en.md`, "The paid paragraph"). The long description stays within Samsung's 4,000 characters (`listing-en.md`, "Phase 2's features and the length"; step 85d).
 - **The language paragraph names the four languages.**
 
 It is in the app's own US Spanish (`apps/tv/src/i18n/es.ts`): "televisor", "lista de reproducción", "datos de acceso", "diferido" for catch-up, PIN, "temporizador de apagado", and "usted" throughout. It is a draft for the native reviewer (step 84h, with the catalogs) and counsel (the disclaimer). If a feature is cut, cut its line in every listing.
@@ -20,32 +20,29 @@ It is in the app's own US Spanish (`apps/tv/src/i18n/es.ts`): "televisor", "list
 
 **Lablo no ofrece contenido.** Lablo es un reproductor. Usted agrega su propia lista de reproducción (un enlace M3U o los datos de acceso de Xtream) de un servicio que tenga derecho a ver, y Lablo la reproduce. La aplicación no incluye canales, listas de reproducción ni suscripciones.
 
-**Inicia rápido.** Lablo abre en el último canal que vio. Su biblioteca se guarda en el televisor y se actualiza en segundo plano, así que nunca espera a que vuelva a cargar.
+**Inicia rápido, con una guía de TV de verdad.** Lablo abre en el último canal que vio y sigue fluido con listas muy grandes. Explore siete días de programas y, cuando su proveedor ofrezca diferido, vea programas anteriores, vea desde el inicio el que se transmite ahora, o pause y retroceda la TV en vivo.
 
-**Una guía de TV de verdad.** Explore hasta siete días de programas en una cuadrícula, vaya directo a lo que se transmite ahora y vea programas anteriores cuando su proveedor ofrezca diferido.
+**Configúrelo con su teléfono.** Escanee el código de la pantalla y escriba su lista en el teléfono, o en el televisor. Luego su teléfono sirve de control remoto y teclado, y el teléfono de confianza de un familiar puede ayudar en el televisor de sus padres desde cualquier lugar mientras Lablo esté abierto.
 
-**Configúrelo con su teléfono.** Escanee el código de la pantalla y luego escriba o pegue su lista en el teléfono. También puede escribirla en el televisor. Un familiar puede configurar el televisor de sus padres desde su propio teléfono.
-
-**En español, inglés, árabe y francés.** Elija el idioma de Lablo, sin importar el del televisor. En árabe, la pantalla se lee de derecha a izquierda y el control remoto sigue la dirección de lectura. El teclado en pantalla tiene letras acentuadas y una distribución árabe.
+**En español, inglés, árabe y francés.** Elija el idioma de Lablo, sin importar el del televisor. En árabe, la pantalla se lee de derecha a izquierda y el control remoto sigue esa dirección.
 
 **TV en vivo, películas y series.**
-- Una lista de categorías que sigue fluida con listas muy grandes
-- Teclas numéricas, canal arriba y abajo, canal anterior
-- Varias listas de favoritos con nombre; oculte canales o cambie su nombre o su número
-- Películas y series con pósteres, reanudación, “Seguir viendo” y el siguiente episodio
-- Una sola búsqueda en canales en vivo, películas y series, en escritura árabe y latina
+- Una sola búsqueda en canales, películas y series, en escritura árabe y latina
+- Listas de favoritos con nombre; oculte canales o cambie su nombre o su número
+- Reanudación, “Seguir viendo” y el siguiente episodio
+- Vista previa del canal resaltado junto a la lista
+- Mis equipos: los próximos programas con un equipo, un programa o cualquier palabra, con recordatorios
+- Horarios de oración de su ciudad con aviso, pausa o sonido apagado, la fecha hégira y las cuentas regresivas del ramadán
+- Perfiles con sus propios favoritos, y un perfil de niños que solo ve lo que usted permita
+- Temas oscuro, claro, alto contraste y negro, listas compactas y una cuadrícula de canales
+- Idioma del audio y subtítulos, sus propios archivos de subtítulos, tamaño de imagen y temporizador de apagado
+- Una verificación que le indica si un problema está en su proveedor o en la aplicación, y mide la velocidad de su conexión
 
-**Buenos controles del reproductor.** Elija el idioma del audio y los subtítulos, cargue su propio archivo de subtítulos, cambie el tamaño de la imagen, vea los detalles de la transmisión y deje que Lablo se reconecte cuando una transmisión se detenga. Un temporizador de apagado pregunta “¿Sigue viendo?”.
+**Su privacidad y seguridad.** Sin anuncios y sin registro. Su lista y sus datos de acceso solo salen del televisor cifrados, y nuestros servidores no pueden leerlos. Una copia de seguridad cifrada recupera sus favoritos y ajustes tras una reinstalación. Un PIN bloquea canales, y los grupos que parecen para adultos empiezan bloqueados.
 
-**¿Es la aplicación o mi proveedor?** Una verificación integrada le indica si un problema está en el servidor de la lista o en la aplicación.
+**Accesibilidad.** Texto más grande, subtítulos, guía de voz donde el televisor lo admita, y el puntero del Magic Remote o las flechas.
 
-**Lo suyo se queda con usted.** Los favoritos, los grupos ocultos, los bloqueos y el historial vuelven después de una actualización o una reinstalación, gracias a una copia de seguridad cifrada.
-
-**Controles para la familia.** Bloquee categorías o canales con un PIN. Los grupos que parecen para adultos empiezan bloqueados.
-
-**Su privacidad primero.** Sin anuncios y sin registro. La dirección de su lista y sus datos de acceso solo salen del televisor cifrados, y nuestros servidores no pueden leerlos.
-
-**Accesibilidad.** Texto más grande, subtítulos y una guía de voz que lee la pantalla (donde el televisor lo admita), y control total con el puntero del Magic Remote o con las flechas.
+**Sus televisores sincronizados.** Los televisores con un mismo código Lablo mantienen los mismos favoritos, listas, cambios de canales y ajustes, enviados cifrados. Sus datos de acceso y enlaces solo viajan si usted lo elige.
 
 **Seis semanas para probarlo todo.** Cada televisor tiene todo Lablo durante 6 semanas desde su instalación, con los días que quedan en pantalla desde el primer día. Para seguir viendo después, compre una licencia en la aplicación: un pase de 1 año o una licencia de por vida, cada uno con un solo pago. No hay suscripción y nada se renueva automáticamente. Una licencia sirve para hasta 5 de sus televisores, unidos con un código Lablo en lugar de un correo electrónico. Puede pedir un reembolso en un plazo de 14 días.
 
@@ -53,7 +50,7 @@ It is in the app's own US Spanish (`apps/tv/src/i18n/es.ts`): "televisor", "list
 Lablo no ofrece, vende, aloja ni enlaza canales, transmisiones, listas de reproducción ni suscripciones, y no está afiliado a ningún proveedor de contenido. Usted es responsable de tener derecho a ver lo que agrega. Soporte y avisos: lablo.iptv@gmail.com
 
 ## Keywords (LG and Samsung search tags)
-reproductor, lista de reproducción, m3u, xtream, guía de tv, epg, español, tv en vivo, películas, series, favoritos
+reproductor, lista de reproducción, m3u, xtream, guía de tv, epg, español, tv en vivo, películas, series, favoritos, horarios de oración
 
 Do NOT use: any broadcaster, league or provider name; "gratis" or "gratuito" (Lablo is paid); "canales gratis"; "ilimitado"; "códigos"; "revendedor".
 

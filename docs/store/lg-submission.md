@@ -23,6 +23,15 @@ A numbered walk a tester can follow with the Magic Remote. Use the **test server
 11. Press Back repeatedly: each press goes back one screen; on the first screen Back returns to the LG home (webOS 23–25 rule) and the app does not trap the key.
 12. Disconnect the network while playing: "reconnecting" shows, and playback resumes when the network returns.
 13. **Licence** (only where the signed config locks Lablo; leave it out elsewhere): Settings › Licence shows the trial's days left. "Buy a licence" › "I have a voucher": the lock voucher locks the app (Settings stays open; Back out of Settings shows the lock card); then the lock card's "Buy" › "I have a voucher" with the lifetime voucher opens it again. "Buy a licence" also shows the 1-year pass and lifetime at Paymentwall's price, paid on the TV or on a phone by QR.
+14. **Start over and pause on live:** on a channel with catch-up, open the info bar and choose "Start over": the programme on air plays from its beginning. Press PLAY/PAUSE on live: the picture pauses and "N min behind live" shows; "Go live" returns to live.
+15. **Preview:** on Live TV, rest on a channel in the list: it plays in the box beside the list; press OK: it goes full screen without restarting. Settings › Player › "Preview while browsing" turns it off.
+16. **Phone remote** (needs a phone with a camera and internet, and step 34's relay live; leave the step out if it isn't): Settings › "Phone remote", scan the code: the phone's keys move the focus, its keyboard types into a TV field, its search plays a channel on the TV. On the phone, "Keep this phone as a helper": the TV asks "Keep … as a helper?"; Allow, and Settings › "Trusted phones" lists the phone.
+17. **My teams and reminders:** Settings › "My teams" › "Add a team or show", type a word from the guide's titles: the programmes to come that hold it are listed by day. Open one in the guide and choose "Remind me": a minute before it starts, an alert offers "Watch".
+18. **Prayer times:** Settings › "Prayer times", choose a city: today's five times show, with the method and Asr rows. Set a prayer's alert to "Notice", "Pause" or "Mute"; turn the Hijri date on: it shows beside the clock.
+19. **Viewers:** Settings › "Viewers" › "Add a viewer"; on it, "Set as kids" and "What they can watch". Restart Lablo: "Who's watching?" asks; the kids viewer sees only what is allowed, and leaving it takes the PIN.
+20. **Appearance:** Settings › "Appearance": Theme › Light, then High contrast; Channel view › Grid; List density › Compact. The player stays dark.
+21. **Connection speed:** Settings › Check the connection: "Connection speed" shows the speed and whether it is enough for SD, HD or 4K (only when the signed config names the speed file, step 34).
+22. **Sync** (only with step 13): Settings › Licence › Your TVs: "Keep this TV in sync" is on, and the row says when it last synced.
 
 ## 2. Self-checklist: our answers
 | Requirement (from research; recheck on LG's page) | Our behaviour | Evidence / where |
