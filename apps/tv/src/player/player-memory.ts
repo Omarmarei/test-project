@@ -104,9 +104,9 @@ export interface PlayerMemory {
   setPreview(on: boolean): void;
 }
 
-/** A track language Settings › "Player" offers (step 38d3): the app's two. */
-export type TrackLang = 'ar' | 'en';
-export const TRACK_LANGS: readonly TrackLang[] = ['ar', 'en'];
+/** A track language Settings › "Player" offers (step 38d3): the app's languages (step 84b). */
+export type TrackLang = 'ar' | 'en' | 'fr' | 'es';
+export const TRACK_LANGS: readonly TrackLang[] = ['ar', 'en', 'fr', 'es'];
 
 /** A stored value as a track language, or `null` when it isn't one. */
 function asTrackLang(value: unknown): TrackLang | null {

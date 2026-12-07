@@ -112,6 +112,8 @@ describe('the catalog', () => {
       'helper.prefs.lang',
       'helper.prefs.en',
       'helper.prefs.ar',
+      'helper.prefs.fr',
+      'helper.prefs.es',
       'helper.prefs.large',
       'helper.prefs.largeOff',
       'helper.prefs.largeOn',
@@ -131,8 +133,8 @@ describe('the catalog', () => {
       'helper.prefs.color.cyan',
       'helper.prefs.color.green',
     ];
-    expect(keys.map((key) => EN[key])).toEqual(['Settings', 'Language', 'English', 'Arabic', 'Larger text', 'Off', 'On', 'Subtitles', 'Off', 'Subtitle size', 'Small', 'Medium', 'Large', 'Caption background', 'Dark', 'None', 'Solid', 'Caption colour', 'White', 'Yellow', 'Cyan', 'Green']);
-    expect(keys.map((key) => AR[key])).toEqual(['الإعدادات', 'اللغة', 'الإنجليزية', 'العربية', 'نص أكبر', 'متوقفة', 'مفعّلة', 'الترجمة', 'إيقاف', 'حجم الترجمة', 'صغير', 'متوسط', 'كبير', 'خلفية الترجمة', 'داكنة', 'بلا', 'سوداء', 'لون الترجمة', 'أبيض', 'أصفر', 'سماوي', 'أخضر']);
+    expect(keys.map((key) => EN[key])).toEqual(['Settings', 'Language', 'English', 'Arabic', 'French', 'Spanish', 'Larger text', 'Off', 'On', 'Subtitles', 'Off', 'Subtitle size', 'Small', 'Medium', 'Large', 'Caption background', 'Dark', 'None', 'Solid', 'Caption colour', 'White', 'Yellow', 'Cyan', 'Green']);
+    expect(keys.map((key) => AR[key])).toEqual(['الإعدادات', 'اللغة', 'الإنجليزية', 'العربية', 'الفرنسية', 'الإسبانية', 'نص أكبر', 'متوقفة', 'مفعّلة', 'الترجمة', 'إيقاف', 'حجم الترجمة', 'صغير', 'متوسط', 'كبير', 'خلفية الترجمة', 'داكنة', 'بلا', 'سوداء', 'لون الترجمة', 'أبيض', 'أصفر', 'سماوي', 'أخضر']);
   });
 
   it("says an edit went through as the saving line says it's on its way (RELAY step 78h1)", () => {

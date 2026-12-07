@@ -81,6 +81,11 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     expect(playerRowText(en, 'subtitles', START)).toEqual({ name: 'Subtitles', value: 'Off', hint: 'Turned on when a channel or film has them in this language' });
     expect(playerRowText(en, 'subtitles', { ...START, subtitles: 'ar' }).value).toBe('Arabic');
     expect(playerRowText(en, 'subtitles', { ...START, subtitles: 'en' }).value).toBe('English');
+    // French and Spanish (step 84b).
+    expect(playerRowText(en, 'audio', { ...START, audio: 'fr' }).value).toBe('French');
+    expect(playerRowText(en, 'audio', { ...START, audio: 'es' }).value).toBe('Spanish');
+    expect(playerRowText(en, 'subtitles', { ...START, subtitles: 'fr' }).value).toBe('French');
+    expect(playerRowText(en, 'subtitles', { ...START, subtitles: 'es' }).value).toBe('Spanish');
     expect(playerRowText(en, 'size', START)).toEqual({ name: 'Subtitle size', value: 'Medium', hint: 'How large subtitles are shown' });
     expect(playerRowText(en, 'size', { ...START, size: 's' }).value).toBe('Small');
     expect(playerRowText(en, 'size', { ...START, size: 'l' }).value).toBe('Large');
@@ -141,6 +146,8 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     expect(playerRowText(ar, 'audio', { ...START, audio: 'en' }).value).toBe('الإنجليزية');
     expect(playerRowText(ar, 'subtitles', START)).toMatchObject({ name: 'الترجمة', value: 'إيقاف' });
     expect(playerRowText(ar, 'subtitles', { ...START, subtitles: 'ar' }).value).toBe('العربية');
+    expect(playerRowText(ar, 'audio', { ...START, audio: 'fr' }).value).toBe('الفرنسية');
+    expect(playerRowText(ar, 'subtitles', { ...START, subtitles: 'es' }).value).toBe('الإسبانية');
     expect(playerRowText(ar, 'size', { ...START, size: 'l' })).toMatchObject({ name: 'حجم الترجمة', value: 'كبير' });
     expect(playerRowText(ar, 'picture', { ...START, picture: 'stretch' })).toMatchObject({ name: 'الصورة', value: 'تمديد' });
     expect(playerRowText(ar, 'clock', START)).toMatchObject({ name: 'الساعة أثناء المشاهدة', value: 'متوقفة' });

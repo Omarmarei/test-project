@@ -125,7 +125,7 @@ export const RELAY_CHANNEL_OPS = ['hide', 'show', 'rename', 'number', 'reset'] a
  * (`CAPTION_COLORS`).
  */
 export const RELAY_APP_LANGS = ['en', 'ar'] as const;
-export const RELAY_SUBTITLE_LANGS = ['ar', 'en'] as const;
+export const RELAY_SUBTITLE_LANGS = ['ar', 'en', 'fr', 'es'] as const;
 export const RELAY_SUBTITLE_SIZES = ['s', 'm', 'l'] as const;
 export const RELAY_CAPTION_BACKGROUNDS = ['dark', 'none', 'solid'] as const;
 export const RELAY_CAPTION_COLORS = ['white', 'yellow', 'cyan', 'green'] as const;

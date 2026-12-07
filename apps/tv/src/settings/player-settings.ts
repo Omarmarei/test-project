@@ -75,7 +75,7 @@ export type PlayerSettingsRow = Exclude<PlayerValueRow, PlayerAccessRow | Appear
 export const PLAYER_SETTINGS_ROWS: readonly PlayerSettingsRow[] = ['audio', 'subtitles', 'size', 'picture', 'clock', 'still', 'sleep', 'buffer', 'preview', 'access'];
 
 /** The languages the audio and subtitle rows go round: `null` ("Same as the app", "Off") first. */
-export const TRACK_CHOICES: readonly (TrackLang | null)[] = [null, 'ar', 'en'];
+export const TRACK_CHOICES: readonly (TrackLang | null)[] = [null, 'ar', 'en', 'fr', 'es'];
 
 /** The clock row's values (step 39a): Off, then On. */
 export const CLOCK_CHOICES: readonly boolean[] = [false, true];

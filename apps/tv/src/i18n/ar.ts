@@ -151,6 +151,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'keyboard.letters': 'حروف',
   'keyboard.arabic': 'حروف عربية',
   'keyboard.latin': 'حروف إنجليزية',
+  'keyboard.accents': 'حروف لاتينية بعلامات',
   'onboarding.allow': 'سماح',
   'onboarding.notNow': 'ليس الآن',
   'onboarding.sourceTitle': 'أضف مصدرك',

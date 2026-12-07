@@ -133,6 +133,7 @@ setScreenKeyboardLabels(() => {
     letters: t('keyboard.letters'),
     arabic: t('keyboard.arabic'),
     latin: t('keyboard.latin'),
+    accents: t('keyboard.accents'),
   };
 });
 /** The device's tier once the platform says it (the guide's days). */

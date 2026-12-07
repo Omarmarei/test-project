@@ -164,8 +164,41 @@ describe('layouts (step 40e)', () => {
     expect(letters(true)).toEqual(expect.arrayContaining(['أ', 'إ', 'آ', 'ء', 'ؤ', 'ئ']));
   });
 
+  it('French and Spanish open on the Latin page, as English (step 84b)', () => {
+    for (const lang of ['fr', 'fr-CA', 'es', 'es-US']) {
+      expect(startLayout('text', lang)).toBe('latin');
+      expect(startLayout('password', lang)).toBe('latin');
+      expect(setup('text', lang).keyAt(1, 0).textContent).toBe('q');
+    }
+  });
+
+  it('a name and a password reach the accents page, a link does not (step 84b)', () => {
+    const actions = (kind: 'text' | 'password' | 'url'): string[] => layoutRows('latin', kind, false).flat().map((k) => k.action ?? '');
+    expect(actions('text')).toContain('accents');
+    expect(actions('password')).toContain('accents');
+    expect(actions('url')).not.toContain('accents');
+    // Beside the Arabic key, before the space bar.
+    expect(layoutRows('latin', 'text', false)[4]!.map((k) => k.action ?? k.text)).toEqual(['symbols', 'arabic', 'accents', 'space', '.', 'native', 'done']);
+  });
+
+  it('the accents page holds each French and Spanish accent once, by letter, with Shift, Delete and the way back (step 84b)', () => {
+    const rows = layoutRows('accents', 'text', false);
+    const typed = rows.flat().map((k) => k.text ?? '').filter((t) => t !== '' && t !== '.');
+    // The plan's list: à â æ ç é è ê ë î ï ô œ ù û ü ÿ ñ á í ó ú ¿ ¡, each one character (composed).
+    expect([...typed].sort()).toEqual([...'àâæçéèêëîïôœùûüÿñáíóú¿¡'].sort());
+    expect(typed.every((t) => t.length === 1 && t === t.normalize('NFC'))).toBe(true);
+    expect(rows.map((row) => row.map((k) => k.action ?? k.text).join(' '))).toEqual([
+      'à á â æ ç è é ê ë',
+      'í î ï ñ ó ô œ ÿ',
+      'shift ù ú û ü ¿ ¡ delete',
+      'letters space . native done',
+    ]);
+    // The same keys for every field that reaches it, Shift or not (the keyboard changes the case).
+    expect(layoutRows('accents', 'password', true)).toEqual(rows);
+  });
+
   it('have a digit row and a Done key on every page', () => {
-    for (const layout of ['latin', 'arabic', 'symbols', 'digits'] as const) {
+    for (const layout of ['latin', 'arabic', 'symbols', 'digits', 'accents'] as const) {
       const keys = layoutRows(layout, 'text', false).flat();
       expect(keys.some((k) => k.action === 'done')).toBe(true);
       expect(keys.some((k) => k.action === 'delete')).toBe(true);
@@ -230,13 +263,13 @@ describe('createScreenKeyboard (step 40e)', () => {
     for (let i = 0; i < 6; i++) r.send(40);
     expect(r.keyboard.isOpen).toBe(true);
     expect(r.focused()).not.toBe('');
-    expect(r.focused()).toBe(r.keyAt(4, 5).textContent);
+    expect(r.focused()).toBe(r.keyAt(4, 6).textContent);
   });
 
   it('draws the space key four times as wide as a letter', () => {
     const r = setup();
     expect(r.keyAt(1, 0).style.flexGrow).toBe('1');
-    expect(r.keyAt(4, 2).style.flexGrow).toBe('4');
+    expect(r.keyAt(4, 3).style.flexGrow).toBe('4');
     expect(r.keyAt(4, 0).style.flexGrow).toBe('1.5');
   });
 
@@ -281,8 +314,8 @@ describe('createScreenKeyboard (step 40e)', () => {
   it('the TV-keyboard key ends the session as native, keeping the text', () => {
     const r = setup();
     r.keyAt(1, 0).click();
-    expect(r.keyAt(4, 4).attributes.get('aria-label')).toBe('TV keyboard');
-    r.keyAt(4, 4).click();
+    expect(r.keyAt(4, 5).attributes.get('aria-label')).toBe('TV keyboard');
+    r.keyAt(4, 5).click();
     expect(r.ends).toEqual(['native']);
     expect(r.input.value).toBe('q');
     expect(r.keyboard.isOpen).toBe(false);
@@ -292,7 +325,7 @@ describe('createScreenKeyboard (step 40e)', () => {
     const r = setup('text', 'en', 3);
     r.keyAt(1, 0).click();
     r.keyAt(1, 1).click();
-    r.keyAt(4, 2).click();
+    r.keyAt(4, 3).click();
     expect(r.input.value).toBe('qw ');
     r.keyAt(1, 2).click();
     expect(r.input.value).toBe('qw ');
@@ -331,7 +364,7 @@ describe('createScreenKeyboard (step 40e)', () => {
 
   it('ends with Done on the Done key and on the IME code 65376, with close on Back and 65385', () => {
     const done = setup();
-    done.keyAt(4, 5).click();
+    done.keyAt(4, 6).click();
     expect(done.ends).toEqual(['done']);
     expect(done.keyboard.isOpen).toBe(false);
     expect(done.doc.body.children).toHaveLength(0);
@@ -363,6 +396,37 @@ describe('createScreenKeyboard (step 40e)', () => {
     expect(r.keyAt(1, 0).textContent).toBe('q');
   });
 
+  it('the accents page types é and ñ, a capital under Shift for one letter, and goes back to letters (step 84b)', () => {
+    const r = setup();
+    const key = r.keyAt(4, 2);
+    expect(key.textContent).toBe('àé');
+    expect(key.className).toContain('is-action');
+    expect(key.attributes.get('aria-label')).toBe('Accented letters');
+    key.click();
+    expect(r.grid.children).toHaveLength(4);
+    expect(r.keyAt(0, 6).textContent).toBe('é');
+    r.keyAt(0, 6).click();
+    r.keyAt(1, 3).click();
+    expect(r.input.value).toBe('éñ');
+    // Shift: the capitals (Œ too), and ¿ stays.
+    r.keyAt(2, 0).click();
+    expect(r.keyAt(2, 0).attributes.get('aria-pressed')).toBe('true');
+    expect(r.keyAt(0, 6).textContent).toBe('É');
+    expect(r.keyAt(1, 6).textContent).toBe('Œ');
+    expect(r.keyAt(2, 5).textContent).toBe('¿');
+    r.keyAt(0, 6).click();
+    // Shift was for one letter.
+    expect(r.keyAt(0, 6).textContent).toBe('é');
+    r.keyAt(0, 6).click();
+    expect(r.input.value).toBe('éñÉé');
+    expect(r.preview()).toBe('éñÉé');
+    // "abc" goes back to the Latin page.
+    expect(r.keyAt(3, 0).textContent).toBe('abc');
+    r.keyAt(3, 0).click();
+    expect(r.grid.children).toHaveLength(5);
+    expect(r.keyAt(1, 0).textContent).toBe('q');
+  });
+
   it('a number field has digits only', () => {
     const r = setup('tel');
     expect(r.grid.children).toHaveLength(4);
@@ -384,15 +448,16 @@ describe('createScreenKeyboard (step 40e)', () => {
   });
 
   it('says its words in the language the app gave', () => {
-    setScreenKeyboardLabels(() => ({ title: 'T', done: 'D', native: 'N', space: 'S', delete: 'X', shift: 'H', symbols: 'Y', letters: 'L', arabic: 'A', latin: 'E' }));
+    setScreenKeyboardLabels(() => ({ title: 'T', done: 'D', native: 'N', space: 'S', delete: 'X', shift: 'H', symbols: 'Y', letters: 'L', arabic: 'A', latin: 'E', accents: 'C' }));
     try {
       const r = setup();
       expect(r.root.attributes.get('aria-label')).toBe('T');
-      expect(r.keyAt(4, 5).textContent).toBe('D');
-      expect(r.keyAt(4, 2).textContent).toBe('S');
+      expect(r.keyAt(4, 6).textContent).toBe('D');
+      expect(r.keyAt(4, 3).textContent).toBe('S');
+      expect(r.keyAt(4, 2).attributes.get('aria-label')).toBe('C');
       expect(r.keyAt(3, 8).attributes.get('aria-label')).toBe('X');
     } finally {
-      setScreenKeyboardLabels(() => ({ title: 'Keyboard', done: 'Done', native: 'TV keyboard', space: 'Space', delete: 'Delete', shift: 'Shift', symbols: 'Numbers and symbols', letters: 'Letters', arabic: 'Arabic letters', latin: 'English letters' }));
+      setScreenKeyboardLabels(() => ({ title: 'Keyboard', done: 'Done', native: 'TV keyboard', space: 'Space', delete: 'Delete', shift: 'Shift', symbols: 'Numbers and symbols', letters: 'Letters', arabic: 'Arabic letters', latin: 'English letters', accents: 'Accented letters' }));
     }
   });
 
@@ -502,7 +567,7 @@ describe('keys drawn as icons (RELAY step 58b)', () => {
     const keys: Array<[number, number, string, string]> = [
       [3, 0, 'shift', 'Shift'],
       [3, 8, 'delete', 'Delete'],
-      [4, 4, 'native', 'TV keyboard'],
+      [4, 5, 'native', 'TV keyboard'],
     ];
     for (const [row, col, action, word] of keys) {
       const key = r.keyAt(row, col);
@@ -523,15 +588,19 @@ describe('keys drawn as icons (RELAY step 58b)', () => {
     expect(r.keyAt(3, 0).attributes.get('aria-pressed')).toBe('true');
     expect(r.keyAt(1, 0).textContent).toBe('Q');
     expect(r.keyAt(1, 0).children).toHaveLength(0);
-    expect(r.keyAt(4, 5).children).toHaveLength(0);
-    expect(r.keyAt(4, 5).textContent).toBe('Done');
+    expect(r.keyAt(4, 6).children).toHaveLength(0);
+    expect(r.keyAt(4, 6).textContent).toBe('Done');
   });
 
-  it('keyFace: a letter (upper-case under Shift on the Latin page), a word, or nothing for an icon', () => {
-    const labels = { title: 'T', done: 'D', native: 'N', space: 'S', delete: 'X', shift: 'H', symbols: 'Y', letters: 'L', arabic: 'A', latin: 'E' };
+  it('keyFace: a letter (upper-case under Shift on the Latin and accents pages), a word, or nothing for an icon', () => {
+    const labels = { title: 'T', done: 'D', native: 'N', space: 'S', delete: 'X', shift: 'H', symbols: 'Y', letters: 'L', arabic: 'A', latin: 'E', accents: 'C' };
     expect(keyFace({ text: 'q' }, labels, 'latin', true)).toBe('Q');
     expect(keyFace({ text: 'q' }, labels, 'latin', false)).toBe('q');
     expect(keyFace({ text: 'ب' }, labels, 'arabic', true)).toBe('ب');
+    expect(keyFace({ text: 'é' }, labels, 'accents', true)).toBe('É');
+    expect(keyFace({ text: 'é' }, labels, 'accents', false)).toBe('é');
+    expect(keyFace({ text: '¿' }, labels, 'accents', true)).toBe('¿');
+    expect(keyFace({ action: 'accents' }, labels, 'latin', false)).toBe('àé');
     expect(keyFace({ action: 'space' }, labels, 'latin', false)).toBe('S');
     expect(keyFace({ action: 'done' }, labels, 'latin', false)).toBe('D');
     expect(keyFace({ action: 'symbols' }, labels, 'latin', false)).toBe('123');
