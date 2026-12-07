@@ -32,6 +32,9 @@ export const LEGAL_CONTACT = 'lablo.iptv@gmail.com';
 /** How long the servers keep what they keep, in days (architecture.md §3.2 "Retention"); the privacy text says the same numbers. */
 export const RETENTION_DAYS = { backup: 180, telemetry: 90, report: 30 } as const;
 
+/** How long an email address that was never confirmed is kept, in hours (RELAY step 83c; the server's `SUBSCRIBE_CONFIRM_MS`). */
+export const EMAIL_CONFIRM_HOURS = 48;
+
 /**
  * GeoNames' credit (RELAY step 69c2): the city list for prayer times (cities.js) is GeoNames' data
  * under CC BY 4.0, whose §3(a)(1) asks for the source, the licence and its address, a note that it
@@ -171,6 +174,13 @@ const EN_PRIVACY: LegalDoc = {
       ],
     },
     {
+      heading: 'Email updates',
+      paragraphs: [
+        'Only if you sign up for them on our website, we keep the email address you give and nothing else about you: it is not linked to any TV, backup, pairing or purchase. Nothing is sent until you confirm it from the mail we send, and an address that is not confirmed is deleted after ' + EMAIL_CONFIRM_HOURS + ' hours.',
+        'Every mail has a link to stop. Using it deletes your address at once.',
+      ],
+    },
+    {
       heading: 'Your rights, contact',
       paragraphs: [
         'You can delete your backup from Settings, and turn off reports at any time. Because we hold no account and no readable data about you, most requests need nothing from us. If you want to ask about your data, write to ' + LEGAL_CONTACT + '.',
@@ -272,6 +282,13 @@ const AR_PRIVACY: LegalDoc = {
       paragraphs: [
         'فقط حين تختار «إرسال تقرير إلى الدعم» يرسل لابلو طراز تلفازك وحالة التطبيق وأحدث الأخطاء، دون معرّف ودون روابط ودون بيانات دخول. وتحصل على رمز دعم تذكره عند مراسلتنا.',
         `يُحتفظ بالتقرير ${RETENTION_DAYS.report} يومًا. يُستخدم عنوان الإنترنت الخاص بك للحدّ من إساءة الاستخدام ولا يُخزَّن.`,
+      ],
+    },
+    {
+      heading: 'رسائل البريد الإلكتروني',
+      paragraphs: [
+        `فقط إن اشتركت فيها عبر موقعنا، نحتفظ بعنوان البريد الإلكتروني الذي تعطيه ولا شيء غيره عنك: لا يرتبط بأي تلفاز أو نسخة احتياطية أو اقتران أو شراء. لا نرسل شيئًا حتى تؤكده من الرسالة التي نرسلها، ويُحذف العنوان غير المؤكد بعد ${EMAIL_CONFIRM_HOURS} ساعة.`,
+        'في كل رسالة رابط للإيقاف، واستخدامه يحذف عنوانك فورًا.',
       ],
     },
     {

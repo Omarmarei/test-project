@@ -268,3 +268,22 @@ model WebOrder {
 
   @@index([createdAt])
 }
+
+/// Someone who asked for Lablo's email updates (RELAY step 83c): the one table that keeps an email
+/// address, and nothing else about them. No link to any TV, household or order. An unconfirmed row
+/// goes `SUBSCRIBE_CONFIRM_MS` (48 h) after its last confirmation mail; unsubscribing deletes it.
+model Subscriber {
+  /// `s` and 32 lowercase hex characters (16 random bytes); the unsubscribe token signs it.
+  id               String    @id
+  /// Trimmed and lower-cased (CHECK `Subscriber_email_lower`).
+  email            String    @unique
+  /// The language its mails are in: the page's when it signed up (en or ar today).
+  lang             String
+  /// b64url(SHA-256) of the token in its latest confirmation mail.
+  confirmTokenHash String    @unique
+  /// When its latest confirmation mail went (the first one's time once confirmed).
+  createdAt        DateTime  @default(now())
+  confirmedAt      DateTime?
+
+  @@index([createdAt])
+}

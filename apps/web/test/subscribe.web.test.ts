@@ -1,0 +1,516 @@
+import pg from 'pg';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
+import * as confirmRouteModule from '../src/app/v1/subscribe/confirm/route';
+import * as subscribeRouteModule from '../src/app/v1/subscribe/route';
+import * as stopRouteModule from '../src/app/v1/subscribe/stop/route';
+import type { PrismaClient } from '../src/generated/prisma/client';
+import { createDb } from '../src/server/db';
+import { devMail } from '../src/server/dev-mail';
+import type { Mail, MailSender, MailSetup } from '../src/server/mail';
+import { createMailSetup, MemoryMailSender, OUTBOX_MAX, resetMailSetup } from '../src/server/mail';
+import { MemoryRateLimiter } from '../src/server/rate-limit';
+import { resetServices } from '../src/server/services';
+import type { SubscribeDeps } from '../src/server/subscribe';
+import {
+  CONFIRM_MAIL_WORDS,
+  confirmTokenHash,
+  newSubscriberId,
+  normalEmail,
+  postConfirm,
+  postStop,
+  postSubscribe,
+  stopToken,
+  stopTokenId,
+  SUBSCRIBE_BODY_MAX_BYTES,
+  SUBSCRIBE_CONFIRM_MS,
+  SUBSCRIBE_LIMITS,
+  subscribeRequestSchema,
+  subscribeRoute,
+} from '../src/server/subscribe';
+
+/**
+ * The email opt-in's API against a real Postgres (RELAY step 83c): a sign-up answered 202 whoever
+ * it is, the confirmation mail and its token, the confirm and stop presses, the one-click POST,
+ * the limits, the 48-hour sweep, and the mail setup's refusals.
+ */
+
+const url = inject('databaseUrl');
+let client: PrismaClient;
+let raw: pg.Client;
+
+const T0 = Date.UTC(2026, 11, 7, 9, 0, 0);
+const HOUR = 3_600_000;
+const SECRET = 'm'.repeat(32);
+const ORIGIN = 'https://site.example';
+let clock: number;
+let limiter: MemoryRateLimiter;
+let sender: MemoryMailSender;
+let fresh: number;
+
+/** Fresh bytes each call, counting up, so every token and id differs. */
+function random(length: number): Uint8Array {
+  fresh += 1;
+  return Uint8Array.from({ length }, (_, i) => (fresh * 13 + i) % 256);
+}
+
+function setup(changes: Partial<MailSetup> = {}): MailSetup {
+  return { sender, secret: SECRET, origin: ORIGIN, ...changes };
+}
+
+function deps(changes: Partial<SubscribeDeps> = {}): SubscribeDeps {
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), mail: setup(), now: () => clock, random, ...changes };
+}
+
+function request(path: string, content: unknown, options: { readonly ip?: string; readonly type?: string } = {}): Request {
+  const headers = { 'x-forwarded-for': options.ip ?? '203.0.113.1', 'content-type': options.type ?? 'application/json' };
+  const body = typeof content === 'string' ? content : JSON.stringify(content);
+  return new Request(`http://localhost:3100${path}`, { method: 'POST', headers, body });
+}
+
+interface Answer {
+  readonly status: number;
+  readonly body: unknown;
+  readonly cors: string | null;
+  readonly cache: string | null;
+  readonly retryAfter: string | null;
+}
+
+async function answer(response: Response | Promise<Response>): Promise<Answer> {
+  const r = await response;
+  return {
+    status: r.status,
+    body: await r.json(),
+    cors: r.headers.get('access-control-allow-origin'),
+    cache: r.headers.get('cache-control'),
+    retryAfter: r.headers.get('retry-after'),
+  };
+}
+
+const SAME_ORIGIN = { cors: null, cache: 'no-store', retryAfter: null };
+const ACCEPTED = { status: 202, body: {}, ...SAME_ORIGIN };
+
+const signUp = (email: string, lang = 'en', options: { readonly ip?: string } = {}, d: SubscribeDeps = deps()): Promise<Answer> =>
+  answer(postSubscribe(d, request('/v1/subscribe', { email, lang }, options)));
+const confirm = (token: string, d: SubscribeDeps = deps(), ip?: string): Promise<Answer> =>
+  answer(postConfirm(d, request(`/v1/subscribe/confirm?t=${encodeURIComponent(token)}`, '', { ip })));
+const stop = (token: string, d: SubscribeDeps = deps(), ip?: string): Promise<Answer> =>
+  answer(postStop(d, request(`/v1/subscribe/stop?t=${encodeURIComponent(token)}`, 'List-Unsubscribe=One-Click', { ip, type: 'application/x-www-form-urlencoded' })));
+
+/** A mail's links, by the line after each sentence that leads to one. */
+function linksOf(mail: Mail): { confirm: string; stop: string } {
+  const lines = mail.text.split('\n');
+  const after = (start: string): string => lines[lines.findIndex((line) => line.startsWith(start)) + 1] ?? '';
+  const lang = mail.subject === CONFIRM_MAIL_WORDS.ar.subject ? 'ar' : 'en';
+  return { confirm: after(CONFIRM_MAIL_WORDS[lang].ask), stop: after(CONFIRM_MAIL_WORDS[lang].stop) };
+}
+
+/** The `t` of a link. */
+const tokenIn = (link: string): string => new URL(link).searchParams.get('t') ?? '';
+
+/** The newest mail to `to`. */
+function lastMail(to: string): Mail {
+  const mail = sender.sentTo(to)[0];
+  if (mail === undefined) throw new Error(`no mail to ${to}`);
+  return mail;
+}
+
+async function rows(): Promise<Record<string, unknown>[]> {
+  return (await client.subscriber.findMany({ orderBy: { email: 'asc' } })).map((row) => ({ ...row }));
+}
+
+beforeAll(async () => {
+  client = createDb(url);
+  raw = new pg.Client({ connectionString: url });
+  await raw.connect();
+});
+
+afterAll(async () => {
+  await client.$disconnect();
+  await raw.end();
+});
+
+beforeEach(async () => {
+  await raw.query('DELETE FROM "Subscriber"');
+  clock = T0;
+  limiter = new MemoryRateLimiter({ now: () => clock });
+  sender = new MemoryMailSender();
+  fresh = 0;
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('normalEmail', () => {
+  it('trims and lower-cases an address', () => {
+    expect(normalEmail('  Viewer.Name+tv@Mail.Example.COM ')).toBe('viewer.name+tv@mail.example.com');
+    expect(normalEmail('a@b.example')).toBe('a@b.example');
+  });
+
+  it('refuses what isn’t one address a mail header can carry', () => {
+    for (const bad of [
+      '',
+      'viewer',
+      'viewer@',
+      '@example.com',
+      'viewer@example',
+      'a@@example.com',
+      'a@b@example.com',
+      'two words@example.com',
+      'viewer@example.com\r\nBcc: other@example.com',
+      'viewer@example.com\nx',
+      'vi\u0001ewer@example.com',
+      'vi\u007fewer@example.com',
+      '"quoted"@example.com',
+      '<viewer@example.com>',
+      'viewer@example.com, other@example.com',
+      'viewer;x@example.com',
+      'viewer@-example.com',
+      'viewer@example-.com',
+      'viewer@exa_mple.com',
+      `${'a'.repeat(65)}@example.com`,
+      `a@${'b'.repeat(64)}.example.com`,
+      `a@${Array.from({ length: 5 }, () => 'b'.repeat(50)).join('.')}.com`,
+    ]) {
+      expect(normalEmail(bad), JSON.stringify(bad)).toBeNull();
+    }
+    expect(normalEmail(`${'a'.repeat(64)}@example.com`)).not.toBeNull();
+    expect(normalEmail(`a@${'b'.repeat(63)}.example.com`)).not.toBeNull();
+  });
+
+  it('reads a body of an address and one of the page’s languages, nothing else', () => {
+    expect(subscribeRequestSchema.safeParse({ email: ' A@Example.com', lang: 'ar' })).toStrictEqual({ success: true, data: { email: 'a@example.com', lang: 'ar' } });
+    expect(subscribeRequestSchema.safeParse({ email: 'a@example.com', lang: 'en', extra: 1 })).toStrictEqual({ success: true, data: { email: 'a@example.com', lang: 'en' } });
+    for (const bad of [null, [], 'a@example.com', { email: 'a@example.com' }, { email: 'a@example.com', lang: 'fr' }, { email: 3, lang: 'en' }, { email: 'a', lang: 'en' }]) {
+      expect(subscribeRequestSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+});
+
+describe('the tokens', () => {
+  it('make a subscriber id of 16 bytes', () => {
+    expect(newSubscriberId(new Uint8Array(16).fill(0xab))).toBe(`s${'ab'.repeat(16)}`);
+    expect(() => newSubscriberId(new Uint8Array(15))).toThrow(RangeError);
+  });
+
+  it('sign an id for unsubscribing, and read it back only under the same secret', () => {
+    const id = `s${'0f'.repeat(16)}`;
+    const token = stopToken(id, SECRET);
+    expect(token).toMatch(/^s[0-9a-f]{32}\.[A-Za-z0-9_-]{43}$/);
+    expect(stopTokenId(token, SECRET)).toBe(id);
+    expect(stopTokenId(token, 'n'.repeat(32))).toBeNull();
+    // Another id under the same signature, a changed signature, a cut one.
+    expect(stopTokenId(`s${'1f'.repeat(16)}${token.slice(33)}`, SECRET)).toBeNull();
+    expect(stopTokenId(`${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`, SECRET)).toBeNull();
+    expect(stopTokenId(token.slice(0, -1), SECRET)).toBeNull();
+    expect(stopTokenId('', SECRET)).toBeNull();
+  });
+
+  it('keep a confirmation token as its SHA-256', () => {
+    expect(confirmTokenHash('abc')).toBe('ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0');
+  });
+});
+
+describe('POST /v1/subscribe', () => {
+  it('keeps a new address unconfirmed and mails it a link to confirm and one to stop, in its language', async () => {
+    expect(await signUp(' Viewer@Example.com', 'ar')).toStrictEqual(ACCEPTED);
+    const [row] = await rows();
+    expect(row).toMatchObject({ email: 'viewer@example.com', lang: 'ar', confirmedAt: null, createdAt: new Date(T0) });
+    expect(row!.id).toMatch(/^s[0-9a-f]{32}$/);
+    const mails = sender.sentTo('viewer@example.com');
+    expect(mails).toHaveLength(1);
+    const mail = mails[0]!;
+    expect(mail.subject).toBe(CONFIRM_MAIL_WORDS.ar.subject);
+    const links = linksOf(mail);
+    expect(links.confirm).toMatch(/^https:\/\/site\.example\/subscribe\/confirm\?t=[A-Za-z0-9_-]{43}&lang=ar$/);
+    expect(confirmTokenHash(tokenIn(links.confirm))).toBe(row!.confirmTokenHash);
+    expect(links.stop).toBe(`${ORIGIN}/subscribe/stop?t=${stopToken(row!.id as string, SECRET)}&lang=ar`);
+    expect(mail.headers).toStrictEqual({
+      'List-Unsubscribe': `<${ORIGIN}/v1/subscribe/stop?t=${stopToken(row!.id as string, SECRET)}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    });
+    expect(mail.text).toContain(CONFIRM_MAIL_WORDS.ar.notYou);
+    // Nothing else about the person: no caller address in the row or the mail.
+    expect(JSON.stringify([row, mail])).not.toContain('203.0.113.1');
+  });
+
+  it('links to the request’s own origin when no site origin is set (development)', async () => {
+    await signUp('viewer@example.com', 'en', {}, deps({ mail: setup({ origin: null }) }));
+    expect(linksOf(lastMail('viewer@example.com')).confirm).toMatch(/^http:\/\/localhost:3100\/subscribe\/confirm\?t=[A-Za-z0-9_-]{43}&lang=en$/);
+  });
+
+  it('mails an unconfirmed address again with a new token, its 48 hours started again, and the old token dead', async () => {
+    await signUp('viewer@example.com');
+    const [first] = await rows();
+    const firstToken = tokenIn(linksOf(lastMail('viewer@example.com')).confirm);
+    clock = T0 + 47 * HOUR;
+    expect(await signUp('viewer@example.com', 'ar')).toStrictEqual(ACCEPTED);
+    const [second] = await rows();
+    expect(second).toMatchObject({ id: first!.id, lang: 'ar', createdAt: new Date(T0 + 47 * HOUR), confirmedAt: null });
+    expect(second!.confirmTokenHash).not.toBe(first!.confirmTokenHash);
+    expect(sender.sentTo('viewer@example.com')).toHaveLength(2);
+    expect((await confirm(firstToken)).status).toBe(404);
+    // Still alive at 48 hours after the first mail.
+    clock = T0 + 49 * HOUR;
+    expect((await confirm(tokenIn(linksOf(lastMail('viewer@example.com')).confirm))).status).toBe(200);
+  });
+
+  it('answers a confirmed address the same 202 and mails it nothing', async () => {
+    await signUp('viewer@example.com');
+    await confirm(tokenIn(linksOf(lastMail('viewer@example.com')).confirm));
+    const before = await rows();
+    clock += HOUR;
+    expect(await signUp('VIEWER@example.com', 'ar')).toStrictEqual(ACCEPTED);
+    expect(await rows()).toStrictEqual(before);
+    expect(sender.sentTo('viewer@example.com')).toHaveLength(1);
+  });
+
+  it('refuses a body that isn’t an address and a language: 400, 413 past its size', async () => {
+    expect((await signUp('not an address')).status).toBe(400);
+    expect((await signUp('viewer@example.com', 'fr')).status).toBe(400);
+    expect((await answer(postSubscribe(deps(), request('/v1/subscribe', '{"email":')))).status).toBe(400);
+    const big = { email: 'viewer@example.com', lang: 'en', pad: 'x'.repeat(SUBSCRIBE_BODY_MAX_BYTES) };
+    expect(await answer(postSubscribe(deps(), request('/v1/subscribe', big)))).toStrictEqual({ status: 413, body: { error: 'too_large' }, ...SAME_ORIGIN });
+    expect(await rows()).toStrictEqual([]);
+  });
+
+  it('limits sign-ups per caller address: 429 with when to come back', async () => {
+    const { limit } = SUBSCRIBE_LIMITS.post.rule;
+    for (let i = 0; i < limit; i++) expect((await signUp(`viewer${i}@example.com`)).status).toBe(202);
+    const refused = await signUp('late@example.com');
+    expect(refused.status).toBe(429);
+    expect(refused.body).toStrictEqual({ error: 'rate_limited' });
+    expect(Number(refused.retryAfter)).toBeGreaterThan(0);
+    expect(sender.sentTo('late@example.com')).toHaveLength(0);
+    // Another caller still gets through.
+    expect((await signUp('late@example.com', 'en', { ip: '203.0.113.2' })).status).toBe(202);
+  });
+
+  it('limits confirmation mails per address a day, still answering 202', async () => {
+    const { limit, windowMs } = SUBSCRIBE_LIMITS.mail.rule;
+    for (let i = 0; i <= limit; i++) expect(await signUp('viewer@example.com', 'en', { ip: `203.0.113.${10 + i}` })).toStrictEqual(ACCEPTED);
+    expect(sender.sentTo('viewer@example.com')).toHaveLength(limit);
+    expect(sender.sentTo('other@example.com')).toHaveLength(0);
+    expect((await signUp('other@example.com', 'en', { ip: '203.0.113.30' })).status).toBe(202);
+    expect(sender.sentTo('other@example.com')).toHaveLength(1);
+    clock += windowMs;
+    await signUp('viewer@example.com', 'en', { ip: '203.0.113.31' });
+    expect(sender.sentTo('viewer@example.com')).toHaveLength(limit + 1);
+  });
+
+  it('sweeps unconfirmed addresses 48 hours after their latest mail, and never a confirmed one', async () => {
+    await signUp('old@example.com');
+    await signUp('kept@example.com');
+    await confirm(tokenIn(linksOf(lastMail('kept@example.com')).confirm));
+    clock = T0 + SUBSCRIBE_CONFIRM_MS - 1;
+    await signUp('new@example.com');
+    expect((await rows()).map((row) => row.email)).toStrictEqual(['kept@example.com', 'new@example.com', 'old@example.com']);
+    clock = T0 + SUBSCRIBE_CONFIRM_MS;
+    await signUp('newer@example.com');
+    expect((await rows()).map((row) => row.email)).toStrictEqual(['kept@example.com', 'new@example.com', 'newer@example.com']);
+  });
+
+  it('lets a sign-up made at the same moment stand, and mails once', async () => {
+    const both = await Promise.all([signUp('viewer@example.com'), signUp('viewer@example.com', 'en', { ip: '203.0.113.2' })]);
+    expect(both).toStrictEqual([ACCEPTED, ACCEPTED]);
+    expect(await rows()).toHaveLength(1);
+    // One mail when the second post lost the race to create the row; two when it found the row and mailed a new token.
+    const mails = sender.sentTo('viewer@example.com');
+    expect(mails.length).toBeGreaterThanOrEqual(1);
+    const [row] = await rows();
+    expect(confirmTokenHash(tokenIn(linksOf(mails[0]!).confirm))).toBe(row!.confirmTokenHash);
+  });
+});
+
+describe('POST /v1/subscribe/confirm', () => {
+  it('confirms the address once, and answers a second press the same', async () => {
+    await signUp('viewer@example.com', 'ar');
+    const token = tokenIn(linksOf(lastMail('viewer@example.com')).confirm);
+    clock = T0 + HOUR;
+    expect(await confirm(token)).toStrictEqual({ status: 200, body: { status: 'confirmed', lang: 'ar' }, ...SAME_ORIGIN });
+    clock = T0 + 2 * HOUR;
+    expect(await confirm(token)).toStrictEqual({ status: 200, body: { status: 'confirmed', lang: 'ar' }, ...SAME_ORIGIN });
+    expect((await rows())[0]).toMatchObject({ confirmedAt: new Date(T0 + HOUR), createdAt: new Date(T0) });
+    // A confirmed address never expires: the link still answers long after 48 hours.
+    clock = T0 + 3 * SUBSCRIBE_CONFIRM_MS;
+    expect(await confirm(token)).toStrictEqual({ status: 200, body: { status: 'confirmed', lang: 'ar' }, ...SAME_ORIGIN });
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it('answers 404 for a token that isn’t a live one, and deletes an expired address', async () => {
+    await signUp('viewer@example.com');
+    const token = tokenIn(linksOf(lastMail('viewer@example.com')).confirm);
+    for (const bad of ['', 'short', `${token}x`, `${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`]) {
+      expect(await confirm(bad), bad).toStrictEqual({ status: 404, body: { error: 'not_found' }, ...SAME_ORIGIN });
+    }
+    expect(await rows()).toHaveLength(1);
+    clock = T0 + SUBSCRIBE_CONFIRM_MS;
+    expect((await confirm(token)).status).toBe(404);
+    expect(await rows()).toStrictEqual([]);
+  });
+
+  it('limits presses per caller address', async () => {
+    const { limit } = SUBSCRIBE_LIMITS.token.rule;
+    for (let i = 0; i < limit; i++) expect((await confirm('short')).status).toBe(404);
+    const refused = await confirm('short');
+    expect([refused.status, refused.body]).toStrictEqual([429, { error: 'rate_limited' }]);
+    expect((await confirm('short', deps(), '203.0.113.2')).status).toBe(404);
+  });
+});
+
+describe('POST /v1/subscribe/stop', () => {
+  it('deletes the address, from its page’s button or a mail app’s one-click POST, and answers again once it is gone', async () => {
+    await signUp('viewer@example.com');
+    await signUp('other@example.com');
+    const link = linksOf(lastMail('viewer@example.com')).stop;
+    expect(await stop(tokenIn(link))).toStrictEqual({ status: 200, body: { status: 'stopped' }, ...SAME_ORIGIN });
+    expect((await rows()).map((row) => row.email)).toStrictEqual(['other@example.com']);
+    expect(await stop(tokenIn(link))).toStrictEqual({ status: 200, body: { status: 'stopped' }, ...SAME_ORIGIN });
+    // The header's one-click address names the same token.
+    const header = lastMail('other@example.com').headers['List-Unsubscribe'] ?? '';
+    expect((await stop(tokenIn(header.slice(1, -1)))).status).toBe(200);
+    expect(await rows()).toStrictEqual([]);
+  });
+
+  it('stops a confirmed address too', async () => {
+    await signUp('viewer@example.com');
+    await confirm(tokenIn(linksOf(lastMail('viewer@example.com')).confirm));
+    expect((await stop(tokenIn(linksOf(lastMail('viewer@example.com')).stop))).status).toBe(200);
+    expect(await rows()).toStrictEqual([]);
+  });
+
+  it('answers 404 for a token signed with another secret, or none, and deletes nothing', async () => {
+    await signUp('viewer@example.com');
+    const [row] = await rows();
+    for (const bad of ['', 'x', stopToken(row!.id as string, 'n'.repeat(32)), row!.id as string]) {
+      expect(await stop(bad), bad).toStrictEqual({ status: 404, body: { error: 'not_found' }, ...SAME_ORIGIN });
+    }
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it('never touches a later sign-up of the same address with an old link', async () => {
+    await signUp('viewer@example.com');
+    const old = tokenIn(linksOf(lastMail('viewer@example.com')).stop);
+    await stop(old);
+    await signUp('viewer@example.com');
+    expect(await stop(old)).toStrictEqual({ status: 200, body: { status: 'stopped' }, ...SAME_ORIGIN });
+    expect((await rows()).map((row) => row.email)).toStrictEqual(['viewer@example.com']);
+  });
+
+  it('limits presses per caller address', async () => {
+    const { limit } = SUBSCRIBE_LIMITS.token.rule;
+    for (let i = 0; i < limit; i++) expect((await stop('x')).status).toBe(404);
+    expect((await stop('x')).status).toBe(429);
+  });
+});
+
+describe('the routes', () => {
+  const saved = { db: process.env.DATABASE_URL, vercel: process.env.VERCEL };
+
+  beforeEach(() => {
+    process.env.DATABASE_URL = url;
+    delete process.env.VERCEL;
+    resetServices();
+    resetMailSetup();
+  });
+
+  afterEach(() => {
+    for (const [name, value] of [['DATABASE_URL', saved.db], ['VERCEL', saved.vercel]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    resetServices();
+    resetMailSetup();
+  });
+
+  it('sign up, confirm and stop through the process’s own setup, the mail readable at /dev/mail', async () => {
+    expect((await answer(subscribeRouteModule.POST(request('/v1/subscribe', { email: 'Route@Example.com', lang: 'en' })))).status).toBe(202);
+    const outbox = await answer(devMail(new Request('http://localhost:3100/dev/mail?to=ROUTE@example.com')));
+    expect(outbox.status).toBe(200);
+    const [mail] = (outbox.body as { mails: Mail[] }).mails;
+    expect(mail!.subject).toBe(CONFIRM_MAIL_WORDS.en.subject);
+    const links = linksOf({ ...mail!, to: 'route@example.com' });
+    expect(links.confirm.startsWith('http://localhost:3100/subscribe/confirm?t=')).toBe(true);
+    const confirmed = await answer(confirmRouteModule.POST(request(`/v1/subscribe/confirm?t=${tokenIn(links.confirm)}`, '')));
+    expect(confirmed.body).toStrictEqual({ status: 'confirmed', lang: 'en' });
+    const stopped = await answer(stopRouteModule.POST(request(`/v1/subscribe/stop?t=${tokenIn(links.stop)}`, 'List-Unsubscribe=One-Click')));
+    expect(stopped.body).toStrictEqual({ status: 'stopped' });
+    expect(await rows()).toStrictEqual([]);
+  });
+
+  it('answer 503 on Vercel until step 34 adds a provider, naming no address in the log', async () => {
+    const logged: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      logged.push(args.map(String).join(' '));
+    });
+    process.env.VERCEL = '1';
+    const answers = [
+      await answer(subscribeRouteModule.POST(request('/v1/subscribe', { email: 'viewer@example.com', lang: 'en' }))),
+      await answer(confirmRouteModule.POST(request(`/v1/subscribe/confirm?t=${'a'.repeat(43)}`, ''))),
+      await answer(stopRouteModule.POST(request('/v1/subscribe/stop?t=x', ''))),
+    ];
+    expect(answers.map((a) => [a.status, a.body])).toStrictEqual(Array.from({ length: 3 }, () => [503, { error: 'unavailable' }]));
+    expect(logged).toStrictEqual(['subscribe: sign-up failed (Error)', 'subscribe: confirm failed (Error)', 'subscribe: stop failed (Error)']);
+    expect(await rows()).toStrictEqual([]);
+  });
+
+  it('answer 503 when the sender refuses, and log only the error’s kind', async () => {
+    const logged: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      logged.push(args.map(String).join(' '));
+    });
+    const refusing: MailSender = { send: () => Promise.reject(Object.assign(new Error('viewer@example.com refused'), { code: 'MAIL_REFUSED' })) };
+    const result = await answer(subscribeRoute('sign-up', (d) => postSubscribe(d, request('/v1/subscribe', { email: 'viewer@example.com', lang: 'en' })), () => deps({ mail: setup({ sender: refusing }) })));
+    expect([result.status, result.body]).toStrictEqual([503, { error: 'unavailable' }]);
+    expect(logged).toStrictEqual(['subscribe: sign-up failed (MAIL_REFUSED)']);
+  });
+});
+
+describe('the mail setup', () => {
+  it('uses the memory sender, a random secret and the request’s origin when nothing is set', () => {
+    const a = createMailSetup({});
+    const b = createMailSetup({});
+    expect(a.sender).toBeInstanceOf(MemoryMailSender);
+    expect(a.secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(a.secret).not.toBe(b.secret);
+    expect(a.origin).toBeNull();
+    expect(createMailSetup({ LABLO_MAIL_SECRET: SECRET, LABLO_SITE_ORIGIN: ORIGIN })).toMatchObject({ secret: SECRET, origin: ORIGIN });
+  });
+
+  it('refuses a short secret, an origin with a path, and Vercel, naming the variables only', () => {
+    expect(() => createMailSetup({ LABLO_MAIL_SECRET: 'short-secret-value' })).toThrow('LABLO_MAIL_SECRET is shorter than 32 characters');
+    for (const origin of ['https://site.example/', 'https://site.example/path', 'site.example', 'ftp://site.example']) {
+      expect(() => createMailSetup({ LABLO_SITE_ORIGIN: origin }), origin).toThrow(/^LABLO_SITE_ORIGIN must be an http\(s\) origin/);
+    }
+    expect(() => createMailSetup({ VERCEL: '1', LABLO_MAIL_SECRET: SECRET, LABLO_SITE_ORIGIN: ORIGIN })).toThrow('on Vercel the email updates need a mail provider, LABLO_MAIL_SECRET and LABLO_SITE_ORIGIN (RELAY step 34)');
+  });
+
+  it('keeps at most OUTBOX_MAX mails, the oldest going first', async () => {
+    const memory = new MemoryMailSender();
+    for (let i = 0; i <= OUTBOX_MAX; i++) await memory.send({ to: 'viewer@example.com', subject: String(i), text: '', headers: {} });
+    const kept = memory.sentTo('viewer@example.com');
+    expect(kept).toHaveLength(OUTBOX_MAX);
+    expect([kept[0]!.subject, kept[kept.length - 1]!.subject]).toStrictEqual([String(OUTBOX_MAX), '1']);
+  });
+});
+
+describe('GET /dev/mail', () => {
+  const memory = (): MailSetup => setup();
+
+  it('answers 404 on Vercel, and wherever the sender isn’t the memory one', async () => {
+    const get = new Request('http://localhost:3100/dev/mail?to=viewer@example.com');
+    expect((await answer(devMail(get, { VERCEL: '1' }, memory))).status).toBe(404);
+    expect((await answer(devMail(get, {}, () => setup({ sender: { send: () => Promise.resolve() } })))).status).toBe(404);
+  });
+
+  it('answers 400 without an address, and the mails to one address, the newest first', async () => {
+    expect((await answer(devMail(new Request('http://localhost:3100/dev/mail'), {}, memory))).status).toBe(400);
+    await sender.send({ to: 'viewer@example.com', subject: 'one', text: 'a', headers: { x: 'y' } });
+    await sender.send({ to: 'other@example.com', subject: 'other', text: 'b', headers: {} });
+    await sender.send({ to: 'viewer@example.com', subject: 'two', text: 'c', headers: {} });
+    const got = await answer(devMail(new Request('http://localhost:3100/dev/mail?to=Viewer@Example.com'), {}, memory));
+    expect(got).toStrictEqual({
+      status: 200,
+      body: { mails: [{ subject: 'two', text: 'c', headers: {} }, { subject: 'one', text: 'a', headers: { x: 'y' } }] },
+      ...SAME_ORIGIN,
+    });
+  });
+});

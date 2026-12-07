@@ -90,7 +90,7 @@ describe('the about pages (RELAY step 40d)', () => {
       expect(nav.top.zone('actions')).toMatchObject({ count: DOC_BUTTONS.length });
       expect(page.doc.value).toBe(i === 1 ? 'terms' : 'privacy');
       expect(page.page.value).toBe(0);
-      expect(page.pages(page.doc.value)).toBe(i === 1 ? 6 : 7);
+      expect(page.pages(page.doc.value)).toBe(i === 1 ? 6 : 8);
     }
   });
 
@@ -104,16 +104,16 @@ describe('the about pages (RELAY step 40d)', () => {
     nav.handle('OK');
     expect(page.page.value).toBe(0);
     nav.top.focus('actions', 1);
-    for (let n = 1; n <= 6; n++) {
+    for (let n = 1; n <= 7; n++) {
       nav.handle('OK');
       expect(page.page.value).toBe(n);
     }
     // Next on the last page does nothing.
     nav.handle('OK');
-    expect(page.page.value).toBe(6);
+    expect(page.page.value).toBe(7);
     nav.top.focus('actions', 0);
     nav.handle('OK');
-    expect(page.page.value).toBe(5);
+    expect(page.page.value).toBe(6);
     nav.top.focus('actions', 2);
     nav.handle('OK');
     expect(nav.snapshot()).toMatchObject({ screen: ABOUT_SCREEN, index: 2 });
