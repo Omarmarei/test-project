@@ -274,16 +274,23 @@ function showingText(page: Page) {
   });
 }
 
+/** Settings › "Player"'s track languages in OK order from the app's (step 84b), and the stream's names for them. */
+const TRACK_ORDER = ['ar', 'en', 'fr', 'es'] as const;
+const STREAM_AUDIO = { ara: 'ar', eng: 'en', spa: 'es' } as const;
+
 for (const { locale, audio, subtitles } of [
   { locale: 'en-US', audio: 'ara', subtitles: 'en' },
   { locale: 'ar-SA', audio: 'eng', subtitles: 'ar' },
+  // A language the app's own two aren't (step 84b): Spanish sound, French subtitles.
+  { locale: 'en-US', audio: 'spa', subtitles: 'fr' },
 ] as const) {
-  test(`Settings › "Player"'s languages on real tracks (step 38d3): the sound and the subtitles chosen there, not the app's language (${locale})`, async ({ page }) => {
+  test(`Settings › "Player"'s languages on real tracks (step 38d3): the sound and the subtitles chosen there, not the app's language (${locale}, ${audio}, ${subtitles})`, async ({ page }) => {
     test.setTimeout(150_000);
     const errors = trackErrors(page);
     const next = locale === 'ar-SA' ? 'LEFT' : 'RIGHT';
-    // Desktop Chromium lists no in-band subtitles: the stage's <video> gets two text tracks, Arabic
-    // and English (as webOS's <video> lists a stream's), before the stream's tracks are read.
+    // Desktop Chromium lists no in-band subtitles: the stage's <video> gets three text tracks,
+    // Arabic, English and French (as webOS's <video> lists a stream's), before the stream's tracks
+    // are read.
     await page.addInitScript(() => {
       new MutationObserver(() => {
         const v = document.querySelector('#stage video') as (HTMLVideoElement & { labloTracks?: boolean }) | null;
@@ -291,6 +298,7 @@ for (const { locale, audio, subtitles } of [
         v.labloTracks = true;
         v.addTextTrack('subtitles', 'Arabic', 'ar');
         v.addTextTrack('subtitles', 'English', 'en');
+        v.addTextTrack('subtitles', 'French', 'fr');
       }).observe(document, { childList: true, subtree: true });
     });
     // Channel 104 (row 5) answers with the multi-audio MKV (AAC ara, eng, spa; ara is its default).
@@ -298,17 +306,16 @@ for (const { locale, audio, subtitles } of [
     await page.route(`**/live/${U}/${P}/104.*`, (route) => route.fulfill({ status: 302, headers: { location: mkv } }));
     const remote = new RemoteDriver(page);
     await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
-    // Settings › "Player": the audio language the app's language isn't (OK: Arabic, OK again: English).
+    // Settings › "Player": an audio language the app's language isn't (OK round Arabic, English,
+    // French, Spanish).
     await openSettings(remote, next);
     await toSettingsRow(remote, 'player');
     await remote.go('OK', 'player-settings/rows/0');
-    await remote.press('OK');
-    if (audio === 'eng') await remote.press('OK');
-    await expect(page.getByTestId('player-settings-audio')).toHaveAttribute('data-value', audio === 'ara' ? 'ar' : 'en');
-    // The subtitles: OK round to Arabic, then English.
+    for (let i = 0; i <= TRACK_ORDER.indexOf(STREAM_AUDIO[audio]); i += 1) await remote.press('OK');
+    await expect(page.getByTestId('player-settings-audio')).toHaveAttribute('data-value', STREAM_AUDIO[audio]);
+    // The subtitles: OK round to theirs, the same way.
     await remote.go('DOWN', 'player-settings/rows/1');
-    await remote.press('OK');
-    if (subtitles === 'en') await remote.press('OK');
+    for (let i = 0; i <= TRACK_ORDER.indexOf(subtitles); i += 1) await remote.press('OK');
     await expect(page.getByTestId('player-settings-subtitles')).toHaveAttribute('data-value', subtitles);
     await remote.go('BACK', settingsRow('player'));
     await remote.go('BACK', 'live/header/5');
@@ -325,7 +332,7 @@ for (const { locale, audio, subtitles } of [
     expect(await enabledAudio(page)).toEqual([audio]);
     await remote.press('SUBTITLES');
     // (Each row by its track's id: the <video>'s index.)
-    await expect(page.getByTestId(`tracks-text-${subtitles === 'ar' ? 0 : 1}`)).toHaveAttribute('data-selected', 'true');
+    await expect(page.getByTestId(`tracks-text-${TRACK_ORDER.indexOf(subtitles)}`)).toHaveAttribute('data-selected', 'true');
     await expect(page.getByTestId('tracks-text-off')).toHaveAttribute('data-selected', 'false');
     await remote.press('BACK');
     await expect(player).toHaveAttribute('data-menu', 'false');

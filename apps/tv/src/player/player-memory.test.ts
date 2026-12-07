@@ -209,14 +209,17 @@ describe('createPlayerMemory', () => {
     expect(memory.recent()).toEqual([]);
   });
 
-  it('keeps the languages Settings › "Player" chose (step 38d3): Arabic or English, `null` taking the choice away', () => {
+  it('keeps the languages Settings › "Player" chose (step 38d3): one of the app\'s, `null` taking the choice away', () => {
     const { memory, edits } = rig();
-    expect(TRACK_LANGS).toEqual(['ar', 'en']);
+    expect(TRACK_LANGS).toEqual(['ar', 'en', 'fr', 'es']);
     expect([memory.audioLang(), memory.subtitleLang()]).toEqual([null, null]);
     memory.load(profile({ audioLang: 'ar', subtitleLang: 'en' }));
     expect([memory.audioLang(), memory.subtitleLang()]).toEqual(['ar', 'en']);
-    // What isn't one of the app's two languages is no choice.
-    for (const stored of ['fr', 'off', 'AR', '', 1, null]) {
+    // French and Spanish too (step 84b).
+    memory.load(profile({ audioLang: 'fr', subtitleLang: 'es' }));
+    expect([memory.audioLang(), memory.subtitleLang()]).toEqual(['fr', 'es']);
+    // What isn't one of the app's languages is no choice.
+    for (const stored of ['de', 'fr-CA', 'off', 'AR', '', 1, null]) {
       memory.load(profile({ audioLang: stored, subtitleLang: stored }));
       expect([memory.audioLang(), memory.subtitleLang()]).toEqual([null, null]);
     }

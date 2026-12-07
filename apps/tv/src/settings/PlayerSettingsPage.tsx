@@ -41,9 +41,11 @@ const DENSITY_TEXT: Readonly<Record<Density, MessageKey>> = { normal: 'appearanc
 const LOGOS_TEXT: Readonly<Record<Logos, MessageKey>> = { off: 'appearance.logos.off', small: 'appearance.logos.small', large: 'appearance.logos.large' };
 const VIEW_TEXT: Readonly<Record<ChannelView, MessageKey>> = { list: 'appearance.view.list', grid: 'appearance.view.grid' };
 
+const TRACK_LANG_TEXT: Readonly<Record<TrackLang, MessageKey>> = { ar: 'lang.ar', en: 'lang.en', fr: 'lang.fr', es: 'lang.es' };
+
 /** A track language in words; `none` for `null` ("Same as the app", "Off"). */
 function langText(t: AppI18n['t'], lang: TrackLang | null, none: string): string {
-  return lang === null ? none : t(lang === 'ar' ? 'lang.ar' : 'lang.en');
+  return lang === null ? none : t(TRACK_LANG_TEXT[lang]);
 }
 
 /** A row's name, its value and the line under it. */

@@ -6,6 +6,7 @@ import { CAPTION_BACKGROUNDS, CAPTION_COLORS, CHANNEL_VIEWS, DENSITIES, LOGO_SIZ
 import type { SleepTimer } from '../player/watch-guard';
 import { DEFAULT_STILL_HOURS, SLEEP_MINUTES, STILL_HOURS } from '../player/watch-guard';
 import { BUFFER_MODES } from '../player/play-tuning';
+import { TRACK_LANGS } from '../player/player-memory';
 import type { PlayerValues } from './player-settings';
 import { APPEARANCE_ROWS, APPEARANCE_SCREEN, CLOCK_CHOICES, PLAYER_ACCESS_ROWS, PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_ROWS, PLAYER_SETTINGS_SCREEN, SLEEP_CHOICES, STILL_CHOICES, TRACK_CHOICES, createPlayerSettings, nextValue } from './player-settings';
 
@@ -92,7 +93,8 @@ describe('Settings › "Player" (RELAY step 38d3)', () => {
     // Step 55: "Accessibility" last, which opens step 43's three rows on a page of their own; step 67c2's "Preview while browsing" before it.
     expect(PLAYER_SETTINGS_ROWS).toEqual(['audio', 'subtitles', 'size', 'picture', 'clock', 'still', 'sleep', 'buffer', 'preview', 'access']);
     expect(PLAYER_ACCESS_ROWS).toEqual(['captionBg', 'captionColor', 'largeText']);
-    expect(TRACK_CHOICES).toEqual([null, 'ar', 'en']);
+    expect(TRACK_CHOICES).toEqual([null, ...TRACK_LANGS]);
+    expect(TRACK_CHOICES).toEqual([null, 'ar', 'en', 'fr', 'es']);
     expect(CLOCK_CHOICES).toEqual([false, true]);
     // Nothing read before it opens.
     expect(t.options.modes).not.toHaveBeenCalled();
@@ -116,13 +118,13 @@ describe('Settings › "Player" (RELAY step 38d3)', () => {
   it('goes round each row on OK, telling main each new value once', () => {
     const t = setup(START);
     t.page.open();
-    t.press('OK', 'OK', 'OK');
+    t.press('OK', 'OK', 'OK', 'OK', 'OK');
     expect(t.page.audio.value).toBeNull();
-    expect(t.told).toEqual(['audio ar', 'audio en', 'audio null']);
+    expect(t.told).toEqual(['audio ar', 'audio en', 'audio fr', 'audio es', 'audio null']);
     t.told.length = 0;
-    t.press('DOWN', 'OK', 'OK', 'OK');
+    t.press('DOWN', 'OK', 'OK', 'OK', 'OK', 'OK');
     expect(t.at()).toBe('player-settings · rows 1');
-    expect(t.told).toEqual(['subtitles ar', 'subtitles en', 'subtitles null']);
+    expect(t.told).toEqual(['subtitles ar', 'subtitles en', 'subtitles fr', 'subtitles es', 'subtitles null']);
     t.told.length = 0;
     t.press('DOWN', 'OK', 'OK', 'OK');
     expect(t.told).toEqual(['size l', 'size s', 'size m']);
@@ -156,13 +158,13 @@ describe('Settings › "Player" (RELAY step 38d3)', () => {
   it('steps by RIGHT towards the end in English, stopping there; LEFT back towards the start', () => {
     const t = setup(START);
     t.page.open();
-    t.press('RIGHT', 'RIGHT', 'RIGHT');
-    expect(t.page.audio.value).toBe('en');
+    t.press('RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT');
+    expect(t.page.audio.value).toBe('es');
     // The end told nothing more.
-    expect(t.told).toEqual(['audio ar', 'audio en']);
-    t.press('LEFT', 'LEFT', 'LEFT');
+    expect(t.told).toEqual(['audio ar', 'audio en', 'audio fr', 'audio es']);
+    t.press('LEFT', 'LEFT', 'LEFT', 'LEFT', 'LEFT');
     expect(t.page.audio.value).toBeNull();
-    expect(t.told).toEqual(['audio ar', 'audio en', 'audio ar', 'audio null']);
+    expect(t.told).toEqual(['audio ar', 'audio en', 'audio fr', 'audio es', 'audio fr', 'audio en', 'audio ar', 'audio null']);
     // The focus stays on the row.
     expect(t.at()).toBe('player-settings · rows 0');
     t.told.length = 0;

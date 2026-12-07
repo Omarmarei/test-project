@@ -55,9 +55,9 @@ export interface AppPlayerDeps {
 }
 
 /**
- * The track languages for a UI language tag (RELAY step 20b): sound in the UI's language, then the
- * other one the app speaks (Arabic and English); no subtitles until the user turns them on (the
- * settings screen sets the lists later).
+ * The track languages for a UI language tag (RELAY step 20b): sound in the UI's language, then
+ * English, then Arabic, each once; no subtitles until the user turns them on (the settings screen
+ * sets the lists later).
  */
 export function uiTrackPreferences(tag: string): TrackPreferences {
   const ui = normalizeLang(tag);
@@ -67,13 +67,19 @@ export function uiTrackPreferences(tag: string): TrackPreferences {
 
 /**
  * The track languages to prefer (RELAY step 38d3): the audio language chosen in Settings ›
- * "Player" first, then the app's other one (`null`: the UI's language's, `uiTrackPreferences`);
- * the subtitles in the language chosen there (`null`: none turned on).
+ * "Player" first, then the UI's language, English and Arabic, each once (step 84b; `null`: the
+ * UI's language's, `uiTrackPreferences`); the subtitles in the language chosen there (`null`: none
+ * turned on).
  */
 export function trackPreferences(audio: TrackLang | null, text: TrackLang | null, tag: string): TrackPreferences {
   const guess = uiTrackPreferences(tag);
+  const chosen: string[] = [];
+  if (audio !== null) {
+    const order = [audio, normalizeLang(tag), 'en', 'ar'];
+    for (let i = 0; i < order.length; i++) if (order[i] !== '' && chosen.indexOf(order[i]!) === -1) chosen.push(order[i]!);
+  }
   return {
-    audio: audio === null ? guess.audio : [audio, audio === 'ar' ? 'en' : 'ar'],
+    audio: audio === null ? guess.audio : chosen,
     text: text === null ? guess.text : [text],
   };
 }

@@ -128,17 +128,21 @@ for (const { locale, tag } of [
       // Audio: OK, from the app's language to Arabic.
       await remote.press('OK');
       await expect(page.getByTestId('player-settings-audio')).toHaveAttribute('data-value', 'ar');
-      // Subtitles: towards the reading end, Arabic then English, and no further; then back to Arabic.
+      // Subtitles: towards the reading end, Arabic, English, French then Spanish (step 84b), and no
+      // further; then back to Arabic.
       await remote.go('DOWN', 'player-settings/rows/1');
-      await remote.press(next);
-      await expect(page.getByTestId('player-settings-subtitles')).toHaveAttribute('data-value', 'ar');
-      await remote.press(next);
-      await expect(page.getByTestId('player-settings-subtitles')).toHaveAttribute('data-value', 'en');
+      for (const lang of ['ar', 'en', 'fr', 'es']) {
+        await remote.press(next);
+        await expect(page.getByTestId('player-settings-subtitles')).toHaveAttribute('data-value', lang);
+      }
+      if (words !== null) await expect(page.getByTestId('player-settings-subtitles')).toContainText(words['lang.es']);
       await remote.press(next);
       await remote.expectFocus('player-settings/rows/1');
-      await expect(page.getByTestId('player-settings-subtitles')).toHaveAttribute('data-value', 'en');
-      await remote.press(back);
-      await expect(page.getByTestId('player-settings-subtitles')).toHaveAttribute('data-value', 'ar');
+      await expect(page.getByTestId('player-settings-subtitles')).toHaveAttribute('data-value', 'es');
+      for (const lang of ['fr', 'en', 'ar']) {
+        await remote.press(back);
+        await expect(page.getByTestId('player-settings-subtitles')).toHaveAttribute('data-value', lang);
+      }
       // Size: one step larger.
       await remote.go('DOWN', 'player-settings/rows/2');
       await remote.press(next);
@@ -193,9 +197,8 @@ for (const { locale, tag } of [
       await toSettingsRow(remote, 'player');
       await remote.go('OK', 'player-settings/rows/0');
       expect(await values(page)).toEqual(['ar', 'ar', 'l', 'stretch']);
-      // Back to the app's language: OK twice more round Arabic, English, the app's.
-      await remote.press('OK');
-      await remote.press('OK');
+      // Back to the app's language: OK four times more round Arabic, English, French, Spanish, the app's.
+      for (let i = 0; i < 4; i += 1) await remote.press('OK');
       await expect(page.getByTestId('player-settings-audio')).toHaveAttribute('data-value', 'app');
       await expect.poll(() => storedPlayer(page)).toEqual({ audioLang: null, subtitleLang: 'ar', subtitleSize: 'l', picture: 'stretch' });
     });

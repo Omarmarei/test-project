@@ -112,6 +112,11 @@ describe("a helper's settings on the TV (step 79d2)", () => {
       color: 'yellow',
     });
     expect(t.told).toEqual(['large true', 'subs en', 'size l', 'bg solid', 'color yellow', 'lang ar']);
+    // French or Spanish subtitles from the phone (step 84b).
+    t.told.length = 0;
+    expect(helperPrefs(t.settings, { subs: 'fr' })).toMatchObject({ subs: 'fr' });
+    expect(helperPrefs(t.settings, { subs: 'es' })).toMatchObject({ subs: 'es' });
+    expect(t.told).toEqual(['subs fr', 'subs es']);
   });
 
   it('calls no setter for a value that is already so: no second paint, no profile write', () => {

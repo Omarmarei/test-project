@@ -266,7 +266,7 @@ describe('appPlayer (RELAY step 20a)', () => {
 });
 
 describe('the track languages (RELAY step 20b)', () => {
-  it("prefers sound in the UI's language, then the other one the app speaks, and no subtitles", () => {
+  it("prefers sound in the UI's language, then English, then Arabic, and no subtitles", () => {
     expect(uiTrackPreferences('ar-SA')).toEqual({ audio: ['ar', 'en'], text: [] });
     expect(uiTrackPreferences('en-US')).toEqual({ audio: ['en', 'ar'], text: [] });
     expect(uiTrackPreferences('en-XA')).toEqual({ audio: ['en', 'ar'], text: [] });
@@ -274,11 +274,20 @@ describe('the track languages (RELAY step 20b)', () => {
     expect(uiTrackPreferences('')).toEqual({ audio: [], text: [] });
   });
 
-  it('puts the languages Settings › "Player" chose first (step 38d3): the audio one, then the other; the subtitles in theirs', () => {
+  it('puts the languages Settings › "Player" chose first (step 38d3): the audio one, then the UI\'s, English and Arabic, each once; the subtitles in theirs', () => {
     expect(trackPreferences('ar', null, 'en-US')).toEqual({ audio: ['ar', 'en'], text: [] });
     expect(trackPreferences('en', null, 'ar-SA')).toEqual({ audio: ['en', 'ar'], text: [] });
-    expect(trackPreferences('en', 'ar', 'fr-CA')).toEqual({ audio: ['en', 'ar'], text: ['ar'] });
     expect(trackPreferences(null, 'en', 'ar-SA')).toEqual({ audio: ['ar', 'en'], text: ['en'] });
+    // The app's own two as before, whatever the UI's language (step 84b).
+    expect(trackPreferences('en', null, 'en-US')).toEqual({ audio: ['en', 'ar'], text: [] });
+    expect(trackPreferences('ar', null, 'ar-SA')).toEqual({ audio: ['ar', 'en'], text: [] });
+    expect(trackPreferences('en', null, '')).toEqual({ audio: ['en', 'ar'], text: [] });
+    // French and Spanish (step 84b): the UI's language second.
+    expect(trackPreferences('en', 'ar', 'fr-CA')).toEqual({ audio: ['en', 'fr', 'ar'], text: ['ar'] });
+    expect(trackPreferences('fr', null, 'ar-SA')).toEqual({ audio: ['fr', 'ar', 'en'], text: [] });
+    expect(trackPreferences('es', 'fr', 'en-US')).toEqual({ audio: ['es', 'en', 'ar'], text: ['fr'] });
+    expect(trackPreferences('es', null, 'es-US')).toEqual({ audio: ['es', 'en', 'ar'], text: [] });
+    expect(trackPreferences('fr', 'es', '')).toEqual({ audio: ['fr', 'en', 'ar'], text: ['es'] });
     // Nothing chosen: the UI's language's, as before.
     for (const tag of ['ar-SA', 'en-US', 'en-XA', 'fr-CA', '']) expect(trackPreferences(null, null, tag)).toEqual(uiTrackPreferences(tag));
   });
