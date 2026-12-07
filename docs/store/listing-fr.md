@@ -1,7 +1,7 @@
 # Store listing: French (Canada)
 
 The Canada listing's French copy (RELAY step 84g, 2026-12-07): LG's Canada page, and Samsung Canada once the Partner contract is signed (`samsung-submission.md`). It follows `listing-en.md` line for line, with two differences:
-- **No "free".** Lablo is a paid app (PLAN-2 §2, decision 1). Step 85b writes the price, the trial and the 5 TVs into all four listings.
+- **No "free".** Lablo is a paid app (PLAN-2 §2, decision 1). The paragraph "Six semaines pour tout essayer" holds the trial, the licence and the 5 TVs, as in every listing (step 85b). It goes in only where the lock is on, and no listing names a price (`listing-en.md`, "The paid paragraph").
 - **The language paragraph names the four languages.**
 
 It is in the app's own Quebec French (`apps/tv/src/i18n/fr.ts`): « télé », NIP, « liste de lecture », « identifiants », « rattrapage », « minuterie de veille ». OQLF typography: a no-break space (U+00A0) inside « » and before a colon, none before ? ! ; (as the catalog). It is a draft for the native reviewer (step 84h, with the catalogs) and counsel (the disclaimer). If a feature is cut, cut its line in every listing.
@@ -47,13 +47,15 @@ It is in the app's own Quebec French (`apps/tv/src/i18n/fr.ts`): « télé », N
 
 **Accessibilité.** Texte plus grand, sous-titres et un guide vocal qui lit l'écran (si la télé le permet), et contrôle complet avec le pointeur de la Magic Remote ou les flèches.
 
+**Six semaines pour tout essayer.** Chaque télé a tout Lablo pendant 6 semaines à partir de son installation, avec les jours qui restent affichés dès le premier jour. Pour continuer à regarder ensuite, achetez une licence dans l'application : une passe d'un an ou une licence à vie, chacune payée une seule fois. Il n'y a aucun abonnement, et rien ne se renouvelle automatiquement. Une licence couvre jusqu'à 5 de vos télés, réunies par un code Lablo plutôt que par une adresse courriel. Vous pouvez demander un remboursement dans les 14 jours.
+
 ### Important
 Lablo ne fournit, ne vend, n'héberge et ne propose de lien vers aucune chaîne, aucun flux, aucune liste de lecture ni aucun abonnement, et n'est affilié à aucun fournisseur de contenu. Vous êtes responsable d'avoir le droit de regarder ce que vous ajoutez. Soutien et avis : lablo.iptv@gmail.com
 
 ## Keywords (LG and Samsung search tags)
 lecteur, liste de lecture, m3u, xtream, guide télé, epg, français, télé en direct, films, séries, favoris
 
-Do NOT use: any broadcaster, league or provider name; « chaînes gratuites »; « illimité »; « codes »; « revendeur ».
+Do NOT use: any broadcaster, league or provider name; « gratuit » (Lablo is paid); « chaînes gratuites »; « illimité »; « codes »; « revendeur ».
 
 ## Category and age rating
 As `listing-en.md`.

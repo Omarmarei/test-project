@@ -22,6 +22,7 @@ A numbered walk a tester can follow with the Magic Remote. Use the **test server
 10. Set a PIN; lock a category; confirm the PIN is asked on opening it.
 11. Press Back repeatedly: each press goes back one screen; on the first screen Back returns to the LG home (webOS 23–25 rule) and the app does not trap the key.
 12. Disconnect the network while playing: "reconnecting" shows, and playback resumes when the network returns.
+13. **Licence** (only where the signed config locks Lablo; leave it out elsewhere): Settings › Licence shows the trial's days left. "Buy a licence" › "I have a voucher": the lock voucher locks the app (Settings stays open; Back out of Settings shows the lock card); then the lock card's "Buy" › "I have a voucher" with the lifetime voucher opens it again. "Buy a licence" also shows the 1-year pass and lifetime at Paymentwall's price, paid on the TV or on a phone by QR.
 
 ## 2. Self-checklist: our answers
 | Requirement (from research; recheck on LG's page) | Our behaviour | Evidence / where |
@@ -41,3 +42,17 @@ A numbered walk a tester can follow with the Magic Remote. Use the **test server
 | Language of the UI and the listing | English, Arabic, French (Canada) and Spanish (US) | catalogs (`apps/tv/src/i18n/`), `listing-en.md`, `listing-ar.md`, `listing-fr.md`, `listing-es.md` |
 
 Rows marked **TV** must be proven by Omar on the LG before step 47 ticks.
+
+## 3. Paid content: the form's fields (step 85b)
+LG: "To provide paid products or content in your VOD or game app, In-App Purchase is required", through Paymentwall since LG Billing ended (PLAN-2 §4). Recheck each field's name on Seller Lounge's form at step 47.
+
+| Field / question | Our answer | Source |
+|---|---|---|
+| Paid app or in-app purchase | In-app purchase; the download itself has no price. The whole app for 6 weeks per TV, then a licence. Only where the signed config locks Lablo for LG in that country; elsewhere answer "no in-app purchase" | PLAN-2 §2 decisions 1–3; `listing-en.md`, "The paid paragraph" |
+| Payment provider | Paymentwall (the hosted form on the TV, or a QR code to pay on a phone), confirmed to our server by Paymentwall's pingback | PLAN-2 §4; `packages/platform-webos/src/paymentwall.ts`; ticket question 5 (`payments-questions.md`) |
+| Products | Two one-time products, priced per country in Paymentwall's dashboard by Omar: `LABLO_PASS_1Y` (a 1-year pass that doesn't renew) and `LABLO_LIFETIME`. No subscription | `PAYMENTWALL_PRODUCT_IDS` |
+| Refunds | Within 14 days, through Paymentwall; the licence then stops counting | terms section 5; runbook `licence.md`, "Refunds" |
+| "Test Account/Password / Voucher Code" | The test server's account (`samsung-tester-notes.md`), and both vouchers in "Voucher Code": the lock code first, then the lifetime code, each saying what it does. Values in the form only, never in this repo | ticket question 4 (`payments-questions.md`); runbook `licence.md`, "Vouchers" |
+| Price in the description | None: the store shows Paymentwall's price per country | `listing-en.md`, "The paid paragraph" |
+
+Until LG answers ticket questions 1, 4 and 5, the config keeps the lock off for LG and the form says "no in-app purchase".

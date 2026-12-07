@@ -6,13 +6,15 @@ Lablo IPTV is a new IPTV player for Samsung (Tizen) and LG (webOS) TVs, built to
 The research covered about 20 competing apps, user reviews from Trustpilot, forums and app stores, and Samsung and LG's official developer and store documentation.
 
 ## Executive summary
+
+> **Phase 2 changed the business model** ([PLAN-2](PLAN-2.md), Omar's decisions of 2026-11-28; step 85c): Lablo is a paid app, with the whole app for 6 weeks per TV, then a 1-year pass or lifetime for up to 5 TVs. Each line below that calls Lablo free is marked as replaced; the rest of this plan stands.
 - **The market is weak on trust and quality.** The incumbents score 1.6–2.2 on Trustpilot. Users complain about no support, licences locked to one TV, clone apps, reloading the whole playlist at every launch, no real TV guide, broken audio tracks and clunky remotes. The app everyone praises, **TiviMate**, runs only on Android, and Samsung and LG owners keep asking for it on their TVs.
 - **Lablo's angle:** a TiviMate-class player for Samsung and LG.
   - **Instant start:** the channel list is cached, so the app opens straight to the last channel.
   - **A real grid TV guide with catch-up.**
   - **Phone setup:** scan a QR code on the TV and type the playlist on your phone.
   - **Arabic and English from day one**, with a right-to-left layout.
-  - **Free with no ads**, and playlist logins encrypted end to end.
+  - **Free with no ads**, and playlist logins encrypted end to end. *Replaced by [PLAN-2](PLAN-2.md) §2, decision 1: a paid app with a 6-week trial per TV, still with no ads.*
   - **An "is it the app or my provider?" check**, so provider outages don't land on Lablo.
 - **The biggest risk is store access and legal exposure, not engineering.**
   - **Samsung:** only publishes new sellers in the **US** until a partner contract is signed. The GCC and Canada need that contract.
@@ -25,7 +27,7 @@ The research covered about 20 competing apps, user reviews from Trustpilot, foru
 ### Decisions from Omar (2026-11-01)
 - Launch markets: **Middle East / GCC + North America** → Arabic (RTL) + English first, then Spanish/French
 - v1 platforms: **Samsung Tizen + LG webOS only**
-- Business model: **free for now** (no payments in v1; architecture keeps a licensing hook for later)
+- Business model: **free for now** (no payments in v1; architecture keeps a licensing hook for later). *Replaced by [PLAN-2](PLAN-2.md) §2, decisions 1–4: a paid app with purchase in the launch build ([ADR-016](adr/ADR-016-licence-trial-token-household.md)); the hook was never built.*
 - Stalker/MAC portals: **dropped**, not planned for any version
 
 ## 1. Market research — competitors
@@ -47,7 +49,7 @@ The research covered about 20 competing apps, user reviews from Trustpilot, foru
 **Market gaps that nearly all TV players share:**
 1. **Onboarding:** you copy a MAC address off the TV, go to a website on another device, paste the URL, then restart the app. The TV's MAC also differs between Wi-Fi and Ethernet. No incumbent has a verified QR or phone-pairing flow.
 2. **Trust and privacy:** playlist credentials sit on the developer's server, fake portals exist, and about 24 clone "skins" of one app confuse buyers. Trust is the scarce resource here.
-3. **Licensing anger:** "lifetime" means one device, with no transfers and no refunds. This is why Trustpilot scores sit at 1.6–2.2. (Lablo being free sidesteps all of it.)
+3. **Licensing anger:** "lifetime" means one device, with no transfers and no refunds. This is why Trustpilot scores sit at 1.6–2.2. (Lablo being free sidesteps all of it.) *Replaced by [PLAN-2](PLAN-2.md) §2, decision 2: Lablo answers it with its own licence instead, for 5 TVs, transferable and refundable within 14 days.*
 4. **EPG:** usually a list or now/next only. No TV-native app has a 7–14-day grid EPG that matches TiviMate.
 5. **Power features missing on TV:** multiview, PiP, timeshift, recording and saved layouts are essentially absent.
 6. **Large playlists:** apps reportedly lag above about 20,000 channels.
@@ -60,7 +62,7 @@ Sources: Trustpilot, App Store reviews, JustUseApp, AVForums, Boards.ie, RedFlag
 ### Top complaints, most frequent first
 1. **No support and refused refunds.** iboproapp scores 1.6/5 (84% one-star), iboplayer 2.0/5, Hot Player 2.2/5. Reviewers describe copy-paste replies and silence on WhatsApp.
 2. **Buffering and freezing.** Often the provider's fault, but users blame the app. Users say TiviMate "buffers less, feels snappier" on the same playlist.
-3. **Activation lost.** Licences are locked to a MAC and can't be transferred, so "lifetime" dies with the TV. The MAC also changes when switching between Wi-Fi and Ethernet. *(Doesn't apply to Lablo while it's free.)*
+3. **Activation lost.** Licences are locked to a MAC and can't be transferred, so "lifetime" dies with the TV. The MAC also changes when switching between Wi-Fi and Ethernet. *(Doesn't apply to Lablo while it's free.)* *Since [PLAN-2](PLAN-2.md) (decisions 2 and 7): a Lablo licence follows a Lablo code, not a MAC, and moves between TVs.*
 4. **Clone apps and fake sites.** bobplayer.org, iboplayer.net and dozens of Smarters lookalikes.
 5. **Slow loading.** Apps reload the whole provider database at every launch (AVForums: "I want TiviMate's memory function on Tizen"). Users report 30–40 s channel loads.
 6. **EPG problems.** It doesn't load, stops updating after 6 hours, or is per-channel only with no grid. International channels often have no EPG at all.
@@ -188,13 +190,14 @@ Samsung's web engine never gets upgraded after the TV ships, so each model year 
 - Hash either ID into a short pairing code to show on screen.
 
 ### Payments (for later, since v1 is free)
+*Replaced by [PLAN-2](PLAN-2.md) §4, "What the stores say", and §6.1: purchase is in the launch build (Paymentwall on LG and the website, Samsung Checkout with the Partner contract).*
 - **LG:** in-app purchase is **mandatory** for paid content (Paymentwall or webOS Pay).
 - **Samsung:** Checkout is available in 120 countries.
 - Whether a web or QR activation fee is allowed is unclear. Ask each store before ever charging.
 
 ## 4. Lablo IPTV — product definition
 
-**Positioning:** *A TiviMate-class player for Samsung and LG TVs. Fast, Arabic-first, free, and trustworthy.* No incumbent on either TV platform combines a real grid guide, instant start, effortless setup and an RTL Arabic UI.
+**Positioning:** *A TiviMate-class player for Samsung and LG TVs. Fast, Arabic-first, free, and trustworthy.* (*"Free": replaced by [PLAN-2](PLAN-2.md) §2, a paid app with a trial.*) No incumbent on either TV platform combines a real grid guide, instant start, effortless setup and an RTL Arabic UI.
 
 ### Six product pillars, each answering a top complaint
 1. **Instant.** Opens on the last channel in under 3 seconds on 2020+ TVs. The library is cached on the TV and refreshed in the background, never reloaded at launch. The channel banner appears the moment a key is pressed; the stream follows.
@@ -205,7 +208,7 @@ Samsung's web engine never gets upgraded after the TV ships, so each model year 
    - automatic refresh
 3. **Effortless setup.** Scan a QR code on the TV, then type or paste the playlist on your phone. On-TV entry still works. **"Helper mode"** lets a family member set up a parent's TV from their own phone. No copying a MAC address and no website hunting.
 4. **Trustworthy.**
-   - Free, no ads, no sign-up.
+   - Free, no ads, no sign-up. *"Free" replaced by [PLAN-2](PLAN-2.md) §2: paid after a 6-week trial; still no ads, and no sign-up (a Lablo code, no email).*
    - Credentials are encrypted end to end whenever they leave the TV (phone pairing, backup) and are **never stored in plaintext on our servers**. On the TV itself they stay in the app's storage, unencrypted (ADR-013, 2026-11-19).
    - One official domain.
    - A built-in **"Is it the app or my provider?" diagnostic**: HTTP status, server reachability, stream codec and bitrate. This protects our reviews from provider failures.
@@ -249,7 +252,7 @@ Samsung's web engine never gets upgraded after the TV ships, so each model year 
 | Excluded | Reason |
 |---|---|
 | Stalker/MAG portals | **Dropped permanently** (Omar's decision). Works by impersonating a MAG box; closely tied to piracy resellers |
-| Payments, reseller panel | v1 is free |
+| Payments, reseller panel | v1 is free. *Payments: replaced by [PLAN-2](PLAN-2.md) §2, built in phase 2 (steps 70–76). A reseller panel stays out.* |
 | Multiview / true PiP | LG supports only one video at a time; Samsung undocumented |
 | Recording | No proven path to USB from a TV web app. Research spike after launch |
 | TMDB enrichment | Needs a commercial licence, and Xtream already supplies most metadata |
@@ -312,7 +315,7 @@ lablo/
 ├─ apps/mock-provider/    Fastify Xtream/M3U/XMLTV/HLS/TS emulator with legal content and fault injection
 │                         (also the public store-certification test account)
 ├─ packages/core/         pure TS: models, ContentKey, Arabic/Latin normalization, parsers, catch-up URLs,
-│                         search, EPG matcher, Entitlements seam (free tier in v1)
+│                         search, EPG matcher, Entitlements seam (free tier in v1; never built: PLAN-2's licence, ADR-016)
 ├─ packages/data/         IDB schema and migrations, ingest/query workers, typed RPC, DataClient
 ├─ packages/player/       PlayerController, engine interface, Html5Engine, watchdog, error classifier, SRT/VTT
 ├─ packages/ui/           focus engine, virtual list, EPG grid, design tokens, components, i18n runtime

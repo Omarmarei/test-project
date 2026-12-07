@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   contentProblems,
+  FORM_ONLY_PLACEHOLDERS,
   packageNameProblems,
+  STORE_PLACEHOLDERS,
   storePlaceholderProblems,
   trackedFileProblems,
   versionProblems,
@@ -45,16 +47,47 @@ describe('versionProblems', () => {
 });
 
 describe('storePlaceholderProblems', () => {
+  const NOTES = 'docs/store/samsung-tester-notes.md';
+  const FORM_ONLY = [
+    '<test server address>',
+    '<tester username>',
+    '<tester password>',
+    '<expired account>',
+    '<maxed account>',
+    '<lock voucher>',
+    '<lifetime voucher>',
+    '<test buyer account>',
+    '<test buyer password>',
+    '<test card>',
+  ];
+  const notes = { name: NOTES, text: FORM_ONLY.map((p) => '`' + p + '`').join('\n') };
+
   it('names the file and placeholder', () => {
-    const out = storePlaceholderProblems([
-      { name: 'docs/store/a.md', text: 'visit <official domain>' },
-      { name: 'docs/store/b.md', text: 'fine <lang>' },
-    ]);
+    const out = storePlaceholderProblems([{ name: 'docs/store/a.md', text: 'visit <official domain>' }, { name: 'docs/store/b.md', text: 'fine <lang>' }, notes]);
     expect(out).toEqual(['docs/store/a.md still has <official domain>']);
   });
-  it('knows all four placeholders', () => {
-    const text = '<official domain> <test server address> <tester username> <tester password>';
-    expect(storePlaceholderProblems([{ name: 'n', text }])).toHaveLength(4);
+  it('is clean when the domain is filled and the tester notes keep their form-only placeholders', () => {
+    expect(storePlaceholderProblems([{ name: 'docs/store/a.md', text: 'visit https://example.com/terms' }, notes])).toEqual([]);
+  });
+  it('knows the ten form-only placeholders (step 85b): a value typed over any of them is a problem', () => {
+    expect(Object.keys(FORM_ONLY_PLACEHOLDERS)).toEqual([NOTES]);
+    expect(FORM_ONLY_PLACEHOLDERS[NOTES]).toEqual(FORM_ONLY);
+    for (const placeholder of FORM_ONLY) {
+      const filled = { name: NOTES, text: notes.text.replace(placeholder, 'filled-in') };
+      expect(storePlaceholderProblems([filled])).toEqual([`${NOTES} lost ${placeholder}: its value goes in the store's form only, never in this repo`]);
+    }
+  });
+  it('flags missing tester notes', () => {
+    expect(storePlaceholderProblems([])).toEqual([`${NOTES} is missing (it holds the store forms' placeholders)`]);
+  });
+  it("flags a voucher code in any store document, but not Crockford's excluded letters or a longer run", () => {
+    const leaked = { name: 'docs/store/lg-submission.md', text: 'Voucher Code: 7KQ2M9XRTW4H (lock), then `<lifetime voucher>`' };
+    expect(storePlaceholderProblems([leaked, notes])).toEqual(["docs/store/lg-submission.md has 7KQ2M9XRTW4H, shaped like a voucher code: vouchers go in the store's form only"]);
+    const notCodes = { name: 'docs/store/x.md', text: 'LABLO_PASS_1Y 7KQ2M9XRTW4HZ 7KQ2M9XRTW4I lower 7kq2m9xrtw4h' };
+    expect(storePlaceholderProblems([notCodes, notes])).toEqual([]);
+  });
+  it('keeps the domain as the one placeholder to fill in the repo', () => {
+    expect(STORE_PLACEHOLDERS).toEqual(['<official domain>']);
   });
 });
 

@@ -17,6 +17,24 @@ Rules (PLAN.md §7, research 03 "risk-minimization checklist"):
 | 5 | Setup with the phone | QR code, the three ways to add a source | Onboarding |
 | 6 | Player with info banner | Audio and subtitle picker open | a test channel with two audio tracks |
 
+## Phase 2's features (step 85b)
+Lablo 1.1 ships all of PLAN-2's features in the first store build, so the listing's images should show them too. Take these in every language as well, then choose per store, up to its limit: shots 1, 2 and 3 first, then the new ones. Each "Setup" names the e2e spec that already drives the screen there: copy its setup (route stubs, fake clock, profile seed) rather than clicking by hand.
+
+| # | Screen | What it shows | Setup (spec) |
+|---|---|---|---|
+| 7 | Live preview while browsing | The channel list with the focused channel playing in its preview | `live-preview.spec.ts` |
+| 8 | Pause and rewind live | The player paused behind live, the time behind live and "Start over" | `live-rewind.spec.ts`, `live-start-over.spec.ts` |
+| 9 | Who's watching | The viewer picker with a kids profile; viewer names invented (`test/rights-names.test.ts`' rule) | `who.spec.ts`, `kids.spec.ts` |
+| 10 | Prayer times | The prayer-times screen for a GCC city; in Arabic first, the Ramadan view in its season | `prayer-settings.spec.ts`, `ramadan.spec.ts` (Arabic and English sets only, unless a store's French or Spanish page asks) |
+| 11 | Follow a team | A followed team's next match and its reminder. Team names from the mock catalog only: **never a real club, league or broadcaster** | `follows.spec.ts`, `reminders.spec.ts` |
+| 12 | Themes | Live TV in the light theme | `themes.spec.ts` |
+| 13 | Check the connection | "Connection speed" measured ("Fast enough for 4K"), next to the provider check | `connection-check.spec.ts` |
+| 14 | Buy a licence | The Buy screen: the 1-year pass and lifetime, "up to 5 of your TVs", the refund line. **Only for a store and country where the lock is on** (`listing-en.md`, "The paid paragraph") | `licence-buy.spec.ts`, with the store's real price for that country: `?store-pass=<pass price>&store-lifetime=<lifetime price>` from the store's dashboard (`packages/platform-browser/src/fake-store.ts`) |
+
+- **Shot 14's price** is the one thing in these images that changes per country: one shot per country and currency, or leave the shot out where the prices differ from the listing's country. The browser build's default prices (`FAKE_STORE_PRICES`) are made up: **never in a store image**.
+- **Samsung's purchase slide** (`samsung-submission.md`, slide 14) wants the price as Samsung's sandbox shows it: that one is captured on the TV at step 47, not here.
+- **The phone remote** (`/remote` on the website) is a phone page, not a TV screen: if a store takes a second-screen image, capture the phone page at a phone's size from the e2e:web setup (`remote-page-api.spec.ts`, its narrowest width), never a real phone's screen with its notifications.
+
 ## How to capture (no TV needed)
 The e2e harness already renders these screens at 1920x1080 in the browser build with the mock provider; the gallery pictures in `docs/design/` were made that way (`gallery-en-US.webp`, `gallery-ar-SA.webp`, `live-*.webp`, `onboarding-*.webp`).
 1. `pnpm mock` (with `pnpm mock:media` run once) and the TV dev build per `docs/runbooks/tv-setup.md`.

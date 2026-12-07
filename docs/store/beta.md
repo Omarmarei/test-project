@@ -94,14 +94,14 @@ select report from "DiagReport" where code = '<CODE>';
 ```
 
 ## The invitation
-Send it from the support address (`lablo.iptv@gmail.com`) or Omar's own. Fill the braces; keep "Lablo provides no content" and the line about links and logins in every copy. The Arabic text needs the native read of step 46 before it goes out.
+Send it from the support address (`lablo.iptv@gmail.com`) or Omar's own. Fill the braces; keep "Lablo provides no content" and the line about links and logins in every copy. `{voucher}` is the tester's own `lifetime` code, one use (PLAN-2 decision 4; runbook `licence.md`, "Vouchers": `pnpm licence voucher --kind lifetime --count <testers> --yes`). It goes in that tester's message only, never in this repo or a shared list; a leaked one is closed with `pnpm licence refund --voucher <code>`. The redeem needs step 34's server, as the rest of the beta. The Arabic text needs the native read of step 46 before it goes out.
 
 ### English
 > **Subject:** Try Lablo on your TV before it launches
 >
 > Hi {name},
 >
-> We're building Lablo, a free player for your own IPTV playlist on Samsung and LG smart TVs, in Arabic and English. Before it goes into the stores, we're looking for {number} people to use it on their own TV for two weeks and tell us what works and what doesn't.
+> We're building Lablo, a player for your own IPTV playlist on Samsung and LG smart TVs, in Arabic, English, French and Spanish. Before it goes into the stores, we're looking for {number} people to use it on their own TV for two weeks and tell us what works and what doesn't. To thank you, you keep Lablo for good: a lifetime licence for up to 5 of your TVs.
 >
 > **You'll need:**
 > - A Samsung smart TV from 2020 or newer (Tizen 5.5 or later), or an LG smart TV from 2020 or newer (webOS 5 or later). Please send us its model: it's on a label on the back, or in the TV's settings under "About this TV".
@@ -109,6 +109,8 @@ Send it from the support address (`lablo.iptv@gmail.com`) or Omar's own. Fill th
 > - A short install (we'll send the steps for your TV, and for some TVs we install it with you), two weeks of normal use, and 10 minutes for a short form at the end.
 >
 > **How you'll get it:** {the steps for the tester's TV, from "How testers get a build"}.
+>
+> **Your licence:** Lablo is a paid app. Your voucher code is {voucher}. On the TV, open Settings › Licence › "Buy a licence" › "I have a voucher", type the code and choose Redeem. It works once; your other TVs get the licence through your Lablo code (Settings › Licence › Your TVs). Please don't share the code.
 >
 > **What the test version sends:** anonymous usage and crash reports: the app version and kind of TV, how often playback starts, stalls or fails (as rough counts), and the kind of error. Never your links, logins or channel names. You can turn them off in Settings › "Usage and crash reports". If something goes wrong, Settings › "Send a report to support" gives you a short code: send it to lablo.iptv@gmail.com with what happened.
 >
@@ -124,7 +126,7 @@ Send it from the support address (`lablo.iptv@gmail.com`) or Omar's own. Fill th
 >
 > مرحباً {الاسم}،
 >
-> نعمل على لابلو، وهو مشغّل مجاني لقائمة IPTV الخاصة بك على تلفزيونات سامسونج وإل جي الذكية، بالعربية والإنجليزية. قبل وصوله إلى المتاجر، نبحث عن {العدد} أشخاص يستخدمونه على تلفازهم مدة أسبوعين ويخبروننا بما يعمل وما لا يعمل.
+> نعمل على لابلو، وهو مشغّل لقائمة IPTV الخاصة بك على تلفزيونات سامسونج وإل جي الذكية، بالعربية والإنجليزية والفرنسية والإسبانية. قبل وصوله إلى المتاجر، نبحث عن {العدد} أشخاص يستخدمونه على تلفازهم مدة أسبوعين ويخبروننا بما يعمل وما لا يعمل. وشكراً لك، يبقى لابلو لك إلى الأبد: ترخيص مدى الحياة لما يصل إلى 5 من أجهزة التلفاز لديك.
 >
 > **ستحتاج إلى:**
 > - تلفاز سامسونج ذكي من عام 2020 أو أحدث (Tizen 5.5 أو أحدث)، أو تلفاز إل جي ذكي من عام 2020 أو أحدث (webOS 5 أو أحدث). أرسل لنا طرازه: تجده على ملصق خلف التلفاز، أو في إعدادات التلفاز تحت «حول هذا التلفاز».
@@ -132,6 +134,8 @@ Send it from the support address (`lablo.iptv@gmail.com`) or Omar's own. Fill th
 > - تثبيت قصير (نرسل لك خطوات تلفازك، ولبعض التلفزيونات نثبّته معك)، ثم استخدام عادي لمدة أسبوعين، و10 دقائق لاستبيان قصير في النهاية.
 >
 > **كيف تحصل عليه:** {خطوات التثبيت لتلفاز المختبِر، من قسم "How testers get a build"}.
+>
+> **ترخيصك:** لابلو تطبيق مدفوع. رمز قسيمتك هو {القسيمة}. على التلفاز، افتح الإعدادات › الترخيص › «شراء ترخيص» › «لديّ قسيمة»، واكتب الرمز ثم اختر «استخدام». يعمل الرمز مرة واحدة؛ وتحصل أجهزتك الأخرى على الترخيص عبر رمز لابلو (الإعدادات › الترخيص › «أجهزة التلفاز لديك»). من فضلك لا تشارك الرمز مع أحد.
 >
 > **ما ترسله النسخة التجريبية:** تقارير استخدام وأعطال مجهولة الهوية: إصدار التطبيق ونوع التلفاز، وكم مرة يبدأ التشغيل أو يتوقف أو يفشل (بأرقام تقريبية)، ونوع الخطأ. لا تتضمن أبداً روابطك أو بيانات دخولك أو أسماء قنواتك. يمكنك إيقافها من الإعدادات › «تقارير الاستخدام والأعطال». وإذا حدثت مشكلة، يعطيك «إرسال تقرير إلى الدعم» في الإعدادات رمزاً قصيراً: أرسله إلى lablo.iptv@gmail.com مع وصف ما حدث.
 >
@@ -185,6 +189,7 @@ For a form Omar makes (any form tool; the answers are his, not the repo's). Ask 
 - [ ] **The remote config's sampling** (`tunables.telemetrySampling`) unset or 1 for every kind while the beta runs.
 - [ ] **Testers:** 10 to 30, in the GCC and North America; both brands; TV years spread from 2020 (both brands) to now, at least one 2020 Samsung among them; at least five who read Arabic natively (one of them also does step 46's read of `listing-ar.md` and this invitation); every one with their own provider.
 - [ ] **The form** made from the questions above, in English and Arabic, and its link added to the invitation.
+- [ ] **One `lifetime` voucher per tester** (`pnpm licence voucher --kind lifetime --count <testers> --yes` against production, after step 34): the codes print once, so paste each into its tester's invitation straight away and keep the list only where the store accounts are kept. A tester who must see the lock also gets a `lock` code, redeemed before the lifetime one.
 - [ ] **The support inbox** (`lablo.iptv@gmail.com`) watched daily during the beta.
 
 **During the two weeks**

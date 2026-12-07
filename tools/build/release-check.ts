@@ -4,7 +4,9 @@
  *   1. legal text is final (legal-gate.ts) and no catalog is still a draft for native review
  *      (catalog-gate.ts, step 84c): the same checks as `build:tv --release`
  *   2. one version: apps/tv/package.json feeds both manifests and About
- *   3. the store documents have no placeholders left (domain, test server, tester account)
+ *   3. the store documents: the domain filled in; the form-only placeholders (the test server's
+ *      accounts, the reviewers' vouchers, Samsung's test buyer and card) still there, since their
+ *      values go in the store's form only; no voucher code in them (step 85b)
  *   4. no keys, packages, env files, big files, secrets or LAN addresses are tracked in git
  *   5. unless --no-build: `build:tv --release` (ES2016/CSS gates, bundle budgets, packages),
  *      then the webOS .ipk of this version exists; the Tizen .wgt is reported (it needs the

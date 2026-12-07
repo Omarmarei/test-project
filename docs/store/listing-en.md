@@ -7,7 +7,7 @@ Used by both stores (LG Seller Lounge, Samsung Seller Office). Draft written in 
 - **Title on the TV (app manifest):** Lablo
 
 ## Short description (max 80 characters)
-> A fast, free player for your own IPTV playlist, in four languages.
+> A fast player for your own IPTV playlist, in four languages.
 
 ## Tagline (one line, for banners)
 > Your playlist. Your TV. Nothing in between.
@@ -43,13 +43,21 @@ Used by both stores (LG Seller Lounge, Samsung Seller Office). Draft written in 
 
 **Accessibility.** Larger text, captions and a Voice Guide that reads the screen (where the TV supports it), and full control from the Magic Remote pointer or the arrow keys.
 
+**Six weeks to try it all.** Every TV gets the whole of Lablo for 6 weeks from its install, with the days left on screen from the first day. To keep watching after that, buy a licence in the app: a 1-year pass or a lifetime licence, each paid once. There is no subscription, and nothing renews by itself. One licence covers up to 5 of your TVs, joined with a Lablo code instead of an email. You can ask for a refund within 14 days.
+
 ### Important
 Lablo does not provide, sell, host or link to any channels, streams, playlists or subscriptions, and it is not affiliated with any content provider. You are responsible for having the right to watch what you add. Support and notices: lablo.iptv@gmail.com
+
+## The paid paragraph (step 85b)
+- **Lablo is a paid app** (PLAN-2 §2, decisions 1–3): no listing calls it free, in any language. The paragraph "Six weeks to try it all" holds the facts, quoted from the app's Buy screen and the terms (sections 2–5; `LICENCE_TERMS` in `packages/protocol/src/legal-common.ts`): 6 weeks per TV (the signed config's `licence.trialDays`, 42), a 1-year pass or lifetime, each paid once with no renewal, up to 5 TVs on a Lablo code, a refund asked for within 14 days. `test/store-listings.test.ts` pins these numbers in all four listings.
+- **Only where the lock is on.** Put the paragraph in a store's description for a country only while the signed config locks Lablo there (a `lock: true` rule in `licence.rules`). Where the lock is off, leave it out: Lablo there has no countdown and no lock (PLAN-2 decision 3). That is every store and country until its payments are approved, and Samsung as a Public Seller if Samsung's answer to ticket question 1 (`payments-questions.md`) says Checkout needs Partner status. When the lock comes on later, add the paragraph when the config's rule changes.
+- **No price in any listing.** Each store shows its own price per country (Samsung's DPI portal, Paymentwall's dashboard; Omar sets them, omar-checklist). A price in the text would be wrong in every other country.
+- **The forms' paid fields** are in `samsung-submission.md` §2 and `lg-submission.md` §3; the reviewers' vouchers in `samsung-tester-notes.md`.
 
 ## Keywords (LG and Samsung search tags)
 player, playlist, m3u, xtream, tv guide, epg, arabic, live tv, movies, series, favourites
 
-Do NOT use: any broadcaster, league or provider name; "free channels"; "unlimited"; "codes"; "reseller".
+Do NOT use: any broadcaster, league or provider name; "free" (Lablo is paid); "free channels"; "unlimited"; "codes"; "reseller".
 
 ## Category
 Video / Entertainment (the store's player category). Not "News", not "Sports".
