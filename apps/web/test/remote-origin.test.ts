@@ -91,11 +91,11 @@ describe("the remote page's policy", () => {
   it('goes on /r alone, in a production build, with the build’s relay', () => {
     expect(remoteOf(pageHeaders(true, {}))).toEqual([remoteHeaders('ws://127.0.0.1:8790')]);
     expect(remoteOf(pageHeaders(true, { LABLO_RELAY_ORIGIN: 'https://relay.example.com' }))).toEqual([remoteHeaders('wss://relay.example.com')]);
-    // /p and the legal pages don't open the relay's sockets (the helper's page /h, step 79c1, does).
+    // /p, the legal pages, /buy and the landing page don't open the relay's sockets (the helper's page /h, step 79c1, does).
     for (const page of pageHeaders(true, { LABLO_RELAY_ORIGIN: 'https://relay.example.com' }).filter((h) => h.source !== '/r' && h.source !== '/h')) {
       expect(JSON.stringify(page)).not.toContain('relay.example.com');
     }
-    expect(pageHeaders(true, {}).map((h) => h.source)).toEqual(['/p', '/terms', '/privacy', '/buy', '/r', '/h']);
+    expect(pageHeaders(true, {}).map((h) => h.source)).toEqual(['/p', '/terms', '/privacy', '/buy', '/r', '/h', '/']);
     // `next dev` gets none, and reads nothing.
     expect(pageHeaders(false, { LABLO_RELAY_ORIGIN: 'not an origin', VERCEL: '1' })).toEqual([]);
   });

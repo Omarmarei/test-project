@@ -94,7 +94,14 @@ export function pageHeaders(production: boolean, env: Env): Headers {
   // text, so they may be linked from anywhere, and send no referrer of their own.
   // The buy page (step 78w3) talks to its own origin only: R2 is the phone page's. Paymentwall's widget is a navigation,
   // which `connect-src` doesn't govern (and no form posts there: `form-action 'self'` stays).
-  return [...['/p', '/terms', '/privacy'].map((source) => page(source, csp)), page('/buy', phoneCsp(null)), page('/r', remote), page('/h', helperCsp(relay))];
+  // The landing page (step 83a) as the buy page: its own origin only; the stores' links are navigations.
+  return [
+    ...['/p', '/terms', '/privacy'].map((source) => page(source, csp)),
+    page('/buy', phoneCsp(null)),
+    page('/r', remote),
+    page('/h', helperCsp(relay)),
+    page('/', phoneCsp(null)),
+  ];
 }
 
 /** The backend (RELAY step 29a, docs/runbooks/web.md) and its pages (step 31b). */
