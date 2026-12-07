@@ -22,13 +22,14 @@ export const SHELF_TITLES: Readonly<Record<ShelfId, MessageKey>> = {
 /**
  * When a programme of "Coming up for you" (step 68e2) starts, as its tile says it at `at` (ms):
  * "On now" once it has started, else "Today" or the weekday (its short name: the tile is narrow;
- * a reminder is at most the guide's 7 days ahead) and its time. Our words only: never cut.
+ * a reminder is at most the guide's 7 days ahead) and its time. Our words only: never cut ("Today" is
+ * the tile's own word, French's short "Auj.", step 84f).
  */
 export function comingWhen(i18n: AppI18n, start: number, at: number): string {
   const ms = start * MINUTE_MS;
   if (ms <= at) return i18n.t('reminder.onNow');
   const date = new Date(ms);
-  const day = localDay(ms) === localDay(at) ? i18n.t('follows.today') : i18n.weekday(date, 'short');
+  const day = localDay(ms) === localDay(at) ? i18n.t('home.today') : i18n.weekday(date, 'short');
   return `${day} ${i18n.time(date)}`;
 }
 

@@ -7,7 +7,7 @@ import type { Focus, ItemBinding } from '@lablo/ui';
 import { LAYOUT, bindFocus, createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import { ProgrammeDialog } from '../guide/ProgrammeDialog';
-import { appI18n } from '../i18n';
+import { appI18n, loadLanguage } from '../i18n';
 import type { Timers } from '../live/live-state';
 import type { ShelfId } from './home-state';
 import { HOME, HOME_CHANNELS, HOME_COMING, HOME_CONTINUE, HOME_DETAILS, HOME_MOVIES, HOME_SERIES, SHELF_ORDER, createHome } from './home-state';
@@ -333,6 +333,19 @@ describe('"Coming up for you" as drawn (step 68e2)', () => {
     expect(comingWhen(en, NOW / MIN - 30, NOW)).toBe('On now');
     expect(comingWhen(ar, NOW / MIN, NOW)).toBe('يُعرض الآن');
     expect(comingWhen(en, NOW / MIN, NOW - 1)).not.toBe('On now');
+  });
+
+  it(`gives the tile its own "Today": French's short "Auj." (step 84f: "Aujourd'hui 18 h 08" was cut at Larger text)`, async () => {
+    // A French catalog reads English until fr.js has loaded.
+    expect(await loadLanguage('fr')).toBe('fr');
+    expect(await loadLanguage('es')).toBe('es');
+    const fr = appI18n('fr-CA', { isolate: false });
+    const es = appI18n('es-US', { isolate: false });
+    const today = at(new Date(2026, 10, 16, 21, 30));
+    expect(comingWhen(fr, today, NOW)).toBe(`Auj. ${fr.time(new Date(today * MIN))}`);
+    expect(comingWhen(es, today, NOW)).toBe(`Hoy ${es.time(new Date(today * MIN))}`);
+    // "My teams" keeps the whole word.
+    expect(fr.t('follows.today')).toBe("Aujourd'hui");
   });
 
   it("draws it first, as channel tiles: the programme's title over when it starts, the channel's name until its logo shows", async () => {

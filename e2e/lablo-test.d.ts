@@ -22,14 +22,22 @@ interface LabloLicenceView {
   readonly ahead: number;
 }
 
+/** A test alert's words (`TestWords` in src/test-hook.ts): both languages, French and Spanish if given (step 84f). */
+interface LabloTestWords {
+  readonly en: string;
+  readonly ar: string;
+  readonly fr?: string;
+  readonly es?: string;
+}
+
 /** An alert as a test gives it (RELAY step 62a, `TestAlert` in src/test-hook.ts): its words in both languages. */
 interface LabloTestAlert {
   readonly id: string;
   /** `low`, `normal` (default) or `high`. */
   readonly priority?: 'low' | 'normal' | 'high';
-  readonly title: { readonly en: string; readonly ar: string };
-  readonly message: { readonly en: string; readonly ar: string };
-  readonly actions: ReadonlyArray<{ readonly id: string; readonly label: { readonly en: string; readonly ar: string } }>;
+  readonly title: LabloTestWords;
+  readonly message: LabloTestWords;
+  readonly actions: ReadonlyArray<{ readonly id: string; readonly label: LabloTestWords }>;
   /** The wall clock's ms: the alert ends as `timeout` then. */
   readonly until?: number;
 }

@@ -127,10 +127,15 @@ export interface GuideScanHookSource {
   remindFollows(): Promise<void>;
 }
 
-/** Words in both languages (the pseudo-locale reads the English). */
+/**
+ * Words in both languages, and in French and Spanish when the test gives them (step 84f: the text-fit walk in four
+ * languages). A French or Spanish UI without its own words, and the pseudo-locale, read the English.
+ */
 export interface TestWords {
   readonly en: string;
   readonly ar: string;
+  readonly fr?: string;
+  readonly es?: string;
 }
 
 /** An alert as a test gives it (`LabloTestAlert` in e2e/lablo-test.d.ts): plain data. */
@@ -152,7 +157,7 @@ export interface AlertHookSource {
 
 /** A test's alert as the host takes it: its words picked by the UI's language at each paint. */
 export function testAlert(alert: TestAlert): AlertSpec {
-  const pick = (words: TestWords, language: string): string => (language === 'ar' ? words.ar : words.en);
+  const pick = (words: TestWords, language: string): string => (language === 'ar' ? words.ar : ((language === 'fr' ? words.fr : language === 'es' ? words.es : undefined) ?? words.en));
   return {
     id: alert.id,
     priority: ALERT_PRIORITY[alert.priority ?? 'normal'],

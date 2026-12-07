@@ -9,6 +9,8 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { ES } from '../apps/tv/src/i18n/es';
+import { FR } from '../apps/tv/src/i18n/fr';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { lockingLicence, webEveryTv } from '../tools/engines/src/licence-stand-in';
 import { phoneLinks } from '../tools/engines/src/pair-phone';
@@ -24,7 +26,7 @@ import type { Misfit } from './text-fit';
 import { misfits } from './text-fit';
 
 /**
- * RELAY step 58a: every screen's text inside its box, in English and Arabic, at both text sizes
+ * RELAY step 58a: every screen's text inside its box, in English and Arabic (and French and Spanish since step 84f), at both text sizes
  * (`e2e/text-fit.ts`). Found on the LG in leg 168: Settings' "Player" hint wrapped out of its
  * 120 px row, and with "Larger text" Settings, the search results and the groups' rows drew or cut
  * their second line. With larger text a vertical list now shows fewer, taller rows (`shownRows`).
@@ -63,7 +65,12 @@ import { misfits } from './text-fit';
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots/text-fit');
 /** The programme details' line at the cap of reminders (step 68b1: `details.remindersFull` at 100). */
-const FULL = { en: 'You have 100 reminders. Remove one to add another.', ar: 'لديك 100 تذكير. احذف واحدًا منها لإضافة آخر.' };
+const FULL = {
+  en: 'You have 100 reminders. Remove one to add another.',
+  ar: 'لديك 100 تذكير. احذف واحدًا منها لإضافة آخر.',
+  fr: 'Vous avez 100 rappels. Retirez-en un pour en ajouter un autre.',
+  es: 'Tiene 100 recordatorios. Elimine uno para agregar otro.',
+};
 
 type Key = Parameters<RemoteDriver['press']>[0];
 
@@ -108,28 +115,42 @@ const PRAYER_MESSAGES = ['prayerAlert.notice', 'prayerAlert.paused', 'prayerAler
  * A prayer's card in main's catalog words: Isha, late times and `city` (the page's label), with the
  * longest of the cards' messages in each language (a pause in a mute's place) and "Resume now".
  */
+/** The walk's languages (step 84f: French and Spanish too) and each one's catalog. */
+type Tag = 'en' | 'ar' | 'fr' | 'es';
+const CATALOG = { en: ENGLISH, ar: AR, fr: FR, es: ES } as const;
+
 function prayerCard(city: string): LabloTestAlert {
-  // The card's times never break (a no-break space before the day's half).
+  // The card's times never break (a no-break space before the day's half; French's `22 h 59`).
   const nb = String.fromCharCode(0xa0);
-  const time = { en: `10:59${nb}PM`, ar: `10:59${nb}م` };
-  const until = { en: `11:29${nb}PM`, ar: `11:29${nb}م` };
-  const longest = (catalog: Readonly<Record<(typeof PRAYER_MESSAGES)[number], string>>, tag: 'en' | 'ar'): string =>
-    PRAYER_MESSAGES.map((key) => catalog[key].replace('{time}', time[tag]).replace('{city}', city).replace('{until}', until[tag])).reduce((a, b) => (b.length > a.length ? b : a));
+  const time = { en: `10:59${nb}PM`, ar: `10:59${nb}م`, fr: `22${nb}h${nb}59`, es: `10:59${nb}p.m.` };
+  const until = { en: `11:29${nb}PM`, ar: `11:29${nb}م`, fr: `23${nb}h${nb}29`, es: `11:29${nb}p.m.` };
+  const longest = (tag: Tag): string =>
+    PRAYER_MESSAGES.map((key) => CATALOG[tag][key].replace('{time}', time[tag]).replace('{city}', city).replace('{until}', until[tag])).reduce((a, b) => (b.length > a.length ? b : a));
+  const words = (pick: (tag: Tag) => string) => ({ en: pick('en'), ar: pick('ar'), fr: pick('fr'), es: pick('es') });
   return {
     id: 'prayer',
-    title: { en: ENGLISH['prayer.isha'], ar: AR['prayer.isha'] },
-    message: { en: longest(ENGLISH, 'en'), ar: longest(AR, 'ar') },
-    actions: [{ id: 'resume', label: { en: ENGLISH['prayerAlert.resume'], ar: AR['prayerAlert.resume'] } }],
+    title: words((tag) => CATALOG[tag]['prayer.isha']),
+    message: words(longest),
+    actions: [{ id: 'resume', label: words((tag) => CATALOG[tag]['prayerAlert.resume']) }],
   };
 }
 
-/** A household's code the walk fills with five TVs (step 73b1), and the longest label a TV makes (40 characters). */
+/**
+ * A household's code the walk fills with five TVs (step 73b1), and the longest label a TV makes (40 characters; a
+ * French or Spanish TV names itself as an English one does, with the widest Latin letters).
+ */
 const FULL_CODE = backupCodeText(Uint8Array.from({ length: 16 }, (_, i) => (i * 71 + 5) & 255));
-const LONG_LABEL = { en: 'Samsung QE85QN900DTXXU Living Room WWMMM', ar: 'تلفاز غرفة المعيشة الكبيرة في الطابق الع' } as const;
+const LATIN_LABEL = 'Samsung QE85QN900DTXXU Living Room WWMMM';
+const LONG_LABEL = { en: LATIN_LABEL, ar: 'تلفاز غرفة المعيشة الكبيرة في الطابق الع', fr: LATIN_LABEL, es: LATIN_LABEL } as const;
+
+/** The live header's meta line's spare room with Larger text, in px (step 84f: Spanish's clock is up to 25 px wider). */
+const HEADER_ROOM = 40;
 
 for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
   { locale: 'ar-SA', tag: 'ar' },
+  { locale: 'fr-CA', tag: 'fr' },
+  { locale: 'es-US', tag: 'es' },
 ] as const) {
   for (const size of ['normal', 'large'] as const) {
     test(`every screen's text fits its box (${locale}, ${size} text)`, async ({ page }) => {
@@ -168,6 +189,22 @@ for (const { locale, tag } of [
           return found;
         });
         if (out.length > 0) found[`${name}-padding`] = out;
+      };
+      /**
+       * The live header's meta line keeps HEADER_ROOM spare with Larger text (step 84f): room for a longer clock than
+       * the walk's ("12:58 p.m."). French's shorter title alone left 2 px and Spanish's spacing alone 0; the
+       * seven-button header's spacing gives the rest.
+       */
+      const headerRoom = async (): Promise<void> => {
+        if (size !== 'large') return;
+        const room = await page.evaluate(() => {
+          const meta = document.querySelector('[data-testid=live-meta]');
+          const words = meta?.firstElementChild;
+          return meta && words ? meta.getBoundingClientRect().width - words.getBoundingClientRect().width : null;
+        });
+        if (room === null || room < HEADER_ROOM) {
+          found['live-room'] = [{ text: 'live-meta', box: `${HEADER_ROOM} px spare`, by: room === null ? HEADER_ROOM : Math.ceil(HEADER_ROOM - room), how: 'cut' }];
+        }
       };
       const moved = async (key: Key, prefix: RegExp): Promise<void> => {
         await remote.press(key);
@@ -223,6 +260,7 @@ for (const { locale, tag } of [
       await test.step('live, its header and the guide', async () => {
         await fresh();
         await look('live');
+        await headerRoom();
         // An alert's card with three buttons and a two-line message (step 62a).
         await pushAlert(page, REMINDER);
         await expectShown(page, 'reminder');
@@ -905,7 +943,7 @@ for (const { locale, tag } of [
                 close.insertAdjacentHTML('beforebegin', close.outerHTML.replace('licence-phone-close', 'licence-phone-again'));
                 document.querySelector('[data-testid=licence-phone-again] .z-button__label')!.textContent = again!;
               },
-              [(tag === 'ar' ? AR : ENGLISH)['licence.late'], (tag === 'ar' ? AR : ENGLISH)['licence.checkAgain']],
+              [CATALOG[tag]['licence.late'], CATALOG[tag]['licence.checkAgain']],
             );
             await look('licence-phone-late');
             await remote.go('OK', 'licence-buy/actions/0');
@@ -928,12 +966,12 @@ for (const { locale, tag } of [
             await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-check', 'failed', { timeout: 15_000 });
             await page.evaluate((line) => {
               document.querySelector('[data-testid=licence-lock-line]')!.textContent = line;
-            }, (tag === 'ar' ? AR : ENGLISH)['licence.unchecked']);
+            }, CATALOG[tag]['licence.unchecked']);
             await look('licence-lock-unchecked');
             // The longest line: a TV with no free trial (step 78x1b).
             await page.evaluate((line) => {
               document.querySelector('[data-testid=licence-lock-line]')!.textContent = line;
-            }, (tag === 'ar' ? AR : ENGLISH)['lock.noTrial']);
+            }, CATALOG[tag]['lock.noTrial']);
             await look('licence-lock-no-trial');
             await remote.go('BACK', 'licence-exit/buttons/0');
             await look('licence-lock-exit');
@@ -983,7 +1021,7 @@ for (const { locale, tag } of [
         // "Picture" twice: fit, zoom, stretch, the row's longest words (step 66e).
         for (let i = 1; i <= 3; i += 1) await remote.go(next, `player/actions/${i}`);
         await remote.press('OK', 'OK');
-        await expect(page.getByTestId('player-picture')).toContainText(tag === 'ar' ? 'تمديد' : 'Stretch');
+        await expect(page.getByTestId('player-picture')).toContainText({ en: 'Stretch', ar: 'تمديد', fr: 'Étirer', es: 'Estirar' }[tag]);
         await look('player-stretch');
         await inBar('player-stretch');
         // "Start over" plays the programme on air from the archive: its seek bar ends with the time behind live (step 66d) and "Go live" (step 66e).

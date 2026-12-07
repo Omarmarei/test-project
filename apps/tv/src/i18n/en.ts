@@ -77,7 +77,9 @@ export const EN = {
   'reminder.watch': 'Watch',
   'reminder.dismiss': 'Dismiss',
   'reminders.untitled': 'No title',
-  'follows.today': 'Today',
+  // "Coming up for you"'s tile caption before its time (step 84f: French's "Aujourd'hui 18 h 08" was cut at
+  // Larger text; "My teams" keeps the long word, in en-settings.ts).
+  'home.today': 'Today',
 
   // Badges.
   'badge.live': 'LIVE',

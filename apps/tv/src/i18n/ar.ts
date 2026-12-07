@@ -101,6 +101,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'follows.remindOnHint': 'يضيف لابلو البرامج الجديدة كلما قرأ الأدلة',
   'follows.stopHint': 'يتوقف لابلو عن البحث عن هذه الكلمات',
   'follows.today': 'اليوم',
+  'home.today': 'اليوم',
   'follows.tomorrow': 'غدًا',
   'follows.line': '{channel} · من {start} إلى {end}',
   'details.remindersFull':

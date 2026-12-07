@@ -62,12 +62,12 @@ jobs:
           echo "Changed files:"; cat changed.txt
           node .github/scripts/changes.mjs changed.txt | tee -a "$GITHUB_OUTPUT"
 
-  # `pnpm verify` (lint, typecheck, unit tests, build:tv, e2e) in five parallel parts (RELAY step
-  # 40ci): run one after another it took 17-22 min (e2e alone 12), and it set the run's length with
-  # the engines. Each e2e shard builds the TV apps itself: tv-bundle, config-gate, lab and
-  # crypto-vectors open dist/, and a build beside each shard is quicker than a build job before
-  # them. So the build's gates (syntax, budgets, .ipk) run in both shards. `pnpm verify` stays the
-  # one local command.
+  # `pnpm verify` (lint, typecheck, unit tests, build:tv, e2e) in parallel parts (RELAY step 40ci,
+  # six since step 84f): run one after another it took 17-22 min (e2e alone 12), and it set the
+  # run's length with the engines. Each e2e shard builds the TV apps itself: tv-bundle,
+  # config-gate, lab and crypto-vectors open dist/, and a build beside each shard is quicker than a
+  # build job before them. So the build's gates (syntax, budgets, .ipk) run in every shard.
+  # `pnpm verify` stays the one local command.
   # The e2e parts (`tv: true`) have nothing to do when a pull request changes nothing the TV e2e
   # loads (`tv` false: the backend or the relay alone, e2e:web's specs, unit tests; step 78ci).
   # They still start and pass in seconds, with a notice, so their checks report on every run: a
@@ -95,14 +95,18 @@ jobs:
           # one depends on (throttled depends on chromium), so a plain --shard ran all of chromium
           # in every shard.
           # 35 minutes since step 82c2: shard 2 (text-fit's four runs, about 3 minutes each) took 20
-          # minutes at PR #376 and passed 25 at PR #377 with every test green. A third shard is the
-          # lasting fix once the shards near this cap again.
-          - part: e2e 1/2
+          # minutes at PR #376 and passed 25 at PR #377 with every test green. Step 84f's French and
+          # Spanish walks add four more runs (about 12 minutes), so a third shard.
+          - part: e2e 1/3
             shard: 1
             tv: true
             timeout: 35
-          - part: e2e 2/2
+          - part: e2e 2/3
             shard: 2
+            tv: true
+            timeout: 35
+          - part: e2e 3/3
+            shard: 3
             tv: true
             timeout: 35
           # The CPU-throttled timings (about 2.5 min, one worker) on a runner of their own: no
@@ -150,7 +154,7 @@ jobs:
         run: pnpm build:tv
 
       - if: env.PART_RUNS == 'true' && matrix.shard
-        run: pnpm e2e --project=chromium --shard=${{ matrix.shard }}/2
+        run: pnpm e2e --project=chromium --shard=${{ matrix.shard }}/3
 
       # They build their catalogs in the spec: no dist/.
       - if: env.PART_RUNS == 'true' && matrix.throttled

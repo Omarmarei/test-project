@@ -1429,11 +1429,11 @@ runs for `apps/relay/` and the remote page's spec, whose fourth web server is th
 (`WRANGLER_SEND_METRICS=false`); the build names the relay's dev origin (`LABLO_RELAY_ORIGIN`). Lint, typecheck and
 the unit tests run in `verify`.
 
-Since step 78ci, `verify`'s TV e2e parts (`e2e 1/2`, `e2e 2/2`, `e2e throttled`) have nothing to do
+Since step 78ci, `verify`'s TV e2e parts (`e2e 1/3` to `e2e 3/3` since step 84f, `e2e throttled`) have nothing to do
 when a pull request changes only what the TV e2e never loads: the backend, the relay, e2e:web's own
 specs and helpers, unit tests, and the web and relay test configs (`changes.mjs`'s `NOT_TV`). They
 still report: each passes in seconds with a "skipped" notice, so a web-only pull request waits on
-`web` alone and still shows 10 checks. A change to a file the TV side loads (`packages/`, `apps/tv/`,
+`web` alone and still shows 11 checks (10 before step 84f's third shard). A change to a file the TV side loads (`packages/`, `apps/tv/`,
 the mock, a shared e2e helper, the workflow) runs them as before (architecture.md, "Built in step
 78ci").
 

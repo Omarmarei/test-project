@@ -106,16 +106,22 @@
  * place) keeps its room: "All channels · 11 channels" was cut by 41 px in Arabic with Larger text
  * at the usual spacing. A kids viewer's header (step 81e2) has six, "Settings" gone, at this
  * spacing too: its "One channel" was cut by 25 px in Arabic with Larger text at the usual one.
+ * Every header with Larger text has it too (step 84f): "11 chaînes" was cut by 124 px in French and
+ * "11 canales" by 76 in Spanish, and their shorter titles ("En direct", "En vivo") alone left
+ * French 2 px and Spanish 8, with longer clocks ("12:58 p.m.") still to come.
  */
-.live__end--seven .z-button + .z-button {
+.live__end--seven .z-button + .z-button,
+html[data-large-text='on'] .live__end .z-button + .z-button {
   margin-left: var(--space-3);
 }
 
-.live__end--seven .z-button:not(.z-button--icon) {
+.live__end--seven .z-button:not(.z-button--icon),
+html[data-large-text='on'] .live__end .z-button:not(.z-button--icon) {
   padding: 0 var(--space-4);
 }
 
-.live__end--seven .z-button:first-child {
+.live__end--seven .z-button:first-child,
+html[data-large-text='on'] .live__end .z-button:first-child {
   padding-right: var(--space-5);
 }
 
