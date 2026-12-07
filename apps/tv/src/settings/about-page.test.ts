@@ -96,7 +96,7 @@ describe('the about pages (RELAY step 40d)', () => {
       expect(nav.top.zone('actions')).toMatchObject({ count: DOC_BUTTONS.length });
       expect(page.doc.value).toBe(i === 1 ? 'terms' : 'privacy');
       expect(page.page.value).toBe(0);
-      expect(page.pages(page.doc.value)).toBe(i === 1 ? 6 : 8);
+      expect(page.pages(page.doc.value)).toBe(i === 1 ? 10 : 13);
     }
   });
 
@@ -110,16 +110,16 @@ describe('the about pages (RELAY step 40d)', () => {
     nav.handle('OK');
     expect(page.page.value).toBe(0);
     nav.top.focus('actions', 1);
-    for (let n = 1; n <= 7; n++) {
+    for (let n = 1; n <= 12; n++) {
       nav.handle('OK');
       expect(page.page.value).toBe(n);
     }
     // Next on the last page does nothing.
     nav.handle('OK');
-    expect(page.page.value).toBe(7);
+    expect(page.page.value).toBe(12);
     nav.top.focus('actions', 0);
     nav.handle('OK');
-    expect(page.page.value).toBe(6);
+    expect(page.page.value).toBe(11);
     nav.top.focus('actions', 2);
     nav.handle('OK');
     expect(nav.snapshot()).toMatchObject({ screen: ABOUT_SCREEN, index: 2 });
@@ -177,7 +177,7 @@ describe('the about views', () => {
     expect(textOf(byTestId(view, 'about-page-of')[0])).toBe('Page 3 of 7');
     expect(buttons(view)).toEqual(['about-previous', 'about-next', 'about-close']);
     // The contact address, on the terms' infringement page, is left to right and never translated.
-    const notice = AboutDocView({ i18n: en, doc: 'terms', page: 4, pages: 6, button: () => idle });
+    const notice = AboutDocView({ i18n: en, doc: 'terms', page: 8, pages: 10, button: () => idle });
     const addresses = walk(notice).filter((n) => String(propsOf(n)['class']) === 'help__address');
     expect(addresses.map((n) => [textOf(n), propsOf(n)['dir'], propsOf(n)['translate']])).toEqual([[LEGAL_CONTACT, 'ltr', false]]);
     const arView = AboutDocView({ i18n: ar, doc: 'terms', page: 0, pages: 6, button: () => idle });
@@ -196,7 +196,7 @@ describe('the about views', () => {
   });
 
   it('keeps the contact address whole in en-XA while the words around it are pseudo-localized', () => {
-    const paragraph = legalDoc('en', 'terms').sections[4]!.paragraphs[0]!;
+    const paragraph = legalDoc('en', 'terms').sections[8]!.paragraphs[0]!;
     const pieces = paragraphPieces(xa, paragraph);
     const address = pieces.filter((p) => p.address);
     expect(address).toEqual([{ text: LEGAL_CONTACT, address: true }]);
@@ -235,8 +235,8 @@ describe('the about views', () => {
         expect(chrome.about, lang).toBe(i18n.t('settings.about'));
         expect(chrome.close, lang).toBe(i18n.t('action.close'));
       }
-      expect(legalDoc('fr', 'privacy').sections[5]!.paragraphs[0]).toContain(`«${NB}${fr.t('settings.report')}${NB}»`);
-      expect(legalDoc('es', 'privacy').sections[5]!.paragraphs[0]).toContain(`“${es.t('settings.report')}”`);
+      expect(legalDoc('fr', 'privacy').sections[8]!.paragraphs[0]).toContain(`«${NB}${fr.t('settings.report')}${NB}»`);
+      expect(legalDoc('es', 'privacy').sections[8]!.paragraphs[0]).toContain(`“${es.t('settings.report')}”`);
       // The settings each text sends the viewer to are the catalog's Settings.
       expect(legalDoc('fr', 'privacy').sections[2]!.paragraphs[1]).toContain('dans les Paramètres');
       expect(fr.t('settings.title')).toBe('Paramètres');
@@ -249,11 +249,37 @@ describe('the about views', () => {
   });
 
   it("quotes the screen's own words: the support button's name, and the onboarding note's row name", () => {
-    expect(legalDoc('en', 'privacy').sections[5]!.paragraphs[0]).toContain(`"${en.t('settings.report')}"`);
-    expect(legalDoc('ar', 'privacy').sections[5]!.paragraphs[0]).toContain(`«${ar.t('settings.report')}»`);
+    expect(legalDoc('en', 'privacy').sections[8]!.paragraphs[0]).toContain(`"${en.t('settings.report')}"`);
+    expect(legalDoc('ar', 'privacy').sections[8]!.paragraphs[0]).toContain(`«${ar.t('settings.report')}»`);
     expect(en.t('onboarding.privacyNote')).toContain(`"${en.t('settings.about')}"`);
     expect(ar.t('onboarding.privacyNote')).toContain(`«${ar.t('settings.about')}»`);
     expect(en.t('settings.about')).toBe('About Lablo');
+  });
+
+  it('says on the consent screen what the privacy policy says: the ID also makes the licence ID, the reports carry the setup steps (step 85a2)', () => {
+    LOADED.fr = FR;
+    LOADED.es = ES;
+    try {
+      const fr = appI18n('fr-CA', { isolate: false });
+      const es = appI18n('es-US', { isolate: false });
+      // [language, the catalog, its words for the licence ID, for the setup steps, and the policy's heading's (Arabic's definite)]
+      const SAID = [
+        ['en', en, 'licence ID', 'setup steps', 'setup steps'],
+        ['ar', ar, 'معرّف ترخيص', 'خطوات إعداد', 'خطوات الإعداد'],
+        ['fr', fr, 'ID de licence', 'étapes de configuration', 'étapes de configuration'],
+        ['es', es, 'ID de licencia', 'pasos de configuración', 'pasos de configuración'],
+      ] as const;
+      for (const [lang, i18n, licenceId, steps, heading] of SAID) {
+        const privacy = legalDoc(lang, 'privacy').sections;
+        expect(i18n.t('onboarding.consentBody'), lang).toContain(licenceId);
+        expect(privacy[2]!.paragraphs[0], lang).toContain(licenceId);
+        expect(i18n.t('onboarding.telemetryNote'), lang).toContain(steps);
+        expect(privacy[7]!.heading.toLowerCase(), lang).toContain(heading.toLowerCase());
+      }
+    } finally {
+      delete LOADED.fr;
+      delete LOADED.es;
+    }
   });
 });
 

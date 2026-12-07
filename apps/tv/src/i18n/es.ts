@@ -102,13 +102,13 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'onboarding.disclaimerAdd': 'Para ver contenido, agregue una lista de reproducción o una cuenta de un proveedor que tenga derecho a usar. Usted es responsable de lo que agregue.',
   'onboarding.understand': 'Entiendo',
   'onboarding.consentTitle': '¿Usar el ID de este televisor para su copia de seguridad?',
-  'onboarding.consentBody': 'Lablo puede usar el ID de dispositivo de este televisor para encontrar y cifrar una copia de seguridad de sus fuentes y favoritos, para que se recuperen después de una actualización de la aplicación o un restablecimiento. El ID nunca sale de su televisor.',
+  'onboarding.consentBody': 'Lablo puede usar el ID de dispositivo de este televisor para encontrar y cifrar una copia de seguridad de sus fuentes y favoritos, para que se recuperen después de una actualización de la aplicación o un restablecimiento, y para crear su ID de licencia. El ID nunca sale de su televisor.',
   'onboarding.backupNote': 'La copia de seguridad está activada de forma predeterminada y se cifra en su televisor antes de enviarse, así que no podemos leerla. Puede desactivarla, o excluir sus datos de acceso, en Configuración.',
   'onboarding.consentNo': 'Si no lo permite, Configuración le mostrará un código de copia de seguridad para que lo anote.',
 
   'onboarding.consentTrial': 'Sin ese permiso, este televisor tampoco tendrá prueba gratuita donde Lablo requiere una licencia.',
 
-  'onboarding.telemetryNote': 'Lablo también envía informes anónimos de uso y de fallos para mejorar la aplicación, nunca sus enlaces, datos de acceso ni nombres de canales. Puede desactivarlos en Configuración.',
+  'onboarding.telemetryNote': 'Lablo también envía informes anónimos de uso y de fallos, y algunos pasos de configuración, para mejorar la aplicación, nunca sus enlaces, datos de acceso ni nombres de canales. Puede desactivarlos en Configuración.',
   'onboarding.privacyNote': 'La política de privacidad completa está en Configuración, en “Acerca de Lablo”.',
 
   'keyboard.title': 'Teclado',

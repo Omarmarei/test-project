@@ -39,6 +39,33 @@ function terms(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: 'La prueba gratuita',
+        paragraphs: [
+          `Cada televisor recibe la aplicación completa gratis durante ${k.licence.trialDays} días desde su primer inicio, con una cuenta regresiva desde el primer día. Después, para ver contenido se necesita una licencia; Configuración, el diagnóstico, el soporte y la copia de seguridad siguen disponibles.`,
+          `Donde los pagos aún no están activados para la tienda y el país de su televisor, no hay cuenta regresiva ni bloqueo. Si se activan más adelante, cada televisor allí recibe ${k.licence.trialDays} días desde ese día. Un televisor que rechazó el uso de su ID de dispositivo en el primer inicio no tiene prueba gratuita.`,
+        ],
+      },
+      {
+        heading: 'Comprar una licencia',
+        paragraphs: [
+          'Una licencia es una compra única: un pase de 1 año o una licencia de por vida. La tienda muestra su precio para su país antes de que pague. Nada se renueva solo: cuando termina un pase, la cuenta regresiva vuelve a aparecer.',
+          'Se compra en la tienda de su televisor (Samsung Checkout en Samsung, Paymentwall en LG) o, donde se ofrece, en nuestro sitio web mediante Paymentwall. Un cupón que damos a quienes prueban la beta desbloquea una licencia de por vida.',
+        ],
+      },
+      {
+        heading: 'Sus televisores y cómo mover una licencia',
+        paragraphs: [
+          `Una licencia pertenece a un código Lablo y cubre cada televisor de ese código, hasta ${k.licence.tvs}. Cualquier televisor del código puede quitar otro. Para mover la licencia a un televisor nuevo, quite uno y agregue el nuevo con el código. Se pueden quitar como máximo ${k.licence.removals} televisores en cualquier período de ${k.licence.removalDays} días.`,
+          'Quien tenga su código Lablo puede usar su licencia y quitar sus televisores, así que no lo comparta.',
+        ],
+      },
+      {
+        heading: 'Reembolsos',
+        paragraphs: [
+          `Puede pedir un reembolso dentro de los ${k.licence.refundDays} días posteriores a una compra: pídalo a la tienda donde compró o escriba a ${k.contact}. Una vez reembolsada una compra, su licencia deja de contar en sus televisores.`,
+        ],
+      },
+      {
         heading: 'Lo que no debe hacer',
         paragraphs: [
           'No use Lablo para ver, copiar o compartir contenido que no tiene derecho a usar, ni para eludir una protección que tenga.',
@@ -48,7 +75,7 @@ function terms(k: LegalFacts): LegalDoc {
       {
         heading: 'Nuestros servidores',
         paragraphs: [
-          'La copia de seguridad, la vinculación de un teléfono, los informes de uso y el informe a soporte son servicios opcionales. Podemos cambiarlos, limitarlos o suspenderlos.',
+          'La copia de seguridad, la sincronización entre sus televisores, la vinculación de un teléfono, el control por teléfono, los informes de uso y el informe a soporte son servicios opcionales. Podemos cambiarlos, limitarlos o suspenderlos.',
           'Para cumplir una orden judicial o un aviso válido, podemos desactivar a distancia una función de Lablo o bloquear la dirección de una fuente, para todos o para un solo país.',
         ],
       },
@@ -62,7 +89,7 @@ function terms(k: LegalFacts): LegalDoc {
       {
         heading: 'Sin garantía, límites, contacto',
         paragraphs: [
-          'Lablo se ofrece tal como está y según su disponibilidad, sin costo, sin ninguna promesa de que funcione con su proveedor o de que nunca falle. En la medida en que la ley lo permita, no somos responsables de pérdidas derivadas de su uso ni de lo que usted vea con él.',
+          'Lablo se ofrece tal como está y según su disponibilidad, sin ninguna promesa de que funcione con su proveedor o de que nunca falle. En la medida en que la ley lo permita, no somos responsables de pérdidas derivadas de su uso ni de lo que usted vea con él.',
           `Podemos actualizar estos términos; la fecha aparece en la página web. La ley aplicable y el tribunal competente se indicarán en el texto final. Preguntas: ${k.contact}.`,
           GEONAMES,
         ],
@@ -79,21 +106,28 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'En resumen',
         paragraphs: [
           'Sus listas de reproducción, credenciales, favoritos y lo que ve se quedan en su televisor. No tenemos ninguna cuenta suya, ni publicidad, ni seguimiento de lo que ve.',
-          'Tres cosas opcionales salen de su televisor: una copia de seguridad cifrada, la vinculación de un teléfono e informes de uso anónimos. Puede desactivar cada una. Esta página explica qué envía cada una y por cuánto tiempo se conserva.',
+          'Algunas cosas opcionales salen de su televisor: una copia de seguridad cifrada, la sincronización entre sus televisores, la vinculación o el control por teléfono e informes de uso anónimos. Una prueba o una licencia también tiene un registro en nuestro servidor de licencias, sin nombre, correo ni tarjeta. Esta página explica qué envía cada una y por cuánto tiempo se conserva.',
         ],
       },
       {
         heading: 'Sus fuentes',
         paragraphs: [
           'Los enlaces y credenciales que agrega se guardan en su televisor. Lablo se conecta con su proveedor desde el propio televisor; nuestros servidores nunca se conectan con su proveedor y nunca ven sus transmisiones.',
-          'Un enlace o unas credenciales solo salen del televisor dentro de una copia de seguridad o de una vinculación de teléfono, y siempre cifrados (vea más abajo).',
+          'Un enlace o unas credenciales solo salen del televisor dentro de una copia de seguridad, una sincronización entre sus televisores o una vinculación de teléfono, y siempre cifrados (vea más abajo).',
         ],
       },
       {
         heading: 'El ID del televisor y su copia de seguridad',
         paragraphs: [
-          'Con su consentimiento en el primer inicio, Lablo usa el ID de dispositivo de este televisor para encontrar y cifrar una copia de seguridad de sus fuentes y favoritos, para que vuelvan después de una actualización o un restablecimiento. El ID en sí nunca sale de su televisor.',
+          'Con su consentimiento en el primer inicio, Lablo usa el ID de dispositivo de este televisor para encontrar y cifrar una copia de seguridad de sus fuentes y favoritos, para que vuelvan después de una actualización o un restablecimiento, y para crear el ID de licencia del televisor. El ID en sí nunca sale de su televisor.',
           `La copia se cifra en el televisor antes de enviarse, así que no podemos leerla. Se guarda con un ID que no puede vincularse con usted y se elimina tras ${k.retention.backup} días sin actualizarse. Puede desactivarla, o excluir sus credenciales, en Configuración.`,
+        ],
+      },
+      {
+        heading: 'La sincronización entre sus televisores',
+        paragraphs: [
+          'Solo se sincronizan los televisores que comparten un código Lablo. Sus favoritos, listas de canales, lo que vio, la configuración, el control parental, las fuentes (con sus credenciales) y los perfiles se cifran en el televisor con una clave derivada del código Lablo, así que no podemos leerlos.',
+          `Las opciones propias de cada televisor, como su idioma, sus informes y su reproductor, nunca se sincronizan. Las copias de un código sin actualizarse durante ${k.retention.sync} días se eliminan.`,
         ],
       },
       {
@@ -104,6 +138,13 @@ function privacy(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: 'El control por teléfono',
+        paragraphs: [
+          `Lo que pasa entre su teléfono y su televisor se cifra de extremo a extremo. Nuestro relé lo transmite y no guarda nada: una sesión solo existe en memoria y termina después de ${k.room.hours} horas, o después de ${k.room.idleMinutes} minutos sin nadie conectado.`,
+          'Su teléfono guarda la clave de su televisor en su propio navegador.',
+        ],
+      },
+      {
         heading: 'Informes de uso y de fallos',
         paragraphs: [
           'Lablo puede enviar informes anónimos: la versión de la aplicación y el tipo de televisor, con qué frecuencia la reproducción empieza, se detiene o falla (en cifras aproximadas) y el tipo de error. Nunca contienen sus enlaces, credenciales ni nombres de canales, y usan un número de instalación aleatorio que cambia después de un borrado.',
@@ -111,10 +152,31 @@ function privacy(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: 'Pasos de configuración en los informes',
+        paragraphs: [
+          'Con los informes activados, Lablo también anota algunos pasos, cada uno una vez por instalación y solo con el número de instalación aleatorio: el primer inicio, la primera fuente, la primera reproducción, una vuelta una semana después, el inicio de la prueba y el bloqueo cuando termina.',
+          `Se conservan ${k.retention.telemetry} días como los demás informes y se detienen cuando desactiva los informes.`,
+        ],
+      },
+      {
         heading: 'El informe a soporte',
         paragraphs: [
           'Solo cuando elige “Enviar un informe a soporte”, Lablo envía el modelo de su televisor, el estado de la aplicación y los errores recientes, sin ID, sin enlaces y sin credenciales. Recibe un código de soporte para mencionarlo cuando nos escriba.',
           `El informe se conserva ${k.retention.report} días. Su dirección de internet se usa para limitar abusos y no se guarda.`,
+        ],
+      },
+      {
+        heading: 'El registro de su licencia',
+        paragraphs: [
+          'Por cada televisor, nuestro servidor de licencias guarda un hash de su ID de licencia y de un secreto, que no pueden vincularse con su copia de seguridad ni con su ID de dispositivo, junto con el tipo de televisor, el día en que se vio por primera vez, y el día en que empezó su prueba y su país.',
+          'Por cada código Lablo: un ID con hash, la marca y el modelo de cada televisor, sellados para que solo los televisores del código puedan leerlos, y cuándo se quitaron televisores.',
+        ],
+      },
+      {
+        heading: 'Sus compras',
+        paragraphs: [
+          'Por cada licencia guardamos su tipo, su fecha de fin, la tienda, un hash del recibo o del pedido y la fecha de un posible reembolso. La tienda se encarga del pago: no guardamos ningún nombre, correo, tarjeta ni dirección.',
+          'Estos registros se conservan mientras Lablo ofrezca el servicio de licencias, para que una prueba no pueda empezar de nuevo. Escríbanos para preguntar por los suyos.',
         ],
       },
       {

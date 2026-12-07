@@ -1,6 +1,7 @@
 /**
  * The legal text's shared part (RELAY steps 40d and 84e1): the types, the draft's flag and mark,
- * and the facts every language quotes (the contact address, the retention numbers). The words are
+ * and the facts every language quotes (the contact address, the retention numbers, the licence's and
+ * the relay's numbers since step 85a1). The words are
  * in ./legal-en.ts, ./legal-ar.ts, ./legal-fr.ts and ./legal-es.ts (step 84e3), one file per language, each a function of `LEGAL_FACTS` that
  * imports only types from here. ./legal.ts puts them together for the web app (`/terms`, `/privacy`,
  * the home and buy pages); the TV takes each language's text with its language's file (Settings ›
@@ -28,25 +29,47 @@ export const LEGAL_DRAFT = true;
 export const LEGAL_DRAFT_MARK: Readonly<Record<LegalLang, string>> = { en: 'Draft for counsel', ar: 'مسودة للمراجعة القانونية', fr: 'Ébauche pour révision juridique', es: 'Borrador para revisión legal' };
 
 /** The day this text was last written (ISO date), shown on the web pages. */
-export const LEGAL_UPDATED = '2026-11-25';
+export const LEGAL_UPDATED = '2026-12-07';
 
 /** Where to write about the terms, the privacy policy or an infringement notice (public on purpose). */
 export const LEGAL_CONTACT = 'lablo.iptv@gmail.com';
 
-/** How long the servers keep what they keep, in days (architecture.md §3.2 "Retention"); the privacy text says the same numbers. */
-export const RETENTION_DAYS = { backup: 180, telemetry: 90, report: 30 } as const;
+/**
+ * How long the servers keep what they keep, in days (architecture.md §3.2 "Retention"); the privacy text says the same numbers.
+ * `sync` since step 85a1: a Lablo code's synced copies with no push for this long (./sync-limits.ts's `SYNC_KEEP_DAYS`).
+ */
+export const RETENTION_DAYS = { backup: 180, telemetry: 90, report: 30, sync: 180 } as const;
 
 /** How long an email address that was never confirmed is kept, in hours (RELAY step 83c; the server's `SUBSCRIBE_CONFIRM_MS`). */
 export const EMAIL_CONFIRM_HOURS = 48;
+
+/**
+ * The licence's numbers the terms quote (RELAY step 85a1): the TVs a Lablo code's licence covers,
+ * the removals allowed in a window of days, the free trial's days and the refund's. Copies, since
+ * this module imports nothing: legal.test.ts pins `tvs` to ./licence.ts's `LICENCE_SEATS_MAX`,
+ * `removals` and `removalDays` to its `SEAT_REMOVALS_MAX` and `SEAT_REMOVALS_DAYS`, `trialDays` to
+ * the committed config's `licence.trialDays` (production's is step 34's) and `refundDays` to
+ * PLAN-2 §2's "refundable within 14 days".
+ */
+export const LICENCE_TERMS = { tvs: 5, removals: 5, removalDays: 30, trialDays: 42, refundDays: 14 } as const;
+
+/**
+ * The phone remote's relay rooms (step 85a1): a room ends this many hours after it opened, or after
+ * this many minutes with nobody connected. Copies of ./relay.ts's `RELAY_ROOM_TTL_MS` and
+ * `RELAY_ROOM_IDLE_MS`, pinned in legal.test.ts.
+ */
+export const RELAY_ROOM_LIMITS = { hours: 12, idleMinutes: 10 } as const;
 
 /** The facts the texts quote, which each language's text is written from (./legal-en.ts and the others). */
 export interface LegalFacts {
   readonly contact: string;
   readonly retention: { readonly [K in keyof typeof RETENTION_DAYS]: number };
   readonly confirmHours: number;
+  readonly licence: { readonly [K in keyof typeof LICENCE_TERMS]: number };
+  readonly room: { readonly [K in keyof typeof RELAY_ROOM_LIMITS]: number };
 }
 
-export const LEGAL_FACTS: LegalFacts = { contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS };
+export const LEGAL_FACTS: LegalFacts = { contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, licence: LICENCE_TERMS, room: RELAY_ROOM_LIMITS };
 
 export interface LegalSection {
   readonly heading: string;

@@ -1,11 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { LegalChrome, LegalDocId, LegalFacts, LegalLang, LegalTexts } from './legal';
-import { EMAIL_CONFIRM_HOURS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_FACTS, LEGAL_LANGS, LEGAL_UPDATED, RETENTION_DAYS, legalDoc } from './legal';
+import { EMAIL_CONFIRM_HOURS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_FACTS, LEGAL_LANGS, LEGAL_UPDATED, LICENCE_TERMS, RELAY_ROOM_LIMITS, RETENTION_DAYS, legalDoc } from './legal';
 import { arabicLegal } from './legal-ar';
 import { englishLegal } from './legal-en';
 import { spanishLegal } from './legal-es';
 import { frenchLegal } from './legal-fr';
+import { LICENCE_SEATS_MAX, SEAT_REMOVALS_DAYS, SEAT_REMOVALS_MAX } from './licence';
+import { RELAY_ROOM_IDLE_MS, RELAY_ROOM_TTL_MS } from './relay';
+import { SYNC_KEEP_DAYS } from './sync-limits';
+import { FUNNEL_STEPS } from './telemetry-buckets';
 
 /**
  * The terms and the privacy policy (RELAY step 40d): every language says the same things (English,
@@ -75,9 +79,10 @@ describe('the legal text (RELAY step 40d)', () => {
         expect(LEGAL_DOCS[lang][id].sections.map((s) => s.paragraphs.length), `${lang} ${id}`).toEqual(LEGAL_DOCS.en[id].sections.map((s) => s.paragraphs.length));
       }
     }
-    expect(LEGAL_DOCS.en.terms.sections.length).toBe(6);
-    // 8 since step 83c's "Email updates".
-    expect(LEGAL_DOCS.en.privacy.sections.length).toBe(8);
+    // 10 since step 85a1's trial, licence, TVs and refunds.
+    expect(LEGAL_DOCS.en.terms.sections.length).toBe(10);
+    // 8 since step 83c's "Email updates"; 13 since step 85a1's sync, phone remote, setup steps, licence record and purchases.
+    expect(LEGAL_DOCS.en.privacy.sections.length).toBe(13);
   });
 
   it('credits GeoNames in About and in the terms, in every language, as CC BY 4.0 asks (step 69c2)', () => {
@@ -154,13 +159,82 @@ describe('the legal text (RELAY step 40d)', () => {
   });
 
   it('says in the privacy policy how long the servers keep each thing, the numbers the servers use', () => {
-    expect(RETENTION_DAYS).toEqual({ backup: 180, telemetry: 90, report: 30 });
+    expect(RETENTION_DAYS).toEqual({ backup: 180, telemetry: 90, report: 30, sync: 180 });
+    // Step 85a1: a Lablo code's synced copies go after the sync server's own number of days.
+    expect(RETENTION_DAYS.sync).toBe(SYNC_KEEP_DAYS);
     for (const lang of LANGS) {
       const text = allText(lang, 'privacy');
       expect(text, lang).toContain('180');
       expect(text, lang).toContain('90');
       expect(text, lang).toContain('30');
     }
+  });
+
+  it("quotes the licence's numbers from their constants: 5 TVs, 5 removals in 30 days, the 42-day trial, the 14-day refund (step 85a1)", () => {
+    expect(LICENCE_TERMS).toEqual({ tvs: LICENCE_SEATS_MAX, removals: SEAT_REMOVALS_MAX, removalDays: SEAT_REMOVALS_DAYS, trialDays: 42, refundDays: 14 });
+    // The trial's days are the config's (the committed one; production's comes with step 34).
+    const config = JSON.parse(readFileSync(new URL('../../../config/config.json', import.meta.url), 'utf8')) as { licence: { trialDays: number } };
+    expect(LICENCE_TERMS.trialDays).toBe(config.licence.trialDays);
+    // The refund's days are PLAN-2's decision.
+    expect(readFileSync(new URL('../../../docs/PLAN-2.md', import.meta.url), 'utf8')).toContain(`refundable within ${LICENCE_TERMS.refundDays} days`);
+    expect(LEGAL_FACTS.licence).toBe(LICENCE_TERMS);
+    const sectionOf = (lang: LegalLang, n: number): string => legalDoc(lang, 'terms').sections[n]!.paragraphs.join(' ');
+    for (const lang of LANGS) {
+      // Each number in the section that says it, in every language: the trial's, the TVs', the refund's.
+      expect(sectionOf(lang, 2), lang).toMatch(new RegExp(`(^|\\D)${LICENCE_TERMS.trialDays}(\\D|$)`));
+      for (const n of [LICENCE_TERMS.tvs, LICENCE_TERMS.removals, LICENCE_TERMS.removalDays]) expect(sectionOf(lang, 4), `${lang} ${n}`).toMatch(new RegExp(`(^|\\D)${n}(\\D|$)`));
+      expect(sectionOf(lang, 5), lang).toMatch(new RegExp(`(^|\\D)${LICENCE_TERMS.refundDays}(\\D|$)`));
+      expect(sectionOf(lang, 5), lang).toContain(LEGAL_CONTACT);
+    }
+  });
+
+  it("quotes the phone remote's rooms from the relay's constants: 12 hours, 10 idle minutes (step 85a1)", () => {
+    expect(RELAY_ROOM_LIMITS.hours * 3600000).toBe(RELAY_ROOM_TTL_MS);
+    expect(RELAY_ROOM_LIMITS.idleMinutes * 60000).toBe(RELAY_ROOM_IDLE_MS);
+    expect(LEGAL_FACTS.room).toBe(RELAY_ROOM_LIMITS);
+    for (const lang of LANGS) {
+      const remote = legalDoc(lang, 'privacy').sections[5]!.paragraphs.join(' ');
+      for (const n of [RELAY_ROOM_LIMITS.hours, RELAY_ROOM_LIMITS.idleMinutes]) expect(remote, `${lang} ${n}`).toMatch(new RegExp(`(^|\\D)${n}(\\D|$)`));
+    }
+  });
+
+  it("names every setup step the reports send, and no other (FUNNEL_STEPS, step 85a1)", () => {
+    // A new step fails here until the text says it.
+    const SAID: Readonly<Record<(typeof FUNNEL_STEPS)[number], string>> = {
+      install: 'the first start',
+      first_source: 'the first source',
+      first_play: 'the first play',
+      return_d7: 'a return a week later',
+      trial_start: 'the start of the trial',
+      locked: 'the lock when it ends',
+    };
+    expect([...FUNNEL_STEPS].sort()).toEqual(Object.keys(SAID).sort());
+    const steps = legalDoc('en', 'privacy').sections[7]!;
+    expect(steps.heading).toBe('Setup steps in the reports');
+    for (const phrase of Object.values(SAID)) expect(steps.paragraphs[0], phrase).toContain(phrase);
+    expect(steps.paragraphs[0]).toContain('each once per install and with the random install number only');
+    // Kept as long as the other reports, in every language.
+    for (const lang of LANGS) expect(legalDoc(lang, 'privacy').sections[7]!.paragraphs.join(' '), lang).toMatch(new RegExp(`(^|\\D)${RETENTION_DAYS.telemetry}(\\D|$)`));
+  });
+
+  it('says what a paid app must: one-time purchases with no renewal, the TVs on a Lablo code, the refund, and a licence record with no name, email or card (step 85a1)', () => {
+    const terms = allText('en', 'terms');
+    for (const phrase of ['one-time purchase', 'Nothing renews by itself', 'a 1-year pass, or a lifetime licence', 'A licence belongs to a Lablo code', 'remove one and add the new TV with the code', 'so keep it private', 'ask the store you bought from', 'its licence no longer counts', 'has no free trial', 'Settings, diagnostics, support and backup stay open']) expect(terms, phrase).toContain(phrase);
+    const privacy = allText('en', 'privacy');
+    for (const phrase of ['with no name, email or card', 'cannot be linked to its backup or its device ID', 'we keep no name, email, card or address', 'kept while Lablo runs the licence service', 'encrypted end to end', 'stores nothing', 'so we cannot read them', 'never sync', "to make the TV's licence ID"]) expect(privacy, phrase).toContain(phrase);
+    // The app is no longer free of charge, in any language (the free trial aside).
+    const warranty = (lang: LegalLang): string => legalDoc(lang, 'terms').sections[9]!.paragraphs[0]!;
+    expect(warranty('en')).not.toContain('free');
+    expect(warranty('ar')).not.toContain('مجان');
+    expect(warranty('fr')).not.toContain('gratuit');
+    expect(warranty('es')).not.toContain('sin costo');
+    // The same claims in French and Spanish.
+    for (const phrase of ['achat unique', 'Rien ne se renouvelle automatiquement', 'Une licence appartient à un code Lablo', 'gardez-le pour vous', 'sa licence ne compte plus']) expect(allText('fr', 'terms'), phrase).toContain(phrase);
+    for (const phrase of ['sans nom, courriel ni carte', 'chiffré de bout en bout', 'ne conserve rien', 'nous ne conservons aucun nom, courriel, carte ni adresse']) expect(allText('fr', 'privacy'), phrase).toContain(phrase);
+    for (const phrase of ['compra única', 'Nada se renueva solo', 'Una licencia pertenece a un código Lablo', 'así que no lo comparta', 'su licencia deja de contar']) expect(allText('es', 'terms'), phrase).toContain(phrase);
+    for (const phrase of ['sin nombre, correo ni tarjeta', 'se cifra de extremo a extremo', 'no guarda nada', 'no guardamos ningún nombre, correo, tarjeta ni dirección']) expect(allText('es', 'privacy'), phrase).toContain(phrase);
+    for (const phrase of ['شراء لمرة واحدة', 'لا شيء يتجدد تلقائيًا', 'ينتمي الترخيص إلى رمز لابلو', 'فاحتفظ به لنفسك']) expect(allText('ar', 'terms'), phrase).toContain(phrase);
+    for (const phrase of ['دون اسم أو بريد إلكتروني أو بطاقة', 'مشفّر من طرف إلى طرف', 'ولا يحفظ شيئًا']) expect(allText('ar', 'privacy'), phrase).toContain(phrase);
   });
 
   it('says what the email updates keep: the address alone, gone 48 hours unconfirmed, deleted by the link in every mail (step 83c)', () => {
@@ -184,7 +258,8 @@ describe('the legal text (RELAY step 40d)', () => {
     expect(en).toContain('encrypted');
     expect(en).toContain('anonymous');
     expect(en).toContain('never see your streams');
-    expect(en).toContain('Three optional things leave your TV');
+    // "Three optional things" until step 85a1 added sync, the phone remote and the licence record.
+    expect(en).toContain('A few optional things leave your TV');
     expect(en).toContain('is used to limit abuse and is not stored');
     expect(en).toContain('We have no account for you, no advertising and no tracking');
     const terms = allText('en', 'terms');
@@ -193,11 +268,11 @@ describe('the legal text (RELAY step 40d)', () => {
     expect(terms).toContain('court order');
     // Step 84e3: the same claims in French and Spanish.
     const fr = allText('fr', 'privacy');
-    for (const phrase of ['restent sur votre télé', 'chiffrée', 'anonymes', 'ne voient jamais vos flux', `Trois éléments facultatifs quittent votre télé${NB}:`, 'n’est pas enregistrée', 'aucune publicité et aucun suivi']) expect(fr).toContain(phrase);
+    for (const phrase of ['restent sur votre télé', 'chiffrée', 'anonymes', 'ne voient jamais vos flux', `Quelques éléments facultatifs quittent votre télé${NB}:`, 'n’est pas enregistrée', 'aucune publicité et aucun suivi']) expect(fr).toContain(phrase);
     expect(allText('fr', 'terms')).toContain('Il ne fournit aucune chaîne');
     expect(allText('fr', 'terms')).toContain('ordonnance d’un tribunal');
     const es = allText('es', 'privacy');
-    for (const phrase of ['se quedan en su televisor', 'cifrada', 'anónimos', 'nunca ven sus transmisiones', 'Tres cosas opcionales salen de su televisor:', 'no se guarda', 'ni publicidad, ni seguimiento']) expect(es).toContain(phrase);
+    for (const phrase of ['se quedan en su televisor', 'cifrada', 'anónimos', 'nunca ven sus transmisiones', 'Algunas cosas opcionales salen de su televisor:', 'no se guarda', 'ni publicidad, ni seguimiento']) expect(es).toContain(phrase);
     expect(allText('es', 'terms')).toContain('No ofrece canales');
     expect(allText('es', 'terms')).toContain('orden judicial');
   });
@@ -255,16 +330,28 @@ describe('the legal text (RELAY step 40d)', () => {
   });
 
   it("writes each language's text from the facts it is given, and names its language (step 84e1)", () => {
-    const facts: LegalFacts = { contact: 'legal@example.com', retention: { backup: 11, telemetry: 12, report: 13 }, confirmHours: 14 };
+    // Numbers no text holds by itself, and none of them a real fact (step 85a1 added the licence's and the rooms').
+    const facts: LegalFacts = {
+      contact: 'legal@example.com',
+      retention: { backup: 11, telemetry: 13, report: 17, sync: 19 },
+      confirmHours: 23,
+      licence: { tvs: 7, removals: 8, removalDays: 29, trialDays: 31, refundDays: 37 },
+      room: { hours: 41, idleMinutes: 43 },
+    };
+    const has = (text: string, n: number | string): boolean => new RegExp(`(^|\\D)${n}(\\D|$)`).test(text);
     expect(WRITERS.map(([lang]) => lang)).toEqual(LANGS);
     for (const [lang, write] of WRITERS) {
       const text = write(facts);
       expect(text.lang).toBe(lang);
       const privacy = text.docs.privacy.sections.map((s) => s.paragraphs.join(' ')).join(' ');
       const terms = text.docs.terms.sections.map((s) => s.paragraphs.join(' ')).join(' ');
-      for (const n of ['11', '12', '13', '14']) expect(privacy, `${lang} ${n}`).toContain(n);
-      for (const n of [String(RETENTION_DAYS.backup), String(RETENTION_DAYS.telemetry), String(RETENTION_DAYS.report), String(EMAIL_CONFIRM_HOURS)]) {
-        expect(privacy, `${lang} ${n}`).not.toMatch(new RegExp(`(^|\\D)${n}(\\D|$)`));
+      for (const n of [11, 13, 17, 19, 23, 41, 43]) expect(has(privacy, n), `${lang} privacy ${n}`).toBe(true);
+      for (const n of [7, 8, 29, 31, 37]) expect(has(terms, n), `${lang} terms ${n}`).toBe(true);
+      for (const n of [RETENTION_DAYS.backup, RETENTION_DAYS.telemetry, RETENTION_DAYS.report, RETENTION_DAYS.sync, EMAIL_CONFIRM_HOURS, RELAY_ROOM_LIMITS.hours, RELAY_ROOM_LIMITS.idleMinutes]) {
+        expect(has(privacy, n), `${lang} privacy ${n}`).toBe(false);
+      }
+      for (const n of [LICENCE_TERMS.tvs, LICENCE_TERMS.removals, LICENCE_TERMS.removalDays, LICENCE_TERMS.trialDays, LICENCE_TERMS.refundDays]) {
+        expect(has(terms, n), `${lang} terms ${n}`).toBe(false);
       }
       expect(terms, lang).toContain('legal@example.com');
       expect(privacy, lang).toContain('legal@example.com');
@@ -273,6 +360,6 @@ describe('the legal text (RELAY step 40d)', () => {
       // legal.ts's are written from LEGAL_FACTS.
       expect(write(LEGAL_FACTS).docs).toEqual(LEGAL_DOCS[lang]);
     }
-    expect(LEGAL_FACTS).toEqual({ contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS });
+    expect(LEGAL_FACTS).toEqual({ contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, licence: LICENCE_TERMS, room: RELAY_ROOM_LIMITS });
   });
 });

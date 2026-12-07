@@ -204,12 +204,14 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
           ? 'إن لم تسمح بذلك، تعرض الإعدادات رمزًا احتياطيًا لتدوّنه بدلًا منه. وبدونه لا يحصل هذا التلفاز أيضًا على فترة تجريبية مجانية حيث يحتاج لابلو إلى ترخيص.'
           : "If you don't allow it, Settings shows a backup code for you to note down instead. Without it, this TV also has no free trial where Lablo needs a licence.",
       );
-      // The usage reports (step 33b3): a note under the buttons, which answer the TV ID only.
+      // The usage reports (step 33b3): a note under the buttons, which answer the TV ID only; the setup steps since step 85a2.
       await expect(page.getByTestId('consent-telemetry')).toHaveText(
         ar
-          ? 'يرسل لابلو أيضًا تقارير استخدام وأعطال مجهولة الهوية لتحسين التطبيق، ولا تتضمن أبدًا روابطك أو بيانات دخولك أو أسماء قنواتك. يمكنك إيقافها من الإعدادات.'
-          : 'Lablo also sends anonymous usage and crash reports to improve the app, never your links, logins or channel names. You can turn them off in Settings.',
+          ? 'يرسل لابلو أيضًا تقارير استخدام وأعطال مجهولة الهوية وبضع خطوات إعداد لتحسين التطبيق، ولا تتضمن أبدًا روابطك أو بيانات دخولك أو أسماء قنواتك. يمكنك إيقافها من الإعدادات.'
+          : 'Lablo also sends anonymous usage and crash reports, and a few setup steps, to improve the app, never your links, logins or channel names. You can turn them off in Settings.',
       );
+      // The ID also makes the TV's licence ID (step 85a2).
+      await expect(root).toContainText(ar ? 'ولإنشاء معرّف ترخيصه' : 'and to make its licence ID');
       const below = await page.evaluate(() => {
         const note = document.querySelector('[data-testid=consent-telemetry]')!.getBoundingClientRect();
         const buttons = document.querySelector('.onboarding__actions')!.getBoundingClientRect();

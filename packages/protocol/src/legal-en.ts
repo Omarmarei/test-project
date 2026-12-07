@@ -37,6 +37,33 @@ function terms(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: 'The free trial',
+        paragraphs: [
+          `Each TV gets the whole app free for ${k.licence.trialDays} days from its first start, with a countdown from the first day. After that, watching needs a licence; Settings, diagnostics, support and backup stay open.`,
+          `Where payments are not yet switched on for your TV's store and country, there is no countdown and no lock. If they are switched on later, each TV there gets ${k.licence.trialDays} days from that day. A TV that refused the use of its device ID at first start has no free trial.`,
+        ],
+      },
+      {
+        heading: 'Buying a licence',
+        paragraphs: [
+          'A licence is a one-time purchase: a 1-year pass, or a lifetime licence. The store shows its price for your country before you pay. Nothing renews by itself: when a pass ends, the countdown shows again.',
+          "You buy it in your TV's store (Samsung Checkout on Samsung, Paymentwall on LG) or, where it is offered, on our website through Paymentwall. A voucher we give to beta testers unlocks a lifetime licence.",
+        ],
+      },
+      {
+        heading: 'Your TVs and moving a licence',
+        paragraphs: [
+          `A licence belongs to a Lablo code and covers every TV on that code, up to ${k.licence.tvs}. Any TV on the code can remove another. To move the licence to a new TV, remove one and add the new TV with the code. At most ${k.licence.removals} TVs can be removed in any ${k.licence.removalDays} days.`,
+          'Whoever has your Lablo code can use your licence and remove your TVs, so keep it private.',
+        ],
+      },
+      {
+        heading: 'Refunds',
+        paragraphs: [
+          `You can ask for a refund within ${k.licence.refundDays} days of a purchase: ask the store you bought from, or write to ${k.contact}. Once a purchase is refunded, its licence no longer counts on your TVs.`,
+        ],
+      },
+      {
         heading: 'What you must not do',
         paragraphs: [
           'Do not use Lablo to watch, copy or share content you have no right to use, or to get around a protection on it.',
@@ -46,7 +73,7 @@ function terms(k: LegalFacts): LegalDoc {
       {
         heading: 'Our servers',
         paragraphs: [
-          'Backup, pairing a phone, usage reports and the support report are optional services. We may change, limit or stop them.',
+          'Backup, sync between your TVs, pairing a phone, the phone remote, usage reports and the support report are optional services. We may change, limit or stop them.',
           'To follow a court order or a valid notice, we can switch off a feature or block a source address in Lablo remotely, for everyone or for one country.',
         ],
       },
@@ -60,7 +87,7 @@ function terms(k: LegalFacts): LegalDoc {
       {
         heading: 'No warranty, limits, contact',
         paragraphs: [
-          'Lablo is provided as it is and as available, free of charge, without any promise that it works with your provider or never fails. To the extent the law allows, we are not liable for loss from its use, or from what you watch with it.',
+          'Lablo is provided as it is and as available, without any promise that it works with your provider or never fails. To the extent the law allows, we are not liable for loss from its use, or from what you watch with it.',
           `We may update these terms; the date is on the web page. The governing law and the court will be named in the final text. Questions: ${k.contact}.`,
           GEONAMES,
         ],
@@ -77,21 +104,28 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'In short',
         paragraphs: [
           'Your playlists, logins, favourites and viewing stay on your TV. We have no account for you, no advertising and no tracking of what you watch.',
-          'Three optional things leave your TV: an encrypted backup, a phone pairing and anonymous usage reports. You can turn each off. This page says what each one sends and for how long it is kept.',
+          'A few optional things leave your TV: an encrypted backup, sync between your TVs, a phone pairing or remote, and anonymous usage reports. A trial or a licence also has a record on our licence server, with no name, email or card. This page says what each sends and how long it is kept.',
         ],
       },
       {
         heading: 'Your sources',
         paragraphs: [
           'The links and logins you add are kept on your TV. Lablo contacts your provider from the TV itself; our servers never fetch your provider and never see your streams.',
-          'A link or a login leaves the TV only inside a backup or a phone pairing, and only encrypted (see below).',
+          'A link or a login leaves the TV only inside a backup, a sync between your TVs or a phone pairing, and only encrypted (see below).',
         ],
       },
       {
         heading: "The TV's ID and your backup",
         paragraphs: [
-          "With your consent at first start, Lablo uses this TV's device ID to find and encrypt a backup of your sources and favourites, so they come back after an update or a reset. The ID itself never leaves your TV.",
+          "With your consent at first start, Lablo uses this TV's device ID to find and encrypt a backup of your sources and favourites, so they come back after an update or a reset, and to make the TV's licence ID. The ID itself never leaves your TV.",
           `The backup is encrypted on the TV before it is sent, so we cannot read it. It is kept under an ID that cannot be traced to you, and deleted after ${k.retention.backup} days without an update. You can turn it off, or leave out your logins, in Settings.`,
+        ],
+      },
+      {
+        heading: 'Sync between your TVs',
+        paragraphs: [
+          'Only TVs that share a Lablo code sync. Your favourites, lineups, what you watched, settings, parental settings, sources (logins included) and viewers are encrypted on the TV with a key from the Lablo code, so we cannot read them.',
+          `Each TV's own choices, such as its language, reports and player, never sync. A code's copies with no update for ${k.retention.sync} days are deleted.`,
         ],
       },
       {
@@ -102,6 +136,13 @@ function privacy(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: 'The phone remote',
+        paragraphs: [
+          `What passes between your phone and your TV is encrypted end to end. Our relay passes it on and stores nothing: a session lives only in memory and ends after ${k.room.hours} hours, or after ${k.room.idleMinutes} minutes with nobody connected.`,
+          'Your phone keeps the key for your TV in its own browser.',
+        ],
+      },
+      {
         heading: 'Usage and crash reports',
         paragraphs: [
           'Lablo can send anonymous reports: which app version and kind of TV, how often playback starts, stalls or fails (as rough counts), and the kind of error. They never hold your links, logins or channel names, and use a random install number that changes after a wipe.',
@@ -109,10 +150,31 @@ function privacy(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: 'Setup steps in the reports',
+        paragraphs: [
+          'With the reports on, Lablo also notes a few steps, each once per install and with the random install number only: the first start, the first source, the first play, a return a week later, the start of the trial, and the lock when it ends.',
+          `They are kept ${k.retention.telemetry} days like the other reports, and stop when you turn the reports off.`,
+        ],
+      },
+      {
         heading: 'The report to support',
         paragraphs: [
           "Only when you choose \"Send a report to support\", Lablo sends your TV's model, the app's state and recent errors, with no ID, no links and no logins. You get a support code to quote when you write to us.",
           `The report is kept ${k.retention.report} days. Your internet address is used to limit abuse and is not stored.`,
+        ],
+      },
+      {
+        heading: 'Your licence record',
+        paragraphs: [
+          'For each TV, our licence server keeps a hash of its licence ID and of a secret, which cannot be linked to its backup or its device ID, with the kind of TV, the day it was first seen, and the day its trial started and its country.',
+          "For each Lablo code: a hashed ID, each TV's brand and model sealed so that only the code's TVs can read them, and when TVs were removed.",
+        ],
+      },
+      {
+        heading: 'Your purchases',
+        paragraphs: [
+          'For each licence we keep its kind, its end date, the store, a hash of the receipt or order, and the date of any refund. The store handles the payment: we keep no name, email, card or address.',
+          'These records are kept while Lablo runs the licence service, so a trial cannot start again. Write to us to ask about yours.',
         ],
       },
       {
