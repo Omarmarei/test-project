@@ -1367,6 +1367,35 @@ describe('resetDatabase', () => {
     expect(page.deletes).toEqual([]);
   });
 
+  it('writes the options it is given into the stored profile, and answers ok once the write is done (step 82f)', async () => {
+    const puts: unknown[] = [];
+    /** A profile store with one profile: the get answers, then the transaction completes. */
+    const profile = (): unknown => {
+      const open: { result?: unknown; onsuccess?: () => void } = {};
+      setTimeout(() => {
+        const tx: { oncomplete?: () => void; objectStore?: () => unknown } = {};
+        const request: { result?: unknown; onsuccess?: () => void } = {};
+        tx.objectStore = () => ({
+          get: () => {
+            setTimeout(() => {
+              request.result = { id: 'current', doc: { sources: [] } };
+              request.onsuccess?.();
+              setTimeout(() => tx.oncomplete?.(), 0);
+            }, 0);
+            return request;
+          },
+          put: (record: unknown) => puts.push(JSON.parse(JSON.stringify(record))),
+        });
+        open.result = { transaction: () => tx, close: () => undefined };
+        open.onsuccess?.();
+      }, 0);
+      return open;
+    };
+    const page = fakePage(URL, 2, {}, profile);
+    expect(await seedProfile(page.client, { ...lookOf('look-light').options })).toBe('ok');
+    expect(puts).toEqual([{ id: 'current', doc: { sources: [], player: { options: lookOf('look-light').options } } }]);
+  });
+
   it('reads the marked old document as stale', () => {
     const window: Record<string, unknown> = {};
     runInNewContext(STALE_MARK, { window, JSON });
