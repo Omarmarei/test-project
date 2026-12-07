@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 387 opening prompt (written by leg 386, 2026-12-07)
+# Lablo IPTV: relay leg 388 opening prompt (written by leg 387, 2026-12-07)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 
@@ -8,109 +8,105 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
 
 ## Status
-- **Legs 1-386:** every step up to 84d is merged, plus 84e1's help half.
-  - 84e1's help half is PR #391, merged as `e923f2b` (code `9d7f2b5`). CI was 10/10 on the first run.
-  - RELAY's note is commit `e9e1031`.
-- **Your step: 84e1's legal half.** Move legal.ts's en/ar docs and chrome out of settings.js into each language's file, as leg 386 did for help.
-  - settings.js is now 187.4 of 200 KB and should drop about 20 KB more.
-  - Then tick 84e1. It probably fits one leg.
+- **Legs 1-387:** every step up to 84e1 is merged.
+  - 84e1's legal half is PR #392, merged as `38d063d` (code `03e07e2`). CI was 10/10 on the first run.
+  - The tick is commit `68f88b3`.
+- **Your step: 84e2, the website in four languages** (planned at 2 legs). Split it yourself; see "Next steps".
+- **Omar's answer in leg 387 (2026-12-07):** keep the plan's order. The LG checks wait until after step 86. Don't offer "TV first" again unless he asks (RELAY "Then, in order"; memory iptv-tv-autonomous-muted).
 - **81h stays unticked** (`[needs TV]`, option C).
-- **Samsung smoke:** the last one was leg 385 (skipped, the TV silent). The next is due at leg 390.
+- **Samsung smoke:** the last one was leg 385 (skipped, the TV silent). The next is due at **leg 390**, not yours.
 
 ## Read first (narrow: memory relay-leg-context-budget)
 1. **RELAY.md:**
-   - 4692-4713: 84e1. Read "Help half done in leg 386" and, most of all, **"Left for the legal half"**, items 0-5. Item 0 is a design that leaves the web untouched.
-   - 4594: the choice "Help and legal text ride each language's own file".
-2. **The help half's code, the pattern to copy:**
-   - `apps/tv/src/i18n/language-files.ts`: `withHelp`, the one-line loaders.
-   - `apps/tv/src/i18n/loaded.ts`: the `HELP` store, at the end.
-   - main.tsx: grep `HELP.en`.
-   - `test/vitest-setup.ts`.
-   - `git -C <wt> show --stat 9d7f2b5` shows the files that pattern touched.
-3. **Legal:**
-   - `packages/protocol/src/legal.ts`: 1-80 for the types and constants. Then the texts: `EN_TERMS` at :82 through `AR_CHROME`, and `LEGAL_DOCS`/`legalDoc` at :350-360.
-   - `packages/protocol/package.json:13` (the `./legal` export).
-   - `eslint.config.js:386` (protocol's allow-list: `src/legal.ts`).
-   - `tools/build/src/legal-gate.ts`, plus its test.
-   - `tools/build/src/lazy-files.ts`: `LEGAL_MODULE` and `APP_LAZY`.
-   - The TV's readers: `apps/tv/src/settings/AboutPage.tsx:4-5` and `about-page.ts:4-5`.
+   - 4718-4723: 84e2, the step.
+   - 4724-4729: 84e3, legal in French and Spanish. Its "Since 84e1's legal half" note matters for the web's legal pages (gotcha below).
+   - 4589-4600: "Choices Omar can change" for step 84, if a word or a style question comes up.
+2. **The web's language code:**
+   - `apps/web/src/phone/lang.ts`: `LANGS` at :5, `Lang` at :6, `pickLang` at :34.
+   - `apps/web/src/phone/catalog.ts` (963 lines): `EN` at :19, `AR` at :464, `CATALOGS` at :902. Read the key list's shape, not all 415 keys.
+   - The pages' two-way switches: `apps/web/src/home/HomePage.tsx`, `apps/web/src/legal/LegalPage.tsx:66` (it uses `LEGAL_CHROME[lang].switchTo`), `apps/web/src/remote/RemotePage.tsx`, the buy, phone and subscribe pages (grep `hrefLang`).
+   - The rest the step names: `CONFIRM_MAIL_WORDS` (`apps/web/src/server/subscribe.ts:133`), `SALE_LANGUAGES` (`apps/web/src/server/sale.ts:64`), `apps/web/src/buy/format.ts`, `apps/web/src/remote/HelperTvs.tsx`, and the TV's `pageLang` (`apps/tv/src/licence/screens/phone.ts:46`, which returns `'en' | 'ar'`).
+3. **The drafting kit for French and Spanish** (gitignored, in the worktree):
+   - `artifacts/catalog-kit/` (BRIEF-fr.md, BRIEF-es.md, assemble_fr.py, assemble_es.py);
+   - `artifacts/es-draft/` and `artifacts/check-es.ts`.
+   - The briefs were written for the TV catalogs: adapt them to the web's keys. The TV's fr.ts / es.ts are the glossary for screen words the web shares (Settings names, "Phone remote", "Lablo", the TV words).
 4. **Memory:**
-   - **iptv-i18n-on-demand:** the leg 386 paragraph.
-   - **iptv-legal-and-web-test-gotchas:** legal.ts is import-free; `--release` refuses the draft; a new protocol subpath needs exports and the eslint allow-list.
-   - **iptv-zod-protocol-gotchas:** new modules stay out of the protocol index.
-   - **mutation-script-windows.**
+   - **iptv-i18n-on-demand:** legs 383-387, the agent-drafted catalog kit, 'de' as a language not offered, apps/web tests listing app languages by hand.
+   - **iptv-web-backend-gotchas** and **iptv-legal-and-web-test-gotchas:** web unit tests have no DOM (`test/markup.ts`), a new page means two header-test lists, web mutants need `build:web`, `next start` builds links on `localhost`.
+   - **parallel-review-agents-stall:** run at most 3 background agents beside a live leg, and save drafts early.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status --short` is empty.
-   - `log --oneline -3` is `<this handover's commit>`, `e9e1031`, `e923f2b`.
-   - `origin/main` is `e923f2b`.
+   - `log --oneline -3` is `<this handover's commit>`, `68f88b3`, `38d063d`.
+   - `origin/main` is `38d063d`.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before pnpm or node tools.
-2. **Split legal.ts** as RELAY 84e1 item 0 says:
-   - `legal-common.ts`: import-free; the types and constants, `LEGAL_DRAFT` included.
-   - `legal-en.ts` and `legal-ar.ts`: docs and chrome, type imports only.
-   - `legal.ts`: re-exports the common part and assembles `LEGAL_DOCS`, `LEGAL_CHROME` and `legalDoc`, so the web's imports don't change.
-   - Add the subpath exports and the eslint allow-list entries.
-   - `legal-gate.ts` reads `LEGAL_DRAFT` from wherever it now lives.
-3. **On the TV:**
-   - A `LEGAL` store beside `HELP`. English legal rides en-settings.js (re-export; main's settings loader sets it). Arabic rides ar.ts, through `withHelp` (rename it if it keeps both).
-   - AboutPage reads the page's language, with English for fr and es until 84e3.
-   - `APP_LAZY`: legal-en.ts in en-settings.js, legal-ar.ts in ar.js, legal-common.ts wherever its importers put it. Update `LEGAL_MODULE`'s rule and lazy-files.test.
-   - The lab's loader stays catalog-only, unless the lab shows legal (check it).
-4. **Checks:**
-   - `build:tv`: settings.js shrinks; budgets are main 500, lazy 200.
-   - The full unit suite, typecheck, lint, rights-names after `git add`.
-   - e2e: About (`e2e/about*.spec.ts`; grep it), help, tv-bundle (add a legal line per file, like the help one), language.
-   - `pnpm build:web`, then e2e:web's legal, home, buy and subscribe pages. They need the Postgres container `lablo-web-postgres-1`.
-5. **Mutation** (copy `artifacts/mutate84e1.py`'s runner), then docs (ADR-011's "Help by language" section grows, omar-checklist §2), then the PR routine, then tick 84e1.
+2. **Start the drafting first, in the background:** French and Spanish web catalogs (~415 keys each) by agents, as 84c and 84d did. Use the kit's briefs, adapted, with fr.ts / es.ts as the glossary. At most 3 agents at once. Split the keys into parts, and forward each finished agent's "unsure" words to the ones still running. Mark each catalog for review, as the TV's are (`CATALOG_DRAFT`, `DRAFTED_CATALOGS`; check whether the web has an equivalent or needs one).
+3. **The code while they run:**
+   - `LANGS` gains fr and es; `pickLang` and Accept-Language follow.
+   - Each page's two-way switch becomes the other three languages, each a link in its own name.
+   - `CONFIRM_MAIL_WORDS`, `SALE_LANGUAGES`, `buy/format.ts` (fr-CA uses U+00A0 and a comma decimal; es-US groups with commas), `HelperTvs.tsx`, and the TV's `pageLang`.
+4. **A natural split if it runs long:** leg 388 does the code and wires the drafts; leg 389 does e2e:web fit at 412 and 320 px in fr and es, plus the mutation. Commit only green work. A mid-step stop follows the relay skill.
+5. **Checks:**
+   - unit (root), `pnpm test:web`, typecheck, lint, rights-names after `git add`;
+   - `pnpm build:web`, then e2e:web for every page in fr and es (home, buy, legal, phone, remote, subscribe), fitting at 412 and 320 px. e2e:web needs the Postgres container `lablo-web-postgres-1` (it was up).
+6. **Then:** mutation (copy `artifacts/mutate84e1b.py`'s runner; web mutants need `pnpm -s build:web` in the command), docs (ADR-011, omar-checklist §2's 84e2 line and §2's "Native reviewers" list for the web drafts), the PR routine, then tick 84e2.
 
 ## Git state to expect
-- Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. It is `origin/main` (`e923f2b`) plus:
-  - `e9e1031`: RELAY's note, the legal half's plan;
+- Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. It is `origin/main` (`38d063d`) plus:
+  - `68f88b3`: the tick, and Omar's "keep the order" note;
   - this handover's commit.
 
   Both are pushed by the handover.
 - Nothing uncommitted. No PR open. The repo is PRIVATE. Nothing running. Nothing in production.
 - Gitignored but present:
-  - `artifacts/mutate84e1.py` and `artifacts/mutate84e1-out/`;
-  - `artifacts/help-draft/` (now wired);
-  - `artifacts/catalog-kit/` and `artifacts/es-draft/` (the fr/es style briefs and glossaries, for any new fr/es text);
-  - `dist/` (built from `9d7f2b5`'s code);
-  - `apps/web/.next` (built from 84d: rebuild before e2e:web).
+  - `artifacts/mutate84e1b.py` and `artifacts/mutate84e1b-out/` (the legal half's mutation: 27/27);
+  - `artifacts/legal-cmp/` (the old-vs-new comparison);
+  - `artifacts/mutate84e1.py`, `artifacts/help-draft/`, `artifacts/catalog-kit/`, `artifacts/es-draft/`;
+  - `dist/` (built from `03e07e2`'s code);
+  - `apps/web/.next` (built from `03e07e2`: rebuild after any web change, before e2e:web).
 - poll.sh and scan.sh: copy them from `C:/Users/Omarm/.claude/jobs/f27e7b20/tmp/`.
 - The main checkout `D:/Claude Code PlayGround/IPTV` was never touched. Its `.wrangler/` is untracked and not ours.
 
 ## Verified vs not
-- **84e1's help half, verified and merged:**
-  - unit: 533 files, 20,186 passed, 14 skipped; typecheck, lint, rights-names, the scan;
-  - e2e: help in en-US, ar-SA, fr-CA, es-US and en-XA (each page's title in its language, every page inside the safe area), plus tv-bundle (each help line in its own file alone) and language: 24/24;
-  - mutation: 21/21;
-  - CI on PR #391: 10/10 on the first run.
+- **84e1 done, verified and merged** (help in #391, legal in #392):
+  - unit: 533 files, 20,194 passed, 14 skipped; web unit 470 passed; typecheck, lint, rights-names, the scan;
+  - e2e: about in en-US, ar-SA, en-XA and fr-CA (new: English legal text inside French Settings), help, tv-bundle (each language's legal line in its own file alone) and language: 28/28;
+  - e2e:web after `build:web`: legal, home, buy, subscribe: 34/34;
+  - the assembled legal text was compared field by field with the old legal.ts: identical;
+  - mutation: 27/27 (24 unit, 1 e2e, 2 build);
+  - CI on PR #392: 10/10 on the first run (e2e 2/2 took 26 minutes).
 - **Sizes (Tizen):**
-  - settings.js: 194.9 → 187.4 of 200 KB;
-  - en-settings.js 28.7, ar.js 87.4, fr.js 71.1, es.js 69.5;
-  - main.js 480.6 (webOS 468.5); the lab 459.0.
-- **Not verified:** fr and es help at Larger text (text-fit walks en and ar only; 84f's job). No real TV (option C).
+  - settings.js: 194.9 → 173.6 of 200 KB over the whole step (legal half 187.4 → 173.6: 21.3 KB in all, not the 33 estimated from source bytes);
+  - en-settings.js 34.6, ar.js 96.1, fr.js 71.1, es.js 69.5;
+  - main.js 480.7 (webOS 468.6); the lab 459.0.
+- **Not verified:** fr and es at Larger text (84f's job). No real TV (option C, kept).
 - **Migrations and deploys:** none. Step 34's production migrations wait on Omar. DoD stages 3-4 are N/A until step 34.
 
 ## Gotchas (the new ones are in memory too)
-- **A module that two lazy files both import becomes a new shared chunk,** and the build's lazy-files check fails. legal-en.ts and legal-ar.ts may import only types, or modules main already holds.
-- **bundle.test reads `LANGUAGE_FILES`' loaders as text:** keep each loader on one line, and put its body in a helper.
-- **Rollup drops a dynamic import's unused re-exports.** That is how the lab keeps ar.ts's help out: its loader reads only `file.AR`.
-- **ESLint's no-irregular-whitespace refuses a raw U+00A0 inside a template literal.** Plain strings may carry it raw. help-fr.ts uses `${NB}`.
-- **Mutation:** a hard-coded word equal to the catalog's ("Sources") beat a check that used real names. Use marker names, and count each mark.
-- **The scan flags `192.168.1.x`** from RELAY's Samsung-smoke lines. It already appears 44 times on main (RFC 1918), and earlier scans accepted it.
+- **Never end a reply on a status line without a tool call.** Leg 387 answered a progress-update request with text alone. That ended the turn, the leg sat stopped, and Omar had to type "Try again" (memory relay-leg-never-end-on-status).
+- **The legal text is now in parts** (ADR-011 "Help and legal text by language"):
+  - `packages/protocol/src/legal-common.ts`: import-free. Types, `LEGAL_DRAFT`, `LEGAL_DRAFT_MARK`, the facts (`LEGAL_FACTS`).
+  - `legal-en.ts` / `legal-ar.ts`: `englishLegal(k)` / `arabicLegal(k)`, functions of the facts, type imports only.
+  - `legal.ts`: assembles them, and the web imports it unchanged. It is **no longer import-free**.
+  - The language files can't import a value from legal-common.ts: settings.js, en-settings.js and ar.js would then share it, and the build refuses a shared chunk ("a lazy file may import only main.js").
+- **For 84e2's legal pages:** `/terms` and `/privacy` have only en and ar text until 84e3. A French or Spanish legal page should show English's text, as the TV does (`legalText`'s fallback), with the three-language switch. `LegalPage.tsx:66` reads `LEGAL_CHROME[lang].switchTo` / `switchLabel`, the en↔ar words, which won't fit a three-way switch. `LegalLang` stays `'en' | 'ar'` until 84e3, so map the page's `Lang` to a `LegalLang` explicitly.
+- **On a French or Spanish TV, About's document pages show English buttons** ("Previous", "Next", "Close"): they are the legal text's own words. e2e/about.spec.ts's fr-CA run pins it until 84e3.
+- **The release gate reads every `legal*.ts`** in packages/protocol/src except the tests, with the flag in legal-common.ts. 84e3's legal-fr.ts / legal-es.ts are covered with no gate change.
+- **A facts type written as `typeof RETENTION_DAYS` pins the literal numbers** (180), so tests can't pass other facts. Map the keys to `number`.
+- **Prove a mechanical move identical first:** copy the old file into the gitignored `artifacts/` and compare its exports with the new ones in a tsx script (relative imports from there work; an absolute `D:/` path doesn't).
+- **The scan flags `192.168.1.x`** from HANDOVER.md's own line about the scan, and **`lablo.iptv@gmail.com`**, the app's public contact. Both are known and accepted.
 - **Still true:**
-  - All four languages are offered: tests use `'de'` as a language not offered.
-  - apps/web's tests list the app languages by hand.
+  - A module that two lazy files both import becomes a new shared chunk, and the build fails.
+  - bundle.test reads `LANGUAGE_FILES`' loaders as text: one line each (`withTexts(...)` now).
+  - All four languages are offered: tests use `'de'` as a language not offered. apps/web's tests list the app languages by hand (grep apps/web/test for `lang: ['en'`).
   - es-US groups digits with commas (0 is plural); fr-CA uses U+00A0 (0 is singular).
-  - Never type a backslash-u into new text: build such characters with `chr()` or `String.fromCharCode`.
-  - The one-file lab inlines every dynamic import.
+  - ESLint refuses a raw U+00A0 in a template literal: use `${NB}`. Never type a backslash-u into new text: build such characters with `chr()` or `String.fromCharCode`.
+  - A client component must not import legal.ts (the whole text lands in the page's script): the server page passes what it needs as props.
   - A Playwright `click()` on a missing key waits 120 s.
-  - Worker code has no `.split(`, `Map`, `Set`, `new RegExp` or array spread. Settings and help code: no regex, no `.split(`, no spread.
   - Never run prettier. Never `cd` in a Bash call.
-  - Patch scripts go in files (Write). Commit messages go through `git commit -F` with a job-tmp file.
+  - Patch scripts go in files (Write), never heredocs. Commit messages go through `git commit -F` with a scratch file.
   - The merge and each visibility flip run alone in their Bash call.
 - **Known CI flakes:** phone-remote-api.spec.ts:260; XX:59 text-fit and reminders; player-media.spec.ts:937; live-preview.spec.ts:235. Wait for the run to end, then `gh run rerun <run> --failed`.
 
@@ -138,13 +134,13 @@ You are the next leg of relay run `iptv-20261101-214120`.
 
 ## Open decisions and gates
 All are in [docs/omar-checklist.md](docs/omar-checklist.md).
-- **New in leg 386** (§2):
-  - the help drafts' doubted words, French and Spanish, under "Native reviewers";
-  - 84e1's calls: help rides each language's file; the lab carries no help.
+- **Updated in leg 387** (§2): 84e1's line now covers the legal text. A French or Spanish TV reads it in English, buttons included, until counsel's French and Spanish text (84e3).
+- **Decided in leg 387:** keep the plan's order; the LG checks come after step 86. Nothing to ask.
 - **Still waiting on Omar:**
   - §1's no-ID question;
   - §2's calls (84c, 84d, 84e1);
   - §3's privacy line and counsel (also the legal text in French and Spanish, 84e3);
+  - §4's "Remain Session" on the LG (Dev Mode);
   - §5's 50 live rooms per address;
   - §6's step-34 migrations and the mail provider;
   - 84h's native reviewers.
@@ -155,13 +151,13 @@ All are in [docs/omar-checklist.md](docs/omar-checklist.md).
   - the store tickets (was due 3 Dec);
   - the publishing company and counsel (5 Dec);
   - step 34's accounts and keys (10 Dec), including a mail provider.
-- **Remaining build, about 10-12 legs:**
-  - 84e1's legal half: 1;
+- **Remaining build, about 10 legs:**
   - 84e2: 2;
   - 84e3-84g: about 2-3;
   - 85: 3;
   - 86: 3.
 
-  After that: the 25 held `[needs TV]` checks, then Omar's gates (84h, 34, 46, 47). The cap is 500 (leg 386 of 500).
+  After that: the ~25 held `[needs TV]` checks (the LG ones included, in this order at Omar's word), then Omar's gates (84h, 34, 46, 47). The cap is 500 (leg 387 of 500).
+- **For LG Dev Mode use** (Omar asked in leg 387): the player already runs there. "Finished" means the build-out, then the LG checks, then step 34's servers for the online features (phone remote, backup, sync, purchases).
 - **The relay watcher took a stale report at leg 360.** The suggested fix is in memory relay-stale-report-kills-leg; it's Omar's call.
 - **No secret to rotate** is pending from this run.
