@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 391 opening prompt (written by leg 390, 2026-12-07)
+# Lablo IPTV: relay leg 392 opening prompt (written by leg 391, 2026-12-07)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 
@@ -8,63 +8,51 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
 
 ## Status
-- **Legs 1-389:** every step up to 84e2 is merged. **PR #393 (84e2) merged in leg 390 as `1a3ec7d`**: CI was 10/10 after the rerun of two flakes. The repo is **PRIVATE** again (checked).
-- **Leg 390 did Omar's "Lg tv is on, do pending lg steps"** (RELAY.md's TV rules, line ~26, now with a "Done in leg 390" note):
-  - **78j's LG half passed.** A phone press moved the TV's focus in a median of 40 ms (longest 45 ms over 24 arrows). Typing from the phone's box filled a TV field.
-  - **81h's LG half passed:** the picker from the header and from Settings, BACK keeping the viewer, favourites per viewer.
-  - Both steps stay open for their Samsung halves.
-  - 79f waits for step 34, which deploys the relay a phone network can reach.
-  - 80i needs the Samsung.
-  - The LG halves of 66g, 67e, 68g and 69g were already done.
-  - Results: docs/spikes/results.md "From the LG TV (2026-12-07, leg 390)".
-- **The LG work is finished: back to the plan's order. Your step is 84e3** (legal in French and Spanish).
-- **Samsung smoke:** it was due at leg 390 and was skipped, because no Samsung was on the network. The next one is due at **leg 395**.
+- **Legs 1-390:** every step up to 84e2 is merged (PR #393, `1a3ec7d`). The repo is **PRIVATE** (checked at leg 390's end; leg 391 never flipped it).
+- **Leg 391 built 84e3 (legal in French and Spanish) and stopped mid-step at the context check.** Commit `175e678` holds the code; `bfb7652` holds the RELAY.md notes. Both are pushed. **No PR is open.** 84e3 stays unticked.
+- **Omar asked in leg 391's tab (2026-12-07):** "Can we deploy the app to lg tv so i can use it in the next weeks and test everything? So i can open it from apps in lg without needing u." The LG didn't answer (`ares-device` timed out, and lanscan found no TV), so nothing was installed. It is now a standing first job: see "Next steps" 1.
+- **Samsung smoke:** due at **leg 395**.
 
 ## Read first (narrow: memory relay-leg-context-budget)
-1. **RELAY.md lines 4751-4756:** step 84e3. Its "Since 84e1's legal half (leg 387)" bullet is the build recipe. Grep `84e3` if the lines moved.
-2. **The files it names:**
-   - `packages/protocol/src/legal-en.ts`: its shape, `englishLegal(k: LegalFacts)`, with type imports only;
-   - `legal-ar.ts`;
-   - `legal-common.ts`: `LegalLang` and `LEGAL_DRAFT_MARK`;
-   - `legal.ts`: the assembly;
-   - `apps/tv/src/i18n/fr.ts`, `es.ts`, `language-files.ts` (`withTexts`) and `language-files.lab.ts`;
-   - `apps/web/src/legal/legal-lang.ts` (`legalLangOf`);
-   - `e2e/about.spec.ts`: its fr-CA run pins English's legal text today. That pin must flip.
-3. **Memory:**
-   - **iptv-i18n-on-demand**, legs 383, 386-388:
-     - the language files as functions of the facts;
-     - a shared constant import makes a refused shared chunk;
-     - the `LEGAL` store;
-     - `LAB_SWAPS`;
-     - `<APOS>`/`<NBSP>` markers in the web kit;
-     - no raw U+00A0 in templates.
-   - **iptv-legal-and-web-test-gotchas:**
-     - import-free legal-common.ts;
-     - the release gate reads every `legal*.ts`;
-     - `--release` refuses the draft;
-     - `legalLangOf`;
-     - switch ids `<group>-<lang>`;
-     - 'de' as the unknown language;
-     - e2e:web also runs root e2e specs.
-   - **iptv-research-doc-method / web-kit:** leg 388 drafted the web's catalogs with agents (`artifacts/web-kit/`, gitignored). Drafting the legal texts the same way is fine. They're drafts for counsel and the native reviewers (84h).
+1. **RELAY.md, the "Omar, 2026-12-07 (in leg 391's tab)" bullet near line 28:** the LG install recipe.
+2. **RELAY.md, step 84e3 (grep `84e3. **Legal`):** its "Built in leg 391" block. Its "Left, in order" list is your work.
+3. **`artifacts/mutate84e3.py`'s docstring:** it is gitignored but present.
+4. **Memory:**
+   - iptv-lg-tv-devmode;
+   - mutation-script-windows;
+   - iptv-legal-and-web-test-gotchas (leg 391's part);
+   - iptv-repo-public-lablo;
+   - gh-pr-checks-watch-race.
 
 ## Next steps, in order
-1. **Check the state:**
-   - `git -C "<wt>" status --short` is empty.
-   - `log --oneline -4` shows the handover commit, then `bfe56a4`, `650d573`, `1a3ec7d`.
+1. **The LG install, first** (RELAY's bullet):
+   1. `pnpm --dir "<wt>/tools/device" exec ares-device --system-info --device tv`.
+   2. If that times out, run `python -I artifacts/390-tools/lanscan.py`, then `ares-setup-device --modify tv` to the address it finds.
+   3. If the LG answers:
+      - run `pnpm build:tv` on `175e678` or later (the store build `dist/packages/com.lablo.iptv_0.1.0_all.ipk`);
+      - `ares-install --device tv`;
+      - `ares-launch` it once and check it starts;
+      - mute it;
+      - write the installed commit under the bullet.
+
+      In your report, tell Omar:
+      - **what works:** his own playlists and Xtream logins typed with the remote, the guide, the player, favourites, Settings and four languages, with no licence lock (`PRODUCTION_API_BASE` is unset);
+      - **what doesn't:** adding a source from the phone, the phone remote, backup, reports and buying all wait for step 34;
+      - **what he must do:** Dev Mode's session must stay alive (Developer Mode app › "Remain Session", omar-checklist §4) or the TV removes the app.
+   4. If it doesn't answer, carry on, and check again in the next leg.
+2. **Check the state:**
+   - `git -C "<wt>" status --short` shows only this leg's HANDOVER commit's leftovers, so it is empty;
+   - `log --oneline -3` shows the handover commit, then `bfb7652`, `175e678`;
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before pnpm or node tools.
-2. **Build 84e3 as its bullet says:**
-   - tests first;
-   - the TV's fr/es About;
-   - the web's `/terms` and `/privacy` in fr/es with each draft mark in its own language;
-   - e2e (about.spec's fr-CA/es run, the web's legal pages in fr/es);
-   - mutation of the new logic;
-   - docs (architecture.md, omar-checklist §3's counsel line if it names languages).
-3. **Then `build:tv`.**
-   - Watch the lazy files' budgets: settings.js was 173.6 of 200 KB.
-   - The legal text rides each language's file. Check fr.js and es.js against the lazy budget.
-4. **PR routine:**
+3. **`pnpm test:web`:** the `*.web.test.ts` group, not run in leg 391.
+4. **Mutation:** `python -I -X utf8 artifacts/mutate84e3.py run <names>`. Its 43 patterns all match (36 unit, 2 about.spec, 2 store build, 1 web e2e, 3 controls).
+   1. Run `control-u`, then the u mutants by prefix in foreground pages of about 8.
+   2. Run `control-e e-`.
+   3. Run `b-`, then `pnpm build:tv`.
+   4. Run `control-w w-`, then `pnpm build:web`.
+   5. Check each kill's own assertion in `artifacts/mutate84e3-out/`. A survivor gets a test.
+5. **PR routine:**
    1. `scan.sh`;
    2. push while private;
    3. flip public, alone in its call;
@@ -73,59 +61,72 @@ You are the next leg of relay run `iptv-20261101-214120`.
    6. merge on green, alone in its call;
    7. no run in progress;
    8. flip private, alone in its call;
-   9. fetch, fast-forward, then the tick commit.
-   - poll.sh and scan.sh are in `C:/Users/Omarm/.claude/jobs/2a4cb29c/tmp/`. Copy them to your job tmp.
-5. **End as `handover`.** If you reach the context check mid-step, make a mid-step stop.
+   9. fetch and fast-forward;
+   10. tick 84e3 with the PR and CI numbers, plus a progress-log row.
 
-## Git state to expect
-- **Worktree** `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. It is `origin/main` (`1a3ec7d`) plus:
-  - `650d573`: 84e2's tick and leg 389's handover;
-  - `bfe56a4`: the LG results in RELAY.md and results.md;
-  - leg 390's handover commit (HANDOVER.md).
+   poll.sh and scan.sh are in `C:/Users/Omarm/.claude/jobs/2a4cb29c/tmp/`. Copy them to your job tmp.
+6. **Next step: 84f** (text fit in four languages, and the remote page in fr/es).
+7. **End as `handover`.**
 
-  All are pushed. **No PR is open.** These commits ride with 84e3's PR.
-- **Gitignored but present:**
-  - `artifacts/390-tools/`: tv-forward.cjs, r78j.mjs, lanscan.py, notes, LG shots;
-  - `artifacts/web-kit/`;
-  - `artifacts/mutate84e2*`;
-  - `apps/web/.next` (built from 84e2's code);
-  - `dist/` from leg 390's `build:tv` of `71bd415`.
-- **The main checkout** `D:/Claude Code PlayGround/IPTV` was never touched. Its `.wrangler/` is untracked and not ours.
-- **No servers are left running.** Leg 390 stopped the mock, ares-inspect, `next start`, wrangler and workerd by PID. Ports 8080, 9998, 3100 and 8790 are free.
+## What 84e3 changed (commit `175e678`)
+- **Protocol:**
+  - `legal-fr.ts` (`frenchLegal`) and `legal-es.ts` (`spanishLegal`): drafts from the English in the TV's words.
+  - `LegalLang` covers four languages.
+  - Each language has its own `LEGAL_DRAFT_MARK`: « Ébauche pour révision juridique » and "Borrador para revisión legal".
+  - `LegalChrome.colon`: French's is U+00A0 followed by ":".
+  - `legal.ts` assembles four texts and exports `LEGAL_LANGS`.
+  - The subpath exports and eslint's allow-list include the new files.
+- **TV:**
+  - fr.ts and es.ts re-export their legal text.
+  - `withTexts`' `legal` is now required.
+  - `APP_LAZY` adds `LEGAL_FR` and `LEGAL_ES`.
+- **Web:**
+  - `legalLangOf(lang)` returns `lang`.
+  - LegalPage and HomePage use `chrome.colon`.
+- **Release gate:** `DRAFT_PHRASES` covers every language, case-insensitive. The Arabic placeholders had been missed since 40d.
+- **Tests:**
+  - legal.test, legal-gate.test, lazy-files.test, languages.test and about-page.test;
+  - new `apps/web/test/legal-page.test.ts`;
+  - home.test;
+  - e2e: about.spec (new es-US run), tv-bundle, and the web's legal, home and buy specs.
+- **Docs:** ADR-011 "Legal text in French and Spanish"; omar-checklist §2 and the new §3 line, which lists the doubtful words for counsel and the reviewers.
 
 ## Verified vs not
-- **Verified in leg 390:**
-  - PR #393's CI 10/10 (rerun), merged;
-  - the repo private;
-  - the worktree fast-forwarded;
-  - `build:tv` of `71bd415` green (main.js Tizen 480.7 / webOS 468.6 of 500 KB; settings.js 173.6 of 200; query worker webOS 146.0 of 150);
-  - the LG checks above;
-  - rights-names after `git add` (6/6);
-  - no new LAN address in the added lines (the results use "this PC's address").
-- **Not verified:** nothing pending from leg 390.
-- **Migrations and deploys:** none. DoD stages 3-4 are N/A until step 34.
+- **Verified in leg 391:**
+  - typecheck and lint;
+  - the full unit suite: 535 files, 20,243 passed;
+  - rights-names 6/6;
+  - `build:tv`: fr.js 78.6 and es.js 76.4 of 200 KB, settings.js 173.7, main.js 480.7 (Tizen) and 468.6 (webOS);
+  - TV e2e 29/29: About in en-US, ar-SA, en-XA, fr-CA and es-US, plus tv-bundle, language and help;
+  - `build:web`, then e2e:web legal, home and buy (42 in all after the home.spec fix);
+  - the longest French TV page has room to spare.
+- **Not verified:**
+  - `test:web`;
+  - mutation;
+  - CI;
+  - fr/es at Larger text (84f).
+- **Migrations and deploys:** none. DoD stages 3 and 4 are N/A until step 34.
 
 ## Gotchas (new ones are in memory too)
 - **Never end a reply on a status line without a tool call** (memory relay-leg-never-end-on-status).
-- **The TVs:**
-  - The LG is at a new LAN address. Leg 390 set `ares-setup-device --modify tv` to it.
-  - To reach the TV's phone remote with no deploy, use SSH reverse forwards (memory iptv-lg-tv-devmode, leg 390).
-  - Don't probe the TVs in 84e3: option C is back in force until Omar says a TV is on again.
-- **TaskStop doesn't end** the mock, ares-inspect, `next start` or wrangler's workerd (wrangler respawns it). Stop the PIDs on the ports.
-- **Publish-safe:**
-  - IP addresses only from TEST-NET, 2001:db8:: and the e2e's 10.x blocks (next free 10.237);
-  - no rights-holder names;
-  - test addresses on example.com / .example;
-  - never call Paymentwall, Cloudflare or a real mail provider; never deploy.
+- **AskUserQuestion in a running leg is cancelled by the watcher,** even after Omar types into the tab. Leg 391's question was cancelled. Write his request into RELAY.md and answer it in the report.
+- **Web unit tests:**
+  - strip React's `<!-- -->` before `test/markup.ts` reads text;
+  - plain `apps/web/test/*.test.ts` files run under the ROOT vitest config, and `*.web.test.ts` under `test:web`.
+- **Never use the code's own helper as a test's oracle:** the web e2e used `legalLangOf`.
+- **TV `Button` VNodes:** read their `testId` and `label` props.
+- **legal.test caps a section at 620 characters.** French runs 15-20% over English.
+- **ares commands:** `pnpm --filter @lablo/tools-device exec ares-<cmd>`. Bare `pnpm exec ares-device` fails.
 - **Still true:**
   - A Playwright `click()` on a missing test id waits 120 s.
   - Never run prettier.
   - Never `cd` in a Bash call.
   - Patch scripts go in files (Write); commit messages go through `git commit -F`.
-  - ESLint refuses a raw U+00A0 in a template literal; never type a backslash-u.
+  - ESLint refuses a raw U+00A0 in a template literal (use `${NB}`); never type a backslash-u.
   - Run single e2e tests by `file:line`.
+  - Publish-safe: TEST-NET addresses, example.com, no rights-holder names, never call Paymentwall, Cloudflare or a mail provider, never deploy.
 - **Known CI flakes:**
-  - phone-remote-api.spec.ts:260 and :2194 (helper lineup ar-SA read once);
+  - phone-remote-api.spec.ts:260 and :2194;
   - relay load counts;
   - XX:59 text-fit and reminders;
   - player-media.spec.ts:937;
@@ -136,44 +137,35 @@ You are the next leg of relay run `iptv-20261101-214120`.
 ## Working rules
 - **Git:**
   - Never call EnterWorktree.
-  - Use `git -C "<wt>"` and absolute paths.
+  - Use `git -C "<wt>"` and absolute paths. The session's own folder is the main checkout: don't touch it. Its `.wrangler/` is not ours.
   - Scoped `git add`, then `git diff --cached --name-only`, then rights-names.
   - The merge and each visibility flip run alone in their Bash call.
   - **Never leave the leg with the repo public.**
-- **Merges:** IPTV PRs merge on green CI without Omar, never on red.
-- **Production:** nothing before step 34. Each production action needs Omar's one-word OK.
+- **Merges:** IPTV PRs merge on green CI without Omar.
+- **Production:** nothing before step 34.
 - **TV:**
-  - Mute Lablo after every launch and restart.
-  - Never ask Omar to act at a TV.
-  - No Wake-on-LAN at night without his word.
+  - Mute Lablo after every launch.
+  - Never ask Omar to act at a TV, beyond telling him about "Remain Session" for his own use.
 
 ## Open decisions and gates
-All are in [docs/omar-checklist.md](docs/omar-checklist.md). Still waiting on Omar:
+All are in [docs/omar-checklist.md](docs/omar-checklist.md):
 - §1's no-ID question;
-- §2's calls (84c, 84d, 84e1, 84e2);
-- §3's privacy line and counsel (84e3's fr/es drafts join it);
-- §4's "Remain Session" on the LG;
+- §2's calls;
+- §3's counsel, now with 84e3's fr/es drafts;
+- §4's "Remain Session" (needed for the LG install to last);
 - §5's 50 live rooms;
 - §6's step-34 migrations and the mail provider;
 - 84h's native reviewers.
 
 ## Carry-forward reminders for Omar
-- **Most urgent in [docs/omar-checklist.md](docs/omar-checklist.md):**
-  - the Samsung Partner application (was due 1 Dec);
+- **Most urgent in the checklist:**
+  - the Samsung Partner application (1 Dec);
   - the store tickets (3 Dec);
   - the publishing company and counsel (5 Dec);
-  - step 34's accounts and keys (10 Dec), including a mail provider.
+  - step 34's accounts and keys (10 Dec).
 - **TV checks still open:**
   - the Samsung halves of 66g, 67e, 68g, 69g, 78j, 81h and 80i;
   - 79f after step 34;
   - 41/42's long runs.
-
-  The LG's part of the list is done.
-- **Remaining build, about 8 legs:**
-  - 84e3-84g: about 2-3; 84f also has the remote page in fr/es;
-  - 85: 3;
-  - 86: 3.
-
-  Then Omar's gates (84h, 34, 46, 47). The cap is 500 (leg 390 of 500).
-- **The relay watcher took a stale report at leg 360.** The suggested fix is in memory relay-stale-report-kills-leg; it's Omar's call.
-- **No secret to rotate** is pending from this run.
+- **Remaining build, about 8 legs:** 84e3's finish, 84f, 84g, 85 and 86. Then Omar's gates (84h, 34, 46, 47). The cap is 500.
+- **No secret to rotate.**
