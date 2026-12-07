@@ -512,6 +512,28 @@ describe('PairService.status', () => {
     }
   });
 
+  it("names the TV's platform with the category (RELAY step 83b)", async () => {
+    for (const platform of ['tizen', 'webos'] as const) {
+      const { service, sent } = await read({ status: 200, body: '{"state":"done","status":"ok"}' });
+      expect(await service.status('ok', platform)).toEqual({ ok: true });
+      expect(sent[2]!.body).toBe(`{"status":"ok","platform":"${platform}"}`);
+      expect(JSON.parse(sent[2]!.body!)).toEqual({ status: 'ok', platform });
+    }
+    // None named: the body is as before 1.1.
+    const none = await read({ status: 200, body: '{"state":"done","status":"joined"}' });
+    expect(await none.service.status('ok', null)).toEqual({ ok: true });
+    expect(none.sent[2]!.body).toBe('{"status":"ok"}');
+  });
+
+  it('refuses a platform the protocol lacks, and sends nothing', async () => {
+    const { service, sent } = await read({ status: 200 });
+    await expect(service.status('ok', 'browser' as 'tizen')).rejects.toThrow('Unknown platform');
+    expect(sent).toHaveLength(2);
+    // The session is still there: a good status goes.
+    expect(await service.status('ok', 'webos')).toEqual({ ok: true });
+    expect(sent).toHaveLength(3);
+  });
+
   it('refused for good (409, 404, 401): the session is forgotten', async () => {
     for (const code of [409, 404, 401]) {
       const { service } = await read({ status: code });
@@ -639,6 +661,20 @@ describe('pairHandlers (the pair worker)', () => {
       `GET /v1/pair/s/${SID}`,
       `POST /v1/pair/s/${SID}/status`,
     ]);
+    client.close();
+  });
+
+  it("passes the TV's platform to the status (RELAY step 83b)", async () => {
+    const keys = keyPair(12);
+    const { transport, sent } = api(scripted([ready(sealed(XTREAM, keys.publicKey))]));
+    const { port1, port2 } = new MessageChannel();
+    ports.push(port1, port2);
+    serveRpc(port1 as unknown as RpcPort, pairHandlers({ transport, keyPair: () => keys }));
+    const client = new RpcClient<ReturnType<typeof pairHandlers>>(port2 as unknown as RpcPort);
+    await client.call('open', { base: BASE });
+    expect(await client.call('poll')).toEqual({ state: 'ready', payload: XTREAM });
+    expect(await client.call('status', { status: 'ok', platform: 'webos' })).toEqual({ ok: true });
+    expect(sent.at(-1)!.body).toBe('{"status":"ok","platform":"webos"}');
     client.close();
   });
 

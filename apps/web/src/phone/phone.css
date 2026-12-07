@@ -470,6 +470,29 @@ a.phone__act {
   text-decoration: none;
 }
 
+/* The success screen's share and rate (step 83b): under the result and its button, one per line. */
+.phone__growth {
+  margin: 1.25rem 0 0;
+}
+
+.phone__growth .phone__act {
+  text-align: center;
+}
+
+/* The link to copy by hand: clear of the share button above and of "Rate Lablo" below. */
+.phone__growth .phone__field {
+  margin: 0.5rem 0 1rem;
+}
+
+/* "Link copied" (a live region, so it is always there): no room while it says nothing. */
+.phone__note {
+  margin: 0 0 0.5rem;
+}
+
+.phone__note:empty {
+  margin: 0;
+}
+
 /* The favourites lists' edits (step 78f2b): the picker's title, its lists (a name, then a count). */
 .phone__pick-title {
   margin: 0 0 0.5rem;

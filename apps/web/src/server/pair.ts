@@ -5,8 +5,9 @@
  *
  * **The server only ever holds ciphertext and hashes:** the sealed payload (until the TV reads
  * it: the read deletes it in the same statement), the TV's public key, the code's and the poll
- * token's SHA-256, the category, and an encrypted file in the blob store (deleted when the TV
- * reports, or with the row). The code and the token exist in plain only in the answer to the TV.
+ * token's SHA-256, the category and the TV's platform (RELAY step 83b), and an encrypted file in
+ * the blob store (deleted when the TV reports, or with the row). The code and the token exist in
+ * plain only in the answer to the TV.
  *
  * - The code lives `PAIR_CODE_TTL_MS`; a payload or an upload after it is refused. A payload
  *   posted in time stays readable, and the phone's progress too, until the row goes,
@@ -35,6 +36,7 @@ import type {
   PairStatus,
   PairTvKeyResponse,
   PairUploadResponse,
+  Platform,
   SealedPayloadWire,
 } from '@lablo/protocol';
 import {
@@ -282,8 +284,9 @@ export async function pairUploadUrl(deps: PairDeps, request: Request, code: stri
 }
 
 /**
- * `GET /v1/pair/:code/status`: how far the phone's payload got. With `link`, `GET
- * /v1/link/:code/status` (step 73b2b1): a link's session only, to any origin.
+ * `GET /v1/pair/:code/status`: how far the phone's payload got; once done, the TV's platform too
+ * when it named one (step 83b). With `link`, `GET /v1/link/:code/status` (step 73b2b1): a link's
+ * session only, to any origin.
  */
 export async function pairProgress(deps: PairDeps, request: Request, code: string, link = false): Promise<Response> {
   const headers = codeHeaders(link);
@@ -292,7 +295,7 @@ export async function pairProgress(deps: PairDeps, request: Request, code: strin
   const row = await codeRow(deps, code, link);
   if (row === null) return apiError(404, 'not_found', headers);
   let answer: PairProgressResponse;
-  if (row.status !== null) answer = { state: 'done', status: row.status as PairStatus };
+  if (row.status !== null) answer = row.platform === null ? { state: 'done', status: row.status as PairStatus } : { state: 'done', status: row.status as PairStatus, platform: row.platform as Platform };
   else if (row.deliveredAt !== null) answer = { state: 'received' };
   else if (row.payload !== null) answer = { state: 'sent' };
   else if (row.expiresAt.getTime() > deps.now()) answer = { state: 'open', exp: row.expiresAt.getTime() };
@@ -342,10 +345,10 @@ export async function pollPair(deps: PairDeps, request: Request, sid: string): P
 }
 
 /**
- * `POST /v1/pair/s/:sid/status`: the TV's category, once, after its read; the file goes. A status
- * that doesn't fit the session's purpose (step 38c4: a check's for an add, or an add's for a
- * check; step 73b2a: a link's for another purpose, or another's for a link) is refused, 400, and
- * changes nothing.
+ * `POST /v1/pair/s/:sid/status`: the TV's category, once, after its read, with its platform when
+ * it names one (step 83b); the file goes. A status that doesn't fit the session's purpose (step
+ * 38c4: a check's for an add, or an add's for a check; step 73b2a: a link's for another purpose,
+ * or another's for a link) is refused, 400, and changes nothing.
  */
 export async function pairStatus(deps: PairDeps, request: Request, sid: string): Promise<Response> {
   const refused = await limited(deps, request, 'tv', TV_CORS);
@@ -357,7 +360,7 @@ export async function pairStatus(deps: PairDeps, request: Request, sid: string):
   // The purpose is set when the row is made and never changes: the row read above decides.
   if (!pairStatusFits(purposeOf(session.row), body.value.status)) return apiError(400, 'bad_request', TV_CORS);
   const done = await deps.db.$queryRaw<{ fileId: string | null }[]>`
-    UPDATE "PairSession" AS p SET "status" = ${body.value.status}, "fileId" = NULL
+    UPDATE "PairSession" AS p SET "status" = ${body.value.status}, "platform" = ${body.value.platform ?? null}, "fileId" = NULL
     FROM (SELECT "id", "fileId" FROM "PairSession" WHERE "id" = ${sid} FOR UPDATE) AS old
     WHERE p."id" = old."id" AND p."deliveredAt" IS NOT NULL AND p."status" IS NULL
     RETURNING old."fileId" AS "fileId"`;

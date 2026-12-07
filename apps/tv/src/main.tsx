@@ -198,6 +198,9 @@ const configRequest = {
 /** The build's half of the backup's scrypt salt (step 32b): never changes once a TV has a backup. */
 const BACKUP_BUILD = { platform: __PLATFORM__, appId: __APP_ID__ };
 
+/** The platform a pairing status names (step 83b: the phone's "Rate Lablo" opens its store); the desktop dev app names none. */
+const PAIR_PLATFORM = __PLATFORM__ === 'browser' ? null : __PLATFORM__;
+
 /**
  * The backup worker's request for an upload or Settings' backup page: the profile's consent read
  * afresh, the device ID only after "Allow" (`backupRequest`), else the backup code.
@@ -382,7 +385,7 @@ function pairingOn(
 ): Pairing {
   return createPairing({
     nav,
-    session: () => dataEngine().pairing(),
+    session: () => dataEngine().pairing(PAIR_PLATFORM),
     base: configRequest.base,
     loader,
     refusal: addRefusal,
@@ -864,7 +867,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       link: (pairCode) => dataEngine().licenceLink({ base: configRequest.base, pairCode }),
       linkProgress: (pairCode) => dataEngine().licenceLinkProgress({ base: configRequest.base, pairCode }),
       // The link screen (step 73b2a): a pair worker of its own, its codes on the API's base.
-      pairing: () => dataEngine().pairing(),
+      pairing: () => dataEngine().pairing(PAIR_PLATFORM),
       base: configRequest.base,
       // "Buy on your phone" (step 78w4b2a): the website's page in the app's language.
       lang: () => document.documentElement.lang,

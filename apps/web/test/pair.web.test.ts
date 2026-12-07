@@ -131,8 +131,9 @@ function open(tv: Tv, sealed: SealedPayloadWire): unknown {
 const send = (tv: Tv, sealed: SealedPayloadWire = seal(tv), ip?: string): Promise<Answer> =>
   answer(postPairPayload(deps(), request('POST', `/v1/pair/${tv.code}/payload`, { body: sealed, ip }), tv.code));
 const poll = (tv: Tv, token = tv.pollToken): Promise<Answer> => answer(pollPair(deps(), request('GET', `/v1/pair/s/${tv.sid}`, { token }), tv.sid));
-const report = (tv: Tv, status: unknown): Promise<Answer> =>
-  answer(pairStatus(deps(), request('POST', `/v1/pair/s/${tv.sid}/status`, { token: tv.pollToken, body: { status } }), tv.sid));
+const report = (tv: Tv, status: unknown): Promise<Answer> => reportBody(tv, { status });
+/** The TV's report with any body: a platform beside the status (RELAY step 83b). */
+const reportBody = (tv: Tv, body: unknown): Promise<Answer> => answer(pairStatus(deps(), request('POST', `/v1/pair/s/${tv.sid}/status`, { token: tv.pollToken, body }), tv.sid));
 const progress = (tv: Tv, ip?: string): Promise<Answer> => answer(pairProgress(deps(), request('GET', `/v1/pair/${tv.code}/status`, { ip }), tv.code));
 const upload = (tv: Tv, size: unknown): Promise<Answer> =>
   answer(pairUploadUrl(deps(), request('POST', `/v1/pair/${tv.code}/upload-url`, { body: { size } }), tv.code));
@@ -178,6 +179,7 @@ describe('POST /v1/pair', () => {
       fileId: null,
       status: null,
       purpose: null,
+      platform: null,
       createdAt: new Date(T0),
       expiresAt: new Date(T0 + PAIR_CODE_TTL_MS),
     });
@@ -503,6 +505,41 @@ describe('POST /v1/pair/s/:sid/status', () => {
       await poll(each);
       expect((await report(each, status)).body).toStrictEqual({ state: 'done', status });
     }
+  });
+
+  it("keeps the TV's platform, once, and the phone's progress gives it (RELAY step 83b)", async () => {
+    for (const [platform, other] of [
+      ['tizen', 'webos'],
+      ['webos', 'tizen'],
+    ] as const) {
+      const tv = await newTv();
+      await send(tv);
+      await poll(tv);
+      expect(await reportBody(tv, { status: 'ok', platform })).toStrictEqual({ status: 200, body: { state: 'done', status: 'ok' }, cors: '*', cache: 'no-store', retryAfter: null });
+      expect(await row(tv.sid)).toMatchObject({ status: 'ok', platform });
+      expect((await progress(tv)).body).toStrictEqual({ state: 'done', status: 'ok', platform });
+      // A second report changes nothing.
+      expect((await reportBody(tv, { status: 'blocked', platform: other })).status).toBe(409);
+      expect(await row(tv.sid)).toMatchObject({ status: 'ok', platform });
+    }
+    // A TV that names none (before 1.1, or the browser build): the progress names none either.
+    const old = await newTv();
+    await send(old);
+    await poll(old);
+    expect((await report(old, 'ok')).status).toBe(200);
+    expect(await row(old.sid)).toMatchObject({ status: 'ok', platform: null });
+    expect((await progress(old)).body).toStrictEqual({ state: 'done', status: 'ok' });
+  });
+
+  it('refuses a platform the protocol lacks, and changes nothing (RELAY step 83b)', async () => {
+    const tv = await newTv();
+    await send(tv);
+    await poll(tv);
+    for (const platform of ['browser', 'Tizen', '', null, 7]) {
+      expect([platform, await reportBody(tv, { status: 'ok', platform })]).toMatchObject([platform, { status: 400, body: { error: 'bad_request' }, cors: '*' }]);
+    }
+    expect(await row(tv.sid)).toMatchObject({ status: null, platform: null });
+    expect((await progress(tv)).body).toStrictEqual({ state: 'received' });
   });
 
   it("takes a check's two statuses only for a check, and an add's only for an add (RELAY step 38c4)", async () => {

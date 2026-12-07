@@ -1052,7 +1052,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
       if (url === `http://api.test/v1/pair/s/${sid}/status`) return { status: 200, body: '{"state":"done","status":"blocked"}' };
       return { status: 404 };
     });
-    const session = s.engine.pairing();
+    const session = s.engine.pairing(null);
     expect(s.started.pair).toBe(1);
     expect(s.pairLive()).toBe(1);
     const opened = await session.open('http://api.test');
@@ -1071,7 +1071,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     expect(s.pairLive()).toBe(0);
     await expect(session.poll()).rejects.toThrow('RPC client closed');
     // Each opening starts its own; the query worker never started.
-    const second = s.engine.pairing();
+    const second = s.engine.pairing(null);
     expect(s.started.pair).toBe(2);
     second.close();
     expect(s.started.query).toBe(0);
@@ -1103,7 +1103,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     });
     expect(plain.length).toBeGreaterThan(1048576);
 
-    const session = s.engine.pairing();
+    const session = s.engine.pairing(null);
     await session.open('http://api.test');
     expect(await session.poll()).toEqual({ state: 'ready', payload });
     const got = await session.file();
@@ -1127,7 +1127,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
 
     // A file whose last frame was changed on the way: the refresh fails with `file`, the catalog stays.
     sealed = broken;
-    const again = s.engine.pairing();
+    const again = s.engine.pairing(null);
     await again.open('http://api.test');
     await again.poll();
     const feed = await again.file();
@@ -1165,7 +1165,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     const loader = createEngineLoader({ engine: s.engine, tier: () => Promise.resolve('full'), languages: () => ['en'], now: () => NOW });
     /** One pairing: the payload read, the file draft as the pairing screen makes it, loaded. */
     const send = async (): Promise<unknown> => {
-      const session = s.engine.pairing();
+      const session = s.engine.pairing(null);
       await session.open('http://api.test');
       await session.poll();
       const draft: SourceDraft = {
@@ -1203,7 +1203,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
       if (url === `http://api.test/v1/pair/s/${sid}`) return { status: 200, body: JSON.stringify({ state: 'ready', payload: sealPairPayload(utf8(JSON.stringify(payload)), PAIR_KEYS.publicKey) }) };
       return { status: 404 };
     });
-    const session = s.engine.pairing();
+    const session = s.engine.pairing(null);
     await session.open('http://api.test');
     await session.poll();
     expect(await session.file()).toEqual({ ok: false, failure: 'gone' });
@@ -1438,7 +1438,7 @@ describe('DataEngine (the app wiring of the data workers)', () => {
       },
     });
     engines.push(engine);
-    expect(() => engine.pairing()).toThrow('This data engine has no pair worker');
+    expect(() => engine.pairing(null)).toThrow('This data engine has no pair worker');
   });
 
   it('fails every call once disposed, and keys do nothing', async () => {

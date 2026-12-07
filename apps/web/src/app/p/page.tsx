@@ -1,7 +1,8 @@
 /**
  * `/p`, the phone page (RELAY step 31b, architecture.md §3.3 A): the language from `?lang=en|ar`,
  * else the browser's `Accept-Language`, else English. Everything else happens in the browser
- * (`PhonePage`): the QR link's fragment never reaches this server.
+ * (`PhonePage`): the QR link's fragment never reaches this server. The stores' pages (step 83b's
+ * "Rate Lablo") are the server's env, read per request as the landing page reads them.
  */
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
@@ -10,6 +11,7 @@ import { PhonePage } from '../../phone/PhonePage';
 import { t } from '../../phone/catalog';
 import type { Lang } from '../../phone/lang';
 import { pickLang } from '../../phone/lang';
+import { storePages } from '../../server/store-pages';
 
 interface PageProps {
   readonly searchParams: Promise<Readonly<Record<string, string | string[] | undefined>>>;
@@ -25,5 +27,5 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
 }
 
 export default async function Page(props: PageProps): Promise<ReactNode> {
-  return <PhonePage initialLang={await langOf(props)} />;
+  return <PhonePage initialLang={await langOf(props)} stores={storePages()} />;
 }

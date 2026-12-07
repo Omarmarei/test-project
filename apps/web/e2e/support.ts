@@ -5,7 +5,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { test as base, expect } from '@playwright/test';
 import type * as Pg from 'pg';
 import { newBoxKeyPair, openHouseholdLink, openPairPayload, sha256, toBase64Url, utf8 } from '@lablo/crypto';
-import type { PairPayload, PairPurpose, PairStatus } from '@lablo/protocol';
+import type { PairPayload, PairPurpose, PairStatus, Platform } from '@lablo/protocol';
 import { pairCreateResponseSchema, pairFileUrlResponseSchema, pairPayloadSchema, pairPollResponseSchema } from '@lablo/protocol';
 import { E2E_DATABASE, E2E_PAYMENTWALL_ENV, serverUrl, WEB, withDatabase } from '../test/web-db';
 import { buildR2Origin, phoneCsp } from '../next.config';
@@ -97,8 +97,10 @@ export class Tv {
     return code!;
   }
 
-  async report(status: PairStatus): Promise<void> {
-    const answer = await this.request.post(`/v1/pair/s/${this.sid}/status`, { data: { status }, headers: this.headers(true) });
+  /** The TV's category, and its platform when given (RELAY step 83b: a TV before 1.1 names none). */
+  async report(status: PairStatus, platform?: Platform): Promise<void> {
+    const data = platform === undefined ? { status } : { status, platform };
+    const answer = await this.request.post(`/v1/pair/s/${this.sid}/status`, { data, headers: this.headers(true) });
     expect(answer.status()).toBe(200);
   }
 

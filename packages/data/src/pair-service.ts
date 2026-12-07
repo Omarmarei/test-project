@@ -22,20 +22,22 @@
  *   Its GET (no token) must answer 200 with exactly the file's encrypted length. Then the plain
  *   frames are served on `port` (file-frames.ts) for the ingest worker, which the app gave the
  *   port's other end. A second `file`, a new code, the status and `close` end the feed.
- * - `status(category)`: `POST <base>/v1/pair/s/<sid>/status`, once, after `ready`. Then every
- *   trace of the session is forgotten.
+ * - `status(category, platform)`: `POST <base>/v1/pair/s/<sid>/status`, once, after `ready`, with
+ *   the TV's platform when it has one (RELAY step 83b: the phone's "Rate Lablo" opens that store).
+ *   Then every trace of the session is forgotten.
  *
  * Each request has `PAIR_TIMEOUT_MS` for its whole answer (Chromium 53 can't abort a fetch: a late
  * answer is cancelled when it comes) and a `PAIR_ANSWER_MAX_BYTES` cap. Bodies are written by
- * hand (base64url and the status names need no escaping), so TV code needs no `JSON.stringify`.
+ * hand (base64url, the status names and the platforms need no escaping), so TV code needs no
+ * `JSON.stringify`.
  * Results and errors never hold a URL, the code's link or a token: the app may log them.
  */
 import type { QrMatrix } from '@lablo/core';
 import { encodeQr, qrFits } from '@lablo/core';
 import type { BoxKeyPair, SealedPayload } from '@lablo/crypto';
 import { fileCipherLength, fromBase64Url, newBoxKeyPair, openHouseholdLink, openPairPayload, toBase64Url } from '@lablo/crypto';
-import type { PairFile, PairPayload, PairPurpose, PairStatus } from '@lablo/protocol';
-import { PAIR_BODY_MAX_BYTES, PAIR_STATUSES, pairCreateResponseSchema, pairFileUrlResponseSchema, pairPayloadSchema, pairPollResponseSchema } from '@lablo/protocol';
+import type { PairFile, PairPayload, PairPurpose, PairStatus, Platform } from '@lablo/protocol';
+import { PAIR_BODY_MAX_BYTES, PAIR_STATUSES, pairCreateResponseSchema, pairFileUrlResponseSchema, pairPayloadSchema, pairPollResponseSchema, PLATFORMS } from '@lablo/protocol';
 import type { ByteResponse, ByteSource, ByteTransport } from './bytes';
 import { decodeUtf8, tapBytes } from './bytes';
 import { openFileFrames, serveFileFrames } from './file-frames';
@@ -276,14 +278,19 @@ export class PairService {
     return { ok: true, size: file.size };
   }
 
-  /** The TV's category for the payload it read, once; then the session is forgotten either way. */
-  async status(status: PairStatus): Promise<PairStatusResult> {
+  /**
+   * The TV's category for the payload it read, once, and its platform (`null`: none, as the
+   * browser build); then the session is forgotten either way.
+   */
+  async status(status: PairStatus, platform: Platform | null = null): Promise<PairStatusResult> {
     const session = this.session;
     if (session === null || !session.read) throw new Error('No pairing payload was read');
     if (PAIR_STATUSES.indexOf(status) === -1) throw new Error('Unknown pairing status');
+    if (platform !== null && PLATFORMS.indexOf(platform) === -1) throw new Error('Unknown platform');
     // The add is over: a file still being served isn't read any more.
     this.endFeed(session);
-    const answer = await this.request('POST', session.base + '/v1/pair/s/' + session.sid + '/status', '{"status":"' + status + '"}', session.token);
+    const body = '{"status":"' + status + (platform === null ? '"}' : '","platform":"' + platform + '"}');
+    const answer = await this.request('POST', session.base + '/v1/pair/s/' + session.sid + '/status', body, session.token);
     if (answer.failure !== null) return { ok: false, failure: answer.failure };
     if (answer.status === 429) return { ok: false, failure: 'rate' };
     // Sent, or refused for good (409: sent before; 404: the row is gone): nothing to send again.
@@ -414,7 +421,7 @@ export function pairHandlers(options: PairServiceOptions) {
   return {
     open: (req: { base: string; purpose?: PairPurpose }): Promise<PairOpenResult> => service.open(req.base, req.purpose),
     poll: (): Promise<PairPollResult> => service.poll(),
-    status: (req: { status: PairStatus }): Promise<PairStatusResult> => service.status(req.status),
+    status: (req: { status: PairStatus; platform?: Platform }): Promise<PairStatusResult> => service.status(req.status, req.platform === undefined ? null : req.platform),
     /** `port` comes transferred: the app gave its other end to the ingest worker. */
     file: (req: { port: RpcPort }): Promise<PairFileResult> => service.file(req.port),
     close: (): void => service.close(),

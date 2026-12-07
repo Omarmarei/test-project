@@ -11,7 +11,7 @@
  * source alone (`checkFor`), and the progress words the TV's check. A link's (step 73b2a) asks
  * only the Lablo code (`values.lablo`, `checkLink`), kept with the other values.
  */
-import type { PairProgressResponse, PairPurpose, PairStatus, PairTvKeyResponse } from '@lablo/protocol';
+import type { PairProgressResponse, PairPurpose, PairStatus, PairTvKeyResponse, Platform } from '@lablo/protocol';
 import { PAIR_EPG_MAX } from '@lablo/protocol';
 import type { ApiResult } from './api';
 import type { QrTarget } from './code';
@@ -41,7 +41,8 @@ export type View =
    * sent to (from another phone, or an earlier visit), which the page can't know.
    */
   | { readonly kind: 'progress'; readonly code: string; readonly state: 'sent' | 'received'; readonly sentType: SourceType | null; readonly purpose: PairPurpose }
-  | { readonly kind: 'done'; readonly code: string; readonly status: PairStatus; readonly sentType: SourceType | null }
+  /** `platform`: the TV's, when it named one (step 83b: "Rate Lablo" opens that store). */
+  | { readonly kind: 'done'; readonly code: string; readonly status: PairStatus; readonly sentType: SourceType | null; readonly platform: Platform | null }
   /** The code's row is gone (an hour after it was made): only the TV knows how it ended. */
   | { readonly kind: 'lost'; readonly code: string };
 
@@ -96,7 +97,7 @@ function progressView(code: string, progress: PairProgressResponse, sentType: So
     case 'received':
       return { kind: 'progress', code, state: progress.state, sentType, purpose };
     case 'done':
-      return { kind: 'done', code, status: progress.status, sentType };
+      return { kind: 'done', code, status: progress.status, sentType, platform: progress.platform ?? null };
     case 'open':
       return null;
   }
