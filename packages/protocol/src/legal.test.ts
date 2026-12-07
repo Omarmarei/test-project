@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { LegalDocId, LegalLang } from './legal';
-import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_UPDATED, RETENTION_DAYS, legalDoc } from './legal';
+import { EMAIL_CONFIRM_HOURS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_UPDATED, RETENTION_DAYS, legalDoc } from './legal';
 
 /**
  * The terms and the privacy policy (RELAY step 40d): both languages say the same things, in
@@ -49,7 +49,8 @@ describe('the legal text (RELAY step 40d)', () => {
       }
     }
     expect(LEGAL_DOCS.en.terms.sections.length).toBe(6);
-    expect(LEGAL_DOCS.en.privacy.sections.length).toBe(7);
+    // 8 since step 83c's "Email updates".
+    expect(LEGAL_DOCS.en.privacy.sections.length).toBe(8);
   });
 
   it('credits GeoNames in About and in the terms, in both languages, as CC BY 4.0 asks (step 69c2)', () => {
@@ -99,6 +100,17 @@ describe('the legal text (RELAY step 40d)', () => {
       expect(text).toContain('90');
       expect(text).toContain('30');
     }
+  });
+
+  it('says what the email updates keep: the address alone, gone 48 hours unconfirmed, deleted by the link in every mail (step 83c)', () => {
+    expect(EMAIL_CONFIRM_HOURS).toBe(48);
+    for (const lang of LANGS) expect(allText(lang, 'privacy')).toContain(`${EMAIL_CONFIRM_HOURS}`);
+    const en = allText('en', 'privacy');
+    expect(en).toContain('we keep the email address you give and nothing else about you');
+    expect(en).toContain('not linked to any TV, backup, pairing or purchase');
+    expect(en).toContain('Nothing is sent until you confirm it');
+    expect(en).toContain('Every mail has a link to stop. Using it deletes your address at once.');
+    expect(allText('ar', 'privacy')).toContain('في كل رسالة رابط للإيقاف');
   });
 
   it('says what the privacy policy must: the sources stay on the TV, the backup is encrypted, the reports are anonymous', () => {

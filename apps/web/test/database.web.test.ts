@@ -65,7 +65,7 @@ describe('the migrations', () => {
 });
 
 describe('the tables', () => {
-  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2) and sync’s slots (ADR-018), plus Prisma’s own', async () => {
+  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018) and the email updates’ subscribers (step 83c), plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
@@ -77,6 +77,7 @@ describe('the tables', () => {
       'PairSession',
       'RemoteCode',
       'Seat',
+      'Subscriber',
       'SyncSlot',
       'TelemetryEvent',
       'Trial',
@@ -90,8 +91,8 @@ describe('the tables', () => {
     const { rows } = await raw.query<{ table_name: string; column_name: string }>(
       "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> '_prisma_migrations'",
     );
-    // The query reads every table's columns (28 in step 29a, 30 since step 31a, 29 since step 33d1, 30 since step 38c4, 60 since step 71a, 72 since step 78w2, 78 since step 80b2).
-    expect(rows.length).toBeGreaterThanOrEqual(78);
+    // The query reads every table's columns (28 in step 29a, 30 since step 31a, 29 since step 33d1, 30 since step 38c4, 60 since step 71a, 72 since step 78w2, 78 since step 80b2, 85 since step 83c).
+    expect(rows.length).toBeGreaterThanOrEqual(85);
     expect(rows.filter((row) => row.table_name === 'SyncSlot').map((row) => row.column_name).sort()).toStrictEqual(['blob', 'householdId', 'rev', 'size', 'slot', 'updatedAt']);
     expect(rows).toContainEqual({ table_name: 'WebOrder', column_name: 'codeHash' });
     expect(rows).toContainEqual({ table_name: 'TelemetryEvent', column_name: 'installId' });
@@ -101,7 +102,10 @@ describe('the tables', () => {
     expect(rows).toContainEqual({ table_name: 'PairSession', column_name: 'fileId' });
     // The TV's platform for the phone's "Rate Lablo" (step 83b): the platform alone, nothing that names the TV.
     expect(rows).toContainEqual({ table_name: 'PairSession', column_name: 'platform' });
-    expect(rows.filter((row) => forbiddenColumn(row.column_name))).toStrictEqual([]);
+    // The one exception: the email updates keep the address someone gave for them, in a table of
+    // its own with nothing else about them (step 83c). Every other table stays free of `email`.
+    expect(rows.filter((row) => row.table_name === 'Subscriber').map((row) => row.column_name).sort()).toStrictEqual(['confirmTokenHash', 'confirmedAt', 'createdAt', 'email', 'id', 'lang']);
+    expect(rows.filter((row) => forbiddenColumn(row.column_name))).toStrictEqual([{ table_name: 'Subscriber', column_name: 'email' }]);
   });
 
   it('keep a secret only as its hash: no tvId, secret, auth, token, receipt or code as it was sent', async () => {
@@ -356,6 +360,34 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     expect(await refusal('DELETE FROM "Household" WHERE "id" = $1', [hash('h')])).toStrictEqual({});
     // A TV that holds a licence stays too.
     expect(await refusal('DELETE FROM "Trial" WHERE "tvIdHash" = $1', [hash('t')])).toStrictEqual({ code: '23503', constraint: 'Licence_tvIdHash_fkey' });
+  });
+});
+
+describe('the email updates’ subscribers (RELAY step 83c)', () => {
+  const SUBSCRIBER = 'INSERT INTO "Subscriber" ("id", "email", "lang", "confirmTokenHash") VALUES ($1, $2, $3, $4)';
+
+  async function refusal(values: unknown[]): Promise<{ code?: string; constraint?: string }> {
+    try {
+      await raw.query(SUBSCRIBER, values);
+    } catch (error) {
+      const { code, constraint } = error as { code?: string; constraint?: string };
+      return { code, constraint };
+    }
+    return {};
+  }
+
+  it('keep an address once, trimmed and lower-cased, with its token’s hash once, unconfirmed at first', async () => {
+    await raw.query('DELETE FROM "Subscriber"');
+    const id = (letter: string): string => `s${letter.repeat(32)}`;
+    expect(await refusal([id('a'), 'Viewer@Example.com', 'en', 'h'.repeat(43)])).toStrictEqual({ code: '23514', constraint: 'Subscriber_email_lower' });
+    expect(await refusal([id('a'), ' viewer@example.com', 'en', 'h'.repeat(43)])).toStrictEqual({ code: '23514', constraint: 'Subscriber_email_lower' });
+    expect(await refusal([id('a'), 'viewer@example.com', 'en', 'h'.repeat(43)])).toStrictEqual({});
+    expect(await refusal([id('b'), 'viewer@example.com', 'ar', 'i'.repeat(43)])).toStrictEqual({ code: '23505', constraint: 'Subscriber_email_key' });
+    expect(await refusal([id('b'), 'other@example.com', 'ar', 'h'.repeat(43)])).toStrictEqual({ code: '23505', constraint: 'Subscriber_confirmTokenHash_key' });
+    const row = await client.subscriber.findUniqueOrThrow({ where: { email: 'viewer@example.com' } });
+    expect(row.confirmedAt).toBeNull();
+    expect(row.createdAt).toBeInstanceOf(Date);
+    await raw.query('DELETE FROM "Subscriber"');
   });
 });
 

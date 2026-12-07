@@ -1,0 +1,97 @@
+/**
+ * Mail (RELAY step 83c): what the email updates send goes through `MailSender`, so no route knows
+ * the provider.
+ *
+ * - **Development and tests:** `MemoryMailSender` keeps each mail in memory. Nothing leaves the
+ *   machine; the development route `/dev/mail` (dev-mail.ts) reads the outbox, as e2e:web does.
+ * - **On Vercel:** no provider is chosen yet. Step 34 picks one and sets its keys,
+ *   `LABLO_MAIL_SECRET` and `LABLO_SITE_ORIGIN`; until then `mailSetup` throws there, so the
+ *   subscribe routes answer 503 and no other route is touched (the mail setup is apart from
+ *   services.ts on purpose).
+ *
+ * One setup per process, kept on `globalThis` like the services (Next's dev reloads).
+ */
+import { randomBytes } from 'node:crypto';
+
+export interface Mail {
+  /** One address, as the subscriber table keeps it. */
+  readonly to: string;
+  readonly subject: string;
+  /** Plain text: no markup, no images, nothing that loads. */
+  readonly text: string;
+  /** `List-Unsubscribe` and `List-Unsubscribe-Post` (RFC 8058) on every mail. */
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+export interface MailSender {
+  /** Resolves once the provider has taken the mail; rejects when it refuses. */
+  send(mail: Mail): Promise<void>;
+}
+
+/** The most mails the memory outbox keeps: the oldest go first. */
+export const OUTBOX_MAX = 200;
+
+/** The development and test sender: the mails stay in memory, the newest last. */
+export class MemoryMailSender implements MailSender {
+  readonly #outbox: Mail[] = [];
+
+  send(mail: Mail): Promise<void> {
+    this.#outbox.push(mail);
+    if (this.#outbox.length > OUTBOX_MAX) this.#outbox.shift();
+    return Promise.resolve();
+  }
+
+  /** The mails sent to `to`, the newest first. */
+  sentTo(to: string): readonly Mail[] {
+    return this.#outbox.filter((mail) => mail.to === to).reverse();
+  }
+}
+
+export interface MailSetup {
+  readonly sender: MailSender;
+  /** What unsubscribe tokens are signed with: `LABLO_MAIL_SECRET` (at least 32 characters), else a random one for this process. */
+  readonly secret: string;
+  /** The site's origin for a mail's links (`LABLO_SITE_ORIGIN`); null when unset: the request's own (development). */
+  readonly origin: string | null;
+}
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+const isSet = (env: Env, name: string): boolean => env[name] !== undefined && env[name] !== '';
+
+/** Whether `value` is an http(s) origin as the URL standard writes it: no path, no trailing slash. */
+function isOrigin(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+
+/** The setup for `env`: the memory sender, and on Vercel an error until step 34 adds a provider. An error names variables, never a value. */
+export function createMailSetup(env: Env): MailSetup {
+  if (isSet(env, 'VERCEL')) throw new Error('on Vercel the email updates need a mail provider, LABLO_MAIL_SECRET and LABLO_SITE_ORIGIN (RELAY step 34)');
+  const secret = env.LABLO_MAIL_SECRET;
+  if (isSet(env, 'LABLO_MAIL_SECRET') && secret!.length < 32) throw new Error('LABLO_MAIL_SECRET is shorter than 32 characters');
+  const origin = env.LABLO_SITE_ORIGIN;
+  if (isSet(env, 'LABLO_SITE_ORIGIN') && !isOrigin(origin!)) throw new Error('LABLO_SITE_ORIGIN must be an http(s) origin, such as https://lablo.example (no path, no trailing slash)');
+  return {
+    sender: new MemoryMailSender(),
+    secret: isSet(env, 'LABLO_MAIL_SECRET') ? secret! : randomBytes(32).toString('base64url'),
+    origin: isSet(env, 'LABLO_SITE_ORIGIN') ? origin! : null,
+  };
+}
+
+const kept = globalThis as typeof globalThis & { labloMail?: MailSetup };
+
+/** The process's mail setup, made on first use. */
+export function mailSetup(env: Env = process.env): MailSetup {
+  kept.labloMail ??= createMailSetup(env);
+  return kept.labloMail;
+}
+
+/** Forgets the process's mail setup (tests). */
+export function resetMailSetup(): void {
+  delete kept.labloMail;
+}
