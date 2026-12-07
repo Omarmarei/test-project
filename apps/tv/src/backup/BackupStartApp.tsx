@@ -123,19 +123,22 @@ export function startLocale(tv: TvLocale, picked: Language | null): LocaleSettin
  * The look-up's screens: the TV's locale first; "Welcome back" in the restored language, setting
  * `<html lang dir>` and the remote's LEFT/RIGHT before it is painted. The locale is worked out
  * while drawing (the TV's is read once), so "Welcome back" is never drawn in the TV's language
- * first: a slow engine showed that frame (CI's Chromium 53, step 32d1). So both catalogs are in
- * before the first screen (step 61d): the restored language is known only after the restore.
+ * first: a slow engine showed that frame (CI's Chromium 53, step 32d1). The TV's language loads
+ * before the first screen, and the restored one before "Welcome back" (step 84a2: main gives
+ * `createBackupStart` the catalogs).
  */
 export function BackupStartApp({ platform, start }: { platform: Platform; start: BackupStart }) {
   const tv = useSignal<TvLocale | null>(null);
   useEffect(() => {
     let closed = false;
     const keep = (locale: TvLocale): void => {
-      if (!closed) tv.value = locale;
+      void loadLanguage(resolveLocale(locale.tag, { country: locale.country }).language).then(() => {
+        if (!closed) tv.value = locale;
+      });
     };
     platform.info().then(
-      (info) => void loadLanguage('ar').then(() => keep({ tag: info.locale, country: info.country })),
-      () => void loadLanguage('ar').then(() => keep({ tag: 'en-US', country: null })),
+      (info) => keep({ tag: info.locale, country: info.country }),
+      () => keep({ tag: 'en-US', country: null }),
     );
     return () => {
       closed = true;

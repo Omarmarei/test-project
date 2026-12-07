@@ -1,11 +1,11 @@
 import type { ComponentChildren } from 'preact';
 import type { Platform } from '@lablo/platform-api';
-import type { Language, LocaleSettings } from '@lablo/ui';
+import type { ItemBinding, Language, LocaleSettings } from '@lablo/ui';
 import { Button, Dialog, ProgressBar, Spinner, TextField, connectRemote, resolveLocale, useFocus, useZone } from '@lablo/ui';
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { AppI18n } from '../i18n';
-import { LANGUAGE_NAMES, appI18n, hasLanguage, loadLanguage, pickedLocale } from '../i18n';
+import { CHOOSE_LANGUAGE, LANGUAGE_NAMES, appI18n, loadLanguage, pickedLocale } from '../i18n';
 import { PAIR_SCREEN } from '../pairing/pair-state';
 import { PairPage } from '../pairing/PairPage';
 import { PIN_SCREEN } from '../parental/parental';
@@ -14,7 +14,7 @@ import type { FieldId, FieldProblem } from './form';
 import { FORM_FIELDS } from './form';
 import { errorText, phaseText, refusalText } from './load-text';
 import type { LoadState, Onboarding, SourceRow } from './onboarding-state';
-import { DONE_LATER, DONE_SET_PIN, LANGUAGES, fieldDomId, sourceRows } from './onboarding-state';
+import { DONE_LATER, DONE_SET_PIN, fieldDomId, sourceRows, titleLanguages } from './onboarding-state';
 import { RESTORE_CODE_SCREEN } from './restore-code';
 import { RestoreCodePage } from './RestoreCodePage';
 import './onboarding.css';
@@ -75,37 +75,39 @@ interface ScreenProps {
 }
 
 /**
- * Both languages' own words, the TV's first: nobody has picked a language yet. (A language whose
- * catalog failed to load, step 61d, leaves its title off: never a title in the wrong language.)
+ * The language screen as drawn, hook-free: each offered language's own words, the TV's language
+ * first (nobody has picked one yet), then a button per language under its own name. The words come
+ * from `CHOOSE_LANGUAGE`, not the catalogs (step 84a2), so this screen loads no language's file: a
+ * pick loads its own.
  */
-function LanguageScreen({ ob, device }: { ob: Onboarding; device: AppI18n }) {
-  const zone = useZone(ob.binding, ob.home, 'languages');
-  const first = device.locale.language;
-  const second: Language = first === 'ar' ? 'en' : 'ar';
-  const titles: Array<[Language, string]> = [[first, device.t('onboarding.chooseLanguage')]];
-  if (hasLanguage(second)) titles.push([second, appI18n(second).t('onboarding.chooseLanguage')]);
+export function LanguageView({ offered, tv, item }: { offered: readonly Language[]; tv: Language; item: (index: number) => ItemBinding }) {
   return (
     <div class="onboarding__panel onboarding__panel--center">
-      {titles.map(([language, title], i) => (
-        // The second one is in the other language on purpose: never translated.
+      {titleLanguages(tv, offered).map((language, i) => (
+        // Each in its own language on purpose, as the buttons: never translated (en-XA included).
         <h1
           key={language}
           class={i === 0 ? 'onboarding__title' : 'onboarding__title onboarding__title--second'}
           lang={language}
           dir={language === 'ar' ? 'rtl' : 'ltr'}
-          translate={i === 0 ? undefined : false}
+          translate={false}
           data-testid={`choose-${language}`}
         >
-          {title}
+          {CHOOSE_LANGUAGE[language]}
         </h1>
       ))}
       <div class="onboarding__actions">
-        {LANGUAGES.map((language, i) => (
-          <Button key={language} label={LANGUAGE_NAMES[language]} lang={language} {...zone.item(i)} testId={`language-${language}`} />
+        {offered.map((language, i) => (
+          <Button key={language} label={LANGUAGE_NAMES[language]} lang={language} {...item(i)} testId={`language-${language}`} />
         ))}
       </div>
     </div>
   );
+}
+
+function LanguageScreen({ ob, tv }: { ob: Onboarding; tv: Language }) {
+  const zone = useZone(ob.binding, ob.home, 'languages');
+  return <LanguageView offered={ob.offered} tv={tv} item={(i) => zone.item(i)} />;
 }
 
 function DisclaimerScreen({ ob, i18n }: ScreenProps) {
@@ -306,7 +308,7 @@ function ExitDialog({ ob, i18n }: ScreenProps) {
   );
 }
 
-function OnboardingScreen({ ob, i18n, device }: ScreenProps & { device: AppI18n }) {
+function OnboardingScreen({ ob, i18n, tv }: ScreenProps & { tv: Language }) {
   const focus = useFocus(ob.binding);
   const editing = ob.editor.editing.value;
   // The done screen's "Set a PIN" (step 38c3): the pad over everything, as on the live screen.
@@ -326,7 +328,7 @@ function OnboardingScreen({ ob, i18n, device }: ScreenProps & { device: AppI18n 
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      {under === 'language' && <LanguageScreen ob={ob} device={device} />}
+      {under === 'language' && <LanguageScreen ob={ob} tv={tv} />}
       {under === 'disclaimer' && <DisclaimerScreen ob={ob} i18n={i18n} />}
       {under === 'consent' && <ConsentScreen ob={ob} i18n={i18n} />}
       {under === 'source' && <SourceScreen ob={ob} i18n={i18n} />}
@@ -350,13 +352,13 @@ interface Props {
 /**
  * The first start: waits for the device locale, then shows onboarding in the TV's language.
  * Picking a language on the first screen switches the catalog, `lang`/`dir` on `<html>` and
- * the remote's LEFT/RIGHT live (the gallery's pattern, step 12b), in the TV's region. Both
- * catalogs are in before the first screen (step 61d: it shows both languages, and a pick switches
- * at once): the Arabic one loads behind the spinner.
+ * the remote's LEFT/RIGHT live (the gallery's pattern, step 12b), in the TV's region. The TV's
+ * language and a pick an earlier start saved load behind the spinner (step 84a2); any other pick
+ * loads its file before the next screen (`OnboardingOptions.catalogs`).
  */
 export function OnboardingApp({ platform, onboarding, onFinish }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
-  const device = useSignal<AppI18n | null>(null);
+  const tv = useSignal<Language | null>(null);
   useEffect(() => {
     let settings: LocaleSettings | null = null;
     let country: string | null = null;
@@ -375,13 +377,19 @@ export function OnboardingApp({ platform, onboarding, onFinish }: Props) {
       country = from;
       const asked = resolveLocale(tag, { country });
       settings = asked;
-      device.value = appI18n(asked);
+      tv.value = asked.language;
       onboarding.preselect(asked.language);
       show(onboarding.language.peek());
     };
+    const begin = (tag: string, from: string | null): void => {
+      const files = [loadLanguage(resolveLocale(tag, { country: from }).language)];
+      const saved = onboarding.language.peek();
+      if (saved !== null) files.push(loadLanguage(saved));
+      void Promise.all(files).then(() => start(tag, from));
+    };
     platform.info().then(
-      (info) => void loadLanguage('ar').then(() => start(info.locale, info.country)),
-      () => void loadLanguage('ar').then(() => start('en-US', null)),
+      (info) => begin(info.locale, info.country),
+      () => begin('en-US', null),
     );
     // Runs on each pick, before the next key is handled.
     const stopLanguage = onboarding.language.subscribe(show);
@@ -397,12 +405,12 @@ export function OnboardingApp({ platform, onboarding, onFinish }: Props) {
     };
   }, [platform, onboarding, onFinish]);
 
-  if (i18n.value === null || device.value === null) {
+  if (i18n.value === null || tv.value === null) {
     return (
       <main class="onboarding" data-testid="onboarding" data-ready="false">
         <Spinner size="l" />
       </main>
     );
   }
-  return <OnboardingScreen ob={onboarding} i18n={i18n.value} device={device.value} />;
+  return <OnboardingScreen ob={onboarding} i18n={i18n.value} tv={tv.value} />;
 }

@@ -171,10 +171,11 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       const remote = new RemoteDriver(page);
       const root = await open(page, locale);
       const ar = language === 'ar';
-      // The TV's language is focused first; both languages offer themselves in their own words.
+      // The TV's language is focused first; both languages offer themselves in their own words, the
+      // TV's title first (step 84a2).
       await remote.expectFocus(`language/languages/${ar ? 1 : 0}`);
-      await expect(page.getByTestId('choose-en')).toHaveText('Choose your language');
-      await expect(page.getByTestId('choose-ar')).toHaveText('اختر لغتك');
+      const titles = ['Choose your language', 'اختر لغتك'];
+      await expect(page.locator('[data-testid^="choose-"]')).toHaveText(ar ? titles.slice().reverse() : titles);
       await expect(page.getByTestId('language-en')).toHaveText('English');
       await expect(page.getByTestId('language-ar')).toHaveText('العربية');
       await checkScreen(page, `${locale}-language`);
@@ -379,9 +380,11 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
   test('the language picked comes back after a relaunch before a source is added', async ({ page }) => {
     const remote = new RemoteDriver(page);
     const root = await open(page, 'en-US');
-    // Arabic, then "I understand"; the app is closed on the consent screen.
-    await remote.press('RIGHT', 'OK', 'OK');
-    await remote.expectFocus('consent/actions/0');
+    // Arabic, then "I understand"; the app is closed on the consent screen. (The pick waits for
+    // ar.js before the disclaimer, step 84a2: an OK while it loads picks Arabic again.)
+    await remote.press('RIGHT');
+    await remote.go('OK', 'disclaimer/actions/0');
+    await remote.go('OK', 'consent/actions/0');
     await expect.poll(async () => (await storedProfile(page))?.onboarding).toEqual({ language: 'ar', disclaimerAt: expect.any(Number), consent: null });
     await page.reload();
     await expect(root).toHaveAttribute('data-ready', 'true');
@@ -390,8 +393,9 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
     await expect(root).toHaveAttribute('data-language', 'ar');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar-US');
-    // Both titles still offer themselves: Arabic is the app's language now, English the TV's.
-    await expect(page.getByTestId('choose-ar')).toHaveText('اختر لغتك');
+    // Both titles still offer themselves: Arabic is the app's language now (its file loaded at the
+    // start, step 84a2), English the TV's, so first.
+    await expect(page.locator('[data-testid^="choose-"]')).toHaveText(['Choose your language', 'اختر لغتك']);
     await remote.press('OK');
     await expect(page.getByTestId('onboarding-title')).toHaveText('لابلو مشغّل وسائط');
   });

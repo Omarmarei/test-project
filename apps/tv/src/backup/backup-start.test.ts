@@ -3,9 +3,13 @@ import type { LoadedProfile } from '@lablo/data';
 import type { BackupCallRequest, BackupRestoreResult, CancelToken } from '@lablo/data/client';
 import { CancelError } from '@lablo/data/client';
 import { stripIsolates } from '@lablo/core';
+import type { Catalog } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
-import { appI18n } from '../i18n';
+import type { Languages, MessageKey } from '../i18n';
+import { appI18n, createLanguages } from '../i18n';
+import { AR } from '../i18n/ar';
+import { ENGLISH } from '../i18n/english';
 import type { BackupStart, BackupStartEngine, BackupStartEnd } from './backup-start';
 import { LOOKUP_LIMIT_MS, LOOKING_SCREEN, WELCOME_MS, WELCOME_SCREEN, createBackupStart } from './backup-start';
 import { BackupStartView, startLocale } from './BackupStartApp';
@@ -84,11 +88,11 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 };
 
-function setup() {
+function setup(catalogs?: Languages) {
   const engine = new FakeEngine();
   const clock = manualTimers();
   const warnings: [string, unknown][] = [];
-  const start = createBackupStart({ engine, request: REQUEST, timers: clock.timers, warn: (message, detail) => warnings.push([message, detail]) });
+  const start = createBackupStart({ engine, request: REQUEST, timers: clock.timers, warn: (message, detail) => warnings.push([message, detail]), catalogs });
   let end: BackupStartEnd | null = null;
   void start.done.then((value) => {
     end = value;
@@ -553,6 +557,98 @@ describe('"Welcome back" with guides missing their link (RELAY step 32d4c)', () 
     two.engine.settle?.resolve({ state: 'restored', language: 'en', sources: 1 });
     await flush();
     expect(stripIsolates(textOf(byTestId(draw(two.start), 'backup-guides')[0]))).toBe('2 TV guides need their links again: in Settings, open TV guides.');
+  });
+});
+
+/** The catalogs with an Arabic file the test answers by hand (step 84a2): Arabic not in yet. */
+function arabicFile() {
+  const asked: Array<{ resolve(catalog: Catalog<MessageKey>): void; reject(error: Error): void }> = [];
+  const file = (): Promise<Catalog<MessageKey>> =>
+    new Promise<Catalog<MessageKey>>((resolve, reject) => {
+      asked.push({ resolve, reject });
+    });
+  return { catalogs: createLanguages({ ar: file }, { en: ENGLISH }, { set: () => 0, clear: () => undefined }), asked };
+}
+
+describe('"Welcome back" in a language whose file isn’t in (RELAY step 84a2)', () => {
+  async function restoredBy(catalogs: Languages, profile: LoadedProfile = RESTORED) {
+    const s = setup(catalogs);
+    s.engine.stored = () => Promise.resolve(profile);
+    s.engine.settle?.resolve({ state: 'restored', language: 'ar', sources: 2 });
+    await flush();
+    return s;
+  }
+
+  it('keeps the look-up’s screen until the file is in, then shows it for the whole 5 s', async () => {
+    const arabic = arabicFile();
+    const s = await restoredBy(arabic.catalogs);
+    expect(arabic.asked).toHaveLength(1);
+    expect(s.start.screen.value).toBe(LOOKING_SCREEN);
+    expect(s.start.nav.top.id).toBe(LOOKING_SCREEN);
+    expect(s.start.language.value).toBeNull();
+    expect(s.start.sources.value).toBe(0);
+    expect(s.clock.due()).toEqual([]);
+    arabic.asked[0]!.resolve(AR);
+    await flush();
+    expect(s.start.screen.value).toBe(WELCOME_SCREEN);
+    expect(s.start.nav.top.id).toBe(WELCOME_SCREEN);
+    expect(s.start.language.value).toBe('ar');
+    expect(s.start.sources.value).toBe(2);
+    expect(s.start.files.value).toBe(1);
+    expect(s.clock.due()).toEqual([WELCOME_MS]);
+    expect(s.end()).toBeNull();
+  });
+
+  it('shows it all the same when the file fails (in English)', async () => {
+    const arabic = arabicFile();
+    const s = await restoredBy(arabic.catalogs);
+    arabic.asked[0]!.reject(new Error('missing'));
+    await flush();
+    expect(s.start.screen.value).toBe(WELCOME_SCREEN);
+    expect(s.start.language.value).toBe('ar');
+    expect(arabic.catalogs.has('ar')).toBe(false);
+  });
+
+  it('shows it at once when the file is in, or the profile has no language (the TV’s shows)', async () => {
+    const arabic = arabicFile();
+    const ready = arabic.catalogs.load('ar');
+    arabic.asked[0]!.resolve(AR);
+    await ready;
+    const s = await restoredBy(arabic.catalogs);
+    expect(s.start.screen.value).toBe(WELCOME_SCREEN);
+    expect(arabic.asked).toHaveLength(1);
+    const none = arabicFile();
+    const tv = await restoredBy(none.catalogs, profileWith([{ id: 's1', type: 'xtream' }], null));
+    expect(tv.start.screen.value).toBe(WELCOME_SCREEN);
+    expect(tv.start.language.value).toBeNull();
+    expect(none.asked).toHaveLength(0);
+  });
+
+  it('after Settings’ "Restore it", shows at once when main has loaded the file (startRestored)', () => {
+    const arabic = arabicFile();
+    const loaded: { en: Catalog<MessageKey>; ar?: Catalog<MessageKey> } = { en: ENGLISH, ar: AR };
+    const catalogs = createLanguages({}, loaded);
+    const start = createBackupStart({ engine: new FakeEngine(), restored: RESTORED, timers: manualTimers().timers, catalogs });
+    expect(start.screen.value).toBe(WELCOME_SCREEN);
+    expect(start.language.value).toBe('ar');
+    const waiting = createBackupStart({ engine: new FakeEngine(), restored: RESTORED, timers: manualTimers().timers, catalogs: arabic.catalogs });
+    expect(waiting.screen.value).toBe(LOOKING_SCREEN);
+    expect(arabic.asked).toHaveLength(1);
+    // No language saved: the TV's shows, already in.
+    const none = createBackupStart({ engine: new FakeEngine(), restored: profileWith([{ id: 's1', type: 'xtream' }], null), timers: manualTimers().timers, catalogs: arabic.catalogs });
+    expect(none.screen.value).toBe(WELCOME_SCREEN);
+    expect(none.language.value).toBeNull();
+  });
+
+  it('once disposed while the file loads, shows nothing and times nothing', async () => {
+    const arabic = arabicFile();
+    const s = await restoredBy(arabic.catalogs);
+    s.start.dispose();
+    arabic.asked[0]!.resolve(AR);
+    await flush();
+    expect(s.start.screen.value).toBe(LOOKING_SCREEN);
+    expect(s.clock.due()).toEqual([]);
+    expect(s.end()).toBeNull();
   });
 });
 

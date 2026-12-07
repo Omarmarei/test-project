@@ -95,8 +95,15 @@ const SAYS = {
   ar: { looking: 'جارٍ البحث عن نسختك الاحتياطية', welcome: 'مرحبًا بعودتك', locale: 'ar-SA' },
 } as const;
 
-for (const language of ['en', 'ar'] as const) {
-  test(`restores the profile after a wipe with no key pressed, "Welcome back" in its language (${language})`, async ({ page }) => {
+// The backup's language, and the TV's at the restore: an English TV restoring an Arabic backup
+// loads ar.js before "Welcome back" (RELAY step 84a2).
+for (const [language, tv] of [
+  ['en', 'en'],
+  ['ar', 'ar'],
+  ['ar', 'en'],
+] as const) {
+  const name = tv === language ? language : `${language}-on-${tv}`;
+  test(`restores the profile after a wipe with no key pressed, "Welcome back" in its language (${name})`, async ({ page }) => {
     test.setTimeout(90_000);
     const errors = trackErrors(page);
     const remote = new RemoteDriver(page);
@@ -119,17 +126,18 @@ for (const language of ['en', 'ar'] as const) {
 
       await wipe(page);
       const release = server.backup.holdGets();
-      await page.goto(`/?${query}`);
+      await page.goto(`/?device=${DEVICE}&api=${server.origin}&locale=${SAYS[tv].locale}`);
       const start = page.getByTestId('backup-start');
+      // Looking: the TV's language (nobody has picked one yet).
       await expect(start).toHaveAttribute('data-screen', 'looking');
-      await expect(start).toHaveAttribute('data-language', language);
-      await expect(page.getByTestId('backup-title')).toHaveText(SAYS[language].looking);
+      await expect(start).toHaveAttribute('data-language', tv);
+      await expect(page.getByTestId('backup-title')).toHaveText(SAYS[tv].looking);
       // scrypt done, the GET held: the screen waits.
       await expect(start).toHaveAttribute('data-progress', '1');
       await expect.poll(() => server.backup.held()).toBe(1);
       expect(await page.evaluate(() => window.__LABLO_TEST__!.backupIdle())).toBe(false);
       await remote.expectFocus('looking/actions/0');
-      await shoot(page, `backup-looking-${language}`);
+      await shoot(page, `backup-looking-${name}`);
       release();
 
       await expect(start).toHaveAttribute('data-screen', 'welcome');
@@ -137,7 +145,7 @@ for (const language of ['en', 'ar'] as const) {
       await expect(start).toHaveAttribute('data-sources', '1');
       await expect(page.getByTestId('backup-title')).toHaveText(SAYS[language].welcome);
       await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr');
-      await shoot(page, `backup-welcome-${language}`);
+      await shoot(page, `backup-welcome-${name}`);
 
       // No key: the live screen after 5 s, its catalog read at once.
       const live = page.getByTestId('live');
@@ -148,7 +156,7 @@ for (const language of ['en', 'ar'] as const) {
       await expect(page.locator('#stage video')).toHaveCount(0);
       expect(await storedNames(page)).toEqual(['127.0.0.1']);
       expect(server.backup.requests.slice(3).map((r) => `${r.method} ${r.status}`)).toEqual(['GET 200']);
-      await shoot(page, `backup-restored-live-${language}`);
+      await shoot(page, `backup-restored-live-${name}`);
       // Restored: the next upload sends nothing new (the send record came with it).
       await appIdle(page);
       expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toMatch(/^(same|sent)$/);

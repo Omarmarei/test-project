@@ -333,6 +333,9 @@ for (const platform of ['tizen', 'webos'] as const) {
   });
 }
 
+/** Onboarding's first titles: `CHOOSE_LANGUAGE` (apps/tv/src/i18n/index.ts), in main.js. */
+const CHOOSE = { ar: 'اختر لغتك', en: 'Choose your language' } as const;
+
 test.describe('an Arabic TV (RELAY step 61d)', () => {
   // The TV adapters take the locale from navigator.language.
   test.use({ locale: 'ar-SA' });
@@ -342,11 +345,15 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
       const copy = test.info().outputPath(platform);
       cpSync(path.join(DIST, platform), copy, { recursive: true });
       const arJs = path.join(copy, 'ar.js');
-      const words = AR['onboarding.chooseLanguage'];
-      // The catalog is ar.js's alone: main.js keeps English.
+      const words = AR['onboarding.disclaimerTitle'];
+      // The catalog is ar.js's alone: main.js keeps English, and the first screen's titles
+      // (CHOOSE_LANGUAGE, step 84a2: no file loads for them).
+      const main = readFileSync(path.join(copy, 'main.js'), 'utf8');
       expect(readFileSync(arJs, 'utf8')).toContain(words);
-      expect(readFileSync(path.join(copy, 'main.js'), 'utf8')).not.toContain(words);
-      expect(readFileSync(path.join(copy, 'main.js'), 'utf8')).toContain(EN['onboarding.chooseLanguage']);
+      expect(main).not.toContain(words);
+      expect(main).toContain(EN['onboarding.disclaimerTitle']);
+      expect(main).toContain(CHOOSE.ar);
+      expect(readFileSync(arJs, 'utf8')).not.toContain(CHOOSE.ar);
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
       page.on('console', (message) => {
@@ -356,26 +363,27 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
       // ar.js there: the first screen paints in Arabic, the TV's language first, with both titles.
       await page.goto(pathToFileURL(path.join(copy, 'index.html')).href);
       const root = page.getByTestId('onboarding');
+      const titles = page.locator('[data-testid^="choose-"]');
       await expect(root).toHaveAttribute('data-ready', 'true');
       await expect(root).toHaveAttribute('data-language', 'ar');
       await expect(page.locator('html')).toHaveAttribute('lang', 'ar-SA');
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-      await expect(page.getByTestId('choose-ar')).toHaveText(words);
-      await expect(page.getByTestId('choose-en')).toHaveText(EN['onboarding.chooseLanguage']);
+      await expect(titles).toHaveText([CHOOSE.ar, CHOOSE.en]);
       expect(await page.evaluate(() => document.querySelectorAll('script[src="ar.js"]').length)).toBe(0);
 
-      // ar.js missing: English in the TV's region, left to right, and only the English title.
+      // ar.js missing: English in the TV's region, left to right; the titles are main's, so both stay.
       renameSync(arJs, `${arJs}.away`);
       await page.reload();
       await expect(root).toHaveAttribute('data-ready', 'true');
       await expect(root).toHaveAttribute('data-language', 'en');
       await expect(page.locator('html')).toHaveAttribute('lang', 'en-SA');
       await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
-      await expect(page.getByTestId('choose-en')).toHaveText(EN['onboarding.chooseLanguage']);
-      await expect(page.getByTestId('choose-ar')).toHaveCount(0);
-      // Still a working screen: OK takes the first language.
+      await expect(titles).toHaveText([CHOOSE.ar, CHOOSE.en]);
+      // Still a working screen: OK takes the TV's language, focused; its file fails again, so English.
       await page.keyboard.press('Enter');
       await expect(root).toHaveAttribute('data-screen', 'disclaimer');
+      await expect(root).toHaveAttribute('data-language', 'en');
+      await expect(page.getByTestId('onboarding-title')).toHaveText(EN['onboarding.disclaimerTitle']);
       await expect(page.locator('#boot-error')).toBeHidden();
       expect(errors).toEqual([]);
     });

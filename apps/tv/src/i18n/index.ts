@@ -139,12 +139,23 @@ export function appI18n(locale: string | LocaleSettings, options?: I18nOptions):
  */
 export const LANGUAGE_NAMES: Readonly<Record<Language, string>> = { en: 'English', ar: 'العربية', fr: 'Français', es: 'Español' };
 
-/** The gallery's other language: English and Arabic swap, any other language goes to Arabic (RELAY 84a2 lists them). */
-export function otherLanguage(language: Language): Language {
-  return language === 'ar' ? 'en' : 'ar';
-}
+/**
+ * Each language's own "Choose your language", for onboarding's first screen (RELAY step 84a2). Not
+ * in the catalogs, as `LANGUAGE_NAMES`: that screen shows every offered language's title, and
+ * loads no language's file for it. (84h's reviewers check the French and the Spanish.)
+ */
+export const CHOOSE_LANGUAGE: Readonly<Record<Language, string>> = {
+  en: 'Choose your language',
+  ar: 'اختر لغتك',
+  fr: 'Choisissez votre langue',
+  es: 'Elija su idioma',
+};
 
-/** The gallery's language switch: the other language in the same region (ar-SA ↔ en-SA). */
-export function switchedTag(locale: Pick<LocaleSettings, 'region'> & Pick<LocaleSettings, 'language'>): string {
-  return languageTag(otherLanguage(locale.language), locale);
+/**
+ * The language `steps` places after `from` in `languages`, round the list (the gallery's language
+ * button, step 84a2). A language not in the list counts as the first, which is what shows for it.
+ */
+export function stepLanguage(from: Language, steps: number, languages: readonly Language[]): Language {
+  const at = Math.max(0, languages.indexOf(from));
+  return languages[(at + steps) % languages.length] ?? from;
 }

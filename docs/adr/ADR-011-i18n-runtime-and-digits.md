@@ -91,5 +91,15 @@ The harness checks both lines on every engine, each against a control without is
 
 **Consequences.** main.js grew about 1.3 KB on Tizen (to 479.3 of 500 KB), for the names and signs. Spots that take `'en' | 'ar'` map French and Spanish to English until their own sub-steps: Help (84e1) and the phone helper's language (84c).
 
+### The languages as a list (RELAY step 84a2, 2026-12-07)
+**Decision.** The TV loads the languages it shows, and no others. `LANGUAGES` (`apps/tv/src/onboarding/onboarding-state.ts`) is the list offered; a language joins it only in the step that adds its catalog (84c, 84d).
+- **Onboarding's first screen loads no catalog.** Its titles are `CHOOSE_LANGUAGE` in main (each language's own "Choose your language", beside `LANGUAGE_NAMES`): every offered language's, the TV's language first when it is offered, each with its `lang` and never translated. `onboarding.chooseLanguage` left the catalogs.
+- **Each start loads the TV's language** (onboarding, the backup look-up), plus a pick an earlier start saved, instead of always Arabic.
+- **A pick waits for its file** (`OnboardingOptions.catalogs`) before the disclaimer, so that screen never paints in the language before and can't be accepted unseen. A file that fails shows English; the saved pick asks for it again at the next start. A newer pick, Back or `dispose` while it loads drops it.
+- **"Welcome back" waits for the restored language's file** (`BackupStartOptions.catalogs`): the look-up's screen stays until then. After Settings' "Restore it", main loads the profile's language beside startup.js, so "Welcome back" paints at once.
+- Settings reads the page's language among `LANGUAGES` (`offeredLanguage`). The gallery's button steps through `LANGUAGES` (`stepLanguage`, in the TV's region), and `otherLanguage` and `switchedTag` are gone.
+
+**Consequences.** An English TV's viewer who picks Arabic waits for ar.js (83 KB, a local file) before the disclaimer; an OK pressed meanwhile picks Arabic again. One e2e (onboarding's relaunch) now waits for the disclaimer between its keys. main.js grew 0.5 KB on Tizen (479.8 of 500 KB).
+
 ### Reversing the digit default
 Set `DEFAULT_DIGITS = 'arab'` in `packages/ui/src/i18n/format.ts`, or pass `{ digits: 'arab' }` from a settings screen through `resolveLocale`. Nothing else changes: the formatters, tests and fonts (U+0660–066C are in the Arabic subset) already handle it.

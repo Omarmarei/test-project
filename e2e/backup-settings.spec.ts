@@ -304,6 +304,17 @@ test('"Restore it": the app starts again on the held backup, "Welcome back" in i
     await toConfirm(remote, false);
     await shoot(page, 'backup-settings-restore-confirm-en');
     const before = server.backup.requests.length;
+    // Every screen the next start draws, with its language (RELAY step 84a2: main loads the
+    // backup's Arabic beside startup.js, so the look-up's screen never shows first).
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      (window as unknown as { __startScreens: string[] }).__startScreens = seen;
+      new MutationObserver(() => {
+        const root = document.querySelector('[data-testid=backup-start]');
+        const now = root === null ? null : `${root.getAttribute('data-screen')}/${root.getAttribute('data-language')}`;
+        if (now !== null && seen[seen.length - 1] !== now) seen.push(now);
+      }).observe(document, { subtree: true, childList: true, attributes: true });
+    });
     await remote.press('OK');
 
     // The app starts again: "Welcome back" in the backup's Arabic, then the live list with no key.
@@ -313,6 +324,7 @@ test('"Restore it": the app starts again on the held backup, "Welcome back" in i
     await expect(start).toHaveAttribute('data-language', 'ar');
     await expect(page.getByTestId('backup-title')).toHaveText('مرحبًا بعودتك');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    expect(await page.evaluate(() => (window as unknown as { __startScreens: string[] }).__startScreens)).toEqual(['welcome/ar']);
     await shoot(page, 'backup-settings-welcome-ar');
     expect(asked(server, before)).toEqual(['GET 200']);
     const live = page.getByTestId('live');

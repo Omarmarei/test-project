@@ -22,7 +22,8 @@ import { ACTIONS, DISABLED_ACTION, GALLERY } from './gallery-state';
 import type { DemoChannel } from './gallery-data';
 import { DEMO_CATEGORIES, DEMO_CHANNELS, DEMO_TILES } from './gallery-data';
 import type { AppI18n } from '../i18n';
-import { LANGUAGE_NAMES, appI18n, loadLanguage, otherLanguage, switchedTag } from '../i18n';
+import { LANGUAGE_NAMES, appI18n, languageTag, loadLanguage, stepLanguage } from '../i18n';
+import { LANGUAGES } from '../onboarding/onboarding-state';
 import './gallery.css';
 
 /** The media timeline's demo position and length in seconds: 1:13:12 of 2:00:00, 61% (e2e checks the fill). */
@@ -91,7 +92,7 @@ function GalleryScreen({ gallery, i18n }: { gallery: Gallery; i18n: AppI18n }) {
   const focus = useFocus(binding);
   const actions = useZone(binding, home, 'actions');
   const language = useZone(binding, home, 'language');
-  const other = otherLanguage(locale.language);
+  const other = stepLanguage(locale.language, 1, LANGUAGES);
   const tiles = useZone(binding, home, 'tiles');
   const selection = gallery.selection.value;
   const category = gallery.category.value;
@@ -142,7 +143,7 @@ function GalleryScreen({ gallery, i18n }: { gallery: Gallery; i18n: AppI18n }) {
             testId={`action-${i}`}
           />
         ))}
-        {/* The other language under its own name, at the row's inline end. */}
+        {/* The next language under its own name, at the row's inline end. */}
         <div class="gallery__language">
           <Button label={LANGUAGE_NAMES[other]} lang={other} icon={GLOBE_ICON} {...language.item(0)} testId="language" />
         </div>
@@ -249,9 +250,10 @@ interface Props {
 /**
  * `?screen=gallery`: waits for the device locale (it picks the catalog, the direction and the
  * formats), then shows every component. `?locale=en-XA` shows the pseudo-locale. The language
- * button flips the catalog, `lang`/`dir` on `<html>` and the remote's LEFT/RIGHT live, with no
- * reload: the navigator, and so the focus, stay as they were. Both catalogs are in before the
- * first paint (step 61d: ar.js), so a press switches at once.
+ * button steps through the offered languages (`LANGUAGES`, step 84a2), switching the catalog,
+ * `lang`/`dir` on `<html>` and the remote's LEFT/RIGHT live, with no reload: the navigator, and so
+ * the focus, stay as they were. Every offered catalog is in before the first paint (step 61d), so
+ * a press switches at once.
  */
 export function GalleryApp({ platform, gallery }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
@@ -261,7 +263,9 @@ export function GalleryApp({ platform, gallery }: Props) {
     let closed = false;
     const show = (switches: number): void => {
       if (device === null) return;
-      const locale = switches % 2 === 0 ? device : resolveLocale(switchedTag(device), { country });
+      // In the TV's region (ar-SA → en-SA); back at the TV's language, its own locale (en-XA too).
+      const language = stepLanguage(device.language, switches, LANGUAGES);
+      const locale = language === device.language ? device : resolveLocale(languageTag(language, device), { country });
       const shown = appI18n(locale);
       gallery.nav.setDir(shown.locale.dir);
       document.documentElement.lang = shown.locale.tag;
@@ -274,9 +278,10 @@ export function GalleryApp({ platform, gallery }: Props) {
       device = resolveLocale(tag, { country });
       show(gallery.languageSwitches.peek());
     };
+    const all = (): Promise<unknown> => Promise.all(LANGUAGES.map((language) => loadLanguage(language)));
     platform.info().then(
-      (info) => void loadLanguage('ar').then(() => start(info.locale, info.country)),
-      () => void loadLanguage('ar').then(() => start('en-US', null)),
+      (info) => void all().then(() => start(info.locale, info.country)),
+      () => void all().then(() => start('en-US', null)),
     );
     // Runs on every press, before the next key is handled.
     const stop = gallery.languageSwitches.subscribe(show);

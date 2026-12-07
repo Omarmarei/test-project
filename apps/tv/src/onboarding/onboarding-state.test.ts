@@ -1,10 +1,13 @@
 import { signal } from '@preact/signals';
 import type { Intent, KeyLike, RootBackPolicy, TextKey } from '@lablo/platform-api';
-import type { EditableLike } from '@lablo/ui';
+import type { Catalog, EditableLike } from '@lablo/ui';
 import { OK_CLICK_WINDOW_MS } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
 import type { Navigator } from '@lablo/ui';
 import type { Refusal } from '../gate/gate-state';
+import type { MessageKey } from '../i18n';
+import { createLanguages } from '../i18n';
+import { ENGLISH } from '../i18n/english';
 import type { Pairing } from '../pairing/pair-state';
 import type { Parental, ParentalEngine } from '../parental/parental';
 import { PIN_SCREEN, createParental } from '../parental/parental';
@@ -12,7 +15,7 @@ import type { FieldId, SourceDraft } from './form';
 import type { FakeLoaderOptions, LoadResult, SourceLoader } from './loader';
 import { LoadError, createFakeLoader } from './loader';
 import type { OnboardingAnswer, OnboardingOptions } from './onboarding-state';
-import { DONE_LATER, DONE_SET_PIN, LANGUAGES, SOURCE_TYPES, createOnboarding, fieldDomId } from './onboarding-state';
+import { DONE_LATER, DONE_SET_PIN, LANGUAGES, SOURCE_TYPES, createOnboarding, fieldDomId, offeredLanguage, titleLanguages } from './onboarding-state';
 
 const TEXT_KEYS: Record<number, TextKey> = { 13: 'done', 27: 'close', 38: 'up', 40: 'down' };
 
@@ -36,6 +39,8 @@ function setup(
     pairing?: OnboardingOptions['pairing'];
     pad?: OnboardingOptions['pad'];
     noted?: OnboardingOptions['noted'];
+    offered?: OnboardingOptions['offered'];
+    catalogs?: OnboardingOptions['catalogs'];
   } = {},
 ) {
   const exitApp = vi.fn();
@@ -70,6 +75,8 @@ function setup(
     pairing: options.pairing,
     pad: options.pad,
     noted: options.noted,
+    offered: options.offered,
+    catalogs: options.catalogs,
   });
   const at = (): string => {
     const f = ob.nav.snapshot();
@@ -249,6 +256,141 @@ describe('the answers (RELAY step 13b)', () => {
     const none = setup({ initial: { language: null } });
     expect(none.ob.language.value).toBeNull();
     expect(none.at()).toBe('language · languages 0');
+  });
+});
+
+/** The catalogs with a French file the test answers by hand (step 84a2), and Arabic not in. */
+function frenchFile() {
+  const asked: Array<{ resolve(catalog: Catalog<MessageKey>): void; reject(error: Error): void }> = [];
+  const file = (): Promise<Catalog<MessageKey>> =>
+    new Promise<Catalog<MessageKey>>((resolve, reject) => {
+      asked.push({ resolve, reject });
+    });
+  const catalogs = createLanguages({ fr: file }, { en: ENGLISH }, { set: () => 0, clear: () => undefined });
+  return { catalogs, asked };
+}
+const THREE = ['en', 'ar', 'fr'] as const;
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+};
+
+describe('the languages as a list (RELAY step 84a2)', () => {
+  it('offers any list: its count, its picks, the focus of a saved pick and of the TV language', () => {
+    const answers: OnboardingAnswer[] = [];
+    const s = setup({ offered: THREE, answer: (a) => answers.push(a) });
+    expect(s.ob.offered).toEqual(THREE);
+    expect(s.ob.home.zone('languages')).toMatchObject({ count: 3 });
+    s.ob.preselect('fr');
+    expect(s.at()).toBe('language · languages 2');
+    s.ob.preselect('es');
+    expect(s.at()).toBe('language · languages 0');
+    s.press('RIGHT', 'RIGHT', 'RIGHT');
+    expect(s.at()).toBe('language · languages 2');
+    s.press('OK');
+    expect(s.ob.language.value).toBe('fr');
+    expect(answers).toEqual([{ language: 'fr' }]);
+    expect(s.at()).toBe('disclaimer · actions 0');
+    expect(setup({ offered: THREE, initial: { language: 'fr' } }).at()).toBe('language · languages 2');
+    // A saved language no longer offered: none picked.
+    expect(setup({ offered: THREE, initial: { language: 'es' } }).ob.language.value).toBeNull();
+    expect(setup({ initial: { language: 'fr' } }).ob.language.value).toBeNull();
+    expect(setup().ob.offered).toBe(LANGUAGES);
+  });
+
+  it('waits for a pick’s file before the disclaimer, so it paints in that language', async () => {
+    const french = frenchFile();
+    const answers: OnboardingAnswer[] = [];
+    const s = setup({ offered: THREE, catalogs: french.catalogs, answer: (a) => answers.push(a) });
+    s.press('RIGHT', 'RIGHT', 'OK');
+    expect(french.asked).toHaveLength(1);
+    await settle();
+    expect(s.at()).toBe('language · languages 2');
+    expect(s.ob.language.value).toBeNull();
+    expect(answers).toEqual([]);
+    // A second OK while it loads waits for the same file, and goes on once.
+    s.press('OK');
+    expect(french.asked).toHaveLength(1);
+    french.asked[0]!.resolve({ ...ENGLISH, 'exit.stay': 'Rester' });
+    await settle();
+    expect(french.catalogs.has('fr')).toBe(true);
+    expect(s.ob.language.value).toBe('fr');
+    expect(answers).toEqual([{ language: 'fr' }]);
+    expect(s.at()).toBe('disclaimer · actions 0');
+    expect(s.ob.nav.snapshot().depth).toBe(2);
+  });
+
+  it('goes on at once for a language whose catalog is in (English, a loaded one)', () => {
+    const french = frenchFile();
+    const s = setup({ offered: THREE, catalogs: french.catalogs });
+    s.press('OK');
+    expect(s.ob.language.value).toBe('en');
+    expect(s.at()).toBe('disclaimer · actions 0');
+    expect(french.asked).toHaveLength(0);
+  });
+
+  it('goes on in English when the file fails, keeping the pick (the next start asks for it again)', async () => {
+    const french = frenchFile();
+    const answers: OnboardingAnswer[] = [];
+    const s = setup({ offered: THREE, catalogs: french.catalogs, answer: (a) => answers.push(a) });
+    s.press('RIGHT', 'RIGHT', 'OK');
+    expect(s.at()).toBe('language · languages 2');
+    french.asked[0]!.reject(new Error('missing'));
+    await settle();
+    expect(s.at()).toBe('disclaimer · actions 0');
+    expect(s.ob.language.value).toBe('fr');
+    expect(answers).toEqual([{ language: 'fr' }]);
+    expect(french.catalogs.has('fr')).toBe(false);
+  });
+
+  it('drops a pick still loading once a newer pick, Back or dispose comes', async () => {
+    const french = frenchFile();
+    const newer = setup({ offered: THREE, catalogs: french.catalogs });
+    newer.press('RIGHT', 'RIGHT', 'OK', 'LEFT', 'LEFT', 'OK');
+    expect(newer.ob.language.value).toBe('en');
+    expect(newer.at()).toBe('disclaimer · actions 0');
+    newer.ob.nav.back();
+    expect(newer.at()).toBe('language · languages 0');
+    french.asked[0]!.resolve(ENGLISH);
+    await settle();
+    expect(newer.at()).toBe('language · languages 0');
+    expect(newer.ob.language.value).toBe('en');
+
+    const back = frenchFile();
+    const exit = setup({ offered: THREE, catalogs: back.catalogs });
+    exit.press('RIGHT', 'RIGHT', 'OK');
+    exit.ob.nav.back();
+    expect(exit.at()).toBe('exit · actions 0');
+    back.asked[0]!.resolve(ENGLISH);
+    await settle();
+    expect(exit.at()).toBe('exit · actions 0');
+    expect(exit.ob.language.value).toBeNull();
+
+    const gone = frenchFile();
+    const disposed = setup({ offered: THREE, catalogs: gone.catalogs });
+    disposed.press('RIGHT', 'RIGHT', 'OK');
+    disposed.ob.dispose();
+    gone.asked[0]!.resolve(ENGLISH);
+    await settle();
+    expect(disposed.ob.language.value).toBeNull();
+    expect(disposed.ob.nav.snapshot().depth).toBe(1);
+  });
+
+  it('orders the titles with the TV’s language first, when it is offered', () => {
+    expect(titleLanguages('ar')).toEqual(['ar', 'en']);
+    expect(titleLanguages('en')).toEqual(['en', 'ar']);
+    expect(titleLanguages('fr')).toEqual(['en', 'ar']);
+    expect(titleLanguages('fr', THREE)).toEqual(['fr', 'en', 'ar']);
+    expect(titleLanguages('ar', THREE)).toEqual(['ar', 'en', 'fr']);
+    expect(titleLanguages('es', THREE)).toEqual(['en', 'ar', 'fr']);
+  });
+
+  it('reads an offered language from a code, else English', () => {
+    expect(offeredLanguage('ar')).toBe('ar');
+    expect(offeredLanguage('en')).toBe('en');
+    expect(offeredLanguage('fr')).toBe('en');
+    expect(offeredLanguage('')).toBe('en');
+    expect(offeredLanguage('fr', THREE)).toBe('fr');
+    expect(offeredLanguage('es', THREE)).toBe('en');
   });
 });
 
