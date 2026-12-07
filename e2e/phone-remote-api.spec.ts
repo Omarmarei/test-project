@@ -298,12 +298,20 @@ test("a pad key's latency (step 78b2): the tap to the TV's painted focus, and th
         await pad.locator(`[data-key="${key}"]`).click();
         const shown = await page.evaluate(() => (window as LatencyWindow).__labloFocusAt!);
         if (shown === null) throw new Error(`tap ${i + 1} (${key}): the TV's focus never reached ${path}`);
-        await expect.poll(() => phone.evaluate(() => (window as LatencyWindow).__labloLatency!.got.length), { timeout: 5_000 }).toBeGreaterThan(0);
+        // The ack is the first frame received after this key's frame went: a frame the previous key
+        // brought can still land after the log was cleared, before this tap (on CI, 36 ms before
+        // the send, twice in a row in leg 400's PR #402).
+        const ackAfterSend = (): number | undefined => {
+          const l = (window as LatencyWindow).__labloLatency!;
+          const sentAt = l.sent[0];
+          return sentAt === undefined ? undefined : l.got.find((at) => at > sentAt);
+        };
+        await expect.poll(() => phone.evaluate(ackAfterSend), { timeout: 5_000 }).toBeDefined();
         const log = await phone.evaluate(() => (window as LatencyWindow).__labloLatency!);
-        const [tap, sent, ack] = [log.taps[0]!, log.sent[0]!, log.got[0]!];
+        const ack = (await phone.evaluate(ackAfterSend))!;
+        const [tap, sent] = [log.taps[0]!, log.sent[0]!];
         expect([log.taps.length, log.sent.length], `tap ${i + 1}: one tap, one frame`).toEqual([1, 1]);
         expect(sent).toBeGreaterThanOrEqual(tap);
-        expect(ack).toBeGreaterThan(sent);
         focus.push(shown - tap);
         roundTrip.push(ack - sent);
         tapToAck.push(ack - tap);

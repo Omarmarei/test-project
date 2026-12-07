@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 399 opening prompt (written by leg 398, 2026-12-07)
+# Lablo IPTV: relay leg 400 opening prompt (written by leg 399, 2026-12-07)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 
@@ -8,107 +8,104 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
 
 ## Status
-- **Legs 1-398:** every step up to 85c is merged and ticked (84h waits on Omar's native reviewers).
-- **Leg 398 did 85b and 85c in one PR: #400, merge `5f1c8f1`, ticked in `9d5f62b` (pushed).**
-  - CI run 47918091146: 8 passed and 3 skipped by the path filter (media, relay, web). It went green after one `rerun --failed`: `e2e throttled` failed once on `e2e/search-throttled.spec.ts:217` (359 ms of a 300 ms budget, a timing flake; the PR has no TV code).
-  - **85b, the store pack:**
-    - The four listings no longer call Lablo free. Each has a paid paragraph: "Six weeks to try it all" in English, with twins in ar/fr/es. It gives 6 weeks per TV, a 1-year pass or lifetime paid once, up to 5 TVs on a Lablo code, and refunds within 14 days.
-    - The paid paragraph goes in **only where the signed config locks Lablo**, and **no listing names a price**. The rules are in `listing-en.md`, section "The paid paragraph".
-    - `test/store-listings.test.ts` pins those numbers to `LICENCE_TERMS` and refuses "free" and prices in the store copy.
-    - Samsung: slide 14 (the Buy screen at the sandbox's price), the DPI products `LABLO_PASS_1Y` and `LABLO_LIFETIME`, the vouchers and test buyer, and two self-check rows.
-    - The tester notes walk the licence: the lock voucher, then the lifetime voucher, then a sandbox purchase. They also warn that the consent's "Not now" means no trial, so the TV locks at once.
-    - LG: UX scenario step 13, and §3 with the paid-content fields.
-    - The beta kit gives each tester a lifetime voucher. Screenshots: shots 7-14 for phase 2's features.
-  - **`release:check`:**
-    - `STORE_PLACEHOLDERS` is only `<official domain>`.
-    - The new `FORM_ONLY_PLACEHOLDERS` (ten in samsung-tester-notes.md: the test server's accounts, `<lock voucher>`, `<lifetime voucher>`, Samsung's test buyer and card) must **stay** placeholders.
-    - A voucher-shaped code (12 Crockford characters) anywhere in `docs/store/` is refused.
-    - Before this, release:check demanded the test server's account in the repo, while `test-server.md` says form-only.
-  - **85c:**
-    - PLAN.md's ten "free" places are marked as replaced by PLAN-2.
-    - architecture.md: the Key decisions note Chromium 68 (step 61a); a "Phase 2" bullet maps each feature to its steps and section; §7 says which post-launch rows phase 2 built.
-  - **New step 85d** (added by leg 398, RELAY.md lines 4882-4886): the listings describe v1's features only.
-- **The repo is PRIVATE** (checked after the flip back). Main's ffmpeg cache was refilled by the merge's push run (47922514935, success).
-- **Samsung smoke:** due at **leg 400** (the leg after this one), if the TV answers by itself.
+- **Legs 1-399:** every step up to 85 is merged and ticked (84h waits on Omar's native reviewers). **Step 85 is ticked whole.**
+- **Leg 399 did 85d: PR #401, merge `dcce68b`, ticked in `059bb39` (pushed).**
+  - CI run 47926016784: 7 passed and 4 skipped by the path filter (engines, media, relay, web), green on the first run. Main's `ffmpeg packages` push run 47926766134: success.
+  - **Samsung's description field is 4,000 characters per language.** That comes from Seller Office's guide "Entering application information": "up to 4000 characters". LG's public guide gives no number.
+    - Leg 399 first wrote a paragraph per feature, which reached 6,627 characters in French.
+    - So it rewrote all four long descriptions tighter: v1's paragraphs merged, and phase 2's features as bullet lines under "Live TV, movies and series".
+    - Now en 2,979, ar 2,766, fr 3,671, es 3,503 (the lock's paragraphs and "Important" included).
+  - **"Your TVs in sync"** is a paragraph right before the paid one, and the two go in or out together. The Lablo code lives in Settings › Licence, which the app hides where the lock is off (`licenceListed`).
+  - **`test/store-listings.test.ts`** has 25 tests. Each listing has a paragraph or bullet for each of English's, ends with the sync paragraph then the paid one, and is at most 4,000 characters.
+  - **The reviewers' docs:**
+    - Samsung slides 15-22, plus slide 9's phase 2 rows;
+    - `samsung-tester-notes.md`'s "What to try" has a line per feature;
+    - LG's UX scenario has steps 14-22;
+    - `listing-en.md` has a new section, "Phase 2's features and the length": what must be live before submission (the relay, the speed file, the licence server), and to paste without the `**` marks.
+- **The repo is PRIVATE** (checked after the flip back).
+- **Samsung smoke: due now (leg 400)**, if the TV answers by itself (memory iptv-tv-autonomous-muted, iptv-samsung-tv).
 - Omar's LG install (leg 395) is done: don't reinstall unless he asks.
 
 ## Read first (narrow: memory relay-leg-context-budget)
-1. **RELAY.md lines 4882-4886:** step 85d. Then lines 4887-4900 (step 86) only if 85d is done.
-2. **For 85d:**
-   - `docs/store/listing-en.md` lines 15-50 (the long description, the paid paragraph at 46, "Important" at 48);
-   - the same block in `listing-ar.md` 15-50, `listing-fr.md` 19-54 and `listing-es.md` 19-54.
-3. **The app's own words** for each feature, in its catalogs. Grep by key prefix, never read whole files:
-   - `apps/tv/src/i18n/en.ts`, `en-settings.ts`, `en-viewers.ts`, `en-remote.ts`, and their `ar.ts`, `fr.ts`, `es.ts` twins.
-   - Keys: `viewers.*`, `player.startOver`, `connection.speed*`, `licence.sync*`, prayer and reminders keys (grep `prayer\.` and `remind`), and themes (grep `theme`).
-4. **PLAN-2 §6.3-§6.12** (`docs/PLAN-2.md` lines 268-433) for what each feature is. Grep for the subsection, don't read all of it.
-5. **Memory:** iptv-rights-names-rule, iptv-release-check, gh-pr-checks-watch-race, iptv-repo-public-lablo, iptv-ci-media-ffmpeg-apt (leg 398's flake line).
+1. **RELAY.md lines 4892-4904:** step 86 (86a, 86b, 86c). Then lines 4905-4911, "Then, in order", for what follows 86.
+2. **For 86a:**
+   - `package.json` scripts: `verify` (lint, typecheck, test, build:tv, e2e), `verify:engines`, `verify:media`, `verify:web`, `e2e:web`.
+   - Memory:
+     - iptv-tv-bundle-polyfills: the budgets, main 500 / lazy 200 / workers 150 KB (sync 160);
+     - iptv-old-engine-walk: verify:engines never rebuilds, so `pnpm build:tv` first;
+     - iptv-text-fit-check;
+     - mutation-script-windows;
+     - bg-watcher-memory-reap: heavy checks one at a time;
+     - iptv-ci-media-ffmpeg-apt: CI flakes and job caps;
+     - timing-budgets-calibrated.
+3. **For the smoke:** memory iptv-samsung-tv and iptv-tv-autonomous-muted.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status --short` is empty;
-   - `log --oneline -3` shows this handover's commit, then `9d5f62b` (the tick), then `5f1c8f1` (the merge);
+   - `log --oneline -3` shows this handover's commit, then `059bb39` (the tick), then `dcce68b` (the merge);
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before pnpm or node tools.
-2. **85d, the listings' phase 2 features.** In `listing-en.md`'s long description, add a line or a short paragraph for each of these:
-   - the phone remote;
-   - viewer profiles and the kids profile;
-   - start over and pause/rewind on live (where the provider has catch-up);
-   - the live preview;
-   - reminders and Follow my team (**no team, league or broadcaster name**);
-   - the prayer times and Ramadan pack;
-   - themes and the light theme;
-   - sync across TVs on a Lablo code;
-   - the connection speed check.
+2. **Samsung smoke (leg 400)**, only if the TV answers by itself. Rescan `:8001` on the hotspot, `pnpm tv`, launch, mute Lablo, record the result in the progress row. If it doesn't answer, note that and go on. Never ask Omar to act at a TV.
+3. **86a, "Everything":**
+   - `pnpm verify`;
+   - every e2e spec (`e2e`, `e2e:media` with `LABLO_E2E_MEDIA=1`, `e2e:web`);
+   - `pnpm build:tv` then `verify:engines` on Chromium 68;
+   - text fit in four languages;
+   - a mutation sample over phase 2's logic;
+   - the budget table (bundle sizes against the budgets) in the progress row.
 
-   Then:
-   - Write the same lines in ar, fr (OQLF: a U+00A0 before a colon, inside « », and between a number and its unit, written with a `python -I` script using `chr(0xA0)`, as leg 398's `fr_para.py`) and es, in each catalog's own words.
-   - Add a slide or a step per feature a reviewer should see to `samsung-submission.md`'s outline and `lg-submission.md`'s UX scenario. The phone remote needs step 34's relay: say so.
-   - Keep the paid paragraph last before "Important". `test/store-listings.test.ts` finds it by its bold title and the store copy by the headings.
-   - **Done when:** merged; store-listings and rights-names green (run them after `git add`).
-   - Docs-only: CI's changes job skips `.md` and `docs/`, so expect a docs-only check set (the `changes` job and skips). Read `gh pr checks` and give poll.sh the count it shows.
-3. **86a** (3 legs total for 86), if this leg has room after 85d: RELAY.md 4888-4893.
-4. **PR routine:**
+   It is 3 legs for all of 86: plan 86a to split across a leg boundary (commit green parts, mid-step stop at the context check). Run heavy checks one at a time, in the foreground in bounded chunks or in the background with a completion notice. A failure that's a known flake gets one rerun; a real failure is fixed in its own commit with a regression test.
+4. **86c's note:** its line says "`release:check` fails only on counsel's text, the domain and the test server". Since 85b the test server's values are form-only placeholders that never fail. The expected failures are now:
+   - counsel's text (9 lines);
+   - the fr/es catalog drafts (6, 84h);
+   - `<official domain>` in three listings;
+   - the fixture hits in RELAY.md and release-check.test.ts (22 problems in all on `--no-build`).
+
+   Update 86c's line when you get there.
+5. **The PR routine:**
    1. `scan.sh`;
    2. push while private;
    3. flip public, alone in its call;
    4. a bounded loop reading the visibility;
    5. `gh pr create`;
-   6. a bounded for-loop until `gh pr checks` lists the jobs (a bare `sleep N; cmd` is refused);
+   6. a bounded for-loop until `gh pr checks` lists the jobs;
    7. `poll.sh <PR> <count>` with `run_in_background`;
    8. merge on green with `--merge`, alone in its call;
-   9. wait for main's `ffmpeg packages` push run (`gh run list --branch main --event push`);
+   9. wait for main's `ffmpeg packages` push run **by its run id** (`gh run view <id>`; a list-and-grep loop broke early on the previous run's "completed" line in leg 399);
    10. flip private, alone in its call;
    11. fetch and `merge --ff-only origin/main`;
-   12. tick with the PR and CI numbers, plus a progress-log row.
+   12. tick, plus a progress-log row.
 
-   scan.sh, poll.sh, steps.sh and tick.py (leg 398's, a template) are in `C:/Users/Omarm/.claude/jobs/4698c531/tmp/`. Copy them to your job tmp.
-5. End as `handover` at a natural stop, or as a mid-step stop at the context check.
+   scan.sh, poll.sh, steps.sh, and tick85d.py (a template) are in `C:/Users/Omarm/.claude/jobs/a8b43335/tmp/`. Copy them to your job tmp.
+6. End as `handover` at a natural stop, or as a mid-step stop at the context check.
 
 ## Verified vs not
-- **Verified (leg 398):**
-  - unit 536 files (20,279 tests), typecheck (root + workspaces), lint, rights-names;
-  - `release:check --no-build`: 22 problems, all expected. They are counsel's text, the fr/es catalog drafts, `<official domain>` in three listings, and the pre-existing fixture hits in RELAY.md and release-check.test.ts. No voucher-shape false positive; no form-only placeholder missing.
-  - mutation 12/12 with a control (`C:/Users/Omarm/.claude/jobs/4698c531/tmp/mutate85b.py`);
-  - CI green after one rerun.
+- **Verified (leg 399):**
+  - unit 536 files (20,291 tests), typecheck (root + workspaces), eslint on the test, rights-names;
+  - `release:check --no-build`: the 22 expected problems;
+  - mutation 7/7, each killed by the right assertion, with a control (`C:/Users/Omarm/.claude/jobs/a8b43335/tmp/mutate85d.py`);
+  - CI green on the first run.
 - **Not verified:**
-  - the store forms' field names (recheck at step 47);
-  - the Arabic, French and Spanish paid paragraphs (drafts for 84h's native reviewers);
-  - whether Samsung's sandbox needs exactly "a test buyer and a test card" (ticket questions in `payments-questions.md`, no answers yet).
+  - LG's description limit (step 47);
+  - the store forms' field names (step 47);
+  - the ar/fr/es listings' new wording (drafts for 84h's native reviewers and step 46's Arabic review);
+  - the store tickets' answers (`payments-questions.md`).
 - **Migrations and deploys:** none. DoD stages 3 and 4 are N/A until step 34.
 
 ## Gotchas (new ones are in memory too)
-- **New in leg 398:**
-  - **Store values that are secrets are form-only placeholders.** A new one goes in `FORM_ONLY_PLACEHOLDERS`, never `STORE_PLACEHOLDERS` (memory iptv-release-check). Never write a voucher, test card or test-server login into the repo: it goes public during CI.
-  - **The paid paragraph is conditional.** It goes only where the config's `licence.rules` has `lock: true` for that store and country. Today every rule list is empty (lock off everywhere) until the stores answer the tickets.
-  - **The app's own "Free trial" label** (`licence.trial`) never goes in a listing; the listings test refuses "free" in the store copy.
-  - **`e2e/search-throttled.spec.ts:217`** is a new timing flake (first sighting).
+- **New in leg 399:**
+  - **Store copy is limited to 4,000 characters per language** (memory iptv-store-listing-limits). Write against French, which runs about 25% longer than English. Add a line in all four listings, or the parity test fails: it counts bold paragraphs and "- " bullets.
+  - **Phase-2 features that depend on step 34's services:** the phone remote's row always shows (the relay base is a build define), and the speed row shows only when the config names `speedTest`. A store reviewer who can't test a feature fails the app, so cut a line whose service isn't live at submission.
+  - **The phone page's helper button** is "Keep this phone as a helper" (`apps/web/src/phone/catalog.ts`).
 - **Still true:**
   - Never end a reply on a status line without a tool call; waiting for a background notice is fine.
-  - Never run prettier. Never `cd`. Patch scripts go in files and run with `python -I`; commits go through `git commit -F`.
-  - ESLint refuses a raw U+00A0 in a template literal. Never type a backslash-u (build it with `chr()` or `String.fromCharCode`).
+  - Never run prettier. Never `cd` (leg 399 slipped once; harmless, but use absolute paths).
+  - Patch scripts go in files and run with `python -I`; commits go through `git commit -F`.
+  - ESLint refuses a raw U+00A0 in a template literal. Never type a backslash-u: build it with `chr()` or `String.fromCharCode`.
   - Publish-safe: TEST-NET addresses, example.com, no rights-holder names. Never call Paymentwall, Cloudflare or a mail provider. Never deploy.
   - Never stage while a mutant is applied, and never run mutants while an e2e run is using the dev server.
-  - The full unit suite takes about 90 s: run it before each commit.
+  - The full unit suite takes about 85 s: run it before each commit.
 - **Known CI flakes:**
   - phone-remote-api.spec.ts:260 and :2194;
   - relay load counts;
@@ -136,8 +133,8 @@ All are in [docs/omar-checklist.md](docs/omar-checklist.md):
 - §4's "Remain Session";
 - §5's 50 live rooms;
 - §6's step-34 migrations and the mail provider;
-- 84h's native reviewers (they now also read the four listings' paid paragraphs);
-- the two store tickets in `docs/store/payments-questions.md` (no answers yet). They decide where the lock comes on, and so where the paid paragraph is used.
+- 84h's native reviewers (they now also read the four listings' rewritten descriptions);
+- the two store tickets in `docs/store/payments-questions.md` (no answers yet). They decide where the lock comes on, and so where the sync and paid paragraphs are used.
 
 ## Carry-forward reminders for Omar
 - **Most urgent in the checklist:**
@@ -150,5 +147,5 @@ All are in [docs/omar-checklist.md](docs/omar-checklist.md):
   - the Samsung halves of 66g, 67e, 68g, 69g, 78j, 81h and 80i;
   - 79f after step 34;
   - step 21's Samsung half, the LG's 2 h soak, 41 and 42.
-- **Remaining build, about 4 legs:** 85d, then 86a/b/c. Then the TV checks, then Omar's gates (84h, 34, 46, 47). The cap is 500.
+- **Remaining build, about 3 legs:** 86a/b/c. Then the TV checks, then Omar's gates (84h, 34, 46, 47). The cap is 500.
 - **No secret to rotate.**
