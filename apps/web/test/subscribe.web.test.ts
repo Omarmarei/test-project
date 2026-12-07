@@ -142,7 +142,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('normalEmail', () => {
   it('trims and lower-cases an address', () => {
     expect(normalEmail('  Viewer.Name+tv@Mail.Example.COM ')).toBe('viewer.name+tv@mail.example.com');
-    expect(normalEmail('a@b.co')).toBe('a@b.co');
+    expect(normalEmail('a@b.example')).toBe('a@b.example');
   });
 
   it('refuses what isn’t one address a mail header can carry', () => {
