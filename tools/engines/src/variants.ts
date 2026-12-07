@@ -231,6 +231,8 @@ export interface CssSeed extends Variant {
 const LIST_ROW_SELECTOR = /\.z-row(?:__|(?![\w-]))/;
 /** Every live.css selector: `.live` itself and its `.live__*` parts, in both directions. */
 const LIVE_SELECTOR = /\.live(?:__|(?![\w-]))/;
+/** Every theme's rules (tokens.css `html[data-theme='light']…`, step 82a1), quoted or not as the build writes them. */
+export const THEME_SELECTOR = /\[data-theme=/;
 
 /**
  * Part of app.css missing. The gallery shows every component, so it runs the component seeds;
@@ -264,6 +266,13 @@ export const CSS_SEEDS: readonly CssSeed[] = [
     minChrome: Number.POSITIVE_INFINITY,
     screens: ['onboarding'],
     edit: dropGuideCellX,
+  },
+  {
+    id: 'seed-css-no-themes',
+    description: "app.css without the themes' palettes (`html[data-theme=…]`, step 82a1): every theme draws dark's colours, caught by the walk's looks (step 82f)",
+    minChrome: Number.POSITIVE_INFINITY,
+    screens: ['onboarding'],
+    edit: (css) => removeRules(css, (selector) => THEME_SELECTOR.test(selector)),
   },
 ];
 

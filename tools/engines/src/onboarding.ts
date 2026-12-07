@@ -62,12 +62,14 @@ import type { DataCheck, ListedCategory, ListedFilmCategory } from './fixture';
 import { FIXTURE_ORIGIN } from './fixture';
 import { SAFE_AREA, VIEWPORT, list } from './gallery';
 import type { GridView } from './guide';
-import { GRID_VIEW_FUNCTION, GUIDE_BOXES, GUIDE_LABELS, GUIDE_ROWS, GUIDE_SLOT, GUIDE_SPAN, cursorFailures, gridFailures, markFailures, programmeStart, scheduleFailures, utcTime } from './guide';
+import { GRID_VIEW_FUNCTION, GUIDE_BOXES, GUIDE_COMPACT_SHAPE, GUIDE_LABELS, GUIDE_NORMAL, GUIDE_ROWS, GUIDE_SLOT, cursorFailures, gridFailures, markFailures, programmeStart, scheduleFailures, utcTime } from './guide';
 import type { LiveView } from './live';
+import type { LookId, LookView } from './looks';
+import { LOOKS, LOOK_VIEW_FUNCTION, SEED_RESULT, lookFailures, lookOf, seedExpression } from './looks';
 import type { MoviesView } from './movies';
 import { MOVIES_BOXES, MOVIES_LABELS, MOVIES_VIEW_FUNCTION, moviesFailures } from './movies';
 import { CHANNELS_VISIBLE, LIVE_BOXES, LIVE_CATEGORY, LIVE_LABELS, LIVE_VIEW_FUNCTION, PLATFORM_BACK_STUB, TV_KEYS, listedEntry, railFailures, rowFailures, rowsFilled, unfilledRows } from './live';
-import type { RunOptions, TvPlatform } from './scenario';
+import type { FontScript, RunOptions, TvPlatform } from './scenario';
 import { FONT_FACES_FUNCTION, delay, evaluateFonts, fontsSettled, pressKey, readProbe, waitForProbe, watchErrors } from './scenario';
 
 export type WalkLanguage = 'en' | 'ar';
@@ -179,6 +181,8 @@ export interface WalkState extends LiveView {
   readonly cut: readonly string[];
   readonly fontsStatus: string | null;
   readonly fonts: string | null;
+  /** The live screen's look: the theme's marks and colours, its rows or tiles (step 82f; null elsewhere). */
+  readonly look: LookView | null;
 }
 
 /** Evaluated inside the page on every engine, so it is plain ES5 (a unit test parses it at ecmaVersion 5). */
@@ -187,6 +191,7 @@ export const WALK_EXPRESSION = `(function () {
   ${LIVE_VIEW_FUNCTION}
   ${GRID_VIEW_FUNCTION}
   ${MOVIES_VIEW_FUNCTION}
+  ${LOOK_VIEW_FUNCTION}
   var SAFE = ${JSON.stringify(SAFE_AREA)};
   function all(selector) {
     return Array.prototype.slice.call(document.querySelectorAll(selector));
@@ -282,7 +287,8 @@ export const WALK_EXPRESSION = `(function () {
     outside: outside,
     cut: cut,
     fontsStatus: document.fonts ? document.fonts.status : null,
-    fonts: fonts()
+    fonts: fonts(),
+    look: lookView(live)
   });
 })()`;
 
@@ -431,7 +437,7 @@ export interface Expectation {
 
 export type Key = { readonly key: string; readonly keyCode: number };
 /** The screens a walk saves: the typed form, the done screen, the live screen, a category, the exit dialog (Tizen), the guide as it opens, later on and earlier, the movies screen and a category of it, the settings, the city picker with the city typed, and the prayer page with it set. */
-export type WalkShot = 'form' | 'done' | 'live' | 'category' | 'exit' | 'guide' | 'guide-later' | 'guide-earlier' | 'movies' | 'movies-category' | 'settings' | 'cities' | 'prayer';
+export type WalkShot = 'form' | 'done' | 'live' | 'category' | 'exit' | 'guide' | 'guide-later' | 'guide-earlier' | 'movies' | 'movies-category' | 'settings' | 'cities' | 'prayer' | LookId | 'guide-compact';
 export const KEY = {
   enter: { key: 'Enter', keyCode: 13 },
   up: { key: 'ArrowUp', keyCode: 38 },
@@ -498,6 +504,10 @@ export type StepId =
   | 'city-type'
   | 'city-done'
   | 'city-pick'
+  | LookId
+  | 'look-guide-header'
+  | 'look-guide-open'
+  | 'look-guide-back'
   | 'prayer-close'
   | 'settings-close';
 
@@ -531,6 +541,23 @@ export interface WalkStep {
   readonly rows?: boolean;
   /** Check the guide's grid once there: its geometry, its rows against the fixture, the focus. */
   readonly grid?: GridCheck;
+  /** The guide's view the grid check expects (step 82f): Compact; the normal view without. */
+  readonly compactGuide?: boolean;
+  /** The rail entry whose channels the guide lists: `GUIDE_ENTRY` without (the looks' guide lists "All channels"). */
+  readonly guideEntry?: number;
+  /**
+   * Before the step's start (step 82f): the stored profile's `player.options`, written from the
+   * blank page (`seedExpression`); the step must `navigate`.
+   */
+  readonly seed?: Readonly<Record<string, string>>;
+  /** Check the look's colours and its rows or tiles on the live screen once there (step 82f). */
+  readonly look?: LookId;
+  /**
+   * The scripts whose faces a measured screen must have loaded (default Latin and Arabic: the
+   * walk's screens draw both). An English look draws no Arabic, so the engine never loads an
+   * Arabic face there (step 82f, seen on Chromium 68).
+   */
+  readonly fonts?: readonly FontScript[];
   /** Check the movies screen once there: its grid's geometry, its tiles and posters against the fixture, the rail, the focus. */
   readonly films?: boolean;
   /**
@@ -629,7 +656,13 @@ export function walkSteps(language: WalkLanguage, link: string, platform: TvPlat
       wait: 'boot',
     },
   );
-  steps.push(...liveSteps(language, platform), ...guideSteps(language, platform), ...moviesSteps(language, platform), ...settingsSteps(language, platform));
+  steps.push(
+    ...liveSteps(language, platform),
+    ...guideSteps(language, platform),
+    ...moviesSteps(language, platform),
+    ...settingsSteps(language, platform),
+    ...lookSteps(language, platform),
+  );
   return steps;
 }
 
@@ -846,6 +879,56 @@ export function settingsSteps(language: WalkLanguage, platform: TvPlatform): Wal
 }
 
 /**
+ * Step 82's looks (RELAY step 82f), after the settings steps: a relaunch a look on the profile's
+ * `player.options` seeded from the blank page (looks.ts `LOOKS`), each on the live screen's first
+ * channel of "All channels" (nothing was played, so nothing resumes), measured, and checked for
+ * the look's colours and its rows or tiles. After the last (Black, "Guide density: Compact"), the
+ * guide by keys: UP to the header's "Guide", OK, the grid at GUIDE_COMPACT from the list's first
+ * row (its rows against the fixture's "All channels"), and Back to the list.
+ */
+export function lookSteps(language: WalkLanguage, platform: TvPlatform): WalkStep[] {
+  const tv = TV_KEYS[platform];
+  const dir = language === 'ar' ? 'rtl' : 'ltr';
+  const onLive = (zone: string, index: number): Expectation => ({ screen: 'live', zone, index, live: true, liveIdle: true, category: 0, language, dir });
+  // In English the looks' screens draw no Arabic text: Chromium 68 left both Arabic faces unloaded.
+  const fonts: Pick<WalkStep, 'fonts'> = language === 'ar' ? {} : { fonts: ['la'] };
+  const steps: WalkStep[] = [];
+  for (const look of LOOKS) {
+    steps.push({
+      id: look.id,
+      label: `the relaunch with ${look.label}`,
+      seed: look.options,
+      navigate: true,
+      expect: { ...onLive('channels', 0), onboarding: false, top: 0 },
+      layout: `${look.theme} look's live`,
+      ...fonts,
+      look: look.id,
+      shot: look.id,
+      wait: 'boot',
+    });
+    if (!look.guide) continue;
+    steps.push(
+      { id: 'look-guide-header', label: 'ArrowUp to the header\'s "Guide"', keys: [KEY.up], expect: onLive('header', 0), wait: 'live' },
+      {
+        id: 'look-guide-open',
+        label: 'OK on "Guide" at Guide density Compact',
+        keys: [KEY.enter],
+        expect: { screen: 'guide', zone: 'grid', index: 0, guide: true, guideIdle: true, gridTop: 0, language, dir },
+        layout: 'compact guide',
+        ...fonts,
+        grid: 'open',
+        compactGuide: true,
+        guideEntry: 0,
+        shot: 'guide-compact',
+        wait: 'live',
+      },
+      { id: 'look-guide-back', label: `Back (key ${tv.back.keyCode}) to the list`, keys: [tv.back], expect: onLive('channels', 0), wait: 'live' },
+    );
+  }
+  return steps;
+}
+
+/**
  * Where an `along` step's keys take the cursor from `time` (UTC minutes): the start of the
  * programme `along` on (back when negative) from the one holding it (the fixture's are hourly, on the hour).
  */
@@ -940,10 +1023,10 @@ export const drawnPath = (state: Pick<WalkState, 'screen' | 'zone' | 'index'>): 
  * Why a step whose expectation holds has not landed yet (null: it has): the focus engine and the
  * screen disagree, a measured screen's fonts are still loading, or rows still wait for their data.
  */
-export function settling(step: Pick<WalkStep, 'layout' | 'rows'>, state: WalkState): string | null {
+export function settling(step: Pick<WalkStep, 'layout' | 'rows' | 'fonts'>, state: WalkState): string | null {
   const drawn = drawnPath(state);
   if (drawn !== null && state.hook !== drawn) return `the screen draws ${drawn}, but the focus engine is at ${state.hook ?? 'nothing'}`;
-  if (step.layout !== undefined && (state.fontsStatus === 'loading' || !fontsSettled(state.fonts))) {
+  if (step.layout !== undefined && (state.fontsStatus === 'loading' || !fontsSettled(state.fonts, step.fonts))) {
     return `the fonts did not settle (${state.fontsStatus ?? '-'}: ${state.fonts ?? '-'})`;
   }
   if (step.rows === true && !rowsFilled(state)) return `the rows never filled in: ${unfilledRows(state)}`;
@@ -1117,13 +1200,14 @@ function liveFailures(step: WalkStep, state: WalkState, check: WalkCheck, langua
  * against the fixture (the category the live steps ended on), one focused cell holding the
  * cursor, and the now line where the page's clock says, or gone once the view has moved on.
  */
-export function guideFailures(step: Pick<WalkStep, 'grid'>, state: WalkState, check: Pick<WalkCheck, 'categories'>, language: WalkLanguage): string[] {
+export function guideFailures(step: Pick<WalkStep, 'grid' | 'compactGuide' | 'guideEntry'>, state: WalkState, check: Pick<WalkCheck, 'categories'>, language: WalkLanguage): string[] {
   if (step.grid === undefined) return [];
   const g = state.grid;
   if (g === null) return ['the guide draws no grid'];
+  const shape = step.compactGuide === true ? GUIDE_COMPACT_SHAPE : GUIDE_NORMAL;
   // The fixture always has the category (onboarding.test.ts opens it).
-  const entry = listedEntry(check.categories, GUIDE_ENTRY)!;
-  const failures = [...gridFailures(g, state.dir), ...scheduleFailures(g, entry, language), ...cursorFailures(g, state.index, state.time)];
+  const entry = listedEntry(check.categories, step.guideEntry ?? GUIDE_ENTRY)!;
+  const failures = [...gridFailures(g, state.dir, shape), ...scheduleFailures(g, entry, language, shape), ...cursorFailures(g, state.index, state.time)];
   // The screen's clock is its last minute tick: up to a minute behind the page's.
   const clock = Math.floor(state.clock / 60_000);
   const marks = markFailures(g, entry, language, clock, state.dir === 'rtl');
@@ -1134,7 +1218,7 @@ export function guideFailures(step: Pick<WalkStep, 'grid'>, state: WalkState, ch
     if (g.view <= clock) failures.push(`the view starts at ${utcTime(g.view)}, expected after now (${utcTime(clock)}): it never moved on`);
   } else if (step.grid === 'earlier') {
     if (g.now !== null) failures.push(`the view (from ${utcTime(g.view)}) still draws the now line`);
-    if (g.view + GUIDE_SPAN > clock) failures.push(`the view ends at ${utcTime(g.view + GUIDE_SPAN)}, expected by now (${utcTime(clock)}): it never went back`);
+    if (g.view + shape.span > clock) failures.push(`the view ends at ${utcTime(g.view + shape.span)}, expected by now (${utcTime(clock)}): it never went back`);
     // (The page has a channel with catch-up: the check above must have marks to check.)
     if (marks.marks === 0) failures.push('the view draws no archive marks, though its rows have catch-up');
   } else if (g.now === null) {
@@ -1168,6 +1252,7 @@ export function evaluateWalk(walk: Walk, check: WalkCheck): string[] {
       failures.push(...liveFailures(spec, step.state, check, language).map((f) => `${step.label}: ${f}`));
       failures.push(...guideFailures(spec, step.state, check, language).map((f) => `${step.label}: ${f}`));
       if (spec.films === true) failures.push(...moviesFailures(step.state.films, step.state, check.films, language).map((f) => `${step.label}: ${f}`));
+      if (spec.look !== undefined) failures.push(...lookFailures(lookOf(spec.look), step.state.look, step.state.dir).map((f) => `${step.label}: ${f}`));
     }
     if (step.id === 'add' && step.state !== null) {
       const want = expectedCounts(check);
@@ -1262,6 +1347,22 @@ export async function resetDatabase(client: CdpClient): Promise<string> {
   return done.state?.reset ?? 'no answer';
 }
 
+/**
+ * Writes `options` as the stored profile's `player.options` from the blank page (RELAY step 82f),
+ * where no worker holds the profile, as `resetDatabase` deletes the database there: `ok`, or
+ * what stopped it. The step that seeds then starts the app again (its `navigate`).
+ */
+export async function seedProfile(client: CdpClient, options: Readonly<Record<string, string>>): Promise<string> {
+  await untilConfigIdle(client);
+  await readProbe<boolean>(client, STALE_MARK);
+  await client.send('Page.navigate', { url: BLANK_URL });
+  const blank = await waitForProbe<{ href: string; stale: boolean }>(client, PAGE_STATE, (page) => page.href === BLANK_URL && !page.stale, 5_000);
+  if (!blank.met) return `the blank page did not open (at ${blank.state === null ? 'nothing' : `${blank.state.href}${blank.state.stale ? ', the old page' : ''}`})`;
+  await readProbe<string>(client, seedExpression(options, APP_DATABASE));
+  const done = await waitForProbe<string>(client, SEED_RESULT, (r) => r === 'ok' || r.startsWith('error'), RESET_TIMEOUT_MS);
+  return done.state ?? 'no answer';
+}
+
 /** Types `text` into the input with DOM focus as `char` key events (Chromium 53 had no `Input.insertText`; 68 types the same way). */
 export async function typeText(client: CdpClient, text: string): Promise<void> {
   for (const ch of text) await client.send('Input.dispatchKeyEvent', { type: 'char', text: ch, unmodifiedText: ch, key: ch });
@@ -1291,6 +1392,13 @@ async function walkOnce(
     if (spec.id === 'add') await readProbe<string[]>(client, PHASES_EXPRESSION);
     // A step along the guide's time expects the cursor where its keys take it from where it is.
     const step = spec.along === undefined ? spec : withCursor(spec, (await readProbe<WalkState>(client, WALK_EXPRESSION))?.time ?? null);
+    if (step.seed !== undefined) {
+      const seeded = await seedProfile(client, step.seed);
+      if (seeded !== 'ok') {
+        records.push({ id: step.id, label: `${step.label} (its seed: ${seeded})`, expect: step.expect, layout: step.layout ?? null, met: false, state: null, ms: Date.now() - started });
+        break;
+      }
+    }
     if (step.navigate === true) {
       await untilConfigIdle(client);
       await readProbe<boolean>(client, STALE_MARK);

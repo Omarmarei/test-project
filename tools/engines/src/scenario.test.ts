@@ -200,6 +200,17 @@ describe('fontsSettled', () => {
 
   it('has nothing to wait for without document.fonts', () => {
     expect(fontsSettled(null)).toBe(true);
+    expect(fontsSettled(null, ['la'])).toBe(true);
+  });
+
+  it('waits only for the scripts named, for a screen that draws no Arabic (step 82f)', () => {
+    const english = 'la400:loaded la700:loaded ar400:unloaded ar700:unloaded';
+    expect(fontsSettled(english)).toBe(false);
+    expect(fontsSettled(english, ['la'])).toBe(true);
+    expect(fontsSettled('la400:loaded la700:loading ar400:unloaded', ['la'])).toBe(false);
+    // Still nothing may be loading, of any script.
+    expect(fontsSettled('la400:loaded ar400:loading', ['la'])).toBe(false);
+    expect(fontsSettled('la400:unloaded ar400:loaded', ['la'])).toBe(false);
   });
 });
 

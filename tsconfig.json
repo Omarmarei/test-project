@@ -10,6 +10,9 @@
     // DOM: test/ type-checks @lablo/data sources (IndexedDB, MessagePort, Worker types).
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node"],
+    // JSX: test/ reaches @lablo/ui's components through app modules (test/engines-looks.test.ts).
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
     "allowJs": true,
     "checkJs": true,
     "paths": {
