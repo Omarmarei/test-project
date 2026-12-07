@@ -4896,6 +4896,21 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - A mutation sample over phase 2's logic.
     - The budget table.
     - **Done when:** all green; the table is in the row.
+    - **Leg 400, run here (2026-12-07/08):**
+      - **Green on this PC:**
+        - lint 26 s; typecheck 24 s;
+        - unit 536 files (20,291 tests) 85 s;
+        - `build:tv` 105 s, every bundle within its budget (the table is in the row);
+        - `pnpm e2e` 433/433 in 15.6 min, which includes text-fit's eight runs (en-US, ar-SA, fr-CA, es-US, normal and large text, about 3.5 min each);
+        - `verify:engines --self-test --engine chrome68`: all 44 runs as expected, the 31 seeded failures caught (10.6 min);
+        - `verify:media` (fixtures; test:media 45; lab:media 2; e2e:media 35) in 8.7 min;
+        - `test:web` 491; `build:web`.
+      - **Not finished here:** `e2e:web` was stopped by Claude Code for low memory at 84 of 216 passed. Its other failures were all "Target crashed" and exit 0xC0000142 (a process that could not start). Per the rule it was not restarted. The PR's CI runs `e2e:web` (the web job: `packages/<pkg>/src/` changed). A `workflow_dispatch` run on the branch runs every job, so `test:relay` and `load:relay` too.
+      - **Mutation sample** (`artifacts/mutate86a.py`, one group of the sampled modules' unit tests, about 3 s a mutant, a comment-only control): 33 mutants over sync's merge and apply, the licence's state and schedule, Ramadan, prayer times, the Hijri date, the relay's addresses and limits, the speed test, viewers, the phone's keys, start over, My teams' reminders, and themes. Each kill was checked against its assertion.
+        - 31 killed on the first run.
+        - `nameOf`'s cut moved one letter on survived, because the tests' long names repeated one letter. A distinct-letter name was added (`3f4b6b1`) and it is now killed.
+        - The prayer guard `< 90` → `< 91` is equivalent: a probe with the guard loosened found no day at ±90.2-90.8 that gives times.
+        - So 32 of 32 killable mutants were killed.
   - [ ] 86b. **Start-up with everything in.** Cold start to the last channel on the desktop (throttled), against step 41's numbers. Nothing new runs on the start path before the first frame.
     - **Done when:** standard done.
   - [ ] 86c. **The release build.**
