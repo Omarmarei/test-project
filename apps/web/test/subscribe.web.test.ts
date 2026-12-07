@@ -252,6 +252,17 @@ describe('POST /v1/subscribe', () => {
     for (const other of LANGS.filter((each) => each !== lang)) expect(mail.text).not.toContain(CONFIRM_MAIL_WORDS[other].ask);
   });
 
+  it('writes each language’s mail in its own words: no English word in French or Spanish, no Latin letter in Arabic (step 84e2)', () => {
+    // English's words of four letters or more, but the name.
+    const wordsOf = (text: string): string[] => text.toLowerCase().split(/[^a-zà-ÿ]+/).filter((word) => word.length >= 4 && word !== 'lablo');
+    const english = new Set(Object.values(CONFIRM_MAIL_WORDS.en).flatMap(wordsOf));
+    expect(english.size).toBeGreaterThan(15);
+    for (const lang of ['fr', 'es'] as const) {
+      for (const [part, text] of Object.entries(CONFIRM_MAIL_WORDS[lang])) expect(wordsOf(text).filter((word) => english.has(word)), `${lang}.${part}`).toEqual([]);
+    }
+    for (const [part, text] of Object.entries(CONFIRM_MAIL_WORDS.ar)) expect(text, `ar.${part}`).not.toMatch(/[A-Za-z]/);
+  });
+
   it('links to the request’s own origin when no site origin is set (development)', async () => {
     await signUp('viewer@example.com', 'en', {}, deps({ mail: setup({ origin: null }) }));
     expect(linksOf(lastMail('viewer@example.com')).confirm).toMatch(/^http:\/\/localhost:3100\/subscribe\/confirm\?t=[A-Za-z0-9_-]{43}&lang=en$/);
