@@ -142,7 +142,7 @@ function privacy(k: LegalFacts): LegalDoc {
 
 const CHROME: LegalChrome = {
   about: 'À propos de Lablo',
-  aboutLine: 'La version, ce qu’est Lablo, les conditions et la politique de confidentialité',
+  aboutLine: 'La version, ce qu’est Lablo, les conditions et la confidentialité',
   disclaimer: [
     'Lablo est un lecteur. Il ne fournit aucune chaîne, aucun film ni aucun autre contenu, et il n’est lié à aucun fournisseur.',
     'Pour regarder, ajoutez une liste de lecture ou des identifiants d’un fournisseur que vous avez le droit d’utiliser. Vous êtes responsable de ce que vous ajoutez.',
@@ -152,7 +152,7 @@ const CHROME: LegalChrome = {
   terms: 'Conditions d’utilisation',
   termsHint: 'Ce que vous pouvez faire ou non avec Lablo',
   privacy: 'Politique de confidentialité',
-  privacyHint: 'Ce qui reste sur votre télé, ce qui est envoyé et pendant combien de temps',
+  privacyHint: 'Ce qui reste sur votre télé, ce qui est envoyé et combien de temps',
   previous: 'Précédent',
   next: 'Suivant',
   close: 'Fermer',

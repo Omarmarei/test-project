@@ -56,6 +56,7 @@ export const EN_SETTINGS = {
   'follows.off': 'Off',
   'follows.remindOffHint': 'Sets a reminder for each programme here, and for new ones',
   'follows.remindOnHint': 'Lablo adds the new ones each time it reads the guides',
+  'follows.today': 'Today',
   'follows.tomorrow': 'Tomorrow',
   'follows.line': '{channel} · {start} – {end}',
 

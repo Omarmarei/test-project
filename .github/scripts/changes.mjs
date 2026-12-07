@@ -54,7 +54,7 @@ const WEB =
 const RELAY = /^apps\/relay\/|^packages\/(protocol|crypto)\/|^packages\/data\/src\/relay[-.]|^apps\/web\/src\/remote\/|^test\/[^/]+\.relay\.test\.ts$|^vitest\.relay(-load)?\.config\.ts$/;
 
 /**
- * What the TV e2e never loads (step 78ci): `verify`'s parts `e2e 1/2`, `e2e 2/2` and `e2e throttled`
+ * What the TV e2e never loads (step 78ci): `verify`'s parts `e2e 1/3` to `e2e 3/3` and `e2e throttled`
  * (playwright.config.ts's chromium and throttled projects, after `pnpm build:tv`) start only the TV
  * app's Vite, so the backend and the relay; the specs `pnpm e2e:web` runs (`-api`, the two "no
  * plaintext" ones, backup-logins) and the helpers only they import; the media specs (`pnpm

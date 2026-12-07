@@ -143,11 +143,14 @@ const FULL_CODE = backupCodeText(Uint8Array.from({ length: 16 }, (_, i) => (i * 
 const LATIN_LABEL = 'Samsung QE85QN900DTXXU Living Room WWMMM';
 const LONG_LABEL = { en: LATIN_LABEL, ar: 'تلفاز غرفة المعيشة الكبيرة في الطابق الع', fr: LATIN_LABEL, es: LATIN_LABEL } as const;
 
+/** The live header's meta line's spare room with Larger text, in px (step 84f: Spanish's clock is up to 25 px wider). */
+const HEADER_ROOM = 40;
+
 for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
   { locale: 'ar-SA', tag: 'ar' },
-  // Step 84f adds { locale: 'fr-CA', tag: 'fr' } and { locale: 'es-US', tag: 'es' } with the fixes their walks
-  // need (leg 392's misfits: RELAY.md's step 84f).
+  { locale: 'fr-CA', tag: 'fr' },
+  { locale: 'es-US', tag: 'es' },
 ] as const) {
   for (const size of ['normal', 'large'] as const) {
     test(`every screen's text fits its box (${locale}, ${size} text)`, async ({ page }) => {
@@ -186,6 +189,22 @@ for (const { locale, tag } of [
           return found;
         });
         if (out.length > 0) found[`${name}-padding`] = out;
+      };
+      /**
+       * The live header's meta line keeps HEADER_ROOM spare with Larger text (step 84f): room for a longer clock than
+       * the walk's ("12:58 p.m."). French's shorter title alone left 2 px and Spanish's spacing alone 0; the
+       * seven-button header's spacing gives the rest.
+       */
+      const headerRoom = async (): Promise<void> => {
+        if (size !== 'large') return;
+        const room = await page.evaluate(() => {
+          const meta = document.querySelector('[data-testid=live-meta]');
+          const words = meta?.firstElementChild;
+          return meta && words ? meta.getBoundingClientRect().width - words.getBoundingClientRect().width : null;
+        });
+        if (room === null || room < HEADER_ROOM) {
+          found['live-room'] = [{ text: 'live-meta', box: `${HEADER_ROOM} px spare`, by: room === null ? HEADER_ROOM : Math.ceil(HEADER_ROOM - room), how: 'cut' }];
+        }
       };
       const moved = async (key: Key, prefix: RegExp): Promise<void> => {
         await remote.press(key);
@@ -241,6 +260,7 @@ for (const { locale, tag } of [
       await test.step('live, its header and the guide', async () => {
         await fresh();
         await look('live');
+        await headerRoom();
         // An alert's card with three buttons and a two-line message (step 62a).
         await pushAlert(page, REMINDER);
         await expectShown(page, 'reminder');

@@ -314,15 +314,17 @@ describe('the changes job', () => {
     const fixed = [...workflow.matchAll(/printf '([^']*)'/g)].map((m) => m[1]);
     const line = (on: (key: string) => boolean) => keys.map((key) => `${key}=${on(key)}`).join('\\n') + '\\n';
     expect(fixed).toEqual([line((key) => key === 'media'), line(() => true)]);
-    // verify's matrix: the three e2e parts carry `tv: true`, lint and unit don't.
+    // verify's matrix: the four e2e parts carry `tv: true`, lint and unit don't (three shards since step 84f).
     const parts = [...workflow.matchAll(/^ {10}- part: (.+)\n((?: {12}\w+: .+\n)*)/gm)].map((m) => [m[1], /^ {12}tv: true$/m.test(m[2] ?? '')]);
     expect(parts).toEqual([
       ['lint', false],
       ['unit', false],
-      ['e2e 1/2', true],
-      ['e2e 2/2', true],
+      ['e2e 1/3', true],
+      ['e2e 2/3', true],
+      ['e2e 3/3', true],
       ['e2e throttled', true],
     ]);
+    expect(workflow).toContain('--shard=${{ matrix.shard }}/3');
     expect(workflow).toContain("PART_RUNS: ${{ matrix.tv != true || needs.changes.outputs.tv != 'false' }}");
     // Each of verify's steps: the notice when a part has nothing to run, then each step the
     // e2e parts can run only when it has (lint's and unit's own steps, and a failure's report, aside).
