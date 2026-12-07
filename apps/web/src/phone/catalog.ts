@@ -116,6 +116,10 @@ export const EN = {
   'done.newCode': 'Sending again needs a new code from your TV.',
   'done.fix': 'Fix and send again',
   'done.another': 'Add another source',
+  'done.share': 'Share with family',
+  'done.copied': 'Link copied. Paste it in a message to share Lablo.',
+  'done.shareLink': 'Copy this link to share Lablo',
+  'done.rate': 'Rate Lablo',
 
   'lost.title': 'Check your TV',
   'lost.body': 'This page can no longer follow the code, so your TV is the place to see how it went.',
@@ -534,6 +538,10 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'done.newCode': 'تحتاج إلى رمز جديد من تلفازك لإعادة الإرسال.',
   'done.fix': 'التعديل والإرسال مجددًا',
   'done.another': 'إضافة مصدر آخر',
+  'done.share': 'المشاركة مع العائلة',
+  'done.copied': 'تم نسخ الرابط. الصقه في رسالة لمشاركة لابلو.',
+  'done.shareLink': 'انسخ هذا الرابط لمشاركة لابلو',
+  'done.rate': 'تقييم لابلو',
 
   'lost.title': 'تحقّق من تلفازك',
   'lost.body': 'لم تعد هذه الصفحة قادرة على متابعة الرمز، لذا ستجد النتيجة على تلفازك.',

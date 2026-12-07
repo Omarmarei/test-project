@@ -100,10 +100,10 @@ describe('the QR link', () => {
   it('shows how far an earlier payload got, not knowing what it was', () => {
     expect(answer({ type: 'progressAnswer', code: TARGET.code, result: ok({ state: 'sent' }) })).toEqual({ kind: 'progress', code: TARGET.code, state: 'sent', sentType: null, purpose: 'add' });
     expect(answer({ type: 'progressAnswer', code: TARGET.code, result: ok({ state: 'received' }) })).toEqual({ kind: 'progress', code: TARGET.code, state: 'received', sentType: null, purpose: 'add' });
-    expect(answer({ type: 'progressAnswer', code: TARGET.code, result: ok({ state: 'done', status: 'expired' }) })).toEqual({ kind: 'done', code: TARGET.code, status: 'expired', sentType: null });
+    expect(answer({ type: 'progressAnswer', code: TARGET.code, result: ok({ state: 'done', status: 'expired' }) })).toEqual({ kind: 'done', code: TARGET.code, status: 'expired', sentType: null, platform: null });
     // Followed to its end, still unknown.
     const followed = run(checking, { type: 'progressAnswer', code: TARGET.code, result: ok({ state: 'sent' }) }, { type: 'progressAnswer', code: TARGET.code, result: ok({ state: 'done', status: 'unreachable' }) });
-    expect(followed.view).toEqual({ kind: 'done', code: TARGET.code, status: 'unreachable', sentType: null });
+    expect(followed.view).toEqual({ kind: 'done', code: TARGET.code, status: 'unreachable', sentType: null, platform: null });
   });
 
   it('says an ended code has ended', () => {
@@ -208,10 +208,10 @@ describe('the file (RELAY step 31d1)', () => {
     expect(sent.view).toEqual({ kind: 'progress', code: TARGET.code, state: 'sent', sentType: 'file', purpose: 'add' });
     const received = reduce(sent, { type: 'progressAnswer', code: TARGET.code, result: ok({ state: 'received' }) });
     expect(received.view).toEqual({ kind: 'progress', code: TARGET.code, state: 'received', sentType: 'file', purpose: 'add' });
-    expect(reduce(received, { type: 'progressAnswer', code: TARGET.code, result: ok({ state: 'done', status: 'unreachable' }) }).view).toEqual({ kind: 'done', code: TARGET.code, status: 'unreachable', sentType: 'file' });
+    expect(reduce(received, { type: 'progressAnswer', code: TARGET.code, result: ok({ state: 'done', status: 'unreachable' }) }).view).toEqual({ kind: 'done', code: TARGET.code, status: 'unreachable', sentType: 'file', platform: null });
     // Already sent (409), and an answer that is already the result.
     expect(reduce(busy, { type: 'sendAnswer', code: TARGET.code, result: fail('conflict') }).view).toEqual({ kind: 'progress', code: TARGET.code, state: 'sent', sentType: 'file', purpose: 'add' });
-    expect(reduce(busy, { type: 'sendAnswer', code: TARGET.code, result: ok({ state: 'done', status: 'unreachable' }) }).view).toEqual({ kind: 'done', code: TARGET.code, status: 'unreachable', sentType: 'file' });
+    expect(reduce(busy, { type: 'sendAnswer', code: TARGET.code, result: ok({ state: 'done', status: 'unreachable' }) }).view).toEqual({ kind: 'done', code: TARGET.code, status: 'unreachable', sentType: 'file', platform: null });
     // A file kept for "Fix and send again" but a link sent: the link is what went.
     const link = run(busy, { type: 'sendAnswer', code: TARGET.code, result: fail('network') }, { type: 'sourceType', sourceType: 'm3u' }, { type: 'field', key: 'playlist', value: 'a.example' }, { type: 'send' });
     expect(link.file).toBe(FILE);
@@ -260,8 +260,23 @@ describe('the progress', () => {
   it('follows each state to the TV’s status', () => {
     expect(progress(ok({ state: 'received' })).view).toEqual({ kind: 'progress', code: TARGET.code, state: 'received', sentType: 'xtream', purpose: 'add' });
     for (const status of ['ok', 'auth_failed', 'expired', 'unreachable', 'blocked'] as const) {
-      expect(progress(ok({ state: 'done', status })).view).toEqual({ kind: 'done', code: TARGET.code, status, sentType: 'xtream' });
+      expect(progress(ok({ state: 'done', status })).view).toEqual({ kind: 'done', code: TARGET.code, status, sentType: 'xtream', platform: null });
     }
+  });
+
+  it('keeps the platform the TV named, for "Rate Lablo" (RELAY step 83b)', () => {
+    for (const platform of ['tizen', 'webos'] as const) {
+      expect(progress(ok({ state: 'done', status: 'ok', platform })).view).toStrictEqual({ kind: 'done', code: TARGET.code, status: 'ok', sentType: 'xtream', platform });
+      expect(reduce(sending, { type: 'sendAnswer', code: TARGET.code, result: ok({ state: 'done', status: 'blocked', platform }) }).view).toStrictEqual({
+        kind: 'done',
+        code: TARGET.code,
+        status: 'blocked',
+        sentType: 'xtream',
+        platform,
+      });
+    }
+    // None named (a TV before 1.1): null, never missing.
+    expect(progress(ok({ state: 'done', status: 'ok' })).view).toStrictEqual({ kind: 'done', code: TARGET.code, status: 'ok', sentType: 'xtream', platform: null });
   });
 
   it('keeps showing on an open answer or a failed read', () => {
@@ -352,7 +367,7 @@ describe('the PIN’s login check (RELAY step 38c4)', () => {
     const received = reduce(sent, { type: 'progressAnswer', code: CHECK.code, result: ok({ state: 'received' }) });
     expect(received.view).toEqual({ kind: 'progress', code: CHECK.code, state: 'received', sentType: 'xtream', purpose: 'check' });
     for (const status of ['match', 'no_match'] as const) {
-      expect(reduce(received, { type: 'progressAnswer', code: CHECK.code, result: ok({ state: 'done', status }) }).view).toEqual({ kind: 'done', code: CHECK.code, status, sentType: 'xtream' });
+      expect(reduce(received, { type: 'progressAnswer', code: CHECK.code, result: ok({ state: 'done', status }) }).view).toEqual({ kind: 'done', code: CHECK.code, status, sentType: 'xtream', platform: null });
     }
   });
 });
@@ -392,7 +407,7 @@ describe('the link to a Lablo code (RELAY step 73b2a)', () => {
     const received = reduce(sent, { type: 'progressAnswer', code: LINK.code, result: ok({ state: 'received' }) });
     for (const status of ['joined', 'unknown_code', 'full', 'elsewhere', 'join_failed'] as const) {
       const done = reduce(received, { type: 'progressAnswer', code: LINK.code, result: ok({ state: 'done', status }) });
-      expect(done.view).toEqual({ kind: 'done', code: LINK.code, status, sentType: 'xtream' });
+      expect(done.view).toEqual({ kind: 'done', code: LINK.code, status, sentType: 'xtream', platform: null });
       expect(reduce(done, { type: 'again', keep: true }).values.lablo).toBe(LABLO);
       expect(reduce(done, { type: 'again', keep: false }).values.lablo).toBe('');
     }

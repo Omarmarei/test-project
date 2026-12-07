@@ -1,5 +1,10 @@
+import type { Page } from '@playwright/test';
+import type { Platform } from '@lablo/protocol';
 import { PAIR_STATUSES, pairStatusFits } from '@lablo/protocol';
+import { misfits } from '../../../e2e/text-fit';
 import { AR, EN } from '../src/phone/catalog';
+import { E2E_STORE_ENV } from '../test/web-db';
+import type { Tv } from './support';
 import { alert, BUILT_CSP, endCode, expect, openQr, phone, plain, shot, test } from './support';
 
 /**
@@ -138,10 +143,13 @@ test('every TV status of an add, in English', async ({ page, tv }) => {
     await page.locator('#playlist').fill('https://lists.example/a.m3u');
     await page.getByTestId('send').click();
     await set.receive();
-    await set.report(status);
+    await set.report(status, 'tizen');
     await expect(page.getByTestId('result')).toHaveAttribute('data-status', status);
     await expect(page.getByTestId('result')).toHaveText(EN[`done.${status}`]);
     await expect(page.locator('h1')).toHaveText(status === 'ok' ? EN['done.okTitle'] : EN['done.failedTitle']);
+    // Share and rate (step 83b) only when it worked, though the TV named its store each time.
+    await expect(page.getByTestId('growth')).toHaveCount(status === 'ok' ? 1 : 0);
+    await expect(page.getByTestId('rate')).toHaveCount(status === 'ok' ? 1 : 0);
   }
 });
 
@@ -170,13 +178,14 @@ test.describe('the PIN’s login check (RELAY step 38c4)', () => {
     expect(await set.receive()).toEqual({ v: 1, source: { type: 'xtream', server: 'http://panel.example:8080', username: 'user1', password: 'secret' } });
     await expect(page.getByTestId('progress')).toHaveText(EN['progress.receivedLogin']);
 
-    await set.report('match');
+    await set.report('match', 'tizen');
     await expect(page.getByTestId('result')).toHaveAttribute('data-status', 'match');
     await expect(page.getByTestId('result')).toHaveText(EN['done.match']);
     await expect(page.locator('h1')).toHaveText(EN['done.matchTitle']);
-    // The TV takes it from here: nothing to press.
+    // The TV takes it from here: nothing to press, not even share or rate (step 83b: a check is no new source).
     await expect(phone(page).getByRole('button', { name: EN['done.fix'] })).toHaveCount(0);
     await expect(phone(page).getByRole('button', { name: EN['done.another'] })).toHaveCount(0);
+    await expect(page.getByTestId('growth')).toHaveCount(0);
     await shot(page, 'phone-check-match-en');
   });
 
@@ -365,7 +374,7 @@ test.describe('the link to a Lablo code (RELAY step 73b2a)', () => {
     expect(await set.receiveLink()).toBe(LABLO);
     await expect(page.getByTestId('progress')).toHaveText(EN['progress.receivedLink']);
 
-    await set.report('joined');
+    await set.report('joined', 'tizen');
     await expect(page.getByTestId('result')).toHaveAttribute('data-status', 'joined');
     await expect(page.getByTestId('result')).toHaveText(EN['done.joined']);
     await expect(page.locator('h1')).toHaveText(EN['done.joinedTitle']);
@@ -374,6 +383,9 @@ test.describe('the link to a Lablo code (RELAY step 73b2a)', () => {
     await expect(page.getByText(EN['done.newCode'])).toHaveCount(0);
     await expect(phone(page).getByRole('button', { name: EN['done.fix'] })).toHaveCount(0);
     await expect(phone(page).getByRole('button', { name: EN['done.another'] })).toHaveCount(0);
+    // A TV on the code: share and rate (step 83b), the Samsung TV's store.
+    await expect(page.getByTestId('share')).toHaveText(EN['done.share']);
+    await expect(page.getByTestId('rate')).toHaveAttribute('href', E2E_STORE_ENV.LABLO_STORE_TIZEN);
     await shot(page, 'phone-link-joined-en');
   });
 
@@ -406,5 +418,146 @@ test.describe('the link to a Lablo code (RELAY step 73b2a)', () => {
       await page.locator('#code').press('Enter');
       await expect(page.locator('#lablo')).toHaveValue(LABLO);
     });
+  });
+});
+
+test.describe('share and rate on the success screen (RELAY step 83b)', () => {
+  /** What the stand-in share sheet and clipboard were given, in order. */
+  type Given = { share: { title: string; text: string; url: string } } | { copy: string };
+
+  /**
+   * The browser's share sheet and clipboard as a test sets them (a desktop Chromium has a sheet on
+   * Windows and none on Linux, so each test says): each records what it was given on
+   * `window.__given`. Never the real ones: a real sheet would wait for a person.
+   */
+  async function browser(page: Page, parts: { readonly share: 'works' | 'refuses' | 'none'; readonly clipboard: 'works' | 'none' }): Promise<void> {
+    await page.addInitScript((set) => {
+      const given: unknown[] = [];
+      (window as unknown as { __given: unknown[] }).__given = given;
+      const proto = Navigator.prototype as unknown as Record<string, unknown>;
+      if (set.share === 'none') delete proto.share;
+      else {
+        Object.defineProperty(Navigator.prototype, 'share', {
+          configurable: true,
+          value: (data: unknown) => {
+            given.push({ share: data });
+            return set.share === 'works' ? Promise.resolve() : Promise.reject(new DOMException('No user activation', 'NotAllowedError'));
+          },
+        });
+      }
+      const clipboard = { writeText: (text: string) => (given.push({ copy: text }), Promise.resolve()) };
+      Object.defineProperty(Navigator.prototype, 'clipboard', { configurable: true, get: () => (set.clipboard === 'works' ? clipboard : undefined) });
+    }, parts);
+  }
+
+  const given = (page: Page): Promise<Given[]> => page.evaluate(() => (window as unknown as { __given: Given[] }).__given);
+
+  /** An add from the TV's QR link that worked, reported by `platform`'s TV (none: a TV before 1.1), in the browser's language. */
+  async function added(page: Page, set: Tv, platform?: Platform): Promise<void> {
+    await openQr(page, set);
+    await page.locator('input[name="source-type"][value="m3u"]').check();
+    await page.locator('#playlist').fill('https://lists.example/a.m3u');
+    await page.getByTestId('send').click();
+    await set.receive();
+    await set.report('ok', platform);
+    await expect(page.getByTestId('result')).toHaveAttribute('data-status', 'ok');
+  }
+
+  /** No text out of its box, the rate link 48 px or more and no sideways scroll at a Pixel 7's width and a 320 px phone's, with a shot of each. */
+  async function fits(page: Page, name: string): Promise<void> {
+    const size = page.viewportSize()!;
+    const found: Record<string, unknown> = {};
+    for (const width of [412, 320]) {
+      await page.setViewportSize({ width, height: size.height });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const list = await misfits(page, '[data-testid=growth]');
+      if (list.length > 0) found[`${name}-${width}`] = list;
+      const rate = (await page.getByTestId('rate').count()) === 0 ? null : await page.getByTestId('rate').boundingBox();
+      if (rate !== null && rate.height < 47.5) found[`${name}-${width}-rate`] = rate.height;
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      if (wide > 0) found[`${name}-${width}-scroll`] = wide;
+      await shot(page, `${name}-${width}`);
+    }
+    await page.setViewportSize(size);
+    expect(found).toEqual({});
+  }
+
+  test("a Samsung TV's add: the share sheet takes the landing page, rate opens Samsung's store", async ({ page, tv }) => {
+    await browser(page, { share: 'works', clipboard: 'works' });
+    await added(page, await tv(), 'tizen');
+    const origin = new URL(page.url()).origin;
+    await expect(page.getByTestId('share')).toHaveText(EN['done.share']);
+    const rate = page.getByTestId('rate');
+    await expect(rate).toHaveText(EN['done.rate']);
+    await expect(rate).toHaveAttribute('href', E2E_STORE_ENV.LABLO_STORE_TIZEN);
+    await expect(rate).toHaveAttribute('target', '_blank');
+    await expect(rate).toHaveAttribute('rel', 'noopener noreferrer');
+    await fits(page, 'phone-done-share-en');
+
+    await page.getByTestId('share').click();
+    await expect.poll(() => given(page)).toStrictEqual([{ share: { title: EN['app.name'], text: EN['home.tagline'], url: `${origin}/?lang=en` } }]);
+    // The sheet was the answer: no note, no link to copy.
+    await expect(page.getByTestId('share-note')).toHaveText('');
+    await expect(page.getByTestId('share-link')).toHaveCount(0);
+  });
+
+  test.describe('in Arabic', () => {
+    test.use({ locale: 'ar-SA' });
+
+    test("an LG TV's add: the sheet refuses, the link is copied; LG has no store page yet, so no rate", async ({ page, tv }) => {
+      await browser(page, { share: 'refuses', clipboard: 'works' });
+      await added(page, await tv(), 'webos');
+      await expect(phone(page)).toHaveAttribute('dir', 'rtl');
+      const origin = new URL(page.url()).origin;
+      await expect(page.getByTestId('share')).toHaveText(AR['done.share'] as string);
+      await expect(page.getByTestId('rate')).toHaveCount(0);
+
+      // The note is a live region from the start, so a screen reader says it when it fills.
+      await expect(page.getByTestId('share-note')).toHaveAttribute('role', 'status');
+      await page.getByTestId('share').click();
+      await expect(page.getByTestId('share-note')).toHaveText(AR['done.copied'] as string);
+      const url = `${origin}/?lang=ar`;
+      expect(await given(page)).toStrictEqual([{ share: { title: AR['app.name'], text: AR['home.tagline'], url } }, { copy: url }]);
+      await expect(page.getByTestId('share-link')).toHaveCount(0);
+      await fits(page, 'phone-done-copied-ar');
+    });
+
+    test("a Samsung TV's add with no sheet and no clipboard: the link to copy, and rate", async ({ page, tv }) => {
+      await browser(page, { share: 'none', clipboard: 'none' });
+      await added(page, await tv(), 'tizen');
+      await expect(page.getByTestId('rate')).toHaveText(AR['done.rate'] as string);
+      await expect(page.getByTestId('rate')).toHaveAttribute('href', E2E_STORE_ENV.LABLO_STORE_TIZEN);
+      await page.getByTestId('share').click();
+      await expect(page.getByLabel(AR['done.shareLink'] as string)).toHaveValue(`${new URL(page.url()).origin}/?lang=ar`);
+      // The address reads left to right inside the Arabic page.
+      await expect(page.getByTestId('share-link')).toHaveAttribute('dir', 'ltr');
+      await fits(page, 'phone-done-link-ar');
+    });
+  });
+
+  test('no share sheet and no clipboard: the link shows, selected, to copy by hand', async ({ page, tv }) => {
+    await browser(page, { share: 'none', clipboard: 'none' });
+    await added(page, await tv(), 'tizen');
+    const url = `${new URL(page.url()).origin}/?lang=en`;
+    await page.getByTestId('share').click();
+    const link = page.getByTestId('share-link');
+    await expect(link).toHaveValue(url);
+    await expect(link).toBeFocused();
+    await expect(link).toHaveAttribute('readonly', '');
+    await expect(page.getByLabel(EN['done.shareLink'])).toHaveValue(url);
+    expect(await link.evaluate((input: HTMLInputElement) => input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0))).toBe(url);
+    await expect(page.getByTestId('share-note')).toHaveText('');
+    expect(await given(page)).toStrictEqual([]);
+    await fits(page, 'phone-done-link-en');
+  });
+
+  test('a TV that names no platform: share, and no rate', async ({ page, tv }) => {
+    await browser(page, { share: 'none', clipboard: 'works' });
+    await added(page, await tv());
+    await expect(page.getByTestId('share')).toBeVisible();
+    await expect(page.getByTestId('rate')).toHaveCount(0);
+    await page.getByTestId('share').click();
+    await expect(page.getByTestId('share-note')).toHaveText(EN['done.copied']);
+    expect(await given(page)).toStrictEqual([{ copy: `${new URL(page.url()).origin}/?lang=en` }]);
   });
 });

@@ -43,6 +43,8 @@ model PairSession {
   status        String?
   /// Why the TV shows the code: null for an add, `check` for the PIN's login check (RELAY step 38c4).
   purpose       String?
+  /// The platform the TV named with its status, `tizen` or `webos` (RELAY step 83b: the phone's "Rate Lablo"); null when it named none.
+  platform      String?
   createdAt     DateTime  @default(now())
   /// When the code stops working (10 minutes); the row is deleted 50 minutes after that.
   expiresAt     DateTime

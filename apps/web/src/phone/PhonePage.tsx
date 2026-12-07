@@ -12,6 +12,7 @@ import { BACKUP_CODE_LENGTH } from '@lablo/crypto';
 import { PAIR_EPG_MAX } from '@lablo/protocol';
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import type { StorePages } from '../server/store-pages';
 import type { PhoneApi } from './api';
 import { createApi } from './api';
 import type { MessageKey, Params } from './catalog';
@@ -23,6 +24,8 @@ import { FILE_MAX_BYTES, firstProblem } from './form';
 import type { Lang } from './lang';
 import { dirOf } from './lang';
 import { pollProgress } from './progress';
+import type { ShareOutcome } from './share';
+import { growthShown, ratePage, shareLink, shareUrl } from './share';
 import type { PageState, TextField, View } from './state';
 import { initialState, reduce } from './state';
 import './phone.css';
@@ -32,14 +35,16 @@ const EXAMPLE_CODE = '7K3M Q9XD';
 
 export interface PhonePageProps {
   readonly initialLang: Lang;
+  /** The stores' pages for "Rate Lablo" (step 83b): the server's `storePages()`. */
+  readonly stores: StorePages;
   /** Tests may pass their own API; the page's own calls its origin. */
   readonly api?: PhoneApi;
 }
 
-export function PhonePage({ initialLang, api: givenApi }: PhonePageProps): ReactNode {
+export function PhonePage({ initialLang, stores, api: givenApi }: PhonePageProps): ReactNode {
   const [state, dispatch] = useReducer(reduce, initialLang, initialState);
   const api = useMemo(() => givenApi ?? createApi(), [givenApi]);
-  const deps = { api, dispatch };
+  const deps = { api, dispatch, stores };
   const { lang, view } = state;
   const t = (key: MessageKey, params?: Params): string => translate(lang, key, params);
 
@@ -115,7 +120,7 @@ export function PhonePage({ initialLang, api: givenApi }: PhonePageProps): React
 }
 
 type T = (key: MessageKey, params?: Params) => string;
-type Deps = { readonly api: PhoneApi; readonly dispatch: (event: Parameters<typeof reduce>[1]) => void };
+type Deps = { readonly api: PhoneApi; readonly dispatch: (event: Parameters<typeof reduce>[1]) => void; readonly stores: StorePages };
 
 function body(state: PageState, view: View, t: T, deps: Deps, heading: RefObject<HTMLHeadingElement | null>): ReactNode {
   switch (view.kind) {
@@ -138,7 +143,7 @@ function body(state: PageState, view: View, t: T, deps: Deps, heading: RefObject
       return <FormView state={state} view={view} t={t} deps={deps} heading={heading} />;
     case 'progress':
     case 'done':
-      return <ProgressView view={view} t={t} deps={deps} heading={heading} />;
+      return <ProgressView view={view} t={t} deps={deps} heading={heading} lang={state.lang} />;
     case 'lost':
       return (
         <section className="phone__card">
@@ -517,7 +522,7 @@ function PasswordField({ state, busy, t, deps, problem }: { state: PageState; bu
   );
 }
 
-function ProgressView({ view, t, deps, heading }: Omit<ViewProps<'progress' | 'done'>, 'state'>): ReactNode {
+function ProgressView({ view, t, deps, heading, lang }: Omit<ViewProps<'progress' | 'done'>, 'state'> & { readonly lang: Lang }): ReactNode {
   const received = view.kind === 'done' || view.state === 'received';
   const step = (label: MessageKey, mark: 'done' | 'current' | 'pending'): ReactNode => (
     <li className="phone__step" data-mark={mark}>
@@ -546,6 +551,7 @@ function ProgressView({ view, t, deps, heading }: Omit<ViewProps<'progress' | 'd
             {ok ? t('done.another') : t('done.fix')}
           </button>
         )}
+        {growthShown(view.status) ? <GrowthLinks t={t} lang={lang} store={ratePage(deps.stores, view.platform)} /> : null}
       </section>
     );
   }
@@ -563,5 +569,48 @@ function ProgressView({ view, t, deps, heading }: Omit<ViewProps<'progress' | 'd
         {view.state === 'sent' ? t('progress.sentWaiting') : t(view.purpose === 'check' ? 'progress.receivedLogin' : view.purpose === 'link' ? 'progress.receivedLink' : 'progress.receivedChecking')}
       </p>
     </section>
+  );
+}
+
+/**
+ * "Share with family" and "Rate Lablo" (step 83b, `share.ts`): the landing page's address by the
+ * share sheet, the clipboard or a link to select; the TV's store page when there is one.
+ */
+function GrowthLinks({ t, lang, store }: { readonly t: T; readonly lang: Lang; readonly store: string | null }): ReactNode {
+  const [shared, setShared] = useState<{ readonly outcome: ShareOutcome; readonly url: string } | null>(null);
+  const link = useRef<HTMLInputElement>(null);
+  const shown = shared?.outcome === 'shown';
+  // The link to copy by hand: selected as it shows, ready for the phone's own Copy.
+  useEffect(() => {
+    if (!shown) return;
+    link.current?.focus();
+    link.current?.select();
+  }, [shown]);
+  const share = (): void => {
+    const url = shareUrl(window.location.origin, lang);
+    void shareLink(navigator, { title: t('app.name'), text: t('home.tagline'), url }).then((outcome) => setShared(outcome === null ? null : { outcome, url }));
+  };
+  return (
+    <div className="phone__growth" data-testid="growth">
+      <button type="button" className="phone__act" onClick={share} data-testid="share">
+        {t('done.share')}
+      </button>
+      <p role="status" className="phone__muted phone__note" data-testid="share-note">
+        {shared?.outcome === 'copied' ? t('done.copied') : ''}
+      </p>
+      {shown ? (
+        <div className="phone__field">
+          <label className="phone__label" htmlFor="share-link">
+            {t('done.shareLink')}
+          </label>
+          <input ref={link} id="share-link" className="phone__input" dir="ltr" readOnly value={shared.url} onFocus={(event) => event.currentTarget.select()} data-testid="share-link" />
+        </div>
+      ) : null}
+      {store === null ? null : (
+        <a className="phone__act" href={store} target="_blank" rel="noopener noreferrer" data-testid="rate">
+          {t('done.rate')}
+        </a>
+      )}
+    </div>
   );
 }

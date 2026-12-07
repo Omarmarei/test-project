@@ -6,7 +6,7 @@
  * `pairPayloadSchema` is the plain JSON inside the box: only the TV ever sees it.
  */
 import * as z from 'zod/mini';
-import { base64UrlLength, base64UrlRange, bytes16, bytes32, epochMs, link, MAC_BYTES, nonce24, pairCode, text } from './wire';
+import { base64UrlLength, base64UrlRange, bytes16, bytes32, epochMs, link, MAC_BYTES, nonce24, pairCode, platform, text } from './wire';
 
 /** The code a person types (`wire.ts`, which the phone remote's typed code shares, step 78a2a). */
 export { pairCode };
@@ -113,20 +113,25 @@ export function pairStatusFits(purpose: PairPurpose, status: PairStatus): boolea
   return !check && !link;
 }
 
-/** `POST /v1/pair/s/:sid/status`. */
-export const pairStatusRequestSchema = z.object({ status: z.enum(PAIR_STATUSES) });
+/**
+ * `POST /v1/pair/s/:sid/status`. `platform` (RELAY step 83b): the TV's, so the phone's "Rate
+ * Lablo" opens that TV's store; a TV that names none (before 1.1, or the browser build) still
+ * reports.
+ */
+export const pairStatusRequestSchema = z.object({ status: z.enum(PAIR_STATUSES), platform: z.optional(platform) });
 export type PairStatusRequest = z.infer<typeof pairStatusRequestSchema>;
 
 /**
  * `GET /v1/pair/:code/status` and `POST /v1/pair/:code/payload`'s answer (RELAY step 31a): how
  * far the phone's payload got. `open` until it is sent (the code works until `exp`), `sent` until
- * the TV reads it, `received` until the TV reports, then `done` with the TV's category.
+ * the TV reads it, `received` until the TV reports, then `done` with the TV's category, and its
+ * platform when it named one (step 83b).
  */
 export const pairProgressResponseSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('open'), exp: epochMs }),
   z.object({ state: z.literal('sent') }),
   z.object({ state: z.literal('received') }),
-  z.object({ state: z.literal('done'), status: z.enum(PAIR_STATUSES) }),
+  z.object({ state: z.literal('done'), status: z.enum(PAIR_STATUSES), platform: z.optional(platform) }),
 ]);
 export type PairProgressResponse = z.infer<typeof pairProgressResponseSchema>;
 

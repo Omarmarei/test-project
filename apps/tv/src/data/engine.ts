@@ -202,7 +202,7 @@ import {
   epgRefreshDue,
   lacksLogin,
 } from '@lablo/data/client';
-import type { PairPurpose, PairStatus } from '@lablo/protocol';
+import type { PairPurpose, PairStatus, Platform } from '@lablo/protocol';
 import type { RelayTvPlatform } from '@lablo/protocol/relay-frames';
 import type { StorageItem, StorageWatch } from './storage-state';
 import { isStorageError } from './storage-state';
@@ -229,6 +229,7 @@ export interface PairSession {
   poll(): Promise<PairPollResult>;
   /** After `ready` with an M3U file (step 31d2a): its frames, fetched and opened in the pair worker. */
   file(): Promise<PairFileFeedResult>;
+  /** The TV's category, with the platform `pairing` was given (step 83b). */
   status(status: PairStatus): Promise<PairStatusResult>;
   close(): void;
 }
@@ -769,9 +770,10 @@ export class DataEngine {
 
   /**
    * A pairing session in a pair worker of its own (step 31c1), started now. The worker ends with
-   * the session's `close` (or when it dies: its calls reject).
+   * the session's `close` (or when it dies: its calls reject). Its status names `platform`, the
+   * build's (step 83b: the phone's "Rate Lablo" opens that store); `null` names none.
    */
-  pairing(): PairSession {
+  pairing(platform: Platform | null): PairSession {
     const start = this.options.startPairWorker;
     if (start === undefined) throw new Error('This data engine has no pair worker');
     const worker = start();
@@ -795,7 +797,7 @@ export class DataEngine {
           },
         );
       },
-      status: (status) => client.call('status', { status }),
+      status: (status) => client.call('status', platform === null ? { status } : { status, platform }),
       // Both are safe to repeat: a second close does nothing more.
       close: () => {
         client.close();

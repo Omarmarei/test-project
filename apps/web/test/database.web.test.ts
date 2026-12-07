@@ -99,6 +99,8 @@ describe('the tables', () => {
     expect(rows.filter((row) => row.table_name === 'DiagReport').map((row) => row.column_name).sort()).toStrictEqual(['appVersion', 'code', 'createdAt', 'id', 'platform', 'report']);
     expect(rows).toContainEqual({ table_name: 'PairSession', column_name: 'deliveredAt' });
     expect(rows).toContainEqual({ table_name: 'PairSession', column_name: 'fileId' });
+    // The TV's platform for the phone's "Rate Lablo" (step 83b): the platform alone, nothing that names the TV.
+    expect(rows).toContainEqual({ table_name: 'PairSession', column_name: 'platform' });
     expect(rows.filter((row) => forbiddenColumn(row.column_name))).toStrictEqual([]);
   });
 
