@@ -101,5 +101,15 @@ The harness checks both lines on every engine, each against a control without is
 
 **Consequences.** An English TV's viewer who picks Arabic waits for ar.js (83 KB, a local file) before the disclaimer; an OK pressed meanwhile picks Arabic again. One e2e (onboarding's relaunch) now waits for the disclaimer between its keys. main.js grew 0.5 KB on Tizen (479.8 of 500 KB).
 
+### French (RELAY step 84c, 2026-12-07)
+**Decision.** French is offered: `LANGUAGES` is `['en', 'ar', 'fr']`, and the phone helper carries it too (`RELAY_APP_LANGS`, helper-prefs' `relayLang`).
+- **The catalog is `fr.ts`, in the lazy file fr.js** (`APP_LAZY`). The loaders are one list, `LANGUAGE_FILES` (`apps/tv/src/i18n/language-files.ts`), which `index.ts` passes to `createLanguages`. Spanish joins it in 84d.
+- **Quebec French, written as a draft.** Formal "vous". Quebec's words: courriel, NIP, jumeler, téléverser. The TV is "télé" (feminine) throughout, shorter than "téléviseur". OQLF typography: « » with U+00A0 inside, U+00A0 before `:` and `%`, no space before `; ! ?`. Agents drafted it in three parts, and a native reviewer checks it in 84h.
+- **The draft can't ship.** `export const CATALOG_DRAFT = true;` marks it. `tools/build/src/catalog-gate.ts` (`DRAFTED_CATALOGS`) refuses `build:tv --release`, and `release:check` lists it, until the reviewer's pass sets the flag to false. 84d adds es.ts to the list.
+- **Lablo Lab carries Arabic alone.** The lab is one file, so every catalog loader is inlined there: fr.js took it to 526.1 of 500 KB. `LAB_SWAPS` (`tools/build/src/bundle.ts`) swaps `language-files.ts` for `language-files.lab.ts` in the lab build. A French pick shows English there, as any language with no file does.
+- **The Buy screen's "the payment screens are in English" line** shows for every language but English, since Paymentwall's screens are English only.
+
+**Consequences.** fr.js is 67.0 of its 200 KB; main.js 480.4 of 500 KB on Tizen (+0.6: the third title and name); the lab 459.0. A third language moves the remote's paths: in the right-to-left dialog, LEFT from Arabic reaches French, and the gallery's button goes English → Arabic → French → English. catalogs.test checks French's keys, arguments, `one`/`many`/`other` plurals, fr-CA placeholders, typography and words; `e2e/language.spec.ts` starts a fr-CA TV in French.
+
 ### Reversing the digit default
 Set `DEFAULT_DIGITS = 'arab'` in `packages/ui/src/i18n/format.ts`, or pass `{ digits: 'arab' }` from a settings screen through `resolveLocale`. Nothing else changes: the formatters, tests and fonts (U+0660–066C are in the Arabic subset) already handle it.

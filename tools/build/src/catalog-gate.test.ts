@@ -63,4 +63,13 @@ describe('the catalogs release check', () => {
     expect(run.stderr).toContain('apps/tv/src/i18n/fr.ts is still the draft for native review');
     expect(run.stdout).not.toContain('crypto vectors] built');
   }, 150_000);
+
+  it('is one of `release:check`\'s problems while French is a draft', () => {
+    const root = path.resolve(import.meta.dirname, '../../..');
+    const draft = /export const CATALOG_DRAFT = true;/.test(readFileSync(path.join(root, 'apps/tv/src/i18n/fr.ts'), 'utf8'));
+    if (!draft) return;
+    const run = spawnSync(process.execPath, ['--import', 'tsx', path.join(root, 'tools/build/release-check.ts'), '--no-build'], { cwd: root, encoding: 'utf8', timeout: 120_000 });
+    expect(run.status).not.toBe(0);
+    expect(run.stdout).toContain('   - apps/tv/src/i18n/fr.ts is still the draft for native review');
+  }, 150_000);
 });
