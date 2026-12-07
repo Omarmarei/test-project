@@ -38,16 +38,51 @@ export function versionProblems(version: string, tizenTemplate: string, webosTem
 }
 
 /**
- * Placeholders in the store documents that must be filled before a submission (they name things
- * only Omar has: the domain, the test server and its tester account).
+ * Placeholders in the store documents that must be filled in this repo before a submission: the
+ * official domain, which only Omar has and which is public anyway.
  */
-export const STORE_PLACEHOLDERS: readonly string[] = ['<official domain>', '<test server address>', '<tester username>', '<tester password>'];
+export const STORE_PLACEHOLDERS: readonly string[] = ['<official domain>'];
+
+/**
+ * Placeholders whose values go into a store's form only, never into this repo, which is public
+ * while CI runs (`test-server.md` step 8; step 85b): the test server's accounts, the reviewers'
+ * vouchers (one in a public file would unlock anyone's TV) and Samsung's sandbox test buyer and
+ * card. Each must stay in the file that holds it, so a value typed over one is caught here.
+ */
+export const FORM_ONLY_PLACEHOLDERS: Readonly<Record<string, readonly string[]>> = {
+  'docs/store/samsung-tester-notes.md': [
+    '<test server address>',
+    '<tester username>',
+    '<tester password>',
+    '<expired account>',
+    '<maxed account>',
+    '<lock voucher>',
+    '<lifetime voucher>',
+    '<test buyer account>',
+    '<test buyer password>',
+    '<test card>',
+  ],
+};
+
+/** A voucher code as the licence CLI prints it: 12 of Crockford's characters (`voucherCode`, packages/protocol/src/licence.ts). */
+const VOUCHER_SHAPE = /\b[0-9A-HJKMNP-TV-Z]{12}\b/g;
 
 export function storePlaceholderProblems(files: ReadonlyArray<{ readonly name: string; readonly text: string }>): string[] {
   const problems: string[] = [];
   for (const file of files) {
     for (const placeholder of STORE_PLACEHOLDERS) {
       if (file.text.indexOf(placeholder) !== -1) problems.push(`${file.name} still has ${placeholder}`);
+    }
+    for (const code of file.text.match(VOUCHER_SHAPE) ?? []) problems.push(`${file.name} has ${code}, shaped like a voucher code: vouchers go in the store's form only`);
+  }
+  for (const name of Object.keys(FORM_ONLY_PLACEHOLDERS)) {
+    const file = files.find((f) => f.name === name);
+    if (file === undefined) {
+      problems.push(`${name} is missing (it holds the store forms' placeholders)`);
+      continue;
+    }
+    for (const placeholder of FORM_ONLY_PLACEHOLDERS[name]!) {
+      if (file.text.indexOf(placeholder) === -1) problems.push(`${name} lost ${placeholder}: its value goes in the store's form only, never in this repo`);
     }
   }
   return problems;
