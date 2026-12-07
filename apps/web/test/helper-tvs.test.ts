@@ -207,6 +207,11 @@ describe("the helper's page's views (step 79c2)", () => {
     expect(day).not.toMatch(new RegExp(`[${String.fromCharCode(0x660)}-${String.fromCharCode(0x669)}]`));
   });
 
+  it('writes the day in French and Spanish as Canada and the US write it (`LOCALES`, step 84e2)', () => {
+    expect(one(draw(tvs([DEN]), DEN, 'fr'), 'tv-added').text).toContain('4 décembre 2026');
+    expect(one(draw(tvs([DEN]), DEN, 'es'), 'tv-added').text).toContain('4 de diciembre de 2026');
+  });
+
   it('says an empty list and how to add a TV, a store that will not open, and a write that failed', () => {
     const empty = draw(tvs([]));
     expect(one(empty, 'tvs-empty').text).toBe(say('helper.tvs.empty'));

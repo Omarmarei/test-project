@@ -1,5 +1,5 @@
 /**
- * `/r`, the remote page (RELAY step 77d2, ADR-017): the language from `?lang=en|ar`, else the
+ * `/r`, the remote page (RELAY step 77d2, ADR-017): the language from `?lang=en|ar|fr|es`, else the
  * browser's `Accept-Language`, else English, as `/p`. Everything else happens in the browser
  * (`RemotePage`): the QR link's fragment never reaches this server. The relay's origin is the
  * build's (`LABLO_RELAY_ORIGIN`, inlined by next.config.ts's `env`), the same one `/r`'s policy allows.

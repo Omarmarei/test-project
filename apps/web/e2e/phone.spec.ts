@@ -2,7 +2,8 @@ import type { Page } from '@playwright/test';
 import type { Platform } from '@lablo/protocol';
 import { PAIR_STATUSES, pairStatusFits } from '@lablo/protocol';
 import { misfits } from '../../../e2e/text-fit';
-import { AR, EN } from '../src/phone/catalog';
+import { AR, EN, t } from '../src/phone/catalog';
+import { LANG_NAMES, otherLangs } from '../src/phone/lang';
 import { E2E_STORE_ENV } from '../test/web-db';
 import type { Tv } from './support';
 import { alert, BUILT_CSP, endCode, expect, openQr, phone, plain, shot, test } from './support';
@@ -10,7 +11,8 @@ import { alert, BUILT_CSP, endCode, expect, openQr, phone, plain, shot, test } f
 /**
  * The phone page `/p` against `next start` (RELAY step 31b's "Done when"): the QR link and the
  * typed code both send a payload that opens, with the TV's secret key, to exactly the typed
- * source; the progress shows each state and each TV status; in English and Arabic. Each test
+ * source; the progress shows each state and each TV status; in English and Arabic, and since step
+ * 84e2 in French and Spanish (each fitting at 412 and 320 px). Each test
  * plays the TV over the API. The `requests` fixture checks every request went to the page's own
  * origin.
  */
@@ -134,6 +136,66 @@ test.describe('in Arabic', () => {
     }
   });
 });
+
+/** No text out of its box, no tap target under 48 px and no sideways scroll on the whole page at a Pixel 7's width and a 320 px phone's, with a shot of each. */
+async function pageFits(page: Page, name: string): Promise<void> {
+  const size = page.viewportSize()!;
+  const found: Record<string, unknown> = {};
+  for (const width of [412, 320]) {
+    await page.setViewportSize({ width, height: size.height });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const list = await misfits(page, '[data-testid=phone]');
+    if (list.length > 0) found[`${name}-${width}`] = list;
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (wide > 0) found[`${name}-${width}-scroll`] = wide;
+    await shot(page, `${name}-${width}`);
+  }
+  await page.setViewportSize(size);
+  expect(found).toEqual({});
+}
+
+for (const [lang, locale] of [
+  ['fr', 'fr-CA'],
+  ['es', 'es-US'],
+] as const) {
+  test.describe(`in ${lang === 'fr' ? 'French' : 'Spanish'} (RELAY step 84e2)`, () => {
+    test.use({ locale });
+
+    test('a typed code, a problem on the form, the progress and the success screen, each fitting at 412 and 320', async ({ page, tv }) => {
+      const set = await tv();
+      await page.goto('/p');
+      await expect(phone(page)).toHaveAttribute('data-view', 'code');
+      await expect(page.locator('html')).toHaveAttribute('lang', lang);
+      await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+      await expect(page).toHaveTitle(t(lang, 'meta.title'));
+      await expect(page.locator('h1')).toHaveText(t(lang, 'code.title'));
+      await expect(page.getByTestId('lang').locator('button')).toHaveText(otherLangs(lang).map((other) => LANG_NAMES[other]));
+      await expect(page.getByTestId('lang')).toHaveAttribute('aria-label', t(lang, 'lang.switch'));
+      await pageFits(page, `phone-code-${lang}`);
+
+      await page.locator('#code').fill(set.code);
+      await page.locator('#code').press('Enter');
+      await expect(phone(page)).toHaveAttribute('data-view', 'form');
+      await expect(page.locator('h1')).toHaveText(t(lang, 'form.title'));
+      await page.locator('#server').fill('provider.example');
+      await page.locator('#username').fill('someone');
+      await page.getByTestId('send').click();
+      // The password is missing: the problem shows in the page's language, on the field.
+      await expect(page.locator('#password-problem')).toHaveText(t(lang, 'field.required'));
+      await pageFits(page, `phone-problems-${lang}`);
+
+      await page.locator('#password').fill('secret');
+      await page.getByTestId('send').click();
+      await expect(page.getByTestId('progress')).toHaveText(t(lang, 'progress.sentWaiting'));
+      await pageFits(page, `phone-progress-${lang}`);
+      await set.receive();
+      await set.report('ok', 'tizen');
+      await expect(page.getByTestId('result')).toHaveAttribute('data-status', 'ok');
+      await expect(page.getByTestId('result')).toHaveText(t(lang, 'done.ok'));
+      await pageFits(page, `phone-done-${lang}`);
+    });
+  });
+}
 
 test('every TV status of an add, in English', async ({ page, tv }) => {
   for (const status of PAIR_STATUSES.filter((one) => pairStatusFits('add', one))) {
@@ -289,7 +351,12 @@ test('the language toggle keeps what was typed', async ({ page, tv }) => {
   await page.goto(set.qrPath);
   await page.locator('#server').fill('provider.example');
   await page.locator('#username').fill('someone');
-  await page.getByTestId('lang').click();
+  // The other three languages, each a button in its own name.
+  await expect(page.getByTestId('lang').locator('button')).toHaveText(otherLangs('en').map((other) => LANG_NAMES[other]));
+  await expect(page.getByTestId('lang')).toHaveAttribute('role', 'group');
+  await expect(page.getByTestId('lang')).toHaveAttribute('aria-label', EN['lang.switch']);
+  await expect(page.getByTestId('lang-ar')).toHaveAttribute('lang', 'ar');
+  await page.getByTestId('lang-ar').click();
   await expect(phone(page)).toHaveAttribute('dir', 'rtl');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
@@ -303,7 +370,15 @@ test('the language toggle keeps what was typed', async ({ page, tv }) => {
   await expect(page.locator('#password-problem')).toHaveText(AR['field.required'] as string);
   await expect(page.locator('#password')).toBeFocused();
   await shot(page, 'phone-problems-ar');
-  await page.getByTestId('lang').click();
+  await expect(page.getByTestId('lang').locator('button')).toHaveText(otherLangs('ar').map((other) => LANG_NAMES[other]));
+  // French: the problem follows, the values stay, the page reads left to right again.
+  await page.getByTestId('lang-fr').click();
+  await expect(page.locator('#password-problem')).toHaveText(t('fr', 'field.required'));
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+  await expect(phone(page)).toHaveAttribute('dir', 'ltr');
+  expect(new URL(page.url()).searchParams.get('lang')).toBe('fr');
+  await expect(page.locator('#server')).toHaveValue('provider.example');
+  await page.getByTestId('lang-en').click();
   await expect(page.locator('#password-problem')).toHaveText(EN['field.required']);
   await expect(phone(page)).toHaveAttribute('dir', 'ltr');
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
@@ -339,7 +414,10 @@ test('the server renders the language before any script runs', async ({ request,
   const english = await html('/p?lang=en', 'ar');
   expect(english).toContain('<div class="phone" lang="en" dir="ltr"');
   expect(english).toContain(`<title>${EN['meta.title']}</title>`);
-  expect(await html('/p', 'de-DE,fr;q=0.5')).toContain('<div class="phone" lang="en" dir="ltr"');
+  // A language the site doesn't have is passed over for one it has (French and Spanish since step 84e2), else English.
+  expect(await html('/p', 'de-DE,fr;q=0.5')).toContain('<div class="phone" lang="fr" dir="ltr"');
+  expect(await html('/p', 'de-DE,es;q=0.5')).toContain('<div class="phone" lang="es" dir="ltr"');
+  expect(await html('/p', 'de-DE')).toContain('<div class="phone" lang="en" dir="ltr"');
 });
 
 test.describe('the link to a Lablo code (RELAY step 73b2a)', () => {

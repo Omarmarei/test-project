@@ -234,6 +234,13 @@ describe('the price and the code as shown', () => {
     expect(arabic).toBe(new Intl.NumberFormat('ar-u-nu-latn', { style: 'currency', currency: 'SAR' }).format(185));
     // A currency's own decimals.
     expect(priceText('en', '1500.00', 'JPY')).toBe('¥1,500');
+    // French and Spanish in Lablo's markets' formats (step 84e2): fr-CA's comma and no-break
+    // spaces, es-US's commas.
+    const nb = String.fromCharCode(0xa0);
+    expect(priceText('fr', '1234.50', 'CAD')).toBe(`1${nb}234,50${nb}$`);
+    expect(priceText('fr', '19.99', 'USD')).toBe(`19,99${nb}$${nb}US`);
+    expect(priceText('es', '1234.50', 'USD')).toBe('$1,234.50');
+    expect(priceText('es', '185.00', 'SAR')).toBe(`SAR${nb}185.00`);
   });
 
   it('give the code in three groups of four, as a person copies it down', () => {

@@ -1,9 +1,12 @@
+import { RELAY_APP_LANGS } from '@lablo/protocol/relay-frames';
 import { describe, expect, it } from 'vitest';
 import config, { buildR2Origin, helperCsp, pageHeaders, phoneCsp, relayCsp } from '../next.config';
 import type { Message, MessageKey } from '../src/phone/catalog';
 import { AR, CATALOGS, EN, fileSize, FSI, PDI, statusKey, statusTitle, t } from '../src/phone/catalog';
+import { CATALOG_DRAFT as ES_DRAFT, ES } from '../src/phone/catalog-es';
+import { CATALOG_DRAFT as FR_DRAFT, FR } from '../src/phone/catalog-fr';
 import { FILE_MAX_BYTES } from '../src/phone/form';
-import { dirOf, fromAcceptLanguage, isLang, LANGS, pickLang } from '../src/phone/lang';
+import { dirOf, fromAcceptLanguage, isLang, LANG_NAMES, LANGS, LOCALES, otherLangs, pickLang } from '../src/phone/lang';
 
 /** The phone page's languages, catalog and headers (RELAY step 31b). */
 
@@ -15,31 +18,70 @@ const placeholders = (message: Message): string[] => {
 describe('the catalog', () => {
   const keys = Object.keys(EN) as MessageKey[];
 
-  it('has the same keys in English and Arabic', () => {
-    expect(Object.keys(AR).sort()).toEqual([...keys].sort());
-    expect(CATALOGS).toEqual({ en: EN, ar: AR });
+  // The languages beside English (French and Spanish since step 84e2).
+  const OTHERS = { ar: AR, fr: FR, es: ES } as const;
+  const categories = (lang: string): string[] => [...new Intl.PluralRules(lang).resolvedOptions().pluralCategories].sort();
+
+  it('has the same keys in every language', () => {
+    expect(CATALOGS).toEqual({ en: EN, ar: AR, fr: FR, es: ES });
+    for (const [lang, catalog] of Object.entries(OTHERS)) expect(Object.keys(catalog).sort(), lang).toEqual([...keys].sort());
   });
 
   it.each(keys)('%s: the same placeholders, plural forms where the language has them', (key) => {
     const en = EN[key];
-    const ar = AR[key];
-    expect(placeholders(ar)).toEqual(placeholders(en));
-    expect(typeof ar).toBe(typeof en);
-    if (typeof en !== 'string' && typeof ar !== 'string') {
-      expect(Object.keys(en).sort()).toEqual([...new Intl.PluralRules('en').resolvedOptions().pluralCategories].sort());
-      expect(Object.keys(ar).sort()).toEqual([...new Intl.PluralRules('ar').resolvedOptions().pluralCategories].sort());
-      for (const form of Object.values(ar)) expect(form.trim()).not.toBe('');
+    if (typeof en !== 'string') expect(Object.keys(en).sort()).toEqual(categories('en'));
+    for (const [lang, catalog] of Object.entries(OTHERS)) {
+      const message = catalog[key];
+      expect(placeholders(message), lang).toEqual(placeholders(en));
+      expect(typeof message, lang).toBe(typeof en);
+      if (typeof message !== 'string') {
+        expect(Object.keys(message).sort(), lang).toEqual(categories(lang));
+        for (const form of Object.values(message)) expect(form.trim(), lang).not.toBe('');
+      } else expect(message.trim(), lang).not.toBe('');
     }
+  });
+
+  it('marks French and Spanish as drafts for the native reviewer, and translates them (step 84e2)', () => {
+    expect([FR_DRAFT, ES_DRAFT]).toEqual([true, true]);
+    for (const catalog of [FR, ES]) {
+      const same = keys.filter((key) => JSON.stringify(catalog[key]) === JSON.stringify(EN[key]));
+      // Lablo's own name and the remote's key labels (OK, CH +) stay as they are; nothing else.
+      expect(same.length, same.join(' ')).toBeLessThan(15);
+    }
+  });
+
+  it('writes French with OQLF spacing and Spanish with its opening marks (step 84e2)', () => {
+    const texts = (message: Message): string[] => (typeof message === 'string' ? [message] : Object.values(message));
+    const NB = String.fromCharCode(0xa0);
+    for (const key of keys) {
+      for (const text of texts(FR[key])) {
+        expect(text, key).not.toMatch(/ [:;!?%»]/);
+        expect(text, key).not.toMatch(/« /);
+        expect(text, key).not.toMatch(new RegExp(`${NB}[;!?]`));
+      }
+      for (const text of texts(ES[key])) {
+        expect(text.includes(NB), key).toBe(false);
+        if (text.includes('?')) expect(text, key).toContain('¿');
+        if (text.includes('!')) expect(text, key).toContain('¡');
+      }
+    }
+    expect(t('fr', 'error.limited', { n: 0 })).toBe('Trop de tentatives. Réessayez dans 0 minute.');
+    expect(t('fr', 'error.limited', { n: 2 })).toBe('Trop de tentatives. Réessayez dans 2 minutes.');
+    expect(t('fr', 'remote.lineupCount', { n: 1000000 })).toBe('1000000 de chaînes');
+    expect(t('es', 'remote.lineupCount', { n: 0 })).toBe('0 canales');
+    expect(t('es', 'remote.lineupCount', { n: 1 })).toBe('1 canal');
+    expect(t('fr', 'lang.switch')).toBe('Langue');
+    expect(t('es', 'lang.switch')).toBe('Idioma');
   });
 
   it('writes Arabic in Arabic and English in English', () => {
     const arabic = /[\u0600-\u06ff]/;
-    for (const key of keys.filter((k) => k !== 'lang.other')) {
+    for (const key of keys) {
       expect(JSON.stringify(EN[key]), key).not.toMatch(arabic);
       expect(JSON.stringify(AR[key]), key).toMatch(arabic);
+      for (const catalog of [FR, ES]) expect(JSON.stringify(catalog[key]), key).not.toMatch(arabic);
     }
-    expect(EN['lang.other']).toMatch(arabic);
-    expect(AR['lang.other']).toBe('English');
+    expect([EN['lang.switch'], AR['lang.switch']]).toEqual(['Language', 'اللغة']);
   });
 
   it('fills placeholders, each between FSI and PDI', () => {
@@ -207,8 +249,14 @@ describe('the language', () => {
     ['ar', 'ar'],
     ['ar-SA,ar;q=0.9,en;q=0.8', 'ar'],
     ['en-US,en;q=0.9', 'en'],
-    ['fr-FR,fr;q=0.9,ar;q=0.8,en;q=0.7', 'ar'],
-    ['fr, en;q=0.5, ar;q=0.6', 'ar'],
+    // French and Spanish since step 84e2.
+    ['fr-FR,fr;q=0.9,ar;q=0.8,en;q=0.7', 'fr'],
+    ['fr-CA', 'fr'],
+    ['es-US,es;q=0.9,en;q=0.8', 'es'],
+    ['es-419', 'es'],
+    ['de-DE, es;q=0.5, ar;q=0.6', 'ar'],
+    ['de, fr;q=0.4, es;q=0.6', 'es'],
+    ['fr, en;q=0.5, ar;q=0.6', 'fr'],
     ['en;q=0.5, ar;q=0.5', 'en'],
     ['ar;q=0, en;q=0.1', 'en'],
     ['ar;q=0', null],
@@ -218,9 +266,10 @@ describe('the language', () => {
     ['en;q=0.1, ar;q=1.0', 'ar'],
     ['ar;q=oops, en;q=0.1', 'en'],
     ['AR-ae', 'ar'],
-    ['de, fr', null],
+    ['de, it', null],
     ['*', null],
     ['arabic', null],
+    ['french, esp', null],
   ])('Accept-Language %j gives %j', (header, lang) => {
     expect(fromAcceptLanguage(header)).toBe(lang);
   });
@@ -228,16 +277,24 @@ describe('the language', () => {
   it('takes ?lang first, then Accept-Language, then English', () => {
     expect(pickLang('ar', 'en')).toBe('ar');
     expect(pickLang(['en', 'ar'], 'ar')).toBe('en');
-    expect(pickLang('fr', 'ar')).toBe('ar');
+    expect(pickLang('fr', 'ar')).toBe('fr');
+    expect(pickLang('es', 'fr')).toBe('es');
+    expect(pickLang('de', 'es-MX')).toBe('es');
+    expect(pickLang('FR', 'ar')).toBe('ar');
     expect(pickLang(undefined, 'ar-EG')).toBe('ar');
     expect(pickLang(undefined, null)).toBe('en');
     expect(pickLang([], 'de')).toBe('en');
   });
 
-  it('knows its two languages and their directions', () => {
-    expect(LANGS).toEqual(['en', 'ar']);
-    expect([isLang('en'), isLang('ar'), isLang('fr'), isLang(undefined)]).toEqual([true, true, false, false]);
-    expect([dirOf('en'), dirOf('ar')]).toEqual(['ltr', 'rtl']);
+  it('knows its four languages, their directions, names and locales (step 84e2)', () => {
+    expect(LANGS).toEqual(['en', 'ar', 'fr', 'es']);
+    // The app's languages: the TV's helper list and the TV's pageLang (pinned to the same list there).
+    expect([...LANGS].sort()).toEqual([...RELAY_APP_LANGS].sort());
+    expect([isLang('en'), isLang('ar'), isLang('fr'), isLang('es'), isLang('de'), isLang('FR'), isLang(undefined)]).toEqual([true, true, true, true, false, false, false]);
+    expect(LANGS.map(dirOf)).toEqual(['ltr', 'rtl', 'ltr', 'ltr']);
+    expect(LANG_NAMES).toEqual({ en: 'English', ar: 'العربية', fr: 'Français', es: 'Español' });
+    expect(LOCALES).toEqual({ en: 'en', ar: 'ar-u-nu-latn', fr: 'fr-CA', es: 'es-US' });
+    expect(LANGS.map((lang) => otherLangs(lang).join(' '))).toEqual(['ar fr es', 'en fr es', 'en ar es', 'en ar fr']);
   });
 });
 

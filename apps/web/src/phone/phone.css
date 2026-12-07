@@ -46,6 +46,14 @@
   color: var(--accent);
 }
 
+/* The other three languages (step 84e2), shared with /r: apart, and wrapping beside the brand on a narrow phone. */
+.phone__langs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 1rem;
+}
+
 .phone__main {
   max-width: 34rem;
   margin: 0 auto;

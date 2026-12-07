@@ -1,16 +1,39 @@
-import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT_MARK, LEGAL_UPDATED, legalDoc } from '@lablo/protocol/legal';
-import type { LegalDocId, LegalLang } from '@lablo/protocol/legal';
+import type { Page } from '@playwright/test';
+import { LEGAL_CONTACT, LEGAL_DRAFT_MARK, LEGAL_UPDATED, legalDoc } from '@lablo/protocol/legal';
+import type { LegalDocId } from '@lablo/protocol/legal';
+import { misfits } from '../../../e2e/text-fit';
+import { legalLangOf } from '../src/legal/legal-lang';
+import type { Lang } from '../src/phone/lang';
+import { LANG_NAMES, LANGS, otherLangs } from '../src/phone/lang';
 import { BUILT_CSP, expect, shot, test } from './support';
 
 /**
  * The legal pages `/terms` and `/privacy` against `next start` (RELAY step 40d's "Done when"): each
- * document in English and Arabic, from `?lang=` and from `Accept-Language`, the draft mark on
- * every page, the TV's own words (one source), the policy headers, and nothing asked of another
- * host (the `requests` fixture checks).
+ * document in each of the site's languages, from `?lang=` and from `Accept-Language`, the draft
+ * mark on every page, the TV's own words (one source), the policy headers, and nothing asked of
+ * another host (the `requests` fixture checks). French and Spanish read English's text until
+ * step 84e3 (`legalLangOf`), the page's own language kept in `data-lang` and its links. Each page
+ * fits a Pixel 7's width and a 320 px phone's (step 84e2: the switch's three links).
  */
 
 const DOCS: readonly LegalDocId[] = ['terms', 'privacy'];
-const LANGS: readonly LegalLang[] = ['en', 'ar'];
+
+/** No text out of its box and no sideways scroll at a Pixel 7's width and a 320 px phone's, with a shot of each. */
+async function fits(page: Page, name: string): Promise<void> {
+  const size = page.viewportSize()!;
+  const found: Record<string, unknown> = {};
+  for (const width of [412, 320]) {
+    await page.setViewportSize({ width, height: size.height });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const list = await misfits(page, '[data-testid=legal]');
+    if (list.length > 0) found[`${name}-${width}`] = list;
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (wide > 0) found[`${name}-${width}-scroll`] = wide;
+    await shot(page, `${name}-${width}`);
+  }
+  await page.setViewportSize(size);
+  expect(found).toEqual({});
+}
 
 for (const id of DOCS) {
   for (const lang of LANGS) {
@@ -21,14 +44,16 @@ for (const id of DOCS) {
       expect(answer?.headers()['referrer-policy']).toBe('no-referrer');
       expect(answer?.headers()['x-content-type-options']).toBe('nosniff');
 
+      const text = legalLangOf(lang);
       const root = page.getByTestId('legal');
-      await expect(root).toHaveAttribute('lang', lang);
-      await expect(root).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+      await expect(root).toHaveAttribute('lang', text);
+      await expect(root).toHaveAttribute('dir', text === 'ar' ? 'rtl' : 'ltr');
       await expect(root).toHaveAttribute('data-doc', id);
-      const doc = legalDoc(lang, id);
+      await expect(root).toHaveAttribute('data-lang', lang);
+      const doc = legalDoc(text, id);
       await expect(page.getByTestId('legal-title')).toHaveText(doc.title);
       await expect(page).toHaveTitle(`${doc.title} · Lablo`);
-      await expect(page.getByTestId('legal-draft')).toHaveText(LEGAL_DRAFT_MARK[lang]);
+      await expect(page.getByTestId('legal-draft')).toHaveText(LEGAL_DRAFT_MARK[text]);
       await expect(root).toContainText(LEGAL_UPDATED);
 
       // Every section, in order, with its words.
@@ -50,7 +75,7 @@ for (const id of DOCS) {
       const robots = await page.locator('meta[name="robots"]').getAttribute('content');
       expect(robots).toContain('index');
       expect(robots).not.toContain('noindex');
-      await shot(page, `legal-${id}-${lang}`);
+      await fits(page, `legal-${id}-${lang}`);
     });
   }
 
@@ -65,27 +90,44 @@ for (const id of DOCS) {
     };
     expect(await open('ar-SA', '')).toBe('ar');
     expect(await open('ar-SA', '?lang=en')).toBe('en');
-    expect(await open('fr-FR', '')).toBe('en');
+    expect(await open('fr-FR', '')).toBe('fr');
+    expect(await open('es-MX', '')).toBe('es');
+    expect(await open('de-DE', '')).toBe('en');
     expect(await open('en-US', '?lang=ar')).toBe('ar');
     // Anything else in `?lang=` is ignored.
     expect(await open('ar', '?lang=zz')).toBe('ar');
   });
 
-  test(`/${id}: the language switch and the link to the other document keep what they should`, async ({ page }) => {
+  test(`/${id}: the language switch offers the other three, each in its own name, and the link to the other document keeps the language`, async ({ page }) => {
+    // The document on show, which the switch keeps.
+    const switchTo = async (doc: LegalDocId, from: Lang, to: Lang): Promise<void> => {
+      const group = page.getByTestId('legal-switch');
+      await expect(group.locator('a')).toHaveText(otherLangs(from).map((other) => LANG_NAMES[other]));
+      const link = page.getByTestId(`legal-switch-${to}`);
+      await expect(link).toHaveAttribute('lang', to);
+      await expect(link).toHaveAttribute('hreflang', to);
+      await link.click();
+      await expect(page).toHaveURL(new RegExp(`/${doc}\\?lang=${to}$`));
+      await expect(page.getByTestId('legal')).toHaveAttribute('data-doc', doc);
+      await expect(page.getByTestId('legal')).toHaveAttribute('data-lang', to);
+      await expect(page.getByTestId('legal')).toHaveAttribute('lang', legalLangOf(to));
+    };
     await page.goto(`/${id}?lang=en`);
     const other: LegalDocId = id === 'terms' ? 'privacy' : 'terms';
     await expect(page.getByTestId('legal-other')).toHaveText(legalDoc('en', other).title);
-    await expect(page.getByTestId('legal-switch')).toHaveText(LEGAL_CHROME.en.switchTo);
-    await page.getByTestId('legal-switch').click();
-    await expect(page).toHaveURL(new RegExp(`/${id}\\?lang=ar$`));
-    await expect(page.getByTestId('legal')).toHaveAttribute('lang', 'ar');
+    await switchTo(id, 'en', 'ar');
     await expect(page.getByTestId('legal-title')).toHaveText(legalDoc('ar', id).title);
     // The other document opens in the language being read.
     await page.getByTestId('legal-other').click();
     await expect(page).toHaveURL(new RegExp(`/${other}\\?lang=ar$`));
     await expect(page.getByTestId('legal-title')).toHaveText(legalDoc('ar', other).title);
-    await page.getByTestId('legal-switch').click();
-    await expect(page.getByTestId('legal')).toHaveAttribute('lang', 'en');
+    await switchTo(other, 'ar', 'fr');
+    // French reads English's text, and keeps French on the way to the other document.
+    await expect(page.getByTestId('legal-title')).toHaveText(legalDoc('en', other).title);
+    await page.getByTestId('legal-other').click();
+    await expect(page).toHaveURL(new RegExp(`/${id}\\?lang=fr$`));
+    await switchTo(id, 'fr', 'es');
+    await switchTo(id, 'es', 'en');
   });
 }
 

@@ -129,6 +129,9 @@ interface MailWords {
   readonly sign: string;
 }
 
+/** French's no-break space before a colon. */
+const NB = String.fromCharCode(0xa0);
+
 /** The confirmation mail's words, plain text, per language. */
 export const CONFIRM_MAIL_WORDS: Readonly<Record<Lang, MailWords>> = {
   en: {
@@ -146,6 +149,23 @@ export const CONFIRM_MAIL_WORDS: Readonly<Record<Lang, MailWords>> = {
     notYou: 'إن لم تكن أنت، فلا تفعل شيئًا: يُحذف هذا العنوان خلال 48 ساعة.',
     stop: 'للإيقاف في أي وقت، افتح هذا الرابط:',
     sign: 'لابلو',
+  },
+  // French and Spanish (RELAY step 84e2): drafts for the native reviewer, with the site's catalogs.
+  fr: {
+    subject: 'Confirmez votre abonnement aux nouvelles de Lablo',
+    hello: 'Bonjour,',
+    ask: `Quelqu’un, probablement vous, a demandé à recevoir les nouvelles de Lablo par courriel à cette adresse. Pour commencer, ouvrez ce lien et confirmez${NB}:`,
+    notYou: `Si ce n’était pas vous, ne faites rien${NB}: cette adresse sera supprimée dans 48 heures.`,
+    stop: `Pour arrêter les envois à tout moment, ouvrez ce lien${NB}:`,
+    sign: 'Lablo',
+  },
+  es: {
+    subject: 'Confirme su suscripción a las novedades de Lablo',
+    hello: 'Hola:',
+    ask: 'Alguien, probablemente usted, pidió recibir las novedades de Lablo por correo electrónico en esta dirección. Para empezar, abra este enlace y confirme:',
+    notYou: 'Si no fue usted, no haga nada: esta dirección se eliminará en 48 horas.',
+    stop: 'Para dejar de recibirlas en cualquier momento, abra este enlace:',
+    sign: 'Lablo',
   },
 };
 

@@ -277,7 +277,7 @@ model Subscriber {
   id               String    @id
   /// Trimmed and lower-cased (CHECK `Subscriber_email_lower`).
   email            String    @unique
-  /// The language its mails are in: the page's when it signed up (en or ar today).
+  /// The language its mails are in: the page's when it signed up (en, ar, fr or es).
   lang             String
   /// b64url(SHA-256) of the token in its latest confirmation mail.
   confirmTokenHash String    @unique

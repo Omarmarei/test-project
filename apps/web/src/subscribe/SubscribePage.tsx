@@ -2,7 +2,7 @@
 
 /**
  * The two pages the email updates' mail links to (RELAY step 83c2): `/subscribe/confirm` and
- * `/subscribe/stop`, each `?t=<token>&lang=en|ar`. Mail scanners open links, so the page never acts
+ * `/subscribe/stop`, each `?t=<token>&lang=en|ar|fr|es`. Mail scanners open links, so the page never acts
  * on its own: one button POSTs `/v1/subscribe/<action>?t=` with the same token, then the page says
  * what happened (done, the link isn't valid any more, or try later, with the button again). A
  * token of the wrong shape gets "isn't valid" at once, with no request. The token is in the

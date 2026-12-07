@@ -6,6 +6,7 @@ import {
   ORDER_UNPAID_KEPT_MS,
   orderRequestSchema,
   resetSalePrices,
+  SALE_LANGUAGES,
   SALE_LIMITS,
   SALE_PAGE_PATH,
   SALE_PRICES_ENV,
@@ -156,7 +157,7 @@ describe('the order’s request', () => {
     for (const body of [
       { product: 'lock', lang: 'en' },
       { product: 'LIFETIME', lang: 'en' },
-      { product: 'pass', lang: 'fr' },
+      { product: 'pass', lang: 'de' },
       { product: 'pass', lang: 'EN' },
       { product: 'pass' },
       { lang: 'en' },
@@ -255,8 +256,12 @@ describe('the buy page’s model (step 78w3)', () => {
 });
 
 describe('the sale’s constants', () => {
-  it('name each product in both languages, from the TV’s own words', () => {
+  it('name each product in the site’s four languages, from the TV’s own words (French and Spanish since step 84e2)', () => {
+    expect(SALE_LANGUAGES).toEqual(['en', 'ar', 'fr', 'es']);
     expect(SALE_PRODUCT_NAMES.en).toStrictEqual({ pass: 'Lablo: 1-year pass', lifetime: 'Lablo: Lifetime licence' });
+    const nb = String.fromCharCode(0xa0);
+    expect(SALE_PRODUCT_NAMES.fr).toStrictEqual({ pass: `Lablo${nb}: Passe d’un an`, lifetime: `Lablo${nb}: Licence à vie` });
+    expect(SALE_PRODUCT_NAMES.es).toStrictEqual({ pass: 'Lablo: Pase de 1 año', lifetime: 'Lablo: Licencia de por vida' });
     // «لابلو: ترخيص لمدة سنة» and «لابلو: ترخيص مدى الحياة», built from their code points.
     const word = (...codes: number[]): string => String.fromCharCode(...codes);
     const lablo = word(0x644, 0x627, 0x628, 0x644, 0x648);

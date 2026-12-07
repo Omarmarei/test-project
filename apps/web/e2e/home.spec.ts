@@ -1,22 +1,22 @@
 import type { Page } from '@playwright/test';
 import { LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
-import type { LegalLang } from '@lablo/protocol/legal';
 import { misfits } from '../../../e2e/text-fit';
 import { phoneCsp } from '../next.config';
+import { legalLangOf } from '../src/legal/legal-lang';
 import { t } from '../src/phone/catalog';
+import { LANG_NAMES, LANGS, otherLangs } from '../src/phone/lang';
 import { E2E_STORE_ENV } from '../test/web-db';
 import { expect, shot, test } from './support';
 
 /**
- * The landing page `/` against `next start` (RELAY step 83a's "Done when"): English and Arabic,
- * from `?lang=` and from `Accept-Language`; what Lablo is and the privacy note in legal.ts's own
+ * The landing page `/` against `next start` (RELAY step 83a's "Done when"): English, Arabic, and
+ * since step 84e2 French and Spanish (whose legal quotes stay English's until step 84e3, marked
+ * `lang="en"`), from `?lang=` and from `Accept-Language`; what Lablo is and the privacy note in legal.ts's own
  * words; the e2e server's one store page (`E2E_STORE_ENV`: Samsung's) linked and LG's "Coming
  * soon"; the legal links in the page's language; the policy headers; no text out of its box and
  * no link under 48 px at a Pixel 7's width and a 320 px phone's; nothing asked of another host
  * (the `requests` fixture checks, so no test follows the store's link).
  */
-
-const LANGS: readonly LegalLang[] = ['en', 'ar'];
 
 /** The links on the page under 48 px tall, each as `testid-or-text h`. */
 function smallLinks(page: Page): Promise<string[]> {
@@ -58,6 +58,7 @@ for (const lang of LANGS) {
     expect(answer?.headers()['referrer-policy']).toBe('no-referrer');
     expect(answer?.headers()['x-content-type-options']).toBe('nosniff');
 
+    const legal = legalLangOf(lang);
     const root = page.getByTestId('home');
     await expect(root).toHaveAttribute('lang', lang);
     await expect(root).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
@@ -70,11 +71,18 @@ for (const lang of LANGS) {
 
     await expect(page.getByTestId('home-title')).toHaveText(t(lang, 'app.name'));
     await expect(page.getByTestId('home-tagline')).toHaveText(t(lang, 'home.tagline'));
-    const terms = legalDoc(lang, 'terms').sections[0]!;
+    // The switch offers the other three languages, each in its own name.
+    await expect(page.getByTestId('home-switch').locator('a')).toHaveText(otherLangs(lang).map((other) => LANG_NAMES[other]));
+    const terms = legalDoc(legal, 'terms').sections[0]!;
+    // A legal quote in another language than the page's says so (French and Spanish until 84e3).
+    for (const quoted of ['home-what', 'home-privacy-quote']) {
+      if (legal === lang) await expect(page.getByTestId(quoted)).not.toHaveAttribute('lang', /./);
+      else await expect(page.getByTestId(quoted)).toHaveAttribute('lang', legal);
+    }
     await expect(page.getByTestId('home-what').locator('h2')).toHaveText(terms.heading);
     await expect(page.getByTestId('home-what').locator('p')).toHaveText(terms.paragraphs[0]!);
     await expect(page.getByTestId('home-how').locator('li')).toHaveText([t(lang, 'home.step1'), t(lang, 'home.step2'), t(lang, 'home.step3')]);
-    await expect(page.getByTestId('home-privacy').locator('p').first()).toHaveText(legalDoc(lang, 'privacy').sections[0]!.paragraphs[0]!);
+    await expect(page.getByTestId('home-privacy').locator('p').first()).toHaveText(legalDoc(legal, 'privacy').sections[0]!.paragraphs[0]!);
 
     // Samsung's page is the e2e server's; LG has none yet.
     const stores = page.getByTestId('home-store');
@@ -90,10 +98,11 @@ for (const lang of LANGS) {
     await expect(page.getByTestId('home-privacy-more')).toHaveAttribute('href', `/privacy?lang=${lang}`);
     await expect(page.getByTestId('home-terms')).toHaveAttribute('href', `/terms?lang=${lang}`);
     await expect(page.getByTestId('home-privacy-link')).toHaveAttribute('href', `/privacy?lang=${lang}`);
+    await expect(page.getByTestId('home-terms')).toHaveText(legalDoc(legal, 'terms').title);
     const mail = page.getByTestId('home-contact');
     await expect(mail).toHaveAttribute('href', `mailto:${LEGAL_CONTACT}`);
     await expect(mail).toHaveAttribute('dir', 'ltr');
-    if (LEGAL_DRAFT) await expect(page.getByTestId('home-draft')).toHaveText(LEGAL_DRAFT_MARK[lang]);
+    if (LEGAL_DRAFT) await expect(page.getByTestId('home-draft')).toHaveText(LEGAL_DRAFT_MARK[legal]);
     await fits(page, `home-${lang}`);
   });
 }
@@ -109,14 +118,17 @@ test("/: the browser's language (its Accept-Language) picks the language, ?lang=
   };
   expect(await open('ar-SA', '')).toBe('ar');
   expect(await open('ar-SA', '?lang=en')).toBe('en');
-  expect(await open('fr-FR', '')).toBe('en');
+  expect(await open('fr-FR', '')).toBe('fr');
+  expect(await open('fr-CA', '')).toBe('fr');
+  expect(await open('es-MX', '')).toBe('es');
+  expect(await open('de-DE', '')).toBe('en');
   expect(await open('en-US', '?lang=ar')).toBe('ar');
   expect(await open('ar', '?lang=zz')).toBe('ar');
 });
 
 test('/: the language switch, and the legal pages open in the language being read', async ({ page }) => {
   await page.goto('/?lang=en');
-  await page.getByTestId('home-switch').click();
+  await page.getByTestId('home-switch-ar').click();
   await expect(page).toHaveURL(/\/\?lang=ar$/);
   await expect(page.getByTestId('home')).toHaveAttribute('lang', 'ar');
   await page.getByTestId('home-privacy-more').click();
@@ -127,7 +139,19 @@ test('/: the language switch, and the legal pages open in the language being rea
   await expect(page).toHaveURL(/\/terms\?lang=ar$/);
   await expect(page.getByTestId('legal-title')).toHaveText(legalDoc('ar', 'terms').title);
   await page.goBack();
-  await page.getByTestId('home-switch').click();
+  // French: its own words, English's legal pages kept in French's links.
+  await page.getByTestId('home-switch-fr').click();
+  await expect(page).toHaveURL(/\/\?lang=fr$/);
+  await expect(page.getByTestId('home')).toHaveAttribute('lang', 'fr');
+  await page.getByTestId('home-terms').click();
+  await expect(page).toHaveURL(/\/terms\?lang=fr$/);
+  await expect(page.getByTestId('legal')).toHaveAttribute('data-lang', 'fr');
+  await expect(page.getByTestId('legal-title')).toHaveText(legalDoc('en', 'terms').title);
+  await page.goBack();
+  await page.getByTestId('home-switch-es').click();
+  await expect(page).toHaveURL(/\/\?lang=es$/);
+  await expect(page.getByTestId('home')).toHaveAttribute('lang', 'es');
+  await page.getByTestId('home-switch-en').click();
   await expect(page.getByTestId('home')).toHaveAttribute('lang', 'en');
 });
 

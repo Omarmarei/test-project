@@ -1,6 +1,7 @@
 /**
  * The landing page `/` (RELAY step 83a): what Lablo is, how it works, the stores' links and the
- * privacy note, in English or Arabic. A plain page, as the legal ones: no cookie, nothing loaded
+ * privacy note, in the site's four languages (French and Spanish quote the legal text in English
+ * until step 84e3, each such part marked `lang="en"`). A plain page, as the legal ones: no cookie, nothing loaded
  * from another host, and no script of its own but the email updates' sign-up (`SubscribeForm`,
  * step 83c2), which posts to this origin only. What Lablo is and the privacy note are legal.ts's own
  * sentences (one source with the TV's "About Lablo" and `/terms`, `/privacy`), so the page makes no
@@ -9,12 +10,15 @@
  */
 import type { ReactNode } from 'react';
 import type { Platform } from '@lablo/protocol';
+import type { LegalLang } from '@lablo/protocol/legal';
 import { EMAIL_CONFIRM_HOURS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
+import { legalLangOf } from '../legal/legal-lang';
 import { legalPath } from '../legal/LegalPage';
 import type { MessageKey } from '../phone/catalog';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
+import { LangLinks } from '../phone/LangSwitch';
 import type { StorePages } from '../server/store-pages';
 import { SubscribeForm } from './SubscribeForm';
 import './home.css';
@@ -28,7 +32,7 @@ const STORES: readonly { readonly platform: Platform; readonly name: MessageKey 
 const STEPS: readonly MessageKey[] = ['home.step1', 'home.step2', 'home.step3'];
 
 /** The terms' "What Lablo is" and the privacy policy's "In short": their heading and first paragraph. */
-export function homeQuotes(lang: Lang): { readonly what: { readonly heading: string; readonly text: string }; readonly privacy: string } {
+export function homeQuotes(lang: LegalLang): { readonly what: { readonly heading: string; readonly text: string }; readonly privacy: string } {
   const what = legalDoc(lang, 'terms').sections[0]!;
   const privacy = legalDoc(lang, 'privacy').sections[0]!;
   return { what: { heading: what.heading, text: what.paragraphs[0]! }, privacy: privacy.paragraphs[0]! };
@@ -53,16 +57,16 @@ function Store({ lang, platform, name, url }: { readonly lang: Lang; readonly pl
 }
 
 export function HomePage({ lang, stores }: { readonly lang: Lang; readonly stores: StorePages }): ReactNode {
-  const chrome = LEGAL_CHROME[lang];
-  const quotes = homeQuotes(lang);
-  const otherLang: Lang = lang === 'en' ? 'ar' : 'en';
+  const legal = legalLangOf(lang);
+  // The legal text's own language where it isn't the page's (French and Spanish until step 84e3).
+  const legalTag = legal === lang ? undefined : legal;
+  const chrome = LEGAL_CHROME[legal];
+  const quotes = homeQuotes(legal);
   return (
     <main className="home" lang={lang} dir={dirOf(lang)} data-testid="home" data-lang={lang}>
       <div className="home__column">
         <header className="home__header">
-          <a className="home__switch" href={`/?lang=${otherLang}`} hrefLang={otherLang} lang={otherLang} data-testid="home-switch" aria-label={chrome.switchLabel}>
-            {chrome.switchTo}
-          </a>
+          <LangLinks lang={lang} label={t(lang, 'lang.switch')} className="home__langs" itemClassName="home__switch" testId="home-switch" href={(other) => `/?lang=${other}`} />
         </header>
         <h1 className="home__title" data-testid="home-title">
           {t(lang, 'app.name')}
@@ -71,7 +75,7 @@ export function HomePage({ lang, stores }: { readonly lang: Lang; readonly store
           {t(lang, 'home.tagline')}
         </p>
 
-        <section className="home__section" data-testid="home-what">
+        <section className="home__section" lang={legalTag} data-testid="home-what">
           <h2 className="home__heading">{quotes.what.heading}</h2>
           <p className="home__p">{quotes.what.text}</p>
         </section>
@@ -100,7 +104,9 @@ export function HomePage({ lang, stores }: { readonly lang: Lang; readonly store
 
         <section className="home__section" data-testid="home-privacy">
           <h2 className="home__heading">{t(lang, 'home.privacyTitle')}</h2>
-          <p className="home__p">{quotes.privacy}</p>
+          <p className="home__p" lang={legalTag} data-testid="home-privacy-quote">
+            {quotes.privacy}
+          </p>
           <p className="home__p">
             <a href={`${legalPath('privacy')}?lang=${lang}`} data-testid="home-privacy-more">
               {t(lang, 'home.privacyMore')}
@@ -110,17 +116,17 @@ export function HomePage({ lang, stores }: { readonly lang: Lang; readonly store
 
         <footer className="home__foot">
           <ul className="home__nav">
-            <li>
+            <li lang={legalTag}>
               <a href={`${legalPath('terms')}?lang=${lang}`} data-testid="home-terms">
-                {legalDoc(lang, 'terms').title}
+                {legalDoc(legal, 'terms').title}
               </a>
             </li>
-            <li>
+            <li lang={legalTag}>
               <a href={`${legalPath('privacy')}?lang=${lang}`} data-testid="home-privacy-link">
-                {legalDoc(lang, 'privacy').title}
+                {legalDoc(legal, 'privacy').title}
               </a>
             </li>
-            <li>
+            <li lang={legalTag}>
               {chrome.contact}:{' '}
               <a href={`mailto:${LEGAL_CONTACT}`} dir="ltr" data-testid="home-contact">
                 {LEGAL_CONTACT}
@@ -128,8 +134,8 @@ export function HomePage({ lang, stores }: { readonly lang: Lang; readonly store
             </li>
           </ul>
           {LEGAL_DRAFT ? (
-            <p className="home__draft" data-testid="home-draft">
-              {LEGAL_DRAFT_MARK[lang]}
+            <p className="home__draft" lang={legalTag} data-testid="home-draft">
+              {LEGAL_DRAFT_MARK[legal]}
             </p>
           ) : null}
         </footer>

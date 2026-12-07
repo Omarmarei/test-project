@@ -1,5 +1,5 @@
 /**
- * `/`, the landing page (RELAY step 83a): the language from `?lang=en|ar`, else the browser's
+ * `/`, the landing page (RELAY step 83a): the language from `?lang=en|ar|fr|es`, else the browser's
  * `Accept-Language`, else English, as the legal pages. Unlike the phone page it may be found and
  * indexed. The stores' links are the server's env (`storePages`), read per request.
  */

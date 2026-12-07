@@ -6,9 +6,13 @@
  * every page carries the mark.
  */
 import type { ReactNode } from 'react';
-import type { LegalDocId, LegalLang } from '@lablo/protocol/legal';
+import type { LegalDocId } from '@lablo/protocol/legal';
 import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_UPDATED, legalDoc } from '@lablo/protocol/legal';
+import { t } from '../phone/catalog';
+import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
+import { LangLinks } from '../phone/LangSwitch';
+import { legalLangOf } from './legal-lang';
 import './legal.css';
 
 /** The path of a document. */
@@ -37,17 +41,21 @@ function paragraph(text: string, n: number): ReactNode {
   );
 }
 
-export function LegalPage({ lang, id }: { readonly lang: LegalLang; readonly id: LegalDocId }): ReactNode {
-  const chrome = LEGAL_CHROME[lang];
-  const doc = legalDoc(lang, id);
+/**
+ * A document in the page's language `lang`: its text (and so the page's own `lang` and `dir`) is
+ * `legalLangOf(lang)`'s; `data-lang` keeps the language asked for, which the links carry on.
+ */
+export function LegalPage({ lang, id }: { readonly lang: Lang; readonly id: LegalDocId }): ReactNode {
+  const text = legalLangOf(lang);
+  const chrome = LEGAL_CHROME[text];
+  const doc = legalDoc(text, id);
   const other: LegalDocId = id === 'terms' ? 'privacy' : 'terms';
-  const otherLang: LegalLang = lang === 'en' ? 'ar' : 'en';
   return (
-    <main className="legal" lang={lang} dir={dirOf(lang)} data-testid="legal" data-doc={id} data-lang={lang}>
+    <main className="legal" lang={text} dir={dirOf(text)} data-testid="legal" data-doc={id} data-lang={lang} data-text-lang={text}>
       <div className="legal__column">
         {LEGAL_DRAFT ? (
           <p className="legal__draft" data-testid="legal-draft">
-            {LEGAL_DRAFT_MARK[lang]}
+            {LEGAL_DRAFT_MARK[text]}
           </p>
         ) : null}
         <h1 className="legal__title" data-testid="legal-title">
@@ -59,13 +67,11 @@ export function LegalPage({ lang, id }: { readonly lang: LegalLang; readonly id:
         <ul className="legal__nav">
           <li>
             <a href={`${legalPath(other)}?lang=${lang}`} data-testid="legal-other">
-              {legalDoc(lang, other).title}
+              {legalDoc(text, other).title}
             </a>
           </li>
           <li>
-            <a href={`${legalPath(id)}?lang=${otherLang}`} hrefLang={otherLang} lang={otherLang} data-testid="legal-switch" aria-label={chrome.switchLabel}>
-              {chrome.switchTo}
-            </a>
+            <LangLinks lang={lang} label={t(text, 'lang.switch')} className="legal__langs" testId="legal-switch" href={(to) => `${legalPath(id)}?lang=${to}`} />
           </li>
         </ul>
         {doc.sections.map((section, n) => (
