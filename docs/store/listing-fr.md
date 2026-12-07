@@ -1,8 +1,9 @@
 # Store listing: French (Canada)
 
 The Canada listing's French copy (RELAY step 84g, 2026-12-07): LG's Canada page, and Samsung Canada once the Partner contract is signed (`samsung-submission.md`). It follows `listing-en.md` line for line, with two differences:
-- **No "free".** Lablo is a paid app (PLAN-2 §2, decision 1). The paragraph "Six semaines pour tout essayer" holds the trial, the licence and the 5 TVs, as in every listing (step 85b). It goes in only where the lock is on, and no listing names a price (`listing-en.md`, "The paid paragraph").
+- **No "free".** Lablo is a paid app (PLAN-2 §2, decision 1). The paragraph "Six semaines pour tout essayer" holds the trial, the licence and the 5 TVs, as in every listing (step 85b). It goes in only where the lock is on, with "Vos télés synchronisées" right before it, and no listing names a price (`listing-en.md`, "The paid paragraph").
 - **The language paragraph names the four languages.**
+- **The longest listing.** French runs about a quarter longer than English: keep the long description under about 3,800 of Samsung's 4,000 characters (`listing-en.md`, "Phase 2's features and the length"; step 85d).
 
 It is in the app's own Quebec French (`apps/tv/src/i18n/fr.ts`): « télé », NIP, « liste de lecture », « identifiants », « rattrapage », « minuterie de veille ». OQLF typography: a no-break space (U+00A0) inside « » and before a colon, none before ? ! ; (as the catalog). It is a draft for the native reviewer (step 84h, with the catalogs) and counsel (the disclaimer). If a feature is cut, cut its line in every listing.
 
@@ -20,32 +21,29 @@ It is in the app's own Quebec French (`apps/tv/src/i18n/fr.ts`): « télé », N
 
 **Lablo ne fournit aucun contenu.** Lablo est un lecteur. Vous ajoutez votre propre liste de lecture (un lien M3U ou des identifiants Xtream) d'un service que vous avez le droit de regarder, et Lablo la lit. L'application ne contient aucune chaîne, aucune liste de lecture et aucun abonnement.
 
-**Démarre vite.** Lablo s'ouvre sur la dernière chaîne que vous avez regardée. Votre bibliothèque est gardée sur la télé et mise à jour en arrière-plan : vous n'attendez jamais un rechargement.
+**Démarre vite, avec un vrai guide télé.** Lablo s'ouvre sur la dernière chaîne regardée et reste fluide avec de très grandes listes. Parcourez sept jours d'émissions et, quand votre fournisseur offre le rattrapage, regardez les émissions passées, recommencez celle en cours, ou mettez le direct en pause et reculez.
 
-**Un vrai guide télé.** Parcourez jusqu'à sept jours d'émissions dans une grille, allez directement à ce qui joue maintenant et regardez les émissions passées quand votre fournisseur offre le rattrapage.
+**Configuration avec votre téléphone.** Balayez le code à l'écran et tapez votre liste sur votre téléphone, ou sur la télé. Votre téléphone sert ensuite de télécommande et de clavier, et le téléphone de confiance d'un proche peut aider sur la télé d'un parent, de n'importe où, pendant que Lablo est ouvert.
 
-**Configuration avec votre téléphone.** Balayez le code à l'écran, puis tapez ou collez votre liste de lecture sur votre téléphone. Vous pouvez aussi la taper sur la télé. Un membre de la famille peut configurer la télé d'un parent depuis son propre téléphone.
-
-**En français, en anglais, en arabe et en espagnol.** Choisissez la langue de Lablo, peu importe celle de la télé. En arabe, l'écran se lit de droite à gauche et la télécommande suit le sens de lecture. Le clavier à l'écran a ses lettres accentuées et une disposition arabe.
+**En français, en anglais, en arabe et en espagnol.** Choisissez la langue de Lablo, peu importe celle de la télé. En arabe, l'écran se lit de droite à gauche et la télécommande suit.
 
 **Télé en direct, films et séries.**
-- Une liste de catégories qui reste fluide avec de très grandes listes de lecture
-- Touches numériques, chaîne suivante et précédente, retour à la chaîne précédente
-- Plusieurs listes de favoris nommées; masquez, renommez ou renumérotez des chaînes
-- Films et séries avec affiches, reprise, « Continuer à regarder » et épisode suivant
-- Une seule recherche dans les chaînes en direct, les films et les séries, en caractères arabes et latins
+- Une seule recherche dans les chaînes, les films et les séries, en caractères arabes et latins
+- Des listes de favoris nommées; masquez, renommez ou renumérotez des chaînes
+- Reprise, « Continuer à regarder » et épisode suivant
+- Un aperçu de la chaîne en surbrillance à côté de la liste
+- Mes équipes : les émissions à venir qui contiennent une équipe, une émission ou des mots, avec des rappels
+- Les heures de prière de votre ville avec une alerte, une pause ou le son coupé, la date hégirienne et les comptes à rebours du ramadan
+- Des profils avec leurs propres favoris, et un profil Enfants qui ne voit que ce que vous autorisez
+- Des thèmes sombre, clair, contraste élevé et noir, des listes compactes et une grille de chaînes
+- Langue audio et sous-titres, vos propres fichiers de sous-titres, format de l'image et minuterie de veille
+- Une vérification qui vous dit si un problème vient du fournisseur ou de l'application, et qui mesure la vitesse de votre connexion
 
-**De bonnes commandes de lecture.** Choisissez la langue audio et les sous-titres, chargez votre propre fichier de sous-titres, changez le format de l'image, voyez les détails du flux et laissez Lablo se reconnecter quand un flux bloque. Une minuterie de veille demande « Vous regardez toujours? ».
+**Vie privée et sécurité.** Aucune publicité, aucune inscription. Votre liste de lecture et vos identifiants ne quittent la télé que chiffrés, et nos serveurs ne peuvent pas les lire. Une sauvegarde chiffrée ramène vos favoris et paramètres après une réinstallation. Un NIP verrouille des chaînes, et les groupes qui semblent réservés aux adultes sont verrouillés dès le départ.
 
-**L'application ou mon fournisseur?** Une vérification intégrée vous dit si un problème vient du serveur de la liste de lecture ou de l'application.
+**Accessibilité.** Texte plus grand, sous-titres, guide vocal si la télé le permet, et le pointeur de la Magic Remote ou les flèches.
 
-**À vous pour de bon.** Vos favoris, groupes masqués, verrous et historique reviennent après une mise à jour ou une réinstallation, grâce à une sauvegarde chiffrée.
-
-**Contrôle parental.** Verrouillez des catégories ou des chaînes avec un NIP. Les groupes qui semblent réservés aux adultes sont verrouillés dès le départ.
-
-**Votre vie privée d'abord.** Aucune publicité, aucune inscription. L'adresse de votre liste de lecture et vos identifiants ne quittent la télé que chiffrés, et nos serveurs ne peuvent pas les lire.
-
-**Accessibilité.** Texte plus grand, sous-titres et un guide vocal qui lit l'écran (si la télé le permet), et contrôle complet avec le pointeur de la Magic Remote ou les flèches.
+**Vos télés synchronisées.** Les télés d'un même code Lablo gardent les mêmes favoris, listes, modifications de chaînes et paramètres, transmis chiffrés. Vos identifiants et liens ne passent que si vous le choisissez.
 
 **Six semaines pour tout essayer.** Chaque télé a tout Lablo pendant 6 semaines à partir de son installation, avec les jours qui restent affichés dès le premier jour. Pour continuer à regarder ensuite, achetez une licence dans l'application : une passe d'un an ou une licence à vie, chacune payée une seule fois. Il n'y a aucun abonnement, et rien ne se renouvelle automatiquement. Une licence couvre jusqu'à 5 de vos télés, réunies par un code Lablo plutôt que par une adresse courriel. Vous pouvez demander un remboursement dans les 14 jours.
 
@@ -53,7 +51,7 @@ It is in the app's own Quebec French (`apps/tv/src/i18n/fr.ts`): « télé », N
 Lablo ne fournit, ne vend, n'héberge et ne propose de lien vers aucune chaîne, aucun flux, aucune liste de lecture ni aucun abonnement, et n'est affilié à aucun fournisseur de contenu. Vous êtes responsable d'avoir le droit de regarder ce que vous ajoutez. Soutien et avis : lablo.iptv@gmail.com
 
 ## Keywords (LG and Samsung search tags)
-lecteur, liste de lecture, m3u, xtream, guide télé, epg, français, télé en direct, films, séries, favoris
+lecteur, liste de lecture, m3u, xtream, guide télé, epg, français, télé en direct, films, séries, favoris, heures de prière
 
 Do NOT use: any broadcaster, league or provider name; « gratuit » (Lablo is paid); « chaînes gratuites »; « illimité »; « codes »; « revendeur ».
 

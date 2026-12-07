@@ -9,18 +9,53 @@ import { LICENCE_TERMS } from '../packages/protocol/src/legal-common';
  * TVs and the refund's days as the terms state them: `LICENCE_TERMS`, itself pinned to the
  * committed config and to PLAN-2 in legal.test.ts. A change to the trial, the TVs or the refund
  * fails here until the listings follow. Prices never appear: each store shows its own.
+ *
+ * Phase 2's features (step 85d): every listing has a paragraph or a bullet for each of the English
+ * one's, and the long description ends with the sync paragraph, then the paid one. Both go in only
+ * where the lock is on (a Lablo code needs Settings › Licence, which the app hides where the lock is
+ * off), so they sit together at the end, where a store's copy can drop them as one block. Each long
+ * description, the "###" note included, fits Samsung's description field: "up to 4000 characters"
+ * per language (Seller Office's "Entering application information", read 2026-12-07).
  */
 
 const root = join(import.meta.dirname, '..');
 const NBSP = String.fromCharCode(0xa0);
 
-/** Each listing's headings, its paid paragraph's bold title, and its words after the numbers. */
+/** Each listing's headings, its paid and sync paragraphs' bold titles, and its words after the numbers. */
 const LISTINGS = [
-  { file: 'listing-en.md', short: '## Short description', long: '## Long description', title: '**Six weeks to try it all.**', weeks: 'weeks', tvs: 'of your TVs', days: 'days' },
-  { file: 'listing-ar.md', short: '## وصف قصير', long: '## الوصف الكامل', title: '**ستة أسابيع لتجربة كل شيء.**', weeks: 'أسابيع', tvs: 'من أجهزة التلفاز', days: 'يوماً' },
-  { file: 'listing-fr.md', short: '## Short description', long: '## Long description', title: '**Six semaines pour tout essayer.**', weeks: 'semaines', tvs: 'de vos télés', days: 'jours' },
-  { file: 'listing-es.md', short: '## Short description', long: '## Long description', title: '**Seis semanas para probarlo todo.**', weeks: 'semanas', tvs: 'de sus televisores', days: 'días' },
+  { file: 'listing-en.md', short: '## Short description', long: '## Long description', title: '**Six weeks to try it all.**', sync: '**Your TVs in sync.**', weeks: 'weeks', tvs: 'of your TVs', days: 'days' },
+  { file: 'listing-ar.md', short: '## وصف قصير', long: '## الوصف الكامل', title: '**ستة أسابيع لتجربة كل شيء.**', sync: '**أجهزتك متزامنة.**', weeks: 'أسابيع', tvs: 'من أجهزة التلفاز', days: 'يوماً' },
+  { file: 'listing-fr.md', short: '## Short description', long: '## Long description', title: '**Six semaines pour tout essayer.**', sync: '**Vos télés synchronisées.**', weeks: 'semaines', tvs: 'de vos télés', days: 'jours' },
+  { file: 'listing-es.md', short: '## Short description', long: '## Long description', title: '**Seis semanas para probarlo todo.**', sync: '**Sus televisores sincronizados.**', weeks: 'semanas', tvs: 'de sus televisores', days: 'días' },
 ] as const;
+
+/** Samsung Seller Office's description field, per language. */
+const SAMSUNG_DESCRIPTION_MAX = 4000;
+
+/** The long description's paragraphs and bullets, up to its "###" note: each line that opens with a bold title or "- ". */
+function paragraphs(text: string, long: string): string[] {
+  const start = text.indexOf(long);
+  const end = text.indexOf('\n### ', start);
+  expect(start, long).toBeGreaterThan(-1);
+  expect(end, `${long}'s ### note`).toBeGreaterThan(start);
+  return text
+    .slice(start, end)
+    .split('\n')
+    .filter((line) => /^\*\*[^*]+\*\*/.test(line) || line.startsWith('- '));
+}
+
+/** The long description as a store's form gets it: from under its heading to the next "##" one, without the bold and "###" marks. */
+function longDescription(text: string, long: string): string {
+  const start = text.indexOf(long) + long.length;
+  const end = text.indexOf('\n## ', start);
+  return text
+    .slice(start, end === -1 ? undefined : end)
+    .trim()
+    .replaceAll('**', '')
+    .replaceAll('### ', '');
+}
+
+const english = paragraphs(readFileSync(join(root, 'docs', 'store', 'listing-en.md'), 'utf8'), LISTINGS[0].long);
 
 /** "Free" in the four languages (French "gratuit(e)(s)", Spanish "gratis" and "gratuito", Arabic مجاني and مجانية). */
 const FREE = /\bfree\b|\bgratuit|\bgratis\b|مجان/i;
@@ -66,6 +101,20 @@ describe('the store listings (step 85b)', () => {
 
       it('names no price', () => {
         expect(copy).not.toMatch(/[$€£]\s?[0-9]|[0-9]\s?(USD|CAD|AED|SAR)\b/);
+      });
+
+      it("has a paragraph or a bullet for each of the English listing's (step 85d)", () => {
+        expect(paragraphs(text, listing.long)).toHaveLength(english.length);
+      });
+
+      it('ends its long description with the sync paragraph, then the paid one', () => {
+        const titles = paragraphs(text, listing.long).slice(-2);
+        expect(titles[0]?.startsWith(listing.sync), titles[0]).toBe(true);
+        expect(titles[1]?.startsWith(listing.title), titles[1]).toBe(true);
+      });
+
+      it("fits Samsung's description field, the lock's paragraphs included", () => {
+        expect(longDescription(text, listing.long).length).toBeLessThanOrEqual(SAMSUNG_DESCRIPTION_MAX);
       });
     });
   }
