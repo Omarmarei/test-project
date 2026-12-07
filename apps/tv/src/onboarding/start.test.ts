@@ -17,7 +17,8 @@ describe('startPoint', () => {
   it('comes back in the language picked by a start that did not finish; unknown languages are ignored', () => {
     expect(startPoint(loaded({ sources: [], onboarding: { language: 'ar' } })).language).toBe('ar');
     expect(startPoint(loaded({ sources: [], onboarding: { language: 'fr' } })).language).toBe('fr');
-    expect(startPoint(loaded({ sources: [], onboarding: { language: 'es' } })).language).toBeNull();
+    expect(startPoint(loaded({ sources: [], onboarding: { language: 'es' } })).language).toBe('es');
+    expect(startPoint(loaded({ sources: [], onboarding: { language: 'de' } })).language).toBeNull();
     expect(startPoint(loaded({ sources: [] })).language).toBeNull();
     expect(startPoint({ doc: { v: 1, favourites: [] }, newer: false, migratedFrom: null })).toEqual({ screen: 'onboarding', language: null, resume: null });
   });

@@ -62,6 +62,7 @@ export const APP_LAZY: LazyRule = {
     { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts'] },
     { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts'] },
     { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts'] },
+    { file: 'es.js', only: ['apps/tv/src/i18n/es.ts'] },
     { file: 'cities.js', only: ['apps/tv/src/cities/'] },
     { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts', 'packages/core/src/qr.licence.ts'] },
     { file: 'remote.js', only: ['apps/tv/src/remote/', 'apps/tv/src/i18n/en-remote.ts', 'packages/core/src/qr.ts'] },

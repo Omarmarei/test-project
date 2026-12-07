@@ -73,8 +73,9 @@ export async function toSourceTypes(remote: RemoteDriver, query: string, consent
   const onboarding = page.getByTestId('onboarding');
   await expect(onboarding).toHaveAttribute('data-ready', 'true');
   const ar = /locale=ar/.test(query);
-  // The TV's language is focused first, in LANGUAGES' order (en, ar, fr; step 84c's French).
-  await remote.expectFocus(ar ? 'language/languages/1' : /locale=fr/.test(query) ? 'language/languages/2' : 'language/languages/0');
+  // The TV's language is focused first, in LANGUAGES' order (en, ar, fr, es; steps 84c and 84d).
+  const at = ar ? 1 : /locale=fr/.test(query) ? 2 : /locale=es/.test(query) ? 3 : 0;
+  await remote.expectFocus(`language/languages/${at}`);
   await remote.go('OK', 'disclaimer/actions/0');
   await remote.go('OK', 'consent/actions/0');
   if (atConsent !== undefined) await atConsent();

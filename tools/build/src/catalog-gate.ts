@@ -8,11 +8,12 @@ import path from 'node:path';
  *
  * A drafted catalog carries its mark in its own file, `export const CATALOG_DRAFT = true;`; the
  * reviewer's pass sets it to `false`. The file is read as text (this tool imports no workspace
- * package). A catalog joins `DRAFTED_CATALOGS` in the step that drafts it (es.ts in 84d).
+ * package). A catalog joins `DRAFTED_CATALOGS` in the step that drafts it (fr.ts in 84c, es.ts in
+ * 84d).
  */
 
 /** The drafted catalogs, from the repo's root. */
-export const DRAFTED_CATALOGS: readonly string[] = ['apps/tv/src/i18n/fr.ts'];
+export const DRAFTED_CATALOGS: readonly string[] = ['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/es.ts'];
 
 /** What stops a release in `source` (the catalog `file`'s text); [] when nothing does. */
 export function catalogReleaseProblems(file: string, source: string): string[] {

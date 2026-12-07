@@ -111,5 +111,13 @@ The harness checks both lines on every engine, each against a control without is
 
 **Consequences.** fr.js is 67.0 of its 200 KB; main.js 480.4 of 500 KB on Tizen (+0.6: the third title and name); the lab 459.0. A third language moves the remote's paths: in the right-to-left dialog, LEFT from Arabic reaches French, and the gallery's button goes English → Arabic → French → English. catalogs.test checks French's keys, arguments, `one`/`many`/`other` plurals, fr-CA placeholders, typography and words; `e2e/language.spec.ts` starts a fr-CA TV in French.
 
+### Spanish (RELAY step 84d, 2026-12-07)
+**Decision.** Spanish is offered, the last of the four: `LANGUAGES` is `['en', 'ar', 'fr', 'es']`, and so is the phone helper's `RELAY_APP_LANGS`. helper-prefs' `relayLang` now passes the language through; its type keeps the two lists in step.
+- **The catalog is `es.ts`, in the lazy file es.js** (`APP_LAZY`), loaded through `LANGUAGE_FILES` like ar and fr. `language-files.lab.ts` stays Arabic alone.
+- **US Latin American Spanish, written as a draft** for US Hispanic viewers. Formal "usted". Latin American words: presionar, correo electrónico, PIN, vincular, subir/descargar. The TV is "televisor" (masculine) throughout, and Live TV is "TV en vivo". Catch-up is "diferido", Settings "Configuración", Back "Atrás". Every question opens with ¿ and every exclamation with ¡; quotes are “ ”; no U+00A0. Plurals give `one`, `many` (exact millions, "1,000,000 de canales") and `other`; es-US groups digits with commas. Agents drafted it in three parts, and a native reviewer checks it in 84h.
+- **The draft can't ship:** es.ts carries `CATALOG_DRAFT = true` and is in `DRAFTED_CATALOGS`, so `build:tv --release` and `release:check` name both catalogs.
+
+**Consequences.** es.js is 65.7 of its 200 KB; main.js 480.5 of 500 KB on Tizen (+0.1); the lab unchanged at 459.0. A fourth language moves the remote's paths again: in the right-to-left dialog, LEFT from Arabic reaches French, then Spanish, and the gallery's button goes English → Arabic → French → Spanish → English. catalogs.test checks Spanish's keys, arguments, plurals, es-US placeholders and counts, typography and words (no tú forms, "email" or "pulse"; "televisor"); `e2e/language.spec.ts` starts an es-US TV in Spanish.
+
 ### Reversing the digit default
 Set `DEFAULT_DIGITS = 'arab'` in `packages/ui/src/i18n/format.ts`, or pass `{ digits: 'arab' }` from a settings screen through `resolveLocale`. Nothing else changes: the formatters, tests and fonts (U+0660–066C are in the Arabic subset) already handle it.

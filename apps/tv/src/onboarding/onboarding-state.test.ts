@@ -116,7 +116,7 @@ describe('onboarding by remote (RELAY step 13a)', () => {
   it('walks from the language to the form, one screen per OK', () => {
     const s = setup();
     expect(s.at()).toBe('language · languages 0');
-    expect(LANGUAGES).toEqual(['en', 'ar', 'fr']);
+    expect(LANGUAGES).toEqual(['en', 'ar', 'fr', 'es']);
     s.press('RIGHT');
     expect(s.at()).toBe('language · languages 1');
     s.press('OK');
@@ -293,8 +293,9 @@ describe('the languages as a list (RELAY step 84a2)', () => {
     expect(setup({ offered: THREE, initial: { language: 'fr' } }).at()).toBe('language · languages 2');
     // A saved language no longer offered: none picked.
     expect(setup({ offered: THREE, initial: { language: 'es' } }).ob.language.value).toBeNull();
-    expect(setup({ initial: { language: 'es' } }).ob.language.value).toBeNull();
+    expect(setup({ offered: ['en', 'ar'], initial: { language: 'fr' } }).ob.language.value).toBeNull();
     expect(setup({ initial: { language: 'fr' } }).ob.language.value).toBe('fr');
+    expect(setup({ initial: { language: 'es' } }).ob.language.value).toBe('es');
     expect(setup().ob.offered).toBe(LANGUAGES);
   });
 
@@ -377,10 +378,10 @@ describe('the languages as a list (RELAY step 84a2)', () => {
   });
 
   it('orders the titles with the TV’s language first, when it is offered', () => {
-    expect(titleLanguages('ar')).toEqual(['ar', 'en', 'fr']);
-    expect(titleLanguages('en')).toEqual(['en', 'ar', 'fr']);
-    expect(titleLanguages('fr')).toEqual(['fr', 'en', 'ar']);
-    expect(titleLanguages('es')).toEqual(['en', 'ar', 'fr']);
+    expect(titleLanguages('ar')).toEqual(['ar', 'en', 'fr', 'es']);
+    expect(titleLanguages('en')).toEqual(['en', 'ar', 'fr', 'es']);
+    expect(titleLanguages('fr')).toEqual(['fr', 'en', 'ar', 'es']);
+    expect(titleLanguages('es')).toEqual(['es', 'en', 'ar', 'fr']);
     expect(titleLanguages('fr', ['en', 'ar'])).toEqual(['en', 'ar']);
     expect(titleLanguages('fr', THREE)).toEqual(['fr', 'en', 'ar']);
     expect(titleLanguages('ar', THREE)).toEqual(['ar', 'en', 'fr']);
@@ -391,7 +392,8 @@ describe('the languages as a list (RELAY step 84a2)', () => {
     expect(offeredLanguage('ar')).toBe('ar');
     expect(offeredLanguage('en')).toBe('en');
     expect(offeredLanguage('fr')).toBe('fr');
-    expect(offeredLanguage('es')).toBe('en');
+    expect(offeredLanguage('es')).toBe('es');
+    expect(offeredLanguage('de')).toBe('en');
     expect(offeredLanguage('fr', ['en', 'ar'])).toBe('en');
     expect(offeredLanguage('')).toBe('en');
     expect(offeredLanguage('fr', THREE)).toBe('fr');

@@ -177,12 +177,14 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       // Laid out the TV's way from the first screen: its language's file loads behind the spinner.
       await expect(page.locator('html')).toHaveAttribute('dir', dir);
       await expect(root).toHaveAttribute('data-language', language);
-      // The TV's language's title first, then the others in the screen's order (French: step 84c).
+      // The TV's language's title first, then the others in the screen's order (French: step 84c;
+      // Spanish: 84d).
       const titles = ar ? ['اختر لغتك', 'Choose your language'] : ['Choose your language', 'اختر لغتك'];
-      await expect(page.locator('[data-testid^="choose-"]')).toHaveText([...titles, 'Choisissez votre langue']);
+      await expect(page.locator('[data-testid^="choose-"]')).toHaveText([...titles, 'Choisissez votre langue', 'Elija su idioma']);
       await expect(page.getByTestId('language-en')).toHaveText('English');
       await expect(page.getByTestId('language-ar')).toHaveText('العربية');
       await expect(page.getByTestId('language-fr')).toHaveText('Français');
+      await expect(page.getByTestId('language-es')).toHaveText('Español');
       await checkScreen(page, `${locale}-language`);
 
       await remote.press('OK');
@@ -400,7 +402,7 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar-US');
     // Every title still offers itself: Arabic is the app's language now (its file loaded at the
     // start, step 84a2), English the TV's, so first; then the others in the screen's order.
-    await expect(page.locator('[data-testid^="choose-"]')).toHaveText(['Choose your language', 'اختر لغتك', 'Choisissez votre langue']);
+    await expect(page.locator('[data-testid^="choose-"]')).toHaveText(['Choose your language', 'اختر لغتك', 'Choisissez votre langue', 'Elija su idioma']);
     await remote.press('OK');
     await expect(page.getByTestId('onboarding-title')).toHaveText('لابلو مشغّل وسائط');
   });

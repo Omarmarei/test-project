@@ -47,9 +47,10 @@ import { createRestoreCode } from './restore-code';
 /**
  * The languages offered (onboarding, Settings › Language, the phone helper), in the order the
  * language screen shows them. A language joins only in the step that adds its catalog (RELAY 84c,
- * 84d), so nothing offers a language that would show English. French joined in 84c.
+ * 84d), so nothing offers a language that would show English. French joined in 84c, Spanish in
+ * 84d.
  */
-export const LANGUAGES: readonly Language[] = ['en', 'ar', 'fr'];
+export const LANGUAGES: readonly Language[] = ['en', 'ar', 'fr', 'es'];
 
 /**
  * The language screen's titles (RELAY step 84a2): the TV's language first when it is offered, then

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AR } from './ar';
 import type { MessageKey } from './en';
 import { ENGLISH as EN } from './english';
+import { CATALOG_DRAFT as ES_DRAFT, ES } from './es';
 import { CATALOG_DRAFT, FR } from './fr';
 import { LANGUAGES } from '../onboarding/onboarding-state';
 import { CHOOSE_LANGUAGE, LANGUAGE_NAMES, appI18n, languageTag, stepLanguage } from './index';
@@ -68,7 +69,7 @@ describe('the catalogs', () => {
 
   it('keeps bidi controls out of the catalogs (the runtime adds the isolates)', () => {
     for (const key of KEYS) {
-      expect(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(EN[key] + AR[key] + FR[key]), key).toBe(false);
+      expect(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(EN[key] + AR[key] + FR[key] + ES[key]), key).toBe(false);
     }
   });
 });
@@ -136,6 +137,79 @@ describe('the French catalog (RELAY step 84c)', () => {
   });
 });
 
+describe('the Spanish catalog (RELAY step 84d)', () => {
+  afterEach(() => {
+    delete LOADED.es;
+  });
+
+  it('has every key of the English, and carries the mark of a draft for its native reviewer (84h)', () => {
+    expect(Object.keys(ES).sort()).toEqual([...KEYS].sort());
+    // tools/build/src/catalog-gate.ts refuses a release while it is true.
+    expect(ES_DRAFT).toBe(true);
+  });
+
+  it.each(KEYS)('%s parses in Spanish with the same arguments, each plural giving one, many and other', (key) => {
+    const english = messageArguments(parseMessage(EN[key])).sort();
+    expect(messageArguments(parseMessage(ES[key])).sort()).toEqual(english);
+    const plurals = pluralBranches(parseMessage(ES[key]));
+    expect(plurals.length).toBe(pluralBranches(parseMessage(EN[key])).length);
+    for (const line of plurals) {
+      const branches = (line.split(': ')[1] ?? '').split(' ');
+      expect(PLURAL_CATEGORIES.es.filter((c) => branches.indexOf(c) < 0), line).toEqual([]);
+    }
+  });
+
+  it.each(KEYS)('%s fills every placeholder in es-US and has no Arabic letters', (key) => {
+    LOADED.es = ES;
+    const text = appI18n('es-US').t(key, sampleArgs(key));
+    expect(text, text).not.toMatch(/[{}#]/);
+    expect(ARABIC_LETTER.test(text), text).toBe(false);
+  });
+
+  it('writes Spanish typography: ¿…? and ¡…! paired, no space before ? ! : ; or after ¿ ¡, “ ” for quotes, no U+00A0', () => {
+    const nbsp = String.fromCharCode(0x00a0);
+    const wrong: string[] = [];
+    for (const key of KEYS) {
+      const text = ES[key];
+      const times = (mark: string): number => text.split(mark).length - 1;
+      if (times('¿') !== times('?')) wrong.push(`${key}: ¿ and ? unpaired`);
+      if (times('¡') !== times('!')) wrong.push(`${key}: ¡ and ! unpaired`);
+      if (times('“') !== times('”')) wrong.push(`${key}: “ and ” unpaired`);
+      if (/\s[?!:;]/.test(text)) wrong.push(`${key}: a space before ? ! : or ;`);
+      if (/[¿¡]\s/.test(text)) wrong.push(`${key}: a space after ¿ or ¡`);
+      if (text.indexOf('"') !== -1) wrong.push(`${key}: an ASCII double quote`);
+      if (text.indexOf(nbsp) !== -1 || /[«»]/.test(text)) wrong.push(`${key}: U+00A0 or « »`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('says "usted" and US Spanish\'s words: no tú forms, no "email" or "pulse", and the TV is "televisor"', () => {
+    // Whole words only (a JS \b counts á as a boundary); the arguments' names are left out.
+    const whole = (words: string) => new RegExp(`(^|[^\\p{L}])(${words})(?![\\p{L}])`, 'iu');
+    const informal = whole('tú|tu|tus|te|ti|contigo|presiona|pulsa|elige|escribe|ingresa|agrega|vuelve|intenta|selecciona');
+    const word = whole('e-?mail|pulse|pulsar|tele|televisión|la TV|el TV|esta TV|este TV|su TV');
+    const wrong = KEYS.filter((key) => {
+      const text = ES[key].replace(/\{[^{}]*\}/g, '');
+      return informal.test(text) || word.test(text);
+    });
+    expect(wrong.map((key) => `${key}: ${ES[key]}`)).toEqual([]);
+    expect(KEYS.filter((key) => /televisor/.test(ES[key])).length).toBeGreaterThan(90);
+  });
+
+  it('counts in Spanish: 0 plural, 1 singular, exact millions with "de", in es-US digits (comma groups)', () => {
+    LOADED.es = ES;
+    const t = appI18n('es-US').t;
+    const count = (n: number): string => stripIsolates(t('gallery.channelCount', { n }));
+    const many = count(2).split(' ')[1];
+    expect(count(0)).toBe(`0 ${many}`);
+    expect(count(1)).toMatch(/^1 \S+$/);
+    expect(count(1)).not.toBe(`1 ${many}`);
+    expect(count(1_234)).toBe(`1,234 ${many}`);
+    expect(count(1_000_000)).toBe(`1,000,000 de ${many}`);
+    expect(count(1_500_000)).toBe(`1,500,000 ${many}`);
+  });
+});
+
 describe('the language switch', () => {
   it('names each language in its own script', () => {
     expect(LANGUAGE_NAMES.en).toBe('English');
@@ -161,9 +235,15 @@ describe('the language switch', () => {
     ['ar', 'AE', 'fr-AE'],
     ['ar', null, 'fr'],
     ['en-XA', 'SA', 'ar'],
-  ])("steps the gallery's %s (TV country %s) to %s, keeping the region (en, ar, fr since step 84c)", (tag, country, expected) => {
+  ])("steps the gallery's %s (TV country %s) to %s, keeping the region (en, ar, fr, es since step 84d)", (tag, country, expected) => {
     const locale = appI18n(resolveLocale(tag, { country })).locale;
     expect(languageTag(stepLanguage(locale.language, 1, LANGUAGES), locale)).toBe(expected);
+  });
+
+  it("steps the gallery's French to Spanish and Spanish back to English (RELAY step 84d)", () => {
+    expect(LANGUAGES).toEqual(['en', 'ar', 'fr', 'es']);
+    expect(stepLanguage('fr', 1, LANGUAGES)).toBe('es');
+    expect(stepLanguage('es', 1, LANGUAGES)).toBe('en');
   });
 
   it('steps round a list of any length, a language not in it counting as the first (RELAY step 84a2)', () => {

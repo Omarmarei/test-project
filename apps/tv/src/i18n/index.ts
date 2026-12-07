@@ -15,7 +15,8 @@ export type FileLanguage = Exclude<Language, 'en'>;
 
 /**
  * How each language's file loads: a dynamic `import()`, which the TV build makes `<language>.js`.
- * A language with no file yet (French and Spanish until RELAY steps 84c and 84d) shows English.
+ * A language with no file shows English: the app has every one since RELAY step 84d, Lablo Lab
+ * Arabic alone (./language-files.lab.ts).
  */
 export type LanguageFiles = { readonly [L in FileLanguage]?: () => Promise<Catalog<MessageKey>> };
 
@@ -89,7 +90,7 @@ export function createLanguages(files: LanguageFiles, loaded: LoadedCatalogs, ti
   };
 }
 
-/** The app's: ar.js and fr.js (./language-files.ts; the lab's has Arabic alone). */
+/** The app's: ar.js, fr.js and es.js (./language-files.ts; the lab's has Arabic alone). */
 const languages = createLanguages(LANGUAGE_FILES, LOADED);
 
 /** Loads `language`'s catalog for a screen about to paint in it; answers the language that will show. */

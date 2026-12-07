@@ -43,14 +43,15 @@ describe('Settings › "Language" (RELAY step 38d2)', () => {
       ['en', 0],
       ['ar', 1],
       ['fr', 2],
+      ['es', 3],
     ] as const) {
       const t = setup(shown);
-      expect(t.choice.languages).toEqual(['en', 'ar', 'fr']);
+      expect(t.choice.languages).toEqual(['en', 'ar', 'fr', 'es']);
       expect(t.choice.under.value).toBeNull();
       t.choice.open();
       expect(t.current).toHaveBeenCalledTimes(1);
       expect(t.nav.top.id).toBe(LANGUAGE_SCREEN);
-      expect(t.nav.top.zone('languages')).toMatchObject({ kind: 'list', axis: 'horizontal', count: 3 });
+      expect(t.nav.top.zone('languages')).toMatchObject({ kind: 'list', axis: 'horizontal', count: 4 });
       expect(t.at()).toBe(`language · languages ${index}`);
       // The settings' list paints under it, on its row.
       expect(t.choice.under.value).toBe(t.settings);
@@ -79,12 +80,14 @@ describe('Settings › "Language" (RELAY step 38d2)', () => {
     t.nav.setDir('rtl');
     t.choice.open();
     expect(t.at()).toBe('language · languages 1');
-    // Right to left: "English", the first, is to the right; "Français", the last, to the left.
+    // Right to left: "English", the first, is to the right; "Español", the last, to the left.
     t.press('LEFT');
     expect(t.at()).toBe('language · languages 2');
     t.press('LEFT');
-    expect(t.at()).toBe('language · languages 2');
-    t.press('RIGHT');
+    expect(t.at()).toBe('language · languages 3');
+    t.press('LEFT');
+    expect(t.at()).toBe('language · languages 3');
+    t.press('RIGHT', 'RIGHT');
     expect(t.at()).toBe('language · languages 1');
     t.press('RIGHT');
     expect(t.at()).toBe('language · languages 0');
@@ -109,7 +112,7 @@ describe('Settings › "Language" (RELAY step 38d2)', () => {
   });
 
   it('focuses the first language when the one on show isn’t listed', () => {
-    const t = setup('es' as Language);
+    const t = setup('de' as Language);
     t.choice.open();
     expect(t.at()).toBe('language · languages 0');
     t.press('OK');
