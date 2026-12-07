@@ -416,17 +416,22 @@
   margin: 0.5rem 0 0;
 }
 
-/* Save and Cancel side by side: each half while its words fit, else its own width. */
+/*
+ * Save and Cancel side by side: each half while its words fit, else its own width; one under the
+ * other, each the whole width, when the two can't share a line (French or Spanish in a wide font,
+ * RELAY step 84f2).
+ */
 .phone__pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(max-content, 1fr));
-  column-gap: 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   margin: 0.75rem 0 0;
 }
 
 .phone__pair .phone__button,
 .phone__pair .phone__act {
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: max-content;
   margin: 0;
   text-align: center;
 }

@@ -116,9 +116,10 @@ import { misfits } from './text-fit';
  * the typed tests' from 203.0.113.x, the latency test's from a /64 of 2001:db8:78b2::/48, the
  * keyboard's from a /64 of 2001:db8:78c0::/48, the search's from a /64 of 2001:db8:78d::/48,
  * the lineup's from one of 2001:db8:78e::/48, the edits' from one of 2001:db8:78f::/48 (above
- * e2e/remote-page-api.spec.ts's: 78f2a's at 0x200 + seed, 78f2b's at 0x300 + seed), the
- * helper's question's from one of 2001:db8:79a2::/48, and the phone page's helper's from one of
- * 2001:db8:79a3::/48 (above e2e/remote-page-api.spec.ts's, at 0x100 · n + seed). The helper
+ * e2e/remote-page-api.spec.ts's English and Arabic, below its French and Spanish at 0x1000 and
+ * 0x2000 + seed: 78f2a's at 0x200 + seed, 78f2b's at 0x300 + seed), the helper's question's from
+ * one of 2001:db8:79a2::/48, and the phone page's helper's from one of 2001:db8:79a3::/48 (between
+ * the same, at 0x100 · n + seed). The helper
  * listener's (step 79b3a) and what the TV shows of its helpers (step 79b3b) share
  * 2001:db8:79b3::/48: 79b3a's at 0x100 + seed, 79b3b's at 0x100 · (n + 1) + seed, its second
  * helper 0x80 above. The helper's page's (step 79c2) are a /64 of 2001:db8:79c2::/48 at 0x100 · n
