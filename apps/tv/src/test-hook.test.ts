@@ -6,7 +6,7 @@ import type { AlertSpec } from './alerts/alert-host';
 import { ALERT_PRIORITY } from './alerts/alert-host';
 import { createFocusDemo } from './focus-demo';
 import type { LicenceView } from './licence/licence-schedule';
-import { appI18n } from './i18n';
+import { appI18n, loadLanguage } from './i18n';
 import type { ConfigHookSource, TestHookTarget } from './test-hook';
 import { configView, focusPath, installTestHook, testAlert } from './test-hook';
 
@@ -228,6 +228,30 @@ describe('the config in the test hook (step 30c1)', () => {
     expect(shown[0]!.text(appI18n('ar-SA'))).toEqual({ title: 'قريبًا', message: 'برنامج', labels: ['شاهد', 'لاحقًا'] });
     // The pseudo-locale reads English.
     expect(shown[0]!.text(appI18n('en-XA')).title).toBe('Soon');
+  });
+
+  it("reads a test alert's French and Spanish words in those languages (step 84f), each only its own", async () => {
+    // Their catalogs loaded, as a French or Spanish TV's first screen has them.
+    expect(await loadLanguage('fr')).toBe('fr');
+    expect(await loadLanguage('es')).toBe('es');
+    const plain = testAlert({ id: 'two', title: { en: 'Soon', ar: 'قريبًا' }, message: { en: 'A programme', ar: 'برنامج' }, actions: [{ id: 'watch', label: { en: 'Watch', ar: 'شاهد' } }] });
+    expect(plain.text(appI18n('fr-CA'))).toEqual({ title: 'Soon', message: 'A programme', labels: ['Watch'] });
+    expect(plain.text(appI18n('es-US'))).toEqual({ title: 'Soon', message: 'A programme', labels: ['Watch'] });
+    const words = (en: string, ar: string, fr: string, es: string) => ({ en, ar, fr, es });
+    const spec = testAlert({
+      id: 'four',
+      title: words('Soon', 'قريبًا', 'Bientôt', 'Pronto'),
+      message: words('A programme', 'برنامج', 'Une émission', 'Un programa'),
+      actions: [{ id: 'watch', label: words('Watch', 'شاهد', 'Regarder', 'Ver') }],
+    });
+    expect(spec.text(appI18n('fr-CA'))).toEqual({ title: 'Bientôt', message: 'Une émission', labels: ['Regarder'] });
+    expect(spec.text(appI18n('es-US'))).toEqual({ title: 'Pronto', message: 'Un programa', labels: ['Ver'] });
+    expect(spec.text(appI18n('en-US'))).toEqual({ title: 'Soon', message: 'A programme', labels: ['Watch'] });
+    expect(spec.text(appI18n('ar-SA'))).toEqual({ title: 'قريبًا', message: 'برنامج', labels: ['شاهد'] });
+    // Spanish alone given: a French UI still reads the English, never the Spanish.
+    const spanishOnly = testAlert({ id: 'es', title: { en: 'Soon', ar: 'قريبًا', es: 'Pronto' }, message: { en: 'M', ar: 'م' }, actions: [] });
+    expect(spanishOnly.text(appI18n('fr-CA')).title).toBe('Soon');
+    expect(spanishOnly.text(appI18n('es-US')).title).toBe('Pronto');
   });
 
   it('gives a test alert the normal priority and no time unless it says, and refuses a bad one', async () => {
