@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 383 opening prompt (written by leg 382, 2026-12-07)
+# Lablo IPTV: relay leg 384 opening prompt (written by leg 383, 2026-12-07)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 
@@ -8,89 +8,129 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
 
 ## Status
-- **Legs 1-381:** every step up to 84a2 is merged (PR #387 = `a821108`).
-- **Leg 382 (this one): 84b finished, merged and ticked.**
-  - PR #388 = merge `7a27e3f`, covering the track languages (leg 381, `ecfbc3b`) and the keyboard's accents page (`4f4ca22`). 10/10 checks on the first run.
-  - Mutation 38/38 for 84b (17 track, 21 keyboard).
-  - Tick and log row: `1b63497`, pushed.
-- **Your step: 84c, the fr-CA catalog.** Read RELAY.md **4666-4675** (the step), then **4585-4597** (step 84's formats and "Choices Omar can change": formal "vous", Quebec words, « » with U+00A0, the review mark the release build refuses).
+- **Legs 1-382:** every step up to 84b is merged (PR #388 = `7a27e3f`).
+- **Leg 383 (this one): 84c is partial.** It is built, green and committed as `efea11c`, but not yet mutated, not fully e2e-checked and not in a PR. The context check fired at 301k.
+- **Your step: finish 84c.** Read RELAY.md **4666-4689**: the step, then "Partial, leg 383" with its "Left, in order" list. Read nothing else of step 84 unless a pointer below sends you there.
 - **81h stays unticked** (`[needs TV]`, option C).
-- **The Samsung smoke** is next due at leg 385.
+- **The Samsung smoke** is due at leg 385: the next leg after you, if it answers by itself.
 
-## What 84b built (so you don't re-derive it)
-- Track languages ar, en, fr, es: Settings › Player (`TRACK_CHOICES`, `apps/tv/src/settings/player-settings.ts:78`), `trackPreferences` (`apps/tv/src/player/app-player.ts:73`: chosen audio, UI language, English, then Arabic), `RELAY_SUBTITLE_LANGS` (`packages/protocol/src/relay-frames.ts:128`), the phone helper's `helper.prefs.fr`/`.es`.
-- The own keyboard's accents page (`packages/ui/src/focus/keyboard-layouts.ts`):
-  - an "àé" key beside "ع" on the Latin page of a name or password field (`KeyAction`/`LayoutName` `accents`);
-  - rows à á â æ ç è é ê ë / í î ï ñ ó ô œ ÿ / ù ú û ü ¿ ¡, then "abc" back;
-  - `hasCapitals` (latin and accents) drives Shift for one capital;
-  - `keyboard.accents` is in en.ts and ar.ts. **84c's fr.ts needs it too** (tsc checks every key).
-  - fr and es open on the Latin page (`startLayout`, pinned by a test).
+## What 84c built (so you don't re-derive it)
+- **`apps/tv/src/i18n/fr.ts`:** 1,089 keys in Quebec French: formal "vous", courriel, NIP, jumeler, téléverser, and the TV is "télé" (feminine) everywhere.
+  - OQLF typography: « » with U+00A0 inside, U+00A0 before `:` and `%`, no space before `; ! ?`.
+  - Plurals give `one`/`many`/`other`, and `many` uses "de".
+  - `export const CATALOG_DRAFT = true;` is the review mark.
+  - The file is ordered as en.ts, then en-settings, then licence + remote + viewers, with a comment before each part.
+- **Loaders:** `apps/tv/src/i18n/language-files.ts` (`LANGUAGE_FILES`: ar, fr). `index.ts` now calls `createLanguages(LANGUAGE_FILES, LOADED)`.
+- **Lablo Lab:** `language-files.lab.ts` (Arabic alone) replaces it in the lab build through `LAB_SWAPS` (`tools/build/src/bundle.ts`; build-tv passes `swaps: target === 'lab' ? STORE_SWAPS.concat(LAB_SWAPS) : STORE_SWAPS`).
+  - **Why:** the lab is one file, and fr.js inlined took it to 526.1 of 500 KB. Now it is 459.0.
+- **The release gate:** `tools/build/src/catalog-gate.ts` (`DRAFTED_CATALOGS = ['apps/tv/src/i18n/fr.ts']`, `catalogReleaseProblems`, `checkCatalogRelease`), called by `build-tv.ts --release` and `release-check.ts`. 84d adds es.ts to the list.
+- **Offered:**
+  - `LANGUAGES = ['en','ar','fr']` (`onboarding-state.ts:52`);
+  - `RELAY_APP_LANGS` gains fr (`relay-frames.ts:127`);
+  - `relayLang` keeps fr (`helper-prefs.ts:26`);
+  - `APP_LAZY` has `fr.js`;
+  - the Buy screen's "payment screens are in English" line shows for every language but English (`BuyScreens.tsx:126`).
+- **Tests:**
+  - catalogs.test's French block: keys, arguments, plurals, fr-CA placeholders, typography, no tu/e-mail/PIN, counts.
+  - catalog-gate.test.
+  - languages.test: fr.js loads; Spanish still answers `en`.
+  - bundle.test pins `LAB_SWAPS` and both loader lists, read as text.
+  - Two-language expectations moved to three everywhere.
+  - e2e:
+    - `language.spec.ts:251`: a fr-CA TV starts in French, survives a restart, and goes to English and back.
+    - `switchFrom` walks the dialog button by button.
+    - `e2e/onboard.ts`' `toSourceTypes` expects focus `languages/2` on a `locale=fr` start.
+    - onboarding.spec's titles are three.
 
 ## Read first (narrow: memory relay-leg-context-budget)
-1. RELAY.md **4666-4675** (84c) and **4585-4597** (84's choices). Not the whole step 84.
-2. `apps/tv/src/i18n/ar.ts` (1,168 lines): the model for fr.ts. Read its head and a slice, not all of it.
-3. `apps/tv/src/i18n/index.ts` around line 89 (`files`), `loaded.ts`, `english.ts`; `tools/build/src/lazy-files.ts` around line 58 (`APP_LAZY`). Verify these pointers first: they come from the plan.
-4. `apps/tv/src/i18n/catalogs.test.ts` (plurals `one`/`many`/`other`), `languages.test.ts`.
-5. Memory: **iptv-i18n-on-demand** (catalog loading, `pickedLocale`, French spaces), **parallel-review-agents-stall**, **iptv-store-build-test-copy** (a new lazy file in `APP_LAZY`, one loading-screen id per lazy file).
+1. RELAY.md **4666-4689** (84c and its partial note).
+2. `artifacts/mutate84c.py` (gitignored, 170 lines): the list, lines 44-75.
+3. Memory: **iptv-i18n-on-demand** (its leg-383 paragraph), **mutation-script-windows**, **iptv-text-fit-check**, **iptv-repo-public-lablo**, **gh-pr-checks-watch-race**.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status` shows nothing but gitignored files.
-   - `log --oneline -3` is `<this handover's commit>`, `1b63497`, `7a27e3f`.
+   - `log --oneline -3` is `<this handover's commit>`, `efea11c`, `199a102`.
    - `origin/main` is `7a27e3f`.
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before pnpm or node tools.
-2. **Draft fr.ts** in three parts with up to three background agents (en.ts; en-settings.ts; en-licence + en-remote + en-viewers), then assemble it in en's key order.
-   - `FR: Catalog<MessageKey>`: every key, so tsc checks it.
-   - Formal "vous", Quebec words (*courriel*), « » with U+00A0. Build U+00A0 with `String.fromCharCode(0x00a0)` or the raw character, never a backslash-u escape in Write/Edit.
-   - Plurals give `one`, `many`, `other`.
-   - Save each agent's draft to a file as it lands.
-3. **Wire it:**
-   - `files.fr` and `{ file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts'] }` in `APP_LAZY`;
-   - `'fr'` in `LANGUAGES` and `RELAY_APP_LANGS`;
-   - the review mark and its release-build refusal (like `LEGAL_DRAFT` in `tools/build/src/legal-gate.ts`);
-   - check `BuyScreens.tsx:126`'s Arabic-only line for French.
-   - Each unit test that loads French sets `LOADED.fr` and restores it.
-4. **Tests:** every key present; an e2e where a `fr-CA` TV starts in French; `catalogs.test.ts` plurals. Write the mutants first (`artifacts/mutate84c.py`; copy the runner from `artifacts/mutate84b.py`).
-5. **Checks:** full unit suite, typecheck, lint, rights-names, e2e (language, onboarding, anything the new language touches), `pnpm build:tv` sizes (fr.js under 200 KB, main.js under 500).
-6. **The PR routine** (Working rules), then tick 84c with its log row.
-- 84c is large (about 1,150 keys). If the context check comes first, make a mid-step stop: commit the green parts, and write what is left under 84c in RELAY.
+2. **e2e not yet run** (`dist/tv` was built from `efea11c`'s code, so tv-bundle can run without a rebuild):
+   - `e2e/tv-bundle.spec.ts` (the store copy, with fr.js present);
+   - `e2e/keyboard.spec.ts`;
+   - `e2e/text-fit.spec.ts`: Settings' language line is now "English · العربية · Français"; check it at Larger text in en and ar;
+   - `e2e/phone-remote-api.spec.ts`.
+   Fix what breaks.
+3. **Fix the mutation list before running it** (`artifacts/mutate84c.py`):
+   - **Both controls' pattern is gone:** `' * The app\'s: ar.js and fr.js'` no longer exists, because index.ts's comment is now `/** The app's: ar.js and fr.js (./language-files.ts; the lab's has Arabic alone). */`. Point both controls at a comment in `language-files.ts`.
+   - **`u-i01`, `u-i02`, `e-i01` target `FILE_LINE` in index.ts, but the loaders moved.** Retarget them to `language-files.ts`' `  fr: () => import('./fr').then((file) => file.FR),` line (delete it; make it `import('./ar')…file.AR`).
+   - **Add fr.ts text mutants:**
+     - a missing key: delete one line;
+     - `gallery.channelCount` without its `many {# de chaînes} ` branch;
+     - one `«` + U+00A0 made `« ` (build U+00A0 as `NB = chr(0xA0)`, already defined);
+     - a space before a `?`;
+     - "vous" made "tu";
+     - an argument renamed (`{name}` → `{nom}` in one line).
+   - **Add a `LAB_SWAPS` mutant** (an empty list: bundle.test kills it) and a `language-files.lab.ts` one (add fr: bundle.test's loader pin).
+   - Then run `python -I -X utf8 artifacts/mutate84c.py patterns`, then `run` in foreground pages of about 8 (memory mutation-script-windows). The u group takes about 40 s a mutant, the e group about 60 s.
+   - Check each kill at its own assertion.
+4. **Docs:**
+   - ADR-011: French offered, fr.js, the gate, `LAB_SWAPS`.
+   - `docs/architecture.md`'s lazy-files lines.
+   - `docs/omar-checklist.md` 84h: the French review, plus the words the agents doubted:
+     - coupon (voucher), "téléphone de confiance" (helper), "points de reprise", "Grand Nord", soutien (support), DIRECT (badge), `S{season} É{episode}`;
+     - "Désactivée(s)" for Off, Ramadan capitalized, "Hanafite" and the schools' spellings.
+5. **Gates:** full unit suite, typecheck, lint, rights-names after `git add`, `scan.sh`, `pnpm build:tv` sizes (fr.js 67.0 of 200 KB, main.js 480.4 of 500 Tizen, lab 459.0).
+6. **The PR routine** (Working rules) for `efea11c` plus your commits, then tick 84c with its log row.
+- If the context check comes before the PR, stop at a clean point again and write what is left under 84c.
 
 ## Git state to expect
 - Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`, pushed. It is `origin/main` (`7a27e3f`) plus:
   - `1b63497` (the 84b tick);
-  - this leg's handover commit.
+  - `199a102` (leg 382's handover);
+  - `efea11c` (84c's code);
+  - this leg's handover commit (the progress row and this file).
 - Nothing uncommitted. No PR open. The repo is PRIVATE. Nothing running. Nothing in production.
 - Gitignored but present:
-  - `artifacts/mutate84b.py` and `mutate84b-out/` (and 84a1, 84a2's);
-  - `artifacts/font-accents.ts`: checks Lablo Sans's two Latin faces for a list of characters (`pnpm --dir <wt> exec tsx artifacts/font-accents.ts`; edit its `lower`). Useful if French text brings a new character;
-  - `dist/tv`: built from `4f4ca22`'s code;
-  - `apps/web/.next` (83c2's).
+  - `artifacts/mutate84c.py` (needs the fixes above);
+  - `artifacts/check-fr.ts`: the per-part checker. Usage: `pnpm --dir <wt> exec tsx artifacts/check-fr.ts <en|settings|tail> <dir> <prefix>`. Reuse it for es: copy it to `check-es.ts`, with es's plural branches `one many other` and its own style checks;
+  - `artifacts/mutate84b.py` and earlier;
+  - `dist/tv` (built from `efea11c`'s code);
+  - `apps/web/.next`.
+- **The drafting kit for 84d** is in leg 383's job tmp: `C:/Users/Omarm/.claude/jobs/34def309/tmp/fr/BRIEF.md` (the brief and glossary) and `assemble_fr.py` (the assembly).
+  - The job's tmp may be cleaned when its job is deleted. If it is gone, the brief's content is summarized in memory iptv-i18n-on-demand.
 - The main checkout `D:/Claude Code PlayGround/IPTV` was never touched. Its `.wrangler/` is untracked and not ours.
 
 ## Verified vs not
-- **84b: done.** Merged, CI 10/10.
-  - Unit 15,805; typecheck; lint; rights-names; the scan.
-  - e2e: keyboard 3/3 (en-US, ar-SA, en-XA); text-fit 4/4; player-settings and player-media's track test (leg 381).
-  - main.js 480.3 of 500 KB (Tizen), settings.js 195.0 of 200.
-  - Mutation 38/38.
-- **Not checked:** no real TV (option C).
+- **84c, verified:**
+  - full unit suite (18,008 passed, 14 skipped; run before the lab swap; the i18n and tools/build tests were run again after it);
+  - typecheck; lint; rights-names;
+  - e2e:
+    - language + onboarding 15/15;
+    - backup, backup-code, backup-settings, config-gate, telemetry, licence-paymentwall 37/37;
+  - build:tv: every budget ok, the lab included.
+- **84c, not verified yet:**
+  - e2e: tv-bundle, keyboard, text-fit, phone-remote-api;
+  - mutation; the scan; CI.
+- **No real TV** (option C).
 - **Migrations and deploys:** none. `PairSession.platform` and `Subscriber` still join step 34's production migrations (Omar's word). DoD stages 3-4 are N/A until step 34.
 
 ## Gotchas (the new ones are in memory too)
-- **The keyboard's unit tests address keys by position** (`keyAt(4, n)`). The "àé" key moved Space, the TV-keyboard key and Done one along on the Latin page. e2e finds Done as the last key of the last row.
-- **A Playwright `click()` on a missing key waits out the whole 120 s test.** Put `expect(key).toBeVisible()` first so a mutant fails in 5 s.
+- **The one-file lab inlines every dynamic import.** A new lazy catalog belongs in `language-files.ts` only, and the lab's stand-in keeps Arabic alone.
+- **JS `\b` counts accented letters as boundaries,** so `\btes\b` matches inside "êtes". catalogs.test uses `(^|[^\p{L}])…(?![\p{L}])` with the `u` flag.
+- **A third language changes keyboard paths:**
+  - In the RTL dialog, LEFT from Arabic now reaches French.
+  - An e2e that pressed LEFT at the end of the list now moves.
+  - `toSourceTypes` picks the start focus by the locale.
+- **Agents drifted on terminology,** "télé" vs "téléviseur" with gender errors. For es, put the device's word and its gender in the glossary.
 - **Still true:**
-  - Check each kill at its own test and assertion (a dev-server flake once passed for a kill).
-  - A preload's mutant survives on the dev server unless the file comes late (`page.route` delay) or the first screen's `dir` is checked.
-  - Write the home-LAN address as `192.168.1.x` in tracked files.
-  - A cross-language pick is asynchronous: wait per screen with `remote.go`.
-  - New onboarding titles need `translate="no"`.
-  - Widening `Language`: use `pickedLocale` / `languageTag`, never "the other language".
-  - French spaces are U+00A0; build them with `String.fromCharCode(0x00a0)`.
-  - Fake kills: grep the output for `error TS`. The runner matches names by prefix.
+  - Check each kill at its own test and assertion.
+  - A Playwright `click()` on a missing key waits 120 s: assert visibility first.
+  - A preload's mutant survives on the dev server unless the file comes late.
+  - French spaces are U+00A0: build them with `String.fromCharCode(0x00a0)` / `chr(0xA0)`, never a backslash-u escape in Write/Edit.
   - Worker code has no `.split(`, `Map`, `Set`, `new RegExp` or array spread.
-  - Never run prettier. Never `cd` in a Bash call: use `--dir` and absolute paths. Patch scripts go in files (Write), not heredocs.
+  - Never run prettier.
+  - Never `cd` in a Bash call: use `--dir` and absolute paths. (Leg 383 slipped twice; the shell's directory moved.)
+  - Patch scripts go in files (Write), not heredocs.
   - Commit messages via `git commit -F` with a job-tmp file.
   - The merge and each visibility flip run alone in their Bash call.
   - poll.sh (10 checks) and scan.sh: copy them from `C:/Users/Omarm/.claude/jobs/c6a3373c/tmp/` (or `f332ca84/tmp/`).
@@ -120,15 +160,15 @@ You are the next leg of relay run `iptv-20261101-214120`.
 
 ## Open decisions and gates
 All are in [docs/omar-checklist.md](docs/omar-checklist.md).
-- Choices inside the plan that Omar can change are written under RELAY 84's refinement (RELAY.md 4589-4597):
-  - fr-CA's and es-US's formats on every French or Spanish TV;
-  - the titles' table;
-  - a language offered only once its catalog exists;
-  - help and legal text riding each language's file;
-  - formal "vous" / "usted".
-- **From leg 381:** the audio fallback keeps Arabic last after English (84b's note). Omar can ask for "then English" only.
-- **From leg 382 (a call, reversible):** the accents page is a separate page behind an "àé" key, not a long press. It has the plan's 23 characters only; apostrophe and hyphen stay on the symbols page.
-- **From leg 380:** an English TV's viewer who picks Arabic waits for ar.js before the disclaimer (ADR-011). Omar can ask for a spinner.
+- **From leg 383 (calls, reversible):**
+  - The TV is "télé" in French (shorter than "téléviseur").
+  - Lablo Lab carries Arabic alone (`LAB_SWAPS`), not every catalog.
+  - The payment-English line shows for every non-English language (Paymentwall's screens are English only).
+- **Choices inside the plan that Omar can change** are written under RELAY 84's refinement (RELAY.md 4589-4597): formats, the titles' table, languages offered only with their catalog, help and legal text per language, formal "vous"/"usted".
+- **Earlier calls:**
+  - Leg 382: the accents page sits behind an "àé" key.
+  - Leg 381: the audio fallback keeps Arabic last.
+  - Leg 380: a cross-language pick waits for its file.
 - **Still waiting on Omar:**
   - §1's no-ID question;
   - §2's calls;
@@ -144,10 +184,11 @@ All are in [docs/omar-checklist.md](docs/omar-checklist.md).
   - the publishing company and counsel (5 Dec);
   - step 34's accounts and keys (10 Dec), including a mail provider.
 - **Remaining build:**
-  - 84c-84g (about 7 legs; 84c and 84d may take two each);
+  - the rest of 84c (one leg);
+  - 84d-84g (about 6 legs; 84d may take two);
   - 85, paid-app texts (3);
   - 86, regression and the release build.
 
-  That is about 40 legs, plus 10-15 for the held TV checks. The cap is 500 (leg 382 of 500).
+  That is about 40 legs, plus 10-15 for the held TV checks. The cap is 500 (leg 383 of 500).
 - **The relay watcher took a stale report at leg 360.** The suggested fix is in memory relay-stale-report-kills-leg; it's Omar's call.
 - **No secret to rotate** is pending from this run.
