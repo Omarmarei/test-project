@@ -60,6 +60,8 @@
 
 .legal__p {
   margin: 0 0 0.75rem;
+  /* A long address in the text (GeoNames' licence's) breaks rather than spills on a 320 px phone. */
+  overflow-wrap: break-word;
 }
 
 .legal a {
@@ -74,4 +76,11 @@
   margin: 0 0 2rem;
   padding: 0;
   list-style: none;
+}
+
+/* The other three languages (step 84e2): apart from each other, wrapping on a narrow phone. */
+.legal__langs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
 }

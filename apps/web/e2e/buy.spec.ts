@@ -7,9 +7,11 @@ import { licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protoc
 import { LEGAL_CONTACT, legalDoc } from '@lablo/protocol/legal';
 import { misfits } from '../../../e2e/text-fit';
 import { phoneCsp } from '../next.config';
-import { codeMailHref, groupVoucher } from '../src/buy/format';
+import { codeMailHref, groupVoucher, priceText } from '../src/buy/format';
 import { KEPT_FOR_MS } from '../src/buy/keep';
 import { t } from '../src/phone/catalog';
+import type { Lang } from '../src/phone/lang';
+import { LANG_NAMES, otherLangs } from '../src/phone/lang';
 import { E2E_SAMSUNG_PORT } from '../test/web-db';
 import { expect, orderPingback, shot, test } from './support';
 
@@ -24,7 +26,8 @@ import { expect, orderPingback, shot, test } from './support';
  * code, and an order that isn't one. Each view in English and Arabic fits a 412 px and a 320 px
  * phone, with 48 px taps. Step 78w4a: the page as a TV's QR opens it (`/buy?h=<household>`), the
  * household's widget, a signed pingback licensing the scripted TV, the paid view, and a link that
- * doesn't work.
+ * doesn't work. Step 84e2: French and Spanish, each view that has its own words fitting too, the
+ * prices in the language's locale (fr-CA, es-US) and the legal titles in English's words, marked so.
  */
 
 const PAYMENTWALL = 'https://api.paymentwall.com';
@@ -134,6 +137,17 @@ async function redeem(page: Page, address: string, code: string): Promise<number
 
 const refOf = (order: string): string => `b${order.slice(1, 13)}`;
 
+/** The switch's links on a page in `lang`: the other three languages, each keeping `kept` (the query after the language). */
+const switchHrefs = (lang: Lang, kept = ''): string[] => otherLangs(lang).map((other) => `/buy?lang=${other}${kept}`);
+
+/** The switch's links as the page has them. */
+function hrefsOf(page: Page): Promise<(string | null)[]> {
+  return page
+    .getByTestId('buy-switch')
+    .locator('a')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+}
+
 test('/buy in English: the default prices, the policy headers, the legal links, and the page fits', async ({ page }) => {
   const answer = await page.goto('/buy?lang=en');
   expect(answer?.status()).toBe(200);
@@ -155,7 +169,8 @@ test('/buy in English: the default prices, the policy headers, the legal links, 
   await expect(page.getByTestId('buy-terms')).toHaveAttribute('href', '/terms?lang=en');
   await expect(page.getByTestId('buy-terms')).toHaveText(legalDoc('en', 'terms').title);
   await expect(page.getByTestId('buy-privacy-link')).toHaveAttribute('href', '/privacy?lang=en');
-  await expect(page.getByTestId('buy-switch')).toHaveAttribute('href', '/buy?lang=ar');
+  expect(await hrefsOf(page)).toStrictEqual(switchHrefs('en'));
+  await expect(page.getByTestId('buy-switch').locator('a')).toHaveText(otherLangs('en').map((other) => LANG_NAMES[other]));
   // Not for search engines yet (the layout's).
   expect(await page.locator('meta[name="robots"]').getAttribute('content')).toContain('noindex');
   await fits(page, 'buy-offers-en');
@@ -167,17 +182,21 @@ test('/buy: the browser’s language picks the page’s, ?lang= overrides it, an
     const page = await context.newPage();
     await page.goto(`/buy${query}`);
     const lang = await buyRoot(page).getAttribute('data-lang');
-    const href = await page.getByTestId('buy-switch').getAttribute('href');
+    const hrefs = await hrefsOf(page);
     await context.close();
-    return [lang, href];
+    return [lang, hrefs];
   };
   const order = `o${'0'.repeat(32)}`;
-  expect(await open('ar-SA', '')).toStrictEqual(['ar', '/buy?lang=en']);
-  expect(await open('ar-SA', '?lang=en')).toStrictEqual(['en', '/buy?lang=ar']);
-  expect(await open('fr-FR', '')).toStrictEqual(['en', '/buy?lang=ar']);
-  expect(await open('en-US', `?order=${order}&lang=ar`)).toStrictEqual(['ar', `/buy?lang=en&order=${order}`]);
+  expect(await open('ar-SA', '')).toStrictEqual(['ar', switchHrefs('ar')]);
+  expect(await open('ar-SA', '?lang=en')).toStrictEqual(['en', switchHrefs('en')]);
+  expect(await open('fr-FR', '')).toStrictEqual(['fr', switchHrefs('fr')]);
+  expect(await open('fr-CA', '')).toStrictEqual(['fr', switchHrefs('fr')]);
+  expect(await open('es-MX', '')).toStrictEqual(['es', switchHrefs('es')]);
+  expect(await open('de-DE', '')).toStrictEqual(['en', switchHrefs('en')]);
+  expect(await open('en-US', `?order=${order}&lang=ar`)).toStrictEqual(['ar', switchHrefs('ar', `&order=${order}`)]);
+  expect(await open('en-US', `?order=${order}&lang=es`)).toStrictEqual(['es', switchHrefs('es', `&order=${order}`)]);
   // A link that isn't an order's isn't carried on.
-  expect(await open('en-US', '?order=nothing')).toStrictEqual(['en', '/buy?lang=ar']);
+  expect(await open('en-US', '?order=nothing')).toStrictEqual(['en', switchHrefs('en')]);
 });
 
 test('buying a lifetime licence: the code kept in this browser, Paymentwall’s widget, back to the code once paid, a second tab, the mail link, “I’ve saved it” and its undo, and a TV redeems it', async ({ page, request, address, requests }) => {
@@ -484,7 +503,7 @@ test('a TV’s QR in English: its household’s widget, nothing kept, the TV lic
   await expect(page.getByTestId('buy-lifetime')).toHaveText(t('en', 'buy.buy', { price: '$49.99' }));
   // The code's how-to isn't for this page: there's no code.
   await expect(root).not.toContainText(t('en', 'buy.how2'));
-  await expect(page.getByTestId('buy-switch')).toHaveAttribute('href', `/buy?lang=ar&h=${householdId}`);
+  expect(await hrefsOf(page)).toStrictEqual(switchHrefs('en', `&h=${householdId}`));
   await fits(page, 'buy-tv-offers-en');
 
   const bought = await buyForTv(page, 'lifetime');
@@ -515,7 +534,7 @@ test('a TV’s QR in English: its household’s widget, nothing kept, the TV lic
   await expect(page.getByTestId('buy-tv-paid')).toHaveText(t('en', 'buy.tvPaid'));
   await expect(root).toContainText(t('en', 'buy.tvPaidLate'));
   await expect(page.getByTestId('buy-support').locator('a')).toHaveAttribute('href', `mailto:${LEGAL_CONTACT}`);
-  await expect(page.getByTestId('buy-switch')).toHaveAttribute('href', `/buy?lang=ar&h=${householdId}&paid=1`);
+  expect(await hrefsOf(page)).toStrictEqual(switchHrefs('en', `&h=${householdId}&paid=1`));
   await fits(page, 'buy-tv-paid-en');
   expect(reads).toStrictEqual([]);
   expect(requests.filter((url) => new URL(url).origin === PAYMENTWALL)).toEqual([bought.widget.toString()]);
@@ -560,7 +579,8 @@ test('a TV’s link that doesn’t work: a malformed household (no request), or 
   await page.goto(`/buy?h=${'A'.repeat(42)}B&lang=ar`);
   await expect(buyRoot(page)).toHaveAttribute('data-view', 'tvLink');
   await expect(page.getByTestId('buy-title')).toHaveText(t('ar', 'buy.tvLinkTitle'));
-  await expect(page.getByTestId('buy-switch')).toHaveAttribute('href', '/buy?lang=en');
+  // A household that isn't one isn't carried on.
+  expect(await hrefsOf(page)).toStrictEqual(switchHrefs('ar'));
   await fits(page, 'buy-tv-link-ar');
 
   // A well-formed id no TV made: the page offers, the server refuses it, and no payment starts.
@@ -581,6 +601,88 @@ test('a TV’s link that doesn’t work: a malformed household (no request), or 
   await expect(page.getByTestId('buy-title')).toHaveText(t('en', 'buy.title'));
   expect(requests.filter((url) => new URL(url).origin === PAYMENTWALL)).toEqual([]);
 });
+
+for (const lang of ['fr', 'es'] as const) {
+  test(`/buy in ${lang === 'fr' ? 'French' : 'Spanish'} (step 84e2): the prices in its locale, English's legal titles marked so, a lifetime bought and paid, then saved; each view fits`, async ({ page, request, address, requests }) => {
+    await standIn(page);
+    await page.goto(`/buy?lang=${lang}`);
+    const root = buyRoot(page);
+    await expect(root).toHaveAttribute('lang', lang);
+    await expect(root).toHaveAttribute('dir', 'ltr');
+    await expect(page).toHaveTitle(t(lang, 'buy.meta.title'));
+    await expect(page.getByTestId('buy-title')).toHaveText(t(lang, 'buy.title'));
+    await expect(page.getByTestId('buy-pass')).toHaveText(t(lang, 'buy.buy', { price: priceText(lang, '19.99', 'USD') }));
+    await expect(page.getByTestId('buy-lifetime')).toHaveText(t(lang, 'buy.buy', { price: priceText(lang, '49.99', 'USD') }));
+    await expect(page.getByTestId('buy-offer-pass')).toContainText(t(lang, 'buy.passLine'));
+    await expect(page.getByTestId('buy-privacy')).toHaveText(t(lang, 'buy.privacy'));
+    // The legal pages keep the page's language in their links; their titles are English's until step 84e3, and say so.
+    await expect(page.getByTestId('buy-terms')).toHaveAttribute('href', `/terms?lang=${lang}`);
+    await expect(page.getByTestId('buy-terms')).toHaveText(legalDoc('en', 'terms').title);
+    await expect(page.getByTestId('buy-terms').locator('xpath=..')).toHaveAttribute('lang', 'en');
+    await expect(page.getByTestId('buy-privacy-link')).toHaveAttribute('href', `/privacy?lang=${lang}`);
+    await expect(page.getByTestId('buy-privacy-link').locator('xpath=..')).toHaveAttribute('lang', 'en');
+    expect(await hrefsOf(page)).toStrictEqual(switchHrefs(lang));
+    await expect(page.getByTestId('buy-switch').locator('a')).toHaveText(otherLangs(lang).map((other) => LANG_NAMES[other]));
+    await fits(page, `buy-offers-${lang}`);
+
+    // Paymentwall's widget in the page's language, and back to it.
+    const bought = await buy(page, 'lifetime');
+    expect(bought.widget.searchParams.get('lang')).toBe(lang);
+    expect(bought.back).toBe(`/buy?order=${bought.order}&lang=${lang}`);
+    await page.goto(bought.back);
+    await expect(root).toHaveAttribute('data-view', 'confirming');
+    await expect(page.getByTestId('buy-status')).toHaveText(t(lang, 'buy.confirming'));
+    await fits(page, `buy-confirming-${lang}`);
+    expect((await orderPingback(request, address, bought.order, 'LABLO_LIFETIME', '0', refOf(bought.order))).status()).toBe(200);
+    await expect(root).toHaveAttribute('data-view', 'paid', { timeout: 10_000 });
+    await expect(page.getByTestId('buy-title')).toHaveText(t(lang, 'buy.paidTitle'));
+    await expect(page.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code));
+    await expect(page.getByTestId('buy-product')).toHaveText(t(lang, 'buy.lifetime'));
+    await expect(page.getByTestId('buy-mail')).toHaveAttribute('href', codeMailHref(lang, bought.code, 'lifetime'));
+    await expect(page.getByTestId('buy-mail')).toHaveText(t(lang, 'buy.mail'));
+    await fits(page, `buy-paid-${lang}`);
+    await page.getByTestId('buy-saved').click();
+    await expect(root).toHaveAttribute('data-view', 'saved');
+    await expect(page.getByTestId('buy-title')).toHaveText(t(lang, 'buy.savedTitle'));
+    await fits(page, `buy-saved-${lang}`);
+    // Left, the page has no code for the order.
+    await page.reload();
+    await expect(root).toHaveAttribute('data-view', 'lost', { timeout: 10_000 });
+    await expect(page.getByTestId('buy-title')).toHaveText(t(lang, 'buy.lostTitle'));
+    await fits(page, `buy-lost-${lang}`);
+    forgetStandIn(requests);
+  });
+
+  test(`a TV’s QR in ${lang === 'fr' ? 'French' : 'Spanish'} (step 84e2): the offers, the paid view, a link that doesn’t work; each fits`, async ({ page, request, address }) => {
+    const { householdId } = await tvOnCode(request, address);
+    await page.goto(`/buy?h=${householdId}&lang=${lang}`);
+    const root = buyRoot(page);
+    await expect(root).toHaveAttribute('data-view', 'offers');
+    await expect(page.getByTestId('buy-title')).toHaveText(t(lang, 'buy.tvTitle'));
+    await expect(page.getByTestId('buy-tv')).toHaveText(t(lang, 'buy.tvBody'));
+    await expect(page.getByTestId('buy-offer-pass')).toContainText(t(lang, 'buy.tvPassLine'));
+    expect(await hrefsOf(page)).toStrictEqual(switchHrefs(lang, `&h=${householdId}`));
+    await fits(page, `buy-tv-offers-${lang}`);
+
+    // Back from the widget (no read of anything: the TV unlocks by itself).
+    await page.goto(`/buy?h=${householdId}&paid=1&lang=${lang}`);
+    await expect(root).toHaveAttribute('data-view', 'tvPaid');
+    await expect(page.getByTestId('buy-title')).toHaveText(t(lang, 'buy.tvPaidTitle'));
+    await expect(page.getByTestId('buy-tv-paid')).toHaveText(t(lang, 'buy.tvPaid'));
+    await expect(root).toContainText(t(lang, 'buy.tvPaidLate'));
+    expect(await hrefsOf(page)).toStrictEqual(switchHrefs(lang, `&h=${householdId}&paid=1`));
+    await fits(page, `buy-tv-paid-${lang}`);
+
+    await page.goto(`/buy?h=${'A'.repeat(42)}B&lang=${lang}`);
+    await expect(root).toHaveAttribute('data-view', 'tvLink');
+    await expect(page.getByTestId('buy-title')).toHaveText(t(lang, 'buy.tvLinkTitle'));
+    await expect(root).toContainText(t(lang, 'buy.tvLink'));
+    await fits(page, `buy-tv-link-${lang}`);
+    await page.getByTestId('buy-again').click();
+    await expect(page).toHaveURL(new RegExp(`/buy\\?lang=${lang}$`));
+    await expect(page.getByTestId('buy-title')).toHaveText(t(lang, 'buy.title'));
+  });
+}
 
 test('while the sale is off the page doesn’t exist: 404 on a server without LABLO_WEB_PRICES', async ({ request }) => {
   const answer = await request.get(`http://127.0.0.1:${E2E_SAMSUNG_PORT}/buy?lang=en`);

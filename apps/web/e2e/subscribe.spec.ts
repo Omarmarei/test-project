@@ -1,25 +1,25 @@
 import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { EMAIL_CONFIRM_HOURS, LEGAL_CONTACT } from '@lablo/protocol/legal';
-import type { LegalLang } from '@lablo/protocol/legal';
 import { misfits } from '../../../e2e/text-fit';
 import { phoneCsp } from '../next.config';
 import type { MessageKey } from '../src/phone/catalog';
 import { t } from '../src/phone/catalog';
+import type { Lang } from '../src/phone/lang';
+import { LANGS } from '../src/phone/lang';
 import { expect, shot, sql, test } from './support';
 
 /**
  * The email updates' pages against `next start` (RELAY step 83c2's "Done when"): the sign-up on
  * `/`, the confirmation mail read from the memory outbox (`/dev/mail?to=`), its two links' pages
  * (one button each, nothing done on load), the mail's one-click unsubscribe, links that aren't
- * valid, and each line the form and the pages can say; English and Arabic, no text out of its box
- * and no tap under 48 px at a Pixel 7's width and a 320 px phone's.
+ * valid, and each line the form and the pages can say; English and Arabic, and since step 84e2
+ * French and Spanish (the mail in each), no text out of its box and no tap under 48 px at a Pixel
+ * 7's width and a 320 px phone's.
  *
  * Each test signs up its own new address (3 confirmation mails a day per address), and the page
  * calls from the test's own `x-forwarded-for` (`address`: 10 sign-ups an hour per caller).
  */
-
-const LANGS: readonly LegalLang[] = ['en', 'ar'];
 
 /** A new address on the reserved example domain. */
 function newEmail(label: string): string {
@@ -61,7 +61,7 @@ async function linksOf(request: APIRequestContext, email: string, baseURL: strin
 }
 
 /** A sign-up over the API, from `address`, as the form would post it. */
-async function signUp(request: APIRequestContext, address: string, email: string, lang: LegalLang): Promise<void> {
+async function signUp(request: APIRequestContext, address: string, email: string, lang: Lang): Promise<void> {
   const answer = await request.post('/v1/subscribe', { data: { email, lang }, headers: { 'x-forwarded-for': address } });
   expect(answer.status()).toBe(202);
 }
@@ -108,7 +108,7 @@ async function fits(page: Page, root: string, name: string): Promise<void> {
 
 const note = (page: Page) => page.getByTestId('home-subscribe-note');
 const result = (page: Page) => page.getByTestId('subscribe-result');
-const words = (lang: LegalLang, key: MessageKey) => t(lang, key, { hours: EMAIL_CONFIRM_HOURS });
+const words = (lang: Lang, key: MessageKey) => t(lang, key, { hours: EMAIL_CONFIRM_HOURS });
 
 /** The form on `/`: types `email` and sends it. */
 async function sendForm(page: Page, email: string): Promise<void> {

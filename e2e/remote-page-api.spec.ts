@@ -9,6 +9,7 @@ import type { RelayAckReason, RelayEdit, RelayRow } from '@lablo/protocol/relay-
 import { relayCsp } from '../apps/web/next.config';
 import type { MessageKey } from '../apps/web/src/phone/catalog';
 import { AR, EN, t as translate } from '../apps/web/src/phone/catalog';
+import { LANG_NAMES, otherLangs } from '../apps/web/src/phone/lang';
 import { SEATS_KEY } from '../apps/web/src/remote/seats';
 import { socketAt } from './helper-phone';
 import { keptTvs } from './phone-helpers';
@@ -1866,8 +1867,9 @@ test('the QR link: waiting for the TV, the six digits on both, connected, the TV
   await expect(page.getByTestId('action')).toHaveCount(0);
   await shot(page, 'remote-bye-en');
 
-  // The language switches in place and keeps the fragment (a reload must find the room).
-  await page.getByTestId('lang').click();
+  // The language switches in place and keeps the fragment (a reload must find the room): the other three, each a button in its own name.
+  await expect(page.getByTestId('lang').locator('button')).toHaveText(otherLangs('en').map((other) => LANG_NAMES[other]));
+  await page.getByTestId('lang-ar').click();
   await expect(page.locator('h1')).toHaveText(AR['remote.byeTitle'] as string);
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   expect(new URL(page.url()).search).toBe('?lang=ar');
@@ -1880,6 +1882,40 @@ test('the QR link: waiting for the TV, the six digits on both, connected, the TV
   expect(net.frames.length).toBeGreaterThanOrEqual(2);
   await net.check(tv.room, seat);
 });
+
+for (const [lang, locale] of [
+  ['fr', 'fr-CA'],
+  ['es', 'es-US'],
+] as const) {
+  test.describe(`in ${lang === 'fr' ? 'French' : 'Spanish'} (step 84e2)`, () => {
+    test.use({ locale });
+
+    test('the pad: the page’s words, the other three languages, fitting at 412 and 320; the switch keeps the room', async ({ page }) => {
+      const tv = await Tv.open('en');
+      await page.goto(tv.qrPath);
+      await expect(page.locator('html')).toHaveAttribute('lang', lang);
+      expect(tv.service.take((await tv.hello(1)).session)).toBe(true);
+      await expect(remote(page)).toHaveAttribute('data-view', 'connected');
+      await expect(remote(page)).toHaveAttribute('dir', 'ltr');
+      await expect(status(page)).toHaveText(translate(lang, 'remote.up'));
+      await expect(pad(page)).toHaveAttribute('aria-label', translate(lang, 'remote.pad'));
+      await expect(padKey(page, 'UP')).toHaveAttribute('aria-label', translate(lang, 'remote.key.UP'));
+      await expect(padKey(page, 'CH_UP')).toHaveText(translate(lang, 'remote.chUp'));
+      await expect(page.getByTestId('lang').locator('button')).toHaveText(otherLangs(lang).map((other) => LANG_NAMES[other]));
+      await fits(page, `remote-pad-${lang}`);
+      // To the fourth language in place: the room and its seat stay.
+      const next = lang === 'fr' ? 'es' : 'fr';
+      await page.getByTestId(`lang-${next}`).click();
+      await expect(page.locator('html')).toHaveAttribute('lang', next);
+      await expect(status(page)).toHaveText(translate(next, 'remote.up'));
+      expect(new URL(page.url()).search).toBe(`?lang=${next}`);
+      expect(new URL(page.url()).hash).toBe(`#r=${tv.room}&k=${tv.key}`);
+      await padKey(page, 'OK').click();
+      await expect.poll(() => tv.keys).toEqual(['OK']);
+      tv.close();
+    });
+  });
+}
 
 test('a second tab with the same seat: the first says so, and “Use it here” takes it back', async ({ page, context }) => {
   const tv = await Tv.open('en');

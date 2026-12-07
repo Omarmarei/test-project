@@ -44,6 +44,14 @@
   font-size: 1.125rem;
 }
 
+/* The other three languages (step 84e2), beside the brand: they wrap rather than run off the page. */
+.buy__langs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 0.5rem;
+}
+
 .buy__switch {
   display: inline-flex;
   align-items: center;

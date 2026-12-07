@@ -2030,10 +2030,10 @@ for (const { locale, tag, n } of [
           expect(await head.text()).toContain(`content="${say('helper.meta.description')}"`);
           // The other language from the header: the words and the tab's title follow it (the head's title is the first language's), then back.
           const other = tag === 'ar' ? 'en' : 'ar';
-          await phone.getByTestId('lang').click();
+          await phone.getByTestId(`lang-${other}`).click();
           await expect(title).toHaveText(phoneSay(other, 'helper.tvs.title'));
           await expect(phone).toHaveTitle(phoneSay(other, 'helper.meta.title'));
-          await phone.getByTestId('lang').click();
+          await phone.getByTestId(`lang-${tag}`).click();
           await expect(phone).toHaveTitle(say('helper.meta.title'));
           await expect(phone).toHaveURL(new RegExp(`/h\\?lang=${tag}$`));
           await phoneFits(phone, `helper-page-${tag}-list`, found);

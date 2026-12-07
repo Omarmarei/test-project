@@ -4,6 +4,7 @@ import * as confirmRouteModule from '../src/app/v1/subscribe/confirm/route';
 import * as subscribeRouteModule from '../src/app/v1/subscribe/route';
 import * as stopRouteModule from '../src/app/v1/subscribe/stop/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
+import { LANGS } from '../src/phone/lang';
 import { createDb } from '../src/server/db';
 import { devMail } from '../src/server/dev-mail';
 import type { Mail, MailSender, MailSetup } from '../src/server/mail';
@@ -96,11 +97,12 @@ const confirm = (token: string, d: SubscribeDeps = deps(), ip?: string): Promise
 const stop = (token: string, d: SubscribeDeps = deps(), ip?: string): Promise<Answer> =>
   answer(postStop(d, request(`/v1/subscribe/stop?t=${encodeURIComponent(token)}`, 'List-Unsubscribe=One-Click', { ip, type: 'application/x-www-form-urlencoded' })));
 
-/** A mail's links, by the line after each sentence that leads to one. */
+/** A mail's links, by the line after each sentence that leads to one, in the language its subject is in. */
 function linksOf(mail: Mail): { confirm: string; stop: string } {
   const lines = mail.text.split('\n');
   const after = (start: string): string => lines[lines.findIndex((line) => line.startsWith(start)) + 1] ?? '';
-  const lang = mail.subject === CONFIRM_MAIL_WORDS.ar.subject ? 'ar' : 'en';
+  const lang = LANGS.find((each) => CONFIRM_MAIL_WORDS[each].subject === mail.subject);
+  if (lang === undefined) throw new Error(`no language has the subject ${mail.subject}`);
   return { confirm: after(CONFIRM_MAIL_WORDS[lang].ask), stop: after(CONFIRM_MAIL_WORDS[lang].stop) };
 }
 
@@ -233,6 +235,21 @@ describe('POST /v1/subscribe', () => {
     expect(mail.text).toContain(CONFIRM_MAIL_WORDS.ar.notYou);
     // Nothing else about the person: no caller address in the row or the mail.
     expect(JSON.stringify([row, mail])).not.toContain('203.0.113.1');
+  });
+
+  it.each([['fr'], ['es']] as const)('mails %s in its own words, line by line, its links in its language (step 84e2)', async (lang) => {
+    expect(await signUp('viewer@example.com', lang)).toStrictEqual(ACCEPTED);
+    const [row] = await rows();
+    expect(row).toMatchObject({ email: 'viewer@example.com', lang });
+    const mail = lastMail('viewer@example.com');
+    const words = CONFIRM_MAIL_WORDS[lang];
+    expect(mail.subject).toBe(words.subject);
+    const links = linksOf(mail);
+    expect(links.confirm).toMatch(new RegExp(`^https://site\\.example/subscribe/confirm\\?t=[A-Za-z0-9_-]{43}&lang=${lang}$`));
+    expect(links.stop).toBe(`${ORIGIN}/subscribe/stop?t=${stopToken(row!.id as string, SECRET)}&lang=${lang}`);
+    expect(mail.text).toBe([words.hello, '', words.ask, links.confirm, '', words.notYou, '', words.stop, links.stop, '', words.sign, ''].join('\n'));
+    // Each language's mail is its own: no other language's sentence in it.
+    for (const other of LANGS.filter((each) => each !== lang)) expect(mail.text).not.toContain(CONFIRM_MAIL_WORDS[other].ask);
   });
 
   it('links to the request’s own origin when no site origin is set (development)', async () => {
