@@ -255,6 +255,32 @@ describe('the about views', () => {
     expect(ar.t('onboarding.privacyNote')).toContain(`«${ar.t('settings.about')}»`);
     expect(en.t('settings.about')).toBe('About Lablo');
   });
+
+  it('says on the consent screen what the privacy policy says: the ID also makes the licence ID, the reports carry the setup steps (step 85a2)', () => {
+    LOADED.fr = FR;
+    LOADED.es = ES;
+    try {
+      const fr = appI18n('fr-CA', { isolate: false });
+      const es = appI18n('es-US', { isolate: false });
+      // [language, the catalog, its words for the licence ID, for the setup steps, and the policy's heading's (Arabic's definite)]
+      const SAID = [
+        ['en', en, 'licence ID', 'setup steps', 'setup steps'],
+        ['ar', ar, 'معرّف ترخيص', 'خطوات إعداد', 'خطوات الإعداد'],
+        ['fr', fr, 'ID de licence', 'étapes de configuration', 'étapes de configuration'],
+        ['es', es, 'ID de licencia', 'pasos de configuración', 'pasos de configuración'],
+      ] as const;
+      for (const [lang, i18n, licenceId, steps, heading] of SAID) {
+        const privacy = legalDoc(lang, 'privacy').sections;
+        expect(i18n.t('onboarding.consentBody'), lang).toContain(licenceId);
+        expect(privacy[2]!.paragraphs[0], lang).toContain(licenceId);
+        expect(i18n.t('onboarding.telemetryNote'), lang).toContain(steps);
+        expect(privacy[7]!.heading.toLowerCase(), lang).toContain(heading.toLowerCase());
+      }
+    } finally {
+      delete LOADED.fr;
+      delete LOADED.es;
+    }
+  });
 });
 
 describe("the about pages in the page's language (RELAY step 84e1: each language's text rides its file)", () => {
