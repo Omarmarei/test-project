@@ -88,6 +88,19 @@ describe("a helper's settings on the TV (step 79d2)", () => {
     expect(t.told).toEqual([]);
   });
 
+  it('reads the language on show, and French or Spanish as English until the helper can offer them (step 84a1)', () => {
+    const t = fakeSettings();
+    t.now.lang = 'ar';
+    expect(helperPrefs(t.settings, undefined)).toMatchObject({ lang: 'ar' });
+    // Already Arabic: no second paint.
+    expect(helperPrefs(t.settings, { lang: 'ar' })).toMatchObject({ lang: 'ar' });
+    expect(t.told).toEqual([]);
+    for (const shown of ['fr', 'es'] as const) {
+      t.now.lang = shown;
+      expect(helperPrefs(t.settings, undefined)).toMatchObject({ lang: 'en' });
+    }
+  });
+
   it("changes each through Settings' own setter, the language last (it paints the screen again), and answers the six after", () => {
     const t = fakeSettings();
     expect(helperPrefs(t.settings, { lang: 'ar', large: true, subs: 'en', size: 'l', bg: 'solid', color: 'yellow' })).toEqual({

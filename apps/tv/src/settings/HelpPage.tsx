@@ -22,7 +22,8 @@ export function helpNames(i18n: AppI18n): HelpNames {
 
 /** A topic's words in the app's language. */
 export function topicText(i18n: AppI18n, topic: HelpTopic): HelpTopicText {
-  const text = helpTopic(i18n.locale.language, helpNames(i18n), topic);
+  // French and Spanish read English help until step 84e1 writes theirs.
+  const text = helpTopic(i18n.locale.language === 'ar' ? 'ar' : 'en', helpNames(i18n), topic);
   if (!i18n.locale.pseudo) return text;
   const blocks: HelpBlock[] = [];
   for (let i = 0; i < text.blocks.length; i++) {

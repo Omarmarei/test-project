@@ -74,6 +74,8 @@ describe('the catalogs', () => {
 describe('the language switch', () => {
   it('names each language in its own script', () => {
     expect(LANGUAGE_NAMES.en).toBe('English');
+    expect(LANGUAGE_NAMES.fr).toBe('Français');
+    expect(LANGUAGE_NAMES.es).toBe('Español');
     expect(ARABIC_LETTER.test(LANGUAGE_NAMES.ar) && !LATIN_LETTER.test(LANGUAGE_NAMES.ar)).toBe(true);
   });
 

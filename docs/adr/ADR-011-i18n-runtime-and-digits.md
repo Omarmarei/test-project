@@ -81,5 +81,15 @@ The harness checks both lines on every engine, each against a control without is
 - A runtime that asked for a licence.js key before the file loaded would keep showing the key (its parse cache). No screen does: main reads none of those keys, and the source test keeps it so.
 - Tests and e2e that read licence words use `ENGLISH` (`apps/tv/src/i18n/english.ts`: both parts, never imported by the app). `test/vitest-setup.ts` adds licence.js's words as it registers Arabic; `apps/tv/src/lazy/licence-file.test.ts` loads the real licence.js with main's English only and checks that the words come in.
 
+### Four languages (RELAY step 84a1, 2026-12-07)
+**Decision.** `Language` is `'en' | 'ar' | 'fr' | 'es'`, the same list as core's `PluralLanguage`. A tag's first subtag picks it (`fr-CA` → `fr`), and any other language reads English.
+- **Plurals:** French and Spanish use `one`, `many` and `other`. French's `one` covers a whole part of 0 or 1. Spanish's `one` is exactly 1. `many` is a whole number of millions in both.
+- **One set of formats each, whatever the TV's region:** CLDR's fr-CA and es-US, Lablo's markets. French writes `1 234,5`, `35 %` and `20 h 05`, with no-break spaces so a number or a time never wraps. Spanish writes `1,234.5` and `8:05 p.m.`; dates `mar, 3 de nov` and `martes, 3 de noviembre de 2026`. The TV's own 12/24-hour override still applies.
+- `test/i18n-cldr.test.ts` compares both with Node's ICU, the spaces made plain on both sides. `format.test.ts` pins the no-break spaces.
+- **The picked language's locale is `pickedLocale`** (`apps/tv/src/i18n/index.ts`): the TV's own locale when the pick is the TV's language, else the pick in the TV's region (`languageTag`). The live screen, onboarding and "Welcome back" use it. The old "switch to the other of two languages" would have shown Arabic on a French TV whose viewer picked English; `switchedTag` is left only for the gallery.
+- **French and Spanish have no files until steps 84c and 84d:** `loadLanguage('fr')` answers `en` at once, and `appI18n` paints English in the TV's region (fr-CA → en-CA).
+
+**Consequences.** main.js grew about 1.3 KB on Tizen (to 479.3 of 500 KB), for the names and signs. Spots that take `'en' | 'ar'` map French and Spanish to English until their own sub-steps: Help (84e1) and the phone helper's language (84c).
+
 ### Reversing the digit default
 Set `DEFAULT_DIGITS = 'arab'` in `packages/ui/src/i18n/format.ts`, or pass `{ digits: 'arab' }` from a settings screen through `resolveLocale`. Nothing else changes: the formatters, tests and fonts (U+0660–066C are in the Arabic subset) already handle it.

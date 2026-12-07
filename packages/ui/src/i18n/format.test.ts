@@ -19,6 +19,10 @@ const EN_US = resolveLocale('en-US');
 const EN_GB = resolveLocale('en-GB');
 const AR_SA = resolveLocale('ar-SA');
 const AR_SA_ARAB: LocaleSettings = resolveLocale('ar-SA', { digits: 'arab' });
+const FR_CA = resolveLocale('fr-CA');
+const ES_US = resolveLocale('es-US');
+/** French's no-break space (its thousands sign, and in `20 h 05` and `35 %`). */
+const NBSP = String.fromCharCode(0x00a0);
 
 /** Tuesday 3 November 2026, in the local time zone (formatting reads the local fields). */
 const at = (hours: number, minutes: number): Date => new Date(2026, 10, 3, hours, minutes);
@@ -39,6 +43,41 @@ describe('resolveLocale', () => {
     expect(resolveLocale('en-GB')).toMatchObject({ hourCycle: 'h23', dateOrder: 'dm' });
     expect(resolveLocale('en-AE')).toMatchObject({ hourCycle: 'h12', dateOrder: 'dm' });
     expect(resolveLocale('en-CA')).toMatchObject({ hourCycle: 'h12', dateOrder: 'md' });
+    expect(resolveLocale('fr-CA')).toEqual({
+      tag: 'fr-CA',
+      language: 'fr',
+      region: 'CA',
+      dir: 'ltr',
+      pseudo: false,
+      digits: 'latn',
+      hourCycle: 'h23',
+      dateOrder: 'dm',
+    });
+    expect(resolveLocale('es-US')).toEqual({
+      tag: 'es-US',
+      language: 'es',
+      region: 'US',
+      dir: 'ltr',
+      pseudo: false,
+      digits: 'latn',
+      hourCycle: 'h12',
+      dateOrder: 'dm',
+    });
+  });
+
+  it('gives French and Spanish one set of formats whatever the region (fr-CA’s and es-US’s)', () => {
+    for (const tag of ['fr', 'fr-FR', 'fr-BE', 'fr-CH', 'FR_ca']) {
+      expect(resolveLocale(tag)).toMatchObject({ language: 'fr', dir: 'ltr', digits: 'latn', hourCycle: 'h23', dateOrder: 'dm' });
+    }
+    for (const tag of ['es', 'es-ES', 'es-MX', 'es-419', 'es_us']) {
+      expect(resolveLocale(tag)).toMatchObject({ language: 'es', dir: 'ltr', digits: 'latn', hourCycle: 'h12', dateOrder: 'dm' });
+    }
+    // Arabic-Indic digits are Arabic's only; the TV's 12/24-hour setting still applies.
+    expect(resolveLocale('fr-CA', { digits: 'arab' }).digits).toBe('latn');
+    expect(resolveLocale('fr-CA', { hourCycle: 'h12' }).hourCycle).toBe('h12');
+    expect(resolveLocale('es-US', { hourCycle: 'h23' }).hourCycle).toBe('h23');
+    // English's day-first regions are English's: Spanish and French put the day first anywhere.
+    expect(resolveLocale('es', { country: 'US' })).toMatchObject({ region: 'US', dateOrder: 'dm', hourCycle: 'h12' });
   });
 
   it('reads Western digits for Arabic by default (ADR-011), and Arabic-Indic on request', () => {
@@ -61,7 +100,8 @@ describe('resolveLocale', () => {
   it('reads en-XA as pseudo English, and other languages as English left to right', () => {
     expect(resolveLocale('en-XA')).toMatchObject({ language: 'en', pseudo: true, region: '', dir: 'ltr' });
     expect(resolveLocale('he-IL')).toMatchObject({ language: 'en', dir: 'ltr', pseudo: false });
-    expect(resolveLocale('fr-CA')).toMatchObject({ language: 'en', region: 'CA' });
+    expect(resolveLocale('frr-DE')).toMatchObject({ language: 'en', region: 'DE' });
+    expect(resolveLocale('pt-BR')).toMatchObject({ language: 'en', region: 'BR', hourCycle: 'h12', dateOrder: 'md' });
   });
 
   it('finds the region subtag after a script and before an extension', () => {
@@ -112,6 +152,21 @@ describe('digits and numbers', () => {
     expect(formatPercent(0.35, AR_SA)).toBe('35%');
     expect(formatPercent(0.999, EN_US)).toBe('100%');
   });
+
+  it('writes French numbers with a no-break space and a decimal comma, and Spanish ones as English', () => {
+    expect([0, 999, 1000, 1234567, 1234.5, 0.125, -1500].map((n) => formatNumber(n, FR_CA))).toEqual([
+      '0',
+      '999',
+      `1${NBSP}000`,
+      `1${NBSP}234${NBSP}567`,
+      `1${NBSP}234,5`,
+      '0,125',
+      `-1${NBSP}500`,
+    ]);
+    expect(formatNumber(1234.5, ES_US)).toBe('1,234.5');
+    expect(formatPercent(0.35, FR_CA)).toBe(`35${NBSP}%`);
+    expect(formatPercent(0.35, ES_US)).toBe('35%');
+  });
 });
 
 describe('times and durations', () => {
@@ -128,10 +183,14 @@ describe('times and durations', () => {
     expect(formatTime(at(20, 5), AR_SA)).toBe('8:05 م');
     expect(formatTime(at(8, 5), AR_SA)).toBe('8:05 ص');
     expect(formatTime(at(20, 5), AR_SA_ARAB)).toBe('٨:٠٥ م');
+    expect([at(0, 0), at(8, 5), at(20, 5)].map((d) => formatTime(d, ES_US))).toEqual(['12:00 a.m.', '8:05 a.m.', '8:05 p.m.']);
+    expect(formatTime(at(20, 5), resolveLocale('fr-CA', { hourCycle: 'h12' }))).toBe(`8${NBSP}h${NBSP}05 p.m.`);
   });
 
   it('writes 24-hour times with two-digit hours, so a guide’s column lines up', () => {
     expect([at(0, 0), at(8, 5), at(20, 5)].map((d) => formatTime(d, EN_GB))).toEqual(['00:00', '08:05', '20:05']);
+    expect([at(0, 0), at(8, 5), at(20, 5)].map((d) => formatTime(d, FR_CA))).toEqual([`00${NBSP}h${NBSP}00`, `08${NBSP}h${NBSP}05`, `20${NBSP}h${NBSP}05`]);
+    expect(formatTime(at(20, 5), resolveLocale('es-US', { hourCycle: 'h23' }))).toBe('20:05');
   });
 
   it('writes playback times as h:mm:ss, or m:ss under an hour', () => {
@@ -159,6 +218,11 @@ describe('dates', () => {
     expect(formatMonth(sunday, EN_US, 'short')).toBe('Nov');
     expect(formatMonth(new Date(2026, 0, 1), AR_SA)).toBe('يناير');
     expect(formatMonth(new Date(2026, 11, 1), EN_US)).toBe('December');
+    expect(formatWeekday(sunday, FR_CA)).toBe('dimanche');
+    expect(formatWeekday(sunday, FR_CA, 'short')).toBe('dim.');
+    expect(formatMonth(new Date(2026, 6, 1), FR_CA, 'short')).toBe('juill.');
+    expect(formatWeekday(new Date(2026, 10, 4), ES_US)).toBe('miércoles');
+    expect(formatMonth(new Date(2026, 8, 1), ES_US, 'short')).toBe('sept');
   });
 
   it('writes a guide day and a full date in each order', () => {
@@ -170,5 +234,9 @@ describe('dates', () => {
     expect(formatDate(d, AR_SA)).toBe('الثلاثاء، 3 نوفمبر');
     expect(formatDate(d, AR_SA, 'full')).toBe('الثلاثاء، 3 نوفمبر 2026');
     expect(formatDate(d, AR_SA_ARAB, 'full')).toBe('الثلاثاء، ٣ نوفمبر ٢٠٢٦');
+    expect(formatDate(d, FR_CA)).toBe('mar. 3 nov.');
+    expect(formatDate(d, FR_CA, 'full')).toBe('mardi 3 novembre 2026');
+    expect(formatDate(d, ES_US)).toBe('mar, 3 de nov');
+    expect(formatDate(d, ES_US, 'full')).toBe('martes, 3 de noviembre de 2026');
   });
 });

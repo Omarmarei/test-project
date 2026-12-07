@@ -14,13 +14,16 @@ import { pseudoLocalize } from './pseudo';
 export type Catalog<K extends string> = Readonly<Record<K, string>>;
 
 /**
- * English is the source and the fallback; Arabic must have every key (tsc checks it). A catalog
- * the app loads on demand (its ar.js, RELAY step 61d) may not be in yet: its keys fall back to
- * English (a safety net: the app gives an English locale until it is).
+ * English is the source and the fallback; every other catalog must have every key (tsc checks
+ * it). A catalog the app loads on demand (its ar.js, RELAY step 61d; fr.js and es.js, step 84)
+ * may not be in yet: its keys fall back to English (a safety net: the app gives an English locale
+ * until it is).
  */
 export interface Catalogs<K extends string> {
   readonly en: Catalog<K>;
   readonly ar?: Catalog<K>;
+  readonly fr?: Catalog<K>;
+  readonly es?: Catalog<K>;
 }
 
 export interface I18n<K extends string> {

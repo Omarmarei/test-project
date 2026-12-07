@@ -1,3 +1,4 @@
+import type { Language } from '@lablo/ui';
 import type { RelayPrefs, RelayPrefsSet } from '@lablo/protocol/relay-frames';
 import type { LanguageOptions } from '../settings/language-choice';
 import type { PlayerSettingsOptions } from '../settings/player-settings';
@@ -18,6 +19,14 @@ export interface HelperSettings {
   readonly player?: HelperPlayer;
 }
 
+/**
+ * The page's language as the helper's list has it (`RELAY_APP_LANGS`, onboarding's `LANGUAGES`):
+ * French and Spanish read English until their catalogs are offered (RELAY steps 84c and 84d).
+ */
+function relayLang(language: Language): RelayPrefs['lang'] {
+  return language === 'ar' ? 'ar' : 'en';
+}
+
 function read(player: HelperPlayer, lang: RelayPrefs['lang']): RelayPrefs {
   const values = player.values();
   return { lang, large: values.largeText, subs: values.subtitles, size: values.size, bg: values.captionBg, color: values.captionColor };
@@ -33,7 +42,7 @@ export function helperPrefs(settings: HelperSettings, set: RelayPrefsSet | undef
   const language = settings.language;
   const player = settings.player;
   if (language === undefined || player === undefined) return null;
-  const now = read(player, language.current());
+  const now = read(player, relayLang(language.current()));
   if (set === undefined) return now;
   if (set.large !== undefined && set.large !== now.large) player.setLargeText(set.large);
   if (set.subs !== undefined && set.subs !== now.subs) player.setSubtitles(set.subs);

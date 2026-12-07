@@ -15,7 +15,7 @@ import { HomeScreen } from '../home/HomeScreen';
 import type { Home } from '../home/home-state';
 import { HOME_DETAILS, HOME_SCREEN } from '../home/home-state';
 import type { AppI18n } from '../i18n';
-import { appI18n, loadLanguage, switchedTag } from '../i18n';
+import { appI18n, loadLanguage, pickedLocale } from '../i18n';
 import type { Logos } from '../player/appearance';
 import type { Player } from '../player/player-state';
 import { PlayerScreen } from '../player/PlayerScreen';
@@ -590,8 +590,7 @@ export function LiveApp({ platform, live, language, player = null, settings = nu
     let closed = false;
     const start = (tag: string, country: string | null): void => {
       if (closed) return;
-      const settings = resolveLocale(tag, { country });
-      const locale = language === null || language === settings.language ? settings : resolveLocale(switchedTag(settings), { country });
+      const locale = pickedLocale(resolveLocale(tag, { country }), language, country);
       void loadLanguage(locale.language).then(() => {
         if (closed) return;
         const shown = appI18n(locale);

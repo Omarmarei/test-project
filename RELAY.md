@@ -4517,7 +4517,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - **Done, committed `eeba3c6`:** everything in "Builds" and "Tests" above. The TV's platform reaches the pair worker as `DataEngine.pairing(platform)` (main.tsx's `PAIR_PLATFORM`: the build's, `null` in the desktop dev app), so pair-state.ts and link.ts are unchanged. Share text is `home.tagline`, title `app.name`. Migration `20261207090000_pair_platform` (no CHECK, as `Trial.platform`). New: `apps/web/src/phone/share.ts` (`growthShown`, `shareUrl`, `ratePage`, `shareLink`), `test/phone-share.test.ts`, `apps/tv/src/data/engine-pairing.test.ts`; e2e `phone.spec.ts`' describe "share and rate on the success screen" (5) plus checks in the add-status loop, the check's match and the link's join. Green: full unit suite 15,688, `test:web` 438, typecheck, lint, rights-names, e2e phone.spec.ts + home.spec.ts 21/21. Budgets: main.js 478.0 of 500 (Tizen), pair worker 109.3 of 150. Seen by eye: `phone-done-share-en-412.png`, `phone-done-copied-ar-412.png`, `phone-done-link-en-320.png`, `phone-done-link-ar-320.png`.
       - **Mutation 44/44** (`artifacts/mutate83b.py`, `check-pair-platform.mjs`; the list was written first; 6 comment-only controls survived): p, t, w, u, k groups and m01 in leg 376; m02, m03 (each named in the dist check's WRONG line) and the e group (14, `build:web` + phone.spec.ts) in leg 377, each killed at its own assertion (e10 by the Arabic note's `role="status"`, e09 by the tap-size check). **e05 and e13 first "died" in 6 s on a type error** (`{false ? (` and `|| true` lost tsc's narrowing in `next build`): rewritten to type-check (`shared?.url`; `store !== ''`) and killed for real.
       - **Merged:** PR #383 as merge commit `d71a4b0` on green CI (all 10 checks on the first run: e2e 1/2 16 m 32 s, 2/2 20 m 29 s, engines 15 m 16 s, web 18 m 4 s, media 16 m 29 s).
-  - [ ] 83c. **The email opt-in.**
+  - [x] 83c. **The email opt-in.** Done in legs 377-378: 83c1 (PR #384, `d2309a2`) and 83c2 (PR #385, `193b8d3`).
     - A `Subscriber` table, apart from every TV and household row.
     - Double opt-in and unsubscribe.
     - The provider sits behind an interface with a fake; Omar's account comes at step 34.
@@ -4538,7 +4538,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - The confirmation mail (`CONFIRM_MAIL_WORDS`, en/ar, plain text) links `/subscribe/confirm?t=&lang=` and `/subscribe/stop?t=&lang=` (83c2's pages), with `List-Unsubscribe` and `List-Unsubscribe-Post` headers.
         - legal.ts: `EMAIL_CONFIRM_HOURS` (48, the server's `SUBSCRIBE_CONFIRM_MS`) and the privacy section "Email updates" (privacy now 8 sections; settings.js 194.9 of 200 KB). Guard: `database.web.test.ts` allows `Subscriber.email` alone. omar-checklist §3 and §6 (the two local migrations, 83b's included; the provider and its env) and architecture.md §3.2 "Built in step 83c1".
         - Green: full unit 15,689, `test:web` 470, typecheck, lint, e2e about.spec 3/3. Mutation 49/49 (`artifacts/mutate83c1.py`, the list first; 3 controls survived): s09 at first survived, since the early return and the resend's `confirmedAt: null` guard each stop a confirmed address's mail alone, so s09 takes both.
-      - **83c2, done in leg 378 (merge: see the progress log):**
+      - **83c2, done in leg 378 (commit `188ac1f`; PR #385 merged as `193b8d3` on green CI, all 10 checks on the first run: web 15 m 25 s, unit 4 m 11 s; the TV jobs skipped by the path filter):**
         - The form on `/` (`src/home/SubscribeForm.tsx`, between the stores and the privacy note; the page's only script; its button waits for the script): "check your inbox" on 202, a line for 400/413, 429, and 503 or no answer; an empty field gets the 400 line with no request. `src/subscribe/flow.ts` (the tokens' shapes, now imported by the server; the views), `SubscribePage.tsx`, `link-route.tsx`, `src/app/subscribe/{confirm,stop}/page.tsx`; `phone/api.ts`' `createSubscribeApi`; words `sub.*` (en/ar) in `phone/catalog.ts`; both pages in `pageHeaders` and the two header-test lists; metadata `noindex, nofollow` and `referrer: no-referrer`. `apps/web/test/markup.ts` (home.test.ts' tree reader, shared). architecture.md §3.2 "Built in step 83c2".
         - Green: full unit suite, `test:web`, typecheck, lint, rights-names, e2e:web phone project (subscribe.spec.ts 8: the flow en and ar, the one-click POST, bad links en and ar, the form's lines, the try-later lines, a doubled `t`). Mutation 64/64 (`artifacts/mutate83c2.py`, the list first; 2 controls survived): e-s04 survived first, since an email field's value never has outer spaces, so the dead `.trim()` went. Seen by eye: `subscribe-sent-en-412.png`, `subscribe-invalid-ar-320.png`, `subscribe-confirm-ar-320.png`, `subscribe-dead-stop-en-320.png`.
       - **83c2 as planned in leg 377:**
@@ -4560,22 +4560,116 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - `packages/protocol/src/diag.ts:57`;
     - `apps/web/src/phone/catalog.ts`;
     - `e2e/text-fit.spec.ts:45-48` and `test/i18n-cldr.test.ts`.
-  - [ ] 84a. **The runtime for any number of languages.**
-    - `Language`, `resolveLocale`, plural rules for fr and es, and `format.ts`'s names, hour cycles and date orders.
-    - Catalogs beyond English load on demand. **Done for Arabic in step 61d** (`ar.js`, `createLanguages` in `apps/tv/src/i18n/index.ts`): fr and es add a line each to its `files` and to `APP_LAZY`, and onboarding's "Choose your language" screen and the backup look-up then load every language.
+  - **Refined in leg 379 (2026-12-07), against `38987ea`:** 10 legs plus 84h (the estimate was 8). The line numbers in "Refine first against" were stale; the ones below are checked.
+    - **What exists:**
+      - `Language` is `'en' | 'ar'` (`packages/ui/src/i18n/format.ts:17`), and so is core's `PluralLanguage` (`plural.ts:14`). `resolveLocale` (format.ts:68) maps every tag that isn't Arabic to English. `Catalogs` (runtime.ts:21) has `en` and `ar?`. `DAY_PERIODS`, `MONTHS` and `WEEKDAYS` are `Record<Language>`, so widening `Language` makes tsc ask for each language's entries.
+      - The TV loader is `createLanguages(files, LOADED)` (`apps/tv/src/i18n/index.ts:45`). The app's `files` has only `ar` (index.ts:89). `LOADED` is typed `{ en; ar? }` (`loaded.ts`). `LANGUAGE_NAMES` (index.ts:118), `otherLanguage` and `switchedTag` (index.ts:121-133) assume two languages.
+      - The two-language spots in `apps/tv`:
+        - `LANGUAGES` (`onboarding/onboarding-state.ts:47`), read by Settings' `language-choice.ts` and `LanguageDialog.tsx`;
+        - `OnboardingApp.tsx:84` (the second title) and `:383-384` (always loads `ar`); `BackupStartApp.tsx:138-139` (the same);
+        - `main.tsx:992` (`current()`); `GalleryApp.tsx:94`;
+        - `TRACK_LANGS` (`player/player-memory.ts:108-109`), `TrackMenuPanel.tsx:13`, `PlayerSettingsPage.tsx:46`, `app-player.ts:65,76`;
+        - `help-text.ts:229`, `AboutPage.tsx:20`, `CityPicker.tsx:17`, `city-picker.ts:51` (`CityLanguage`), `prayer-clock.ts:146`, `PrayerPage.tsx:116`;
+        - `gate-state.ts:90` (the config's message is `{ en, ar }`), `licence/screens/phone.ts:46` (`pageLang`), `BuyScreens.tsx:126`, `telemetry-events.ts:121`, `test-hook.ts:155`.
+      - Elsewhere:
+        - `packages/ui/src/focus/keyboard-layouts.ts:100` (`startLayout`; pages `latin`, `arabic`, `symbols`, `digits`);
+        - protocol: `RELAY_APP_LANGS` and `RELAY_SUBTITLE_LANGS` (`relay-frames.ts:127-128`, pinned to `LANGUAGES` and `TRACK_LANGS` by apps/tv's helper-prefs.test.ts), `diag.ts:57`, `LegalLang` (`legal.ts:17`);
+        - data: `telemetry-service.ts:193`;
+        - web: `LANGS` (`apps/web/src/phone/lang.ts:5`) drives `CATALOGS` (`phone/catalog.ts:898`, about 415 keys a language, `home.*`, `buy.*` and `sub.*` included), `CONFIRM_MAIL_WORDS` (`server/subscribe.ts:132`), `SALE_LANGUAGES` (`server/sale.ts:64`), and the two-way switches (`otherLang`) in `HomePage.tsx:58`, `BuyPage.tsx:134`, `LegalPage.tsx:44`, `PhonePage.tsx:102,113` and `RemotePage.tsx:209,398`. `buy/format.ts:13` and `HelperTvs.tsx:62` use `Intl`. `Subscriber.lang` is a plain `String` (schema.prisma:281), so no migration.
+      - CI: text-fit's four runs (`e2e/text-fit.spec.ts:130-133`) take about 3 minutes each, in e2e shard 2 (35-minute cap, `.github/workflows/ci.yml:97-105`).
+    - **Measured (Tizen build of 83c1's tree):**
+      - settings.js is 194.9 of 200 KB, with legal.ts (20.7 KB of source, en and ar) and help-text.ts (12.2 KB) in it. fr and es help or legal can't join it.
+      - ar.js is 83.0 KB, en-settings.js 25.4 KB (lazy budget 200).
+      - TV keys: ar.ts has every one of about 1,080 (en.ts 437, en-settings.ts 466, en-licence.ts 132, en-remote.ts 20, en-viewers.ts 28).
+    - **Node's ICU (78.2, CLDR 48) for the CLDR test:**
+      - plural categories `one, many, other` in both. fr: 0, 1 and 1.5 are `one`. es: only 1 is `one`. 1,000,000 is `many` in both.
+      - fr-CA: numbers `1 234 567,5` (U+00A0); `35 %` (U+00A0); times `20 h 05`; dates `mar. 3 nov.` and `mardi 3 novembre 2026`.
+      - es-US: numbers `1,234,567.5`; `35%`; times `8:05 p.m.`; dates `mar, 3 de nov` and `martes, 3 de noviembre de 2026`.
+      - fr-FR's and es-ES's differ (U+202F, `20:05`, `1.234.567,5`).
+    - **Choices Omar can change:**
+      - Each new language has one set of formats: fr-CA's and es-US's (Lablo's markets) on every French or Spanish TV, whatever its region. The TV's own 12/24-hour override still applies.
+      - fr-CA times follow CLDR (`20 h 05`). If 84f finds the guide's time column too narrow for it, `20:05` instead, with the CLDR test's exception written down.
+      - **Onboarding's language screen loads no catalog.** Its titles come from a table in main, like `LANGUAGE_NAMES` (each language's own "Choose your language"), the TV's language first. The screen used to load every language: that is about 200 KB on deviceMemory-1 TVs. A language is loaded once picked, and the backup look-up loads the TV's language, then the backup's.
+      - A language joins `LANGUAGES` (onboarding, Settings, the phone helper's `RELAY_APP_LANGS`) only in the step that adds its catalog (84c, 84d), so nothing offers a language that would show English.
+      - **Help and legal text ride each language's own file:** English in en-settings.js, the others in ar.js, fr.js and es.js. Then the language switch's `loadLanguage` brings them, and settings.js loses about 33 KB. ar.js grows by about 19 KB, loaded at an Arabic TV's start.
+      - fr and es viewers read English where the source has only en and ar: the config's kill message, GeoNames' city labels, and the country names (`countries.ts`). The profile's `{ en, ar }` city label is unchanged.
+      - The catalogs are drafted in formal "vous" (Quebec French: *courriel*, « » with U+00A0) and "usted" (US Latin American Spanish). Each draft carries a review mark that the release build refuses, as `LEGAL_DRAFT` is refused (`tools/build/src/legal-gate.ts`).
+  - [ ] 84a1. **ui and core for four languages** (packages, plus what tsc then asks of the apps).
+    - `packages/core/src/plural.ts`:
+      - `PluralLanguage` becomes `'en' | 'ar' | 'fr' | 'es'`, and `pluralLanguage` reads the tag's first subtag.
+      - fr: `one` when the integer part is 0 or 1. es: `one` for 1. Both: `many` for an integer other than 0 that is a multiple of 1,000,000. Otherwise `other`.
+      - `PLURAL_CATEGORIES` gets `one, many, other` for both.
+    - `packages/ui/src/i18n/format.ts`:
+      - `Language` gets the two (fr and es), and `resolveLocale` takes the language from `pluralLanguage`. `dir` is rtl for Arabic only.
+      - Each language's group and decimal signs, used by `formatNumber` and `formatPercent` (fr: U+00A0 and a comma, `35 %`).
+      - Times: fr `20 h 05` (h23); es `8:05 p.m.` (h12, `a.m.`/`p.m.`).
+      - CLDR's month and weekday names, and the date shapes above (Spanish's `de`).
+    - `runtime.ts`: `Catalogs` gets `fr?` and `es?`.
+    - `apps/tv`: `LANGUAGE_NAMES` gets `Français` and `Español`. Each spot tsc lists that takes `'en' | 'ar'` maps fr and es to English for now; its own sub-step generalises it.
+    - Check main.js's budget after `build:tv` (the names cost about 0.7 KB).
+    - **Tests:**
+      - `plural.test.ts`;
+      - ui's format tests;
+      - `test/i18n-cldr.test.ts`: `it.each` plural languages and `LOCALES` gain fr-CA and es-US, the plural range adds multiples of 1,000,000, and fr-FR and es-MX resolve to the same formats (a direct test, not ICU).
+    - Mutation as usual.
     - **Done when:** standard done.
-  - [ ] 84b. **Language lists, keyboard and tracks.**
-    - The five hard-coded lists are generalised, and Settings › Language becomes a list.
-    - Accented keys for French and Spanish.
-    - Audio and subtitle languages fr and es.
+  - [ ] 84a2. **The TV's languages as a list.**
+    - `apps/tv/src/i18n/index.ts`:
+      - `LanguageFiles` becomes partial: a language with no file answers `en`, as a failed one does.
+      - `otherLanguage` and `switchedTag` give way to a tag for a language in a region.
+      - `loaded.ts`'s `LOADED` gets `fr?` and `es?`.
+    - Onboarding's language screen: the titles' table (see the choices above). `onboarding.chooseLanguage` leaves the catalogs, and `e2e/tv-bundle.spec.ts:345-374` changes with it. A pick awaits `loadLanguage(picked)` before the next screen paints.
+    - `OnboardingApp.tsx:383-384` and `BackupStartApp.tsx:138-139` load the TV's language. "Welcome back" loads the backup's language first.
+    - Settings › Language: `LanguageDialog` already maps `LANGUAGES`. `main.tsx:992`'s `current()` reads the page's language among `LANGUAGES`. `GalleryApp.tsx:94` steps through them.
+    - **Tests:** a fake `fr` file in the loader's tests; onboarding with three languages offered (a test list); onboarding, backup-start and settings-language e2e unchanged in en and ar.
+    - **Done when:** standard done.
+  - [ ] 84b. **Tracks, keyboard and the phone helper's lists.**
+    - **Track languages:**
+      - `TRACK_LANGS` becomes `ar, en, fr, es`, with `lang.fr` and `lang.es` in en.ts and ar.ts.
+      - `TrackMenuPanel.tsx:13` and `PlayerSettingsPage.tsx:46` read a map.
+      - `trackPreferences` (`app-player.ts:76`): the chosen audio language, then the UI's language, then English, without repeats. `uiTrackPreferences` (`:65`): the UI's language, then English, then Arabic.
+      - `RELAY_SUBTITLE_LANGS` follows `TRACK_LANGS`, and the phone helper's subtitle list shows the two new choices (their names in the phone catalog, en and ar).
+    - **The app's own keyboard:**
+      - An accents page off the Latin page for `text` and `password` fields: à â æ ç é è ê ë î ï ô œ ù û ü ÿ ñ á í ó ú ¿ ¡ and the capitals when shifted.
+      - A new `KeyAction` and `LayoutName`; an icon only if Lablo Sans lacks the glyph.
+      - fr and es open on Latin.
+    - **Tests:** helper-prefs.test.ts' pins; keyboard units and the own-keyboard e2e (typing `é` and `ñ`); player track e2e for a French track.
     - **Done when:** standard done.
   - [ ] 84c. **The fr-CA catalog,** drafted and marked for native review.
+    - `apps/tv/src/i18n/fr.ts` (`FR: Catalog<MessageKey>`, every key: tsc checks), with plural messages giving `one`, `many` and `other` (`catalogs.test.ts`).
+    - Draft it in three parts with up to three agents, then assemble it in en's key order: en.ts; en-settings.ts; en-licence, en-remote and en-viewers. Use ar.ts as the model for the file.
+    - Wiring:
+      - `files.fr` (index.ts:89) and `{ file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts'] }` in `APP_LAZY` (`tools/build/src/lazy-files.ts:58`);
+      - `'fr'` in `LANGUAGES` and `RELAY_APP_LANGS`;
+      - the review mark and its release-build refusal (see the choices above);
+      - check `BuyScreens.tsx:126`'s Arabic-only line for French.
+    - Each unit test that loads French sets `LOADED.fr` and restores it.
+    - **Done when:** standard done; every key is present; fr.js is under its budget; a French TV starts in French (an e2e on `fr-CA`).
+  - [ ] 84d. **The es-US catalog,** the same way (`es.ts`, `es.js`, an e2e on `es-US`).
     - **Done when:** standard done; every key is present.
-  - [ ] 84d. **The es-US catalog,** the same way.
-    - **Done when:** standard done; every key is present.
-  - [ ] 84e. **Help, legal, the phone page and the web pages,** in both languages. Legal waits for counsel.
+  - [ ] 84e1. **The TV's help and legal text by language.**
+    - Move each language's help text (`settings/help-text.ts`'s `english`/`arabic`) and legal text out of settings.js into its language's file (see the choices above):
+      - legal.ts keeps the types and shared constants;
+      - each language's docs and chrome go to `packages/protocol/src/legal-<lang>.ts`, with subpath exports and the eslint allow-list. The web imports all of them; `legal-gate.ts` still reads `LEGAL_DRAFT` from legal.ts;
+      - help goes to `apps/tv/src/i18n/help-<lang>.ts`.
+    - The language files' modules export them beside the catalog, `LOADED` keeps them per language, and `APP_LAZY`'s rules move (`LEGAL_MODULE`).
+    - Then draft fr and es help in the same shape.
+    - **Done when:** standard done; settings.js shrinks by about 33 KB; About and Help read right in en and ar (e2e) and in fr and es (units).
+  - [ ] 84e2. **The web in four languages.**
+    - `LANGS` (lang.ts:5) gains fr and es, and `pickLang` and Accept-Language follow.
+    - `CATALOGS` in fr and es, about 415 keys each: drafted with agents, marked for review, as 84c.
+    - Every page's two-way switch becomes the other three languages, each a link in its own name: home, buy, legal, phone, remote and subscribe.
+    - Also: `CONFIRM_MAIL_WORDS`, `SALE_LANGUAGES`, `buy/format.ts`, `HelperTvs.tsx`, and the TV's `pageLang` (`licence/screens/phone.ts:46`).
+    - **Done when:** standard done; e2e:web's pages in fr and es, with fit at 412 and 320.
+  - [ ] 84e3. **Legal in French and Spanish.**
+    - The terms and the privacy policy drafted in both languages, each marked "Draft for counsel" in its own language (`LEGAL_DRAFT_MARK`).
+    - The web's `/terms` and `/privacy` take fr and es (`LegalLang`), and so does the TV's About.
+    - Counsel reviews them with the rest (docs/omar-checklist.md §3).
     - **Done when:** standard done.
-  - [ ] 84f. **Text fit in four languages,** at both text sizes. Add a CI shard if the e2e job's time needs it.
+  - [ ] 84f. **Text fit in four languages,** at both text sizes.
+    - text-fit's loop (`e2e/text-fit.spec.ts:130`) gains fr-CA and es-US: eight runs, about 24 minutes alone.
+    - A third e2e shard (`ci.yml`'s matrix and `--shard=N/3`), or text-fit in a job of its own: measure on CI.
+    - Fix what doesn't fit, including fr-CA's `20 h 05` in the guide.
     - **Done when:** standard done.
   - [ ] 84g. **Listings and locale lists.**
     - Store copy in fr-CA and es-US, and the Canada listing.
@@ -4897,3 +4991,4 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
 | 375 | 2026-12-07 | 83 refined (83a-83c, against `0dc789f`); **83a done**: the landing page `/`; PR #382 merged | **Samsung smoke (due):** skipped, the PC on home Wi-Fi (192.168.1.x), the TV silent at its last address (`000`, exit 28). **Refined:** no `/` page existed; the stores' links as env (`LABLO_STORE_TIZEN`/`_WEBOS`, https only, none before step 34); the page quotes legal.ts (no new claims); 83b's platform rides the TV's status POST (a nullable `PairSession.platform`); 83c's `Subscriber`, routes, `MailSender` fake, guard and legal draft. **Built:** `app/page.tsx`, `home/HomePage.tsx` + `home.css`, `server/store-pages.ts`, `home.*` words en/ar, `page('/', phoneCsp(null))`, runbook and checklist lines. **Tests:** home.test.ts (11, markup read without a DOM), the header tests name `/`, e2e home.spec.ts (5: en/ar, headers, robots, linked and "Coming soon" stores, legal links, Accept-Language, fit at 412/320). Mutation 27/27 (23 unit, 4 e2e). Full unit suite 15,669, typecheck, lint, rights-names, the scan. CI 10/10 first run (`web` 15 min). Nothing deployed, no migration. | `04f6b11`, merge `0ac72d9` |
 | 376 | 2026-12-07 | 83b built and green, **partial** (context check) | Protocol `platform` (status POST, progress `done`), the TV's body and `pairing(platform)`, `PairSession.platform` (local migration only), share and rate on `ok`/`joined`. Full unit 15,688, `test:web` 438, typecheck, lint, e2e phone + home 21/21. Mutation 29/29 so far; left: m02, m03, the e group, the PR, the tick (under 83b). Nothing deployed; no production migration. Samsung smoke not due (380). | `eeba3c6` |
 | 377 | 2026-12-07 | 83b finished and merged (PR #383), 83b ticked; **83c split, 83c1 (the server) built** | Mutation 44/44 (m02, m03 and the e group this leg; e05/e13 were fake kills on a type error, rewritten). PR #383 merged as `d71a4b0` on green CI (all 10 checks on the first run: e2e 1/2 16 m 32 s, 2/2 20 m 29 s, engines 15 m 16 s, web 18 m 4 s, media 16 m 29 s). **83c1:** `Subscriber` (local migration), `/v1/subscribe`, `/confirm`, `/stop` (one-click too), `MailSender` with a memory fake and `/dev/mail`, legal.ts "Email updates"; unit 15,689, `test:web` 470, mutation 49/49; PR #384 merged as `d2309a2`. | `d71a4b0`, `3b5174a`, `d2309a2` |
+| 378 | 2026-12-07 | **83c2 done and merged (PR #385); 83c ticked** | The form on `/` (`SubscribeForm`), `/subscribe/confirm` and `/subscribe/stop` (one button each, nothing on load, no referrer, noindex), `createSubscribeApi`, `sub.*` words en/ar, the tokens' shapes in `subscribe/flow.ts`. Unit 15,756, `test:web` 470, e2e:web phone 61 (subscribe.spec.ts 8), typecheck, lint, rights-names. Mutation 64/64 (33 unit, 31 e2e; e-s04 found a dead `.trim()`, removed). CI 10/10 first run (web 15 m 25 s). Nothing deployed, no production migration. Samsung smoke not due (380). | `188ac1f`, merge `193b8d3` |
