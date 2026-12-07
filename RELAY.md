@@ -4871,8 +4871,19 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - The beta kit's licence voucher.
     - The screenshot plan for the new features.
     - **Done when:** standard done; `release:check` knows the new placeholders.
+    - **Done in leg 398** (`a557038`; the tick waits for the merge):
+      - The four listings: "free" gone; the paid paragraph ("Six weeks to try it all" and its ar/fr/es twins: 6 weeks per TV, a 1-year pass or lifetime paid once, no renewal, up to 5 TVs on a Lablo code, refunds within 14 days). Only where the signed config locks Lablo; no price in any listing (`listing-en.md`, "The paid paragraph"). `test/store-listings.test.ts` pins the numbers to `LICENCE_TERMS` and refuses "free" and prices in the store copy.
+      - Samsung: slide 14 (the Buy screen at the sandbox's price), the DPI products `LABLO_PASS_1Y`/`LABLO_LIFETIME`, the reviewers' vouchers and test buyer, two self-check rows. Tester notes: the licence walk (lock voucher, then lifetime voucher, then a sandbox purchase) and the consent's "Not now" (no trial, locked at once). LG: UX scenario step 13 and §3, the paid-content fields. Beta kit: each tester's lifetime voucher (en/ar invitation, Omar's checklist). Screenshots: shots 7–14 for phase 2's features, the Buy screen at the store's real price only.
+      - `release:check`: the test server's account had to be filled in the repo while `test-server.md` says "in the form, not the repo". Now `STORE_PLACEHOLDERS` is only `<official domain>`; `FORM_ONLY_PLACEHOLDERS` (ten in samsung-tester-notes.md, the vouchers and test buyer among them) must stay placeholders, and a voucher-shaped code anywhere in `docs/store/` is refused.
+      - Not done, for later: the listings still describe v1's features only (no line for the phone remote, profiles, prayer times, themes and the rest). A line per feature in four languages is a step of its own: 85d, added by leg 398.
   - [ ] 85c. **The plans.** PLAN.md's "free" lines are marked as replaced by PLAN-2, and architecture.md gets "Built in" notes for phase 2.
     - **Done when:** the docs are merged.
+    - **Done in leg 398** (the tick waits for the merge): PLAN.md: a note under the executive summary and each line that calls Lablo free marked "replaced by PLAN-2" (10 places). architecture.md: the Key decisions' Chromium 53 lines note step 61a's Chromium 68; a "Phase 2" bullet maps each feature to its steps and section; §7's post-launch table says which rows phase 2 built; the layout's "entitlements seam" says it was never built.
+  - [ ] 85d. **The listings' phase 2 features** (added by leg 398: the listings describe v1 only, while all 14 features ship in the first store build, PLAN-2 decision 8).
+    - In `listing-en.md`'s long description, a line or a short paragraph each for: the phone remote, viewer profiles and the kids profile, start over and pause/rewind on live (where the provider has catch-up), the live preview, reminders and Follow my team (no team, league or broadcaster names), the prayer times and Ramadan pack, themes and the light theme, sync across TVs on a Lablo code, the connection speed check. Quote what the app does and its own words (the catalogs), as 85b did; keep the store's length limits in mind (recheck each form's at step 47).
+    - The same lines in `listing-ar.md`, `listing-fr.md` (OQLF spaces) and `listing-es.md`, in the app's own words in each catalog. They join 84h's native review.
+    - `samsung-submission.md`'s slide outline and `lg-submission.md`'s UX scenario: a slide or a step per feature a reviewer should see (the phone remote needs step 34's relay: say so).
+    - **Done when:** the docs are merged; `test/store-listings.test.ts` and rights-names green.
 - [ ] 86. **Regression and the release build.** 3 legs.
   - [ ] 86a. **Everything.**
     - `pnpm verify`, every e2e spec, and the engines on Chromium 68.

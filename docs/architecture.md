@@ -8,12 +8,19 @@ Paths below are relative to the repo root. Written before any code existed.
 
 - **Packaging:** packaged apps on both platforms (Tizen `.wgt`, webOS `.ipk`). No hosted app. Store reviews are slow, so every tunable setting comes from a signed remote config.
 - **Code layout:** TypeScript monorepo using pnpm workspaces. All logic is platform-agnostic and runs in Node for tests. Thin platform adapters are the only code allowed to touch `tizen`, `webapis`, `webOS` or luna.
-- **UI:** Preact 10 with `@preact/signals`, rendered as normal DOM, with a custom index-based focus engine. No CSS Grid, flex `gap`, `position: sticky` or logical CSS properties, because Chromium 53 lacks them.
-- **Build:** Vite for desktop development. The production build is a Rollup IIFE run through Babel `preset-env` targeting `chrome 53`, plus core-js polyfills. Workers are built as IIFEs and inlined as Blob URLs. A syntax gate blocks any newer JavaScript.
+- **UI:** Preact 10 with `@preact/signals`, rendered as normal DOM, with a custom index-based focus engine. No CSS Grid, flex `gap`, `position: sticky` or logical CSS properties, because Chromium 53 lacks them. *Since step 61a the oldest engine is Chromium 68 (§4, item 8): its CSS gate passes grid and sticky; flex `gap` and logical properties are still out.*
+- **Build:** Vite for desktop development. The production build is a Rollup IIFE run through Babel `preset-env` targeting `chrome 53`, plus core-js polyfills. Workers are built as IIFEs and inlined as Blob URLs. A syntax gate blocks any newer JavaScript. *Since step 61a the target is `chrome 68` and the syntax gate ES2019 (§4, item 8).*
 - **Data:** Two workers. An ingest worker starts for each refresh and is killed afterwards to free memory. A query worker stays running. IndexedDB holds a cache that can always be rebuilt. The only data that can't be rebuilt is a small "profile" document, and it is mirrored to an end-to-end encrypted cloud backup.
 - **EPG:** Streamed, filtered at ingest to the user's matched channels, stored in one record per channel per day, with a time window that depends on the TV's tier.
 - **Player:** One controller handles state, the stall watchdog, retries, error classification and zapping. It sits on top of interchangeable engines: AVPlay on Tizen and an HTML5 `<video>` engine on webOS and desktop.
 - **Backend:** Next.js, Prisma, Postgres (Neon), Cloudflare R2 and Vercel. It provides the signed config and kill-switch, an end-to-end encrypted pairing relay, encrypted backup, and telemetry. It never fetches a user-supplied URL, and a lint rule enforces that.
+- **Phase 2** ([PLAN-2](PLAN-2.md), Lablo 1.1, RELAY steps 60–86): every feature ships in the first store build, and Lablo is a paid app (a 6-week trial per TV, then a 1-year pass or lifetime for up to 5 TVs). Where each part was built, with its "Built in step N" notes in the section named:
+  - Samsung 2020 and up (step 60, [ADR-015](adr/ADR-015-samsung-minimum-tizen55.md)) and the Chromium 68 target (61; §4, item 8).
+  - In §1.2: setup-funnel telemetry (63), the connection speed test (64), start over, pause and rewind on live over the provider's archive (66), the live preview while browsing (67), reminders and Follow my team (68), and the Ramadan and prayer pack (69).
+  - The licence (70–76; [ADR-016](adr/ADR-016-licence-trial-token-household.md); §3.2): the trial and the lock, the Lablo code and its 5 seats with no email, purchase through Paymentwall (LG, the website) and Samsung Checkout (the Partner build only), vouchers. It replaces the free tier and the entitlements seam that PLAN.md planned.
+  - The real-time relay (77; §3.5, [ADR-017](adr/ADR-017-realtime-relay.md)), and on it the phone companion (78) and the family helper (79).
+  - Sync across TVs on a Lablo code (80; §3.3, [ADR-018](adr/ADR-018-sync-across-tvs.md)), in place of the optional account PLAN.md planned for v1.3.
+  - Viewer profiles and a kids profile (81), themes and layouts (82), the website's growth links (83), French (Canada) and Spanish (US) (84), and the texts for a paid app: the legal text, the consent, the store pack and the plans (85).
 
 ---
 
@@ -31,7 +38,7 @@ lablo/
 ├─ packages/
 │  ├─ core/             Pure TS: models, ContentKey, Arabic/Latin normalization, M3U/Xtream/XMLTV parsers,
 │  │                    streaming JSON-array splitter, subtitle parser, catch-up URL builders, search, EPG matcher,
-│  │                    plural rules, entitlements seam
+│  │                    plural rules (the planned entitlements seam was never built: the licence, ADR-016)
 │  ├─ data/             Workers: IDB schema and migrations, ingest pipeline, query service, typed RPC, DataClient
 │  ├─ player/           PlayerController, PlayerEngine interface, Html5Engine, watchdog, error classifier,
 │  │                    SRT/VTT parsing and cue sync
@@ -4256,6 +4263,8 @@ That totals about 47 sessions plus 4 held back for store QA feedback.
 ---
 
 ## 7. Post-launch roadmap
+
+*Phase 2 ([PLAN-2](PLAN-2.md), Lablo 1.1, step 85c) built most of this table before the first store release: catch-up from the grid (steps 25a–25d), fr-CA and es-US with the Canada listing (84), the live preview (67), the family helper (79), sync across TVs on a Lablo code instead of an account (80), and payments as a paid app with a trial instead of a premium tier (70–76; the entitlements seam was never built). Start over, pause and rewind on live came over the provider's archive (66), so "without provider catch-up" below still holds. Still open: pre-buffered zapping, USB M3U import and the ports.*
 
 | Release | Differentiator | Why it's feasible |
 |---|---|---|
