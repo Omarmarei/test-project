@@ -15,7 +15,7 @@ type AppCatalog = Readonly<Record<MessageKey, string>>;
  * English and the runtime would show the key itself, which no screen does: only licence.js's
  * screens read those keys (./en-licence.test.ts), and they paint after the file has loaded.
  */
-export const LOADED: { en: AppCatalog; ar?: AppCatalog } = { en: EN as Partial<AppCatalog> as AppCatalog };
+export const LOADED: { en: AppCatalog; ar?: AppCatalog; fr?: AppCatalog; es?: AppCatalog } = { en: EN as Partial<AppCatalog> as AppCatalog };
 
 /**
  * Adds a lazy file's English words to the app's English (licence.js's, step 74a1). It makes a new

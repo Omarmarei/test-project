@@ -5,7 +5,7 @@ import { LOAD_LIMIT_MS } from '../lazy/lazy-file';
 import { AR } from './ar';
 import type { MessageKey } from './en';
 import { ENGLISH } from './english';
-import { appI18n, createLanguages, englishTag, hasLanguage, loadLanguage } from './index';
+import { appI18n, createLanguages, englishTag, hasLanguage, languageTag, loadLanguage, pickedLocale } from './index';
 import { LOADED } from './loaded';
 
 /** A file the test answers by hand, and how often it was asked for. */
@@ -149,6 +149,54 @@ describe('languages loaded on demand (RELAY step 61d)', () => {
     await expect(Promise.all([second, third])).resolves.toEqual(['ar', 'ar']);
   });
 
+  it('answers English at once for a language with no file, asking for nothing (fr and es until steps 84c and 84d)', async () => {
+    const { file, asked } = fakeFile();
+    const timers = fakeTimers();
+    const languages = createLanguages({ ar: file }, { en: ENGLISH }, timers);
+    await expect(languages.load('fr')).resolves.toBe('en');
+    await expect(languages.load('es')).resolves.toBe('en');
+    expect(asked).toHaveLength(0);
+    expect(timers.count()).toBe(0);
+    expect(languages.has('fr')).toBe(false);
+  });
+
+  it('loads any language that has a file, each from its own', async () => {
+    const ar = fakeFile();
+    const fr = fakeFile();
+    const loaded: { en: Catalog<MessageKey>; fr?: Catalog<MessageKey> } = { en: ENGLISH };
+    const languages = createLanguages({ ar: ar.file, fr: fr.file }, loaded, fakeTimers());
+    const answer = languages.load('fr');
+    expect(fr.asked).toHaveLength(1);
+    expect(ar.asked).toHaveLength(0);
+    const french = { ...ENGLISH, 'exit.stay': 'Rester' };
+    fr.asked[0]!.resolve(french);
+    await expect(answer).resolves.toBe('fr');
+    expect(loaded.fr).toBe(french);
+    expect(languages.has('fr')).toBe(true);
+    expect(languages.has('ar')).toBe(false);
+  });
+
+  it('puts a language in the locale’s region', () => {
+    expect(languageTag('fr', resolveLocale('ar-SA'))).toBe('fr-SA');
+    expect(languageTag('es', resolveLocale('en', { country: 'us' }))).toBe('es-US');
+    expect(languageTag('ar', resolveLocale('en-XA'))).toBe('ar');
+  });
+
+  it('shows a picked language in the TV’s region, and the TV’s own locale when it is the TV’s language', () => {
+    const frenchTv = resolveLocale('fr-CA');
+    expect(pickedLocale(frenchTv, null, null)).toBe(frenchTv);
+    // A French TV whose viewer picked English shows English, never the other of two languages.
+    expect(pickedLocale(frenchTv, 'en', null)).toMatchObject({ tag: 'en-CA', language: 'en', region: 'CA' });
+    expect(pickedLocale(frenchTv, 'ar', null)).toMatchObject({ tag: 'ar-CA', language: 'ar', dir: 'rtl' });
+    const arabicTv = resolveLocale('ar-SA');
+    expect(pickedLocale(arabicTv, 'ar', null)).toBe(arabicTv);
+    expect(pickedLocale(arabicTv, 'es', null)).toMatchObject({ tag: 'es-SA', language: 'es', region: 'SA' });
+    expect(pickedLocale(resolveLocale('en-US'), 'ar', null)).toMatchObject({ tag: 'ar-US', language: 'ar' });
+    expect(pickedLocale(resolveLocale('ar', { country: 'AE' }), 'en', 'AE')).toMatchObject({ tag: 'en-AE', region: 'AE' });
+    // The pseudo-locale has no region of its own: the picked language takes the TV's country.
+    expect(pickedLocale(resolveLocale('en-XA', { country: 'SA' }), 'ar', 'SA')).toMatchObject({ tag: 'ar', region: 'SA', pseudo: false });
+  });
+
   it("names English in the locale's region", () => {
     expect(englishTag(resolveLocale('ar-SA'))).toBe('en-SA');
     expect(englishTag(resolveLocale('ar', { country: 'ae' }))).toBe('en-AE');
@@ -160,6 +208,7 @@ describe("the app's catalogs (RELAY step 61d)", () => {
   const kept = LOADED.ar;
   afterEach(() => {
     LOADED.ar = kept;
+    delete LOADED.fr;
   });
 
   it('never paints a language whose catalog is not in: English in the same region instead', () => {
@@ -173,6 +222,20 @@ describe("the app's catalogs (RELAY step 61d)", () => {
     // English and en-XA never wait for a file.
     expect(appI18n('en-US').locale.tag).toBe('en-US');
     expect(appI18n('en-XA').locale.pseudo).toBe(true);
+  });
+
+  it('paints a French TV in English in its region until fr.js is in, then in French', () => {
+    expect(appI18n('fr-CA').locale).toMatchObject({ tag: 'en-CA', language: 'en', region: 'CA' });
+    LOADED.fr = { ...ENGLISH, 'exit.stay': 'Rester' };
+    const i18n = appI18n('fr-CA');
+    expect(i18n.locale).toMatchObject({ tag: 'fr-CA', language: 'fr', dir: 'ltr', hourCycle: 'h23' });
+    expect(i18n.t('exit.stay')).toBe('Rester');
+  });
+
+  it('has no file yet for French or Spanish: they load as English (steps 84c and 84d add them)', async () => {
+    await expect(loadLanguage('fr')).resolves.toBe('en');
+    await expect(loadLanguage('es')).resolves.toBe('en');
+    expect(hasLanguage('fr')).toBe(false);
   });
 
   it('paints Arabic once its catalog is in', () => {

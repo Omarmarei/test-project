@@ -5,7 +5,7 @@ import { Button, Dialog, ProgressBar, Spinner, TextField, connectRemote, resolve
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { AppI18n } from '../i18n';
-import { LANGUAGE_NAMES, appI18n, hasLanguage, loadLanguage, switchedTag } from '../i18n';
+import { LANGUAGE_NAMES, appI18n, hasLanguage, loadLanguage, pickedLocale } from '../i18n';
 import { PAIR_SCREEN } from '../pairing/pair-state';
 import { PairPage } from '../pairing/PairPage';
 import { PIN_SCREEN } from '../parental/parental';
@@ -363,7 +363,7 @@ export function OnboardingApp({ platform, onboarding, onFinish }: Props) {
     let closed = false;
     const show = (picked: Language | null): void => {
       if (settings === null) return;
-      const locale = picked === null || picked === settings.language ? settings : resolveLocale(switchedTag(settings), { country });
+      const locale = pickedLocale(settings, picked, country);
       const shown = appI18n(locale);
       onboarding.nav.setDir(shown.locale.dir);
       document.documentElement.lang = shown.locale.tag;

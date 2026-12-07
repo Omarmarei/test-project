@@ -3,18 +3,25 @@ import type { TextDirection } from '../focus/types';
 import { PSEUDO_LOCALE } from './pseudo';
 
 /**
- * Numbers, digits, times and dates for the two UI languages (RELAY step 12, ADR-011). Written
- * out instead of `Intl`: the TV engines' ICU data is old and may be cut down (Chromium 53's
- * CLDR gave ar-SA the Hijri calendar by default), `Intl.PluralRules` is missing there, and the
- * output must be the same on every TV and in the tests. `test/i18n-cldr.test.ts` compares it
+ * Numbers, digits, times and dates for the UI languages (RELAY steps 12 and 84a1, ADR-011).
+ * Written out instead of `Intl`: the TV engines' ICU data is old and may be cut down (Chromium
+ * 53's CLDR gave ar-SA the Hijri calendar by default), `Intl.PluralRules` is missing there, and
+ * the output must be the same on every TV and in the tests. `test/i18n-cldr.test.ts` compares it
  * with Node's full ICU.
+ *
+ * French and Spanish have one set of formats each, Lablo's markets' (CLDR's fr-CA and es-US),
+ * whatever the TV's region: `20 h 05` and `1 234,5`; `8:05 p.m.` and `1,234.5`. English's
+ * clock and date order follow the region.
  *
  * Times and dates use the TV's own time zone (the `Date`'s local fields) and the Gregorian
  * calendar.
  */
 
-/** The catalog a locale reads: Arabic, or English for everything else (and en-XA). */
-export type Language = 'en' | 'ar';
+/**
+ * The catalog a locale reads: Arabic, French, Spanish, or English for everything else (and
+ * en-XA). The same list as core's `PluralLanguage`.
+ */
+export type Language = 'en' | 'ar' | 'fr' | 'es';
 
 /**
  * `latn` is 0123456789, `arab` is the Arabic-Indic ٠١٢٣٤٥٦٧٨٩. Arabic uses `latn` by default
@@ -50,10 +57,16 @@ export interface LocaleOverrides {
   readonly hourCycle?: HourCycle;
 }
 
-/** English regions that write 20:05 (CLDR); the rest of English and all Arabic use 8:05 PM. */
+/** English regions that write 20:05 (CLDR); the rest of English, Arabic and Spanish use 8:05 PM. */
 const H23_REGIONS: readonly string[] = ['GB', 'IE'];
-/** English regions that put the day first (CLDR). Arabic always does. */
+/** English regions that put the day first (CLDR). The other languages always do. */
 const DAY_FIRST_REGIONS: readonly string[] = ['GB', 'IE', 'AE', 'AU', 'NZ', 'IN', 'ZA'];
+
+/** A language's clock when the TV sets none: French's is 24-hour (fr-CA), English's by region. */
+function defaultHourCycle(language: Language, region: string): HourCycle {
+  if (language === 'fr') return 'h23';
+  return language === 'en' && H23_REGIONS.indexOf(region) >= 0 ? 'h23' : 'h12';
+}
 
 /**
  * `ar-SA` → `SA`, `zh-Hant-TW` → `TW`, `es-419` → `419`, `en` → ''. (A regex instead of
@@ -67,7 +80,7 @@ export function tagRegion(tag: string): string {
 
 export function resolveLocale(tag: string, overrides: LocaleOverrides = {}): LocaleSettings {
   const pseudo = tag === PSEUDO_LOCALE;
-  const language: Language = pluralLanguage(tag) === 'ar' ? 'ar' : 'en';
+  const language: Language = pluralLanguage(tag);
   const region = pseudo ? '' : tagRegion(tag) || (overrides.country ?? '').toUpperCase();
   return {
     tag,
@@ -76,8 +89,8 @@ export function resolveLocale(tag: string, overrides: LocaleOverrides = {}): Loc
     dir: language === 'ar' ? 'rtl' : 'ltr',
     pseudo,
     digits: language === 'ar' ? (overrides.digits ?? DEFAULT_DIGITS) : 'latn',
-    hourCycle: overrides.hourCycle ?? (language === 'en' && H23_REGIONS.indexOf(region) >= 0 ? 'h23' : 'h12'),
-    dateOrder: language === 'ar' || DAY_FIRST_REGIONS.indexOf(region) >= 0 ? 'dm' : 'md',
+    hourCycle: overrides.hourCycle ?? defaultHourCycle(language, region),
+    dateOrder: language !== 'en' || DAY_FIRST_REGIONS.indexOf(region) >= 0 ? 'dm' : 'md',
   };
 }
 
@@ -86,6 +99,27 @@ const ARABIC_GROUP = String.fromCharCode(0x066c);
 const ARABIC_DECIMAL = String.fromCharCode(0x066b);
 const ARABIC_PERCENT = String.fromCharCode(0x066a);
 const ARABIC_COMMA = String.fromCharCode(0x060c);
+/** French's thousands sign, its space before `%` and in `20 h 05` (fr-CA's): a no-break space. */
+const NO_BREAK_SPACE = String.fromCharCode(0x00a0);
+
+interface NumberSigns {
+  readonly group: string;
+  readonly decimal: string;
+  readonly percent: string;
+}
+
+/** Each language's signs with Western digits (Spanish writes es-US's, as English does). */
+const SIGNS: Readonly<Record<Language, NumberSigns>> = {
+  en: { group: ',', decimal: '.', percent: '%' },
+  ar: { group: ',', decimal: '.', percent: '%' },
+  fr: { group: NO_BREAK_SPACE, decimal: ',', percent: `${NO_BREAK_SPACE}%` },
+  es: { group: ',', decimal: '.', percent: '%' },
+};
+const ARABIC_SIGNS: NumberSigns = { group: ARABIC_GROUP, decimal: ARABIC_DECIMAL, percent: ARABIC_PERCENT };
+
+function signsOf(settings: Pick<LocaleSettings, 'digits' | 'language'>): NumberSigns {
+  return settings.digits === 'arab' ? ARABIC_SIGNS : SIGNS[settings.language];
+}
 
 /** Writes the ASCII digits of `text` in `digits`. */
 export function shapeDigits(text: string, digits: Digits): string {
@@ -103,45 +137,53 @@ function group(integer: string, separator: string): string {
 }
 
 /**
- * `1234.5` → `1,234.5` (or `١٬٢٣٤٫٥` in `arab`), rounded to at most `maximumFractionDigits`
- * (3, as `Intl.NumberFormat`), without trailing zeros.
+ * `1234.5` → `1,234.5` (`1 234,5` in French, `١٬٢٣٤٫٥` in `arab`), rounded to at most
+ * `maximumFractionDigits` (3, as `Intl.NumberFormat`), without trailing zeros.
  */
-export function formatNumber(n: number, settings: Pick<LocaleSettings, 'digits'>, maximumFractionDigits = 3): string {
+export function formatNumber(n: number, settings: Pick<LocaleSettings, 'digits' | 'language'>, maximumFractionDigits = 3): string {
   if (!isFinite(n)) return String(n);
   const fixed = Math.abs(n).toFixed(maximumFractionDigits);
   const point = fixed.indexOf('.');
   const integer = point < 0 ? fixed : fixed.slice(0, point);
   const fraction = point < 0 ? '' : fixed.slice(point + 1).replace(/0+$/, '');
-  const arab = settings.digits === 'arab';
-  const body = group(integer, arab ? ARABIC_GROUP : ',') + (fraction === '' ? '' : (arab ? ARABIC_DECIMAL : '.') + fraction);
+  const signs = signsOf(settings);
+  const body = group(integer, signs.group) + (fraction === '' ? '' : signs.decimal + fraction);
   const negative = n < 0 && /[1-9]/.test(body);
   return shapeDigits((negative ? '-' : '') + body, settings.digits);
 }
 
-/** `0.35` → `35%` (`٣٥٪` in `arab`; Western digits take the Latin sign, as ar-AE does). */
-export function formatPercent(ratio: number, settings: Pick<LocaleSettings, 'digits'>): string {
-  return formatNumber(Math.round(ratio * 100), settings, 0) + (settings.digits === 'arab' ? ARABIC_PERCENT : '%');
+/** `0.35` → `35%` (`35 %` in French, `٣٥٪` in `arab`; Western digits take the Latin sign, as ar-AE does). */
+export function formatPercent(ratio: number, settings: Pick<LocaleSettings, 'digits' | 'language'>): string {
+  return formatNumber(Math.round(ratio * 100), settings, 0) + signsOf(settings).percent;
 }
 
 function two(n: number): string {
   return n < 10 ? `0${n}` : String(n);
 }
 
+/** Canadian English, French and Spanish write a.m. and p.m. (CLDR's en-CA, fr-CA and es-US). */
+const LOWER_DAY_PERIODS: readonly [string, string] = ['a.m.', 'p.m.'];
 const DAY_PERIODS: Readonly<Record<Language, readonly [string, string]>> = {
   en: ['AM', 'PM'],
   ar: ['ص', 'م'],
+  fr: LOWER_DAY_PERIODS,
+  es: LOWER_DAY_PERIODS,
 };
-/** Canadian English writes a.m. and p.m. (CLDR). */
-const CANADA_DAY_PERIODS: readonly [string, string] = ['a.m.', 'p.m.'];
+/** French's hours and minutes: `20 h 05` (fr-CA), the spaces no-break, so a time never wraps. */
+const FRENCH_TIME_SIGN = `${NO_BREAK_SPACE}h${NO_BREAK_SPACE}`;
 
-/** `8:05 PM`, `٨:٠٥ م` or `20:05` (`08:05` in the morning, so a guide's times line up). */
+/**
+ * `8:05 PM`, `٨:٠٥ م`, `20:05` or `20 h 05` (`08:05` in the morning, so a guide's times line
+ * up).
+ */
 export function formatTime(date: Date, settings: LocaleSettings): string {
   const hours = date.getHours();
   const minutes = two(date.getMinutes());
-  if (settings.hourCycle === 'h23') return shapeDigits(`${two(hours)}:${minutes}`, settings.digits);
-  const periods = settings.language === 'en' && settings.region === 'CA' ? CANADA_DAY_PERIODS : DAY_PERIODS[settings.language];
+  const sign = settings.language === 'fr' ? FRENCH_TIME_SIGN : ':';
+  if (settings.hourCycle === 'h23') return shapeDigits(`${two(hours)}${sign}${minutes}`, settings.digits);
+  const periods = settings.language === 'en' && settings.region === 'CA' ? LOWER_DAY_PERIODS : DAY_PERIODS[settings.language];
   const period = periods[hours < 12 ? 0 : 1];
-  return `${shapeDigits(`${hours % 12 === 0 ? 12 : hours % 12}:${minutes}`, settings.digits)} ${period}`;
+  return `${shapeDigits(`${hours % 12 === 0 ? 12 : hours % 12}${sign}${minutes}`, settings.digits)} ${period}`;
 }
 
 /**
@@ -167,6 +209,15 @@ const MONTHS: Readonly<Record<Language, { readonly long: readonly string[]; read
     short: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
   },
   ar: { long: AR_MONTHS, short: AR_MONTHS },
+  // CLDR's fr-CA (`juill.`, where France writes `juil.`) and es-US (`sept`).
+  fr: {
+    long: ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'],
+    short: ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juill.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'],
+  },
+  es: {
+    long: ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'],
+    short: ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'],
+  },
 };
 
 const WEEKDAYS: Readonly<Record<Language, { readonly long: readonly string[]; readonly short: readonly string[] }>> = {
@@ -175,6 +226,14 @@ const WEEKDAYS: Readonly<Record<Language, { readonly long: readonly string[]; re
     short: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
   },
   ar: { long: AR_WEEKDAYS, short: AR_WEEKDAYS },
+  fr: {
+    long: ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'],
+    short: ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'],
+  },
+  es: {
+    long: ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'],
+    short: ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'],
+  },
 };
 
 export type NameWidth = 'short' | 'long';
@@ -200,6 +259,10 @@ export function formatDate(date: Date, settings: LocaleSettings, style: DateStyl
   const day = shapeDigits(String(date.getDate()), settings.digits);
   const year = style === 'full' ? ` ${shapeDigits(String(date.getFullYear()), settings.digits)}` : '';
   if (settings.language === 'ar') return `${weekday}${ARABIC_COMMA} ${day} ${month}${year}`;
+  // `mar. 3 nov.`, `mardi 3 novembre 2026` (fr-CA).
+  if (settings.language === 'fr') return `${weekday} ${day} ${month}${year}`;
+  // `mar, 3 de nov`, `martes, 3 de noviembre de 2026` (es-US).
+  if (settings.language === 'es') return `${weekday}, ${day} de ${month}${year === '' ? '' : ` de${year}`}`;
   if (settings.dateOrder === 'dm') return style === 'day' ? `${weekday} ${day} ${month}` : `${weekday}, ${day} ${month}${year}`;
   return `${weekday}, ${month} ${day}${style === 'full' ? `,${year}` : ''}`;
 }

@@ -12,8 +12,11 @@ export type AppI18n = I18n<MessageKey>;
 /** The languages that are files of their own: every one but English (main.js holds English). */
 export type FileLanguage = Exclude<Language, 'en'>;
 
-/** How each language's file loads: a dynamic `import()`, which the TV build makes `<language>.js`. */
-export type LanguageFiles = { readonly [L in FileLanguage]: () => Promise<Catalog<MessageKey>> };
+/**
+ * How each language's file loads: a dynamic `import()`, which the TV build makes `<language>.js`.
+ * A language with no file yet (French and Spanish until RELAY steps 84c and 84d) shows English.
+ */
+export type LanguageFiles = { readonly [L in FileLanguage]?: () => Promise<Catalog<MessageKey>> };
 
 /** The catalogs in now: English always, the others once loaded. */
 export type LoadedCatalogs = { readonly en: Catalog<MessageKey> } & { [L in FileLanguage]?: Catalog<MessageKey> };
@@ -50,6 +53,8 @@ export function createLanguages(files: LanguageFiles, loaded: LoadedCatalogs, ti
     has,
     load(language) {
       if (language === 'en' || has(language)) return Promise.resolve(language);
+      const open = files[language];
+      if (open === undefined) return Promise.resolve('en');
       const waiting = asked[language];
       if (waiting !== undefined) return waiting;
       const answer = new Promise<Language>((resolve) => {
@@ -65,7 +70,7 @@ export function createLanguages(files: LanguageFiles, loaded: LoadedCatalogs, ti
         limit = timers.set(() => done('en'), LOAD_LIMIT_MS);
         let file: Promise<Catalog<MessageKey>>;
         try {
-          file = files[language]();
+          file = open();
         } catch (error) {
           file = Promise.reject(error);
         }
@@ -96,9 +101,26 @@ export function hasLanguage(language: Language): boolean {
   return inCatalogs(LOADED, language);
 }
 
+/**
+ * `language` in `locale`'s region, so the formats keep the region's (a viewer who picked English
+ * on an ar-SA TV gets en-SA). The pseudo-locale and a locale with no region give the bare
+ * language.
+ */
+export function languageTag(language: Language, locale: Pick<LocaleSettings, 'region'>): string {
+  return locale.region === '' ? language : `${language}-${locale.region}`;
+}
+
 /** English in `locale`'s region: what shows while (or when) its own catalog isn't in. */
 export function englishTag(locale: Pick<LocaleSettings, 'region'>): string {
-  return locale.region === '' ? 'en' : `en-${locale.region}`;
+  return languageTag('en', locale);
+}
+
+/**
+ * The locale a picked language shows in: the TV's own when it is the TV's language (or none is
+ * picked), else the picked one in the TV's region (`languageTag`).
+ */
+export function pickedLocale(tv: LocaleSettings, picked: Language | null, country: string | null): LocaleSettings {
+  return picked === null || picked === tv.language ? tv : resolveLocale(languageTag(picked, tv), { country });
 }
 
 /**
@@ -115,19 +137,14 @@ export function appI18n(locale: string | LocaleSettings, options?: I18nOptions):
  * Each language's own name, for a language switch. Not in the catalogs: a language is offered
  * under its own name in every language (and in en-XA), and the label carries its `lang`.
  */
-export const LANGUAGE_NAMES: Readonly<Record<Language, string>> = { en: 'English', ar: 'العربية' };
+export const LANGUAGE_NAMES: Readonly<Record<Language, string>> = { en: 'English', ar: 'العربية', fr: 'Français', es: 'Español' };
 
-/** The other UI language (there are two). */
+/** The gallery's other language: English and Arabic swap, any other language goes to Arabic (RELAY 84a2 lists them). */
 export function otherLanguage(language: Language): Language {
   return language === 'ar' ? 'en' : 'ar';
 }
 
-/**
- * The tag after a language switch: the other language in the same region, so the formats keep
- * the region's (ar-SA ↔ en-SA). The pseudo-locale and a locale with no region give the bare
- * language.
- */
+/** The gallery's language switch: the other language in the same region (ar-SA ↔ en-SA). */
 export function switchedTag(locale: Pick<LocaleSettings, 'region'> & Pick<LocaleSettings, 'language'>): string {
-  const language = otherLanguage(locale.language);
-  return locale.region === '' ? language : `${language}-${locale.region}`;
+  return languageTag(otherLanguage(locale.language), locale);
 }

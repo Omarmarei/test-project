@@ -4,7 +4,7 @@ import type { Platform } from '@lablo/platform-api';
 import type { Focus, ItemBinding, Language, LocaleSettings } from '@lablo/ui';
 import { Button, ProgressBar, Spinner, connectRemote, resolveLocale, useFocus, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
-import { appI18n, loadLanguage, switchedTag } from '../i18n';
+import { appI18n, loadLanguage, pickedLocale } from '../i18n';
 import type { BackupStart } from './backup-start';
 import { BACKUP_START_ZONE, WELCOME_SCREEN } from './backup-start';
 import '../onboarding/onboarding.css';
@@ -116,8 +116,7 @@ export interface TvLocale {
  * region, as the live screen does.
  */
 export function startLocale(tv: TvLocale, picked: Language | null): LocaleSettings {
-  const settings = resolveLocale(tv.tag, { country: tv.country });
-  return picked === null || picked === settings.language ? settings : resolveLocale(switchedTag(settings), { country: tv.country });
+  return pickedLocale(resolveLocale(tv.tag, { country: tv.country }), picked, tv.country);
 }
 
 /**

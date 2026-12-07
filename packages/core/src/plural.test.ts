@@ -36,31 +36,52 @@ describe('pluralCategory', () => {
     expect([0, 1, 2, 1.5, 11, 21, 101].map((n) => pluralCategory('en-US', n))).toEqual(['other', 'one', 'other', 'other', 'other', 'other', 'other']);
   });
 
+  it('gives French one for a whole part of 0 or 1, and many for whole millions', () => {
+    const numbers = [0, 0.5, 1, 1.5, 1.99, 2, 11, 100, 999999, 1000000, 1000000.5, 1000001, 2000000, 3000000000];
+    expect(numbers.map((n) => pluralCategory('fr-CA', n))).toEqual([
+      'one',
+      'one',
+      'one',
+      'one',
+      'one',
+      'other',
+      'other',
+      'other',
+      'other',
+      'many',
+      'other',
+      'other',
+      'many',
+      'many',
+    ]);
+  });
+
+  it('gives Spanish one for exactly 1, and many for whole millions', () => {
+    const numbers = [0, 0.5, 1, 1.5, 2, 21, 1000000, 1000000.5, 1000001, 5000000];
+    expect(numbers.map((n) => pluralCategory('es-US', n))).toEqual(['other', 'other', 'one', 'other', 'other', 'other', 'many', 'other', 'other', 'many']);
+  });
+
   it('reads negative numbers by their size, and NaN and infinities as other', () => {
     expect(pluralCategory('ar', -2)).toBe('two');
     expect(pluralCategory('ar', -11)).toBe('many');
     expect(pluralCategory('en', -1)).toBe('one');
-    expect([NaN, Infinity, -Infinity].map((n) => pluralCategory('ar', n))).toEqual(['other', 'other', 'other']);
+    expect(pluralCategory('fr', -1.5)).toBe('one');
+    expect(pluralCategory('es', -1000000)).toBe('many');
+    for (const language of ['ar', 'fr', 'es']) {
+      expect([NaN, Infinity, -Infinity].map((n) => pluralCategory(language, n))).toEqual(['other', 'other', 'other']);
+    }
   });
 
-  it('uses the Arabic rules for any Arabic tag and the English ones for everything else', () => {
-    expect(['ar', 'ar-SA', 'AR-ae', 'ar_EG', 'en', 'en-XA', 'fr-CA', 'arn', ''].map(pluralLanguage)).toEqual([
-      'ar',
-      'ar',
-      'ar',
-      'ar',
-      'en',
-      'en',
-      'en',
-      'en',
-      'en',
-    ]);
+  it('reads the language from the tag’s first subtag, and gives English for any other', () => {
+    const tags = ['ar', 'ar-SA', 'AR-ae', 'ar_EG', 'fr', 'fr-CA', 'FR_fr', 'es', 'es-US', 'Es-419', 'en', 'en-XA', 'arn', 'frr', 'est', 'he-IL', 'a', ''];
+    expect(tags.map(pluralLanguage)).toEqual(['ar', 'ar', 'ar', 'ar', 'fr', 'fr', 'fr', 'es', 'es', 'es', 'en', 'en', 'en', 'en', 'en', 'en', 'en', 'en']);
   });
 
   it('lists exactly the categories each rule can return', () => {
-    for (const language of ['en', 'ar'] as const) {
+    for (const language of ['en', 'ar', 'fr', 'es'] as const) {
       const seen = new Set<string>();
       for (let n = 0; n <= 1000; n += 0.5) seen.add(pluralCategory(language, n));
+      for (const n of [1000000, 2000000]) seen.add(pluralCategory(language, n));
       expect([...seen].sort()).toEqual([...PLURAL_CATEGORIES[language]].sort());
     }
   });

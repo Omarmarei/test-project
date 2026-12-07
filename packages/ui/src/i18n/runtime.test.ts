@@ -53,6 +53,28 @@ describe('createI18n', () => {
     expect(createI18n(CATALOGS, 'ar-SA', { digits: 'arab' }).t('count', { n: 200 })).toBe('٢٠٠ قناة');
   });
 
+  it('reads the French and Spanish catalogs with their own plurals and number signs (step 84a1)', () => {
+    const catalogs: Catalogs<Key> = {
+      ...CATALOGS,
+      fr: { ...CATALOGS.en, count: '{n, plural, one {# chaîne} many {# de chaînes} other {# chaînes}}' },
+      es: { ...CATALOGS.en, count: '{n, plural, one {# canal} many {# de canales} other {# canales}}' },
+    };
+    const nbsp = String.fromCharCode(0x00a0);
+    const fr = createI18n(catalogs, 'fr-CA');
+    expect([0, 1, 1.5, 2, 1000000].map((n) => fr.t('count', { n }))).toEqual([
+      '0 chaîne',
+      '1 chaîne',
+      '1,5 chaîne',
+      '2 chaînes',
+      `1${nbsp}000${nbsp}000 de chaînes`,
+    ]);
+    expect(fr.locale.dir).toBe('ltr');
+    const es = createI18n(catalogs, 'es-US');
+    expect([0, 1, 2, 2000000].map((n) => es.t('count', { n }))).toEqual(['0 canales', '1 canal', '2 canales', '2,000,000 de canales']);
+    // Before fr.js is in, French falls back to English's words, still in French's formats.
+    expect(createI18n({ en: CATALOGS.en }, 'fr-CA').t('count', { n: 2000 })).toBe(`2${nbsp}000 channels`);
+  });
+
   it('falls back to English for every key while the Arabic catalog is not in (step 61d: ar.js loads on demand)', () => {
     const i18n = createI18n({ en: CATALOGS.en }, 'ar-SA', { isolate: false });
     expect(i18n.locale.language).toBe('ar');

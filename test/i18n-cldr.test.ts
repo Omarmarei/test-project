@@ -9,7 +9,10 @@ import { describe, expect, it } from 'vitest';
 import type { LocaleSettings } from '../packages/ui/src/i18n/format';
 import { formatDate, formatMonth, formatNumber, formatPercent, formatTime, formatWeekday, resolveLocale } from '../packages/ui/src/i18n/format';
 
-/** ICU puts bidi marks around signs and percent, and narrow spaces before AM/PM in some versions. */
+/**
+ * ICU puts bidi marks around signs and percent, and narrow spaces before AM/PM in some versions;
+ * Lablo writes French's spaces no-break (format.test.ts pins them), ICU some of them plain.
+ */
 function plain(text: string): string {
   return text.replace(/[\u200e\u200f\u061c]/g, '').replace(/[\u00a0\u202f]/g, ' ');
 }
@@ -26,15 +29,19 @@ const LOCALES: readonly LocaleSettings[] = [
   resolveLocale('ar-AE'),
   resolveLocale('ar-SA'),
   resolveLocale('ar-SA', { digits: 'arab' }),
+  resolveLocale('fr-CA'),
+  resolveLocale('fr-CA', { hourCycle: 'h12' }),
+  resolveLocale('es-US'),
+  resolveLocale('es-US', { hourCycle: 'h23' }),
 ];
 
 describe('plural rules against ICU', () => {
-  it.each(['en', 'ar'])('%s agrees with Intl.PluralRules on 0–10000, fractions and negatives', (language) => {
+  it.each(['en', 'ar', 'fr-CA', 'es-US'])('%s agrees with Intl.PluralRules on 0–10000, fractions, millions and negatives', (language) => {
     const icu = new Intl.PluralRules(language);
     const numbers: number[] = [];
     for (let n = 0; n <= 10_000; n += 1) numbers.push(n, -n);
     for (let n = 0; n <= 300; n += 0.25) numbers.push(n);
-    numbers.push(0.1, 1.01, 2.999, 103.5, 1e6, 1e6 + 3, 1e6 + 11);
+    numbers.push(0.1, 1.01, 2.999, 103.5, 1e6, 1e6 + 3, 1e6 + 11, 1e6 + 0.5, 2e6, 3e9, -4e6);
     const differ = numbers.filter((n) => pluralCategory(language, n) !== icu.select(n));
     expect(differ).toEqual([]);
   });
@@ -44,12 +51,12 @@ describe('formats against ICU', () => {
   const numbers = [0, 7, 42, 999, 1000, 1234.5, 20_000, 1_234_567, 0.125, 99.9, -1500];
   it.each(LOCALES.map((l) => [`${l.tag} ${l.digits}`, l] as const))('%s numbers and percents', (_name, settings) => {
     const icu = new Intl.NumberFormat(intlTag(settings));
-    expect(numbers.map((n) => formatNumber(n, settings))).toEqual(numbers.map((n) => plain(icu.format(n))));
+    expect(numbers.map((n) => plain(formatNumber(n, settings)))).toEqual(numbers.map((n) => plain(icu.format(n))));
     // ICU gives ar-SA's Western digits the Arabic percent sign; Lablo keeps the Latin one with
     // Western digits, as ICU does for ar-AE.
     const percentTag = settings.language === 'ar' && settings.digits === 'latn' ? 'ar-AE-u-nu-latn' : intlTag(settings);
     const percent = new Intl.NumberFormat(percentTag, { style: 'percent' });
-    expect([0, 0.35, 0.999, 1].map((r) => formatPercent(r, settings))).toEqual([0, 0.35, 0.999, 1].map((r) => plain(percent.format(r))));
+    expect([0, 0.35, 0.999, 1].map((r) => plain(formatPercent(r, settings)))).toEqual([0, 0.35, 0.999, 1].map((r) => plain(percent.format(r))));
   });
 
   const times = [0, 1, 8, 11, 12, 13, 20, 23].map((h) => new Date(2026, 10, 3, h, h === 8 ? 5 : 30));
@@ -60,10 +67,11 @@ describe('formats against ICU', () => {
       minute: '2-digit',
       hourCycle: settings.hourCycle,
     });
-    expect(times.map((d) => formatTime(d, settings))).toEqual(times.map((d) => plain(icu.format(d))));
+    expect(times.map((d) => plain(formatTime(d, settings)))).toEqual(times.map((d) => plain(icu.format(d))));
   });
 
-  it.each(['en', 'ar'] as const)('%s weekday and month names', (language) => {
+  // French's and Spanish's names are fr-CA's and es-US's (`juill.`, where France writes `juil.`).
+  it.each(['en', 'ar', 'fr-CA', 'es-US'] as const)('%s weekday and month names', (language) => {
     const settings = resolveLocale(language);
     for (const width of ['short', 'long'] as const) {
       const days = new Intl.DateTimeFormat(language, { weekday: width });
@@ -80,13 +88,13 @@ describe('formats against ICU', () => {
   });
 
   const dates = [new Date(2026, 10, 3, 20, 5), new Date(2027, 0, 1), new Date(2026, 4, 31)];
-  it.each(['en-US', 'en-CA', 'en-GB', 'ar-AE', 'ar-SA'])('%s guide days and full dates', (tag) => {
+  it.each(['en-US', 'en-CA', 'en-GB', 'ar-AE', 'ar-SA', 'fr-CA', 'es-US'])('%s guide days and full dates', (tag) => {
     for (const digits of tag.startsWith('ar') ? (['latn', 'arab'] as const) : (['latn'] as const)) {
       const settings = resolveLocale(tag, { digits });
       const day = new Intl.DateTimeFormat(intlTag(settings), { weekday: 'short', day: 'numeric', month: 'short' });
       const full = new Intl.DateTimeFormat(intlTag(settings), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-      expect(dates.map((d) => formatDate(d, settings))).toEqual(dates.map((d) => plain(day.format(d))));
-      expect(dates.map((d) => formatDate(d, settings, 'full'))).toEqual(dates.map((d) => plain(full.format(d))));
+      expect(dates.map((d) => plain(formatDate(d, settings)))).toEqual(dates.map((d) => plain(day.format(d))));
+      expect(dates.map((d) => plain(formatDate(d, settings, 'full')))).toEqual(dates.map((d) => plain(full.format(d))));
     }
   });
 });
