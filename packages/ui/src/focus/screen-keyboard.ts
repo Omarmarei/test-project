@@ -2,7 +2,7 @@ import { firstStrongDirection } from '@lablo/core';
 import type { Intent, Platform } from '@lablo/platform-api';
 import '../components/ScreenKeyboard.css';
 import type { KeyDef, KeyboardKind, LayoutName } from './keyboard-layouts';
-import { KEY_ICONS, layoutRows, offersArabic, startLayout } from './keyboard-layouts';
+import { KEY_ICONS, hasCapitals, layoutRows, offersArabic, startLayout } from './keyboard-layouts';
 
 export { KEY_ICONS } from './keyboard-layouts';
 
@@ -71,6 +71,8 @@ export interface KeyboardLabels {
   readonly letters: string;
   readonly arabic: string;
   readonly latin: string;
+  /** The key to the accented letters (step 84b). */
+  readonly accents: string;
 }
 
 const DEFAULT_LABELS: KeyboardLabels = {
@@ -84,6 +86,7 @@ const DEFAULT_LABELS: KeyboardLabels = {
   letters: 'Letters',
   arabic: 'Arabic letters',
   latin: 'English letters',
+  accents: 'Accented letters',
 };
 
 let labelSource: () => KeyboardLabels = () => DEFAULT_LABELS;
@@ -101,12 +104,12 @@ export function maskText(value: string): string {
 }
 
 /**
- * What a key shows as text: its letter (upper-case under Shift on the Latin page), its word, or
- * nothing for a key drawn as an icon (`KEY_ICONS`). Every character of it is in Lablo Sans
+ * What a key shows as text: its letter (upper-case under Shift on the Latin and accents pages), its
+ * word, or nothing for a key drawn as an icon (`KEY_ICONS`). Every character of it is in Lablo Sans
  * (test/keyboard-glyphs.test.ts).
  */
 export function keyFace(key: KeyDef, labels: KeyboardLabels, layout: LayoutName, shifted: boolean): string {
-  if (key.action === undefined) return shifted && layout === 'latin' ? (key.text ?? '').toUpperCase() : (key.text ?? '');
+  if (key.action === undefined) return shifted && hasCapitals(layout) ? (key.text ?? '').toUpperCase() : (key.text ?? '');
   return KEY_ICONS[key.action] === undefined ? actionGlyph(key, labels) : '';
 }
 
@@ -123,6 +126,8 @@ function actionGlyph(key: KeyDef, labels: KeyboardLabels): string {
       return 'abc';
     case 'arabic':
       return 'ع';
+    case 'accents':
+      return 'àé';
     default:
       return 'EN';
   }
@@ -142,6 +147,8 @@ function actionName(key: KeyDef, labels: KeyboardLabels): string {
       return labels.arabic;
     case 'latin':
       return labels.latin;
+    case 'accents':
+      return labels.accents;
     case 'native':
       return labels.native;
     case 'space':
@@ -330,9 +337,9 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
   const press = (key: KeyDef): void => {
     switch (key.action) {
       case undefined:
-        type(shifted && layout === 'latin' ? (key.text ?? '').toUpperCase() : (key.text ?? ''));
+        type(shifted && hasCapitals(layout) ? (key.text ?? '').toUpperCase() : (key.text ?? ''));
         // Shift is for one letter.
-        if (shifted && layout === 'latin') {
+        if (shifted && hasCapitals(layout)) {
           shifted = false;
           build();
         }
@@ -356,6 +363,9 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
         return;
       case 'arabic':
         switchTo('arabic');
+        return;
+      case 'accents':
+        switchTo('accents');
         return;
       case 'done':
         finish('done');

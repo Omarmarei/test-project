@@ -135,6 +135,7 @@ export const EN = {
   'keyboard.letters': 'Letters',
   'keyboard.arabic': 'Arabic letters',
   'keyboard.latin': 'English letters',
+  'keyboard.accents': 'Accented letters',
   'onboarding.allow': 'Allow',
   'onboarding.notNow': 'Not now',
   'onboarding.sourceTitle': 'Add your source',

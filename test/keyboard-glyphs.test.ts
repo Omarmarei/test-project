@@ -39,10 +39,11 @@ function labels(words: Record<string, string>): KeyboardLabels {
     letters: t('keyboard.letters'),
     arabic: t('keyboard.arabic'),
     latin: t('keyboard.latin'),
+    accents: t('keyboard.accents'),
   };
 }
 
-const LAYOUTS: readonly LayoutName[] = ['latin', 'arabic', 'symbols', 'digits'];
+const LAYOUTS: readonly LayoutName[] = ['latin', 'arabic', 'symbols', 'digits', 'accents'];
 const KINDS: readonly KeyboardKind[] = ['text', 'url', 'password', 'tel'];
 
 describe('the own keyboard keys and the bundled font (step 58b)', () => {

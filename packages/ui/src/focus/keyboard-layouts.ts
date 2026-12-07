@@ -6,7 +6,7 @@
  */
 
 /** What a key does besides typing. */
-export type KeyAction = 'shift' | 'delete' | 'space' | 'done' | 'native' | 'symbols' | 'letters' | 'arabic' | 'latin';
+export type KeyAction = 'shift' | 'delete' | 'space' | 'done' | 'native' | 'symbols' | 'letters' | 'arabic' | 'latin' | 'accents';
 
 export interface KeyDef {
   /** The text a press types (absent for an action key). */
@@ -16,7 +16,7 @@ export interface KeyDef {
   readonly weight?: number;
 }
 
-export type LayoutName = 'latin' | 'arabic' | 'symbols' | 'digits';
+export type LayoutName = 'latin' | 'arabic' | 'symbols' | 'digits' | 'accents';
 
 /** The field kinds a keyboard serves (`TextFieldKind`). */
 export type KeyboardKind = 'text' | 'url' | 'password' | 'tel';
@@ -51,7 +51,8 @@ const NATIVE: KeyDef = { action: 'native' };
 /** The Latin page: lower case, or upper case while Shift is on (the keyboard changes the case). */
 function latinRows(kind: KeyboardKind): KeyDef[][] {
   const bottom: KeyDef[] = [{ action: 'symbols', weight: 1.5 }];
-  if (kind !== 'url') bottom.push({ action: 'arabic' });
+  // A name and a password reach the Arabic page and the accented letters (step 84b).
+  if (kind !== 'url') bottom.push({ action: 'arabic' }, { action: 'accents' });
   if (kind === 'url') bottom.push({ text: '/' }, { text: ':' });
   bottom.push(SPACE, { text: '.' }, NATIVE, DONE);
   return [
@@ -84,6 +85,17 @@ function symbolRows(kind: KeyboardKind): KeyDef[][] {
   ];
 }
 
+/**
+ * The accented letters of French and Spanish (RELAY step 84b), each letter's forms side by side,
+ * then Spanish's ¿ and ¡. Shift gives the capitals, as on the Latin page.
+ */
+const ACCENTS: KeyDef[][] = [
+  letters('àáâæçèéêë'),
+  letters('íîïñóôœÿ'),
+  [SHIFT].concat(letters('ùúûü¿¡'), [DELETE]),
+  [{ action: 'letters', weight: 1.5 }, SPACE, { text: '.' }, NATIVE, DONE],
+];
+
 const DIGITS: KeyDef[][] = [letters('123'), letters('456'), letters('789'), [DELETE, { text: '0' }, DONE]];
 
 /** The rows of `layout` for a field of `kind` (`shifted`: Shift is on). */
@@ -91,10 +103,19 @@ export function layoutRows(layout: LayoutName, kind: KeyboardKind, shifted: bool
   if (layout === 'digits') return DIGITS;
   if (layout === 'arabic') return arabicRows(shifted);
   if (layout === 'symbols') return symbolRows(kind);
+  if (layout === 'accents') return ACCENTS;
   return latinRows(kind);
 }
 
-/** The layout a field opens on: digits for a number, else the page's language (Arabic where the UI is). */
+/** Whether Shift upper-cases a page's letters: the Latin page's and the accents' (step 84b). */
+export function hasCapitals(layout: LayoutName): boolean {
+  return layout === 'latin' || layout === 'accents';
+}
+
+/**
+ * The layout a field opens on: digits for a number, else the page's script: Arabic where the UI is,
+ * Latin for English, French and Spanish (their accents are a page away, step 84b).
+ */
 export function startLayout(kind: KeyboardKind, uiLanguage: string): LayoutName {
   if (kind === 'tel') return 'digits';
   if (kind === 'text' && uiLanguage.slice(0, 2) === 'ar') return 'arabic';

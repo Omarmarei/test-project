@@ -11,7 +11,8 @@ import { RemoteDriver } from './remote-driver';
  * The app's own on-screen keyboard (RELAY step 40e) in onboarding's Xtream form, asked for with
  * `?keyboard=own` (a Tizen TV always has it): OK on a field opens it over the screen; the keys
  * are pressed with the remote's arrows and OK, or typed on a desktop keyboard; Arabic and English
- * pages, Shift, symbols, Delete; Done moves to the next field, Back closes and keeps the text.
+ * pages, the accented letters (step 84b), Shift, symbols, Delete; Done moves to the next field,
+ * Back closes and keeps the text.
  * In English, Arabic and the pseudo-locale: the panel and every key stay on the canvas, no key's
  * label is clipped, and the panel reads left to right in both languages.
  */
@@ -48,6 +49,8 @@ for (const { locale, tag } of [
       await expect(keyboard).toHaveAttribute('dir', 'ltr');
       await expect(input(0)).toHaveAttribute('readonly', '');
       await expect(key('ع')).toHaveCount(0);
+      // Nor the accented letters (step 84b): a link is plain Latin.
+      await expect(key('àé')).toHaveCount(0);
       if (words !== null) await expect(keyboard).toHaveAttribute('aria-label', words['keyboard.title']);
       // Shift, Delete and the TV keyboard drawn as icons, no font needed (step 58b): 36 px, inside their keys, no text.
       for (const action of ['shift', 'delete', 'native'] as const) {
@@ -142,6 +145,33 @@ for (const { locale, tag } of [
         await expect(key('أ')).toBeVisible();
       }
       await page.screenshot({ path: path.join(SHOTS, `keyboard-login-${tag}.png`) });
+    });
+
+    await test.step('the accents page (step 84b) types é and ñ and a capital under Shift, then back to letters', async () => {
+      // From the English page (the English UI is on the Arabic page, from the step before).
+      if (!arabicUi) await key('EN').click();
+      const before = await input(1).inputValue();
+      const accents = key('àé');
+      await expect(accents).toBeVisible();
+      if (words !== null) await expect(accents).toHaveAttribute('aria-label', words['keyboard.accents']);
+      await accents.click();
+      await expect(key('é')).toBeVisible();
+      await expect(key('q')).toHaveCount(0);
+      await key('é').click();
+      await key('ñ').click();
+      await iconKey('shift').click();
+      await expect(key('É')).toBeVisible();
+      await key('É').click();
+      await expect(input(1)).toHaveValue(`${before}éñÉ`);
+      await expect(preview).toHaveText(`${before}éñÉ`);
+      // Shift was for one letter.
+      await expect(key('é')).toBeVisible();
+      const keys = await keyboard.locator('.z-kbd__key').evaluateAll((els) => els.map((el) => ({ text: el.textContent ?? '', clipped: el.scrollWidth > el.clientWidth })));
+      expect(keys.slice(0, 9).map((k) => k.text)).toEqual(['à', 'á', 'â', 'æ', 'ç', 'è', 'é', 'ê', 'ë']);
+      for (const k of keys) expect(k.clipped, k.text).toBe(false);
+      await page.screenshot({ path: path.join(SHOTS, `keyboard-accents-${tag}.png`) });
+      await key('abc').click();
+      await expect(key('q')).toBeVisible();
     });
 
     await test.step('Back closes the keyboard, keeps the text and leaves the focus on the field', async () => {
