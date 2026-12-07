@@ -12,6 +12,10 @@ import { EN } from '../apps/tv/src/i18n/en';
 import { ES } from '../apps/tv/src/i18n/es';
 import { FR } from '../apps/tv/src/i18n/fr';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { arabicHelp } from '../apps/tv/src/i18n/help-ar';
+import { englishHelp } from '../apps/tv/src/i18n/help-en';
+import { spanishHelp } from '../apps/tv/src/i18n/help-es';
+import { frenchHelp } from '../apps/tv/src/i18n/help-fr';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, settingsRow, toSettingsRow } from './settings-rows';
 
@@ -377,6 +381,22 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
       expect(readFileSync(path.join(copy, 'fr.js'), 'utf8')).not.toContain(spanish);
       expect(main).not.toContain(spanish);
       expect(main).toContain(CHOOSE.es);
+      // Settings › "Help" rides each language's file (step 84e1: English en-settings.js's), none of it in settings.js or main.js.
+      const settingsJs = readFileSync(path.join(copy, 'settings.js'), 'utf8');
+      const helps = [
+        ['en-settings.js', englishHelp],
+        ['ar.js', arabicHelp],
+        ['fr.js', frenchHelp],
+        ['es.js', spanishHelp],
+      ] as const;
+      for (const [file, help] of helps) {
+        const first = help({ sources: '', addPhone: '', connection: '', report: '' }).support.blocks[0]!;
+        const line = first.kind === 'p' ? first.text : '';
+        expect(line.length, file).toBeGreaterThan(20);
+        for (const [other] of helps) expect(readFileSync(path.join(copy, other), 'utf8').includes(line), `${line} in ${other}`).toBe(other === file);
+        expect(settingsJs, file).not.toContain(line);
+        expect(main, file).not.toContain(line);
+      }
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
       page.on('console', (message) => {

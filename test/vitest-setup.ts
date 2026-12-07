@@ -4,15 +4,18 @@
 // do once their catalog is in. The loading itself is tested in apps/tv/src/i18n/languages.test.ts
 // and apps/tv/src/lazy/licence-file.test.ts. loaded.ts imports only the catalogs, so this costs
 // every test file almost nothing.
-import { AR } from '../apps/tv/src/i18n/ar';
+// Settings › "Help" in English and Arabic is in too, as it rides those files (step 84e1).
+import { AR, arabicHelp } from '../apps/tv/src/i18n/ar';
 import { EN_LICENCE } from '../apps/tv/src/i18n/en-licence';
 import { EN_REMOTE } from '../apps/tv/src/i18n/en-remote';
-import { EN_SETTINGS } from '../apps/tv/src/i18n/en-settings';
+import { EN_SETTINGS, englishHelp } from '../apps/tv/src/i18n/en-settings';
 import { EN_VIEWERS } from '../apps/tv/src/i18n/en-viewers';
-import { LOADED, addEnglish } from '../apps/tv/src/i18n/loaded';
+import { HELP, LOADED, addEnglish } from '../apps/tv/src/i18n/loaded';
 
 LOADED.ar = AR;
+HELP.ar = arabicHelp;
 addEnglish(EN_LICENCE);
 addEnglish(EN_REMOTE);
 addEnglish(EN_VIEWERS);
 addEnglish(EN_SETTINGS);
+HELP.en = englishHelp;

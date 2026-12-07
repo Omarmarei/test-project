@@ -1,5 +1,8 @@
 import type { MessageKey } from './en';
 
+/** Settings › "Help" in French rides this file too (RELAY step 84e1: ./help-fr.ts). */
+export { frenchHelp } from './help-fr';
+
 /**
  * The French catalog (Canadian French, for Quebec viewers: RELAY step 84c). Formal "vous" and
  * Quebec usage (courriel, NIP, jumeler, téléverser); OQLF typography: « » with U+00A0 inside,

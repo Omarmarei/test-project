@@ -5,6 +5,13 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { ES } from '../apps/tv/src/i18n/es';
+import { FR } from '../apps/tv/src/i18n/fr';
+import { arabicHelp } from '../apps/tv/src/i18n/help-ar';
+import { englishHelp } from '../apps/tv/src/i18n/help-en';
+import { spanishHelp } from '../apps/tv/src/i18n/help-es';
+import { frenchHelp } from '../apps/tv/src/i18n/help-fr';
+import type { HelpTexts } from '../apps/tv/src/settings/help-text';
 import { HELP_TOPICS, SUPPORT_EMAIL } from '../apps/tv/src/settings/help-text';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
@@ -13,8 +20,9 @@ import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 
 /**
- * Settings › "Help" (RELAY step 40c), in English, Arabic and the pseudo-locale: the last row, its
- * list of topics, and every topic's page: its words fit the safe area (nothing is clipped), error
+ * Settings › "Help" (RELAY step 40c), in English, Arabic, French, Spanish (step 84e1: each page in
+ * its language's own help, which came with its catalog's file) and the pseudo-locale: the last row,
+ * its list of topics, and every topic's page: its words fit the safe area (nothing is clipped), error
  * codes and the address are left to right, the support topic carries the address and, with no
  * report sent, says there is no code yet. OK on a topic opens its page, OK on "Close" and Back
  * return to its row in the list, then to the settings' row.
@@ -37,9 +45,14 @@ test.afterAll(async () => {
 for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
   { locale: 'ar-SA', tag: 'ar' },
+  { locale: 'fr-CA', tag: 'fr' },
+  { locale: 'es-US', tag: 'es' },
   { locale: 'en-XA', tag: 'en-XA' },
 ] as const) {
-  const words = tag === 'ar' ? AR : tag === 'en' ? ENGLISH : null;
+  const words = tag === 'ar' ? AR : tag === 'en' ? ENGLISH : tag === 'fr' ? FR : tag === 'es' ? ES : null;
+  // The page's own help (a title quotes no row, so any names do).
+  const help: HelpTexts | null = tag === 'ar' ? arabicHelp : tag === 'en' ? englishHelp : tag === 'fr' ? frenchHelp : tag === 'es' ? spanishHelp : null;
+  const titles = help === null ? null : help({ sources: '', addPhone: '', connection: '', report: '' });
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
   test(`Settings › "Help": the last row, the topics and every page inside the safe area (${locale})`, async ({ page }) => {
@@ -75,6 +88,7 @@ for (const { locale, tag } of [
         if (i > 0) await remote.go('DOWN', `help/topics/${i}`);
         await remote.go('OK', 'help-topic/actions/0');
         await expect(page.getByTestId('help-page')).toHaveAttribute('data-topic', topic);
+        if (titles !== null) expect(stripIsolates((await page.getByTestId('help-title').textContent()) ?? '')).toBe(titles[topic].title);
         // Nothing is clipped: the body holds all its words; the title and "Close" are in the safe area.
         const fit = await page.evaluate(() => {
           const body = document.querySelector('.help__body')!;
