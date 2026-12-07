@@ -245,6 +245,12 @@ export interface StoreSwap {
  */
 export const STORE_SWAPS: readonly StoreSwap[] = [{ module: 'apps/tv/src/dev/dev-screens.tsx', stand: 'apps/tv/src/dev/dev-screens.store.ts' }];
 
+/**
+ * Lablo Lab's own swaps, beside `STORE_SWAPS` (RELAY step 84c): the lab stays one file, so each
+ * catalog file the app loads on demand would be inside it. It keeps Arabic alone.
+ */
+export const LAB_SWAPS: readonly StoreSwap[] = [{ module: 'apps/tv/src/i18n/language-files.ts', stand: 'apps/tv/src/i18n/language-files.lab.ts' }];
+
 /** A file path as one comparable string (Windows paths in either slash and case). */
 function samePath(file: string): string {
   return path.resolve(file).split(path.sep).join('/').toLowerCase();

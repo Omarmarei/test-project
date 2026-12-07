@@ -8,10 +8,11 @@
  *   3. Bundle budgets: main's own code ≤ 500 KB (the inlined workers don't count there),
  *      each lazy file's own code ≤ 200 KB, each worker ≤ 150 KB.
  *   (The app and its test copy are split (RELAY steps 35e and 61d): main.js, with a small AMD
- *   loader at its top, settings.js, which main.js loads the first time Settings opens, and ar.js,
- *   the Arabic catalog, loaded before the first Arabic screen paints (src/amd-loader.ts). Every
- *   module under apps/tv/src/settings/ must be in settings.js, and the Arabic catalog in ar.js
- *   (src/lazy-files.ts). The lab and the vectors page stay one file.)
+ *   loader at its top, settings.js, which main.js loads the first time Settings opens, and ar.js
+ *   and fr.js, the Arabic and French catalogs, each loaded before its language's first screen
+ *   paints (src/amd-loader.ts). Every module under apps/tv/src/settings/ must be in settings.js,
+ *   and each catalog in its own file (src/lazy-files.ts has every lazy file). The lab and the
+ *   vectors page stay one file.)
  *   4. Check that no other platform's adapter leaked into the bundle.
  *   5. app.css from the CSS files the bundle imports: postcss-rtlcss, the url() assets copied
  *      to assets/, the Chromium 68 CSS gate (src/css.ts).
@@ -30,7 +31,8 @@
  * Options: --platform tizen|webos (repeatable; default both), --target app|dev|lab|vectors
  * (repeatable; default all four), --skip-package.
  * --release: a release build (step 40d): refuses while the legal text is still the draft for counsel
- * (src/legal-gate.ts; step 45's checklist runs the same check).
+ * (src/legal-gate.ts) or a catalog is still the draft for its native reviewer (src/catalog-gate.ts,
+ * step 84c); step 45's checklist runs the same checks.
  * Lab options: --lab-server http://host:port (the mock provider the TV reaches; default this
  * PC's LAN address, port 8080), --lab-version x.y.z (default the app's: raise it to test an
  * update over an installed lab, spike S2), --lab-write-mb N (S2's write test, default 200),
@@ -45,11 +47,12 @@ import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { tvDefines } from '../../tv-defines.config';
+import { checkCatalogRelease } from './src/catalog-gate';
 import { checkLegalRelease } from './src/legal-gate';
 import type { BudgetResult } from './src/budgets';
 import { bundleBudgets, formatBudget, kb } from './src/budgets';
 import type { BundleResult, LazyChunk } from './src/bundle';
-import { SyntaxGateError, bundleIife } from './src/bundle';
+import { LAB_SWAPS, STORE_SWAPS, SyntaxGateError, bundleIife } from './src/bundle';
 import { APP_LAZY, lazyProblems } from './src/lazy-files';
 import type { CssBuild } from './src/css';
 import { ASSET_DIR, buildCss } from './src/css';
@@ -183,6 +186,7 @@ async function buildPlatform(platform: TvPlatform, target: Target, options: Buil
     label,
     polyfills: options.polyfills,
     devScreens: target === 'dev',
+    swaps: target === 'lab' ? STORE_SWAPS.concat(LAB_SWAPS) : STORE_SWAPS,
     workerCache: options.workerCache,
     split,
     lazyLabel,
@@ -260,8 +264,8 @@ async function main(): Promise<void> {
     },
   });
   if (values.release) {
-    const legal = checkLegalRelease(ROOT);
-    if (legal.length > 0) throw new Error(['--release refused:'].concat(legal).join('\n  '));
+    const refused = checkLegalRelease(ROOT).concat(checkCatalogRelease(ROOT));
+    if (refused.length > 0) throw new Error(['--release refused:'].concat(refused).join('\n  '));
   }
   const polyfills = !values['unsafe-no-polyfills'];
   if (!polyfills && values.out === undefined) {

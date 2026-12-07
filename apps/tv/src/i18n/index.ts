@@ -3,6 +3,7 @@ import { createI18n, resolveLocale } from '@lablo/ui';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
 import { LOAD_LIMIT_MS } from '../lazy/lazy-file';
 import type { MessageKey } from './en';
+import { LANGUAGE_FILES } from './language-files';
 import { LOADED } from './loaded';
 
 export type { MessageKey } from './en';
@@ -88,8 +89,8 @@ export function createLanguages(files: LanguageFiles, loaded: LoadedCatalogs, ti
   };
 }
 
-/** The app's: ar.js (the build names a lazy file after its module, `apps/tv/src/i18n/ar.ts`). */
-const languages = createLanguages({ ar: () => import('./ar').then((file) => file.AR) }, LOADED);
+/** The app's: ar.js and fr.js (./language-files.ts; the lab's has Arabic alone). */
+const languages = createLanguages(LANGUAGE_FILES, LOADED);
 
 /** Loads `language`'s catalog for a screen about to paint in it; answers the language that will show. */
 export function loadLanguage(language: Language): Promise<Language> {

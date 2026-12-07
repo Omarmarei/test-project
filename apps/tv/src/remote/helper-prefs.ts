@@ -21,10 +21,10 @@ export interface HelperSettings {
 
 /**
  * The page's language as the helper's list has it (`RELAY_APP_LANGS`, onboarding's `LANGUAGES`):
- * French and Spanish read English until their catalogs are offered (RELAY steps 84c and 84d).
+ * Spanish reads English until its catalog is offered (RELAY step 84d; French joined in 84c).
  */
 function relayLang(language: Language): RelayPrefs['lang'] {
-  return language === 'ar' ? 'ar' : 'en';
+  return language === 'ar' || language === 'fr' ? language : 'en';
 }
 
 function read(player: HelperPlayer, lang: RelayPrefs['lang']): RelayPrefs {

@@ -7,6 +7,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { FR } from '../apps/tv/src/i18n/fr';
 import { addXtreamAndWatch, fillXtream, settled, startWatching, trackErrors } from './onboard';
 import { untranslated } from './parental-steps';
 import { appIdle } from './profile-edit';
@@ -22,9 +23,10 @@ import { SETTINGS_FIRST, settingsRow, toSettingsRow } from './settings-rows';
  * the dialog, and a switch to Arabic coming back to en-XA.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
-const LANGS = ['en', 'ar'] as const;
+/** LANGUAGES' order: the dialog's buttons (French joined in step 84c). */
+const LANGS = ['en', 'ar', 'fr'] as const;
 type Lang = (typeof LANGS)[number];
-const WORDS = { en: ENGLISH, ar: AR } as const;
+const WORDS = { en: ENGLISH, ar: AR, fr: FR } as const;
 
 test.beforeAll(() => {
   mkdirSync(SHOTS, { recursive: true });
@@ -106,7 +108,7 @@ async function expectShown(page: Page, testId: 'settings-screen' | 'live', lang:
   expect(html.lang.slice(0, 2)).toBe(lang);
 }
 
-/** On the settings' "Language" row: OK, the dialog on the language on show, the other one, OK: back on the row in it. */
+/** On the settings' "Language" row: OK, the dialog on the language on show, then `to` (button by button), OK: back on the row in it. */
 async function switchFrom(remote: RemoteDriver, from: Lang, to: Lang, shot?: string): Promise<void> {
   const page = remote.page;
   await remote.go('OK', `language/languages/${LANGS.indexOf(from)}`);
@@ -118,9 +120,14 @@ async function switchFrom(remote: RemoteDriver, from: Lang, to: Lang, shot?: str
   expect(await text(page, '[data-testid=language-dialog] .z-dialog__title')).toBe(WORDS[from]['settings.language']);
   await expect(page.getByTestId('language-dialog-en')).toHaveText('English');
   await expect(page.getByTestId('language-dialog-ar')).toHaveText('العربية');
+  await expect(page.getByTestId('language-dialog-fr')).toHaveText('Français');
   if (shot !== undefined) await shoot(page, shot);
-  // The other language: the next button from English, the previous one from Arabic.
-  await remote.go(from === 'en' ? nextKey(from) : backKey(from), `language/languages/${LANGS.indexOf(to)}`);
+  // To `to`: next buttons when it comes later in the list, previous ones when it comes earlier.
+  const goal = LANGS.indexOf(to);
+  for (let at = LANGS.indexOf(from); at !== goal; ) {
+    at += goal > at ? 1 : -1;
+    await remote.go(goal > LANGS.indexOf(from) ? nextKey(from) : backKey(from), `language/languages/${at}`);
+  }
   await remote.go('OK', settingsRow('language'));
   await expect(dialog).toHaveCount(0);
   await expectShown(page, 'settings-screen', to);
@@ -149,9 +156,10 @@ for (const { locale, lang } of [
       await openSettings(remote, lang);
       await toSettingsRow(remote, 'language');
       expect(await text(page, '[data-testid=settings-language] .settings__name')).toBe(WORDS[lang]['settings.language']);
-      expect(await text(page, '[data-testid=settings-language] .settings__hint')).toBe('English · العربية');
+      expect(await text(page, '[data-testid=settings-language] .settings__hint')).toBe('English · العربية · Français');
       await expect(page.getByTestId('settings-language-ar')).toHaveAttribute('lang', 'ar');
       await expect(page.getByTestId('settings-language-en')).toHaveAttribute('lang', 'en');
+      await expect(page.getByTestId('settings-language-fr')).toHaveAttribute('lang', 'fr');
     });
 
     await test.step(`Back on the language on show only closes; OK on the other switches the settings in place`, async () => {
@@ -238,37 +246,40 @@ test('shows only our strings, bracketed, on the row and the dialog, and comes ba
   expect(errors).toEqual([]);
 });
 
-// RELAY step 84a1: a French TV reads `fr` now, but French has no catalog until step 84c. It starts
-// in English in its region; the English it is onboarded in is the viewer's pick, never "the other
-// of two languages" (which would be Arabic), through a restart and a switch to Arabic and back.
-test('starts a French TV in English in its region, and keeps English through a restart and a switch (fr-CA, step 84a1)', async ({ page }) => {
+// RELAY step 84c: a French TV starts in French (fr.js). The language screen focuses French, the
+// TV's language, so onboarding goes on in French in the TV's region; the live screen, a restart,
+// and Settings › "Language" to English and back keep it. (Step 84a1 had it start in English.)
+test('starts a French TV in French, and keeps French through a restart and a switch to English and back (fr-CA, step 84c)', async ({ page }) => {
   test.setTimeout(180_000);
   const errors = trackErrors(page);
   const remote = new RemoteDriver(page);
   const onboarding = await fillXtream(remote, { host, username: U, password: P }, 'locale=fr-CA');
-  // After the pick (English, focused first), onboarding goes on in English in the TV's region.
+  // After the pick (French, focused first), onboarding goes on in French in the TV's region.
+  await expect(onboarding).toHaveAttribute('data-language', 'fr');
   await expect(onboarding).toHaveAttribute('data-dir', 'ltr');
-  expect((await htmlLang(page)).lang).toBe('en-CA');
+  expect((await htmlLang(page)).lang).toBe('fr-CA');
   const live = await startWatching(remote, onboarding, 20_000);
   await settled(live);
-  await expectShown(page, 'live', 'en');
-  expect((await htmlLang(page)).lang).toBe('en-CA');
-  expect(await storedLanguage(page)).toBe('en');
-  expect(await text(page, '[data-testid=live] .live__title')).toBe(ENGLISH['live.title']);
+  await expectShown(page, 'live', 'fr');
+  expect((await htmlLang(page)).lang).toBe('fr-CA');
+  expect(await storedLanguage(page)).toBe('fr');
+  expect(await text(page, '[data-testid=live] .live__title')).toBe(FR['live.title']);
+  expect(FR['live.title']).not.toBe(ENGLISH['live.title']);
 
   await appIdle(page);
   await page.goto('/?locale=fr-CA');
   await expect(live).toHaveAttribute('data-status', 'ready');
   await settled(live);
-  await expectShown(page, 'live', 'en');
-  expect((await htmlLang(page)).lang).toBe('en-CA');
+  await expectShown(page, 'live', 'fr');
+  expect((await htmlLang(page)).lang).toBe('fr-CA');
+  expect(await text(page, '[data-testid=live] .live__title')).toBe(FR['live.title']);
 
-  await openSettings(remote, 'en');
+  await openSettings(remote, 'fr');
   await toSettingsRow(remote, 'language');
-  await switchFrom(remote, 'en', 'ar');
-  expect((await htmlLang(page)).lang).toBe('ar-CA');
-  await switchFrom(remote, 'ar', 'en');
+  await switchFrom(remote, 'fr', 'en');
   expect((await htmlLang(page)).lang).toBe('en-CA');
-  await expect.poll(() => storedLanguage(page)).toBe('en');
+  await switchFrom(remote, 'en', 'fr');
+  expect((await htmlLang(page)).lang).toBe('fr-CA');
+  await expect.poll(() => storedLanguage(page)).toBe('fr');
   expect(errors).toEqual([]);
 });

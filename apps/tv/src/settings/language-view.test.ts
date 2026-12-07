@@ -40,12 +40,13 @@ const focused: ItemBinding = { state: 'focused', onHover: () => undefined, onPre
 
 describe('Settings › "Language" as drawn (RELAY step 38d2)', () => {
   it('names the row in the screen’s language, its line the languages’ own names in both', () => {
-    expect(languageLine()).toBe('English · العربية');
-    expect(itemText(en.t, 'language')).toEqual({ name: 'Language', hint: 'English · العربية' });
-    expect(itemText(ar.t, 'language')).toEqual({ name: 'اللغة', hint: 'English · العربية' });
+    // French joined in step 84c.
+    expect(languageLine()).toBe('English · العربية · Français');
+    expect(itemText(en.t, 'language')).toEqual({ name: 'Language', hint: 'English · العربية · Français' });
+    expect(itemText(ar.t, 'language')).toEqual({ name: 'اللغة', hint: 'English · العربية · Français' });
     // Our word in the pseudo-locale; the names never.
     expect(itemText(xa.t, 'language').name).toMatch(/^\[.*\]$/);
-    expect(itemText(xa.t, 'language').hint).toBe('English · العربية');
+    expect(itemText(xa.t, 'language').hint).toBe('English · العربية · Français');
   });
 
   it('draws the row’s line as each language’s name in its language and direction, never translated', () => {
@@ -53,9 +54,10 @@ describe('Settings › "Language" as drawn (RELAY step 38d2)', () => {
       const root = SettingsView({ i18n, list: ['parental', 'language', 'backup'], item: (i) => (i === 1 ? focused : idle), telemetry: null });
       const row = byTestId(root, 'settings-language')[0];
       expect(propsOf(row)).toMatchObject({ role: 'menuitem', 'data-state': 'focused', class: 'settings__row is-focused' });
-      expect(textOf(row)).toBe(`${i18n.t('settings.language')}English · العربية`);
+      expect(textOf(row)).toBe(`${i18n.t('settings.language')}English · العربية · Français`);
       expect(propsOf(byTestId(row, 'settings-language-en')[0])).toMatchObject({ lang: 'en', dir: 'ltr', translate: false });
       expect(propsOf(byTestId(row, 'settings-language-ar')[0])).toMatchObject({ lang: 'ar', dir: 'rtl', translate: false });
+      expect(propsOf(byTestId(row, 'settings-language-fr')[0])).toMatchObject({ lang: 'fr', dir: 'ltr', translate: false });
       expect(textOf(byTestId(row, 'settings-language-ar')[0])).toBe('العربية');
       // The other rows keep their plain line.
       expect(textOf(byTestId(root, 'settings-parental')[0])).toBe(i18n.t('settings.parental') + i18n.t('settings.parentalHint'));
