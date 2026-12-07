@@ -1,5 +1,8 @@
 import type { MessageKey } from './en';
 
+/** Settings › "Help" in Spanish rides this file too (RELAY step 84e1: ./help-es.ts). */
+export { spanishHelp } from './help-es';
+
 /**
  * The Spanish catalog (US Latin American Spanish, for US Hispanic viewers: RELAY step 84d). Formal
  * "usted"; presionar, correo electrónico, PIN, vincular; the TV is "televisor" (masculine). Every

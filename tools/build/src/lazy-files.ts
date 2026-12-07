@@ -30,10 +30,12 @@ export interface LazyRule {
  *   code's codeGroups).
  * - en-settings.js holds Settings' English words (apps/tv/src/i18n/en-settings.ts, step 82c1: the
  *   words only settings.js reads). A file of its own, since settings.js has no room for them:
- *   main.tsx asks for it beside settings.js and adds the words before Settings paints.
+ *   main.tsx asks for it beside settings.js and adds the words before Settings paints. Settings ›
+ *   "Help" in English (apps/tv/src/i18n/help-en.ts, step 84e1) rides it too.
  * - ar.js holds the Arabic catalog (step 61d): main.js keeps English, the fallback, and
- *   apps/tv/src/i18n/index.ts's `loadLanguage`. fr.js holds the French catalog the same way
- *   (step 84c).
+ *   apps/tv/src/i18n/index.ts's `loadLanguage`. fr.js and es.js hold the French and Spanish
+ *   catalogs the same way (steps 84c and 84d). Each also holds its language's "Help"
+ *   (apps/tv/src/i18n/help-<language>.ts, step 84e1), so settings.js holds none.
  * - cities.js holds everything under apps/tv/src/cities/ (step 69c1: GeoNames' cities for prayer
  *   times, the country table, the search): main.js keeps apps/tv/src/lazy/cities-file.ts's
  *   `loadCities`, which settings.js asks too.
@@ -59,10 +61,10 @@ export interface LazyRule {
 export const APP_LAZY: LazyRule = {
   files: [
     { file: 'settings.js', only: ['apps/tv/src/settings/', LEGAL_MODULE] },
-    { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts'] },
-    { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts'] },
-    { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts'] },
-    { file: 'es.js', only: ['apps/tv/src/i18n/es.ts'] },
+    { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts', 'apps/tv/src/i18n/help-en.ts'] },
+    { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/i18n/help-ar.ts'] },
+    { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/help-fr.ts'] },
+    { file: 'es.js', only: ['apps/tv/src/i18n/es.ts', 'apps/tv/src/i18n/help-es.ts'] },
     { file: 'cities.js', only: ['apps/tv/src/cities/'] },
     { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts', 'packages/core/src/qr.licence.ts'] },
     { file: 'remote.js', only: ['apps/tv/src/remote/', 'apps/tv/src/i18n/en-remote.ts', 'packages/core/src/qr.ts'] },

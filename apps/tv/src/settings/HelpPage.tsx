@@ -8,10 +8,11 @@ import { HELP_TOPICS, SUPPORT_EMAIL, helpTopic } from './help-text';
 
 /**
  * Settings › "Help" as drawn (RELAY step 40c): the topics as rows (the name, the line under it),
- * and a topic's page: its title, its blocks in order, "Close". The words are `help-text.ts`'s, in
- * the app's language (en-XA through `pseudoLocalize`, as the catalogs are); the names of the app's
- * own rows and buttons they quote come from the catalogs. Error codes, the address and the support
- * code are left to right in both languages and never translated (`translate={false}`).
+ * and a topic's page: its title, its blocks in order, "Close". The words are the app's language's
+ * (`helpTopic`: they came with its catalog's file, step 84e1; en-XA through `pseudoLocalize`, as
+ * the catalogs are); the names of the app's own rows and buttons they quote come from the
+ * catalogs. Error codes, the address and the support code are left to right in every language and
+ * never translated (`translate={false}`).
  */
 
 /** The catalog names the help quotes. */
@@ -22,8 +23,8 @@ export function helpNames(i18n: AppI18n): HelpNames {
 
 /** A topic's words in the app's language. */
 export function topicText(i18n: AppI18n, topic: HelpTopic): HelpTopicText {
-  // French and Spanish read English help until step 84e1 writes theirs.
-  const text = helpTopic(i18n.locale.language === 'ar' ? 'ar' : 'en', helpNames(i18n), topic);
+  // Each language's help came with its catalog (step 84e1), so the page's language has its own.
+  const text = helpTopic(i18n.locale.language, helpNames(i18n), topic);
   if (!i18n.locale.pseudo) return text;
   const blocks: HelpBlock[] = [];
   for (let i = 0; i < text.blocks.length; i++) {

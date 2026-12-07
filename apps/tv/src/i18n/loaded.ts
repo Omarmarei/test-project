@@ -1,3 +1,4 @@
+import type { HelpTexts } from '../settings/help-text';
 import type { MessageKey } from './en';
 import { EN } from './en';
 
@@ -25,3 +26,11 @@ export const LOADED: { en: AppCatalog; ar?: AppCatalog; fr?: AppCatalog; es?: Ap
 export function addEnglish(words: Partial<AppCatalog>): void {
   LOADED.en = { ...LOADED.en, ...words };
 }
+
+/**
+ * Settings › "Help"'s words, per language (RELAY step 84e1): each comes with its language's file,
+ * as the catalog does, so settings.js holds none. English with en-settings.js (main's `settings`
+ * loader, beside `addEnglish`), the others with ar.js, fr.js and es.js (./language-files.ts).
+ * `helpTopic` (settings/help-text.ts) reads them; a type-only import brings their shape.
+ */
+export const HELP: { en?: HelpTexts; ar?: HelpTexts; fr?: HelpTexts; es?: HelpTexts } = {};

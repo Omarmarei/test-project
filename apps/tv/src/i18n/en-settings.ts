@@ -6,8 +6,14 @@
  * nothing. ./en-licence.test.ts checks by the sources which file reads each key. Arabic keeps
  * every key in ./ar.ts.
  *
- * Imports nothing: the root project type-checks test/ and e2e/ without JSX (./loaded.ts).
+ * Settings › "Help" in English rides this file too (RELAY step 84e1: ./help-en.ts, which main keeps
+ * in `HELP`), as each other language's help rides its catalog's file.
+ *
+ * Imports only the help, which imports only types: the root project type-checks test/ and e2e/
+ * without JSX (./loaded.ts).
  */
+export { englishHelp } from './help-en';
+
 export const EN_SETTINGS = {
   // The guide.
   // Settings › "Reminders" (step 68b2): main's reminders, each row's line, and OK's dialog.

@@ -2,13 +2,14 @@ import type { Catalog } from '@lablo/ui';
 import { resolveLocale } from '@lablo/ui';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LOAD_LIMIT_MS } from '../lazy/lazy-file';
-import { AR } from './ar';
+import { AR, arabicHelp } from './ar';
 import type { MessageKey } from './en';
 import { ENGLISH } from './english';
-import { ES } from './es';
-import { FR } from './fr';
+import { ES, spanishHelp } from './es';
+import { FR, frenchHelp } from './fr';
 import { appI18n, createLanguages, englishTag, hasLanguage, languageTag, loadLanguage, pickedLocale } from './index';
-import { LOADED } from './loaded';
+import { LANGUAGE_FILES as LAB_FILES } from './language-files.lab';
+import { HELP, LOADED } from './loaded';
 
 /** A file the test answers by hand, and how often it was asked for. */
 function fakeFile() {
@@ -208,10 +209,14 @@ describe('languages loaded on demand (RELAY step 61d)', () => {
 
 describe("the app's catalogs (RELAY step 61d)", () => {
   const kept = LOADED.ar;
+  const keptHelp = HELP.ar;
   afterEach(() => {
     LOADED.ar = kept;
     delete LOADED.fr;
     delete LOADED.es;
+    HELP.ar = keptHelp;
+    delete HELP.fr;
+    delete HELP.es;
   });
 
   it('never paints a language whose catalog is not in: English in the same region instead', () => {
@@ -237,8 +242,11 @@ describe("the app's catalogs (RELAY step 61d)", () => {
 
   it("loads the app's own French file (fr.ts, the build's fr.js, step 84c)", async () => {
     expect(hasLanguage('fr')).toBe(false);
+    expect(HELP.fr).toBeUndefined();
     await expect(loadLanguage('fr')).resolves.toBe('fr');
     expect(LOADED.fr).toBe(FR);
+    // Its Settings › "Help" comes with it (step 84e1).
+    expect(HELP.fr).toBe(frenchHelp);
     expect(appI18n('fr-CA').t('exit.stay')).toBe(FR['exit.stay']);
     expect(FR['exit.stay']).not.toBe(ENGLISH['exit.stay']);
   });
@@ -246,8 +254,10 @@ describe("the app's catalogs (RELAY step 61d)", () => {
   it("loads the app's own Spanish file (es.ts, the build's es.js, step 84d)", async () => {
     expect(hasLanguage('es')).toBe(false);
     expect(appI18n('es-US').locale).toMatchObject({ tag: 'en-US', language: 'en', region: 'US' });
+    expect(HELP.es).toBeUndefined();
     await expect(loadLanguage('es')).resolves.toBe('es');
     expect(LOADED.es).toBe(ES);
+    expect(HELP.es).toBe(spanishHelp);
     const i18n = appI18n('es-US');
     expect(i18n.locale).toMatchObject({ tag: 'es-US', language: 'es', dir: 'ltr' });
     expect(i18n.t('exit.stay')).toBe(ES['exit.stay']);
@@ -264,8 +274,17 @@ describe("the app's catalogs (RELAY step 61d)", () => {
 
   it("loads the app's own Arabic file (ar.ts, the build's ar.js)", async () => {
     delete LOADED.ar;
+    delete HELP.ar;
     await expect(loadLanguage('ar')).resolves.toBe('ar');
     expect(LOADED.ar).toBe(AR);
+    expect(HELP.ar).toBe(arabicHelp);
     await expect(loadLanguage('en')).resolves.toBe('en');
+  });
+
+  it("gives Lablo Lab Arabic's catalog alone: the lab has no Settings, so no help (./language-files.lab.ts, step 84e1)", async () => {
+    expect(Object.keys(LAB_FILES)).toEqual(['ar']);
+    delete HELP.ar;
+    await expect(LAB_FILES.ar!()).resolves.toBe(AR);
+    expect(HELP.ar).toBeUndefined();
   });
 });

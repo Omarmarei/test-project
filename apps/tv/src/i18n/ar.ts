@@ -1,5 +1,8 @@
 import type { MessageKey } from './en';
 
+/** Settings › "Help" in Arabic rides this file too (RELAY step 84e1: ./help-ar.ts). */
+export { arabicHelp } from './help-ar';
+
 /**
  * The Arabic catalog (Modern Standard Arabic, for the GCC). Plurals give all six forms: zero,
  * one, two, few (3–10: the plural noun), many (11–99: the singular in the accusative) and

@@ -4,12 +4,19 @@ import type { PlaybackError } from '@lablo/player';
 import { BLOCKED_CODE, classifyFailure } from '@lablo/player';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
+import { ES } from '../i18n/es';
+import { FR } from '../i18n/fr';
+import { arabicHelp } from '../i18n/help-ar';
+import { englishHelp } from '../i18n/help-en';
+import { spanishHelp } from '../i18n/help-es';
+import { frenchHelp } from '../i18n/help-fr';
+import { HELP, LOADED } from '../i18n/loaded';
 import { HELP_SCREEN, HELP_TOPIC_SCREEN, createHelpPage } from './help-page';
 import { SETTINGS_VISIBLE } from './settings-window';
 import { HelpListView, HelpTopicView, helpNames, topicText } from './HelpPage';
-import type { HelpBlock, HelpTopic } from './help-text';
+import type { HelpBlock, HelpTexts, HelpTopic, HelpTopicText } from './help-text';
 import { HELP_TOPICS, SUPPORT_EMAIL, helpTopic } from './help-text';
 
 /**
@@ -196,6 +203,167 @@ describe('the help words', () => {
     expect(arAdd).toContain(`«${arNames.addPhone}»`);
     const support = helpTopic('en', names, 'support').blocks.map((b) => (b.kind === 'p' ? b.text : '')).join(' ');
     expect(support).toContain('“Send a report to support”');
+  });
+});
+
+describe('the help in French and Spanish (RELAY step 84e1)', () => {
+  const NBSP = String.fromCharCode(0xa0);
+  const LANGUAGES = [
+    { tag: 'fr-CA', language: 'fr', help: frenchHelp, open: `«${NBSP}`, close: `${NBSP}»` },
+    { tag: 'es-US', language: 'es', help: spanishHelp, open: '“', close: '”' },
+  ] as const;
+  beforeAll(() => {
+    // As once fr.js and es.js are in (./language-files.ts keeps each language's help with its catalog).
+    LOADED.fr = FR;
+    LOADED.es = ES;
+    HELP.fr = frenchHelp;
+    HELP.es = spanishHelp;
+  });
+  afterAll(() => {
+    delete LOADED.fr;
+    delete LOADED.es;
+    delete HELP.fr;
+    delete HELP.es;
+  });
+
+  /** Every string a topic shows: its title, its line and each block's words (a key's or a code's term too). */
+  function strings(text: HelpTopicText): string[] {
+    const out = [text.title, text.hint];
+    for (const b of text.blocks) {
+      if (b.kind === 'item') out.push(b.term, b.text);
+      else if (b.kind === 'code') out.push(b.text, b.none);
+      else out.push(b.text);
+    }
+    return out;
+  }
+
+  it("has every topic with English's blocks in the same order, its codes untranslated and every line its own", () => {
+    for (const { tag, language } of LANGUAGES) {
+      const i18n = appI18n(tag, { isolate: false });
+      for (const topic of HELP_TOPICS) {
+        const e = helpTopic('en', helpNames(en), topic);
+        const t = helpTopic(language, helpNames(i18n), topic);
+        expect(t.blocks.map((b) => b.kind).join(','), `${language} ${topic}`).toBe(e.blocks.map((b) => b.kind).join(','));
+        expect(t.title, `${language} ${topic}`).not.toBe(e.title);
+        // "other"'s line is three codes and their commas, which a language may keep as they are (Spanish does).
+        if (topic !== 'other') expect(t.hint, `${language} ${topic}`).not.toBe(e.hint);
+        for (let i = 0; i < t.blocks.length; i++) {
+          const a = t.blocks[i]!;
+          const b = e.blocks[i]!;
+          if (a.kind === 'item' && b.kind === 'item') {
+            expect(a.ltr).toBe(b.ltr);
+            // Codes are never translated; a key's meaning always is.
+            if (a.ltr) expect(a.term).toBe(b.term);
+            expect(a.text, `${language} ${topic} ${i}`).not.toBe(b.text);
+          } else if (a.kind === 'code' && b.kind === 'code') {
+            expect(a.text).not.toBe(b.text);
+            expect(a.none).not.toBe(b.none);
+          } else {
+            expect((a as { text: string }).text, `${language} ${topic} ${i}`).not.toBe((b as { text: string }).text);
+          }
+        }
+      }
+    }
+  });
+
+  it('names the codes in the topics’ lines, in every language', () => {
+    const named: Record<'account' | 'stream' | 'other', readonly string[]> = {
+      account: ['PRV-AUTH', 'PRV-EXPIRED'],
+      stream: ['PRV-HTTP', 'PRV-TIMEOUT'],
+      other: ['NET-OFFLINE', 'TV-UNSUPPORTED', 'APP-ERROR'],
+    };
+    const all: readonly { language: 'en' | 'ar' | 'fr' | 'es'; tag: string }[] = [{ language: 'en', tag: 'en-US' }, { language: 'ar', tag: 'ar-SA' }, ...LANGUAGES];
+    for (const { language, tag } of all) {
+      for (const topic of ['account', 'stream', 'other'] as const) {
+        const hint = helpTopic(language, helpNames(appI18n(tag, { isolate: false })), topic).hint;
+        for (const code of named[topic]) expect(hint, `${language} ${topic}`).toContain(code);
+      }
+    }
+  });
+
+  it("quotes the screen's own words for the rows and buttons it names, in the language's quotation marks", () => {
+    for (const { tag, language, open, close } of LANGUAGES) {
+      const i18n = appI18n(tag, { isolate: false });
+      const names = helpNames(i18n);
+      expect(names.addPhone).toBe(i18n.t('sources.addPhone'));
+      expect(names.addPhone).not.toBe(helpNames(en).addPhone);
+      const words = (topic: HelpTopic): string =>
+        helpTopic(language, names, topic)
+          .blocks.map((b) => (b.kind === 'p' ? b.text : ''))
+          .join(' ');
+      expect(words('add'), language).toContain(`${open}${names.sources}${close}`);
+      expect(words('add'), language).toContain(`${open}${names.addPhone}${close}`);
+      expect(words('play'), language).toContain(`${open}${names.connection}${close}`);
+      expect(words('support'), language).toContain(`${open}${names.report}${close}`);
+    }
+    // Each name is put in, quoted, wherever English puts it (marks, since a catalog's word can match a typed one: "Sources").
+    const marks = { sources: 'S-MARK', addPhone: 'A-MARK', connection: 'C-MARK', report: 'R-MARK' } as const;
+    const times = (texts: ReturnType<HelpTexts>, quoted: string): number => {
+      let n = 0;
+      for (const topic of HELP_TOPICS) for (const s of strings(texts[topic])) n += s.split(quoted).length - 1;
+      return n;
+    };
+    for (const { language, help, open, close } of LANGUAGES) {
+      for (const name of Object.keys(marks) as (keyof typeof marks)[]) {
+        const english = times(englishHelp(marks), `“${marks[name]}”`);
+        expect(english, name).toBeGreaterThan(0);
+        expect(times((help as HelpTexts)(marks), `${open}${marks[name]}${close}`), `${language} ${name}`).toBe(english);
+      }
+    }
+  });
+
+  it('follows each language’s typography: curly marks only; French « » and a no-break space before a colon, Spanish “ ” and none', () => {
+    const marks = { sources: 'S', addPhone: 'A', connection: 'C', report: 'R' };
+    for (const { language, help } of LANGUAGES) {
+      const texts = (help as HelpTexts)(marks);
+      for (const topic of HELP_TOPICS) {
+        for (const s of strings(texts[topic])) {
+          expect(s.indexOf("'"), `${language} ${topic}: ${s}`).toBe(-1);
+          expect(s.indexOf('"'), `${language} ${topic}: ${s}`).toBe(-1);
+          expect(s.indexOf('${'), s).toBe(-1);
+          expect(s.indexOf('undefined'), s).toBe(-1);
+          for (let i = 0; i < s.length; i++) {
+            const c = s.charAt(i);
+            if (language === 'fr') {
+              if (c === ':' || c === '»') expect(s.charAt(i - 1), `${topic}: ${s}`).toBe(NBSP);
+              if (c === '«') expect(s.charAt(i + 1), `${topic}: ${s}`).toBe(NBSP);
+              if (c === ';' || c === '!' || c === '?') expect(s.charAt(i - 1), `${topic}: ${s}`).not.toBe(' ');
+            } else {
+              expect(c === NBSP || c === '«' || c === '»', `${topic}: ${s}`).toBe(false);
+              if (c === ':') expect(s.charAt(i - 1), `${topic}: ${s}`).not.toBe(' ');
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it("draws the page's language: its help once its file is in, else English's", () => {
+    const fr = appI18n('fr-CA', { isolate: false });
+    expect(topicText(fr, 'add').title).toBe(frenchHelp(helpNames(fr)).add.title);
+    const support = HelpTopicView({ i18n: fr, topic: 'support', code: null, button: () => idle });
+    expect(textOf(byTestId(support, 'help-mail')[0])).toBe(`Écrivez-nous à ${SUPPORT_EMAIL}`);
+    const es = appI18n('es-US', { isolate: false });
+    expect(textOf(walk(HelpListView({ i18n: es, item: () => idle })).find((v) => propsOf(v)['data-testid'] === 'help-topic-keys'))).toBe(
+      `${spanishHelp(helpNames(es)).keys.title}${spanishHelp(helpNames(es)).keys.hint}`,
+    );
+    // A language whose help is not in reads English, as its catalog would; with no help in at all, an empty page.
+    delete HELP.fr;
+    try {
+      expect(helpTopic('fr', helpNames(fr), 'keys')).toEqual(englishHelp(helpNames(fr)).keys);
+      const english = HELP.en;
+      delete HELP.en;
+      try {
+        expect(helpTopic('fr', helpNames(fr), 'keys')).toEqual({ title: '', hint: '', blocks: [] });
+      } finally {
+        HELP.en = english;
+      }
+    } finally {
+      HELP.fr = frenchHelp;
+    }
+    // English and Arabic come from their own files too (the test setup keeps them as main and ar.js would).
+    expect(HELP.en).toBe(englishHelp);
+    expect(HELP.ar).toBe(arabicHelp);
   });
 });
 
