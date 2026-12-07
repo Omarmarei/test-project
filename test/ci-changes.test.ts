@@ -350,3 +350,44 @@ describe('the changes job', () => {
     }
   });
 });
+
+describe("the media job's ffmpeg (step 84ci)", () => {
+  const read = (...path: string[]) => readFileSync(join(root, ...path), 'utf8');
+  // The job's text, to the next job or the end of the file.
+  const media = /\n {2}media:\n([\s\S]*?)(?=\n {2}[\w-]+:\n|$)/.exec(read('.github', 'workflows', 'ci.yml'))?.[1] ?? '';
+  const action = read('.github', 'actions', 'ffmpeg-debs', 'action.yml');
+  /** The two package names of each `sudo apt-get install` line, its options left out. */
+  const packages = (text: string) =>
+    [...text.matchAll(/^\s+sudo apt-get install (.*)$/gm)].map((m) =>
+      (m[1] ?? '')
+        .split(' ')
+        .filter((word) => !word.startsWith('-'))
+        .slice(0, 2)
+        .join(' '),
+    );
+
+  it('installs from the cached packages, fetched before the install', () => {
+    const cached = media.indexOf('- uses: ./.github/actions/ffmpeg-debs');
+    const install = media.indexOf('- name: Install ffmpeg');
+    expect(cached).toBeGreaterThan(0);
+    expect(install).toBeGreaterThan(cached);
+    // The install itself never asks the mirror for a fresh index: the action's plan did.
+    expect(media).not.toContain('apt-get update');
+  });
+
+  it('plans, fetches and installs the same packages', () => {
+    const planned = packages(action);
+    expect(planned).toEqual(['ffmpeg fonts-dejavu-core', 'ffmpeg fonts-dejavu-core']);
+    expect(packages(media)).toEqual(planned.slice(0, 1));
+  });
+
+  it("keeps main's copy fresh: after each merge to main, and by hand", () => {
+    const workflow = read('.github', 'workflows', 'ffmpeg-debs.yml');
+    expect(workflow).toMatch(/^ {2}push:\n {4}branches: \[main\]$/m);
+    expect(workflow).toMatch(/^ {2}workflow_dispatch:$/m);
+    expect(workflow).toContain('- uses: ./.github/actions/ffmpeg-debs');
+    // The same folder restored and saved, outside the Docker build's context.
+    const paths = [...action.matchAll(/^ {8}path: (.+)$/gm)].map((m) => m[1]);
+    expect(paths).toEqual(['~/.cache/ffmpeg-debs', '~/.cache/ffmpeg-debs']);
+  });
+});
