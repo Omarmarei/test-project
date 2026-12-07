@@ -10,13 +10,13 @@
  * can't be tied to telemetry rows or to the same TV's other reports: support finds it by its code.
  */
 import * as z from 'zod/mini';
-import { AGE_BUCKETS, DIAG_EVENTS_MAX, DIAG_GUIDES_MAX, DIAG_SOURCES_MAX } from './telemetry-buckets';
+import { AGE_BUCKETS, DIAG_EVENTS_MAX, DIAG_GUIDES_MAX, DIAG_LOCALES, DIAG_SOURCES_MAX } from './telemetry-buckets';
 import { chromium, countBucketSchema, deviceName, errorCode, httpStatus, probes, rateBucketSchema, telemetryEventSchema, tier } from './telemetry';
 import { appVersion, epochMs, platform } from './wire';
 
 // The limits and the age buckets are schema-free (the TV's telemetry worker builds a report without zod).
-export { AGE_BUCKETS, ageBucket, DIAG_BODY_MAX_BYTES, DIAG_EVENTS_MAX, DIAG_GUIDES_MAX, DIAG_SOURCES_MAX } from './telemetry-buckets';
-export type { AgeBucket } from './telemetry-buckets';
+export { AGE_BUCKETS, ageBucket, DIAG_BODY_MAX_BYTES, DIAG_EVENTS_MAX, DIAG_GUIDES_MAX, DIAG_LOCALES, DIAG_SOURCES_MAX } from './telemetry-buckets';
+export type { AgeBucket, DiagLocale } from './telemetry-buckets';
 
 /** The support code: 6 characters of Crockford's base32 (no I, L, O, U), 30 bits. */
 export const diagCode = z.string().check(z.regex(/^[0-9A-HJKMNP-TV-Z]{6}$/));
@@ -54,7 +54,8 @@ export const diagReportSchema = z.object({
   at: epochMs,
   /** The TV's offset from UTC in minutes (east positive). */
   zoneMin: z.int().check(z.gte(-840), z.lte(840)),
-  locale: z.enum(['en', 'ar']),
+  /** The UI's language (`DIAG_LOCALES`). */
+  locale: z.enum(DIAG_LOCALES),
   tier,
   model: deviceName,
   firmware: deviceName,

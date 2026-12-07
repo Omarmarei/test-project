@@ -167,9 +167,36 @@ describe('diagParts (step 33d2)', () => {
     expect(diagReportSchema.safeParse({ v: 1, ...parts, telemetry: true, sources: [], guides: [], events: [] }).success).toBe(true);
   });
 
-  it('reads Arabic from any Arabic tag and English otherwise, and keeps the zone within 14 hours (UTC for no number)', () => {
+  it('reads Arabic, French or Spanish from any tag of theirs and English otherwise, and keeps the zone within 14 hours (UTC for no number)', () => {
     const locale = (lang: string): string => diagParts(AT, 0, lang, INFO, probes, 'none').locale;
-    expect(['ar', 'AR', 'ar-SA', 'en', 'en-US', 'en-XA', '', 'arn', 'fr'].map(locale)).toEqual(['ar', 'ar', 'ar', 'en', 'en', 'en', 'en', 'en', 'en']);
+    const cases: [string, string][] = [
+      ['ar', 'ar'],
+      ['AR', 'ar'],
+      ['ar-SA', 'ar'],
+      ['fr', 'fr'],
+      ['fr-CA', 'fr'],
+      ['FR-ca', 'fr'],
+      ['es', 'es'],
+      ['es-US', 'es'],
+      ['es-419', 'es'],
+      ['en', 'en'],
+      ['en-US', 'en'],
+      ['en-XA', 'en'],
+      ['', 'en'],
+      // Not the first subtag of a language Lablo has.
+      ['arn', 'en'],
+      ['fra', 'en'],
+      ['esp-ES', 'en'],
+      ['de-DE', 'en'],
+      ['x-fr', 'en'],
+      ['-fr', 'en'],
+    ];
+    for (const [lang, read] of cases) expect([lang, locale(lang)]).toEqual([lang, read]);
+    // Each is a language the server's schema takes.
+    for (const lang of ['ar-SA', 'fr-CA', 'es-US', 'en-XA']) {
+      const parts = diagParts(AT, 0, lang, INFO, probes, 'none');
+      expect([lang, diagReportSchema.safeParse({ v: 1, ...parts, telemetry: true, sources: [], guides: [], events: [] }).success]).toEqual([lang, true]);
+    }
     const zone = (west: number): number => diagParts(AT, west, 'en', INFO, probes, 'fresh').zoneMin;
     expect(ZONE_MAX_MIN).toBe(840);
     expect([0, 300, -345, -840, 840, -841, 841, 720.4, Number.NaN].map(zone)).toEqual([0, -300, 345, 840, -840, 840, -840, -720, 0]);

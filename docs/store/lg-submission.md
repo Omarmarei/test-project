@@ -2,14 +2,15 @@
 
 LG Seller Lounge needs a **UX scenario** and the **current self-checklist** with the package, or the app is rejected without QA (research 03 §E2). The checklist changes: **before step 47, download LG's current self-checklist** from the webOS TV developer site (`webostv.developer.lge.com/distribute/app-self-checklist`) and re-map every row below. This file is our answers as of 2026-11-25, from what the app does and what the research recorded.
 
-- Listing minimum: **webOS 5.0** (2020) and newer (ADR-012). Countries: US, AE, SA, KW, QA, BH, OM.
+- Listing minimum: **webOS 5.0** (2020) and newer (ADR-012). Countries: US, **CA**, AE, SA, KW, QA, BH, OM. Canada joins with the French listing (step 84g; architecture.md's launch table: "Add Canada when fr-CA ships, to satisfy Quebec's French-language requirement").
+- **Listing languages per country** (the copy in `listing-*.md`): US English (`listing-en.md`) and Spanish (`listing-es.md`); Canada English and French (`listing-fr.md`); the GCC Arabic (`listing-ar.md`) and English. At step 47, check which languages Seller Lounge's form offers for each country's description; where it offers one French, use `listing-fr.md` for it. The app itself picks its language from the TV's at first launch, whatever the listing's.
 - `requiredACG` is in the manifest and build-checked (`tools/build/src/acg.ts`).
 - Real-TV evidence: marked **TV** where only Omar's LG (OLED55A1PVA, webOS 6) can prove it. Nothing here is "passed on TV" unless step 47 records it.
 
 ## 1. UX scenario (to upload)
 A numbered walk a tester can follow with the Magic Remote. Use the **test server** (`test-server.md`) credentials from the tester notes.
 
-1. Launch Lablo from the home bar. First launch shows language choice (English / Arabic), then the notice "Lablo provides no content", then the empty state.
+1. Launch Lablo from the home bar. First launch shows language choice (English, Arabic, French, Spanish), then the notice "Lablo provides no content", then the empty state.
 2. Choose "Add a source". Either scan the QR code with a phone and enter the playlist on the phone, or choose "Type it on the TV" and enter: Xtream server, user, password from the tester notes.
 3. The library loads; progress is shown; the app opens on Live TV.
 4. Move with the 4-way keys across categories and channels; point with the Magic Remote at a channel (it takes focus on hover); press OK to play.
@@ -37,6 +38,6 @@ A numbered walk a tester can follow with the Magic Remote. Use the **test server
 | Exit / lifecycle (visibility, relaunch) | Pauses on hide, saves position, resumes on show | step 40h |
 | Privacy policy URL, ToS | `/privacy`, `/terms`; in-app About Lablo | blocked on counsel's text and the domain |
 | No offensive or infringing content; adult content | App ships with no content; adult-looking groups lock by default | step 38 |
-| Language of the UI and the listing | English and Arabic | catalogs, `listing-*.md` |
+| Language of the UI and the listing | English, Arabic, French (Canada) and Spanish (US) | catalogs (`apps/tv/src/i18n/`), `listing-en.md`, `listing-ar.md`, `listing-fr.md`, `listing-es.md` |
 
 Rows marked **TV** must be proven by Omar on the LG before step 47 ticks.

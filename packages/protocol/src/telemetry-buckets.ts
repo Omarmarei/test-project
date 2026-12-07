@@ -67,3 +67,10 @@ export const DIAG_BODY_MAX_BYTES = 32768;
 export const DIAG_SOURCES_MAX = 10;
 export const DIAG_GUIDES_MAX = 10;
 export const DIAG_EVENTS_MAX = 10;
+
+/**
+ * The UI languages a report names (RELAY step 84g): the app's four. A TV in any other language
+ * (the pseudo-locale's included) reads English, as its UI does.
+ */
+export const DIAG_LOCALES = ['en', 'ar', 'fr', 'es'] as const;
+export type DiagLocale = (typeof DIAG_LOCALES)[number];

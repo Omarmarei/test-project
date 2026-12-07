@@ -197,6 +197,7 @@ export {
   DIAG_BODY_MAX_BYTES,
   DIAG_EVENTS_MAX,
   DIAG_GUIDES_MAX,
+  DIAG_LOCALES,
   DIAG_SOURCES_MAX,
   diagCode,
   diagGuideSchema,
@@ -205,6 +206,6 @@ export {
   diagResponseSchema,
   diagSourceSchema,
 } from './diag';
-export type { AgeBucket, DiagGuide, DiagReport, DiagRequest, DiagResponse, DiagSource } from './diag';
+export type { AgeBucket, DiagGuide, DiagLocale, DiagReport, DiagRequest, DiagResponse, DiagSource } from './diag';
 
 export { isTld, KNOWN_MIN_CHARS, SCRUB_INPUT_MAX_CHARS, SCRUB_MAX_CHARS, scrubText, TLDS } from './scrub';
