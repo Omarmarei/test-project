@@ -7,6 +7,8 @@ import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
 import type { StorePages } from '../src/server/store-pages';
 import { STORE_ENV, storePage, storePages } from '../src/server/store-pages';
+import type { El } from './markup';
+import { parse, tag, testId } from './markup';
 
 /**
  * The landing page `/` (RELAY step 83a): the stores' links from the server's env, and the page
@@ -48,61 +50,6 @@ describe('the stores’ pages', () => {
     }
   });
 });
-
-/** An element of React's markup (the unit tests run without a DOM). */
-interface El {
-  readonly tag: string;
-  readonly attrs: Readonly<Record<string, string>>;
-  readonly children: readonly (El | string)[];
-  getAttribute(name: string): string | null;
-  readonly textContent: string;
-  querySelector(test: (el: El) => boolean): El | null;
-  querySelectorAll(test: (el: El) => boolean): El[];
-}
-
-function unhtml(text: string): string {
-  return text.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-}
-
-function el(tag: string, attrs: Record<string, string>): El & { children: (El | string)[] } {
-  const children: (El | string)[] = [];
-  const all = (self: El, test: (e: El) => boolean): El[] =>
-    self.children.flatMap((child) => (typeof child === 'string' ? [] : [...(test(child) ? [child] : []), ...all(child, test)]));
-  const node = {
-    tag,
-    attrs,
-    children,
-    getAttribute: (name: string) => attrs[name] ?? null,
-    get textContent(): string {
-      return children.map((child) => (typeof child === 'string' ? child : child.textContent)).join('');
-    },
-    querySelector: (test: (e: El) => boolean) => all(node, test)[0] ?? null,
-    querySelectorAll: (test: (e: El) => boolean) => all(node, test),
-  };
-  return node;
-}
-
-/** React's static markup as a tree: well-formed, so a tag stack is enough. */
-function parse(markup: string): El {
-  const root = el('#root', {});
-  const stack = [root];
-  for (const [token, close, name, rest] of markup.matchAll(/<(\/?)([a-z0-9]+)([^>]*)>|[^<]+/g)) {
-    const top = stack[stack.length - 1]!;
-    if (name === undefined) top.children.push(unhtml(token));
-    else if (close === '/') stack.pop();
-    else {
-      const attrs: Record<string, string> = {};
-      for (const [, key, value] of rest!.matchAll(/([\w:-]+)="([^"]*)"/g)) attrs[key!] = unhtml(value!);
-      const child = el(name, attrs);
-      top.children.push(child);
-      if (!rest!.endsWith('/')) stack.push(child);
-    }
-  }
-  return root;
-}
-
-const testId = (id: string) => (e: El) => e.attrs['data-testid'] === id;
-const tag = (name: string) => (e: El) => e.tag === name;
 
 function draw(lang: Lang, stores: StorePages): El {
   return parse(renderToStaticMarkup(createElement(HomePage, { lang, stores }))).querySelector(testId('home'))!;

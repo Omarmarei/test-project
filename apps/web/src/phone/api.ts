@@ -1,7 +1,7 @@
 /**
  * The phone page's requests (RELAY steps 31b and 31d1), all to the page's own origin: relative
  * `/v1/pair/` paths (and the remote page's `/v1/remote/`, step 78a2a; the buy page's
- * `/v1/licence/order`, step 78w3), no redirects followed, no
+ * `/v1/licence/order`, step 78w3; the email updates' `/v1/subscribe`, step 83c2), no redirects followed, no
  * referrer, nothing cached; and the encrypted file's upload, to the presigned URL the server gave
  * (a `/dev/blob/` path on this origin in development and tests; R2's https URL in production,
  * whose host step 34 adds to the page's `connect-src`).
@@ -17,6 +17,8 @@ import type { RemoteTargetResponse } from '@lablo/protocol/relay';
 import { remoteTargetResponseSchema } from '@lablo/protocol/relay';
 import type { OrderAnswer, OrderStateAnswer, TvOrderAnswer } from '../buy/order';
 import { isOrderId, orderAnswerSchema, orderStateSchema, tvOrderAnswerSchema } from '../buy/order';
+import type { PressResult, SignupResult, SubscribeAction } from '../subscribe/flow';
+import { tokenFits } from '../subscribe/flow';
 import type { Lang } from './lang';
 
 /** What went wrong: the code is unknown or ended (404), already used (409), too many tries (429), or no usable answer. */
@@ -148,6 +150,57 @@ export function createBuyApi(fetcher: Fetcher = (path, init) => fetch(path, init
       // Only an order's id reaches a URL.
       if (!isOrderId(order)) throw new RangeError('an order id is o and 32 lowercase hex characters');
       return call(fetcher, `/v1/licence/order/${order}`, orderStateSchema);
+    },
+  };
+}
+
+/**
+ * The email updates' requests (RELAY step 83c2; the routes are step 83c1's): the landing page's
+ * sign-up and the two link pages' buttons. Their answers are words on the page, so each request
+ * gives one of a few results rather than `ApiResult`: a 400 means the address, not the network.
+ */
+export interface SubscribeApi {
+  /** `POST /v1/subscribe`: `sent` on 202 (which never says whether the address was on the list), `invalid` on 400 or 413, `limited` on 429, else `unavailable`. */
+  signup(email: string, lang: Lang): Promise<SignupResult>;
+  /** `POST /v1/subscribe/<action>?t=`: `done` on its 200 answer, `dead` on 404, `limited` on 429, else `unavailable`. */
+  press(action: SubscribeAction, token: string): Promise<PressResult>;
+}
+
+/** Each press's answer, as the route gives it on 200. */
+const PRESSED: Readonly<Record<SubscribeAction, string>> = { confirm: 'confirmed', stop: 'stopped' };
+
+export function createSubscribeApi(fetcher: Fetcher = (path, init) => fetch(path, init)): SubscribeApi {
+  /** One POST: the status, or null when no answer came. */
+  async function post(path: string, body?: { readonly email: string; readonly lang: Lang }): Promise<Response | null> {
+    const init: RequestInit = { method: 'POST', ...PRIVATE, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) };
+    try {
+      return await fetcher(path, init);
+    } catch {
+      return null;
+    }
+  }
+  return {
+    signup: async (email, lang) => {
+      const response = await post('/v1/subscribe', { email, lang });
+      if (response === null) return 'unavailable';
+      if (response.status === 202) return 'sent';
+      if (response.status === 400 || response.status === 413) return 'invalid';
+      return response.status === 429 ? 'limited' : 'unavailable';
+    },
+    press: async (action, token) => {
+      // Only a token of the right shape reaches a URL.
+      if (!tokenFits(action, token)) throw new RangeError(`not a ${action} token`);
+      const response = await post(`/v1/subscribe/${action}?t=${encodeURIComponent(token)}`);
+      if (response === null) return 'unavailable';
+      if (response.status === 404) return 'dead';
+      if (response.status === 429) return 'limited';
+      if (response.status !== 200) return 'unavailable';
+      try {
+        const answer: unknown = await response.json();
+        return typeof answer === 'object' && answer !== null && (answer as { status?: unknown }).status === PRESSED[action] ? 'done' : 'unavailable';
+      } catch {
+        return 'unavailable';
+      }
     },
   };
 }
