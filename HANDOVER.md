@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 395 opening prompt (written by leg 394, 2026-12-07)
+# Lablo IPTV: relay leg 396 opening prompt (written by leg 395, 2026-12-07)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 
@@ -8,105 +8,124 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
 
 ## Status
-- **Legs 1-394:** every step up to 84f is merged and ticked.
-  - 84f2 (the phone remote page `/r` in French and Spanish) went in as **PR #396, merge `2bb4d4f`**. CI run 47871672667 was green 11/11 on the first run. 84f2 and 84f are ticked (`a2643db`).
-- **The repo is PRIVATE** (checked after the flip back at leg 394's end).
-- **The `web` CI job is near its cap:** 20m14s of `timeout-minutes: 25` (it was 18.6 before 84f2's 26 tests). Raise the cap or split e2e:web before adding e2e:web tests (memory iptv-ci-media-ffmpeg-apt, leg 394).
-- **Omar's LG install request** (2026-12-07, leg 391's tab) is still open. In leg 394 (about 18:05), `ares-device` timed out and `lanscan.py` found no TV. Nothing is installed.
-- **Samsung smoke: due THIS leg (395)**, if the Samsung answers by itself (memory iptv-samsung-tv, iptv-tv-autonomous-muted). If it doesn't answer, skip and say so.
+- **Legs 1-395:** every step up to 84g is merged and ticked (84h waits on Omar's native reviewers).
+  - 84g (store listings in fr-CA/es-US, the Canada listing, the report's four languages) went in as **PR #397, merge `6229d4a`**. CI run 47880203026: 11/11 after one `rerun --failed` of `media`. 84g is ticked (`ce695c3`).
+- **Omar's LG install request is DONE** (leg 395, about 19:20). The store build of `e385b69` is installed on his LG (192.168.1.x) over the existing `com.lablo.iptv`, launched and muted. **Don't reinstall unless he asks** (RELAY.md's bullet at line 28, "DONE in leg 395"). The LG check at each leg's start is no longer needed.
+- **Omar's answers in leg 395's tab** (both written into RELAY.md):
+  1. "Add source from phone says couldn't get code": expected until step 34 (the TV build asks 127.0.0.1). His answer: **1, he types sources on the TV until step 34.** Don't build a PC-hosted pairing route unless he asks again.
+  2. "Recent legs took long per leg. Why?" Legs 393-395 ran 64-88 min: CI waits of 22-47 min per merge, the `media` job's slow apt ffmpeg install (17.7 min on PR #397, then a rerun), and heavy local e2e in the fr/es steps. His answer: **1, add step 84ci (the media job's ffmpeg without the apt download) before 85a.**
+- **The repo is PRIVATE** (checked after the flip back at leg 395's end).
+- **Samsung smoke:** leg 395's was skipped (PC on home Wi-Fi 192.168.1.x; the LAN scan found only the LG). Next due at **leg 400**.
 
 ## Read first (narrow: memory relay-leg-context-budget)
-1. **RELAY.md line 28:** the "Omar, 2026-12-07 (in leg 391's tab)" bullet, with the LG install recipe.
-2. **RELAY.md step 84g:** grep `84g\.` (about line 4799): "Store copy in fr-CA and es-US, and the Canada listing; the report's and telemetry's locale lists."
-3. **For 84g:**
-   - `docs/store/listing-en.md` and `listing-ar.md` (the shape to follow), `docs/store/README.md`, `lg-submission.md`, `samsung-submission.md` (where the listing languages and countries are named);
-   - the report's locale list: grep `locale` in `packages/protocol/src/diag.ts` and its test; then grep the telemetry's (`git grep -n -i "telemetry" -- packages apps/web/src apps/tv/src | grep -i lang`);
-   - the TV's catalogs for the app's own words: `apps/tv/src/i18n/fr.ts`, `es.ts` (drafts until 84h).
-4. **Memory:** iptv-research-doc-method (if 84g needs facts about the stores' Canada and US listings), iptv-rights-names-rule, iptv-repo-public-lablo, gh-pr-checks-watch-race (11 checks; path-filtered runs show `skipping`).
+1. **RELAY.md step 84ci:** grep `84ci\.` (about line 4812): the why, the two options and the "Done when".
+2. **For 84ci:**
+   - `.github/workflows/ci.yml` lines ~400-445: the `media` job ("Install ffmpeg" at ~421, then "Cache the generated media", the Playwright install, `pnpm verify:media`, the benchmark, the Docker probe);
+   - memory **iptv-ci-media-ffmpeg-apt** (the flake's history, step times, caps);
+   - grep `Install ffmpeg` and `ffmpeg` in `test/ci-changes.test.ts`, `.github/changes.mjs` (or wherever changes.mjs lives: `git ls-files | grep changes.mjs`), `docs/runbooks/`;
+   - which media assets depend on the ffmpeg build: grep the asset cache key in ci.yml and the media script that hashes "ffmpeg arguments".
+3. **Then 85a** (while 84ci's CI runs, memory iptv-relay-overlap-ci): grep `85a\.` in RELAY.md (about line 4822); `packages/protocol/src/legal-en.ts` (the shape), `legal-common.ts`, `legal.test.ts` (the 620-character page bound; French is near it); PLAN-2 §2's decisions 1-4 (6-week trial from day 1, 5 TVs, transferable, 14-day refund, a 1-year pass and lifetime, vouchers); omar-checklist §3.
+4. **Memory:** gh-pr-checks-watch-race (11 checks), iptv-repo-public-lablo, iptv-legal-and-web-test-gotchas, iptv-crypto-gotchas only if 85a touches the phone page.
 
 ## Next steps, in order
-1. **The LG install, first** (RELAY's bullet):
-   1. `timeout 40 "<wt>/tools/tv/node_modules/.bin/ares-device.CMD" --system-info --device tv`.
-   2. If that times out: `timeout 120 python -I "<wt>/artifacts/390-tools/lanscan.py"` (prints nothing when it finds nothing).
-   3. If a TV turns up: `ares-setup-device.CMD --modify tv --info "{'host':'<ip>','port':'9922'}"`.
-   4. If the LG answers: `pnpm build:tv` on the latest green commit; `ares-install --device tv` the store build `dist/packages/com.lablo.iptv_0.1.0_all.ipk`; `ares-launch` it once and check it starts; mute it with `pnpm -s tv eval --webos @"<wt>/artifacts/21L-tools/mute.js"`; write the installed commit under the bullet. In the report tell Omar:
-      - **works:** his own playlists and Xtream logins typed with the remote, the guide, the player, favourites, Settings and four languages, with no licence lock;
-      - **waits for step 34:** adding a source from the phone, the phone remote, backup, reports and buying;
-      - **he must:** keep Developer Mode's "Remain Session" on (omar-checklist §4), or the TV removes the app.
-   5. If it doesn't answer, carry on and check again next leg.
-2. **The Samsung smoke** (due at 395): only if the TV answers by itself; never ask Omar to act at a TV.
-3. **Check the state:**
+1. **Check the state:**
    - `git -C "<wt>" status --short` is empty;
-   - `log --oneline -3` shows this handover's commit, then `a2643db` (84f2's tick), then `2bb4d4f` (the merge);
+   - `log --oneline -3` shows this handover's commit, then `ce695c3` (84g's tick and 84ci), then `6229d4a` (the merge);
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before pnpm or node tools.
-4. **84g, listings and locale lists:**
-   1. Confirm it isn't done already (git log, grep `listing-fr`, `listing-es`).
-   2. Store copy in fr-CA and es-US (`docs/store/listing-fr.md`, `listing-es.md` in listing-en's shape, in the TV's words: Quebec French « télé », US Spanish "televisor"), and the Canada listing (which store pages list Canada and which languages; omar-checklist if it needs Omar).
-   3. The report's and telemetry's locale lists: every place that lists `en`/`ar` for a report or telemetry gains `fr`/`es`, with tests.
-   4. If 84g turns out to need a decision from Omar (a store's country list, a listing claim), write it into RELAY.md and omar-checklist and end as needs-you with a numbered question.
-5. **Mutation** for 84g's code changes: write the list before any run (template `artifacts/mutate84f2.py` for web, `artifacts/mutate84f.py` for the TV).
-6. **PR routine:**
-   1. `scan.sh` (a `192.168.1.x` hit from a handover line is a home-LAN address, already public before: fine);
+2. **84ci, the media job's ffmpeg** (Omar's word, first):
+   1. Pick (a) cached `.deb` files or (b) a pinned static ffmpeg build cached by `actions/cache`. Keep libx264, libx265, drawtext with the DejaVu font, and ffprobe. Option (a) keeps Ubuntu's exact ffmpeg, so the generated-media cache stays valid.
+   2. `actions/cache` saves only when the job succeeds, and a PR's cache is scoped to its branch. Plan two runs: the PR's first run (a miss that fills the cache) and a rerun (the hit). Read the step times with `gh run view <run> --json jobs --jq '.jobs[] | select(.name=="media") | .steps[]'`.
+   3. Done when: media green twice, the ffmpeg step under 2 min on a hit, `verify:media` unchanged, ci-changes test and runbooks updated if they name the step, memory iptv-ci-media-ffmpeg-apt updated.
+3. **85a, legal for a paid app** (3-leg step 85; build it while 84ci's CI runs):
+   - The terms (the licence, the trial, the 14-day refund, 5 TVs, transfers) and the privacy text (the licence record, the household, sync, the relay, the email opt-in, funnel telemetry), in **all four languages** since 84e3 (legal-en/-ar/-fr/-es.ts; fr/es stay drafts for counsel).
+   - It stays `LEGAL_DRAFT` until counsel's text. `legal.test.ts`, and the consent wording on the TV and the phone.
+   - If 85a's lines need a fact only Omar or counsel can give (a refund rule, a transfer limit), write it into RELAY.md and omar-checklist §3 and end as needs-you with a numbered question.
+4. **Mutation** for each code change: write the list before any run (template `artifacts/mutate84g.py` for protocol/TV/web-diag mutants; `mutate84e3.py` for legal and e2e groups).
+5. **PR routine:**
+   1. `scan.sh` (a `192.168.1.x` hit from a RELAY/handover line is a home-LAN address: fine);
    2. push while private;
    3. flip public, alone in its call;
    4. wait about 20 s (a bounded `for` loop that reads the visibility), then `gh pr create`;
-   5. run `poll.sh <PR>` with `run_in_background` (threshold 11);
-   6. merge on green with `--merge`, alone in its call;
-   7. check that no run is in progress or queued;
-   8. flip private, alone in its call;
-   9. fetch and fast-forward;
-   10. tick 84g with the PR and CI numbers, plus a progress-log row.
+   5. run `poll.sh <PR>` with `run_in_background` (threshold 11) and **build the next step meanwhile**;
+   6. if `media` fails, read its step times first: an ffmpeg install near the cap is the flake, `gh run rerun <run> --failed` once the run is done;
+   7. merge on green with `--merge`, alone in its call;
+   8. check that no run is in progress or queued;
+   9. flip private, alone in its call;
+   10. fetch and fast-forward;
+   11. tick the step with the PR and CI numbers, plus a progress-log row.
 
-   poll.sh and scan.sh are in `C:/Users/Omarm/.claude/jobs/8680664e/tmp/`. Copy them to your job tmp.
-7. **Then 85** (texts for a paid app) if the leg is still light. Otherwise end as `handover`, or as a mid-step stop at the context check.
+   poll.sh and scan.sh are in `C:/Users/Omarm/.claude/jobs/539445b2/tmp/` (also in `.../jobs/8680664e/tmp/`). Copy them to your job tmp.
+6. End as `handover` at a natural stop, or as a mid-step stop at the context check.
 
-## What leg 394 changed (all merged in `2bb4d4f`)
-- **`e2e/remote-page-api.spec.ts`:**
-  - Every flow takes `Lang` (the four). `words = CATALOGS[lang]`; direction checks are `lang === 'ar'`.
-  - `NAMES`: the TV's made-up names (news, provider, lists, channels, long names) in the four languages.
-  - The box's TV speaks the other of the pair: en ↔ ar, fr ↔ es.
-  - `flowAddress(block, lang, offset)` replaces the five address constants: French's and Spanish's room opens sit 0x1000 and 0x2000 above English's and Arabic's /64s (and phone-remote-api's 0x100-0x300 blocks). The sibling spec's comment says so.
-  - A `for` over fr-CA/es-US: 13 tests each (the helper, box, search, lineup browse/moves/lists, six edit flows, the typed code's field with routed unknown/limited/network errors and no room). The `remote` project is 59 tests, 2.2 min locally at 2 workers.
-  - `tabsFit` forces the wide path by letter-spacing only where no label already takes more than a third, and expects a wide tab only in English (`lang` attribute).
-  - `actsFit` expects Save/Cancel side by side when both labels on one line plus the gap fit the row, else the second under the first at the whole width. It measures each label with `white-space: nowrap` (a wrapped label measures narrow).
-- **Tab words:** French « Touches / Chercher / Chaînes », Spanish "Control / Buscar / Canales" (`apps/web/src/phone/catalog-fr.ts`, `catalog-es.ts`).
-- **`apps/web/src/phone/phone.css`:** `.phone__pair` is a wrapping flex row; children `flex: 1 1 0; min-width: max-content`.
-- **omar-checklist §3 (84h):** the tab words for the native reviewers.
-- **Gitignored tools:** `artifacts/84f2-tools/tabs.mjs` measures tab labels in Segoe and Verdana; `artifacts/mutate84f2.py` (multi-file mutants, a `wide` flag for the Verdana build).
+## What leg 395 changed (all merged in `6229d4a`, ticked in `ce695c3`)
+- **Listings:**
+  - `docs/store/listing-fr.md` (Quebec French, the Canada listing) and `listing-es.md` (US Spanish), line for line with listing-en, in the TV's words. Neither says "free", because the app is paid: 85b adds the price, the trial and the 5 TVs to all four.
+  - French typography is OQLF: U+00A0 inside « » and before a colon. It was written as `<NBSP>` markers and replaced with `chr(0xA0)` by a python script (the Write tool can't type it).
+  - listing-en/-ar: the short description, the language paragraph and "What's new" name the four languages. Their "free" stays for 85b.
+- **Store docs:**
+  - README: a row for the new listings.
+  - `screenshots.md`: four sets.
+  - `lg-submission.md`: countries US, **CA**, the GCC; listing languages per country; the first-run choice of four languages; the UI-language row.
+  - `samsung-submission.md`: Spanish on the US page; Canada and the GCC after the Partner contract.
+- **omar-checklist:**
+  - §2's 84h entry: the listings' doubtful words.
+  - §3 (counsel): does Quebec want a French store name, and is the French disclaimer right.
+- **The report's languages:**
+  - `DIAG_LOCALES` (en, ar, fr, es) and `DiagLocale` in the schema-free `packages/protocol/src/telemetry-buckets.ts`, re-exported by diag.ts and index.ts.
+  - `diagReportSchema.locale = z.enum(DIAG_LOCALES)`; the worker's `DiagParts.locale: DiagLocale`.
+  - The TV's new `reportLocale(lang)` in `apps/tv/src/telemetry/telemetry-events.ts`: the first subtag if it's in the list, else English.
+  - Telemetry's events carry no language at all, so the report was the only list. Other two-language lists stay on purpose: the city picker (GeoNames names in en/ar only), tools/engines' walk languages, the track-preference examples.
+- **Tests:**
+  - diag.test: the four are taken; 'de', 'fr-CA' and 'ES' are refused.
+  - protocol.test: the module's pinned export list.
+  - telemetry-events.test: 19 tags.
+  - `apps/web/test/diag.web.test.ts`: `POST /v1/diag` keeps fr/es/ar reports and refuses 'de' and 'fr-CA' with 400.
+- **Docs:** architecture.md §33d2's `diagParts` line.
+- **RELAY.md:**
+  - the LG bullet (line 28): DONE, plus Omar's answer on adding sources from the phone;
+  - 84g's notes and tick;
+  - **new step 84ci**;
+  - 85b's line now names all four listings.
+- **Gitignored:** `artifacts/mutate84g.py` (16 entries: 14 mutants, 2 controls).
 
 ## Verified vs not
-- **Verified in leg 394:**
-  - the `remote` project 59/59 on the normal build and on a Verdana build (CI's font stand-in);
-  - the whole e2e:web 216/216 (13.0 min at 2 workers);
-  - the full unit suite (535 files, 20,253 tests), typecheck, eslint, rights-names 6/6, ci-changes and tools/build tests;
-  - mutation 8/8 killed, 2 controls survived, each kill by its own check (the first run's survivor died after the one-line measure);
-  - PR #396's CI, 11/11 on the first run.
-- **Not verified:** the `/r` page on a real phone in French or Spanish (only Chromium's Pixel 7 emulation; CI's real Linux font only through CI's run).
+- **Verified in leg 395:**
+  - typecheck, lint;
+  - the full unit suite (535 files);
+  - `test:web` on apps/web/test/diag.web (12 tests);
+  - `build:tv` for both platforms (main.js 480.9 KB Tizen, 468.8 KB webOS, of 500);
+  - rights-names 6/6;
+  - mutation 14/14 killed, 2 controls survived, each kill by its own check;
+  - PR #397's CI, 11/11 (media green on the rerun: ffmpeg 4.5 min, verify:media 10.7 min);
+  - the LG: the store build installed and started (screenshot: the player on the last channel, "Connecting..." because the PC's mock is off).
+- **Not verified:**
+  - the fr/es listings by a native reader (84h);
+  - which listing languages LG Seller Lounge and Samsung Seller Office offer per country (check at step 47);
+  - Omar's own use of the LG app (he's testing now).
 - **Migrations and deploys:** none. DoD stages 3 and 4 are N/A until step 34.
 
 ## Gotchas (new ones are in memory too)
-- **Never end a reply on a status line without a tool call** (memory relay-leg-never-end-on-status). Waiting for a background command's notice is fine.
-  - A leading `sleep N; cmd` in one Bash call is blocked; a bounded `for … sleep 5; done` loop is fine.
-- **AskUserQuestion in a running leg is cancelled by the watcher.** Write Omar's requests into RELAY.md and answer them in the report.
-- **New in leg 394:**
-  - Measure fr/es words against the box in both fonts BEFORE choosing them: CI's Linux font is about Verdana's width (English on Verdana keeps 1.5 px in the tab row and passes on CI). Run a spec on a Verdana build: set `.phone`'s font-family (phone.css line 23) to `Verdana, Tahoma, sans-serif`, `build:web`, run, then restore and `build:web` again (memory iptv-ui-test-gotchas, leg 394).
-  - A Range over words that already wrapped gives the wrapped width: measure with `white-space: nowrap`.
-  - e2e:web specs: run by `-g` regex with no spaces or quotes (`-g picker..in.French`); `--project=remote` for `/r`.
-  - Each web mutant: `build:web` (about 10 s) then one test (about 20 s); the runner rebuilds at the end.
-  - The `web` CI job: 20m14s of 25. Don't add e2e:web tests without raising its cap.
+- **New in leg 395:**
+  - `ares-install.CMD --device tv "<path with spaces>.ipk"` dies in cmd ("'D:\Claude' is not recognized"). Use `pnpm --dir "<wt>" -s device install webos tv`; it installs dist/packages' ipk from the last `build:tv --platform webos --target app` (memory iptv-lg-tv-devmode).
+  - `pnpm tv eval --webos …` prints only "fetch failed" until `pnpm tv inspect --webos tv` holds port 9998 (start it in the background, wait for `curl 127.0.0.1:9998/json`). After TaskStop, kill the `ares-inspect` node on 9998 (find it with `netstat -ano | grep :9998`).
+  - A new export from `telemetry-buckets.ts` (or `backup-limits.ts`) fails `protocol.test.ts`' "the limits" test, which pins the whole export list (memory iptv-zod-protocol-gotchas).
+  - The `media` flake: "Install ffmpeg" (apt) took 17.7 min, so the 30-min cap cut `verify:media`. Read the step times before calling it a flake; 84ci fixes it.
+  - **Don't sit idle through CI:** leg 395 waited about 45 min. Build the next step uncommitted meanwhile (memory iptv-relay-overlap-ci, relay-speed-without-cuts).
+  - Omar wrote in this leg's tab while it ran in the background: numbered lists worked (AskUserQuestion would be cancelled by the watcher). His answers went into RELAY.md at once.
 - **Still true:**
-  - Web unit tests: strip React's `<!-- -->` before `test/markup.ts` reads text; plain `apps/web/test/*.test.ts` files run under the ROOT vitest config.
+  - Never end a reply on a status line without a tool call (memory relay-leg-never-end-on-status). Waiting for a background command's notice is fine. A leading `sleep N; cmd` in one Bash call is blocked; a bounded `for … sleep 5; done` loop is fine.
+  - The `web` CI job takes 18-20 min of its 25-min cap: don't add e2e:web tests without raising the cap.
+  - e2e:web specs: run by `-g` regex with no spaces or quotes; `--project=remote` for `/r`. Each web mutant: `build:web`, then one test.
+  - Web unit tests: strip React's `<!-- -->` before `test/markup.ts` reads text. Plain `apps/web/test/*.test.ts` files run under the ROOT vitest config; `*.web.test.ts` files under `pnpm test:web <path substring>`.
   - Never use the code's own helper as a test's oracle.
   - ares commands: `tools/tv/node_modules/.bin/ares-*.CMD`; bare `pnpm exec ares-device` fails.
-  - A Playwright `click()` on a missing test id waits 120 s.
-  - Never run prettier. Never `cd` in a Bash call.
-  - Patch scripts go in files (Write) and run with `python -I`; commit messages go through `git commit -F`.
-  - ESLint refuses a raw U+00A0 in a template literal (use `${NB}`); never type a backslash-u.
-  - Publish-safe: TEST-NET addresses, example.com, no rights-holder names, never call Paymentwall, Cloudflare or a mail provider, never deploy.
+  - Never run prettier. Never `cd` in a Bash call. Patch scripts go in files (Write) and run with `python -I`; commit messages go through `git commit -F`.
+  - ESLint refuses a raw U+00A0 in a template literal (use `${NB}`). Never type a backslash-u.
+  - Publish-safe: TEST-NET addresses, example.com, no rights-holder names. Never call Paymentwall, Cloudflare or a mail provider. Never deploy.
   - Never stage files while a mutation run has a mutant applied.
   - The full unit suite takes about 90 s. Run it before each commit.
-- **Known CI flakes:** phone-remote-api.spec.ts:260 and :2194; relay load counts; XX:59 text-fit and reminders; player-media.spec.ts:937; live-preview.spec.ts:235. Wait for the run to end, then `gh run rerun <run> --failed`.
+- **Known CI flakes:** media's apt ffmpeg (until 84ci); phone-remote-api.spec.ts:260 and :2194; relay load counts; XX:59 text-fit and reminders; player-media.spec.ts:937; live-preview.spec.ts:235. Wait for the run to end, then `gh run rerun <run> --failed`.
 
 ## Working rules
 - **Git:**
@@ -119,17 +138,18 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - **Production:** nothing before step 34.
 - **TV:**
   - Mute Lablo after every launch.
-  - Never ask Omar to act at a TV, beyond telling him about "Remain Session" for his own use.
+  - Never ask Omar to act at a TV.
+  - Don't reinstall on his LG unless he asks.
 
 ## Open decisions and gates
 All are in [docs/omar-checklist.md](docs/omar-checklist.md):
 - §1's no-ID question;
 - §2's calls;
-- §3's counsel, with the fr/es legal drafts;
-- §4's "Remain Session" (needed for the LG install to last);
+- §3's counsel, with the fr/es legal drafts and now the Canada listing's name and French disclaimer;
+- §4's "Remain Session" (needed for his LG install to last);
 - §5's 50 live rooms;
 - §6's step-34 migrations and the mail provider;
-- 84h's native reviewers, now with leg 393's 38 shortened TV lines and leg 394's phone-remote tab words.
+- 84h's native reviewers, now with the fr/es listings' words.
 
 ## Carry-forward reminders for Omar
 - **Most urgent in the checklist:**
@@ -137,10 +157,18 @@ All are in [docs/omar-checklist.md](docs/omar-checklist.md):
   - the store tickets (3 Dec);
   - the publishing company and counsel (5 Dec);
   - step 34's accounts and keys (10 Dec).
-- **The LG install** waits for the TV to be on and on the network.
+- **His LG app:**
+  - keep Developer Mode's "Remain Session" on;
+  - the old test source ("Lablo Test 1 SMPTE", the PC's mock) can be deleted in Settings › Sources;
+  - adding from the phone, the phone remote, backup, reports and buying wait for step 34.
 - **TV checks still open:**
   - the Samsung halves of 66g, 67e, 68g, 69g, 78j, 81h and 80i;
   - 79f after step 34;
-  - 41/42's long runs.
-- **Remaining build, about 5 legs:** 84g, 85 (3 legs) and 86. Then Omar's gates (84h, 34, 46, 47). The cap is 500.
+  - step 21's Samsung half, the LG's 2 h soak, 41 and 42.
+  - They come after 86 (Omar's order, leg 387).
+- **Remaining build, about 6.5 legs:**
+  - 84ci (under half a leg);
+  - 85a/b/c (3 legs);
+  - 86a/b/c (3 legs).
+  - Then the TV checks, then Omar's gates (84h, 34, 46, 47). The cap is 500.
 - **No secret to rotate.**

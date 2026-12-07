@@ -417,15 +417,19 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Not preinstalled on the runner image; Ubuntu's build has libx264/libx265/drawtext.
+      # Not preinstalled on the runner image; Ubuntu's build has libx264/libx265/drawtext. Its
+      # packages come from the Actions cache (RELAY step 84ci, `.github/actions/ffmpeg-debs`):
+      # Ubuntu's mirror took up to 29 minutes to download them. `Need to get 0 B` below is a hit.
+      - uses: ./.github/actions/ffmpeg-debs
+
       - name: Install ffmpeg
         run: |
-          sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
           ffmpeg -hide_banner -version | head -n 1
 
       # Assets are cached by a hash of their ffmpeg arguments, so a restored cache only
-      # re-encodes what changed.
+      # re-encodes what changed. The ffmpeg is Ubuntu's own build whether its packages came from
+      # the cache or the mirror, so the assets stay valid.
       - name: Cache the generated media
         uses: actions/cache@v6
         with:

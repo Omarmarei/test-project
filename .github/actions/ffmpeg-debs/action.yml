@@ -1,0 +1,62 @@
+name: ffmpeg's packages, cached
+description: >-
+  Puts the packages of Ubuntu's ffmpeg (and the DejaVu font drawtext uses) into apt's archive
+  folder, from the Actions cache when it has them, so `apt-get install ffmpeg fonts-dejavu-core`
+  then downloads nothing. RELAY step 84ci.
+
+# Why: the package index downloads in seconds, but the packages themselves (about 63 MB) have
+# crawled on the runner's Ubuntu mirror (azure.archive.ubuntu.com) for up to 29 minutes, which
+# cut the media job at its 30-minute cap (17.7 minutes on PR #397's first run).
+#
+# The cache key is a hash of the exact files apt would fetch (names, sizes, checksums), so a new
+# runner image or an Ubuntu update to any of them makes a new key, and apt checks each cached file
+# against its index before using it: the installed ffmpeg is always the one apt picks, the same
+# build as before this cache. On a new key the newest older copy is restored (restore-keys) and apt
+# fetches only the files that changed.
+#
+# A pull request can read caches saved on main but not another pull request's, and CI runs on pull
+# requests only, so `.github/workflows/ffmpeg-debs.yml` runs this on main after each merge.
+
+runs:
+  using: composite
+  steps:
+    - name: Plan ffmpeg's packages
+      id: plan
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install --print-uris -qq --no-install-recommends ffmpeg fonts-dejavu-core | awk '{ print $2, $3, $4 }' | sort > "$RUNNER_TEMP/ffmpeg-debs.txt"
+        echo "Packages apt would fetch: $(wc -l < "$RUNNER_TEMP/ffmpeg-debs.txt")"
+        echo "key=ffmpeg-debs-$(sha256sum < "$RUNNER_TEMP/ffmpeg-debs.txt" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore ffmpeg's packages
+      id: restore
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/.cache/ffmpeg-debs
+        key: ${{ steps.plan.outputs.key }}
+        restore-keys: ffmpeg-debs-
+
+    # Only the files the cache lacks come from the mirror; then the folder keeps exactly the
+    # planned files, so it doesn't grow with old versions.
+    - name: Fetch what the cache lacks
+      shell: bash
+      run: |
+        mkdir -p ~/.cache/ffmpeg-debs
+        if compgen -G "$HOME/.cache/ffmpeg-debs/*.deb" > /dev/null; then
+          echo "Restored: $(ls ~/.cache/ffmpeg-debs/*.deb | wc -l) files"
+          sudo cp ~/.cache/ffmpeg-debs/*.deb /var/cache/apt/archives/
+        fi
+        sudo apt-get install -y --download-only --no-install-recommends ffmpeg fonts-dejavu-core
+        rm -f ~/.cache/ffmpeg-debs/*.deb
+        while read -r file size sum; do
+          cp "/var/cache/apt/archives/$file" ~/.cache/ffmpeg-debs/
+        done < "$RUNNER_TEMP/ffmpeg-debs.txt"
+
+    # Saved at once, so a later step's failure doesn't lose it.
+    - name: Save ffmpeg's packages
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ~/.cache/ffmpeg-debs
+        key: ${{ steps.plan.outputs.key }}

@@ -1,0 +1,32 @@
+name: ffmpeg packages
+
+# Keeps main's copy of the media job's ffmpeg packages in the Actions cache (RELAY step 84ci,
+# `.github/actions/ffmpeg-debs`). A pull request reads caches saved on main, never another pull
+# request's, and CI runs on pull requests only: without this run each pull request's first media
+# run would download them again from the slow mirror. It runs after each merge to main (while the
+# repository is still public for the merge, so it costs no billed minutes; about a minute on a
+# hit), on a pull request that changes it, and by hand (Actions -> ffmpeg packages -> Run workflow).
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/actions/ffmpeg-debs/**
+      - .github/workflows/ffmpeg-debs.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ffmpeg-debs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ffmpeg-debs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/ffmpeg-debs
