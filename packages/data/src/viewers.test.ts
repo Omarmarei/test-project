@@ -14,6 +14,9 @@ import { MAX_REMINDERS } from './reminders';
 import type { Viewer, ViewerChange, ViewerData, ViewerPrefs } from './viewers';
 import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_CAPS, VIEWER_COLOURS, VIEWER_NAME_MAX, applyViewerChange, asViewer, eachViewer, fromViewer, isViewerId, mainViewer, viewersOf } from './viewers';
 
+/** Longer than `VIEWER_NAME_MAX`, every letter different: a cut from the wrong end shows (step 86a's mutation sample). */
+const LONG_NAME = 'Abcdefghijklmnopqrstuvwxyz';
+
 const fav = (n: number, src = 'tv'): FavouriteRef => ({ key: `x:${src}:live:${n}`, src, kind: 'live', normName: `ch ${n}`, added: n, missingSince: null });
 const place = (n: number): WatchProgress => ({ positionMs: n * 1000, lengthMs: null, updated: n });
 const episode = (n: number): ShowProgress => ({ episode: `x:tv:episode:${n}`, watched: false, updated: n });
@@ -59,7 +62,7 @@ describe('viewersOf (step 81a)', () => {
   });
 
   it("reads a name that isn't one as none, cuts a long one, and reads a colour that isn't one as the first", () => {
-    const names: [unknown, string | null][] = [[null, null], [3, null], ['   ', null], [' Sara ', 'Sara'], ['x'.repeat(VIEWER_NAME_MAX + 5), 'x'.repeat(VIEWER_NAME_MAX)]];
+    const names: [unknown, string | null][] = [[null, null], [3, null], ['   ', null], [' Sara ', 'Sara'], ['x'.repeat(VIEWER_NAME_MAX + 5), 'x'.repeat(VIEWER_NAME_MAX)], [LONG_NAME, LONG_NAME.slice(0, VIEWER_NAME_MAX)]];
     for (const [name, read] of names) expect(viewersOf(household({ ...viewer('v2', 2), name }))[1]!.name).toBe(read);
     for (const colour of [-1, VIEWER_COLOURS, 1.5, '2', null]) expect(viewersOf(household({ ...viewer('v2', 2), colour }))[1]!.colour).toBe(0);
     expect(viewersOf(household({ ...viewer('v2', 2), colour: VIEWER_COLOURS - 1 }))[1]!.colour).toBe(VIEWER_COLOURS - 1);
