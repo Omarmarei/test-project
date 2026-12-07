@@ -29,17 +29,19 @@ describe('the language screen as drawn (RELAY step 84a2)', () => {
   it("draws the offered languages' own titles, the TV's first, each in its language and direction", () => {
     const root = LanguageView({ offered: LANGUAGES, tv: 'ar', item: () => ITEM });
     const drawn = titles(root);
-    expect(drawn.map((v) => props(v)['data-testid'])).toEqual(['choose-ar', 'choose-en']);
-    expect(drawn.map((v) => props(v).children)).toEqual([CHOOSE_LANGUAGE.ar, CHOOSE_LANGUAGE.en]);
+    expect(drawn.map((v) => props(v)['data-testid'])).toEqual(['choose-ar', 'choose-en', 'choose-fr']);
+    expect(drawn.map((v) => props(v).children)).toEqual([CHOOSE_LANGUAGE.ar, CHOOSE_LANGUAGE.en, CHOOSE_LANGUAGE.fr]);
     expect(drawn.map((v) => [props(v).lang, props(v).dir, props(v).translate])).toEqual([
       ['ar', 'rtl', false],
       ['en', 'ltr', false],
+      ['fr', 'ltr', false],
     ]);
-    expect(drawn.map((v) => props(v).class)).toEqual(['onboarding__title', 'onboarding__title onboarding__title--second']);
+    expect(drawn.map((v) => props(v).class)).toEqual(['onboarding__title', 'onboarding__title onboarding__title--second', 'onboarding__title onboarding__title--second']);
     // The buttons keep the screen's order, whatever the TV's language.
     expect(buttons(root).map((v) => [props(v).testId, props(v).label, props(v).lang])).toEqual([
       ['language-en', LANGUAGE_NAMES.en, 'en'],
       ['language-ar', LANGUAGE_NAMES.ar, 'ar'],
+      ['language-fr', LANGUAGE_NAMES.fr, 'fr'],
     ]);
   });
 
@@ -68,6 +70,6 @@ describe('the language screen as drawn (RELAY step 84a2)', () => {
 
   it("starts with the screen's first language when the TV's isn't offered", () => {
     const root = LanguageView({ offered: LANGUAGES, tv: 'es', item: () => ITEM });
-    expect(titles(root).map((v) => props(v)['data-testid'])).toEqual(['choose-en', 'choose-ar']);
+    expect(titles(root).map((v) => props(v)['data-testid'])).toEqual(['choose-en', 'choose-ar', 'choose-fr']);
   });
 });

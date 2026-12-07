@@ -4673,6 +4673,20 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - check `BuyScreens.tsx:126`'s Arabic-only line for French.
     - Each unit test that loads French sets `LOADED.fr` and restores it.
     - **Done when:** standard done; every key is present; fr.js is under its budget; a French TV starts in French (an e2e on `fr-CA`).
+    - **Partial, leg 383 (2026-12-07): built, green, committed; not yet mutated or merged.**
+      - Done (code commit on the relay branch, see the progress log):
+        - `fr.ts`: all 1,089 keys, drafted by three agents (formal "vous", Quebec words: courriel, NIP, jumeler; the TV is "télé", feminine, everywhere), `CATALOG_DRAFT = true`. Drafting kit (gitignored): `artifacts/check-fr.ts` (keys, order, arguments, plurals, OQLF typography per part).
+        - Wiring: `language-files.ts` (`LANGUAGE_FILES`: ar, fr; index.ts uses it), `APP_LAZY`'s fr.js, `LANGUAGES` and `RELAY_APP_LANGS` with `fr`, helper-prefs' `relayLang` keeps fr, Buy's "payment screens are in English" line for every non-English language.
+        - The gate: `tools/build/src/catalog-gate.ts` (`DRAFTED_CATALOGS`, `catalogReleaseProblems`), called by `build:tv --release` and `release:check`.
+        - **Found on the way: Lablo Lab is one file, so fr.js went inside it (526.1 of 500 KB).** `LAB_SWAPS` (bundle.ts) swaps `language-files.ts` for `language-files.lab.ts` (Arabic alone) in the lab build: lab main.js back to 459.0 KB. 84d's es.js joins `language-files.ts` only.
+        - Tests: catalogs.test's French block (keys, arguments, one/many/other, fr-CA placeholders, OQLF typography, no "tu"/e-mail/PIN, counts with "de"), catalog-gate.test, languages.test (fr.js loads), bundle.test (LAB_SWAPS), and the two-language expectations moved to three (onboarding, language view/choice, helper prefs, start, relay frames, lazy files, Buy, the gallery's step). e2e: language.spec's fr-CA test now starts in French (`:251`), its switch walks button by button; onboarding's titles; `e2e/onboard.ts` focuses languages/2 on a `locale=fr` start.
+        - Checked: full unit suite (18,008, 14 skipped) before the lab swap, then i18n + tools/build again; typecheck; lint; e2e language + onboarding 15/15, backup, backup-code, backup-settings, config-gate, telemetry, licence-paymentwall 37/37; build:tv: fr.js 67.0 of 200 KB, main.js 480.4 of 500 (Tizen), settings.js 195.0, lab 459.0.
+      - Left, in order:
+        1. e2e not yet run: tv-bundle (store build, fr.js present; `pnpm build:tv` is fresh), keyboard, text-fit (Settings' language line is now "English · العربية · Français"; Larger text), phone-remote-api.
+        2. rights-names after `git add` (the commit's files were scanned by the full suite's run of it), the scan.
+        3. Mutation: `artifacts/mutate84c.py` (gitignored) holds 25 mutants and two controls, written first. **Before running:** point `u-i01`/`u-i02`/`e-i01` at `apps/tv/src/i18n/language-files.ts` (the loaders moved there from index.ts after the list was written), and add the fr.ts text mutants (a missing key, a plural without `many`, `«` with a plain space, a space before `?`, a "vous" made "tu", a renamed argument) and a `LAB_SWAPS` one.
+        4. docs: ADR-011's languages line and architecture.md's lazy files (fr.js, LAB_SWAPS); docs/omar-checklist.md for 84h's French review (the words the agents doubted: coupon, téléphone de confiance, points de reprise, "Grand Nord", soutien, DIRECT, S1 É2).
+        5. The PR routine, then tick 84c.
   - [ ] 84d. **The es-US catalog,** the same way (`es.ts`, `es.js`, an e2e on `es-US`).
     - **Done when:** standard done; every key is present.
   - [ ] 84e1. **The TV's help and legal text by language.**

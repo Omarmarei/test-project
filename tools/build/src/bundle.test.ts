@@ -3,7 +3,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import type { BundleResult, LazyCopy, StoreSwap } from './bundle';
-import { LAZY_COPIES, STORE_SWAPS, SyntaxGateError, UNUSED_POLYFILLS, bundleIife, checkChunks, isProfileSyncCycle, stringLiteral } from './bundle';
+import { LAB_SWAPS, LAZY_COPIES, STORE_SWAPS, SyntaxGateError, UNUSED_POLYFILLS, bundleIife, checkChunks, isProfileSyncCycle, stringLiteral } from './bundle';
 import { DEFINE_NAME } from './amd-loader';
 import { scriptPage } from '../test/script-page';
 import { tvDefines } from '../../../tv-defines.config';
@@ -249,6 +249,20 @@ describe('the store swaps (RELAY step 35b)', () => {
       expect(existsSync(path.join(ROOT, swap.stand))).toBe(true);
       expect(path.dirname(swap.stand)).toBe(path.dirname(swap.module));
     }
+  });
+
+  it("swaps the lab's catalog files for Arabic alone (step 84c), beside a stand-in that exists", () => {
+    expect(LAB_SWAPS).toEqual([{ module: 'apps/tv/src/i18n/language-files.ts', stand: 'apps/tv/src/i18n/language-files.lab.ts' }]);
+    for (const swap of LAB_SWAPS) {
+      expect(existsSync(path.join(ROOT, swap.module))).toBe(true);
+      expect(existsSync(path.join(ROOT, swap.stand))).toBe(true);
+      expect(path.dirname(swap.stand)).toBe(path.dirname(swap.module));
+    }
+    // Each file's loaders, read as text (this tool imports no app module): `language: () => import('./file')`.
+    const loaders = (file: string): string[] =>
+      Array.from(readFileSync(path.join(ROOT, file), 'utf8').matchAll(/^ {2}(\w+): \(\) => import\('\.\/(\w+)'\)/gm), (m) => `${m[1]}=${m[2]}`);
+    expect(loaders(LAB_SWAPS[0]!.module)).toEqual(['ar=ar', 'fr=fr']);
+    expect(loaders(LAB_SWAPS[0]!.stand)).toEqual(['ar=ar']);
   });
 });
 

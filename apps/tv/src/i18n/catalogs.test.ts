@@ -1,9 +1,10 @@
 import { PLURAL_CATEGORIES, stripIsolates } from '@lablo/core';
 import { messageArguments, parseMessage, pluralBranches, pseudoLocalize, resolveLocale } from '@lablo/ui';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { AR } from './ar';
 import type { MessageKey } from './en';
 import { ENGLISH as EN } from './english';
+import { CATALOG_DRAFT, FR } from './fr';
 import { LANGUAGES } from '../onboarding/onboarding-state';
 import { CHOOSE_LANGUAGE, LANGUAGE_NAMES, appI18n, languageTag, stepLanguage } from './index';
 import { LOADED } from './loaded';
@@ -67,8 +68,71 @@ describe('the catalogs', () => {
 
   it('keeps bidi controls out of the catalogs (the runtime adds the isolates)', () => {
     for (const key of KEYS) {
-      expect(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(EN[key] + AR[key]), key).toBe(false);
+      expect(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(EN[key] + AR[key] + FR[key]), key).toBe(false);
     }
+  });
+});
+
+describe('the French catalog (RELAY step 84c)', () => {
+  const NBSP = String.fromCharCode(0x00a0);
+  afterEach(() => {
+    delete LOADED.fr;
+  });
+
+  it('has every key of the English, and carries the mark of a draft for its native reviewer (84h)', () => {
+    expect(Object.keys(FR).sort()).toEqual([...KEYS].sort());
+    // tools/build/src/catalog-gate.ts refuses a release while it is true.
+    expect(CATALOG_DRAFT).toBe(true);
+  });
+
+  it.each(KEYS)('%s parses in French with the same arguments, each plural giving one, many and other', (key) => {
+    const english = messageArguments(parseMessage(EN[key])).sort();
+    expect(messageArguments(parseMessage(FR[key])).sort()).toEqual(english);
+    const plurals = pluralBranches(parseMessage(FR[key]));
+    expect(plurals.length).toBe(pluralBranches(parseMessage(EN[key])).length);
+    for (const line of plurals) {
+      const branches = (line.split(': ')[1] ?? '').split(' ');
+      expect(PLURAL_CATEGORIES.fr.filter((c) => branches.indexOf(c) < 0), line).toEqual([]);
+    }
+  });
+
+  it.each(KEYS)('%s fills every placeholder in fr-CA and has no Arabic letters', (key) => {
+    LOADED.fr = FR;
+    const text = appI18n('fr-CA').t(key, sampleArgs(key));
+    expect(text, text).not.toMatch(/[{}#]/);
+    expect(ARABIC_LETTER.test(text), text).toBe(false);
+  });
+
+  it('writes Quebec typography: \u00ab \u00bb with U+00A0 inside, U+00A0 before a colon and %, no space before ; ! ?, no ASCII quotes', () => {
+    const wrong: string[] = [];
+    for (const key of KEYS) {
+      const text = FR[key];
+      const opens = text.split('\u00ab').length - 1;
+      if (opens !== text.split('\u00bb').length - 1) wrong.push(`${key}: \u00ab and \u00bb unpaired`);
+      if (opens !== text.split(`\u00ab${NBSP}`).length - 1 || opens !== text.split(`${NBSP}\u00bb`).length - 1) wrong.push(`${key}: \u00ab \u00bb without U+00A0`);
+      if (/ [:%]/.test(text)) wrong.push(`${key}: a plain space before : or %`);
+      if (/\s[;!?]/.test(text)) wrong.push(`${key}: a space before ; ! or ?`);
+      if (text.indexOf('"') !== -1) wrong.push(`${key}: an ASCII double quote`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('says "vous" and Quebec\'s words: no "tu", no "e-mail", no "PIN"', () => {
+    // Whole words only: "êtes" holds "tes" (a JS \b counts ê as a boundary).
+    const word = /(^|[^\p{L}])(tu|toi|ton|ta|tes|e-?mail|PIN)(?![\p{L}])/iu;
+    const wrong = KEYS.filter((key) => word.test(FR[key].replace(/\{[^{}]*\}/g, '')));
+    expect(wrong.map((key) => `${key}: ${FR[key]}`)).toEqual([]);
+  });
+
+  it('counts in French: 0 and 1 singular, millions with "de", in fr-CA digits', () => {
+    LOADED.fr = FR;
+    const t = appI18n('fr-CA').t;
+    const count = (n: number): string => stripIsolates(t('gallery.channelCount', { n }));
+    expect(count(0)).toMatch(/^0 \S+$/);
+    expect(count(1)).toBe(count(0).replace('0', '1'));
+    expect(count(2)).not.toBe(count(1).replace('1', '2'));
+    expect(count(1_000_000)).toBe(`1${NBSP}000${NBSP}000 de ${count(2).split(' ')[1]}`);
+    expect(count(1_234)).toBe(`1${NBSP}234 ${count(2).split(' ')[1]}`);
   });
 });
 
@@ -91,13 +155,13 @@ describe('the language switch', () => {
   });
 
   it.each([
-    ['ar-SA', null, 'en-SA'],
+    ['ar-SA', null, 'fr-SA'],
     ['en-SA', null, 'ar-SA'],
     ['en-US', null, 'ar-US'],
-    ['ar', 'AE', 'en-AE'],
-    ['ar', null, 'en'],
+    ['ar', 'AE', 'fr-AE'],
+    ['ar', null, 'fr'],
     ['en-XA', 'SA', 'ar'],
-  ])("steps the gallery's %s (TV country %s) to %s, keeping the region", (tag, country, expected) => {
+  ])("steps the gallery's %s (TV country %s) to %s, keeping the region (en, ar, fr since step 84c)", (tag, country, expected) => {
     const locale = appI18n(resolveLocale(tag, { country })).locale;
     expect(languageTag(stepLanguage(locale.language, 1, LANGUAGES), locale)).toBe(expected);
   });

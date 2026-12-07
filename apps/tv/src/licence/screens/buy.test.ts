@@ -7,6 +7,8 @@ import { createNavigator } from '@lablo/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appI18n } from '../../i18n';
 import { AR } from '../../i18n/ar';
+import { FR } from '../../i18n/fr';
+import { LOADED } from '../../i18n/loaded';
 import type { LicenceAsk, LicenceView } from '../licence-schedule';
 import { BuyScreenView } from './BuyScreens';
 import { CONFIRM_CHECKS, CONFIRM_EVERY_MS, LICENCE_BUY_SCREEN, buyActions, buyable, paidArrived } from './buy';
@@ -957,10 +959,17 @@ describe('the Buy screen as drawn: the wait (step 75a2)', () => {
     expect(spinning(draw({ phase: 'unconfirmed' }))).toBe(false);
   });
 
-  it('says in Arabic only, with the offers, that the payment screens are in English', () => {
+  it('says in every language but English (Arabic, French: step 84c), with the offers, that the payment screens are in English', () => {
     const arabic = draw({ english: true }, ar);
     expect(textOf(byTestId(arabic, 'licence-buy-english'))).toBe(AR['licence.paymentEnglish']);
     expect(textOf(byTestId(arabic, 'licence-buy-english'))).toMatch(ARABIC);
+    LOADED.fr = FR;
+    try {
+      const french = draw({ english: true }, appI18n('fr-CA', { isolate: false }));
+      expect(textOf(byTestId(french, 'licence-buy-english'))).toBe(FR['licence.paymentEnglish']);
+    } finally {
+      delete LOADED.fr;
+    }
     expect(byTestId(draw({ english: true }), 'licence-buy-english')).toHaveLength(0);
     expect(byTestId(draw({}, ar), 'licence-buy-english')).toHaveLength(0);
     expect(byTestId(draw({ english: true, shelf: null }, ar), 'licence-buy-english')).toHaveLength(0);

@@ -1,7 +1,8 @@
 /**
  * The release checklist (RELAY step 45): `pnpm release:check [--no-build]`.
  *
- *   1. legal text is final (legal-gate.ts, the same check as `build:tv --release`)
+ *   1. legal text is final (legal-gate.ts) and no catalog is still a draft for native review
+ *      (catalog-gate.ts, step 84c): the same checks as `build:tv --release`
  *   2. one version: apps/tv/package.json feeds both manifests and About
  *   3. the store documents have no placeholders left (domain, test server, tester account)
  *   4. no keys, packages, env files, big files, secrets or LAN addresses are tracked in git
@@ -16,6 +17,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { checkCatalogRelease } from './src/catalog-gate';
 import { checkLegalRelease } from './src/legal-gate';
 import { checkAppinfo, fillTemplate } from './src/platform-files';
 import {
@@ -45,6 +47,7 @@ function main(): void {
   const read = (rel: string): string => readFileSync(path.join(ROOT, rel), 'utf8');
 
   problems.push(...checkLegalRelease(ROOT));
+  problems.push(...checkCatalogRelease(ROOT));
 
   const version = (JSON.parse(read('apps/tv/package.json')) as { version: string }).version;
   const tizen = read('platforms/tizen/config.xml');

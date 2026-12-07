@@ -5,6 +5,7 @@ import { LOAD_LIMIT_MS } from '../lazy/lazy-file';
 import { AR } from './ar';
 import type { MessageKey } from './en';
 import { ENGLISH } from './english';
+import { FR } from './fr';
 import { appI18n, createLanguages, englishTag, hasLanguage, languageTag, loadLanguage, pickedLocale } from './index';
 import { LOADED } from './loaded';
 
@@ -149,7 +150,7 @@ describe('languages loaded on demand (RELAY step 61d)', () => {
     await expect(Promise.all([second, third])).resolves.toEqual(['ar', 'ar']);
   });
 
-  it('answers English at once for a language with no file, asking for nothing (fr and es until steps 84c and 84d)', async () => {
+  it('answers English at once for a language with no file, asking for nothing (es until step 84d)', async () => {
     const { file, asked } = fakeFile();
     const timers = fakeTimers();
     const languages = createLanguages({ ar: file }, { en: ENGLISH }, timers);
@@ -232,10 +233,14 @@ describe("the app's catalogs (RELAY step 61d)", () => {
     expect(i18n.t('exit.stay')).toBe('Rester');
   });
 
-  it('has no file yet for French or Spanish: they load as English (steps 84c and 84d add them)', async () => {
-    await expect(loadLanguage('fr')).resolves.toBe('en');
-    await expect(loadLanguage('es')).resolves.toBe('en');
+  it("loads the app's own French file (fr.ts, the build's fr.js, step 84c); Spanish has none yet and loads as English (84d)", async () => {
     expect(hasLanguage('fr')).toBe(false);
+    await expect(loadLanguage('fr')).resolves.toBe('fr');
+    expect(LOADED.fr).toBe(FR);
+    expect(appI18n('fr-CA').t('exit.stay')).toBe(FR['exit.stay']);
+    expect(FR['exit.stay']).not.toBe(ENGLISH['exit.stay']);
+    await expect(loadLanguage('es')).resolves.toBe('en');
+    expect(hasLanguage('es')).toBe(false);
   });
 
   it('paints Arabic once its catalog is in', () => {

@@ -123,7 +123,7 @@ export function BuyScreenView({
             })}
           </div>
         )}
-        {english && offers.length > 0 && i18n.locale.language === 'ar' && (
+        {english && offers.length > 0 && i18n.locale.language !== 'en' && (
           <p class="licence__p licence__check" data-testid="licence-buy-english">
             {t('licence.paymentEnglish')}
           </p>
