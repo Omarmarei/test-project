@@ -7,7 +7,7 @@ Used by both stores (LG Seller Lounge, Samsung Seller Office). Draft written in 
 - **Title on the TV (app manifest):** Lablo
 
 ## Short description (max 80 characters)
-> A fast, free player for your own IPTV playlist. English and Arabic.
+> A fast, free player for your own IPTV playlist, in four languages.
 
 ## Tagline (one line, for banners)
 > Your playlist. Your TV. Nothing in between.
@@ -22,7 +22,7 @@ Used by both stores (LG Seller Lounge, Samsung Seller Office). Draft written in 
 
 **Set up with your phone.** Scan the code on the screen, then type or paste your playlist on your phone. Typing on the TV works too. A family member can set up a parent's TV from their own phone.
 
-**Made for Arabic and English.** Choose Arabic (right to left) or English inside Lablo, whatever language the TV uses. The remote works the way you read, and the on-screen keyboard has an Arabic layout.
+**Made for Arabic, English, French and Spanish.** Choose Lablo's language, whatever language the TV uses. In Arabic the screen reads right to left and the remote works the way you read. The on-screen keyboard has accented letters and an Arabic layout.
 
 **Live TV, movies and series.**
 - Category list that stays smooth with very large playlists
@@ -58,7 +58,7 @@ Video / Entertainment (the store's player category). Not "News", not "Sports".
 Answer the stores' questionnaires as **a general-purpose player with no content of its own**, user-supplied content, and a PIN-based parental lock. Do not claim a rating higher or lower than the questionnaire gives. Record the rating the store assigns in RELAY.md's progress row at step 47.
 
 ## What's new (first release)
-> First release. Add your own M3U or Xtream playlist, browse the guide, and watch in English or Arabic.
+> First release. Add your own M3U or Xtream playlist, browse the guide, and watch in English, Arabic, French or Spanish.
 
 ## Links to give the store
 - Privacy policy: `https://<official domain>/privacy` (apps/web serves `/privacy` and `/terms` from `packages/protocol/src/legal.ts`; the domain is step 34 and Omar's)

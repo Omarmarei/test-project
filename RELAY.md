@@ -30,6 +30,7 @@ UI steps also end with a short "press these keys" checklist that Omar can run in
   - When it answers: `pnpm build:tv` on the relay branch's latest green commit (the store build, `dist/packages/com.lablo.iptv_0.1.0_all.ipk`, not the dev build), `ares-install --device tv` it, open it once from the TV's app list (`ares-launch`), check it starts, then mute it. Note the commit installed under this bullet.
   - Tell Omar in the leg's report what works before step 34 (his own playlists and Xtream logins typed with the remote, the guide, the player, favourites, Settings, four languages; no licence lock, as `PRODUCTION_API_BASE` is unset) and what doesn't (adding a source from the phone, the phone remote, backup, reports, buying: their servers wait for step 34). And that Dev Mode's session must stay alive or the TV removes the app: Developer Mode app › "Remain Session" on (omar-checklist §4), or extend it before it runs out.
   - Don't reinstall after later steps unless Omar asks: his data on the TV stays across an install of the same app id, but each reinstall is a change under his feet.
+  - **DONE in leg 395 (2026-12-07, about 19:20):** the LG answered at 192.168.1.x (firmware 03.60.96). Installed the store build of `e385b69` (code as merged in `2bb4d4f`, 84f2) with `pnpm device install webos tv` (an update over the `com.lablo.iptv` already there: data kept), launched it with `ares-launch`, muted it (mute.js). It started on its last channel (the old test source's "Lablo Test 1 SMPTE", "Connecting..." because the PC's mock isn't running). That test source (from leg 168, pointing at the PC's mock) is still in Settings › Sources: Omar can delete it. No reinstall from here on unless he asks.
 - No Wake-on-LAN at night without his word.
 
 **Phase 2: Omar's decisions** (2026-11-28, the planning session after leg 172; detail and reasons in docs/PLAN-2.md §2):
@@ -4800,6 +4801,11 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - Store copy in fr-CA and es-US, and the Canada listing.
     - The report's and telemetry's locale lists.
     - **Done when:** standard done.
+    - **Built in leg 395 (2026-12-07):**
+      - **Listings:** `docs/store/listing-fr.md` (Quebec French, the Canada listing) and `listing-es.md` (US Spanish), line for line with listing-en in the TV's words; short descriptions 75 and 72 characters; OQLF spacing (U+00A0 inside « » and before a colon, written as `<NBSP>` markers and replaced by a script). Both leave out "free" (a paid app: 85b writes the price, trial and 5 TVs into all four). listing-en/-ar: the short description, the language paragraph and "What's new" name the four languages (their "free" stays for 85b). README, screenshots.md (four sets), lg-submission (countries + **CA**, listing languages per country, first-run language choice of four, the UI-language row), samsung-submission (Spanish on the US page; Canada and the GCC with the Partner contract). Canada on LG was already the plan (architecture.md's launch table: "Add Canada when fr-CA ships"), so no decision for Omar; counsel's question (a French store name for Quebec, and the French disclaimer) is in omar-checklist §3, the listings' doubtful words in §2's 84h entry.
+      - **The report's languages:** `DIAG_LOCALES` (en, ar, fr, es) in the schema-free telemetry-buckets.ts (re-exported by diag.ts and the index); `diagReportSchema.locale` is `z.enum(DIAG_LOCALES)`; the worker's `DiagParts.locale` is `DiagLocale`; the TV's new `reportLocale` (telemetry-events.ts) reads the tag's first subtag against `DIAG_LOCALES`, English for any other (en-XA, de, arn, fra). Telemetry's events carry no language at all (capability's test pins that), so the report was the only list. Other two-language lists left alone on purpose: the city picker (GeoNames names in en/ar only), tools/engines' walk languages, the track preference examples.
+      - **Tests:** diag.test (the four taken; 'de', 'fr-CA', 'ES' refused), protocol.test (the module's exports), telemetry-events.test (19 tags), diag.web.test (fr, es, ar kept by `POST /v1/diag`; 'de' and 'fr-CA' refused with 400).
+      - **Checked:** typecheck, lint, the full unit suite (535 files), test:web's diag file, `build:tv` (main.js 480.9 KB Tizen / 468.8 webOS of 500). Mutation (`artifacts/mutate84g.py`, the list written first): 14/14 killed, 2 controls survived, each kill by its own check.
   - [ ] 84h. **[needs Omar: native reviewers]** Their fixes.
     - **Done when:** the catalogs' review marks are gone.
 
@@ -4812,7 +4818,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - It stays `LEGAL_DRAFT` until counsel's text.
     - **Done when:** standard done.
   - [ ] 85b. **The store pack.**
-    - Listings in en and ar without "free": a paid app, the trial, 5 TVs.
+    - Listings in en and ar without "free": a paid app, the trial, 5 TVs. Since 84g also listing-fr.md and listing-es.md (already without "free"): add the paid lines to all four.
     - The Samsung submission's purchase slide, test card and vouchers, and the tester notes.
     - The LG form's paid-content fields.
     - The beta kit's licence voucher.

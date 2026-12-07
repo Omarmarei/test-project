@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DiagReport } from './index';
-import { AGE_BUCKETS, ageBucket, DIAG_EVENTS_MAX, DIAG_GUIDES_MAX, DIAG_SOURCES_MAX, diagCode, diagReportSchema, diagRequestSchema, diagResponseSchema } from './index';
+import { AGE_BUCKETS, ageBucket, DIAG_EVENTS_MAX, DIAG_GUIDES_MAX, DIAG_LOCALES, DIAG_SOURCES_MAX, diagCode, diagReportSchema, diagRequestSchema, diagResponseSchema } from './index';
 
 /** The diagnostics report's schema (RELAY step 33d1): what it takes, what it strips, what it refuses. */
 
@@ -77,6 +77,11 @@ describe('the report', () => {
     expect(diagReportSchema.parse(empty)).toEqual(empty);
   });
 
+  it('takes a report from a TV in each of the app’s four languages (step 84g)', () => {
+    expect(DIAG_LOCALES).toEqual(['en', 'ar', 'fr', 'es']);
+    for (const locale of ['en', 'ar', 'fr', 'es']) expect([locale, diagReportSchema.safeParse({ ...REPORT, locale }).success]).toEqual([locale, true]);
+  });
+
   it('strips what it doesn’t know: a name, a link, an ID', () => {
     const extra = changed((r) => {
       r.installId = 'AAAAAAAAAAAAAAAAAAAAAA';
@@ -115,7 +120,9 @@ describe('the report', () => {
       ['a rate that is not a bucket', (r) => ((r.guides as Record<string, unknown>[])[0]!.matched = '80')],
       ['an event the telemetry schema can’t read', (r) => ((r.events as Record<string, unknown>[])[1] = { kind: 'stall', at: 1, recovered: 'yes', attempts: 2 })],
       ['a crash stack over 4,000 characters', (r) => ((r.events as Record<string, unknown>[])[2] = { ...CRASH, stack: 'x'.repeat(4001) })],
-      ['another locale', (r) => (r.locale = 'fr')],
+      ['another locale', (r) => (r.locale = 'de')],
+      ['a locale with its region', (r) => (r.locale = 'fr-CA')],
+      ['a locale in capitals', (r) => (r.locale = 'ES')],
       ['another tier', (r) => (r.tier = 'mid')],
       ['another config state', (r) => (r.config = 'stale')],
       ['a switch that is not a boolean', (r) => (r.telemetry = 'off')],

@@ -1,7 +1,7 @@
 import type { DiagParts } from '@lablo/data';
 import type { DeviceInfo, DeviceTier } from '@lablo/platform-api';
 import type { TelemetryEvent } from '@lablo/protocol';
-import { countBucket } from '@lablo/protocol/telemetry-buckets';
+import { countBucket, DIAG_LOCALES } from '@lablo/protocol/telemetry-buckets';
 
 /**
  * The events main records at each start (RELAY step 33b1, architecture.md §3.4): `app_start` and
@@ -105,6 +105,18 @@ export function capabilityEvent(at: number, info: DeviceInfo, probes: DeviceProb
 export const ZONE_MAX_MIN = 840;
 
 /**
+ * The report's language for the page's `lang` (`fr-CA` → `fr`): its first subtag when it is one of
+ * `DIAG_LOCALES`, else English (the pseudo-locale `en-XA`, a language Lablo has no catalog for).
+ */
+export function reportLocale(lang: string): DiagParts['locale'] {
+  const lower = lang.toLowerCase();
+  const dash = lower.indexOf('-');
+  const first = dash < 0 ? lower : lower.slice(0, dash);
+  for (const known of DIAG_LOCALES) if (known === first) return known;
+  return 'en';
+}
+
+/**
  * Main's parts of a diagnostics report (step 33d2): the TV's clock, its offset from UTC (east
  * positive, from `getTimezoneOffset`'s minutes west), the UI's language, the device as `capability`
  * names it, and where the config's policy came from. The telemetry worker adds the rest.
@@ -114,11 +126,10 @@ export function diagParts(at: number, offsetWestMin: number, lang: string, info:
   const raw = 0 - Math.round(offsetWestMin);
   // (An offset that isn't a number, from a broken clock, reads UTC.)
   const zone = raw !== raw ? 0 : Math.max(-ZONE_MAX_MIN, Math.min(ZONE_MAX_MIN, raw));
-  const lower = lang.toLowerCase();
   return {
     at,
     zoneMin: zone,
-    locale: lower === 'ar' || lower.indexOf('ar-') === 0 ? 'ar' : 'en',
+    locale: reportLocale(lang),
     tier: info.tier,
     model: device.model,
     firmware: device.firmware,

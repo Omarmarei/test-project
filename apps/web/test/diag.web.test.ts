@@ -150,6 +150,11 @@ describe('POST /v1/diag', () => {
     expect((await rows()).map((r) => r.platform)).toStrictEqual(['webos', 'tizen']);
   });
 
+  it('keeps a report from a TV in French or Spanish with its language (step 84g)', async () => {
+    for (const locale of ['fr', 'es', 'ar']) expect([locale, (await post(body({ report: { ...REPORT, events: [PLAY], locale } }))).status]).toEqual([locale, 201]);
+    expect((await rows()).map((r) => (r.report as { locale: string }).locale)).toStrictEqual(['fr', 'es', 'ar']);
+  });
+
   it('scrubs each crash’s stack again before it keeps it, and nothing else', () => {
     const data = reportData(REPORT as never);
     expect(data).toStrictEqual({ ...REPORT, events: [PLAY, { ...CRASH, stack: SCRUBBED_STACK }] });
@@ -206,6 +211,8 @@ describe('POST /v1/diag', () => {
       body({ report: { ...REPORT, model: 'http://panel.example.com' } }),
       body({ report: { ...REPORT, sources: [{ type: 'xtream', items: '10k+', checked: '1h+', needs: null, name: 'kept?' }, 'x'] } }),
       body({ report: { ...REPORT, v: 2 } }),
+      body({ report: { ...REPORT, locale: 'de' } }),
+      body({ report: { ...REPORT, locale: 'fr-CA' } }),
       [REPORT],
     ]) {
       expect(await postOnce(content)).toStrictEqual({ status: 400, body: { error: 'bad_request' }, ...TV_ANSWER });

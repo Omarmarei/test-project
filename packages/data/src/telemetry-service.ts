@@ -30,7 +30,7 @@
  * is best effort. Answers never hold a URL.
  */
 import { toBase64Url } from '@lablo/crypto';
-import type { DiagGuide, DiagReport, DiagSource, TelemetryEvent } from '@lablo/protocol';
+import type { DiagGuide, DiagLocale, DiagReport, DiagSource, TelemetryEvent } from '@lablo/protocol';
 import { scrubText } from '@lablo/protocol/scrub';
 import { ageBucket, countBucket, DIAG_EVENTS_MAX, DIAG_GUIDES_MAX, DIAG_SOURCES_MAX, rateBucket, TELEMETRY_BATCH_MAX, TELEMETRY_BODY_MAX_BYTES } from '@lablo/protocol/telemetry-buckets';
 import type { ByteResponse, ByteTransport } from './bytes';
@@ -190,7 +190,8 @@ export interface DiagParts {
   at: number;
   /** The TV's offset from UTC in minutes, east positive. */
   zoneMin: number;
-  locale: 'en' | 'ar';
+  /** The UI's language. */
+  locale: DiagLocale;
   tier: 'low' | 'full';
   /** The device as telemetry's `capability` names it. */
   model: string;
