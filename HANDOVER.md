@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 393 opening prompt (written by leg 392, 2026-12-07)
+# Lablo IPTV: relay leg 394 opening prompt (written by leg 393, 2026-12-07)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 
@@ -8,138 +8,128 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
 
 ## Status
-- **Legs 1-392:** every step up to 84e3 is merged. 84e3 (legal in French and Spanish) went in as **PR #394, merge `fc429a3`**, CI run 47838878925 green 10/10 on the first run. 84e3 is ticked.
-- **The repo is PRIVATE** (checked after the flip back at leg 392's end).
-- **Leg 392 started 84f** with a mid-step stop (unticked):
-  - `712777f` holds the green part: test alerts take French and Spanish words, and text-fit.spec.ts has its words in four languages. Its loop still runs en-US and ar-SA only.
-  - `4659cc8` holds the tick and 84f's misfit list in RELAY.md.
-  - Both are pushed on `relay/iptv-20261101-214120`. **No PR is open.**
-- **Omar's LG install request** (2026-12-07, leg 391's tab) is still open. In leg 392 the LG didn't answer at 15:59 or about 16:25. `ares-device` timed out, and two LAN scans found no TV, LG or Samsung. Nothing is installed.
-- **Samsung smoke:** due at **leg 395**.
+- **Legs 1-393:** every step up to 84f1 is merged.
+  - 84f1 (the TV's text fit in French and Spanish) went in as **PR #395, merge `b7f9e1c`**. CI run 47855849346 was green 11/11 on the first run. 84f1 is ticked.
+  - Leg 393 split 84f into 84f1 (done) and **84f2: the phone remote page `/r` in French and Spanish** (open, yours).
+- **The repo is PRIVATE** (checked after the flip back at leg 393's end).
+- **CI has 11 checks now:** e2e runs in three shards (`verify (e2e 1/3)` to `(e2e 3/3)`). On PR #395 the shards took 10, 17 and 25 minutes of their 35-minute cap.
+- **Omar's LG install request** (2026-12-07, leg 391's tab) is still open. In leg 393 (about 16:40), `ares-device` timed out and the scan of 192.168.1.x found no TV (the PC is 192.168.1.x). Nothing is installed.
+- **Samsung smoke:** due at **leg 395**, not this leg.
 
 ## Read first (narrow: memory relay-leg-context-budget)
 1. **RELAY.md line 28:** the "Omar, 2026-12-07 (in leg 391's tab)" bullet, with the LG install recipe.
-2. **RELAY.md step 84f, lines 4775-4788:**
-   - the "Started in leg 392" block, with the misfit list by language and size;
-   - the "Also (from 84e2)" bullet about the `/r` remote page.
-3. **`e2e/text-fit.spec.ts`:**
-   - lines 104-150: `CATALOG`, `prayerCard`, `LONG_LABEL` and the loop with its "Step 84f adds..." comment;
-   - the misfit checker in `e2e/text-fit.ts`.
+2. **RELAY.md step 84f:** grep `84f2.` for its bullet (about line 4793). Read 84f1's block just above it for what leg 393 did.
+3. **`e2e/remote-page-api.spec.ts`** (2,338 lines; read only these):
+   - the flows typed `lang: 'en' | 'ar'`:
+     - `boxFlow` 349, `hitRows` 449, `searchFlow` 517;
+     - `lineupOf` 649, `rowFits` 718, `lineupStart` 749;
+     - `lineupBrowse` 764, `lineupMoves` 882, `lineupLists` 934;
+     - `editFits` 1068, `editsFit` 1102;
+     - `editGroups` 1146, `editChannels` 1223, `editNotes` 1311, `editHomeLists` 1365, `editListChannels` 1524, `editPicker` 1600;
+     - `helperAddress` 2048, `helperStart` 2062, `helperFlow` 2075;
+   - the fr-CA/es-US pad pairs at 1887-1888 (84e2's);
+   - `test.describe('in Arabic')` at 2190.
 4. **Memory:**
-   - iptv-text-fit-check, with leg 392's part;
-   - iptv-css-pipeline-gotchas;
-   - iptv-i18n-on-demand, with leg 392's part;
+   - iptv-legal-and-web-test-gotchas, legs 375-391: how e2e:web runs this root spec (`remote` project), `test/markup.ts`, and "never use the code's helper as a test's oracle";
+   - iptv-web-backend-gotchas: e2e:web's four servers and rate keys;
+   - iptv-relay-workerd-gotchas;
+   - iptv-text-fit-check, with leg 393's part on measuring;
    - iptv-repo-public-lablo;
-   - gh-pr-checks-watch-race.
+   - gh-pr-checks-watch-race, with leg 393's 11 checks.
 
 ## Next steps, in order
 1. **The LG install, first** (RELAY's bullet):
-   1. Run `"<wt>/tools/tv/node_modules/.bin/ares-device.CMD" --system-info --device tv`, wrapped in `timeout 40`.
-   2. If that times out, run `python -I "<wt>/artifacts/390-tools/lanscan.py"`. If it finds the TV, run `ares-setup-device.CMD --modify tv --info "{'host':'<ip>','port':'9922'}"`.
-   3. If the LG answers:
+   1. Run `timeout 40 "<wt>/tools/tv/node_modules/.bin/ares-device.CMD" --system-info --device tv`.
+   2. If that times out, run `timeout 120 python -I "<wt>/artifacts/390-tools/lanscan.py"`. It prints nothing when it finds nothing.
+   3. If a TV turns up, run `ares-setup-device.CMD --modify tv --info "{'host':'<ip>','port':'9922'}"`.
+   4. If the LG answers:
       - run `pnpm build:tv` on the latest green commit;
-      - install the store build, `dist/packages/com.lablo.iptv_0.1.0_all.ipk`, with `ares-install --device tv`;
-      - `ares-launch` it once and check that it starts;
+      - `ares-install --device tv` the store build, `dist/packages/com.lablo.iptv_0.1.0_all.ipk`;
+      - `ares-launch` it once and check it starts;
       - mute it with `pnpm -s tv eval --webos @"<wt>/artifacts/21L-tools/mute.js"`;
       - write the installed commit under the bullet.
 
       In your report, tell Omar:
       - **what works:** his own playlists and Xtream logins typed with the remote, the guide, the player, favourites, Settings and four languages, with no licence lock;
-      - **what doesn't:** adding a source from the phone, the phone remote, backup, reports and buying all wait for step 34;
-      - **what he must do:** keep Dev Mode's session alive (Developer Mode app › "Remain Session", omar-checklist §4), or the TV removes the app.
-   4. If it doesn't answer, carry on, and check again in the next leg.
+      - **what waits for step 34:** adding a source from the phone, the phone remote, backup, reports and buying;
+      - **what he must do:** keep Developer Mode's "Remain Session" on (omar-checklist §4), or the TV removes the app.
+   5. If it doesn't answer, carry on, and check again next leg.
 2. **Check the state:**
    - `git -C "<wt>" status --short` is empty;
-   - `log --oneline -3` shows this handover's commit, then `4659cc8`, then `712777f`;
+   - `log --oneline -3` shows this handover's commit, then `d956ba6` (84f1's tick), then `b7f9e1c` (the merge);
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before pnpm or node tools.
-3. **84f, the TV half:**
-   1. Add `{ locale: 'fr-CA', tag: 'fr' }` and `{ locale: 'es-US', tag: 'es' }` to text-fit.spec.ts's loop, where the comment is.
-   2. Run `pnpm exec playwright test e2e/text-fit.spec.ts -g fr-CA --project=chromium --reporter=line` from bash, then the same with `-g es-US`. A run takes 2.1 min; there are two per language.
-   3. Fix the misfits listed under 84f:
-      - **Look at `live-meta` first.** At Larger text, "11 chaînes" is cut by 124 px and "11 canales" by 76, on every live screen, while English's "11 channels" fits. That looks like a layout limit, not a wording one.
-      - **Then the Settings hints and intros:**
-        - the report hint, 225-291 px;
-        - the prayer hint, 145-167;
-        - helpers, 170-188;
-        - reminders, 26-525 at Larger text;
-        - parental, 73-163;
-        - follows, 122;
-        - backup's lines.
-      - **Then the rest:**
-        - the guide tile's "Aujourd'hui 17 h 45", 16 px;
-        - Spanish's licence-link button, 35 px.
-      - Shorter French and Spanish catalog words are the first fix: those catalogs are drafts until 84h. Keep English and Arabic green: `-g en-US` and `-g ar-SA`, 2 passed each in leg 392.
-   4. Check the fixed screens by eye in `artifacts/screenshots/text-fit/fr-*` and `es-*`.
-4. **84f's rest:**
-   - Decide CI's text-fit: a third e2e shard (ci.yml's matrix plus `--shard=N/3`), or a job of its own. The eight runs take about 24 min alone. Measure on CI.
-   - The `/r` remote page's flows in fr and es: RELAY's "Also" bullet.
-   - Possibly the next leg's work if the context check comes first.
-5. **Mutation** for the fixes: write the list before any run, using `artifacts/mutate84e3.py` as the template.
-6. **PR routine:**
+3. **84f2, the `/r` page in French and Spanish:**
+   1. Widen each flow's `lang` from `'en' | 'ar'` to the four languages. Take the words from `translate(lang, …)`, and set the TV to another language.
+   2. Run the flows that fit-check in fr-CA and es-US, beside the Arabic block.
+   3. Fix what doesn't fit. Shorter words in `apps/web/src/phone/catalog-fr.ts` / `catalog-es.ts` (drafts until 84h) come first.
+      - To measure strings before rewording, adapt `<wt>/artifacts/84f-tools/` (`cats.py` + `sweep.mjs` read the TV catalogs; `measure.mjs` measures any strings in Lablo Sans in Chromium). The web may use another font: check the phone page's CSS first.
+4. **Mutation** for 84f2: write the list before any run, using `artifacts/mutate84f.py` as the template.
+   - It has e2e by `-g <locale>.*<size>`, unquoted with no spaces;
+   - an `OWN` check reads each kill's misfit box;
+   - it skips XX:56-59.
+5. **PR routine:**
    1. `scan.sh`;
    2. push while private;
    3. flip public, alone in its call;
-   4. `gh pr create`;
-   5. poll;
-   6. merge on green, alone in its call;
-   7. check that no run is in progress;
+   4. wait about 20 s, then `gh pr create`;
+   5. run `poll.sh` in the background (its threshold now says 11);
+   6. merge on green with `--merge`, alone in its call;
+   7. check that no run is in progress or queued;
    8. flip private, alone in its call;
-   9. fetch, then rebase or fast-forward;
-   10. tick 84f with the PR and CI numbers, plus a progress-log row.
+   9. fetch and fast-forward;
+   10. tick 84f2 (and 84f itself) with the PR and CI numbers, plus a progress-log row.
 
-   poll.sh and scan.sh are in `C:/Users/Omarm/.claude/jobs/b8ad11a7/tmp/`. Copy them to your job tmp.
-7. **End as `handover`**, or as a mid-step stop at the context check.
+   poll.sh and scan.sh are in `C:/Users/Omarm/.claude/jobs/5566286f/tmp/`. Copy them to your job tmp.
+6. **Then 84g** (listings and locale lists) if the leg is still light. Otherwise end as `handover`, or as a mid-step stop at the context check.
 
-## What leg 392 changed
-- **`712777f`:**
-  - `apps/tv/src/test-hook.ts`:
-    - `TestWords` takes optional `fr`/`es`;
-    - `pick` gives a French or Spanish UI its own words, else the English.
-  - `test-hook.test.ts`: a new test loads both catalogs first.
-  - `LabloTestWords` in `e2e/lablo-test.d.ts` and `apps/tv/src/env.d.ts`.
-  - `e2e/text-fit.spec.ts`:
-    - `CATALOG` for `Tag`;
-    - the prayer card in four languages, with times `22 h 59` and `10:59 p.m.` (no-break spaces);
-    - `FULL` and `LONG_LABEL` for fr/es;
-    - the Picture word per language;
-    - `(tag === 'ar' ? AR : ENGLISH)` replaced by `CATALOG[tag]`.
-- **`4659cc8`:**
-  - RELAY.md: 84e3's "Finished in leg 392" block and its tick;
-  - 84f's "Started in leg 392" block;
-  - the LG bullet's leg 392 note;
-  - progress-log row 392.
+## What leg 393 changed (all merged in `b7f9e1c`)
+- **The walk:** `e2e/text-fit.spec.ts` loops en-US, ar-SA, fr-CA and es-US at both sizes: eight runs, 3.5 min locally with 8 workers. Its new `headerRoom()` checks that `live-meta` keeps `HEADER_ROOM` (40 px) spare with Larger text. Measured room: en 169, ar 145, es 84, fr 79.
+- **The live header:** `apps/tv/src/live/live.css` gives every header with Larger text the seven-button header's spacing. The titles are now `live.title` « En direct » / "En vivo".
+- **The home tile:** `home.today` is a new key in en/ar/fr/es (French « Auj. »), used by `comingWhen` in `HomeScreen.tsx`. `follows.today` moved from `en.ts` to `en-settings.ts`, since settings.js alone reads it (en-licence.test's guard). home-screen.test has a French/Spanish test that loads the catalogs first.
+- **Shorter words:** 36 fr/es lines in `fr.ts`/`es.ts` and 2 in `legal-fr.ts` (`aboutLine`, `privacyHint`). The list and limits are in `artifacts/84f-tools/words.py`.
+- **CI:** `ci.yml` runs 3 shards (`--shard=N/3`). `test/ci-changes.test.ts`, `.github/scripts/changes.mjs` and `docs/runbooks/web.md` say so too.
+- **omar-checklist:** a text-fit note for the native reviewers.
 
 ## Verified vs not
-- **Verified in leg 392:**
-  - `test:web`: 18 files, 473 passed;
-  - the 84e3 mutation: 40/40 killed, 3 controls survived, each kill checked against its own assertion;
-  - PR #394's CI, 10/10;
-  - for `712777f`: test-hook 19/19, typecheck, eslint on the touched files, rights-names 6/6, and text-fit en-US 2/2 and ar-SA 2/2.
+- **Verified in leg 393:**
+  - text-fit 8/8, then the 4 Larger-text runs again with `headerRoom`;
+  - the full unit suite: 535 files, 20,253 tests;
+  - typecheck, eslint on the touched files, rights-names 6/6;
+  - mutation 11/11 killed with 2 controls (the first run's 2 survivors died after `headerRoom`);
+  - PR #395's CI, 11/11 on the first run.
 - **Not verified:**
-  - the full unit suite after `712777f` (only test-hook was run);
-  - fr/es text fit, which is red until 84f's fixes;
-  - CI for `712777f`.
+  - `pnpm build:tv` locally (CI's shards built it green);
+  - fr/es strings in boxes the walk never reaches (measured, not walked);
+  - the `/r` page in fr/es (84f2).
 - **Migrations and deploys:** none. DoD stages 3 and 4 are N/A until step 34.
 
 ## Gotchas (new ones are in memory too)
-- **Never end a reply on a status line without a tool call** (memory relay-leg-never-end-on-status). To wait on CI, use a bounded foreground loop: `gh pr checks N --json bucket --jq` plus `sleep 60`, up to 9 rounds.
+- **Never end a reply on a status line without a tool call** (memory relay-leg-never-end-on-status).
+  - A leading `sleep N; cmd` in one Bash call is blocked.
+  - Run poll.sh with `run_in_background`, or wait in a bounded `for … grep -q … && break; sleep 10; done` loop.
 - **AskUserQuestion in a running leg is cancelled by the watcher.** Write Omar's requests into RELAY.md and answer them in the report.
-- **New in leg 392:**
-  - **`appI18n('fr-CA')` reads English in a TV unit test until `await loadLanguage('fr')`.** Vitest preloads Arabic only, so a fr/es assertion without the load passes on English.
-  - **A mutant that makes fr.ts also re-export legal-es dies in `build:tv`'s shape check** ("a lazy file may import only main.js"). That is a real guard.
-  - **The relay branch:** after a merge, a local commit made during CI must be rebased onto `origin/main`'s merge commit (`git rebase --autostash origin/main`). A fast-forward isn't possible then.
+- **New in leg 393:**
+  - A line-clamped Settings row hint reports `by: 38`: that's a hidden line's height, not the width it lacks.
+  - Box widths:
+    - row hints: 1127 px;
+    - page intros (`.guides__intro`, one line): 1728 px, so at most about 1382 px at normal size;
+    - About's rows with Larger text: 1155 px;
+    - a tile caption: 232 px.
+  - The walk can't see CSS that only adds slack: assert the room itself (as `headerRoom` does).
+  - Never stage files while a mutation run has a mutant applied. Edits to non-TV files (ci.yml, RELAY.md) are fine meanwhile.
+  - Pillow needs plain `python`: under `-I` it isn't found.
+  - The full unit suite takes about 90 s wall time. Run it before each commit.
 - **Web unit tests:**
   - strip React's `<!-- -->` before `test/markup.ts` reads text;
-  - plain `apps/web/test/*.test.ts` files run under the ROOT vitest config, and `*.web.test.ts` under `test:web`.
+  - plain `apps/web/test/*.test.ts` files run under the ROOT vitest config.
 - **Never use the code's own helper as a test's oracle.**
-- **legal.test caps a section at 620 characters.**
 - **ares commands:** use `tools/tv/node_modules/.bin/ares-*.CMD`. Bare `pnpm exec ares-device` fails.
 - **Still true:**
   - A Playwright `click()` on a missing test id waits 120 s.
   - Never run prettier.
   - Never `cd` in a Bash call.
-  - Patch scripts go in files (Write); commit messages go through `git commit -F`.
+  - Patch scripts go in files (Write), with a placeholder for U+00A0; commit messages go through `git commit -F`.
   - ESLint refuses a raw U+00A0 in a template literal (use `${NB}`); never type a backslash-u.
   - Publish-safe: TEST-NET addresses, example.com, no rights-holder names, never call Paymentwall, Cloudflare or a mail provider, never deploy.
 - **Known CI flakes:**
@@ -158,7 +148,7 @@ You are the next leg of relay run `iptv-20261101-214120`.
   - Scoped `git add`, then `git diff --cached --name-only`, then rights-names.
   - The merge and each visibility flip run alone in their Bash call.
   - **Never leave the leg with the repo public.**
-- **Merges:** IPTV PRs merge on green CI without Omar.
+- **Merges:** IPTV PRs merge on green CI without Omar (merge commit, keep the branch).
 - **Production:** nothing before step 34.
 - **TV:**
   - Mute Lablo after every launch.
@@ -172,7 +162,7 @@ All are in [docs/omar-checklist.md](docs/omar-checklist.md):
 - §4's "Remain Session" (needed for the LG install to last);
 - §5's 50 live rooms;
 - §6's step-34 migrations and the mail provider;
-- 84h's native reviewers.
+- 84h's native reviewers, now with leg 393's note that 38 lines were shortened to fit.
 
 ## Carry-forward reminders for Omar
 - **Most urgent in the checklist:**
@@ -185,5 +175,5 @@ All are in [docs/omar-checklist.md](docs/omar-checklist.md):
   - the Samsung halves of 66g, 67e, 68g, 69g, 78j, 81h and 80i;
   - 79f after step 34;
   - 41/42's long runs.
-- **Remaining build, about 7 legs:** 84f (1-2 legs), 84g, 85 and 86. Then Omar's gates (84h, 34, 46, 47). The cap is 500.
+- **Remaining build, about 6 legs:** 84f2 (1 leg), 84g, 85 and 86. Then Omar's gates (84h, 34, 46, 47). The cap is 500.
 - **No secret to rotate.**

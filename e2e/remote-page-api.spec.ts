@@ -8,7 +8,8 @@ import { RELAY_PING, remoteCodeResponseSchema } from '@lablo/protocol/relay';
 import type { RelayAckReason, RelayEdit, RelayRow } from '@lablo/protocol/relay-frames';
 import { relayCsp } from '../apps/web/next.config';
 import type { MessageKey } from '../apps/web/src/phone/catalog';
-import { AR, EN, t as translate } from '../apps/web/src/phone/catalog';
+import { AR, CATALOGS, EN, t as translate } from '../apps/web/src/phone/catalog';
+import type { Lang } from '../apps/web/src/phone/lang';
 import { LANG_NAMES, otherLangs } from '../apps/web/src/phone/lang';
 import { SEATS_KEY } from '../apps/web/src/remote/seats';
 import { socketAt } from './helper-phone';
@@ -77,6 +78,10 @@ import { misfits } from './text-fit';
  * read after each edit made; the box's label marked with the TV's language (the TV here speaks the
  * other one).
  *
+ * French and Spanish (step 84f2): the tabs' flows (the box, the search, the lineup, the edits), the
+ * helper and the typed code's field run in fr-CA and es-US too, at both widths, with the TV's
+ * made-up names in the page's language (`NAMES`); the box's TV speaks the other of the two.
+ *
  * The relay allows 10 room opens a minute from an address: these tests open 4 from 127.0.0.1, and
  * the typed code's two go out with a TEST-NET `cf-connecting-ip` of their own (a run's own pair).
  */
@@ -84,16 +89,19 @@ import { misfits } from './text-fit';
 /** The typed code's tests' own addresses, for their room opens and their codes: a pair per run, apart from phone-remote-api's 192.0.2.x. */
 const SEED = Math.floor(Date.now() / 1000) % 120;
 const typedAddress = (n: 0 | 1): string => `198.51.100.${SEED * 2 + n}`;
-/** The box's tests' room opens (step 78c): a /64 of their own per run (the three TEST-NET blocks are taken, 2001:db8:78b2:: is the latency test's). */
-const BOX_ADDRESS = `2001:db8:78c:${SEED}::1`;
-/** The search's tests' room opens (step 78d): a /64 of their own per run. */
-const SEARCH_ADDRESS = `2001:db8:78d:${SEED}::1`;
-/** The lineup's tests' room opens (step 78e2): a /64 of their own per run. */
-const LINEUP_ADDRESS = `2001:db8:78e:${SEED}::1`;
-/** The edits' tests' room opens (step 78f2a): a /64 of their own per run. */
-const EDIT_ADDRESS = `2001:db8:78f:${SEED}::1`;
-/** The favourites lists' edits' room opens (step 78f2b): a /64 of their own per run, apart from 78f2a's. */
-const LISTS_ADDRESS = `2001:db8:78f:${(0x100 + SEED).toString(16)}::1`;
+/**
+ * A flow's room opens: a /64 of their own per run (the three TEST-NET blocks are taken,
+ * 2001:db8:78b2:: is the latency test's), `block` naming the flow's: the box's `78c` (step 78c),
+ * the search's `78d` (step 78d), the lineup's `78e` (step 78e2), the edits' `78f` (step 78f2a) and
+ * the favourites lists' edits' `78f` 0x100 above them (step 78f2b), the helper's `79a3` (step
+ * 79a3, Arabic's 0x80 above English's). French's and Spanish's runs (step 84f2) open 0x1000 and
+ * 0x2000 above, apart from English's and Arabic's and from e2e/phone-remote-api.spec.ts's, so no
+ * two languages' runs share an address's 10 opens a minute.
+ */
+function flowAddress(block: string, lang: Lang, offset = 0): string {
+  const above = { en: 0, ar: 0, fr: 0x1000, es: 0x2000 }[lang];
+  return `2001:db8:${block}:${(above + offset + SEED).toString(16)}::1`;
+}
 
 /** The policy the build gives `/r` (a build without `LABLO_RELAY_ORIGIN`: the dev relay's). */
 const BUILT_RELAY_CSP = relayCsp(`ws${REMOTE_RELAY_ORIGIN.slice(4)}`);
@@ -346,11 +354,11 @@ async function typeCode(page: Page, text: string): Promise<void> {
 }
 
 /** The box (step 78c) on a taken phone, in `lang`: no field, the TV's search, a password, a refusal, the field gone. */
-async function boxFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
-  const words = lang === 'en' ? EN : AR;
-  // The TV speaks the other language (step 78h1): its field's label is in its words, marked with its language.
-  const tvLang = lang === 'en' ? 'ar' : 'en';
-  const tv = await Tv.open(tvLang, BOX_ADDRESS);
+async function boxFlow(page: Page, lang: Lang): Promise<void> {
+  const words = CATALOGS[lang];
+  // The TV speaks another language (step 78h1; French's TV Spanish and Spanish's French, step 84f2): its field's label is in its words, marked with its language.
+  const tvLang = ({ en: 'ar', ar: 'en', fr: 'es', es: 'fr' } as const)[lang];
+  const tv = await Tv.open(tvLang, flowAddress('78c', lang));
   const net = watch(page);
   await page.goto(tv.qrPath);
   const hello = await tv.hello(1);
@@ -368,8 +376,8 @@ async function boxFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await fits(page, `remote-type-none-${lang}`);
 
   // The TV's search field: its label, its text; what is typed goes to the TV, Enter as done.
-  const label = tvLang === 'en' ? 'Search' : 'بحث';
-  const typed = lang === 'en' ? 'news' : 'أخبار';
+  const label = { en: 'Search', ar: 'بحث', fr: 'Rechercher', es: 'Buscar' }[tvLang];
+  const typed = { en: 'news', ar: 'أخبار', fr: 'nouvelles', es: 'noticias' }[lang];
   expect(tv.service.field({ f: 1, input: 'text', label, value: typed.slice(0, 2), max: 100 })).toBe(true);
   await expect(typeInput(page)).toBeEnabled();
   await expect(typeInput(page)).toHaveValue(typed.slice(0, 2));
@@ -381,7 +389,7 @@ async function boxFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
   expect((await page.getByTestId('pad').boundingBox())!.y).toBe(padY);
   await expect(typeInput(page)).toHaveAttribute('dir', 'auto');
   await expect(typeInput(page)).toHaveAttribute('type', 'text');
-  if (lang === 'en') {
+  if (lang !== 'ar') {
     // A focus by script leaves the caret at the start (a tap puts it where it lands): to the end first.
     await typeInput(page).press('End');
     await typeInput(page).pressSequentially(typed.slice(2), { delay: 30 });
@@ -411,7 +419,7 @@ async function boxFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await fits(page, `remote-type-${lang}`);
 
   // A password: the box starts empty, says typing replaces it; Done with nothing typed keeps it.
-  expect(tv.service.field({ f: 2, input: 'password', label: tvLang === 'en' ? 'Password' : 'كلمة المرور', value: '', max: 64 })).toBe(true);
+  expect(tv.service.field({ f: 2, input: 'password', label: { en: 'Password', ar: 'كلمة المرور', fr: 'Mot de passe', es: 'Contraseña' }[tvLang], value: '', max: 64 })).toBe(true);
   await expect(typeInput(page)).toHaveAttribute('type', 'password');
   await expect(typeInput(page)).toHaveAttribute('dir', 'ltr');
   await expect(typeInput(page)).toHaveValue('');
@@ -445,14 +453,53 @@ test('the box: the TV’s field, the text typed into it, a password, a refusal (
 
 type ItemRow = Extract<RelayRow, { t: 'item' }>;
 
+/**
+ * The made-up names the TV's search and lineup answer with (steps 78d, 78e2), in the phone's
+ * language, as a household's own lists and channels would be (French and Spanish since step 84f2).
+ * The long ones repeat to wrap over lines.
+ */
+const NAMES = {
+  news: { en: 'News', ar: 'أخبار', fr: 'Nouvelles', es: 'Noticias' },
+  provider: { en: 'My provider', ar: 'مزوّدي', fr: 'Mon fournisseur', es: 'Mi proveedor' },
+  second: { en: 'Second', ar: 'الثاني', fr: 'Deuxième', es: 'Segundo' },
+  late: { en: 'Late', ar: 'متأخر', fr: 'Tard', es: 'Tarde' },
+  weekend: { en: 'Weekend', ar: 'نهاية الأسبوع', fr: 'Fin de semaine', es: 'Fin de semana' },
+  empty: { en: 'Empty', ar: 'فارغة', fr: 'Vide', es: 'Vacía' },
+  otherSource: { en: 'Other source', ar: 'مصدر آخر', fr: 'Autre source', es: 'Otra fuente' },
+  sport: { en: 'Sport', ar: 'رياضة', fr: 'Sports', es: 'Deportes' },
+  lateNight: { en: 'Late night', ar: 'آخر الليل', fr: 'Fin de soirée', es: 'Trasnoche' },
+  kids: { en: 'For the kids', ar: 'للأطفال', fr: 'Pour les enfants', es: 'Para los niños' },
+  zero: { en: 'Lablo Zero', ar: 'لابلو صفر', fr: 'Lablo Zéro', es: 'Lablo Cero' },
+  hit: { en: 'Lablo Test', ar: 'لابلو تجربة', fr: 'Lablo Essai', es: 'Lablo Prueba' },
+  channel: { en: 'Lablo News', ar: 'لابلو أخبار', fr: 'Lablo Nouvelles', es: 'Lablo Noticias' },
+  longHit: {
+    en: 'Lablo Test with a very long name that wraps over lines ',
+    ar: 'قناة لابلو التجريبية ذات الاسم الطويل جدًا الذي يلتف على عدة أسطر ',
+    fr: 'Lablo Essai au nom très long qui passe sur plusieurs lignes ',
+    es: 'Lablo Prueba con un nombre muy largo que ocupa varias líneas ',
+  },
+  longChannel: {
+    en: 'Lablo Test with a very long name that wraps over lines ',
+    ar: 'قناة لابلو التجريبية ذات الاسم الطويل جدًا ',
+    fr: 'Lablo Essai au nom très long qui passe sur plusieurs lignes ',
+    es: 'Lablo Prueba con un nombre muy largo que ocupa varias líneas ',
+  },
+  longGroup: {
+    en: 'A group with a very long name that wraps over lines ',
+    ar: 'مجموعة ذات اسم طويل جدًا يلتف على عدة أسطر ',
+    fr: 'Un groupe au nom très long qui passe sur plusieurs lignes ',
+    es: 'Un grupo con un nombre muy largo que ocupa varias líneas ',
+  },
+} as const satisfies Readonly<Record<string, Readonly<Record<Lang, string>>>>;
+
 /** A made-up list the TV's search answers with (step 78d): 120 hits of every kind, the second one's name long, every other one in a group. */
-function hitRows(lang: 'en' | 'ar'): ItemRow[] {
+function hitRows(lang: Lang): ItemRow[] {
   const kinds = ['live', 'movie', 'series'] as const;
   return Array.from({ length: 120 }, (_, i) => {
     const kind = kinds[i % 3]!;
-    const name = i === 1 ? (lang === 'en' ? 'Lablo Test with a very long name that wraps over lines '.repeat(4) : 'قناة لابلو التجريبية ذات الاسم الطويل جدًا الذي يلتف على عدة أسطر '.repeat(3)).trim() : lang === 'en' ? `Lablo Test ${i}` : `لابلو تجربة ${i}`;
+    const name = i === 1 ? NAMES.longHit[lang].repeat(lang === 'ar' ? 3 : 4).trim() : `${NAMES.hit[lang]} ${i}`;
     const row: ItemRow = { t: 'item', key: `x:src1:${kind}:${i}`, kind, name };
-    if (i % 2 === 0) row.group = lang === 'en' ? `News ${i}` : `أخبار ${i}`;
+    if (i % 2 === 0) row.group = `${NAMES.news[lang]} ${i}`;
     return row;
   });
 }
@@ -466,19 +513,20 @@ const hits = (page: Page) => page.getByTestId('hit');
 /**
  * The three tabs side by side filling the card's row (steps 78d, 78e2), at the page's width now: a
  * third each, but a label a third can't hold (a phone's own font) takes its own width and the others
- * share the rest alike; each label on one line, each tab at least 44 px high. Checked again with the
- * "Channels" tab's letters spaced out, so a 320 px English page takes the wide label's path whatever
- * the machine's font (CI's Linux font took it on its own).
+ * share the rest alike; each label on one line, each tab at least 44 px high. Where no label takes
+ * more than a third by itself, checked again with the lineup tab's letters spaced out, so a 320 px
+ * English page takes the wide label's path whatever the machine's font (CI's Linux font takes it on
+ * its own, as French's words do there: step 84f2).
  */
 async function tabsFit(page: Page): Promise<void> {
-  await tabsShare(page, false);
+  if (await tabsShare(page, false)) return;
   const wide = await page.addStyleTag({ content: '[data-testid="tab-lineup"] { letter-spacing: 0.125em; }' });
-  await tabsShare(page, page.viewportSize()!.width === 320 && (await page.getByTestId('remote').getAttribute('dir')) !== 'rtl');
+  await tabsShare(page, page.viewportSize()!.width === 320 && (await page.getByTestId('remote').getAttribute('lang')) === 'en');
   await wide.evaluate((style) => (style as HTMLStyleElement).remove());
 }
 
-/** `tabsFit`'s checks; `wider`: a tab must be wider than a third. */
-async function tabsShare(page: Page, wider: boolean): Promise<void> {
+/** `tabsFit`'s checks; `wider`: a tab must be wider than a third. Whether one is. */
+async function tabsShare(page: Page, wider: boolean): Promise<boolean> {
   const row = (await page.getByTestId('tabs').boundingBox())!;
   const tabs = await page
     .getByTestId('tabs')
@@ -511,12 +559,13 @@ async function tabsShare(page: Page, wider: boolean): Promise<void> {
   // The tabs wider than their words share alike (all three, a third each, when every label fits one).
   const sharing = tabs.filter((t) => t.width > t.own + 1.5);
   for (const t of sharing) expect(Math.abs(t.width - sharing[0]!.width)).toBeLessThan(1);
+  return tabs.some((t) => t.width > third + 1);
 }
 
 /** The search tab (step 78d) on a taken phone, in `lang`: the field, two pages and the last, a tap, the TV's refusals, the layout. */
-async function searchFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
-  const words = lang === 'en' ? EN : AR;
-  const tv = await Tv.open(lang, SEARCH_ADDRESS);
+async function searchFlow(page: Page, lang: Lang): Promise<void> {
+  const words = CATALOGS[lang];
+  const tv = await Tv.open(lang, flowAddress('78d', lang));
   const rows = hitRows(lang);
   tv.searching = (body) => ({ k: 'results', re: body.n, total: body.query.trim().length === 1 ? 1234 : rows.length, from: body.from, rows: rows.slice(body.from, body.from + 50) });
   tv.playing = () => null;
@@ -541,7 +590,7 @@ async function searchFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await fits(page, `remote-search-empty-${lang}`);
 
   // Typed: a search per change, each from the top; the rows of the last, with the count.
-  const query = lang === 'en' ? 'lablo' : 'لابلو';
+  const query = lang === 'ar' ? 'لابلو' : 'lablo';
   for (let i = 1; i <= query.length; i++) await searchInput(page).fill(query.slice(0, i));
   await expect.poll(() => tv.searches.at(-1)?.query).toBe(query);
   for (const asked of tv.searches) {
@@ -554,7 +603,7 @@ async function searchFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
   const first = hits(page).first();
   await expect(first).toHaveAttribute('data-key', 'x:src1:live:0');
   await expect(first.locator('.phone__hit-name')).toHaveText(rows[0]!.name);
-  await expect(first.locator('.phone__hit-meta')).toHaveText(`${words['remote.kind.live'] as string} · ${lang === 'en' ? 'News 0' : 'أخبار 0'}`);
+  await expect(first.locator('.phone__hit-meta')).toHaveText(`${words['remote.kind.live'] as string} · ${NAMES.news[lang]} 0`);
   await expect(hits(page).nth(1).locator('.phone__hit-meta')).toHaveText(words['remote.kind.movie'] as string);
 
   // The tabs side by side in the card, the field and the hits inside the panel, at both widths.
@@ -602,13 +651,13 @@ async function searchFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect(searchNote(page)).toHaveCount(0);
 
   // More than the TV lists: the best 200 of them all.
-  await searchInput(page).fill(lang === 'en' ? 'a' : 'ل');
+  await searchInput(page).fill(lang === 'ar' ? 'ل' : 'a');
   await expect(searchLine(page)).toHaveAttribute('data-state', 'best');
   await expect(searchLine(page)).toContainText('200');
   await expect(searchLine(page)).toContainText('1234');
   // A search the TV refuses: the line says so, the rows before stay.
   tv.searching = (body) => ({ k: 'ack', re: body.n, why: 'refused' });
-  await searchInput(page).fill(lang === 'en' ? 'ab' : 'لا');
+  await searchInput(page).fill(lang === 'ar' ? 'لا' : 'ab');
   await expect(searchNote(page)).toHaveText(words['remote.searchRefused'] as string);
   await expect(hits(page)).toHaveCount(50);
   // Blank: no rows, the hint again.
@@ -646,27 +695,26 @@ interface FakeList {
  * a list's channels number their place in its keys, one no source has now left out (the first list's
  * rows are 78e2's own: one of them from a source the TV doesn't have, with no number).
  */
-function lineupOf(lang: 'en' | 'ar') {
-  const en = lang === 'en';
-  const long = en ? 'A group with a very long name that wraps over lines '.repeat(3).trim() : 'مجموعة ذات اسم طويل جدًا يلتف على عدة أسطر '.repeat(3).trim();
+function lineupOf(lang: Lang) {
+  const long = NAMES.longGroup[lang].repeat(3).trim();
   const favs: FakeList[] = [
     { id: 'l1', name: null, keys: ['x:src1:live:0', 'x:src2:live:9'] },
-    { id: 'l2', name: en ? 'Weekend' : 'نهاية الأسبوع', keys: ['x:src1:live:3', 'x:src1:live:5', 'x:src9:live:1', 'x:src1:live:8'] },
-    { id: 'l3', name: en ? 'Empty' : 'فارغة', keys: [] },
+    { id: 'l2', name: NAMES.weekend[lang], keys: ['x:src1:live:3', 'x:src1:live:5', 'x:src9:live:1', 'x:src1:live:8'] },
+    { id: 'l3', name: NAMES.empty[lang], keys: [] },
   ];
   const lists = (): RelayRow[] => favs.map((list) => ({ t: 'list', id: list.id, name: list.name, count: list.keys.length }));
   const sources: RelayRow[] = [
-    { t: 'source', src: 'src1', name: en ? 'My provider' : 'مزوّدي' },
-    { t: 'source', src: 'src2', name: en ? 'Second' : 'الثاني' },
+    { t: 'source', src: 'src1', name: NAMES.provider[lang] },
+    { t: 'source', src: 'src2', name: NAMES.second[lang] },
   ];
   const groups: RelayRow[] = [
-    { t: 'group', src: 'src1', name: en ? 'News' : 'أخبار', count: 150 },
+    { t: 'group', src: 'src1', name: NAMES.news[lang], count: 150 },
     { t: 'group', src: 'src1', name: 'Kids | أطفال', count: 12, hidden: true },
-    { t: 'group', src: 'src1', name: en ? 'Late' : 'متأخر', count: 3, locked: true },
+    { t: 'group', src: 'src1', name: NAMES.late[lang], count: 3, locked: true },
     { t: 'group', src: 'src1', name: long, count: 1, hidden: true, locked: true },
   ];
   const channels: RelayRow[] = Array.from({ length: 150 }, (_, i) => {
-    const name = i === 1 ? (en ? 'Lablo Test with a very long name that wraps over lines '.repeat(3).trim() : 'قناة لابلو التجريبية ذات الاسم الطويل جدًا '.repeat(3).trim()) : en ? `Lablo News ${i}` : `لابلو أخبار ${i}`;
+    const name = i === 1 ? NAMES.longChannel[lang].repeat(3).trim() : `${NAMES.channel[lang]} ${i}`;
     const row: ItemRow = { t: 'item', key: `x:src1:live:${i}`, kind: 'live', name, num: 1001 + i };
     if (i % 3 === 1) row.hidden = true;
     if (i % 5 === 1) row.fav = true;
@@ -674,7 +722,7 @@ function lineupOf(lang: 'en' | 'ar') {
     if (i === 1) row.locked = true;
     return row;
   });
-  const favourites: RelayRow[] = [channels[0]!, { t: 'item', key: 'x:src2:live:9', kind: 'live', name: en ? 'Other source' : 'مصدر آخر' }];
+  const favourites: RelayRow[] = [channels[0]!, { t: 'item', key: 'x:src2:live:9', kind: 'live', name: NAMES.otherSource[lang] }];
   /** A list's channels: their place in its keys + 1 (step 78f2b). */
   const listRows = (list: FakeList): RelayRow[] =>
     list.id === 'l1'
@@ -715,7 +763,7 @@ const lineupBack = (page: Page) => page.getByTestId('lineup-back');
 const readsOf = (tv: Tv, since: number): Array<[LineupBody['of'], number]> => tv.lineups.slice(since).map((body) => [body.of, body.from]);
 
 /** Each row's parts inside its button, and the number at the row's start, the way in at its end (step 78e2), at the page's width now. */
-async function rowFits(row: ReturnType<Page['locator']>, lang: 'en' | 'ar'): Promise<void> {
+async function rowFits(row: ReturnType<Page['locator']>, lang: Lang): Promise<void> {
   const button = (await row.boundingBox())!;
   const name = (await row.locator('.phone__hit-name').boundingBox())!;
   const ends = await Promise.all(['.phone__hit-num', '.phone__hit-go'].map(async (part) => ((await row.locator(part).count()) > 0 ? row.locator(part).boundingBox() : null)));
@@ -727,7 +775,7 @@ async function rowFits(row: ReturnType<Page['locator']>, lang: 'en' | 'ar'): Pro
   const num = ends[0] ?? null;
   const go = ends[1] ?? null;
   // In Arabic the start is the right; a gap of at least 6 px between the parts, in either language.
-  const before = (a: { x: number; width: number }, b: { x: number; width: number }): boolean => (lang === 'en' ? a.x + a.width + 6 <= b.x : b.x + b.width + 6 <= a.x);
+  const before = (a: { x: number; width: number }, b: { x: number; width: number }): boolean => (lang === 'ar' ? b.x + b.width + 6 <= a.x : a.x + a.width + 6 <= b.x);
   if (num !== null) expect(before(num, name)).toBe(true);
   if (go !== null) expect(before(name, go)).toBe(true);
   // A number's digits keep to its column's start edge (the right in Arabic), in line with the rows above and below.
@@ -740,13 +788,13 @@ async function rowFits(row: ReturnType<Page['locator']>, lang: 'en' | 'ar'): Pro
     return { x: box.x, width: box.width };
   });
   if (num !== null && digits !== null) {
-    if (lang === 'en') expect(Math.abs(digits.x - num.x)).toBeLessThanOrEqual(1);
-    else expect(Math.abs(digits.x + digits.width - (num.x + num.width))).toBeLessThanOrEqual(1);
+    if (lang === 'ar') expect(Math.abs(digits.x + digits.width - (num.x + num.width))).toBeLessThanOrEqual(1);
+    else expect(Math.abs(digits.x - num.x)).toBeLessThanOrEqual(1);
   }
 }
 
 /** A taken phone in `lang` whose TV answers the made-up lineup (step 78e2); a room's 30 s fit one of these flows. */
-async function lineupStart(page: Page, lang: 'en' | 'ar', address = LINEUP_ADDRESS) {
+async function lineupStart(page: Page, lang: Lang, address = flowAddress('78e', lang)) {
   const tv = await Tv.open(lang, address);
   const lineup = lineupOf(lang);
   tv.lining = lineup.answer;
@@ -757,11 +805,11 @@ async function lineupStart(page: Page, lang: 'en' | 'ar', address = LINEUP_ADDRE
   expect(tv.service.take(hello.session)).toBe(true);
   await expect(remote(page)).toHaveAttribute('data-view', 'connected');
   const say = (key: MessageKey, n?: number): string => translate(lang, key, n === undefined ? {} : { n });
-  return { tv, lineup, net, say, words: lang === 'en' ? EN : AR };
+  return { tv, lineup, net, say, words: CATALOGS[lang] };
 }
 
 /** The lineup tab (step 78e2) on a taken phone, in `lang`: home, a source's groups, a group's pages, a tap and the notes, the layout. */
-async function lineupBrowse(page: Page, lang: 'en' | 'ar'): Promise<void> {
+async function lineupBrowse(page: Page, lang: Lang): Promise<void> {
   const { tv, net, say, words } = await lineupStart(page, lang);
 
   // Three tabs, each a third of the row; the lineup's reads home the first time.
@@ -796,7 +844,7 @@ async function lineupBrowse(page: Page, lang: 'en' | 'ar'): Promise<void> {
   let since = tv.lineups.length;
   await shelfOf(page, 'sources').getByTestId('lineup-row').nth(0).click();
   await expect(page.getByTestId('lineup')).toHaveAttribute('data-view', 'groups');
-  await expect(lineupTitle(page)).toHaveText(lang === 'en' ? 'My provider' : 'مزوّدي');
+  await expect(lineupTitle(page)).toHaveText(NAMES.provider[lang]);
   await expect(lineupTitle(page)).toBeFocused();
   await expect(lineupRows(page)).toHaveCount(4);
   expect(readsOf(tv, since)).toEqual([[{ t: 'groups', src: 'src1' }, 0]]);
@@ -820,7 +868,7 @@ async function lineupBrowse(page: Page, lang: 'en' | 'ar'): Promise<void> {
   since = tv.lineups.length;
   await lineupRows(page).nth(0).click();
   await expect(page.getByTestId('lineup')).toHaveAttribute('data-view', 'group');
-  await expect(lineupTitle(page)).toHaveText(lang === 'en' ? 'News' : 'أخبار');
+  await expect(lineupTitle(page)).toHaveText(NAMES.news[lang]);
   await expect(lineupRows(page)).toHaveCount(100);
   const first = lineupRows(page).nth(0);
   await expect(first).toHaveAttribute('data-key', 'x:src1:live:0');
@@ -852,7 +900,7 @@ async function lineupBrowse(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect(lineupRows(page)).toHaveCount(150);
   // Its button went with nothing new: the last row has the focus (step 78h1).
   await expect(lineupRows(page).nth(149)).toBeFocused();
-  const news = { t: 'group', src: 'src1', name: lang === 'en' ? 'News' : 'أخبار' };
+  const news = { t: 'group', src: 'src1', name: NAMES.news[lang] };
   expect(readsOf(tv, since)).toEqual([
     [news, 0],
     [news, 100],
@@ -879,7 +927,7 @@ async function lineupBrowse(page: Page, lang: 'en' | 'ar'): Promise<void> {
 }
 
 /** The lineup tab (step 78e2) on a taken phone, in `lang`: its view kept across tabs, Back, a list and an empty one, Try again, the TV away. */
-async function lineupMoves(page: Page, lang: 'en' | 'ar'): Promise<void> {
+async function lineupMoves(page: Page, lang: Lang): Promise<void> {
   const { tv, lineup, net, words } = await lineupStart(page, lang);
   await tab(page, 'lineup').click();
   const lists = shelfOf(page, 'lists').getByTestId('lineup-row');
@@ -898,7 +946,7 @@ async function lineupMoves(page: Page, lang: 'en' | 'ar'): Promise<void> {
   // Back: the source's groups, read again; then home.
   await lineupBack(page).click();
   await expect(page.getByTestId('lineup')).toHaveAttribute('data-view', 'groups');
-  await expect(lineupTitle(page)).toHaveText(lang === 'en' ? 'My provider' : 'مزوّدي');
+  await expect(lineupTitle(page)).toHaveText(NAMES.provider[lang]);
   await expect(lineupRows(page)).toHaveCount(4);
   expect(readsOf(tv, since)).toEqual([[{ t: 'groups', src: 'src1' }, 0]]);
   await lineupBack(page).click();
@@ -931,7 +979,7 @@ async function lineupMoves(page: Page, lang: 'en' | 'ar'): Promise<void> {
 }
 
 /** The lineup tab's lists (step 78e2) on a taken phone, in `lang`: a read on its way, the default list's channels by their place, an empty list, Back home. */
-async function lineupLists(page: Page, lang: 'en' | 'ar'): Promise<void> {
+async function lineupLists(page: Page, lang: Lang): Promise<void> {
   const { tv, lineup, net, words } = await lineupStart(page, lang);
   await tab(page, 'lineup').click();
   const lists = shelfOf(page, 'lists').getByTestId('lineup-row');
@@ -950,7 +998,7 @@ async function lineupLists(page: Page, lang: 'en' | 'ar'): Promise<void> {
   expect(tv.lineups.at(-1)).toMatchObject({ of: { t: 'list', id: 'l1' }, from: 0 });
   await lineupBack(page).click();
   await lists.nth(2).click();
-  await expect(lineupTitle(page)).toHaveText(lang === 'en' ? 'Empty' : 'فارغة');
+  await expect(lineupTitle(page)).toHaveText(NAMES.empty[lang]);
   await expect(page.getByTestId('lineup-line')).toHaveText(words['remote.lineupNoChannels'] as string);
   await fits(page, `remote-lineup-empty-${lang}`);
   await lineupBack(page).click();
@@ -1065,7 +1113,7 @@ const editNote = (page: Page) => page.getByTestId('lineup-edit-note');
  * the row's end (the left in Arabic), both inside the panel; the actions (or the form) under the
  * row, inside the panel, each action the box's whole width.
  */
-async function editFits(page: Page, i: number, lang: 'en' | 'ar'): Promise<void> {
+async function editFits(page: Page, i: number, lang: Lang): Promise<void> {
   const [panel, row, edit, box] = await Promise.all([page.getByTestId('panel-lineup'), lineupRows(page).nth(i), editButtons(page).nth(i), actions(page)].map((l) => l.boundingBox()));
   for (const part of [row!, edit!, box!]) {
     expect(part.x).toBeGreaterThanOrEqual(panel!.x - 0.5);
@@ -1074,15 +1122,17 @@ async function editFits(page: Page, i: number, lang: 'en' | 'ar'): Promise<void>
   expect(edit!.width).toBeGreaterThanOrEqual(47.5);
   expect(edit!.height).toBeGreaterThanOrEqual(47.5);
   expect(Math.abs(edit!.y - row!.y)).toBeLessThanOrEqual(0.5);
-  if (lang === 'en') expect(row!.x + row!.width + 6).toBeLessThanOrEqual(edit!.x);
-  else expect(edit!.x + edit!.width + 6).toBeLessThanOrEqual(row!.x);
+  if (lang === 'ar') expect(edit!.x + edit!.width + 6).toBeLessThanOrEqual(row!.x);
+  else expect(row!.x + row!.width + 6).toBeLessThanOrEqual(edit!.x);
   expect(box!.y).toBeGreaterThanOrEqual(Math.max(row!.y + row!.height, edit!.y + edit!.height));
   await actsFit(page, box!);
 }
 
 /**
  * The actions' box `box` (step 78f2a): each action the box's whole width (the picker's lists too,
- * step 78f2b); or a form's Save and Cancel, or Delete's question's two answers, side by side inside it.
+ * step 78f2b); or a form's Save and Cancel, or Delete's question's two answers, inside it: side by
+ * side when their words and the gap between share its line, else Cancel under the other, each the
+ * whole line (French and Spanish in a wide font, step 84f2).
  */
 async function actsFit(page: Page, box: { x: number; y: number; width: number; height: number }): Promise<void> {
   const acts = await actions(page).locator('.phone__act').evaluateAll((buttons) => buttons.map((b) => b.getBoundingClientRect().width));
@@ -1090,7 +1140,32 @@ async function actsFit(page: Page, box: { x: number; y: number; width: number; h
   if (pair === null) for (const width of acts) expect(Math.abs(width - acts[0]!)).toBeLessThanOrEqual(0.5);
   else {
     const [first, cancel] = await Promise.all([page.getByTestId(pair), page.getByTestId('lineup-form-cancel')].map((l) => l.boundingBox()));
-    expect(Math.abs(first!.y - cancel!.y)).toBeLessThanOrEqual(0.5);
+    // The line's room, the gap, and each button's words on one line (wrapped words measure narrower) with its own sides and borders.
+    const line = await page.getByTestId(pair).evaluate((button) => {
+      const row = button.parentElement!;
+      const style = getComputedStyle(row);
+      const room = row.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const own = [...row.children].map((child) => {
+        const element = child as HTMLElement;
+        const wrap = element.style.whiteSpace;
+        element.style.whiteSpace = 'nowrap';
+        const sides = getComputedStyle(element);
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const edges = ['padding-left', 'padding-right', 'border-left-width', 'border-right-width'];
+        const width = range.getBoundingClientRect().width + edges.reduce((sum, edge) => sum + parseFloat(sides.getPropertyValue(edge)), 0);
+        element.style.whiteSpace = wrap;
+        return width;
+      });
+      return { room, gap: parseFloat(style.columnGap), own, count: row.children.length };
+    });
+    expect(line.count).toBe(2);
+    const need = line.own[0]! + line.gap + line.own[1]!;
+    if (need <= line.room - 0.5) expect(Math.abs(first!.y - cancel!.y)).toBeLessThanOrEqual(0.5);
+    else if (need > line.room + 0.5) {
+      expect(cancel!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
+      for (const part of [first!, cancel!]) expect(Math.abs(part.width - line.room)).toBeLessThanOrEqual(0.5);
+    }
     for (const part of [first!, cancel!]) {
       expect(part.x).toBeGreaterThanOrEqual(box.x - 0.5);
       expect(part.x + part.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
@@ -1099,7 +1174,7 @@ async function actsFit(page: Page, box: { x: number; y: number; width: number; h
 }
 
 /** `editFits` at both widths, then text-fit with shots; then again with the actions' and the form's labels letter-spaced (a wider font's path). */
-async function editsFit(page: Page, i: number, lang: 'en' | 'ar', name: string): Promise<void> {
+async function editsFit(page: Page, i: number, lang: Lang, name: string): Promise<void> {
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: page.viewportSize()!.height });
     await editFits(page, i, lang);
@@ -1143,10 +1218,10 @@ async function newListFits(page: Page, name: string): Promise<void> {
 }
 
 /** A source's groups edited from the phone (step 78f2a), in `lang`: each Edit, a group shown, moved down and up again, the last row's actions, a refusal, Cancel. */
-async function editGroups(page: Page, lang: 'en' | 'ar'): Promise<void> {
-  const { tv, lineup, net, words } = await lineupStart(page, lang, EDIT_ADDRESS);
+async function editGroups(page: Page, lang: Lang): Promise<void> {
+  const { tv, lineup, net, words } = await lineupStart(page, lang, flowAddress('78f', lang));
   tv.editing = (edit) => applyEdit(lineup, edit);
-  const news = lang === 'en' ? 'News' : 'أخبار';
+  const news = NAMES.news[lang];
   await tab(page, 'lineup').click();
   await shelfOf(page, 'sources').getByTestId('lineup-row').nth(0).click();
   await expect(lineupRows(page)).toHaveCount(4);
@@ -1220,10 +1295,10 @@ async function editGroups(page: Page, lang: 'en' | 'ar'): Promise<void> {
 }
 
 /** A group's channels edited from the phone (step 78f2a), in `lang`: each row's actions, a rename, a number (a wrong one first), the same number, an undo, a hide. */
-async function editChannels(page: Page, lang: 'en' | 'ar'): Promise<void> {
-  const { tv, lineup, net, say, words } = await lineupStart(page, lang, EDIT_ADDRESS);
+async function editChannels(page: Page, lang: Lang): Promise<void> {
+  const { tv, lineup, net, say, words } = await lineupStart(page, lang, flowAddress('78f', lang));
   tv.editing = (edit) => applyEdit(lineup, edit);
-  const newsScope = { t: 'group', src: 'src1', name: lang === 'en' ? 'News' : 'أخبار' };
+  const newsScope = { t: 'group', src: 'src1', name: NAMES.news[lang] };
   await tab(page, 'lineup').click();
   await shelfOf(page, 'sources').getByTestId('lineup-row').nth(0).click();
   await lineupRows(page).nth(0).click();
@@ -1243,12 +1318,12 @@ async function editChannels(page: Page, lang: 'en' | 'ar'): Promise<void> {
   // Rename: the form starts with the name on show and takes the focus; the new name goes; the view read again shows it, marked edited.
   await actButton(page, 'rename').click();
   const input = page.getByTestId('lineup-input');
-  await expect(input).toHaveValue(lang === 'en' ? 'Lablo News 0' : 'لابلو أخبار 0');
+  await expect(input).toHaveValue(`${NAMES.channel[lang]} 0`);
   await expect(input).toBeFocused();
   await expect(actions(page).locator('label')).toHaveText(words['remote.channelName'] as string);
   await expect(actions(page).locator('.phone__hint')).toHaveText(words['remote.channelNameHint'] as string);
   await editsFit(page, 0, lang, `remote-edit-rename-${lang}`);
-  const name = lang === 'en' ? 'Lablo Zero' : 'لابلو صفر';
+  const name = NAMES.zero[lang];
   await input.fill(` ${name} `);
   let since = tv.lineups.length;
   await page.getByTestId('lineup-save').click();
@@ -1273,7 +1348,7 @@ async function editChannels(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect(input).toHaveAttribute('aria-invalid', 'true');
   expect(tv.edits.length).toBe(edits);
   await editsFit(page, 0, lang, `remote-edit-number-${lang}`);
-  await input.fill(lang === 'en' ? '7' : '٧');
+  await input.fill(lang === 'ar' ? '٧' : '7');
   await expect(page.getByTestId('lineup-form-error')).toHaveCount(0);
   await page.getByTestId('lineup-save').click();
   await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'channel', change: { op: 'number', key: 'x:src1:live:0', number: 7 } });
@@ -1308,9 +1383,9 @@ async function editChannels(page: Page, lang: 'en' | 'ar'): Promise<void> {
 }
 
 /** The edits' waits and notes (step 78f2a), in `lang`: an edit on its way, the TV's locked and missing answers, a view of two pages read again. */
-async function editNotes(page: Page, lang: 'en' | 'ar'): Promise<void> {
-  const { tv, lineup, net, say, words } = await lineupStart(page, lang, EDIT_ADDRESS);
-  const newsScope = { t: 'group', src: 'src1', name: lang === 'en' ? 'News' : 'أخبار' };
+async function editNotes(page: Page, lang: Lang): Promise<void> {
+  const { tv, lineup, net, say, words } = await lineupStart(page, lang, flowAddress('78f', lang));
+  const newsScope = { t: 'group', src: 'src1', name: NAMES.news[lang] };
   await tab(page, 'lineup').click();
   await shelfOf(page, 'sources').getByTestId('lineup-row').nth(0).click();
   await lineupRows(page).nth(0).click();
@@ -1362,11 +1437,11 @@ const picks = (page: Page) => page.getByTestId('lineup-pick');
 const LIST_ID = /^l[0-9a-z]+(-[0-9]+)?$/;
 
 /** Home's lists edited from the phone (step 78f2b), in `lang`: each Edit, moves, renames (the default list's empty name), Delete's question, New list and its refusal, no New list at 20. */
-async function editHomeLists(page: Page, lang: 'en' | 'ar'): Promise<void> {
-  const { tv, lineup, net, say, words } = await lineupStart(page, lang, LISTS_ADDRESS);
+async function editHomeLists(page: Page, lang: Lang): Promise<void> {
+  const { tv, lineup, net, say, words } = await lineupStart(page, lang, flowAddress('78f', lang, 0x100));
   tv.editing = (edit) => applyEdit(lineup, edit);
   const favourites = words['remote.lineupFavourites'] as string;
-  const weekend = lang === 'en' ? 'Weekend' : 'نهاية الأسبوع';
+  const weekend = NAMES.weekend[lang];
   const lists = shelfOf(page, 'lists').getByTestId('lineup-row');
   const names = shelfOf(page, 'lists').locator('[data-testid="lineup-row"] .phone__hit-name');
   const home = [
@@ -1398,13 +1473,13 @@ async function editHomeLists(page: Page, lang: 'en' | 'ar'): Promise<void> {
   let since = tv.lineups.length;
   await actButton(page, 'up').click();
   await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'favourite', change: { op: 'moveList', list: 'l2', to: 0 } });
-  await expect(names).toHaveText([weekend, favourites, lang === 'en' ? 'Empty' : 'فارغة']);
+  await expect(names).toHaveText([weekend, favourites, NAMES.empty[lang]]);
   await expect(actions(page)).toHaveAttribute('id', 'lineup-edit-0');
   await expect(actButton(page, 'rename')).toBeFocused();
   await expect.poll(() => readsOf(tv, since)).toEqual(home);
   await actButton(page, 'down').click();
   await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'favourite', change: { op: 'moveList', list: 'l2', to: 1 } });
-  await expect(names).toHaveText([favourites, weekend, lang === 'en' ? 'Empty' : 'فارغة']);
+  await expect(names).toHaveText([favourites, weekend, NAMES.empty[lang]]);
   await expect(actButton(page, 'down')).toBeFocused();
 
   // Rename: the form starts with the name, its hint names the default list; the name trimmed goes.
@@ -1416,7 +1491,7 @@ async function editHomeLists(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect(actions(page).locator('label')).toHaveText(words['remote.channelName'] as string);
   await expect(actions(page).locator('.phone__hint')).toHaveText(translate(lang, 'remote.listNameHint', { name: favourites }));
   await editsFit(page, 1, lang, `remote-edit-list-name-${lang}`);
-  const sport = lang === 'en' ? 'Sport' : 'رياضة';
+  const sport = NAMES.sport[lang];
   await input.fill(`  ${sport} `);
   await page.getByTestId('lineup-save').click();
   await expect.poll(() => tv.edits.at(-1)?.edit).toEqual({ kind: 'favourite', change: { op: 'rename', list: 'l2', name: sport } });
@@ -1436,7 +1511,7 @@ async function editHomeLists(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await actButton(page, 'delete').click();
   const question = page.getByTestId('lineup-question');
   await expect(question.locator('.phone__label')).toHaveText(words['remote.listDeleteTitle'] as string);
-  await expect(question.locator('.phone__hint')).toHaveText(translate(lang, 'remote.listDeleteBody', { name: lang === 'en' ? 'Empty' : 'فارغة' }));
+  await expect(question.locator('.phone__hint')).toHaveText(translate(lang, 'remote.listDeleteBody', { name: NAMES.empty[lang] }));
   await expect(page.getByTestId('lineup-delete')).toHaveText(words['remote.listDelete'] as string);
   // Delete in the page's danger colour (#ff6b63), not Save's accent.
   await expect(page.getByTestId('lineup-delete')).toHaveCSS('background-color', 'rgb(255, 107, 99)');
@@ -1485,7 +1560,7 @@ async function editHomeLists(page: Page, lang: 'en' | 'ar'): Promise<void> {
   // Refused (a taken id, as data says): its own words under the form, which stays with the name typed.
   tv.editing = () => 'refused';
   await newList(page).click();
-  const late = lang === 'en' ? 'Late night' : 'آخر الليل';
+  const late = NAMES.lateNight[lang];
   await input.fill(late);
   await page.getByTestId('lineup-save').click();
   await expect(editNote(page)).toHaveText(words['remote.listRefused'] as string);
@@ -1521,11 +1596,11 @@ async function editHomeLists(page: Page, lang: 'en' | 'ar'): Promise<void> {
 }
 
 /** A list's channels edited from the phone (step 78f2b), in `lang`: each row's actions, moves to the neighbour's place in the list's keys, Remove, a refusal. */
-async function editListChannels(page: Page, lang: 'en' | 'ar'): Promise<void> {
-  const { tv, lineup, net, say, words } = await lineupStart(page, lang, LISTS_ADDRESS);
+async function editListChannels(page: Page, lang: Lang): Promise<void> {
+  const { tv, lineup, net, say, words } = await lineupStart(page, lang, flowAddress('78f', lang, 0x100));
   tv.editing = (edit) => applyEdit(lineup, edit);
   const weekend = { t: 'list', id: 'l2' };
-  const nameOf = (i: number): string => (lang === 'en' ? `Lablo News ${i}` : `لابلو أخبار ${i}`);
+  const nameOf = (i: number): string => `${NAMES.channel[lang]} ${i}`;
   const names = page.locator('[data-testid="lineup-row"] .phone__hit-name');
   const nums = page.getByTestId('lineup-num');
   await tab(page, 'lineup').click();
@@ -1597,10 +1672,10 @@ async function editListChannels(page: Page, lang: 'en' | 'ar'): Promise<void> {
 }
 
 /** A group's channel added to a list from the phone (step 78f2b), in `lang`: the picker read when it opens, a refusal, an add, a new list with the channel, Cancel, a failed read, no New list at 20. */
-async function editPicker(page: Page, lang: 'en' | 'ar'): Promise<void> {
-  const { tv, lineup, net, say, words } = await lineupStart(page, lang, LISTS_ADDRESS);
+async function editPicker(page: Page, lang: Lang): Promise<void> {
+  const { tv, lineup, net, say, words } = await lineupStart(page, lang, flowAddress('78f', lang, 0x100));
   tv.editing = (edit) => applyEdit(lineup, edit);
-  const newsScope = { t: 'group', src: 'src1', name: lang === 'en' ? 'News' : 'أخبار' };
+  const newsScope = { t: 'group', src: 'src1', name: NAMES.news[lang] };
   const favourites = words['remote.lineupFavourites'] as string;
   await tab(page, 'lineup').click();
   await shelfOf(page, 'sources').getByTestId('lineup-row').nth(0).click();
@@ -1622,7 +1697,7 @@ async function editPicker(page: Page, lang: 'en' | 'ar'): Promise<void> {
   tv.service.answer(lineup.answer(tv.lineups.at(-1)!));
   await expect(picks(page)).toHaveCount(3);
   await expect(page.getByTestId('lineup-pick-line')).toHaveCount(0);
-  await expect(picks(page).locator('.phone__hit-name')).toHaveText([favourites, lang === 'en' ? 'Weekend' : 'نهاية الأسبوع', lang === 'en' ? 'Empty' : 'فارغة']);
+  await expect(picks(page).locator('.phone__hit-name')).toHaveText([favourites, NAMES.weekend[lang], NAMES.empty[lang]]);
   await expect(picks(page).locator('.phone__hit-meta')).toHaveText([say('remote.lineupCount', 2), say('remote.lineupCount', 4), say('remote.lineupCount', 0)]);
   await expect(page.getByTestId('lineup-pick-new')).toHaveText(words['remote.listNew'] as string);
   await expect(page.getByTestId('lineup-form-cancel')).toHaveText(words['remote.editCancel'] as string);
@@ -1665,7 +1740,7 @@ async function editPicker(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect(input).toBeFocused();
   await expect(page.getByTestId('lineup-save')).toHaveText(words['remote.listCreate'] as string);
   await editsFit(page, 2, lang, `remote-edit-picker-new-${lang}`);
-  const kids = lang === 'en' ? 'For the kids' : 'للأطفال';
+  const kids = NAMES.kids[lang];
   await input.fill(kids);
   reads = tv.lineups.length;
   await page.getByTestId('lineup-save').click();
@@ -1676,7 +1751,7 @@ async function editPicker(page: Page, lang: 'en' | 'ar'): Promise<void> {
   await expect(lineupRows(page).nth(2).locator('.phone__hit-meta')).toHaveText(say('remote.mark.fav'));
   await expect(editButtons(page).nth(2)).toBeFocused();
   expect(readsOf(tv, reads)).toEqual([[newsScope, 0]]);
-  expect(lineup.favs.map((l) => l.name)).toEqual([null, lang === 'en' ? 'Weekend' : 'نهاية الأسبوع', lang === 'en' ? 'Empty' : 'فارغة', kids]);
+  expect(lineup.favs.map((l) => l.name)).toEqual([null, NAMES.weekend[lang], NAMES.empty[lang], kids]);
 
   // The lists not read: the lineup's words under the picker, no line, no lists.
   tv.lining = (body) => (body.of.t === 'lists' ? { k: 'ack', re: body.n, why: 'refused' } : lineup.answer(body));
@@ -2044,13 +2119,18 @@ test('the room’s end: the page says so and forgets the seat key', async ({ pag
   tv.close();
 });
 
-/** The helper's rooms (step 79a3): a /64 per language, so the two runs' opens don't share a limit. */
-const helperAddress = (lang: 'en' | 'ar'): string => `2001:db8:79a3:${(lang === 'en' ? SEED : 0x80 + SEED).toString(16)}::1`;
+/** The helper's rooms (step 79a3): a /64 per language, so the runs' opens don't share a limit. */
+const helperAddress = (lang: Lang): string => flowAddress('79a3', lang, lang === 'ar' ? 0x80 : 0);
 const helper = (page: Page) => page.getByTestId('helper');
 const helperStatus = (page: Page) => page.getByTestId('helper-status');
 const helperName = (page: Page) => page.getByTestId('helper-name');
 /** Names of the most characters a `trust` carries (`RELAY_HELPER_NAME_MAX`, 30). */
-const HELPER_NAMES = { en: "Noor's phone in the kitchen 22", ar: 'هاتف نور في مطبخ البيت الكبير1' } as const;
+const HELPER_NAMES = {
+  en: "Noor's phone in the kitchen 22",
+  ar: 'هاتف نور في مطبخ البيت الكبير1',
+  fr: 'Téléphone de Noor à la cuisine',
+  es: 'Teléfono de Noor en la cocina2',
+} as const;
 const HELPER_NOTES: ReadonlyArray<readonly [RelayAckReason, MessageKey]> = [
   ['refused', 'remote.helperRefused'],
   ['busy', 'remote.helperBusy'],
@@ -2059,7 +2139,7 @@ const HELPER_NOTES: ReadonlyArray<readonly [RelayAckReason, MessageKey]> = [
 ];
 
 /** A phone taken by a new TV room of the helper's /64, in `lang`. */
-async function helperStart(page: Page, lang: 'en' | 'ar'): Promise<{ tv: Tv; sas: string }> {
+async function helperStart(page: Page, lang: Lang): Promise<{ tv: Tv; sas: string }> {
   const tv = await Tv.open(lang, helperAddress(lang));
   await page.goto(tv.qrPath);
   const hello = await tv.hello(1);
@@ -2072,7 +2152,7 @@ async function helperStart(page: Page, lang: 'en' | 'ar'): Promise<{ tv: Tv; sas
  * "Keep this phone as a helper" (step 79a3) against the scripted TV, in `lang`. Each room lives 30 s
  * on the e2e relay: the form and the TV's notes in one, Allow in a second, refused storage in a third.
  */
-async function helperFlow(page: Page, lang: 'en' | 'ar'): Promise<void> {
+async function helperFlow(page: Page, lang: Lang): Promise<void> {
   const say = (key: MessageKey): string => translate(lang, key);
   const name = HELPER_NAMES[lang];
   expect(name).toHaveLength(30);
@@ -2336,3 +2416,91 @@ test.describe('in Arabic', () => {
     await expect(status(page)).toHaveAttribute('data-why', 'bye');
   });
 });
+
+for (const [lang, locale] of [
+  ['fr', 'fr-CA'],
+  ['es', 'es-US'],
+] as const) {
+  const language = lang === 'fr' ? 'French' : 'Spanish';
+  test.describe(`in ${language}, the tabs (step 84f2)`, () => {
+    test.use({ locale });
+
+    test(`keep this phone as a helper, in ${language} (step 79a3)`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await helperFlow(page, lang);
+    });
+
+    test(`the box, in ${language} (step 78c)`, async ({ page }) => {
+      await boxFlow(page, lang);
+    });
+
+    test(`the search, in ${language} (step 78d)`, async ({ page }) => {
+      await searchFlow(page, lang);
+    });
+
+    test(`the lineup, in ${language} (step 78e2)`, async ({ page }) => {
+      await lineupBrowse(page, lang);
+    });
+
+    test(`the lineup’s moves, in ${language} (step 78e2)`, async ({ page }) => {
+      await lineupMoves(page, lang);
+    });
+
+    test(`the lineup’s lists, in ${language} (step 78e2)`, async ({ page }) => {
+      await lineupLists(page, lang);
+    });
+
+    test(`the edits of groups, in ${language} (step 78f2a)`, async ({ page }) => {
+      await editGroups(page, lang);
+    });
+
+    test(`the edits of channels, in ${language} (step 78f2a)`, async ({ page }) => {
+      await editChannels(page, lang);
+    });
+
+    test(`the edits’ waits and notes, in ${language} (step 78f2a)`, async ({ page }) => {
+      await editNotes(page, lang);
+    });
+
+    test(`the edits of lists, in ${language} (step 78f2b)`, async ({ page }) => {
+      await editHomeLists(page, lang);
+    });
+
+    test(`the edits of a list’s channels, in ${language} (step 78f2b)`, async ({ page }) => {
+      await editListChannels(page, lang);
+    });
+
+    test(`the picker, in ${language} (step 78f2b)`, async ({ page }) => {
+      await editPicker(page, lang);
+    });
+
+    test(`the typed code’s field and its errors, in ${language} (step 78a2a)`, async ({ page }) => {
+      await page.goto('/r');
+      await expect(remote(page)).toHaveAttribute('data-view', 'code');
+      await expect(page.locator('html')).toHaveAttribute('lang', lang);
+      await expect(remote(page)).toHaveAttribute('dir', 'ltr');
+      await expect(page.locator('h1')).toHaveText(translate(lang, 'remote.codeTitle'));
+      await expect(page.getByTestId('code-submit')).toHaveText(translate(lang, 'remote.codeContinue'));
+      await fits(page, `remote-code-${lang}`);
+      await typeCode(page, '7K3M');
+      await expect(codeError(page)).toHaveAttribute('data-error', 'format');
+      await fits(page, `remote-code-format-${lang}`);
+      // The server's answers, routed here (the English test asks the server itself): no TV shows the code, too many tries, no network.
+      await page.route('**/v1/remote/*', (route) => route.fulfill({ status: 404, json: { error: 'gone' } }), { times: 1 });
+      await typeCode(page, 'ZZZZZZZZ');
+      await expect(codeError(page)).toHaveAttribute('data-error', 'unknown');
+      await expect(codeError(page)).toHaveText(translate(lang, 'code.unknown'));
+      await fits(page, `remote-code-unknown-${lang}`);
+      await page.route('**/v1/remote/*', (route) => route.fulfill({ status: 429, headers: { 'retry-after': '120' }, json: { error: 'rate_limited' } }), { times: 1 });
+      await typeCode(page, 'YYYYYYYY');
+      await expect(codeError(page)).toHaveAttribute('data-error', 'limited');
+      await expect(codeError(page)).toHaveText(translate(lang, 'error.limited', { n: 2 }));
+      await fits(page, `remote-code-limited-${lang}`);
+      await page.route('**/v1/remote/*', (route) => route.abort(), { times: 1 });
+      await typeCode(page, 'XXXXXXXX');
+      await expect(codeError(page)).toHaveAttribute('data-error', 'network');
+      await expect(codeError(page)).toHaveText(translate(lang, 'error.network'));
+      await fits(page, `remote-code-network-${lang}`);
+    });
+  });
+}

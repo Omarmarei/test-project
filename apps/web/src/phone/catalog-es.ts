@@ -158,7 +158,7 @@ export const ES: Readonly<Record<MessageKey, Message>> = {
   'remote.typePassword': 'Lo que escriba aquí reemplaza la contraseña',
   'remote.typeDone': 'Listo',
   'remote.typeRefused': 'Su televisor no puede recibir texto en este momento. Revise lo que muestra.',
-  'remote.tabPad': 'Control remoto',
+  'remote.tabPad': 'Control',
   'remote.tabSearch': 'Buscar',
   'remote.search': 'Buscar en su televisor',
   'remote.searchHint': 'Canales, películas y series, por parte de un nombre',
