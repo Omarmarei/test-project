@@ -315,6 +315,14 @@ test('"Restore it": the app starts again on the held backup, "Welcome back" in i
         if (now !== null && seen[seen.length - 1] !== now) seen.push(now);
       }).observe(document, { subtree: true, childList: true, attributes: true });
     });
+    // The Arabic file answers late, so a start that drew before it was in would show the look-up's
+    // screen first (the dev server's is quicker than the TV's locale).
+    let late = 0;
+    await page.route(/\/i18n\/ar\.ts(\?.*)?$/, async (route) => {
+      late += 1;
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      await route.continue();
+    });
     await remote.press('OK');
 
     // The app starts again: "Welcome back" in the backup's Arabic, then the live list with no key.
@@ -325,6 +333,7 @@ test('"Restore it": the app starts again on the held backup, "Welcome back" in i
     await expect(page.getByTestId('backup-title')).toHaveText('مرحبًا بعودتك');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     expect(await page.evaluate(() => (window as unknown as { __startScreens: string[] }).__startScreens)).toEqual(['welcome/ar']);
+    expect(late).toBeGreaterThan(0);
     await shoot(page, 'backup-settings-welcome-ar');
     expect(asked(server, before)).toEqual(['GET 200']);
     const live = page.getByTestId('live');

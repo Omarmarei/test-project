@@ -174,6 +174,9 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       // The TV's language is focused first; both languages offer themselves in their own words, the
       // TV's title first (step 84a2).
       await remote.expectFocus(`language/languages/${ar ? 1 : 0}`);
+      // Laid out the TV's way from the first screen: its language's file loads behind the spinner.
+      await expect(page.locator('html')).toHaveAttribute('dir', dir);
+      await expect(root).toHaveAttribute('data-language', language);
       const titles = ['Choose your language', 'اختر لغتك'];
       await expect(page.locator('[data-testid^="choose-"]')).toHaveText(ar ? titles.slice().reverse() : titles);
       await expect(page.getByTestId('language-en')).toHaveText('English');
