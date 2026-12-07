@@ -4594,7 +4594,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - **Help and legal text ride each language's own file:** English in en-settings.js, the others in ar.js, fr.js and es.js. Then the language switch's `loadLanguage` brings them, and settings.js loses about 33 KB. ar.js grows by about 19 KB, loaded at an Arabic TV's start.
       - fr and es viewers read English where the source has only en and ar: the config's kill message, GeoNames' city labels, and the country names (`countries.ts`). The profile's `{ en, ar }` city label is unchanged.
       - The catalogs are drafted in formal "vous" (Quebec French: *courriel*, « » with U+00A0) and "usted" (US Latin American Spanish). Each draft carries a review mark that the release build refuses, as `LEGAL_DRAFT` is refused (`tools/build/src/legal-gate.ts`).
-  - [ ] 84a1. **ui and core for four languages** (packages, plus what tsc then asks of the apps).
+  - [x] 84a1. **ui and core for four languages** (packages, plus what tsc then asks of the apps).
     - `packages/core/src/plural.ts`:
       - `PluralLanguage` becomes `'en' | 'ar' | 'fr' | 'es'`, and `pluralLanguage` reads the tag's first subtag.
       - fr: `one` when the integer part is 0 or 1. es: `one` for 1. Both: `many` for an integer other than 0 that is a multiple of 1,000,000. Otherwise `other`.
@@ -4613,7 +4613,14 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - `test/i18n-cldr.test.ts`: `it.each` plural languages and `LOCALES` gain fr-CA and es-US, the plural range adds multiples of 1,000,000, and fr-FR and es-MX resolve to the same formats (a direct test, not ICU).
     - Mutation as usual.
     - **Done when:** standard done.
+    - **Done in leg 379** (PR #386, merge 1382d03): as above, plus a fix that widening `Language` made necessary. A fr-CA TV now resolves to `fr`, so "the other of two languages" (`switchedTag`) would have shown Arabic to a French TV's viewer who picked English. `languageTag` and `pickedLocale` (`apps/tv/src/i18n/index.ts`) now serve the live screen, onboarding and "Welcome back".
+      - `LanguageFiles` is partial: French and Spanish load as English in the TV's region until 84c and 84d.
+      - Tests: e2e `language.spec.ts` gains a fr-CA test; 15,782 unit tests pass.
+      - Mutation 47/47 (44 unit, 3 e2e; `artifacts/mutate84a1.py`).
+      - main.js 479.3 of 500 KB on Tizen.
+      - ADR-011's "Four languages".
   - [ ] 84a2. **The TV's languages as a list.**
+    - **Since 84a1:** `languageTag` and `pickedLocale` exist, and the three starts use them. `switchedTag` and `otherLanguage` are left only for the gallery (`GalleryApp.tsx:94,264`) and `catalogs.test.ts:89`. `LanguageFiles` is already partial, and `LOADED` has `fr?` and `es?`.
     - `apps/tv/src/i18n/index.ts`:
       - `LanguageFiles` becomes partial: a language with no file answers `en`, as a failed one does.
       - `otherLanguage` and `switchedTag` give way to a tag for a language in a region.
@@ -4623,6 +4630,17 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - Settings › Language: `LanguageDialog` already maps `LANGUAGES`. `main.tsx:992`'s `current()` reads the page's language among `LANGUAGES`. `GalleryApp.tsx:94` steps through them.
     - **Tests:** a fake `fr` file in the loader's tests; onboarding with three languages offered (a test list); onboarding, backup-start and settings-language e2e unchanged in en and ar.
     - **Done when:** standard done.
+    - **Partial in leg 380 (2026-12-07), code `b7a80af`, pushed; no PR yet.** Built as above:
+      - `CHOOSE_LANGUAGE` (index.ts) gives the titles, every offered language's, the TV's first (`titleLanguages`), all `translate="no"` (the en-XA check needs it); `onboarding.chooseLanguage` left en.ts and ar.ts.
+      - `createOnboarding` takes `offered` (default `LANGUAGES`) and `catalogs` (a pick whose file isn't in waits; a newer pick, Back or `dispose` drops it). `LanguageView` is the hook-free screen.
+      - `createBackupStart` takes `catalogs`: "Welcome back" waits for the restored language's file. main's `startRestored` loads it beside startup.js (`backupStart`'s `ready`).
+      - Settings' `current()` is `offeredLanguage(...)`; the gallery uses `stepLanguage` (otherLanguage/switchedTag gone).
+      - e2e: backup.spec gains `ar-on-en` (an English TV restoring an Arabic backup); backup-settings' "Restore it" records the start's screens (`['welcome/ar']`); onboarding's walk checks the titles' order; its relaunch test waits for the disclaimer after picking Arabic.
+      - Checked: unit 15,795; typecheck; lint; rights-names; e2e onboarding, language, gallery, tv-bundle, backup, backup-code, backup-settings, backup-logins(-xa), telemetry, settings-loading; `verify:engines` 13/13 on Chromium 68; main.js 479.8 of 500 KB (Tizen).
+      - Mutation (`artifacts/mutate84a2.py`, gitignored, 46 mutants written first): the unit group 32/32, each at its own assertion.
+    - **Left, in order:**
+      1. The e group: `python -I -X utf8 artifacts/mutate84a2.py run control-e e-` (14 mutants and a control, ~40 s each, dev server; no rebuild). e-m02/e-m04 rely on backup-settings' screen recorder; if either survives as flaky timing, say so.
+      2. The PR routine (scan, push, flip, PR, poll, merge, flip back), then tick 84a2 with its log row.
   - [ ] 84b. **Tracks, keyboard and the phone helper's lists.**
     - **Track languages:**
       - `TRACK_LANGS` becomes `ar, en, fr, es`, with `lang.fr` and `lang.es` in en.ts and ar.ts.
@@ -4992,3 +5010,5 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
 | 376 | 2026-12-07 | 83b built and green, **partial** (context check) | Protocol `platform` (status POST, progress `done`), the TV's body and `pairing(platform)`, `PairSession.platform` (local migration only), share and rate on `ok`/`joined`. Full unit 15,688, `test:web` 438, typecheck, lint, e2e phone + home 21/21. Mutation 29/29 so far; left: m02, m03, the e group, the PR, the tick (under 83b). Nothing deployed; no production migration. Samsung smoke not due (380). | `eeba3c6` |
 | 377 | 2026-12-07 | 83b finished and merged (PR #383), 83b ticked; **83c split, 83c1 (the server) built** | Mutation 44/44 (m02, m03 and the e group this leg; e05/e13 were fake kills on a type error, rewritten). PR #383 merged as `d71a4b0` on green CI (all 10 checks on the first run: e2e 1/2 16 m 32 s, 2/2 20 m 29 s, engines 15 m 16 s, web 18 m 4 s, media 16 m 29 s). **83c1:** `Subscriber` (local migration), `/v1/subscribe`, `/confirm`, `/stop` (one-click too), `MailSender` with a memory fake and `/dev/mail`, legal.ts "Email updates"; unit 15,689, `test:web` 470, mutation 49/49; PR #384 merged as `d2309a2`. | `d71a4b0`, `3b5174a`, `d2309a2` |
 | 378 | 2026-12-07 | **83c2 done and merged (PR #385); 83c ticked** | The form on `/` (`SubscribeForm`), `/subscribe/confirm` and `/subscribe/stop` (one button each, nothing on load, no referrer, noindex), `createSubscribeApi`, `sub.*` words en/ar, the tokens' shapes in `subscribe/flow.ts`. Unit 15,756, `test:web` 470, e2e:web phone 61 (subscribe.spec.ts 8), typecheck, lint, rights-names. Mutation 64/64 (33 unit, 31 e2e; e-s04 found a dead `.trim()`, removed). CI 10/10 first run (web 15 m 25 s). Nothing deployed, no production migration. Samsung smoke not due (380). | `188ac1f`, merge `193b8d3` |
+| 379 | 2026-12-07 | 84 refined (84a1-84f, 10 legs plus 84h); **84a1 done and merged (PR #386)** | **Refined:** checked pointers for every two-language spot. Help and legal text will ride each language's file (settings.js 194.9 of 200 KB). One set of formats each for French and Spanish (fr-CA's, es-US's). Onboarding's titles come from a table, so no catalog loads at the first start. A language is offered only with its catalog. **84a1:** core's fr/es plurals; ui's `Language` of four, with fr-CA/es-US numbers, times, names and dates checked against Node's ICU 78.2. `pickedLocale`/`languageTag` replace the two-language switch, which would have shown Arabic on a French TV whose viewer picked English (a new fr-CA e2e). Unit 15,782, typecheck, lint, rights-names, the scan. e2e: language, onboarding, backup and tv-bundle. Mutation 47/47 (44 unit, 3 e2e). main.js 479.3 of 500 KB (Tizen), settings.js 194.9, ar.js 83.0. CI 10/10 first run (e2e 2/2 22 m 20 s, web 16 m 30 s). Nothing deployed, no migration. Samsung smoke not due (380). | `c8a1021`, merge `1382d03` |
+| 380 | 2026-12-07 | 84a2 built, **partial** (context check) | Titles from `CHOOSE_LANGUAGE` (no catalog on the first screen), the starts load the TV's language, a pick and "Welcome back" wait for their file, `offered`/`catalogs` options, `offeredLanguage`, `stepLanguage`. Unit 15,795, typecheck, lint, rights-names, e2e (onboarding, language, gallery, tv-bundle, backup x5), engines 13/13 on Chromium 68; main.js 479.8 of 500 KB. Mutation: unit 32/32; left: the e group (14), the PR, the tick (under 84a2). Samsung smoke due: skipped (PC on home Wi-Fi 192.168.1.x, the TV silent: `000`, exit 28). Nothing deployed, no migration. | `b7a80af` |

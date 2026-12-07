@@ -35,7 +35,8 @@ import type { LoadedSettings } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
 import { afterPaint } from './data/after-paint';
 import { createAppDataEngine } from './data/workers';
-import { appI18n } from './i18n';
+import type { Languages } from './i18n';
+import { appI18n, hasLanguage, loadLanguage } from './i18n';
 import { addEnglish } from './i18n/loaded';
 import { showDevScreen } from './dev/dev-screens';
 import { AlertApp } from './alerts/AlertApp';
@@ -88,7 +89,7 @@ import { playTuning } from './player/play-tuning';
 import type { Player } from './player/player-state';
 import { createPlayer } from './player/player-state';
 import { createStage, setPlayerChrome, setPreviewChrome } from './player/stage';
-import { createOnboarding } from './onboarding/onboarding-state';
+import { createOnboarding, offeredLanguage } from './onboarding/onboarding-state';
 import type { LifecycleSource } from './parental/parental';
 import { createParental } from './parental/parental';
 import { answerEdit, readStartProfile, startPoint } from './onboarding/start';
@@ -243,6 +244,8 @@ const sync = createSyncSchedule({
 });
 /** The look-up at a start with no profile is running (step 32c2): its backup worker may be in the database. */
 let lookingUp = false;
+/** The app's catalogs, for the screens that wait for a picked or restored language's file (step 84a2). */
+const CATALOGS: Languages = { has: hasLanguage, load: loadLanguage };
 
 /**
  * The signed config (RELAY step 30b2): a config worker after the start's first paint and then
@@ -989,7 +992,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     // writes onboarding's answer (best effort: a write that fails leaves the next start in the old
     // language), then the live screen paints again in the new one, Settings included.
     language: {
-      current: () => (normalizeLang(document.documentElement.lang) === 'ar' ? 'ar' : 'en'),
+      current: () => offeredLanguage(normalizeLang(document.documentElement.lang)),
       set: (picked) => {
         dataEngine()
           .editProfile(answerEdit({ language: picked }))
@@ -1418,6 +1421,8 @@ function showOnboarding(into: Element, language: Language | null, noted: boolean
     platform,
     loader,
     initial: { language },
+    // A pick loads its language's file before the disclaimer (step 84a2).
+    catalogs: CATALOGS,
     // The config's block-new-sources (step 30c2b), read at "Add source".
     refusal: addRefusal,
     // "Use your phone" (step 31c2a): the pairing screen, its source added by the same loader.
@@ -1513,17 +1518,23 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
  * restored profile at once, then the live screen as after a restore at a first start.
  */
 function startRestored(into: Element, profile: LoadedProfile): void {
+  // The profile's language loads beside startup.js (step 84a2), so "Welcome back" paints at once:
+  // the look-up's screen never shows first.
+  const language = startPoint(profile).language;
+  const ready = language === null ? null : loadLanguage(language);
   // (startup.js not loaded: the live screen as after "Continue".)
-  backupStart(into, { engine: dataEngine(), restored: profile }, () => startWith(into, profile, true));
+  backupStart(into, { engine: dataEngine(), restored: profile }, () => startWith(into, profile, true), ready);
 }
 
 /**
  * "Looking for your backup" or "Welcome back" (step 32c2), from startup.js (step 81c1), then the
- * start on the profile it ends with; `fallback` when the file doesn't load.
+ * start on the profile it ends with; `fallback` when the file doesn't load. `ready`: a language's
+ * file to wait for too (it never fails: a failed one answers English).
  */
-function backupStart(into: Element, options: BackupStartOptions, fallback: () => void): void {
-  loadStartup().then((file) => {
-    const look = file.createBackupStart(options);
+function backupStart(into: Element, options: BackupStartOptions, fallback: () => void, ready: Promise<unknown> | null = null): void {
+  loadStartup().then((file) => (ready === null ? file : ready.then(() => file))).then((file) => {
+    // "Welcome back" waits for the restored language's file (step 84a2).
+    const look = file.createBackupStart({ ...options, catalogs: CATALOGS });
     showFocus(look.nav);
     render(<file.BackupStartApp platform={platform} start={look} />, into);
     void look.done.then((end) => {

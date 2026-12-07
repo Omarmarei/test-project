@@ -8,6 +8,7 @@ import { bindFocus, createNavigator } from '@lablo/ui';
 import { needsLogin, storedSources, userGuides } from '../onboarding/engine-loader';
 import { startPoint } from '../onboarding/start';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
+import type { Languages } from '../i18n';
 
 /**
  * The look-up at a start with no profile (RELAY step 32c2, Omar's decision in step 32): "Looking
@@ -54,6 +55,11 @@ interface BackupStartCommon {
   readonly timers?: SchedulerTimers;
   /** Where an answer that isn't a restore is told (default: `console.warn`). */
   readonly warn?: (message: string, detail: unknown) => void;
+  /**
+   * The catalogs (RELAY step 84a2): "Welcome back" waits for the restored language's file when it
+   * isn't in, so it never paints in another language. Without them it shows at once.
+   */
+  readonly catalogs?: Languages;
 }
 
 export type BackupStartOptions = BackupStartCommon &
@@ -204,20 +210,32 @@ export function createBackupStart(options: BackupStartOptions): BackupStart {
     for (let i = 0; i < kept.length; i++) if (kept[i]!.url === null) withoutLink += 1;
     // The sources first: a guide can wait, a source without its login has no channels.
     end = { profile, restored: true, toSources: withoutLogin > 0, toGuides: withoutLogin === 0 && withoutLink > 0 };
-    language.value = startPoint(profile).language;
-    sources.value = records.length;
-    files.value = fromPhone;
-    logins.value = withoutLogin;
-    guides.value = withoutLink;
-    screen.value = WELCOME_SCREEN;
-    nav.reset(welcomeSpec);
-    welcome = timers.set(
-      () => {
-        welcome = null;
-        if (end !== null) finish(end);
-      },
-      options.welcomeMs ?? WELCOME_MS,
-    );
+    const shown = startPoint(profile).language;
+    const welcomed = (): void => {
+      language.value = shown;
+      sources.value = records.length;
+      files.value = fromPhone;
+      logins.value = withoutLogin;
+      guides.value = withoutLink;
+      screen.value = WELCOME_SCREEN;
+      nav.reset(welcomeSpec);
+      welcome = timers.set(
+        () => {
+          welcome = null;
+          if (end !== null) finish(end);
+        },
+        options.welcomeMs ?? WELCOME_MS,
+      );
+    };
+    const catalogs = options.catalogs;
+    if (shown === null || catalogs === undefined || catalogs.has(shown)) {
+      welcomed();
+      return;
+    }
+    // The look-up's screen stays until the file answers (a failed one shows English).
+    void catalogs.load(shown).then(() => {
+      if (!disposed) welcomed();
+    });
   };
 
   /** The look-up has ended, however: the profile decides. */

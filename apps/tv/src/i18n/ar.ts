@@ -125,7 +125,6 @@ export const AR: Readonly<Record<MessageKey, string>> = {
 
   'app.name': 'لابلو',
 
-  'onboarding.chooseLanguage': 'اختر لغتك',
   'onboarding.disclaimerTitle': 'لابلو مشغّل وسائط',
   'onboarding.disclaimerBody': 'لا يقدّم لابلو أي قنوات أو أفلام أو محتوى آخر، ولا يرتبط بأي مزوّد خدمة.',
   'onboarding.disclaimerAdd': 'للمشاهدة، أضف قائمة تشغيل أو بيانات دخول من مزوّد يحق لك استخدام خدمته. أنت مسؤول عمّا تضيفه.',

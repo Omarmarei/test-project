@@ -4,6 +4,7 @@ import type { Platform } from '@lablo/platform-api';
 import type { EditorBinding, FocusBinding, Language, Navigator, Screen, ScreenSpec, TextEditorOptions } from '@lablo/ui';
 import { bindEditor, bindFocus, createNavigator, createTextEditor } from '@lablo/ui';
 import type { Refusal } from '../gate/gate-state';
+import type { Languages } from '../i18n';
 import type { Pairing } from '../pairing/pair-state';
 import type { Parental } from '../parental/parental';
 import type { FieldId, FormProblems, FormValues, SourceDraft, SourceType } from './form';
@@ -43,8 +44,29 @@ import { createRestoreCode } from './restore-code';
  * nothing loads; a load that was already running when the rule came finishes.
  */
 
-/** The languages in the order the language screen shows them. */
+/**
+ * The languages offered (onboarding, Settings › Language, the phone helper), in the order the
+ * language screen shows them. A language joins only in the step that adds its catalog (RELAY 84c,
+ * 84d), so nothing offers a language that would show English.
+ */
 export const LANGUAGES: readonly Language[] = ['en', 'ar'];
+
+/**
+ * The language screen's titles (RELAY step 84a2): the TV's language first when it is offered, then
+ * the others in the screen's order.
+ */
+export function titleLanguages(tv: Language, offered: readonly Language[] = LANGUAGES): Language[] {
+  const titles: Language[] = offered.indexOf(tv) === -1 ? [] : [tv];
+  for (let i = 0; i < offered.length; i++) if (offered[i] !== tv) titles.push(offered[i]!);
+  return titles;
+}
+
+/** The offered language a normalized code names (`ar`, `en`; Settings reads the page's), else English. */
+export function offeredLanguage(code: string, offered: readonly Language[] = LANGUAGES): Language {
+  for (let i = 0; i < offered.length; i++) if (offered[i] === code) return offered[i]!;
+  return 'en';
+}
+
 export const SOURCE_TYPES: readonly SourceType[] = ['xtream', 'm3u'];
 
 /** A row of the source screen: a type's form, "Use your phone" (step 31c2a), "Restore with a backup code" (step 32d3c). */
@@ -79,6 +101,8 @@ export interface Onboarding {
   readonly home: Screen;
   /** The root screen: the language screen, then the done screen once the source is added. */
   readonly root: ReadonlySignal<Screen>;
+  /** The languages the first screen offers, in its order. */
+  readonly offered: readonly Language[];
   /** The language picked on the first screen (or saved by an earlier start); `null`: the TV's shows. */
   readonly language: ReadonlySignal<Language | null>;
   /** The answer on the device-ID screen; `null` until then. */
@@ -121,6 +145,14 @@ export interface OnboardingOptions {
   readonly answer?: (answer: OnboardingAnswer) => void;
   /** The answers saved by an earlier start that didn't finish: the language is shown and focused. */
   readonly initial?: { readonly language: Language | null };
+  /** The languages the first screen offers, in its order (default `LANGUAGES`; tests offer others). */
+  readonly offered?: readonly Language[];
+  /**
+   * The catalogs (RELAY step 84a2): a pick whose catalog isn't in waits for its file, so the next
+   * screen paints in it. A newer pick, Back to the exit dialog, or `dispose` while it loads drops
+   * it. Without them a pick goes on at once.
+   */
+  readonly catalogs?: Languages;
   /** Finds a field's input (tests); default `document.getElementById`. */
   readonly find?: TextEditorOptions['find'];
   /** The clock (the click pairing, in the navigator and the editor). */
@@ -167,8 +199,9 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
   const { platform, loader } = options;
   const answer = options.answer ?? ((): void => undefined);
   const clock = options.now ?? (() => Date.now());
+  const offered = options.offered ?? LANGUAGES;
   const saved = options.initial?.language ?? null;
-  const language = signal<Language | null>(saved !== null && LANGUAGES.indexOf(saved) !== -1 ? saved : null);
+  const language = signal<Language | null>(saved !== null && offered.indexOf(saved) !== -1 ? saved : null);
   const consent = signal<boolean | null>(null);
   const type = signal<SourceType>('xtream');
   const values = signal<FormValues>({});
@@ -182,6 +215,9 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
   /** The load running, if any: answers from an older one are dropped. */
   let current: { handle: LoadHandle | null } | null = null;
   let loading: Screen | null = null;
+  /** Counts the language screen's picks: a pick waiting for its file goes on only while it is the last. */
+  let picks = 0;
+  let disposed = false;
 
   /** Stops the running load, if any; its answer will never land. */
   const cancelLoad = (): void => {
@@ -348,12 +384,25 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
   const nav = createNavigator({
     root: {
       id: 'language',
-      zones: [{ kind: 'list', id: 'languages', axis: 'horizontal', count: LANGUAGES.length }],
+      zones: [{ kind: 'list', id: 'languages', axis: 'horizontal', count: offered.length }],
       onSelect: (focus) => {
-        const picked = LANGUAGES[focus.index] ?? 'en';
-        language.value = picked;
-        answer({ language: picked });
-        nav.push(disclaimerSpec);
+        const picked = offered[focus.index] ?? 'en';
+        const pick = ++picks;
+        const go = (): void => {
+          language.value = picked;
+          answer({ language: picked });
+          nav.push(disclaimerSpec);
+        };
+        const catalogs = options.catalogs;
+        if (catalogs === undefined || catalogs.has(picked)) {
+          go();
+          return;
+        }
+        // Its file first (step 84a2), so the disclaimer never paints in the language before; one
+        // that fails shows English, and the saved pick asks for the file again at the next start.
+        void catalogs.load(picked).then(() => {
+          if (!disposed && pick === picks && nav.top === home) go();
+        });
       },
     },
     rootBack: platform.rootBackPolicy(),
@@ -393,7 +442,7 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
   const binding = bindFocus(nav);
   const home = nav.top;
   const root = signal<Screen>(home);
-  if (language.value !== null) home.focus('languages', LANGUAGES.indexOf(language.value));
+  if (language.value !== null) home.focus('languages', offered.indexOf(language.value));
 
   return {
     nav,
@@ -401,6 +450,7 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
     editor,
     home,
     root,
+    offered,
     language,
     consent,
     type,
@@ -424,9 +474,10 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
     },
     preselect(device: Language): void {
       if (nav.top !== home || language.value !== null) return;
-      home.focus('languages', Math.max(0, LANGUAGES.indexOf(device)));
+      home.focus('languages', Math.max(0, offered.indexOf(device)));
     },
     dispose(): void {
+      disposed = true;
       cancelLoad();
       pairing?.dispose();
       restoreCode?.dispose();

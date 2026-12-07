@@ -106,8 +106,8 @@ export const EN = {
   'app.name': 'Lablo',
 
   // Onboarding (RELAY step 13): the first start. Brand and format names (Xtream, M3U, XMLTV,
-  // http://) are arguments, so they are isolated and the Arabic holds no Latin of its own.
-  'onboarding.chooseLanguage': 'Choose your language',
+  // http://) are arguments, so they are isolated and the Arabic holds no Latin of its own. (The
+  // first screen's titles are CHOOSE_LANGUAGE in ./index.ts, step 84a2: no file loads for them.)
   'onboarding.disclaimerTitle': 'Lablo is a player',
   'onboarding.disclaimerBody': 'Lablo provides no channels, films or other content, and it is not linked to any provider.',
   'onboarding.disclaimerAdd': 'To watch, add a playlist or a login from a provider you have the right to use. You are responsible for what you add.',
