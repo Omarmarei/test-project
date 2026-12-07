@@ -122,10 +122,11 @@ test.describe('the component gallery (pnpm dev, ?screen=gallery)', () => {
       for (const selector of ['.z-button', '.z-chip', '.z-row', '.z-tile', '.z-progress', '.z-spinner', '.z-badge']) {
         await expect(page.locator(selector).first(), selector).toBeVisible();
       }
-      // The four actions and the language switch, which offers the other language by its own name.
+      // The four actions and the language switch, which offers the next language by its own name
+      // (English, Arabic, French and round: step 84c; en-XA counts as English).
       await expect(page.locator('.z-button')).toHaveCount(5);
       await expect(page.locator('.z-button.is-disabled')).toHaveCount(1);
-      await expect(page.getByTestId('language')).toHaveText(language === 'ar' ? 'English' : 'العربية');
+      await expect(page.getByTestId('language')).toHaveText(language === 'ar' ? 'Français' : 'العربية');
       await expect(page.locator('.z-tile')).toHaveCount(6);
       // The virtual lists draw only their windows: 7 of 240 channels, 6 of 9 categories.
       await expect(page.locator('[data-testid=channels] .z-row')).toHaveCount(7);
@@ -240,7 +241,7 @@ test.describe('the component gallery (pnpm dev, ?screen=gallery)', () => {
     await expect(gallery).toHaveAttribute('data-dir', 'rtl');
     await expect(page.locator('.gallery__title')).toHaveText('المكوّنات');
     await expect(gallery).toContainText('240 قناةً');
-    await expect(button).toHaveText('English');
+    await expect(button).toHaveText('Français');
     // The focus stayed put, and the layout mirrored around it: the switch is now at the left end.
     await expect(gallery).toHaveAttribute('data-zone', 'language');
     await expect(gallery).toHaveAttribute('data-index', '0');
@@ -258,6 +259,16 @@ test.describe('the component gallery (pnpm dev, ?screen=gallery)', () => {
     await page.keyboard.press('ArrowLeft');
     await expect(button).toHaveAttribute('data-state', 'focused');
 
+    // Then French in the TV's region (step 84c), left to right again, offering English.
+    await page.keyboard.press('Enter');
+    await expect(html).toHaveAttribute('dir', 'ltr');
+    await expect(html).toHaveAttribute('lang', 'fr-US');
+    await expect(gallery).toHaveAttribute('data-language', 'fr');
+    await expect(gallery).toContainText('240 chaînes');
+    await expect(button).toHaveText('English');
+    await expect(button).toHaveAttribute('data-state', 'focused');
+    expect((await box(page.getByTestId('channels'))).x).toBeLessThan((await box(page.getByTestId('tile-0'))).x);
+
     // And back to English, the TV's own locale.
     await page.keyboard.press('Enter');
     await expect(html).toHaveAttribute('dir', 'ltr');
@@ -273,9 +284,9 @@ test.describe('the component gallery (pnpm dev, ?screen=gallery)', () => {
     expect(errors).toEqual([]);
   });
 
-  test('switches from Arabic to English in the TV’s region, and from en-XA to Arabic', async ({ page }) => {
+  test('switches from Arabic to French in the TV’s region, and from en-XA to Arabic', async ({ page }) => {
     for (const [locale, tag, language] of [
-      ['ar-SA', 'en-SA', 'en'],
+      ['ar-SA', 'fr-SA', 'fr'],
       ['en-XA', 'ar', 'ar'],
     ] as const) {
       const gallery = await openGallery(page, locale);
