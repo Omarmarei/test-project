@@ -2,10 +2,16 @@ import type { VNode } from 'preact';
 import { LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
-import { describe, expect, it } from 'vitest';
+import { englishLegal } from '@lablo/protocol/legal-en';
+import { afterEach, describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
+import { arabicLegal } from '../i18n/ar';
+import { ES } from '../i18n/es';
+import { FR } from '../i18n/fr';
+import { LEGAL, LOADED } from '../i18n/loaded';
 import { ABOUT_DOC_SCREEN, ABOUT_INFO_SCREEN, ABOUT_ROWS, ABOUT_SCREEN, DOC_BUTTONS, createAboutPage } from './about-page';
 import { AboutDocView, AboutInfoView, AboutListView, aboutRowText, paragraphPieces } from './AboutPage';
+import { legalText } from './legal-text';
 import { SETTINGS_VISIBLE } from './settings-window';
 
 /**
@@ -223,5 +229,72 @@ describe('the about views', () => {
     expect(en.t('onboarding.privacyNote')).toContain(`"${en.t('settings.about')}"`);
     expect(ar.t('onboarding.privacyNote')).toContain(`«${ar.t('settings.about')}»`);
     expect(en.t('settings.about')).toBe('About Lablo');
+  });
+});
+
+describe("the about pages in the page's language (RELAY step 84e1: each language's text rides its file)", () => {
+  const kept = { en: LEGAL.en, ar: LEGAL.ar };
+  afterEach(() => {
+    LEGAL.en = kept.en;
+    LEGAL.ar = kept.ar;
+    delete LEGAL.fr;
+    delete LEGAL.es;
+    delete LOADED.fr;
+    delete LOADED.es;
+  });
+
+  it('reads English in French and Spanish, which have no legal text of their own yet (step 84e3), the draft mark too', () => {
+    LOADED.fr = FR;
+    LOADED.es = ES;
+    for (const tag of ['fr-CA', 'es-US']) {
+      const i18n = appI18n(tag, { isolate: false });
+      expect(i18n.locale.language, tag).toBe(tag.slice(0, 2));
+      expect(legalText(i18n.locale.language).lang).toBe('en');
+      const view = AboutDocView({ i18n, doc: 'terms', page: 0, pages: 6, button: () => idle });
+      expect(textOf(byTestId(view, 'about-doc-title')[0]), tag).toBe('Terms of use');
+      expect(textOf(byTestId(view, 'about-draft')[0]), tag).toBe(LEGAL_DRAFT_MARK.en);
+      expect(aboutRowText(i18n, 'privacy').name, tag).toBe('Privacy policy');
+    }
+  });
+
+  it("reads a language's own text once its file has brought one, and English's until then (the draft mark follows the text)", () => {
+    LOADED.fr = FR;
+    const fr = appI18n('fr-CA', { isolate: false });
+    LEGAL.fr = (facts) => {
+      const english = englishLegal(facts);
+      return { lang: 'en', chrome: english.chrome, docs: { terms: { title: 'MARK-TERMS', sections: english.docs.terms.sections }, privacy: english.docs.privacy } };
+    };
+    expect(textOf(byTestId(AboutDocView({ i18n: fr, doc: 'terms', page: 0, pages: 6, button: () => idle }), 'about-doc-title')[0])).toBe('MARK-TERMS');
+    // Arabic before ar.js has brought its text: English's, with English's mark.
+    delete LEGAL.ar;
+    const view = AboutDocView({ i18n: ar, doc: 'privacy', page: 0, pages: 8, button: () => idle });
+    expect(textOf(byTestId(view, 'about-doc-title')[0])).toBe('Privacy policy');
+    expect(textOf(byTestId(view, 'about-draft')[0])).toBe('Draft for counsel');
+    expect(textOf(byTestId(AboutInfoView({ i18n: ar, version: null, button: () => idle }), 'about-draft')[0])).toBe('Draft for counsel');
+    LEGAL.ar = arabicLegal;
+    expect(textOf(byTestId(AboutInfoView({ i18n: ar, version: null, button: () => idle }), 'about-draft')[0])).toBe(LEGAL_DRAFT_MARK.ar);
+  });
+
+  it("writes each text from the facts the web's pages quote, and counts the pages from English's", () => {
+    expect(legalText('en').docs).toEqual(LEGAL_DOCS.en);
+    expect(legalText('ar').docs).toEqual(LEGAL_DOCS.ar);
+    expect(setup().page.pages('privacy')).toBe(LEGAL_DOCS.en.privacy.sections.length);
+    LEGAL.en = (facts) => {
+      const english = englishLegal(facts);
+      return { lang: 'en', chrome: english.chrome, docs: { terms: english.docs.terms, privacy: { title: 'x', sections: english.docs.privacy.sections.slice(0, 3) } } };
+    };
+    expect(setup().page.pages('privacy')).toBe(3);
+  });
+
+  it('shows an empty page, never a crash, with no text at all (main keeps English before Settings opens, so it never happens)', () => {
+    delete LEGAL.en;
+    delete LEGAL.ar;
+    const view = AboutDocView({ i18n: ar, doc: 'terms', page: 0, pages: 0, button: () => idle });
+    expect(textOf(byTestId(view, 'about-doc-title')[0])).toBe('');
+    expect(textOf(byTestId(view, 'about-heading')[0])).toBe('');
+    expect(textOf(byTestId(view, 'about-page-of')[0])).toBe('');
+    expect(setup().page.pages('terms')).toBe(0);
+    expect(aboutRowText(en, 'info')).toEqual({ name: '', hint: '' });
+    expect(legalText('en').lang).toBe('en');
   });
 });

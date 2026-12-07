@@ -1,0 +1,93 @@
+/**
+ * The legal text's shared part (RELAY steps 40d and 84e1): the types, the draft's flag and mark,
+ * and the facts both languages quote (the contact address, the retention numbers). The words are
+ * in ./legal-en.ts and ./legal-ar.ts, one file per language, each a function of `LEGAL_FACTS` that
+ * imports only types from here. ./legal.ts puts them together for the web app (`/terms`, `/privacy`,
+ * the home and buy pages); the TV takes each language's text with its language's file (Settings ›
+ * "About Lablo": English with en-settings.js, Arabic with ar.js), so settings.js holds only this file.
+ *
+ * THE TEXT IS A FACTUAL DRAFT FOR COUNSEL (Omar's answer, leg 153): it says what the app and the
+ * servers do today (architecture.md §3: what is kept, for how long), in plain words, and every
+ * page of it carries `LEGAL_DRAFT_MARK` while `LEGAL_DRAFT` is true. Counsel's text replaces it
+ * before launch (the legal track, PLAN.md §7); that edit sets `LEGAL_DRAFT` to false. The release
+ * check (`tools/build/src/legal-gate.ts`, `pnpm build:tv --release`) refuses a build while it is
+ * true, and a unit test ties the privacy text to the retention numbers below.
+ *
+ * Plain data: this module imports NOTHING (an e2e spec, the web app and the TV read it; zod stays
+ * out of the TV's settings.js).
+ */
+
+export type LegalLang = 'en' | 'ar';
+export type LegalDocId = 'terms' | 'privacy';
+
+/** True while the text is the draft. Counsel's final text sets it to false. */
+export const LEGAL_DRAFT = true;
+
+/** The mark every page of a draft carries, per language. */
+export const LEGAL_DRAFT_MARK: Readonly<Record<LegalLang, string>> = { en: 'Draft for counsel', ar: 'مسودة للمراجعة القانونية' };
+
+/** The day this text was last written (ISO date), shown on the web pages. */
+export const LEGAL_UPDATED = '2026-11-25';
+
+/** Where to write about the terms, the privacy policy or an infringement notice (public on purpose). */
+export const LEGAL_CONTACT = 'lablo.iptv@gmail.com';
+
+/** How long the servers keep what they keep, in days (architecture.md §3.2 "Retention"); the privacy text says the same numbers. */
+export const RETENTION_DAYS = { backup: 180, telemetry: 90, report: 30 } as const;
+
+/** How long an email address that was never confirmed is kept, in hours (RELAY step 83c; the server's `SUBSCRIBE_CONFIRM_MS`). */
+export const EMAIL_CONFIRM_HOURS = 48;
+
+/** The facts the texts quote, which each language's text is written from (./legal-en.ts, ./legal-ar.ts). */
+export interface LegalFacts {
+  readonly contact: string;
+  readonly retention: { readonly [K in keyof typeof RETENTION_DAYS]: number };
+  readonly confirmHours: number;
+}
+
+export const LEGAL_FACTS: LegalFacts = { contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS };
+
+export interface LegalSection {
+  readonly heading: string;
+  readonly paragraphs: readonly string[];
+}
+
+export interface LegalDoc {
+  readonly title: string;
+  readonly sections: readonly LegalSection[];
+}
+
+/** The words around the documents on the TV (the page's buttons and counter) and on the web. */
+export interface LegalChrome {
+  /** The "About Lablo" page's title. */
+  readonly about: string;
+  readonly aboutLine: string;
+  readonly disclaimer: readonly string[];
+  /** Others' data the app ships, as their licences ask (step 69c2: GeoNames' cities, CC BY 4.0). */
+  readonly credits: readonly string[];
+  readonly version: string;
+  readonly terms: string;
+  readonly termsHint: string;
+  readonly privacy: string;
+  readonly privacyHint: string;
+  readonly previous: string;
+  readonly next: string;
+  readonly close: string;
+  /** "Page 2 of 6". */
+  readonly pageOf: (n: number, total: number) => string;
+  readonly updated: string;
+  readonly contact: string;
+  readonly switchTo: string;
+  readonly switchLabel: string;
+}
+
+/** One language's legal text: its two documents and the words around them. */
+export interface LegalText {
+  /** The language it is written in. */
+  readonly lang: LegalLang;
+  readonly docs: Readonly<Record<LegalDocId, LegalDoc>>;
+  readonly chrome: LegalChrome;
+}
+
+/** A language's legal text, written from the facts (./legal-en.ts's `englishLegal`, ./legal-ar.ts's `arabicLegal`). */
+export type LegalTexts = (facts: LegalFacts) => LegalText;

@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DRAFT_PHRASES, LEGAL_FILE, checkLegalRelease, legalReleaseProblems } from './legal-gate';
+import { DRAFT_PHRASES, LEGAL_DIR, LEGAL_FILE, checkLegalRelease, draftPhraseProblems, legalReleaseProblems, legalTextFiles } from './legal-gate';
 
 /**
  * The release check of the legal text (RELAY step 40d): a build with `--release` (and step 45's
@@ -53,17 +54,46 @@ describe('the legal release check', () => {
     expect(problems).toHaveLength(4);
   });
 
-  it('judges the real file as it is: refused exactly while LEGAL_DRAFT is true', () => {
+  it("reads every language's file, the tests aside (step 84e1: the text is in parts)", () => {
+    expect(LEGAL_FILE).toBe(`${LEGAL_DIR}legal-common.ts`);
+    expect(legalTextFiles(['legal.ts', 'legal-en.ts', 'legal.test.ts', 'legal-common.ts', 'rules.ts', 'legal-fr.ts', 'legal-en.test.ts', 'legal-ar.ts'])).toEqual(['legal-ar.ts', 'legal-common.ts', 'legal-en.ts', 'legal-fr.ts', 'legal.ts']);
+    expect(draftPhraseProblems('x/legal-fr.ts', "const T = 'It will be named here.';")).toEqual(['x/legal-fr.ts still says "will be named": a placeholder that waits for counsel']);
+    expect(draftPhraseProblems('x/legal-fr.ts', '// will be named\nconst T = 1;')).toEqual([]);
+  });
+
+  it("refuses a placeholder in any language's file of a repo, the flag false, and passes the final text", () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'legal-gate-'));
+    try {
+      mkdirSync(path.join(root, LEGAL_DIR), { recursive: true });
+      const write = (name: string, text: string): void => writeFileSync(path.join(root, LEGAL_DIR, name), text);
+      write('legal-common.ts', FINAL);
+      write('legal-en.ts', "const T = 'Counsel wrote this.';\n");
+      write('legal.test.ts', "const T = 'It will be named in a test, which is no text.';\n");
+      write('rules.ts', "const T = 'before launch, not legal text';\n");
+      expect(checkLegalRelease(root)).toEqual([]);
+      write('legal-fr.ts', "const T = 'Le texte final, before launch.';\n");
+      expect(checkLegalRelease(root)).toEqual([`${LEGAL_DIR}legal-fr.ts still says "before launch": a placeholder that waits for counsel`]);
+      write('legal-common.ts', FINAL.replace('= false', '= true'));
+      expect(checkLegalRelease(root)).toHaveLength(2);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('judges the real files as they are: refused exactly while LEGAL_DRAFT is true', () => {
     const root = path.resolve(import.meta.dirname, '../../..');
     const source = readFileSync(path.join(root, LEGAL_FILE), 'utf8');
     const draft = /export const LEGAL_DRAFT = true;/.test(source);
     const problems = checkLegalRelease(root);
     expect(problems.length > 0).toBe(draft);
     if (draft) expect(problems[0]).toContain('still the draft for counsel');
-    // The draft text carries its placeholders, so a flag flipped alone still fails.
-    const flipped = legalReleaseProblems(source.replace('LEGAL_DRAFT = true', 'LEGAL_DRAFT = false'));
-    expect(flipped.some((p) => p.includes('before launch'))).toBe(true);
-    expect(flipped.some((p) => p.includes('will be named'))).toBe(true);
+    // The draft text carries its placeholders (the English's), so a flag flipped alone still fails.
+    const flipped = problems.filter((p) => !p.includes('still the draft for counsel'));
+    if (draft) {
+      expect(flipped).toContain(`${LEGAL_DIR}legal-en.ts still says "before launch": a placeholder that waits for counsel`);
+      expect(flipped).toContain(`${LEGAL_DIR}legal-en.ts still says "will be named": a placeholder that waits for counsel`);
+    }
+    expect(legalReleaseProblems(source.replace('LEGAL_DRAFT = true', 'LEGAL_DRAFT = false'))).toEqual([]);
   });
 
   it('stops `build:tv --release` before it builds anything while the text is a draft', () => {

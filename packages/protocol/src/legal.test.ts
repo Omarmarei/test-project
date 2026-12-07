@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { LegalDocId, LegalLang } from './legal';
-import { EMAIL_CONFIRM_HOURS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_UPDATED, RETENTION_DAYS, legalDoc } from './legal';
+import type { LegalDocId, LegalFacts, LegalLang } from './legal';
+import { EMAIL_CONFIRM_HOURS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_FACTS, LEGAL_UPDATED, RETENTION_DAYS, legalDoc } from './legal';
+import { arabicLegal } from './legal-ar';
+import { englishLegal } from './legal-en';
 
 /**
  * The terms and the privacy policy (RELAY step 40d): both languages say the same things, in
@@ -134,9 +136,31 @@ describe('the legal text (RELAY step 40d)', () => {
     expect(hasArabic(LEGAL_CHROME.ar.pageOf(2, 6))).toBe(true);
   });
 
-  it('imports nothing (the TV settings, the web app and an e2e spec read it; zod stays out of settings.js)', () => {
-    const source = readFileSync(new URL('./legal.ts', import.meta.url), 'utf8');
-    expect(source).not.toMatch(/^\s*import\s/m);
-    expect(source).not.toMatch(/require\(/);
+  it('imports nothing but its own parts: legal-common.ts nothing, each language only its types (step 84e1: the TV takes each with its language file; zod stays out)', () => {
+    const read = (file: string): string => readFileSync(new URL(file, import.meta.url), 'utf8');
+    const imports = (source: string): string[] => source.split('\n').filter((line) => /^\s*(import|export)\s.*\sfrom\s/.test(line) || /require\(/.test(line));
+    expect(imports(read('./legal-common.ts'))).toEqual([]);
+    expect(imports(read('./legal-en.ts'))).toEqual(["import type { LegalChrome, LegalDoc, LegalFacts, LegalText } from './legal-common';"]);
+    expect(imports(read('./legal-ar.ts'))).toEqual(["import type { LegalChrome, LegalDoc, LegalFacts, LegalText } from './legal-common';"]);
+    for (const line of imports(read('./legal.ts'))) expect(line).toMatch(/ from '\.\/legal-(common|en|ar)';$/);
+  });
+
+  it("writes each language's text from the facts it is given, and names its language (step 84e1)", () => {
+    const facts: LegalFacts = { contact: 'legal@example.com', retention: { backup: 11, telemetry: 12, report: 13 }, confirmHours: 14 };
+    for (const [lang, write] of [['en', englishLegal], ['ar', arabicLegal]] as const) {
+      const text = write(facts);
+      expect(text.lang).toBe(lang);
+      const privacy = text.docs.privacy.sections.map((s) => s.paragraphs.join(' ')).join(' ');
+      const terms = text.docs.terms.sections.map((s) => s.paragraphs.join(' ')).join(' ');
+      for (const n of ['11', '12', '13', '14']) expect(privacy).toContain(n);
+      for (const n of [String(RETENTION_DAYS.backup), String(RETENTION_DAYS.telemetry), String(RETENTION_DAYS.report)]) expect(privacy).not.toContain(` ${n} `);
+      expect(terms).toContain('legal@example.com');
+      expect(privacy).toContain('legal@example.com');
+      expect(terms + privacy).not.toContain(LEGAL_CONTACT);
+      expect(text.chrome).toBe(LEGAL_CHROME[lang]);
+      // legal.ts's are written from LEGAL_FACTS.
+      expect(write(LEGAL_FACTS).docs).toEqual(LEGAL_DOCS[lang]);
+    }
+    expect(LEGAL_FACTS).toEqual({ contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS });
   });
 });

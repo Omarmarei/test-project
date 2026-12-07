@@ -16,6 +16,9 @@ import { arabicHelp } from '../apps/tv/src/i18n/help-ar';
 import { englishHelp } from '../apps/tv/src/i18n/help-en';
 import { spanishHelp } from '../apps/tv/src/i18n/help-es';
 import { frenchHelp } from '../apps/tv/src/i18n/help-fr';
+import { LEGAL_FACTS } from '../packages/protocol/src/legal-common';
+import { arabicLegal } from '../packages/protocol/src/legal-ar';
+import { englishLegal } from '../packages/protocol/src/legal-en';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, settingsRow, toSettingsRow } from './settings-rows';
 
@@ -396,6 +399,16 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
         for (const [other] of helps) expect(readFileSync(path.join(copy, other), 'utf8').includes(line), `${line} in ${other}`).toBe(other === file);
         expect(settingsJs, file).not.toContain(line);
         expect(main, file).not.toContain(line);
+      }
+      // So do the terms and the privacy policy (step 84e1): English en-settings.js's, Arabic ar.js's; French and Spanish have none yet (84e3).
+      const legals = [
+        ['en-settings.js', englishLegal],
+        ['ar.js', arabicLegal],
+      ] as const;
+      for (const [file, legal] of legals) {
+        const line = legal(LEGAL_FACTS).docs.privacy.sections[0]!.paragraphs[0]!;
+        expect(line.length, file).toBeGreaterThan(20);
+        for (const other of ['en-settings.js', 'ar.js', 'fr.js', 'es.js', 'settings.js', 'main.js']) expect(readFileSync(path.join(copy, other), 'utf8').includes(line), `${line} in ${other}`).toBe(other === file);
       }
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));

@@ -119,14 +119,23 @@ The harness checks both lines on every engine, each against a control without is
 
 **Consequences.** es.js is 65.7 of its 200 KB; main.js 480.5 of 500 KB on Tizen (+0.1); the lab unchanged at 459.0. A fourth language moves the remote's paths again: in the right-to-left dialog, LEFT from Arabic reaches French, then Spanish, and the gallery's button goes English → Arabic → French → Spanish → English. catalogs.test checks Spanish's keys, arguments, plurals, es-US placeholders and counts, typography and words (no tú forms, "email" or "pulse"; "televisor"); `e2e/language.spec.ts` starts an es-US TV in Spanish.
 
-### Help by language (RELAY step 84e1, first half, 2026-12-07)
-**Decision.** Settings › "Help" rides each language's own file, as its catalog does, and settings.js holds none of it. The legal text follows in 84e1's second half.
+### Help and legal text by language (RELAY step 84e1, 2026-12-07)
+**Decision.** Settings › "Help" and "About Lablo"'s terms and privacy policy ride each language's own file, as its catalog does, and settings.js holds none of either. Help came first (leg 386), the legal text second (leg 387, below).
 - **One file per language:** `apps/tv/src/i18n/help-<language>.ts` (`englishHelp`, `arabicHelp`, `frenchHelp`, `spanishHelp`), each a function of the catalog's names (`HelpNames`) in help-text.ts's shape. Each catalog file re-exports its help (`ar.ts`, `fr.ts`, `es.ts`); English's is re-exported by `en-settings.ts`. `APP_LAZY` holds each in its file.
 - **`HELP` keeps them** (`apps/tv/src/i18n/loaded.ts`, beside `LOADED`): `LANGUAGE_FILES`' loaders set it as the catalog arrives, and main's `settings` loader sets English with `addEnglish`. `helpTopic` reads the page's language and falls back to English, as the catalogs do.
 - **French and Spanish help are drafts** (agents, leg 385), in `DRAFTED_CATALOGS` with their own `CATALOG_DRAFT`. French: « » and `:` with U+00A0. Spanish: “ ”. Codes stay untranslated; Info, Prev, Guide, Audio, Subtitles and CH+/CH− stay as the remote prints them.
 - **Lablo Lab carries no help:** it has no Settings, so its Arabic loader takes the catalog alone and the help is tree-shaken out.
 
 **Consequences.** settings.js 194.9 → 187.4 KB of 200 (Tizen); en-settings.js 25.4 → 28.7, ar.js 83.0 → 87.4, fr.js 71.1, es.js 65.7 → 69.5; main.js 480.6 (+0.1); the lab unchanged at 459.0. help-page.test checks fr and es blocks, codes, quotes and typography; `e2e/help.spec.ts` walks every page in fr-CA and es-US too (each inside the safe area); `e2e/tv-bundle.spec.ts` checks each help line sits in its own file alone.
+
+**The legal half (leg 387).** `packages/protocol/src/legal.ts` is split, and the web keeps its imports:
+- **`legal-common.ts`** imports nothing: the types, `LEGAL_DRAFT` and `LEGAL_DRAFT_MARK`, the contact address, the retention numbers and `LEGAL_FACTS` (the facts the texts quote). settings.js holds only this part.
+- **`legal-en.ts` and `legal-ar.ts`** hold each language's documents and chrome (GeoNames' credit included) as one function of the facts (`englishLegal`, `arabicLegal`), importing only types. A module shared by two lazy files would be a chunk of its own, which the TV's loader can't load: the build refuses it.
+- **`legal.ts`** re-exports the common part and puts both languages together (`LEGAL_DOCS`, `LEGAL_CHROME`, `legalDoc`) for the web pages and the tests. No TV file holds it.
+- **On the TV, `LEGAL`** (loaded.ts, beside `HELP`) keeps each language's function: English from en-settings.js (main's `settings` loader), Arabic from ar.js (`LANGUAGE_FILES`' loader, `withTexts`). `legalText(language)` (settings/legal-text.ts) reads the page's language with English as the fallback; French and Spanish read English's until counsel's text arrives (84e3). The text names its language (`lang`), and the draft's mark follows it. Lablo Lab keeps no legal text.
+- **The release gate** (`tools/build/src/legal-gate.ts`) reads the flag in legal-common.ts and looks for counsel's placeholders in every `legal*.ts` but the tests, so 84e3's French and Spanish files are covered when they land.
+
+**Consequences (legal half).** settings.js 187.4 → 173.6 KB of 200 (Tizen; with help, 194.9 → 173.6 for the step); en-settings.js 28.7 → 34.6, ar.js 87.4 → 96.1; main.js 480.7; the lab unchanged at 459.0. legal.test checks each file's imports and that each text is written from the facts; about-page.test checks the page's language, the English fallback, the mark and the page count; `e2e/about.spec.ts` walks a French TV too (English text, French Settings); `e2e/tv-bundle.spec.ts` checks each language's legal line sits in its own file alone.
 
 ### Reversing the digit default
 Set `DEFAULT_DIGITS = 'arab'` in `packages/ui/src/i18n/format.ts`, or pass `{ digits: 'arab' }` from a settings screen through `resolveLocale`. Nothing else changes: the formatters, tests and fonts (U+0660–066C are in the Arabic subset) already handle it.

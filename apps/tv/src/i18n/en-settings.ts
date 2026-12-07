@@ -6,13 +6,15 @@
  * nothing. ./en-licence.test.ts checks by the sources which file reads each key. Arabic keeps
  * every key in ./ar.ts.
  *
- * Settings › "Help" in English rides this file too (RELAY step 84e1: ./help-en.ts, which main keeps
- * in `HELP`), as each other language's help rides its catalog's file.
+ * Settings › "Help" and "About Lablo"'s terms and privacy policy in English ride this file too (RELAY
+ * step 84e1: ./help-en.ts and @lablo/protocol's legal-en.ts, which main keeps in `HELP` and
+ * `LEGAL`), as each other language's ride its catalog's file.
  *
- * Imports only the help, which imports only types: the root project type-checks test/ and e2e/
+ * Imports only those two, which import only types: the root project type-checks test/ and e2e/
  * without JSX (./loaded.ts).
  */
 export { englishHelp } from './help-en';
+export { englishLegal } from '@lablo/protocol/legal-en';
 
 export const EN_SETTINGS = {
   // The guide.
@@ -193,7 +195,7 @@ export const EN_SETTINGS = {
   'settings.connectionHint': 'Is it the app or your provider?',
   'settings.help': 'Help',
   'settings.helpHint': "Adding a source, error codes, the remote's keys and support",
-  // "About Lablo" (step 40d): the row; its pages' words are in packages/protocol/src/legal.ts (settings.js only).
+  // "About Lablo" (step 40d): the row; its pages' words are in packages/protocol/src/legal-en.ts (this file's, step 84e1).
   'settings.about': 'About Lablo',
   'settings.aboutHint': 'The version, the terms of use and the privacy policy',
   'settings.licenceHint': 'Your trial or licence, and the TVs on it',

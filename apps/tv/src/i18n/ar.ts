@@ -1,7 +1,8 @@
 import type { MessageKey } from './en';
 
-/** Settings › "Help" in Arabic rides this file too (RELAY step 84e1: ./help-ar.ts). */
+/** Settings › "Help" and "About Lablo"'s terms and privacy policy in Arabic ride this file too (RELAY step 84e1: ./help-ar.ts, @lablo/protocol's legal-ar.ts). */
 export { arabicHelp } from './help-ar';
+export { arabicLegal } from '@lablo/protocol/legal-ar';
 
 /**
  * The Arabic catalog (Modern Standard Arabic, for the GCC). Plurals give all six forms: zero,
