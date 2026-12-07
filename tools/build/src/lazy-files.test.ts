@@ -17,8 +17,8 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
         { file: 'settings.js', only: ['apps/tv/src/settings/', 'packages/protocol/src/legal-common.ts'] },
         { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts', 'apps/tv/src/i18n/help-en.ts', 'packages/protocol/src/legal-en.ts'] },
         { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/i18n/help-ar.ts', 'packages/protocol/src/legal-ar.ts'] },
-        { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/help-fr.ts'] },
-        { file: 'es.js', only: ['apps/tv/src/i18n/es.ts', 'apps/tv/src/i18n/help-es.ts'] },
+        { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/help-fr.ts', 'packages/protocol/src/legal-fr.ts'] },
+        { file: 'es.js', only: ['apps/tv/src/i18n/es.ts', 'apps/tv/src/i18n/help-es.ts', 'packages/protocol/src/legal-es.ts'] },
         { file: 'cities.js', only: ['apps/tv/src/cities/'] },
         { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts', 'packages/core/src/qr.licence.ts'] },
         { file: 'remote.js', only: ['apps/tv/src/remote/', 'apps/tv/src/i18n/en-remote.ts', 'packages/core/src/qr.ts'] },
@@ -89,21 +89,25 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
     ]);
   });
 
-  it('names the legal text when main.js holds it (step 40d), each part by the file that may (step 84e1)', () => {
-    const modules = [...MAIN, at('packages/protocol/src/legal-common.ts'), at('packages/protocol/src/legal-en.ts'), at('packages/protocol/src/legal-ar.ts'), at('packages/protocol/src/legal-other.ts')];
+  it('names the legal text when main.js holds it (step 40d), each part by the file that may (steps 84e1 and 84e3)', () => {
+    const modules = [...MAIN, at('packages/protocol/src/legal-common.ts'), at('packages/protocol/src/legal-en.ts'), at('packages/protocol/src/legal-ar.ts'), at('packages/protocol/src/legal-fr.ts'), at('packages/protocol/src/legal-es.ts'), at('packages/protocol/src/legal-other.ts')];
     expect(lazyProblems({ modules, lazy: files() }, APP_LAZY, ROOT)).toEqual([
       'packages/protocol/src/legal-common.ts is in main.js: something main.js holds imports it statically (only the import() that loads settings.js may)',
       'packages/protocol/src/legal-en.ts is in main.js: something main.js holds imports it statically (only the import() that loads en-settings.js may)',
       'packages/protocol/src/legal-ar.ts is in main.js: something main.js holds imports it statically (only the import() that loads ar.js may)',
+      'packages/protocol/src/legal-fr.ts is in main.js: something main.js holds imports it statically (only the import() that loads fr.js may)',
+      'packages/protocol/src/legal-es.ts is in main.js: something main.js holds imports it statically (only the import() that loads es.js may)',
     ]);
   });
 
   it("names a language's legal text that settings.js or another language's file holds (step 84e1)", () => {
-    const build = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts', 'packages/protocol/src/legal-common.ts', 'packages/protocol/src/legal-en.ts']), lazy('en-settings.js', ['apps/tv/src/i18n/en-settings.ts', 'packages/protocol/src/legal-en.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts', 'packages/protocol/src/legal-ar.ts', 'packages/protocol/src/legal-common.ts']), lazy('fr.js', ['packages/protocol/src/legal-ar.ts']), lazy('es.js'), lazy('cities.js'), lazy('licence.js'), lazy('remote.js'), lazy('startup.js')] };
+    const build = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts', 'packages/protocol/src/legal-common.ts', 'packages/protocol/src/legal-en.ts']), lazy('en-settings.js', ['apps/tv/src/i18n/en-settings.ts', 'packages/protocol/src/legal-en.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts', 'packages/protocol/src/legal-ar.ts', 'packages/protocol/src/legal-common.ts']), lazy('fr.js', ['packages/protocol/src/legal-ar.ts', 'packages/protocol/src/legal-fr.ts', 'packages/protocol/src/legal-es.ts']), lazy('es.js', ['packages/protocol/src/legal-es.ts', 'packages/protocol/src/legal-fr.ts']), lazy('cities.js'), lazy('licence.js'), lazy('remote.js'), lazy('startup.js')] };
     expect(lazyProblems(build, APP_LAZY, ROOT)).toEqual([
       'packages/protocol/src/legal-en.ts is in settings.js: something settings.js holds imports it statically (only the import() that loads en-settings.js may)',
       'packages/protocol/src/legal-common.ts is in ar.js: something ar.js holds imports it statically (only the import() that loads settings.js may)',
       'packages/protocol/src/legal-ar.ts is in fr.js: something fr.js holds imports it statically (only the import() that loads ar.js may)',
+      'packages/protocol/src/legal-es.ts is in fr.js: something fr.js holds imports it statically (only the import() that loads es.js may)',
+      'packages/protocol/src/legal-fr.ts is in es.js: something es.js holds imports it statically (only the import() that loads fr.js may)',
     ]);
   });
 

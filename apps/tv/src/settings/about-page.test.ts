@@ -1,13 +1,13 @@
 import type { VNode } from 'preact';
-import { LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
+import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
 import { englishLegal } from '@lablo/protocol/legal-en';
 import { afterEach, describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
 import { arabicLegal } from '../i18n/ar';
-import { ES } from '../i18n/es';
-import { FR } from '../i18n/fr';
+import { ES, spanishLegal } from '../i18n/es';
+import { FR, frenchLegal } from '../i18n/fr';
 import { LEGAL, LOADED } from '../i18n/loaded';
 import { ABOUT_DOC_SCREEN, ABOUT_INFO_SCREEN, ABOUT_ROWS, ABOUT_SCREEN, DOC_BUTTONS, createAboutPage } from './about-page';
 import { AboutDocView, AboutInfoView, AboutListView, aboutRowText, paragraphPieces } from './AboutPage';
@@ -223,6 +223,31 @@ describe('the about views', () => {
     ]);
   });
 
+  it("names its rows, its pages' buttons and the support button with the catalog's own words, in every language (step 84e3)", () => {
+    LOADED.fr = FR;
+    LOADED.es = ES;
+    try {
+      const NB = String.fromCharCode(0xa0);
+      const fr = appI18n('fr-CA', { isolate: false });
+      const es = appI18n('es-US', { isolate: false });
+      for (const [lang, i18n] of [['en', en], ['ar', ar], ['fr', fr], ['es', es]] as const) {
+        const chrome = LEGAL_CHROME[lang];
+        expect(chrome.about, lang).toBe(i18n.t('settings.about'));
+        expect(chrome.close, lang).toBe(i18n.t('action.close'));
+      }
+      expect(legalDoc('fr', 'privacy').sections[5]!.paragraphs[0]).toContain(`«${NB}${fr.t('settings.report')}${NB}»`);
+      expect(legalDoc('es', 'privacy').sections[5]!.paragraphs[0]).toContain(`“${es.t('settings.report')}”`);
+      // The settings each text sends the viewer to are the catalog's Settings.
+      expect(legalDoc('fr', 'privacy').sections[2]!.paragraphs[1]).toContain('dans les Paramètres');
+      expect(fr.t('settings.title')).toBe('Paramètres');
+      expect(legalDoc('es', 'privacy').sections[2]!.paragraphs[1]).toContain('en Configuración');
+      expect(es.t('settings.title')).toBe('Configuración');
+    } finally {
+      delete LOADED.fr;
+      delete LOADED.es;
+    }
+  });
+
   it("quotes the screen's own words: the support button's name, and the onboarding note's row name", () => {
     expect(legalDoc('en', 'privacy').sections[5]!.paragraphs[0]).toContain(`"${en.t('settings.report')}"`);
     expect(legalDoc('ar', 'privacy').sections[5]!.paragraphs[0]).toContain(`«${ar.t('settings.report')}»`);
@@ -243,7 +268,34 @@ describe("the about pages in the page's language (RELAY step 84e1: each language
     delete LOADED.es;
   });
 
-  it('reads English in French and Spanish, which have no legal text of their own yet (step 84e3), the draft mark too', () => {
+  it('reads French and Spanish in their own words once their files have brought them (step 84e3), the draft mark and the buttons too', () => {
+    LOADED.fr = FR;
+    LOADED.es = ES;
+    LEGAL.fr = frenchLegal;
+    LEGAL.es = spanishLegal;
+    for (const [tag, lang] of [['fr-CA', 'fr'], ['es-US', 'es']] as const) {
+      const i18n = appI18n(tag, { isolate: false });
+      expect(i18n.locale.language, tag).toBe(lang);
+      expect(legalText(i18n.locale.language).lang).toBe(lang);
+      expect(legalText(i18n.locale.language).docs).toEqual(LEGAL_DOCS[lang]);
+      const view = AboutDocView({ i18n, doc: 'terms', page: 1, pages: 6, button: () => idle });
+      expect(textOf(byTestId(view, 'about-doc-title')[0]), tag).toBe(legalDoc(lang, 'terms').title);
+      expect(textOf(byTestId(view, 'about-heading')[0]), tag).toBe(legalDoc(lang, 'terms').sections[1]!.heading);
+      expect(textOf(byTestId(view, 'about-draft')[0]), tag).toBe(LEGAL_DRAFT_MARK[lang]);
+      expect(textOf(byTestId(view, 'about-page-of')[0]), tag).toBe(LEGAL_CHROME[lang].pageOf(2, 6));
+      // The buttons are the text's own words, the catalog's in its language.
+      const label = (id: string): unknown => propsOf(walk(view).find((v) => propsOf(v)['testId'] === id))['label'];
+      expect(label('about-close'), tag).toBe(i18n.t('action.close'));
+      expect(label('about-next'), tag).toBe(LEGAL_CHROME[lang].next);
+      expect(label('about-previous'), tag).toBe(LEGAL_CHROME[lang].previous);
+      expect(aboutRowText(i18n, 'privacy').name, tag).toBe(LEGAL_CHROME[lang].privacy);
+      const info = AboutInfoView({ i18n, version: null, button: () => idle });
+      expect(textOf(byTestId(info, 'about-draft')[0]), tag).toBe(LEGAL_DRAFT_MARK[lang]);
+    }
+    expect(textOf(byTestId(AboutDocView({ i18n: appI18n('fr-CA', { isolate: false }), doc: 'privacy', page: 0, pages: 8, button: () => idle }), 'about-doc-title')[0])).toBe('Politique de confidentialité');
+  });
+
+  it('reads English in French and Spanish until their files have brought their text, the draft mark too', () => {
     LOADED.fr = FR;
     LOADED.es = ES;
     for (const tag of ['fr-CA', 'es-US']) {
@@ -278,6 +330,10 @@ describe("the about pages in the page's language (RELAY step 84e1: each language
   it("writes each text from the facts the web's pages quote, and counts the pages from English's", () => {
     expect(legalText('en').docs).toEqual(LEGAL_DOCS.en);
     expect(legalText('ar').docs).toEqual(LEGAL_DOCS.ar);
+    LEGAL.fr = frenchLegal;
+    LEGAL.es = spanishLegal;
+    expect(legalText('fr').docs).toEqual(LEGAL_DOCS.fr);
+    expect(legalText('es').docs).toEqual(LEGAL_DOCS.es);
     expect(setup().page.pages('privacy')).toBe(LEGAL_DOCS.en.privacy.sections.length);
     LEGAL.en = (facts) => {
       const english = englishLegal(facts);

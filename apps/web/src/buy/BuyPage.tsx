@@ -44,7 +44,7 @@ export interface BuyPageProps {
   readonly paid?: boolean;
   /** Support's address, for a lost code. */
   readonly contact: string;
-  /** The legal pages' titles in `lang`, or in `legalLang` where the text isn't in `lang` yet (French and Spanish until step 84e3). */
+  /** The legal pages' titles in `lang`, or in `legalLang` where the text isn't in `lang` (French and Spanish until step 84e3; none since). */
   readonly terms: string;
   readonly privacy: string;
   readonly legalLang?: string;

@@ -1,8 +1,8 @@
 /**
  * The landing page `/` (RELAY step 83a): what Lablo is, how it works, the stores' links and the
- * privacy note, in the site's four languages (French and Spanish quote the legal text in English
- * until step 84e3, each such part marked `lang="en"`). A plain page, as the legal ones: no cookie, nothing loaded
- * from another host, and no script of its own but the email updates' sign-up (`SubscribeForm`,
+ * privacy note, in the site's four languages (each quoting the legal text in its own since step
+ * 84e3; a part quoted in another language would be marked with its `lang`). A plain page, as the
+ * legal ones: no cookie, nothing loaded from another host, and no script of its own but the email updates' sign-up (`SubscribeForm`,
  * step 83c2), which posts to this origin only. What Lablo is and the privacy note are legal.ts's own
  * sentences (one source with the TV's "About Lablo" and `/terms`, `/privacy`), so the page makes no
  * claim of its own for counsel. A store with no page yet (`storePages`: none before step 34) shows
@@ -58,7 +58,7 @@ function Store({ lang, platform, name, url }: { readonly lang: Lang; readonly pl
 
 export function HomePage({ lang, stores }: { readonly lang: Lang; readonly stores: StorePages }): ReactNode {
   const legal = legalLangOf(lang);
-  // The legal text's own language where it isn't the page's (French and Spanish until step 84e3).
+  // The legal text's own language where it isn't the page's (French and Spanish until step 84e3; none since).
   const legalTag = legal === lang ? undefined : legal;
   const chrome = LEGAL_CHROME[legal];
   const quotes = homeQuotes(legal);
@@ -127,7 +127,8 @@ export function HomePage({ lang, stores }: { readonly lang: Lang; readonly store
               </a>
             </li>
             <li lang={legalTag}>
-              {chrome.contact}:{' '}
+              {chrome.contact}
+              {chrome.colon}{' '}
               <a href={`mailto:${LEGAL_CONTACT}`} dir="ltr" data-testid="home-contact">
                 {LEGAL_CONTACT}
               </a>

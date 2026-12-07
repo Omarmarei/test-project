@@ -152,6 +152,7 @@ const CHROME: LegalChrome = {
   pageOf: (n, total) => `صفحة ${n} من ${total}`,
   updated: 'آخر تحديث',
   contact: 'التواصل',
+  colon: ':',
 };
 
 export function arabicLegal(k: LegalFacts): LegalText {

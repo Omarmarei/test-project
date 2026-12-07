@@ -12,12 +12,14 @@ import type { BundleResult } from './bundle';
  * The terms and the privacy policy (step 40d), shared with the web app, in parts since step 84e1:
  * the types and the facts the texts quote, which only the settings read, so only settings.js may
  * hold them, and each language's text, which only its language's file may hold (English
- * en-settings.js's, Arabic ar.js's). legal.ts, which puts the languages together for the web app,
+ * en-settings.js's, Arabic ar.js's, French fr.js's and Spanish es.js's, step 84e3). legal.ts, which puts the languages together for the web app,
  * is in no TV file: e2e/tv-bundle.spec.ts looks for each language's lines in every file.
  */
 export const LEGAL_MODULE = 'packages/protocol/src/legal-common.ts';
 export const LEGAL_EN = 'packages/protocol/src/legal-en.ts';
 export const LEGAL_AR = 'packages/protocol/src/legal-ar.ts';
+export const LEGAL_FR = 'packages/protocol/src/legal-fr.ts';
+export const LEGAL_ES = 'packages/protocol/src/legal-es.ts';
 
 export interface LazyFileRule {
   /** The file the build writes (`settings.js`): its entry module's name plus `.js`. */
@@ -44,8 +46,9 @@ export interface LazyRule {
  * - ar.js holds the Arabic catalog (step 61d): main.js keeps English, the fallback, and
  *   apps/tv/src/i18n/index.ts's `loadLanguage`. fr.js and es.js hold the French and Spanish
  *   catalogs the same way (steps 84c and 84d). Each also holds its language's "Help"
- *   (apps/tv/src/i18n/help-<language>.ts, step 84e1), and ar.js the Arabic terms and privacy
- *   policy (packages/protocol/src/legal-ar.ts), so settings.js holds none of either.
+ *   (apps/tv/src/i18n/help-<language>.ts, step 84e1) and its terms and privacy policy
+ *   (packages/protocol/src/legal-<language>.ts, steps 84e1 and 84e3), so settings.js holds none
+ *   of either.
  * - cities.js holds everything under apps/tv/src/cities/ (step 69c1: GeoNames' cities for prayer
  *   times, the country table, the search): main.js keeps apps/tv/src/lazy/cities-file.ts's
  *   `loadCities`, which settings.js asks too.
@@ -73,8 +76,8 @@ export const APP_LAZY: LazyRule = {
     { file: 'settings.js', only: ['apps/tv/src/settings/', LEGAL_MODULE] },
     { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts', 'apps/tv/src/i18n/help-en.ts', LEGAL_EN] },
     { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/i18n/help-ar.ts', LEGAL_AR] },
-    { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/help-fr.ts'] },
-    { file: 'es.js', only: ['apps/tv/src/i18n/es.ts', 'apps/tv/src/i18n/help-es.ts'] },
+    { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/help-fr.ts', LEGAL_FR] },
+    { file: 'es.js', only: ['apps/tv/src/i18n/es.ts', 'apps/tv/src/i18n/help-es.ts', LEGAL_ES] },
     { file: 'cities.js', only: ['apps/tv/src/cities/'] },
     { file: 'licence.js', only: ['apps/tv/src/licence/screens/', 'apps/tv/src/i18n/en-licence.ts', 'packages/platform-tizen/src/samsung-checkout.ts', 'packages/core/src/qr.licence.ts'] },
     { file: 'remote.js', only: ['apps/tv/src/remote/', 'apps/tv/src/i18n/en-remote.ts', 'packages/core/src/qr.ts'] },

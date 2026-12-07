@@ -1,7 +1,8 @@
 import type { MessageKey } from './en';
 
-/** Settings › "Help" in French rides this file too (RELAY step 84e1: ./help-fr.ts). */
+/** Settings › "Help" and "About Lablo"'s terms and privacy policy in French ride this file too (RELAY steps 84e1 and 84e3: ./help-fr.ts, @lablo/protocol's legal-fr.ts). */
 export { frenchHelp } from './help-fr';
+export { frenchLegal } from '@lablo/protocol/legal-fr';
 
 /**
  * The French catalog (Canadian French, for Quebec viewers: RELAY step 84c). Formal "vous" and
