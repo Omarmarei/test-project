@@ -5,7 +5,7 @@ import { phoneCsp } from '../next.config';
 import { t } from '../src/phone/catalog';
 import { LANGS } from '../src/phone/lang';
 import { BUYER_STOP, recipientHash, signedId } from '../src/server/mail-token';
-import { E2E_MAIL_ENV } from '../test/web-db';
+import { E2E_CRON_ENV, E2E_MAIL_ENV } from '../test/web-db';
 import { fits } from './link-pages';
 import { expect, orderPingback, sql, test } from './support';
 
@@ -142,25 +142,37 @@ test('a link of the wrong shape says at once it isn’t valid, with no request; 
 /**
  * Step 87b1 under `next start`: the pingback's `after()` sends the code mail once the answer has
  * gone. Its first try is refused (the memory sender's switch for this address only), the claim is
- * released with a try counted, and the resent pingback sends it; its one-click POST then deletes
- * the row. The order's row goes in the `finally` (its buyer row with it).
+ * released with a try counted; step 87c's daily route (with the cron's bearer only) tries again,
+ * refused once more, and its next run sends it. Its one-click POST then deletes the row. The
+ * order's row goes in the `finally` (its buyer row with it).
  */
-test('an order given with an address: the paid pingback answers OK, then mails the code (refused once, sent on the resend); the mail’s stop works', async ({ request, address }) => {
+test('an order given with an address: the paid pingback answers OK, then mails the code (refused there and by the daily job, sent by its next run); the mail’s stop works', async ({ request, address }) => {
   const email = `e2e-code-mail-${hex(6)}@example.com`;
   const made = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address }, data: { product: 'lifetime', lang: 'en', email } });
   expect(made.status()).toBe(201);
   const { order, code } = (await made.json()) as { order: string; code: string };
-  const tries = () => sql('SELECT 1 FROM "BuyerMail" WHERE "orderId" = $1 AND "mailTries" = 1 AND "mailedAt" IS NULL', [order]);
+  const tries = (n: number) => sql('SELECT 1 FROM "BuyerMail" WHERE "orderId" = $1 AND "mailTries" = $2 AND "mailedAt" IS NULL', [order, n]);
+  // Vercel's cron (step 87c): the only spec that calls it, as it mails every code still due.
+  const daily = (authorization?: string) => request.get('/v1/cron/daily', { headers: authorization === undefined ? {} : { authorization } });
+  const bearer = `Bearer ${E2E_CRON_ENV.CRON_SECRET}`;
   try {
     const switched = (on: boolean) => request.post(`/dev/mail?to=${encodeURIComponent(email)}&refuse=${on ? 1 : 0}`);
     expect((await switched(true)).status()).toBe(200);
     const ref = `e2e-87b1-${hex(6)}`;
     const paid = await orderPingback(request, address, order, 'LABLO_LIFETIME', '0', ref);
     expect([paid.status(), await paid.text()]).toEqual([200, 'OK']);
-    await expect.poll(tries, { timeout: 10_000 }).toBe(1);
+    await expect.poll(() => tries(1), { timeout: 10_000 }).toBe(1);
+    expect((await daily()).status()).toBe(401);
+    expect((await daily(`Bearer ${E2E_CRON_ENV.CRON_SECRET}x`)).status()).toBe(401);
+    expect(await tries(1)).toBe(1);
+    const refusedAgain = await daily(bearer);
+    expect(refusedAgain.status()).toBe(200);
+    expect(((await refusedAgain.json()) as { codeMails: { failed: number } }).codeMails.failed).toBeGreaterThanOrEqual(1);
+    expect(await tries(2)).toBe(1);
     expect((await switched(false)).status()).toBe(200);
-    const again = await orderPingback(request, address, order, 'LABLO_LIFETIME', '0', ref);
-    expect([again.status(), await again.text()]).toEqual([200, 'OK']);
+    const sent = await daily(bearer);
+    expect([sent.status(), sent.headers()['cache-control']]).toEqual([200, 'no-store']);
+    expect(((await sent.json()) as { codeMails: { sent: number } }).codeMails.sent).toBeGreaterThanOrEqual(1);
     const mails = async () => ((await (await request.get(`/dev/mail?to=${encodeURIComponent(email)}`)).json()) as { mails: { text: string; headers: Record<string, string> }[] }).mails;
     await expect.poll(async () => (await mails()).length, { timeout: 10_000 }).toBe(1);
     const [mail] = await mails();

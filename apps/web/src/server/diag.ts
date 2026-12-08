@@ -68,7 +68,7 @@ function isUniqueClash(error: unknown): boolean {
 }
 
 /** Deletes at most `max` reports received `DIAG_TTL_MS` or more ago, the oldest first. How many went. */
-export async function sweepDiag(deps: DiagDeps, now: number, max: number = DIAG_SWEEP_MAX): Promise<number> {
+export async function sweepDiag(deps: Pick<DiagDeps, 'db'>, now: number, max: number = DIAG_SWEEP_MAX): Promise<number> {
   const cutoff = new Date(now - DIAG_TTL_MS);
   return deps.db().$executeRaw`
     DELETE FROM "DiagReport" WHERE "id" IN (

@@ -15,7 +15,8 @@
  * - **Same origin only:** our own page calls these routes, so they send no CORS header.
  * - **Rate limits** per caller address (through `rateKey`, never the address): orders (each makes a
  *   row) and state reads (the page polls).
- * - Unpaid orders are swept after `ORDER_UNPAID_KEPT_MS` by the next order.
+ * - Unpaid orders are swept after `ORDER_UNPAID_KEPT_MS` by the next order and the daily job
+ *   (`sweepUnpaidOrders`).
  * - **The buyer's address, optional** (decision 16, step 87b1): an order given with `email` (and
  *   `gift`) writes a `BuyerMail` row beside it, the code sealed for the code mail (`seal.ts`,
  *   `buyer-mail.ts`), in the same statement; Paymentwall's widget then carries the address. The
@@ -53,8 +54,25 @@ export const SALE_PRICES_ENV = 'LABLO_WEB_PRICES';
 /** Where Paymentwall's widget sends the buyer after paying: our buy page (step 78w3), with `?order=<id>&lang=<lang>`. */
 export const SALE_PAGE_PATH = '/buy';
 
-/** How long an order never paid (nor refunded) is kept: the next order deletes older ones. */
+/** How long an order never paid (nor refunded) is kept: the next order and the daily job delete older ones. */
 export const ORDER_UNPAID_KEPT_MS = 30 * 86_400_000;
+
+/** How many unpaid orders one sweep deletes at most. */
+export const ORDER_SWEEP_MAX = 1000;
+
+/**
+ * Deletes at most `max` orders never paid (nor refunded) made more than `ORDER_UNPAID_KEPT_MS`
+ * ago, the oldest first, and their buyers' rows with them (the foreign key cascades): each order's,
+ * and the daily job's (step 87c). How many went.
+ */
+export function sweepUnpaidOrders(client: PrismaClient, now: number, max: number = ORDER_SWEEP_MAX): Promise<number> {
+  return client.$executeRaw`
+    DELETE FROM "WebOrder" WHERE "id" IN (
+      SELECT "id" FROM "WebOrder"
+      WHERE "paidAt" IS NULL AND "refundedAt" IS NULL AND "createdAt" < ${new Date(now - ORDER_UNPAID_KEPT_MS)}::timestamp(3)
+      ORDER BY "createdAt", "id" LIMIT ${max}
+    )`;
+}
 
 /** An order's body is `{product, lang}`, with an address (254 characters at most) and `gift`: well under this. */
 export const ORDER_BODY_MAX_BYTES = 512;
@@ -338,7 +356,7 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
     });
     return json({ amount: offer.amount, currency: offer.currency, widget }, 201);
   }
-  await client.webOrder.deleteMany({ where: { paidAt: null, refundedAt: null, createdAt: { lt: new Date(now - ORDER_UNPAID_KEPT_MS) } } });
+  await sweepUnpaidOrders(client, now);
   for (let attempt = 1; ; attempt++) {
     const id = newOrderId(deps.random);
     const code = newVoucherCode(deps.random);

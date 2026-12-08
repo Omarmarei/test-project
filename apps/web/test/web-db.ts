@@ -45,6 +45,12 @@ export const E2E_STORE_ENV = {
 export const E2E_MAIL_ENV = { LABLO_MAIL_SECRET: 'e2e-mail-secret-made-up-for-the-tests' } as const;
 
 /**
+ * The cron's secret on the `pnpm e2e:web` server (RELAY step 87c), so the e2e can call the daily
+ * route as Vercel's cron does. Made up for the tests; never a real one.
+ */
+export const E2E_CRON_ENV = { CRON_SECRET: 'e2e-cron-secret-made-up-for-the-tests' } as const;
+
+/**
  * Samsung Checkout's env on the `pnpm e2e:web` run's second server (RELAY step 76a3), so the e2e
  * recomputes the CheckValues the real `POST /v1/licence/samsung` makes. Made up for the tests;
  * never a real DPI key or app. Only that server has it: on it a Samsung purchase would call
