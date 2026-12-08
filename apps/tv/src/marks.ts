@@ -3,11 +3,13 @@
  * channel plays before the live screen's catalog is read), and the on-TV check (step 21) reads
  * their times (launch to the last channel's first frame).
  *
+ * - `lablo:start-paint`: the start's first screen has painted (RELAY step 86b: what the app starts
+ *   after the start, it starts after this mark);
  * - `lablo:resume`: the start opened the last channel's stream;
  * - `lablo:resume-frame`: that stream's first frame;
  * - `lablo:live-ready`: the live screen's categories are in.
  */
-export type StartMark = 'lablo:resume' | 'lablo:resume-frame' | 'lablo:live-ready';
+export type StartMark = 'lablo:start-paint' | 'lablo:resume' | 'lablo:resume-frame' | 'lablo:live-ready';
 
 /** Marks `name` now; an engine without User Timing marks nothing. */
 export function mark(name: StartMark): void {

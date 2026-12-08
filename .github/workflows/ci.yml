@@ -109,7 +109,7 @@ jobs:
             shard: 3
             tv: true
             timeout: 35
-          # The CPU-throttled timings (about 2.5 min, one worker) on a runner of their own: no
+          # The CPU-throttled timings (about 2.5 min, one worker; since step 86b after a TV build) on a runner of their own: no
           # other browser competes for its CPU, as when they ran after the rest of pnpm e2e.
           - part: e2e throttled
             throttled: true
@@ -149,14 +149,15 @@ jobs:
       - if: env.PART_RUNS == 'true' && (matrix.shard || matrix.throttled)
         run: pnpm exec playwright install --with-deps chromium
 
-      # The TV builds (syntax gate, budgets, .ipk), which the dist/ specs open.
-      - if: env.PART_RUNS == 'true' && matrix.shard
+      # The TV builds (syntax gate, budgets, .ipk), which the dist/ specs open; the throttled job's
+      # start-throttled.spec.ts times the store build's cold starts (step 86b).
+      - if: env.PART_RUNS == 'true' && (matrix.shard || matrix.throttled)
         run: pnpm build:tv
 
       - if: env.PART_RUNS == 'true' && matrix.shard
         run: pnpm e2e --project=chromium --shard=${{ matrix.shard }}/3
 
-      # They build their catalogs in the spec: no dist/.
+      # The rest build their catalogs in the spec and run on the dev server.
       - if: env.PART_RUNS == 'true' && matrix.throttled
         run: pnpm e2e --project=throttled --no-deps
 
