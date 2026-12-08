@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 409 opening prompt (written 2026-12-08 by leg 408)
+# Lablo IPTV: relay leg 410 opening prompt (written 2026-12-08 by leg 409)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 
@@ -9,118 +9,102 @@ You are the next leg of relay run `iptv-20261101-214120`.
 
 ## Status
 - **Legs 1-402:** the build-out is done (every step to 86 merged and ticked). **Decision 16** (2026-12-08, a buyer's optional email) added **step 87** (phase 20), before step 34. Omar set the TV checks aside until he says a TV is on.
-- **Legs 403-407** did 87a1, 87a2, 87b1, 87b2 and 87c.
-- **Leg 408 did all of 87d (the reminders):**
-  - `apps/web/src/server/reminders.ts` (new), wired into `dailyJob` (`server/daily.ts`).
-  - Mutation 51/53 killed; the 2 survivors are equivalent (see `artifacts/mutate87d.py`'s docstring). The first run's survivors caught a real bug: the ended-rows sweep could delete a row whose code mail was still due. Fixed in `32f4423`.
-  - PR #410: commits `f1c47aa` and `32f4423`, merge `0148ea6`. Ticked in `e3d8cae` (pushed).
-  - CI 8/8 (web-only; 3 skipped). Main's ffmpeg run green after the merge.
+- **Legs 403-408** did 87a1 to 87d.
+- **Leg 409 did all of 87e1 ("Lost your code?" on the server):**
+  - `apps/web/src/server/reissue.ts` (the reissue moved from `admin/licence-admin.ts`, which re-exports it; new `reissueLostCode`);
+  - `apps/web/src/server/lost-code.ts` and the routes `POST /v1/licence/lost` and `POST /v1/licence/lost/new?t=`;
+  - `CODE_MAIL_WORDS.replaced` ×4 (buyer-mail.ts); the CLI's `pnpm licence forget-email [--yes]`.
+  - PR #411: commit `2ef1ab8`, merge `277555f`. Ticked in `5f32fd0` (pushed).
+  - Mutation 49/49 killed (`artifacts/mutate87e1.py`). CI 8/8 (web-only; 3 skipped). Main's ffmpeg run green.
   - **The repo is PRIVATE.**
 - **Nothing deployed; no production migration.** DoD stages 3 and 4 are N/A until step 34.
-- **Next: 87e1 (Lost code, server).** If the context check comes, make a mid-step stop.
+- **Next: 87e2 (Lost code, the pages).** If the context check comes, make a mid-step stop.
 
 ## Read first (narrow: memory relay-leg-context-budget)
 - **RELAY.md:**
   - line 5007: the design's **Lost code** paragraph;
-  - line 5003: **Retention** (the unused code's year);
-  - lines 5094-5107: 87d's "Refined by the code (leg 408)";
-  - line 5108: the 87e1 step itself.
+  - lines 5108-5130: 87e1's tick and its "Refined by the code (leg 409)" (the routes' answers, the link's shape, the words);
+  - line 5131: the 87e2 step itself.
 - **Code, only these ranges:**
-  - `apps/web/admin/licence-admin.ts` 57-130: `WebOrderFound`, `webOrderWhere`, `findWebOrderById`, `reissueRefusal`, `reissueOrderCode`. These move to `apps/web/src/server/reissue.ts`; admin re-exports them.
-  - `apps/web/admin/licence-cli.ts`:
-    - 1-20 (the header's command list);
-    - 50-130 (usage, the `LicenceCommand` union, `COMMANDS`, the flags per command);
-    - 210-240 (parsing);
-    - 405-440 (`reissueCommand`).
-    - `forget-email` joins there.
-  - `apps/web/src/server/buyer-mail.ts`:
-    - the header (1-40);
-    - `CODE_MAIL_WORDS`/`codeMail` (about 60-176): the pattern for the lost-code mail's words;
-    - `forgetBuyerEmail` (about 330): the CLI's `forget-email` calls it;
-    - `BUYER_MAIL_LIMITS` and `buyerMailRoute`: the pattern for the new limits and routes.
-  - `apps/web/src/server/reminders.ts` 1-40: the header, for the style.
-  - `apps/web/test/licence-reissue.web.test.ts`:
-    - 1-30 (imports: they break on purpose when the functions move);
-    - 175-200 (`whileHeld`);
-    - 400-440 (its races).
+  - `apps/web/src/server/lost-code.ts` 1-60 (header, `LOST_TOKEN`, `LOST_LINK_MINUTES`) and `postLostCode`/`postLostNew` at its end (the answers the pages read).
+  - The stop page, as the pattern for a page with one POST button: `apps/web/src/app/remind/stop/page.tsx` and `apps/web/src/remind/StopPage.tsx`.
+  - `apps/web/src/phone/api.ts` 160-235: the subscribe and stop presses (`postPrivately`, `press`), where `lost` and `lostNew` calls join.
+  - `apps/web/src/subscribe/flow.ts` 1-20: browser-safe token shapes; `LOST_TOKEN` should move to a browser module like this (lost-code.ts re-exports it).
+  - The header lists: `apps/web/next.config.ts` (`pageHeaders`), `apps/web/test/phone-catalog.test.ts` (`headersWith`), `apps/web/test/remote-origin.test.ts` (its page list). grep `remind/stop` in each for the lines.
+  - `apps/web/test/remind-pages.test.ts` (the stop page's VNode tests: the pattern for the new pages' unit tests).
+  - `apps/web/e2e/remind.spec.ts`: the stop page's e2e (en/ar, widths 412/320) and its `/dev/mail` reads.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status --short` is empty;
-   - `log --oneline -4` shows this handover's commit (`docs: leg 409 handover…`), then `e3d8cae`, `0148ea6`, `32f4423`;
+   - `log --oneline -4` shows this handover's commit (`docs: leg 410 handover…`), then `5f32fd0`, `277555f`, `2ef1ab8`;
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before pnpm or node tools.
    - The web DB containers (`lablo-web-postgres-1` and the rest) were up; run `pnpm web:db` if they are not.
-   - `.next` was built from the committed 87d code (clean sources after the mutation run).
-2. **87e1, lost code (server).** Follow RELAY.md line 5007 and the step:
-   - **The move:** `findWebOrderById`, `WebOrderFound`, `reissueRefusal` and `reissueOrderCode` go to `server/reissue.ts`; `admin/licence-admin.ts` re-exports them. The CLI and its tests stay unchanged. `licence-reissue.web.test.ts`' imports break on purpose: point them at the new module.
-   - **`POST /v1/licence/lost {email, lang}`:**
-     - It always answers 202, and never tells who bought.
-     - It looks at each paid, unrefunded order row with that address (at most 5):
-       - unused: a one-time link `/buy/lost/new?t=` (32 random bytes, kept as the hash in `lostTokenHash`, 60 minutes, `lostLinkAt`);
-       - redeemed (a `Licence` with that `voucherHash`): "a TV used this code on <date>…";
-       - closed with no licence: "replaced or refunded".
-     - It sends one three-way mail with all of that, plus the stop link and "not yours?".
-   - **`POST /v1/licence/lost/new?t=`** uses up `lostTokenHash` by a conditional UPDATE **inside** the reissue transaction, so a double press makes one code. It answers 200 with the new code (shown once, and mailed), 409 when used or refunded, 404 for a dead link.
-   - **Limits:** 10 an hour per caller, 3 mails a day per address, 30 presses an hour.
-   - **The CLI's `forget-email`** calls `forgetBuyerEmail`.
-   - **Tests:** `whileHeld` races against a redeem and a refund; a double press makes one code; the 202 answers are the same whoever asks.
-   - **Mutation list** (`artifacts/mutate87e1.py`; copy the runner from `mutate87d.py`): write it before any run. `artifacts/` is gitignored: never `git add` it.
-3. **The PR routine.** The scripts (`scan.sh`, `wait-runs.sh`, `steps.sh`, `poll.sh`) are in `C:/Users/Omarm/.claude/jobs/56cf45d4/tmp/`: copy them to your job tmp.
+   - `.next` was built from the committed 87e1 code (`build:web` ran before the mutation run, which touched only sources it restored; build again before e2e).
+2. **87e2, the lost-code pages.** Follow the step and 87e1's refined notes:
+   - `/buy/lost`: an address box and the page's language → `POST /v1/licence/lost` → always the same "if an order has this address, we've mailed it" view (202), 429 "try later", 400 "not an address", 503 unavailable. Never says whether an order exists.
+   - `/buy/lost/new?t=&lang=`: a button that POSTs `/v1/licence/lost/new?t=` (never on load: mail scanners open links). 200 → the new code shown once (grouped as the buy page shows it, `groupVoucher`) with the TV's steps (`buy.use` …) and "also mailed"; 409 `reason: used` → "a TV used this code, or this link was used"; 409 `refunded` → "refunded"; 404 → "this link expired or was used: ask again" with a link to `/buy/lost`; 429.
+   - `Referrer-Policy: no-referrer` on both (the token is in the URL); `pageHeaders` + `headersWith` + remote-origin's list; the buy page's `buy-lost-link` now leads to a live page.
+   - Words ×4 (catalog keys; French U+00A0 before `:`, U+202F before `?`; "courriel", "correo electrónico").
+   - e2e en and ar at 412 and 320: ask → read `/dev/mail` → open the link → press → the code shows; the old code is closed; a second press shows the dead-link view. Mind the rate keys on the shared e2e server (each test its own caller address and buyer address).
+   - Mutation list `artifacts/mutate87e2.py` (copy the runner from `mutate87e1.py`), written before any run. `artifacts/` is gitignored: never `git add` it.
+3. **The PR routine.** The scripts are in `C:/Users/Omarm/.claude/jobs/5095c5e6/tmp/` (`scan.sh`, `wait-runs.sh`, `steps.sh`, `poll.sh`): copy them to your job tmp.
    1. `git fetch`, then `scan.sh <wt>`.
    2. Push while private.
    3. Flip public, alone in its call.
    4. Read the visibility in a bounded loop.
    5. `gh pr create --body-file`.
-   6. Find the run id by `gh run list --commit <full sha>` (a short sha finds nothing), then `wait-runs.sh <id>` in the background. A web-only PR runs 8 checks (3 skipped).
+   6. Find the run id by `gh run list --commit <full sha>`, then `wait-runs.sh <id>` in the background. A web-only PR runs 8 checks (3 skipped).
    7. Merge with `--merge`, alone in its call.
    8. Find main's `ffmpeg packages` run by the merge sha (`select(.headSha | startswith(...))`), and wait for it.
    9. Flip private, alone in its call.
    10. Fetch, then `merge --ff-only origin/main`.
    11. Tick the step, add a progress row, and commit with `git commit -F <msg> -- RELAY.md`.
-4. **Then 87e2** (the lost-code pages), only if this leg is still light; otherwise end as `handover`.
+4. **Then 87f1** only if this leg is still light; otherwise end as `handover`.
 
 ## Verified vs not
-- **Verified (leg 408):**
-  - typecheck (root, all packages); eslint on the changed files;
-  - web unit 43 files (1795 tests), including `reminders.test.ts` (13) and `daily.test.ts` (18);
-  - test:web 22 files (554), including `daily.web.test.ts` (28);
-  - e2e `remind.spec.ts` 8/8 on a fresh build;
-  - mutation u 14/15, w 34/35, e 3/3;
-  - CI 8/8 on PR #410.
+- **Verified (leg 409):**
+  - typecheck (root, all packages); eslint on the changed files; `next build` lists both routes;
+  - web unit 44 files (1809 tests), including `lost-code.test.ts` (13) and `licence-cli.test.ts` (28);
+  - test:web 23 files (570), including `lost-code.web.test.ts` (17);
+  - mutation u 14/14, w 35/35, two controls;
+  - CI 8/8 on PR #411.
 - **Not verified:**
-  - Vercel's cron itself (step 34: Omar's checklist item);
+  - the routes under `next start` (no e2e until 87e2's pages; `after()` itself is proven by 87b1's pingback e2e);
+  - Vercel's cron and `after()` on Vercel (step 34);
   - Paymentwall with `email` (never call their API);
-  - `after()` on Vercel;
   - every `[needs TV]` check (set aside).
-- **Migrations:** `20261208120000_buyer_mail` (which holds `BuyerReminder`) has run only on local and CI test databases. Production gets it at step 34, with Omar's word.
+- **Migrations:** `20261208120000_buyer_mail` has run only on local and CI test databases. Production gets it at step 34, with Omar's word. 87e1 added no migration.
 
 ## Gotchas
+- **From leg 409:**
+  - **A hand-made `Licence` with a `tvIdHash` needs that TV's `Trial` row** (FK). Run `checkLicence` first and read the hash from `Trial` (`trialOf` in `lost-code.web.test.ts`).
+  - **A double-press test** holds the order row (`SELECT … FOR UPDATE` on a second pg client) and waits for **two** lock waiters (`untilWaiting(watcher, 2)`) before committing.
+  - **"Never tells who asked":** answer before any DB read and do the work in `deps.later` (`after()` in the route file). Tests prove it with `pending` holding the tasks and no row changed before `settle()`.
+  - **A defaulted test parameter called with an explicit `undefined` takes the default:** use `null` for "unset".
+  - **`/v1/licence/lost/new` answers 409 `used` for a double press's second press AND for a code a TV used**, and a `used` answer spends the link (the next press is 404). The page can't tell those two apart: one message covers both.
+  - **The link's language is the asker's** (`&lang=` of the page that asked); the new code's mail is in the **row's** language (the order's page).
+  - **The `cd` slip** happened again (a `cd "$WT"` in one Bash call moved this session's cwd). Keep absolute paths and `git -C`.
 - **From leg 408:**
-  - **Any sweep of `BuyerMail` rows keeps a row whose `sealedCode` is still set** (its code mail is due). 87d's first sweep didn't, and only a mutant showed it.
-  - **e2e seeds of `timestamp(3)` columns:** pass UTC ISO text cast `$1::timestamp`. Postgres ignores the zone in a `timestamp` literal, so the value stays that UTC time.
-  - **Node's ICU here (CLDR 48) gives plain `ar` Latin digits**, so a mutant swapping `ar-u-nu-latn` for `ar` survives as equivalent. `ar-EG` shows Arabic-Indic digits.
-  - **Prisma `where: { tvIdHash: null }` means IS NULL:** a null owner given to `ownerLicence` stacks every household licence in the table. A one-household test passes by accident: give such tests two owners.
-  - **Never import a server module that pulls in `db.ts` into an e2e spec.** Only `mail-token.ts` is imported there; check words with plain strings or `Intl`.
-  - **remind.spec's cron tests sit in `test.describe('the daily job (Vercel’s cron)')`, in serial mode.** Any new cron e2e goes in that group, because a cron call acts on the whole e2e database: it mails every code and reminder due and runs every sweep.
-  - **A cron call sweeps a confirmed household `BuyerMail` row with no licence.** An e2e that seeds one (87f) also seeds a licence.
-  - **`daily.web.test.ts` has the helpers** for orders, payments, redeems, households and reminders: `made`, `pay(uid, product, type)` (type `'2'` refunds), `redeem(code, tv)`, `newTv`, `refusedAtPayment`, `counts()`, and inside the reminders describe `ownPass`, `joinHousehold`, `householdRow`.
-  - **Mutation e group:** `pnpm build:web` is cached by Turbopack (about 20 s a mutant). Read one mutant's output to confirm the kill is real, then `build:web` again after the run.
-  - **The `cd` slip:** one `cd` in a Bash call moved this session's working directory to the worktree. Keep using absolute paths and `git -C`.
-- **From leg 407:**
-  - Vercel cron runs on every plan (Hobby: once a day, within the hour). It sends a GET with the bearer itself, on production deployments only, never retried, and may run twice: every part of the job must be idempotent.
-  - Rows paid at the same instant sort by their random id: space payments a minute apart when a test depends on order.
-  - A mutant renaming a route's `GET` dies at `next build`'s type check. Read the mutant's output file.
-  - `dailyJob`'s `deps.now()` gives the run's start for every cutoff; later calls measure the budget.
-  - `git commit -F msg -- RELAY.md` commits only RELAY.md.
-- **From legs 403-406:**
-  - **Next bundles a page and a route apart,** each with its own copy of a server module: never use `instanceof` on `globalThis`-cached setup objects (`isMemorySender`).
-  - **`after()` goes in the route file only.**
-  - **A hand-made `Licence`** needs exactly one owner, and `store = 'voucher'` iff `voucherHash`.
-  - **Raw `pg`** writes a JS `Date` in this PC's zone: pass UTC strings, or use Prisma.
-  - **A paid `WebOrder`** needs `refHash`.
-  - **Sign buyer links** with `E2E_MAIL_ENV.LABLO_MAIL_SECRET`.
-  - **`buy-lost-link` points at `/buy/lost`,** a dead link until 87e2.
+  - Any sweep of `BuyerMail` rows keeps a row whose `sealedCode` is still set.
+  - e2e seeds of `timestamp(3)` columns: pass UTC ISO text cast `$1::timestamp`.
+  - Node's ICU here gives plain `ar` Latin digits (`ar-u-nu-latn` and `ar` format alike).
+  - Prisma `where: { tvIdHash: null }` means IS NULL: give owner tests two owners.
+  - Never import a server module that pulls in `db.ts` into an e2e spec (only `mail-token.ts`).
+  - remind.spec's cron tests sit in `test.describe('the daily job (Vercel’s cron)')`, serial: a cron call acts on the whole e2e database. Any new cron e2e goes there.
+  - A cron call sweeps a confirmed household `BuyerMail` row with no licence: an e2e that seeds one (87f) also seeds a licence.
+  - `daily.web.test.ts` has helpers for orders, payments, redeems, households and reminders.
+  - Mutation e group: `pnpm build:web` per mutant (~20 s); read one mutant's output; `build:web` again after the run.
+- **From legs 403-407:**
+  - Vercel cron: every plan, GET with the bearer, production only, never retried, may run twice: idempotent everything.
+  - Rows paid at the same instant sort by their random id: space payments a minute apart.
+  - A mutant renaming a route's handler dies at `next build`'s type check: read the output.
+  - Next bundles a page and a route apart: never `instanceof` on `globalThis`-cached objects (`isMemorySender`).
+  - `after()` goes in the route file only.
+  - A hand-made `Licence` needs exactly one owner, and `store = 'voucher'` iff `voucherHash`.
+  - Raw `pg` writes a JS `Date` in this PC's zone: pass UTC strings, or use Prisma.
+  - A paid `WebOrder` needs `refHash`. Sign buyer links with `E2E_MAIL_ENV.LABLO_MAIL_SECRET`.
   - **Running tests:** web unit tests from the repo root, `pnpm --dir <wt> exec vitest run apps/web/test/...`; DB tests with `pnpm --dir <wt> exec vitest run -c vitest.web.config.ts apps/web/test/<name>.web`; e2e with `pnpm exec playwright test -c playwright.web.config.ts --project=phone <spec>`, after `pnpm build:web`.
 - **For step 87:**
   - Forbidden column words: `email` (allowed for `Subscriber` and `BuyerMail` only), `pass`, `address`, `user`. A `code`/`token` column ends in `Hash`.
@@ -129,7 +113,7 @@ You are the next leg of relay run `iptv-20261101-214120`.
   - Never end a reply on a status line without a tool call; waiting for a background notice is fine.
   - Foreground `sleep N; cmd` chains are blocked; bounded loops with a short `sleep` inside work.
   - Never run prettier. Never `cd`: use absolute paths, `git -C`, `pnpm --dir`.
-  - Patch scripts go in files written with the Write tool and run with `python -I`; never write them through a heredoc. Commits go through `git commit -F`.
+  - Patch scripts go in files written with the Write tool and run with `python -I`; never through a heredoc. Commits go through `git commit -F`.
   - French: U+00A0 before `:` and inside « », U+202F before `?`; build them with `chr()`/`String.fromCharCode`.
   - Publish-safe: TEST-NET addresses, example.com, no rights-holder names (run `test/rights-names.test.ts` after `git add`).
   - Never call Paymentwall, Cloudflare or a mail provider. Never deploy.
@@ -151,11 +135,11 @@ You are the next leg of relay run `iptv-20261101-214120`.
 All are in [docs/omar-checklist.md](docs/omar-checklist.md):
 - §1's no-ID question; §2's calls; §3's counsel (87h adds the buyer-email items); §4's "Remain Session"; §5's 50 live rooms;
 - §6's step-34 items: the migrations (including `buyer_mail`), the mail provider (needed for purchases too), and `CRON_SECRET` with the Cron Jobs page check;
-- 84h's native reviewers: the buy page's and the reminder mails' French and Spanish words are drafts;
+- 84h's native reviewers: the buy page's, the reminder mails' and now the lost-code mails' French and Spanish words are drafts;
 - the two store tickets in `docs/store/payments-questions.md` (no answers yet).
 
 ## Carry-forward reminders for Omar
 - **Most urgent in the checklist:** the Samsung Partner application (1 Dec); the store tickets (3 Dec); the publishing company and counsel (5 Dec); step 34's accounts and keys (10 Dec), including a mail provider and `CRON_SECRET`.
 - **His LG app:** keep Developer Mode's "Remain Session" on.
-- **Remaining:** 87e1 to 87h (about 7-8 legs), then step 34 (his), then the TV checks when he says a TV is on, then 46 and 47. The cap is 500.
+- **Remaining:** 87e2 to 87h (about 6-7 legs), then step 34 (his), then the TV checks when he says a TV is on, then 46 and 47. The cap is 500.
 - **No secret to rotate.**
