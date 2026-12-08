@@ -12,7 +12,8 @@
  */
 import { apiError, json } from './http';
 import type { MailSetup } from './mail';
-import { MemoryMailSender, mailSetup } from './mail';
+import type { MemoryMailSender } from './mail';
+import { isMemorySender, mailSetup } from './mail';
 import { normalEmail } from './subscribe';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -21,7 +22,8 @@ type Env = Readonly<Record<string, string | undefined>>;
 function memorySender(env: Env, setupOf: (env: Env) => MailSetup): MemoryMailSender | null {
   if (env.VERCEL !== undefined && env.VERCEL !== '') return null;
   const sender = setupOf(env).sender;
-  return sender instanceof MemoryMailSender ? sender : null;
+  // By its mark, not `instanceof`: the setup may come from another copy of mail.ts (the buy page's, step 87b2).
+  return isMemorySender(sender) ? sender : null;
 }
 
 export function devMail(request: Request, env: Env = process.env, setupOf: (env: Env) => MailSetup = mailSetup): Response {

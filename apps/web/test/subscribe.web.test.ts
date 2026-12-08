@@ -582,6 +582,19 @@ describe('POST /dev/mail?to=&refuse= (step 87a2)', () => {
     expect((await answer(devMailRefuse(post(query), {}, () => setup({ sender: { send: () => Promise.resolve() } })))).status).toBe(404);
   });
 
+  it('takes a memory sender made by another copy of mail.ts (step 87b2: Next bundles the buy page apart from the routes, and either may make the setup first)', async () => {
+    vi.resetModules();
+    const copy = await import('../src/server/mail');
+    const theirs = new copy.MemoryMailSender();
+    expect(theirs).not.toBeInstanceOf(MemoryMailSender);
+    const made = (): MailSetup => setup({ sender: theirs });
+    expect(await answer(devMailRefuse(post('?to=viewer@example.com&refuse=1'), {}, made))).toStrictEqual({ status: 200, body: { refusing: true }, ...SAME_ORIGIN });
+    expect(theirs.refusing('viewer@example.com')).toBe(true);
+    await theirs.send({ to: 'copy@example.com', subject: 's', text: 't', headers: {} });
+    const outbox = await answer(devMail(new Request('http://localhost:3100/dev/mail?to=copy@example.com'), {}, made));
+    expect([outbox.status, (outbox.body as { mails: unknown[] }).mails.length]).toStrictEqual([200, 1]);
+  });
+
   it('is the dev route’s POST, on the process’s own sender', async () => {
     resetMailSetup();
     const saved = process.env.VERCEL;

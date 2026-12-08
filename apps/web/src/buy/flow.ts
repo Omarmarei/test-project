@@ -48,7 +48,13 @@ export type BuyView =
   /** A TV's QR whose household the page can't use: a malformed `h`, or one the server doesn't know. */
   | { readonly kind: 'tvLink' };
 
-export type StartResult = { readonly kind: 'leave'; readonly widget: string } | { readonly kind: 'storage' | 'limited' | 'failed' | 'tvLink' };
+/** A buyer's address for the code mail (step 87b2), as `normalEmail` gives it, and whether the code is a gift (no reminders). */
+export interface BuyerMailChoice {
+  readonly email: string;
+  readonly gift: boolean;
+}
+
+export type StartResult ={ readonly kind: 'leave'; readonly widget: string } | { readonly kind: 'storage' | 'limited' | 'failed' | 'tvLink' };
 
 /**
  * The page's first view from its query: a TV's QR (`h`, step 78w4a) wins over an order; then the
@@ -74,12 +80,17 @@ export async function startTvOrder(api: BuyApi, product: LicenceProduct, lang: L
   return { kind: answer.error === 'limited' ? 'limited' : answer.error === 'gone' ? 'tvLink' : 'failed' };
 }
 
-/** Makes an order and keeps its code in the browser for 30 days from `now`: `leave` for the widget, or why not. */
-export async function startOrder(api: BuyApi, storage: StorageOf, product: LicenceProduct, lang: Lang, now: number): Promise<StartResult> {
-  const answer = await api.order(product, lang);
+/**
+ * Makes an order and keeps its code in the browser for 30 days from `now`: `leave` for the widget,
+ * or why not. With `mail` (step 87b2: an address as `normalEmail` gives it, and the gift tick) the
+ * order asks for the code mail, and the browser keeps the address beside the code.
+ */
+export async function startOrder(api: BuyApi, storage: StorageOf, product: LicenceProduct, lang: Lang, now: number, mail: BuyerMailChoice | null = null): Promise<StartResult> {
+  const answer = await api.order(product, lang, mail ?? undefined);
   if (!answer.ok) return { kind: answer.error === 'limited' ? 'limited' : 'failed' };
   const { order, code, widget } = answer.value;
-  return keepOrder(storage, order, { code, product, expires: now + KEPT_FOR_MS }) ? { kind: 'leave', widget } : { kind: 'storage' };
+  const kept = { code, product, expires: now + KEPT_FOR_MS, ...(mail === null ? {} : { email: mail.email }) };
+  return keepOrder(storage, order, kept) ? { kind: 'leave', widget } : { kind: 'storage' };
 }
 
 export type PollResult = 'paid' | 'refunded' | 'unknown' | 'late' | 'stopped';
