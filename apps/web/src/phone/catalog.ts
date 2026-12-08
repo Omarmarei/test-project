@@ -479,6 +479,21 @@ export const EN = {
   'remind.stop.button': 'Stop the emails',
   'remind.stop.done': 'Done. Your address is deleted, and we won’t mail you again.',
   'remind.stop.dead': 'This link isn’t valid: your address may be deleted already. Use the link in our latest mail, or write to us:',
+  // "Lost your code?"’s pages (decision 16, step 87e2): `/buy/lost` asks, `/buy/lost/new` makes the new code.
+  'lost.ask.meta': 'Lost your code? · Lablo',
+  'lost.ask.line': 'Enter the email address you gave when you bought a code on this site. We’ll mail you what we know about each code bought with it and, for a code no TV has used yet, a link to get a new one in its place.',
+  'lost.ask.send': 'Mail me',
+  'lost.ask.sent': 'If a code was bought with this address, a mail is on its way. Its link for a new code works for {minutes} minutes. Nothing after a few minutes? Check your spam folder, and that this is the address you gave when buying.',
+  'lost.ask.write': 'Didn’t give an address, or it changed? Write to us with the reference on Paymentwall’s receipt:',
+  'lost.new.meta': 'Get a new code · Lablo',
+  'lost.new.title': 'Get a new code',
+  'lost.new.line': 'Press the button to get a new code in place of the one you lost. The old code then stops working, so no one else can use it.',
+  'lost.new.button': 'Get a new code',
+  'lost.new.doneTitle': 'Your new code',
+  'lost.new.done': 'Done. Your old code no longer works. We’ve mailed you the new one too. Keep it somewhere safe.',
+  'lost.new.used': 'This code can’t be replaced: a TV has used it, or this link was used already. If a TV used it, the licence is on that TV: Settings › Licence.',
+  'lost.new.refunded': 'This order was refunded, so its code can’t be replaced.',
+  'lost.new.dead': 'This link has expired or was used already. Ask for a new mail:',
 } as const satisfies Readonly<Record<string, Message>>;
 
 export type MessageKey = keyof typeof EN;
@@ -937,6 +952,21 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'remind.stop.button': 'إيقاف الرسائل',
   'remind.stop.done': 'تم. حُذف عنوانك، ولن نراسلك مرة أخرى.',
   'remind.stop.dead': 'هذا الرابط غير صالح: ربما حُذف عنوانك بالفعل. استخدم الرابط في آخر رسالة منّا، أو راسلنا:',
+  // "Lost your code?"’s pages (decision 16, step 87e2): `/buy/lost` asks, `/buy/lost/new` makes the new code.
+  'lost.ask.meta': 'هل فقدت رمزك؟ · لابلو',
+  'lost.ask.line': 'اكتب عنوان البريد الإلكتروني الذي أعطيتنا إياه عند شراء رمز من هذا الموقع. سنراسلك بما نعرفه عن كل رمز اشتُري به، ولكل رمز لم يستخدمه أي تلفاز بعد رابطًا تحصل منه على رمز جديد بدلًا منه.',
+  'lost.ask.send': 'راسلني',
+  'lost.ask.sent': 'إن اشتُري رمز بهذا العنوان، فرسالتنا في طريقها إليك. يعمل رابط الرمز الجديد فيها لمدة {minutes} دقيقة. لم يصلك شيء بعد بضع دقائق؟ تحقّق من مجلد الرسائل غير المرغوب فيها، ومن أنه العنوان الذي أعطيتنا إياه عند الشراء.',
+  'lost.ask.write': 'لم تعطنا عنوانًا، أو تغيّر عنوانك؟ راسلنا مع المرجع المذكور في إيصال Paymentwall:',
+  'lost.new.meta': 'احصل على رمز جديد · لابلو',
+  'lost.new.title': 'احصل على رمز جديد',
+  'lost.new.line': 'اضغط الزر لتحصل على رمز جديد بدلًا من الرمز الذي فقدته. يتوقف الرمز القديم بعدها عن العمل، فلا يمكن لأحد غيرك استخدامه.',
+  'lost.new.button': 'احصل على رمز جديد',
+  'lost.new.doneTitle': 'رمزك الجديد',
+  'lost.new.done': 'تم. لم يعد رمزك القديم يعمل. أرسلنا إليك الرمز الجديد في رسالة أيضًا، فاحفظه في مكان آمن.',
+  'lost.new.used': 'لا يمكن استبدال هذا الرمز: استخدمه تلفاز، أو استُخدم هذا الرابط من قبل. إن استخدمه تلفاز، فالترخيص على ذلك التلفاز: الإعدادات › الترخيص.',
+  'lost.new.refunded': 'استُرد ثمن هذا الطلب، لذا لا يمكن استبدال رمزه.',
+  'lost.new.dead': 'انتهت صلاحية هذا الرابط أو استُخدم من قبل. اطلب رسالة جديدة:',
 };
 
 export const CATALOGS: Readonly<Record<Lang, Readonly<Record<MessageKey, Message>>>> = { en: EN, ar: AR, fr: FR, es: ES };

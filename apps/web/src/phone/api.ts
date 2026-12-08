@@ -2,7 +2,7 @@
  * The phone page's requests (RELAY steps 31b and 31d1), all to the page's own origin: relative
  * `/v1/pair/` paths (and the remote page's `/v1/remote/`, step 78a2a; the buy page's
  * `/v1/licence/order`, step 78w3; the email updates' `/v1/subscribe`, step 83c2; a buyer's stop link's
- * `/v1/buyer/stop`, step 87a2), no redirects followed, no
+ * `/v1/buyer/stop`, step 87a2; "Lost your code?"'s `/v1/licence/lost`, step 87e2), no redirects followed, no
  * referrer, nothing cached; and the encrypted file's upload, to the presigned URL the server gave
  * (a `/dev/blob/` path on this origin in development and tests; R2's https URL in production,
  * whose host step 34 adds to the page's `connect-src`).
@@ -17,7 +17,9 @@ import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema, pairUplo
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
 import { remoteTargetResponseSchema } from '@lablo/protocol/relay';
 import type { OrderAnswer, OrderStateAnswer, TvOrderAnswer } from '../buy/order';
-import { isOrderId, orderAnswerSchema, orderStateSchema, tvOrderAnswerSchema } from '../buy/order';
+import { isOrderId, isProduct, isVoucherCode, orderAnswerSchema, orderStateSchema, tvOrderAnswerSchema } from '../buy/order';
+import type { LostNewResult } from '../lost/flow';
+import { lostTokenFits } from '../lost/flow';
 import { buyerStopFits } from '../remind/flow';
 import type { PressResult, SignupResult, SubscribeAction } from '../subscribe/flow';
 import { tokenFits } from '../subscribe/flow';
@@ -197,15 +199,18 @@ async function press(fetcher: Fetcher, path: string, pressed: string): Promise<P
   }
 }
 
+/** An address and the page's language, POSTed to `path`, whose 202 never says what it found: `sent`, `invalid` on 400 or 413, `limited` on 429, else `unavailable`. */
+async function askBlind(fetcher: Fetcher, path: string, email: string, lang: Lang): Promise<SignupResult> {
+  const response = await postPrivately(fetcher, path, { email, lang });
+  if (response === null) return 'unavailable';
+  if (response.status === 202) return 'sent';
+  if (response.status === 400 || response.status === 413) return 'invalid';
+  return response.status === 429 ? 'limited' : 'unavailable';
+}
+
 export function createSubscribeApi(fetcher: Fetcher = (path, init) => fetch(path, init)): SubscribeApi {
   return {
-    signup: async (email, lang) => {
-      const response = await postPrivately(fetcher, '/v1/subscribe', { email, lang });
-      if (response === null) return 'unavailable';
-      if (response.status === 202) return 'sent';
-      if (response.status === 400 || response.status === 413) return 'invalid';
-      return response.status === 429 ? 'limited' : 'unavailable';
-    },
+    signup: (email, lang) => askBlind(fetcher, '/v1/subscribe', email, lang),
     press: async (action, token) => {
       // Only a token of the right shape reaches a URL.
       if (!tokenFits(action, token)) throw new RangeError(`not a ${action} token`);
@@ -226,6 +231,46 @@ export function createBuyerMailApi(fetcher: Fetcher = (path, init) => fetch(path
       // Only a token of the right shape reaches a URL.
       if (!buyerStopFits(token)) throw new RangeError('not a buyer stop token');
       return press(fetcher, `/v1/buyer/stop?t=${encodeURIComponent(token)}`, 'stopped');
+    },
+  };
+}
+
+/** "Lost your code?"'s requests (decision 16, RELAY step 87e2; the routes are step 87e1's `server/lost-code.ts`). */
+export interface LostApi {
+  /** `POST /v1/licence/lost`: `sent` on 202 (which never says whether an order has the address), `invalid` on 400 or 413, `limited` on 429, else `unavailable`. */
+  ask(email: string, lang: Lang): Promise<SignupResult>;
+  /** `POST /v1/licence/lost/new?t=`: the new code on 200, `used` or `refunded` on 409, `dead` on 404, `limited` on 429, else `unavailable`. */
+  press(token: string): Promise<LostNewResult>;
+}
+
+/** A 409's reasons the page tells apart. */
+const LOST_CONFLICTS: readonly unknown[] = ['used', 'refunded'];
+
+/** The new-code press's answer, read: anything unexpected is `unavailable`. */
+async function lostAnswer(response: Response | null): Promise<LostNewResult> {
+  if (response === null) return { view: 'unavailable' };
+  if (response.status === 404) return { view: 'dead' };
+  if (response.status === 429) return { view: 'limited' };
+  if (response.status !== 200 && response.status !== 409) return { view: 'unavailable' };
+  let answer: unknown;
+  try {
+    answer = await response.json();
+  } catch {
+    return { view: 'unavailable' };
+  }
+  if (typeof answer !== 'object' || answer === null) return { view: 'unavailable' };
+  const { code, product, error, reason } = answer as { code?: unknown; product?: unknown; error?: unknown; reason?: unknown };
+  if (response.status === 200) return isVoucherCode(code) && isProduct(product) ? { view: 'code', code, product } : { view: 'unavailable' };
+  return error === 'conflict' && LOST_CONFLICTS.includes(reason) ? { view: reason as 'used' | 'refunded' } : { view: 'unavailable' };
+}
+
+export function createLostApi(fetcher: Fetcher = (path, init) => fetch(path, init)): LostApi {
+  return {
+    ask: (email, lang) => askBlind(fetcher, '/v1/licence/lost', email, lang),
+    press: async (token) => {
+      // Only a token of the right shape reaches a URL.
+      if (!lostTokenFits(token)) throw new RangeError('not a lost-code token');
+      return lostAnswer(await postPrivately(fetcher, `/v1/licence/lost/new?t=${encodeURIComponent(token)}`));
     },
   };
 }

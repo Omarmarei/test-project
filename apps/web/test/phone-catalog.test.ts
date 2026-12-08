@@ -334,6 +334,9 @@ describe('the phone page’s headers', () => {
     headersOf('/subscribe/stop', phoneCsp(null)),
     // A buyer's stop page (step 87a2), as the landing page.
     headersOf('/remind/stop', phoneCsp(null)),
+    // "Lost your code?"'s two pages (step 87e2), as the landing page.
+    headersOf('/buy/lost', phoneCsp(null)),
+    headersOf('/buy/lost/new', phoneCsp(null)),
   ];
 
   it('hold the page to its own origin, and to R2’s for the file’s PUT once the build knows the account', () => {
@@ -366,7 +369,7 @@ describe('the phone page’s headers', () => {
     // The buy page's and the landing page's policies name no R2 origin.
     expect(JSON.stringify(pageHeaders(true, { R2_ACCOUNT_ID: ACCOUNT }).find((h) => h.source === '/buy'))).not.toContain(ACCOUNT);
     expect(JSON.stringify(pageHeaders(true, { R2_ACCOUNT_ID: ACCOUNT }).find((h) => h.source === '/'))).not.toContain(ACCOUNT);
-    for (const source of ['/subscribe/confirm', '/subscribe/stop', '/remind/stop']) {
+    for (const source of ['/subscribe/confirm', '/subscribe/stop', '/remind/stop', '/buy/lost', '/buy/lost/new']) {
       expect(JSON.stringify(pageHeaders(true, { R2_ACCOUNT_ID: ACCOUNT }).find((h) => h.source === source))).not.toContain(ACCOUNT);
     }
     // `next dev` gets none, and reads nothing.
