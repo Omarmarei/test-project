@@ -4,7 +4,8 @@
  * country (`sale.ts`'s `saleModel`). While the sale is off (`LABLO_WEB_PRICES` unset) the page
  * doesn't exist (404), as the order route. `?order=<id>` is where Paymentwall's widget sends the
  * buyer back; `?h=<household>` is a TV's QR (step 78w4a), and `&paid=1` its way back from the
- * widget; the rest happens in the browser (`BuyPage`).
+ * widget; the rest happens in the browser (`BuyPage`). The optional address box (step 87b2) shows
+ * only where this server can mail (`mailOffered`: not on Vercel until step 34).
  */
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
@@ -17,6 +18,7 @@ import { t } from '../../phone/catalog';
 import type { Lang } from '../../phone/lang';
 import { pickLang } from '../../phone/lang';
 import { requestCountry } from '../../server/config';
+import { mailOffered } from '../../server/mail';
 import { saleModel, salePrices } from '../../server/sale';
 
 interface PageProps {
@@ -44,6 +46,7 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
       order={first(query.order)}
       household={first(query.h)}
       paid={first(query.paid) === '1'}
+      mail={mailOffered()}
       contact={LEGAL_CONTACT}
       terms={legalDoc(legalLangOf(lang), 'terms').title}
       privacy={legalDoc(legalLangOf(lang), 'privacy').title}

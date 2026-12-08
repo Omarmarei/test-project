@@ -31,6 +31,9 @@ export interface MailSender {
 /** The most mails the memory outbox keeps: the oldest go first. */
 export const OUTBOX_MAX = 200;
 
+/** The memory sender's mark (`isMemorySender`): registered, so every copy of this module has the same one. */
+const MEMORY_SENDER = Symbol.for('lablo.memory-mail-sender');
+
 /**
  * The development and test sender: the mails stay in memory, the newest last. Its refuse switch
  * (step 87a2; `POST /dev/mail?to=&refuse=1`) makes it reject every mail to one address, as a
@@ -38,6 +41,8 @@ export const OUTBOX_MAX = 200;
  * e2e:web's specs run side by side on one server, and another spec's mails still go.
  */
 export class MemoryMailSender implements MailSender {
+  /** Its mark, the same in every copy of this module (`isMemorySender`). */
+  readonly [MEMORY_SENDER] = true;
   readonly #outbox: Mail[] = [];
   readonly #refused = new Set<string>();
 
@@ -107,6 +112,30 @@ const kept = globalThis as typeof globalThis & { labloMail?: MailSetup };
 export function mailSetup(env: Env = process.env): MailSetup {
   kept.labloMail ??= createMailSetup(env);
   return kept.labloMail;
+}
+
+/**
+ * Whether this server can mail (step 87b2): false while the setup throws (on Vercel until step 34
+ * adds a provider). The buy page shows its address box only then, so no buyer types an address
+ * the order would refuse with 503. Says nothing more: the routes log the setup's error when asked.
+ */
+export function mailOffered(setup: () => MailSetup = mailSetup): boolean {
+  try {
+    setup();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `sender` is the memory sender, made by any copy of this module. Next bundles a page and
+ * a route apart, each with its own copy, and the process's setup is made by whichever asks first:
+ * since step 87b2 that can be the buy page (`mailOffered`), so `instanceof` in a route would miss
+ * it. The mark is a registered symbol, which every copy shares.
+ */
+export function isMemorySender(sender: MailSender): sender is MemoryMailSender {
+  return (sender as Partial<Record<typeof MEMORY_SENDER, unknown>>)[MEMORY_SENDER] === true;
 }
 
 /** Forgets the process's mail setup (tests). */

@@ -22,6 +22,7 @@ import { EMAIL_CONFIRM_HOURS } from '@lablo/protocol/legal';
 import type { PrismaClient } from '../generated/prisma/client';
 import type { Lang } from '../phone/lang';
 import { isLang } from '../phone/lang';
+import { EMAIL_MAX, normalEmail } from '../subscribe/email';
 import { CONFIRM_TOKEN, STOP_TOKEN } from '../subscribe/flow';
 import { db } from './db';
 import { errorKind } from './health';
@@ -40,8 +41,8 @@ export const SUBSCRIBE_CONFIRM_MS = EMAIL_CONFIRM_HOURS * 3_600_000;
 export const SUBSCRIBE_SWEEP_MAX = 1000;
 /** A body is an address and a language. */
 export const SUBSCRIBE_BODY_MAX_BYTES = 1024;
-/** The longest address (RFC 5321's path limit, less the angle brackets). */
-export const EMAIL_MAX = 254;
+// What an address is lives with the pages since step 87b2 (the buy page checks one before ordering).
+export { EMAIL_MAX, normalEmail };
 
 export const SUBSCRIBE_LIMITS: Readonly<Record<'post' | 'mail' | 'token', { readonly scope: string; readonly rule: RateRule }>> = {
   /** Sign-ups per caller address. */
@@ -52,28 +53,9 @@ export const SUBSCRIBE_LIMITS: Readonly<Record<'post' | 'mail' | 'token', { read
   token: { scope: 'subscribe-token', rule: { limit: 30, windowMs: 3_600_000 } },
 };
 
-/** A local part of 1-64 characters with no space, quote, bracket, `@`, `\`, `,`, `;` or `:`, then a domain of letter-digit labels with at least one dot. */
-const EMAIL = /^[^\s@<>()[\]\\",;:]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
-
 export interface SubscribeRequest {
   readonly email: string;
   readonly lang: Lang;
-}
-
-/**
- * An address as the table keeps it: trimmed and lower-cased, one `@`, a dot in the domain, no
- * space, control character, quote, bracket or other character a mail header could trip on. Null
- * when it isn't one.
- */
-export function normalEmail(value: string): string | null {
-  const email = value.trim().toLowerCase();
-  if (email.length > EMAIL_MAX) return null;
-  // A control character (`\s` holds only the spacing ones): by code, as lint refuses them in a pattern.
-  for (let i = 0; i < email.length; i++) {
-    const code = email.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) return null;
-  }
-  return EMAIL.test(email) ? email : null;
 }
 
 export const subscribeRequestSchema: BodySchema<SubscribeRequest> = {

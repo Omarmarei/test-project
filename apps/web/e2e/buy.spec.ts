@@ -13,7 +13,7 @@ import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
 import { LANG_NAMES, otherLangs } from '../src/phone/lang';
 import { E2E_SAMSUNG_PORT } from '../test/web-db';
-import { expect, orderPingback, shot, test } from './support';
+import { expect, orderPingback, shot, sql, test } from './support';
 
 /**
  * The buy page `/buy` against `next start` (RELAY steps 78w3, 78w3c): the offers at the e2e
@@ -28,6 +28,8 @@ import { expect, orderPingback, shot, test } from './support';
  * household's widget, a signed pingback licensing the scripted TV, the paid view, and a link that
  * doesn't work. Step 84e2: French and Spanish, each view that has its own words fitting too, the
  * prices in the language's locale (fr-CA, es-US) and the legal titles in English's words, marked so.
+ * Step 87b2: the e2e server can mail (its memory sender), so the page has its optional address box:
+ * left empty, every order here is as before; `buyWithEmail` fills it, in English and Arabic.
  */
 
 const PAYMENTWALL = 'https://api.paymentwall.com';
@@ -38,10 +40,10 @@ function buyRoot(page: Page) {
   return page.getByTestId('buy');
 }
 
-/** The page's buttons and stand-alone links under a 48 px tap either way, each as `testid-or-class w×h`. */
+/** The page's buttons, stand-alone links, address field and gift tick (step 87b2) under a 48 px tap either way, each as `testid-or-class w×h`. */
 function smallTaps(page: Page): Promise<string[]> {
   return buyRoot(page)
-    .locator('button, .buy__button, .buy__switch, .buy__footer a')
+    .locator('button, .buy__button, .buy__switch, .buy__footer a, .buy__input, .buy__tick')
     .evaluateAll((elements) =>
       elements.flatMap((element) => {
         const box = element.getBoundingClientRect();
@@ -268,7 +270,9 @@ test('buying a lifetime licence: the code kept in this browser, Paymentwall’s 
   await expect(buyRoot(page)).not.toContainText(bought.code.slice(0, 4));
   await expect(buyRoot(page)).toContainText(t('en', 'buy.savedBody'));
   await expect(buyRoot(page)).toContainText(t('en', 'buy.use'));
-  await expect(page.getByTestId('buy-support').locator('a')).toHaveAttribute('href', `mailto:${LEGAL_CONTACT}`);
+  // Support, after "Lost your code?" (step 87b2: the e2e server can mail).
+  await expect(page.getByTestId('buy-support').locator('a[href^="mailto:"]')).toHaveAttribute('href', `mailto:${LEGAL_CONTACT}`);
+  await expect(page.getByTestId('buy-lost-link')).toHaveAttribute('href', '/buy/lost?lang=en');
   expect(await page.evaluate((name) => localStorage.getItem(name), key)).toBeNull();
   await fits(page, 'buy-saved-en');
   await page.getByTestId('buy-show').click();
@@ -333,7 +337,8 @@ test('buying a pass in Arabic from Saudi Arabia: SAR prices in Latin digits, the
   await expect(buyRoot(elsewhere)).toHaveAttribute('data-view', 'lost', { timeout: 10_000 });
   await expect(elsewhere.getByTestId('buy-title')).toHaveText(t('ar', 'buy.lostTitle'));
   await expect(elsewhere.getByTestId('buy-support')).toContainText(t('ar', 'buy.lostHelp'));
-  await expect(elsewhere.getByTestId('buy-support').locator('a')).toHaveAttribute('href', `mailto:${LEGAL_CONTACT}`);
+  await expect(elsewhere.getByTestId('buy-support').locator('a[href^="mailto:"]')).toHaveAttribute('href', `mailto:${LEGAL_CONTACT}`);
+  await expect(elsewhere.getByTestId('buy-lost-link')).toHaveAttribute('href', '/buy/lost?lang=ar');
   await expect(buyRoot(elsewhere)).not.toContainText(bought.code.slice(0, 4));
   await fits(elsewhere, 'buy-lost-ar');
   await other.close();
@@ -346,6 +351,106 @@ test('buying a pass in Arabic from Saudi Arabia: SAR prices in Latin digits, the
   await fits(page, 'buy-refunded-ar');
   expect(await redeem(page, address, bought.code)).toBe(409);
   forgetStandIn(requests);
+});
+
+/** The code mails the e2e server's memory sender holds for `email`, the newest first. */
+async function mailsTo(request: APIRequestContext, email: string): Promise<{ text: string }[]> {
+  return ((await (await request.get(`/dev/mail?to=${encodeURIComponent(email)}`)).json()) as { mails: { text: string }[] }).mails;
+}
+
+/**
+ * Step 87b2: an order given with an address in `lang`. An address that isn't one is said before
+ * any order (no request), the address is shown back as the order keeps it (trimmed, lower case),
+ * the order's body and Paymentwall's widget carry it (and the gift tick), the paid pingback's code
+ * mail holds the page's code, and the paid view says where it went instead of offering the mail
+ * to oneself; "Lost your code?" links to `/buy/lost`. Each view fits at 412 and 320 px.
+ */
+async function buyWithEmail(page: Page, request: APIRequestContext, address: string, requests: string[], lang: 'en' | 'ar', gift: boolean): Promise<void> {
+  await standIn(page);
+  const calls: string[] = [];
+  page.on('request', (sent) => {
+    const url = new URL(sent.url());
+    if (url.pathname.startsWith('/v1/')) calls.push(`${sent.method()} ${url.pathname} ${sent.postData() ?? ''}`.trim());
+  });
+  const buyer = `e2e-buy-${randomBytes(6).toString('hex')}@example.com`;
+  try {
+    await page.goto(`/buy?lang=${lang}`);
+    const root = buyRoot(page);
+    const box = page.getByTestId('buy-email-box');
+    await expect(box).toBeVisible();
+    await expect(page.getByTestId('buy-privacy')).toHaveText(t(lang, 'buy.privacy'));
+
+    // An address that isn't one: said, the field focused, and no order.
+    await page.getByTestId('buy-email').fill('not-an-address');
+    await page.getByTestId('buy-pass').click();
+    await expect(page.getByTestId('buy-email-bad')).toHaveText(t(lang, 'buy.emailBad'));
+    await expect(page.getByTestId('buy-email')).toBeFocused();
+    await expect(page.getByTestId('buy-email')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByTestId('buy-email-to')).toHaveCount(0);
+    await expect(root).toHaveAttribute('data-view', 'offers');
+    expect(calls).toEqual([]);
+    await fits(page, `buy-email-bad-${lang}`);
+
+    // Typed again: the note goes, and the address shows back as the order keeps it.
+    await page.getByTestId('buy-email').fill(` ${buyer.toUpperCase()} `);
+    await expect(page.getByTestId('buy-email-bad')).toHaveCount(0);
+    await expect(page.getByTestId('buy-email')).not.toHaveAttribute('aria-invalid', /./);
+    await expect(page.getByTestId('buy-email-shown')).toHaveText(buyer);
+    await expect(page.getByTestId('buy-email-to')).toHaveText(`${t(lang, 'buy.emailTo')}${buyer}`);
+    if (gift) await page.getByTestId('buy-gift').check();
+    await fits(page, `buy-email-${lang}`);
+
+    const bought = await buy(page, 'pass');
+    expect(calls).toEqual([`POST /v1/licence/order {"product":"pass","lang":"${lang}","email":"${buyer}","gift":${gift}}`]);
+    expect([bought.widget.searchParams.get('email'), bought.widget.searchParams.get('lang')]).toStrictEqual([buyer, lang]);
+    expect(await sql('SELECT 1 FROM "BuyerMail" WHERE "orderId" = $1 AND "email" = $2 AND "gift" = $3 AND "lang" = $4 AND "sealedCode" IS NOT NULL', [bought.order, buyer, gift, lang])).toBe(1);
+
+    // Paid: the code mail goes after the pingback's answer, and holds the code the page shows.
+    const paid = await orderPingback(request, address, bought.order, 'LABLO_PASS_1Y', '0', refOf(bought.order));
+    expect([paid.status(), await paid.text()]).toStrictEqual([200, 'OK']);
+    await expect.poll(async () => (await mailsTo(request, buyer)).length, { timeout: 10_000 }).toBe(1);
+    const [mail] = await mailsTo(request, buyer);
+    expect(mail!.text.split('\n')).toContain(groupVoucher(bought.code));
+    expect(mail!.text).toContain(t(lang, 'buy.pass'));
+
+    await page.goto(bought.back);
+    await expect(root).toHaveAttribute('data-view', 'paid', { timeout: 10_000 });
+    await expect(page.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code));
+    await expect(page.getByTestId('buy-mailed')).toHaveText(`${t(lang, 'buy.mailedTo')}${buyer}`);
+    await expect(page.getByTestId('buy-mailed-to')).toHaveAttribute('dir', 'ltr');
+    // Mailed by us: no mail to oneself, and the keep line says so.
+    await expect(page.getByTestId('buy-mail')).toHaveCount(0);
+    await expect(page.getByTestId('buy-keep')).toHaveText(t(lang, 'buy.keepMailed'));
+    const kept = JSON.parse((await page.evaluate((name) => localStorage.getItem(name), `lablo.buy.${bought.order}`))!) as Record<string, unknown>;
+    expect([kept.code, kept.product, kept.email]).toStrictEqual([bought.code, 'pass', buyer]);
+    await fits(page, `buy-paid-mailed-${lang}`);
+
+    // Saved and left: "Lost your code?" leads to its page, in the page's language; support stays.
+    await page.getByTestId('buy-saved').click();
+    await expect(root).toHaveAttribute('data-view', 'saved');
+    await expect(page.getByTestId('buy-lost-link')).toHaveAttribute('href', `/buy/lost?lang=${lang}`);
+    await expect(page.getByTestId('buy-lost-link')).toHaveText(t(lang, 'lost.name'));
+    await expect(page.getByTestId('buy-support')).toContainText(t(lang, 'buy.lostHelp'));
+    await expect(page.getByTestId('buy-support').locator('a[href^="mailto:"]')).toHaveAttribute('href', `mailto:${LEGAL_CONTACT}`);
+    await fits(page, `buy-saved-mailed-${lang}`);
+    await page.reload();
+    await expect(root).toHaveAttribute('data-view', 'lost', { timeout: 10_000 });
+    await expect(page.getByTestId('buy-lost-link')).toBeVisible();
+    await fits(page, `buy-lost-mailed-${lang}`);
+    // The address went to our API and Paymentwall's widget only.
+    expect(requests.filter((url) => url.includes(encodeURIComponent(buyer)) && new URL(url).origin !== PAYMENTWALL)).toEqual([]);
+    forgetStandIn(requests);
+  } finally {
+    await sql('DELETE FROM "BuyerMail" WHERE "email" = $1', [buyer]);
+  }
+}
+
+test('buying a pass with an email in English (step 87b2): an address that isn’t one said first, the address shown back, the code mail holds the page’s code, and the paid view says where it went; each view fits', async ({ page, request, address, requests }) => {
+  await buyWithEmail(page, request, address, requests, 'en', false);
+});
+
+test('buying a pass as a gift with an email in Arabic (step 87b2): the same, right to left, the gift kept for the order; each view fits', async ({ page, request, address, requests }) => {
+  await buyWithEmail(page, request, address, requests, 'ar', true);
 });
 
 test('a payment late to reach Lablo: 20 reads 3 s apart, then "Check again" reads again and shows the code', async ({ page, request, address, requests }) => {

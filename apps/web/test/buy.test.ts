@@ -1,4 +1,9 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { LEGAL_CONTACT } from '@lablo/protocol/legal';
+import type { BuyPageProps } from '../src/buy/BuyPage';
+import { BuyPage } from '../src/buy/BuyPage';
 import type { ApiResult, BuyApi, Fetcher } from '../src/phone/api';
 import { createBuyApi, DEFAULT_RETRY_AFTER_S } from '../src/phone/api';
 import { firstView, POLL_EVERY_MS, POLL_TRIES, pollOrder, startOrder, startTvOrder, viewAfterPoll } from '../src/buy/flow';
@@ -8,14 +13,22 @@ import { BUY_KEY_PREFIX, forgetOrder, KEPT_FOR_MS, keepOrder, keptOrder, purgeKe
 import type { OrderAnswer, OrderStateAnswer, TvOrderAnswer } from '../src/buy/order';
 import { isHouseholdId, isOrderId, ORDER_WIDGET_URL, orderAnswerSchema, orderStateSchema, tvOrderAnswerSchema } from '../src/buy/order';
 import { t } from '../src/phone/catalog';
+import type { Lang } from '../src/phone/lang';
+import { LANGS } from '../src/phone/lang';
+import { createMailSetup, mailOffered } from '../src/server/mail';
 import { ORDER_UNPAID_KEPT_MS } from '../src/server/sale';
 import { pingbackOrderId, PAYMENTWALL_WIDGET_URL } from '../src/server/stores/paymentwall';
+import * as server from '../src/server/subscribe';
+import { EMAIL_MAX, normalEmail } from '../src/subscribe/email';
+import { parse, tag, testId } from './markup';
 
 /**
  * The buy page's browser side (RELAY steps 78w3, 78w3c): the order's answer checked, the code
  * kept in the browser's storage before the payment (30 days at most, purged after, removed once
  * the buyer has saved it), the price, the code and the mail to oneself as shown, the order's
- * start, and the bounded poll after Paymentwall sends the buyer back.
+ * start, and the bounded poll after Paymentwall sends the buyer back. Step 87b2: the optional
+ * address (kept beside the code, sent with the order and the gift tick), and the page's box only
+ * where the server can mail.
  */
 
 const ORDER = `o${'0123456789abcdef'.repeat(2)}`;
@@ -112,6 +125,30 @@ describe('the code kept in this browser', () => {
     expect(BUY_KEY_PREFIX).toBe('lablo.buy.');
     expect(keptOrder(() => storage, ORDER, NOW)).toStrictEqual(KEPT);
     expect(keptOrder(() => storage, OTHER, NOW)).toBeNull();
+  });
+
+  it('keeps the address its code is mailed to beside it, and an entry without one exactly as before (step 87b2)', () => {
+    const storage = memoryStorage();
+    const mailed: KeptOrder = { ...KEPT, email: 'buyer@example.com' };
+    expect(keepOrder(() => storage, ORDER, mailed)).toBe(true);
+    expect(storage.map.get(`${BUY_KEY_PREFIX}${ORDER}`)).toBe(JSON.stringify({ code: CODE, product: 'lifetime', expires: NOW + KEPT_FOR_MS, email: 'buyer@example.com' }));
+    expect(keptOrder(() => storage, ORDER, NOW)).toStrictEqual(mailed);
+    // Without an address: no `email` key at all, so an entry reads as it did before.
+    keepOrder(() => storage, OTHER, KEPT);
+    expect(storage.map.get(`${BUY_KEY_PREFIX}${OTHER}`)).toBe(JSON.stringify({ code: CODE, product: 'lifetime', expires: NOW + KEPT_FOR_MS }));
+    expect(keptOrder(() => storage, OTHER, NOW)).toStrictEqual(KEPT);
+  });
+
+  it.each([
+    ['not an address', 'nobody'],
+    ['not as the order keeps it (upper case)', 'Buyer@Example.com'],
+    ['not a string', 42],
+  ])('drops an address that is %s, never the code', (_, email) => {
+    const storage = memoryStorage();
+    storage.setItem(`${BUY_KEY_PREFIX}${ORDER}`, JSON.stringify({ code: CODE, product: 'lifetime', expires: NOW + KEPT_FOR_MS, email }));
+    expect(keptOrder(() => storage, ORDER, NOW)).toStrictEqual(KEPT);
+    purgeKept(() => storage, NOW);
+    expect(storage.map.size).toBe(1);
   });
 
   it('is kept for 30 days, as long as the server keeps an unpaid order', () => {
@@ -297,8 +334,8 @@ function scriptedApi(orders: ApiResult<OrderAnswer>[], states: ApiResult<OrderSt
   const calls: string[] = [];
   return {
     calls,
-    order: async (product, lang) => {
-      calls.push(`order ${product} ${lang}`);
+    order: async (product, lang, mail) => {
+      calls.push(`order ${product} ${lang}${mail === undefined ? '' : ` ${mail.email} ${mail.gift ? 'gift' : 'own'}`}`);
       return orders.shift()!;
     },
     tvOrder: async (product, lang, household) => {
@@ -332,6 +369,18 @@ describe('starting an order', () => {
 
   it('doesn’t start a payment whose code this browser can’t keep', async () => {
     expect(await startOrder(scriptedApi([ok(ANSWER)]), () => memoryStorage('set'), 'pass', 'en', NOW)).toStrictEqual({ kind: 'storage' });
+    expect(await startOrder(scriptedApi([ok(ANSWER)]), () => memoryStorage('set'), 'pass', 'en', NOW, { email: 'buyer@example.com', gift: false })).toStrictEqual({ kind: 'storage' });
+  });
+
+  it.each([
+    [false, 'own'],
+    [true, 'gift'],
+  ])('with an address (gift %s): asks for the code mail, and keeps the address beside the code (step 87b2)', async (gift, said) => {
+    const storage = memoryStorage();
+    const api = scriptedApi([ok(ANSWER)]);
+    expect(await startOrder(api, () => storage, 'pass', 'fr', NOW, { email: 'buyer@example.com', gift })).toStrictEqual({ kind: 'leave', widget: WIDGET });
+    expect(api.calls).toStrictEqual([`order pass fr buyer@example.com ${said}`]);
+    expect(keptOrder(() => storage, ORDER, NOW)).toStrictEqual({ code: CODE, product: 'pass', expires: NOW + KEPT_FOR_MS, email: 'buyer@example.com' });
   });
 
   it.each([
@@ -494,6 +543,15 @@ describe('the page’s requests', () => {
     expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: '{"product":"lifetime","lang":"ar"}' }]]);
   });
 
+  it.each([
+    [false, '{"product":"pass","lang":"es","email":"buyer@example.com","gift":false}'],
+    [true, '{"product":"pass","lang":"es","email":"buyer@example.com","gift":true}'],
+  ])('post an order with an address and the gift tick (%s), privately (step 87b2)', async (gift, body) => {
+    const { fetcher, calls } = fetcherOf(Response.json(ANSWER, { status: 201 }));
+    expect(await createBuyApi(fetcher).order('pass', 'es', { email: 'buyer@example.com', gift })).toStrictEqual({ ok: true, value: ANSWER });
+    expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body }]]);
+  });
+
   it('post a TV’s order with its household, privately (step 78w4a)', async () => {
     const answer = { amount: '49.99', currency: 'USD', widget: WIDGET };
     const { fetcher, calls } = fetcherOf(Response.json(answer, { status: 201 }));
@@ -532,5 +590,67 @@ describe('the page’s requests', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('the page’s address box (step 87b2)', () => {
+  const OFFERS: BuyPageProps['model'] = {
+    kind: 'open',
+    offers: [
+      { product: 'pass', amount: '19.99', currency: 'USD' },
+      { product: 'lifetime', amount: '49.99', currency: 'USD' },
+    ],
+  };
+  const page = (props: Partial<BuyPageProps> = {}) =>
+    parse(renderToStaticMarkup(createElement(BuyPage, { lang: 'en' as Lang, model: OFFERS, order: null, contact: LEGAL_CONTACT, terms: 'Terms', privacy: 'Privacy', ...props }))).querySelector(testId('buy'))!;
+
+  it.each(LANGS)('in %s where the server can mail: before the offers, empty, its label, line and gift tick (unticked); the privacy line says the address is optional', (lang) => {
+    const root = page({ lang, mail: true });
+    const box = root.querySelector(testId('buy-email-box'))!;
+    expect(box).not.toBeNull();
+    const input = box.querySelector(testId('buy-email'))!;
+    expect(input.attrs).toMatchObject({ id: 'buy-email', type: 'email', name: 'email', dir: 'ltr', autoComplete: 'email', inputMode: 'email', autoCapitalize: 'none', spellCheck: 'false', maxLength: String(EMAIL_MAX), value: '', 'aria-describedby': 'buy-email-line' });
+    expect([input.attrs['aria-invalid'], input.attrs.disabled]).toStrictEqual([undefined, undefined]);
+    expect(box.querySelector((e) => e.tag === 'label' && e.attrs.for === 'buy-email')?.textContent).toBe(t(lang, 'buy.emailLabel'));
+    expect(box.querySelector((e) => e.attrs.id === 'buy-email-line')?.textContent).toBe(t(lang, 'buy.emailLine'));
+    const gift = box.querySelector(testId('buy-gift'))!;
+    expect(gift.attrs.type).toBe('checkbox');
+    expect(gift.attrs.checked).toBeUndefined();
+    expect(box.querySelector((e) => e.tag === 'label' && e.querySelector(testId('buy-gift')) !== null)?.textContent).toBe(t(lang, 'buy.gift'));
+    // Nothing shown back and nothing said while the box is empty.
+    expect(box.querySelector(testId('buy-email-to'))).toBeNull();
+    expect(box.querySelector(testId('buy-email-bad'))).toBeNull();
+    // Typed first, then a Buy pressed.
+    const ids = root.querySelectorAll((e) => ['buy-email-box', 'buy-offer-pass', 'buy-offer-lifetime'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
+    expect(ids).toStrictEqual(['buy-email-box', 'buy-offer-pass', 'buy-offer-lifetime']);
+    expect(root.querySelector(testId('buy-privacy'))?.textContent).toBe(t(lang, 'buy.privacy'));
+  });
+
+  it.each([false, undefined])('where the server can’t mail (mail %s: on Vercel until step 34): no box, and the privacy line says nothing is asked', (mail) => {
+    const root = page(mail === undefined ? {} : { mail });
+    expect(root.getAttribute('data-view')).toBe('offers');
+    expect(root.querySelector(testId('buy-email-box'))).toBeNull();
+    expect(root.querySelector(tag('input'))).toBeNull();
+    expect(root.querySelector(testId('buy-privacy'))?.textContent).toBe(t('en', 'buy.privacyNoEmail'));
+  });
+
+  it('not on a TV’s QR (step 87f2 adds it with the TV’s link), nor where nothing is sold', () => {
+    for (const root of [page({ mail: true, household: HOME }), page({ mail: true, model: { kind: 'open', offers: [] } })]) {
+      expect(root.getAttribute('data-view')).toBe('offers');
+      expect(root.querySelector(testId('buy-email-box'))).toBeNull();
+      expect(root.querySelector(testId('buy-privacy'))?.textContent).toBe(t('en', 'buy.privacyNoEmail'));
+    }
+    expect(page({ mail: true, household: 'x' }).querySelector(testId('buy-email-box'))).toBeNull();
+  });
+
+  it('checks an address with the order’s route’s own rule', () => {
+    expect(server.normalEmail).toBe(normalEmail);
+    expect(server.EMAIL_MAX).toBe(EMAIL_MAX);
+  });
+
+  it('is offered where the mail setup holds, and not where it throws (on Vercel until step 34, or a short secret)', () => {
+    expect(mailOffered(() => createMailSetup({}))).toBe(true);
+    expect(mailOffered(() => createMailSetup({ VERCEL: '1' }))).toBe(false);
+    expect(mailOffered(() => createMailSetup({ LABLO_MAIL_SECRET: 'short' }))).toBe(false);
   });
 });

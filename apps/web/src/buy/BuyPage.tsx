@@ -5,8 +5,14 @@
  * an order whose code this browser keeps (30 days at most) before the tab goes to Paymentwall's
  * widget; and, back at `/buy?order=<id>` in any tab, the bounded poll until the order is paid,
  * then the code, a mail of it to oneself, how to use it on a TV, and "I've saved it", which
- * removes it from the browser. Nothing about the buyer is asked or kept. The flow is `flow.ts`'s;
- * the words are `phone/catalog.ts`'s `buy.*`.
+ * removes it from the browser. The flow is `flow.ts`'s; the words are `phone/catalog.ts`'s `buy.*`.
+ *
+ * Where the server can mail (`mail`, step 87b2) an optional address box comes before the offers:
+ * the address shown back as the order will keep it, an address that isn't one said before any
+ * order, and "It's a gift" (no reminders). With an address the code is mailed once paid, so the
+ * paid view shows where and has no "Email this code to myself"; "Lost your code?" links to
+ * `/buy/lost`. With the box empty, nothing about the buyer is asked or kept, as before. Where the
+ * server can't mail (on Vercel until step 34), the page is as it was.
  *
  * Opened from a TV's QR (`/buy?h=<household>`, step 78w4a): the same offers "for your TV", the
  * payment for that household (no code, nothing kept, no poll), and back at `?paid=1` a line that
@@ -23,6 +29,7 @@ import { t as translate } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import { LangLinks } from '../phone/LangSwitch';
+import { EMAIL_MAX, normalEmail } from '../subscribe/email';
 import type { BuyView } from './flow';
 import { firstView, pollOrder, startOrder, startTvOrder, viewAfterPoll } from './flow';
 import { codeMailHref, groupVoucher, priceText } from './format';
@@ -42,6 +49,8 @@ export interface BuyPageProps {
   readonly household?: string | null;
   /** `?paid=1` (Paymentwall's success URL for a TV's QR). */
   readonly paid?: boolean;
+  /** Whether the server can mail (step 87b2, `mailOffered`): the address box and "Lost your code?" show only then. */
+  readonly mail?: boolean;
   /** Support's address, for a lost code. */
   readonly contact: string;
   /** The legal pages' titles in `lang`, or in `legalLang` where the text isn't in `lang` (French and Spanish until step 84e3; none since). */
@@ -58,7 +67,7 @@ const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { pass: 'buy.passLine
 const localStore: StorageOf = () => window.localStorage;
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, contact, terms, privacy, legalLang, api: givenApi }: BuyPageProps): ReactNode {
+export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, mail = false, contact, terms, privacy, legalLang, api: givenApi }: BuyPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createBuyApi(), [givenApi]);
   // A TV's QR (step 78w4a) wins over an order: no code, no poll.
   const tv = household !== null && isHouseholdId(household) ? household : null;
@@ -68,6 +77,14 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
   const [copied, setCopied] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const shown = useRef<string | null>(null);
+  // The address box (step 87b2): for an order of a code, where the server can mail. A TV's QR gets it with 87f2's link.
+  const box = mail && household === null;
+  const [email, setEmail] = useState('');
+  const [gift, setGift] = useState(false);
+  const [emailBad, setEmailBad] = useState(false);
+  const emailInput = useRef<HTMLInputElement>(null);
+  // The address as the order will keep it, shown back as it's typed; null while it isn't one.
+  const address = box ? normalEmail(email) : null;
   const t = (key: MessageKey, params?: Params) => translate(lang, key, params);
   // Each time the view turns to `confirming` (the first view, or "Check again") is one bounded poll.
   const polling = order !== null && isOrderId(order) && view.kind === 'confirming';
@@ -96,8 +113,16 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
   }, [api, order, polling]);
 
   async function buy(product: LicenceProduct): Promise<void> {
+    // An address that isn't one is said here, before any order (the order's route would refuse it).
+    // An email field's value never has outer spaces (HTML's value sanitization): spaces alone are ''.
+    if (box && email.trim() !== '' && address === null) {
+      setEmailBad(true);
+      emailInput.current?.focus();
+      return;
+    }
     setView({ kind: 'ordering', product });
-    const started = tv === null ? await startOrder(api, localStore, product, lang, Date.now()) : await startTvOrder(api, product, lang, tv);
+    const choice = address === null ? null : { email: address, gift };
+    const started = tv === null ? await startOrder(api, localStore, product, lang, Date.now(), choice) : await startTvOrder(api, product, lang, tv);
     if (started.kind !== 'leave') {
       setView({ kind: started.kind });
       return;
@@ -150,14 +175,78 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
       {t(key)}
     </p>
   );
+  // A lost code: where the server can mail, "Lost your code?" (step 87b2: `/buy/lost`, a new code for an address given at the order), then support.
   const support = (
     <p className="buy__p" data-testid="buy-support">
-      {t('buy.lostHelp')}{' '}
+      {mail ? (
+        <>
+          <a href={`/buy/lost?lang=${lang}`} data-testid="buy-lost-link">
+            {t('lost.name')}
+          </a>{' '}
+          {t('buy.lostHelp')}
+        </>
+      ) : (
+        t('buy.lostWrite')
+      )}{' '}
       <a href={`mailto:${contact}`} dir="ltr" className="buy__mail">
         {contact}
       </a>
     </p>
   );
+
+  function emailBox(busy: boolean): ReactNode {
+    return (
+      <div className="buy__email" data-testid="buy-email-box">
+        <label className="buy__field" htmlFor="buy-email">
+          {t('buy.emailLabel')}
+        </label>
+        <input
+          ref={emailInput}
+          id="buy-email"
+          className="buy__input"
+          type="email"
+          name="email"
+          dir="ltr"
+          autoComplete="email"
+          inputMode="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          maxLength={EMAIL_MAX}
+          value={email}
+          disabled={busy}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            setEmailBad(false);
+          }}
+          aria-describedby={emailBad ? 'buy-email-line buy-email-bad' : 'buy-email-line'}
+          aria-invalid={emailBad ? true : undefined}
+          data-testid="buy-email"
+        />
+        <p className="buy__p buy__muted" id="buy-email-line">
+          {t('buy.emailLine')}
+        </p>
+        {emailBad ? (
+          <p className="buy__p buy__warn" id="buy-email-bad" role="alert" data-testid="buy-email-bad">
+            {t('buy.emailBad')}
+          </p>
+        ) : null}
+        {address === null ? null : (
+          <p className="buy__p" data-testid="buy-email-to">
+            {t('buy.emailTo')}
+            <span className="buy__address">
+              <bdi dir="ltr" data-testid="buy-email-shown">
+                {address}
+              </bdi>
+            </span>
+          </p>
+        )}
+        <label className="buy__tick">
+          <input type="checkbox" className="buy__check" checked={gift} disabled={busy} onChange={(event) => setGift(event.target.checked)} data-testid="buy-gift" />
+          <span>{t('buy.gift')}</span>
+        </label>
+      </div>
+    );
+  }
 
   function offers(): ReactNode {
     if (model.kind === 'unavailable') {
@@ -188,6 +277,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
               </p>
             )}
             <p className="buy__p">{t('buy.body')}</p>
+            {box ? emailBox(busy) : null}
             <ul className="buy__offers">
               {model.offers.map((offer) => (
                 <li key={offer.product} className="buy__offer" data-testid={`buy-offer-${offer.product}`}>
@@ -214,7 +304,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
           </>
         )}
         <p className="buy__p buy__muted" data-testid="buy-privacy">
-          {t('buy.privacy')}
+          {t(box && model.offers.length > 0 ? 'buy.privacy' : 'buy.privacyNoEmail')}
         </p>
       </>
     );
@@ -287,12 +377,25 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
                   {t(copied ? 'buy.copied' : 'buy.copy')}
                 </button>
               ) : null}
-              <a className="buy__button buy__button--quiet" href={codeMailHref(lang, view.kept.code, view.kept.product)} data-testid="buy-mail">
-                {t('buy.mail')}
-              </a>
+              {/* Mailed by us (step 87b2), or the buyer's own mail app's "Email this code to myself". */}
+              {view.kept.email === undefined ? (
+                <a className="buy__button buy__button--quiet" href={codeMailHref(lang, view.kept.code, view.kept.product)} data-testid="buy-mail">
+                  {t('buy.mail')}
+                </a>
+              ) : null}
             </div>
+            {view.kept.email === undefined ? null : (
+              <p className="buy__p" data-testid="buy-mailed">
+                {t('buy.mailedTo')}
+                <span className="buy__address">
+                  <bdi dir="ltr" data-testid="buy-mailed-to">
+                    {view.kept.email}
+                  </bdi>
+                </span>
+              </p>
+            )}
             <p className="buy__p buy__strong" data-testid="buy-keep">
-              {t('buy.keep')}
+              {t(view.kept.email === undefined ? 'buy.keep' : 'buy.keepMailed')}
             </p>
             <button type="button" className="buy__button buy__button--spaced" onClick={() => saved(view.kept)} data-testid="buy-saved">
               {t('buy.saved')}
