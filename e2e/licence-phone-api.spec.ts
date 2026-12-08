@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { devices, expect, test } from '@playwright/test';
 import { deriveHouseholdKey, householdKeys, toBase64Url } from '@lablo/crypto';
+import { EMAIL_CONFIRM_HOURS } from '@lablo/protocol/legal';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
@@ -29,9 +30,11 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  *
  * - **The TV:** Settings › Licence › "Buy a licence" › "Buy on your phone": the real household
  *   route makes the household, then the QR screen shows the website's page for it on the API's
- *   origin (`/buy?h=<household>&lang=<the TV's language>`).
- * - **The phone** (a Pixel 7) opens that link: the household's offers in the TV's language; an
- *   offer's order goes to Paymentwall's widget with the household id's 64 hex digits as `uid`.
+ *   origin (`/buy?h=<household>&lang=<the TV's language>`), with the household's mail link the
+ *   real route gave (`&m=`, step 87g1).
+ * - **The phone** (a Pixel 7) opens that link: the household's offers in the TV's language and the
+ *   reminders box, which takes an address; an offer's order goes to Paymentwall's widget with the
+ *   household id's 64 hex digits as `uid`.
  * - **The payment:** the pingback for the household; the TV's next check (one every 10 s) is
  *   licensed: the QR screen goes by itself, the code the create made, the page's thanks. Back
  *   from the widget, the phone's page thanks too.
@@ -132,8 +135,14 @@ for (const { locale, tag, product, goodsid } of [
           expect(posts('/v1/licence/household').map((f) => f.status)).toEqual([200]);
           householdId = String((JSON.parse(front.received.find((r) => r.path === '/v1/licence/household' && r.method === 'POST')!.body.toString('utf8')) as Record<string, unknown>).householdId);
           expect(householdId).toMatch(/^[A-Za-z0-9_-]{43}$/);
+          // The household's mail link (step 87g1), asked once after the create: the server can mail here, so the QR carries it.
+          expect(posts('/v1/licence/mail-link').map((f) => f.status)).toEqual([200]);
           link = (await page.getByTestId('licence-phone').getAttribute('data-link')) ?? '';
-          expect(link).toBe(`${front.origin}/buy?h=${householdId}&lang=${tag}`);
+          const mailed = /&m=([A-Za-z0-9_-]{43})\.([0-9]{13})\.[A-Za-z0-9_-]{43}$/.exec(link);
+          expect(link.slice(0, link.length - (mailed?.[0].length ?? 0))).toBe(`${front.origin}/buy?h=${householdId}&lang=${tag}`);
+          expect(mailed?.[1]).toBe(householdId);
+          // (It ends two hours on, by the server's clock.)
+          expect(Math.abs(Number(mailed?.[2]) - (Date.now() + 2 * 3_600_000))).toBeLessThan(5 * 60_000);
           expect(await text(page, 'licence-phone-address')).toBe(`${front.origin.replace(/^http:\/\//, '')}/buy`);
           // The checks reach the real server from now on (it knows no licence for the household yet).
           await page.unroute(CHECK);
@@ -155,6 +164,11 @@ for (const { locale, tag, product, goodsid } of [
           const root = tab.getByTestId('buy');
           await expect(root).toHaveAttribute('data-view', 'offers');
           await expect(tab.getByTestId('buy-title')).toHaveText(phoneSay(tag, 'buy.tvTitle'));
+          // The QR's mail link (step 87g1): the reminders box, which takes an address for the household before Buy.
+          await expect(tab.getByTestId('buy-remind')).toBeVisible();
+          await tab.getByTestId('buy-remind-email').fill(`tv-${tag}-${Date.now()}@example.com`);
+          await tab.getByTestId('buy-remind-send').click();
+          await expect(tab.getByTestId('buy-remind-note')).toHaveText(phoneSay(tag, 'remind.ask.sent', { hours: EMAIL_CONFIRM_HOURS }));
           await tab.getByTestId(`buy-${product}`).click();
           await tab.waitForURL((url) => url.origin === PAYMENTWALL);
           expect(widgets).toHaveLength(1);

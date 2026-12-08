@@ -1,6 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
-import type { LicencePurchase, LicenceResult } from '@lablo/data/client';
+import { qrFits } from '@lablo/core/qr';
+import type { LicenceMailLinkResult, LicencePurchase, LicenceResult } from '@lablo/data/client';
 import type { DeviceInfo, Store, StoreOffer, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
 import { PAYMENTWALL_STORE } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
@@ -45,9 +46,10 @@ import { createVoucher } from './voucher';
  *   (`paidArrived`), from these checks or any other; then `done` as above. After the checks, `late`:
  *   "Check again" runs one more. Close leaves; the wait goes on, and the screen opens on it.
  * - **"Buy on your phone"** (step 78w4b2a, where the config's `licence.web` holds at the opening and
- *   the host has the API's base): the create run as an offer's, the household's id, then the QR
- *   screen (phone.ts) over this one, which waits for the licence a payment on the website gives;
- *   its arrival is `done` as a purchase's. The create refused or failing, or no id: a line here.
+ *   the host has the API's base): the create run as an offer's, the household's id and its mail
+ *   link (step 87g1: none on any failure), then the QR screen (phone.ts) over this one, which waits
+ *   for the licence a payment on the website gives; its arrival is `done` as a purchase's. The
+ *   create refused or failing, or no id: a line here.
  *
  * One ask at a time: nothing more is sent while a purchase runs. licence.js code (a lazy file).
  */
@@ -109,6 +111,11 @@ export interface BuyHost {
   readonly base?: string;
   /** The app's language tag, for the website's page (default English). */
   lang?(): string;
+  /**
+   * The kept household's mail link (decision 16, step 87g1: the licence worker's `mailLink`), which
+   * the website's page needs for its reminders box. None: the QR goes without one.
+   */
+  mailLink?(): Promise<LicenceMailLinkResult>;
 }
 
 export interface BuyOptions {
@@ -400,9 +407,23 @@ export function createBuy(options: BuyOptions): BuyScreen {
   };
 
   /**
-   * "Buy on your phone" (step 78w4b2a): the create run, as an offer's, then the household's id, then
-   * the QR screen with the website's page for it, awaiting the licence a payment there gives
-   * (lifetime, or a pass ending later than the one held now: `paidArrived` as a pass's).
+   * The household's mail link for the website's page (decision 16, step 87g1), or `null` (no host
+   * member, a server that can't mail, a failure): the page then has no reminders box, and the
+   * purchase goes on all the same.
+   */
+  const mailLink = (): Promise<string | null> =>
+    host.mailLink === undefined
+      ? Promise.resolve(null)
+      : host.mailLink().then(
+          (got) => (got.ok ? got.token : null),
+          () => null,
+        );
+
+  /**
+   * "Buy on your phone" (step 78w4b2a): the create run, as an offer's, then the household's id and
+   * its mail link (step 87g1), then the QR screen with the website's page for it, awaiting the
+   * licence a payment there gives (lifetime, or a pass ending later than the one held now:
+   * `paidArrived` as a pass's).
    */
   const buyOnPhone = async (index: number): Promise<void> => {
     const base = host.base;
@@ -427,9 +448,13 @@ export function createBuy(options: BuyOptions): BuyScreen {
         phoneBack('failed', index);
         return;
       }
+      const lang = pageLang(host.lang === undefined ? 'en' : host.lang());
+      const mail = await mailLink();
       phase.value = 'ready';
       show('actions', index);
-      const link = phoneLink(base, id, pageLang(host.lang === undefined ? 'en' : host.lang()));
+      const mailed = phoneLink(base, id, lang, mail);
+      // (A base too long for the QR to hold the mail link too: the page without its box.)
+      const link = qrFits(mailed) ? mailed : phoneLink(base, id, lang);
       if (!phone.open(link, phoneAddress(base), (view) => paidArrived('pass', before, view))) {
         phoneBack('failed', index);
         return;

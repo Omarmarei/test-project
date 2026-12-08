@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { backupCodeText, householdKeys, licenceKeys, newBoxKeyPair, openHouseholdLink, openSeatLabel, sealSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
-import { LICENCE_DEV_SEED_LABEL, SAMSUNG_LIST_PAGES_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
+import { LICENCE_DEV_SEED_LABEL, SAMSUNG_LIST_PAGES_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, mailLinkRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
 import type { SealedPayloadWire } from '@lablo/protocol/pairing';
 import { sealedPayloadSchema } from '@lablo/protocol/pairing';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -886,6 +886,97 @@ describe('LicenceService: the seat list and the removal (step 73b1)', () => {
   });
 });
 
+describe('LicenceService: the household’s mail link (decision 16, step 87g1)', () => {
+  const KEPT_KEY = fakeHouseholdKey(CODES[0]!);
+  const kept = { code: CODES[0], key: toBase64Url(KEPT_KEY) };
+  const master = { source: 'seed', master: toBase64Url(SEED) };
+  const HOUSEHOLD = householdKeys(KEPT_KEY);
+  const EXP = Date.UTC(2026, 11, 9, 14);
+  const TOKEN = `${HOUSEHOLD.householdId}.${EXP}.${'S'.repeat(43)}`;
+  const linked = () => ({ body: JSON.stringify({ token: TOKEN, exp: EXP }) });
+
+  async function ready(respond: () => FakeResponse | 'offline' = linked, household: unknown = kept) {
+    const t = setup({ respond });
+    await put(t.factory, LICENCE_MASTER_KEY, master);
+    if (household !== null) await put(t.factory, LICENCE_HOUSEHOLD_KEY, household);
+    return t;
+  }
+
+  it('asks for the kept household’s link: exactly the TV’s and the household’s four fields to `/v1/licence/mail-link`; the token and its end back', async () => {
+    const t = await ready();
+    expect(await t.service.mailLink({ base: BASE })).toEqual({ ok: true, token: TOKEN, exp: EXP });
+    expect(t.sent.map((s) => [s.url, s.method, s.headers])).toEqual([[BASE + '/v1/licence/mail-link', 'POST', { 'content-type': 'application/json' }]]);
+    const body = JSON.parse(t.sent[0]!.body!) as Record<string, unknown>;
+    expect(Object.keys(body)).toEqual(['tvId', 'secret', 'householdId', 'auth']);
+    expect(mailLinkRequestSchema.safeParse(body).success).toBe(true);
+    expect(body).toEqual({ tvId: SEED_KEYS.tvId, secret: SEED_KEYS.secret, householdId: HOUSEHOLD.householdId, auth: HOUSEHOLD.auth });
+    // The kept key: no scrypt; the code itself never sent.
+    expect(t.keyed).toEqual([]);
+    expect(t.sent[0]!.body).not.toContain(CODES[0]!);
+  });
+
+  it('a kept code with no key (a restore’s): its key derived once and kept, then the link asked', async () => {
+    const t = await ready(undefined, { code: CODES[0] });
+    expect((await t.service.mailLink({ base: BASE })).ok).toBe(true);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual(kept);
+    expect((JSON.parse(t.sent[0]!.body!) as { householdId: string }).householdId).toBe(HOUSEHOLD.householdId);
+    expect((await t.service.mailLink({ base: BASE })).ok).toBe(true);
+    expect(t.keyed).toEqual([CODES[0]]);
+  });
+
+  it('sends nothing without the TV’s kept key or a household (`refused`)', async () => {
+    const none = setup({ respond: linked });
+    await put(none.factory, LICENCE_HOUSEHOLD_KEY, kept);
+    expect(await none.service.mailLink({ base: BASE })).toEqual({ ok: false, failure: 'refused' });
+    const empty = await ready(undefined, null);
+    expect(await empty.service.mailLink({ base: BASE })).toEqual({ ok: false, failure: 'refused' });
+    expect([none.sent, empty.sent, none.keyed, empty.keyed]).toEqual([[], [], [], []]);
+  });
+
+  it('says why there is no link: `unknown` for 404, a server that can’t mail (503) or an answer that isn’t one `status`', async () => {
+    const cases: [FakeResponse | 'offline', string][] = [
+      [{ status: 404 }, 'unknown'],
+      [{ status: 400 }, 'refused'],
+      [{ status: 401 }, 'refused'],
+      [{ status: 413 }, 'refused'],
+      [{ status: 429 }, 'rate'],
+      [{ status: 503 }, 'status'],
+      [{ status: 500 }, 'status'],
+      // A 409 isn't one of the route's answers, with a body or without.
+      [{ status: 409 }, 'status'],
+      [{ status: 409, body: JSON.stringify({ token: TOKEN, exp: EXP }) }, 'status'],
+      ['offline', 'network'],
+      [{ body: JSON.stringify({ token: TOKEN.slice(1), exp: EXP }) }, 'status'],
+      [{ body: JSON.stringify({ token: TOKEN }) }, 'status'],
+      [{ body: JSON.stringify({ token: TOKEN, exp: String(EXP) }) }, 'status'],
+      [{ body: 'not json' }, 'status'],
+      [{ body: 'x'.repeat(LICENCE_ANSWER_MAX_BYTES + 1) }, 'too-large'],
+    ];
+    for (const [response, failure] of cases) {
+      const t = await ready(() => response);
+      expect(await t.service.mailLink({ base: BASE }), JSON.stringify(response).slice(0, 60)).toEqual({ ok: false, failure });
+    }
+  });
+
+  it('gives up after the time limit (`timeout`)', async () => {
+    let wake = (): void => undefined;
+    const t = await ready(() => ({ ...linked(), beforeChunk: () => new Promise<void>((resolve) => (wake = resolve)) }));
+    const pending = t.service.mailLink({ base: BASE });
+    for (let i = 0; i < 50 && t.sent.length === 0; i++) await settle();
+    await t.time.advance(LICENCE_TIMEOUT_MS);
+    expect(await pending).toEqual({ ok: false, failure: 'timeout' });
+    wake();
+    await settle();
+    expect(t.cancelled()).toBe(1);
+  });
+
+  it('refuses a base that isn’t the API’s origin, sending nothing', async () => {
+    const t = await ready();
+    for (const base of ['ftp://x', BASE + '/', BASE + '/v1', '']) await expect(t.service.mailLink({ base }), base).rejects.toThrow(TypeError);
+    expect(t.sent).toEqual([]);
+  });
+});
+
 describe('LicenceService: Samsung’s lists’ CheckValues (step 76a1)', () => {
   const KEPT_KEY = fakeHouseholdKey(CODES[0]!);
   const kept = { code: CODES[0], key: toBase64Url(KEPT_KEY) };
@@ -1420,6 +1511,8 @@ describe('licenceHandlers', () => {
     // `samsungList` (step 76a1): the answer here is no key (`status`).
     expect(await client.call('samsungList', { base: BASE, list: 'products', country: 'AE' })).toEqual({ ok: false, failure: 'status' });
     expect(await client.call('samsungList', { base: BASE, list: 'purchases', country: 'AE', page: 1 })).toEqual({ ok: false, failure: 'status' });
+    // `mailLink` (step 87g1): the answer here is no link (`status`).
+    expect(await client.call('mailLink', { base: BASE })).toEqual({ ok: false, failure: 'status' });
     expect(transport.requests.map((r) => r.url)).toEqual([
       BASE + '/v1/licence/check',
       BASE + '/v1/licence/seats',
@@ -1430,6 +1523,7 @@ describe('licenceHandlers', () => {
       BASE + '/v1/licence/redeem',
       BASE + '/v1/licence/samsung',
       BASE + '/v1/licence/samsung',
+      BASE + '/v1/licence/mail-link',
     ]);
     client.close();
   });
