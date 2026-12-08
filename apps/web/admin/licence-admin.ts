@@ -8,20 +8,14 @@
 import type { PrismaClient } from '../src/generated/prisma/client';
 import type { VoucherKind } from '../src/server/licence';
 import { voucherHash } from '../src/server/licence';
+import type { LicenceRow, WebOrderFound } from '../src/server/reissue';
+import { LICENCE_FIELDS, webOrderWhere } from '../src/server/reissue';
 import { storeRefHash } from '../src/server/stores/products';
 
-/** A licence as the CLI shows it. */
-export interface LicenceRow {
-  readonly id: bigint;
-  readonly householdId: string | null;
-  readonly kind: string;
-  readonly until: Date | null;
-  readonly store: string;
-  readonly refundedAt: Date | null;
-  readonly createdAt: Date;
-}
-
-const LICENCE_FIELDS = { id: true, householdId: true, kind: true, until: true, store: true, refundedAt: true, createdAt: true } as const;
+// A website order's reissue moved to the site in step 87e1 (the buyer's "Lost your code?" runs it
+// too); the CLI keeps importing it from here.
+export type { LicenceRow, ReissueOutcome, WebOrderFound } from '../src/server/reissue';
+export { findWebOrderById, reissueOrderCode, reissueRefusal } from '../src/server/reissue';
 
 /** The stores a refund or a lookup names a licence by (a voucher's licences go by the voucher). */
 export const RECEIPT_STORES = ['samsung', 'paymentwall', 'fake'] as const;
@@ -53,79 +47,9 @@ export async function findVoucher(client: PrismaClient, code: string): Promise<V
   return { ...row, licences };
 }
 
-/** A website order as the CLI shows it (step 78w2): never its code, only its voucher's uses and the licences it gave. */
-export interface WebOrderFound {
-  readonly id: string;
-  readonly kind: string;
-  readonly createdAt: Date;
-  readonly paidAt: Date | null;
-  readonly refundedAt: Date | null;
-  /**
-   * Its code's voucher, written by the payment (`createdAt` then is `paidAt`; later after a
-   * reissue, step 78w3b); null when no payment came (a refund came first).
-   */
-  readonly voucher: { readonly uses: number; readonly maxUses: number; readonly createdAt: Date } | null;
-  /** The licences its code gave, oldest first. */
-  readonly licences: LicenceRow[];
-}
-
-async function webOrderWhere(client: PrismaClient, where: { readonly id: string } | { readonly refHash: string }): Promise<WebOrderFound | null> {
-  const row = await client.webOrder.findUnique({ where, select: { id: true, kind: true, codeHash: true, createdAt: true, paidAt: true, refundedAt: true } });
-  if (row === null) return null;
-  const { codeHash, ...order } = row;
-  const voucher = await client.voucher.findUnique({ where: { codeHash }, select: { uses: true, maxUses: true, createdAt: true } });
-  const licences = await client.licence.findMany({ where: { voucherHash: codeHash }, orderBy: { id: 'asc' }, select: LICENCE_FIELDS });
-  return { ...order, voucher, licences };
-}
-
 /** The website order Paymentwall's `ref` paid or refunded (hashed as the pingback kept it); null when none. */
 export function findWebOrder(client: PrismaClient, ref: string): Promise<WebOrderFound | null> {
   return webOrderWhere(client, { refHash: storeRefHash(ref) });
-}
-
-/** The website order with this id (`o` and 32 hex: the buy page's `?order=`); null when none. */
-export function findWebOrderById(client: PrismaClient, id: string): Promise<WebOrderFound | null> {
-  return webOrderWhere(client, { id });
-}
-
-/** What a reissue did: `reissued`, or why it didn't (no such order; not paid; refunded; its code used or closed). */
-export type ReissueOutcome = 'reissued' | 'none' | 'unpaid' | 'refunded' | 'used';
-
-/**
- * Why a website order's code can't be replaced, as `findWebOrderById` shows it; null when it can
- * (the reissue's transaction checks again under the rows' locks).
- */
-export function reissueRefusal(found: WebOrderFound): Exclude<ReissueOutcome, 'reissued' | 'none'> | null {
-  if (found.refundedAt !== null) return 'refunded';
-  if (found.paidAt === null || found.voucher === null) return 'unpaid';
-  if (found.voucher.uses > 0 || found.licences.length > 0) return 'used';
-  return null;
-}
-
-/**
- * Replaces a lost website code (step 78w3b), in one transaction: the order's row is locked first
- * (a refund's pingback waiting on it then closes the new code), then it must be paid and not
- * refunded; its code's voucher is closed only while no TV has used it (a redeem holding the row
- * commits first, and the close then finds it used); then `code`'s voucher is written with the
- * order's kind and one use, and the order points at it; then the buyer's row (step 87b1) loses its
- * sealed code and its "Lost your code?" link, so the replaced code is never mailed and no second
- * reissue can follow from an old link. Anything else writes nothing.
- */
-export function reissueOrderCode(client: PrismaClient, orderId: string, code: string, now: number): Promise<ReissueOutcome> {
-  const codeHash = voucherHash(code);
-  return client.$transaction(async (tx): Promise<ReissueOutcome> => {
-    const [order] = await tx.$queryRaw<{ kind: string; codeHash: string; paidAt: Date | null; refundedAt: Date | null }[]>`
-      SELECT "kind", "codeHash", "paidAt", "refundedAt" FROM "WebOrder" WHERE "id" = ${orderId} FOR UPDATE`;
-    if (order === undefined) return 'none';
-    if (order.refundedAt !== null) return 'refunded';
-    if (order.paidAt === null) return 'unpaid';
-    const closed = await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = ${order.codeHash} AND "uses" = 0`;
-    if (closed === 0) return 'used';
-    await tx.voucher.create({ data: { codeHash, kind: order.kind, maxUses: 1, uses: 0, createdAt: new Date(now) } });
-    await tx.webOrder.update({ where: { id: orderId }, data: { codeHash } });
-    await tx.buyerMail.updateMany({ where: { orderId }, data: { sealedCode: null, lostTokenHash: null } });
-    return 'reissued';
-  });
 }
 
 /** The licence a store's reference or a number names (none or one). */

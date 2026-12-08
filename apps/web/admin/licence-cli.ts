@@ -8,6 +8,7 @@
  *   seat-remove (--code | --household <id>) (--seat <id> | --all) [--yes]
  *   removals-reset (--code | --household <id>) [--yes]
  *   lookup (--store … --ref … | --voucher <code> | --licence <number> | --code | --household <id>)
+ *   forget-email [--yes]
  *
  * - **The first line names the database** (host, port and name; never the user or the password),
  *   with "(not local)" for any host but this machine's.
@@ -17,15 +18,18 @@
  * - **The Lablo code is asked for** (`--code` takes no value: a shell keeps its history), read as
  *   a TV reads a typed one, and turned into the household's id and label key here. Only the id
  *   reaches the database; with the key the seats' labels open, so support can tell the TVs apart.
+ *   A buyer's email address (`forget-email`) is asked for too, and never printed.
  * - **Exit codes:** 0 done (a dry run too), 1 nothing found or a refusal, 2 bad arguments.
  */
 import { parseArgs } from 'node:util';
 import { deriveHouseholdKey, householdKeys, openSeatLabel, readBackupCode } from '@lablo/crypto';
 import { bytes16, bytes32, LICENCE_SEATS_MAX, voucherCode } from '@lablo/protocol';
 import type { PrismaClient } from '../src/generated/prisma/client';
+import { forgetBuyerEmail } from '../src/server/buyer-mail';
 import type { VoucherKind } from '../src/server/licence';
 import { countingLicence, newVoucherCode, SEAT_REMOVALS, seatRemovalsAt, VOUCHER_KINDS } from '../src/server/licence';
 import { pingbackOrderId } from '../src/server/stores/paymentwall';
+import { normalEmail } from '../src/subscribe/email';
 import type { HouseholdFound, LicenceRef, LicenceRow, ReceiptStore, ReissueOutcome, VoucherFound, WebOrderFound } from './licence-admin';
 import {
   findHousehold,
@@ -58,6 +62,8 @@ export const LICENCE_USAGE: string[] = [
   '    forgets the household’s removals: its TVs may remove 5 TVs again in the next 30 days',
   'pnpm licence lookup (--store … --ref … | --voucher <code> | --licence <number> | --code | --household <id>)',
   '    --store paymentwall --ref also finds a website order: its dates, its code’s uses and licences',
+  'pnpm licence forget-email [--yes]',
+  '    deletes a buyer’s email address (asked for) from every order and household, and the reminders claimed for it',
   '',
   'Writes are dry runs until --yes. --code asks for the Lablo code: never type it on the command line.',
   'The database is DATABASE_URL, or apps/web/.env’s. docs/runbooks/licence.md has the rest.',
@@ -74,11 +80,12 @@ export type LicenceCommand =
   /** `seat` null: every seat. */
   | { readonly command: 'seat-remove'; readonly household: HouseholdRef; readonly seat: string | null; readonly yes: boolean }
   | { readonly command: 'removals-reset'; readonly household: HouseholdRef; readonly yes: boolean }
-  | { readonly command: 'lookup'; readonly target: LicenceTarget | HouseholdRef };
+  | { readonly command: 'lookup'; readonly target: LicenceTarget | HouseholdRef }
+  | { readonly command: 'forget-email'; readonly yes: boolean };
 
 type Refused = { readonly error: string };
 
-const COMMANDS = ['voucher', 'refund', 'reissue', 'seat-remove', 'removals-reset', 'lookup'] as const;
+const COMMANDS = ['voucher', 'refund', 'reissue', 'seat-remove', 'removals-reset', 'lookup', 'forget-email'] as const;
 type CommandName = (typeof COMMANDS)[number];
 
 const OPTIONS = {
@@ -125,6 +132,7 @@ const ALLOWED: Readonly<Record<CommandName, readonly string[]>> = {
   'seat-remove': ['code', 'household', 'seat', 'all', 'yes'],
   'removals-reset': ['code', 'household', 'yes'],
   lookup: ['store', 'ref', 'voucher', 'licence', 'code', 'household'],
+  'forget-email': ['yes'],
 };
 
 const USES_MAX = 1000;
@@ -213,7 +221,7 @@ export function parseLicenceArgs(argv: readonly string[]): LicenceCommand | Refu
   }
   if (argv.length === 0 || values.help === true) return { command: 'help' };
   const [command, ...extra] = positionals;
-  if (!isCommand(command)) return { error: 'unknown command: voucher, refund, reissue, seat-remove, removals-reset or lookup' };
+  if (!isCommand(command)) return { error: 'unknown command: voucher, refund, reissue, seat-remove, removals-reset, lookup or forget-email' };
   if (extra.length > 0) return { error: 'one command, then its options (--code takes no value: the CLI asks for the code)' };
   for (const name of Object.keys(values)) if (!ALLOWED[command].includes(name)) return { error: `--${name} doesn’t go with ${command}` };
   const yes = values.yes === true;
@@ -240,6 +248,7 @@ export function parseLicenceArgs(argv: readonly string[]): LicenceCommand | Refu
     if (values.seat !== undefined && !bytes16.safeParse(values.seat).success) return { error: '--seat is a seat’s id (22 characters)' };
     return { command, household, seat: values.seat ?? null, yes };
   }
+  if (command === 'forget-email') return { command, yes };
   if (command === 'removals-reset') {
     if ((values.code === true) === (values.household !== undefined)) return { error: 'removals-reset needs --code or --household' };
     const household = values.code === true ? ({ by: 'code' } as const) : householdIdOf(values.household!);
@@ -257,11 +266,13 @@ export function parseLicenceArgs(argv: readonly string[]): LicenceCommand | Refu
 export interface CliIo {
   readonly out: (line: string) => void;
   readonly err: (line: string) => void;
-  /** Asks for a line on the terminal: the Lablo code. */
+  /** Asks for a line on the terminal: the Lablo code, or a buyer's email address. */
   readonly ask: (prompt: string) => Promise<string>;
   readonly now: () => number;
   /** `n` random bytes: a voucher's code. */
   readonly random: (n: number) => Uint8Array;
+  /** The site's `LABLO_MAIL_SECRET`, for `forget-email --yes` (the reminders keep an address's keyed hash). */
+  readonly mailSecret?: () => string | undefined;
 }
 
 export interface LicenceConnection {
@@ -445,6 +456,42 @@ async function reissueCommand(command: Extract<LicenceCommand, { command: 'reiss
   return 0;
 }
 
+/** The shortest mail secret the site takes (`createMailSetup`). */
+const MAIL_SECRET_MIN = 32;
+
+/**
+ * `forget-email` (decision 16, step 87e1): every `BuyerMail` row with an address (asked for, and
+ * never printed), and the reminders claimed for it, as the mails' stop link deletes them. Its
+ * mails' links stop working, and "Lost your code?" ends for it. The reminders keep the address's
+ * keyed hash, so the write needs the site's LABLO_MAIL_SECRET; a dry run doesn't.
+ */
+async function forgetEmailCommand(command: Extract<LicenceCommand, { command: 'forget-email' }>, client: PrismaClient, io: CliIo): Promise<number> {
+  const email = normalEmail(await io.ask('Email address: '));
+  if (email === null) {
+    io.err('That isn’t an email address.');
+    return 1;
+  }
+  const rows = await client.buyerMail.count({ where: { email } });
+  if (rows === 0) {
+    io.err('No buyer rows with this address.');
+    return 1;
+  }
+  io.out(`buyer rows with this address: ${rows}`);
+  if (!command.yes) {
+    io.out('Dry run: would delete them and the reminders claimed for this address.');
+    io.out(DRY_RUN);
+    return 0;
+  }
+  const secret = io.mailSecret?.();
+  if (secret === undefined || secret.length < MAIL_SECRET_MIN) {
+    io.err('Refused: forget-email --yes needs the site’s LABLO_MAIL_SECRET (the reminders keep the address’s keyed hash).');
+    return 1;
+  }
+  const gone = await client.$transaction((tx) => forgetBuyerEmail(tx, email, secret));
+  io.out(`Deleted ${plural(gone, 'buyer row')} and the reminders claimed for this address.`);
+  return 0;
+}
+
 /** The household a code (asked for) or an id names, with the label key for a code; else the exit code. */
 async function householdOf(ref: HouseholdRef, client: PrismaClient, io: CliIo): Promise<{ readonly found: HouseholdFound; readonly labelKey: Uint8Array | null } | number> {
   let householdId: string;
@@ -574,6 +621,7 @@ export async function runLicenceCli(argv: readonly string[], io: CliIo, connect:
     if (command.command === 'reissue') return await reissueCommand(command, connection.client, io);
     if (command.command === 'seat-remove') return await seatRemoveCommand(command, connection.client, io);
     if (command.command === 'removals-reset') return await removalsResetCommand(command, connection.client, io);
+    if (command.command === 'forget-email') return await forgetEmailCommand(command, connection.client, io);
     return await lookupCommand(command, connection.client, io);
   } catch (error) {
     io.err((error as Error).message);

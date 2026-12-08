@@ -128,6 +128,14 @@ describe('the arguments', () => {
     expect(parseLicenceArgs(['refund', '--order', ORDER])).toStrictEqual({ error: '--order doesn’t go with refund' });
   });
 
+  it('forget a buyer’s email address, asked for and never typed on the line, a dry run unless --yes (step 87e1)', () => {
+    expect(parseLicenceArgs(['forget-email'])).toStrictEqual({ command: 'forget-email', yes: false });
+    expect(parseLicenceArgs(['forget-email', '--yes'])).toStrictEqual({ command: 'forget-email', yes: true });
+    expect(parseLicenceArgs(['forget-email', 'buyer@example.com'])).toStrictEqual({ error: 'one command, then its options (--code takes no value: the CLI asks for the code)' });
+    expect(parseLicenceArgs(['forget-email', '--order', ORDER])).toStrictEqual({ error: '--order doesn’t go with forget-email' });
+    expect(parseLicenceArgs(['forget-email', '--code'])).toStrictEqual({ error: '--code doesn’t go with forget-email' });
+  });
+
   it('refuse an option that doesn’t go with the command, --yes on a lookup included', () => {
     expect(parseLicenceArgs(['voucher', '--kind', 'lifetime', '--seat', SEAT])).toStrictEqual({ error: '--seat doesn’t go with voucher' });
     expect(parseLicenceArgs(['refund', '--licence', '1', '--kind', 'pass'])).toStrictEqual({ error: '--kind doesn’t go with refund' });
@@ -137,8 +145,8 @@ describe('the arguments', () => {
   });
 
   it('refuse an unknown command, options with no command, a value after --code, and unknown options', () => {
-    expect(parseLicenceArgs(['delete'])).toStrictEqual({ error: 'unknown command: voucher, refund, reissue, seat-remove, removals-reset or lookup' });
-    expect(parseLicenceArgs(['--yes'])).toStrictEqual({ error: 'unknown command: voucher, refund, reissue, seat-remove, removals-reset or lookup' });
+    expect(parseLicenceArgs(['delete'])).toStrictEqual({ error: 'unknown command: voucher, refund, reissue, seat-remove, removals-reset, lookup or forget-email' });
+    expect(parseLicenceArgs(['--yes'])).toStrictEqual({ error: 'unknown command: voucher, refund, reissue, seat-remove, removals-reset, lookup or forget-email' });
     // The Lablo code is asked for, never taken from the command line (a shell keeps its history).
     const later = { error: 'one command, then its options (--code takes no value: the CLI asks for the code)' };
     expect(parseLicenceArgs(['lookup', '--code', '0123456789ABCDEFGHJKMNPQRS'])).toStrictEqual(later);
@@ -274,7 +282,7 @@ describe('the run', () => {
 
   it('names each command in the usage', () => {
     const text = LICENCE_USAGE.join('\n');
-    for (const command of ['voucher', 'refund', 'reissue', 'seat-remove', 'removals-reset', 'lookup']) expect(text).toContain(`pnpm licence ${command}`);
+    for (const command of ['voucher', 'refund', 'reissue', 'seat-remove', 'removals-reset', 'lookup', 'forget-email']) expect(text).toContain(`pnpm licence ${command}`);
   });
 });
 
