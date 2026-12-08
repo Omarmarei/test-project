@@ -421,6 +421,8 @@ export const ES: Readonly<Record<MessageKey, Message>> = {
   'buy.tvLinkTitle': 'Este enlace de su televisor no funciona',
   'buy.tvLink': 'En el televisor, vuelva a abrir Comprar y escanee el nuevo código QR. O compre aquí un código y escríbalo en el televisor.',
   'buy.tvCode': 'Comprar un código en su lugar',
+  'buy.remindTitle': 'Recordatorios antes de que termine un pase',
+  'buy.remindLine': 'Opcional: una dirección de correo electrónico para este televisor. Le escribiremos 30 días y luego 7 días antes de que termine el pase del televisor, y por nada más. Envíela antes de pagar: primero, un correo le pide confirmarla.',
 
   // The landing page `/` (RELAY step 83a). What Lablo is and the privacy note are legal.ts's own sentences.
   'home.meta.title': 'Lablo: un reproductor IPTV para televisores Samsung y LG',

@@ -58,8 +58,16 @@ export function RemindForm({ lang, link, prefix, api: givenApi }: RemindFormProp
   const [note, setNote] = useState<RemindNote>(() => firstRemindNote(link));
   const input = useRef<HTMLInputElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
+  // Once the form goes (sent, or the link ended) the note line is a new element outside it, so it takes the focus after that render.
+  const focusNote = useRef(false);
 
   useEffect(() => setReady(true), []);
+
+  useEffect(() => {
+    if (!focusNote.current) return;
+    focusNote.current = false;
+    status.current?.focus();
+  }, [note]);
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -72,9 +80,9 @@ export function RemindForm({ lang, link, prefix, api: givenApi }: RemindFormProp
     }
     setNote('sending');
     const result = await api.ask(email, lang, link);
+    focusNote.current = !remindFormShown(result);
     setNote(result);
     if (result === 'invalid') input.current?.focus();
-    else if (!remindFormShown(result)) status.current?.focus();
   }
 
   return <RemindFormBody lang={lang} prefix={prefix} note={note} email={email} ready={ready} onEmail={setEmail} onSubmit={(event) => void submit(event)} inputRef={input} statusRef={status} />;

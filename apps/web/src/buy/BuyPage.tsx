@@ -17,18 +17,22 @@
  * Opened from a TV's QR (`/buy?h=<household>`, step 78w4a): the same offers "for your TV", the
  * payment for that household (no code, nothing kept, no poll), and back at `?paid=1` a line that
  * the TV unlocks by itself. A malformed `h`, or one the server doesn't know, says the link doesn't
- * work and offers the code's sale instead.
+ * work and offers the code's sale instead. A TV's QR with the household's mail link (`&m=`, step
+ * 87f2) also has a box of its own before the offers: an address for that household's reminders,
+ * sent by itself (`RemindForm`, `/v1/buyer/remind`) before Buy leaves the page; the order's body
+ * stays as it was.
  */
 import type { LicenceProduct } from '@lablo/protocol';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { BuyApi } from '../phone/api';
+import type { BuyApi, RemindApi } from '../phone/api';
 import { createBuyApi } from '../phone/api';
 import type { MessageKey, Params } from '../phone/catalog';
 import { t as translate } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import { LangLinks } from '../phone/LangSwitch';
+import { RemindForm } from '../remind/RemindForm';
 import { EMAIL_MAX, normalEmail } from '../subscribe/email';
 import type { BuyView } from './flow';
 import { firstView, pollOrder, startOrder, startTvOrder, viewAfterPoll } from './flow';
@@ -37,6 +41,7 @@ import type { KeptOrder, StorageOf } from './keep';
 import { forgetOrder, keepOrder, keptOrder, purgeKept } from './keep';
 import type { BuyOffer } from './order';
 import { isHouseholdId, isOrderId } from './order';
+import '../home/home.css';
 import './buy.css';
 
 export interface BuyPageProps {
@@ -65,6 +70,8 @@ export interface BuyPageProps {
   readonly legalLang?: string;
   /** Tests may pass their own API; the page's own calls its origin. */
   readonly api?: BuyApi;
+  /** The reminders box's API, for tests likewise. */
+  readonly remindApi?: RemindApi;
 }
 
 const NAME: Readonly<Record<LicenceProduct, MessageKey>> = { pass: 'buy.pass', lifetime: 'buy.lifetime' };
@@ -73,7 +80,7 @@ const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { pass: 'buy.passLine
 const localStore: StorageOf = () => window.localStorage;
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, mail = false, contact, terms, privacy, legalLang, api: givenApi }: BuyPageProps): ReactNode {
+export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, mail = false, mailLink = null, contact, terms, privacy, legalLang, api: givenApi, remindApi }: BuyPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createBuyApi(), [givenApi]);
   // A TV's QR (step 78w4a) wins over an order: no code, no poll.
   const tv = household !== null && isHouseholdId(household) ? household : null;
@@ -83,8 +90,10 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
   const [copied, setCopied] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const shown = useRef<string | null>(null);
-  // The address box (step 87b2): for an order of a code, where the server can mail. A TV's QR gets it with 87f2's link.
+  // The address box (step 87b2): for an order of a code, where the server can mail.
   const box = mail && household === null;
+  // A TV's QR with its mail link (step 87f2; the server passes one only where it can mail): the household's reminders box.
+  const remindLink = tv !== null ? mailLink : null;
   const [email, setEmail] = useState('');
   const [gift, setGift] = useState(false);
   const [emailBad, setEmailBad] = useState(false);
@@ -164,7 +173,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
     }
   }
 
-  const keptQuery = tv !== null ? `&h=${tv}${paid ? '&paid=1' : ''}` : order !== null && isOrderId(order) ? `&order=${order}` : '';
+  const keptQuery = tv !== null ? `&h=${tv}${paid ? '&paid=1' : ''}${remindLink === null ? '' : `&m=${encodeURIComponent(remindLink)}`}` : order !== null && isOrderId(order) ? `&order=${order}` : '';
 
   const heading = (key: MessageKey) => (
     <h1 className="buy__title" ref={title} tabIndex={-1} data-testid="buy-title">
@@ -254,6 +263,19 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
     );
   }
 
+  // The household's reminders (step 87f2): a request of its own, so it's sent before Buy leaves the page.
+  const remindBox = (link: string) => (
+    <section className="buy__remind" aria-labelledby="buy-remind-title" data-testid="buy-remind">
+      <h2 className="buy__subtitle" id="buy-remind-title">
+        {t('buy.remindTitle')}
+      </h2>
+      <p className="buy__p buy__muted" data-testid="buy-remind-line">
+        {t('buy.remindLine')}
+      </p>
+      <RemindForm lang={lang} link={link} prefix="buy-remind" api={remindApi} />
+    </section>
+  );
+
   function offers(): ReactNode {
     if (model.kind === 'unavailable') {
       return (
@@ -284,6 +306,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
             )}
             <p className="buy__p">{t('buy.body')}</p>
             {box ? emailBox(busy) : null}
+            {remindLink === null ? null : remindBox(remindLink)}
             <ul className="buy__offers">
               {model.offers.map((offer) => (
                 <li key={offer.product} className="buy__offer" data-testid={`buy-offer-${offer.product}`}>
@@ -310,7 +333,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
           </>
         )}
         <p className="buy__p buy__muted" data-testid="buy-privacy">
-          {t(box && model.offers.length > 0 ? 'buy.privacy' : 'buy.privacyNoEmail')}
+          {t((box || remindLink !== null) && model.offers.length > 0 ? 'buy.privacy' : 'buy.privacyNoEmail')}
         </p>
       </>
     );

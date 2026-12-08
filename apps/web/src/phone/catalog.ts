@@ -429,6 +429,8 @@ export const EN = {
   'buy.tvLinkTitle': 'This link from your TV doesn’t work',
   'buy.tvLink': 'On the TV, open Buy again and scan its new QR code. Or buy a code here and type it on the TV.',
   'buy.tvCode': 'Buy a code instead',
+  'buy.remindTitle': 'Reminders before a pass ends',
+  'buy.remindLine': 'Optional: an email address for this TV. We’ll mail it 30 days and 7 days before the TV’s pass ends, and about nothing else. Send it before you pay: first a mail asks you to confirm it.',
 
   // The landing page `/` (RELAY step 83a). What Lablo is and the privacy note are legal.ts's own sentences.
   'home.meta.title': 'Lablo: an IPTV player for Samsung and LG TVs',
@@ -917,6 +919,8 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'buy.tvLinkTitle': 'هذا الرابط من تلفازك لا يعمل',
   'buy.tvLink': 'على التلفاز، افتح شراء مرة أخرى وامسح رمز QR الجديد. أو اشترِ رمزًا هنا واكتبه على التلفاز.',
   'buy.tvCode': 'شراء رمز بدلًا من ذلك',
+  'buy.remindTitle': 'تذكيرات قبل انتهاء الترخيص',
+  'buy.remindLine': 'اختياري: عنوان بريد إلكتروني لهذا التلفاز. سنراسله قبل انتهاء ترخيص التلفاز بـ 30 يومًا، ثم بـ 7 أيام، ولن نراسله بشأن أي شيء آخر. أرسله قبل الدفع: تصلك أولًا رسالة لتأكيده.',
 
   'home.meta.title': 'لابلو: مشغّل IPTV لتلفاز سامسونج وLG',
   'home.meta.description': 'يشغّل لابلو قائمة التشغيل أو تسجيل دخول Xtream الذي لديك على تلفاز سامسونج وLG، بالعربية والإنجليزية والفرنسية والإسبانية. لا يوفّر أي قنوات.',

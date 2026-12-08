@@ -654,3 +654,68 @@ describe('the page’s address box (step 87b2)', () => {
     expect(mailOffered(() => createMailSetup({ LABLO_MAIL_SECRET: 'short' }))).toBe(false);
   });
 });
+
+describe('a TV’s reminders box on `/buy?h=&m=` (step 87f2)', () => {
+  const OFFERS: BuyPageProps['model'] = {
+    kind: 'open',
+    offers: [
+      { product: 'pass', amount: '19.99', currency: 'USD' },
+      { product: 'lifetime', amount: '49.99', currency: 'USD' },
+    ],
+  };
+  // The household's mail link as the server passes it on (`householdMailLink`: the shape of `MAIL_LINK_TOKEN`).
+  const LINK = `${HOME}.1795000000000.${'C'.repeat(43)}`;
+  const page = (props: Partial<BuyPageProps> = {}) =>
+    parse(renderToStaticMarkup(createElement(BuyPage, { lang: 'en' as Lang, model: OFFERS, order: null, contact: LEGAL_CONTACT, terms: 'Terms', privacy: 'Privacy', mail: true, household: HOME, mailLink: LINK, ...props }))).querySelector(testId('buy'))!;
+
+  it.each(LANGS)('in %s: before the offers, its own heading and line, then the reminders form (empty, its button waiting for the script); the order’s box isn’t there', (lang) => {
+    const root = page({ lang });
+    expect(root.getAttribute('data-view')).toBe('offers');
+    const box = root.querySelector(testId('buy-remind'))!;
+    expect(box.tag).toBe('section');
+    expect(box.getAttribute('aria-labelledby')).toBe('buy-remind-title');
+    const heading = box.querySelector(tag('h2'))!;
+    expect([heading.getAttribute('id'), heading.textContent]).toStrictEqual(['buy-remind-title', t(lang, 'buy.remindTitle')]);
+    expect(box.querySelector(testId('buy-remind-line'))?.textContent).toBe(t(lang, 'buy.remindLine'));
+    const form = box.querySelector(testId('buy-remind-form'))!;
+    expect(form.getAttribute('data-note')).toBe('none');
+    const input = form.querySelector(testId('buy-remind-email'))!;
+    expect(input.attrs).toMatchObject({ id: 'buy-remind-email', type: 'email', name: 'email', dir: 'ltr', value: '' });
+    expect(form.querySelector((e) => e.tag === 'label' && e.attrs.for === 'buy-remind-email')?.textContent).toBe(t(lang, 'sub.email'));
+    const send = form.querySelector(testId('buy-remind-send'))!;
+    expect([send.textContent, send.getAttribute('disabled')]).toStrictEqual([t(lang, 'remind.ask.send'), '']);
+    expect(form.querySelector(testId('buy-remind-note'))?.textContent).toBe('');
+    expect(root.querySelector(testId('buy-email-box'))).toBeNull();
+    const ids = root.querySelectorAll((e) => ['buy-tv', 'buy-remind', 'buy-offer-pass', 'buy-offer-lifetime'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
+    expect(ids).toStrictEqual(['buy-tv', 'buy-remind', 'buy-offer-pass', 'buy-offer-lifetime']);
+    expect(root.querySelector(testId('buy-privacy'))?.textContent).toBe(t(lang, 'buy.privacy'));
+  });
+
+  it('keeps the link through the language links', () => {
+    const root = page();
+    for (const other of ['ar', 'fr', 'es']) expect(root.querySelector(testId(`buy-switch-${other}`))?.getAttribute('href')).toBe(`/buy?lang=${other}&h=${HOME}&m=${LINK}`);
+    expect(page({ mailLink: null }).querySelector(testId('buy-switch-ar'))?.getAttribute('href')).toBe(`/buy?lang=ar&h=${HOME}`);
+  });
+
+  it('not without the link (the server passes none where it can’t mail), on a code’s order, for a malformed `h`, nor where nothing is sold', () => {
+    const none = page({ mailLink: null });
+    expect(none.querySelector(testId('buy-remind'))).toBeNull();
+    expect(none.querySelector(tag('form'))).toBeNull();
+    expect(none.querySelector(testId('buy-privacy'))?.textContent).toBe(t('en', 'buy.privacyNoEmail'));
+    // A code's order has the order's own box, never this one, and the link stays out of its language links.
+    const code = page({ household: null });
+    expect(code.querySelector(testId('buy-remind'))).toBeNull();
+    expect(code.querySelector(testId('buy-email-box'))).not.toBeNull();
+    expect(code.querySelector(testId('buy-switch-ar'))?.getAttribute('href')).toBe('/buy?lang=ar');
+    const empty = page({ model: { kind: 'open', offers: [] } });
+    expect(empty.querySelector(testId('buy-remind'))).toBeNull();
+    expect(empty.querySelector(testId('buy-privacy'))?.textContent).toBe(t('en', 'buy.privacyNoEmail'));
+    expect(page({ household: 'x' }).getAttribute('data-view')).toBe('tvLink');
+    for (const root of [page({ household: 'x' }), page({ model: { kind: 'unavailable' } })]) expect(root.querySelector(testId('buy-remind'))).toBeNull();
+  });
+
+  it('nor once the TV’s payment is done (`&paid=1`)', () => {
+    expect(page({ paid: true }).getAttribute('data-view')).toBe('tvPaid');
+    expect(page({ paid: true }).querySelector(testId('buy-remind'))).toBeNull();
+  });
+});
