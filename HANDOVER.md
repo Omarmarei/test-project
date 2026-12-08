@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 414 opening prompt (written 2026-12-09 by leg 413)
+# Lablo IPTV: relay leg 415 opening prompt (written 2026-12-09 by leg 414)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 
@@ -8,58 +8,51 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
 
 ## Status
-- **Legs 1-402:** the build-out is done (every step to 86 merged and ticked). **Decision 16** (a buyer's optional email) added **step 87** before step 34. Legs 403-411 did 87a1 to 87e2 (all merged).
-- **Leg 413 (2026-12-09):**
-  - **87f1 finished and merged:** PR #413 (11/11 green on the first run), merge `79c6fc0`; main's ffmpeg run green; the repo is private again. 87f1 is ticked.
-  - **87f2 part 1 committed (`90f6e04`), partial** at the context check: the `/remind` and `/remind/confirm` pages, `RemindForm`, `createRemindApi`, the flow helpers, words x4, the header lists, `apps/web/test/remind-ask.test.ts` (47).
-  - Docs: `d351c23` (87f1 ticked, 87f2's done and left lists, two progress rows), then this handover's commit.
-- **The repo is PRIVATE.** **Nothing deployed; no production migration.** DoD stages 3 and 4 are N/A until step 34.
+- **Legs 1-402:** the build-out is done (every step to 86 merged and ticked). **Decision 16** (a buyer's optional email) added **step 87** before step 34. Legs 403-413 did 87a1 to 87f1 (all merged).
+- **Leg 414 (2026-12-09): 87f2 finished and merged.**
+  - `528ffbe`: the reminders box on `/buy?h=&m=`, `RemindForm`'s focus fix, the e2e. `ffa4409`: three gap tests from the mutation run and an e2e step for a refused address.
+  - PR #414 went 11/11 green on the first run and merged as `2137ede`. Main's ffmpeg run is green, and the repo is private again.
+  - `ef09ee2` ticked 87f2 (RELAY.md line 5163) and added the progress row; this handover's commit follows it.
+- **The repo is PRIVATE.** **Nothing is deployed and no production migration has run.** DoD stages 3 and 4 stay N/A until step 34.
 
 ## Read first (narrow: memory relay-leg-context-budget)
-- **RELAY.md lines 5163-5175:** 87f2, leg 413's "Done" and "Left, in order". That is your whole step.
-- **For the box (left item 1):** `apps/web/src/buy/BuyPage.tsx` around `mailLink` (line 59), and how 87b2's order email box behaves when the page has `h`. Grep first; read only those ranges.
-- **The parts built in leg 413** (read only what the box or a test needs):
-  - `apps/web/src/remind/RemindForm.tsx`: `RemindForm` (props `lang`, `link`, `prefix`, `api?`) and the stateless `RemindFormBody`.
-  - `apps/web/src/remind/flow.ts`: `mailLinkFits`, `RemindNote`, `firstRemindNote`, `remindFormShown`, `firstConfirmView`.
-  - `RemindApi` / `createRemindApi` in `apps/web/src/phone/api.ts`.
-- **For the e2e (left item 2):** `apps/web/e2e/remind.spec.ts` (the stop page's spec; it is NOT under the root `e2e/`). Also find how an existing phone-project spec seats a TV in a household: grep `licence/household` in `apps/web/e2e`.
-- **For the mutation script:** copy the shape of `artifacts/mutate87f1.py` (local only: `artifacts/` is gitignored; groups p, u, w with controls) and read its docstring.
-- **Memory:** iptv-ui-test-gotchas, iptv-text-fit-check, iptv-web-backend-gotchas (entries "Leg 412" and "Leg 413"), mutation-script-windows.
+- **RELAY.md line 5181 (87g1)** and **lines 5000-5025** (step 87's design: line 20 covers the TV-store buyers, line 26 the budgets). Grep; don't read the whole file.
+- **For 87g1:**
+  - `packages/data/src/licence-service.ts`: `seats()` at ~540-580 is the shape to copy (it POSTs `{tvId, secret, householdId, auth}`); the handler table is at ~827.
+  - `packages/data/src/licence.worker.ts`: the worker's handler.
+  - `apps/tv/src/licence/screens/licence-page.ts:41`: `LICENCE_ACTIONS`.
+  - `apps/tv/src/licence/screens/phone.ts:56`: `phoneLink(base, household, lang)` appends `&m=`.
+  - The protocol is done (87f1): `mailLinkRequestSchema` and `mailLinkResponseSchema` (`{token, exp}`), plus `MAIL_LINK_TOKEN` in `packages/protocol/src/licence.ts:219-232`.
+- **Memory:** iptv-tv-bundle-polyfills (budgets: licence worker 120 of 150 KB, `licence.js` 64 of 200, main.js tight), iptv-data-layer-test-gotchas, iptv-store-build-test-copy, mutation-script-windows.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status --short` is empty.
-   - `log --oneline -3` shows this handover's commit (`docs: leg 414 handover…`), then `d351c23`, then `bab4373` (the merge of origin/main).
+   - `log --oneline -3` shows this handover's commit (`docs: leg 415 handover…`), then `ef09ee2`, then `2137ede` (the merge of PR #414).
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before pnpm or node tools.
-2. **Finish 87f2** (RELAY "Left, in order"):
-   1. **The box on `/buy?h=&m=`:** `<RemindForm prefix="buy-remind" link={mailLink} …/>` under its own heading (new words x4), only when `mailLink` is non-null. The household's order body keeps its three keys. Add a markup test.
-   2. **e2e** in `apps/web/e2e/remind.spec.ts`, after `pnpm build:web`:
-      - a TV seated in a household gets its link (`POST /v1/licence/mail-link`); the phone opens `/remind?t=&lang=`, sends an address, finds the confirmation mail at `/dev/mail?to=` and presses on `/remind/confirm`;
-      - a dead link;
-      - `/buy?h=&m=` shows the box;
-      - en and ar at 412 and 320;
-      - text fit en/ar/fr/es x Larger text.
-   3. **`artifacts/mutate87f2.py`** with controls; run it in foreground pages.
-   4. **Standard done:** full web unit and DB suites, `pnpm typecheck`, `pnpm lint`, rights-names after `git add`, then the secrets scan.
-3. **CI and the merge.** The scripts are in `C:/Users/Omarm/.claude/jobs/60876781/tmp/` (`scan.sh <wt>`, `wait-runs.sh <run ids>`, `poll.sh`): copy them to your job tmp.
-   1. Run the secrets scan. Then flip the repo public, alone in its Bash call, and read the visibility in a bounded loop.
-   2. Push, open the PR, wait about 20 s, and confirm 11 checks.
-   3. Wait for the run in the background.
-   4. Merge with `gh pr merge <n> -R Omarmarei/Lablo --merge`, alone in its call. Then wait for main's `ffmpeg packages` run, found by the merge sha.
-   5. Flip the repo private, alone in its call.
-   6. `git fetch`, then `git merge origin/main` (not `--ff-only`). Tick 87f2, add a progress row, commit with `git commit -F`, and push while private.
-4. **Then 87g1** (TV: the link), only if the leg is still light. Otherwise hand over.
+2. **87g1 (TV: the link):**
+   - `licence-service.mailLink()` posts to `/v1/licence/mail-link` and answers `{token, exp}`, or a refusal or 503 the way `seats()` reads them. Add its worker handler and a `mail` action in `LICENCE_ACTIONS`.
+   - `phoneLink` appends `&m=<token>` when the TV has a live link. The server checks it for the household, so a stale one only means no box.
+   - Put the budgets in the progress row. **Done when:** standard done (unit tests, `pnpm typecheck`, `pnpm lint`, mutation with controls, the TV bundle budgets, rights-names, scan, PR with 11 checks, merge, `git merge origin/main`, tick, row).
+3. **Then 87g2** (TV: the screen) if the leg is light; otherwise hand over.
+4. **CI and the merge:** the scripts are in `C:/Users/Omarm/.claude/jobs/2d66707d/tmp/` (`scan.sh <wt>`, `poll.sh <pr> 11`, `wait-runs.sh <run ids>`). Copy them to your job tmp.
+   1. Run the scan.
+   2. Flip the repo public, alone in its call, and read the visibility in a bounded loop.
+   3. Push, open the PR, then confirm 11 checks in a bounded loop.
+   4. Run `poll.sh` in the background.
+   5. Merge with `gh pr merge <n> -R Omarmarei/Lablo --merge`, alone in its call.
+   6. Wait for main's `ffmpeg packages` run (`gh run list --commit <merge sha>`).
+   7. Flip the repo private, alone in its call.
+   8. `git fetch`, then `git merge origin/main`. Tick, add a progress row, commit with `git commit -F`, and push while private.
 
 ## Verified vs not
-- **Verified in leg 413 (green):**
-  - 87f1 in full: web unit 1906, web DB 592, `pnpm typecheck`, `pnpm lint`, `verify:engines` 13/13, mutation, and CI 11/11.
-  - 87f2 part 1: web unit 1965 (with `remind-ask.test.ts`), the web typecheck, eslint on the changed files, rights-names.
-- **Not run on 87f2 yet:**
-  - the repo-wide lint and typecheck;
-  - the web DB suite (nothing server-side changed);
-  - `build:web` and any e2e: **the two new pages were never loaded in a browser**;
-  - mutation and CI.
+- **Verified in leg 414 (green):**
+  - web unit 1977, web DB 592, `pnpm typecheck`, `pnpm lint`, rights-names;
+  - e2e remind.spec (15) and buy.spec, 33 together, after a fresh `build:web`;
+  - `artifacts/mutate87f2.py` 50/50, each e kill checked against its intended assertion;
+  - CI 11/11.
+  - Screenshots looked right: the Arabic buy box at 320 px, the French `/remind` at 320 px.
 - **Not verified, as before:**
   - the Samsung halves of 41 and 42; the LG's 8 h soak (after the mock's pacing fix), holding LEFT, a large guide, the TV's own network cut;
   - Vercel's cron and `after()` (step 34); Paymentwall with `email` (never call their API).
@@ -67,43 +60,55 @@ You are the next leg of relay run `iptv-20261101-214120`.
 
 ## Decisions taken (don't re-argue)
 - **Leg 412:**
-  - **The household's buy order body stays its three keys.** The box posts `{email, lang, t: mailLink}` to `/v1/buyer/remind` as its own request.
-  - **`/v1/buyer/remind` answers 404 for a dead link,** else 202 whoever the address belongs to.
+  - **The household's buy order body stays its three keys.** The box posts `{email, lang, t}` to `/v1/buyer/remind` as its own request.
+  - **A dead link gets 404,** else 202 whoever the address belongs to.
   - **`mail-link` doesn't check for a licence.**
-  - **The 48 h sweep** of unconfirmed household rows is in the daily job.
+  - **The 48 h sweep** is in the daily job.
 - **Leg 413:**
-  - **`/remind` has no form where the server can't mail** (`mailOffered`); it shows `sub.pressUnavailable`.
-  - **A link of the wrong shape is `dead` at once, with no request.** The page doesn't check the link's end against the phone's clock: the server decides.
-  - **`remind.confirm.dead` names no hour count.** It says to show the QR on the TV again.
-  - **The pages import `MAIL_LINK_TOKEN` from `@lablo/protocol`** (no copy), as `api.ts` already does for the pairing schemas.
+  - **`/remind` has no form where the server can't mail** (`sub.pressUnavailable`).
+  - **A link of the wrong shape is `dead` at once,** with no request.
+  - **`remind.confirm.dead` names no hour count.**
+  - **The pages import `MAIL_LINK_TOKEN`** from `@lablo/protocol`.
+- **Leg 414:**
+  - **The buy box sits before the offers** (Buy leaves the page, and Paymentwall's way back drops `m`). It has its own heading (`buy.remindTitle`) and line (`buy.remindLine`: "Send it before you pay").
+  - **No box on `?paid=1`.**
+  - **The privacy line is `buy.privacy` while the box shows.**
+  - **The phone pages' text fit is 412 and 320 px:** there is no "Larger text" on the web.
 
 ## Gotchas
+- **From leg 414:**
+  - **`ref.focus()` right after a `setState` that moves the element does nothing** (React hasn't committed). Focus in a `useEffect` keyed on the state (memory iptv-ui-test-gotchas, "Leg 414").
+  - **Pages built without a browser need their e2e before mutation.**
+  - **In e2e, mail links use the request origin:** regex the path out of `/dev/mail` text.
+  - **`/v1/buyer/confirm` is idempotent:** a second press answers done.
+  - **A TV in a household for web e2e:** remind.spec's `tvHome` (memory iptv-web-backend-gotchas, "Leg 414").
+  - **Web mutation e mutants take 35-85 s each.**
+  - **The scan flags `192.168.1.x` only in old handover notes** (accepted, as main has others).
 - **From leg 413:**
-  - **The confirmation link is on `deps.mail.origin`** (`https://lablo.example` in the DB tests), not the request's origin. `confirmTokenIn` now checks that.
-  - **Races:** `racing()` in household-mail.web.test.ts wraps `client` in a plain object, so another request runs between the look and the write. Prisma 7 raises P2002 and P2025 there (memory iptv-web-backend-gotchas, "Leg 413").
-  - **Website orders' `BuyerMail` rows have `confirmedAt` NULL too.** Household sweeps must say `"householdId" IS NOT NULL`.
-  - **`.web` files run one at a time** (`fileParallelism: false`).
-  - **React static markup keeps `autoComplete` in camelCase:** use `getAttribute('autoComplete')`.
-  - **`artifacts/` is gitignored.** Mutation scripts stay local and are never committed.
-  - **The secrets scan flags `192.168.1.x`** in leg 411's docs. It is a home-LAN address, and main already has 15 such (accepted).
-  - Patch scripts go in Write'd files (leg 413 slipped once with a heredoc: harmless, but keep to the rule).
+  - **Races:** `racing()` wraps `client`, so another request runs between the look and the write. Prisma 7 raises P2002 and P2025 there.
+  - **Household sweeps need `"householdId" IS NOT NULL`.**
+  - **`.web` files run one at a time.**
+  - **React static markup keeps `autoComplete` camelCase.**
+  - **`artifacts/` is gitignored:** mutation scripts stay local.
+  - **Patch scripts go in Write'd files.**
 - **From leg 412:**
-  - **Write can turn a `\u00a0` into a raw NBSP.** Build French spaces with `chr(0xA0)` in a Python patch (leg 413's `patch_words.py` did).
-  - **A new `LICENCE_LIMITS` key** breaks licence.web's whole-object pin. **A new `DailyCounts` field** needs its zero in daily.web's `counts()`.
+  - **Build French NBSP with `chr(0xA0)`** in Python patches.
+  - **A new `LICENCE_LIMITS` key** breaks licence.web's pin. **A new `DailyCounts` field** needs its zero.
 - **From legs 403-411:**
-  - Every site page is `noindex` from the root layout.
+  - Every site page is `noindex`.
   - Split a stateless `…Body` from the hook shell for VNode tests.
   - Use `await expect(locator).toHaveAttribute(…)`.
-  - `/dev/mail?to=` lists every mail to that address: pick one by its content.
-  - Seed `timestamp(3)` columns in e2e as UTC ISO text.
+  - `/dev/mail?to=` lists every mail to that address.
+  - Seed `timestamp(3)` columns as UTC ISO text.
   - Never import a server module that pulls in `db.ts` into an e2e spec.
   - remind.spec's cron tests are serial.
-  - Mutation e groups leave `.next` built from the last mutant: run `build:web` after.
+  - Mutation e groups leave `.next` from the last mutant: run `build:web` after.
   - A PR run outlives the private flip.
   - **Test commands:**
-    - Web unit tests from the repo root: `pnpm --dir <wt> exec vitest run apps/web/test/...`.
-    - DB tests: `pnpm test:web <name>.web`.
+    - Web unit: `pnpm --dir <wt> exec vitest run apps/web/test/...`.
+    - DB: `pnpm test:web <name>.web`.
     - e2e: `pnpm exec playwright test -c playwright.web.config.ts --project=phone <spec>`, after `pnpm build:web`.
+    - TV unit tests: see memory iptv-data-layer-test-gotchas.
 - **Still true:**
   - Never end a reply on a status line without a tool call.
   - Foreground `sleep` chains are blocked: use bounded loops.
@@ -117,6 +122,7 @@ You are the next leg of relay run `iptv-20261101-214120`.
   - XX:59 text-fit and reminders; relay load counts.
   - player-media.spec.ts:937, live-preview.spec.ts:235, search-throttled.spec.ts:217, config-blocklist-play.spec.ts:161.
   - Wait for the whole run, then `gh run rerun <run> --failed` once.
+  - The TV e2e shards run only when TV files change (path filter). 87g1 will run them (about 15 min alone).
 
 ## Working rules
 - **Git:**
@@ -124,19 +130,19 @@ You are the next leg of relay run `iptv-20261101-214120`.
   - The main checkout's `.wrangler/` is not ours.
   - Use a scoped `git add`, then `git diff --cached --name-only`.
   - The merge and each visibility flip run alone in their Bash call. **Never leave the leg with the repo public.**
-  - Don't push a new commit while a PR from this branch is open: it restarts that PR's CI. Commit locally and push after the merge.
+  - Don't push while a PR from this branch is open.
 - **Merges:** IPTV PRs merge on green CI without Omar (merge commit, keep the branch).
 - **Production:** nothing before step 34.
 - **TVs:**
-  - The LG only while it answers (Omar's word of 2026-12-08), muted after every launch.
-  - The Samsung stays set aside until he says it's on.
+  - The LG only while it answers, muted after every launch.
+  - The Samsung stays set aside until Omar says it's on.
   - Never ask Omar to act at a TV.
 
 ## Open decisions and gates
 All of these are in [docs/omar-checklist.md](docs/omar-checklist.md):
 - §1's no-ID question; §2's calls; §3's counsel (87h adds the buyer-email items); §4's "Remain Session"; §5's 50 live rooms.
-- §6's step-34 items: the migrations (including `buyer_mail`), the mail provider (needed for purchases too), and `CRON_SECRET` with the Cron Jobs page check.
-- 84h's native reviewers: the French and Spanish drafts now also cover the new `remind.ask.*` and `remind.confirm.*` words (besides the buy page, the reminder mails, the lost-code mails and pages, and `REMIND_CONFIRM_WORDS`).
+- §6's step-34 items: the migrations (including `buyer_mail`), the mail provider, and `CRON_SECRET` with the Cron Jobs page check.
+- 84h's native reviewers: the French and Spanish drafts now also cover `remind.ask.*`, `remind.confirm.*`, `buy.remindTitle` and `buy.remindLine`.
 - The two store tickets in `docs/store/payments-questions.md` (no answers yet).
 
 ## Carry-forward reminders for Omar
@@ -147,7 +153,7 @@ All of these are in [docs/omar-checklist.md](docs/omar-checklist.md):
   - step 34's accounts and keys (10 Dec), including a mail provider and `CRON_SECRET`.
 - **His LG:** Lablo 1.1.0 (`1c59297`) is installed with his data kept. Keep Developer Mode's "Remain Session" on.
 - **Remaining:**
-  1. 87f2's finish, then 87g1, 87g2 and 87h (about 4 legs).
+  1. 87g1, 87g2 and 87h (about 3-4 legs).
   2. Step 34 (his).
   3. The Samsung checks, when he says it's on.
   4. Steps 46 and 47.
