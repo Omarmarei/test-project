@@ -1,6 +1,7 @@
 /**
- * A buyer's mails (decision 16, RELAY step 87): the code mail (step 87b1); the reminders and "Lost
- * your code?" come in later steps. Every one of them carries the stop link this module answers.
+ * A buyer's mails (decision 16, RELAY step 87): the code mail (step 87b1), here; the reminders
+ * (step 87d, `reminders.ts`) and "Lost your code?" (step 87e1, `lost-code.ts`) build on it. Every
+ * one of them carries the stop link this module answers.
  *
  * - **The code mail** (step 87b1): an order given with an address keeps its code sealed
  *   (`sealedCode`, `seal.ts`) until the mail goes. After the paid pingback, `deliverCodeMail`
@@ -62,6 +63,8 @@ interface CodeMailWords {
   readonly thanks: string;
   /** After a purchase marked as a gift. */
   readonly gift: string;
+  /** A new code in place of a lost one ("Lost your code?", step 87e1). */
+  readonly replaced: string;
   readonly keep: string;
   /** A pass bought for oneself: the reminders (step 87d). */
   readonly reminders: string;
@@ -81,6 +84,7 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     hello: 'Hello,',
     thanks: 'Thank you for your purchase.',
     gift: 'Thank you for your purchase. You said it’s a gift: pass the code on with the steps below.',
+    replaced: 'Here is your new code: the old one no longer works.',
     keep: 'Keep this mail until a TV has used the code.',
     reminders: 'We will email you 30 days and 7 days before the pass ends.',
     notYou: 'If you didn’t buy this, delete this mail.',
@@ -91,6 +95,7 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     hello: 'مرحبًا،',
     thanks: 'شكرًا لشرائك.',
     gift: 'شكرًا لشرائك. ذكرتَ أنه هدية: أعطِ الرمز لصاحبه مع الخطوات أدناه.',
+    replaced: 'هذا رمزك الجديد: لم يعد الرمز القديم يعمل.',
     keep: 'احتفظ بهذه الرسالة حتى يستخدم تلفاز الرمز.',
     reminders: 'سنراسلك قبل انتهاء الترخيص بـ 30 يومًا، ثم بـ 7 أيام.',
     notYou: 'إن لم تشترِ هذا، فاحذف هذه الرسالة.',
@@ -102,6 +107,7 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     hello: 'Bonjour,',
     thanks: 'Merci pour votre achat.',
     gift: `Merci pour votre achat. Vous avez indiqué que c’est un cadeau${NB}: transmettez le code avec les étapes ci-dessous.`,
+    replaced: `Voici votre nouveau code${NB}: l’ancien ne fonctionne plus.`,
     keep: 'Conservez ce courriel jusqu’à ce qu’une télé ait utilisé le code.',
     reminders: 'Nous vous écrirons 30 jours, puis 7 jours avant la fin du passe.',
     notYou: 'Si vous n’avez rien acheté, supprimez ce courriel.',
@@ -112,6 +118,7 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     hello: 'Hola:',
     thanks: 'Gracias por su compra.',
     gift: 'Gracias por su compra. Indicó que es un regalo: entregue el código con los pasos de abajo.',
+    replaced: 'Este es su nuevo código: el anterior ya no funciona.',
     keep: 'Guarde este correo electrónico hasta que un televisor haya usado el código.',
     reminders: 'Le escribiremos 30 días y luego 7 días antes de que termine el pase.',
     notYou: 'Si usted no hizo esta compra, elimine este correo electrónico.',
@@ -138,6 +145,8 @@ export interface CodeMailOrder {
   readonly code: string;
   readonly product: LicenceProduct;
   readonly gift: boolean;
+  /** A new code in place of a lost one (step 87e1): it opens with that, not with the thanks. */
+  readonly replaced?: boolean;
 }
 
 /** The code mail to `to`. */
@@ -147,7 +156,7 @@ export function codeMail(to: string, lang: Lang, order: CodeMailOrder, links: Bu
   const text = [
     words.hello,
     '',
-    order.gift ? words.gift : words.thanks,
+    order.replaced === true ? words.replaced : order.gift ? words.gift : words.thanks,
     t(lang, pass ? 'buy.pass' : 'buy.lifetime'),
     '',
     t(lang, 'buy.mailIntro'),
@@ -310,9 +319,15 @@ export function codeMailLater(later: (task: () => Promise<void>) => void, deps: 
   });
 }
 
-export const BUYER_MAIL_LIMITS: Readonly<Record<'stop', { readonly scope: string; readonly rule: RateRule }>> = {
+export const BUYER_MAIL_LIMITS: Readonly<Record<'stop' | 'lost' | 'lostMail' | 'lostPress', { readonly scope: string; readonly rule: RateRule }>> = {
   /** Stop presses per caller address, as the email updates' presses. */
   stop: { scope: 'buyer-stop', rule: { limit: 30, windowMs: 3_600_000 } },
+  /** "Lost your code?" asks per caller address (step 87e1), as the email updates' sign-ups. */
+  lost: { scope: 'buyer-lost', rule: { limit: 10, windowMs: 3_600_000 } },
+  /** "Lost your code?" mails per email address, so nobody can mail-bomb a buyer through us. */
+  lostMail: { scope: 'buyer-lost-mail', rule: { limit: 3, windowMs: 86_400_000 } },
+  /** Presses of a lost-code link's button per caller address. */
+  lostPress: { scope: 'buyer-lost-press', rule: { limit: 30, windowMs: 3_600_000 } },
 };
 
 export interface BuyerMailDeps {

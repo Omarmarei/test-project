@@ -6,7 +6,7 @@ import { licenceTokenDocSchema, licenceTokenResponseSchema, voucherCode } from '
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { leaks } from '../../../e2e/no-plaintext';
-import { reissueOrderCode, revokeVoucher } from '../admin/licence-admin';
+import { revokeVoucher } from '../admin/licence-admin';
 import type { CliIo } from '../admin/licence-cli';
 import { databaseLine, runLicenceCli } from '../admin/licence-cli';
 import type { PrismaClient } from '../src/generated/prisma/client';
@@ -14,6 +14,7 @@ import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
 import { checkLicence, licenceRoute, paymentwallPingback, redeemLicence, voucherHash, voucherReceiptHash } from '../src/server/licence';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
+import { reissueOrderCode } from '../src/server/reissue';
 import type { SaleDeps } from '../src/server/sale';
 import { createOrder, saleRoute, salePricesFrom } from '../src/server/sale';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
