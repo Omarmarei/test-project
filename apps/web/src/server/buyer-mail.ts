@@ -1,7 +1,13 @@
 /**
- * A buyer's mails (decision 16, RELAY step 87): the code mail, the reminders and "Lost your
- * code?" come in later steps; every one of them carries the stop link this module answers.
+ * A buyer's mails (decision 16, RELAY step 87): the code mail (step 87b1); the reminders and "Lost
+ * your code?" come in later steps. Every one of them carries the stop link this module answers.
  *
+ * - **The code mail** (step 87b1): an order given with an address keeps its code sealed
+ *   (`sealedCode`, `seal.ts`) until the mail goes. After the paid pingback, `deliverCodeMail`
+ *   claims the row (`mailedAt`, by a conditional UPDATE, so a resent pingback mails once), sends,
+ *   then erases the sealed code; a refused send releases the claim with `mailTries + 1`, and the
+ *   pingback still answered `OK`. A resent pingback or the daily job (step 87c) tries again, for
+ *   `CODE_MAIL_RETRY_MS` after the payment; then `expireCodeMails` erases the code unsent.
  * - `POST /v1/buyer/stop?t=<token>` (step 87a2): the stop page's button (`/remind/stop`), and the
  *   one-click POST of RFC 8058 (`List-Unsubscribe-Post`), whose body is ignored. The token is a
  *   `BuyerMail` row's id signed with the mail secret (`BUYER_STOP`, `mail-token.ts`). The press
@@ -15,16 +21,250 @@
  * Until step 34 picks a mail provider, `mailSetup()` throws on Vercel and every route here
  * answers 503.
  */
+import type { LicenceProduct } from '@lablo/protocol';
+import { groupVoucher } from '../buy/format';
 import type { PrismaClient } from '../generated/prisma/client';
+import { t } from '../phone/catalog';
+import type { Lang } from '../phone/lang';
 import { db } from './db';
 import { errorKind } from './health';
 import { apiError, clientIp, json } from './http';
-import type { MailSetup } from './mail';
+import type { Mail, MailSetup } from './mail';
 import { mailSetup } from './mail';
 import { BUYER_STOP, recipientHash, signedId, signedIdOf } from './mail-token';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
+import { openCode } from './seal';
 import { services } from './services';
+
+/** How long after the payment the code mail is tried again; then its sealed code is erased unsent. */
+export const CODE_MAIL_RETRY_MS = 7 * 86_400_000;
+
+/**
+ * How long a claim on the code mail holds (`mailedAt` with the sealed code still kept): a
+ * delivery that stopped half way (the process ended) is claimed again after it.
+ */
+export const CODE_MAIL_CLAIM_MS = 10 * 60_000;
+
+/** A new `BuyerMail` id: `b` and 16 random bytes in lowercase hex. */
+export function newBuyerMailId(random: (n: number) => Uint8Array): string {
+  const bytes = random(16);
+  if (bytes.length !== 16) throw new RangeError('a buyer mail id takes 16 random bytes');
+  return `b${Buffer.from(bytes).toString('hex')}`;
+}
+
+/** French's no-break space before a colon. */
+const NB = String.fromCharCode(0xa0);
+
+interface CodeMailWords {
+  readonly hello: string;
+  /** After a purchase for oneself. */
+  readonly thanks: string;
+  /** After a purchase marked as a gift. */
+  readonly gift: string;
+  readonly keep: string;
+  /** A pass bought for oneself: the reminders (step 87d). */
+  readonly reminders: string;
+  readonly notYou: string;
+  readonly stop: string;
+  readonly sign: string;
+}
+
+/**
+ * The code mail's own words, plain text, per language (decision 16). Its subject, the product's
+ * name, the line before the code and the TV's steps are the buy page's (`buy.*` in the catalogs),
+ * so the page, its "Email this code to myself" and this mail never differ. Each Arabic line starts
+ * with an Arabic letter; the code and the links stand on their own lines.
+ */
+export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
+  en: {
+    hello: 'Hello,',
+    thanks: 'Thank you for your purchase.',
+    gift: 'Thank you for your purchase. You said it’s a gift: pass the code on with the steps below.',
+    keep: 'Keep this mail until a TV has used the code.',
+    reminders: 'We will email you 30 days and 7 days before the pass ends.',
+    notYou: 'If you didn’t buy this, delete this mail.',
+    stop: 'To get no more mail from Lablo at this address, open this link:',
+    sign: 'Lablo',
+  },
+  ar: {
+    hello: 'مرحبًا،',
+    thanks: 'شكرًا لشرائك.',
+    gift: 'شكرًا لشرائك. ذكرتَ أنه هدية: أعطِ الرمز لصاحبه مع الخطوات أدناه.',
+    keep: 'احتفظ بهذه الرسالة حتى يستخدم تلفاز الرمز.',
+    reminders: 'سنراسلك قبل انتهاء الترخيص بـ 30 يومًا، ثم بـ 7 أيام.',
+    notYou: 'إن لم تشترِ هذا، فاحذف هذه الرسالة.',
+    stop: 'لإيقاف رسائل لابلو إلى هذا العنوان، افتح هذا الرابط:',
+    sign: 'لابلو',
+  },
+  // French and Spanish: drafts for the native reviewer, with the site's catalogs (84h).
+  fr: {
+    hello: 'Bonjour,',
+    thanks: 'Merci pour votre achat.',
+    gift: `Merci pour votre achat. Vous avez indiqué que c’est un cadeau${NB}: transmettez le code avec les étapes ci-dessous.`,
+    keep: 'Conservez ce courriel jusqu’à ce qu’une télé ait utilisé le code.',
+    reminders: 'Nous vous écrirons 30 jours, puis 7 jours avant la fin du passe.',
+    notYou: 'Si vous n’avez rien acheté, supprimez ce courriel.',
+    stop: `Pour ne plus recevoir de courriel de Lablo à cette adresse, ouvrez ce lien${NB}:`,
+    sign: 'Lablo',
+  },
+  es: {
+    hello: 'Hola:',
+    thanks: 'Gracias por su compra.',
+    gift: 'Gracias por su compra. Indicó que es un regalo: entregue el código con los pasos de abajo.',
+    keep: 'Guarde este correo electrónico hasta que un televisor haya usado el código.',
+    reminders: 'Le escribiremos 30 días y luego 7 días antes de que termine el pase.',
+    notYou: 'Si usted no hizo esta compra, elimine este correo electrónico.',
+    stop: 'Para no recibir más correos electrónicos de Lablo en esta dirección, abra este enlace:',
+    sign: 'Lablo',
+  },
+};
+
+export interface BuyerLinks {
+  /** The stop page, with the token and the language. */
+  readonly stop: string;
+  /** The one-click POST address for `List-Unsubscribe` (RFC 8058). */
+  readonly oneClick: string;
+}
+
+/** The links a mail about row `stop`'s purchase carries, on `origin`. */
+export function buyerLinks(origin: string, lang: Lang, stop: string): BuyerLinks {
+  const token = encodeURIComponent(stop);
+  return { stop: `${origin}/remind/stop?t=${token}&lang=${lang}`, oneClick: `${origin}/v1/buyer/stop?t=${token}` };
+}
+
+/** What a code mail says: the code, its product, and whether it was bought as a gift. */
+export interface CodeMailOrder {
+  readonly code: string;
+  readonly product: LicenceProduct;
+  readonly gift: boolean;
+}
+
+/** The code mail to `to`. */
+export function codeMail(to: string, lang: Lang, order: CodeMailOrder, links: BuyerLinks): Mail {
+  const words = CODE_MAIL_WORDS[lang];
+  const pass = order.product === 'pass';
+  const text = [
+    words.hello,
+    '',
+    order.gift ? words.gift : words.thanks,
+    t(lang, pass ? 'buy.pass' : 'buy.lifetime'),
+    '',
+    t(lang, 'buy.mailIntro'),
+    groupVoucher(order.code),
+    '',
+    t(lang, 'buy.use'),
+    t(lang, 'buy.useLocked'),
+    ...(pass ? [t(lang, 'buy.passStarts')] : []),
+    '',
+    words.keep,
+    ...(pass && !order.gift ? [words.reminders] : []),
+    '',
+    words.notYou,
+    '',
+    words.stop,
+    links.stop,
+    '',
+    words.sign,
+    '',
+  ].join('\n');
+  return {
+    to,
+    subject: t(lang, 'buy.mailSubject'),
+    text,
+    headers: { 'List-Unsubscribe': `<${links.oneClick}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+  };
+}
+
+/** What the code mail's delivery needs: the database, the mail setup (asked only once a row is claimed) and the clock. */
+export interface CodeMailDeps {
+  readonly db: () => PrismaClient;
+  readonly mail: () => MailSetup;
+  readonly now: () => number;
+}
+
+/** What a delivery did: `sent`; `none` (no row to mail: no address given, mailed already, claimed, unpaid, refunded, reissued or past the retry days); `failed` (released, tried again later). */
+export type CodeMailOutcome = 'sent' | 'none' | 'failed';
+
+interface ClaimedRow {
+  readonly id: string;
+  readonly email: string;
+  readonly lang: Lang;
+  readonly gift: boolean;
+  readonly sealedCode: string;
+  readonly kind: LicenceProduct;
+}
+
+/**
+ * Mails a paid order's code to the address given with it (step 87b1), at most once:
+ *
+ * 1. **Claims the row** in one statement: its `mailedAt` is set where it still keeps its sealed
+ *    code, no delivery holds it (`mailedAt` empty, or older than `CODE_MAIL_CLAIM_MS`), and the
+ *    order is paid, not refunded, less than `CODE_MAIL_RETRY_MS` ago. Two at once: one claims.
+ * 2. **Sends** it, in the row's language, with the stop link; the links are on the mail setup's
+ *    origin, else `origin` (the request's own, in development).
+ * 3. **Erases the sealed code** once the provider took it. A refused send (or a seal that doesn't
+ *    open) releases the claim with `mailTries + 1` and logs the error's kind only.
+ *
+ * A reissue erases the sealed code in its own transaction, so a replaced code is not mailed; a
+ * send already under way when it commits still goes, with the old code, which is closed.
+ */
+export async function deliverCodeMail(deps: CodeMailDeps, orderId: string, origin: string): Promise<CodeMailOutcome> {
+  const client = deps.db();
+  const now = deps.now();
+  const at = new Date(now);
+  // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
+  const [row] = await client.$queryRaw<ClaimedRow[]>`
+    UPDATE "BuyerMail" AS b SET "mailedAt" = ${at}::timestamp(3)
+    FROM "WebOrder" AS o
+    WHERE b."orderId" = ${orderId} AND o."id" = b."orderId"
+      AND b."sealedCode" IS NOT NULL
+      AND (b."mailedAt" IS NULL OR b."mailedAt" <= ${new Date(now - CODE_MAIL_CLAIM_MS)}::timestamp(3))
+      AND o."paidAt" IS NOT NULL AND o."refundedAt" IS NULL
+      AND o."paidAt" > ${new Date(now - CODE_MAIL_RETRY_MS)}::timestamp(3)
+    RETURNING b."id", b."email", b."lang", b."gift", b."sealedCode", o."kind"`;
+  if (row === undefined) return 'none';
+  try {
+    const setup = deps.mail();
+    const code = openCode(row.sealedCode, row.id, setup.secret);
+    if (code === null) throw Object.assign(new Error('the sealed code does not open with this mail secret'), { code: 'SEAL_UNREADABLE' });
+    const links = buyerLinks(setup.origin ?? origin, row.lang, buyerStopToken(row.id, setup.secret));
+    await setup.sender.send(codeMail(row.email, row.lang, { code, product: row.kind, gift: row.gift }, links));
+  } catch (error) {
+    await client.$executeRaw`UPDATE "BuyerMail" SET "mailedAt" = NULL, "mailTries" = "mailTries" + 1 WHERE "id" = ${row.id} AND "mailedAt" = ${at}::timestamp(3)`;
+    console.warn(`buyer mail: the code mail failed (${errorKind(error)}); it is tried again`);
+    return 'failed';
+  }
+  await client.$executeRaw`UPDATE "BuyerMail" SET "sealedCode" = NULL WHERE "id" = ${row.id}`;
+  return 'sent';
+}
+
+/**
+ * Erases the sealed codes whose mail never went within `CODE_MAIL_RETRY_MS` of the payment (no
+ * delivery holding them): the daily job's (step 87c). How many were erased.
+ */
+export function expireCodeMails(client: PrismaClient, now: number): Promise<number> {
+  return client.$executeRaw`
+    UPDATE "BuyerMail" AS b SET "sealedCode" = NULL
+    FROM "WebOrder" AS o
+    WHERE o."id" = b."orderId" AND b."sealedCode" IS NOT NULL
+      AND o."paidAt" <= ${new Date(now - CODE_MAIL_RETRY_MS)}::timestamp(3)
+      AND (b."mailedAt" IS NULL OR b."mailedAt" <= ${new Date(now - CODE_MAIL_CLAIM_MS)}::timestamp(3))`;
+}
+
+/**
+ * Runs the code mail's delivery after the pingback has answered (`later`: `after()` in the route),
+ * never throwing: a failure there is logged by its kind only.
+ */
+export function codeMailLater(later: (task: () => Promise<void>) => void, deps: CodeMailDeps, orderId: string, origin: string): void {
+  later(async () => {
+    try {
+      await deliverCodeMail(deps, orderId, origin);
+    } catch (error) {
+      console.error(`buyer mail: the code mail's delivery failed (${errorKind(error)})`);
+    }
+  });
+}
 
 export const BUYER_MAIL_LIMITS: Readonly<Record<'stop', { readonly scope: string; readonly rule: RateRule }>> = {
   /** Stop presses per caller address, as the email updates' presses. */

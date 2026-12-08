@@ -88,6 +88,10 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - **A voucher's licences:** `--licence <number>` for one TV's (`lookup --voucher` lists them), or
   `--voucher <code>` for all of them, which also closes the voucher (`uses` set to `maxUses`): no
   TV can redeem it after. A refunded TV can't redeem the same voucher again.
+- **A website buyer's address (decision 16, step 87b1):** a refund of a website order's code (its
+  type 2 pingback, `--voucher`, or `--licence` for a licence that code gave) also deletes the
+  address the buyer gave with the order, and any code still waiting for its mail, in the same
+  transaction.
 
 ### Reissues (a website buyer's lost code, step 78w3b)
 - **Who it's for:** a buyer on the website (`/buy`) who paid but no longer has the code (another
@@ -101,10 +105,12 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   1. locks the order's row and checks again that it is paid and not refunded;
   2. closes its code's voucher (`uses` set to `maxUses`), only while no TV has used it;
   3. writes a new code's voucher of the order's kind (`pass` or `lifetime`), one use;
-  4. points the order at the new code.
+  4. points the order at the new code;
+  5. erases the old code if it was still waiting for its code mail (step 87b1), so the replaced code
+     is never mailed.
 
   The new code is printed once (`The new code, shown this once:`). Send it to the buyer; it
-  redeems on a TV like any voucher.
+  redeems on a TV like any voucher. Lablo doesn't mail it.
 - **Refused (exit 1, nothing written), with why:**
   - `No such order.`: the id is wrong (an unpaid order is swept after 30 days, too).
   - `no payment for this order has reached Lablo`: unpaid. Check Paymentwall's dashboard: a late

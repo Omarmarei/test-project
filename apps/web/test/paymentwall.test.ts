@@ -325,7 +325,7 @@ describe('the web widget’s URL (step 78w2)', () => {
   /** The URL's parameters, decoded as Paymentwall's PHP decodes them. */
   const paramsOf = (url: string): Map<string, string> => new Map(new URL(url).searchParams);
 
-  it('is Paymentwall’s widget call, with the order’s every field and no email or other buyer field', () => {
+  it('is Paymentwall’s widget call, with the order’s every field and, with no address given, no email or other buyer field', () => {
     const url = new URL(paymentwallWidgetUrl(SETUP, ORDER));
     expect(`${url.origin}${url.pathname}`).toBe(PAYMENTWALL_WIDGET_URL);
     expect(PAYMENTWALL_WIDGET_URL).toBe('https://api.paymentwall.com/api/subscription');
@@ -357,6 +357,17 @@ describe('the web widget’s URL (step 78w2)', () => {
     expect(widgetSignature(params, SECRET)).toBe('33c466bf50fe15cdf7066ec5df56be2897c754520e4fffb8fde0d7a1fffc6dcc');
     expect(widgetSignature(params, OTHER)).toBe('83295295af0f861b669aa8364a291c7508b69ed871f4675fd127c97a539505ec');
     expect(paramsOf(paymentwallWidgetUrl({ ...SETUP, secretKey: OTHER }, ORDER)).get('sign')).toBe('83295295af0f861b669aa8364a291c7508b69ed871f4675fd127c97a539505ec');
+  });
+
+  // Step 87b1 (decision 16): the address a buyer gave for the code mail, and nothing else about them.
+  it('carries the buyer’s email when they gave one, signed with the rest; null or absent adds nothing', () => {
+    const params = paramsOf(paymentwallWidgetUrl(SETUP, { ...ORDER, email: 'buyer@example.com' }));
+    expect(params.get('email')).toBe('buyer@example.com');
+    // Python's hashlib over the same sorted fields (the control without the address is the pinned 33c466bf… above).
+    expect(params.get('sign')).toBe('32045f27c2d9158d45a6be025bec25eb20992a3e52e593d19243523abd69dbe1');
+    const without = paramsOf(paymentwallWidgetUrl(SETUP, ORDER));
+    expect([...params.keys()].filter((name) => !without.has(name))).toStrictEqual(['email']);
+    for (const email of [null, undefined]) expect(paramsOf(paymentwallWidgetUrl(SETUP, { ...ORDER, email }))).toStrictEqual(without);
   });
 
   it('signs an Arabic name’s UTF-8, a pass and another currency', () => {

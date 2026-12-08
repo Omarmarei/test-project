@@ -5038,6 +5038,40 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - **e2e:** `apps/web/e2e/remind.spec.ts` makes its own rows and signs with `E2E_MAIL_ENV.LABLO_MAIL_SECRET` (test/web-db.ts, now on the main e2e server). The link pages' fit check moved to `apps/web/e2e/link-pages.ts` (`fits`).
       - **Mutation:** `artifacts/mutate87a2.py`, five groups with controls (stop route, refuse switch, page and request, headers, and the press never on load on a fresh build).
   - [ ] 87b1. **The order's email and the code mail (server).** `orderRequestSchema` takes optional `email` and `gift` (`ORDER_BODY_MAX_BYTES` raised to fit); `createOrder` writes the row with `sealedCode`; `deps.later` + `deliverCodeMail`; `CODE_MAIL_WORDS` ×4; the refund deletes (pingback type 2 and the CLI); the reissue erases `sealedCode`; Paymentwall's `email`. **Tests:** a duplicate pingback mails once; a refused send still answers `OK` and is retried; `sealedCode` null after the mail, the retry days, a refund and a reissue; no plaintext code in any row or log. **Breaks on purpose:** `sale.test.ts:141,164`, `sale.web.test.ts:211,247`, `paymentwall.test.ts:328-352`. **Done when:** standard done.
+    - **Refined by the code (leg 405; later legs build on these names):**
+      - **The order (`sale.ts`):**
+        - `orderRequestSchema` takes `email` (through subscribe's `normalEmail`) and `gift` (a boolean, with an address only). A TV's QR body stays exactly its three keys: a household's address is 87f's `mail-link`.
+        - `OrderRequest` gains `email: string | null` and `gift: boolean`; `ORDER_BODY_MAX_BYTES` is 512.
+        - `SaleDeps.mail` is required, but asked only when an address is given, before any write (so 503 on Vercel until step 34).
+        - The row is a nested `buyerMail.create` in the order's create. `newBuyerMailId(random)` is in `buyer-mail.ts`.
+        - `WidgetOrder.email?` adds `email` to Paymentwall's signed URL.
+      - **The delivery (`buyer-mail.ts`):**
+        - `deliverCodeMail(deps: CodeMailDeps { db, mail: () => MailSetup, now }, orderId, origin)` answers `'sent' | 'none' | 'failed'`.
+        - The claim is one `UPDATE "BuyerMail" … FROM "WebOrder"` that sets `mailedAt` where the code is still sealed, no claim is live (`mailedAt` empty, or older than `CODE_MAIL_CLAIM_MS` = 10 min, so a delivery that stopped half way is taken again), and the order is paid, not refunded, less than `CODE_MAIL_RETRY_MS` (7 days) ago.
+        - A sent mail erases `sealedCode`; `mailedAt` stays, so "mailed" = `mailedAt` set and `sealedCode` null.
+        - A failure sets `mailedAt` back to null with `mailTries + 1`, and warns `buyer mail: the code mail failed (<kind>); it is tried again`.
+        - `expireCodeMails(client, now)` erases the codes still unsent 7 days after the payment (no live claim).
+        - **87c's daily job** calls `expireCodeMails`, and lists the due rows (`sealedCode` set, no live claim, paid within 7 days) to call `deliverCodeMail` on each.
+      - **The pingback (`licence.ts`):**
+        - `LicenceDeps.mail?` and `LicenceDeps.later?` are optional: tests without them send no mail. `licenceDeps()` sets `mail`.
+        - The route file sets `later: (task) => after(task)` (`next/server`), so no server module imports Next.
+        - Type 0 calls `codeMailLater(…)` for the payment and every resend of its `ref` (the claim makes it one mail), never for a second payment by another `ref`. `codeMailLater` never throws.
+        - Type 2 deletes the row inside its transaction, only when the refund closed the order.
+      - **The CLI (`licence-admin.ts`):**
+        - `refundLicences` is now one transaction that also deletes the rows of the orders whose code gave those licences.
+        - `revokeVoucher` deletes the order's row in its batch.
+        - `reissueOrderCode` sets `sealedCode` and `lostTokenHash` to null in its transaction. 87e1's lost link uses up its `lostTokenHash` conditionally before that.
+      - **Words:**
+        - `CODE_MAIL_WORDS` ×4 (`hello`, `thanks`, `gift`, `keep`, `reminders`, `notYou`, `stop`, `sign`). The subject, the product's name, "Your Lablo code:" and the TV's steps are the buy page's `buy.*` keys.
+        - `buyerLinks(origin, lang, token)` gives `{ stop: /remind/stop?t=&lang=, oneClick: /v1/buyer/stop?t= }`; `codeMail(to, lang, { code, product, gift }, links)`.
+        - The reminders line is in the mail for a pass bought for oneself only: **87d keeps that promise.**
+      - **Accepted:** a send already under way when a reissue commits still goes, with the old code, which is closed.
+      - **Tests:**
+        - `buyer-code-mail.test.ts`: the words ×4 × product × gift, the links, the id;
+        - `buyer-code-mail.web.test.ts` (17);
+        - the sale and paymentwall updates;
+        - e2e `remind.spec.ts`'s code mail test: `after()` under `next start`, refused once then sent on the resend, its one-click stop.
+      - **Mutation:** `artifacts/mutate87b1.py`, 50/50 killed, four controls. `x-expire-edge` survived the first run: the test now expires at exactly 7 days, and `x-expire-lease-edge` was added. Group e (a fresh build each) leaves `.next` built from its last mutant.
   - [ ] 87b2. **The buy page.** The optional box, the gift tick, the address shown back before paying and on the paid view, "Email this code to myself" only when no code was mailed, new `buy.privacy` and `buy.lostHelp` (linking `/buy/lost`) ×4. e2e `buy.spec.ts`: the mailed code equals the page's; en and ar at 412 and 320; text fit. **Breaks on purpose:** `buy.test.ts`, catalog parity, `buy.spec.ts:168,617`. **Done when:** standard done.
   - [ ] 87c. **The daily route.** `apps/web/vercel.json`, `GET /v1/cron/daily`, `dailyJob`'s retries and sweeps. **Tests:** 401/503; a unit test pins `vercel.json`'s path to the route and its schedule to daily; the caps. Confirm on Vercel's own page that cron runs on the plan step 34 picks. **Done when:** standard done.
   - [ ] 87d. **Reminders.** Candidates, stages, the `BuyerReminder` claim, `REMINDER_WORDS` ×4. **DB tests:** a second stacked pass; end +29 against +31 days; a licence moved to a household plus the household's own email (one mail); a gift (none); lifetime and refunded (none); a missed day; a renewal re-arming both. e2e: seed rows, call the cron with the bearer, read `/dev/mail`. **Done when:** standard done.

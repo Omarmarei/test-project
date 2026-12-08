@@ -165,14 +165,17 @@ export interface WidgetOrder {
   readonly at: number;
   /** Where the widget sends the buyer after paying: our buy page. */
   readonly successUrl: string;
+  /** The address the buyer gave for the code mail (decision 16, step 87b1); null or absent when none. */
+  readonly email?: string | null;
 }
 
 /**
- * The widget URL for a website order, signed with `setup`'s secret (version 3). **No email, and
- * nothing else about the buyer** (decision 7): Paymentwall's docs mark `email` required, and
- * whether its form then asks the buyer itself is RELAY 78w1's question. `history[registration_date]`
- * (also marked required) is the order's own time: the order is the only "user" there is. `ts`
- * makes Paymentwall refuse the URL after 60 minutes.
+ * The widget URL for a website order, signed with `setup`'s secret (version 3). **The buyer's
+ * email only when they gave one** (decision 16, step 87b1; Paymentwall's docs mark `email`
+ * required, and the buyer then gets Paymentwall's own receipt too), **and nothing else about the
+ * buyer**. Without it, whether Paymentwall's form asks the buyer itself is RELAY 78w1's question.
+ * `history[registration_date]` (also marked required) is the order's own time: the order is the
+ * only "user" there is. `ts` makes Paymentwall refuse the URL after 60 minutes.
  */
 export function paymentwallWidgetUrl(setup: PaymentwallSetup, order: WidgetOrder): string {
   const seconds = String(Math.floor(order.at / 1000));
@@ -187,6 +190,7 @@ export function paymentwallWidgetUrl(setup: PaymentwallSetup, order: WidgetOrder
     ['amount', order.amount],
     ['currencyCode', order.currency],
     ['lang', order.lang],
+    ...(order.email === undefined || order.email === null ? [] : [['email', order.email] as const]),
     ['history[registration_date]', seconds],
     ['ts', seconds],
     ['success_url', order.successUrl],

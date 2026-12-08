@@ -107,7 +107,9 @@ export function reissueRefusal(found: WebOrderFound): Exclude<ReissueOutcome, 'r
  * (a refund's pingback waiting on it then closes the new code), then it must be paid and not
  * refunded; its code's voucher is closed only while no TV has used it (a redeem holding the row
  * commits first, and the close then finds it used); then `code`'s voucher is written with the
- * order's kind and one use, and the order points at it. Anything else writes nothing.
+ * order's kind and one use, and the order points at it; then the buyer's row (step 87b1) loses its
+ * sealed code and its "Lost your code?" link, so the replaced code is never mailed and no second
+ * reissue can follow from an old link. Anything else writes nothing.
  */
 export function reissueOrderCode(client: PrismaClient, orderId: string, code: string, now: number): Promise<ReissueOutcome> {
   const codeHash = voucherHash(code);
@@ -121,6 +123,7 @@ export function reissueOrderCode(client: PrismaClient, orderId: string, code: st
     if (closed === 0) return 'used';
     await tx.voucher.create({ data: { codeHash, kind: order.kind, maxUses: 1, uses: 0, createdAt: new Date(now) } });
     await tx.webOrder.update({ where: { id: orderId }, data: { codeHash } });
+    await tx.buyerMail.updateMany({ where: { orderId }, data: { sealedCode: null, lostTokenHash: null } });
     return 'reissued';
   });
 }
@@ -131,22 +134,33 @@ export function findLicences(client: PrismaClient, ref: LicenceRef): Promise<Lic
   return client.licence.findMany({ where, orderBy: { id: 'asc' }, select: LICENCE_FIELDS });
 }
 
-/** Refunds these licences at `now`; one refunded already keeps its date. Answers how many changed. */
-export async function refundLicences(client: PrismaClient, ids: readonly bigint[], now: number): Promise<number> {
-  const done = await client.licence.updateMany({ where: { id: { in: [...ids] }, refundedAt: null }, data: { refundedAt: new Date(now) } });
-  return done.count;
+/**
+ * Refunds these licences at `now`; one refunded already keeps its date. In the same transaction,
+ * a website order whose code gave one of them loses its buyer's row (step 87b1: the address and
+ * any sealed code). Answers how many licences changed.
+ */
+export function refundLicences(client: PrismaClient, ids: readonly bigint[], now: number): Promise<number> {
+  return client.$transaction(async (tx) => {
+    const done = await tx.licence.updateMany({ where: { id: { in: [...ids] }, refundedAt: null }, data: { refundedAt: new Date(now) } });
+    const given = await tx.licence.findMany({ where: { id: { in: [...ids] }, voucherHash: { not: null } }, select: { voucherHash: true } });
+    const codeHashes = given.map((row) => row.voucherHash!);
+    if (codeHashes.length > 0) await tx.buyerMail.deleteMany({ where: { order: { is: { codeHash: { in: codeHashes } } } } });
+    return done.count;
+  });
 }
 
 /**
  * Takes a voucher back, in one transaction: it is closed first (`uses = maxUses`, so a redeem
  * waiting on its row finds it used up), then every licence it gave is refunded at `now` (one
- * refunded already keeps its date). Answers how many licences changed.
+ * refunded already keeps its date), then a website order's buyer row for this code is deleted
+ * (step 87b1). Answers how many licences changed.
  */
 export async function revokeVoucher(client: PrismaClient, code: string, now: number): Promise<number> {
   const codeHash = voucherHash(code);
   const [, refunded] = await client.$transaction([
     client.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = ${codeHash}`,
     client.licence.updateMany({ where: { voucherHash: codeHash, refundedAt: null }, data: { refundedAt: new Date(now) } }),
+    client.buyerMail.deleteMany({ where: { order: { is: { codeHash } } } }),
   ]);
   return refunded.count;
 }

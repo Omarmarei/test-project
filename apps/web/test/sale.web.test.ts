@@ -16,7 +16,7 @@ import { LicenceSetupError } from '../src/server/licence-setup';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
 import type { SaleDeps, SalePrices } from '../src/server/sale';
-import { createOrder, ORDER_UNPAID_KEPT_MS, orderState, resetSalePrices, saleRoute, salePricesFrom } from '../src/server/sale';
+import { createOrder, ORDER_BODY_MAX_BYTES, ORDER_UNPAID_KEPT_MS, orderState, resetSalePrices, saleRoute, salePricesFrom } from '../src/server/sale';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
 import { resetPaymentwallSetup, widgetSignature } from '../src/server/stores/paymentwall';
 import { storeRefHash } from '../src/server/stores/products';
@@ -53,8 +53,13 @@ function licenceDeps(changes: Partial<LicenceDeps> = {}): LicenceDeps {
   return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, signer: SIGNER, policy: null, production: false, samsung: noSamsung, paymentwall: () => SETUP, ...changes };
 }
 
+/** An order given without an address never asks for the mail setup (step 87b1; its own tests are in buyer-code-mail.web.test.ts). */
+const noMail = (): never => {
+  throw new Error('no mail setup here');
+};
+
 function saleDeps(changes: Partial<SaleDeps> = {}): SaleDeps {
-  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, paymentwall: () => SETUP, ...changes };
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, paymentwall: () => SETUP, mail: noMail, ...changes };
 }
 
 let addresses = 0;
@@ -242,9 +247,12 @@ describe('an order (POST /v1/licence/order)', () => {
     expect(await client.webOrder.count()).toBe(0);
   });
 
-  it('refuses a body that isn’t a product and a language (400), or too large (413)', async () => {
-    for (const body of [{ product: 'lock', lang: 'en' }, { product: 'pass', lang: 'en', email: 'buyer@example.com' }, 'not json', '']) expect((await order(body)).status, JSON.stringify(body)).toBe(400);
-    expect((await order(JSON.stringify({ product: 'pass', lang: 'en', pad: 'x'.repeat(400) }))).status).toBe(413);
+  it('refuses a body that isn’t a product and a language, with an address and a gift tick at most (400), or too large (413)', async () => {
+    for (const body of [{ product: 'lock', lang: 'en' }, { product: 'pass', lang: 'en', name: 'A buyer' }, { product: 'pass', lang: 'en', email: 'not an address' }, { product: 'pass', lang: 'en', gift: true }, 'not json', ''])
+      expect((await order(body)).status, JSON.stringify(body)).toBe(400);
+    // Step 87b1: the longest address and the gift tick fit under the cap.
+    expect(new TextEncoder().encode(JSON.stringify({ product: 'lifetime', lang: 'en', email: `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(61)}`, gift: false })).length).toBeLessThan(ORDER_BODY_MAX_BYTES);
+    expect((await order(JSON.stringify({ product: 'pass', lang: 'en', pad: 'x'.repeat(ORDER_BODY_MAX_BYTES) }))).status).toBe(413);
     expect(await client.webOrder.count()).toBe(0);
   });
 
