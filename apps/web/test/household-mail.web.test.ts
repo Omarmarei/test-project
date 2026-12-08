@@ -68,6 +68,7 @@ function mailDeps(changes: Partial<HouseholdMailDeps> = {}): HouseholdMailDeps {
 /** The households and TVs this file made: its clean-up deletes only those. */
 const homes: string[] = [];
 const tvs: string[] = [];
+const orders: string[] = [];
 
 let addresses = 0;
 function request(path: string, body: unknown, ip?: string): Request {
@@ -119,12 +120,33 @@ async function linkOf(tv: LicenceKeys, home: HouseholdKeys): Promise<string> {
 }
 
 const remind = (body: unknown, d: HouseholdMailDeps = mailDeps(), ip?: string): Promise<Answer> => answer(postBuyerRemind(d, request('/v1/buyer/remind', body, ip)));
+
+/**
+ * `client` for `postBuyerRemind`, but `between` runs after each `buyerMail.findUnique` answers and
+ * before the route sees the answer: another request's write, racing the one under test.
+ */
+function racing(between: () => Promise<unknown>): () => PrismaClient {
+  const raced = {
+    household: client.household,
+    buyerMail: {
+      async findUnique(args: never): Promise<unknown> {
+        const found: unknown = await client.buyerMail.findUnique(args);
+        await between();
+        return found;
+      },
+      create: (args: never) => client.buyerMail.create(args),
+      update: (args: never) => client.buyerMail.update(args),
+    },
+  };
+  return () => raced as unknown as PrismaClient;
+}
 const confirm = (token: string, d: HouseholdMailDeps = mailDeps(), ip?: string): Promise<Answer> =>
   answer(postBuyerConfirm(d, request(`/v1/buyer/confirm?t=${encodeURIComponent(token)}`, '', ip)));
 
 /** The token of the confirmation link in `mail`. */
 function confirmTokenIn(mail: Mail | undefined): string {
-  const found = /\/remind\/confirm\?t=([A-Za-z0-9_-]{43})&lang=[a-z]{2}$/m.exec(mail?.text ?? '');
+  // On the mail setup's origin (https://lablo.example), not the request's (http://localhost:3100).
+  const found = /^https:\/\/lablo\.example\/remind\/confirm\?t=([A-Za-z0-9_-]{43})&lang=[a-z]{2}$/m.exec(mail?.text ?? '');
   expect(found).not.toBeNull();
   return found![1]!;
 }
@@ -146,6 +168,8 @@ async function clean(): Promise<void> {
   await raw.query('DELETE FROM "Seat" WHERE "householdId" = ANY($1)', [homes]);
   await raw.query('DELETE FROM "Household" WHERE "id" = ANY($1)', [homes]);
   await raw.query('DELETE FROM "Trial" WHERE "tvIdHash" = ANY($1)', [tvs]);
+  // Its buyer row goes with it (ON DELETE CASCADE).
+  await raw.query('DELETE FROM "WebOrder" WHERE "id" = ANY($1)', [orders]);
 }
 
 beforeAll(async () => {
@@ -246,6 +270,9 @@ describe('the address (POST /v1/buyer/remind) and its press (POST /v1/buyer/conf
     const confirmedAt = new Date(clock);
     clock += DAY;
     expect(await confirm(token)).toStrictEqual({ status: 200, body: { status: 'confirmed', lang: 'fr' }, ...PAGE });
+    // Long past the 48 hours too: only an unconfirmed address ends.
+    clock += 3 * DAY;
+    expect(await confirm(token)).toStrictEqual({ status: 200, body: { status: 'confirmed', lang: 'fr' }, ...PAGE });
     expect((await rowsOf(home.householdId)).map((row) => row.confirmedAt)).toStrictEqual([confirmedAt]);
   });
 
@@ -286,6 +313,24 @@ describe('the address (POST /v1/buyer/remind) and its press (POST /v1/buyer/conf
     expect([(await rowsOf(one.home.householdId))[0]!.confirmedAt, (await rowsOf(two.home.householdId))[0]!.confirmedAt]).toStrictEqual([null, new Date(T0)]);
   });
 
+  it('lets a post that lost a race stand back (202, no mail): the row made, or confirmed, meanwhile stands', async () => {
+    const { tv, home } = await seatedTv();
+    const t = await linkOf(tv, home);
+    // Another post makes the row between this one's look and its write (the unique key: P2002).
+    const made = racing(() => remind({ email: BUYER, lang: 'ar', t }));
+    expect(await remind({ email: BUYER, lang: 'en', t }, mailDeps({ db: made }))).toStrictEqual(ACCEPTED);
+    expect(sender.sentTo(BUYER).map((mail) => mail.subject)).toStrictEqual([REMIND_CONFIRM_WORDS.ar.subject]);
+    expect((await rowsOf(home.householdId)).map((row) => [row.email, row.lang, row.confirmedAt])).toStrictEqual([[BUYER, 'ar', null]]);
+    // A press confirms it between another post's look and its write (the update's `confirmedAt: null`: P2025).
+    const token = confirmTokenIn(sender.sentTo(BUYER)[0]);
+    clock += HOUR;
+    const pressed = racing(() => confirm(token));
+    expect(await remind({ email: BUYER, lang: 'en', t }, mailDeps({ db: pressed }))).toStrictEqual(ACCEPTED);
+    expect(sender.sentTo(BUYER)).toHaveLength(1);
+    expect((await rowsOf(home.householdId)).map((row) => [row.lang, row.confirmedAt])).toStrictEqual([['ar', new Date(clock)]]);
+    expect(await confirm(token)).toStrictEqual({ status: 200, body: { status: 'confirmed', lang: 'ar' }, ...PAGE });
+  });
+
   it('refuses a link that ended, is forged or signed under another secret, or names a household the server lacks (404), with nothing written or mailed', async () => {
     const { tv, home } = await seatedTv();
     const t = await linkOf(tv, home);
@@ -320,14 +365,17 @@ describe('the address (POST /v1/buyer/remind) and its press (POST /v1/buyer/conf
     expect(await client.buyerMail.count({ where: { householdId: home.householdId } })).toBe(0);
   });
 
-  it('mails an address at most 3 confirmations a day (then 202 and none), and refuses the 11th ask from one caller in an hour (429)', async () => {
+  it('mails an address at most 3 confirmations a day, whatever the household (then 202 and none), and refuses the 11th ask from one caller in an hour (429)', async () => {
     const { tv, home } = await seatedTv();
     const t = await linkOf(tv, home);
+    const second = await seatedTv();
+    const t2 = await linkOf(second.tv, second.home);
     expect([BUYER_MAIL_LIMITS.remind, BUYER_MAIL_LIMITS.remindMail]).toStrictEqual([
       { scope: 'buyer-remind', rule: { limit: 10, windowMs: HOUR } },
       { scope: 'buyer-remind-mail', rule: { limit: 3, windowMs: DAY } },
     ]);
-    for (let i = 0; i < 4; i++) expect(await remind({ email: BUYER, lang: 'en', t })).toStrictEqual(ACCEPTED);
+    // Two asks through each household: the cap is the address's.
+    for (let i = 0; i < 4; i++) expect(await remind({ email: BUYER, lang: 'en', t: i % 2 === 0 ? t : t2 })).toStrictEqual(ACCEPTED);
     expect(sender.sentTo(BUYER)).toHaveLength(3);
     for (let i = 0; i < 10; i++) expect((await remind({ email: `caller${i}@example.com`, lang: 'en', t }, mailDeps(), '192.0.2.10')).status).toBe(202);
     const refused = await remind({ email: OTHER, lang: 'en', t }, mailDeps(), '192.0.2.10');
@@ -395,6 +443,11 @@ describe('what follows', () => {
     await confirm(confirmTokenIn(sender.sentTo('kept@example.com')[0]));
     clock += HOUR;
     await remind({ email: OTHER, lang: 'en', t });
+    // A website order's row: unconfirmed and older, but its order's sweep takes it (step 87d), never this one.
+    const orderId = `o${randomBytes(16).toString('hex')}`;
+    orders.push(orderId);
+    const ordered = { id: `b${randomBytes(16).toString('hex')}`, email: 'order@example.com', lang: 'en', createdAt: new Date(T0 - DAY) };
+    await client.webOrder.create({ data: { id: orderId, kind: 'pass', codeHash: toBase64Url(new Uint8Array(randomBytes(32))), createdAt: new Date(T0 - DAY), buyerMail: { create: ordered } } });
     const cutoff = T0 + HOUSEHOLD_CONFIRM_MS;
     expect(await sweepUnconfirmedMails(client, cutoff - 1, 10)).toBe(0);
     expect(await sweepUnconfirmedMails(client, cutoff + HOUR, 1)).toBe(1);
@@ -402,6 +455,7 @@ describe('what follows', () => {
     expect(await sweepUnconfirmedMails(client, cutoff + HOUR, 10)).toBe(1);
     expect(await sweepUnconfirmedMails(client, cutoff + 30 * DAY, 10)).toBe(0);
     expect((await rowsOf(home.householdId)).map((row) => row.email)).toStrictEqual(['kept@example.com']);
+    expect(await client.buyerMail.count({ where: { orderId } })).toBe(1);
   });
 });
 

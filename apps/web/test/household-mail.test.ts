@@ -80,6 +80,8 @@ describe('the buy page’s `m` (`/buy?h=&m=`)', () => {
     expect(householdMailLink(HOME, link, END - 1, noSetup)).toBeNull();
     expect(householdMailLink(HOME, householdLink(HOME, END, OTHER_SECRET), END - 1, setup)).toBeNull();
     expect([householdMailLink(null, link, 0, setup), householdMailLink(HOME, null, 0, setup), householdMailLink(HOME, 'x', 0, setup)]).toStrictEqual([null, null, null]);
+    // No household and a link that names none (ended, or not a link): still nothing, never the link.
+    expect([householdMailLink(null, link, END, setup), householdMailLink(null, 'x', 0, setup)]).toStrictEqual([null, null]);
   });
 });
 
